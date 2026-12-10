@@ -1582,7 +1582,17 @@ class FlutterEdgeAi {
   /// Parameters:
   /// - [modelId]: Model filename to uninstall, a directory model's name, a
   ///   built-in OS model's name, or an inference installation's id
-  static Future<void> uninstallModel(String modelId) async {
+  static Future<void> uninstallModel(String modelId) =>
+      _uninstallModel(modelId);
+
+  /// [uninstallModel]; [found] is the source of the record an uninstall by
+  /// a legacy entry's id found: a record of [modelId] installed again from
+  /// another source since is another model, which it leaves (#975 panel
+  /// F14).
+  static Future<void> _uninstallModel(
+    String modelId, {
+    ModelSource? found,
+  }) async {
     final registry = ServiceRegistry.instance;
     final repository = registry.modelRepository;
     final fileSystem = registry.fileSystemService;
@@ -1613,7 +1623,9 @@ class FlutterEdgeAi {
         call: 'uninstallModel',
       );
       final manifest = found.manifest;
-      if (manifest == null) return uninstallModel(found.record!.id);
+      if (manifest == null) {
+        return _uninstallModel(found.record!.id, found: found.record!.source);
+      }
       if (filelessCarrierOf(manifest) case final carrier?) {
         return _uninstallFileless(carrier, lane);
       }
@@ -1622,6 +1634,15 @@ class FlutterEdgeAi {
 
     // Get model info
     final modelInfo = await repository.loadModel(modelId);
+    if (found != null &&
+        modelInfo != null &&
+        !sameModelSource(modelInfo.source, found)) {
+      throw StateError(
+        '$modelId was installed again from another source since its '
+        'installation was found, so nothing was uninstalled. Its id is '
+        'another one now (listInstallations lists it).',
+      );
+    }
     if (modelInfo == null) {
       // A directory (ORT-GenAI) model has no record of its own: each of its
       // files is recorded as `<modelId>/<file>`. Removing it deletes the whole
@@ -2398,7 +2419,7 @@ class FlutterEdgeAi {
     }
     // A legacy entry is its one file, active or not (#975 panel F4): as
     // uninstallModel(file), which refuses the active model's file.
-    return uninstallModel(found.record!.id);
+    return _uninstallModel(found.record!.id, found: found.record!.source);
   }
 
   /// Uninstalls [manifest]'s installation of [role] whole, its manifest and

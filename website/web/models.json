@@ -551,9 +551,9 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "stale",
-        "source": "evidence/2026-12-06_macos_arm64_mac-mini-m5-pro-mac17-16.json",
-        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1"
+        "status": "verified",
+        "source": "evidence/2026-12-10_macos_arm64_mac-mini-m5-pro-mac17-16.json",
+        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "windows_x64": {
@@ -563,9 +563,9 @@
         "note": "Intel Lunar Lake Core Ultra 7 258V (Arc 140V, NPU), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
        },
        "cpu": {
-        "status": "stale",
-        "source": "evidence/2026-12-05_windows_x64_lunar-lake-core-ultra-7-258v.json",
-        "note": "Lunar Lake Core Ultra 7 258V, 2026-12-05, litertlm_dart 0.20.1"
+        "status": "verified",
+        "source": "evidence/2026-12-10_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
+        "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "linux_x64": {
@@ -945,9 +945,9 @@
         "refused_by": "flutter_edge_ai_litertlm 1.23.1"
        },
        "cpu": {
-        "status": "stale",
-        "source": "evidence/2026-12-06_macos_arm64_mac-mini-m5-pro-mac17-16.json",
-        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1"
+        "status": "verified",
+        "source": "evidence/2026-12-10_macos_arm64_mac-mini-m5-pro-mac17-16.json",
+        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "windows_x64": {
@@ -956,9 +956,9 @@
         "refused_by": "flutter_edge_ai_litertlm 1.23.1"
        },
        "cpu": {
-        "status": "stale",
-        "source": "evidence/2026-12-05_windows_x64_lunar-lake-core-ultra-7-258v.json",
-        "note": "Lunar Lake Core Ultra 7 258V, 2026-12-05, litertlm_dart 0.20.1"
+        "status": "verified",
+        "source": "evidence/2026-12-10_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
+        "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "linux_x64": {
@@ -4754,26 +4754,26 @@
       },
       "macos_arm64": {
        "gpu": {
-        "status": "stale",
-        "source": "evidence/2026-12-07_macos_arm64_mac-mini-m5-pro-mac17-16.json",
-        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-07, litertlm_dart 0.20.1+1"
+        "status": "verified",
+        "source": "evidence/2026-12-10_macos_arm64_mac-mini-m5-pro-mac17-16.json",
+        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        },
        "cpu": {
-        "status": "stale",
-        "source": "evidence/2026-12-07_macos_arm64_mac-mini-m5-pro-mac17-16.json",
-        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-07, litertlm_dart 0.20.1+1"
+        "status": "verified",
+        "source": "evidence/2026-12-10_macos_arm64_mac-mini-m5-pro-mac17-16.json",
+        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "windows_x64": {
        "gpu": {
-        "status": "stale",
-        "source": "evidence/2026-12-05_windows_x64_lunar-lake-core-ultra-7-258v.json",
-        "note": "Lunar Lake Core Ultra 7 258V, 2026-12-05, litertlm_dart 0.20.1"
+        "status": "verified",
+        "source": "evidence/2026-12-10_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
+        "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        },
        "cpu": {
-        "status": "stale",
-        "source": "evidence/2026-12-05_windows_x64_lunar-lake-core-ultra-7-258v.json",
-        "note": "Lunar Lake Core Ultra 7 258V, 2026-12-05, litertlm_dart 0.20.1"
+        "status": "verified",
+        "source": "evidence/2026-12-10_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
+        "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "linux_x64": {
@@ -4998,9 +4998,9 @@
      "cells": {
       "windows_x64": {
        "npu": {
-        "status": "stale",
-        "source": "evidence/2026-12-05_windows_x64_lunar-lake-core-ultra-7-258v.json",
-        "note": "Lunar Lake Core Ultra 7 258V, 2026-12-05, litertlm_dart 0.20.1"
+        "status": "verified",
+        "source": "evidence/2026-12-10_windows_x64_intel-lunar-lake-core-ultra-7-258v-arc-140v-npu.json",
+        "note": "Intel Lunar Lake, Core Ultra 7 258V (Arc 140V, NPU), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       }
      }
@@ -5735,9 +5735,9 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "stale",
-        "source": "evidence/2026-12-06_macos_arm64_mac-mini-m5-pro-mac17-16.json",
-        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1"
+        "status": "verified",
+        "source": "evidence/2026-12-10_macos_arm64_mac-mini-m5-pro-mac17-16.json",
+        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "windows_x64": {
@@ -5745,9 +5745,9 @@
         "status": "untested"
        },
        "cpu": {
-        "status": "stale",
-        "source": "evidence/2026-12-05_windows_x64_lunar-lake-core-ultra-7-258v.json",
-        "note": "Lunar Lake Core Ultra 7 258V, 2026-12-05, litertlm_dart 0.20.1"
+        "status": "verified",
+        "source": "evidence/2026-12-10_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
+        "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "linux_x64": {
@@ -5835,9 +5835,9 @@
         "note": "Mac mini (M5 Pro, Mac17,16), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        },
        "cpu": {
-        "status": "stale",
-        "source": "evidence/2026-12-06_macos_arm64_mac-mini-m5-pro-mac17-16.json",
-        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-06, litertlm_dart 0.20.1+1"
+        "status": "verified",
+        "source": "evidence/2026-12-10_macos_arm64_mac-mini-m5-pro-mac17-16.json",
+        "note": "Mac mini (M5 Pro, Mac17,16), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "windows_x64": {
@@ -5847,9 +5847,9 @@
         "note": "Intel Lunar Lake Core Ultra 7 258V (Arc 140V, NPU), 2026-11-30, flutter_edge_ai_speech 0.7.0"
        },
        "cpu": {
-        "status": "stale",
-        "source": "evidence/2026-12-05_windows_x64_lunar-lake-core-ultra-7-258v.json",
-        "note": "Lunar Lake Core Ultra 7 258V, 2026-12-05, litertlm_dart 0.20.1"
+        "status": "verified",
+        "source": "evidence/2026-12-10_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
+        "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
        }
       },
       "linux_x64": {

@@ -10,6 +10,8 @@ import 'package:flutter_edge_ai/src/api/v2_route.dart'
     show activateReplacing, activeInstallationIdOfRole;
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/domain/model_source.dart' show FileSource;
+import 'package:flutter_edge_ai/src/model_management/utils/local_file.dart'
+    show appFileLocationNow;
 import 'package:flutter_edge_ai/src/interface.dart' show FlutterEdgeAiPlugin;
 import 'package:flutter_edge_ai/src/model.dart' show ModelFileType;
 import 'package:flutter_edge_ai/src/model_file_manager_interface.dart';
@@ -490,7 +492,14 @@ Future<CustomModelSpec?> installedCustomSpec(String name) async {
           f.record != null &&
           f.record!.id.startsWith(prefix))
         CustomModelFile(
-          source: f.record!.source,
+          // A file the app picked, where it is now: on iOS an app update
+          // moves the data container its recorded path is in.
+          source: switch (f.record!.source) {
+            FileSource(:final path) => FileSource(
+              await appFileLocationNow(path),
+            ),
+            final other => other,
+          },
           modelName: name,
           name: f.record!.id.substring(prefix.length),
         ),

@@ -49,9 +49,6 @@ class PreferencesKeys {
   /// A decision model's file (design 12.1).
   static const String decisionModelFile = 'decision_model_file';
 
-  /// An image generation model's file (design 12.3).
-  static const String imageGenModelFile = 'image_gen_model_file';
-
   // ============================================================================
   // Active model identity (for auto-restore after app restart, #227)
   // ============================================================================

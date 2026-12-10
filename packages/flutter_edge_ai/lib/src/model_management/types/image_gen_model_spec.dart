@@ -35,8 +35,10 @@ final class ImageGenModelFile extends ModelFile {
   @override
   String get filename => _filename;
 
+  /// The file's own name, as a TTS bundle file's: a model has several
+  /// files, each answered for by name (`getModelFilePaths`).
   @override
-  String get prefsKey => PreferencesKeys.imageGenModelFile;
+  String get prefsKey => _filename;
 
   @override
   bool get isRequired => true;

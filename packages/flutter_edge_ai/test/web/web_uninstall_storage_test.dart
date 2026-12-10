@@ -47,6 +47,7 @@ import 'package:flutter_edge_ai/src/model_management/web_location.dart';
 import 'package:flutter_edge_ai/src/model_management/model_activation.dart'
     show activateInstalledModel;
 import 'package:flutter_edge_ai/src/decision_model/decision_model_registry.dart';
+import 'package:flutter_edge_ai/src/image_gen/image_generator_registry.dart';
 import 'package:flutter_edge_ai/src/registry/embedding_registry.dart';
 import 'package:flutter_edge_ai/src/registry/runtime_config.dart';
 import 'package:flutter_edge_ai/src/registry/engine_registry.dart';
@@ -687,6 +688,42 @@ void main() {
       await expectLater(
         FlutterEdgeAi.customInstallation('${_mark}_custom'),
         throwsStateError,
+      );
+    });
+
+    test('an image generator on the web is installed by its records, read '
+        'through the browser, restored with its files\' roles, and '
+        'uninstalled (PR 11)', () async {
+      await start(WebStorageMode.cacheApi);
+      final provider = _WebImageGeneratorProvider();
+      ImageGeneratorRegistry.instance.registerAll([provider]);
+      addTearDown(ImageGeneratorRegistry.instance.reset);
+      final checkpoint = _url([4, 5, 6], extension: 'gguf');
+      final taesd = _url([1, 2], extension: 'gguf');
+
+      await FlutterEdgeAi.installImageGenerator()
+          .fromNetwork(checkpoint, role: const ModelFileRole('checkpoint'))
+          .fromNetwork(taesd)
+          .install();
+      await FlutterEdgeAi.getActiveImageGenerator();
+      expect(await provider.files!.readBytes(_nameOf(checkpoint)), [4, 5, 6]);
+      expect(await provider.files!.readBytes(_nameOf(taesd)), [1, 2]);
+
+      await restart(WebStorageMode.cacheApi);
+      final generator = await FlutterEdgeAi.getActiveImageGenerator();
+      expect(
+        [for (final f in provider.spec!.files) f.role],
+        [const ModelFileRole('checkpoint'), null],
+      );
+
+      await FlutterEdgeAi.uninstallImageGenerator();
+      expect(generator.isClosed, isTrue);
+      expect(FlutterEdgeAi.hasActiveImageGenerator(), isFalse);
+      expect(
+        await FlutterEdgeAi.listInstallations(
+          type: ModelManagementType.imageGen,
+        ),
+        isEmpty,
       );
     });
 
@@ -2280,4 +2317,54 @@ final class _WebDecisionModel extends DecisionModel {
   @override
   Future<DecisionSession> openSession(DecisionSessionRequest request) =>
       throw UnimplementedError();
+}
+
+final class _WebImageGeneratorProvider extends ImageGeneratorProvider {
+  InstallationFiles? files;
+  ImageGenModelSpec? spec;
+
+  @override
+  String get name => 'WebImageGenerator';
+
+  @override
+  bool canHandle(ImageGenModelSpec spec) => true;
+
+  @override
+  Future<ImageGenerator> createModel(
+    ImageGenModelSpec spec,
+    InstallationFiles files,
+    RuntimeConfig config,
+  ) async {
+    this.files = files;
+    this.spec = spec;
+    return _WebImageGenerator(spec);
+  }
+}
+
+final class _WebImageGenerator extends ImageGenerator {
+  _WebImageGenerator(this.spec);
+
+  @override
+  final ImageGenModelSpec spec;
+
+  var _closed = false;
+  final _listeners = <void Function()>[];
+
+  @override
+  PreferredBackend get activeBackend => PreferredBackend.gpu;
+
+  @override
+  bool get isClosed => _closed;
+
+  @override
+  void addCloseListener(void Function() listener) => _listeners.add(listener);
+
+  @override
+  Future<void> close() async {
+    if (_closed) return;
+    _closed = true;
+    for (final l in _listeners) {
+      l();
+    }
+  }
 }

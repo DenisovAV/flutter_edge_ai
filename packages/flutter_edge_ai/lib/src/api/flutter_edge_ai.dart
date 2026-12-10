@@ -9,6 +9,8 @@ import 'package:flutter/foundation.dart'
 import 'package:path/path.dart' as path;
 import 'package:flutter_edge_ai/src/decision_model/decision_model_provider.dart';
 import 'package:flutter_edge_ai/src/decision_model/decision_model_registry.dart';
+import 'package:flutter_edge_ai/src/image_gen/image_generator_provider.dart';
+import 'package:flutter_edge_ai/src/image_gen/image_generator_registry.dart';
 import 'package:flutter_edge_ai/src/model_management/decision_slot.dart';
 import 'package:flutter_edge_ai/src/model_management/model_leases.dart'
     show ModelLeases;
@@ -33,11 +35,14 @@ import 'package:flutter_edge_ai/src/model_management/active_embedding_identity.d
 import 'package:flutter_edge_ai/src/embedding/embedder_cache.dart'
     show embedderCacheOf;
 import 'package:flutter_edge_ai/src/lifecycle/slot_model_cache.dart'
-    show decisionRemovalOf, sttRemovalOf, ttsRemovalOf;
+    show decisionRemovalOf, imageGenRemovalOf, sttRemovalOf, ttsRemovalOf;
 import 'package:flutter_edge_ai/src/api/decision_installation_builder.dart';
 import 'package:flutter_edge_ai/src/decision_model/active_decision_model.dart'
     show openDecisionModelOf;
 import 'package:flutter_edge_ai/src/api/custom_installation_builder.dart';
+import 'package:flutter_edge_ai/src/api/image_gen_installation_builder.dart';
+import 'package:flutter_edge_ai/src/image_gen/image_generator.dart'
+    show ImageGenerator;
 import 'package:meta/meta.dart' show experimental;
 import 'package:flutter_edge_ai/src/decision_model/decision_model.dart'
     show DecisionModel;
@@ -202,6 +207,9 @@ class FlutterEdgeAi {
   /// - [decisionModels]: the providers of decision models
   ///   (`installDecisionModel`, `getActiveDecisionModel`), e.g. an engine
   ///   package's `DecisionModelProvider`
+  /// - [imageGenerators]: the providers of image generators
+  ///   (`installImageGenerator`, `getActiveImageGenerator`), e.g. an engine
+  ///   package's `ImageGeneratorProvider`
   /// - [webStorageMode]: Storage mode for web platform (default: WebStorageMode.cacheApi)
   ///   - cacheApi: Cache API with Blob URLs (for models <2GB)
   ///   - streaming: OPFS with streaming (for models >2GB like E4B, 7B, 27B)
@@ -247,6 +255,7 @@ class FlutterEdgeAi {
     List<SttBackendProvider> sttBackends = const [],
     List<TtsBackendProvider> ttsBackends = const [],
     List<DecisionModelProvider> decisionModels = const [],
+    List<ImageGeneratorProvider> imageGenerators = const [],
     // Opt-in agentic "skills" runtime, provided by the `flutter_edge_ai_agent`
     // package (each executor `implements SkillExecutorProvider`). Core holds
     // only this list + the probe-chain [SkillExecutorRegistry]; the concrete
@@ -376,6 +385,9 @@ class FlutterEdgeAi {
       }
       if (decisionModels.isNotEmpty) {
         DecisionModelRegistry.instance.registerAll(decisionModels);
+      }
+      if (imageGenerators.isNotEmpty) {
+        ImageGeneratorRegistry.instance.registerAll(imageGenerators);
       }
       if (skillExecutors.isNotEmpty) {
         SkillExecutorRegistry.instance.registerAll(skillExecutors);
@@ -1766,6 +1778,98 @@ class FlutterEdgeAi {
   static Future<void> uninstallCustomModel(String name) =>
       uninstallCustomModelNamed(name);
 
+  // === Image generators (design 12.3, 14.5) ===
+
+  /// Start building an image generator installation (files an
+  /// `ImageGeneratorProvider` registered with
+  /// `initialize(imageGenerators: …)` turns into an [ImageGenerator]).
+  @experimental
+  static ImageGenInstallationBuilder installImageGenerator() =>
+      ImageGenInstallationBuilder();
+
+  /// Makes the image generation installation [installationId] the active
+  /// image generator, as its install made it; the errors of
+  /// [activateModel].
+  @experimental
+  static Future<void> activateImageGenerator(String installationId) =>
+      activateInstallation(
+        installationId,
+        ModelManagementType.imageGen,
+        call: 'activateImageGenerator',
+      );
+
+  /// The active image generator's spec, or null.
+  @experimental
+  static ImageGenModelSpec? get activeImageGeneratorSpec =>
+      switch (activeImageGenModelOf(
+        FlutterEdgeAiPlugin.instance.modelManager,
+      )) {
+        final ImageGenModelSpec spec => spec,
+        _ => null,
+      };
+
+  /// Whether an image generator is installed and active.
+  @experimental
+  static bool hasActiveImageGenerator() => activeImageGeneratorSpec != null;
+
+  /// The active image generator. Built by its provider once and cached:
+  /// another call with the same [preferredBackend] returns the same
+  /// generator until it is closed, replaced or uninstalled, which closes
+  /// it; a call with another [preferredBackend] closes it and builds
+  /// another.
+  ///
+  /// Throws [StateError] with no active model, when no registered provider
+  /// handles it (`initialize(imageGenerators: …)`), when the provider of the
+  /// catalog it was installed from is missing, or when a file of it is gone.
+  @experimental
+  static Future<ImageGenerator> getActiveImageGenerator({
+    PreferredBackend? preferredBackend,
+  }) => FlutterEdgeAiPlugin.instance.createImageGenerator(
+    preferredBackend: preferredBackend,
+  );
+
+  /// Clears the active image generation identity (in-memory spec +
+  /// persisted prefs): the slot, not the files.
+  @experimental
+  static Future<void> clearActiveImageGenIdentity() =>
+      clearActiveImageGenIdentityOf(FlutterEdgeAiPlugin.instance.modelManager);
+
+  /// Uninstalls the active image generator, as [uninstallStt] uninstalls
+  /// the active speech recognizer: its files and identity, the generator
+  /// [getActiveImageGenerator] built from them closed first. No-op with none
+  /// active. With [installationId] that image generation installation is
+  /// uninstalled instead, as [uninstallStt] does with one.
+  @experimental
+  static Future<void> uninstallImageGenerator([String? installationId]) async {
+    final plugin = FlutterEdgeAiPlugin.instance;
+    final manager = plugin.modelManager;
+    if (installationId != null) {
+      return _uninstallById(
+        installationId,
+        ModelManagementType.imageGen,
+        call: 'uninstallImageGenerator',
+      );
+    }
+    final spec = activeImageGenModelOf(manager);
+    if (spec == null) return;
+    final lane = ServiceRegistry.instance.lifecycleLane;
+    final sources = await _recordedSources(spec);
+    Future<void> remove() => _removeIfStillActive(
+      spec,
+      sources: sources,
+      lane: lane,
+      active: () => activeImageGenModelOf(manager),
+      deleteFiles: () => manager.deleteModel(spec),
+      remove: () async {
+        await manager.deleteModel(spec);
+        await clearActiveImageGenIdentityOf(manager);
+      },
+    );
+    final removal = imageGenRemovalOf(plugin);
+    if (removal == null) return remove();
+    return removal({for (final file in spec.files) file.filename}, remove);
+  }
+
   /// Uninstall a model
   ///
   /// Removes the model's metadata and core's copy of its file. A file the app
@@ -3072,6 +3176,7 @@ class FlutterEdgeAi {
     SttRegistry.instance.reset();
     TtsRegistry.instance.reset();
     DecisionModelRegistry.instance.reset();
+    ImageGeneratorRegistry.instance.reset();
     SkillExecutorRegistry.instance.reset();
     HuggingFaceResolverRegistry.instance.reset();
     forgetLoadedProviders();

@@ -1,0 +1,125 @@
+// The active image generator, built once and cached, for the mobile,
+// desktop and web shells alike (design 12.3, 14.5).
+
+import 'dart:typed_data';
+
+import 'package:flutter_edge_ai/src/api/installations.dart'
+    show installationIdOfInstalled;
+import 'package:flutter_edge_ai/src/di/service_registry.dart';
+import 'package:flutter_edge_ai/src/domain/platform_types.dart'
+    show PreferredBackend;
+import 'package:flutter_edge_ai/src/image_gen/image_generator.dart';
+import 'package:flutter_edge_ai/src/image_gen/image_generator_provider.dart';
+import 'package:flutter_edge_ai/src/image_gen/image_generator_registry.dart';
+import 'package:flutter_edge_ai/src/lifecycle/slot_model_cache.dart';
+import 'package:flutter_edge_ai/src/model_file_manager_interface.dart';
+import 'package:flutter_edge_ai/src/model_management/image_gen_slot.dart';
+import 'package:flutter_edge_ai/src/model_management/install_rule.dart'
+    show refuseForeignRecords;
+import 'package:flutter_edge_ai/src/model_management/installation_files.dart';
+import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
+import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
+    show selectProvider;
+import 'package:flutter_edge_ai/src/registry/runtime_config.dart';
+
+/// What a cached image generator was built for: another key closes it and
+/// builds again.
+typedef ImageGeneratorCacheKey = ({
+  String installationId,
+  String provider,
+  PreferredBackend? preferredBackend,
+});
+
+/// A shell's image generator cache.
+SlotModelCache<ImageGenerator, ImageGeneratorCacheKey>
+newImageGeneratorCache() => SlotModelCache(
+  close: (generator) => generator.close(),
+  addCloseListener: (generator, listener) =>
+      generator.addCloseListener(listener),
+);
+
+/// The refusal of a spec no registered provider claims (design 12.3, as
+/// 12.1's for decision models).
+String noImageGeneratorMessage(String name) =>
+    'No image generator provider handles $name here; add one to '
+    'FlutterEdgeAi.initialize(imageGenerators: …), e.g. '
+    'LlamaImageGeneratorProvider from flutter_edge_ai_llama.';
+
+/// The provider that runs [spec], asked before any byte of an install and
+/// at every load: [StateError] when no provider claims it (or its catalog's
+/// is missing, 13.2).
+Future<ImageGeneratorProvider> imageGeneratorProviderFor(
+  ImageGenModelSpec spec,
+) async {
+  final pinned = await ServiceRegistry.maybeInstance?.v2Storage?.pinOf(spec);
+  return selectProvider<ImageGeneratorProvider>(
+        claiming: ImageGeneratorRegistry.instance.claiming(spec),
+        pinned: pinned,
+        nameOf: (p) => p.name,
+        displayName: spec.name,
+      ) ??
+      (throw StateError(noImageGeneratorMessage(spec.name)));
+}
+
+/// The active image generator of [manager], from [cache] or built by its
+/// provider. [read] reads a file's bytes on this platform.
+Future<ImageGenerator> obtainActiveImageGenerator(
+  SlotModelCache<ImageGenerator, ImageGeneratorCacheKey> cache,
+  ModelFileManager manager, {
+  required PreferredBackend? preferredBackend,
+  required Future<Uint8List> Function(String path) read,
+}) => cache.obtain(() async {
+  // Again after every wait: the active model may have changed.
+  final active = activeImageGenModelOf(manager);
+  if (active is! ImageGenModelSpec) {
+    throw StateError(
+      'No active image generator set. Use '
+      'FlutterEdgeAi.installImageGenerator() first.',
+    );
+  }
+  final provider = await imageGeneratorProviderFor(active);
+  final byKey = await manager.getModelFilePaths(active);
+  final paths = <String, String>{};
+  for (final file in active.files) {
+    final path = byKey?[file.prefsKey];
+    if (path == null) {
+      // A file a newer version of the app installed: say so, not that it
+      // is missing.
+      await refuseForeignRecords(active.files, operation: 'load');
+      throw StateError(
+        'The active image generator ${active.name} is not installed whole '
+        'any more (${file.filename} is missing): install it again.',
+      );
+    }
+    paths[file.filename] = path;
+  }
+  final installationId =
+      await ServiceRegistry.maybeInstance?.v2Storage?.installationOf(active) ??
+      installationIdOfInstalled(active);
+  // The hashes the install checked: the spec carries them, a restored one
+  // from its manifest.
+  final files = InstallationFiles(
+    installationId: installationId,
+    paths: paths,
+    sha256: {for (final f in active.files) f.filename: f.sha256},
+    read: read,
+  );
+  return (
+    key: (
+      installationId: installationId,
+      provider: provider.name,
+      preferredBackend: preferredBackend,
+    ),
+    files: paths.keys.toSet(),
+    label: active.name,
+    build: () => provider.createModel(
+      active,
+      files,
+      RuntimeConfig(
+        maxTokens: 0,
+        modelPath: paths[active.files.first.filename]!,
+        preferredBackend: preferredBackend,
+      ),
+    ),
+  );
+});

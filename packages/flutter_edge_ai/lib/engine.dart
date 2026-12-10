@@ -24,6 +24,8 @@ export 'src/decision_model/decision_model.dart'
     show DecisionSession, DecisionSessionRequest;
 export 'src/decision_model/decision_model_provider.dart'
     show DecisionModelProvider;
+export 'src/image_gen/image_generator_provider.dart'
+    show ImageGeneratorProvider;
 
 // The backend fallback loop an engine runs its load attempts through.
 export 'src/registry/backend_fallback.dart' show initializeWithBackendFallback;

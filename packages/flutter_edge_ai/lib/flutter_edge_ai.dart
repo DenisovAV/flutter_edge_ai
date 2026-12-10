@@ -208,6 +208,9 @@ export 'src/decision_model/decision_model_provider.dart'
 export 'src/api/custom_installation_builder.dart'
     show CustomInstallation, CustomInstallationBuilder;
 export 'src/model_management/model_leases.dart' show ModelLease;
+export 'src/api/image_gen_installation_builder.dart'
+    show ImageGenInstallation, ImageGenInstallationBuilder;
+export 'src/image_gen/image_generator.dart' show ImageGenerator;
 export 'src/api/inference_installation_builder.dart'
     show InferenceInstallation, InferenceInstallationBuilder;
 export 'src/api/embedding_installation_builder.dart'

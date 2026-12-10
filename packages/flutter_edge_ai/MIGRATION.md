@@ -30,6 +30,11 @@ lease.release();
   never checks or deletes the app's own file.
 - **`fromBundled`** takes a resource at the root of the app's bundled
   resources: a name with a path in it is refused (`ArgumentError`).
+- **Listed by file when installed by records.** A custom model installed
+  with `fromFile` or `fromBundled`, or on the web, has no installation of its
+  own: `listInstallations` lists one entry per file (as for every role's
+  records), and an entry's id uninstalls that file alone. Uninstall the
+  whole model with `uninstallCustomModel(name)`.
 - **`CustomInstallation.path` / `paths`** are valid while the model is
   installed, but do not hold it: an uninstall is not refused by them. They
   throw `UnsupportedError` on the web, where a lease serves the bytes

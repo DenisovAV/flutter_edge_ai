@@ -635,7 +635,10 @@ class FlutterEdgeAi {
   /// earlier release of the app, and every model on the web) is one
   /// [InstallationState.legacy] entry per file, a multi-file model and an
   /// earlier release's directory model included; its name is the file's.
-  /// Its id uninstalls that file, and an activation by it throws
+  /// So a voice or a custom model installed by records (`fromFile`,
+  /// `fromBundled`, the web) is listed once per file, and its id uninstalls
+  /// that file alone: uninstall the whole model with `uninstallTts` or
+  /// `uninstallCustomModel`. An activation by such an id throws
   /// [ArgumentError] (install the model with `install()`, which makes it
   /// active). So on the web no model is made active by its id in this
   /// release. A model an earlier release installed under a name an

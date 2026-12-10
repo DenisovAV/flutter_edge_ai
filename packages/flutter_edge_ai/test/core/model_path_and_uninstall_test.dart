@@ -186,6 +186,35 @@ void main() {
       expect(await FlutterEdgeAi.getModelPath('picked.task'), now.path);
     });
 
+    test('F17: install(activate: false) of the active fromFile model after '
+        'its container moved is the same file, not a replacement (#975 '
+        'panel)', () async {
+      debugAppContainerCanMove = true;
+      final containers = '${root.path}/Containers/Data/Application';
+      final recorded = '$containers/$_earlierContainer/Documents/picked.task';
+      final now = File('$containers/$_currentContainer/Documents/picked.task')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(_modelBytes);
+      await saveRecord('picked.task', FileSource(recorded));
+      await registerAppFile('picked.task', recorded);
+      await activateInstalledModel(
+        FlutterEdgeAiPlugin.instance.modelManager,
+        InferenceModelSpec(
+          name: 'picked',
+          modelSource: FileSource(recorded),
+          modelType: ModelType.gemmaIt,
+        ),
+      );
+      addTearDown(FlutterEdgeAi.clearActiveInferenceIdentity);
+
+      await FlutterEdgeAi.installModel(
+        modelType: ModelType.gemmaIt,
+        fileType: ModelFileType.task,
+      ).fromFile(now.path).install(activate: false);
+
+      expect(await FlutterEdgeAi.getModelPath('picked.task'), now.path);
+    });
+
     test('an install over a file a foreign record recorded in an earlier '
         'container is refused', () async {
       // Codex on #910: the foreign path names the earlier container; rebased,

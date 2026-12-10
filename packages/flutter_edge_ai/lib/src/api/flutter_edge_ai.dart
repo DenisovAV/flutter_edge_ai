@@ -34,6 +34,8 @@ import 'package:flutter_edge_ai/src/embedding/embedder_cache.dart'
 import 'package:flutter_edge_ai/src/lifecycle/slot_model_cache.dart'
     show decisionRemovalOf, sttRemovalOf, ttsRemovalOf;
 import 'package:flutter_edge_ai/src/api/decision_installation_builder.dart';
+import 'package:flutter_edge_ai/src/decision_model/active_decision_model.dart'
+    show openDecisionModelOf;
 import 'package:flutter_edge_ai/src/api/custom_installation_builder.dart';
 import 'package:meta/meta.dart' show experimental;
 import 'package:flutter_edge_ai/src/decision_model/decision_model.dart'
@@ -1653,6 +1655,22 @@ class FlutterEdgeAi {
       preferredBackend: preferredBackend ?? defaults?.preferredBackend,
     );
   }
+
+  /// A decision model of the decision installation [installationId] that
+  /// the caller owns and closes, beside the active one (two decision models
+  /// at once: a router and an entity tagger). Built on every call, never
+  /// cached. While it is open, its files' uninstall is refused with
+  /// [StateError]. The errors of [getActiveDecisionModel], and
+  /// [ArgumentError] for an id that is not a decision installation's.
+  @experimental
+  static Future<DecisionModel> openDecisionModel(
+    String installationId, {
+    ModelRuntimeDefaults? defaults,
+    PreferredBackend? preferredBackend,
+  }) => openDecisionModelOf(
+    installationId,
+    preferredBackend: preferredBackend ?? defaults?.preferredBackend,
+  );
 
   /// Clears the active decision identity (in-memory spec + persisted prefs):
   /// the slot, not the files.

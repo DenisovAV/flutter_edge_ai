@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_edge_ai/src/api/installations.dart'
-    show installationIdOfInstalled;
+    show currentInstallationId;
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/interface.dart' show FlutterEdgeAiPlugin;
 import 'package:flutter_edge_ai/src/model_management/installation_files.dart';
@@ -28,9 +28,10 @@ Future<ModelLease> acquireLeaseOf(ModelSpec spec, {required String holder}) =>
       final v2 = await ServiceRegistry.instance.v2Storage?.installationOf(spec);
       return ModelLeases.acquire(
         InstallationFiles(
-          installationId: v2 ?? installationIdOfInstalled(spec),
+          installationId: v2 ?? await currentInstallationId(spec),
           paths: paths,
           read: readLocation,
+          url: locationUrls(),
         ),
         displayName: spec.name,
         holder: holder,

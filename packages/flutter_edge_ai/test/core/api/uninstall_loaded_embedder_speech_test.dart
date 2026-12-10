@@ -1290,7 +1290,10 @@ void main() {
             isA<StateError>().having(
               (e) => e.message,
               'message',
-              allOf(contains("test_catalog's catalog"), contains('OtherTTS')),
+              allOf(
+                contains("test_catalog's catalog"),
+                contains('which is not registered'),
+              ),
             ),
           ),
         );

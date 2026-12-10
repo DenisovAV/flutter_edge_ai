@@ -29,28 +29,32 @@ typedef PinnedInstallation = ({String installationId, ProviderPin pin});
 /// [pinned] is null (an app's own install, an earlier release's), else the
 /// first that is [pinned]'s catalog's own provider. Throws [StateError]
 /// naming the catalog when none is: another provider never runs a pinned
-/// installation. Null when nothing claims an unpinned one.
+/// installation; the message tells a catalog provider that is not in
+/// [registered] (every registered provider of the role) from one that is
+/// and declines the model. Null when nothing claims an unpinned one.
 T? selectProvider<T extends Object>({
   required List<T> claiming,
+  required List<T> registered,
   required PinnedInstallation? pinned,
   required String Function(T provider) nameOf,
   required String displayName,
 }) {
   if (pinned == null) return claiming.firstOrNull;
   final (:installationId, :pin) = pinned;
+  bool ofCatalog(T provider) =>
+      provider is ModelCatalogSource &&
+      (provider as ModelCatalogSource).modelCatalog.name == pin.catalogName;
   for (final provider in claiming) {
-    if (provider is ModelCatalogSource &&
-        (provider as ModelCatalogSource).modelCatalog.name == pin.catalogName) {
-      return provider;
-    }
+    if (ofCatalog(provider)) return provider;
   }
-  final other = claiming.firstOrNull;
+  final declining = registered.where(ofCatalog).firstOrNull;
   throw StateError(
     '$displayName ($installationId) was installed from '
     "${pin.catalogName}'s catalog (${pin.variantId}) and runs only on its "
-    'provider; ${other == null ? 'no registered provider' : nameOf(other)} '
-    "would claim it. Add ${pin.catalogName}'s provider to "
-    'FlutterEdgeAi.initialize, or uninstall the model.',
+    'provider, ${declining == null ? 'which is not registered: add it to '
+              'FlutterEdgeAi.initialize, or uninstall the model.' : '${nameOf(declining)}, which declines it (its canHandle is '
+              'false here): it cannot run on another provider; uninstall the '
+              'model, or install one it runs.'}',
   );
 }
 

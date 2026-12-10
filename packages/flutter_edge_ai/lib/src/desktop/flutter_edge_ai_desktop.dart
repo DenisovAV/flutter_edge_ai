@@ -271,6 +271,7 @@ class FlutterEdgeAiDesktop extends FlutterEdgeAiPlugin {
     final config = runtimeConfigFor(params, modelPath: modelPath);
     engine ??= selectProvider(
       claiming: EngineRegistry.instance.claiming(spec),
+      registered: EngineRegistry.instance.registered,
       pinned: await pinForLoad(spec),
       nameOf: (e) => e.name,
       displayName: spec.name,
@@ -395,6 +396,7 @@ class FlutterEdgeAiDesktop extends FlutterEdgeAiPlugin {
     final SttBackendProvider? backend = activeSpec != null
         ? selectProvider(
             claiming: SttRegistry.instance.claiming(activeSpec),
+            registered: SttRegistry.instance.registered,
             pinned: await pinForLoad(activeSpec),
             nameOf: (b) => b.name,
             displayName: activeSpec.name,
@@ -482,6 +484,7 @@ class FlutterEdgeAiDesktop extends FlutterEdgeAiPlugin {
     );
     final backend = selectProvider(
       claiming: TtsRegistry.instance.claiming(activeModel),
+      registered: TtsRegistry.instance.registered,
       pinned: await pinForLoad(activeModel),
       nameOf: (b) => b.name,
       displayName: activeModel.name,

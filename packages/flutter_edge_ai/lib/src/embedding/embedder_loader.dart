@@ -125,6 +125,7 @@ Future<EmbeddingModel> loadActiveEmbedder({
   final backends = EmbeddingRegistry.instance;
   final backend = selectProvider(
     claiming: backends.claiming(active),
+    registered: backends.registered,
     pinned: await pinForLoad(active),
     nameOf: (b) => b.name,
     displayName: active.name,

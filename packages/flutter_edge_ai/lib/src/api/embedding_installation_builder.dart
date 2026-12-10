@@ -808,6 +808,7 @@ class EmbeddingInstallationBuilder {
     if (pinned == null) return backends.findFor(spec);
     return selectProvider(
       claiming: backends.claiming(spec),
+      registered: backends.registered,
       pinned: pinned,
       nameOf: (b) => b.name,
       displayName: spec.name,

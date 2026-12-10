@@ -77,6 +77,7 @@ void main() {
       expect(
         selectProvider<_Provider>(
           claiming: [other, own],
+          registered: [other, own],
           pinned: null,
           nameOf: nameOf,
           displayName: 'm',
@@ -86,6 +87,7 @@ void main() {
       expect(
         selectProvider<_Provider>(
           claiming: const [],
+          registered: const [],
           pinned: null,
           nameOf: nameOf,
           displayName: 'm',
@@ -99,6 +101,7 @@ void main() {
       expect(
         selectProvider<_Provider>(
           claiming: [other, own],
+          registered: [other, own],
           pinned: pinned,
           nameOf: nameOf,
           displayName: 'm',
@@ -107,11 +110,12 @@ void main() {
       );
     });
 
-    test('a pin no claiming provider serves is a StateError naming the '
-        'catalog and who would claim it', () {
+    test('a pin whose catalog\'s provider is not registered is a StateError '
+        'naming the catalog and saying so (panel F8 on #977)', () {
       expect(
         () => selectProvider<_Provider>(
           claiming: [other, _CatalogProvider('Else', 'catalog_b')],
+          registered: [other, _CatalogProvider('Else', 'catalog_b')],
           pinned: pinned,
           nameOf: nameOf,
           displayName: 'matcha',
@@ -123,14 +127,19 @@ void main() {
             allOf(
               contains('matcha (tts:0123456789abcdef)'),
               contains("catalog_a's catalog (tiny/v1)"),
-              contains('Other would claim it'),
+              contains('which is not registered'),
             ),
           ),
         ),
       );
+    });
+
+    test('a pin whose catalog\'s provider is registered but declines the '
+        'model says it declines, naming it (panel F8 on #977)', () {
       expect(
         () => selectProvider<_Provider>(
-          claiming: const [],
+          claiming: [other],
+          registered: [other, own],
           pinned: pinned,
           nameOf: nameOf,
           displayName: 'matcha',
@@ -139,7 +148,10 @@ void main() {
           isA<StateError>().having(
             (e) => e.message,
             'message',
-            contains('no registered provider would claim it'),
+            allOf(
+              contains("catalog_a's catalog (tiny/v1)"),
+              contains('Own, which declines it'),
+            ),
           ),
         ),
       );

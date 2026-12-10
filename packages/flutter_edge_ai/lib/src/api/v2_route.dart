@@ -143,12 +143,26 @@ List<Object> claimingProviders(ModelSpec spec) => switch (spec) {
   ),
 };
 
+/// Every registered provider of [spec]'s role.
+List<Object> registeredProviders(ModelSpec spec) => switch (spec) {
+  InferenceModelSpec() => EngineRegistry.instance.registered,
+  EmbeddingModelSpec() => EmbeddingRegistry.instance.registered,
+  SttModelSpec() => SttRegistry.instance.registered,
+  TtsModelSpec() => TtsRegistry.instance.registered,
+  _ => throw ArgumentError.value(
+    spec.runtimeType,
+    'spec',
+    'is no role with a provider registry',
+  ),
+};
+
 /// The provider that runs [spec] under [pinned] (none: its role's first
 /// claiming one), or null when none does (its catalog's is not registered).
 Object? providerUnderPin(ModelSpec spec, PinnedInstallation? pinned) {
   try {
     return selectProvider<Object>(
       claiming: claimingProviders(spec),
+      registered: registeredProviders(spec),
       pinned: pinned,
       nameOf: (p) => '$p',
       displayName: spec.name,

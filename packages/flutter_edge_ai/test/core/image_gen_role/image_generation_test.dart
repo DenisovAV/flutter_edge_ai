@@ -340,6 +340,19 @@ void main() {
       expect((g.isClosed, g.closeModelCalls, g.cancelled), (true, 1, 1));
     });
 
+    test(
+      'an engine whose closeModel closes its generator joins the close',
+      () async {
+        final g = _FakeGenerator(spec)..closeInCloseModel = true;
+        final clock = Stopwatch()..start();
+
+        await g.close();
+
+        expect(clock.elapsed, lessThan(const Duration(seconds: 1)));
+        expect((g.isClosed, g.closeModelCalls), (true, 1));
+      },
+    );
+
     test('a close stuck on a generation that does not stop fails the call '
         'after the limit, and ends when it does', () async {
       debugImageGenCloseLimit = const Duration(milliseconds: 50);
@@ -499,6 +512,9 @@ final class _FakeGenerator extends ImageGenerator {
   /// on its model does.
   var closeOnCancel = false;
 
+  /// Whether the engine's closeModel closes its generator again.
+  var closeInCloseModel = false;
+
   /// Whether every generation had ended when [closeModel] ran.
   bool? doneAtCloseModel;
 
@@ -507,6 +523,7 @@ final class _FakeGenerator extends ImageGenerator {
 
   @override
   Future<void> closeModel() async {
+    if (closeInCloseModel) await close();
     closeModelCalls++;
     doneAtCloseModel = _pending.every((c) => c.isCompleted);
   }

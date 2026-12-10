@@ -120,12 +120,18 @@ abstract base class ImageGenerator {
       if (_closeFuture != null) return Future<void>.value();
       _closeInsideRun = true;
     }
-    if (_closeFuture case final closing?) return closing;
+    if (_closeFuture case final closing?) {
+      // From inside the close itself (an engine's closeModel that closes
+      // its generator): joined, never awaited.
+      return identical(Zone.current[_closingKey], this)
+          ? Future<void>.value()
+          : closing;
+    }
     // Set before the close starts: what it runs synchronously (an engine's
     // cancel) may call close again.
     final done = Completer<void>();
     _closeFuture = done.future;
-    done.complete(_closeAll());
+    done.complete(runZoned(zoneValues: {_closingKey: this}, _closeAll));
     return done.future;
   }
 
@@ -321,6 +327,9 @@ abstract base class ImageGenerator {
     _ => ImageGenException('${spec.name} failed: $error', cause: error),
   };
 }
+
+/// Marks the zone a generator's close runs in with the generator.
+final _closingKey = Object();
 
 /// Marks the zone a generation runs in with its generator.
 final _runKey = Object();

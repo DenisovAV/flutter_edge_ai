@@ -127,6 +127,12 @@ abstract base class DecisionModel {
   /// builds; the close keeps running and ends when they do.
   @nonVirtual
   Future<void> close() {
+    // Called from inside an openSession (an engine that gives up on its
+    // model): the close does not wait for that opening, which cannot end
+    // before it does.
+    if (Zone.current[_openingKey] case final Future<void> opening) {
+      _opening.remove(opening);
+    }
     final closing = _closeFuture ??= _closeAll();
     final limit = debugDecisionCloseLimit ?? ModelCloseGate.defaultLimit;
     return closing.timeout(
@@ -280,14 +286,17 @@ abstract base class DecisionModel {
 
     final DecisionSession session;
     try {
-      session = await openSession(
-        DecisionSessionRequest._(
-          question: question,
-          options: copy,
-          questionType: questionType,
-          calibration: calibration,
-          instructions: instructions,
-          cancelToken: cancelToken,
+      session = await runZoned(
+        zoneValues: {_openingKey: opening.future},
+        () => openSession(
+          DecisionSessionRequest._(
+            question: question,
+            options: copy,
+            questionType: questionType,
+            calibration: calibration,
+            instructions: instructions,
+            cancelToken: cancelToken,
+          ),
         ),
       );
     } on DeciderException {
@@ -416,6 +425,9 @@ final class _SessionDecider extends Decider {
 /// before the engine's model, so nothing of it still reads its files when
 /// this ends.
 Future<void> closeDecisionModel(DecisionModel model) => model.close();
+
+/// Marks the zone an `openSession` runs in with its opening.
+final _openingKey = Object();
 
 /// A shorter limit for [DecisionModel.close], for tests.
 @visibleForTesting

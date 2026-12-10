@@ -213,6 +213,31 @@ void main() {
     expect(model.sessionsClosedAtCloseModel, isTrue);
   });
 
+  test(
+    'an openSession that closes its own model does not wait on itself',
+    () async {
+      debugDecisionCloseLimit = const Duration(seconds: 2);
+      addTearDown(() => debugDecisionCloseLimit = null);
+      final model = _FakeModel(spec)..closeWhileOpening = StateError('fatal');
+
+      final clock = Stopwatch()..start();
+      await expectLater(
+        model.createDecider(question: 'Who?', options: options),
+        throwsA(
+          isA<DeciderEngineException>().having(
+            (e) => e.cause,
+            'cause',
+            isA<StateError>(),
+          ),
+        ),
+      );
+
+      expect(clock.elapsed, lessThan(const Duration(seconds: 1)));
+      expect(model.isClosed, isTrue);
+      expect(model.closeModelCalls, 1);
+    },
+  );
+
   group('the decider over a session', () {
     test(
       'answers through the session, with its options and question type',
@@ -466,6 +491,10 @@ final class _FakeModel extends DecisionModel {
   /// Awaited by [openSession] before it opens, when set.
   Future<void>? openGate;
 
+  /// When set, [openSession] closes this model and fails with it, as an
+  /// engine that gives up on its model does.
+  Object? closeWhileOpening;
+
   @override
   Future<void> closeModel() async {
     closeModelCalls++;
@@ -475,6 +504,10 @@ final class _FakeModel extends DecisionModel {
   @override
   Future<DecisionSession> openSession(DecisionSessionRequest request) async {
     await openGate;
+    if (closeWhileOpening case final fatal?) {
+      await close();
+      throw fatal;
+    }
     opened++;
     final session = _FakeSession(request);
     sessions.add(session);

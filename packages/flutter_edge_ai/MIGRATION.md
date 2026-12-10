@@ -6,14 +6,16 @@ A model installed with `fromCatalog` (or `installModelFromCatalog`) on
 Android, iOS and desktop is pinned to the catalog it came from: only the
 provider whose `modelCatalog` is that catalog (the package that ships it)
 loads it, even when another registered provider claims it first. Without
-that provider in `FlutterEdgeAi.initialize` (or when it declines the
-model), the install throws a `StateError` naming the catalog before
-anything downloads, on every platform; a model installed while it was
-there throws the same at load once it is gone: register the package again,
-or uninstall the model. Reinstalling the same files with `fromNetwork` keeps the pin; a
+that provider in `FlutterEdgeAi.initialize`, or when it declines the
+model, the install throws a `StateError` naming the catalog before anything
+downloads, on every platform. Natively, a model installed while that
+provider was registered throws a `StateError` at load once it is gone:
+register the package again, or uninstall the model. The web keeps no pin,
+so there any provider that claims the model loads it. Reinstalling the same
+files with `fromNetwork` keeps the pin; a
 catalog install of files another catalog installed is refused (uninstall it
 first). `InstallationInfo.catalogVariant` names the variant. Models you
-install from your own URLs and every model on the web are not pinned.
+install from your own URLs are not pinned.
 
 - **A pinned load ignores `priority`:** the catalog's provider runs it,
   whatever other registered providers claim it first.

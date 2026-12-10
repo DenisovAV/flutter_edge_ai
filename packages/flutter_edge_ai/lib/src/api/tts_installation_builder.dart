@@ -76,7 +76,8 @@ class TtsInstallationBuilder {
   ///
   /// Before anything downloads, [install] also throws [StateError] when the
   /// variant's catalog's provider is not registered, or is and declines the
-  /// model: no other provider approves it.
+  /// model (it asks the registered providers' `modelCatalog` and
+  /// `canHandle`): no other provider approves it.
   TtsInstallationBuilder fromCatalog(TtsVariant variant, {String? token}) {
     fromNetwork(variant.baseUrl, token: token);
     _catalogVariant = variant;

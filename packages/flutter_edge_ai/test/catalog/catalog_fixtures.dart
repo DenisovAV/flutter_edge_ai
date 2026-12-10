@@ -92,7 +92,7 @@ final class TestLlm extends InferenceVariant {
   String get id => '$modelId/$slug';
 
   @override
-  String get catalogName => 'test_catalog';
+  String get catalogName => _testCatalog;
 
   @override
   final NpuTarget? npuTarget;
@@ -138,7 +138,7 @@ final class TestEmbedder extends EmbedderVariant {
   String get modelId => 'tiny-embedder';
 
   @override
-  String get catalogName => 'test_catalog';
+  String get catalogName => _testCatalog;
 
   @override
   int get dimension => 768;
@@ -196,7 +196,7 @@ final class TestTts extends TtsVariant {
   String get modelId => 'tiny-tts';
 
   @override
-  String get catalogName => 'test_catalog';
+  String get catalogName => _testCatalog;
 
   @override
   Set<PreferredBackend> get backendsHere => const {PreferredBackend.cpu};
@@ -231,7 +231,7 @@ final class TestStt extends SttVariant {
   String get modelId => 'tiny-stt';
 
   @override
-  String get catalogName => 'test_catalog';
+  String get catalogName => _testCatalog;
 
   @override
   final Set<PreferredBackend> backendsHere;
@@ -292,7 +292,11 @@ Future<void> clearActiveModels() async {
 }
 
 /// The fixtures' catalog name (every variant's `catalogName`).
-const catalogName = 'test_catalog';
+const catalogName = _testCatalog;
+
+// What the variants' `catalogName` getters return: inside a variant the
+// getter hides [catalogName].
+const _testCatalog = 'test_catalog';
 
 /// The providers of the fixtures' [catalogName] for each role, claiming
 /// every model: a catalog install is refused before any byte without its

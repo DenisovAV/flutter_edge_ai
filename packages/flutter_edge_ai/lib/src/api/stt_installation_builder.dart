@@ -67,7 +67,8 @@ class SttInstallationBuilder {
   ///
   /// Before anything downloads, [install] also throws [StateError] when the
   /// variant's catalog's provider is not registered, or is and declines the
-  /// model: no other provider approves it.
+  /// model (it asks the registered providers' `modelCatalog` and
+  /// `canHandle`): no other provider approves it.
   SttInstallationBuilder fromCatalog(SttVariant variant, {String? token}) {
     // Both files' values first: a refused one leaves the builder as it was.
     for (final file in variant.files) {

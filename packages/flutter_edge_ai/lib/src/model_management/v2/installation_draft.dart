@@ -95,7 +95,7 @@ final class InstallationDraft {
             IdentityFile(
               f.path,
               canonicalSource(f.source),
-              // The roles change how the files are read (PR 11).
+              // The roles change how the files are read.
               role: spec is ImageGenModelSpec ? f.role : null,
             ),
         ],

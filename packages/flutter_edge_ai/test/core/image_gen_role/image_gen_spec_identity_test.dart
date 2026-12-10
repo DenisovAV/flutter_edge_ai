@@ -1,5 +1,4 @@
-// The imageGen role's spec and active identity record (install storage v2,
-// PR 11; design 12.3).
+// The imageGen role's spec and active identity record (design 12.3).
 import 'dart:convert';
 
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';

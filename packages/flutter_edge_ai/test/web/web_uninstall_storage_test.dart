@@ -693,7 +693,7 @@ void main() {
 
     test('an image generator on the web is installed by its records, read '
         'through the browser, restored with its files\' roles, and '
-        'uninstalled (PR 11)', () async {
+        'uninstalled', () async {
       await start(WebStorageMode.cacheApi);
       final provider = _WebImageGeneratorProvider();
       ImageGeneratorRegistry.instance.registerAll([provider]);

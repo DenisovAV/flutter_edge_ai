@@ -36,7 +36,8 @@ lease.release();
   (by name, by id or by file name), a new install of a custom name and an
   install that would write its files again are refused with `StateError`
   naming the holders. A lease dropped without `release()` is said in release
-  builds and released. Leases live in memory: a new process holds none.
+  builds and released. Leases live in memory, per isolate: a new process,
+  or another isolate, holds none of them.
 - **`FlutterEdgeAi.openModel` holds a lease** until the model closes: an
   uninstall of its files is refused instead of deleting them under it. Close
   the model first.

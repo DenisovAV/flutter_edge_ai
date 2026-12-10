@@ -244,7 +244,9 @@ final class CustomInstallationBuilder {
       _cancelToken?.throwIfCancelled();
     }
     await release?.run(manager, spec);
-    if (v2Draft != null) await removeReplacedBy(v2Draft);
+    if (v2Draft != null) {
+      await removeReplacedBy(v2Draft, active: () => activeModelsOf(manager));
+    }
     // An earlier installation of the name that this install, by records
     // (`fromFile`, `fromBundled`), does not replace itself: it goes once
     // this one is installed (new first), unless a lease took it meanwhile.
@@ -302,12 +304,13 @@ Future<CustomInstallation> customInstallationNamed(String name) async {
 /// Uninstalls the custom model [name]; [StateError] while a lease holds it,
 /// and "Model not found" for a name not installed.
 Future<void> uninstallCustomModelNamed(String name) async {
-  final spec =
-      await installedCustomSpec(name) ??
-      (throw StateError('Model not found: $name'));
-  // In the lane step that deletes: a lease is taken in one too, so none is
-  // taken between the check and the delete (codex on PR 9).
+  // In the lane step that deletes: the model is found, and a lease checked,
+  // there (a lease is taken in one too), so neither a reinstall nor a lease
+  // comes between them and the delete.
   await ServiceRegistry.instance.lifecycleLane.runOrJoin(() async {
+    final spec =
+        await installedCustomSpec(name) ??
+        (throw StateError('Model not found: $name'));
     await _refuseLeased(spec, 'Uninstalling $name');
     await FlutterEdgeAiPlugin.instance.modelManager.deleteModel(spec);
   });

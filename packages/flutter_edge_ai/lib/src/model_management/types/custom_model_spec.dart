@@ -17,7 +17,7 @@ final class CustomModelFile extends ModelFile {
     String? name,
     this.expectedSize,
   }) : _source = source,
-       name = name ?? InferenceModelFile._extractFilenameFromSource(source),
+       name = name ?? _nameOf(source),
        _modelName = modelName {
     // A leaf name: one with a path in it would leave the model's directory
     // (codex on PR 9).
@@ -25,6 +25,20 @@ final class CustomModelFile extends ModelFile {
       this.name,
       parameterName: 'name',
     );
+    _checkSegmentLength(this.name, 'name');
+  }
+
+  /// The source's file name; [ArgumentError] for a URL that names none.
+  static String _nameOf(ModelSource source) {
+    try {
+      return InferenceModelFile._extractFilenameFromSource(source);
+    } on StateError {
+      throw ArgumentError.value(
+        source,
+        'source',
+        'names no file: give the file a name',
+      );
+    }
   }
 
   final ModelSource _source;
@@ -79,13 +93,20 @@ final class CustomModelSpec extends ModelSpec {
     if (_files.isEmpty) {
       throw ArgumentError.value(files, 'files', 'names no file');
     }
+    // Case-blind: on a case-insensitive file system (macOS, Windows) two
+    // names that differ only in case are one file.
     final names = <String>{};
     for (final file in _files) {
       if (file._modelName != name) {
         throw ArgumentError.value(file.name, 'files', 'is not of $name');
       }
-      if (!names.add(file.name)) {
-        throw ArgumentError.value(file.name, 'files', 'names a file twice');
+      if (!names.add(file.name.toLowerCase())) {
+        throw ArgumentError.value(
+          file.name,
+          'files',
+          'names a file twice (names that differ only in case are one file '
+              'on macOS and Windows)',
+        );
       }
     }
   }
@@ -141,7 +162,21 @@ String customFileNameOf(String path, String modelName) {
 /// names.
 void checkCustomModelName(String name) {
   FileNameUtils.validatePortableFileNameSegment(name, parameterName: 'name');
+  // Its directory is `custom.<name>`, one path segment.
+  _checkSegmentLength('custom.$name', 'name');
   if (name.contains('__')) {
     throw ArgumentError.value(name, 'name', 'must not contain "__"');
+  }
+}
+
+/// Throws [ArgumentError] for a path segment longer than the 255 bytes file
+/// systems take for one name.
+void _checkSegmentLength(String segment, String argument) {
+  if (utf8.encode(segment).length > 255) {
+    throw ArgumentError.value(
+      segment,
+      argument,
+      'is longer than the 255 bytes one file name may have',
+    );
   }
 }

@@ -2488,6 +2488,35 @@ void main() {
         expect(picked.existsSync(), isTrue, reason: "the app's own file");
       });
 
+      test('names that differ only in case, a name too long and a URL with '
+          'no file name are refused', () {
+        CustomModelFile file(String url) =>
+            CustomModelFile(source: ModelSource.network(url), modelName: 'net');
+
+        expect(
+          () => CustomModelSpec(
+            name: 'net',
+
+            files: [
+              file('https://example.com/a/Model.bin'),
+
+              file('https://example.com/b/model.bin'),
+            ],
+          ),
+
+          throwsArgumentError,
+        );
+
+        expect(() => checkCustomModelName('x' * 250), throwsArgumentError);
+
+        expect(
+          () => file('https://example.com/${'y' * 256}'),
+          throwsArgumentError,
+        );
+
+        expect(() => file('https://example.com'), throwsArgumentError);
+      });
+
       test(
         'a file named with its record\'s prefix is refused, not stripped',
         () {

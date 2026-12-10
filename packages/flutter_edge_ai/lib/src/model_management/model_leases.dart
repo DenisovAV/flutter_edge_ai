@@ -13,7 +13,8 @@ import 'package:meta/meta.dart' show experimental, internal, visibleForTesting;
 /// with [StateError]. Release it once whatever reads the files is closed.
 ///
 /// A lease dropped without [release] is said in release builds when it is
-/// garbage collected, and released then.
+/// garbage collected, and released then; Dart does not promise a collection
+/// at any time, so release it yourself.
 @experimental
 final class ModelLease {
   ModelLease._(this._files, this.holder, this._key);

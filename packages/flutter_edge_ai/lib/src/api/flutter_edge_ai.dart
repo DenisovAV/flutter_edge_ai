@@ -867,8 +867,10 @@ class FlutterEdgeAi {
   ///
   /// [spec] must be the installed model, as `install()` returned it. Register
   /// a file without making it the active model with
-  /// `installModel(…).fromFile(path).install(activate: false)`. Uninstalling
-  /// a model does not close the models opened on it.
+  /// `installModel(…).fromFile(path).install(activate: false)`. The model
+  /// holds its files until it closes: their uninstall, and another install
+  /// that would replace them, throw [StateError] naming
+  /// `FlutterEdgeAi.openModel`. Close it first.
   ///
   /// The engine that runs [spec] must implement [MultiModelEngine]
   /// (`LiteRtLmEngine` does); otherwise this throws [UnsupportedError] before
@@ -1796,6 +1798,11 @@ class FlutterEdgeAi {
   /// A model of another role that is no longer active but still open from
   /// the file (an embedder, recognizer, synthesizer or decision model) is
   /// closed before the file goes.
+  ///
+  /// A file a lease holds (a model [openModel] opened, a custom model's
+  /// `ModelLease`) is not uninstalled: [StateError] naming the holders,
+  /// before anything closes or is cleared. Release it, or close the model,
+  /// first.
   ///
   /// Parameters:
   /// - [modelId]: Model filename to uninstall, a directory model's name, a

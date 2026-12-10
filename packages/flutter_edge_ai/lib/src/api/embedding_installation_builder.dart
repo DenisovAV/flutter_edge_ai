@@ -794,8 +794,7 @@ class EmbeddingInstallationBuilder {
   }
 
   /// The pin a catalog install writes, or null for any other: its checks
-  /// before the download ask the backend that will run it (panel F6 on
-  /// #977).
+  /// before the download ask the backend that will run it.
   PinnedInstallation? _pinAboutToBeWritten() => switch (_catalogVariant) {
     final v? => (
       installationId: v.id,

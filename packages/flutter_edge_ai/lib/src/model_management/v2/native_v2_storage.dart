@@ -481,12 +481,13 @@ final class NativeV2Storage implements V2Storage {
     return null;
   }
 
-  /// Refuses a load whose installation's pin cannot be known (panel F2 on
-  /// #977).
-  Never _unknownPin(ModelSpec spec, String id, String why) => throw StateError(
-    '${spec.name}: its installation $id $why, so whether it runs only on a '
-    "catalog's provider is not known, and it is not loaded. Install it again.",
-  );
+  /// Refuses a load whose installation's pin cannot be known, saying the
+  /// way out ([remedy]).
+  Never _unknownPin(ModelSpec spec, String id, String why, String remedy) =>
+      throw StateError(
+        '${spec.name}: its installation $id $why, so whether it runs only on '
+        "a catalog's provider is not known, and it is not loaded. $remedy",
+      );
 
   /// Refused with [ModelStorageException], before anything goes, when a
   /// later release's manifest has the carrier [name].
@@ -614,11 +615,15 @@ final class NativeV2Storage implements V2Storage {
             spec,
             id,
             'cannot be read ($reason)',
+            'Install it again.',
           ),
           ForeignManifest() when strict => _unknownPin(
             spec,
             id,
             'was written by a newer version of the app',
+            // A reinstall keeps a newer release's manifest, and an uninstall
+            // refuses it: only that release can load it.
+            'Update the app to load it.',
           ),
           _ => null,
         };

@@ -105,7 +105,7 @@ Future<void> closeRepinned(
   final after = await ServiceRegistry.instance.v2Storage?.pinOf(spec);
   if (after?.pin.name != catalogName) return;
   // The provider the old pin chose runs it under the new one too: its
-  // model stays (panel F3 on #977).
+  // model stays.
   final was = providerThatLoaded(spec);
   if (was != null && identical(was, providerUnderPin(spec, after))) return;
   // A built-in OS model reads no file: the cache knows it by its carrier.

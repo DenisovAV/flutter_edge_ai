@@ -79,7 +79,7 @@ void main() {
     }
 
     test('$label: openModel of a catalog install runs on its catalog\'s '
-        'engine though another claims it first (panel F7 on #977)', () async {
+        'engine though another claims it first', () async {
       final other = _CatalogMultiEngine('other_catalog');
       final own = _CatalogMultiEngine('test_catalog');
       await useShell(other);

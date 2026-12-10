@@ -88,6 +88,8 @@ import 'package:flutter_edge_ai/src/domain/platform_types.dart';
 import 'package:flutter_edge_ai/src/domain/no_active_model_error.dart';
 import 'package:flutter_edge_ai/src/catalog/model_catalog.dart';
 import 'package:flutter_edge_ai/src/catalog/registered_catalog.dart';
+import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
+    show forgetLoadedProviders;
 
 /// Modern API facade for Flutter Edge AI
 ///
@@ -2821,5 +2823,6 @@ class FlutterEdgeAi {
     TtsRegistry.instance.reset();
     SkillExecutorRegistry.instance.reset();
     HuggingFaceResolverRegistry.instance.reset();
+    forgetLoadedProviders();
   }
 }

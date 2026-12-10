@@ -174,7 +174,7 @@ void main() {
     });
 
     test('a reserved mediapipe- name no backend claims says the name is '
-        'reserved (panel F9 on #977)', () async {
+        'reserved', () async {
       EmbeddingRegistry.instance.registerAll([
         _Backend((spec) => !spec.files.first.filename.startsWith('mediapipe-')),
       ]);
@@ -467,8 +467,7 @@ void main() {
     });
 
     test('a catalog variant without a tokenizer is checked by its catalog\'s '
-        'backend: with none registered, refused naming the catalog (panel F6 '
-        'on #977)', () async {
+        'backend: with none registered, refused naming the catalog', () async {
       EmbeddingRegistry.instance.registerAll([liteRtLike]);
       final variant = TestEmbedder(
         model: artifact('mobilenet_v3_small.tflite'),

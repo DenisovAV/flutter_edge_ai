@@ -111,7 +111,7 @@ void main() {
     });
 
     test('a pin whose catalog\'s provider is not registered is a StateError '
-        'naming the catalog and saying so (panel F8 on #977)', () {
+        'naming the catalog and saying so', () {
       expect(
         () => selectProvider<_Provider>(
           claiming: [other, _CatalogProvider('Else', 'catalog_b')],
@@ -135,7 +135,7 @@ void main() {
     });
 
     test('a pin whose catalog\'s provider is registered but declines the '
-        'model says it declines, naming it (panel F8 on #977)', () {
+        'model says it declines, naming it', () {
       expect(
         () => selectProvider<_Provider>(
           claiming: [other],

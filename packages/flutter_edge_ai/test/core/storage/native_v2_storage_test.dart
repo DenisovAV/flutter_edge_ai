@@ -136,7 +136,7 @@ void main() {
     );
   });
 
-  group('pinOf for a load (panel F2 on #977)', () {
+  group('pinOf for a load', () {
     final spec = llm('https://a.example/pinned.task');
     String id() => InstallationDraft.of(spec).installationId;
 
@@ -162,19 +162,35 @@ void main() {
       },
     );
 
-    for (final (why, raw) in [
-      ('cannot be read', 'not json'),
+    final builtIn = InferenceModelSpec(
+      name: 'os-model',
+      modelSource: ModelSource.bundled('os-model'),
+      modelType: ModelType.general,
+      fileType: ModelFileType.builtIn,
+    );
+    for (final (kind, model, idOf) in [
+      ('file', spec, () => id()),
       (
-        'was written by a newer version of the app',
-        null, // a later schema, filled below
+        'built-in',
+        builtIn,
+        () => InstallationDraft.fileless(builtIn).installationId,
       ),
     ]) {
-      test(
-        'a manifest that $why refuses a load, and is no pin to an install',
-        () async {
+      for (final (why, raw, remedy) in [
+        ('cannot be read', 'not json', 'Install it again.'),
+        (
+          'was written by a newer version of the app',
+          null, // a later schema, filled below
+          'Update the app to load it.',
+        ),
+      ]) {
+        test('a $kind model whose manifest $why refuses a load, saying '
+            '"$remedy", and is no pin to an install', () async {
           var value = raw;
           if (value == null) {
-            final d = InstallationDraft.of(spec);
+            final d = kind == 'file'
+                ? InstallationDraft.of(model)
+                : InstallationDraft.fileless(model);
             final json = d
                 .manifest(
                   sizes: {for (final f in d.files) f.path: 1},
@@ -184,21 +200,43 @@ void main() {
             value = json.replaceFirst('"schema":1', '"schema":2');
             expect(value, isNot(json), reason: 'the schema was rewritten');
           }
-          await store.put('inst_${id()}', value);
-          expect(await v2.pinOf(spec), isNull);
+          await store.put('inst_${idOf()}', value);
+          expect(await v2.pinOf(model), isNull);
           await expectLater(
-            v2.pinOf(spec, forLoad: true),
+            v2.pinOf(model, forLoad: true),
             throwsA(
               isA<StateError>().having(
                 (e) => e.message,
                 'message',
-                allOf(contains(id()), contains(why)),
+                allOf(contains(idOf()), contains(why), contains(remedy)),
               ),
             ),
           );
-        },
-      );
+        });
+      }
     }
+
+    test('a built-in model\'s installation that is not installed is no pin, '
+        'as a file model\'s', () async {
+      final d = InstallationDraft.fileless(
+        builtIn,
+      ).fromCatalog((name: 'catalog_a', variant: 'os'));
+      final json = d
+          .manifest(sizes: const {}, installedAt: DateTime.utc(2026))
+          .encode();
+      await store.put('inst_${d.installationId}', json);
+      expect((await v2.pinOf(builtIn))?.pin.name, 'catalog_a');
+
+      final damaged = json.replaceFirst(
+        '"state":"installed"',
+        '"state":"damaged"',
+      );
+      expect(damaged, isNot(json), reason: 'the state was rewritten');
+      await store.put('inst_${d.installationId}', damaged);
+      for (final forLoad in [false, true]) {
+        expect(await v2.pinOf(builtIn, forLoad: forLoad), isNull);
+      }
+    });
 
     test('a root that cannot be opened refuses a load of a spec found by its '
         'files', () async {
@@ -536,41 +574,38 @@ void main() {
       );
     });
 
-    test(
-      'a pinned installation that loses one file by name keeps its pin; '
-      'one that loses its last file goes with it (panel F4 on #977)',
-      () async {
-        final withLora = InferenceModelSpec(
-          name: 'm',
-          modelSource: ModelSource.network('https://m.example/m.task'),
-          loraSource: ModelSource.network('https://m.example/l.bin'),
-          modelType: ModelType.gemmaIt,
-        );
-        final d = InstallationDraft.of(
-          withLora,
-        ).fromCatalog((name: 'catalog_a', variant: 'tiny'));
-        await store.put(
-          'inst_${d.installationId}',
-          d
-              .manifest(
-                sizes: {for (final f in d.files) f.path: 1},
-                installedAt: DateTime.utc(2026, 12, 1),
-              )
-              .encode(),
-        );
-        for (final f in d.files) {
-          File(fileOf(withLora, f.path))
-            ..createSync(recursive: true)
-            ..writeAsStringSync('x');
-        }
+    test('a pinned installation that loses one file by name keeps its pin; '
+        'one that loses its last file goes with it', () async {
+      final withLora = InferenceModelSpec(
+        name: 'm',
+        modelSource: ModelSource.network('https://m.example/m.task'),
+        loraSource: ModelSource.network('https://m.example/l.bin'),
+        modelType: ModelType.gemmaIt,
+      );
+      final d = InstallationDraft.of(
+        withLora,
+      ).fromCatalog((name: 'catalog_a', variant: 'tiny'));
+      await store.put(
+        'inst_${d.installationId}',
+        d
+            .manifest(
+              sizes: {for (final f in d.files) f.path: 1},
+              installedAt: DateTime.utc(2026, 12, 1),
+            )
+            .encode(),
+      );
+      for (final f in d.files) {
+        File(fileOf(withLora, f.path))
+          ..createSync(recursive: true)
+          ..writeAsStringSync('x');
+      }
 
-        await v2.records.deleteModel(d.files[1].path);
+      await v2.records.deleteModel(d.files[1].path);
 
-        expect((await v2.pinOf(withLora))?.pin.name, 'catalog_a');
-        await v2.records.deleteModel('m.task');
-        expect(await v2.pinOf(withLora), isNull);
-      },
-    );
+      expect((await v2.pinOf(withLora))?.pin.name, 'catalog_a');
+      await v2.records.deleteModel('m.task');
+      expect(await v2.pinOf(withLora), isNull);
+    });
 
     test('bytes that cannot be deleted are left for the next start; the '
         'record goes, and nothing throws', () async {

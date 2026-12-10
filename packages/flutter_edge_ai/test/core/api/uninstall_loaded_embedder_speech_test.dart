@@ -587,6 +587,8 @@ void main() {
         await ServiceRegistry.initialize(
           downloadService: _FixtureDownloadService(_fixtureBytes),
         );
+        // A fresh shell: the desktop one is a process singleton with no reset;
+        // both restore through the same MobileModelManager.
         FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
         await FlutterEdgeAiPlugin.instance.modelManager.ensureInitialized();
       }
@@ -1159,28 +1161,25 @@ void main() {
         expect((own.built.length, other.built.length), (1, 1));
       });
 
-      test(
-        'a catalog install that pins the active voice to the provider '
-        'that built it keeps the synthesizer open (panel F3 on #977)',
-        () async {
-          // The desktop shell keeps what it built across tests: closed here.
-          addTearDown(FlutterEdgeAi.uninstallTts);
-          final own = _FakeTtsBackend();
-          TtsRegistry.instance.registerAll([own]);
-          await FlutterEdgeAi.clearActiveTtsIdentity();
-          final variant = fixtures.TestTts();
-          await FlutterEdgeAi.installTts()
-              .fromNetwork(variant.baseUrl)
-              .ofType(variant.type)
-              .install();
-          final synthesizer = await FlutterEdgeAi.getActiveTts();
+      test('a catalog install that pins the active voice to the provider '
+          'that built it keeps the synthesizer open', () async {
+        // The desktop shell keeps what it built across tests: closed here.
+        addTearDown(FlutterEdgeAi.uninstallTts);
+        final own = _FakeTtsBackend();
+        TtsRegistry.instance.registerAll([own]);
+        await FlutterEdgeAi.clearActiveTtsIdentity();
+        final variant = fixtures.TestTts();
+        await FlutterEdgeAi.installTts()
+            .fromNetwork(variant.baseUrl)
+            .ofType(variant.type)
+            .install();
+        final synthesizer = await FlutterEdgeAi.getActiveTts();
 
-          await FlutterEdgeAi.installTts().fromCatalog(variant).install();
+        await FlutterEdgeAi.installTts().fromCatalog(variant).install();
 
-          expect(own.built.single.closeCalls, 0);
-          expect(await FlutterEdgeAi.getActiveTts(), same(synthesizer));
-        },
-      );
+        expect(own.built.single.closeCalls, 0);
+        expect(await FlutterEdgeAi.getActiveTts(), same(synthesizer));
+      });
 
       test(
         'a catalog install whose provider was registered after the '
@@ -1244,7 +1243,7 @@ void main() {
         expect((own.describeCalls, early.describeCalls), (1, 1));
       });
 
-      // Panel F7 on #977: every role's load asks the pin, before and after
+      // Every role's load asks the pin, before and after
       // a restart (the active spec then names its files as FileSources and
       // the pin is found by their paths).
       Future<void> pinnedAtLoad({
@@ -3097,7 +3096,7 @@ void main() {
     });
 
     test('a built-in catalog variant\'s installation is pinned to its '
-        'catalog (PR 7)', () async {
+        'catalog', () async {
       final variant = fixtures.TestLlm(
         'os',
         modelId: 'nano',

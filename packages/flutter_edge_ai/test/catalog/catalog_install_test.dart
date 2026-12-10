@@ -396,26 +396,23 @@ void main() {
       expect(progress.last, 100);
     });
 
-    test(
-      'a catalog embedder without a tokenizer is checked by its '
-      'catalog\'s backend, not the first registered (panel F6 on #977)',
-      () async {
-        await ServiceRegistry.initialize(downloadService: downloads);
-        await FlutterEdgeAi.initialize(
-          embeddingBackends: [
-            _Embedder('other', needsTokenizer: true),
-            _Embedder('own', needsTokenizer: false, catalog: 'test_catalog'),
-          ],
-        );
-        await clearActiveModels();
+    test('a catalog embedder without a tokenizer is checked by its '
+        'catalog\'s backend, not the first registered', () async {
+      await ServiceRegistry.initialize(downloadService: downloads);
+      await FlutterEdgeAi.initialize(
+        embeddingBackends: [
+          _Embedder('other', needsTokenizer: true),
+          _Embedder('own', needsTokenizer: false, catalog: 'test_catalog'),
+        ],
+      );
+      await clearActiveModels();
 
-        final installation = await FlutterEdgeAi.installEmbedder()
-            .fromCatalog(TestEmbedder(model: artifact('emb_256.tflite')))
-            .install();
+      final installation = await FlutterEdgeAi.installEmbedder()
+          .fromCatalog(TestEmbedder(model: artifact('emb_256.tflite')))
+          .install();
 
-        expect(installation.spec.tokenizerSource, isNull);
-      },
-    );
+      expect(installation.spec.tokenizerSource, isNull);
+    });
 
     test('the wrong size never becomes the active embedder', () async {
       await initialize();

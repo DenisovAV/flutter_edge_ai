@@ -80,7 +80,7 @@ void main() {
   Future<OwnManifest?> manifestOf(InstallationDraft d) async =>
       await ManifestStore(store).read(d.installationId) as OwnManifest?;
 
-  group('catalog pins at publish (PR 7, design 13.3)', () {
+  group('catalog pins at publish (design 13.3)', () {
     const ours = (name: 'catalog_a', variant: 'tiny/seq256');
     test('a catalog install records its pin', () async {
       await installer.install(embedder.fromCatalog(ours));
@@ -101,7 +101,7 @@ void main() {
     );
 
     test('a catalog install whose installation goes between its plan and its '
-        'pin fails, naming it (panel F5 on #977)', () async {
+        'pin fails, naming it', () async {
       await installer.install(embedder);
 
       final pinning = installer.install(embedder.fromCatalog(ours));

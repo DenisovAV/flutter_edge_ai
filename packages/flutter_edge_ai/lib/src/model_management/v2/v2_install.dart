@@ -251,7 +251,7 @@ final class V2Install {
         return _lane.run(() async {
           final stored = await _manifests.read(draft.installationId);
           // Gone, or no longer readable, since this install planned: nothing
-          // is pinned, and that is no success (panel F5 on #977).
+          // is pinned, and that is no success.
           if (stored is! OwnManifest) {
             throw StateError(
               '${draft.displayName} was uninstalled, or its installation '

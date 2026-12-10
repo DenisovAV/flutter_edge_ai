@@ -74,6 +74,10 @@ Object? providerThatLoaded(ModelSpec spec) => _loadedBy[_loadKey(spec)];
 
 final _loadedBy = <String, Object>{};
 
+/// Forgets every provider [noteLoadedBy] noted: at `dispose`, which closes
+/// the models and drops the providers.
+void forgetLoadedProviders() => _loadedBy.clear();
+
 /// A role's files name its installation; a model that reads none, its name.
 String _loadKey(ModelSpec spec) {
   final names = [for (final f in spec.files) f.filename]..sort();

@@ -1121,20 +1121,27 @@ class MobileModelManager extends ModelFileManager
       }
 
       // The built-in OS models of the role are installations too (design
-      // 9.3): each goes, but the spec's own.
+      // 9.3): each goes, but the spec's own and the active one's, which a
+      // failed install would leave without its installation (#975 panel
+      // F10).
       if (spec.type == ModelManagementType.inference) {
-        final keep =
-            spec is InferenceModelSpec && spec.fileType == ModelFileType.builtIn
-            ? filelessCarrier(spec)
-            : null;
+        final keep = {
+          for (final model in [spec, activeInferenceModel])
+            if (model case final InferenceModelSpec m
+                when m.fileType == ModelFileType.builtIn)
+              filelessCarrier(m),
+        };
         final v2 = registry.v2Storage;
         for (final manifest in await v2?.manifests() ?? const []) {
           final carrier = filelessCarrierOf(manifest);
-          if (carrier == null || carrier == keep) continue;
+          if (carrier == null || keep.contains(carrier)) continue;
           try {
             await v2!.uninstallFileless({manifest.installationId});
-          } catch (e) {
-            edgeAiLog('Failed to uninstall built-in model $carrier: $e');
+          } on Exception catch (e) {
+            warnInRelease(
+              'Install storage: the replace policy could not uninstall the '
+              'built-in model $carrier ($e); it stays installed.',
+            );
           }
         }
       }

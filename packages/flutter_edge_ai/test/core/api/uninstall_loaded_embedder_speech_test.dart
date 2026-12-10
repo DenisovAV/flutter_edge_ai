@@ -2544,6 +2544,50 @@ void main() {
       );
     });
 
+    test(
+      'F10: the replace policy\'s cleanup keeps the active built-in '
+      'model\'s installation: a failed install leaves it (#975 panel)',
+      () async {
+        EngineRegistry.instance
+          ..reset()
+          ..registerAll([_FakeEngine()]);
+        addTearDown(EngineRegistry.instance.reset);
+        addTearDown(FlutterEdgeAi.clearActiveInferenceIdentity);
+        await FlutterEdgeAi.installModel(
+          modelType: ModelType.general,
+          fileType: ModelFileType.builtIn,
+        ).fromBundled('gemini-nano').install();
+
+        final manager =
+            FlutterEdgeAiPlugin.instance.modelManager as MobileModelManager;
+        manager.debugCleanupTasksOfType = (_, _) async {};
+        addTearDown(() => manager.debugCleanupTasksOfType = null);
+        await expectLater(
+          manager.ensureModelReadyFromSpec(
+            InferenceModelSpec(
+              name: 'llm',
+              // The 2.8 path, which cleans up before it installs: a
+              // bundled resource a macOS host does not have fails after.
+              modelSource: ModelSource.bundled('llm.task'),
+              modelType: ModelType.gemmaIt,
+              replacePolicy: ModelReplacePolicy.replace,
+            ),
+          ),
+          throwsA(anything),
+        );
+
+        expect(
+          [
+            for (final i in await FlutterEdgeAi.listInstallations(
+              type: ModelManagementType.inference,
+            ))
+              i.displayName,
+          ],
+          ['gemini-nano'],
+        );
+      },
+    );
+
     test('an activation by id whose installation is uninstalled before its '
         'lane step activates nothing (codex P1)', () async {
       final installation = await FlutterEdgeAi.installModel(

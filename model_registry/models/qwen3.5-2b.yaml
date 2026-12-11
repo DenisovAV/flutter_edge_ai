@@ -1,9 +1,10 @@
 # Model registry entry. Schema and rules: model_registry/README.md.
 # Added 2026-11-29 (#865). Both builds are LiteRT-LM 0.19-era fp32 exports
-# (GPU peaks of 4.7-5.5 GB; up to native-v0.20.0 their GPU programs were
-# compiled again at every engine creation, LiteRT-LM #4178), so they default to
-# the CPU, and their templates hard-code an empty think block. `int8` is
-# CPU-only (withheld on the GPU: no composite ops, LiteRT-LM #4178). On the
+# (GPU peaks of 4.7-5.5 GB), so they default to the CPU, and their templates
+# hard-code an empty think block. Up to native-v0.20.0 the GPU programs of both
+# were compiled again at every engine creation (LiteRT-LM #4178); from
+# native-v0.20.1 `vl-int8`'s restore from the cache and `int8`'s still do not
+# (no composite ops), so `int8` is CPU-only (withheld on the GPU). On the
 # Android GPU it failed engine create on a Pixel 9 Pro (Mali-G715, "Out of
 # host memory", 3/3, https://gist.github.com/DenisovAV/4f7e10f5f0e7c566c2a6cb03b1480b69)
 # and one load in two on the vivo's Adreno 616 (vivo_runs.log in

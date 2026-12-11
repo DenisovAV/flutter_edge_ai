@@ -39,7 +39,11 @@ Duration structuredTurnErrorEndTimeout = const Duration(seconds: 5);
 /// next turn waits for its end).
 @internal
 final class StructuredSession extends InferenceModelSession {
-  StructuredSession(this.engineSession, this.format, {required this.engine});
+  StructuredSession(this.engineSession, this.format, {required this.engine}) {
+    // Its close closes the engine session: a close the engine session's
+    // code asks of this one, or of the model, does not wait for itself.
+    setSessionPart(this, engineSession);
+  }
 
   /// The engine's own session.
   final InferenceModelSession engineSession;

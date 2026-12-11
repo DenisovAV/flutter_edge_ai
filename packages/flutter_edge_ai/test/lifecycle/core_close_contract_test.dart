@@ -19,7 +19,8 @@ import 'package:flutter_edge_ai/engine.dart'
         ImageGenerationTask,
         ImageGenerator,
         ImageRequest,
-        SessionRequest;
+        SessionRequest,
+        StructuredOutputSupport;
 import 'package:flutter_edge_ai/src/interface.dart' show startEngineTurn;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/lifecycle/core_closer.dart'
@@ -69,6 +70,13 @@ final class _Model extends InferenceModel {
   /// Thrown by the close of every session it opens from now on, when set.
   Object? openedCloseError;
 
+  /// Thrown by [engineSessions] while set, as an engine getter might.
+  Object? engineSessionsError;
+
+  @override
+  StructuredOutputSupport get engineStructuredOutputSupport =>
+      const StructuredOutputSupport(keywords: ResponseFormat.dialect);
+
   /// What an open waits for before it opens, when set (a native lock held
   /// by a running turn).
   Future<void>? openWaitsFor;
@@ -77,8 +85,10 @@ final class _Model extends InferenceModel {
   InferenceModelSession? get session => null;
 
   @override
-  List<InferenceModelSession> get engineSessions =>
-      listsSessions ? [...opened] : const [];
+  List<InferenceModelSession> get engineSessions {
+    if (engineSessionsError case final e?) throw e;
+    return listsSessions ? [...opened] : const [];
+  }
 
   @override
   Future<InferenceModelSession> openEngineSession(
@@ -532,6 +542,46 @@ void main() {
     await closing;
     expect(b.isClosed, isTrue);
     await model.close();
+  });
+
+  test(
+    'the engine session of a structured session the engine does not list: '
+    'its code awaiting the model\'s close does not wait for itself',
+    () async {
+      debugCoreCloseLimit = const Duration(seconds: 1);
+      addTearDown(() => debugCoreCloseLimit = null);
+      final model = _Model(_Engine(), listsSessions: false);
+      await model.openSession(responseFormat: ResponseFormat.jsonObject());
+      final engineSession = model.opened.single;
+      final callbackDone = Completer<void>();
+      engineSession.engine.during = () => callbackDone.future;
+
+      await CoreCloser.of(engineSession).runInEngine(() async {
+        await model.close();
+      });
+      callbackDone.complete();
+
+      await CoreCloser.of(
+        model,
+      ).closeUntimed().timeout(const Duration(seconds: 2));
+      expect(engineSession.isClosed, isTrue);
+      expect(model.isClosed, isTrue);
+    },
+  );
+
+  test('a close asked from engine code never throws synchronously, even '
+      'when an engine getter it reads fails', () async {
+    final model = _Model(_Engine());
+    final session = await model.openSession() as _Session;
+    model.engineSessionsError = StateError('getter failed');
+    late final Future<void> closing;
+    CoreCloser.of(session).runInEngine(() {
+      closing = model.close();
+    });
+    model.engineSessionsError = null;
+    await closing;
+    await CoreCloser.of(model).closeUntimed();
+    expect(model.isClosed, isTrue);
   });
 
   test('an open the close overtook fails with the StateError "closed", even '

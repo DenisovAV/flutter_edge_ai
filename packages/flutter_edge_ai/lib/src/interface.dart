@@ -1124,6 +1124,18 @@ class SessionMetrics {
   }
 }
 
+/// The session another session's close closes (a structured session's
+/// engine session), for [CoreCloser]'s join rule.
+final _sessionParts = Expando<InferenceModelSession>('session part');
+
+/// Records that [wrapper]'s close closes [part]: a close asked from [part]'s
+/// engine code of [wrapper], or of its model, then returns at once.
+@internal
+void setSessionPart(
+  InferenceModelSession wrapper,
+  InferenceModelSession part,
+) => _sessionParts[wrapper] = part;
+
 /// Session managing response generation from the model.
 ///
 /// An engine extends it (it is `base`) and implements [closeSession]; core
@@ -1137,6 +1149,7 @@ abstract base class InferenceModelSession {
   late final CoreCloser _closer = CoreCloser(
     label: () => 'The session ($runtimeType)',
     engineClose: closeSession,
+    parts: () => [?_sessionParts[this]],
   );
 
   Future<String> getResponse();

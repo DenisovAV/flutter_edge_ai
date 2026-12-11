@@ -85,8 +85,10 @@ and `addCloseListener` (`@nonVirtual`), the engine implements one teardown.
   model's close finds it; a failed close of it fails that `createSession`
   once.
 - **`isClosed` means the close has ended**, not that it started.
-- **A close from your own code.** Inside a call core makes, a `close()`
-  starts or joins the close and returns at once. Those calls are:
+- **A close from your own code.** Inside a call core makes, a `close()` of
+  that object, or of the model it belongs to, starts or joins the close and
+  returns at once; a close of any other object (a sibling session, a
+  session from `closeModel`) is awaited as usual. Those calls are:
   `openEngineSession`, `closeModel`/`closeSession`, the scorer calls inside
   `createDecider`, and a session's `startTurn`, `getResponseAsync`,
   `addQueryChunk`, `stopGeneration`, `sizeInTokens` and `validateMessage`

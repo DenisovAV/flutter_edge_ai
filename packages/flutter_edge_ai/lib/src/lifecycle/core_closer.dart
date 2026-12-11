@@ -236,7 +236,14 @@ final class CoreCloser {
   bool _closes(CoreCloser target, Set<CoreCloser> seen) {
     if (identical(this, target)) return true;
     if (!seen.add(this)) return false;
-    for (final child in [..._tracked.keys, ...?_parts?.call()]) {
+    var parts = const <Object>[];
+    try {
+      parts = [...?_parts?.call()];
+    } catch (_) {
+      // An engine getter that fails lists nothing: that close is then
+      // awaited, and a close never throws synchronously for it.
+    }
+    for (final child in [..._tracked.keys, ...parts]) {
       if (_closers[child]?._closes(target, seen) ?? false) return true;
     }
     return false;

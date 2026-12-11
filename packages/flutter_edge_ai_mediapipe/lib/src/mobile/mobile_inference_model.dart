@@ -435,11 +435,20 @@ base class MobileInferenceModel extends InferenceModel {
     return session;
   }
 
-  /// Frees the native model. Core has closed this model's sessions first.
+  /// Frees the native model. Core has closed this model's sessions first,
+  /// and a `createSession` still creating one natively ends first: it then
+  /// closes that session, before the model goes.
   @override
   @protected
   Future<void> closeModel() async {
     try {
+      if (_createCompleter case final creating?) {
+        try {
+          await creating.future;
+        } catch (_) {
+          // Its caller gets the error; the model goes either way.
+        }
+      }
       // Before the listeners, not after: core builds the next model once
       // they fire, and the native side holds one model, so a close that
       // lands after that build would take the new model down with it.

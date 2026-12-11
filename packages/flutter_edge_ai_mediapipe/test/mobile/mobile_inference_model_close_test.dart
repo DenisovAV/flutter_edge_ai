@@ -1,5 +1,9 @@
+// The legacy createSession lane is what these tests check.
+// ignore_for_file: deprecated_member_use
+
 import 'dart:async';
 
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_edge_ai/engine.dart' show ModelType;
 import 'package:flutter_edge_ai_mediapipe/pigeon.g.dart';
 import 'package:flutter_edge_ai_mediapipe/src/mobile/mobile_inference_model.dart';
@@ -111,13 +115,59 @@ void main() {
       modelType: ModelType.gemmaIt,
     );
 
-    final creating = model.createSession();
+    final creating = expectLater(model.createSession(), throwsStateError);
     await pumpEventQueue();
     final closing = model.close();
+    // The platform create takes its time: the model's close waits for it.
+    await pumpEventQueue();
+    expect(calls, ['createSession']);
     created.complete();
-    await expectLater(creating, throwsStateError);
+    await creating;
     await closing;
     expect(model.session, isNull);
     expect(calls, ['createSession', 'closeSession', 'closeModel']);
+  });
+
+  test('a legacy session whose native close failed does not keep the next '
+      'createSession from creating one', () async {
+    const codec = PlatformService.pigeonChannelCodec;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var creates = 0;
+    var failClose = true;
+    messenger
+      ..setMockMessageHandler(_createSession, (message) async {
+        creates++;
+        return codec.encodeMessage(<Object?>[null]);
+      })
+      ..setMockMessageHandler(_closeSession, (message) async {
+        if (failClose) {
+          failClose = false;
+          return codec.encodeMessage(<Object?>['boom', 'close failed', null]);
+        }
+        return codec.encodeMessage(<Object?>[null]);
+      })
+      ..setMockMessageHandler(
+        _closeModel,
+        (message) async => codec.encodeMessage(<Object?>[null]),
+      );
+    addTearDown(() {
+      for (final name in [_createSession, _closeSession, _closeModel]) {
+        messenger.setMockMessageHandler(name, null);
+      }
+    });
+    final model = MobileInferenceModel(
+      maxTokens: 1024,
+      onClose: () {},
+      modelType: ModelType.gemmaIt,
+    );
+
+    final first = await model.createSession();
+    await expectLater(first.close(), throwsA(isA<PlatformException>()));
+    final second = await model.createSession();
+    expect(second, isNot(same(first)));
+    expect(model.session, same(second));
+    expect(creates, 2);
+    await model.close();
   });
 }

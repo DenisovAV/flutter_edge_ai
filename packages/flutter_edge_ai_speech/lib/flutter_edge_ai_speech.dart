@@ -26,8 +26,6 @@ export 'src/litert_tts_backend_stub.dart'
 // Dart on every platform; nothing runs on the web.
 export 'src/catalog/speech_catalog.dart'
     hide debugSpeechCatalogAbi, debugSpeechCatalogOnWeb;
-export 'src/catalog/speech_hugging_face_resolver.dart'
-    show LiteRtSpeechHuggingFaceResolver;
 
 // Voice activity detection: Silero VAD on its own worker isolate. The policy
 // and event types are plain Dart; the detector is native-only, and its web arm

@@ -82,6 +82,14 @@ speech-to-text and text-to-speech build, each pinned to a Hugging Face commit;
 and their other sources still install your own files. Every build, and where each has
 been run: [Model Registry](https://flutteredge.ai/docs/registry).
 
+`installStt().fromHuggingFace(repo)` and `installTts().fromHuggingFace(repo)`
+(with `flutter_edge_ai` 2.9.0) take a catalog repo's id instead: they install
+the variant `CatalogModel.variantFor` picks for this platform, as
+`fromCatalog` of it does, and print which one. A build compiled for an NPU, or
+a repo outside the catalog, goes through `fromCatalog` or the files' own URLs
+(`modelFromNetwork(…).tokenizerFromNetwork(…).ofType(…)`,
+`fromNetwork(baseUrl).ofType(…)`).
+
 `transcribe` takes raw 16 kHz mono 16-bit little-endian PCM (`Uint8List`), not a
 WAV file. Each model has a fixed window — 5 s for moonshine and Parakeet, 30 s
 for Whisper; shorter audio is zero-padded and longer audio is silently

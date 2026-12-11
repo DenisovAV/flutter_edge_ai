@@ -299,6 +299,18 @@ void main() {
     expect(SttRegistry.instance.hasAny, isFalse);
   });
 
+  test('an STT backend carrying an stt resolver registers it', () async {
+    const stt = _FakeResolver('asr', type: ModelManagementType.stt);
+    await FlutterEdgeAi.initialize(sttBackends: const [_FakeSttBackend(stt)]);
+    expect(HuggingFaceResolverRegistry.instance.registered.single, same(stt));
+    final r = await FlutterEdgeAi.resolveHuggingFace(
+      _repo,
+      type: ModelManagementType.stt,
+      fileType: ModelFileType.litertlm,
+    );
+    expect(r.file, 'asr.litertlm');
+  });
+
   test('a TTS backend carrying a tts resolver registers it; one carrying '
       'another role is refused, naming ttsBackends', () async {
     const tts = _FakeResolver('voice', type: ModelManagementType.tts);

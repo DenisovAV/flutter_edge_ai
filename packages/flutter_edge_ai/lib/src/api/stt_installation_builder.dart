@@ -1,4 +1,5 @@
-import 'package:flutter_edge_ai/src/registry/hugging_face_resolver_registry.dart';
+import 'package:flutter_edge_ai/src/api/speech_hugging_face.dart'
+    show huggingFaceRepoOf, resolveSpeechRepo;
 import 'package:flutter_edge_ai/src/api/bundle_progress.dart';
 import 'package:flutter_edge_ai/src/api/installations.dart'
     show installationIdOfResult, withInstallationId;
@@ -52,26 +53,39 @@ class SttInstallationBuilder {
   String? _hfRepo;
   String? _hfToken;
 
-  /// Resolves the model from the Hugging Face repo [repo] when [install]
-  /// runs: a resolver registered for speech-to-text (an STT backend ships
-  /// one) names its type, model and tokenizer, each from its own pinned URL,
-  /// and their sizes, which are checked before the model becomes active.
-  /// [install] throws, before anything downloads, [StateError] when no
-  /// resolver claims [repo], or one names no recognizer type or no
-  /// tokenizer. A type given with [ofType] must be the resolved one. [token]
-  /// is used for the resolution and both downloads; without it, the token
-  /// passed to `FlutterEdgeAi.initialize` is used for huggingface.co. Any
-  /// later source setter clears it.
+  /// Installs the speech recognizer of the Hugging Face repo [repo]
+  /// (`org/name`, or its `https://huggingface.co/org/name` URL), resolved
+  /// when [install] runs by a resolver an STT backend registers. The
+  /// flutter_edge_ai_speech backends resolve their catalog's repos only: the
+  /// first catalog model of the repo, in catalog order, and of it the
+  /// variant `CatalogModel.variantFor` picks for this platform (never a
+  /// build compiled for an NPU; install one with [fromCatalog]). Such a
+  /// variant installs exactly as [fromCatalog] of it does (its pin, its
+  /// checks, `InstallationInfo.catalogVariant`), and which one is printed,
+  /// in release builds too. Another repo goes through
+  /// `modelFromNetwork(…).tokenizerFromNetwork(…).ofType(…)`. Not on the web
+  /// (no speech backend runs there).
+  ///
+  /// Before anything downloads, [install] throws [StateError] when no STT
+  /// backend that resolves repos is registered, when none resolves [repo],
+  /// or when the resolution names no recognizer type, no tokenizer, or a
+  /// file besides the model and its tokenizer; [ArgumentError] when a type
+  /// given with [ofType] is not the resolved one, or a resolved file's name
+  /// is not its URL's; and [UnsupportedError] when no build of [repo] runs
+  /// on this platform. The resolved sizes are checked before the model
+  /// becomes active. The returned installation's `runtime` carries the
+  /// resolved runtime defaults. [token] is used for the resolution and both
+  /// downloads; without it, the token passed to `FlutterEdgeAi.initialize`
+  /// is used for huggingface.co. Any later source setter replaces it.
+  /// Throws [ArgumentError] here for a [repo] that is not a repo id.
   SttInstallationBuilder fromHuggingFace(String repo, {String? token}) {
-    if (repo.trim().isEmpty) {
-      throw ArgumentError.value(repo, 'repo', 'must be a non-empty "org/name"');
-    }
+    final id = huggingFaceRepoOf(repo);
     _modelSource = null;
     _tokenizerSource = null;
     _modelExpected = const FileExpectation();
     _tokenizerExpected = const FileExpectation();
     _catalogVariant = null;
-    _hfRepo = repo;
+    _hfRepo = id;
     _hfToken = token;
     return this;
   }
@@ -319,105 +333,32 @@ class SttInstallationBuilder {
   /// `FlutterEdgeAi.activateStt` takes later. An install with [activate]
   /// false that would replace a file the active speech recognizer reads
   /// throws a [StateError].
-  /// Sets the sources, sizes and type the resolver of [repo] names, and
-  /// returns its runtime defaults.
-  Future<ModelRuntimeDefaults> _resolve(String repo) async {
-    final token = _hfToken;
-    final asked = _sttModelType;
-    if (HuggingFaceResolverRegistry.instance.findFor(
-          repo,
-          type: ModelManagementType.stt,
-        ) ==
-        null) {
-      throw StateError(
-        'No speech-to-text Hugging Face resolver knows "$repo" (a speech '
-        'backend resolves its catalog\'s repos): install it with '
-        'modelFromNetwork(…).tokenizerFromNetwork(…).ofType(…).',
-      );
-    }
-    final r = await FlutterEdgeAi.resolveHuggingFace(
-      repo,
-      type: ModelManagementType.stt,
-      token: token,
-    );
-    // The resolution itself takes no cancel token: stop before downloading.
-    _cancelToken?.throwIfCancelled();
-    final family = r.family;
-    if (family is! SttModelType) {
-      throw StateError(
-        'The Hugging Face resolver for "$repo" named no recognizer type '
-        '(${family ?? 'none'}): install it with modelFromNetwork, '
-        'tokenizerFromNetwork and ofType.',
-      );
-    }
-    if (asked != null && asked != family) {
-      throw ArgumentError.value(
-        asked,
-        'ofType',
-        '"$repo" is a ${family.name} model; it cannot be installed as '
-            '${asked.name}',
-      );
-    }
-    ResolvedHfFile fileNamed(String name) =>
-        r.files?.where((f) => f.name == name).firstOrNull ??
-        (name == r.file
-            ? ResolvedHfFile(
-                name: r.file,
-                url: r.url,
-                sha256: r.sha256,
-                sizeBytes: r.sizeBytes,
-              )
-            : throw StateError(
-                'The Hugging Face resolver for "$repo" names $name but does '
-                'not list it.',
-              ));
-    final tokenizerName =
-        r.tokenizerFile ??
-        (throw StateError(
-          'The Hugging Face resolver for "$repo" named no tokenizer, which '
-          'every STT model has.',
-        ));
-    final model = fileNamed(r.file);
-    final tokenizer = fileNamed(tokenizerName);
-    // Core keeps an STT file under its URL's file name: one the resolver
-    // names otherwise is refused, as a catalog variant's is.
-    for (final f in [model, tokenizer]) {
-      final urlName = SttModelFile.fromSource(
-        ModelSource.network(f.url),
-      ).filename;
-      if (f.name != urlName) {
-        throw ArgumentError.value(
-          repo,
-          'repo',
-          'its resolver installs "${f.name}" from a URL named "$urlName"; an '
-              'STT file is installed under its URL\'s file name',
-        );
-      }
-    }
-    modelFromNetwork(model.url, token: token, expectedSize: model.sizeBytes);
-    tokenizerFromNetwork(
-      tokenizer.url,
-      token: token,
-      expectedSize: tokenizer.sizeBytes,
-    );
-    ofType(family);
-    for (final note in r.notes) {
-      edgeAiLog('ℹ️  Hugging Face ($repo): $note');
-    }
-    // The setters above cleared it: a retry of this builder resolves again.
-    _hfRepo = repo;
-    _hfToken = token;
-    return r.runtime;
-  }
-
   Future<SttInstallation> install({bool activate = true}) async {
     // Check cancellation before starting
     _cancelToken?.throwIfCancelled();
-    final ModelRuntimeDefaults? runtime = switch (_hfRepo) {
+    // The builder's sources, or what a Hugging Face repo resolves to: never
+    // written back, so a retry, or another setter, starts from the builder.
+    var (
+      :modelSource,
+      :tokenizerSource,
+      :sttType,
+      :modelExpected,
+      :tokenizerExpected,
+      :catalogVariant,
+      :runtime,
+    ) = switch (_hfRepo) {
       final repo? => await _resolve(repo),
-      null => null,
+      null => (
+        modelSource: _modelSource,
+        tokenizerSource: _tokenizerSource,
+        sttType: _sttModelType,
+        modelExpected: _modelExpected,
+        tokenizerExpected: _tokenizerExpected,
+        catalogVariant: _catalogVariant,
+        runtime: null,
+      ),
     };
-    if (_catalogVariant case final variant?) {
+    if (catalogVariant case final variant?) {
       checkCatalogVariant(variant);
       // Core keeps STT files under their URL's file names.
       for (final file in variant.files) {
@@ -436,13 +377,13 @@ class SttInstallationBuilder {
       }
     }
 
-    if (_modelSource == null || _tokenizerSource == null) {
+    if (modelSource == null || tokenizerSource == null) {
       throw StateError(
         'Both model and tokenizer required. Use modelFromNetwork() and tokenizerFromNetwork().',
       );
     }
 
-    final sttModelType = _sttModelType;
+    final sttModelType = sttType;
     if (sttModelType == null) {
       throw StateError(
         'ofType(SttModelType) is required. Use e.g. ofType(SttModelType.moonshine) '
@@ -450,13 +391,13 @@ class SttInstallationBuilder {
       );
     }
 
-    final effectiveTokenizerSource = _tokenizerSource!;
+    final effectiveTokenizerSource = tokenizerSource;
 
     // Create spec
-    final modelFile = SttModelFile.fromSource(_modelSource!);
+    final modelFile = SttModelFile.fromSource(modelSource);
     final spec = SttModelSpec(
       name: FileNameUtils.getBaseName(modelFile.filename),
-      modelSource: _modelSource!,
+      modelSource: modelSource,
       tokenizerSource: effectiveTokenizerSource,
       sttModelType: sttModelType,
       replacePolicy: ModelReplacePolicy.keep,
@@ -464,11 +405,11 @@ class SttInstallationBuilder {
 
     // A catalog install's own provider decides first (design 13.3), before
     // the web's size limit, as for every role.
-    if (_catalogVariant case final variant?) {
+    if (catalogVariant case final variant?) {
       refuseWithoutCatalogProvider(spec, variant);
     }
     // What each file must be, by its index in spec.files (model, tokenizer).
-    final expectations = [_modelExpected, _tokenizerExpected];
+    final expectations = [modelExpected, tokenizerExpected];
     final expected = {
       for (final (i, file) in spec.files.indexed)
         file.filename: expectations[i],
@@ -497,7 +438,7 @@ class SttInstallationBuilder {
     CopyRelease? release;
     final v2Draft = await installThroughV2(
       spec,
-      catalog: _catalogVariant,
+      catalog: catalogVariant,
       expected: expected,
       active: activeBefore,
       activates: activate,
@@ -575,6 +516,125 @@ class SttInstallationBuilder {
       draft: v2Draft,
     );
   }
+
+  /// What the Hugging Face repo [repo] resolves to (see [fromHuggingFace]):
+  /// a catalog variant's sources, sizes and type as [fromCatalog] sets them,
+  /// or the resolver's own files; the builder itself is left as it is.
+  Future<
+    ({
+      ModelSource? modelSource,
+      ModelSource? tokenizerSource,
+      SttModelType? sttType,
+      FileExpectation modelExpected,
+      FileExpectation tokenizerExpected,
+      SttVariant? catalogVariant,
+      ModelRuntimeDefaults? runtime,
+    })
+  >
+  _resolve(String repo) async {
+    final token = _hfToken;
+    final (model: r, :variant) = await resolveSpeechRepo(
+      repo,
+      type: ModelManagementType.stt,
+      token: token,
+      cancelToken: _cancelToken,
+      install: 'modelFromNetwork(…).tokenizerFromNetwork(…).ofType(…)',
+    );
+    final family = r.family;
+    if (family is! SttModelType) {
+      throw StateError(
+        'The Hugging Face resolver for "$repo" named no recognizer type '
+        '(${family ?? 'none'}): install it with modelFromNetwork, '
+        'tokenizerFromNetwork and ofType.',
+      );
+    }
+    if (_sttModelType case final asked? when asked != family) {
+      throw ArgumentError.value(
+        asked,
+        'ofType',
+        '"$repo" is a ${family.name} model; it cannot be installed as '
+            '${asked.name}',
+      );
+    }
+    if (variant is SttVariant) {
+      return (
+        modelSource: ModelSource.network(variant.model.url, authToken: token),
+        tokenizerSource: ModelSource.network(
+          variant.tokenizer.url,
+          authToken: token,
+        ),
+        sttType: variant.type,
+        modelExpected: FileExpectation.checked(size: variant.model.sizeBytes),
+        tokenizerExpected: FileExpectation.checked(
+          size: variant.tokenizer.sizeBytes,
+        ),
+        catalogVariant: variant,
+        runtime: r.runtime,
+      );
+    }
+    final listed =
+        r.files ??
+        [
+          ResolvedHfFile(
+            name: r.file,
+            url: r.url,
+            sha256: r.sha256,
+            sizeBytes: r.sizeBytes,
+          ),
+        ];
+    final tokenizerName =
+        r.tokenizerFile ??
+        (throw StateError(
+          'The Hugging Face resolver for "$repo" named no tokenizer, which '
+          'every STT model has.',
+        ));
+    // An STT model is its model and its tokenizer: a resolver that lists
+    // more is refused, not cut down.
+    final extra = [
+      for (final f in listed)
+        if (f.name != r.file && f.name != tokenizerName) f.name,
+    ];
+    if (extra.isNotEmpty) {
+      throw StateError(
+        'The Hugging Face resolver for "$repo" lists ${extra.join(', ')} '
+        'beside the model and its tokenizer, which an STT model does not '
+        'take.',
+      );
+    }
+    ResolvedHfFile fileNamed(String name) =>
+        listed.where((f) => f.name == name).firstOrNull ??
+        (throw StateError(
+          'The Hugging Face resolver for "$repo" names $name but does not '
+          'list it.',
+        ));
+    final model = fileNamed(r.file);
+    final tokenizer = fileNamed(tokenizerName);
+    // Core keeps an STT file under its URL's file name: one the resolver
+    // names otherwise is refused, as a catalog variant's is.
+    for (final f in [model, tokenizer]) {
+      FileNameUtils.validatePortableFileNameSegment(f.name);
+      final urlName = SttModelFile.fromSource(
+        ModelSource.network(f.url),
+      ).filename;
+      if (f.name != urlName) {
+        throw ArgumentError.value(
+          repo,
+          'repo',
+          'its resolver installs "${f.name}" from a URL named "$urlName"; an '
+              'STT file is installed under its URL\'s file name',
+        );
+      }
+    }
+    return (
+      modelSource: ModelSource.network(model.url, authToken: token),
+      tokenizerSource: ModelSource.network(tokenizer.url, authToken: token),
+      sttType: family,
+      modelExpected: FileExpectation.checked(size: model.sizeBytes),
+      tokenizerExpected: FileExpectation.checked(size: tokenizer.sizeBytes),
+      catalogVariant: null,
+      runtime: r.runtime,
+    );
+  }
 }
 
 /// Result of STT model installation
@@ -582,9 +642,10 @@ class SttInstallation {
   final SttModelSpec spec;
 
   /// Overridable runtime defaults from the source the model was installed
-  /// from, to pass as `FlutterEdgeAi.getActiveStt(defaults:)`. Null today: no
-  /// installation source of this kind carries any yet (a catalog variant's
-  /// are on its `runtimeDefaults`). Not persisted.
+  /// from, to pass as `FlutterEdgeAi.getActiveStt(defaults:)`: those a
+  /// Hugging Face resolution names ([SttInstallationBuilder.fromHuggingFace]),
+  /// else null (a catalog variant's are on its `runtimeDefaults`). Not
+  /// persisted.
   final ModelRuntimeDefaults? runtime;
 
   SttInstallation({required this.spec, this.runtime});

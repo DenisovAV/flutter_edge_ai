@@ -1,7 +1,7 @@
 ## Unreleased
 - `BackendInitException` and the engine SPI `initializeWithBackendFallback` move here from flutter_edge_ai_litertlm.
 - `installModel(...).fromHuggingFace(repo, preferredBackend:)` passes a backend hint to the resolver.
-- `installStt()` and `installTts().fromHuggingFace(repo)` resolve a speech repo through its backend's resolver.
+- `installStt().fromHuggingFace(repo)` and `installTts().fromHuggingFace(repo)` install a speech catalog repo's variant.
 - **Behaviour change:** `InferenceChat.supportImage`/`supportAudio` report the media the chat's session takes.
 - **Breaking for `implements InferenceModelSession`:** add `validateMessage`; a refused message leaves `InferenceChat` unchanged.
 - Embedding backends decide if a file needs a tokenizer (`needsTokenizerFile`; such a spec is `isSelfContained`), and may run on the caller's isolate.

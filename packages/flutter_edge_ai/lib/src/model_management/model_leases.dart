@@ -17,13 +17,10 @@ import 'package:meta/meta.dart' show experimental, internal, visibleForTesting;
 /// at any time, so release it yourself.
 @experimental
 final class ModelLease {
-  ModelLease._(this._files, this.holder, this._key);
+  ModelLease._(this._files, this._key);
 
   final InstallationFiles _files;
   final _LeaseKey _key;
-
-  /// Who holds it, for the refusal's message.
-  final String holder;
 
   var _released = false;
 
@@ -141,7 +138,7 @@ abstract final class ModelLeases {
       onRelease: onRelease,
     );
     _held.add(key);
-    final lease = ModelLease._(files, holder, key);
+    final lease = ModelLease._(files, key);
     _finalizer.attach(lease, key, detach: lease);
     return lease;
   }

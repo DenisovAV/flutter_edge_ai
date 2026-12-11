@@ -194,9 +194,10 @@ void main() {
     // Row 3, second half: the app installs 2.9's models again; 2.8
     // downloads them into its legacy root. The inference model is not made
     // active (as in step 2).
-    await FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
-        .fromNetwork(New.inference)
-        .install(activate: false);
+    final inferenceBuilder = FlutterEdgeAi.installModel(
+      modelType: ModelType.gemmaIt,
+    );
+    await inferenceBuilder.fromNetwork(New.inference).install(activate: false);
     await FlutterEdgeAi.installStt()
         .modelFromNetwork(Pre.sttModel)
         .tokenizerFromNetwork(Pre.sttTokenizer)

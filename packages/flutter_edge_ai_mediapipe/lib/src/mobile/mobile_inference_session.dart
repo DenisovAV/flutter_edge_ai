@@ -25,7 +25,6 @@ base class MobileInferenceModelSession extends InferenceModelSession {
   final VoidCallback onClose;
   final bool supportImage;
   final bool supportAudio; // Enabling audio support (Gemma 3n E4B)
-  bool _isClosed = false;
 
   /// [stopGeneration] was called during the current turn.
   bool _stopAsked = false;
@@ -63,7 +62,7 @@ base class MobileInferenceModelSession extends InferenceModelSession {
   });
 
   void _assertNotClosed() {
-    if (_isClosed) {
+    if (isClosing) {
       throw StateError(
         'Model is closed. Create a new instance to use it again',
       );
@@ -143,7 +142,7 @@ base class MobileInferenceModelSession extends InferenceModelSession {
   /// builds the native session again and replays what it held before the
   /// turn: MediaPipe cannot drop queued input.
   Future<void> _endTurn(String text, {required bool failed}) async {
-    if (_isClosed) return;
+    if (isClosing) return;
     final takeBack = failed && !_stopAsked || _stopAsked && text.isEmpty;
     if (!takeBack) {
       _log.kept(text.isEmpty ? null : _replyChunk(text));
@@ -158,7 +157,7 @@ base class MobileInferenceModelSession extends InferenceModelSession {
       before: before.before,
       recreate: recreate,
       closeRebuilt: platformService.closeSession,
-      isClosed: () => _isClosed,
+      isClosed: () => isClosing,
       send: (input) => switch (input) {
         NativeText(:final prompt) => platformService.addQueryChunk(prompt),
         NativeImage(:final bytes) => platformService.addImage(bytes),
@@ -312,7 +311,7 @@ base class MobileInferenceModelSession extends InferenceModelSession {
     return reportedEngineTurn(
       getResponseAsync(),
       stopped: () => _stopAsked,
-      closed: () => _isClosed,
+      closed: () => isClosing,
       completed: () => TurnEnd.endOfSequence,
     );
   }
@@ -356,7 +355,6 @@ base class MobileInferenceModelSession extends InferenceModelSession {
     // would tear down the *current* native session (closeSession is
     // argument-less and closes whatever session is active). See the
     // createSession comment and issue #308.
-    _isClosed = true;
 
     // Cancel event subscription first to stop receiving events
     await _eventSubscription?.cancel();
@@ -409,7 +407,6 @@ base class MultiSessionMobileInferenceModelSession
   final Mutex generationMutex;
   final VoidCallback onClose;
 
-  bool _isClosed = false;
   bool _systemInstructionSent = false;
 
   /// [stopGeneration] was called during the current turn.
@@ -439,7 +436,7 @@ base class MultiSessionMobileInferenceModelSession
   });
 
   void _assertNotClosed() {
-    if (_isClosed) {
+    if (isClosing) {
       throw StateError('Session is closed');
     }
     if (_rebuildFailure case final failure?) {
@@ -493,7 +490,7 @@ base class MultiSessionMobileInferenceModelSession
 
   /// See [MobileInferenceModelSession._endTurn].
   Future<void> _endTurn(String text, {required bool failed}) async {
-    if (_isClosed) return;
+    if (isClosing) return;
     final takeBack = failed && !_stopAsked || _stopAsked && text.isEmpty;
     if (!takeBack) {
       _log.kept(
@@ -514,7 +511,7 @@ base class MultiSessionMobileInferenceModelSession
       before: before.before,
       recreate: recreate,
       closeRebuilt: () => platformService.closeSessionId(sessionId),
-      isClosed: () => _isClosed,
+      isClosed: () => isClosing,
       send: (input) => switch (input) {
         NativeText(:final prompt) => platformService.addQueryChunkToSession(
           sessionId,
@@ -679,7 +676,7 @@ base class MultiSessionMobileInferenceModelSession
     return reportedEngineTurn(
       getResponseAsync(),
       stopped: () => _stopAsked,
-      closed: () => _isClosed,
+      closed: () => isClosing,
       completed: () => TurnEnd.endOfSequence,
     );
   }
@@ -696,7 +693,6 @@ base class MultiSessionMobileInferenceModelSession
   @override
   @protected
   Future<void> closeSession() async {
-    _isClosed = true;
     _endRunningTurn?.call();
     _endRunningTurn = null;
     onClose();

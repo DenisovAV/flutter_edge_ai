@@ -7,6 +7,10 @@ import 'package:flutter_test/flutter_test.dart';
 
 const _closeModel =
     'dev.flutter.pigeon.flutter_gemma_mediapipe.PlatformService.closeModel';
+const _createSession =
+    'dev.flutter.pigeon.flutter_gemma_mediapipe.PlatformService.createSession';
+const _closeSession =
+    'dev.flutter.pigeon.flutter_gemma_mediapipe.PlatformService.closeSession';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -74,5 +78,46 @@ void main() {
     await Future.wait([first, second]);
     expect(listenerFired, isTrue);
     expect(nativeCloseCalls, 1);
+  });
+  test('a createSession whose platform create ends after the model\'s close '
+      'started closes that native session and fails', () async {
+    const codec = PlatformService.pigeonChannelCodec;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final created = Completer<void>();
+    final calls = <String>[];
+    messenger
+      ..setMockMessageHandler(_createSession, (message) async {
+        calls.add('createSession');
+        await created.future;
+        return codec.encodeMessage(<Object?>[null]);
+      })
+      ..setMockMessageHandler(_closeSession, (message) async {
+        calls.add('closeSession');
+        return codec.encodeMessage(<Object?>[null]);
+      })
+      ..setMockMessageHandler(_closeModel, (message) async {
+        calls.add('closeModel');
+        return codec.encodeMessage(<Object?>[null]);
+      });
+    addTearDown(() {
+      for (final name in [_createSession, _closeSession, _closeModel]) {
+        messenger.setMockMessageHandler(name, null);
+      }
+    });
+    final model = MobileInferenceModel(
+      maxTokens: 1024,
+      onClose: () {},
+      modelType: ModelType.gemmaIt,
+    );
+
+    final creating = model.createSession();
+    await pumpEventQueue();
+    final closing = model.close();
+    created.complete();
+    await expectLater(creating, throwsStateError);
+    await closing;
+    expect(model.session, isNull);
+    expect(calls, ['createSession', 'closeSession', 'closeModel']);
   });
 }

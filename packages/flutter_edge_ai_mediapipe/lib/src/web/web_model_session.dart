@@ -191,12 +191,10 @@ base class WebModelSession extends InferenceModelSession {
   final String? systemInstruction;
   bool _systemInstructionSent = false;
 
-  /// Set by [closeSession]. A closed session must not touch the backend, which the
-  /// next session of the model shares.
-  bool _closed = false;
-
+  /// A session whose close has started must not touch the backend, which
+  /// the next session of the model shares.
   void _requireOpen() {
-    if (_closed) throw StateError('This session is closed.');
+    if (isClosing) throw StateError('This session is closed.');
   }
 
   @override
@@ -549,7 +547,7 @@ base class WebModelSession extends InferenceModelSession {
     return reportedEngineTurn(
       getResponseAsync(),
       stopped: () => _stopAsked,
-      closed: () => _closed,
+      closed: () => isClosing,
       completed: () => TurnEnd.endOfSequence,
     );
   }
@@ -583,7 +581,6 @@ base class WebModelSession extends InferenceModelSession {
   @override
   @protected
   Future<void> closeSession() async {
-    _closed = true;
     // The loaded model belongs to the model, not to a session: closing a
     // session ends its conversation, and the next session reuses the model.
     _cancelBackend(_stopRuns(record: false));

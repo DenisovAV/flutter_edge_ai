@@ -267,6 +267,15 @@ base class MobileInferenceModel extends InferenceModel {
         enableThinking: enableThinking,
       );
       await createNative();
+      // The model's close may have started while the platform created the
+      // session: it is closed here rather than handed out over a model
+      // that is going away.
+      if (_isClosed) {
+        await platformService.closeSession();
+        throw StateError(
+          'Model is closed. Create a new instance to use it again',
+        );
+      }
 
       late final MobileInferenceModelSession session;
       session = MobileInferenceModelSession(

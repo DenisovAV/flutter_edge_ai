@@ -359,18 +359,19 @@ _OrtBundle? _archivesFor(OS os, Architecture arch, {IOSSdk? iOSSdk}) {
       // target API 35+ and a 16 KB-page device cannot load it. This is the
       // same v0.20.0 source built by `native/build_genai_android.sh` with
       // ENABLE_TELEMETRY=OFF, so it needs only liblog/libm/libdl/libc and
-      // every PT_LOAD is 16 KB-aligned.
+      // every PT_LOAD is 16 KB-aligned, and with guidance (llguidance, #859),
+      // which the response formats use.
       // The zip keeps the AAR's `jni/arm64-v8a/` layout. The build is not
       // byte-reproducible across machines (the NDK version and the zip entry
       // times change the bytes), so a rebuild has a new sha256: this pin is
-      // the build published on this repository's release.
+      // the zip to be published as this repository's release (#859).
       genai: _Archive(
         urls: [
           'https://github.com/DenisovAV/flutter_edge_ai/releases/download/'
-              'native-onnx-genai-v0.20.0-a/onnxruntime-genai-android-0.20.0-a.zip',
+              'native-onnx-genai-v0.20.0-b/onnxruntime-genai-android-0.20.0-b.zip',
         ],
         sha256:
-            '1ae8dfa020366acc8915c1f9f74a3b8e52ceb60ca9ae2ac28fd0efe2d8e3b164',
+            'fd0ddb1cf2c8651b30f92496afd862d239997e55c6ad9a323c99d45343202d77',
         extractedLibPath: 'jni/arm64-v8a/libonnxruntime-genai.so',
         assetName: 'onnxruntime-genai',
       ),

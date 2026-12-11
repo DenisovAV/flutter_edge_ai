@@ -18,9 +18,12 @@ Duration? debugCoreCloseLimit;
 ///
 /// - [close] sets its future before any work starts, so a close that the
 ///   work itself asks for joins it.
-/// - Called from the engine's own code (any callback core ran through
-///   [runInEngine]), it starts or joins the close and returns at once:
-///   awaiting it there could wait on the very callback that asked.
+/// - Called from engine code (any callback core ran through [runInEngine])
+///   of this object or of one that its close closes (a session of a model), it
+///   starts or joins the close and returns at once: awaiting it there could
+///   wait on the very callback that asked.
+///   The close itself runs outside every engine zone, so it awaits its
+///   children's closes.
 /// - Otherwise the caller waits at most [ModelCloseGate.defaultLimit], then
 ///   gets a [TimeoutException], said in release builds; the close keeps
 ///   running.
@@ -36,13 +39,20 @@ final class CoreCloser {
     required String Function() label,
     required Future<void> Function() engineClose,
     Future<void> Function()? beforeEngine,
+    Iterable<Object> Function()? parts,
   }) : _label = label,
        _engineClose = engineClose,
-       _beforeEngine = beforeEngine;
+       _beforeEngine = beforeEngine,
+       _parts = parts;
 
   final String Function() _label;
   final Future<void> Function() _engineClose;
   final Future<void> Function()? _beforeEngine;
+
+  /// The objects [beforeEngine] closes (a model's sessions), beside the
+  /// tracked children: whose engine code a close of this object must not
+  /// wait for.
+  final Iterable<Object> Function()? _parts;
 
   final _listeners = <VoidCallback>[];
   final _opening = <Future<void>>{};
@@ -211,7 +221,26 @@ final class CoreCloser {
     }
   }
 
-  bool get _inEngine => identical(Zone.current[_engineKey], this);
+  /// Inside the engine code of this object or of one that its close closes: a
+  /// session's callback that awaited its model's close would wait for the
+  /// model's close of that session, which waits for the callback. A close
+  /// asked from other engine code (a parent's close hook closing a child) is
+  /// awaited.
+  bool get _inEngine {
+    final caller = Zone.current[_engineKey];
+    return caller is CoreCloser && _closes(caller, Set.identity());
+  }
+
+  /// Whether this close closes [target]'s object: it is this one, or a child
+  /// or part of it, at any depth.
+  bool _closes(CoreCloser target, Set<CoreCloser> seen) {
+    if (identical(this, target)) return true;
+    if (!seen.add(this)) return false;
+    for (final child in [..._tracked.keys, ...?_parts?.call()]) {
+      if (_closers[child]?._closes(target, seen) ?? false) return true;
+    }
+    return false;
+  }
 
   /// Starts the close for a caller that does not await it: its error is said
   /// in release builds, with its stack.

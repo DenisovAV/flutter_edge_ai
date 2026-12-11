@@ -312,6 +312,9 @@ abstract base class InferenceModel {
       () => [...sessions, ?session],
       (s) => closeUntimedOf(s),
     ),
+    // The engine's own sessions too: a structured session's engine session
+    // is not in [sessions].
+    parts: () => [...sessions, ...engineSessions, ?session],
     engineClose: closeModel,
   );
 

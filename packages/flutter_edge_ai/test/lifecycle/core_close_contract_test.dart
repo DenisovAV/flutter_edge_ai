@@ -491,6 +491,49 @@ void main() {
     expect(order, ['session starts', 'model']);
   });
 
+  test(
+    'a session callback that awaits its model\'s close, while the '
+    'session\'s close waits for that callback, does not wait for itself',
+    () async {
+      debugCoreCloseLimit = const Duration(seconds: 1);
+      addTearDown(() => debugCoreCloseLimit = null);
+      final model = _Model(_Engine());
+      final session = await model.openSession() as _Session;
+      final callbackDone = Completer<void>();
+      session.engine.during = () => callbackDone.future;
+
+      await CoreCloser.of(session).runInEngine(() async {
+        await model.close();
+      });
+      callbackDone.complete();
+
+      await CoreCloser.of(
+        model,
+      ).closeUntimed().timeout(const Duration(seconds: 2));
+      expect(session.isClosed, isTrue);
+      expect(model.isClosed, isTrue);
+    },
+  );
+
+  test('a close hook that closes an object its close does not own waits for '
+      'that close', () async {
+    final model = _Model(_Engine());
+    final a = await model.openSession() as _Session;
+    final b = await model.openSession() as _Session;
+    final gate = b.engine.gate = Completer<void>();
+    a.engine.during = b.close;
+
+    var aClosed = false;
+    final closing = a.close().then((_) => aClosed = true);
+    await pumpEventQueue();
+    expect(aClosed, isFalse, reason: 'it did not wait for the other close');
+
+    gate.complete();
+    await closing;
+    expect(b.isClosed, isTrue);
+    await model.close();
+  });
+
   test('an open the close overtook fails with the StateError "closed", even '
       'when closing what it opened fails', () async {
     final printed = await _printed(() async {

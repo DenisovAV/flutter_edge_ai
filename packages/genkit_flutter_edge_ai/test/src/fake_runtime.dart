@@ -68,7 +68,7 @@ class FakeRuntime implements FlutterEdgeAiRuntime {
 
 /// Fake inference model that backs each prompt-only [openChat] with a
 /// [FakeInferenceChat].
-class FakeInferenceModel extends gemma.InferenceModel {
+final class FakeInferenceModel extends gemma.InferenceModel {
   int _maxTokens = 1024;
   FakeInferenceChat? chatToReturn;
   int promptOpenChatCallCount = 0;
@@ -89,12 +89,6 @@ class FakeInferenceModel extends gemma.InferenceModel {
 
   @override
   gemma.PreferredBackend? get activeBackend => null;
-
-  final List<void Function()> _closeListeners = [];
-
-  @override
-  void addCloseListener(void Function() listener) =>
-      _closeListeners.add(listener);
 
   @override
   gemma.InferenceModelSession? get session => null;
@@ -200,16 +194,10 @@ class FakeInferenceModel extends gemma.InferenceModel {
     throw UnimplementedError('FakeInferenceModel.createSession');
   }
 
-  /// Fires the close listeners, as a real model does when core closes it to
-  /// build another.
+  /// Nothing to free: core closes the sessions and fires the close
+  /// listeners, as when it closes a model to build another.
   @override
-  Future<void> close() async {
-    final listeners = [..._closeListeners];
-    _closeListeners.clear();
-    for (final listener in listeners) {
-      listener();
-    }
-  }
+  Future<void> closeModel() async {}
 }
 
 /// Fake chat that returns preconfigured responses.
@@ -394,7 +382,7 @@ final class _FakeChatSession extends gemma.InferenceModelSession {
       chat.sessionMetrics ?? gemma.SessionMetrics();
 
   @override
-  Future<void> close() => chat.close();
+  Future<void> closeSession() => chat.close();
 }
 
 /// An engine session for core's `openChat`: each turn streams [tokens] and
@@ -488,7 +476,7 @@ final class FakeStructuredSession extends gemma.InferenceModelSession {
       gemma.SessionMetrics(outputTokens: tokens.length);
 
   @override
-  Future<void> close() async => closed = true;
+  Future<void> closeSession() async => closed = true;
 }
 
 /// The turns of a [FakeInferenceChat], as core's chat asks for them.
@@ -508,10 +496,10 @@ final class _FakeTurns extends ChatTurnHooks {
   ) => chat.addQueryChunk(message);
 }
 
-/// Fake embedding model in the shape core 2.3 requires of a fake: a `final
-/// class` extending `EmbeddingModel` that implements `dimension`, `isClosed`,
-/// `embed`, `addCloseListener` and `close`. A closed one fails every request
-/// with `EmbedderClosedException`, as core's model does.
+/// Fake embedding model in the shape core requires of a fake: a `final
+/// class` extending `EmbeddingModel` that implements `dimension`, `embed`
+/// and `closeModel`. A closed one ([closed], set by its close or by a test)
+/// fails every request with `EmbedderClosedException`, as core's model does.
 final class FakeEmbeddingModel extends gemma.EmbeddingModel {
   FakeEmbeddingModel({this.vectorFor});
 
@@ -533,13 +521,9 @@ final class FakeEmbeddingModel extends gemma.EmbeddingModel {
   List<String> lastTexts = [];
   gemma.TaskType? lastTaskType;
   bool closed = false;
-  final _closeListeners = <void Function()>[];
 
   @override
   int get dimension => 256;
-
-  @override
-  bool get isClosed => closed;
 
   /// CPU, as every real embedder answers.
   @override
@@ -585,22 +569,12 @@ final class FakeEmbeddingModel extends gemma.EmbeddingModel {
   }
 
   @override
-  void addCloseListener(void Function() listener) =>
-      _closeListeners.add(listener);
-
-  @override
-  Future<void> close() async {
-    if (closed) return;
-    closed = true;
-    for (final listener in _closeListeners) {
-      listener();
-    }
-  }
+  Future<void> closeModel() async => closed = true;
 }
 
 /// A session that only reports its metrics, and fails to when it has none,
 /// as on an engine that reports nothing.
-class _MetricsSession implements gemma.InferenceModelSession {
+final class _MetricsSession extends gemma.InferenceModelSession {
   _MetricsSession(this.metrics, {required this.closed});
 
   final gemma.SessionMetrics? metrics;

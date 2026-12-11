@@ -27,16 +27,12 @@ final class FakeEmbedder extends EmbeddingModel {
   int embeds = 0;
   final tasks = <TaskType>{};
   bool _closed = false;
-  final _listeners = <void Function()>[];
 
   @override
   int get dimension => 128;
 
   @override
   PreferredBackend? get activeBackend => PreferredBackend.cpu;
-
-  @override
-  bool get isClosed => _closed;
 
   @override
   Future<List<double>> embed(
@@ -64,16 +60,7 @@ final class FakeEmbedder extends EmbeddingModel {
   }
 
   @override
-  void addCloseListener(void Function() listener) => _listeners.add(listener);
-
-  @override
-  Future<void> close() async {
-    if (_closed) return;
-    _closed = true;
-    for (final listener in _listeners) {
-      listener();
-    }
-  }
+  Future<void> closeModel() async => _closed = true;
 }
 
 /// Core's embedder cache, as the screen meets it: one model per process,

@@ -61,9 +61,6 @@ final class _CachingEmbedder extends EmbeddingModel {
   PreferredBackend? get activeBackend => _inner.activeBackend;
 
   @override
-  bool get isClosed => _inner.isClosed;
-
-  @override
   Future<List<double>> embed(
     EmbeddingInput input, {
     required TaskType taskType,
@@ -73,11 +70,7 @@ final class _CachingEmbedder extends EmbeddingModel {
   });
 
   @override
-  void addCloseListener(void Function() listener) =>
-      _inner.addCloseListener(listener);
-
-  @override
-  Future<void> close() => _inner.close();
+  Future<void> closeModel() => _inner.close();
 }
 
 typedef _Metrics = ({

@@ -190,6 +190,10 @@ jobs:
       # The package is pure Dart, but resolving the workspace needs a
       # Flutter SDK (other members depend on it). Flutter publishes no
       # Linux arm64 archive, so that runner clones the stable branch.
+      - name: unzip for Setup Flutter (Windows)
+        if: matrix.test && runner.os == 'Windows'
+        uses: ./.github/actions/windows-unzip
+
       - name: Setup Flutter
         if: matrix.test && matrix.target != 'linux_arm64'
         uses: subosito/flutter-action@v2

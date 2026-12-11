@@ -51,7 +51,7 @@ import 'transformers_web_resolver.dart';
 /// history, and turns of all of them are served one at a time. An open
 /// session costs only its history (there is no KV cache between calls), so
 /// [maxConcurrentSessions] is unset unless the app sets it.
-class OnnxWebInferenceModel extends InferenceModel with CloseNotifier {
+base class OnnxWebInferenceModel extends InferenceModel {
   OnnxWebInferenceModel({
     required this.resolver,
     required this.maxTokens,
@@ -109,10 +109,6 @@ class OnnxWebInferenceModel extends InferenceModel with CloseNotifier {
   /// cannot both pass it.
   int _openingSessions = 0;
   Completer<InferenceModelSession>? _createCompleter;
-  bool _isClosed = false;
-
-  @override
-  bool get isClosed => _isClosed;
 
   static bool _seedNoted = false;
   static bool _topPNoted = false;
@@ -195,7 +191,7 @@ class OnnxWebInferenceModel extends InferenceModel with CloseNotifier {
         '${sw.elapsedMilliseconds}ms',
       );
     }
-    if (_isClosed) {
+    if (isClosing) {
       // Closed while it loaded: close() found no pipeline to release, so
       // release this one here instead of keeping it (#800). The caller sees
       // the model closed and fails.
@@ -318,7 +314,7 @@ class OnnxWebInferenceModel extends InferenceModel with CloseNotifier {
       _openingSessions--;
     }
     // Closed while the pipeline was loading: the model has dropped it.
-    if (_isClosed) {
+    if (isClosing) {
       throw StateError('Model was closed while opening a session');
     }
     late final OnnxWebSession opened;
@@ -379,7 +375,7 @@ class OnnxWebInferenceModel extends InferenceModel with CloseNotifier {
     required bool enableThinking,
     required List<Tool> tools,
   }) {
-    if (_isClosed) {
+    if (isClosing) {
       throw StateError(
         'Model is closed. Create a new instance to use it again',
       );
@@ -456,7 +452,7 @@ class OnnxWebInferenceModel extends InferenceModel with CloseNotifier {
       await _ensurePipeline();
       await _session?.close();
 
-      if (_isClosed) {
+      if (isClosing) {
         throw StateError('Model was closed while creating a session');
       }
 
@@ -482,22 +478,6 @@ class OnnxWebInferenceModel extends InferenceModel with CloseNotifier {
     return completer.future;
   }
 
-  /// The teardown in progress, shared by every caller of [close]: a second
-  /// call waits for it instead of returning at once, so core can tell when
-  /// the model is really gone before it builds the next one.
-  Future<void>? _closeFuture;
-
-  @override
-  Future<void> close() {
-    final teardown = _closeFuture;
-    if (teardown != null) return teardown;
-    final settled = Completer<void>();
-    _closeFuture = settled.future;
-    // The first caller gets the teardown's own outcome; every later caller
-    // gets `settled`, which completes normally once the teardown has ended.
-    return _close().whenComplete(settled.complete);
-  }
-
   /// Releases the pipeline's ONNX sessions. A failure is printed (release
   /// builds see it) and not rethrown: the model is closing either way.
   Future<void> _disposePipeline([TransformersPipeline? loaded]) async {
@@ -514,18 +494,15 @@ class OnnxWebInferenceModel extends InferenceModel with CloseNotifier {
     }
   }
 
-  Future<void> _close() async {
-    _isClosed = true;
+  /// Releases the pipeline. Core has closed every session first (together,
+  /// so a session queued on another one's generation sees its close at
+  /// once), and so every generation Promise has settled: releasing the
+  /// pipeline while Transformers.js may still use it is unsafe. Core's close
+  /// bounds the caller's wait at 60 seconds and surfaces its
+  /// TimeoutException.
+  @override
+  Future<void> closeModel() async {
     try {
-      // Start every close before awaiting any of them. A session queued on
-      // another one's generation must observe the model close immediately,
-      // even though the running Transformers.js Promise still has to settle.
-      final sessions = Set<OnnxWebSession>.identity()..addAll(_openSessions);
-      if (_session case final session?) sessions.add(session);
-      // No timeout: releasing the pipeline while Transformers.js may still
-      // use it is unsafe. Core's ModelCloseGate bounds a closing model wait
-      // at 60 seconds and surfaces its TimeoutException to the next build.
-      await Future.wait([for (final session in sessions) session.close()]);
       // A pipeline still loading is released by _createPipeline when the
       // load ends; wait for it, so close() returns only once it is gone and
       // core never builds the next model beside it (#800). A failed load
@@ -544,7 +521,6 @@ class OnnxWebInferenceModel extends InferenceModel with CloseNotifier {
       _pipeline = null;
       _tokenizer = null;
       onClose();
-      fireCloseListeners();
     }
   }
 }
@@ -557,7 +533,7 @@ class OnnxWebInferenceModel extends InferenceModel with CloseNotifier {
 /// [OnnxWebInferenceModel]'s module doc). [addQueryChunk] always appends a
 /// `role: 'user'` entry; the assistant's streamed reply is appended once
 /// generation completes.
-class OnnxWebSession extends InferenceModelSession {
+base class OnnxWebSession extends InferenceModelSession {
   OnnxWebSession({
     required this.pipeline,
     required this.tokenizer,
@@ -589,7 +565,6 @@ class OnnxWebSession extends InferenceModelSession {
   static const int _defaultMaxNewTokens = 512;
 
   final List<Map<String, String>> _history = [];
-  bool _isClosed = false;
 
   /// Set while a generation is in flight; `.interrupt()`ed by
   /// [stopGeneration] / a cancelled subscription / [close].
@@ -622,7 +597,7 @@ class OnnxWebSession extends InferenceModelSession {
   );
 
   void _assertNotClosed() {
-    if (_isClosed) throw StateError('Session is closed');
+    if (isClosing) throw StateError('Session is closed');
   }
 
   /// Refuses an image or audio message ([UnsupportedError]): the session
@@ -877,7 +852,7 @@ class OnnxWebSession extends InferenceModelSession {
         mutexHeld = true;
         // Stopped/closed while we were queued behind another turn's lock —
         // release and bail WITHOUT generating.
-        if (terminated || controller.isClosed || _isClosed) {
+        if (terminated || controller.isClosed || isClosing) {
           if (terminated) dropInput();
           releaseMutexIfHeld();
           endTurn();
@@ -980,7 +955,7 @@ class OnnxWebSession extends InferenceModelSession {
     return reportedEngineTurn(
       turn.text,
       stopped: turn.stopped,
-      closed: () => _isClosed,
+      closed: () => isClosing,
       completed: TurnEnd.endOfSequence,
     );
   }
@@ -1003,13 +978,8 @@ class OnnxWebSession extends InferenceModelSession {
   @override
   SessionMetrics getSessionMetrics() => SessionMetrics();
 
-  Future<void>? _closeFuture;
-
   @override
-  Future<void> close() => _closeFuture ??= _close();
-
-  Future<void> _close() async {
-    _isClosed = true;
+  Future<void> closeSession() async {
     // End queued turns immediately and interrupt the active one, but do not
     // report either as a consumer stop. The shared pipeline is not free until
     // every listened turn has left its mutex-owning coroutine.

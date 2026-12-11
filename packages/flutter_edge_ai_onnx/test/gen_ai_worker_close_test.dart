@@ -983,30 +983,40 @@ void main() {
         'already closed', () async {
       final log = logFor('model_retry');
       var listenerCalls = 0;
-      int? listenerCallsWhenTheTurnFailed;
+      Future<Object?>? retry;
       await _capturePrints(() async {
         final client = await loaded(log);
         final model = modelOver(client);
-        model.addCloseListener(() => listenerCalls++);
+        final listened = Completer<void>();
+        model.addCloseListener(() {
+          listenerCalls++;
+          if (!listened.isCompleted) listened.complete();
+        });
         final failed = Completer<void>();
         client
             .generate(_script({'kill': true}))
             .listen(
               (_) {},
               onError: (Object _) {
-                listenerCallsWhenTheTurnFailed = listenerCalls;
+                retry = model.openSession().then<Object?>(
+                  (_) => null,
+                  onError: (Object e) => e,
+                );
                 if (!failed.isCompleted) failed.complete();
               },
             );
         await failed.future.timeout(const Duration(seconds: 10));
+        await listened.future.timeout(const Duration(seconds: 10));
       });
       expect(
-        listenerCallsWhenTheTurnFailed,
-        1,
+        await retry,
+        isA<StateError>(),
         reason:
-            'core drops its cached model on the listener; it must have run '
-            'by the time the caller hears of the failure',
+            'core no longer hands out a model whose close has started; the '
+            'close must have started by the time the caller hears of the '
+            'failure',
       );
+      expect(listenerCalls, 1);
     });
 
     test(
@@ -1065,8 +1075,8 @@ void main() {
       },
     );
 
-    test('a throwing onClose still fires the close listeners, and only the '
-        'first close() reports it', () async {
+    test('a throwing onClose still fires the close listeners, and every '
+        'close() reports it', () async {
       final log = logFor('model_throwing_on_close');
       var listenerCalls = 0;
       final client = await loaded(log);
@@ -1088,9 +1098,11 @@ void main() {
       );
       expect(listenerCalls, 1, reason: 'core evicts on the listener');
       expect(_linesOf(log), contains('close'));
-      await model.close();
-      await model.close();
+      // A later close() is the same close, error included; nothing runs again.
+      await expectLater(model.close(), throwsStateError);
+      await expectLater(model.close(), throwsStateError);
       expect(listenerCalls, 1);
+      expect(_linesOf(log).where((l) => l == 'close'), hasLength(1));
     });
   });
 }

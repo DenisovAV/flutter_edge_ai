@@ -138,9 +138,11 @@ void main() {
 
     final pcm = <PreferredBackend, List<Uint8List>>{};
     final ms = <PreferredBackend, List<int>>{};
+    final rate = <PreferredBackend, int>{};
     for (final backend in [PreferredBackend.cpu, PreferredBackend.gpu]) {
       final synth = await FlutterEdgeAi.getActiveTts(preferredBackend: backend);
       try {
+        rate[backend] = synth.sampleRate;
         for (final s in _sentences) {
           final watch = Stopwatch()..start();
           final out = await synth.synthesize(s);
@@ -150,17 +152,33 @@ void main() {
       } finally {
         await synth.close();
       }
-      final files = await installedFilePaths(spec);
-      await recordEvidence(
-        path: await FlutterEdgeAi.getModelPath(
-          'inflect__inflect_text_encoder_fp16.tflite',
-        ),
-        backend: backend,
-        check: 'synthesizes non-silent audio',
-        companions: files,
+    }
+    final files = await installedFilePaths(spec);
+    Future<void> record(PreferredBackend backend) async => recordEvidence(
+      path: await FlutterEdgeAi.getModelPath(
+        'inflect__inflect_text_encoder_fp16.tflite',
+      ),
+      backend: backend,
+      check: 'synthesizes non-silent audio',
+      companions: files,
+    );
+
+    // The CPU on its own: every sentence is audio, not silence, and at least
+    // a fifth of a second long. Its evidence only once that holds.
+    for (var i = 0; i < _sentences.length; i++) {
+      final cpu = _samples(pcm[PreferredBackend.cpu]![i]);
+      final nonZero = cpu.where((x) => x != 0).length;
+      expect(nonZero, greaterThan(cpu.length ~/ 4), reason: 'CPU silence $i');
+      expect(
+        cpu.length,
+        greaterThan(rate[PreferredBackend.cpu]! ~/ 5),
+        reason: 'CPU sentence $i length',
       );
     }
+    await record(PreferredBackend.cpu);
 
+    // The GPU against the CPU: the same length and waveform. Its evidence
+    // only once that holds.
     for (var i = 0; i < _sentences.length; i++) {
       final cpu = _samples(pcm[PreferredBackend.cpu]![i]);
       final gpu = _samples(pcm[PreferredBackend.gpu]![i]);
@@ -173,9 +191,10 @@ void main() {
         'length ratio ${ratio.toStringAsFixed(4)}',
       );
       final nonZero = gpu.where((x) => x != 0).length;
-      expect(nonZero, greaterThan(gpu.length ~/ 4), reason: 'GPU silence');
+      expect(nonZero, greaterThan(gpu.length ~/ 4), reason: 'GPU silence $i');
       expect((ratio - 1).abs(), lessThan(0.02), reason: 'sentence $i length');
       expect(corr, greaterThan(0.99), reason: 'sentence $i correlation');
     }
+    await record(PreferredBackend.gpu);
   }, timeout: const Timeout(Duration(minutes: 15)));
 }

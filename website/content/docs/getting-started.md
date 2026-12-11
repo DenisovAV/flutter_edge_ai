@@ -766,8 +766,9 @@ returned: every file of it and its directory go.
 
 It first closes the model `getActiveModel()` built from that file, with its
 sessions and chats: a generation running on it stops early, with or without an
-error depending on the engine, and later calls on it throw. Models you opened
-with `openModel()` stay open; close them yourself:
+error depending on the engine, and later calls on it throw. While a model
+you opened with `openModel()` is open, the uninstall of its files is refused
+(`StateError` naming it): close it first.
 
 ```dart
 // Closes the model getActiveModel() built from this file, deletes the

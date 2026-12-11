@@ -18,6 +18,8 @@
 /// installation that is being installed joins the first at its plan.
 library;
 
+import 'package:flutter_edge_ai/src/model_management/model_leases.dart'
+    show ModelLeases;
 import 'dart:async';
 import 'dart:io';
 
@@ -497,6 +499,16 @@ final class V2Install {
       if (!intact) toWrite.add(file);
     }
     if (toWrite.isEmpty) return _Plan(previous, toWrite);
+    // An installation a lease holds is not written again under it, and
+    // files a lease holds by their names (a 2.8 install's, or another
+    // installation's of these names, which this one would replace) are not
+    // taken over or replaced (design 6.2): asked in this lane step, as a
+    // lease is taken in one.
+    ModelLeases.refuse(
+      installationId: previous != null ? draft.installationId : null,
+      records: [for (final f in draft.files) f.path],
+      what: 'Installing ${draft.displayName}',
+    );
 
     // Core's 2.8 copy of a file from the same source (at its recorded size,
     // and the expected one) is taken over: moved into the installation at
@@ -554,6 +566,10 @@ final class V2Install {
         ) when manifest.state == InstallationState.installed)
           manifest,
     ]);
+    // An installation this one would replace (its slot's: a custom model's
+    // name, a voice's type), whatever its files are named, is not replaced
+    // while a lease holds it (design 6.2).
+    _refuseReplacingLeased(draft, replaced);
     bool isSameModel(ModelSpec model, DraftFile file) =>
         replaced.any((id) => specReadsInstallation(model, id, _root)) ||
         (installationRoleOf(model) == draft.role &&
@@ -609,6 +625,17 @@ final class V2Install {
     return _Plan(previous, toWrite, takeOver: takeOver);
   }
 
+  /// Throws [StateError] when a lease holds one of the installations
+  /// [replaced] that [draft] would replace.
+  void _refuseReplacingLeased(InstallationDraft draft, List<String> replaced) {
+    for (final id in replaced) {
+      ModelLeases.refuse(
+        installationId: id,
+        what: 'Installing ${draft.displayName} over its earlier installation',
+      );
+    }
+  }
+
   Future<InstallationManifest> _publish(
     InstallationDraft draft,
     _Plan plan,
@@ -616,6 +643,25 @@ final class V2Install {
     required Map<String, int> expectedSizes,
     required List<String> renamed,
   }) async {
+    // A lease taken while the files transferred, outside the lane: nothing
+    // is replaced under it.
+    ModelLeases.refuse(
+      installationId: plan.previous != null && plan.toWrite.isNotEmpty
+          ? draft.installationId
+          : null,
+      records: [for (final f in draft.files) f.path],
+      what: 'Installing ${draft.displayName}',
+    );
+    _refuseReplacingLeased(
+      draft,
+      replacedInstallations(draft, [
+        for (final m in await _manifests.readAll())
+          if (m case OwnManifest(
+            :final manifest,
+          ) when manifest.state == InstallationState.installed)
+            manifest,
+      ]),
+    );
     final sizes = <String, int>{};
     for (final file in draft.files) {
       if (plan.toWrite.contains(file)) continue;

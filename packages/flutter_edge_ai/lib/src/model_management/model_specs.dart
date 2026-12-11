@@ -9,6 +9,8 @@
 /// in the mobile implementation's `dart:io`.
 library;
 
+import 'dart:convert' show utf8;
+
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/model.dart';
 import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
@@ -24,6 +26,7 @@ part 'types/embedding_model_spec.dart';
 part 'types/stt_model_spec.dart';
 part 'types/tts_model_spec.dart';
 part 'types/decision_model_spec.dart';
+part 'types/custom_model_spec.dart';
 part 'types/storage_info.dart';
 part 'exceptions/model_exceptions.dart';
 

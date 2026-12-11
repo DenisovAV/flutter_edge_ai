@@ -598,6 +598,60 @@ void main() {
       );
     });
 
+    test('a lease in streaming storage serves a blob: URL until its release, '
+        'which revokes it; the file stays', () async {
+      await start(WebStorageMode.streaming);
+      final model = _url([2, 7, 1], extension: 'tflite');
+      final installation = await FlutterEdgeAi.installCustomModel(
+        name: '${_mark}_leased',
+      ).fromNetwork(model).install();
+      addTearDown(() => FlutterEdgeAi.uninstallCustomModel('${_mark}_leased'));
+      final file = _nameOf(model);
+
+      final lease = await installation.acquire(holder: 'web test');
+      final blob = await lease.url(file);
+      expect(blob.scheme, 'blob');
+      expect(
+        (await (await _fetch(
+          blob.toString().toJS,
+        ).toDart).text().toDart).toDart.codeUnits,
+        [2, 7, 1],
+      );
+
+      lease.release();
+      await expectLater(_fetch(blob.toString().toJS).toDart, throwsA(anything));
+      final again = await installation.acquire(holder: 'web test');
+      expect(await again.readBytes(file), [2, 7, 1]);
+      again.release();
+    });
+
+    test('a custom model on the web is installed by its records, served by a '
+        'lease, which holds it, and uninstalled', () async {
+      await start(WebStorageMode.cacheApi);
+      final model = _url([3, 1, 4], extension: 'tflite');
+
+      final installation = await FlutterEdgeAi.installCustomModel(
+        name: '${_mark}_custom',
+      ).fromNetwork(model).install();
+      expect(() => installation.paths, throwsUnsupportedError);
+
+      final lease = await installation.acquire(holder: 'web test');
+      expect(() => lease.path(_nameOf(model)), throwsUnsupportedError);
+      expect(await lease.readBytes(_nameOf(model)), [3, 1, 4]);
+      expect((await lease.url(_nameOf(model))).scheme, isNotEmpty);
+      await expectLater(
+        FlutterEdgeAi.uninstallCustomModel('${_mark}_custom'),
+        throwsStateError,
+      );
+
+      lease.release();
+      await FlutterEdgeAi.uninstallCustomModel('${_mark}_custom');
+      await expectLater(
+        FlutterEdgeAi.customInstallation('${_mark}_custom'),
+        throwsStateError,
+      );
+    });
+
     test('an install is one legacy entry: listed and uninstalled by its id, '
         'not made active by it', () async {
       await start(WebStorageMode.cacheApi);

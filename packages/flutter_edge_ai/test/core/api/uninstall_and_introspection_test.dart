@@ -272,6 +272,11 @@ void main() {
         () => FlutterEdgeAi.uninstallDecisionModel(),
         () => FlutterEdgeAi.uninstallDecisionModel('decision:0000'),
         () => FlutterEdgeAi.clearActiveDecisionIdentity(),
+        () => FlutterEdgeAi.installCustomModel(
+          name: 'yolo',
+        ).fromNetwork('https://example.com/yolo.tflite').install(),
+        () => FlutterEdgeAi.customInstallation('yolo'),
+        () => FlutterEdgeAi.uninstallCustomModel('yolo'),
       ]) {
         await expectLater(
           call(),

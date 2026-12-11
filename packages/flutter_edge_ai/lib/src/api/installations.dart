@@ -10,6 +10,8 @@ import 'package:flutter_edge_ai/src/api/v2_route.dart'
     show activateReplacing, activeInstallationIdOfRole;
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/domain/model_source.dart' show FileSource;
+import 'package:flutter_edge_ai/src/model_management/utils/local_file.dart'
+    show appFileLocationNow;
 import 'package:flutter_edge_ai/src/interface.dart' show FlutterEdgeAiPlugin;
 import 'package:flutter_edge_ai/src/model.dart' show ModelFileType;
 import 'package:flutter_edge_ai/src/model_file_manager_interface.dart';
@@ -402,6 +404,7 @@ bool _readsActive(
     ModelManagementType.stt => manager.activeSttModel,
     ModelManagementType.tts => manager.activeTtsModel,
     ModelManagementType.decision => activeDecisionModelOf(manager),
+    ModelManagementType.custom => null,
   };
   return active != null &&
       !readsNoFile(active) &&
@@ -468,4 +471,38 @@ Future<bool> _isActive(
       _ => false,
     },
   );
+}
+
+/// The installed custom model [name], or null: its installation's
+/// manifest, else the install records of its files, recorded under
+/// [customRecordPrefix] (`fromFile`, `fromBundled`, the web).
+Future<CustomModelSpec?> installedCustomSpec(String name) async {
+  checkCustomModelName(name);
+  final found = await _installations(FlutterEdgeAiPlugin.instance.modelManager);
+  for (final f in found) {
+    if (f.role == ModelManagementType.custom &&
+        f.manifest?.identity?['name'] == name) {
+      return specOfManifest(f.manifest!) as CustomModelSpec;
+    }
+  }
+  final prefix = customRecordPrefix(name);
+  final files = [
+    for (final f in found)
+      if (f.role == ModelManagementType.custom &&
+          f.record != null &&
+          f.record!.id.startsWith(prefix))
+        CustomModelFile(
+          // A file the app picked, where it is now: on iOS an app update
+          // moves the data container its recorded path is in.
+          source: switch (f.record!.source) {
+            FileSource(:final path) => FileSource(
+              await appFileLocationNow(path),
+            ),
+            final other => other,
+          },
+          modelName: name,
+          name: f.record!.id.substring(prefix.length),
+        ),
+  ];
+  return files.isEmpty ? null : CustomModelSpec(name: name, files: files);
 }

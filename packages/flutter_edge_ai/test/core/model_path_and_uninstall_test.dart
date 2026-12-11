@@ -188,6 +188,31 @@ void main() {
       expect(await FlutterEdgeAi.getModelPath('picked.task'), now.path);
     });
 
+    test('a custom model\'s fromFile record from an earlier iOS container is '
+        'where its file is now', () async {
+      debugAppContainerCanMove = true;
+      final containers = '${root.path}/Containers/Data/Application';
+      final recorded = '$containers/$_earlierContainer/Documents/labels.txt';
+      final now = File('$containers/$_currentContainer/Documents/labels.txt')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(_modelBytes);
+      await records().saveModel(
+        repo.ModelInfo(
+          id: 'custom.det/labels.txt',
+          source: FileSource(recorded),
+          installedAt: DateTime(2026),
+          sizeBytes: _modelBytes.length,
+          type: repo.ModelType.custom,
+          hasLoraWeights: false,
+        ),
+      );
+      await registerAppFile('custom.det/labels.txt', recorded);
+
+      final installation = await FlutterEdgeAi.customInstallation('det');
+
+      expect(installation.paths, {'labels.txt': now.path});
+    });
+
     test('F17: install(activate: false) of the active fromFile model after '
         'its container moved is the same file, not a replacement (#975 '
         'panel)', () async {

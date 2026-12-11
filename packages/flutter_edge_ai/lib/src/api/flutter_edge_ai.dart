@@ -10,6 +10,8 @@ import 'package:path/path.dart' as path;
 import 'package:flutter_edge_ai/src/decision_model/decision_model_provider.dart';
 import 'package:flutter_edge_ai/src/decision_model/decision_model_registry.dart';
 import 'package:flutter_edge_ai/src/model_management/decision_slot.dart';
+import 'package:flutter_edge_ai/src/model_management/model_leases.dart'
+    show ModelLeases;
 import 'package:flutter_edge_ai/src/model_management/forgets_initialization.dart';
 import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
 import 'package:flutter_edge_ai/src/lifecycle/zone_safe_tail.dart';
@@ -32,6 +34,7 @@ import 'package:flutter_edge_ai/src/embedding/embedder_cache.dart'
 import 'package:flutter_edge_ai/src/lifecycle/slot_model_cache.dart'
     show decisionRemovalOf, sttRemovalOf, ttsRemovalOf;
 import 'package:flutter_edge_ai/src/api/decision_installation_builder.dart';
+import 'package:flutter_edge_ai/src/api/custom_installation_builder.dart';
 import 'package:meta/meta.dart' show experimental;
 import 'package:flutter_edge_ai/src/decision_model/decision_model.dart'
     show DecisionModel;
@@ -632,7 +635,10 @@ class FlutterEdgeAi {
   /// earlier release of the app, and every model on the web) is one
   /// [InstallationState.legacy] entry per file, a multi-file model and an
   /// earlier release's directory model included; its name is the file's.
-  /// Its id uninstalls that file, and an activation by it throws
+  /// So a voice or a custom model installed by records (`fromFile`,
+  /// `fromBundled`, the web) is listed once per file, and its id uninstalls
+  /// that file alone: uninstall the whole model with `uninstallTts` or
+  /// `uninstallCustomModel`. An activation by such an id throws
   /// [ArgumentError] (install the model with `install()`, which makes it
   /// active). So on the web no model is made active by its id in this
   /// release. A model an earlier release installed under a name an
@@ -864,8 +870,10 @@ class FlutterEdgeAi {
   ///
   /// [spec] must be the installed model, as `install()` returned it. Register
   /// a file without making it the active model with
-  /// `installModel(…).fromFile(path).install(activate: false)`. Uninstalling
-  /// a model does not close the models opened on it.
+  /// `installModel(…).fromFile(path).install(activate: false)`. The model
+  /// holds its files until it closes: their uninstall, and another install
+  /// that would replace them, throw [StateError] naming
+  /// `FlutterEdgeAi.openModel`. Close it first.
   ///
   /// The engine that runs [spec] must implement [MultiModelEngine]
   /// (`LiteRtLmEngine` does); otherwise this throws [UnsupportedError] before
@@ -1689,6 +1697,29 @@ class FlutterEdgeAi {
     return removal({for (final file in spec.files) file.filename}, remove);
   }
 
+  // === Custom models (design 12.2, 14.4) ===
+
+  /// Start building the custom model [name]: files core downloads, checks
+  /// and keeps for the app, which no engine of core reads. [name] keys it: a
+  /// portable file name without `__` ([ArgumentError] otherwise).
+  @experimental
+  static CustomInstallationBuilder installCustomModel({required String name}) =>
+      CustomInstallationBuilder(name);
+
+  /// The installed custom model [name]; [StateError] ("Model not found")
+  /// when there is none.
+  @experimental
+  static Future<CustomInstallation> customInstallation(String name) =>
+      customInstallationNamed(name);
+
+  /// Uninstalls the custom model [name]: its files and records. A file the
+  /// app installed with `fromFile` stays where it is. Throws [StateError]
+  /// while a lease holds it ([CustomInstallation.acquire]), and "Model not
+  /// found" for a name not installed.
+  @experimental
+  static Future<void> uninstallCustomModel(String name) =>
+      uninstallCustomModelNamed(name);
+
   /// Uninstall a model
   ///
   /// Removes the model's metadata and core's copy of its file. A file the app
@@ -1770,6 +1801,11 @@ class FlutterEdgeAi {
   /// A model of another role that is no longer active but still open from
   /// the file (an embedder, recognizer, synthesizer or decision model) is
   /// closed before the file goes.
+  ///
+  /// A file a lease holds (a model [openModel] opened, a custom model's
+  /// `ModelLease`) is not uninstalled: [StateError] naming the holders,
+  /// before anything closes or is cleared. Release it, or close the model,
+  /// first.
   ///
   /// Parameters:
   /// - [modelId]: Model filename to uninstall, a directory model's name, a
@@ -1937,6 +1973,7 @@ class FlutterEdgeAi {
     // Before anything is closed or deleted: another role's active model
     // would be left reading a file that is gone.
     refuseRemovingActive(names, activeModelsOf(manager));
+    ModelLeases.refuse(records: names, what: 'Uninstalling $modelId');
     _refuseInferenceSharingCopy(names, modelId, manager);
     // Whether the file goes. On the web its bytes stay while another
     // installed record stores them under the same cache key: then only this
@@ -1964,6 +2001,8 @@ class FlutterEdgeAi {
       // model that reads it made active.
       final sharing = {modelId, ...await _sharingCopy(copy, except: modelId)};
       refuseRemovingActive(sharing, activeModelsOf(manager));
+      // A lease taken while the models closed.
+      ModelLeases.refuse(records: sharing, what: 'Uninstalling $modelId');
       _refuseInferenceSharingCopy(sharing, modelId, manager);
       final active = manager.activeInferenceModel;
       // A fileless model (a built-in OS model, ONNX on the web) reads none:
@@ -2658,6 +2697,13 @@ class FlutterEdgeAi {
   ) async {
     final manager = FlutterEdgeAiPlugin.instance.modelManager;
     final id = manifest.installationId;
+    // A lease refuses before anything closes or is cleared.
+    void refuseLeased() => ModelLeases.refuse(
+      installationId: id,
+      records: [for (final f in manifest.files) f.path],
+      what: 'The uninstall of ${manifest.displayName}',
+    );
+    refuseLeased();
     final found = (role: role, manifest: manifest, record: null);
     final wasActive = await isActiveFound(manager, found);
     Future<void> remove() =>
@@ -2681,6 +2727,9 @@ class FlutterEdgeAi {
               'uninstall again.',
             );
           }
+          // A lease taken while the model closed refuses here too, before
+          // the identity is cleared.
+          refuseLeased();
           // The identity first: one that cannot be cleared keeps the
           // installation, and the uninstall can be called again.
           if (wasActive) await _clearActiveIdentity(manager, role);
@@ -2713,6 +2762,8 @@ class FlutterEdgeAi {
     ModelManagementType.stt => manager.clearActiveSttIdentity(),
     ModelManagementType.tts => manager.clearActiveTtsIdentity(),
     ModelManagementType.decision => clearActiveDecisionIdentityOf(manager),
+    // A custom model has no slot.
+    ModelManagementType.custom => Future<void>.value(),
   };
 
   /// Runs [remove], the deleting step of `uninstallEmbedder`, `uninstallStt`

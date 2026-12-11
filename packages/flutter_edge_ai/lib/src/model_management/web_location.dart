@@ -73,6 +73,13 @@ final class WebCacheLocation extends WebLocation {
       'cache:${Uri.encodeComponent(cacheName)}|${Uri.encodeComponent(key)}';
 }
 
+/// The OPFS root file name a record named [name] streams to: [name] with
+/// `%` and `/` escaped (a custom model's files are recorded as
+/// `custom.<model>/<file>`), one-to-one, so distinct names never share a
+/// file. A name without either is itself.
+String opfsFileNameOf(String name) =>
+    name.replaceAll('%', '%25').replaceAll('/', '%2F');
+
 /// A file at the root of the page's OPFS: [name] is not empty and has no
 /// `/` (a root entry; a path in a directory is not one this release
 /// writes or deletes).

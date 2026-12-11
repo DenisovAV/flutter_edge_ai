@@ -2,6 +2,8 @@
 /// first use), the installer, the recovery and the records.
 library;
 
+import 'package:flutter_edge_ai/src/model_management/model_leases.dart'
+    show ModelLeases;
 import 'dart:convert';
 import 'dart:io';
 
@@ -297,8 +299,10 @@ final class NativeV2Storage implements V2Storage {
       // one made active last keeps its files): asked right before the
       // delete, with no wait between, as an activation does not wait for
       // this step.
+      // One a lease holds stays too, until its uninstall (design 6.2).
       if (!installed[id]!.installedAt.isBefore(own.installedAt) ||
           _busy.contains(installationDirName(id)) ||
+          ModelLeases.holds(id) ||
           (active?.call() ?? const []).any(
             (s) => specReadsInstallation(s, id, root),
           )) {
@@ -371,6 +375,13 @@ final class NativeV2Storage implements V2Storage {
           '$name belongs to ${manifest.displayName}; uninstall it first.',
         );
       }
+    }
+    // Every lease first: none is removed when a later one is held.
+    for (final manifest in held) {
+      ModelLeases.refuse(
+        installationId: manifest.installationId,
+        what: 'Uninstalling ${manifest.displayName}',
+      );
     }
     for (final manifest in held) {
       await _uninstallManifest(manifests, manifest);
@@ -576,8 +587,12 @@ final class NativeV2Storage implements V2Storage {
     ManifestStore manifests,
     InstallationManifest manifest,
   ) async {
-    final root = await _rootPath();
     final id = manifest.installationId;
+    ModelLeases.refuse(
+      installationId: id,
+      what: 'Uninstalling ${manifest.displayName}',
+    );
+    final root = await _rootPath();
     await manifests.delete(id);
     if (_busy.contains(installationDirName(id))) {
       warnInRelease(

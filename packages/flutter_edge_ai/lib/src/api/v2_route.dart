@@ -303,6 +303,7 @@ Future<String?> activeInstallationIdOfRole(ModelManagementType role) async {
     ModelManagementType.stt => field(ActiveIdentityKind.stt),
     ModelManagementType.tts => field(ActiveIdentityKind.tts),
     ModelManagementType.decision => field(ActiveIdentityKind.decision),
+    ModelManagementType.custom => null,
     ModelManagementType.embedding => ActiveEmbeddingIdentityRecord.tryDecode(
       prefs.getString(PreferencesKeys.activeEmbeddingIdentityRecord),
     )?.installationId,
@@ -334,5 +335,8 @@ cacheRemovalOf(ModelManagementType role, {required String label}) {
       return ttsRemovalOf(shell);
     case ModelManagementType.decision:
       return decisionRemovalOf(shell);
+    case ModelManagementType.custom:
+      // No engine of core reads a custom model.
+      return null;
   }
 }

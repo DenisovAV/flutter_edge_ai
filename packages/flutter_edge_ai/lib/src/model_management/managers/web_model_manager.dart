@@ -772,6 +772,7 @@ class WebModelManager extends ModelFileManager
     ModelManagementType.embedding => repo.ModelType.embedding,
     ModelManagementType.stt => repo.ModelType.stt,
     ModelManagementType.decision => repo.ModelType.decision,
+    ModelManagementType.custom => repo.ModelType.custom,
     ModelManagementType.tts => repo.ModelType.tts,
   };
 

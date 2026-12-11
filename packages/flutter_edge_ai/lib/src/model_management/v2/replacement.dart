@@ -16,6 +16,8 @@ String? _mainKey(
   Iterable<({String path, String role})> files,
 ) => switch (role) {
   'tts' => 'tts:${identity?['family']}',
+  // A custom model is keyed by its name, as a voice by its type.
+  'custom' => 'custom:${identity?['name']}',
   'inference' when identity?['directory'] is String =>
     'dir:${identity!['directory']}',
   _ => files.where((f) => f.role == 'model').firstOrNull?.path,
@@ -39,6 +41,7 @@ String? slotOf(ModelSpec spec) => _mainKey(
   installationRoleOf(spec),
   switch (spec) {
     TtsModelSpec(:final ttsModelType) => {'family': ttsModelType.name},
+    CustomModelSpec(:final name) => {'name': name},
     InferenceModelSpec(:final directoryFiles?) when directoryFiles.isNotEmpty =>
       {'directory': spec.name},
     _ => null,

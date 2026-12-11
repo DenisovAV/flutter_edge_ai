@@ -23,6 +23,7 @@ import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart';
 
 import '../catalog/catalog_fixtures.dart';
+import 'package:flutter_edge_ai/src/model_management/model_leases.dart';
 
 final _fakeBundleBytes = Uint8List(1024 * 1024 + 16);
 
@@ -45,6 +46,7 @@ void main() {
   });
 
   tearDown(() async {
+    ModelLeases.reset();
     // The shells are singletons whose cache outlives a test; closing the
     // cached model clears it (see concurrent_get_active_model_test.dart).
     await FlutterEdgeAiPlugin.instance.initializedModel?.close();
@@ -77,6 +79,193 @@ void main() {
       ).fromNetwork('https://example.com/model.bin').install();
       return installation.spec;
     }
+
+    test('$label: an opened model holds its files: their uninstall is '
+        'refused until it closes', () async {
+      final engine = _MultiEngine();
+      final spec = await useShell(engine);
+      final opened = await FlutterEdgeAi.openModel(spec, maxTokens: 1024);
+
+      await expectLater(
+        FlutterEdgeAi.uninstallModel('model.bin'),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('FlutterEdgeAi.openModel'),
+          ),
+        ),
+      );
+      expect((opened as _FakeInferenceModel).isClosed, isFalse);
+      expect(File(engine.configs.single.modelPath).existsSync(), isTrue);
+
+      await opened.close();
+      await FlutterEdgeAi.uninstallModel('model.bin');
+      expect(File(engine.configs.single.modelPath).existsSync(), isFalse);
+    });
+
+    test('$label: an opened model\'s installation is not uninstalled by '
+        'its id, nor replaced by another install of its name', () async {
+      final engine = _MultiEngine();
+      final spec = await useShell(engine);
+      final opened = await FlutterEdgeAi.openModel(spec, maxTokens: 1024);
+      final [listed] = await FlutterEdgeAi.listInstallations(
+        type: ModelManagementType.inference,
+      );
+
+      final activeBefore =
+          FlutterEdgeAiPlugin.instance.modelManager.activeInferenceModel;
+      expect(activeBefore, isNotNull);
+      await expectLater(
+        FlutterEdgeAi.uninstallModel(listed.installationId),
+        throwsStateError,
+      );
+      // Refused before anything was cleared.
+      expect(
+        FlutterEdgeAiPlugin.instance.modelManager.activeInferenceModel,
+        activeBefore,
+      );
+      // Another install of its name would replace it: refused while held.
+      await expectLater(
+        FlutterEdgeAi.installModel(
+          modelType: ModelType.gemmaIt,
+        ).fromNetwork('https://example.com/other/model.bin').install(),
+        throwsStateError,
+      );
+      expect(File(engine.configs.single.modelPath).existsSync(), isTrue);
+
+      await opened.close();
+    });
+
+    test('$label: an opened fromFile model\'s record is not written over '
+        'by another install of its name', () async {
+      final engine = _MultiEngine();
+      await useShell(engine);
+      File pick(String dir) => File('${fakeDocuments.path}/$dir/picked.bin')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(_fakeBundleBytes);
+      final installation = await FlutterEdgeAi.installModel(
+        modelType: ModelType.gemmaIt,
+      ).fromFile(pick('a').path).install();
+      final opened = await FlutterEdgeAi.openModel(
+        installation.spec,
+        maxTokens: 1024,
+      );
+
+      await expectLater(
+        FlutterEdgeAi.installModel(
+          modelType: ModelType.gemmaIt,
+        ).fromFile(pick('b').path).install(),
+        throwsStateError,
+      );
+
+      await opened.close();
+      await FlutterEdgeAi.installModel(
+        modelType: ModelType.gemmaIt,
+      ).fromFile(pick('b').path).install();
+    });
+
+    test('$label: the replace policy\'s cleanup keeps a file an opened model '
+        'holds', () async {
+      final engine = _MultiEngine();
+      await useShell(engine);
+      final picked = File('${fakeDocuments.path}/a/picked.bin')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(_fakeBundleBytes);
+      final installation = await FlutterEdgeAi.installModel(
+        modelType: ModelType.gemmaIt,
+      ).fromFile(picked.path).install();
+      final opened = await FlutterEdgeAi.openModel(
+        installation.spec,
+        maxTokens: 1024,
+      );
+      final manager =
+          FlutterEdgeAiPlugin.instance.modelManager as MobileModelManager;
+      manager.debugCleanupTasksOfType = (_, _) async {};
+      addTearDown(() => manager.debugCleanupTasksOfType = null);
+
+      await manager.ensureModelReadyFromSpec(
+        InferenceModelSpec(
+          name: 'other',
+          modelSource: ModelSource.network('https://example.com/other.bin'),
+          modelType: ModelType.gemmaIt,
+          replacePolicy: ModelReplacePolicy.replace,
+        ),
+      );
+
+      expect(await FlutterEdgeAi.isModelInstalled('picked.bin'), isTrue);
+      await opened.close();
+    });
+
+    test('$label: an opened model\'s installation is not written again '
+        'under it', () async {
+      final engine = _MultiEngine();
+      final spec = await useShell(engine);
+      // Only the lease holds it: no active model reads it.
+      await FlutterEdgeAi.clearActiveInferenceIdentity();
+      final opened = await FlutterEdgeAi.openModel(spec, maxTokens: 1024);
+
+      // Another expected size: the install would fetch the file again.
+      await expectLater(
+        FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+            .fromNetwork(
+              'https://example.com/model.bin',
+              expectedSize: _fakeBundleBytes.length + 1,
+            )
+            .install(),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('FlutterEdgeAi.openModel'),
+          ),
+        ),
+      );
+      expect(
+        File(engine.configs.single.modelPath).lengthSync(),
+        _fakeBundleBytes.length,
+      );
+      await opened.close();
+    });
+
+    test('$label: a lease taken while a reinstall transfers is held at its '
+        'publish', () async {
+      final engine = _MultiEngine();
+      final spec = await useShell(engine);
+      await FlutterEdgeAi.clearActiveInferenceIdentity();
+      InferenceModel? opened;
+      _FixtureDownloadService.duringNext = () async {
+        opened = await FlutterEdgeAi.openModel(spec, maxTokens: 1024);
+      };
+
+      await expectLater(
+        FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+            .fromNetwork(
+              'https://example.com/model.bin',
+              expectedSize: _fakeBundleBytes.length + 1,
+            )
+            .install(),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('FlutterEdgeAi.openModel'),
+          ),
+        ),
+      );
+      expect(opened, isNotNull);
+      await opened!.close();
+    });
+
+    test('$label: an openModel that fails to build holds nothing', () async {
+      final engine = _MultiEngine()..failNext = true;
+      final spec = await useShell(engine);
+      await expectLater(
+        FlutterEdgeAi.openModel(spec, maxTokens: 1024),
+        throwsA(anything),
+      );
+      await FlutterEdgeAi.uninstallModel('model.bin');
+    });
 
     test('$label: openModel of a catalog install runs on its catalog\'s '
         'engine though another claims it first', () async {
@@ -351,6 +540,9 @@ class _MultiEngine implements InferenceEngineProvider, MultiModelEngine {
   final configs = <RuntimeConfig>[];
   final built = <_FakeInferenceModel>[];
 
+  /// The next build throws.
+  var failNext = false;
+
   @override
   String get name => 'Multi';
 
@@ -366,6 +558,10 @@ class _MultiEngine implements InferenceEngineProvider, MultiModelEngine {
     RuntimeConfig config,
   ) async {
     configs.add(config);
+    if (failNext) {
+      failNext = false;
+      throw StateError('build failed');
+    }
     final model = _FakeInferenceModel(config);
     built.add(model);
     return model;
@@ -443,6 +639,9 @@ class _FixtureDownloadService implements DownloadService {
   _FixtureDownloadService(this.bytes);
   final Uint8List bytes;
 
+  /// Runs during the next transfer, before its bytes are written.
+  static Future<void> Function()? duringNext;
+
   @override
   Future<void> download(
     String url,
@@ -462,6 +661,9 @@ class _FixtureDownloadService implements DownloadService {
     CancelToken? cancelToken,
     bool? foreground,
   }) async* {
+    final during = duringNext;
+    duringNext = null;
+    await during?.call();
     await File(targetPath).writeAsBytes(bytes);
     yield 100;
   }

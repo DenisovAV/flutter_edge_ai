@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_edge_ai/src/decision_model/active_decision_model.dart';
+import 'package:flutter_edge_ai/src/model_management/lease_of_spec.dart';
 import 'package:flutter_edge_ai/src/decision_model/decision_model.dart'
     show DecisionModel;
 import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
@@ -218,10 +219,26 @@ class FlutterEdgeAiDesktop extends FlutterEdgeAiPlugin {
     // The engine checked is the engine that builds: the registry is asked
     // once, before the awaits of the install checks.
     final engine = await requireMultiModelEngine(spec);
-    if (spec.fileType != ModelFileType.builtIn) {
-      await requireInstalledAsSpecified(spec);
+    if (spec.fileType == ModelFileType.builtIn) {
+      return _buildModel(spec, params, active: false, engine: engine);
     }
-    return _buildModel(spec, params, active: false, engine: engine);
+    await requireInstalledAsSpecified(spec);
+    // Held until the model closes: its files' uninstall is refused, not done
+    // under it (design 6.4).
+    final lease = await acquireLeaseOf(spec, holder: 'FlutterEdgeAi.openModel');
+    try {
+      final model = await _buildModel(
+        spec,
+        params,
+        active: false,
+        engine: engine,
+      );
+      model.addCloseListener(lease.release);
+      return model;
+    } catch (_) {
+      lease.release();
+      rethrow;
+    }
   }
 
   /// Builds a model for [spec]: the cached active model ([active]) or one the

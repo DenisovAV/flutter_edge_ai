@@ -205,6 +205,9 @@ export 'src/decision_model/decision_model.dart'
     show DecisionCalibration, DecisionModel, ModelDecisionCalibration;
 export 'src/decision_model/decision_model_provider.dart'
     show DecisionModelDescription;
+export 'src/api/custom_installation_builder.dart'
+    show CustomInstallation, CustomInstallationBuilder;
+export 'src/model_management/model_leases.dart' show ModelLease;
 export 'src/api/inference_installation_builder.dart'
     show InferenceInstallation, InferenceInstallationBuilder;
 export 'src/api/embedding_installation_builder.dart'
@@ -260,6 +263,8 @@ export 'src/model_management/model_specs.dart'
         TtsModelType,
         DecisionModelSpec,
         DecisionModelFile,
+        CustomModelSpec,
+        CustomModelFile,
         ModelSpec,
         ModelFile,
         // Download progress

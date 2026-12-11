@@ -30,6 +30,7 @@ const Set<String> knownManifestRoles = {
   'stt',
   'tts',
   'decision',
+  'custom',
 };
 
 /// The states a schema-1 manifest records, frozen with [manifestSchema]: a

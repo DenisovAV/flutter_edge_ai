@@ -19,6 +19,7 @@ import 'package:flutter_edge_ai/src/infrastructure/web_download_service.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_file_system_service.dart';
 import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
+import 'package:flutter_edge_ai/src/model_management/model_leases.dart';
 import 'package:flutter_edge_ai/src/model_management/web_location.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart'
     show ModelInfo, ModelRepository;
@@ -335,6 +336,7 @@ Future<void> clearReplacedWebOpfsFile(
   NetworkSource source, {
   CancelToken? cancelToken,
 }) => ServiceRegistry.instance.lifecycleLane.runOrJoin(() async {
+  ModelLeases.refuse(records: [filename], what: 'Replacing $filename');
   final registry = ServiceRegistry.instance;
   final download = registry.downloadService;
   if (registry.webStorageMode != WebStorageMode.streaming ||
@@ -352,14 +354,16 @@ Future<void> clearReplacedWebOpfsFile(
   // A record that keeps this very file as its bytes (B124): a refusal is no
   // proof the file is gone, so the file goes first and a failure keeps the
   // record, as [clearReplacedWebBytes] does.
-  final recorded = _isOpfsFile(record?.webLocation, filename);
-  if (recorded) await _deleteOpfsFile(filename, recorded: true);
+  // The file the download writes: the name flattened for the OPFS root.
+  final opfsName = opfsFileNameOf(filename);
+  final recorded = _isOpfsFile(record?.webLocation, opfsName);
+  if (recorded) await _deleteOpfsFile(opfsName, recorded: true);
   if (record != null) await registry.modelRepository.deleteModel(filename);
   // The URL that named the old file goes with it.
   if (registry.fileSystemService case final WebFileSystemService files) {
     files.unregisterUrl(filename);
   }
-  if (!recorded) await _deleteOpfsFile(filename, recorded: false);
+  if (!recorded) await _deleteOpfsFile(opfsName, recorded: false);
 });
 
 /// Before a web install stores [filename]'s bytes at [location]: when the
@@ -391,6 +395,9 @@ Future<void> clearReplacedWebBytes(
   String location, {
   CancelToken? cancelToken,
 }) => ServiceRegistry.instance.lifecycleLane.runOrJoin(() async {
+  // Bytes a lease holds are not replaced (design 6.2): asked in this lane
+  // step, as a lease is taken in one.
+  ModelLeases.refuse(records: [filename], what: 'Replacing $filename');
   final registry = ServiceRegistry.instance;
   final records = registry.modelRepository;
   final record = await records.loadModel(filename);
@@ -404,8 +411,8 @@ Future<void> clearReplacedWebBytes(
   ];
 
   if (record.webLocation == null &&
-      _isOpfsFile(location, filename) &&
-      await _opfsHoldsFile(filename)) {
+      _isOpfsFile(location, opfsFileNameOf(filename)) &&
+      await _opfsHoldsFile(opfsFileNameOf(filename))) {
     final key = _cacheKeyOf(record.source);
     if (key != null &&
         !await _cacheKeyInUse(key, except: {filename}, readFiles: readFiles)) {

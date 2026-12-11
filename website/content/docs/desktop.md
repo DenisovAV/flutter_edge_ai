@@ -472,8 +472,9 @@ await cpu.close();
   libraries the process loaded, and LiteRT-LM's log level. Engine creations
   run one at a time; generation on open models does not wait for them.
 - An opened model is never cached: a `getActiveModel` rebuild leaves it open,
-  and closing it leaves the active model alone. Uninstalling a model does not
-  close the models opened on it.
+  and closing it leaves the active model alone. While it is open, the
+  uninstall of its files, and another install that would replace them, are
+  refused (`StateError`): close it first.
 - `install(activate: false)` registers the file without making it the active
   model, and `openModel` takes the spec it returns. A model is its file name
   without the extension, so two files with the same name are one model; an

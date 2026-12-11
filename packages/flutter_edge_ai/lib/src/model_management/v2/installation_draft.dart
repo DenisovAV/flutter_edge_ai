@@ -218,6 +218,8 @@ ModelSpec specOfManifest(InstallationManifest manifest) {
     unreadable('$e');
   } on UnsupportedError catch (e) {
     unreadable('$e');
+  } on FormatException catch (e) {
+    unreadable('$e');
   }
 }
 
@@ -350,6 +352,20 @@ ModelSpec _specOfManifest(
         variantId: manifest.catalog?.variant,
         catalogName: manifest.catalog?.name,
       );
+    case 'custom':
+      final name = identity['name'];
+      if (name is! String) unreadable('its identity has no name');
+      spec = CustomModelSpec(
+        name: name,
+        files: [
+          for (final f in manifest.files)
+            CustomModelFile(
+              source: sourceOf(f.path),
+              modelName: name,
+              name: customFileNameOf(f.path, name),
+            ),
+        ],
+      );
     default:
       unreadable('its role ${manifest.role} is not known here');
   }
@@ -375,6 +391,7 @@ String installationRoleOf(ModelSpec spec) => switch (spec.type) {
   ModelManagementType.stt => 'stt',
   ModelManagementType.tts => 'tts',
   ModelManagementType.decision => 'decision',
+  ModelManagementType.custom => 'custom',
 };
 
 List<DraftFile> _filesOf(ModelSpec spec) {
@@ -386,6 +403,7 @@ List<DraftFile> _filesOf(ModelSpec spec) {
     EmbeddingModelSpec() || SttModelSpec() => i == 0 ? 'model' : 'tokenizer',
     TtsModelSpec() => 'bundle',
     DecisionModelSpec(:final files) => files[i].role.name,
+    CustomModelSpec() => 'member',
     _ => throw ArgumentError.value(spec.runtimeType, 'spec'),
   };
   return [
@@ -457,6 +475,8 @@ List<DraftFile> _filesOf(ModelSpec spec) {
         fileType: null,
         identity: {'model': files.first.filename},
       );
+    case CustomModelSpec():
+      return (family: null, fileType: null, identity: {'name': spec.name});
   }
   throw ArgumentError.value(spec.runtimeType, 'spec');
 }

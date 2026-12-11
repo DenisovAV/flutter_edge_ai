@@ -313,10 +313,10 @@ base class BuiltInAiModel extends InferenceModel {
       );
       // The singleton lane: a new session replaces the previous one, whose
       // native context must be released first.
-      // One already closed (its close may have failed) is dropped, not
-      // closed again: its failure was its own close's to report.
+      // Listed in [session] until its close has ended (its close hook clears
+      // it, also when the close fails), so the model's close finds it. One
+      // already closed is not closed again.
       final previous = _session;
-      _session = null;
       if (previous != null && !previous.isClosed) await previous.close();
 
       final created = await _newSession(
@@ -479,8 +479,8 @@ base class BuiltInAiModel extends InferenceModel {
     return chat!;
   }
 
-  /// Releases the OS model. Core has closed this model's sessions first; a
-  /// session whose close failed is still listed and goes with the model.
+  /// Releases the OS model. Core has closed this model's sessions first;
+  /// what the OS kept of a session whose close failed goes with the model.
   @override
   @protected
   Future<void> closeModel() async {

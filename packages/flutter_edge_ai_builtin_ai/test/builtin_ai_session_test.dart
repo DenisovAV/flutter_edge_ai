@@ -91,6 +91,37 @@ void main() {
     },
   );
 
+  test('a model close while createSession waits on the previous session\'s '
+      'slow close closes that session before the OS model', () async {
+    final slow = SlowCloseHost();
+    install(slow);
+    final model =
+        await const BuiltInAiEngine().createModel(builtInSpec(), builtInConfig)
+            as BuiltInAiModel;
+    final first = await model.createSession();
+    final gate = slow.closeGate = Completer<void>();
+    final next = expectLater(model.createSession(), throwsStateError);
+    await pumpEventQueue();
+    // Still listed while its close runs: the model's close finds it there.
+    expect(model.session, same(first));
+    final closing = model.close();
+    await pumpEventQueue();
+    expect(
+      slow.calls,
+      isNot(contains('closeModel')),
+      reason: 'the OS model went while its session was still closing',
+    );
+    expect(model.isClosed, isFalse);
+
+    gate.complete();
+    await closing;
+    await next;
+    final calls = slow.calls.where(
+      (c) => c == 'closeSession' || c == 'closeModel',
+    );
+    expect(calls.last, 'closeModel');
+  });
+
   test('getResponse returns the host string', () async {
     host.response = 'Hello from Nano';
     final session = await newSession();

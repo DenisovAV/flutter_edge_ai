@@ -142,9 +142,10 @@ void main() {
     final imageGen = await FlutterEdgeAi.installImageGenerator()
         .fromNetwork(New.imageGen, role: const ModelFileRole('checkpoint'))
         .install();
-    final custom = await FlutterEdgeAi.installCustomModel(name: New.customName)
-        .fromNetwork(New.custom)
-        .install();
+    final customBuilder = FlutterEdgeAi.installCustomModel(
+      name: New.customName,
+    );
+    final custom = await customBuilder.fromNetwork(New.custom).install();
 
     for (final (url, target) in downloads.downloads) {
       expect(
@@ -163,9 +164,10 @@ void main() {
     await FlutterEdgeAi.installDecisionModel()
         .fromFile(p.join(documentsDir(), OwnFiles.decision))
         .install(activate: false);
-    await FlutterEdgeAi.installCustomModel(name: OwnFiles.customName)
-        .fromFile(p.join(documentsDir(), OwnFiles.custom))
-        .install();
+    final ownCustom = FlutterEdgeAi.installCustomModel(
+      name: OwnFiles.customName,
+    );
+    await ownCustom.fromFile(p.join(documentsDir(), OwnFiles.custom)).install();
     final ownRecords = {
       for (final MapEntry(:key, :value) in (await prefsNow()).entries)
         if (key.startsWith('model_') &&

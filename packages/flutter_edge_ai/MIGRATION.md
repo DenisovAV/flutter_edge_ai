@@ -144,8 +144,8 @@ final answer = await decider.choose(DeciderInput(EmbeddingInput.text(text)));
   catalog model's variants are of one kind: a catalog whose model id mixes
   kinds is refused at `initialize`. `fromCatalog(variant)` installs one,
   pinned to its catalog's provider; pass its `runtimeDefaults` to
-  `getActiveDecisionModel(defaults:)`, which reads their
-  `preferredBackend`. On the web the pin is not kept (the web keeps no
+  `getActiveDecisionModel(defaults:)` or `openDecisionModel(defaults:)`,
+  which read their `preferredBackend`. On the web the pin is not kept (the web keeps no
   installation manifest): the highest-priority provider that claims the
   model runs it.
 - **A catalog variant listing one file name twice**, names that differ

@@ -298,8 +298,9 @@ abstract base class DecisionVariant extends CatalogVariant {
   ModelArtifact get model;
 
   /// What to open the model with: pass it as `defaults:` to
-  /// `FlutterEdgeAi.getActiveDecisionModel`, which reads its
-  /// `preferredBackend` only. Empty by default; a subclass may say more.
+  /// `FlutterEdgeAi.getActiveDecisionModel` or
+  /// `FlutterEdgeAi.openDecisionModel`, which read its `preferredBackend`
+  /// only. Empty by default; a subclass may say more.
   ModelRuntimeDefaults get runtimeDefaults => const ModelRuntimeDefaults();
 
   /// [model], which is what the installer downloads; not overridable.

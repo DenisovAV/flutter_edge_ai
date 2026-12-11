@@ -55,8 +55,8 @@ final class DecisionInstallationBuilder {
   /// `backendsHere` is empty, [ArgumentError] for one that breaks the
   /// catalog's rules, and on the web [UnsupportedError] for a file over
   /// 2 GiB unless the app uses `WebStorageMode.streaming`. Pass its
-  /// `runtimeDefaults` to `getActiveDecisionModel(defaults:)`, which reads
-  /// their `preferredBackend`. [foreground] is
+  /// `runtimeDefaults` to `getActiveDecisionModel(defaults:)` or
+  /// `openDecisionModel(defaults:)`, which read their `preferredBackend`. [foreground] is
   /// `installModel().fromNetwork`'s (Android: a foreground service, which
   /// needs `POST_NOTIFICATIONS` to show its notification). Any later source
   /// setter clears it.

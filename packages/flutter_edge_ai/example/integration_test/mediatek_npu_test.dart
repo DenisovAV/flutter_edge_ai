@@ -14,15 +14,20 @@
 //    when it is compiled for this phone's SoC, else is refused with the
 //    reason (LiteRT's dispatch loaded, the engine refused the other SoC's
 //    graph); skipped without it.
+// 4. With MTK_LONG_PROMPT=true and MTK_MODEL compiled for this SoC: the
+//    prompt-length WARNING of #995 (LiteRT-LM #4256) is printed exactly once
+//    per engine, for the first turn whose prompt is longer than one prefill
+//    chunk, and never for short ones.
 //
 // No setUp/setUpAll: everything that can fail runs inside the test body.
 //
 // Run (DDP, see .claude/skills/ddp-device-test):
 //   run_instrumented.sh mtk integration_test/mediatek_npu_test.dart \
-//     MTK_MODEL=Gemma3-1B-IT_q4_ekv1280_mt6989.litertlm
+//     MTK_MODEL=Gemma3-1B-IT_q4_ekv1280_mt6989.litertlm [MTK_LONG_PROMPT=true]
 // MTK_CONTEXT sets maxTokens (default 1280, what the Gemma 3 1B bundles are
 // compiled for); run_instrumented.sh refuses a define named *TOKEN*.
 // ignore_for_file: avoid_print
+import 'dart:async';
 import 'dart:ffi';
 import 'dart:io';
 
@@ -48,6 +53,11 @@ import 'voice_test_helpers.dart' show stagedModelPath;
 const _model = String.fromEnvironment('MTK_MODEL');
 const _maxTokens = int.fromEnvironment('MTK_CONTEXT', defaultValue: 1280);
 const _eg2 = String.fromEnvironment('MTK_EG2');
+const _longPrompt = bool.fromEnvironment('MTK_LONG_PROMPT');
+
+/// The start of the prompt-length WARNING (#995) a MediaTek NPU engine
+/// prints once for a prompt longer than one prefill chunk.
+const _longPromptWarning = 'MediaTek NPU, which prefills';
 
 String? _prop(String key) {
   final r = Process.runSync('getprop', [key]);
@@ -244,4 +254,69 @@ void main() {
     },
     skip: _eg2.isEmpty,
   );
+
+  testWidgets('a prompt longer than one prefill chunk prints the MediaTek '
+      'WARNING once per engine, short prompts none', (tester) async {
+    final path = await stagedModelPath(_model);
+    expect(path, isNotNull, reason: 'stage $_model first');
+    expect(
+      _forThisSoc(_model),
+      isTrue,
+      reason: 'MTK_LONG_PROMPT needs a bundle compiled for this SoC',
+    );
+    // Everything that loads the engine and runs its turns stays in this zone,
+    // so the client's prints after each turn are collected here.
+    final printed = <String>[];
+    int warnings() =>
+        printed.where((l) => l.contains(_longPromptWarning)).length;
+    await runZoned(
+      () async {
+        await FlutterEdgeAi.initialize(
+          inferenceEngines: const [LiteRtLmEngine(backendFallback: false)],
+        );
+        await FlutterEdgeAi.installModel(
+          modelType: ModelType.gemmaIt,
+          fileType: ModelFileType.litertlm,
+        ).fromFile(path!).install();
+        final model = await FlutterEdgeAi.getActiveModel(
+          maxTokens: _maxTokens,
+          preferredBackend: PreferredBackend.npu,
+        );
+        try {
+          expect(model.activeBackend, PreferredBackend.npu);
+          await _oneTurn(model, 'Name three colours of the rainbow.');
+          await _oneTurn(model, 'Name one colour of the sky.');
+          print('[mtk] warnings after two short prompts: ${warnings()}');
+          expect(warnings(), 0, reason: 'a short prompt printed the WARNING');
+
+          // About 40 numbered lines of ~12 tokens each: several hundred
+          // tokens, more than one prefill chunk and within MTK_CONTEXT.
+          final long = StringBuffer('Read these notes, then answer.\n');
+          for (var i = 1; i <= 40; i++) {
+            long.writeln(
+              'Note $i: the parcel for desk $i arrives on day '
+              '${i % 7 + 1} of the week.',
+            );
+          }
+          long.write('On which day does the parcel for desk 12 arrive?');
+          await _oneTurn(model, '$long');
+          await _oneTurn(model, '$long');
+          print('[mtk] warnings after two long prompts: ${warnings()}');
+          expect(
+            warnings(),
+            1,
+            reason: 'the WARNING is printed once per engine',
+          );
+        } finally {
+          await model.close();
+        }
+      },
+      zoneSpecification: ZoneSpecification(
+        print: (self, parent, zone, line) {
+          printed.add(line);
+          parent.print(zone, line);
+        },
+      ),
+    );
+  }, skip: _model.isEmpty || !_longPrompt);
 }

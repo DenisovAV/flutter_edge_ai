@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.2.1
+- Core owns the close of models and sessions: implements `closeModel`/`closeSession`; needs core 2.9.0.
+
 ## 0.2.0
 
 - Update llamadart to ^0.20.1 with compatible Apple and Web runtimes.

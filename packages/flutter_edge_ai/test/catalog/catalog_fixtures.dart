@@ -1,7 +1,7 @@
 // Small catalogs for the catalog tests: hand-written subclasses of the core
 // base classes, the way an engine's generated catalog extends them.
 
-import 'package:flutter_edge_ai/flutter_edge_ai.dart';
+import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
     show TtsAbsoluteUrl, TtsModelTypeManifest, TtsRelativeSuffix;
 
@@ -92,7 +92,7 @@ final class TestLlm extends InferenceVariant {
   String get id => '$modelId/$slug';
 
   @override
-  String get catalogName => 'test_catalog';
+  String get catalogName => _testCatalog;
 
   @override
   final NpuTarget? npuTarget;
@@ -138,7 +138,7 @@ final class TestEmbedder extends EmbedderVariant {
   String get modelId => 'tiny-embedder';
 
   @override
-  String get catalogName => 'test_catalog';
+  String get catalogName => _testCatalog;
 
   @override
   int get dimension => 768;
@@ -196,7 +196,7 @@ final class TestTts extends TtsVariant {
   String get modelId => 'tiny-tts';
 
   @override
-  String get catalogName => 'test_catalog';
+  String get catalogName => _testCatalog;
 
   @override
   Set<PreferredBackend> get backendsHere => const {PreferredBackend.cpu};
@@ -231,7 +231,7 @@ final class TestStt extends SttVariant {
   String get modelId => 'tiny-stt';
 
   @override
-  String get catalogName => 'test_catalog';
+  String get catalogName => _testCatalog;
 
   @override
   final Set<PreferredBackend> backendsHere;
@@ -289,4 +289,100 @@ Future<void> clearActiveModels() async {
   await manager.clearActiveEmbeddingIdentity();
   await manager.clearActiveSttIdentity();
   await manager.clearActiveTtsIdentity();
+}
+
+/// The fixtures' catalog name (every variant's `catalogName`).
+const catalogName = _testCatalog;
+
+// What the variants' `catalogName` getters return: inside a variant the
+// getter hides [catalogName].
+const _testCatalog = 'test_catalog';
+
+/// The providers of the fixtures' [catalogName] for each role, claiming
+/// every model: a catalog install is refused before any byte without its
+/// catalog's provider (core 2.9.0, design 13.3), so a test that installs
+/// from the fixtures' catalog registers them, as an app registers its
+/// engine package. They build nothing.
+final class CatalogEngine
+    implements InferenceEngineProvider, ModelCatalogSource {
+  @override
+  ModelCatalog get modelCatalog => TestCatalog(catalogName, const []);
+
+  @override
+  String get name => 'CatalogEngine';
+
+  @override
+  int get priority => 0;
+
+  @override
+  bool canHandle(InferenceModelSpec spec) => true;
+
+  @override
+  Future<InferenceModel> createModel(
+    InferenceModelSpec spec,
+    RuntimeConfig config,
+  ) => throw UnimplementedError('a fixture builds no model');
+}
+
+/// [CatalogEngine] for embedders.
+final class CatalogEmbeddingBackend extends EmbeddingBackendProvider
+    implements ModelCatalogSource {
+  @override
+  ModelCatalog get modelCatalog => TestCatalog(catalogName, const []);
+
+  @override
+  String get name => 'CatalogEmbeddingBackend';
+
+  @override
+  bool canHandle(EmbeddingModelSpec spec) => true;
+
+  @override
+  Future<EmbeddingPassDescriptor<Object>> describe(
+    EmbeddingModelSpec spec,
+    RuntimeConfig config,
+  ) => throw UnimplementedError('a fixture builds no model');
+}
+
+/// [CatalogEngine] for speech-to-text.
+final class CatalogSttBackend
+    implements SttBackendProvider, ModelCatalogSource {
+  @override
+  ModelCatalog get modelCatalog => TestCatalog(catalogName, const []);
+
+  @override
+  String get name => 'CatalogSttBackend';
+
+  @override
+  int get priority => 0;
+
+  @override
+  bool canHandle(SttModelSpec spec) => true;
+
+  @override
+  Future<SpeechRecognizer> createModel(
+    SttModelSpec spec,
+    RuntimeConfig config,
+  ) => throw UnimplementedError('a fixture builds no model');
+}
+
+/// [CatalogEngine] for text-to-speech.
+final class CatalogTtsBackend
+    implements TtsBackendProvider, ModelCatalogSource {
+  @override
+  ModelCatalog get modelCatalog => TestCatalog(catalogName, const []);
+
+  @override
+  String get name => 'CatalogTtsBackend';
+
+  @override
+  int get priority => 0;
+
+  @override
+  bool canHandle(TtsModelSpec spec) => true;
+
+  @override
+  Future<SpeechSynthesizer> createModel(
+    TtsModelSpec spec,
+    RuntimeConfig config,
+  ) => throw UnimplementedError('a fixture builds no model');
 }

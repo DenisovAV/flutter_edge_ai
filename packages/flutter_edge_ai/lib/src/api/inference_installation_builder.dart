@@ -92,6 +92,11 @@ class InferenceInstallationBuilder {
   /// catalog's provider loads it, and a catalog install over an installation
   /// another catalog pinned throws [ModelStorageException] (operation
   /// `catalogPin`) before any byte. The web keeps no pin.
+  ///
+  /// Before anything downloads, [install] also throws [StateError] when the
+  /// variant's catalog's provider is not registered, or is and declines the
+  /// model (it asks the registered providers' `modelCatalog` and
+  /// `canHandle`): no other provider approves it.
   InferenceInstallationBuilder fromCatalog(
     InferenceVariant variant, {
     String? token,
@@ -582,6 +587,7 @@ class InferenceInstallationBuilder {
       // web, which has no installations. A catalog install pins it (13).
       final v2 = ServiceRegistry.instance.v2Storage;
       final catalog = _catalogVariant;
+      if (catalog != null) refuseWithoutCatalogProvider(spec, catalog);
       final before = catalog == null ? null : await v2?.pinOf(spec);
       final published =
           await v2?.publishFileless(
@@ -644,6 +650,11 @@ class InferenceInstallationBuilder {
         modelType: resolvedModelType ?? declaredType,
         fileType: _fileType,
       );
+      // Transformers.js downloads at load: refused before that as a catalog
+      // install without its catalog's provider (design 13.3).
+      if (_catalogVariant case final variant?) {
+        refuseWithoutCatalogProvider(spec, variant);
+      }
       final manager = FlutterEdgeAiPlugin.instance.modelManager;
       if (activate) {
         await activateInstalledModel(manager, spec);
@@ -680,6 +691,11 @@ class InferenceInstallationBuilder {
       filename: filename,
     );
 
+    // A catalog install's own provider decides first (design 13.3), before
+    // the web's size limit, as for every role.
+    if (_catalogVariant case final variant?) {
+      refuseWithoutCatalogProvider(spec, variant);
+    }
     // The model, then its LoRA, each by its own record (see install_rule.dart).
     final expected = {spec.files.first.filename: _expected};
     refuseTooLargeForWebCache(expected);

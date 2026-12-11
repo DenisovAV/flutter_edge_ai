@@ -1019,6 +1019,8 @@ void main() {
       test('a catalog TTS bundle with a file beyond its type\'s manifest is '
           'restored after a restart with every file, from its '
           'installation', () async {
+        // A catalog install needs its catalog's provider (design 13.3).
+        TtsRegistry.instance.registerAll([_FakeTtsBackend()]);
         await FlutterEdgeAi.installTts().fromCatalog(beyondManifest).install();
 
         await restart();
@@ -1043,6 +1045,8 @@ void main() {
 
       test('a TTS identity whose installation is not installed restores no '
           'voice, and says so', () async {
+        // A catalog install needs its catalog's provider (design 13.3).
+        TtsRegistry.instance.registerAll([_FakeTtsBackend()]);
         // The desktop shell keeps its manager and the voice an earlier test
         // made active.
         await FlutterEdgeAi.clearActiveTtsIdentity();
@@ -1093,6 +1097,8 @@ void main() {
 
       test('a TTS identity whose installation lost a file restores no voice, '
           'and says so', () async {
+        // A catalog install needs its catalog's provider (design 13.3).
+        TtsRegistry.instance.registerAll([_FakeTtsBackend()]);
         // The desktop shell keeps its manager and the voice an earlier test
         // made active.
         await FlutterEdgeAi.clearActiveTtsIdentity();
@@ -1271,7 +1277,7 @@ void main() {
 
       test('an LLM catalog install loads on its catalog\'s engine, before and '
           'after a restart', () async {
-        final own = _CatalogEngine('test_catalog');
+        final own = _CatalogEngine(fixtures.catalogName);
         final other = _CatalogEngine('other_catalog');
         addTearDown(() async {
           await FlutterEdgeAiPlugin.instance.initializedModel?.close();
@@ -1336,14 +1342,45 @@ void main() {
       });
 
       test('a catalog voice with no provider of its catalog registered is '
-          'refused at load, naming the catalog', () async {
+          'refused before any byte, and at load once its provider is gone, '
+          'naming the catalog', () async {
         // The desktop shell keeps what it built across tests: closed here.
         addTearDown(FlutterEdgeAi.uninstallTts);
         TtsRegistry.instance.registerAll([_OtherTtsBackend()]);
         await FlutterEdgeAi.clearActiveTtsIdentity();
+        _FixtureDownloadService.downloaded.clear();
+        final refusal = throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains("installs only with ${fixtures.catalogName}'s provider"),
+              contains('is not registered'),
+              contains('Nothing was downloaded'),
+            ),
+          ),
+        );
+
+        await expectLater(
+          FlutterEdgeAi.installTts().fromCatalog(fixtures.TestTts()).install(),
+          refusal,
+        );
+        expect(_FixtureDownloadService.downloaded, isEmpty);
+        expect(
+          await FlutterEdgeAi.listInstallations(type: ModelManagementType.tts),
+          isEmpty,
+        );
+
+        // Installed with its provider, which the app then no longer has.
+        TtsRegistry.instance
+          ..reset()
+          ..registerAll([_FakeTtsBackend()]);
         await FlutterEdgeAi.installTts()
             .fromCatalog(fixtures.TestTts())
             .install();
+        TtsRegistry.instance
+          ..reset()
+          ..registerAll([_OtherTtsBackend()]);
 
         await expectLater(
           FlutterEdgeAi.getActiveTts(),
@@ -1352,7 +1389,7 @@ void main() {
               (e) => e.message,
               'message',
               allOf(
-                contains("test_catalog's catalog"),
+                contains("${fixtures.catalogName}'s catalog"),
                 contains('which is not registered'),
               ),
             ),
@@ -1424,6 +1461,8 @@ void main() {
         ServiceRegistry.debugInstallStorageV2 = true;
         await restart();
         expect(activeVoiceFileNames(), TtsModelType.inflect.manifest);
+        // A catalog install needs its catalog's provider (design 13.3).
+        TtsRegistry.instance.registerAll([_FakeTtsBackend()]);
       }
 
       for (final (what, variant) in [('beyond', beyondManifest)]) {
@@ -2780,7 +2819,7 @@ void main() {
         'refuses other ones, and needs a modelType elsewhere', () async {
       EngineRegistry.instance
         ..reset()
-        ..registerAll([_FakeEngine()]);
+        ..registerAll([_CatalogEngine(fixtures.catalogName)]);
       addTearDown(EngineRegistry.instance.reset);
       final variant = fixtures.TestLlm('generic');
 
@@ -3097,6 +3136,10 @@ void main() {
 
     test('a built-in catalog variant\'s installation is pinned to its '
         'catalog', () async {
+      EngineRegistry.instance
+        ..reset()
+        ..registerAll([_CatalogEngine(fixtures.catalogName)]);
+      addTearDown(EngineRegistry.instance.reset);
       final variant = fixtures.TestLlm(
         'os',
         modelId: 'nano',
@@ -3116,7 +3159,7 @@ void main() {
     test('a catalog install that pins the active built-in model closes the '
         'model another engine built; the next is built by its catalog\'s '
         'engine', () async {
-      final own = _CatalogEngine('test_catalog');
+      final own = _CatalogEngine(fixtures.catalogName);
       final other = _CatalogEngine('other_catalog');
       EngineRegistry.instance
         ..reset()
@@ -3146,7 +3189,7 @@ void main() {
 
     test('a catalog install of a built-in model a later release\'s '
         'installation holds pins nothing and keeps the model built', () async {
-      final own = _CatalogEngine('test_catalog');
+      final own = _CatalogEngine(fixtures.catalogName);
       final other = _CatalogEngine('other_catalog');
       EngineRegistry.instance
         ..reset()
@@ -3657,7 +3700,7 @@ class _FakeTtsBackend implements TtsBackendProvider, ModelCatalogSource {
 
   @override
   ModelCatalog get modelCatalog =>
-      fixtures.TestCatalog('test_catalog', const []);
+      fixtures.TestCatalog(fixtures.catalogName, const []);
 
   @override
   String get name => 'FakeTTS';

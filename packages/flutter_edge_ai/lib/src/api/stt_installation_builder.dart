@@ -64,6 +64,11 @@ class SttInstallationBuilder {
   /// catalog's provider loads it, and a catalog install over an installation
   /// another catalog pinned throws [ModelStorageException] (operation
   /// `catalogPin`) before any byte. The web keeps no pin.
+  ///
+  /// Before anything downloads, [install] also throws [StateError] when the
+  /// variant's catalog's provider is not registered, or is and declines the
+  /// model (it asks the registered providers' `modelCatalog` and
+  /// `canHandle`): no other provider approves it.
   SttInstallationBuilder fromCatalog(SttVariant variant, {String? token}) {
     // Both files' values first: a refused one leaves the builder as it was.
     for (final file in variant.files) {
@@ -324,6 +329,11 @@ class SttInstallationBuilder {
       replacePolicy: ModelReplacePolicy.keep,
     );
 
+    // A catalog install's own provider decides first (design 13.3), before
+    // the web's size limit, as for every role.
+    if (_catalogVariant case final variant?) {
+      refuseWithoutCatalogProvider(spec, variant);
+    }
     // What each file must be, by its index in spec.files (model, tokenizer).
     final expectations = [_modelExpected, _tokenizerExpected];
     final expected = {

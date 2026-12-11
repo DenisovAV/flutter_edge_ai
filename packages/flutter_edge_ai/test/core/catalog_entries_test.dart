@@ -19,7 +19,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../catalog/catalog_fixtures.dart' show clearActiveModels;
+import 'package:flutter_edge_ai/src/registry/embedding_registry.dart';
+import 'package:flutter_edge_ai/src/registry/engine_registry.dart';
+import 'package:flutter_edge_ai/src/registry/stt_registry.dart';
+import '../catalog/catalog_fixtures.dart'
+    show
+        CatalogEmbeddingBackend,
+        CatalogEngine,
+        CatalogSttBackend,
+        clearActiveModels;
 
 /// Over the 1 MiB core requires of a model file.
 const _unit = 2 * 1024 * 1024;
@@ -51,6 +59,15 @@ void main() {
       downloadService: downloads,
       remoteSizeProbe: probe,
     );
+    // A catalog install needs its catalog's provider (design 13.3).
+    EmbeddingRegistry.instance.registerAll([CatalogEmbeddingBackend()]);
+    EngineRegistry.instance.registerAll([CatalogEngine()]);
+    SttRegistry.instance.registerAll([CatalogSttBackend()]);
+    addTearDown(() {
+      EmbeddingRegistry.instance.reset();
+      EngineRegistry.instance.reset();
+      SttRegistry.instance.reset();
+    });
     await clearActiveModels();
   });
 

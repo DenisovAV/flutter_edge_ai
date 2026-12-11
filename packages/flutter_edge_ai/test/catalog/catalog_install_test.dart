@@ -47,9 +47,16 @@ void main() {
     }
   });
 
+  // The fixtures' catalog providers, after any a test passes: a catalog
+  // install is refused before any byte without its catalog's provider.
   Future<void> initialize({List<TtsBackendProvider> tts = const []}) async {
     await ServiceRegistry.initialize(downloadService: downloads);
-    await FlutterEdgeAi.initialize(ttsBackends: tts);
+    await FlutterEdgeAi.initialize(
+      inferenceEngines: [CatalogEngine()],
+      embeddingBackends: [CatalogEmbeddingBackend()],
+      sttBackends: [CatalogSttBackend()],
+      ttsBackends: [...tts, CatalogTtsBackend()],
+    );
     await clearActiveModels();
   }
 
@@ -62,7 +69,7 @@ void main() {
       final model = TestModel('tiny-llm', [TestLlm('generic')]);
       await initialize(
         tts: [
-          _TtsWithCatalog(TestCatalog('test_catalog', [model])),
+          _TtsWithCatalog(TestCatalog(catalogName, [model])),
           _TtsWithoutCatalog(),
         ],
       );
@@ -83,7 +90,7 @@ void main() {
             'message',
             allOf(
               contains('the catalog "mine"'),
-              contains('names the catalog "test_catalog"'),
+              contains('names the catalog "$catalogName"'),
             ),
           ),
         ),
@@ -97,7 +104,7 @@ void main() {
       await initialize(
         tts: [
           _TtsWithCatalog(
-            TestCatalog('test_catalog', [
+            TestCatalog(catalogName, [
               TestModel('tiny-llm', [shared]),
             ]),
           ),
@@ -115,7 +122,7 @@ void main() {
       final model = TestModel('tiny-llm', [TestLlm('generic')]);
       await initialize(
         tts: [
-          _TtsWithCatalog(TestCatalog('test_catalog', [model])),
+          _TtsWithCatalog(TestCatalog(catalogName, [model])),
         ],
       );
       final first = FlutterEdgeAi.catalog;
@@ -124,7 +131,7 @@ void main() {
       ServiceRegistry.reset();
       await initialize(
         tts: [
-          _TtsWithCatalog(TestCatalog('test_catalog', [model])),
+          _TtsWithCatalog(TestCatalog(catalogName, [model])),
         ],
       );
       expect(FlutterEdgeAi.catalog, isNot(same(first)));
@@ -169,7 +176,10 @@ void main() {
         'the install has no runtime defaults', () async {
       await ServiceRegistry.initialize(downloadService: downloads);
       final resolver = _Resolver();
-      await FlutterEdgeAi.initialize(huggingFaceResolvers: [resolver]);
+      await FlutterEdgeAi.initialize(
+        huggingFaceResolvers: [resolver],
+        inferenceEngines: [CatalogEngine()],
+      );
       await clearActiveModels();
       final variant = TestLlm('no-resolver', fileType: ModelFileType.litertlm);
       final installation = await FlutterEdgeAi.installModelFromCatalog(
@@ -402,7 +412,7 @@ void main() {
       await FlutterEdgeAi.initialize(
         embeddingBackends: [
           _Embedder('other', needsTokenizer: true),
-          _Embedder('own', needsTokenizer: false, catalog: 'test_catalog'),
+          _Embedder('own', needsTokenizer: false, catalog: catalogName),
         ],
       );
       await clearActiveModels();
@@ -716,6 +726,137 @@ void main() {
         web: true,
         streaming: false,
       );
+    });
+  });
+
+  group('a catalog install without its catalog\'s provider (design '
+      '13.3)', () {
+    /// A provider of another catalog that claims every model of [role].
+    final others = <String, Future<void> Function()>{
+      'inference': () => FlutterEdgeAi.initialize(
+        inferenceEngines: [_Declining(claims: true)],
+      ),
+      'embedder': () => FlutterEdgeAi.initialize(
+        embeddingBackends: [_DecliningEmbedder(claims: true)],
+      ),
+      'stt': () =>
+          FlutterEdgeAi.initialize(sttBackends: [_DecliningStt(claims: true)]),
+      'tts': () =>
+          FlutterEdgeAi.initialize(ttsBackends: [_DecliningTts(claims: true)]),
+    };
+    Future<Object> install(String role) => switch (role) {
+      'inference' => FlutterEdgeAi.installModelFromCatalog(
+        TestLlm('pinned'),
+      ).install(),
+      'embedder' =>
+        FlutterEdgeAi.installEmbedder()
+            .fromCatalog(
+              TestEmbedder(
+                model: artifact('tiny_emb.tflite'),
+                tokenizer: artifact('tiny_tok.model'),
+              ),
+            )
+            .install(),
+      'stt' => FlutterEdgeAi.installStt().fromCatalog(TestStt()).install(),
+      _ => FlutterEdgeAi.installTts().fromCatalog(TestTts()).install(),
+    };
+
+    for (final role in others.keys) {
+      test('$role: refused before any byte, naming the catalog and saying '
+          'its provider is not registered', () async {
+        await ServiceRegistry.initialize(downloadService: downloads);
+        await others[role]!();
+        await clearActiveModels();
+
+        await expectLater(
+          install(role),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                contains("installs only with $catalogName's provider"),
+                contains('is not registered'),
+                contains('Nothing was downloaded'),
+              ),
+            ),
+          ),
+        );
+        expect(downloads.urls, isEmpty);
+        expect(await FlutterEdgeAi.listInstallations(), isEmpty);
+      });
+    }
+
+    test('its catalog\'s provider decides by canHandle: one that declines '
+        'refuses it, saying so', () async {
+      await ServiceRegistry.initialize(downloadService: downloads);
+      await FlutterEdgeAi.initialize(
+        inferenceEngines: [_Declining(claims: false, catalog: catalogName)],
+      );
+      await clearActiveModels();
+
+      await expectLater(
+        install('inference'),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('is registered but declines this model'),
+          ),
+        ),
+      );
+      expect(downloads.urls, isEmpty);
+    });
+
+    test('an embedder whose catalog\'s provider declines it, with no other '
+        'that claims it, is refused as a catalog install', () async {
+      await ServiceRegistry.initialize(downloadService: downloads);
+      await FlutterEdgeAi.initialize(
+        embeddingBackends: [
+          _DecliningEmbedder(claims: false, catalog: catalogName),
+        ],
+      );
+      await clearActiveModels();
+
+      await expectLater(
+        install('embedder'),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains("installs only with $catalogName's provider"),
+              contains('is registered but declines this model'),
+            ),
+          ),
+        ),
+      );
+      expect(downloads.urls, isEmpty);
+    });
+
+    test('a built-in catalog variant is refused the same way', () async {
+      await ServiceRegistry.initialize(downloadService: downloads);
+      await others['inference']!();
+      await clearActiveModels();
+
+      await expectLater(
+        FlutterEdgeAi.installModelFromCatalog(
+          TestLlm(
+            'os',
+            modelId: 'nano',
+            fileType: ModelFileType.builtIn,
+            noFile: true,
+          ),
+        ).install(activate: false),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains("installs only with $catalogName's provider"),
+          ),
+        ),
+      );
+      expect(await FlutterEdgeAi.listInstallations(), isEmpty);
     });
   });
 
@@ -1072,4 +1213,102 @@ final class _Embedder extends EmbeddingBackendProvider
     EmbeddingModelSpec spec,
     RuntimeConfig config,
   ) => throw UnimplementedError('builds nothing');
+}
+
+/// A provider of [catalog] for each role that claims every model when
+/// [claims], none otherwise. It builds nothing.
+final class _Declining implements InferenceEngineProvider, ModelCatalogSource {
+  _Declining({required this.claims, this.catalog = 'other_catalog'});
+
+  final bool claims;
+  final String catalog;
+
+  @override
+  ModelCatalog get modelCatalog => TestCatalog(catalog, const []);
+
+  @override
+  String get name => 'OtherEngine';
+
+  @override
+  int get priority => 0;
+
+  @override
+  bool canHandle(InferenceModelSpec spec) => claims;
+
+  @override
+  Future<InferenceModel> createModel(
+    InferenceModelSpec spec,
+    RuntimeConfig config,
+  ) => throw UnimplementedError();
+}
+
+final class _DecliningEmbedder extends EmbeddingBackendProvider
+    implements ModelCatalogSource {
+  _DecliningEmbedder({required this.claims, this.catalog = 'other_catalog'});
+
+  final bool claims;
+  final String catalog;
+
+  @override
+  ModelCatalog get modelCatalog => TestCatalog(catalog, const []);
+
+  @override
+  String get name => 'OtherEmbedder';
+
+  @override
+  bool canHandle(EmbeddingModelSpec spec) => claims;
+
+  @override
+  Future<EmbeddingPassDescriptor<Object>> describe(
+    EmbeddingModelSpec spec,
+    RuntimeConfig config,
+  ) => throw UnimplementedError();
+}
+
+final class _DecliningStt implements SttBackendProvider, ModelCatalogSource {
+  _DecliningStt({required this.claims});
+
+  final bool claims;
+
+  @override
+  ModelCatalog get modelCatalog => TestCatalog('other_catalog', const []);
+
+  @override
+  String get name => 'OtherStt';
+
+  @override
+  int get priority => 0;
+
+  @override
+  bool canHandle(SttModelSpec spec) => claims;
+
+  @override
+  Future<SpeechRecognizer> createModel(
+    SttModelSpec spec,
+    RuntimeConfig config,
+  ) => throw UnimplementedError();
+}
+
+final class _DecliningTts implements TtsBackendProvider, ModelCatalogSource {
+  _DecliningTts({required this.claims});
+
+  final bool claims;
+
+  @override
+  ModelCatalog get modelCatalog => TestCatalog('other_catalog', const []);
+
+  @override
+  String get name => 'OtherTts';
+
+  @override
+  int get priority => 0;
+
+  @override
+  bool canHandle(TtsModelSpec spec) => claims;
+
+  @override
+  Future<SpeechSynthesizer> createModel(
+    TtsModelSpec spec,
+    RuntimeConfig config,
+  ) => throw UnimplementedError();
 }

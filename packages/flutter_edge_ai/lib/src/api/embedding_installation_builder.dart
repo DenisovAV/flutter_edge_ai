@@ -83,6 +83,10 @@ class EmbeddingInstallationBuilder {
   ///
   /// [install] throws [UnsupportedError] before anything downloads for a
   /// variant whose `backendsHere` is empty (it does not run in this runtime).
+  /// Before anything downloads, [install] also throws [StateError] when no
+  /// registered provider of the variant's catalog claims it (the package
+  /// that ships the catalog is not in `FlutterEdgeAi.initialize`, or its
+  /// provider declines the model): no other provider approves it.
   /// [token] is used for both files; without it, the token passed to
   /// `FlutterEdgeAi.initialize` is used for huggingface.co.
   ///
@@ -508,6 +512,17 @@ class EmbeddingInstallationBuilder {
     final EmbeddingModelSpec spec;
     if (!isSelfContainedEmbeddingFilename(modelFile.filename) &&
         tokenizerSource == null) {
+      // A catalog install's own provider decides first (design 13.3).
+      if (_catalogVariant case final variant?) {
+        refuseWithoutCatalogProvider(
+          embeddingSpecWithoutTokenizerFile(
+            name: name,
+            modelSource: modelSource,
+            modelFilename: modelFilename,
+          ),
+          variant,
+        );
+      }
       // The backend that will load it decides (D13): throws StateError when
       // it needs a tokenizer file, or when no backend is registered to ask.
       spec = _specWithoutTokenizerFile(
@@ -527,6 +542,10 @@ class EmbeddingInstallationBuilder {
         tokenizerFilename: tokenizerFilename,
         replacePolicy: ModelReplacePolicy.keep,
       );
+      // A catalog install's own provider decides first (design 13.3).
+      if (_catalogVariant case final variant?) {
+        refuseWithoutCatalogProvider(spec, variant);
+      }
     }
     _requireABackendThatCanRun(spec, pinned: _pinAboutToBeWritten());
 

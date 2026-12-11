@@ -6,9 +6,11 @@ description: >-
   again. Not a workspace member; see ../README.md.
 publish_to: none
 
+# The SDK that wrote pubspec.lock (Flutter 3.50.0, Dart 3.14.0): the run
+# resolves with --enforce-lockfile, which an older SDK refuses.
 environment:
-  sdk: '>=3.12.0 <4.0.0'
-  flutter: '>=3.44.0'
+  sdk: '>=3.14.0 <4.0.0'
+  flutter: '>=3.50.0'
 
 dependencies:
   flutter:

@@ -397,9 +397,11 @@ classes), so it needs no ProGuard rules.
 `minSdk 26` (the ML Kit GenAI / AICore floor) — raise your app's `minSdk` to 26
 or the manifest merger fails. The ML Kit Prompt API `beta4` artifact carries
 Kotlin 2.3 metadata, so the app also needs **Kotlin 2.3.21**. Since 0.2.0
-`flutter_local_ai` no longer applies KGP itself (Flutter 3.44+ does); it only
-puts KGP 2.3.21 on its buildscript classpath, so it does not stop an app on
-AGP 9 from using built-in Kotlin — other plugins in the app still may.
+`flutter_local_ai` no longer applies KGP itself (Flutter 3.44+ does), but it
+still puts KGP 2.3.21 on its buildscript classpath. On AGP 9,
+`android.builtInKotlin=true` fails for any app with a plugin that still applies
+KGP itself, which is nearly every app today: keep
+`android.builtInKotlin=false`, which is what Flutter's migrator writes.
 
 </Info>
 

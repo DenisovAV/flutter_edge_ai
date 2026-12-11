@@ -25,6 +25,14 @@ import kotlinx.coroutines.flow.MutableSharedFlow
  * carried, and the refused input is not in it. `cloneSession()` is cheap (about
  * a millisecond and 0.2 MB on the Qwen2.5-0.5B task), which is what makes a
  * clone per turn affordable.
+ *
+ * A clone carries the session's context at the moment it is taken, which is
+ * what the restore relies on: MediaPipe documents `cloneSession()` as "you can
+ * continue prompting the LLM from where you left off using the cloned
+ * session". So the clone has to be retaken every turn, from the session as the
+ * previous turn left it ([turnSettled]); a clone kept from an earlier turn
+ * restores an older conversation, and the first refusal throws away every turn
+ * since.
  */
 class MediaPipeSession internal constructor(
     config: SessionConfig,
@@ -119,8 +127,10 @@ class MediaPipeSession internal constructor(
     override fun generateResponse(): String {
         val live = synchronized(sessionLock) { session }
         return try {
-            live.generateResponse()
+            val text = live.generateResponse()
                 ?: throw RuntimeException("MediaPipe returned null response")
+            turnSettled()
+            text
         } catch (e: Exception) {
             // Only a refusal that could be undone is a context limit: without
             // a snapshot the session stays as it is, and the turn keeps the
@@ -131,6 +141,9 @@ class MediaPipeSession internal constructor(
                 throw refusal
             }
             Log.e(TAG, "Error generating response", e)
+            // The turn is over however it ended, so the next input has to
+            // clone the session again rather than reuse this turn's snapshot.
+            turnSettled()
             errorFlow.tryEmit(e)
             throw e
         }
@@ -196,6 +209,7 @@ class MediaPipeSession internal constructor(
                 onRefusal(overflow(e))
                 return
             }
+            turnSettled()
             onSettled()
             throw e
         }
@@ -204,6 +218,7 @@ class MediaPipeSession internal constructor(
             if (!wroteText && !isSessionAlive() && restoreAfterRefusal()) {
                 onRefusal(overflow(null))
             }
+            turnSettled()
             onSettled()
         }, { it.run() })
     }
@@ -237,6 +252,17 @@ class MediaPipeSession internal constructor(
         true
     } catch (e: Exception) {
         false
+    }
+
+    /**
+     * A turn is over: the next input starts a new one, and the snapshot it
+     * restores to has to be the session as this turn left it. Taking the clone
+     * here would be the same thing, but the next input is the only point that
+     * knows a turn has really started, so the flag is set and the clone is left
+     * to [sessionForTurn].
+     */
+    private fun turnSettled() {
+        synchronized(sessionLock) { snapshotStale = true }
     }
 
     /** Puts the session back to the snapshot taken before the refused turn and

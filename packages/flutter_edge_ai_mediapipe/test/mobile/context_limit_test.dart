@@ -209,6 +209,35 @@ void main() {
       await second.cancel();
     });
 
+    test('a blocking refusal on a session is a ContextLimitException too, '
+        'without a rebuild', () async {
+      _Events();
+      _messenger.setMockMessageHandler(
+        '${_prefix}generateResponseForSession',
+        (message) async {
+          const codec = PlatformService.pigeonChannelCodec;
+          _calls.add(('generateResponseForSession', const []));
+          // Pigeon carries a host-side failure as [code, message, details].
+          return codec.encodeMessage(<Object?>['CONTEXT_LIMIT', _refusal, null]);
+        },
+      );
+      addTearDown(
+        () => _messenger.setMockMessageHandler(
+          '${_prefix}generateResponseForSession',
+          null,
+        ),
+      );
+      final s = session();
+      await s.addQueryChunk(_q1);
+      final before = _calls.length;
+
+      await expectLater(s.getResponse(), throwsA(isA<ContextLimitException>()));
+
+      // The native side restored itself: no rebuild, no replay.
+      expect(recreated, 0);
+      expect(_chunks('addQueryChunkToSession', from: before), isEmpty);
+    });
+
     test('a plain ERROR is still a plain failure, and it is taken back by '
         'rebuilding', () async {
       final events = _Events();

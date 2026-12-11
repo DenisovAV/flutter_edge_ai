@@ -119,6 +119,53 @@ class MediaPipeSessionOverflowTest {
     }
 
     @Test
+    fun `a refusal in a later turn goes back to the clone taken before that turn`() {
+        // A clone before each turn. The refusal in the second turn has to
+        // restore to the second one: the first carries none of the first turn's
+        // conversation, so restoring it throws the whole history away, which is
+        // what a real session did before this was fixed.
+        val beforeFirstTurn: LlmInferenceSession = mock(LlmInferenceSession::class.java)
+        val beforeSecondTurn: LlmInferenceSession = mock(LlmInferenceSession::class.java)
+        clones.addLast { beforeFirstTurn }
+        clones.addLast { beforeSecondTurn }
+        val session = session()
+
+        session.addQueryChunk("My name is Alice.")
+        var refusal: Throwable? = null
+        session.generateResponseAsyncTagged(
+            onResult = { _, _ -> },
+            onSettled = {},
+            onRefusal = { refusal = it },
+        )
+        listener!!.run("Hello Alice", true)
+        nextFuture.set("Hello Alice")
+        assertEquals(null, refusal)
+
+        // The next turn does not fit, and MediaPipe refuses it in the call.
+        generateThrows = IllegalStateException(
+            "Input is too long for the model to process: current_step(48) " +
+                "+ input_size(625) was not less than maxTokens(512)",
+        )
+        session.addQueryChunk("Q2")
+        session.generateResponseAsyncTagged(
+            onResult = { _, _ -> },
+            onSettled = {},
+            onRefusal = { refusal = it },
+        )
+
+        assertTrue("expected a refusal, got $refusal", refusal is ContextOverflowException)
+        verify(live).close()
+        // The next input goes to the clone taken before the refused turn, which
+        // is the session the first turn left, not the empty one.
+        session.addQueryChunk("What is my name?")
+        verify(beforeSecondTurn).addQueryChunk("What is my name?")
+        verify(beforeFirstTurn, never()).addQueryChunk("What is my name?")
+        // One clone per turn: the bug was that the second turn reused the first
+        // turn's clone and never took its own.
+        verify(live, times(2)).cloneSession()
+    }
+
+    @Test
     fun `a turn that wrote text leaves the session as it is`() {
         clones.addLast { snapshot }
         val session = session()

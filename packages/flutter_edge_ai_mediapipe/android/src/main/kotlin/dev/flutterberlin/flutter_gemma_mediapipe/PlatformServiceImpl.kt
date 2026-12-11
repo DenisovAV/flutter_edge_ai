@@ -250,7 +250,7 @@ internal class PlatformServiceImpl(
         }
         callback(Result.success(result))
       } catch (e: Exception) {
-        callback(Result.failure(e))
+        callback(Result.failure(asTurnError(e)))
       }
     }
   }
@@ -419,7 +419,7 @@ internal class PlatformServiceImpl(
         }
         callback(Result.success(result))
       } catch (e: Exception) {
-        callback(Result.failure(e))
+        callback(Result.failure(asTurnError(e)))
       }
     }
   }
@@ -467,6 +467,20 @@ internal class PlatformServiceImpl(
    * lose the sessionId. A refused input carries its own code, so Dart can end
    * the turn as a context limit instead of as a plain failure.
    */
+  /**
+   * A turn the context window refused reaches Dart as the one code the Dart
+   * side turns into a ContextLimitException. Pigeon passes a [FlutterError]
+   * through with its own code and every other exception as its class name, so
+   * a refusal returned through `Result.failure` needs the code spelled out or
+   * it arrives as `ContextOverflowException`, which Dart does not know.
+   */
+  private fun asTurnError(e: Exception): Exception =
+    if (e is ContextOverflowException) {
+      FlutterError("CONTEXT_LIMIT", e.message, null)
+    } else {
+      e
+    }
+
   private fun emitSessionError(sessionId: Long, error: Throwable) {
     val payload = mapOf(
       "code" to if (error is ContextOverflowException) "CONTEXT_LIMIT" else "ERROR",

@@ -587,9 +587,15 @@ base class MultiSessionMobileInferenceModelSession
       final String reply;
       try {
         reply = await platformService.generateResponseForSession(sessionId);
-      } catch (_) {
-        await _endTurn('', failed: true);
-        rethrow;
+      } catch (e, st) {
+        final error = _turnError(e);
+        await _endTurn(
+          '',
+          failed: true,
+          nativeRestored: error is ContextLimitException,
+        );
+        if (identical(error, e)) rethrow;
+        Error.throwWithStackTrace(error, st);
       }
       await _endTurn(reply, failed: false);
       return reply;

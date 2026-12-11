@@ -144,7 +144,11 @@ void main() {
         Object? refusal;
         try {
           await session.addQueryChunk(Message(text: _tooLong(), isUser: true));
+          // ignore: avoid_print
+          print('[context-limit blocking] calling');
           await session.getResponse().timeout(const Duration(minutes: 3));
+          // ignore: avoid_print
+          print('[context-limit blocking] returned');
         } catch (e) {
           refusal = e;
         }

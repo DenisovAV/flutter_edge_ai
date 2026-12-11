@@ -785,12 +785,20 @@ final class Engine {
 
     try {
       final linearAttentionState = await host.linearAttentionState(path);
-      client.freshConversationPromptWarning =
-          await liteRtLmFreshConversationPromptWarning(
+      // LiteRT-LM #4256: a fresh conversation each turn answers right only
+      // while the prompt fits one prefill chunk. A benchmark engine runs no
+      // conversation turns.
+      if (benchmarkTokens == null &&
+          liteRtLmFreshConversationEachTurn(
             backend: kind,
             npuVendor: kind == BackendKind.npu ? vendor : null,
-            signatureKeys: () => _mainSignatureKeysOrNone(path),
-          );
+          )) {
+        final chunk = await _npuPrefillChunk(path, bundle, selected);
+        client.setFreshConversationChunk(
+          chunk.size,
+          assumedBecause: chunk.assumedBecause,
+        );
+      }
       final androidGpu = kind == BackendKind.gpu
           ? host.androidGpuFamily()
           : null;
@@ -855,20 +863,37 @@ final class Engine {
     }
   }
 
-  /// The signature keys of the main model of [path]; none when they cannot
-  /// be read (logged), which leaves [liteRtLmLargestPrefillChunk] its
-  /// default.
-  static Future<List<String>> _mainSignatureKeysOrNone(String path) async {
+  /// The prefill chunk LiteRT-LM's NPU executor runs the bundle at [path]
+  /// ([bundle], with [selected] signatures) with
+  /// ([readLiteRtLmNpuPrefillSize]), or [liteRtLmDefaultNpuPrefillChunk] with
+  /// the reason when it cannot be read. Never throws: it only sizes a
+  /// warning, which must not fail a create.
+  static Future<({int size, String? assumedBecause})> _npuPrefillChunk(
+    String path,
+    BundleInfo? bundle,
+    List<String>? selected,
+  ) async {
+    const fallback = liteRtLmDefaultNpuPrefillChunk;
+    if (bundle == null) {
+      return (size: fallback, assumedBecause: 'the file was not read');
+    }
     try {
-      return await readLiteRtLmMainSignatureKeys(path);
+      final size = await readLiteRtLmNpuPrefillSize(
+        path,
+        bundle,
+        selected: selected,
+      );
+      return size == null
+          ? (
+              size: fallback,
+              assumedBecause: 'its main model names no prefill_<N> signature',
+            )
+          : (size: size, assumedBecause: null);
     } on Object catch (e) {
-      if (e is! FileSystemException &&
-          e is! FormatException &&
-          e is! LiteRtLmBundleException) {
-        rethrow;
-      }
-      runtimeLog('[LiteRtLmEngine] signatures of $path unread: $e');
-      return const [];
+      return (
+        size: fallback,
+        assumedBecause: 'its signatures could not be read: $e',
+      );
     }
   }
 

@@ -228,8 +228,9 @@ conversation answers its second message empty (LiteRT-LM #4256), so on the
 MediaTek NPU every chat turn runs in a fresh conversation that replays the
 history: each turn pays the history's prefill again. That helps only while
 the whole prompt fits one prefill chunk (128 tokens for Gemma 3 1B
-`…_mt6989`): past it the answer may ignore the question, and the first such
-turn prints a WARNING; keep the context short, or use the CPU or the GPU.
+`…_mt6989`): past it the answer may ignore the question, and a WARNING is
+printed after the first such turn; keep the context short, or use a generic
+(non-NPU) build of the model on the CPU or the GPU.
 
 **Linux arm64 NPU takes the same flag.** On a Qualcomm Linux board with a
 Hexagon V68–V81 compute DSP (Dragonwing QCS6490, QCS8275 — the Arduino

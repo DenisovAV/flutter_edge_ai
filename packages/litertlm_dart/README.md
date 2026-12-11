@@ -252,7 +252,8 @@ measured to work on the CPU of macOS arm64, Linux and Windows x86_64, on
 Metal, on Adreno and Mali GPUs, and on the Qualcomm and Google Tensor NPUs
 (Android) and the Intel NPU (Windows). It is refused, by name, on the PowerVR
 GPU (two greedy conversations diverged on a Pixel 11) and on the MediaTek NPU
-(a context answers its second message empty, LiteRT-LM #4256). Linux Vulkan,
+(a context answers its second message empty, LiteRT-LM #4256; a conversation
+there answers right only while its prompt fits one prefill chunk). Linux Vulkan,
 Windows D3D12, iOS and the Android CPU are unmeasured for a session beside a
 conversation.
 
@@ -1040,8 +1041,9 @@ On the MediaTek NPU every turn runs in a fresh native conversation that
 replays the history: there a conversation answers its second message empty
 (MT6989, LiteRT-LM #4256). The replay helps only while the whole prompt fits
 one prefill chunk (128 tokens for Gemma 3 1B `…_mt6989`): past it the answer
-may ignore the question, and the first such turn prints a WARNING. Keep the
-context short there, or use the CPU or the GPU.
+may ignore the question, and a WARNING is printed after the first such turn.
+Keep the context short there, or use a generic (non-NPU) build of the model on
+the CPU or the GPU.
 
 The native libraries are cached per release under
 `~/Library/Caches/litertlm_dart/native/` (macOS), `~/.cache/litertlm_dart/native/`

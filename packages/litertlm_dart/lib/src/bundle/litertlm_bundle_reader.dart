@@ -178,6 +178,72 @@ Future<List<int>?> readLiteRtLmVisionTokenBudgets(
 
 final _visionBudgetSignature = RegExp(r'^vision_(\d+)$');
 
+/// The prefill chunk assumed for an NPU bundle whose signatures name none
+/// (MediaTek's Gemma 3 1B bundles have one `prefill_128` signature).
+const liteRtLmDefaultNpuPrefillChunk = 128;
+
+/// The prefill length LiteRT-LM's NPU executor runs the main model of the
+/// `.litertlm` LLM at [path] (whose [info] the caller has read) with, or null
+/// when its signatures name none ([liteRtLmNpuPrefillSize]). [selected] is
+/// `EngineConfig.selectedSignatures`: when set, only those are considered.
+///
+/// Throws [LiteRtLmBundleException] ([LiteRtLmBundleProblem.malformed]) for
+/// a main model it cannot walk.
+Future<int?> readLiteRtLmNpuPrefillSize(
+  String path,
+  BundleInfo info, {
+  List<String>? selected,
+}) async {
+  final main = info.textModel;
+  if (main == null) return null;
+  final file = await File(path).open();
+  try {
+    final keys = await readLiteRtLmSignatureKeys(
+      file,
+      await file.length(),
+      main.begin,
+      main.end,
+    );
+    return liteRtLmNpuPrefillSize(keys, selected: selected);
+  } on Object catch (e) {
+    if (e is! FormatException && e is! RangeError) rethrow;
+    throw LiteRtLmBundleException(
+      LiteRtLmBundleProblem.malformed,
+      '$path: the signatures of its main model could not be read ($e)',
+      path: path,
+    );
+  } finally {
+    await file.close();
+  }
+}
+
+/// The prefill length of a main model with the signature keys [keys], by
+/// LiteRT-LM v0.20.2's rule for its NPU executor (`DetectPrefillSize`,
+/// `llm_litert_npu_compiled_model_executor_utils.cc`), which runs one prefill
+/// length: the first key, in the model's order, that is `prefill_<N>` or
+/// `prefill_<N>_cache_<M>`, skipping the auxiliary mask, rope, cache update
+/// and embedder signatures. Only the keys in [selected] count when it is set
+/// and not empty. Null when no key is one.
+int? liteRtLmNpuPrefillSize(List<String> keys, {List<String>? selected}) {
+  for (final key in keys) {
+    if (selected != null && selected.isNotEmpty && !selected.contains(key)) {
+      continue;
+    }
+    // The auxiliary signatures LiteRT-LM skips by name (prefill_mask,
+    // prefill_rope, prefill_cache_update, prefill_embedder,
+    // prefill_per_layer_embedder) all fail the digits check below.
+    if (!key.startsWith('prefill_')) continue;
+    var suffix = key.substring('prefill_'.length);
+    final cache = suffix.indexOf('_cache_');
+    if (cache >= 0) suffix = suffix.substring(0, cache);
+    final size = _digitsOnly.hasMatch(suffix) ? int.tryParse(suffix) : null;
+    if (size != null && size > 0) return size;
+  }
+  return null;
+}
+
+final _digitsOnly = RegExp(r'^\d+$');
+
 /// How many LoRA weight inputs the `decode` signature of the `.litertlm`
 /// LLM at [path] has: its main model section's ([readLiteRtLmLoraInputCount]).
 /// Zero for a model exported without LoRA input signatures, and for a bundle

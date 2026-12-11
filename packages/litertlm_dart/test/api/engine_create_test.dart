@@ -79,6 +79,17 @@ class _BenchClient extends LiteRtLmFfiClient {
   }
 }
 
+/// A [_BenchClient] that keeps each prefill chunk Engine.create sets.
+class _ChunkClient extends _BenchClient {
+  final chunks = <(int, String?)>[];
+
+  @override
+  void setFreshConversationChunk(int chunk, {String? assumedBecause}) {
+    chunks.add((chunk, assumedBecause));
+    super.setFreshConversationChunk(chunk, assumedBecause: assumedBecause);
+  }
+}
+
 /// A [_BenchClient] whose sessions are addresses that count up.
 class _SessionClient extends _BenchClient {
   final sessions = <SessionSettings>[];
@@ -216,6 +227,7 @@ Uint8List _bundle({
   int? family,
   int? maxNumTokens,
   (String, String)? npu,
+  List<String> signatures = const [],
 }) => litertlmContainer(
   [
     (
@@ -223,7 +235,7 @@ Uint8List _bundle({
       modelType: 'tf_lite_prefill_decode',
       bytes: tfliteModel({
         if (npu != null) 'LiteRtStamp': liteRtStamp(npu.$1, npu.$2),
-      }),
+      }, signatureKeys: signatures),
     ),
     (
       type: sectionTfliteModel,
@@ -996,6 +1008,84 @@ void main() {
       await qualcomm.close();
     },
   );
+
+  test('on the MediaTek NPU the prefill chunk is read from the bundle as '
+      "LiteRT-LM's NPU executor reads it, honouring selectedSignatures, or "
+      'assumed with a release-visible note; no other engine, and no benchmark '
+      'engine, is given one (LiteRT-LM #4256)', () async {
+    final client = _ChunkClient();
+    host = _Host(abiName: 'android_arm64', npuShips: true, client: client);
+    debugEngineHost = host;
+    final printed = <String>[];
+    await runZoned(
+      () async {
+        const keys = [
+          'decode',
+          'prefill_mask_64',
+          'prefill_256',
+          'prefill_128',
+        ];
+        final read = await create(
+          write(
+            'm.litertlm',
+            _bundle(npu: ('MediaTek', 'MT6989'), signatures: keys),
+          ),
+          backend: Backend.npu(),
+        );
+        await read.close();
+        final selected = await create(
+          write(
+            's.litertlm',
+            _bundle(npu: ('MediaTek', 'MT6989'), signatures: keys),
+          ),
+          backend: Backend.npu(),
+          selectedSignatures: ['decode', 'prefill_128'],
+        );
+        await selected.close();
+        expect(
+          printed.where((l) => l.contains('WARNING')),
+          isEmpty,
+          reason: 'a chunk read is not said',
+        );
+        final none = await create(
+          write('n.litertlm', _bundle(npu: ('MediaTek', 'MT6989'))),
+          backend: Backend.npu(),
+        );
+        await none.close();
+        final qualcomm = await create(
+          write(
+            'q.litertlm',
+            _bundle(npu: ('Qualcomm', 'SM8750'), signatures: keys),
+          ),
+          backend: Backend.npu(),
+        );
+        await qualcomm.close();
+        final bench = await createBenchmarkEngine(
+          EngineConfig(
+            modelPath: write(
+              'b.litertlm',
+              _bundle(npu: ('MediaTek', 'MT6989'), signatures: keys),
+            ),
+            backend: Backend.npu(),
+          ),
+          (prefill: 128, decode: 16),
+        );
+        await bench.engine.close();
+      },
+      zoneSpecification: ZoneSpecification(
+        print: (_, _, _, line) => printed.add(line),
+      ),
+    );
+    expect(client.chunks, [
+      (256, null),
+      (128, null),
+      (128, 'its main model names no prefill_<N> signature'),
+    ]);
+    final warnings = printed.where((l) => l.contains('WARNING'));
+    expect(warnings, hasLength(1));
+    expect(warnings.single, contains('128 tokens is assumed'));
+    expect(warnings.single, contains('#4256'));
+  });
 
   test('a tool choice other than auto: applied for Gemma 3, Gemma 3n, Gemma 4 '
       'and FunctionGemma, refused by name for another family, a bundle naming '

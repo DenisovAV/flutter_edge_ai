@@ -254,7 +254,8 @@ load cannot tell which GPU it got, so no desktop GPU vendor is given native
 conversations on that evidence. On the MediaTek NPU a conversation answers its
 second message empty (MT6989, LiteRT-LM #4256), so there every turn, in
 `createSession` sessions too, runs in a fresh conversation that replays the
-history as full messages.
+history as full messages; that answers right only while the whole prompt fits
+one prefill chunk (128 tokens for Gemma 3 1B `…_mt6989`, LiteRT-LM #4256).
 
 After a stopped turn, or a turn whose input did not fit, the next turn
 rewinds the conversation to before it: a stopped turn is put back, partial
@@ -1503,9 +1504,9 @@ answers its second message empty (LiteRT-LM #4256, on LiteRT-LM 0.18.1 and
 0.19), so on the MediaTek NPU every turn runs in a fresh conversation that
 replays the history; a long chat pays the replay's prefill on every turn.
 The replay helps only while the whole prompt fits one prefill chunk (128
-tokens for that bundle): past it the answer may ignore the question, and the
-first such turn prints a WARNING; keep the context short, or use the CPU or
-the GPU. Bundles for another SoC
+tokens for that bundle): past it the answer may ignore the question, and a
+WARNING is printed after the first such turn; keep the context short, or use a
+generic (non-NPU) build of the model on the CPU or the GPU. Bundles for another SoC
 are refused when the engine is created, and nothing else is tried: Gemma 3 1B
 `…_mt6991` and EmbeddingGemma 2 270m `…_MT6991` (NeuroPilot: unsupported target
 `EDPA_1_2`), EmbeddingGemma 2 440m `…_MT6993` (Neuron SDK major version

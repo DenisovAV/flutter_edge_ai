@@ -80,12 +80,22 @@ and `addCloseListener` (`@nonVirtual`), the engine implements one teardown.
 - **`isClosing`** (`@protected`) is true from the moment core's close starts:
   refuse new work on it, not on a flag your `closeModel` sets. The deprecated
   `createSession` lane is yours, not core's: check `isClosing` again after
-  each await in it, and close what it made when the close has started.
+  each await in it, and close what it made when the close has started. Keep
+  the previous session in `session` until its close has ended, so the
+  model's close finds it; a failed close of it fails that `createSession`
+  once.
 - **`isClosed` means the close has ended**, not that it started.
-- **A close from your own code** (a worker that died) calls `close()`; from
-  inside one of your callbacks it starts the close and returns at once.
-  An `unawaited(close())` of your own still has core's 60 s bound: a teardown
-  that runs longer prints core's warning and an uncaught `TimeoutException`.
+- **A close from your own code.** Inside a call core makes, a `close()`
+  starts or joins the close and returns at once. Those calls are:
+  `openEngineSession`, `closeModel`/`closeSession`, the scorer calls inside
+  `createDecider`, and a session's `startTurn`, `getResponseAsync`,
+  `addQueryChunk`, `stopGeneration`, `sizeInTokens` and `validateMessage`
+  when a chat or a structured session calls them. Anywhere else (a stream
+  the app listens to directly, `createSession`, `transcribe`, a worker-exit
+  handler) do not await it: `unawaited(close().catchError(...))`, since a
+  close that waits for your own callback would wait for itself. Such a
+  close still has core's 60 s bound: a teardown that runs longer prints
+  core's warning, and the `TimeoutException` reaches your `catchError`.
 - **Listeners run when the close ends, even when your teardown throws.** Its
   error reaches every caller of `close()`; a second `close()` does not run the
   teardown again (no retry). A teardown step that times out while the native

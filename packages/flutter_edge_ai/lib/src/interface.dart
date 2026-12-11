@@ -538,8 +538,7 @@ abstract base class InferenceModel {
         // A close that started while the engine opened it: closed here, and
         // that close is part of the open the model's close waits for.
         if (_closer.isRetired) {
-          await closeUntimedOf(session);
-          _closer.checkOpen();
+          await _closer.refuseOpened(() => closeUntimedOf(session));
         }
         // Core closes it with the model, whether or not the engine lists it.
         final untrack = _closer.track(session, () => closeUntimedOf(session));
@@ -948,6 +947,9 @@ abstract base class InferenceModel {
   /// `DeciderInputTooLongException` (its `maxInputTokens` and
   /// `actualTokens`): it is never truncated.
   ///
+  /// A close of the model that starts while this runs waits for it, up to
+  /// the engine's next scoring call, which a closing model refuses.
+  ///
   /// The decider borrows this model: when it is closed — core closes the
   /// active model when another one is requested — the decider is closed too
   /// (`isClosed`), and `choose` fails with [StateError].
@@ -994,10 +996,7 @@ abstract base class InferenceModel {
         ),
       );
       // Closed with the model, first; let go of when it closes itself.
-      if (_closer.isRetired) {
-        await decider.close();
-        _closer.checkOpen();
-      }
+      if (_closer.isRetired) await _closer.refuseOpened(decider.close);
       final untrack = _closer.track(decider, decider.close);
       onOptionScoringDeciderClosed(decider, untrack);
       return decider;

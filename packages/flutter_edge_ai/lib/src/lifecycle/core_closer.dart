@@ -159,6 +159,21 @@ final class CoreCloser {
     return future;
   }
 
+  /// For an open the close overtook: closes [child] with [close], says an
+  /// error of that close in release builds, and fails with [StateError]:
+  /// the caller asked a closed object, whatever its child's close did.
+  Future<Never> refuseOpened(Future<void> Function() close) async {
+    try {
+      await close();
+    } catch (e, st) {
+      warnInRelease(
+        'Closing what an open of ${_label()} made after its close started '
+        'failed: $e\n$st',
+      );
+    }
+    throw StateError('${_label()} is closed.');
+  }
+
   /// Tracks [child], which core made from this object (a session, a
   /// decider), until the returned function is called: the close closes it
   /// first, with [close]. Throws [StateError] when the close has started
@@ -213,7 +228,9 @@ final class CoreCloser {
     // A close nobody awaits (one asked from the engine's code) must not be
     // reported as uncaught; whoever awaits it still gets its error.
     done.future.ignore();
-    done.complete(_run());
+    // Outside any object's engine zone: the close of a child is awaited,
+    // even when this close was started from that child's engine code.
+    done.complete(runZoned(_run, zoneValues: {_engineKey: null}));
     return done.future;
   }
 
@@ -249,8 +266,8 @@ final class CoreCloser {
       for (final listener in listeners) {
         try {
           listener();
-        } catch (e) {
-          warnInRelease('A close listener of ${_label()} failed: $e');
+        } catch (e, st) {
+          warnInRelease('A close listener of ${_label()} failed: $e\n$st');
         }
       }
     }

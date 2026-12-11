@@ -23,7 +23,7 @@ import 'package:flutter_edge_ai/engine.dart'
 import 'package:flutter_edge_ai/src/interface.dart' show startEngineTurn;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/lifecycle/core_closer.dart'
-    show CoreCloser, debugCoreCloseLimit, isRetiredOf;
+    show CoreCloser, closeUntimedOf, debugCoreCloseLimit, isRetiredOf;
 import 'package:flutter_test/flutter_test.dart';
 
 /// What an engine's close does, as a test sets it.
@@ -58,10 +58,16 @@ typedef _Subject = ({
 });
 
 final class _Model extends InferenceModel {
-  _Model(this.engine);
+  _Model(this.engine, {this.listsSessions = true});
 
   final _Engine engine;
   final opened = <_Session>[];
+
+  /// Whether [engineSessions] lists what it opened; an engine may not.
+  final bool listsSessions;
+
+  /// Thrown by the close of every session it opens from now on, when set.
+  Object? openedCloseError;
 
   /// What an open waits for before it opens, when set (a native lock held
   /// by a running turn).
@@ -71,14 +77,18 @@ final class _Model extends InferenceModel {
   InferenceModelSession? get session => null;
 
   @override
-  List<InferenceModelSession> get engineSessions => [...opened];
+  List<InferenceModelSession> get engineSessions =>
+      listsSessions ? [...opened] : const [];
 
   @override
   Future<InferenceModelSession> openEngineSession(
     SessionRequest request,
   ) async {
     if (openWaitsFor case final wait?) await wait;
-    final s = _Session(_Engine(), onClosed: opened.remove);
+    final s = _Session(
+      _Engine()..error = openedCloseError,
+      onClosed: opened.remove,
+    );
     opened.add(s);
     return s;
   }
@@ -441,6 +451,72 @@ void main() {
       expect(session.isClosed, isTrue);
     },
   );
+
+  test('core closes a session it opened before the engine\'s close, also '
+      'when the engine does not list it', () async {
+    final e = _Engine();
+    final model = _Model(e, listsSessions: false);
+    final order = <String>[];
+    final session = await model.openSession() as _Session;
+    session.engine.during = () => order.add('session');
+    e.during = () => order.add('model');
+
+    await model.close();
+
+    expect(order, ['session', 'model']);
+    expect(session.isClosed, isTrue);
+  });
+
+  test('a model close started from a session\'s engine code still waits for '
+      'that session\'s close before the engine\'s', () async {
+    final e = _Engine();
+    final model = _Model(e);
+    final order = <String>[];
+    final session = await model.openSession() as _Session;
+    final gate = session.engine.gate = Completer<void>();
+    session.engine.during = () => order.add('session starts');
+    e.during = () => order.add('model');
+
+    // The session's engine code (a listener made during one of its turns)
+    // asks for the model's close.
+    final closing = CoreCloser.of(
+      session,
+    ).runInEngine(() => closeUntimedOf(model));
+    await pumpEventQueue();
+    expect(order, ['session starts']);
+
+    gate.complete();
+    await closing;
+    await CoreCloser.of(model).closeUntimed();
+    expect(order, ['session starts', 'model']);
+  });
+
+  test('an open the close overtook fails with the StateError "closed", even '
+      'when closing what it opened fails', () async {
+    final printed = await _printed(() async {
+      final e = _Engine();
+      final model = _Model(e);
+      final opening = Completer<void>();
+      model.openWaitsFor = opening.future;
+      final open = model.openSession();
+      await pumpEventQueue();
+      final closing = model.close();
+      model.openedCloseError = StateError('the session would not close');
+      opening.complete();
+      await expectLater(
+        open,
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('closed'),
+          ),
+        ),
+      );
+      await closing;
+    });
+    expect(printed, contains(contains('the session would not close')));
+  });
 
   test(
     'a session still opening behind an open session\'s turn does not hold '

@@ -66,13 +66,15 @@ Future<ModelLease> acquireLeaseOf(
 
 /// A model the caller owns, built by [build] under a lease of [spec]'s
 /// files that is held until the model has closed (`openModel`,
-/// `openDecisionModel`). A failed build holds nothing. A model whose close
-/// cannot be watched ([addCloseListener] throws) is closed, its lease
-/// released once that close has ended, and the listener's error thrown
-/// after at most [ModelCloseGate.defaultLimit]; an error of that close is
-/// said in release builds, never thrown in its place. A model already
-/// closing when it is returned ([isClosed]) releases once that close has
-/// ended.
+/// `openDecisionModel`). A failed build holds nothing. Core's close runs
+/// the listener when the close has ended, at once on a model already
+/// closed, so the lease follows the close. The two cases below cover only a
+/// model whose [addCloseListener] bypasses core's (an override the analyzer
+/// refuses): one that throws is closed, its lease released once that close
+/// has ended, and the listener's error thrown after at most
+/// [ModelCloseGate.defaultLimit]; an error of that close is said in release
+/// builds, never thrown in its place. One already closed when it is
+/// returned ([isClosed]) is closed again, which joins, and releases.
 Future<M> buildUnderLease<M extends Object>(
   ModelSpec spec, {
   required String holder,
@@ -117,8 +119,10 @@ Future<M> buildUnderLease<M extends Object>(
     }
     rethrow;
   }
-  // Closing already (the engine began its close during the build): held
-  // until that close has ended, which the listener may never hear.
+  // Closed already when returned, and its listener may never have run (an
+  // addCloseListener that bypasses core's): release once the close joins.
+  // Through core's own listener this is a second release, which does
+  // nothing.
   if (isClosed(model)) {
     unawaited(
       Future<void>.sync(

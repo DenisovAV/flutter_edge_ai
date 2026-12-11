@@ -25,7 +25,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'support/noop_session.dart';
 
-class _NoopRecognizer implements SpeechRecognizer {
+final class _NoopRecognizer extends SpeechRecognizer {
   @override
   StreamingSttInfo? get streaming => null;
 
@@ -46,13 +46,11 @@ class _NoopRecognizer implements SpeechRecognizer {
   @override
   Future<String> transcribe(Uint8List pcm, {String? language}) async => '';
   @override
-  void addCloseListener(void Function() l) {}
-  @override
-  Future<void> close() async {}
+  Future<void> closeModel() async {}
 }
 
 /// Fixed transcript so a turn actually runs.
-class _FixedRecognizer implements SpeechRecognizer {
+final class _FixedRecognizer extends SpeechRecognizer {
   @override
   StreamingSttInfo? get streaming => null;
 
@@ -73,9 +71,7 @@ class _FixedRecognizer implements SpeechRecognizer {
   @override
   Future<String> transcribe(Uint8List pcm, {String? language}) async => 'hi';
   @override
-  void addCloseListener(void Function() l) {}
-  @override
-  Future<void> close() async {}
+  Future<void> closeModel() async {}
 }
 
 /// Scripts one `generateChatResponseAsync` turn per entry (falls back to a
@@ -112,7 +108,7 @@ class _ScriptChat extends InferenceChat {
   Future<void> close() async {}
 }
 
-class _NoopSynth implements SpeechSynthesizer {
+final class _NoopSynth extends SpeechSynthesizer {
   @override
   bool get supportsStreaming => false;
 
@@ -129,9 +125,7 @@ class _NoopSynth implements SpeechSynthesizer {
   @override
   Future<Uint8List> synthesize(String t) async => Uint8List(0);
   @override
-  void addCloseListener(void Function() l) {}
-  @override
-  Future<void> close() async {}
+  Future<void> closeModel() async {}
 }
 
 void main() {

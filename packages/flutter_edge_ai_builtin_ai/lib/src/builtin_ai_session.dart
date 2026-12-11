@@ -15,7 +15,7 @@ import 'package:flutter_edge_ai/engine.dart'
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_local_ai/flutter_local_ai.dart'
     show LocalAiSession, LocalAiContextOverflowEvent;
-import 'package:meta/meta.dart' show experimental, internal;
+import 'package:meta/meta.dart' show experimental, internal, protected;
 
 import 'structured_output.dart' show builtInWireSchema;
 
@@ -25,7 +25,7 @@ import 'structured_output.dart' show builtInWireSchema;
 /// Thin by design: buffering, streaming, cancellation, session demultiplexing
 /// and token counting all live in flutter_local_ai. This class only translates
 /// flutter_edge_ai's [Message] into the text and images the session takes.
-class BuiltInAiSession extends InferenceModelSession {
+base class BuiltInAiSession extends InferenceModelSession {
   BuiltInAiSession({
     required this._session,
     required this.modelType,
@@ -140,12 +140,17 @@ class BuiltInAiSession extends InferenceModelSession {
   SessionMetrics getSessionMetrics() => SessionMetrics();
 
   @override
-  Future<void> close() async {
-    // Only once the native session is gone: a failed close leaves it open and
-    // owned by the model, so it can be retried.
-    await _session.close();
-    await _overflowSubscription.cancel();
-    _onClose();
+  @protected
+  Future<void> closeSession() async {
+    // Even when the native close fails: the session is closed for core and
+    // its model, so the next createSession opens a fresh one; what the OS
+    // kept goes with the OS model at the model's close.
+    try {
+      await _session.close();
+    } finally {
+      await _overflowSubscription.cancel();
+      _onClose();
+    }
   }
 }
 
@@ -257,15 +262,16 @@ final class StructuredBuiltInAiSession extends BuiltInAiSession {
     await super.stopGeneration();
   }
 
-  /// Closes the native session first: a close that fails can be retried, and
-  /// the turn keeps running until one succeeds. Then a turn still running
+  /// Closes the native session first: when that fails, the turn keeps
+  /// running until the model closes under it. Then a turn still running
   /// ends as [TurnEnd.closed].
   @override
-  Future<void> close() async {
+  @protected
+  Future<void> closeSession() async {
     final turn = _turn;
     turn?.closing = true;
     try {
-      await super.close();
+      await super.closeSession();
     } catch (_) {
       turn?.closing = false;
       rethrow;

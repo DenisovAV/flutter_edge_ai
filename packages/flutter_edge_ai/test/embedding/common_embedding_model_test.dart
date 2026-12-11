@@ -16,6 +16,8 @@ import 'package:flutter_edge_ai/src/embedding/embedding_pass.dart';
 import 'package:flutter_edge_ai/src/embedding/task_type.dart';
 import 'package:flutter_edge_ai/src/media/encoded_media_format.dart';
 import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
+import 'package:flutter_edge_ai/src/lifecycle/core_closer.dart'
+    show isRetiredOf;
 import 'package:flutter_test/flutter_test.dart';
 
 final _jpeg = Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0, 0, 0]);
@@ -831,7 +833,12 @@ void main() {
 
       final first = model.close();
       final second = model.close();
-      expect(model.isClosed, isTrue, reason: 'closed from the first call');
+      expect(
+        isRetiredOf(model),
+        isTrue,
+        reason: 'its close started with the first call',
+      );
+      expect(model.isClosed, isFalse, reason: 'and has not ended');
       await _settle();
       expect(fired, 0, reason: 'the teardown has not finished');
 

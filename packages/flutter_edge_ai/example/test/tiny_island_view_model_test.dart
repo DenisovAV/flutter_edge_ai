@@ -1385,19 +1385,13 @@ final class _ThrowingEmbedder extends EmbeddingModel {
   int get dimension => 8;
 
   @override
-  bool get isClosed => false;
-
-  @override
   Future<List<double>> embed(
     EmbeddingInput input, {
     required TaskType taskType,
   }) => Future.error(const _Reached());
 
   @override
-  void addCloseListener(void Function() listener) {}
-
-  @override
-  Future<void> close() async {}
+  Future<void> closeModel() async {}
 }
 
 final class _FailingStore implements IslandDeciderStore {

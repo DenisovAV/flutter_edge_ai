@@ -111,7 +111,10 @@ final class _OtherDecider extends Decider {
 }
 
 /// An InferenceModel that implements nothing but inherits the defaults.
-class _Llm extends InferenceModel {
+final class _Llm extends InferenceModel {
+  @override
+  Future<void> closeModel() async {}
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

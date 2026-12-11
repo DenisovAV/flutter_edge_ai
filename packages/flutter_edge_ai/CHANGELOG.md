@@ -1,9 +1,10 @@
 ## Unreleased
+- **Breaking for engines:** core owns `close` of every role; engines implement `closeModel`/`closeSession`.
 - `BackendInitException` and the engine SPI `initializeWithBackendFallback` move here from flutter_edge_ai_litertlm.
 - `installModel(...).fromHuggingFace(repo, preferredBackend:)` passes a backend hint to the resolver.
 - `installStt().fromHuggingFace(repo)` and `installTts().fromHuggingFace(repo)` install a speech catalog repo's variant.
 - **Behaviour change:** `InferenceChat.supportImage`/`supportAudio` report the media the chat's session takes.
-- **Breaking for `implements InferenceModelSession`:** add `validateMessage`; a refused message leaves `InferenceChat` unchanged.
+- A refused message leaves `InferenceChat` unchanged (`validateMessage`).
 - Embedding backends decide if a file needs a tokenizer (`needsTokenizerFile`; such a spec is `isSelfContained`), and may run on the caller's isolate.
 - **Breaking for readers:** `EmbedderVariant.maxInputTokens` is `int?`; null means no token bound.
 - **Breaking:** Gemma 4 off `.litertlm`/`.bin` uses JSON tools; pass `fileType: litertlm` for native.

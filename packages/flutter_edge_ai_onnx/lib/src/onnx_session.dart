@@ -18,7 +18,7 @@ import 'onnx_sampling.dart';
 /// Text-only v1: [addQueryChunk] rejects image/audio input loudly rather
 /// than silently dropping it — multimodal ORT-GenAI models are a later
 /// slice (device-gated, see the hardened plan's D2 tail).
-class OnnxSession extends InferenceModelSession {
+base class OnnxSession extends InferenceModelSession {
   OnnxSession({
     required GenAiClient client,
     required ModelType modelType,
@@ -73,7 +73,6 @@ class OnnxSession extends InferenceModelSession {
   final VoidCallback onClose;
 
   final StringBuffer _queryBuffer = StringBuffer();
-  bool _isClosed = false;
 
   /// True until the first [getResponse]/[getResponseAsync] call completes —
   /// tells the worker to (re)create the generator and, if set, send
@@ -103,7 +102,7 @@ class OnnxSession extends InferenceModelSession {
   bool _forceResetOnNextTurn = false;
 
   void _assertNotClosed() {
-    if (_isClosed) {
+    if (isClosing) {
       throw StateError('Session is closed');
     }
   }
@@ -211,7 +210,7 @@ class OnnxSession extends InferenceModelSession {
     final workerEnd = started.end;
     return EngineTurn(
       text: _streamTurn(started.text, workerEnd),
-      end: workerEnd?.then((end) => _isClosed ? TurnEnd.closed : end),
+      end: workerEnd?.then((end) => isClosing ? TurnEnd.closed : end),
     );
   }
 
@@ -282,20 +281,14 @@ class OnnxSession extends InferenceModelSession {
     );
   }
 
-  /// The one close every [close] call shares.
-  Future<void>? _closing;
-
-  /// Idempotent: every call returns the one close, which completes once the
-  /// worker has reset the session. createSession() closes the previous
+  /// Completes once the worker has reset the session; core runs it once,
+  /// and every [close] call shares it. createSession() closes the previous
   /// singleton session before creating a new one, and a caller may also
   /// close it directly without awaiting; the new session's requests must
   /// still reach the worker after that reset (it releases the session's LoRA
   /// adapter).
   @override
-  Future<void> close() => _closing ??= _close();
-
-  Future<void> _close() async {
-    _isClosed = true;
+  Future<void> closeSession() async {
     _queryBuffer.clear();
     // Stop any turn still streaming BEFORE asking the worker to tear down
     // the generator — resetSession()/close() on the client race an

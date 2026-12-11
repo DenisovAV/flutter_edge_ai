@@ -122,9 +122,18 @@ Future<List<String>> _printed(Future<void> Function() body) async {
   return lines;
 }
 
-class _ClosingModel implements InferenceModel {
+final class _ClosingModel extends InferenceModel {
+  _ClosingModel() {
+    // Core calls closeModel after the model's sessions: an error set before
+    // that is still the close's, not an unhandled one.
+    _done.future.ignore();
+  }
+
   final _done = Completer<void>();
   Object? error;
+
+  @override
+  InferenceModelSession? get session => null;
 
   void finish() {
     if (error case final e?) {
@@ -135,7 +144,7 @@ class _ClosingModel implements InferenceModel {
   }
 
   @override
-  Future<void> close() => _done.future;
+  Future<void> closeModel() => _done.future;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

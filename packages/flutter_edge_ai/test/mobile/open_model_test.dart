@@ -15,7 +15,6 @@ import 'package:path_provider_platform_interface/path_provider_platform_interfac
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
-import 'package:flutter_edge_ai/src/lifecycle/close_notifier.dart';
 import 'package:flutter_edge_ai/src/registry/engine_registry.dart';
 import 'package:flutter_edge_ai/src/registry/inference_engine_provider.dart';
 import 'package:flutter_edge_ai/src/registry/multi_model_engine.dart';
@@ -102,6 +101,24 @@ void main() {
       expect(File(engine.configs.single.modelPath).existsSync(), isTrue);
 
       await opened.close();
+      await FlutterEdgeAi.uninstallModel('model.bin');
+      expect(File(engine.configs.single.modelPath).existsSync(), isFalse);
+    });
+
+    test('$label: an opened model whose engine close fails releases its '
+        'lease: the close throws, and the files can be uninstalled', () async {
+      final engine = _MultiEngine()..failClose = true;
+      final spec = await useShell(engine);
+      final opened = await FlutterEdgeAi.openModel(spec, maxTokens: 1024);
+
+      await expectLater(
+        opened.close(),
+        throwsA(
+          isA<StateError>().having((e) => e.message, 'message', 'close failed'),
+        ),
+      );
+      expect(opened.isClosed, isTrue);
+
       await FlutterEdgeAi.uninstallModel('model.bin');
       expect(File(engine.configs.single.modelPath).existsSync(), isFalse);
     });
@@ -646,7 +663,7 @@ class _MultiEngine implements InferenceEngineProvider, MultiModelEngine {
   /// The models built refuse a close listener.
   var refuseListener = false;
 
-  /// The models built fail their close (after their listeners).
+  /// The models built fail their close (core runs their listeners anyway).
   var failClose = false;
 
   /// The models built are closed before they are returned.
@@ -711,11 +728,11 @@ class _SingleEngine implements InferenceEngineProvider {
   }
 }
 
-class _FakeInferenceModel with CloseNotifier implements InferenceModel {
+final class _FakeInferenceModel extends InferenceModel {
   _FakeInferenceModel(this.config);
   final RuntimeConfig config;
 
-  bool isClosed = false;
+  bool closeStarted = false;
 
   /// When set, the teardown waits for it, so a test can hold the model in
   /// the closing state.
@@ -726,21 +743,23 @@ class _FakeInferenceModel with CloseNotifier implements InferenceModel {
   var refuseListener = false;
   var failClose = false;
 
+  // A third-party model can still override it, ignoring the analyzer: the
+  // lease path must hold for one that refuses its listener.
   @override
+  // ignore: invalid_override_of_non_virtual_member
   void addCloseListener(void Function() listener) {
     if (refuseListener) throw StateError('no listener taken');
     super.addCloseListener(listener);
   }
 
   @override
-  Future<void> close() => _closing ??= _close();
+  Future<void> closeModel() => _closing ??= _close();
 
   // Fires the listeners after an asynchronous gap, as every real model does.
   Future<void> _close() async {
-    isClosed = true;
+    closeStarted = true;
     await Future<void>.delayed(Duration.zero);
     await closeGate?.future;
-    fireCloseListeners();
     if (failClose) throw StateError('close failed');
   }
 

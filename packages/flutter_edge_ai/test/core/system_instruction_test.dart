@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// Session stub that implements systemInstruction prepend logic,
 /// mirroring MobileInferenceModelSession / WebModelSession behavior.
-class _SessionWithInstruction implements InferenceModelSession {
+final class _SessionWithInstruction extends InferenceModelSession {
   @override
   EngineTurn startTurn() => EngineTurn(text: getResponseAsync(), end: null);
 
@@ -51,7 +51,7 @@ class _SessionWithInstruction implements InferenceModelSession {
   SessionMetrics getSessionMetrics() => SessionMetrics();
 
   @override
-  Future<void> close() async {}
+  Future<void> closeSession() async {}
 }
 
 void main() {

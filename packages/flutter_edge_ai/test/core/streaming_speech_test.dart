@@ -11,28 +11,24 @@ import '../catalog/catalog_fixtures.dart';
 
 /// A recognizer written before streaming, as speech 0.6.x's are: it
 /// extends the class and declares none of the streaming members.
-class _OldRecognizer extends SpeechRecognizer {
+final class _OldRecognizer extends SpeechRecognizer {
   @override
   String? language;
   @override
   Future<String> transcribe(Uint8List pcm16kMono, {String? language}) async =>
       '';
   @override
-  void addCloseListener(void Function() listener) {}
-  @override
-  Future<void> close() async {}
+  Future<void> closeModel() async {}
 }
 
 /// A synthesizer written before streaming.
-class _OldSynth extends SpeechSynthesizer {
+final class _OldSynth extends SpeechSynthesizer {
   @override
   int get sampleRate => 24000;
   @override
   Future<Uint8List> synthesize(String text) async => Uint8List(0);
   @override
-  void addCloseListener(void Function() listener) {}
-  @override
-  Future<void> close() async {}
+  Future<void> closeModel() async {}
 }
 
 void main() {

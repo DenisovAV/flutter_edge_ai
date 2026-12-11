@@ -430,7 +430,6 @@ final class _FakeEmbedder extends EmbeddingModel {
   final List<String> _log;
   final tasks = <TaskType>[];
   bool declaredImages = false;
-  bool _closed = false;
 
   late final Map<String, int> _byBytes = {
     for (final (i, scene) in _scenes.indexed) ...{
@@ -458,9 +457,6 @@ final class _FakeEmbedder extends EmbeddingModel {
 
   @override
   PreferredBackend? get activeBackend => PreferredBackend.cpu;
-
-  @override
-  bool get isClosed => _closed;
 
   @override
   Future<List<double>> embed(
@@ -503,10 +499,7 @@ final class _FakeEmbedder extends EmbeddingModel {
   }
 
   @override
-  void addCloseListener(void Function() listener) {}
-
-  @override
-  Future<void> close() async => _closed = true;
+  Future<void> closeModel() async {}
 }
 
 final class _MemoryPhotos implements PhotoStore {

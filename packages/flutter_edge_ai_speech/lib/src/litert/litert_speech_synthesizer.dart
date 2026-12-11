@@ -13,7 +13,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/engine.dart';
-import 'package:meta/meta.dart' show visibleForTesting;
+import 'package:meta/meta.dart' show protected, visibleForTesting;
 
 import '../model/tts_model_profile.dart';
 import '../qwen3/qwen3_languages.dart'
@@ -28,27 +28,23 @@ typedef VoidCallback = void Function();
 /// profile is enough to support a new TTS family without a new synthesizer
 /// class. Unlike STT, there is no input-conversion step: the worker takes
 /// text in and returns 16-bit PCM bytes out.
-class LiteRtSpeechSynthesizer extends SpeechSynthesizer with CloseNotifier {
+base class LiteRtSpeechSynthesizer extends SpeechSynthesizer {
   LiteRtSpeechSynthesizer._(this._worker, this.onClose) {
-    // A worker that dies on its own turns this synthesizer closed and tells
-    // its listeners, so core drops its cached synthesizer and the next
-    // `getActiveTts` builds a fresh one — instead of handing out this one,
-    // whose every call would fail.
+    // A worker that dies on its own closes this synthesizer, so core's close
+    // listeners drop its cached synthesizer and the next `getActiveTts`
+    // builds a fresh one — instead of handing out this one, whose every call
+    // would fail.
     unawaited(_worker.unexpectedExit.then(_onWorkerDied));
   }
 
   final TtsWorker _worker;
   final VoidCallback onClose;
-  bool _isClosed = false;
 
-  /// What every [close] after the first returns: completes, normally, once
-  /// the one shared teardown is done — so a second caller waits for it
-  /// instead of returning while it is still running.
-  Future<void>? _closeFuture;
+  /// Whether the worker died on its own.
+  bool _workerDied = false;
 
-  /// Whether [onClose] and the close listeners have run; they run once,
-  /// whether the synthesizer was closed or its worker died.
-  bool _closeNotified = false;
+  /// Whether new work is refused: the close has started, or the worker died.
+  bool get _refusesWork => _workerDied || isClosing;
 
   /// Why the worker died, when it did; later calls quote it.
   String? _deathReason;
@@ -110,7 +106,7 @@ class LiteRtSpeechSynthesizer extends SpeechSynthesizer with CloseNotifier {
   }
 
   void _assertNotClosed() {
-    if (_isClosed) {
+    if (_refusesWork) {
       final death = _deathReason;
       throw StateError(
         death == null
@@ -134,61 +130,37 @@ class LiteRtSpeechSynthesizer extends SpeechSynthesizer with CloseNotifier {
     return _worker.synthesize(text);
   }
 
-  /// Closes the synthesizer and its worker.
+  /// Closes the synthesizer's worker; core calls it once, from `close`.
   ///
   /// Syntheses that have not started fail with a "closed" [StateError]; the
   /// one in flight finishes first, and this waits for it and for the native
   /// model to be disposed, however long that takes. A synthesizer whose
-  /// worker died is already closed — its listeners have run — and this only
-  /// releases what is left. Concurrent callers share one teardown.
+  /// worker died closes itself, and this only releases what is left.
+  /// [onClose] runs even when the teardown throws.
   @override
-  Future<void> close() {
-    final teardownDone = _closeFuture;
-    if (teardownDone != null) return teardownDone;
-    final settled = Completer<void>();
-    _closeFuture = settled.future;
-    // `whenComplete` hands the first caller the teardown's own outcome — a
-    // throwing `onClose` or listener included — while every later caller
-    // gets `settled`, which only ever completes normally once it is done.
-    return _close().whenComplete(settled.complete);
-  }
-
-  Future<void> _close() async {
-    _isClosed = true;
+  @protected
+  Future<void> closeModel() async {
     try {
       await _worker.close();
     } finally {
-      _notifyClosed();
-    }
-  }
-
-  void _notifyClosed() {
-    if (_closeNotified) return;
-    _closeNotified = true;
-    try {
       onClose();
-    } finally {
-      // Even when `onClose` throws: core drops its cached instance on a close
-      // listener, and one it never hears about is handed to every later
-      // caller.
-      fireCloseListeners();
     }
   }
 
   void _onWorkerDied(String reason) {
     _deathReason = reason;
-    _isClosed = true;
-    try {
-      _notifyClosed();
-    } catch (e, st) {
-      // Nobody awaits this path, so a throwing listener would otherwise be an
-      // unhandled error with no context; `print`, because edgeAiLog is silent
-      // in release.
-      // ignore: avoid_print
-      print(
-        '[flutter_edge_ai_speech] WARNING: a close listener threw while a '
-        'speech synthesizer whose worker had died was being closed: $e\n$st',
-      );
-    }
+    _workerDied = true;
+    // Nobody awaits this path, so an error of the close would otherwise be
+    // unhandled with no context; `print`, because edgeAiLog is silent in
+    // release.
+    unawaited(
+      close().catchError((Object e, StackTrace st) {
+        // ignore: avoid_print
+        print(
+          '[flutter_edge_ai_speech] WARNING: closing a speech synthesizer '
+          'whose worker had died failed: $e\n$st',
+        );
+      }),
+    );
   }
 }

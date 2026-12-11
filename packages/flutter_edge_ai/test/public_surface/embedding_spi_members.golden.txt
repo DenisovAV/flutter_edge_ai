@@ -69,13 +69,16 @@ abstract base class EmbeddingBackendProvider
   method bool needsTokenizerFile(EmbeddingModelSpec spec)
 
 abstract base class EmbeddingModel
+  constructor EmbeddingModel()
   getter PreferredBackend? activeBackend
   getter int dimension abstract
-  getter bool isClosed abstract
+  getter bool isClosed @nonVirtual
+  getter bool isClosing @nonVirtual @protected
   getter int? maxInputTokens
   getter Set<EmbeddingModality> modalities
-  method void addCloseListener(void Function() listener) abstract
-  method Future<void> close() abstract
+  method void addCloseListener(void Function() listener) @nonVirtual
+  method Future<void> close() @nonVirtual
+  method Future<void> closeModel() abstract @protected
   method Future<Decider> createDecider({required List<DeciderOption> options, DeciderMethod method = DeciderMethod.centroid, EmbeddingDeciderCalibration calibration = const EmbeddingDeciderCalibration.crossFit(), String? embedderId, CancelToken? cancelToken, void Function(int, int)? onProgress}) @nonVirtual @experimental
   method Future<List<double>> embed(EmbeddingInput input, {required TaskType taskType}) abstract
   method Future<List<List<double>>> embedAll(List<EmbeddingInput> inputs, {required TaskType taskType, CancelToken? cancelToken})

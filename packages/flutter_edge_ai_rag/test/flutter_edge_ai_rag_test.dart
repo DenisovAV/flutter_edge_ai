@@ -2198,9 +2198,8 @@ class _FakeEmbedder implements RagEmbedder {
   }
 }
 
-/// A fake in the shape core 2.3 requires: a `final class` extending
-/// `EmbeddingModel` that implements `dimension`, `isClosed`, `embed`,
-/// `addCloseListener` and `close`.
+/// A fake in the shape core requires: a `final class` extending
+/// `EmbeddingModel` that implements `dimension`, `embed` and `closeModel`.
 final class _FakeEmbeddingModel extends EmbeddingModel {
   _FakeEmbeddingModel({required this.dimension, this.failWith});
 
@@ -2215,9 +2214,6 @@ final class _FakeEmbeddingModel extends EmbeddingModel {
   PreferredBackend? get activeBackend => PreferredBackend.cpu;
 
   @override
-  bool get isClosed => closeCalls != 0;
-
-  @override
   Future<List<double>> embed(
     EmbeddingInput input, {
     required TaskType taskType,
@@ -2228,10 +2224,7 @@ final class _FakeEmbeddingModel extends EmbeddingModel {
   }
 
   @override
-  void addCloseListener(void Function() listener) {}
-
-  @override
-  Future<void> close() async {
+  Future<void> closeModel() async {
     closeCalls++;
   }
 }

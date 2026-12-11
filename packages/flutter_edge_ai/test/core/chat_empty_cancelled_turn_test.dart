@@ -11,7 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 ///
 /// This session's getResponseAsync() yields an EMPTY stream, simulating a
 /// stopGeneration() that fires before any text token is produced.
-class _EmptyResponseSession implements InferenceModelSession {
+final class _EmptyResponseSession extends InferenceModelSession {
   @override
   EngineTurn startTurn() => EngineTurn(text: getResponseAsync(), end: null);
 
@@ -40,7 +40,7 @@ class _EmptyResponseSession implements InferenceModelSession {
   SessionMetrics getSessionMetrics() => SessionMetrics();
 
   @override
-  Future<void> close() async {}
+  Future<void> closeSession() async {}
 }
 
 void main() {

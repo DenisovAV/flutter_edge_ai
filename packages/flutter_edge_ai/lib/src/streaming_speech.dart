@@ -3,8 +3,8 @@
 // (those members are in interface.dart, on the two classes themselves).
 //
 // Core may add members to the speech classes in a minor release, each with a
-// default body (a class that extends them inherits it; one that implements
-// them adds it), and fields to these types. Values may be added to the enums
+// default body every implementation inherits (the classes are `base`: an
+// engine and a test fake extend them), and fields to these types. Values may be added to the enums
 // too: a `switch` over one that lists every value then needs the new case.
 library;
 

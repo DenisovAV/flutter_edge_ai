@@ -63,20 +63,63 @@ void main() {
     return await model.openSession() as BuiltInAiSession;
   }
 
-  test('a failed close can be retried', () async {
+  test(
+    'a failed close does not keep the next createSession from opening '
+    'a fresh session, and the model\'s close still releases the OS model',
+    () async {
+      final model =
+          await const BuiltInAiEngine().createModel(
+                builtInSpec(),
+                builtInConfig,
+              )
+              as BuiltInAiModel;
+      final session = await model.createSession();
+      host.closeSessionError = StateError('teardown failed');
+
+      await expectLater(session.close(), throwsStateError);
+      expect(session.isClosed, isTrue);
+      expect(model.session, isNull);
+
+      host.closeSessionError = null;
+      final next = await model.createSession();
+      expect(next, isNot(same(session)));
+      expect(model.session, same(next));
+
+      await model.close();
+      expect(model.session, isNull);
+      expect(host.calls, contains('closeModel'));
+    },
+  );
+
+  test('a model close while createSession waits on the previous session\'s '
+      'slow close closes that session before the OS model', () async {
+    final slow = SlowCloseHost();
+    install(slow);
     final model =
         await const BuiltInAiEngine().createModel(builtInSpec(), builtInConfig)
             as BuiltInAiModel;
-    addTearDown(model.close);
-    final session = await model.createSession();
-    host.closeSessionError = StateError('teardown failed');
+    final first = await model.createSession();
+    final gate = slow.closeGate = Completer<void>();
+    final next = expectLater(model.createSession(), throwsStateError);
+    await pumpEventQueue();
+    // Still listed while its close runs: the model's close finds it there.
+    expect(model.session, same(first));
+    final closing = model.close();
+    await pumpEventQueue();
+    expect(
+      slow.calls,
+      isNot(contains('closeModel')),
+      reason: 'the OS model went while its session was still closing',
+    );
+    expect(model.isClosed, isFalse);
 
-    await expectLater(session.close(), throwsStateError);
-    expect(model.session, same(session));
-
-    host.closeSessionError = null;
-    await session.close();
-    expect(model.session, isNull);
+    gate.complete();
+    await closing;
+    await next;
+    final calls = slow.calls.where(
+      (c) => c == 'closeSession' || c == 'closeModel',
+    );
+    expect(calls.last, 'closeModel');
   });
 
   test('getResponse returns the host string', () async {

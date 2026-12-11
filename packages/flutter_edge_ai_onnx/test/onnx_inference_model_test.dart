@@ -282,15 +282,14 @@ void main() {
       expect(model.session, isNull);
     });
 
-    test('isClosed is true from the moment close() starts', () async {
-      // Core's getActiveModel cache checks this: its close listener fires
-      // only once the teardown has ended.
+    test('isClosed turns true once the close has ended', () async {
       final model = _model(FakeGenAiClient());
       expect(model.isClosed, isFalse);
 
       final closing = model.close();
-      expect(model.isClosed, isTrue);
+      expect(model.isClosed, isFalse, reason: 'the close has only started');
       await closing;
+      expect(model.isClosed, isTrue);
     });
 
     test('createSession after close throws StateError', () async {
@@ -302,7 +301,7 @@ void main() {
     });
 
     test('a throwing client shutdown still fires the close listeners, and '
-        'only the first close() reports it', () async {
+        'every close() reports it', () async {
       final client = FakeGenAiClient()
         ..shutdownError = StateError('shutdown failed');
       var onCloseCalls = 0;
@@ -322,8 +321,10 @@ void main() {
       );
       expect(onCloseCalls, 1);
       expect(listenerCalls, 1, reason: 'core evicts on the listener');
-      await model.close();
+      // A later close() is the same close, error included; nothing runs again.
+      await expectLater(model.close(), throwsStateError);
       expect(listenerCalls, 1);
+      expect(onCloseCalls, 1);
       expect(client.shutdownCalls, 1);
     });
 

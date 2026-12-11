@@ -23,7 +23,6 @@ import 'package:path_provider_platform_interface/path_provider_platform_interfac
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
-import 'package:flutter_edge_ai/src/lifecycle/close_notifier.dart';
 import 'package:flutter_edge_ai/src/registry/engine_registry.dart';
 import 'package:flutter_edge_ai/src/registry/inference_engine_provider.dart';
 import 'package:flutter_edge_ai/src/registry/runtime_config.dart';
@@ -644,13 +643,13 @@ class _GatedEngine implements InferenceEngineProvider {
   }
 }
 
-class _FakeInferenceModel with CloseNotifier implements InferenceModel {
+final class _FakeInferenceModel extends InferenceModel {
   _FakeInferenceModel(this.config);
   final RuntimeConfig config;
 
   /// Set the moment close() is entered, before the asynchronous gap — so a
   /// test can tell "this model is on its way out" from "this model is gone".
-  bool isClosed = false;
+  bool closeStarted = false;
 
   /// Fires the close listeners only AFTER an asynchronous gap, which is what
   /// every real model does — MobileInferenceModel awaits `_session.close()`
@@ -669,13 +668,12 @@ class _FakeInferenceModel with CloseNotifier implements InferenceModel {
 
   /// Every caller gets the one teardown, as the real models' `close()` does.
   @override
-  Future<void> close() => _closing ??= _close();
+  Future<void> closeModel() => _closing ??= _close();
 
   Future<void> _close() async {
-    isClosed = true;
+    closeStarted = true;
     await Future<void>.delayed(Duration.zero);
     await closeGate?.future;
-    fireCloseListeners();
   }
 
   // The shell only calls close() and addCloseListener() on the model it

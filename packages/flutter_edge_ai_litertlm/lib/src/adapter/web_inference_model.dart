@@ -68,7 +68,7 @@ abstract interface class WebLlmEngine {
 /// - For models over 2 GiB use `WebStorageMode.streaming`: a `cacheApi`
 ///   install reads the file whole into one `ArrayBuffer`, which browsers cap
 ///   near 2 GiB; the engine then reads the model as a stream from OPFS.
-class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
+base class LiteRtLmWebInferenceModel extends InferenceModel {
   LiteRtLmWebInferenceModel({
     required this.createEngine,
     required this.maxTokens,
@@ -108,10 +108,6 @@ class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
   WebLlmEngine? _engine;
   LiteRtLmWebSession? _session;
   Completer<InferenceModelSession>? _createCompleter;
-  bool _isClosed = false;
-
-  @override
-  bool get isClosed => _isClosed;
 
   @override
   StructuredOutputSupport get engineStructuredOutputSupport =>
@@ -312,7 +308,7 @@ class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
     int? maxOutputTokens,
     ToolChoice toolChoice = ToolChoice.auto,
   }) async {
-    if (_isClosed) {
+    if (isClosing) {
       throw StateError(
         'Model is closed. Create a new instance to use it again',
       );
@@ -350,10 +346,14 @@ class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
     try {
       // The previous singleton session is closed before the next one is
       // built: its conversation goes, and the new one starts empty.
-      await _session?.close();
+      // Listed in [session] until its close has ended (its close hook clears
+      // it, also when the close fails), so the model's close finds it. One
+      // already closed is not closed again.
+      final previous = _session;
+      if (previous != null && !previous.isClosed) await previous.close();
       // The model may have closed meanwhile, and its teardown nulls the
       // engine: refuse as the other paths do, before touching it.
-      if (_isClosed) {
+      if (isClosing) {
         throw StateError('Model was closed while creating a session');
       }
       await _ensureEngine();
@@ -367,7 +367,7 @@ class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
       );
       // Closed while the engine or the conversation was being created: the
       // model has closed (or is closing) its engine.
-      if (_isClosed) {
+      if (isClosing) {
         await conversation.close();
         throw StateError('Model was closed while creating a session');
       }
@@ -426,7 +426,7 @@ class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
       :toolChoice,
     ) = request;
     final sessionTools = _toolChoiceTools(toolChoice, tools);
-    if (_isClosed) {
+    if (isClosing) {
       throw StateError(
         'Model is closed. Create a new instance to use it again',
       );
@@ -477,7 +477,7 @@ class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
     }
     // Closed while the engine or the conversation was being created: the
     // model has closed (or is closing) its engine.
-    if (_isClosed) {
+    if (isClosing) {
       await conversation.close();
       throw StateError('Model was closed while opening a session');
     }
@@ -575,26 +575,11 @@ class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
     );
   }
 
-  /// The teardown in progress, shared by every caller of [close]: a second
-  /// call waits for it instead of returning at once, so core can tell when
-  /// the model is really gone before it builds the next one.
-  Future<void>? _closeFuture;
-
+  /// Deletes the web engine. Core has closed every session of this model
+  /// first; an engine still loading is closed once it has loaded: nobody
+  /// else would close it.
   @override
-  Future<void> close() {
-    final teardown = _closeFuture;
-    if (teardown != null) return teardown;
-    final settled = Completer<void>();
-    _closeFuture = settled.future;
-    // The first caller gets the teardown's own outcome; every later caller
-    // gets `settled`, which completes normally once the teardown has ended.
-    return _close().whenComplete(settled.complete);
-  }
-
-  Future<void> _close() async {
-    _isClosed = true;
-    // An engine still loading is closed with the rest, once it has loaded:
-    // nobody else would close it.
+  Future<void> closeModel() async {
     if (_engineCompleter case final loading? when !loading.isCompleted) {
       try {
         await loading.future;
@@ -602,25 +587,18 @@ class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
         // A failed load left no engine to close.
       }
     }
+    _openSessions.clear();
     try {
-      await _session?.close();
-      for (final s in _openSessions.toList()) {
-        await s.close();
-      }
-      _openSessions.clear();
+      await _engine?.close();
+    } catch (e) {
+      // Release builds see it: the engine's memory may stay in the page.
+      // ignore: avoid_print
+      print(
+        '[flutter_edge_ai_litertlm] WARNING: closing the web engine failed: $e',
+      );
     } finally {
-      try {
-        await _engine?.close();
-      } catch (e) {
-        // Release builds see it: the engine's memory may stay in the page.
-        // ignore: avoid_print
-        print(
-          '[flutter_edge_ai_litertlm] WARNING: closing the web engine failed: $e',
-        );
-      }
       _engine = null;
       onClose();
-      fireCloseListeners();
     }
   }
 }
@@ -628,7 +606,7 @@ class LiteRtLmWebInferenceModel extends InferenceModel with CloseNotifier {
 /// A session over one [lm.Conversation]: core's staging of query chunks, the
 /// raw reply JSON native tool models leave for core's parser, the model-wide
 /// generation lock and the turn's end. Mirrors `FfiInferenceModelSession`.
-class LiteRtLmWebSession extends InferenceModelSession
+base class LiteRtLmWebSession extends InferenceModelSession
     with RawSdkResponseSession {
   LiteRtLmWebSession({
     required this.conversation,
@@ -677,7 +655,6 @@ class LiteRtLmWebSession extends InferenceModelSession
   bool _stopAsked = false;
 
   final StringBuffer _queryBuffer = StringBuffer();
-  bool _isClosed = false;
   bool _isCancelled = false;
 
   /// Whether LiteRT-LM runs this model's tool calling natively (Gemma 4, and
@@ -703,7 +680,7 @@ class LiteRtLmWebSession extends InferenceModelSession
   String? get lastRawResponse => _lastRawResponse;
 
   void _assertNotClosed() {
-    if (_isClosed) throw StateError('Session is closed');
+    if (isClosing) throw StateError('Session is closed');
   }
 
   /// Whether [message] goes to the runtime as a tool result: a tool
@@ -959,7 +936,7 @@ class LiteRtLmWebSession extends InferenceModelSession
     return reportedEngineTurn(
       getResponseAsync(),
       stopped: () => _stopAsked,
-      closed: () => _isClosed,
+      closed: () => isClosing,
       isCloseError: (error) => error is LiteRtLmSessionClosedError,
       // As natively: a turn the runtime refused for a full context window
       // ends at the context limit.
@@ -988,16 +965,10 @@ class LiteRtLmWebSession extends InferenceModelSession
 
   /// Stops any generation in flight and waits for the runtime to have ended
   /// it (at most 30 s), so the owning model deletes its engine only after
-  /// nothing is suspended inside the page's WebAssembly module any more. A
-  /// second call returns the first one's future: it completes when the
-  /// conversation has really closed.
+  /// nothing is suspended inside the page's WebAssembly module any more.
+  /// Core calls it once, from [close].
   @override
-  Future<void> close() => _closing ??= _close();
-
-  Future<void>? _closing;
-
-  Future<void> _close() async {
-    _isClosed = true;
+  Future<void> closeSession() async {
     _isCancelled = true;
     try {
       // Waits for the runtime to have ended the turn and freed the

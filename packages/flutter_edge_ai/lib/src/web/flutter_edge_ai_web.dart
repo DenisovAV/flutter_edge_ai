@@ -11,6 +11,8 @@ import 'package:flutter_edge_ai/src/decision_model/decision_model.dart'
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_edge_ai/src/lifecycle/inference_model_cache.dart';
 import 'package:flutter_edge_ai/src/lifecycle/slot_model_cache.dart';
+import 'package:flutter_edge_ai/src/lifecycle/core_closer.dart'
+    show closeUntimedOf, isRetiredOf;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
@@ -77,7 +79,8 @@ class FlutterEdgeAiWeb extends FlutterEdgeAiPlugin {
   /// mobile and desktop shells. Web has no TTS.
   final SlotModelCache<SpeechRecognizer, SttCacheKey> _sttCache =
       SlotModelCache(
-        close: (recognizer) => recognizer.close(),
+        close: closeUntimedOf,
+        isRetired: isRetiredOf,
         addCloseListener: (recognizer, listener) =>
             recognizer.addCloseListener(listener),
       );

@@ -51,6 +51,80 @@ lease.release();
   without an id (`uninstallDecisionModel()`, `uninstallEmbedder()`, …)
   is refused before it closes anything. Close the model first.
 
+## flutter_edge_ai (next minor): core owns close, for engines and fakes
+
+Every object an engine builds — an `InferenceModel`, an `InferenceModelSession`,
+a `SpeechRecognizer`, a `SpeechSynthesizer`, an `EmbeddingModel` — closes the
+way `DecisionModel` and `ImageGenerator` do: core owns `close()`, `isClosed`
+and `addCloseListener` (`@nonVirtual`), the engine implements one teardown.
+
+- **`InferenceModel`, `InferenceModelSession`, `SpeechRecognizer` and
+  `SpeechSynthesizer` are `abstract base class`.** Extend them (from a `base`,
+  `final` or `sealed` class); `implements` no longer compiles. A mock of them
+  does not compile either: write a fake that extends them.
+- **Implement `@protected Future<void> closeModel()`** (a session:
+  `closeSession()`) instead of `close()`. Core calls it once. Drop
+  `with CloseNotifier` (deprecated, removed in 3.0.0), `fireCloseListeners()`,
+  your `isClosed` and `addCloseListener` overrides, and any "close once" or
+  shared-teardown future of your own. Do not override `close`, `isClosed` or
+  `addCloseListener`: they are `@nonVirtual`, and an override would bypass
+  core's close.
+- **`RawSdkResponseSession` is a `base mixin`**: a session that mixes it in
+  is itself `base`, `final` or `sealed`.
+- **Core closes the children first.** An inference model's deciders and open
+  sessions (the deprecated singleton `session` included) are closed and
+  awaited before its `closeModel`; do not close them again there. Core
+  tracks every session `openSession` handed out, so one your
+  `engineSessions` does not list is closed too; the `createSession` one is
+  closed through your `session` getter.
+- **`isClosing`** (`@protected`) is true from the moment core's close starts:
+  refuse new work on it, not on a flag your `closeModel` sets. The deprecated
+  `createSession` lane is yours, not core's: check `isClosing` again after
+  each await in it, and close what it made when the close has started. Keep
+  the previous session in `session` until its close has ended, so the
+  model's close finds it; a failed close of it fails that `createSession`
+  once.
+- **`isClosed` means the close has ended**, not that it started.
+- **A close from your own code.** Inside a call core makes, a `close()` of
+  that object, or of the model it belongs to, starts or joins the close and
+  returns at once; a close of any other object (a sibling session, a
+  session from `closeModel`) is awaited as usual. Those calls are:
+  `openEngineSession`, `closeModel`/`closeSession`, the scorer calls inside
+  `createDecider`, and a session's `startTurn`, `getResponseAsync`,
+  `addQueryChunk`, `stopGeneration`, `sizeInTokens` and `validateMessage`
+  when a chat or a structured session calls them. Anywhere else (a stream
+  the app listens to directly, `createSession`, `transcribe`, a worker-exit
+  handler) do not await it: `unawaited(close().catchError(...))`, since a
+  close that waits for your own callback would wait for itself. Such a
+  close still has core's 60 s bound: a teardown that runs longer prints
+  core's warning, and the `TimeoutException` reaches your `catchError`.
+- **Listeners run when the close ends, even when your teardown throws.** Its
+  error reaches every caller of `close()`; a second `close()` does not run the
+  teardown again (no retry). A teardown step that times out while the native
+  side may still end is retried inside your hook until the resource is freed:
+  core's 60 s bound gives the app a `TimeoutException` meanwhile, and the
+  model stays closing, its files leased, until your hook ends.
+- **An app's `EmbeddingModel` fake** implements `closeModel()` (an empty body
+  is fine) instead of `close`, `isClosed` and `addCloseListener`.
+- **Releases:** the engine packages released with this core require it. An
+  app gets a working set with `flutter pub upgrade`; one that keeps an older
+  engine release (pinned exactly, or with only `flutter_edge_ai` upgraded)
+  does not compile against this core.
+- **What an app sees change:**
+  - `isClosed` of an inference model and of an embedding model is true once
+    the close has ended, no longer from its start (on a session, a speech
+    model, a decision model and an image generator it is new).
+  - `close()` waits at most 60 s: then it throws `TimeoutException` while
+    the close keeps running, and the model stays held until it ends. So does
+    a `createSession` that waits for the previous session's slow close.
+  - After a failed close, every later `close()` throws the same error; it
+    does not run the teardown again.
+  - An error closing one of a model's sessions is printed in release builds,
+    not thrown from the model's `close()` (ONNX threw it).
+  - Built-in AI: closing the model closes each of its sessions first.
+  - llama: `openSession` on a model that closed itself says the model is
+    closed; the cause stays on `createSession` and on its other sessions.
+
 ## flutter_edge_ai (next minor): image generation
 
 An image generator (files an engine package's `ImageGeneratorProvider`

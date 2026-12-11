@@ -15,7 +15,6 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
-import 'package:flutter_edge_ai/src/lifecycle/close_notifier.dart';
 import 'package:flutter_edge_ai/src/model_management/managers/web_model_manager.dart';
 import 'package:flutter_edge_ai/src/registry/engine_registry.dart';
 import 'package:flutter_edge_ai/src/registry/runtime_config.dart';
@@ -127,17 +126,13 @@ class _RecordingEngine implements InferenceEngineProvider {
   }
 }
 
-class _FakeModel with CloseNotifier implements InferenceModel {
+final class _FakeModel extends InferenceModel {
   bool _closed = false;
 
   @override
-  bool get isClosed => _closed;
-
-  @override
-  Future<void> close() async {
+  Future<void> closeModel() async {
     if (_closed) return;
     _closed = true;
-    fireCloseListeners();
   }
 
   // The shell only calls close(), isClosed and addCloseListener() on the model

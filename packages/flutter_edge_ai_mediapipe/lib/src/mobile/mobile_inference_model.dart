@@ -17,7 +17,7 @@ import 'package:flutter_edge_ai/engine.dart';
 import '../mediapipe_sampling.dart';
 import 'mobile_inference_session.dart';
 
-class MobileInferenceModel extends InferenceModel with CloseNotifier {
+base class MobileInferenceModel extends InferenceModel {
   MobileInferenceModel({
     required this.maxTokens,
     required this.onClose,
@@ -143,10 +143,9 @@ class MobileInferenceModel extends InferenceModel with CloseNotifier {
   /// [openSession] on the MediaPipe `.task` path throws UnsupportedError.
   final int? maxConcurrentSessions;
 
-  bool _isClosed = false;
+  /// Whether core's close has started: no new work from then on.
+  bool get _isClosed => isClosing;
 
-  @override
-  bool get isClosed => _isClosed;
   MobileInferenceModelSession? _session;
   Completer<InferenceModelSession>? _createCompleter;
 
@@ -268,6 +267,15 @@ class MobileInferenceModel extends InferenceModel with CloseNotifier {
         enableThinking: enableThinking,
       );
       await createNative();
+      // The model's close may have started while the platform created the
+      // session: it is closed here rather than handed out over a model
+      // that is going away.
+      if (_isClosed) {
+        await platformService.closeSession();
+        throw StateError(
+          'Model is closed. Create a new instance to use it again',
+        );
+      }
 
       late final MobileInferenceModelSession session;
       session = MobileInferenceModelSession(
@@ -427,41 +435,26 @@ class MobileInferenceModel extends InferenceModel with CloseNotifier {
     return session;
   }
 
-  /// The teardown in progress, shared by every caller of [close]: a second
-  /// call waits for it instead of returning at once, so core can tell when
-  /// the model is really gone before it builds the next one.
-  Future<void>? _closeFuture;
-
+  /// Frees the native model. Core has closed this model's sessions first,
+  /// and a `createSession` still creating one natively ends first: it then
+  /// closes that session, before the model goes.
   @override
-  Future<void> close() {
-    final teardown = _closeFuture;
-    if (teardown != null) return teardown;
-    final settled = Completer<void>();
-    _closeFuture = settled.future;
-    // The first caller gets the teardown's own outcome; every later caller
-    // gets `settled`, which completes normally once the teardown has ended.
-    return _close().whenComplete(settled.complete);
-  }
-
-  Future<void> _close() async {
-    _isClosed = true;
+  @protected
+  Future<void> closeModel() async {
     try {
-      await _session?.close();
-      // Copy because close() mutates _openSessions via the onClose callback.
-      for (final s in _openSessions.toList()) {
-        await s.close();
+      if (_createCompleter case final creating?) {
+        try {
+          await creating.future;
+        } catch (_) {
+          // Its caller gets the error; the model goes either way.
+        }
       }
-      _openSessions.clear();
+      // Before the listeners, not after: core builds the next model once
+      // they fire, and the native side holds one model, so a close that
+      // lands after that build would take the new model down with it.
+      await platformService.closeModel();
     } finally {
-      try {
-        // Before the listeners, not after: core builds the next model once
-        // they fire, and the native side holds one model, so a close that
-        // lands after that build would take the new model down with it.
-        await platformService.closeModel();
-      } finally {
-        onClose();
-        fireCloseListeners();
-      }
+      onClose();
     }
   }
 }

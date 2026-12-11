@@ -4,7 +4,8 @@ import 'package:flutter_edge_ai/src/domain/platform_types.dart'
     show PreferredBackend;
 import 'package:flutter_edge_ai/src/model_management/cancel_token.dart'
     show CancelToken;
-import 'package:meta/meta.dart' show experimental, nonVirtual;
+import 'package:flutter_edge_ai/src/lifecycle/core_closer.dart' show CoreCloser;
+import 'package:meta/meta.dart' show experimental, nonVirtual, protected;
 
 import '../decision/decider.dart' show Decider;
 import '../decision/decider_method.dart';
@@ -19,9 +20,9 @@ import 'task_type.dart';
 ///
 /// Core builds every model an app receives: it hosts the engine's pass, checks
 /// each request before it is sent, and owns the close. Extend this class only
-/// for test fakes — `final class FakeEmbedder extends EmbeddingModel` (add
-/// `with CloseNotifier` from `engine.dart` for close listeners) implementing
-/// [dimension], [isClosed], [embed], [addCloseListener] and [close].
+/// for test fakes — `final class FakeEmbedder extends EmbeddingModel`
+/// implementing [dimension], [embed] and [closeModel] (core owns [close],
+/// [isClosed] and [addCloseListener]).
 ///
 /// `base`: outside core it can be extended (by a `base`, `final` or `sealed`
 /// class) but not implemented, so `implements EmbeddingModel` — and therefore
@@ -29,6 +30,16 @@ import 'task_type.dart';
 /// later release then reaches every fake through its superclass instead of
 /// breaking it.
 abstract base class EmbeddingModel {
+  EmbeddingModel() {
+    CoreCloser.attach(this, _closer);
+  }
+
+  /// This model's close (core's, shared by every role).
+  late final CoreCloser _closer = CoreCloser(
+    label: () => 'The embedding model ($runtimeType)',
+    engineClose: closeModel,
+  );
+
   /// Length of every vector this model returns. Known when the model is
   /// returned: every engine loads eagerly.
   int get dimension;
@@ -59,10 +70,16 @@ abstract base class EmbeddingModel {
   /// null as unknown, never as CPU.
   PreferredBackend? get activeBackend => null;
 
-  /// Whether [close] has been called, or the model can no longer be used
-  /// because its worker exited. Abstract since 2.3.0 (2.2 defaulted it to
-  /// false).
-  bool get isClosed;
+  /// Whether its close has ended: [close], or the one core runs when the
+  /// model's worker exited.
+  @nonVirtual
+  bool get isClosed => _closer.isClosed;
+
+  /// Whether this object's close has started (or ended): for the engine,
+  /// which refuses new work from then on.
+  @protected
+  @nonVirtual
+  bool get isClosing => _closer.isRetired;
 
   /// The vector for [input].
   ///
@@ -103,15 +120,27 @@ abstract base class EmbeddingModel {
     return out;
   }
 
-  /// Register a callback fired once when this model is closed — by [close],
-  /// or because its worker exited. Core's embedder cache evicts through it.
-  void addCloseListener(void Function() listener);
+  /// [listener] runs once, when the model's close has ended — by [close],
+  /// or because its worker exited — even when [closeModel] failed; at once
+  /// when it has. Core's embedder cache evicts through it.
+  @nonVirtual
+  void addCloseListener(void Function() listener) =>
+      _closer.addCloseListener(listener);
 
-  /// Closes the model. Idempotent. Requests not yet started fail with
-  /// `EmbedderClosedException`; the one in flight finishes; then the engine is
-  /// released. Waits as long as that takes — nothing is ever killed, since a
-  /// killed worker never frees its native model.
-  Future<void> close();
+  /// Closes the model: [closeModel] once, then the close listeners, even
+  /// when [closeModel] throws. Idempotent. The models core returns fail
+  /// requests not yet started with `EmbedderClosedException` and let the
+  /// one in flight finish before the engine is released. A close that has
+  /// not ended after 60 seconds fails the call with [TimeoutException],
+  /// said in release builds; the close keeps running (nothing is killed: a
+  /// killed worker never frees its native model).
+  @nonVirtual
+  Future<void> close() => _closer.close();
+
+  /// Frees the model. Core's own models implement it; a fake an app writes
+  /// implements it too (an empty body is fine). Called once, from [close].
+  @protected
+  Future<void> closeModel();
 
   /// A decider that picks one of [options] for an input, or abstains.
   ///

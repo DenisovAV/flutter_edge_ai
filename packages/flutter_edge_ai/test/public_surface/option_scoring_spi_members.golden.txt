@@ -4,7 +4,7 @@
 # then one line per public member it declares, sorted by kind and name.
 # InferenceModel is filtered to openOptionScorer and readDecisionSection only.
 
-abstract class InferenceModel
+abstract base class InferenceModel
   method Future<OptionScorer> openOptionScorer() @protected @experimental
   method Future<String?> readDecisionSection() @protected @experimental
 

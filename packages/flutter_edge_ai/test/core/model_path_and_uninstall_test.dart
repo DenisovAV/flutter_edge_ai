@@ -33,7 +33,6 @@ import 'package:shared_preferences_platform_interface/types.dart';
 
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/infrastructure/platform_file_system_service.dart';
-import 'package:flutter_edge_ai/src/lifecycle/close_notifier.dart';
 import 'package:flutter_edge_ai/src/registry/engine_registry.dart';
 import 'package:flutter_edge_ai/src/registry/runtime_config.dart';
 import 'package:flutter_edge_ai/src/registry/stt_registry.dart';
@@ -1882,21 +1881,17 @@ final class _Engine implements InferenceEngineProvider {
   ) async => _Model(onClose);
 }
 
-final class _Model with CloseNotifier implements InferenceModel {
+final class _Model extends InferenceModel {
   _Model([this.onClose]);
 
   final FutureOr<void> Function()? onClose;
   bool _closed = false;
 
   @override
-  bool get isClosed => _closed;
-
-  @override
-  Future<void> close() async {
+  Future<void> closeModel() async {
     if (_closed) return;
     _closed = true;
     await onClose?.call();
-    fireCloseListeners();
   }
 
   // The shell only closes and listens to the model it caches.
@@ -2014,7 +2009,7 @@ class _Stt implements SttBackendProvider {
   ) async => _Recognizer();
 }
 
-class _Recognizer extends SpeechRecognizer with CloseNotifier {
+final class _Recognizer extends SpeechRecognizer {
   int closeCalls = 0;
 
   @override
@@ -2025,9 +2020,8 @@ class _Recognizer extends SpeechRecognizer with CloseNotifier {
       '';
 
   @override
-  Future<void> close() async {
+  Future<void> closeModel() async {
     closeCalls++;
-    fireCloseListeners();
   }
 }
 

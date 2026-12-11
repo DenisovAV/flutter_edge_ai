@@ -37,7 +37,7 @@ Future<String?> stagedModelPath(String filename) async {
 /// A [SpeechRecognizer] that ignores the PCM and returns a fixed transcript, so
 /// voice ITs exercise the LLM/tools/TTS path deterministically (real STT is
 /// covered by voice_loop_test.dart / stt_moonshine_test.dart).
-class FixedTranscriptRecognizer implements SpeechRecognizer {
+final class FixedTranscriptRecognizer extends SpeechRecognizer {
   @override
   StreamingSttInfo? get streaming => null;
 
@@ -64,8 +64,5 @@ class FixedTranscriptRecognizer implements SpeechRecognizer {
       transcript;
 
   @override
-  void addCloseListener(void Function() listener) {}
-
-  @override
-  Future<void> close() async {}
+  Future<void> closeModel() async {}
 }

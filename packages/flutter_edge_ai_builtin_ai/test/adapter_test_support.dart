@@ -183,3 +183,15 @@ class PendingStructuredHost extends FakeLocalAiHost {
   /// How many stops reached the host.
   int get stops => calls.where((call) => call == 'stopGeneration').length;
 }
+
+/// A host whose session close waits for [closeGate] when it is set, as an OS
+/// close that takes its time.
+class SlowCloseHost extends FakeLocalAiHost {
+  Completer<void>? closeGate;
+
+  @override
+  Future<void> closeSession(int sessionId) async {
+    await closeGate?.future;
+    return super.closeSession(sessionId);
+  }
+}

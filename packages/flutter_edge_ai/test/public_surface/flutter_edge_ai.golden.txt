@@ -113,8 +113,8 @@ InferenceDeciderCalibration class final experimental
 InferenceEngineProvider class abstract
 InferenceInstallation class
 InferenceInstallationBuilder class
-InferenceModel class abstract
-InferenceModelSession class abstract
+InferenceModel class abstract base
+InferenceModelSession class abstract base
 InferenceModelSpec class
 InferenceVariant class abstract base
 InstallationInfo class final
@@ -165,7 +165,7 @@ PreferredBackend enum
 ProcessedImage class
 RankedOption class final experimental
 RateLimitedError class final
-RawSdkResponseSession mixin
+RawSdkResponseSession mixin base
 ResolvedHfFile class
 ResolvedHfModel class
 ResolvedSampling class final
@@ -179,9 +179,9 @@ ServerError class final
 SessionMetrics class
 SkillExecutorProvider class abstract
 SpeechChunk class final
-SpeechRecognizer class abstract
+SpeechRecognizer class abstract base
 SpeechStreamOverrunException class final
-SpeechSynthesizer class abstract
+SpeechSynthesizer class abstract base
 SpeechTextStream class abstract interface
 StorageStats class
 StreamingKind enum

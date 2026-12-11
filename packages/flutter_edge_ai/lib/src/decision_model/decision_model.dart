@@ -6,8 +6,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show VoidCallback;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart' show warnInRelease;
-import 'package:flutter_edge_ai/src/lifecycle/model_close_gate.dart'
-    show ModelCloseGate;
+import 'package:flutter_edge_ai/src/lifecycle/core_closer.dart' show CoreCloser;
 import 'package:flutter_edge_ai/src/decision/decider.dart';
 import 'package:flutter_edge_ai/src/decision/decider_exceptions.dart';
 import 'package:flutter_edge_ai/src/decision/decider_option.dart';
@@ -19,8 +18,7 @@ import 'package:flutter_edge_ai/src/model_management/cancel_token.dart'
     show CancelToken;
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
     show DecisionModelSpec;
-import 'package:meta/meta.dart'
-    show experimental, nonVirtual, protected, visibleForTesting;
+import 'package:meta/meta.dart' show experimental, nonVirtual, protected;
 
 /// How a decision model's probabilities are calibrated: an engine's own
 /// subtype (its temperature, threshold, …), or [DecisionCalibration.fromModel]
@@ -90,7 +88,15 @@ abstract interface class DecisionSession {
 /// created.
 @experimental
 abstract base class DecisionModel {
-  DecisionModel();
+  DecisionModel() {
+    CoreCloser.attach(this, _closer);
+  }
+
+  /// This model's close (core's, shared by every role).
+  late final _closer = CoreCloser(
+    label: () => 'The decision model ${spec.name}',
+    engineClose: closeModel,
+  );
 
   /// The model's spec.
   DecisionModelSpec get spec;
@@ -101,59 +107,33 @@ abstract base class DecisionModel {
   /// Where it runs.
   PreferredBackend get activeBackend;
 
+  /// Whether this object's close has started (or ended): for the engine,
+  /// which refuses new work from then on.
+  @protected
+  @nonVirtual
+  bool get isClosing => _closer.isRetired;
+
   /// Whether [close] has ended.
   @nonVirtual
-  bool get isClosed => _closed;
+  bool get isClosed => _closer.isClosed;
 
   /// [listener] runs once when the model has closed; at once when it has.
   @nonVirtual
-  void addCloseListener(VoidCallback listener) {
-    if (_closed) {
-      listener();
-    } else {
-      _listeners.add(listener);
-    }
-  }
+  void addCloseListener(VoidCallback listener) =>
+      _closer.addCloseListener(listener);
 
   /// Closes the model: its deciders first (a `choose` still running fails
   /// with `DeciderCancelledException`), each session's close awaited, then
-  /// the engine's [closeModel]; then the close listeners run. Idempotent: a
-  /// second call returns the first one's future. An engine that has to stop
-  /// on its own calls this too.
+  /// the engine's [closeModel]; then the close listeners run, even when
+  /// [closeModel] throws. Idempotent: a second call returns the first
+  /// one's future. An engine that has to stop on its own calls this too.
   ///
   /// A close that has not ended after 60 seconds (a
   /// session that will not close, or a `createDecider` whose session never
   /// opens) fails the call with [TimeoutException] and says so in release
   /// builds; the close keeps running and ends when they do.
   @nonVirtual
-  Future<void> close() {
-    // From the engine's own code (any of its callbacks, which core runs in
-    // this model's zone): the close starts or goes on, and is not awaited,
-    // which could wait on the very callback that asked.
-    if (_inEngine) {
-      _startClose();
-      return Future<void>.value();
-    }
-    final closing = _startClose();
-    final limit = debugDecisionCloseLimit ?? ModelCloseGate.defaultLimit;
-    return closing.timeout(
-      limit,
-      onTimeout: () {
-        // `print`: release builds are where a model left resident is debugged.
-        // ignore: avoid_print
-        print(
-          '[flutter_edge_ai] WARNING: the decision model ${spec.name} has not '
-          'finished closing after ${limit.inSeconds} s (a session that does '
-          'not close, or one still opening); its close keeps running.',
-        );
-        throw TimeoutException(
-          'The decision model ${spec.name} has not finished closing; its '
-          'close keeps running.',
-          limit,
-        );
-      },
-    );
-  }
+  Future<void> close() => _closer.close();
 
   /// The engine's session for [request]; core checks [request] against
   /// [description] first and builds the [Decider] around the session.
@@ -164,68 +144,6 @@ abstract base class DecisionModel {
   /// every session of it has closed.
   @protected
   Future<void> closeModel();
-
-  final _deciders = <_SessionDecider>{};
-  final _opening = <Future<void>>{};
-  final _listeners = <VoidCallback>[];
-  Future<void>? _closeFuture;
-  var _closed = false;
-
-  /// Set when [close] starts: no decider is created from then on.
-  var _closing = false;
-
-  /// The close, started here or already running. Set before it starts:
-  /// what it runs synchronously may call close again, which then joins it.
-  Future<void> _startClose() {
-    if (_closeFuture case final closing?) return closing;
-    final done = Completer<void>();
-    _closeFuture = done.future;
-    done.complete(_closeAll());
-    return done.future;
-  }
-
-  /// Whether this runs inside one of this model's engine callbacks.
-  bool get _inEngine => identical(Zone.current[_engineKey], this);
-
-  /// Runs an engine callback in this model's zone: a close it asks for is
-  /// joined, never awaited (one rule for every callback).
-  T _engine<T>(T Function() callback) =>
-      runZoned(callback, zoneValues: {_engineKey: this});
-
-  Future<void> _closeAll() async {
-    _closing = true;
-    try {
-      // Until none is left: a createDecider that had passed its checks may
-      // still add one while an earlier session closes.
-      while (_deciders.isNotEmpty || _opening.isNotEmpty) {
-        if (_deciders.isEmpty) {
-          // A createDecider still opening its session: it closes the session
-          // itself on seeing the close, or adds its decider; then again.
-          await Future.wait([..._opening]);
-          continue;
-        }
-        // Its close, or the one already running (an app's decider.close):
-        // it stays registered until that ends, so it is always awaited.
-        try {
-          await _deciders.first._closeSession();
-        } catch (e) {
-          warnInRelease('A decision session of ${spec.name} did not close: $e');
-        }
-      }
-      await _engine(closeModel);
-    } finally {
-      _closed = true;
-      final listeners = [..._listeners];
-      _listeners.clear();
-      for (final listener in listeners) {
-        try {
-          listener();
-        } catch (e) {
-          warnInRelease('A close listener of ${spec.name} failed: $e');
-        }
-      }
-    }
-  }
 
   /// The engine error that made core close it, if one did: a decider whose
   /// own request then fails reports that, not a cancel.
@@ -250,7 +168,7 @@ abstract base class DecisionModel {
     String? instructions,
     CancelToken? cancelToken,
   }) async {
-    if (isClosed || _closing) {
+    if (_closer.isRetired) {
       throw StateError('The decision model ${spec.name} is closed.');
     }
     if (question.trim().isEmpty) {
@@ -294,63 +212,65 @@ abstract base class DecisionModel {
     throwIfDeciderCancelled(cancelToken);
     // One copy, for the session and the decider: the caller's list may change.
     final copy = List<DeciderOption>.unmodifiable(options);
-    // Tracked until this session is a decider or closed: a close that
-    // starts meanwhile waits for it, so no session outlives closeModel.
-    final opening = Completer<void>();
-    _opening.add(opening.future);
-    void opened() {
-      if (_opening.remove(opening.future)) opening.complete();
-    }
-
-    final DecisionSession session;
-    try {
-      session = await _engine(
-        () => openSession(
-          DecisionSessionRequest._(
-            question: question,
-            options: copy,
-            questionType: questionType,
-            calibration: calibration,
-            instructions: instructions,
-            cancelToken: cancelToken,
+    // The open, and what it does with the session, is one open of the
+    // model's close: a close that starts meanwhile waits for it, so no
+    // session outlives closeModel. An engine failure is answered after it,
+    // since retiring the model waits for every open still running.
+    final (decider, failure, failureStack) = await _closer.opening(() async {
+      final DecisionSession session;
+      try {
+        session = await _closer.runInEngine(
+          () => openSession(
+            DecisionSessionRequest._(
+              question: question,
+              options: copy,
+              questionType: questionType,
+              calibration: calibration,
+              instructions: instructions,
+              cancelToken: cancelToken,
+            ),
           ),
-        ),
-      );
-    } on DeciderException {
-      opened();
-      rethrow;
-    } on ArgumentError {
-      opened();
-      rethrow;
-    } catch (e, st) {
-      // Before the retire: its close waits for every open still running.
-      opened();
+        );
+      } on DeciderException {
+        rethrow;
+      } on ArgumentError {
+        rethrow;
+      } catch (e, st) {
+        return (null, e, st);
+      }
+      if ((cancelToken?.isCancelled ?? false) || _closer.isRetired) {
+        try {
+          await _closer.runInEngine(session.close);
+        } catch (e, st) {
+          warnInRelease(
+            'A decision session of ${spec.name} did not close: $e\n$st',
+          );
+        }
+        return (null, null, null);
+      }
+      final decider = _SessionDecider(this, session, copy, questionType);
+      // Closed with the model, first; it stays tracked until its own close
+      // has ended, so the model's close always awaits it.
+      decider._untrack = _closer.track(decider, decider._closeSession);
+      return (decider, null, null);
+    });
+    if (failure != null) {
       // A cancel the engine reported in its own words closes nothing.
       throwIfDeciderCancelled(cancelToken);
-      await _retireAfterFailure(this, e);
+      await _retireAfterFailure(this, failure);
       Error.throwWithStackTrace(
         DeciderEngineException(
           '${spec.name} could not open a decision session, and was closed: '
-          '$e',
-          cause: e,
+          '$failure',
+          cause: failure,
         ),
-        st,
+        failureStack!,
       );
     }
-    if ((cancelToken?.isCancelled ?? false) || isClosed || _closing) {
-      try {
-        await _engine(session.close);
-      } catch (e) {
-        warnInRelease('A decision session of ${spec.name} did not close: $e');
-      } finally {
-        opened();
-      }
+    if (decider == null) {
       throwIfDeciderCancelled(cancelToken);
       throw StateError('The decision model ${spec.name} is closed.');
     }
-    final decider = _SessionDecider(this, session, copy, questionType);
-    _deciders.add(decider);
-    opened();
     return decider;
   }
 }
@@ -378,7 +298,7 @@ final class _SessionDecider extends Decider {
   );
 
   @override
-  bool get isClosed => _closed || _model.isClosed;
+  bool get isClosed => _closed || _model._closer.isRetired;
 
   @override
   Future<DeciderAnswer> decide(DeciderRequest request) async {
@@ -389,7 +309,7 @@ final class _SessionDecider extends Decider {
     }
     final DeciderAnswer answer;
     try {
-      answer = await _model._engine(
+      answer = await _model._closer.runInEngine(
         () => _session.answer(request, cancelToken: request.cancelToken),
       );
     } on DeciderException {
@@ -413,7 +333,9 @@ final class _SessionDecider extends Decider {
           st,
         );
       }
-      if (_closed || _model.isClosed) throw const DeciderCancelledException();
+      if (_closed || _model._closer.isRetired) {
+        throw const DeciderCancelledException();
+      }
       // A failed engine is not served again: the model is closed through
       // its cache, and the next getActiveDecisionModel builds it anew.
       await _retireAfterFailure(_model, e);
@@ -435,6 +357,9 @@ final class _SessionDecider extends Decider {
 
   Future<void>? _sessionClose;
 
+  /// Lets go of it in its model's close (set when it is created).
+  void Function()? _untrack;
+
   /// Its session's close, started once (by the app or by the model's close)
   /// and shared. It stays registered with its model until the close ends,
   /// so a model's close always awaits it.
@@ -445,9 +370,9 @@ final class _SessionDecider extends Decider {
     _sessionClose = done.future;
     done.complete(() async {
       try {
-        await _model._engine(_session.close);
+        await _model._closer.runInEngine(_session.close);
       } finally {
-        _model._deciders.remove(this);
+        _untrack?.call();
       }
     }());
     return done.future;
@@ -460,26 +385,12 @@ final class _SessionDecider extends Decider {
 /// cache's close gate bounds its own waiters and stays held until this
 /// ends, so no build and no removal of the files runs while any of the
 /// model still does, however long that is.
-Future<void> closeDecisionModel(DecisionModel model) {
-  if (model._inEngine) {
-    model._startClose();
-    return Future<void>.value();
-  }
-  return model._startClose();
-}
-
-/// Marks the zone an engine callback of a decision model runs in with the
-/// model.
-final _engineKey = Object();
-
-/// A shorter limit for [DecisionModel.close], for tests.
-@visibleForTesting
-Duration? debugDecisionCloseLimit;
+Future<void> closeDecisionModel(DecisionModel model) =>
+    model._closer.closeUntimed();
 
 /// Whether core or the app has started closing [model]: its cache does not
 /// hand it out again.
-bool isDecisionModelRetired(DecisionModel model) =>
-    model.isClosed || model._closing;
+bool isDecisionModelRetired(DecisionModel model) => model._closer.isRetired;
 
 final _retirers = Expando<Future<void> Function()>('DecisionModelRetirer');
 

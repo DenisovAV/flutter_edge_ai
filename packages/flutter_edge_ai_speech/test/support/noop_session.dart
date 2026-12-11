@@ -23,7 +23,7 @@ final class NoopSession extends InferenceModelSession {
   SessionMetrics getSessionMetrics() => SessionMetrics();
 
   @override
-  Future<void> close() async {}
+  Future<void> closeSession() async {}
 }
 
 /// Hooks whose turns come from [turn]: each call of `responses` is one turn.

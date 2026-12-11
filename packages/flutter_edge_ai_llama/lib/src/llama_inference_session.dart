@@ -30,7 +30,7 @@ import 'structured_output_schema.dart';
 /// structured sessions: rolled back, an error on the text and the end
 /// [edge.TurnEnd.contextLimit], which tells core's chat to take the turn's
 /// messages back.
-class LlamaInferenceSession extends edge.InferenceModelSession {
+base class LlamaInferenceSession extends edge.InferenceModelSession {
   /// Creates a session; the model retains ownership of [engine].
   LlamaInferenceSession({
     required this.engine,
@@ -140,9 +140,7 @@ class LlamaInferenceSession extends edge.InferenceModelSession {
   final Set<String> _committedCallIds = {};
   Completer<void>? _done;
   Completer<void>? _abort;
-  Future<void>? _closing;
   bool _ownsEngine = false;
-  bool _closed = false;
   bool _stopped = false;
   bool _userStopped = false;
   int _callSequence = 0;
@@ -195,7 +193,7 @@ class LlamaInferenceSession extends edge.InferenceModelSession {
 
   void _ensureOpen() {
     _queue.ensureValid();
-    if (_closed) throw StateError('The session is closed.');
+    if (isClosing) throw StateError('The session is closed.');
   }
 
   Map<String, llama.LlamaToolCallContent> _unansweredCalls() {
@@ -446,7 +444,7 @@ class LlamaInferenceSession extends edge.InferenceModelSession {
     );
     controller = StreamController<edge.ModelResponse>(
       onListen: () {
-        if (_closed ||
+        if (isClosing ||
             _done != null ||
             (_pending.isEmpty &&
                 _history.lastOrNull?.role != llama.LlamaChatRole.tool &&
@@ -648,7 +646,7 @@ class LlamaInferenceSession extends edge.InferenceModelSession {
     var inputRefused = false;
     try {
       await _queue.run<void>(() async {
-        if (_stopped || _closed) return;
+        if (_stopped || isClosing) return;
         _ownsEngine = true;
         final override = loraPath != null && loraPath != defaultLoraPath;
         final adapter = override ? llama.ModelSource.path(loraPath!) : null;
@@ -689,7 +687,7 @@ class LlamaInferenceSession extends edge.InferenceModelSession {
             adapterApplied = true;
             await engine.setLoraSource(adapter);
           }
-          if (_stopped || _closed) return;
+          if (_stopped || isClosing) return;
           final retainedHistory = List<llama.LlamaChatMessage>.of(_history);
           // Sent explicitly with a format: core refuses thinking with one,
           // and llamadart's `create` defaults to thinking on.
@@ -712,7 +710,7 @@ class LlamaInferenceSession extends edge.InferenceModelSession {
             promptTokens =
                 rendered.tokenCount ??
                 await engine.getTokenCount(rendered.prompt);
-            if (_stopped || _closed) return;
+            if (_stopped || isClosing) return;
             if (tokenBuffer == null ||
                 contextSize - promptTokens >= math.max(1, tokenBuffer) ||
                 !_dropOldestTurn(retainedHistory)) {
@@ -735,7 +733,7 @@ class LlamaInferenceSession extends edge.InferenceModelSession {
           final lengthEnd = outputLimit != null && outputLimit! <= remaining
               ? edge.TurnEnd.outputLimit
               : edge.TurnEnd.contextLimit;
-          if (_stopped || _closed) return;
+          if (_stopped || isClosing) return;
           final stopwatch = Stopwatch()..start();
           double? firstTokenMs;
           final contentFilter = _LeadingThoughtFilter(
@@ -759,7 +757,7 @@ class LlamaInferenceSession extends edge.InferenceModelSession {
                 parallelToolCalls: true,
                 responseFormat: llamaFormat,
               )
-              .takeWhile((_) => !_stopped && !_closed)
+              .takeWhile((_) => !_stopped && !isClosing)
               .map((chunk) {
                 final delta = chunk.choices.firstOrNull?.delta;
                 final content = delta?.content;
@@ -790,7 +788,7 @@ class LlamaInferenceSession extends edge.InferenceModelSession {
             // ended, that error is the cancel's: the turn is cut, as natively.
             // llama.cpp's own exception still poisons the runtime.
             if (!structured ||
-                !(_stopped || _closed) ||
+                !(_stopped || isClosing) ||
                 error is llama.LlamaException &&
                     error.message.startsWith('llama.cpp raised an exception')) {
               rethrow;
@@ -798,10 +796,10 @@ class LlamaInferenceSession extends edge.InferenceModelSession {
             _warnOnce(
               'cut',
               'a structured GGUF generation ended with $error after a '
-                  '${_closed ? 'close' : 'stop'}; the turn was cut there.',
+                  '${isClosing ? 'close' : 'stop'}; the turn was cut there.',
             );
           }
-          if (_stopped || _closed || completion == null) {
+          if (_stopped || isClosing || completion == null) {
             // What streamed before the stop or close is the structured
             // reply core reports as incomplete, and records. Adapters are
             // restored first, so a restore that fails fails the turn before
@@ -902,7 +900,7 @@ class LlamaInferenceSession extends edge.InferenceModelSession {
             );
           }
           await restoreAdapters();
-          if (_stopped || _closed) return;
+          if (_stopped || isClosing) return;
           final assistant = llama.LlamaChatMessage.withContent(
             role: llama.LlamaChatRole.assistant,
             content: [
@@ -995,7 +993,7 @@ class LlamaInferenceSession extends edge.InferenceModelSession {
       _queue.ensureValid();
       // A structured turn cut by a close ends cleanly: core reports it as
       // incomplete, with what streamed.
-      if (_closed && !_userStopped && !structured) {
+      if (isClosing && !_userStopped && !structured) {
         throw StateError('The model/session closed during generation.');
       }
     } catch (error, stack) {
@@ -1035,7 +1033,7 @@ class LlamaInferenceSession extends edge.InferenceModelSession {
           reportedError
               ? (inputRefused ? edge.TurnEnd.contextLimit : edge.TurnEnd.closed)
               : reached ??
-                    (!_userStopped && _closed
+                    (!_userStopped && isClosing
                         ? edge.TurnEnd.closed
                         : edge.TurnEnd.stopped),
         );
@@ -1164,7 +1162,7 @@ class LlamaInferenceSession extends edge.InferenceModelSession {
   Future<void> stopGeneration() async {
     final done = _done;
     if (done == null) return;
-    if (!_closed) _userStopped = true;
+    if (!isClosing) _userStopped = true;
     _stopped = true;
     if (_abort != null && !_abort!.isCompleted) _abort!.complete();
     if (_ownsEngine) engine.cancelGeneration();
@@ -1175,13 +1173,7 @@ class LlamaInferenceSession extends edge.InferenceModelSession {
   edge.SessionMetrics getSessionMetrics() => _metrics;
 
   @override
-  Future<void> close() {
-    if (_closing != null) return _closing!;
-    _closed = true;
-    return _closing = _close();
-  }
-
-  Future<void> _close() async {
+  Future<void> closeSession() async {
     try {
       await stopGeneration();
       _commitAnsweredResults();

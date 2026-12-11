@@ -104,11 +104,15 @@ void main() {
       ),
       embedder: imageEmbedder,
     );
-    // The widening close marks the text model closed and posts the close to
-    // its worker in one synchronous step; the worker files it before it takes
+    // The widening close starts on the text model and posts the close to its
+    // worker while t1 still holds it; the worker files it before it takes
     // the next request, so t2 and the search fail as "never ran". Release
-    // the held t1 only once that close has begun.
-    await _until(() => textModel.isClosed, 'the widening close never began');
+    // the held t1 only once that close has begun (its end waits for t1).
+    await _until(
+      // ignore: invalid_use_of_protected_member
+      () => textModel.isClosing,
+      'the widening close never began',
+    );
     backend.release();
 
     final images = await openingImages;

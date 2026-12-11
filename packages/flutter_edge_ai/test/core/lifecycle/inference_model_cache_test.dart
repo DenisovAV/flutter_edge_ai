@@ -44,19 +44,6 @@ void main() {
 
   setUp(() => built = []);
 
-  test('a late close listener of a superseded model leaves the new one '
-      'cached', () async {
-    final cache = InferenceModelCache();
-    final first = await cache.obtain(() => request('a')) as _Model;
-    // Other knobs: the cache closes the first model and builds a second. The
-    // first's listener has not fired yet — an engine may fire it late.
-    final second = await cache.obtain(() => request('a', maxTokens: 2048));
-    expect(cache.model, same(second));
-
-    first.fireLate();
-    expect(cache.model, same(second));
-  });
-
   test('a failed build leaves nothing cached, and the next call builds '
       'again', () async {
     final cache = InferenceModelCache();
@@ -557,57 +544,20 @@ void main() {
     expect(config.maxConcurrentSessions, 2);
     expect(config.loraRanks, [4, 8]);
   });
-
-  test('a model the cache cannot watch is closed, not leaked', () async {
-    final cache = InferenceModelCache();
-    final model = _Model(listenerError: UnsupportedError('no listeners'));
-    await expectLater(
-      cache.obtain(() => request('a', build: () async => model)),
-      throwsUnsupportedError,
-    );
-    expect(model.closes, 1);
-    expect(cache.model, isNull);
-
-    await cache.obtain(() => request('a'));
-    expect(built, ['a/1024']);
-  });
 }
 
-class _Model implements InferenceModel {
-  _Model({this.onClose, this.listenerError});
+final class _Model extends InferenceModel {
+  _Model({this.onClose});
 
   /// The teardown [close] waits for, when the test holds one open.
   final Future<void> Function()? onClose;
 
-  /// Thrown by [addCloseListener], as a third-party model might.
-  final Object? listenerError;
-
-  final _listeners = <void Function()>[];
-  bool _closed = false;
   int closes = 0;
 
   @override
-  bool get isClosed => _closed;
-
-  @override
-  void addCloseListener(void Function() listener) {
-    if (listenerError case final error?) throw error;
-    _listeners.add(listener);
-  }
-
-  /// Closes without firing the listeners, as an engine whose listener fires
-  /// late would.
-  @override
-  Future<void> close() async {
-    _closed = true;
+  Future<void> closeModel() async {
     closes++;
     await onClose?.call();
-  }
-
-  void fireLate() {
-    for (final listener in [..._listeners]) {
-      listener();
-    }
   }
 
   @override

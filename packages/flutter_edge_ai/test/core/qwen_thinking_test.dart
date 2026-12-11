@@ -44,7 +44,7 @@ Future<({String thinking, String text})> _split(
 
 /// Records the text of every chunk staged into the session, and streams
 /// [tokens] as the model's answer.
-class _RecordingSession extends InferenceModelSession {
+final class _RecordingSession extends InferenceModelSession {
   _RecordingSession([this.tokens = const []]);
 
   final List<String> tokens;
@@ -69,13 +69,13 @@ class _RecordingSession extends InferenceModelSession {
   SessionMetrics getSessionMetrics() => SessionMetrics();
 
   @override
-  Future<void> close() async {}
+  Future<void> closeSession() async {}
 }
 
 /// One session of a chat: records each staged text into [wire] (shared by
 /// every session the chat opens) and answers the next turn with the next of
 /// [replies]; a reply's token count is its entry in [replyTokens].
-class _WireSession extends InferenceModelSession {
+final class _WireSession extends InferenceModelSession {
   _WireSession(this.wire, this.replies, this.replyTokens);
 
   final List<List<String>> wire;
@@ -106,7 +106,7 @@ class _WireSession extends InferenceModelSession {
   SessionMetrics getSessionMetrics() => SessionMetrics();
 
   @override
-  Future<void> close() async {}
+  Future<void> closeSession() async {}
 }
 
 /// A chat whose sessions record what each one was sent: `wire[i]` is the

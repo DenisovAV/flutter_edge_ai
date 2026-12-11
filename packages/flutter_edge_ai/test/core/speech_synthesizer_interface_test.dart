@@ -4,7 +4,7 @@ import 'package:flutter_edge_ai/src/streaming_speech.dart'
     show SpeechChunk, SpeechTextStream;
 import 'package:flutter_test/flutter_test.dart';
 
-class _FakeSynth implements SpeechSynthesizer {
+final class _FakeSynth extends SpeechSynthesizer {
   @override
   bool get supportsStreaming => false;
 
@@ -21,9 +21,7 @@ class _FakeSynth implements SpeechSynthesizer {
   @override
   Future<Uint8List> synthesize(String text) async => Uint8List(4);
   @override
-  void addCloseListener(void Function() listener) {}
-  @override
-  Future<void> close() async {}
+  Future<void> closeModel() async {}
 }
 
 void main() {

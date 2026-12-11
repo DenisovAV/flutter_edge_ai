@@ -1,0 +1,26 @@
+{
+  "schema_version": 2,
+  "date": "2026-12-11",
+  "host": "macos_arm64",
+  "device": "Mac mini (M5 Pro, Mac17,16)",
+  "commit": "24bbddd7b754daee9b5af9e10aa5163694e72f7c",
+  "packages": {
+    "flutter_edge_ai": "2.9.0",
+    "flutter_edge_ai_litertlm": "1.24.0",
+    "flutter_edge_ai_speech": "0.7.4",
+    "litertlm_dart": "0.20.2+1"
+  },
+  "native": "0cb3448eb74600b42eba921605f01cdc0279cc431e67afdaf1b520f0ab7cbf32",
+  "log_sha256": "c76b567539c3d6da7afb30f41dfadb47daedc058f3d20550a5c450cd764e91df",
+  "log_url": null,
+  "cells": {
+    "inflect-nano-v2/bundle": {
+      "cpu": [
+        "synthesizes non-silent audio"
+      ],
+      "gpu": [
+        "synthesizes non-silent audio"
+      ]
+    }
+  }
+}

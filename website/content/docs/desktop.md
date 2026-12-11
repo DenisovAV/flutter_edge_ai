@@ -275,8 +275,9 @@ Package Manager off fails the same way. Add one line inside the
 target.build_configurations.each { |c| c.build_settings['MACOSX_DEPLOYMENT_TARGET'] = '14.0' }
 ```
 
-Flutter 3.47.8 builds the same Podfile without it (measured on Xcode 27.1,
-2026-10-28; see also [Troubleshooting](/docs/troubleshooting)).
+Flutter 3.44.0 on Xcode 27.2 still needs it (2026-12-11); Flutter 3.47.8
+builds the same Podfile without it (measured on Xcode 27.1, 2026-10-28; see
+also [Troubleshooting](/docs/troubleshooting)).
 
 From Flutter 3.50 a build with Swift Package Manager off prints `Enabling
 Swift Package Manager will be required in a future version of Flutter.`

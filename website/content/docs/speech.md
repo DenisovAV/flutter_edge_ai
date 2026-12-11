@@ -221,7 +221,9 @@ window, steady state over repeated transcriptions
   the any-length pair the CPU runs and the fixed-length set the GPU runs),
   with `flutter_edge_ai` 2.9.0 or later. An install without them (`fromNetwork`
   and the other sources install the type's manifest) is refused on the GPU,
-  naming the files; on the CPU it runs as before.
+  naming the files; on the CPU it runs as before. Measured with the catalog
+  bundle on macOS Metal (Mac mini M5 Pro, 2026-12-11): five sentences, each
+  correlating 0.9994-0.9999 with the CPU's audio, at the same length.
   On the GPU its neural G2P (Matcha's) still runs on the CPU, and a clause
   longer than the GPU text encoder takes (512 token ids, about 40 words
   without punctuation) is spoken in parts split at word boundaries, each part

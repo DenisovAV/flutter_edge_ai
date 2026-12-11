@@ -8,6 +8,7 @@ import java.util.concurrent.Executors
 import kotlinx.coroutines.*
 
 import dev.flutterberlin.flutter_gemma_mediapipe.engines.*
+import dev.flutterberlin.flutter_gemma_mediapipe.engines.mediapipe.ContextOverflowException
 
 internal class PlatformServiceImpl(
   val context: Context
@@ -448,23 +449,31 @@ internal class PlatformServiceImpl(
               scope.launch(Dispatchers.Main) { eventSink?.success(payload) }
             },
             onSettled = gate::end,
+            onRefusal = { refusal -> emitSessionError(sessionId, refusal) },
           )
         } catch (e: Exception) {
-          // Surface a generation-time error as a TAGGED DATA event (not an
-          // EventChannel error, which would hit every session's listener and
-          // drop the sessionId). Dart demuxes it and closes only this session.
-          val errPayload = mapOf(
-            "code" to "ERROR",
-            "message" to (e.message ?: "generation failed"),
-            "sessionId" to sessionId,
-          )
-          scope.launch(Dispatchers.Main) { eventSink?.success(errPayload) }
+          emitSessionError(sessionId, e)
         }
         callback(Result.success(Unit))
       } catch (e: Exception) {
         callback(Result.failure(e))
       }
     }
+  }
+
+  /**
+   * Reports a generation-time error to Dart as a TAGGED DATA event, not an
+   * EventChannel error: the latter would reach every session's listener and
+   * lose the sessionId. A refused input carries its own code, so Dart can end
+   * the turn as a context limit instead of as a plain failure.
+   */
+  private fun emitSessionError(sessionId: Long, error: Throwable) {
+    val payload = mapOf(
+      "code" to if (error is ContextOverflowException) "CONTEXT_LIMIT" else "ERROR",
+      "message" to (error.message ?: "generation failed"),
+      "sessionId" to sessionId,
+    )
+    scope.launch(Dispatchers.Main) { eventSink?.success(payload) }
   }
 
   override fun stopGenerationForSession(
@@ -505,7 +514,11 @@ internal class PlatformServiceImpl(
         launch {
           currentEngine.errors.collect { error ->
             withContext(Dispatchers.Main) {
-              events?.error("ERROR", error.message, null)
+              events?.error(
+                if (error is ContextOverflowException) "CONTEXT_LIMIT" else "ERROR",
+                error.message,
+                null,
+              )
             }
           }
         }

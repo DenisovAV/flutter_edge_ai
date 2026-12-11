@@ -19,6 +19,18 @@ final platformService = PlatformService();
 @visibleForTesting
 const eventChannel = EventChannel('flutter_gemma_stream');
 
+/// A generation error as the turn sees it. A refused input arrives as the
+/// `CONTEXT_LIMIT` code, and the native side has already put the session back
+/// to what it held before the turn, so it is a [ContextLimitException]: core
+/// takes the turn back and the next message works. Anything else stays what it
+/// was.
+Object _turnError(Object error) => error is PlatformException &&
+        error.code == 'CONTEXT_LIMIT'
+    ? ContextLimitException(
+        error.message ?? 'The input did not fit the context window',
+      )
+    : error;
+
 base class MobileInferenceModelSession extends InferenceModelSession {
   final ModelType modelType;
   final ModelFileType fileType;
@@ -141,7 +153,17 @@ base class MobileInferenceModelSession extends InferenceModelSession {
   /// taken back when it failed or was stopped before any text. A take-back
   /// builds the native session again and replays what it held before the
   /// turn: MediaPipe cannot drop queued input.
-  Future<void> _endTurn(String text, {required bool failed}) async {
+  ///
+  /// [nativeRestored] is a turn the context window refused: the native side
+  /// put the session back to what it held before the turn by itself (the
+  /// clone it takes before each turn), so the log entry is taken back and
+  /// nothing is replayed. Replaying is the lossy path here: a `.task` session
+  /// has no way to tell the model's reply from the user's text.
+  Future<void> _endTurn(
+    String text, {
+    required bool failed,
+    bool nativeRestored = false,
+  }) async {
     if (isClosing) return;
     final takeBack = failed && !_stopAsked || _stopAsked && text.isEmpty;
     if (!takeBack) {
@@ -149,8 +171,11 @@ base class MobileInferenceModelSession extends InferenceModelSession {
       return;
     }
     final before = _log.takeBack();
+    // The restored session holds what the snapshot held, so a system
+    // instruction the refused turn carried has to go out again.
+    if (before?.systemInstruction ?? false) _systemInstructionSent = false;
+    if (nativeRestored) return;
     if (before == null) return;
-    if (before.systemInstruction) _systemInstructionSent = false;
     final recreate = recreateNative;
     if (recreate == null) return;
     _rebuildFailure = await rebuildNativeSession(
@@ -201,9 +226,15 @@ base class MobileInferenceModelSession extends InferenceModelSession {
       final String reply;
       try {
         reply = await platformService.generateResponse();
-      } catch (_) {
-        await _endTurn('', failed: true);
-        rethrow;
+      } catch (e, st) {
+        final error = _turnError(e);
+        await _endTurn(
+          '',
+          failed: true,
+          nativeRestored: error is ContextLimitException,
+        );
+        if (identical(error, e)) rethrow;
+        Error.throwWithStackTrace(error, st);
       }
       await _endTurn(reply, failed: false);
       return reply;
@@ -249,7 +280,7 @@ base class MobileInferenceModelSession extends InferenceModelSession {
         },
         onError: (error, st) {
           if (!controller.isClosed) {
-            controller.addError(error, st);
+            controller.addError(_turnError(error), st);
             // A failed or cancelled generation is over: neither Android's
             // error path nor an older iOS plugin sends an end after it.
             controller.close();
@@ -286,10 +317,16 @@ base class MobileInferenceModelSession extends InferenceModelSession {
           text.write(chunk);
           yield chunk;
         }
-      } catch (_) {
+      } catch (e, st) {
         ended = true;
-        await _endTurn(text.toString(), failed: true);
-        rethrow;
+        final error = _turnError(e);
+        await _endTurn(
+          text.toString(),
+          failed: true,
+          nativeRestored: error is ContextLimitException,
+        );
+        if (identical(error, e)) rethrow;
+        Error.throwWithStackTrace(error, st);
       } finally {
         // Run to its end, or cancelled by the consumer, which this async*
         // stream sees only at a chunk: a turn with text is kept either way.
@@ -489,7 +526,11 @@ base class MultiSessionMobileInferenceModelSession
   }
 
   /// See [MobileInferenceModelSession._endTurn].
-  Future<void> _endTurn(String text, {required bool failed}) async {
+  Future<void> _endTurn(
+    String text, {
+    required bool failed,
+    bool nativeRestored = false,
+  }) async {
     if (isClosing) return;
     final takeBack = failed && !_stopAsked || _stopAsked && text.isEmpty;
     if (!takeBack) {
@@ -503,8 +544,11 @@ base class MultiSessionMobileInferenceModelSession
       return;
     }
     final before = _log.takeBack();
+    // The restored session holds what the snapshot held, so a system
+    // instruction the refused turn carried has to go out again.
+    if (before?.systemInstruction ?? false) _systemInstructionSent = false;
+    if (nativeRestored) return;
     if (before == null) return;
-    if (before.systemInstruction) _systemInstructionSent = false;
     final recreate = recreateNative;
     if (recreate == null) return;
     _rebuildFailure = await rebuildNativeSession(
@@ -574,6 +618,7 @@ base class MultiSessionMobileInferenceModelSession
     Future<void> endTurn({
       (Object, StackTrace)? error,
       bool cancelled = false,
+      bool nativeRestored = false,
     }) async {
       if (finished) return;
       finished = true;
@@ -582,7 +627,11 @@ base class MultiSessionMobileInferenceModelSession
       try {
         // Never throws: a failed rebuild is kept by the session, and the turn
         // keeps the engine's own error.
-        await _endTurn(text.toString(), failed: error != null);
+        await _endTurn(
+          text.toString(),
+          failed: error != null,
+          nativeRestored: nativeRestored,
+        );
       } finally {
         if (mutexHeld) {
           mutexHeld = false;
@@ -619,6 +668,25 @@ base class MultiSessionMobileInferenceModelSession
             // Native emits generation errors as a TAGGED DATA event
             // {code: ERROR, sessionId, message} (not an EventChannel error,
             // which would be broadcast to every session and lose the id).
+            // A refused input comes with its own code and a session the native
+            // side has already restored, so nothing is replayed for it.
+            if (event['code'] == 'CONTEXT_LIMIT') {
+              unawaited(
+                endTurn(
+                  error: (
+                    _turnError(
+                      PlatformException(
+                        code: 'CONTEXT_LIMIT',
+                        message: event['message'] as String?,
+                      ),
+                    ),
+                    StackTrace.current,
+                  ),
+                  nativeRestored: true,
+                ),
+              );
+              return;
+            }
             if (event['code'] == 'ERROR') {
               unawaited(
                 endTurn(

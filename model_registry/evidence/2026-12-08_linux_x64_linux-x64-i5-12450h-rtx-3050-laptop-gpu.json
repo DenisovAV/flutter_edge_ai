@@ -27,11 +27,6 @@
         "vision"
       ]
     },
-    "qwen3.5-2b/int8": {
-      "gpu": [
-        "text"
-      ]
-    },
     "qwen3.5-2b/vl-int8": {
       "gpu": [
         "text"

@@ -2044,6 +2044,7 @@ const _qwen3_5_2b$int8 = LiteRtLmVariant._(
   supportsThinking: false,
   isWebBundle: false,
   textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+  withheld: {PreferredBackend.gpu},
 );
 
 const _qwen3_5_2b$vlInt8 = LiteRtLmVariant._(

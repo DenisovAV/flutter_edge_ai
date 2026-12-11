@@ -3,8 +3,13 @@
 # (GPU peaks of 4.7-5.5 GB; up to native-v0.20.0 their GPU programs were
 # compiled again at every engine creation, LiteRT-LM #4178), so they default to
 # the CPU, and their templates hard-code an empty think block. `int8` is
-# broken on the Android GPU (documented_claims.yaml). Function calls stay off: core sends Qwen3.5 a JSON
-# tools prompt, not the model's own `<function=...>` format.
+# CPU-only (withheld on the GPU: no composite ops, LiteRT-LM #4178). On the
+# Android GPU it failed engine create on a Pixel 9 Pro (Mali-G715, "Out of
+# host memory", 3/3, https://gist.github.com/DenisovAV/4f7e10f5f0e7c566c2a6cb03b1480b69)
+# and one load in two on the vivo's Adreno 616 (vivo_runs.log in
+# https://gist.github.com/samarthsinh2660/8446c6800d1420c536a5dbd5fb2cc32e).
+# Function calls stay off: core sends Qwen3.5 a JSON tools prompt, not the
+# model's own `<function=...>` format.
 id: qwen3.5-2b
 kind: llm
 package: flutter_edge_ai_litertlm
@@ -32,6 +37,10 @@ variants:
     sha256: c2438cb9c050220e667366b4beeca4daac56e693b226420674f53fc40f007c49
     size: 2119843840
     install_filename: Qwen3.5-2B_int8.litertlm
+  withhold_backends:
+    gpu:
+      reason: The export has no composite ops; its GPU programs do not restore from the cache, so every engine creation recompiles them and the cache grows by 0.5-1 GB, and Mali fails engine create (Out of host memory). The vl-int8 build runs on the GPU.
+      issue: https://github.com/google-ai-edge/LiteRT-LM/issues/4178
 - slug: vl-int8
   file_type: litertlm
   file:

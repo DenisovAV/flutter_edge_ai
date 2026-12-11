@@ -1282,7 +1282,9 @@ caps how many tokens each generation with `enableThinking: true` spends
 thinking, in every model the engine builds, on the CPU, the GPU and the NPU;
 null (the default) sets none. At the budget LiteRT-LM closes the thought
 channel and the model goes on to the answer or the tool call. Without one, a
-model can think until `maxOutputTokens` and end the turn with an empty answer.
+model can think until `maxOutputTokens` and end the turn with an empty answer. Qwen3.5
+needs one: without it its thought ran past 2,048 tokens with no answer on some
+backends (0.8B, 2026-12-08).
 
 ```dart
 await FlutterEdgeAi.initialize(

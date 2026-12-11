@@ -32,7 +32,9 @@
 // thinkingTokenBudget`). Without a budget, a Qwen3.5 0.8B thought can run past
 // the 2048-token cap of the thinking turn with no answer (2026-12-08: dynamic-
 // wi8 on the RTX 3050 and the vivo CPU, mixed48 on the Linux CPU); the thinking
-// check then fails and only the cells that answered record it.
+// check then fails and only the cells that answered record it. VERBOSE=true
+// prints LiteRT-LM's native log, which names the GPU adapter; it does not
+// change what the run records.
 import 'dart:io';
 import 'dart:math' show min;
 
@@ -54,6 +56,7 @@ const _maxTokens = int.fromEnvironment('MAX_TOKENS');
 const _thinkingBudget = int.fromEnvironment('THINKING_BUDGET');
 const _activationName = String.fromEnvironment('ACTIVATION');
 const _memory = bool.fromEnvironment('MEMORY');
+const _verbose = bool.fromEnvironment('VERBOSE');
 const _probe =
     bool.fromEnvironment('PROBE') ||
     _activationName != '' ||
@@ -121,6 +124,7 @@ InferenceVariant _variantOrFail() {
 /// first, so each one also runs alone (`--plain-name`).
 Future<InferenceVariant> _init() async {
   if (_variant case final variant?) return variant;
+  if (_verbose) FlutterEdgeAi.logLevel = EdgeAiLogLevel.verbose;
   await FlutterEdgeAi.initialize(
     inferenceEngines: const [
       LiteRtLmEngine(
@@ -169,9 +173,10 @@ Future<InferenceModel> _ensureModel() async {
         ? null
         : ActivationDataType.values.byName(_activationName),
   );
-  await _printMemory('after load');
-  // Kept before the check, so tearDownAll closes it when the check fails.
+  // Kept before anything that can throw (the memory read, the backend
+  // check), so tearDownAll closes it.
   _model = model;
+  await _printMemory('after load');
   _expectAskedBackend(model);
   print(
     '[variant] $_variantId: asked ${backend?.name}, activation '

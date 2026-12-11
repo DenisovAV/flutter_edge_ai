@@ -300,17 +300,16 @@
   source: "PR #701, Gemma 3 NPU prefill chunks (LiteRT-LM#3508)"
 
 # --- Known broken ---------------------------------------------------------------
+# Not a claim (a claim marks a whole cell, and this cell is verified for text):
+# Qwen3.5 0.8B dynamic-wi8 on the RTX 3050 Laptop GPU (Linux x64,
+# native-v0.20.1-a, 2026-12-08) thought past 2048 tokens with no answer in the
+# thinking check, where the Intel ADL GT2 run answered it; its evidence records
+# text only. linux_10_nvidia_dynwi8_gpu.log in
+# https://gist.github.com/samarthsinh2660/b14850217c49bb97db5078ae428606cc
 - what: Qwen3.5 0.8B dynamic-wi8 on the vivo's Adreno 616 GPU answers in repeated words, on native-v0.20.0 (vivo_dynwi8_gpu.log) and on native-v0.20.1-a (vivo_07_dynwi8_gpu_probe.log)
   variants: [qwen3.5-0.8b/dynamic-wi8]
   hosts: [android_arm64]
   backends: [gpu]
   status: broken
   source: "PR #906, vivo_07_dynwi8_gpu_probe.log in https://gist.github.com/samarthsinh2660/b14850217c49bb97db5078ae428606cc and vivo_dynwi8_gpu.log in https://gist.github.com/samarthsinh2660/cc3aaab53c9973d55c153d20161a2854; FP32 is wrong too"
-  issue: https://github.com/DenisovAV/flutter_edge_ai/issues/865
-- what: Qwen3.5 2B int8 on the Android GPU fails at engine create on a Pixel 9 Pro (Mali-G715), "Failed to create main_function — Out of host memory" from the OpenCL delegate on a prefill subgraph, in three of three runs with 10-11 GB free
-  variants: [qwen3.5-2b/int8]
-  hosts: [android_arm64]
-  backends: [gpu]
-  status: broken
-  source: "PR #906, the maintainer's Pixel 9 Pro run on native-v0.20.1-a, https://gist.github.com/DenisovAV/4f7e10f5f0e7c566c2a6cb03b1480b69; the vivo's Adreno 616 failed one load in two, vivo_runs.log in https://gist.github.com/samarthsinh2660/8446c6800d1420c536a5dbd5fb2cc32e"
   issue: https://github.com/DenisovAV/flutter_edge_ai/issues/865

@@ -39,7 +39,7 @@ variants:
     install_filename: Qwen3.5-0.8B_mixed48_h1024.litertlm
   withhold_backends:
     gpu:
-      reason: On native-v0.20.1-a both Linux GPUs answer in unrelated text (RTX 3050 in both probes; Intel ADL GT2 in one of two, 2026-12-07 and 12-08); on native-v0.20.0 the vivo Adreno 616 did too, and float32 was wrong on all three GPUs.
+      reason: On native-v0.20.1-a both Linux GPUs answer in unrelated text (RTX 3050 in both probes; Intel ADL GT2 in one of two, 2026-12-07 and 12-08); on native-v0.20.0 the vivo Adreno 616 did too, and float32 was wrong on all three GPUs. Not run on Metal or D3D12.
       issue: https://github.com/DenisovAV/flutter_edge_ai/issues/865
 - slug: vl-int8
   file_type: litertlm

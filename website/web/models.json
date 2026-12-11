@@ -8441,20 +8441,20 @@
       "android_arm64": {
        "gpu": {
         "status": "broken",
-        "note": "On native-v0.20.1-a both Linux GPUs answer in unrelated text (RTX 3050 in both probes; Intel ADL GT2 in one of two, 2026-12-07 and 12-08); on native-v0.20.0 the vivo Adreno 616 did too, and float32 was wrong on all three GPUs.",
+        "note": "On native-v0.20.1-a both Linux GPUs answer in unrelated text (RTX 3050 in both probes; Intel ADL GT2 in one of two, 2026-12-07 and 12-08); on native-v0.20.0 the vivo Adreno 616 did too, and float32 was wrong on all three GPUs. Not run on Metal or D3D12.",
         "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/865"
        },
        "cpu": {
         "status": "verified",
         "source": "evidence/2026-12-08_android_arm64_vivo-1933-sdm712-adreno-616-android-11.json",
-        "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-12-08, litertlm_dart 0.20.1+1, native-v0.20.1-a",
+        "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-12-08, litertlm_dart 0.20.1+1",
         "log": "https://gist.github.com/samarthsinh2660/b14850217c49bb97db5078ae428606cc"
        }
       },
       "ios_arm64": {
        "gpu": {
         "status": "broken",
-        "note": "On native-v0.20.1-a both Linux GPUs answer in unrelated text (RTX 3050 in both probes; Intel ADL GT2 in one of two, 2026-12-07 and 12-08); on native-v0.20.0 the vivo Adreno 616 did too, and float32 was wrong on all three GPUs.",
+        "note": "On native-v0.20.1-a both Linux GPUs answer in unrelated text (RTX 3050 in both probes; Intel ADL GT2 in one of two, 2026-12-07 and 12-08); on native-v0.20.0 the vivo Adreno 616 did too, and float32 was wrong on all three GPUs. Not run on Metal or D3D12.",
         "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/865"
        },
        "cpu": {
@@ -8464,7 +8464,7 @@
       "macos_arm64": {
        "gpu": {
         "status": "broken",
-        "note": "On native-v0.20.1-a both Linux GPUs answer in unrelated text (RTX 3050 in both probes; Intel ADL GT2 in one of two, 2026-12-07 and 12-08); on native-v0.20.0 the vivo Adreno 616 did too, and float32 was wrong on all three GPUs.",
+        "note": "On native-v0.20.1-a both Linux GPUs answer in unrelated text (RTX 3050 in both probes; Intel ADL GT2 in one of two, 2026-12-07 and 12-08); on native-v0.20.0 the vivo Adreno 616 did too, and float32 was wrong on all three GPUs. Not run on Metal or D3D12.",
         "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/865"
        },
        "cpu": {
@@ -8474,7 +8474,7 @@
       "windows_x64": {
        "gpu": {
         "status": "broken",
-        "note": "On native-v0.20.1-a both Linux GPUs answer in unrelated text (RTX 3050 in both probes; Intel ADL GT2 in one of two, 2026-12-07 and 12-08); on native-v0.20.0 the vivo Adreno 616 did too, and float32 was wrong on all three GPUs.",
+        "note": "On native-v0.20.1-a both Linux GPUs answer in unrelated text (RTX 3050 in both probes; Intel ADL GT2 in one of two, 2026-12-07 and 12-08); on native-v0.20.0 the vivo Adreno 616 did too, and float32 was wrong on all three GPUs. Not run on Metal or D3D12.",
         "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/865"
        },
        "cpu": {
@@ -8484,20 +8484,20 @@
       "linux_x64": {
        "gpu": {
         "status": "broken",
-        "note": "On native-v0.20.1-a both Linux GPUs answer in unrelated text (RTX 3050 in both probes; Intel ADL GT2 in one of two, 2026-12-07 and 12-08); on native-v0.20.0 the vivo Adreno 616 did too, and float32 was wrong on all three GPUs.",
+        "note": "On native-v0.20.1-a both Linux GPUs answer in unrelated text (RTX 3050 in both probes; Intel ADL GT2 in one of two, 2026-12-07 and 12-08); on native-v0.20.0 the vivo Adreno 616 did too, and float32 was wrong on all three GPUs. Not run on Metal or D3D12.",
         "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/865"
        },
        "cpu": {
         "status": "verified",
         "source": "evidence/2026-12-08_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
-        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-12-08, litertlm_dart 0.20.1+1, native-v0.20.1-a",
+        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-12-08, litertlm_dart 0.20.1+1",
         "log": "https://gist.github.com/samarthsinh2660/b14850217c49bb97db5078ae428606cc"
        }
       },
       "linux_arm64": {
        "gpu": {
         "status": "broken",
-        "note": "On native-v0.20.1-a both Linux GPUs answer in unrelated text (RTX 3050 in both probes; Intel ADL GT2 in one of two, 2026-12-07 and 12-08); on native-v0.20.0 the vivo Adreno 616 did too, and float32 was wrong on all three GPUs.",
+        "note": "On native-v0.20.1-a both Linux GPUs answer in unrelated text (RTX 3050 in both probes; Intel ADL GT2 in one of two, 2026-12-07 and 12-08); on native-v0.20.0 the vivo Adreno 616 did too, and float32 was wrong on all three GPUs. Not run on Metal or D3D12.",
         "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/865"
        },
        "cpu": {
@@ -8523,13 +8523,13 @@
        "gpu": {
         "status": "verified",
         "source": "evidence/2026-12-08_android_arm64_vivo-1933-sdm712-adreno-616-android-11.json",
-        "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-12-08, litertlm_dart 0.20.1+1, native-v0.20.1-a",
+        "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-12-08, litertlm_dart 0.20.1+1",
         "log": "https://gist.github.com/samarthsinh2660/b14850217c49bb97db5078ae428606cc"
        },
        "cpu": {
         "status": "verified",
         "source": "evidence/2026-12-08_android_arm64_vivo-1933-sdm712-adreno-616-android-11.json",
-        "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-12-08, litertlm_dart 0.20.1+1, native-v0.20.1-a",
+        "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-12-08, litertlm_dart 0.20.1+1",
         "log": "https://gist.github.com/samarthsinh2660/b14850217c49bb97db5078ae428606cc"
        }
       },
@@ -8561,13 +8561,13 @@
        "gpu": {
         "status": "verified",
         "source": "evidence/2026-12-08_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
-        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-12-08, litertlm_dart 0.20.1+1, native-v0.20.1-a",
+        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-12-08, litertlm_dart 0.20.1+1",
         "log": "https://gist.github.com/samarthsinh2660/b14850217c49bb97db5078ae428606cc"
        },
        "cpu": {
         "status": "verified",
         "source": "evidence/2026-12-08_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
-        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-12-08, litertlm_dart 0.20.1+1, native-v0.20.1-a",
+        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-12-08, litertlm_dart 0.20.1+1",
         "log": "https://gist.github.com/samarthsinh2660/b14850217c49bb97db5078ae428606cc"
        }
       },
@@ -8604,7 +8604,7 @@
        "cpu": {
         "status": "verified",
         "source": "evidence/2026-12-08_android_arm64_vivo-1933-sdm712-adreno-616-android-11.json",
-        "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-12-08, litertlm_dart 0.20.1+1, native-v0.20.1-a",
+        "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-12-08, litertlm_dart 0.20.1+1",
         "log": "https://gist.github.com/samarthsinh2660/b14850217c49bb97db5078ae428606cc"
        }
       },
@@ -8636,13 +8636,13 @@
        "gpu": {
         "status": "verified",
         "source": "evidence/2026-12-08_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
-        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-12-08, litertlm_dart 0.20.1+1, native-v0.20.1-a",
+        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-12-08, litertlm_dart 0.20.1+1",
         "log": "https://gist.github.com/samarthsinh2660/b14850217c49bb97db5078ae428606cc"
        },
        "cpu": {
         "status": "verified",
         "source": "evidence/2026-12-08_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
-        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-12-08, litertlm_dart 0.20.1+1, native-v0.20.1-a",
+        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-12-08, litertlm_dart 0.20.1+1",
         "log": "https://gist.github.com/samarthsinh2660/b14850217c49bb97db5078ae428606cc"
        }
       },
@@ -8684,20 +8684,21 @@
       "android_arm64": {
        "gpu": {
         "status": "broken",
-        "source": "PR #906, the maintainer's Pixel 9 Pro run on native-v0.20.1-a, https://gist.github.com/DenisovAV/4f7e10f5f0e7c566c2a6cb03b1480b69; the vivo's Adreno 616 failed one load in two, vivo_runs.log in https://gist.github.com/samarthsinh2660/8446c6800d1420c536a5dbd5fb2cc32e",
-        "note": "Qwen3.5 2B int8 on the Android GPU fails at engine create on a Pixel 9 Pro (Mali-G715), \"Failed to create main_function — Out of host memory\" from the OpenCL delegate on a prefill subgraph, in three of three runs with 10-11 GB free",
-        "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/865"
+        "note": "The export has no composite ops; its GPU programs do not restore from the cache, so every engine creation recompiles them and the cache grows by 0.5-1 GB, and Mali fails engine create (Out of host memory). The vl-int8 build runs on the GPU.",
+        "issue": "https://github.com/google-ai-edge/LiteRT-LM/issues/4178"
        },
        "cpu": {
         "status": "verified",
         "source": "evidence/2026-12-08_android_arm64_vivo-1933-sdm712-adreno-616-android-11.json",
-        "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-12-08, litertlm_dart 0.20.1+1, native-v0.20.1-a",
+        "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-12-08, litertlm_dart 0.20.1+1",
         "log": "https://gist.github.com/samarthsinh2660/b14850217c49bb97db5078ae428606cc"
        }
       },
       "ios_arm64": {
        "gpu": {
-        "status": "untested"
+        "status": "broken",
+        "note": "The export has no composite ops; its GPU programs do not restore from the cache, so every engine creation recompiles them and the cache grows by 0.5-1 GB, and Mali fails engine create (Out of host memory). The vl-int8 build runs on the GPU.",
+        "issue": "https://github.com/google-ai-edge/LiteRT-LM/issues/4178"
        },
        "cpu": {
         "status": "untested"
@@ -8705,7 +8706,9 @@
       },
       "macos_arm64": {
        "gpu": {
-        "status": "untested"
+        "status": "broken",
+        "note": "The export has no composite ops; its GPU programs do not restore from the cache, so every engine creation recompiles them and the cache grows by 0.5-1 GB, and Mali fails engine create (Out of host memory). The vl-int8 build runs on the GPU.",
+        "issue": "https://github.com/google-ai-edge/LiteRT-LM/issues/4178"
        },
        "cpu": {
         "status": "untested"
@@ -8713,7 +8716,9 @@
       },
       "windows_x64": {
        "gpu": {
-        "status": "untested"
+        "status": "broken",
+        "note": "The export has no composite ops; its GPU programs do not restore from the cache, so every engine creation recompiles them and the cache grows by 0.5-1 GB, and Mali fails engine create (Out of host memory). The vl-int8 build runs on the GPU.",
+        "issue": "https://github.com/google-ai-edge/LiteRT-LM/issues/4178"
        },
        "cpu": {
         "status": "untested"
@@ -8721,21 +8726,22 @@
       },
       "linux_x64": {
        "gpu": {
-        "status": "verified",
-        "source": "evidence/2026-12-08_linux_x64_linux-x64-i5-12450h-rtx-3050-laptop-gpu.json",
-        "note": "Linux x64 i5-12450H, RTX 3050 Laptop GPU, 2026-12-08, litertlm_dart 0.20.1+1, native-v0.20.1-a",
-        "log": "https://gist.github.com/samarthsinh2660/b14850217c49bb97db5078ae428606cc"
+        "status": "broken",
+        "note": "The export has no composite ops; its GPU programs do not restore from the cache, so every engine creation recompiles them and the cache grows by 0.5-1 GB, and Mali fails engine create (Out of host memory). The vl-int8 build runs on the GPU.",
+        "issue": "https://github.com/google-ai-edge/LiteRT-LM/issues/4178"
        },
        "cpu": {
         "status": "verified",
         "source": "evidence/2026-12-08_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
-        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-12-08, litertlm_dart 0.20.1+1, native-v0.20.1-a",
+        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-12-08, litertlm_dart 0.20.1+1",
         "log": "https://gist.github.com/samarthsinh2660/b14850217c49bb97db5078ae428606cc"
        }
       },
       "linux_arm64": {
        "gpu": {
-        "status": "untested"
+        "status": "broken",
+        "note": "The export has no composite ops; its GPU programs do not restore from the cache, so every engine creation recompiles them and the cache grows by 0.5-1 GB, and Mali fails engine create (Out of host memory). The vl-int8 build runs on the GPU.",
+        "issue": "https://github.com/google-ai-edge/LiteRT-LM/issues/4178"
        },
        "cpu": {
         "status": "untested"
@@ -8760,13 +8766,13 @@
        "gpu": {
         "status": "verified",
         "source": "evidence/2026-12-08_android_arm64_vivo-1933-sdm712-adreno-616-android-11-2.json",
-        "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-12-08, litertlm_dart 0.20.1+1, native-v0.20.1-a",
+        "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-12-08, litertlm_dart 0.20.1+1",
         "log": "https://gist.github.com/samarthsinh2660/b14850217c49bb97db5078ae428606cc"
        },
        "cpu": {
         "status": "verified",
         "source": "evidence/2026-12-08_android_arm64_vivo-1933-sdm712-adreno-616-android-11-2.json",
-        "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-12-08, litertlm_dart 0.20.1+1, native-v0.20.1-a",
+        "note": "vivo 1933 SDM712 Adreno 616 Android 11, 2026-12-08, litertlm_dart 0.20.1+1",
         "log": "https://gist.github.com/samarthsinh2660/b14850217c49bb97db5078ae428606cc"
        }
       },
@@ -8798,13 +8804,13 @@
        "gpu": {
         "status": "verified",
         "source": "evidence/2026-12-08_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
-        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-12-08, litertlm_dart 0.20.1+1, native-v0.20.1-a",
+        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-12-08, litertlm_dart 0.20.1+1",
         "log": "https://gist.github.com/samarthsinh2660/b14850217c49bb97db5078ae428606cc"
        },
        "cpu": {
         "status": "verified",
         "source": "evidence/2026-12-08_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
-        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-12-08, litertlm_dart 0.20.1+1, native-v0.20.1-a",
+        "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-12-08, litertlm_dart 0.20.1+1",
         "log": "https://gist.github.com/samarthsinh2660/b14850217c49bb97db5078ae428606cc"
        }
       },

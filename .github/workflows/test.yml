@@ -415,6 +415,9 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      - name: unzip for Setup Flutter
+        uses: ./.github/actions/windows-unzip
+
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -486,6 +489,9 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+
+      - name: unzip for Setup Flutter
+        uses: ./.github/actions/windows-unzip
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2

@@ -1,0 +1,45 @@
+name: unzip on Windows runners
+description: >-
+  Puts an `unzip` on PATH for subosito/flutter-action's setup.sh, which
+  extracts the Flutter SDK with `unzip -q -o <zip> -d <dir>`. Windows image
+  20261207.335 dropped Git for Windows' unzip (actions/runner-images#15504,
+  subosito/flutter-action#408). The shim extracts with 7-Zip, which the
+  Windows images ship. Does nothing off Windows or when unzip is on PATH, so
+  it can be removed once the image or the action is fixed.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        set -euo pipefail
+        if [[ "$RUNNER_OS" != Windows ]] || command -v unzip >/dev/null; then
+          exit 0
+        fi
+        shim_dir="$RUNNER_TEMP/unzip-shim"
+        mkdir -p "$shim_dir"
+        cat > "$shim_dir/unzip" <<'SHIM'
+        #!/usr/bin/env bash
+        # unzip -q -o <zip> -d <dir>, the call flutter-action's setup.sh makes.
+        set -euo pipefail
+        dest=.
+        archive=
+        while (($#)); do
+          case "$1" in
+            -d) dest=$2; shift 2 ;;
+            -q|-o|-qo|-oq) shift ;;
+            -*) echo "unzip shim: unsupported option $1" >&2; exit 2 ;;
+            *)
+              if [[ -n "$archive" ]]; then
+                echo "unzip shim: member selection is not supported" >&2; exit 2
+              fi
+              archive=$1; shift ;;
+          esac
+        done
+        [[ -n "$archive" ]] || { echo "unzip shim: no archive given" >&2; exit 2; }
+        sevenzip=$(command -v 7z || echo "/c/Program Files/7-Zip/7z.exe")
+        mkdir -p "$dest"
+        "$sevenzip" x -y -aoa -bso0 -bsp0 "-o$(cygpath -w "$dest")" "$(cygpath -w "$archive")"
+        SHIM
+        chmod +x "$shim_dir/unzip"
+        cygpath -w "$shim_dir" >> "$GITHUB_PATH"
+        echo "unzip not on PATH; using the 7-Zip shim in $shim_dir"

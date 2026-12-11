@@ -4,9 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_edge_ai/src/lifecycle/model_close_gate.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 
-/// What [SpeechModelCache.obtain] does with a model built for one key when a
+/// What [SlotModelCache.obtain] does with a model built for one key when a
 /// caller asks for another.
-enum SpeechModelReuse {
+enum SlotModelReuse {
   /// The model serves the request as it is.
   reuse,
 
@@ -14,19 +14,21 @@ enum SpeechModelReuse {
   rebuild,
 }
 
-/// One `getActiveStt` / `getActiveTts` request, resolved by the shell: what
+/// One request for a slot's model (`getActiveStt`, `getActiveTts`,
+/// `getActiveDecisionModel`), resolved by the shell: what
 /// it compares, the installed files the model is built from, and how to
 /// build it. Resolving it may throw (no active model).
-typedef SpeechModelRequest<M, K> = ({
+typedef SlotModelRequest<M, K> = ({
   K key,
   Set<String> files,
   String label,
   Future<M> Function() build,
 });
 
-/// A shell's cached speech recognizer or synthesizer, and the rules for
-/// reusing it — the speech counterpart of `InferenceModelCache`, shared by
-/// the mobile, desktop and web shells for STT and TTS, because the
+/// A shell's cached model of one slot (a speech recognizer or synthesizer,
+/// a decision model), and the rules for reusing it — the counterpart of
+/// `InferenceModelCache`, shared by the mobile, desktop and web shells for
+/// STT and TTS (named for speech until 2.9.0), because the
 /// hand-rolled copies of these rules had drifted apart: desktop compared a
 /// name the restore path spells differently, web had no guard against two
 /// concurrent first builds, and none of them closed the model when its files
@@ -38,14 +40,20 @@ typedef SpeechModelRequest<M, K> = ({
 /// otherwise waits for it and builds its own. No build starts while a
 /// previous model is still closing ([ModelCloseGate]) or while
 /// [closeForRemoval] runs.
-class SpeechModelCache<M extends Object, K extends Object> {
-  SpeechModelCache({
+class SlotModelCache<M extends Object, K extends Object> {
+  SlotModelCache({
     required this._close,
     required this._addCloseListener,
-    SpeechModelReuse Function(K cached, K requested)? decide,
+    SlotModelReuse Function(K cached, K requested)? decide,
+    bool Function(M model)? isRetired,
     @visibleForTesting ModelCloseGate? closeGate,
   }) : _decide = decide ?? _sameKey,
+       _isRetired = isRetired,
        _closeGate = closeGate ?? ModelCloseGate();
+
+  /// Whether a cached model is closing or closed by someone other than this
+  /// cache: it is not handed out again.
+  final bool Function(M model)? _isRetired;
 
   final Future<void> Function(M model) _close;
   final void Function(M model, VoidCallback listener) _addCloseListener;
@@ -53,11 +61,11 @@ class SpeechModelCache<M extends Object, K extends Object> {
   /// Whether a model built for the first key serves a request for the
   /// second. May throw, to refuse a request without closing the model (TTS:
   /// the same model in another language).
-  final SpeechModelReuse Function(K cached, K requested) _decide;
+  final SlotModelReuse Function(K cached, K requested) _decide;
   final ModelCloseGate _closeGate;
 
-  static SpeechModelReuse _sameKey(Object cached, Object requested) =>
-      cached == requested ? SpeechModelReuse.reuse : SpeechModelReuse.rebuild;
+  static SlotModelReuse _sameKey(Object cached, Object requested) =>
+      cached == requested ? SlotModelReuse.reuse : SlotModelReuse.rebuild;
 
   /// The cached model and what it was built for. Never set together with
   /// [_building].
@@ -81,7 +89,7 @@ class SpeechModelCache<M extends Object, K extends Object> {
   /// is the one built. Not reentrant: a `build` that calls back into
   /// [obtain] waits for its own build forever.
   Future<M> obtain(
-    Future<SpeechModelRequest<M, K>> Function() resolve, {
+    Future<SlotModelRequest<M, K>> Function() resolve, {
     void Function(M model)? onReuse,
   }) async {
     while (true) {
@@ -102,7 +110,19 @@ class SpeechModelCache<M extends Object, K extends Object> {
       if (_removal != null || _closeGate.isClosing) continue;
 
       if (_cached case final cached?) {
-        if (_decide(cached.key, request.key) == SpeechModelReuse.reuse) {
+        if (_isRetired?.call(cached.model) ?? false) {
+          // Closing already (the app closed it): forgotten, and its close
+          // awaited at the gate before another is built from its files, so
+          // a removal right after waits for it too.
+          _cached = null;
+          await _closeGate.closeWith(
+            () => _close(cached.model),
+            label: request.label,
+            tag: cached.files,
+          );
+          continue;
+        }
+        if (_decide(cached.key, request.key) == SlotModelReuse.reuse) {
           edgeAiLog('ℹ️  Reusing existing model instance for ${request.label}');
           onReuse?.call(cached.model);
           return cached.model;
@@ -120,7 +140,7 @@ class SpeechModelCache<M extends Object, K extends Object> {
       }
 
       if (_building case final building?) {
-        if (_decide(building.key, request.key) == SpeechModelReuse.reuse) {
+        if (_decide(building.key, request.key) == SlotModelReuse.reuse) {
           final model = await building.completer.future;
           onReuse?.call(model);
           return model;
@@ -187,7 +207,22 @@ class SpeechModelCache<M extends Object, K extends Object> {
     }
   }
 
-  Future<M> _build(SpeechModelRequest<M, K> request) async {
+  /// Closes [model] through the cache: when it is the cached one it is
+  /// forgotten at once and closed at the gate, so no caller gets it while it
+  /// closes and no build starts before it has; any other model is closed
+  /// as it is.
+  Future<void> closeIfCurrent(M model) async {
+    final cached = _cached;
+    if (cached == null || !identical(cached.model, model)) return _close(model);
+    _cached = null;
+    await _closeGate.closeWith(
+      () => _close(model),
+      label: cached.files.join(', '),
+      tag: cached.files,
+    );
+  }
+
+  Future<M> _build(SlotModelRequest<M, K> request) async {
     final completer = Completer<M>();
     _building = (completer: completer, key: request.key, files: request.files);
     final M model;
@@ -231,8 +266,8 @@ class SpeechModelCache<M extends Object, K extends Object> {
   }
 }
 
-/// A cache's [SpeechModelCache.closeForRemoval], as the facade calls it.
-typedef SpeechRemoval =
+/// A cache's [SlotModelCache.closeForRemoval], as the facade calls it.
+typedef SlotRemoval =
     Future<void> Function(
       Set<String> filenames,
       Future<void> Function() remove,
@@ -241,26 +276,26 @@ typedef SpeechRemoval =
 /// Each shell's STT and TTS removals, for `FlutterEdgeAi.uninstallStt` and
 /// `uninstallTts`, which reach a shell only as a `FlutterEdgeAiPlugin`. A side
 /// table rather than a member, so no shell's public API grows one.
-final _sttRemovals = Expando<SpeechRemoval>('SttModelCache');
-final _ttsRemovals = Expando<SpeechRemoval>('TtsModelCache');
+final _sttRemovals = Expando<SlotRemoval>('SttModelCache');
+final _ttsRemovals = Expando<SlotRemoval>('TtsModelCache');
 
 /// Records the removals of [shell]'s STT and TTS caches. A shell without TTS
 /// (web) passes none.
-void attachSpeechModelCaches(
+void attachSlotModelCaches(
   Object shell, {
-  required SpeechRemoval stt,
-  SpeechRemoval? tts,
+  required SlotRemoval stt,
+  SlotRemoval? tts,
 }) {
   _sttRemovals[shell] = stt;
   if (tts != null) _ttsRemovals[shell] = tts;
 }
 
-/// The STT removal [attachSpeechModelCaches] recorded for [shell], or null: a
+/// The STT removal [attachSlotModelCaches] recorded for [shell], or null: a
 /// plugin that is not one of core's shells caches no recognizer here.
-SpeechRemoval? sttRemovalOf(Object shell) => _sttRemovals[shell];
+SlotRemoval? sttRemovalOf(Object shell) => _sttRemovals[shell];
 
-/// The TTS removal [attachSpeechModelCaches] recorded for [shell], or null.
-SpeechRemoval? ttsRemovalOf(Object shell) => _ttsRemovals[shell];
+/// The TTS removal [attachSlotModelCaches] recorded for [shell], or null.
+SlotRemoval? ttsRemovalOf(Object shell) => _ttsRemovals[shell];
 
 /// What an STT recognizer is cached for: the files it opens. Compared
 /// instead of the spec name, which the restore path spells differently from
@@ -282,8 +317,8 @@ String normalizeTtsLanguage(String? language) =>
 /// language is refused, because reusing it would speak the wrong language
 /// with no error and replacing it would close a synthesizer the app still
 /// holds — the app closes it first.
-SpeechModelReuse decideTtsReuse(TtsCacheKey cached, TtsCacheKey requested) {
-  if (cached.name != requested.name) return SpeechModelReuse.rebuild;
+SlotModelReuse decideTtsReuse(TtsCacheKey cached, TtsCacheKey requested) {
+  if (cached.name != requested.name) return SlotModelReuse.rebuild;
   if (cached.language != requested.language) {
     throw StateError(
       'Active TTS synthesizer was created for language '
@@ -291,5 +326,15 @@ SpeechModelReuse decideTtsReuse(TtsCacheKey cached, TtsCacheKey requested) {
       "'${requested.language}'.",
     );
   }
-  return SpeechModelReuse.reuse;
+  return SlotModelReuse.reuse;
 }
+
+final _decisionRemovals = Expando<SlotRemoval>('DecisionModelCache');
+
+/// Records the removal of [shell]'s decision model cache (design 12.1).
+void attachDecisionModelCache(Object shell, SlotRemoval removal) =>
+    _decisionRemovals[shell] = removal;
+
+/// The decision removal [attachDecisionModelCache] recorded for [shell], or
+/// null: a plugin that is not one of core's shells caches no decision model.
+SlotRemoval? decisionRemovalOf(Object shell) => _decisionRemovals[shell];

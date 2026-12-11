@@ -33,6 +33,7 @@ Future<void> recordFilesOf(ModelSpec spec) async {
           ModelManagementType.embedding => ModelType.embedding,
           ModelManagementType.stt => ModelType.stt,
           ModelManagementType.tts => ModelType.tts,
+          ModelManagementType.decision => ModelType.decision,
         },
         hasLoraWeights: false,
       ),

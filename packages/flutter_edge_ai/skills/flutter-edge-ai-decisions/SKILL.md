@@ -395,8 +395,10 @@ switch (answer.questionType) {
   larger `maxTokens`.
 - Noul (`no`/`yes`) and Score (levels `0`…`K − 1`) questions never abstain.
 - Text input only, no `among`, no `context`. Input containing chat-template
-  control text (`<start_of_turn>`, `<end_of_turn>`, `<bos>`, …), or whose
-  prompt does not fit `maxTokens`, throws `ArgumentError` — never truncated.
+  control text (`<start_of_turn>`, `<end_of_turn>`, `<bos>`, …) throws
+  `ArgumentError`; input whose prompt does not fit `maxTokens` throws
+  `DeciderInputTooLongException` (`maxInputTokens`, `actualTokens`) — never
+  truncated.
 - One decision costs one scoring pass per option (176 ms for 6 options on an
   Apple M4 Pro CPU; LiteTune measured 5.0 s for 55 and 7.2 s for 151 on a server
   CPU). Many options by topic belong to an embedding decider.

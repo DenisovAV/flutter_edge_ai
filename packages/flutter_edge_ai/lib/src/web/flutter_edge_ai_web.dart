@@ -1,8 +1,11 @@
 import 'dart:async';
 
+import 'package:flutter_edge_ai/src/decision_model/active_decision_model.dart';
+import 'package:flutter_edge_ai/src/decision_model/decision_model.dart'
+    show DecisionModel;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_edge_ai/src/lifecycle/inference_model_cache.dart';
-import 'package:flutter_edge_ai/src/lifecycle/speech_model_cache.dart';
+import 'package:flutter_edge_ai/src/lifecycle/slot_model_cache.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
@@ -17,12 +20,15 @@ import 'package:flutter_edge_ai/src/embedding/embedder_cache.dart';
 import 'package:flutter_edge_ai/src/embedding/embedder_loader.dart';
 import 'package:flutter_edge_ai/src/model_management/install_rule.dart'
     show refuseForeignRecords;
+import 'package:flutter_edge_ai/src/infrastructure/web_js_interop.dart'
+    show readWebFileBytes, webFileUrls;
 
 class FlutterEdgeAiWeb extends FlutterEdgeAiPlugin {
   FlutterEdgeAiWeb() {
     attachInferenceModelCache(this, _modelCache);
     attachEmbedderCache(this, _embedderCache);
-    attachSpeechModelCaches(this, stt: _sttCache.closeForRemoval);
+    attachSlotModelCaches(this, stt: _sttCache.closeForRemoval);
+    attachDecisionModelCache(this, _decisionCache.closeForRemoval);
   }
 
   static void registerWith(Registrar registrar) {
@@ -63,8 +69,8 @@ class FlutterEdgeAiWeb extends FlutterEdgeAiPlugin {
 
   /// The cached recognizer and the rules for reusing it, shared with the
   /// mobile and desktop shells. Web has no TTS.
-  final SpeechModelCache<SpeechRecognizer, SttCacheKey> _sttCache =
-      SpeechModelCache(
+  final SlotModelCache<SpeechRecognizer, SttCacheKey> _sttCache =
+      SlotModelCache(
         close: (recognizer) => recognizer.close(),
         addCloseListener: (recognizer, listener) =>
             recognizer.addCloseListener(listener),
@@ -368,6 +374,20 @@ class FlutterEdgeAiWeb extends FlutterEdgeAiPlugin {
       sttConfig,
     );
   }
+
+  /// The cached decision model, shared with the other shells (design 12.1).
+  final _decisionCache = newDecisionModelCache();
+
+  @override
+  Future<DecisionModel> createDecisionModel({
+    PreferredBackend? preferredBackend,
+  }) => obtainActiveDecisionModel(
+    _decisionCache,
+    modelManager,
+    preferredBackend: preferredBackend,
+    read: readWebFileBytes,
+    urls: webFileUrls,
+  );
 
   @override
   Future<SpeechSynthesizer> createTtsModel({

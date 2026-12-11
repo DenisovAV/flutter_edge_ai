@@ -3,6 +3,7 @@ part of '../../mobile/flutter_edge_ai_mobile.dart';
 /// Main unified model manager that orchestrates all model operations
 class MobileModelManager extends ModelFileManager
     implements
+        DecisionSlot,
         InstalledModelActivation,
         ActiveEmbeddingIdentityObserver,
         ForgetsInitialization {
@@ -51,6 +52,7 @@ class MobileModelManager extends ModelFileManager
       ('embedding', _restoreActiveEmbeddingModel),
       ('stt', _restoreActiveSttModel),
       ('tts', _restoreActiveTtsModel),
+      ('decision', _restoreActiveDecisionModel),
     ]) {
       try {
         await restore();
@@ -898,6 +900,38 @@ class MobileModelManager extends ModelFileManager
     edgeAiLog('[ModelManager] restored active STT model: $modelFilename');
   }
 
+  /// Mirror of [_restoreActiveSttModel] for the decision role: one file, read
+  /// where its installation (or, installed on the 2.8 path, its record) has
+  /// it.
+  Future<void> _restoreActiveDecisionModel() async {
+    final prefs = await SharedPreferences.getInstance();
+    final identity = ActiveIdentityStore.read(
+      prefs,
+      ActiveIdentityKind.decision,
+    );
+    final name = identity?[PreferencesKeys.activeDecisionName];
+    final filename = identity?[PreferencesKeys.activeDecisionFilename];
+    if (name == null || filename == null) return;
+    final installationId =
+        identity?[PreferencesKeys.activeInstallationId] ??
+        await _installationOfNames('decision', [filename]);
+    final path = await _activeFileLocation(filename, installationId);
+    if (path == null) {
+      restoreNotice(
+        '[ModelManager] active decision restore: $filename is not installed '
+        'or missing — skipping',
+      );
+      return;
+    }
+    _activeDecisionModel = DecisionModelSpec(
+      name: name,
+      files: [DecisionModelFile(source: FileSource(path), filename: filename)],
+      variantId: identity?[PreferencesKeys.activeDecisionVariantId],
+      catalogName: identity?[PreferencesKeys.activeDecisionCatalogName],
+    );
+    edgeAiLog('[ModelManager] restored active decision model: $name');
+  }
+
   /// Mirror of [_restoreActiveSttModel] for TTS. A catalog variant installs
   /// its own list of files, which may differ from [TtsModelType.manifest];
   /// it is always an install storage v2 installation (`draftFor`).
@@ -1638,6 +1672,7 @@ class MobileModelManager extends ModelFileManager
           ?activeEmbeddingModel,
           ?activeSttModel,
           ?activeTtsModel,
+          ?activeDecisionModel,
         ])
           // Another role's: this role's active model is the one going. A
           // built-in OS model reads no file: its spec's name is a carrier.
@@ -1725,6 +1760,7 @@ class MobileModelManager extends ModelFileManager
       ?activeEmbeddingModel,
       ?activeSttModel,
       ?activeTtsModel,
+      ?activeDecisionModel,
     ].any(
       (m) =>
           m.type != exceptType &&
@@ -1763,6 +1799,7 @@ class MobileModelManager extends ModelFileManager
     ModelManagementType.embedding => repo.ModelType.embedding,
     ModelManagementType.stt => repo.ModelType.stt,
     ModelManagementType.tts => repo.ModelType.tts,
+    ModelManagementType.decision => repo.ModelType.decision,
   };
 
   /// Gets all installed models for a specific type
@@ -2081,12 +2118,27 @@ class MobileModelManager extends ModelFileManager
     edgeAiLog('Active TTS identity cleared');
   }
 
+  @override
+  Future<void> clearActiveDecisionIdentity() async {
+    await _ensureInitialized();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await ActiveIdentityStore.clear(prefs, ActiveIdentityKind.decision);
+      _activeDecisionModel = null;
+    } catch (e) {
+      edgeAiLog('[ModelManager] clearActiveDecisionIdentity failed: $e');
+      rethrow;
+    }
+    edgeAiLog('Active decision identity cleared');
+  }
+
   // === Active Model Management ===
 
   ModelSpec? _activeInferenceModel;
   ModelSpec? _activeEmbeddingModel;
   ModelSpec? _activeSttModel;
   ModelSpec? _activeTtsModel;
+  ModelSpec? _activeDecisionModel;
 
   /// Gets the currently active inference model specification
   @override
@@ -2103,6 +2155,10 @@ class MobileModelManager extends ModelFileManager
   /// Gets the currently active TTS model specification
   @override
   ModelSpec? get activeTtsModel => _activeTtsModel;
+
+  /// Gets the currently active decision model specification
+  @override
+  ModelSpec? get activeDecisionModel => _activeDecisionModel;
 
   /// Makes [spec] the active model of its role, as one lifecycle lane step.
   Future<void> _activateModel(
@@ -2129,6 +2185,10 @@ class MobileModelManager extends ModelFileManager
       await _persistActiveTtsIdentity(spec);
       _activeTtsModel = spec;
       edgeAiLog('✅ Set active TTS model: ${spec.name}');
+    } else if (spec is DecisionModelSpec) {
+      await _persistActiveDecisionIdentity(spec);
+      _activeDecisionModel = spec;
+      edgeAiLog('✅ Set active decision model: ${spec.name}');
     } else {
       throw ArgumentError('Unknown ModelSpec type: ${spec.runtimeType}');
     }
@@ -2237,6 +2297,26 @@ class MobileModelManager extends ModelFileManager
       });
     } catch (e, stackTrace) {
       edgeAiLog('[ModelManager] persistActiveSttIdentity failed: $e');
+      Error.throwWithStackTrace(e, stackTrace);
+    }
+  }
+
+  Future<void> _persistActiveDecisionIdentity(DecisionModelSpec spec) async {
+    try {
+      final file = spec.files.single;
+      final installationId = await ServiceRegistry.instance.v2Storage
+          ?.installationOf(spec);
+      final prefs = await SharedPreferences.getInstance();
+      await ActiveIdentityStore.write(prefs, ActiveIdentityKind.decision, {
+        PreferencesKeys.activeInstallationId: ?installationId,
+        PreferencesKeys.activeDecisionName: spec.name,
+        PreferencesKeys.activeDecisionFilename: file.filename,
+        PreferencesKeys.activeDecisionSource: file.source.encode(),
+        PreferencesKeys.activeDecisionVariantId: ?spec.variantId,
+        PreferencesKeys.activeDecisionCatalogName: ?spec.catalogName,
+      });
+    } catch (e, stackTrace) {
+      edgeAiLog('[ModelManager] persistActiveDecisionIdentity failed: $e');
       Error.throwWithStackTrace(e, stackTrace);
     }
   }
@@ -2401,6 +2481,7 @@ class MobileModelManager extends ModelFileManager
         _activeEmbeddingModel,
         _activeSttModel,
         _activeTtsModel,
+        _activeDecisionModel,
       ]) {
         if (active == null) continue;
         for (final file in active.files) {

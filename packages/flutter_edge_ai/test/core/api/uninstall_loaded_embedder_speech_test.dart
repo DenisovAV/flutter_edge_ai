@@ -20,10 +20,13 @@ import '../../support/v2_test_root.dart' show installedV2Path;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter_edge_ai/src/decision_model/decision_model.dart'
+    show debugDecisionCloseLimit;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:flutter_edge_ai/src/decision_model/decision_model_registry.dart';
 import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_install_state_store.dart';
 import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_model_repository.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
@@ -31,8 +34,8 @@ import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.
 import 'package:flutter_edge_ai/src/model_management/active_identity_store.dart';
 import 'package:flutter_edge_ai/src/embedding/embedding_pass.dart';
 import 'package:flutter_edge_ai/src/lifecycle/close_notifier.dart';
-import 'package:flutter_edge_ai/src/lifecycle/speech_model_cache.dart'
-    show attachSpeechModelCaches, sttRemovalOf, ttsRemovalOf;
+import 'package:flutter_edge_ai/src/lifecycle/slot_model_cache.dart'
+    show attachSlotModelCaches, sttRemovalOf, ttsRemovalOf;
 import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart';
 import 'package:flutter_edge_ai/src/model_management/utils/local_file_io.dart'
     show debugBundledResourcesAreCopies;
@@ -46,7 +49,13 @@ import 'package:flutter_edge_ai/src/registry/tts_registry.dart';
 import 'package:flutter_edge_ai/src/services/download_service.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
-import 'package:flutter_edge_ai/engine.dart' show TtsModelTypeManifest;
+import 'package:flutter_edge_ai/engine.dart'
+    show
+        DecisionModelProvider,
+        DecisionSession,
+        DecisionSessionRequest,
+        InstallationFiles,
+        TtsModelTypeManifest;
 
 import '../../catalog/catalog_fixtures.dart' as fixtures;
 
@@ -749,13 +758,13 @@ void main() {
         final shell = FlutterEdgeAiPlugin.instance;
         final removal = ttsRemovalOf(shell)!;
         // As when the old model's close runs past the gate's deadline.
-        attachSpeechModelCaches(
+        attachSlotModelCaches(
           shell,
           stt: sttRemovalOf(shell)!,
           tts: (names, remove) async => throw TimeoutException('close'),
         );
         addTearDown(
-          () => attachSpeechModelCaches(
+          () => attachSlotModelCaches(
             shell,
             stt: sttRemovalOf(shell)!,
             tts: removal,
@@ -778,7 +787,7 @@ void main() {
         expect(role.active(manager), before);
         expect(role.isClosed(live), isFalse);
 
-        attachSpeechModelCaches(shell, stt: sttRemovalOf(shell)!, tts: removal);
+        attachSlotModelCaches(shell, stt: sttRemovalOf(shell)!, tts: removal);
         await role.install('https://example.com/b89v2');
         expect(role.active(manager), isNot(before));
         expect(role.isClosed(live), isTrue);
@@ -795,13 +804,13 @@ void main() {
         final shell = FlutterEdgeAiPlugin.instance;
         final removal = ttsRemovalOf(shell)!;
         addTearDown(
-          () => attachSpeechModelCaches(
+          () => attachSlotModelCaches(
             shell,
             stt: sttRemovalOf(shell)!,
             tts: removal,
           ),
         );
-        attachSpeechModelCaches(
+        attachSlotModelCaches(
           shell,
           stt: sttRemovalOf(shell)!,
           tts: (names, remove) async {
@@ -820,7 +829,7 @@ void main() {
             ),
           ),
         );
-        attachSpeechModelCaches(shell, stt: sttRemovalOf(shell)!, tts: removal);
+        attachSlotModelCaches(shell, stt: sttRemovalOf(shell)!, tts: removal);
         await role.uninstall();
       });
 
@@ -2036,6 +2045,365 @@ void main() {
           expect(manager.activeEmbeddingModel, isNotNull);
         },
       );
+    });
+  }
+
+  for (final shell in _Shell.values) {
+    group('the decision role on the ${shell.name} shell', () {
+      const url = 'https://example.com/pr10/laya_s256.task';
+
+      setUp(() {
+        shell.install();
+        addTearDown(() => FlutterEdgeAi.clearActiveDecisionIdentity());
+        // The desktop shell is a process singleton: what it cached goes.
+        addTearDown(() => FlutterEdgeAi.uninstallDecisionModel());
+      });
+
+      test('an install with its size is active, and its provider '
+          'builds the model from the installation\'s files, once', () async {
+        final provider = _FakeDecisionProvider();
+        DecisionModelRegistry.instance.registerAll([provider]);
+
+        final installation = await FlutterEdgeAi.installDecisionModel()
+            .fromNetwork(url, expectedSize: _fixtureBytes.length)
+            .install();
+
+        expect(FlutterEdgeAi.hasActiveDecisionModel(), isTrue);
+        expect(FlutterEdgeAi.activeDecisionModelSpec?.name, 'laya_s256');
+        final model = await FlutterEdgeAi.getActiveDecisionModel();
+        final files = provider.built.single.files;
+        expect(files.installationId, installation.installationId);
+        expect(File(files.path('laya_s256.task')).existsSync(), isTrue);
+        expect(await FlutterEdgeAi.getActiveDecisionModel(), same(model));
+        final [listed] = await FlutterEdgeAi.listInstallations(
+          type: ModelManagementType.decision,
+        );
+        expect(listed.installationId, installation.installationId);
+        expect(listed.isActive, isTrue);
+      });
+
+      test('with no provider, or one that cannot run it here, nothing is '
+          'downloaded', () async {
+        _FixtureDownloadService.downloaded.clear();
+        await expectLater(
+          FlutterEdgeAi.installDecisionModel().fromNetwork(url).install(),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains('initialize(decisionModels:'),
+            ),
+          ),
+        );
+        DecisionModelRegistry.instance.registerAll([
+          _FakeDecisionProvider(refusal: 'GLiNER does not run on the web'),
+        ]);
+        await expectLater(
+          FlutterEdgeAi.installDecisionModel().fromNetwork(url).install(),
+          throwsA(isA<DeciderUnsupportedException>()),
+        );
+        expect(_FixtureDownloadService.downloaded, isEmpty);
+        expect(FlutterEdgeAi.hasActiveDecisionModel(), isFalse);
+      });
+
+      test('another size is refused before it is made active', () async {
+        DecisionModelRegistry.instance.registerAll([_FakeDecisionProvider()]);
+        await expectLater(
+          FlutterEdgeAi.installDecisionModel()
+              .fromNetwork(url, expectedSize: _fixtureBytes.length + 1)
+              .install(),
+          throwsA(isA<ModelValidationException>()),
+        );
+        expect(FlutterEdgeAi.hasActiveDecisionModel(), isFalse);
+      });
+
+      test(
+        'uninstalling the active model closes it and its deciders',
+        () async {
+          DecisionModelRegistry.instance.registerAll([_FakeDecisionProvider()]);
+          await FlutterEdgeAi.installDecisionModel().fromNetwork(url).install();
+          final model = await FlutterEdgeAi.getActiveDecisionModel();
+          final decider = await model.createDecider(
+            question: 'Who answers?',
+            options: [DeciderOption('billing'), DeciderOption('support')],
+          );
+
+          // A session whose close takes a while: the uninstall waits for it
+          // before the files go.
+          final session = (model as _FakeDecisionModel).sessions.single;
+
+          await FlutterEdgeAi.uninstallDecisionModel();
+
+          expect(session.closed, isTrue);
+          expect(model.isClosed, isTrue);
+          expect(decider.isClosed, isTrue);
+          expect(FlutterEdgeAi.hasActiveDecisionModel(), isFalse);
+          expect(
+            await FlutterEdgeAi.listInstallations(
+              type: ModelManagementType.decision,
+            ),
+            isEmpty,
+          );
+        },
+      );
+
+      test('a close that timed out for the app still holds the files: an '
+          'uninstall right after waits for it to end', () async {
+        debugDecisionCloseLimit = const Duration(milliseconds: 20);
+
+        addTearDown(() => debugDecisionCloseLimit = null);
+
+        final provider = _FakeDecisionProvider();
+
+        DecisionModelRegistry.instance.registerAll([provider]);
+
+        await FlutterEdgeAi.installDecisionModel().fromNetwork(url).install();
+
+        final model = await FlutterEdgeAi.getActiveDecisionModel();
+
+        await model.createDecider(
+          question: 'Who answers?',
+
+          options: [DeciderOption('billing'), DeciderOption('support')],
+        );
+
+        final file = provider.built.single.files.path('laya_s256.task');
+
+        // Its session takes 200 ms to close: the app's wait ends first.
+
+        await expectLater(model.close(), throwsA(isA<TimeoutException>()));
+
+        final uninstall = FlutterEdgeAi.uninstallDecisionModel();
+
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+
+        expect(File(file).existsSync(), isTrue, reason: 'still closing');
+
+        await uninstall;
+
+        expect(File(file).existsSync(), isFalse);
+
+        expect((model as _FakeDecisionModel).sessions.single.closed, isTrue);
+      });
+
+      test('an uninstall right after the app closes the model waits for its '
+          'sessions to close before the files go', () async {
+        DecisionModelRegistry.instance.registerAll([_FakeDecisionProvider()]);
+        await FlutterEdgeAi.installDecisionModel().fromNetwork(url).install();
+        final model = await FlutterEdgeAi.getActiveDecisionModel();
+        await model.createDecider(
+          question: 'Who answers?',
+          options: [DeciderOption('billing'), DeciderOption('support')],
+        );
+        final session = (model as _FakeDecisionModel).sessions.single;
+
+        unawaited(model.close());
+        await FlutterEdgeAi.uninstallDecisionModel();
+
+        expect(session.closed, isTrue);
+        expect(model.closeModelCalls, 1);
+      });
+
+      test(
+        'an engine failure closes the model through its cache: the next '
+        'getActiveDecisionModel builds a new one, never the closing one',
+        () async {
+          final provider = _FakeDecisionProvider();
+          DecisionModelRegistry.instance.registerAll([provider]);
+          await FlutterEdgeAi.installDecisionModel().fromNetwork(url).install();
+          final model = await FlutterEdgeAi.getActiveDecisionModel();
+          final decider = await model.createDecider(
+            question: 'Who answers?',
+            options: [DeciderOption('billing'), DeciderOption('support')],
+          );
+
+          final failing = decider.choose(
+            DeciderInput(EmbeddingInput.text('x')),
+          );
+          // Asked while the failed model closes (its session close is slow).
+          await pumpEventQueue();
+          final next = FlutterEdgeAi.getActiveDecisionModel();
+
+          await expectLater(failing, throwsA(isA<DeciderEngineException>()));
+          expect(await next, isNot(same(model)));
+          expect((await next).isClosed, isFalse);
+          expect(model.isClosed, isTrue);
+          expect(provider.openAtBuild, [0, 0], reason: 'built after it closed');
+        },
+      );
+
+      test('uninstallModel by file name closes the decision model the cache '
+          'still holds from it', () async {
+        DecisionModelRegistry.instance.registerAll([_FakeDecisionProvider()]);
+        await FlutterEdgeAi.installDecisionModel().fromNetwork(url).install();
+        final model = await FlutterEdgeAi.getActiveDecisionModel();
+        // No longer the active one, still held by the cache and the app.
+        await FlutterEdgeAi.clearActiveDecisionIdentity();
+
+        await FlutterEdgeAi.uninstallModel('laya_s256.task');
+
+        expect(model.isClosed, isTrue);
+      });
+
+      test('a decision model file under 1 MB installs and loads', () async {
+        final provider = _FakeDecisionProvider();
+        DecisionModelRegistry.instance.registerAll([provider]);
+        final small = File('${documents.path}/picked/tiny.task')
+          ..createSync(recursive: true)
+          ..writeAsBytesSync(List.filled(4096, 7));
+
+        await FlutterEdgeAi.installDecisionModel()
+            .fromFile(small.path)
+            .install();
+        await FlutterEdgeAi.getActiveDecisionModel();
+
+        expect(provider.built, hasLength(1));
+      });
+
+      test('a model the app is closing is not handed out again; the next is '
+          'built once it has closed', () async {
+        final provider = _FakeDecisionProvider();
+        DecisionModelRegistry.instance.registerAll([provider]);
+        await FlutterEdgeAi.installDecisionModel().fromNetwork(url).install();
+        final model = await FlutterEdgeAi.getActiveDecisionModel();
+        await model.createDecider(
+          question: 'Who answers?',
+          options: [DeciderOption('billing'), DeciderOption('support')],
+        );
+
+        final closing = model.close();
+        final next = await FlutterEdgeAi.getActiveDecisionModel();
+        await closing;
+
+        expect(next, isNot(same(model)));
+        expect(next.isClosed, isFalse);
+
+        // Built once the closing one had closed: never two at once, and an
+
+        // uninstall right after waits for that close.
+
+        expect(provider.openAtBuild, [0, 0]);
+      });
+
+      test('a second installation is made active by its id, replacing the '
+          'cached model', () async {
+        DecisionModelRegistry.instance.registerAll([_FakeDecisionProvider()]);
+        final first = await FlutterEdgeAi.installDecisionModel()
+            .fromNetwork(url)
+            .install();
+        final second = await FlutterEdgeAi.installDecisionModel()
+            .fromNetwork('https://example.com/pr10/gliner_s256.task')
+            .install(activate: false);
+        final model = await FlutterEdgeAi.getActiveDecisionModel();
+
+        await FlutterEdgeAi.activateDecisionModel(second.installationId);
+        final next = await FlutterEdgeAi.getActiveDecisionModel();
+
+        expect(FlutterEdgeAi.activeDecisionModelSpec?.name, 'gliner_s256');
+        expect(next, isNot(same(model)));
+        expect(model.isClosed, isTrue);
+        expect(first.installationId, isNot(second.installationId));
+      });
+
+      test('the active model is restored at the next start', () async {
+        DecisionModelRegistry.instance.registerAll([_FakeDecisionProvider()]);
+        await FlutterEdgeAi.installDecisionModel().fromNetwork(url).install();
+
+        _resetRegistries();
+        await ServiceRegistry.initialize(
+          downloadService: _FixtureDownloadService(_fixtureBytes),
+        );
+        final provider = _FakeDecisionProvider();
+        DecisionModelRegistry.instance.registerAll([provider]);
+        FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
+        await FlutterEdgeAiPlugin.instance.modelManager.ensureInitialized();
+
+        expect(FlutterEdgeAi.activeDecisionModelSpec?.name, 'laya_s256');
+        expect(await FlutterEdgeAi.getActiveDecisionModel(), isNotNull);
+        expect(provider.built.single.files.files, ['laya_s256.task']);
+        final [listed] = await FlutterEdgeAi.listInstallations(
+          type: ModelManagementType.decision,
+        );
+        expect(
+          provider.built.single.files.installationId,
+          listed.installationId,
+        );
+      });
+
+      test(
+        'a fromFile model is restored at the next start, read in place',
+        () async {
+          DecisionModelRegistry.instance.registerAll([_FakeDecisionProvider()]);
+          final picked = File('${documents.path}/picked/laya_s512.task')
+            ..createSync(recursive: true)
+            ..writeAsBytesSync(_fixtureBytes);
+          await FlutterEdgeAi.installDecisionModel()
+              .fromFile(picked.path)
+              .install();
+
+          _resetRegistries();
+          await ServiceRegistry.initialize(
+            downloadService: _FixtureDownloadService(_fixtureBytes),
+          );
+          final provider = _FakeDecisionProvider();
+          DecisionModelRegistry.instance.registerAll([provider]);
+          shell.install();
+          await FlutterEdgeAiPlugin.instance.modelManager.ensureInitialized();
+
+          expect(FlutterEdgeAi.activeDecisionModelSpec?.name, 'laya_s512');
+          await FlutterEdgeAi.getActiveDecisionModel();
+          expect(provider.built.last.files.path('laya_s512.task'), picked.path);
+        },
+      );
+
+      test(
+        'a model whose file is gone is not restored at the next start',
+        () async {
+          final provider = _FakeDecisionProvider();
+          DecisionModelRegistry.instance.registerAll([provider]);
+          await FlutterEdgeAi.installDecisionModel().fromNetwork(url).install();
+          await FlutterEdgeAi.getActiveDecisionModel();
+          final file = provider.built.single.files.path('laya_s256.task');
+          // Closed first: the desktop shell keeps what it built.
+          await provider.built.single.close();
+          File(file).deleteSync();
+
+          _resetRegistries();
+          await ServiceRegistry.initialize(
+            downloadService: _FixtureDownloadService(_fixtureBytes),
+          );
+          FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
+          await FlutterEdgeAiPlugin.instance.modelManager.ensureInitialized();
+
+          expect(FlutterEdgeAi.hasActiveDecisionModel(), isFalse);
+        },
+      );
+
+      test('fromFile reads the app\'s file in place, by its install record, as '
+          'the other roles do', () async {
+        final provider = _FakeDecisionProvider();
+        DecisionModelRegistry.instance.registerAll([provider]);
+        final picked = File('${documents.path}/picked/laya_s512.task')
+          ..createSync(recursive: true)
+          ..writeAsBytesSync(_fixtureBytes);
+
+        await FlutterEdgeAi.installDecisionModel()
+            .fromFile(picked.path)
+            .install();
+        await FlutterEdgeAi.getActiveDecisionModel();
+
+        expect(provider.built.single.files.path('laya_s512.task'), picked.path);
+        expect(
+          await ServiceRegistry.instance.modelRepository.loadModel(
+            'laya_s512.task',
+          ),
+          isA<repo.ModelInfo>().having(
+            (r) => r.type,
+            'type',
+            repo.ModelType.decision,
+          ),
+        );
+      });
     });
   }
 
@@ -3522,6 +3890,7 @@ void _resetRegistries() {
   EmbeddingRegistry.instance.reset();
   SttRegistry.instance.reset();
   TtsRegistry.instance.reset();
+  DecisionModelRegistry.instance.reset();
 }
 
 Future<void> _installEmbedder() => FlutterEdgeAi.installEmbedder()
@@ -3839,5 +4208,90 @@ class _SwappingRepository extends SharedPreferencesModelRepository {
       );
     }
     return super.loadModel(id);
+  }
+}
+
+/// A provider of every decision model, recording what it built.
+final class _FakeDecisionProvider extends DecisionModelProvider {
+  _FakeDecisionProvider({this.refusal});
+
+  /// What describe refuses with, when set.
+  final String? refusal;
+  final built = <_FakeDecisionModel>[];
+
+  /// For each build, how many models built before it were still open.
+  final openAtBuild = <int>[];
+
+  @override
+  String get name => 'FakeDecision';
+
+  @override
+  bool canHandle(DecisionModelSpec spec) => true;
+
+  @override
+  DecisionModelDescription describe(DecisionModelSpec spec) {
+    if (refusal case final why?) throw DeciderUnsupportedException(why);
+    return DecisionModelDescription(
+      questionTypes: {DeciderQuestionType.choice},
+      maxInputTokens: 256,
+      backends: {PreferredBackend.cpu},
+    );
+  }
+
+  @override
+  Future<DecisionModel> createModel(
+    DecisionModelSpec spec,
+    InstallationFiles files,
+    RuntimeConfig config,
+  ) async {
+    final model = _FakeDecisionModel(spec, files, describe(spec));
+    openAtBuild.add(built.where((m) => !m.isClosed).length);
+    built.add(model);
+    return model;
+  }
+}
+
+final class _FakeDecisionModel extends DecisionModel {
+  _FakeDecisionModel(this.spec, this.files, this.description);
+
+  @override
+  final DecisionModelSpec spec;
+  final InstallationFiles files;
+
+  @override
+  final DecisionModelDescription description;
+
+  var closeModelCalls = 0;
+
+  @override
+  PreferredBackend get activeBackend => PreferredBackend.cpu;
+
+  @override
+  Future<void> closeModel() async => closeModelCalls++;
+
+  final sessions = <_SlowSession>[];
+
+  @override
+  Future<DecisionSession> openSession(DecisionSessionRequest request) async {
+    final session = _SlowSession();
+    sessions.add(session);
+    return session;
+  }
+}
+
+/// A session whose close ends a moment later.
+final class _SlowSession implements DecisionSession {
+  var closed = false;
+
+  @override
+  Future<DeciderAnswer> answer(
+    DeciderRequest request, {
+    CancelToken? cancelToken,
+  }) async => throw StateError('the engine stopped');
+
+  @override
+  Future<void> close() async {
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    closed = true;
   }
 }

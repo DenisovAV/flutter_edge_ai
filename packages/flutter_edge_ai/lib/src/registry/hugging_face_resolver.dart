@@ -12,7 +12,8 @@ import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
 /// Every field is nullable: `null` means "the source is silent — use the SDK
 /// default". These are the *how-to-run* knobs the app passes as `defaults:`
 /// to `FlutterEdgeAi.getActiveModel` / `openModel` (inference),
-/// `getActiveEmbedder`, `getActiveStt` and `getActiveTts`, NOT install-time
+/// `getActiveEmbedder`, `getActiveStt`, `getActiveTts` and
+/// `getActiveDecisionModel` (its backend), NOT install-time
 /// identity. One class serves every role: each call reads the fields its
 /// role uses (named on each field) and ignores the rest.
 /// They are **overridable defaults**, never authoritative config baked into the
@@ -30,7 +31,7 @@ class ModelRuntimeDefaults {
   final int? maxTokens;
 
   /// Recommended backend for this device (for an LLM, its text decoder).
-  /// Read by: inference, embedding, stt, tts.
+  /// Read by: inference, embedding, stt, tts, decision.
   final PreferredBackend? preferredBackend;
 
   /// Declared vision capability (`capabilities.vision`). Read by: inference,

@@ -12,6 +12,7 @@ library;
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/model.dart';
 import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
+import 'package:flutter_edge_ai/src/model_management/types/model_file_role.dart';
 import 'package:flutter_edge_ai/src/utils/file_name_utils.dart';
 import 'package:flutter_edge_ai/src/utils/file_names.dart'
     show isSelfContainedEmbeddingFilename;
@@ -22,6 +23,7 @@ part 'types/inference_model_spec.dart';
 part 'types/embedding_model_spec.dart';
 part 'types/stt_model_spec.dart';
 part 'types/tts_model_spec.dart';
+part 'types/decision_model_spec.dart';
 part 'types/storage_info.dart';
 part 'exceptions/model_exceptions.dart';
 

@@ -27,6 +27,14 @@ enum ActiveIdentityKind {
   tts(PreferencesKeys.activeTtsIdentity, [
     PreferencesKeys.activeTtsName,
     PreferencesKeys.activeTtsModelType,
+  ]),
+
+  /// No release wrote per-field keys for it: [fields] are its record's names
+  /// only, and reading or clearing them finds nothing.
+  decision(PreferencesKeys.activeDecisionIdentity, [
+    PreferencesKeys.activeDecisionName,
+    PreferencesKeys.activeDecisionFilename,
+    PreferencesKeys.activeDecisionSource,
   ]);
 
   const ActiveIdentityKind(this.key, this.fields);

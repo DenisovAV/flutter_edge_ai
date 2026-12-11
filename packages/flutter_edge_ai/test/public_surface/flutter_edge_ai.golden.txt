@@ -21,8 +21,10 @@ Decider class abstract base experimental
 DeciderAnswer class final experimental
 DeciderCancelledException class final experimental
 DeciderCapabilities class final experimental
+DeciderEngineException class final experimental
 DeciderException class abstract base experimental
 DeciderInput class final experimental
+DeciderInputTooLongException class final experimental
 DeciderMethod class final experimental
 DeciderOption class final experimental
 DeciderProvenance class final experimental
@@ -30,6 +32,13 @@ DeciderQuestionType class final experimental
 DeciderRequest class final experimental
 DeciderSpaceMismatchException class final experimental
 DeciderUnsupportedException class final experimental
+DecisionCalibration class abstract base experimental
+DecisionInstallation class final experimental
+DecisionInstallationBuilder class final experimental
+DecisionModel class abstract base experimental
+DecisionModelDescription class final experimental
+DecisionModelFile class final
+DecisionModelSpec class final
 DiagnosticReport class
 DownloadCancelledException class
 DownloadError class sealed
@@ -101,9 +110,11 @@ MessageType enum
 ModelArtifact class final
 ModelCatalog class abstract base
 ModelCatalogSource class abstract interface
+ModelDecisionCalibration class final experimental
 ModelFamily class abstract interface
 ModelFile class abstract
 ModelFileManager class abstract
+ModelFileRole class final
 ModelFileType enum
 ModelManagementType enum
 ModelReplacePolicy enum

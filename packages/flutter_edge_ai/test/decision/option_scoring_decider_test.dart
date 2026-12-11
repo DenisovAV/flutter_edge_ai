@@ -997,14 +997,15 @@ void main() {
         'truncating it', () async {
       final (d, scorer) = await _emotionDecider();
       scorer.promptLength = 1023;
+      // K7 (B14): DeciderInputTooLongException, no longer ArgumentError.
       await expectLater(
         d.choose(DeciderInput(EmbeddingInput.text('a very long state'))),
         throwsA(
-          isA<ArgumentError>().having(
-            (e) => e.message,
-            'message',
-            contains('maxTokens 1024'),
-          ),
+          isA<DeciderInputTooLongException>()
+              .having((e) => e.maxInputTokens, 'maxInputTokens', 1024)
+              .having((e) => e.actualTokens, 'actualTokens', greaterThan(1024))
+              .having((e) => e.optionId, 'optionId', isNull)
+              .having((e) => e.message, 'message', contains('maxTokens 1024')),
         ),
       );
       expect(scorer.scoreCalls, 0);
@@ -1316,7 +1317,10 @@ void main() {
         };
         await choose(d, s, scores);
         s.promptLength = 11;
-        await expectLater(choose(d, s, scores), throwsArgumentError);
+        await expectLater(
+          choose(d, s, scores),
+          throwsA(isA<DeciderInputTooLongException>()),
+        );
       },
     );
   });

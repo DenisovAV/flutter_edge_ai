@@ -7,6 +7,9 @@ import 'package:flutter/foundation.dart'
         TargetPlatform,
         visibleForTesting;
 import 'package:path/path.dart' as path;
+import 'package:flutter_edge_ai/src/decision_model/decision_model_provider.dart';
+import 'package:flutter_edge_ai/src/decision_model/decision_model_registry.dart';
+import 'package:flutter_edge_ai/src/model_management/decision_slot.dart';
 import 'package:flutter_edge_ai/src/model_management/forgets_initialization.dart';
 import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
 import 'package:flutter_edge_ai/src/lifecycle/zone_safe_tail.dart';
@@ -26,8 +29,12 @@ import 'package:flutter_edge_ai/src/model_management/active_embedding_identity.d
     show noActiveEmbedderError;
 import 'package:flutter_edge_ai/src/embedding/embedder_cache.dart'
     show embedderCacheOf;
-import 'package:flutter_edge_ai/src/lifecycle/speech_model_cache.dart'
-    show sttRemovalOf, ttsRemovalOf;
+import 'package:flutter_edge_ai/src/lifecycle/slot_model_cache.dart'
+    show decisionRemovalOf, sttRemovalOf, ttsRemovalOf;
+import 'package:flutter_edge_ai/src/api/decision_installation_builder.dart';
+import 'package:meta/meta.dart' show experimental;
+import 'package:flutter_edge_ai/src/decision_model/decision_model.dart'
+    show DecisionModel;
 import 'package:flutter_edge_ai/src/lifecycle/inference_model_cache.dart'
     show inferenceModelCacheOf;
 import 'package:flutter_edge_ai/src/model_management/install_rule.dart'
@@ -186,6 +193,9 @@ class FlutterEdgeAi {
   /// - [huggingFaceToken]: Optional HuggingFace API token for authenticated downloads
   /// - [maxDownloadRetries]: Maximum retry attempts for transient errors (default: 10)
   ///   Note: Auth errors (401/403/404) always fail after 1 attempt
+  /// - [decisionModels]: the providers of decision models
+  ///   (`installDecisionModel`, `getActiveDecisionModel`), e.g. an engine
+  ///   package's `DecisionModelProvider`
   /// - [webStorageMode]: Storage mode for web platform (default: WebStorageMode.cacheApi)
   ///   - cacheApi: Cache API with Blob URLs (for models <2GB)
   ///   - streaming: OPFS with streaming (for models >2GB like E4B, 7B, 27B)
@@ -230,6 +240,7 @@ class FlutterEdgeAi {
     List<EmbeddingTokenizerProvider> embeddingTokenizers = const [],
     List<SttBackendProvider> sttBackends = const [],
     List<TtsBackendProvider> ttsBackends = const [],
+    List<DecisionModelProvider> decisionModels = const [],
     // Opt-in agentic "skills" runtime, provided by the `flutter_edge_ai_agent`
     // package (each executor `implements SkillExecutorProvider`). Core holds
     // only this list + the probe-chain [SkillExecutorRegistry]; the concrete
@@ -356,6 +367,9 @@ class FlutterEdgeAi {
       }
       if (ttsBackends.isNotEmpty) {
         TtsRegistry.instance.registerAll(ttsBackends);
+      }
+      if (decisionModels.isNotEmpty) {
+        DecisionModelRegistry.instance.registerAll(decisionModels);
       }
       if (skillExecutors.isNotEmpty) {
         SkillExecutorRegistry.instance.registerAll(skillExecutors);
@@ -1574,6 +1588,107 @@ class FlutterEdgeAi {
   static Future<void> clearActiveTtsIdentity() =>
       FlutterEdgeAiPlugin.instance.modelManager.clearActiveTtsIdentity();
 
+  // === Decision models (design 12.1, 14.3) ===
+
+  /// Start building a decision model installation (a file a
+  /// `DecisionModelProvider` registered with
+  /// `initialize(decisionModels: …)` turns into a [DecisionModel]).
+  @experimental
+  static DecisionInstallationBuilder installDecisionModel() =>
+      DecisionInstallationBuilder();
+
+  /// Makes the decision installation [installationId] the active decision
+  /// model, as its install made it; the errors of [activateModel].
+  @experimental
+  static Future<void> activateDecisionModel(String installationId) async {
+    requireDecisionSlot(FlutterEdgeAiPlugin.instance.modelManager);
+    return activateInstallation(
+      installationId,
+      ModelManagementType.decision,
+      call: 'activateDecisionModel',
+    );
+  }
+
+  /// The active decision model's spec, or null.
+  @experimental
+  static DecisionModelSpec? get activeDecisionModelSpec =>
+      switch (activeDecisionModelOf(
+        FlutterEdgeAiPlugin.instance.modelManager,
+      )) {
+        final DecisionModelSpec spec => spec,
+        _ => null,
+      };
+
+  /// Whether a decision model is installed and active.
+  @experimental
+  static bool hasActiveDecisionModel() => activeDecisionModelSpec != null;
+
+  /// The active decision model, ready to create deciders
+  /// ([DecisionModel.createDecider]). Built by its provider once and cached:
+  /// another call with the same [preferredBackend] returns the same model
+  /// until it is closed, replaced or uninstalled, which closes it and its
+  /// deciders. A call with another [preferredBackend] builds the model again
+  /// and closes the cached one with its deciders.
+  ///
+  /// Throws [StateError] with no active model, when no registered provider
+  /// handles it (`initialize(decisionModels: …)`), when the provider of the
+  /// catalog it was installed from is missing, or when a file of it is gone;
+  /// and the provider's `DeciderUnsupportedException` when it cannot run
+  /// here.
+  @experimental
+  static Future<DecisionModel> getActiveDecisionModel({
+    ModelRuntimeDefaults? defaults,
+    PreferredBackend? preferredBackend,
+  }) async {
+    requireDecisionSlot(FlutterEdgeAiPlugin.instance.modelManager);
+    return FlutterEdgeAiPlugin.instance.createDecisionModel(
+      preferredBackend: preferredBackend ?? defaults?.preferredBackend,
+    );
+  }
+
+  /// Clears the active decision identity (in-memory spec + persisted prefs):
+  /// the slot, not the files.
+  @experimental
+  static Future<void> clearActiveDecisionIdentity() async =>
+      clearActiveDecisionIdentityOf(FlutterEdgeAiPlugin.instance.modelManager);
+
+  /// Uninstalls the active decision model, as [uninstallStt] uninstalls the
+  /// active speech recognizer: its files and identity, the model
+  /// [getActiveDecisionModel] built from them and its deciders closed first.
+  /// No-op with none active. With [installationId] that decision
+  /// installation is uninstalled instead, as [uninstallStt] does with one.
+  @experimental
+  static Future<void> uninstallDecisionModel([String? installationId]) async {
+    final plugin = FlutterEdgeAiPlugin.instance;
+    final manager = plugin.modelManager;
+    requireDecisionSlot(manager);
+    if (installationId != null) {
+      return _uninstallById(
+        installationId,
+        ModelManagementType.decision,
+        call: 'uninstallDecisionModel',
+      );
+    }
+    final spec = activeDecisionModelOf(manager);
+    if (spec == null) return;
+    final lane = ServiceRegistry.instance.lifecycleLane;
+    final sources = await _recordedSources(spec);
+    Future<void> remove() => _removeIfStillActive(
+      spec,
+      sources: sources,
+      lane: lane,
+      active: () => activeDecisionModelOf(manager),
+      deleteFiles: () => manager.deleteModel(spec),
+      remove: () async {
+        await manager.deleteModel(spec);
+        await clearActiveDecisionIdentityOf(manager);
+      },
+    );
+    final removal = decisionRemovalOf(plugin);
+    if (removal == null) return remove();
+    return removal({for (final file in spec.files) file.filename}, remove);
+  }
+
   /// Uninstall a model
   ///
   /// Removes the model's metadata and core's copy of its file. A file the app
@@ -1649,8 +1764,12 @@ class FlutterEdgeAi {
   /// [modelId] may also be an inference installation's id
   /// ([listInstallations], `InferenceInstallation.installationId`): its
   /// installation goes whole, or, for a legacy entry, its file. Another
-  /// kind's id throws [ArgumentError]: [uninstallEmbedder], [uninstallStt]
-  /// and [uninstallTts] take those.
+  /// kind's id throws [ArgumentError]: [uninstallEmbedder], [uninstallStt],
+  /// [uninstallTts] and [uninstallDecisionModel] take those.
+  ///
+  /// A model of another role that is no longer active but still open from
+  /// the file (an embedder, recognizer, synthesizer or decision model) is
+  /// closed before the file goes.
   ///
   /// Parameters:
   /// - [modelId]: Model filename to uninstall, a directory model's name, a
@@ -1925,9 +2044,11 @@ class FlutterEdgeAi {
     return cache.closeForRemovalOfAny(names, remove);
   }
 
-  /// Runs [delete] once the embedder, recognizer and synthesizer the shell
+  /// Runs [delete] once the embedder, recognizer, synthesizer and decision
+  /// model the shell
   /// still holds open from any of [filenames] are closed, as
-  /// [uninstallEmbedder], [uninstallStt] and [uninstallTts] close theirs: a
+  /// [uninstallEmbedder], [uninstallStt], [uninstallTts] and
+  /// [uninstallDecisionModel] close theirs: a
   /// model of another role that is no longer the active one (another install
   /// replaced it, or its identity was cleared) but that the cache, and the
   /// app's handle, still read from.
@@ -1964,12 +2085,20 @@ class FlutterEdgeAi {
       await delete();
     });
 
+    Future<void> decisionModels() async {
+      await again();
+      final removal = decisionRemovalOf(plugin);
+      return removal == null
+          ? checkedDelete()
+          : removal(current, checkedDelete);
+    }
+
     Future<void> synthesizers() async {
       await again();
       final removal = ttsRemovalOf(plugin);
       return removal == null
-          ? checkedDelete()
-          : removal(current, checkedDelete);
+          ? decisionModels()
+          : removal(current, decisionModels);
     }
 
     Future<void> recognizers() async {
@@ -2583,6 +2712,7 @@ class FlutterEdgeAi {
     ModelManagementType.embedding => manager.clearActiveEmbeddingIdentity(),
     ModelManagementType.stt => manager.clearActiveSttIdentity(),
     ModelManagementType.tts => manager.clearActiveTtsIdentity(),
+    ModelManagementType.decision => clearActiveDecisionIdentityOf(manager),
   };
 
   /// Runs [remove], the deleting step of `uninstallEmbedder`, `uninstallStt`
@@ -2821,6 +2951,7 @@ class FlutterEdgeAi {
     EmbeddingTokenizerRegistry.instance.reset();
     SttRegistry.instance.reset();
     TtsRegistry.instance.reset();
+    DecisionModelRegistry.instance.reset();
     SkillExecutorRegistry.instance.reset();
     HuggingFaceResolverRegistry.instance.reset();
     forgetLoadedProviders();

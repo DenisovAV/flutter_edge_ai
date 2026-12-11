@@ -117,11 +117,11 @@ void main() {
     });
 
     test('an unknown role with the shared shape is foreign', () {
-      const id = 'decision:3fa1c09be2d4417a';
+      const id = 'hologram:3fa1c09be2d4417a';
       final raw = jsonEncode({
         ...json(),
         'installationId': id,
-        'role': 'decision',
+        'role': 'hologram',
       });
       final stored = classifyManifest(id, raw);
       expect(stored, isA<ForeignManifest>());
@@ -243,14 +243,14 @@ void main() {
         ...json(),
         'schema': 2,
         'rev': '7',
-        'role': 'decision',
-        'installationId': 'decision:3fa1c09be2d4417a',
+        'role': 'hologram',
+        'installationId': 'hologram:3fa1c09be2d4417a',
         'files': [
           {'path': '../elsewhere', 'artifact': 'v2:3fa1c09be2d4417a/../x'},
           {'artifact': 'blob:sha256/abc'},
         ],
       });
-      final stored = classifyManifest('decision:3fa1c09be2d4417a', raw);
+      final stored = classifyManifest('hologram:3fa1c09be2d4417a', raw);
       expect(stored, isA<ForeignManifest>());
       expect((stored as ForeignManifest).artifacts, [
         'v2:3fa1c09be2d4417a/../x',
@@ -963,17 +963,18 @@ void main() {
       await store.put(_manifest());
       await state.put('inst_stt:0000000000000001', 'not json');
       await state.put(
-        'inst_decision:0000000000000002',
+        'inst_hologram:0000000000000002',
         jsonEncode({
-          ...jsonDecode(_manifest(id: 'decision:0000000000000002').encode())
+          ...jsonDecode(_manifest(id: 'hologram:0000000000000002').encode())
               as Map,
-          'role': 'decision',
+          'role': 'hologram',
         }),
       );
       final all = await store.readAll();
+      // By key: embedding, hologram, stt.
       expect(all, [
-        isA<ForeignManifest>(),
         isA<OwnManifest>(),
+        isA<ForeignManifest>(),
         isA<CorruptManifest>(),
       ]);
     });

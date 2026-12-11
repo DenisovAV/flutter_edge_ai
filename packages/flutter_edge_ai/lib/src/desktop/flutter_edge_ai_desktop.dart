@@ -1,10 +1,13 @@
 import 'dart:async';
 
+import 'package:flutter_edge_ai/src/decision_model/active_decision_model.dart';
+import 'package:flutter_edge_ai/src/decision_model/decision_model.dart'
+    show DecisionModel;
 import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
     show noteLoadedBy, pinForLoad, selectProvider;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_edge_ai/src/lifecycle/inference_model_cache.dart';
-import 'package:flutter_edge_ai/src/lifecycle/speech_model_cache.dart';
+import 'package:flutter_edge_ai/src/lifecycle/slot_model_cache.dart';
 import 'package:flutter_edge_ai/src/domain/no_active_model_error.dart';
 
 import 'dart:io';
@@ -48,11 +51,12 @@ class FlutterEdgeAiDesktop extends FlutterEdgeAiPlugin {
   FlutterEdgeAiDesktop._() {
     attachInferenceModelCache(this, _modelCache);
     attachEmbedderCache(this, _embedderCache);
-    attachSpeechModelCaches(
+    attachSlotModelCaches(
       this,
       stt: _sttCache.closeForRemoval,
       tts: _ttsCache.closeForRemoval,
     );
+    attachDecisionModelCache(this, _decisionCache.closeForRemoval);
   }
 
   static FlutterEdgeAiDesktop? _instance;
@@ -85,14 +89,14 @@ class FlutterEdgeAiDesktop extends FlutterEdgeAiPlugin {
 
   /// The cached recognizer and synthesizer and the rules for reusing them,
   /// shared with the mobile and web shells.
-  final SpeechModelCache<SpeechRecognizer, SttCacheKey> _sttCache =
-      SpeechModelCache(
+  final SlotModelCache<SpeechRecognizer, SttCacheKey> _sttCache =
+      SlotModelCache(
         close: (recognizer) => recognizer.close(),
         addCloseListener: (recognizer, listener) =>
             recognizer.addCloseListener(listener),
       );
-  final SpeechModelCache<SpeechSynthesizer, TtsCacheKey> _ttsCache =
-      SpeechModelCache(
+  final SlotModelCache<SpeechSynthesizer, TtsCacheKey> _ttsCache =
+      SlotModelCache(
         close: (synthesizer) => synthesizer.close(),
         addCloseListener: (synthesizer, listener) =>
             synthesizer.addCloseListener(listener),
@@ -443,6 +447,19 @@ class FlutterEdgeAiDesktop extends FlutterEdgeAiPlugin {
     noteLoadedBy(specForBackend, backend);
     return recognizer;
   }
+
+  /// The cached decision model, shared with the other shells (design 12.1).
+  final _decisionCache = newDecisionModelCache();
+
+  @override
+  Future<DecisionModel> createDecisionModel({
+    PreferredBackend? preferredBackend,
+  }) => obtainActiveDecisionModel(
+    _decisionCache,
+    modelManager,
+    preferredBackend: preferredBackend,
+    read: (path) => File(path).readAsBytes(),
+  );
 
   @override
   Future<SpeechSynthesizer> createTtsModel({

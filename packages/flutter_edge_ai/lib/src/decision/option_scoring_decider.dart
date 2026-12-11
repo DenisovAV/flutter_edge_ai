@@ -808,13 +808,13 @@ final class OptionScoringDecider extends Decider {
     final ids = await _scorerCall(token, () => _scorer.tokenize(rendered));
     final needed = ids.length + 2 + _section.scoredLengths.reduce(math.max);
     if (needed > _model.maxTokens) {
-      throw ArgumentError.value(
-        state,
-        'input',
-        'renders to a prompt of ${ids.length} tokens; with its targets the '
-            'decision needs $needed, more than the model\'s context '
-            '(maxTokens ${_model.maxTokens}). It is never truncated: shorten '
-            'the input, or load the model with a larger maxTokens',
+      throw DeciderInputTooLongException(
+        'The input renders to a prompt of ${ids.length} tokens; with its '
+        'targets the decision needs $needed, more than the model\'s context '
+        '(maxTokens ${_model.maxTokens}). It is never truncated: shorten the '
+        'input, or load the model with a larger maxTokens.',
+        maxInputTokens: _model.maxTokens,
+        actualTokens: needed,
       );
     }
     final renderTime = watch.elapsed;

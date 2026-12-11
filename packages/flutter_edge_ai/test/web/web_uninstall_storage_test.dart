@@ -37,12 +37,16 @@ import 'package:flutter_edge_ai/src/infrastructure/url_utils.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_file_system_service.dart';
 import 'package:flutter_edge_ai/src/model_management/active_identity_store.dart';
 import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
+import 'package:flutter_edge_ai/src/model_management/decision_slot.dart'
+    show DecisionSlot;
 import 'package:flutter_edge_ai/src/model_management/managers/web_model_manager.dart'
     show WebModelManager;
 import 'package:flutter_edge_ai/src/model_management/web_location.dart';
 import 'package:flutter_edge_ai/src/model_management/model_activation.dart'
     show activateInstalledModel;
+import 'package:flutter_edge_ai/src/decision_model/decision_model_registry.dart';
 import 'package:flutter_edge_ai/src/registry/embedding_registry.dart';
+import 'package:flutter_edge_ai/src/registry/runtime_config.dart';
 import 'package:flutter_edge_ai/src/registry/engine_registry.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
 import 'package:flutter_edge_ai/src/web/flutter_edge_ai_web.dart';
@@ -501,6 +505,98 @@ void main() {
         expect(() => installation.installationId, throwsStateError);
       });
     }
+
+    test('a decision model on the web is installed by its record, read '
+        'through the browser, and uninstalled', () async {
+      await start(WebStorageMode.cacheApi);
+      final provider = _WebDecisionProvider();
+      DecisionModelRegistry.instance.registerAll([provider]);
+      addTearDown(DecisionModelRegistry.instance.reset);
+      final url = _url([7, 8, 9], extension: 'task');
+
+      final installation = await FlutterEdgeAi.installDecisionModel()
+          .fromNetwork(url)
+          .install();
+      final [listed] = await FlutterEdgeAi.listInstallations(
+        type: ModelManagementType.decision,
+      );
+      expect(listed.installationId, installation.installationId);
+      expect(listed.state, InstallationState.legacy);
+
+      final model = await FlutterEdgeAi.getActiveDecisionModel();
+      final files = provider.files!;
+      expect(await files.readBytes(_nameOf(url)), [7, 8, 9]);
+
+      await FlutterEdgeAi.uninstallDecisionModel();
+      expect(model.isClosed, isTrue);
+      expect(FlutterEdgeAi.hasActiveDecisionModel(), isFalse);
+    });
+
+    test('a decision model in streaming storage is read through the browser; '
+        'its url loads until the model closes; a file gone is a StateError '
+        'naming it', () async {
+      await start(WebStorageMode.streaming);
+      final provider = _WebDecisionProvider();
+      DecisionModelRegistry.instance.registerAll([provider]);
+      addTearDown(DecisionModelRegistry.instance.reset);
+      final url = _url([1, 2, 3], extension: 'task');
+      await FlutterEdgeAi.installDecisionModel().fromNetwork(url).install();
+      addTearDown(FlutterEdgeAi.uninstallDecisionModel);
+
+      await FlutterEdgeAi.getActiveDecisionModel();
+      final files = provider.files!;
+      final name = _nameOf(url);
+      expect(files.path(name), startsWith('opfs://'));
+      expect(await files.readBytes(name), [1, 2, 3]);
+      final blob = await files.url(name);
+      expect(blob.scheme, 'blob');
+      expect(
+        (await (await _fetch(
+          blob.toString().toJS,
+        ).toDart).text().toDart).toDart.codeUnits,
+        [1, 2, 3],
+      );
+
+      // Another backend replaces the model; the closed one's blob: URL is
+      // revoked while the file is still there.
+      await FlutterEdgeAi.getActiveDecisionModel(
+        preferredBackend: PreferredBackend.cpu,
+      );
+      await expectLater(_fetch(blob.toString().toJS).toDart, throwsA(anything));
+      expect(await provider.files!.readBytes(name), [1, 2, 3]);
+
+      await _opfsRemove(name.toJS).toDart;
+      await expectLater(
+        files.readBytes(name),
+        throwsA(
+          isA<StateError>().having((e) => e.message, 'message', contains(name)),
+        ),
+      );
+      // The new model's URL of a file gone fails, and is asked again once
+      // the file is back: a failure is not kept.
+      final current = provider.files!;
+      await expectLater(current.url(name), throwsStateError);
+      await _opfsWrite(name.toJS, Uint8List.fromList([1, 2, 3]).toJS).toDart;
+      expect((await current.url(name)).scheme, 'blob');
+    });
+
+    test('a decision model on the web is restored at the next start', () async {
+      await start(WebStorageMode.cacheApi);
+      DecisionModelRegistry.instance.registerAll([_WebDecisionProvider()]);
+      addTearDown(DecisionModelRegistry.instance.reset);
+      final url = _url([4, 5, 6], extension: 'task');
+      await FlutterEdgeAi.installDecisionModel().fromNetwork(url).install();
+      addTearDown(FlutterEdgeAi.uninstallDecisionModel);
+
+      // The next start: a manager that knows only what was stored.
+      final fresh = WebModelManager();
+      await fresh.ensureInitialized();
+
+      expect(
+        (fresh as DecisionSlot).activeDecisionModel?.files.single.filename,
+        _nameOf(url),
+      );
+    });
 
     test('an install is one legacy entry: listed and uninstalled by its id, '
         'not made active by it', () async {
@@ -2041,4 +2137,54 @@ final class _Pass extends EmbeddingPass {
 
   @override
   Future<void> close() async {}
+}
+
+final class _WebDecisionProvider extends DecisionModelProvider {
+  InstallationFiles? files;
+
+  @override
+  String get name => 'WebDecision';
+
+  @override
+  bool canHandle(DecisionModelSpec spec) => true;
+
+  @override
+  DecisionModelDescription describe(DecisionModelSpec spec) =>
+      DecisionModelDescription(
+        questionTypes: {DeciderQuestionType.choice},
+        maxInputTokens: 256,
+        backends: {PreferredBackend.gpu},
+      );
+
+  @override
+  Future<DecisionModel> createModel(
+    DecisionModelSpec spec,
+    InstallationFiles files,
+    RuntimeConfig config,
+  ) async {
+    this.files = files;
+    return _WebDecisionModel(spec, describe(spec));
+  }
+}
+
+final class _WebDecisionModel extends DecisionModel {
+  _WebDecisionModel(this.spec, this.description);
+
+  @override
+  final DecisionModelSpec spec;
+
+  @override
+  final DecisionModelDescription description;
+
+  var closeModelCalls = 0;
+
+  @override
+  PreferredBackend get activeBackend => PreferredBackend.gpu;
+
+  @override
+  Future<void> closeModel() async => closeModelCalls++;
+
+  @override
+  Future<DecisionSession> openSession(DecisionSessionRequest request) =>
+      throw UnimplementedError();
 }

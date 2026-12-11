@@ -756,11 +756,13 @@ void main() {
         await expectLater(
           d.choose(DeciderInput(EmbeddingInput.text('i feel ' * 600))),
           throwsA(
-            isA<ArgumentError>().having(
-              (e) => e.message,
-              'message',
-              contains('maxTokens 1024'),
-            ),
+            isA<DeciderInputTooLongException>()
+                .having((e) => e.maxInputTokens, 'maxInputTokens', 1024)
+                .having(
+                  (e) => e.actualTokens,
+                  'actualTokens',
+                  greaterThan(1024),
+                ),
           ),
         );
         // The decider still answers.

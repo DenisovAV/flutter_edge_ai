@@ -26,12 +26,13 @@ final class DeciderInput
   field final EmbeddingInput input
 
 final class DeciderAnswer
-  constructor DeciderAnswer({required String? choice, required List<RankedOption> ranked, required ScoreKind scoreKind, required double margin, required DeciderProvenance provenance, double? confidence, AbstainReason? abstainReason, Map<String, double>? probabilities, DeciderQuestionType questionType = DeciderQuestionType.choice, Map<String, String>? legend})
+  constructor DeciderAnswer({required String? choice, required List<RankedOption> ranked, required ScoreKind scoreKind, required double margin, required DeciderProvenance provenance, double? confidence, AbstainReason? abstainReason, Map<String, double>? probabilities, DeciderQuestionType questionType = DeciderQuestionType.choice, Map<String, String>? legend, List<String>? predictionSet})
   field final AbstainReason? abstainReason
   field final String? choice
   field final double? confidence
   field final Map<String, String>? legend
   field final double margin
+  field final List<String>? predictionSet
   field final Map<String, double>? probabilities
   field final DeciderProvenance provenance
   field final DeciderQuestionType questionType
@@ -73,6 +74,7 @@ final class ScoreKind
   field static const ScoreKind cosine
   field static const ScoreKind logprob
   field final String name
+  field static const ScoreKind probability
   field static const List<ScoreKind> values
   method String toString()
 
@@ -101,6 +103,7 @@ final class DeciderQuestionType
 
 final class DeciderMethod
   field static const DeciderMethod centroid
+  field static const DeciderMethod crossEncoder
   field static const DeciderMethod linear
   field final String name
   field static const DeciderMethod optionScoring

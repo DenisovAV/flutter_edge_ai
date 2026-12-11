@@ -75,9 +75,13 @@ abstract base class Decider {
   /// context, [among] or an input modality not in `capabilities` (checked
   /// here, for every decider), `DeciderSpaceMismatchException` when the
   /// embedder core now serves is in another embedding space,
-  /// `DeciderCancelledException`, the model's own failures unchanged
-  /// (`EmbedderClosedException`, `EmbeddingInputTooLongException` — an input
-  /// is never truncated — …), [StateError] after [close].
+  /// `DeciderCancelledException`, `DeciderInputTooLongException` (a
+  /// language-model or decision-model decider's input longer than its
+  /// window), `DeciderEngineException` (the engine failed), the model's own
+  /// failures unchanged (`EmbedderClosedException`,
+  /// `EmbeddingInputTooLongException` — an input is never truncated — …),
+  /// [StateError] after [close] or for an answer that names an option that
+  /// is not one of the request's candidates.
   @nonVirtual
   Future<DeciderAnswer> choose(
     DeciderInput input, {
@@ -109,6 +113,21 @@ abstract base class Decider {
         '$runtimeType answered a ${answer.questionType.name} question; its '
         'capabilities say ${capabilities.questionType.name}.',
       );
+    }
+    if (identical(answer.questionType, DeciderQuestionType.choice)) {
+      final candidates = request.candidates.toSet();
+      for (final id in [
+        ?answer.choice,
+        for (final r in answer.ranked) r.id,
+        ...?answer.predictionSet,
+      ]) {
+        if (!candidates.contains(id)) {
+          throw StateError(
+            '$runtimeType answered "$id", which is not one of the request\'s '
+            'candidates.',
+          );
+        }
+      }
     }
     return answer;
   }
@@ -314,10 +333,14 @@ final class ScoreKind {
   /// as its reply.
   static const logprob = ScoreKind._('logprob');
 
-  /// Every kind this release knows, in declaration order.
-  static const values = [cosine, logprob];
+  /// A calibrated probability in [0, 1], as a decision model's engine gives
+  /// it (`DeciderMethod.crossEncoder`).
+  static const probability = ScoreKind._('probability');
 
-  /// Stable name: `cosine`, `logprob`.
+  /// Every kind this release knows, in declaration order.
+  static const values = [cosine, logprob, probability];
+
+  /// Stable name: `cosine`, `logprob`, `probability`.
   final String name;
 
   @override
@@ -444,7 +467,7 @@ final class RankedOption {
   final String id;
 
   /// The raw score, of the answer's [DeciderAnswer.scoreKind]. Higher is
-  /// better. Never a probability on its own.
+  /// better. Not a probability unless the kind is [ScoreKind.probability].
   final double score;
 
   /// The calibrated probability, or null when the decider's probabilities are
@@ -588,7 +611,11 @@ final class DeciderAnswer {
     Map<String, double>? probabilities,
     this.questionType = DeciderQuestionType.choice,
     Map<String, String>? legend,
+    List<String>? predictionSet,
   }) : ranked = List.unmodifiable(ranked),
+       predictionSet = predictionSet == null
+           ? null
+           : List.unmodifiable(predictionSet),
        probabilities = probabilities == null
            ? null
            : Map.unmodifiable(probabilities),
@@ -634,6 +661,36 @@ final class DeciderAnswer {
     _checkProbabilities();
     _checkAbstention();
     _checkQuestionType();
+    _checkPredictionSet();
+  }
+
+  /// The set's ranked options first, in their ranked order, then any it
+  /// keeps past `topK` (which [ranked] leaves out); each once.
+  void _checkPredictionSet() {
+    final set = predictionSet;
+    if (set == null) return;
+    final order = [for (final r in ranked) r.id];
+    final seen = <String>{};
+    var at = -1;
+    var pastRanked = false;
+    for (final id in set) {
+      if (!seen.add(id)) {
+        throw ArgumentError.value(set, 'predictionSet', 'lists $id twice');
+      }
+      final next = order.indexOf(id);
+      if (next < 0) {
+        pastRanked = true;
+        continue;
+      }
+      if (pastRanked || next <= at) {
+        throw ArgumentError.value(
+          set,
+          'predictionSet',
+          'must list its ranked options first, in their ranked order',
+        );
+      }
+      at = next;
+    }
   }
 
   void _checkQuestionType() {
@@ -917,6 +974,13 @@ final class DeciderAnswer {
   /// A [DeciderQuestionType.score] answer's text for each level, by level id;
   /// null for other types. Unmodifiable.
   final Map<String, String>? legend;
+
+  /// The options the engine keeps as possible answers (a conformal
+  /// prediction set: the true answer is among them at the engine's
+  /// coverage): those in [ranked] first, in their ranked order, then any
+  /// past `topK`, which [ranked] leaves out; null when the engine gives
+  /// none. Unmodifiable.
+  final List<String>? predictionSet;
 
   /// The answer in Jev's answer shape for its [questionType]:
   /// - choice: `{"type": "choice", "choice": "returns", "probabilities":

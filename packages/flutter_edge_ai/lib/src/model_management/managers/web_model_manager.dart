@@ -1,4 +1,5 @@
 import 'package:flutter_edge_ai/src/model_management/forgets_initialization.dart';
+import 'package:flutter_edge_ai/src/model_management/decision_slot.dart';
 import 'package:flutter_edge_ai/src/lifecycle/activation_step.dart';
 import 'package:flutter_edge_ai/src/model_management/reads_no_file.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
@@ -39,6 +40,7 @@ import 'package:flutter_edge_ai/src/utils/file_name_utils.dart';
 /// - Easier to maintain and test
 class WebModelManager extends ModelFileManager
     implements
+        DecisionSlot,
         InstalledModelActivation,
         ActiveEmbeddingIdentityObserver,
         ForgetsInitialization {
@@ -77,6 +79,7 @@ class WebModelManager extends ModelFileManager
       ('inference', _restoreActiveInferenceModel),
       ('embedding', _restoreActiveEmbeddingModel),
       ('stt', _restoreActiveSttModel),
+      ('decision', _restoreActiveDecisionModel),
     ]) {
       try {
         await restore();
@@ -551,6 +554,43 @@ class WebModelManager extends ModelFileManager
     edgeAiLog('[WebModelManager] restored active STT model: $modelFilename');
   }
 
+  /// Mirror of [_restoreActiveSttModel] for the decision role's one file.
+  Future<void> _restoreActiveDecisionModel() async {
+    final prefs = await SharedPreferences.getInstance();
+    final identity = ActiveIdentityStore.read(
+      prefs,
+      ActiveIdentityKind.decision,
+    );
+    final name = identity?[PreferencesKeys.activeDecisionName];
+    final filename = identity?[PreferencesKeys.activeDecisionFilename];
+    final source = ModelSource.tryDecode(
+      identity?[PreferencesKeys.activeDecisionSource],
+    );
+    if (name == null || filename == null) return;
+    if (source == null) {
+      restoreNotice(
+        '[WebModelManager] active decision restore: malformed source — '
+        'skipping',
+      );
+      return;
+    }
+    final installed = await ServiceRegistry.instance.modelRepository
+        .isInstalled(filename);
+    if (!installed) {
+      _restoreSkipped(
+        '[WebModelManager] active decision restore: file missing — skipping',
+      );
+      return;
+    }
+    _activeDecisionModel = DecisionModelSpec(
+      name: name,
+      files: [DecisionModelFile(source: source, filename: filename)],
+      variantId: identity?[PreferencesKeys.activeDecisionVariantId],
+      catalogName: identity?[PreferencesKeys.activeDecisionCatalogName],
+    );
+    edgeAiLog('[WebModelManager] restored active decision model: $name');
+  }
+
   /// Checks if a model is installed
   ///
   /// Phase 5.3: Delegates to Modern API (ModelRepository) instead of
@@ -731,6 +771,7 @@ class WebModelManager extends ModelFileManager
     ModelManagementType.inference => repo.ModelType.inference,
     ModelManagementType.embedding => repo.ModelType.embedding,
     ModelManagementType.stt => repo.ModelType.stt,
+    ModelManagementType.decision => repo.ModelType.decision,
     ModelManagementType.tts => repo.ModelType.tts,
   };
 
@@ -989,6 +1030,7 @@ class WebModelManager extends ModelFileManager
   ModelSpec? _activeEmbeddingModel;
   ModelSpec? _activeSttModel;
   ModelSpec? _activeTtsModel;
+  ModelSpec? _activeDecisionModel;
 
   /// Gets the currently active inference model specification
   @override
@@ -1005,6 +1047,10 @@ class WebModelManager extends ModelFileManager
   /// Gets the currently active TTS model specification
   @override
   ModelSpec? get activeTtsModel => _activeTtsModel;
+
+  /// Gets the currently active decision model specification
+  @override
+  ModelSpec? get activeDecisionModel => _activeDecisionModel;
 
   /// Clears model cache (legacy method)
   ///
@@ -1065,6 +1111,20 @@ class WebModelManager extends ModelFileManager
   }
 
   @override
+  Future<void> clearActiveDecisionIdentity() async {
+    await _ensureInitialized();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await ActiveIdentityStore.clear(prefs, ActiveIdentityKind.decision);
+      _activeDecisionModel = null;
+    } catch (e) {
+      edgeAiLog('[WebModelManager] clearActiveDecisionIdentity failed: $e');
+      rethrow;
+    }
+    edgeAiLog('WebModelManager: active decision identity cleared');
+  }
+
+  @override
   Future<void> clearActiveTtsIdentity() async {
     // TTS is native-only; web keeps only the in-memory reference (no prefs).
     _activeTtsModel = null;
@@ -1092,6 +1152,18 @@ class WebModelManager extends ModelFileManager
       await _persistActiveSttIdentity(spec);
       _activeSttModel = spec;
       edgeAiLog('✅ Set active STT model: ${spec.name}');
+    } else if (spec is DecisionModelSpec) {
+      final file = spec.files.single;
+      final prefs = await SharedPreferences.getInstance();
+      await ActiveIdentityStore.write(prefs, ActiveIdentityKind.decision, {
+        PreferencesKeys.activeDecisionName: spec.name,
+        PreferencesKeys.activeDecisionFilename: file.filename,
+        PreferencesKeys.activeDecisionSource: file.source.encode(),
+        PreferencesKeys.activeDecisionVariantId: ?spec.variantId,
+        PreferencesKeys.activeDecisionCatalogName: ?spec.catalogName,
+      });
+      _activeDecisionModel = spec;
+      edgeAiLog('✅ Set active decision model: ${spec.name}');
     } else if (spec is TtsModelSpec) {
       // TTS is native-only; on web we keep the in-memory reference so the API
       // doesn't throw, but do not persist/restore (its backend is a stub).

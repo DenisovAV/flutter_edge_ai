@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter_edge_ai/src/decision_model/decision_model.dart'
+    show DecisionModel;
 import 'package:flutter_edge_ai/src/lifecycle/close_notifier.dart';
 import 'package:flutter_edge_ai/src/tool.dart';
 import 'package:flutter_edge_ai/src/chat.dart';
@@ -258,6 +260,19 @@ abstract class FlutterEdgeAiPlugin extends PlatformInterface {
     PreferredBackend? preferredBackend,
     String? language,
   });
+
+  /// The active decision model (`FlutterEdgeAi.getActiveDecisionModel`),
+  /// built by its provider and cached until another model of the slot, a
+  /// close or an uninstall replaces it. Core's shells
+  /// implement it; this default throws [UnsupportedError]. Internal: the
+  /// decision role has nothing on `FlutterEdgeAiPlugin` for apps or other
+  /// plugins.
+  @internal
+  Future<DecisionModel> createDecisionModel({
+    PreferredBackend? preferredBackend,
+  }) async => throw UnsupportedError(
+    '$runtimeType has no decision role: it needs core\'s shells.',
+  );
 }
 
 /// Represents an LLM model instance.
@@ -875,8 +890,9 @@ abstract class InferenceModel {
   /// read, a backend the engine does not score on (LiteRT-LM: the NPU), a
   /// decision whose prompt cannot fit [maxTokens], and an
   /// engine that cannot tell how it scores. Each `choose` refuses an input
-  /// whose prompt does not fit [maxTokens] with [ArgumentError]: it is never
-  /// truncated.
+  /// whose prompt does not fit [maxTokens] with
+  /// `DeciderInputTooLongException` (its `maxInputTokens` and
+  /// `actualTokens`): it is never truncated.
   ///
   /// The decider borrows this model: when it is closed — core closes the
   /// active model when another one is requested — the decider is closed too

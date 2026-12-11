@@ -1,13 +1,13 @@
-// SpeechModelCache: the STT/TTS counterpart of InferenceModelCache — reuse by
+// SlotModelCache: the STT/TTS counterpart of InferenceModelCache — reuse by
 // key, one build at a time, and closeForRemoval for an uninstall (B89).
 //
-// Run: flutter test test/core/lifecycle/speech_model_cache_test.dart
+// Run: flutter test test/core/lifecycle/slot_model_cache_test.dart
 
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show VoidCallback;
 import 'package:flutter_edge_ai/src/lifecycle/model_close_gate.dart';
-import 'package:flutter_edge_ai/src/lifecycle/speech_model_cache.dart';
+import 'package:flutter_edge_ai/src/lifecycle/slot_model_cache.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _Model {
@@ -29,10 +29,10 @@ class _Model {
   }
 }
 
-SpeechModelCache<_Model, String> _cache({
+SlotModelCache<_Model, String> _cache({
   ModelCloseGate? gate,
-  SpeechModelReuse Function(String, String)? decide,
-}) => SpeechModelCache<_Model, String>(
+  SlotModelReuse Function(String, String)? decide,
+}) => SlotModelCache<_Model, String>(
   close: (m) => m.close(),
   addCloseListener: (m, l) => m._listeners.add(l),
   decide: decide,
@@ -44,7 +44,7 @@ void main() {
 
   setUp(() => built = []);
 
-  Future<SpeechModelRequest<_Model, String>> request(
+  Future<SlotModelRequest<_Model, String>> request(
     String key, {
     Set<String>? files,
     Future<_Model> Function()? build,
@@ -119,7 +119,7 @@ void main() {
   test('a refusing rule throws without closing the model', () async {
     final cache = _cache(
       decide: (cached, requested) => cached == requested
-          ? SpeechModelReuse.reuse
+          ? SlotModelReuse.reuse
           : throw StateError('other language'),
     );
     final first = await cache.obtain(() => request('a'));
@@ -299,7 +299,7 @@ void main() {
           (name: 'm', language: 'english'),
           (name: 'm', language: 'english'),
         ),
-        SpeechModelReuse.reuse,
+        SlotModelReuse.reuse,
       );
     });
 
@@ -309,7 +309,7 @@ void main() {
           (name: 'm', language: 'english'),
           (name: 'n', language: 'french'),
         ),
-        SpeechModelReuse.rebuild,
+        SlotModelReuse.rebuild,
       );
     });
 

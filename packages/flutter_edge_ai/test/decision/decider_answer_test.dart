@@ -312,8 +312,16 @@ void main() {
 
   test('ScoreKind, AbstainReason and AbstainSignalKind are class constants '
       'with names', () {
-    expect(ScoreKind.values, [ScoreKind.cosine, ScoreKind.logprob]);
-    expect(ScoreKind.values.map((k) => k.name), ['cosine', 'logprob']);
+    expect(ScoreKind.values, [
+      ScoreKind.cosine,
+      ScoreKind.logprob,
+      ScoreKind.probability,
+    ]);
+    expect(ScoreKind.values.map((k) => k.name), [
+      'cosine',
+      'logprob',
+      'probability',
+    ]);
     expect(AbstainReason.values, [
       AbstainReason.belowThreshold,
       AbstainReason.noCandidates,

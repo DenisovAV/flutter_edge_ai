@@ -558,6 +558,43 @@ void main() {
       expect(forgotten, ['pathless.litertlm', 'pathless.litertlm']);
     });
 
+    test('a file the app owns is forgotten by its record alone; core\'s '
+        'copy goes with it', () async {
+      await initialize();
+      final paths = <String?>[];
+      for (final source in [
+        ModelSource.file('${documents.path}/picked/own.litertlm'),
+        ModelSource.bundled('own.litertlm'),
+        ModelSource.network('https://h/own.litertlm'),
+      ]) {
+        final own = InferenceModelSpec(
+          name: 'own',
+          modelSource: source,
+          modelType: ModelType.general,
+          fileType: ModelFileType.litertlm,
+        );
+        await expectLater(
+          checkInstalledFiles(
+            own,
+            {'own.litertlm': const FileExpectation(size: 1)},
+            paths: {own.files.single.prefsKey: '${documents.path}/x'},
+            fileSystem: ServiceRegistry.instance.fileSystemService,
+            forget: (_, path) async => paths.add(path),
+          ),
+          throwsA(
+            isA<ModelValidationException>().having(
+              (e) => e.message,
+              'message',
+              source is NetworkSource
+                  ? contains('The file and its record were deleted')
+                  : contains("the app's own file was left as it is"),
+            ),
+          ),
+        );
+      }
+      expect(paths, [null, null, '${documents.path}/x']);
+    });
+
     test('a missing file an active model names keeps its record', () async {
       await install();
       await expectLater(

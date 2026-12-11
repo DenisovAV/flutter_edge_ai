@@ -527,9 +527,9 @@ debug or profile build checks that this LiteRT-LM scores right after a prefill
 with the whole prompt (LiteRT-LM 0.18.0 dropped the prompt's second-to-last
 token, #3561; the 0.19 native build carries the fix). An engine that still
 scores the 0.18 way, or whose scores are not repeatable, is refused rather
-than guessed. An input
-whose prompt does not fit the model's `maxTokens` is refused with
-`ArgumentError`, never truncated, and a decision that cannot fit even with a
+than guessed. An input whose prompt does not fit the model's `maxTokens` is
+refused with `DeciderInputTooLongException`, never truncated, and a decision
+that cannot fit even with a
 one-character input is refused when the decider is created. A cancel stops a
 decision between two options.
 
@@ -646,7 +646,8 @@ questions only: `noul` and `score` throw `ArgumentError`.
 | Failure | Thrown |
 |---|---|
 | `InferenceModel.createDecider`: a blank question, an option with examples, a calibration value out of range or a `noneOption` that is not an option, or any of them other than the model was trained with; no options, duplicate ids, an option with nothing to embed, a calibration the options or labelled rows cannot support, an unknown `among` id, a model without installed files or a backend and no `embedderId` | `ArgumentError` |
-| A language-model decider's input that is empty, contains a chat template's control text, or renders to a prompt longer than the model's `maxTokens` | `ArgumentError` |
+| A language-model decider's input that is empty or contains a chat template's control text | `ArgumentError` |
+| A decider's input longer than its model's window (a language-model decider: a prompt longer than `maxTokens`), never truncated | `DeciderInputTooLongException` |
 | `DeciderInput.context` to a decider without `supportsContext` (none in this release); `among` to one without `supportsAmong`; an input modality not in `capabilities.modalities` | `DeciderUnsupportedException` |
 | `InferenceModel.createDecider` on a model whose engine does not score options (every model on the web), a file without a `litetune.decision` section or with one this release does not read, the NPU or a model that reports no backend, a tokenizer that splits the options otherwise than the calibration saw, a decision that cannot fit the model's `maxTokens`, an engine whose scoring self-check gives no answer; a language-model decider's engine returning scores that are not log-probabilities; `toArtifact()` on a decider with nothing to store | `DeciderUnsupportedException` |
 | `DeciderMethod.optionScoring` given to `EmbeddingModel.createDecider` | `ArgumentError` |

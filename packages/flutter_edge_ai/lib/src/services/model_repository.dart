@@ -249,4 +249,4 @@ ModelSource recordSourceFromJson(Map<String, dynamic> json) {
 }
 
 /// Type of model
-enum ModelType { inference, embedding, stt, tts }
+enum ModelType { inference, embedding, stt, tts, decision }

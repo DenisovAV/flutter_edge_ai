@@ -42,8 +42,13 @@ final class DeciderMethod {
   /// options. `EmbeddingModel.createDecider` refuses it.
   static const optionScoring = DeciderMethod._('optionScoring');
 
+  /// A decision model's method (`DecisionModel.createDecider`): a model
+  /// trained to score the request against each option, pair by pair, giving
+  /// probabilities (`ScoreKind.probability`).
+  static const crossEncoder = DeciderMethod._('crossEncoder');
+
   /// Stable name: `centroid`, `linear` (also an artifact's `method`),
-  /// `optionScoring`.
+  /// `optionScoring`, `crossEncoder`.
   final String name;
 
   @override
@@ -56,6 +61,7 @@ DeciderMethod? deciderMethodByName(String name) => switch (name) {
   'centroid' => DeciderMethod.centroid,
   'linear' => DeciderMethod.linear,
   'optionScoring' => DeciderMethod.optionScoring,
+  'crossEncoder' => DeciderMethod.crossEncoder,
   _ => null,
 };
 

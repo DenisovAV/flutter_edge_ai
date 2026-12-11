@@ -19,6 +19,11 @@ export 'src/registry/hugging_face_resolver_source.dart'
     show HuggingFaceResolverSource;
 export 'src/registry/multi_model_engine.dart' show MultiModelEngine;
 export 'src/registry/runtime_config.dart' show RuntimeConfig;
+export 'src/model_management/installation_files.dart' show InstallationFiles;
+export 'src/decision_model/decision_model.dart'
+    show DecisionSession, DecisionSessionRequest;
+export 'src/decision_model/decision_model_provider.dart'
+    show DecisionModelProvider;
 
 // The backend fallback loop an engine runs its load attempts through.
 export 'src/registry/backend_fallback.dart' show initializeWithBackendFallback;

@@ -85,6 +85,16 @@ and `addCloseListener` (`@nonVirtual`), the engine implements one teardown.
   is fine) instead of `close`, `isClosed` and `addCloseListener`.
 - **Releases:** the engine packages released with this core require it. An
   app that pins an older engine release exactly does not compile against it.
+- **What an app sees change:**
+  - `isClosed` (an inference model, an embedding model, a session, a speech
+    model) is true once the close has ended, no longer from its start.
+  - After a failed close, every later `close()` throws the same error; it
+    does not run the teardown again.
+  - An error closing one of a model's sessions is printed in release builds,
+    not thrown from the model's `close()` (ONNX threw it).
+  - Built-in AI: closing the model closes each of its sessions first.
+  - llama: `openSession` on a model that closed itself says the model is
+    closed; the cause stays on `createSession` and on its other sessions.
 
 ## flutter_edge_ai (next minor): image generation
 

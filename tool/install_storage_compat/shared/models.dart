@@ -47,4 +47,18 @@ abstract final class New {
   static const customName = 'new_c';
   static const custom = 'https://new.example/new_c.tflite';
   static const customFile = 'new_c.tflite';
+
+  /// An embedder installed without a tokenizer file, which a backend that
+  /// needs none loads: its active identity is schema 3.
+  static const embeddingNoTokenizer = 'https://new.example/new_t.tflite';
+  static const embeddingNoTokenizerFile = 'new_t.tflite';
+}
+
+/// The app's own files, installed by 2.9.0 in step 2 with `fromFile` for the
+/// roles 2.8 does not have: they stay install records (the 2.8 path), whose
+/// type 2.8 does not know. Relative to the app's documents directory.
+abstract final class OwnFiles {
+  static const decision = 'own/own_d.litertlm';
+  static const customName = 'own_c';
+  static const custom = 'own/own_c.bin';
 }

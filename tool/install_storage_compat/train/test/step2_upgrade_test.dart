@@ -3,19 +3,28 @@
 // uninstall of one 2.8 model. Run by ../run_downgrade_harness.sh.
 //
 // What the app does here:
-// - inference, speech-to-text, decision, image generation: the new model is
-//   installed and made active (its install's default);
-// - embedding: the new model is installed with `activate: false`, so 2.8's
-//   embedder stays active (step 3 uninstalls it on 2.8);
+// - speech-to-text: 2.8's model is installed again from its own URLs (it
+//   takes over its 2.8 copy: no download), then a new model is installed
+//   and made active;
+// - inference, decision, image generation: the new model is installed and
+//   made active (its install's default);
+// - embedding: an embedder without a tokenizer file is installed and made
+//   active (its identity is schema 3), then a new embedder with a tokenizer
+//   is installed with `activate: false` and made active by its installation
+//   id (its identity is schema 1, naming the installation);
 // - text-to-speech: the new voice is installed with `activate: false`, 2.8's
 //   voice (the active one) is uninstalled, and the new voice is made active
 //   by its installation id;
-// - custom: installed (no active one).
+// - custom: installed (no active one);
+// - the app's own files (`fromFile`) for a decision model (not made active)
+//   and a custom model: these stay install records of types 2.8 does not
+//   know.
 
 // The decision, image generation and custom APIs are experimental in
 // 2.9.0.
 // ignore_for_file: experimental_member_use
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_edge_ai/engine.dart';
@@ -37,6 +46,7 @@ void main() {
     final downloads = await startApp();
     final prefsBefore = await prefsNow();
     await FlutterEdgeAi.initialize(
+      embeddingBackends: [FakeEmbeddingBackend()],
       decisionModels: [FakeDecisionProvider()],
       imageGenerators: [FakeImageGeneratorProvider()],
     );
@@ -75,14 +85,46 @@ void main() {
       expect(i.state, InstallationState.legacy, reason: '$i');
     }
 
+    // --- 2.8's speech-to-text model installed again from its URLs: it
+    // takes over its 2.8 copy (moved in, not downloaded) and its records go.
+    final sttTakeover = await FlutterEdgeAi.installStt()
+        .modelFromNetwork(Pre.sttModel)
+        .tokenizerFromNetwork(Pre.sttTokenizer)
+        .ofType(SttModelType.moonshine)
+        .install();
+    expect(downloads.downloads, isEmpty, reason: 'taken over: no download');
+    final prefsAfterTakeover = await prefsNow();
+    expect(
+      prefsAfterTakeover.keys.where((k) => k.startsWith('model_pre_s')),
+      isEmpty,
+      reason: 'a name is either 2.8\'s or install storage v2\'s',
+    );
+    for (final name in Pre.sttFiles) {
+      expect(File(p.join(legacyRoot(), name)).existsSync(), isFalse);
+      final at = await FlutterEdgeAi.getModelPath(name);
+      expect(p.isWithin(v2Root(), at), isTrue, reason: at);
+      expect(File(at).existsSync(), isTrue, reason: at);
+    }
+
     // --- Installs of every role 2.9 has.
     final inference = await FlutterEdgeAi.installModel(
       modelType: ModelType.gemmaIt,
     ).fromNetwork(New.inference).install();
+    final embeddingNoTokenizer = await FlutterEdgeAi.installEmbedder()
+        .modelFromNetwork(New.embeddingNoTokenizer)
+        .install();
+    final schema3 = (await prefsNow())['active_embedding_identity_record']!;
+    expect(
+      (jsonDecode(jsonDecode(schema3) as String)
+          as Map<String, Object?>)['schemaVersion'],
+      3,
+      reason: 'an embedder without a tokenizer file: identity schema 3',
+    );
     final embedding = await FlutterEdgeAi.installEmbedder()
         .modelFromNetwork(New.embeddingModel)
         .tokenizerFromNetwork(New.embeddingTokenizer)
         .install(activate: false);
+    await FlutterEdgeAi.activateEmbedder(embedding.installationId);
     final stt = await FlutterEdgeAi.installStt()
         .modelFromNetwork(New.sttModel)
         .tokenizerFromNetwork(New.sttTokenizer)
@@ -109,6 +151,31 @@ void main() {
         reason: '$url: a 2.9 install goes under the v2 root',
       );
     }
+
+    // --- The app's own files for the roles 2.8 does not have.
+    for (final own in [OwnFiles.decision, OwnFiles.custom]) {
+      File(p.join(documentsDir(), own))
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(modelBytes);
+    }
+    await FlutterEdgeAi.installDecisionModel()
+        .fromFile(p.join(documentsDir(), OwnFiles.decision))
+        .install(activate: false);
+    await FlutterEdgeAi.installCustomModel(
+      name: OwnFiles.customName,
+    ).fromFile(p.join(documentsDir(), OwnFiles.custom)).install();
+    final ownRecords = {
+      for (final MapEntry(:key, :value) in (await prefsNow()).entries)
+        if (key.startsWith('model_') &&
+            key != 'model_index' &&
+            !prefsAfterTakeover.containsKey(key))
+          key: value,
+    };
+    expect(
+      ownRecords.length,
+      2,
+      reason: 'each fromFile install is one install record: $ownRecords',
+    );
 
     // --- 2.8's voice uninstalled while active, then the new voice active.
     expect(fileNames(manager.activeTtsModel), active1['tts']);
@@ -139,29 +206,38 @@ void main() {
     final ids = <String, String>{
       'inference': inference.installationId,
       'embedding': embedding.installationId,
+      'embeddingNoTokenizer': embeddingNoTokenizer.installationId,
       'stt': stt.installationId,
+      'sttTakeover': sttTakeover.installationId,
       'tts': tts.installationId,
       'decision': decision.installationId,
       'imageGen': imageGen.installationId,
       'custom': custom.installationId,
     };
+    String roleOf(String label) => switch (label) {
+      'embeddingNoTokenizer' => 'embedding',
+      'sttTakeover' => 'stt',
+      _ => label,
+    };
     final listed = await FlutterEdgeAi.listInstallations();
     final byId = {for (final i in listed) i.installationId: i};
-    for (final MapEntry(key: role, value: id) in ids.entries) {
+    for (final MapEntry(key: label, value: id) in ids.entries) {
       final info = byId[id];
-      expect(info, isNotNull, reason: '$role listed');
-      expect(info!.state, InstallationState.installed, reason: role);
-      expect(info.role.name, role, reason: role);
+      expect(info, isNotNull, reason: '$label listed');
+      expect(info!.state, InstallationState.installed, reason: label);
+      expect(info.role.name, roleOf(label), reason: label);
     }
     expect(
       {
-        for (final MapEntry(key: role, value: id) in ids.entries)
-          role: byId[id]!.isActive,
+        for (final MapEntry(key: label, value: id) in ids.entries)
+          label: byId[id]!.isActive,
       },
       {
         'inference': true,
-        'embedding': false,
+        'embedding': true,
+        'embeddingNoTokenizer': false,
         'stt': true,
+        'sttTakeover': false,
         'tts': true,
         'decision': true,
         'imageGen': true,
@@ -169,7 +245,7 @@ void main() {
       },
     );
     expect(fileNames(manager.activeInferenceModel), [New.inferenceFile]);
-    expect(fileNames(manager.activeEmbeddingModel), active1['embedding']);
+    expect(fileNames(manager.activeEmbeddingModel), New.embeddingFiles);
     expect(fileNames(manager.activeSttModel), New.sttFiles);
     expect(manager.activeTtsModel?.name, 'qwen3');
     expect(FlutterEdgeAi.activeDecisionModelSpec?.name, 'new_d');
@@ -184,13 +260,16 @@ void main() {
       for (final i in listed)
         if (i.state == InstallationState.legacy) i.displayName,
     };
+    final ownNames = {
+      for (final key in ownRecords.keys) key.substring('model_'.length),
+    };
     expect(legacyNames, {
       Pre.inferenceFile,
       ...Pre.embeddingFiles,
-      ...Pre.sttFiles,
+      ...ownNames,
     });
     final prefs = await prefsNow();
-    for (final name in legacyNames) {
+    for (final name in legacyNames.difference(ownNames)) {
       expect(prefs.keys, contains('model_$name'));
       expect(File(p.join(legacyRoot(), name)).existsSync(), isTrue);
     }
@@ -210,13 +289,19 @@ void main() {
     writeSeen('2', {
       'installationIds': ids,
       'installed': {
-        for (final MapEntry(key: role, value: id) in ids.entries)
-          role: byId[id]!.files,
+        for (final MapEntry(key: label, value: id) in ids.entries)
+          label: byId[id]!.files,
       },
       'active': {
-        for (final MapEntry(key: role, value: id) in ids.entries)
-          role: byId[id]!.isActive,
+        for (final MapEntry(key: label, value: id) in ids.entries)
+          label: byId[id]!.isActive,
       },
+      'ownRecords': ownRecords,
+      'ownFiles': [
+        for (final own in [OwnFiles.decision, OwnFiles.custom])
+          p.join(documentsDir(), own),
+      ],
+      'schema3EmbeddingIdentity': schema3,
       'legacyNames': legacyNames.toList()..sort(),
       'v2Tree': tree(v2Root()),
       'v2Keys': v2Keys(prefs),

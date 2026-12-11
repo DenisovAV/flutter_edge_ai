@@ -217,7 +217,7 @@ window, steady state over repeated transcriptions
   6.9–8.0 s for a sentence of 3.4 s over three runs on a Galaxy S23's CPU.
 - Inflect-Nano-v2 runs on the GPU only from its fixed-length graphs (#923): a
   GPU delegate refuses the pair that takes any length. The catalog's
-  `LiteRtSpeechModels.inflectNanoV2.bundle` installs both sets (about 51 MB:
+  `LiteRtSpeechModels.inflectNanoV2.bundle` installs both sets (about 50 MB:
   the any-length pair the CPU runs and the fixed-length set the GPU runs),
   with `flutter_edge_ai` 2.9.0 or later. An install without them (`fromNetwork`
   and the other sources install the type's manifest) is refused on the GPU,
@@ -232,11 +232,7 @@ window, steady state over repeated transcriptions
   CPU, as before, a NaN sample becomes silence, a phoneme's duration is
   clamped to 1024 frames (one that overflows is 1 frame, one that underflows
   is dropped) and a clause is cut at 8192 frames (about 87 s). Wrong finite
-  values are not detected. Measured on macOS Metal only: audio at corr
-  0.9987–0.9999 to the CPU's (the CPU's pair and the GPU's set are separate
-  fp16 exports; the same fixed-length graphs give corr 1.00000 on both); a
-  catalog install measured the same, 0.9994–0.9999 over five sentences, the
-  same length, after an app restart too.
+  values are not detected. Inflect on the Android GPU is not measured.
 - On an Adreno 610 (Galaxy A05s) a GPU speech model loads from
   `litertlm_dart` 0.20.1+1 after one retry with a lower OpenCL work-group
   limit (its `flash_sdpa` kernel at 32 work items), with one WARNING in the
@@ -373,6 +369,8 @@ tiny VITS voice (`sasha-denisov/inflect-nano-v2-litert`) and the fastest of the
 three: it synthesizes much faster than it speaks. English-only; it reuses
 Matcha's phonemizer bundle, so those G2P files are fetched cross-repo
 automatically — about 36 MB in all, of which its own two networks are 8 MB.
+The catalog's `LiteRtSpeechModels.inflectNanoV2.bundle` adds the fixed-length
+graphs the GPU runs: about 50 MB.
 
 ```dart
 await FlutterEdgeAi.installTts()

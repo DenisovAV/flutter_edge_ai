@@ -196,7 +196,7 @@ try {
 | `TtsModelType.qwen3` | `chinese`, `english`, `german`, `italian`, `portuguese`, `spanish`, `japanese`, `korean`, `french`, `russian`, or `auto` |
 | `TtsModelType.inflect` | English |
 
-Inflect-Nano-v2 is in the catalog from `flutter_edge_ai_speech` 0.7.4: `LiteRtSpeechModels.inflectNanoV2.bundle` installs both its file sets (about 51 MB), the any-length pair the CPU runs and the fixed-length set the GPU runs; an install without the fixed-length set is refused on the GPU.
+Inflect-Nano-v2 is in the catalog from `flutter_edge_ai_speech` 0.7.4: `LiteRtSpeechModels.inflectNanoV2.bundle` installs both its file sets (about 50 MB), the any-length pair the CPU runs and the fixed-length set the GPU runs; an install without the fixed-length set is refused on the GPU.
 
 `TtsModelType.supertonic` and `TtsModelType.kokoro` are in the enum but throw `UnimplementedError` — do not use them.
 

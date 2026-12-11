@@ -34,6 +34,12 @@ const _withheld = <String, Set<PreferredBackend>>{
   'translategemma-4b-it/int4': {PreferredBackend.gpu},
   'translategemma-4b-it/int8': {PreferredBackend.gpu},
   'translategemma-4b-it/int4-multimodal': {PreferredBackend.gpu},
+  // Unrelated text on both Linux GPUs on native-v0.20.1-a (the Intel ADL
+  // GT2 in one of two probes), and on the vivo Adreno 616 on 0.20.0 (#865).
+  'qwen3.5-0.8b/mixed48-h1024': {PreferredBackend.gpu},
+  // No composite ops: its GPU programs never restore from the cache, and Mali
+  // fails engine create (LiteRT-LM #4178); vl-int8 is the 2B's GPU build.
+  'qwen3.5-2b/int8': {PreferredBackend.gpu},
   'qwen3-0.6b/standard': {
     PreferredBackend.cpu,
     PreferredBackend.gpu,
@@ -268,6 +274,31 @@ void main() {
         ),
         same(gemma.npuTensorG6),
       );
+    });
+
+    test('Qwen3.5: the CPU gets the first build, a GPU request the build '
+        'that runs on the GPU', () {
+      final small = LiteRtLmModels.qwen3_5_0_8b;
+      final large = LiteRtLmModels.qwen3_5_2b;
+      for (final abi in ['android_arm64', 'linux_x64', 'macos_arm64']) {
+        expect(
+          _on(abi, () => small.variantFor(backend: PreferredBackend.cpu)),
+          same(small.mixed48H1024),
+          reason: abi,
+        );
+        // mixed48-h1024 is withheld on the GPU; vl-int8 is listed before
+        // dynamic-wi8, which is broken on the vivo GPU.
+        expect(
+          _on(abi, () => small.variantFor(backend: PreferredBackend.gpu)),
+          same(small.vlInt8),
+          reason: abi,
+        );
+        expect(
+          _on(abi, () => large.variantFor(backend: PreferredBackend.gpu)),
+          same(large.vlInt8),
+          reason: abi,
+        );
+      }
     });
   });
 

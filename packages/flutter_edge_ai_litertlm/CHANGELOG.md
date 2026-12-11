@@ -4,6 +4,7 @@
 - A chat reports images and audio only where its engine loaded the encoder.
 - A refused message leaves the chat unchanged (`validateMessage`); needs core 2.9.0.
 - Web: `openChat`/`createChat` take the model's `supportImage`, `supportAudio` and model type, as natively.
+- `LiteRtLmModels.qwen3_5_0_8b` and `qwen3_5_2b`: Qwen3.5 0.8B and 2B (#865).
 
 ## 1.23.1
 - Takes any `litertlm_dart` 0.20.x from 0.20.1+1 (`^0.20.1+1`) instead of exactly 0.20.1.

@@ -237,6 +237,8 @@ Speech reports no backend; its suites run on `--dart-define=SPEECH_BACKEND=cpu|g
   `litertlm_structured_output_test.dart`, `litertlm_thinking_budget_test.dart`,
   `sequential_gemma4_test.dart`, `system_instruction_test.dart`,
   `thinking_mode_test.dart`, `voice_agent_test.dart` and `voice_tools_test.dart`;
+- Qwen3.5 and other registry builds, one variant and one backend per run:
+  `litertlm_registry_variant_test.dart`;
 - other LLMs (Gemma 3n, Qwen3, Qwen2.5, SmolLM3, Phi-4, FastVLM,
   TranslateGemma): `android_full_test.dart`, `community_models_smoke_test.dart`,
   `desktop_crash_regression_test.dart`, `desktop_full_test.dart`,

@@ -165,6 +165,8 @@ read from the files (LiteRT-LM 0.19):
 | TranslateGemma 4B | int4-multimodal | 128 | 896 | 3968 |
 | Qwen3 0.6B | standard, dynamic-int4 | 128 | 896 | 3968 |
 | Qwen3 0.6B | mixed-int4 | 256 | 768 | 3840 |
+| Qwen3.5 0.8B | mixed48-h1024, dynamic-wi8 | 128 | 896 | 3968 |
+| Qwen3.5 0.8B, 2B | vl-int8, 2B int8 | 1 | 1023 | 4095 |
 | Qwen2.5 1.5B, DeepSeek R1 Distill 1.5B, Phi-4 mini | ekv4096 builds | 32 | 992 | 4064 |
 | Phi-4 mini reasoning | generic | 128 | 896 | 3968 |
 | SmolLM3 3B | both | 16 | 1008 | 4080 |
@@ -1280,7 +1282,9 @@ caps how many tokens each generation with `enableThinking: true` spends
 thinking, in every model the engine builds, on the CPU, the GPU and the NPU;
 null (the default) sets none. At the budget LiteRT-LM closes the thought
 channel and the model goes on to the answer or the tool call. Without one, a
-model can think until `maxOutputTokens` and end the turn with an empty answer.
+model can think until `maxOutputTokens` and end the turn with an empty answer. Qwen3.5
+needs one: without it its thought ran past 2,048 tokens with no answer on some
+backends (0.8B, 2026-12-08).
 
 ```dart
 await FlutterEdgeAi.initialize(

@@ -101,7 +101,7 @@ final class StructuredSession extends InferenceModelSession {
       if (!stopping) return;
       // A stop: on most engines cancelling the text only detaches Dart.
       try {
-        await engineSession.stopGeneration();
+        await inSessionEngine(engineSession, engineSession.stopGeneration);
       } catch (error) {
         // There is no listener left to take it; a release build is where a
         // failed stop shows, and edgeAiLog is silent there.
@@ -228,18 +228,22 @@ final class StructuredSession extends InferenceModelSession {
   Future<String> getResponse() => getResponseAsync().join();
 
   @override
-  Future<int> sizeInTokens(String text) => engineSession.sizeInTokens(text);
+  Future<int> sizeInTokens(String text) =>
+      inSessionEngine(engineSession, () => engineSession.sizeInTokens(text));
 
   @override
   void validateMessage(Message message) =>
       validateMessageOf(engineSession, message);
 
   @override
-  Future<void> addQueryChunk(Message message) =>
-      engineSession.addQueryChunk(message);
+  Future<void> addQueryChunk(Message message) => inSessionEngine(
+    engineSession,
+    () => engineSession.addQueryChunk(message),
+  );
 
   @override
-  Future<void> stopGeneration() => engineSession.stopGeneration();
+  Future<void> stopGeneration() =>
+      inSessionEngine(engineSession, engineSession.stopGeneration);
 
   @override
   SessionMetrics getSessionMetrics() => engineSession.getSessionMetrics();

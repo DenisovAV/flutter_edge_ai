@@ -562,7 +562,10 @@ class InferenceChat {
     );
 
     if (toolsPromptMessage != null) {
-      await session.addQueryChunk(toolsPromptMessage);
+      await inSessionEngine(
+        session,
+        () => session.addQueryChunk(toolsPromptMessage),
+      );
       // Stored in _prefixes for replay, and counted, once it was sent.
       _prefixes.add(toolsPromptMessage);
       _currentTokens += toolsSize;
@@ -587,7 +590,7 @@ class InferenceChat {
     }
     // --- END LOGGING ---
 
-    await session.addQueryChunk(messageToSend);
+    await inSessionEngine(session, () => session.addQueryChunk(messageToSend));
 
     // The app's history keeps the caller's message; the replay lists keep
     // what the model received, so a rebuilt session gets the same input.
@@ -1066,7 +1069,7 @@ class InferenceChat {
     // The same take-back and the same bounded wait after an error as a
     // plain turn; the format's own failures are not the engine failing.
     final text = _takingBackOnError(
-      EngineTurn(text: session.getResponseAsync(), end: null),
+      EngineTurn(text: responseInEngine(session), end: null),
       takesBack: (error) => switch (error) {
         IncompleteStructuredOutputException(
           end: TurnEnd.stopped,
@@ -2018,7 +2021,7 @@ class InferenceChat {
     final replay = [..._prefixes, ..._modelHistory];
     for (final message in replay) {
       await (_hooks.addQueryChunk(_engine(session), message) ??
-          session.addQueryChunk(message));
+          inSessionEngine(session, () => session.addQueryChunk(message)));
     }
     await _hooks.replayFinished(_engine(session));
     _rebuildPending = false;
@@ -2101,7 +2104,7 @@ class InferenceChat {
       session = await sessionCreator!();
       for (final message in kept) {
         await (_hooks.addQueryChunk(_engine(session), message) ??
-            session.addQueryChunk(message));
+            inSessionEngine(session, () => session.addQueryChunk(message)));
       }
       await _hooks.replayFinished(_engine(session));
       return 0;
@@ -2194,7 +2197,7 @@ class InferenceChat {
 
   Future<void> stopGeneration() {
     _stopAskedThisTurn = true;
-    return session.stopGeneration();
+    return inSessionEngine(session, session.stopGeneration);
   }
 
   /// Closes the session, then [contextWindowChanges]. It does not wait for

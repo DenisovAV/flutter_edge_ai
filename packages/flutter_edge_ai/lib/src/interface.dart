@@ -530,17 +530,22 @@ abstract base class InferenceModel {
 
   /// Core's [openSession], also the session creator of every [openChat]
   /// chat, so a chat's rebuilt sessions pass the same checks as its first.
-  Future<InferenceModelSession> _openSession(SessionRequest request) async {
-    final session = await _closer.opening(
-      () => _closer.runInEngine(() => _openSessionOf(request)),
-    );
-    // A close that started while the engine opened it closes it too.
-    if (_closer.isRetired) {
-      await closeUntimedOf(session);
-      _closer.checkOpen();
-    }
-    return session;
-  }
+  Future<InferenceModelSession> _openSession(SessionRequest request) =>
+      _closer.opening(() async {
+        final session = await _closer.runInEngine(
+          () => _openSessionOf(request),
+        );
+        // A close that started while the engine opened it: closed here, and
+        // that close is part of the open the model's close waits for.
+        if (_closer.isRetired) {
+          await closeUntimedOf(session);
+          _closer.checkOpen();
+        }
+        // Core closes it with the model, whether or not the engine lists it.
+        final untrack = _closer.track(session, () => closeUntimedOf(session));
+        session.addCloseListener(untrack);
+        return session;
+      });
 
   Future<InferenceModelSession> _openSessionOf(SessionRequest request) async {
     final format = request.responseFormat;
@@ -980,22 +985,25 @@ abstract base class InferenceModel {
       calibration: calibration,
       cancelToken: cancelToken,
     );
-    _closer.checkOpen();
-    final decider = await createOptionScoringDecider(
-      this,
-      question: question,
-      options: options,
-      calibration: calibration,
-      cancelToken: cancelToken,
-    );
-    // Closed with the model, first; let go of when it closes itself.
-    if (_closer.isRetired) {
-      await decider.close();
-      _closer.checkOpen();
-    }
-    final untrack = _closer.track(decider, decider.close);
-    onOptionScoringDeciderClosed(decider, untrack);
-    return decider;
+    return _closer.opening(() async {
+      final decider = await _closer.runInEngine(
+        () => createOptionScoringDecider(
+          this,
+          question: question,
+          options: options,
+          calibration: calibration,
+          cancelToken: cancelToken,
+        ),
+      );
+      // Closed with the model, first; let go of when it closes itself.
+      if (_closer.isRetired) {
+        await decider.close();
+        _closer.checkOpen();
+      }
+      final untrack = _closer.track(decider, decider.close);
+      onOptionScoringDeciderClosed(decider, untrack);
+      return decider;
+    });
   }
 
   /// The decision the model file was trained for: the UTF-8 JSON payload
@@ -1077,7 +1085,7 @@ Future<OptionScorer> openOptionScorerOf(InferenceModel model) =>
 /// session, which live in other libraries.
 @internal
 void validateMessageOf(InferenceModelSession session, Message message) =>
-    session.validateMessage(message);
+    session._closer.runInEngine(() => session.validateMessage(message));
 
 /// Session metrics containing token usage and performance statistics.
 class SessionMetrics {
@@ -1230,9 +1238,32 @@ abstract base class InferenceModelSession {
 
 /// [InferenceModelSession.startTurn] for core's chat, which lives in another
 /// library and so may not call the protected member itself.
+///
+/// Run in the session's engine zone, so a close the engine asks for from
+/// its own turn joins instead of waiting on that turn.
 @internal
-EngineTurn startEngineTurn(InferenceModelSession session) =>
-    session.startTurn();
+EngineTurn startEngineTurn(InferenceModelSession session) {
+  final turn = session._closer.runInEngine(session.startTurn);
+  return EngineTurn(
+    text: session._closer.streamInEngine(() => turn.text),
+    end: turn.end,
+  );
+}
+
+/// [InferenceModelSession.getResponseAsync], for core's chat: called, and
+/// its stream listened to, in the session's engine zone (see
+/// [startEngineTurn]).
+@internal
+Stream<String> responseInEngine(InferenceModelSession session) {
+  final text = session._closer.runInEngine(session.getResponseAsync);
+  return session._closer.streamInEngine(() => text);
+}
+
+/// Runs [call], core calling [session]'s engine, in the session's engine
+/// zone (see [startEngineTurn]).
+@internal
+T inSessionEngine<T>(InferenceModelSession session, T Function() call) =>
+    session._closer.runInEngine(call);
 
 /// How one generation turn ended.
 enum TurnEnd {

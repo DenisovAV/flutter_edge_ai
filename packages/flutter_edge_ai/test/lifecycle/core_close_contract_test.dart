@@ -9,7 +9,8 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:flutter_edge_ai/engine.dart' show SessionRequest;
+import 'package:flutter_edge_ai/engine.dart' show EngineTurn, SessionRequest;
+import 'package:flutter_edge_ai/src/interface.dart' show startEngineTurn;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/lifecycle/core_closer.dart'
     show debugCoreCloseLimit, isRetiredOf;
@@ -52,6 +53,10 @@ final class _Model extends InferenceModel {
   final _Engine engine;
   final opened = <_Session>[];
 
+  /// What an open waits for before it opens, when set (a native lock held
+  /// by a running turn).
+  Future<void>? openWaitsFor;
+
   @override
   InferenceModelSession? get session => null;
 
@@ -62,6 +67,7 @@ final class _Model extends InferenceModel {
   Future<InferenceModelSession> openEngineSession(
     SessionRequest request,
   ) async {
+    if (openWaitsFor case final wait?) await wait;
     final s = _Session(_Engine(), onClosed: opened.remove);
     opened.add(s);
     return s;
@@ -304,6 +310,41 @@ void main() {
   );
 
   test(
+    'a session still opening behind an open session\'s turn does not hold '
+    'the close: the open sessions close first, then the open is refused',
+    () async {
+      debugCoreCloseLimit = const Duration(seconds: 1);
+      addTearDown(() => debugCoreCloseLimit = null);
+      final model = _Model(_Engine());
+      final running = await model.openSession() as _Session;
+      // The open waits for the lock the running session holds until it closes.
+      final freed = Completer<void>();
+      running.engine.during = () {
+        if (!freed.isCompleted) freed.complete();
+      };
+      model.openWaitsFor = freed.future;
+      final opening = model.openSession();
+
+      await expectLater(model.close(), completes);
+      await expectLater(opening, throwsStateError);
+      expect(running.isClosed, isTrue);
+    },
+  );
+
+  test('a turn core runs that awaits its own session\'s close joins it, while '
+      'the session\'s teardown waits for that turn', () async {
+    final session = _SelfClosingTurnSession();
+
+    final text = await startEngineTurn(
+      session,
+    ).text.toList().timeout(const Duration(seconds: 2));
+
+    expect(text, ['a']);
+    await pumpEventQueue();
+    expect(session.isClosed, isTrue);
+  });
+
+  test(
     'an inference model refuses a new session once its close has started',
     () async {
       final e = _Engine()..gate = Completer<void>();
@@ -315,4 +356,25 @@ void main() {
       await closing;
     },
   );
+}
+
+/// A session whose teardown waits for its running turn, and whose turn
+/// closes the session (awaited) before it ends.
+final class _SelfClosingTurnSession extends InferenceModelSession {
+  final _turnEnded = Completer<void>();
+
+  @override
+  EngineTurn startTurn() => EngineTurn(text: _turn(), end: null);
+
+  Stream<String> _turn() async* {
+    yield 'a';
+    await close();
+    _turnEnded.complete();
+  }
+
+  @override
+  Future<void> closeSession() => _turnEnded.future;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

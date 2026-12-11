@@ -75,7 +75,11 @@ final class CoreCloser {
   /// [listener] runs once, when the close has ended; at once when it has.
   void addCloseListener(VoidCallback listener) {
     if (_closed) {
-      listener();
+      try {
+        listener();
+      } catch (e, st) {
+        warnInRelease('A close listener of ${_label()} failed: $e\n$st');
+      }
     } else {
       _listeners.add(listener);
     }
@@ -84,7 +88,7 @@ final class CoreCloser {
   /// The app's close: see the class note.
   Future<void> close() {
     if (_inEngine) {
-      _start();
+      _startUnawaited();
       return Future<void>.value();
     }
     final closing = _start();
@@ -110,7 +114,7 @@ final class CoreCloser {
   /// caller's time limit; whoever awaits it bounds its own wait.
   Future<void> closeUntimed() {
     if (_inEngine) {
-      _start();
+      _startUnawaited();
       return Future<void>.value();
     }
     return _start();
@@ -121,11 +125,33 @@ final class CoreCloser {
   T runInEngine<T>(T Function() callback) =>
       runZoned(callback, zoneValues: {_engineKey: this});
 
-  /// Runs [open] (core opening a child through the engine) so that a close
-  /// starting meanwhile waits for it before the engine's close. Throws
-  /// [StateError] when the close has started already.
+  /// The stream [open] returns (an engine's turn), created and listened to
+  /// in this object's engine zone, with its pause, resume and cancel there
+  /// too: the engine's code that runs as the stream is consumed is engine
+  /// code, so a close it asks for joins.
+  Stream<T> streamInEngine<T>(Stream<T> Function() open) {
+    late final StreamController<T> out;
+    StreamSubscription<T>? sub;
+    out = StreamController<T>(
+      onListen: () => runInEngine(() {
+        sub = open().listen(out.add, onError: out.addError, onDone: out.close);
+      }),
+      onPause: () => runInEngine(() => sub?.pause()),
+      onResume: () => runInEngine(() => sub?.resume()),
+      onCancel: () => runInEngine(() => sub?.cancel()),
+    );
+    return out.stream;
+  }
+
+  /// Runs [open] (core opening a child through the engine, and whatever it
+  /// does with the child once opened) so that a close starting meanwhile
+  /// waits for it before the engine's close: an open that finds the close
+  /// started closes its child itself. Fails with [StateError] when the close
+  /// has started already.
   Future<T> opening<T>(Future<T> Function() open) {
-    checkOpen();
+    if (isRetired) {
+      return Future<T>.error(StateError('${_label()} is closed.'));
+    }
     final future = open();
     final settled = future.then<void>((_) {}, onError: (Object _) {});
     _opening.add(settled);
@@ -133,9 +159,10 @@ final class CoreCloser {
     return future;
   }
 
-  /// Tracks [child], which core made from this object (a decider), until
-  /// the returned function is called: the close closes it first, with
-  /// [close]. Throws [StateError] when the close has started already.
+  /// Tracks [child], which core made from this object (a session, a
+  /// decider), until the returned function is called: the close closes it
+  /// first, with [close]. Throws [StateError] when the close has started
+  /// already.
   void Function() track(Object child, Future<void> Function() close) {
     checkOpen();
     _tracked[child] = close;
@@ -143,19 +170,16 @@ final class CoreCloser {
   }
 
   /// Closes the children [current] lists, together, until none is left that
-  /// was not closed yet: one a close adds meanwhile is closed too. An
-  /// open still running ([opening]) is waited for first. Each error is said
-  /// in release builds, never thrown.
+  /// was not closed yet: one a close adds meanwhile is closed too. Each
+  /// error is said in release builds, never thrown. It does not wait for an
+  /// open in flight ([opening]): one may be waiting for one of these
+  /// children to close (a lock a running turn holds).
   Future<void> closeChildren(
     Iterable<Object> Function() current,
     Future<void> Function(Object child) closeOne,
   ) async {
     final done = Set<Object>.identity();
     while (true) {
-      if (_opening.isNotEmpty) {
-        await Future.wait([..._opening]);
-        continue;
-      }
       final pending = [
         for (final child in current())
           if (!done.contains(child)) child,
@@ -165,14 +189,22 @@ final class CoreCloser {
       await Future.wait([
         for (final child in pending)
           Future<void>.sync(() => closeOne(child)).catchError(
-            (Object e) =>
-                warnInRelease('Closing a part of ${_label()} failed: $e'),
+            (Object e, StackTrace st) =>
+                warnInRelease('Closing a part of ${_label()} failed: $e\n$st'),
           ),
       ]);
     }
   }
 
   bool get _inEngine => identical(Zone.current[_engineKey], this);
+
+  /// Starts the close for a caller that does not await it: its error is said
+  /// in release builds, with its stack.
+  void _startUnawaited() {
+    _start().catchError((Object e, StackTrace st) {
+      warnInRelease('Closing ${_label()} failed: $e\n$st');
+    });
+  }
 
   Future<void> _start() {
     if (_closeFuture case final closing?) return closing;
@@ -188,24 +220,27 @@ final class CoreCloser {
   Future<void> _run() async {
     _retired = true;
     try {
-      // What core made from this object first, then the role's own parts.
-      await closeChildren(() => [..._tracked.keys], (child) async {
-        try {
-          await _tracked[child]?.call();
-        } finally {
-          _tracked.remove(child);
+      // The children present first (what core made from this object, then
+      // the role's own parts); an open in flight only after them, since it
+      // may wait for one of them; then again, for what that open left.
+      while (true) {
+        await closeChildren(() => [..._tracked.keys], (child) async {
+          try {
+            await _tracked[child]?.call();
+          } finally {
+            _tracked.remove(child);
+          }
+        });
+        if (_beforeEngine case final before?) {
+          try {
+            await before();
+          } catch (e, st) {
+            warnInRelease('Closing the parts of ${_label()} failed: $e\n$st');
+          }
         }
-      });
-      if (_beforeEngine case final before?) {
-        try {
-          await before();
-        } catch (e) {
-          warnInRelease('Closing the parts of ${_label()} failed: $e');
-        }
+        if (_opening.isEmpty) break;
+        await Future.wait([..._opening]);
       }
-      // Any open that started before the close: its child is closed by
-      // whoever opened it, before the engine goes.
-      if (_opening.isNotEmpty) await Future.wait([..._opening]);
       await runInEngine(_engineClose);
     } finally {
       _closed = true;

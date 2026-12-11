@@ -295,7 +295,7 @@ void main() {
     });
   });
 
-  group('an unreadable shard is not an empty one (review round 2)', () {
+  group('an unreadable shard is not an empty one', () {
     test('a shard whose edge_config.json is gone is still adopted', () async {
       // The marker gate this fix originally shipped required `edge_config.json`
       // and returned "no shard" without it. Measured: the engine loads that

@@ -212,9 +212,8 @@ void main() {
       expect(installation.paths, {'labels.txt': now.path});
     });
 
-    test('F17: install(activate: false) of the active fromFile model after '
-        'its container moved is the same file, not a replacement (#975 '
-        'panel)', () async {
+    test('install(activate: false) of the active fromFile model after its '
+        'container moved is the same file, not a replacement', () async {
       debugAppContainerCanMove = true;
       final containers = '${root.path}/Containers/Data/Application';
       final recorded = '$containers/$_earlierContainer/Documents/picked.task';
@@ -273,7 +272,7 @@ void main() {
 
     test('an install over a file a foreign record recorded in an earlier '
         'container is refused', () async {
-      // Codex on #910: the foreign path names the earlier container; rebased,
+      // #910: the foreign path names the earlier container; rebased,
       // it is this file in storage.
       debugAppContainerCanMove = true;
       final containers = '${root.path}/Containers/Data/Application';
@@ -877,7 +876,7 @@ void main() {
     });
 
     test('a model installed from another source under the name while the '
-        'inference model closes is not uninstalled (Codex #941 P1)', () async {
+        'inference model closes is not uninstalled', () async {
       final plugin = FlutterEdgeAiPlugin.instance;
       FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
       addTearDown(() => FlutterEdgeAiPlugin.instance = plugin);
@@ -1332,34 +1331,31 @@ void main() {
         expect(await persistedIdentity(), isNotNull);
       });
 
-      test(
-        'F11: the model built from such a built-in model stays open',
-        () async {
-          await useMobile();
-          EngineRegistry.instance
-            ..reset()
-            ..registerAll([_Engine()]);
-          addTearDown(EngineRegistry.instance.reset);
-          await activateInstalledModel(
-            FlutterEdgeAiPlugin.instance.modelManager,
-            InferenceModelSpec(
-              name: 'gemini-nano',
-              modelSource: ModelSource.bundled('gemini-nano'),
-              modelType: ModelType.general,
-              fileType: ModelFileType.builtIn,
-            ),
-          );
-          final built = await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
-          addTearDown(built.close);
+      test('the model built from such a built-in model stays open', () async {
+        await useMobile();
+        EngineRegistry.instance
+          ..reset()
+          ..registerAll([_Engine()]);
+        addTearDown(EngineRegistry.instance.reset);
+        await activateInstalledModel(
+          FlutterEdgeAiPlugin.instance.modelManager,
+          InferenceModelSpec(
+            name: 'gemini-nano',
+            modelSource: ModelSource.bundled('gemini-nano'),
+            modelType: ModelType.general,
+            fileType: ModelFileType.builtIn,
+          ),
+        );
+        final built = await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
+        addTearDown(built.close);
 
-          await expectLater(
-            FlutterEdgeAi.uninstallModel('gemini-nano'),
-            throwsException,
-          );
+        await expectLater(
+          FlutterEdgeAi.uninstallModel('gemini-nano'),
+          throwsException,
+        );
 
-          expect(built.isClosed, isFalse);
-        },
-      );
+        expect(built.isClosed, isFalse);
+      });
 
       InferenceModelSpec builtInSpec(String name, {ModelType? type}) =>
           InferenceModelSpec(
@@ -1410,7 +1406,7 @@ void main() {
         return printed;
       }
 
-      test('F1: one carrier is one slot: an install under another model type '
+      test('one carrier is one slot: an install under another model type '
           'replaces the earlier installation (new first)', () async {
         await useMobile();
         await installBuiltIn('nano');
@@ -1425,7 +1421,7 @@ void main() {
       });
 
       test(
-        'F2: a later release\'s manifest at its id is kept: the install '
+        'a later release\'s manifest at its id is kept: the install '
         'writes nothing, and an uninstall by its carrier is refused',
         () async {
           await useMobile();
@@ -1451,28 +1447,25 @@ void main() {
         },
       );
 
-      test(
-        'a later release\'s manifest of the carrier under another model '
-        'type holds the slot: the install writes nothing (codex P2)',
-        () async {
-          await useMobile();
-          await storeRaw(
-            builtInSpec('nano', type: ModelType.gemmaIt),
-            rawOf(builtInSpec('nano', type: ModelType.gemmaIt), schema: 2),
-          );
+      test('a later release\'s manifest of the carrier under another model '
+          'type holds the slot: the install writes nothing', () async {
+        await useMobile();
+        await storeRaw(
+          builtInSpec('nano', type: ModelType.gemmaIt),
+          rawOf(builtInSpec('nano', type: ModelType.gemmaIt), schema: 2),
+        );
 
-          // Refused, as a newer version's (#975 panel F12).
-          await expectLater(
-            installBuiltIn('nano', activate: false),
-            throwsA(isA<ModelStorageException>()),
-          );
+        // Refused, as a newer version's (#975 panel F12).
+        await expectLater(
+          installBuiltIn('nano', activate: false),
+          throwsA(isA<ModelStorageException>()),
+        );
 
-          expect(await fileless(), isEmpty);
-        },
-      );
+        expect(await fileless(), isEmpty);
+      });
 
       test('an uninstall a later release\'s manifest refuses leaves the '
-          'model built from it open (codex P2)', () async {
+          'model built from it open', () async {
         await useMobile();
         EngineRegistry.instance
           ..reset()
@@ -1495,7 +1488,7 @@ void main() {
         expect(FlutterEdgeAi.activeModelSpec?.name, 'nano');
       });
 
-      test('F2: a manifest of the carrier this release cannot read is said '
+      test('a manifest of the carrier this release cannot read is said '
           'when an uninstall skips it', () async {
         await useMobile();
         final spec = builtInSpec('nano');
@@ -1515,7 +1508,7 @@ void main() {
         expect(printed.join('\n'), contains('WARNING'));
       });
 
-      test('F3: deleteModel of a built-in spec removes its installation and '
+      test('deleteModel of a built-in spec removes its installation and '
           'never a file installation named like its carrier', () async {
         await useMobile();
         final copy = await downloaded('nano');
@@ -1529,7 +1522,7 @@ void main() {
         expect(await records().isInstalled('nano'), isTrue);
       });
 
-      test('F4: of two uninstalls of one carrier at once, the second says '
+      test('of two uninstalls of one carrier at once, the second says '
           'not found', () async {
         await useMobile();
         await installBuiltIn('nano', activate: false);
@@ -1546,7 +1539,7 @@ void main() {
         );
       });
 
-      test('F4: an uninstall that passed its check while another one closed '
+      test('an uninstall that passed its check while another one closed '
           'the model finds nothing left in its lane step: not found', () async {
         await useMobile();
         Future<String>? second;
@@ -1575,7 +1568,7 @@ void main() {
       });
 
       test('an uninstall queued behind an install of the carrier finds its '
-          'installation (codex P2: the check is a lane step)', () async {
+          'installation (the check is a lane step)', () async {
         await useMobile();
         final held = Completer<void>();
         final step = ServiceRegistry.instance.lifecycleLane.run(
@@ -1596,7 +1589,7 @@ void main() {
         expect(await fileless(), isEmpty);
       });
 
-      test('codex P2: an uninstall removes only the installation it found: '
+      test('an uninstall removes only the installation it found: '
           'one of the carrier under another model type that an install made '
           'active while the model closed stays, and stays active', () async {
         await useMobile();
@@ -1630,7 +1623,7 @@ void main() {
         expect(FlutterEdgeAi.activeModelSpec?.modelType, ModelType.gemmaIt);
       });
 
-      test('codex P2: an identity that cannot be cleared keeps the '
+      test('an identity that cannot be cleared keeps the '
           'installation, so the uninstall can be retried', () async {
         await useMobile();
         await installBuiltIn('nano');
@@ -1653,7 +1646,7 @@ void main() {
         expect(FlutterEdgeAi.activeModelSpec, isNull);
       });
 
-      test('M1: activating a built-in model names no installation in its '
+      test('activating a built-in model names no installation in its '
           'identity', () async {
         await useMobile();
         await installBuiltIn('nano');

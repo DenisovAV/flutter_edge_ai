@@ -1,6 +1,7 @@
-// The fixes of implementation review round 2 (FIXES-r2.md D-R1..D-R13) on
-// the fake. D-R1 is in review_fixes_test.dart (D3 group), D-R3 in
-// scenarios.dart with a mutation check.
+// On the fake: rebuilds, index errors, gc, reopen publishing, account
+// deadlines, follower bookkeeping and native changes (D-R1..D-R13). D-R1 is
+// in store_behaviour_test.dart (D3 group), D-R3 in scenarios.dart with a
+// mutation check.
 import 'dart:typed_data';
 
 import 'package:flutter_edge_ai_any/flutter_edge_ai_any.dart';

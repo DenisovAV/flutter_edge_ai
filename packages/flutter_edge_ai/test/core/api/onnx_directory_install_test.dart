@@ -461,7 +461,7 @@ void main() {
   });
 
   test('a directory model installed again from another source while its '
-      'model closes is not uninstalled (Codex #941 P1)', () async {
+      'model closes is not uninstalled', () async {
     await ServiceRegistry.initialize(downloadService: download);
     final plugin = FlutterEdgeAiPlugin.instance;
     FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
@@ -730,7 +730,7 @@ void main() {
     });
   });
 
-  group('review fixes (codex)', () {
+  group('directory names and members', () {
     test('a directory model without directoryName is rejected (no repo-only '
         'fallback that would collide EP variants)', () async {
       await ServiceRegistry.initialize(downloadService: download);

@@ -730,8 +730,7 @@ void main(List<String> args) async {
     // Assemble". Exact same fix as flutter_edge_ai_litertlm's hook; see that
     // file's longer note. Apple-only in this package (macOS + iOS); Linux
     // gets a related-but-different rename below, Windows/Android are no-ops.
-    // CRITICAL (codex Phase-1 finding, confirmed via a real `flutter build
-    // macos`): Flutter's macOS/iOS asset-bundling derives each `.framework`'s
+    // CRITICAL (confirmed via a real `flutter build macos`): Flutter's macOS/iOS asset-bundling derives each `.framework`'s
     // NAME from the STAGED FILE'S OWN FILENAME, not from the CodeAsset's
     // `name:` field — a naive `stage()` that preserves
     // `libonnxruntime.1.32.0.dylib`'s on-disk name produces

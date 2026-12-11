@@ -1,5 +1,8 @@
 import 'dart:async';
 
+import 'package:flutter_edge_ai/src/lifecycle/core_closer.dart'
+    show closeUntimedOf;
+
 import 'package:flutter_edge_ai/src/interface.dart';
 import 'package:flutter_edge_ai/src/message.dart';
 import 'package:meta/meta.dart' show internal, visibleForTesting;
@@ -241,8 +244,9 @@ final class StructuredSession extends InferenceModelSession {
   @override
   SessionMetrics getSessionMetrics() => engineSession.getSessionMetrics();
 
+  /// Closes the engine session it wraps, as core closes one.
   @override
-  Future<void> close() => engineSession.close();
+  Future<void> closeSession() => closeUntimedOf(engineSession);
 }
 
 /// The engine's own session behind [session]: [session] itself unless it is

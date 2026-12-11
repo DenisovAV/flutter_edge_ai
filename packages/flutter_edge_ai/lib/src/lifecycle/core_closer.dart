@@ -24,8 +24,9 @@ Duration? debugCoreCloseLimit;
 /// - Otherwise the caller waits at most [ModelCloseGate.defaultLimit], then
 ///   gets a [TimeoutException], said in release builds; the close keeps
 ///   running.
-/// - The steps: retired (no new work), [beforeEngine] (the role's own
-///   children, each error said in release builds), then the engine's close
+/// - The steps: retired (no new work), the children core made from it
+///   ([track]), [beforeEngine] (the role's own parts; each error said in
+///   release builds), then the engine's close
 ///   once, then closed and the close listeners, in a `finally`: they run
 ///   even when the engine's close throws, whose error the close then
 ///   carries.
@@ -45,6 +46,7 @@ final class CoreCloser {
 
   final _listeners = <VoidCallback>[];
   final _opening = <Future<void>>{};
+  final _tracked = Map<Object, Future<void> Function()>.identity();
   Future<void>? _closeFuture;
   var _retired = false;
   var _closed = false;
@@ -131,6 +133,15 @@ final class CoreCloser {
     return future;
   }
 
+  /// Tracks [child], which core made from this object (a decider), until
+  /// the returned function is called: the close closes it first, with
+  /// [close]. Throws [StateError] when the close has started already.
+  void Function() track(Object child, Future<void> Function() close) {
+    checkOpen();
+    _tracked[child] = close;
+    return () => _tracked.remove(child);
+  }
+
   /// Closes the children [current] lists, together, until none is left that
   /// was not closed yet: one a close adds meanwhile is closed too. An
   /// open still running ([opening]) is waited for first. Each error is said
@@ -177,6 +188,14 @@ final class CoreCloser {
   Future<void> _run() async {
     _retired = true;
     try {
+      // What core made from this object first, then the role's own parts.
+      await closeChildren(() => [..._tracked.keys], (child) async {
+        try {
+          await _tracked[child]?.call();
+        } finally {
+          _tracked.remove(child);
+        }
+      });
       if (_beforeEngine case final before?) {
         try {
           await before();
@@ -207,3 +226,11 @@ final _closers = Expando<CoreCloser>('core closer');
 
 /// Marks the zone an engine callback runs in with its object's closer.
 final _engineKey = Object();
+
+/// Whether the close of [owner] (an object of a role core closes) has
+/// started: its cache does not hand it out again.
+bool isRetiredOf(Object owner) => CoreCloser.of(owner).isRetired;
+
+/// Closes [owner] as core does: without the app's time limit.
+Future<void> closeUntimedOf(Object owner) =>
+    CoreCloser.of(owner).closeUntimed();

@@ -187,15 +187,15 @@ final class _Scorer extends OptionScorer {
 
 /// Reads its decision and inherits InferenceModel's openOptionScorer.
 final class _ReadsOnlyModel extends InferenceModel {
+  @override
+  Future<void> closeModel() async {}
+
   _ReadsOnlyModel(this.payload);
 
   final String payload;
 
   @override
   int get maxTokens => 1024;
-
-  @override
-  bool get isClosed => false;
 
   @override
   Future<String?> readDecisionSection() async => payload;
@@ -211,13 +211,11 @@ final class _Model extends InferenceModel {
   final Object? readError;
   final _Scorer scorer;
   final int context;
-  bool closedModel = false;
-
   @override
   int get maxTokens => context;
 
   @override
-  bool get isClosed => closedModel;
+  Future<void> closeModel() async {}
 
   @override
   Future<String?> readDecisionSection() async {
@@ -1143,7 +1141,7 @@ void main() {
         options: _optionsOf(payload),
         calibration: const InferenceDeciderCalibration.fromModel(),
       );
-      model.closedModel = true;
+      await model.close();
       expect(d.isClosed, isTrue);
       await expectLater(
         d.choose(DeciderInput(EmbeddingInput.text('hello'))),

@@ -38,7 +38,6 @@ import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
 import 'package:flutter_edge_ai/src/model_management/active_identity_store.dart';
 import 'package:flutter_edge_ai/src/embedding/embedding_pass.dart';
-import 'package:flutter_edge_ai/src/lifecycle/close_notifier.dart';
 import 'package:flutter_edge_ai/src/lifecycle/slot_model_cache.dart'
     show attachSlotModelCaches, sttRemovalOf, ttsRemovalOf;
 import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart';
@@ -5358,17 +5357,13 @@ final class _CatalogEngine
   }
 }
 
-final class _FakeInferenceModel with CloseNotifier implements InferenceModel {
+final class _FakeInferenceModel extends InferenceModel {
   bool _closed = false;
 
   @override
-  bool get isClosed => _closed;
-
-  @override
-  Future<void> close() async {
+  Future<void> closeModel() async {
     if (_closed) return;
     _closed = true;
-    fireCloseListeners();
   }
 
   // The shell only closes and listens to the model it caches.
@@ -5484,7 +5479,7 @@ class _FakeSttBackend implements SttBackendProvider {
   }
 }
 
-class _FakeSpeechRecognizer extends SpeechRecognizer with CloseNotifier {
+final class _FakeSpeechRecognizer extends SpeechRecognizer {
   _FakeSpeechRecognizer(this.language);
 
   int closeCalls = 0;
@@ -5500,10 +5495,9 @@ class _FakeSpeechRecognizer extends SpeechRecognizer with CloseNotifier {
       'ok';
 
   @override
-  Future<void> close() async {
+  Future<void> closeModel() async {
     closeCalls++;
     await onClose?.call();
-    fireCloseListeners();
   }
 }
 
@@ -5593,7 +5587,7 @@ class _FakeTtsBackend implements TtsBackendProvider, ModelCatalogSource {
   }
 }
 
-class _FakeSpeechSynthesizer extends SpeechSynthesizer with CloseNotifier {
+final class _FakeSpeechSynthesizer extends SpeechSynthesizer {
   int closeCalls = 0;
 
   @override
@@ -5603,9 +5597,8 @@ class _FakeSpeechSynthesizer extends SpeechSynthesizer with CloseNotifier {
   Future<Uint8List> synthesize(String text) async => Uint8List(4);
 
   @override
-  Future<void> close() async {
+  Future<void> closeModel() async {
     closeCalls++;
-    fireCloseListeners();
   }
 }
 

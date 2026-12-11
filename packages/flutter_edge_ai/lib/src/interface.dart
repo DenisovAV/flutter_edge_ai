@@ -7,7 +7,8 @@ import 'package:flutter_edge_ai/src/image_gen/image_generator.dart'
     show ImageGenerator;
 import 'package:flutter_edge_ai/src/image_gen/image_generation.dart'
     show ImageGenConfig;
-import 'package:flutter_edge_ai/src/lifecycle/close_notifier.dart';
+import 'package:flutter_edge_ai/src/lifecycle/core_closer.dart'
+    show CoreCloser, closeUntimedOf;
 import 'package:flutter_edge_ai/src/tool.dart';
 import 'package:flutter_edge_ai/src/chat.dart';
 import 'package:flutter_edge_ai/src/message.dart';
@@ -29,7 +30,8 @@ import 'decision/decider_exceptions.dart' show DeciderUnsupportedException;
 import 'decision/decider_method.dart' show InferenceDeciderCalibration;
 import 'decision/inference_decider.dart' show checkInferenceDeciderArguments;
 import 'decision/option_scoring.dart' show OptionScorer;
-import 'decision/option_scoring_decider.dart' show createOptionScoringDecider;
+import 'decision/option_scoring_decider.dart'
+    show createOptionScoringDecider, onOptionScoringDeciderClosed;
 import 'decision/decider_option.dart' show DeciderOption;
 import 'model_management/cancel_token.dart' show CancelToken;
 import 'model_management/model_specs.dart' show InferenceModelSpec;
@@ -293,7 +295,26 @@ abstract class FlutterEdgeAiPlugin extends PlatformInterface {
 }
 
 /// Represents an LLM model instance.
-abstract class InferenceModel {
+///
+/// An engine extends it (it is `base`) and implements [closeModel]; core
+/// owns [close], [isClosed] and [addCloseListener].
+abstract base class InferenceModel {
+  InferenceModel() {
+    CoreCloser.attach(this, _closer);
+  }
+
+  /// This model's close (core's, shared by every role).
+  late final CoreCloser _closer = CoreCloser(
+    label: () => 'The model ($runtimeType)',
+    beforeEngine: () => _closer.closeChildren(
+      // Through [sessions], so a structured session closes with its engine
+      // session.
+      () => [...sessions, ?session],
+      (s) => closeUntimedOf(s),
+    ),
+    engineClose: closeModel,
+  );
+
   /// The single session created via [createSession]. Singleton lane —
   /// each [createSession] call overwrites this field with a new session
   /// and closes the previous one.
@@ -510,6 +531,18 @@ abstract class InferenceModel {
   /// Core's [openSession], also the session creator of every [openChat]
   /// chat, so a chat's rebuilt sessions pass the same checks as its first.
   Future<InferenceModelSession> _openSession(SessionRequest request) async {
+    final session = await _closer.opening(
+      () => _closer.runInEngine(() => _openSessionOf(request)),
+    );
+    // A close that started while the engine opened it closes it too.
+    if (_closer.isRetired) {
+      await closeUntimedOf(session);
+      _closer.checkOpen();
+    }
+    return session;
+  }
+
+  Future<InferenceModelSession> _openSessionOf(SessionRequest request) async {
     final format = request.responseFormat;
     if (format == null) return openEngineSession(request);
     _checkFormatArguments(
@@ -848,23 +881,16 @@ abstract class InferenceModel {
   ChatTurnHooks createChatTurnHooks(ResolvedChatRequest request) =>
       ChatTurnHooks();
 
-  /// Register a callback fired once when this model is closed. The lifecycle
-  /// OWNER (core) uses this to reset its singleton bookkeeping for models built
-  /// by an engine package. Concrete models satisfy this via [CloseNotifier].
-  void addCloseListener(void Function() listener);
+  /// [listener] runs once, when this model's close has ended (at once when
+  /// it has), even when the engine's close failed. Core's caches and leases
+  /// let go of the model through it.
+  @nonVirtual
+  void addCloseListener(void Function() listener) =>
+      _closer.addCloseListener(listener);
 
-  /// Whether [close] has been called — true from the moment it starts, not
-  /// when its teardown ends.
-  ///
-  /// Core's `getActiveModel` cache is the caller that needs this. It evicts on
-  /// the close listener, which fires only once the teardown has finished; a
-  /// call arriving in between would otherwise be handed the model that is
-  /// going away, and its next session would fail. This lets the cache check.
-  ///
-  /// Defaulted to `false`, as [EmbeddingModel.isClosed] is: an implementation
-  /// that does not answer behaves as before. `implements` does not inherit the
-  /// default body, so such an implementation has to declare it.
-  bool get isClosed => false;
+  /// Whether [close] has ended.
+  @nonVirtual
+  bool get isClosed => _closer.isClosed;
 
   /// A decider that answers [question] by scoring each of [options] as this
   /// model's reply (`DeciderMethod.optionScoring`). It is meant for a model
@@ -948,13 +974,22 @@ abstract class InferenceModel {
       calibration: calibration,
       cancelToken: cancelToken,
     );
-    return createOptionScoringDecider(
+    _closer.checkOpen();
+    final decider = await createOptionScoringDecider(
       this,
       question: question,
       options: options,
       calibration: calibration,
       cancelToken: cancelToken,
     );
+    // Closed with the model, first; let go of when it closes itself.
+    if (_closer.isRetired) {
+      await decider.close();
+      _closer.checkOpen();
+    }
+    final untrack = _closer.track(decider, decider.close);
+    onOptionScoringDeciderClosed(decider, untrack);
+    return decider;
   }
 
   /// The decision the model file was trained for: the UTF-8 JSON payload
@@ -991,7 +1026,24 @@ abstract class InferenceModel {
   @experimental
   Future<OptionScorer> openOptionScorer() => Future.error(_noOptionScoring);
 
-  Future<void> close();
+  /// Closes the model: its deciders first, then every session it has open
+  /// (each session's close awaited), then the engine's [closeModel] once,
+  /// then the close listeners, even when [closeModel] throws (its error
+  /// reaches the caller). Idempotent: a second call returns the first one's
+  /// future. An engine that has to stop on its own calls this too; from the
+  /// engine's own code it starts the close and returns at once.
+  ///
+  /// A close that has not ended after 60 seconds fails the call with
+  /// [TimeoutException] and says so in release builds; the close keeps
+  /// running.
+  @nonVirtual
+  Future<void> close() => _closer.close();
+
+  /// Frees the engine's model. Core calls it once, from [close], after the
+  /// model's deciders and sessions have closed; a close the engine's own
+  /// code asks for meanwhile joins it.
+  @protected
+  Future<void> closeModel();
 }
 
 /// What [InferenceModel.readDecisionSection] and
@@ -1059,7 +1111,20 @@ class SessionMetrics {
 }
 
 /// Session managing response generation from the model.
-abstract class InferenceModelSession {
+///
+/// An engine extends it (it is `base`) and implements [closeSession]; core
+/// owns [close], [isClosed] and [addCloseListener].
+abstract base class InferenceModelSession {
+  InferenceModelSession() {
+    CoreCloser.attach(this, _closer);
+  }
+
+  /// This session's close (core's, shared by every role).
+  late final CoreCloser _closer = CoreCloser(
+    label: () => 'The session ($runtimeType)',
+    engineClose: closeSession,
+  );
+
   Future<String> getResponse();
 
   /// Streams generated tokens.
@@ -1120,7 +1185,28 @@ abstract class InferenceModelSession {
   /// Call this after [getResponse] or [getResponseAsync] completes for accurate results.
   SessionMetrics getSessionMetrics();
 
-  Future<void> close();
+  /// Closes the session: the engine's [closeSession] once (it stops a
+  /// generation still running), then the close listeners, even when
+  /// [closeSession] throws (its error reaches the caller). Idempotent. A
+  /// close that has not ended after 60 seconds fails the call with
+  /// [TimeoutException], said in release builds; the close keeps running.
+  @nonVirtual
+  Future<void> close() => _closer.close();
+
+  /// Whether [close] has ended.
+  @nonVirtual
+  bool get isClosed => _closer.isClosed;
+
+  /// [listener] runs once, when this session's close has ended; at once
+  /// when it has.
+  @nonVirtual
+  void addCloseListener(void Function() listener) =>
+      _closer.addCloseListener(listener);
+
+  /// Frees the engine's session, stopping a generation still running. Core
+  /// calls it once, from [close].
+  @protected
+  Future<void> closeSession();
 
   /// One turn over the queued input. An engine that reports how turns end
   /// overrides this, and then implements [getResponseAsync] as
@@ -1475,7 +1561,7 @@ ResponseFormatUnsupportedException? composeRefusal(
 /// the structured tool calls without a hard dependency on a concrete session
 /// type, and lets non-FFI sessions opt out by simply not implementing this
 /// mixin.
-mixin RawSdkResponseSession on InferenceModelSession {
+base mixin RawSdkResponseSession on InferenceModelSession {
   /// Most recent raw SDK JSON. Null until first generation completes.
   String? get lastRawResponse;
 }
@@ -1486,7 +1572,17 @@ mixin RawSdkResponseSession on InferenceModelSession {
 /// class that extends this keeps compiling and inherits the default; one
 /// that implements it (a test fake, say) adds the member when it moves to
 /// that release.
-abstract class SpeechRecognizer {
+abstract base class SpeechRecognizer {
+  SpeechRecognizer() {
+    CoreCloser.attach(this, _closer);
+  }
+
+  /// This model's close (core's, shared by every role).
+  late final CoreCloser _closer = CoreCloser(
+    label: () => 'The speech-to-text model ($runtimeType)',
+    engineClose: closeModel,
+  );
+
   /// Transcribe 16 kHz mono 16-bit little-endian PCM in one fixed window.
   /// [transcribeStream] transcribes audio as it arrives, when [streaming]
   /// is not null.
@@ -1620,11 +1716,27 @@ abstract class SpeechRecognizer {
     StateError('flush: no transcribeStream is running on this recognizer'),
   );
 
-  /// See [InferenceModel.addCloseListener].
-  void addCloseListener(void Function() listener);
+  /// [listener] runs once, when the close has ended; at once when it has.
+  @nonVirtual
+  void addCloseListener(void Function() listener) =>
+      _closer.addCloseListener(listener);
 
-  /// Close the STT model and release resources.
-  Future<void> close();
+  /// Whether [close] has ended.
+  @nonVirtual
+  bool get isClosed => _closer.isClosed;
+
+  /// Closes the model: the engine's [closeModel] once (it stops a
+  /// transcription still running), then the close listeners, even when
+  /// [closeModel] throws. Idempotent. A close that has not ended after 60
+  /// seconds fails the call with [TimeoutException], said in release
+  /// builds; the close keeps running.
+  @nonVirtual
+  Future<void> close() => _closer.close();
+
+  /// Frees the engine's model and stops what still runs on it. Core calls
+  /// it once, from [close].
+  @protected
+  Future<void> closeModel();
 }
 
 /// Represents a text-to-speech model instance.
@@ -1637,7 +1749,17 @@ abstract class SpeechRecognizer {
 /// class that extends this keeps compiling and inherits the default; one
 /// that implements it (a test fake, say) adds the member when it moves to
 /// that release.
-abstract class SpeechSynthesizer {
+abstract base class SpeechSynthesizer {
+  SpeechSynthesizer() {
+    CoreCloser.attach(this, _closer);
+  }
+
+  /// This model's close (core's, shared by every role).
+  late final CoreCloser _closer = CoreCloser(
+    label: () => 'The text-to-speech model ($runtimeType)',
+    engineClose: closeModel,
+  );
+
   /// Synthesize [text] to 16-bit little-endian mono PCM at [sampleRate], all
   /// of it at once. [synthesizeStream] and [openTextStream] produce it chunk
   /// by chunk, when [supportsStreaming].
@@ -1690,9 +1812,25 @@ abstract class SpeechSynthesizer {
   SpeechTextStream openTextStream() =>
       throw UnsupportedError('This text-to-speech model does not stream.');
 
-  /// See [InferenceModel.addCloseListener].
-  void addCloseListener(void Function() listener);
+  /// [listener] runs once, when the close has ended; at once when it has.
+  @nonVirtual
+  void addCloseListener(void Function() listener) =>
+      _closer.addCloseListener(listener);
 
-  /// Close the TTS model and release resources.
-  Future<void> close();
+  /// Whether [close] has ended.
+  @nonVirtual
+  bool get isClosed => _closer.isClosed;
+
+  /// Closes the model: the engine's [closeModel] once (it stops a synthesis
+  /// or a text stream still running), then the close listeners, even when
+  /// [closeModel] throws. Idempotent. A close that has not ended after 60
+  /// seconds fails the call with [TimeoutException], said in release
+  /// builds; the close keeps running.
+  @nonVirtual
+  Future<void> close() => _closer.close();
+
+  /// Frees the engine's model and stops what still runs on it. Core calls
+  /// it once, from [close].
+  @protected
+  Future<void> closeModel();
 }

@@ -6,8 +6,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show VoidCallback;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart' show warnInRelease;
-import 'package:flutter_edge_ai/src/lifecycle/core_closer.dart'
-    show CoreCloser;
+import 'package:flutter_edge_ai/src/lifecycle/core_closer.dart' show CoreCloser;
 import 'package:flutter_edge_ai/src/decision/decider.dart';
 import 'package:flutter_edge_ai/src/decision/decider_exceptions.dart';
 import 'package:flutter_edge_ai/src/decision/decider_option.dart';
@@ -19,8 +18,7 @@ import 'package:flutter_edge_ai/src/model_management/cancel_token.dart'
     show CancelToken;
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
     show DecisionModelSpec;
-import 'package:meta/meta.dart'
-    show experimental, nonVirtual, protected;
+import 'package:meta/meta.dart' show experimental, nonVirtual, protected;
 
 /// How a decision model's probabilities are calibrated: an engine's own
 /// subtype (its temperature, threshold, …), or [DecisionCalibration.fromModel]

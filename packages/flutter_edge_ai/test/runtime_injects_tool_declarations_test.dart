@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 /// assert whether [InferenceChat] wove its own JSON tools prompt (the
 /// "You have access to functions" instruction) or skipped it because the
 /// runtime injects tool declarations itself.
-class _RecordingSession extends InferenceModelSession {
+final class _RecordingSession extends InferenceModelSession {
   final List<String> staged = [];
 
   @override
@@ -29,7 +29,7 @@ class _RecordingSession extends InferenceModelSession {
   SessionMetrics getSessionMetrics() => SessionMetrics();
 
   @override
-  Future<void> close() async {}
+  Future<void> closeSession() async {}
 }
 
 const _tool = Tool(name: 'get_time', description: 'Get the current time.');

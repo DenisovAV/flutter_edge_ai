@@ -3,20 +3,26 @@
 # (UPDATE_GOLDENS=1 regenerates). One block per type: its declaration,
 # then one line per public member it declares, sorted by kind and name.
 
-abstract class SpeechRecognizer
+abstract base class SpeechRecognizer
+  constructor SpeechRecognizer()
   field String? language
+  getter bool isClosed @nonVirtual
   getter StreamingSttInfo? streaming
-  method void addCloseListener(void Function() listener) abstract
-  method Future<void> close() abstract
+  method void addCloseListener(void Function() listener) @nonVirtual
+  method Future<void> close() @nonVirtual
+  method Future<void> closeModel() abstract @protected
   method Future<void> flush()
   method Future<String> transcribe(Uint8List pcm16kMono, {String? language}) abstract
   method Stream<TranscriptUpdate> transcribeStream(Stream<Uint8List> pcm16kMono, {String? language, TranscribeStreamOptions options = const TranscribeStreamOptions()})
 
-abstract class SpeechSynthesizer
+abstract base class SpeechSynthesizer
+  constructor SpeechSynthesizer()
+  getter bool isClosed @nonVirtual
   getter int sampleRate abstract
   getter bool supportsStreaming
-  method void addCloseListener(void Function() listener) abstract
-  method Future<void> close() abstract
+  method void addCloseListener(void Function() listener) @nonVirtual
+  method Future<void> close() @nonVirtual
+  method Future<void> closeModel() abstract @protected
   method SpeechTextStream openTextStream()
   method Future<Uint8List> synthesize(String text) abstract
   method Stream<SpeechChunk> synthesizeStream(String text)

@@ -1,0 +1,318 @@
+// The close core owns, as every role's object gets it: the same contract
+// over an inference model, a session, a speech recognizer, a speech
+// synthesizer and an embedding model. (The decision model and the image
+// generator close through the same implementation; their own suites hold
+// the parts of the contract only they have: deciders, the generation queue.)
+//
+// Run: flutter test test/lifecycle/core_close_contract_test.dart
+
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:flutter_edge_ai/engine.dart' show SessionRequest;
+import 'package:flutter_edge_ai/flutter_edge_ai.dart';
+import 'package:flutter_edge_ai/src/lifecycle/core_closer.dart'
+    show debugCoreCloseLimit, isRetiredOf;
+import 'package:flutter_test/flutter_test.dart';
+
+/// What an engine's close does, as a test sets it.
+final class _Engine {
+  var closes = 0;
+
+  /// What the engine's close waits for, when set.
+  Completer<void>? gate;
+
+  /// Thrown by the engine's close, when set.
+  Object? error;
+
+  /// Run, and awaited, inside the engine's close (the engine's own code),
+  /// when set.
+  FutureOr<void> Function()? during;
+
+  Future<void> close() async {
+    closes++;
+    await during?.call();
+    await gate?.future;
+    if (error case final e?) throw e;
+  }
+}
+
+/// One role's object, as the contract needs it.
+typedef _Subject = ({
+  Object object,
+  Future<void> Function() close,
+  bool Function() isClosed,
+  void Function(void Function()) addCloseListener,
+  _Engine engine,
+});
+
+final class _Model extends InferenceModel {
+  _Model(this.engine);
+
+  final _Engine engine;
+  final opened = <_Session>[];
+
+  @override
+  InferenceModelSession? get session => null;
+
+  @override
+  List<InferenceModelSession> get engineSessions => [...opened];
+
+  @override
+  Future<InferenceModelSession> openEngineSession(
+    SessionRequest request,
+  ) async {
+    final s = _Session(_Engine(), onClosed: opened.remove);
+    opened.add(s);
+    return s;
+  }
+
+  @override
+  Future<void> closeModel() => engine.close();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class _Session extends InferenceModelSession {
+  _Session(this.engine, {this.onClosed});
+
+  final _Engine engine;
+  final void Function(_Session)? onClosed;
+
+  @override
+  Future<void> closeSession() async {
+    await engine.close();
+    onClosed?.call(this);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class _Recognizer extends SpeechRecognizer {
+  _Recognizer(this.engine);
+
+  final _Engine engine;
+
+  @override
+  String? language;
+
+  @override
+  Future<String> transcribe(Uint8List pcm16kMono, {String? language}) async =>
+      '';
+
+  @override
+  Future<void> closeModel() => engine.close();
+}
+
+final class _Synthesizer extends SpeechSynthesizer {
+  _Synthesizer(this.engine);
+
+  final _Engine engine;
+
+  @override
+  Future<Uint8List> synthesize(String text) async => Uint8List(0);
+
+  @override
+  int get sampleRate => 16000;
+
+  @override
+  Future<void> closeModel() => engine.close();
+}
+
+final class _Embedder extends EmbeddingModel {
+  _Embedder(this.engine);
+
+  final _Engine engine;
+
+  @override
+  int get dimension => 1;
+
+  @override
+  Future<List<double>> embed(
+    EmbeddingInput input, {
+    required TaskType taskType,
+  }) async => const [0.0];
+
+  @override
+  Future<void> closeModel() => engine.close();
+}
+
+final _roles = <String, _Subject Function()>{
+  'an inference model': () {
+    final e = _Engine();
+    final o = _Model(e);
+    return (
+      object: o,
+      close: o.close,
+      isClosed: () => o.isClosed,
+      addCloseListener: o.addCloseListener,
+      engine: e,
+    );
+  },
+  'a session': () {
+    final e = _Engine();
+    final o = _Session(e);
+    return (
+      object: o,
+      close: o.close,
+      isClosed: () => o.isClosed,
+      addCloseListener: o.addCloseListener,
+      engine: e,
+    );
+  },
+  'a speech recognizer': () {
+    final e = _Engine();
+    final o = _Recognizer(e);
+    return (
+      object: o,
+      close: o.close,
+      isClosed: () => o.isClosed,
+      addCloseListener: o.addCloseListener,
+      engine: e,
+    );
+  },
+  'a speech synthesizer': () {
+    final e = _Engine();
+    final o = _Synthesizer(e);
+    return (
+      object: o,
+      close: o.close,
+      isClosed: () => o.isClosed,
+      addCloseListener: o.addCloseListener,
+      engine: e,
+    );
+  },
+  'an embedding model': () {
+    final e = _Engine();
+    final o = _Embedder(e);
+    return (
+      object: o,
+      close: o.close,
+      isClosed: () => o.isClosed,
+      addCloseListener: o.addCloseListener,
+      engine: e,
+    );
+  },
+};
+
+/// What [body] prints.
+Future<List<String>> _printed(Future<void> Function() body) async {
+  final lines = <String>[];
+  await runZoned(
+    body,
+    zoneSpecification: ZoneSpecification(
+      print: (self, parent, zone, line) => lines.add(line),
+    ),
+  );
+  return lines;
+}
+
+void main() {
+  for (final MapEntry(key: role, value: make) in _roles.entries) {
+    group(role, () {
+      test('a close runs the engine\'s close once; every later close joins '
+          'it; the listeners run once, when it has ended', () async {
+        final s = make();
+        s.engine.gate = Completer<void>();
+        var fired = 0;
+        s.addCloseListener(() => fired++);
+
+        final first = s.close();
+        final second = s.close();
+        await pumpEventQueue();
+        expect(isRetiredOf(s.object), isTrue);
+        expect(s.isClosed(), isFalse);
+        expect(fired, 0);
+
+        s.engine.gate!.complete();
+        await first;
+        await second;
+        await s.close();
+        expect(s.engine.closes, 1);
+        expect(s.isClosed(), isTrue);
+        expect(fired, 1);
+        var late = 0;
+        s.addCloseListener(() => late++);
+        expect(late, 1, reason: 'added after the close: runs at once');
+      });
+
+      test('a close the engine asks for, and awaits, from its own close joins '
+          'it without waiting on itself', () async {
+        final s = make();
+        s.engine.during = s.close;
+
+        await s.close().timeout(const Duration(seconds: 2));
+        expect(s.engine.closes, 1);
+        expect(s.isClosed(), isTrue);
+      });
+
+      test('a failing engine close still runs the listeners and ends the '
+          'close; its error reaches every caller', () async {
+        final s = make();
+        s.engine.error = StateError('native close failed');
+        var fired = 0;
+        s.addCloseListener(() => fired++);
+
+        final first = s.close();
+        final second = s.close();
+        await expectLater(first, throwsStateError);
+        await expectLater(second, throwsStateError);
+        expect(fired, 1);
+        expect(s.isClosed(), isTrue);
+      });
+
+      test('a close that has not ended in time fails the wait, is said in '
+          'release builds, and keeps running', () async {
+        debugCoreCloseLimit = const Duration(milliseconds: 20);
+        addTearDown(() => debugCoreCloseLimit = null);
+        final s = make();
+        s.engine.gate = Completer<void>();
+        var fired = 0;
+        s.addCloseListener(() => fired++);
+
+        final printed = await _printed(() async {
+          await expectLater(s.close(), throwsA(isA<TimeoutException>()));
+        });
+        expect(printed, contains(contains('has not finished closing')));
+        expect(fired, 0);
+
+        s.engine.gate!.complete();
+        await pumpEventQueue();
+        expect(fired, 1);
+        expect(s.isClosed(), isTrue);
+      });
+    });
+  }
+
+  test(
+    'an inference model closes its open sessions before its engine',
+    () async {
+      final e = _Engine();
+      final model = _Model(e);
+      final order = <String>[];
+      final session = await model.openSession() as _Session;
+      session.engine.during = () => order.add('session');
+      e.during = () => order.add('model');
+
+      await model.close();
+
+      expect(order, ['session', 'model']);
+      expect(session.isClosed, isTrue);
+    },
+  );
+
+  test(
+    'an inference model refuses a new session once its close has started',
+    () async {
+      final e = _Engine()..gate = Completer<void>();
+      final model = _Model(e);
+      final closing = model.close();
+
+      await expectLater(model.openSession(), throwsStateError);
+      e.gate!.complete();
+      await closing;
+    },
+  );
+}

@@ -3,9 +3,13 @@
 # (UPDATE_GOLDENS=1 regenerates). One block per type: its declaration,
 # then one line per public member it declares, sorted by kind and name.
 
-abstract class InferenceModelSession
+abstract base class InferenceModelSession
+  constructor InferenceModelSession()
+  getter bool isClosed @nonVirtual
+  method void addCloseListener(void Function() listener) @nonVirtual
   method Future<void> addQueryChunk(Message message) abstract
-  method Future<void> close() abstract
+  method Future<void> close() @nonVirtual
+  method Future<void> closeSession() abstract @protected
   method Future<String> getResponse() abstract
   method Stream<String> getResponseAsync() abstract
   method SessionMetrics getSessionMetrics() abstract

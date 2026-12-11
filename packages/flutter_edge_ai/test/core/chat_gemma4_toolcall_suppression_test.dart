@@ -17,7 +17,8 @@ import 'package:flutter_test/flutter_test.dart';
 /// "no function call in text", so the funcBuffer never suppressed the JSON and
 /// it leaked token-by-token into the UI (tester screenshot). The structured
 /// call is still surfaced from `lastRawResponse` at end-of-stream.
-class _SdkSession implements InferenceModelSession, RawSdkResponseSession {
+final class _SdkSession extends InferenceModelSession
+    with RawSdkResponseSession {
   @override
   EngineTurn startTurn() => EngineTurn(text: getResponseAsync(), end: null);
 
@@ -45,7 +46,7 @@ class _SdkSession implements InferenceModelSession, RawSdkResponseSession {
   @override
   SessionMetrics getSessionMetrics() => SessionMetrics();
   @override
-  Future<void> close() async {}
+  Future<void> closeSession() async {}
 }
 
 InferenceChat _gemma4Chat(List<String> tokens, {String? raw}) => InferenceChat(

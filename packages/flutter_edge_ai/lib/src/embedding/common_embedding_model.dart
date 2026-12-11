@@ -12,7 +12,8 @@ import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/src/domain/platform_types.dart'
     show PreferredBackend;
-import 'package:flutter_edge_ai/src/lifecycle/close_notifier.dart';
+import 'package:flutter_edge_ai/src/lifecycle/core_closer.dart'
+    show closeUntimedOf;
 import 'package:flutter_edge_ai/src/media/encoded_media_format.dart';
 import 'package:flutter_edge_ai/src/model_management/cancel_token.dart'
     show CancelToken;
@@ -53,7 +54,7 @@ typedef InstalledEmbedderFile = ({String name, int? bytes});
 typedef EmbedderReplacement = Future<EmbeddingModel> Function();
 
 /// The embedding model core hands out. See [EmbeddingModel] for the contract.
-final class CommonEmbeddingModel extends EmbeddingModel with CloseNotifier {
+final class CommonEmbeddingModel extends EmbeddingModel {
   CommonEmbeddingModel._(
     this._host, {
     required this.activeBackend,
@@ -171,13 +172,9 @@ final class CommonEmbeddingModel extends EmbeddingModel with CloseNotifier {
   /// decider created from this model calls it once this model is closed.
   final EmbedderReplacement? replacement;
 
+  /// Set when its close starts: requests not yet started fail from then on.
   bool _isClosed = false;
   String? _deathReason;
-  bool _closeNotified = false;
-
-  /// What every [close] after the first one waits for: the end of the same
-  /// teardown, without its outcome.
-  Future<void>? _closeFuture;
 
   int _freePermits = _mediaPermits;
   final _permitWaiters = Queue<Completer<void>>();
@@ -194,9 +191,6 @@ final class CommonEmbeddingModel extends EmbeddingModel with CloseNotifier {
   /// What the engine reported as [EmbeddingPassInfo.visionTokensPerImage]:
   /// the decider keys image-fitted deciders by it.
   int? get visionTokensPerImage => _host.info.visionTokensPerImage;
-
-  @override
-  bool get isClosed => _isClosed;
 
   @override
   Future<List<double>> embed(
@@ -482,54 +476,24 @@ final class CommonEmbeddingModel extends EmbeddingModel with CloseNotifier {
           );
   }
 
-  /// Every caller — the app, the cache joining a close the app started —
-  /// gets the same teardown and returns only once it is done, which is what
-  /// lets the embedder cache hold a rebuild until the old native model is
-  /// gone. Only the first caller is handed a listener's throw.
+  /// The host's teardown, once: requests not yet started fail, the one in
+  /// flight finishes, then the host goes. A host whose worker died has
+  /// nothing left to free.
   @override
-  Future<void> close() {
-    final teardown = _closeFuture;
-    if (teardown != null) return teardown;
-    final settled = Completer<void>();
-    _closeFuture = settled.future;
-    return _close().whenComplete(settled.complete);
-  }
-
-  Future<void> _close() async {
+  Future<void> closeModel() async {
     _isClosed = true;
     _failPermitWaiters();
-    // Listeners AFTER the host's teardown: a listener is app code, and one
-    // that threw first would leave the host running with nobody able to close
-    // it. The window meanwhile is covered by [isClosed], already true, which
-    // the embedder cache checks on every read. Each step runs whatever the
-    // other did; a failing host close reaches the caller, and a listener that
-    // also throws is printed rather than swapped in for it.
-    await runTeardown('closing the $_engine embedder for $_label', [
-      _host.close,
-      _notifyClosed,
-    ]);
+    if (_deathReason != null) return;
+    await _host.close();
   }
 
-  void _notifyClosed() {
-    if (_closeNotified) return;
-    _closeNotified = true;
-    fireCloseListeners();
-  }
-
+  /// Its worker exited: the model closes as if the app had closed it
+  /// (nobody awaits this close; its listeners run as for any close).
   void _onHostDied(String reason) {
     _isClosed = true;
     _deathReason = reason;
     _failPermitWaiters();
-    try {
-      _notifyClosed();
-    } catch (e, st) {
-      // Nobody awaits this path, so a throwing listener would otherwise be an
-      // unhandled error with no context.
-      warnEmbeddingHost(
-        'a close listener threw while the $_engine embedder for $_label, '
-        'whose engine had stopped ($reason), was being closed: $e\n$st',
-      );
-    }
+    unawaited(closeUntimedOf(this));
   }
 }
 

@@ -13,7 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 /// parser unit tests do — never touches that gate, which is precisely how the
 /// truncate-at-the-first-`}` bug stayed hidden behind green tests. These drive
 /// `generateChatResponseAsync()` end to end.
-class _ScriptedSession implements InferenceModelSession {
+final class _ScriptedSession extends InferenceModelSession {
   @override
   EngineTurn startTurn() => EngineTurn(text: getResponseAsync(), end: null);
 
@@ -43,7 +43,7 @@ class _ScriptedSession implements InferenceModelSession {
   SessionMetrics getSessionMetrics() => SessionMetrics();
 
   @override
-  Future<void> close() async {}
+  Future<void> closeSession() async {}
 }
 
 Future<List<ModelResponse>> streamTokens(List<String> tokens) async {

@@ -31,7 +31,6 @@ import 'package:path_provider_platform_interface/path_provider_platform_interfac
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
-import 'package:flutter_edge_ai/src/lifecycle/close_notifier.dart';
 import 'package:flutter_edge_ai/src/registry/runtime_config.dart';
 import 'package:flutter_edge_ai/src/registry/stt_backend_provider.dart';
 import 'package:flutter_edge_ai/src/registry/stt_registry.dart';
@@ -295,7 +294,7 @@ class _FakeSttBackend implements SttBackendProvider {
 /// Stands in for `LiteRtSpeechRecognizer`, reproducing the one behaviour under
 /// test: `language` is mutable state consulted per `transcribe`, with the
 /// per-call argument winning.
-class _FakeSpeechRecognizer extends SpeechRecognizer with CloseNotifier {
+final class _FakeSpeechRecognizer extends SpeechRecognizer {
   _FakeSpeechRecognizer(String? language, {this.rejectLanguage = false})
     : _language = language;
 
@@ -322,9 +321,7 @@ class _FakeSpeechRecognizer extends SpeechRecognizer with CloseNotifier {
   }
 
   @override
-  Future<void> close() async {
-    fireCloseListeners();
-  }
+  Future<void> closeModel() async {}
 }
 
 /// PathProviderPlatform stub returning fixed, distinct paths (mirrors

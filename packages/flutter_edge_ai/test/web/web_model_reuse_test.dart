@@ -15,7 +15,6 @@ library;
 import 'dart:async';
 
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
-import 'package:flutter_edge_ai/src/lifecycle/close_notifier.dart';
 import 'package:flutter_edge_ai/src/model_management/managers/web_model_manager.dart';
 import 'package:flutter_edge_ai/src/registry/engine_registry.dart';
 import 'package:flutter_edge_ai/src/registry/runtime_config.dart';
@@ -317,11 +316,11 @@ class _CountingEngine implements InferenceEngineProvider {
   }
 }
 
-class _FakeModel with CloseNotifier implements InferenceModel {
+final class _FakeModel extends InferenceModel {
   _FakeModel(this.config);
 
   final RuntimeConfig config;
-  bool isClosed = false;
+  bool closeStarted = false;
 
   /// Fires the close listeners after an asynchronous gap, as every real model
   /// does.
@@ -333,13 +332,12 @@ class _FakeModel with CloseNotifier implements InferenceModel {
 
   /// Every caller gets the one teardown, as the real models' `close()` does.
   @override
-  Future<void> close() => _closing ??= _close();
+  Future<void> closeModel() => _closing ??= _close();
 
   Future<void> _close() async {
-    isClosed = true;
+    closeStarted = true;
     await Future<void>.delayed(Duration.zero);
     await closeGate?.future;
-    fireCloseListeners();
   }
 
   // The shell only calls close() and addCloseListener() on the model it

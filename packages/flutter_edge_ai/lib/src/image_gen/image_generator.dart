@@ -11,11 +11,9 @@ import 'package:flutter_edge_ai/src/domain/platform_types.dart'
 import 'package:flutter_edge_ai/src/image_gen/image_generation.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
     show ImageGenModelSpec;
-import 'package:flutter_edge_ai/src/lifecycle/core_closer.dart'
-    show CoreCloser;
+import 'package:flutter_edge_ai/src/lifecycle/core_closer.dart' show CoreCloser;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart' show warnInRelease;
-import 'package:meta/meta.dart'
-    show experimental, nonVirtual, protected;
+import 'package:meta/meta.dart' show experimental, nonVirtual, protected;
 
 /// A loaded image generation model, from
 /// `FlutterEdgeAi.getActiveImageGenerator`. Its generations run one at a
@@ -286,8 +284,6 @@ abstract base class ImageGenerator {
     _ => ImageGenException('${spec.name} failed: $error', cause: error),
   };
 }
-
-
 
 final class _Job {
   _Job({required this.run, required this.fail});

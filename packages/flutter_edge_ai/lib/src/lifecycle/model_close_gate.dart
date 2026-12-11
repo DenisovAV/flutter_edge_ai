@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_edge_ai/src/lifecycle/core_closer.dart'
+    show closeUntimedOf;
 
 import '../interface.dart';
 
@@ -45,7 +47,7 @@ class ModelCloseGate {
     InferenceModel model, {
     required String label,
     Object? tag,
-  }) => closeWith(model.close, label: label, tag: tag);
+  }) => closeWith(() => closeUntimedOf(model), label: label, tag: tag);
 
   /// [closeAndWait] for a model that is not an [InferenceModel]: [close]
   /// starts its teardown, or returns the one already running.

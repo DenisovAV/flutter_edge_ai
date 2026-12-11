@@ -15,6 +15,9 @@
 //   probabilities `softmax(s / T)` over the listed options.
 
 import 'dart:async';
+
+import 'package:flutter_edge_ai/src/lifecycle/core_closer.dart'
+    show isRetiredOf;
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -692,10 +695,17 @@ final class OptionScoringDecider extends Decider {
   );
 
   @override
-  bool get isClosed => _closing != null || _model.isClosed;
+  bool get isClosed => _closing != null || isRetiredOf(_model);
+
+  /// Run once its close has ended (core lets go of it then).
+  void Function()? _onClosed;
 
   @override
-  Future<void> close() => _closing ??= _scorer.close();
+  Future<void> close() => _closing ??= _scorer.close().whenComplete(() {
+    final onClosed = _onClosed;
+    _onClosed = null;
+    onClosed?.call();
+  });
 
   /// [call] on the scorer, failing with `DeciderCancelledException` when the
   /// request was cancelled or the decider closed before or while it ran — a
@@ -940,4 +950,9 @@ final class OptionScoringDecider extends Decider {
           : null,
     );
   }
+}
+
+/// Runs [onClosed] once [decider] (an [OptionScoringDecider]) has closed.
+void onOptionScoringDeciderClosed(Decider decider, void Function() onClosed) {
+  if (decider is OptionScoringDecider) decider._onClosed = onClosed;
 }

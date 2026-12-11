@@ -20,7 +20,7 @@ import 'structured_output_schema.dart';
 /// The pinned llamadart API does not expose model-file sampling defaults.
 /// Explicit values take precedence; `topK: 1` or `temperature: 0` is greedy.
 /// Invalid sampling values throw [ArgumentError] before replacing a session.
-class LlamaInferenceModel extends edge.InferenceModel with CloseNotifier {
+base class LlamaInferenceModel extends edge.InferenceModel {
   /// Takes ownership of [engine] and its optional projector.
   LlamaInferenceModel({
     required this.engine,
@@ -38,8 +38,9 @@ class LlamaInferenceModel extends edge.InferenceModel with CloseNotifier {
   }) {
     _queue = EngineQueue(
       onInvalidated: (_, _) {
-        // Close synchronously marks this model unusable for core's cache. Awaiting
-        // teardown here would deadlock the action that still owns the queue.
+        // Starting the close marks this model unusable for core's cache.
+        // Awaiting it here would deadlock the action that still owns the
+        // queue.
         unawaited(
           close().then<void>(
             (_) {},
@@ -91,12 +92,6 @@ class LlamaInferenceModel extends edge.InferenceModel with CloseNotifier {
   final Set<LlamaInferenceSession> _detached = {};
   LlamaInferenceSession? _session;
   Future<void> _lifecycle = Future<void>.value();
-  Future<void>? _closing;
-  bool _closed = false;
-
-  /// Whether teardown has started; core must wait before loading again.
-  @override
-  bool get isClosed => _closed;
   @override
   LlamaInferenceSession? get session => _session;
   @override
@@ -309,7 +304,7 @@ class LlamaInferenceModel extends edge.InferenceModel with CloseNotifier {
     edge.JsonSchemaResponseFormat? responseFormat,
   }) async {
     _queue.ensureValid();
-    if (_closed) throw StateError('The model is closed.');
+    if (isClosing) throw StateError('The model is closed.');
     if (enableVisionModality == true && !supportImage ||
         enableAudioModality == true && !supportAudio) {
       throw UnsupportedError(
@@ -334,7 +329,7 @@ class LlamaInferenceModel extends edge.InferenceModel with CloseNotifier {
       thinking: enableThinking,
     );
     final operation = _lifecycle.then((_) async {
-      if (_closed) throw StateError('The model is closed.');
+      if (isClosing) throw StateError('The model is closed.');
       if (detached &&
           maxConcurrentSessions != null &&
           _detached.length >= maxConcurrentSessions!) {
@@ -381,7 +376,7 @@ class LlamaInferenceModel extends edge.InferenceModel with CloseNotifier {
       }
       // Validate the replacement before closing a usable legacy session.
       if (!detached) await _session?.close();
-      if (_closed) {
+      if (isClosing) {
         await next.close();
         throw StateError('The model is closed.');
       }
@@ -399,24 +394,11 @@ class LlamaInferenceModel extends edge.InferenceModel with CloseNotifier {
     return operation;
   }
 
+  /// Disposes the engine through its queue, after any session change still
+  /// running; core has closed the sessions first.
   @override
-  Future<void> close() {
-    if (_closing != null) return _closing!;
-    _closed = true;
-    return _closing = _close();
-  }
-
-  Future<void> _close() async {
+  Future<void> closeModel() async {
     await _lifecycle;
-    try {
-      // Start every cancellation together so queued peers do not block shutdown.
-      await Future.wait(sessions.map((session) => session.close()));
-    } finally {
-      try {
-        await _queue.run(engine.dispose, allowInvalid: true);
-      } finally {
-        fireCloseListeners();
-      }
-    }
+    await _queue.run(engine.dispose, allowInvalid: true);
   }
 }

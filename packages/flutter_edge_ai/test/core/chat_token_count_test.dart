@@ -158,7 +158,7 @@ final class _Session extends InferenceModelSession with RawSdkResponseSession {
   Object? closeFails;
 
   @override
-  Future<void> close() async {
+  Future<void> closeSession() async {
     // A real gap, as a native close has: a caller that does not await it
     // sees the session still open.
     await Future<void>.delayed(Duration.zero);

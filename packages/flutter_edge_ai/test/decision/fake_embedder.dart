@@ -3,10 +3,9 @@
 
 import 'dart:async';
 
-import 'package:flutter_edge_ai/engine.dart' show CloseNotifier;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 
-final class FakeEmbedder extends EmbeddingModel with CloseNotifier {
+final class FakeEmbedder extends EmbeddingModel {
   FakeEmbedder({
     required this.dimension,
     required this.table,
@@ -41,9 +40,6 @@ final class FakeEmbedder extends EmbeddingModel with CloseNotifier {
   bool _closed = false;
 
   @override
-  bool get isClosed => _closed;
-
-  @override
   Future<List<double>> embed(
     EmbeddingInput input, {
     required TaskType taskType,
@@ -64,8 +60,7 @@ final class FakeEmbedder extends EmbeddingModel with CloseNotifier {
   }
 
   @override
-  Future<void> close() async {
+  Future<void> closeModel() async {
     _closed = true;
-    fireCloseListeners();
   }
 }

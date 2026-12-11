@@ -73,12 +73,12 @@ final class _TurnSession extends InferenceModelSession {
   SessionMetrics getSessionMetrics() => SessionMetrics();
 
   @override
-  Future<void> close() async => closed = true;
+  Future<void> closeSession() async => closed = true;
 }
 
 /// A model that extends [InferenceModel], so it gets core's openSession,
 /// openChat and sessions, and records what reaches its engine SPI.
-final class _Model extends InferenceModel {
+base class _Model extends InferenceModel {
   _Model({this.resolver, this.hooks, this.fileType = ModelFileType.task});
 
   final ResolvedChatRequest Function(ChatRequest request)? resolver;
@@ -139,10 +139,7 @@ final class _Model extends InferenceModel {
       hooks ?? super.createChatTurnHooks(request);
 
   @override
-  void addCloseListener(void Function() listener) {}
-
-  @override
-  Future<void> close() async {}
+  Future<void> closeModel() async {}
 }
 
 /// A [_Model] whose legacy createSession opens a session and records the
@@ -894,7 +891,7 @@ final class _FailingStageSession extends InferenceModelSession {
   SessionMetrics getSessionMetrics() => SessionMetrics();
 
   @override
-  Future<void> close() async => closed = true;
+  Future<void> closeSession() async => closed = true;
 }
 
 /// A model with none of the session SPI: core's defaults apply.
@@ -927,10 +924,7 @@ final class _BareModel extends InferenceModel {
   }) => throw UnimplementedError();
 
   @override
-  void addCloseListener(void Function() listener) {}
-
-  @override
-  Future<void> close() async {}
+  Future<void> closeModel() async {}
 }
 
 /// Hooks whose [replayFinished] fails, as llama's `commitReplay` can.

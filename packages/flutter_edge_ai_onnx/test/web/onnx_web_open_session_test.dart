@@ -687,6 +687,8 @@ void main() {
     await pumpEventQueue();
 
     final closing = model.close();
+    // Core closes the session first, a few microtasks into the close.
+    await pumpEventQueue();
     expect(_interrupted(call), isTrue);
     _finish(call);
     await closing.timeout(const Duration(seconds: 5));

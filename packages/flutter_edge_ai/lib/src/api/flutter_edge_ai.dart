@@ -800,8 +800,8 @@ class FlutterEdgeAi {
   /// - [StateError] if no active inference model is set
   /// - `TimeoutException` if the previous model is still closing after 60 s;
   ///   its close keeps running, and a later call succeeds once it ends. A
-  ///   model closing when this is called (`isClosed` is true) is waited for,
-  ///   never returned.
+  ///   model whose close has started when this is called is waited for,
+  ///   never returned (its `isClosed` turns true once the close has ended).
   ///
   /// Example:
   /// ```dart

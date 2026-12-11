@@ -115,7 +115,6 @@ final class TopicEmbedder extends EmbeddingModel {
   final bool images;
   final tasks = <TaskType>[];
   final embedded = <String>[];
-  bool _closed = false;
 
   /// Sent instead of a vector for an image whose item id is listed.
   final Map<String, Object> failures = {};
@@ -132,9 +131,6 @@ final class TopicEmbedder extends EmbeddingModel {
 
   @override
   PreferredBackend? get activeBackend => PreferredBackend.cpu;
-
-  @override
-  bool get isClosed => _closed;
 
   @override
   Future<List<double>> embed(
@@ -163,10 +159,7 @@ final class TopicEmbedder extends EmbeddingModel {
   }
 
   @override
-  void addCloseListener(void Function() listener) {}
-
-  @override
-  Future<void> close() async => _closed = true;
+  Future<void> closeModel() async {}
 }
 
 /// One in-memory store per location.

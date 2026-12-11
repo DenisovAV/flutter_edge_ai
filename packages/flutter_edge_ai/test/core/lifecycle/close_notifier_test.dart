@@ -1,3 +1,5 @@
+// The mixin is deprecated (core owns close from 2.9.0); it ships until 3.0.0.
+// ignore_for_file: deprecated_member_use_from_same_package
 import 'package:flutter_edge_ai/src/lifecycle/close_notifier.dart';
 import 'package:flutter_test/flutter_test.dart';
 

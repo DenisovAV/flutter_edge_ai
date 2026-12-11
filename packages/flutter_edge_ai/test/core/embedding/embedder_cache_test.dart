@@ -4,9 +4,10 @@ import 'package:flutter_edge_ai/src/embedding/embedder_cache.dart';
 import 'package:flutter_edge_ai/src/embedding/embedding_exceptions.dart';
 import 'package:flutter_edge_ai/src/embedding/embedding_input.dart';
 import 'package:flutter_edge_ai/src/embedding/embedding_modality.dart';
-import 'package:flutter_edge_ai/src/lifecycle/close_notifier.dart';
 import 'package:flutter_edge_ai/src/registry/runtime_config.dart';
 import 'package:flutter_edge_ai/src/interface.dart';
+import 'package:flutter_edge_ai/src/lifecycle/core_closer.dart'
+    show isRetiredOf;
 import 'package:flutter_test/flutter_test.dart';
 
 /// The model to reuse, or null for "build one" — what most cases here ask.
@@ -372,7 +373,7 @@ void main() {
 
     test('an embedder the app closed without awaiting is not rebuilt until its '
         'close has finished', () async {
-      // `isClosed` turns true the moment close() is called, long before the
+      // The close starts the moment close() is called, long before the
       // native model is gone. Answering "build" on that alone put two
       // engines in memory whenever an app closed its embedder and asked for
       // one again without awaiting the close.
@@ -382,7 +383,8 @@ void main() {
       cache.record(model, paramsFor('/a'));
 
       unawaited(model.close());
-      expect(model.isClosed, isTrue);
+      expect(isRetiredOf(model), isTrue);
+      expect(model.isClosed, isFalse, reason: 'its close has not ended');
 
       var answered = false;
       final rebuild = cache
@@ -567,54 +569,6 @@ void main() {
     });
   });
 
-  group('EmbedderCache.record', () {
-    test('a model whose addCloseListener throws is never cached', () {
-      // `addCloseListener` is abstract on the published interface, so a
-      // third-party model can throw from it. Caching before registering would
-      // leave a live, open model that the shells' catch then forgets without
-      // closing it.
-      final cache = EmbedderCache();
-      final hostile = _HostileListenerEmbedder();
-
-      expect(
-        () => cache.record(hostile, paramsFor('/a')),
-        throwsStateError,
-        reason: 'the throw belongs to its caller',
-      );
-      expect(
-        cache.model,
-        isNull,
-        reason: 'nothing may be cached that the cache cannot be told about',
-      );
-    });
-  });
-
-  group('EmbedderCache.adopt', () {
-    test(
-      'a model the cache refuses is closed, and its caller is told why',
-      () async {
-        // Both halves of custody fail: the listener cannot be registered, and the
-        // close that backs out of it throws too. The caller must see the FIRST
-        // error — the one that explains the failure — not the teardown's.
-        final cache = EmbedderCache();
-        final hostile = _HostileListenerEmbedder(throwOnClose: true);
-
-        await expectLater(
-          cache.adopt(hostile, paramsFor('/a')),
-          throwsA(
-            isA<StateError>().having(
-              (e) => e.message,
-              'message',
-              contains('does not support close listeners'),
-            ),
-          ),
-        );
-        expect(hostile.closeCount, 1, reason: 'the refused model is closed');
-        expect(cache.model, isNull);
-      },
-    );
-  });
-
   test(
     'a throwing close does not fail the caller who asked to rebuild',
     () async {
@@ -636,23 +590,29 @@ void main() {
   );
 
   test(
-    'a cached model that reports itself closed is rebuilt, not reused',
+    'a cached model whose close has started is rebuilt, not reused',
     () async {
-      // Eviction normally rides the close listener. A model that never fires one
-      // — or that was already closed when it was recorded, after which
-      // `fireCloseListeners` has nothing left to call — would otherwise be
-      // handed to every later caller, and every call on it throws.
+      // Eviction rides the close listener, which fires only once the close
+      // has ended: a model whose close has started is not handed out
+      // meanwhile, and every call on it would throw.
       final cache = EmbedderCache();
-      final silent = _SilentCloseEmbedder();
-      cache.record(silent, paramsFor('/a'));
-      await silent.close();
+      final gate = Completer<void>();
+      final closing = _FakeEmbedder(closeGate: gate);
+      cache.record(closing, paramsFor('/a'));
+      final closed = closing.close();
 
+      // The cache waits for that close before it answers.
+      final answer = cache.reuseOrNull(paramsFor('/a'), label: 'test');
+      gate.complete();
       expect(
-        await cache.reuseOrNull(paramsFor('/a'), label: 'test'),
+        await answer,
         isNull,
-        reason: 'the params match, so only isClosed can save this caller',
+        reason:
+            'the params match, so only the started close can save this '
+            'caller',
       );
       expect(cache.model, isNull);
+      await closed;
     },
   );
 
@@ -663,22 +623,27 @@ void main() {
     // teardown finishes — so without this, those readers got a model whose
     // every call throws.
     final cache = EmbedderCache();
-    final silent = _SilentCloseEmbedder();
-    cache.record(silent, paramsFor('/a'));
-    expect(cache.model, same(silent));
+    final gate = Completer<void>();
+    final closing = _FakeEmbedder(closeGate: gate);
+    cache.record(closing, paramsFor('/a'));
+    expect(cache.model, same(closing));
 
-    await silent.close();
+    final closed = closing.close();
 
     expect(
       cache.model,
       isNull,
-      reason: 'no listener fired, so only isClosed can keep this from leaking',
+      reason:
+          'no listener fired yet, so only the started close can keep '
+          'this from leaking',
     );
     expect(
       cache.params,
       isNull,
       reason: 'params describing a model the cache no longer hands out',
     );
+    gate.complete();
+    await closed;
   });
 
   group('EmbedderCache close listener', () {
@@ -830,34 +795,10 @@ void main() {
   });
 }
 
-/// Closes without telling anyone, the way a third-party implementation that
-/// does not mix in `CloseNotifier` might.
-final class _SilentCloseEmbedder extends _FakeEmbedder {
-  bool _closed = false;
-
-  @override
-  bool get isClosed => _closed;
-
-  @override
-  Future<void> close() async {
-    _closed = true; // deliberately no fireCloseListeners()
-  }
-}
-
-/// Refuses to register a close listener, the way a third-party implementation
-/// that does not mix in `CloseNotifier` might.
-final class _HostileListenerEmbedder extends _FakeEmbedder {
-  _HostileListenerEmbedder({super.throwOnClose});
-
-  @override
-  void addCloseListener(void Function() listener) =>
-      throw StateError('this model does not support close listeners');
-}
-
 /// The fake embedder, and the base of the others in this file (`base`, so
 /// they can refine it; each of them is `final`). It never reports itself closed — the cache must learn of a
 /// close from the listener — unless a subclass says otherwise.
-base class _FakeEmbedder extends EmbeddingModel with CloseNotifier {
+base class _FakeEmbedder extends EmbeddingModel {
   _FakeEmbedder({this.closeGate, this.throwOnClose = false});
 
   final Completer<void>? closeGate;
@@ -871,48 +812,34 @@ base class _FakeEmbedder extends EmbeddingModel with CloseNotifier {
   int get dimension => 1;
 
   @override
-  bool get isClosed => false;
-
-  @override
   Future<List<double>> embed(
     EmbeddingInput input, {
     required TaskType taskType,
   }) async => const [0.0];
 
   @override
-  Future<void> close() async {
+  Future<void> closeModel() async {
     closeCount++;
     if (closeGate != null) await closeGate!.future;
     closed = true;
-    fireCloseListeners();
     if (throwOnClose) throw StateError('teardown failed');
   }
 }
 
-/// Closes the way `CommonEmbeddingModel` does: `isClosed` turns true at once,
-/// the teardown takes as long as [_gate], and every `close()` call returns that
-/// same teardown.
+/// Closes the way `CommonEmbeddingModel` does: its teardown takes as long as
+/// [_gate], and every `close()` call returns that same teardown.
 final class _JoiningCloseEmbedder extends _FakeEmbedder {
   _JoiningCloseEmbedder(this._gate);
 
   final Completer<void> _gate;
-  Future<void>? _teardown;
-  bool _closing = false;
 
   /// How many teardowns actually ran — one, however many callers closed.
   int teardowns = 0;
 
   @override
-  bool get isClosed => _closing;
-
-  @override
-  Future<void> close() => _teardown ??= _close();
-
-  Future<void> _close() async {
-    _closing = true;
+  Future<void> closeModel() async {
     teardowns++;
     await _gate.future;
     closed = true;
-    fireCloseListeners();
   }
 }

@@ -14,16 +14,12 @@ final class _BareEmbedder extends EmbeddingModel {
   @override
   int get dimension => 1;
   @override
-  bool get isClosed => false;
-  @override
   Future<List<double>> embed(
     EmbeddingInput input, {
     required TaskType taskType,
   }) async => const [0.0];
   @override
-  void addCloseListener(void Function() listener) {}
-  @override
-  Future<void> close() async {}
+  Future<void> closeModel() async {}
 }
 
 void main() {

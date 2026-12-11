@@ -21,7 +21,6 @@ import 'package:path_provider_platform_interface/path_provider_platform_interfac
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
-import 'package:flutter_edge_ai/src/lifecycle/close_notifier.dart';
 import 'package:flutter_edge_ai/src/registry/runtime_config.dart';
 import 'package:flutter_edge_ai/src/registry/tts_backend_provider.dart';
 import 'package:flutter_edge_ai/src/registry/tts_registry.dart';
@@ -190,7 +189,7 @@ class _FakeTtsBackend implements TtsBackendProvider {
   }
 }
 
-class _FakeSpeechSynthesizer extends SpeechSynthesizer with CloseNotifier {
+final class _FakeSpeechSynthesizer extends SpeechSynthesizer {
   @override
   int get sampleRate => 24000;
 
@@ -198,9 +197,7 @@ class _FakeSpeechSynthesizer extends SpeechSynthesizer with CloseNotifier {
   Future<Uint8List> synthesize(String text) async => Uint8List(4);
 
   @override
-  Future<void> close() async {
-    fireCloseListeners();
-  }
+  Future<void> closeModel() async {}
 }
 
 /// PathProviderPlatform stub that returns fixed, distinct paths for

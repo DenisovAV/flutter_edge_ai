@@ -8,12 +8,11 @@ import 'package:flutter_edge_ai/src/embedding/embedding_input.dart';
 import 'package:flutter_edge_ai/src/embedding/embedding_modality.dart';
 import 'package:flutter_edge_ai/src/embedding/embedding_model.dart';
 import 'package:flutter_edge_ai/src/embedding/task_type.dart';
-import 'package:flutter_edge_ai/src/lifecycle/close_notifier.dart';
 import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// The fake shape MIGRATION.md documents: only the abstract members.
-final class _Fake extends EmbeddingModel with CloseNotifier {
+final class _Fake extends EmbeddingModel {
   _Fake({this.gate});
 
   final Completer<void>? gate;
@@ -21,13 +20,9 @@ final class _Fake extends EmbeddingModel with CloseNotifier {
   final returned = <List<double>>[];
   int inFlight = 0;
   int maxInFlight = 0;
-  bool _closed = false;
 
   @override
   int get dimension => 3;
-
-  @override
-  bool get isClosed => _closed;
 
   @override
   Future<List<double>> embed(
@@ -48,10 +43,7 @@ final class _Fake extends EmbeddingModel with CloseNotifier {
   }
 
   @override
-  Future<void> close() async {
-    _closed = true;
-    fireCloseListeners();
-  }
+  Future<void> closeModel() async {}
 }
 
 void main() {

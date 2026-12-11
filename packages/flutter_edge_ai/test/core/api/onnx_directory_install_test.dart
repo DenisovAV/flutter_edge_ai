@@ -19,7 +19,6 @@ import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/domain/platform_types.dart'
     show PreferredBackend;
 import 'package:flutter_edge_ai/src/embedding/embedding_pass.dart';
-import 'package:flutter_edge_ai/src/lifecycle/close_notifier.dart';
 import 'package:flutter_edge_ai/src/registry/embedding_registry.dart';
 import 'package:flutter_edge_ai/src/registry/engine_registry.dart';
 import 'package:flutter_edge_ai/src/registry/runtime_config.dart';
@@ -978,21 +977,17 @@ final class _Engine implements InferenceEngineProvider {
   ) async => _Model(onClose);
 }
 
-final class _Model with CloseNotifier implements InferenceModel {
+final class _Model extends InferenceModel {
   _Model([this.onClose]);
 
   final FutureOr<void> Function()? onClose;
   bool _closed = false;
 
   @override
-  bool get isClosed => _closed;
-
-  @override
-  Future<void> close() async {
+  Future<void> closeModel() async {
     if (_closed) return;
     _closed = true;
     await onClose?.call();
-    fireCloseListeners();
   }
 
   // The shell only closes and listens to the model it caches.

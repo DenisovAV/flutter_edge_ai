@@ -131,31 +131,29 @@ void main() {
     expect(engine.loraEvents, isEmpty);
   });
 
-  test(
-    'closed state starts before teardown and close shares its future',
-    () async {
-      final gate = Completer<void>();
-      engine.disposeGate = gate;
-      var notifications = 0;
-      model.addCloseListener(() => notifications++);
-      expect(model.isClosed, isFalse);
-      final closing = model.close();
-      try {
-        expect(model.isClosed, isTrue);
-        expect(model.close(), same(closing));
-        await engine.disposeStarted.future.timeout(const Duration(seconds: 2));
-        expect(notifications, 0);
-        expect(engine.disposals, 0);
-        await expectLater(model.openSession(), throwsA(isA<StateError>()));
-      } finally {
-        gate.complete();
-        await closing;
-      }
-      expect(model.isClosed, isTrue);
-      expect(notifications, 1);
-      expect(engine.disposals, 1);
-    },
-  );
+  test('closing starts before teardown and a second close joins it', () async {
+    final gate = Completer<void>();
+    engine.disposeGate = gate;
+    var notifications = 0;
+    model.addCloseListener(() => notifications++);
+    expect(model.isClosed, isFalse);
+    final closing = model.close();
+    final joined = model.close();
+    try {
+      expect(model.isClosed, isFalse, reason: 'the close has only started');
+      await engine.disposeStarted.future.timeout(const Duration(seconds: 2));
+      expect(notifications, 0);
+      expect(engine.disposals, 0);
+      await expectLater(model.openSession(), throwsA(isA<StateError>()));
+    } finally {
+      gate.complete();
+      await closing;
+      await joined;
+    }
+    expect(model.isClosed, isTrue);
+    expect(notifications, 1);
+    expect(engine.disposals, 1);
+  });
 
   test('provider forwards context and CPU selection through load', () async {
     final provider = createLlamaProviderForTest(
@@ -2237,8 +2235,9 @@ void main() {
       await subscription.cancel();
       expect(model.isClosed, isTrue);
       expect(engine.disposals, 1);
+      await expectLater(model.openSession(), throwsA(isA<StateError>()));
       await expectLater(
-        model.openSession(),
+        model.createSession(),
         throwsA(
           isA<StateError>().having(
             (e) => e.message,
@@ -2268,7 +2267,7 @@ void main() {
           ),
         ),
       );
-      expect(model.isClosed, isTrue);
+      await _expectClosing(model);
       await expectLater(
         peer.addQueryChunk(edge.Message.text(text: 'peer', isUser: true)),
         throwsA(
@@ -2675,11 +2674,13 @@ void main() {
           ),
         ),
       );
-      expect(model.isClosed, isTrue);
+      await _expectClosing(model);
       await model.close();
+      expect(model.isClosed, isTrue);
       expect(chat.fullHistory.map((m) => m.text), ['saved', 'Hello world']);
+      await expectLater(model.openSession(), throwsA(isA<StateError>()));
       await expectLater(
-        model.openSession(),
+        model.createSession(),
         throwsA(
           isA<StateError>().having(
             (e) => e.message,
@@ -2994,8 +2995,9 @@ void main() {
           throwsA(isA<StateError>()),
         );
       }
-      expect(model.isClosed, isTrue);
+      await _expectClosing(model);
       await model.close();
+      expect(model.isClosed, isTrue);
     });
   }
 
@@ -4745,9 +4747,14 @@ edge.ModelSource _source(String path) => kIsWeb
     ? edge.ModelSource.network('https://models.invalid/${path.split('/').last}')
     : edge.ModelSource.file(path);
 
+/// The model's close has started (its own failure started it): core refuses
+/// a new session at once.
+Future<void> _expectClosing(LlamaInferenceModel model) =>
+    expectLater(model.openSession(), throwsA(isA<StateError>()));
+
 /// Opens the chat's first session, then refuses every later one: core's
 /// rebuild after a full context fails.
-class _RefusingRebuildModel extends LlamaInferenceModel {
+final class _RefusingRebuildModel extends LlamaInferenceModel {
   _RefusingRebuildModel(llama.LlamaEngine engine)
     : super(
         engine: engine,

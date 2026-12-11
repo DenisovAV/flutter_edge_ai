@@ -18,7 +18,7 @@ import 'dart:io' show File;
 import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/engine.dart';
-import 'package:meta/meta.dart' show visibleForTesting;
+import 'package:meta/meta.dart' show protected, visibleForTesting;
 
 import '../model/stt_model_profile.dart';
 import '../streaming/detokenizer.dart' show DecodedToken, TokenIdsToUtf8;
@@ -70,7 +70,7 @@ void validateSttLanguage(String? language, {required bool supportsLanguage}) {
   assertWhisperLanguage(language);
 }
 
-class LiteRtSpeechRecognizer extends SpeechRecognizer with CloseNotifier {
+base class LiteRtSpeechRecognizer extends SpeechRecognizer {
   LiteRtSpeechRecognizer._(
     this._worker,
     this.onClose,
@@ -81,24 +81,15 @@ class LiteRtSpeechRecognizer extends SpeechRecognizer with CloseNotifier {
     // every later assignment — there is no "first call is checked, the rest are
     // not" asymmetry to reason about.
     this.language = language;
-    // A worker that dies on its own turns this recognizer closed and tells its
-    // listeners, so core drops its cached recognizer and the next
-    // `getActiveStt` builds a fresh one — instead of handing out this one,
-    // whose every call would fail.
+    // A worker that dies on its own closes this recognizer, so core's close
+    // listeners drop its cached recognizer and the next `getActiveStt` builds
+    // a fresh one — instead of handing out this one, whose every call would
+    // fail.
     unawaited(_worker.unexpectedExit.then(_onWorkerDied));
   }
 
   final SttWorker _worker;
   final VoidCallback onClose;
-
-  /// What every [close] after the first returns: completes, normally, once
-  /// the one shared teardown is done — so a second caller waits for it
-  /// instead of returning while it is still running.
-  Future<void>? _closeFuture;
-
-  /// Whether [onClose] and the close listeners have run; they run once,
-  /// whether the recognizer was closed or its worker died.
-  bool _closeNotified = false;
 
   /// Why the worker died, when it did; later calls quote it.
   String? _deathReason;
@@ -109,7 +100,11 @@ class LiteRtSpeechRecognizer extends SpeechRecognizer with CloseNotifier {
   /// synchronously.
   final bool _supportsLanguage;
 
-  bool _isClosed = false;
+  /// Whether the worker died on its own.
+  bool _workerDied = false;
+
+  /// Whether new work is refused: the close has started, or the worker died.
+  bool get _refusesWork => _workerDied || isClosing;
 
   String? _language;
 
@@ -209,7 +204,7 @@ class LiteRtSpeechRecognizer extends SpeechRecognizer with CloseNotifier {
   void _endStreams(String reason) {}
 
   void _assertNotClosed() {
-    if (_isClosed) {
+    if (_refusesWork) {
       final death = _deathReason;
       throw StateError(
         death == null
@@ -232,64 +227,41 @@ class LiteRtSpeechRecognizer extends SpeechRecognizer with CloseNotifier {
     return _worker.transcribe(samples, language: language ?? this.language);
   }
 
-  /// Closes the recognizer and its worker.
+  /// Closes the recognizer's worker; core calls it once, from `close`.
   ///
-  /// Transcriptions that have not started fail with a "closed" [StateError];
-  /// the one in flight finishes first, and this waits for it and for the
-  /// native model to be disposed, however long that takes. A recognizer whose
-  /// worker died is already closed — its listeners have run — and this only
-  /// releases what is left. Concurrent callers share one teardown.
+  /// A running stream ends with a [StateError]; transcriptions that have not
+  /// started fail with a "closed" [StateError]; the one in flight finishes
+  /// first, and this waits for it and for the native model to be disposed,
+  /// however long that takes. A recognizer whose worker died closes itself,
+  /// and this only releases what is left. [onClose] runs even when the
+  /// teardown throws.
   @override
-  Future<void> close() {
-    final teardownDone = _closeFuture;
-    if (teardownDone != null) return teardownDone;
-    final settled = Completer<void>();
-    _closeFuture = settled.future;
-    // `whenComplete` hands the first caller the teardown's own outcome — a
-    // throwing `onClose` or listener included — while every later caller
-    // gets `settled`, which only ever completes normally once it is done.
-    return _close().whenComplete(settled.complete);
-  }
-
-  Future<void> _close() async {
-    _isClosed = true;
+  @protected
+  Future<void> closeModel() async {
     _endStreams('the recognizer was closed');
     try {
       await _worker.close();
     } finally {
-      _notifyClosed();
-    }
-  }
-
-  void _notifyClosed() {
-    if (_closeNotified) return;
-    _closeNotified = true;
-    try {
       onClose();
-    } finally {
-      // Even when `onClose` throws: core drops its cached instance on a close
-      // listener, and one it never hears about is handed to every later
-      // caller.
-      fireCloseListeners();
     }
   }
 
   void _onWorkerDied(String reason) {
     _deathReason = reason;
-    _isClosed = true;
+    _workerDied = true;
     _endStreams(reason);
-    try {
-      _notifyClosed();
-    } catch (e, st) {
-      // Nobody awaits this path, so a throwing listener would otherwise be an
-      // unhandled error with no context; `print`, because edgeAiLog is silent
-      // in release.
-      // ignore: avoid_print
-      print(
-        '[flutter_edge_ai_speech] WARNING: a close listener threw while a '
-        'speech recognizer whose worker had died was being closed: $e\n$st',
-      );
-    }
+    // Nobody awaits this path, so an error of the close would otherwise be
+    // unhandled with no context; `print`, because edgeAiLog is silent in
+    // release.
+    unawaited(
+      close().catchError((Object e, StackTrace st) {
+        // ignore: avoid_print
+        print(
+          '[flutter_edge_ai_speech] WARNING: closing a speech recognizer '
+          'whose worker had died failed: $e\n$st',
+        );
+      }),
+    );
   }
 }
 
@@ -401,7 +373,7 @@ final class _SttStream {
 
   void _start() {
     final owner = _owner;
-    if (owner._isClosed) {
+    if (owner._refusesWork) {
       _fail(
         StateError(
           'transcribeStream: the recognizer is closed'

@@ -552,7 +552,7 @@ String _quote(String text) =>
     text.length > 60 ? '${text.substring(0, 60)}…' : text;
 
 /// Answers every turn with [reply], streamed a few characters at a time.
-class _OneReplySession extends InferenceModelSession {
+final class _OneReplySession extends InferenceModelSession {
   _OneReplySession(this.reply);
 
   final String reply;
@@ -586,5 +586,5 @@ class _OneReplySession extends InferenceModelSession {
   SessionMetrics getSessionMetrics() => SessionMetrics();
 
   @override
-  Future<void> close() async {}
+  Future<void> closeSession() async {}
 }

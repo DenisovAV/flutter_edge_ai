@@ -11,6 +11,8 @@ import 'package:flutter_edge_ai/src/registry/runtime_config.dart'
     show ActiveEmbedderParams;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:meta/meta.dart';
+import 'package:flutter_edge_ai/src/lifecycle/core_closer.dart'
+    show closeUntimedOf, isRetiredOf;
 
 /// What [EmbedderCache.reuseOrInvalidate] decided: hand out [reuse], or —
 /// when it is null — build an embedder from [build].
@@ -109,7 +111,7 @@ class EmbedderCache {
   /// those readers were handed a model whose every call throws.
   EmbeddingModel? get model {
     final model = _cached?.model;
-    return model == null || model.isClosed ? null : model;
+    return model == null || isRetiredOf(model) ? null : model;
   }
 
   /// What [model] was built from. Null exactly when [model] is null — closed
@@ -205,13 +207,10 @@ class EmbedderCache {
       return EmbedderCacheDecision._(null, requested);
     }
 
-    // Checked, not trusted. Eviction rides the close listener, so a model that
-    // never fires one — or that was already closed when it was recorded, after
-    // which `fireCloseListeners` has nothing left to call — would be handed to
-    // every later caller, and every request on it fails. Only as good as the
-    // model's own `isClosed` — which core's CommonEmbeddingModel answers from
-    // the moment close() is called.
-    if (cached.model.isClosed) {
+    // Checked, not trusted. Eviction rides the close listener, which fires
+    // only once the close has ended: a model whose close has started is
+    // already going away and must not be handed out meanwhile.
+    if (isRetiredOf(cached.model)) {
       edgeAiLog('ℹ️  Cached embedder is closed; building a new one for $label');
       _cached = null;
       // Closed by someone else — the app, often without awaiting, or a worker
@@ -363,7 +362,7 @@ class EmbedderCache {
     String label,
   ) async {
     try {
-      await model.close();
+      await closeUntimedOf(model);
     } catch (e, st) {
       // `print`, not `gemmaLog`, for the reason `_warn` in
       // flutter_edge_ai_litertlm's litert_default_scope.dart already documents:
@@ -391,11 +390,8 @@ class EmbedderCache {
     PreferredBackend? requestedBackend,
     Map<String, String> files = const {},
   }) {
-    // Listener first, cache second. `addCloseListener` is abstract on the
-    // published interface, not inherited from `CloseNotifier`, so a third-party
-    // model may throw here — and with the assignment first, the shells' `catch`
-    // would forget a live, open model with nobody left to close it. The closure
-    // reads `_cached` when it fires, not now, so this order is safe.
+    // Listener first, cache second. The closure reads `_cached` when it
+    // fires, not now, so this order is safe.
     model.addCloseListener(() {
       // Identity-guarded, as the inference singleton and the session layer
       // already are. Without it a late close of a SUPERSEDED model clears
@@ -446,7 +442,7 @@ class EmbedderCache {
       record(model, params, requestedBackend: requestedBackend, files: files);
     } catch (error, stack) {
       try {
-        await model.close();
+        await closeUntimedOf(model);
       } catch (closeError, closeStack) {
         // `print`, as in [reuseOrInvalidate]: a leak is debugged in release.
         // ignore: avoid_print

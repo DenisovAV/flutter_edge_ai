@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 /// A MediaPipe-like session: it has no native tools (no
 /// [RawSdkResponseSession]), records every staged chunk and answers each turn
 /// with the next scripted reply, as text.
-class _TextSession extends InferenceModelSession {
+base class _TextSession extends InferenceModelSession {
   _TextSession(this._replies);
 
   final List<String> _replies;
@@ -39,12 +39,12 @@ class _TextSession extends InferenceModelSession {
   SessionMetrics getSessionMetrics() => SessionMetrics();
 
   @override
-  Future<void> close() async {}
+  Future<void> closeSession() async {}
 }
 
 /// A `.litertlm`-like session: native tools, so the call would come in
 /// [lastRawResponse]; here there is none.
-class _SdkSession extends _TextSession with RawSdkResponseSession {
+final class _SdkSession extends _TextSession with RawSdkResponseSession {
   _SdkSession(super.replies);
 
   @override

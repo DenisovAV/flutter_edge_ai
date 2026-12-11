@@ -6,8 +6,10 @@ import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai/src/image_gen/image_generator.dart'
-    show debugImageGenCloseLimit, setImageGeneratorDefaults;
+    show setImageGeneratorDefaults;
 import 'package:flutter_edge_ai/src/image_gen/zlib_compress_web.dart' as stored;
+import 'package:flutter_edge_ai/src/lifecycle/core_closer.dart'
+    show debugCoreCloseLimit;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -306,8 +308,8 @@ void main() {
 
     test('a generation that closes its own generator does not wait on '
         'itself', () async {
-      debugImageGenCloseLimit = const Duration(seconds: 2);
-      addTearDown(() => debugImageGenCloseLimit = null);
+      debugCoreCloseLimit = const Duration(seconds: 2);
+      addTearDown(() => debugCoreCloseLimit = null);
       final g = _FakeGenerator(spec)..closeWhileRunning = StateError('fatal');
       final clock = Stopwatch()..start();
 
@@ -329,8 +331,8 @@ void main() {
 
     test('an engine whose cancel closes its generator joins the close, '
         'never waiting on itself', () async {
-      debugImageGenCloseLimit = const Duration(seconds: 2);
-      addTearDown(() => debugImageGenCloseLimit = null);
+      debugCoreCloseLimit = const Duration(seconds: 2);
+      addTearDown(() => debugCoreCloseLimit = null);
       final g = _FakeGenerator(spec)..closeOnCancel = true;
       g.generate(TextToImageRequest(prompt: 'one')).result.ignore();
       await pumpEventQueue();
@@ -372,8 +374,8 @@ void main() {
 
     test('a close a generation asks for before its task exists cancels '
         'that task once it does', () async {
-      debugImageGenCloseLimit = const Duration(seconds: 2);
-      addTearDown(() => debugImageGenCloseLimit = null);
+      debugCoreCloseLimit = const Duration(seconds: 2);
+      addTearDown(() => debugCoreCloseLimit = null);
       final g = _FakeGenerator(spec)..closeBeforeTask = true;
       final task = g.generate(TextToImageRequest(prompt: 'one'));
       final clock = Stopwatch()..start();
@@ -390,8 +392,8 @@ void main() {
 
     test('a close stuck on a generation that does not stop fails the call '
         'after the limit, and ends when it does', () async {
-      debugImageGenCloseLimit = const Duration(milliseconds: 50);
-      addTearDown(() => debugImageGenCloseLimit = null);
+      debugCoreCloseLimit = const Duration(milliseconds: 50);
+      addTearDown(() => debugCoreCloseLimit = null);
       final g = _FakeGenerator(spec);
       final stuck = Completer<void>();
       g.cancelGate = stuck.future;

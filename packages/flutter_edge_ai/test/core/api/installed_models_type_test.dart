@@ -17,7 +17,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/embedding/embedding_pass.dart';
-import 'package:flutter_edge_ai/src/lifecycle/close_notifier.dart';
 import 'package:flutter_edge_ai/src/registry/embedding_backend_provider.dart';
 import 'package:flutter_edge_ai/src/registry/embedding_registry.dart';
 import 'package:flutter_edge_ai/src/registry/runtime_config.dart';
@@ -201,7 +200,7 @@ class _FakeSttBackend implements SttBackendProvider {
   ) async => _FakeSpeechRecognizer();
 }
 
-class _FakeSpeechRecognizer extends SpeechRecognizer with CloseNotifier {
+final class _FakeSpeechRecognizer extends SpeechRecognizer {
   @override
   String? language;
 
@@ -209,7 +208,7 @@ class _FakeSpeechRecognizer extends SpeechRecognizer with CloseNotifier {
   Future<String> transcribe(Uint8List pcm16kMono, {String? language}) async =>
       'fake';
   @override
-  Future<void> close() async => fireCloseListeners();
+  Future<void> closeModel() async {}
 }
 
 class _FixedPathProviderPlatform extends PathProviderPlatform {

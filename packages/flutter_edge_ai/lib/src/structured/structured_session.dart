@@ -1,5 +1,8 @@
 import 'dart:async';
 
+import 'package:flutter_edge_ai/src/lifecycle/core_closer.dart'
+    show closeUntimedOf;
+
 import 'package:flutter_edge_ai/src/interface.dart';
 import 'package:flutter_edge_ai/src/message.dart';
 import 'package:meta/meta.dart' show internal, visibleForTesting;
@@ -36,7 +39,11 @@ Duration structuredTurnErrorEndTimeout = const Duration(seconds: 5);
 /// next turn waits for its end).
 @internal
 final class StructuredSession extends InferenceModelSession {
-  StructuredSession(this.engineSession, this.format, {required this.engine});
+  StructuredSession(this.engineSession, this.format, {required this.engine}) {
+    // Its close closes the engine session: a close the engine session's
+    // code asks of this one, or of the model, does not wait for itself.
+    setSessionPart(this, engineSession);
+  }
 
   /// The engine's own session.
   final InferenceModelSession engineSession;
@@ -98,7 +105,7 @@ final class StructuredSession extends InferenceModelSession {
       if (!stopping) return;
       // A stop: on most engines cancelling the text only detaches Dart.
       try {
-        await engineSession.stopGeneration();
+        await inSessionEngine(engineSession, engineSession.stopGeneration);
       } catch (error) {
         // There is no listener left to take it; a release build is where a
         // failed stop shows, and edgeAiLog is silent there.
@@ -225,24 +232,29 @@ final class StructuredSession extends InferenceModelSession {
   Future<String> getResponse() => getResponseAsync().join();
 
   @override
-  Future<int> sizeInTokens(String text) => engineSession.sizeInTokens(text);
+  Future<int> sizeInTokens(String text) =>
+      inSessionEngine(engineSession, () => engineSession.sizeInTokens(text));
 
   @override
   void validateMessage(Message message) =>
       validateMessageOf(engineSession, message);
 
   @override
-  Future<void> addQueryChunk(Message message) =>
-      engineSession.addQueryChunk(message);
+  Future<void> addQueryChunk(Message message) => inSessionEngine(
+    engineSession,
+    () => engineSession.addQueryChunk(message),
+  );
 
   @override
-  Future<void> stopGeneration() => engineSession.stopGeneration();
+  Future<void> stopGeneration() =>
+      inSessionEngine(engineSession, engineSession.stopGeneration);
 
   @override
   SessionMetrics getSessionMetrics() => engineSession.getSessionMetrics();
 
+  /// Closes the engine session it wraps, as core closes one.
   @override
-  Future<void> close() => engineSession.close();
+  Future<void> closeSession() => closeUntimedOf(engineSession);
 }
 
 /// The engine's own session behind [session]: [session] itself unless it is

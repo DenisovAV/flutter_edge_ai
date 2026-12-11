@@ -124,7 +124,7 @@ final class _Session extends InferenceModelSession {
   SessionMetrics getSessionMetrics() => SessionMetrics(outputTokens: 7);
 
   @override
-  Future<void> close() async => closed = true;
+  Future<void> closeSession() async => closed = true;
 }
 
 /// A model that extends [InferenceModel] and enforces [support].
@@ -208,10 +208,7 @@ final class _Model extends InferenceModel {
       hooks ?? super.createChatTurnHooks(request);
 
   @override
-  void addCloseListener(void Function() listener) {}
-
-  @override
-  Future<void> close() async {}
+  Future<void> closeModel() async {}
 }
 
 /// An engine that enforces the whole dialect.

@@ -17,7 +17,7 @@ import 'package:flutter_edge_ai_speech/src/voice/voice_session.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // ---- Fakes ----
-class _FakeRecognizer implements SpeechRecognizer {
+final class _FakeRecognizer extends SpeechRecognizer {
   @override
   StreamingSttInfo? get streaming => null;
 
@@ -45,12 +45,10 @@ class _FakeRecognizer implements SpeechRecognizer {
   }
 
   @override
-  void addCloseListener(void Function() listener) {}
-  @override
-  Future<void> close() async {}
+  Future<void> closeModel() async {}
 }
 
-class _FakeSynth implements SpeechSynthesizer {
+final class _FakeSynth extends SpeechSynthesizer {
   @override
   bool get supportsStreaming => false;
 
@@ -75,15 +73,13 @@ class _FakeSynth implements SpeechSynthesizer {
   }
 
   @override
-  void addCloseListener(void Function() listener) {}
-  @override
-  Future<void> close() async {}
+  Future<void> closeModel() async {}
 }
 
 /// Records every text it synthesizes (so streaming tests can assert clause
 /// boundaries) and returns a distinct non-empty PCM per call. Optionally gates
 /// (blocks) and/or throws when a clause contains [throwOn].
-class _RecordingSynth implements SpeechSynthesizer {
+final class _RecordingSynth extends SpeechSynthesizer {
   @override
   bool get supportsStreaming => false;
 
@@ -117,9 +113,7 @@ class _RecordingSynth implements SpeechSynthesizer {
   }
 
   @override
-  void addCloseListener(void Function() listener) {}
-  @override
-  Future<void> close() async {}
+  Future<void> closeModel() async {}
 }
 
 /// A responder whose reply stream the test drives via [ctrl]; `stop` closes it
@@ -1072,7 +1066,7 @@ void main() {
   });
 }
 
-class _ThrowingRecognizer implements SpeechRecognizer {
+final class _ThrowingRecognizer extends SpeechRecognizer {
   @override
   StreamingSttInfo? get streaming => null;
 
@@ -1094,7 +1088,5 @@ class _ThrowingRecognizer implements SpeechRecognizer {
   Future<String> transcribe(Uint8List pcm, {String? language}) async =>
       throw StateError('stt boom');
   @override
-  void addCloseListener(void Function() listener) {}
-  @override
-  Future<void> close() async {}
+  Future<void> closeModel() async {}
 }

@@ -257,7 +257,7 @@ void main() {
       );
       expect(engines, hasLength(1));
       final closing = first.close();
-      expect(first.isClosed, isTrue);
+      expect(first.isClosed, isFalse, reason: 'the close has only started');
       await engines.first.disposeStarted.future.timeout(
         const Duration(seconds: 2),
       );
@@ -273,6 +273,7 @@ void main() {
       expect(engines, hasLength(1));
       gate.complete();
       await closing;
+      expect(first.isClosed, isTrue);
       final replacement = await pending.timeout(const Duration(seconds: 2));
       expect(replacement, isNot(same(first)));
       expect(replacement.isClosed, isFalse);

@@ -10,6 +10,8 @@ import 'package:flutter_edge_ai/src/registry/runtime_config.dart'
     show ActiveModelParams, RuntimeConfig;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_edge_ai/src/interface.dart' show InferenceModel;
+import 'package:flutter_edge_ai/src/lifecycle/core_closer.dart'
+    show isRetiredOf;
 
 /// Which model a cached build is for: the active spec, compared by value —
 /// a LoRA added to the same file, or the file re-installed from another
@@ -128,7 +130,7 @@ class InferenceModelCache {
       if (_cached case final cached?) {
         // A model whose close has started is going away, even before its
         // close listener fires — that happens only once the teardown ends.
-        final reason = cached.model.isClosed
+        final reason = isRetiredOf(cached.model)
             ? 'closed by its owner'
             : _whyRebuild(cached.identity, cached.params, identity, params);
         if (reason == null) {

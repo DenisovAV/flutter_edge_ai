@@ -19,13 +19,12 @@ final platformService = PlatformService();
 @visibleForTesting
 const eventChannel = EventChannel('flutter_gemma_stream');
 
-class MobileInferenceModelSession extends InferenceModelSession {
+base class MobileInferenceModelSession extends InferenceModelSession {
   final ModelType modelType;
   final ModelFileType fileType;
   final VoidCallback onClose;
   final bool supportImage;
   final bool supportAudio; // Enabling audio support (Gemma 3n E4B)
-  bool _isClosed = false;
 
   /// [stopGeneration] was called during the current turn.
   bool _stopAsked = false;
@@ -63,7 +62,7 @@ class MobileInferenceModelSession extends InferenceModelSession {
   });
 
   void _assertNotClosed() {
-    if (_isClosed) {
+    if (isClosing) {
       throw StateError(
         'Model is closed. Create a new instance to use it again',
       );
@@ -143,7 +142,7 @@ class MobileInferenceModelSession extends InferenceModelSession {
   /// builds the native session again and replays what it held before the
   /// turn: MediaPipe cannot drop queued input.
   Future<void> _endTurn(String text, {required bool failed}) async {
-    if (_isClosed) return;
+    if (isClosing) return;
     final takeBack = failed && !_stopAsked || _stopAsked && text.isEmpty;
     if (!takeBack) {
       _log.kept(text.isEmpty ? null : _replyChunk(text));
@@ -158,7 +157,7 @@ class MobileInferenceModelSession extends InferenceModelSession {
       before: before.before,
       recreate: recreate,
       closeRebuilt: platformService.closeSession,
-      isClosed: () => _isClosed,
+      isClosed: () => isClosing,
       send: (input) => switch (input) {
         NativeText(:final prompt) => platformService.addQueryChunk(prompt),
         NativeImage(:final bytes) => platformService.addImage(bytes),
@@ -312,7 +311,7 @@ class MobileInferenceModelSession extends InferenceModelSession {
     return reportedEngineTurn(
       getResponseAsync(),
       stopped: () => _stopAsked,
-      closed: () => _isClosed,
+      closed: () => isClosing,
       completed: () => TurnEnd.endOfSequence,
     );
   }
@@ -347,16 +346,15 @@ class MobileInferenceModelSession extends InferenceModelSession {
   }
 
   @override
-  Future<void> close() async {
-    // Idempotent: a second close must not run native `closeSession()`
-    // again. With the singleton-session lifecycle (a fresh createSession
-    // supersedes the prior wrapper), a superseded wrapper and the live
-    // one can both be closed by a caller; without this guard the stale
-    // close would tear down the *current* native session (closeSession
-    // is argument-less and closes whatever session is active). See the
+  @protected
+  Future<void> closeSession() async {
+    // Core calls this once, so a second close never runs native
+    // `closeSession()` again. With the singleton-session lifecycle (a fresh
+    // createSession supersedes the prior wrapper), a superseded wrapper and
+    // the live one can both be closed by a caller; a second native close
+    // would tear down the *current* native session (closeSession is
+    // argument-less and closes whatever session is active). See the
     // createSession comment and issue #308.
-    if (_isClosed) return;
-    _isClosed = true;
 
     // Cancel event subscription first to stop receiving events
     await _eventSubscription?.cancel();
@@ -398,7 +396,8 @@ class MobileInferenceModelSession extends InferenceModelSession {
 /// to the `.litertlm` FFI path. Because only one session generates at a time,
 /// the single `flutter_gemma_stream` EventChannel is unambiguous; this session
 /// demuxes by filtering events whose `sessionId` matches its own.
-class MultiSessionMobileInferenceModelSession extends InferenceModelSession {
+base class MultiSessionMobileInferenceModelSession
+    extends InferenceModelSession {
   final int sessionId;
   final ModelType modelType;
   final ModelFileType fileType;
@@ -408,13 +407,12 @@ class MultiSessionMobileInferenceModelSession extends InferenceModelSession {
   final Mutex generationMutex;
   final VoidCallback onClose;
 
-  bool _isClosed = false;
   bool _systemInstructionSent = false;
 
   /// [stopGeneration] was called during the current turn.
   bool _stopAsked = false;
 
-  /// Ends the turn that is running, if any; [close] calls it.
+  /// Ends the turn that is running, if any; [closeSession] calls it.
   void Function()? _endRunningTurn;
 
   /// What the native session holds, so a turn can be taken back (rule A).
@@ -438,7 +436,7 @@ class MultiSessionMobileInferenceModelSession extends InferenceModelSession {
   });
 
   void _assertNotClosed() {
-    if (_isClosed) {
+    if (isClosing) {
       throw StateError('Session is closed');
     }
     if (_rebuildFailure case final failure?) {
@@ -492,7 +490,7 @@ class MultiSessionMobileInferenceModelSession extends InferenceModelSession {
 
   /// See [MobileInferenceModelSession._endTurn].
   Future<void> _endTurn(String text, {required bool failed}) async {
-    if (_isClosed) return;
+    if (isClosing) return;
     final takeBack = failed && !_stopAsked || _stopAsked && text.isEmpty;
     if (!takeBack) {
       _log.kept(
@@ -513,7 +511,7 @@ class MultiSessionMobileInferenceModelSession extends InferenceModelSession {
       before: before.before,
       recreate: recreate,
       closeRebuilt: () => platformService.closeSessionId(sessionId),
-      isClosed: () => _isClosed,
+      isClosed: () => isClosing,
       send: (input) => switch (input) {
         NativeText(:final prompt) => platformService.addQueryChunkToSession(
           sessionId,
@@ -678,7 +676,7 @@ class MultiSessionMobileInferenceModelSession extends InferenceModelSession {
     return reportedEngineTurn(
       getResponseAsync(),
       stopped: () => _stopAsked,
-      closed: () => _isClosed,
+      closed: () => isClosing,
       completed: () => TurnEnd.endOfSequence,
     );
   }
@@ -693,9 +691,8 @@ class MultiSessionMobileInferenceModelSession extends InferenceModelSession {
   SessionMetrics getSessionMetrics() => SessionMetrics();
 
   @override
-  Future<void> close() async {
-    if (_isClosed) return;
-    _isClosed = true;
+  @protected
+  Future<void> closeSession() async {
     _endRunningTurn?.call();
     _endRunningTurn = null;
     onClose();

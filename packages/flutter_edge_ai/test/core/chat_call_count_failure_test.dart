@@ -10,7 +10,7 @@ final _countFailure = StateError('sizeInTokens failed');
 /// Answers one turn with [reply]; special tokens stream in one piece, the
 /// rest a few characters at a time. [sizeInTokens] throws [_countFailure]
 /// for the call's text.
-class _Session extends InferenceModelSession with RawSdkResponseSession {
+final class _Session extends InferenceModelSession with RawSdkResponseSession {
   _Session(this.reply, {this.raw});
 
   final String reply;
@@ -58,7 +58,7 @@ class _Session extends InferenceModelSession with RawSdkResponseSession {
   SessionMetrics getSessionMetrics() => SessionMetrics();
 
   @override
-  Future<void> close() async {}
+  Future<void> closeSession() async {}
 }
 
 Future<(InferenceChat, _Session)> _chat(

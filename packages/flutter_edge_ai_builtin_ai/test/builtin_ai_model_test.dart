@@ -102,15 +102,17 @@ void main() {
       expect(web.contextWindowStart(session, coreStart: 0), isNull);
     });
 
-    test('a failed close keeps overflow monitoring alive', () async {
+    test('a failed close still ends the session: it leaves the model\'s '
+        'sessions, and the model\'s close releases the OS model', () async {
       final model = await newModel();
       final session = await model.openSession();
       host.closeSessionError = StateError('close failed');
       await expectLater(session.close(), throwsStateError);
       host.closeSessionError = null;
-      await overflow(host.sessions.single.id);
-      expect(web.contextWindowStart(session, coreStart: 0), isNull);
-      await session.close();
+      expect(session.isClosed, isTrue);
+      expect(model.sessions, isEmpty);
+      await model.close();
+      expect(host.calls, contains('closeModel'));
     });
 
     test('clearHistory replaces an overflowed session', () async {
@@ -266,15 +268,15 @@ void main() {
   });
 
   group('session lanes', () {
-    test('isClosed is true from the moment close() starts', () async {
-      // Core's getActiveModel cache checks this: its close listener fires
-      // only once the teardown has ended.
+    test('a model whose close has started opens no session; isClosed once '
+        'the close has ended', () async {
       final model = await newModel();
       expect(model.isClosed, isFalse);
 
       final closing = model.close();
-      expect(model.isClosed, isTrue);
+      await expectLater(model.openSession(), throwsStateError);
       await closing;
+      expect(model.isClosed, isTrue);
     });
 
     test('the OS model is released before the close listeners fire', () async {

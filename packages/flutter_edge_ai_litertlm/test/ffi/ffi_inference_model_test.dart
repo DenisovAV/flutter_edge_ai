@@ -130,9 +130,7 @@ void main() {
     });
   });
 
-  test('isClosed is true from the moment close() starts', () async {
-    // Core's getActiveModel cache checks this: its close listener fires only
-    // once the teardown has ended.
+  test('isClosed is true once the close has ended', () async {
     final model = ffiModelForClient(
       ffiClient: LiteRtLmFfiClient(),
       maxTokens: 2048,
@@ -143,43 +141,62 @@ void main() {
     expect(model.isClosed, isFalse);
 
     final closing = model.close();
-    expect(model.isClosed, isTrue);
+    expect(model.isClosed, isFalse);
     await closing;
+    expect(model.isClosed, isTrue);
   });
 
-  test(
-    'a failed close remains retryable and notifies only after success',
-    () async {
-      final client = _FailingShutdownClient();
-      var legacyCloses = 0;
-      var listenerCloses = 0;
-      final model = ffiModelForClient(
-        ffiClient: client,
-        maxTokens: 2048,
-        modelType: ModelType.gemmaIt,
-        activeBackend: PreferredBackend.cpu,
-        onClose: () => legacyCloses++,
-      )..addCloseListener(() => listenerCloses++);
+  test('a native shutdown that times out is tried again by the same close, '
+      'said in release builds; the listeners run once it has freed the '
+      'engine, and a second close joins it', () async {
+    final client = _FailingShutdownClient(failures: 35);
+    var legacyCloses = 0;
+    var listenerCloses = 0;
+    final model = ffiModelForClient(
+      ffiClient: client,
+      maxTokens: 2048,
+      modelType: ModelType.gemmaIt,
+      activeBackend: PreferredBackend.cpu,
+      onClose: () => legacyCloses++,
+    )..addCloseListener(() => listenerCloses++);
 
-      await expectLater(model.close(), throwsA(isA<TimeoutException>()));
-      expect(client.attempts, 1);
-      expect(legacyCloses, 0);
-      expect(listenerCloses, 0);
+    final printed = <String>[];
+    await runZoned(
+      () async {
+        final first = model.close();
+        final second = model.close();
+        await first;
+        await second;
+      },
+      zoneSpecification: ZoneSpecification(
+        print: (self, parent, zone, line) => printed.add(line),
+      ),
+    );
 
-      await model.close();
-      expect(client.attempts, 2);
-      expect(legacyCloses, 1);
-      expect(listenerCloses, 1);
-    },
-  );
+    expect(client.attempts, 36, reason: 'no cap: tried until freed');
+    expect(printed, contains(contains('Trying again (attempt 36).')));
+    expect(legacyCloses, 1);
+    expect(listenerCloses, 1);
+    await model.close();
+    expect(
+      client.attempts,
+      36,
+      reason: 'a later close joins, it does not retry',
+    );
+  });
 }
 
 final class _FailingShutdownClient extends LiteRtLmFfiClient {
+  _FailingShutdownClient({required this.failures});
+
+  final int failures;
   int attempts = 0;
 
   @override
   Future<void> shutdown() async {
     attempts++;
-    if (attempts == 1) throw TimeoutException('native turn did not end');
+    if (attempts <= failures) {
+      throw TimeoutException('native turn did not end');
+    }
   }
 }

@@ -502,8 +502,9 @@ Web follows the same rule since `flutter_edge_ai` 2.2.1. Before that, every
 `getActiveModel` call on web closed the cached model and built a new one,
 identical arguments or not.
 
-A model is closed from the moment its `close()` starts: `model.isClosed` is
-true. Since 2.2.1 a `getActiveModel` call made while that close is still
+A model whose `close()` has started is not returned again (`model.isClosed`
+turns true once that close has ended; from 2.2.1 to 2.8 it did from the
+start). Since 2.2.1 a `getActiveModel` call made while that close is still
 running waits for it to finish (at most 60 s, then `TimeoutException`) and
 builds a new model; it never returns the closing one, and two models are never
 loaded at once.

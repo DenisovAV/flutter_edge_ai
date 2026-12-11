@@ -52,7 +52,7 @@ class _BareProvider implements SkillExecutorProvider {
 
 /// An [InferenceModel] with nothing behind it: creating a chat on it fails
 /// with a [NoSuchMethodError], so a test can tell whether a call got that far.
-class _NoModel extends InferenceModel {
+final class _NoModel extends InferenceModel {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

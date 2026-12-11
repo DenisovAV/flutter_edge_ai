@@ -31,11 +31,11 @@ import 'onnx_session.dart';
 /// desktop.
 ///
 /// It closes itself when its worker dies — an uncaught error, or the isolate
-/// ended under it: it turns closed, runs [onClose] and fires its close
-/// listeners, once, so core drops its cached model, and later calls fail with
-/// the reason. [close] afterwards still releases the client and fires nothing
-/// again.
-class OnnxInferenceModel extends InferenceModel with CloseNotifier {
+/// ended under it: later calls fail with the reason, and the close runs as
+/// [close] runs it (its sessions, the client, [onClose], the close
+/// listeners), once, so core drops its cached model. [close] afterwards joins
+/// that close.
+base class OnnxInferenceModel extends InferenceModel {
   OnnxInferenceModel({
     required this.client,
     required this.maxTokens,
@@ -73,9 +73,10 @@ class OnnxInferenceModel extends InferenceModel with CloseNotifier {
   /// [createSession] session does not count.
   final int? maxConcurrentSessions;
 
-  /// Legacy hook fired alongside [CloseNotifier.fireCloseListeners] — the
-  /// engine passes a no-op; core registers its singleton-reset via
-  /// [addCloseListener] instead (same split as `FfiInferenceModel`).
+  /// Legacy hook run at the end of [closeModel], before core fires the close
+  /// listeners — the engine passes a no-op; core registers its
+  /// singleton-reset via [addCloseListener] instead (same split as
+  /// `FfiInferenceModel`).
   final VoidCallback onClose;
 
   OnnxSession? _session;
@@ -89,19 +90,6 @@ class OnnxInferenceModel extends InferenceModel with CloseNotifier {
 
   /// The `loraPath` of the [createSession] call [_createCompleter] belongs to.
   String? _creatingLoraPath;
-  bool _isClosed = false;
-
-  @override
-  bool get isClosed => _isClosed;
-
-  /// What every [close] after the first returns: completes, normally, once
-  /// the one shared teardown is done — so a second caller waits for it
-  /// instead of returning while it is still running.
-  Future<void>? _closeFuture;
-
-  /// Whether [onClose] and the close listeners have run; they run once,
-  /// whether the model was closed or its worker died.
-  bool _closeNotified = false;
 
   /// Why the worker died, when it did; later calls quote it.
   String? _deathReason;
@@ -149,7 +137,7 @@ class OnnxInferenceModel extends InferenceModel with CloseNotifier {
       :maxOutputTokens,
       :responseFormat,
     ) = request;
-    if (_isClosed) throw _closedError();
+    if (isClosing) throw _closedError();
     _rejectUnsupported(loraPath, enableVisionModality, enableAudioModality);
     final cap = maxConcurrentSessions;
     if (cap != null && _openSessions.length + _opening >= cap) {
@@ -193,7 +181,7 @@ class OnnxInferenceModel extends InferenceModel with CloseNotifier {
       } catch (e) {
         // A close that overtook the load is the reason, not the client's
         // shutdown that followed from it; the load's own error goes with it.
-        if (_isClosed) {
+        if (isClosing) {
           throw StateError('${_closedError().message} (loading $loraPath: $e)');
         }
         rethrow;
@@ -202,7 +190,7 @@ class OnnxInferenceModel extends InferenceModel with CloseNotifier {
       }
       // Closed meanwhile: the client's shutdown freed the adapter with the
       // model.
-      if (_isClosed) throw _closedError();
+      if (isClosing) throw _closedError();
     }
     late final OnnxSession opened;
     if (jsonSchema != null) {
@@ -336,7 +324,7 @@ class OnnxInferenceModel extends InferenceModel with CloseNotifier {
     List<Tool> tools = const [],
     int? maxOutputTokens,
   }) async {
-    if (_isClosed) throw _closedError();
+    if (isClosing) throw _closedError();
     _rejectUnsupported(loraPath, enableVisionModality, enableAudioModality);
 
     // Single-flight guard for concurrent callers; sequential calls fall
@@ -394,21 +382,21 @@ class OnnxInferenceModel extends InferenceModel with CloseNotifier {
         );
       }
 
-      if (_isClosed) throw closedMeanwhile();
+      if (isClosing) throw closedMeanwhile();
       if (loraPath != null) {
         // After the previous session's close, whose reset released the
         // legacy session's adapter.
         try {
           await acquireGenAiAdapter(client, path: loraPath);
         } catch (e) {
-          if (_isClosed) {
+          if (isClosing) {
             throw StateError(
               '${closedMeanwhile().message} (loading $loraPath: $e)',
             );
           }
           rethrow;
         }
-        if (_isClosed) throw closedMeanwhile();
+        if (isClosing) throw closedMeanwhile();
       }
 
       late final OnnxSession newSession;
@@ -435,28 +423,16 @@ class OnnxInferenceModel extends InferenceModel with CloseNotifier {
     return completer.future;
   }
 
-  /// Closes the session, then shuts the client down. Also after the worker
-  /// died: the client's ports still need closing, and the close listeners —
-  /// which the death already fired — do not fire again. Concurrent callers
-  /// share one teardown.
+  /// Shuts the client down; core has closed the sessions first. Also after
+  /// the worker died: the client's ports still need closing. Every step runs
+  /// even when an earlier one threw; the first failure is thrown, a later one
+  /// printed.
   @override
-  Future<void> close() {
-    final teardownDone = _closeFuture;
-    if (teardownDone != null) return teardownDone;
-    final settled = Completer<void>();
-    _closeFuture = settled.future;
-    // `whenComplete` hands the first caller the teardown's own outcome — a
-    // throwing `onClose` or listener included — while every later caller
-    // gets `settled`, which only ever completes normally once it is done.
-    return _close().whenComplete(settled.complete);
-  }
-
-  Future<void> _close() async {
-    _isClosed = true;
+  Future<void> closeModel() async {
     // Every step runs even when an earlier one threw: a throwing shutdown — a
-    // custom GenAiClient's — must still reach the listeners core evicts on.
-    // The first failure goes to the caller; a later one is printed, because
-    // a `finally` that throws would replace the first and lose it.
+    // custom GenAiClient's — must still run [onClose]. The first failure goes
+    // to the caller; a later one is printed, because a `finally` that throws
+    // would replace the first and lose it.
     Object? firstError;
     StackTrace? firstStack;
     void fail(String step, Object error, StackTrace stack) {
@@ -474,17 +450,12 @@ class OnnxInferenceModel extends InferenceModel with CloseNotifier {
     }
 
     try {
-      // Stops the legacy (`createSession`) session's turn; opened sessions
-      // stop their own in OnnxSession.close(), below. Idempotent/cheap on the
-      // client and worker either way.
+      // Stops a legacy (`createSession`) turn still running; the sessions
+      // stopped their own in their close. Idempotent/cheap on the client and
+      // worker either way.
       await client.stopGeneration();
-      await _session?.close();
-      // Together, and copied because close() removes a session from the set:
-      // each close waits for its reset while the worker may be busy, and one
-      // after the other that would add up.
-      await Future.wait([for (final s in _openSessions.toList()) s.close()]);
     } catch (e, st) {
-      fail('closing the session', e, st);
+      fail('stopping the generation', e, st);
     }
     try {
       await client.shutdown();
@@ -492,47 +463,31 @@ class OnnxInferenceModel extends InferenceModel with CloseNotifier {
       fail('shutting the client down', e, st);
     }
     try {
-      _notifyClosed();
+      onClose();
     } catch (e, st) {
-      fail('a close listener', e, st);
+      fail('onClose', e, st);
     }
     final error = firstError;
     if (error != null) Error.throwWithStackTrace(error, firstStack!);
   }
 
-  void _notifyClosed() {
-    if (_closeNotified) return;
-    _closeNotified = true;
-    try {
-      onClose();
-    } finally {
-      // Even when `onClose` throws: core drops its cached instance on a close
-      // listener, and one it never hears about is handed to every later
-      // caller.
-      fireCloseListeners();
-    }
-  }
-
   void _onWorkerDied(String reason) {
     _deathReason = reason;
-    _isClosed = true;
-    // The sessions are unusable now; closing them takes them out of
-    // `sessions` and runs their own cleanup (the dead client ignores it).
-    for (final s in _openSessions.toList()) {
-      // A close that fails on a dead worker has nobody to tell.
-      unawaited(s.close().then<void>((_) {}, onError: (Object _) {}));
-    }
-    try {
-      _notifyClosed();
-    } catch (e, st) {
-      // Nobody awaits this path, so a throwing listener would otherwise be an
-      // unhandled error with no context; `print`, because edgeAiLog is silent
-      // in release.
-      // ignore: avoid_print
-      print(
-        '[flutter_edge_ai_onnx] WARNING: a close listener threw while an ONNX '
-        'model whose worker had died was being closed: $e\n$st',
-      );
-    }
+    // The model closes as [close] closes it: its sessions (their own cleanup,
+    // which the dead client ignores), the client's ports, the listeners core
+    // evicts its cached model on. Nobody awaits this path, so a failure is
+    // printed: edgeAiLog is silent in release.
+    unawaited(
+      close().then<void>(
+        (_) {},
+        onError: (Object e, StackTrace st) {
+          // ignore: avoid_print
+          print(
+            '[flutter_edge_ai_onnx] WARNING: closing an ONNX model whose '
+            'worker had died failed: $e\n$st',
+          );
+        },
+      ),
+    );
   }
 }

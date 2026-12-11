@@ -102,16 +102,17 @@ void main() {
       expect(web.contextWindowStart(session, coreStart: 0), isNull);
     });
 
-    test('a failed close keeps overflow monitoring alive', () async {
+    test('a failed close still ends the session: it leaves the model\'s '
+        'sessions, and the model\'s close releases the OS model', () async {
       final model = await newModel();
       final session = await model.openSession();
       host.closeSessionError = StateError('close failed');
       await expectLater(session.close(), throwsStateError);
       host.closeSessionError = null;
-      await overflow(host.sessions.single.id);
-      expect(web.contextWindowStart(session, coreStart: 0), isNull);
-      // A failed close is final; the model's close releases the session.
+      expect(session.isClosed, isTrue);
+      expect(model.sessions, isEmpty);
       await model.close();
+      expect(host.calls, contains('closeModel'));
     });
 
     test('clearHistory replaces an overflowed session', () async {

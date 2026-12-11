@@ -142,11 +142,15 @@ base class BuiltInAiSession extends InferenceModelSession {
   @override
   @protected
   Future<void> closeSession() async {
-    // Only once the native session is gone: a failed close leaves it open and
-    // owned by the model, which closes the OS model under it.
-    await _session.close();
-    await _overflowSubscription.cancel();
-    _onClose();
+    // Even when the native close fails: the session is closed for core and
+    // its model, so the next createSession opens a fresh one; what the OS
+    // kept goes with the OS model at the model's close.
+    try {
+      await _session.close();
+    } finally {
+      await _overflowSubscription.cancel();
+      _onClose();
+    }
   }
 }
 

@@ -63,22 +63,33 @@ void main() {
     return await model.openSession() as BuiltInAiSession;
   }
 
-  test('a failed close leaves the session with the model, whose close '
-      'releases it', () async {
-    final model =
-        await const BuiltInAiEngine().createModel(builtInSpec(), builtInConfig)
-            as BuiltInAiModel;
-    final session = await model.createSession();
-    host.closeSessionError = StateError('teardown failed');
+  test(
+    'a failed close does not keep the next createSession from opening '
+    'a fresh session, and the model\'s close still releases the OS model',
+    () async {
+      final model =
+          await const BuiltInAiEngine().createModel(
+                builtInSpec(),
+                builtInConfig,
+              )
+              as BuiltInAiModel;
+      final session = await model.createSession();
+      host.closeSessionError = StateError('teardown failed');
 
-    await expectLater(session.close(), throwsStateError);
-    expect(model.session, same(session));
+      await expectLater(session.close(), throwsStateError);
+      expect(session.isClosed, isTrue);
+      expect(model.session, isNull);
 
-    host.closeSessionError = null;
-    await model.close();
-    expect(model.session, isNull);
-    expect(host.calls, contains('closeModel'));
-  });
+      host.closeSessionError = null;
+      final next = await model.createSession();
+      expect(next, isNot(same(session)));
+      expect(model.session, same(next));
+
+      await model.close();
+      expect(model.session, isNull);
+      expect(host.calls, contains('closeModel'));
+    },
+  );
 
   test('getResponse returns the host string', () async {
     host.response = 'Hello from Nano';

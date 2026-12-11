@@ -313,8 +313,11 @@ base class BuiltInAiModel extends InferenceModel {
       );
       // The singleton lane: a new session replaces the previous one, whose
       // native context must be released first.
+      // One already closed (its close may have failed) is dropped, not
+      // closed again: its failure was its own close's to report.
       final previous = _session;
-      if (previous != null) await previous.close();
+      _session = null;
+      if (previous != null && !previous.isClosed) await previous.close();
 
       final created = await _newSession(
         temperature: temperature,

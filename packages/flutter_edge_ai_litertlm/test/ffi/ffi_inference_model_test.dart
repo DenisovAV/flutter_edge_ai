@@ -149,7 +149,7 @@ void main() {
   test('a native shutdown that times out is tried again by the same close, '
       'said in release builds; the listeners run once it has freed the '
       'engine, and a second close joins it', () async {
-    final client = _FailingShutdownClient();
+    final client = _FailingShutdownClient(failures: 35);
     var legacyCloses = 0;
     var listenerCloses = 0;
     final model = ffiModelForClient(
@@ -173,25 +173,30 @@ void main() {
       ),
     );
 
-    expect(client.attempts, 2);
-    expect(printed, contains(contains('Trying again (attempt 2 of')));
+    expect(client.attempts, 36, reason: 'no cap: tried until freed');
+    expect(printed, contains(contains('Trying again (attempt 36).')));
     expect(legacyCloses, 1);
     expect(listenerCloses, 1);
     await model.close();
     expect(
       client.attempts,
-      2,
+      36,
       reason: 'a later close joins, it does not retry',
     );
   });
 }
 
 final class _FailingShutdownClient extends LiteRtLmFfiClient {
+  _FailingShutdownClient({required this.failures});
+
+  final int failures;
   int attempts = 0;
 
   @override
   Future<void> shutdown() async {
     attempts++;
-    if (attempts == 1) throw TimeoutException('native turn did not end');
+    if (attempts <= failures) {
+      throw TimeoutException('native turn did not end');
+    }
   }
 }

@@ -174,4 +174,57 @@ void main() {
     expect(deleted, 1);
     expect(model.sessions, isEmpty);
   });
+  test('a model close while a session generates and another openSession '
+      'waits behind that turn closes the generating one first, so the '
+      'close ends', () async {
+    final cancelled = Completer<void>();
+    final done = JSObject()..['done'] = true.toJS;
+    // Its stream ends only once the runtime is asked to stop: the turn holds
+    // the page lock until then.
+    JSObject generating() => _conversation()
+      ..['sendMessageStreaming'] =
+          ((JSAny? message) => JSObject()
+                ..['next'] =
+                    (() => cancelled.future.then((_) => done).toJS).toJS)
+              .toJS
+      ..['cancel'] = (() {
+        if (!cancelled.isCompleted) cancelled.complete();
+      }).toJS;
+    var created = 0;
+    final engine = _runtimeEngine(
+      (options) => Future<JSObject>.value(
+        created++ == 0 ? generating() : _conversation(),
+      ).toJS,
+    );
+    globalContext['litertLmReady'] = Future<void>.value().toJS;
+    // The module's Backend enum, as @litert-lm/core 0.20.0 numbers it.
+    globalContext['litertLm'] = JSObject()
+      ..['Engine'] = _engineConstructor(engine)
+      ..['Backend'] = {'GPU_ARTISAN': 1, 'CPU': 2, 'GPU': 3}.jsify();
+
+    final model = LiteRtLmWebInferenceModel(
+      createEngine: () => createLiteRtLmWebEngine(_Resolver(), maxTokens: 1024),
+      maxTokens: 1024,
+      modelType: ModelType.gemmaIt,
+      onClose: () {},
+    );
+    final first = await model.openSession();
+    await first.addQueryChunk(const Message(text: 'Hello', isUser: true));
+    final turn = first.getResponseAsync().listen((_) {}, onError: (_) {});
+    await pumpEventQueue();
+    final second = model.openSession().then<Object?>(
+      (s) => s,
+      onError: (Object e) => e,
+    );
+    await pumpEventQueue();
+
+    await model.close().timeout(
+      const Duration(seconds: 5),
+      onTimeout: () => fail('the close waited for the open behind the turn'),
+    );
+    expect(cancelled.isCompleted, isTrue);
+    expect(await second, isA<StateError>());
+    expect(model.isClosed, isTrue);
+    await turn.cancel();
+  });
 }

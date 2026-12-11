@@ -490,7 +490,11 @@ base class FfiInferenceModel extends InferenceModel {
       // then left unwrapped: each session owns its own conversation
       // pointer, so closing the old one can't touch the not-yet-created
       // new one. See PR #310 review.
-      await _session?.close();
+      // A session already closed (its close may have failed) is dropped,
+      // not closed again: its failure was its own close's to report.
+      final previous = _session;
+      _session = null;
+      if (previous != null && !previous.isClosed) await previous.close();
 
       final beforeConv = sessionSw.elapsedMilliseconds;
       final lm.Conversation conversation;
@@ -845,7 +849,9 @@ base class FfiInferenceModel extends InferenceModel {
   /// A shutdown that times out (a native turn that has not ended yet) is
   /// tried again, said in release builds each time, until the engine is
   /// freed: the model stays closing meanwhile, so core's caches and leases
-  /// keep its files. It throws only after [liteRtLmShutdownAttempts].
+  /// keep its files, and no second engine is loaded beside this one. A
+  /// native turn that never ends keeps the model closing; the app's close
+  /// then fails with core's [TimeoutException] while this goes on.
   @override
   Future<void> closeModel() async {
     _openSessions.clear();
@@ -857,14 +863,12 @@ base class FfiInferenceModel extends InferenceModel {
           await engine.close();
           return;
         } on TimeoutException catch (e) {
-          if (attempt >= liteRtLmShutdownAttempts) rethrow;
           // `print`: release builds are where an engine left resident is
           // debugged.
           // ignore: avoid_print
           print(
             '[flutter_edge_ai_litertlm] WARNING: closing the model: '
-            '${e.message} Trying again (attempt ${attempt + 1} of '
-            '$liteRtLmShutdownAttempts).',
+            '${e.message} Trying again (attempt ${attempt + 1}).',
           );
         }
       }
@@ -872,11 +876,10 @@ base class FfiInferenceModel extends InferenceModel {
       onClose(); // legacy hook (engine passes a no-op)
     }
   }
-}
 
-/// How many times [FfiInferenceModel.closeModel] tries the native shutdown,
-/// each bounded at 10 s by the client, before it gives up.
-const liteRtLmShutdownAttempts = 30;
+  /// Whether this model's close has started, for its option scorer.
+  bool get _closing => isClosing;
+}
 
 /// FFI implementation of InferenceModelSession over one [lm.Conversation].
 /// Buffers query chunks until [getResponse] is called.
@@ -941,7 +944,7 @@ base class FfiInferenceModelSession extends InferenceModelSession
   Object _coreTurnError(Object error) => coreTurnError(error);
 
   void _closeAfterFormatRefusal() {
-    if (_isClosed || _rejectFurtherSends) return;
+    if (isClosing || _rejectFurtherSends) return;
     _rejectFurtherSends = true;
     _queryBuffer.clear();
     _pendingImages.clear();
@@ -953,7 +956,6 @@ base class FfiInferenceModelSession extends InferenceModelSession
   final StringBuffer _queryBuffer = StringBuffer();
   final List<Uint8List> _pendingImages = [];
   Uint8List? _pendingAudio;
-  bool _isClosed = false;
   bool _rejectFurtherSends = false;
 
   /// Whether LiteRT-LM runs this model's tool calling natively (Gemma 4, and
@@ -982,7 +984,7 @@ base class FfiInferenceModelSession extends InferenceModelSession
   String? get lastRawResponse => _lastRawResponse;
 
   void _assertNotClosed() {
-    if (_isClosed || _rejectFurtherSends) {
+    if (isClosing || _rejectFurtherSends) {
       throw StateError('Session is closed');
     }
   }
@@ -1206,7 +1208,7 @@ base class FfiInferenceModelSession extends InferenceModelSession
           }
           // Let go by its consumer while it waited: onCancel finished it.
           if (!out.hasListener) return;
-          if (_isClosed) {
+          if (isClosing) {
             throw LiteRtLmSessionClosedError(
               'The session was closed before this turn was sent.',
             );
@@ -1371,7 +1373,7 @@ base class FfiInferenceModelSession extends InferenceModelSession
     return reportedEngineTurn(
       _response(stop),
       stopped: () => stop.asked,
-      closed: () => _isClosed,
+      closed: () => isClosing,
       isCloseError: (error) => error is LiteRtLmSessionClosedError,
       completed: () => _lastTurnContextFull
           ? TurnEnd.contextLimit
@@ -1385,14 +1387,16 @@ base class FfiInferenceModelSession extends InferenceModelSession
   /// Core calls it once, from [close].
   @override
   Future<void> closeSession() async {
-    _isClosed = true;
     _closedSignal.complete();
     _queryBuffer.clear();
     _pendingImages.clear();
     _pendingAudio = null;
     _pendingToolResponses.clear();
-    await conversation.close();
-    onClose();
+    try {
+      await conversation.close();
+    } finally {
+      onClose();
+    }
   }
 }
 
@@ -1425,7 +1429,7 @@ final class _LiteRtLmOptionScorer extends OptionScorer {
   /// it again for itself (see `_scoringCheckFor`).
   lm.Engine get _engine {
     if (_closed) throw ScoringStoppedError('The option scorer is closed.');
-    if (_model.isClosed) throw ScoringStoppedError('The model is closed.');
+    if (_model._closing) throw ScoringStoppedError('The model is closed.');
     return _model.engine;
   }
 

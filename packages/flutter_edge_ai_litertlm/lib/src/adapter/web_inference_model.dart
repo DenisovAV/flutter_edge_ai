@@ -346,7 +346,11 @@ base class LiteRtLmWebInferenceModel extends InferenceModel {
     try {
       // The previous singleton session is closed before the next one is
       // built: its conversation goes, and the new one starts empty.
-      await _session?.close();
+      // A session already closed (its close may have failed) is dropped,
+      // not closed again: its failure was its own close's to report.
+      final previous = _session;
+      _session = null;
+      if (previous != null && !previous.isClosed) await previous.close();
       // The model may have closed meanwhile, and its teardown nulls the
       // engine: refuse as the other paths do, before touching it.
       if (isClosing) {
@@ -651,7 +655,6 @@ base class LiteRtLmWebSession extends InferenceModelSession
   bool _stopAsked = false;
 
   final StringBuffer _queryBuffer = StringBuffer();
-  bool _isClosed = false;
   bool _isCancelled = false;
 
   /// Whether LiteRT-LM runs this model's tool calling natively (Gemma 4, and
@@ -677,7 +680,7 @@ base class LiteRtLmWebSession extends InferenceModelSession
   String? get lastRawResponse => _lastRawResponse;
 
   void _assertNotClosed() {
-    if (_isClosed) throw StateError('Session is closed');
+    if (isClosing) throw StateError('Session is closed');
   }
 
   /// Whether [message] goes to the runtime as a tool result: a tool
@@ -933,7 +936,7 @@ base class LiteRtLmWebSession extends InferenceModelSession
     return reportedEngineTurn(
       getResponseAsync(),
       stopped: () => _stopAsked,
-      closed: () => _isClosed,
+      closed: () => isClosing,
       isCloseError: (error) => error is LiteRtLmSessionClosedError,
       // As natively: a turn the runtime refused for a full context window
       // ends at the context limit.
@@ -966,7 +969,6 @@ base class LiteRtLmWebSession extends InferenceModelSession
   /// Core calls it once, from [close].
   @override
   Future<void> closeSession() async {
-    _isClosed = true;
     _isCancelled = true;
     try {
       // Waits for the runtime to have ended the turn and freed the

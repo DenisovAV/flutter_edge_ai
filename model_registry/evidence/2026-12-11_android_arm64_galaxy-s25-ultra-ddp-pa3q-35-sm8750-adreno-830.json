@@ -1,0 +1,28 @@
+{
+  "schema_version": 2,
+  "date": "2026-12-11",
+  "host": "android_arm64",
+  "device": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830)",
+  "commit": "d4882a37351aaba034428637ca74cf9e5b8902d4",
+  "packages": {
+    "flutter_edge_ai": "2.8.0",
+    "flutter_edge_ai_litertlm": "1.23.1",
+    "flutter_edge_ai_speech": "0.7.3",
+    "litertlm_dart": "0.20.2+1"
+  },
+  "native": "2c6135d8c54244ef760d7d30e46d5176baf348343a2896a99af70d2f51bfbf83",
+  "log_sha256": "c8629f81f78f5f0d97fbe23b967b2c2217aa25803a34116764eb60e10aef85c4",
+  "log_url": null,
+  "cells": {
+    "gemma-4-e2b-it/generic": {
+      "cpu": [
+        "audio",
+        "text",
+        "vision"
+      ],
+      "gpu": [
+        "text"
+      ]
+    }
+  }
+}

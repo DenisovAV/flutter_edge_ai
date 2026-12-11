@@ -4731,13 +4731,13 @@
       "android_arm64": {
        "gpu": {
         "status": "verified",
-        "source": "evidence/2026-12-10_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
-        "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-12-10, litertlm_dart 0.20.2"
+        "source": "evidence/2026-12-11_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
+        "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-12-11, litertlm_dart 0.20.2+1, native-v0.20.2-a"
        },
        "cpu": {
         "status": "verified",
-        "source": "evidence/2026-12-10_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
-        "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-12-10, litertlm_dart 0.20.2"
+        "source": "evidence/2026-12-11_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
+        "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-12-11, litertlm_dart 0.20.2+1, native-v0.20.2-a"
        }
       },
       "ios_arm64": {

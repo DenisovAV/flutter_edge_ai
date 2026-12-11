@@ -483,8 +483,9 @@ void main() {
       final loraCopy = await fs.getWriteTargetPath('adapter.bin');
       expect(loraName, isNot('adapter.bin'), reason: 'a namespaced record');
       // An app update that ships another adapter under the same name.
-      File('${apk.path}/adapter.bin')
-          .writeAsBytesSync(Uint8List(_modelBytes.length)..[0] = 7);
+      File(
+        '${apk.path}/adapter.bin',
+      ).writeAsBytesSync(Uint8List(_modelBytes.length)..[0] = 7);
 
       final restarted = await restart();
 
@@ -896,8 +897,9 @@ void main() {
       final copy = await downloaded('m.task');
       await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
 
-      final uninstall = FlutterEdgeAi.uninstallModel('m.task')
-          .then<Object?>((_) => null, onError: (Object e) => e);
+      final uninstall = FlutterEdgeAi.uninstallModel(
+        'm.task',
+      ).then<Object?>((_) => null, onError: (Object e) => e);
       await closing.future;
       // Meanwhile: the name installed again from another source, and made
       // active.
@@ -1056,9 +1058,9 @@ void main() {
             'hasLoraWeights': false,
           }),
         );
-        final index = (jsonDecode(
-          prefs.getString('model_index') ?? '[]',
-        ) as List).cast<String>();
+        final index =
+            (jsonDecode(prefs.getString('model_index') ?? '[]') as List)
+                .cast<String>();
         await prefs.setString(
           'model_index',
           jsonEncode([...index, 'future.task']),
@@ -1151,8 +1153,9 @@ void main() {
         for (final stored in await ManifestStore(
           SharedPreferencesInstallStateStore(),
         ).readAll())
-          if (stored case OwnManifest(:final manifest)
-              when manifest.files.isEmpty)
+          if (stored case OwnManifest(
+            :final manifest,
+          ) when manifest.files.isEmpty)
             manifest,
       ];
 
@@ -1524,9 +1527,9 @@ void main() {
         await useMobile();
         await installBuiltIn('nano', activate: false);
 
-        Future<String> uninstall() =>
-            FlutterEdgeAi.uninstallModel('nano')
-                .then((_) => 'ok', onError: (Object e) => '$e');
+        Future<String> uninstall() => FlutterEdgeAi.uninstallModel(
+          'nano',
+        ).then((_) => 'ok', onError: (Object e) => '$e');
         final results = await Future.wait([uninstall(), uninstall()]);
 
         expect(results.where((r) => r == 'ok'), hasLength(1));
@@ -1547,8 +1550,9 @@ void main() {
               // While the first uninstall closes the model, a second starts
               // and passes its check (the installation is still there).
               onClose: () async {
-                second ??= FlutterEdgeAi.uninstallModel('nano')
-                    .then((_) => 'ok', onError: (Object e) => '$e');
+                second ??= FlutterEdgeAi.uninstallModel(
+                  'nano',
+                ).then((_) => 'ok', onError: (Object e) => '$e');
                 await Future<void>.delayed(const Duration(milliseconds: 50));
               },
             ),
@@ -1572,8 +1576,9 @@ void main() {
         );
         final install = installBuiltIn('nano', activate: false);
         await Future<void>.delayed(const Duration(milliseconds: 20));
-        final uninstall = FlutterEdgeAi.uninstallModel('nano')
-            .then((_) => 'ok', onError: (Object e) => '$e');
+        final uninstall = FlutterEdgeAi.uninstallModel(
+          'nano',
+        ).then((_) => 'ok', onError: (Object e) => '$e');
         await Future<void>.delayed(const Duration(milliseconds: 20));
 
         held.complete();

@@ -998,9 +998,9 @@ void main() {
       test('restore by installation: an active inference model restored '
           'after a restart reads its own file, so uninstalling an embedder of '
           'the same URL installed later leaves it loadable', () async {
-        await FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
-            .fromNetwork('https://example.com/b89/same.tflite')
-            .install();
+        await FlutterEdgeAi.installModel(
+          modelType: ModelType.gemmaIt,
+        ).fromNetwork('https://example.com/b89/same.tflite').install();
         await installSameUrlEmbedder();
 
         await restart();
@@ -1554,9 +1554,9 @@ void main() {
         'restore by installation: an active model whose installation is '
         'gone is not restored from another model\'s file of its name',
         () async {
-          await FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
-              .fromNetwork('https://example.com/b89/same.tflite')
-              .install();
+          await FlutterEdgeAi.installModel(
+            modelType: ModelType.gemmaIt,
+          ).fromNetwork('https://example.com/b89/same.tflite').install();
           final llmFile = await installedPath('same.tflite');
           await installSameUrlEmbedder();
           await FlutterEdgeAi.clearActiveEmbeddingIdentity();
@@ -4181,13 +4181,15 @@ void main() {
         )).singleWhere((i) => i.isActive).installationId;
         final bId = await installSecond(_Role.embedder, activate: false);
 
-        final activation = FlutterEdgeAi.activateEmbedder(bId)
-            .then((_) {}, onError: (_) {});
+        final activation = FlutterEdgeAi.activateEmbedder(
+          bId,
+        ).then((_) {}, onError: (_) {});
         for (var i = 0; i < turn; i++) {
           await Future<void>.delayed(Duration.zero);
         }
-        await FlutterEdgeAi.uninstallEmbedder(bId)
-            .then((_) {}, onError: (_) {});
+        await FlutterEdgeAi.uninstallEmbedder(
+          bId,
+        ).then((_) {}, onError: (_) {});
         await activation;
 
         expect(
@@ -4702,9 +4704,9 @@ void main() {
       expect(FlutterEdgeAi.activeModelSpec?.name, installation.modelId);
 
       expect(
-        () =>
-            FlutterEdgeAi.installModel(fileType: ModelFileType.binary)
-                .fromCatalog(variant),
+        () => FlutterEdgeAi.installModel(
+          fileType: ModelFileType.binary,
+        ).fromCatalog(variant),
         throwsArgumentError,
       );
       await expectLater(

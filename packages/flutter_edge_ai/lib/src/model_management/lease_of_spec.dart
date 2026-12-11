@@ -12,12 +12,14 @@ import 'package:flutter_edge_ai/src/model_management/model_leases.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/model_management/utils/read_location.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart' show warnInRelease;
+import 'package:meta/meta.dart' show visibleForTesting;
 
 /// A lease of installed [spec]'s files for [holder] (design 6.3), taken in
 /// a lifecycle lane step, so an uninstall is ordered with it: one before it
 /// leaves nothing to lease ([StateError]), one after it is refused. The
 /// files are named by their `prefsKey`. [installationId] is the one the
-/// caller asked for, when it named one.
+/// caller asked for, when it named one: [StateError] when [spec]'s files
+/// are another installation's by then.
 Future<ModelLease> acquireLeaseOf(
   ModelSpec spec, {
   required String holder,
@@ -35,11 +37,20 @@ Future<ModelLease> acquireLeaseOf(
         ));
   }
   final v2 = await ServiceRegistry.instance.v2Storage?.installationOf(spec);
+  final now = v2 ?? await currentInstallationId(spec);
+  // In this lane step: an install that replaced the asked installation
+  // after the caller looked it up leaves other bytes under [spec].
+  if (installationId != null && now != installationId) {
+    throw StateError(
+      '${spec.name} (installation $installationId) was uninstalled or '
+      'installed again while it was being opened, so nothing was opened.',
+    );
+  }
   // The web's blob: URLs it makes are revoked at its release.
   final urls = locationUrls();
   return ModelLeases.acquire(
     InstallationFiles(
-      installationId: installationId ?? v2 ?? await currentInstallationId(spec),
+      installationId: now,
       paths: paths,
       read: readLocation,
       url: urls?.resolve,
@@ -60,7 +71,8 @@ Future<ModelLease> acquireLeaseOf(
 /// released once that close has ended, and the listener's error thrown
 /// after at most [ModelCloseGate.defaultLimit]; an error of that close is
 /// said in release builds, never thrown in its place. A model already
-/// closed when the listener is added ([isClosed]) releases at once.
+/// closing when it is returned ([isClosed]) releases once that close has
+/// ended.
 Future<M> buildUnderLease<M extends Object>(
   ModelSpec spec, {
   required String holder,
@@ -94,7 +106,9 @@ Future<M> buildUnderLease<M extends Object>(
     );
     unawaited(closing.whenComplete(lease.release));
     try {
-      await closing.timeout(ModelCloseGate.defaultLimit);
+      await closing.timeout(
+        debugLeaseCloseLimit ?? ModelCloseGate.defaultLimit,
+      );
     } on TimeoutException {
       warnInRelease(
         '${spec.name} has not finished closing after a failed open; its '
@@ -103,6 +117,18 @@ Future<M> buildUnderLease<M extends Object>(
     }
     rethrow;
   }
-  if (isClosed(model)) lease.release();
+  // Closing already (the engine began its close during the build): held
+  // until that close has ended, which the listener may never hear.
+  if (isClosed(model)) {
+    unawaited(
+      Future<void>.sync(
+        () => close(model),
+      ).then((_) {}, onError: (Object _) {}).whenComplete(lease.release),
+    );
+  }
   return model;
 }
+
+/// A shorter limit for [buildUnderLease]'s wait on a close, for tests.
+@visibleForTesting
+Duration? debugLeaseCloseLimit;

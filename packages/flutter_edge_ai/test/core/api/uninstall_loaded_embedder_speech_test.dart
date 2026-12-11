@@ -27,6 +27,8 @@ import 'package:path_provider_platform_interface/path_provider_platform_interfac
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter_edge_ai/src/decision_model/decision_model_registry.dart';
+import 'package:flutter_edge_ai/src/model_management/lease_of_spec.dart'
+    show acquireLeaseOf;
 import 'package:flutter_edge_ai/src/model_management/model_leases.dart'
     show ModelLeases;
 import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_install_state_store.dart';
@@ -2552,6 +2554,94 @@ void main() {
         expect(provider.built, isEmpty);
         await FlutterEdgeAi.uninstallDecisionModel(installation.installationId);
       });
+
+      test('getActiveDecisionModel builds with a provider whose models cannot '
+          'be open side by side', () async {
+        final provider = _SingleModelDecisionProvider();
+        DecisionModelRegistry.instance.registerAll([provider]);
+        await FlutterEdgeAi.installDecisionModel().fromNetwork(url).install();
+
+        await FlutterEdgeAi.getActiveDecisionModel();
+
+        expect(provider.built, hasLength(1));
+      });
+
+      test('a lease asked for an installation that its files no longer are '
+          'is refused: a replacement between lookup and lease', () async {
+        DecisionModelRegistry.instance.registerAll([_FakeDecisionProvider()]);
+        final installation = await FlutterEdgeAi.installDecisionModel()
+            .fromNetwork(url)
+            .install();
+
+        await expectLater(
+          acquireLeaseOf(
+            installation.spec,
+            holder: 'FlutterEdgeAi.openDecisionModel',
+            installationId: '${installation.installationId}x',
+          ),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains('installed again while it was being opened'),
+            ),
+          ),
+        );
+        final lease = await acquireLeaseOf(
+          installation.spec,
+          holder: 'FlutterEdgeAi.openDecisionModel',
+          installationId: installation.installationId,
+        );
+        lease.release();
+      });
+
+      test(
+        'openDecisionModel refuses an installation that is not installed',
+        () async {
+          DecisionModelRegistry.instance.registerAll([_FakeDecisionProvider()]);
+          final installation = await FlutterEdgeAi.installDecisionModel()
+              .fromNetwork(url)
+              .install();
+          final store = SharedPreferencesInstallStateStore();
+          final key = 'inst_${installation.installationId}';
+          await store.put(
+            key,
+            (await store.read(
+              key,
+            ))!.replaceFirst('"state":"installed"', '"state":"damaged"'),
+          );
+
+          await expectLater(
+            FlutterEdgeAi.openDecisionModel(installation.installationId),
+            throwsA(
+              isA<StateError>().having(
+                (e) => e.message,
+                'message',
+                contains('is damaged, so it is not opened'),
+              ),
+            ),
+          );
+        },
+      );
+
+      test(
+        'openDecisionModel refuses an installation whose file is gone',
+        () async {
+          final provider = _FakeDecisionProvider();
+          DecisionModelRegistry.instance.registerAll([provider]);
+          final installation = await FlutterEdgeAi.installDecisionModel()
+              .fromNetwork(url)
+              .install();
+          await FlutterEdgeAi.getActiveDecisionModel();
+          File(provider.built.single.files.path('laya_s256.task')).deleteSync();
+
+          await expectLater(
+            FlutterEdgeAi.openDecisionModel(installation.installationId),
+            throwsA(isA<StateError>()),
+          );
+          expect(provider.built, hasLength(1));
+        },
+      );
 
       test(
         'openDecisionModel hands the provider the backend asked for',

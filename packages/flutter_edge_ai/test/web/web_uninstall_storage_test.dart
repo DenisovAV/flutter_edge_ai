@@ -37,6 +37,8 @@ import 'package:flutter_edge_ai/src/infrastructure/url_utils.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_file_system_service.dart';
 import 'package:flutter_edge_ai/src/model_management/active_identity_store.dart';
 import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
+import 'package:flutter_edge_ai/src/model_management/model_leases.dart'
+    show ModelLeases;
 import 'package:flutter_edge_ai/src/model_management/decision_slot.dart'
     show DecisionSlot;
 import 'package:flutter_edge_ai/src/model_management/managers/web_model_manager.dart'
@@ -538,6 +540,7 @@ void main() {
       final provider = _WebDecisionProvider();
       DecisionModelRegistry.instance.registerAll([provider]);
       addTearDown(DecisionModelRegistry.instance.reset);
+      addTearDown(ModelLeases.reset);
       final url = _url([4, 5, 6], extension: 'task');
       final installation = await FlutterEdgeAi.installDecisionModel()
           .fromNetwork(url)
@@ -618,6 +621,7 @@ void main() {
       await start(WebStorageMode.cacheApi);
       DecisionModelRegistry.instance.registerAll([_WebDecisionProvider()]);
       addTearDown(DecisionModelRegistry.instance.reset);
+      addTearDown(ModelLeases.reset);
       final url = _url([4, 5, 6], extension: 'task');
       await FlutterEdgeAi.installDecisionModel().fromNetwork(url).install();
       addTearDown(FlutterEdgeAi.uninstallDecisionModel);

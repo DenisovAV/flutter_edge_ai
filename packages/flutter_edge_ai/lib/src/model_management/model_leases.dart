@@ -171,7 +171,11 @@ abstract final class ModelLeases {
   /// What frees [holders]: closing a model `openModel` or
   /// `openDecisionModel` opened, releasing an app's own lease.
   static String _wayOut(Set<String> holders) {
-    final opened = holders.where((h) => h.startsWith('FlutterEdgeAi.open'));
+    final opened = holders.where(
+      (h) =>
+          h == 'FlutterEdgeAi.openModel' ||
+          h == 'FlutterEdgeAi.openDecisionModel',
+    );
     final own = holders.length > opened.length;
     return [
       if (opened.isNotEmpty)

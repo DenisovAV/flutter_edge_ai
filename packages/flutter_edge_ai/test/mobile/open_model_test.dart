@@ -8,6 +8,8 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter_edge_ai/src/model_management/lease_of_spec.dart'
+    show debugLeaseCloseLimit;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -318,6 +320,53 @@ void main() {
       },
     );
 
+    test('$label: a model still closing when it is returned holds its files '
+        'until that close has ended', () async {
+      final gate = Completer<void>();
+      final engine = _MultiEngine()..closingAtReturn = gate;
+      final spec = await useShell(engine);
+
+      await FlutterEdgeAi.openModel(spec, maxTokens: 1024);
+
+      await expectLater(
+        FlutterEdgeAi.uninstallModel('model.bin'),
+        throwsA(isA<StateError>()),
+      );
+      gate.complete();
+      await engine.built.single.close();
+      await FlutterEdgeAi.uninstallModel('model.bin');
+    });
+
+    test('$label: a close that does not end in time: the listener\'s error is '
+        'thrown, the files stay leased until the close ends', () async {
+      debugLeaseCloseLimit = const Duration(milliseconds: 50);
+      addTearDown(() => debugLeaseCloseLimit = null);
+      final gate = Completer<void>();
+      final engine = _MultiEngine()
+        ..refuseListener = true
+        ..closeGate = gate;
+      final spec = await useShell(engine);
+
+      await expectLater(
+        FlutterEdgeAi.openModel(spec, maxTokens: 1024),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            'no listener taken',
+          ),
+        ),
+      );
+      await expectLater(
+        FlutterEdgeAi.uninstallModel('model.bin'),
+        throwsA(isA<StateError>()),
+      );
+      gate.complete();
+      await engine.built.single.close();
+      await Future<void>.delayed(Duration.zero);
+      await FlutterEdgeAi.uninstallModel('model.bin');
+    });
+
     test('$label: openModel of a catalog install runs on its catalog\'s '
         'engine though another claims it first', () async {
       final other = _CatalogMultiEngine('other_catalog');
@@ -603,6 +652,13 @@ class _MultiEngine implements InferenceEngineProvider, MultiModelEngine {
   /// The models built are closed before they are returned.
   var closeBeforeReturn = false;
 
+  /// The models built have begun a close, held by this gate, when they are
+  /// returned.
+  Completer<void>? closingAtReturn;
+
+  /// The models built hold their close on this gate.
+  Completer<void>? closeGate;
+
   @override
   String get name => 'Multi';
 
@@ -624,9 +680,11 @@ class _MultiEngine implements InferenceEngineProvider, MultiModelEngine {
     }
     final model = _FakeInferenceModel(config)
       ..refuseListener = refuseListener
-      ..failClose = failClose;
+      ..failClose = failClose
+      ..closeGate = closingAtReturn ?? closeGate;
     built.add(model);
     if (closeBeforeReturn) await model.close();
+    if (closingAtReturn != null) unawaited(model.close());
     return model;
   }
 }

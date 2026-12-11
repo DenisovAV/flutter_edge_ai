@@ -2817,6 +2817,16 @@ class FlutterEdgeAi {
     ModelManagementType.custom => Future<void>.value(),
   };
 
+  /// Throws [StateError] naming the holders while a lease holds [spec]'s
+  /// installation or a file of it: asked before anything of it closes.
+  static Future<void> _refuseLeasedModel(ModelSpec spec) async =>
+      ModelLeases.refuse(
+        installationId: await ServiceRegistry.instance.v2Storage
+            ?.installationOf(spec),
+        records: [for (final f in spec.files) f.filename],
+        what: 'Uninstalling ${spec.name}',
+      );
+
   /// Runs [remove], the deleting step of `uninstallEmbedder`, `uninstallStt`
   /// or `uninstallTts` for [spec], as one step of [lane], when its role's
   /// active model ([active]) still reads exactly [spec]'s files. The name is
@@ -2835,14 +2845,6 @@ class FlutterEdgeAi {
   /// Throws [StateError] while a lease holds [spec]'s installation or any
   /// of its files by name (a model opened with `openModel` or
   /// `openDecisionModel`, a custom model's lease).
-  static Future<void> _refuseLeasedModel(ModelSpec spec) async =>
-      ModelLeases.refuse(
-        installationId: await ServiceRegistry.instance.v2Storage
-            ?.installationOf(spec),
-        records: [for (final f in spec.files) f.filename],
-        what: 'Uninstalling ${spec.name}',
-      );
-
   static Future<void> _removeIfStillActive(
     ModelSpec spec, {
     required Map<String, ModelSource> sources,

@@ -633,8 +633,8 @@ void main() {
       });
 
       test('a failed close leaves the turn running', () async {
+        // The model's close (torn down by macModel) releases the session.
         final (_, session) = await running();
-        addTearDown(session.close);
         final reply = session.getResponse();
         await untilSent();
         pending.closeSessionError = StateError('teardown failed');

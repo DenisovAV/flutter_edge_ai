@@ -9,7 +9,6 @@ import 'package:flutter_edge_ai/engine.dart'
     show
         ChatRequest,
         ChatTurnHooks,
-        CloseNotifier,
         InferenceChat,
         InferenceModel,
         InferenceModelSession,
@@ -28,7 +27,7 @@ import 'package:flutter_edge_ai/engine.dart'
         edgeAiLog;
 import 'package:flutter_local_ai/flutter_local_ai.dart'
     show LocalAi, LocalAiModel;
-import 'package:meta/meta.dart' show experimental;
+import 'package:meta/meta.dart' show experimental, protected;
 
 import 'builtin_ai_session.dart';
 import 'structured_output.dart';
@@ -123,9 +122,8 @@ void _checkSampling({
 /// holding a checkpoint. It supports both flutter_edge_ai session lanes:
 /// [createSession] keeps the singleton [session] field (replacing and closing
 /// any previous one), while [openSession] returns detached sessions for
-/// concurrent conversations. Mixes [CloseNotifier] so core can reset its
-/// singleton bookkeeping on close.
-class BuiltInAiModel extends InferenceModel with CloseNotifier {
+/// concurrent conversations.
+base class BuiltInAiModel extends InferenceModel {
   BuiltInAiModel({
     required this._model,
     required this.modelType,
@@ -184,10 +182,9 @@ class BuiltInAiModel extends InferenceModel with CloseNotifier {
   @experimental
   LocalAiModel get localAiModel => _model;
 
-  bool _isClosed = false;
+  /// Whether core's close has started: no new work from then on.
+  bool get _isClosed => isClosing;
 
-  @override
-  bool get isClosed => _isClosed;
   BuiltInAiSession? _session;
   final List<BuiltInAiSession> _openSessions = [];
 
@@ -479,28 +476,14 @@ class BuiltInAiModel extends InferenceModel with CloseNotifier {
     return chat!;
   }
 
-  /// The teardown in progress, shared by every caller of [close]: a second
-  /// call waits for it instead of returning at once, so core can tell when
-  /// the model is really gone before it builds the next one.
-  Future<void>? _closeFuture;
-
+  /// Releases the OS model. Core has closed this model's sessions first; a
+  /// session whose close failed is still listed and goes with the model.
   @override
-  Future<void> close() {
-    final teardown = _closeFuture;
-    if (teardown != null) return teardown;
-    final settled = Completer<void>();
-    _closeFuture = settled.future;
-    // The first caller gets the teardown's own outcome; every later caller
-    // gets `settled`, which completes normally once the teardown has ended.
-    return _close().whenComplete(settled.complete);
-  }
-
-  Future<void> _close() async {
-    _isClosed = true;
+  @protected
+  Future<void> closeModel() async {
     var structured = const <StructuredBuiltInAiSession>[];
-    // Release the model and reset core's singleton bookkeeping even if its
-    // close throws — otherwise a phantom model lingers in the registry. The
-    // OS model goes first: core builds the next model once the listeners
+    // The structured turns end even if the release throws. The OS model goes
+    // before core's close listeners: core builds the next model once they
     // fire.
     try {
       // A structured turn still running ends as closed, not with whatever
@@ -519,7 +502,6 @@ class BuiltInAiModel extends InferenceModel with CloseNotifier {
       for (final open in structured) {
         open.modelClosed();
       }
-      fireCloseListeners();
     }
   }
 }

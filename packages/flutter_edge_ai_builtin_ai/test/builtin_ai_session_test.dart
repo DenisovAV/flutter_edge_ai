@@ -63,11 +63,11 @@ void main() {
     return await model.openSession() as BuiltInAiSession;
   }
 
-  test('a failed close can be retried', () async {
+  test('a failed close leaves the session with the model, whose close '
+      'releases it', () async {
     final model =
         await const BuiltInAiEngine().createModel(builtInSpec(), builtInConfig)
             as BuiltInAiModel;
-    addTearDown(model.close);
     final session = await model.createSession();
     host.closeSessionError = StateError('teardown failed');
 
@@ -75,8 +75,9 @@ void main() {
     expect(model.session, same(session));
 
     host.closeSessionError = null;
-    await session.close();
+    await model.close();
     expect(model.session, isNull);
+    expect(host.calls, contains('closeModel'));
   });
 
   test('getResponse returns the host string', () async {

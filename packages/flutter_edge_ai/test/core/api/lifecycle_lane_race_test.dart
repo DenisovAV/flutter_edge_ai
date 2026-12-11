@@ -353,52 +353,48 @@ void main() {
     });
   }
 
-  test(
-    'uninstallEmbedder deletes nothing when another model with the same '
-    'file names was installed while it was closing (Codex #941 P1)',
-    () async {
-      await install('b'); // Active: b.tflite + b_tok.json.
-      await FlutterEdgeAi.getActiveEmbedder();
+  test('uninstallEmbedder deletes nothing when another model with the same '
+      'file names was installed while it was closing', () async {
+    await install('b'); // Active: b.tflite + b_tok.json.
+    await FlutterEdgeAi.getActiveEmbedder();
 
-      closeGate.block('close');
-      final uninstall = outcome(FlutterEdgeAi.uninstallEmbedder());
-      await closeGate.entered;
+    closeGate.block('close');
+    final uninstall = outcome(FlutterEdgeAi.uninstallEmbedder());
+    await closeGate.entered;
 
-      // The same file names, from other sources: a replacement, published,
-      // then made active once the removal running in the cache ends.
-      final installing = FlutterEdgeAi.installEmbedder()
-          .modelFromNetwork('https://example.com/other/b.tflite')
-          .tokenizerFromNetwork(
-            'https://example.com/other/b_tok.json',
-            filename: 'b_tok.json',
-          )
-          .install();
-      await _until(() async {
-        final source =
-            (await ServiceRegistry.instance.modelRepository.loadModel(
-              'b.tflite',
-            ))?.source;
-        return source is NetworkSource &&
-            source.url == 'https://example.com/other/b.tflite';
-      });
+    // The same file names, from other sources: a replacement, published,
+    // then made active once the removal running in the cache ends.
+    final installing = FlutterEdgeAi.installEmbedder()
+        .modelFromNetwork('https://example.com/other/b.tflite')
+        .tokenizerFromNetwork(
+          'https://example.com/other/b_tok.json',
+          filename: 'b_tok.json',
+        )
+        .install();
+    await _until(() async {
+      final source = (await ServiceRegistry.instance.modelRepository.loadModel(
+        'b.tflite',
+      ))?.source;
+      return source is NetworkSource &&
+          source.url == 'https://example.com/other/b.tflite';
+    });
 
-      closeGate.open();
-      final error = await uninstall;
-      await installing;
+    closeGate.open();
+    final error = await uninstall;
+    await installing;
 
-      expect(error, isA<StateError>());
-      expect('$error', contains('b was installed again from other sources'));
-      expect(await FlutterEdgeAi.isModelInstalled('b.tflite'), isTrue);
-      expect(await FlutterEdgeAi.isModelInstalled('b_tok.json'), isTrue);
-      expect((await coreFile('b.tflite')).existsSync(), isTrue);
-      final active = FlutterEdgeAi.activeEmbedderSpec!;
-      expect(
-        (active.files.first.source as NetworkSource).url,
-        'https://example.com/other/b.tflite',
-        reason: 'the replacement stays active',
-      );
-    },
-  );
+    expect(error, isA<StateError>());
+    expect('$error', contains('b was installed again from other sources'));
+    expect(await FlutterEdgeAi.isModelInstalled('b.tflite'), isTrue);
+    expect(await FlutterEdgeAi.isModelInstalled('b_tok.json'), isTrue);
+    expect((await coreFile('b.tflite')).existsSync(), isTrue);
+    final active = FlutterEdgeAi.activeEmbedderSpec!;
+    expect(
+      (active.files.first.source as NetworkSource).url,
+      'https://example.com/other/b.tflite',
+      reason: 'the replacement stays active',
+    );
+  });
 
   test('two uninstallEmbedder calls at once both end without an '
       'error', () async {

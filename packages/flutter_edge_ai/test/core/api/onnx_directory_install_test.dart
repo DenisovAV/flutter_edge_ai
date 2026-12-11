@@ -219,8 +219,7 @@ void main() {
     await ServiceRegistry.initialize(downloadService: download);
     const gpuDir = ResolvedHfModel(
       file: 'genai_config.json',
-      url:
-          'https://huggingface.co/org/repo/resolve/main/webgpu/genai_config.json',
+      url: 'https://huggingface.co/org/repo/resolve/main/webgpu/genai_config.json',
       fileType: ModelFileType.onnx,
       family: ModelType.qwen3,
       directoryName: 'org__repo__webgpu',
@@ -228,8 +227,7 @@ void main() {
       files: [
         ResolvedHfFile(
           name: 'genai_config.json',
-          url:
-              'https://huggingface.co/org/repo/resolve/main/webgpu/genai_config.json',
+          url: 'https://huggingface.co/org/repo/resolve/main/webgpu/genai_config.json',
         ),
         ResolvedHfFile(
           name: 'model.onnx',
@@ -237,8 +235,7 @@ void main() {
         ),
         ResolvedHfFile(
           name: 'tokenizer.json',
-          url:
-              'https://huggingface.co/org/repo/resolve/main/webgpu/tokenizer.json',
+          url: 'https://huggingface.co/org/repo/resolve/main/webgpu/tokenizer.json',
         ),
       ],
     );
@@ -461,7 +458,7 @@ void main() {
   });
 
   test('a directory model installed again from another source while its '
-      'model closes is not uninstalled (Codex #941 P1)', () async {
+      'model closes is not uninstalled', () async {
     await ServiceRegistry.initialize(downloadService: download);
     final plugin = FlutterEdgeAiPlugin.instance;
     FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
@@ -490,9 +487,8 @@ void main() {
     addTearDown(EngineRegistry.instance.reset);
     await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
 
-    final uninstall = FlutterEdgeAi.uninstallModel(
-      first.spec.name,
-    ).then<Object?>((_) => null, onError: (Object e) => e);
+    final uninstall = FlutterEdgeAi.uninstallModel(first.spec.name)
+        .then<Object?>((_) => null, onError: (Object e) => e);
     await closing.future;
     // Meanwhile: the same directory from another revision.
     String moved(String url) => url.replaceFirst('/main/', '/rev2/');
@@ -730,7 +726,7 @@ void main() {
     });
   });
 
-  group('review fixes (codex)', () {
+  group('directory names and members', () {
     test('a directory model without directoryName is rejected (no repo-only '
         'fallback that would collide EP variants)', () async {
       await ServiceRegistry.initialize(downloadService: download);
@@ -739,15 +735,13 @@ void main() {
           ModelFileType.onnx,
           const ResolvedHfModel(
             file: 'genai_config.json',
-            url:
-                'https://huggingface.co/org/repo/resolve/main/genai_config.json',
+            url: 'https://huggingface.co/org/repo/resolve/main/genai_config.json',
             fileType: ModelFileType.onnx,
             // directoryName omitted → must throw, not fall back to repo-only.
             files: [
               ResolvedHfFile(
                 name: 'genai_config.json',
-                url:
-                    'https://huggingface.co/org/repo/resolve/main/genai_config.json',
+                url: 'https://huggingface.co/org/repo/resolve/main/genai_config.json',
               ),
             ],
           ),
@@ -771,15 +765,13 @@ void main() {
           ModelFileType.onnx,
           const ResolvedHfModel(
             file: 'genai_config.json',
-            url:
-                'https://huggingface.co/org/repo/resolve/main/genai_config.json',
+            url: 'https://huggingface.co/org/repo/resolve/main/genai_config.json',
             fileType: ModelFileType.onnx,
             directoryName: '..', // traversal — must be refused
             files: [
               ResolvedHfFile(
                 name: 'genai_config.json',
-                url:
-                    'https://huggingface.co/org/repo/resolve/main/genai_config.json',
+                url: 'https://huggingface.co/org/repo/resolve/main/genai_config.json',
               ),
               ResolvedHfFile(
                 name: 'model.onnx',
@@ -806,20 +798,17 @@ void main() {
           ModelFileType.onnx,
           const ResolvedHfModel(
             file: 'genai_config.json',
-            url:
-                'https://huggingface.co/org/repo/resolve/main/cpu/genai_config.json',
+            url: 'https://huggingface.co/org/repo/resolve/main/cpu/genai_config.json',
             fileType: ModelFileType.onnx,
             directoryName: 'org__repo__cpu',
             files: [
               ResolvedHfFile(
                 name: 'genai_config.json',
-                url:
-                    'https://huggingface.co/org/repo/resolve/main/cpu/genai_config.json',
+                url: 'https://huggingface.co/org/repo/resolve/main/cpu/genai_config.json',
               ),
               ResolvedHfFile(
                 name: 'tokenizer.json',
-                url:
-                    'https://huggingface.co/org/repo/resolve/main/cpu/tokenizer.json',
+                url: 'https://huggingface.co/org/repo/resolve/main/cpu/tokenizer.json',
               ),
             ],
           ),
@@ -877,20 +866,17 @@ void main() {
           ModelFileType.onnx,
           const ResolvedHfModel(
             file: 'genai_config.json',
-            url:
-                'https://huggingface.co/org/repo/resolve/main/cpu/genai_config.json',
+            url: 'https://huggingface.co/org/repo/resolve/main/cpu/genai_config.json',
             fileType: ModelFileType.onnx,
             directoryName: 'org__repo__cpu',
             files: [
               ResolvedHfFile(
                 name: 'genai_config.json',
-                url:
-                    'https://huggingface.co/org/repo/resolve/main/cpu/genai_config.json',
+                url: 'https://huggingface.co/org/repo/resolve/main/cpu/genai_config.json',
               ),
               ResolvedHfFile(
                 name: '../victim.onnx', // escapes the model directory
-                url:
-                    'https://huggingface.co/org/repo/resolve/main/cpu/model.onnx',
+                url: 'https://huggingface.co/org/repo/resolve/main/cpu/model.onnx',
               ),
             ],
           ),

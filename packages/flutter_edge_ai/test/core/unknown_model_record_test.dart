@@ -239,7 +239,7 @@ void main() {
 
     test('stops the uninstall of a directory model holding a foreign file, '
         'deleting nothing', () async {
-      // Codex on #910: uninstalling the directory model `model` deletes its
+      // #910: uninstalling the directory model `model` deletes its
       // whole directory, so a foreign `model/future.bin` in it must stop it.
       final prefs = await _store({
         'model/a.onnx': {
@@ -278,7 +278,7 @@ void main() {
 
     test('stops the uninstall of a directory model when another foreign '
         'record names a file inside it by its path', () async {
-      // Codex on #910: the foreign record is flat (`future-model.bin`), its
+      // #910: the foreign record is flat (`future-model.bin`), its
       // companion `model/future.bin` lies inside the known directory model.
       final prefs = await _store({
         'model/a.onnx': {
@@ -383,7 +383,7 @@ void main() {
     test(
       'refuses the uninstall of a directory only foreign records fill',
       () async {
-        // Codex on #910: listInstalled leaves every member out, so there is no
+        // #910: listInstalled leaves every member out, so there is no
         // directory model of this release, yet the reason is not "not found".
         await _store({
           'model/future.bin': _futureRecord(id: 'model/future.bin'),
@@ -410,7 +410,7 @@ void main() {
     test(
       'answers "not found" for a directory a foreign record only mentions',
       () async {
-        // Codex on #910: nothing would be deleted, and nothing a newer version
+        // #910: nothing would be deleted, and nothing a newer version
         // installed lies there.
         await _store({
           'decision.bin': {
@@ -432,7 +432,7 @@ void main() {
 
     test('stops the uninstall of a directory whose member a foreign record '
         'reads as its own file', () async {
-      // Codex on #910: a mention of a member is the member's to remove; a
+      // #910: a mention of a member is the member's to remove; a
       // foreign record that reads it (its file source) is not.
       final prefs = await _store({
         'model/a.onnx': {
@@ -459,7 +459,7 @@ void main() {
     test(
       'refuses an install over a path an unknown source type holds',
       () async {
-        // Codex on #910: a later release's source may read a file under a
+        // #910: a later release's source may read a file under a
         // field of its own; this release cannot tell it from a mention.
         await _store({
           'bookmarked.bin': {
@@ -563,7 +563,7 @@ void main() {
       'owns the copy a known bundled source reads where it is a copy',
       () async {
         // Panel on #910: on Android a bundled source reads
-        // <storage>/<resourceName>, a read location, not a mention. Codex: on
+        // <storage>/<resourceName>, a read location, not a mention. On
         // iOS it reads the bundle in place, so it owns nothing in storage.
         await _store({
           'future-bundled.bin': {
@@ -610,7 +610,7 @@ void main() {
 
     test('refuses the uninstall of a namespaced bundled record whose copy a '
         'foreign record owns', () async {
-      // Codex on #910: on Android the known record's copy is
+      // #910: on Android the known record's copy is
       // <storage>/<resourceName>, not a file named after its id.
       addTearDown(() => debugBundledResourcesAreCopies = null);
       debugBundledResourcesAreCopies = true;
@@ -651,7 +651,7 @@ void main() {
 
     test('refuses the uninstall of a desktop model read from the legacy '
         'Documents path a foreign record reads', () async {
-      // Codex on #910: the copy is outside the storage root, so the foreign
+      // #910: the copy is outside the storage root, so the foreign
       // record names it by its absolute path.
       final legacy = File(path.join(documents.path, 'gemma.bin'))
         ..writeAsBytesSync([1, 2, 3]);
@@ -682,7 +682,7 @@ void main() {
 
     test('refuses the uninstall of a copy a foreign record reads through '
         'another spelling of its path', () async {
-      // Codex on #910: a symbolic link (or a moved iOS container) names the
+      // #910: a symbolic link (or a moved iOS container) names the
       // same file differently; file identity decides, not the spelling.
       final copy = File(path.join(await storage(), 'gemma.bin'))
         ..writeAsBytesSync([1, 2, 3]);
@@ -799,7 +799,7 @@ void main() {
 
     test('is no installed model to activate: the spec is not ready, has no '
         'paths, and making it ready is refused', () async {
-      // Codex on #910: activation asked the repository whether the file is
+      // #910: activation asked the repository whether the file is
       // installed, and a foreign record answered yes.
       await _store({'future.bin': _futureRecord(id: 'future.bin')});
       final file = File(path.join(await storage(), 'future.bin'))
@@ -830,7 +830,7 @@ void main() {
 
     test('stops the uninstall of a directory model holding a foreign file '
         'under another case, on a case-insensitive volume', () async {
-      // Codex on #910: MODEL/future.bin is in the directory model's own
+      // #910: MODEL/future.bin is in the directory model's own
       // directory on APFS, but not by the string.
       final dir = Directory(path.join(await storage(), 'model'))..createSync();
       if (!Directory(path.join(await storage(), 'MODEL')).existsSync()) {
@@ -973,7 +973,7 @@ void main() {
     });
 
     test('counts a fromFile model in protectedFiles once', () async {
-      // Codex on #910: its id and its source's base name are one name.
+      // #910: its id and its source's base name are one name.
       final picked = File(path.join(await storage(), '..', 'picked.bin'))
         ..writeAsBytesSync([1, 2]);
       await _store({
@@ -992,7 +992,7 @@ void main() {
 
     test('allows an install whose file shares only its leaf name with a '
         'foreign one in another directory', () async {
-      // Codex on #910: ORT-GenAI directories share leaf names.
+      // #910: ORT-GenAI directories share leaf names.
       await _store({
         'future/genai_config.json': _futureRecord(
           id: 'future/genai_config.json',

@@ -23,17 +23,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
 /// A real ORT-GenAI model directory (genai_config.json + .onnx[+.onnx_data]
-/// + tokenizer files) — Phi-3.5-mini-instruct int4-awq, already downloaded
-/// to the scratchpad by an earlier spike. Override via
-/// ONNX_GENAI_BUNDLE_MODEL_DIR if it lives elsewhere.
+/// + tokenizer files), e.g. Phi-3.5-mini-instruct int4-awq
+/// (`cpu_and_mobile/cpu-int4-awq-block-128-acc-level-4`), named by
+/// ONNX_GENAI_BUNDLE_MODEL_DIR.
 String get _modelDir {
-  final override = Platform.environment['ONNX_GENAI_BUNDLE_MODEL_DIR'];
-  if (override != null && override.isNotEmpty) return override;
-  const scratchpad =
-      '/private/tmp/claude-501/-Users-sashadenisov-Work-1-flutter-gemma/'
-      '44c8be93-6845-46c0-9448-a876536c2db2/scratchpad/ort_genai_spike/'
-      'native/model/cpu_and_mobile/cpu-int4-awq-block-128-acc-level-4';
-  return scratchpad;
+  final dir = Platform.environment['ONNX_GENAI_BUNDLE_MODEL_DIR'];
+  if (dir != null && dir.isNotEmpty) return dir;
+  throw StateError(
+    'Set ONNX_GENAI_BUNDLE_MODEL_DIR to an ORT-GenAI model directory '
+    '(genai_config.json, the .onnx files and the tokenizer).',
+  );
 }
 
 void main() {

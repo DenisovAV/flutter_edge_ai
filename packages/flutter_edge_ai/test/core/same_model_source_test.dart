@@ -1,5 +1,5 @@
 // sameModelSource: what tells an uninstall that the model it closed was
-// replaced by another with the same file names (Codex #941 P1).
+// replaced by another with the same file names.
 //
 // Run: flutter test test/core/same_model_source_test.dart
 

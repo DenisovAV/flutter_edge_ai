@@ -206,17 +206,17 @@ final class ImageGenInstallationBuilder {
     required ModelFileRole? role,
     required int? expectedSize,
   }) {
-    // Checked first: a refused value leaves the builder as it was.
-    final expected = FileExpectation.checked(size: expectedSize);
-    if (filename != null) {
-      FileNameUtils.validatePortableFileNameSegment(filename);
-    }
     // A catalog variant's files are not mixed with others.
     if (_catalogVariant case final variant?) {
       throw StateError(
         'This builder installs ${variant.id} (fromCatalog), whole: use a new '
         'builder for other files.',
       );
+    }
+    // Checked first: a refused value leaves the builder as it was.
+    final expected = FileExpectation.checked(size: expectedSize);
+    if (filename != null) {
+      FileNameUtils.validatePortableFileNameSegment(filename);
     }
     final file = ImageGenModelFile(
       source: source,

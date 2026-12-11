@@ -36,20 +36,6 @@ final class RegisteredCatalog extends ModelCatalog {
         (byId[model.id] ??= []).add(model);
       }
     }
-    // A model id carries one kind of variant: `CatalogModel.variantFor`
-    // picks among them, and an installer takes one kind.
-    for (final MapEntry(key: id, value: parts) in byId.entries) {
-      final kinds = {
-        for (final part in parts)
-          for (final v in part.variants) _kindOf(v),
-      };
-      if (kinds.length > 1) {
-        throw StateError(
-          'catalog model $id mixes variants of ${kinds.join(' and ')}: a '
-          'model id carries one kind; give each kind its own model id',
-        );
-      }
-    }
     return List.unmodifiable([
       for (final parts in byId.values)
         parts.length == 1 ? parts.single : _MergedModel(parts),
@@ -129,20 +115,12 @@ String _kindOf(CatalogVariant variant) => switch (variant) {
   SttVariant() => 'speech-to-text',
   TtsVariant() => 'text-to-speech',
   DecisionVariant() => 'decision',
+  ImageGenVariant() => 'image generation',
 };
 
 /// Each variant of [model] is `<model id>/<slug>`, names [model] as its
 /// model, and is listed once: checked in every catalog, so whether one is
 /// valid does not depend on which other packages are registered.
-/// [variant]'s kind, for messages; one arm per kind.
-String _kindOf(CatalogVariant variant) => switch (variant) {
-  InferenceVariant() => 'inference',
-  EmbedderVariant() => 'embedding',
-  SttVariant() => 'speech-to-text',
-  TtsVariant() => 'text-to-speech',
-  ImageGenVariant() => 'image generation',
-};
-
 void _checkIds(ModelCatalog catalog, CatalogModel model) {
   // First, so a model with no variants is checked too.
   if (model.id.isEmpty || model.id.contains('/')) {

@@ -339,6 +339,7 @@ class FlutterEdgeAi {
         ...sttBackends,
         ...ttsBackends,
         ...decisionModels,
+        ...imageGenerators,
       ];
       final registered = [
         ...EngineRegistry.instance.registered,
@@ -346,6 +347,7 @@ class FlutterEdgeAi {
         ...SttRegistry.instance.registered,
         ...TtsRegistry.instance.registered,
         ...DecisionModelRegistry.instance.registered,
+        ...ImageGeneratorRegistry.instance.registered,
       ];
       checkCatalogNames(offering, registered: registered);
       // A catalog model id carries one kind of variant.

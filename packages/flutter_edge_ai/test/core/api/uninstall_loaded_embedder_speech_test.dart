@@ -3809,6 +3809,14 @@ void main() {
           final mixedBefore = FlutterEdgeAi.installImageGenerator().fromCatalog(
             variant(),
           );
+          // The mixing is said first, before the other call's own checks.
+          expect(
+            () => mixedBefore.fromNetwork(
+              'https://example.com/image/own.gguf',
+              expectedSize: -1,
+            ),
+            throwsStateError,
+          );
           expect(
             () => mixedBefore.fromNetwork('https://example.com/image/own.gguf'),
             throwsA(
@@ -5729,6 +5737,7 @@ final class _CatalogImageGeneratorProvider extends _FakeImageGeneratorProvider
   ]);
 }
 
+/// A provider of every image generation model, recording what it built.
 final class _FakeImageGeneratorProvider extends ImageGeneratorProvider {
   _FakeImageGeneratorProvider({this.claims = true, this.priority = 0});
 

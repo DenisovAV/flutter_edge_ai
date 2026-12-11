@@ -333,6 +333,9 @@ void main() {
         // Qualcomm dispatch rebuilt from the same pins is byte-identical to
         // 0.20.1-a's (Android and Linux arm64).
         '0.20.2': '2.52.0',
+        // The Android archive changes in libLiteRtLm.so alone (section 43);
+        // its Qualcomm dispatch is 0.20.2's file, carried over unchanged.
+        '0.20.2-a': '2.52.0',
       };
       const bundle = liteRtLmNativeVersion;
       expect(

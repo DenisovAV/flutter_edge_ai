@@ -52,6 +52,7 @@ CODEGEN_PATCHES = [
 ANDROID_CODEGEN_PATCHES = [
     "ml_drift_kernel_work_group_limit.patch",
     "litert_kernel_work_group_cap.patch",
+    "ml_drift_adreno_wave_memory_937dc5f.patch",
 ]
 
 

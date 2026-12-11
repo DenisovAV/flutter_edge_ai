@@ -101,8 +101,6 @@ final png = image.toPng();
   `runtimeDefaults.preferredBackend` as `preferredBackend:`. On the web the
   pin is not kept (the web keeps no installation manifest): the
   highest-priority provider that claims the model runs it.
-- **A catalog variant listing one file name twice**, names that differ
-  only by case included, is refused before any byte, for every role.
 - **`getActiveImageGenerator` loads the model**, with no progress and no
   cancel. Another `preferredBackend` or other `defaults` close the cached
   generator and build another.

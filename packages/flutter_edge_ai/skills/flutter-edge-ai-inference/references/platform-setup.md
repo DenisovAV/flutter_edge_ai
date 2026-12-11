@@ -107,7 +107,11 @@ Android 12 or later whose vendor exposes NeuroPilot to apps; any other device
 is refused before any engine, a bundle for another SoC when the engine is
 created, and it never moves to the GPU or the CPU. On MT6989 a conversation
 answers its second message empty (LiteRT-LM #4256), so every turn there runs
-in a fresh conversation that replays the history. Offline:
+in a fresh conversation that replays the history. That answers right only
+while the whole prompt fits one prefill chunk (128 tokens for Gemma 3 1B
+`…_mt6989`): past it the answer may ignore the question, and a WARNING is
+printed after the first such turn; keep the context short, or use a generic
+(non-NPU) build of the model on the CPU or the GPU. Offline:
 `mediatek_npu_aar: <path>`. Run on a Galaxy Tab S10+ (Dimensity 9300+, MT6989,
 Android 16) with a debug build: Gemma 3 1B (`…_mt6989`) generates on the NPU;
 MT6991/MT6993 bundles are refused there.

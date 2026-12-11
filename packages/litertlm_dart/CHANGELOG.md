@@ -1,3 +1,6 @@
+## Unreleased
+- MediaTek NPU: a prompt longer than one prefill chunk prints a WARNING (LiteRT-LM #4256).
+
 ## 0.20.2
 - LiteRT-LM 0.20.2 (`native-v0.20.2`); GPU caches rebuild once.
 - Switching conversations on the CPU no longer copies the KV cache (#920).

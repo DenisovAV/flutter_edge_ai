@@ -7,7 +7,7 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
-import 'package:meta/meta.dart' show immutable, visibleForTesting;
+import 'package:meta/meta.dart' show immutable, internal, visibleForTesting;
 import 'package:mutex/mutex.dart';
 
 import '../bundle/litertlm_bundle_info.dart' show LiteRtLmBundleException;
@@ -216,6 +216,65 @@ String? npuContextWindowNote({required int asked, required int window}) =>
     : '[litertlm_dart] this NPU bundle runs with a context window '
           'of $window tokens, not the maxTokens $asked asked for: it is '
           'compiled for one KV cache size. Shown once per engine.';
+
+/// The prompt a turn prefilled, by LiteRT-LM's benchmark record of its
+/// conversation ([turns]): every prefill turn summed. Fresh conversations
+/// (the MediaTek NPU) hold one turn only, so this is that turn's prompt. Null
+/// when native gave no record or a record with no prefill turn.
+@visibleForTesting
+int? freshConversationPromptTokens(NativeBenchmark? turns) {
+  if (turns == null || turns.prefill.isEmpty) return null;
+  return turns.prefill.fold<int>(0, (sum, t) => sum + t.tokens);
+}
+
+/// What an engine on the MediaTek NPU says after a turn whose benchmark
+/// record is [turns], its bundle prefilling [chunk] tokens at a time
+/// ([assumed]: the default, the bundle names none): on MediaTek every
+/// prefill chunk after the first attends to its KV history wrongly
+/// (LiteRT-LM #4256, measured on MT6989 Gemma 3 1B), and each turn replays
+/// the whole conversation in a fresh one. Null for a prompt of at most
+/// [chunk] tokens; a note that the length is unreadable when native gave no
+/// record, or a [completed] turn's record holds no prefill turn. A turn
+/// cancelled or failed before its prefill was recorded is skipped (null), so
+/// it does not end the checks of the turns after it. MediaTek only: no other
+/// NPU runs turns in fresh conversations.
+@visibleForTesting
+String? freshConversationTurnNote(
+  NativeBenchmark? turns, {
+  required int chunk,
+  required bool assumed,
+  required bool completed,
+}) {
+  if (turns != null && turns.prefill.isEmpty && !completed) return null;
+  final tokens = freshConversationPromptTokens(turns);
+  final size = assumed
+      ? '$chunk tokens at a time (assumed: the bundle names no prefill '
+            'signature)'
+      : '$chunk tokens at a time';
+  if (tokens == null) {
+    return '[litertlm_dart] WARNING: the prompt length of a turn on the '
+        'MediaTek NPU could not be read (no benchmark record of its '
+        'prefill), so no turn is checked. This NPU prefills $size, and a '
+        'prompt longer than $chunk tokens may be answered wrongly '
+        '(LiteRT-LM #4256). Shown once per engine.';
+  }
+  if (tokens <= chunk) return null;
+  return '[litertlm_dart] WARNING: a prompt of $tokens tokens ran on the '
+      'MediaTek NPU, which prefills $size: answers to prompts longer than '
+      '$chunk tokens on this NPU may ignore the question (LiteRT-LM #4256; '
+      'every turn replays the whole conversation). Keep the context shorter, '
+      'or use a generic (non-NPU) build of the model on the CPU or the GPU. '
+      'Shown once per engine.';
+}
+
+/// What an engine on the MediaTek NPU says when its bundle's prefill chunk
+/// could not be read ([why]), so the turn warning assumes [chunk].
+@visibleForTesting
+String freshConversationChunkAssumedNote(int chunk, String why) =>
+    '[litertlm_dart] WARNING: the prefill chunk of this MediaTek NPU bundle '
+    'could not be read ($why), so $chunk tokens is assumed: a turn whose '
+    'prompt is longer than one chunk may be answered wrongly (LiteRT-LM '
+    '#4256), and the warning for it rests on that assumption.';
 
 /// The StreamProxy entries the client binds; a StreamProxy without one of
 /// them is refused by name. Kept equal to the release gate's
@@ -4268,7 +4327,7 @@ class LiteRtLmFfiClient {
           // spawned send call is still in flight. The gate defers these
           // getters, and the turn's end, until that call has returned.
           _recordTurnEnd(conv);
-          _noteNpuWindow(conv);
+          _noteAfterTurn(conv, completed: false);
           if (error.startsWith('CANCELLED')) {
             send.cancelled();
           } else {
@@ -4290,7 +4349,7 @@ class LiteRtLmFfiClient {
           // See the error path above: native getters cannot overlap the
           // spawned send call on this conversation.
           _recordTurnEnd(conv);
-          _noteNpuWindow(conv);
+          _noteAfterTurn(conv, completed: true);
           send.finished();
         });
         releaseNative();
@@ -4800,6 +4859,83 @@ class LiteRtLmFfiClient {
     }
   }
 
+  /// The NPU prefill chunk of an engine whose turns each run in a fresh
+  /// conversation (the MediaTek NPU, LiteRT-LM #4256), set by `Engine.create`
+  /// through [setFreshConversationChunk]; null elsewhere. Cleared by
+  /// [shutdown].
+  int? _freshConversationChunk;
+
+  /// [_freshConversationChunk] is the assumed default, not the bundle's.
+  bool _freshConversationChunkAssumed = false;
+
+  /// [noteFreshConversationTurn] has printed its note.
+  bool _warnedFreshPrompt = false;
+
+  /// Sets the prefill [chunk] the MediaTek NPU runs this engine's bundle
+  /// with. [assumedBecause] says why it could not be read from the bundle,
+  /// null when it was; that is printed now, release builds included, since
+  /// the turn warning then rests on an assumed size.
+  @internal
+  void setFreshConversationChunk(int chunk, {String? assumedBecause}) {
+    _freshConversationChunk = chunk;
+    _freshConversationChunkAssumed = assumedBecause != null;
+    if (assumedBecause != null) {
+      // ignore: avoid_print
+      print(freshConversationChunkAssumedNote(chunk, assumedBecause));
+    }
+  }
+
+  /// The advisory notes read after each streamed turn, [completed] or ended
+  /// by an error or a cancel. They never fail the turn: a note that throws is
+  /// printed and dropped, as [_recordTurnEnd] never throws.
+  void _noteAfterTurn(
+    Pointer<LiteRtLmConversation> conv, {
+    required bool completed,
+  }) {
+    try {
+      _noteNpuWindow(conv);
+    } on Object catch (e) {
+      // ignore: avoid_print
+      print('[litertlm_dart] the NPU context window could not be read: $e');
+    }
+    try {
+      if (_freshConversationChunk == null ||
+          _warnedFreshPrompt ||
+          !_liveConvs.contains(conv)) {
+        return;
+      }
+      noteFreshConversationTurn(_readBenchmarkOn(conv), completed: completed);
+    } on Object catch (e) {
+      // ignore: avoid_print
+      print(
+        '[litertlm_dart] the prompt length of a turn could not be read: $e',
+      );
+    }
+  }
+
+  /// After a turn on an engine with a [_freshConversationChunk], prints once
+  /// per engine, release builds included, [freshConversationTurnNote] for
+  /// LiteRT-LM's benchmark record of the turn's fresh conversation, [turns]
+  /// (null when native gave none), the turn [completed] or not.
+  @visibleForTesting
+  void noteFreshConversationTurn(
+    NativeBenchmark? turns, {
+    required bool completed,
+  }) {
+    final chunk = _freshConversationChunk;
+    if (chunk == null || _warnedFreshPrompt) return;
+    final note = freshConversationTurnNote(
+      turns,
+      chunk: chunk,
+      assumed: _freshConversationChunkAssumed,
+      completed: completed,
+    );
+    if (note == null) return;
+    _warnedFreshPrompt = true;
+    // ignore: avoid_print
+    print(note);
+  }
+
   /// The NPU executor's context window was read ([_noteNpuWindow]).
   bool _npuWindowRead = false;
 
@@ -5095,6 +5231,9 @@ class LiteRtLmFfiClient {
     _prefillLengths = null;
     _linearAttentionState = null;
     _npuWindowRead = false;
+    _freshConversationChunk = null;
+    _freshConversationChunkAssumed = false;
+    _warnedFreshPrompt = false;
     _warnedNpuSampling = false;
     _tokenizerMissing = false;
     _isShuttingDown = false;

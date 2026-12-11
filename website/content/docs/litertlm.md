@@ -226,7 +226,11 @@ created. The Qwen3 0.6B MT6993 bundle fails on its tokenizer
 before the NPU. Not run on an MT6991/MT6993 phone yet. On that tablet a
 conversation answers its second message empty (LiteRT-LM #4256), so on the
 MediaTek NPU every chat turn runs in a fresh conversation that replays the
-history: each turn pays the history's prefill again.
+history: each turn pays the history's prefill again. That helps only while
+the whole prompt fits one prefill chunk (128 tokens for Gemma 3 1B
+`…_mt6989`): past it the answer may ignore the question, and a WARNING is
+printed after the first such turn; keep the context short, or use a generic
+(non-NPU) build of the model on the CPU or the GPU.
 
 **Linux arm64 NPU takes the same flag.** On a Qualcomm Linux board with a
 Hexagon V68–V81 compute DSP (Dragonwing QCS6490, QCS8275 — the Arduino
@@ -259,8 +263,9 @@ On Windows x64 the Intel Panther Lake bundles need no flag (from 1.13.2): see
 **For LLMs, NPU is a Gemma 4 story today.** Our NPU verification runs Gemma 4 bundles, and
 those work on Qualcomm, Intel and Google Tensor G6 (per build: the
 [Model Registry](/docs/registry#gemma-4-e2b-it)). Google publishes no Gemma 4
-bundle for MediaTek: Gemma 3 1B `…_mt6989` generates on a Dimensity 9300+, and whether it
-keeps its prefill chunks is not measured. Most **Gemma 3** bundles
+bundle for MediaTek: Gemma 3 1B `…_mt6989` generates on a Dimensity 9300+, and past
+one prefill chunk of 128 tokens its answer may ignore the question (measured on
+MT6989 2026-12-11, LiteRT-LM #4256). Most **Gemma 3** bundles
 do not on Qualcomm or Intel (Tensor not measured), and they fail
 silently — the model answers from the first prefill chunk alone, fluently,
 with no error and nothing in the log:

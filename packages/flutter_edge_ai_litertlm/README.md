@@ -254,7 +254,8 @@ load cannot tell which GPU it got, so no desktop GPU vendor is given native
 conversations on that evidence. On the MediaTek NPU a conversation answers its
 second message empty (MT6989, LiteRT-LM #4256), so there every turn, in
 `createSession` sessions too, runs in a fresh conversation that replays the
-history as full messages.
+history as full messages; that answers right only while the whole prompt fits
+one prefill chunk (128 tokens for Gemma 3 1B `…_mt6989`, LiteRT-LM #4256).
 
 After a stopped turn, or a turn whose input did not fit, the next turn
 rewinds the conversation to before it: a stopped turn is put back, partial
@@ -1180,8 +1181,9 @@ once the PC has restarted since they were written, and prints how much it
 freed. See
 [Desktop → Windows NPU](https://flutteredge.ai/docs/desktop).
 
-Run a Gemma 4 bundle on the NPU (none is published for MediaTek: whether its Gemma 3 bundles
-keep their chunks is not measured): most Gemma 3 bundles drop every prefill chunk
+Run a Gemma 4 bundle on the NPU (none is published for MediaTek, where Gemma 3 1B
+`…_mt6989` may ignore the question past one prefill chunk of 128 tokens: measured
+on MT6989 2026-12-11, LiteRT-LM #4256): most Gemma 3 bundles drop every prefill chunk
 after the first, with no error, and answer from the start of the prompt alone;
 of the published Qualcomm 1B files only `…_sm8850` keeps them
 ([LiteRT-LM#3508](https://github.com/google-ai-edge/LiteRT-LM/issues/3508)).
@@ -1501,7 +1503,11 @@ Run on a Galaxy Tab S10+ (Dimensity 9300+, MT6989, Android 16) with a debug
 build: Gemma 3 1B (`…_mt6989`) generates on the NPU. There a conversation
 answers its second message empty (LiteRT-LM #4256, on LiteRT-LM 0.18.1 and
 0.19), so on the MediaTek NPU every turn runs in a fresh conversation that
-replays the history; a long chat pays the replay's prefill on every turn. Bundles for another SoC
+replays the history; a long chat pays the replay's prefill on every turn.
+The replay helps only while the whole prompt fits one prefill chunk (128
+tokens for that bundle): past it the answer may ignore the question, and a
+WARNING is printed after the first such turn; keep the context short, or use a
+generic (non-NPU) build of the model on the CPU or the GPU. Bundles for another SoC
 are refused when the engine is created, and nothing else is tried: Gemma 3 1B
 `…_mt6991` and EmbeddingGemma 2 270m `…_MT6991` (NeuroPilot: unsupported target
 `EDPA_1_2`), EmbeddingGemma 2 440m `…_MT6993` (Neuron SDK major version

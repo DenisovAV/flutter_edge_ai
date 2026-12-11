@@ -1,5 +1,6 @@
 ## 0.4.4
 - Core owns the close of models and sessions: implements `closeModel`/`closeSession`; needs core 2.9.0.
+- **Breaking:** `BuiltInAiModel` and `BuiltInAiSession` are `base` classes: extend them, do not implement them.
 - A refused image or audio message leaves the chat unchanged (`validateMessage`); needs core 2.9.0.
 - On the web, a chat's context window start is unknown after a context overflow (#950); needs core 2.9.0.
 

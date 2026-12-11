@@ -1,0 +1,155 @@
+// A turn the context window refuses ends as a context limit, and the session
+// keeps working afterwards (#882).
+//
+// MediaPipe refuses an input that does not fit what the window has left, and
+// reports it in one of two ways depending on whether the async predict started
+// before the graph rejected the chunk: `generateResponseAsync` throws
+// `OUT_OF_RANGE`, or the turn settles with no text and the session is dead
+// afterwards. Before the fix neither reached Dart, so the turn came back empty
+// and every later turn failed with "Graph has errors".
+//
+// Model: Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task at
+// maxTokens 512, the model and the settings the report used.
+// Push first: adb push <task> /data/local/tmp/flutter_gemma_test/
+//
+// Run:
+//   Android: cd example && flutter test integration_test/mediapipe_context_limit_test.dart -d <android-id>
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:flutter_edge_ai/flutter_edge_ai.dart';
+import 'inference_test_helpers.dart' show registerTestEngines;
+
+const _androidDir = '/data/local/tmp/flutter_gemma_test';
+const _taskFilename =
+    'Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task';
+
+Future<String> _localTaskPath() async {
+  const hostDir = String.fromEnvironment('IOS_TEST_DOCS_DIR');
+  if (Platform.isIOS && hostDir.isNotEmpty) {
+    final p = '$hostDir/$_taskFilename';
+    if (File(p).existsSync()) return p;
+  }
+  return '$_androidDir/$_taskFilename';
+}
+
+Future<void> _install() async {
+  final local = await _localTaskPath();
+  if (File(local).existsSync()) {
+    await FlutterEdgeAi.installModel(
+      modelType: ModelType.gemmaIt,
+      fileType: ModelFileType.task,
+    ).fromFile(local).install();
+  } else {
+    fail(
+      'MediaPipe .task model not found at $local. Push $_taskFilename to '
+      '$_androidDir.',
+    );
+  }
+}
+
+/// About 2,000 tokens, four times what the 512-token window can hold with any
+/// history in front of it, so the turn cannot fit whichever way it is counted.
+String _tooLong() => 'The archive index follows. ' * 400;
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  group('MediaPipe context limit (#882)', () {
+    setUpAll(() async {
+      await registerTestEngines();
+      await _install();
+    });
+
+    testWidgets('a refused turn is a context limit, and the session survives '
+        'it with its history', (t) async {
+      final model = await FlutterEdgeAi.getActiveModel(
+        maxTokens: 512,
+        preferredBackend: PreferredBackend.cpu,
+      );
+      final session = await model.openSession(temperature: 0.0, topK: 1);
+      try {
+        final first = await session
+            .getResponseAsync(message: const Message(
+              text: 'My name is Alice. Remember it.',
+              isUser: true,
+            ))
+            .join();
+        // ignore: avoid_print
+        print('[context-limit] first="$first"');
+        expect(first.trim(), isNotEmpty, reason: 'the first turn should answer');
+
+        Object? refusal;
+        String text = '';
+        try {
+          text = await session
+              .getResponseAsync(
+                message: Message(text: _tooLong(), isUser: true),
+              )
+              .join();
+        } catch (e) {
+          refusal = e;
+        }
+        // ignore: avoid_print
+        print('[context-limit] refusal=$refusal text="${text.length} chars"');
+
+        // One of the two arms of the race, and both are the same event to the
+        // caller. What must never happen is the silent empty reply.
+        expect(
+          refusal,
+          isA<ContextLimitException>(),
+          reason: 'an input too long for the window is a context limit, not an '
+              'empty answer',
+        );
+
+        // The session was put back to what it held before the refused turn, so
+        // the conversation is still there and the next message works.
+        final after = await session
+            .getResponseAsync(
+              message: const Message(
+                text: 'What is my name? One word.',
+                isUser: true,
+              ),
+            )
+            .join();
+        // ignore: avoid_print
+        print('[context-limit] after="$after"');
+        expect(
+          after.toLowerCase(),
+          contains('alice'),
+          reason: 'the session must be usable after the refusal, with the '
+              'history the clone carried',
+        );
+      } finally {
+        await session.close();
+      }
+    }, timeout: const Timeout(Duration(minutes: 10)));
+
+    // Last on purpose: on the blocking path MediaPipe leaves a JNI exception
+    // pending and the process can abort (the `NewByteArray` abort in #882),
+    // which would take the results above with it if this ran first.
+    testWidgets('the blocking path reports the same refusal', (t) async {
+      final model = await FlutterEdgeAi.getActiveModel(
+        maxTokens: 512,
+        preferredBackend: PreferredBackend.cpu,
+      );
+      final session = await model.openSession(temperature: 0.0, topK: 1);
+      try {
+        Object? refusal;
+        try {
+          await session.getResponse(
+            message: Message(text: _tooLong(), isUser: true),
+          );
+        } catch (e) {
+          refusal = e;
+        }
+        // ignore: avoid_print
+        print('[context-limit blocking] refusal=$refusal');
+        expect(refusal, isA<ContextLimitException>());
+      } finally {
+        await session.close();
+      }
+    }, timeout: const Timeout(Duration(minutes: 10)));
+  });
+}

@@ -1871,6 +1871,8 @@ class FlutterEdgeAi {
     final spec = activeImageGenModelOf(manager);
     if (spec == null) return;
     final lane = ServiceRegistry.instance.lifecycleLane;
+    // A lease refuses before the model closes.
+    await _refuseLeasedModel(spec);
     final sources = await _recordedSources(spec);
     Future<void> remove() => _removeIfStillActive(
       spec,

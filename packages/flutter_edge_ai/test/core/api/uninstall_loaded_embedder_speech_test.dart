@@ -3082,6 +3082,36 @@ void main() {
               )
               .fromNetwork(taesdUrl);
 
+      test('an uninstall of the active generator a lease holds is refused '
+          'before the generator closes; its files stay', () async {
+        ImageGeneratorRegistry.instance.registerAll([
+          _FakeImageGeneratorProvider(),
+        ]);
+        final installation = await sdTurbo().install();
+        final active = await FlutterEdgeAi.getActiveImageGenerator();
+        final lease = await acquireLeaseOf(
+          installation.spec,
+          holder: 'a test lease',
+          installationId: installation.installationId,
+        );
+
+        await expectLater(
+          FlutterEdgeAi.uninstallImageGenerator(),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains('a test lease'),
+            ),
+          ),
+        );
+        expect(active.isClosed, isFalse);
+
+        lease.release();
+        await FlutterEdgeAi.uninstallImageGenerator();
+        expect(active.isClosed, isTrue);
+      });
+
       test('two files of one name from different places install under the '
           'names given', () async {
         final provider = _FakeImageGeneratorProvider();

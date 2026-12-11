@@ -196,6 +196,8 @@ try {
 | `TtsModelType.qwen3` | `chinese`, `english`, `german`, `italian`, `portuguese`, `spanish`, `japanese`, `korean`, `french`, `russian`, or `auto` |
 | `TtsModelType.inflect` | English |
 
+Inflect-Nano-v2 is in the catalog from `flutter_edge_ai_speech` 0.7.4: `LiteRtSpeechModels.inflectNanoV2.bundle` installs both its file sets (about 51 MB), the any-length pair the CPU runs and the fixed-length set the GPU runs; an install without the fixed-length set is refused on the GPU.
+
 `TtsModelType.supertonic` and `TtsModelType.kokoro` are in the enum but throw `UnimplementedError` — do not use them.
 
 To ship the voice with the app instead of downloading it, swap `fromCatalog` (or `fromNetwork`) for one of:
@@ -206,7 +208,7 @@ To ship the voice with the app instead of downloading it, swap `fromCatalog` (or
 | `fromFile('/abs/dir')` | Directory on disk, same layout | Used in place and stays the app's — `uninstallTts()` leaves these files |
 | `fromBundled()` | Native resources named `<type>__<file>`, e.g. `matcha__config.json` | Android `assets/models/`, iOS Runner target; Android and iOS only |
 
-Inflect's four Matcha G2P files go next to its own two. A missing file fails `install()` with the full list before the current voice is replaced; a switch that fails partway (lost connection) leaves no voice active, so `getActiveTts` throws until `install()` is run again. `install()` throws `UnsupportedError` on web. To ship a changed voice in an app update, use a new asset directory (a bundled voice refreshes itself); with `fromFile` on iOS, call `install()` at launch, because the data directory moves on update.
+Inflect's four Matcha G2P files go next to its own two. A missing file fails `install()` with the full list before the current voice is replaced. From core 2.9.0 a network or asset install keeps the active voice until the new bundle is in place, so a switch that fails partway (lost connection) leaves the previous voice active; a `fromFile` or bundled install takes the voice of its type out of service first, so one that fails partway leaves no voice active, and `getActiveTts` throws until `install()` is run again. `install()` throws `UnsupportedError` on web. To ship a changed voice in an app update, use a new asset directory (a bundled voice refreshes itself); with `fromFile` on iOS, call `install()` at launch, because the data directory moves on update.
 
 Switching the Qwen3 language — full lowercase names, not ISO codes, and only with the Qwen3 bundle installed (Matcha still throws the same `StateError` but the language changes nothing):
 

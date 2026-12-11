@@ -356,6 +356,8 @@ Storage mode, set in `FlutterEdgeAi.initialize(webStorageMode: ...)`:
 | `streaming` | larger models — streams through OPFS |
 | `none` | no persistence; downloads every launch |
 
+From core 2.9.0 an uninstall deletes the model's bytes where its install stored them, whatever the mode the page runs in later. Install and uninstall from one tab at a time: another tab may not see a new install record yet.
+
 The `.litertlm` web engine loads a web build of a model: for Gemma 4 E2B its
 GPU export, `LiteRtLmModels.gemma4E2bIt.webGpu`
 (`gemma-4-E2B-it-gpu.litertlm`, 2.34 GB, not the native GPU_ARTISAN file of

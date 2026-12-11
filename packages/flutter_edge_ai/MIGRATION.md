@@ -1,57 +1,25 @@
 # Migration guide
 
-## flutter_edge_ai (next minor): custom models and leases
+## flutter_edge_ai 2.9.0
 
-A custom model is files core downloads, checks and keeps for the app, which
-no engine of core reads (a `.tflite` for `flutter_litert`, labels, a
-vocabulary). It is keyed by its name:
+### Upgrading
 
-```dart
-final installation = await FlutterEdgeAi.installCustomModel(name: 'yolo')
-    .fromNetwork(modelUrl, expectedSize: 123)
-    .fromNetwork(labelsUrl)
-    .install();
-final lease = await installation.acquire(holder: 'detector');
-final interpreter = Interpreter.fromFile(File(lease.path('yolo.tflite')));
-// …
-interpreter.close();
-lease.release();
-```
+Core 2.9.0 owns the close of every role (see
+[Core owns close, for engines and fakes](#core-owns-close-for-engines-and-fakes)),
+so the engine packages are released the same day, inside their caret ranges,
+with `^2.9.0` floors: `flutter_edge_ai_litertlm` 1.24.0 (`>=2.9.0 <2.10.0`),
+`flutter_edge_ai_mediapipe` 1.3.2, `flutter_edge_ai_onnx` 0.10.2,
+`flutter_edge_ai_builtin_ai` 0.4.4, `flutter_edge_ai_llama` 0.2.1 and
+`flutter_edge_ai_speech` 0.7.4 (with `flutter_edge_ai_litertlm: ^1.24.0`).
+`flutter_edge_ai_agent` 0.4.5, `genkit_flutter_edge_ai` 0.12.2+2,
+`flutter_edge_ai_sqlite` 2.3.1 and `flutter_edge_ai_any` 0.2.1 are released
+with them.
 
-- **`ModelManagementType` gains `custom`.** An exhaustive `switch` over it
-  needs an arm or a `default:`.
-- **A name** is a portable file name without `__`. Its files keep the names
-  given, side by side in a directory of the model (an ONNX model's external
-  data, split GGUF shards and a tokenizer find their siblings); they are
-  recorded as `custom.<name>/<file>`, apart from every other role's. A
-  second install of a name replaces the first once it is installed.
-- **`expectedSize`** is checked on `fromNetwork` and `fromHuggingFace`, as
-  for every role; `fromFile`, `fromBundled` and `fromAsset` take none: core
-  never checks or deletes the app's own file.
-- **`fromBundled`** takes a resource at the root of the app's bundled
-  resources: a name with a path in it is refused (`ArgumentError`).
-- **Listed by file when installed by records.** A custom model installed
-  with `fromFile` or `fromBundled`, or on the web, has no installation of its
-  own: `listInstallations` lists one entry per file (as for every role's
-  records), and an entry's id uninstalls that file alone. Uninstall the
-  whole model with `uninstallCustomModel(name)`.
-- **`CustomInstallation.path` / `paths`** are valid while the model is
-  installed, but do not hold it: an uninstall is not refused by them. They
-  throw `UnsupportedError` on the web, where a lease serves the bytes
-  (`url`, `readBytes`).
-- **A `ModelLease`** holds an installation until `release()`: its uninstall
-  (by name, by id or by file name), a new install of a custom name and an
-  install that would write its files again are refused with `StateError`
-  naming the holders. A lease dropped without `release()` is said in release
-  builds and released. Leases live in memory, per isolate: a new process,
-  or another isolate, holds none of them.
-- **`FlutterEdgeAi.openModel` and `openDecisionModel` hold a lease** until
-  the model closes: an uninstall of its files is refused instead of
-  deleting them under it, and an uninstall of the active model of a role
-  without an id (`uninstallDecisionModel()`, `uninstallEmbedder()`, …)
-  is refused before it closes anything. Close the model first.
+Run `flutter pub upgrade`, not only `flutter pub upgrade flutter_edge_ai`: an
+app that keeps an older engine release (pinned exactly, or with only core
+upgraded) does not compile against 2.9.0.
 
-## flutter_edge_ai (next minor): core owns close, for engines and fakes
+### Core owns close, for engines and fakes
 
 Every object an engine builds — an `InferenceModel`, an `InferenceModelSession`,
 a `SpeechRecognizer`, a `SpeechSynthesizer`, an `EmbeddingModel` — closes the
@@ -109,7 +77,7 @@ and `addCloseListener` (`@nonVirtual`), the engine implements one teardown.
 - **Releases:** the engine packages released with this core require it. An
   app gets a working set with `flutter pub upgrade`; one that keeps an older
   engine release (pinned exactly, or with only `flutter_edge_ai` upgraded)
-  does not compile against this core.
+  does not compile against this core (see [Upgrading](#upgrading)).
 - **What an app sees change:**
   - `isClosed` of an inference model and of an embedding model is true once
     the close has ended, no longer from its start (on a session, a speech
@@ -125,7 +93,58 @@ and `addCloseListener` (`@nonVirtual`), the engine implements one teardown.
   - llama: `openSession` on a model that closed itself says the model is
     closed; the cause stays on `createSession` and on its other sessions.
 
-## flutter_edge_ai (next minor): image generation
+### Custom models and leases
+
+A custom model is files core downloads, checks and keeps for the app, which
+no engine of core reads (a `.tflite` for `flutter_litert`, labels, a
+vocabulary). It is keyed by its name:
+
+```dart
+final installation = await FlutterEdgeAi.installCustomModel(name: 'yolo')
+    .fromNetwork(modelUrl, expectedSize: 123)
+    .fromNetwork(labelsUrl)
+    .install();
+final lease = await installation.acquire(holder: 'detector');
+final interpreter = Interpreter.fromFile(File(lease.path('yolo.tflite')));
+// …
+interpreter.close();
+lease.release();
+```
+
+- **`ModelManagementType` gains `custom`.** An exhaustive `switch` over it
+  needs an arm or a `default:`.
+- **A name** is a portable file name without `__`. Its files keep the names
+  given, side by side in a directory of the model (an ONNX model's external
+  data, split GGUF shards and a tokenizer find their siblings); they are
+  recorded as `custom.<name>/<file>`, apart from every other role's. A
+  second install of a name replaces the first once it is installed.
+- **`expectedSize`** is checked on `fromNetwork` and `fromHuggingFace`, as
+  for every role; `fromFile`, `fromBundled` and `fromAsset` take none: core
+  never checks or deletes the app's own file.
+- **`fromBundled`** takes a resource at the root of the app's bundled
+  resources: a name with a path in it is refused (`ArgumentError`).
+- **Listed by file when installed by records.** A custom model installed
+  with `fromFile` or `fromBundled`, or on the web, has no installation of its
+  own: `listInstallations` lists one entry per file (as for every role's
+  records), and an entry's id uninstalls that file alone. Uninstall the
+  whole model with `uninstallCustomModel(name)`.
+- **`CustomInstallation.path` / `paths`** are valid while the model is
+  installed, but do not hold it: an uninstall is not refused by them. They
+  throw `UnsupportedError` on the web, where a lease serves the bytes
+  (`url`, `readBytes`).
+- **A `ModelLease`** holds an installation until `release()`: its uninstall
+  (by name, by id or by file name), a new install of a custom name and an
+  install that would write its files again are refused with `StateError`
+  naming the holders. A lease dropped without `release()` is said in release
+  builds and released. Leases live in memory, per isolate: a new process,
+  or another isolate, holds none of them.
+- **`FlutterEdgeAi.openModel` and `openDecisionModel` hold a lease** until
+  the model closes: an uninstall of its files is refused instead of
+  deleting them under it, and an uninstall of the active model of a role
+  without an id (`uninstallDecisionModel()`, `uninstallEmbedder()`, …)
+  is refused before it closes anything. Close the model first.
+
+### Image generation
 
 An image generator (files an engine package's `ImageGeneratorProvider`
 runs, such as a Stable Diffusion GGUF and its TAESD) is a role of its own,
@@ -194,7 +213,7 @@ final png = image.toPng();
 - **A third-party `ModelFileManager`** keeps compiling and has no imageGen
   role: `clearActiveImageGenIdentity` throws `UnsupportedError` there.
 
-## flutter_edge_ai (next minor): decision models
+### Decision models
 
 A decision model (a file an engine package's `DecisionModelProvider` runs,
 such as a MediaPipe DecisionMaker file) is a role of its own, installed and
@@ -262,7 +281,7 @@ final answer = await decider.choose(DeciderInput(EmbeddingInput.text(text)));
   `openDecisionModel`, `clearActiveDecisionIdentity`, …) throw
   `UnsupportedError` there.
 
-## flutter_edge_ai (next minor): a catalog install runs on its catalog's provider
+### A catalog install runs on its catalog's provider
 
 A model installed with `fromCatalog` (or `installModelFromCatalog`) on
 Android, iOS and desktop is pinned to the catalog it came from: only the
@@ -301,7 +320,7 @@ your own URLs are not pinned.
   MediaPipe connector's own files: `flutter_edge_ai_litertlm` does not claim
   them, and a refusal that no backend loads such a file says so.
 
-## flutter_edge_ai (next minor): installations by id
+### Installations by id
 
 Every install result has an `installationId`, and
 `FlutterEdgeAi.listInstallations({type})` lists each model as an
@@ -357,7 +376,44 @@ What to know:
     installation uninstalled, installed again or made active meanwhile)
     throws `StateError` and changes nothing.
 
-## flutter_edge_ai (next minor): an install replaces the active model of its slot
+### Where native models are stored
+
+On Android, iOS and desktop, a network or asset install of any role goes into
+a folder of its own, under a new root (`fromFile` and bundled installs stay
+where 2.8 put them):
+
+- Android: `<noBackupFilesDir>/fea`, never in a backup;
+- iOS: `<Application Support>/fea`, excluded from iCloud and Finder backups;
+- macOS and Linux: `<Application Support>/fea` (macOS is not excluded from
+  backup, as in 2.8);
+- Windows: `<Local AppData>\fea\<company or _>\<product>`.
+
+What to change and know:
+
+- **Ask core for a model's path** (`FlutterEdgeAi.getModelPath(fileName)`)
+  instead of building it from core's 2.8 directory, where a model 2.9 installs
+  is not.
+- **A model 2.8 installed stays where it is** and loads as before. Installing
+  it again from the same source moves its file into its folder instead of
+  downloading it; on Windows, where core's 2.8 directory is shared by every
+  app, it is downloaded.
+- **A backup restore** (Android Auto Backup, iCloud) brings the install
+  records back without the files: such an installation is dropped at the next
+  start; install the model again.
+- **Run one copy of the app at a time on Windows and Linux.** A second copy
+  can erase the install records of a model the first installed meanwhile, and
+  a later start then deletes its files as unrecorded.
+- **Going back to 2.8.** 2.8 reads only its own records: a model 2.9
+  installed, or moved in from 2.8, is not found there, and 2.8 downloads it
+  again at its next install; 2.8 neither reads nor deletes the `fea` folder.
+  An embedder installed without a tokenizer file is not active either (see
+  [Nullable maxInputTokens on embedder variants](#nullable-maxinputtokens-on-embedder-variants)).
+  Back on 2.9, a copy 2.8 downloaded meanwhile from the same source is deleted
+  at start; one from another source stays a 2.8 model, and 2.9 does not make
+  its own installation of that name active over it: install the model again or
+  uninstall it.
+
+### An install replaces the active model of its slot
 
 Native network and asset installs go into a directory of their own (install
 storage v2): the builders, and `ModelFileManager.ensureModelReadyFromSpec`,
@@ -384,7 +440,56 @@ role, or an active model an earlier release installed from another source)
 is still refused before the download when it carries an `expectedSize`.
 `installTts().fromCatalog` installs exactly the files the variant lists.
 
-## flutter_edge_ai (next minor): a chat reports the media its session takes
+### `initialize()` before installs; activations and uninstalls in order
+
+- **Every install needs `FlutterEdgeAi.initialize()` first**, a built-in OS
+  model's included, and so do `uninstallEmbedder()`, `uninstallStt()` and
+  `uninstallTts()`; without it they throw `StateError` ("FlutterEdgeAi not
+  initialized!").
+- **Activations and uninstalls run one at a time, in call order**, within one
+  app process. New `StateError`s:
+  - an activation of a model one of whose files has no install record or is
+    not where its record says;
+  - `uninstallEmbedder()`, `uninstallStt()` or `uninstallTts()` when a model
+    with other files became active while the old one closed (nothing is
+    deleted);
+  - an activation or uninstall still waiting when `FlutterEdgeAi.reset()` or
+    `dispose()` runs: call `initialize()`, then call it again.
+- **`dispose()` waits for a running activation or uninstall**, with no time
+  limit, and `initialize()` and `dispose()` run one after the other, in call
+  order.
+- A third-party `ModelFileManager` activates as before.
+
+### `uninstallModel` and another role's files
+
+**`uninstallModel` refuses a file another role's active model reads.** Given a
+file the active embedder, speech-to-text or text-to-speech model reads (its
+model file, its tokenizer, a bundle file), `uninstallModel` now throws a
+`StateError` and removes nothing; before, it deleted the file and left that
+model active on it. Remove such a file with `uninstallEmbedder()`,
+`uninstallStt()` or `uninstallTts()`, which close the model first. A file no
+active model of those roles reads uninstalls as before, and so does the active
+inference model's.
+
+### Web: installs and uninstalls
+
+- **An uninstall deletes the model's bytes**, its Cache API entry or OPFS file,
+  not only its record: the place the install recorded, whatever
+  `webStorageMode` the page runs in later (a record 2.8 wrote is searched for,
+  as before). A delete that fails (an OPFS `SecurityError`, a page without
+  OPFS) now throws and keeps the record, so the uninstall can be called again.
+- **An install of a new source under an installed name** frees the old bytes
+  first, in any storage mode; when the new download then fails, the name is
+  left uninstalled. A streaming install of a new source downloads it instead
+  of reusing the old file.
+- **Install and uninstall from one tab at a time** (see
+  [Troubleshooting](https://flutteredge.ai/docs/troubleshooting#web)). Without
+  `navigator.locks` (an older browser, or a page not served over HTTPS) core
+  prints a warning at each `initialize()`, and the start clean-up below is off.
+- **At start**, core deletes the entries of its Cache API cache that no record
+  keeps and that were stored more than an hour ago.
+
+### A chat reports the media its session takes
 
 **`InferenceChat.supportImage`, `supportAudio` and `supportsImages` report
 what the chat's session takes**, not only what the chat was opened with. A
@@ -402,7 +507,87 @@ those two fields from it; a request it refuses throws from `createChat` as
 from `openChat`. An engine that overrides `createChat` sets the
 chat's flags itself and should apply the same rule.
 
-## flutter_edge_ai (next minor): nullable `EmbedderVariant.maxInputTokens`
+### `addQueryChunk`'s `prefix` no longer pins a message
+
+`InferenceChat.addQueryChunk(message, noTool, prefix)`'s `prefix` is
+deprecated and does nothing: a message queued with it is an ordinary message,
+kept at its position, counted, trimmed and replayed in order. Context that
+must outlive a trim goes in `openChat`'s `systemInstruction`:
+
+```dart
+// Before: pinned ahead of the history.
+await chat.addQueryChunk(Message(text: rules, isUser: true), false, true);
+
+// 2.9.0
+final chat = await model.openChat(systemInstruction: rules);
+```
+
+### `InferenceChat` counts more and reports its context window
+
+- **The chat counts the user's text and every image**, and checks before a
+  turn: when the count plus the message about to be queued reaches
+  `maxTokens - tokenBuffer`, it drops its oldest whole exchanges and rebuilds
+  the session before the message is sent. A chat therefore trims earlier than
+  in 2.8. Audio stays uncounted.
+- **`chat.contextWindow`** (experimental) says which messages of `fullHistory`
+  the model still holds: `start`, `messages` (`history[start..]`) and
+  `forgotten`; `start` is null when the engine cannot say (llama; built-in AI
+  on the web after the browser reported a context overflow).
+  `contextWindowChanges` sends a snapshot after each trim, reset and
+  `clearHistory`. To restore a window after a restart, save `history` and
+  `start` (for instance with `MessageTranscriptCodec`), open the chat with the
+  same `systemInstruction` and tools, and call
+  `clearHistory(replayHistory: history.sublist(start ?? 0))`.
+- **Engine authors:** an engine that knows its own start reports it through
+  `ChatTurnHooks.contextWindowStart`; a value outside `0..history.length` is
+  read as unknown.
+
+### Gemma 4 tools off `.litertlm` use the JSON format
+
+Gemma 4 uses the runtime's own tool calls on `.litertlm` only. On a MediaPipe
+`.task`, with no file type, and on ONNX, a Gemma 4 chat with tools now sends
+the JSON tools prompt and parses JSON calls (on `.task` the tools reached
+nothing before); on `.bin` the tools reach nothing, and a chat with tools says so
+once.
+
+**Breaking for direct callers:** `InferenceChat` (whose `fileType` defaults to
+`.task`), `FunctionCallParser.usesSdkPassthrough` and
+`FunctionCallParser.runtimeInjectsToolDeclarations` with `ModelType.gemma4`
+and no file type now use the JSON format, and `FunctionCallParser.parse` /
+`parseAll` parse JSON calls for it. Pass `fileType: ModelFileType.litertlm`
+for the runtime's tools.
+
+### `BackendInitException` is core's
+
+`BackendInitException` and `BackendInitAttemptFailure` move from
+`flutter_edge_ai_litertlm` to core (`package:flutter_edge_ai/flutter_edge_ai.dart`,
+and so `engine.dart`). `flutter_edge_ai_litertlm` 1.24.0 re-exports them, so
+an app that imports only it keeps naming and catching them, and importing
+both packages is not ambiguous. When every backend fails, the message now says
+"every backend failed" (was "all FFI backends failed"): match on the type, not
+the text.
+
+**Engine authors:** `initializeWithBackendFallback<T>` (`engine.dart`) is the
+backend fallback loop: it tries the backends in order, shuts a failed client
+down before the next, prints one warning per failure and throws a
+`BackendInitException` with every attempt when all fail. Use it instead of an
+exception of your own.
+
+### Embedding backends decide whether a file needs a tokenizer
+
+**Engine authors:** `EmbeddingBackendProvider.needsTokenizerFile(spec)` is new.
+When an app installs an embedder file that is not a `.litertlm` or `.gguf`
+container without a tokenizer, core asks the backend that would load it,
+before anything downloads: `false` installs the one file, `true` refuses the
+install, naming the backend. The default keeps the old rule (only those
+containers carry their tokenizer). To load such a file, claim the spec in
+`canHandle` and answer `false` here, deciding by the install file name
+(`spec.files.first.filename`), since a restored spec's source is the installed
+file. Such a spec is `isSelfContained`. A pass whose runtime has its own
+isolate may ask to run on the calling isolate:
+`EmbeddingPassDescriptor.host: EmbeddingPassHost.callingIsolate`.
+
+### Nullable maxInputTokens on embedder variants
 
 **`EmbedderVariant.maxInputTokens` is `int?`.** An image-only embedder has no
 token bound, and its catalog variant may say so with null instead of a
@@ -419,16 +604,21 @@ after a downgrade no embedder is active until it is installed again.
 `EmbeddingModelSpec.isSelfContained` is true for such a spec as well, not only
 for a container: it means "no tokenizer file".
 
-## flutter_edge_ai (next minor): `uninstallModel` and another role's files
+### Hugging Face: a backend hint, and speech repos
 
-**`uninstallModel` refuses a file another role's active model reads.** Given a
-file the active embedder, speech-to-text or text-to-speech model reads (its
-model file, its tokenizer, a bundle file), `uninstallModel` now throws a
-`StateError` and removes nothing; before, it deleted the file and left that
-model active on it. Remove such a file with `uninstallEmbedder()`,
-`uninstallStt()` or `uninstallTts()`, which close the model first. A file no
-active model of those roles reads uninstalls as before, and so does the active
-inference model's.
+- **`installModel(...).fromHuggingFace(repo, preferredBackend:)`** passes the
+  backend to the resolver, so a repo with one variant per backend installs
+  that backend's: the `.litertlm` resolver installs a variant that lists it
+  (else keeps its own choice and says so in `install.notes`), and the ONNX
+  resolver (`flutter_edge_ai_onnx` 0.10.2) the folder built for it. Load with
+  `getActiveModel(defaults: install.runtime)`, whose `preferredBackend` is what
+  the resolver says it installed. Left null, nothing changes. Passing it with
+  `file:` throws `ArgumentError`.
+- **`installStt().fromHuggingFace(repo)` and `installTts().fromHuggingFace(repo)`**
+  install a speech catalog repo's variant (`flutter_edge_ai_speech` 0.7.4):
+  the first build that runs here, the f32 one for the catalog's models, as
+  `fromCatalog` of it would. Install an i8 or NPU build with `fromCatalog`, and
+  a repo outside the catalog with `fromNetwork` as before. Not on the web.
 
 ## flutter_edge_ai 2.8.0: streaming speech members
 
@@ -538,9 +728,9 @@ apps change nothing.
   embedder installs do, and then also refuses to write over the files of the
   active model: close and `uninstallModel` the active model before installing
   another revision into the same directory. The ONNX resolver gives no sizes
-  yet, so its installs are unchanged. (From the next minor, with install
-  storage v2, such an install replaces the active model instead; see that
-  section.)
+  yet, so its installs are unchanged. (From 2.9.0, with install
+  storage v2, such an install replaces the active model instead; see
+  [An install replaces the active model of its slot](#an-install-replaces-the-active-model-of-its-slot).)
 
 ## flutter_edge_ai_litertlm 1.21.0: the LiteRT-LM runtime is `litertlm_dart`
 
@@ -655,6 +845,10 @@ memory). The same ownership rule applies to `openChat`.
 
 ### `implements InferenceModel`
 
+> 2.9.0 supersedes this: `InferenceModel` is an `abstract base class`, so
+> `implements` no longer compiles; extend it and implement `closeModel()`. See
+> [Core owns close, for engines and fakes](#core-owns-close-for-engines-and-fakes).
+
 A class that `implements InferenceModel` declares two new members,
 `readDecisionSection` and `openOptionScorer`: fail both with
 `DeciderUnsupportedException`. A class that `extends InferenceModel` inherits
@@ -685,6 +879,10 @@ class gets none of core's format checks, so it should refuse every format:
 throw when a format is passed.
 
 ### `implements InferenceModelSession`
+
+> 2.9.0 supersedes this: `InferenceModelSession` is an `abstract base class`,
+> so `implements` no longer compiles; extend it and implement `closeSession()`.
+> See [Core owns close, for engines and fakes](#core-owns-close-for-engines-and-fakes).
 
 A class that `implements InferenceModelSession` declares `startTurn()`,
 returning an `EngineTurn` (from `package:flutter_edge_ai/engine.dart`):
@@ -997,6 +1195,10 @@ from `package:flutter_edge_ai/engine.dart` for close listeners) implementing
 `dimension`, `isClosed`, `embed`, `addCloseListener` and `close`.
 `implements EmbeddingModel`, and therefore a mockito or mocktail mock of it, no
 longer compiles, and `isClosed` is no longer defaulted.
+
+> 2.9.0 supersedes this close: a fake implements `closeModel()` instead of
+> `close`, `isClosed` and `addCloseListener`, and `CloseNotifier` is deprecated.
+> See [Core owns close, for engines and fakes](#core-owns-close-for-engines-and-fakes).
 
 ### EmbeddingGemma 2
 

@@ -830,26 +830,43 @@ void main() {
         'already closed', () async {
       final log = logFor('recognizer_retry');
       var listenerCalls = 0;
-      int? listenerCallsWhenTheCallFailed;
+      final listened = Completer<void>();
+      Object? retryError;
       await capturePrints(() async {
         final stt = await recognizer(_Mode.killOnRun, log);
-        stt.addCloseListener(() => listenerCalls++);
+        stt.addCloseListener(() {
+          listenerCalls++;
+          listened.complete();
+        });
         await stt
             .transcribe(Uint8List(32))
             .then<void>(
               (_) => fail('the call should have failed'),
-              onError: (Object _) =>
-                  listenerCallsWhenTheCallFailed = listenerCalls,
+              onError: (Object _) async {
+                try {
+                  await stt.transcribe(Uint8List(32));
+                } catch (e) {
+                  retryError = e;
+                }
+              },
             )
             .timeout(const Duration(seconds: 10));
+        // The dead worker closes the recognizer: core's listener, through which
+        // its cache drops it, runs once that close has ended.
+        await listened.future.timeout(const Duration(seconds: 10));
       });
       expect(
-        listenerCallsWhenTheCallFailed,
-        1,
+        retryError,
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          allOf(contains('closed'), contains('exited unexpectedly')),
+        ),
         reason:
-            'core drops its cached recognizer on the listener; it must have '
-            'run by the time the caller hears of the failure',
+            'a retry made when the caller hears of the failure must be '
+            'refused as closed, not sent to the dead worker',
       );
+      expect(listenerCalls, 1);
     });
 
     test(
@@ -874,8 +891,8 @@ void main() {
       },
     );
 
-    test('a throwing onClose still fires the close listeners, and only the '
-        'first close() reports it', () async {
+    test('a throwing onClose still fires the close listeners once, and every '
+        'close() reports it', () async {
       final log = logFor('recognizer_throwing_on_close');
       var listenerCalls = 0;
       final stt = await recognizer(
@@ -897,9 +914,11 @@ void main() {
       );
       expect(listenerCalls, 1, reason: 'core evicts on the listener');
       expect(linesOf(log), contains('dispose'));
-      await stt.close();
-      await stt.close();
+      // A later close() joins the one that ran: same outcome, no second
+      // teardown.
+      await expectLater(stt.close(), throwsA(isA<StateError>()));
       expect(listenerCalls, 1);
+      expect(linesOf(log).where((l) => l == 'dispose'), hasLength(1));
     });
   });
 }

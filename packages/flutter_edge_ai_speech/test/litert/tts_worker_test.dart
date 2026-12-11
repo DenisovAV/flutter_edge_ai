@@ -756,26 +756,43 @@ void main() {
         'already closed', () async {
       final log = logFor('synthesizer_retry');
       var listenerCalls = 0;
-      int? listenerCallsWhenTheCallFailed;
+      final listened = Completer<void>();
+      Object? retryError;
       await capturePrints(() async {
         final tts = await synthesizer(_Mode.killOnRun, log);
-        tts.addCloseListener(() => listenerCalls++);
+        tts.addCloseListener(() {
+          listenerCalls++;
+          listened.complete();
+        });
         await tts
             .synthesize(_text)
             .then<void>(
               (_) => fail('the call should have failed'),
-              onError: (Object _) =>
-                  listenerCallsWhenTheCallFailed = listenerCalls,
+              onError: (Object _) async {
+                try {
+                  await tts.synthesize(_text);
+                } catch (e) {
+                  retryError = e;
+                }
+              },
             )
             .timeout(const Duration(seconds: 10));
+        // The dead worker closes the synthesizer: core's listener, through which
+        // its cache drops it, runs once that close has ended.
+        await listened.future.timeout(const Duration(seconds: 10));
       });
       expect(
-        listenerCallsWhenTheCallFailed,
-        1,
+        retryError,
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          allOf(contains('closed'), contains('exited unexpectedly')),
+        ),
         reason:
-            'core drops its cached synthesizer on the listener; it must have '
-            'run by the time the caller hears of the failure',
+            'a retry made when the caller hears of the failure must be '
+            'refused as closed, not sent to the dead worker',
       );
+      expect(listenerCalls, 1);
     });
 
     test(
@@ -800,8 +817,8 @@ void main() {
       },
     );
 
-    test('a throwing onClose still fires the close listeners, and only the '
-        'first close() reports it', () async {
+    test('a throwing onClose still fires the close listeners once, and every '
+        'close() reports it', () async {
       final log = logFor('synthesizer_throwing_on_close');
       var listenerCalls = 0;
       final tts = await synthesizer(
@@ -823,9 +840,11 @@ void main() {
       );
       expect(listenerCalls, 1, reason: 'core evicts on the listener');
       expect(linesOf(log), contains('dispose'));
-      await tts.close();
-      await tts.close();
+      // A later close() joins the one that ran: same outcome, no second
+      // teardown.
+      await expectLater(tts.close(), throwsA(isA<StateError>()));
       expect(listenerCalls, 1);
+      expect(linesOf(log).where((l) => l == 'dispose'), hasLength(1));
     });
   });
 }

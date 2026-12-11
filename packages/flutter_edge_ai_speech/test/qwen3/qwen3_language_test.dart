@@ -23,7 +23,7 @@
 // leaves unchanged (`TtsWorker`'s `voice` override is opt-in and defaults to
 // null, i.e. the pre-existing `readNpyF32(demoVoicePath)` path).
 //
-// Bundled fix (review round 1): `assertQwen3LanguageSupported`'s membership
+// Mixed-case 'auto': `assertQwen3LanguageSupported`'s membership
 // check is case-insensitive, but `Qwen3Prompt.build`'s `'auto'` branch
 // compares case-SENSITIVELY — so `'Auto'`/`'AUTO'` used to pass validation
 // at `create` but throw `ArgumentError` AFTER the ~1.9 GB model load, at the

@@ -1,5 +1,5 @@
-// The fixes of implementation review round 3 (FIXES-r3.md D3-1..D3-9) on
-// the fake.
+// On the fake: events, close errors, a busy index, NOT_SYNCED and the
+// rest of D3-1..D3-9.
 import 'package:flutter_edge_ai_any/flutter_edge_ai_any.dart';
 import 'package:flutter_edge_ai_any/src/logic/jobs.dart';
 import 'package:flutter_edge_ai_any/src/native/any_native.dart';

@@ -506,7 +506,7 @@ void main() {
     });
   });
 
-  group('review fixes', () {
+  group('backlog, flushes, cancels and closes', () {
     int windows(File log) =>
         log.existsSync() ? '\n'.allMatches(log.readAsStringSync()).length : 0;
 

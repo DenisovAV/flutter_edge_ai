@@ -679,7 +679,7 @@ void main() {
       await b.close();
     });
 
-    // ── Edge cases from the PR #294 review fixes ──────────────────────
+    // ── Edge cases: abandoned streams and closes ──────────────────────
 
     // C2: an abandoned stream must release the generation mutex, or the next
     // session deadlocks. Subscribe, cancel mid-flight, then a fresh session

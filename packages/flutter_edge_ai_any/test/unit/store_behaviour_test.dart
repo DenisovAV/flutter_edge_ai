@@ -1,6 +1,7 @@
-// The fixes of implementation review round 1 (FIXES.md D1-D18, B1), one
-// test or more each, on the fake. D1's rule is also in scenarios.dart with
-// a mutation check; D10 is in lifecycle_test.dart (compact).
+// On the fake: follower errors, vector norms, opens and closes, schema
+// changes on reopen, the publish gate, suspend, committed leaf writes,
+// error mapping, formats and robustness (D1-D18, B1). D1's rule is also in
+// scenarios.dart with a mutation check; D10 is in lifecycle_test.dart.
 import 'dart:convert';
 import 'dart:typed_data';
 

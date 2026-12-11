@@ -1646,7 +1646,7 @@ void main() {
         expect(FlutterEdgeAi.activeModelSpec, isNull);
       });
 
-      test('M1: activating a built-in model names no installation in its '
+      test('activating a built-in model names no installation in its '
           'identity', () async {
         await useMobile();
         await installBuiltIn('nano');

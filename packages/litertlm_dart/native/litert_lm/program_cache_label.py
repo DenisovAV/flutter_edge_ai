@@ -20,7 +20,7 @@ What it covers, and why each input is there:
     weights: every ML Drift patch of that build, and the LiteRT ones that
     reach the delegate's code generation (Adreno flash-decode keys, the Intel
     no-dp4a guard, sections 39 and 40's graph building) — on Android also
-    section 34's two delegate patches;
+    section 34's two delegate patches and section 43's ML Drift backport;
   - nothing else: patches that change loading, registration, the CRT or the
     C API (gpu_registry_apple, libLiteRt_static_crt,
     compiled_model_work_group_retry, the LiteRT-LM patches)
@@ -48,7 +48,7 @@ CODEGEN_PATCHES = [
     "litert_fully_connected_output_reshape.patch",
     "litert_elementwise_constant_rank_reshape.patch",
 ]
-# Section 34, Android only.
+# Android only: section 34's two patches and section 43's.
 ANDROID_CODEGEN_PATCHES = [
     "ml_drift_kernel_work_group_limit.patch",
     "litert_kernel_work_group_cap.patch",

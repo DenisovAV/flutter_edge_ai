@@ -406,7 +406,7 @@ final _litertlmBundle = _NativeBundle(
     'litertlm-ios_sim_arm64.tar.gz':
         '57cdf9f0c145793f9d811f7efdeb225a952d5bcd73fa49e5482259c420f60c11',
     'litertlm-android_arm64.tar.gz':
-        '15891327d74a3d4e4d4756dbadeb1ab486d6382588e3570cc0c554f26a8c9367',
+        '2c6135d8c54244ef760d7d30e46d5176baf348343a2896a99af70d2f51bfbf83',
   },
   // Up to native-v0.19.1 also Google's prebuilt GemmaModelConstraintProvider
   // (every platform) and, on Apple, the Metal accelerator as

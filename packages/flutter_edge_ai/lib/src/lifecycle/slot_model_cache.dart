@@ -338,3 +338,13 @@ void attachDecisionModelCache(Object shell, SlotRemoval removal) =>
 /// The decision removal [attachDecisionModelCache] recorded for [shell], or
 /// null: a plugin that is not one of core's shells caches no decision model.
 SlotRemoval? decisionRemovalOf(Object shell) => _decisionRemovals[shell];
+
+final _imageGenRemovals = Expando<SlotRemoval>('ImageGeneratorCache');
+
+/// Records the removal of [shell]'s image generator cache.
+void attachImageGeneratorCache(Object shell, SlotRemoval removal) =>
+    _imageGenRemovals[shell] = removal;
+
+/// The imageGen removal [attachImageGeneratorCache] recorded for [shell], or
+/// null: a plugin that is not one of core's shells caches no generator.
+SlotRemoval? imageGenRemovalOf(Object shell) => _imageGenRemovals[shell];

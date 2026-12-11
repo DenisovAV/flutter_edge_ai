@@ -331,6 +331,16 @@ void main() {
           ),
         ],
       ),
+      'imageGen, two files, one role left to the provider': ImageGenModelSpec(
+        name: 'SD-Turbo',
+        files: [
+          ImageGenModelFile(
+            source: ModelSource.network('$host/sd_turbo.gguf'),
+            role: const ModelFileRole('checkpoint'),
+          ),
+          ImageGenModelFile(source: ModelSource.network('$host/taesd.gguf')),
+        ],
+      ),
       'inference, an asset': InferenceModelSpec(
         name: 'asset',
         modelSource: ModelSource.asset('assets/models/asset.task'),
@@ -364,6 +374,64 @@ void main() {
         );
       });
     }
+
+    test('rebuilds an imageGen installation with its files\' roles', () {
+      final spec = ImageGenModelSpec(
+        name: 'SD-Turbo',
+        files: [
+          ImageGenModelFile(
+            source: ModelSource.network('$host/sd_turbo.gguf'),
+            role: const ModelFileRole('checkpoint'),
+          ),
+          ImageGenModelFile(source: ModelSource.network('$host/taesd.gguf')),
+        ],
+      );
+      final draft = InstallationDraft.of(spec);
+      expect([for (final f in draft.files) f.role], ['checkpoint', 'auto']);
+      final rebuilt =
+          specOfManifest(
+                draft.manifest(
+                  sizes: {for (final f in draft.files) f.path: 1},
+                  installedAt: DateTime.utc(2026),
+                ),
+              )
+              as ImageGenModelSpec;
+      expect(rebuilt.name, 'SD-Turbo');
+      expect(
+        [for (final f in rebuilt.files) f.role],
+        [const ModelFileRole('checkpoint'), null],
+      );
+    });
+
+    test('the same imageGen files in other roles are another installation; '
+        'the other roles\' ids keep their digest', () {
+      ImageGenModelSpec sd(ModelFileRole? role) => ImageGenModelSpec(
+        name: 'sd',
+        files: [
+          ImageGenModelFile(
+            source: ModelSource.network('$host/sd.gguf'),
+            role: role,
+          ),
+        ],
+      );
+      final ids = {
+        for (final role in [null, const ModelFileRole('checkpoint')])
+          InstallationDraft.of(sd(role)).installationId,
+      };
+      expect(ids, hasLength(2));
+      expect(
+        installationIdV1(
+          role: 'inference',
+          files: [IdentityFile('a.task', 'network:https://h/a.task')],
+        ),
+        installationIdV1(
+          role: 'inference',
+          files: [
+            IdentityFile('a.task', 'network:https://h/a.task', role: null),
+          ],
+        ),
+      );
+    });
 
     test('rebuilds a built-in OS model\'s installation', () {
       final spec = InferenceModelSpec(

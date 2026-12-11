@@ -15,9 +15,11 @@ import 'package:flutter_edge_ai/src/interface.dart' show FlutterEdgeAiPlugin;
 import 'package:flutter_edge_ai/src/lifecycle/inference_model_cache.dart'
     show inferenceModelCacheOf;
 import 'package:flutter_edge_ai/src/lifecycle/slot_model_cache.dart'
-    show decisionRemovalOf, sttRemovalOf, ttsRemovalOf;
+    show decisionRemovalOf, imageGenRemovalOf, sttRemovalOf, ttsRemovalOf;
 import 'package:flutter_edge_ai/src/model_file_manager_interface.dart';
 import 'package:flutter_edge_ai/src/model_management/reads_no_file.dart';
+import 'package:flutter_edge_ai/src/model_management/active_image_gen_identity.dart'
+    show ActiveImageGenIdentityRecord;
 import 'package:flutter_edge_ai/src/model_management/active_embedding_identity.dart'
     show ActiveEmbeddingIdentityRecord;
 import 'package:flutter_edge_ai/src/model_management/active_identity_store.dart';
@@ -307,6 +309,9 @@ Future<String?> activeInstallationIdOfRole(ModelManagementType role) async {
     ModelManagementType.embedding => ActiveEmbeddingIdentityRecord.tryDecode(
       prefs.getString(PreferencesKeys.activeEmbeddingIdentityRecord),
     )?.installationId,
+    ModelManagementType.imageGen => ActiveImageGenIdentityRecord.tryDecode(
+      prefs.getString(PreferencesKeys.activeImageGenIdentityRecord),
+    )?.installationId,
   };
 }
 
@@ -338,5 +343,7 @@ cacheRemovalOf(ModelManagementType role, {required String label}) {
     case ModelManagementType.custom:
       // No engine of core reads a custom model.
       return null;
+    case ModelManagementType.imageGen:
+      return imageGenRemovalOf(shell);
   }
 }

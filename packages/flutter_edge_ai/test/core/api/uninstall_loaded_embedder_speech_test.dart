@@ -22,6 +22,8 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_edge_ai/src/decision_model/decision_model.dart'
     show debugDecisionCloseLimit;
+import 'package:flutter_edge_ai/src/image_gen/image_generator.dart'
+    show debugImageGenCloseLimit;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -31,6 +33,7 @@ import 'package:flutter_edge_ai/src/model_management/lease_of_spec.dart'
     show acquireLeaseOf;
 import 'package:flutter_edge_ai/src/model_management/model_leases.dart'
     show ModelLeases;
+import 'package:flutter_edge_ai/src/image_gen/image_generator_registry.dart';
 import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_install_state_store.dart';
 import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_model_repository.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
@@ -56,6 +59,7 @@ import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/engine.dart'
     show
         DecisionModelProvider,
+        ImageGeneratorProvider,
         DecisionSession,
         MultiModelEngine,
         DecisionSessionRequest,
@@ -3056,6 +3060,450 @@ void main() {
     });
   }
 
+  for (final shell in _Shell.values) {
+    group('the imageGen role on the ${shell.name} shell', () {
+      const checkpointUrl = 'https://example.com/sd/sd_turbo.gguf';
+      const taesdUrl = 'https://example.com/sd/taesd.gguf';
+      const checkpoint = ModelFileRole('checkpoint');
+
+      setUp(() {
+        shell.install();
+        addTearDown(() => FlutterEdgeAi.clearActiveImageGenIdentity());
+        // The desktop shell is a process singleton: what it cached goes.
+        addTearDown(() => FlutterEdgeAi.uninstallImageGenerator());
+      });
+
+      ImageGenInstallationBuilder sdTurbo({int? size}) =>
+          FlutterEdgeAi.installImageGenerator()
+              .fromNetwork(
+                checkpointUrl,
+                role: checkpoint,
+                expectedSize: size ?? _fixtureBytes.length,
+              )
+              .fromNetwork(taesdUrl);
+
+      test('an uninstall of the active generator a lease holds is refused '
+          'before the generator closes; its files stay', () async {
+        ImageGeneratorRegistry.instance.registerAll([
+          _FakeImageGeneratorProvider(),
+        ]);
+        final installation = await sdTurbo().install();
+        final active = await FlutterEdgeAi.getActiveImageGenerator();
+        final lease = await acquireLeaseOf(
+          installation.spec,
+          holder: 'a test lease',
+          installationId: installation.installationId,
+        );
+
+        await expectLater(
+          FlutterEdgeAi.uninstallImageGenerator(),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains('a test lease'),
+            ),
+          ),
+        );
+        expect(active.isClosed, isFalse);
+
+        lease.release();
+        await FlutterEdgeAi.uninstallImageGenerator();
+        expect(active.isClosed, isTrue);
+      });
+
+      test('two files of one name from different places install under the '
+          'names given', () async {
+        final provider = _FakeImageGeneratorProvider();
+        ImageGeneratorRegistry.instance.registerAll([provider]);
+
+        await FlutterEdgeAi.installImageGenerator()
+            .fromNetwork(
+              'https://example.com/sd/unet/model.gguf',
+              filename: 'unet.gguf',
+              role: checkpoint,
+            )
+            .fromNetwork(
+              'https://example.com/sd/vae/model.gguf',
+              filename: 'vae.gguf',
+            )
+            .install();
+        await FlutterEdgeAi.getActiveImageGenerator();
+
+        expect(provider.built.single.files.files, ['unet.gguf', 'vae.gguf']);
+        expect(
+          () => FlutterEdgeAi.installImageGenerator().fromNetwork(
+            checkpointUrl,
+            filename: '../x.gguf',
+          ),
+          throwsArgumentError,
+        );
+      });
+
+      test('the same checkpoint with a companion from elsewhere is another '
+          'generator', () async {
+        final provider = _FakeImageGeneratorProvider();
+
+        ImageGeneratorRegistry.instance.registerAll([provider]);
+
+        File pick(String dir, String name) =>
+            File('${documents.path}/$dir/$name')
+              ..createSync(recursive: true)
+              ..writeAsBytesSync(_fixtureBytes);
+
+        final model = pick('m', 'sd_turbo.gguf');
+
+        await FlutterEdgeAi.installImageGenerator()
+            .fromFile(model.path, role: checkpoint)
+            .fromFile(pick('a', 'taesd.gguf').path)
+            .install();
+
+        final first = await FlutterEdgeAi.getActiveImageGenerator();
+
+        await FlutterEdgeAi.installImageGenerator()
+            .fromFile(model.path, role: checkpoint)
+            .fromFile(pick('b', 'taesd.gguf').path)
+            .install();
+
+        final second = await FlutterEdgeAi.getActiveImageGenerator();
+
+        expect(second, isNot(same(first)));
+
+        expect(first.isClosed, isTrue);
+      });
+
+      test('a generator the app is closing is not handed out; the next is '
+          'built once it has closed', () async {
+        final gate = Completer<void>();
+
+        final provider = _FakeImageGeneratorProvider()..closeGate = gate.future;
+
+        ImageGeneratorRegistry.instance.registerAll([provider]);
+
+        await sdTurbo().install();
+
+        final old = await FlutterEdgeAi.getActiveImageGenerator();
+
+        final closing = old.close();
+
+        final next = FlutterEdgeAi.getActiveImageGenerator();
+
+        await pumpEventQueue();
+
+        expect(provider.built, hasLength(1), reason: 'not while it closes');
+
+        gate.complete();
+
+        await closing;
+
+        expect(await next, isNot(same(old)));
+
+        expect(provider.openAtBuild, [0, 0]);
+      });
+
+      test('a close that timed out for the app still holds the files: an '
+          'uninstall right after waits for it to end', () async {
+        debugImageGenCloseLimit = const Duration(milliseconds: 20);
+
+        addTearDown(() => debugImageGenCloseLimit = null);
+
+        final gate = Completer<void>();
+
+        final provider = _FakeImageGeneratorProvider()..closeGate = gate.future;
+
+        ImageGeneratorRegistry.instance.registerAll([provider]);
+
+        await sdTurbo().install();
+
+        final generator = await FlutterEdgeAi.getActiveImageGenerator();
+
+        final file = provider.built.single.files.path('taesd.gguf');
+
+        await expectLater(generator.close(), throwsA(isA<TimeoutException>()));
+
+        final uninstall = FlutterEdgeAi.uninstallImageGenerator();
+
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+
+        expect(File(file).existsSync(), isTrue, reason: 'still closing');
+
+        gate.complete();
+
+        await uninstall;
+
+        expect(File(file).existsSync(), isFalse);
+      });
+
+      test('uninstallModel by file name closes the generator the cache still '
+          'holds from it', () async {
+        ImageGeneratorRegistry.instance.registerAll([
+          _FakeImageGeneratorProvider(),
+        ]);
+        await sdTurbo().install();
+        final generator = await FlutterEdgeAi.getActiveImageGenerator();
+        await FlutterEdgeAi.clearActiveImageGenIdentity();
+
+        await FlutterEdgeAi.uninstallModel('taesd.gguf');
+
+        expect(generator.isClosed, isTrue);
+      });
+
+      test('an install of two files with their roles and sizes is active, '
+          'and its provider builds the generator from the installation\'s '
+          'files, once', () async {
+        final provider = _FakeImageGeneratorProvider();
+        ImageGeneratorRegistry.instance.registerAll([provider]);
+
+        final installation = await sdTurbo().install();
+
+        expect(FlutterEdgeAi.hasActiveImageGenerator(), isTrue);
+        expect(FlutterEdgeAi.activeImageGeneratorSpec?.name, 'sd_turbo');
+        final generator = await FlutterEdgeAi.getActiveImageGenerator();
+        final built = provider.built.single;
+        expect(built.files.installationId, installation.installationId);
+        expect(built.files.files, ['sd_turbo.gguf', 'taesd.gguf']);
+        for (final f in built.files.files) {
+          expect(File(built.files.path(f)).existsSync(), isTrue);
+        }
+        expect([for (final f in built.spec.files) f.role], [checkpoint, null]);
+        expect(await FlutterEdgeAi.getActiveImageGenerator(), same(generator));
+        final [listed] = await FlutterEdgeAi.listInstallations(
+          type: ModelManagementType.imageGen,
+        );
+        expect(listed.installationId, installation.installationId);
+        expect(listed.isActive, isTrue);
+      });
+
+      test('with no provider nothing is downloaded', () async {
+        _FixtureDownloadService.downloaded.clear();
+        await expectLater(
+          sdTurbo().install(),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains('initialize(imageGenerators:'),
+            ),
+          ),
+        );
+        ImageGeneratorRegistry.instance.registerAll([
+          _FakeImageGeneratorProvider(claims: false),
+        ]);
+        await expectLater(sdTurbo().install(), throwsStateError);
+        expect(_FixtureDownloadService.downloaded, isEmpty);
+        expect(FlutterEdgeAi.hasActiveImageGenerator(), isFalse);
+      });
+
+      test('a builder with no file, or one file twice, is refused', () async {
+        ImageGeneratorRegistry.instance.registerAll([
+          _FakeImageGeneratorProvider(),
+        ]);
+        await expectLater(
+          FlutterEdgeAi.installImageGenerator().install(),
+          throwsStateError,
+        );
+        expect(
+          () => FlutterEdgeAi.installImageGenerator()
+              .fromNetwork(checkpointUrl)
+              .fromNetwork('https://example.com/other/sd_turbo.gguf'),
+          throwsArgumentError,
+        );
+      });
+
+      test('another size is refused before it is made active', () async {
+        ImageGeneratorRegistry.instance.registerAll([
+          _FakeImageGeneratorProvider(),
+        ]);
+        await expectLater(
+          sdTurbo(size: _fixtureBytes.length + 1).install(),
+          throwsA(isA<ModelValidationException>()),
+        );
+        expect(FlutterEdgeAi.hasActiveImageGenerator(), isFalse);
+      });
+
+      test('uninstalling the active generator closes it first', () async {
+        ImageGeneratorRegistry.instance.registerAll([
+          _FakeImageGeneratorProvider(),
+        ]);
+        await sdTurbo().install();
+        final generator = await FlutterEdgeAi.getActiveImageGenerator();
+
+        await FlutterEdgeAi.uninstallImageGenerator();
+
+        expect(generator.isClosed, isTrue);
+        expect(FlutterEdgeAi.hasActiveImageGenerator(), isFalse);
+        expect(
+          await FlutterEdgeAi.listInstallations(
+            type: ModelManagementType.imageGen,
+          ),
+          isEmpty,
+        );
+      });
+
+      test('another preferredBackend closes the cached generator and builds '
+          'another', () async {
+        final provider = _FakeImageGeneratorProvider();
+        ImageGeneratorRegistry.instance.registerAll([provider]);
+        await sdTurbo().install();
+        final cpu = await FlutterEdgeAi.getActiveImageGenerator(
+          preferredBackend: PreferredBackend.cpu,
+        );
+
+        final gpu = await FlutterEdgeAi.getActiveImageGenerator(
+          preferredBackend: PreferredBackend.gpu,
+        );
+
+        expect(cpu.isClosed, isTrue);
+        expect(gpu, isNot(same(cpu)));
+        expect(
+          provider.built.last.config.preferredBackend,
+          PreferredBackend.gpu,
+        );
+      });
+
+      test(
+        'the same model from another source replaces the first, new first',
+        () async {
+          ImageGeneratorRegistry.instance.registerAll([
+            _FakeImageGeneratorProvider(),
+          ]);
+          final first = await sdTurbo().install();
+          final firstPaths = await FlutterEdgeAiPlugin.instance.modelManager
+              .getModelFilePaths(first.spec);
+          final second = await FlutterEdgeAi.installImageGenerator()
+              .fromNetwork('https://example.com/mirror/sd_turbo.gguf')
+              .fromNetwork('https://example.com/mirror/taesd.gguf')
+              .install();
+
+          expect(second.installationId, isNot(first.installationId));
+          for (final path in firstPaths!.values) {
+            expect(File(path).existsSync(), isFalse, reason: path);
+          }
+          expect(
+            await FlutterEdgeAi.listInstallations(
+              type: ModelManagementType.imageGen,
+            ),
+            hasLength(1),
+          );
+        },
+      );
+
+      test(
+        'other defaults close the cached generator and build another ',
+        () async {
+          final provider = _FakeImageGeneratorProvider();
+          ImageGeneratorRegistry.instance.registerAll([provider]);
+          await sdTurbo().install();
+          final one = await FlutterEdgeAi.getActiveImageGenerator(
+            defaults: const ImageGenConfig(steps: 1),
+          );
+          expect(
+            await FlutterEdgeAi.getActiveImageGenerator(
+              defaults: const ImageGenConfig(steps: 1),
+            ),
+            same(one),
+          );
+
+          final four = await FlutterEdgeAi.getActiveImageGenerator(
+            defaults: const ImageGenConfig(steps: 4),
+          );
+
+          expect(one.isClosed, isTrue);
+          expect(four, isNot(same(one)));
+        },
+      );
+
+      test('a second installation is made active by its id, replacing the '
+          'cached generator', () async {
+        ImageGeneratorRegistry.instance.registerAll([
+          _FakeImageGeneratorProvider(),
+        ]);
+        final first = await sdTurbo().install();
+        final second = await FlutterEdgeAi.installImageGenerator()
+            .fromNetwork('https://example.com/sd/sd15.gguf')
+            .install(activate: false);
+        final generator = await FlutterEdgeAi.getActiveImageGenerator();
+
+        await FlutterEdgeAi.activateImageGenerator(second.installationId);
+        final next = await FlutterEdgeAi.getActiveImageGenerator();
+
+        expect(FlutterEdgeAi.activeImageGeneratorSpec?.name, 'sd15');
+        expect(next, isNot(same(generator)));
+        expect(generator.isClosed, isTrue);
+        expect(first.installationId, isNot(second.installationId));
+      });
+
+      Future<_FakeImageGeneratorProvider> restart() async {
+        _resetRegistries();
+        await ServiceRegistry.initialize(
+          downloadService: _FixtureDownloadService(_fixtureBytes),
+        );
+        final provider = _FakeImageGeneratorProvider();
+        ImageGeneratorRegistry.instance.registerAll([provider]);
+        FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
+        await FlutterEdgeAiPlugin.instance.modelManager.ensureInitialized();
+        return provider;
+      }
+
+      test('the active installation is restored at the next start, with its '
+          'files\' roles', () async {
+        ImageGeneratorRegistry.instance.registerAll([
+          _FakeImageGeneratorProvider(),
+        ]);
+        await sdTurbo().install();
+
+        final provider = await restart();
+
+        expect(FlutterEdgeAi.activeImageGeneratorSpec?.name, 'sd_turbo');
+        await FlutterEdgeAi.getActiveImageGenerator();
+        final built = provider.built.single;
+        expect([for (final f in built.spec.files) f.role], [checkpoint, null]);
+      });
+
+      test(
+        'fromFile reads the app\'s files in place, by their install '
+        'records, as the other roles do, and is restored with its roles',
+        () async {
+          final provider = _FakeImageGeneratorProvider();
+          ImageGeneratorRegistry.instance.registerAll([provider]);
+          File pick(String name) => File('${documents.path}/picked/$name')
+            ..createSync(recursive: true)
+            ..writeAsBytesSync(_fixtureBytes);
+          final model = pick('sd15.gguf');
+          final vae = pick('sd15_vae.gguf');
+
+          await FlutterEdgeAi.installImageGenerator()
+              .fromFile(model.path, role: checkpoint)
+              .fromFile(vae.path, role: const ModelFileRole('vae'))
+              .install();
+          await FlutterEdgeAi.getActiveImageGenerator();
+
+          expect(provider.built.single.files.path('sd15.gguf'), model.path);
+          expect(provider.built.single.files.path('sd15_vae.gguf'), vae.path);
+          expect(
+            await ServiceRegistry.instance.modelRepository.loadModel(
+              'sd15_vae.gguf',
+            ),
+            isA<repo.ModelInfo>().having(
+              (r) => r.type,
+              'type',
+              repo.ModelType.imageGen,
+            ),
+          );
+
+          final restarted = await restart();
+          await FlutterEdgeAi.getActiveImageGenerator();
+          final built = restarted.built.single;
+          expect(built.files.path('sd15_vae.gguf'), vae.path);
+          expect(
+            [for (final f in built.spec.files) f.role],
+            [checkpoint, const ModelFileRole('vae')],
+          );
+        },
+      );
+    });
+  }
+
   group('installations by id (PR 6)', () {
     /// Installs a second model of [role] from another source, under other
     /// names (TTS: another voice type): its result's installationId.
@@ -4540,6 +4988,7 @@ void _resetRegistries() {
   SttRegistry.instance.reset();
   TtsRegistry.instance.reset();
   DecisionModelRegistry.instance.reset();
+  ImageGeneratorRegistry.instance.reset();
 }
 
 Future<void> _installEmbedder() => FlutterEdgeAi.installEmbedder()
@@ -4824,7 +5273,7 @@ Future<void> _recordAsLaterRelease(String id) async {
   final record = jsonDecode(prefs.getString('model_$id')!) as Map;
   await prefs.setString(
     'model_$id',
-    jsonEncode({...record, 'type': 'ModelType.imageGen'}),
+    jsonEncode({...record, 'type': 'ModelType.hologram'}),
   );
 }
 
@@ -4867,6 +5316,64 @@ class _SwappingRepository extends SharedPreferencesModelRepository {
 }
 
 /// A provider of every decision model, recording what it built.
+final class _FakeImageGeneratorProvider extends ImageGeneratorProvider {
+  _FakeImageGeneratorProvider({this.claims = true});
+
+  final bool claims;
+  final built = <_FakeImageGenerator>[];
+
+  /// For each build, how many generators built before it were still open.
+  final openAtBuild = <int>[];
+
+  /// What each generator's closeModel waits for, when set.
+  Future<void>? closeGate;
+
+  @override
+  String get name => 'FakeImageGenerator';
+
+  @override
+  bool canHandle(ImageGenModelSpec spec) => claims;
+
+  @override
+  Future<ImageGenerator> createModel(
+    ImageGenModelSpec spec,
+    InstallationFiles files,
+    RuntimeConfig config,
+  ) async {
+    final generator = _FakeImageGenerator(spec, files, config)
+      ..closeGate = closeGate;
+    openAtBuild.add(built.where((g) => !g.isClosed).length);
+    built.add(generator);
+    return generator;
+  }
+}
+
+final class _FakeImageGenerator extends ImageGenerator {
+  _FakeImageGenerator(this.spec, this.files, this.config);
+
+  @override
+  final ImageGenModelSpec spec;
+  final InstallationFiles files;
+  final RuntimeConfig config;
+
+  var closeModelCalls = 0;
+  Future<void>? closeGate;
+
+  @override
+  PreferredBackend get activeBackend =>
+      config.preferredBackend ?? PreferredBackend.cpu;
+
+  @override
+  Future<void> closeModel() async {
+    await closeGate;
+    closeModelCalls++;
+  }
+
+  @override
+  ImageGenerationTask runGeneration(ImageRequest request) =>
+      throw UnimplementedError();
+}
+
 final class _FakeDecisionProvider extends DecisionModelProvider
     implements MultiModelEngine {
   _FakeDecisionProvider({this.refusal, this.failBuild = false});

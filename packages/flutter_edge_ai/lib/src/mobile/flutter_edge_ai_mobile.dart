@@ -3,6 +3,11 @@ import 'dart:async';
 import 'package:flutter_edge_ai/src/model_management/model_leases.dart';
 import 'package:flutter_edge_ai/src/decision_model/active_decision_model.dart';
 import 'package:flutter_edge_ai/src/model_management/lease_of_spec.dart';
+import 'package:flutter_edge_ai/src/image_gen/active_image_generator.dart';
+import 'package:flutter_edge_ai/src/image_gen/image_generator.dart'
+    show ImageGenerator;
+import 'package:flutter_edge_ai/src/image_gen/image_generation.dart'
+    show ImageGenConfig;
 import 'package:flutter_edge_ai/src/decision_model/decision_model.dart'
     show DecisionModel;
 import 'package:flutter_edge_ai/src/model_management/decision_slot.dart';
@@ -42,7 +47,14 @@ import '../api/v2_route.dart'
         prepareLegacyInstall;
 import '../model_management/install_rule.dart';
 import '../model_management/v2/installation_draft.dart'
-    show InstallationDraft, filelessCarrier, filelessCarrierOf;
+    show
+        InstallationDraft,
+        filelessCarrier,
+        filelessCarrierOf,
+        imageGenAutoRole;
+import '../model_management/active_image_gen_identity.dart';
+import '../model_management/image_gen_slot.dart';
+import '../model_management/installation_manifest.dart' show OwnManifest;
 import '../model_management/restored_filename.dart';
 import '../model_management/utils/local_file.dart';
 import '../model_management/utils/download_temp_reclaim.dart';
@@ -81,6 +93,7 @@ class FlutterEdgeAiMobile extends FlutterEdgeAiPlugin {
       tts: _ttsCache.closeForRemoval,
     );
     attachDecisionModelCache(this, _decisionCache.closeForRemoval);
+    attachImageGeneratorCache(this, _imageGeneratorCache.closeForRemoval);
   }
 
   /// The cached inference model and the rules for reusing it, shared with the
@@ -501,6 +514,21 @@ class FlutterEdgeAiMobile extends FlutterEdgeAiPlugin {
     noteLoadedBy(specForBackend, backend);
     return recognizer;
   }
+
+  /// The cached image generator, shared with the other shells (design 12.3).
+  final _imageGeneratorCache = newImageGeneratorCache();
+
+  @override
+  Future<ImageGenerator> createImageGenerator({
+    PreferredBackend? preferredBackend,
+    ImageGenConfig defaults = const ImageGenConfig(),
+  }) => obtainActiveImageGenerator(
+    _imageGeneratorCache,
+    modelManager,
+    preferredBackend: preferredBackend,
+    defaults: defaults,
+    read: (path) => File(path).readAsBytes(),
+  );
 
   /// The cached decision model, shared with the other shells (design 12.1).
   final _decisionCache = newDecisionModelCache();

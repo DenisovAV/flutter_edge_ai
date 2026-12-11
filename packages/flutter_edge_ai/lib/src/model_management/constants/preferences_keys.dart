@@ -191,6 +191,12 @@ class PreferencesKeys {
   static const String activeDecisionCatalogName =
       'active_decision_catalog_name';
 
+  /// The active image generation model's identity (design 12.3): one
+  /// versioned JSON record, as the embedder's
+  /// ([activeEmbeddingIdentityRecord]).
+  static const String activeImageGenIdentityRecord =
+      'active_image_gen_identity_record';
+
   // ============================================================================
   // Install
   // ============================================================================

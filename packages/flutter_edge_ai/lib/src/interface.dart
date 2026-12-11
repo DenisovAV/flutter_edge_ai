@@ -3,6 +3,10 @@ import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/src/decision_model/decision_model.dart'
     show DecisionModel;
+import 'package:flutter_edge_ai/src/image_gen/image_generator.dart'
+    show ImageGenerator;
+import 'package:flutter_edge_ai/src/image_gen/image_generation.dart'
+    show ImageGenConfig;
 import 'package:flutter_edge_ai/src/lifecycle/close_notifier.dart';
 import 'package:flutter_edge_ai/src/tool.dart';
 import 'package:flutter_edge_ai/src/chat.dart';
@@ -272,6 +276,19 @@ abstract class FlutterEdgeAiPlugin extends PlatformInterface {
     PreferredBackend? preferredBackend,
   }) async => throw UnsupportedError(
     '$runtimeType has no decision role: it needs core\'s shells.',
+  );
+
+  /// The active image generator (`FlutterEdgeAi.getActiveImageGenerator`),
+  /// built by its provider and cached until another model of the slot, a
+  /// close or an uninstall replaces it. Core's shells implement it; this
+  /// default throws [UnsupportedError]. Internal: the imageGen role has
+  /// nothing on `FlutterEdgeAiPlugin` for apps or other plugins.
+  @internal
+  Future<ImageGenerator> createImageGenerator({
+    PreferredBackend? preferredBackend,
+    ImageGenConfig defaults = const ImageGenConfig(),
+  }) async => throw UnsupportedError(
+    '$runtimeType has no imageGen role: it needs core\'s shells.',
   );
 }
 

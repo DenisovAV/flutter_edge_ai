@@ -18,6 +18,9 @@ String? _mainKey(
   'tts' => 'tts:${identity?['family']}',
   // A custom model is keyed by its name, as a voice by its type.
   'custom' => 'custom:${identity?['name']}',
+  // An image generator's files carry the provider's roles, not `model`: its
+  // first file is its main one.
+  'imageGen' => files.firstOrNull?.path,
   'inference' when identity?['directory'] is String =>
     'dir:${identity!['directory']}',
   _ => files.where((f) => f.role == 'model').firstOrNull?.path,

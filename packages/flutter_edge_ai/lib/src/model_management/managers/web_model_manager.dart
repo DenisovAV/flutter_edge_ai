@@ -1,5 +1,7 @@
 import 'package:flutter_edge_ai/src/model_management/forgets_initialization.dart';
 import 'package:flutter_edge_ai/src/model_management/decision_slot.dart';
+import 'package:flutter_edge_ai/src/model_management/active_image_gen_identity.dart';
+import 'package:flutter_edge_ai/src/model_management/image_gen_slot.dart';
 import 'package:flutter_edge_ai/src/lifecycle/activation_step.dart';
 import 'package:flutter_edge_ai/src/model_management/reads_no_file.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
@@ -41,6 +43,7 @@ import 'package:flutter_edge_ai/src/utils/file_name_utils.dart';
 class WebModelManager extends ModelFileManager
     implements
         DecisionSlot,
+        ImageGenSlot,
         InstalledModelActivation,
         ActiveEmbeddingIdentityObserver,
         ForgetsInitialization {
@@ -80,6 +83,7 @@ class WebModelManager extends ModelFileManager
       ('embedding', _restoreActiveEmbeddingModel),
       ('stt', _restoreActiveSttModel),
       ('decision', _restoreActiveDecisionModel),
+      ('imageGen', _restoreActiveImageGenModel),
     ]) {
       try {
         await restore();
@@ -591,6 +595,56 @@ class WebModelManager extends ModelFileManager
     edgeAiLog('[WebModelManager] restored active decision model: $name');
   }
 
+  /// Mirror of [_restoreActiveDecisionModel] for the imageGen role: every
+  /// recorded file must still be installed.
+  Future<void> _restoreActiveImageGenModel() async {
+    final prefs = await SharedPreferences.getInstance();
+    final (:record, :rejection) = ActiveImageGenIdentityRecord.decode(
+      prefs.getString(PreferencesKeys.activeImageGenIdentityRecord),
+    );
+    if (rejection != null) {
+      restoreNotice(
+        '[WebModelManager] active image generator restore: its record is '
+        'refused, because $rejection — skipping',
+      );
+      return;
+    }
+    if (record == null) return;
+    final repository = ServiceRegistry.instance.modelRepository;
+    for (final f in record.files) {
+      if (!await repository.isInstalled(f.filename)) {
+        _restoreSkipped(
+          '[WebModelManager] active image generator restore: ${f.filename} '
+          'missing — skipping',
+        );
+        return;
+      }
+    }
+    if (record.files.isEmpty) {
+      restoreNotice(
+        '[WebModelManager] active image generator restore: it names an '
+        'installation, which the web does not hold — skipping',
+      );
+      return;
+    }
+    _activeImageGenModel = ImageGenModelSpec(
+      name: record.name,
+      files: [
+        for (final f in record.files)
+          ImageGenModelFile(
+            source: f.source,
+            filename: f.filename,
+            role: f.role,
+          ),
+      ],
+      variantId: record.variantId,
+      catalogName: record.catalogName,
+    );
+    edgeAiLog(
+      '[WebModelManager] restored active image generator: ${record.name}',
+    );
+  }
+
   /// Checks if a model is installed
   ///
   /// Phase 5.3: Delegates to Modern API (ModelRepository) instead of
@@ -773,6 +827,7 @@ class WebModelManager extends ModelFileManager
     ModelManagementType.stt => repo.ModelType.stt,
     ModelManagementType.decision => repo.ModelType.decision,
     ModelManagementType.custom => repo.ModelType.custom,
+    ModelManagementType.imageGen => repo.ModelType.imageGen,
     ModelManagementType.tts => repo.ModelType.tts,
   };
 
@@ -1032,6 +1087,7 @@ class WebModelManager extends ModelFileManager
   ModelSpec? _activeSttModel;
   ModelSpec? _activeTtsModel;
   ModelSpec? _activeDecisionModel;
+  ModelSpec? _activeImageGenModel;
 
   /// Gets the currently active inference model specification
   @override
@@ -1052,6 +1108,10 @@ class WebModelManager extends ModelFileManager
   /// Gets the currently active decision model specification
   @override
   ModelSpec? get activeDecisionModel => _activeDecisionModel;
+
+  /// Gets the currently active image generation model specification
+  @override
+  ModelSpec? get activeImageGenModel => _activeImageGenModel;
 
   /// Clears model cache (legacy method)
   ///
@@ -1126,6 +1186,20 @@ class WebModelManager extends ModelFileManager
   }
 
   @override
+  Future<void> clearActiveImageGenIdentity() async {
+    await _ensureInitialized();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(PreferencesKeys.activeImageGenIdentityRecord);
+      _activeImageGenModel = null;
+    } catch (e) {
+      edgeAiLog('[WebModelManager] clearActiveImageGenIdentity failed: $e');
+      rethrow;
+    }
+    edgeAiLog('WebModelManager: active image generation identity cleared');
+  }
+
+  @override
   Future<void> clearActiveTtsIdentity() async {
     // TTS is native-only; web keeps only the in-memory reference (no prefs).
     _activeTtsModel = null;
@@ -1165,6 +1239,16 @@ class WebModelManager extends ModelFileManager
       });
       _activeDecisionModel = spec;
       edgeAiLog('✅ Set active decision model: ${spec.name}');
+    } else if (spec is ImageGenModelSpec) {
+      final prefs = await SharedPreferences.getInstance();
+      if (!await prefs.setString(
+        PreferencesKeys.activeImageGenIdentityRecord,
+        ActiveImageGenIdentityRecord.fromSpec(spec).encode(),
+      )) {
+        throw StateError('the active image generator was not stored');
+      }
+      _activeImageGenModel = spec;
+      edgeAiLog('✅ Set active image generator: ${spec.name}');
     } else if (spec is TtsModelSpec) {
       // TTS is native-only; on web we keep the in-memory reference so the API
       // doesn't throw, but do not persist/restore (its backend is a stub).

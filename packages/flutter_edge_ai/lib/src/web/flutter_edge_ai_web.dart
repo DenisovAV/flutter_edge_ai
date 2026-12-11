@@ -1,6 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter_edge_ai/src/decision_model/active_decision_model.dart';
+import 'package:flutter_edge_ai/src/image_gen/active_image_generator.dart';
+import 'package:flutter_edge_ai/src/image_gen/image_generator.dart'
+    show ImageGenerator;
+import 'package:flutter_edge_ai/src/image_gen/image_generation.dart'
+    show ImageGenConfig;
 import 'package:flutter_edge_ai/src/decision_model/decision_model.dart'
     show DecisionModel;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
@@ -29,6 +34,7 @@ class FlutterEdgeAiWeb extends FlutterEdgeAiPlugin {
     attachEmbedderCache(this, _embedderCache);
     attachSlotModelCaches(this, stt: _sttCache.closeForRemoval);
     attachDecisionModelCache(this, _decisionCache.closeForRemoval);
+    attachImageGeneratorCache(this, _imageGeneratorCache.closeForRemoval);
   }
 
   static void registerWith(Registrar registrar) {
@@ -374,6 +380,22 @@ class FlutterEdgeAiWeb extends FlutterEdgeAiPlugin {
       sttConfig,
     );
   }
+
+  /// The cached image generator, shared with the other shells (design 12.3).
+  final _imageGeneratorCache = newImageGeneratorCache();
+
+  @override
+  Future<ImageGenerator> createImageGenerator({
+    PreferredBackend? preferredBackend,
+    ImageGenConfig defaults = const ImageGenConfig(),
+  }) => obtainActiveImageGenerator(
+    _imageGeneratorCache,
+    modelManager,
+    preferredBackend: preferredBackend,
+    defaults: defaults,
+    read: readWebFileBytes,
+    urls: webFileUrls,
+  );
 
   /// The cached decision model, shared with the other shells (design 12.1).
   final _decisionCache = newDecisionModelCache();

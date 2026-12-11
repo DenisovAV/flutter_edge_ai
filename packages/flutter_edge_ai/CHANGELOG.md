@@ -4,7 +4,6 @@
 - `installModel(...).fromHuggingFace(repo, preferredBackend:)` passes a backend hint to the resolver.
 - `installStt().fromHuggingFace(repo)` and `installTts().fromHuggingFace(repo)` install a speech catalog repo's variant.
 - **Behaviour change:** `InferenceChat.supportImage`/`supportAudio` report the media the chat's session takes.
-- **Breaking for `implements InferenceModelSession`:** add `validateMessage`; a refused message leaves `InferenceChat` unchanged.
 - Embedding backends decide if a file needs a tokenizer (`needsTokenizerFile`; such a spec is `isSelfContained`), and may run on the caller's isolate.
 - **Breaking for readers:** `EmbedderVariant.maxInputTokens` is `int?`; null means no token bound.
 - **Breaking:** Gemma 4 off `.litertlm`/`.bin` uses JSON tools; pass `fileType: litertlm` for native.
@@ -34,7 +33,6 @@
 - `hostNativeLibraryCandidates` tries local prebuilts before the hook's download cache, as the hooks do.
 
 ## 2.8.0
-- **Breaking for `implements SpeechRecognizer`/`SpeechSynthesizer`:** add streaming members; `extends` inherits non-streaming defaults.
 
 ## 2.7.2
 - `DeciderAnswer.confidence` docs: it equals Jev's confidence for Choice answers only.

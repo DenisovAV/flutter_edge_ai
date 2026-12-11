@@ -1194,12 +1194,12 @@ String? guidanceRefusalOf(GenAiClient client, {ffi.Abi? abi}) {
   if (!genAiArchiveHasGuidance(host)) {
     return 'The ORT-GenAI runtime bundled for $host is built without '
         'guidance (llguidance), so a format cannot be enforced there. It is '
-        'enforced on macOS arm64.';
+        'enforced on ${_enforcedHosts()}.';
   }
   if (!(debugVerifiedGuidanceAbis ?? _verifiedGuidanceAbis).contains(host)) {
     return 'ORT-GenAI guidance on $host has not been run through this engine '
         'yet: its archive includes guidance, and a format is enabled there '
-        'after that run passes. It is enforced on macOS arm64.';
+        'after that run passes. It is enforced on ${_enforcedHosts()}.';
   }
   final modelDir = client._modelDir;
   if (modelDir == null) return 'The ONNX model is not loaded.';
@@ -1210,6 +1210,26 @@ String? guidanceRefusalOf(GenAiClient client, {ffi.Abi? abi}) {
         'ORT-GenAI reads to enforce a format.';
   }
   return null;
+}
+
+/// The hosts a format is enforced on, from [_verifiedGuidanceAbis], for the
+/// refusal texts: "macOS arm64, Linux x64 and Windows x64".
+String _enforcedHosts() {
+  const names = {
+    ffi.Abi.macosArm64: 'macOS arm64',
+    ffi.Abi.linuxX64: 'Linux x64',
+    ffi.Abi.windowsX64: 'Windows x64',
+    ffi.Abi.windowsArm64: 'Windows ARM64',
+    ffi.Abi.androidArm64: 'Android arm64',
+    ffi.Abi.iosArm64: 'iOS arm64',
+  };
+  final hosts = [
+    for (final abi in debugVerifiedGuidanceAbis ?? _verifiedGuidanceAbis)
+      names[abi] ?? '$abi',
+  ];
+  if (hosts.isEmpty) return 'no host yet';
+  if (hosts.length == 1) return hosts.single;
+  return '${hosts.sublist(0, hosts.length - 1).join(', ')} and ${hosts.last}';
 }
 
 // ---------------------------------------------------------------------------

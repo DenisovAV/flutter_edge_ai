@@ -155,7 +155,11 @@ void main() {
       for (final abi in [Abi.windowsArm64, Abi.androidArm64]) {
         expect(
           guidanceRefusalOf(model.client, abi: abi),
-          allOf(contains('$abi'), contains('has not been run')),
+          allOf(
+            contains('$abi'),
+            contains('has not been run'),
+            contains('enforced on macOS arm64, Linux x64 and Windows x64.'),
+          ),
           reason: '$abi',
         );
       }
@@ -164,11 +168,16 @@ void main() {
     test(
       'a host whose archive has no guidance is refused, naming it',
       () async {
+        debugVerifiedGuidanceAbis = null;
         final (model, _) = await loaded('ios');
         for (final abi in [Abi.iosArm64, Abi.linuxArm64]) {
           expect(
             guidanceRefusalOf(model.client, abi: abi),
-            allOf(contains('$abi'), contains('without guidance')),
+            allOf(
+              contains('$abi'),
+              contains('without guidance'),
+              contains('enforced on macOS arm64, Linux x64 and Windows x64.'),
+            ),
           );
         }
       },

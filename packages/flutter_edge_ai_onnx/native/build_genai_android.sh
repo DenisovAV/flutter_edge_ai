@@ -16,13 +16,12 @@
 # with the pinned toolchain below and its aarch64-linux-android target
 # (`rustup toolchain install $RUST_TOOLCHAIN --target aarch64-linux-android`).
 #
-# Sources: github.com/microsoft/onnxruntime-genai and
-# github.com/microsoft/onnxruntime-extensions answer 404 since 2026-11-17, so
-# both come from source archives of the pinned commits (`git archive`,
-# `gzip -n`, byte-reproducible), checked against the SHA-256 below and against
-# the commit `git archive` records in them (`git get-tar-commit-id`). Their
-# default URL is this repository's mirror release; GENAI_SRC_URL and
-# EXT_SRC_URL point elsewhere. llguidance and corrosion are still fetched by
+# Sources: ORT-GenAI and onnxruntime-extensions come from source archives of
+# the pinned commits (`git archive`, `gzip -n`, byte-reproducible), checked
+# against the SHA-256 below and against the commit `git archive` records in
+# them (`git get-tar-commit-id`). Their default URL is this repository's
+# `native-onnx-genai-v0.20.0-b` release; GENAI_SRC_URL and EXT_SRC_URL point
+# elsewhere. llguidance and corrosion are still fetched by
 # the build at the commits ORT-GenAI pins.
 # The output is not byte-reproducible across machines: the NDK version and the
 # zip entry times change it. The build directory and the Cargo home are
@@ -113,7 +112,7 @@ fi
 
 GENAI_COMMIT=68745efd083d0cb03b94e7c3f175a918abf428f6  # v0.20.0
 EXT_COMMIT=ff54fe1746ae8ce29f5f1ff3fe94cce9d452d88e    # ORT-GenAI's deps.txt pin
-MIRROR=https://github.com/DenisovAV/flutter_edge_ai/releases/download/mirror-onnxruntime-genai-v0.20.0
+MIRROR=https://github.com/DenisovAV/flutter_edge_ai/releases/download/native-onnx-genai-v0.20.0-b
 GENAI_SRC_URL=${GENAI_SRC_URL:-$MIRROR/onnxruntime-genai-0.20.0-src.tar.gz}
 GENAI_SRC_SHA256=5a163f5deaa662ad8cd594292afc0566803af571fb50115e0d470b1acaad1d89
 EXT_SRC_URL=${EXT_SRC_URL:-$MIRROR/onnxruntime-extensions-ff54fe17-src.tar.gz}
@@ -161,12 +160,13 @@ if ! grep -qx aarch64-linux-android <<<"$targets"; then
   echo "install Rust $RUST_TOOLCHAIN with its Android target: rustup toolchain install $RUST_TOOLCHAIN --target aarch64-linux-android" >&2; exit 1; fi
 export RUSTUP_TOOLCHAIN=$RUST_TOOLCHAIN
 # Rust panic locations name each crate's source path: map the Cargo registry
-# and the build directory out, as -ffile-prefix-map does for C/C++. Corrosion
-# sets no RUSTFLAGS of its own for llguidance, so cargo reads these.
+# and the build directory out, as -ffile-prefix-map does for C/C++. Set for
+# the Android target only: plain RUSTFLAGS would silently replace any
+# rustflags a .cargo/config.toml sets.
 CARGO_HOME_DIR=${CARGO_HOME:-$HOME/.cargo}
 case "$CARGO_HOME_DIR$WORK" in *' '*)
-  echo "RUSTFLAGS cannot carry a path with a space: $CARGO_HOME_DIR, $WORK" >&2; exit 1;; esac
-export RUSTFLAGS="--remap-path-prefix=$CARGO_HOME_DIR=/cargo --remap-path-prefix=$WORK=."
+  echo "rustflags cannot carry a path with a space: $CARGO_HOME_DIR, $WORK" >&2; exit 1;; esac
+export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="--remap-path-prefix=$CARGO_HOME_DIR=/cargo --remap-path-prefix=$WORK=."
 
 # ORT 1.32.0 headers + library: the pin the package ships on every host.
 if [ ! -f ort/jni/arm64-v8a/libonnxruntime.so ]; then

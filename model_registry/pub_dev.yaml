@@ -9,8 +9,8 @@
 # hand. `dart run bin/registry.dart pub-check` compares it with
 # pub.dev. See README.md, "What pub.dev ships".
 packages:
-  flutter_edge_ai_litertlm: 1.23.1
-  flutter_edge_ai_speech: 0.7.3
+  flutter_edge_ai_litertlm: 1.24.0
+  flutter_edge_ai_speech: 0.7.4
 litertlm_dart: 0.20.2
 native_release: native-v0.20.2
 archives:

@@ -95,7 +95,7 @@ String _rebuiltChunkJson(lm.Message chunk) => jsonEncode({
 /// Scores options for `createDecider` ([openOptionScorer]) on the CPU and
 /// GPU backends (not the NPU), from the decision litetune wrote into the
 /// model file ([decisionRead], read when the model was loaded).
-base class FfiInferenceModel extends InferenceModel with CloseNotifier {
+base class FfiInferenceModel extends InferenceModel {
   FfiInferenceModel({
     required this.engine,
     required this.maxTokens,
@@ -206,10 +206,6 @@ base class FfiInferenceModel extends InferenceModel with CloseNotifier {
 
   FfiInferenceModelSession? _session;
   Completer<InferenceModelSession>? _createCompleter;
-  bool _isClosed = false;
-
-  @override
-  bool get isClosed => _isClosed;
 
   /// Sessions opened via [openSession] — detached from the legacy [_session]
   /// singleton. Each owns its own conversation handle.
@@ -308,7 +304,7 @@ base class FfiInferenceModel extends InferenceModel with CloseNotifier {
   /// options.
   @override
   Future<OptionScorer> openOptionScorer() async {
-    if (_isClosed) throw StateError('The model is closed.');
+    if (isClosing) throw StateError('The model is closed.');
     if (engineRunsGpuArtisan(engine)) {
       // Its scoring was never measured, and the LiteRT-LM #3561 self-check
       // that would catch a wrong one is skipped in release builds.
@@ -446,7 +442,7 @@ base class FfiInferenceModel extends InferenceModel with CloseNotifier {
     int? maxOutputTokens,
     ToolChoice toolChoice = ToolChoice.auto,
   }) async {
-    if (_isClosed) {
+    if (isClosing) {
       throw StateError(
         'Model is closed. Create a new instance to use it again',
       );
@@ -514,7 +510,7 @@ base class FfiInferenceModel extends InferenceModel with CloseNotifier {
           _defaultSampler(explicit, sampling),
         );
       } on StateError {
-        if (_isClosed) {
+        if (isClosing) {
           throw StateError('Model was closed while creating a session');
         }
         rethrow;
@@ -529,7 +525,7 @@ base class FfiInferenceModel extends InferenceModel with CloseNotifier {
       // createConversationHandle now suspends across an isolate round trip, so
       // close() can have run while we were away. Without this the caller gets a
       // working-looking session whose conversation belongs to a dead engine.
-      if (_isClosed) {
+      if (isClosing) {
         await conversation.close();
         throw StateError('Model was closed while creating a session');
       }
@@ -595,7 +591,7 @@ base class FfiInferenceModel extends InferenceModel with CloseNotifier {
       :toolChoice,
     ) = request;
     final jsonSchema = responseFormat?.schemaJson;
-    if (_isClosed) {
+    if (isClosing) {
       throw StateError(
         'Model is closed. Create a new instance to use it again',
       );
@@ -642,7 +638,7 @@ base class FfiInferenceModel extends InferenceModel with CloseNotifier {
         _defaultSampler(explicit, sampling),
       );
     } on StateError {
-      if (_isClosed) {
+      if (isClosing) {
         throw StateError('Model was closed while opening a session');
       }
       rethrow;
@@ -654,7 +650,7 @@ base class FfiInferenceModel extends InferenceModel with CloseNotifier {
     }
     // The create suspends across an isolate round trip, so close() can have
     // run meanwhile.
-    if (_isClosed) {
+    if (isClosing) {
       await conversation.close();
       throw StateError('Model was closed while opening a session');
     }
@@ -730,7 +726,7 @@ base class FfiInferenceModel extends InferenceModel with CloseNotifier {
     String? systemInstruction,
     int? maxOutputTokens,
   }) async {
-    if (_isClosed) {
+    if (isClosing) {
       throw StateError(
         'Model is closed. Create a new instance to use it again',
       );
@@ -843,47 +839,48 @@ base class FfiInferenceModel extends InferenceModel with CloseNotifier {
         ]
       : const [];
 
-  /// The teardown in progress, shared by every caller of [close]: a second
-  /// call waits for it instead of returning at once, so core can tell when
-  /// the model is really gone before it builds the next one.
-  Future<void>? _closeFuture;
-
+  /// Frees the native engine. Core has closed every session of this model
+  /// first (the singleton one and those [openSession] opened).
+  ///
+  /// A shutdown that times out (a native turn that has not ended yet) is
+  /// tried again, said in release builds each time, until the engine is
+  /// freed: the model stays closing meanwhile, so core's caches and leases
+  /// keep its files. It throws only after [liteRtLmShutdownAttempts].
   @override
-  Future<void> close() {
-    final teardown = _closeFuture;
-    if (teardown != null) return teardown;
-    final attempt = _close();
-    _closeFuture = attempt;
-    unawaited(
-      attempt.onError((_, _) {
-        if (identical(_closeFuture, attempt)) _closeFuture = null;
-      }),
-    );
-    return attempt;
-  }
-
-  Future<void> _close() async {
-    _isClosed = true;
+  Future<void> closeModel() async {
+    _openSessions.clear();
     try {
-      await _session?.close();
-      // Copy because close() mutates _openSessions via the onClose callback.
-      for (final s in _openSessions.toList()) {
-        await s.close();
+      for (var attempt = 1; ; attempt++) {
+        try {
+          // Awaited: shutdown() defers engine_delete until any conversation
+          // create suspended on its spawned isolate has finished.
+          await engine.close();
+          return;
+        } on TimeoutException catch (e) {
+          if (attempt >= liteRtLmShutdownAttempts) rethrow;
+          // `print`: release builds are where an engine left resident is
+          // debugged.
+          // ignore: avoid_print
+          print(
+            '[flutter_edge_ai_litertlm] WARNING: closing the model: '
+            '${e.message} Trying again (attempt ${attempt + 1} of '
+            '$liteRtLmShutdownAttempts).',
+          );
+        }
       }
-      _openSessions.clear();
     } finally {
-      // Awaited: shutdown() defers engine_delete until any conversation create
-      // suspended on its spawned isolate has finished.
-      await engine.close();
       onClose(); // legacy hook (engine passes a no-op)
-      fireCloseListeners(); // core's singleton-reset, registered via addCloseListener
     }
   }
 }
 
+/// How many times [FfiInferenceModel.closeModel] tries the native shutdown,
+/// each bounded at 10 s by the client, before it gives up.
+const liteRtLmShutdownAttempts = 30;
+
 /// FFI implementation of InferenceModelSession over one [lm.Conversation].
 /// Buffers query chunks until [getResponse] is called.
-class FfiInferenceModelSession extends InferenceModelSession
+base class FfiInferenceModelSession extends InferenceModelSession
     with RawSdkResponseSession {
   FfiInferenceModelSession({
     required this.conversation,
@@ -1385,14 +1382,9 @@ class FfiInferenceModelSession extends InferenceModelSession
     );
   }
 
+  /// Core calls it once, from [close].
   @override
-  Future<void> close() async {
-    // Idempotent: a superseded singleton session and the live one can both
-    // be closed by a caller, and createSession also closes the prior
-    // session before opening a new one — a second close must not re-run
-    // conversation.close() / onClose(). See the createSession comment and
-    // #308.
-    if (_isClosed) return;
+  Future<void> closeSession() async {
     _isClosed = true;
     _closedSignal.complete();
     _queryBuffer.clear();

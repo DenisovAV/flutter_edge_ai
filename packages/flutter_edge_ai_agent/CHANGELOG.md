@@ -1,3 +1,6 @@
+## 0.4.5
+- `AgentLoop.run` with an image or audio the chat does not take names the chat flag it needs.
+
 ## 0.4.4
 - Removes a stray line from the `kitchen-adventure` example skill.
 

@@ -1,4 +1,4 @@
-## Unreleased
+## 2.9.0
 - **Breaking for engines:** core owns `close` of every role; engines implement `closeModel`/`closeSession`.
 - `BackendInitException` and the engine SPI `initializeWithBackendFallback` move here from flutter_edge_ai_litertlm.
 - `installModel(...).fromHuggingFace(repo, preferredBackend:)` passes a backend hint to the resolver.

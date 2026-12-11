@@ -36,6 +36,7 @@ const _withheld = <String, Set<PreferredBackend>>{
   'translategemma-4b-it/int4-multimodal': {PreferredBackend.gpu},
   // Unrelated text on both Linux GPUs on native-v0.20.1-a (the Intel ADL
   // GT2 in one of two probes), and on the vivo Adreno 616 on 0.20.0 (#865).
+  // Not run on Metal or D3D12.
   'qwen3.5-0.8b/mixed48-h1024': {PreferredBackend.gpu},
   // No composite ops: its GPU programs never restore from the cache, and Mali
   // fails engine create (LiteRT-LM #4178); vl-int8 is the 2B's GPU build.

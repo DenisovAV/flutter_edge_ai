@@ -403,7 +403,8 @@ What to change and know:
   app, it is downloaded.
 - **A backup restore** (Android Auto Backup, iCloud) brings the install
   records back without the files: such an installation is dropped at the next
-  start; install the model again.
+  start; install the model again. When it was its role's active model, the
+  `getActive*` call throws `NoActiveModelError` until then, as in 2.8.
 - **Run one copy of the app at a time on Windows and Linux.** A second copy
   can erase the install records of a model the first installed meanwhile, and
   a later start then deletes its files as unrecorded.

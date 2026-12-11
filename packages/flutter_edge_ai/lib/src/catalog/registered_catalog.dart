@@ -80,6 +80,43 @@ void checkCatalogNames(
   }
 }
 
+/// Refuses [providers] (the ones `initialize` is about to register, after
+/// [registered]) when a catalog model id, in one catalog or across several,
+/// has variants of two kinds: `CatalogModel.variantFor` picks among one kind,
+/// and an installer takes one kind. Give each kind its own model id.
+void checkCatalogKinds(
+  Iterable<Object> providers, {
+  Iterable<Object> registered = const [],
+}) {
+  final kinds = <String, Set<String>>{};
+  for (final p in [...registered, ...providers]) {
+    if (p case final ModelCatalogSource source) {
+      for (final model in source.modelCatalog.models) {
+        for (final v in model.variants) {
+          (kinds[model.id] ??= {}).add(_kindOf(v));
+        }
+      }
+    }
+  }
+  for (final MapEntry(key: id, value: of) in kinds.entries) {
+    if (of.length > 1) {
+      throw StateError(
+        'catalog model $id mixes variants of ${of.join(' and ')}: a model id '
+        'carries one kind; give each kind its own model id',
+      );
+    }
+  }
+}
+
+/// [variant]'s kind, for messages; one arm per kind.
+String _kindOf(CatalogVariant variant) => switch (variant) {
+  InferenceVariant() => 'inference',
+  EmbedderVariant() => 'embedding',
+  SttVariant() => 'speech-to-text',
+  TtsVariant() => 'text-to-speech',
+  DecisionVariant() => 'decision',
+};
+
 /// Each variant of [model] is `<model id>/<slug>`, names [model] as its
 /// model, and is listed once: checked in every catalog, so whether one is
 /// valid does not depend on which other packages are registered.

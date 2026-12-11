@@ -2456,6 +2456,189 @@ void main() {
         );
       });
 
+      group('fromCatalog', () {
+        fixtures.TestDecision variant() => fixtures.TestDecision(
+          size: _fixtureBytes.length,
+          installFilename: 'laya_catalog.task',
+        );
+
+        test('installs the variant under its name and size, pinned to its '
+            'catalog\'s provider, which builds it', () async {
+          // A provider of another catalog, registered first and preferred.
+          final other = _FakeDecisionProvider(priority: 10);
+          final own = _CatalogDecisionProvider([variant()]);
+          DecisionModelRegistry.instance.registerAll([other, own]);
+
+          final installation = await FlutterEdgeAi.installDecisionModel()
+              .fromCatalog(variant())
+              .install();
+
+          final spec = installation.spec;
+          expect(spec.files.single.filename, 'laya_catalog.task');
+          expect(spec.variantId, 'tiny-decision/s256');
+          expect(spec.catalogName, fixtures.catalogName);
+          final [listed] = await FlutterEdgeAi.listInstallations(
+            type: ModelManagementType.decision,
+          );
+          expect(listed.catalogVariant, 'tiny-decision/s256');
+          await FlutterEdgeAi.getActiveDecisionModel();
+          expect(own.built, hasLength(1));
+          expect(other.built, isEmpty);
+          expect(
+            FlutterEdgeAi.catalog.variantById('tiny-decision/s256'),
+            isA<DecisionVariant>(),
+          );
+        });
+
+        test('without its catalog\'s provider, or with a variant that does not '
+            'run here, nothing is downloaded', () async {
+          _FixtureDownloadService.downloaded.clear();
+          DecisionModelRegistry.instance.registerAll([_FakeDecisionProvider()]);
+          await expectLater(
+            FlutterEdgeAi.installDecisionModel()
+                .fromCatalog(variant())
+                .install(),
+            throwsA(
+              isA<StateError>().having(
+                (e) => e.message,
+                'message',
+                contains(fixtures.catalogName),
+              ),
+            ),
+          );
+          DecisionModelRegistry.instance.registerAll([
+            _CatalogDecisionProvider([variant()]),
+          ]);
+          await expectLater(
+            FlutterEdgeAi.installDecisionModel()
+                .fromCatalog(
+                  fixtures.TestDecision(
+                    size: _fixtureBytes.length,
+                    backendsHere: const {},
+                  ),
+                )
+                .install(),
+            throwsUnsupportedError,
+          );
+          expect(_FixtureDownloadService.downloaded, isEmpty);
+        });
+
+        test('a preferred provider of another catalog that refuses the model '
+            'does not refuse its catalog install', () async {
+          final own = _CatalogDecisionProvider([variant()]);
+          DecisionModelRegistry.instance.registerAll([
+            _FakeDecisionProvider(refusal: 'not mine', priority: 10),
+            own,
+          ]);
+
+          await FlutterEdgeAi.installDecisionModel()
+              .fromCatalog(variant())
+              .install();
+          await FlutterEdgeAi.getActiveDecisionModel();
+
+          expect(own.built, hasLength(1));
+        });
+
+        test('its catalog\'s provider that refuses or declines the model '
+            'refuses the install before any byte', () async {
+          _FixtureDownloadService.downloaded.clear();
+          DecisionModelRegistry.instance.registerAll([
+            _FakeDecisionProvider(),
+            _CatalogDecisionProvider([variant()], refusal: 'cannot run'),
+          ]);
+          await expectLater(
+            FlutterEdgeAi.installDecisionModel()
+                .fromCatalog(variant())
+                .install(),
+            throwsA(isA<DeciderUnsupportedException>()),
+          );
+          DecisionModelRegistry.instance
+            ..reset()
+            ..registerAll([
+              _FakeDecisionProvider(),
+              _CatalogDecisionProvider([variant()], claims: false),
+            ]);
+          await expectLater(
+            FlutterEdgeAi.installDecisionModel()
+                .fromCatalog(variant())
+                .install(),
+            throwsA(
+              isA<StateError>().having(
+                (e) => e.message,
+                'message',
+                contains('is registered but declines this model'),
+              ),
+            ),
+          );
+          expect(_FixtureDownloadService.downloaded, isEmpty);
+        });
+
+        test('a catalog install of the files an app installed closes the '
+            'model another provider built from them', () async {
+          final same = fixtures.TestDecision(size: _fixtureBytes.length);
+          final other = _FakeDecisionProvider(priority: 10);
+          final own = _CatalogDecisionProvider([same]);
+          DecisionModelRegistry.instance.registerAll([other, own]);
+          await FlutterEdgeAi.installDecisionModel()
+              .fromNetwork(same.model.url)
+              .install();
+          final before = await FlutterEdgeAi.getActiveDecisionModel();
+          expect(other.built, hasLength(1));
+
+          await FlutterEdgeAi.installDecisionModel()
+              .fromCatalog(same)
+              .install();
+
+          expect(before.isClosed, isTrue);
+          await FlutterEdgeAi.getActiveDecisionModel();
+          expect(own.built, hasLength(1));
+        });
+
+        test('the active catalog model keeps its variant and catalog at the '
+            'next start', () async {
+          DecisionModelRegistry.instance.registerAll([
+            _CatalogDecisionProvider([variant()]),
+          ]);
+          await FlutterEdgeAi.installDecisionModel()
+              .fromCatalog(variant())
+              .install();
+
+          _resetRegistries();
+          await ServiceRegistry.initialize(
+            downloadService: _FixtureDownloadService(_fixtureBytes),
+          );
+          DecisionModelRegistry.instance.registerAll([
+            _CatalogDecisionProvider([variant()]),
+          ]);
+          shell.install();
+          await FlutterEdgeAiPlugin.instance.modelManager.ensureInitialized();
+
+          final restored = FlutterEdgeAi.activeDecisionModelSpec!;
+          expect(restored.variantId, 'tiny-decision/s256');
+          expect(restored.catalogName, fixtures.catalogName);
+        });
+
+        test('another size is refused; a later source clears it', () async {
+          DecisionModelRegistry.instance.registerAll([
+            _CatalogDecisionProvider([variant()]),
+          ]);
+          await expectLater(
+            FlutterEdgeAi.installDecisionModel()
+                .fromCatalog(
+                  fixtures.TestDecision(size: _fixtureBytes.length + 1),
+                )
+                .install(),
+            throwsA(isA<ModelValidationException>()),
+          );
+          final plain = await FlutterEdgeAi.installDecisionModel()
+              .fromCatalog(variant())
+              .fromNetwork(url)
+              .install();
+          expect(plain.spec.variantId, isNull);
+          expect(plain.spec.files.single.filename, 'laya_s256.task');
+        });
+      });
+
       test('an uninstall of the active model a lease holds is refused before '
           'the model closes; its file stays', () async {
         final provider = _FakeDecisionProvider();
@@ -5315,7 +5498,6 @@ class _SwappingRepository extends SharedPreferencesModelRepository {
   }
 }
 
-/// A provider of every decision model, recording what it built.
 final class _FakeImageGeneratorProvider extends ImageGeneratorProvider {
   _FakeImageGeneratorProvider({this.claims = true});
 
@@ -5374,9 +5556,37 @@ final class _FakeImageGenerator extends ImageGenerator {
       throw UnimplementedError();
 }
 
+/// [_FakeDecisionProvider] that ships the fixtures' catalog.
+final class _CatalogDecisionProvider extends _FakeDecisionProvider
+    implements ModelCatalogSource {
+  _CatalogDecisionProvider(this.variants, {super.refusal, super.claims});
+
+  final List<CatalogVariant> variants;
+
+  @override
+  String get name => 'CatalogDecision';
+
+  @override
+  ModelCatalog get modelCatalog => fixtures.TestCatalog(fixtures.catalogName, [
+    fixtures.TestModel('tiny-decision', variants),
+  ]);
+}
+
+/// A provider of every decision model, recording what it built.
 final class _FakeDecisionProvider extends DecisionModelProvider
     implements MultiModelEngine {
-  _FakeDecisionProvider({this.refusal, this.failBuild = false});
+  _FakeDecisionProvider({
+    this.refusal,
+    this.priority = 0,
+    this.failBuild = false,
+    this.claims = true,
+  });
+
+  /// Whether it claims a model (canHandle).
+  final bool claims;
+
+  @override
+  final int priority;
 
   /// createModel throws.
   final bool failBuild;
@@ -5395,7 +5605,7 @@ final class _FakeDecisionProvider extends DecisionModelProvider
   String get name => 'FakeDecision';
 
   @override
-  bool canHandle(DecisionModelSpec spec) => true;
+  bool canHandle(DecisionModelSpec spec) => claims;
 
   @override
   DecisionModelDescription describe(DecisionModelSpec spec) {

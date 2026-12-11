@@ -43,6 +43,7 @@ DecisionModel class abstract base experimental
 DecisionModelDescription class final experimental
 DecisionModelFile class final
 DecisionModelSpec class final
+DecisionVariant class abstract base experimental
 DiagnosticReport class
 DownloadCancelledException class
 DownloadError class sealed

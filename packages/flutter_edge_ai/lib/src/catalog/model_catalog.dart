@@ -1,5 +1,5 @@
 import 'package:flutter_edge_ai/src/catalog/model_artifact.dart';
-import 'package:meta/meta.dart' show nonVirtual;
+import 'package:meta/meta.dart' show experimental, nonVirtual;
 import 'package:flutter_edge_ai/src/catalog/npu_target.dart';
 import 'package:flutter_edge_ai/src/domain/platform_types.dart';
 import 'package:flutter_edge_ai/src/embedding/embedding_modality.dart';
@@ -91,9 +91,10 @@ abstract base class CatalogModel {
 /// One subclass per installer, so a variant reaches only the installer that
 /// can take it.
 ///
-/// Sealed: a `switch` over the kinds is exhaustive. A fifth kind (a reranker,
-/// a voice-activity detector) is therefore a breaking change of core, made in
-/// a major version.
+/// Sealed: a `switch` over the kinds is exhaustive, so a new kind breaks an
+/// exhaustive `switch` over them. The kinds: [InferenceVariant],
+/// [EmbedderVariant], [SttVariant], [TtsVariant] and [DecisionVariant]. A
+/// catalog model's variants are of one kind.
 sealed class CatalogVariant {
   const CatalogVariant();
 
@@ -285,6 +286,29 @@ abstract base class TtsVariant extends CatalogVariant {
   bool get supportsStreaming => false;
 }
 
+/// A model `FlutterEdgeAi.installDecisionModel` installs: one file a
+/// decision model provider runs. What the model answers (its question types,
+/// window, options) is the provider's `describe`, not repeated here.
+@experimental
+abstract base class DecisionVariant extends CatalogVariant {
+  /// For subclasses.
+  const DecisionVariant();
+
+  /// The model file.
+  ModelArtifact get model;
+
+  /// What to open the model with: pass it as `defaults:` to
+  /// `FlutterEdgeAi.getActiveDecisionModel` or
+  /// `FlutterEdgeAi.openDecisionModel`, which read its `preferredBackend`
+  /// only. Empty by default; a subclass may say more.
+  ModelRuntimeDefaults get runtimeDefaults => const ModelRuntimeDefaults();
+
+  /// [model], which is what the installer downloads; not overridable.
+  @nonVirtual
+  @override
+  List<ModelArtifact> get files => [model];
+}
+
 /// A list of models, as one package or `FlutterEdgeAi.catalog` offers them.
 abstract base class ModelCatalog {
   /// For subclasses.
@@ -316,9 +340,13 @@ abstract base class ModelCatalog {
   }
 }
 
-/// A provider that ships a catalog of the models it runs. An engine or
-/// backend passed to `FlutterEdgeAi.initialize` that implements this adds its
-/// catalog to `FlutterEdgeAi.catalog`.
+/// A provider that ships a catalog of the models it runs. An engine,
+/// backend or decision model provider passed to `FlutterEdgeAi.initialize`
+/// that implements this adds its catalog to `FlutterEdgeAi.catalog`; its
+/// variants install with `installModelFromCatalog` or `fromCatalog` on
+/// `installEmbedder`, `installStt`, `installTts` or `installDecisionModel`.
+/// A package whose several providers ship one catalog returns the identical
+/// [ModelCatalog] instance from each.
 ///
 /// One getter, kept that way: a new capability is a new interface, so adding
 /// it never breaks an implementer.

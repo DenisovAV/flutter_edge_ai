@@ -6,6 +6,7 @@ library;
 //
 // Run: flutter test --platform chrome test/core/web_catalog_size_test.dart
 
+import 'package:flutter_edge_ai/src/decision_model/decision_model_registry.dart';
 import 'package:flutter_edge_ai/src/registry/stt_registry.dart';
 import 'package:flutter_edge_ai/src/registry/engine_registry.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
@@ -97,6 +98,23 @@ void main() {
     );
   });
 
+  test('a catalog decision model over 2 GiB too', () async {
+    DecisionModelRegistry.instance.registerAll([CatalogDecisionProvider()]);
+    addTearDown(DecisionModelRegistry.instance.reset);
+    await expectLater(
+      FlutterEdgeAi.installDecisionModel()
+          .fromCatalog(TestDecision(size: 3000000000))
+          .install(),
+      throwsA(
+        isA<UnsupportedError>().having(
+          (e) => e.message,
+          'message',
+          contains('WebStorageMode.streaming'),
+        ),
+      ),
+    );
+  });
+
   // Every role refuses a catalog install without its
   // catalog's provider before the web's size limit.
   for (final (role, install) in <(String, Future<Object> Function())>[
@@ -118,6 +136,12 @@ void main() {
       'STT model',
       () => FlutterEdgeAi.installStt()
           .fromCatalog(TestStt(modelSize: 3000000000))
+          .install(),
+    ),
+    (
+      'decision model',
+      () => FlutterEdgeAi.installDecisionModel()
+          .fromCatalog(TestDecision(size: 3000000000))
           .install(),
     ),
   ]) {

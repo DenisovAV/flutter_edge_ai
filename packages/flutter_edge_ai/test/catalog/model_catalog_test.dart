@@ -186,6 +186,40 @@ void main() {
       },
     );
 
+    test('a model id whose variants are of two kinds throws, in one catalog '
+        'or across two', () {
+      final llms = TestCatalog('first', [
+        TestModel('tiny-llm', [TestLlm('generic')]),
+      ]);
+      final decisions = TestCatalog('second', [
+        TestModel('tiny-llm', [_DecisionOf('tiny-llm')]),
+      ]);
+      for (final providers in [
+        [TestSource(llms), TestSource(decisions)],
+        [
+          TestSource(
+            TestCatalog('both', [
+              TestModel('tiny-llm', [
+                TestLlm('generic'),
+                _DecisionOf('tiny-llm'),
+              ]),
+            ]),
+          ),
+        ],
+      ]) {
+        expect(
+          () => checkCatalogKinds(providers),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              allOf(contains('inference'), contains('decision')),
+            ),
+          ),
+        );
+      }
+    });
+
     test('one variant id from two catalogs throws, naming both', () {
       final first = TestCatalog('first', [
         TestModel('tiny-llm', [TestLlm('generic')]),
@@ -299,4 +333,24 @@ final class _OtherNpu extends NpuTarget {
 
   @override
   int get hashCode => Object.hash(vendor, socModel);
+}
+
+/// A decision variant of the model [modelId].
+final class _DecisionOf extends DecisionVariant {
+  _DecisionOf(this.modelId);
+
+  @override
+  final String modelId;
+
+  @override
+  String get id => '$modelId/decision';
+
+  @override
+  String get catalogName => 'second';
+
+  @override
+  ModelArtifact get model => artifact('d.task');
+
+  @override
+  Set<PreferredBackend> get backendsHere => const {PreferredBackend.cpu};
 }

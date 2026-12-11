@@ -4,7 +4,7 @@ library;
 
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/catalog/model_catalog.dart'
-    show ModelCatalogSource;
+    show CatalogVariant, ModelCatalogSource;
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/decision_model/decision_model_registry.dart';
 import 'package:flutter_edge_ai/src/image_gen/image_generator_registry.dart';
@@ -21,6 +21,14 @@ typedef CatalogPin = ({String name, String variant});
 
 /// A pinned installation: its id and its [CatalogPin].
 typedef PinnedInstallation = ({String installationId, CatalogPin pin});
+
+/// The pin a `fromCatalog` install of [variant] is about to write, for the
+/// checks that run before it exists (its id stands in for the
+/// installation's).
+PinnedInstallation catalogPinOf(CatalogVariant variant) => (
+  installationId: variant.id,
+  pin: (name: variant.catalogName, variant: variant.id),
+);
 
 /// The provider that runs [displayName]'s model, of [claiming] (the probe
 /// chain's providers that claim it, best first): the first of them when

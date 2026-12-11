@@ -212,6 +212,7 @@ class FlutterEdgeAi {
   /// - [imageGenerators]: the providers of image generators
   ///   (`installImageGenerator`, `getActiveImageGenerator`), e.g. an engine
   ///   package's `ImageGeneratorProvider`
+
   /// - [webStorageMode]: Storage mode for web platform (default: WebStorageMode.cacheApi)
   ///   - cacheApi: Cache API with Blob URLs (for models <2GB)
   ///   - streaming: OPFS with streaming (for models >2GB like E4B, 7B, 27B)
@@ -234,6 +235,10 @@ class FlutterEdgeAi {
   ///   runApp(MyApp());
   /// }
   /// ```
+  ///
+  /// Throws [StateError], registering nothing, when a provider's catalog
+  /// ([ModelCatalogSource]) lists a variant that names another catalog, or
+  /// a catalog model id whose variants are of two kinds.
   static Future<void> initialize({
     String? huggingFaceToken,
     int maxDownloadRetries = 10,
@@ -328,20 +333,23 @@ class FlutterEdgeAi {
     try {
       // Before anything registers: a catalog whose variants name another
       // catalog would install models no load can run (design 13).
-      checkCatalogNames(
-        [
-          ...inferenceEngines,
-          ...embeddingBackends,
-          ...sttBackends,
-          ...ttsBackends,
-        ],
-        registered: [
-          ...EngineRegistry.instance.registered,
-          ...EmbeddingRegistry.instance.registered,
-          ...SttRegistry.instance.registered,
-          ...TtsRegistry.instance.registered,
-        ],
-      );
+      final offering = [
+        ...inferenceEngines,
+        ...embeddingBackends,
+        ...sttBackends,
+        ...ttsBackends,
+        ...decisionModels,
+      ];
+      final registered = [
+        ...EngineRegistry.instance.registered,
+        ...EmbeddingRegistry.instance.registered,
+        ...SttRegistry.instance.registered,
+        ...TtsRegistry.instance.registered,
+        ...DecisionModelRegistry.instance.registered,
+      ];
+      checkCatalogNames(offering, registered: registered);
+      // A catalog model id carries one kind of variant.
+      checkCatalogKinds(offering, registered: registered);
       // Read (and checked) before anything registers: a provider whose resolver
       // serves another role refuses the whole initialize, not half of it.
       final providerResolvers = [
@@ -527,7 +535,7 @@ class FlutterEdgeAi {
   /// two packages offer is one model; the variants of the package registered
   /// first come first. Choose a variant with [CatalogModel.variantFor] and
   /// install it with [installModelFromCatalog] (an LLM) or `fromCatalog` on
-  /// [installEmbedder], [installStt] or [installTts].
+  /// [installEmbedder], [installStt], [installTts] or [installDecisionModel].
   ///
   /// Throws [StateError] before [initialize] and after [dispose], when two
   /// packages offer the same variant id, and when a registered catalog breaks
@@ -542,6 +550,7 @@ class FlutterEdgeAi {
       ...EmbeddingRegistry.instance.registered,
       ...SttRegistry.instance.registered,
       ...TtsRegistry.instance.registered,
+      ...DecisionModelRegistry.instance.registered,
     ];
     // Built once for the registered providers (in their order): a getter an
     // app reads from build() does not merge the catalogs again.

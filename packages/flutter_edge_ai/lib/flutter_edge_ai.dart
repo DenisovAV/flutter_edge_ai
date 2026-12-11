@@ -241,6 +241,7 @@ export 'src/catalog/model_catalog.dart'
     show
         CatalogModel,
         CatalogVariant,
+        DecisionVariant,
         EmbedderVariant,
         InferenceVariant,
         ModelCatalog,

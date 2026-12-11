@@ -93,8 +93,10 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          # One line for the cd and the run: the action runs the script in a
+          # way that does not keep a working directory between lines.
           script: |
             adb shell mkdir -p /data/local/tmp/flutter_gemma_test
             adb push "$HOME/models/Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task" /data/local/tmp/flutter_gemma_test/
-            cd packages/flutter_edge_ai/example
-            flutter test integration_test/mediapipe_context_limit_test.dart -d emulator-5554
+            adb shell ls -l /data/local/tmp/flutter_gemma_test/
+            cd packages/flutter_edge_ai/example && flutter devices && flutter test integration_test/mediapipe_context_limit_test.dart -d emulator-5554

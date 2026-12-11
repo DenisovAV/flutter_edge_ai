@@ -117,9 +117,9 @@ InflectGraphPlan planInflectGraphs(
 String inflectGpuNeedsStaticFiles(List<String> missing) =>
     'Inflect-Nano-v2 runs on the GPU only from its fixed-length graphs, and '
     'this install does not have ${missing.join(', ')}: the GPU delegate '
-    'refuses the graphs that take any length (#923). An install of '
-    'LiteRtSpeechModels.inflectNanoV2.bundle from the catalog '
-    '(installTts().fromCatalog) has them; or use PreferredBackend.cpu.';
+    'refuses the graphs that take any length (#923). Install the bundle '
+    'again with installTts().fromCatalog(LiteRtSpeechModels.inflectNanoV2.'
+    'bundle), which has them, or use PreferredBackend.cpu.';
 
 /// The smallest of [lengths] that holds [tokens] token ids. Throws
 /// [ArgumentError] when none does.

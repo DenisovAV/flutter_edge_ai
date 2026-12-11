@@ -1,16 +1,14 @@
 ## 2.9.0
-- **Breaking:** core owns `close` of every role; engines and fakes implement `closeModel`/`closeSession`; `isClosed` is true once the close has ended.
-- Upgrade the engine packages with core: their releases before 2.9.0 do not compile against it.
+- **Breaking:** core owns every role's `close` (`isClosed` once it ended); engines implement `closeModel`; upgrade them with core.
 - `BackendInitException` and the engine SPI `initializeWithBackendFallback` move here from flutter_edge_ai_litertlm.
 - `installModel(...).fromHuggingFace(repo, preferredBackend:)` passes a backend hint to the resolver.
 - `installStt().fromHuggingFace(repo)` and `installTts().fromHuggingFace(repo)` install a speech catalog repo's variant.
 - **Behaviour change:** `InferenceChat.supportImage`/`supportAudio` report the media the chat's session takes.
 - A refused message leaves `InferenceChat` unchanged (`validateMessage`).
-- Embedding backends decide if a file needs a tokenizer (`needsTokenizerFile`, `isSelfContained`).
-- Embedding backends may run on the caller's isolate.
+- Embedding backends decide if a file needs a tokenizer and may run on the caller's isolate.
 - **Breaking for readers:** `EmbedderVariant.maxInputTokens` is `int?`; null means no token bound.
 - **Breaking:** Gemma 4 off `.litertlm`/`.bin` uses JSON tools; pass `fileType: litertlm` for native.
-- `InferenceChat` counts the user's text and every image, trims before a turn too, and reports its `contextWindow` (#821).
+- `InferenceChat` counts every image, trims before a turn and reports its `contextWindow` (#821).
 - A chat turn refused or stopped right after a trim or restore no longer loses the replayed history.
 - **Breaking:** `addQueryChunk`'s `prefix` flag no longer pins a message; use `systemInstruction`.
 - Web installs record where their bytes live; an uninstall deletes those bytes, not only the record.
@@ -20,20 +18,16 @@
 - An install record of a model type added by a later release is kept, and cleanup keeps its files.
 - `uninstallModel` leaves the active built-in model open when a file shares its carrier name.
 - Native: `uninstallModel(name)` uninstalls a built-in OS model installed by this release, active or not.
-- Installations by id: `installationId`, `listInstallations`, `activate*(id)`, uninstall by id, `install(activate:)`.
-- `installModel().fromCatalog` installs an inference catalog variant.
+- Installations by id (`installationId`, `listInstallations`, `activate*(id)`, `install(activate:)`); inference `fromCatalog`.
 - **Behaviour change:** a catalog install needs its catalog's provider before any byte, and natively loads only on it.
-- Experimental decision models (`installDecisionModel`, `openDecisionModel`) and custom models (`installCustomModel`, `ModelLease`).
-- Experimental image generation (`installImageGenerator`).
-- **Breaking for readers:** `ModelManagementType` gains `decision`, `custom` and `imageGen`.
+- Experimental decision, custom (`ModelLease`) and image generation roles; `ModelManagementType` gains them (breaking for readers).
 - **Behaviour change:** while an `openModel` model is open, uninstalling or replacing its files is refused.
 - **Breaking for readers:** `CatalogVariant` gains `DecisionVariant` and `ImageGenVariant` (experimental).
-- **Breaking:** an over-long `choose` of an `InferenceModel` decider throws `DeciderInputTooLongException`, not `ArgumentError`.
+- **Breaking:** an over-long `InferenceModel` decider `choose` throws `DeciderInputTooLongException`.
 - **Breaking for `Decider` subclasses:** `choose` throws `StateError` for an answer outside the request's candidates.
 - Android: a model download that finished while the app was closed is not downloaded again (#873).
-- **Behaviour change:** installs need `initialize()`; activations wait for uninstalls; `dispose()` waits for one running.
-- Native installs go to a folder per model, outside Android/iOS backups; a 2.8 file moves in when reinstalled.
-- An update replaces the active model of its slot, new first.
+- **Behaviour change:** installs need `initialize()`; activations wait for uninstalls; `dispose()` waits for them.
+- Native installs get a folder per model outside backups (a 2.8 file moves in); updates replace the active model.
 - An uninstall keeps a model installed again under the same names while it closed.
 - `installTts().fromCatalog` installs exactly the variant's files, not the type's manifest.
 - `hostNativeLibraryCandidates` tries local prebuilts before the hook's download cache, as the hooks do.

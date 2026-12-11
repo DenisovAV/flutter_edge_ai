@@ -1,5 +1,6 @@
 ## 0.10.2
 - Core owns the close of models and sessions: implements `closeModel`/`closeSession`; needs core 2.9.0.
+- **Breaking:** `OnnxInferenceModel` and `OnnxSession` are `base` classes: extend them, do not implement them.
 - WebGPU on macOS, off on Android (Adreno 750 crash, Mali-G715 3.5x slower); LiteRT-LM's backend order (#945).
 - **Breaking for `GenAiClient` implementers:** backend fallback and an honest `activeBackend` (#945).
 - `loraPath` loads ORT-GenAI `.onnx_adapter` LoRA adapters per session on native hosts (#944).

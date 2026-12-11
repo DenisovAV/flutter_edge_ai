@@ -216,8 +216,12 @@ window, steady state over repeated transcriptions
   `PreferredBackend.cpu`. With an older version run Matcha on the CPU:
   6.9–8.0 s for a sentence of 3.4 s over three runs on a Galaxy S23's CPU.
 - Inflect-Nano-v2 runs on the GPU only from its fixed-length graphs (#923): a
-  GPU delegate refuses the pair that takes any length. An install without
-  them is refused on the GPU, naming the files; on the CPU it runs as before.
+  GPU delegate refuses the pair that takes any length. The catalog's
+  `LiteRtSpeechModels.inflectNanoV2.bundle` installs both sets (about 51 MB:
+  the any-length pair the CPU runs and the fixed-length set the GPU runs),
+  with `flutter_edge_ai` 2.9.0 or later. An install without them (`fromNetwork`
+  and the other sources install the type's manifest) is refused on the GPU,
+  naming the files; on the CPU it runs as before.
   On the GPU its neural G2P (Matcha's) still runs on the CPU, and a clause
   longer than the GPU text encoder takes (512 token ids, about 40 words
   without punctuation) is spoken in parts split at word boundaries, each part
@@ -230,10 +234,9 @@ window, steady state over repeated transcriptions
   is dropped) and a clause is cut at 8192 frames (about 87 s). Wrong finite
   values are not detected. Measured on macOS Metal only: audio at corr
   0.9987–0.9999 to the CPU's (the CPU's pair and the GPU's set are separate
-  fp16 exports; the same fixed-length graphs give corr 1.00000 on both). No
-  install in 0.7.2 has the fixed-length files: neither the catalog's
-  `inflectNanoV2.bundle` nor the install manifest of `flutter_edge_ai`
-  lists them, so Inflect is refused on the GPU and runs on the CPU.
+  fp16 exports; the same fixed-length graphs give corr 1.00000 on both); a
+  catalog install measured the same, 0.9994–0.9999 over five sentences, the
+  same length, after an app restart too.
 - On an Adreno 610 (Galaxy A05s) a GPU speech model loads from
   `litertlm_dart` 0.20.1+1 after one retry with a lower OpenCL work-group
   limit (its `flash_sdpa` kernel at 32 work items), with one WARNING in the

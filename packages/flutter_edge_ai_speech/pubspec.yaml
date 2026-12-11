@@ -35,7 +35,7 @@ dependencies:
   # 2.8.0 brought the streaming speech members this version implements
   # (`SpeechRecognizer.streaming`, `transcribeStream`, `flush`) and their
   # value types (`TranscriptUpdate` and the rest).
-  flutter_edge_ai: ^2.8.0
+  flutter_edge_ai: ^2.9.0
   # The LiteRT C API bindings (litert_bindings.dart) and the native bundle
   # that carries libLiteRt / libLiteRtLm. 0.20.1+1 carries native-v0.20.1-a,
   # without which Matcha's GPU decoder computes wrong audio with no error

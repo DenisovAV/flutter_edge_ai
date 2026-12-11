@@ -9,6 +9,8 @@ import 'dart:convert'
     show JsonUnsupportedObjectError, base64, jsonDecode, jsonEncode;
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'package:flutter_edge_ai/src/lifecycle/core_closer.dart'
+    show isRetiredOf;
 
 import 'package:meta/meta.dart' show protected;
 
@@ -597,7 +599,7 @@ final class EmbeddingDecider extends Decider {
   /// replacement.
   @override
   bool get isClosed =>
-      _closed || (_embedder.isClosed && _replacementOf(_embedder) == null);
+      _closed || (isRetiredOf(_embedder) && _replacementOf(_embedder) == null);
 
   @override
   @protected
@@ -614,7 +616,7 @@ final class EmbeddingDecider extends Decider {
       // Nothing to embed, but the answer must not depend on that: a request
       // that fails with candidates fails without them too.
       var model = _embedder;
-      if (model.isClosed) {
+      if (isRetiredOf(model)) {
         final resolve =
             _replacementOf(model) ?? (throw const EmbedderClosedException());
         model = await _replace(model, resolve);
@@ -711,7 +713,7 @@ final class EmbeddingDecider extends Decider {
     EmbedderReplacement resolve,
   ) {
     final current = _embedder;
-    if (!identical(current, closed) && !current.isClosed) {
+    if (!identical(current, closed) && !isRetiredOf(current)) {
       return Future.value(current);
     }
     final pending = _replacing;
@@ -1008,7 +1010,7 @@ Future<Decider> loadEmbeddingDecider(
       actual: actual,
     );
   }
-  if (embedder.isClosed) throw const EmbedderClosedException();
+  if (isRetiredOf(embedder)) throw const EmbedderClosedException();
   final d = _field<int>(artifact, 'dimension');
   if (d != embedder.dimension) {
     throw FormatException(

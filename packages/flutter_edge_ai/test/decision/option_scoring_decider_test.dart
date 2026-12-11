@@ -209,13 +209,14 @@ final class _Model extends InferenceModel {
 
   final String? payload;
   final Object? readError;
-  final _Scorer scorer;
+  _Scorer scorer;
   final int context;
+  void Function()? onCloseModel;
   @override
   int get maxTokens => context;
 
   @override
-  Future<void> closeModel() async {}
+  Future<void> closeModel() async => onCloseModel?.call();
 
   @override
   Future<String?> readDecisionSection() async {
@@ -1129,6 +1130,33 @@ void main() {
           d.choose(DeciderInput(EmbeddingInput.text('hello'))),
           throwsStateError,
         );
+      },
+    );
+
+    test(
+      'the model\'s close closes its decider before the engine\'s '
+      'close, once the decider is gone it is no longer the model\'s',
+      () async {
+        final golden = _golden();
+        final payload = golden['payload'] as Map<String, Object?>;
+        final model = _Model(
+          golden['payload_text'] as String,
+          _emotionScorer(),
+        );
+        Future<Decider> open() => model.createDecider(
+          question: payload['question'] as String,
+          options: _optionsOf(payload),
+          calibration: const InferenceDeciderCalibration.fromModel(),
+        );
+        final closedEarly = await open();
+        await closedEarly.close();
+        model.scorer = _emotionScorer();
+        final d = await open();
+        bool? closedFirst;
+        model.onCloseModel = () => closedFirst = d.isClosed;
+        await model.close();
+        expect(closedFirst, isTrue);
+        expect(closedEarly.isClosed, isTrue);
       },
     );
 

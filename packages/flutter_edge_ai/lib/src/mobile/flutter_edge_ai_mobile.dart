@@ -20,7 +20,7 @@ import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_edge_ai/src/lifecycle/inference_model_cache.dart';
 import 'package:flutter_edge_ai/src/lifecycle/slot_model_cache.dart';
 import 'package:flutter_edge_ai/src/lifecycle/core_closer.dart'
-    show closeUntimedOf;
+    show closeUntimedOf, isRetiredOf;
 
 import 'dart:io';
 
@@ -112,12 +112,14 @@ class FlutterEdgeAiMobile extends FlutterEdgeAiPlugin {
   final SlotModelCache<SpeechRecognizer, SttCacheKey> _sttCache =
       SlotModelCache(
         close: closeUntimedOf,
+        isRetired: isRetiredOf,
         addCloseListener: (recognizer, listener) =>
             recognizer.addCloseListener(listener),
       );
   final SlotModelCache<SpeechSynthesizer, TtsCacheKey> _ttsCache =
       SlotModelCache(
         close: closeUntimedOf,
+        isRetired: isRetiredOf,
         addCloseListener: (synthesizer, listener) =>
             synthesizer.addCloseListener(listener),
         decide: decideTtsReuse,

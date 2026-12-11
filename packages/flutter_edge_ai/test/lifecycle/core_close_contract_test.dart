@@ -9,11 +9,21 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:flutter_edge_ai/engine.dart' show EngineTurn, SessionRequest;
+import 'package:flutter_edge_ai/engine.dart'
+    show
+        DecisionModel,
+        DecisionModelDescription,
+        DecisionSession,
+        DecisionSessionRequest,
+        EngineTurn,
+        ImageGenerationTask,
+        ImageGenerator,
+        ImageRequest,
+        SessionRequest;
 import 'package:flutter_edge_ai/src/interface.dart' show startEngineTurn;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/lifecycle/core_closer.dart'
-    show debugCoreCloseLimit, isRetiredOf;
+    show CoreCloser, debugCoreCloseLimit, isRetiredOf;
 import 'package:flutter_test/flutter_test.dart';
 
 /// What an engine's close does, as a test sets it.
@@ -145,7 +155,80 @@ final class _Embedder extends EmbeddingModel {
   Future<void> closeModel() => engine.close();
 }
 
+final class _Decision extends DecisionModel {
+  _Decision(this.engine);
+
+  final _Engine engine;
+
+  @override
+  DecisionModelSpec get spec => DecisionModelSpec(
+    name: 'decision',
+    files: [DecisionModelFile(source: ModelSource.network('https://h/d.task'))],
+  );
+
+  @override
+  DecisionModelDescription get description => DecisionModelDescription(
+    questionTypes: {DeciderQuestionType.choice},
+    maxInputTokens: 8,
+    backends: {PreferredBackend.cpu},
+  );
+
+  @override
+  PreferredBackend get activeBackend => PreferredBackend.cpu;
+
+  @override
+  Future<DecisionSession> openSession(DecisionSessionRequest request) =>
+      throw UnimplementedError();
+
+  @override
+  Future<void> closeModel() => engine.close();
+}
+
+final class _Generator extends ImageGenerator {
+  _Generator(this.engine);
+
+  final _Engine engine;
+
+  @override
+  ImageGenModelSpec get spec => ImageGenModelSpec(
+    name: 'image',
+    files: [ImageGenModelFile(source: ModelSource.network('https://h/i.gguf'))],
+  );
+
+  @override
+  PreferredBackend get activeBackend => PreferredBackend.cpu;
+
+  @override
+  ImageGenerationTask runGeneration(ImageRequest request) =>
+      throw UnimplementedError();
+
+  @override
+  Future<void> closeModel() => engine.close();
+}
+
 final _roles = <String, _Subject Function()>{
+  'a decision model': () {
+    final e = _Engine();
+    final o = _Decision(e);
+    return (
+      object: o,
+      close: o.close,
+      isClosed: () => o.isClosed,
+      addCloseListener: o.addCloseListener,
+      engine: e,
+    );
+  },
+  'an image generator': () {
+    final e = _Engine();
+    final o = _Generator(e);
+    return (
+      object: o,
+      close: o.close,
+      isClosed: () => o.isClosed,
+      addCloseListener: o.addCloseListener,
+      engine: e,
+    );
+  },
   'an inference model': () {
     final e = _Engine();
     final o = _Model(e);
@@ -269,6 +352,42 @@ void main() {
         expect(s.isClosed(), isTrue);
       });
 
+      test('a later close, after a failed one has ended, gets its error and '
+          'runs nothing again', () async {
+        final s = make();
+        s.engine.error = StateError('native close failed');
+        await expectLater(s.close(), throwsStateError);
+        await expectLater(s.close(), throwsStateError);
+        expect(s.engine.closes, 1);
+      });
+
+      test('a listener that throws, also one added after the close, is said '
+          'and does not stop the others', () async {
+        final s = make();
+        var later = 0;
+        s.addCloseListener(() => throw StateError('listener'));
+        s.addCloseListener(() => later++);
+        final printed = await _printed(() async {
+          await s.close();
+          s.addCloseListener(() => throw StateError('late listener'));
+        });
+        expect(later, 1);
+        expect(
+          printed.where((l) => l.contains('close listener')),
+          hasLength(2),
+        );
+      });
+
+      test(
+        'core\'s untimed close from the engine\'s own close joins it',
+        () async {
+          final s = make();
+          s.engine.during = () => CoreCloser.of(s.object).closeUntimed();
+          await s.close().timeout(const Duration(seconds: 2));
+          expect(s.engine.closes, 1);
+        },
+      );
+
       test('a close that has not ended in time fails the wait, is said in '
           'release builds, and keeps running', () async {
         debugCoreCloseLimit = const Duration(milliseconds: 20);
@@ -291,6 +410,20 @@ void main() {
       });
     });
   }
+
+  test('a session whose close throws inside the model\'s close is said, '
+      'not thrown, and the engine still closes', () async {
+    final e = _Engine();
+    final model = _Model(e);
+    final session = await model.openSession() as _Session;
+    session.engine.error = StateError('session close failed');
+
+    final printed = await _printed(model.close);
+
+    expect(e.closes, 1);
+    expect(model.isClosed, isTrue);
+    expect(printed, contains(contains('session close failed')));
+  });
 
   test(
     'an inference model closes its open sessions before its engine',

@@ -298,7 +298,7 @@ final class _SessionDecider extends Decider {
   );
 
   @override
-  bool get isClosed => _closed || _model.isClosed;
+  bool get isClosed => _closed || _model._closer.isRetired;
 
   @override
   Future<DeciderAnswer> decide(DeciderRequest request) async {
@@ -333,7 +333,9 @@ final class _SessionDecider extends Decider {
           st,
         );
       }
-      if (_closed || _model.isClosed) throw const DeciderCancelledException();
+      if (_closed || _model._closer.isRetired) {
+        throw const DeciderCancelledException();
+      }
       // A failed engine is not served again: the model is closed through
       // its cache, and the next getActiveDecisionModel builds it anew.
       await _retireAfterFailure(_model, e);

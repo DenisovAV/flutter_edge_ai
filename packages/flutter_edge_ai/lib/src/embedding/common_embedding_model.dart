@@ -172,8 +172,6 @@ final class CommonEmbeddingModel extends EmbeddingModel {
   /// decider created from this model calls it once this model is closed.
   final EmbedderReplacement? replacement;
 
-  /// Set when its close starts: requests not yet started fail from then on.
-  bool _isClosed = false;
   String? _deathReason;
 
   int _freePermits = _mediaPermits;
@@ -212,7 +210,7 @@ final class CommonEmbeddingModel extends EmbeddingModel {
     // input appended later would be neither validated nor counted.
     final batch = List<EmbeddingInput>.unmodifiable(inputs);
     // A closed model refuses the call itself, empty or not (§4.3 step 1).
-    if (_isClosed) return Future.error(_closedError());
+    if (isClosing) return Future.error(_closedError());
     // Every input is checked before the first one is sent, and a refusal
     // says which input it was.
     for (var i = 0; i < batch.length; i++) {
@@ -230,7 +228,7 @@ final class CommonEmbeddingModel extends EmbeddingModel {
 
   /// §4.3 steps 1-4, in that order. Null when [input] may be sent.
   EmbeddingException? _validate(EmbeddingInput input) {
-    if (_isClosed) return _closedError();
+    if (isClosing) return _closedError();
     final loaded = modalities;
     for (final modality in input.modalities) {
       if (!loaded.contains(modality)) {
@@ -355,7 +353,7 @@ final class CommonEmbeddingModel extends EmbeddingModel {
     final media = isMediaRequest(input);
     if (media) await _acquirePermit();
     try {
-      if (_isClosed) throw _closedError();
+      if (isClosing) throw _closedError();
       if (settled != null && settled()) throw const _CallSettled();
       final vector = await _host.embed(input, taskType);
       if (vector.length != dimension) {
@@ -481,7 +479,6 @@ final class CommonEmbeddingModel extends EmbeddingModel {
   /// nothing left to free.
   @override
   Future<void> closeModel() async {
-    _isClosed = true;
     _failPermitWaiters();
     if (_deathReason != null) return;
     await _host.close();
@@ -490,7 +487,6 @@ final class CommonEmbeddingModel extends EmbeddingModel {
   /// Its worker exited: the model closes as if the app had closed it
   /// (nobody awaits this close; its listeners run as for any close).
   void _onHostDied(String reason) {
-    _isClosed = true;
     _deathReason = reason;
     _failPermitWaiters();
     unawaited(closeUntimedOf(this));

@@ -28,7 +28,7 @@ const _taskFilename =
 Future<String> _localTaskPath() async {
   const hostDir = String.fromEnvironment('IOS_TEST_DOCS_DIR');
   if (Platform.isIOS && hostDir.isNotEmpty) {
-    final p = '$hostDir/$_taskFilename';
+    const p = '$hostDir/$_taskFilename';
     if (File(p).existsSync()) return p;
   }
   return '$_androidDir/$_taskFilename';
@@ -70,12 +70,10 @@ void main() {
       );
       final session = await model.openSession(temperature: 0.0, topK: 1);
       try {
-        final first = await session
-            .getResponseAsync(message: const Message(
-              text: 'My name is Alice. Remember it.',
-              isUser: true,
-            ))
-            .join();
+        await session.addQueryChunk(
+          const Message(text: 'My name is Alice. Remember it.', isUser: true),
+        );
+        final first = await session.getResponseAsync().join();
         // ignore: avoid_print
         print('[context-limit] first="$first"');
         expect(first.trim(), isNotEmpty, reason: 'the first turn should answer');
@@ -83,11 +81,10 @@ void main() {
         Object? refusal;
         String text = '';
         try {
-          text = await session
-              .getResponseAsync(
-                message: Message(text: _tooLong(), isUser: true),
-              )
-              .join();
+          await session.addQueryChunk(
+            Message(text: _tooLong(), isUser: true),
+          );
+          text = await session.getResponseAsync().join();
         } catch (e) {
           refusal = e;
         }
@@ -105,14 +102,10 @@ void main() {
 
         // The session was put back to what it held before the refused turn, so
         // the conversation is still there and the next message works.
-        final after = await session
-            .getResponseAsync(
-              message: const Message(
-                text: 'What is my name? One word.',
-                isUser: true,
-              ),
-            )
-            .join();
+        await session.addQueryChunk(
+          const Message(text: 'What is my name? One word.', isUser: true),
+        );
+        final after = await session.getResponseAsync().join();
         // ignore: avoid_print
         print('[context-limit] after="$after"');
         expect(
@@ -138,9 +131,8 @@ void main() {
       try {
         Object? refusal;
         try {
-          await session.getResponse(
-            message: Message(text: _tooLong(), isUser: true),
-          );
+          await session.addQueryChunk(Message(text: _tooLong(), isUser: true));
+          await session.getResponse();
         } catch (e) {
           refusal = e;
         }

@@ -66,15 +66,26 @@ and `addCloseListener` (`@nonVirtual`), the engine implements one teardown.
   `closeSession()`) instead of `close()`. Core calls it once. Drop
   `with CloseNotifier` (deprecated, removed in 3.0.0), `fireCloseListeners()`,
   your `isClosed` and `addCloseListener` overrides, and any "close once" or
-  shared-teardown future of your own.
+  shared-teardown future of your own. Do not override `close`, `isClosed` or
+  `addCloseListener`: they are `@nonVirtual`, and an override would bypass
+  core's close.
+- **`RawSdkResponseSession` is a `base mixin`**: a session that mixes it in
+  is itself `base`, `final` or `sealed`.
 - **Core closes the children first.** An inference model's deciders and open
   sessions (the deprecated singleton `session` included) are closed and
-  awaited before its `closeModel`; do not close them again there.
+  awaited before its `closeModel`; do not close them again there. Core
+  tracks every session `openSession` handed out, so one your
+  `engineSessions` does not list is closed too; the `createSession` one is
+  closed through your `session` getter.
 - **`isClosing`** (`@protected`) is true from the moment core's close starts:
-  refuse new work on it, not on a flag your `closeModel` sets.
+  refuse new work on it, not on a flag your `closeModel` sets. The deprecated
+  `createSession` lane is yours, not core's: check `isClosing` again after
+  each await in it, and close what it made when the close has started.
 - **`isClosed` means the close has ended**, not that it started.
 - **A close from your own code** (a worker that died) calls `close()`; from
   inside one of your callbacks it starts the close and returns at once.
+  An `unawaited(close())` of your own still has core's 60 s bound: a teardown
+  that runs longer prints core's warning and an uncaught `TimeoutException`.
 - **Listeners run when the close ends, even when your teardown throws.** Its
   error reaches every caller of `close()`; a second `close()` does not run the
   teardown again (no retry). A teardown step that times out while the native
@@ -84,10 +95,16 @@ and `addCloseListener` (`@nonVirtual`), the engine implements one teardown.
 - **An app's `EmbeddingModel` fake** implements `closeModel()` (an empty body
   is fine) instead of `close`, `isClosed` and `addCloseListener`.
 - **Releases:** the engine packages released with this core require it. An
-  app that pins an older engine release exactly does not compile against it.
+  app gets a working set with `flutter pub upgrade`; one that keeps an older
+  engine release (pinned exactly, or with only `flutter_edge_ai` upgraded)
+  does not compile against this core.
 - **What an app sees change:**
-  - `isClosed` (an inference model, an embedding model, a session, a speech
-    model) is true once the close has ended, no longer from its start.
+  - `isClosed` of an inference model and of an embedding model is true once
+    the close has ended, no longer from its start (on a session, a speech
+    model, a decision model and an image generator it is new).
+  - `close()` waits at most 60 s: then it throws `TimeoutException` while
+    the close keeps running, and the model stays held until it ends. So does
+    a `createSession` that waits for the previous session's slow close.
   - After a failed close, every later `close()` throws the same error; it
     does not run the teardown again.
   - An error closing one of a model's sessions is printed in release builds,

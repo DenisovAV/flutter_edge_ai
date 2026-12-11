@@ -207,12 +207,9 @@ class EmbedderCache {
       return EmbedderCacheDecision._(null, requested);
     }
 
-    // Checked, not trusted. Eviction rides the close listener, so a model that
-    // never fires one — or that was already closed when it was recorded, after
-    // which `fireCloseListeners` has nothing left to call — would be handed to
-    // every later caller, and every request on it fails. Only as good as the
-    // model's own `isClosed` — which core's CommonEmbeddingModel answers from
-    // the moment close() is called.
+    // Checked, not trusted. Eviction rides the close listener, which fires
+    // only once the close has ended: a model whose close has started is
+    // already going away and must not be handed out meanwhile.
     if (isRetiredOf(cached.model)) {
       edgeAiLog('ℹ️  Cached embedder is closed; building a new one for $label');
       _cached = null;
@@ -393,11 +390,8 @@ class EmbedderCache {
     PreferredBackend? requestedBackend,
     Map<String, String> files = const {},
   }) {
-    // Listener first, cache second. `addCloseListener` is abstract on the
-    // published interface, not inherited from `CloseNotifier`, so a third-party
-    // model may throw here — and with the assignment first, the shells' `catch`
-    // would forget a live, open model with nobody left to close it. The closure
-    // reads `_cached` when it fires, not now, so this order is safe.
+    // Listener first, cache second. The closure reads `_cached` when it
+    // fires, not now, so this order is safe.
     model.addCloseListener(() {
       // Identity-guarded, as the inference singleton and the session layer
       // already are. Without it a late close of a SUPERSEDED model clears

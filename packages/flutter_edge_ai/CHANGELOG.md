@@ -1,5 +1,5 @@
 ## Unreleased
-- **Breaking for engines:** core owns `close` of every role; engines implement `closeModel`/`closeSession`, and older engine releases pinned exactly do not compile.
+- **Breaking for engines:** core owns `close` of every role; engines implement `closeModel`/`closeSession`.
 - `BackendInitException` and the engine SPI `initializeWithBackendFallback` move here from flutter_edge_ai_litertlm.
 - `installModel(...).fromHuggingFace(repo, preferredBackend:)` passes a backend hint to the resolver.
 - `installStt().fromHuggingFace(repo)` and `installTts().fromHuggingFace(repo)` install a speech catalog repo's variant.

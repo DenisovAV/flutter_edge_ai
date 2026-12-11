@@ -966,9 +966,7 @@ abstract base class InferenceModel {
   /// `preferredBackend` tries the GPU first. Load it with
   /// `PreferredBackend.cpu` for the calibration as fitted. Use
   /// `EmbeddingModel.createDecider` for a model that was not trained on the
-  /// decision. `implements` does not inherit this body: such a class has to
-  /// declare the method, and should fail it with
-  /// `DeciderUnsupportedException`.
+  /// decision.
   ///
   /// Experimental: may change in a minor release while the API settles.
   @experimental
@@ -1178,9 +1176,6 @@ abstract base class InferenceModelSession {
   /// state: a failure while staging (an image the runtime cannot decode) is
   /// the engine's error, not a refusal, and whether the session is still
   /// open is [addQueryChunk]'s to check.
-  ///
-  /// `implements` does not inherit the default body, so such an
-  /// implementation has to declare it.
   @protected
   void validateMessage(Message message) {}
 
@@ -1611,10 +1606,9 @@ base mixin RawSdkResponseSession on InferenceModelSession {
 
 /// Represents a speech-to-text model instance.
 ///
-/// Core may add members in a minor release, each with a default body: a
-/// class that extends this keeps compiling and inherits the default; one
-/// that implements it (a test fake, say) adds the member when it moves to
-/// that release.
+/// Core may add members in a minor release, each with a default body that
+/// every implementation inherits: it is `base`, so an engine and a test fake
+/// alike extend it (or mix in a `base mixin`), never implement it.
 abstract base class SpeechRecognizer {
   SpeechRecognizer() {
     CoreCloser.attach(this, _closer);
@@ -1794,10 +1788,9 @@ abstract base class SpeechRecognizer {
 /// divergence: STT consumes caller-supplied audio, TTS produces it, so the
 /// caller must be told the rate to play it or wrap it in WAV.
 ///
-/// Core may add members in a minor release, each with a default body: a
-/// class that extends this keeps compiling and inherits the default; one
-/// that implements it (a test fake, say) adds the member when it moves to
-/// that release.
+/// Core may add members in a minor release, each with a default body that
+/// every implementation inherits: it is `base`, so an engine and a test fake
+/// alike extend it (or mix in a `base mixin`), never implement it.
 abstract base class SpeechSynthesizer {
   SpeechSynthesizer() {
     CoreCloser.attach(this, _closer);

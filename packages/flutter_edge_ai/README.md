@@ -413,9 +413,9 @@ non-`endOfSequence` end as `IncompleteStructuredOutputException`.
 
 `getActiveModel` returns the same model while the active model and its
 arguments stay the same. Another model, or other arguments, builds a new one
-and closes the previous handle. A model is closed from the moment its
-`close()` starts (`model.isClosed`); `getActiveModel` waits for that close to
-finish, then builds a new model. With no model installed it throws
+and closes the previous handle. A model whose `close()` has started is not
+returned again: `getActiveModel` waits for that close to finish
+(`model.isClosed` is then true), then builds a new model. With no model installed it throws
 `NoActiveModelError`, a `StateError`.
 
 To keep several models loaded at once, such as one file on CPU and GPU, open

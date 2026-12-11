@@ -96,7 +96,7 @@ ImageGenMemoryException class final experimental
 ImageGenModelFile class final
 ImageGenModelSpec class final
 ImageGenUnsupportedException class final experimental
-ImageGenVariant class abstract base
+ImageGenVariant class abstract base experimental
 ImageGenerationPhase enum experimental
 ImageGenerationProgress class final experimental
 ImageGenerationTask class final experimental

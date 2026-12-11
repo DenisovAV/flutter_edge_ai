@@ -220,6 +220,40 @@ void main() {
       }
     });
 
+    test('a model id whose variants are of two kinds throws, in one catalog '
+        'or across two', () {
+      final llms = TestCatalog('first', [
+        TestModel('tiny-llm', [TestLlm('generic')]),
+      ]);
+      final images = TestCatalog('second', [
+        TestModel('tiny-llm', [_ImageGenOf('tiny-llm')]),
+      ]);
+      for (final providers in [
+        [TestSource(llms), TestSource(images)],
+        [
+          TestSource(
+            TestCatalog('both', [
+              TestModel('tiny-llm', [
+                TestLlm('generic'),
+                _ImageGenOf('tiny-llm'),
+              ]),
+            ]),
+          ),
+        ],
+      ]) {
+        expect(
+          () => RegisteredCatalog(providers),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              allOf(contains('inference'), contains('image generation')),
+            ),
+          ),
+        );
+      }
+    });
+
     test('one variant id from two catalogs throws, naming both', () {
       final first = TestCatalog('first', [
         TestModel('tiny-llm', [TestLlm('generic')]),
@@ -350,6 +384,26 @@ final class _DecisionOf extends DecisionVariant {
 
   @override
   ModelArtifact get model => artifact('d.task');
+
+  @override
+  Set<PreferredBackend> get backendsHere => const {PreferredBackend.cpu};
+}
+
+/// An image generation variant of the model [modelId].
+final class _ImageGenOf extends ImageGenVariant {
+  _ImageGenOf(this.modelId);
+
+  @override
+  final String modelId;
+
+  @override
+  String get id => '$modelId/image';
+
+  @override
+  String get catalogName => 'second';
+
+  @override
+  List<ModelArtifact> get files => [artifact('i.gguf')];
 
   @override
   Set<PreferredBackend> get backendsHere => const {PreferredBackend.cpu};

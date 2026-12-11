@@ -481,3 +481,23 @@ final class CatalogDecisionProvider extends DecisionModelProvider
     RuntimeConfig config,
   ) => throw UnimplementedError('a fixture builds no model');
 }
+
+/// [CatalogEngine] for image generation.
+final class CatalogImageGeneratorProvider extends ImageGeneratorProvider
+    implements ModelCatalogSource {
+  @override
+  ModelCatalog get modelCatalog => TestCatalog(catalogName, const []);
+
+  @override
+  String get name => 'CatalogImageGeneratorProvider';
+
+  @override
+  bool canHandle(ImageGenModelSpec spec) => true;
+
+  @override
+  Future<ImageGenerator> createModel(
+    ImageGenModelSpec spec,
+    InstallationFiles files,
+    RuntimeConfig config,
+  ) => throw UnimplementedError('a fixture builds no model');
+}

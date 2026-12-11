@@ -62,10 +62,10 @@ String noImageGeneratorMessage(String name) =>
 Future<ImageGeneratorProvider> imageGeneratorProviderFor(
   ImageGenModelSpec spec, {
   bool forLoad = false,
-  PinnedInstallation? pin,
+  PinnedInstallation? pinned,
 }) async {
-  final pinned =
-      pin ??
+  final pin =
+      pinned ??
       (forLoad
           ? await pinForLoad(spec)
           : await ServiceRegistry.maybeInstance?.v2Storage?.pinOf(spec));
@@ -73,7 +73,7 @@ Future<ImageGeneratorProvider> imageGeneratorProviderFor(
   return selectProvider<ImageGeneratorProvider>(
         claiming: registry.claiming(spec),
         registered: registry.registered,
-        pinned: pinned,
+        pinned: pin,
         nameOf: (p) => p.name,
         displayName: spec.name,
       ) ??

@@ -3545,12 +3545,12 @@ void main() {
       });
 
       test('a variant listing a file twice is refused and leaves the builder '
-          'as it was (codex on PR 12a)', () async {
+          'as it was', () async {
         ImageGeneratorRegistry.instance.registerAll([
           _FakeImageGeneratorProvider(),
         ]);
         final builder = FlutterEdgeAi.installImageGenerator().fromNetwork(
-          'https://example.com/pr12a/own.gguf',
+          'https://example.com/image/own.gguf',
         );
         expect(
           () => builder.fromCatalog(
@@ -3761,48 +3761,143 @@ void main() {
               ),
             ),
           );
+          ImageGeneratorRegistry.instance
+            ..reset()
+            ..registerAll([
+              _FakeImageGeneratorProvider(),
+              _CatalogImageGeneratorProvider([variant()], claims: false),
+            ]);
+          await expectLater(
+            FlutterEdgeAi.installImageGenerator()
+                .fromCatalog(variant())
+                .install(),
+            throwsA(
+              isA<StateError>().having(
+                (e) => e.message,
+                'message',
+                contains('is registered but declines this model'),
+              ),
+            ),
+          );
+          expect(
+            () => FlutterEdgeAi.installImageGenerator().fromCatalog(
+              fixtures.TestImageGen(
+                size: _fixtureBytes.length,
+                backendsHere: const {},
+              ),
+            ),
+            throwsUnsupportedError,
+          );
+          expect(_FixtureDownloadService.downloaded, isEmpty);
+        });
+
+        test('a catalog build is never mixed with other files, either way; '
+            'the builder stays as it was', () async {
+          final mixedAfter = FlutterEdgeAi.installImageGenerator().fromNetwork(
+            'https://example.com/image/own.gguf',
+          );
+          expect(
+            () => mixedAfter.fromCatalog(variant()),
+            throwsA(
+              isA<StateError>().having(
+                (e) => e.message,
+                'message',
+                contains('use a new builder'),
+              ),
+            ),
+          );
+          final mixedBefore = FlutterEdgeAi.installImageGenerator().fromCatalog(
+            variant(),
+          );
+          expect(
+            () => mixedBefore.fromNetwork('https://example.com/image/own.gguf'),
+            throwsA(
+              isA<StateError>().having(
+                (e) => e.message,
+                'message',
+                contains('use a new builder'),
+              ),
+            ),
+          );
+          ImageGeneratorRegistry.instance.registerAll([
+            _CatalogImageGeneratorProvider([variant()]),
+          ]);
+          final installed = await mixedBefore.install();
+          expect(installed.spec.variantId, variant().id);
+        });
+
+        test('one file name twice, case aside, is refused', () {
+          expect(
+            () => FlutterEdgeAi.installImageGenerator()
+                .fromNetwork('https://example.com/a/Model.gguf')
+                .fromNetwork('https://example.com/b/model.gguf'),
+            throwsArgumentError,
+          );
+        });
+
+        test('a catalog install of the files an app installed closes the '
+            'generator another provider built from them', () async {
+          final other = _FakeImageGeneratorProvider(priority: 10);
+          final own = _CatalogImageGeneratorProvider([variant()]);
+          ImageGeneratorRegistry.instance.registerAll([other, own]);
+          final builder = FlutterEdgeAi.installImageGenerator();
+          for (final f in variant().files) {
+            builder.fromNetwork(
+              f.url,
+              filename: f.installFilename,
+              role: variant().roleOf(f),
+            );
+          }
+          await builder.install();
+          final before = await FlutterEdgeAi.getActiveImageGenerator();
+          expect(other.built, hasLength(1));
+
+          await FlutterEdgeAi.installImageGenerator()
+              .fromCatalog(variant())
+              .install();
+
+          expect(before.isClosed, isTrue);
+          await FlutterEdgeAi.getActiveImageGenerator();
+          expect(own.built, hasLength(1));
+        });
+
+        test('the active catalog model keeps its variant and catalog at the '
+            'next start', () async {
+          ImageGeneratorRegistry.instance.registerAll([
+            _CatalogImageGeneratorProvider([variant()]),
+          ]);
+          await FlutterEdgeAi.installImageGenerator()
+              .fromCatalog(variant())
+              .install();
+
+          _resetRegistries();
+          await ServiceRegistry.initialize(
+            downloadService: _FixtureDownloadService(_fixtureBytes),
+          );
+          ImageGeneratorRegistry.instance.registerAll([
+            _CatalogImageGeneratorProvider([variant()]),
+          ]);
+          shell.install();
+          await FlutterEdgeAiPlugin.instance.modelManager.ensureInitialized();
+
+          final restored = FlutterEdgeAi.activeImageGeneratorSpec!;
+          expect(restored.variantId, variant().id);
+          expect(restored.catalogName, fixtures.catalogName);
+        });
+
+        test('another size is refused', () async {
           ImageGeneratorRegistry.instance.registerAll([
             _CatalogImageGeneratorProvider([variant()]),
           ]);
           await expectLater(
             FlutterEdgeAi.installImageGenerator()
                 .fromCatalog(
-                  fixtures.TestImageGen(
-                    size: _fixtureBytes.length,
-                    backendsHere: const {},
-                  ),
+                  fixtures.TestImageGen(size: _fixtureBytes.length + 1),
                 )
                 .install(),
-            throwsUnsupportedError,
+            throwsA(isA<ModelValidationException>()),
           );
-          expect(_FixtureDownloadService.downloaded, isEmpty);
         });
-
-        test(
-          'another size is refused; a later from… starts again without it',
-          () async {
-            ImageGeneratorRegistry.instance.registerAll([
-              _CatalogImageGeneratorProvider([variant()]),
-            ]);
-            await expectLater(
-              FlutterEdgeAi.installImageGenerator()
-                  .fromCatalog(
-                    fixtures.TestImageGen(size: _fixtureBytes.length + 1),
-                  )
-                  .install(),
-              throwsA(isA<ModelValidationException>()),
-            );
-            final plain = await FlutterEdgeAi.installImageGenerator()
-                .fromCatalog(variant())
-                .fromNetwork('https://example.com/pr12a/sd15.gguf')
-                .install();
-            expect(plain.spec.variantId, isNull);
-            expect(
-              [for (final f in plain.spec.files) f.filename],
-              ['sd15.gguf'],
-            );
-          },
-        );
       });
     });
   }
@@ -5621,7 +5716,7 @@ class _SwappingRepository extends SharedPreferencesModelRepository {
 /// [_FakeImageGeneratorProvider] that ships the fixtures' catalog.
 final class _CatalogImageGeneratorProvider extends _FakeImageGeneratorProvider
     implements ModelCatalogSource {
-  _CatalogImageGeneratorProvider(this.variants);
+  _CatalogImageGeneratorProvider(this.variants, {super.claims});
 
   final List<CatalogVariant> variants;
 

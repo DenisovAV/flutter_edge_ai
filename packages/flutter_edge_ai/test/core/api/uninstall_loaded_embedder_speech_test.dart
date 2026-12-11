@@ -27,6 +27,8 @@ import 'package:path_provider_platform_interface/path_provider_platform_interfac
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter_edge_ai/src/decision_model/decision_model_registry.dart';
+import 'package:flutter_edge_ai/src/model_management/lease_of_spec.dart'
+    show acquireLeaseOf;
 import 'package:flutter_edge_ai/src/model_management/model_leases.dart'
     show ModelLeases;
 import 'package:flutter_edge_ai/src/infrastructure/shared_preferences_install_state_store.dart';
@@ -55,6 +57,7 @@ import 'package:flutter_edge_ai/engine.dart'
     show
         DecisionModelProvider,
         DecisionSession,
+        MultiModelEngine,
         DecisionSessionRequest,
         InstallationFiles,
         TtsModelTypeManifest;
@@ -2060,6 +2063,8 @@ void main() {
         addTearDown(() => FlutterEdgeAi.clearActiveDecisionIdentity());
         // The desktop shell is a process singleton: what it cached goes.
         addTearDown(() => FlutterEdgeAi.uninstallDecisionModel());
+        // Runs first: a lease a failed test left does not refuse the above.
+        addTearDown(ModelLeases.reset);
       });
 
       test('an install with its size is active, and its provider '
@@ -2248,6 +2253,45 @@ void main() {
         expect(model.isClosed, isTrue);
       });
 
+      test('a fromFile model a lease holds is not uninstalled; its record '
+          'stays', () async {
+        final provider = _FakeDecisionProvider();
+
+        DecisionModelRegistry.instance.registerAll([provider]);
+
+        final picked = File('${documents.path}/picked/laya_s512.task')
+          ..createSync(recursive: true)
+          ..writeAsBytesSync(_fixtureBytes);
+
+        final installation = await FlutterEdgeAi.installDecisionModel()
+            .fromFile(picked.path)
+            .install();
+
+        final active = await FlutterEdgeAi.getActiveDecisionModel();
+
+        final opened = await FlutterEdgeAi.openDecisionModel(
+          installation.installationId,
+        );
+
+        await expectLater(
+          FlutterEdgeAi.uninstallDecisionModel(),
+
+          throwsA(isA<StateError>()),
+        );
+
+        expect(active.isClosed, isFalse);
+
+        expect(FlutterEdgeAi.activeDecisionModelSpec?.name, 'laya_s512');
+
+        await opened.close();
+
+        await FlutterEdgeAi.uninstallDecisionModel();
+
+        expect(FlutterEdgeAi.activeDecisionModelSpec, isNull);
+
+        expect(picked.existsSync(), isTrue);
+      });
+
       test('a decision model file under 1 MB installs and loads', () async {
         final provider = _FakeDecisionProvider();
         DecisionModelRegistry.instance.registerAll([provider]);
@@ -2405,6 +2449,275 @@ void main() {
             'type',
             repo.ModelType.decision,
           ),
+        );
+      });
+
+      test('an uninstall of the active model a lease holds is refused before '
+          'the model closes; its file stays', () async {
+        final provider = _FakeDecisionProvider();
+
+        DecisionModelRegistry.instance.registerAll([provider]);
+
+        final installation = await FlutterEdgeAi.installDecisionModel()
+            .fromNetwork(url)
+            .install();
+
+        final active = await FlutterEdgeAi.getActiveDecisionModel();
+
+        final opened = await FlutterEdgeAi.openDecisionModel(
+          installation.installationId,
+        );
+
+        final file = provider.built.first.files.path('laya_s256.task');
+
+        await expectLater(
+          FlutterEdgeAi.uninstallDecisionModel(),
+
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+
+              'message',
+
+              contains('close the model opened with openDecisionModel'),
+            ),
+          ),
+        );
+
+        expect(active.isClosed, isFalse);
+
+        expect(File(file).existsSync(), isTrue);
+
+        await opened.close();
+
+        await FlutterEdgeAi.uninstallDecisionModel();
+
+        expect(File(file).existsSync(), isFalse);
+      });
+
+      test('openDecisionModel opens a second model beside the active one, '
+          'never cached, and holds its file until it closes', () async {
+        final provider = _FakeDecisionProvider();
+        DecisionModelRegistry.instance.registerAll([provider]);
+        await FlutterEdgeAi.installDecisionModel().fromNetwork(url).install();
+        final second = await FlutterEdgeAi.installDecisionModel()
+            .fromNetwork('https://example.com/decision/gliner_s256.task')
+            .install(activate: false);
+        final active = await FlutterEdgeAi.getActiveDecisionModel();
+
+        final opened = await FlutterEdgeAi.openDecisionModel(
+          second.installationId,
+        );
+        final again = await FlutterEdgeAi.openDecisionModel(
+          second.installationId,
+        );
+
+        expect(opened.spec.name, 'gliner_s256');
+        expect(again, isNot(same(opened)));
+        expect(active.isClosed, isFalse);
+        expect(provider.built.last.files.installationId, second.installationId);
+        await expectLater(
+          FlutterEdgeAi.uninstallDecisionModel(second.installationId),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains('openDecisionModel'),
+            ),
+          ),
+        );
+
+        await opened.close();
+        await again.close();
+        await FlutterEdgeAi.uninstallDecisionModel(second.installationId);
+        expect(active.isClosed, isFalse);
+      });
+
+      test('openDecisionModel needs a provider whose models can be open side '
+          'by side; a refused open holds nothing', () async {
+        final provider = _SingleModelDecisionProvider();
+        DecisionModelRegistry.instance.registerAll([provider]);
+        final installation = await FlutterEdgeAi.installDecisionModel()
+            .fromNetwork(url)
+            .install();
+
+        await expectLater(
+          FlutterEdgeAi.openDecisionModel(installation.installationId),
+          throwsA(
+            isA<UnsupportedError>().having(
+              (e) => e.message,
+              'message',
+              contains('MultiModelEngine'),
+            ),
+          ),
+        );
+        expect(provider.built, isEmpty);
+        await FlutterEdgeAi.uninstallDecisionModel(installation.installationId);
+      });
+
+      test('getActiveDecisionModel builds with a provider whose models cannot '
+          'be open side by side', () async {
+        final provider = _SingleModelDecisionProvider();
+        DecisionModelRegistry.instance.registerAll([provider]);
+        await FlutterEdgeAi.installDecisionModel().fromNetwork(url).install();
+
+        await FlutterEdgeAi.getActiveDecisionModel();
+
+        expect(provider.built, hasLength(1));
+      });
+
+      test('a lease asked for an installation that its files no longer are '
+          'is refused: a replacement between lookup and lease', () async {
+        DecisionModelRegistry.instance.registerAll([_FakeDecisionProvider()]);
+        final installation = await FlutterEdgeAi.installDecisionModel()
+            .fromNetwork(url)
+            .install();
+
+        await expectLater(
+          acquireLeaseOf(
+            installation.spec,
+            holder: 'FlutterEdgeAi.openDecisionModel',
+            installationId: '${installation.installationId}x',
+          ),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains('installed again while it was being opened'),
+            ),
+          ),
+        );
+        final lease = await acquireLeaseOf(
+          installation.spec,
+          holder: 'FlutterEdgeAi.openDecisionModel',
+          installationId: installation.installationId,
+        );
+        lease.release();
+      });
+
+      test(
+        'openDecisionModel refuses an installation that is not installed',
+        () async {
+          DecisionModelRegistry.instance.registerAll([_FakeDecisionProvider()]);
+          final installation = await FlutterEdgeAi.installDecisionModel()
+              .fromNetwork(url)
+              .install();
+          final store = SharedPreferencesInstallStateStore();
+          final key = 'inst_${installation.installationId}';
+          await store.put(
+            key,
+            (await store.read(
+              key,
+            ))!.replaceFirst('"state":"installed"', '"state":"damaged"'),
+          );
+
+          await expectLater(
+            FlutterEdgeAi.openDecisionModel(installation.installationId),
+            throwsA(
+              isA<StateError>().having(
+                (e) => e.message,
+                'message',
+                contains('is damaged, so it is not opened'),
+              ),
+            ),
+          );
+        },
+      );
+
+      test(
+        'openDecisionModel refuses an installation whose file is gone',
+        () async {
+          final provider = _FakeDecisionProvider();
+          DecisionModelRegistry.instance.registerAll([provider]);
+          final installation = await FlutterEdgeAi.installDecisionModel()
+              .fromNetwork(url)
+              .install();
+          await FlutterEdgeAi.getActiveDecisionModel();
+          File(provider.built.single.files.path('laya_s256.task')).deleteSync();
+
+          await expectLater(
+            FlutterEdgeAi.openDecisionModel(installation.installationId),
+            throwsA(isA<StateError>()),
+          );
+          expect(provider.built, hasLength(1));
+        },
+      );
+
+      test(
+        'openDecisionModel hands the provider the backend asked for',
+        () async {
+          final provider = _FakeDecisionProvider();
+          DecisionModelRegistry.instance.registerAll([provider]);
+          final installation = await FlutterEdgeAi.installDecisionModel()
+              .fromNetwork(url)
+              .install();
+
+          final opened = await FlutterEdgeAi.openDecisionModel(
+            installation.installationId,
+            preferredBackend: PreferredBackend.cpu,
+          );
+
+          expect(
+            provider.configs.single.preferredBackend,
+            PreferredBackend.cpu,
+          );
+          await opened.close();
+        },
+      );
+
+      test('openDecisionModel refuses a damaged installation as activation '
+          'does', () async {
+        DecisionModelRegistry.instance.registerAll([_FakeDecisionProvider()]);
+        final installation = await FlutterEdgeAi.installDecisionModel()
+            .fromNetwork(url)
+            .install();
+        // A manifest its spec cannot be rebuilt from: its file trimmed.
+        final store = SharedPreferencesInstallStateStore();
+        final key = 'inst_${installation.installationId}';
+        final json =
+            jsonDecode((await store.read(key))!) as Map<String, Object?>;
+        json['files'] = <Object?>[];
+        await store.put(key, jsonEncode(json));
+
+        await expectLater(
+          FlutterEdgeAi.openDecisionModel(installation.installationId),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains('is damaged, so it is not opened'),
+            ),
+          ),
+        );
+      });
+
+      test('openDecisionModel refuses another role\'s id, and a failed build '
+          'holds nothing', () async {
+        DecisionModelRegistry.instance.registerAll([
+          _FakeDecisionProvider(failBuild: true),
+        ]);
+        final installation = await FlutterEdgeAi.installDecisionModel()
+            .fromNetwork(url)
+            .install();
+        await expectLater(
+          FlutterEdgeAi.openDecisionModel(installation.installationId),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              'the engine did not load',
+            ),
+          ),
+        );
+        await FlutterEdgeAi.uninstallDecisionModel(installation.installationId);
+
+        final embedder = await FlutterEdgeAi.installEmbedder()
+            .modelFromNetwork('https://example.com/d2/e.tflite')
+            .tokenizerFromNetwork('https://example.com/d2/e.json')
+            .install(activate: false);
+        await expectLater(
+          FlutterEdgeAi.openDecisionModel(embedder.installationId),
+          throwsArgumentError,
         );
       });
     });
@@ -4554,8 +4867,12 @@ class _SwappingRepository extends SharedPreferencesModelRepository {
 }
 
 /// A provider of every decision model, recording what it built.
-final class _FakeDecisionProvider extends DecisionModelProvider {
-  _FakeDecisionProvider({this.refusal});
+final class _FakeDecisionProvider extends DecisionModelProvider
+    implements MultiModelEngine {
+  _FakeDecisionProvider({this.refusal, this.failBuild = false});
+
+  /// createModel throws.
+  final bool failBuild;
 
   /// What describe refuses with, when set.
   final String? refusal;
@@ -4563,6 +4880,9 @@ final class _FakeDecisionProvider extends DecisionModelProvider {
 
   /// For each build, how many models built before it were still open.
   final openAtBuild = <int>[];
+
+  /// What each build was given.
+  final configs = <RuntimeConfig>[];
 
   @override
   String get name => 'FakeDecision';
@@ -4586,11 +4906,37 @@ final class _FakeDecisionProvider extends DecisionModelProvider {
     InstallationFiles files,
     RuntimeConfig config,
   ) async {
+    if (failBuild) throw StateError('the engine did not load');
+    configs.add(config);
     final model = _FakeDecisionModel(spec, files, describe(spec));
     openAtBuild.add(built.where((m) => !m.isClosed).length);
     built.add(model);
     return model;
   }
+}
+
+/// A provider whose models cannot be open side by side.
+final class _SingleModelDecisionProvider extends DecisionModelProvider {
+  final _inner = _FakeDecisionProvider();
+
+  List<_FakeDecisionModel> get built => _inner.built;
+
+  @override
+  String get name => 'SingleDecision';
+
+  @override
+  bool canHandle(DecisionModelSpec spec) => true;
+
+  @override
+  DecisionModelDescription describe(DecisionModelSpec spec) =>
+      _inner.describe(spec);
+
+  @override
+  Future<DecisionModel> createModel(
+    DecisionModelSpec spec,
+    InstallationFiles files,
+    RuntimeConfig config,
+  ) => _inner.createModel(spec, files, config);
 }
 
 final class _FakeDecisionModel extends DecisionModel {

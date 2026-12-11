@@ -34,6 +34,8 @@ import 'package:flutter_edge_ai/src/embedding/embedder_cache.dart'
 import 'package:flutter_edge_ai/src/lifecycle/slot_model_cache.dart'
     show decisionRemovalOf, sttRemovalOf, ttsRemovalOf;
 import 'package:flutter_edge_ai/src/api/decision_installation_builder.dart';
+import 'package:flutter_edge_ai/src/decision_model/active_decision_model.dart'
+    show openDecisionModelOf;
 import 'package:flutter_edge_ai/src/api/custom_installation_builder.dart';
 import 'package:meta/meta.dart' show experimental;
 import 'package:flutter_edge_ai/src/decision_model/decision_model.dart'
@@ -1654,6 +1656,47 @@ class FlutterEdgeAi {
     );
   }
 
+  /// A decision model of the decision installation [installationId] that
+  /// the caller owns and closes, beside the active one (two decision models
+  /// at once: a router and an entity tagger). Built on every call, never
+  /// cached; it needs a provider whose models can be open side by side
+  /// (one that implements `MultiModelEngine`). Each model holds its own
+  /// weights: on a phone two may not fit in the app's memory (iOS ends an
+  /// app over its limit), so open one only when it fits beside the active
+  /// model.
+  ///
+  /// While it is open its files are leased: uninstalling them, and an
+  /// install that would write them again, are refused with [StateError]
+  /// naming it until it closes. Replacing the active decision model leaves
+  /// it open. On the web the lease is this tab's: another tab does not see
+  /// it.
+  ///
+  /// Throws:
+  /// - [ArgumentError] for an id no installation has, or one of another
+  ///   role (`listInstallations` lists them);
+  /// - [StateError] for an installation that is not installed whole (damaged,
+  ///   or a file of it gone: install it again), one that cannot be read,
+  ///   when no registered provider handles it (`initialize(decisionModels:
+  ///   …)`), or when the provider of the catalog it was installed from is
+  ///   missing;
+  /// - [ModelStorageException] for an installation a newer release of the
+  ///   app wrote;
+  /// - [UnsupportedError] when its provider cannot keep several models open,
+  ///   or with a third-party `ModelFileManager` (no decision role);
+  /// - the provider's `DeciderUnsupportedException` when it cannot run here.
+  @experimental
+  static Future<DecisionModel> openDecisionModel(
+    String installationId, {
+    ModelRuntimeDefaults? defaults,
+    PreferredBackend? preferredBackend,
+  }) async {
+    requireDecisionSlot(FlutterEdgeAiPlugin.instance.modelManager);
+    return openDecisionModelOf(
+      installationId,
+      preferredBackend: preferredBackend ?? defaults?.preferredBackend,
+    );
+  }
+
   /// Clears the active decision identity (in-memory spec + persisted prefs):
   /// the slot, not the files.
   @experimental
@@ -1680,6 +1723,8 @@ class FlutterEdgeAi {
     final spec = activeDecisionModelOf(manager);
     if (spec == null) return;
     final lane = ServiceRegistry.instance.lifecycleLane;
+    // A lease refuses before the model closes.
+    await _refuseLeasedModel(spec);
     final sources = await _recordedSources(spec);
     Future<void> remove() => _removeIfStillActive(
       spec,
@@ -2495,6 +2540,8 @@ class FlutterEdgeAi {
     final plugin = FlutterEdgeAiPlugin.instance;
     final manager = plugin.modelManager;
     final lane = ServiceRegistry.instance.lifecycleLane;
+    // A lease refuses before the model closes.
+    await _refuseLeasedModel(spec);
     final sources = await _recordedSources(spec);
     Future<void> remove() => _removeIfStillActive(
       spec,
@@ -2577,6 +2624,8 @@ class FlutterEdgeAi {
     final plugin = FlutterEdgeAiPlugin.instance;
     final manager = plugin.modelManager;
     final lane = ServiceRegistry.instance.lifecycleLane;
+    // A lease refuses before the model closes.
+    await _refuseLeasedModel(spec);
     final sources = await _recordedSources(spec);
     Future<void> remove() => _removeIfStillActive(
       spec,
@@ -2645,6 +2694,8 @@ class FlutterEdgeAi {
     final plugin = FlutterEdgeAiPlugin.instance;
     final manager = plugin.modelManager;
     final lane = ServiceRegistry.instance.lifecycleLane;
+    // A lease refuses before the model closes.
+    await _refuseLeasedModel(spec);
     final sources = await _recordedSources(spec);
     Future<void> remove() => _removeIfStillActive(
       spec,
@@ -2766,6 +2817,16 @@ class FlutterEdgeAi {
     ModelManagementType.custom => Future<void>.value(),
   };
 
+  /// Throws [StateError] naming the holders while a lease holds [spec]'s
+  /// installation or a file of it: asked before anything of it closes.
+  static Future<void> _refuseLeasedModel(ModelSpec spec) async =>
+      ModelLeases.refuse(
+        installationId: await ServiceRegistry.instance.v2Storage
+            ?.installationOf(spec),
+        records: [for (final f in spec.files) f.filename],
+        what: 'Uninstalling ${spec.name}',
+      );
+
   /// Runs [remove], the deleting step of `uninstallEmbedder`, `uninstallStt`
   /// or `uninstallTts` for [spec], as one step of [lane], when its role's
   /// active model ([active]) still reads exactly [spec]'s files. The name is
@@ -2781,6 +2842,9 @@ class FlutterEdgeAi {
   /// model was closing is not touched:
   /// nothing is deleted and a [StateError] names the files of [spec] the
   /// active model does not read, which [uninstallModel] removes.
+  /// Throws [StateError] while a lease holds [spec]'s installation or any
+  /// of its files by name (a model opened with `openModel` or
+  /// `openDecisionModel`, a custom model's lease).
   static Future<void> _removeIfStillActive(
     ModelSpec spec, {
     required Map<String, ModelSource> sources,
@@ -2789,6 +2853,9 @@ class FlutterEdgeAi {
     required Future<void> Function() remove,
     required Future<void> Function() deleteFiles,
   }) => lane.run(() async {
+    // A lease taken while the model closed refuses here, before anything
+    // goes.
+    await _refuseLeasedModel(spec);
     final now = active();
     final files = {for (final f in spec.files) f.filename};
     if (now == null) return deleteFiles();

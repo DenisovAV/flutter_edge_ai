@@ -402,3 +402,30 @@ switch (answer.questionType) {
 - One decision costs one scoring pass per option (176 ms for 6 options on an
   Apple M4 Pro CPU; LiteTune measured 5.0 s for 55 and 7.2 s for 151 on a server
   CPU). Many options by topic belong to an embedding decider.
+
+## A decision model file (experimental)
+
+A `DecisionModelProvider` from an engine package runs its own file (no
+package of this repository ships one yet). It and `MultiModelEngine` are
+the engine SPI, which an engine package imports:
+
+```dart
+import 'package:flutter_edge_ai/engine.dart';
+```
+
+Register it with
+`initialize(decisionModels: [...])`, install the file with
+`installDecisionModel().fromNetwork(url).install()`, then call
+`getActiveDecisionModel()` and `createDecider(...)`.
+- The install is refused before any byte when no provider claims the
+  file, or when the one that does cannot run it here.
+- For a second model beside the active one, call
+  `FlutterEdgeAi.openDecisionModel(installationId)`. Its provider must
+  implement `MultiModelEngine` (otherwise `UnsupportedError`). The app
+  owns it and closes it, and it is never cached. Each model holds its own
+  weights, so mind phone memory.
+- While it is open, uninstalling its files throws `StateError` naming it
+  and closes nothing, `uninstallDecisionModel()` of the active model too
+  when both are one installation. Close it first. Replacing the active
+  model leaves it open.
+- The hold covers only the web tab that opened the model.

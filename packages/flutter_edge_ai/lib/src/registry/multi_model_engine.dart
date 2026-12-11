@@ -9,7 +9,9 @@ import 'package:flutter_edge_ai/src/registry/inference_engine_provider.dart'
 import 'package:meta/meta.dart' show internal;
 
 /// Opt-in capability interface: an `InferenceEngineProvider` whose models can
-/// be open side by side, which `FlutterEdgeAi.openModel` requires.
+/// be open side by side, which `FlutterEdgeAi.openModel` requires; and, the
+/// same way, a `DecisionModelProvider` whose models can, which
+/// `FlutterEdgeAi.openDecisionModel` requires.
 ///
 /// An engine that implements this allows its `createModel` to run again while
 /// models it built earlier are still open, and to be called again before an
@@ -21,7 +23,8 @@ import 'package:meta/meta.dart' show internal;
 /// Kept separate from `InferenceEngineProvider` for the reason
 /// `HuggingFaceResolverSource` is: engines `implements` the provider, so a new
 /// member there would break every third-party engine. An engine opts in with
-/// `implements InferenceEngineProvider, MultiModelEngine`.
+/// `implements InferenceEngineProvider, MultiModelEngine`, a decision
+/// provider with `extends DecisionModelProvider implements MultiModelEngine`.
 abstract interface class MultiModelEngine {}
 
 /// The error both native shells throw when no registered engine can run

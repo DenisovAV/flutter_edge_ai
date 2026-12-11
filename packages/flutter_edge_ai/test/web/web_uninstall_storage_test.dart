@@ -37,6 +37,8 @@ import 'package:flutter_edge_ai/src/infrastructure/url_utils.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_file_system_service.dart';
 import 'package:flutter_edge_ai/src/model_management/active_identity_store.dart';
 import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
+import 'package:flutter_edge_ai/src/model_management/model_leases.dart'
+    show ModelLeases;
 import 'package:flutter_edge_ai/src/model_management/decision_slot.dart'
     show DecisionSlot;
 import 'package:flutter_edge_ai/src/model_management/managers/web_model_manager.dart'
@@ -532,6 +534,41 @@ void main() {
       expect(FlutterEdgeAi.hasActiveDecisionModel(), isFalse);
     });
 
+    test('openDecisionModel on the web opens a record\'s model; its lease '
+        'refuses the uninstall until it closes', () async {
+      await start(WebStorageMode.cacheApi);
+      final provider = _WebDecisionProvider();
+      DecisionModelRegistry.instance.registerAll([provider]);
+      addTearDown(DecisionModelRegistry.instance.reset);
+      addTearDown(ModelLeases.reset);
+      final url = _url([4, 5, 6], extension: 'task');
+      final installation = await FlutterEdgeAi.installDecisionModel()
+          .fromNetwork(url)
+          .install();
+      final active = await FlutterEdgeAi.getActiveDecisionModel();
+
+      final opened = await FlutterEdgeAi.openDecisionModel(
+        installation.installationId,
+      );
+      expect(opened, isNot(same(active)));
+      expect(await provider.files!.readBytes(_nameOf(url)), [4, 5, 6]);
+      await expectLater(
+        FlutterEdgeAi.uninstallDecisionModel(),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('close the model opened with openDecisionModel'),
+          ),
+        ),
+      );
+      expect(active.isClosed, isFalse);
+
+      await opened.close();
+      await FlutterEdgeAi.uninstallDecisionModel();
+      expect(active.isClosed, isTrue);
+    });
+
     test('a decision model in streaming storage is read through the browser; '
         'its url loads until the model closes; a file gone is a StateError '
         'naming it', () async {
@@ -584,6 +621,7 @@ void main() {
       await start(WebStorageMode.cacheApi);
       DecisionModelRegistry.instance.registerAll([_WebDecisionProvider()]);
       addTearDown(DecisionModelRegistry.instance.reset);
+      addTearDown(ModelLeases.reset);
       final url = _url([4, 5, 6], extension: 'task');
       await FlutterEdgeAi.installDecisionModel().fromNetwork(url).install();
       addTearDown(FlutterEdgeAi.uninstallDecisionModel);
@@ -2193,7 +2231,8 @@ final class _Pass extends EmbeddingPass {
   Future<void> close() async {}
 }
 
-final class _WebDecisionProvider extends DecisionModelProvider {
+final class _WebDecisionProvider extends DecisionModelProvider
+    implements MultiModelEngine {
   InstallationFiles? files;
 
   @override

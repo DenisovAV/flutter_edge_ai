@@ -45,9 +45,11 @@ lease.release();
   naming the holders. A lease dropped without `release()` is said in release
   builds and released. Leases live in memory, per isolate: a new process,
   or another isolate, holds none of them.
-- **`FlutterEdgeAi.openModel` holds a lease** until the model closes: an
-  uninstall of its files is refused instead of deleting them under it. Close
-  the model first.
+- **`FlutterEdgeAi.openModel` and `openDecisionModel` hold a lease** until
+  the model closes: an uninstall of its files is refused instead of
+  deleting them under it, and an uninstall of the active model of a role
+  without an id (`uninstallDecisionModel()`, `uninstallEmbedder()`, …)
+  is refused before it closes anything. Close the model first.
 
 ## flutter_edge_ai (next minor): decision models
 
@@ -96,8 +98,15 @@ final answer = await decider.choose(DeciderInput(EmbeddingInput.text(text)));
     window, never cut) and `DeciderEngineException` (the engine failed).
 - **An `InferenceModel` decider's over-long `choose`** throws
   `DeciderInputTooLongException` instead of `ArgumentError`.
+- **`openDecisionModel(installationId)`** opens a decision model the app
+  owns, beside the active one, as `openModel` does for inference: built on
+  every call, never cached, from a provider that implements
+  `MultiModelEngine` (else `UnsupportedError`). Replacing the active model
+  leaves it open; its files' uninstall is refused until it closes.
 - **A third-party `ModelFileManager`** keeps compiling and has no decision
-  role: `clearActiveDecisionIdentity` throws `UnsupportedError` there.
+  role: the decision calls (`installDecisionModel`, `getActiveDecisionModel`,
+  `openDecisionModel`, `clearActiveDecisionIdentity`, …) throw
+  `UnsupportedError` there.
 
 ## flutter_edge_ai (next minor): a catalog install runs on its catalog's provider
 

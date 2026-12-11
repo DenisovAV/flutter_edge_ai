@@ -160,11 +160,28 @@ abstract final class ModelLeases {
           key,
     ];
     if (holding.isEmpty) return;
+    final holders = holding.map((k) => k.holder).toSet();
     throw StateError(
       '$what is refused: ${holding.first.displayName} is held by '
-      '${holding.length} lease(s) (${holding.map((k) => k.holder).join(', ')}); '
-      'release them first.',
+      '${holding.length} lease(s) (${holders.join(', ')}); '
+      '${_wayOut(holders)} first.',
     );
+  }
+
+  /// What frees [holders]: closing a model `openModel` or
+  /// `openDecisionModel` opened, releasing an app's own lease.
+  static String _wayOut(Set<String> holders) {
+    final opened = holders.where(
+      (h) =>
+          h == 'FlutterEdgeAi.openModel' ||
+          h == 'FlutterEdgeAi.openDecisionModel',
+    );
+    final own = holders.length > opened.length;
+    return [
+      if (opened.isNotEmpty)
+        'close the model opened with ${opened.map((h) => h.substring('FlutterEdgeAi.'.length)).join(' and ')}',
+      if (own) 'release the ModelLease',
+    ].join(', and ');
   }
 
   /// Whether a lease holds a file recorded under [record].

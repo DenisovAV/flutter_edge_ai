@@ -386,8 +386,6 @@ The `.litertlm` engine sends a Gemma 4 message as images, text, then audio, as t
 `getActiveModel` returns one model per process. Calling it again with the same arguments returns that model, on every platform (web since 2.2.1). Different runtime arguments, or another active model, rebuild it and close the previous one — a handle still held stops working; `model.isClosed` says so from the moment `close()` starts, and a `getActiveModel` call made meanwhile waits for the close to finish before it builds the next model. With no model installed it throws `NoActiveModelError`, a `StateError`. Load it once, then create and close sessions per conversation.
 
 For several models loaded at once (one file on CPU and GPU, or two files), use `FlutterEdgeAi.openModel(spec, …)` (2.5.0, mobile and desktop) with `LiteRtLmEngine` (`flutter_edge_ai_litertlm` 1.16.0); other engines throw `UnsupportedError`. Install the file with `install(activate: false)` and pass the returned `spec`. Every call builds a new model that the app closes: it is never cached, a `getActiveModel` rebuild leaves it open, and the plugin has no memory policy (on iOS a process past its memory limit is killed, not thrown at). An `activate: false` install that would replace the active model's file throws `StateError`, and `openModel` refuses a spec that is not the installed one. Its parameters mean what they do on `getActiveModel`; each session takes its own sampling on the CPU and the GPU, and decoding is greedy on the NPU; while an opened model is open, the uninstall of its files and another install that would replace them are refused (`StateError`): close it first (`uninstallModel` closes only the model `getActiveModel` built from that file). Measured on macOS (CPU and GPU engines on one file, two GPU engines) and on Windows Lunar Lake (CPU, GPU and NPU engines together). Not measured: Android, iOS, Linux, and two GPU engines on Windows, where a second one can fail with `wgpu::Instance already set` (https://flutteredge.ai/docs/desktop).
-Decision models: `FlutterEdgeAi.openDecisionModel(installationId)` opens one beside the active one, from a provider that implements `MultiModelEngine` (see the flutter-edge-ai-decisions skill).
-
 ```dart
 final spec = (await FlutterEdgeAi.installModel(
   modelType: ModelType.gemma4,
@@ -399,6 +397,12 @@ final gpu = await FlutterEdgeAi.openModel(spec, preferredBackend: PreferredBacke
 // ... generate on either ...
 await gpu.close();
 await cpu.close();
+```
+
+Decision models: `FlutterEdgeAi.openDecisionModel(installationId)` opens one beside the active one, from a provider that implements `MultiModelEngine` (see the flutter-edge-ai-decisions skill). `MultiModelEngine` is engine SPI, which an engine package imports:
+
+```dart
+import 'package:flutter_edge_ai/engine.dart';
 ```
 
 ## Backends

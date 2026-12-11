@@ -406,7 +406,14 @@ switch (answer.questionType) {
 ## A decision model file (experimental)
 
 A `DecisionModelProvider` from an engine package runs its own file (no
-package of this repository ships one yet). Register it with
+package of this repository ships one yet). It and `MultiModelEngine` are
+the engine SPI, which an engine package imports:
+
+```dart
+import 'package:flutter_edge_ai/engine.dart';
+```
+
+Register it with
 `initialize(decisionModels: [...])`, install the file with
 `installDecisionModel().fromNetwork(url).install()`, then call
 `getActiveDecisionModel()` and `createDecider(...)`.

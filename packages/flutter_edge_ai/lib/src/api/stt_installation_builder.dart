@@ -1,5 +1,5 @@
 import 'package:flutter_edge_ai/src/api/speech_hugging_face.dart'
-    show huggingFaceRepoOf, resolveSpeechRepo;
+    show huggingFaceRepoOf, resolveSpeechRepo, sayResolvedVariant;
 import 'package:flutter_edge_ai/src/api/bundle_progress.dart';
 import 'package:flutter_edge_ai/src/api/installations.dart'
     show installationIdOfResult, withInstallationId;
@@ -58,8 +58,10 @@ class SttInstallationBuilder {
   /// when [install] runs by a resolver an STT backend registers. The
   /// flutter_edge_ai_speech backends resolve their catalog's repos only: the
   /// first catalog model of the repo, in catalog order, and of it the
-  /// variant `CatalogModel.variantFor` picks for this platform (never a
-  /// build compiled for an NPU; install one with [fromCatalog]). Such a
+  /// variant `CatalogModel.variantFor` picks for this platform: the first
+  /// in catalog order that runs here, which for the catalog's models is the
+  /// f32 build on CPU and GPU alike. Install another build (i8, or one
+  /// compiled for an NPU) with [fromCatalog]. Such a
   /// variant installs exactly as [fromCatalog] of it does (its pin, its
   /// checks, `InstallationInfo.catalogVariant`), and which one is printed,
   /// in release builds too. Another repo goes through
@@ -84,6 +86,8 @@ class SttInstallationBuilder {
     _tokenizerSource = null;
     _modelExpected = const FileExpectation();
     _tokenizerExpected = const FileExpectation();
+    // A type fromCatalog set came with its variant, not from the app.
+    if (_catalogVariant != null) _sttModelType = null;
     _catalogVariant = null;
     _hfRepo = id;
     _hfToken = token;
@@ -557,6 +561,7 @@ class SttInstallationBuilder {
       );
     }
     if (variant is SttVariant) {
+      sayResolvedVariant(repo, variant);
       return (
         modelSource: ModelSource.network(variant.model.url, authToken: token),
         tokenizerSource: ModelSource.network(

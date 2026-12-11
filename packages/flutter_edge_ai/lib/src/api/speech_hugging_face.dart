@@ -84,17 +84,21 @@ Future<({ResolvedHfModel model, CatalogVariant? variant})> resolveSpeechRepo(
             v.files.every((f) => urls.contains(f.url)))
           v,
   ].firstOrNull;
-  if (variant != null) {
-    // Release builds too: which build a repo installs is the app's to know.
-    // ignore: avoid_print
-    print(
-      '[flutter_edge_ai] Hugging Face "$repo": installing the catalog '
-      'variant ${variant.id}.',
-    );
-  } else {
+  if (variant == null) {
     for (final note in model.notes) {
       edgeAiLog('ℹ️  Hugging Face ($repo): $note');
     }
   }
   return (model: model, variant: variant);
+}
+
+/// Says which catalog [variant] the Hugging Face repo [repo] installs, once
+/// the builder has checked it: in release builds too, since which build a
+/// repo installs is the app's to know.
+void sayResolvedVariant(String repo, CatalogVariant variant) {
+  // ignore: avoid_print
+  print(
+    '[flutter_edge_ai] Hugging Face "$repo": installing the catalog variant '
+    '${variant.id}.',
+  );
 }

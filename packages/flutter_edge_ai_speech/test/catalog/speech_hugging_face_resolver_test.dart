@@ -64,47 +64,35 @@ void main() {
       [for (final f in expected.files) f.sizeBytes],
     );
     expect(r.runtime, expected.runtimeDefaults);
-    expect(r.notes, contains('the catalog variant ${expected.id}'));
+    expect(expected.id, 'moonshine-tiny/f32');
+    expect(r.notes, contains('the catalog variant moonshine-tiny/f32'));
   });
 
-  test('the asked backend picks variantFor\'s variant for it; an NPU is '
-      'never resolved', () async {
-    for (final backend in [PreferredBackend.cpu, PreferredBackend.gpu]) {
-      final expected = model.variantFor(backend: backend) as SttVariant?;
-      if (expected == null) {
-        await expectLater(
-          stt.resolve(repo, preferredBackend: backend),
-          throwsA(
-            isA<StateError>().having(
-              (e) => e.message,
-              'message',
-              contains('fromCatalog'),
-            ),
-          ),
-          reason: backend.name,
-        );
-      } else {
+  test(
+    'CPU and GPU resolve to the f32 build; an NPU is never resolved',
+    () async {
+      for (final backend in [PreferredBackend.cpu, PreferredBackend.gpu]) {
         expect(
-          (await stt.resolve(repo, preferredBackend: backend)).url,
-          expected.model.url,
+          (await stt.resolve(repo, preferredBackend: backend)).notes,
+          contains('the catalog variant moonshine-tiny/f32'),
           reason: backend.name,
         );
       }
-    }
-    await expectLater(
-      stt.resolve(repo, preferredBackend: PreferredBackend.npu),
-      throwsA(
-        isA<StateError>().having(
-          (e) => e.message,
-          'message',
-          allOf(
-            contains('fromCatalog'),
-            isNot(contains(model.variants.first.id)),
+      await expectLater(
+        stt.resolve(repo, preferredBackend: PreferredBackend.npu),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains('fromCatalog'),
+              isNot(contains(model.variants.first.id)),
+            ),
           ),
         ),
-      ),
-    );
-  });
+      );
+    },
+  );
 
   test('a repo none of whose builds runs on this platform is '
       'UnsupportedError, as fromCatalog of them is', () async {

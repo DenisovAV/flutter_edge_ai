@@ -1,5 +1,5 @@
 import 'package:flutter_edge_ai/src/api/speech_hugging_face.dart'
-    show huggingFaceRepoOf, resolveSpeechRepo;
+    show huggingFaceRepoOf, resolveSpeechRepo, sayResolvedVariant;
 import 'package:flutter_edge_ai/src/utils/file_name_utils.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_edge_ai/src/api/installations.dart'
@@ -58,7 +58,9 @@ class TtsInstallationBuilder {
   /// a resolver a TTS backend registers. The flutter_edge_ai_speech backends
   /// resolve their catalog's repos only: the first catalog model of the
   /// repo, in catalog order, and of it the variant `CatalogModel.variantFor`
-  /// picks for this platform. Such a variant installs exactly as
+  /// picks for this platform: the first in catalog order that runs here.
+  /// Install another build with [fromCatalog]. Such a variant installs
+  /// exactly as
   /// [fromCatalog] of it does (its pin, its checks,
   /// `InstallationInfo.catalogVariant`), and which one is printed, in
   /// release builds too. A voice repo of your own goes through
@@ -73,6 +75,8 @@ class TtsInstallationBuilder {
     final id = huggingFaceRepoOf(repo);
     _base = null;
     _knownSizes = null;
+    // A type fromCatalog set came with its variant, not from the app.
+    if (_catalogVariant != null) _ttsModelType = null;
     _catalogVariant = null;
     _hfRepo = id;
     _hfToken = token;
@@ -294,6 +298,7 @@ class TtsInstallationBuilder {
         );
       }
       if (variant is TtsVariant) {
+        sayResolvedVariant(repo, variant);
         // As fromCatalog sets it.
         base = TtsNetworkBase(variant.baseUrl, token: _hfToken);
         catalogVariant = variant;

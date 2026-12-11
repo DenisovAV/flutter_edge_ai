@@ -28,8 +28,9 @@ import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
     show TtsModelTypeManifest;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/engine.dart'
-    show RuntimeConfig, SttBackendProvider;
+    show RuntimeConfig, SttBackendProvider, TtsBackendProvider;
 import 'package:flutter_edge_ai/src/registry/stt_registry.dart';
+import 'package:flutter_edge_ai/src/registry/tts_registry.dart';
 import 'package:flutter_edge_ai/src/interface.dart' show FlutterEdgeAiPlugin;
 
 import '../../catalog/catalog_fixtures.dart' as fixtures;
@@ -999,6 +1000,70 @@ void main() {
       expect(info.catalogVariant, variant.id);
     });
 
+    test('TTS: a resolution whose files are a registered catalog variant\'s '
+        'installs as fromCatalog of it does, from its files\' URLs', () async {
+      await ServiceRegistry.initialize(downloadService: download);
+      final variant = fixtures.TestTts(size: _fakeModelBytes.length);
+      TtsRegistry.instance.registerAll([_CatalogTts(variant)]);
+      addTearDown(TtsRegistry.instance.reset);
+      HuggingFaceResolverRegistry.instance.registerAll([
+        _ScriptedResolver(
+          type: ModelManagementType.tts,
+          forFileType: null,
+          result: ResolvedHfModel(
+            file: variant.files.first.installFilename,
+            url: variant.files.first.url,
+            fileType: ModelFileType.binary,
+            family: variant.type,
+            files: [
+              for (final f in variant.files)
+                ResolvedHfFile(
+                  name: f.installFilename,
+                  url: f.url,
+                  sizeBytes: f.sizeBytes,
+                ),
+            ],
+          ),
+        ),
+      ]);
+
+      await FlutterEdgeAi.installTts().fromHuggingFace('o/v').install();
+
+      expect(download.requestedUrls, [for (final f in variant.files) f.url]);
+      final [info] = await FlutterEdgeAi.listInstallations(
+        type: ModelManagementType.tts,
+      );
+      expect(info.catalogVariant, variant.id);
+    });
+
+    test('STT and TTS: a type fromCatalog set does not bind a later '
+        'fromHuggingFace', () async {
+      await ServiceRegistry.initialize(downloadService: download);
+      HuggingFaceResolverRegistry.instance.registerAll([
+        _ScriptedResolver(
+          type: ModelManagementType.stt,
+          forFileType: null,
+          result: stt(),
+        ),
+        _ScriptedResolver(
+          type: ModelManagementType.tts,
+          forFileType: null,
+          result: tts(TtsModelType.matcha.manifest),
+        ),
+      ]);
+      // A moonshine variant, then a whisper repo.
+      final stt1 = await FlutterEdgeAi.installStt()
+          .fromCatalog(fixtures.TestStt())
+          .fromHuggingFace('o/s')
+          .install();
+      expect(stt1.spec.sttModelType, SttModelType.whisper);
+      final tts1 = await FlutterEdgeAi.installTts()
+          .fromCatalog(fixtures.TestTts(type: TtsModelType.qwen3))
+          .fromHuggingFace('o/v')
+          .install();
+      expect(tts1.spec.ttsModelType, TtsModelType.matcha);
+    });
+
     test('STT: the builder keeps its own sources: a later partial source '
         'does not inherit the resolved ones', () async {
       await ServiceRegistry.initialize(downloadService: download);
@@ -1246,7 +1311,13 @@ void main() {
             .ofType(TtsModelType.kokoro)
             .fromHuggingFace('o/v')
             .install(),
-        throwsArgumentError,
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => e.message,
+            'message',
+            contains('matcha bundle'),
+          ),
+        ),
       );
       expect(download.requestedUrls, isEmpty);
     });
@@ -1293,7 +1364,13 @@ void main() {
       ]);
       await expectLater(
         FlutterEdgeAi.installTts().fromHuggingFace('o/v').install(),
-        throwsArgumentError,
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => e.message,
+            'message',
+            contains('does not list'),
+          ),
+        ),
       );
       expect(download.requestedUrls, isEmpty);
     });
@@ -1821,8 +1898,6 @@ void main() {
   });
 }
 
-/// Scripted resolver: claims exactly [forFileType]; [resolve] returns [result]
-/// or throws [throwError]. Records call count + the token it was handed.
 /// An STT backend shipping a catalog of [variant].
 final class _CatalogStt implements SttBackendProvider, ModelCatalogSource {
   _CatalogStt(this.variant);
@@ -1849,6 +1924,34 @@ final class _CatalogStt implements SttBackendProvider, ModelCatalogSource {
   ) => throw UnimplementedError('a fixture builds no model');
 }
 
+/// A TTS backend shipping a catalog of [variant].
+final class _CatalogTts implements TtsBackendProvider, ModelCatalogSource {
+  _CatalogTts(this.variant);
+  final TtsVariant variant;
+
+  @override
+  ModelCatalog get modelCatalog => fixtures.TestCatalog(fixtures.catalogName, [
+    fixtures.TestModel(variant.modelId, [variant]),
+  ]);
+
+  @override
+  String get name => 'CatalogTts';
+
+  @override
+  int get priority => 0;
+
+  @override
+  bool canHandle(TtsModelSpec spec) => true;
+
+  @override
+  Future<SpeechSynthesizer> createModel(
+    TtsModelSpec spec,
+    RuntimeConfig config,
+  ) => throw UnimplementedError('a fixture builds no model');
+}
+
+/// Scripted resolver: claims exactly [forFileType]; [resolve] returns [result]
+/// or throws [throwError]. Records call count + the token it was handed.
 class _ScriptedResolver implements HuggingFaceResolver {
   _ScriptedResolver({
     required this.forFileType,

@@ -1,8 +1,9 @@
 // Step 3, flutter_edge_ai 2.8.0 again: the app is downgraded over the state
 // 2.9.0 left in step 2. Checks design 10.2's table and what 2.8 does with
-// the identities and records 2.9 wrote, then installs again two models 2.9
-// holds (one of them the 2.8 model 2.9 took over) and uninstalls one of the
-// 2.8 models. Run by ../run_downgrade_harness.sh.
+// the identities and records 2.9 wrote, uninstalls its active inference
+// model (the one role 2.9 left untouched), then installs again two models
+// 2.9 holds (one of them the 2.8 model 2.9 took over). Run by
+// ../run_downgrade_harness.sh.
 
 import 'dart:convert';
 import 'dart:io';
@@ -30,8 +31,8 @@ void main() {
     final v2KeysBefore = v2Keys(prefsAtStart);
     expect(v2KeysBefore, seen2['v2Keys'], reason: 'as step 2 left them');
 
-    // --- Every active identity 2.9 left, read by 2.8's own decoders, names
-    // the 2.9 installation's file.
+    // --- Every active identity 2.9 wrote, read by 2.8's own decoders, names
+    // the 2.9 installation's file; the inference identity is still 2.8's.
     final sharedPrefs = await SharedPreferences.getInstance();
     bool inV2(String name) => v2TreeBefore.keys.any(
       (path) => path.startsWith('i/') && p.basename(path) == name,
@@ -40,7 +41,8 @@ void main() {
       sharedPrefs,
       ActiveIdentityKind.inference,
     );
-    expect(inference?['active_inference_filename'], New.inferenceFile);
+    expect(inference?['active_inference_filename'], Pre.inferenceFile);
+    expect(inference?['active_installation_id'], isNull);
     final stt = ActiveIdentityStore.read(sharedPrefs, ActiveIdentityKind.stt);
     expect(stt?['active_stt_filename'], New.sttFiles.first);
     expect(stt?['active_stt_tokenizer_filename'], New.sttFiles.last);
@@ -82,6 +84,9 @@ void main() {
       for (final key in ownRecordKeys)
         if (sharedPrefs.containsKey(key)) key,
     };
+
+    // The role 2.9 left untouched: 2.8 restores its own active model.
+    expect(fileNames(manager.activeInferenceModel), [Pre.inferenceFile]);
 
     // No embedder is active, and not because its identity could not be read.
     expect(manager.activeEmbeddingModel, isNull);
@@ -152,7 +157,6 @@ void main() {
     );
     expect(await manager.isModelInstalled(preStt), isFalse);
     // Row 7: a model activated only under 2.9 is not active under 2.8.
-    expect(manager.activeInferenceModel, isNull, reason: '10.2 row 7');
     expect(manager.activeSttModel, isNull, reason: '10.2 row 7');
 
     // The install records of the roles 2.8 does not have (the app's own
@@ -175,11 +179,24 @@ void main() {
       expect(File(own).existsSync(), isTrue, reason: own);
     }
 
+    // 2.8 uninstalls its active inference model: its file, its record and
+    // its identity go, and no inference model is active.
+    await FlutterEdgeAi.uninstallModel(Pre.inferenceFile);
+    expect(manager.activeInferenceModel, isNull);
+    expect(File(p.join(legacyRoot(), Pre.inferenceFile)).existsSync(), isFalse);
+    final afterUninstall = await prefsNow();
+    expect(afterUninstall.keys, isNot(contains('model_${Pre.inferenceFile}')));
+    expect(
+      afterUninstall.keys.where((k) => k.startsWith('active_inference')),
+      isEmpty,
+    );
+
     // Row 3, second half: the app installs 2.9's models again; 2.8
-    // downloads them into its legacy root.
-    await FlutterEdgeAi.installModel(
-      modelType: ModelType.gemmaIt,
-    ).fromNetwork(New.inference).install();
+    // downloads them into its legacy root. The inference model is not made
+    // active (as in step 2).
+    await FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+        .fromNetwork(New.inference)
+        .install(activate: false);
     await FlutterEdgeAi.installStt()
         .modelFromNetwork(Pre.sttModel)
         .tokenizerFromNetwork(Pre.sttTokenizer)
@@ -198,14 +215,9 @@ void main() {
     for (final path in reinstalled) {
       expect(File(path).existsSync(), isTrue, reason: path);
     }
-    expect(fileNames(manager.activeInferenceModel), [New.inferenceFile]);
+    expect(manager.activeInferenceModel, isNull);
     expect(fileNames(manager.activeSttModel), Pre.sttFiles);
-
-    // 2.8 uninstalls a pre-2.9 model (not active).
-    await FlutterEdgeAi.uninstallModel(Pre.inferenceFile);
-    expect(File(p.join(legacyRoot(), Pre.inferenceFile)).existsSync(), isFalse);
     final prefs = await prefsNow();
-    expect(prefs.keys, isNot(contains('model_${Pre.inferenceFile}')));
 
     // Rows 5 and 6: 2.8 neither read nor changed nor deleted anything of
     // 2.9's; the identities of the roles 2.8 does not have are untouched.

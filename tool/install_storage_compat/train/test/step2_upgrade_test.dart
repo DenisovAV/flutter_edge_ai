@@ -6,8 +6,10 @@
 // - speech-to-text: 2.8's model is installed again from its own URLs (it
 //   takes over its 2.8 copy: no download), then a new model is installed
 //   and made active;
-// - inference, decision, image generation: the new model is installed and
-//   made active (its install's default);
+// - inference: the new model is installed with `activate: false`, so 2.8's
+//   model stays the active one (the role 2.9 leaves untouched);
+// - decision, image generation: the new model is installed and made active
+//   (its install's default);
 // - embedding: an embedder without a tokenizer file is installed and made
 //   active (its identity is schema 3), then a new embedder with a tokenizer
 //   is installed with `activate: false` and made active by its installation
@@ -109,7 +111,7 @@ void main() {
     // --- Installs of every role 2.9 has.
     final inference = await FlutterEdgeAi.installModel(
       modelType: ModelType.gemmaIt,
-    ).fromNetwork(New.inference).install();
+    ).fromNetwork(New.inference).install(activate: false);
     final embeddingNoTokenizer = await FlutterEdgeAi.installEmbedder()
         .modelFromNetwork(New.embeddingNoTokenizer)
         .install();
@@ -140,9 +142,9 @@ void main() {
     final imageGen = await FlutterEdgeAi.installImageGenerator()
         .fromNetwork(New.imageGen, role: const ModelFileRole('checkpoint'))
         .install();
-    final custom = await FlutterEdgeAi.installCustomModel(
-      name: New.customName,
-    ).fromNetwork(New.custom).install();
+    final custom = await FlutterEdgeAi.installCustomModel(name: New.customName)
+        .fromNetwork(New.custom)
+        .install();
 
     for (final (url, target) in downloads.downloads) {
       expect(
@@ -161,9 +163,9 @@ void main() {
     await FlutterEdgeAi.installDecisionModel()
         .fromFile(p.join(documentsDir(), OwnFiles.decision))
         .install(activate: false);
-    await FlutterEdgeAi.installCustomModel(
-      name: OwnFiles.customName,
-    ).fromFile(p.join(documentsDir(), OwnFiles.custom)).install();
+    await FlutterEdgeAi.installCustomModel(name: OwnFiles.customName)
+        .fromFile(p.join(documentsDir(), OwnFiles.custom))
+        .install();
     final ownRecords = {
       for (final MapEntry(:key, :value) in (await prefsNow()).entries)
         if (key.startsWith('model_') &&
@@ -233,7 +235,7 @@ void main() {
           label: byId[id]!.isActive,
       },
       {
-        'inference': true,
+        'inference': false,
         'embedding': true,
         'embeddingNoTokenizer': false,
         'stt': true,
@@ -244,7 +246,8 @@ void main() {
         'custom': false,
       },
     );
-    expect(fileNames(manager.activeInferenceModel), [New.inferenceFile]);
+    // Inference is the role 2.9 leaves alone: 2.8's model stays active.
+    expect(fileNames(manager.activeInferenceModel), active1['inference']);
     expect(fileNames(manager.activeEmbeddingModel), New.embeddingFiles);
     expect(fileNames(manager.activeSttModel), New.sttFiles);
     expect(manager.activeTtsModel?.name, 'qwen3');

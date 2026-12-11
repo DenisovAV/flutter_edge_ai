@@ -76,7 +76,8 @@ void main() {
     // active again in step 3 by installing the taken-over model from its
     // URLs: its identity (2.8's, no installation id) now restores the
     // taken-over installation. 2.8's other restores skipped the 2.9
-    // identities without clearing them.
+    // identities without clearing them. No 2.9 inference installation was
+    // ever active (2.8's model was, until 2.8 uninstalled it in step 3).
     final active2 = Map.of(seen2['active']! as Map<String, Object?>);
     expect(
       {
@@ -87,16 +88,17 @@ void main() {
         ..['stt'] = false
         ..['sttTakeover'] = true,
     );
-    expect(fileNames(manager.activeInferenceModel), [New.inferenceFile]);
+    // 2.8 uninstalled its active inference model and made none active.
+    expect(manager.activeInferenceModel, isNull);
     expect(fileNames(manager.activeSttModel), Pre.sttFiles);
     expect(fileNames(manager.activeEmbeddingModel), New.embeddingFiles);
     expect(manager.activeTtsModel?.name, 'qwen3');
     expect(FlutterEdgeAi.activeDecisionModelSpec?.name, 'new_d');
     expect(FlutterEdgeAi.activeImageGeneratorSpec?.name, 'new_g');
     // Which active identities name their installation: every one 2.9
-    // wrote; the inference and speech-to-text identities 2.8 wrote in step
-    // 3 name none (2.8 writes no installation id), and 2.9 finds the one
-    // installation of the role listing their files instead, writing nothing.
+    // wrote; the speech-to-text identity 2.8 wrote in step 3 names none
+    // (2.8 writes no installation id), and 2.9 finds the one installation of
+    // the role listing its files instead, writing nothing.
     final identities = {
       for (final MapEntry(:key, :value) in prefs.entries)
         if (key.startsWith('active_')) key: value,
@@ -105,13 +107,13 @@ void main() {
       if (!byId[id]!.isActive) continue;
       expect(
         identities.values.any((v) => v.contains(id)),
-        label != 'inference' && label != 'sttTakeover',
+        label != 'sttTakeover',
         reason: '$label: whether its identity names installation $id',
       );
     }
 
-    // 10.3: the pre-2.9 model 2.8 uninstalled is gone, not damaged: no
-    // entry, no record, no manifest, no file.
+    // 10.3: the pre-2.9 model 2.8 uninstalled while it was active is gone,
+    // not damaged: no entry, no record, no manifest, no file, no identity.
     expect(
       listed.where(
         (i) =>
@@ -122,6 +124,7 @@ void main() {
       reason: '10.3: ${Pre.inferenceFile}',
     );
     expect(prefs.keys, isNot(contains('model_${Pre.inferenceFile}')));
+    expect(prefs.keys.where((k) => k.startsWith('active_inference')), isEmpty);
     expect(
       v2Keys(prefs).values.where((v) => v.contains(Pre.inferenceFile)),
       isEmpty,

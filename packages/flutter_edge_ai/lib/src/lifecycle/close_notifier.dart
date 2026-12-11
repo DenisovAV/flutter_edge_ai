@@ -15,8 +15,9 @@ import 'package:flutter/foundation.dart' show VoidCallback;
 /// owner dies — an embedder whose worker exited — the model turns closed and
 /// fires them itself.
 @Deprecated(
-  'Core owns close from flutter_edge_ai 2.9.0: implement closeModel() (a '
-  'session closeSession()) and drop this mixin. Removed in 3.0.0.',
+  'Core owns close from flutter_edge_ai 2.9.0, and this mixin bypasses it: '
+  'implement closeModel() (a session closeSession()) and drop it. Removed '
+  'in 3.0.0.',
 )
 mixin CloseNotifier {
   final List<VoidCallback> _closeListeners = [];

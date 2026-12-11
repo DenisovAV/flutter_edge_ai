@@ -11,9 +11,8 @@ const _closeModel =
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('isClosed is true from the moment close() starts', () async {
-    // Core's getActiveModel cache checks this: its close listener fires only
-    // once the teardown has ended.
+  test('a model whose close has started creates no session; isClosed once '
+      'the close has ended', () async {
     const codec = PlatformService.pigeonChannelCodec;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMessageHandler(
@@ -32,8 +31,9 @@ void main() {
     expect(model.isClosed, isFalse);
 
     final closing = model.close();
-    expect(model.isClosed, isTrue);
+    await expectLater(model.createSession(), throwsStateError);
     await closing;
+    expect(model.isClosed, isTrue);
   });
 
   test('the native model is released before the close listeners fire, and a '

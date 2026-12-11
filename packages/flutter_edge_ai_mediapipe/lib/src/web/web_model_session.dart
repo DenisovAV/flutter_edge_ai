@@ -70,7 +70,7 @@ class _Run {
   }
 }
 
-class WebModelSession extends InferenceModelSession {
+base class WebModelSession extends InferenceModelSession {
   WebModelSession({
     required WebLlmBackend backend,
     required VoidCallback onClose,
@@ -191,7 +191,7 @@ class WebModelSession extends InferenceModelSession {
   final String? systemInstruction;
   bool _systemInstructionSent = false;
 
-  /// Set by [close]. A closed session must not touch the backend, which the
+  /// Set by [closeSession]. A closed session must not touch the backend, which the
   /// next session of the model shares.
   bool _closed = false;
 
@@ -581,7 +581,8 @@ class WebModelSession extends InferenceModelSession {
   int get pendingCalls => _runs.length;
 
   @override
-  Future<void> close() async {
+  @protected
+  Future<void> closeSession() async {
     _closed = true;
     // The loaded model belongs to the model, not to a session: closing a
     // session ends its conversation, and the next session reuses the model.

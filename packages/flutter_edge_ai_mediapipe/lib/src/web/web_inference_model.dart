@@ -27,12 +27,12 @@ export 'web_prompt.dart'
 /// Whether the "topP is ignored" warning was printed in this isolate.
 bool _topPIgnoredWarned = false;
 
-class WebInferenceModel extends InferenceModel with CloseNotifier {
+base class WebInferenceModel extends InferenceModel {
   final VoidCallback onClose;
-  bool _isClosed = false;
 
-  @override
-  bool get isClosed => _isClosed;
+  /// Whether core's close has started: no new work from then on.
+  bool get _isClosed => isClosing;
+
   @override
   final int maxTokens;
 
@@ -484,30 +484,10 @@ class WebInferenceModel extends InferenceModel with CloseNotifier {
     return LlmInference.createFromOptions(fileset, config).toDart;
   }
 
-  /// The teardown in progress, shared by every caller of [close]: a second
-  /// call waits for it instead of returning at once, so core can tell when
-  /// the model is really gone before it builds the next one.
-  Future<void>? _closeFuture;
-
+  /// Frees the loaded model. Core has closed this model's sessions first.
   @override
-  Future<void> close() {
-    final teardown = _closeFuture;
-    if (teardown != null) return teardown;
-    final settled = Completer<void>();
-    _closeFuture = settled.future;
-    // The first caller gets the teardown's own outcome; every later caller
-    // gets `settled`, which completes normally once the teardown has ended.
-    return _close().whenComplete(settled.complete);
-  }
-
-  Future<void> _close() async {
-    _isClosed = true;
-    await session?.close();
-    session = null;
-    // A copy: each close removes its session from the set.
-    for (final open in _openSessions.toList()) {
-      await open.close();
-    }
+  @protected
+  Future<void> closeModel() async {
     // Cleanup MediaPipe LlmInference WASM resources (important for hot restart)
     // This prevents memory leaks and "memory access out of bounds" errors
     // Note: MediaPipe's close() will also release any OPFS stream readers internally
@@ -531,6 +511,5 @@ class WebInferenceModel extends InferenceModel with CloseNotifier {
       }
     }
     onClose();
-    fireCloseListeners();
   }
 }

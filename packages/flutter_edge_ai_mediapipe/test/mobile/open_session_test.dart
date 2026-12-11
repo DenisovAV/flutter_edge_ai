@@ -97,9 +97,12 @@ void main() {
     );
     final open = model.openSession();
     await pumpEventQueue();
-    await model.close();
+    // The close waits for the open in flight before it frees the model.
+    final closing = model.close();
+    await pumpEventQueue();
     gate.complete();
     await expectLater(open, throwsStateError);
+    await closing;
     expect(closedIds, hasLength(1));
     expect(model.sessions, isEmpty);
   });

@@ -19,7 +19,7 @@ final platformService = PlatformService();
 @visibleForTesting
 const eventChannel = EventChannel('flutter_gemma_stream');
 
-class MobileInferenceModelSession extends InferenceModelSession {
+base class MobileInferenceModelSession extends InferenceModelSession {
   final ModelType modelType;
   final ModelFileType fileType;
   final VoidCallback onClose;
@@ -347,15 +347,15 @@ class MobileInferenceModelSession extends InferenceModelSession {
   }
 
   @override
-  Future<void> close() async {
-    // Idempotent: a second close must not run native `closeSession()`
-    // again. With the singleton-session lifecycle (a fresh createSession
-    // supersedes the prior wrapper), a superseded wrapper and the live
-    // one can both be closed by a caller; without this guard the stale
-    // close would tear down the *current* native session (closeSession
-    // is argument-less and closes whatever session is active). See the
+  @protected
+  Future<void> closeSession() async {
+    // Core calls this once, so a second close never runs native
+    // `closeSession()` again. With the singleton-session lifecycle (a fresh
+    // createSession supersedes the prior wrapper), a superseded wrapper and
+    // the live one can both be closed by a caller; a second native close
+    // would tear down the *current* native session (closeSession is
+    // argument-less and closes whatever session is active). See the
     // createSession comment and issue #308.
-    if (_isClosed) return;
     _isClosed = true;
 
     // Cancel event subscription first to stop receiving events
@@ -398,7 +398,8 @@ class MobileInferenceModelSession extends InferenceModelSession {
 /// to the `.litertlm` FFI path. Because only one session generates at a time,
 /// the single `flutter_gemma_stream` EventChannel is unambiguous; this session
 /// demuxes by filtering events whose `sessionId` matches its own.
-class MultiSessionMobileInferenceModelSession extends InferenceModelSession {
+base class MultiSessionMobileInferenceModelSession
+    extends InferenceModelSession {
   final int sessionId;
   final ModelType modelType;
   final ModelFileType fileType;
@@ -414,7 +415,7 @@ class MultiSessionMobileInferenceModelSession extends InferenceModelSession {
   /// [stopGeneration] was called during the current turn.
   bool _stopAsked = false;
 
-  /// Ends the turn that is running, if any; [close] calls it.
+  /// Ends the turn that is running, if any; [closeSession] calls it.
   void Function()? _endRunningTurn;
 
   /// What the native session holds, so a turn can be taken back (rule A).
@@ -693,8 +694,8 @@ class MultiSessionMobileInferenceModelSession extends InferenceModelSession {
   SessionMetrics getSessionMetrics() => SessionMetrics();
 
   @override
-  Future<void> close() async {
-    if (_isClosed) return;
+  @protected
+  Future<void> closeSession() async {
     _isClosed = true;
     _endRunningTurn?.call();
     _endRunningTurn = null;

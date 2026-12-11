@@ -793,7 +793,7 @@ final class Engine {
             backend: kind,
             npuVendor: kind == BackendKind.npu ? vendor : null,
           )) {
-        final chunk = await _npuPrefillChunk(path, bundle, selected);
+        final chunk = await _npuPrefillChunk(path, bundle);
         client.setFreshConversationChunk(
           chunk.size,
           assumedBecause: chunk.assumedBecause,
@@ -864,25 +864,20 @@ final class Engine {
   }
 
   /// The prefill chunk LiteRT-LM's NPU executor runs the bundle at [path]
-  /// ([bundle], with [selected] signatures) with
+  /// ([bundle]) with
   /// ([readLiteRtLmNpuPrefillSize]), or [liteRtLmDefaultNpuPrefillChunk] with
   /// the reason when it cannot be read. Never throws: it only sizes a
   /// warning, which must not fail a create.
   static Future<({int size, String? assumedBecause})> _npuPrefillChunk(
     String path,
     BundleInfo? bundle,
-    List<String>? selected,
   ) async {
     const fallback = liteRtLmDefaultNpuPrefillChunk;
     if (bundle == null) {
       return (size: fallback, assumedBecause: 'the file was not read');
     }
     try {
-      final size = await readLiteRtLmNpuPrefillSize(
-        path,
-        bundle,
-        selected: selected,
-      );
+      final size = await readLiteRtLmNpuPrefillSize(path, bundle);
       return size == null
           ? (
               size: fallback,

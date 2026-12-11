@@ -1010,7 +1010,7 @@ void main() {
   );
 
   test('on the MediaTek NPU the prefill chunk is read from the bundle as '
-      "LiteRT-LM's NPU executor reads it, honouring selectedSignatures, or "
+      "LiteRT-LM's NPU executor reads it, selectedSignatures aside, or "
       'assumed with a release-visible note; no other engine, and no benchmark '
       'engine, is given one (LiteRT-LM #4256)', () async {
     final client = _ChunkClient();
@@ -1078,7 +1078,7 @@ void main() {
     );
     expect(client.chunks, [
       (256, null),
-      (128, null),
+      (256, null),
       (128, 'its main model names no prefill_<N> signature'),
     ]);
     final warnings = printed.where((l) => l.contains('WARNING'));

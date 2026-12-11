@@ -263,8 +263,9 @@ On Windows x64 the Intel Panther Lake bundles need no flag (from 1.13.2): see
 **For LLMs, NPU is a Gemma 4 story today.** Our NPU verification runs Gemma 4 bundles, and
 those work on Qualcomm, Intel and Google Tensor G6 (per build: the
 [Model Registry](/docs/registry#gemma-4-e2b-it)). Google publishes no Gemma 4
-bundle for MediaTek: Gemma 3 1B `…_mt6989` generates on a Dimensity 9300+, and whether it
-keeps its prefill chunks is not measured. Most **Gemma 3** bundles
+bundle for MediaTek: Gemma 3 1B `…_mt6989` generates on a Dimensity 9300+, and past
+one prefill chunk of 128 tokens its answer may ignore the question (measured on
+MT6989 2026-12-11, LiteRT-LM #4256). Most **Gemma 3** bundles
 do not on Qualcomm or Intel (Tensor not measured), and they fail
 silently — the model answers from the first prefill chunk alone, fluently,
 with no error and nothing in the log:

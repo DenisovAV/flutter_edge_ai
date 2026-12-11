@@ -1181,8 +1181,9 @@ once the PC has restarted since they were written, and prints how much it
 freed. See
 [Desktop → Windows NPU](https://flutteredge.ai/docs/desktop).
 
-Run a Gemma 4 bundle on the NPU (none is published for MediaTek: whether its Gemma 3 bundles
-keep their chunks is not measured): most Gemma 3 bundles drop every prefill chunk
+Run a Gemma 4 bundle on the NPU (none is published for MediaTek, where Gemma 3 1B
+`…_mt6989` may ignore the question past one prefill chunk of 128 tokens: measured
+on MT6989 2026-12-11, LiteRT-LM #4256): most Gemma 3 bundles drop every prefill chunk
 after the first, with no error, and answer from the start of the prompt alone;
 of the published Qualcomm 1B files only `…_sm8850` keeps them
 ([LiteRT-LM#3508](https://github.com/google-ai-edge/LiteRT-LM/issues/3508)).

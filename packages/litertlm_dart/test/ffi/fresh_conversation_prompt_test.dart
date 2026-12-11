@@ -43,6 +43,7 @@ void main() {
             _record([tokens]),
             chunk: 128,
             assumed: false,
+            completed: true,
           ),
           isNull,
         );
@@ -54,6 +55,7 @@ void main() {
         _record([129]),
         chunk: 128,
         assumed: false,
+        completed: true,
       )!;
       expect(note, contains('WARNING'));
       expect(note, contains('a prompt of 129 tokens'));
@@ -72,6 +74,7 @@ void main() {
         _record([500]),
         chunk: 128,
         assumed: true,
+        completed: true,
       )!;
       expect(note, contains('128 tokens at a time (assumed'));
     });
@@ -82,6 +85,7 @@ void main() {
           turns,
           chunk: 128,
           assumed: false,
+          completed: true,
         )!;
         expect(note, contains('could not be read'));
         expect(note, contains('longer than 128 tokens'));
@@ -103,8 +107,8 @@ void main() {
       final client = LiteRtLmFfiClient();
       expect(
         _printsOf(() {
-          client.noteFreshConversationTurn(_record([900]));
-          client.noteFreshConversationTurn(null);
+          client.noteFreshConversationTurn(_record([900]), completed: true);
+          client.noteFreshConversationTurn(null, completed: true);
         }),
         isEmpty,
       );
@@ -113,11 +117,11 @@ void main() {
     test('warns once, at the first prompt above the chunk', () {
       final client = LiteRtLmFfiClient()..setFreshConversationChunk(128);
       final printed = _printsOf(() {
-        client.noteFreshConversationTurn(_record([100]));
-        client.noteFreshConversationTurn(_record([128]));
-        client.noteFreshConversationTurn(_record([529]));
-        client.noteFreshConversationTurn(_record([600]));
-        client.noteFreshConversationTurn(null);
+        client.noteFreshConversationTurn(_record([100]), completed: true);
+        client.noteFreshConversationTurn(_record([128]), completed: true);
+        client.noteFreshConversationTurn(_record([529]), completed: true);
+        client.noteFreshConversationTurn(_record([600]), completed: true);
+        client.noteFreshConversationTurn(null, completed: true);
       });
       expect(printed, hasLength(1));
       expect(printed.single, contains('a prompt of 529 tokens'));
@@ -126,19 +130,40 @@ void main() {
     test('an unreadable length is said once, and ends the checks', () {
       final client = LiteRtLmFfiClient()..setFreshConversationChunk(128);
       final printed = _printsOf(() {
-        client.noteFreshConversationTurn(null);
-        client.noteFreshConversationTurn(_record([]));
-        client.noteFreshConversationTurn(_record([529]));
+        client.noteFreshConversationTurn(null, completed: true);
+        client.noteFreshConversationTurn(_record([]), completed: true);
+        client.noteFreshConversationTurn(_record([529]), completed: true);
       });
       expect(printed, hasLength(1));
       expect(printed.single, contains('could not be read'));
+    });
+
+    test('a cancelled or failed turn with no prefill recorded is skipped, '
+        'and the next over-long turn still warns', () {
+      final client = LiteRtLmFfiClient()..setFreshConversationChunk(128);
+      final printed = _printsOf(() {
+        client.noteFreshConversationTurn(_record([]), completed: false);
+        client.noteFreshConversationTurn(_record([529]), completed: false);
+      });
+      expect(printed, hasLength(1));
+      expect(printed.single, contains('a prompt of 529 tokens'));
+      expect(
+        freshConversationTurnNote(
+          null,
+          chunk: 128,
+          assumed: false,
+          completed: false,
+        ),
+        contains('could not be read'),
+        reason: 'no record at all is said whatever ended the turn',
+      );
     });
 
     test('an assumed chunk is said when set, and in the turn warning', () {
       final client = LiteRtLmFfiClient();
       final printed = _printsOf(() {
         client.setFreshConversationChunk(128, assumedBecause: 'why');
-        client.noteFreshConversationTurn(_record([300]));
+        client.noteFreshConversationTurn(_record([300]), completed: true);
       });
       expect(printed, hasLength(2));
       expect(printed.first, contains('128 tokens is assumed'));
@@ -147,15 +172,23 @@ void main() {
 
     test('shutdown forgets the chunk and the latch', () async {
       final client = LiteRtLmFfiClient()..setFreshConversationChunk(128);
-      _printsOf(() => client.noteFreshConversationTurn(_record([529])));
+      _printsOf(
+        () => client.noteFreshConversationTurn(_record([529]), completed: true),
+      );
       await client.shutdown();
       expect(
-        _printsOf(() => client.noteFreshConversationTurn(_record([529]))),
+        _printsOf(
+          () =>
+              client.noteFreshConversationTurn(_record([529]), completed: true),
+        ),
         isEmpty,
       );
       client.setFreshConversationChunk(128);
       expect(
-        _printsOf(() => client.noteFreshConversationTurn(_record([529]))),
+        _printsOf(
+          () =>
+              client.noteFreshConversationTurn(_record([529]), completed: true),
+        ),
         hasLength(1),
       );
     });

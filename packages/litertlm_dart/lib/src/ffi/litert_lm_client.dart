@@ -233,14 +233,19 @@ int? freshConversationPromptTokens(NativeBenchmark? turns) {
 /// prefill chunk after the first attends to its KV history wrongly
 /// (LiteRT-LM #4256, measured on MT6989 Gemma 3 1B), and each turn replays
 /// the whole conversation in a fresh one. Null for a prompt of at most
-/// [chunk] tokens; a note that the length is unreadable when [turns] holds
-/// none. MediaTek only: no other NPU runs turns in fresh conversations.
+/// [chunk] tokens; a note that the length is unreadable when native gave no
+/// record, or a [completed] turn's record holds no prefill turn. A turn
+/// cancelled or failed before its prefill was recorded is skipped (null), so
+/// it does not end the checks of the turns after it. MediaTek only: no other
+/// NPU runs turns in fresh conversations.
 @visibleForTesting
 String? freshConversationTurnNote(
   NativeBenchmark? turns, {
   required int chunk,
   required bool assumed,
+  required bool completed,
 }) {
+  if (turns != null && turns.prefill.isEmpty && !completed) return null;
   final tokens = freshConversationPromptTokens(turns);
   final size = assumed
       ? '$chunk tokens at a time (assumed: the bundle names no prefill '
@@ -4322,7 +4327,7 @@ class LiteRtLmFfiClient {
           // spawned send call is still in flight. The gate defers these
           // getters, and the turn's end, until that call has returned.
           _recordTurnEnd(conv);
-          _noteAfterTurn(conv);
+          _noteAfterTurn(conv, completed: false);
           if (error.startsWith('CANCELLED')) {
             send.cancelled();
           } else {
@@ -4344,7 +4349,7 @@ class LiteRtLmFfiClient {
           // See the error path above: native getters cannot overlap the
           // spawned send call on this conversation.
           _recordTurnEnd(conv);
-          _noteAfterTurn(conv);
+          _noteAfterTurn(conv, completed: true);
           send.finished();
         });
         releaseNative();
@@ -4880,10 +4885,13 @@ class LiteRtLmFfiClient {
     }
   }
 
-  /// The advisory notes read after each streamed turn. They never fail the
-  /// turn: a note that throws is printed and dropped, as [_recordTurnEnd]
-  /// never throws.
-  void _noteAfterTurn(Pointer<LiteRtLmConversation> conv) {
+  /// The advisory notes read after each streamed turn, [completed] or ended
+  /// by an error or a cancel. They never fail the turn: a note that throws is
+  /// printed and dropped, as [_recordTurnEnd] never throws.
+  void _noteAfterTurn(
+    Pointer<LiteRtLmConversation> conv, {
+    required bool completed,
+  }) {
     try {
       _noteNpuWindow(conv);
     } on Object catch (e) {
@@ -4896,7 +4904,7 @@ class LiteRtLmFfiClient {
           !_liveConvs.contains(conv)) {
         return;
       }
-      noteFreshConversationTurn(_readBenchmarkOn(conv));
+      noteFreshConversationTurn(_readBenchmarkOn(conv), completed: completed);
     } on Object catch (e) {
       // ignore: avoid_print
       print(
@@ -4908,15 +4916,19 @@ class LiteRtLmFfiClient {
   /// After a turn on an engine with a [_freshConversationChunk], prints once
   /// per engine, release builds included, [freshConversationTurnNote] for
   /// LiteRT-LM's benchmark record of the turn's fresh conversation, [turns]
-  /// (null when native gave none).
+  /// (null when native gave none), the turn [completed] or not.
   @visibleForTesting
-  void noteFreshConversationTurn(NativeBenchmark? turns) {
+  void noteFreshConversationTurn(
+    NativeBenchmark? turns, {
+    required bool completed,
+  }) {
     final chunk = _freshConversationChunk;
     if (chunk == null || _warnedFreshPrompt) return;
     final note = freshConversationTurnNote(
       turns,
       chunk: chunk,
       assumed: _freshConversationChunkAssumed,
+      completed: completed,
     );
     if (note == null) return;
     _warnedFreshPrompt = true;

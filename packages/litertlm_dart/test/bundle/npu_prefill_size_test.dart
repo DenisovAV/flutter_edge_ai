@@ -38,14 +38,14 @@ void main() {
     expect(liteRtLmNpuPrefillSize([]), isNull);
   });
 
-  test('selected signatures: only those count; empty selects all', () {
-    const keys = ['decode', 'prefill_256', 'prefill_128'];
+  test('the first in the model\'s order, whatever is selected: the NPU '
+      'executor walks every signature', () {
+    // EngineConfig(selectedSignatures: ['decode', 'prefill_256']) on such a
+    // bundle still prefills 128 at a time on the NPU.
     expect(
-      liteRtLmNpuPrefillSize(keys, selected: ['decode', 'prefill_128']),
+      liteRtLmNpuPrefillSize(['decode', 'prefill_128', 'prefill_256']),
       128,
     );
-    expect(liteRtLmNpuPrefillSize(keys, selected: ['decode']), isNull);
-    expect(liteRtLmNpuPrefillSize(keys, selected: []), 256);
   });
 
   test('the MT6989 Gemma 3 1B bundle prefills 128 at a time', () async {

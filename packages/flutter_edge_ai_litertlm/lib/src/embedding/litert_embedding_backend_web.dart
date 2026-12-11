@@ -75,8 +75,9 @@ final class LiteRtEmbeddingBackend extends EmbeddingBackendProvider
   /// rule as the native arm.
   @override
   bool canHandle(EmbeddingModelSpec spec) =>
-      spec.tokenizerSource != null ||
-      isLiteRtLmFilename(spec.files.first.filename);
+      !isMediaPipeConnectorInstall(spec) &&
+      (spec.tokenizerSource != null ||
+          isLiteRtLmFilename(spec.files.first.filename));
 
   /// A `.tflite` embedder (EmbeddingGemma 1, Gecko) needs its tokenizer
   /// file; a `.litertlm` bundle carries its own. Decided by the installed

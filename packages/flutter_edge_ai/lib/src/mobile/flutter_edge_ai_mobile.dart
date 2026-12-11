@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
+    show noteLoadedBy, pinForLoad, selectProvider;
 import 'package:flutter_edge_ai/src/model_management/forgets_initialization.dart';
 import 'package:flutter_edge_ai/src/lifecycle/activation_step.dart';
 import 'package:flutter_edge_ai/src/model_management/reads_no_file.dart';
@@ -219,7 +221,7 @@ class FlutterEdgeAiMobile extends FlutterEdgeAiPlugin {
   ) async {
     // The engine checked is the engine that builds: the registry is asked
     // once, before the awaits of the install checks.
-    final engine = requireMultiModelEngine(spec);
+    final engine = await requireMultiModelEngine(spec);
     if (spec.fileType != ModelFileType.builtIn) {
       await requireInstalledAsSpecified(spec);
     }
@@ -284,7 +286,13 @@ class FlutterEdgeAiMobile extends FlutterEdgeAiPlugin {
     // model path (preamble above) + owns the singleton lifecycle centrally
     // (track + reset on close); the selected engine builds the model.
     final config = runtimeConfigFor(params, modelPath: modelPath);
-    engine ??= EngineRegistry.instance.findFor(spec);
+    engine ??= selectProvider(
+      claiming: EngineRegistry.instance.claiming(spec),
+      registered: EngineRegistry.instance.registered,
+      pinned: await pinForLoad(spec),
+      nameOf: (e) => e.name,
+      displayName: spec.name,
+    );
     if (engine == null) throw noInferenceEngineError(spec);
     final activationDataType = params.activationDataType;
     if (activationDataType != null && spec.fileType != ModelFileType.litertlm) {
@@ -294,7 +302,9 @@ class FlutterEdgeAiMobile extends FlutterEdgeAiPlugin {
         'ModelFileType.${spec.fileType.name}.',
       );
     }
-    return engine.createModel(spec, config);
+    final model = await engine.createModel(spec, config);
+    if (active) noteLoadedBy(spec, engine);
+    return model;
   }
 
   @override
@@ -427,7 +437,13 @@ class FlutterEdgeAiMobile extends FlutterEdgeAiPlugin {
     final activeSpec =
         activeModel as SttModelSpec?; // null on legacy explicit-paths
     final SttBackendProvider? backend = activeSpec != null
-        ? SttRegistry.instance.findFor(activeSpec)
+        ? selectProvider(
+            claiming: SttRegistry.instance.claiming(activeSpec),
+            registered: SttRegistry.instance.registered,
+            pinned: await pinForLoad(activeSpec),
+            nameOf: (b) => b.name,
+            displayName: activeSpec.name,
+          )
         : (SttRegistry.instance.registered.isNotEmpty
               ? SttRegistry.instance.registered.first
               : null);
@@ -464,7 +480,9 @@ class FlutterEdgeAiMobile extends FlutterEdgeAiPlugin {
           tokenizerSource: ModelSource.file(tokenizerPath),
           sttModelType: SttModelType.moonshine,
         );
-    return backend.createModel(specForBackend, sttConfig);
+    final recognizer = await backend.createModel(specForBackend, sttConfig);
+    noteLoadedBy(specForBackend, backend);
+    return recognizer;
   }
 
   @override
@@ -510,7 +528,13 @@ class FlutterEdgeAiMobile extends FlutterEdgeAiPlugin {
       preferredBackend: preferredBackend,
       language: language,
     );
-    final backend = TtsRegistry.instance.findFor(activeModel);
+    final backend = selectProvider(
+      claiming: TtsRegistry.instance.claiming(activeModel),
+      registered: TtsRegistry.instance.registered,
+      pinned: await pinForLoad(activeModel),
+      nameOf: (b) => b.name,
+      displayName: activeModel.name,
+    );
     if (backend == null) {
       throw StateError(
         TtsRegistry.instance.hasAny
@@ -523,6 +547,8 @@ class FlutterEdgeAiMobile extends FlutterEdgeAiPlugin {
     edgeAiLog(
       'Using active TTS model: ${activeModel.name} (${filePaths.length} files)',
     );
-    return backend.createModel(activeModel, config);
+    final synthesizer = await backend.createModel(activeModel, config);
+    noteLoadedBy(activeModel, backend);
+    return synthesizer;
   }
 }

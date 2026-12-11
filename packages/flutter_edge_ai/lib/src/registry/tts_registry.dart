@@ -1,3 +1,4 @@
+import 'package:meta/meta.dart' show internal;
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_edge_ai/src/registry/tts_backend_provider.dart';
@@ -18,9 +19,13 @@ class TtsRegistry {
     }
   }
 
-  TtsBackendProvider? findFor(TtsModelSpec spec) {
+  /// Every provider that claims [spec], best first (descending priority,
+  /// then registration order): what `selectProvider` chooses from, the
+  /// first of them unless the installation is pinned to a catalog.
+  @internal
+  List<TtsBackendProvider> claiming(TtsModelSpec spec) {
     final matches = _registered.where((b) => b.canHandle(spec)).toList();
-    if (matches.isEmpty) return null;
+    if (matches.isEmpty) return const [];
     final indexed = [for (var i = 0; i < matches.length; i++) (i, matches[i])];
     indexed.sort((a, b) {
       final byPriority = b.$2.priority.compareTo(a.$2.priority);
@@ -32,11 +37,14 @@ class TtsRegistry {
       edgeAiLog(
         '[flutter_edge_ai] Ambiguous TTS backend: '
         '${indexed.map((e) => e.$2.name).join(", ")} all handle this spec at '
-        'priority ${indexed[0].$2.priority}; using "${indexed[0].$2.name}".',
+        'priority ${indexed[0].$2.priority}; "${indexed[0].$2.name}" (first '
+        'registered) runs it unless its installation is pinned to a catalog.',
       );
     }
-    return indexed.first.$2;
+    return [for (final (_, provider) in indexed) provider];
   }
+
+  TtsBackendProvider? findFor(TtsModelSpec spec) => claiming(spec).firstOrNull;
 
   List<TtsBackendProvider> get registered => List.unmodifiable(_registered);
 

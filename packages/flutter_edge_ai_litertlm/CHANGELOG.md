@@ -1,4 +1,5 @@
 ## Unreleased
+- Embeddings: files named `mediapipe-…` (the MediaPipe connector's own) are not claimed.
 - `BackendInitException`/`BackendInitAttemptFailure` are core's (2.9.0), re-exported here; needs core 2.9.0.
 - A chat reports images and audio only where its engine loaded the encoder.
 - A refused message leaves the chat unchanged (`validateMessage`); needs core 2.9.0.

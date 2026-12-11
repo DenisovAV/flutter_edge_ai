@@ -68,6 +68,11 @@ class TtsInstallationBuilder {
   /// throws [StateError] before the download, naming that model and the
   /// call that uninstalls it: uninstall it first. Not on the web, where TTS
   /// does not run.
+  ///
+  /// Natively the installation is pinned to the variant's catalog: only that
+  /// catalog's provider loads it, and a catalog install over an installation
+  /// another catalog pinned throws [ModelStorageException] (operation
+  /// `catalogPin`) before any byte. The web keeps no pin.
   TtsInstallationBuilder fromCatalog(TtsVariant variant, {String? token}) {
     fromNetwork(variant.baseUrl, token: token);
     _catalogVariant = variant;
@@ -305,6 +310,7 @@ class TtsInstallationBuilder {
     // published: each bundle is an installation of its own.
     final v2Draft = await installThroughV2(
       spec,
+      catalog: variant,
       expected: expected,
       active: activeBefore,
       activates: activate,

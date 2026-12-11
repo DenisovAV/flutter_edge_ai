@@ -4,6 +4,8 @@
 // inside `EmbedderCache.serialize`, so resolving paths, deciding on reuse and
 // building stay one indivisible step on every platform.
 
+import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
+    show noteLoadedBy, pinForLoad, selectProvider;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_edge_ai/src/domain/platform_types.dart'
     show PreferredBackend;
@@ -121,13 +123,20 @@ Future<EmbeddingModel> loadActiveEmbedder({
   );
 
   final backends = EmbeddingRegistry.instance;
-  final backend = backends.findFor(active);
+  final backend = selectProvider(
+    claiming: backends.claiming(active),
+    registered: backends.registered,
+    pinned: await pinForLoad(active),
+    nameOf: (b) => b.name,
+    displayName: active.name,
+  );
   if (backend == null) {
     throw StateError(
       backends.hasAny
           ? 'No registered embedding backend can run '
                 '${active.files.first.filename}. Registered backends: '
                 '${backends.registered.map((b) => b.name).join(', ')}.'
+                '${reservedNameNote(active.files.first.filename)}'
                 '${_noTokenizerFileNote(active)}'
           : switch (_noTokenizerFileNote(active)) {
               '' =>
@@ -315,6 +324,7 @@ Future<EmbeddingModel> loadActiveEmbedder({
       onFailedLoadCleanup: (cleanup) =>
           cache.trackFailedLoadCleanup(cleanup, build, files: buildFiles),
     );
+    noteLoadedBy(active, backend);
 
     // Core owns the lifecycle: the cache tracks the model, forgets it when it
     // closes (identity-guarded) and records what it was built from.
@@ -390,3 +400,11 @@ String _noTokenizerFileNote(EmbeddingModelSpec spec) {
 bool _installedWithoutTokenizerFile(EmbeddingModelSpec spec) =>
     spec.isSelfContained &&
     !isSelfContainedEmbeddingFilename(spec.files.first.filename);
+
+/// Said when an embedder no backend claims has a name the MediaPipe
+/// connector reserves (design 12.4): `flutter_edge_ai_litertlm` declines such
+/// a name, which is the connector's to run.
+String reservedNameNote(String filename) => filename.startsWith('mediapipe-')
+    ? ' Names starting "mediapipe-" are reserved for the MediaPipe '
+          "connector's own files, which only its provider runs."
+    : '';

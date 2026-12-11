@@ -1,3 +1,4 @@
+import 'package:meta/meta.dart' show internal;
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_edge_ai/src/registry/inference_engine_provider.dart';
@@ -21,11 +22,13 @@ class EngineRegistry {
     }
   }
 
-  /// First engine (by descending priority, then registration order) whose
-  /// [InferenceEngineProvider.canHandle] accepts [spec]; null if none.
-  InferenceEngineProvider? findFor(InferenceModelSpec spec) {
+  /// Every provider that claims [spec], best first (descending priority,
+  /// then registration order): what `selectProvider` chooses from, the
+  /// first of them unless the installation is pinned to a catalog.
+  @internal
+  List<InferenceEngineProvider> claiming(InferenceModelSpec spec) {
     final matches = _registered.where((e) => e.canHandle(spec)).toList();
-    if (matches.isEmpty) return null;
+    if (matches.isEmpty) return const [];
     // Composite-key sort (Dart's List.sort is NOT stable): descending priority,
     // then ascending original index so first-registered wins on equal priority.
     final indexed = [for (var i = 0; i < matches.length; i++) (i, matches[i])];
@@ -39,12 +42,17 @@ class EngineRegistry {
       edgeAiLog(
         '[flutter_edge_ai] Ambiguous: '
         '${indexed.map((e) => e.$2.name).join(", ")} all handle this spec at '
-        'priority ${indexed[0].$2.priority}; using "${indexed[0].$2.name}" '
-        '(first registered).',
+        'priority ${indexed[0].$2.priority}; "${indexed[0].$2.name}" (first '
+        'registered) runs it unless its installation is pinned to a catalog.',
       );
     }
-    return indexed.first.$2;
+    return [for (final (_, provider) in indexed) provider];
   }
+
+  /// The first of [claiming] (by descending priority, then registration
+  /// order), or null when no engine claims [spec].
+  InferenceEngineProvider? findFor(InferenceModelSpec spec) =>
+      claiming(spec).firstOrNull;
 
   List<InferenceEngineProvider> get registered =>
       List.unmodifiable(_registered);

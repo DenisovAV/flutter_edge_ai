@@ -12,6 +12,7 @@ import 'package:flutter_edge_ai/src/api/install_expectations.dart'
         refuseTooLargeForWebCache,
         webCacheLimitBytes;
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
+import 'package:flutter_edge_ai/src/registry/tts_registry.dart';
 import 'package:flutter_edge_ai/src/services/download_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
@@ -61,7 +62,7 @@ void main() {
       final model = TestModel('tiny-llm', [TestLlm('generic')]);
       await initialize(
         tts: [
-          _TtsWithCatalog(TestCatalog('c', [model])),
+          _TtsWithCatalog(TestCatalog('test_catalog', [model])),
           _TtsWithoutCatalog(),
         ],
       );
@@ -70,11 +71,51 @@ void main() {
       expect(() => FlutterEdgeAi.catalog, throwsStateError);
     });
 
+    test('initialize refuses a catalog whose variant names another '
+        'catalog, naming both, and registers nothing', () async {
+      final model = TestModel('tiny-llm', [TestLlm('generic')]);
+      final provider = _TtsWithCatalog(TestCatalog('mine', [model]));
+      await expectLater(
+        initialize(tts: [provider]),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains('the catalog "mine"'),
+              contains('names the catalog "test_catalog"'),
+            ),
+          ),
+        ),
+      );
+      expect(TtsRegistry.instance.registered, isNot(contains(provider)));
+    });
+
+    test('an app catalog that reuses a registered catalog\'s variant '
+        'objects is accepted', () async {
+      final shared = TestLlm('generic');
+      await initialize(
+        tts: [
+          _TtsWithCatalog(
+            TestCatalog('test_catalog', [
+              TestModel('tiny-llm', [shared]),
+            ]),
+          ),
+          _TtsWithCatalog(
+            TestCatalog('app', [
+              TestModel('tiny-llm', [shared]),
+            ]),
+          ),
+        ],
+      );
+      expect(FlutterEdgeAi.catalog.models.single.variants, [same(shared)]);
+    });
+
     test('is built once per initialize, again after the next', () async {
       final model = TestModel('tiny-llm', [TestLlm('generic')]);
       await initialize(
         tts: [
-          _TtsWithCatalog(TestCatalog('c', [model])),
+          _TtsWithCatalog(TestCatalog('test_catalog', [model])),
         ],
       );
       final first = FlutterEdgeAi.catalog;
@@ -83,7 +124,7 @@ void main() {
       ServiceRegistry.reset();
       await initialize(
         tts: [
-          _TtsWithCatalog(TestCatalog('c', [model])),
+          _TtsWithCatalog(TestCatalog('test_catalog', [model])),
         ],
       );
       expect(FlutterEdgeAi.catalog, isNot(same(first)));
@@ -353,6 +394,24 @@ void main() {
         'tiny-seq256__sentencepiece__rev-0123456789ab.model',
       ]);
       expect(progress.last, 100);
+    });
+
+    test('a catalog embedder without a tokenizer is checked by its '
+        'catalog\'s backend, not the first registered', () async {
+      await ServiceRegistry.initialize(downloadService: downloads);
+      await FlutterEdgeAi.initialize(
+        embeddingBackends: [
+          _Embedder('other', needsTokenizer: true),
+          _Embedder('own', needsTokenizer: false, catalog: 'test_catalog'),
+        ],
+      );
+      await clearActiveModels();
+
+      final installation = await FlutterEdgeAi.installEmbedder()
+          .fromCatalog(TestEmbedder(model: artifact('emb_256.tflite')))
+          .install();
+
+      expect(installation.spec.tokenizerSource, isNull);
     });
 
     test('the wrong size never becomes the active embedder', () async {
@@ -986,4 +1045,31 @@ class _TtsWithCatalog extends _TtsWithoutCatalog implements ModelCatalogSource {
 
   @override
   final ModelCatalog modelCatalog;
+}
+
+/// Claims every embedder; [needsTokenizer] says whether it needs a tokenizer
+/// file; with [catalog] it ships that catalog.
+final class _Embedder extends EmbeddingBackendProvider
+    implements ModelCatalogSource {
+  _Embedder(this.name, {required this.needsTokenizer, this.catalog});
+
+  @override
+  final String name;
+  final bool needsTokenizer;
+  final String? catalog;
+
+  @override
+  ModelCatalog get modelCatalog => TestCatalog(catalog ?? 'none', const []);
+
+  @override
+  bool canHandle(EmbeddingModelSpec spec) => true;
+
+  @override
+  bool needsTokenizerFile(EmbeddingModelSpec spec) => needsTokenizer;
+
+  @override
+  Future<EmbeddingPassDescriptor<Object>> describe(
+    EmbeddingModelSpec spec,
+    RuntimeConfig config,
+  ) => throw UnimplementedError('builds nothing');
 }

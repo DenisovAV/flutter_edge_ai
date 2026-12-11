@@ -80,6 +80,85 @@ void main() {
   Future<OwnManifest?> manifestOf(InstallationDraft d) async =>
       await ManifestStore(store).read(d.installationId) as OwnManifest?;
 
+  group('catalog pins at publish (design 13.3)', () {
+    const ours = (name: 'catalog_a', variant: 'tiny/seq256');
+    test('a catalog install records its pin', () async {
+      await installer.install(embedder.fromCatalog(ours));
+      expect((await manifestOf(embedder))!.manifest.catalog, ours);
+    });
+
+    test(
+      'an app\'s reinstall of a pinned installation keeps the pin',
+      () async {
+        await installer.install(embedder.fromCatalog(ours));
+        // The files gone: the app's install writes them again.
+        Directory(dirOf(embedder)).deleteSync(recursive: true);
+
+        await installer.install(embedder);
+
+        expect((await manifestOf(embedder))!.manifest.catalog, ours);
+      },
+    );
+
+    test('a catalog install whose installation goes between its plan and its '
+        'pin fails, naming it', () async {
+      await installer.install(embedder);
+
+      final pinning = installer.install(embedder.fromCatalog(ours));
+      // Between the plan's lane step and the pin's: an uninstall.
+      unawaited(
+        lane.run(() async => store.remove('inst_${embedder.installationId}')),
+      );
+
+      await expectLater(
+        pinning,
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains(embedder.displayName),
+          ),
+        ),
+      );
+      expect(await manifestOf(embedder), isNull);
+    });
+
+    test('a catalog install over an unpinned installation pins it, one write '
+        'and nothing downloaded', () async {
+      await installer.install(embedder);
+      final before = (await manifestOf(embedder))!.manifest;
+      final fetched = fetch.parts.length;
+
+      await installer.install(embedder.fromCatalog(ours));
+
+      final after = (await manifestOf(embedder))!.manifest;
+      expect(after.catalog, ours);
+      expect(after.rev, before.rev + 1);
+      expect(fetch.parts, hasLength(fetched));
+    });
+
+    test('another catalog\'s install of a pinned installation is refused, '
+        'naming both', () async {
+      await installer.install(embedder.fromCatalog(ours));
+
+      await expectLater(
+        installer.install(
+          embedder.fromCatalog((name: 'catalog_b', variant: 'other')),
+        ),
+        throwsA(
+          isA<ModelStorageException>()
+              .having((e) => e.operation, 'operation', 'catalogPin')
+              .having(
+                (e) => e.message,
+                'message',
+                allOf(contains('catalog_a'), contains('catalog_b')),
+              ),
+        ),
+      );
+      expect((await manifestOf(embedder))!.manifest.catalog, ours);
+    });
+  });
+
   test('an installation whose directory (the first 8 hex digits of its id) '
       'another installation has is refused by name, nothing written', () async {
     final twin = 'embedding:${embedder.hex.substring(0, 8)}ffffffff';
@@ -829,6 +908,47 @@ void main() {
       expect(manifest.encode(), (await first).encode());
       expect(fetch.parts, hasLength(2), reason: 'each file once');
       expect(progress, ['model 100', 'tok 100']);
+    });
+
+    test('a catalog install that joins an app\'s records its pin once the '
+        'first is published', () async {
+      const pin = (name: 'catalog_a', variant: 'tiny/seq256');
+      final second = installer.install(embedder.fromCatalog(pin));
+      hold.complete();
+      await first;
+
+      expect((await second).catalog, pin);
+      expect((await manifestOf(embedder))!.manifest.catalog, pin);
+      expect(fetch.parts, hasLength(2), reason: 'each file once');
+    });
+
+    test('another catalog\'s install that joins a catalog install is refused, '
+        'naming both', () async {
+      // The first one, in flight, is the app's: pinned by a catalog install
+      // that joins it, then another catalog joins that one.
+      final pinned = installer.install(
+        embedder.fromCatalog((name: 'catalog_a', variant: 'tiny')),
+      );
+      final other = installer.install(
+        embedder.fromCatalog((name: 'catalog_b', variant: 'other')),
+      );
+      hold.complete();
+      await first;
+      await pinned;
+
+      await expectLater(
+        other,
+        throwsA(
+          isA<ModelStorageException>()
+              .having((e) => e.operation, 'operation', 'catalogPin')
+              .having(
+                (e) => e.message,
+                'message',
+                allOf(contains('catalog_a'), contains('catalog_b')),
+              ),
+        ),
+      );
+      expect((await manifestOf(embedder))!.manifest.catalog?.name, 'catalog_a');
     });
 
     test('ends with the first one\'s error', () async {

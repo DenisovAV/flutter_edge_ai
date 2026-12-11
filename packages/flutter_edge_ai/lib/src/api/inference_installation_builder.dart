@@ -87,6 +87,11 @@ class InferenceInstallationBuilder {
   /// `fileType` other than the variant's. [install] throws
   /// [UnsupportedError], before anything downloads, for a variant whose
   /// `backendsHere` is empty (it does not run in this runtime).
+  ///
+  /// Natively the installation is pinned to the variant's catalog: only that
+  /// catalog's provider loads it, and a catalog install over an installation
+  /// another catalog pinned throws [ModelStorageException] (operation
+  /// `catalogPin`) before any byte. The web keeps no pin.
   InferenceInstallationBuilder fromCatalog(
     InferenceVariant variant, {
     String? token,
@@ -574,9 +579,17 @@ class InferenceInstallationBuilder {
       final manager = FlutterEdgeAiPlugin.instance.modelManager;
       // Natively an installation with no file (design 11), activated or not;
       // ensureModelReadyFromSpec publishes it the same way. Nothing on the
-      // web, which has no installations.
+      // web, which has no installations. A catalog install pins it (13).
+      final v2 = ServiceRegistry.instance.v2Storage;
+      final catalog = _catalogVariant;
+      final before = catalog == null ? null : await v2?.pinOf(spec);
       final published =
-          await ServiceRegistry.instance.v2Storage?.publishFileless(spec) ??
+          await v2?.publishFileless(
+            spec,
+            catalog: catalog == null
+                ? null
+                : (name: catalog.catalogName, variant: catalog.id),
+          ) ??
           true;
       // A later release's installation holds it: with nothing made active
       // either, nothing was installed.
@@ -586,6 +599,9 @@ class InferenceInstallationBuilder {
           null,
           'install',
         );
+      }
+      if (v2 != null && catalog != null) {
+        await closeRepinned(spec, before, catalog.catalogName);
       }
       if (activate) {
         await activateInstalledModel(manager, spec);
@@ -677,6 +693,7 @@ class InferenceInstallationBuilder {
     CopyRelease? release;
     final v2Draft = await installThroughV2(
       spec,
+      catalog: _catalogVariant,
       expected: expected,
       active: activeBefore,
       activates: activate,

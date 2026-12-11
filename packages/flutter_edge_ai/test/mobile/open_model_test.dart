@@ -22,6 +22,8 @@ import 'package:flutter_edge_ai/src/services/download_service.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart';
 
+import '../catalog/catalog_fixtures.dart';
+
 final _fakeBundleBytes = Uint8List(1024 * 1024 + 16);
 
 void main() {
@@ -75,6 +77,28 @@ void main() {
       ).fromNetwork('https://example.com/model.bin').install();
       return installation.spec;
     }
+
+    test('$label: openModel of a catalog install runs on its catalog\'s '
+        'engine though another claims it first', () async {
+      final other = _CatalogMultiEngine('other_catalog');
+      final own = _CatalogMultiEngine('test_catalog');
+      await useShell(other);
+      EngineRegistry.instance.registerAll([own]);
+      final installation = await FlutterEdgeAi.installModelFromCatalog(
+        TestLlm(
+          'opened',
+          file: artifact('opened.litertlm', size: _fakeBundleBytes.length),
+        ),
+      ).install();
+
+      final model = await FlutterEdgeAi.openModel(
+        installation.spec,
+        maxTokens: 1024,
+      );
+
+      expect((own.built.length, other.built.length), (1, 0));
+      await model.close();
+    });
 
     test('$label: two openModel calls build two models, both open', () async {
       final engine = _MultiEngine();
@@ -308,6 +332,19 @@ void main() {
       expect(engine.built, hasLength(1));
     });
   }
+}
+
+/// [_MultiEngine] of the catalog [catalog].
+class _CatalogMultiEngine extends _MultiEngine implements ModelCatalogSource {
+  _CatalogMultiEngine(this.catalog);
+
+  final String catalog;
+
+  @override
+  String get name => 'Engine of $catalog';
+
+  @override
+  ModelCatalog get modelCatalog => TestCatalog(catalog, const []);
 }
 
 class _MultiEngine implements InferenceEngineProvider, MultiModelEngine {

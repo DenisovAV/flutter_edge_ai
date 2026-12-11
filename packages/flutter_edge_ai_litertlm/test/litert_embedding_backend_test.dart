@@ -140,6 +140,18 @@ void main() {
       expect(backend.canHandle(_bundle(model: 'EG2.LiteRTLM')), isTrue);
     });
 
+    test('declines the MediaPipe connector\'s reserved mediapipe- names '
+        '(its EG2 files), whatever the file type', () {
+      expect(
+        backend.canHandle(_bundle(model: 'mediapipe-retrieval__eg2.litertlm')),
+        isFalse,
+      );
+      expect(
+        backend.canHandle(_tflite(model: 'mediapipe-text__use.tflite')),
+        isFalse,
+      );
+    });
+
     test('leaves a .tflite without a tokenizer file to its own engine', () {
       expect(
         backend.canHandle(

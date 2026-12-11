@@ -17,6 +17,8 @@ abstract class InferenceEngineProvider {
 
   /// Selection precedence on overlap. Core engines use 0; a third party raises
   /// this to take precedence for a spec both could handle.
+  /// A pinned installation (a catalog install) ignores it: its catalog's
+  /// provider runs it.
   int get priority => 0;
 
   /// Whether this engine can run [spec]. Probed by the registry.

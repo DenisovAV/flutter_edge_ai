@@ -1,5 +1,40 @@
 # Migration guide
 
+## flutter_edge_ai (next minor): a catalog install runs on its catalog's provider
+
+A model installed with `fromCatalog` (or `installModelFromCatalog`) on
+Android, iOS and desktop is pinned to the catalog it came from: only the
+provider whose `modelCatalog` is that catalog (the package that ships it)
+loads it, even when another registered provider claims it first. Without
+that provider in `FlutterEdgeAi.initialize`, loading it throws a
+`StateError` naming the catalog: register the package again, or uninstall
+the model. Reinstalling the same files with `fromNetwork` keeps the pin; a
+catalog install of files another catalog installed is refused (uninstall it
+first). `InstallationInfo.catalogVariant` names the variant. Models you
+install from your own URLs and every model on the web are not pinned.
+
+- **A pinned load ignores `priority`:** the catalog's provider runs it,
+  whatever other registered providers claim it first.
+- **A catalog install over an installation pinned to another catalog** is a
+  `ModelStorageException` with operation `catalogPin`, before any byte.
+- **A catalog install that pins a model already loaded** (the app's own
+  install of the same files) closes the model the role's cache built from
+  it, when another provider built it, so the next load uses the catalog's.
+  Models `openModel` opened are the caller's and stay open.
+- **The refusal at load** says whether the catalog's provider is not
+  registered or is registered and declines the model. A manifest of the
+  installation that cannot be read (corrupt, or a newer release's) refuses
+  the load too, naming it.
+- **Provider authors:** a package that ships a catalog implements
+  `ModelCatalogSource` on the provider that runs its variants, and its
+  `modelCatalog.name` must equal every variant's `catalogName`:
+  `FlutterEdgeAi.initialize` refuses a catalog that lists a variant of
+  another catalog (`StateError` naming both), unless it is that catalog's
+  own variant object, reused.
+- **Embedder file names starting `mediapipe-`** are reserved for the
+  MediaPipe connector's own files: `flutter_edge_ai_litertlm` does not claim
+  them, and a refusal that no backend loads such a file says so.
+
 ## flutter_edge_ai (next minor): installations by id
 
 Every install result has an `installationId`, and

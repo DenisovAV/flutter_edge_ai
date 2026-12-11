@@ -3,6 +3,8 @@
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:flutter_edge_ai/src/catalog/model_catalog.dart'
+    show CatalogVariant;
 import 'package:flutter_edge_ai/src/api/install_expectations.dart'
     show FileExpectation, activeModelsOf;
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
@@ -15,6 +17,7 @@ import 'package:flutter_edge_ai/src/lifecycle/inference_model_cache.dart'
 import 'package:flutter_edge_ai/src/lifecycle/speech_model_cache.dart'
     show sttRemovalOf, ttsRemovalOf;
 import 'package:flutter_edge_ai/src/model_file_manager_interface.dart';
+import 'package:flutter_edge_ai/src/model_management/reads_no_file.dart';
 import 'package:flutter_edge_ai/src/model_management/active_embedding_identity.dart'
     show ActiveEmbeddingIdentityRecord;
 import 'package:flutter_edge_ai/src/model_management/active_identity_store.dart';
@@ -30,6 +33,8 @@ import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/v2_storage.dart'
     show V2Storage;
+import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
+    show PinnedInstallation, providerThatLoaded, providerUnderPin;
 
 /// Installs [spec]'s files through install storage v2 when it holds them
 /// (native network and asset files) and
@@ -41,6 +46,8 @@ import 'package:flutter_edge_ai/src/model_management/v2/v2_storage.dart'
 /// holds one callback per file of [spec]; [beforeInstalling] runs once the
 /// spec is known to install through v2, before anything is written, with
 /// the files (by name) that will not be transferred and their sizes.
+/// [catalog] is the variant a `fromCatalog` install installs: its
+/// installation is pinned to that catalog's provider (design 13).
 Future<InstallationDraft?> installThroughV2(
   ModelSpec spec, {
   required Map<String, FileExpectation> expected,
@@ -50,11 +57,16 @@ Future<InstallationDraft?> installThroughV2(
   CancelToken? cancelToken,
   List<void Function(int percent)?> progress = const [],
   Future<void> Function(Map<String, int> ready)? beforeInstalling,
+  CatalogVariant? catalog,
 }) async {
   final v2 = ServiceRegistry.instance.v2Storage;
   if (v2 == null) return null;
-  final draft = await v2.draftFor(spec);
-  if (draft == null) return null;
+  final unpinned = await v2.draftFor(spec);
+  if (unpinned == null) return null;
+  // A catalog install records its catalog: only its provider runs it (13).
+  final draft = catalog == null
+      ? unpinned
+      : unpinned.fromCatalog((name: catalog.catalogName, variant: catalog.id));
   final expectedSizes = {
     for (final MapEntry(key: name, value: e) in expected.entries) name: ?e.size,
   };
@@ -63,6 +75,7 @@ Future<InstallationDraft?> installThroughV2(
       await v2.readyFiles(draft, expectedSizes: expectedSizes),
     );
   }
+  final before = catalog == null ? null : await v2.pinOf(spec);
   await v2.install(
     draft,
     expectedSizes: expectedSizes,
@@ -72,7 +85,45 @@ Future<InstallationDraft?> installThroughV2(
     cancelToken: cancelToken,
     progress: progress,
   );
+  if (catalog != null) await closeRepinned(spec, before, catalog.catalogName);
   return draft;
+}
+
+/// After a catalog install of [spec] read [before] as its installation's
+/// pin: when it is pinned to [catalogName]'s catalog now, another catalog
+/// than before (an unpinned installation included), the model the
+/// role's cache built from its files, by the provider the old pin chose, is
+/// closed, so the next one is built by the pinned catalog's (13.3).
+Future<void> closeRepinned(
+  ModelSpec spec,
+  PinnedInstallation? before,
+  String catalogName,
+) async {
+  if (before?.pin.name == catalogName) return;
+  // Pinned now: a later release's installation of it keeps its own, and
+  // the install writes none.
+  final after = await ServiceRegistry.instance.v2Storage?.pinOf(spec);
+  if (after?.pin.name != catalogName) return;
+  // The provider the old pin chose runs it under the new one too: its
+  // model stays.
+  final was = providerThatLoaded(spec);
+  if (was != null && identical(was, providerUnderPin(spec, after))) return;
+  // A built-in OS model reads no file: the cache knows it by its carrier.
+  if (spec is InferenceModelSpec && readsNoFile(spec)) {
+    final carrier = filelessCarrier(spec);
+    await inferenceModelCacheOf(
+      FlutterEdgeAiPlugin.instance,
+    )?.closeForRemovalWhere(
+      (identity) =>
+          readsNoFile(identity.spec) &&
+          filelessCarrier(identity.spec) == carrier,
+      () async {},
+    );
+    return;
+  }
+  await _cacheRemovalOf(
+    spec,
+  )?.call({for (final f in spec.files) f.filename}, () async {});
 }
 
 /// After [draft] installed through [installThroughV2] is active (or

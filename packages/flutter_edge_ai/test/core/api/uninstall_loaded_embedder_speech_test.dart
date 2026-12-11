@@ -587,6 +587,8 @@ void main() {
         await ServiceRegistry.initialize(
           downloadService: _FixtureDownloadService(_fixtureBytes),
         );
+        // A fresh shell: the desktop one is a process singleton with no reset;
+        // both restore through the same MobileModelManager.
         FlutterEdgeAiPlugin.instance = FlutterEdgeAiMobile();
         await FlutterEdgeAiPlugin.instance.modelManager.ensureInitialized();
       }
@@ -1109,6 +1111,271 @@ void main() {
         // before the restore reads it.
         expect(notices, contains(contains('a file of it gone')));
       });
+
+      test('a catalog voice runs on its catalog\'s provider though another '
+          'claims it first (S1); the listing names its variant', () async {
+        // The desktop shell keeps what it built across tests: closed here.
+        addTearDown(FlutterEdgeAi.uninstallTts);
+        final own = _FakeTtsBackend();
+        final other = _OtherTtsBackend();
+        TtsRegistry.instance.registerAll([other, own]);
+        await FlutterEdgeAi.clearActiveTtsIdentity();
+        final variant = fixtures.TestTts();
+        await FlutterEdgeAi.installTts().fromCatalog(variant).install();
+
+        await FlutterEdgeAi.getActiveTts();
+
+        expect((own.built.length, other.built.length), (1, 0));
+        final [voice] = await FlutterEdgeAi.listInstallations(
+          type: ModelManagementType.tts,
+        );
+        expect(voice.catalogVariant, variant.id);
+      });
+
+      test('a catalog install that pins the active voice closes the '
+          'synthesizer another provider built from it; the next is built by '
+          'its catalog\'s provider', () async {
+        // The desktop shell keeps what it built across tests: closed here.
+        addTearDown(FlutterEdgeAi.uninstallTts);
+        final own = _FakeTtsBackend();
+        final other = _OtherTtsBackend();
+        TtsRegistry.instance.registerAll([other, own]);
+        await FlutterEdgeAi.clearActiveTtsIdentity();
+        final variant = fixtures.TestTts();
+        // The app's own install of the same files: no pin.
+        await FlutterEdgeAi.installTts()
+            .fromNetwork(variant.baseUrl)
+            .ofType(variant.type)
+            .install();
+        await FlutterEdgeAi.getActiveTts();
+        expect((own.built.length, other.built.length), (0, 1));
+
+        await FlutterEdgeAi.installTts().fromCatalog(variant).install();
+        await FlutterEdgeAi.getActiveTts();
+
+        final [voice] = await FlutterEdgeAi.listInstallations(
+          type: ModelManagementType.tts,
+        );
+        expect(voice.catalogVariant, variant.id, reason: 'one installation');
+        expect(other.built.single.closeCalls, 1);
+        expect((own.built.length, other.built.length), (1, 1));
+      });
+
+      test('a catalog install that pins the active voice to the provider '
+          'that built it keeps the synthesizer open', () async {
+        // The desktop shell keeps what it built across tests: closed here.
+        addTearDown(FlutterEdgeAi.uninstallTts);
+        final own = _FakeTtsBackend();
+        TtsRegistry.instance.registerAll([own]);
+        await FlutterEdgeAi.clearActiveTtsIdentity();
+        final variant = fixtures.TestTts();
+        await FlutterEdgeAi.installTts()
+            .fromNetwork(variant.baseUrl)
+            .ofType(variant.type)
+            .install();
+        final synthesizer = await FlutterEdgeAi.getActiveTts();
+
+        await FlutterEdgeAi.installTts().fromCatalog(variant).install();
+
+        expect(own.built.single.closeCalls, 0);
+        expect(await FlutterEdgeAi.getActiveTts(), same(synthesizer));
+      });
+
+      test(
+        'a catalog install whose provider was registered after the '
+        'voice was built closes the synthesizer the earlier provider built',
+        () async {
+          // The desktop shell keeps what it built across tests: closed here.
+          addTearDown(FlutterEdgeAi.uninstallTts);
+          final early = _LateCatalogTtsBackend();
+          TtsRegistry.instance.registerAll([early]);
+          await FlutterEdgeAi.clearActiveTtsIdentity();
+          final variant = fixtures.TestTts();
+          await FlutterEdgeAi.installTts()
+              .fromNetwork(variant.baseUrl)
+              .ofType(variant.type)
+              .install();
+          await FlutterEdgeAi.getActiveTts();
+          // A later initialize adds the catalog's provider; it now comes first
+          // in the probe chain, but did not build the cached synthesizer.
+          final own = _FakeTtsBackend();
+          TtsRegistry.instance.registerAll([own]);
+          // A load that reuses the cached synthesizer, not built by `own`.
+          await FlutterEdgeAi.getActiveTts();
+
+          await FlutterEdgeAi.installTts().fromCatalog(variant).install();
+          await FlutterEdgeAi.getActiveTts();
+
+          expect(early.built.single.closeCalls, 1);
+          expect((own.built.length, early.built.length), (1, 1));
+        },
+      );
+
+      test('an embedder reused after its catalog\'s backend was registered '
+          'is still closed by the catalog install', () async {
+        addTearDown(FlutterEdgeAi.uninstallEmbedder);
+        EmbeddingRegistry.instance.reset();
+        final early = _LateCatalogEmbeddingBackend();
+        EmbeddingRegistry.instance.registerAll([early]);
+        final variant = fixtures.TestEmbedder(
+          model: fixtures.artifact('emb_late.tflite'),
+          tokenizer: fixtures.artifact('emb_late_tok.model'),
+        );
+        await FlutterEdgeAi.installEmbedder()
+            .modelFromNetwork(variant.model.url)
+            .tokenizerFromNetwork(variant.tokenizer!.url)
+            .install();
+        final first = await FlutterEdgeAi.getActiveEmbedder();
+        // A later initialize adds the catalog's backend, first in the chain;
+        // this load reuses the embedder `early` built.
+        final own = _CatalogEmbeddingBackend('test_catalog');
+        EmbeddingRegistry.instance.registerAll([own]);
+        expect(await FlutterEdgeAi.getActiveEmbedder(), same(first));
+
+        await FlutterEdgeAi.installEmbedder().fromCatalog(variant).install();
+        final next = await FlutterEdgeAi.getActiveEmbedder();
+
+        final installs = await FlutterEdgeAi.listInstallations(
+          type: ModelManagementType.embedding,
+        );
+        expect(installs.map((i) => i.catalogVariant), [variant.id]);
+        expect(next, isNot(same(first)));
+        expect((own.describeCalls, early.describeCalls), (1, 1));
+      });
+
+      // Every role's load asks the pin, before and after
+      // a restart (the active spec then names its files as FileSources and
+      // the pin is found by their paths).
+      Future<void> pinnedAtLoad({
+        required void Function() registerBoth,
+        required Future<void> Function() install,
+        required Future<void> Function() load,
+        required int Function() own,
+        required int Function() other,
+      }) async {
+        // Providers an earlier test registered would answer instead.
+        EngineRegistry.instance.reset();
+        EmbeddingRegistry.instance.reset();
+        SttRegistry.instance.reset();
+        TtsRegistry.instance.reset();
+        registerBoth();
+        await install();
+        await load();
+        expect((own(), other()), (1, 0), reason: 'first load');
+
+        await restart();
+        registerBoth();
+        await load();
+        expect((own(), other()), (2, 0), reason: 'after a restart');
+      }
+
+      test('an LLM catalog install loads on its catalog\'s engine, before and '
+          'after a restart', () async {
+        final own = _CatalogEngine('test_catalog');
+        final other = _CatalogEngine('other_catalog');
+        addTearDown(() async {
+          await FlutterEdgeAiPlugin.instance.initializedModel?.close();
+          await FlutterEdgeAi.clearActiveInferenceIdentity();
+        });
+        await pinnedAtLoad(
+          registerBoth: () => EngineRegistry.instance.registerAll([other, own]),
+          install: () => FlutterEdgeAi.installModelFromCatalog(
+            fixtures.TestLlm('pinned'),
+          ).install(),
+          load: () async {
+            await FlutterEdgeAiPlugin.instance.initializedModel?.close();
+            await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
+          },
+          own: () => own.built.length,
+          other: () => other.built.length,
+        );
+      });
+
+      test('an STT catalog install loads on its catalog\'s backend, before and '
+          'after a restart', () async {
+        final own = _CatalogSttBackend('test_catalog');
+        final other = _CatalogSttBackend('other_catalog');
+        addTearDown(FlutterEdgeAi.uninstallStt);
+        await pinnedAtLoad(
+          registerBoth: () => SttRegistry.instance.registerAll([other, own]),
+          install: () => FlutterEdgeAi.installStt()
+              .fromCatalog(fixtures.TestStt())
+              .install(),
+          load: () async {
+            final recognizer = await FlutterEdgeAi.getActiveStt();
+            await recognizer.close();
+          },
+          own: () => own.built.length,
+          other: () => other.built.length,
+        );
+      });
+
+      test('an embedder catalog install loads on its catalog\'s backend, '
+          'before and after a restart', () async {
+        final own = _CatalogEmbeddingBackend('test_catalog');
+        final other = _CatalogEmbeddingBackend('other_catalog');
+        addTearDown(FlutterEdgeAi.uninstallEmbedder);
+        await pinnedAtLoad(
+          registerBoth: () =>
+              EmbeddingRegistry.instance.registerAll([other, own]),
+          install: () => FlutterEdgeAi.installEmbedder()
+              .fromCatalog(
+                fixtures.TestEmbedder(
+                  model: fixtures.artifact('emb_pinned.tflite'),
+                  tokenizer: fixtures.artifact('emb_pinned_tok.model'),
+                ),
+              )
+              .install(),
+          load: () async {
+            final embedder = await FlutterEdgeAi.getActiveEmbedder();
+            await embedder.close();
+          },
+          own: () => own.describeCalls,
+          other: () => other.describeCalls,
+        );
+      });
+
+      test('a catalog voice with no provider of its catalog registered is '
+          'refused at load, naming the catalog', () async {
+        // The desktop shell keeps what it built across tests: closed here.
+        addTearDown(FlutterEdgeAi.uninstallTts);
+        TtsRegistry.instance.registerAll([_OtherTtsBackend()]);
+        await FlutterEdgeAi.clearActiveTtsIdentity();
+        await FlutterEdgeAi.installTts()
+            .fromCatalog(fixtures.TestTts())
+            .install();
+
+        await expectLater(
+          FlutterEdgeAi.getActiveTts(),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                contains("test_catalog's catalog"),
+                contains('which is not registered'),
+              ),
+            ),
+          ),
+        );
+      });
+
+      test(
+        'an app\'s own voice runs on the first provider that claims it',
+        () async {
+          // The desktop shell keeps what it built across tests: closed here.
+          addTearDown(FlutterEdgeAi.uninstallTts);
+          final own = _FakeTtsBackend();
+          final other = _OtherTtsBackend();
+          TtsRegistry.instance.registerAll([own, other]);
+          await FlutterEdgeAi.clearActiveTtsIdentity();
+          await _installTts();
+
+          await FlutterEdgeAi.getActiveTts();
+
+          expect((own.built.length, other.built.length), (0, 1));
+        },
+      );
 
       test('a catalog voice that replaces the active one closes the '
           'synthesizer built from it; installing the same one again keeps '
@@ -2828,6 +3095,103 @@ void main() {
       expect(before, isNot('gemini-nano'), reason: 'the premise');
     });
 
+    test('a built-in catalog variant\'s installation is pinned to its '
+        'catalog', () async {
+      final variant = fixtures.TestLlm(
+        'os',
+        modelId: 'nano',
+        fileType: ModelFileType.builtIn,
+        noFile: true,
+      );
+
+      await FlutterEdgeAi.installModel()
+          .fromCatalog(variant)
+          .install(activate: false);
+
+      final [info] = await FlutterEdgeAi.listInstallations();
+      expect(info.catalogVariant, variant.id);
+      expect(info.files, isEmpty);
+    });
+
+    test('a catalog install that pins the active built-in model closes the '
+        'model another engine built; the next is built by its catalog\'s '
+        'engine', () async {
+      final own = _CatalogEngine('test_catalog');
+      final other = _CatalogEngine('other_catalog');
+      EngineRegistry.instance
+        ..reset()
+        ..registerAll([other, own]);
+      addTearDown(EngineRegistry.instance.reset);
+      addTearDown(() => FlutterEdgeAi.uninstallModel('nano'));
+      final variant = fixtures.TestLlm(
+        'os',
+        modelId: 'nano',
+        fileType: ModelFileType.builtIn,
+        noFile: true,
+      );
+      // The app's own install of the same built-in model: no pin.
+      await FlutterEdgeAi.installModel(
+        modelType: variant.modelType,
+        fileType: ModelFileType.builtIn,
+      ).fromBundled('nano').install();
+      await FlutterEdgeAi.getActiveModel();
+      expect((own.built.length, other.built.length), (0, 1));
+
+      await FlutterEdgeAi.installModel().fromCatalog(variant).install();
+      await FlutterEdgeAi.getActiveModel();
+
+      expect(other.built.single.isClosed, isTrue);
+      expect((own.built.length, other.built.length), (1, 1));
+    });
+
+    test('a catalog install of a built-in model a later release\'s '
+        'installation holds pins nothing and keeps the model built', () async {
+      final own = _CatalogEngine('test_catalog');
+      final other = _CatalogEngine('other_catalog');
+      EngineRegistry.instance
+        ..reset()
+        ..registerAll([other, own]);
+      addTearDown(EngineRegistry.instance.reset);
+      addTearDown(FlutterEdgeAi.clearActiveInferenceIdentity);
+      final variant = fixtures.TestLlm(
+        'os',
+        modelId: 'nano',
+        fileType: ModelFileType.builtIn,
+        noFile: true,
+      );
+      final installation = await FlutterEdgeAi.installModel(
+        modelType: variant.modelType,
+        fileType: ModelFileType.builtIn,
+      ).fromBundled('nano').install();
+      await FlutterEdgeAi.getActiveModel();
+      // What a later release leaves at its id.
+      final id = installation.installationId;
+      await SharedPreferencesInstallStateStore().put(
+        'inst_$id',
+        jsonEncode({
+          'schema': 2,
+          'installationId': id,
+          'role': 'inference',
+          'displayName': 'nano',
+          'state': 'installed',
+          'rev': 1,
+          'identity': {
+            'family': variant.modelType.name,
+            'fileType': 'builtIn',
+            'fileless': {'kind': 'builtIn', 'carrier': 'nano'},
+          },
+          'installedAt': '2026-12-01T08:00:00.000Z',
+          'files': <Object>[],
+        }),
+      );
+
+      await FlutterEdgeAi.installModel().fromCatalog(variant).install();
+      await FlutterEdgeAi.getActiveModel();
+
+      expect(other.built.single.isClosed, isFalse);
+      expect((own.built.length, other.built.length), (0, 1));
+    });
+
     test('a built-in OS model is listed with no file, and uninstalled by its '
         'id', () async {
       final installation = await FlutterEdgeAi.installModel(
@@ -3050,6 +3414,38 @@ final class _FakeEngine implements InferenceEngineProvider {
   ) async => _FakeInferenceModel();
 }
 
+/// An engine of the catalog [catalog]: what S1 selects a pinned
+/// installation's engine by.
+final class _CatalogEngine
+    implements InferenceEngineProvider, ModelCatalogSource {
+  _CatalogEngine(this.catalog);
+
+  final String catalog;
+  final built = <_FakeInferenceModel>[];
+
+  @override
+  ModelCatalog get modelCatalog => fixtures.TestCatalog(catalog, const []);
+
+  @override
+  String get name => 'Engine of $catalog';
+
+  @override
+  int get priority => 0;
+
+  @override
+  bool canHandle(InferenceModelSpec spec) => true;
+
+  @override
+  Future<InferenceModel> createModel(
+    InferenceModelSpec spec,
+    RuntimeConfig config,
+  ) async {
+    final model = _FakeInferenceModel();
+    built.add(model);
+    return model;
+  }
+}
+
 final class _FakeInferenceModel with CloseNotifier implements InferenceModel {
   bool _closed = false;
 
@@ -3197,8 +3593,71 @@ class _FakeSpeechRecognizer extends SpeechRecognizer with CloseNotifier {
   }
 }
 
-class _FakeTtsBackend implements TtsBackendProvider {
+/// [_FakeSttBackend] of the catalog [catalog].
+class _CatalogSttBackend extends _FakeSttBackend implements ModelCatalogSource {
+  _CatalogSttBackend(this.catalog);
+
+  final String catalog;
+
+  @override
+  String get name => 'STT of $catalog';
+
+  @override
+  ModelCatalog get modelCatalog => fixtures.TestCatalog(catalog, const []);
+}
+
+/// [_FakeEmbeddingBackend] of the catalog [catalog].
+final class _CatalogEmbeddingBackend extends _FakeEmbeddingBackend
+    implements ModelCatalogSource {
+  _CatalogEmbeddingBackend(this.catalog);
+
+  final String catalog;
+
+  @override
+  String get name => 'Embedding of $catalog';
+
+  @override
+  ModelCatalog get modelCatalog => fixtures.TestCatalog(catalog, const []);
+}
+
+/// Another catalog's embedding backend, last in the probe chain.
+final class _LateCatalogEmbeddingBackend extends _FakeEmbeddingBackend
+    implements ModelCatalogSource {
+  @override
+  int get priority => -1;
+
+  @override
+  ModelCatalog get modelCatalog =>
+      fixtures.TestCatalog('other_catalog', const []);
+}
+
+/// Another catalog's TTS provider, last in the probe chain.
+class _LateCatalogTtsBackend extends _OtherTtsBackend {
+  @override
+  int get priority => -1;
+}
+
+/// Another catalog's TTS provider, first in the probe chain.
+class _OtherTtsBackend extends _FakeTtsBackend {
+  @override
+  String get name => 'OtherTTS';
+
+  @override
+  int get priority => 10;
+
+  @override
+  ModelCatalog get modelCatalog =>
+      fixtures.TestCatalog('other_catalog', const []);
+}
+
+/// The provider of the fixtures' `test_catalog`: a catalog voice is pinned
+/// to it (core 2.9.0, design 13).
+class _FakeTtsBackend implements TtsBackendProvider, ModelCatalogSource {
   final built = <_FakeSpeechSynthesizer>[];
+
+  @override
+  ModelCatalog get modelCatalog =>
+      fixtures.TestCatalog('test_catalog', const []);
 
   @override
   String get name => 'FakeTTS';

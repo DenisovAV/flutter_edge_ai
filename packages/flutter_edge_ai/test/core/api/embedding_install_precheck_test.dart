@@ -172,6 +172,29 @@ void main() {
       expect(await installed('embedder.litertlm'), isFalse);
       expect(FlutterEdgeAi.hasActiveEmbedder(), isFalse);
     });
+
+    test('a reserved mediapipe- name no backend claims says the name is '
+        'reserved', () async {
+      EmbeddingRegistry.instance.registerAll([
+        _Backend((spec) => !spec.files.first.filename.startsWith('mediapipe-')),
+      ]);
+      final reserved = File(
+        path.join(
+          path.dirname(bundlePath),
+          'mediapipe-retrieval__eg2.litertlm',
+        ),
+      )..writeAsBytesSync(File(bundlePath).readAsBytesSync());
+      await expectLater(
+        FlutterEdgeAi.installEmbedder().modelFromFile(reserved.path).install(),
+        throwsA(
+          isA<UnsupportedError>().having(
+            (e) => e.message,
+            'message',
+            contains('reserved for the MediaPipe connector'),
+          ),
+        ),
+      );
+    });
   });
 
   test(
@@ -443,19 +466,19 @@ void main() {
       expect(installation.spec.files, hasLength(2));
     });
 
-    test('a catalog variant without a tokenizer goes the same way', () async {
+    test('a catalog variant without a tokenizer is checked by its catalog\'s '
+        'backend: with none registered, refused naming the catalog', () async {
       EmbeddingRegistry.instance.registerAll([liteRtLike]);
       final variant = TestEmbedder(
         model: artifact('mobilenet_v3_small.tflite'),
       );
-      // Refused by the backend's answer, before the download.
       await expectLater(
         FlutterEdgeAi.installEmbedder().fromCatalog(variant).install(),
         throwsA(
           isA<StateError>().having(
             (e) => e.message,
             'message',
-            contains('is taken by LiteRT-like only with a tokenizer file'),
+            contains(variant.catalogName),
           ),
         ),
       );

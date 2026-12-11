@@ -203,27 +203,35 @@ final class V2Install {
       ),
     );
     if (plan.joined case final first?) {
+      // Its own install once the joined one is published: the first
+      // install's caller cancelled that one, not this one's, or this is a
+      // catalog install whose pin the joined one did not write, which the
+      // pin rules (13.3) decide without a transfer.
+      Future<InstallationManifest> again() => install(
+        draft,
+        expectedSizes: expectedSizes,
+        active: active,
+        activates: activates,
+        token: token,
+        cancelToken: cancelToken,
+        progress: progress,
+      );
+      final InstallationManifest joined;
       try {
-        return await _join(
+        joined = await _join(
           first,
           expectedSizes: expectedSizes,
           cancelToken: cancelToken,
           progress: progress,
         );
       } on DownloadCancelledException {
-        // The first install's caller cancelled it, not this one's: this
-        // install runs on its own.
         if (cancelToken?.isCancelled ?? false) rethrow;
-        return install(
-          draft,
-          expectedSizes: expectedSizes,
-          active: active,
-          activates: activates,
-          token: token,
-          cancelToken: cancelToken,
-          progress: progress,
-        );
+        return again();
       }
+      if (draft.catalog case final catalog? when joined.catalog != catalog) {
+        return again();
+      }
+      return joined;
     }
     // A file installed intact already is done.
     void reportInstalled() {
@@ -236,6 +244,30 @@ final class V2Install {
 
     if (plan.toWrite.isEmpty) {
       reportInstalled();
+      // A catalog install over an installation it does not pin yet, or pins
+      // to another of its variants, records its pin (13.3): one write.
+      if (draft.catalog case final catalog?
+          when plan.previous!.catalog != catalog) {
+        return _lane.run(() async {
+          final stored = await _manifests.read(draft.installationId);
+          // Gone, or no longer readable, since this install planned: nothing
+          // is pinned, and that is no success.
+          if (stored is! OwnManifest) {
+            throw StateError(
+              '${draft.displayName} was uninstalled, or its installation '
+              '${draft.installationId} could no longer be read, while it '
+              'was being pinned to its catalog; nothing was pinned. Install '
+              'it again.',
+            );
+          }
+          // Again in the writing step: another catalog may have pinned it
+          // since this install planned.
+          _refuseOtherCatalog(draft, stored.manifest);
+          final pinned = stored.manifest.withCatalog(catalog);
+          await _manifests.put(pinned);
+          return pinned;
+        });
+      }
       return plan.previous!;
     }
     final ended = _inFlight[draft.installationId]!;
@@ -383,6 +415,28 @@ final class V2Install {
     return manifest;
   }
 
+  /// One installation runs on one catalog's provider (13.3): a catalog
+  /// install of files [previous] is pinned to by another catalog throws.
+  static void _refuseOtherCatalog(
+    InstallationDraft draft,
+    InstallationManifest? previous,
+  ) {
+    if ((draft.catalog, previous?.catalog) case (
+      (name: final wanted, variant: _),
+      (name: final pinned, variant: final variant),
+    ) when wanted != pinned) {
+      throw ModelStorageException(
+        '${draft.displayName} was not installed: it is installed from '
+            "$pinned's catalog ($variant), so it runs only on that "
+            "catalog's provider, and $wanted's catalog installs the same "
+            'files. Uninstall it first, then install it from the other '
+            'catalog.',
+        null,
+        'catalogPin',
+      );
+    }
+  }
+
   Future<_Plan> _plan(
     InstallationDraft draft, {
     required Map<String, int> expectedSizes,
@@ -394,6 +448,7 @@ final class V2Install {
     }
     final stored = await _manifests.read(draft.installationId);
     final previous = stored is OwnManifest ? stored.manifest : null;
+    _refuseOtherCatalog(draft, previous);
     final all = await _manifests.readAll();
     // Two installations whose ids begin with the same 8 hex digits would
     // share a directory: about one chance in 10^6 with a hundred installs.
@@ -635,6 +690,8 @@ final class V2Install {
       sizes: sizes,
       installedAt: await _installedAt(draft),
       rev: (plan.previous?.rev ?? 0) + 1,
+      // An app's reinstall of a pinned installation keeps its pin (13.3).
+      keptCatalog: plan.previous?.catalog,
     );
     await _manifests.put(manifest);
     // The taken-over 2.8 copies move in now, after the manifest: until

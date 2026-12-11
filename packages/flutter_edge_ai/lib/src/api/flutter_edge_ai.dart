@@ -88,6 +88,8 @@ import 'package:flutter_edge_ai/src/domain/platform_types.dart';
 import 'package:flutter_edge_ai/src/domain/no_active_model_error.dart';
 import 'package:flutter_edge_ai/src/catalog/model_catalog.dart';
 import 'package:flutter_edge_ai/src/catalog/registered_catalog.dart';
+import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
+    show forgetLoadedProviders;
 
 /// Modern API facade for Flutter Edge AI
 ///
@@ -296,6 +298,22 @@ class FlutterEdgeAi {
     }
     final endTurn = await _takeTurn();
     try {
+      // Before anything registers: a catalog whose variants name another
+      // catalog would install models no load can run (design 13).
+      checkCatalogNames(
+        [
+          ...inferenceEngines,
+          ...embeddingBackends,
+          ...sttBackends,
+          ...ttsBackends,
+        ],
+        registered: [
+          ...EngineRegistry.instance.registered,
+          ...EmbeddingRegistry.instance.registered,
+          ...SttRegistry.instance.registered,
+          ...TtsRegistry.instance.registered,
+        ],
+      );
       // Read (and checked) before anything registers: a provider whose resolver
       // serves another role refuses the whole initialize, not half of it.
       final providerResolvers = [
@@ -758,6 +776,10 @@ class FlutterEdgeAi {
   ///   supportAudio: true,
   /// );
   /// ```
+  ///
+  /// Natively, a model installed from a catalog loads only on that catalog's
+  /// provider: [StateError] when it is not registered, when it declines the
+  /// model, or when the installation's manifest cannot be read.
   static Future<InferenceModel> getActiveModel({
     ModelRuntimeDefaults? defaults,
     int? maxTokens,
@@ -845,6 +867,10 @@ class FlutterEdgeAi {
   /// Throws [UnsupportedError] on web and for an engine without
   /// [MultiModelEngine], [StateError] when no registered engine can run
   /// [spec], and an `Exception` when [spec] is not the installed model.
+  ///
+  /// Natively, a model installed from a catalog loads only on that catalog's
+  /// provider: [StateError] when it is not registered, when it declines the
+  /// model, or when the installation's manifest cannot be read.
   static Future<InferenceModel> openModel(
     InferenceModelSpec spec, {
     ModelRuntimeDefaults? defaults,
@@ -1226,6 +1252,10 @@ class FlutterEdgeAi {
   /// // other embedders null.
   /// debugPrint('embedding on ${embedder.activeBackend}');
   /// ```
+  ///
+  /// Natively, a model installed from a catalog loads only on that catalog's
+  /// provider: [StateError] when it is not registered, when it declines the
+  /// model, or when the installation's manifest cannot be read.
   static Future<EmbeddingModel> getActiveEmbedder({
     ModelRuntimeDefaults? defaults,
     PreferredBackend? preferredBackend,
@@ -1319,6 +1349,10 @@ class FlutterEdgeAi {
   /// final german = await de.transcribe(germanPcm);
   /// final french = await de.transcribe(frenchPcm, language: 'fr');
   /// ```
+  ///
+  /// Natively, a model installed from a catalog loads only on that catalog's
+  /// provider: [StateError] when it is not registered, when it declines the
+  /// model, or when the installation's manifest cannot be read.
   static Future<SpeechRecognizer> getActiveStt({
     ModelRuntimeDefaults? defaults,
     PreferredBackend? preferredBackend,
@@ -1393,6 +1427,10 @@ class FlutterEdgeAi {
   /// // Create with default backend
   /// final synthesizer = await FlutterEdgeAi.getActiveTts();
   /// ```
+  ///
+  /// Natively, a model installed from a catalog loads only on that catalog's
+  /// provider: [StateError] when it is not registered, when it declines the
+  /// model, or when the installation's manifest cannot be read.
   static Future<SpeechSynthesizer> getActiveTts({
     ModelRuntimeDefaults? defaults,
     PreferredBackend? preferredBackend,
@@ -2785,5 +2823,6 @@ class FlutterEdgeAi {
     TtsRegistry.instance.reset();
     SkillExecutorRegistry.instance.reset();
     HuggingFaceResolverRegistry.instance.reset();
+    forgetLoadedProviders();
   }
 }

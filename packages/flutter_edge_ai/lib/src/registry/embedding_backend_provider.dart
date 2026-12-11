@@ -28,6 +28,8 @@ abstract base class EmbeddingBackendProvider {
   String get name;
 
   /// Selection precedence on overlap. Core backends use 0.
+  /// A pinned installation (a catalog install) ignores it: its catalog's
+  /// provider runs it.
   int get priority => 0;
 
   /// Whether this backend can serve [spec]. Probed by the registry.

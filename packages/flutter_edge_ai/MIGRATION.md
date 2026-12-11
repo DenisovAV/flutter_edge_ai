@@ -51,6 +51,41 @@ lease.release();
   without an id (`uninstallDecisionModel()`, `uninstallEmbedder()`, …)
   is refused before it closes anything. Close the model first.
 
+## flutter_edge_ai (next minor): core owns close, for engines and fakes
+
+Every object an engine builds — an `InferenceModel`, an `InferenceModelSession`,
+a `SpeechRecognizer`, a `SpeechSynthesizer`, an `EmbeddingModel` — closes the
+way `DecisionModel` and `ImageGenerator` do: core owns `close()`, `isClosed`
+and `addCloseListener` (`@nonVirtual`), the engine implements one teardown.
+
+- **`InferenceModel`, `InferenceModelSession`, `SpeechRecognizer` and
+  `SpeechSynthesizer` are `abstract base class`.** Extend them (from a `base`,
+  `final` or `sealed` class); `implements` no longer compiles. A mock of them
+  does not compile either: write a fake that extends them.
+- **Implement `@protected Future<void> closeModel()`** (a session:
+  `closeSession()`) instead of `close()`. Core calls it once. Drop
+  `with CloseNotifier` (deprecated, removed in 3.0.0), `fireCloseListeners()`,
+  your `isClosed` and `addCloseListener` overrides, and any "close once" or
+  shared-teardown future of your own.
+- **Core closes the children first.** An inference model's deciders and open
+  sessions (the deprecated singleton `session` included) are closed and
+  awaited before its `closeModel`; do not close them again there.
+- **`isClosing`** (`@protected`) is true from the moment core's close starts:
+  refuse new work on it, not on a flag your `closeModel` sets.
+- **`isClosed` means the close has ended**, not that it started.
+- **A close from your own code** (a worker that died) calls `close()`; from
+  inside one of your callbacks it starts the close and returns at once.
+- **Listeners run when the close ends, even when your teardown throws.** Its
+  error reaches every caller of `close()`; a second `close()` does not run the
+  teardown again (no retry). A teardown step that times out while the native
+  side may still end is retried inside your hook until the resource is freed:
+  core's 60 s bound gives the app a `TimeoutException` meanwhile, and the
+  model stays closing, its files leased, until your hook ends.
+- **An app's `EmbeddingModel` fake** implements `closeModel()` (an empty body
+  is fine) instead of `close`, `isClosed` and `addCloseListener`.
+- **Releases:** the engine packages released with this core require it. An
+  app that pins an older engine release exactly does not compile against it.
+
 ## flutter_edge_ai (next minor): image generation
 
 An image generator (files an engine package's `ImageGeneratorProvider`

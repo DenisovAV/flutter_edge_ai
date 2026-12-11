@@ -38,10 +38,12 @@ final class _FakeDecider extends Decider {
     questionType: questionType,
   );
 
+  /// Every label the tests here answer with: a decider answers one of its
+  /// own options.
   @override
   List<DeciderOption> get options => [
-    DeciderOption('easy', description: 'easy'),
-    DeciderOption('hard', description: 'hard'),
+    for (final id in const ['easy', 'hard', 'slow', 'fast'])
+      DeciderOption(id, description: id),
   ];
 
   @override
@@ -73,7 +75,8 @@ DeciderAnswer _chose(String id, {double signal = 0.8, double margin = 0.3}) =>
       choice: id,
       ranked: [
         RankedOption(id: id, score: -0.2),
-        const RankedOption(id: 'other', score: -1.5),
+        // The decider's other option.
+        RankedOption(id: id == 'easy' ? 'hard' : 'easy', score: -1.5),
       ],
       scoreKind: ScoreKind.logprob,
       margin: margin,

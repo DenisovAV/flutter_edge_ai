@@ -240,8 +240,22 @@ final class ScriptedDecider extends Decider {
   /// kind of decider (an inference decider's), to show the app reads it.
   DeciderAnswer? answerExactly;
 
+  /// The keyword decider's options, and every id [answerExactly] names that
+  /// they lack: an inference decider lists its "none of these" option among
+  /// its own, so an answer naming it names one of the candidates.
   @override
-  List<DeciderOption> get options => _inner.options;
+  List<DeciderOption> get options {
+    final own = _inner.options;
+    final known = {for (final o in own) o.id};
+    final named = <String>{
+      if (answerExactly case final a?) ...[
+        ?a.choice,
+        for (final r in a.ranked) r.id,
+        ...?a.predictionSet,
+      ],
+    }..removeAll(known);
+    return [...own, for (final id in named) DeciderOption(id)];
+  }
 
   @override
   DeciderCapabilities get capabilities => _inner.capabilities;

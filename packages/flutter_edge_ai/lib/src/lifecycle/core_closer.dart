@@ -1,0 +1,209 @@
+// The close core owns for every role's object (a model, a session, a
+// recognizer, a synthesizer, a decision model, an image generator): one
+// implementation, which each role's class owns and delegates to.
+
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show VoidCallback;
+import 'package:flutter_edge_ai/src/lifecycle/model_close_gate.dart'
+    show ModelCloseGate;
+import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart' show warnInRelease;
+import 'package:meta/meta.dart' show internal, visibleForTesting;
+
+/// A shorter limit for an app's wait on a close, for tests.
+@visibleForTesting
+Duration? debugCoreCloseLimit;
+
+/// The close of one object whose engine core calls.
+///
+/// - [close] sets its future before any work starts, so a close that the
+///   work itself asks for joins it.
+/// - Called from the engine's own code (any callback core ran through
+///   [runInEngine]), it starts or joins the close and returns at once:
+///   awaiting it there could wait on the very callback that asked.
+/// - Otherwise the caller waits at most [ModelCloseGate.defaultLimit], then
+///   gets a [TimeoutException], said in release builds; the close keeps
+///   running.
+/// - The steps: retired (no new work), [beforeEngine] (the role's own
+///   children, each error said in release builds), then the engine's close
+///   once, then closed and the close listeners, in a `finally`: they run
+///   even when the engine's close throws, whose error the close then
+///   carries.
+@internal
+final class CoreCloser {
+  CoreCloser({
+    required String Function() label,
+    required Future<void> Function() engineClose,
+    Future<void> Function()? beforeEngine,
+  }) : _label = label,
+       _engineClose = engineClose,
+       _beforeEngine = beforeEngine;
+
+  final String Function() _label;
+  final Future<void> Function() _engineClose;
+  final Future<void> Function()? _beforeEngine;
+
+  final _listeners = <VoidCallback>[];
+  final _opening = <Future<void>>{};
+  Future<void>? _closeFuture;
+  var _retired = false;
+  var _closed = false;
+
+  /// The closer of [owner]: the object a role's constructor attached.
+  static CoreCloser of(Object owner) =>
+      _closers[owner] ??
+      (throw StateError('${owner.runtimeType} has no core close attached.'));
+
+  /// Attaches [closer] to [owner] (a role's constructor does).
+  static void attach(Object owner, CoreCloser closer) =>
+      _closers[owner] = closer;
+
+  /// Whether the close has ended.
+  bool get isClosed => _closed;
+
+  /// Whether the close has started: no new work, and no cache hands the
+  /// object out again.
+  bool get isRetired => _retired || _closed;
+
+  /// Throws [StateError] once the close has started.
+  void checkOpen() {
+    if (isRetired) throw StateError('${_label()} is closed.');
+  }
+
+  /// [listener] runs once, when the close has ended; at once when it has.
+  void addCloseListener(VoidCallback listener) {
+    if (_closed) {
+      listener();
+    } else {
+      _listeners.add(listener);
+    }
+  }
+
+  /// The app's close: see the class note.
+  Future<void> close() {
+    if (_inEngine) {
+      _start();
+      return Future<void>.value();
+    }
+    final closing = _start();
+    final limit = debugCoreCloseLimit ?? ModelCloseGate.defaultLimit;
+    return closing.timeout(
+      limit,
+      onTimeout: () {
+        // `print`: release builds are where an object left open is debugged.
+        // ignore: avoid_print
+        print(
+          '[flutter_edge_ai] WARNING: ${_label()} has not finished closing '
+          'after ${limit.inSeconds} s; its close keeps running.',
+        );
+        throw TimeoutException(
+          '${_label()} has not finished closing; its close keeps running.',
+          limit,
+        );
+      },
+    );
+  }
+
+  /// Core's own close (a cache's, a parent's): as [close], without the
+  /// caller's time limit; whoever awaits it bounds its own wait.
+  Future<void> closeUntimed() {
+    if (_inEngine) {
+      _start();
+      return Future<void>.value();
+    }
+    return _start();
+  }
+
+  /// Runs [callback], an engine's code, in this object's engine zone: a
+  /// close it asks for is joined, never awaited.
+  T runInEngine<T>(T Function() callback) =>
+      runZoned(callback, zoneValues: {_engineKey: this});
+
+  /// Runs [open] (core opening a child through the engine) so that a close
+  /// starting meanwhile waits for it before the engine's close. Throws
+  /// [StateError] when the close has started already.
+  Future<T> opening<T>(Future<T> Function() open) {
+    checkOpen();
+    final future = open();
+    final settled = future.then<void>((_) {}, onError: (Object _) {});
+    _opening.add(settled);
+    settled.whenComplete(() => _opening.remove(settled));
+    return future;
+  }
+
+  /// Closes the children [current] lists, together, until none is left that
+  /// was not closed yet: one a close adds meanwhile is closed too. An
+  /// open still running ([opening]) is waited for first. Each error is said
+  /// in release builds, never thrown.
+  Future<void> closeChildren(
+    Iterable<Object> Function() current,
+    Future<void> Function(Object child) closeOne,
+  ) async {
+    final done = Set<Object>.identity();
+    while (true) {
+      if (_opening.isNotEmpty) {
+        await Future.wait([..._opening]);
+        continue;
+      }
+      final pending = [
+        for (final child in current())
+          if (!done.contains(child)) child,
+      ];
+      if (pending.isEmpty) return;
+      done.addAll(pending);
+      await Future.wait([
+        for (final child in pending)
+          Future<void>.sync(() => closeOne(child)).catchError(
+            (Object e) =>
+                warnInRelease('Closing a part of ${_label()} failed: $e'),
+          ),
+      ]);
+    }
+  }
+
+  bool get _inEngine => identical(Zone.current[_engineKey], this);
+
+  Future<void> _start() {
+    if (_closeFuture case final closing?) return closing;
+    final done = Completer<void>();
+    _closeFuture = done.future;
+    // A close nobody awaits (one asked from the engine's code) must not be
+    // reported as uncaught; whoever awaits it still gets its error.
+    done.future.ignore();
+    done.complete(_run());
+    return done.future;
+  }
+
+  Future<void> _run() async {
+    _retired = true;
+    try {
+      if (_beforeEngine case final before?) {
+        try {
+          await before();
+        } catch (e) {
+          warnInRelease('Closing the parts of ${_label()} failed: $e');
+        }
+      }
+      // Any open that started before the close: its child is closed by
+      // whoever opened it, before the engine goes.
+      if (_opening.isNotEmpty) await Future.wait([..._opening]);
+      await runInEngine(_engineClose);
+    } finally {
+      _closed = true;
+      final listeners = [..._listeners];
+      _listeners.clear();
+      for (final listener in listeners) {
+        try {
+          listener();
+        } catch (e) {
+          warnInRelease('A close listener of ${_label()} failed: $e');
+        }
+      }
+    }
+  }
+}
+
+final _closers = Expando<CoreCloser>('core closer');
+
+/// Marks the zone an engine callback runs in with its object's closer.
+final _engineKey = Object();

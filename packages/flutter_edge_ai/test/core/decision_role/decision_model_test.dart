@@ -4,7 +4,9 @@ import 'dart:async';
 
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai/src/decision_model/decision_model.dart'
-    show closeDecisionModel, debugDecisionCloseLimit;
+    show closeDecisionModel;
+import 'package:flutter_edge_ai/src/lifecycle/core_closer.dart'
+    show debugCoreCloseLimit;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -195,8 +197,8 @@ void main() {
 
   test('a close stuck on a session that never opens fails the call after '
       'the limit, and ends when the session does', () async {
-    debugDecisionCloseLimit = const Duration(milliseconds: 50);
-    addTearDown(() => debugDecisionCloseLimit = null);
+    debugCoreCloseLimit = const Duration(milliseconds: 50);
+    addTearDown(() => debugCoreCloseLimit = null);
     final model = _FakeModel(spec);
     final gate = Completer<void>();
     model.openGate = gate.future;
@@ -216,8 +218,8 @@ void main() {
   test(
     'an openSession that closes its own model does not wait on itself',
     () async {
-      debugDecisionCloseLimit = const Duration(seconds: 2);
-      addTearDown(() => debugDecisionCloseLimit = null);
+      debugCoreCloseLimit = const Duration(seconds: 2);
+      addTearDown(() => debugCoreCloseLimit = null);
       final model = _FakeModel(spec)..closeWhileOpening = StateError('fatal');
 
       final clock = Stopwatch()..start();

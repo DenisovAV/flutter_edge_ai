@@ -20,10 +20,8 @@ import '../../support/v2_test_root.dart' show installedV2Path;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show debugPrint;
-import 'package:flutter_edge_ai/src/decision_model/decision_model.dart'
-    show debugDecisionCloseLimit;
-import 'package:flutter_edge_ai/src/image_gen/image_generator.dart'
-    show debugImageGenCloseLimit;
+import 'package:flutter_edge_ai/src/lifecycle/core_closer.dart'
+    show debugCoreCloseLimit;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -2161,9 +2159,9 @@ void main() {
 
       test('a close that timed out for the app still holds the files: an '
           'uninstall right after waits for it to end', () async {
-        debugDecisionCloseLimit = const Duration(milliseconds: 20);
+        debugCoreCloseLimit = const Duration(milliseconds: 20);
 
-        addTearDown(() => debugDecisionCloseLimit = null);
+        addTearDown(() => debugCoreCloseLimit = null);
 
         final provider = _FakeDecisionProvider();
 
@@ -3386,9 +3384,9 @@ void main() {
 
       test('a close that timed out for the app still holds the files: an '
           'uninstall right after waits for it to end', () async {
-        debugImageGenCloseLimit = const Duration(milliseconds: 20);
+        debugCoreCloseLimit = const Duration(milliseconds: 20);
 
-        addTearDown(() => debugImageGenCloseLimit = null);
+        addTearDown(() => debugCoreCloseLimit = null);
 
         final gate = Completer<void>();
 

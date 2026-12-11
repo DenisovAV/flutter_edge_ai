@@ -15,6 +15,7 @@
 // Downloads come from a fake download service that writes fixed bytes; no
 // engine runs.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -49,6 +50,21 @@ String legacyRoot() => p.join(supportDir(), 'flutter_gemma');
 
 /// Install storage v2's root on macOS and Linux.
 String v2Root() => p.join(supportDir(), 'fea');
+
+/// The app's documents directory, where the app keeps its own files.
+String documentsDir() => p.join(stateDir(), 'paths', 'documents');
+
+/// Captures what [body] prints (core's start-up notices among it).
+Future<T> capturePrints<T>(List<String> into, Future<T> Function() body) =>
+    runZoned(
+      body,
+      zoneSpecification: ZoneSpecification(
+        print: (self, parent, zone, line) {
+          into.add(line);
+          parent.print(zone, line);
+        },
+      ),
+    );
 
 /// Every model file is over the 1 MiB core requires of one.
 final modelBytes = Uint8List(1024 * 1024 + 16);

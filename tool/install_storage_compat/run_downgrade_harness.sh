@@ -13,6 +13,7 @@
 #
 # Usage: tool/install_storage_compat/run_downgrade_harness.sh
 # Env:   FLUTTER (default: flutter on PATH); PUB_GET_FLAGS (e.g. --offline)
+# The published package resolves with --enforce-lockfile.
 # Exit:  0 every step green · non-zero on the first failing step.
 set -euo pipefail
 
@@ -24,9 +25,13 @@ mkdir -p "$INSTALL_COMPAT_STATE"
 echo "==> state: $INSTALL_COMPAT_STATE"
 
 step() {
-  local dir="$1" file="$2"
+  local dir="$1" file="$2" lock=""
+  # The published side runs exactly the committed lock file.
+  if [[ "$dir" == published ]]; then lock="--enforce-lockfile"; fi
   echo "==> $(basename "$dir"): $file"
-  (cd "$here/$dir" && "$flutter" pub get ${PUB_GET_FLAGS:-} >/dev/null && "$flutter" test "$file")
+  (cd "$here/$dir" &&
+    "$flutter" pub get ${PUB_GET_FLAGS:-} $lock >/dev/null &&
+    "$flutter" test "$file")
 }
 
 step published test/step1_install_old_roles_test.dart

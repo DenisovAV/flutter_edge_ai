@@ -105,6 +105,24 @@ void main() {
       expect(File(engine.configs.single.modelPath).existsSync(), isFalse);
     });
 
+    test('$label: an opened model whose engine close fails releases its '
+        'lease: the close throws, and the files can be uninstalled', () async {
+      final engine = _MultiEngine()..failClose = true;
+      final spec = await useShell(engine);
+      final opened = await FlutterEdgeAi.openModel(spec, maxTokens: 1024);
+
+      await expectLater(
+        opened.close(),
+        throwsA(
+          isA<StateError>().having((e) => e.message, 'message', 'close failed'),
+        ),
+      );
+      expect(opened.isClosed, isTrue);
+
+      await FlutterEdgeAi.uninstallModel('model.bin');
+      expect(File(engine.configs.single.modelPath).existsSync(), isFalse);
+    });
+
     test('$label: an opened model\'s installation is not uninstalled by '
         'its id, nor replaced by another install of its name', () async {
       final engine = _MultiEngine();
@@ -645,7 +663,7 @@ class _MultiEngine implements InferenceEngineProvider, MultiModelEngine {
   /// The models built refuse a close listener.
   var refuseListener = false;
 
-  /// The models built fail their close (after their listeners).
+  /// The models built fail their close (core runs their listeners anyway).
   var failClose = false;
 
   /// The models built are closed before they are returned.

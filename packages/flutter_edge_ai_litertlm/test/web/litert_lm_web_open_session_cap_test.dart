@@ -4,6 +4,8 @@
 //
 // tool/test_all.sh runs it in Chrome (dart2js and dart2wasm). By hand:
 //   flutter test --platform chrome test/web/litert_lm_web_open_session_cap_test.dart
+// The legacy createSession lane is what this suite checks too.
+// ignore_for_file: deprecated_member_use
 @TestOn('browser')
 library;
 
@@ -225,6 +227,59 @@ void main() {
     expect(cancelled.isCompleted, isTrue);
     expect(await second, isA<StateError>());
     expect(model.isClosed, isTrue);
+    await turn.cancel();
+  });
+  test('a model close while createSession waits on the previous session\'s '
+      'close keeps it listed and deletes the engine only after it', () async {
+    final streamEnds = Completer<void>();
+    final done = JSObject()..['done'] = true.toJS;
+    // Its stream ends only once the test lets it, after the stop.
+    JSObject generating() => _conversation()
+      ..['sendMessageStreaming'] =
+          ((JSAny? message) => JSObject()
+                ..['next'] =
+                    (() => streamEnds.future.then((_) => done).toJS).toJS)
+              .toJS;
+    var created = 0;
+    var engineDeleted = false;
+    final engine =
+        _runtimeEngine(
+            (options) => Future<JSObject>.value(
+              created++ == 0 ? generating() : _conversation(),
+            ).toJS,
+          )
+          ..['delete'] = (() {
+            engineDeleted = true;
+            return Future<void>.value().toJS;
+          }).toJS;
+    globalContext['litertLmReady'] = Future<void>.value().toJS;
+    // The module's Backend enum, as @litert-lm/core 0.20.0 numbers it.
+    globalContext['litertLm'] = JSObject()
+      ..['Engine'] = _engineConstructor(engine)
+      ..['Backend'] = {'GPU_ARTISAN': 1, 'CPU': 2, 'GPU': 3}.jsify();
+
+    final model = LiteRtLmWebInferenceModel(
+      createEngine: () => createLiteRtLmWebEngine(_Resolver(), maxTokens: 1024),
+      maxTokens: 1024,
+      modelType: ModelType.gemmaIt,
+      onClose: () {},
+    );
+    final first = await model.createSession();
+    await first.addQueryChunk(const Message(text: 'Hello', isUser: true));
+    final turn = first.getResponseAsync().listen((_) {}, onError: (_) {});
+    await pumpEventQueue();
+    final next = expectLater(model.createSession(), throwsStateError);
+    await pumpEventQueue();
+    expect(model.session, same(first), reason: 'listed while it closes');
+
+    final closing = model.close();
+    await pumpEventQueue();
+    expect(engineDeleted, isFalse, reason: 'deleted under a closing session');
+
+    streamEnds.complete();
+    await closing;
+    await next;
+    expect(engineDeleted, isTrue);
     await turn.cancel();
   });
 }

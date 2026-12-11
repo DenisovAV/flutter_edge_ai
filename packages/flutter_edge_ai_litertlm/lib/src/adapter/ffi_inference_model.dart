@@ -490,10 +490,10 @@ base class FfiInferenceModel extends InferenceModel {
       // then left unwrapped: each session owns its own conversation
       // pointer, so closing the old one can't touch the not-yet-created
       // new one. See PR #310 review.
-      // A session already closed (its close may have failed) is dropped,
-      // not closed again: its failure was its own close's to report.
+      // Listed in [session] until its close has ended (its close hook clears
+      // it, also when the close fails), so the model's close finds it. One
+      // already closed is not closed again.
       final previous = _session;
-      _session = null;
       if (previous != null && !previous.isClosed) await previous.close();
 
       final beforeConv = sessionSw.elapsedMilliseconds;

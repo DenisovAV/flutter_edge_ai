@@ -346,10 +346,10 @@ base class LiteRtLmWebInferenceModel extends InferenceModel {
     try {
       // The previous singleton session is closed before the next one is
       // built: its conversation goes, and the new one starts empty.
-      // A session already closed (its close may have failed) is dropped,
-      // not closed again: its failure was its own close's to report.
+      // Listed in [session] until its close has ended (its close hook clears
+      // it, also when the close fails), so the model's close finds it. One
+      // already closed is not closed again.
       final previous = _session;
-      _session = null;
       if (previous != null && !previous.isClosed) await previous.close();
       // The model may have closed meanwhile, and its teardown nulls the
       // engine: refuse as the other paths do, before touching it.

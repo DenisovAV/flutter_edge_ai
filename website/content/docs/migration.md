@@ -16,8 +16,8 @@ so the engine packages are released the same day, inside their caret ranges,
 with `^2.9.0` floors: `flutter_edge_ai_litertlm` 1.24.0 (`>=2.9.0 <2.10.0`),
 `flutter_edge_ai_mediapipe` 1.3.2, `flutter_edge_ai_onnx` 0.10.2,
 `flutter_edge_ai_builtin_ai` 0.4.4, `flutter_edge_ai_llama` 0.2.1 and
-`flutter_edge_ai_speech` 0.7.4 (with `flutter_edge_ai_litertlm: ^1.24.0`).
-`flutter_edge_ai_agent` 0.4.5, `genkit_flutter_edge_ai` 0.12.2+2,
+`flutter_edge_ai_speech` 0.7.4 (with `flutter_edge_ai_litertlm: ^1.24.0`);
+`flutter_edge_ai_agent` 0.4.5 also needs 2.9.0. `genkit_flutter_edge_ai` 0.12.2+2,
 `flutter_edge_ai_sqlite` 2.3.1 and `flutter_edge_ai_any` 0.2.1 are released
 with them.
 
@@ -277,6 +277,10 @@ final answer = await decider.choose(DeciderInput(EmbeddingInput.text(text)));
     window, never cut) and `DeciderEngineException` (the engine failed).
 - **An `InferenceModel` decider's over-long `choose`** throws
   `DeciderInputTooLongException` instead of `ArgumentError`.
+- **A decider of your own answers among the request's candidates.**
+  `Decider.choose` now throws `StateError` when the answer of a `decide`
+  override names an id (its `choice`, a `ranked` entry or a `predictionSet`
+  member) that is not one of `request.candidates`.
 - **`openDecisionModel(installationId)`** opens a decision model the app
   owns, beside the active one, as `openModel` does for inference: built on
   every call, never cached, from a provider that implements
@@ -480,10 +484,18 @@ inference model's.
 ### Web: installs and uninstalls
 
 - **An uninstall deletes the model's bytes**, its Cache API entry or OPFS file,
-  not only its record: the place the install recorded, whatever
-  `webStorageMode` the page runs in later (a record 2.8 wrote is searched for,
-  as before). A delete that fails (an OPFS `SecurityError`, a page without
-  OPFS) now throws and keeps the record, so the uninstall can be called again.
+  not only its record: the place the install recorded, whichever of
+  `cacheApi` and `streaming` the page runs in later. A page in
+  `WebStorageMode.none` stores nothing and deletes nothing: its records live
+  in memory and name no stored bytes. A failed delete of a recorded OPFS file
+  (an OPFS `SecurityError`, a page without OPFS) now throws and keeps the
+  record, so the uninstall can be called again. A record 2.8 wrote has no
+  location: its bytes are searched for, as before, and when the page has no
+  OPFS, OPFS refuses access (`SecurityError`) or the file is not there, the
+  uninstall goes on without an error.
+- **Leases hold in their own tab only.** A `ModelLease`, and the hold of an
+  `openModel` or `openDecisionModel` model, lives in the tab's memory and
+  takes no Web Lock: an uninstall in another tab is not refused by it.
 - **An install of a new source under an installed name** frees the old bytes
   first, in any storage mode; when the new download then fails, the name is
   left uninstalled. A streaming install of a new source downloads it instead
@@ -493,7 +505,10 @@ inference model's.
   `navigator.locks` (an older browser, or a page not served over HTTPS) core
   prints a warning at each `initialize()`, and the start clean-up below is off.
 - **At start**, core deletes the entries of its Cache API cache that no record
-  keeps and that were stored more than an hour ago.
+  keeps and that were stored more than an hour ago. An entry an earlier
+  release stored carries no time of its own: it is kept when this tab sees no
+  metadata for it, or metadata younger than an hour, so an entry with neither
+  stays until an uninstall or a replacement of its model deletes it.
 
 ### A chat reports the media its session takes
 

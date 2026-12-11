@@ -785,6 +785,12 @@ final class Engine {
 
     try {
       final linearAttentionState = await host.linearAttentionState(path);
+      client.freshConversationPromptWarning =
+          await liteRtLmFreshConversationPromptWarning(
+            backend: kind,
+            npuVendor: kind == BackendKind.npu ? vendor : null,
+            signatureKeys: () => _mainSignatureKeysOrNone(path),
+          );
       final androidGpu = kind == BackendKind.gpu
           ? host.androidGpuFamily()
           : null;
@@ -846,6 +852,23 @@ final class Engine {
       // caller.
       await _shutdownAfterFailure(client);
       rethrow;
+    }
+  }
+
+  /// The signature keys of the main model of [path]; none when they cannot
+  /// be read (logged), which leaves [liteRtLmLargestPrefillChunk] its
+  /// default.
+  static Future<List<String>> _mainSignatureKeysOrNone(String path) async {
+    try {
+      return await readLiteRtLmMainSignatureKeys(path);
+    } on Object catch (e) {
+      if (e is! FileSystemException &&
+          e is! FormatException &&
+          e is! LiteRtLmBundleException) {
+        rethrow;
+      }
+      runtimeLog('[LiteRtLmEngine] signatures of $path unread: $e');
+      return const [];
     }
   }
 

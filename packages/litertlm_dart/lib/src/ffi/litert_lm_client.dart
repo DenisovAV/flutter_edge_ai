@@ -36,6 +36,7 @@ import '../runtime/runtime_log.dart';
 import '../runtime/types.dart';
 import 'engine_create_failure.dart';
 import 'npu_vendor_host.dart';
+import 'open_session_backing.dart' show FreshConversationPromptWarning;
 import 'option_scoring_ffi.dart';
 import '../bundle/litertlm_bundle_activation.dart' show GpuActivationReason;
 import '../bundle/litertlm_bundle_sampler.dart';
@@ -4269,6 +4270,7 @@ class LiteRtLmFfiClient {
           // getters, and the turn's end, until that call has returned.
           _recordTurnEnd(conv);
           _noteNpuWindow(conv);
+          _noteFreshConversationPrompt(conv);
           if (error.startsWith('CANCELLED')) {
             send.cancelled();
           } else {
@@ -4291,6 +4293,7 @@ class LiteRtLmFfiClient {
           // spawned send call on this conversation.
           _recordTurnEnd(conv);
           _noteNpuWindow(conv);
+          _noteFreshConversationPrompt(conv);
           send.finished();
         });
         releaseNative();
@@ -4800,6 +4803,29 @@ class LiteRtLmFfiClient {
     }
   }
 
+  /// Set by `Engine.create` on an engine whose turns each run in a fresh
+  /// conversation (the MediaTek NPU, LiteRT-LM #4256); cleared by [shutdown].
+  FreshConversationPromptWarning? freshConversationPromptWarning;
+
+  /// Prints [freshConversationPromptWarning], once per engine and in release
+  /// builds too, after the first turn on [conv] whose prompt (the prefill
+  /// turns of LiteRT-LM's benchmark record, which every engine enables; the
+  /// conversation is fresh, so they are this turn's) is longer than the
+  /// bundle's largest prefill chunk. A getter read, no tokenizer call.
+  void _noteFreshConversationPrompt(Pointer<LiteRtLmConversation> conv) {
+    final warning = freshConversationPromptWarning;
+    if (warning == null || warning.warned || !_liveConvs.contains(conv)) {
+      return;
+    }
+    final turns = _readBenchmarkOn(conv);
+    if (turns == null) return;
+    final note = warning.noteTurn(
+      turns.prefill.fold(0, (sum, t) => sum + t.tokens),
+    );
+    // ignore: avoid_print
+    if (note != null) print(note);
+  }
+
   /// The NPU executor's context window was read ([_noteNpuWindow]).
   bool _npuWindowRead = false;
 
@@ -5095,6 +5121,7 @@ class LiteRtLmFfiClient {
     _prefillLengths = null;
     _linearAttentionState = null;
     _npuWindowRead = false;
+    freshConversationPromptWarning = null;
     _warnedNpuSampling = false;
     _tokenizerMissing = false;
     _isShuttingDown = false;

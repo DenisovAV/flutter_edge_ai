@@ -1501,7 +1501,11 @@ Run on a Galaxy Tab S10+ (Dimensity 9300+, MT6989, Android 16) with a debug
 build: Gemma 3 1B (`…_mt6989`) generates on the NPU. There a conversation
 answers its second message empty (LiteRT-LM #4256, on LiteRT-LM 0.18.1 and
 0.19), so on the MediaTek NPU every turn runs in a fresh conversation that
-replays the history; a long chat pays the replay's prefill on every turn. Bundles for another SoC
+replays the history; a long chat pays the replay's prefill on every turn.
+The replay helps only while the whole prompt fits one prefill chunk (128
+tokens for that bundle): past it the answer may ignore the question, and the
+first such turn prints a WARNING; keep the context short, or use the CPU or
+the GPU. Bundles for another SoC
 are refused when the engine is created, and nothing else is tried: Gemma 3 1B
 `…_mt6991` and EmbeddingGemma 2 270m `…_MT6991` (NeuroPilot: unsupported target
 `EDPA_1_2`), EmbeddingGemma 2 440m `…_MT6993` (Neuron SDK major version

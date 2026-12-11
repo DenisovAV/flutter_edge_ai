@@ -1038,7 +1038,10 @@ with a warning, now fails the build with the line to move: put it under
 
 On the MediaTek NPU every turn runs in a fresh native conversation that
 replays the history: there a conversation answers its second message empty
-(MT6989, LiteRT-LM #4256).
+(MT6989, LiteRT-LM #4256). The replay helps only while the whole prompt fits
+one prefill chunk (128 tokens for Gemma 3 1B `…_mt6989`): past it the answer
+may ignore the question, and the first such turn prints a WARNING. Keep the
+context short there, or use the CPU or the GPU.
 
 The native libraries are cached per release under
 `~/Library/Caches/litertlm_dart/native/` (macOS), `~/.cache/litertlm_dart/native/`

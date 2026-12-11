@@ -28,7 +28,7 @@ Each entry: what you see, why, what to do.
 
 **A GPU model loaded through the raw LiteRT C API is refused on an Adreno 610 (up to 0.20.1).** Up to 0.20.1 a model loaded through `litert_bindings.dart` got no such retry (Galaxy A05s). From 0.20.1+1 (`native-v0.20.1-a`) LiteRT's compiled-model create retries too, and kernels such as `flash_sdpa` keep a lower limit of their own (32 work items on the A05s): the model loads after one retry, with one WARNING in the native log. Update rather than falling back to the CPU.
 
-**The second message on the MediaTek NPU.** Every turn there runs in a fresh native conversation that replays the history, because a conversation answers its second message empty (MT6989, LiteRT-LM #4256). Expect each turn to prefill the whole history.
+**The second message on the MediaTek NPU.** Every turn there runs in a fresh native conversation that replays the history, because a conversation answers its second message empty (MT6989, LiteRT-LM #4256). Expect each turn to prefill the whole history. That works only while the whole prompt fits one prefill chunk (128 tokens for Gemma 3 1B `…_mt6989`): a longer history or message gets an answer that may ignore the question, and the first such turn prints a WARNING naming LiteRT-LM #4256. Keep the context short, or use the CPU or the GPU.
 
 ## All GPUs
 

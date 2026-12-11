@@ -11,6 +11,7 @@ Packages, engine and model install are in the flutter-edge-ai-inference skill. T
 
 1. `openChat` needs `tools` and `supportsFunctionCalls: true`. Without the flag no call is parsed and only a debug warning is logged — and on `.litertlm` with Gemma 4 or FunctionGemma the declarations still reach the SDK, so the model answers with raw tool-call JSON inside the text stream.
 2. `openChat` on native LiteRT-LM, MediaPipe Android/iOS/Web, built-in AI, native/web ONNX and llama.cpp takes the installed model's type when it is omitted. LiteRT-LM Web still uses core's Gemma default, so pass `modelType` there or another model's calls arrive as raw text. On `flutter_edge_ai_llama`, the GGUF chat template parses calls itself; `modelType` only selects sampling defaults, and tools are enabled unless `supportsFunctionCalls: false`.
+   Gemma 4 calls tools natively on `.litertlm` only. From `flutter_edge_ai` 2.9.0 a Gemma 4 chat on a MediaPipe `.task` (web) or ONNX sends the JSON tools prompt and parses JSON calls; on `.bin` the tools reach nothing, and the chat says so once.
 3. Switch over all four `ModelResponse` subtypes. It is sealed — a switch that leaves out `ThinkingResponse` does not compile.
 4. Return tool results as data, errors included. Never throw from a tool.
 5. Prefer `generateChatResponseWithTools` to a hand-written loop.

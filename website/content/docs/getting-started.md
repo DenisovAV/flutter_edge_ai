@@ -43,6 +43,21 @@ only the engines, stores and features your app uses — see
   storage. See [Embeddings & RAG](/docs/embeddings-and-rag).
 - **Web Persistent Caching:** Models persist across browser restarts using the Cache API (Web only).
 
+## What's new in 2.9
+
+- **Installations by id** (`flutter_edge_ai` 2.9.0): every install result has
+  an `installationId`, `FlutterEdgeAi.listInstallations()` lists the installed
+  models, and an id makes a model active again or uninstalls it.
+- **A folder per model**: on Android, iOS and desktop each network or asset
+  install gets a folder of its own, outside Android and iOS backups; an
+  update installs the new model first and replaces the active one.
+- **New roles** (experimental): decision models (`installDecisionModel`),
+  custom models core keeps for your own runtime (`installCustomModel`,
+  `ModelLease`) and image generation (`installImageGenerator`).
+- **Core owns close**: engines implement `closeModel()`/`closeSession()`, and
+  `isClosed` is true once the close has ended. Upgrade the engine packages
+  with core: see [Migration](/docs/migration#flutter_edge_ai-290).
+
 ## What's new in 2.7
 
 - **Saving a conversation** (`flutter_edge_ai` 2.7.0): `MessageTranscriptCodec`

@@ -108,6 +108,12 @@ abstract base class DecisionModel {
   /// Where it runs.
   PreferredBackend get activeBackend;
 
+  /// Whether this object's close has started (or ended): for the engine,
+  /// which refuses new work from then on.
+  @protected
+  @nonVirtual
+  bool get isClosing => _closer.isRetired;
+
   /// Whether [close] has ended.
   @nonVirtual
   bool get isClosed => _closer.isClosed;

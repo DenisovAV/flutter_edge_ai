@@ -75,6 +75,12 @@ abstract base class EmbeddingModel {
   @nonVirtual
   bool get isClosed => _closer.isClosed;
 
+  /// Whether this object's close has started (or ended): for the engine,
+  /// which refuses new work from then on.
+  @protected
+  @nonVirtual
+  bool get isClosing => _closer.isRetired;
+
   /// The vector for [input].
   ///
   /// [taskType] prefixes TEXT parts only; [TaskType.none] embeds the text raw.

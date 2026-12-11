@@ -41,6 +41,12 @@ abstract base class ImageGenerator {
   /// `Vulkan0: NVIDIA GeForce RTX 3050`), or null when it gives none.
   String? get activeDevice => null;
 
+  /// Whether this object's close has started (or ended): for the engine,
+  /// which refuses new work from then on.
+  @protected
+  @nonVirtual
+  bool get isClosing => _closer.isRetired;
+
   /// Whether [close] has ended.
   @nonVirtual
   bool get isClosed => _closer.isClosed;

@@ -6,6 +6,7 @@
 abstract base class InferenceModelSession
   constructor InferenceModelSession()
   getter bool isClosed @nonVirtual
+  getter bool isClosing @nonVirtual @protected
   method void addCloseListener(void Function() listener) @nonVirtual
   method Future<void> addQueryChunk(Message message) abstract
   method Future<void> close() @nonVirtual

@@ -888,6 +888,12 @@ abstract base class InferenceModel {
   void addCloseListener(void Function() listener) =>
       _closer.addCloseListener(listener);
 
+  /// Whether this object's close has started (or ended): for the engine,
+  /// which refuses new work from then on.
+  @protected
+  @nonVirtual
+  bool get isClosing => _closer.isRetired;
+
   /// Whether [close] has ended.
   @nonVirtual
   bool get isClosed => _closer.isClosed;
@@ -1192,6 +1198,12 @@ abstract base class InferenceModelSession {
   /// [TimeoutException], said in release builds; the close keeps running.
   @nonVirtual
   Future<void> close() => _closer.close();
+
+  /// Whether this object's close has started (or ended): for the engine,
+  /// which refuses new work from then on.
+  @protected
+  @nonVirtual
+  bool get isClosing => _closer.isRetired;
 
   /// Whether [close] has ended.
   @nonVirtual
@@ -1721,6 +1733,12 @@ abstract base class SpeechRecognizer {
   void addCloseListener(void Function() listener) =>
       _closer.addCloseListener(listener);
 
+  /// Whether this object's close has started (or ended): for the engine,
+  /// which refuses new work from then on.
+  @protected
+  @nonVirtual
+  bool get isClosing => _closer.isRetired;
+
   /// Whether [close] has ended.
   @nonVirtual
   bool get isClosed => _closer.isClosed;
@@ -1816,6 +1834,12 @@ abstract base class SpeechSynthesizer {
   @nonVirtual
   void addCloseListener(void Function() listener) =>
       _closer.addCloseListener(listener);
+
+  /// Whether this object's close has started (or ended): for the engine,
+  /// which refuses new work from then on.
+  @protected
+  @nonVirtual
+  bool get isClosing => _closer.isRetired;
 
   /// Whether [close] has ended.
   @nonVirtual

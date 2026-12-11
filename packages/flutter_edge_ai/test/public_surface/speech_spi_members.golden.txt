@@ -7,6 +7,7 @@ abstract base class SpeechRecognizer
   constructor SpeechRecognizer()
   field String? language
   getter bool isClosed @nonVirtual
+  getter bool isClosing @nonVirtual @protected
   getter StreamingSttInfo? streaming
   method void addCloseListener(void Function() listener) @nonVirtual
   method Future<void> close() @nonVirtual
@@ -18,6 +19,7 @@ abstract base class SpeechRecognizer
 abstract base class SpeechSynthesizer
   constructor SpeechSynthesizer()
   getter bool isClosed @nonVirtual
+  getter bool isClosing @nonVirtual @protected
   getter int sampleRate abstract
   getter bool supportsStreaming
   method void addCloseListener(void Function() listener) @nonVirtual

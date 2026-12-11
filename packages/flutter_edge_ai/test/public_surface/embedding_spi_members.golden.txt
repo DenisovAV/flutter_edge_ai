@@ -73,6 +73,7 @@ abstract base class EmbeddingModel
   getter PreferredBackend? activeBackend
   getter int dimension abstract
   getter bool isClosed @nonVirtual
+  getter bool isClosing @nonVirtual @protected
   getter int? maxInputTokens
   getter Set<EmbeddingModality> modalities
   method void addCloseListener(void Function() listener) @nonVirtual

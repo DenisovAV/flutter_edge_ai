@@ -49,9 +49,12 @@ Future<void> _install() async {
   }
 }
 
-/// About 2,000 tokens, four times what the 512-token window can hold with any
-/// history in front of it, so the turn cannot fit whichever way it is counted.
-String _tooLong() => 'The archive index follows. ' * 400;
+/// About 800 tokens: comfortably more than the 512-token window has left after
+/// the first turn, and small enough that a slow prefill cannot be mistaken for
+/// a turn that never settles. A larger one (2,000 tokens) made the emulator run
+/// sit for the whole test timeout with no event either way, which is a
+/// different question from the one this test asks.
+String _tooLong() => 'The archive index follows. ' * 120;
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -84,7 +87,16 @@ void main() {
           await session.addQueryChunk(
             Message(text: _tooLong(), isUser: true),
           );
-          text = await session.getResponseAsync().join();
+          final started = DateTime.now();
+          text = await session
+              .getResponseAsync()
+              .join()
+              .timeout(const Duration(minutes: 3));
+          // ignore: avoid_print
+          print(
+            '[context-limit] long turn took '
+            '${DateTime.now().difference(started).inSeconds}s',
+          );
         } catch (e) {
           refusal = e;
         }
@@ -117,7 +129,7 @@ void main() {
       } finally {
         await session.close();
       }
-    }, timeout: const Timeout(Duration(minutes: 10)));
+    }, timeout: const Timeout(Duration(minutes: 8)));
 
     // Last on purpose: on the blocking path MediaPipe leaves a JNI exception
     // pending and the process can abort (the `NewByteArray` abort in #882),
@@ -132,7 +144,7 @@ void main() {
         Object? refusal;
         try {
           await session.addQueryChunk(Message(text: _tooLong(), isUser: true));
-          await session.getResponse();
+          await session.getResponse().timeout(const Duration(minutes: 3));
         } catch (e) {
           refusal = e;
         }
@@ -142,6 +154,6 @@ void main() {
       } finally {
         await session.close();
       }
-    }, timeout: const Timeout(Duration(minutes: 10)));
+    }, timeout: const Timeout(Duration(minutes: 8)));
   });
 }

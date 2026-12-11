@@ -1,3 +1,4 @@
+import 'catalog/speech_hugging_face_resolver.dart';
 import 'package:flutter_edge_ai/engine.dart';
 
 import 'catalog/speech_catalog.dart' show LiteRtSpeechModels;
@@ -5,7 +6,11 @@ import 'catalog/speech_catalog.dart' show LiteRtSpeechModels;
 /// Web stub for [LiteRtTtsBackend] — `flutter_edge_ai_speech` has no web TTS
 /// arm (native-only). Registers cleanly so `initialize` doesn't break on
 /// web, but building a model throws.
-class LiteRtTtsBackend implements TtsBackendProvider, ModelCatalogSource {
+class LiteRtTtsBackend
+    implements
+        TtsBackendProvider,
+        ModelCatalogSource,
+        HuggingFaceResolverSource {
   const LiteRtTtsBackend();
 
   @override
@@ -16,6 +21,11 @@ class LiteRtTtsBackend implements TtsBackendProvider, ModelCatalogSource {
   /// the backend is passed to `initialize`.
   @override
   ModelCatalog get modelCatalog => LiteRtSpeechModels.ttsCatalog;
+
+  /// Resolves a speech catalog repo for `installTts().fromHuggingFace`.
+  @override
+  HuggingFaceResolver get huggingFaceResolver =>
+      const LiteRtSpeechHuggingFaceResolver.tts();
 
   @override
   int get priority => 0;

@@ -1,3 +1,4 @@
+import 'catalog/speech_hugging_face_resolver.dart';
 import 'package:flutter_edge_ai/engine.dart';
 
 import 'catalog/speech_catalog.dart' show LiteRtSpeechModels;
@@ -10,7 +11,11 @@ import 'model/stt_model_profile.dart';
 ///
 /// Pure factory; core owns the singleton lifecycle via
 /// [SpeechRecognizer.addCloseListener]. Mirrors `LiteRtEmbeddingBackend`.
-class LiteRtSttBackend implements SttBackendProvider, ModelCatalogSource {
+class LiteRtSttBackend
+    implements
+        SttBackendProvider,
+        ModelCatalogSource,
+        HuggingFaceResolverSource {
   const LiteRtSttBackend();
 
   @override
@@ -21,6 +26,11 @@ class LiteRtSttBackend implements SttBackendProvider, ModelCatalogSource {
   /// the backend is passed to `initialize`.
   @override
   ModelCatalog get modelCatalog => LiteRtSpeechModels.sttCatalog;
+
+  /// Resolves a speech catalog repo for `installStt().fromHuggingFace`.
+  @override
+  HuggingFaceResolver get huggingFaceResolver =>
+      const LiteRtSpeechHuggingFaceResolver.stt();
 
   @override
   int get priority => 0;

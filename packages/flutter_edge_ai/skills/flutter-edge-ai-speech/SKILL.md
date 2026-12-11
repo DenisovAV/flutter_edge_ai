@@ -37,7 +37,7 @@ Speech runs on the same native libraries as the `.litertlm` engine. Its build se
 
 ## Speech-to-text
 
-An STT model is two files — the model and its tokenizer — usually from different repos. A catalog build (`LiteRtSpeechModels`, installed with `installStt().fromCatalog`) carries both, pinned to their Hugging Face commits; `install()` skips files already on disk. `FlutterEdgeAi.installStt()` installs your own files.
+An STT model is two files — the model and its tokenizer — usually from different repos. A catalog build (`LiteRtSpeechModels`, installed with `installStt().fromCatalog`) carries both, pinned to their Hugging Face commits; `install()` skips files already on disk. `FlutterEdgeAi.installStt()` installs your own files. `installStt().fromHuggingFace(repo)` / `installTts().fromHuggingFace(repo)` (core 2.9.0) take a catalog repo's id and install the variant `CatalogModel.variantFor` picks here, exactly as `fromCatalog` of it does; NPU builds and repos outside the catalog need `fromCatalog` or the files' URLs.
 
 ```dart
 await FlutterEdgeAi.installStt().fromCatalog(LiteRtSpeechModels.whisperTiny.f32)

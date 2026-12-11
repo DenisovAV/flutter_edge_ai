@@ -1,3 +1,6 @@
+## Unreleased
+- `installStt()`/`installTts().fromHuggingFace(repo)` install a catalog repo's variant; requires flutter_edge_ai 2.9.0.
+
 ## 0.7.3
 - Allows `litertlm_dart` 0.20.2 (`native-v0.20.2`).
 

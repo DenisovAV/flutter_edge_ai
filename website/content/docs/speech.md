@@ -96,6 +96,14 @@ await FlutterEdgeAi.installStt()
 `installTts().fromCatalog(LiteRtSpeechModels.matchaTts.bundle)` does the same
 for a voice. Every build, and where it has run: [Model Registry](/docs/registry).
 
+`installStt().fromHuggingFace(repo)` and `installTts().fromHuggingFace(repo)`
+(with `flutter_edge_ai` 2.9.0) take a catalog repo's id instead: they install
+the variant `CatalogModel.variantFor` picks for this platform, as
+`fromCatalog` of it does, and print which one. A build compiled for an NPU, or
+a repo outside the catalog, goes through `fromCatalog` or the files' own URLs
+(`modelFromNetwork(…).tokenizerFromNetwork(…).ofType(…)`,
+`fromNetwork(baseUrl).ofType(…)`).
+
 ### Output language (Whisper)
 
 Whisper's shipped checkpoints are multilingual, and the output language is one

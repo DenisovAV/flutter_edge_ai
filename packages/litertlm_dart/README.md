@@ -50,7 +50,7 @@ This release runs:
 
 | | |
 |---|---|
-| Native | LiteRT-LM 0.20.2, our build `native-v0.20.2` |
+| Native | LiteRT-LM 0.20.2, our build `native-v0.20.2-a` |
 | Web | `@litert-lm/core` 0.20.0 |
 
 `^0.20.1+1` or any later 0.20.x floor works; `dart pub add litertlm_dart`
@@ -872,7 +872,8 @@ Linux (x64 and arm64) and Windows, and on the web. What an app does itself:
 - **GPU caches after an upgrade:** the GPU program and weight caches are
   keyed by a label of the native build, so the first GPU load of a model
   after an upgrade to a build with other pins or GPU code (such as 0.20.0 →
-  0.20.1) rebuilds them once; later loads restore them.
+  0.20.1, or on Android 0.20.2 → 0.20.2+1) rebuilds them once; later loads
+  restore them.
   The cache files keep the old build's entries: after such an upgrade
   `<model>_<mtime>_<size>_mldrift_weight_cache.bin` and
   `…_mldrift_program_cache.bin` in `cacheDir` hold both (Gemma 4 E2B on

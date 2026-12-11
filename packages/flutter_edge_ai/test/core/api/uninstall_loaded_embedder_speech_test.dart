@@ -5498,7 +5498,6 @@ class _SwappingRepository extends SharedPreferencesModelRepository {
   }
 }
 
-/// A provider of every decision model, recording what it built.
 final class _FakeImageGeneratorProvider extends ImageGeneratorProvider {
   _FakeImageGeneratorProvider({this.claims = true});
 
@@ -5573,6 +5572,7 @@ final class _CatalogDecisionProvider extends _FakeDecisionProvider
   ]);
 }
 
+/// A provider of every decision model, recording what it built.
 final class _FakeDecisionProvider extends DecisionModelProvider
     implements MultiModelEngine {
   _FakeDecisionProvider({

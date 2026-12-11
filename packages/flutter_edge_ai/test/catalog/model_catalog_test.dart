@@ -208,7 +208,7 @@ void main() {
         ],
       ]) {
         expect(
-          () => RegisteredCatalog(providers),
+          () => checkCatalogKinds(providers),
           throwsA(
             isA<StateError>().having(
               (e) => e.message,

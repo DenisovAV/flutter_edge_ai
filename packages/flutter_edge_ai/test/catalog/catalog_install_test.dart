@@ -13,6 +13,7 @@ import 'package:flutter_edge_ai/src/api/install_expectations.dart'
         refuseTooLargeForWebCache,
         webCacheLimitBytes;
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
+import 'package:flutter_edge_ai/src/decision_model/decision_model_registry.dart';
 import 'package:flutter_edge_ai/src/registry/tts_registry.dart';
 import 'package:flutter_edge_ai/src/services/download_service.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -97,6 +98,45 @@ void main() {
         ),
       );
       expect(TtsRegistry.instance.registered, isNot(contains(provider)));
+    });
+
+    test('initialize checks a decision provider\'s catalog as every role\'s: '
+        'a variant naming another catalog, or a model id of two kinds, is '
+        'refused, registering nothing', () async {
+      await ServiceRegistry.initialize(downloadService: downloads);
+      final naming = _DecisionWithCatalog(
+        TestCatalog('mine', [
+          TestModel('tiny-decision', [TestDecision()]),
+        ]),
+      );
+      await expectLater(
+        FlutterEdgeAi.initialize(decisionModels: [naming]),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('names the catalog "$catalogName"'),
+          ),
+        ),
+      );
+      expect(DecisionModelRegistry.instance.registered, isEmpty);
+
+      final mixed = _DecisionWithCatalog(
+        TestCatalog(catalogName, [
+          TestModel('tiny-llm', [TestLlm('generic'), _DecisionIn('tiny-llm')]),
+        ]),
+      );
+      await expectLater(
+        FlutterEdgeAi.initialize(decisionModels: [mixed]),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('mixes variants of'),
+          ),
+        ),
+      );
+      expect(DecisionModelRegistry.instance.registered, isEmpty);
     });
 
     test('an app catalog that reuses a registered catalog\'s variant '
@@ -1365,4 +1405,50 @@ final class _DecliningTts implements TtsBackendProvider, ModelCatalogSource {
     TtsModelSpec spec,
     RuntimeConfig config,
   ) => throw UnimplementedError();
+}
+
+/// A decision model provider shipping [modelCatalog].
+final class _DecisionWithCatalog extends DecisionModelProvider
+    implements ModelCatalogSource {
+  _DecisionWithCatalog(this.modelCatalog);
+
+  @override
+  final ModelCatalog modelCatalog;
+
+  @override
+  String get name => 'DecisionWithCatalog';
+
+  @override
+  bool canHandle(DecisionModelSpec spec) => true;
+
+  @override
+  DecisionModelDescription describe(DecisionModelSpec spec) =>
+      throw UnimplementedError('never asked');
+
+  @override
+  Future<DecisionModel> createModel(
+    DecisionModelSpec spec,
+    InstallationFiles files,
+    RuntimeConfig config,
+  ) => throw UnimplementedError('never asked');
+}
+
+/// A decision variant of the model [modelId], in the fixtures' catalog.
+final class _DecisionIn extends DecisionVariant {
+  _DecisionIn(this.modelId);
+
+  @override
+  final String modelId;
+
+  @override
+  String get id => '$modelId/decision';
+
+  @override
+  String get catalogName => 'test_catalog';
+
+  @override
+  ModelArtifact get model => artifact('d.task');
+
+  @override
+  Set<PreferredBackend> get backendsHere => const {PreferredBackend.cpu};
 }

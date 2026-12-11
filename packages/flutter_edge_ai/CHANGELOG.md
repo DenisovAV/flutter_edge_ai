@@ -1,34 +1,39 @@
 ## 2.9.0
-- **Breaking for engines:** core owns `close` of every role; engines implement `closeModel`/`closeSession`.
+- **Breaking:** core owns `close` of every role; engines and fakes implement `closeModel`/`closeSession`; `isClosed` is true once the close has ended.
+- Upgrade the engine packages with core: their releases before 2.9.0 do not compile against it.
 - `BackendInitException` and the engine SPI `initializeWithBackendFallback` move here from flutter_edge_ai_litertlm.
 - `installModel(...).fromHuggingFace(repo, preferredBackend:)` passes a backend hint to the resolver.
 - `installStt().fromHuggingFace(repo)` and `installTts().fromHuggingFace(repo)` install a speech catalog repo's variant.
 - **Behaviour change:** `InferenceChat.supportImage`/`supportAudio` report the media the chat's session takes.
 - A refused message leaves `InferenceChat` unchanged (`validateMessage`).
-- Embedding backends decide if a file needs a tokenizer (`needsTokenizerFile`; such a spec is `isSelfContained`), and may run on the caller's isolate.
+- Embedding backends decide if a file needs a tokenizer (`needsTokenizerFile`, `isSelfContained`).
+- Embedding backends may run on the caller's isolate.
 - **Breaking for readers:** `EmbedderVariant.maxInputTokens` is `int?`; null means no token bound.
 - **Breaking:** Gemma 4 off `.litertlm`/`.bin` uses JSON tools; pass `fileType: litertlm` for native.
 - `InferenceChat` counts the user's text and every image, trims before a turn too, and reports its `contextWindow` (#821).
 - A chat turn refused or stopped right after a trim or restore no longer loses the replayed history.
 - **Breaking:** `addQueryChunk`'s `prefix` flag no longer pins a message; use `systemInstruction`.
-- Web uninstalls delete the model's Cache API entry or OPFS file, not only its record.
-- Web installs record where their bytes live; an uninstall deletes exactly that, whatever the mode.
+- Web installs record where their bytes live; an uninstall deletes those bytes, not only the record.
 - Web: bytes an install stores are locked until recorded; a start clean-up frees unrecorded cache entries.
 - Web streaming installs of a new source under an installed name download it, not reuse the old file.
 - **Breaking:** `uninstallModel` refuses another active role's file; use `uninstallEmbedder`/`Stt`/`Tts`.
 - An install record of a model type added by a later release is kept, and cleanup keeps its files.
 - `uninstallModel` leaves the active built-in model open when a file shares its carrier name.
 - Native: `uninstallModel(name)` uninstalls a built-in OS model installed by this release, active or not.
-- Installations by id: `installationId`, `listInstallations`, `activate*(id)`, uninstall by id, `install(activate:)`, `installModel().fromCatalog`.
-- **Behaviour change:** a catalog install without its catalog's provider is refused before any byte; natively it loads only on that provider.
-- Experimental decision and custom models (`installDecisionModel`, `openDecisionModel`, `installCustomModel`, `ModelLease`); **breaking for readers:** `ModelManagementType` gains `decision` and `custom`.
-- Experimental image generation (`installImageGenerator`); `ModelManagementType` gains `imageGen`.
+- Installations by id: `installationId`, `listInstallations`, `activate*(id)`, uninstall by id, `install(activate:)`.
+- `installModel().fromCatalog` installs an inference catalog variant.
+- **Behaviour change:** a catalog install needs its catalog's provider before any byte, and natively loads only on it.
+- Experimental decision models (`installDecisionModel`, `openDecisionModel`) and custom models (`installCustomModel`, `ModelLease`).
+- Experimental image generation (`installImageGenerator`).
+- **Breaking for readers:** `ModelManagementType` gains `decision`, `custom` and `imageGen`.
 - **Behaviour change:** while an `openModel` model is open, uninstalling or replacing its files is refused.
 - **Breaking for readers:** `CatalogVariant` gains `DecisionVariant` and `ImageGenVariant` (experimental).
 - **Breaking:** an over-long `choose` of an `InferenceModel` decider throws `DeciderInputTooLongException`, not `ArgumentError`.
+- **Breaking for `Decider` subclasses:** `choose` throws `StateError` for an answer outside the request's candidates.
 - Android: a model download that finished while the app was closed is not downloaded again (#873).
-- Activations no longer interleave with uninstalls; `dispose()` waits for one running; installs need `initialize()`.
-- Native installs go to a folder per model (outside Android/iOS backups), moving 2.8 files; an update replaces the active model, new first.
+- **Behaviour change:** installs need `initialize()`; activations wait for uninstalls; `dispose()` waits for one running.
+- Native installs go to a folder per model, outside Android/iOS backups; a 2.8 file moves in when reinstalled.
+- An update replaces the active model of its slot, new first.
 - An uninstall keeps a model installed again under the same names while it closed.
 - `installTts().fromCatalog` installs exactly the variant's files, not the type's manifest.
 - `hostNativeLibraryCandidates` tries local prebuilts before the hook's download cache, as the hooks do.

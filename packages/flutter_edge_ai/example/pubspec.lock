@@ -273,28 +273,28 @@ packages:
       path: ".."
       relative: true
     source: path
-    version: "2.8.0"
+    version: "2.9.0"
   flutter_edge_ai_agent:
     dependency: "direct main"
     description:
       path: "../../flutter_edge_ai_agent"
       relative: true
     source: path
-    version: "0.4.4"
+    version: "0.4.5"
   flutter_edge_ai_any:
     dependency: "direct main"
     description:
       path: "../../flutter_edge_ai_any"
       relative: true
     source: path
-    version: "0.2.0"
+    version: "0.2.1"
   flutter_edge_ai_builtin_ai:
     dependency: "direct main"
     description:
       path: "../../flutter_edge_ai_builtin_ai"
       relative: true
     source: path
-    version: "0.4.3"
+    version: "0.4.4"
   flutter_edge_ai_diagnostics:
     dependency: "direct dev"
     description:
@@ -315,21 +315,21 @@ packages:
       path: "../../flutter_edge_ai_litertlm"
       relative: true
     source: path
-    version: "1.23.1"
+    version: "1.24.0"
   flutter_edge_ai_mediapipe:
     dependency: "direct main"
     description:
       path: "../../flutter_edge_ai_mediapipe"
       relative: true
     source: path
-    version: "1.3.1"
+    version: "1.3.2"
   flutter_edge_ai_onnx:
     dependency: "direct main"
     description:
       path: "../../flutter_edge_ai_onnx"
       relative: true
     source: path
-    version: "0.10.1"
+    version: "0.10.2"
   flutter_edge_ai_qdrant:
     dependency: "direct main"
     description:
@@ -350,14 +350,14 @@ packages:
       path: "../../flutter_edge_ai_speech"
       relative: true
     source: path
-    version: "0.7.3"
+    version: "0.7.4"
   flutter_edge_ai_sqlite:
     dependency: "direct main"
     description:
       path: "../../flutter_edge_ai_sqlite"
       relative: true
     source: path
-    version: "2.3.0"
+    version: "2.3.1"
   flutter_gpu:
     dependency: transitive
     description: flutter

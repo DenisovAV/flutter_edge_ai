@@ -70,14 +70,15 @@ jobs:
             }
           }
 
+          // Buildscript classpaths only. Adding a project dependency repository
+          // from an init script trips the settings-level repository mode the
+          // Flutter Gradle plugin's included build sets: "Build was configured
+          // to prefer settings repositories over project repositories".
           allprojects {
             buildscript {
               repositories {
                 maven { url = mirror }
               }
-            }
-            repositories {
-              maven { url = mirror }
             }
           }
           INIT
@@ -125,6 +126,12 @@ jobs:
 
       - name: Run the integration test on an emulator
         uses: reactivecircus/android-emulator-runner@v2
+        # Retry a rate-limited artifact fetch with backoff instead of failing
+        # the run on the first 429.
+        env:
+          GRADLE_OPTS: >-
+            -Dorg.gradle.internal.repository.max.retries=8
+            -Dorg.gradle.internal.repository.initial.backoff=2000
         with:
           api-level: 34
           target: google_apis

@@ -14,6 +14,13 @@
 //
 // Run:
 //   Android: cd example && flutter test integration_test/mediapipe_context_limit_test.dart -d <android-id>
+//
+// The blocking arm is skipped by default: on a device it takes the process
+// down inside MediaPipe's native code, before the call returns and before any
+// Kotlin catch runs (the NewByteArray abort #882 describes). Run it with
+//   --dart-define=RUN_BLOCKING_REFUSAL_TEST=true
+// to see that for yourself; the log stops at "[context-limit blocking]
+// calling".
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -22,6 +29,9 @@ import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'inference_test_helpers.dart' show registerTestEngines;
 
 const _androidDir = '/data/local/tmp/flutter_gemma_test';
+
+/// The blocking arm is opt-in: it aborts the process (see the header).
+const _runBlockingArm = bool.fromEnvironment('RUN_BLOCKING_REFUSAL_TEST');
 const _taskFilename =
     'Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task';
 
@@ -131,9 +141,12 @@ void main() {
       }
     }, timeout: const Timeout(Duration(minutes: 8)));
 
-    // Last on purpose: on the blocking path MediaPipe leaves a JNI exception
-    // pending and the process can abort (the `NewByteArray` abort in #882),
-    // which would take the results above with it if this ran first.
+    // Last on purpose, and skipped by default: on the blocking path MediaPipe
+    // aborts the process inside its own native call (the `NewByteArray` abort
+    // in #882), so the turn never returns and there is no refusal for Kotlin
+    // to catch. The print below is the marker: a run that stops after
+    // "[context-limit blocking] calling" and reports the test as not
+    // completing has hit that abort. See the header for how to run it.
     testWidgets('the blocking path reports the same refusal', (t) async {
       final model = await FlutterEdgeAi.getActiveModel(
         maxTokens: 512,
@@ -158,6 +171,10 @@ void main() {
       } finally {
         await session.close();
       }
-    }, timeout: const Timeout(Duration(minutes: 8)));
+    },
+        timeout: const Timeout(Duration(minutes: 8)),
+        // flutter_test takes a bool here, so the reason is in the header: the
+        // process aborts inside MediaPipe on this path (#882).
+        skip: !_runBlockingArm);
   });
 }

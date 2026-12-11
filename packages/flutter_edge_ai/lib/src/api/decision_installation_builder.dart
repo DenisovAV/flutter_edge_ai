@@ -7,6 +7,8 @@ import 'package:flutter_edge_ai/src/api/install_expectations.dart';
 import 'package:flutter_edge_ai/src/api/installations.dart'
     show installationIdOfResult, withInstallationId;
 import 'package:flutter_edge_ai/src/api/v2_route.dart';
+import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
+    show catalogPinOf;
 import 'package:flutter_edge_ai/src/decision_model/active_decision_model.dart'
     show describeDecisionModel;
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
@@ -45,14 +47,23 @@ final class DecisionInstallationBuilder {
   /// Installs a model registry build: its pinned URL, the name its file is
   /// installed under and its size, which is checked before the model
   /// becomes active (not on the web). The installation is pinned to the
-  /// variant's catalog: only that catalog's provider runs it, and [install]
-  /// throws [StateError] before any byte when no registered provider of it
-  /// claims the model, [UnsupportedError] for a variant whose
-  /// `backendsHere` is empty. Pass its `runtimeDefaults` to
-  /// `getActiveDecisionModel(defaults:)`. Any later source setter clears it.
+  /// variant's catalog: only that catalog's provider runs it, whatever
+  /// other registered provider claims the model first. Before any byte,
+  /// [install] throws [StateError] when that provider is not registered or
+  /// declines the model, its `DeciderUnsupportedException` when it cannot
+  /// run the model here, [UnsupportedError] for a variant whose
+  /// `backendsHere` is empty, [ArgumentError] for one that breaks the
+  /// catalog's rules, and on the web [UnsupportedError] for a file over
+  /// 2 GiB unless the app uses `WebStorageMode.streaming`. Pass its
+  /// `runtimeDefaults` to `getActiveDecisionModel(defaults:)`, which reads
+  /// their `preferredBackend`. [foreground] is
+  /// `installModel().fromNetwork`'s (Android: a foreground service, which
+  /// needs `POST_NOTIFICATIONS` to show its notification). Any later source
+  /// setter clears it.
   ///
-  /// On the web the pin is not kept: the browser keeps no installation, so
-  /// any registered provider that claims the model runs it.
+  /// On the web the pin is not kept: the web keeps no installation
+  /// manifest, where the pin lives, so the highest-priority registered
+  /// provider that claims the model runs it.
   DecisionInstallationBuilder fromCatalog(
     DecisionVariant variant, {
     String? token,
@@ -187,16 +198,12 @@ final class DecisionInstallationBuilder {
       variantId: variant?.id,
       catalogName: variant?.catalogName,
     );
-    // Probe before any byte (design 12.1): a catalog install by its
-    // catalog's own provider (13.2).
+    // Before any byte: a catalog install's own provider decides first, as
+    // for every role, then the provider that will run it probes it.
+    if (variant != null) refuseWithoutCatalogProvider(spec, variant);
     await describeDecisionModel(
       spec,
-      pinned: variant == null
-          ? null
-          : (
-              installationId: variant.id,
-              pin: (name: variant.catalogName, variant: variant.id),
-            ),
+      pinned: variant == null ? null : catalogPinOf(variant),
     );
 
     final expected = {file.filename: _expected};

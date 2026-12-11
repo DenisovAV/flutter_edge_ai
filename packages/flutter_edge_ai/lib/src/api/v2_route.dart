@@ -4,7 +4,19 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter_edge_ai/src/catalog/model_catalog.dart'
-    show CatalogVariant, ModelCatalogSource;
+    show
+        CatalogVariant,
+        DecisionVariant,
+        EmbedderVariant,
+        InferenceVariant,
+        ModelCatalogSource,
+        SttVariant,
+        TtsVariant;
+import 'package:flutter_edge_ai/src/decision_model/decision_model_registry.dart';
+import 'package:flutter_edge_ai/src/registry/embedding_registry.dart';
+import 'package:flutter_edge_ai/src/registry/engine_registry.dart';
+import 'package:flutter_edge_ai/src/registry/stt_registry.dart';
+import 'package:flutter_edge_ai/src/registry/tts_registry.dart';
 import 'package:flutter_edge_ai/src/api/install_expectations.dart'
     show FileExpectation, activeModelsOf;
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
@@ -36,22 +48,40 @@ import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart'
 import 'package:flutter_edge_ai/src/model_management/v2/v2_storage.dart'
     show V2Storage;
 import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
-    show
-        PinnedInstallation,
-        claimingProviders,
-        providerThatLoaded,
-        providerUnderPin,
-        registeredProviders;
+    show PinnedInstallation, providerThatLoaded, providerUnderPin;
 
-/// Before any byte of a catalog install of [spec] (design 13.3, Q-probe):
-/// [StateError] when the provider of [variant]'s catalog is not registered,
-/// or is and does not claim [spec]; no other provider approves it.
+/// Before any byte of a catalog install of [spec]: [StateError] when the
+/// provider of [variant]'s catalog is not registered, or is and does not
+/// claim [spec]; no other provider approves it. One arm per kind of
+/// variant, each asking its own role's registry ([spec] is that role's).
 void refuseWithoutCatalogProvider(ModelSpec spec, CatalogVariant variant) {
+  final (List<Object> claiming, List<Object> registered) = switch (variant) {
+    InferenceVariant() => (
+      EngineRegistry.instance.claiming(spec as InferenceModelSpec),
+      EngineRegistry.instance.registered,
+    ),
+    EmbedderVariant() => (
+      EmbeddingRegistry.instance.claiming(spec as EmbeddingModelSpec),
+      EmbeddingRegistry.instance.registered,
+    ),
+    SttVariant() => (
+      SttRegistry.instance.claiming(spec as SttModelSpec),
+      SttRegistry.instance.registered,
+    ),
+    TtsVariant() => (
+      TtsRegistry.instance.claiming(spec as TtsModelSpec),
+      TtsRegistry.instance.registered,
+    ),
+    DecisionVariant() => (
+      DecisionModelRegistry.instance.claiming(spec as DecisionModelSpec),
+      DecisionModelRegistry.instance.registered,
+    ),
+  };
   bool ofCatalog(Object provider) =>
       provider is ModelCatalogSource &&
       provider.modelCatalog.name == variant.catalogName;
-  if (claimingProviders(spec).any(ofCatalog)) return;
-  final declines = registeredProviders(spec).any(ofCatalog);
+  if (claiming.any(ofCatalog)) return;
+  final declines = registered.any(ofCatalog);
   throw StateError(
     '${spec.name} installs only with ${variant.catalogName}\'s provider '
     '(${variant.id}), which '

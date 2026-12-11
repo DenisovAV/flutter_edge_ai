@@ -422,8 +422,9 @@ Future<void> checkInstalledFiles(
 /// is not a built-in model (`ModelFileType.builtIn`, which the operating
 /// system provides). [ArgumentError]: a built-in model that lists files
 /// (nothing would install them), or files that break the catalog's rules (a
-/// revision that is not a commit, a size that is not positive, a sha256 that
-/// is not 64 hex digits, an install name that is not a portable file name).
+/// name listed twice, case aside; a revision that is not a commit, a size
+/// that is not positive, a sha256 that is not 64 hex digits, an install name
+/// that is not a portable file name).
 void checkCatalogVariant(CatalogVariant variant) {
   if (variant.backendsHere.isEmpty) {
     throw UnsupportedError(
@@ -448,6 +449,18 @@ void checkCatalogVariant(CatalogVariant variant) {
       '${variant.files.length} file(s), which nothing would install '
       '(${variant.catalogName})',
     );
+  }
+  // One name per file: names that differ only by case are one file on macOS
+  // and Windows.
+  final names = <String>{};
+  for (final file in variant.files) {
+    if (!names.add(file.installFilename.toLowerCase())) {
+      throw ArgumentError(
+        '${variant.id} lists ${file.installFilename} twice (names that differ '
+        'only by case are one file on macOS and Windows) '
+        '(${variant.catalogName})',
+      );
+    }
   }
   for (final file in variant.files) {
     final problem = switch (file) {

@@ -2,7 +2,7 @@ import 'package:flutter_edge_ai/src/api/bundle_progress.dart';
 import 'package:flutter_edge_ai/src/embedding/embedder_loader.dart'
     show reservedNameNote;
 import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
-    show PinnedInstallation, selectProvider;
+    show PinnedInstallation, catalogPinOf, selectProvider;
 import 'package:flutter_edge_ai/src/api/installations.dart'
     show installationIdOfResult, withInstallationId;
 import 'package:flutter_edge_ai/src/api/install_expectations.dart';
@@ -816,10 +816,7 @@ class EmbeddingInstallationBuilder {
   /// The pin a catalog install writes, or null for any other: its checks
   /// before the download ask the backend that will run it.
   PinnedInstallation? _pinAboutToBeWritten() => switch (_catalogVariant) {
-    final v? => (
-      installationId: v.id,
-      pin: (name: v.catalogName, variant: v.id),
-    ),
+    final v? => catalogPinOf(v),
     null => null,
   };
 

@@ -8,6 +8,7 @@ import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai/src/api/install_expectations.dart'
     show
         FileExpectation,
+        checkCatalogVariant,
         checkInstalledFiles,
         refuseTooLargeForWebCache,
         webCacheLimitBytes;
@@ -898,6 +899,22 @@ void main() {
   });
 
   group('checkCatalogVariant', () {
+    test('refuses a variant listing one name twice, case aside, whatever its '
+        'kind', () {
+      expect(
+        () => checkCatalogVariant(
+          TestStt(modelInstallFilename: 'TINY_STT_TOKENIZER.json'),
+        ),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => e.message,
+            'message',
+            contains('twice'),
+          ),
+        ),
+      );
+    });
+
     for (final (what, file) in [
       ('a branch', artifact('a.litertlm', revision: 'main')),
       ('a short sha256', artifact('b.litertlm', sha: 'aa')),

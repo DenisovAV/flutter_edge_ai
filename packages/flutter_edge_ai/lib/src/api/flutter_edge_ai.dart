@@ -527,7 +527,7 @@ class FlutterEdgeAi {
   /// two packages offer is one model; the variants of the package registered
   /// first come first. Choose a variant with [CatalogModel.variantFor] and
   /// install it with [installModelFromCatalog] (an LLM) or `fromCatalog` on
-  /// [installEmbedder], [installStt] or [installTts].
+  /// [installEmbedder], [installStt], [installTts] or [installDecisionModel].
   ///
   /// Throws [StateError] before [initialize] and after [dispose], when two
   /// packages offer the same variant id, and when a registered catalog breaks

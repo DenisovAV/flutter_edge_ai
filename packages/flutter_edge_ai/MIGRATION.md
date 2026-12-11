@@ -139,11 +139,17 @@ final answer = await decider.choose(DeciderInput(EmbeddingInput.text(text)));
   `ModelValidationException`. `fromFile`, `fromBundled` and `fromAsset` take
   none: core never checks or deletes the app's own file. On the web the size
   is not checked, as for every role: the browser keeps the file.
-- **`CatalogVariant` gains `DecisionVariant`.** An exhaustive `switch` over
-  `CatalogVariant` needs an arm or a `default:`. `fromCatalog(variant)`
-  installs one, pinned to its catalog's provider; pass its
-  `runtimeDefaults` to `getActiveDecisionModel(defaults:)`. On the web the
-  pin is not kept: any registered provider that claims the model runs it.
+- **`CatalogVariant` gains `DecisionVariant`** (experimental). An
+  exhaustive `switch` over `CatalogVariant` needs an arm or a `default:`. A
+  catalog model's variants are of one kind: a catalog whose model id mixes
+  kinds is refused at `initialize`. `fromCatalog(variant)` installs one,
+  pinned to its catalog's provider; pass its `runtimeDefaults` to
+  `getActiveDecisionModel(defaults:)`, which reads their
+  `preferredBackend`. On the web the pin is not kept (the web keeps no
+  installation manifest): the highest-priority provider that claims the
+  model runs it.
+- **A catalog variant listing one file name twice**, names that differ
+  only by case included, is refused before any byte, for every role.
 - **Closing the model closes its deciders.** So do replacing it and
   uninstalling it (`uninstallDecisionModel`). A `choose` still running then
   fails with `DeciderCancelledException`; a later one throws `StateError`.

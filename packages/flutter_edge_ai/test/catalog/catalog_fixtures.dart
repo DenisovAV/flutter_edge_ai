@@ -413,3 +413,31 @@ final class CatalogTtsBackend
     RuntimeConfig config,
   ) => throw UnimplementedError('a fixture builds no model');
 }
+
+/// [CatalogEngine] for decision models.
+final class CatalogDecisionProvider extends DecisionModelProvider
+    implements ModelCatalogSource {
+  @override
+  ModelCatalog get modelCatalog => TestCatalog(catalogName, const []);
+
+  @override
+  String get name => 'CatalogDecisionProvider';
+
+  @override
+  bool canHandle(DecisionModelSpec spec) => true;
+
+  @override
+  DecisionModelDescription describe(DecisionModelSpec spec) =>
+      DecisionModelDescription(
+        questionTypes: {DeciderQuestionType.choice},
+        maxInputTokens: 256,
+        backends: {PreferredBackend.cpu},
+      );
+
+  @override
+  Future<DecisionModel> createModel(
+    DecisionModelSpec spec,
+    InstallationFiles files,
+    RuntimeConfig config,
+  ) => throw UnimplementedError('a fixture builds no model');
+}

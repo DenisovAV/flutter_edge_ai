@@ -422,6 +422,13 @@ What to change and know:
   at start; one from another source stays a 2.8 model, and 2.9 does not make
   its own installation of that name active over it: install the model again or
   uninstall it.
+  - 2.9 writes the same active-model keys 2.8 reads: a role whose active model
+    you changed under 2.9 has no active model under 2.8 (a built-in model
+    stays active). Back on 2.9 the 2.9 choice is active again.
+  - A decision or custom model installed with `fromFile` or `fromBundled` is
+    unknown to 2.8: its first `listInstalledModels()` deletes the record. Your
+    own file stays (on the web, the OPFS copy stays behind), and 2.9 no longer
+    lists the model: install it again.
 
 ### An install replaces the active model of its slot
 

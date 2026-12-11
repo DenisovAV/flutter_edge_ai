@@ -26,9 +26,9 @@ void main() {
     await FlutterEdgeAi.initialize();
     final manager = FlutterEdgeAiPlugin.instance.modelManager;
 
-    await FlutterEdgeAi.installModel(
-      modelType: ModelType.gemmaIt,
-    ).fromNetwork(Pre.inference).install();
+    await FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+        .fromNetwork(Pre.inference)
+        .install();
     await FlutterEdgeAi.installEmbedder()
         .modelFromNetwork(Pre.embeddingModel)
         .tokenizerFromNetwork(Pre.embeddingTokenizer)

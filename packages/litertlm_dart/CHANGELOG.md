@@ -1,5 +1,5 @@
 ## 0.20.2+1
-- Android Adreno GPU prefill up to ~5x faster (#991).
+- native-v0.20.2-a: Android Adreno GPU prefill up to ~5x faster; Android GPU caches rebuild once (#991).
 - MediaTek NPU: a prompt longer than one prefill chunk prints a WARNING (LiteRT-LM #4256).
 
 ## 0.20.2

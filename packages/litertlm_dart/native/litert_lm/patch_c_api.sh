@@ -1830,7 +1830,7 @@ fi
 # patches/ml_drift_adreno_wave_memory_937dc5f.patch, ml_drift archive, after
 # every other ml_drift patch). At our pin cl/default's AdrenoSupportsWaveMemory
 # returns false, so prefill FCs compile as ConvGeneric instead of
-# ConvWaveMemory: Gemma 4 E4B prefill of 2,392 tokens took 12.8 s vs 2.8 s with
+# ConvWaveMemory: Gemma 4 E4B prefill of 2,392 tokens took 14.5 s vs 2.8 s with
 # Google's prebuilt accelerator on an Adreno 840. Drop this section when the
 # ML Drift pin contains 937dc5fd.
 if [ "${LITERTLM_KERNEL_WG_PATCH:-0}" = 1 ]; then
@@ -1862,6 +1862,8 @@ else:
 PYEOF
 cp "$AW_SRC_DIR/patches/ml_drift_adreno_wave_memory_937dc5f.patch" \
   "$DIR/flutter_gemma_ml_drift_adreno_wave_memory_937dc5f.patch"
+else
+  echo "  SKIP: section 43 (Android only: LITERTLM_KERNEL_WG_PATCH=1; ml_drift archive untouched)"
 fi
 
 echo "Patch complete."

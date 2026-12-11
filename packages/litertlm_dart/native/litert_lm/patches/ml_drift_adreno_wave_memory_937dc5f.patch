@@ -6,7 +6,7 @@ https://github.com/google-ai-edge/ml-drift/commit/937dc5fd60f6941feb284e14d2a021
 Applied onto ML Drift 1b18771f after flutter_edge_ai's other ml_drift patches
 (upstream p1, backports e9229fa8, kernel_work_group_limit, verifier_table_limit).
 Unchanged from upstream except: ml_drift/common/kernels/tests/CMakeLists.txt
-is left out (its hunk does not apply at this pin, and Bazel does not use it).
+is left out, because the Bazel build does not read it.
 flutter_edge_ai #991: open-source ML Drift compiled Adreno prefill FCs as
 ConvGeneric; with this commit they take ConvWaveMemory as Google's prebuilt
 accelerator does.

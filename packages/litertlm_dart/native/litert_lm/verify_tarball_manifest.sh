@@ -790,6 +790,61 @@ if [[ $wg_fail -eq 1 ]]; then
 fi
 
 echo
+echo "==> Checking section 43 (Adreno wave memory) is in Android alone"
+# patch_c_api.sh section 43 (the ml-drift 937dc5fd backport) is built into
+# Android's libLiteRtLm and into nothing else. Its markers are strings of the
+# Adreno wave-memory lowering only that code emits. Every file of a
+# non-Android archive is read, as for section 34.
+aw_fail=0
+for d in "$align_tmp"/litertlm-*; do
+  [[ -d "$d" ]] || continue
+  if ! python3 - "$(dirname "$0")" "$d" "$(basename "$d")" <<'PYEOF_AW'
+import os
+import sys
+sys.path.insert(0, sys.argv[1])
+from check_embedding_exports import find_main_library
+root, label = sys.argv[2], sys.argv[3]
+markers = (b"qcom_sub_group_constant_load", b"QCOM_CLK_CONST_LOAD_SYNC")
+if label.startswith("litertlm-android_"):
+    libraries = find_main_library(root)
+    if len(libraries) != 1:
+        print(f"  [FAIL] {label} — expected one main library, found {libraries}")
+        sys.exit(1)
+    data = open(libraries[0], "rb").read()
+    missing = [m.decode() for m in markers if m not in data]
+    if missing:
+        print(f"  [FAIL] {label} — {os.path.relpath(libraries[0], root)} lacks "
+              f"section 43 ({', '.join(missing)})")
+        sys.exit(1)
+    print(f"  [ok]   {label} — section 43 compiled in")
+    sys.exit(0)
+carriers = []
+for folder, _, files in os.walk(root):
+    for name in files:
+        path = os.path.join(folder, name)
+        if os.path.islink(path):
+            continue
+        data = open(path, "rb").read()
+        if any(m in data for m in markers):
+            carriers.append(os.path.relpath(path, root))
+if carriers:
+    print(f"  [FAIL] {label} — section 43 is Android-only, but "
+          f"{', '.join(sorted(carriers))} carry it")
+    sys.exit(1)
+print(f"  [ok]   {label} — no section 43 (Android-only)")
+PYEOF_AW
+  then
+    aw_fail=1
+  fi
+done
+if [[ $aw_fail -eq 1 ]]; then
+  echo
+  echo "❌ SECTION 43 CHECK FAILED — Android must carry it and nothing else may."
+  echo "   build_android.sh sets LITERTLM_KERNEL_WG_PATCH=1; no other build does."
+  exit 1
+fi
+
+echo
 echo "==> Checking section 42 (CPU context switch moves the state) in every libLiteRtLm"
 # patch_c_api.sh section 42 adds no export, so a libLiteRtLm built without it
 # (a stale prebuilt/, an older build in the cache) would pass every export

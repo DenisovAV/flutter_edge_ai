@@ -26,7 +26,7 @@ dependencies:
 | Native | LiteRT-LM 0.20.2, the package's own build `native-v0.20.2-a` |
 | Web | `@litert-lm/core` 0.20.0 (see litertlm-dart-web) |
 
-The package version is the upstream LiteRT-LM version it is built from: `0.20.1`, then `0.20.1+1`; `0.20.2` on LiteRT-LM 0.20.2, then `0.20.2+1` (Android-only rebuild `native-v0.20.2-a`). Across the whole 0.20.x line the Dart API stays compatible.
+The package version is the upstream LiteRT-LM version it is built from: `0.20.1`, then `0.20.1+1`; `0.20.2` on LiteRT-LM 0.20.2, then `0.20.2+1` (`native-v0.20.2-a`; native: Android archive only). Across the whole 0.20.x line the Dart API stays compatible.
 
 The hook fetches the build for Android arm64, iOS (devices and the Apple-silicon simulator), macOS arm64, Linux x64/arm64 and Windows x64 (SHA256-verified). Nothing else has a build: an Intel Mac, an x86_64 simulator or emulator and Windows ARM64 build green and then fail at the first load with `LiteRtLmLibraryException`. The hook caches the build per release under `~/Library/Caches/litertlm_dart/native/` (macOS), `~/.cache/litertlm_dart/native/` (Linux) or `%LOCALAPPDATA%\litertlm_dart\native\` (Windows).
 

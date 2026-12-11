@@ -418,11 +418,14 @@ What to change and know:
   uninstall it.
   - 2.9 writes the same active-model keys 2.8 reads: a role whose active model
     you changed under 2.9 has no active model under 2.8 (a built-in model
-    stays active). Back on 2.9 the 2.9 choice is active again.
-  - A decision or custom model installed with `fromFile` or `fromBundled` is
-    unknown to 2.8: its first `listInstalledModels()` deletes the record. Your
-    own file stays (on the web, the OPFS copy stays behind), and 2.9 no longer
-    lists the model: install it again.
+    stays active). Back on 2.9 the 2.9 choice is active again, unless the app
+    made another model of that role active under 2.8.
+  - Decision, custom and image generation models are unknown to 2.8. Natively,
+    one installed with `fromFile` or `fromBundled` loses its record at 2.8's
+    first `listInstalledModels()`; your own file stays. On the web 2.8 drops
+    every install of these roles the same way, and the bytes stay behind (in
+    the Cache API until 2.9's start clean-up, in OPFS for good). 2.9 no longer
+    lists such a model: install it again.
 
 ### An install replaces the active model of its slot
 

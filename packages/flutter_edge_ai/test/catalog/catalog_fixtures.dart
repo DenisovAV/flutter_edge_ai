@@ -264,6 +264,46 @@ final class TestDecision extends DecisionVariant {
   final Set<PreferredBackend> backendsHere;
 }
 
+final class TestImageGen extends ImageGenVariant {
+  TestImageGen({
+    int size = 1024 * 1024 + 16,
+    this.backendsHere = const {PreferredBackend.cpu},
+    bool twice = false,
+  }) : files = [
+         if (twice) artifact('sd_tiny.gguf', size: size),
+         artifact('sd_tiny.gguf', size: size),
+         artifact(
+           'taesd/model.gguf',
+           size: size,
+           installFilename: 'taesd_tiny.gguf',
+         ),
+       ];
+
+  @override
+  final List<ModelArtifact> files;
+
+  @override
+  ModelFileRole? roleOf(ModelArtifact file) =>
+      file.installFilename == 'sd_tiny.gguf'
+      ? const ModelFileRole('checkpoint')
+      : null;
+
+  @override
+  ImageGenConfig get generationDefaults => const ImageGenConfig(steps: 1);
+
+  @override
+  String get id => 'tiny-image/q8';
+
+  @override
+  String get modelId => 'tiny-image';
+
+  @override
+  String get catalogName => 'test_catalog';
+
+  @override
+  final Set<PreferredBackend> backendsHere;
+}
+
 final class TestModel extends CatalogModel {
   TestModel(this.id, this.variants, {this.displayName = 'Tiny'});
 
@@ -437,6 +477,26 @@ final class CatalogDecisionProvider extends DecisionModelProvider
   @override
   Future<DecisionModel> createModel(
     DecisionModelSpec spec,
+    InstallationFiles files,
+    RuntimeConfig config,
+  ) => throw UnimplementedError('a fixture builds no model');
+}
+
+/// [CatalogEngine] for image generation.
+final class CatalogImageGeneratorProvider extends ImageGeneratorProvider
+    implements ModelCatalogSource {
+  @override
+  ModelCatalog get modelCatalog => TestCatalog(catalogName, const []);
+
+  @override
+  String get name => 'CatalogImageGeneratorProvider';
+
+  @override
+  bool canHandle(ImageGenModelSpec spec) => true;
+
+  @override
+  Future<ImageGenerator> createModel(
+    ImageGenModelSpec spec,
     InstallationFiles files,
     RuntimeConfig config,
   ) => throw UnimplementedError('a fixture builds no model');

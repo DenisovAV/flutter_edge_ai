@@ -339,6 +339,7 @@ class FlutterEdgeAi {
         ...sttBackends,
         ...ttsBackends,
         ...decisionModels,
+        ...imageGenerators,
       ];
       final registered = [
         ...EngineRegistry.instance.registered,
@@ -346,6 +347,7 @@ class FlutterEdgeAi {
         ...SttRegistry.instance.registered,
         ...TtsRegistry.instance.registered,
         ...DecisionModelRegistry.instance.registered,
+        ...ImageGeneratorRegistry.instance.registered,
       ];
       checkCatalogNames(offering, registered: registered);
       // A catalog model id carries one kind of variant.
@@ -535,7 +537,8 @@ class FlutterEdgeAi {
   /// two packages offer is one model; the variants of the package registered
   /// first come first. Choose a variant with [CatalogModel.variantFor] and
   /// install it with [installModelFromCatalog] (an LLM) or `fromCatalog` on
-  /// [installEmbedder], [installStt], [installTts] or [installDecisionModel].
+  /// [installEmbedder], [installStt], [installTts], [installDecisionModel] or
+  /// [installImageGenerator].
   ///
   /// Throws [StateError] before [initialize] and after [dispose], when two
   /// packages offer the same variant id, and when a registered catalog breaks
@@ -551,6 +554,7 @@ class FlutterEdgeAi {
       ...SttRegistry.instance.registered,
       ...TtsRegistry.instance.registered,
       ...DecisionModelRegistry.instance.registered,
+      ...ImageGeneratorRegistry.instance.registered,
     ];
     // Built once for the registered providers (in their order): a getter an
     // app reads from build() does not merge the catalogs again.

@@ -31,7 +31,7 @@ class ModelRuntimeDefaults {
   final int? maxTokens;
 
   /// Recommended backend for this device (for an LLM, its text decoder).
-  /// Read by: inference, embedding, stt, tts, decision.
+  /// Read by: inference, embedding, stt, tts, decision, imageGen.
   final PreferredBackend? preferredBackend;
 
   /// Declared vision capability (`capabilities.vision`). Read by: inference,

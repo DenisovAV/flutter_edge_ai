@@ -243,6 +243,7 @@ export 'src/catalog/model_catalog.dart'
         CatalogVariant,
         DecisionVariant,
         EmbedderVariant,
+        ImageGenVariant,
         InferenceVariant,
         ModelCatalog,
         ModelCatalogSource,

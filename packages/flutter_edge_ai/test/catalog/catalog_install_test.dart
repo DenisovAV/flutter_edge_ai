@@ -14,6 +14,7 @@ import 'package:flutter_edge_ai/src/api/install_expectations.dart'
         webCacheLimitBytes;
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/decision_model/decision_model_registry.dart';
+import 'package:flutter_edge_ai/src/image_gen/image_generator_registry.dart';
 import 'package:flutter_edge_ai/src/registry/tts_registry.dart';
 import 'package:flutter_edge_ai/src/services/download_service.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -137,6 +138,45 @@ void main() {
         ),
       );
       expect(DecisionModelRegistry.instance.registered, isEmpty);
+    });
+
+    test('initialize checks an image generator provider\'s catalog as every '
+        'role\'s: a variant naming another catalog, or a model id of two '
+        'kinds, is refused, registering nothing', () async {
+      await ServiceRegistry.initialize(downloadService: downloads);
+      final naming = _ImageGenWithCatalog(
+        TestCatalog('mine', [
+          TestModel('tiny-image', [TestImageGen()]),
+        ]),
+      );
+      await expectLater(
+        FlutterEdgeAi.initialize(imageGenerators: [naming]),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('names the catalog "$catalogName"'),
+          ),
+        ),
+      );
+      expect(ImageGeneratorRegistry.instance.registered, isEmpty);
+
+      final mixed = _ImageGenWithCatalog(
+        TestCatalog(catalogName, [
+          TestModel('tiny-llm', [TestLlm('generic'), _ImageGenIn('tiny-llm')]),
+        ]),
+      );
+      await expectLater(
+        FlutterEdgeAi.initialize(imageGenerators: [mixed]),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('mixes variants of'),
+          ),
+        ),
+      );
+      expect(ImageGeneratorRegistry.instance.registered, isEmpty);
     });
 
     test('an app catalog that reuses a registered catalog\'s variant '
@@ -1448,6 +1488,49 @@ final class _DecisionIn extends DecisionVariant {
 
   @override
   ModelArtifact get model => artifact('d.task');
+
+  @override
+  Set<PreferredBackend> get backendsHere => const {PreferredBackend.cpu};
+}
+
+/// An image generator provider shipping [modelCatalog].
+final class _ImageGenWithCatalog extends ImageGeneratorProvider
+    implements ModelCatalogSource {
+  _ImageGenWithCatalog(this.modelCatalog);
+
+  @override
+  final ModelCatalog modelCatalog;
+
+  @override
+  String get name => 'ImageGenWithCatalog';
+
+  @override
+  bool canHandle(ImageGenModelSpec spec) => true;
+
+  @override
+  Future<ImageGenerator> createModel(
+    ImageGenModelSpec spec,
+    InstallationFiles files,
+    RuntimeConfig config,
+  ) => throw UnimplementedError('never asked');
+}
+
+/// An image generation variant of the model [modelId], in the fixtures'
+/// catalog.
+final class _ImageGenIn extends ImageGenVariant {
+  _ImageGenIn(this.modelId);
+
+  @override
+  final String modelId;
+
+  @override
+  String get id => '$modelId/image';
+
+  @override
+  String get catalogName => 'test_catalog';
+
+  @override
+  List<ModelArtifact> get files => [artifact('i.gguf')];
 
   @override
   Set<PreferredBackend> get backendsHere => const {PreferredBackend.cpu};

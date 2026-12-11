@@ -3544,6 +3544,28 @@ void main() {
         );
       });
 
+      test('a variant listing a file twice is refused and leaves the builder '
+          'as it was', () async {
+        ImageGeneratorRegistry.instance.registerAll([
+          _FakeImageGeneratorProvider(),
+        ]);
+        final builder = FlutterEdgeAi.installImageGenerator().fromNetwork(
+          'https://example.com/image/own.gguf',
+        );
+        expect(
+          () => builder.fromCatalog(
+            fixtures.TestImageGen(size: _fixtureBytes.length, twice: true),
+          ),
+          throwsArgumentError,
+        );
+        final installed = await builder.install();
+        expect(
+          [for (final f in installed.spec.files) f.filename],
+          ['own.gguf'],
+        );
+        expect(installed.spec.variantId, isNull);
+      });
+
       test(
         'the same model from another source replaces the first, new first',
         () async {
@@ -3684,6 +3706,207 @@ void main() {
           );
         },
       );
+
+      group('fromCatalog', () {
+        fixtures.TestImageGen variant() =>
+            fixtures.TestImageGen(size: _fixtureBytes.length);
+
+        test('installs every file under its name, role and size, pinned to '
+            'its catalog\'s provider, which builds it', () async {
+          final other = _FakeImageGeneratorProvider(priority: 10);
+          final own = _CatalogImageGeneratorProvider([variant()]);
+          ImageGeneratorRegistry.instance.registerAll([other, own]);
+
+          final installation = await FlutterEdgeAi.installImageGenerator()
+              .fromCatalog(variant())
+              .install();
+
+          final spec = installation.spec;
+          expect(
+            [for (final f in spec.files) f.filename],
+            ['sd_tiny.gguf', 'taesd_tiny.gguf'],
+          );
+          expect([for (final f in spec.files) f.role], [checkpoint, null]);
+          expect(spec.variantId, 'tiny-image/q8');
+          final [listed] = await FlutterEdgeAi.listInstallations(
+            type: ModelManagementType.imageGen,
+          );
+          expect(listed.catalogVariant, 'tiny-image/q8');
+          await FlutterEdgeAi.getActiveImageGenerator(
+            defaults: variant().generationDefaults,
+          );
+          expect(own.built, hasLength(1));
+          expect(other.built, isEmpty);
+          expect(
+            FlutterEdgeAi.catalog.variantById('tiny-image/q8'),
+            isA<ImageGenVariant>(),
+          );
+        });
+
+        test('without its catalog\'s provider, or with a variant that does not '
+            'run here, nothing is downloaded', () async {
+          _FixtureDownloadService.downloaded.clear();
+          ImageGeneratorRegistry.instance.registerAll([
+            _FakeImageGeneratorProvider(),
+          ]);
+          await expectLater(
+            FlutterEdgeAi.installImageGenerator()
+                .fromCatalog(variant())
+                .install(),
+            throwsA(
+              isA<StateError>().having(
+                (e) => e.message,
+                'message',
+                contains(fixtures.catalogName),
+              ),
+            ),
+          );
+          ImageGeneratorRegistry.instance
+            ..reset()
+            ..registerAll([
+              _FakeImageGeneratorProvider(),
+              _CatalogImageGeneratorProvider([variant()], claims: false),
+            ]);
+          await expectLater(
+            FlutterEdgeAi.installImageGenerator()
+                .fromCatalog(variant())
+                .install(),
+            throwsA(
+              isA<StateError>().having(
+                (e) => e.message,
+                'message',
+                contains('is registered but declines this model'),
+              ),
+            ),
+          );
+          expect(
+            () => FlutterEdgeAi.installImageGenerator().fromCatalog(
+              fixtures.TestImageGen(
+                size: _fixtureBytes.length,
+                backendsHere: const {},
+              ),
+            ),
+            throwsUnsupportedError,
+          );
+          expect(_FixtureDownloadService.downloaded, isEmpty);
+        });
+
+        test('a catalog build is never mixed with other files, either way; '
+            'the builder stays as it was', () async {
+          final mixedAfter = FlutterEdgeAi.installImageGenerator().fromNetwork(
+            'https://example.com/image/own.gguf',
+          );
+          expect(
+            () => mixedAfter.fromCatalog(variant()),
+            throwsA(
+              isA<StateError>().having(
+                (e) => e.message,
+                'message',
+                contains('use a new builder'),
+              ),
+            ),
+          );
+          final mixedBefore = FlutterEdgeAi.installImageGenerator().fromCatalog(
+            variant(),
+          );
+          // The mixing is said first, before the other call's own checks.
+          expect(
+            () => mixedBefore.fromNetwork(
+              'https://example.com/image/own.gguf',
+              expectedSize: -1,
+            ),
+            throwsStateError,
+          );
+          expect(
+            () => mixedBefore.fromNetwork('https://example.com/image/own.gguf'),
+            throwsA(
+              isA<StateError>().having(
+                (e) => e.message,
+                'message',
+                contains('use a new builder'),
+              ),
+            ),
+          );
+          ImageGeneratorRegistry.instance.registerAll([
+            _CatalogImageGeneratorProvider([variant()]),
+          ]);
+          final installed = await mixedBefore.install();
+          expect(installed.spec.variantId, variant().id);
+        });
+
+        test('one file name twice, case aside, is refused', () {
+          expect(
+            () => FlutterEdgeAi.installImageGenerator()
+                .fromNetwork('https://example.com/a/Model.gguf')
+                .fromNetwork('https://example.com/b/model.gguf'),
+            throwsArgumentError,
+          );
+        });
+
+        test('a catalog install of the files an app installed closes the '
+            'generator another provider built from them', () async {
+          final other = _FakeImageGeneratorProvider(priority: 10);
+          final own = _CatalogImageGeneratorProvider([variant()]);
+          ImageGeneratorRegistry.instance.registerAll([other, own]);
+          final builder = FlutterEdgeAi.installImageGenerator();
+          for (final f in variant().files) {
+            builder.fromNetwork(
+              f.url,
+              filename: f.installFilename,
+              role: variant().roleOf(f),
+            );
+          }
+          await builder.install();
+          final before = await FlutterEdgeAi.getActiveImageGenerator();
+          expect(other.built, hasLength(1));
+
+          await FlutterEdgeAi.installImageGenerator()
+              .fromCatalog(variant())
+              .install();
+
+          expect(before.isClosed, isTrue);
+          await FlutterEdgeAi.getActiveImageGenerator();
+          expect(own.built, hasLength(1));
+        });
+
+        test('the active catalog model keeps its variant and catalog at the '
+            'next start', () async {
+          ImageGeneratorRegistry.instance.registerAll([
+            _CatalogImageGeneratorProvider([variant()]),
+          ]);
+          await FlutterEdgeAi.installImageGenerator()
+              .fromCatalog(variant())
+              .install();
+
+          _resetRegistries();
+          await ServiceRegistry.initialize(
+            downloadService: _FixtureDownloadService(_fixtureBytes),
+          );
+          ImageGeneratorRegistry.instance.registerAll([
+            _CatalogImageGeneratorProvider([variant()]),
+          ]);
+          shell.install();
+          await FlutterEdgeAiPlugin.instance.modelManager.ensureInitialized();
+
+          final restored = FlutterEdgeAi.activeImageGeneratorSpec!;
+          expect(restored.variantId, variant().id);
+          expect(restored.catalogName, fixtures.catalogName);
+        });
+
+        test('another size is refused', () async {
+          ImageGeneratorRegistry.instance.registerAll([
+            _CatalogImageGeneratorProvider([variant()]),
+          ]);
+          await expectLater(
+            FlutterEdgeAi.installImageGenerator()
+                .fromCatalog(
+                  fixtures.TestImageGen(size: _fixtureBytes.length + 1),
+                )
+                .install(),
+            throwsA(isA<ModelValidationException>()),
+          );
+        });
+      });
     });
   }
 
@@ -5498,8 +5721,28 @@ class _SwappingRepository extends SharedPreferencesModelRepository {
   }
 }
 
+/// [_FakeImageGeneratorProvider] that ships the fixtures' catalog.
+final class _CatalogImageGeneratorProvider extends _FakeImageGeneratorProvider
+    implements ModelCatalogSource {
+  _CatalogImageGeneratorProvider(this.variants, {super.claims});
+
+  final List<CatalogVariant> variants;
+
+  @override
+  String get name => 'CatalogImageGenerator';
+
+  @override
+  ModelCatalog get modelCatalog => fixtures.TestCatalog(fixtures.catalogName, [
+    fixtures.TestModel('tiny-image', variants),
+  ]);
+}
+
+/// A provider of every image generation model, recording what it built.
 final class _FakeImageGeneratorProvider extends ImageGeneratorProvider {
-  _FakeImageGeneratorProvider({this.claims = true});
+  _FakeImageGeneratorProvider({this.claims = true, this.priority = 0});
+
+  @override
+  final int priority;
 
   final bool claims;
   final built = <_FakeImageGenerator>[];

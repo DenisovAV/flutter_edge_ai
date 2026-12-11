@@ -115,6 +115,7 @@ String _kindOf(CatalogVariant variant) => switch (variant) {
   SttVariant() => 'speech-to-text',
   TtsVariant() => 'text-to-speech',
   DecisionVariant() => 'decision',
+  ImageGenVariant() => 'image generation',
 };
 
 /// Each variant of [model] is `<model id>/<slug>`, names [model] as its

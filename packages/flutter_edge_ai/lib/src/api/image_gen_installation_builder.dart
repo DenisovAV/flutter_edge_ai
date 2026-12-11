@@ -1,6 +1,10 @@
 import 'package:flutter_edge_ai/src/api/bundle_progress.dart';
+import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
+    show catalogPinOf;
 import 'package:flutter_edge_ai/src/model_management/image_gen_slot.dart'
     show requireImageGenSlot;
+import 'package:flutter_edge_ai/src/catalog/model_catalog.dart'
+    show ImageGenVariant;
 import 'package:flutter_edge_ai/src/api/install_expectations.dart';
 import 'package:flutter_edge_ai/src/api/installations.dart'
     show installationIdOfResult, withInstallationId;
@@ -38,6 +42,75 @@ final class ImageGenInstallationBuilder {
 
   final _files = <ImageGenModelFile>[];
   final _expected = <String, FileExpectation>{};
+
+  /// The catalog variant this builder installs ([fromCatalog]).
+  ImageGenVariant? _catalogVariant;
+
+  /// Installs a model registry build: every file of [variant], in its
+  /// order, each from its pinned URL under its install name with its role
+  /// and size, which is checked before the model becomes active (not on the
+  /// web). The installation is pinned to the variant's catalog: only that
+  /// catalog's provider runs it, whatever other registered provider claims
+  /// the model first.
+  ///
+  /// Throws here, leaving the builder as it was: [UnsupportedError] for a
+  /// variant whose `backendsHere` is empty or that lists no file,
+  /// [ArgumentError] for one that breaks the catalog's rules (a name listed
+  /// twice, case aside, included), and [StateError] when files were added
+  /// with another `from…` (a catalog build is installed whole, never mixed:
+  /// use a new builder). Another `from…` after it throws [StateError] too.
+  /// Before any byte, [install] throws [StateError] when the catalog's
+  /// provider is not registered or declines the model, the provider's
+  /// refusal when it cannot run it here, and on the web [UnsupportedError]
+  /// for a file over 2 GiB unless the app uses `WebStorageMode.streaming`.
+  ///
+  /// Pass its `generationDefaults` to `getActiveImageGenerator(defaults:)`
+  /// and its `runtimeDefaults.preferredBackend` as `preferredBackend:`.
+  /// [foreground] is `installModel().fromNetwork`'s (Android: a foreground
+  /// service, which needs `POST_NOTIFICATIONS` to show its notification).
+  ///
+  /// On the web the pin is not kept: the web keeps no installation
+  /// manifest, where the pin lives, so the highest-priority registered
+  /// provider that claims the model runs it.
+  ImageGenInstallationBuilder fromCatalog(
+    ImageGenVariant variant, {
+    String? token,
+    bool? foreground,
+  }) {
+    // Checked first: a refused value leaves the builder as it was.
+    checkCatalogVariant(variant);
+    if (_files.isNotEmpty && _catalogVariant == null) {
+      throw StateError(
+        'fromCatalog installs ${variant.id} whole; files were already added '
+        'with another from… call: use a new builder.',
+      );
+    }
+    final files = [
+      for (final f in variant.files)
+        (
+          ImageGenModelFile(
+            source: ModelSource.network(
+              f.url,
+              authToken: token,
+              foreground: foreground,
+            ),
+            filename: f.installFilename,
+            role: variant.roleOf(f),
+            expectedSize: FileExpectation.checked(size: f.sizeBytes).size,
+          ),
+          FileExpectation.checked(size: f.sizeBytes),
+        ),
+    ];
+    _files
+      ..clear()
+      ..addAll([for (final (file, _) in files) file]);
+    _expected
+      ..clear()
+      ..addAll({for (final (file, expected) in files) file.filename: expected});
+    _catalogVariant = variant;
+    return this;
+  }
+
   void Function(int percent)? _onProgress;
   CancelToken? _cancelToken;
 
@@ -133,6 +206,13 @@ final class ImageGenInstallationBuilder {
     required ModelFileRole? role,
     required int? expectedSize,
   }) {
+    // A catalog variant's files are not mixed with others.
+    if (_catalogVariant case final variant?) {
+      throw StateError(
+        'This builder installs ${variant.id} (fromCatalog), whole: use a new '
+        'builder for other files.',
+      );
+    }
     // Checked first: a refused value leaves the builder as it was.
     final expected = FileExpectation.checked(size: expectedSize);
     if (filename != null) {
@@ -144,7 +224,9 @@ final class ImageGenInstallationBuilder {
       role: role,
       expectedSize: expected.size,
     );
-    if (_expected.containsKey(file.filename)) {
+    // Names that differ only by case are one file on macOS and Windows.
+    final lower = file.filename.toLowerCase();
+    if (_expected.keys.any((k) => k.toLowerCase() == lower)) {
       throw ArgumentError.value(
         file.filename,
         'source',
@@ -189,12 +271,22 @@ final class ImageGenInstallationBuilder {
         'fromBundled or fromFile first.',
       );
     }
+    final variant = _catalogVariant;
+    if (variant != null) checkCatalogVariant(variant);
     final spec = ImageGenModelSpec(
       name: FileNameUtils.getBaseName(_files.first.filename),
       files: _files,
+      variantId: variant?.id,
+      catalogName: variant?.catalogName,
     );
-    // Probe before any byte (design 12.3).
-    await imageGeneratorProviderFor(spec);
+    // Before any byte: a catalog install's own provider decides first, as
+    // for every role, then the provider that will run it probes it (under
+    // the pin, so a preferred provider of another catalog is not asked).
+    if (variant != null) refuseWithoutCatalogProvider(spec, variant);
+    await imageGeneratorProviderFor(
+      spec,
+      pinned: variant == null ? null : catalogPinOf(variant),
+    );
 
     final expected = Map.of(_expected);
     refuseTooLargeForWebCache(expected);
@@ -217,6 +309,7 @@ final class ImageGenInstallationBuilder {
     CopyRelease? release;
     final v2Draft = await installThroughV2(
       spec,
+      catalog: variant,
       expected: expected,
       active: activeBefore,
       activates: activate,

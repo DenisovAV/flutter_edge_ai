@@ -1,4 +1,7 @@
 import 'package:flutter_edge_ai/src/catalog/model_artifact.dart';
+import 'package:flutter_edge_ai/src/image_gen/image_generation.dart'
+    show ImageGenConfig;
+import 'package:flutter_edge_ai/src/model_management/types/model_file_role.dart';
 import 'package:meta/meta.dart' show experimental, nonVirtual;
 import 'package:flutter_edge_ai/src/catalog/npu_target.dart';
 import 'package:flutter_edge_ai/src/domain/platform_types.dart';
@@ -93,8 +96,8 @@ abstract base class CatalogModel {
 ///
 /// Sealed: a `switch` over the kinds is exhaustive, so a new kind breaks an
 /// exhaustive `switch` over them. The kinds: [InferenceVariant],
-/// [EmbedderVariant], [SttVariant], [TtsVariant] and [DecisionVariant]. A
-/// catalog model's variants are of one kind.
+/// [EmbedderVariant], [SttVariant], [TtsVariant], [DecisionVariant] and
+/// [ImageGenVariant]. A catalog model's variants are of one kind.
 sealed class CatalogVariant {
   const CatalogVariant();
 
@@ -309,6 +312,34 @@ abstract base class DecisionVariant extends CatalogVariant {
   List<ModelArtifact> get files => [model];
 }
 
+/// A model `FlutterEdgeAi.installImageGenerator` installs: the files an
+/// image generator provider runs, each with the role it has in the model.
+@experimental
+abstract base class ImageGenVariant extends CatalogVariant {
+  /// For subclasses.
+  const ImageGenVariant();
+
+  /// Every file, in the order the provider gets them. The first decides the
+  /// model's slot: another install whose first file has its name replaces
+  /// it.
+  @override
+  List<ModelArtifact> get files;
+
+  /// What [file] is to the model, in the provider's terms; null (the
+  /// default) leaves it to the provider, which reads it from the file.
+  ModelFileRole? roleOf(ModelArtifact file) => null;
+
+  /// What a request leaves null: pass it as `defaults:` to
+  /// `FlutterEdgeAi.getActiveImageGenerator`. Empty by default (the engine's
+  /// own defaults).
+  ImageGenConfig get generationDefaults => const ImageGenConfig();
+
+  /// What to open the model with: pass its `preferredBackend` to
+  /// `FlutterEdgeAi.getActiveImageGenerator`, the only value read. Empty by
+  /// default.
+  ModelRuntimeDefaults get runtimeDefaults => const ModelRuntimeDefaults();
+}
+
 /// A list of models, as one package or `FlutterEdgeAi.catalog` offers them.
 abstract base class ModelCatalog {
   /// For subclasses.
@@ -341,12 +372,13 @@ abstract base class ModelCatalog {
 }
 
 /// A provider that ships a catalog of the models it runs. An engine,
-/// backend or decision model provider passed to `FlutterEdgeAi.initialize`
-/// that implements this adds its catalog to `FlutterEdgeAi.catalog`; its
-/// variants install with `installModelFromCatalog` or `fromCatalog` on
-/// `installEmbedder`, `installStt`, `installTts` or `installDecisionModel`.
-/// A package whose several providers ship one catalog returns the identical
-/// [ModelCatalog] instance from each.
+/// backend, decision model provider or image generator provider passed to
+/// `FlutterEdgeAi.initialize` that implements this adds its catalog to
+/// `FlutterEdgeAi.catalog`; its variants install with
+/// `installModelFromCatalog` or `fromCatalog` on `installEmbedder`,
+/// `installStt`, `installTts`, `installDecisionModel` or
+/// `installImageGenerator`. A package whose several providers ship one
+/// catalog returns the identical [ModelCatalog] instance from each.
 ///
 /// One getter, kept that way: a new capability is a new interface, so adding
 /// it never breaks an implementer.

@@ -3,7 +3,7 @@
   "date": "2026-12-11",
   "host": "macos_arm64",
   "device": "Mac mini (M5 Pro, Mac17,16)",
-  "commit": "24bbddd7b754daee9b5af9e10aa5163694e72f7c",
+  "commit": "7e844a7a9f68d1de9916ac1ae2202cd3e45ec75e",
   "packages": {
     "flutter_edge_ai": "2.9.0",
     "flutter_edge_ai_litertlm": "1.24.0",

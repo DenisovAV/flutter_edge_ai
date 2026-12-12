@@ -23,7 +23,8 @@ import 'package:test/test.dart';
 const _windowsArchiveSha256 =
     'fcfe630ee9b89bac26139a5f54141b8b9b825fc75f020317f83d1cd5cec00143';
 
-/// `tar -tzf litertlm-windows_x86_64.tar.gz` of native-v0.20.2, the archive
+/// `tar -tzf litertlm-windows_x86_64.tar.gz` of native-v0.20.2 (and
+/// native-v0.20.2-a, whose Windows archive is the same file), the archive
 /// of [_windowsArchiveSha256].
 const _windowsArchive = {
   'LiteRt.dll',

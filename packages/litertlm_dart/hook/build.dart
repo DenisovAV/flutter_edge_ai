@@ -168,13 +168,23 @@ final _litertlmBundle = _NativeBundle(
   releaseTagPrefix: 'native-v',
   archivePrefix: 'litertlm',
   mainLibName: 'LiteRtLm',
-  // One directory per release tag (`<cacheBase>/native-v0.20.2/<platform>`),
+  // One directory per release tag (`<cacheBase>/native-v0.20.2-a/<platform>`),
   // so two tags never share files. Up to litertlm_dart 0.19.1+4 the hook also
   // mirrored the macOS companions and their stager into the old flat
   // `flutter_gemma/native/macos_arm64` for the Podfile block apps pasted;
   // from native-v0.20.0 there is no macOS companion, and nothing is put
   // there.
   useFlatLayout: true,
+  // 0.20.2-a changes the Android archive and nothing else: patch_c_api.sh
+  // section 43, a backport of ml-drift 937dc5fd (Adreno wave memory,
+  // Apache-2.0). At our ML Drift pin Adreno never got "ucl_wave_memory", so
+  // prefill FCs compiled as ConvGeneric instead of ConvWaveMemory (Gemma 4
+  // E4B, 2,392-token prefill on an Adreno 840: 14.5 s vs 2.8 s). On Adreno
+  // 6xx-8xx with OpenCL compiler 37+ they now use the sub-group constant-load
+  // path. libLiteRtLm.so changes and its GPU cache label with it (caches
+  // rebuild once); the other four Android files and the six other archives
+  // are byte-identical to 0.20.2.
+  //
   // 0.20.2: LiteRT-LM v0.20.2 (5a1cfa11) on v0.20.1's pins (LiteRT
   // 28e1e805, ML Drift 1b18771f), with 0.20.1-b's patch set (section 42
   // included; 0.20.1-b was never published). Upstream patches ML Drift's
@@ -396,7 +406,7 @@ final _litertlmBundle = _NativeBundle(
     'litertlm-ios_sim_arm64.tar.gz':
         '57cdf9f0c145793f9d811f7efdeb225a952d5bcd73fa49e5482259c420f60c11',
     'litertlm-android_arm64.tar.gz':
-        'ee4ff012eaeaf329ffa03a446c71c499b7cbef44bcb442c0f8709e5255a7a209',
+        '2c6135d8c54244ef760d7d30e46d5176baf348343a2896a99af70d2f51bfbf83',
   },
   // Up to native-v0.19.1 also Google's prebuilt GemmaModelConstraintProvider
   // (every platform) and, on Apple, the Metal accelerator as

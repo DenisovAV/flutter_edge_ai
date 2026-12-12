@@ -58,7 +58,7 @@ class InferenceInstallationBuilder {
   bool? _hfForeground;
   PreferredBackend? _hfBackend;
 
-  /// Create builder with model identity. [_modelType] may be left out for
+  /// Create builder with model identity. `modelType` may be left out for
   /// [fromCatalog] and [fromHuggingFace], which take it from the model;
   /// [fileType] is `ModelFileType.task` when left out, or the catalog
   /// variant's.

@@ -59,8 +59,8 @@ import 'hf/hf_fetch_web.dart' if (dart.library.io) 'hf/hf_fetch_io.dart';
 /// explicit `OnnxHuggingFaceResolver(variant: …)` to
 /// `FlutterEdgeAi.initialize(huggingFaceResolvers: [...])` only to override.
 class OnnxHuggingFaceResolver implements HuggingFaceResolver {
-  /// [_variant] pins an exact EP subfolder (skips the backend heuristic).
-  /// [_revision] is the repo revision to pin (default `main`). [_fetch] is a
+  /// `variant` pins an exact EP subfolder (skips the backend heuristic).
+  /// `revision` is the repo revision to pin (default `main`). `fetch` is a
   /// test/app seam for the HTTP GET; null uses the platform default (`dart:io`
   /// [HttpClient] natively, the browser's `fetch` on web).
   const OnnxHuggingFaceResolver({

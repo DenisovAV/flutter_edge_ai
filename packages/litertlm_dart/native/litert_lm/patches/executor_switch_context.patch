@@ -250,8 +250,8 @@ index 5ecb12c6..eccfcd60 100644
 +    // Put the previous context back, as a switch to it would.
 +    target = std::move(displaced_state);
 +    llm_context_ = std::move(previous_context);
-+    OnContextSwitch();
 +    absl::Status undo_status = absl::OkStatus();
++    undo_status.Update(OnContextSwitch());
 +    // Section 33's RestoreContext() may have activated the incoming
 +    // context's LoRA; put the previous context's selection back too.
 +    undo_status.Update(UseLoRA(llm_context_->processed_context().lora_id()));

@@ -4,7 +4,7 @@
 # skill requires before a publish, refuses while any of
 # them is not verified on the litertlm_dart compatibility line the package
 # ships, that is, has no run under evidence/ since litertlm_dart's major.minor
-# (e.g. 0.20.x) or the package's minor version last moved. A release or a
+# (e.g. 0.20.x) last moved (a package's own minor move keeps it). A release or a
 # native rebuild on the same line keeps its evidence; which cells it really
 # changes, and so must run again, the release review decides (README.md,
 # "What pub.dev ships"; release-check's ON OTHER ENGINE / ON OTHER BYTES

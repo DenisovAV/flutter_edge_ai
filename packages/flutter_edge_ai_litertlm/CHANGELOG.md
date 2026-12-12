@@ -1,5 +1,6 @@
 ## 1.24.0
 - Core owns the close of models and sessions: implements `closeModel`/`closeSession`; needs core 2.9.0.
+- Needs `litertlm_dart` 0.20.2+1 (`native-v0.20.2-a`).
 - Embeddings: files named `mediapipe-…` (the MediaPipe connector's own) are not claimed.
 - `BackendInitException`/`BackendInitAttemptFailure` are core's (2.9.0), re-exported here; needs core 2.9.0.
 - A chat reports images and audio only where its engine loaded the encoder.

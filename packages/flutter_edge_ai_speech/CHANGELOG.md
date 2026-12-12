@@ -1,5 +1,6 @@
 ## 0.7.4
 - Core owns the close of recognizers and synthesizers: implements `closeModel`; needs core 2.9.0.
+- Needs `litertlm_dart` 0.20.2+1 (`native-v0.20.2-a`).
 - The Inflect Nano v2 catalog bundle adds its fixed-length GPU graphs (6 → 11 files).
 - `installStt()`/`installTts().fromHuggingFace(repo)` install a catalog repo's variant; requires flutter_edge_ai 2.9.0.
 

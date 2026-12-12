@@ -17,7 +17,7 @@ and `AnySyncAccount.open` throws `UnsupportedError`.
 ```yaml
 dependencies:
   flutter_edge_ai_rag: ^1.3.0
-  flutter_edge_ai_any: ^0.2.0
+  flutter_edge_ai_any: ^0.2.1
 ```
 
 There is no default network yet: see [Network](#network) before you plan on

@@ -1,0 +1,44 @@
+{
+  "schema_version": 2,
+  "date": "2026-12-11",
+  "host": "windows_x64",
+  "device": "Intel Lunar Lake, Core Ultra 7 258V (Arc 140V, NPU)",
+  "commit": "c13175ba1ae92d812f35c160e084b39e05c34052",
+  "packages": {
+    "flutter_edge_ai": "2.9.0",
+    "flutter_edge_ai_litertlm": "1.24.0",
+    "flutter_edge_ai_speech": "0.7.4",
+    "litertlm_dart": "0.20.2+1"
+  },
+  "native": "fcfe630ee9b89bac26139a5f54141b8b9b825fc75f020317f83d1cd5cec00143",
+  "log_sha256": "86e3af258df28dcc7f5f79d6b20f6e09de9cb1ab0b511442c06a78e53165bcb0",
+  "log_url": null,
+  "cells": {
+    "embeddinggemma-2-text-270m/generic": {
+      "cpu": [
+        "golden text vectors and ranking"
+      ]
+    },
+    "embeddinggemma-2-text-vision-440m/generic": {
+      "cpu": [
+        "image to image retrieval",
+        "text to image retrieval"
+      ]
+    },
+    "gemma-4-e2b-it/generic": {
+      "cpu": [
+        "audio",
+        "text",
+        "vision"
+      ],
+      "gpu": [
+        "text"
+      ]
+    },
+    "gemma-4-e2b-it/npu-lnl": {
+      "npu": [
+        "deterministic text"
+      ]
+    }
+  }
+}

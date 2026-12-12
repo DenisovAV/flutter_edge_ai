@@ -2718,6 +2718,44 @@ void main() {
         expect(active.isClosed, isFalse);
       });
 
+      test(
+        'an openDecisionModel model whose engine close fails releases its '
+        'lease: the close throws, and the installation can be uninstalled',
+        () async {
+          final provider = _FakeDecisionProvider();
+          DecisionModelRegistry.instance.registerAll([provider]);
+          final installation = await FlutterEdgeAi.installDecisionModel()
+              .fromNetwork(url)
+              .install(activate: false);
+          final opened = await FlutterEdgeAi.openDecisionModel(
+            installation.installationId,
+          );
+          provider.built.last.closeError = StateError('close failed');
+
+          await expectLater(
+            opened.close(),
+            throwsA(
+              isA<StateError>().having(
+                (e) => e.message,
+                'message',
+                'close failed',
+              ),
+            ),
+          );
+          expect(opened.isClosed, isTrue);
+
+          await FlutterEdgeAi.uninstallDecisionModel(
+            installation.installationId,
+          );
+          expect(
+            (await FlutterEdgeAi.listInstallations()).map(
+              (i) => i.installationId,
+            ),
+            isNot(contains(installation.installationId)),
+          );
+        },
+      );
+
       test('openDecisionModel needs a provider whose models can be open side '
           'by side; a refused open holds nothing', () async {
         final provider = _SingleModelDecisionProvider();
@@ -5901,11 +5939,17 @@ final class _FakeDecisionModel extends DecisionModel {
 
   var closeModelCalls = 0;
 
+  /// Thrown by [closeModel], when set.
+  Object? closeError;
+
   @override
   PreferredBackend get activeBackend => PreferredBackend.cpu;
 
   @override
-  Future<void> closeModel() async => closeModelCalls++;
+  Future<void> closeModel() async {
+    closeModelCalls++;
+    if (closeError case final e?) throw e;
+  }
 
   final sessions = <_SlowSession>[];
 

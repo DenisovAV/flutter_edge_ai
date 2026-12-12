@@ -1,4 +1,4 @@
-## Unreleased
+## 2.3.1
 - A local prebuilt override missing a library fails the build.
 
 ## 2.3.0

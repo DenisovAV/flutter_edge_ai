@@ -2,15 +2,14 @@
 # bundles today. The site (registry.md, models.json) counts a
 # run as verified only on this litertlm_dart compatibility
 # line (its major.minor; on the web, this exact adapter and
-# litertlm_dart)
-# and these minor versions. Written by
+# litertlm_dart). Written by
 # `dart run bin/registry.dart pin
 # <package>` in the release commit of that package; never by
 # hand. `dart run bin/registry.dart pub-check` compares it with
 # pub.dev. See README.md, "What pub.dev ships".
 packages:
-  flutter_edge_ai_litertlm: 1.23.1
-  flutter_edge_ai_speech: 0.7.3
+  flutter_edge_ai_litertlm: 1.24.0
+  flutter_edge_ai_speech: 0.7.4
 litertlm_dart: 0.20.2+1
 native_release: native-v0.20.2-a
 archives:

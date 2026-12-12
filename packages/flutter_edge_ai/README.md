@@ -80,8 +80,8 @@ ONNX is `x86_64` only. Details, GPU backends and per-feature limits:
 
 ```yaml
 dependencies:
-  flutter_edge_ai: ^2.8.0
-  flutter_edge_ai_litertlm: ^1.22.1   # or any other engine from the table
+  flutter_edge_ai: ^2.9.0
+  flutter_edge_ai_litertlm: ^1.24.0   # or any other engine from the table
 ```
 
 > **Upgrade every flutter_edge_ai package together.** Minimum versions with
@@ -95,7 +95,12 @@ dependencies:
 > `getActiveModel(multimodalOrder:)` and `activeVisionBackend` /
 > `activeAudioBackend` need `flutter_edge_ai_litertlm` 1.14.0, and Genkit tool
 > call ids need `genkit_flutter_edge_ai` 0.10.0; older versions compile against
-> 2.4.0 but ignore them.
+> 2.4.0 but ignore them. Core 2.9.0 owns the close of every role, so its
+> engines need the releases made with it: `flutter_edge_ai_litertlm` 1.24.0 ·
+> `flutter_edge_ai_mediapipe` 1.3.2 · `flutter_edge_ai_onnx` 0.10.2 ·
+> `flutter_edge_ai_builtin_ai` 0.4.4 · `flutter_edge_ai_llama` 0.2.1 ·
+> `flutter_edge_ai_speech` 0.7.4; an older one fails to compile against 2.9.0.
+> Run `flutter pub upgrade`, not only `flutter pub upgrade flutter_edge_ai`.
 
 Then complete the platform setup below.
 

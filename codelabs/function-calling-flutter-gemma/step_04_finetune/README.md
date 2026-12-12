@@ -9,10 +9,11 @@ tools.json    the four declarations, the same ones lib/tools.dart holds
 raw.jsonl     90 prompt -> tool-call rows to train and score on
 ```
 
-The commands below are checked against **litetune 0.9.1**: run end to end on
-2026-10-12 with 0.4.1, and every option and value they use is accepted by 0.9.1
-(checked against its argument parser at the v0.9.1 tag on 2026-11-19). It pins
-LiteRT-LM 0.19.1 for verification and the 0.18.0 builder for conversion. The project source
+The commands below are checked against **litetune 0.11.2**: run end to end on
+2026-10-12 with 0.4.1, and every option and value they use is accepted by
+0.11.2's command line (checked on 2026-12-11; since 0.11 `convert` names its
+format: `litetune convert litertlm`). It pins LiteRT-LM 0.20.0 for verification
+and the 0.18.0 builder for conversion. The project source
 is also available on [GitHub](https://github.com/DenisovAV/litetune).
 
 The measurements below were taken with litetune 0.4.1, whose verifier ran
@@ -99,9 +100,9 @@ litetune tune --model google/functiongemma-270m-it --data data/train.jsonl \
               --prompt-mode runtime_rendered --declarations tools.json
 
 # 3. Convert, sweeping recipes rather than trusting a default.
-litetune convert --model tuned/model --output-dir artifacts \
-                 --train-metrics tuned/metrics.json \
-                 --recipe dynamic_wi8_afp32 --recipe weight_only_wi8_afp32
+litetune convert litertlm --model tuned/model --output-dir artifacts \
+                          --train-metrics tuned/metrics.json \
+                          --recipe dynamic_wi8_afp32 --recipe weight_only_wi8_afp32
 
 # 4. Measure what the conversion cost, against the float twin.
 #    `convert` names the artifact; look the filename up rather than build it.

@@ -61,8 +61,8 @@ engines your app uses:
 
 ```
 dependencies:
-  flutter_edge_ai: ^2.8.0
-  flutter_edge_ai_litertlm: ^1.23.0   # .litertlm inference engine
+  flutter_edge_ai: ^2.9.0
+  flutter_edge_ai_litertlm: ^1.24.0   # .litertlm inference engine
 ```
 
 ```dart

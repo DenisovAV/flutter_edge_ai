@@ -828,9 +828,10 @@ void main() {
       expect(macGpu([_run(version: '1.16.0')]), 'verified');
     });
 
-    test('a run on another native build or minor version is stale', () {
+    test('a run on another native build is stale; on another minor version '
+        'of the package, on the same engine, verified', () {
       expect(macGpu([_run(native: 'e' * 64)]), 'stale');
-      expect(macGpu([_run(version: '1.15.0')]), 'stale');
+      expect(macGpu([_run(version: '1.15.0')]), 'verified');
       expect(
         macGpu([_run(native: 'e' * 64), _run(date: '2026-01-01')]),
         'verified',
@@ -977,10 +978,10 @@ void main() {
         }
       });
 
-      test("the package's minor version still decides too", () {
+      test("the package's own minor version does not decide", () {
         expect(
           status('0.1.0+1', _run(litertlmDart: '0.1.0', version: '1.15.0')),
-          'stale',
+          'verified',
         );
       });
 
@@ -1236,7 +1237,8 @@ void main() {
       );
     });
 
-    test('the minor version judged is the pinned pub.dev one', () {
+    test("a run's package version does not decide, the pinned or the "
+        "workspace's", () {
       String status({required String workspace, required String run}) {
         final problems = <Problem>[];
         final all = cells(
@@ -1252,10 +1254,10 @@ void main() {
         return all['tiny/generic']!['macos_arm64']!['gpu']!.status;
       }
 
-      // The workspace bumped to 1.17.0 ahead of its release: pub.dev's
-      // 1.16.1 still decides.
+      // The workspace bumped to 1.17.0 ahead of its release, pub.dev ships
+      // 1.16.1: a run on the same engine verifies with either.
       expect(status(workspace: '1.17.0', run: '1.16.0'), 'verified');
-      expect(status(workspace: '1.17.0', run: '1.17.0'), 'stale');
+      expect(status(workspace: '1.17.0', run: '1.17.0'), 'verified');
     });
 
     test('a repository with packages needs the pin', () {
@@ -1943,10 +1945,13 @@ flutter_edge_ai_litertlm:
         ]),
         ['gpu text: e'],
       );
-      // Not verified (another line, another adapter minor): unverified's
-      // business, not listed here.
+      // Not verified (another line): unverified's business, not listed here.
       expect(other([_run(native: 'e' * 64, litertlmDart: '0.2.0')]), isEmpty);
-      expect(other([run(native: 'e' * 64, version: '1.15.0')]), isEmpty);
+      // Another adapter minor on the same line verifies, so its other bytes
+      // are listed.
+      expect(other([run(native: 'e' * 64, version: '1.15.0')]), [
+        'gpu text: e',
+      ]);
       // A broken claim overrides the runs: the cell is not verified.
       expect(
         other(

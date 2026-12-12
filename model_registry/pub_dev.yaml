@@ -2,8 +2,7 @@
 # bundles today. The site (registry.md, models.json) counts a
 # run as verified only on this litertlm_dart compatibility
 # line (its major.minor; on the web, this exact adapter and
-# litertlm_dart)
-# and these minor versions. Written by
+# litertlm_dart). Written by
 # `dart run bin/registry.dart pin
 # <package>` in the release commit of that package; never by
 # hand. `dart run bin/registry.dart pub-check` compares it with

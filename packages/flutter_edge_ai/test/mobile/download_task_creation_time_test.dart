@@ -2,8 +2,9 @@
 // gave it, or [isUpdateOf] drops every update and the install never ends.
 //
 // background_downloader's Android Task is a kotlinx.serialization class whose
-// `creationTime` defaults to `System.currentTimeMillis()`, encoded with the
-// default `Json` (`encodeDefaults = false`). The generated serializer writes
+// `creationTime` defaults to `System.currentTimeMillis()`, encoded with a
+// `Json` that leaves `encodeDefaults` off (the default one in 9.5, `bdJson`
+// from 9.8). The generated serializer writes
 // the field only when it differs from its default evaluated AT ENCODE TIME
 // (`creationTime != System.currentTimeMillis()`), so a task encoded in the
 // millisecond of its creation time loses it. Decoded again natively (the

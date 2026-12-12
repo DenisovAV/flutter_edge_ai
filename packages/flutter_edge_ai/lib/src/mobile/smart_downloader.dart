@@ -169,6 +169,8 @@ bool isUpdateOf(TaskUpdate update, Task task) =>
 ///   * `retries: 0` because retries are handled here with HTTP-aware logic;
 ///     package-level retries would race that loop.
 ///   * `priority` — see [SmartDownloader.downloadPriority].
+///   * `creationTime` — one millisecond in the past, see
+///     [_androidSafeCreationTime].
 @visibleForTesting
 DownloadTask buildModelDownloadTask({
   required String taskId,
@@ -198,6 +200,24 @@ DownloadTask buildModelDownloadTask({
   priority: SmartDownloader.downloadPriority,
   retries: 0,
   updates: Updates.statusAndProgress,
+  creationTime: _androidSafeCreationTime(),
+);
+
+/// A creation time that survives background_downloader's Android side.
+///
+/// Its Kotlin `Task.creationTime` defaults to `System.currentTimeMillis()`,
+/// and the task is encoded with kotlinx.serialization's default `Json`
+/// (`encodeDefaults = false`), which writes the field only when it differs
+/// from that default evaluated at encode time. A task encoded in the
+/// millisecond of its creation time — `doEnqueue`'s WorkManager input data,
+/// often within a millisecond of the enqueue — loses the field: the worker
+/// decodes it as its own start time, and an update encoded in that same
+/// millisecond reaches Dart as epoch 0. Either way [isUpdateOf] drops the
+/// download's updates and a fresh download waits forever. Every encode
+/// happens after this call, so a time one millisecond earlier is never
+/// equal to the encoder's clock and the field is always written.
+DateTime _androidSafeCreationTime() => DateTime.fromMillisecondsSinceEpoch(
+  DateTime.now().millisecondsSinceEpoch - 1,
 );
 
 /// Turns a background_downloader progress value into a percentage, or null when

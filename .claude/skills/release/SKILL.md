@@ -811,6 +811,8 @@ probe use `test_driver/web_embeddings_driver.dart`, the others
 `test_driver/integration_test.dart`; `web_multimodal` needs
 `--dart-define=WEB_MODEL_URL=…`; all run on `-d web-server` with
 chromedriver on port 4444). The header also names the models to stage.
+`web_litertlm_runtime_probe` runs twice: as its header's default command (the
+runtime part), then alone with `--dart-define=PROBE_PART=parity`.
 A case that fails:
 
 1. Run it again on the previous `@litert-lm/core` (or the previous

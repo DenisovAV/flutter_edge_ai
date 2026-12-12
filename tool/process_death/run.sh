@@ -26,16 +26,20 @@
 #                 downloads finish while the app is dead, then verifies),
 #                 `running` (the downloads still run when verify starts,
 #                 which lets them finish after core's start), `dead` (the
-#                 host closes them). Default: Android finished,running; iOS
+#                 host ends them for good: held ones close, new requests of
+#                 their files answer 404 until verify releases them). Default: Android finished,running; iOS
 #                 running; macOS dead (desktop downloads die with the app)
 #   --model-base  the URL the app reaches the server at. Default
 #                 http://127.0.0.1:<port> (Android through `adb reverse`);
 #                 on iOS the Mac's LAN address
+#   --ios-bundle-id  the app iOS kills (default: the example's Debug id)
 #   --adhoc-sign  macOS only: sign the example ad hoc for the runs (backs up
 #                 macos/Runner.xcodeproj/project.pbxproj, restores it on exit
 #                 and checks the restore with cmp)
 #
 # Environment: FLUTTER (default: flutter on PATH), ADB (default: adb),
+# PD_FLUTTER_VERBOSE=1 (`flutter test -v`, to see what the tool sends the
+# device),
 # PD_READY_TIMEOUT / PD_VERIFY_TIMEOUT (seconds per phase, build included;
 # default 1800).
 #
@@ -51,7 +55,10 @@ TEST=integration_test/install_process_death_test.dart
 FLUTTER="${FLUTTER:-flutter}"
 ADB="${ADB:-adb}"
 ANDROID_PACKAGE=dev.flutterberlin.flutter_gemma_example
-MACOS_APP_BIN=flutter_edge_ai_example.app/Contents/MacOS/flutter_edge_ai_example
+# The exact binary `flutter test -d macos` runs: never another copy of it.
+MACOS_APP_PATH="$EXAMPLE/build/macos/Build/Products/Debug/flutter_edge_ai_example.app/Contents/MacOS/flutter_edge_ai_example"
+# The example's Debug bundle id (ios/Runner.xcodeproj).
+IOS_BUNDLE_ID=dev.flutterberlin.flutterGemmaExample5
 
 DEVICE=""
 POINTS="download,after_publish,before_manifest,during_takeover,takeover_before_forget,during_activation,during_removal"
@@ -75,6 +82,7 @@ while [[ $# -gt 0 ]]; do
     --port) PORT="$2"; shift 2 ;;
     --model-base) MODEL_BASE="$2"; shift 2 ;;
     --adhoc-sign) ADHOC_SIGN=1; shift ;;
+    --ios-bundle-id) IOS_BUNDLE_ID="$2"; shift 2 ;;
     -h|--help) sed -n '2,42p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -107,6 +115,12 @@ SERVER_PID=""
 FLUTTER_PID=""
 PBXPROJ="$EXAMPLE/macos/Runner.xcodeproj/project.pbxproj"
 PBXPROJ_BACKUP="$LOGS/project.pbxproj.orig"
+# A build may rewrite the Podfile locks: each is put back as it was at start,
+# whatever it held (a change of someone else's included).
+PODFILE_LOCKS=("$EXAMPLE/ios/Podfile.lock" "$EXAMPLE/macos/Podfile.lock")
+for lock in "${PODFILE_LOCKS[@]}"; do
+  [[ -f "$lock" ]] && cp "$lock" "$LOGS/$(basename "$(dirname "$lock")").Podfile.lock.orig"
+done
 
 cleanup() {
   [[ -n "$FLUTTER_PID" ]] && kill "$FLUTTER_PID" 2>/dev/null
@@ -122,9 +136,14 @@ cleanup() {
       echo "project.pbxproj NOT restored: compare with $PBXPROJ_BACKUP" >&2
     fi
   fi
-  # A build may rewrite the Podfile locks; they are not this run's change.
-  (cd "$EXAMPLE" && git restore ios/Podfile.lock macos/Podfile.lock \
-    2>/dev/null)
+  local lock backup
+  for lock in "${PODFILE_LOCKS[@]}"; do
+    backup="$LOGS/$(basename "$(dirname "$lock")").Podfile.lock.orig"
+    if [[ -f "$backup" ]] && ! cmp -s "$backup" "$lock"; then
+      cp "$backup" "$lock"
+      echo "$lock put back as it was at start"
+    fi
+  done
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
@@ -139,18 +158,22 @@ if [[ "$ADHOC_SIGN" == 1 ]]; then
     "$PBXPROJ"
 fi
 
-HOST=127.0.0.1
-if [[ "$PLATFORM" == ios ]]; then
-  HOST=0.0.0.0
-  [[ -n "$MODEL_BASE" ]] ||
+# The server listens only where the device reaches it: loopback for this
+# Mac and for Android (`adb reverse`), the address of MODEL_BASE otherwise.
+if [[ -z "$MODEL_BASE" ]]; then
+  if [[ "$PLATFORM" == ios ]]; then
     MODEL_BASE="http://$(ipconfig getifaddr en0 || ipconfig getifaddr en1):$PORT"
+  else
+    MODEL_BASE="http://127.0.0.1:$PORT"
+  fi
 fi
-[[ -n "$MODEL_BASE" ]] || MODEL_BASE="http://127.0.0.1:$PORT"
+HOST="$(python3 -I -c 'import sys, urllib.parse; print(urllib.parse.urlparse(sys.argv[1]).hostname)' "$MODEL_BASE")"
+[[ "$PLATFORM" == android ]] && HOST=127.0.0.1
 
 python3 -I "$REPO/tool/process_death/serve.py" --host "$HOST" --port "$PORT" \
   >"$LOGS/server.log" 2>&1 &
 SERVER_PID=$!
-server() { curl -sf "http://127.0.0.1:$PORT$1"; }
+server() { curl -sf "http://$HOST:$PORT$1"; }
 for _ in $(seq 1 50); do server /__stalled >/dev/null && break; sleep 0.2; done
 server /__stalled >/dev/null ||
   { echo "the server did not start: $LOGS/server.log" >&2; exit 1; }
@@ -168,11 +191,11 @@ kill_app() { # kill method
   case "$PLATFORM" in
     macos)
       local pids
-      pids="$(pgrep -f "$MACOS_APP_BIN")"
+      pids="$(pgrep -f "^$MACOS_APP_PATH")"
       [[ -n "$pids" ]] || { echo "   no app process to kill" >&2; return 1; }
       kill -9 $pids
       sleep 1
-      ! pgrep -f "$MACOS_APP_BIN" >/dev/null ||
+      ! pgrep -f "^$MACOS_APP_PATH" >/dev/null ||
         { echo "   the app is still running" >&2; return 1; }
       ;;
     android)
@@ -211,14 +234,21 @@ kill_app() { # kill method
       ;;
     ios)
       local pid
+      # The app's install location by its bundle id, then its process.
+      xcrun devicectl device info apps --device "$DEVICE" \
+        --bundle-id "$IOS_BUNDLE_ID" --json-output "$LOGS/apps.json" \
+        >/dev/null 2>&1
       xcrun devicectl device info processes --device "$DEVICE" \
         --json-output "$LOGS/processes.json" >/dev/null 2>&1
       pid="$(python3 -I -c '
 import json, sys
-for p in json.load(open(sys.argv[1]))["result"]["runningProcesses"]:
-    if "/Runner.app/" in p.get("executable", ""):
-        print(p["processIdentifier"]); break
-' "$LOGS/processes.json" 2>/dev/null)"
+apps = json.load(open(sys.argv[1]))["result"]["apps"]
+if apps:
+    url = apps[0]["url"].rstrip("/") + "/"
+    for p in json.load(open(sys.argv[2]))["result"]["runningProcesses"]:
+        if p.get("executable", "").startswith(url):
+            print(p["processIdentifier"]); break
+' "$LOGS/apps.json" "$LOGS/processes.json" 2>/dev/null)"
       [[ -n "$pid" ]] || { echo "   no app process to kill" >&2; return 1; }
       xcrun devicectl device process terminate --device "$DEVICE" \
         --pid "$pid" --kill >/dev/null
@@ -227,8 +257,29 @@ for p in json.load(open(sys.argv[1]))["result"]["runningProcesses"]:
 }
 
 flutter_test() { # log
-  (cd "$EXAMPLE" && exec "$FLUTTER" test "$TEST" -d "$DEVICE" --no-uninstall \
-    --dart-define=MODEL_BASE="$MODEL_BASE") >"$1" 2>&1
+  local verbose=()
+  [[ "${PD_FLUTTER_VERBOSE:-}" == 1 ]] && verbose=(-v)
+  (cd "$EXAMPLE" && exec "$FLUTTER" test ${verbose[@]+"${verbose[@]}"} "$TEST" -d "$DEVICE" \
+    --no-uninstall --dart-define=MODEL_BASE="$MODEL_BASE") >"$1" 2>&1
+}
+
+descendants() { # pid
+  local child
+  for child in $(pgrep -P "$1"); do
+    echo "$child"
+    descendants "$child"
+  done
+}
+
+# SIGKILL the flutter tool and everything it started, at once: no shutdown
+# hook of the tool runs. Before the app is killed: when the test device dies,
+# the tool's finalizer stops the app (on Android `am force-stop`, which
+# cancels the app's WorkManager work, the download replay of #873).
+kill_flutter_now() {
+  [[ -n "$FLUTTER_PID" ]] || return 0
+  kill -9 "$FLUTTER_PID" $(descendants "$FLUTTER_PID") 2>/dev/null
+  wait "$FLUTTER_PID" 2>/dev/null
+  FLUTTER_PID=""
 }
 
 stop_flutter() {
@@ -237,7 +288,7 @@ stop_flutter() {
   # install and run the app later, under the next round's control: SIGKILL
   # it, and the processes it started, after a grace period.
   local children
-  children="$(pgrep -P "$FLUTTER_PID")"
+  children="$(descendants "$FLUTTER_PID")"
   kill "$FLUTTER_PID" 2>/dev/null
   for _ in $(seq 1 20); do
     kill -0 "$FLUTTER_PID" 2>/dev/null || break
@@ -279,6 +330,7 @@ run_one() { # point kill variant round
   echo "   ready; killing the app ($kill)"
   local requested_at_kill
   requested_at_kill="$(server /__requested)"
+  kill_flutter_now
   kill_app "$kill"
   local killed=$?
   if ((killed != 0)); then
@@ -294,7 +346,10 @@ run_one() { # point kill variant round
 
   if [[ "$point" == download ]]; then
     case "$variant" in
-      dead) server /__reset >/dev/null ;;
+      # The transfers the kill left end for good: held ones close short,
+      # and every new request of a held name (the downloader's own restart,
+      # #873) answers 404, a final failure, until verify releases them.
+      dead) server /__refuse >/dev/null ;;
       finished)
         # The downloads the kill left may finish while the app is dead: the
         # downloader's own process work (WorkManager) asks again. Released,
@@ -315,7 +370,9 @@ run_one() { # point kill variant round
           done
           echo "   the downloader asked again after the kill: $after"
         else
-          echo "   the downloader did not ask again within 180 s of the kill"
+          echo "   FAIL: the downloader did not ask again within 180 s of" \
+            "the kill (nothing finished while the app was dead)"
+          return 1
         fi
         ;;
       running) ;; # held until verify releases it after core's start

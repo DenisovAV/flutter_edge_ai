@@ -20,6 +20,10 @@ Holding is on at start. Control endpoints (GET, JSON answers):
                                       ones are served whole until /__hold
   /__hold                             holding on again
   /__reset                            held responses close short; holding on
+  /__refuse                           held responses close short; every
+                                      request of a held name answers 404
+                                      (a final failure, never retried)
+                                      until /__hold or /__release
 
 Python standard library only. Usage: serve.py [--host H] [--port 18765]
 """
@@ -40,7 +44,8 @@ _served = {}  # name -> responses sent whole
 _requested = {}  # name -> requests received
 _holding = True
 _generation = 0  # raised by /__release and /__reset
-_closing = False  # set with a /__reset generation
+_closing = False  # set with a /__reset or /__refuse generation
+_refusing = False  # held names answer 404
 _control = {"phase": "", "point": "", "variant": ""}
 
 
@@ -84,7 +89,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
-        global _holding, _generation, _closing
+        global _holding, _generation, _closing, _refusing
         mode, name, query = self._parts()
         if mode == "__control":
             with _lock:
@@ -105,13 +110,14 @@ class Handler(BaseHTTPRequestHandler):
             with _lock:
                 self._json(dict(_requested))
             return
-        if mode in ("__release", "__reset", "__hold"):
+        if mode in ("__release", "__reset", "__hold", "__refuse"):
             with _lock:
                 if mode != "__hold":
                     _generation += 1
-                    _closing = mode == "__reset"
+                    _closing = mode in ("__reset", "__refuse")
                     _lock.notify_all()
                 _holding = mode != "__release"
+                _refusing = mode == "__refuse"
             self._json({mode[2:]: True})
             return
         if mode not in ("ok", "stall", "stall-tts"):
@@ -119,6 +125,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         with _lock:
             _requested[name] = _requested.get(name, 0) + 1
+            refused = _refusing and stalls(mode, name)
+        if refused:
+            self.send_error(404)
+            return
         body = body_of(name)
         self.send_response(200)
         self.send_header("Content-Type", "application/octet-stream")

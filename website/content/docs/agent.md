@@ -140,8 +140,10 @@ and needs no `MaterialUiCompatibilityBridge`. In an app built on
 `package:flutter/material.dart` the widgets work too, but take material_ui's
 default theme (light or dark by the platform brightness) and English Material
 strings rather than the app's; wrap them in material_ui's `Theme` to style them.
-A failed add in the manager views is a snack bar in a material_ui app and a
-dialog in a `package:flutter/material.dart` app.
+A failed add in the manager views is a snack bar only when the view sits inline
+under a material_ui `Scaffold`; otherwise (a `package:flutter/material.dart` app,
+a page without that `Scaffold`, or the `showAdaptive` sheet and side panel) it is
+a dialog.
 
 ## Asking about a photo
 

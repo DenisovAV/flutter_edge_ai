@@ -29,7 +29,7 @@ The agent's UI widgets (`AgentChatView`, `SkillManagerView`, `McpManagerView`,
 signature changes.
 
 - **Flutter 3.47 (Dart 3.13) or later.** An app on Flutter 3.44 stays on 0.4.x;
-  `^0.4.5` does not move to 0.5.0.
+  `^0.4.4` does not move to 0.5.0.
 - **No bridge.** A material_ui app no longer needs
   `MaterialUiCompatibilityBridge` for the agent's widgets; keep it only for
   other widgets that need it.
@@ -39,8 +39,10 @@ signature changes.
   wrap them, or `MaterialApp.builder`, in material_ui's `Theme`. Such an app
   compiles both libraries' code for the widgets used.
 - **Errors.** A failed add in `SkillManagerView` or `McpManagerView` is a snack
-  bar in a material_ui app (0.4.x: a dialog) and a dialog in a
-  `package:flutter/material.dart` app (0.4.x: a snack bar).
+  bar only when the view sits inline under a material_ui `Scaffold` (0.4.x: a
+  dialog). Everywhere else it is a dialog: in a `package:flutter/material.dart`
+  app (0.4.x: a snack bar when inline), on a page without a material_ui
+  `Scaffold`, and in the sheet or side panel `showAdaptive` opens (as in 0.4.x).
 - **Widget tests** that find the agent's widgets by type need material_ui's
   types: `find.byType(AlertDialog)` with `package:material_ui` imported matches
   them, the `flutter/material.dart` one no longer does.

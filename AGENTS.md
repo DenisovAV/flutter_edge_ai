@@ -162,7 +162,10 @@ Core has NO pigeon (dropped at the 1.0 cut; its value types are hand-written in 
   release whose web `flush()` awaits an in-flight write batch, requires `hooks ^2.2.0` →
   `record_use` → `meta ^1.19.0`, and every Flutter 3.44.x pins `meta` to 1.18.0 exactly.
   Under the old name, consumers on 3.44 resolve to flutter_gemma_rag_sqlite 1.3.2;
-  `flutter_edge_ai_sqlite` has no release below 3.47. These are CONSUMER floors.
+  `flutter_edge_ai_sqlite` has no release below 3.47. **`flutter_edge_ai_agent` 0.5.0 also
+  declares `>=3.47.0`** (Dart `>=3.13.0`): its widgets are built on `material_ui: ^1.11.0`,
+  whose releases from 1.4.0 need Flutter 3.47; apps on 3.44 stay on agent 0.4.4.
+  These are CONSUMER floors.
   The **workspace dev toolchain is Flutter 3.50.0** (`.fvmrc`; CI's jobs take
   `channel: stable`; the two website workflows pin 3.50.0 with jaspr 0.24.0-beta.1 —
   jaspr 0.24, in beta, is the first whose builder takes analyzer 13 — and the site's

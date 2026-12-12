@@ -123,6 +123,7 @@ dependencies:
   flutter_edge_ai: ^2.9.0
   flutter_edge_ai_agent: ^0.5.0
   flutter_edge_ai_litertlm: ^1.24.0
+  material_ui: ^1.11.0
 ```
 
 ```dart
@@ -608,7 +609,7 @@ it and in one built on `package:flutter/material.dart` alike; neither needs
 |---|---|---|
 | Theme | the app's | material_ui's default, light or dark by the platform brightness |
 | Material strings (tooltips, labels) | the app's | English, whatever the app's locale |
-| A failed add in `SkillManagerView` / `McpManagerView` | a snack bar | a dialog |
+| A failed add in `SkillManagerView` / `McpManagerView` | a snack bar when the view is inline under a material_ui `Scaffold`; a dialog on a page without one and in the `showAdaptive` sheet or side panel | a dialog |
 
 The `flutter/material.dart` library is a separate set of types: its `Theme`,
 localizations and `ScaffoldMessenger` do not reach these widgets. To style them

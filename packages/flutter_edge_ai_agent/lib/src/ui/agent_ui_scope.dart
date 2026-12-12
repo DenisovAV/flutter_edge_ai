@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart'
+    show SynchronousFuture, defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 
 /// Gives the agent's widgets what `package:material_ui` needs from above when
@@ -23,13 +25,17 @@ class AgentUiScope extends StatelessWidget {
 
   final Widget child;
 
-  static ThemeData? _light;
-  static ThemeData? _dark;
+  // ThemeData takes the platform when it is built; one per platform and
+  // brightness, so a cached theme never answers for another platform.
+  static final _themes = <(TargetPlatform, Brightness), ThemeData>{};
 
-  static ThemeData _themeFor(Brightness brightness) => switch (brightness) {
-    Brightness.light => _light ??= ThemeData(brightness: Brightness.light),
-    Brightness.dark => _dark ??= ThemeData(brightness: Brightness.dark),
-  };
+  static ThemeData _themeFor(Brightness brightness) {
+    final platform = defaultTargetPlatform;
+    return _themes[(platform, brightness)] ??= ThemeData(
+      brightness: brightness,
+      platform: platform,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -52,23 +58,53 @@ bool _hasMaterialLocalizations(BuildContext context) =>
 
 /// Adds the English material_ui localizations to the host's own (which the
 /// app's widgets inside the agent's, such as an empty state, still need).
+///
+/// The host's resources are handed over as already loaded, not loaded again: a
+/// [Localizations] loads every delegate it is given, and an app delegate that
+/// loads asynchronously would leave the agent's widgets blank until it has.
 Widget _withEnglishMaterialLocalizations(BuildContext context, Widget child) {
-  if (Localizations.maybeLocaleOf(context) == null) {
-    // No Localizations at all above (a host without WidgetsApp).
-    return Localizations(
-      locale: const Locale('en', 'US'),
-      delegates: const [
-        _EnglishMaterialLocalizationsDelegate(),
-        DefaultWidgetsLocalizations.delegate,
-      ],
-      child: child,
-    );
-  }
-  return Localizations.override(
-    context: context,
-    delegates: const [_EnglishMaterialLocalizationsDelegate()],
+  final locale = Localizations.maybeLocaleOf(context);
+  final host = context.findAncestorWidgetOfExactType<Localizations>();
+  return Localizations(
+    locale: locale ?? const Locale('en', 'US'),
+    delegates: [
+      const _EnglishMaterialLocalizationsDelegate(),
+      if (host == null)
+        // No Localizations at all above (a host without WidgetsApp).
+        DefaultWidgetsLocalizations.delegate
+      else
+        for (final delegate in host.delegates)
+          if (Localizations.of<Object>(context, delegate.type)
+              case final loaded?)
+            // Localizations requires a delegate typed for WidgetsLocalizations.
+            if (loaded is WidgetsLocalizations)
+              _LoadedDelegate<WidgetsLocalizations>(delegate.type, loaded)
+            else
+              _LoadedDelegate<Object>(delegate.type, loaded),
+    ],
     child: child,
   );
+}
+
+/// A resource the host's [Localizations] has already loaded.
+class _LoadedDelegate<T extends Object> extends LocalizationsDelegate<T> {
+  const _LoadedDelegate(this._type, this._resource);
+
+  final Type _type;
+  final T _resource;
+
+  @override
+  Type get type => _type;
+
+  @override
+  bool isSupported(Locale locale) => true;
+
+  @override
+  Future<T> load(Locale locale) => SynchronousFuture<T>(_resource);
+
+  @override
+  bool shouldReload(_LoadedDelegate<T> old) =>
+      !identical(old._resource, _resource);
 }
 
 /// material_ui's [DefaultMaterialLocalizations] for every locale: the agent's
@@ -88,26 +124,83 @@ class _EnglishMaterialLocalizationsDelegate
   bool shouldReload(_EnglishMaterialLocalizationsDelegate old) => false;
 }
 
-/// The context menu material_ui's [TextField] and [SelectableText] show by
-/// default, under [AgentUiScope].
+/// The context menu of the agent's [TextField]s and [SelectableText]s.
 ///
-/// Flutter builds it in the root [Overlay], capturing the themes from there
-/// rather than from the field, so in a `package:flutter/material.dart` app it
-/// would find no material_ui localizations.
+/// Where the field supports it (iOS 16 and later), the system's own edit menu,
+/// as material_ui's default builder does. Otherwise material_ui's adaptive
+/// toolbar under the field's themes and [AgentUiScope]: Flutter builds the
+/// menu in the root [Overlay], capturing the themes from there rather than
+/// from the field, so it would miss a material_ui [Theme] around the agent's
+/// widgets and, in a `package:flutter/material.dart` app, find no material_ui
+/// localizations. Every button gets its label from material_ui's
+/// [MaterialLocalizations]: on iOS and macOS the toolbar would otherwise read
+/// cupertino_ui's localizations, which such an app does not have either.
 Widget agentContextMenu(
   BuildContext context,
   EditableTextState editableTextState,
-) => AgentUiScope(
-  child: AdaptiveTextSelectionToolbar.editableText(
-    editableTextState: editableTextState,
-  ),
-);
+) {
+  if (SystemContextMenu.isSupportedByField(editableTextState)) {
+    return SystemContextMenu.editableText(editableTextState: editableTextState);
+  }
+  // The themes around the field (a material_ui Theme the app wraps the
+  // agent's widgets in, or the scope's), which the root Overlay does not have.
+  final fieldThemes = InheritedTheme.capture(
+    from: editableTextState.context,
+    to: null,
+  );
+  return fieldThemes.wrap(
+    AgentUiScope(
+      child: Builder(
+        builder: (context) {
+          final localizations = MaterialLocalizations.of(context);
+          return AdaptiveTextSelectionToolbar.buttonItems(
+            anchors: editableTextState.contextMenuAnchors,
+            buttonItems: [
+              for (final item in editableTextState.contextMenuButtonItems)
+                item.label != null
+                    ? item
+                    : item.copyWith(
+                        label: _buttonLabel(item.type, localizations),
+                      ),
+            ],
+          );
+        },
+      ),
+    ),
+  );
+}
+
+String _buttonLabel(
+  ContextMenuButtonType type,
+  MaterialLocalizations localizations,
+) => switch (type) {
+  ContextMenuButtonType.cut => localizations.cutButtonLabel,
+  ContextMenuButtonType.copy => localizations.copyButtonLabel,
+  ContextMenuButtonType.paste => localizations.pasteButtonLabel,
+  ContextMenuButtonType.selectAll => localizations.selectAllButtonLabel,
+  ContextMenuButtonType.delete => localizations.deleteButtonTooltip,
+  ContextMenuButtonType.lookUp => localizations.lookUpButtonLabel,
+  ContextMenuButtonType.searchWeb => localizations.searchWebButtonLabel,
+  ContextMenuButtonType.share => localizations.shareButtonLabel,
+  ContextMenuButtonType.liveTextInput => localizations.scanTextButtonLabel,
+  ContextMenuButtonType.custom => '',
+};
 
 /// The material_ui localizations at [context], or the English defaults when
 /// the host has none (route labels are read before the page is built).
 MaterialLocalizations _localizationsAt(BuildContext context) =>
     Localizations.of<MaterialLocalizations>(context, MaterialLocalizations) ??
     const DefaultMaterialLocalizations();
+
+/// The barrier colour material_ui's own `showDialog` and
+/// `showModalBottomSheet` use when no theme sets one (from material_ui 1.12):
+/// the scheme's scrim at 32% in Material 3, [Colors.black54] in Material 2.
+Color _defaultBarrierColor(BuildContext context) {
+  final theme = Theme.of(context);
+  return theme.useMaterial3
+      ? theme.colorScheme.scrim.withValues(alpha: 0.32)
+      : Colors.black54;
+}
 
 /// Pushes a material_ui dialog whose page is wrapped in [AgentUiScope].
 ///
@@ -127,7 +220,7 @@ Future<T?> pushAgentDialog<T>(
       barrierColor:
           DialogTheme.of(context).barrierColor ??
           Theme.of(context).dialogTheme.barrierColor ??
-          Colors.black54,
+          _defaultBarrierColor(context),
       barrierLabel: _localizationsAt(context).modalBarrierDismissLabel,
     ),
   );
@@ -157,7 +250,9 @@ Future<T?> pushAgentSheet<T>(
       barrierOnTapHint: localizations.scrimOnTapHint(
         localizations.bottomSheetLabel,
       ),
-      modalBarrierColor: Theme.of(context).bottomSheetTheme.modalBarrierColor,
+      modalBarrierColor:
+          Theme.of(context).bottomSheetTheme.modalBarrierColor ??
+          _defaultBarrierColor(context),
     ),
   );
 }

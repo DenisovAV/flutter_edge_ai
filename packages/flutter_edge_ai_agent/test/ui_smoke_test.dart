@@ -7,6 +7,9 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/gestures.dart'
+    show PointerDeviceKind, kSecondaryMouseButton;
 import 'package:flutter/material.dart' as legacy;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart'
     show FunctionCallResponse, InferenceChat, Message, ModelResponse;
@@ -78,6 +81,25 @@ class _GatedClient extends McpClient {
     await gate;
     throw McpException('offline');
   }
+}
+
+class _Slow {
+  const _Slow();
+}
+
+/// An app's own localizations that load asynchronously.
+class _SlowDelegate extends LocalizationsDelegate<_Slow> {
+  const _SlowDelegate();
+
+  @override
+  bool isSupported(Locale locale) => true;
+
+  @override
+  Future<_Slow> load(Locale locale) =>
+      Future.delayed(const Duration(milliseconds: 100), () => const _Slow());
+
+  @override
+  bool shouldReload(_SlowDelegate old) => false;
 }
 
 /// A 1x1 transparent PNG used to smoke-test [ImageResult] rendering.
@@ -246,6 +268,240 @@ void main() {
     });
   });
 
+  group('context menu on Apple platforms', () {
+    final apple = TargetPlatformVariant(const {
+      TargetPlatform.iOS,
+      TargetPlatform.macOS,
+    });
+    // material_ui's English labels, whatever the platform.
+    final englishLabel = find.descendant(
+      of: find.byType(AdaptiveTextSelectionToolbar),
+      matching: find.byWidgetPredicate(
+        (w) => w is Text && const {'Paste', 'Select all'}.contains(w.data),
+      ),
+    );
+
+    for (final host in [_Host.legacy, _Host.materialUi]) {
+      testWidgets('${host.label}: long press on the chat field', (
+        tester,
+      ) async {
+        final s = _session();
+        addTearDown(s.close);
+        await tester.pumpWidget(_app(host, AgentChatView(session: s)));
+        await tester.enterText(find.byType(TextField), 'hello world');
+        await tester.pump();
+        await tester.longPress(find.byType(TextField));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byType(AdaptiveTextSelectionToolbar), findsOneWidget);
+        expect(find.byType(ErrorWidget), findsNothing);
+        // On macOS a long press selects nothing the toolbar acts on.
+        if (defaultTargetPlatform == TargetPlatform.iOS) {
+          expect(englishLabel, findsWidgets);
+        }
+      }, variant: apple);
+
+      testWidgets('${host.label}: long press on a text result', (tester) async {
+        await tester.pumpWidget(
+          _app(host, const SkillResultView(result: TextResult('hello world'))),
+        );
+        await tester.longPress(find.text('hello world'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byType(AdaptiveTextSelectionToolbar), findsOneWidget);
+        expect(find.byType(ErrorWidget), findsNothing);
+      }, variant: apple);
+    }
+
+    testWidgets('right click on the chat field', (tester) async {
+      final s = _session();
+      addTearDown(s.close);
+      await tester.pumpWidget(_app(_Host.legacy, AgentChatView(session: s)));
+      await tester.enterText(find.byType(TextField), 'hello world');
+      await tester.pump();
+      await tester.tapAt(
+        tester.getCenter(find.byType(TextField)),
+        buttons: kSecondaryMouseButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(AdaptiveTextSelectionToolbar), findsOneWidget);
+      expect(find.byType(ErrorWidget), findsNothing);
+      // macOS shows no buttons for a selection made by a click.
+      if (defaultTargetPlatform != TargetPlatform.macOS) {
+        expect(englishLabel, findsWidgets);
+      }
+    }, variant: TargetPlatformVariant.desktop());
+
+    testWidgets('iOS with a system menu shows it', (tester) async {
+      final s = _session();
+      addTearDown(s.close);
+      // As the engine reports it on iOS 16 and later; MaterialApp's own
+      // MediaQuery takes the platform values from the one above it.
+      await tester.pumpWidget(
+        Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(supportsShowingSystemContextMenu: true),
+            child: _app(_Host.legacy, AgentChatView(session: s)),
+          ),
+        ),
+      );
+      await tester.enterText(find.byType(TextField), 'hello world');
+      await tester.pump();
+      await tester.longPress(find.byType(TextField));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(SystemContextMenu), findsOneWidget);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+  });
+
+  group('a failed add without a material_ui Scaffold shows a dialog', () {
+    SkillManagerView failing() => SkillManagerView(
+      registry: SkillRegistry(),
+      onImport: () async => throw StateError('no file'),
+    );
+
+    Future<void> failImport(WidgetTester tester) async {
+      await tester.tap(find.text('Import'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('I understand'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(find.textContaining('Could not add skill'), findsOneWidget);
+    }
+
+    testWidgets('a material_ui app with a flutter/material.dart Scaffold', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(home: legacy.Scaffold(body: failing())),
+      );
+      await failImport(tester);
+    });
+
+    testWidgets('a material_ui app with the view as its home', (tester) async {
+      await tester.pumpWidget(MaterialApp(home: failing()));
+      await failImport(tester);
+    });
+
+    testWidgets('a page without a Scaffold above one with it', (tester) async {
+      await tester.pumpWidget(
+        _app(_Host.materialUi, const SizedBox(key: _anchor)),
+      );
+      unawaited(
+        Navigator.of(_appContext(tester))
+            .push(PageRouteBuilder<void>(pageBuilder: (_, _, _) => failing())),
+      );
+      await tester.pumpAndSettle();
+      await failImport(tester);
+    });
+  });
+
+  group('barrier colour follows the theme', () {
+    for (final m3 in [true, false]) {
+      final expected = m3
+          ? ThemeData().colorScheme.scrim.withValues(alpha: 0.32)
+          : Colors.black54;
+      final kind = m3 ? 'Material 3' : 'Material 2';
+
+      testWidgets('$kind dialog', (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(useMaterial3: m3),
+            home: const Scaffold(body: SizedBox(key: _anchor)),
+          ),
+        );
+        unawaited(AddSkillDisclaimerDialog.show(_appContext(tester)));
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<ModalBarrier>(find.byType(ModalBarrier).last).color,
+          expected,
+        );
+      });
+
+      testWidgets('$kind bottom sheet', (tester) async {
+        _setWindowWidth(tester, 400);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(useMaterial3: m3),
+            home: const Scaffold(body: SizedBox(key: _anchor)),
+          ),
+        );
+        unawaited(
+          SkillManagerView.showAdaptive(
+            _appContext(tester),
+            registry: SkillRegistry(),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<ModalBarrier>(find.byType(ModalBarrier).last).color,
+          expected,
+        );
+      });
+    }
+  });
+
+  testWidgets('a flutter/material.dart app with an asynchronous delegate '
+      'shows a view on its first frame', (tester) async {
+    final show = ValueNotifier(false);
+    addTearDown(show.dispose);
+    await tester.pumpWidget(
+      legacy.MaterialApp(
+        localizationsDelegates: const [
+          _SlowDelegate(),
+          legacy.DefaultMaterialLocalizations.delegate,
+          DefaultWidgetsLocalizations.delegate,
+        ],
+        home: legacy.Scaffold(
+          body: ValueListenableBuilder<bool>(
+            valueListenable: show,
+            builder: (context, visible, _) => visible
+                ? SkillManagerView(registry: SkillRegistry())
+                : const SizedBox(),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 200)); // the app loads
+    show.value = true;
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining('No skills yet'), findsOneWidget);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('the app\'s localizations reach its widget inside the agent\'s', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      legacy.MaterialApp(
+        localizationsDelegates: const [
+          _SlowDelegate(),
+          legacy.DefaultMaterialLocalizations.delegate,
+          DefaultWidgetsLocalizations.delegate,
+        ],
+        home: legacy.Scaffold(
+          body: SkillResultView(
+            result: WidgetResult(
+              Builder(
+                builder: (context) => Text(
+                  'app strings: ${Localizations.of<_Slow>(context, _Slow) != null}',
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('app strings: true'), findsOneWidget);
+  });
+
   group('theme', () {
     testWidgets('a material_ui app\'s theme reaches the widgets', (
       tester,
@@ -279,6 +535,50 @@ void main() {
         );
       });
     }
+  });
+
+  testWidgets('a flutter/material.dart app gets the platform\'s theme', (
+    tester,
+  ) async {
+    final s = _session();
+    addTearDown(s.close);
+    await tester.pumpWidget(_app(_Host.legacy, AgentChatView(session: s)));
+    expect(
+      Theme.of(tester.element(find.byType(TextField))).platform,
+      defaultTargetPlatform,
+    );
+  }, variant: TargetPlatformVariant.all());
+
+  testWidgets('the selection toolbar takes the theme around the field', (
+    tester,
+  ) async {
+    final theme = ThemeData(
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: Colors.green,
+        brightness: Brightness.dark,
+      ),
+    );
+    final s = _session();
+    addTearDown(s.close);
+    await tester.pumpWidget(
+      _app(
+        _Host.legacy,
+        Theme(
+          data: theme,
+          child: AgentChatView(session: s),
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), 'hello world');
+    await tester.pump();
+    await tester.longPress(find.byType(TextField));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final toolbarTheme = Theme.of(
+      tester.element(find.byType(AdaptiveTextSelectionToolbar)),
+    );
+    expect(toolbarTheme.colorScheme.primary, theme.colorScheme.primary);
+    expect(toolbarTheme.brightness, Brightness.dark);
   });
 
   group('hosts without Material', () {
@@ -353,6 +653,30 @@ void main() {
         }
       });
     }
+
+    testWidgets('the chat field\'s toolbar in a bare WidgetsApp', (
+      tester,
+    ) async {
+      final s = _session();
+      addTearDown(s.close);
+      await tester.pumpWidget(
+        WidgetsApp(
+          color: const Color(0xFF000000),
+          pageRouteBuilder: <T>(settings, builder) => PageRouteBuilder<T>(
+            settings: settings,
+            pageBuilder: (context, _, _) => builder(context),
+          ),
+          home: AgentChatView(session: s),
+        ),
+      );
+      await tester.enterText(find.byType(TextField), 'hello world');
+      await tester.pump();
+      await tester.longPress(find.byType(TextField));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(AdaptiveTextSelectionToolbar), findsOneWidget);
+      expect(find.byType(ErrorWidget), findsNothing);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
     testWidgets('AgentChatView builds with no Localizations above', (
       tester,

@@ -1823,4 +1823,47 @@ else
   exit 1
 fi
 
+# ---------------------------------------------------------------------------
+# Section 43 (#991, Android only, with section 34): Adreno wave memory, a
+# backport of ml-drift 937dc5fd ("Adreno 6xx and higher optimized
+# implementation for ucl_wave_memory", Apache-2.0;
+# patches/ml_drift_adreno_wave_memory_937dc5f.patch, ml_drift archive, after
+# every other ml_drift patch). At our pin cl/default's AdrenoSupportsWaveMemory
+# returns false, so prefill FCs compile as ConvGeneric instead of
+# ConvWaveMemory: Gemma 4 E4B prefill of 2,392 tokens took 14.5 s vs 2.8 s with
+# Google's prebuilt accelerator on an Adreno 840. Drop this section when the
+# ML Drift pin contains 937dc5fd.
+if [ "${LITERTLM_KERNEL_WG_PATCH:-0}" = 1 ]; then
+AW_SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
+python3 << 'PYEOF' || exit 1
+import os, re
+ws = os.environ['WORKSPACE_FILE']
+c = open(ws).read()
+def fail(msg):
+    raise SystemExit("  ERROR: section 43: " + msg)
+m = re.search(r'^ML_DRIFT_COMMIT = "([0-9a-f]+)"', c, re.M)
+if not m or m.group(1) != '1b18771f44c0be3d972847b31a80f6dc3d6964b5':
+    fail("ML_DRIFT_COMMIT moved; re-create or drop patches/ml_drift_adreno_wave_memory_937dc5f.patch")
+entry = '"//:flutter_gemma_ml_drift_adreno_wave_memory_937dc5f.patch"'
+anchor = '    name = "ml_drift",\n'
+if c.count(anchor) != 1:
+    fail("the ml_drift http_archive is not in WORKSPACE")
+start = c.index(anchor); end = c.find('\n)', start)
+blk = c[start:end]
+if entry not in blk:
+    pm = re.search(r'    patches = \[(.*?)\],\n', blk, re.S)
+    if not pm or '"//:flutter_gemma_ml_drift_kernel_work_group_limit.patch"' not in pm.group(1):
+        fail("the ml_drift archive does not queue section 34's patch")
+    c = c[:start] + blk[:pm.end(1)] + ', ' + entry + blk[pm.end(1):] + c[end:]
+    open(ws, 'w').write(c)
+    print("  OK: section 43: ml_drift archive applies the ml-drift 937dc5fd backport last")
+else:
+    print("  SKIP: section 43: already queued")
+PYEOF
+cp "$AW_SRC_DIR/patches/ml_drift_adreno_wave_memory_937dc5f.patch" \
+  "$DIR/flutter_gemma_ml_drift_adreno_wave_memory_937dc5f.patch"
+else
+  echo "  SKIP: section 43 (Android only: LITERTLM_KERNEL_WG_PATCH=1; ml_drift archive untouched)"
+fi
+
 echo "Patch complete."

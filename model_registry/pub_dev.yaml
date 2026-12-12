@@ -11,10 +11,10 @@
 packages:
   flutter_edge_ai_litertlm: 1.24.0
   flutter_edge_ai_speech: 0.7.4
-litertlm_dart: 0.20.2
-native_release: native-v0.20.2
+litertlm_dart: 0.20.2+1
+native_release: native-v0.20.2-a
 archives:
-  android_arm64: ee4ff012eaeaf329ffa03a446c71c499b7cbef44bcb442c0f8709e5255a7a209
+  android_arm64: 2c6135d8c54244ef760d7d30e46d5176baf348343a2896a99af70d2f51bfbf83
   ios_arm64: 90a42ad65687e2dfae26865f371848ea5eb1c89675e2d78c598323dddccd1f6b
   linux_arm64: 3a3315fbe9e549fadc644642fec46271ac33ec7a3c96c9f3e316de948ddd7201
   linux_x64: 6ed62f668096b59f8cf11c7dccf207f2d7b98d88368e09bcc219ec282df87e27

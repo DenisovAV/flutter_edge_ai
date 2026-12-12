@@ -57,14 +57,12 @@ final class DecisionModelFile extends ModelFile {
 /// (`DecisionModel.createDecider`). One file today.
 final class DecisionModelSpec extends ModelSpec {
   DecisionModelSpec({
-    required String name,
+    required this._name,
     required List<DecisionModelFile> files,
     this.variantId,
     this.catalogName,
-    ModelReplacePolicy replacePolicy = ModelReplacePolicy.keep,
-  }) : _name = name,
-       _files = List.unmodifiable(files),
-       _replacePolicy = replacePolicy {
+    this._replacePolicy = ModelReplacePolicy.keep,
+  }) : _files = List.unmodifiable(files) {
     // One file today (design 12.1): the identity, the active model and its
     // load read one.
     if (_files.length != 1) {

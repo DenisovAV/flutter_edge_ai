@@ -62,14 +62,12 @@ final class ImageGenModelSpec extends ModelSpec {
   /// [files]: at least one, with distinct file names, in the order the
   /// provider gets them.
   ImageGenModelSpec({
-    required String name,
+    required this._name,
     required List<ImageGenModelFile> files,
     this.variantId,
     this.catalogName,
-    ModelReplacePolicy replacePolicy = ModelReplacePolicy.keep,
-  }) : _name = name,
-       _files = List.unmodifiable(files),
-       _replacePolicy = replacePolicy {
+    this._replacePolicy = ModelReplacePolicy.keep,
+  }) : _files = List.unmodifiable(files) {
     if (_files.isEmpty) {
       throw ArgumentError.value(files, 'files', 'names no file');
     }

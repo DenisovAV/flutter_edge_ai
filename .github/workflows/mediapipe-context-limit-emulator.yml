@@ -53,37 +53,6 @@ jobs:
         working-directory: packages/flutter_edge_ai/example
         run: flutter pub get
 
-      # Maven Central answered this runner with 429 Too Many Requests on two
-      # runs in a row, in the Flutter Gradle plugin's own classpath resolution,
-      # before any project code was compiled. Resolve through Google's mirror of
-      # Maven Central first and leave the normal repositories as the fallback.
-      # Init script only: no repository declaration in the repository changes.
-      - name: Prefer a Maven Central mirror
-        run: |
-          mkdir -p "$HOME/.gradle"
-          cat > "$HOME/.gradle/init.gradle" <<'INIT'
-          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
-
-          beforeSettings { settings ->
-            settings.pluginManagement.repositories {
-              maven { url = mirror }
-            }
-          }
-
-          // Buildscript classpaths only. Adding a project dependency repository
-          // from an init script trips the settings-level repository mode the
-          // Flutter Gradle plugin's included build sets: "Build was configured
-          // to prefer settings repositories over project repositories".
-          allprojects {
-            buildscript {
-              repositories {
-                maven { url = mirror }
-              }
-            }
-          }
-          INIT
-          cat "$HOME/.gradle/init.gradle"
-
       - name: Cache Gradle dependencies
         uses: actions/cache@v4
         with:

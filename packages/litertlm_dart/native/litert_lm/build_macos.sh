@@ -190,20 +190,22 @@ echo "=== Verification ==="
 # libLiteRtLm target here is this script's (or section 1's), not upstream's,
 # so it gets the flag through --linkopt and this check proves it took.
 check_header_room() {
-  # -headerpad_max_install_names pads the header so that every path in an
-  # LC_ID_DYLIB / LC_LOAD_DYLIB / LC_LOAD_WEAK_DYLIB / LC_REEXPORT_DYLIB /
-  # LC_RPATH command can grow to MAXPATHLEN (1024). A trial install_name_tool
-  # with a short name passes on the natural slack ld64 often leaves, so the
-  # free space after the load commands is measured against that rule instead,
-  # less one command's allowance: this script adds an LC_RPATH after the link
-  # (install_name_tool -add_rpath), which takes its room from that padding.
+  # -headerpad_max_install_names reserves MAXPATHLEN (1024) bytes per dylib
+  # path command (LC_ID_DYLIB, LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB,
+  # LC_REEXPORT_DYLIB) and nothing for LC_RPATH (measured on the shipped
+  # dylibs). An LC_RPATH this script adds after the link
+  # (install_name_tool -add_rpath) takes its room from that padding, so the
+  # rpath commands' sizes are allowed for. A trial install_name_tool with a
+  # short name passes on the natural slack ld64 often leaves (the iOS device
+  # __text sits on a 16 KiB boundary), so the free space is measured instead.
   local lib="$1" sizeofcmds text_offset slack required
   sizeofcmds="$(otool -h "$lib" | awk 'NR == 4 { print $7 }')"
   text_offset="$(otool -l "$lib" | awk '/sectname __text/ { f = 1 } f && $1 == "offset" { print $2; exit }')"
   required="$(otool -l "$lib" | awk '
     $1 == "cmd" { cmd = $2 }
-    $1 == "cmdsize" && (cmd == "LC_ID_DYLIB" || cmd == "LC_LOAD_DYLIB" || cmd == "LC_LOAD_WEAK_DYLIB" || cmd == "LC_REEXPORT_DYLIB" || cmd == "LC_RPATH") { n++; sz += $2 }
-    END { print (n - 1) * 1024 - sz }')"
+    $1 == "cmdsize" && (cmd == "LC_ID_DYLIB" || cmd == "LC_LOAD_DYLIB" || cmd == "LC_LOAD_WEAK_DYLIB" || cmd == "LC_REEXPORT_DYLIB") { n++ }
+    $1 == "cmdsize" && cmd == "LC_RPATH" { rp += $2 }
+    END { print n * 1024 - rp }')"
   slack=$((text_offset - sizeofcmds - 32))
   if [ -z "$sizeofcmds" ] || [ -z "$text_offset" ] || [ "$slack" -lt "$required" ]; then
     echo "ERROR: $lib leaves $slack bytes after its load commands; -headerpad_max_install_names would leave at least $required (did the flag reach the link?)" >&2

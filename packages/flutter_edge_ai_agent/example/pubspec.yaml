@@ -1,0 +1,26 @@
+name: flutter_edge_ai_agent_example
+description: "An on-device agent: Gemma 4 E2B picks and runs the bundled skills in AgentChatView."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.13.0 <4.0.0'
+  flutter: '>=3.47.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.11.0
+  flutter_edge_ai: ^2.9.0
+  # The inference engine: .litertlm models, here Gemma 4 E2B from the catalog.
+  flutter_edge_ai_litertlm: ^1.24.0
+  flutter_edge_ai_agent:
+    path: ../
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

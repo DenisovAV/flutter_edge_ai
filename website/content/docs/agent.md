@@ -523,9 +523,14 @@ need declarations in the app:
   This is unconditional: an app that never uses the `schedule_notification`
   intent still fails to build without it. Kotlin DSL below; in Groovy the lines
   are `coreLibraryDesugaringEnabled true` and
-  `coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'`.
+  `coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'`. From
+  `flutter_edge_ai_agent` 0.5.0 (`flutter_local_notifications` 23) the app also
+  compiles against Android 37 (`compileSdk = 37`; Flutter's default is 36).
   ```
-  android { compileOptions { isCoreLibraryDesugaringEnabled = true } }
+  android {
+      compileSdk = 37
+      compileOptions { isCoreLibraryDesugaringEnabled = true }
+  }
   dependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4") }
   ```
 - **Android, AGP 9** — `flutter_inappwebview_android` 1.1.3, the latest stable

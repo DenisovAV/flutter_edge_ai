@@ -30,6 +30,10 @@ signature changes.
 
 - **Flutter 3.47 (Dart 3.13) or later.** An app on Flutter 3.44 stays on 0.4.x;
   `^0.4.4` does not move to 0.5.0.
+- **Android: `compileSdk = 37`.** The agent moves to
+  `flutter_local_notifications` 23, which, with its `androidx.core` 1.19.0,
+  refuses an app compiled against Android 36, Flutter's default. Set
+  `compileSdk = 37` in `android/app/build.gradle(.kts)`.
 - **No bridge.** A material_ui app no longer needs
   `MaterialUiCompatibilityBridge` for the agent's widgets; keep it only for
   other widgets that need it.

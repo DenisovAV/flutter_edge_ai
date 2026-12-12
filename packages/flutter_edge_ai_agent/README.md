@@ -579,9 +579,14 @@ need declarations in the app:
   - `notifications:` together with a `schedule_notification` entry in
     `handlers:` throws `ArgumentError`.
 - **Android** — `flutter_local_notifications` requires core-library desugaring in
-  `android/app/build.gradle(.kts)`, whether or not the app uses the intent:
+  `android/app/build.gradle(.kts)`, whether or not the app uses the intent, and
+  since its 23.0.0 (agent 0.5.0) compiling against Android 37: it and its
+  `androidx.core` 1.19.0 refuse an app on Flutter's default `compileSdk` (36):
   ```kotlin
-  android { compileOptions { isCoreLibraryDesugaringEnabled = true } }
+  android {
+      compileSdk = 37
+      compileOptions { isCoreLibraryDesugaringEnabled = true }
+  }
   dependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4") }
   ```
 - **Android, AGP 9** — `flutter_inappwebview_android` 1.1.3, the latest stable

@@ -35,7 +35,7 @@ import sys
 # The pins of the build. patch_c_api.sh fails when the tree it patches differs.
 ML_DRIFT_COMMIT = "e818dd26a1a5e41b22f5cb40b38b48950f3e0628"
 LITERT_REF = "a5d835ce429311af17cb3fff831b8506841bc2da"
-LITERTLM_REF = "20a7fbbfe72eba50c5e35d22b997f871c1543a06"
+LITERTLM_REF = "9fb36391ef7d97c3d0f37ad02523d8be591cbf2e"
 
 # Our patches that change generated code or converted weights.
 CODEGEN_PATCHES = [

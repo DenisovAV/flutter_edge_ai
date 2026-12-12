@@ -37,7 +37,18 @@ AndroidGpuFamily androidGpuFamilyFrom(bool Function(String path) exists) {
 /// keeping its own history (the `multiconv` probe, 3/3, on native-v0.19.0-a's
 /// patch set): macOS arm64 (M5 Pro), Linux x86_64, Linux arm64 and Windows
 /// x86_64 (phase 1, "Probes"; Linux x86_64 and Windows again on the T4 VM and
-/// intel-ptl, L1 paid runs). Not run: Android CPU on a phone, iOS.
+/// intel-ptl, L1 paid runs). The probe did not run on a phone CPU or iOS.
+/// patch_c_api.sh section 42 (first built as the unpublished
+/// native-v0.20.1-b, first shipped in native-v0.20.2) changes the switch
+/// itself: the live state is handed over, not copied. On native-v0.20.1-b
+/// (the same section 42) the open-sessions suite (multiconv 3/3) ran on
+/// macOS arm64, Windows x86_64 and Linux arm64, and its memory probe on
+/// Linux x86_64, Windows x86_64 and Linux arm64. On native-v0.20.2 both ran
+/// on Linux x86_64 and Linux arm64 (multiconv 3/3; Qwen3.5 0.8B, 100
+/// switches: +1.9 and +10.8 MiB, a switch 2.9 and 2.6 ms), and on a Galaxy
+/// S25 Ultra's CPU, where Android CPU sessions stay virtual, the switch
+/// between conversations of their own (a singleton and an open session, six
+/// greedy turns) gave replies byte-identical to native-v0.20.1-a's.
 const liteRtLmConversationsCpuAbis = {
   'macos_arm64',
   'linux_x64',

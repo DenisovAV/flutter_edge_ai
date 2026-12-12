@@ -49,6 +49,7 @@ import 'package:meta/meta.dart' show visibleForTesting;
 
 import '../runtime/load_errors.dart' show NpuDispatchUnavailableException;
 import '../runtime/npu_stacks.dart';
+import 'apple_coreai_npu.dart' show createDispatchLink;
 import 'npu_stack_manifest.dart' show nvidiaNpuNotEnabledReason;
 
 /// The CUDA driver API version the bundled CUDA runtime (12.9.79) needs, as
@@ -500,7 +501,7 @@ String prepareNvidiaDispatchDir(
     final directory = Directory(dir)..createSync(recursive: true);
     // Only the two staged files: LiteRT scans the directory for dispatch
     // libraries and compiler plugins and loads what it finds. A `*.tmp` is
-    // another process's copy in flight (_stage on Windows), which LiteRT's
+    // another process's copy in flight (stageNvidiaFile on Windows), which LiteRT's
     // scan does not match; it is left alone.
     final separators = RegExp(operatingSystem == 'windows' ? r'[\\/]' : '/');
     for (final entry in directory.listSync(followLinks: false)) {
@@ -510,7 +511,7 @@ String prepareNvidiaDispatchDir(
       }
     }
     for (final MapEntry(key: name, value: source) in sources.entries) {
-      _stage(source, '$dir$sep$name', operatingSystem);
+      stageNvidiaFile(source, '$dir$sep$name', operatingSystem);
     }
   } on FileSystemException catch (e) {
     throw NpuDispatchUnavailableException(
@@ -593,7 +594,13 @@ String _stagedFileName(String name, String operatingSystem) =>
 /// [source] itself (a hard link to it: the same file id) or has its bytes
 /// (a copy: equal sha256), else it is replaced by a hard link, or by a copy
 /// written beside it and renamed into place.
-void _stage(String source, String dest, String operatingSystem) {
+@visibleForTesting
+void stageNvidiaFile(
+  String source,
+  String dest,
+  String operatingSystem, {
+  @visibleForTesting void Function()? beforeCreate,
+}) {
   if (operatingSystem != 'windows') {
     final link = Link(dest);
     if (link.existsSync()) {
@@ -602,7 +609,8 @@ void _stage(String source, String dest, String operatingSystem) {
     } else if (File(dest).existsSync()) {
       File(dest).deleteSync();
     }
-    link.createSync(source);
+    beforeCreate?.call();
+    createDispatchLink(link, source);
     return;
   }
   final existing = File(dest);

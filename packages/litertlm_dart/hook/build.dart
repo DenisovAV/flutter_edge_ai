@@ -176,6 +176,12 @@ final _litertlmBundle = _NativeBundle(
   // from native-v0.20.0 there is no macOS companion, and nothing is put
   // there.
   useFlatLayout: true,
+  // 0.21.0-dev.20261211: a pre-release from LiteRT-LM main 9fb36391 (the
+  // 0.21.0-nightly.20261211 tree; LiteRT a5d835ce, ML Drift e818dd26 and C
+  // API 1.2 unchanged), all seven archives to be rebuilt. Adds section 42
+  // (main's CPU conversation switch, #920); section 18 is upstream's
+  // (f36e1303). The NVIDIA archives keep the -a bytes (same LiteRT pin).
+  //
   // 0.21.0-dev.20261205-a: the seven archives of 0.21.0-dev.20261205,
   // byte-identical, plus two new assets, litertlm-nvidia-linux_x86_64.tar.gz
   // and litertlm-nvidia-windows_x86_64.tar.gz: LiteRT's NVIDIA TensorRT-RTX
@@ -196,6 +202,31 @@ final _litertlmBundle = _NativeBundle(
   // dispatch (experimental). Intel NPU on OpenVINO 2026.5.0 (release); the
   // Qualcomm dispatch on QAIRT 2.52.0.261104 for Android (the Maven runtime)
   // and 2.52.1.261105 for Linux arm64.
+  //
+  // 0.20.2: LiteRT-LM v0.20.2 (5a1cfa11) on v0.20.1's pins (LiteRT
+  // 28e1e805, ML Drift 1b18771f), with 0.20.1-b's patch set (section 42
+  // included; 0.20.1-b was never published). Upstream patches ML Drift's
+  // Metal binding limits, Split's fan-out (max(8, min(image, buffer)) - 4 per
+  // kernel) and Concat's inputs (#4886): Metal graphs change (Split 32 -> 27,
+  // Concat 28 -> 27), OpenCL only for a Split of more than ~122 outputs (never
+  // Mali), WebGPU for wide Splits; with the new LiteRT-LM ref, section 38's
+  // label changes on every platform (other 3aa6448e5100, android
+  // d489adde7160), so upgraded apps rebuild their GPU caches once. Sections
+  // 30 and 36 are upstream's now. Linux and Windows: CI run 48376074283;
+  // Apple and Android: local builds (NDK r29). libLiteRtLm changes
+  // everywhere, and the WebGPU accelerator on Linux and Windows; every other
+  // file is byte-identical to 0.20.1-b's (the dispatches rebuilt from the
+  // pins), except the Windows DLLs CI relinked (LiteRt, LiteRtDispatch,
+  // StreamProxy: same size; link stamps, PDB GUID and MSVC
+  // anonymous-namespace RTTI names, no code difference).
+  //
+  // 0.20.1-b: libLiteRtLm rebuilt on all seven archives with section 42 (a
+  // CPU conversation switch hands the live KV cache / state over instead of
+  // deep-copying it, #920); Linux and Windows: CI run 48117128622; Apple and
+  // Android: local builds (Xcode 27.2, NDK r29, Bazel 7.6.1). Every other
+  // file is byte-identical to 0.20.1-a's, the Qualcomm dispatches included,
+  // except the Windows DLLs CI relinked (link stamps only). Section 38's
+  // label is unchanged: no GPU cache is rebuilt.
   //
   // 0.20.1-a: the 0.20.1 pins rebuilt, all seven archives (Linux and
   // Windows: CI run 47650007986; Apple and Android: local builds of
@@ -381,19 +412,19 @@ final _litertlmBundle = _NativeBundle(
   // while debugging a mismatch (#316).
   checksums: {
     'litertlm-linux_x86_64.tar.gz':
-        'c36e494ef946ceb8e8ca790f393c59aeccc8f88a1d1c6c948612a41902d67286',
+        '1371e0097a968f358fcae7775fbdb0de9451ecf11121cf668be34420491b4b8e',
     'litertlm-linux_arm64.tar.gz':
-        '1f86cb753a15add54440047271bb18239bcce2313695c62cce84e37502d3b739',
+        'b2ad3bc8030c5024d80b97afac9a6a1f9925469e313a2233916fdeab08c706ef',
     'litertlm-windows_x86_64.tar.gz':
-        '5296c98e42874095216e87fe327b3d0ea8c815fd09339da84f0eb6ce221923e1',
+        '85090e97a4d42ceccedd4eef1410641233bf633068d6b87b514f3b03797c5180',
     'litertlm-macos_arm64.tar.gz':
-        'ce05e1981351b903f4f3641a3b2000c06c805372bc0eca5f5b5207caa669da5f',
+        '1e173bb3bd6f59b54ac0b45eb21749b670840a69ca98754884ef84b9276d5d84',
     'litertlm-ios_arm64.tar.gz':
-        'afe82ba86df107e99f9ef4ca792a80d36485d91404d1f5d8c0ee4a3b500acbc4',
+        'b662c956314c0bb6fb4fa2c7e61bc2299d056fdbbfab02ca83eaa9cc6f5ee09d',
     'litertlm-ios_sim_arm64.tar.gz':
-        'bbe401e7b3270f3411b0e85a2d88803e15476dc71b8aa2439ed6468ac661a1e3',
+        '5bda3842e12201c624d92464cfb800888bbc42ec1d4d1234855a994dfb68565e',
     'litertlm-android_arm64.tar.gz':
-        'd3c9e7a8cbc6eb80ca94fbcf5846533ca940d3d12c5613e9c3bd2cb7a687fc43',
+        '800e51c0c39b96876d26d69a7eeb6188bd309085ba8e4316145c1ca4094e84da',
   },
   // Up to native-v0.19.1 also Google's prebuilt GemmaModelConstraintProvider
   // (every platform) and, on Apple, the Metal accelerator as
@@ -525,12 +556,6 @@ bool _hasMainLib(Directory dir, _NativeBundle bundle, OS os) {
   return File('${dir.path}/$fileName').existsSync();
 }
 
-/// Try to resolve libs from a directory. Returns the directory if the bundle's
-/// main lib exists. Search order:
-///   1. local `native/<bundle-namespace>/prebuilt/<dirName>/` inside the
-///      package — useful for in-tree development.
-///   2. cached `<cacheRoot>/<dirName>/` ([_NativeBundle.cacheRoot]) from a
-///      previous `_downloadAndExtract`.
 /// Package-relative local prebuilt directory for [bundle] on [dirName].
 ///
 /// LiteRT keeps the historical `native/litert_lm/`; new bundles use
@@ -540,6 +565,13 @@ String _localPrebuiltPath(_NativeBundle bundle, String dirName) =>
     ? 'native/litert_lm/prebuilt/$dirName/'
     : 'native/${bundle.namespace}/prebuilt/$dirName/';
 
+/// Try to resolve libs from a directory. Search order:
+///   1. local `native/<bundle-namespace>/prebuilt/<dirName>/` inside the
+///      package — useful for in-tree development — when it holds every
+///      library of [_overrideFiles]; one that exists without them all fails
+///      the build.
+///   2. cached `<cacheRoot>/<dirName>/` ([_NativeBundle.cacheRoot]) from a
+///      previous `_downloadAndExtract`.
 Directory? _resolveLibDir(
   _NativeBundle bundle,
   String dirName,
@@ -552,13 +584,34 @@ Directory? _resolveLibDir(
   final localDir = Directory.fromUri(
     packageRoot.resolve(_localPrebuiltPath(bundle, dirName)),
   );
-  if (_hasMainLib(localDir, bundle, os)) return localDir;
+  if (requireCompleteOverride(
+    _packageName,
+    localDir,
+    _overrideFiles(bundle, os),
+  )) {
+    return localDir;
+  }
 
   final cacheDir = Directory('${bundle.cacheRoot().path}/$dirName');
   if (_hasMainLib(cacheDir, bundle, os)) return cacheDir;
 
   return null;
 }
+
+/// The libraries a local prebuilt override for [os] must hold: those this
+/// hook registers from the directory it resolves, libLiteRtLm and
+/// StreamProxy everywhere, the LiteRT runtime, accelerator and Dawn on Linux
+/// and Windows, and the Windows extras. The NPU stacks an app opts into are
+/// checked where they are registered.
+List<String> _overrideFiles(_NativeBundle bundle, OS os) => [
+  for (final name in [
+    bundle.mainLibName,
+    'StreamProxy',
+    if (os == OS.linux || os == OS.windows) ...bundle.companions,
+    if (os == OS.windows) ...bundle.windowsExtraLibs,
+  ])
+    _dylibFileName(os, name),
+];
 
 // ============================================================================
 // Download + verify + extract
@@ -694,7 +747,7 @@ Future<Directory?> _downloadAndExtract(
       'github.com/DenisovAV/flutter_edge_ai/releases (tag ${bundle.releaseTag}), '
       'not from pub.dev, so mirroring pub is not enough.\n'
       '  - Transient (GitHub 5xx or 429)? Re-run; there is no retry here.\n'
-      '  - Working on the plugin itself? A populated '
+      '  - Working on the plugin itself? A complete '
       'native/litert_lm/prebuilt/$dirName/ is used before any download.',
     );
   }
@@ -789,8 +842,8 @@ Future<void> _processBundle({
   //
   // `output.dependencies` already lists `prebuiltDir`, but a DIRECTORY entry is
   // hashed as the sorted list of child NAMES and nothing else
-  // (`_hashDirectory` in package:native_assets_builder — verified against
-  // 0.13.0: `recursive: false`, no content, no mtime. It is a private symbol
+  // (`_hashDirectory` in package:hooks_runner — verified against 1.6.4,
+  // Flutter 3.50's: `recursive: false`, no content, no mtime. It is a private symbol
   // in a package nothing here depends on directly, so re-check it after a
   // Flutter SDK bump.) Rebuilding these dylibs in place keeps every name, so
   // the hash is unchanged and the hook is skipped entirely — the new binaries
@@ -1023,13 +1076,13 @@ Future<void> _processBundle({
   // already in use — but not a change in WHICH directory wins. If the cache
   // resolved and the maintainer then runs build_*.sh, no recorded hash moves,
   // the hook is skipped, and the fresh local build is ignored until
-  // `flutter clean`. A directory that does not exist hashes to a sentinel and
-  // flips the moment it is created, so naming it while absent costs nothing.
+  // `flutter clean`. Watched whether or not it exists yet; a missing one
+  // through its nearest existing ancestor (see [watchableAncestor]).
   final localDir = Directory.fromUri(
     input.packageRoot.resolve(_localPrebuiltPath(bundle, dirName)),
   );
   if (localDir.uri != prebuiltDir) {
-    output.dependencies.add(_watchableAncestor(localDir).uri);
+    output.dependencies.add(watchableAncestor(localDir).uri);
   }
 }
 
@@ -1760,24 +1813,88 @@ bool _sameBytes(File a, File b) {
   return true;
 }
 
-/// The nearest ancestor of [dir] that exists — or [dir] itself when it does.
+// ---- local prebuilt override: begin --------------------------------------
+// Byte-identical in the hooks of litertlm_dart, flutter_edge_ai_sqlite and
+// flutter_edge_ai_any and in flutter_edge_ai_onnx's
+// lib/src/hook/local_prebuilt.dart, held equal by
+// tool/test/hook_local_prebuilt_copies_test.dart: the packages publish
+// independently and share no dependency a hook could import this from.
+
+/// The nearest ancestor of [dir] that is a directory — or [dir] itself when
+/// it is one. A file in [dir]'s place is passed over like a missing level
+/// (on Windows, asking whether such a path exists as a directory throws).
 ///
-/// `output.dependencies` has TWO readers with different tolerances.
-/// package:native_assets_builder hashes a missing directory to a sentinel and
-/// is perfectly happy. Flutter writes the same paths into a depfile and its
-/// tooling LISTS them, so naming a directory that is not there aborts the build
-/// with `PathNotFoundException: Directory listing failed` — measured, on a
-/// clean clone where the gitignored `prebuilt/` does not exist.
+/// `output.dependencies` may not name a directory that does not exist. After
+/// the hook runs, hooks_runner (1.6.4, the one Flutter 3.50 uses) records
+/// every dependency in `DependenciesHashFile.updateHashes`, which first asks
+/// each one for its last-modified time, and for a directory that LISTS it: a
+/// missing one fails the build with `PathNotFoundException: Directory
+/// listing failed`. Its sentinel hash for a missing entry applies only when
+/// the recorded hashes are read back (`findOutdatedDependency`), never on
+/// that first write.
 ///
-/// Walking up preserves what naming it was for: creating the missing level
-/// changes the child-name list of whichever ancestor we did name, so the hook
-/// re-runs and notices the local prebuilt appearing.
-Directory _watchableAncestor(Directory dir) {
+/// Walking up keeps what naming the directory was for: a directory is hashed
+/// as the sorted list of its child names, so creating the missing level
+/// changes the hash of the ancestor named here, and the hook runs again and
+/// finds the override.
+Directory watchableAncestor(Directory dir) {
   var d = dir;
-  while (!d.existsSync()) {
+  while (!FileSystemEntity.isDirectorySync(d.path)) {
     final parent = d.parent;
     if (parent.path == d.path) return d; // filesystem root
     d = parent;
   }
   return d;
 }
+
+/// Whether the local prebuilt override [dir] is used: `false` when nothing
+/// is there, `true` when it holds every one of [files], the libraries a
+/// build for this target takes from it. The build log says so when it is
+/// used: a leftover override beats the pinned release in every build.
+///
+/// An override that exists without all of them, or a file where the
+/// directory should be, fails the build ([BuildError]), naming the path and
+/// what is wrong: building from part of an override, or passing it over for
+/// the pinned release, would leave the developer testing bytes they did not
+/// mean to. A failed hook leaves no cached result, so the build fails again
+/// until the override is completed or removed. The message starts with
+/// `error:` because Flutter's Xcode, Linux and Windows builds show only
+/// such lines of a hook's output unless run verbose.
+bool requireCompleteOverride(
+  String packageName,
+  Directory dir,
+  List<String> files,
+) {
+  final path = dir.uri.toFilePath();
+  final entity = path.substring(0, path.length - 1);
+  switch (FileSystemEntity.typeSync(entity)) {
+    case FileSystemEntityType.notFound:
+      return false;
+    case FileSystemEntityType.directory:
+      break;
+    default:
+      throw BuildError(
+        message:
+            'error: $packageName: the local prebuilt override $entity is not a '
+            'directory. Remove it.',
+      );
+  }
+  final missing = [
+    for (final name in files)
+      if (!File('$path$name').existsSync()) name,
+  ];
+  if (missing.isNotEmpty) {
+    throw BuildError(
+      message:
+          'error: $packageName: the local prebuilt override $path lacks '
+          '${missing.join(', ')}. Add the missing files, or remove the '
+          'directory.',
+    );
+  }
+  stderr.writeln(
+    '$packageName: using the local prebuilt override $path instead of the '
+    'pinned release',
+  );
+  return true;
+}
+// ---- local prebuilt override: end ----------------------------------------

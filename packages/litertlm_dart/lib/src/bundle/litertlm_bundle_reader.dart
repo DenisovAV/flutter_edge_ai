@@ -112,8 +112,17 @@ Future<BundleInfo> readBundleInfo(String path) async {
 /// Throws as [readBundleInfo] for a file that is not a `.litertlm`
 /// container, and [LiteRtLmBundleException] ([LiteRtLmBundleProblem.malformed])
 /// for a main model it cannot walk.
-Future<List<String>> readLiteRtLmMainSignatureKeys(String path) async {
-  final info = await readBundleInfo(path);
+Future<List<String>> readLiteRtLmMainSignatureKeys(String path) async =>
+    _readMainSignatureKeys(path, await readBundleInfo(path));
+
+/// The signature keys of the main model section of the `.litertlm` LLM at
+/// [path], whose [info] the caller has read; empty without a main section.
+/// Throws [LiteRtLmBundleException] ([LiteRtLmBundleProblem.malformed]) for
+/// a main model it cannot walk.
+Future<List<String>> _readMainSignatureKeys(
+  String path,
+  BundleInfo info,
+) async {
   final main = info.textModel;
   if (main == null) return const [];
   final file = await File(path).open();
@@ -177,6 +186,43 @@ Future<List<int>?> readLiteRtLmVisionTokenBudgets(
 }
 
 final _visionBudgetSignature = RegExp(r'^vision_(\d+)$');
+
+/// The prefill chunk assumed for an NPU bundle whose signatures name none
+/// (MediaTek's Gemma 3 1B bundles have one `prefill_128` signature).
+const liteRtLmDefaultNpuPrefillChunk = 128;
+
+/// The prefill length LiteRT-LM's NPU executor runs the main model of the
+/// `.litertlm` LLM at [path] (whose [info] the caller has read) with, or null
+/// when its signatures name none ([liteRtLmNpuPrefillSize]).
+///
+/// Throws [LiteRtLmBundleException] ([LiteRtLmBundleProblem.malformed]) for
+/// a main model it cannot walk.
+Future<int?> readLiteRtLmNpuPrefillSize(String path, BundleInfo info) async =>
+    liteRtLmNpuPrefillSize(await _readMainSignatureKeys(path, info));
+
+/// The prefill length of a main model with the signature keys [keys], by
+/// LiteRT-LM v0.20.2's rule for its NPU executor (`DetectPrefillSize`,
+/// `llm_litert_npu_compiled_model_executor_utils.cc`), which runs one prefill
+/// length: the first key, in the model's order, that is `prefill_<N>` or
+/// `prefill_<N>_cache_<M>`. That rule walks every signature of the model:
+/// `EngineConfig.selectedSignatures` is not applied on the NPU path, so it is
+/// not taken here either. Null when no key is one.
+int? liteRtLmNpuPrefillSize(List<String> keys) {
+  for (final key in keys) {
+    // The auxiliary signatures LiteRT-LM skips by name (prefill_mask,
+    // prefill_rope, prefill_cache_update, prefill_embedder,
+    // prefill_per_layer_embedder) all fail the digits check below.
+    if (!key.startsWith('prefill_')) continue;
+    var suffix = key.substring('prefill_'.length);
+    final cache = suffix.indexOf('_cache_');
+    if (cache >= 0) suffix = suffix.substring(0, cache);
+    final size = _digitsOnly.hasMatch(suffix) ? int.tryParse(suffix) : null;
+    if (size != null && size > 0) return size;
+  }
+  return null;
+}
+
+final _digitsOnly = RegExp(r'^\d+$');
 
 /// How many LoRA weight inputs the `decode` signature of the `.litertlm`
 /// LLM at [path] has: its main model section's ([readLiteRtLmLoraInputCount]).

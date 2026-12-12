@@ -30,14 +30,17 @@ import urllib.request
 import zipfile
 
 # LiteRT-LM tag the native bundles are built from (build_*.sh DEFAULT_REF).
-LITERTLM_REF = "20a7fbbfe72eba50c5e35d22b997f871c1543a06"  # main, 0.21.0-nightly.20261205
+LITERTLM_REF = "9fb36391ef7d97c3d0f37ad02523d8be591cbf2e"  # main (0.21.0-nightly.20261211)
 # Google's Android library for the latest published LiteRT-LM release: its
 # THIRD_PARTY_NOTICE.txt is Google's own list for the code the runtime links.
 # LITERTLM_REF is a pre-release from main (no 0.21 AAR is published yet), so
-# the list is 0.20.1's; the NOTICES entry says so.
+# the list is 0.20.1's; the NOTICES entry says so. Move it with LITERTLM_REF
+# when Google publishes the matching AAR.
+LITERTLM_AAR_VERSION = "0.20.1"
 LITERTLM_AAR = (
     "https://dl.google.com/android/maven2/com/google/ai/edge/litertlm/"
-    "litertlm-android/0.20.1/litertlm-android-0.20.1.aar"
+    f"litertlm-android/{LITERTLM_AAR_VERSION}/"
+    f"litertlm-android-{LITERTLM_AAR_VERSION}.aar"
 )
 # Linux and Windows bundles: Dawn. libwebgpu_dawn.so / webgpu_dawn.dll are
 # Google's prebuilt from LiteRT-LM's prebuilt/ at LITERTLM_REF; our WebGPU
@@ -260,17 +263,17 @@ def main():
             "The native LiteRT-LM runtime this package bundles statically "
             "links third-party code. The notices below are the ones Google "
             "publishes for the same release (THIRD_PARTY_NOTICE.txt in "
-            "com.google.ai.edge.litertlm:litertlm-android:0.20.1, built from "
-            "LiteRT-LM v0.20.1; this pre-release is built from LiteRT-LM main "
-            "20a7fbbf, for which Google has published no list yet). They may "
-            "name components that a given "
-            "platform's build does not contain.",
+            "com.google.ai.edge.litertlm:litertlm-android:"
+            f"{LITERTLM_AAR_VERSION}, built from LiteRT-LM v0.20.1; this "
+            "pre-release is built from LiteRT-LM main 9fb36391, for which "
+            "Google has published no list yet). They may name components that "
+            "a given platform's build does not contain.",
             _text(google["THIRD_PARTY_NOTICE.txt"]),
         ),
         _entry(
             ["Dawn"],
             "libwebgpu_dawn.so in the Linux bundles and webgpu_dawn.dll in the "
-            "Windows bundle are Google's prebuilt Dawn from LiteRT-LM 20a7fbbf, "
+            "Windows bundle are Google's prebuilt Dawn from LiteRT-LM 9fb36391, "
             "unmodified, and the WebGPU accelerator in those bundles is "
             f"compiled against Dawn's headers at {DAWN_TAG}. Dawn's licence "
             "at that release follows.",
@@ -355,6 +358,17 @@ def main():
         artisan_parts.append(_section("LICENSE", artisan_licence))
     artisan_parts += [
         _section(k, artisan_components[k].encode()) for k in added]
+    # LiteRT's NVIDIA dispatch and compiler plugin (the litertlm-nvidia-*
+    # assets, bundled only with nvidia_npu) carry an MIT notice of their own
+    # (int2_gemv.cu, LiteRT a5d835ce); the entry is kept verbatim in a file so
+    # that regenerating NOTICES never drops it.
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                           "notices", "nvidia_litert_entry.txt"),
+              encoding="utf-8") as f:
+        nvidia_entry = f.read().strip("\n")
+    assert nvidia_entry.startswith(
+        "LiteRtNvidiaDispatch, LiteRtNvidiaCompiler (nvidia_npu only)\n\n")
+    entries.append(nvidia_entry)
     entries.append(_entry(["LiteRtLmArtisan (gpu_artisan only)"], *artisan_parts))
 
     joined = ("\n" + SEPARATOR + "\n").join(entries) + "\n"

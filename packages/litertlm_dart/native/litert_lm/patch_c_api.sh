@@ -14,7 +14,8 @@
 # 26. ThinkingBudgetConstraint copies a user bitmap by data() and vocabulary
 #     size (up to native-v0.19.1 the bitmap came from Google's libc++ provider)
 #
-# 28. Apple: Metal argument buffers stay on (Gemma 4 kernels exceed 31 slots)
+# 28. Apple: Metal argument buffers stay on (every run of this line is with them
+#     on; upstream's off mode, fixed for Gemma 4 in v0.20.2, is not measured here)
 # 29. Tool-call constraints from LLGuidance (every tool_choice), not FST
 # 31. FunctionGemma: tool-call arguments in the declared order under LLGuidance
 # 34. Android OpenCL: a work group that does not fit the compiled kernel fails
@@ -29,6 +30,17 @@
 #     or the output's (#923)
 # 41. ML Drift: WeightsDescription initialized (an indeterminate layout broke
 #     Metal kernels on M5 at random: "No GPU object with name - weights_scale")
+# 42. A CPU conversation switch moves the live KV cache / state to the outgoing
+#     conversation instead of deep-copying it (#920, LiteRT-LM #4933)
+#
+# native-v0.21.0-dev.20261211 (LiteRT-LM main 9fb36391, the
+# 0.21.0-nightly.20261211 tree; LiteRT, ML Drift, TensorFlow and XNNPACK pins
+# unchanged): section 42 (main's CPU conversation switch, native-v0.20.2) joins
+# the line, re-made on upstream's released-handler skip (b7745916) and shared
+# clone copy (f2cd25b1); section 18 is an anchor on upstream f36e1303; section
+# 16 follows upstream declaring session_ last (20be9795); sections 23, 25 and
+# 33 are re-made on moved context only; section 17's patch is re-made on
+# upstream's sentencepiece.patch, which accepts "\0\0" too (25e5136d).
 #
 # native-v0.21.0-dev.20261205 (LiteRT-LM main 20a7fbbf, LiteRT a5d835ce, ML
 # Drift e818dd26): sections 30, 36 and 37 and the 95d3d567b backport are
@@ -798,9 +810,22 @@ grep -qF 'last_task_ids_ = it->second.last_task_ids;' \
 # empty and, since v0.20.0 (4b63acd7), for its callbacks still queued
 # (pending_callback_sessions_); a task's end state is now set before its
 # callback runs, so the second condition is the one that matters.
-grep -qF 'return execution_manager_lock->WaitUntilSessionDone(' \
-  "$DIR/runtime/core/session_advanced.h" ||
-  rewind_fail "SessionAdvanced::WaitUntilDone no longer waits for the session's tasks"
+# Since 9fb36391 (20be9795) the call keeps its status to note a timeout, and
+# returns it.
+SA_H="$DIR/runtime/core/session_advanced.h"
+sa_wait="$(awk '/absl::Status WaitUntilDone\(\) override \{/ { on = 1 } on { print } on && /^  \}/ { exit }' "$SA_H")"
+printf '%s\n' "$sa_wait" | grep -qF 'absl::Status status = execution_manager_lock->WaitUntilSessionDone(' &&
+  printf '%s\n' "$sa_wait" | grep -qF 'return status;' ||
+  rewind_fail "SessionAdvanced::WaitUntilDone no longer waits for the session's tasks and returns that status"
+# The send's checkpoint waits through Conversation::WaitUntilDone, which marks a
+# timed-out wait so ~Conversation cancels instead of waiting again (20be9795);
+# the patch refuses the send on that timeout.
+conv_wait="$(awk '/absl::Status WaitUntilDone\(\) \{/ { on = 1 } on { print } on && /^  \}/ { exit }' "$DIR/runtime/conversation/conversation.h")"
+printf '%s\n' "$conv_wait" | grep -qF 'absl::Status status = session_->WaitUntilDone();' &&
+  printf '%s\n' "$conv_wait" | grep -qF 'wait_timed_out_.store(true, std::memory_order_release);' ||
+  rewind_fail "Conversation::WaitUntilDone no longer waits for the session and marks a timeout"
+grep -qF 'absl::Status saved = WaitUntilDone();' "$DIR/runtime/conversation/conversation.cc" ||
+  rewind_fail "the send's checkpoint no longer waits through Conversation::WaitUntilDone"
 TEM="$DIR/runtime/framework/resource_management/threaded_execution_manager.cc"
 grep -qF 'it->second->active_tasks.empty() &&' "$TEM" &&
   grep -qF '!pending_callback_sessions_.contains(session_id));' "$TEM" ||
@@ -861,8 +886,10 @@ if 'patches' in block:
     # is NORMAL in a BPE model without byte_fallback — enough for Qwen3-0.6B
     # and FastVLM-0.5B, not for Phi-4-mini-instruct, whose vocabulary also
     # holds the merge "\0\0" (id 156344; "piece must not include null
-    # character" on our v0.19.0 build). Ours goes second, against the
-    # upstream-patched file and in its -p0 form (patch_args apply to both).
+    # character" on our v0.19.0 build). Upstream 25e5136d (in 9fb36391)
+    # accepts "\0\0" too; ours still accepts any NUL piece a BPE model keeps
+    # out of a trie. Ours goes second, against the upstream-patched file and in
+    # its -p0 form (patch_args apply to both).
     upstream = 'patches = ["@//third_party/sentencepiece:sentencepiece.patch"]'
     if block.count(upstream) != 1:
         raise SystemExit("  ERROR: section 17: the sentencepiece archive has "
@@ -936,29 +963,33 @@ fi
 echo "  OK: section 17 test target in support/tokenizer"
 
 # ── 18. Rewind bookkeeping (upstream PR #4197: LiteRT-LM #3947, #4195) ──
-# 0.19.0's RollBackProcessedTokens turns the token before a rewind target into
-# a pending token with no embedding, and on a model that takes embeddings
-# (Gemma 4 E2B) the next prefill writes its id into the embedding input: one
-# KV cell is wrong after every section 16 rewind (measured 2026-10-28,
-# -1.152 vs -0.792). The same PR restores last_prefill_token_id on rewind
-# (#4195). v0.20.0 fixes the embedding half itself (0101cf3b,
-# LookupPendingTokenEmbeddings), so the patch keeps only the #4195 half: both
-# execution managers' SetCurrentStep restore last_prefill_token_id. Drop it
-# once the pin has that too (LiteRT-LM #4195, #4197 still open).
+# Anchor only since 9fb36391. 0.19.0's RollBackProcessedTokens turned the token
+# before a rewind target into a pending token with no embedding (fixed by
+# v0.20.0's 0101cf3b, LookupPendingTokenEmbeddings), and a rewind left
+# last_prefill_token_id at the last token prefilled (#4195), which the patch
+# up to native-v0.21.0-dev.20261205 restored in both execution managers'
+# SetCurrentStep. Upstream f36e1303 ("Restore the token that a decode starts
+# from when a session rewinds") does the same in SetCurrentStep and, for
+# section 16's SaveContext checkpoints, in RestoreContext
+# (UpdateLastPrefillTokenId). The checks keep both premises.
+# Upstream's is stricter than the patch was: a step whose previous step holds
+# no token is an InternalError (the patch left the token as it was), and it
+# takes token_ids[0] even when negative (the patch skipped those). It runs on
+# RestoreContext, section 16's path with rewinding off, too; device runs of
+# the stop-rewind suite are what check it.
 grep -qF 'LookupPendingTokenEmbeddings(' "$DIR/runtime/executor/llm_litert_compiled_model_executor.cc" || {
   echo "  ERROR: section 18: upstream's pending-token embedding lookup (0101cf3b) is gone" >&2
   exit 1
 }
-REWIND4197_PATCH="$(cd "$(dirname "$0")" && pwd)/patches/rewind_bookkeeping_4197.patch"
-if git -C "$DIR" apply --check "$REWIND4197_PATCH" 2>/dev/null; then
-  git -C "$DIR" apply "$REWIND4197_PATCH"
-  echo "  OK: rewind restores the last prefill token (#4195)"
-elif git -C "$DIR" apply --reverse --check "$REWIND4197_PATCH" 2>/dev/null; then
-  echo "  SKIP: rewind bookkeeping (#4197) already applied"
-else
-  echo "  ERROR: $REWIND4197_PATCH does not apply to this LiteRT-LM revision" >&2
-  exit 1
-fi
+for em in serial_execution_manager.cc threaded_execution_manager.cc; do
+  n=$(grep -cF 'return UpdateLastPrefillTokenId(*llm_executor, *session_info);' \
+    "$DIR/runtime/framework/resource_management/$em" || true)
+  if [ "$n" -lt 2 ]; then
+    echo "  ERROR: section 18: $em no longer restores last_prefill_token_id in SetCurrentStep and RestoreContext (upstream f36e1303)" >&2
+    exit 1
+  fi
+done
+echo "  OK: section 18: a rewind restores the last prefill token (upstream f36e1303)"
 
 # ── 19. Android: the statically linked GPU accelerator is OpenCL only ──
 # libLiteRtLm links runtime/executor:default_static_gpu_accelerator on Apple
@@ -1469,7 +1500,7 @@ grep -q 'bound_active_lora = true;' "$DIR/runtime/executor/llm_litert_compiled_m
 # Only Android links the OpenCL delegate (section 19); Apple, Linux and
 # Windows compile the same sources and never see the payload.
 # The patches are written against ML Drift e818dd26 and LiteRT a5d835ce
-# (LiteRT-LM 20a7fbbf; 1b18771f and 28e1e805 on v0.20.1): a
+# (LiteRT-LM 20a7fbbf and 9fb36391; 1b18771f and 28e1e805 on v0.20.1): a
 # WORKSPACE that pins anything else fails here, before any fetch.
 # Comes after section 33, which also patches c/engine.cc.
 # On only with LITERTLM_KERNEL_WG_PATCH=1, which build_android.sh sets: the ML
@@ -1664,5 +1695,95 @@ else:
 PYEOF
 cp "$VT_SRC_DIR/patches/ml_drift_weights_description_init.patch" \
   "$DIR/flutter_gemma_ml_drift_weights_description_init.patch"
+
+# ---------------------------------------------------------------------------
+# Section 42 (first built as the unpublished native-v0.20.1-b, first shipped in
+# native-v0.20.2; every platform): a conversation switch on the
+# CPU moves the live KV cache / state to the outgoing conversation instead of
+# copying it (patches/executor_switch_context.patch, #920, LiteRT-LM #4933).
+# ResourceManager saved the outgoing context with CloneContext(), which
+# deep-copies every state buffer (LitertState::DeepCopy), and RestoreContext()
+# then replaced the live host-memory state with the incoming one and freed
+# it: one extra state per switch, and glibc kept the freed copies in its heap
+# (Linux x86_64, Qwen3.5 0.8B at 4096 tokens, 100 switches: +217 MiB between
+# two conversations in the C program of LiteRT-LM #4933; +931 to +2217 MiB in
+# the example's open-sessions probe with four, #920).
+# LlmExecutorBase::SwitchContext() is the old clone + restore (the NPU
+# executor and every non-host state keep it); the compiled-model executor
+# overrides it for a host-memory state that RestoreState() would replace,
+# handing that state to the returned context. A context past step 0 without
+# its state is refused. A failed switch gives the incoming context back to its
+# handler when the executor has not consumed its state, and puts the previous
+# context, state, sampler handling and (section 33) LoRA selection back; when
+# that undo fails too, the status carries kContextSwitchUndoFailedPayload.
+# ResourceManager, for a switch between separate contexts, refuses one whose
+# outgoing context it could not store before touching the executor, stores a
+# handler's processed context first (all of its context or none), and forgets
+# its current handler when the undo failed or anything fails after the
+# executor switched (storing the outgoing context, the audio context); for a
+# switch between clones that share a processed context it forgets it when the
+# runtime config/state update or the audio context fails. A handler whose
+# shared processed context is not available (the executor still holds it after
+# such a failure) is refused instead of restored without one. Known upstream
+# case left as is: a failed audio save leaves the outgoing handler with its
+# previous audio context. FakeLlmExecutor's new contexts get a processed
+# context, as a real executor's do. Written against the tree after sections
+# 16, 23, 25 and 33 (LiteRT-LM 9fb36391): a switch away from a released handler
+# (upstream b7745916: only the manager holds it and no clone shares its
+# processed context) restores the incoming context without storing the
+# outgoing one, as upstream; LockedLlmExecutor::SwitchContext copies a shared
+# context first, as its RestoreContext does since f2cd25b1. Tests in
+# runtime/executor:llm_litert_compiled_model_executor_test and
+# runtime/framework/resource_management:resource_manager_test. Drop it when
+# upstream stops copying on a CPU switch (LiteRT-LM #4933, open).
+# ---------------------------------------------------------------------------
+SWITCH_PATCH="$(cd "$(dirname "$0")" && pwd)/patches/executor_switch_context.patch"
+RM_CC="$DIR/runtime/framework/resource_management/resource_manager.cc"
+EXEC_CC="$DIR/runtime/executor/llm_litert_compiled_model_executor.cc"
+switch_fail() {
+  echo "  ERROR: section 42: $1" >&2
+  exit 1
+}
+# The body of the compiled-model executor's method $1 (from its definition
+# line to the closing brace at column 0).
+exec_fn() {
+  awk -v sig="LlmLiteRtCompiledModelExecutorBase::$1(" '
+    index($0, sig) && /^[^ ]/ { on = 1 }
+    on { print }
+    on && /^}/ { exit }' "$EXEC_CC"
+}
+# Upstream premises the patch rests on, none of them in its hunks, each
+# checked inside its own function: the move hands over the state CloneState()
+# would copy, follows RestoreState()'s own swap, and the failure path relies
+# on RestoreContext() installing the context before anything can fail and
+# taking the state out only past step 0.
+exec_fn CloneState | grep -qF '(output_heads > 1) ? decode_state_.get() : state_.get();' ||
+  switch_fail "CloneState() no longer picks the state by output_heads alone"
+exec_fn CloneState | grep -qF 'return active_state->DeepCopy();' ||
+  switch_fail "CloneState() no longer deep-copies the state"
+exec_fn RestoreState | grep -qF 'target = std::move(state);' ||
+  switch_fail "RestoreState() no longer swaps the restored state in"
+exec_fn RestoreContext | grep -qF 'llm_context_ = std::move(context_data);' ||
+  switch_fail "RestoreContext() no longer installs the context first"
+exec_fn RestoreContext | grep -qF 'if (llm_context_->runtime_state().current_step > 0) {' ||
+  switch_fail "RestoreContext() no longer restores the state only past step 0"
+grep -qF 'bool LitertState::IsHostMemory() const {' "$DIR/runtime/executor/litert/state.cc" ||
+  switch_fail "LitertState::IsHostMemory() is gone"
+grep -qF 'RET_CHECK(!HasProcessedContext())' \
+    "$DIR/runtime/framework/resource_management/context_handler/context_handler.h" ||
+  switch_fail "SharedProcessedContext::SetProcessedContext() no longer refuses a full slot (the pre-switch check mirrors it)"
+if git -C "$DIR" apply --check "$SWITCH_PATCH" 2>/dev/null; then
+  git -C "$DIR" apply "$SWITCH_PATCH"
+  echo "  OK: section 42: a CPU conversation switch moves the live state"
+elif git -C "$DIR" apply --reverse --check "$SWITCH_PATCH" 2>/dev/null; then
+  echo "  SKIP: section 42 already applied"
+else
+  echo "  ERROR: section 42: $SWITCH_PATCH does not apply to this LiteRT-LM" >&2
+  echo "         revision — the context switch in resource_manager.cc or the" >&2
+  echo "         compiled-model executor's RestoreContext/RestoreState moved" >&2
+  echo "         (re-create the patch)." >&2
+  git -C "$DIR" apply --check "$SWITCH_PATCH" >&2 || true
+  exit 1
+fi
 
 echo "Patch complete."

@@ -8,14 +8,14 @@
 #
 # Usage:
 #   ./build_macos.sh [ref]
-#   ./build_macos.sh 20a7fbbf       # main 0.21.0-dev.20261205 (the default)
+#   ./build_macos.sh 9fb36391       # main 0.21.0-dev.20261211 (the default)
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PREBUILT_DIR="$SCRIPT_DIR/prebuilt/macos_arm64"
 LITERT_LM_DIR="${LITERT_LM_DIR:-/tmp/LiteRT-LM}"
-DEFAULT_REF="20a7fbbfe72eba50c5e35d22b997f871c1543a06"   # main, 0.21.0-dev.20261205
+DEFAULT_REF="9fb36391ef7d97c3d0f37ad02523d8be591cbf2e"   # main, 0.21.0-dev.20261211
 VERSION="${1:-}"
 
 # Since v0.18.0 the WORKSPACE registers the Android NDK toolchain whenever
@@ -92,7 +92,8 @@ GPU_FLAG=()
 if grep -q 'name = "gpu_accelerator"' runtime/executor/BUILD 2>/dev/null; then
   GPU_FLAG=(--//runtime/executor:gpu_accelerator="${MACOS_GPU_ACCELERATOR:-metal}")
 fi
-bazelisk build -c opt --strip=always --config=macos_arm64 "${GPU_FLAG[@]}" '//c:libLiteRtLm.dylib'
+bazelisk build -c opt --strip=always --config=macos_arm64 "${GPU_FLAG[@]}" \
+  --linkopt=-Wl,-headerpad_max_install_names '//c:libLiteRtLm.dylib'
 
 # 6. Copy to prebuilt
 BUILT_LIB="bazel-bin/c/libLiteRtLm.dylib"
@@ -140,7 +141,7 @@ clang -shared -o "$PREBUILT_DIR/libStreamProxy.dylib" \
 # patches as libLiteRtLm (patch_c_api.sh). LiteRT-LM links no Core AI dispatch
 # itself, and upstream ships none; the target exists from LiteRT a5d835ce.
 # - HERMETIC_PYTHON_VERSION: this tree's .bazelrc sets one (3.13 at
-#   20a7fbbf), which the target builds with; COREAI_HERMETIC_PYTHON overrides
+#   20a7fbbf and 9fb36391), which the target builds with; COREAI_HERMETIC_PYTHON overrides
 #   it (a standalone LiteRT checkout at a5d835ce needed 3.12, 2026-12-07).
 #   Overriding it here re-fetches Python and every pip repository.
 # - Exports: Bazel's dylib exports every global symbol (794 in that build,
@@ -183,6 +184,35 @@ install_name_tool -id "@rpath/$COREAI_DISPATCH" "$PREBUILT_DIR/$COREAI_DISPATCH"
 # 8. Verify
 echo ""
 echo "=== Verification ==="
+# The Mach-O header must leave room for the install names and rpaths Native
+# Assets and `flutter test` write (upstream aec2e807 for its own //c:litert-lm,
+# LiteRT-LM #4965): a 64-byte pad fails install_name_tool on a long path. The
+# libLiteRtLm target here is this script's (or section 1's), not upstream's,
+# so it gets the flag through --linkopt and this check proves it took.
+check_header_room() {
+  # -headerpad_max_install_names reserves MAXPATHLEN (1024) bytes per dylib
+  # path command (LC_ID_DYLIB, LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB,
+  # LC_REEXPORT_DYLIB) and nothing for LC_RPATH (measured on the shipped
+  # dylibs). An LC_RPATH this script adds after the link
+  # (install_name_tool -add_rpath) takes its room from that padding, so the
+  # rpath commands' sizes are allowed for. A trial install_name_tool with a
+  # short name passes on the natural slack ld64 often leaves (the iOS device
+  # __text sits on a 16 KiB boundary), so the free space is measured instead.
+  local lib="$1" sizeofcmds text_offset slack required
+  sizeofcmds="$(otool -h "$lib" | awk 'NR == 4 { print $7 }')"
+  text_offset="$(otool -l "$lib" | awk '/sectname __text/ { f = 1 } f && $1 == "offset" { print $2; exit }')"
+  required="$(otool -l "$lib" | awk '
+    $1 == "cmd" { cmd = $2 }
+    $1 == "cmdsize" && (cmd == "LC_ID_DYLIB" || cmd == "LC_LOAD_DYLIB" || cmd == "LC_LOAD_WEAK_DYLIB" || cmd == "LC_REEXPORT_DYLIB") { n++ }
+    $1 == "cmdsize" && cmd == "LC_RPATH" { rp += $2 }
+    END { print n * 1024 - rp }')"
+  slack=$((text_offset - sizeofcmds - 32))
+  if [ -z "$sizeofcmds" ] || [ -z "$text_offset" ] || [ "$slack" -lt "$required" ]; then
+    echo "ERROR: $lib leaves $slack bytes after its load commands; -headerpad_max_install_names would leave at least $required (did the flag reach the link?)" >&2
+    exit 1
+  fi
+  echo "  $(basename "$lib"): header room $slack bytes (at least $required with -headerpad_max_install_names)"
+}
 # The GPU accelerator is linked into libLiteRtLm: loading the library must set
 # LiteRtStaticLinkedAcceleratorGpuDef, which gpu_registry registers before it
 # tries any library. A build that lost it would dlopen a framework no bundle
@@ -298,6 +328,7 @@ check_coreai_dispatch() {
 }
 check_static_gpu_accelerator "$PREBUILT_DIR"
 check_dlopened_frameworks "$PREBUILT_DIR"
+check_header_room "$PREBUILT_DIR/libLiteRtLm.dylib"
 check_no_constraint_provider "$PREBUILT_DIR"
 check_coreai_dispatch "$PREBUILT_DIR"
 echo "Symbols:"

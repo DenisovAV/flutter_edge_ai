@@ -1,9 +1,9 @@
 diff --git a/runtime/executor/litert/state.cc b/runtime/executor/litert/state.cc
-index b328a8f..04169f8 100644
+index f31a8527..4aff8a2b 100644
 --- a/runtime/executor/litert/state.cc
 +++ b/runtime/executor/litert/state.cc
-@@ -372,6 +372,22 @@ absl::Status LitertState::Clear() {
-   return absl::OkStatus();
+@@ -488,6 +488,22 @@ bool LitertState::IsRewindable() const {
+   return true;
  }
  
 +absl::Status LitertState::ClearLinearAttentionState() {
@@ -26,12 +26,12 @@ index b328a8f..04169f8 100644
                                   absl::string_view signature_name,
                                   int num_entries) {
 diff --git a/runtime/executor/litert/state.h b/runtime/executor/litert/state.h
-index c3d8920..d0456d0 100644
+index c27bc227..15f9afcd 100644
 --- a/runtime/executor/litert/state.h
 +++ b/runtime/executor/litert/state.h
-@@ -80,6 +80,8 @@ class LitertState : public StateInterface {
+@@ -95,6 +95,8 @@ class LitertState : public StateInterface {
  
-   absl::Status Clear() override;
+   bool IsRewindable() const override;
  
 +  absl::Status ClearLinearAttentionState() override;
 +
@@ -39,10 +39,10 @@ index c3d8920..d0456d0 100644
    bool IsHostMemory() const;
  
 diff --git a/runtime/executor/llm_litert_compiled_model_executor.cc b/runtime/executor/llm_litert_compiled_model_executor.cc
-index 2b6a46f..ae96b6c 100644
+index 004d584c..4b01fbeb 100644
 --- a/runtime/executor/llm_litert_compiled_model_executor.cc
 +++ b/runtime/executor/llm_litert_compiled_model_executor.cc
-@@ -2016,6 +2016,19 @@ absl::Status LlmLiteRtCompiledModelExecutorStatic::Prefill(
+@@ -2495,6 +2495,19 @@ absl::Status LlmLiteRtCompiledModelExecutorStatic::Prefill(
    // Reduce the input ids only with one user selected.
    auto input_length = ids.size() / input_batch_size;
    ids = ids.subspan(kTokenIndexToReduce * input_length, input_length);
@@ -63,10 +63,10 @@ index 2b6a46f..ae96b6c 100644
        state_->GetNumEntries() - llm_context_->runtime_state().current_step;
  
 diff --git a/runtime/executor/state_interface.h b/runtime/executor/state_interface.h
-index 880bc3e..b4e0b47 100644
+index a4c81472..6eec99f2 100644
 --- a/runtime/executor/state_interface.h
 +++ b/runtime/executor/state_interface.h
-@@ -69,6 +69,12 @@ class StateInterface {
+@@ -93,6 +93,12 @@ class StateInterface {
    // perform the operation asynchronously if the underlying buffers support
    // asynchronous operations.
    virtual absl::Status Clear() = 0;

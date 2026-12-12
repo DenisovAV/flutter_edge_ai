@@ -1,8 +1,8 @@
 # litertlm_dart
 
-> **Pre-release.** `0.21.0-dev.20261205.1` is built from LiteRT-LM's main branch
-> (commit `20a7fbbf`, the tree of upstream's `0.21.0-nightly.20261205`), not
-> from a LiteRT-LM release. Use `0.20.1` for production; this version exists
+> **Pre-release.** `0.21.0-dev.20261211` is built from LiteRT-LM's main branch
+> (commit `9fb36391`, the tree of upstream's `0.21.0-nightly.20261211`), not
+> from a LiteRT-LM release. Use 0.20.2 for production; this version exists
 > to try LiteRT-LM 0.21's features (Qwen4, the Apple Core AI and NVIDIA
 > TensorRT-RTX NPUs) before Google tags 0.21.0.
 
@@ -40,24 +40,24 @@ await engine.close();
 
 ```yaml
 dependencies:
-  litertlm_dart: 0.21.0-dev.20261205.1
+  litertlm_dart: 0.21.0-dev.20261211
 ```
 
 A pre-release is pinned exactly: pub never picks it for `^0.20.1+1`, and the
 next one (another nightly, or 0.21.0) may change the Dart API. The released
-line is `^0.20.1+1`.
+line is `^0.20.1+1` (0.20.2 today).
 
 The version is the upstream LiteRT-LM version this package is built from:
 the first release on an upstream version carries it as is (`0.20.0`), and
 each later one adds its number (`0.20.0+1`, `0.20.0+2`). A pre-release on
 upstream's main branch carries the nightly's date
-(`0.21.0-dev.20261205`). Within one released line (0.20.x) the Dart API does
+(`0.21.0-dev.20261211`). Within one released line (0.20.x) the Dart API does
 not break; a breaking change waits for the next upstream version.
 This release runs:
 
 | | |
 |---|---|
-| Native | LiteRT-LM main `20a7fbbf` (C API 1.2), our build `native-v0.21.0-dev.20261205-a` |
+| Native | LiteRT-LM main `9fb36391` (C API 1.2), our build `native-v0.21.0-dev.20261211` |
 | Web | `@litert-lm/core` 0.20.0 (Qwen4 and the new NPU vendors are native only) |
 
 The build hook downloads our patched LiteRT-LM build (the `native-v*`
@@ -255,7 +255,8 @@ measured to work on the CPU of macOS arm64, Linux and Windows x86_64, on
 Metal, on Adreno and Mali GPUs, and on the Qualcomm and Google Tensor NPUs
 (Android) and the Intel NPU (Windows). It is refused, by name, on the PowerVR
 GPU (two greedy conversations diverged on a Pixel 11) and on the MediaTek NPU
-(a context answers its second message empty, LiteRT-LM #4256). Linux Vulkan,
+(a context answers its second message empty, LiteRT-LM #4256; a conversation
+there answers right only while its prompt fits one prefill chunk). Linux Vulkan,
 Windows D3D12, iOS and the Android CPU are unmeasured for a session beside a
 conversation.
 
@@ -708,8 +709,9 @@ final short = await embedder.computeEmbedding(
   tokens; the vector then differs (cos 0.90 on the 270m).
 - `visionTokensPerImage` per request: 70 or 140, at most the engine's own
   (LiteRT-LM answers a larger one with INVALID_ARGUMENT; measured on the
-  440m), and on the web only the engine's own (the runtime prepares one
-  vision signature).
+  440m), and on the web and the NPU only the engine's own (the web runtime
+  prepares one vision signature, and from 0.21.0-dev.20261211 LiteRT-LM
+  loads one on the NPU).
 - `EmbeddingEngineConfig.maxInputLength` (Kotlin's and Swift's) picks the
   text signature: the engine takes inputs up to the smallest one at or above
   it, and that is `info.maxInputTokens` (300 gives 512 on the 270m). Null is
@@ -811,7 +813,7 @@ API's numbers, as Swift's `BenchmarkInfo`.
 | Constrained decoding | `ResponseFormat` per message, after `ConversationConfig.enableResponseFormat` | `ConversationConfig.responseFormat`, for every message |
 | `benchmark()` | `BenchmarkInfo`, with mark durations in Kotlin's (Swift's has none); `loraConfig` and `repetitionPenaltyConfig` in Kotlin's | `LlmBenchmarkResult`, plus the whole create's time, the backend and the GPU activation type; `loraConfig` and `repetitionPenaltyConfig` as Kotlin's; no mark durations (no C API getter); no media contents |
 | EmbeddingGemma 2 | text, images, audio | the same, text with images and audio in one vector, per-SoC NPU bundles |
-| Embedding options | `EmbeddingOptions` per request: `normalize`, `insertSpecialTokens`, `outputSize`, `visionTokensPerImage` | the same; a request's vision budget is 70 or 140, at most the engine's, and on the web the engine's own |
+| Embedding options | `EmbeddingOptions` per request: `normalize`, `insertSpecialTokens`, `outputSize`, `visionTokensPerImage` | the same; a request's vision budget is 70 or 140, at most the engine's, and on the web and the NPU the engine's own |
 | `EmbeddingEngineConfig` | `maxInputLength` (Kotlin and Swift), `activationDataType` and `modelFd` (Kotlin) | `maxInputLength`; `activationDataType` natively; no `modelFd`: LiteRT-LM's C API creates embedding settings from a path only, and the bundle is read by path before the engine exists |
 | `computeEmbeddingBatch` | Kotlin and Swift | not bound: one `computeEmbedding` per input |
 | LoRA | `LoraConfig` on the conversation and the session (Kotlin), `loraPath` and `loraRank` (Swift) | `ConversationConfig.loraConfig`, `SessionConfig.loraConfig` and `benchmark(loraConfig:)` (`LoraConfig`), `EngineConfig.loraRank`; the native libraries carry a text LoRA backport (LiteRT-LM PR #2508) |
@@ -875,6 +877,30 @@ Linux (x64 and arm64) and Windows, and on the web. What an app does itself:
   keyed by a label of the native build, so the first GPU load of a model
   after an upgrade to a build with other pins or GPU code (such as 0.20.0 →
   0.20.1) rebuilds them once; later loads restore them.
+  The cache files keep the old build's entries: after such an upgrade
+  `<model>_<mtime>_<size>_mldrift_weight_cache.bin` and
+  `…_mldrift_program_cache.bin` in `cacheDir` hold both (Gemma 4 E2B on
+  macOS Metal, 0.20.1+1 → 0.20.2: weight cache 1.56 → 3.11 GB, program cache
+  60 → 120 MB; on a Linux Tesla T4: 778 → 1557 MB and 12.9 → 25.7 MB). To
+  reclaim the space, delete a model's `*_mldrift_*_cache.bin` files while
+  no engine has it loaded; the next GPU load writes them again once.
+- **Memory when switching conversations (CPU):** up to 0.20.1+1
+  (`native-v0.20.1-a`) each switch between conversations of one engine
+  copied the whole KV cache and state, and freed the live one. On Linux
+  glibc keeps the freed copies, so the process grows: Qwen3.5 0.8B at 4096
+  tokens, 100 switches between two of four conversations, +931 to +2217 MiB
+  of anonymous memory. From 0.20.2 (`native-v0.20.2`) a switch between
+  conversations that have run hands the state over instead: on the same
+  run +1.9 MiB on Linux x86_64 and +10.8 MiB on Linux arm64, and after the
+  engine closes the process holds less than before it was created (−369 and
+  −291 MiB; the unpublished `native-v0.20.1-b`, with the same change, kept
+  235 to 394 MiB), against 1243 to 2563 MiB more up to 0.20.1+1. An app
+  that also uses `flutter_edge_ai_speech` needs speech 0.7.3, which allows
+  0.20.2 (0.7.2 allows `<0.20.2` and keeps the app on 0.20.1+1). On an
+  earlier release, start the process with
+  `MALLOC_MMAP_THRESHOLD_=1048576` in its environment (glibc reads it at
+  startup; setting it from Dart is too late): +25 MiB on the same run, but
+  the extra copy still exists during each switch and a switch takes longer.
 - **iOS:** an app that loads an LLM declares the
   `com.apple.developer.kernel.increased-memory-limit` and
   `com.apple.developer.kernel.extended-virtual-addressing` entitlements
@@ -960,6 +986,11 @@ paths must be ASCII (NVIDIA's libraries open them in the ANSI code page): one
 that is not goes as its 8.3 short form, and a cacheDir with none keeps no
 engine cache (the engines are rebuilt at every load, said as a warning) rather
 than writing anywhere else.
+From 0.21.0-dev.20261211 (LiteRT-LM 258f40e6) LiteRT-LM also keeps the
+model it compiled on the device for the NPU: LiteRT writes the whole
+compiled model as a new file per entry into `EngineConfig.cacheDir` itself
+(not under `nvidia/`), or without a cacheDir into the model's folder when
+it is writable, with no size limit; delete old entries yourself.
 
 With `nvidia_npu: true` the build bundles four libraries into a Linux x64 or
 Windows x64 app, about 390 MB: LiteRT's NVIDIA dispatch and compiler plugin
@@ -1166,7 +1197,11 @@ with a warning, now fails the build with the line to move: put it under
 
 On the MediaTek NPU every turn runs in a fresh native conversation that
 replays the history: there a conversation answers its second message empty
-(MT6989, LiteRT-LM #4256).
+(MT6989, LiteRT-LM #4256). The replay helps only while the whole prompt fits
+one prefill chunk (128 tokens for Gemma 3 1B `…_mt6989`): past it the answer
+may ignore the question, and a WARNING is printed after the first such turn.
+Keep the context short there, or use a generic (non-NPU) build of the model on
+the CPU or the GPU.
 
 The native libraries are cached per release under
 `~/Library/Caches/litertlm_dart/native/` (macOS), `~/.cache/litertlm_dart/native/`

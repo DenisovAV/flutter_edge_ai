@@ -167,8 +167,13 @@ Uint8List liteRtStamp(String vendor, String soc) {
 /// A TFLite model flatbuffer with metadata [entries] (name → buffer bytes),
 /// each in its own `Buffer.data`, after an empty buffer 0 as TFLite keeps it.
 /// With [appended], the buffers hold `offset`/`size` instead and the bytes
-/// follow the flatbuffer, as large-model exports store them.
-Uint8List tfliteModel(Map<String, List<int>> entries, {bool appended = false}) {
+/// follow the flatbuffer, as large-model exports store them. [signatureKeys]
+/// are its `Model.signature_defs`, keys only.
+Uint8List tfliteModel(
+  Map<String, List<int>> entries, {
+  bool appended = false,
+  List<String> signatureKeys = const [],
+}) {
   final names = entries.keys.toList();
   if (!appended) {
     return buildFlatBuffer(
@@ -182,6 +187,10 @@ Uint8List tfliteModel(Map<String, List<int>> entries, {bool appended = false}) {
           for (var i = 0; i < names.length; i++)
             FbTable({0: FbString(names[i]), 1: FbU32(i + 1)}),
         ]),
+        if (signatureKeys.isNotEmpty)
+          7: FbTables([
+            for (final key in signatureKeys) FbTable({2: FbString(key)}),
+          ]),
       }),
     );
   }

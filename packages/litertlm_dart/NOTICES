@@ -227,7 +227,7 @@ LiteRT-LM
 --------------------------------------------------------------------------------
 LiteRT-LM third-party components
 
-The native LiteRT-LM runtime this package bundles statically links third-party code. The notices below are the ones Google publishes for the same release (THIRD_PARTY_NOTICE.txt in com.google.ai.edge.litertlm:litertlm-android:0.20.1, built from LiteRT-LM v0.20.1; this pre-release is built from LiteRT-LM main 20a7fbbf, for which Google has published no list yet). They may name components that a given platform's build does not contain.
+The native LiteRT-LM runtime this package bundles statically links third-party code. The notices below are the ones Google publishes for the same release (THIRD_PARTY_NOTICE.txt in com.google.ai.edge.litertlm:litertlm-android:0.20.1, built from LiteRT-LM v0.20.1; this pre-release is built from LiteRT-LM main 9fb36391, for which Google has published no list yet). They may name components that a given platform's build does not contain.
 
 Abseil
 
@@ -40043,7 +40043,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 --------------------------------------------------------------------------------
 Dawn
 
-libwebgpu_dawn.so in the Linux bundles and webgpu_dawn.dll in the Windows bundle are Google's prebuilt Dawn from LiteRT-LM 20a7fbbf, unmodified, and the WebGPU accelerator in those bundles is compiled against Dawn's headers at v20260720.160313. Dawn's licence at that release follows.
+libwebgpu_dawn.so in the Linux bundles and webgpu_dawn.dll in the Windows bundle are Google's prebuilt Dawn from LiteRT-LM 9fb36391, unmodified, and the WebGPU accelerator in those bundles is compiled against Dawn's headers at v20260720.160313. Dawn's licence at that release follows.
 
 Files: *
 

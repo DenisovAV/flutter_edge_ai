@@ -922,6 +922,20 @@ final class Engine {
 
     try {
       final linearAttentionState = await host.linearAttentionState(path);
+      // LiteRT-LM #4256: a fresh conversation each turn answers right only
+      // while the prompt fits one prefill chunk. A benchmark engine runs no
+      // conversation turns.
+      if (benchmarkTokens == null &&
+          liteRtLmFreshConversationEachTurn(
+            backend: kind,
+            npuVendor: kind == BackendKind.npu ? vendor : null,
+          )) {
+        final chunk = await _npuPrefillChunk(path, bundle);
+        client.setFreshConversationChunk(
+          chunk.size,
+          assumedBecause: chunk.assumedBecause,
+        );
+      }
       final androidGpu = kind == BackendKind.gpu
           ? host.androidGpuFamily()
           : null;
@@ -983,6 +997,35 @@ final class Engine {
       // caller.
       await _shutdownAfterFailure(client);
       rethrow;
+    }
+  }
+
+  /// The prefill chunk LiteRT-LM's NPU executor runs the bundle at [path]
+  /// ([bundle]) with
+  /// ([readLiteRtLmNpuPrefillSize]), or [liteRtLmDefaultNpuPrefillChunk] with
+  /// the reason when it cannot be read. Never throws: it only sizes a
+  /// warning, which must not fail a create.
+  static Future<({int size, String? assumedBecause})> _npuPrefillChunk(
+    String path,
+    BundleInfo? bundle,
+  ) async {
+    const fallback = liteRtLmDefaultNpuPrefillChunk;
+    if (bundle == null) {
+      return (size: fallback, assumedBecause: 'the file was not read');
+    }
+    try {
+      final size = await readLiteRtLmNpuPrefillSize(path, bundle);
+      return size == null
+          ? (
+              size: fallback,
+              assumedBecause: 'its main model names no prefill_<N> signature',
+            )
+          : (size: size, assumedBecause: null);
+    } on Object catch (e) {
+      return (
+        size: fallback,
+        assumedBecause: 'its signatures could not be read: $e',
+      );
     }
   }
 

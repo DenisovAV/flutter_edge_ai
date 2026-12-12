@@ -11,6 +11,7 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart'
     show PointerDeviceKind, kSecondaryMouseButton;
 import 'package:flutter/material.dart' as legacy;
+import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart'
     show FunctionCallResponse, InferenceChat, Message, ModelResponse;
 import 'package:flutter_edge_ai_agent/flutter_edge_ai_agent.dart';
@@ -281,10 +282,27 @@ void main() {
       ),
     );
 
+    // So the toolbar offers Paste on every platform (macOS shows no other
+    // button for a long press or a click).
+    void clipboardHasText(WidgetTester tester) {
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async => switch (call.method) {
+          'Clipboard.hasStrings' => {'value': true},
+          _ => null,
+        },
+      );
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+    }
+
     for (final host in [_Host.legacy, _Host.materialUi]) {
       testWidgets('${host.label}: long press on the chat field', (
         tester,
       ) async {
+        clipboardHasText(tester);
         final s = _session();
         addTearDown(s.close);
         await tester.pumpWidget(_app(host, AgentChatView(session: s)));
@@ -295,10 +313,9 @@ void main() {
         expect(tester.takeException(), isNull);
         expect(find.byType(AdaptiveTextSelectionToolbar), findsOneWidget);
         expect(find.byType(ErrorWidget), findsNothing);
-        // On macOS a long press selects nothing the toolbar acts on.
-        if (defaultTargetPlatform == TargetPlatform.iOS) {
-          expect(englishLabel, findsWidgets);
-        }
+        expect(englishLabel, findsWidgets);
+        // cupertino_ui's label, not material_ui's.
+        expect(find.text('Select All'), findsNothing);
       }, variant: apple);
 
       testWidgets('${host.label}: long press on a text result', (tester) async {
@@ -314,6 +331,7 @@ void main() {
     }
 
     testWidgets('right click on the chat field', (tester) async {
+      clipboardHasText(tester);
       final s = _session();
       addTearDown(s.close);
       await tester.pumpWidget(_app(_Host.legacy, AgentChatView(session: s)));
@@ -328,10 +346,7 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.byType(AdaptiveTextSelectionToolbar), findsOneWidget);
       expect(find.byType(ErrorWidget), findsNothing);
-      // macOS shows no buttons for a selection made by a click.
-      if (defaultTargetPlatform != TargetPlatform.macOS) {
-        expect(englishLabel, findsWidgets);
-      }
+      expect(englishLabel, findsWidgets);
     }, variant: TargetPlatformVariant.desktop());
 
     testWidgets('iOS with a system menu shows it', (tester) async {
@@ -404,7 +419,8 @@ void main() {
   group('barrier colour follows the theme', () {
     for (final m3 in [true, false]) {
       final expected = m3
-          ? ThemeData().colorScheme.scrim.withValues(alpha: 0.32)
+          // material_ui's own value: scrim.withOpacity(0.32).
+          ? ThemeData().colorScheme.scrim.withAlpha(82)
           : Colors.black54;
       final kind = m3 ? 'Material 3' : 'Material 2';
 
@@ -500,6 +516,128 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('app strings: true'), findsOneWidget);
+  });
+
+  group('delta review', () {
+    testWidgets('iOS system menu with no Localizations above', (tester) async {
+      final s = _session();
+      addTearDown(s.close);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: MediaQuery(
+            data: MediaQueryData.fromView(tester.view)
+                .copyWith(supportsShowingSystemContextMenu: true),
+            child: Overlay(
+              initialEntries: [
+                OverlayEntry(builder: (_) => AgentChatView(session: s)),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.enterText(find.byType(TextField), 'hello world');
+      await tester.pump();
+      await tester.longPress(find.byType(TextField));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(SystemContextMenu), findsOneWidget);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+    Future<void> failImport(WidgetTester tester) async {
+      await tester.tap(find.text('Import'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('I understand'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+    }
+
+    SkillManagerView failing() => SkillManagerView(
+      registry: SkillRegistry(),
+      onImport: () async => throw StateError('no file'),
+    );
+
+    testWidgets('a failed add in an open drawer shows a dialog', (
+      tester,
+    ) async {
+      final scaffold = GlobalKey<ScaffoldState>();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            key: scaffold,
+            drawer: Drawer(child: failing()),
+            body: const SizedBox(),
+          ),
+        ),
+      );
+      scaffold.currentState!.openDrawer();
+      await tester.pumpAndSettle();
+      await failImport(tester);
+    });
+
+    testWidgets('a failed add under a messenger below the Scaffold shows a '
+        'dialog', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: ScaffoldMessenger(child: failing())),
+        ),
+      );
+      await failImport(tester);
+    });
+
+    testWidgets('a right-to-left app keeps its direction', (tester) async {
+      await tester.pumpWidget(
+        legacy.MaterialApp(
+          builder: (context, child) =>
+              Directionality(textDirection: TextDirection.rtl, child: child!),
+          home: legacy.Scaffold(
+            body: SkillManagerView(registry: SkillRegistry()),
+          ),
+        ),
+      );
+      expect(
+        Directionality.of(tester.element(find.textContaining('No skills yet'))),
+        TextDirection.rtl,
+      );
+    });
+
+    testWidgets('a locale override inside the agent\'s widgets loads', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        legacy.MaterialApp(
+          supportedLocales: const [Locale('en'), Locale('de')],
+          localizationsDelegates: const [
+            legacy_l10n.GlobalMaterialLocalizations.delegate,
+            legacy_l10n.GlobalWidgetsLocalizations.delegate,
+            legacy_l10n.GlobalCupertinoLocalizations.delegate,
+          ],
+          home: legacy.Scaffold(
+            body: SkillResultView(
+              result: WidgetResult(
+                Builder(
+                  builder: (context) => Localizations.override(
+                    context: context,
+                    locale: const Locale('de'),
+                    child: Builder(
+                      builder: (context) => Text(
+                        legacy.MaterialLocalizations.of(context)
+                            .cancelButtonLabel,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Abbrechen'), findsOneWidget);
+    });
   });
 
   group('theme', () {

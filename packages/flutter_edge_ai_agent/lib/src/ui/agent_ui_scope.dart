@@ -62,9 +62,12 @@ bool _hasMaterialLocalizations(BuildContext context) =>
 /// The host's resources are handed over as already loaded, not loaded again: a
 /// [Localizations] loads every delegate it is given, and an app delegate that
 /// loads asynchronously would leave the agent's widgets blank until it has.
+/// The host's text direction is kept: [Localizations] sets the one of its
+/// locale, which an app may have overridden.
 Widget _withEnglishMaterialLocalizations(BuildContext context, Widget child) {
   final locale = Localizations.maybeLocaleOf(context);
   final host = context.findAncestorWidgetOfExactType<Localizations>();
+  final direction = Directionality.maybeOf(context);
   return Localizations(
     locale: locale ?? const Locale('en', 'US'),
     delegates: [
@@ -78,33 +81,44 @@ Widget _withEnglishMaterialLocalizations(BuildContext context, Widget child) {
               case final loaded?)
             // Localizations requires a delegate typed for WidgetsLocalizations.
             if (loaded is WidgetsLocalizations)
-              _LoadedDelegate<WidgetsLocalizations>(delegate.type, loaded)
+              _LoadedDelegate<WidgetsLocalizations>(delegate, locale, loaded)
             else
-              _LoadedDelegate<Object>(delegate.type, loaded),
+              _LoadedDelegate<Object>(delegate, locale, loaded),
     ],
-    child: child,
+    child: direction == null
+        ? child
+        : Directionality(textDirection: direction, child: child),
   );
 }
 
-/// A resource the host's [Localizations] has already loaded.
+/// A host delegate with the resource it has already loaded for [_locale].
+///
+/// Any other locale, which a `Localizations.override` below the agent's
+/// widgets may ask for, is loaded by the host's delegate itself.
 class _LoadedDelegate<T extends Object> extends LocalizationsDelegate<T> {
-  const _LoadedDelegate(this._type, this._resource);
+  const _LoadedDelegate(this._delegate, this._locale, this._resource);
 
-  final Type _type;
+  final LocalizationsDelegate<dynamic> _delegate;
+  final Locale? _locale;
   final T _resource;
 
   @override
-  Type get type => _type;
+  Type get type => _delegate.type;
 
   @override
-  bool isSupported(Locale locale) => true;
+  bool isSupported(Locale locale) =>
+      locale == _locale || _delegate.isSupported(locale);
 
   @override
-  Future<T> load(Locale locale) => SynchronousFuture<T>(_resource);
+  Future<T> load(Locale locale) => locale == _locale
+      ? SynchronousFuture<T>(_resource)
+      : _delegate.load(locale).then((resource) => resource as T);
 
   @override
   bool shouldReload(_LoadedDelegate<T> old) =>
-      !identical(old._resource, _resource);
+      !identical(old._resource, _resource) ||
+      !identical(old._delegate, _delegate) ||
+      old._locale != _locale;
 }
 
 /// material_ui's [DefaultMaterialLocalizations] for every locale: the agent's
@@ -140,7 +154,13 @@ Widget agentContextMenu(
   EditableTextState editableTextState,
 ) {
   if (SystemContextMenu.isSupportedByField(editableTextState)) {
-    return SystemContextMenu.editableText(editableTextState: editableTextState);
+    // The menu's item titles come from WidgetsLocalizations, which a host
+    // without a WidgetsApp does not have.
+    return AgentUiScope(
+      child: SystemContextMenu.editableText(
+        editableTextState: editableTextState,
+      ),
+    );
   }
   // The themes around the field (a material_ui Theme the app wraps the
   // agent's widgets in, or the scope's), which the root Overlay does not have.
@@ -198,7 +218,8 @@ MaterialLocalizations _localizationsAt(BuildContext context) =>
 Color _defaultBarrierColor(BuildContext context) {
   final theme = Theme.of(context);
   return theme.useMaterial3
-      ? theme.colorScheme.scrim.withValues(alpha: 0.32)
+      // material_ui's own value: scrim.withOpacity(0.32), alpha 82 of 255.
+      ? theme.colorScheme.scrim.withAlpha((255 * 0.32).round())
       : Colors.black54;
 }
 

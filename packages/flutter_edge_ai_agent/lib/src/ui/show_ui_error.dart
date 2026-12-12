@@ -3,9 +3,11 @@ import 'package:material_ui/material_ui.dart';
 import 'agent_ui_scope.dart';
 
 /// Shows [message] as a snack bar when [context] is under a material_ui
-/// [Scaffold] on a page that is not a popup route, otherwise in a dialog: with
-/// no Scaffold of its own page the snack bar would fail (no Scaffold to show
-/// it), or show on a page underneath; a bottom sheet or dialog would hide it.
+/// [Scaffold], outside its drawers, whose messenger is the nearest one, on a
+/// page that is not a popup route; otherwise in a dialog. With no Scaffold of
+/// its own page, or a messenger below the Scaffold, the snack bar would fail
+/// (no Scaffold to show it) or show on a page underneath; a drawer, bottom
+/// sheet or dialog would hide it.
 ///
 /// These widgets are built on `package:material_ui`. Under a material_ui Scaffold the
 /// error goes to the app's messenger. An app built on
@@ -14,8 +16,13 @@ import 'agent_ui_scope.dart';
 /// dialog. Either way it is shown, never dropped.
 void showUiError(BuildContext context, String message) {
   final messenger = ScaffoldMessenger.maybeOf(context);
+  final scaffold = Scaffold.maybeOf(context);
   if (messenger != null &&
-      Scaffold.maybeOf(context) != null &&
+      scaffold != null &&
+      // The messenger that shows snack bars on this Scaffold, not one below it.
+      identical(ScaffoldMessenger.maybeOf(scaffold.context), messenger) &&
+      // A snack bar stays under an open drawer.
+      context.findAncestorWidgetOfExactType<Drawer>() == null &&
       ModalRoute.of(context) is! PopupRoute) {
     messenger.showSnackBar(SnackBar(content: Text(message)));
     return;

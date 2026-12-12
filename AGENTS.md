@@ -52,7 +52,7 @@
 ## Rule 8: REVIEW BEFORE ANYTHING SHIPS OR MERGES ⛔
 - Order: full review of the exact head (the `review-pr` panel + `codex review`) → fixes → re-review of the delta → device runs on the exact binaries that ship → only then upload release assets (`gh release upload`, a native tag), publish, or offer the PR for merge
 - A thread's own report, Codex alone, or green CI is not a review
-- A rebuilt binary invalidates earlier device runs of the paths it changes: re-run those on the bytes that will be uploaded. Which paths a rebuild changes is decided in the release PR's review; runs of unchanged paths on the same `litertlm_dart` compatibility line (major.minor, 0.20.x) carry over. The model registry carries every path on the line and only lists the candidates (`release-check`'s `ON OTHER BYTES` / `ON OTHER ENGINE` lines); this review decides which of them are re-run
+- A rebuilt binary invalidates earlier device runs of the paths it changes: re-run those on the bytes that will be uploaded. Which paths a rebuild changes is decided in the release PR's review; runs of unchanged paths on the same `litertlm_dart` compatibility line (major.minor, 0.20.x) carry over, whatever minor version of their own package they ran with (Sasha 2026-12-10 and 2026-12-12); on the web only the exact adapter and `litertlm_dart` build counts. The model registry carries every path on the line and only lists the candidates (`release-check`'s `ON OTHER BYTES` / `ON OTHER ENGINE` lines); this review decides which of them are re-run
 
 ---
 

@@ -12,7 +12,8 @@
 #   - Internet access (Bazel auto-downloads QAIRT SDK ~500MB on first run)
 #     OR set LITERT_QAIRT_SDK=/path/to/qairt/<version> to use local copy.
 #     The version is whatever LiteRT's third_party/qairt/workspace.bzl pins at
-#     the derived LITERT_REF (2.52.0.261104 at the v0.20.1 and v0.20.2 pin, 2.51.1.261002
+#     the derived LITERT_REF (2.52.1.261105 at the 0.21 pin a5d835ce,
+#     2.52.0.261104 at the v0.20.1 pin, 2.51.1.261002
 #     at v0.20.0, when Android built against a local 2.52.0 SDK). A local SDK
 #     must be the version the per-target check below names (the runtime the
 #     hook fetches from Maven, or the QAIRT zip it reads on Linux).
@@ -77,7 +78,7 @@ fi
 #
 # Do NOT go back to a literal, and do NOT use LiteRT v2.1.1 or earlier — the
 # LiteRtDispatchApi struct has breaking ABI changes after it.
-LITERTLM_REF="${LITERTLM_REF:-5a1cfa11ddc9c46c81a9641224ab4204c1ae8f83}"   # v0.20.2
+LITERTLM_REF="${LITERTLM_REF:-20a7fbbfe72eba50c5e35d22b997f871c1543a06}"   # main, 0.21.0-dev.20261205
 LITERT_REF="${LITERT_REF:-}"
 if [ -z "$LITERT_REF" ]; then
   echo "Resolving LITERT_REF from LiteRT-LM $LITERTLM_REF WORKSPACE..."

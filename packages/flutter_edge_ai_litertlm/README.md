@@ -1605,6 +1605,42 @@ Unlike the LLM path, an embedder never falls back: when the NPU cannot run the
 bundle, `getActiveEmbedder` fails with `EmbeddingLoadException` and the reason,
 because CPU vectors would land in another space.
 
+### NVIDIA TensorRT-RTX on Linux x64 and Windows x64 (opt-in)
+
+With `nvidia_npu: true` in the app's `pubspec.yaml` (under
+`hooks: user_defines: litertlm_dart:`), `PreferredBackend.npu` on Linux x64 and
+Windows x64 is an NVIDIA RTX GPU (compute capability 8.6–8.9 or 12.x: RTX 30,
+40, 50, L4, L40) through NVIDIA's TensorRT for RTX. LiteRT drives it as an NPU
+vendor, and it takes a **generic** `.litertlm`: the file is compiled for the
+GPU on the device at its first load. The build fetches NVIDIA's runtime at
+build time; `litertlm_dart`'s README has the requirements (driver, Visual C++
+runtime on Windows) and NVIDIA's licence terms.
+
+```dart
+final model = await FlutterEdgeAi.getActiveModel(
+  maxTokens: 4096,
+  preferredBackend: PreferredBackend.npu, // NVIDIA RTX, with nvidia_npu
+);
+```
+
+The fallback is the other vendors': without the define, without an NVIDIA
+driver or on another GPU, `npu` is dropped with a warning naming why and the
+load tries the GPU, then the CPU (`LiteRtLmEngine(backendFallback: false)`
+refuses instead, with the same reason). The 1024-token CPU/GPU context floor
+applies. EmbeddingGemma 2 is not run there (a generic embedding bundle on `npu`
+is refused). Run on an NVIDIA L4 on Linux x64; not yet on Windows. NVIDIA's
+engine caches go under the app's support directory (the engine's cache
+directory), never next to the model file; see `litertlm_dart`'s README.
+
+On a Windows x64 PC with both an Intel NPU (Lunar Lake, Panther Lake) and an
+RTX GPU, `npu` means the RTX for a generic bundle and the Intel NPU for an
+`…_Intel_PTL` one. LiteRT's NPU dispatch is process-wide: one process uses one
+NPU vendor, whichever loads first. So an `_Intel_PTL` EmbeddingGemma 2 on the
+Intel NPU and an LLM on NVIDIA cannot share a process: the later LLM load
+falls back to the GPU with a warning (or is refused with
+`backendFallback: false`), and a later EmbeddingGemma 2 load on the NPU is
+refused.
+
 ## Troubleshooting
 
 ### Windows ARM64: LiteRT-LM inference is not available

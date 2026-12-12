@@ -337,6 +337,50 @@ FORBIDDEN=(
   "linux_x86_64:*GemmaModelConstraintProvider*"
   "linux_arm64:*GemmaModelConstraintProvider*"
   "windows_x86_64:*GemmaModelConstraintProvider*"
+  # NVIDIA TensorRT-RTX (NpuStack.nvidiaTensorRtRtx): NVIDIA's TensorRT for
+  # RTX and CUDA runtimes reach users only inside an app that sets
+  # `nvidia_npu` (the hook fetches them from NVIDIA's PyPI wheels: the
+  # TensorRT-RTX SLA and the CUDA EULA allow distribution only as
+  # incorporated into an application), never in any archive of this release.
+  "android_arm64:*tensorrt_rtx*"
+  "android_arm64:*cudart*"
+  "ios_arm64:*tensorrt_rtx*"
+  "ios_arm64:*cudart*"
+  "ios_sim_arm64:*tensorrt_rtx*"
+  "ios_sim_arm64:*cudart*"
+  "macos_arm64:*tensorrt_rtx*"
+  "macos_arm64:*cudart*"
+  "linux_x86_64:*tensorrt_rtx*"
+  "linux_x86_64:*cudart*"
+  "linux_arm64:*tensorrt_rtx*"
+  "linux_arm64:*cudart*"
+  "windows_x86_64:*tensorrt_rtx*"
+  "windows_x86_64:*cudart*"
+  # LiteRT's NVIDIA dispatch and compiler plugin ship in their own asset,
+  # litertlm-nvidia-<platform>.tar.gz (REQUIRED below), which the hook
+  # fetches only with `nvidia_npu`, as GPU_ARTISAN's library: never in the
+  # base archives every build downloads (170 MB that cannot load without
+  # NVIDIA's runtime). Under LiteRT's own names they must never sit beside
+  # Intel's LiteRtDispatch.dll: LiteRT loads the first dispatch it finds, and
+  # the runtime stages NVIDIA's into a directory of its own
+  # (prepareNvidiaDispatchDir). CI builds them under those names
+  # (trt-rtx-dispatch-trial.yml); the asset renames them.
+  "linux_x86_64:libLiteRtNvidiaDispatch.so"
+  "linux_x86_64:libLiteRtNvidiaCompiler.so"
+  "windows_x86_64:LiteRtNvidiaDispatch.dll"
+  "windows_x86_64:LiteRtNvidiaCompiler.dll"
+  "linux_x86_64:libLiteRtDispatch_Nvidia*"
+  "linux_x86_64:libLiteRtCompilerPlugin_Nvidia*"
+  "windows_x86_64:*LiteRtDispatch_Nvidia*"
+  "windows_x86_64:*LiteRtCompilerPlugin_Nvidia*"
+  "nvidia-linux_x86_64:*tensorrt_rtx*"
+  "nvidia-linux_x86_64:*cudart*"
+  "nvidia-linux_x86_64:libLiteRtDispatch_Nvidia*"
+  "nvidia-linux_x86_64:libLiteRtCompilerPlugin_Nvidia*"
+  "nvidia-windows_x86_64:*tensorrt_rtx*"
+  "nvidia-windows_x86_64:*cudart*"
+  "nvidia-windows_x86_64:*LiteRtDispatch_Nvidia*"
+  "nvidia-windows_x86_64:*LiteRtCompilerPlugin_Nvidia*"
 )
 REQUIRED=(
   # Google Tensor G5/G6 AOT bundles use LiteRT's generic NPU executor plus
@@ -381,6 +425,20 @@ REQUIRED=(
   "windows_x86_64:webgpu_dawn.dll"
   "windows_x86_64:dxil.dll"
   "windows_x86_64:dxcompiler.dll"
+  # native-v0.21.0: Apple Core AI's dispatch (NpuStack.appleCoreAi,
+  # experimental), built from the LiteRT pin by build_macos.sh, in every
+  # macOS arm64 build. check_embedding_exports.py holds it to the versioned
+  # dispatch ABI.
+  "macos_arm64:libLiteRtDispatch_AppleCoreAI.dylib"
+  # native-v0.21.0-dev.20261205-a: LiteRT's NVIDIA TensorRT-RTX dispatch and
+  # compiler plugin (NpuStack.nvidiaTensorRtRtx; Apache-2.0, built from the
+  # LiteRT pin against CUDA 12.9 and the TensorRT-RTX 1.7.1.116 SDK, which
+  # stay out of every asset), in litertlm-nvidia-<platform>.tar.gz, checked
+  # when that asset is in the dist directory (the NVIDIA section below).
+  "nvidia-linux_x86_64:libLiteRtNvidiaDispatch.so"
+  "nvidia-linux_x86_64:libLiteRtNvidiaCompiler.so"
+  "nvidia-windows_x86_64:LiteRtNvidiaDispatch.dll"
+  "nvidia-windows_x86_64:LiteRtNvidiaCompiler.dll"
 )
 echo
 echo "==> Checking files that must, and must not, ship"
@@ -463,6 +521,10 @@ align_fail=0
 for new in "$DIST_DIR"/litertlm-*.tar.gz; do
   [[ -e "$new" ]] || continue
   name="$(basename "$new")"
+  # The NVIDIA assets hold two libraries for an opt-in stack, no
+  # libLiteRtLm; they have a section of their own below, and the checks
+  # that walk "$align_tmp"/litertlm-* expect a base archive.
+  case "$name" in litertlm-nvidia-*) continue ;; esac
   dest="$align_tmp/${name%.tar.gz}"
   mkdir -p "$dest"
   tar -xzf "$new" -C "$dest"
@@ -651,6 +713,49 @@ PYLINUX
     exit 1
   fi
 done
+
+echo
+echo "==> Checking the NVIDIA assets against their base archives"
+# check_nvidia_archive.py: the dispatch exports every LiteRtDispatchNvidia*
+# function the same release's libLiteRtLm looks up by name (the dispatch has
+# no version symbol: one from another LiteRT revision degrades to host
+# sampling without a word), the compiler plugin its entry point, and on Linux
+# neither carries a DT_RPATH/RUNPATH (CI leaves Bazel's _solib paths in).
+nvidia_fail=0
+nvidia_seen=0
+for new in "$DIST_DIR"/litertlm-nvidia-*.tar.gz; do
+  [[ -e "$new" ]] || continue
+  nvidia_seen=1
+  plat="$(basename "$new")"; plat="${plat#litertlm-nvidia-}"; plat="${plat%.tar.gz}"
+  dest="$align_tmp/nvidia-$plat"
+  mkdir -p "$dest"
+  tar -xzf "$new" -C "$dest"
+  if [[ ! -d "$align_tmp/litertlm-$plat" ]]; then
+    echo "  [FAIL] nvidia-$plat — litertlm-$plat.tar.gz is not in $DIST_DIR;"
+    echo "         the NVIDIA asset is checked against that release's libLiteRtLm."
+    nvidia_fail=1
+    continue
+  fi
+  if ! python3 "$(dirname "$0")/check_nvidia_archive.py" "$dest" \
+        "$align_tmp/litertlm-$plat" "$plat"; then
+    nvidia_fail=1
+  fi
+done
+# Every release from native-v0.21.0-dev.20261205-a carries both: the hook
+# pins one per target (nvidiaLiteRtArchives), and a missing asset fails every
+# nvidia_npu build of that target at download.
+for plat in linux_x86_64 windows_x86_64; do
+  if [[ ! -e "$DIST_DIR/litertlm-nvidia-$plat.tar.gz" ]]; then
+    echo "  [FAIL] litertlm-nvidia-$plat.tar.gz is not in $DIST_DIR — the hook"
+    echo "         pins it for nvidia_npu builds of $plat."
+    nvidia_fail=1
+  fi
+done
+if [[ $nvidia_fail -eq 1 ]]; then
+  echo
+  echo "❌ NVIDIA ASSET CHECK FAILED — the [FAIL] lines above say what."
+  exit 1
+fi
 
 echo
 echo "==> Checking every bundle exports the C functions the Dart code binds"

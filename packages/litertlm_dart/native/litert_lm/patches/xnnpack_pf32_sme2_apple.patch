@@ -13,11 +13,12 @@ gives garbage. On Apple the SME (non-2) branches that follow are used instead.
 
 Upstream: google/XNNPACK#11789 (also google-ai-edge/LiteRT-LM#4145).
 Drop this when XNNPACK fixes #11789: re-run the scorerep probe at 1/4/12
-threads on an SME2 Mac without it. When the XNNPACK pin moves, the fetch fails
-(tensorflow_xnnpack_patch_file.patch names the pinned archive) until this is
-re-checked against the new pin.
-Against XNNPACK d89ef6669a14db203b3b7935b1b3862cb63fb6df (TensorFlow 5c0b7a59,
-LiteRT-LM v0.20.1; on v0.20.0 it was 08cc38b6), strip 1.
+threads on an SME2 Mac without it. It joins the patches of LiteRT-LM's own
+XNNPACK archive (patch_c_api.sh section 21); a pin whose config lines moved
+fails the fetch until this is re-checked against the new pin.
+Against XNNPACK edecd8af5e45bde84a36fa8220c80d6878824de2 (LiteRT-LM 20a7fbbf's
+WORKSPACE, after upstream's windows_arm64.patch; d89ef666 on v0.20.1, 08cc38b6
+on v0.20.0), strip 1.
 
 diff --git a/src/configs/gemm-config.c b/src/configs/gemm-config.c
 index 1765aa1..634919a 100644

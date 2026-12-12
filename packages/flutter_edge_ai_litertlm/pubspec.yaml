@@ -1,6 +1,6 @@
 name: flutter_edge_ai_litertlm
 description: "LiteRT-LM (.litertlm) engine for flutter_edge_ai: dart:ffi on 5 native platforms plus web, CPU/GPU/NPU, and the LiteRT embedding backend."
-version: 1.23.1
+version: 1.24.0-dev.20261205
 homepage: https://flutteredge.ai
 repository: https://github.com/DenisovAV/flutter_edge_ai/tree/main/packages/flutter_edge_ai_litertlm
 topics: [gemma, llm, litert, on-device, ffi]
@@ -62,7 +62,10 @@ dependencies:
   # dispatch directory). A published adapter keeps resolving every later
   # 0.20.x, so a new adapter with a raised floor does not repair a break: a
   # change that cannot keep this must not be published as 0.20.x.
-  litertlm_dart: ^0.20.1+1
+  # native/v0.21.0 branch only (never published from it): the adapter's
+  # switches name litertlm_dart 0.21.0-dev's NPU vendors, so it needs exactly
+  # that pre-release here; main keeps ^0.20.1+1.
+  litertlm_dart: 0.21.0-dev.20261205.1
   ffi: ^2.1.0
   mutex: ^3.1.0
   crypto: ^3.0.6

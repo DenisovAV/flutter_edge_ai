@@ -57,8 +57,8 @@ void main() {
   group('checkLiteRtLmCApiVersion', () {
     bool all(String _) => true;
 
-    test('passes a library on C API 1.1 or a later 1.x', () {
-      for (final minor in [1, 3]) {
+    test('passes a library on C API 1.2 or a later 1.x', () {
+      for (final minor in [2, 3]) {
         expect(
           () => checkLiteRtLmCApiVersion(
             all,
@@ -117,27 +117,68 @@ void main() {
       }
     });
 
-    test('refuses C API 1.0 (a LiteRT-LM 0.19 library) as a stale '
-        'prebuilt', () {
+    test('refuses C API 1.0 and 1.1 (LiteRT-LM 0.19 and 0.20 libraries) as '
+        'a stale prebuilt', () {
+      for (final minor in [0, 1]) {
+        expect(
+          () => checkLiteRtLmCApiVersion(
+            all,
+            () => (code: 0, major: 1, minor: minor, patch: 0),
+            path: _iosPath,
+          ),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                contains('reports C API 1.$minor.0'),
+                contains('built against 1.2 or later'),
+                contains('stale local prebuilt'),
+                contains('flutter clean'),
+              ),
+            ),
+          ),
+        );
+      }
+    });
+
+    test('Google\'s GPU_ARTISAN library (LiteRT-LM 0.20.1, C API 1.1) has '
+        'its own floor: 1.1 passes there, 1.0 does not', () {
+      expect(
+        () => checkLiteRtLmCApiVersion(
+          all,
+          () => (code: 0, major: 1, minor: 1, patch: 0),
+          path: _iosPath,
+          minMinor: 1,
+        ),
+        returnsNormally,
+      );
       expect(
         () => checkLiteRtLmCApiVersion(
           all,
           () => (code: 0, major: 1, minor: 0, patch: 0),
           path: _iosPath,
+          minMinor: 1,
         ),
         throwsA(
           isA<StateError>().having(
             (e) => e.message,
             'message',
-            allOf(
-              contains('reports C API 1.0.0'),
-              contains('built against 1.1 or later'),
-              contains('stale local prebuilt'),
-              contains('flutter clean'),
-            ),
+            contains('built against 1.1 or later'),
           ),
         ),
       );
+      final check = File(
+        '../litertlm_dart/lib/src/ffi/litert_lm_runtime_check.dart',
+      ).readAsStringSync();
+      final artisan = check.substring(
+        check.indexOf('DynamicLibrary requireGpuArtisanBuild('),
+      );
+      expect(
+        artisan.substring(0, artisan.indexOf('\n}')),
+        contains('minMinor: liteRtLmGpuArtisanCApiMinMinor'),
+      );
+      expect(check, contains('const liteRtLmGpuArtisanCApiMinMinor = 1;'));
     });
 
     test('the major and the oldest minor are the vendored headers\' ', () {
@@ -150,18 +191,18 @@ void main() {
           contains(
             '#define LITERT_LM_C_API_VERSION_MAJOR $liteRtLmCApiMajor\n',
           ),
-          contains('#define LITERT_LM_C_API_VERSION_MINOR 1\n'),
+          contains('#define LITERT_LM_C_API_VERSION_MINOR 2\n'),
         ),
       );
     });
   });
 
   group('checkLiteRtLmLibrary, what every open runs', () {
-    test('our build on C API 1.1 passes', () {
+    test('our build on C API 1.2 passes', () {
       expect(
         () => checkLiteRtLmLibrary(
           (_) => true,
-          () => (code: 0, major: 1, minor: 1, patch: 0),
+          () => (code: 0, major: 1, minor: 2, patch: 0),
           path: _iosPath,
         ),
         returnsNormally,

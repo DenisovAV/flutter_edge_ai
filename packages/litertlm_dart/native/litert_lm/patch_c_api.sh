@@ -14,38 +14,35 @@
 # 26. ThinkingBudgetConstraint copies a user bitmap by data() and vocabulary
 #     size (up to native-v0.19.1 the bitmap came from Google's libc++ provider)
 #
-# 28. Apple: Metal argument buffers stay on (every run of this line is with them
-#     on; upstream's off mode, fixed for Gemma 4 in v0.20.2, is not measured here)
+# 28. Apple: Metal argument buffers stay on (Gemma 4 kernels exceed 31 slots)
 # 29. Tool-call constraints from LLGuidance (every tool_choice), not FST
 # 31. FunctionGemma: tool-call arguments in the declared order under LLGuidance
 # 34. Android OpenCL: a work group that does not fit the compiled kernel fails
 #     at engine create, and the create is retried with a lower limit
 # 35. ML Drift: a serialized inference context is verified with a table limit
 #     scaled to its size, so large graphs restore from the program cache
-# 37. ML Drift: fixes between 1b18771f and e9229fa8 (v0.20.0's ML Drift), after
-#     upstream's own ML Drift patch (v0.20.2, Metal binding limits)
 # 38. GPU program and weight caches keyed by a computed build label (every platform)
 # 39. ML Drift delegate: a FULLY_CONNECTED with int8 or int4 weights reshapes its
 #     output like the float one (one helper for every weight kind; #922)
 # 40. ML Drift delegate: a binary op of a runtime input and a constant runs in
 #     right-aligned shapes when the input's layout differs from the constant's
 #     or the output's (#923)
+# 41. ML Drift: WeightsDescription initialized (an indeterminate layout broke
+#     Metal kernels on M5 at random: "No GPU object with name - weights_scale")
 # 42. A CPU conversation switch moves the live KV cache / state to the outgoing
 #     conversation instead of deep-copying it (#920, LiteRT-LM #4933)
 #
-# v0.20.2 migration (native-v0.20.2): the LiteRT, ML Drift, TensorFlow and
-# XNNPACK pins are v0.20.1's. Section 30 is gone (upstream a9f059a hoists the
-# directive out of the macro the same way); section 36 is gone (upstream's new
-# ml_drift patch_cmd writes the same static_cast, and its grep fails the fetch
-# when the line is already changed). Upstream now patches the ml_drift archive
-# itself (metal_buffer_limits.patch, #4886, -p0), so its patch joins our -p1
-# list first, as section 10b does for the litert archive. Section 38's label
-# changes on every platform (the LiteRT-LM ref, and section 36 leaves its list).
-#
-# native-v0.20.1-b (built, never published; section 42 first ships in
-# native-v0.20.2): section 42 (LiteRT-LM source, every platform). Section 41
-# is native-v0.21.0's ML Drift WeightsDescription fix; the number is kept
-# free here so the two lines do not name different patches alike.
+# native-v0.21.0-dev.20261205 (LiteRT-LM main 20a7fbbf, LiteRT a5d835ce, ML
+# Drift e818dd26): sections 30, 36 and 37 and the 95d3d567b backport are
+# deleted (upstream d03b0776; ML Drift e818dd26 contains 6f429d3, e9229fa8,
+# e420a73d9 and f0863b8; LiteRT a5d835ce contains 95d3d567b) and so is part 1
+# of section 33 (upstream 4d4fd6e5). Upstream turns rewinding off on every
+# backend, so section 16 checkpoints with SaveContext / RestoreContext;
+# section 23 marks the context window with upstream's ContextLimitReached
+# payload (583d8bae) instead of its own; section 21's XNNPACK patch joins
+# LiteRT-LM's own XNNPACK archive (edecd8af); sections 31, 33, 34, 38 and 39
+# are re-made on the new trees (llg_fc_tool_calls.cc rewritten by 43926220,
+# the FC parser by 8f4773cec, LiteRtCreateCompiledModel's locks).
 #
 # native-v0.20.1-a: sections 39 and 40 (two LiteRT patches queued by section
 # 10b on every platform; both change generated GPU graphs, so section 38's
@@ -448,9 +445,6 @@ fi
 #     libLiteRt.dll imports VCRUNTIME140_THREADS.dll (C11 threads, VC++ 14.38+),
 #     the #456 failure on a machine without a recent redistributable and in
 #     every plain Dart program, which ships none (D9).
-#   - patches/litert_adreno_flash_decode_keys.patch: LiteRT 95d3d567b
-#     (Gemma 4 float32 on Adreno 8xx). Not in the v0.20.1 pin 28e1e805, which
-#     forked from main before it.
 #   - patches/litert_gpu_cache_build_label.patch (ours, section 38, every
 #     platform): the GPU program-cache key and the weight-cache identifier
 #     name the build (program_cache_label.py: the ML Drift, LiteRT and
@@ -516,7 +510,9 @@ fi
 # v0.20.1 (LiteRT 28e1e805 = v2.4.1) contains aa9e40cd5 (WebGPU prefill_8,
 # LiteRT-LM #4460), 435efa884 (Adreno 8xx FP32 watchdog) and 4be73079f
 # (Exynos OpenCL AHWB import, LiteRT-LM #4423), whose backports this list
-# carried on v0.20.0.
+# carried on v0.20.0; the v0.21 pin a5d835ce also contains 95d3d567b (Adreno
+# flash-decode keys), carried up to native-v0.20.1-a. Upstream's own litert
+# patch (v0.20.1's third_party/litert/litert.patch) is gone on main.
 # Upstream LiteRT-LM v0.20.1 patches the litert archive itself
 # (third_party/litert/litert.patch: the WGSL reserved word `active` in
 # fused_sdpa_cache_update_kernel.cc renamed, and a duplicated out_past
@@ -527,7 +523,6 @@ fi
 LITERT_PATCHES=(
   litert_gpu_registry_apple
   litert_libLiteRt_static_crt
-  litert_adreno_flash_decode_keys
   litert_intel_webgpu_no_dp4a
   litert_gpu_cache_build_label
   litert_fully_connected_output_reshape
@@ -756,14 +751,20 @@ echo "  OK: section 15: Windows loads AOT sections buffer-backed (upstream a4877
 #   cancel that had not landed yet as "not cancelled" (#682 review).
 # The checkpoint is saved after every task of the session has ended
 # (WaitUntilDone), as upstream does before each synchronous save.
-# The NPU executor rolled back one token at most up to v0.20.0, so the rewind
-# failed there; the Dart client does not call it on the NPU and rebuilds
-# instead. From v0.20.1 upstream turns a conversation's rewinding off on the
-# NPU (ShouldEnableRewindingByDefault returns backend != NPU; the C API also
-# turns it off for GPU_ARTISAN's autosized ring buffers) and checkpoints there
-# with SaveContext / RestoreContext. This patch still refuses a conversation
-# with rewinding off (Unimplemented, nothing changed), so the NPU keeps
-# rebuilding; CPU and GPU keep rewinding as in v0.20.0.
+# From v0.21 upstream turns a conversation's rewinding off on CPU, GPU and NPU
+# (ShouldEnableRewindingByDefault, ff537252): a step-only rewind reads entries
+# a later step overwrote once a sliding-window ring buffer has wrapped. The
+# conversation then checkpoints with SaveContext / RestoreContext, which also
+# keep a host copy of the state later steps overwrite (ring buffers, recurrent
+# state) and the task dependencies. This patch follows the conversation's
+# setting: with rewinding off (the default) its checkpoint is SaveContext's
+# under its own label (upstream's channel checkpoint is untouched) and the
+# rewind RestoreContext; with rewinding on, the step-only pair. The NPU executor
+# rolls back any number of tokens since e3cea4bc and saves its ring buffers, so
+# the rewind works there natively too; the Dart client keeps rebuilding on the
+# NPU until a device run passes. A turn ends, for the record below, at
+# upstream's end-of-turn message (IsEndOfTurnMessage, an object carrying the
+# finish reason and executor stats since v0.21), never at an empty message.
 #
 # A real diff, applied like section 11, plus anchors on what it relies on: a
 # moved upstream line fails the build here, not a user's next turn.
@@ -806,11 +807,16 @@ TEM="$DIR/runtime/framework/resource_management/threaded_execution_manager.cc"
 grep -qF 'it->second->active_tasks.empty() &&' "$TEM" &&
   grep -qF '!pending_callback_sessions_.contains(session_id));' "$TEM" ||
   rewind_fail "WaitUntilSessionDone no longer waits for the session's tasks and queued callbacks"
-# The CPU/GPU executor moves its step back by any number of tokens (the NPU
-# one does not, and is never asked to).
-grep -qF 'absl::Status LlmLiteRtCompiledModelExecutorBase::SetCurrentStep(int new_step) {' \
+# RestoreContext puts the task dependencies back too (SaveContext records
+# them); the CPU/GPU executor saves the state later steps overwrite.
+grep -qF 'absl::Status SessionAdvanced::RestoreContext(absl::string_view label) {' \
+  "$DIR/runtime/core/session_advanced.cc" ||
+  rewind_fail "SessionAdvanced::RestoreContext moved"
+grep -qF 'ABSL_ASSIGN_OR_RETURN(auto state, CloneLocalOrRecurrentState());' \
   "$DIR/runtime/executor/llm_litert_compiled_model_executor.cc" ||
-  rewind_fail "the compiled-model executor's SetCurrentStep moved"
+  rewind_fail "the compiled-model executor's SaveContext no longer copies the local or recurrent state"
+grep -qF 'litert::lm::IsEndOfTurnMessage(*message)) {' "$DIR/c/conversation.cc" ||
+  rewind_fail "the C stream callback no longer ends a turn at IsEndOfTurnMessage"
 
 # ── 17. SentencePiece: a NUL byte in a BPE piece ──
 # SentencePiece 0.2.2 (the WORKSPACE pin since LiteRT-LM v0.17.0) refuses any
@@ -1018,44 +1024,44 @@ fi
 # on research/macos-cpu-nondeterminism-0.19). patches/
 # xnnpack_pf32_sme2_apple.patch skips only those three SME2 branches when
 # XNN_PLATFORM_MAC or XNN_PLATFORM_IOS; elsewhere it compiles to the same code.
-# TensorFlow defines the XNNPACK repository this build uses (it comes before
-# LiteRT's, which Bazel then skips), so the hook is a second patch on the
-# org_tensorflow archive that adds our file to that tf_http_archive's
-# patch_file. Both apply at fetch time without fuzz: a TensorFlow that moves
-# the XNNPACK pin, or an XNNPACK whose config lines moved, fails the build
-# until the patch is re-checked. Drop both when #11789 is fixed.
+# From the v0.21 line LiteRT-LM's WORKSPACE declares the XNNPACK repository
+# itself (edecd8af, before TensorFlow's, which Bazel then skips; upstream
+# patches it with third_party/xnnpack/windows_arm64.patch, -p1). Up to
+# native-v0.20.1-a the hook was a second patch on the org_tensorflow archive
+# (tensorflow_xnnpack_patch_file.patch); on the v0.21 tree that one patched an
+# archive no longer built, and the build lost this fix silently. So our patch
+# joins the XNNPACK archive's own list, after upstream's. It applies at fetch
+# time without fuzz: an XNNPACK pin whose config lines moved fails the build
+# until the patch is re-checked. Drop it when #11789 is fixed.
 XNN_SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
-if ! grep -q "flutter_gemma_tensorflow_xnnpack_patch_file.patch" "$WORKSPACE_FILE"; then
-  python3 << 'PYEOF' || exit 1
-import os
+python3 << 'PYEOF' || exit 1
+import os, re
 ws = os.environ['WORKSPACE_FILE']
 content = open(ws).read()
-anchor = '    name = "org_tensorflow",\n'
+def fail(msg):
+    raise SystemExit("  ERROR: section 21: " + msg)
+anchor = '    name = "XNNPACK",\n'
 if content.count(anchor) != 1:
-    raise SystemExit("  ERROR: section 21: the org_tensorflow http_archive is not in WORKSPACE")
+    fail("WORKSPACE does not declare the XNNPACK http_archive itself; re-check "
+         "which repository defines XNNPACK (TensorFlow's up to v0.20.1)")
 start = content.index(anchor)
 end = content.find('\n)', start)
 block = content[start:end]
-upstream = 'patches = ["@//third_party/tensorflow:tensorflow.patch"]'
-if block.count(upstream) != 1:
-    raise SystemExit("  ERROR: section 21: org_tensorflow's patches are not upstream's one "
-                     "tensorflow.patch; re-check how the XNNPACK patch is hooked in")
-if 'patch_args' in block:
-    raise SystemExit("  ERROR: section 21: org_tensorflow sets patch_args; the TensorFlow "
-                     "patch is written for the default -p0")
-new_block = block.replace(
-    upstream,
-    'patches = ["@//third_party/tensorflow:tensorflow.patch", '
-    '"//:flutter_gemma_tensorflow_xnnpack_patch_file.patch"]', 1)
-open(ws, 'w').write(content[:start] + new_block + content[end:])
-print("  OK: org_tensorflow applies patches/tensorflow_xnnpack_patch_file.patch "
-      "(XNNPACK gets patches/xnnpack_pf32_sme2_apple.patch)")
+entry = '"//:flutter_gemma_xnnpack_pf32_sme2_apple.patch"'
+if entry in block:
+    print("  SKIP: section 21: the XNNPACK archive already applies its patch")
+else:
+    if 'patch_args = ["-p1"]' not in block:
+        fail("the XNNPACK archive is not patched with -p1")
+    pm = re.search(r'    patches = \[(.*?)\],\n', block, re.S)
+    if not pm:
+        fail("the XNNPACK archive has no patches list")
+    new_block = block[:pm.end(1)] + ', ' + entry + block[pm.end(1):]
+    open(ws, 'w').write(content[:start] + new_block + content[end:])
+    print("  OK: section 21: the XNNPACK archive applies patches/xnnpack_pf32_sme2_apple.patch")
+if 'flutter_gemma_tensorflow_xnnpack_patch_file' in open(ws).read():
+    fail("WORKSPACE still hooks the old TensorFlow XNNPACK patch")
 PYEOF
-else
-  echo "  SKIP: XNNPACK SME2 patch already hooked into org_tensorflow"
-fi
-cp "$XNN_SRC_DIR/patches/tensorflow_xnnpack_patch_file.patch" \
-  "$DIR/flutter_gemma_tensorflow_xnnpack_patch_file.patch"
 cp "$XNN_SRC_DIR/patches/xnnpack_pf32_sme2_apple.patch" \
   "$DIR/flutter_gemma_xnnpack_pf32_sme2_apple.patch"
 
@@ -1068,8 +1074,8 @@ cp "$XNN_SRC_DIR/patches/xnnpack_pf32_sme2_apple.patch" \
 # never sees it. From v0.20.0 libLiteRt and the WebGPU accelerator build from
 # LiteRT's source, which fetches it. patches/tensorflow_repo_bazel_sh.patch
 # runs BAZEL_SH when it is set (the Windows workflows set Git's bash) and plain
-# bash otherwise, so Linux and macOS are unchanged. Hooked in after section
-# 21's patch, the same way.
+# bash otherwise, so Linux and macOS are unchanged. Joins upstream's
+# tensorflow.patch on the org_tensorflow archive (-p0).
 TF_SH_SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
 if ! grep -q "flutter_gemma_tensorflow_repo_bazel_sh.patch" "$WORKSPACE_FILE"; then
   python3 << 'PYEOF' || exit 1
@@ -1080,14 +1086,16 @@ anchor = '    name = "org_tensorflow",\n'
 start = content.index(anchor)
 end = content.find('\n)', start)
 block = content[start:end]
-after21 = ('patches = ["@//third_party/tensorflow:tensorflow.patch", '
-           '"//:flutter_gemma_tensorflow_xnnpack_patch_file.patch"]')
-if block.count(after21) != 1:
+upstream = 'patches = ["@//third_party/tensorflow:tensorflow.patch"]'
+if block.count(upstream) != 1:
     raise SystemExit("  ERROR: section 32: org_tensorflow's patches are not upstream's "
-                     "tensorflow.patch plus section 21's; re-check the hook")
+                     "one tensorflow.patch; re-check the hook")
+if 'patch_args' in block:
+    raise SystemExit("  ERROR: section 32: org_tensorflow sets patch_args; the TensorFlow "
+                     "patch is written for the default -p0")
 new_block = block.replace(
-    after21,
-    after21[:-1] + ', "//:flutter_gemma_tensorflow_repo_bazel_sh.patch"]', 1)
+    upstream,
+    upstream[:-1] + ', "//:flutter_gemma_tensorflow_repo_bazel_sh.patch"]', 1)
 open(ws, 'w').write(content[:start] + new_block + content[end:])
 print("  OK: section 32: TensorFlow patch_cmds run BAZEL_SH (patches/tensorflow_repo_bazel_sh.patch)")
 PYEOF
@@ -1255,14 +1263,7 @@ echo "  OK: section 27: NPU KV caches in custom tensor buffers are aliased (upst
 # at 4096 tokens and FP16 at 2048, our v0.20.0 build on an M5 Pro,
 # 2026-11-25). With them on, as every release up to v0.19.1 ran, the same
 # build answers text, image, audio, tools, thinking and a stopped turn at
-# ~120 tok/s. v0.20.2 (upstream #4886, third_party/ml_drift/
-# metal_buffer_limits.patch) fixes that failure for argument buffers off:
-# Metal's buffer arguments are 31, GpuModelBuilder::Split binds at most
-# max(8, min(image, buffer)) - 4 tensors per kernel (27 on Metal, was 32) and
-# Concat takes at most 27 inputs (was 28). We keep them on: every device run
-# of this line is with them on, and Apple devices have not run upstream's
-# mode (not measured here, correctness or speed). Drop this section after an
-# A/B on a Mac and an iPhone with them off.
+# ~120 tok/s. Drop this section once upstream's kernels fit the slot limit.
 GPU_UTILS="$DIR/runtime/executor/litert_compiled_model_executor_utils.cc"
 if grep -q 'gpu_options.SetUseMetalArgumentBuffers(false);' "$GPU_UTILS"; then
   sed -i.bak 's/gpu_options\.SetUseMetalArgumentBuffers(false);/gpu_options.SetUseMetalArgumentBuffers(true);  \/\/ flutter_edge_ai section 28/' "$GPU_UTILS"
@@ -1321,17 +1322,16 @@ fi
 # returns "Lora is not supported." where its audio branch loads the adapter,
 # and the LLM executor cannot load or bind one. Google's binaries can; upstream
 # 4d4fd6e5 says the block that binds an active adapter is stripped from OSS
-# builds. Part 1 is 4d4fd6e5 itself (main; v0.20.0 and v0.20.1 fork before it): zero LoRA
-# buffers and a populated lora_param_tensor when no adapter is active (GPU
-# output corruption on OpenCL and Metal otherwise). Part 2,
-# patches/text_lora_sessions.patch, is LiteRT-LM PR #2508 (open upstream)
-# rebased onto it, with the active adapter bound where the stripped block was;
-# its header says what is ours. Drop part 1 at the first pin containing
-# 4d4fd6e5, part 2 once upstream loads text LoRA itself. Comes last: it patches
+# builds. Upstream 4d4fd6e5 (in the v0.21 pin; part 1 of this section up to
+# native-v0.20.1-a) binds zero LoRA buffers when no adapter is active.
+# patches/text_lora_sessions.patch is LiteRT-LM PR #2508 (open upstream)
+# rebased onto it, with the active adapter bound where the stripped block was,
+# and SaveContext keeping the context's lora_id (section 16 restores through
+# it); its header says what is ours. Drop it once upstream loads text LoRA
+# itself. Comes last: it patches
 # c/engine.cc and the executor after sections 1-31.
 LORA_DIR="$(cd "$(dirname "$0")" && pwd)/patches"
-for LORA_PATCH in "$LORA_DIR/litert_lm_zero_lora_buffers_4d4fd6e5.patch" \
-    "$LORA_DIR/text_lora_sessions.patch"; do
+for LORA_PATCH in "$LORA_DIR/text_lora_sessions.patch"; do
   # The build scripts reuse a tree and reset it with `git checkout -f`, which
   # leaves the untracked files an earlier run's patch created (part 1 adds two
   # testdata files), and `git apply --check` then fails on "already exists".
@@ -1358,77 +1358,6 @@ done
 grep -q 'bound_active_lora = true;' "$DIR/runtime/executor/llm_litert_compiled_model_executor.cc" ||
   { echo "  ERROR: section 33: the active LoRA is not bound in RunSignature" >&2; exit 1; }
 
-# ── ML Drift archive: upstream's own patch joins our -p1 list (v0.20.2) ──
-# LiteRT-LM v0.20.2 patches the ml_drift archive itself
-# (third_party/ml_drift/metal_buffer_limits.patch, #4886: Metal's buffer
-# arguments are 31, texture arguments per Apple family, and
-# GpuModelBuilder::Split binds at most max(8, min(image, buffer)) - 4 tensors
-# per kernel on every API: 27 on Metal (was 32), on OpenCL 124 (was 128; Mali
-# keeps its own 4), on WebGPU as low as 4 where the adapter allows 4-8 storage
-# textures), with Bazel's default -p0. One archive has one
-# patch_args, so, as section 10b does for the litert archive, its patch joins
-# our -p1 list as flutter_gemma_ml_drift_upstream_p1.patch, the same diff with
-# a/ and b/ added, queued first, as upstream applies it to the pristine tree.
-# Sections 34, 35 and 37 then add theirs. Upstream's patch_cmds (v0.20.2 adds
-# three: the gl/BUILD flatc include, no -ldl on Windows, and VulkanInfo's
-# static_cast<uint32_t>(-1), which is why section 36 is gone) run after every
-# patch. The patch changes generated GPU graphs (Metal; on OpenCL only a
-# SPLIT of more than ~122 outputs, never on Mali; on WebGPU wide splits);
-# section 38's label covers it through the LiteRT-LM ref.
-export WORKSPACE_FILE="$DIR/WORKSPACE"
-UPSTREAM_MD_PATCH="$DIR/third_party/ml_drift/metal_buffer_limits.patch"
-[ -f "$UPSTREAM_MD_PATCH" ] || { echo "  ERROR: ml_drift: $UPSTREAM_MD_PATCH is gone; re-check the ml_drift archive's patches" >&2; exit 1; }
-python3 - "$UPSTREAM_MD_PATCH" "$DIR/flutter_gemma_ml_drift_upstream_p1.patch" << 'PYEOF' || exit 1
-import os, re, sys
-src, dst = sys.argv[1], sys.argv[2]
-def fail(msg):
-    raise SystemExit("  ERROR: ml_drift upstream patch: " + msg)
-lines = open(src).read().split('\n')
-if any(l.startswith(('--- a/', '+++ b/')) for l in lines):
-    fail(src + " is no longer a -p0 diff; re-check how it joins our -p1 list")
-headers = 0
-for i, l in enumerate(lines):
-    m = re.match(r'^diff --git (\S+) (\S+)$', l)
-    if m:
-        lines[i] = 'diff --git a/%s b/%s' % (m.group(1), m.group(2))
-        continue
-    if (i + 2 < len(lines) and l.startswith('--- ') and lines[i + 1].startswith('+++ ')
-            and lines[i + 2].startswith('@@')):
-        if l[4:].split('\t')[0] != '/dev/null':
-            lines[i] = '--- a/' + l[4:]
-        if lines[i + 1][4:].split('\t')[0] != '/dev/null':
-            lines[i + 1] = '+++ b/' + lines[i + 1][4:]
-        headers += 1
-if headers == 0:
-    fail("no file header in " + src)
-open(dst, 'w').write('\n'.join(lines))
-ws = os.environ['WORKSPACE_FILE']
-c = open(ws).read()
-anchor = '    name = "ml_drift",\n'
-if c.count(anchor) != 1:
-    fail("the ml_drift http_archive is not in WORKSPACE")
-start = c.index(anchor)
-end = c.find('\n)', start)
-block = c[start:end]
-ours = '"//:flutter_gemma_ml_drift_upstream_p1.patch"'
-upstream = ('    patches = [\n'
-            '        # Enforce Metal\'s 31-buffer binding limit in GpuModelBuilder::Split\n'
-            '        # when Metal argument buffers are disabled (#4886).\n'
-            '        "@//third_party/ml_drift:metal_buffer_limits.patch",\n'
-            '    ],\n')
-if ours in block:
-    print("  SKIP: ml_drift archive already queues upstream's patch as -p1")
-else:
-    if (block.count('patches = [') != 1 or upstream not in block
-            or 'patch_args' in block):
-        fail("the ml_drift archive's patches changed upstream; merge our list into them")
-    block = block.replace(upstream, '    patches = [' + ours + '],\n'
-                          '    patch_args = ["-p1"],\n', 1)
-    c = c[:start] + block + c[end:]
-    open(ws, 'w').write(c)
-    print("  OK: ml_drift archive applies upstream's metal_buffer_limits.patch as -p1, first")
-PYEOF
-
 # ── 34. OpenCL work groups that do not fit the compiled kernel (Android) ──
 # Some ML Drift ops choose their work group before the kernel is compiled and
 # write it into the source (loop strides, local memory sizes), so it cannot be
@@ -1446,21 +1375,26 @@ PYEOF
 # Drift main (2026-11-29) keeps e420a73d9's clamp of the RMSNorm work group to
 # the device limit, but not its dispatch clamp (reverted in 0848ea1), and
 # nothing compares a work group with CL_KERNEL_WORK_GROUP_SIZE;
-# google-ai-edge/ml-drift#30 (ours) is open. The v0.20.1 pin 1b18771f (LiteRT
-# v2.4.1) predates e420a73d9: its RMSNorm reduction branch and GetWorkGroup /
-# GetWorkGroupConv clamp only by the per-axis limits, which the lowered total
-# never reaches (the Adreno 610 failure). Section 37 carries e420a73d9 (as
-# e9229fa8 has it after 0848ea1); this section's ML Drift patch applies on top.
+# google-ai-edge/ml-drift#30 (ours) is open. The v0.21 nightly pin e818dd26
+# contains e420a73d9 (and 0848ea1); its FullyConnected GetWorkGroupSize still
+# never clamps to the device total, so this section's ML Drift patch keeps
+# that clamp (up to native-v0.20.1-a section 37 carried e420a73d9 onto
+# 1b18771f).
 # Up to native-v0.19.1-d this was section 28.
 # patches/ml_drift_kernel_work_group_limit.patch (ml_drift archive): the
 # OpenCL InferenceContext checks every kernel after tuning and after a restore
 # from the program cache, and fails with the smallest limit as a status
 # payload (key in ml_drift/common/gpu_info.h); FullyConnected keeps its work
-# group within the device limit (RMSNorm and the generic work-group pickers
-# clamp to it through section 37's e420a73d9).
+# group within the device limit rounded down to a power of two (its reduction
+# over WG_SIZE_Y halves the stride, so a limit of 48 with Y 4 would give Y 12
+# and drop partial sums; ML Drift 8e95e32, our ml-drift#30), which
+# fully_connected_work_group_test holds on the Adreno and desktop OpenCL paths
+# (RMSNorm and the generic work-group pickers clamp to the limit through
+# upstream e420a73d9).
 # patches/litert_kernel_work_group_cap.patch (litert archive, queued by
 # section 10b): the delegate lowers a process-wide work-group limit
-# (std::atomic, a power of two, never below 64) and returns the error; every
+# (std::atomic, a power of two, never below 64; the GpuInfo it hands on is
+# rounded down to a power of two too) and returns the error; every
 # GpuModel built later in the process starts from a GpuInfo with that limit,
 # whichever engine, model or Dart isolate builds it (speech graphs on the GPU
 # too). What one create attempt found is kept per thread: begin_create,
@@ -1536,8 +1470,8 @@ PYEOF
 # create retry.
 # Only Android links the OpenCL delegate (section 19); Apple, Linux and
 # Windows compile the same sources and never see the payload.
-# The patches are written against ML Drift 1b18771f and LiteRT 28e1e805
-# (LiteRT-LM v0.20.1; on v0.20.0 they were e9229fa8 and bf49eb62): a
+# The patches are written against ML Drift e818dd26 and LiteRT a5d835ce
+# (LiteRT-LM 20a7fbbf; 1b18771f and 28e1e805 on v0.20.1): a
 # WORKSPACE that pins anything else fails here, before any fetch.
 # Comes after section 33, which also patches c/engine.cc.
 # On only with LITERTLM_KERNEL_WG_PATCH=1, which build_android.sh sets: the ML
@@ -1565,8 +1499,8 @@ c = open(ws).read()
 def fail(msg):
     raise SystemExit("  ERROR: section 34: " + msg)
 pins = {
-    'ML_DRIFT_COMMIT': '1b18771f44c0be3d972847b31a80f6dc3d6964b5',
-    'LITERT_REF': '28e1e805d5abc7ecd1951f8cf0fbde739cd6f709',
+    'ML_DRIFT_COMMIT': 'e818dd26a1a5e41b22f5cb40b38b48950f3e0628',
+    'LITERT_REF': 'a5d835ce429311af17cb3fff831b8506841bc2da',
 }
 for name, want in pins.items():
     m = re.search(r'^' + name + r' = "([0-9a-f]+)"', c, re.M)
@@ -1586,11 +1520,11 @@ def block(name):
 md_patch = '"//:flutter_gemma_ml_drift_kernel_work_group_limit.patch"'
 if md_patch not in c:
     start, end = block('ml_drift')
-    blk = c[start:end]
-    pm = re.search(r'    patches = \[(.*?)\],\n', blk, re.S)
-    if not pm or 'patch_args = ["-p1"]' not in blk:
-        fail("the ml_drift archive has no -p1 patches list (upstream's patch makes one)")
-    c = c[:start] + blk[:pm.end(1)] + ', ' + md_patch + blk[pm.end(1):] + c[end:]
+    if 'patches =' in c[start:end] or 'patch_args' in c[start:end]:
+        fail("the ml_drift archive already has patches or patch_args; merge ours into them")
+    anchor = '    name = "ml_drift",\n'
+    c = c.replace(anchor, anchor + '    patches = [' + md_patch + '],\n'
+                  '    patch_args = ["-p1"],\n', 1)
     open(ws, 'w').write(c)
     print("  OK: section 34: ml_drift archive applies patches/ml_drift_kernel_work_group_limit.patch")
 else:
@@ -1631,8 +1565,8 @@ fi
 # SerializationProgramCache::Insert appends the new copy to the program-cache
 # file, which never reclaims the old one (measured on native-v0.20.0, macOS
 # Metal: 967 MB to 1.92 GB per creation; Adreno 616: 1.87 to 2.33 GB, 383 s
-# each). LiteRT-LM #4178 (open); ML Drift main fad4e43 (2026-12-03) and the
-# v0.20.1 pin 1b18771f verify the same way.
+# each). LiteRT-LM #4178 (open); ML Drift main fad4e43 (2026-12-03), the
+# v0.20.1 pin 1b18771f and the v0.21 nightly pin e818dd26 verify the same way.
 # patches/ml_drift_verifier_table_limit.patch (ml_drift archive) adds
 # ml_drift/common/flatbuffer_verifier.h, whose InferenceContextVerifierOptions
 # keeps the defaults but raises max_tables to max(1,000,000, size / 4) (each
@@ -1642,8 +1576,8 @@ fi
 # OpenCL, OpenGL, Metal and WebGPU, and the OpenCL GetInOutRefs. Depth,
 # alignment and size checks are unchanged. Not the CL compiled-program cache
 # (program_cache.cc), which holds kernel binaries, not the graph.
-# Runs after section 34 (Android only) and after the block that turns
-# upstream's own ML Drift patch into our -p1 list: ours joins that list.
+# Runs after section 34, which queues its own ML Drift patch on Android: ours
+# joins that list, or starts one.
 # ---------------------------------------------------------------------------
 VT_SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
 python3 << 'PYEOF' || exit 1
@@ -1652,7 +1586,7 @@ ws = os.environ['WORKSPACE_FILE']
 c = open(ws).read()
 def fail(msg):
     raise SystemExit("  ERROR: section 35: " + msg)
-want = '1b18771f44c0be3d972847b31a80f6dc3d6964b5'
+want = 'e818dd26a1a5e41b22f5cb40b38b48950f3e0628'
 m = re.search(r'^ML_DRIFT_COMMIT = "([0-9a-f]+)"', c, re.M)
 if not m:
     fail("ML_DRIFT_COMMIT is not in WORKSPACE")
@@ -1673,9 +1607,15 @@ else:
     if entry in c:
         fail(f"{entry} is in WORKSPACE outside the ml_drift archive")
     pm = re.search(r'    patches = \[(.*?)\],\n', block, re.S)
-    if not pm or 'patch_args = ["-p1"]' not in block:
-        fail("the ml_drift archive has no -p1 patches list (upstream's patch makes one)")
-    new_block = block[:pm.end(1)] + ', ' + entry + block[pm.end(1):]
+    if pm:
+        if 'patch_args = ["-p1"]' not in block:
+            fail("the ml_drift archive has patches without patch_args = [\"-p1\"]")
+        new_block = block[:pm.end(1)] + ', ' + entry + block[pm.end(1):]
+    else:
+        if 'patch_args' in block:
+            fail("the ml_drift archive has patch_args but no patches list")
+        new_block = block.replace(anchor, anchor + '    patches = [' + entry + '],\n'
+                                  '    patch_args = ["-p1"],\n', 1)
     c = c[:start] + new_block + c[end:]
     open(ws, 'w').write(c)
     print("  OK: section 35: ml_drift archive applies patches/ml_drift_verifier_table_limit.patch")
@@ -1687,55 +1627,45 @@ cp "$VT_SRC_DIR/patches/ml_drift_verifier_table_limit.patch" \
   "$DIR/flutter_gemma_ml_drift_verifier_table_limit.patch"
 
 # ---------------------------------------------------------------------------
-# Section 37 (native-v0.20.1, every platform): LiteRT-LM v0.20.1 moved ML
-# Drift back from e9229fa8 (what v0.20.0 shipped) to LiteRT v2.4.1's 1b18771f,
-# 105 commits with merges. patches/ml_drift_backports_e9229fa8.patch carries
-# the code part of the ones that fix a path a bundle here runs: e420a73d9 +
-# 0848ea1 work-group clamps (section 34 depends on them), 21978fac and
-# 21ae5d8c fake-quant, 07ad04e9 and f611a2b6 Adreno 850, 3629be90 Qualcomm
-# WebGPU/Vulkan, 69e59264 storage-binding limit, 58234ec1 gpu_info_ on
-# restore, b1903793 Metal argument buffers (section 28), 7483ad8a WebGPU
-# mutex, 938b08d8 WebGPU buffer limit error, 6ac8b3d5 BatchedMatMul, b7f76926
-# bilinear, 6f78f04b PowerVR conv width, 49301165 Apple MPP shape guard (M5,
-# A19), f0863b8 Qualcomm OpenCL extensions (recordable-queue command buffers,
-# performance and priority hints, the PowerVR priority guard), and 1d6d62e2's
-# error message (the functional half of its LoRA fix is LiteRT a97cc0cca, in
-# the pin). The patch header names every other commit between the two refs
-# and why it is not carried (performance-only tuning, kernels not selected at
-# 1b18771f, profiling and samples, OpenGL, clvk, docs and tests, upstream
-# build wiring). This patch and the ML Drift ref are inputs of section 38's
-# computed GPU cache label. It is queued right after upstream's own ML Drift
-# patch, so sections 34 and 35 apply on top of both. Drop it when the pin
-# contains e9229fa8.
+# Section 41 (native-v0.21.0-dev, every platform): ML Drift's
+# WeightsDescription gets default member initializers
+# (patches/ml_drift_weights_description_init.patch, ml_drift archive). Kernels
+# keep one in their params that only the ExternalWeights creators set, and code
+# generation reads its layout and type: on an M5 (ConvWaveMatrixApple, Apple10+
+# with MSL 4.0) an indeterminate layout made a float-weight conv read
+# args.weights_scale, and EmbeddingGemma 2 failed to load on Metal at random
+# ("No GPU object with name - weights_scale"). Upstream main a575efa still has
+# it; drop the section once ML Drift initializes the fields. Joins the list
+# section 35 makes; changes generated code, so it is an input of section 38's
+# label.
 # ---------------------------------------------------------------------------
 python3 << 'PYEOF' || exit 1
 import os, re
 ws = os.environ['WORKSPACE_FILE']
 c = open(ws).read()
 def fail(msg):
-    raise SystemExit("  ERROR: section 37: " + msg)
-want = '1b18771f44c0be3d972847b31a80f6dc3d6964b5'
+    raise SystemExit("  ERROR: section 41: " + msg)
+want = 'e818dd26a1a5e41b22f5cb40b38b48950f3e0628'
 m = re.search(r'^ML_DRIFT_COMMIT = "([0-9a-f]+)"', c, re.M)
 if not m or m.group(1) != want:
     fail(f"ML_DRIFT_COMMIT is {m.group(1) if m else 'missing'}, the patch is written for {want}")
 anchor = '    name = "ml_drift",\n'
-entry = '"//:flutter_gemma_ml_drift_backports_e9229fa8.patch"'
+entry = '"//:flutter_gemma_ml_drift_weights_description_init.patch"'
 start = c.index(anchor)
 end = c.find('\n)', start)
 block = c[start:end]
 if entry in block:
-    print("  SKIP: section 37: ml_drift archive already queues its patch")
+    print("  SKIP: section 41: ml_drift archive already queues its patch")
 else:
-    up = '"//:flutter_gemma_ml_drift_upstream_p1.patch"'
-    pm = re.search(r'    patches = \[' + re.escape(up), block)
+    pm = re.search(r'    patches = \[(.*?)\],\n', block, re.S)
     if not pm or 'patch_args = ["-p1"]' not in block:
-        fail("the ml_drift archive's -p1 list does not start with upstream's patch")
-    c = c[:start] + block[:pm.end()] + ', ' + entry + block[pm.end():] + c[end:]
+        fail("the ml_drift archive has no -p1 patches list (section 35 makes one)")
+    c = c[:start] + block[:pm.end(1)] + ', ' + entry + block[pm.end(1):] + c[end:]
     open(ws, 'w').write(c)
-    print("  OK: section 37: ml_drift archive applies patches/ml_drift_backports_e9229fa8.patch after upstream's")
+    print("  OK: section 41: ml_drift archive applies patches/ml_drift_weights_description_init.patch")
 PYEOF
-cp "$VT_SRC_DIR/patches/ml_drift_backports_e9229fa8.patch" \
-  "$DIR/flutter_gemma_ml_drift_backports_e9229fa8.patch"
+cp "$VT_SRC_DIR/patches/ml_drift_weights_description_init.patch" \
+  "$DIR/flutter_gemma_ml_drift_weights_description_init.patch"
 
 # ---------------------------------------------------------------------------
 # Section 42 (first built as the unpublished native-v0.20.1-b, first shipped in

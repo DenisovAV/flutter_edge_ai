@@ -1,3 +1,12 @@
+## 0.21.0-dev.20261205.1
+- NVIDIA TensorRT-RTX NPU on `native-v0.21.0-dev.20261205-a`: `nvidia_npu: true` (Linux x64, Windows x64).
+
+## 0.21.0-dev.20261205
+- Pre-release on LiteRT-LM main `20a7fbbf` (`native-v0.21.0-dev.20261205`).
+- Qwen4 bundles run natively on CPU and GPU.
+- A stopped turn is restored exactly on models with sliding-window state.
+- Experimental Apple Core AI NPU on macOS 27.
+
 ## Unreleased
 - MediaTek NPU: a prompt longer than one prefill chunk prints a WARNING (LiteRT-LM #4256).
 

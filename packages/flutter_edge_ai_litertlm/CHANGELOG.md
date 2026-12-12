@@ -1,3 +1,6 @@
+## 1.24.0-dev.20261205
+- Pre-release on `litertlm_dart` 0.21.0-dev.20261205.1: Apple Core AI and NVIDIA TensorRT-RTX (`nvidia_npu: true`) NPUs.
+
 ## Unreleased
 - Embeddings: files named `mediapipe-…` (the MediaPipe connector's own) are not claimed.
 - `BackendInitException`/`BackendInitAttemptFailure` are core's (2.9.0), re-exported here; needs core 2.9.0.

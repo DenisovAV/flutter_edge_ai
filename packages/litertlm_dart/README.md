@@ -1,5 +1,11 @@
 # litertlm_dart
 
+> **Pre-release.** `0.21.0-dev.20261205.1` is built from LiteRT-LM's main branch
+> (commit `20a7fbbf`, the tree of upstream's `0.21.0-nightly.20261205`), not
+> from a LiteRT-LM release. Use 0.20.2 for production; this version exists
+> to try LiteRT-LM 0.21's features (Qwen4, the Apple Core AI and NVIDIA
+> TensorRT-RTX NPUs) before Google tags 0.21.0.
+
 [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) in pure Dart, with
 no Flutter dependency: `dart:ffi` over LiteRT-LM's C API, with the native
 libraries fetched and bundled by a build hook, and on the web the same API over
@@ -34,30 +40,25 @@ await engine.close();
 
 ```yaml
 dependencies:
-  litertlm_dart: ^0.20.1+1
+  litertlm_dart: 0.21.0-dev.20261205.1
 ```
+
+A pre-release is pinned exactly: pub never picks it for `^0.20.1+1`, and the
+next one (another nightly, or 0.21.0) may change the Dart API. The released
+line is `^0.20.1+1` (0.20.2 today).
 
 The version is the upstream LiteRT-LM version this package is built from:
 the first release on an upstream version carries it as is (`0.20.0`), and
-each later one adds its number (`0.20.0+1`, `0.20.0+2`). The 0.20.x line is
-one compatibility line: no 0.20.x release breaks the Dart API, so `^0.20.1+1`
-takes every later 0.20.x. A breaking Dart API change never ships in 0.20.x:
-it is made non-breaking or deferred to upstream 0.21 and this package's 0.21.0. Up to 0.20.0
-a new upstream version could change it (0.20.0: `SpeculativeDecodingConfig`
-replaces `SpeculativeDecodingMode`, and a web page hands over
-`@litert-lm/core` as `window.litertLm`).
+each later one adds its number (`0.20.0+1`, `0.20.0+2`). A pre-release on
+upstream's main branch carries the nightly's date
+(`0.21.0-dev.20261205`). Within one released line (0.20.x) the Dart API does
+not break; a breaking change waits for the next upstream version.
 This release runs:
 
 | | |
 |---|---|
-| Native | LiteRT-LM 0.20.2, our build `native-v0.20.2` |
-| Web | `@litert-lm/core` 0.20.0 |
-
-`^0.20.1+1` or any later 0.20.x floor works; `dart pub add litertlm_dart`
-writes the newest. A later
-0.20.x may follow a newer LiteRT-LM patch release with a new native build;
-bound it at the next upstream patch (`'>=0.20.1+1 <0.20.2'`) to stay on
-LiteRT-LM 0.20.1 (later 0.20.1+N may still bring a rebuilt native build).
+| Native | LiteRT-LM main `20a7fbbf` (C API 1.2), our build `native-v0.21.0-dev.20261205-a` |
+| Web | `@litert-lm/core` 0.20.0 (Qwen4 and the new NPU vendors are native only) |
 
 The build hook downloads our patched LiteRT-LM build (the `native-v*`
 releases of this repository, SHA256-verified) for Android arm64, iOS, macOS
@@ -96,8 +97,10 @@ await engine.close();
   bundles bake). Unset, LiteRT-LM chooses, as in its Kotlin API: the bundle's
   `max_num_tokens`, else 4096 (at most 4096 on a GPU other than Apple's).
 - **`Backend.cpu(threadCount:)`**, **`Backend.gpu()`**, **`Backend.npu()`**.
-  The NPU vendor (Qualcomm, Google Tensor, MediaTek, Intel) is read from the
-  bundle, which must be compiled for that NPU; `Backend.npu(dispatchDir:)`
+  The NPU vendor (Qualcomm, Google Tensor, MediaTek, Intel, Apple Core AI) is
+  read from the bundle, which must be compiled for that NPU. The exception is
+  NVIDIA TensorRT-RTX (see [NPU vendors](#npu-vendors)), which compiles a
+  generic bundle on the device; `Backend.npu(dispatchDir:)`
   names a directory holding that vendor's dispatch libraries, and only that
   vendor's (unset: where the build puts them on Linux and Windows, beside
   an app's executable or among a plain Dart program's code assets). On Android see [Where it runs today](#where-it-runs-today).
@@ -918,6 +921,140 @@ Linux (x64 and arm64) and Windows, and on the web. What an app does itself:
 - **One `libLiteRtLm` per app:** another package that bundles its own
   `libLiteRtLm` through a build hook leaves which build runs undefined.
 
+### NPU vendors
+
+`Backend.npu()` runs on the vendor the bundle's `LiteRtStamp` names, after
+that vendor's stack is found in the build and its device probe passes. A
+vendor that cannot run is refused by name; nothing is moved to the CPU or the
+GPU. LiteRT's NPU dispatch is process-wide: one process uses one NPU vendor.
+
+| Vendor | Where | Bundles | Build |
+|---|---|---|---|
+| Qualcomm | Android arm64, Linux arm64 | `…_qualcomm_<SoC>` | `qualcomm_npu: true` |
+| Google Tensor | Android arm64 (G5, G6) | `…_Google_Tensor_G5/G6` | `google_tensor_npu: true` |
+| MediaTek | Android arm64 | `…_MediaTek_<SoC>` | `mediatek_npu: true` |
+| Intel | Windows x64 (Lunar Lake, Panther Lake) | `…_Intel_PTL` | every build |
+| Apple Core AI (experimental) | macOS 27 and later on Apple silicon | compiled for Core AI (`Apple` / `APPLE_SILICON`) | every macOS arm64 build |
+| NVIDIA TensorRT-RTX | Linux x64, Windows x64 | generic bundles, compiled on the device | `nvidia_npu: true` |
+
+**Apple Core AI is experimental.** The dispatch
+(`libLiteRtDispatch_AppleCoreAI.dylib`, built from LiteRT's source) ships in
+every macOS arm64 build; LiteRT-LM compiles its NPU backend out on iOS, so
+there is no Core AI on iOS. It runs only bundles compiled for Core AI by
+LiteRT's ahead-of-time compiler; no catalog model is one, and a file the
+bundle reader cannot read is never tried on it. The probe refuses macOS
+before 27, Intel Macs and a macOS without `CoreAI.framework`. Measured
+2026-12-07 on an M5 Pro (macOS 27.0.1) with Gemma 4 E2B compiled for Core
+AI from Google's `NPU_Uncompiled` export: decode about 2 tokens/s, against
+10–14 on the CPU; one of two answers had a wrong token; the first load took
+50 s, a cached one 12 s. Apple's compiler runs parts of the decode graph off
+the Neural Engine without saying so, and Core AI writes about 1 GB or more
+per model to `~/Library/Caches/coreai-cache`, whatever cache directory the
+engine is given.
+
+**NVIDIA TensorRT-RTX** runs as an NPU vendor on an NVIDIA GPU. It is the one
+vendor that takes a generic bundle: LiteRT's NVIDIA compiler plugin builds a
+TensorRT engine for the model when it loads. So with its stack in the build
+and its probe passed, `Backend.npu()` on a generic bundle runs there; without
+them a generic bundle is refused on `npu` as everywhere else, with the
+reason. The probe asks the CUDA driver (`libcuda.so.1`, `nvcuda.dll`): CUDA
+12.9 or later (driver 575.57.08 on Linux, 576.57 on Windows) and a GPU of
+compute capability 8.6–8.9 or 12.x (RTX 30, 40, 50, L4, L40; not a T4, A100
+or H100: LiteRT's NVIDIA kernels are built for sm_86 and sm_120 only). On
+Windows x64, NVIDIA's dispatch is kept apart from Intel's in a directory of
+its own, and a process that already loaded Intel's dispatch (in any isolate)
+refuses NVIDIA's, and the other way round; on Linux the two never meet
+(NVIDIA is x64 only, Qualcomm arm64 only).
+Run on an NVIDIA L4 on Linux x64; not yet on Windows.
+
+NVIDIA's engine caches (the TensorRT engines its compiler plugin builds at
+the first load, and the dispatch's runtime cache) go under
+`EngineConfig.cacheDir`, in `nvidia/tensorrt_aot` and
+`nvidia/dispatch_runtime`. They are named through process environment
+variables (`LITERT_NVIDIA_TENSORRT_AOT_MODEL_PATH`,
+`LITERT_NVIDIA_TENSORRT_AOT_CACHE_DIR`,
+`LITERT_NVIDIA_DISPATCH_RUNTIME_CACHE_DIR`), which this package sets right
+before an NVIDIA engine is created: the last NVIDIA load's cacheDir holds for
+every NVIDIA engine of the process, so two models with different cacheDirs in
+one process share the later one's, and NVIDIA loads in several isolates at
+once must be serialised by the app (creates in one isolate already run one at
+a time). An app that sets any of them (or the older
+`G4MODEL`, `LITERT_NVIDIA_TENSORRT_RUNTIME_CACHE_DIR`) keeps its own. Without a
+cacheDir, LiteRT-LM writes the caches next to the model file. On Windows the
+paths must be ASCII (NVIDIA's libraries open them in the ANSI code page): one
+that is not goes as its 8.3 short form, and a cacheDir with none keeps no
+engine cache (the engines are rebuilt at every load, said as a warning) rather
+than writing anywhere else.
+
+With `nvidia_npu: true` the build bundles four libraries into a Linux x64 or
+Windows x64 app, about 390 MB: LiteRT's NVIDIA dispatch and compiler plugin
+(Apache-2.0, built from LiteRT's source, `LiteRtNvidiaDispatch` and
+`LiteRtNvidiaCompiler`), and NVIDIA's
+TensorRT for RTX 1.7.1.116 (`libtensorrt_rtx.so.1`, `tensorrt_rtx_1_7.dll`)
+and CUDA runtime 12.9.79 (`libcudart.so.12`, `cudart64_12.dll`). LiteRT's two
+are a separate asset of the native release, `litertlm-nvidia-<target>.tar.gz`
+(sha256-pinned, cached per release), which the build downloads only with the
+define, as `gpu_artisan` does Google's library: the base archives every build
+downloads stay without them. NVIDIA's two are in no asset of this package. The
+app's own build downloads them
+from NVIDIA's publication on PyPI (the `tensorrt-rtx-cu12-libs` and
+`nvidia-cuda-runtime-cu12` wheels on files.pythonhosted.org), checks each
+wheel's sha256 and then each library's, and bundles the libraries unmodified
+under NVIDIA's file names, which the dispatch imports them by; they are loaded
+by full path, before the dispatch. Each wheel's licence is kept beside the
+cached library (`tensorrt_rtx/LICENSE.txt`, `cuda_runtime/License.txt`), and
+the build prints where.
+
+Setting the define means the app's developer accepts NVIDIA's terms: the
+NVIDIA TensorRT for RTX SLA
+(https://docs.nvidia.com/deeplearning/tensorrt-rtx/latest/reference/sla.html)
+and the CUDA Toolkit EULA (https://docs.nvidia.com/cuda/eula/index.html). The
+SLA (§1.1) lets a developer "distribute the Software as incorporated into a
+software application", provided "The distributable portions of the Software
+shall only be accessed by your application", and licenses it "only for use in
+systems with NVIDIA GPU". The EULA's Attachment A lists the CUDA Runtime
+(`cudart.dll` on Windows, `libcudart.so` on Linux, "including certain
+variations of these files that have version number or architecture specific
+information embedded in the file name") among the files that "may be
+distributed with applications developed by you", and its §2.3 allows Linux
+files only if "the object code files are not modified in any way". Read
+together: the runtimes are incorporated into the software application that
+sets `nvidia_npu`, accessed only by that application, and for use in systems
+with NVIDIA GPUs, which the probe enforces; they are downloaded by that
+application's build from NVIDIA's own publication, not redistributed by this
+package. The `tensorrt-rtx-cu12-libs` 1.7.1.116 wheel ships an older licence
+text, the "Software License Agreement (SLA) for NVIDIA TensorRT", whose
+distribution supplement names the `libnvinfer` libraries only; the TensorRT
+for RTX SLA above is the product's own. NVIDIA's terms also say that the
+app's own terms must be consistent with them, and the TensorRT for RTX SLA
+(§2.13) forbids disclosing to third parties output that reveals performance
+or benchmarking data relating to the Software or NVIDIA GPUs without NVIDIA's
+prior written permission.
+
+On Windows, LiteRT's NVIDIA libraries are a /MD build (the CUDA archives they
+link are): they need the Visual C++ 2015-2022 runtime (`MSVCP140.dll`,
+`VCRUNTIME140.dll`, `VCRUNTIME140_1.dll`), as the Intel NPU stack does,
+installed or shipped beside the executable, and as they are linked with MSVC
+14.44, an `MSVCP140.dll` of version 14.40 or later (older ones crash in
+`_Mtx_lock` under code built with Visual Studio 17.10 and later). A load is
+refused naming the DLL that is missing, or the loaded `MSVCP140.dll`'s path
+and version when it is older than 14.40; an old copy shipped beside the
+executable, which Windows loads before the system's, is the likely cause. `tensorrt_rtx_1_7.dll` does not load without the
+NVIDIA driver's `nvcuda.dll`. LiteRT opens the dispatch through the ANSI code
+page, so the staging directory under `%LOCALAPPDATA%` is passed in its 8.3
+short form when its path is not ASCII, and refused when it has none and the
+code page is not UTF-8.
+
+Packaging: ship NVIDIA's libraries as the build put them. Do not strip them
+or rewrite them with `patchelf` (the CUDA EULA allows Linux files only
+unmodified, and the TensorRT-RTX library is signed on Windows): in Flatpak set
+`strip: false` (or `no-debuginfo: true`) for the app's module, in a Debian
+package exclude them from `dh_strip` (`dh_strip -X libtensorrt_rtx -X
+libcudart -X libLiteRtNvidia`), and with linuxdeploy or an AppImage tool keep
+them out of its dependency rewriting. After turning `nvidia_npu` off, run
+`flutter clean`, so that no library of an earlier build is left in the
+build directory or the bundle.
+
 ### In a plain Dart program
 
 `dart run`, `dart test` and `dart build cli` bundle the native libraries
@@ -978,6 +1115,7 @@ hooks:
       google_tensor_npu: true  # Google Tensor G5/G6
       mediatek_npu: true       # MediaTek Dimensity
       gpu_artisan: true        # Google's prebuilt LiteRT-LM, for GPU_ARTISAN bundles
+      nvidia_npu: true         # NVIDIA TensorRT-RTX (Linux x64, Windows x64)
 ```
 
 `gpu_artisan` bundles Google's prebuilt LiteRT-LM 0.20.1 library from the
@@ -1031,6 +1169,20 @@ name when the new one does not fit; it is on Flutter's master since
 the define (`gpu_artisan: false`). `flutter run`, `flutter build macos`,
 `flutter test integration_test/… -d macos` and plain Dart programs are not
 affected.
+
+`nvidia_npu` fetches the release's `litertlm-nvidia-<target>.tar.gz` and
+NVIDIA's two wheels for the target from files.pythonhosted.org (see
+[NPU vendors](#npu-vendors)) on Linux x64 and Windows x64; on Linux arm64 it
+says there is nothing to bundle, and on the other targets it is not read.
+`nvidia_npu_pypi_url: <url>` fetches the wheels from an http(s) mirror of
+files.pythonhosted.org that keeps its `packages/…` paths;
+`nvidia_npu_wheels: <directory>` builds offline from a directory holding the
+two wheels under their PyPI names (the mirror is then not used, and the build
+says so), and `nvidia_npu_archives: <directory>` from one holding the
+release's `litertlm-nvidia-<target>.tar.gz`; the pinned sha256s are checked
+either way. `nvidia_tensorrt_rtx`, the name documented in
+`0.21.0-dev.20261205` (which refused it), fails the build with the line to
+move it to `nvidia_npu`, or, when it is false, to remove it.
 
 `macos_companions`, read up to litertlm_dart 0.19.1+4, is obsolete and
 ignored, with a warning. A define under the old key, which 0.19.x still read

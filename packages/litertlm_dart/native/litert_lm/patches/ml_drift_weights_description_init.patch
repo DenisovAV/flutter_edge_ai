@@ -1,0 +1,37 @@
+flutter_edge_ai (patch_c_api.sh section 41): WeightsDescription's type,
+layout and output_group_size get default member initializers (kUnknown,
+kUnknown, 1). ConvWaveMatrixApple (chosen on Apple10+ GPUs with MSL 4.0 and
+macOS 26.2+, so M5 with ML Drift e818dd26) keeps a WeightsDescription in its
+ConvParams that only the ExternalWeights creators set; CreateConvWaveMatrixApple,
+the attribute overload of CreateConvWaveMatrixAppleExternalWeights and two Int8
+overloads leave it indeterminate, and code generation reads it
+(HasBuiltInWeightsConversion, quantized_weights). A stale
+kOSpatialIOGroupI4O4 layout made a float-weight conv emit args.weights_scale
+reads and AssembleCode failed: "No GPU object with name - weights_scale",
+EmbeddingGemma 2 270m on Metal inside the example app, varying between
+processes (M5 Pro, 2026-12-07). The same pattern is in conv_generic.h,
+conv_wave_matrix.h and conv_apple_mpp.h. ML Drift main a575efa still has it.
+Against ML Drift e818dd26, strip 1.
+
+--- a/ml_drift/common/task/weights_layout.h
++++ b/ml_drift/common/task/weights_layout.h
+@@ -41,10 +41,16 @@
+ };
+ 
+ struct WeightsDescription {
+-  DataType type;
+-  WeightsLayout layout;
++  // Initialized: kernels keep a WeightsDescription in their params that only
++  // the ExternalWeights creators set, and read its layout and type in every
++  // kernel (HasBuiltInWeightsConversion). Left indeterminate, a stale
++  // kOSpatialIOGroupI4O4 layout made ConvWaveMatrixApple emit
++  // args.weights_scale reads for float weights ("No GPU object with name -
++  // weights_scale").
++  DataType type = DataType::kUnknown;
++  WeightsLayout layout = WeightsLayout::kUnknown;
+   // applicable with layouts that have OGroup.
+-  int output_group_size;  // OGroup size
++  int output_group_size = 1;  // OGroup size
+   std::vector<int> spatial_remap;  // optional, applicable with CustomGroups.
+   // applicable with CustomGroups layout.
+   std::vector<std::pair<Axis, int>> group_sizes;

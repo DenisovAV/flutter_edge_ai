@@ -1227,8 +1227,9 @@ class EngineCreateRequest {
   /// leaves LiteRT-LM's resolution (bundle metadata, else off).
   final bool? useHwMaskingForNpu;
 
-  /// The other three NPU executor flags (`npuExecutorFlags` on an NPU load);
-  /// null off the NPU, which leaves LiteRT-LM's resolution.
+  /// The other three NPU executor flags (`npuExecutorFlagsFor` the vendor on
+  /// an NPU load); null off the NPU and for a vendor that leaves LiteRT-LM's
+  /// resolution.
   final ({bool neonGreedySampling, bool hwCacheUpdate, bool hwPle})?
   npuExecutorFlags;
 
@@ -2805,7 +2806,7 @@ class LiteRtLmFfiClient {
     // mask update path off, except for a bundle whose NPU-compiled mask graphs
     // are known to be wrong (Intel's public Gemma 4 26B for Panther Lake).
     final useHwMasking = backend == 'npu' ? npuDispatch!.useHwMasking : null;
-    final npuFlags = backend == 'npu' ? npuExecutorFlags : null;
+    final npuFlags = backend == 'npu' ? npuDispatch!.executorFlags : null;
     if (useHwMasking != null) {
       runtimeLog('[LiteRtLmFfi] NPU: use_hw_masking_for_npu=$useHwMasking');
     }

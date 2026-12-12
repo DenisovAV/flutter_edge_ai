@@ -35,6 +35,29 @@ const _vendorHosts = {
   'intel': {'windows_x64'},
 };
 
+/// Where an NPU vendor compiles a generic build (one compiled for no NPU) on
+/// the device, by host: NVIDIA TensorRT-RTX on Linux x64 and Windows x64
+/// (`nvidia_npu`). A generic build's NPU cell there is that vendor's.
+const _onDeviceCompileVendor = {'linux_x64': 'nvidia', 'windows_x64': 'nvidia'};
+
+/// What such a cell says. No speed: the TensorRT for RTX SLA (§2.13)
+/// restricts disclosing NVIDIA benchmark data, so the site shows none.
+const _onDeviceCompileNote = {'nvidia': 'NVIDIA, on-device compile'};
+
+/// The models table's column of such a cell, apart from the NPU column a
+/// vendor's NPU build fills on the same host (Intel on Windows x64).
+const _onDeviceCompileLabel = {'nvidia': 'NVIDIA'};
+
+/// [cell] with [note] in front of its own note.
+Cell _withNote(Cell cell, String note) => Cell(
+  cell.status,
+  source: cell.source,
+  note: cell.note == null ? note : '$note; ${cell.note}',
+  issue: cell.issue,
+  refusedBy: cell.refusedBy,
+  log: cell.log,
+);
+
 typedef Host = ({String id, String label});
 
 typedef Claim = ({
@@ -557,7 +580,8 @@ Map<String, Map<String, Map<String, Cell>>> cells(
               ? b == 'npu' && (natural?.contains(h) ?? false)
               : web
               ? h == 'web' && b == 'gpu'
-              : h != 'web' && b != 'npu';
+              : h != 'web' &&
+                    (b != 'npu' || _onDeviceCompileVendor.containsKey(h));
           if (wouldRun) {
             cell = Cell(
               'withheld',
@@ -578,6 +602,14 @@ Map<String, Map<String, Map<String, Cell>>> cells(
                     (claim == null
                         ? const Cell('untested')
                         : Cell(claim.status, source: claim.source));
+          // A generic build on the NPU: the vendor that compiles it on the
+          // device there.
+          if (npu == null && !web && b == 'npu' && cell.status != 'broken') {
+            if (_onDeviceCompileNote[_onDeviceCompileVendor[h]]
+                case final note?) {
+              cell = _withNote(cell, note);
+            }
+          }
         } else if (withheldBackends[b] case final Map<String, Object?> w
             when h != 'web' &&
                 // An NPU build is broken on its vendor's NPU only; elsewhere,
@@ -761,6 +793,26 @@ void _checkRun(
       continue;
     }
     final runs = inputs.snapshots['${entry.data['package']}']?[id] ?? const {};
+    final target = variant['npu'] as Map<String, Object?>?;
+    final vendor = run.npuVendors[id];
+    if (byBackend.containsKey('npu') &&
+        (runs[run.host] ?? const []).contains('npu')) {
+      if (target == null && vendor == null) {
+        error(
+          '"$id" passed on ${run.host} npu, a generic build, but the run '
+          'names no npu_vendor for it',
+        );
+      } else if (target == null && vendor != _onDeviceCompileVendor[run.host]) {
+        error(
+          '"$id" passed on ${run.host} npu on $vendor, which does not compile '
+          'a generic build on the device there',
+        );
+      } else if (target != null &&
+          vendor != null &&
+          vendor != target['vendor']) {
+        error('"$id" is built for ${target['vendor']}, the run names $vendor');
+      }
+    }
     for (final b in byBackend.keys) {
       if (!(runs[run.host] ?? const []).contains(b)) {
         error('the package does not run "$id" on ${run.host} $b');
@@ -1368,8 +1420,11 @@ void _buildRow(
   for (final host in inputs.hosts) {
     for (final b in backends) {
       final c = byHost[host.id]?[b];
-      if (c == null || c.status == 'untested' || c.status == 'refused')
+      if (c == null ||
+          (c.status == 'untested' && c.note == null) ||
+          c.status == 'refused') {
         continue;
+      }
       final text = [
         if (c.note != null) _h(c.note!.replaceFirst(RegExp(r'\.$'), '')),
         if (c.source != null) _sourceHtml(inputs, c.source!),
@@ -1523,16 +1578,26 @@ String llmPlatformsBlock(SiteInputs inputs, List<Entry> entries) {
       for (final v in variants) {
         final byBackend = all['${e.id}/${v['slug']}']![host.id] ?? const {};
         for (final MapEntry(key: b, value: c) in byBackend.entries) {
-          final was = best[b];
+          // A generic build's NPU there is another vendor's than an NPU
+          // build's (NVIDIA's on-device compile, Intel's NPU on Windows
+          // x64): its own column, never merged into one status.
+          final key =
+              b == 'npu' &&
+                  v['npu'] == null &&
+                  _onDeviceCompileVendor[host.id] != null
+              ? _onDeviceCompileVendor[host.id]!
+              : b;
+          final was = best[key];
           if (was == null || _rank.indexOf(c.status) < _rank.indexOf(was)) {
-            best[b] = c.status;
+            best[key] = c.status;
           }
         }
       }
       final parts = [
-        for (final b in backends)
+        for (final b in [...backends, ..._onDeviceCompileLabel.keys])
           if (best[b] case final status? when status != 'refused')
-            '${b.toUpperCase()}&nbsp;${_legend[status]!.$1}',
+            '${_onDeviceCompileLabel[b] ?? b.toUpperCase()}'
+                '&nbsp;${_legend[status]!.$1}',
       ];
       row.write(' ${parts.join(' ')} |');
     }
@@ -1550,6 +1615,19 @@ String llmPlatformsBlock(SiteInputs inputs, List<Entry> entries) {
             '- [${e.data['display_name']}](/docs/registry#${e.id}) '
                 '`${v['slug']}`: ${needsUserDefine(define)}',
   ];
+  final onDevice = {
+    for (final row in all.values)
+      for (final MapEntry(key: host, value: byBackend) in row.entries)
+        if (byBackend.containsKey('npu'))
+          if (_onDeviceCompileVendor[host] case final vendor?) vendor,
+  };
+  if (onDevice.contains('nvidia')) {
+    needs.add(
+      '- Every generic build on the NVIDIA column (an NVIDIA RTX GPU through '
+      'TensorRT-RTX, which compiles it on the device at its first load; '
+      'Linux x64 and Windows x64): ${needsUserDefine('nvidia_npu')}',
+    );
+  }
   if (needs.isNotEmpty) {
     out
       ..writeln()

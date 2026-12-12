@@ -511,13 +511,16 @@ void main() {
           _loadRefusal(
             'LiteRT-LM',
             allOf(
-              contains(
-                Abi.current() == Abi.windowsX64
-                    ? 'runs Intel NPU bundles only'
-                    : 'Qualcomm Android and Qualcomm Linux arm64, and on Google '
-                          'Tensor G5/G6 Android devices, and on MediaTek Dimensity Android devices, and on Intel NPUs with '
-                          'Windows x64, only',
-              ),
+              contains(switch (Abi.current()) {
+                // A host with an NPU vendor of its own names it; the others
+                // name where EmbeddingGemma 2 runs on an NPU at all.
+                Abi.windowsX64 => 'runs Intel NPU bundles only',
+                _ =>
+                  'Qualcomm Android and Qualcomm Linux arm64, and on Google '
+                      'Tensor G5/G6 Android devices, and on MediaTek Dimensity '
+                      'Android devices, and on Intel NPUs with Windows x64, '
+                      'only',
+              }),
               contains('${Abi.current()}'),
             ),
           ),
@@ -1105,6 +1108,9 @@ final class _QualcommAndroid implements LiteRtLmNpuHost {
     NpuStack.intel => throw StateError(
       'an Android host has no Intel stack to ask about',
     ),
+    NpuStack.appleCoreAi || NpuStack.nvidiaTensorRtRtx => throw StateError(
+      'an Android host has no ${vendor.label} stack to ask about',
+    ),
   };
   @override
   String? unreachable(NpuStack vendor) => null;
@@ -1132,6 +1138,9 @@ final class _IntelWindows implements LiteRtLmNpuHost {
     ),
     NpuStack.mediatek => throw StateError(
       'a Windows host has no MediaTek stack to ask about',
+    ),
+    NpuStack.appleCoreAi || NpuStack.nvidiaTensorRtRtx => throw StateError(
+      'this fake is specifically an Intel Windows PC',
     ),
   };
   @override

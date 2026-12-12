@@ -24,7 +24,7 @@ import '../runtime/native_hosts.dart'
         liteRtLmEmbeddingGpuAbis,
         liteRtLmEmbeddingGpuMeasured,
         liteRtLmEmbeddingGpuRefusedAbis;
-import '../runtime/npu_stacks.dart' show NpuStack;
+import '../runtime/npu_stacks.dart' show NpuStack, embeddingGemma2NpuMeasured;
 import '../runtime/runtime_log.dart' show runtimeLog;
 import '../bundle/litertlm_bundle_info.dart' show LiteRtLmBundleException;
 import 'dart:io' show FileSystemException;
@@ -203,6 +203,16 @@ Future<LiteRtLmEmbeddingConfig> embedderConfigFor(
           'runs.',
         );
       }
+      // Apple Core AI and NVIDIA TensorRT-RTX have run LLMs only: an
+      // EmbeddingGemma 2 bundle there is refused until a run measures it, as
+      // an unmeasured GPU host is.
+      if (!embeddingGemma2NpuMeasured(vendor)) {
+        refuse(
+          '$file is compiled for the $target NPU. EmbeddingGemma 2 on the '
+          '${vendor.label} NPU has not been run, so it is refused rather than '
+          'run unmeasured; load the generic bundle on the CPU or the GPU.',
+        );
+      }
       npuTarget = target;
       // The stack and the device are checked as for Engine.create, a
       // prepared directory or not; the directory only replaces the one the
@@ -216,7 +226,9 @@ Future<LiteRtLmEmbeddingConfig> embedderConfigFor(
       )) {
         refuse('$file needs the $target NPU, and $reason.');
       }
-      dispatchDir = dir ?? await host.prepareDispatchDir(vendor);
+      // A caller's directory comes back from the wrapping host, under the
+      // same one-vendor guard.
+      dispatchDir = await host.prepareDispatchDir(vendor);
   }
   if (config.activationDataType case final type? when !gpu) {
     runtimeLog(

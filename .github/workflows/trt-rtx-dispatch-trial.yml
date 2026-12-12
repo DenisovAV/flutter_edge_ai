@@ -1,0 +1,257 @@
+name: TensorRT-RTX dispatch trial
+
+# A trial, not a release input: builds LiteRT's NVIDIA TensorRT-RTX dispatch
+# (libLiteRtDispatch_Nvidia) and compiler plugin (libLiteRtCompilerPlugin_Nvidia)
+# from the LiteRT pin of a LiteRT-LM ref, on Linux x64 and Windows x64, and
+# uploads them as artifacts to compare with Google's nightly prebuilts. Nothing
+# here runs on a GPU, nothing is published, and nothing NVIDIA-licensed is
+# uploaded: the CUDA toolkit and the TensorRT-RTX SDK that Bazel downloads
+# (@litert//third_party/nvidia_sdk, sha256-pinned there) are used at build
+# time only.
+#
+# Built inside the LiteRT-LM tree (as @litert targets, after patch_c_api.sh),
+# so the toolchain, flags and patches are the ones our runtime is built with.
+# LiteRT-LM's WORKSPACE declares no NVIDIA repositories, so this job appends
+# LiteRT's own two (local_cuda, local_tensorrt_rtx) to it.
+
+on:
+  # workflow_dispatch reaches only workflows on the default branch; while this
+  # file lives on a native branch alone, a push that changes it runs it.
+  push:
+    branches: [native/v0.21.0]
+    paths: [.github/workflows/trt-rtx-dispatch-trial.yml]
+  workflow_dispatch:
+    inputs:
+      litertlm_version:
+        description: 'LiteRT-LM ref (tag, branch, or commit SHA)'
+        required: true
+        default: '20a7fbbfe72eba50c5e35d22b997f871c1543a06'
+
+jobs:
+  linux-x86_64:
+    name: Linux x86_64
+    runs-on: ubuntu-22.04
+    timeout-minutes: 240
+    env:
+      LITERTLM_VERSION: ${{ inputs.litertlm_version || '20a7fbbfe72eba50c5e35d22b997f871c1543a06' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install clang-18
+        run: |
+          wget -qO- https://apt.llvm.org/llvm.sh | sudo bash -s -- 18
+          sudo ln -sf /usr/bin/clang-18 /usr/bin/clang
+          sudo ln -sf /usr/bin/clang++-18 /usr/bin/clang++
+
+      - name: Clone LiteRT-LM
+        run: |
+          git clone https://github.com/google-ai-edge/LiteRT-LM /tmp/LiteRT-LM
+          cd /tmp/LiteRT-LM && git checkout "$LITERTLM_VERSION"
+
+      - name: Patch C API
+        env:
+          LITERTLM_KERNEL_WG_PATCH: '0'
+        run: bash packages/litertlm_dart/native/litert_lm/patch_c_api.sh /tmp/LiteRT-LM
+
+      - name: Declare the NVIDIA SDK repositories
+        run: |
+          cat >> /tmp/LiteRT-LM/WORKSPACE <<'EOF'
+
+          # trt-rtx-dispatch-trial.yml: LiteRT's NVIDIA SDK repositories.
+          load(
+              "@litert//third_party/nvidia_sdk:repositories.bzl",
+              "local_cuda_repository",
+              "local_tensorrt_rtx_repository",
+          )
+
+          local_cuda_repository(name = "local_cuda")
+
+          local_tensorrt_rtx_repository(name = "local_tensorrt_rtx")
+          EOF
+
+      - name: Build dispatch and compiler plugin
+        run: |
+          cd /tmp/LiteRT-LM
+          # nvcc gets -I. only on Linux (third_party/nvidia_cuda/build_defs.bzl):
+          # in a tree where LiteRT is the external repository @litert, its
+          # headers are under external/litert. CPATH reaches the host
+          # compiler's preprocessor, which nvcc runs for every pass.
+          bazelisk build -c opt --strip=always \
+            --define=litert_runtime_link_mode=dynamic \
+            --action_env=CPATH=external/litert \
+            '@litert//litert/vendors/nvidia/dispatch:dispatch_api_so' \
+            '@litert//litert/vendors/nvidia/compiler:compiler_plugin_so'
+
+      - name: Collect and describe
+        run: |
+          mkdir -p out
+          for n in dispatch/libLiteRtDispatch_Nvidia.so compiler/libLiteRtCompilerPlugin_Nvidia.so; do
+            cp "/tmp/LiteRT-LM/bazel-bin/external/litert/litert/vendors/nvidia/$n" out/
+          done
+          cd out
+          sha256sum *.so | tee SHA256SUMS
+          for f in *.so; do
+            {
+              echo "== $f"; ls -l "$f"
+              readelf -h "$f" | grep -E 'Class|Machine'
+              readelf -d "$f" | grep -E 'NEEDED|SONAME|RPATH|RUNPATH'
+              echo "-- GLIBC/GLIBCXX/CXXABI max"
+              objdump -T "$f" | grep -oE '(GLIBC|GLIBCXX|CXXABI)_[0-9.]+' | sort -uV | tail -n 6
+              echo "-- exported (defined) dynamic symbols"
+              nm -D --defined-only "$f" | awk '{print $3}' | sort
+              echo "-- undefined LiteRt* symbols"
+              nm -D --undefined-only "$f" | awk '{print $2}' | grep -E '^LiteRt' | sort
+            } > "$f.txt"
+          done
+          ls -l
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trt-rtx-linux_x86_64
+          path: out/
+          if-no-files-found: error
+
+  windows-x86_64:
+    name: Windows x86_64
+    # CUDA 12.9's nvcc accepts MSVC up to the VS 2022 toolsets; pin the image
+    # that carries VS 2022 rather than windows-latest.
+    runs-on: windows-2022
+    timeout-minutes: 300
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      LITERTLM_VERSION: ${{ inputs.litertlm_version || '20a7fbbfe72eba50c5e35d22b997f871c1543a06' }}
+      ANDROID_NDK_HOME: ''
+      BAZEL_OUTPUT_BASE: 'D:\b'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Exclude the Bazel output base from Defender
+        continue-on-error: true
+        run: |
+          Add-MpPreference -ExclusionPath "$env:BAZEL_OUTPUT_BASE" -ErrorAction SilentlyContinue
+          Add-MpPreference -ExclusionProcess "bazel.exe" -ErrorAction SilentlyContinue
+
+      - name: Enable symlinks
+        run: git config --global core.symlinks true
+
+      - name: Clone LiteRT-LM
+        run: |
+          git clone https://github.com/google-ai-edge/LiteRT-LM C:\LiteRT-LM
+          if ($LASTEXITCODE -ne 0) { throw "git clone failed ($LASTEXITCODE)" }
+          cd C:\LiteRT-LM
+          git checkout "$env:LITERTLM_VERSION"
+          if ($LASTEXITCODE -ne 0) { throw "git checkout failed ($LASTEXITCODE)" }
+
+      - name: Patch C API
+        env:
+          LITERTLM_KERNEL_WG_PATCH: '0'
+        shell: bash
+        run: bash packages/litertlm_dart/native/litert_lm/patch_c_api.sh C:/LiteRT-LM
+
+      - name: Declare the NVIDIA SDK repositories
+        shell: bash
+        run: |
+          cat >> C:/LiteRT-LM/WORKSPACE <<'EOF'
+
+          # trt-rtx-dispatch-trial.yml: LiteRT's NVIDIA SDK repositories.
+          load(
+              "@litert//third_party/nvidia_sdk:repositories.bzl",
+              "local_cuda_repository",
+              "local_tensorrt_rtx_repository",
+          )
+
+          local_cuda_repository(name = "local_cuda")
+
+          local_tensorrt_rtx_repository(name = "local_tensorrt_rtx")
+          EOF
+
+      - name: Build dispatch and compiler plugin (/MD, as Google's)
+        run: |
+          # As build-litertlm-native.yml: BAZEL_SH for TensorFlow's patch_cmds
+          # (patch_c_api.sh section 32), --config=windows_x86_64 for AVX2.
+          # No static_link_msvcrt: LiteRT's nvcc rule compiles the CUDA
+          # archives with -Xcompiler=/MD, which an /MT link refuses (LNK2038).
+          $env:PATH = "C:\Program Files\Git\usr\bin;$env:PATH"
+          $env:BAZEL_SH = "C:\Program Files\Git\usr\bin\bash.exe"
+          cd C:\LiteRT-LM
+          bazel --output_base="$env:BAZEL_OUTPUT_BASE" `
+            build -c opt `
+            --config=windows_x86_64 `
+            --linkopt=/OPT:REF --linkopt=/OPT:ICF `
+            --build_tag_filters='-nowindows' `
+            --features=compiler_param_file `
+            --features=archive_param_file `
+            --spawn_strategy=local `
+            --define=litert_runtime_link_mode=dynamic `
+            '@litert//litert/vendors/nvidia/dispatch:dispatch_api_so' `
+            '@litert//litert/vendors/nvidia/compiler:compiler_plugin_so'
+          if ($LASTEXITCODE -ne 0) { throw "NVIDIA build failed (exit $LASTEXITCODE)" }
+
+      - uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Collect and describe
+        run: |
+          New-Item -ItemType Directory -Path out -Force | Out-Null
+          foreach ($n in 'dispatch\libLiteRtDispatch_Nvidia.so', 'compiler\libLiteRtCompilerPlugin_Nvidia.so') {
+            Copy-Item "C:\LiteRT-LM\bazel-bin\external\litert\litert\vendors\nvidia\$n" out\
+          }
+          cd out
+          Get-ChildItem *.so | ForEach-Object {
+            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
+          } | Tee-Object SHA256SUMS
+          Get-ChildItem *.so | ForEach-Object {
+            $t = "$($_.Name).txt"
+            "== $($_.Name) $($_.Length)" | Out-File $t
+            dumpbin /nologo /headers $_.FullName | Select-String 'machine|DLL characteristics' | Out-File -Append $t
+            "-- imports (normal and delay-load)" | Out-File -Append $t
+            dumpbin /nologo /dependents $_.FullName | Out-File -Append $t
+            "-- exports" | Out-File -Append $t
+            dumpbin /nologo /exports $_.FullName | Out-File -Append $t
+            "-- LiteRt* imports" | Out-File -Append $t
+            dumpbin /nologo /imports $_.FullName | Select-String 'LiteRt' | Out-File -Append $t
+          }
+          Get-ChildItem
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trt-rtx-windows_x86_64
+          path: out/
+          if-no-files-found: error
+
+      - name: Try a static CRT link (/MT)
+        # Informational: whether the NVIDIA libraries can drop the VC++
+        # runtime as LiteRtLm.dll does (static_link_msvcrt, #456). Expected to
+        # fail while the CUDA archives are /MD.
+        continue-on-error: true
+        run: |
+          $env:PATH = "C:\Program Files\Git\usr\bin;$env:PATH"
+          $env:BAZEL_SH = "C:\Program Files\Git\usr\bin\bash.exe"
+          cd C:\LiteRT-LM
+          bazel --output_base="$env:BAZEL_OUTPUT_BASE" `
+            build -c opt `
+            --config=windows_x86_64 `
+            --linkopt=/OPT:REF --linkopt=/OPT:ICF `
+            --build_tag_filters='-nowindows' `
+            --features=compiler_param_file `
+            --features=archive_param_file `
+            --features=static_link_msvcrt `
+            --spawn_strategy=local `
+            --define=litert_runtime_link_mode=dynamic `
+            '@litert//litert/vendors/nvidia/dispatch:dispatch_api_so' `
+            '@litert//litert/vendors/nvidia/compiler:compiler_plugin_so'
+          if ($LASTEXITCODE -ne 0) { throw "static CRT link failed (exit $LASTEXITCODE)" }
+          New-Item -ItemType Directory -Path C:\out-mt -Force | Out-Null
+          foreach ($n in 'dispatch\libLiteRtDispatch_Nvidia.so', 'compiler\libLiteRtCompilerPlugin_Nvidia.so') {
+            Copy-Item "C:\LiteRT-LM\bazel-bin\external\litert\litert\vendors\nvidia\$n" C:\out-mt\
+            dumpbin /nologo /dependents "C:\out-mt\$(Split-Path $n -Leaf)"
+          }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        continue-on-error: true
+        with:
+          name: trt-rtx-windows_x86_64-mt
+          path: C:\out-mt\
+          if-no-files-found: ignore

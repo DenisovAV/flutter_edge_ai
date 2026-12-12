@@ -122,6 +122,54 @@ void main() {
       expect(_here(gemma.npuPtl, 'android_arm64'), _none);
     });
 
+    test('a generic file also offers the NPU on Linux x64 and Windows x64, '
+        'where NVIDIA TensorRT-RTX compiles it on the device (with '
+        'nvidia_npu, known only at load, as for the other opt-in vendors)', () {
+      for (final abi in ['linux_x64', 'windows_x64']) {
+        expect(_here(gemma.generic, abi), {
+          PreferredBackend.gpu,
+          PreferredBackend.cpu,
+          PreferredBackend.npu,
+        }, reason: abi);
+        // Not a GPU_ARTISAN build, not another vendor's NPU build.
+        expect(_here(gemma.gpu, abi), _gpu, reason: abi);
+        expect(_here(gemma.npuSm8750, abi), _none, reason: abi);
+      }
+      for (final abi in ['linux_arm64', 'android_arm64', 'macos_arm64']) {
+        expect(
+          _here(gemma.generic, abi),
+          isNot(contains(PreferredBackend.npu)),
+          reason: abi,
+        );
+      }
+      // The web never offers it.
+      expect(_here(gemma.generic, null), _none);
+      expect(_here(gemma.webGpu, null), _gpu);
+    });
+
+    test('a GPU the registry withholds as broken offers no NPU either: the '
+        'on-device compile is the GPU\'s', () {
+      for (final variant in [
+        LiteRtLmModels.translategemma4bIt.int4,
+        LiteRtLmModels.translategemma4bIt.int8,
+      ]) {
+        for (final abi in ['linux_x64', 'windows_x64']) {
+          expect(_here(variant, abi), _cpu, reason: '${variant.id} $abi');
+        }
+      }
+    });
+
+    test('an EmbeddingGemma 2 bundle on Linux x64 and Windows x64 runs '
+        'exactly where its own rule says, never the LLM on-device compile', () {
+      final text = LiteRtEmbedders.embeddinggemma2Text270m.generic;
+      for (final abi in ['linux_x64', 'windows_x64']) {
+        expect(_here(text, abi), {
+          PreferredBackend.cpu,
+          PreferredBackend.gpu,
+        }, reason: abi);
+      }
+    });
+
     test('a MediaTek build runs on Android arm64 only', () {
       for (final MapEntry(key: host, value: abi) in _hosts.entries) {
         expect(
@@ -317,6 +365,28 @@ void main() {
             loader.difference(_withheld[v.id] ?? const {}),
             reason: v.id,
           );
+          // Where a vendor compiles a generic bundle on the device, the
+          // loader's rule with that compile reachable.
+          final onDevice = {
+            for (final b in textBackendsAllowedForTesting(
+              info.info,
+              onDeviceCompile: true,
+            ))
+              b.toCore,
+          };
+          final withheld = _withheld[v.id] ?? const <PreferredBackend>{};
+          for (final abi in ['linux_x64', 'windows_x64']) {
+            expect(
+              _here(v, abi),
+              onDevice.difference({
+                ...withheld,
+                // A withheld GPU takes the on-device compile with it.
+                if (withheld.contains(PreferredBackend.gpu))
+                  PreferredBackend.npu,
+              }),
+              reason: '${v.id} on $abi',
+            );
+          }
         } else {
           expect(
             loader,

@@ -99,6 +99,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -107,6 +111,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -147,7 +155,7 @@
       "android_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "documented",
@@ -157,7 +165,7 @@
       "ios_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "stale",
@@ -178,7 +186,7 @@
       "windows_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "documented",
@@ -199,7 +207,7 @@
       "linux_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -527,7 +535,7 @@
       "android_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "verified",
@@ -538,7 +546,7 @@
       "ios_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "verified",
@@ -583,7 +591,7 @@
       "linux_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "documented",
@@ -920,7 +928,7 @@
       "android_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "verified",
@@ -931,7 +939,7 @@
       "ios_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "verified",
@@ -942,7 +950,7 @@
       "macos_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "verified",
@@ -953,7 +961,7 @@
       "windows_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "verified",
@@ -976,7 +984,7 @@
       "linux_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "documented",
@@ -1322,7 +1330,7 @@
       "android_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "documented",
@@ -1332,7 +1340,7 @@
       "ios_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "stale",
@@ -1343,7 +1351,7 @@
       "macos_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "documented",
@@ -1353,7 +1361,7 @@
       "windows_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "documented",
@@ -1363,7 +1371,7 @@
       "linux_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "documented",
@@ -1373,7 +1381,7 @@
       "linux_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -1421,7 +1429,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       }
      }
@@ -1458,7 +1466,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       }
      }
@@ -1495,13 +1503,13 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       }
      }
@@ -1538,13 +1546,13 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       }
      }
@@ -1581,13 +1589,13 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       }
      }
@@ -1624,13 +1632,13 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       }
      }
@@ -1667,7 +1675,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       }
      }
@@ -1704,7 +1712,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       }
      }
@@ -1735,7 +1743,7 @@
       "android_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "documented",
@@ -1745,7 +1753,7 @@
       "ios_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "documented",
@@ -1755,7 +1763,7 @@
       "macos_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "documented",
@@ -1765,7 +1773,7 @@
       "windows_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "documented",
@@ -1775,7 +1783,7 @@
       "linux_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "documented",
@@ -1785,7 +1793,7 @@
       "linux_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -1833,7 +1841,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       }
      }
@@ -1870,7 +1878,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       }
      }
@@ -1907,13 +1915,13 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       }
      }
@@ -1950,13 +1958,13 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       }
      }
@@ -1993,13 +2001,13 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       }
      }
@@ -2036,13 +2044,13 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       }
      }
@@ -2079,7 +2087,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       }
      }
@@ -2116,7 +2124,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       }
      }
@@ -2147,7 +2155,7 @@
       "android_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "documented",
@@ -2157,7 +2165,7 @@
       "ios_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "documented",
@@ -2167,7 +2175,7 @@
       "macos_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "documented",
@@ -2177,7 +2185,7 @@
       "windows_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "documented",
@@ -2187,7 +2195,7 @@
       "linux_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "documented",
@@ -2197,7 +2205,7 @@
       "linux_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -2245,7 +2253,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       }
      }
@@ -2282,7 +2290,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       }
      }
@@ -2319,13 +2327,13 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       }
      }
@@ -2362,13 +2370,13 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       }
      }
@@ -2405,13 +2413,13 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       }
      }
@@ -2448,13 +2456,13 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       }
      }
@@ -2491,7 +2499,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       }
      }
@@ -2528,7 +2536,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       }
      }
@@ -2559,7 +2567,7 @@
       "android_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "documented",
@@ -2569,7 +2577,7 @@
       "ios_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "documented",
@@ -2579,7 +2587,7 @@
       "macos_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "documented",
@@ -2589,7 +2597,7 @@
       "windows_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "documented",
@@ -2599,7 +2607,7 @@
       "linux_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "documented",
@@ -2609,7 +2617,7 @@
       "linux_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -2657,7 +2665,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       }
      }
@@ -2694,7 +2702,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       }
      }
@@ -2731,13 +2739,13 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       }
      }
@@ -2774,13 +2782,13 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       }
      }
@@ -2817,13 +2825,13 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       }
      }
@@ -2860,13 +2868,13 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       }
      }
@@ -2903,7 +2911,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       }
      }
@@ -2940,7 +2948,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       }
      }
@@ -3010,6 +3018,10 @@
         "status": "stale",
         "source": "evidence/2026-11-30_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu-3.json",
         "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -3019,6 +3031,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -3150,6 +3166,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -3158,6 +3178,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -3241,6 +3265,10 @@
         "status": "verified",
         "source": "evidence/2026-12-05_windows_x64_lunar-lake-core-ultra-7-258v.json",
         "note": "Lunar Lake Core Ultra 7 258V, 2026-12-05, litertlm_dart 0.20.1"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -3253,6 +3281,10 @@
         "status": "verified",
         "source": "evidence/2026-12-05_linux_x64_gce-n1-standard-4-tesla-t4.json",
         "note": "GCE n1-standard-4 Tesla T4, 2026-12-05, litertlm_dart 0.20.1"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -3301,7 +3333,7 @@
       "android_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "documented",
@@ -3311,7 +3343,7 @@
       "ios_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "stale",
@@ -3322,7 +3354,7 @@
       "macos_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "documented",
@@ -3332,7 +3364,7 @@
       "windows_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "documented",
@@ -3342,7 +3374,7 @@
       "linux_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "documented",
@@ -3352,7 +3384,7 @@
       "linux_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -3392,7 +3424,7 @@
       "android_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "documented",
@@ -3402,7 +3434,7 @@
       "ios_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "documented",
@@ -3412,7 +3444,7 @@
       "macos_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "documented",
@@ -3422,7 +3454,7 @@
       "windows_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "documented",
@@ -3432,7 +3464,7 @@
       "linux_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "documented",
@@ -3442,7 +3474,7 @@
       "linux_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -3482,7 +3514,7 @@
       "android_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "documented",
@@ -3492,7 +3524,7 @@
       "ios_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "documented",
@@ -3502,7 +3534,7 @@
       "macos_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "documented",
@@ -3512,7 +3544,7 @@
       "windows_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "documented",
@@ -3522,7 +3554,7 @@
       "linux_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "documented",
@@ -3532,7 +3564,7 @@
       "linux_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -3572,7 +3604,7 @@
       "android_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -3581,7 +3613,7 @@
       "ios_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -3590,7 +3622,7 @@
       "macos_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -3599,7 +3631,7 @@
       "windows_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -3608,7 +3640,7 @@
       "linux_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -3617,7 +3649,7 @@
       "linux_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -3657,7 +3689,7 @@
       "android_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -3666,7 +3698,7 @@
       "ios_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -3675,7 +3707,7 @@
       "macos_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -3684,7 +3716,7 @@
       "windows_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -3693,7 +3725,7 @@
       "linux_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -3702,7 +3734,7 @@
       "linux_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -3742,7 +3774,7 @@
       "android_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -3751,7 +3783,7 @@
       "ios_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -3760,7 +3792,7 @@
       "macos_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -3769,7 +3801,7 @@
       "windows_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -3778,7 +3810,7 @@
       "linux_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -3787,7 +3819,7 @@
       "linux_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -3827,7 +3859,7 @@
       "android_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -3836,7 +3868,7 @@
       "ios_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -3845,7 +3877,7 @@
       "macos_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -3854,7 +3886,7 @@
       "windows_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -3863,7 +3895,7 @@
       "linux_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -3872,7 +3904,7 @@
       "linux_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -3912,7 +3944,7 @@
       "android_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -3921,7 +3953,7 @@
       "ios_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -3930,7 +3962,7 @@
       "macos_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -3939,7 +3971,7 @@
       "windows_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -3948,7 +3980,7 @@
       "linux_x64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -3957,7 +3989,7 @@
       "linux_arm64": {
        "gpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        },
        "cpu": {
         "status": "untested"
@@ -4042,6 +4074,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -4053,6 +4089,10 @@
         "status": "stale",
         "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
         "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -4298,6 +4338,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -4307,6 +4351,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -4441,6 +4489,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -4450,6 +4502,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -4573,6 +4629,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -4582,6 +4642,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -4653,7 +4717,7 @@
        },
        "cpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       },
       "ios_arm64": {
@@ -4662,7 +4726,7 @@
        },
        "cpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       },
       "macos_arm64": {
@@ -4671,7 +4735,7 @@
        },
        "cpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       },
       "windows_x64": {
@@ -4680,7 +4744,7 @@
        },
        "cpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       },
       "linux_x64": {
@@ -4689,7 +4753,7 @@
        },
        "cpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       },
       "linux_arm64": {
@@ -4698,7 +4762,7 @@
        },
        "cpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       }
      }
@@ -4774,6 +4838,10 @@
         "status": "verified",
         "source": "evidence/2026-12-10_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
         "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -4786,6 +4854,10 @@
         "status": "verified",
         "source": "evidence/2026-12-10_linux_x64_gce-n1-standard-4-tesla-t4-2.json",
         "note": "GCE n1-standard-4 Tesla T4, 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -4826,7 +4898,7 @@
        },
        "cpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       },
       "ios_arm64": {
@@ -4835,7 +4907,7 @@
        },
        "cpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       },
       "macos_arm64": {
@@ -4844,7 +4916,7 @@
        },
        "cpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       },
       "windows_x64": {
@@ -4853,7 +4925,7 @@
        },
        "cpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       },
       "linux_x64": {
@@ -4862,7 +4934,7 @@
        },
        "cpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       },
       "linux_arm64": {
@@ -4871,7 +4943,7 @@
        },
        "cpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       }
      }
@@ -5159,6 +5231,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -5168,6 +5244,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -5204,7 +5284,7 @@
        },
        "cpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       },
       "ios_arm64": {
@@ -5213,7 +5293,7 @@
        },
        "cpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       },
       "macos_arm64": {
@@ -5222,7 +5302,7 @@
        },
        "cpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       },
       "windows_x64": {
@@ -5231,7 +5311,7 @@
        },
        "cpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       },
       "linux_x64": {
@@ -5240,7 +5320,7 @@
        },
        "cpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       },
       "linux_arm64": {
@@ -5249,7 +5329,7 @@
        },
        "cpu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_litertlm 1.23.1"
+        "refused_by": "flutter_edge_ai_litertlm 1.24.0-dev.20261205"
        }
       }
      }
@@ -5463,6 +5543,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -5472,6 +5556,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -5527,6 +5615,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -5535,6 +5627,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -5606,6 +5702,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -5615,6 +5715,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -5988,7 +6092,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -6023,7 +6127,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -6058,7 +6162,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -6093,7 +6197,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -6128,7 +6232,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -6163,7 +6267,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -6198,7 +6302,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -6233,7 +6337,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -6268,7 +6372,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -6303,7 +6407,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -6338,7 +6442,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -6373,7 +6477,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -6408,13 +6512,13 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -6449,13 +6553,13 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -6490,13 +6594,13 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -6531,13 +6635,13 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -6572,13 +6676,13 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -6613,13 +6717,13 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -6654,13 +6758,13 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -6864,7 +6968,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -6899,7 +7003,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -6934,7 +7038,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -6969,7 +7073,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -7004,7 +7108,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -7039,7 +7143,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -7074,7 +7178,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -7109,7 +7213,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -7144,7 +7248,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -7179,7 +7283,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -7214,7 +7318,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -7249,7 +7353,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -7284,13 +7388,13 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -7325,13 +7429,13 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -7366,13 +7470,13 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -7407,13 +7511,13 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -7448,13 +7552,13 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -7489,13 +7593,13 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -7530,13 +7634,13 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -7571,7 +7675,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -7633,6 +7737,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -7642,6 +7750,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -7722,6 +7834,10 @@
         "status": "stale",
         "source": "evidence/2026-11-30_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
         "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -7734,6 +7850,10 @@
         "status": "stale",
         "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
         "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -7805,6 +7925,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -7814,6 +7938,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -7897,6 +8025,10 @@
         "status": "stale",
         "source": "evidence/2026-11-30_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
         "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -7909,6 +8041,10 @@
         "status": "stale",
         "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
         "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -7964,6 +8100,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -7972,6 +8112,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -8043,6 +8187,10 @@
        "cpu": {
         "status": "documented",
         "source": "website/content/docs/models.md@0c626b2995555fdd76e920b2a51697215c80976b:262"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -8052,6 +8200,10 @@
        "cpu": {
         "status": "documented",
         "source": "website/content/docs/models.md@0c626b2995555fdd76e920b2a51697215c80976b:262"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -8123,6 +8275,11 @@
         "status": "withheld",
         "note": "The catalog offers the dynamic INT4 build. This file failed to load from flutter_edge_ai_litertlm 1.7.0 until the repo replaced its tokenizer on 2026-10-13; the bytes pinned here are the replacement, which loads on macOS (litertlm 1.15.0) and has not been run elsewhere. A copy downloaded before 2026-10-13 still fails.",
         "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/659"
+       },
+       "npu": {
+        "status": "withheld",
+        "note": "The catalog offers the dynamic INT4 build. This file failed to load from flutter_edge_ai_litertlm 1.7.0 until the repo replaced its tokenizer on 2026-10-13; the bytes pinned here are the replacement, which loads on macOS (litertlm 1.15.0) and has not been run elsewhere. A copy downloaded before 2026-10-13 still fails.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/659"
        }
       },
       "linux_x64": {
@@ -8132,6 +8289,11 @@
         "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/659"
        },
        "cpu": {
+        "status": "withheld",
+        "note": "The catalog offers the dynamic INT4 build. This file failed to load from flutter_edge_ai_litertlm 1.7.0 until the repo replaced its tokenizer on 2026-10-13; the bytes pinned here are the replacement, which loads on macOS (litertlm 1.15.0) and has not been run elsewhere. A copy downloaded before 2026-10-13 still fails.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/659"
+       },
+       "npu": {
         "status": "withheld",
         "note": "The catalog offers the dynamic INT4 build. This file failed to load from flutter_edge_ai_litertlm 1.7.0 until the repo replaced its tokenizer on 2026-10-13; the bytes pinned here are the replacement, which loads on macOS (litertlm 1.15.0) and has not been run elsewhere. A copy downloaded before 2026-10-13 still fails.",
         "issue": "https://github.com/DenisovAV/flutter_edge_ai/issues/659"
@@ -8210,6 +8372,11 @@
         "status": "withheld",
         "note": "Its chat template renders message content as empty, because LiteRT-LM passes content as a list of parts and the template reads it only as a string. Measured on macOS CPU (litertlm_dart 0.20.0+3, native-v0.20.0, 2026-11-29) - a user turn rendered as an empty user block and the model answered something else; with a system instruction the turn failed (the template adds a string to a sequence). The dynamic INT4 build, on another template, answered both.",
         "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/903"
+       },
+       "npu": {
+        "status": "withheld",
+        "note": "Its chat template renders message content as empty, because LiteRT-LM passes content as a list of parts and the template reads it only as a string. Measured on macOS CPU (litertlm_dart 0.20.0+3, native-v0.20.0, 2026-11-29) - a user turn rendered as an empty user block and the model answered something else; with a system instruction the turn failed (the template adds a string to a sequence). The dynamic INT4 build, on another template, answered both.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/903"
        }
       },
       "linux_x64": {
@@ -8219,6 +8386,11 @@
         "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/903"
        },
        "cpu": {
+        "status": "withheld",
+        "note": "Its chat template renders message content as empty, because LiteRT-LM passes content as a list of parts and the template reads it only as a string. Measured on macOS CPU (litertlm_dart 0.20.0+3, native-v0.20.0, 2026-11-29) - a user turn rendered as an empty user block and the model answered something else; with a system instruction the turn failed (the template adds a string to a sequence). The dynamic INT4 build, on another template, answered both.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/903"
+       },
+       "npu": {
         "status": "withheld",
         "note": "Its chat template renders message content as empty, because LiteRT-LM passes content as a list of parts and the template reads it only as a string. Measured on macOS CPU (litertlm_dart 0.20.0+3, native-v0.20.0, 2026-11-29) - a user turn rendered as an empty user block and the model answered something else; with a system instruction the turn failed (the template adds a string to a sequence). The dynamic INT4 build, on another template, answered both.",
         "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/903"
@@ -8555,6 +8727,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -8569,6 +8745,10 @@
         "source": "evidence/2026-12-08_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
         "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-12-08, litertlm_dart 0.20.1+1",
         "log": "https://gist.github.com/samarthsinh2660/b14850217c49bb97db5078ae428606cc"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -8630,6 +8810,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -8644,6 +8828,10 @@
         "source": "evidence/2026-12-08_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
         "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-12-08, litertlm_dart 0.20.1+1",
         "log": "https://gist.github.com/samarthsinh2660/b14850217c49bb97db5078ae428606cc"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -8798,6 +8986,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -8812,6 +9004,10 @@
         "source": "evidence/2026-12-08_linux_x64_linux-x64-i5-12450h-intel-adl-gt2-gpu-cpu-runs.json",
         "note": "Linux x64 i5-12450H, Intel ADL GT2 GPU, CPU runs, 2026-12-08, litertlm_dart 0.20.1+1",
         "log": "https://gist.github.com/samarthsinh2660/b14850217c49bb97db5078ae428606cc"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -8892,6 +9088,10 @@
         "status": "stale",
         "source": "evidence/2026-11-30_windows_x64_intel-panther-lake-core-ultra-x7-358h-arc-b390-npu.json",
         "note": "Intel Panther Lake, Core Ultra X7 358H (Arc B390, NPU), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -8904,6 +9104,10 @@
         "status": "stale",
         "source": "evidence/2026-11-30_linux_x64_gce-flutter-gemma-linux-tesla-t4.json",
         "note": "GCE flutter-gemma-linux (Tesla T4), 2026-11-30, flutter_edge_ai_litertlm 1.22.1"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -8959,6 +9163,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -8967,6 +9175,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -9038,6 +9250,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_x64": {
@@ -9047,6 +9263,10 @@
        },
        "cpu": {
         "status": "untested"
+       },
+       "npu": {
+        "status": "untested",
+        "note": "NVIDIA, on-device compile"
        }
       },
       "linux_arm64": {
@@ -9689,7 +9909,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -9724,7 +9944,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -9759,7 +9979,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -9794,7 +10014,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -9829,7 +10049,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -9864,7 +10084,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -9899,7 +10119,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -9934,7 +10154,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -9969,7 +10189,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -10004,7 +10224,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -10039,7 +10259,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -10074,7 +10294,7 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -10109,13 +10329,13 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -10150,13 +10370,13 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -10191,13 +10411,13 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -10232,13 +10452,13 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -10273,13 +10493,13 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -10314,13 +10534,13 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }
@@ -10355,13 +10575,13 @@
       "android_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       },
       "linux_arm64": {
        "npu": {
         "status": "refused",
-        "refused_by": "flutter_edge_ai_speech 0.7.3"
+        "refused_by": "flutter_edge_ai_speech 0.8.0-dev.20261205"
        }
       }
      }

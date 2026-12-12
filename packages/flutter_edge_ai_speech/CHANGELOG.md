@@ -1,3 +1,6 @@
+## 0.8.0-dev.20261205
+- Pre-release on `litertlm_dart` 0.21.0-dev.20261205.1 (LiteRT-LM 0.21 nightly).
+
 ## Unreleased
 - `installStt()`/`installTts().fromHuggingFace(repo)` install a catalog repo's variant; requires flutter_edge_ai 2.9.0.
 

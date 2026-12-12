@@ -333,6 +333,12 @@ void main() {
         // Qualcomm dispatch rebuilt from the same pins is byte-identical to
         // 0.20.1-a's (Android and Linux arm64).
         '0.20.2': '2.52.0',
+        // LiteRT-LM main 20a7fbbf (LiteRT a5d835ce pins QAIRT 2.52.1.261105,
+        // which Maven does not publish as qnn-runtime): the Qualcomm dispatch
+        // is built against the QAIRT 2.52.0.261104 SDK (LITERT_QAIRT_SDK), the
+        // release of the Maven 2.52.0 runtime the hook fetches.
+        '0.21.0-dev.20261205': '2.52.0',
+        '0.21.0-dev.20261205-a': '2.52.0',
       };
       const bundle = liteRtLmNativeVersion;
       expect(

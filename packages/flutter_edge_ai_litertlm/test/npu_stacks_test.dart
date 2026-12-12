@@ -21,6 +21,13 @@ void main() {
       expect(NpuStack.forStamp('mediatek'), NpuStack.mediatek);
       expect(NpuStack.forStamp('IntelOpenVINO'), NpuStack.intel);
       expect(NpuStack.forStamp('intelopenvino'), NpuStack.intel);
+      // Read from coreai's gemma-4-E2B-it_Apple_APPLE_SILICON.litertlm:
+      // vendor `Apple`, SoC `APPLE_SILICON`.
+      expect(NpuStack.forStamp('Apple'), NpuStack.appleCoreAi);
+      expect(NpuStack.forStamp('APPLE'), NpuStack.appleCoreAi);
+      // LiteRT's NVIDIA compiler plugin: kPluginManufacturer = "NVIDIA".
+      expect(NpuStack.forStamp('NVIDIA'), NpuStack.nvidiaTensorRtRtx);
+      expect(NpuStack.forStamp('nvidia'), NpuStack.nvidiaTensorRtRtx);
     });
 
     test('has no vendor for a stamp this package has no dispatch for', () {
@@ -29,10 +36,18 @@ void main() {
       }
     });
 
-    test('a target names core\'s vendor for every stack, by the one table', () {
+    test('a target names core\'s vendor for every stack core has a name for, '
+        'by the one table', () {
+      // Core's NpuVendor has no value for Apple Core AI or NVIDIA TensorRT-RTX
+      // (adding one is a core API change), so exactly those two read null.
+      const notInCore = {NpuStack.appleCoreAi, NpuStack.nvidiaTensorRtRtx};
       for (final stack in NpuStack.values) {
         final target = LiteRtLmNpuTarget(vendor: stack.stampVendor, soc: 'x');
-        expect(target.npuVendor, isNotNull, reason: stack.name);
+        expect(
+          target.npuVendor,
+          notInCore.contains(stack) ? isNull : isNotNull,
+          reason: stack.name,
+        );
       }
       expect(
         const LiteRtLmNpuTarget(vendor: 'Unknown', soc: 'x').npuVendor,
@@ -69,26 +84,28 @@ void main() {
   });
 
   group('NpuStack.forAbi', () {
-    test(
-      'Qualcomm, Google and MediaTek on Android, Qualcomm on Linux, Intel on '
-      'Windows',
-      () {
-        expect(NpuStack.forAbi('android_arm64'), [
-          NpuStack.qualcomm,
-          NpuStack.googleTensor,
-          NpuStack.mediatek,
-        ]);
-        expect(NpuStack.forAbi('linux_arm64'), [NpuStack.qualcomm]);
-        expect(NpuStack.forAbi('windows_x64'), [NpuStack.intel]);
-      },
-    );
+    test('Qualcomm, Google and MediaTek on Android, Qualcomm on Linux arm64, '
+        'Apple Core AI on macOS arm64, NVIDIA on Linux x64, Intel then NVIDIA '
+        'on Windows x64', () {
+      expect(NpuStack.forAbi('android_arm64'), [
+        NpuStack.qualcomm,
+        NpuStack.googleTensor,
+        NpuStack.mediatek,
+      ]);
+      expect(NpuStack.forAbi('linux_arm64'), [NpuStack.qualcomm]);
+      expect(NpuStack.forAbi('macos_arm64'), [NpuStack.appleCoreAi]);
+      expect(NpuStack.forAbi('linux_x64'), [NpuStack.nvidiaTensorRtRtx]);
+      expect(NpuStack.forAbi('windows_x64'), [
+        NpuStack.intel,
+        NpuStack.nvidiaTensorRtRtx,
+      ]);
+    });
 
     test('nothing elsewhere', () {
       for (final abi in [
         'android_x64',
-        'linux_x64',
         'windows_arm64',
-        'macos_arm64',
+        'macos_x64',
         'ios_arm64',
       ]) {
         expect(NpuStack.forAbi(abi), isEmpty, reason: abi);

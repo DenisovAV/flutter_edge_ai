@@ -29,6 +29,7 @@ import '../ffi/conversation_handles.dart';
 import '../ffi/litert_lm_client.dart';
 import '../ffi/litert_lm_library.dart' show LiteRtLmLibrary;
 import '../ffi/npu_vendor_host.dart';
+import '../ffi/nvidia_cache_env.dart' as nvidia_cache;
 import '../ffi/open_session_backing.dart';
 import '../runtime/constrained_decoding_hosts.dart';
 import '../ffi/send_options.dart';
@@ -55,19 +56,27 @@ export '../runtime/litert_lm_log_level.dart' show liteRtLmNativeLogLevel;
 /// the native KV-cache resize underflows and generation fails to allocate
 /// tensors (#318: 100, 256 and 512 crash on a Pixel 8a, 1024 works). An NPU
 /// bundle has one compiled cache length, which can be lower, so the NPU is
-/// left as asked.
+/// left as asked; a generic bundle compiled on the device for an NPU
+/// (NVIDIA TensorRT-RTX) bakes the CPU/GPU one and gets the floor.
 const minCpuGpuContextTokens = 1024;
 
 /// The context [maxNumTokens] is created with on [backend]: raised to
-/// [minCpuGpuContextTokens] on the CPU and the GPU, with a log line saying
+/// [minCpuGpuContextTokens] on the CPU and the GPU, and on the NPU for a
+/// [genericBundle] (one compiled on the device), with a log line saying
 /// that the context window is not the reply length.
-int contextTokensFor(int maxNumTokens, BackendKind backend) {
-  if (backend == BackendKind.npu || maxNumTokens >= minCpuGpuContextTokens) {
+int contextTokensFor(
+  int maxNumTokens,
+  BackendKind backend, {
+  bool genericBundle = false,
+}) {
+  if ((backend == BackendKind.npu && !genericBundle) ||
+      maxNumTokens >= minCpuGpuContextTokens) {
     return maxNumTokens;
   }
   runtimeLog(
     '[LiteRtLmEngine] maxNumTokens ($maxNumTokens) is below the minimum '
-    'context size for .litertlm models on the CPU and the GPU; clamping to '
+    'context size for .litertlm models on the CPU and the GPU (and a generic '
+    'bundle compiled on the device for the NPU); clamping to '
     '$minCpuGpuContextTokens. It is the CONTEXT WINDOW (KV-cache, input + '
     'output), not the reply length: ConversationConfig.maxOutputTokens caps '
     'how many tokens are generated.',
@@ -110,9 +119,14 @@ int liteRtLmDefaultContextTokens({
   bool declaredRead = true,
   required BackendKind backend,
   required String abi,
+  bool genericBundle = false,
 }) {
   if (asked != null) {
-    final context = contextTokensFor(asked, backend);
+    final context = contextTokensFor(
+      asked,
+      backend,
+      genericBundle: genericBundle,
+    );
     return (context: context, sent: context);
   }
   final native = liteRtLmDefaultContextTokens(
@@ -120,7 +134,11 @@ int liteRtLmDefaultContextTokens({
     backend: backend,
     abi: abi,
   );
-  final context = contextTokensFor(native, backend);
+  final context = contextTokensFor(
+    native,
+    backend,
+    genericBundle: genericBundle,
+  );
   final unknown = !declaredRead && backend != BackendKind.npu;
   return (
     context: context,
@@ -203,6 +221,18 @@ class EngineHost {
   LiteRtLmNpuHost npuHost(NpuPlatform? platform) =>
       LiteRtLmPlatformNpuHost(platform ?? const _DartNpuPlatform());
 
+  /// Points NVIDIA TensorRT-RTX's engine caches at [cacheDir] for an NPU
+  /// load of [modelPath] on NVIDIA (nvidia_cache_env.dart): the process
+  /// environment LiteRT-LM would otherwise point at the model's folder; a
+  /// null [cacheDir] takes this package's earlier values back out.
+  void setNvidiaCacheLocations({
+    required String modelPath,
+    required String? cacheDir,
+  }) => nvidia_cache.setNvidiaCacheLocations(
+    modelPath: modelPath,
+    cacheDir: cacheDir,
+  );
+
   /// The GPU family of an Android device; null elsewhere.
   AndroidGpuFamily? androidGpuFamily() => Platform.isAndroid
       ? androidGpuFamilyFrom((path) => File(path).existsSync())
@@ -284,6 +314,87 @@ class EngineHost {
     );
     return null;
   }
+}
+
+/// Whether a load of [bundle]'s text model on [backend] is a generic bundle
+/// on the NPU that only a vendor compiling on the device may take (NVIDIA
+/// TensorRT-RTX, [NpuStack.compilesGenericBundles]): the NPU asked for, the
+/// bundle read and compiled for no NPU, not a GPU_ARTISAN build, no encoder
+/// compiled for an NPU deciding the vendor ([loadNpuTarget],
+/// `liteRtLmLoadNpuTarget`), and such a vendor serving [abi]. The one rule
+/// [Engine.create] and flutter_edge_ai_litertlm's candidate list share.
+bool liteRtLmGenericBundleOnNpu({
+  required BackendKind? backend,
+  required BundleInfo? bundle,
+  required NpuStamp? loadNpuTarget,
+  required String abi,
+}) =>
+    backend == BackendKind.npu &&
+    loadNpuTarget == null &&
+    bundle != null &&
+    !bundle.isCompiledForNpu &&
+    !bundleIsGpuArtisan(bundle) &&
+    NpuStack.forAbi(abi).any((v) => v.compilesGenericBundles);
+
+/// The load plan's [OnDeviceNpuCompile] for a generic bundle whose vendor
+/// choice (`chooseNpuVendor(genericBundle: true)`) was [npu]: reachable when
+/// a vendor was chosen, else why not.
+OnDeviceNpuCompile onDeviceNpuCompileOf(NpuChoice? npu) => (
+  reachable: npu is NpuChosen,
+  reason: switch (npu) {
+    NpuRefused(:final reason) => reason,
+    _ => '',
+  },
+);
+
+/// What [host] answers about compiling [bundle] (at [path]) on the NPU of
+/// its ABI, for a load whose text model asks for [backend] with the
+/// encoders [supportImage] and [supportAudio] on: null where the rule does
+/// not apply ([liteRtLmGenericBundleOnNpu]), else the vendor choice for a
+/// generic bundle as [onDeviceNpuCompileOf]. The load plan's
+/// `onDeviceCompile` (`liteRtLmTextCandidates`, `planLiteRtLmLoad`): without
+/// it a generic bundle is never tried on the NPU.
+///
+/// The checks that need nothing but the bundle's header run first, so on a
+/// host where no vendor compiles on the device (Android, Apple, Linux arm64)
+/// and for a bundle that is incomplete, compiled for an NPU or a
+/// GPU_ARTISAN build this reads nothing more and asks no vendor: the load
+/// plan then refuses or falls back with its own message, as before.
+Future<OnDeviceNpuCompile?> liteRtLmOnDeviceNpuCompile({
+  required String path,
+  required BundleInfo? bundle,
+  required BackendKind? backend,
+  required bool supportImage,
+  required bool supportAudio,
+  required LiteRtLmNpuHost host,
+}) async {
+  final abi = host.abi;
+  if (backend != BackendKind.npu ||
+      bundle == null ||
+      !bundle.isComplete ||
+      bundle.isCompiledForNpu ||
+      bundleIsGpuArtisan(bundle) ||
+      !NpuStack.forAbi(abi).any((v) => v.compilesGenericBundles)) {
+    return null;
+  }
+  final loadNpuTarget = liteRtLmLoadNpuTarget(
+    path: path,
+    bundle: bundle,
+    supportImage: supportImage,
+    supportAudio: supportAudio,
+    abi: abi,
+  );
+  if (!liteRtLmGenericBundleOnNpu(
+    backend: backend,
+    bundle: bundle,
+    loadNpuTarget: loadNpuTarget,
+    abi: abi,
+  )) {
+    return null;
+  }
+  return onDeviceNpuCompileOf(
+    await chooseNpuVendor(target: null, host: host, genericBundle: true),
+  );
 }
 
 EngineHost _host = const EngineHost();
@@ -514,16 +625,29 @@ final class Engine {
           preferredVisionBackend: visionRequest,
           preferredAudioBackend: audioRequest,
         );
+    final loadNpuTarget = npuMayRun
+        ? liteRtLmLoadNpuTarget(
+            path: path,
+            bundle: bundle,
+            supportImage: supportImage,
+            supportAudio: supportAudio,
+            abi: abi,
+          )
+        : null;
+    // A generic bundle (read, compiled for no NPU) on the NPU: only a vendor
+    // that compiles it on the device may take it (NVIDIA TensorRT-RTX), and
+    // only where one serves this ABI; elsewhere the plan refuses it as before.
+    final genericOnNpu = liteRtLmGenericBundleOnNpu(
+      backend: kind,
+      bundle: bundle,
+      loadNpuTarget: loadNpuTarget,
+      abi: abi,
+    );
     final npu = npuMayRun
         ? await chooseNpuVendor(
-            target: liteRtLmLoadNpuTarget(
-              path: path,
-              bundle: bundle,
-              supportImage: supportImage,
-              supportAudio: supportAudio,
-              abi: abi,
-            ),
+            target: loadNpuTarget,
             host: npuHost,
+            genericBundle: genericOnNpu,
           )
         : null;
     final plan = planLiteRtLmLoad(
@@ -541,6 +665,7 @@ final class Engine {
         _ => npuNoVendorReason(abi),
       },
       abi: abi,
+      onDeviceCompile: genericOnNpu ? onDeviceNpuCompileOf(npu) : null,
     );
     final vendor = switch (npu) {
       NpuChosen(:final vendor) => vendor,
@@ -562,6 +687,11 @@ final class Engine {
       declaredRead: declared.read,
       backend: kind,
       abi: abi,
+      // A vendor that compiles the model on the device (NVIDIA) gets the
+      // CPU/GPU floor whether the bundle was read as generic or not read.
+      genericBundle:
+          genericOnNpu ||
+          (npu is NpuChosen && npu.vendor.compilesGenericBundles),
     );
     final maxTokens = resolved.context;
 
@@ -648,10 +778,9 @@ final class Engine {
         ? null
         : switch (vendor) {
             final vendor? => (
-              dir: switch (config.backend) {
-                NpuBackend(:final dispatchDir?) => dispatchDir,
-                _ => await npuHost.prepareDispatchDir(vendor),
-              },
+              // A caller's directory is returned by the host it was wrapped
+              // in (npuHostWithDispatchDir), under the same vendor guard.
+              dir: await npuHost.prepareDispatchDir(vendor),
               useHwMasking: await npuHwMasking(
                 vendor,
                 bundle,
@@ -659,9 +788,17 @@ final class Engine {
                 broken: brokenNpuMaskAuxInUse,
               ),
               stagesWeightBanks: npuStagesWeightBanks(vendor),
+              executorFlags: npuExecutorFlagsFor(vendor),
             ),
             null => throw StateError('an NPU load without an NPU vendor'),
           };
+    // NVIDIA's engine caches under cacheDir, not next to the model: set
+    // before the create, which is where LiteRT-LM would choose the model's
+    // folder. Without a cacheDir this package's earlier values are taken
+    // out, and LiteRT-LM's own choice applies.
+    if (kind == BackendKind.npu && vendor == NpuStack.nvidiaTensorRtRtx) {
+      host.setNvidiaCacheLocations(modelPath: path, cacheDir: config.cacheDir);
+    }
 
     final selected = config.selectedSignatures;
     if (selected != null) {
@@ -1688,14 +1825,14 @@ bool speculatesWith(SpeculativeDecodingConfig? speculative) =>
 
 /// Why a tool choice other than auto is refused for a model of [family]
 /// (null when the file names none; [readError] when it could not be read);
-/// null where LiteRT-LM 0.20.0 applies one. Only the Gemma 3 (and 3n), Gemma 4
+/// null where LiteRT-LM applies one. Only the Gemma 3 (and 3n), Gemma 4
 /// and FunctionGemma data processors build a constraint from a tool choice
 /// (`model_data_processor/{gemma3,gemma4,function_gemma}_data_processor.cc`);
 /// every other family's drops it and the reply runs as auto.
 String? liteRtLmToolChoiceRefusal(LlmModelFamily? family, {String? readError}) {
   const applies =
       'only Gemma 3, Gemma 3n, Gemma 4 and FunctionGemma bundles apply a tool '
-      'choice other than auto in LiteRT-LM 0.20.0; every other model family '
+      'choice other than auto in LiteRT-LM; every other model family '
       'drops it and answers as with auto';
   if (readError != null) {
     return 'A tool choice other than auto is refused: which model family this '
@@ -1706,6 +1843,11 @@ String? liteRtLmToolChoiceRefusal(LlmModelFamily? family, {String? readError}) {
     LlmModelFamily.gemma3n ||
     LlmModelFamily.gemma4 ||
     LlmModelFamily.functionGemma => null,
+    // Qwen4's data processor (LiteRT-LM 3c272308) parses tool calls with
+    // its regex parser and builds no constraint, so it drops the choice too.
+    LlmModelFamily.qwen4 =>
+      'A tool choice other than auto is refused for Qwen4: its LiteRT-LM data '
+          'processor builds no tool-call constraint and answers as with auto.',
     LlmModelFamily.other =>
       'A tool choice other than auto is refused for this model: $applies.',
     null =>

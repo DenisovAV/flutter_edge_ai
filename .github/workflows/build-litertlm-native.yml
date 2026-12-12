@@ -125,7 +125,7 @@ jobs:
           # section 20 nothing in libLiteRtLm uses Dawn (the accelerator, a
           # library of its own, links it), so the loader must not be linked
           # in: its log line is in every build that links it.
-          if grep -a -q 'Loaded WebGPU Dawn runtime from' artifacts/libLiteRtLm.so; then
+          if grep -a -q -e 'Loaded WebGPU Dawn runtime from' -e 'libwebgpu_dawn.so' artifacts/libLiteRtLm.so; then
             echo "::error::libLiteRtLm.so links LiteRT's webgpu_dawn_loader"; exit 1
           fi
           # litert_runtime_link_mode=dynamic keeps the LiteRt C API OUT of
@@ -399,7 +399,7 @@ jobs:
           # section 20 nothing in libLiteRtLm uses Dawn (the accelerator, a
           # library of its own, links it), so the loader must not be linked
           # in: its log line is in every build that links it.
-          if grep -a -q 'Loaded WebGPU Dawn runtime from' artifacts/libLiteRtLm.so; then
+          if grep -a -q -e 'Loaded WebGPU Dawn runtime from' -e 'libwebgpu_dawn.so' artifacts/libLiteRtLm.so; then
             echo "::error::libLiteRtLm.so links LiteRT's webgpu_dawn_loader"; exit 1
           fi
           # litert_runtime_link_mode=dynamic keeps the LiteRt C API OUT of

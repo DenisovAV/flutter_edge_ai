@@ -296,17 +296,17 @@ final class LiteRtLmEmbeddingConfig {
       : BackendKind.cpu;
 }
 
-/// Why a bundle compiled for [target] fails the NPU probe embed, for the
-/// refusal: another SoC's bundle, or a stack that cannot reach this device's
-/// NPU — a QNN runtime without this Hexagon version's Skel, or on Windows a PC
-/// without an Intel NPU or its driver.
-@visibleForTesting
 /// Why an NPU embedder takes no vision budget but its own: from LiteRT-LM
 /// 1d01bc3e (in the 0.21.0-nightly.20261211 pin) the EmbeddingEngine loads
 /// one vision signature on the NPU, the engine's, as the web runtime does.
 const liteRtLmNpuOneVisionSignature =
     'on the NPU LiteRT-LM loads one vision signature, the engine\'s';
 
+/// Why a bundle compiled for [target] fails the NPU probe embed, for the
+/// refusal: another SoC's bundle, or a stack that cannot reach this device's
+/// NPU — a QNN runtime without this Hexagon version's Skel, or on Windows a PC
+/// without an Intel NPU or its driver.
+@visibleForTesting
 String liteRtLmNpuProbeFailureCauses(NpuStamp target) =>
     switch (npuVendorOf(target)) {
       NpuStack.intel =>

@@ -48,7 +48,9 @@ dependencies:
   # 2.7.0 brought `HuggingFaceResolver.type` (`ModelManagementType`), which
   # `LitertlmManifestResolver` declares. 2.8.0 adds the streaming speech
   # members, with default bodies, to classes this adapter does not implement.
-  flutter_edge_ai: '>=2.7.0 <2.9.0'
+  # 2.9.0 owns the close of every role: this version implements
+  # `closeModel`/`closeSession` and re-exports core's `BackendInitException`.
+  flutter_edge_ai: '>=2.9.0 <2.10.0'
   # The LiteRT-LM runtime and its build hook (libLiteRtLm and the NPU
   # stacks). Any 0.20.x from 0.20.1+1 (not 0.21.0), so an app gets a
   # litertlm_dart fix without a new adapter; 0.20.1+1 is the floor because

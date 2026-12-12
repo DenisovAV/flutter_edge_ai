@@ -103,6 +103,37 @@ void main() {
       expect(appleCoreAiStageDir('/tmp/u', app2), isNot(one));
     });
 
+    test('another stager making the same link at the same time is success, '
+        'one to another binary is not', () {
+      final binary = File('${root.path}/framework_binary')
+        ..writeAsStringSync('dylib');
+      final other = File('${root.path}/other')..writeAsStringSync('other');
+      final dir = '${root.path}/stage';
+      final linkPath = '$dir/$appleCoreAiDispatchFileName';
+      // Codex P2: the link appears between the check and the create (EEXIST).
+      expect(
+        stageDispatchLink(
+          dir,
+          linkName: appleCoreAiDispatchFileName,
+          target: binary.path,
+          beforeCreate: () => Link(linkPath).createSync(binary.path),
+        ),
+        dir,
+      );
+      expect(Link(linkPath).targetSync(), binary.path);
+
+      Link(linkPath).deleteSync();
+      expect(
+        () => stageDispatchLink(
+          dir,
+          linkName: appleCoreAiDispatchFileName,
+          target: binary.path,
+          beforeCreate: () => Link(linkPath).createSync(other.path),
+        ),
+        throwsA(isA<NpuDispatchUnavailableException>()),
+      );
+    });
+
     test('a link to another binary is replaced', () {
       final a = File('${root.path}/a')..writeAsStringSync('a');
       final b = File('${root.path}/b')..writeAsStringSync('b');

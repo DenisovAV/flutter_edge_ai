@@ -15,6 +15,13 @@
 // and the model file as the path that names a cached engine. No native change:
 // LiteRT-LM only ever reads them.
 //
+// Not covered here: from 9fb36391 (upstream 258f40e6) LiteRT-LM also gives
+// LiteRT a compiler cache directory for a model compiled on the device for
+// the NPU (NVIDIA's JIT path). LiteRT's CompilationCache writes the whole
+// re-serialized model there as a new file per entry, in the cacheDir itself
+// (not under `<cacheDir>/nvidia`) or, without one, in the model's folder
+// when it is writable, with no size limit. ":nocache" turns it off.
+//
 // Ownership is the process's, not an isolate's: every value this package set
 // is recorded in one more variable, [nvidiaCacheOwnerVariable], so another
 // isolate (or another load) knows them for its own. A value is this package's

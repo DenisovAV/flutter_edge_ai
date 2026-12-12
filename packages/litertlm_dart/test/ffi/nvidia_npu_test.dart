@@ -532,6 +532,38 @@ void main() {
     expect(nvidiaStagedCompilerPluginName, 'LiteRtCompilerPlugin_Nvidia');
   });
 
+  group('stageNvidiaFile', () {
+    late Directory root;
+    setUp(() => root = Directory.systemTemp.createTempSync('nvidia_stage'));
+    tearDown(() => root.deleteSync(recursive: true));
+
+    test('another stager making the same link at the same time is success, '
+        'one to another file is not', () {
+      final source = File('${root.path}/dispatch.so')..writeAsStringSync('d');
+      final other = File('${root.path}/other.so')..writeAsStringSync('o');
+      final dest = '${root.path}/libLiteRtDispatch_Nvidia.so';
+      // Codex P2: the link appears between the check and the create (EEXIST).
+      stageNvidiaFile(
+        source.path,
+        dest,
+        'linux',
+        beforeCreate: () => Link(dest).createSync(source.path),
+      );
+      expect(Link(dest).targetSync(), source.path);
+
+      Link(dest).deleteSync();
+      expect(
+        () => stageNvidiaFile(
+          source.path,
+          dest,
+          'linux',
+          beforeCreate: () => Link(dest).createSync(other.path),
+        ),
+        throwsA(isA<FileSystemException>()),
+      );
+    });
+  }, testOn: '!windows');
+
   group('nvidiaStageDir is one of the user\'s own directories', () {
     test('linux: XDG_CACHE_HOME, else HOME/.cache, never /tmp', () {
       expect(

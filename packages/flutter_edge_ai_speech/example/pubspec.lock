@@ -188,7 +188,7 @@ packages:
       path: "../../flutter_edge_ai"
       relative: true
     source: path
-    version: "2.8.0"
+    version: "2.9.0"
   flutter_edge_ai_agent:
     dependency: "direct main"
     description:

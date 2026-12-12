@@ -709,8 +709,9 @@ final short = await embedder.computeEmbedding(
   tokens; the vector then differs (cos 0.90 on the 270m).
 - `visionTokensPerImage` per request: 70 or 140, at most the engine's own
   (LiteRT-LM answers a larger one with INVALID_ARGUMENT; measured on the
-  440m), and on the web only the engine's own (the runtime prepares one
-  vision signature).
+  440m), and on the web and the NPU only the engine's own (the web runtime
+  prepares one vision signature, and from 0.21.0-dev.20261211 LiteRT-LM
+  loads one on the NPU).
 - `EmbeddingEngineConfig.maxInputLength` (Kotlin's and Swift's) picks the
   text signature: the engine takes inputs up to the smallest one at or above
   it, and that is `info.maxInputTokens` (300 gives 512 on the 270m). Null is
@@ -812,7 +813,7 @@ API's numbers, as Swift's `BenchmarkInfo`.
 | Constrained decoding | `ResponseFormat` per message, after `ConversationConfig.enableResponseFormat` | `ConversationConfig.responseFormat`, for every message |
 | `benchmark()` | `BenchmarkInfo`, with mark durations in Kotlin's (Swift's has none); `loraConfig` and `repetitionPenaltyConfig` in Kotlin's | `LlmBenchmarkResult`, plus the whole create's time, the backend and the GPU activation type; `loraConfig` and `repetitionPenaltyConfig` as Kotlin's; no mark durations (no C API getter); no media contents |
 | EmbeddingGemma 2 | text, images, audio | the same, text with images and audio in one vector, per-SoC NPU bundles |
-| Embedding options | `EmbeddingOptions` per request: `normalize`, `insertSpecialTokens`, `outputSize`, `visionTokensPerImage` | the same; a request's vision budget is 70 or 140, at most the engine's, and on the web the engine's own |
+| Embedding options | `EmbeddingOptions` per request: `normalize`, `insertSpecialTokens`, `outputSize`, `visionTokensPerImage` | the same; a request's vision budget is 70 or 140, at most the engine's, and on the web and the NPU the engine's own |
 | `EmbeddingEngineConfig` | `maxInputLength` (Kotlin and Swift), `activationDataType` and `modelFd` (Kotlin) | `maxInputLength`; `activationDataType` natively; no `modelFd`: LiteRT-LM's C API creates embedding settings from a path only, and the bundle is read by path before the engine exists |
 | `computeEmbeddingBatch` | Kotlin and Swift | not bound: one `computeEmbedding` per input |
 | LoRA | `LoraConfig` on the conversation and the session (Kotlin), `loraPath` and `loraRank` (Swift) | `ConversationConfig.loraConfig`, `SessionConfig.loraConfig` and `benchmark(loraConfig:)` (`LoraConfig`), `EngineConfig.loraRank`; the native libraries carry a text LoRA backport (LiteRT-LM PR #2508) |
@@ -985,6 +986,11 @@ paths must be ASCII (NVIDIA's libraries open them in the ANSI code page): one
 that is not goes as its 8.3 short form, and a cacheDir with none keeps no
 engine cache (the engines are rebuilt at every load, said as a warning) rather
 than writing anywhere else.
+From 0.21.0-dev.20261211 (LiteRT-LM 258f40e6) LiteRT-LM also keeps the
+model it compiled on the device for the NPU: LiteRT writes the whole
+compiled model as a new file per entry into `EngineConfig.cacheDir` itself
+(not under `nvidia/`), or without a cacheDir into the model's folder when
+it is writable, with no size limit; delete old entries yourself.
 
 With `nvidia_npu: true` the build bundles four libraries into a Linux x64 or
 Windows x64 app, about 390 MB: LiteRT's NVIDIA dispatch and compiler plugin

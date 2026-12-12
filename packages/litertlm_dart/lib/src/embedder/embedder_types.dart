@@ -66,8 +66,9 @@ final class EmbeddingOptions {
   /// Vision tokens per image for this request's images (null: the engine's
   /// own). Only on an engine loaded with images: natively 70 or 140, at most
   /// the engine's `visionTokensPerImage` (LiteRT-LM prepares the vision
-  /// signatures up to the engine's budget); on the web only the engine's own
-  /// (the web runtime prepares that one signature).
+  /// signatures up to the engine's budget); on the web and the NPU only the
+  /// engine's own (the web runtime prepares that one signature, and LiteRT-LM
+  /// loads one on the NPU).
   final int? visionTokensPerImage;
 
   @override

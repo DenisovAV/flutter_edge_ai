@@ -34,8 +34,9 @@ dependencies:
   # 2.6.0 supplies the catalog and registry contracts used by this release.
   # 2.8.0 brought the streaming speech members this version implements
   # (`SpeechRecognizer.streaming`, `transcribeStream`, `flush`) and their
-  # value types (`TranscriptUpdate` and the rest).
-  flutter_edge_ai: ^2.8.0
+  # value types (`TranscriptUpdate` and the rest). 2.9.0 owns the close of
+  # every role (`closeModel`) and installs a catalog variant's own files.
+  flutter_edge_ai: ^2.9.0
   # The LiteRT C API bindings (litert_bindings.dart) and the native bundle
   # that carries libLiteRt / libLiteRtLm. This pre-release takes exactly the
   # litertlm_dart 0.21.0 nightly build (LiteRT-LM 0.21 nightly), whose native

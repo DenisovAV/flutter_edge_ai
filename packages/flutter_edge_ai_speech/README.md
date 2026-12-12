@@ -12,7 +12,8 @@ loop.
 
 This package depends on `litertlm_dart`, which owns the shared `libLiteRtLm`
 native bundle and exposes the LiteRT C API bindings (`LiteRtBindings`) used here,
-and on `flutter_edge_ai_litertlm` (1.23.1 or later) for the catalog's NPU targets.
+and on `flutter_edge_ai_litertlm` for the catalog's NPU targets (1.23.1 or later on
+the 0.7.x line; this pre-release takes 1.25.0-dev.20261211 exactly).
 
 **Pre-release 0.8.0-dev.20261211** takes exactly `litertlm_dart`
 0.21.0-dev.20261211 (`native-v0.21.0-dev.20261211`, a LiteRT-LM 0.21

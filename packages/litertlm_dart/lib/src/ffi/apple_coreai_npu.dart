@@ -151,6 +151,7 @@ String stageDispatchLink(
   String dir, {
   required String linkName,
   required String target,
+  @visibleForTesting void Function()? beforeCreate,
 }) {
   try {
     final directory = Directory(dir)..createSync(recursive: true);
@@ -164,11 +165,31 @@ String stageDispatchLink(
       entry.deleteSync(recursive: true);
     }
     final link = Link(linkPath);
-    if (!link.existsSync()) link.createSync(target);
+    if (!link.existsSync()) {
+      beforeCreate?.call();
+      createDispatchLink(link, target);
+    }
     return dir;
   } on FileSystemException catch (e) {
     throw NpuDispatchUnavailableException(
       'the Apple Core AI dispatch directory $dir could not be prepared: $e',
     );
+  }
+}
+
+/// Creates [link] to [target]. Another stager (an isolate or a process of the
+/// same app) that made the same link between this one's check and its create
+/// is success (EEXIST on a link that already points at [target]); anything
+/// else rethrows.
+void createDispatchLink(Link link, String target) {
+  try {
+    link.createSync(target);
+  } on FileSystemException {
+    try {
+      if (link.targetSync() == target) return;
+    } on FileSystemException {
+      // Not a link: the first error stands.
+    }
+    rethrow;
   }
 }

@@ -47,6 +47,7 @@ void main() {
     int? activationDataType,
     bool images = false,
     int visionTokensPerImage = 140,
+    bool npu = false,
   }) async {
     final engine = await createEmbeddingEngineWith(
       LiteRtLmEmbeddingConfig(
@@ -56,6 +57,10 @@ void main() {
         visionTokensPerImage: visionTokensPerImage,
         maxInputLength: maxInputLength,
         activationDataType: activationDataType,
+        npuTarget: npu
+            ? const NpuStamp(vendor: 'Qualcomm', soc: 'SM8850')
+            : null,
+        npuDispatchDir: npu ? '${root.path}/dispatch' : null,
       ),
       openBindings: () => native,
     );
@@ -152,6 +157,35 @@ void main() {
         ], options: const EmbeddingOptions(visionTokensPerImage: 70)),
         throwsArgumentError,
       );
+    });
+  });
+
+  group('per-request EmbeddingOptions on the NPU', () {
+    // LiteRT-LM 1d01bc3e (in 9fb36391): on the NPU the EmbeddingEngine loads
+    // the one vision signature of the engine's budget, so another budget is
+    // refused at the call, as on the web, not by the native compute.
+    test('visionTokensPerImage other than the engine\'s own is refused before '
+        'any native call; the engine\'s own is sent', () async {
+      native.visionSignatures = [70, 140];
+      final engine = await open(images: true, npu: true);
+      final computes = native.computes;
+      await expectLater(
+        engine.computeEmbedding([
+          Content.imageBytes(Uint8List.fromList([1, 2, 3])),
+        ], options: const EmbeddingOptions(visionTokensPerImage: 70)),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => '${e.message}',
+            'message',
+            contains('one vision signature'),
+          ),
+        ),
+      );
+      expect(native.computes, computes);
+      await engine.computeEmbedding([
+        Content.imageBytes(Uint8List.fromList([1, 2, 3])),
+      ], options: const EmbeddingOptions(visionTokensPerImage: 140));
+      expect(native.lastComputeOptions!.visionTokensPerImage, 140);
     });
   });
 
@@ -359,6 +393,36 @@ final class _Fake extends LiteRtLmEmbeddingBindings {
     Pointer<LiteRtLmEmbeddingEngineSettings> s,
     Pointer<Char> dir,
   ) => 0;
+
+  // The NPU's dispatch directory, set on every executor's settings.
+  final dispatchDirs = <String>[];
+
+  @override
+  int litert_lm_embedding_engine_settings_set_litert_dispatch_lib_dir(
+    Pointer<LiteRtLmEmbeddingEngineSettings> s,
+    Pointer<Char> dir,
+  ) {
+    dispatchDirs.add(dir.cast<Utf8>().toDartString());
+    return 0;
+  }
+
+  @override
+  int litert_lm_embedding_engine_settings_set_vision_litert_dispatch_lib_dir(
+    Pointer<LiteRtLmEmbeddingEngineSettings> s,
+    Pointer<Char> dir,
+  ) {
+    dispatchDirs.add(dir.cast<Utf8>().toDartString());
+    return 0;
+  }
+
+  @override
+  int litert_lm_embedding_engine_settings_set_audio_litert_dispatch_lib_dir(
+    Pointer<LiteRtLmEmbeddingEngineSettings> s,
+    Pointer<Char> dir,
+  ) {
+    dispatchDirs.add(dir.cast<Utf8>().toDartString());
+    return 0;
+  }
 
   @override
   int litert_lm_embedding_engine_settings_set_max_input_length(

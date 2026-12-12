@@ -72,8 +72,8 @@ WebView), verified on hardware. On web the skill runs in a sandboxed `<iframe>`.
   inline results, streamed text, a retry after an empty answer).
 - Cross-platform UI: `AgentChatView`, adaptive `SkillManagerView` /
   `McpManagerView`, `McpToolCallPermissionDialog`, `SecretEditorDialog`,
-  `SkillTesterView`, and the add-skill disclaimer (in a `package:material_ui`
-  app, see [In a material_ui app](#in-a-material_ui-app)).
+  `SkillTesterView`, and the add-skill disclaimer, built on
+  `package:material_ui` (see [Hosting the widgets](#hosting-the-widgets)).
 - **Bundled starter skills** (seven ported from Gallery, Apache-2.0, some
   modified, plus `get-current-time`, written here) — see below.
 
@@ -114,18 +114,20 @@ a deployment that does not serve `assets/packages/flutter_edge_ai_agent/` causes
 
 ## Quick start
 
-The app also depends on an inference engine, here `flutter_edge_ai_litertlm`,
-which provides `LiteRtLmEngine`:
+The package needs Flutter 3.47 or later (Dart 3.13); apps on Flutter 3.44 stay
+on 0.4.x. The app also depends on an inference engine, here
+`flutter_edge_ai_litertlm`, which provides `LiteRtLmEngine`:
 
 ```yaml
 dependencies:
   flutter_edge_ai: ^2.9.0
-  flutter_edge_ai_agent: ^0.4.5
+  flutter_edge_ai_agent: ^0.5.0
   flutter_edge_ai_litertlm: ^1.24.0
+  material_ui: ^1.11.0
 ```
 
 ```dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_agent/flutter_edge_ai_agent.dart';
 import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart';
@@ -597,29 +599,36 @@ need declarations in the app:
   [NuGet CLI](https://learn.microsoft.com/nuget/install-nuget-client-tools)
   while the app builds, so `nuget` has to be on the `PATH`.
 
-### In a material_ui app
+## Hosting the widgets
 
-In an app built on `package:material_ui` (Flutter 3.50 deprecates
-`package:flutter/material.dart`), the package's UI widgets, which are still
-built on `package:flutter/material.dart`, need its `Theme` and
-`MaterialLocalizations`:
-put `MaterialUiCompatibilityBridge` in `MaterialApp.builder`, above the
-Navigator, so the dialogs and bottom sheets they open get them too:
+The UI widgets are built on `package:material_ui` and work in an app built on
+it and in one built on `package:flutter/material.dart` alike; neither needs
+`MaterialUiCompatibilityBridge` for them.
+
+| | `package:material_ui` app | `package:flutter/material.dart` app |
+|---|---|---|
+| Theme | the app's | material_ui's default, light or dark by the platform brightness |
+| Material strings (tooltips, labels) | the app's | English, whatever the app's locale |
+| A failed add in `SkillManagerView` / `McpManagerView` | a snack bar when the view is inline under a material_ui `Scaffold`; a dialog on a page without one and in the `showAdaptive` sheet or side panel | a dialog |
+
+The `flutter/material.dart` library is a separate set of types: its `Theme`,
+localizations and `ScaffoldMessenger` do not reach these widgets. To style them
+there, wrap them, or the whole app in `MaterialApp.builder`, in material_ui's
+`Theme`:
 
 ```dart
-MaterialApp(
-  // ignore: deprecated_member_use
-  builder: (context, child) => MaterialUiCompatibilityBridge(child: child!),
-  home: const HomePage(),
+import 'package:material_ui/material_ui.dart' as m3;
+
+m3.Theme(
+  data: m3.ThemeData(
+    colorScheme: m3.ColorScheme.fromSeed(seedColor: m3.Colors.indigo),
+  ),
+  child: AgentChatView(session: session),
 );
 ```
 
-The bridge's default localization delegates cover every locale of
-`flutter_localizations`; an app with one language can pass its own
-`delegates:` (on the web the full set adds about 250 KB).
-
-In such an app a failed add in `SkillManagerView` or `McpManagerView` is shown
-in a dialog rather than a snack bar.
+Widget tests that find the agent's widgets by type use material_ui's types
+(`find.byType(AlertDialog)` with `package:material_ui` imported).
 
 ## Third-party attribution
 

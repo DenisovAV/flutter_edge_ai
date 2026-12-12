@@ -167,8 +167,7 @@ void main() {
           bundle: _OverlayBundle(
             _DiskBundle(),
             bodies: {
-              'qr-code':
-                  '<!DOCTYPE html>\n<html><head><title>app</title></head></html>',
+              'qr-code': '<!DOCTYPE html>\n<html><head><title>app</title></head></html>',
             },
           ),
           names: const ['calculate-hash', 'qr-code'],

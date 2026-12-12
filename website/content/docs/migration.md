@@ -1,6 +1,6 @@
 ---
 title: Migration
-description: Upgrade to Flutter Edge AI 2.9 (engines on ^2.9.0, core owns close, custom/decision/image-generation models, installations by id, a folder per native model, the chat's context window), flutter_edge_ai_litertlm 1.23.0 (re-copy litert_embeddings.js), Flutter Edge AI 2.8 (streaming speech members), flutter_edge_ai_litertlm 1.22.0 (litertlm_dart 0.20.0, the web module line), Flutter Edge AI 2.7 (Hugging Face resolvers per role, the litertlm_dart runtime and its user_defines key), 2.6 (engine session/chat/turn SPI, decider SPI on InferenceModel, typed responses and failed-turn rollback), 2.5 (openModel and embedding providers), and earlier releases.
+description: Upgrade to Flutter Edge AI 2.9 (engines on ^2.9.0, flutter_edge_ai_agent 0.5.0 widgets on material_ui, core owns close, custom/decision/image-generation models, installations by id, a folder per native model, the chat's context window), flutter_edge_ai_litertlm 1.23.0 (re-copy litert_embeddings.js), Flutter Edge AI 2.8 (streaming speech members), flutter_edge_ai_litertlm 1.22.0 (litertlm_dart 0.20.0, the web module line), Flutter Edge AI 2.7 (Hugging Face resolvers per role, the litertlm_dart runtime and its user_defines key), 2.6 (engine session/chat/turn SPI, decider SPI on InferenceModel, typed responses and failed-turn rollback), 2.5 (openModel and embedding providers), and earlier releases.
 meta:
   - property: og:image
     content: https://flutteredge.ai/images/og-image.png
@@ -17,13 +17,41 @@ with `^2.9.0` floors: `flutter_edge_ai_litertlm` 1.24.0 (`>=2.9.0 <2.10.0`),
 `flutter_edge_ai_mediapipe` 1.3.2, `flutter_edge_ai_onnx` 0.10.2,
 `flutter_edge_ai_builtin_ai` 0.4.4, `flutter_edge_ai_llama` 0.2.1 and
 `flutter_edge_ai_speech` 0.7.4 (with `flutter_edge_ai_litertlm: ^1.24.0`);
-`flutter_edge_ai_agent` 0.4.5 also needs 2.9.0. `genkit_flutter_edge_ai` 0.12.2+2,
+`flutter_edge_ai_agent` 0.5.0 also needs 2.9.0, and Flutter 3.47 (see
+[below](#flutter_edge_ai_agent-050-widgets-on-material_ui)). `genkit_flutter_edge_ai` 0.12.2+2,
 `flutter_edge_ai_sqlite` 2.3.1 and `flutter_edge_ai_any` 0.2.1 are released
 with them.
 
 Run `flutter pub upgrade`, not only `flutter pub upgrade flutter_edge_ai`: an
 app that keeps an older engine release (pinned exactly, or with only core
 upgraded) does not compile against 2.9.0.
+
+### `flutter_edge_ai_agent` 0.5.0: widgets on material_ui
+
+The agent's UI widgets (`AgentChatView`, `SkillManagerView`, `McpManagerView`,
+`SkillResultView`, `SkillTesterView`, `SecretEditorDialog`,
+`McpToolCallPermissionDialog`, `AddSkillDisclaimerDialog`) are built on
+`package:material_ui` instead of `package:flutter/material.dart`. No Dart
+signature changes.
+
+- **Flutter 3.47 (Dart 3.13) or later.** An app on Flutter 3.44 stays on 0.4.x;
+  `^0.4.4` does not move to 0.5.0.
+- **No bridge.** A material_ui app no longer needs
+  `MaterialUiCompatibilityBridge` for the agent's widgets; keep it only for
+  other widgets that need it.
+- **In a `package:flutter/material.dart` app** the widgets still work, but no
+  longer follow the app's theme: they take material_ui's default theme, light or
+  dark by the platform brightness, and English Material strings. To style them,
+  wrap them, or `MaterialApp.builder`, in material_ui's `Theme`. Such an app
+  compiles both libraries' code for the widgets used.
+- **Errors.** A failed add in `SkillManagerView` or `McpManagerView` is a snack
+  bar only when the view sits inline under a material_ui `Scaffold` (0.4.x: a
+  dialog). Everywhere else it is a dialog: in a `package:flutter/material.dart`
+  app (0.4.x: a snack bar when inline), on a page without a material_ui
+  `Scaffold`, and in the sheet or side panel `showAdaptive` opens (as in 0.4.x).
+- **Widget tests** that find the agent's widgets by type need material_ui's
+  types: `find.byType(AlertDialog)` with `package:material_ui` imported matches
+  them, the `flutter/material.dart` one no longer does.
 
 ### Core owns close, for engines and fakes
 

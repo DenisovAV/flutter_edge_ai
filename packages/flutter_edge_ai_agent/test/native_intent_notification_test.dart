@@ -202,9 +202,8 @@ void main() {
       expect(specifics['scheduleMode'], 'exactAllowWhileIdle');
       expect(args['timeZoneName'], tz.UTC.name);
       // The UTC instant is the requested local wall-clock time.
-      final fireAt = DateTime.parse(
-        args['scheduledDateTimeISO8601']! as String,
-      ).toLocal();
+      final fireAt = DateTime.parse(args['scheduledDateTimeISO8601']! as String)
+          .toLocal();
       expect((fireAt.hour, fireAt.minute), (8, 30));
       expect(fireAt.isAfter(DateTime.now()), isTrue);
       // Reported back as local wall-clock time, not a UTC ISO string.

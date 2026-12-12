@@ -54,6 +54,9 @@ only the engines, stores and features your app uses — see
 - **New roles** (experimental): decision models (`installDecisionModel`),
   custom models core keeps for your own runtime (`installCustomModel`,
   `ModelLease`) and image generation (`installImageGenerator`).
+- **Agent widgets on material_ui** (`flutter_edge_ai_agent` 0.5.0): the UI
+  widgets need Flutter 3.47 and no `MaterialUiCompatibilityBridge`. See
+  [Migration](/docs/migration#flutter_edge_ai_agent-050-widgets-on-material_ui).
 - **Core owns close**: engines implement `closeModel()`/`closeSession()`, and
   `isClosed` is true once the close has ended. Upgrade the engine packages
   with core: see [Migration](/docs/migration#flutter_edge_ai-290).

@@ -23,8 +23,9 @@ import 'native_intent_calendar_stub.dart'
 /// validates them before a handler is invoked: a built-in intent with
 /// [validateIntentParams], then with the app's [IntentValidator] if it gave
 /// one; an intent the app added only with the validator it gave.
-typedef IntentHandler =
-    Future<SkillResult> Function(Map<String, dynamic> params);
+typedef IntentHandler = Future<SkillResult> Function(
+  Map<String, dynamic> params,
+);
 
 /// Checks one intent's decoded [params] before its handler runs: null when
 /// they are valid, otherwise the reason, which is fed back to the model. The

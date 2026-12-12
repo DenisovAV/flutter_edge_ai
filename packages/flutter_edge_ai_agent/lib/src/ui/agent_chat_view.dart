@@ -1,10 +1,11 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../agent_event.dart';
 import '../agent_session.dart';
 import '../skill_result.dart';
+import 'agent_ui_scope.dart';
 import 'skill_result_view.dart';
 
 /// One bubble in the agent chat transcript.
@@ -195,9 +196,12 @@ class _AgentChatViewState extends State<AgentChatView> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    // Its own Material, so the text field and buttons have one in an app whose
-    // Scaffold is package:material_ui's, a type they do not recognise.
+  Widget build(BuildContext context) =>
+      AgentUiScope(child: Builder(builder: _build));
+
+  Widget _build(BuildContext context) {
+    // Its own Material, so the text field and buttons have one wherever the
+    // view is mounted.
     return Material(
       type: MaterialType.transparency,
       child: Column(
@@ -295,7 +299,10 @@ class _AgentTurnBubble extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (turn.text.isNotEmpty)
-                    SelectableText(turn.text)
+                    SelectableText(
+                      turn.text,
+                      contextMenuBuilder: agentContextMenu,
+                    )
                   else if (turn.isUser || !isStreaming)
                     // A finished model turn with no text and no rich results is
                     // unusual but render nothing rather than an empty bubble gap.
@@ -442,6 +449,7 @@ class _Composer extends StatelessWidget {
           children: [
             Expanded(
               child: TextField(
+                contextMenuBuilder: agentContextMenu,
                 controller: controller,
                 minLines: 1,
                 maxLines: 5,

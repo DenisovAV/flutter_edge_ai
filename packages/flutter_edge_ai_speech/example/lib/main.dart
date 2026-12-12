@@ -245,9 +245,8 @@ class _VoiceHomePageState extends State<VoiceHomePage> {
         final message = '${args['message'] ?? ''}';
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) {
-            ScaffoldMessenger.of(
-              context,
-            ).showSnackBar(SnackBar(content: Text('$title — $message')));
+            ScaffoldMessenger.of(context)
+                .showSnackBar(SnackBar(content: Text('$title — $message')));
           }
         });
         return {'status': 'shown'};
@@ -476,8 +475,7 @@ class _VoiceHomePageState extends State<VoiceHomePage> {
                 controller: _tokenController,
                 decoration: const InputDecoration(
                   labelText: 'HuggingFace token (for the gated Gemma download)',
-                  helperText:
-                      'Optional if the .litertlm is already staged in app documents.',
+                  helperText: 'Optional if the .litertlm is already staged in app documents.',
                   border: OutlineInputBorder(),
                 ),
                 obscureText: true,

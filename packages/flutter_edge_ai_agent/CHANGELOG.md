@@ -1,4 +1,5 @@
-## 0.4.5
+## 0.5.0
+- **Breaking**: UI widgets are built on `package:material_ui`; needs Flutter 3.47.
 - `AgentLoop.run` with an image or audio the chat does not take names the chat flag it needs; needs core 2.9.0.
 
 ## 0.4.4

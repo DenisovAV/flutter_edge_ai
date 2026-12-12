@@ -35,7 +35,9 @@
 #                 macos/Runner.xcodeproj/project.pbxproj, restores it on exit
 #                 and checks the restore with cmp)
 #
-# Environment: FLUTTER (default: flutter on PATH), ADB (default: adb).
+# Environment: FLUTTER (default: flutter on PATH), ADB (default: adb),
+# PD_READY_TIMEOUT / PD_VERIFY_TIMEOUT (seconds per phase, build included;
+# default 1800).
 #
 # AGENTS.md Rule 6: native targets run `flutter test`, never `flutter drive`.
 # A DDP phone cannot attach `flutter test`; this is for a local emulator, a
@@ -59,8 +61,9 @@ VARIANTS=""
 PORT=18765
 MODEL_BASE=""
 ADHOC_SIGN=0
-READY_TIMEOUT=900   # seconds: the first build of a run is slow
-VERIFY_TIMEOUT=900
+# Seconds; each phase includes its build (a loaded machine has taken 740 s).
+READY_TIMEOUT="${PD_READY_TIMEOUT:-1800}"
+VERIFY_TIMEOUT="${PD_VERIFY_TIMEOUT:-1800}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -230,7 +233,17 @@ flutter_test() { # log
 
 stop_flutter() {
   [[ -n "$FLUTTER_PID" ]] || return 0
+  # A flutter tool stalled after its build can outlive SIGTERM, then
+  # install and run the app later, under the next round's control: SIGKILL
+  # it, and the processes it started, after a grace period.
+  local children
+  children="$(pgrep -P "$FLUTTER_PID")"
   kill "$FLUTTER_PID" 2>/dev/null
+  for _ in $(seq 1 20); do
+    kill -0 "$FLUTTER_PID" 2>/dev/null || break
+    sleep 0.5
+  done
+  kill -9 "$FLUTTER_PID" $children 2>/dev/null
   wait "$FLUTTER_PID" 2>/dev/null
   FLUTTER_PID=""
 }
@@ -319,8 +332,8 @@ run_one() { # point kill variant round
   while kill -0 "$FLUTTER_PID" 2>/dev/null; do
     if ((SECONDS - start >= VERIFY_TIMEOUT)); then
       echo "   verify timed out (see $vlog)"
-      kill "$FLUTTER_PID" 2>/dev/null
-      break
+      stop_flutter
+      return 1
     fi
     sleep 1
   done

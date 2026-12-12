@@ -59,17 +59,15 @@ import 'hf/hf_fetch_web.dart' if (dart.library.io) 'hf/hf_fetch_io.dart';
 /// explicit `OnnxHuggingFaceResolver(variant: …)` to
 /// `FlutterEdgeAi.initialize(huggingFaceResolvers: [...])` only to override.
 class OnnxHuggingFaceResolver implements HuggingFaceResolver {
-  /// [variant] pins an exact EP subfolder (skips the backend heuristic).
-  /// [revision] is the repo revision to pin (default `main`). [fetch] is a
+  /// [_variant] pins an exact EP subfolder (skips the backend heuristic).
+  /// [_revision] is the repo revision to pin (default `main`). [_fetch] is a
   /// test/app seam for the HTTP GET; null uses the platform default (`dart:io`
   /// [HttpClient] natively, the browser's `fetch` on web).
   const OnnxHuggingFaceResolver({
-    String? variant,
-    String revision = 'main',
-    HfFetch? fetch,
-  }) : _variant = variant,
-       _revision = revision,
-       _fetch = fetch;
+    this._variant,
+    this._revision = 'main',
+    this._fetch,
+  });
 
   final String? _variant;
   final String _revision;
@@ -199,13 +197,13 @@ class OnnxHuggingFaceResolver implements HuggingFaceResolver {
     // the repo root. Sorted so the tie-break in [_pickFolder] is deterministic
     // (the HF tree order is not).
     const marker = 'genai_config.json';
-    final configFolders = <String>[
+    final configFolders = <String>{
       for (final p in filePaths)
         if (p == marker)
           ''
         else if (p.endsWith('/$marker'))
           p.substring(0, p.length - marker.length - 1),
-    ].toSet().toList()..sort();
+    }.toList()..sort();
     if (configFolders.isEmpty) {
       throw StateError(
         'Hugging Face repo "$repo" has no genai_config.json — it is not an '

@@ -1,5 +1,5 @@
 @JS()
-library llm_inference;
+library;
 
 import 'dart:js_interop';
 

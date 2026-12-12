@@ -14,12 +14,11 @@ final class CustomModelFile extends ModelFile {
   /// from what is installed carries none.
   CustomModelFile({
     required ModelSource source,
-    required String modelName,
+    required this._modelName,
     String? name,
     this.expectedSize,
   }) : _source = source,
-       name = name ?? _nameOf(source),
-       _modelName = modelName {
+       name = name ?? _nameOf(source) {
     // A leaf name: one with a path in it would leave the model's directory
     //.
     FileNameUtils.validatePortableFileNameSegment(

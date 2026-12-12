@@ -2,12 +2,6 @@ import 'dart:async';
 
 import 'package:flutter_edge_ai/src/decision_model/active_decision_model.dart';
 import 'package:flutter_edge_ai/src/image_gen/active_image_generator.dart';
-import 'package:flutter_edge_ai/src/image_gen/image_generator.dart'
-    show ImageGenerator;
-import 'package:flutter_edge_ai/src/image_gen/image_generation.dart'
-    show ImageGenConfig;
-import 'package:flutter_edge_ai/src/decision_model/decision_model.dart'
-    show DecisionModel;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_edge_ai/src/lifecycle/inference_model_cache.dart';
 import 'package:flutter_edge_ai/src/lifecycle/slot_model_cache.dart';

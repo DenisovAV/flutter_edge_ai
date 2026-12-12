@@ -36,14 +36,11 @@ Duration? debugCoreCloseLimit;
 @internal
 final class CoreCloser {
   CoreCloser({
-    required String Function() label,
-    required Future<void> Function() engineClose,
-    Future<void> Function()? beforeEngine,
-    Iterable<Object> Function()? parts,
-  }) : _label = label,
-       _engineClose = engineClose,
-       _beforeEngine = beforeEngine,
-       _parts = parts;
+    required this._label,
+    required this._engineClose,
+    this._beforeEngine,
+    this._parts,
+  });
 
   final String Function() _label;
   final Future<void> Function() _engineClose;

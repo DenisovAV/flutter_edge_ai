@@ -173,7 +173,7 @@ base class MobileInferenceModel extends InferenceModel {
 
   @override
   List<InferenceModelSession> get engineSessions => [
-    if (_session != null) _session!,
+    ?_session,
     ..._openSessions,
   ];
 

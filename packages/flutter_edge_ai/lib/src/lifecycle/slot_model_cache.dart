@@ -45,10 +45,9 @@ class SlotModelCache<M extends Object, K extends Object> {
     required this._close,
     required this._addCloseListener,
     SlotModelReuse Function(K cached, K requested)? decide,
-    bool Function(M model)? isRetired,
+    this._isRetired,
     @visibleForTesting ModelCloseGate? closeGate,
   }) : _decide = decide ?? _sameKey,
-       _isRetired = isRetired,
        _closeGate = closeGate ?? ModelCloseGate();
 
   /// Whether a cached model is closing or closed by someone other than this

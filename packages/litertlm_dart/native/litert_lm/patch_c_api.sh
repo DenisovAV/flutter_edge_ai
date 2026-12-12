@@ -14,7 +14,8 @@
 # 26. ThinkingBudgetConstraint copies a user bitmap by data() and vocabulary
 #     size (up to native-v0.19.1 the bitmap came from Google's libc++ provider)
 #
-# 28. Apple: Metal argument buffers stay on (Gemma 4 kernels exceed 31 slots)
+# 28. Apple: Metal argument buffers stay on (every run of this line is with them
+#     on; upstream's off mode, fixed for Gemma 4 in v0.20.2, is not measured here)
 # 29. Tool-call constraints from LLGuidance (every tool_choice), not FST
 # 31. FunctionGemma: tool-call arguments in the declared order under LLGuidance
 # 34. Android OpenCL: a work group that does not fit the compiled kernel fails
@@ -809,10 +810,22 @@ grep -qF 'last_task_ids_ = it->second.last_task_ids;' \
 # empty and, since v0.20.0 (4b63acd7), for its callbacks still queued
 # (pending_callback_sessions_); a task's end state is now set before its
 # callback runs, so the second condition is the one that matters.
-# Since 9fb36391 (20be9795) the call keeps its status to note a timeout.
-grep -qF 'execution_manager_lock->WaitUntilSessionDone(' \
-  "$DIR/runtime/core/session_advanced.h" ||
-  rewind_fail "SessionAdvanced::WaitUntilDone no longer waits for the session's tasks"
+# Since 9fb36391 (20be9795) the call keeps its status to note a timeout, and
+# returns it.
+SA_H="$DIR/runtime/core/session_advanced.h"
+sa_wait="$(awk '/absl::Status WaitUntilDone\(\) override \{/ { on = 1 } on { print } on && /^  \}/ { exit }' "$SA_H")"
+printf '%s\n' "$sa_wait" | grep -qF 'absl::Status status = execution_manager_lock->WaitUntilSessionDone(' &&
+  printf '%s\n' "$sa_wait" | grep -qF 'return status;' ||
+  rewind_fail "SessionAdvanced::WaitUntilDone no longer waits for the session's tasks and returns that status"
+# The send's checkpoint waits through Conversation::WaitUntilDone, which marks a
+# timed-out wait so ~Conversation cancels instead of waiting again (20be9795);
+# the patch refuses the send on that timeout.
+conv_wait="$(awk '/absl::Status WaitUntilDone\(\) \{/ { on = 1 } on { print } on && /^  \}/ { exit }' "$DIR/runtime/conversation/conversation.h")"
+printf '%s\n' "$conv_wait" | grep -qF 'absl::Status status = session_->WaitUntilDone();' &&
+  printf '%s\n' "$conv_wait" | grep -qF 'wait_timed_out_.store(true, std::memory_order_release);' ||
+  rewind_fail "Conversation::WaitUntilDone no longer waits for the session and marks a timeout"
+grep -qF 'absl::Status saved = WaitUntilDone();' "$DIR/runtime/conversation/conversation.cc" ||
+  rewind_fail "the send's checkpoint no longer waits through Conversation::WaitUntilDone"
 TEM="$DIR/runtime/framework/resource_management/threaded_execution_manager.cc"
 grep -qF 'it->second->active_tasks.empty() &&' "$TEM" &&
   grep -qF '!pending_callback_sessions_.contains(session_id));' "$TEM" ||
@@ -959,6 +972,11 @@ echo "  OK: section 17 test target in support/tokenizer"
 # from when a session rewinds") does the same in SetCurrentStep and, for
 # section 16's SaveContext checkpoints, in RestoreContext
 # (UpdateLastPrefillTokenId). The checks keep both premises.
+# Upstream's is stricter than the patch was: a step whose previous step holds
+# no token is an InternalError (the patch left the token as it was), and it
+# takes token_ids[0] even when negative (the patch skipped those). It runs on
+# RestoreContext, section 16's path with rewinding off, too; device runs of
+# the stop-rewind suite are what check it.
 grep -qF 'LookupPendingTokenEmbeddings(' "$DIR/runtime/executor/llm_litert_compiled_model_executor.cc" || {
   echo "  ERROR: section 18: upstream's pending-token embedding lookup (0101cf3b) is gone" >&2
   exit 1

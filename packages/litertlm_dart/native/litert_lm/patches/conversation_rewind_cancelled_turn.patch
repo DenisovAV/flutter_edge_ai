@@ -250,7 +250,7 @@ index aecd1a40..cda3825f 100644
    // This field stores the result of the last call to
    // `litert_lm_conversation_render_message_to_string`. This ties the lifetime
 diff --git a/runtime/conversation/conversation.cc b/runtime/conversation/conversation.cc
-index 73d36335..890fd58c 100644
+index 73d36335..47a32a93 100644
 --- a/runtime/conversation/conversation.cc
 +++ b/runtime/conversation/conversation.cc
 @@ -74,6 +74,9 @@ namespace litert::lm {
@@ -290,7 +290,7 @@ index 73d36335..890fd58c 100644
                open_channel_name, config_.return_error_on_max_tokens_reached(),
                config_.stream_tool_calls(),
                config_.stream_tool_calls_channel_name()));
-@@ -1256,6 +1270,31 @@ absl::Status Conversation::SendMessageAsync(
+@@ -1256,6 +1270,40 @@ absl::Status Conversation::SendMessageAsync(
      return absl::OkStatus();
    }
  
@@ -299,12 +299,21 @@ index 73d36335..890fd58c 100644
 +  // the session first (since v0.20.0 the previous turn's channel-content refill
 +  // runs in the background after its completion was reported), as upstream
 +  // does before each synchronous save. Not fatal: a turn without the
-+  // checkpoint runs as before and cannot be rewound.
++  // checkpoint runs as before and cannot be rewound. The one exception is a
++  // wait that timed out (no task of the session made progress for
++  // Engine::kDefaultTimeout): Conversation::WaitUntilDone() records it, so
++  // ~Conversation cancels instead of waiting again, and this send is refused
++  // with that error instead of queueing its prefill behind the stalled tasks
++  // (its message was not prefilled, so it leaves the history).
 +  // With rewinding off (upstream's default on every backend since v0.21) the
 +  // checkpoint is SaveContext's: besides the step it holds a host copy of the
 +  // state that later steps overwrite (sliding-window ring buffers, recurrent
 +  // state), so the rewind is exact after a ring buffer has wrapped.
-+  absl::Status saved = session_->WaitUntilDone();
++  absl::Status saved = WaitUntilDone();
++  if (absl::IsDeadlineExceeded(saved)) {
++    remove_turn_from_history();
++    return saved;
++  }
 +  if (saved.ok()) {
 +    saved = config_.enable_rewinding()
 +                ? session_->SaveCheckpoint(kTurnStartCheckpoint)
@@ -322,7 +331,7 @@ index 73d36335..890fd58c 100644
    ABSL_ASSIGN_OR_RETURN(
        auto prefill_task_controller,
        session_->RunPrefillAsync(
-@@ -1357,6 +1396,106 @@ absl::Status Conversation::RunTextScoringAsync(
+@@ -1357,6 +1405,106 @@ absl::Status Conversation::RunTextScoringAsync(
    return absl::OkStatus();
  }
  

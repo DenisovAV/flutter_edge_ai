@@ -92,7 +92,8 @@ GPU_FLAG=()
 if grep -q 'name = "gpu_accelerator"' runtime/executor/BUILD 2>/dev/null; then
   GPU_FLAG=(--//runtime/executor:gpu_accelerator="${MACOS_GPU_ACCELERATOR:-metal}")
 fi
-bazelisk build -c opt --strip=always --config=macos_arm64 "${GPU_FLAG[@]}" '//c:libLiteRtLm.dylib'
+bazelisk build -c opt --strip=always --config=macos_arm64 "${GPU_FLAG[@]}" \
+  --linkopt=-Wl,-headerpad_max_install_names '//c:libLiteRtLm.dylib'
 
 # 6. Copy to prebuilt
 BUILT_LIB="bazel-bin/c/libLiteRtLm.dylib"
@@ -183,6 +184,24 @@ install_name_tool -id "@rpath/$COREAI_DISPATCH" "$PREBUILT_DIR/$COREAI_DISPATCH"
 # 8. Verify
 echo ""
 echo "=== Verification ==="
+# The Mach-O header must leave room for the install names and rpaths Native
+# Assets and `flutter test` write (upstream aec2e807 for its own //c:litert-lm,
+# LiteRT-LM #4965): a 64-byte pad fails install_name_tool on a long path. The
+# libLiteRtLm target here is this script's (or section 1's), not upstream's,
+# so it gets the flag through --linkopt and this check proves it took.
+check_header_room() {
+  local lib="$1" scratch smoke
+  scratch="$(mktemp -d)" || exit 1
+  smoke="$scratch/$(basename "$lib")"
+  cp "$lib" "$smoke" && chmod +w "$smoke" || exit 1
+  if ! install_name_tool -id "$scratch/$(printf 'x%.0s' $(seq 1 200))/$(basename "$lib")" "$smoke" 2>/dev/null; then
+    rm -f "$smoke"; rmdir "$scratch"
+    echo "ERROR: $lib has no header room for a 200-character install name (-headerpad_max_install_names did not reach the link)" >&2
+    exit 1
+  fi
+  rm -f "$smoke"; rmdir "$scratch"
+  echo "  $(basename "$lib"): header room for a long install name"
+}
 # The GPU accelerator is linked into libLiteRtLm: loading the library must set
 # LiteRtStaticLinkedAcceleratorGpuDef, which gpu_registry registers before it
 # tries any library. A build that lost it would dlopen a framework no bundle
@@ -298,6 +317,7 @@ check_coreai_dispatch() {
 }
 check_static_gpu_accelerator "$PREBUILT_DIR"
 check_dlopened_frameworks "$PREBUILT_DIR"
+check_header_room "$PREBUILT_DIR/libLiteRtLm.dylib"
 check_no_constraint_provider "$PREBUILT_DIR"
 check_coreai_dispatch "$PREBUILT_DIR"
 echo "Symbols:"

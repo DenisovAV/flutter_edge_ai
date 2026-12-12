@@ -120,6 +120,14 @@ jobs:
           if grep -a -q '17TopKWebGpuSampler' artifacts/libLiteRtLm.so; then
             echo "::error::libLiteRtLm.so links the TopK WebGPU sampler (section 20 did not apply)"; exit 1
           fi
+          # From LiteRT-LM f7ebb646 (in 9fb36391) a sampler or tensor-buffer copy
+          # that uses Dawn loads it through LiteRT's webgpu_dawn_loader. With
+          # section 20 nothing in libLiteRtLm uses Dawn (the accelerator, a
+          # library of its own, links it), so the loader must not be linked
+          # in: its log line is in every build that links it.
+          if grep -a -q 'Loaded WebGPU Dawn runtime from' artifacts/libLiteRtLm.so; then
+            echo "::error::libLiteRtLm.so links LiteRT's webgpu_dawn_loader"; exit 1
+          fi
           # litert_runtime_link_mode=dynamic keeps the LiteRt C API OUT of
           # libLiteRtLm, so libLiteRt.so and the accelerator are hard runtime
           # dependencies — shipping without them is a green CI run, a valid
@@ -341,7 +349,9 @@ jobs:
         # ours. The executor target also holds two
         # PrefillExceeds*StateEntriesErrorTest cases that fail with or
         # without section 42 (section 23 reports RESOURCE_EXHAUSTED), so the
-        # filter keeps them out; resource_manager_test runs whole.
+        # filter keeps them out; resource_manager_test runs whole, and so does
+        # upstream's resource_manager_checksum_fake_lm_test (f2cd25b1: a clone
+        # keeps its context when its origin switches, clears or replaces its own).
         run: |
           cd /tmp/LiteRT-LM
           bazelisk test -c opt --strip=always \
@@ -352,11 +362,13 @@ jobs:
           bazelisk test -c opt --strip=always \
             --define=litert_runtime_link_mode=dynamic \
             --test_output=errors \
-            '//runtime/framework/resource_management:resource_manager_test'
+            '//runtime/framework/resource_management:resource_manager_test' \
+            '//runtime/framework/resource_management:resource_manager_checksum_fake_lm_test'
           # A gtest filter that selects nothing still passes, so the step
           # prints each target's cases and fails on a target that ran none.
           for t in runtime/executor/llm_litert_compiled_model_executor_test \
-                   runtime/framework/resource_management/resource_manager_test; do
+                   runtime/framework/resource_management/resource_manager_test \
+                   runtime/framework/resource_management/resource_manager_checksum_fake_lm_test; do
             log="bazel-testlogs/$t/test.log"
             echo "== $t"
             grep -E '^\[       OK \]' "$log"
@@ -381,6 +393,14 @@ jobs:
           # that links it, stripped or not.)
           if grep -a -q '17TopKWebGpuSampler' artifacts/libLiteRtLm.so; then
             echo "::error::libLiteRtLm.so links the TopK WebGPU sampler (section 20 did not apply)"; exit 1
+          fi
+          # From LiteRT-LM f7ebb646 (in 9fb36391) a sampler or tensor-buffer copy
+          # that uses Dawn loads it through LiteRT's webgpu_dawn_loader. With
+          # section 20 nothing in libLiteRtLm uses Dawn (the accelerator, a
+          # library of its own, links it), so the loader must not be linked
+          # in: its log line is in every build that links it.
+          if grep -a -q 'Loaded WebGPU Dawn runtime from' artifacts/libLiteRtLm.so; then
+            echo "::error::libLiteRtLm.so links LiteRT's webgpu_dawn_loader"; exit 1
           fi
           # litert_runtime_link_mode=dynamic keeps the LiteRt C API OUT of
           # libLiteRtLm, so libLiteRt.so and the accelerator are hard runtime

@@ -107,7 +107,8 @@ verify_flutter_ios_strip() {
 # 5. Build for iOS device (arm64)
 echo ""
 echo "=== Building for iOS device (arm64) ==="
-bazelisk build -c opt --strip=always --config=ios_arm64 '//c:libLiteRtLm.dylib'
+bazelisk build -c opt --strip=always --config=ios_arm64 \
+  --linkopt=-Wl,-headerpad_max_install_names '//c:libLiteRtLm.dylib'
 DEVICE_DIR="$SCRIPT_DIR/prebuilt/ios_arm64"
 mkdir -p "$DEVICE_DIR"
 cp bazel-bin/c/libLiteRtLm.dylib "$DEVICE_DIR/"
@@ -118,7 +119,8 @@ install_name_tool -add_rpath '@loader_path/../../..' "$DEVICE_DIR/libLiteRtLm.dy
 # 6. Build for iOS simulator (arm64)
 echo ""
 echo "=== Building for iOS simulator (arm64) ==="
-bazelisk build --config=ios_sim_arm64 '//c:libLiteRtLm.dylib'
+bazelisk build --config=ios_sim_arm64 \
+  --linkopt=-Wl,-headerpad_max_install_names '//c:libLiteRtLm.dylib'
 SIM_DIR="$SCRIPT_DIR/prebuilt/ios_sim_arm64"
 mkdir -p "$SIM_DIR"
 cp bazel-bin/c/libLiteRtLm.dylib "$SIM_DIR/"
@@ -301,12 +303,31 @@ check_no_constraint_provider() {
 # 9. Verify
 echo ""
 echo "=== Verification ==="
+# The Mach-O header must leave room for the install names and rpaths Native
+# Assets and `flutter test` write (upstream aec2e807 for its own //c:litert-lm,
+# LiteRT-LM #4965): a 64-byte pad fails install_name_tool on a long path. The
+# libLiteRtLm target here is this script's (or section 1's), not upstream's,
+# so it gets the flag through --linkopt and this check proves it took.
+check_header_room() {
+  local lib="$1" scratch smoke
+  scratch="$(mktemp -d)" || exit 1
+  smoke="$scratch/$(basename "$lib")"
+  cp "$lib" "$smoke" && chmod +w "$smoke" || exit 1
+  if ! install_name_tool -id "$scratch/$(printf 'x%.0s' $(seq 1 200))/$(basename "$lib")" "$smoke" 2>/dev/null; then
+    rm -f "$smoke"; rmdir "$scratch"
+    echo "ERROR: $lib has no header room for a 200-character install name (-headerpad_max_install_names did not reach the link)" >&2
+    exit 1
+  fi
+  rm -f "$smoke"; rmdir "$scratch"
+  echo "  $(basename "$lib"): header room for a long install name"
+}
 echo "Device (ios_arm64):"
 ls -lh "$DEVICE_DIR/"
 nm -gU "$DEVICE_DIR/libLiteRtLm.dylib" | grep "litert_lm_engine_create" | head -1
 check_static_gpu_accelerator "$DEVICE_DIR"
 check_dlopened_frameworks "$DEVICE_DIR"
 check_no_constraint_provider "$DEVICE_DIR"
+check_header_room "$DEVICE_DIR/libLiteRtLm.dylib"
 for dylib in "$DEVICE_DIR"/*.dylib; do
   verify_flutter_ios_strip "$dylib"
 done
@@ -317,6 +338,7 @@ nm -gU "$SIM_DIR/libLiteRtLm.dylib" | grep "litert_lm_engine_create" | head -1
 check_static_gpu_accelerator "$SIM_DIR"
 check_dlopened_frameworks "$SIM_DIR"
 check_no_constraint_provider "$SIM_DIR"
+check_header_room "$SIM_DIR/libLiteRtLm.dylib"
 for dylib in "$SIM_DIR"/*.dylib; do
   verify_flutter_ios_strip "$dylib"
 done

@@ -1,0 +1,117 @@
+name: MediaPipe context limit on an emulator
+
+# #882: a turn the context window refuses has to end as a context limit and
+# leave the session usable afterwards. Which of MediaPipe's two refusal paths a
+# turn takes is a race inside the graph, so it only reproduces against a real
+# session on a real device, with a real `.task` model.
+#
+# This workflow exists on the fork branch that carries the fix, to produce the
+# run the report asks for. It is not meant to be merged as it is.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix/mediapipe-context-limit-restore]
+    paths:
+      - 'packages/flutter_edge_ai_mediapipe/**'
+      - 'packages/flutter_edge_ai/example/integration_test/mediapipe_context_limit_test.dart'
+      - '.github/workflows/mediapipe-context-limit-emulator.yml'
+
+jobs:
+  android-emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: false
+          android: false
+          dotnet: true
+          haskell: true
+          large-packages: true
+          swap-storage: true
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '21'
+          cache: 'gradle'
+
+      - name: Install example dependencies
+        working-directory: packages/flutter_edge_ai/example
+        run: flutter pub get
+
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('packages/flutter_edge_ai/example/android/**/*.gradle*', 'packages/flutter_edge_ai/android/**/*.gradle*') }}
+          restore-keys: gradle-
+
+      # The example sets qualcomm_npu, so the litertlm hook fetches
+      # com.qualcomm.qti:qnn-runtime (71 MB) from Maven Central.
+      - name: Cache Qualcomm QNN runtime
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/litertlm_dart/native/qnn
+          key: qnn-runtime-${{ hashFiles('packages/litertlm_dart/lib/src/hook/qnn_runtime.dart') }}
+
+      # 521 MB, and the same file every run: cache it rather than commit it.
+      - name: Cache the model
+        uses: actions/cache@v4
+        with:
+          path: ~/models
+          key: qwen25-05b-multiprefill-q8-ekv1280-task-v1
+
+      - name: Fetch the model
+        run: |
+          mkdir -p "$HOME/models"
+          f="$HOME/models/Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task"
+          if [ ! -s "$f" ]; then
+            curl -L --retry 3 --retry-delay 5 -o "$f" \
+              "https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct/resolve/main/Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task"
+          fi
+          ls -l "$f"
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run the integration test on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        # Retry a rate-limited artifact fetch with backoff instead of failing
+        # the run on the first 429.
+        env:
+          GRADLE_OPTS: >-
+            -Dorg.gradle.internal.repository.max.retries=8
+            -Dorg.gradle.internal.repository.initial.backoff=2000
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          # One line for the cd and the run: the action runs the script in a
+          # way that does not keep a working directory between lines.
+          script: |
+            adb shell mkdir -p /data/local/tmp/flutter_gemma_test
+            adb push "$HOME/models/Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task" /data/local/tmp/flutter_gemma_test/
+            adb shell ls -l /data/local/tmp/flutter_gemma_test/
+            cd packages/flutter_edge_ai/example && flutter devices && flutter test integration_test/mediapipe_context_limit_test.dart -d emulator-5554

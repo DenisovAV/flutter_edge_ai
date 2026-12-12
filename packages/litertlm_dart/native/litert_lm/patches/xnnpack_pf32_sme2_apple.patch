@@ -16,7 +16,7 @@ Drop this when XNNPACK fixes #11789: re-run the scorerep probe at 1/4/12
 threads on an SME2 Mac without it. It joins the patches of LiteRT-LM's own
 XNNPACK archive (patch_c_api.sh section 21); a pin whose config lines moved
 fails the fetch until this is re-checked against the new pin.
-Against XNNPACK edecd8af5e45bde84a36fa8220c80d6878824de2 (LiteRT-LM 20a7fbbf's
+Against XNNPACK edecd8af5e45bde84a36fa8220c80d6878824de2 (LiteRT-LM 20a7fbbf's and 9fb36391's
 WORKSPACE, after upstream's windows_arm64.patch; d89ef666 on v0.20.1, 08cc38b6
 on v0.20.0), strip 1.
 

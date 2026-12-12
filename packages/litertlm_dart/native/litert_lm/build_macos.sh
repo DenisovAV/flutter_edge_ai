@@ -8,14 +8,14 @@
 #
 # Usage:
 #   ./build_macos.sh [ref]
-#   ./build_macos.sh 20a7fbbf       # main 0.21.0-dev.20261205 (the default)
+#   ./build_macos.sh 9fb36391       # main 0.21.0-dev.20261211 (the default)
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PREBUILT_DIR="$SCRIPT_DIR/prebuilt/macos_arm64"
 LITERT_LM_DIR="${LITERT_LM_DIR:-/tmp/LiteRT-LM}"
-DEFAULT_REF="20a7fbbfe72eba50c5e35d22b997f871c1543a06"   # main, 0.21.0-dev.20261205
+DEFAULT_REF="9fb36391ef7d97c3d0f37ad02523d8be591cbf2e"   # main, 0.21.0-dev.20261211
 VERSION="${1:-}"
 
 # Since v0.18.0 the WORKSPACE registers the Android NDK toolchain whenever
@@ -140,7 +140,7 @@ clang -shared -o "$PREBUILT_DIR/libStreamProxy.dylib" \
 # patches as libLiteRtLm (patch_c_api.sh). LiteRT-LM links no Core AI dispatch
 # itself, and upstream ships none; the target exists from LiteRT a5d835ce.
 # - HERMETIC_PYTHON_VERSION: this tree's .bazelrc sets one (3.13 at
-#   20a7fbbf), which the target builds with; COREAI_HERMETIC_PYTHON overrides
+#   20a7fbbf and 9fb36391), which the target builds with; COREAI_HERMETIC_PYTHON overrides
 #   it (a standalone LiteRT checkout at a5d835ce needed 3.12, 2026-12-07).
 #   Overriding it here re-fetches Python and every pip repository.
 # - Exports: Bazel's dylib exports every global symbol (794 in that build,

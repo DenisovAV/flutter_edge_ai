@@ -9,7 +9,8 @@ the FST provider, family defaults 43/65 vs 54/65; dropped phone_number,
 swapped message/title, extra calls; macOS M5 Pro, 2026-11-25). This adds a
 declared-order mode to the FC grammar and turns it on for FunctionGemma only;
 Gemma 4 keeps alphabetical order.
-Ported to LiteRT-LM 20a7fbbf (43926220: GetFcConfig(options), StatusOr rules).
+Ported to LiteRT-LM 20a7fbbf (43926220: GetFcConfig(options), StatusOr rules);
+applies unchanged to 9fb36391.
 
 diff --git a/runtime/components/constrained_decoding/llg_fc_tool_calls.cc b/runtime/components/constrained_decoding/llg_fc_tool_calls.cc
 index 9e3f7aa8..da63e3a9 100644

@@ -1,5 +1,5 @@
 diff --git a/c/conversation.cc b/c/conversation.cc
-index 7f0eb5b1..318947d2 100644
+index 176ad2aa..314df397 100644
 --- a/c/conversation.cc
 +++ b/c/conversation.cc
 @@ -63,17 +63,59 @@ using ::litert::lm::c::RawEnumValue;
@@ -75,7 +75,7 @@ index 7f0eb5b1..318947d2 100644
        EmitStreamChunk(
            callback, user_data, /*text=*/nullptr, /*is_final=*/true,
            error_str.c_str(), /*finish_reason=*/nullptr,
-@@ -741,9 +783,15 @@ LiteRtLmStatusCode litert_lm_conversation_send_message(
+@@ -750,9 +792,15 @@ LiteRtLmStatusCode litert_lm_conversation_send_message(
    if (!IsValidConversation(conversation)) {
      return kLiteRtLmStatusInvalidArgument;
    }
@@ -94,7 +94,7 @@ index 7f0eb5b1..318947d2 100644
  
    OptionalArgs litert_lm_optional_args = CreateOptionalArgs(
        conversation->conversation.get(), extra_context, optional_args);
-@@ -751,9 +799,9 @@ LiteRtLmStatusCode litert_lm_conversation_send_message(
+@@ -760,9 +808,9 @@ LiteRtLmStatusCode litert_lm_conversation_send_message(
    const uint64_t turn = BeginTurn(conversation);
    absl::StatusOr<litert::lm::Message> response =
        conversation->conversation->SendMessage(
@@ -106,7 +106,7 @@ index 7f0eb5b1..318947d2 100644
    auto c_response = std::make_unique<LiteRtLmJsonResponse>();
    c_response->json_string = response->dump();
    *out_response = c_response.release();
-@@ -781,21 +829,27 @@ LiteRtLmStatusCode litert_lm_conversation_send_message_stream(
+@@ -790,21 +838,27 @@ LiteRtLmStatusCode litert_lm_conversation_send_message_stream(
    if (!IsValidConversation(conversation)) {
      return kLiteRtLmStatusInvalidArgument;
    }
@@ -140,7 +140,7 @@ index 7f0eb5b1..318947d2 100644
    return kLiteRtLmStatusOk;
  }
  
-@@ -863,6 +917,26 @@ LiteRtLmStatusCode litert_lm_conversation_cancel_process(
+@@ -872,6 +926,26 @@ LiteRtLmStatusCode litert_lm_conversation_cancel_process(
    return kLiteRtLmStatusOk;
  }
  
@@ -167,7 +167,7 @@ index 7f0eb5b1..318947d2 100644
  LiteRtLmStatusCode litert_lm_conversation_rewind_cancelled_turn(
      LiteRtLmConversation* conversation, const char* messages_json,
      const char* extra_context,
-@@ -894,8 +968,11 @@ LiteRtLmStatusCode litert_lm_conversation_rewind_cancelled_turn(
+@@ -903,8 +977,11 @@ LiteRtLmStatusCode litert_lm_conversation_rewind_cancelled_turn(
    bool ended_by_itself;
    {
      std::lock_guard<std::mutex> lock(conversation->turn_mutex);
@@ -181,7 +181,7 @@ index 7f0eb5b1..318947d2 100644
    }
    if (!ended_by_itself) conversation->conversation->CancelProcess();
    absl::Status waited = conversation->conversation->WaitUntilDone();
-@@ -906,10 +983,18 @@ LiteRtLmStatusCode litert_lm_conversation_rewind_cancelled_turn(
+@@ -915,10 +992,18 @@ LiteRtLmStatusCode litert_lm_conversation_rewind_cancelled_turn(
    }
    if (out_last_turn_end) *out_last_turn_end = end;
    LITERT_LM_C_RETURN_IF_ERROR(waited);
@@ -202,7 +202,7 @@ index 7f0eb5b1..318947d2 100644
      return litert::lm::c::ReturnError(
          absl::StatusCode::kInternal,
          "The last turn failed; the conversation cannot continue.");
-@@ -926,6 +1011,7 @@ LiteRtLmStatusCode litert_lm_conversation_rewind_cancelled_turn(
+@@ -935,6 +1020,7 @@ LiteRtLmStatusCode litert_lm_conversation_rewind_cancelled_turn(
    {
      std::lock_guard<std::mutex> lock(conversation->turn_mutex);
      conversation->last_turn_end = kLiteRtLmTurnEndNone;
@@ -211,10 +211,10 @@ index 7f0eb5b1..318947d2 100644
    return kLiteRtLmStatusOk;
  }
 diff --git a/c/conversation.h b/c/conversation.h
-index 76d76bd2..f425030d 100644
+index 1fac507e..c4dd587f 100644
 --- a/c/conversation.h
 +++ b/c/conversation.h
-@@ -760,14 +760,47 @@ typedef enum {
+@@ -782,14 +782,47 @@ typedef enum {
    kLiteRtLmTurnEndCancelled = 2,  // cancelled; the conversation is poisoned
    kLiteRtLmTurnEndFailed = 3,     // ended with an error
    kLiteRtLmTurnEndRunning = 4,    // had not ended when the wait timed out
@@ -264,10 +264,10 @@ index 76d76bd2..f425030d 100644
  //   prefill, which also undoes the poisoning, and when `messages_json` is not
  //   NULL those messages (a JSON array, for example the stopped message and the
 diff --git a/c/conversation_internal.h b/c/conversation_internal.h
-index 02f37142..8ec98abb 100644
+index cda3825f..75743c21 100644
 --- a/c/conversation_internal.h
 +++ b/c/conversation_internal.h
-@@ -57,6 +57,13 @@ struct LiteRtLmConversation {
+@@ -58,6 +58,13 @@ struct LiteRtLmConversation {
    std::mutex turn_mutex;
    uint64_t turn_seq = 0;
    int last_turn_end = kLiteRtLmTurnEndNone;
@@ -282,10 +282,10 @@ index 02f37142..8ec98abb 100644
    // This field stores the result of the last call to
    // `litert_lm_conversation_render_message_to_string`. This ties the lifetime
 diff --git a/runtime/conversation/conversation.cc b/runtime/conversation/conversation.cc
-index 9429cecf..37dce7c2 100644
+index 890fd58c..1e345308 100644
 --- a/runtime/conversation/conversation.cc
 +++ b/runtime/conversation/conversation.cc
-@@ -891,6 +891,9 @@ absl::Status Conversation::SendMessageAsync(
+@@ -957,6 +957,9 @@ absl::Status Conversation::SendMessageAsync(
      turn_checkpoint_saved_ = false;
      turn_checkpoint_error_ = absl::OkStatus();
      last_turn_cancelled_ = false;
@@ -295,7 +295,7 @@ index 9429cecf..37dce7c2 100644
    }
    ABSL_ASSIGN_OR_RETURN(std::string single_turn_text,
                          GetSingleTurnText(message, optional_args));
-@@ -1121,7 +1124,9 @@ absl::Status Conversation::SendMessageAsync(
+@@ -1258,7 +1261,9 @@ absl::Status Conversation::SendMessageAsync(
  
    if (session_inputs.empty()) {
      auto decode_task_controller = session_->RunDecodeAsync(
@@ -306,7 +306,7 @@ index 9429cecf..37dce7c2 100644
            (*callback)(responses);
          },
          decode_config);
-@@ -1174,6 +1179,14 @@ absl::Status Conversation::SendMessageAsync(
+@@ -1311,6 +1316,14 @@ absl::Status Conversation::SendMessageAsync(
                // The input was not prefilled, so it is not part of the
                // conversation.
                remove_turn_from_history();
@@ -321,7 +321,7 @@ index 9429cecf..37dce7c2 100644
                (*callback)(ContextWindowFullError(responses));
              } else if (!status.ok()) {
                // Scenario 1: Prefill failed with an unexpected error.
-@@ -1212,7 +1225,8 @@ absl::Status Conversation::SendMessageAsync(
+@@ -1349,7 +1362,8 @@ absl::Status Conversation::SendMessageAsync(
  
                // Run decode.
                auto decode_task_controller = session_->RunDecodeAsync(
@@ -331,7 +331,7 @@ index 9429cecf..37dce7c2 100644
                      (*callback)(responses);
                    },
                    decode_config);
-@@ -1236,6 +1250,30 @@ absl::Status Conversation::SendMessageAsync(
+@@ -1373,6 +1387,30 @@ absl::Status Conversation::SendMessageAsync(
    return absl::OkStatus();
  };
  
@@ -362,7 +362,7 @@ index 9429cecf..37dce7c2 100644
  absl::StatusOr<Responses> Conversation::RunTextScoring(
      const std::vector<absl::string_view>& target_text,
      OptionalArgs optional_args) {
-@@ -1269,7 +1307,9 @@ absl::Status Conversation::RewindCancelledTurn(
+@@ -1406,7 +1444,9 @@ absl::Status Conversation::RewindCancelledTurn(
    }
    {
      absl::MutexLock lock(history_mutex_);
@@ -373,7 +373,7 @@ index 9429cecf..37dce7c2 100644
        return absl::FailedPreconditionError("The last turn was not cancelled.");
      }
      if (!turn_checkpoint_saved_) {
-@@ -1282,6 +1322,7 @@ absl::Status Conversation::RewindCancelledTurn(
+@@ -1419,6 +1459,7 @@ absl::Status Conversation::RewindCancelledTurn(
      }
      // One rewind per cancelled turn.
      last_turn_cancelled_ = false;
@@ -382,10 +382,10 @@ index 9429cecf..37dce7c2 100644
    }
    ABSL_RETURN_IF_ERROR(config_.enable_rewinding()
 diff --git a/runtime/conversation/conversation.h b/runtime/conversation/conversation.h
-index d4f19908..1a1d0433 100644
+index 34faead7..6ad0c1ec 100644
 --- a/runtime/conversation/conversation.h
 +++ b/runtime/conversation/conversation.h
-@@ -725,6 +725,18 @@ class Conversation {
+@@ -772,6 +772,18 @@ class Conversation {
        const std::optional<Message>& stopped_exchange,
        const OptionalArgs& optional_args = OptionalArgs());
  
@@ -404,7 +404,7 @@ index d4f19908..1a1d0433 100644
    // Clones the conversation. The cloned conversation will be independent of the
    // original conversation, including the history, state, etc.
    //
-@@ -917,6 +929,16 @@ class Conversation {
+@@ -965,6 +977,16 @@ class Conversation {
    // Set by the last send's cancel callback, which has removed its messages
    // from the history.
    bool last_turn_cancelled_ ABSL_GUARDED_BY(history_mutex_) = false;
@@ -419,10 +419,10 @@ index d4f19908..1a1d0433 100644
 +  // Records a decode's end state, before the callback that reports it.
 +  void NoteDecodeEnd(const absl::StatusOr<Responses>& responses);
  
-   // Declare the session after model_data_processor_ and other members it
-   // depends on so that the session is destroyed before them. This is to avoid
+   // The index of the message you have to rewind to in order to remove channel
+   // content from the KV cache. nullopt means no rewind is needed.
 diff --git a/runtime/core/tasks.cc b/runtime/core/tasks.cc
-index 26206399..97814e53 100644
+index e7ed3364..f3138fe7 100644
 --- a/runtime/core/tasks.cc
 +++ b/runtime/core/tasks.cc
 @@ -689,6 +689,29 @@ absl::StatusOr<Responses> ScoreSingleTokenTargets(
@@ -480,7 +480,7 @@ index 26206399..97814e53 100644
    while (true) {
      if (cancelled != nullptr && cancelled->load()) {
        if (benchmark_info.has_value()) {
-@@ -926,6 +953,7 @@ absl::StatusOr<Responses> Decode(
+@@ -929,6 +956,7 @@ absl::StatusOr<Responses> Decode(
        benchmark_info->TimeInitToFirstTokenEnd();
        first_decode_step_timed = true;
      }
@@ -488,7 +488,7 @@ index 26206399..97814e53 100644
      std::vector<std::string> step_texts;
      std::vector<std::vector<int>> step_token_ids;
      std::vector<float> step_scores;
-@@ -1026,11 +1054,20 @@ absl::StatusOr<Responses> Decode(
+@@ -1030,11 +1058,20 @@ absl::StatusOr<Responses> Decode(
          PrefillLastSampledTokens(executor, *decoded_ids, random_state));
    }
  
@@ -510,7 +510,7 @@ index 26206399..97814e53 100644
    }
  
    // Finalize scores for non-streaming custom sampling.
-@@ -1046,9 +1083,12 @@ absl::StatusOr<Responses> Decode(
+@@ -1050,9 +1087,12 @@ absl::StatusOr<Responses> Decode(
    TaskState task_state = executor.GetCurrentStep().value() >= max_num_tokens
                               ? TaskState::kMaxNumTokensReached
                               : TaskState::kDone;

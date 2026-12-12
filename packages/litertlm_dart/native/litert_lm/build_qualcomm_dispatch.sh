@@ -78,7 +78,7 @@ fi
 #
 # Do NOT go back to a literal, and do NOT use LiteRT v2.1.1 or earlier — the
 # LiteRtDispatchApi struct has breaking ABI changes after it.
-LITERTLM_REF="${LITERTLM_REF:-20a7fbbfe72eba50c5e35d22b997f871c1543a06}"   # main, 0.21.0-dev.20261205
+LITERTLM_REF="${LITERTLM_REF:-9fb36391ef7d97c3d0f37ad02523d8be591cbf2e}"   # main, 0.21.0-dev.20261211
 LITERT_REF="${LITERT_REF:-}"
 if [ -z "$LITERT_REF" ]; then
   echo "Resolving LITERT_REF from LiteRT-LM $LITERTLM_REF WORKSPACE..."

@@ -411,24 +411,20 @@ final _litertlmBundle = _NativeBundle(
   // published on the release — a stale txt sent a user down the wrong path
   // while debugging a mismatch (#316).
   checksums: {
-    // TODO(native-v0.21.0-dev.20261211): these are still the
-    // native-v0.21.0-dev.20261205(-a) archives' sha256s. Replace all seven
-    // once the 9fb36391 archives are built; until then the hook refuses the
-    // new tag's downloads (a checksum mismatch), by design.
     'litertlm-linux_x86_64.tar.gz':
-        'c36e494ef946ceb8e8ca790f393c59aeccc8f88a1d1c6c948612a41902d67286',
+        '1371e0097a968f358fcae7775fbdb0de9451ecf11121cf668be34420491b4b8e',
     'litertlm-linux_arm64.tar.gz':
-        '1f86cb753a15add54440047271bb18239bcce2313695c62cce84e37502d3b739',
+        'b2ad3bc8030c5024d80b97afac9a6a1f9925469e313a2233916fdeab08c706ef',
     'litertlm-windows_x86_64.tar.gz':
-        '5296c98e42874095216e87fe327b3d0ea8c815fd09339da84f0eb6ce221923e1',
+        '85090e97a4d42ceccedd4eef1410641233bf633068d6b87b514f3b03797c5180',
     'litertlm-macos_arm64.tar.gz':
-        'ce05e1981351b903f4f3641a3b2000c06c805372bc0eca5f5b5207caa669da5f',
+        '1e173bb3bd6f59b54ac0b45eb21749b670840a69ca98754884ef84b9276d5d84',
     'litertlm-ios_arm64.tar.gz':
-        'afe82ba86df107e99f9ef4ca792a80d36485d91404d1f5d8c0ee4a3b500acbc4',
+        'b662c956314c0bb6fb4fa2c7e61bc2299d056fdbbfab02ca83eaa9cc6f5ee09d',
     'litertlm-ios_sim_arm64.tar.gz':
-        'bbe401e7b3270f3411b0e85a2d88803e15476dc71b8aa2439ed6468ac661a1e3',
+        '5bda3842e12201c624d92464cfb800888bbc42ec1d4d1234855a994dfb68565e',
     'litertlm-android_arm64.tar.gz':
-        'd3c9e7a8cbc6eb80ca94fbcf5846533ca940d3d12c5613e9c3bd2cb7a687fc43',
+        '800e51c0c39b96876d26d69a7eeb6188bd309085ba8e4316145c1ca4094e84da',
   },
   // Up to native-v0.19.1 also Google's prebuilt GemmaModelConstraintProvider
   // (every platform) and, on Apple, the Metal accelerator as

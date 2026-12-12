@@ -358,6 +358,17 @@ def main():
         artisan_parts.append(_section("LICENSE", artisan_licence))
     artisan_parts += [
         _section(k, artisan_components[k].encode()) for k in added]
+    # LiteRT's NVIDIA dispatch and compiler plugin (the litertlm-nvidia-*
+    # assets, bundled only with nvidia_npu) carry an MIT notice of their own
+    # (int2_gemv.cu, LiteRT a5d835ce); the entry is kept verbatim in a file so
+    # that regenerating NOTICES never drops it.
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                           "notices", "nvidia_litert_entry.txt"),
+              encoding="utf-8") as f:
+        nvidia_entry = f.read().strip("\n")
+    assert nvidia_entry.startswith(
+        "LiteRtNvidiaDispatch, LiteRtNvidiaCompiler (nvidia_npu only)\n\n")
+    entries.append(nvidia_entry)
     entries.append(_entry(["LiteRtLmArtisan (gpu_artisan only)"], *artisan_parts))
 
     joined = ("\n" + SEPARATOR + "\n").join(entries) + "\n"

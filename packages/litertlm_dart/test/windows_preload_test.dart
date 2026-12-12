@@ -17,16 +17,13 @@ import 'package:litertlm_dart/src/ffi/native_asset_dir.dart'
 import 'package:litertlm_dart/src/runtime/npu_stacks.dart' show intelNpuLibs;
 import 'package:test/test.dart';
 
-// TODO(native-v0.21.0-dev.20261211): retake both constants from the rebuilt
-// Windows archive (these are native-v0.21.0-dev.20261205's).
-
 /// The sha256 of the Windows archive [_windowsArchive] lists. The hook's pin
 /// must equal it: a native bump that changes the Windows archive fails here
 /// until this list is taken again from the new archive.
 const _windowsArchiveSha256 =
-    '5296c98e42874095216e87fe327b3d0ea8c815fd09339da84f0eb6ce221923e1';
+    '85090e97a4d42ceccedd4eef1410641233bf633068d6b87b514f3b03797c5180';
 
-/// `tar -tzf litertlm-windows_x86_64.tar.gz` of native-v0.21.0-dev.20261205 (unchanged in -a), the archive
+/// `tar -tzf litertlm-windows_x86_64.tar.gz` of native-v0.21.0-dev.20261211, the archive
 /// of [_windowsArchiveSha256].
 const _windowsArchive = {
   'LiteRt.dll',

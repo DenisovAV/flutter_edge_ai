@@ -1,4 +1,4 @@
-## 1.25.0-dev.20261211
+## 1.24.0-dev.20261211
 - Pre-release on `litertlm_dart` 0.21.0-dev.20261211 (LiteRT-LM main `9fb36391`), core 2.7 and 2.8.
 
 ## 1.24.0-dev.20261205

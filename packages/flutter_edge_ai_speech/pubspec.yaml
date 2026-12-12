@@ -45,7 +45,7 @@ dependencies:
   # LiteRtLmNpuTarget, the core NpuTarget the speech catalog names.
   # 1.24.0-dev.20261205 is the adapter on the same litertlm_dart nightly, which
   # it pins exactly, as the line above does.
-  flutter_edge_ai_litertlm: 1.25.0-dev.20261211
+  flutter_edge_ai_litertlm: 1.24.0-dev.20261211
   ffi: ^2.1.0
   # The bundled VAD model is copied to the app's support directory for
   # LiteRT, which opens models by path, and checked against its SHA-256.

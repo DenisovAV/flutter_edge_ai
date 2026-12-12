@@ -3,7 +3,7 @@
   "date": "2026-12-12",
   "host": "android_arm64",
   "device": "Pixel 8a (DDP akita-35, Tensor G3, Mali-G715)",
-  "commit": "65edbcee4eb89c8ea74d9f65ac7cbe6f25a4619d",
+  "commit": "384d9b1e31552affa80de96cc3d2140877458476",
   "packages": {
     "flutter_edge_ai": "2.9.0",
     "flutter_edge_ai_litertlm": "1.24.0",

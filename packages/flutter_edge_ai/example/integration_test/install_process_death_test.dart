@@ -185,19 +185,25 @@ final class _FakeImageGenProvider extends ImageGeneratorProvider {
 
 /// SharedPreferences' platform store with one write that, once [arm]ed,
 /// never returns: held before it reaches the platform, or after the
-/// platform returned. It prints `FEA_KILL_READY` when it holds one.
+/// platform returned. It records the write it holds in [_parkedFile] (read
+/// back by verify as the point's evidence), then prints `FEA_KILL_READY`.
 final class _ParkingStore extends SharedPreferencesStorePlatform {
   _ParkingStore(this._inner);
 
   final SharedPreferencesStorePlatform _inner;
   ({String op, bool Function(String key) matches, bool after})? _rule;
   bool _parked = false;
+  File? _parkedFile;
 
   void arm(
     String op,
     bool Function(String key) matches, {
     required bool after,
-  }) => _rule = (op: op, matches: matches, after: after);
+    required File record,
+  }) {
+    _rule = (op: op, matches: matches, after: after);
+    _parkedFile = record;
+  }
 
   Future<bool> _write(
     String op,
@@ -210,6 +216,8 @@ final class _ParkingStore extends SharedPreferencesStorePlatform {
     }
     _parked = true;
     if (rule.after) await write();
+    final where = rule.after ? 'after' : 'before';
+    _parkedFile?.writeAsStringSync('$op $key $where', flush: true);
     _line(
       'FEA_PARKED $op $key ${rule.after ? 'after' : 'before'} it reached the '
       'platform',
@@ -285,6 +293,11 @@ Future<void> _readControl() async {
 
 Future<File> _marker() async => File(
   p.join((await getApplicationSupportDirectory()).path, 'pdeath_marker'),
+);
+
+/// The store write the write phase held at its kill point, if any.
+Future<File> _parkedRecord() async => File(
+  p.join((await getApplicationSupportDirectory()).path, 'pdeath_parked'),
 );
 
 Future<void> _printWhere() async {
@@ -546,6 +559,8 @@ Future<void> _write28Copy() async {
 Future<void> _runWrite(_ParkingStore store) async {
   await _initialize();
   await _cleanUp();
+  final parked = await _parkedRecord();
+  if (await parked.exists()) await parked.delete();
   final marker = await _marker();
   await marker.writeAsString(
     jsonEncode({
@@ -607,7 +622,12 @@ Future<void> _runWrite(_ParkingStore store) async {
       await _reportBackupFlags(await openV2Root(), 'after_install');
       _line('FEA_KILL_READY $_point');
     case 'before_manifest':
-      store.arm('set', (k) => k.startsWith(_manifestKey), after: false);
+      store.arm(
+        'set',
+        (k) => k.startsWith(_manifestKey),
+        record: parked,
+        after: false,
+      );
       unawaited(
         started(
           ModelManagementType.inference,
@@ -616,13 +636,19 @@ Future<void> _runWrite(_ParkingStore store) async {
       );
     case 'during_takeover':
       await _write28Copy();
-      store.arm('set', (k) => k.startsWith(_manifestKey), after: true);
+      store.arm(
+        'set',
+        (k) => k.startsWith(_manifestKey),
+        record: parked,
+        after: true,
+      );
       unawaited(started(ModelManagementType.inference, _installTake));
     case 'takeover_before_forget':
       await _write28Copy();
       store.arm(
         'remove',
         (k) => k == '${_prefsPrefix}model_$_takeName',
+        record: parked,
         after: false,
       );
       unawaited(started(ModelManagementType.inference, _installTake));
@@ -631,6 +657,7 @@ Future<void> _runWrite(_ParkingStore store) async {
       store.arm(
         'set',
         (k) => !k.startsWith('${_prefsPrefix}fea_v2_'),
+        record: parked,
         after: true,
       );
       unawaited(
@@ -642,7 +669,12 @@ Future<void> _runWrite(_ParkingStore store) async {
       );
     case 'during_removal':
       final ids = await installAll(activate: true);
-      store.arm('remove', (k) => k.startsWith(_manifestKey), after: true);
+      store.arm(
+        'remove',
+        (k) => k.startsWith(_manifestKey),
+        record: parked,
+        after: true,
+      );
       unawaited(
         FlutterEdgeAi.uninstallModel(
           ids[ModelManagementType.inference]!,
@@ -733,11 +765,23 @@ Future<void> _runVerify() async {
   // 0. The process the host started is the one the write phase ran in: its
   //    marker and the store's keys are there.
   final marker = await _marker();
+  final markerText = await marker.exists() ? await marker.readAsString() : null;
+  final written = markerText == null
+      ? null
+      : jsonDecode(markerText) as Map<String, dynamic>;
   checks.check(
     'marker_present',
-    await marker.exists(),
-    await marker.exists() ? await marker.readAsString() : 'no ${marker.path}',
+    written != null &&
+        written['point'] == _point &&
+        written['variant'] == _variant,
+    written == null
+        ? 'no ${marker.path}'
+        : '$markerText (this round: $_point/$_variant)',
   );
+  final parkedFile = await _parkedRecord();
+  final parkedAt = await parkedFile.exists()
+      ? await parkedFile.readAsString()
+      : null;
   final prefs = await SharedPreferences.getInstance();
   final v2Keys = [
     for (final k in prefs.getKeys())
@@ -771,6 +815,13 @@ Future<void> _runVerify() async {
   // A download the kill left (a background session on iOS, a WorkManager
   // task on Android) resumes, finishes or fails before the assertions.
   final quiet = await _downloaderQuiet(const Duration(seconds: 30));
+  checks.check(
+    'downloader_settled',
+    quiet,
+    quiet
+        ? 'no task left 30 s after the start'
+        : 'tasks still running 30 s after the start',
+  );
   final installations = await FlutterEdgeAi.listInstallations();
   final after = await _stored();
   final tree = await _tree(root);
@@ -1005,7 +1056,8 @@ Future<void> _runVerify() async {
     case 'during_activation':
       checks.info(
         'point_during_activation',
-        'active inference at restart: '
+        'parked: ${parkedAt ?? 'nothing recorded'}; active inference at '
+            'restart: '
             '${byRole[ModelManagementType.inference]!.map((i) => i.displayName)}',
       );
     case 'during_removal':
@@ -1025,7 +1077,9 @@ Future<void> _runVerify() async {
     'not applicable: no manifest of this release carries a 2.8 record',
   );
 
+  if (parkedAt != null) checks.info('parked_write', parkedAt);
   await marker.delete();
+  if (await parkedFile.exists()) await parkedFile.delete();
   _line('FEA_VERIFY ${checks.failed.isEmpty ? 'PASS' : 'FAIL'} $_point');
   expect(checks.failed, isEmpty, reason: 'failed checks');
 }
@@ -1065,8 +1119,13 @@ Future<void> _checkReinstall(
       if ((now[name] as int? ?? 0) != (before[name] as int? ?? 0)) name,
   ];
   if (heldNames.isEmpty) {
-    checks.info(
+    // `dead`: the host closed the transfers, so no part is expected.
+    // `finished`/`running`: the transfer the kill left must end in a held
+    // part (#873), or this check proves nothing.
+    final expected = _variant == 'finished' || _variant == 'running';
+    checks.check(
       'download_completion_reused',
+      !expected,
       'no part held (variant $_variant)',
     );
   } else {

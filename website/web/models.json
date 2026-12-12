@@ -531,8 +531,8 @@
        },
        "cpu": {
         "status": "stale",
-        "source": "evidence/2026-12-10_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
-        "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
+        "source": "evidence/2026-12-12_android_arm64_pixel-8a-ddp-akita-35-tensor-g3-mali-g715.json",
+        "note": "Pixel 8a (DDP akita-35, Tensor G3, Mali-G715), 2026-12-12, litertlm_dart 0.20.2+1"
        }
       },
       "ios_arm64": {
@@ -924,8 +924,8 @@
        },
        "cpu": {
         "status": "stale",
-        "source": "evidence/2026-12-10_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
-        "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
+        "source": "evidence/2026-12-12_android_arm64_pixel-8a-ddp-akita-35-tensor-g3-mali-g715.json",
+        "note": "Pixel 8a (DDP akita-35, Tensor G3, Mali-G715), 2026-12-12, litertlm_dart 0.20.2+1"
        }
       },
       "ios_arm64": {
@@ -4731,13 +4731,13 @@
       "android_arm64": {
        "gpu": {
         "status": "stale",
-        "source": "evidence/2026-12-10_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
-        "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
+        "source": "evidence/2026-12-12_android_arm64_pixel-8a-ddp-akita-35-tensor-g3-mali-g715.json",
+        "note": "Pixel 8a (DDP akita-35, Tensor G3, Mali-G715), 2026-12-12, litertlm_dart 0.20.2+1"
        },
        "cpu": {
         "status": "stale",
-        "source": "evidence/2026-12-10_android_arm64_galaxy-s25-ultra-ddp-pa3q-35-sm8750-adreno-830.json",
-        "note": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
+        "source": "evidence/2026-12-12_android_arm64_pixel-8a-ddp-akita-35-tensor-g3-mali-g715.json",
+        "note": "Pixel 8a (DDP akita-35, Tensor G3, Mali-G715), 2026-12-12, litertlm_dart 0.20.2+1"
        }
       },
       "ios_arm64": {
@@ -4971,8 +4971,8 @@
       "android_arm64": {
        "npu": {
         "status": "stale",
-        "source": "evidence/2026-12-10_android_arm64_pixel-11-ddp-cubs-37-tensor-g6-android-17.json",
-        "note": "Pixel 11 (DDP cubs-37, Tensor G6, Android 17), 2026-12-10, litertlm_dart 0.20.2, native-v0.20.2"
+        "source": "evidence/2026-12-12_android_arm64_pixel-11-ddp-cubs-37-tensor-g6-android-17.json",
+        "note": "Pixel 11 (DDP cubs-37, Tensor G6, Android 17), 2026-12-12, litertlm_dart 0.20.2+1"
        }
       }
      }
@@ -5386,12 +5386,14 @@
      "cells": {
       "android_arm64": {
        "gpu": {
-        "status": "untested"
+        "status": "stale",
+        "source": "evidence/2026-12-12_android_arm64_galaxy-a05s-ddp-a05s-35-adreno-610.json",
+        "note": "Galaxy A05s (DDP a05s-35, Adreno 610), 2026-12-12, litertlm_dart 0.20.2+1"
        },
        "cpu": {
         "status": "stale",
-        "source": "evidence/2026-11-30_android_arm64_galaxy-s24-ddp-e1q-34-sm8650-adreno-750.json",
-        "note": "Galaxy S24 (DDP e1q-34, SM8650, Adreno 750), 2026-11-30, flutter_edge_ai_speech 0.7.0"
+        "source": "evidence/2026-12-12_android_arm64_galaxy-a05s-ddp-a05s-35-adreno-610.json",
+        "note": "Galaxy A05s (DDP a05s-35, Adreno 610), 2026-12-12, litertlm_dart 0.20.2+1"
        }
       },
       "ios_arm64": {

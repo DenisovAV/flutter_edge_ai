@@ -7,7 +7,10 @@ import 'agent_ui_scope.dart';
 /// page that is not a popup route; otherwise in a dialog. With no Scaffold of
 /// its own page, or a messenger below the Scaffold, the snack bar would fail
 /// (no Scaffold to show it) or show on a page underneath; a drawer, bottom
-/// sheet or dialog would hide it.
+/// sheet or dialog would hide it. The drawer check finds a material_ui
+/// [Drawer] (a `NavigationDrawer` builds one); a custom widget used as
+/// `Scaffold.drawer` or `endDrawer` still gets the snack bar, which shows once
+/// the drawer closes.
 ///
 /// These widgets are built on `package:material_ui`. Under a material_ui Scaffold the
 /// error goes to the app's messenger. An app built on

@@ -101,6 +101,54 @@ void main() {
       expect(_kvCacheLength(caches), 1280);
     });
 
+    test('only state inputs, no length', () async {
+      final caches = await _cacheInputsOf({
+        'decode': {
+          'kv_cache_c_0': [1, 2, 1024],
+          'kv_cache_r_0': [1, 16, 128, 128],
+        },
+      });
+      expect(_kvCacheLength(caches), isNull);
+      expect(_kvCacheMagicDimension(caches), isNull);
+    });
+
+    test('a KV-cache input with no shape is skipped', () async {
+      final caches = await _cacheInputsOf({
+        'decode': {
+          'kv_cache_k_0': <int>[],
+          'kv_cache_k_1': [1, 1, 1280, 256],
+          'kv_cache_v_1': [1, 1, 256, 1280],
+        },
+      });
+      expect(_kvCacheLength(caches), 1280);
+    });
+
+    test('a magic dimension is not a length', () async {
+      // Qwen3.5-0.8B_mixed48_h1024 (litert-community/Qwen3.5-0.8B 7c656dc9):
+      // 32771 is litert-torch's prime placeholder, which LiteRT-LM resizes at
+      // load to the context asked for.
+      final caches = await _cacheInputsOf({
+        'decode': {
+          'kv_cache_c_0': [1, 3, 6144],
+          'kv_cache_k_3': [1, 2, 32771, 256],
+          'kv_cache_v_3': [1, 2, 256, 32771],
+        },
+      });
+      expect(_kvCacheLength(caches), isNull);
+      expect(_kvCacheMagicDimension(caches), 32771);
+    });
+
+    test('a prime below 11 or a composite length is a length', () async {
+      final caches = await _cacheInputsOf({
+        'decode': {
+          'kv_cache_k_0': [1, 1, 4095, 7],
+          'kv_cache_v_0': [1, 1, 7, 4095],
+        },
+      });
+      expect(_kvCacheLength(caches), 4095);
+      expect(_kvCacheMagicDimension(caches), isNull);
+    });
+
     test('no decode signature, no length', () async {
       final caches = await _cacheInputsOf({
         'prefill_128': {
@@ -217,7 +265,12 @@ Future<Map<String, Object?>> _inspect(_RemoteFile file, String url) async {
     'size': length,
     'npu_target': targets.isEmpty ? null : targets.single,
     'llm_metadata_max_num_tokens': maxNumTokens,
-    'kv_cache_length': ?_kvCacheLength(signatures),
+    // A magic dimension is recorded as such, with no length.
+    if (_kvCacheMagicDimension(signatures) case final magic?) ...{
+      'kv_cache_length': null,
+      'kv_cache_magic_dimension': magic,
+    } else
+      'kv_cache_length': ?_kvCacheLength(signatures),
     // The first two KV-cache inputs of each signature, as a sample.
     if (signatures.isNotEmpty)
       'prefill_decode_signatures': {
@@ -254,25 +307,60 @@ Future<Map<String, Object?>> _inspectTflite(_RemoteFile file) async {
   };
 }
 
-/// The cache length the `decode` signature's KV-cache inputs are built for:
-/// the largest dimension of each input's shape (`[1, kv heads, length, head
-/// dim]`, or with the last two swapped), the largest over all layers. A
-/// sliding-window layer keeps a shorter (ring-buffer) cache, so the global
-/// one is the largest, as LiteRT-LM's NPU executor reads it
-/// (`DetermineMaxSequenceLengthStaticModel`, v0.20.1).
-int? _kvCacheLength(Map<String, Object?> signatures) {
+/// The largest dimension over the `decode` signature's KV-cache inputs
+/// (`[1, kv heads, length, head dim]`, or with the last two swapped), over
+/// every layer: a sliding-window layer keeps a shorter (ring-buffer) cache,
+/// so the global one is the largest. An input with no shape is skipped; null
+/// when there is no KV-cache input with one.
+int? _kvCacheLargestDimension(Map<String, Object?> signatures) {
   final decode = signatures['decode'];
-  if (decode is! Map || decode.isEmpty) return null;
-  return [
-    for (final shape in decode.values)
-      (shape as List).cast<int>().reduce((a, b) => a > b ? a : b),
-  ].reduce((a, b) => a > b ? a : b);
+  if (decode is! Map) return null;
+  final dimensions = [
+    for (final shape in decode.values) ...(shape as List).cast<int>(),
+  ];
+  return dimensions.isEmpty ? null : dimensions.reduce((a, b) => a > b ? a : b);
 }
 
-/// The input name prefixes of the attention KV cache (LiteRT-LM
-/// `kKvCacheKRootName`, `kKvCacheVRootName`). A hybrid model's other state
-/// inputs (`kv_cache_c_`, `kv_cache_r_`, Qwen3.5's `kv_cache_lc_`,
-/// `kv_cache_lr_`) have no position axis: their widths are not a length.
+/// The static KV-cache length the decode graph is compiled for, which an NPU
+/// build cannot change; null when there is none, or when the graph carries a
+/// magic dimension instead ([_kvCacheMagicDimension]).
+///
+/// This is our rule, not LiteRT-LM's. LiteRT-LM v0.20.1's NPU executor
+/// (`DetermineMaxSequenceLengthStaticModel`) reads a length from the graph
+/// only when `LlmMetadata.max_num_tokens` is unset, caps it by the settings'
+/// `max_num_tokens`, reads the resolved prefill signature rather than decode,
+/// and also takes the convolution state (`kv_cache_c_`) into its maximum.
+/// Here the state is left out: its width is the model's hidden size, not a
+/// number of positions, and on LFM2.5-230M it is 1024 against a 2048-entry
+/// cache. The registry compares this length with `fixed_max_tokens`.
+int? _kvCacheLength(Map<String, Object?> signatures) {
+  final largest = _kvCacheLargestDimension(signatures);
+  return largest == null || _isMagicNumber(largest) ? null : largest;
+}
+
+/// The magic dimension of the decode graph's KV cache: litert-torch exports a
+/// CPU/GPU graph with a prime placeholder (32003, 32771, 4099), and LiteRT-LM
+/// resizes it at load to the context asked for (`magic_number_configs_helper`,
+/// v0.20.1), so it is no cache length. Null when the graph has none.
+int? _kvCacheMagicDimension(Map<String, Object?> signatures) {
+  final largest = _kvCacheLargestDimension(signatures);
+  return largest != null && _isMagicNumber(largest) ? largest : null;
+}
+
+/// LiteRT-LM's `IsMagicNumber` (v0.20.1): a prime greater than 10.
+bool _isMagicNumber(int number) {
+  if (number < 11 || number.isEven) return false;
+  for (var i = 3; i * i <= number; i += 2) {
+    if (number % i == 0) return false;
+  }
+  return true;
+}
+
+/// The input name prefixes of the attention KV cache, as LiteRT-LM names
+/// them (`kKvCacheKRootName`, `kKvCacheVRootName`). Unlike its NPU executor's
+/// length rule, a hybrid model's state inputs (`kv_cache_c_`, `kv_cache_r_`,
+/// Qwen3.5's `kv_cache_lc_`, `kv_cache_lr_`) are left out: they have no
+/// position axis, so their widths are not a length.
 const _kvCachePrefixes = ['kv_cache_k_', 'kv_cache_v_'];
 
 /// Per signature of a TFLite model: its KV-cache inputs and their shapes,

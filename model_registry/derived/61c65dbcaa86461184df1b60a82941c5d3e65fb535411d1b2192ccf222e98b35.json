@@ -3,7 +3,8 @@
   "size": 486539264,
   "npu_target": null,
   "llm_metadata_max_num_tokens": 4096,
-  "kv_cache_length": 32771,
+  "kv_cache_length": null,
+  "kv_cache_magic_dimension": 32771,
   "prefill_decode_signatures": {
     "prefill_128": {
       "kv_cache_k_11": [

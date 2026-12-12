@@ -189,10 +189,14 @@ It runs the package's own readers over HTTP range requests (a few hundred
 kilobytes per file) and writes `derived/<sha256>.json` for each file:
 - the compiler's NPU stamp;
 - for a `.litertlm`, also its sections (a `tf_lite_artisan_text_decoder` is
-  a GPU_ARTISAN build), `LlmMetadata.max_num_tokens` and the
-  KV-cache length of its decode graph: the longest `kv_cache_k_`/`kv_cache_v_`
-  input, so neither a sliding-window layer nor a hybrid model's convolution or
-  recurrent state is read as the length.
+  a GPU_ARTISAN build), `LlmMetadata.max_num_tokens` and
+  `kv_cache_length`, the static KV-cache length its decode graph is compiled
+  for: the longest `kv_cache_k_`/`kv_cache_v_` input. It is what `check`
+  compares with an NPU build's `fixed_max_tokens`. A sliding-window layer or a
+  hybrid model's convolution or recurrent state is not read as the length.
+  Where the graph carries a magic dimension (a prime above 10, such as 32003
+  or 32771, which LiteRT-LM resizes at load), `kv_cache_length` is null and
+  `kv_cache_magic_dimension` names it.
 
 ## Evidence
 

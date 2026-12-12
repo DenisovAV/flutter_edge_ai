@@ -43,11 +43,12 @@ DownloadTask _build() => buildModelDownloadTask(
 void main() {
   test('every update of a fresh download is its own, whatever millisecond '
       'Android encodes the task in', () {
-    final before = DateTime.now().millisecondsSinceEpoch;
     final task = _build();
-    // Android sees the task no earlier than the millisecond it was built;
+    // Android encodes the task only after the build returned, so no earlier
+    // than this millisecond (the build's own, unless the clock ticked since);
     // 12 ms from enqueue to the worker's decode, as measured.
-    for (var enqueuedAt = before; enqueuedAt < before + 20; enqueuedAt++) {
+    final built = DateTime.now().millisecondsSinceEpoch;
+    for (var enqueuedAt = built; enqueuedAt < built + 20; enqueuedAt++) {
       final workerAt = enqueuedAt + 12;
       // methodEnqueue → doEnqueue: the WorkManager input data.
       final inputData = _androidEncode(task.toJson(), enqueuedAt);
@@ -64,7 +65,7 @@ void main() {
         isUpdateOf(update, task),
         isTrue,
         reason:
-            'enqueued at +${enqueuedAt - before} ms: the update came back '
+            'enqueued at +${enqueuedAt - built} ms: the update came back '
             'created at ${update.task.creationTime.millisecondsSinceEpoch}, '
             'the task at ${task.creationTime.millisecondsSinceEpoch}; the '
             'download drops it and waits forever',

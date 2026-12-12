@@ -234,7 +234,10 @@ window, steady state over repeated transcriptions
   CPU, as before, a NaN sample becomes silence, a phoneme's duration is
   clamped to 1024 frames (one that overflows is 1 frame, one that underflows
   is dropped) and a clause is cut at 8192 frames (about 87 s). Wrong finite
-  values are not detected. Inflect on the Android GPU is not measured.
+  values are not detected. Inflect's catalog bundle on the Android GPU, measured
+  2026-12-12: each of five sentences correlates 0.9994-0.9999 with the CPU's
+  audio on a Mali-G715 (Pixel 8a) and an Adreno 610 (Galaxy A05s); on the
+  Adreno 610 the GPU is 2-4 times slower than the CPU.
 - On an Adreno 610 (Galaxy A05s) a GPU speech model loads from
   `litertlm_dart` 0.20.1+1 after one retry with a lower OpenCL work-group
   limit (its `flash_sdpa` kernel at 32 work items), with one WARNING in the

@@ -15,14 +15,14 @@ formats and features you need.
 
 ```
 dependencies:
-  flutter_edge_ai: ^2.8.0                      # Core — always required (no engine on its own)
+  flutter_edge_ai: ^2.9.0                      # Core — always required (no engine on its own)
 
   # Inference engines — add at least one:
-  flutter_edge_ai_litertlm: ^1.23.0            # .litertlm models (FFI; mobile + desktop + web) + LiteRtEmbeddingBackend
-  flutter_edge_ai_mediapipe: ^1.3.1            # .task / .bin models (MediaPipe; mobile + web)
-  flutter_edge_ai_builtin_ai: ^0.4.3           # OS system models — Gemini Nano (Android) / Apple FM (iOS 26+/macOS 26+) / Windows AI Foundry / Chrome Prompt API (Web)
-  flutter_edge_ai_onnx: ^0.10.1                 # ONNX models — ORT-GenAI (FFI, native) / Transformers.js (web) + OnnxEmbeddingBackend
-  flutter_edge_ai_llama: ^0.2.0                # .gguf models — llama.cpp through llamadart, + LlamaEmbeddingBackend (EmbeddingGemma 2 text, native) (see /docs/llama)
+  flutter_edge_ai_litertlm: ^1.24.0            # .litertlm models (FFI; mobile + desktop + web) + LiteRtEmbeddingBackend
+  flutter_edge_ai_mediapipe: ^1.3.2            # .task / .bin models (MediaPipe; mobile + web)
+  flutter_edge_ai_builtin_ai: ^0.4.4           # OS system models — Gemini Nano (Android) / Apple FM (iOS 26+/macOS 26+) / Windows AI Foundry / Chrome Prompt API (Web)
+  flutter_edge_ai_onnx: ^0.10.2                 # ONNX models — ORT-GenAI (FFI, native) / Transformers.js (web) + OnnxEmbeddingBackend
+  flutter_edge_ai_llama: ^0.2.1                # .gguf models — llama.cpp through llamadart, + LlamaEmbeddingBackend (EmbeddingGemma 2 text, native) (see /docs/llama)
 
   # Optional — text-embedding tokenizer implementations (.tflite / .onnx models; an EmbeddingGemma 2 .litertlm needs none):
   flutter_edge_ai_embeddings: ^2.3.3           # embedding tokenizer implementations (Gemma SentencePiece, BERT WordPiece), registered via embeddingTokenizers: (needs a backend, e.g. LiteRtEmbeddingBackend above)
@@ -30,14 +30,14 @@ dependencies:
   # Optional — independent RAG orchestration plus one storage provider:
   flutter_edge_ai_rag: ^1.3.0               # RagIndex, profiles, filters
   flutter_edge_ai_qdrant: ^2.3.0            # qdrant-edge; fastest on native
-  flutter_edge_ai_sqlite: ^2.3.0            # sqlite-vec / vec0; all platforms incl. web — needs Flutter 3.47
-  # flutter_edge_ai_any: ^0.2.0             # experimental: any-sync store synced between a user's devices; native only, LAN for now
+  flutter_edge_ai_sqlite: ^2.3.1            # sqlite-vec / vec0; all platforms incl. web — needs Flutter 3.47
+  # flutter_edge_ai_any: ^0.2.1             # experimental: any-sync store synced between a user's devices; native only, LAN for now
 
   # Optional — on-device speech (STT + TTS):
-  flutter_edge_ai_speech: ^0.7.1               # transcribe audio + synthesize speech (on-device STT + TTS; native only) + voice loop
+  flutter_edge_ai_speech: ^0.7.4               # transcribe audio + synthesize speech (on-device STT + TTS; native only) + voice loop
 
   # Optional — on-device agent skills:
-  flutter_edge_ai_agent: ^0.4.4                # agent skills the model runs itself (text / JS / native-intent / MCP)
+  flutter_edge_ai_agent: ^0.4.5                # agent skills the model runs itself (text / JS / native-intent / MCP)
 
   # Optional — memory diagnostics (Android + iOS + macOS + Linux + Windows):
   flutter_edge_ai_diagnostics: ^0.6.1          # what a model costs in memory the OS cannot reclaim, read from the OS
@@ -397,9 +397,11 @@ classes), so it needs no ProGuard rules.
 `minSdk 26` (the ML Kit GenAI / AICore floor) — raise your app's `minSdk` to 26
 or the manifest merger fails. The ML Kit Prompt API `beta4` artifact carries
 Kotlin 2.3 metadata, so the app also needs **Kotlin 2.3.21**. Since 0.2.0
-`flutter_local_ai` no longer applies KGP itself (Flutter 3.44+ does); it only
-puts KGP 2.3.21 on its buildscript classpath, so it does not stop an app on
-AGP 9 from using built-in Kotlin — other plugins in the app still may.
+`flutter_local_ai` no longer applies KGP itself (Flutter 3.44+ does), but it
+still puts KGP 2.3.21 on its buildscript classpath. On AGP 9,
+`android.builtInKotlin=true` fails for any app with a plugin that still applies
+KGP itself, which is nearly every app today: keep
+`android.builtInKotlin=false`, which is what Flutter's migrator writes.
 
 </Info>
 

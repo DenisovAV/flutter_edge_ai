@@ -1,0 +1,74 @@
+{
+  "schema_version": 2,
+  "date": "2026-12-11",
+  "host": "android_arm64",
+  "device": "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830)",
+  "commit": "c13175ba1ae92d812f35c160e084b39e05c34052",
+  "packages": {
+    "flutter_edge_ai": "2.9.0",
+    "flutter_edge_ai_litertlm": "1.24.0",
+    "flutter_edge_ai_speech": "0.7.4",
+    "litertlm_dart": "0.20.2+1"
+  },
+  "native": "2c6135d8c54244ef760d7d30e46d5176baf348343a2896a99af70d2f51bfbf83",
+  "log_sha256": "ffcac6faba5eee23e9f82d8316758747d282cdc8c7727e587cd3e9eef320c852",
+  "log_url": null,
+  "cells": {
+    "embeddinggemma-2-text-270m/generic": {
+      "cpu": [
+        "golden text vectors and ranking"
+      ]
+    },
+    "embeddinggemma-2-text-vision-440m/generic": {
+      "cpu": [
+        "image to image retrieval",
+        "text to image retrieval"
+      ]
+    },
+    "functiongemma-270m-it/generic": {
+      "gpu": [
+        "tool call"
+      ],
+      "cpu": [
+        "tool call"
+      ]
+    },
+    "gemma-4-e2b-it/generic": {
+      "cpu": [
+        "audio",
+        "text",
+        "tool call",
+        "tool call across sessions",
+        "vision"
+      ],
+      "gpu": [
+        "text",
+        "tool call",
+        "tool call across sessions"
+      ]
+    },
+    "gemma-4-e2b-it/npu-sm8750": {
+      "npu": [
+        "deterministic text"
+      ]
+    },
+    "inflect-nano-v2/bundle": {
+      "cpu": [
+        "synthesizes non-silent audio"
+      ],
+      "gpu": [
+        "synthesizes non-silent audio"
+      ]
+    },
+    "matcha-tts/bundle": {
+      "cpu": [
+        "synthesizes the golden pcm within 8 lsb"
+      ]
+    },
+    "moonshine-tiny/f32": {
+      "cpu": [
+        "transcribes the bundled clip"
+      ]
+    }
+  }
+}

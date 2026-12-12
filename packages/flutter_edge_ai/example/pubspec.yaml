@@ -139,6 +139,9 @@ dev_dependencies:
   # test/downloaded_model_deleter_test.dart points core's directories at a
   # temporary one.
   path_provider_platform_interface: ^2.1.2
+  # integration_test/install_process_death_test.dart parks a store write
+  # to choose where the host kills the app.
+  shared_preferences_platform_interface: ^2.4.1
 
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is

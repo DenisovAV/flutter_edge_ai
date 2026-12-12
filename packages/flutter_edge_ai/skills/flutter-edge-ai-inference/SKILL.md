@@ -28,7 +28,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart';
 
-// In main(), before runApp: initialize() needs the Flutter binding.
+// In main(), before runApp: initialize() needs the Flutter binding, and
+// every install needs initialize() first (StateError otherwise).
 WidgetsFlutterBinding.ensureInitialized();
 await FlutterEdgeAi.initialize(inferenceEngines: [LiteRtLmEngine()]);
 
@@ -47,7 +48,7 @@ Gemma 4 E2B is 2.6 GB and needs no token. On web install `LiteRtLmModels.gemma4E
 
 Supported models, their file types and engines: https://flutteredge.ai/docs/models.
 
-`install()` skips the download when the file is already installed from the same source, so calling it at every launch is safe. The latest install becomes the model `getActiveModel` loads.
+`install()` skips the download when the file is already installed from the same source, so calling it at every launch is safe. The latest install becomes the model `getActiveModel` loads. From core 2.9.0 an install over the active model installs the new one first and makes it active, then removes the old one; the model `getActiveModel` built from the old one is closed first, so get the model again afterwards. On Android, iOS and desktop each network or asset install has a folder of its own (`FlutterEdgeAi.getModelPath` gives a file's path), outside Android and iOS backups.
 
 A gated repo needs a token, given once:
 
@@ -383,7 +384,7 @@ The `.litertlm` engine sends a Gemma 4 message as images, text, then audio, as t
 
 ## The model is a singleton
 
-`getActiveModel` returns one model per process. Calling it again with the same arguments returns that model, on every platform (web since 2.2.1). Different runtime arguments, or another active model, rebuild it and close the previous one — a handle still held stops working; `model.isClosed` says so from the moment `close()` starts, and a `getActiveModel` call made meanwhile waits for the close to finish before it builds the next model. With no model installed it throws `NoActiveModelError`, a `StateError`. Load it once, then create and close sessions per conversation.
+`getActiveModel` returns one model per process. Calling it again with the same arguments returns that model, on every platform (web since 2.2.1). Different runtime arguments, or another active model, rebuild it and close the previous one — a handle still held stops working; `model.isClosed` is true once that close has ended (2.9.0; before, from its start), and a `getActiveModel` call made meanwhile waits for the close to finish (at most 60 s) before it builds the next model. With no model installed it throws `NoActiveModelError`, a `StateError`. Load it once, then create and close sessions per conversation.
 
 For several models loaded at once (one file on CPU and GPU, or two files), use `FlutterEdgeAi.openModel(spec, …)` (2.5.0, mobile and desktop) with `LiteRtLmEngine` (`flutter_edge_ai_litertlm` 1.16.0); other engines throw `UnsupportedError`. Install the file with `install(activate: false)` and pass the returned `spec`. Every call builds a new model that the app closes: it is never cached, a `getActiveModel` rebuild leaves it open, and the plugin has no memory policy (on iOS a process past its memory limit is killed, not thrown at). An `activate: false` install that would replace the active model's file throws `StateError`, and `openModel` refuses a spec that is not the installed one. Its parameters mean what they do on `getActiveModel`; each session takes its own sampling on the CPU and the GPU, and decoding is greedy on the NPU; while an opened model is open, the uninstall of its files and another install that would replace them are refused (`StateError`): close it first (`uninstallModel` closes only the model `getActiveModel` built from that file). Measured on macOS (CPU and GPU engines on one file, two GPU engines) and on Windows Lunar Lake (CPU, GPU and NPU engines together). Not measured: Android, iOS, Linux, and two GPU engines on Windows, where a second one can fail with `wgpu::Instance already set` (https://flutteredge.ai/docs/desktop).
 ```dart

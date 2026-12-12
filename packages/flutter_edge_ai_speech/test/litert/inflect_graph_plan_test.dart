@@ -87,7 +87,9 @@ void main() {
               contains('PreferredBackend.cpu'),
               contains('#923'),
               contains('LiteRtSpeechModels.inflectNanoV2.bundle'),
-              isNot(contains('again')),
+              contains(
+                'Install the bundle again with installTts().fromCatalog',
+              ),
             ),
           ),
         ),

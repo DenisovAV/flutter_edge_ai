@@ -1,6 +1,6 @@
 name: flutter_edge_ai_any
 description: "A flutter_edge_ai_rag vector-store provider over any-sync: documents sync end-to-end encrypted between a user's devices, each device keeps a local vector + BM25 index."
-version: 0.2.0
+version: 0.2.1
 homepage: https://flutteredge.ai
 repository: https://github.com/DenisovAV/flutter_edge_ai/tree/main/packages/flutter_edge_ai_any
 

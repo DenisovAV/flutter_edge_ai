@@ -1,0 +1,23 @@
+{
+  "schema_version": 2,
+  "date": "2026-12-11",
+  "host": "android_arm64",
+  "device": "Pixel 8a (DDP akita-35, Tensor G3, Mali-G715)",
+  "commit": "c13175ba1ae92d812f35c160e084b39e05c34052",
+  "packages": {
+    "flutter_edge_ai": "2.9.0",
+    "flutter_edge_ai_litertlm": "1.24.0",
+    "flutter_edge_ai_speech": "0.7.4",
+    "litertlm_dart": "0.20.2+1"
+  },
+  "native": "2c6135d8c54244ef760d7d30e46d5176baf348343a2896a99af70d2f51bfbf83",
+  "log_sha256": "0b3490a0cb45add4e8369265f89670fe3ff53b32addc6f51d4b9c81d6af06986",
+  "log_url": null,
+  "cells": {
+    "moonshine-tiny/f32": {
+      "cpu": [
+        "transcribes the bundled clip"
+      ]
+    }
+  }
+}

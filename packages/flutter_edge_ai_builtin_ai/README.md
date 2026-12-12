@@ -271,8 +271,10 @@ kotlin {
 
 Let the Prompt API resolve its own common and coroutine dependencies rather than pinning older
 versions. Since 0.2.0, `flutter_local_ai` no longer applies the Kotlin Gradle Plugin itself (Flutter
-3.44+ does), so it does not stop an app on AGP 9 from using built-in Kotlin; other plugins in the app
-still may.
+3.44+ does), but it still puts KGP 2.3.21 on its buildscript classpath. On AGP 9,
+`android.builtInKotlin=true` fails for any app with a plugin that still applies KGP itself, which is
+nearly every app today (`shared_preferences`, `background_downloader`): keep
+`android.builtInKotlin=false`, which is what Flutter's migrator writes.
 
 ## Windows setup
 

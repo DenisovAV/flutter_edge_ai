@@ -169,8 +169,7 @@ final class PubDevPin {
       ..writeln('# bundles today. The site (registry.md, models.json) counts a')
       ..writeln('# run as verified only on this litertlm_dart compatibility')
       ..writeln('# line (its major.minor; on the web, this exact adapter and')
-      ..writeln('# litertlm_dart)')
-      ..writeln('# and these minor versions. Written by')
+      ..writeln('# litertlm_dart). Written by')
       ..writeln('# `dart run bin/registry.dart pin')
       ..writeln('# <package>` in the release commit of that package; never by')
       ..writeln(

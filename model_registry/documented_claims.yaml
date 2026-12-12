@@ -250,6 +250,12 @@
   backends: [cpu]
   status: documented
   source: website/content/docs/models.md@0c626b2995555fdd76e920b2a51697215c80976b:531
+- what: Inflect-Nano-v2 catalog bundle on the Metal GPU
+  variants: [inflect-nano-v2/bundle]
+  hosts: [macos_arm64]
+  backends: [gpu]
+  status: documented
+  source: "PR #999, Mac mini M5 Pro (Metal), 2026-12-11, five sentences, CPU vs GPU corr 0.9994-0.9999"
 - what: EmbeddingGemma 2 on the web, WebGPU
   variants: 
     - embeddinggemma-2-text-270m/generic

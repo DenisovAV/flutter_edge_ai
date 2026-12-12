@@ -1912,7 +1912,7 @@ final class LiteRtTtsInflectNanoV2 extends LiteRtTtsModel {
         variants: const [_inflectNanoV2$bundle],
       );
 
-  /// 6 files, 36 MB.
+  /// 11 files, 50 MB.
   LiteRtTtsVariant get bundle => _inflectNanoV2$bundle;
 }
 
@@ -1976,6 +1976,51 @@ const _inflectNanoV2$bundle = LiteRtTtsVariant._(
           '7b87bfeaaa072be236e8491d771b0cb97cc92c3e5d83e3558fff8849868810f5',
       sizeBytes: 1904,
       installFilename: 'g2p_meta.json',
+    ),
+    ModelArtifact(
+      repo: 'sasha-denisov/inflect-nano-v2-litert',
+      revision: '7ea51f106ca2d6a6d03ee3ef40a0bb0bfae8a142',
+      path: 'inflect_text_encoder_static_n64_fp16.tflite',
+      sha256:
+          'cbf335db253674bd064e4e8e20fdca7062b11485b96a57f699d6fb22f047e65b',
+      sizeBytes: 1906724,
+      installFilename: 'inflect_text_encoder_static_n64_fp16.tflite',
+    ),
+    ModelArtifact(
+      repo: 'sasha-denisov/inflect-nano-v2-litert',
+      revision: '7ea51f106ca2d6a6d03ee3ef40a0bb0bfae8a142',
+      path: 'inflect_text_encoder_static_n128_fp16.tflite',
+      sha256:
+          'edcd72ea7d6578b6ec3941a931bfa3bbf4554b7700b0f7e0e11ef3ac98f00544',
+      sizeBytes: 1962276,
+      installFilename: 'inflect_text_encoder_static_n128_fp16.tflite',
+    ),
+    ModelArtifact(
+      repo: 'sasha-denisov/inflect-nano-v2-litert',
+      revision: '7ea51f106ca2d6a6d03ee3ef40a0bb0bfae8a142',
+      path: 'inflect_text_encoder_static_n256_fp16.tflite',
+      sha256:
+          'd03f149b6d91579d171390ca4e6597dfb74289c6690cd1c4c077ec48fa0714a8',
+      sizeBytes: 2073380,
+      installFilename: 'inflect_text_encoder_static_n256_fp16.tflite',
+    ),
+    ModelArtifact(
+      repo: 'sasha-denisov/inflect-nano-v2-litert',
+      revision: '7ea51f106ca2d6a6d03ee3ef40a0bb0bfae8a142',
+      path: 'inflect_text_encoder_static_n512_fp16.tflite',
+      sha256:
+          '38e44b6c0c02161bc45a8657f17533b98d5c93a05a5f59795313261bc241a853',
+      sizeBytes: 2295588,
+      installFilename: 'inflect_text_encoder_static_n512_fp16.tflite',
+    ),
+    ModelArtifact(
+      repo: 'sasha-denisov/inflect-nano-v2-litert',
+      revision: '7ea51f106ca2d6a6d03ee3ef40a0bb0bfae8a142',
+      path: 'inflect_decoder_static_c256x32_fp16.tflite',
+      sha256:
+          'f993c60fd19f246ddf4dd10886e33986a379fc383d584b38758ce5e074d72898',
+      sizeBytes: 6493536,
+      installFilename: 'inflect_decoder_static_c256x32_fp16.tflite',
     ),
   ],
 );

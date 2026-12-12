@@ -1,0 +1,26 @@
+name: install_storage_compat_published
+description: >-
+  Install storage downgrade harness, PUBLISHED side: the exact core an app that
+  has not upgraded runs (flutter_edge_ai 2.8.0). Installs the pre-2.9 models
+  and checks what 2.8.0 sees over the state 2.9.0 left. Not a workspace
+  member; see ../README.md.
+publish_to: none
+
+# The SDK that wrote pubspec.lock (Flutter 3.50.0, Dart 3.14.0): the run
+# resolves with --enforce-lockfile, which an older SDK refuses.
+environment:
+  sdk: '>=3.14.0 <4.0.0'
+  flutter: '>=3.50.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # Exact pin: the point is what this release does.
+  flutter_edge_ai: 2.8.0
+  path: ^1.9.0
+  path_provider_platform_interface: ^2.1.0
+  shared_preferences: ^2.3.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter

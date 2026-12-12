@@ -1,0 +1,68 @@
+# Model registry entry. Schema and rules: model_registry/README.md.
+# Added 2026-12-12 with the LFM catalog. Tool calls are off: LiteRT-LM 0.20 refuses
+# constrained decoding for the LFM2 data processor, and litertlm_dart enables it
+# with tools; they work from LiteRT-LM 0.21 (decided 2026-12-12: from 0.21 only).
+# The CPU bundle is compiled for a 2048-token cache but its metadata says 4096, so the
+# context is set to 2048. The Qualcomm SM8850 build answered on a DDP Galaxy S26+
+# through core (2026-12-12); the Tensor G6 build was not run.
+id: lfm2.5-1.2b-jp-202606
+kind: llm
+package: flutter_edge_ai_litertlm
+display_name: LFM2.5 1.2B JP 202606
+family: lfm2
+arch_class: conv-attention-hybrid
+license: lfm-open-1.0
+license_url: https://huggingface.co/litert-community/LFM2.5-1.2B-JP-202606/blob/92e4f740c2cb59a1a047e121fbc217b84c81a064/LICENSE
+model_type: general
+capabilities:
+  image: false
+  audio: false
+  function_calls: false
+  thinking: false
+runtime:
+  max_tokens: 2048
+  preferred_backend: cpu
+variants:
+- slug: int8-ekv2048
+  file_type: litertlm
+  file:
+    repo: litert-community/LFM2.5-1.2B-JP-202606
+    revision: 92e4f740c2cb59a1a047e121fbc217b84c81a064
+    path: LFM2.5-1.2B-JP-202606_int8_ekv2048.litertlm
+    sha256: d9dd8077bb4777bcd28e9ddeb5e68828eb5b88b13d479aa45ecc3da5324f6a82
+    size: 1214513152
+    install_filename: LFM2.5-1.2B-JP-202606_int8_ekv2048.litertlm
+- slug: npu-tensor-g6
+  file_type: litertlm
+  file:
+    repo: litert-community/LFM2.5-1.2B-JP-202606
+    revision: 92e4f740c2cb59a1a047e121fbc217b84c81a064
+    path: LFM2.5-1.2B-JP-202606_Google_Tensor_G6.litertlm
+    sha256: a559707570827422c54e90b8d588663931736516c312fac199efeca0c8cc735f
+    size: 2317075712
+    install_filename: LFM2.5-1.2B-JP-202606_Google_Tensor_G6.litertlm
+  target:
+    npu:
+      vendor: google-tensor
+      soc: Tensor_G6
+  fixed_max_tokens: 2048
+  runtime:
+    max_tokens: 2048
+    preferred_backend: npu
+- slug: npu-sm8850
+  file_type: litertlm
+  file:
+    repo: litert-community/LFM2.5-1.2B-JP-202606
+    revision: 92e4f740c2cb59a1a047e121fbc217b84c81a064
+    path: LFM2.5-1.2B-JP-202606_Qualcomm_SM8850.litertlm
+    sha256: 98df3b7f3b04d14f32fb0c6240bf3f446efba641a12abe14231fa80be407b8cf
+    size: 1352287488
+    install_filename: LFM2.5-1.2B-JP-202606_Qualcomm_SM8850.litertlm
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SM8850
+  fixed_max_tokens: 2048
+  runtime:
+    max_tokens: 2048
+    preferred_backend: npu

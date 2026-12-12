@@ -1,0 +1,42 @@
+# Model registry entry. Schema and rules: model_registry/README.md.
+# Added 2026-12-12 with the LFM catalog. Tool calls are off: LiteRT-LM 0.20 refuses
+# constrained decoding for the LFM2 data processor, and litertlm_dart enables it
+# with tools; they work from LiteRT-LM 0.21 (decided 2026-12-12: from 0.21 only).
+id: lfm2.5-vl-3b
+kind: llm
+package: flutter_edge_ai_litertlm
+display_name: LFM2.5-VL 3B
+family: lfm2
+arch_class: conv-attention-hybrid
+license: lfm-open-1.0
+license_url: https://huggingface.co/litert-community/LFM2.5-VL-3B/blob/9b889497df8cf63df816916f2e0642d7d9de95b1/LICENSE
+model_type: general
+capabilities:
+  image: true
+  audio: false
+  function_calls: false
+  thinking: false
+runtime:
+  max_tokens: 4096
+  preferred_backend: gpu
+variants:
+- slug: int4-fixb-v0200
+  file_type: litertlm
+  file:
+    repo: litert-community/LFM2.5-VL-3B
+    revision: 9b889497df8cf63df816916f2e0642d7d9de95b1
+    path: LFM2.5-VL-3B_int4_fixB_v0200.litertlm
+    sha256: c3f38ea08cd6cec3af2f823dc5ac42f99d51c406bab5da601369f73747d53afe
+    size: 2371600384
+    install_filename: LFM2.5-VL-3B_int4_fixB_v0200.litertlm
+- slug: int4-fixb
+  file_type: litertlm
+  file:
+    repo: litert-community/LFM2.5-VL-3B
+    revision: 9b889497df8cf63df816916f2e0642d7d9de95b1
+    path: LFM2.5-VL-3B_int4_fixB.litertlm
+    sha256: 08b108daea829b01a9ef405a64ec4c4a553373ad0b96f3d3bdebe8e1737504fb
+    size: 2352152576
+    install_filename: LFM2.5-VL-3B_int4_fixB.litertlm
+  runtime:
+    preferred_backend: cpu

@@ -1,14 +1,17 @@
 # Model registry entry. Schema and rules: model_registry/README.md.
 # Seeded on 2026-10-19 from the example app's catalog and the Hugging Face API;
 # edited by hand from here on. `tool/model_registry` checks it.
+# 2026-12-12: the _v0200 builds added (int4_v0200 answered on macOS CPU and Metal).
+# The repository's later plain int4/int8 exports are other bytes under the shipped
+# names and are not added: the pinned int4 still answers on CPU and Metal.
 id: lfm2.5-230m
 kind: llm
 package: flutter_edge_ai_litertlm
 display_name: LFM2.5 230M
 family: lfm2
 arch_class: conv-attention-hybrid
-license: other
-license_url: https://huggingface.co/LiquidAI/LFM2.5-230M/blob/main/LICENSE
+license: lfm-open-1.0
+license_url: https://huggingface.co/litert-community/LFM2.5-230M/blob/0e1778011c7c37347d039ed9ec5dcff4e962d619/LICENSE
 model_type: general
 capabilities:
   image: false
@@ -39,3 +42,21 @@ variants:
     sha256: 3c891cb3ab299385b11d04b45b32593a2002f9a45abeb30b4be2385c09878179
     size: 266053344
     install_filename: LFM2.5-230M_int8.litertlm
+- slug: int4-v0200
+  file_type: litertlm
+  file:
+    repo: litert-community/LFM2.5-230M
+    revision: 0e1778011c7c37347d039ed9ec5dcff4e962d619
+    path: LFM2.5-230M_int4_v0200.litertlm
+    sha256: 9b27bafc5626db0cc540811a514d529e9b6f5af62b2634666cbd62145f66aa85
+    size: 177831936
+    install_filename: LFM2.5-230M_int4_v0200.litertlm
+- slug: int8-v0200
+  file_type: litertlm
+  file:
+    repo: litert-community/LFM2.5-230M
+    revision: 0e1778011c7c37347d039ed9ec5dcff4e962d619
+    path: LFM2.5-230M_int8_v0200.litertlm
+    sha256: e2a215d8238dc35790b80bfc698dbc13628394c5304b75dfb07f59dbe050c5b0
+    size: 268369920
+    install_filename: LFM2.5-230M_int8_v0200.litertlm

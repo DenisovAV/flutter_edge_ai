@@ -582,6 +582,558 @@
       "windows_x64": [],
       "web": []
     },
+    "lfm2-700m/int4-v0200": {
+      "android_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "ios_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "macos_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "windows_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "web": []
+    },
+    "lfm2-700m/int8-v0200": {
+      "android_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "ios_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "macos_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "windows_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "web": []
+    },
+    "lfm2-700m/int4-composite-v0190": {
+      "android_arm64": [
+        "cpu"
+      ],
+      "ios_arm64": [
+        "cpu"
+      ],
+      "macos_arm64": [
+        "cpu"
+      ],
+      "linux_x64": [
+        "cpu"
+      ],
+      "linux_arm64": [
+        "cpu"
+      ],
+      "windows_x64": [
+        "cpu"
+      ],
+      "web": []
+    },
+    "lfm2-700m/int4": {
+      "android_arm64": [
+        "cpu"
+      ],
+      "ios_arm64": [
+        "cpu"
+      ],
+      "macos_arm64": [
+        "cpu"
+      ],
+      "linux_x64": [
+        "cpu"
+      ],
+      "linux_arm64": [
+        "cpu"
+      ],
+      "windows_x64": [
+        "cpu"
+      ],
+      "web": []
+    },
+    "lfm2-700m/int8": {
+      "android_arm64": [
+        "cpu"
+      ],
+      "ios_arm64": [
+        "cpu"
+      ],
+      "macos_arm64": [
+        "cpu"
+      ],
+      "linux_x64": [
+        "cpu"
+      ],
+      "linux_arm64": [
+        "cpu"
+      ],
+      "windows_x64": [
+        "cpu"
+      ],
+      "web": []
+    },
+    "lfm2.5-1.2b-instruct/int8-v0200": {
+      "android_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "ios_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "macos_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "windows_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "web": []
+    },
+    "lfm2.5-1.2b-instruct/int4-v0200": {
+      "android_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "ios_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "macos_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "windows_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "web": []
+    },
+    "lfm2.5-1.2b-instruct/int4": {
+      "android_arm64": [
+        "cpu"
+      ],
+      "ios_arm64": [
+        "cpu"
+      ],
+      "macos_arm64": [
+        "cpu"
+      ],
+      "linux_x64": [
+        "cpu"
+      ],
+      "linux_arm64": [
+        "cpu"
+      ],
+      "windows_x64": [
+        "cpu"
+      ],
+      "web": []
+    },
+    "lfm2.5-1.2b-instruct/int8": {
+      "android_arm64": [
+        "cpu"
+      ],
+      "ios_arm64": [
+        "cpu"
+      ],
+      "macos_arm64": [
+        "cpu"
+      ],
+      "linux_x64": [
+        "cpu"
+      ],
+      "linux_arm64": [
+        "cpu"
+      ],
+      "windows_x64": [
+        "cpu"
+      ],
+      "web": []
+    },
+    "lfm2.5-1.2b-jp/int8-v0200": {
+      "android_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "ios_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "macos_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "windows_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "web": []
+    },
+    "lfm2.5-1.2b-jp/int4-v0200": {
+      "android_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "ios_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "macos_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "windows_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "web": []
+    },
+    "lfm2.5-1.2b-jp/int4": {
+      "android_arm64": [
+        "cpu"
+      ],
+      "ios_arm64": [
+        "cpu"
+      ],
+      "macos_arm64": [
+        "cpu"
+      ],
+      "linux_x64": [
+        "cpu"
+      ],
+      "linux_arm64": [
+        "cpu"
+      ],
+      "windows_x64": [
+        "cpu"
+      ],
+      "web": []
+    },
+    "lfm2.5-1.2b-jp/int8": {
+      "android_arm64": [
+        "cpu"
+      ],
+      "ios_arm64": [
+        "cpu"
+      ],
+      "macos_arm64": [
+        "cpu"
+      ],
+      "linux_x64": [
+        "cpu"
+      ],
+      "linux_arm64": [
+        "cpu"
+      ],
+      "windows_x64": [
+        "cpu"
+      ],
+      "web": []
+    },
+    "lfm2.5-1.2b-jp-202606/int8-ekv2048": {
+      "android_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "ios_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "macos_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "windows_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "web": []
+    },
+    "lfm2.5-1.2b-jp-202606/npu-tensor-g6": {
+      "android_arm64": [
+        "npu"
+      ],
+      "ios_arm64": [],
+      "macos_arm64": [],
+      "linux_x64": [],
+      "linux_arm64": [],
+      "windows_x64": [],
+      "web": []
+    },
+    "lfm2.5-1.2b-jp-202606/npu-sm8850": {
+      "android_arm64": [
+        "npu"
+      ],
+      "ios_arm64": [],
+      "macos_arm64": [],
+      "linux_x64": [],
+      "linux_arm64": [
+        "npu"
+      ],
+      "windows_x64": [],
+      "web": []
+    },
+    "lfm2.5-1.2b-thinking/int8-v0200": {
+      "android_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "ios_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "macos_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "windows_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "web": []
+    },
+    "lfm2.5-1.2b-thinking/int4-v0200": {
+      "android_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "ios_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "macos_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "windows_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "web": []
+    },
+    "lfm2.5-1.2b-thinking/int4": {
+      "android_arm64": [
+        "cpu"
+      ],
+      "ios_arm64": [
+        "cpu"
+      ],
+      "macos_arm64": [
+        "cpu"
+      ],
+      "linux_x64": [
+        "cpu"
+      ],
+      "linux_arm64": [
+        "cpu"
+      ],
+      "windows_x64": [
+        "cpu"
+      ],
+      "web": []
+    },
+    "lfm2.5-1.2b-thinking/int8": {
+      "android_arm64": [
+        "cpu"
+      ],
+      "ios_arm64": [
+        "cpu"
+      ],
+      "macos_arm64": [
+        "cpu"
+      ],
+      "linux_x64": [
+        "cpu"
+      ],
+      "linux_arm64": [
+        "cpu"
+      ],
+      "windows_x64": [
+        "cpu"
+      ],
+      "web": []
+    },
+    "lfm2.5-2.6b/int8-v0200": {
+      "android_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "ios_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "macos_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "windows_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "web": []
+    },
+    "lfm2.5-2.6b/int4-v0200": {
+      "android_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "ios_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "macos_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "windows_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "web": []
+    },
+    "lfm2.5-2.6b/int4": {
+      "android_arm64": [
+        "cpu"
+      ],
+      "ios_arm64": [
+        "cpu"
+      ],
+      "macos_arm64": [
+        "cpu"
+      ],
+      "linux_x64": [
+        "cpu"
+      ],
+      "linux_arm64": [
+        "cpu"
+      ],
+      "windows_x64": [
+        "cpu"
+      ],
+      "web": []
+    },
+    "lfm2.5-2.6b/int8": {
+      "android_arm64": [
+        "cpu"
+      ],
+      "ios_arm64": [
+        "cpu"
+      ],
+      "macos_arm64": [
+        "cpu"
+      ],
+      "linux_x64": [
+        "cpu"
+      ],
+      "linux_arm64": [
+        "cpu"
+      ],
+      "windows_x64": [
+        "cpu"
+      ],
+      "web": []
+    },
     "lfm2.5-230m/int4": {
       "android_arm64": [
         "cpu",
@@ -610,6 +1162,651 @@
       "web": []
     },
     "lfm2.5-230m/int8": {
+      "android_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "ios_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "macos_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "windows_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "web": []
+    },
+    "lfm2.5-230m/int4-v0200": {
+      "android_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "ios_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "macos_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "windows_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "web": []
+    },
+    "lfm2.5-230m/int8-v0200": {
+      "android_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "ios_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "macos_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "windows_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "web": []
+    },
+    "lfm2.5-350m/int4-v0200": {
+      "android_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "ios_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "macos_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "windows_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "web": []
+    },
+    "lfm2.5-350m/int8-v0200": {
+      "android_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "ios_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "macos_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "windows_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "web": []
+    },
+    "lfm2.5-350m/int4-composite-v0190": {
+      "android_arm64": [
+        "cpu"
+      ],
+      "ios_arm64": [
+        "cpu"
+      ],
+      "macos_arm64": [
+        "cpu"
+      ],
+      "linux_x64": [
+        "cpu"
+      ],
+      "linux_arm64": [
+        "cpu"
+      ],
+      "windows_x64": [
+        "cpu"
+      ],
+      "web": []
+    },
+    "lfm2.5-350m/int4": {
+      "android_arm64": [
+        "cpu"
+      ],
+      "ios_arm64": [
+        "cpu"
+      ],
+      "macos_arm64": [
+        "cpu"
+      ],
+      "linux_x64": [
+        "cpu"
+      ],
+      "linux_arm64": [
+        "cpu"
+      ],
+      "windows_x64": [
+        "cpu"
+      ],
+      "web": []
+    },
+    "lfm2.5-350m/int8": {
+      "android_arm64": [
+        "cpu"
+      ],
+      "ios_arm64": [
+        "cpu"
+      ],
+      "macos_arm64": [
+        "cpu"
+      ],
+      "linux_x64": [
+        "cpu"
+      ],
+      "linux_arm64": [
+        "cpu"
+      ],
+      "windows_x64": [
+        "cpu"
+      ],
+      "web": []
+    },
+    "lfm2.5-audio-1.5b/int8-ekv2048": {
+      "android_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "ios_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "macos_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "windows_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "web": []
+    },
+    "lfm2.5-audio-1.5b/npu-tensor-g6": {
+      "android_arm64": [
+        "npu"
+      ],
+      "ios_arm64": [],
+      "macos_arm64": [],
+      "linux_x64": [],
+      "linux_arm64": [],
+      "windows_x64": [],
+      "web": []
+    },
+    "lfm2.5-audio-1.5b/npu-sm8850": {
+      "android_arm64": [
+        "npu"
+      ],
+      "ios_arm64": [],
+      "macos_arm64": [],
+      "linux_x64": [],
+      "linux_arm64": [
+        "npu"
+      ],
+      "windows_x64": [],
+      "web": []
+    },
+    "lfm2.5-audio-1.5b-jp/int8-ekv2048": {
+      "android_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "ios_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "macos_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "windows_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "web": []
+    },
+    "lfm2.5-audio-1.5b-jp/npu-tensor-g6": {
+      "android_arm64": [
+        "npu"
+      ],
+      "ios_arm64": [],
+      "macos_arm64": [],
+      "linux_x64": [],
+      "linux_arm64": [],
+      "windows_x64": [],
+      "web": []
+    },
+    "lfm2.5-audio-1.5b-jp/npu-sm8850": {
+      "android_arm64": [
+        "npu"
+      ],
+      "ios_arm64": [],
+      "macos_arm64": [],
+      "linux_x64": [],
+      "linux_arm64": [
+        "npu"
+      ],
+      "windows_x64": [],
+      "web": []
+    },
+    "lfm2.5-vl-1.6b/int4-fixb-v0200": {
+      "android_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "ios_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "macos_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "windows_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "web": []
+    },
+    "lfm2.5-vl-1.6b/int4-fixb": {
+      "android_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "ios_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "macos_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "windows_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "web": []
+    },
+    "lfm2.5-vl-1.6b-extract/int8-ekv2048": {
+      "android_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "ios_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "macos_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "windows_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "web": []
+    },
+    "lfm2.5-vl-1.6b-extract/npu-tensor-g6": {
+      "android_arm64": [
+        "npu"
+      ],
+      "ios_arm64": [],
+      "macos_arm64": [],
+      "linux_x64": [],
+      "linux_arm64": [],
+      "windows_x64": [],
+      "web": []
+    },
+    "lfm2.5-vl-1.6b-extract/npu-sm8850": {
+      "android_arm64": [
+        "npu"
+      ],
+      "ios_arm64": [],
+      "macos_arm64": [],
+      "linux_x64": [],
+      "linux_arm64": [
+        "npu"
+      ],
+      "windows_x64": [],
+      "web": []
+    },
+    "lfm2.5-vl-3b/int4-fixb-v0200": {
+      "android_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "ios_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "macos_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "windows_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "web": []
+    },
+    "lfm2.5-vl-3b/int4-fixb": {
+      "android_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "ios_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "macos_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "windows_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "web": []
+    },
+    "lfm2.5-vl-450m/int4-fixb-v0200": {
+      "android_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "ios_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "macos_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "windows_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "web": []
+    },
+    "lfm2.5-vl-450m/int4-fixb": {
+      "android_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "ios_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "macos_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "windows_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "web": []
+    },
+    "lfm2.5-vl-450m-extract/int8-ekv2048": {
+      "android_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "ios_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "macos_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "windows_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "web": []
+    },
+    "lfm2.5-vl-450m-extract/npu-tensor-g6": {
+      "android_arm64": [
+        "npu"
+      ],
+      "ios_arm64": [],
+      "macos_arm64": [],
+      "linux_x64": [],
+      "linux_arm64": [],
+      "windows_x64": [],
+      "web": []
+    },
+    "lfm2.5-vl-450m-extract/npu-sm8850": {
+      "android_arm64": [
+        "npu"
+      ],
+      "ios_arm64": [],
+      "macos_arm64": [],
+      "linux_x64": [],
+      "linux_arm64": [
+        "npu"
+      ],
+      "windows_x64": [],
+      "web": []
+    },
+    "lfm3-1.7b/mixed-int4-ekv4096": {
+      "android_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "ios_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "macos_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "windows_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "web": []
+    },
+    "lfm3-1.7b/int8-ekv4096": {
+      "android_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "ios_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "macos_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "windows_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "web": []
+    },
+    "lfm3-1.7b/mixed-int4-ekv2048": {
+      "android_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "ios_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "macos_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "windows_x64": [
+        "cpu",
+        "gpu"
+      ],
+      "web": []
+    },
+    "lfm3-1.7b/int8-ekv2048": {
       "android_arm64": [
         "cpu",
         "gpu"

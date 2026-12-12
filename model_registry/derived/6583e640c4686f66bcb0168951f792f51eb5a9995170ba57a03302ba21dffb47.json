@@ -1,0 +1,112 @@
+{
+  "container_version": "1.9.0",
+  "size": 2566685952,
+  "npu_target": "Google/Tensor_G6",
+  "llm_metadata_max_num_tokens": 2048,
+  "kv_cache_length": 2048,
+  "prefill_decode_signatures": {
+    "prefill_128": {
+      "kv_cache_k_2": [
+        1,
+        8,
+        2048,
+        64
+      ],
+      "kv_cache_v_2": [
+        1,
+        8,
+        64,
+        2048
+      ]
+    },
+    "decode": {
+      "kv_cache_k_2": [
+        1,
+        8,
+        2048,
+        64
+      ],
+      "kv_cache_v_2": [
+        1,
+        8,
+        64,
+        2048
+      ]
+    }
+  },
+  "system_metadata": {
+    "Authors": "ODML",
+    "uuid": "9bb6868d-eeed-44c7-bb79-2c5838aad014",
+    "creation_timestamp": "2026-12-09T01:31:00.531897+00:00"
+  },
+  "sections": [
+    {
+      "data_type": "LlmMetadataProto",
+      "length": 2270,
+      "items": {
+        "sha256": "ad789d91ec11dc586dc6321faa175f42eafc7cff872bfbc4341e94a92fb048c9"
+      }
+    },
+    {
+      "data_type": "ExecutorMetadataProto",
+      "length": 1429,
+      "items": {
+        "sha256": "56b7e05b0ad3ab4a16b83bf6f4382d32754c06838b57a58f079612f2a106f3b4"
+      }
+    },
+    {
+      "data_type": "HF_Tokenizer_Zlib",
+      "length": 906859,
+      "items": {
+        "sha256": "91a600063b1b47010f626fb2182b6aa5f812e898337c77fed8fd0d38e5f900da"
+      }
+    },
+    {
+      "data_type": "TFLiteModel",
+      "model_type": "tf_lite_prefill_decode",
+      "length": 2180221760,
+      "npu_target": "Google/Tensor_G6",
+      "items": {
+        "model_type": "tf_lite_prefill_decode",
+        "sha256": "90bb5bf00b1925e61057130cc9d2b2aa35dbb364473a8af8927dbe84a29d03b2"
+      }
+    },
+    {
+      "data_type": "TFLiteModel",
+      "model_type": "tf_lite_embedder",
+      "length": 135794728,
+      "items": {
+        "model_type": "tf_lite_embedder",
+        "sha256": "0212f4cb4731b2496de67de524186b170052c14d037cb83b43480e90f5274aac"
+      }
+    },
+    {
+      "data_type": "TFLiteModel",
+      "model_type": "tf_lite_audio_encoder_hw",
+      "length": 239086704,
+      "npu_target": "Google/Tensor_G6",
+      "items": {
+        "model_type": "tf_lite_audio_encoder_hw",
+        "sha256": "508e03c7ddff585c1352577c19172856e9e3c0ca02efd860d7103fa122c9d8b3"
+      }
+    },
+    {
+      "data_type": "TFLiteModel",
+      "model_type": "tf_lite_audio_adapter",
+      "length": 10508672,
+      "items": {
+        "model_type": "tf_lite_audio_adapter",
+        "sha256": "fb43d040bcf73626a52dc8b3d3df1fccbed71d108a5331cc5263f5c805ef5bf8"
+      }
+    },
+    {
+      "data_type": "TFLiteModel",
+      "model_type": "tf_lite_aux",
+      "length": 66816,
+      "items": {
+        "model_type": "tf_lite_aux",
+        "sha256": "19160060e9a854fa32782cb04ec571d18153383c2404d24a150ce39a86163b3c"
+      }
+    }
+  ]
+}

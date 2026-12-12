@@ -1,0 +1,70 @@
+# Model registry entry. Schema and rules: model_registry/README.md.
+# Added 2026-12-12 with the LFM catalog. Tool calls are off: LiteRT-LM 0.20 refuses
+# constrained decoding for the LFM2 data processor, and litertlm_dart enables it
+# with tools; they work from LiteRT-LM 0.21 (decided 2026-12-12: from 0.21 only).
+# Audio in, text out (prompt it, for example "Transcribe this audio."); the
+# speech/*.tflite speech-output files are not catalogued. The CPU bundle transcribed a
+# test clip word for word on the macOS CPU, the SM8850 build on a DDP Galaxy S26+
+# through core (2026-12-12); the Tensor G6 build was not run. The CPU bundle is
+# compiled for a 2048-token cache, its metadata says 4096.
+id: lfm2.5-audio-1.5b
+kind: llm
+package: flutter_edge_ai_litertlm
+display_name: LFM2.5-Audio 1.5B
+family: lfm2
+arch_class: conv-attention-hybrid
+license: lfm-open-1.0
+license_url: https://huggingface.co/litert-community/LFM2.5-Audio-1.5B/blob/25b10de77dcba10be64f9508d61b9ee94b740651/LICENSE
+model_type: general
+capabilities:
+  image: false
+  audio: true
+  function_calls: false
+  thinking: false
+runtime:
+  max_tokens: 2048
+  preferred_backend: cpu
+variants:
+- slug: int8-ekv2048
+  file_type: litertlm
+  file:
+    repo: litert-community/LFM2.5-Audio-1.5B
+    revision: 25b10de77dcba10be64f9508d61b9ee94b740651
+    path: LFM2.5-Audio-1.5B_int8_ekv2048.litertlm
+    sha256: c3bdb87ac05b8b69db4b79c10a4eb1f953c7f34e24fba67e0e09e7b57d95f2ca
+    size: 1468764160
+    install_filename: LFM2.5-Audio-1.5B_int8_ekv2048.litertlm
+- slug: npu-tensor-g6
+  file_type: litertlm
+  file:
+    repo: litert-community/LFM2.5-Audio-1.5B
+    revision: 25b10de77dcba10be64f9508d61b9ee94b740651
+    path: LFM2.5-Audio-1.5B_Google_Tensor_G6.litertlm
+    sha256: 6583e640c4686f66bcb0168951f792f51eb5a9995170ba57a03302ba21dffb47
+    size: 2566685952
+    install_filename: LFM2.5-Audio-1.5B_Google_Tensor_G6.litertlm
+  target:
+    npu:
+      vendor: google-tensor
+      soc: Tensor_G6
+  fixed_max_tokens: 2048
+  runtime:
+    max_tokens: 2048
+    preferred_backend: npu
+- slug: npu-sm8850
+  file_type: litertlm
+  file:
+    repo: litert-community/LFM2.5-Audio-1.5B
+    revision: 25b10de77dcba10be64f9508d61b9ee94b740651
+    path: LFM2.5-Audio-1.5B_Qualcomm_SM8850.litertlm
+    sha256: c87539348b5ba61dcfa9fb104297899343a0299d7ab753b5a692049320bb1ffb
+    size: 1607206144
+    install_filename: LFM2.5-Audio-1.5B_Qualcomm_SM8850.litertlm
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SM8850
+  fixed_max_tokens: 2048
+  runtime:
+    max_tokens: 2048
+    preferred_backend: npu

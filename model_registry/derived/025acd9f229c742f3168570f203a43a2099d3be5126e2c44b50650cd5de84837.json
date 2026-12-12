@@ -1,0 +1,198 @@
+{
+  "container_version": "1.9.0",
+  "size": 1468764160,
+  "npu_target": null,
+  "llm_metadata_max_num_tokens": 4096,
+  "kv_cache_length": 2048,
+  "prefill_decode_signatures": {
+    "prefill_1024": {
+      "kv_cache_k_10": [
+        1,
+        8,
+        2048,
+        64
+      ],
+      "kv_cache_k_12": [
+        1,
+        8,
+        2048,
+        64
+      ]
+    },
+    "prefill_256": {
+      "kv_cache_k_10": [
+        1,
+        8,
+        2048,
+        64
+      ],
+      "kv_cache_k_12": [
+        1,
+        8,
+        2048,
+        64
+      ]
+    },
+    "prefill_64": {
+      "kv_cache_k_10": [
+        1,
+        8,
+        2048,
+        64
+      ],
+      "kv_cache_k_12": [
+        1,
+        8,
+        2048,
+        64
+      ]
+    },
+    "prefill_16": {
+      "kv_cache_k_10": [
+        1,
+        8,
+        2048,
+        64
+      ],
+      "kv_cache_k_12": [
+        1,
+        8,
+        2048,
+        64
+      ]
+    },
+    "prefill_4": {
+      "kv_cache_k_10": [
+        1,
+        8,
+        2048,
+        64
+      ],
+      "kv_cache_k_12": [
+        1,
+        8,
+        2048,
+        64
+      ]
+    },
+    "prefill_1": {
+      "kv_cache_k_10": [
+        1,
+        8,
+        2048,
+        64
+      ],
+      "kv_cache_k_12": [
+        1,
+        8,
+        2048,
+        64
+      ]
+    },
+    "decode": {
+      "kv_cache_k_10": [
+        1,
+        8,
+        2048,
+        64
+      ],
+      "kv_cache_k_12": [
+        1,
+        8,
+        2048,
+        64
+      ]
+    }
+  },
+  "system_metadata": {
+    "Authors": "ODML",
+    "uuid": "1dbb3794-28a5-4d45-ae38-4451f9dca8c4",
+    "creation_timestamp": "2026-12-09T01:38:21.946337+00:00"
+  },
+  "sections": [
+    {
+      "data_type": "LlmMetadataProto",
+      "length": 2284,
+      "items": {
+        "sha256": "ca2fd255116e4b4722f4ce2c332bf94ae5acc906c78a933e748766937018bade"
+      }
+    },
+    {
+      "data_type": "ExecutorMetadataProto",
+      "length": 1421,
+      "items": {
+        "sha256": "17619a66b9bac792e384240fad57a24a3e73a86049a520dcec2f3091ff93adcb"
+      }
+    },
+    {
+      "data_type": "HF_Tokenizer_Zlib",
+      "length": 906859,
+      "items": {
+        "sha256": "91a600063b1b47010f626fb2182b6aa5f812e898337c77fed8fd0d38e5f900da"
+      }
+    },
+    {
+      "data_type": "TFLiteModel",
+      "model_type": "tf_lite_prefill_decode",
+      "length": 38802976,
+      "items": {
+        "model_type": "tf_lite_prefill_decode",
+        "sha256": "d715bb87ecfa05017c27a90c616bd7d0f5bdf5b1846d7ce6cdeb8939144c2b24"
+      }
+    },
+    {
+      "data_type": "TFLiteModel",
+      "model_type": "tf_lite_embedder",
+      "length": 788760,
+      "items": {
+        "model_type": "tf_lite_embedder",
+        "sha256": "254eb986c173a1be00868d75460a2a113a79c950d543fa321b1dc82f5db0010c"
+      }
+    },
+    {
+      "data_type": "TFLiteModel",
+      "model_type": "tf_lite_audio_encoder_hw",
+      "length": 246590432,
+      "items": {
+        "model_type": "tf_lite_audio_encoder_hw",
+        "sha256": "97d3d4ed5117c8d7cf98c08788dca85c97f046d983817bfbb7a201b54f2ad652"
+      }
+    },
+    {
+      "data_type": "TFLiteModel",
+      "model_type": "tf_lite_audio_adapter",
+      "length": 10508672,
+      "items": {
+        "model_type": "tf_lite_audio_adapter",
+        "sha256": "c524e55e597ab5b80569443d1d573be5225a68ae33fcf6f749d5fb7eb9b28f98"
+      }
+    },
+    {
+      "data_type": "TFLiteWeights",
+      "model_type": "tf_lite_embedder",
+      "length": 134217728,
+      "items": {
+        "model_type": "tf_lite_embedder",
+        "sha256": "867a28a8eeac67c2367d06e76af5d09329edb6e0b4ce7535627156ae9267a445"
+      }
+    },
+    {
+      "data_type": "TFLiteWeights",
+      "model_type": "tf_lite_prefill_decode",
+      "length": 1035993088,
+      "items": {
+        "model_type": "tf_lite_prefill_decode",
+        "sha256": "b69bc8a82891d099be01efd0388ff225e008dabb9fb06ef94a8a9acd6559c6eb"
+      }
+    },
+    {
+      "data_type": "TFLiteWeights",
+      "model_type": "tf_lite_audio_encoder_hw",
+      "length": 856064,
+      "items": {
+        "model_type": "tf_lite_audio_encoder_hw",
+        "sha256": "ac6531a40d026e57d23fe3080e91d08424e54ff3fbf4eb3209eda00461ef5e91"
+      }
+    }
+  ]
+}

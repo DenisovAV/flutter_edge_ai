@@ -1,0 +1,68 @@
+# Model registry entry. Schema and rules: model_registry/README.md.
+# Added 2026-12-12 with the LFM catalog. Tool calls are off: LiteRT-LM 0.20 refuses
+# constrained decoding for the LFM2 data processor, and litertlm_dart enables it
+# with tools; they work from LiteRT-LM 0.21 (decided 2026-12-12: from 0.21 only).
+# Extracts fields from an image as JSON. Both NPU builds read the whole test image on
+# a DDP Pixel 11 (Tensor G6) and Galaxy S26+ (SM8850) through core (2026-12-12). The
+# CPU bundle is compiled for a 2048-token cache, its metadata says 4096.
+id: lfm2.5-vl-450m-extract
+kind: llm
+package: flutter_edge_ai_litertlm
+display_name: LFM2.5-VL 450M Extract
+family: lfm2
+arch_class: conv-attention-hybrid
+license: lfm-open-1.0
+license_url: https://huggingface.co/litert-community/LFM2.5-VL-450M-Extract/blob/013b44838d50312179a65ae9324e2c0fa19cb297/LICENSE
+model_type: general
+capabilities:
+  image: true
+  audio: false
+  function_calls: false
+  thinking: false
+runtime:
+  max_tokens: 2048
+  preferred_backend: cpu
+variants:
+- slug: int8-ekv2048
+  file_type: litertlm
+  file:
+    repo: litert-community/LFM2.5-VL-450M-Extract
+    revision: 013b44838d50312179a65ae9324e2c0fa19cb297
+    path: LFM2.5-VL-450M-Extract_int8_ekv2048.litertlm
+    sha256: 22d01eb72a5900a71d2749ea9db91e9cc8366180b904206f76f3470c7c05d431
+    size: 479805440
+    install_filename: LFM2.5-VL-450M-Extract_int8_ekv2048.litertlm
+- slug: npu-tensor-g6
+  file_type: litertlm
+  file:
+    repo: litert-community/LFM2.5-VL-450M-Extract
+    revision: 013b44838d50312179a65ae9324e2c0fa19cb297
+    path: LFM2.5-VL-450M-Extract_Google_Tensor_G6.litertlm
+    sha256: 202d087e462e1ed0dcca3ab36f278e640d6e959c28f4f6a89e541a4bdaa1b1dd
+    size: 825345280
+    install_filename: LFM2.5-VL-450M-Extract_Google_Tensor_G6.litertlm
+  target:
+    npu:
+      vendor: google-tensor
+      soc: Tensor_G6
+  fixed_max_tokens: 2048
+  runtime:
+    max_tokens: 2048
+    preferred_backend: npu
+- slug: npu-sm8850
+  file_type: litertlm
+  file:
+    repo: litert-community/LFM2.5-VL-450M-Extract
+    revision: 013b44838d50312179a65ae9324e2c0fa19cb297
+    path: LFM2.5-VL-450M-Extract_Qualcomm_SM8850.litertlm
+    sha256: 52b7e8ed8fedfc6ea27a46a176db8dca8edbef54d7dd878b374432748e0213c3
+    size: 565544192
+    install_filename: LFM2.5-VL-450M-Extract_Qualcomm_SM8850.litertlm
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SM8850
+  fixed_max_tokens: 2048
+  runtime:
+    max_tokens: 2048
+    preferred_backend: npu

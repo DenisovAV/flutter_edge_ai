@@ -1,0 +1,73 @@
+# Model registry entry. Schema and rules: model_registry/README.md.
+# Added 2026-12-12 with the LFM catalog. Tool calls are off: LiteRT-LM 0.20 refuses
+# constrained decoding for the LFM2 data processor, and litertlm_dart enables it
+# with tools; they work from LiteRT-LM 0.21 (decided 2026-12-12: from 0.21 only).
+# It always thinks: with thinking off the reply stays empty within 400 output tokens,
+# and on Metal one thought ran past 1500 tokens (int4_v0200, 2026-12-12). Give it a
+# large maxOutputTokens.
+id: lfm2.5-1.2b-thinking
+kind: llm
+package: flutter_edge_ai_litertlm
+display_name: LFM2.5 1.2B Thinking
+family: lfm2
+arch_class: conv-attention-hybrid
+license: lfm-open-1.0
+license_url: https://huggingface.co/litert-community/LFM2.5-1.2B-Thinking/blob/a9a5e563410d19a9476beb578df4a5c6c5d4daae/LICENSE
+model_type: general
+capabilities:
+  image: false
+  audio: false
+  function_calls: false
+  thinking: true
+runtime:
+  max_tokens: 4096
+  preferred_backend: gpu
+variants:
+- slug: int8-v0200
+  file_type: litertlm
+  file:
+    repo: litert-community/LFM2.5-1.2B-Thinking
+    revision: a9a5e563410d19a9476beb578df4a5c6c5d4daae
+    path: LFM2.5-1.2B-Thinking_int8_v0200.litertlm
+    sha256: 50f3f2a3b6cd1957fe5a5b8d40f1982340f3f25bf4e11837ace1dba248ad0131
+    size: 1248985088
+    install_filename: LFM2.5-1.2B-Thinking_int8_v0200.litertlm
+- slug: int4-v0200
+  file_type: litertlm
+  file:
+    repo: litert-community/LFM2.5-1.2B-Thinking
+    revision: a9a5e563410d19a9476beb578df4a5c6c5d4daae
+    path: LFM2.5-1.2B-Thinking_int4_v0200.litertlm
+    sha256: 8cf87a5596a01012dced29a32fce46f301802e7b92384aa30ad3955ac3d01da9
+    size: 737427456
+    install_filename: LFM2.5-1.2B-Thinking_int4_v0200.litertlm
+- slug: int4
+  file_type: litertlm
+  file:
+    repo: litert-community/LFM2.5-1.2B-Thinking
+    revision: a9a5e563410d19a9476beb578df4a5c6c5d4daae
+    path: LFM2.5-1.2B-Thinking_int4.litertlm
+    sha256: d5e0491428e225027d79c4790443e5cbb3551f6898fb8b03b965da0c0ff2329b
+    size: 736083968
+    install_filename: LFM2.5-1.2B-Thinking_int4.litertlm
+  runtime:
+    preferred_backend: cpu
+  withhold_backends:
+    gpu:
+      reason: "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU."
+      issue: https://github.com/DenisovAV/flutter_edge_ai/pull/PRNUM
+- slug: int8
+  file_type: litertlm
+  file:
+    repo: litert-community/LFM2.5-1.2B-Thinking
+    revision: a9a5e563410d19a9476beb578df4a5c6c5d4daae
+    path: LFM2.5-1.2B-Thinking_int8.litertlm
+    sha256: 97129cb622ef2f9c1c64f62501a6789f2b2b2757922da9dce57c141269f46db5
+    size: 1244659712
+    install_filename: LFM2.5-1.2B-Thinking_int8.litertlm
+  runtime:
+    preferred_backend: cpu
+  withhold_backends:
+    gpu:
+      reason: "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU."
+      issue: https://github.com/DenisovAV/flutter_edge_ai/pull/PRNUM

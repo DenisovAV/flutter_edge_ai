@@ -275,7 +275,22 @@ mark.
 | [Gemma 4 26B A4B](/docs/registry#gemma-4-26b-a4b-it) | 16.39&nbsp;GB | GPU&nbsp;⚪ | GPU&nbsp;⚪ | GPU&nbsp;⚪ | GPU&nbsp;⚪ | GPU&nbsp;⚪ | GPU&nbsp;⚪ |  | no |
 | [Gemma 4 E2B](/docs/registry#gemma-4-e2b-it) | 2.01–2.59&nbsp;GB | GPU&nbsp;✅ CPU&nbsp;✅ NPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ NPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;📝 CPU&nbsp;✅ NPU&nbsp;📝 | GPU&nbsp;📝 | no |
 | [Gemma 4 E4B](/docs/registry#gemma-4-e4b-it) | 2.97–3.66&nbsp;GB | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⏸️ | no |
-| [LFM2.5 230M](/docs/registry#lfm2.5-230m) | 177–266&nbsp;MB | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
+| [LFM2 700M](/docs/registry#lfm2-700m) | 481–810&nbsp;MB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
+| [LFM2.5 1.2B Instruct](/docs/registry#lfm2.5-1.2b-instruct) | 736–1.25&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
+| [LFM2.5 1.2B JP 202606](/docs/registry#lfm2.5-1.2b-jp-202606) | 1.21&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ NPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NPU&nbsp;⚪ |  | no |
+| [LFM2.5 1.2B JP](/docs/registry#lfm2.5-1.2b-jp) | 736–1.25&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
+| [LFM2.5 1.2B Thinking](/docs/registry#lfm2.5-1.2b-thinking) | 736–1.25&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
+| [LFM2.5 2.6B](/docs/registry#lfm2.5-2.6b) | 1.67–2.87&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
+| [LFM2.5 230M](/docs/registry#lfm2.5-230m) | 177–268&nbsp;MB | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
+| [LFM2.5 350M](/docs/registry#lfm2.5-350m) | 248–406&nbsp;MB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
+| [LFM2.5-Audio 1.5B JP](/docs/registry#lfm2.5-audio-1.5b-jp) | 1.47&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ NPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NPU&nbsp;⚪ |  | no |
+| [LFM2.5-Audio 1.5B](/docs/registry#lfm2.5-audio-1.5b) | 1.47&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ NPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NPU&nbsp;⚪ |  | no |
+| [LFM2.5-VL 1.6B Extract](/docs/registry#lfm2.5-vl-1.6b-extract) | 1.65&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ NPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NPU&nbsp;⚪ |  | no |
+| [LFM2.5-VL 1.6B](/docs/registry#lfm2.5-vl-1.6b) | 1.30–1.31&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
+| [LFM2.5-VL 3B](/docs/registry#lfm2.5-vl-3b) | 2.35–2.37&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
+| [LFM2.5-VL 450M Extract](/docs/registry#lfm2.5-vl-450m-extract) | 480&nbsp;MB | GPU&nbsp;⚪ CPU&nbsp;⚪ NPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NPU&nbsp;⚪ |  | no |
+| [LFM2.5-VL 450M](/docs/registry#lfm2.5-vl-450m) | 407–417&nbsp;MB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
+| [LFM3 1.7B](/docs/registry#lfm3-1.7b) | 1.44–1.80&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
 | [LLaVA-OneVision 0.5B](/docs/registry#llava-onevision-0.5b) | 829&nbsp;MB | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
 | [Phi-4 Mini Instruct](/docs/registry#phi-4-mini-instruct) | 3.91&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
 | [Phi-4 Mini Reasoning](/docs/registry#phi-4-mini-reasoning) | 2.78&nbsp;GB | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
@@ -308,6 +323,16 @@ Builds that need a `litertlm_dart` user_define:
 - [Gemma 4 E2B](/docs/registry#gemma-4-e2b-it) `npu-qcs8275`: Needs `hooks: user_defines: litertlm_dart: qualcomm_npu: true`
 - [Gemma 4 E2B](/docs/registry#gemma-4-e2b-it) `npu-sm8750`: Needs `hooks: user_defines: litertlm_dart: qualcomm_npu: true`
 - [Gemma 4 E4B](/docs/registry#gemma-4-e4b-it) `gpu`: Needs `hooks: user_defines: litertlm_dart: gpu_artisan: true`
+- [LFM2.5 1.2B JP 202606](/docs/registry#lfm2.5-1.2b-jp-202606) `npu-tensor-g6`: Needs `hooks: user_defines: litertlm_dart: google_tensor_npu: true`
+- [LFM2.5 1.2B JP 202606](/docs/registry#lfm2.5-1.2b-jp-202606) `npu-sm8850`: Needs `hooks: user_defines: litertlm_dart: qualcomm_npu: true`
+- [LFM2.5-Audio 1.5B JP](/docs/registry#lfm2.5-audio-1.5b-jp) `npu-tensor-g6`: Needs `hooks: user_defines: litertlm_dart: google_tensor_npu: true`
+- [LFM2.5-Audio 1.5B JP](/docs/registry#lfm2.5-audio-1.5b-jp) `npu-sm8850`: Needs `hooks: user_defines: litertlm_dart: qualcomm_npu: true`
+- [LFM2.5-Audio 1.5B](/docs/registry#lfm2.5-audio-1.5b) `npu-tensor-g6`: Needs `hooks: user_defines: litertlm_dart: google_tensor_npu: true`
+- [LFM2.5-Audio 1.5B](/docs/registry#lfm2.5-audio-1.5b) `npu-sm8850`: Needs `hooks: user_defines: litertlm_dart: qualcomm_npu: true`
+- [LFM2.5-VL 1.6B Extract](/docs/registry#lfm2.5-vl-1.6b-extract) `npu-tensor-g6`: Needs `hooks: user_defines: litertlm_dart: google_tensor_npu: true`
+- [LFM2.5-VL 1.6B Extract](/docs/registry#lfm2.5-vl-1.6b-extract) `npu-sm8850`: Needs `hooks: user_defines: litertlm_dart: qualcomm_npu: true`
+- [LFM2.5-VL 450M Extract](/docs/registry#lfm2.5-vl-450m-extract) `npu-tensor-g6`: Needs `hooks: user_defines: litertlm_dart: google_tensor_npu: true`
+- [LFM2.5-VL 450M Extract](/docs/registry#lfm2.5-vl-450m-extract) `npu-sm8850`: Needs `hooks: user_defines: litertlm_dart: qualcomm_npu: true`
 - [Qwen3 0.6B](/docs/registry#qwen3-0.6b) `npu-mt6993`: Needs `hooks: user_defines: litertlm_dart: mediatek_npu: true`
 <!-- /registry:llm-platforms -->
 

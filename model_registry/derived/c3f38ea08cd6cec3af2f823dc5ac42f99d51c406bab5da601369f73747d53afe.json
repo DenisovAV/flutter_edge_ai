@@ -1,0 +1,261 @@
+{
+  "container_version": "1.9.0",
+  "size": 2371600384,
+  "npu_target": null,
+  "llm_metadata_max_num_tokens": 4096,
+  "kv_cache_length": null,
+  "kv_cache_magic_dimension": 4099,
+  "prefill_decode_signatures": {
+    "prefill_1024": {
+      "kv_cache_k_13": [
+        1,
+        8,
+        4099,
+        64
+      ],
+      "kv_cache_k_17": [
+        1,
+        8,
+        4099,
+        64
+      ]
+    },
+    "prefill_512": {
+      "kv_cache_k_13": [
+        1,
+        8,
+        4099,
+        64
+      ],
+      "kv_cache_k_17": [
+        1,
+        8,
+        4099,
+        64
+      ]
+    },
+    "prefill_256": {
+      "kv_cache_k_13": [
+        1,
+        8,
+        4099,
+        64
+      ],
+      "kv_cache_k_17": [
+        1,
+        8,
+        4099,
+        64
+      ]
+    },
+    "prefill_128": {
+      "kv_cache_k_13": [
+        1,
+        8,
+        4099,
+        64
+      ],
+      "kv_cache_k_17": [
+        1,
+        8,
+        4099,
+        64
+      ]
+    },
+    "prefill_64": {
+      "kv_cache_k_13": [
+        1,
+        8,
+        4099,
+        64
+      ],
+      "kv_cache_k_17": [
+        1,
+        8,
+        4099,
+        64
+      ]
+    },
+    "prefill_32": {
+      "kv_cache_k_13": [
+        1,
+        8,
+        4099,
+        64
+      ],
+      "kv_cache_k_17": [
+        1,
+        8,
+        4099,
+        64
+      ]
+    },
+    "prefill_16": {
+      "kv_cache_k_13": [
+        1,
+        8,
+        4099,
+        64
+      ],
+      "kv_cache_k_17": [
+        1,
+        8,
+        4099,
+        64
+      ]
+    },
+    "prefill_8": {
+      "kv_cache_k_13": [
+        1,
+        8,
+        4099,
+        64
+      ],
+      "kv_cache_k_17": [
+        1,
+        8,
+        4099,
+        64
+      ]
+    },
+    "prefill_4": {
+      "kv_cache_k_13": [
+        1,
+        8,
+        4099,
+        64
+      ],
+      "kv_cache_k_17": [
+        1,
+        8,
+        4099,
+        64
+      ]
+    },
+    "prefill_2": {
+      "kv_cache_k_13": [
+        1,
+        8,
+        4099,
+        64
+      ],
+      "kv_cache_k_17": [
+        1,
+        8,
+        4099,
+        64
+      ]
+    },
+    "prefill_1": {
+      "kv_cache_k_13": [
+        1,
+        8,
+        4099,
+        64
+      ],
+      "kv_cache_k_17": [
+        1,
+        8,
+        4099,
+        64
+      ]
+    },
+    "decode": {
+      "kv_cache_k_13": [
+        1,
+        8,
+        4099,
+        64
+      ],
+      "kv_cache_k_17": [
+        1,
+        8,
+        4099,
+        64
+      ]
+    }
+  },
+  "system_metadata": {
+    "Authors": "ODML",
+    "uuid": "5e60d42d-1096-47f0-913d-f3fb9e50793a",
+    "creation_timestamp": "2026-11-19T22:23:37.018557+00:00"
+  },
+  "sections": [
+    {
+      "data_type": "LlmMetadataProto",
+      "length": 904
+    },
+    {
+      "data_type": "ExecutorMetadataProto",
+      "length": 2465
+    },
+    {
+      "data_type": "HF_Tokenizer_Zlib",
+      "length": 2574199
+    },
+    {
+      "data_type": "TFLiteModel",
+      "model_type": "tf_lite_prefill_decode",
+      "length": 192333048,
+      "items": {
+        "model_type": "tf_lite_prefill_decode"
+      }
+    },
+    {
+      "data_type": "TFLiteModel",
+      "model_type": "tf_lite_embedder",
+      "length": 1538328,
+      "items": {
+        "model_type": "tf_lite_embedder"
+      }
+    },
+    {
+      "data_type": "TFLiteModel",
+      "model_type": "tf_lite_vision_encoder",
+      "length": 7703152,
+      "items": {
+        "model_type": "tf_lite_vision_encoder"
+      }
+    },
+    {
+      "data_type": "TFLiteModel",
+      "model_type": "tf_lite_vision_adapter",
+      "length": 68056,
+      "items": {
+        "model_type": "tf_lite_vision_adapter"
+      }
+    },
+    {
+      "data_type": "TFLiteWeights",
+      "model_type": "tf_lite_prefill_decode",
+      "length": 1479540736,
+      "items": {
+        "model_type": "tf_lite_prefill_decode"
+      }
+    },
+    {
+      "data_type": "TFLiteWeights",
+      "model_type": "tf_lite_embedder",
+      "length": 262144000,
+      "items": {
+        "model_type": "tf_lite_embedder"
+      }
+    },
+    {
+      "data_type": "TFLiteWeights",
+      "model_type": "tf_lite_vision_encoder",
+      "length": 411955200,
+      "items": {
+        "model_type": "tf_lite_vision_encoder"
+      }
+    },
+    {
+      "data_type": "TFLiteWeights",
+      "model_type": "tf_lite_vision_adapter",
+      "length": 13631488,
+      "items": {
+        "model_type": "tf_lite_vision_adapter"
+      }
+    }
+  ]
+}

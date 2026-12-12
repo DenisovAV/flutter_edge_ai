@@ -1,0 +1,213 @@
+{
+  "container_version": "1.9.0",
+  "size": 177831936,
+  "npu_target": null,
+  "llm_metadata_max_num_tokens": 4096,
+  "kv_cache_length": null,
+  "kv_cache_magic_dimension": 4099,
+  "prefill_decode_signatures": {
+    "prefill_1024": {
+      "kv_cache_k_10": [
+        1,
+        8,
+        4099,
+        64
+      ],
+      "kv_cache_k_12": [
+        1,
+        8,
+        4099,
+        64
+      ]
+    },
+    "prefill_512": {
+      "kv_cache_k_10": [
+        1,
+        8,
+        4099,
+        64
+      ],
+      "kv_cache_k_12": [
+        1,
+        8,
+        4099,
+        64
+      ]
+    },
+    "prefill_256": {
+      "kv_cache_k_10": [
+        1,
+        8,
+        4099,
+        64
+      ],
+      "kv_cache_k_12": [
+        1,
+        8,
+        4099,
+        64
+      ]
+    },
+    "prefill_128": {
+      "kv_cache_k_10": [
+        1,
+        8,
+        4099,
+        64
+      ],
+      "kv_cache_k_12": [
+        1,
+        8,
+        4099,
+        64
+      ]
+    },
+    "prefill_64": {
+      "kv_cache_k_10": [
+        1,
+        8,
+        4099,
+        64
+      ],
+      "kv_cache_k_12": [
+        1,
+        8,
+        4099,
+        64
+      ]
+    },
+    "prefill_32": {
+      "kv_cache_k_10": [
+        1,
+        8,
+        4099,
+        64
+      ],
+      "kv_cache_k_12": [
+        1,
+        8,
+        4099,
+        64
+      ]
+    },
+    "prefill_16": {
+      "kv_cache_k_10": [
+        1,
+        8,
+        4099,
+        64
+      ],
+      "kv_cache_k_12": [
+        1,
+        8,
+        4099,
+        64
+      ]
+    },
+    "prefill_8": {
+      "kv_cache_k_10": [
+        1,
+        8,
+        4099,
+        64
+      ],
+      "kv_cache_k_12": [
+        1,
+        8,
+        4099,
+        64
+      ]
+    },
+    "prefill_4": {
+      "kv_cache_k_10": [
+        1,
+        8,
+        4099,
+        64
+      ],
+      "kv_cache_k_12": [
+        1,
+        8,
+        4099,
+        64
+      ]
+    },
+    "prefill_2": {
+      "kv_cache_k_10": [
+        1,
+        8,
+        4099,
+        64
+      ],
+      "kv_cache_k_12": [
+        1,
+        8,
+        4099,
+        64
+      ]
+    },
+    "prefill_1": {
+      "kv_cache_k_10": [
+        1,
+        8,
+        4099,
+        64
+      ],
+      "kv_cache_k_12": [
+        1,
+        8,
+        4099,
+        64
+      ]
+    },
+    "decode": {
+      "kv_cache_k_10": [
+        1,
+        8,
+        4099,
+        64
+      ],
+      "kv_cache_k_12": [
+        1,
+        8,
+        4099,
+        64
+      ]
+    }
+  },
+  "system_metadata": {
+    "Authors": "ODML",
+    "uuid": "d365fa1a-2054-4a5d-a730-1912cbf2bd2e",
+    "creation_timestamp": "2026-11-11T18:23:29.196445+00:00"
+  },
+  "sections": [
+    {
+      "data_type": "LlmMetadataProto",
+      "length": 5011
+    },
+    {
+      "data_type": "ExecutorMetadataProto",
+      "length": 1289
+    },
+    {
+      "data_type": "HF_Tokenizer_Zlib",
+      "length": 906962
+    },
+    {
+      "data_type": "TFLiteModel",
+      "model_type": "tf_lite_prefill_decode",
+      "length": 28478376,
+      "items": {
+        "model_type": "tf_lite_prefill_decode"
+      }
+    },
+    {
+      "data_type": "TFLiteWeights",
+      "model_type": "tf_lite_prefill_decode",
+      "length": 148373504,
+      "items": {
+        "model_type": "tf_lite_prefill_decode"
+      }
+    }
+  ]
+}

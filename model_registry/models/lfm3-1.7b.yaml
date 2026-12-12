@@ -1,0 +1,65 @@
+# Model registry entry. Schema and rules: model_registry/README.md.
+# Added 2026-12-12 with the LFM catalog.
+# Catalogued without thinking and without tool calls (decided 2026-12-12). Its
+# template thinks even with thinking off: the reply then holds the reasoning, a
+# literal </think> and the answer (mixed_int4_ekv4096, macOS CPU and Metal,
+# 2026-12-12). Its tool calls come back as unparsed Qwen3-Coder XML text: the bundle
+# declares a generic model type.
+id: lfm3-1.7b
+kind: llm
+package: flutter_edge_ai_litertlm
+display_name: LFM3 1.7B
+family: lfm3
+arch_class: conv-attention-hybrid
+license: lfm-open-1.0
+license_url: https://huggingface.co/litert-community/LFM3-1.7B-LiteRT/blob/d2669d42afebbb04551ebd80cf26230dd994755e/LICENSE
+model_type: general
+capabilities:
+  image: false
+  audio: false
+  function_calls: false
+  thinking: false
+runtime:
+  max_tokens: 4096
+  preferred_backend: gpu
+variants:
+- slug: mixed-int4-ekv4096
+  file_type: litertlm
+  file:
+    repo: litert-community/LFM3-1.7B-LiteRT
+    revision: d2669d42afebbb04551ebd80cf26230dd994755e
+    path: LFM3-1.7B_mixed_int4_ekv4096.litertlm
+    sha256: 662dd1c3d844081ccfaaac8ee26daf477788f08aedbc7588d52465296064de64
+    size: 1441693696
+    install_filename: LFM3-1.7B_mixed_int4_ekv4096.litertlm
+- slug: int8-ekv4096
+  file_type: litertlm
+  file:
+    repo: litert-community/LFM3-1.7B-LiteRT
+    revision: d2669d42afebbb04551ebd80cf26230dd994755e
+    path: LFM3-1.7B_int8_ekv4096.litertlm
+    sha256: dfbf080c8ffeb3caf48d7da7e8ceeb4f0fb1caf254975bfcf8e69afddc11d8d2
+    size: 1801617408
+    install_filename: LFM3-1.7B_int8_ekv4096.litertlm
+- slug: mixed-int4-ekv2048
+  file_type: litertlm
+  file:
+    repo: litert-community/LFM3-1.7B-LiteRT
+    revision: d2669d42afebbb04551ebd80cf26230dd994755e
+    path: LFM3-1.7B_mixed_int4_ekv2048.litertlm
+    sha256: 309897ee0d757f68bb9026c2a18c0379bbfad7d7c4161b556b484ed129d0ade3
+    size: 1441677312
+    install_filename: LFM3-1.7B_mixed_int4_ekv2048.litertlm
+  runtime:
+    max_tokens: 2048
+- slug: int8-ekv2048
+  file_type: litertlm
+  file:
+    repo: litert-community/LFM3-1.7B-LiteRT
+    revision: d2669d42afebbb04551ebd80cf26230dd994755e
+    path: LFM3-1.7B_int8_ekv2048.litertlm
+    sha256: 1e8f4f1436196d410a0fc2bc267c76cd4ca0cec1911e7b2ae16808a4899ff14c
+    size: 1801601024
+    install_filename: LFM3-1.7B_int8_ekv2048.litertlm
+  runtime:
+    max_tokens: 2048

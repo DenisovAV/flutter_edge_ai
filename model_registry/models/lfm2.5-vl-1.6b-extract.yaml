@@ -1,0 +1,67 @@
+# Model registry entry. Schema and rules: model_registry/README.md.
+# Added 2026-12-12 with the LFM catalog. Tool calls are off: LiteRT-LM 0.20 refuses
+# constrained decoding for the LFM2 data processor, and litertlm_dart enables it
+# with tools; they work from LiteRT-LM 0.21 (decided 2026-12-12: from 0.21 only).
+# Extracts fields from an image as JSON. Not run here yet. The CPU bundle is compiled
+# for a 2048-token cache, its metadata says 4096.
+id: lfm2.5-vl-1.6b-extract
+kind: llm
+package: flutter_edge_ai_litertlm
+display_name: LFM2.5-VL 1.6B Extract
+family: lfm2
+arch_class: conv-attention-hybrid
+license: lfm-open-1.0
+license_url: https://huggingface.co/litert-community/LFM2.5-VL-1.6B-Extract/blob/426c9903271e8ac1be7d4735f2675725662ffcf1/LICENSE
+model_type: general
+capabilities:
+  image: true
+  audio: false
+  function_calls: false
+  thinking: false
+runtime:
+  max_tokens: 2048
+  preferred_backend: cpu
+variants:
+- slug: int8-ekv2048
+  file_type: litertlm
+  file:
+    repo: litert-community/LFM2.5-VL-1.6B-Extract
+    revision: 426c9903271e8ac1be7d4735f2675725662ffcf1
+    path: LFM2.5-VL-1.6B-Extract_int8_ekv2048.litertlm
+    sha256: 73ab24da572de726fff9784d75e2201e7db426eb2f70525cd0fb13ed5e840959
+    size: 1647722496
+    install_filename: LFM2.5-VL-1.6B-Extract_int8_ekv2048.litertlm
+- slug: npu-tensor-g6
+  file_type: litertlm
+  file:
+    repo: litert-community/LFM2.5-VL-1.6B-Extract
+    revision: 426c9903271e8ac1be7d4735f2675725662ffcf1
+    path: LFM2.5-VL-1.6B-Extract_Google_Tensor_G6.litertlm
+    sha256: 24b6a6502793bf016fedde45d72df4cb1b1c97dde1307f2d31242a6f70e4bc7a
+    size: 2800239872
+    install_filename: LFM2.5-VL-1.6B-Extract_Google_Tensor_G6.litertlm
+  target:
+    npu:
+      vendor: google-tensor
+      soc: Tensor_G6
+  fixed_max_tokens: 2048
+  runtime:
+    max_tokens: 2048
+    preferred_backend: npu
+- slug: npu-sm8850
+  file_type: litertlm
+  file:
+    repo: litert-community/LFM2.5-VL-1.6B-Extract
+    revision: 426c9903271e8ac1be7d4735f2675725662ffcf1
+    path: LFM2.5-VL-1.6B-Extract_Qualcomm_SM8850.litertlm
+    sha256: 7ecf72f7741141f7bab77854cb350428d592378c9285d9098e4de832d4070925
+    size: 1899889920
+    install_filename: LFM2.5-VL-1.6B-Extract_Qualcomm_SM8850.litertlm
+  target:
+    npu:
+      vendor: qualcomm
+      soc: SM8850
+  fixed_max_tokens: 2048
+  runtime:
+    max_tokens: 2048
+    preferred_backend: npu

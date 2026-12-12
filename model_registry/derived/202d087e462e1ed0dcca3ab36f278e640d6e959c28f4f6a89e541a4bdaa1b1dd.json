@@ -1,0 +1,112 @@
+{
+  "container_version": "1.9.0",
+  "size": 825345280,
+  "npu_target": "Google/Tensor_G6",
+  "llm_metadata_max_num_tokens": 2048,
+  "kv_cache_length": 2048,
+  "prefill_decode_signatures": {
+    "prefill_128": {
+      "kv_cache_k_2": [
+        1,
+        8,
+        2048,
+        64
+      ],
+      "kv_cache_v_2": [
+        1,
+        8,
+        64,
+        2048
+      ]
+    },
+    "decode": {
+      "kv_cache_k_2": [
+        1,
+        8,
+        2048,
+        64
+      ],
+      "kv_cache_v_2": [
+        1,
+        8,
+        64,
+        2048
+      ]
+    }
+  },
+  "system_metadata": {
+    "Authors": "ODML",
+    "uuid": "b8367d52-2efa-4f21-8ae0-c97b8bb8f721",
+    "creation_timestamp": "2026-12-05T01:15:29.915490+00:00"
+  },
+  "sections": [
+    {
+      "data_type": "LlmMetadataProto",
+      "length": 3871,
+      "items": {
+        "sha256": "d643be7e3b6627683d5208d701fc80e0c5252e712938a143ac07dfac04b4ed3d"
+      }
+    },
+    {
+      "data_type": "ExecutorMetadataProto",
+      "length": 1429,
+      "items": {
+        "sha256": "56b7e05b0ad3ab4a16b83bf6f4382d32754c06838b57a58f079612f2a106f3b4"
+      }
+    },
+    {
+      "data_type": "HF_Tokenizer_Zlib",
+      "length": 906995,
+      "items": {
+        "sha256": "bf0c318359782f196e3ff2fa0a7483c772683bd66df6522ff85a514b9c03824d"
+      }
+    },
+    {
+      "data_type": "TFLiteModel",
+      "model_type": "tf_lite_prefill_decode",
+      "length": 641714208,
+      "npu_target": "Google/Tensor_G6",
+      "items": {
+        "model_type": "tf_lite_prefill_decode",
+        "sha256": "1642f69d67988e5cf173053d15b7f728fb3bd43f09be56d6f47e7c5f4b64baa0"
+      }
+    },
+    {
+      "data_type": "TFLiteModel",
+      "model_type": "tf_lite_embedder",
+      "length": 68685864,
+      "items": {
+        "model_type": "tf_lite_embedder",
+        "sha256": "34892c65e4daa368563d59abb97c7cb5fb4df0fa47fe239a82ab3886f7c04ba3"
+      }
+    },
+    {
+      "data_type": "TFLiteModel",
+      "model_type": "tf_lite_vision_encoder",
+      "length": 97089216,
+      "npu_target": "Google/Tensor_G6",
+      "items": {
+        "model_type": "tf_lite_vision_encoder",
+        "sha256": "13a9c6ec094a083d4ad1d738bf30dcd7af9b662ef1b172902f0219dee07a175a"
+      }
+    },
+    {
+      "data_type": "TFLiteModel",
+      "model_type": "tf_lite_vision_adapter",
+      "length": 16792880,
+      "items": {
+        "model_type": "tf_lite_vision_adapter",
+        "sha256": "7c4f7f9168ed4fd8a4f4a2de4c0340ad216d6258695c0c06a4ec2df9ab9991e7"
+      }
+    },
+    {
+      "data_type": "TFLiteModel",
+      "model_type": "tf_lite_aux",
+      "length": 66816,
+      "items": {
+        "model_type": "tf_lite_aux",
+        "sha256": "5fab29fd962c6b32d45d85ebd9aab3a78f435a83965707480f31dfce3e3ce86d"
+      }
+    }
+  ]
+}

@@ -1,3 +1,6 @@
+## 0.8.0-dev.20261211
+- Pre-release on `litertlm_dart` 0.21.0-dev.20261211 (LiteRT-LM main `9fb36391`).
+
 ## 0.8.0-dev.20261205
 - Pre-release on `litertlm_dart` 0.21.0-dev.20261205.1 (LiteRT-LM 0.21 nightly).
 

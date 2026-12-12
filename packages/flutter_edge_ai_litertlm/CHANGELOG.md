@@ -1,3 +1,6 @@
+## 1.25.0-dev.20261211
+- Pre-release on `litertlm_dart` 0.21.0-dev.20261211 (LiteRT-LM main `9fb36391`).
+
 ## 1.24.0-dev.20261205
 - Pre-release on `litertlm_dart` 0.21.0-dev.20261205.1: Apple Core AI and NVIDIA TensorRT-RTX (`nvidia_npu: true`) NPUs.
 

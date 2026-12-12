@@ -176,6 +176,12 @@ final _litertlmBundle = _NativeBundle(
   // from native-v0.20.0 there is no macOS companion, and nothing is put
   // there.
   useFlatLayout: true,
+  // 0.21.0-dev.20261211: a pre-release from LiteRT-LM main 9fb36391 (the
+  // 0.21.0-nightly.20261211 tree; LiteRT a5d835ce, ML Drift e818dd26 and C
+  // API 1.2 unchanged), all seven archives to be rebuilt. Adds section 42
+  // (main's CPU conversation switch, #920); section 18 is upstream's
+  // (f36e1303). The NVIDIA archives keep the -a bytes (same LiteRT pin).
+  //
   // 0.21.0-dev.20261205-a: the seven archives of 0.21.0-dev.20261205,
   // byte-identical, plus two new assets, litertlm-nvidia-linux_x86_64.tar.gz
   // and litertlm-nvidia-windows_x86_64.tar.gz: LiteRT's NVIDIA TensorRT-RTX
@@ -405,6 +411,10 @@ final _litertlmBundle = _NativeBundle(
   // published on the release — a stale txt sent a user down the wrong path
   // while debugging a mismatch (#316).
   checksums: {
+    // TODO(native-v0.21.0-dev.20261211): these are still the
+    // native-v0.21.0-dev.20261205(-a) archives' sha256s. Replace all seven
+    // once the 9fb36391 archives are built; until then the hook refuses the
+    // new tag's downloads (a checksum mismatch), by design.
     'litertlm-linux_x86_64.tar.gz':
         'c36e494ef946ceb8e8ca790f393c59aeccc8f88a1d1c6c948612a41902d67286',
     'litertlm-linux_arm64.tar.gz':

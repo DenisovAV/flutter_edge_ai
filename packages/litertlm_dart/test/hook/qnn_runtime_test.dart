@@ -339,6 +339,8 @@ void main() {
         // release of the Maven 2.52.0 runtime the hook fetches.
         '0.21.0-dev.20261205': '2.52.0',
         '0.21.0-dev.20261205-a': '2.52.0',
+        // 9fb36391 keeps LiteRT a5d835ce: the same pair.
+        '0.21.0-dev.20261211': '2.52.0',
       };
       const bundle = liteRtLmNativeVersion;
       expect(

@@ -1,3 +1,8 @@
+## 0.21.0-dev.20261211
+- Pre-release on LiteRT-LM main `9fb36391` (`native-v0.21.0-dev.20261211`).
+- Switching conversations on the CPU no longer copies the KV cache (#920).
+- MediaTek NPU: a prompt longer than one prefill chunk prints a WARNING (LiteRT-LM #4256).
+
 ## 0.21.0-dev.20261205.1
 - NVIDIA TensorRT-RTX NPU on `native-v0.21.0-dev.20261205-a`: `nvidia_npu: true` (Linux x64, Windows x64).
 

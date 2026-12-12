@@ -17,6 +17,9 @@ import 'package:litertlm_dart/src/ffi/native_asset_dir.dart'
 import 'package:litertlm_dart/src/runtime/npu_stacks.dart' show intelNpuLibs;
 import 'package:test/test.dart';
 
+// TODO(native-v0.21.0-dev.20261211): retake both constants from the rebuilt
+// Windows archive (these are native-v0.21.0-dev.20261205's).
+
 /// The sha256 of the Windows archive [_windowsArchive] lists. The hook's pin
 /// must equal it: a native bump that changes the Windows archive fails here
 /// until this list is taken again from the new archive.

@@ -1,7 +1,7 @@
 # litertlm_dart
 
-> **Pre-release.** `0.21.0-dev.20261205.1` is built from LiteRT-LM's main branch
-> (commit `20a7fbbf`, the tree of upstream's `0.21.0-nightly.20261205`), not
+> **Pre-release.** `0.21.0-dev.20261211` is built from LiteRT-LM's main branch
+> (commit `9fb36391`, the tree of upstream's `0.21.0-nightly.20261211`), not
 > from a LiteRT-LM release. Use 0.20.2 for production; this version exists
 > to try LiteRT-LM 0.21's features (Qwen4, the Apple Core AI and NVIDIA
 > TensorRT-RTX NPUs) before Google tags 0.21.0.
@@ -40,7 +40,7 @@ await engine.close();
 
 ```yaml
 dependencies:
-  litertlm_dart: 0.21.0-dev.20261205.1
+  litertlm_dart: 0.21.0-dev.20261211
 ```
 
 A pre-release is pinned exactly: pub never picks it for `^0.20.1+1`, and the
@@ -51,13 +51,13 @@ The version is the upstream LiteRT-LM version this package is built from:
 the first release on an upstream version carries it as is (`0.20.0`), and
 each later one adds its number (`0.20.0+1`, `0.20.0+2`). A pre-release on
 upstream's main branch carries the nightly's date
-(`0.21.0-dev.20261205`). Within one released line (0.20.x) the Dart API does
+(`0.21.0-dev.20261211`). Within one released line (0.20.x) the Dart API does
 not break; a breaking change waits for the next upstream version.
 This release runs:
 
 | | |
 |---|---|
-| Native | LiteRT-LM main `20a7fbbf` (C API 1.2), our build `native-v0.21.0-dev.20261205-a` |
+| Native | LiteRT-LM main `9fb36391` (C API 1.2), our build `native-v0.21.0-dev.20261211` |
 | Web | `@litert-lm/core` 0.20.0 (Qwen4 and the new NPU vendors are native only) |
 
 The build hook downloads our patched LiteRT-LM build (the `native-v*`

@@ -53,7 +53,7 @@ variants:
   withhold_backends:
     gpu:
       reason: "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU."
-      issue: https://github.com/DenisovAV/flutter_edge_ai/pull/PRNUM
+      issue: https://github.com/DenisovAV/flutter_edge_ai/pull/1004
 - slug: int8
   file_type: litertlm
   file:
@@ -68,4 +68,4 @@ variants:
   withhold_backends:
     gpu:
       reason: "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU."
-      issue: https://github.com/DenisovAV/flutter_edge_ai/pull/PRNUM
+      issue: https://github.com/DenisovAV/flutter_edge_ai/pull/1004

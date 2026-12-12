@@ -14,9 +14,9 @@
 // (INSPECT_FORCE=1 rewrites existing ones). A
 // gated repository needs HF_TOKEN, which is sent only to huggingface.co.
 //
-//   cd packages/flutter_edge_ai_litertlm
+//   cd packages/litertlm_dart
 //   INSPECT_FILES=/tmp/files.json INSPECT_OUT=../../model_registry/derived \
-//     flutter test test/catalog/inspect_bundle_test.dart
+//     dart test test/catalog/inspect_bundle_test.dart
 
 import 'dart:convert';
 import 'dart:io';
@@ -28,7 +28,89 @@ import 'package:litertlm_dart/src/bundle/litertlm_bundle_sampler.dart'
     show llmMetadataRange;
 import 'package:test/test.dart';
 
+import '../litertlm_container_fixture.dart';
+
 void main() {
+  group('decode KV-cache length', () {
+    test('a hybrid model: the convolution state is not the KV cache', () async {
+      // LFM2.5-230M-Base_Qualcomm_SM8850 (litert-community/LFM2.5-230M-Base
+      // 8ee5de5f): its decode inputs in the file's order. The convolution
+      // state's width is the hidden size, 1024; the cache holds 2048.
+      final caches = await _cacheInputsOf({
+        'decode': {
+          'kv_cache_c_0': [1, 2, 1024],
+          'kv_cache_c_1': [1, 2, 1024],
+          'kv_cache_k_2': [1, 8, 2048, 64],
+          'kv_cache_v_2': [1, 8, 64, 2048],
+          'kv_cache_c_3': [1, 2, 1024],
+          'kv_cache_k_4': [1, 8, 2048, 64],
+          'kv_cache_v_4': [1, 8, 64, 2048],
+        },
+      });
+      expect(_kvCacheLength(caches), 2048);
+      expect((caches['decode']! as Map).keys, [
+        'kv_cache_k_2',
+        'kv_cache_v_2',
+        'kv_cache_k_4',
+        'kv_cache_v_4',
+      ]);
+    });
+
+    test('state named other than LiteRT-LM\'s linear prefixes', () async {
+      // Qwen3.5-2B_int8 (litert-community/Qwen3.5-2B ab919e9d) names its
+      // linear-attention state kv_cache_lc_/kv_cache_lr_; its cache holds
+      // 4096. Here the state comes first.
+      final caches = await _cacheInputsOf({
+        'decode': {
+          'kv_cache_lc_0': [1, 6144, 4],
+          'kv_cache_lr_0': [1, 16, 128, 128],
+          'kv_cache_k_3': [1, 2, 4096, 256],
+          'kv_cache_v_3': [1, 2, 256, 4096],
+        },
+      });
+      expect(_kvCacheLength(caches), 4096);
+    });
+
+    test('sliding-window layers: the global cache is the largest', () async {
+      // LFM3-1.7B-Base_Qualcomm_SM8850 alternates 2048- and 256-entry
+      // caches; here a 256-entry layer comes first.
+      final caches = await _cacheInputsOf({
+        'decode': {
+          'kv_cache_k_4': [1, 4, 256, 128],
+          'kv_cache_v_4': [1, 4, 128, 256],
+          'kv_cache_k_2': [1, 4, 2048, 128],
+          'kv_cache_v_2': [1, 4, 128, 2048],
+        },
+      });
+      expect(_kvCacheLength(caches), 2048);
+    });
+
+    test('a transformer: every layer the same length', () async {
+      final caches = await _cacheInputsOf({
+        'prefill_128': {
+          'kv_cache_k_0': [1, 1, 1280, 256],
+          'kv_cache_v_0': [1, 1, 256, 1280],
+        },
+        'decode': {
+          'kv_cache_k_0': [1, 1, 1280, 256],
+          'kv_cache_v_0': [1, 1, 256, 1280],
+          'kv_cache_k_1': [1, 1, 1280, 256],
+          'kv_cache_v_1': [1, 1, 256, 1280],
+        },
+      });
+      expect(_kvCacheLength(caches), 1280);
+    });
+
+    test('no decode signature, no length', () async {
+      final caches = await _cacheInputsOf({
+        'prefill_128': {
+          'kv_cache_k_0': [1, 1, 1280, 256],
+        },
+      });
+      expect(_kvCacheLength(caches), isNull);
+    });
+  });
+
   final listing = Platform.environment['INSPECT_FILES'];
   final out = Platform.environment['INSPECT_OUT'];
   // Re-read files that already have facts (after the facts grow a field).
@@ -128,7 +210,7 @@ Future<Map<String, Object?>> _inspect(_RemoteFile file, String url) async {
         s.modelType != 'tf_lite_prefill_decode') {
       continue;
     }
-    signatures.addAll(await _cacheInputs(_Fb(file, s.begin)));
+    signatures.addAll(await _cacheInputs(_Fb(file.readAt, s.begin)));
   }
   return {
     'container_version': '${version.major}.${version.minor}.${version.patch}',
@@ -136,7 +218,14 @@ Future<Map<String, Object?>> _inspect(_RemoteFile file, String url) async {
     'npu_target': targets.isEmpty ? null : targets.single,
     'llm_metadata_max_num_tokens': maxNumTokens,
     'kv_cache_length': ?_kvCacheLength(signatures),
-    if (signatures.isNotEmpty) 'prefill_decode_signatures': signatures,
+    // The first two KV-cache inputs of each signature, as a sample.
+    if (signatures.isNotEmpty)
+      'prefill_decode_signatures': {
+        for (final MapEntry(:key, :value) in signatures.entries)
+          key: Map.fromEntries(
+            (value! as Map<String, Object?>).entries.take(2),
+          ),
+      },
     'system_metadata': info.systemMetadata,
     'sections': [
       for (final s in info.sections)
@@ -167,19 +256,27 @@ Future<Map<String, Object?>> _inspectTflite(_RemoteFile file) async {
 
 /// The cache length the `decode` signature's KV-cache inputs are built for:
 /// the largest dimension of each input's shape (`[1, kv heads, length, head
-/// dim]`, or with the last two swapped), when every input agrees on it.
+/// dim]`, or with the last two swapped), the largest over all layers. A
+/// sliding-window layer keeps a shorter (ring-buffer) cache, so the global
+/// one is the largest, as LiteRT-LM's NPU executor reads it
+/// (`DetermineMaxSequenceLengthStaticModel`, v0.20.1).
 int? _kvCacheLength(Map<String, Object?> signatures) {
   final decode = signatures['decode'];
   if (decode is! Map || decode.isEmpty) return null;
-  final lengths = {
+  return [
     for (final shape in decode.values)
       (shape as List).cast<int>().reduce((a, b) => a > b ? a : b),
-  };
-  return lengths.length == 1 ? lengths.single : null;
+  ].reduce((a, b) => a > b ? a : b);
 }
 
-/// Per signature of a TFLite model: its first KV-cache inputs and their
-/// shapes, `{signature: {input name: shape}}`.
+/// The input name prefixes of the attention KV cache (LiteRT-LM
+/// `kKvCacheKRootName`, `kKvCacheVRootName`). A hybrid model's other state
+/// inputs (`kv_cache_c_`, `kv_cache_r_`, Qwen3.5's `kv_cache_lc_`,
+/// `kv_cache_lr_`) have no position axis: their widths are not a length.
+const _kvCachePrefixes = ['kv_cache_k_', 'kv_cache_v_'];
+
+/// Per signature of a TFLite model: its KV-cache inputs and their shapes,
+/// `{signature: {input name: shape}}`.
 Future<Map<String, Object?>> _cacheInputs(_Fb fb) async {
   final root = await fb.root();
   final subgraphs = await fb.vector(root, 2); // Model.subgraphs
@@ -195,10 +292,10 @@ Future<Map<String, Object?>> _cacheInputs(_Fb fb) async {
     final inputs = await fb.vector(signature, 0); // SignatureDef.inputs
     if (tensors == null || inputs == null) continue;
     final caches = <String, Object?>{};
-    for (var j = 0; j < await fb.length(inputs) && caches.length < 2; j++) {
+    for (var j = 0; j < await fb.length(inputs); j++) {
       final input = await fb.element(inputs, j);
       final name = await fb.string(input, 0) ?? ''; // TensorMap.name
-      if (!name.toLowerCase().contains('cache')) continue;
+      if (!_kvCachePrefixes.any(name.startsWith)) continue;
       final tensor = await fb.element(tensors, await fb.scalarU32(input, 1));
       final shape = await fb.vector(tensor, 0); // Tensor.shape
       caches[name] = [
@@ -212,22 +309,20 @@ Future<Map<String, Object?>> _cacheInputs(_Fb fb) async {
   return result;
 }
 
-/// A flatbuffer read through [_RemoteFile], rooted at [base].
+/// A flatbuffer read through [_read] (a [_RemoteFile]'s `readAt`, or bytes in
+/// memory in the tests), rooted at [_base].
 final class _Fb {
-  _Fb(this._file, this._base);
+  _Fb(this._read, this._base);
 
-  final _RemoteFile _file;
+  final Future<Uint8List> Function(int position, int count) _read;
   final int _base;
 
-  Future<int> _u32(int at) async => ByteData.sublistView(
-    await _file.readAt(at, 4),
-  ).getUint32(0, Endian.little);
-  Future<int> i32(int at) async => ByteData.sublistView(
-    await _file.readAt(at, 4),
-  ).getInt32(0, Endian.little);
-  Future<int> _u16(int at) async => ByteData.sublistView(
-    await _file.readAt(at, 2),
-  ).getUint16(0, Endian.little);
+  Future<int> _u32(int at) async =>
+      ByteData.sublistView(await _read(at, 4)).getUint32(0, Endian.little);
+  Future<int> i32(int at) async =>
+      ByteData.sublistView(await _read(at, 4)).getInt32(0, Endian.little);
+  Future<int> _u16(int at) async =>
+      ByteData.sublistView(await _read(at, 2)).getUint16(0, Endian.little);
 
   Future<int> root() async => _base + await _u32(_base);
 
@@ -255,7 +350,7 @@ final class _Fb {
   Future<String?> string(int table, int index) async {
     final at = await vector(table, index);
     if (at == null) return null;
-    return utf8.decode(await _file.readAt(at + 4, await _u32(at)));
+    return utf8.decode(await _read(at + 4, await _u32(at)));
   }
 
   Future<int> scalarU32(int table, int index) async {
@@ -425,5 +520,49 @@ final class _RemoteFile implements RandomAccessFile {
   @override
   dynamic noSuchMethod(Invocation invocation) => throw UnsupportedError(
     'RemoteFile does not implement ${invocation.memberName}',
+  );
+}
+
+/// [_cacheInputs] of a TFLite model whose signatures each have their own
+/// subgraph holding one tensor per input, of the given shape:
+/// `{signature: {input name: shape}}`.
+Future<Map<String, Object?>> _cacheInputsOf(
+  Map<String, Map<String, List<int>>> signatures,
+) {
+  final keys = signatures.keys.toList();
+  final model = buildFlatBuffer(
+    FbTable({
+      0: FbU32(3), // Model.version
+      2: FbTables([
+        for (final key in keys)
+          FbTable({
+            0: FbTables([
+              for (final shape in signatures[key]!.values)
+                FbTable({0: FbInt32s(shape)}), // Tensor.shape
+            ]),
+          }),
+      ]),
+      7: FbTables([
+        for (var i = 0; i < keys.length; i++)
+          FbTable({
+            0: FbTables([
+              for (final (j, name) in signatures[keys[i]]!.keys.indexed)
+                FbTable({0: FbString(name), 1: FbU32(j)}), // TensorMap
+            ]),
+            2: FbString(keys[i]), // signature_key
+            4: FbU32(i), // subgraph_index
+          }),
+      ]),
+    }),
+  );
+  return _cacheInputs(
+    _Fb(
+      (position, count) async => Uint8List.sublistView(
+        model,
+        position,
+        position + count > model.length ? model.length : position + count,
+      ),
+      0,
+    ),
   );
 }

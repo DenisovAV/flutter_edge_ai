@@ -178,11 +178,11 @@ file, not taken from its name. File names on Hugging Face follow no single
 pattern, and once a file named `tensor_g6` held a Tensor G5 build.
 
 ```sh
-cd packages/flutter_edge_ai_litertlm
+cd packages/litertlm_dart
 INSPECT_FILES=<json list of {sha256, url, size}> \
 INSPECT_OUT=../../model_registry/derived \
 HF_TOKEN=<token, for gated repositories> \
-  flutter test test/catalog/inspect_bundle_test.dart
+  dart test test/catalog/inspect_bundle_test.dart
 ```
 
 It runs the package's own readers over HTTP range requests (a few hundred
@@ -190,7 +190,9 @@ kilobytes per file) and writes `derived/<sha256>.json` for each file:
 - the compiler's NPU stamp;
 - for a `.litertlm`, also its sections (a `tf_lite_artisan_text_decoder` is
   a GPU_ARTISAN build), `LlmMetadata.max_num_tokens` and the
-  KV-cache length of its decode graph.
+  KV-cache length of its decode graph: the longest `kv_cache_k_`/`kv_cache_v_`
+  input, so neither a sliding-window layer nor a hybrid model's convolution or
+  recurrent state is read as the length.
 
 ## Evidence
 

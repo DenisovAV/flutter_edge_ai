@@ -1,9 +1,10 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../secret_store.dart';
 import '../skill.dart';
 import '../skill_registry.dart';
 import 'add_skill_disclaimer.dart';
+import 'agent_ui_scope.dart';
 import 'secret_editor_dialog.dart';
 import 'show_ui_error.dart';
 
@@ -87,8 +88,8 @@ class SkillManagerView extends StatefulWidget {
     );
     final wide = MediaQuery.of(context).size.width >= 600;
     if (wide) {
-      return showDialog<void>(
-        context: context,
+      return pushAgentDialog<void>(
+        context,
         builder: (_) => Dialog(
           alignment: Alignment.centerRight,
           insetPadding: const EdgeInsets.all(16),
@@ -100,8 +101,8 @@ class SkillManagerView extends StatefulWidget {
         ),
       );
     }
-    return showModalBottomSheet<void>(
-      context: context,
+    return pushAgentSheet<void>(
+      context,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (_) => FractionallySizedBox(
@@ -160,11 +161,12 @@ class _SkillManagerViewState extends State<SkillManagerView> {
 
   Future<String?> _promptForUrl() {
     final controller = TextEditingController();
-    return showDialog<String>(
-      context: context,
+    return pushAgentDialog<String>(
+      context,
       builder: (context) => AlertDialog(
         title: const Text('Add skill from URL'),
         content: TextField(
+          contextMenuBuilder: agentContextMenu,
           controller: controller,
           autofocus: true,
           keyboardType: TextInputType.url,
@@ -189,8 +191,8 @@ class _SkillManagerViewState extends State<SkillManagerView> {
   }
 
   Future<void> _pickFeatured() async {
-    final picked = await showModalBottomSheet<FeaturedSkill>(
-      context: context,
+    final picked = await pushAgentSheet<FeaturedSkill>(
+      context,
       showDragHandle: true,
       builder: (context) => ListView(
         shrinkWrap: true,
@@ -209,10 +211,13 @@ class _SkillManagerViewState extends State<SkillManagerView> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      AgentUiScope(child: Builder(builder: _build));
+
+  Widget _build(BuildContext context) {
     final skills = widget.registry.all;
-    // Its own Material, so the tiles and switches have one in an app whose
-    // Scaffold is package:material_ui's, a type they do not recognise.
+    // Its own Material, so the tiles and switches have one wherever the view
+    // is mounted.
     return Material(
       type: MaterialType.transparency,
       child: Column(

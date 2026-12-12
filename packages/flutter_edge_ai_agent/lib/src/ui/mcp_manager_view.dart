@@ -1,8 +1,9 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../mcp/mcp_client.dart';
 import '../mcp/mcp_server_config.dart';
 import 'add_skill_disclaimer.dart';
+import 'agent_ui_scope.dart';
 import 'show_ui_error.dart';
 
 /// Manage the configured MCP servers and their tools.
@@ -47,8 +48,8 @@ class McpManagerView extends StatefulWidget {
     );
     final wide = MediaQuery.of(context).size.width >= 600;
     if (wide) {
-      return showDialog<void>(
-        context: context,
+      return pushAgentDialog<void>(
+        context,
         builder: (_) => Dialog(
           alignment: Alignment.centerRight,
           insetPadding: const EdgeInsets.all(16),
@@ -60,8 +61,8 @@ class McpManagerView extends StatefulWidget {
         ),
       );
     }
-    return showModalBottomSheet<void>(
-      context: context,
+    return pushAgentSheet<void>(
+      context,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (_) => FractionallySizedBox(
@@ -132,8 +133,8 @@ class _McpManagerViewState extends State<McpManagerView> {
     final urlController = TextEditingController();
     final headerNameController = TextEditingController();
     final headerValueController = TextEditingController();
-    return showDialog<McpServerConfig>(
-      context: context,
+    return pushAgentDialog<McpServerConfig>(
+      context,
       builder: (context) => AlertDialog(
         title: const Text('Add MCP server'),
         content: SingleChildScrollView(
@@ -141,6 +142,7 @@ class _McpManagerViewState extends State<McpManagerView> {
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(
+                contextMenuBuilder: agentContextMenu,
                 controller: urlController,
                 autofocus: true,
                 keyboardType: TextInputType.url,
@@ -152,6 +154,7 @@ class _McpManagerViewState extends State<McpManagerView> {
               ),
               const SizedBox(height: 12),
               TextField(
+                contextMenuBuilder: agentContextMenu,
                 controller: headerNameController,
                 decoration: const InputDecoration(
                   labelText: 'Auth header name (optional)',
@@ -161,6 +164,7 @@ class _McpManagerViewState extends State<McpManagerView> {
               ),
               const SizedBox(height: 12),
               TextField(
+                contextMenuBuilder: agentContextMenu,
                 controller: headerValueController,
                 obscureText: true,
                 decoration: const InputDecoration(
@@ -202,7 +206,10 @@ class _McpManagerViewState extends State<McpManagerView> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      AgentUiScope(child: Builder(builder: _build));
+
+  Widget _build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

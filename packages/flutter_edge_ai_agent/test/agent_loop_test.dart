@@ -688,45 +688,42 @@ void main() {
     // a synthetic skill named after the tool ("runSkill" → 404). Instead, feed
     // back a clear error naming skillName so the model self-corrects — the same
     // error-feedback strategy as the direct-skill-call guard.
-    test(
-      'run_js with no skillName feeds back a skillName hint and does not execute',
-      () async {
-        final registry = SkillRegistry()..add(_jsSkill(), selected: true);
-        final executor = _FakeExecutor(
-          SkillType.js,
-          result: const TextResult('hash=abc123'),
-        );
-        final chat = _FakeAgentChat([
-          _loadSkill('calculate-hash'),
-          // run_js with NO skillName / toolName arg — just the data.
-          const FunctionCallResponse(
-            name: 'run_js',
-            args: {'scriptName': 'index.html', 'data': '{"text":"hi"}'},
-          ),
-          const TextResponse('sorry, I need the skill name'),
-        ]);
+    test('run_js with no skillName feeds back a skillName hint and does not execute', () async {
+      final registry = SkillRegistry()..add(_jsSkill(), selected: true);
+      final executor = _FakeExecutor(
+        SkillType.js,
+        result: const TextResult('hash=abc123'),
+      );
+      final chat = _FakeAgentChat([
+        _loadSkill('calculate-hash'),
+        // run_js with NO skillName / toolName arg — just the data.
+        const FunctionCallResponse(
+          name: 'run_js',
+          args: {'scriptName': 'index.html', 'data': '{"text":"hi"}'},
+        ),
+        const TextResponse('sorry, I need the skill name'),
+      ]);
 
-        final loop = AgentLoop(registry: registry, executors: [executor]);
-        final events = await loop.run(chat, 'hash of hi').toList();
+      final loop = AgentLoop(registry: registry, executors: [executor]);
+      final events = await loop.run(chat, 'hash of hi').toList();
 
-        // The executor must NOT run — we didn't guess a skill.
-        expect(executor.calls, isEmpty);
-        // A real error event hinting skillName.
-        final error = events.whereType<AgentErrorEvent>().single;
-        expect(error.message, contains('skillName'));
-        // Two tool responses fed back: loadSkill (instructions) + the run call
-        // (error). Core feeds the response paired with the model's ORIGINAL call
-        // name (`run_js`) — the alias is normalized only internally, for executor
-        // selection, not in the fed-back tool-response.
-        final fed = chat.toolResponses.last;
-        expect(fed.toolName, 'run_js');
-        expect(fed.text, contains('failed'));
-        expect(fed.text, contains('skillName'));
-        // Must NOT have tried a synthetic `runSkill` asset path.
-        expect(fed.text, isNot(contains('runSkill')));
-        expect(events.last, isA<DoneEvent>());
-      },
-    );
+      // The executor must NOT run — we didn't guess a skill.
+      expect(executor.calls, isEmpty);
+      // A real error event hinting skillName.
+      final error = events.whereType<AgentErrorEvent>().single;
+      expect(error.message, contains('skillName'));
+      // Two tool responses fed back: loadSkill (instructions) + the run call
+      // (error). Core feeds the response paired with the model's ORIGINAL call
+      // name (`run_js`) — the alias is normalized only internally, for executor
+      // selection, not in the fed-back tool-response.
+      final fed = chat.toolResponses.last;
+      expect(fed.toolName, 'run_js');
+      expect(fed.text, contains('failed'));
+      expect(fed.text, contains('skillName'));
+      // Must NOT have tried a synthetic `runSkill` asset path.
+      expect(fed.text, isNot(contains('runSkill')));
+      expect(events.last, isA<DoneEvent>());
+    });
   });
 
   group('AgentLoop — secrets', () {
@@ -1486,34 +1483,31 @@ void main() {
   });
 
   group('AgentLoop — streaming (VoiceSession parity)', () {
-    test(
-      'a multi-token final answer streams as ordered TextChunkEvents',
-      () async {
-        // One turn, three tokens — the real generateChatResponseAsync yields the
-        // model's answer token-by-token; the loop must surface each immediately.
-        final chat = _FakeAgentChat.turns([
-          [
-            const TextResponse('Hel'),
-            const TextResponse('lo '),
-            const TextResponse('world'),
-          ],
-        ]);
-        final loop = AgentLoop(registry: SkillRegistry(), executors: const []);
+    test('a multi-token final answer streams as ordered TextChunkEvents', () async {
+      // One turn, three tokens — the real generateChatResponseAsync yields the
+      // model's answer token-by-token; the loop must surface each immediately.
+      final chat = _FakeAgentChat.turns([
+        [
+          const TextResponse('Hel'),
+          const TextResponse('lo '),
+          const TextResponse('world'),
+        ],
+      ]);
+      final loop = AgentLoop(registry: SkillRegistry(), executors: const []);
 
-        final events = await loop.run(chat, 'hi').toList();
+      final events = await loop.run(chat, 'hi').toList();
 
-        final chunks = events
-            .whereType<TextChunkEvent>()
-            .map((e) => e.text)
-            .toList();
-        expect(chunks, ['Hel', 'lo ', 'world'], reason: 'streamed in order');
-        // DoneEvent carries the full accumulated answer.
-        expect(events.last, isA<DoneEvent>());
-        expect((events.last as DoneEvent).text, 'Hello world');
-        expect(chunks.join(), (events.last as DoneEvent).text);
-        expect(chat.generateCallCount, 1);
-      },
-    );
+      final chunks = events
+          .whereType<TextChunkEvent>()
+          .map((e) => e.text)
+          .toList();
+      expect(chunks, ['Hel', 'lo ', 'world'], reason: 'streamed in order');
+      // DoneEvent carries the full accumulated answer.
+      expect(events.last, isA<DoneEvent>());
+      expect((events.last as DoneEvent).text, 'Hello world');
+      expect(chunks.join(), (events.last as DoneEvent).text);
+      expect(chat.generateCallCount, 1);
+    });
 
     test('empty tokens are not surfaced as TextChunkEvents', () async {
       final chat = _FakeAgentChat.turns([
@@ -1573,27 +1567,24 @@ void main() {
       expect(chat.generateCallCount, 2);
     });
 
-    test(
-      'ThinkingResponse content folds into the answer text (defensive)',
-      () async {
-        // The agent creates its chat with thinking off, so this never fires in
-        // production — but if a thinking token ever reaches the loop it must not
-        // be dropped silently; it folds into the streamed answer (parity with the
-        // pre-streaming switch's `ThinkingResponse(:content) => content`).
-        final chat = _FakeAgentChat.turns([
-          [const ThinkingResponse('hmm '), const TextResponse('answer')],
-        ]);
-        final loop = AgentLoop(registry: SkillRegistry(), executors: const []);
+    test('ThinkingResponse content folds into the answer text (defensive)', () async {
+      // The agent creates its chat with thinking off, so this never fires in
+      // production — but if a thinking token ever reaches the loop it must not
+      // be dropped silently; it folds into the streamed answer (parity with the
+      // pre-streaming switch's `ThinkingResponse(:content) => content`).
+      final chat = _FakeAgentChat.turns([
+        [const ThinkingResponse('hmm '), const TextResponse('answer')],
+      ]);
+      final loop = AgentLoop(registry: SkillRegistry(), executors: const []);
 
-        final events = await loop.run(chat, 'q').toList();
+      final events = await loop.run(chat, 'q').toList();
 
-        expect(events.whereType<TextChunkEvent>().map((e) => e.text).toList(), [
-          'hmm ',
-          'answer',
-        ]);
-        expect((events.last as DoneEvent).text, 'hmm answer');
-      },
-    );
+      expect(events.whereType<TextChunkEvent>().map((e) => e.text).toList(), [
+        'hmm ',
+        'answer',
+      ]);
+      expect((events.last as DoneEvent).text, 'hmm answer');
+    });
 
     test('cancel after the stream ends (before dispatch) answers the pending '
         'call cancelled and never runs it', () async {
@@ -1814,42 +1805,39 @@ void main() {
       expect(events.last, isA<DoneEvent>());
     });
 
-    test(
-      'cancelling the subscription stops the runaway loop (no orphaned turns)',
-      () async {
-        final registry = SkillRegistry()..add(_jsSkill(), selected: true);
-        final executor = _FakeExecutor(SkillType.js);
-        // The model would call the tool forever if never stopped.
-        final chat = _FakeAgentChat(
-          List.generate(50, (_) => _runSkill('calculate-hash')),
-        );
-        final loop = AgentLoop(
-          registry: registry,
-          executors: [executor],
-          maxIterations: 50,
-        );
+    test('cancelling the subscription stops the runaway loop (no orphaned turns)', () async {
+      final registry = SkillRegistry()..add(_jsSkill(), selected: true);
+      final executor = _FakeExecutor(SkillType.js);
+      // The model would call the tool forever if never stopped.
+      final chat = _FakeAgentChat(
+        List.generate(50, (_) => _runSkill('calculate-hash')),
+      );
+      final loop = AgentLoop(
+        registry: registry,
+        executors: [executor],
+        maxIterations: 50,
+      );
 
-        late final StreamSubscription<AgentEvent> sub;
-        final firstEvent = Completer<void>();
-        sub = loop.run(chat, 'go').listen((_) {
-          if (!firstEvent.isCompleted) firstEvent.complete();
-        });
-        await firstEvent.future;
-        await sub.cancel();
-        // Give a detached driver ample time to keep running, if it were going to.
-        await Future<void>.delayed(const Duration(milliseconds: 50));
+      late final StreamSubscription<AgentEvent> sub;
+      final firstEvent = Completer<void>();
+      sub = loop.run(chat, 'go').listen((_) {
+        if (!firstEvent.isCompleted) firstEvent.complete();
+      });
+      await firstEvent.future;
+      await sub.cancel();
+      // Give a detached driver ample time to keep running, if it were going to.
+      await Future<void>.delayed(const Duration(milliseconds: 50));
 
-        // Subscription-cancel is folded into the signal core polls between
-        // turns, so the loop stops far short of the 50-turn cap instead of
-        // running every remaining generation + tool side-effect to a dead
-        // controller.
-        expect(
-          chat.generateCallCount,
-          lessThan(50),
-          reason: 'subscription-cancel must stop the loop',
-        );
-      },
-    );
+      // Subscription-cancel is folded into the signal core polls between
+      // turns, so the loop stops far short of the 50-turn cap instead of
+      // running every remaining generation + tool side-effect to a dead
+      // controller.
+      expect(
+        chat.generateCallCount,
+        lessThan(50),
+        reason: 'subscription-cancel must stop the loop',
+      );
+    });
   });
 
   group('AgentLoop — maxIterations boundary', () {

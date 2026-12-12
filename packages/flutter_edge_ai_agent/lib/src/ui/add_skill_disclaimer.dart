@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'agent_ui_scope.dart';
 
 /// The kind of third-party content the user is about to add, so the disclaimer
 /// can tailor its wording (a skill ships executable JS / native intents; an MCP
@@ -37,8 +39,8 @@ class AddSkillDisclaimerDialog extends StatelessWidget {
     BuildContext context, {
     DisclaimerKind kind = DisclaimerKind.skill,
   }) async {
-    final agreed = await showDialog<bool>(
-      context: context,
+    final agreed = await pushAgentDialog<bool>(
+      context,
       builder: (context) => AddSkillDisclaimerDialog(
         kind: kind,
         onConfirm: () => Navigator.of(context).pop(true),
@@ -50,27 +52,29 @@ class AddSkillDisclaimerDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isMcp = kind == DisclaimerKind.mcp;
-    return AlertDialog(
-      icon: const Icon(Icons.warning_amber_rounded, color: Colors.orange),
-      title: Text(isMcp ? 'Add MCP server' : 'Add skill'),
-      content: Text(
-        isMcp
-            ? 'MCP servers are third-party services. Tools you enable can run '
-                  'with the arguments the model sends them, and your input is '
-                  'transmitted to the server you configure. Only add servers you '
-                  'trust. You will still be asked to confirm each tool call.'
-            : 'Skills are third-party code. A skill may run JavaScript (in a '
-                  'sandboxed webview) or open native composers (email, SMS, '
-                  'calendar, notifications). Only add skills from sources you '
-                  'trust. You confirm any outgoing action before it is sent.',
-      ),
-      actions: [
-        OutlinedButton(
-          onPressed: () => Navigator.of(context).pop(false),
-          child: const Text('Cancel'),
+    return AgentUiScope(
+      child: AlertDialog(
+        icon: const Icon(Icons.warning_amber_rounded, color: Colors.orange),
+        title: Text(isMcp ? 'Add MCP server' : 'Add skill'),
+        content: Text(
+          isMcp
+              ? 'MCP servers are third-party services. Tools you enable can run '
+                    'with the arguments the model sends them, and your input is '
+                    'transmitted to the server you configure. Only add servers you '
+                    'trust. You will still be asked to confirm each tool call.'
+              : 'Skills are third-party code. A skill may run JavaScript (in a '
+                    'sandboxed webview) or open native composers (email, SMS, '
+                    'calendar, notifications). Only add skills from sources you '
+                    'trust. You confirm any outgoing action before it is sent.',
         ),
-        FilledButton(onPressed: onConfirm, child: const Text('I understand')),
-      ],
+        actions: [
+          OutlinedButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(onPressed: onConfirm, child: const Text('I understand')),
+        ],
+      ),
     );
   }
 }

@@ -1,9 +1,10 @@
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kIsWeb;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart' as launcher;
 
 import '../skill_result.dart';
+import 'agent_ui_scope.dart';
 // Conditional-export seam for the embedded webview widget: the native arm
 // (flutter_inappwebview `InAppWebView`) is reached on every native target, the
 // `package:web` `<iframe>` arm on web. `flutter_inappwebview` is imported ONLY
@@ -38,9 +39,15 @@ class SkillResultView extends StatelessWidget {
   final double webviewAspectRatio;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      AgentUiScope(child: Builder(builder: _build));
+
+  Widget _build(BuildContext context) {
     return switch (result) {
-      TextResult(:final text) => SelectableText(text),
+      TextResult(:final text) => SelectableText(
+        text,
+        contextMenuBuilder: agentContextMenu,
+      ),
       ImageResult(:final bytes) => ClipRRect(
         borderRadius: BorderRadius.circular(8),
         child: Image.memory(

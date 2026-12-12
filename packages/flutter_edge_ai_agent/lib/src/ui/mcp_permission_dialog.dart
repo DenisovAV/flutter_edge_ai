@@ -1,6 +1,8 @@
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'agent_ui_scope.dart';
 
 /// The user's decision for a single MCP tool-call permission prompt. Mirrors
 /// Gallery's `PermissionResult`.
@@ -48,8 +50,8 @@ class McpToolCallPermissionDialog extends StatelessWidget {
     required String argumentJson,
     String? serverName,
   }) async {
-    final result = await showDialog<McpPermissionResult>(
-      context: context,
+    final result = await pushAgentDialog<McpPermissionResult>(
+      context,
       builder: (_) => McpToolCallPermissionDialog(
         toolName: toolName,
         argumentJson: argumentJson,
@@ -70,7 +72,10 @@ class McpToolCallPermissionDialog extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      AgentUiScope(child: Builder(builder: _build));
+
+  Widget _build(BuildContext context) {
     final theme = Theme.of(context);
     return AlertDialog(
       icon: const Icon(Icons.shield_outlined),

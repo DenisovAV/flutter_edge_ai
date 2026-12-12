@@ -1,6 +1,6 @@
 name: flutter_edge_ai_agent
 description: "On-device agentic skills (SKILL.md + tool-calling loop) for flutter_edge_ai. Opt-in package adding text/JS/native-intent/MCP skill executors."
-version: 0.4.5
+version: 0.5.0
 homepage: https://flutteredge.ai
 repository: https://github.com/DenisovAV/flutter_edge_ai/tree/main/packages/flutter_edge_ai_agent
 topics: [agent, skills, llm, tool-calling, on-device]
@@ -24,8 +24,8 @@ platforms:
 resolution: workspace
 
 environment:
-  sdk: '>=3.12.0 <4.0.0'
-  flutter: '>=3.44.0'
+  sdk: '>=3.13.0 <4.0.0'
+  flutter: '>=3.47.0'
 
 dependencies:
   flutter:
@@ -57,13 +57,17 @@ dependencies:
   # zonedSchedule needs a tz.TZDateTime; timezone is a flutter_local_notifications
   # transitive dep but we import it directly, so declare it.
   timezone: ^0.11.0
+  # The UI widgets are built on package:material_ui (0.5.0). 1.11.0 is the
+  # version the workspace resolves and tests; 1.4.0 and later need Flutter 3.47.
+  material_ui: ^1.11.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
-  # Hosts the UI in a package:material_ui app (material_ui_host_test.dart).
-  material_ui: ^1.1.0
+  # The German host in ui_smoke_test.dart (flutter/material.dart's localizations).
+  flutter_localizations:
+    sdk: flutter
   # Tests stand in for the OS launcher to read the mail and SMS URIs.
   plugin_platform_interface: ^2.1.8
   url_launcher_platform_interface: ^2.3.2

@@ -344,37 +344,40 @@ void main() {
       expect(result.text, 'city is required');
     });
 
-    test('SSE with a pre-response event uses the LAST event, not all', () async {
-      // Regression: a progress/notification SSE frame before the JSON-RPC
-      // response must not be concatenated with it (which made jsonDecode throw).
-      final responseJson = jsonEncode({
-        'jsonrpc': '2.0',
-        'id': 1,
-        'result': {
-          'content': [
-            {'type': 'text', 'text': 'Sunny in Seattle'},
-          ],
-        },
-      });
-      final progressJson = jsonEncode({
-        'jsonrpc': '2.0',
-        'method': 'notifications/progress',
-        'params': {'progress': 1},
-      });
-      final sseClient = MockClient((request) async {
-        return http.Response(
-          'event: message\ndata: $progressJson\n\n'
-          'event: message\ndata: $responseJson\n\n',
-          200,
-          headers: {'content-type': 'text/event-stream'},
-        );
-      });
-      final client = McpClient(config: config, httpClient: sseClient);
+    test(
+      'SSE with a pre-response event uses the LAST event, not all',
+      () async {
+        // Regression: a progress/notification SSE frame before the JSON-RPC
+        // response must not be concatenated with it (which made jsonDecode throw).
+        final responseJson = jsonEncode({
+          'jsonrpc': '2.0',
+          'id': 1,
+          'result': {
+            'content': [
+              {'type': 'text', 'text': 'Sunny in Seattle'},
+            ],
+          },
+        });
+        final progressJson = jsonEncode({
+          'jsonrpc': '2.0',
+          'method': 'notifications/progress',
+          'params': {'progress': 1},
+        });
+        final sseClient = MockClient((request) async {
+          return http.Response(
+            'event: message\ndata: $progressJson\n\n'
+            'event: message\ndata: $responseJson\n\n',
+            200,
+            headers: {'content-type': 'text/event-stream'},
+          );
+        });
+        final client = McpClient(config: config, httpClient: sseClient);
 
-      final result = await client.callTool('get_weather', const {});
-      expect(result.isError, isFalse);
-      expect(result.text, 'Sunny in Seattle');
-    });
+        final result = await client.callTool('get_weather', const {});
+        expect(result.isError, isFalse);
+        expect(result.text, 'Sunny in Seattle');
+      },
+    );
 
     test('non-text-only content is surfaced as an error, not empty success', () {
       // Regression M3: a tool that returns only image/resource content must not

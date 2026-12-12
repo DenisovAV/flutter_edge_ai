@@ -48,7 +48,7 @@ used below).
 ```
 dependencies:
   flutter_edge_ai: ^2.9.0
-  flutter_edge_ai_agent: ^0.4.5
+  flutter_edge_ai_agent: ^0.5.0
   flutter_edge_ai_litertlm: ^1.24.0   # an inference engine (LiteRtLmEngine)
 ```
 
@@ -134,10 +134,14 @@ final session = await AgentSession.fromModel(
 a deployment that does not serve `assets/packages/flutter_edge_ai_agent/` causes it.
 
 The package also ships an adaptive UI: `AgentChatView`, `SkillManagerView`,
-`McpManagerView`, `SecretEditorDialog`, and `SkillTesterView`. From `flutter_edge_ai_agent`
-0.4.3, in an app built on `package:material_ui`, put `MaterialUiCompatibilityBridge` in
-`MaterialApp.builder`, above the Navigator:
-`builder: (context, child) => MaterialUiCompatibilityBridge(child: child!)`.
+`McpManagerView`, `SecretEditorDialog`, and `SkillTesterView`. From
+`flutter_edge_ai_agent` 0.5.0 it is built on `package:material_ui` (Flutter 3.47+)
+and needs no `MaterialUiCompatibilityBridge`. In an app built on
+`package:flutter/material.dart` the widgets work too, but take material_ui's
+default theme (light or dark by the platform brightness) and English Material
+strings rather than the app's; wrap them in material_ui's `Theme` to style them.
+A failed add in the manager views is a snack bar in a material_ui app and a
+dialog in a `package:flutter/material.dart` app.
 
 ## Asking about a photo
 

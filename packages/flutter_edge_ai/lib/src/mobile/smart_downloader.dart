@@ -1094,6 +1094,12 @@ class SmartDownloader {
     // this method with a fresh `resumeAttempt: 0` scope — it must NOT reuse
     // this local.
     var localResumeAttempt = resumeAttempt;
+    // The #355 cap is for resumes that make no progress: a resume that moved
+    // the download past where it failed gives the budget back, or a long
+    // download on a flaky link would start over from byte 0 after its fourth
+    // drop. Progress fractions, from background_downloader.
+    var lastProgress = 0.0;
+    var progressAtFailure = 0.0;
     // Check cancellation before starting
     try {
       cancelToken?.throwIfCancelled();
@@ -1309,11 +1315,17 @@ class SmartDownloader {
         // would fail a download that had actually finished. The
         // fresh-enqueue path already listens first; this brings the reattach
         // path in line.
+        //
+        // Only a task with STORED resume data is resumed: one the native side
+        // keeps paused. A task WorkManager holds — running, or enqueued again
+        // after the 9-minute limit with its resume data in the job — is just
+        // attached to. Not `taskCanResume`: background_downloader 9.8 answers
+        // true for a running task (and for a deferred one once it runs),
+        // while `resume()` of either is refused, which would start a running
+        // download over.
         if (existingTask is DownloadTask &&
-            await downloader
-                .taskCanResume(existingTask)
-                .timeout(resumeWatchdogTimeout, onTimeout: () => false)) {
-          edgeAiLog('🔵 Existing task $taskId is resumable — resuming');
+            await _hasStoredResumeData(downloader, taskId)) {
+          edgeAiLog('🔵 Existing task $taskId is paused — resuming');
           if (!await downloader.resume(existingTask)) {
             startOver = 'background_downloader did not resume it';
             _cancelResumeWatchdog(taskId);
@@ -1407,6 +1419,10 @@ class SmartDownloader {
             // Disarm only for REAL progress — see the reattach listener.
             if (percents == null) return;
             _cancelResumeWatchdog(update.task.taskId);
+            lastProgress = update.progress;
+            if (localResumeAttempt > 0 && lastProgress > progressAtFailure) {
+              localResumeAttempt = 0;
+            }
             edgeAiLog('📊 Progress: $percents%');
             if (!progress.isClosed) {
               progress.add(percents);
@@ -1467,6 +1483,7 @@ class SmartDownloader {
                 // failure never consumes budget it didn't use.
                 final attemptForThisRound = localResumeAttempt;
                 localResumeAttempt++;
+                progressAtFailure = lastProgress;
 
                 final resumePending = await _handleFailedDownload(
                   task: task,
@@ -1958,6 +1975,10 @@ class SmartDownloader {
             );
           }
           final purge = !held && (_downloadListeners[taskId] ?? 0) == 0;
+          // Before the error: a caller that installs again from its error
+          // handler enqueues a task under the same id, which the purge must
+          // not cancel.
+          if (purge) await _purgeTask(downloader, taskId);
           final seconds = resumeWatchdogTimeout.inSeconds;
           warnInRelease(
             purge
@@ -1985,7 +2006,6 @@ class SmartDownloader {
             await progress.close();
           }
           onSettle?.call();
-          if (purge) await _purgeTask(downloader, taskId);
         }());
       },
     );
@@ -2015,9 +2035,31 @@ class SmartDownloader {
     }
   }
 
+  /// Whether background_downloader stores resume data for [taskId]: a task
+  /// it keeps paused. False when asking fails, so the caller attaches.
+  static Future<bool> _hasStoredResumeData(
+    FileDownloader downloader,
+    String taskId,
+  ) async {
+    try {
+      // ignore: invalid_use_of_visible_for_testing_member
+      return await downloader.downloaderForTesting.getResumeData(taskId) !=
+          null;
+    } catch (error) {
+      warnInRelease(
+        'reading the resume data of download $taskId failed '
+        '(${describeError(error)}); attaching to it as it is.',
+      );
+      return false;
+    }
+  }
+
   /// Deletes [taskId]'s partial file and resume data, which a fresh start of
   /// the same download would otherwise leave behind: background_downloader
-  /// writes a new temp file and never reads this one again.
+  /// writes a new temp file and never reads this one again. Only STORED
+  /// resume data names the file: a task WorkManager still has enqueued
+  /// carries it in the job, and cancelling that task leaves the file until
+  /// the next start's sweep.
   static Future<void> _discardPartial(
     FileDownloader downloader,
     String taskId,

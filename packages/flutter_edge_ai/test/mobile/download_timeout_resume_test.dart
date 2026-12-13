@@ -66,12 +66,19 @@ final class _FakeNative {
   /// background_downloader refuses every `resume`.
   var refuseResume = false;
 
+  /// `taskCanResume` calls waiting for their task to run.
+  final _canResumeWaiters = <String, List<Completer<bool>>>{};
+
   void dispose() => TestDefaultBinaryMessengerBinding
       .instance
       .defaultBinaryMessenger
       .setMockMethodCallHandler(_nativeChannel, null);
 
+  /// Every method core called, in order.
+  final calls = <String>[];
+
   Future<Object?> _handle(MethodCall call) async {
+    calls.add(call.method);
     switch (call.method) {
       case 'enqueue':
         final json = (call.arguments as List<Object?>).first! as String;
@@ -85,13 +92,19 @@ final class _FakeNative {
       case 'taskCanResume':
         final id = Task.createFromJsonString(call.arguments as String).taskId;
         if (resumeData.contains(id)) return true;
-        // BDPlugin.awaitTaskCanResume: a task the native side holds but no
-        // worker runs is answered only once it runs.
-        if (held.containsKey(id) && !running.contains(id)) {
-          return Completer<bool>().future;
+        // BDPlugin.awaitTaskCanResume: true at once for a running task (the
+        // server accepted ranges); for one the native side holds but no
+        // worker runs, true once it runs.
+        if (running.contains(id)) return true;
+        if (held.containsKey(id)) {
+          final waiter = Completer<bool>();
+          _canResumeWaiters.putIfAbsent(id, () => []).add(waiter);
+          return waiter.future;
         }
         return false;
       case 'resume':
+        // methodResume needs STORED resume data: refused for a task
+        // WorkManager holds (doEnqueue deleted it).
         final json = (call.arguments as List<Object?>).first! as String;
         final task = Task.createFromJsonString(json) as DownloadTask;
         if (refuseResume || !resumeData.remove(task.taskId)) return false;
@@ -134,6 +147,9 @@ final class _FakeNative {
 
   void run(DownloadTask task, double progress) {
     running.add(task.taskId);
+    for (final waiter in _canResumeWaiters.remove(task.taskId) ?? []) {
+      waiter.complete(true);
+    }
     _status(task, TaskStatus.running);
     _progress(task, progress);
   }
@@ -262,6 +278,23 @@ void main() {
     expect(native.enqueued, hasLength(count));
   }
 
+  /// A download of [target] that attaches to the task the native side
+  /// holds, once it listens: the attach path asks for stored resume data
+  /// right after its listener is attached.
+  Future<_Download> attaching(String target) async {
+    final asked = native.calls.where((m) => m == 'getResumeData').length;
+    final download = _Download(target, url: _selfHostedUrl);
+    addTearDown(download.cancel);
+    for (var i = 0; i < 200; i++) {
+      if (native.calls.where((m) => m == 'getResumeData').length > asked) {
+        break;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    await pumpEventQueue();
+    return download;
+  }
+
   /// Lets core run, its 2-second retry backoff included.
   Future<void> settle() async {
     await pumpEventQueue();
@@ -342,11 +375,7 @@ void main() {
     expect(native.held, contains(task.taskId));
 
     // The install is tried again: it attaches to the same task.
-    final second = _Download(target, url: _selfHostedUrl);
-    addTearDown(second.cancel);
-    for (var i = 0; i < 20; i++) {
-      await pumpEventQueue();
-    }
+    final second = await attaching(target);
     native.run(task, 0.71);
     native.complete(task);
     await pumpEventQueue();
@@ -473,11 +502,7 @@ void main() {
     native.timeOut(task);
     await Future<void>.delayed(const Duration(milliseconds: 500));
 
-    final second = _Download(target, url: _selfHostedUrl);
-    addTearDown(second.cancel);
-    for (var i = 0; i < 20; i++) {
-      await pumpEventQueue();
-    }
+    final second = await attaching(target);
     native.fail(task, 'Cannot resume: ETag is not identical, or is weak');
     await settle();
     await untilEnqueued(count: 2);
@@ -504,6 +529,110 @@ void main() {
     expect(partial.existsSync(), isFalse);
     native.complete(native.enqueued.last);
     await pumpEventQueue();
+    expect(download.done, isTrue);
+  });
+
+  test('an install while the task runs attaches to it and does not start it '
+      'over', () async {
+    final target = '$support/hf_running.litertlm';
+    final first = _Download(target, url: _selfHostedUrl);
+    addTearDown(first.cancel);
+    await untilEnqueued();
+    final task = native.enqueued.single;
+    native.run(task, 0.30);
+    await pumpEventQueue();
+
+    final second = await attaching(target);
+    native.run(task, 0.31);
+    native.complete(task);
+    await pumpEventQueue();
+
+    expect(native.cancelled, isEmpty);
+    expect(native.resumed, isEmpty);
+    expect(native.enqueued, hasLength(1));
+    expect(second.error, isNull);
+    expect(second.done, isTrue);
+  });
+
+  test('an install attached to a deferred task goes on when the task runs, '
+      'without starting it over', () async {
+    final previous = resumeWatchdogTimeout;
+    resumeWatchdogTimeout = const Duration(milliseconds: 200);
+    addTearDown(() => resumeWatchdogTimeout = previous);
+    final target = '$support/hf_deferred_runs.litertlm';
+    final first = _Download(target, url: _selfHostedUrl);
+    addTearDown(first.cancel);
+    await untilEnqueued();
+    final task = native.enqueued.single;
+    native.run(task, 0.60);
+    native.timeOut(task);
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(first.error, isA<DownloadException>());
+
+    resumeWatchdogTimeout = const Duration(seconds: 30);
+    final second = await attaching(target);
+    native.run(task, 0.61);
+    for (var i = 0; i < 20; i++) {
+      await pumpEventQueue();
+    }
+    native.complete(task);
+    await pumpEventQueue();
+
+    expect(native.cancelled, isEmpty);
+    expect(native.enqueued, hasLength(1));
+    expect(second.error, isNull);
+    expect(second.done, isTrue);
+  });
+
+  test('a dropped task is purged before the error reaches the caller, so '
+      'an install retried from the error handler is not cancelled', () async {
+    final previous = resumeWatchdogTimeout;
+    resumeWatchdogTimeout = const Duration(milliseconds: 200);
+    addTearDown(() => resumeWatchdogTimeout = previous);
+    List<String>? cancelledAtError;
+    final subscription =
+        SmartDownloader.downloadWithProgress(
+          url: _hfUrl,
+          targetPath: '$support/hf_retry_from_error.litertlm',
+        ).listen(
+          (_) {},
+          onError: (Object _) {
+            cancelledAtError = List.of(native.cancelled);
+          },
+        );
+    addTearDown(subscription.cancel);
+    await untilEnqueued();
+    final task = native.enqueued.single;
+    native.run(task, 0.50);
+    native.timeOut(task);
+    native.held.remove(task.taskId);
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    await pumpEventQueue();
+
+    expect(cancelledAtError, [task.taskId]);
+  });
+
+  test('a resume that made progress gives its attempt back: a fourth lost '
+      'connection still resumes', () async {
+    final download = _Download('$support/hf_flaky.litertlm');
+    addTearDown(download.cancel);
+    await untilEnqueued();
+    final task = native.enqueued.single;
+    var at = 0.10;
+    native.run(task, at);
+    for (var drop = 0; drop < 4; drop++) {
+      native.connectionLost(task);
+      await settle();
+      at += 0.10;
+      native.run(task, at);
+      await pumpEventQueue();
+    }
+    native.complete(task);
+    await pumpEventQueue();
+
+    expect(native.resumed, hasLength(4));
+    expect(native.enqueued, hasLength(1));
+    expect(download.error, isNull);
     expect(download.done, isTrue);
   });
 }

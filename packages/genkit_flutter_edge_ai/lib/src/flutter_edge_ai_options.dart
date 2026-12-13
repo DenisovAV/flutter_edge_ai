@@ -72,9 +72,10 @@ abstract class $FlutterEdgeAiEmbedderOptions {
   String? get taskType;
 }
 
-/// The per-request options of `flutterEdgeAi.imageGenerator()`
-/// (experimental, as core's image generation is). Unset values are the
-/// loaded generator's defaults, then the engine's own.
+/// The per-request options of `flutterEdgeAi.imageGenerator()`.
+/// Experimental, as core's image generation is: it may change in a minor
+/// release. Unset values are the loaded generator's defaults, then the
+/// engine's own.
 @Schema(
   description: 'Per-request options of the flutter_edge_ai image generator',
 )
@@ -118,15 +119,16 @@ abstract class $FlutterEdgeAiSttOptions {
   String? get language;
 }
 
-/// The per-request options of `flutterEdgeAi.decider(name)` (experimental,
-/// as core's Decider is).
+/// The per-request options of `flutterEdgeAi.decider(name)`. Experimental,
+/// as core's Decider is: it may change in a minor release.
 @Schema(description: 'Per-request options of a flutter_edge_ai decider')
 abstract class $FlutterEdgeAiDecideOptions {
   /// The option ids to choose among; every option when unset.
   List<String>? get among;
 
-  /// How many ranked options the answer lists; core's default (5) when
-  /// unset.
+  /// `choose(topK:)`: how many ranked options the decider computes; core's
+  /// default (5) when unset. The Jev JSON reply carries the choice (and,
+  /// when calibrated, every candidate's probability), not the ranking.
   @IntegerField(minimum: 1)
   int? get topK;
 }

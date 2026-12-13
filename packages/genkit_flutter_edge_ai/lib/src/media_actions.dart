@@ -95,6 +95,24 @@ String _textOnly(Message message, String role) {
   return text.toString();
 }
 
+/// A chunk the caller could not take: the request fails with [error], as it
+/// is, not mapped to a model status (it is the caller's failure).
+final class _DeliveryFailure implements Exception {
+  _DeliveryFailure(this.error, this.stack);
+
+  final Object error;
+  final StackTrace stack;
+
+  Never rethrowOriginal() => Error.throwWithStackTrace(error, stack);
+}
+
+/// Says a failure the request cannot report any more; `print`, as a release
+/// build drops debug logs.
+void _warn(String what, Object error) {
+  // ignore: avoid_print
+  print('[genkit_flutter_edge_ai] WARNING: $what: $error');
+}
+
 /// A blocking call that cannot be interrupted (transcribe, synthesize): a
 /// Genkit cancel drops its result.
 Future<T> _dropOnCancel<T>(CancellationToken? cancel, Future<T> call) async {
@@ -176,56 +194,90 @@ Model<FlutterEdgeAiImageOptions> createImageGeneratorModel({
 
       return roleQueue.run(cancel, () async {
         final stopwatch = Stopwatch()..start();
-        final images = await withRuntimeErrors(
-          'The on-device image generator failed',
-          () => runOnLoaded(
-            loader,
-            'Could not load the on-device image generator',
-            (generator) async {
-              final task = generator.generate(imageRequest);
-              final detach = cancel?.onCancel(() {
-                unawaited(task.cancel().catchError((Object _) {}));
-              });
-              final progress = task.progress.listen((p) {
-                if (context.streamingRequested) {
-                  context.sendChunk(
-                    ModelResponseChunk(
-                      role: Role.model,
-                      content: const [],
-                      custom: {
-                        'progress': {
-                          'phase': p.phase.name,
-                          'step': p.step,
-                          'steps': p.steps,
-                        },
-                      },
-                    ),
-                  );
+        var progressSent = false;
+        _DeliveryFailure? delivery;
+        final List<gemma.GeneratedImage> images;
+        try {
+          images = await withRuntimeErrors(
+            'The on-device image generator failed',
+            () => runOnLoaded(
+              loader,
+              'Could not load the on-device image generator',
+              (generator) async {
+                final task = generator.generate(imageRequest);
+                void cancelTask(String why) => unawaited(
+                  task.cancel().catchError((Object e) => _warn(why, e)),
+                );
+                final detach = cancel?.onCancel(
+                  () => cancelTask('cancelling an image generation failed'),
+                );
+                final progress = task.progress.listen(
+                  (p) {
+                    if (!context.streamingRequested || delivery != null) {
+                      return;
+                    }
+                    try {
+                      context.sendChunk(
+                        ModelResponseChunk(
+                          role: Role.model,
+                          content: const [],
+                          custom: {
+                            'progress': {
+                              'phase': p.phase.name,
+                              'step': p.step,
+                              'steps': p.steps,
+                            },
+                          },
+                        ),
+                      );
+                      progressSent = true;
+                    } catch (e, st) {
+                      // The caller stopped taking chunks: the generation
+                      // is of no use any more.
+                      delivery = _DeliveryFailure(e, st);
+                      cancelTask('cancelling an image generation failed');
+                    }
+                  },
+                  // Core puts a failed generation's error on the progress
+                  // stream and on its result; the result reports it.
+                  onError: (Object _) {},
+                );
+                try {
+                  final images = await task.result;
+                  if (delivery case final failure?) throw failure;
+                  return images;
+                } catch (_) {
+                  if (delivery case final failure?) throw failure;
+                  rethrow;
+                } finally {
+                  detach?.call();
+                  unawaited(progress.cancel());
                 }
-              }, onError: (Object _) {});
-              try {
-                return await task.result;
-              } finally {
-                detach?.call();
-                unawaited(progress.cancel());
-              }
-            },
+              },
+              cancel: cancel,
+              sentOutput: () => progressSent,
+            ),
             cancel: cancel,
-          ),
-          cancel: cancel,
-        );
+          );
+        } on _DeliveryFailure catch (failure) {
+          failure.rethrowOriginal();
+        }
         cancel?.throwIfCancelled();
-        final parts = <Part>[
-          for (final image in images)
+        final parts = <Part>[];
+        for (final image in images) {
+          final png = await encodePng(image);
+          // Encoding a large image takes a while: a cancel meanwhile drops
+          // the result.
+          cancel?.throwIfCancelled();
+          parts.add(
             MediaPart(
               media: Media(
-                url:
-                    'data:image/png;base64,'
-                    '${base64Encode(await encodePng(image))}',
+                url: 'data:image/png;base64,${base64Encode(png)}',
                 contentType: 'image/png',
               ),
             ),
-        ];
+          );
+        }
         return ModelResponse(
           message: Message(role: Role.model, content: parts),
           finishReason: FinishReason.stop,
@@ -251,7 +303,9 @@ Model<FlutterEdgeAiImageOptions> createImageGeneratorModel({
 /// returns.
 ///
 /// The request is one user message with exactly one audio part: a WAV file
-/// of 16-bit PCM, mono, 16 kHz, or `audio/L16;rate=16000` (headerless). The
+/// of 16-bit PCM, mono, 16 kHz (`WAVE_FORMAT_EXTENSIBLE` PCM included), or
+/// `audio/L16;rate=16000` (headerless, little-endian as Gemini's own
+/// `audio/L16`; `endianness=big` for RFC 2586's network order). The
 /// plugin does not resample; anything else is INVALID_ARGUMENT. The reply is
 /// the transcript as one text part. A Genkit cancel drops the result (core
 /// cannot stop a transcription).
@@ -293,7 +347,7 @@ Model<FlutterEdgeAiSttOptions> createSpeechToTextModel({
       }
       final pcm = pcm16kMonoOf(loaded);
 
-      return roleQueue.run(cancel, () async {
+      return runHoldingRole(roleQueue, cancel, (hold) async {
         final stopwatch = Stopwatch()..start();
         final text = await withRuntimeErrors(
           'The on-device speech-to-text model failed',
@@ -302,7 +356,7 @@ Model<FlutterEdgeAiSttOptions> createSpeechToTextModel({
             'Could not load the on-device speech-to-text model',
             (recognizer) => _dropOnCancel(
               cancel,
-              recognizer.transcribe(pcm, language: options?.language),
+              hold(recognizer.transcribe(pcm, language: options?.language)),
             ),
             cancel: cancel,
           ),
@@ -348,6 +402,16 @@ Uint8List pcm16kMonoOf(LoadedMedia loaded) {
       refuse('in ${params['channels']} channels');
     }
     if (loaded.bytes.lengthInBytes.isOdd) refuse('an odd number of bytes');
+    // Little-endian, as Gemini's own audio/L16 is; RFC 2586's network order
+    // (big-endian) is taken when the type says `endianness=big`.
+    if (params['endianness'] == 'big') {
+      final swapped = Uint8List(loaded.bytes.length);
+      for (var i = 0; i < swapped.length; i += 2) {
+        swapped[i] = loaded.bytes[i + 1];
+        swapped[i + 1] = loaded.bytes[i];
+      }
+      return swapped;
+    }
     return loaded.bytes;
   }
   final wav = readWav(loaded.bytes);
@@ -357,6 +421,7 @@ Uint8List pcm16kMonoOf(LoadedMedia loaded) {
   }
   if (wav.channels != 1) refuse('WAV in ${wav.channels} channels');
   if (wav.sampleRate != 16000) refuse('WAV at ${wav.sampleRate} Hz');
+  if (wav.pcm.lengthInBytes.isOdd) refuse('WAV data of an odd length');
   return wav.pcm;
 }
 
@@ -395,32 +460,43 @@ Model<dynamic> createTextToSpeechModel({
         'text-to-speech model',
       );
 
-      return roleQueue.run(cancel, () async {
+      return runHoldingRole(roleQueue, cancel, (hold) async {
         final stopwatch = Stopwatch()..start();
-        final (pcm, sampleRate, streamed) = await withRuntimeErrors(
-          'The on-device text-to-speech model failed',
-          () => runOnLoaded(
-            loader,
-            'Could not load the on-device text-to-speech model',
-            (synthesizer) async {
-              if (context.streamingRequested && synthesizer.supportsStreaming) {
-                final (pcm, rate) = await _streamSpeech(
-                  synthesizer,
-                  text,
-                  context,
+        final sent = _Sent();
+        final Uint8List pcm;
+        final int sampleRate;
+        final bool streamed;
+        try {
+          (pcm, sampleRate, streamed) = await withRuntimeErrors(
+            'The on-device text-to-speech model failed',
+            () => runOnLoaded(
+              loader,
+              'Could not load the on-device text-to-speech model',
+              (synthesizer) async {
+                if (context.streamingRequested &&
+                    synthesizer.supportsStreaming) {
+                  final (pcm, rate) = await _streamSpeech(
+                    synthesizer,
+                    text,
+                    context,
+                    sent,
+                  );
+                  return (pcm, rate, true);
+                }
+                final pcm = await _dropOnCancel(
+                  cancel,
+                  hold(synthesizer.synthesize(text)),
                 );
-                return (pcm, rate, true);
-              }
-              final pcm = await _dropOnCancel(
-                cancel,
-                synthesizer.synthesize(text),
-              );
-              return (pcm, synthesizer.sampleRate, false);
-            },
+                return (pcm, synthesizer.sampleRate, false);
+              },
+              cancel: cancel,
+              sentOutput: () => sent.any,
+            ),
             cancel: cancel,
-          ),
-          cancel: cancel,
-        );
+          );
+        } on _DeliveryFailure catch (failure) {
+          failure.rethrowOriginal();
+        }
         cancel?.throwIfCancelled();
         final wavBytes = pcm16ToWav(pcm, sampleRate);
         final wav = MediaPart(
@@ -449,40 +525,72 @@ Model<dynamic> createTextToSpeechModel({
   );
 }
 
+/// Whether a chunk of a request reached the caller.
+final class _Sent {
+  bool any = false;
+}
+
 /// Streams [text] through [synthesizer], each chunk sent as `audio/L16`,
-/// and returns the joined PCM with its rate.
+/// and returns the joined PCM with its rate. A Genkit cancel stops the
+/// stream and completes once its cancel has landed, so the role is not
+/// released while the synthesizer still streams. A chunk the caller cannot
+/// take stops the stream and fails the request with that error
+/// ([_DeliveryFailure]).
 Future<(Uint8List, int)> _streamSpeech(
   gemma.SpeechSynthesizer synthesizer,
   String text,
   ActionFnArg<ModelResponseChunk, ModelRequest, void> context,
+  _Sent sent,
 ) async {
   final cancel = context.cancel;
   final pcm = BytesBuilder(copy: false);
   var sampleRate = synthesizer.sampleRate;
   final done = Completer<void>();
   late final StreamSubscription<gemma.SpeechChunk> subscription;
+
+  /// Stops the stream and fails with [error] once the stop has landed.
+  void stopWith(Object error, StackTrace stack) {
+    if (done.isCompleted) return;
+    subscription
+        .cancel()
+        .then(
+          (_) {},
+          onError: (Object e) => _warn('stopping a speech stream failed', e),
+        )
+        .whenComplete(() {
+          if (!done.isCompleted) done.completeError(error, stack);
+        });
+  }
+
   subscription = synthesizer
       .synthesizeStream(text)
       .listen(
         (chunk) {
+          if (done.isCompleted) return;
           sampleRate = chunk.sampleRate;
           pcm.add(chunk.pcm);
           final type = 'audio/L16;rate=${chunk.sampleRate};channels=1';
-          context.sendChunk(
-            ModelResponseChunk(
-              role: Role.model,
-              index: 0,
-              content: [
-                MediaPart(
-                  media: Media(
-                    url: 'data:$type;base64,${base64Encode(chunk.pcm)}',
-                    contentType: type,
+          try {
+            context.sendChunk(
+              ModelResponseChunk(
+                role: Role.model,
+                index: 0,
+                content: [
+                  MediaPart(
+                    media: Media(
+                      url: 'data:$type;base64,${base64Encode(chunk.pcm)}',
+                      contentType: type,
+                    ),
                   ),
-                ),
-              ],
-              custom: {'index': chunk.index},
-            ),
-          );
+                ],
+                custom: {'index': chunk.index},
+              ),
+            );
+            sent.any = true;
+          } catch (e, st) {
+            subscription.pause();
+            stopWith(_DeliveryFailure(e, st), st);
+          }
         },
         onError: (Object e, StackTrace s) {
           if (!done.isCompleted) done.completeError(e, s);
@@ -492,14 +600,12 @@ Future<(Uint8List, int)> _streamSpeech(
         },
         cancelOnError: true,
       );
-  final detach = cancel?.onCancel(() {
-    unawaited(subscription.cancel());
-    if (!done.isCompleted) {
-      done.completeError(
-        CancelledException(reason: cancel.reason, token: cancel),
-      );
-    }
-  });
+  final detach = cancel?.onCancel(
+    () => stopWith(
+      CancelledException(reason: cancel.reason, token: cancel),
+      StackTrace.current,
+    ),
+  );
   try {
     await done.future;
   } finally {

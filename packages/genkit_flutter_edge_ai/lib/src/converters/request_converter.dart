@@ -118,6 +118,11 @@ Future<List<gemma.Message>> convertMessages(
         final text = _extractText(message.content);
         final toolCall = _toolCallMessage(message.content);
         if (toolCall != null) {
+          // What the model said before its calls stays in the history, as
+          // a model turn of its own: the call message renders the calls.
+          if (text.trim().isNotEmpty) {
+            result.add(gemma.Message(text: text, isUser: false));
+          }
           result.add(toolCall);
         } else {
           result.add(gemma.Message(text: text, isUser: false));

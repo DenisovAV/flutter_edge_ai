@@ -1801,11 +1801,12 @@ on-device target is answering inside a fixed window.
 > first RAG question on **Local** dies during prefill with
 > `Input token ids are too long ... 1713 >= 1024` — a native error, not a bad
 > answer. The fix isn't a smaller `kTopK`: the bundled Gemma 3 1B was built
-> for a 4096-token window, which is what the `ekv4096` in its file name means.
-> Give the on-device target the window it already has.
+> for a 4096-token window, which is what the `ekv4096` in its file name means,
+> and the on-device model has had it since Step 4.
 
-Back in `AiEngine`, the on-device model already loads with that budget: it is
-the `maxTokens` of the plugin's model loader in `appGenkit()`:
+There is nothing to change here: `AiEngine` set this window back in Step 4, as
+the `maxTokens` of the plugin's model loader in `appGenkit()`. This is what
+keeps the RAG prompt inside it:
 
 ```dart
 /// Context window for the on-device model, in tokens. `maxTokens` is the

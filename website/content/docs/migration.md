@@ -118,13 +118,26 @@ await ai.generate(
   `warmUp(ref)`: `HybridTarget.onDevice(flutterEdgeAi.model(), warmUp:
   edge.warmUp)`.
 - **`dispose()` is gone**: the plugin holds nothing; core closes every model.
-- **Media.** An image or audio part on a model loaded without that encoder is
-  `FAILED_PRECONDITION` (0.12: `INVALID_ARGUMENT` when the config did not set
-  `supportImage`). Load the model with it.
-- **Errors.** One table for every role: no active model of any role,
-  `BackendInitException` and a failed embedder load are `UNAVAILABLE`, so a
-  `genkit_hybrid` router falls back (`BackendInitException` was `INTERNAL`).
-  Embedder failures are `GenkitException`s with the core error as `cause`,
+- **Tools and media on a model without them: no cloud fallback any more.** In
+  0.12, `supportsTools: false` or `supportsMedia: false` made a request with
+  tools or media `UNIMPLEMENTED`, and a `genkit_hybrid` router moved it to
+  the cloud. In 0.13.0 tools always reach the model (an engine without a tool
+  path only warns), and an image or audio part on a model loaded without that
+  encoder is `FAILED_PRECONDITION`, which stays on the device. To keep
+  sending such requests to the cloud, declare what the device target takes:
+  `HybridTarget.onDevice(flutterEdgeAi.model(), supports: {...})`.
+- **Loaders and your own `getActive*` calls.** A loader must pass the
+  arguments the rest of the app passes: core keeps one model per role and
+  rebuilds it on other arguments, so the default loader next to the app's
+  own `getActiveModel(maxTokens: 4096)` rebuilds that model on every
+  request. Give the plugin `model: () => FlutterEdgeAi.getActiveModel(maxTokens: 4096)`.
+- **Errors.** One table for every role, for a turn already running too: no
+  active model of any role and `BackendInitException` are `UNAVAILABLE`, so a
+  `genkit_hybrid` router falls back (`BackendInitException` was `INTERNAL`);
+  no registered provider for the model is `UNIMPLEMENTED`; an embedder load
+  the engine refused is `FAILED_PRECONDITION`. Engine failures (`INTERNAL`)
+  and a model closed under the request stay on the device. Embedder and
+  generation failures are `GenkitException`s with the core error as `cause`,
   no longer the core exception itself.
 - **New.** Embeddings of images, audio and combined inputs (load the embedder
   with `supportImage` / `supportAudio`); image generation, with progress

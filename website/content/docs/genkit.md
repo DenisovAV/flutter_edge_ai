@@ -204,7 +204,11 @@ active model (`FlutterEdgeAi.getActiveModel()`, `getActiveEmbedder()`,
 `getActiveImageGenerator()`, `getActiveStt()`, `getActiveTts()`). Core reuses
 the loaded model while nothing changed. Pass your own loader for other
 settings, or to hand over a model you opened and own; the plugin never closes
-what a loader returns:
+what a loader returns. A loader must pass the same arguments as the app's other
+`getActive*` calls: core keeps one model per role and rebuilds it on other
+arguments, so a default loader beside your own `getActiveModel(maxTokens:
+4096)` would rebuild your model on every request (the embedder is reused when
+it covers the request):
 
 ```dart
 final edge = flutterEdgeAi(
@@ -271,7 +275,9 @@ moved. A `maxOutputTokens` larger than the loaded context window is an
 loaded without that encoder is `FAILED_PRECONDITION`. An engine that cannot do
 what was asked on this platform is `UNIMPLEMENTED`, which a `genkit_hybrid`
 router falls back on. An installed model the app cannot run (no engine
-registered for it) is `FAILED_PRECONDITION`, which no router hides. To route
+registered for it) is `FAILED_PRECONDITION`, which no router hides. Errors of
+a turn already running take the same statuses: an engine failure (`INTERNAL`)
+or a model closed under the turn stays on the device. To route
 on capabilities, declare them on the target:
 `HybridTarget.onDevice(ref, supports: {...})`.
 

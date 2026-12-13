@@ -15,9 +15,11 @@ import 'options_parse.dart';
 import 'role_queue.dart';
 import 'runtime_errors.dart';
 
-/// What a `flutter-edge-ai/decider/<name>` action advertises. `constrained`
-/// is true on purpose: Genkit then writes no schema instructions into the
-/// text the decider classifies. Its reply is JSON text.
+/// What a `flutter-edge-ai/decider/<name>` action advertises. Its reply is
+/// JSON text, which Genkit's `json` format parses; that format writes no
+/// schema instructions into the prompt (`defaultInstructions: false`). A
+/// part Genkit marks as output instructions (`metadata.purpose: 'output'`)
+/// is left out of what is classified all the same.
 const Map<String, dynamic> kDeciderSupports = {
   'multiturn': true,
   'media': true,
@@ -100,6 +102,14 @@ Model<FlutterEdgeAiDecideOptions> createDeciderModel({
         );
       }
       final messages = request.messages;
+      if (messages.any((m) => m.role == Role.system)) {
+        // Nothing a decider reads takes a system instruction: refused
+        // rather than dropped.
+        throw GenkitException(
+          'A decider takes no system message.',
+          status: StatusCode.invalidArgument,
+        );
+      }
       if (messages.isEmpty || messages.last.role != Role.user) {
         throw GenkitException(
           'A decider classifies the last message, which must be a user '
@@ -113,7 +123,12 @@ Model<FlutterEdgeAiDecideOptions> createDeciderModel({
       final List<gemma.Message> context0;
       try {
         input = (await convertDocuments([
-          DocumentData(content: messages.last.content),
+          DocumentData(
+            content: [
+              for (final part in messages.last.content)
+                if (part.metadata?['purpose'] != 'output') part,
+            ],
+          ),
         ], downloads)).single;
         context0 = history.isEmpty
             ? const []

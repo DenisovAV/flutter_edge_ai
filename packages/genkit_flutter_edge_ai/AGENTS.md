@@ -50,9 +50,9 @@ Three converters handle the Genkit ↔ flutter_edge_ai type boundary:
 
 ### Config options
 
-The per-request options (`FlutterEdgeAiModelOptions`, `FlutterEdgeAiEmbedderOptions`, `FlutterEdgeAiImageOptions`, `FlutterEdgeAiSttOptions`, `FlutterEdgeAiDecideOptions`) are `@Schema()` classes in `flutter_edge_ai_options.dart`, generated via `schemantic` + `build_runner` (`dart run build_runner build` in this package works too). `options_parse.dart` refuses a key a schema does not list, naming where a 0.12 option moved.
+The per-request options (`FlutterEdgeAiModelOptions`, `FlutterEdgeAiEmbedderOptions`, `FlutterEdgeAiImageOptions`, `FlutterEdgeAiSttOptions`, `FlutterEdgeAiDecideOptions`) are `@Schema()` classes in `flutter_edge_ai_options.dart`, generated via `schemantic` + `build_runner`. `options_parse.dart` refuses a key a schema does not list, naming where a 0.12 option moved.
 
-**`build_runner` note**: Use `dart pub global run build_runner build --delete-conflicting-outputs` (run `dart pub global activate build_runner` once first). The globally activated build_runner runs as an AOT executable which avoids any native_assets bundling issues.
+**`build_runner` note**: Run `dart run build_runner build` in this package (build_runner 2.15 compiles the builders AOT itself and ignores `--delete-conflicting-outputs`). A globally activated build_runner (`dart pub global run`) failed to resolve `schemantic_builder` in the workspace on 2026-12-13; the `upgrade-genkit` skill says the same.
 
 ### Testing pattern
 

@@ -370,6 +370,11 @@ class FakeInferenceChat extends gemma.InferenceChat {
         // gate opens, so a test can cancel mid-stream.
         if (index == 0) await generationGate?.future;
       }
+      // A failure after the chunks, as a model closed mid-turn ends.
+      if (generationError case final error?) {
+        generationError = null;
+        throw error;
+      }
       return;
     }
     onGenerate?.call();
@@ -685,6 +690,9 @@ final class FakeImageGenerator extends gemma.ImageGenerator {
   int cancels = 0;
   int warmUps = 0;
 
+  /// Called right after a generation's result completes.
+  void Function()? onResult;
+
   @override
   gemma.ImageGenModelSpec get spec => gemma.ImageGenModelSpec(
     name: 'fake-image',
@@ -740,6 +748,7 @@ final class FakeImageGenerator extends gemma.ImageGenerator {
             backend: gemma.PreferredBackend.cpu,
           ),
       ]);
+      onResult?.call();
     }
 
     unawaited(run());
@@ -801,22 +810,81 @@ final class FakeSpeechSynthesizer extends gemma.SpeechSynthesizer {
   @override
   bool get supportsStreaming => streams;
 
+  /// When set, a stream pauses after its first chunk until it completes.
+  Completer<void>? afterFirstChunk;
+
+  /// When set, a stream's cancel completes only when it does, as a native
+  /// stream that takes time to stop.
+  Completer<void>? cancelLanding;
+
+  /// When set, a stream fails with it after its first chunk.
+  Object? streamError;
+
+  /// Streams running now; more than one means two overlapped.
+  int activeStreams = 0;
+  int maxActiveStreams = 0;
+
+  /// When set, `synthesize` waits for it.
+  Completer<void>? synthesizeGate;
+  int activeSyntheses = 0;
+  int maxActiveSyntheses = 0;
+
   @override
   Future<Uint8List> synthesize(String text) async {
     lastText = text;
-    return Uint8List(samples * 2);
+    activeSyntheses++;
+    if (activeSyntheses > maxActiveSyntheses) {
+      maxActiveSyntheses = activeSyntheses;
+    }
+    try {
+      await synthesizeGate?.future;
+      return Uint8List(samples * 2);
+    } finally {
+      activeSyntheses--;
+    }
   }
 
   @override
-  Stream<gemma.SpeechChunk> synthesizeStream(String text) async* {
+  Stream<gemma.SpeechChunk> synthesizeStream(String text) {
     lastText = text;
-    for (var i = 0; i < chunks; i++) {
-      yield gemma.SpeechChunk(
-        pcm: Uint8List(samples * 2),
-        sampleRate: sampleRate,
-        index: i,
-      );
+    late final StreamController<gemma.SpeechChunk> controller;
+    var cancelled = false;
+    Future<void> run() async {
+      for (var i = 0; i < chunks && !cancelled; i++) {
+        controller.add(
+          gemma.SpeechChunk(
+            pcm: Uint8List(samples * 2),
+            sampleRate: sampleRate,
+            index: i,
+          ),
+        );
+        await Future<void>.delayed(Duration.zero);
+        if (i == 0) {
+          await afterFirstChunk?.future;
+          if (streamError case final error?) {
+            controller.addError(error);
+            break;
+          }
+        }
+      }
+      if (!cancelled) await controller.close();
     }
+
+    controller = StreamController<gemma.SpeechChunk>(
+      onListen: () {
+        activeStreams++;
+        if (activeStreams > maxActiveStreams) {
+          maxActiveStreams = activeStreams;
+        }
+        unawaited(run());
+      },
+      onCancel: () async {
+        cancelled = true;
+        await cancelLanding?.future;
+        activeStreams--;
+      },
+    );
+    return controller.stream;
   }
 
   @override

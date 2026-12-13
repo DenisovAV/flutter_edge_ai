@@ -38,7 +38,9 @@ typedef WavPcm = ({
 });
 
 /// Reads [bytes] as a RIFF/WAVE file, or returns null when it is not one.
-/// [WavPcm.format] is the `fmt ` chunk's format code (1 = PCM).
+/// [WavPcm.format] is the `fmt ` chunk's format code (1 = PCM); for
+/// `WAVE_FORMAT_EXTENSIBLE` (0xFFFE) it is the subformat's code instead,
+/// so an extensible PCM file reads as PCM.
 WavPcm? readWav(Uint8List bytes) {
   if (bytes.length < 12 ||
       String.fromCharCodes(bytes, 0, 4) != 'RIFF' ||
@@ -54,6 +56,11 @@ WavPcm? readWav(Uint8List bytes) {
     final body = offset + 8;
     if (id == 'fmt ' && body + 16 <= bytes.length) {
       format = data.getUint16(body, Endian.little);
+      if (format == 0xFFFE && size >= 26 && body + 26 <= bytes.length) {
+        // The subformat GUID starts at offset 24; its first two bytes are
+        // the format code.
+        format = data.getUint16(body + 24, Endian.little);
+      }
       channels = data.getUint16(body + 2, Endian.little);
       sampleRate = data.getUint32(body + 4, Endian.little);
       bits = data.getUint16(body + 14, Endian.little);

@@ -458,6 +458,7 @@ Future<ModelResponse> _respond(
   }
 
   final detach = cancel?.onCancel(stop);
+  Object? deliveryError;
   ModelResponse? response;
   Object? failure;
   StackTrace? failureStack;
@@ -468,7 +469,13 @@ Future<ModelResponse> _respond(
             chat,
             (chunk) {
               tracker.sent = true;
-              context.sendChunk(chunk);
+              try {
+                context.sendChunk(chunk);
+              } catch (error) {
+                // The caller's own failure, not the model's: reported as is.
+                deliveryError = error;
+                rethrow;
+              }
             },
             stopwatch,
             cancel: cancel,
@@ -502,6 +509,18 @@ Future<ModelResponse> _respond(
     // context window had left. The engine and the chat are as before the
     // turn, and the same input fails the same way again, so it stays local.
     failure = contextLimitError(error, failureStack!);
+  } else if (failure != null &&
+      failure is! CancelledException &&
+      !identical(failure, deliveryError)) {
+    // Every other failure of the turn through the one table, so a hybrid
+    // router reads a status: a model closed mid-turn (StateError) and an
+    // engine failure stay local, a missing capability falls back.
+    failure = toGenkitError(
+      failure,
+      failureStack!,
+      'The on-device model failed',
+      cancel: cancel,
+    );
   }
   if (failure != null) {
     // The generation's own error is the one reported. A stop that failed as

@@ -228,6 +228,31 @@ void main() {
       expect(result[0].type, gemma.MessageType.toolResponse);
     });
 
+    // m10: the model's own words before a call stay in the history.
+    test(
+      'a model message with text and a tool request keeps the text',
+      () async {
+        final result = await convertMessages([
+          Message(
+            role: Role.model,
+            content: [
+              TextPart(text: 'Let me check the weather.'),
+              ToolRequestPart(
+                toolRequest: ToolRequest(
+                  name: 'get_weather',
+                  input: {'location': 'Paris'},
+                ),
+              ),
+            ],
+          ),
+        ]);
+        expect(result, hasLength(2));
+        expect(result[0].text, 'Let me check the weather.');
+        expect(result[0].isUser, isFalse);
+        expect(result[1].type, gemma.MessageType.toolCall);
+      },
+    );
+
     test('handles model message with tool request', () async {
       final messages = [
         Message(

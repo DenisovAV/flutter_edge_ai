@@ -30,6 +30,8 @@ dependencies:
   flutter_edge_ai: ^2.9.0
   genkit_hybrid: ^0.5.0
   http: ^1.6.0
+  # @experimental on the image generation and decider refs.
+  meta: ^1.15.0
   schemantic: ^1.0.0
 
 dev_dependencies:

@@ -148,7 +148,17 @@ core's active models (`FlutterEdgeAi.getActiveModel()`, `getActiveEmbedder()`,
 `getActiveImageGenerator()`, `getActiveStt()`, `getActiveTts()`). Core reuses
 the loaded model while nothing changed. Pass your own loader for other
 settings, or to hand over a model you opened and own; the plugin never closes
-what a loader returns:
+what a loader returns.
+
+**Pass the same arguments as every other `getActive*` call in your app.** Core
+keeps one model per role and rebuilds it whenever a call asks for other
+arguments: a default loader (`getActiveModel()`, a 1024-token window and no
+encoders) next to your own `getActiveModel(maxTokens: 4096, supportImage:
+true)` would close and rebuild your model on every Genkit request, and yours
+again at your next call. The same holds for `getActiveStt`, `getActiveTts` and
+`getActiveImageGenerator` (their backend, language and defaults); the embedder
+is reused when it covers the request's modalities. So when the app loads a
+role itself, give the plugin a loader with those arguments:
 
 ```dart
 final edge = flutterEdgeAi(
@@ -181,7 +191,7 @@ final response = await ai.generate(
 | `topK` | `int?` | model's own | Top-K sampling; `1` is greedy |
 | `topP` | `double?` | model's own | Top-P (nucleus) sampling |
 | `randomSeed` | `int?` | 1 (ONNX, or a `.litertlm` that ships one: the model's own) | Random seed for sampling |
-| `enableThinking` | `bool?` | false | Thinking mode on models that support it |
+| `enableThinking` | `bool?` | false | Thinking mode on models that support it; the reasoning reaches you only with `generateStream` (a `ReasoningPart` per chunk): a blocking `generate` returns the reply alone, as core's blocking chat drops it |
 | `maxFunctionBufferLength` | `int?` | null | Max token buffer for streaming tool-call arguments |
 
 The tool choice is Genkit's own `toolChoice:`, the system instruction Genkit's
@@ -235,6 +245,11 @@ Tool `ref`s travel as call ids both ways (0.10.0, with `flutter_edge_ai`
 and never repeats within a turn; in the history the plugin sends back, a
 request's `ref` becomes its call's id (`Message.toolCall(calls:)`) and a tool
 response's `ref` its `toolCallId`.
+
+The model is offered the request's tools whatever it is: a model whose engine
+has no tool path takes them with a warning from core, not an error. Route
+tool requests away from such a model with genkit_hybrid's
+`HybridTarget.onDevice(ref, supports: {...})`.
 
 Write Genkit's `toolChoice:` as `toolChoice: .none`: genkit 1.0 and `flutter_edge_ai` both export a
 `ToolChoice`, so in a file that imports both without a prefix,
@@ -402,8 +417,9 @@ unset ones are the generator's defaults. The reply holds one `image/png` media
 part per image; `usage.outputImages` counts them and `usage.custom` carries
 each image's `seeds` and `elapsedMs` and the `backend`. With `generateStream`,
 each progress report arrives as a chunk with no content and
-`custom: {progress: {phase, step, steps}}`. A Genkit cancel cancels the
-generation. The request takes one user message of text: media, a history,
+`custom: {progress: {phase, step, steps}}`; a chunk your consumer cannot take
+cancels the generation and fails the request with that error. A Genkit cancel
+cancels the generation, also while the PNGs are encoded. The request takes one user message of text: media, a history,
 tools or an output schema are `INVALID_ARGUMENT`. A model that does not fit in
 memory is `RESOURCE_EXHAUSTED`.
 
@@ -433,12 +449,18 @@ final wav = speech.media!.url; // data:audio/wav;base64,...
 
 Speech-to-text takes exactly one audio part: a WAV of 16-bit PCM, mono, 16 kHz,
 or `audio/L16;rate=16000` (headerless). The plugin does not resample: anything
-else is `INVALID_ARGUMENT` naming the format. Core cannot stop a
-transcription, so a Genkit cancel drops its result. Text-to-speech takes the
+else is `INVALID_ARGUMENT` naming the format (`audio/L16` is read as
+little-endian, as Gemini writes it; add `endianness=big` for RFC 2586's
+network order). Core cannot stop a transcription or a synthesis, so a Genkit
+cancel drops the result at once, and the role's next request waits until the
+dropped one has ended. Text-to-speech takes the
 user text and no options: the language and voice are the loader's
 (`getActiveTts(language:)`). With `generateStream`, a synthesizer that streams
-sends each chunk as `audio/L16;rate=<rate>;channels=1`, and the reply still
-holds the whole WAV.
+sends each chunk as `audio/L16;rate=<rate>;channels=1` (little-endian), and
+the reply still holds the whole WAV; a cancel stops the stream and the request
+ends once it has stopped. A chunk your stream consumer cannot take fails the
+request with that error and stops the synthesis; output already sent is never
+repeated on another model.
 
 ## Deciders (experimental)
 
@@ -469,7 +491,9 @@ images and audio) is chosen on; `FlutterEdgeAiDecideOptions(among:, topK:)` go
 to `choose`. The reply is the answer as Jev JSON (`DeciderAnswer.toJevJson`):
 an abstain is an answer with `choice: null`, not an error. Earlier messages are
 context, which only a decider whose capabilities take it accepts
-(`INVALID_ARGUMENT` otherwise). A decider of any kind works: an embedding
+(`INVALID_ARGUMENT` otherwise); a system message is `INVALID_ARGUMENT`.
+`topK` caps the options the decider ranks; the Jev JSON reply carries the
+choice (and, when calibrated, every probability), not the ranking. A decider of any kind works: an embedding
 decider, `InferenceModel.createDecider` or `DecisionModel.createDecider`.
 
 ## Warm-up
@@ -487,18 +511,22 @@ a result with `FinishReason.failed`.
 
 | flutter_edge_ai | Status |
 |---|---|
-| no active model of the role, `BackendInitException`, a failed embedder load | `UNAVAILABLE` |
-| `UnsupportedError`, `ImageGenUnsupportedException`, `UnsupportedEmbeddingCombinationException`, `DeciderUnsupportedException` | `UNIMPLEMENTED` |
+| no active model of the role, `BackendInitException` | `UNAVAILABLE` |
+| no registered provider runs the model here, `UnsupportedError`, `ImageGenUnsupportedException`, `UnsupportedEmbeddingCombinationException`, `DeciderUnsupportedException` | `UNIMPLEMENTED` |
 | `ImageGenMemoryException` | `RESOURCE_EXHAUSTED` |
 | `ContextLimitException`, `EmbeddingInputTooLongException`, `DeciderInputTooLongException` | `OUT_OF_RANGE` |
 | a bad request, `ArgumentError`, `EmbeddingFormatNotSupportedException` | `INVALID_ARGUMENT` |
-| a modality or encoder the model was loaded without, `DeciderSpaceMismatchException`, another `StateError` | `FAILED_PRECONDITION` |
+| an embedder load the engine refused (`EmbeddingLoadException`), a modality or encoder the model was loaded without, `DeciderSpaceMismatchException`, another `StateError` (a model closed mid-turn among them) | `FAILED_PRECONDITION` |
 | a model closed under the request, after one retry with the loader's next model | `ABORTED` |
 | your cancel | `CancelledException` |
 | an engine failure (`EmbeddingEngineException`, `DeciderEngineException`, another `ImageGenException`) | `INTERNAL` |
 
-`genkit_hybrid` moves a call to its next target on `UNAVAILABLE`,
-`UNIMPLEMENTED` and `RESOURCE_EXHAUSTED`; the others stay local. Structured
+`genkit_hybrid` moves a call to a cloud target only on `UNAVAILABLE`,
+`DEADLINE_EXCEEDED`, `RESOURCE_EXHAUSTED` and `UNIMPLEMENTED`. Every other
+status, `INTERNAL` included, and an error without a Genkit status stay on the
+device (they can move only to another on-device target): an engine failure or
+a model closed under the request never takes the prompt to the cloud. Errors
+of a turn that already started go through the same table. Structured
 output has its own statuses ([Structured Output](#structured-output)).
 
 ## Routing with a Decider (experimental)
@@ -579,4 +607,4 @@ await router.warmUp(); // the decider and the on-device model, before the first 
 - **Speech**: batch only; streaming speech-to-text and text streams into text-to-speech need Genkit's experimental bidi models.
 - **System role**: System messages are passed natively via `openChat(systemInstruction:)`. Only text content is supported in system messages. The capability first shipped under the old package name in `flutter_gemma` 0.13.0.
 - **Web**: media from `file://` URIs and paths is `UNIMPLEMENTED`, a `blob:` URL is refused, and `http(s)` media needs CORS headers on its server. The web engines report no token counts, so `response.usage` carries the media counts only.
-- **Thinking mode**: DeepSeek `.task` exposes thinking on Android/iOS; Gemma 4 exposes it through `.litertlm` engines, native and Web. Qwen3's emitted `<think>` tags are parsed by core platform-independently, including Web. MediaPipe Web has no thinking API, ONNX Web ignores `enableThinking`, and the catalog has no DeepSeek Web entry.
+- **Thinking mode**: the reasoning arrives only when streamed (`generateStream`); a blocking `generate` returns the reply without it. DeepSeek `.task` exposes thinking on Android/iOS; Gemma 4 exposes it through `.litertlm` engines, native and Web. Qwen3's emitted `<think>` tags are parsed by core platform-independently, including Web. MediaPipe Web has no thinking API, ONNX Web ignores `enableThinking`, and the catalog has no DeepSeek Web entry.

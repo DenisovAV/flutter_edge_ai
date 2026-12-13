@@ -61,6 +61,29 @@ void main() {
       expect(loads, 1);
     });
 
+    test('a warmed decider is the one the first request uses', () async {
+      var loads = 0;
+      final decider = _Decider();
+      final plugin = FakeRuntime().plugin(
+        deciders: {
+          'route': () async {
+            loads++;
+            return decider;
+          },
+        },
+      );
+      await plugin.warmUp(flutterEdgeAi.decider('route'));
+      final ai = Genkit(isDevEnv: false, promptDir: null, plugins: [plugin]);
+      addTearDown(ai.shutdown);
+      final result = await ai.generate(
+        model: flutterEdgeAi.decider('route'),
+        prompt: 'x',
+      );
+      expect(result.finishReason, FinishReason.stop);
+      expect(loads, 1);
+      expect(decider.calls, 1);
+    });
+
     test('a ref of no role is INVALID_ARGUMENT', () {
       expect(
         FakeRuntime().plugin().warmUp(modelRef('googleai/gemini-2.5-flash')),
@@ -89,4 +112,45 @@ void main() {
       );
     });
   });
+}
+
+final class _Decider extends gemma.Decider {
+  int calls = 0;
+
+  @override
+  gemma.DeciderCapabilities get capabilities => const gemma.DeciderCapabilities(
+    modalities: {gemma.EmbeddingModality.text},
+    calibratedProbabilities: false,
+    supportsContext: false,
+    supportsAmong: false,
+    storable: false,
+  );
+
+  @override
+  List<gemma.DeciderOption> get options => [
+    gemma.DeciderOption('a', description: 'a'),
+  ];
+
+  @override
+  bool get isClosed => false;
+
+  @override
+  Future<gemma.DeciderAnswer> decide(gemma.DeciderRequest request) async {
+    calls++;
+    return gemma.DeciderAnswer(
+      choice: 'a',
+      ranked: const [gemma.RankedOption(id: 'a', score: 1)],
+      scoreKind: gemma.ScoreKind.cosine,
+      margin: 1,
+      provenance: const gemma.DeciderProvenance(
+        method: gemma.DeciderMethod.centroid,
+        calibration: 'crossFit',
+        encodeTime: Duration.zero,
+        scoreTime: Duration.zero,
+      ),
+    );
+  }
+
+  @override
+  Future<void> close() async {}
 }

@@ -13,6 +13,8 @@ import 'runtime_errors.dart';
 /// passes its own to load with other settings
 /// (`() => FlutterEdgeAi.getActiveModel(maxTokens: 4096)`) or to hand over a
 /// model it opened and owns. The plugin never closes what a loader returns.
+/// Pass the arguments the app's other `getActive*` calls pass: other ones
+/// make core rebuild the role's model.
 typedef ModelLoader<T> = Future<T> Function();
 
 /// The FIFO of one role: core holds one active model per role, so a single
@@ -106,7 +108,8 @@ bool isClosedModelError(Object error) =>
     error is gemma.EmbedderClosedException;
 
 /// Loads the role's model and runs [run] on it. When [run] fails with
-/// [isClosedModelError] before it gave anything to the caller, [loader] is
+/// [isClosedModelError] before it gave anything to the caller ([sentOutput]
+/// false), [loader] is
 /// asked once more and, when it returns another model, [run] runs on that
 /// one; the same model again gives the first error. Errors of [run] are not
 /// mapped here.
@@ -115,16 +118,43 @@ Future<R> runOnLoaded<M extends Object, R>(
   String loadWhat,
   Future<R> Function(M model) run, {
   CancellationToken? cancel,
+  bool Function()? sentOutput,
 }) async {
   final first = await loadModel(loader, loadWhat, cancel: cancel);
   try {
     return await run(first);
   } catch (error) {
-    if (!isClosedModelError(error)) rethrow;
+    // Once output reached the caller (a speech chunk, a progress report),
+    // running again would repeat it from the start, on another model.
+    if (!isClosedModelError(error) || (sentOutput?.call() ?? false)) rethrow;
     // A request cancelled meanwhile loads nothing more.
     cancel?.throwIfCancelled();
     final second = await loadModel(loader, loadWhat, cancel: cancel);
     if (identical(second, first)) rethrow;
     return run(second);
+  }
+}
+
+/// Runs [body] in a turn of [queue] that is held until every native call
+/// [body] passed to its `hold` has ended, even when a Genkit cancel already
+/// gave the caller its `CancelledException`: a transcription or synthesis
+/// core cannot stop must not overlap the next request on the same model.
+Future<T> runHoldingRole<T>(
+  RoleQueue queue,
+  CancellationToken? cancel,
+  Future<T> Function(Future<R> Function<R>(Future<R> native) hold) body,
+) async {
+  final turn = queue.enqueue();
+  final held = <Future<void>>[];
+  Future<R> hold<R>(Future<R> native) {
+    held.add(native.then<void>((_) {}, onError: (Object _) {}));
+    return native;
+  }
+
+  try {
+    await turn.start(cancel);
+    return await body(hold);
+  } finally {
+    unawaited(Future.wait(held).whenComplete(turn.end));
   }
 }

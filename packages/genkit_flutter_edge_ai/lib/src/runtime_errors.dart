@@ -34,24 +34,35 @@ bool isNoActiveModel(Object error) =>
     error is gemma.NoActiveModelError ||
     (error is StateError && error.message.startsWith('No active '));
 
+/// Whether [error] says that no registered engine package runs the model of
+/// an image generation or decision role here (core 2.9.0's `StateError`
+/// "No image generator provider handles …" / "No decision model provider
+/// handles …"): a capability the device lacks, like `UnsupportedError`.
+bool isNoProvider(Object error) =>
+    error is StateError &&
+    (error.message.startsWith('No image generator provider handles ') ||
+        error.message.startsWith('No decision model provider handles '));
+
 /// The Genkit error for what a flutter_edge_ai role threw: one table for
 /// every role (model, embedder, image generator, speech-to-text,
 /// text-to-speech, decider). The core error is the [GenkitException.cause].
 ///
 /// | Core error | Status |
 /// |---|---|
-/// | no active model of the role ([isNoActiveModel]), `BackendInitException`, `EmbeddingLoadException` | UNAVAILABLE |
-/// | `UnsupportedError`, `ImageGenUnsupportedException`, `UnsupportedEmbeddingCombinationException`, `DeciderUnsupportedException` | UNIMPLEMENTED |
+/// | no active model of the role ([isNoActiveModel]), `BackendInitException` | UNAVAILABLE |
+/// | no provider runs the model here ([isNoProvider]), `UnsupportedError`, `ImageGenUnsupportedException`, `UnsupportedEmbeddingCombinationException`, `DeciderUnsupportedException` | UNIMPLEMENTED |
 /// | `ImageGenMemoryException` | RESOURCE_EXHAUSTED |
 /// | `ContextLimitException`, `EmbeddingInputTooLongException`, `DeciderInputTooLongException` | OUT_OF_RANGE |
 /// | `ArgumentError` (not a `RangeError`), `EmbeddingFormatNotSupportedException` | INVALID_ARGUMENT |
-/// | `EmbeddingModalityNotLoadedException`, `DeciderSpaceMismatchException`, any other `StateError` | FAILED_PRECONDITION |
+/// | `EmbeddingLoadException`, `EmbeddingModalityNotLoadedException`, `DeciderSpaceMismatchException`, any other `StateError` | FAILED_PRECONDITION |
 /// | `EmbedderClosedException` (closed under the call, after the one retry) | ABORTED |
 /// | a cancel (`EmbeddingCancelledException`, `DeciderCancelledException`, `ImageGenCancelledException`) | Genkit's `CancelledException` when [cancel] was cancelled, else ABORTED |
 /// | `EmbeddingEngineException`, `DeciderEngineException`, any other `ImageGenException` or core exception | INTERNAL |
 ///
-/// UNAVAILABLE, UNIMPLEMENTED and RESOURCE_EXHAUSTED move a genkit_hybrid
-/// call to its next target; the others stay local. Anything else (a
+/// genkit_hybrid moves a call to a cloud target on UNAVAILABLE,
+/// UNIMPLEMENTED and RESOURCE_EXHAUSTED (and DEADLINE_EXCEEDED); every other
+/// status, INTERNAL included, and an error without a Genkit status stay on
+/// the device, or move only to another on-device target. Anything else (a
 /// `RangeError`, a bug) is returned as it is, and Genkit reports it as
 /// INTERNAL. Structured-output failures have their own mapping,
 /// [structuredOutputError].
@@ -70,6 +81,7 @@ Object toGenkitError(
   );
 
   if (isNoActiveModel(error)) return as(StatusCode.unavailable);
+  if (isNoProvider(error)) return as(StatusCode.unimplemented);
   switch (error) {
     case gemma.EmbeddingCancelledException() ||
         gemma.DeciderCancelledException() ||
@@ -82,8 +94,13 @@ Object toGenkitError(
       // Closed under the call, after the one retry with the loader's next
       // model: as a chat turn whose model closed under it.
       return as(StatusCode.aborted);
-    case gemma.BackendInitException() || gemma.EmbeddingLoadException():
+    case gemma.BackendInitException():
       return as(StatusCode.unavailable);
+    case gemma.EmbeddingLoadException():
+      // The engine refused this embedder here (a bundle, backend or setting
+      // it does not take): the app's configuration, which another branch
+      // does not fix.
+      return as(StatusCode.failedPrecondition);
     case gemma.ImageGenUnsupportedException() ||
         gemma.UnsupportedEmbeddingCombinationException() ||
         gemma.DeciderUnsupportedException() ||

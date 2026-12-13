@@ -18,10 +18,11 @@ dependencies:
 
 ```dart
 import 'package:genkit/genkit.dart';
+import 'package:genkit_flutter_edge_ai/genkit_flutter_edge_ai.dart'; // the on-device plugin
 import 'package:genkit_hybrid/genkit_hybrid.dart';
 
 // No `model:` here: a call that forgets the router must have nowhere to go.
-final edgeAiPlugin = flutterEdgeAi(); // genkit_flutter_edge_ai 0.13, the on-device plugin
+final edgeAiPlugin = flutterEdgeAi(); // genkit_flutter_edge_ai 0.13
 final ai = Genkit(plugins: [edgeAiPlugin]); // the on-device plugin only
 
 final router = defineHybridRouter(

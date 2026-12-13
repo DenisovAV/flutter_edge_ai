@@ -120,7 +120,7 @@ cloud plugin until they moved too.
    `schemantic` and `schemantic_builder` move with it (genkit 1.0 needs
    schemantic ^1.0.0).
 3. Regenerate `lib/src/flutter_edge_ai_options.g.dart` with
-   `dart pub global run build_runner build --delete-conflicting-outputs` and
+   `dart run build_runner build` (in `PKG_DIR`) and
    diff it: the option list must not change, only the generated shape.
 4. `flutter analyze`, fix, `flutter test` in both packages. Do not run
    `dart format` over a whole package: many files predate the current

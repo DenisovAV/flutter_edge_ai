@@ -4,6 +4,7 @@
 import 'package:flutter_edge_ai/flutter_edge_ai.dart' as gemma;
 import 'package:genkit/plugin.dart';
 import 'package:http/http.dart' as http;
+import 'package:meta/meta.dart' show experimental;
 import 'package:schemantic/schemantic.dart' show SchemanticType;
 
 import 'decider_action.dart';
@@ -302,6 +303,12 @@ final class FlutterEdgeAiPluginHandle {
   /// a model the app opened and owns; the plugin never closes what a loader
   /// returns.
   ///
+  /// A loader must ask for the same arguments as every other `getActive*`
+  /// call of the app: core keeps one model per role and rebuilds it when a
+  /// call asks for other ones, so a default loader beside the app's own
+  /// `getActiveModel(maxTokens: 4096)` closes and rebuilds that model on
+  /// every request (the embedder is reused when it covers the request).
+  ///
   /// [deciders] names the deciders `flutterEdgeAi.decider(name)` answers
   /// with (experimental). Each loader runs on its first request (or warm-up);
   /// its decider is kept and loaded again once it is closed. A name is not
@@ -344,7 +351,9 @@ final class FlutterEdgeAiPluginHandle {
     customOptions: FlutterEdgeAiEmbedderOptions.$schema,
   );
 
-  /// `flutter-edge-ai/image-generator`: the image generator (experimental).
+  /// `flutter-edge-ai/image-generator`: the image generator. Experimental,
+  /// as core's image generation is.
+  @experimental
   ModelRef<FlutterEdgeAiImageOptions> imageGenerator({
     FlutterEdgeAiImageOptions? config,
   }) => modelRef<FlutterEdgeAiImageOptions>(
@@ -374,6 +383,7 @@ final class FlutterEdgeAiPluginHandle {
   /// `flutter-edge-ai/decider/<name>`: the decider registered under [name]
   /// in `flutterEdgeAi(deciders:)` (experimental). [config] is the ref's
   /// default per-request options.
+  @experimental
   ModelRef<FlutterEdgeAiDecideOptions> decider(
     String name, {
     FlutterEdgeAiDecideOptions? config,

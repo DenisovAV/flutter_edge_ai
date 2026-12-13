@@ -1,5 +1,6 @@
 // ignore_for_file: experimental_member_use
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
@@ -13,27 +14,38 @@ import 'src/fake_runtime.dart';
 /// A decider that answers its first option (or abstains), and records what
 /// it was asked.
 final class _Decider extends Decider {
-  _Decider({this.abstain = false});
+  _Decider({
+    this.abstain = false,
+    this.context = false,
+    this.questionType = DeciderQuestionType.choice,
+  });
 
   final bool abstain;
+  final bool context;
+  final DeciderQuestionType questionType;
+  Completer<void>? gate;
   DeciderRequest? last;
   Object? throws;
   bool closeOnThrow = false;
   bool _closed = false;
 
   @override
-  DeciderCapabilities get capabilities => const DeciderCapabilities(
-    modalities: {EmbeddingModality.text, EmbeddingModality.image},
+  DeciderCapabilities get capabilities => DeciderCapabilities(
+    modalities: const {EmbeddingModality.text, EmbeddingModality.image},
     calibratedProbabilities: false,
-    supportsContext: false,
+    supportsContext: context,
+    questionType: questionType,
     supportsAmong: true,
     storable: false,
   );
 
   @override
   List<DeciderOption> get options => [
-    DeciderOption('billing', description: 'billing'),
-    DeciderOption('support', description: 'support'),
+    for (final id
+        in identical(questionType, DeciderQuestionType.noul)
+            ? const ['yes', 'no']
+            : const ['billing', 'support'])
+      DeciderOption(id, description: id),
   ];
 
   @override
@@ -42,10 +54,31 @@ final class _Decider extends Decider {
   @override
   Future<DeciderAnswer> decide(DeciderRequest request) async {
     last = request;
+    if (gate case final g?) await g.future;
+    request.cancelToken?.throwIfCancelled();
     if (throws case final e?) {
       // Closed as its choose runs, as a refit closes it.
       if (closeOnThrow) _closed = true;
       throw e;
+    }
+    if (identical(questionType, DeciderQuestionType.noul)) {
+      return DeciderAnswer(
+        choice: 'yes',
+        ranked: const [
+          RankedOption(id: 'yes', score: 0.9, probability: 0.9),
+          RankedOption(id: 'no', score: 0.1, probability: 0.1),
+        ],
+        scoreKind: ScoreKind.probability,
+        margin: 0.8,
+        probabilities: const {'yes': 0.9, 'no': 0.1},
+        questionType: DeciderQuestionType.noul,
+        provenance: const DeciderProvenance(
+          method: DeciderMethod.centroid,
+          calibration: 'crossFit',
+          encodeTime: Duration.zero,
+          scoreTime: Duration.zero,
+        ),
+      );
     }
     final id = request.candidates.first;
     return DeciderAnswer(
@@ -169,5 +202,129 @@ void main() {
           _Decider()..throws = const DeciderEngineException('engine down'),
     }).generate(model: flutterEdgeAi.decider('route'), prompt: 'x');
     expect(result.error?.status, 'INTERNAL');
+  });
+
+  // G4 / codex 5: a system message would be dropped: refused instead.
+  test('a system message is INVALID_ARGUMENT, not dropped', () async {
+    final decider = _Decider(context: true);
+    final result = await genkit({'route': () async => decider}).generate(
+      model: flutterEdgeAi.decider('route'),
+      messages: [
+        g.Message(
+          role: Role.system,
+          content: [TextPart(text: 'Be strict.')],
+        ),
+        g.Message(
+          role: Role.user,
+          content: [TextPart(text: 'x')],
+        ),
+      ],
+    );
+    expect(result.finishReason, FinishReason.failed);
+    expect(result.error?.status, 'INVALID_ARGUMENT');
+    expect(decider.last, isNull);
+  });
+
+  // m7: schema instructions are not part of what is classified.
+  test('output instructions are not classified', () async {
+    final decider = _Decider();
+    await genkit({'route': () async => decider}).generate(
+      model: flutterEdgeAi.decider('route'),
+      messages: [
+        g.Message(
+          role: Role.user,
+          content: [
+            TextPart(text: 'My card was charged twice'),
+            TextPart(
+              text: 'Output should be in JSON format',
+              metadata: {'purpose': 'output'},
+            ),
+          ],
+        ),
+      ],
+    );
+    expect(decider.last!.input.input.text, 'My card was charged twice');
+  });
+
+  // m6
+  test('a decider that takes context gets the earlier messages', () async {
+    final decider = _Decider(context: true);
+    await genkit({'route': () async => decider}).generate(
+      model: flutterEdgeAi.decider('route'),
+      messages: [
+        g.Message(
+          role: Role.user,
+          content: [TextPart(text: 'a')],
+        ),
+        g.Message(
+          role: Role.model,
+          content: [TextPart(text: 'b')],
+        ),
+        g.Message(
+          role: Role.user,
+          content: [TextPart(text: 'c')],
+        ),
+      ],
+    );
+    expect([for (final m in decider.last!.input.context) m.text], ['a', 'b']);
+    expect(decider.last!.input.input.text, 'c');
+  });
+
+  test('an image is part of the input', () async {
+    final decider = _Decider();
+    await genkit({'route': () async => decider}).generate(
+      model: flutterEdgeAi.decider('route'),
+      messages: [
+        g.Message(
+          role: Role.user,
+          content: [
+            TextPart(text: 'what is this'),
+            MediaPart(
+              media: Media(
+                url: 'data:image/png;base64,iVBORw0KGgo=',
+                contentType: 'image/png',
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+    expect(decider.last!.input.input.images, hasLength(1));
+  });
+
+  test('a Genkit cancel reaches choose as a cancel', () async {
+    final decider = _Decider()..gate = Completer<void>();
+    final plugin = FakeRuntime().plugin(
+      deciders: {'route': () async => decider},
+    );
+    final model = plugin.resolve(ActionType.model, 'decider/route')! as Model;
+    final controller = CancellationController();
+    final call = model(
+      ModelRequest(
+        messages: [
+          g.Message(
+            role: Role.user,
+            content: [TextPart(text: 'x')],
+          ),
+        ],
+      ),
+      cancel: controller.token,
+    );
+    await pumpEventQueue();
+    controller.cancel('stop');
+    decider.gate!.complete();
+    await expectLater(call, throwsA(isA<CancelledException>()));
+  });
+
+  test('a noul decider replies Jev noul JSON', () async {
+    final result = await genkit({
+      'yes': () async => _Decider(questionType: DeciderQuestionType.noul),
+    }).generate(model: flutterEdgeAi.decider('yes'), prompt: 'Is it late?');
+    expect(
+      result.finishReason,
+      FinishReason.stop,
+      reason: result.finishMessage,
+    );
+    expect(jsonDecode(result.text), {'type': 'noul', 'noul': 0.9});
   });
 }

@@ -48,10 +48,26 @@ void main() {
       ),
       StatusCode.unavailable,
     ),
+    // m3: a load the engine refused is the app's configuration, which no
+    // other branch fixes: it stays local.
     (
       'EmbeddingLoadException',
       const EmbeddingLoadException('load', engine: 'x'),
-      StatusCode.unavailable,
+      StatusCode.failedPrecondition,
+    ),
+    // m9: no registered provider runs this model here: a capability the
+    // device lacks, which a router may take elsewhere.
+    (
+      'no image generator provider',
+      StateError(
+        'No image generator provider handles m here; add the engine package.',
+      ),
+      StatusCode.unimplemented,
+    ),
+    (
+      'no decision model provider',
+      StateError('No decision model provider handles m; add one to x.'),
+      StatusCode.unimplemented,
     ),
     (
       'UnsupportedError',

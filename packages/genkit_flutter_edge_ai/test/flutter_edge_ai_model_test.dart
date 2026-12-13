@@ -841,6 +841,40 @@ void main() {
     });
   });
 
+  group('generation errors (G1)', () {
+    for (final (name, error, status) in <(String, Object, StatusCode)>[
+      ('UnsupportedError', UnsupportedError('no'), StatusCode.unimplemented),
+      (
+        'a StateError (a model closed mid-turn)',
+        StateError('The model was closed.'),
+        StatusCode.failedPrecondition,
+      ),
+      (
+        'an engine exception',
+        const gemma.EmbeddingEngineException('down', engine: 'x'),
+        StatusCode.internal,
+      ),
+    ]) {
+      for (final streamed in [false, true]) {
+        test('$name while generating${streamed ? ' (streamed)' : ''} goes '
+            'through the error table', () async {
+          if (streamed) {
+            fakeChat.streamingResponses = [const gemma.TextResponse('a')];
+          }
+          fakeChat.generationError = error;
+          await expectLater(
+            buildModel()(simpleRequest(), onChunk: streamed ? (_) {} : null),
+            throwsA(
+              isA<GenkitException>()
+                  .having((e) => e.status, 'status', status)
+                  .having((e) => e.cause, 'cause', same(error)),
+            ),
+          );
+        });
+      }
+    }
+  });
+
   group('cancellation', () {
     test(
       'cancelling mid-generation stops decoding and aborts the turn',
@@ -1015,7 +1049,13 @@ void main() {
 
       await expectLater(
         call,
-        throwsA(isA<StateError>().having((e) => e.message, 'message', 'boom')),
+        throwsA(
+          isA<GenkitException>().having(
+            (e) => (e.cause as StateError).message,
+            'cause',
+            'boom',
+          ),
+        ),
       );
     });
 
@@ -1173,9 +1213,9 @@ void main() {
         await expectLater(
           buildModel()(simpleRequest()),
           throwsA(
-            isA<StateError>().having(
-              (e) => e.message,
-              'message',
+            isA<GenkitException>().having(
+              (e) => (e.cause as StateError).message,
+              'cause',
               'generation failed',
             ),
           ),

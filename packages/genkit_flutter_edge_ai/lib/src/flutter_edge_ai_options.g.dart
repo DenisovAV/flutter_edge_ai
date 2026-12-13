@@ -296,9 +296,10 @@ base class _FlutterEdgeAiEmbedderOptionsTypeFactory
   );
 }
 
-/// The per-request options of `flutterEdgeAi.imageGenerator()`
-/// (experimental, as core's image generation is). Unset values are the
-/// loaded generator's defaults, then the engine's own.
+/// The per-request options of `flutterEdgeAi.imageGenerator()`.
+/// Experimental, as core's image generation is: it may change in a minor
+/// release. Unset values are the loaded generator's defaults, then the
+/// engine's own.
 base class FlutterEdgeAiImageOptions {
   /// Creates a [FlutterEdgeAiImageOptions] from a JSON map.
   factory FlutterEdgeAiImageOptions.fromJson(Map<String, dynamic> json) =>
@@ -542,8 +543,8 @@ base class _FlutterEdgeAiSttOptionsTypeFactory
   );
 }
 
-/// The per-request options of `flutterEdgeAi.decider(name)` (experimental,
-/// as core's Decider is).
+/// The per-request options of `flutterEdgeAi.decider(name)`. Experimental,
+/// as core's Decider is: it may change in a minor release.
 base class FlutterEdgeAiDecideOptions {
   /// Creates a [FlutterEdgeAiDecideOptions] from a JSON map.
   factory FlutterEdgeAiDecideOptions.fromJson(Map<String, dynamic> json) =>
@@ -575,14 +576,16 @@ base class FlutterEdgeAiDecideOptions {
     }
   }
 
-  /// How many ranked options the answer lists; core's default (5) when
-  /// unset.
+  /// `choose(topK:)`: how many ranked options the decider computes; core's
+  /// default (5) when unset. The Jev JSON reply carries the choice (and,
+  /// when calibrated, every candidate's probability), not the ranking.
   int? get topK {
     return (_json['topK'] as num?)?.toInt();
   }
 
-  /// How many ranked options the answer lists; core's default (5) when
-  /// unset.
+  /// `choose(topK:)`: how many ranked options the decider computes; core's
+  /// default (5) when unset. The Jev JSON reply carries the choice (and,
+  /// when calibrated, every candidate's probability), not the ranking.
   set topK(int? value) {
     if (value == null) {
       _json.remove('topK');

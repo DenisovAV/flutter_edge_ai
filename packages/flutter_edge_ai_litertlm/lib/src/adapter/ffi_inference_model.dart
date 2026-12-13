@@ -33,6 +33,7 @@ import '../litertlm_decision_section.dart';
 import '../option_scoring_self_check.dart';
 import '../reported_engine_turn.dart';
 import 'chat_request.dart';
+import 'history_replay.dart';
 import 'runtime_log_binding.dart';
 import 'session_media.dart';
 import 'turn_errors.dart';
@@ -378,9 +379,11 @@ base class FfiInferenceModel extends InferenceModel {
     required int? maxOutputTokens,
     String? jsonSchema,
     String? loraPath,
+    List<lm.Message> initialMessages = const [],
   }) {
     return lm.ConversationConfig(
       systemInstruction: systemInstruction,
+      initialMessages: initialMessages,
       tools: _nativeTools(tools),
       // Core runs the calls: every reply with calls reaches its parser.
       automaticToolCalling: false,
@@ -497,22 +500,26 @@ base class FfiInferenceModel extends InferenceModel {
       if (previous != null && !previous.isClosed) await previous.close();
 
       final beforeConv = sessionSw.elapsedMilliseconds;
+      // The singleton lane's conversation is always its own native one,
+      // also where open sessions share one by replay.
+      Future<lm.Conversation> open([
+        List<lm.Message> initialMessages = const [],
+      ]) => createOwnConversation(
+        engine,
+        _conversationConfig(
+          explicit: explicit,
+          sampling: sampling,
+          systemInstruction: systemInstruction,
+          tools: sessionTools,
+          maxOutputTokens: maxOutputTokens,
+          loraPath: loraPath,
+          initialMessages: initialMessages,
+        ),
+        _defaultSampler(explicit, sampling),
+      );
       final lm.Conversation conversation;
       try {
-        // The singleton lane's conversation is always its own native one,
-        // also where open sessions share one by replay.
-        conversation = await createOwnConversation(
-          engine,
-          _conversationConfig(
-            explicit: explicit,
-            sampling: sampling,
-            systemInstruction: systemInstruction,
-            tools: sessionTools,
-            maxOutputTokens: maxOutputTokens,
-            loraPath: loraPath,
-          ),
-          _defaultSampler(explicit, sampling),
-        );
+        conversation = await open();
       } on StateError {
         if (isClosing) {
           throw StateError('Model was closed while creating a session');
@@ -537,6 +544,7 @@ base class FfiInferenceModel extends InferenceModel {
       late final FfiInferenceModelSession session;
       session = FfiInferenceModelSession(
         conversation: conversation,
+        reopenWith: open,
         declaresTools: sessionTools.isNotEmpty,
         userTurnToolChoice: userTurnToolChoice,
         multimodalOrder: multimodalOrder,
@@ -626,21 +634,25 @@ base class FfiInferenceModel extends InferenceModel {
     // native conversation keeps a snapshot of its KV cache, so a session
     // costs memory while open (litertlm README, "Open sessions").
     _openSessionsPending++;
+    Future<lm.Conversation> open([
+      List<lm.Message> initialMessages = const [],
+    ]) => createConversationWithDefault(
+      engine,
+      _conversationConfig(
+        explicit: explicit,
+        sampling: sampling,
+        systemInstruction: systemInstruction,
+        tools: sessionTools,
+        maxOutputTokens: maxOutputTokens,
+        jsonSchema: jsonSchema,
+        loraPath: loraPath,
+        initialMessages: initialMessages,
+      ),
+      _defaultSampler(explicit, sampling),
+    );
     final lm.Conversation conversation;
     try {
-      conversation = await createConversationWithDefault(
-        engine,
-        _conversationConfig(
-          explicit: explicit,
-          sampling: sampling,
-          systemInstruction: systemInstruction,
-          tools: sessionTools,
-          maxOutputTokens: maxOutputTokens,
-          jsonSchema: jsonSchema,
-          loraPath: loraPath,
-        ),
-        _defaultSampler(explicit, sampling),
-      );
+      conversation = await open();
     } on StateError {
       if (isClosing) {
         throw StateError('Model was closed while opening a session');
@@ -662,6 +674,7 @@ base class FfiInferenceModel extends InferenceModel {
     late final FfiInferenceModelSession session;
     session = FfiInferenceModelSession(
       conversation: conversation,
+      reopenWith: open,
       declaresTools: sessionTools.isNotEmpty,
       multimodalOrder: multimodalOrder,
       thinkingTokenBudget: thinkingTokenBudget,
@@ -887,6 +900,7 @@ base class FfiInferenceModelSession extends InferenceModelSession
     with RawSdkResponseSession {
   FfiInferenceModelSession({
     required this.conversation,
+    this.reopenWith,
     required this.declaresTools,
     required this.modelType,
     required this.fileType,
@@ -905,8 +919,15 @@ base class FfiInferenceModelSession extends InferenceModelSession
   /// sends none. A turn answering tool results never carries it.
   final lm.ToolChoice? userTurnToolChoice;
 
-  /// The session's conversation.
-  final lm.Conversation conversation;
+  /// The session's conversation: the one it was opened with, until a first
+  /// turn that replays a history opens it again from that history.
+  lm.Conversation conversation;
+
+  /// Opens the session's conversation again, its configuration unchanged,
+  /// starting from a history (`initialMessages`); null replays every history
+  /// as one user message.
+  final Future<lm.Conversation> Function(List<lm.Message> initialMessages)?
+  reopenWith;
 
   /// Whether the session was opened with tools. Without, a tool response is
   /// sent as user text, as for a model whose tool calling runs in Dart:
@@ -947,6 +968,7 @@ base class FfiInferenceModelSession extends InferenceModelSession
     if (isClosing || _rejectFurtherSends) return;
     _rejectFurtherSends = true;
     _queryBuffer.clear();
+    _stagedMessages.clear();
     _pendingImages.clear();
     _pendingAudio = null;
     _pendingToolResponses.clear();
@@ -954,6 +976,15 @@ base class FfiInferenceModelSession extends InferenceModelSession
   }
 
   final StringBuffer _queryBuffer = StringBuffer();
+
+  /// The messages staged for the next turn, as they were given: a first turn
+  /// that replays a history sends them by role ([liteRtLmReplay]).
+  final List<Message> _stagedMessages = [];
+
+  /// Whether a turn has been taken: only the first one may open the
+  /// conversation again from a history, since a later one would drop what
+  /// the conversation holds.
+  bool _tookTurn = false;
   final List<Uint8List> _pendingImages = [];
   Uint8List? _pendingAudio;
   bool _rejectFurtherSends = false;
@@ -1031,6 +1062,7 @@ base class FfiInferenceModelSession extends InferenceModelSession
       fileType: fileType,
     );
     _queryBuffer.write(prompt);
+    _stagedMessages.add(message);
 
     if (_sendsToolResult(message)) {
       _pendingToolResponses.add((
@@ -1065,7 +1097,26 @@ base class FfiInferenceModelSession extends InferenceModelSession
   /// staged user message. A turn that also carries user text or media is a
   /// user message, so there the results stay in the text they were staged
   /// as; the history replay after a context trim stages exactly that mix.
-  ({lm.Message message, bool carriesToolResponse}) _takeTurnMessage() {
+  ///
+  /// The session's first turn, when what was staged replays a history (a
+  /// model message among it: core's rebuild, `clearHistory(replayHistory:)`,
+  /// a Genkit request), is sent by role instead: [history] goes to a
+  /// conversation opened again from it, and the message is the last user
+  /// turn or tool results ([liteRtLmReplay]). A live chat stages no model
+  /// message, so its turns keep the conversation and its KV cache.
+  ({lm.Message message, bool carriesToolResponse, List<lm.Message>? history})
+  _takeTurnMessage() {
+    final replay = !_tookTurn && reopenWith != null
+        ? liteRtLmReplay(
+            _stagedMessages,
+            modelType: modelType,
+            fileType: fileType,
+            sendsToolResults: _nativeTools && declaresTools,
+            order: multimodalOrder,
+          )
+        : null;
+    _tookTurn = true;
+    _stagedMessages.clear();
     final text = _queryBuffer.toString();
     _queryBuffer.clear();
     final images = List<Uint8List>.of(_pendingImages);
@@ -1087,7 +1138,33 @@ base class FfiInferenceModelSession extends InferenceModelSession
           );
     _pendingToolResponses.clear();
     _stagedNonToolContent = false;
-    return (message: message, carriesToolResponse: carriesToolResponse);
+    if (replay != null) {
+      return (
+        message: replay.send,
+        carriesToolResponse: replay.carriesToolResponse,
+        history: replay.history,
+      );
+    }
+    return (
+      message: message,
+      carriesToolResponse: carriesToolResponse,
+      history: null,
+    );
+  }
+
+  /// The conversation opened again from [history], in place of the one the
+  /// session holds, which is closed first: the singleton lane's engine may
+  /// hold one native conversation of it at a time.
+  Future<void> _reopen(List<lm.Message> history) async {
+    await conversation.close();
+    final reopened = await reopenWith!(history);
+    if (isClosing) {
+      await reopened.close();
+      throw LiteRtLmSessionClosedError(
+        'The session was closed before this turn was sent.',
+      );
+    }
+    conversation = reopened;
   }
 
   /// The last turn asked for: a turn asked for while it still streams waits
@@ -1194,7 +1271,12 @@ base class FfiInferenceModelSession extends InferenceModelSession
         done = Completer<void>();
         _lastTurn = (done: done.future, stop: stop);
         _liveTurnStops.add(stop);
-        final ({lm.Message message, bool carriesToolResponse}) message;
+        final ({
+          lm.Message message,
+          bool carriesToolResponse,
+          List<lm.Message>? history,
+        })
+        message;
         try {
           _assertNotClosed();
           message = _takeTurnMessage();
@@ -1229,6 +1311,8 @@ base class FfiInferenceModelSession extends InferenceModelSession
         body =
             _reply(
               message.message,
+              history: message.history,
+              stop: stop,
               // Never with a message that answers tool calls, whole or mixed
               // with user text (a history replay after a context trim).
               toolChoice: message.carriesToolResponse
@@ -1279,7 +1363,18 @@ base class FfiInferenceModelSession extends InferenceModelSession
   Stream<String> _reply(
     lm.Message message, {
     lm.ToolChoice? toolChoice,
+    List<lm.Message>? history,
+    required _TurnStop stop,
   }) async* {
+    if (history != null) {
+      try {
+        await _reopen(history);
+      } on lm.LiteRtLmNativeException catch (e, st) {
+        Error.throwWithStackTrace(_coreTurnError(e), st);
+      }
+      // Stopped while the conversation opened: nothing reached the model.
+      if (stop.asked) return;
+    }
     final genSw = Stopwatch()..start();
     int? firstChunkMs;
     var chunkCount = 0;
@@ -1389,6 +1484,7 @@ base class FfiInferenceModelSession extends InferenceModelSession
   Future<void> closeSession() async {
     _closedSignal.complete();
     _queryBuffer.clear();
+    _stagedMessages.clear();
     _pendingImages.clear();
     _pendingAudio = null;
     _pendingToolResponses.clear();

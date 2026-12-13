@@ -28,6 +28,7 @@ import 'package:mutex/mutex.dart';
 import '../reported_engine_turn.dart';
 import 'chat_request.dart';
 import 'core_hints.dart';
+import 'history_replay.dart';
 import 'session_media.dart';
 import 'turn_errors.dart';
 import 'user_message.dart';
@@ -357,14 +358,18 @@ base class LiteRtLmWebInferenceModel extends InferenceModel {
         throw StateError('Model was closed while creating a session');
       }
       await _ensureEngine();
-      final conversation = await _buildConversation(
+      Future<lm.Conversation> open([
+        List<lm.Message> initialMessages = const [],
+      ]) => _buildConversation(
         explicit: explicit,
         sampling: sampling,
         systemInstruction: systemInstruction,
         enableThinking: enableThinking,
         tools: sessionTools,
         maxOutputTokens: maxOutputTokens,
+        initialMessages: initialMessages,
       );
+      final conversation = await open();
       // Closed while the engine or the conversation was being created: the
       // model has closed (or is closing) its engine.
       if (isClosing) {
@@ -375,6 +380,7 @@ base class LiteRtLmWebInferenceModel extends InferenceModel {
       late final LiteRtLmWebSession session;
       session = _session = LiteRtLmWebSession(
         conversation: conversation,
+        reopenWith: open,
         declaresTools: sessionTools.isNotEmpty,
         modelType: modelType,
         fileType: fileType,
@@ -461,17 +467,21 @@ base class LiteRtLmWebInferenceModel extends InferenceModel {
     // Counted from the cap check until the session is in [_openSessions]:
     // the awaits below would otherwise let a second call pass the check.
     _openingSessions++;
+    Future<lm.Conversation> open([
+      List<lm.Message> initialMessages = const [],
+    ]) => _buildConversation(
+      explicit: explicit,
+      sampling: sampling,
+      systemInstruction: systemInstruction,
+      enableThinking: enableThinking,
+      tools: sessionTools,
+      maxOutputTokens: maxOutputTokens,
+      initialMessages: initialMessages,
+    );
     final lm.Conversation conversation;
     try {
       await _ensureEngine();
-      conversation = await _buildConversation(
-        explicit: explicit,
-        sampling: sampling,
-        systemInstruction: systemInstruction,
-        enableThinking: enableThinking,
-        tools: sessionTools,
-        maxOutputTokens: maxOutputTokens,
-      );
+      conversation = await open();
     } finally {
       _openingSessions--;
     }
@@ -485,6 +495,7 @@ base class LiteRtLmWebInferenceModel extends InferenceModel {
     late final LiteRtLmWebSession session;
     session = LiteRtLmWebSession(
       conversation: conversation,
+      reopenWith: open,
       declaresTools: sessionTools.isNotEmpty,
       modelType: modelType,
       fileType: fileType,
@@ -543,6 +554,7 @@ base class LiteRtLmWebInferenceModel extends InferenceModel {
     required bool enableThinking,
     required List<Tool> tools,
     int? maxOutputTokens,
+    List<lm.Message> initialMessages = const [],
   }) {
     final sampler = lm.SamplerConfig(
       topK: sampling.topK,
@@ -556,6 +568,7 @@ base class LiteRtLmWebInferenceModel extends InferenceModel {
     return _engine!.openConversation(
       lm.ConversationConfig(
         systemInstruction: systemInstruction,
+        initialMessages: initialMessages,
         // Core runs the calls: every reply with calls reaches its parser.
         automaticToolCalling: false,
         tools: [
@@ -610,6 +623,7 @@ base class LiteRtLmWebSession extends InferenceModelSession
     with RawSdkResponseSession {
   LiteRtLmWebSession({
     required this.conversation,
+    this.reopenWith,
     required this.declaresTools,
     required this.modelType,
     required this.fileType,
@@ -632,7 +646,23 @@ base class LiteRtLmWebSession extends InferenceModelSession
   final List<Uint8List> _pendingImages = [];
   Uint8List? _pendingAudio;
 
-  final lm.Conversation conversation;
+  /// The session's conversation: the one it was opened with, until a first
+  /// turn that replays a history opens it again from that history.
+  lm.Conversation conversation;
+
+  /// Opens the session's conversation again, its configuration unchanged,
+  /// starting from a history (`initialMessages`); null replays every history
+  /// as one user message.
+  final Future<lm.Conversation> Function(List<lm.Message> initialMessages)?
+  reopenWith;
+
+  /// The messages staged for the next turn, as they were given: a first turn
+  /// that replays a history sends them by role ([liteRtLmReplay]).
+  final List<Message> _stagedMessages = [];
+
+  /// Whether a turn has been taken: only the first one may open the
+  /// conversation again from a history.
+  bool _tookTurn = false;
 
   /// Whether the session was opened with tools. Without, a tool response is
   /// sent as user text, as for a model whose tool calling runs in Dart:
@@ -725,6 +755,7 @@ base class LiteRtLmWebSession extends InferenceModelSession
       fileType: fileType,
     );
     _queryBuffer.write(prompt);
+    _stagedMessages.add(message);
     if (_sendsToolResult(message)) {
       _pendingToolResponses.add((
         name: message.toolName!,
@@ -754,7 +785,25 @@ base class LiteRtLmWebSession extends InferenceModelSession
   /// stay in its text. litertlm_dart then sends the tool message to the
   /// page's runtime as user text (`Tool <name> returned: <JSON>`), which it
   /// answers where the tool message mostly got no reply.
-  lm.Message _takeTurnMessage(String text) {
+  ///
+  /// The session's first turn, when what was staged replays a history (a
+  /// model message among it), is sent by role instead, as natively:
+  /// [history] goes to a conversation opened again from it
+  /// ([liteRtLmReplay]).
+  ({lm.Message message, List<lm.Message>? history}) _takeTurnMessage(
+    String text,
+  ) {
+    final replay = !_tookTurn && reopenWith != null
+        ? liteRtLmReplay(
+            _stagedMessages,
+            modelType: modelType,
+            fileType: fileType,
+            sendsToolResults: _nativeTools && declaresTools,
+            order: multimodalOrder,
+          )
+        : null;
+    _tookTurn = true;
+    _stagedMessages.clear();
     final onlyTools =
         _pendingToolResponses.isNotEmpty && !_stagedNonToolContent;
     final message = onlyTools
@@ -772,7 +821,9 @@ base class LiteRtLmWebSession extends InferenceModelSession
     _pendingAudio = null;
     _pendingToolResponses.clear();
     _stagedNonToolContent = false;
-    return message;
+    return replay == null
+        ? (message: message, history: null)
+        : (message: replay.send, history: replay.history);
   }
 
   @override
@@ -788,7 +839,7 @@ base class LiteRtLmWebSession extends InferenceModelSession
   @override
   Stream<String> getResponseAsync() {
     _assertNotClosed();
-    final message = _takeTurnMessage(_queryBuffer.toString());
+    final (:message, :history) = _takeTurnMessage(_queryBuffer.toString());
     _queryBuffer.clear();
     _isCancelled = false;
 
@@ -839,6 +890,24 @@ base class LiteRtLmWebSession extends InferenceModelSession
         if (_isCancelled || controller.isClosed) {
           letGo();
           return;
+        }
+        if (history != null) {
+          // The conversation the session opened with has sent nothing: it is
+          // replaced by one opened from the history, under the lock, since
+          // the page runs one runtime call at a time.
+          await conversation.close();
+          final reopened = await reopenWith!(history);
+          if (isClosing) {
+            await reopened.close();
+            throw LiteRtLmSessionClosedError(
+              'The session was closed before this turn was sent.',
+            );
+          }
+          conversation = reopened;
+          if (_isCancelled || controller.isClosed) {
+            letGo();
+            return;
+          }
         }
         turn = conversation
             .sendMessageStream(message)
@@ -977,6 +1046,7 @@ base class LiteRtLmWebSession extends InferenceModelSession
       await conversation.close();
     } finally {
       _queryBuffer.clear();
+      _stagedMessages.clear();
       onClose();
     }
   }

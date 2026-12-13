@@ -1,4 +1,5 @@
-## Unreleased
+## 1.24.1
+- A replayed chat history is sent by role, not as one user message.
 - `LiteRtLmModels`: Liquid AI LFM2 and LFM2.5 text, vision and audio models (#1004).
 
 ## 1.24.0

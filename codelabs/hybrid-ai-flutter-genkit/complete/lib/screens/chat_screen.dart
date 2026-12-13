@@ -290,6 +290,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final onSourcesColor = Theme.of(context).colorScheme.onTertiaryContainer;
     return Scaffold(
       appBar: AppBar(
         title: const Text('AI Chat'),
@@ -373,12 +374,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   Expanded(
                     child: Text(
                       'Sources: ${_lastRagSources.join(', ')}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Theme.of(context)
-                            .colorScheme
-                            .onTertiaryContainer,
-                      ),
+                      style: TextStyle(fontSize: 12, color: onSourcesColor),
                     ),
                   ),
                 ],

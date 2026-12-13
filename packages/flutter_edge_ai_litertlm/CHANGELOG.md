@@ -1,3 +1,6 @@
+## Unreleased
+- `LiteRtLmModels`: Liquid AI LFM2 and LFM2.5 text, vision and audio models (#1004).
+
 ## 1.24.0
 - Core owns the close of models and sessions: implements `closeModel`/`closeSession`; needs core 2.9.0.
 - Needs `litertlm_dart` 0.20.2+1 (`native-v0.20.2-a`).

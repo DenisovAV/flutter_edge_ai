@@ -24,7 +24,21 @@ abstract final class LiteRtLmModels {
     gemma4_26bA4bIt,
     gemma4E2bIt,
     gemma4E4bIt,
+    lfm2_700m,
+    lfm2_5_1_2bInstruct,
+    lfm2_5_1_2bJp,
+    lfm2_5_1_2bJp202606,
+    lfm2_5_1_2bThinking,
+    lfm2_5_2_6b,
     lfm2_5_230m,
+    lfm2_5_350m,
+    lfm2_5Audio1_5b,
+    lfm2_5Audio1_5bJp,
+    lfm2_5Vl1_6b,
+    lfm2_5Vl1_6bExtract,
+    lfm2_5Vl3b,
+    lfm2_5Vl450m,
+    lfm2_5Vl450mExtract,
     llavaOnevision0_5b,
     phi4MiniInstruct,
     phi4MiniReasoning,
@@ -81,8 +95,50 @@ abstract final class LiteRtLmModels {
   /// Gemma 4 E4B (`gemma-4-e4b-it`).
   static const gemma4E4bIt = LiteRtLmGemma4E4bIt._();
 
+  /// LFM2 700M (`lfm2-700m`).
+  static const lfm2_700m = LiteRtLmLfm2_700m._();
+
+  /// LFM2.5 1.2B Instruct (`lfm2.5-1.2b-instruct`).
+  static const lfm2_5_1_2bInstruct = LiteRtLmLfm2_5_1_2bInstruct._();
+
+  /// LFM2.5 1.2B JP (`lfm2.5-1.2b-jp`).
+  static const lfm2_5_1_2bJp = LiteRtLmLfm2_5_1_2bJp._();
+
+  /// LFM2.5 1.2B JP 202606 (`lfm2.5-1.2b-jp-202606`).
+  static const lfm2_5_1_2bJp202606 = LiteRtLmLfm2_5_1_2bJp202606._();
+
+  /// LFM2.5 1.2B Thinking (`lfm2.5-1.2b-thinking`).
+  static const lfm2_5_1_2bThinking = LiteRtLmLfm2_5_1_2bThinking._();
+
+  /// LFM2.5 2.6B (`lfm2.5-2.6b`).
+  static const lfm2_5_2_6b = LiteRtLmLfm2_5_2_6b._();
+
   /// LFM2.5 230M (`lfm2.5-230m`).
   static const lfm2_5_230m = LiteRtLmLfm2_5_230m._();
+
+  /// LFM2.5 350M (`lfm2.5-350m`).
+  static const lfm2_5_350m = LiteRtLmLfm2_5_350m._();
+
+  /// LFM2.5-Audio 1.5B (`lfm2.5-audio-1.5b`).
+  static const lfm2_5Audio1_5b = LiteRtLmLfm2_5Audio1_5b._();
+
+  /// LFM2.5-Audio 1.5B JP (`lfm2.5-audio-1.5b-jp`).
+  static const lfm2_5Audio1_5bJp = LiteRtLmLfm2_5Audio1_5bJp._();
+
+  /// LFM2.5-VL 1.6B (`lfm2.5-vl-1.6b`).
+  static const lfm2_5Vl1_6b = LiteRtLmLfm2_5Vl1_6b._();
+
+  /// LFM2.5-VL 1.6B Extract (`lfm2.5-vl-1.6b-extract`).
+  static const lfm2_5Vl1_6bExtract = LiteRtLmLfm2_5Vl1_6bExtract._();
+
+  /// LFM2.5-VL 3B (`lfm2.5-vl-3b`).
+  static const lfm2_5Vl3b = LiteRtLmLfm2_5Vl3b._();
+
+  /// LFM2.5-VL 450M (`lfm2.5-vl-450m`).
+  static const lfm2_5Vl450m = LiteRtLmLfm2_5Vl450m._();
+
+  /// LFM2.5-VL 450M Extract (`lfm2.5-vl-450m-extract`).
+  static const lfm2_5Vl450mExtract = LiteRtLmLfm2_5Vl450mExtract._();
 
   /// LLaVA-OneVision 0.5B (`llava-onevision-0.5b`).
   static const llavaOnevision0_5b = LiteRtLmLlavaOnevision0_5b._();
@@ -1425,7 +1481,744 @@ const _gemma4E4bIt$web = LiteRtLmVariant._(
   withheld: {PreferredBackend.cpu, PreferredBackend.gpu, PreferredBackend.npu},
 );
 
-/// LFM2.5 230M (`lfm2.5-230m`), other.
+/// LFM2 700M (`lfm2-700m`), lfm-open-1.0.
+final class LiteRtLmLfm2_700m extends LiteRtLmModel {
+  const LiteRtLmLfm2_700m._()
+    : super._(
+        id: 'lfm2-700m',
+        displayName: 'LFM2 700M',
+        family: 'lfm2',
+        archClass: 'conv-attention-hybrid',
+        license: 'lfm-open-1.0',
+        licenseUrl:
+            'https://huggingface.co/LiquidAI/LFM2-700M/blob/86f49fc9a3800c3a325b7320bde179c318062583/LICENSE',
+        variants: const [
+          _lfm2_700m$int4V0200,
+          _lfm2_700m$int8V0200,
+          _lfm2_700m$int4CompositeV0190,
+        ],
+      );
+
+  /// `LFM2-700M_int4_v0200.litertlm`, 482 MB.
+  LiteRtLmVariant get int4V0200 => _lfm2_700m$int4V0200;
+
+  /// `LFM2-700M_int8_v0200.litertlm`, 810 MB.
+  LiteRtLmVariant get int8V0200 => _lfm2_700m$int8V0200;
+
+  /// `LFM2-700M_int4_gpu_composite_v0190.litertlm`, 482 MB.
+  LiteRtLmVariant get int4CompositeV0190 => _lfm2_700m$int4CompositeV0190;
+}
+
+const _lfm2_700m$int4V0200 = LiteRtLmVariant._(
+  id: 'lfm2-700m/int4-v0200',
+  modelId: 'lfm2-700m',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2-700M',
+    revision: 'bd527c8c0d39e937c578b7b9f76c4d0ebb65541e',
+    path: 'LFM2-700M_int4_v0200.litertlm',
+    sha256: '3b40427a970bfebbed6f87e795d60bc717485a53671d6597ee3ea0fc231d15cf',
+    sizeBytes: 481968128,
+    installFilename: 'LFM2-700M_int4_v0200.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.gpu,
+    supportImage: false,
+    supportAudio: false,
+  ),
+  supportsImage: false,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: false,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+);
+
+const _lfm2_700m$int8V0200 = LiteRtLmVariant._(
+  id: 'lfm2-700m/int8-v0200',
+  modelId: 'lfm2-700m',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2-700M',
+    revision: 'bd527c8c0d39e937c578b7b9f76c4d0ebb65541e',
+    path: 'LFM2-700M_int8_v0200.litertlm',
+    sha256: '0223231e1033d41f574b92faf39e34a3e07f09d697759cf9a1c10ed7f458df83',
+    sizeBytes: 810123264,
+    installFilename: 'LFM2-700M_int8_v0200.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.gpu,
+    supportImage: false,
+    supportAudio: false,
+  ),
+  supportsImage: false,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: false,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+);
+
+const _lfm2_700m$int4CompositeV0190 = LiteRtLmVariant._(
+  id: 'lfm2-700m/int4-composite-v0190',
+  modelId: 'lfm2-700m',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2-700M',
+    revision: 'bd527c8c0d39e937c578b7b9f76c4d0ebb65541e',
+    path: 'LFM2-700M_int4_gpu_composite_v0190.litertlm',
+    sha256: 'af873216eca7b7ccabebf7d8ba072ef1e321f4e343afe460527bdafe7ba42b2d',
+    sizeBytes: 482230272,
+    installFilename: 'LFM2-700M_int4_gpu_composite_v0190.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.cpu,
+    supportImage: false,
+    supportAudio: false,
+  ),
+  supportsImage: false,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: false,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+  withheld: {PreferredBackend.gpu},
+);
+
+/// LFM2.5 1.2B Instruct (`lfm2.5-1.2b-instruct`), lfm-open-1.0.
+final class LiteRtLmLfm2_5_1_2bInstruct extends LiteRtLmModel {
+  const LiteRtLmLfm2_5_1_2bInstruct._()
+    : super._(
+        id: 'lfm2.5-1.2b-instruct',
+        displayName: 'LFM2.5 1.2B Instruct',
+        family: 'lfm2',
+        archClass: 'conv-attention-hybrid',
+        license: 'lfm-open-1.0',
+        licenseUrl:
+            'https://huggingface.co/litert-community/LFM2.5-1.2B-Instruct/blob/9d37139c974f98730f275e9e35a5a9c3674c8702/LICENSE',
+        variants: const [
+          _lfm2_5_1_2bInstruct$int8V0200,
+          _lfm2_5_1_2bInstruct$int4V0200,
+          _lfm2_5_1_2bInstruct$int4,
+          _lfm2_5_1_2bInstruct$int8,
+        ],
+      );
+
+  /// `LFM2.5-1.2B-Instruct_int8_v0200.litertlm`, 1.25 GB.
+  LiteRtLmVariant get int8V0200 => _lfm2_5_1_2bInstruct$int8V0200;
+
+  /// `LFM2.5-1.2B-Instruct_int4_v0200.litertlm`, 737 MB.
+  LiteRtLmVariant get int4V0200 => _lfm2_5_1_2bInstruct$int4V0200;
+
+  /// `LFM2.5-1.2B-Instruct_int4.litertlm`, 736 MB.
+  LiteRtLmVariant get int4 => _lfm2_5_1_2bInstruct$int4;
+
+  /// `LFM2.5-1.2B-Instruct_int8.litertlm`, 1.25 GB.
+  LiteRtLmVariant get int8 => _lfm2_5_1_2bInstruct$int8;
+}
+
+const _lfm2_5_1_2bInstruct$int8V0200 = LiteRtLmVariant._(
+  id: 'lfm2.5-1.2b-instruct/int8-v0200',
+  modelId: 'lfm2.5-1.2b-instruct',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2.5-1.2B-Instruct',
+    revision: '9d37139c974f98730f275e9e35a5a9c3674c8702',
+    path: 'LFM2.5-1.2B-Instruct_int8_v0200.litertlm',
+    sha256: '1daff49ce91983f18e7f55eaa55e61e370ca960435d390dad2d962fb75bc8f30',
+    sizeBytes: 1248985088,
+    installFilename: 'LFM2.5-1.2B-Instruct_int8_v0200.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.gpu,
+    supportImage: false,
+    supportAudio: false,
+  ),
+  supportsImage: false,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: false,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+);
+
+const _lfm2_5_1_2bInstruct$int4V0200 = LiteRtLmVariant._(
+  id: 'lfm2.5-1.2b-instruct/int4-v0200',
+  modelId: 'lfm2.5-1.2b-instruct',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2.5-1.2B-Instruct',
+    revision: '9d37139c974f98730f275e9e35a5a9c3674c8702',
+    path: 'LFM2.5-1.2B-Instruct_int4_v0200.litertlm',
+    sha256: '44d1e3d002b84f68fe22ebd5605499d5b4dcfa721f9db0160db1ec7d2519591e',
+    sizeBytes: 737427456,
+    installFilename: 'LFM2.5-1.2B-Instruct_int4_v0200.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.gpu,
+    supportImage: false,
+    supportAudio: false,
+  ),
+  supportsImage: false,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: false,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+);
+
+const _lfm2_5_1_2bInstruct$int4 = LiteRtLmVariant._(
+  id: 'lfm2.5-1.2b-instruct/int4',
+  modelId: 'lfm2.5-1.2b-instruct',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2.5-1.2B-Instruct',
+    revision: '9d37139c974f98730f275e9e35a5a9c3674c8702',
+    path: 'LFM2.5-1.2B-Instruct_int4.litertlm',
+    sha256: 'e904729a8a8a0160658cb7cd22992e270a0547c05cc45b08c47ece5c0e29425b',
+    sizeBytes: 736015744,
+    installFilename: 'LFM2.5-1.2B-Instruct_int4.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.cpu,
+    supportImage: false,
+    supportAudio: false,
+  ),
+  supportsImage: false,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: false,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+  withheld: {PreferredBackend.gpu},
+);
+
+const _lfm2_5_1_2bInstruct$int8 = LiteRtLmVariant._(
+  id: 'lfm2.5-1.2b-instruct/int8',
+  modelId: 'lfm2.5-1.2b-instruct',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2.5-1.2B-Instruct',
+    revision: '9d37139c974f98730f275e9e35a5a9c3674c8702',
+    path: 'LFM2.5-1.2B-Instruct_int8.litertlm',
+    sha256: 'ed8201f88a1a116218bf03cf7cc5c33accdc2f6f502aa8d682f616beea1ec870',
+    sizeBytes: 1247091440,
+    installFilename: 'LFM2.5-1.2B-Instruct_int8.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.cpu,
+    supportImage: false,
+    supportAudio: false,
+  ),
+  supportsImage: false,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: false,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+  withheld: {PreferredBackend.gpu},
+);
+
+/// LFM2.5 1.2B JP (`lfm2.5-1.2b-jp`), lfm-open-1.0.
+final class LiteRtLmLfm2_5_1_2bJp extends LiteRtLmModel {
+  const LiteRtLmLfm2_5_1_2bJp._()
+    : super._(
+        id: 'lfm2.5-1.2b-jp',
+        displayName: 'LFM2.5 1.2B JP',
+        family: 'lfm2',
+        archClass: 'conv-attention-hybrid',
+        license: 'lfm-open-1.0',
+        licenseUrl:
+            'https://huggingface.co/litert-community/LFM2.5-1.2B-JP/blob/7b98700265057a717ff162b3212c6b263f82a175/LICENSE',
+        variants: const [
+          _lfm2_5_1_2bJp$int8V0200,
+          _lfm2_5_1_2bJp$int4V0200,
+          _lfm2_5_1_2bJp$int4,
+          _lfm2_5_1_2bJp$int8,
+        ],
+      );
+
+  /// `LFM2.5-1.2B-JP_int8_v0200.litertlm`, 1.25 GB.
+  LiteRtLmVariant get int8V0200 => _lfm2_5_1_2bJp$int8V0200;
+
+  /// `LFM2.5-1.2B-JP_int4_v0200.litertlm`, 737 MB.
+  LiteRtLmVariant get int4V0200 => _lfm2_5_1_2bJp$int4V0200;
+
+  /// `LFM2.5-1.2B-JP_int4.litertlm`, 736 MB.
+  LiteRtLmVariant get int4 => _lfm2_5_1_2bJp$int4;
+
+  /// `LFM2.5-1.2B-JP_int8.litertlm`, 1.24 GB.
+  LiteRtLmVariant get int8 => _lfm2_5_1_2bJp$int8;
+}
+
+const _lfm2_5_1_2bJp$int8V0200 = LiteRtLmVariant._(
+  id: 'lfm2.5-1.2b-jp/int8-v0200',
+  modelId: 'lfm2.5-1.2b-jp',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2.5-1.2B-JP',
+    revision: '7b98700265057a717ff162b3212c6b263f82a175',
+    path: 'LFM2.5-1.2B-JP_int8_v0200.litertlm',
+    sha256: '11a1d763418ae0a9382678ee6137db2092579faf06ecfea7583b0aa9e681d9e7',
+    sizeBytes: 1248985088,
+    installFilename: 'LFM2.5-1.2B-JP_int8_v0200.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.gpu,
+    supportImage: false,
+    supportAudio: false,
+  ),
+  supportsImage: false,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: false,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+);
+
+const _lfm2_5_1_2bJp$int4V0200 = LiteRtLmVariant._(
+  id: 'lfm2.5-1.2b-jp/int4-v0200',
+  modelId: 'lfm2.5-1.2b-jp',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2.5-1.2B-JP',
+    revision: '7b98700265057a717ff162b3212c6b263f82a175',
+    path: 'LFM2.5-1.2B-JP_int4_v0200.litertlm',
+    sha256: '3aadc995be7d50cdbaa76dc3bc3e782a2dccdac332fa1287bb267269a384824b',
+    sizeBytes: 737427456,
+    installFilename: 'LFM2.5-1.2B-JP_int4_v0200.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.gpu,
+    supportImage: false,
+    supportAudio: false,
+  ),
+  supportsImage: false,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: false,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+);
+
+const _lfm2_5_1_2bJp$int4 = LiteRtLmVariant._(
+  id: 'lfm2.5-1.2b-jp/int4',
+  modelId: 'lfm2.5-1.2b-jp',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2.5-1.2B-JP',
+    revision: '7b98700265057a717ff162b3212c6b263f82a175',
+    path: 'LFM2.5-1.2B-JP_int4.litertlm',
+    sha256: '30b9c28dbcfd63d32cda5e170ad093596b4e25cb6f8651b11bec08f85df7a301',
+    sizeBytes: 736083968,
+    installFilename: 'LFM2.5-1.2B-JP_int4.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.cpu,
+    supportImage: false,
+    supportAudio: false,
+  ),
+  supportsImage: false,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: false,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+  withheld: {PreferredBackend.gpu},
+);
+
+const _lfm2_5_1_2bJp$int8 = LiteRtLmVariant._(
+  id: 'lfm2.5-1.2b-jp/int8',
+  modelId: 'lfm2.5-1.2b-jp',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2.5-1.2B-JP',
+    revision: '7b98700265057a717ff162b3212c6b263f82a175',
+    path: 'LFM2.5-1.2B-JP_int8.litertlm',
+    sha256: '98b3e9bdb2ead54776c067ed4e53143380070ac33b1a2e7957a7d8d6bb7367b5',
+    sizeBytes: 1244659712,
+    installFilename: 'LFM2.5-1.2B-JP_int8.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.cpu,
+    supportImage: false,
+    supportAudio: false,
+  ),
+  supportsImage: false,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: false,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+  withheld: {PreferredBackend.gpu},
+);
+
+/// LFM2.5 1.2B JP 202606 (`lfm2.5-1.2b-jp-202606`), lfm-open-1.0.
+final class LiteRtLmLfm2_5_1_2bJp202606 extends LiteRtLmModel {
+  const LiteRtLmLfm2_5_1_2bJp202606._()
+    : super._(
+        id: 'lfm2.5-1.2b-jp-202606',
+        displayName: 'LFM2.5 1.2B JP 202606',
+        family: 'lfm2',
+        archClass: 'conv-attention-hybrid',
+        license: 'lfm-open-1.0',
+        licenseUrl:
+            'https://huggingface.co/litert-community/LFM2.5-1.2B-JP-202606/blob/92e4f740c2cb59a1a047e121fbc217b84c81a064/LICENSE',
+        variants: const [
+          _lfm2_5_1_2bJp202606$int8Ekv2048,
+          _lfm2_5_1_2bJp202606$npuSm8850,
+        ],
+      );
+
+  /// `LFM2.5-1.2B-JP-202606_int8_ekv2048.litertlm`, 1.21 GB.
+  LiteRtLmVariant get int8Ekv2048 => _lfm2_5_1_2bJp202606$int8Ekv2048;
+
+  /// `LFM2.5-1.2B-JP-202606_Qualcomm_SM8850.litertlm`, 1.35 GB.
+  LiteRtLmVariant get npuSm8850 => _lfm2_5_1_2bJp202606$npuSm8850;
+}
+
+const _lfm2_5_1_2bJp202606$int8Ekv2048 = LiteRtLmVariant._(
+  id: 'lfm2.5-1.2b-jp-202606/int8-ekv2048',
+  modelId: 'lfm2.5-1.2b-jp-202606',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2.5-1.2B-JP-202606',
+    revision: '92e4f740c2cb59a1a047e121fbc217b84c81a064',
+    path: 'LFM2.5-1.2B-JP-202606_int8_ekv2048.litertlm',
+    sha256: 'd9dd8077bb4777bcd28e9ddeb5e68828eb5b88b13d479aa45ecc3da5324f6a82',
+    sizeBytes: 1214513152,
+    installFilename: 'LFM2.5-1.2B-JP-202606_int8_ekv2048.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 2048,
+    preferredBackend: PreferredBackend.cpu,
+    supportImage: false,
+    supportAudio: false,
+  ),
+  supportsImage: false,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: false,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+);
+
+const _lfm2_5_1_2bJp202606$npuSm8850 = LiteRtLmVariant._(
+  id: 'lfm2.5-1.2b-jp-202606/npu-sm8850',
+  modelId: 'lfm2.5-1.2b-jp-202606',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2.5-1.2B-JP-202606',
+    revision: '92e4f740c2cb59a1a047e121fbc217b84c81a064',
+    path: 'LFM2.5-1.2B-JP-202606_Qualcomm_SM8850.litertlm',
+    sha256: '98df3b7f3b04d14f32fb0c6240bf3f446efba641a12abe14231fa80be407b8cf',
+    sizeBytes: 1352287488,
+    installFilename: 'LFM2.5-1.2B-JP-202606_Qualcomm_SM8850.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 2048,
+    preferredBackend: PreferredBackend.npu,
+    supportImage: false,
+    supportAudio: false,
+  ),
+  supportsImage: false,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: false,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.npu},
+  npuTarget: LiteRtLmNpuTarget(vendor: 'Qualcomm', soc: 'SM8850'),
+  requiredMaxTokens: 2048,
+);
+
+/// LFM2.5 1.2B Thinking (`lfm2.5-1.2b-thinking`), lfm-open-1.0.
+final class LiteRtLmLfm2_5_1_2bThinking extends LiteRtLmModel {
+  const LiteRtLmLfm2_5_1_2bThinking._()
+    : super._(
+        id: 'lfm2.5-1.2b-thinking',
+        displayName: 'LFM2.5 1.2B Thinking',
+        family: 'lfm2',
+        archClass: 'conv-attention-hybrid',
+        license: 'lfm-open-1.0',
+        licenseUrl:
+            'https://huggingface.co/litert-community/LFM2.5-1.2B-Thinking/blob/a9a5e563410d19a9476beb578df4a5c6c5d4daae/LICENSE',
+        variants: const [
+          _lfm2_5_1_2bThinking$int8V0200,
+          _lfm2_5_1_2bThinking$int4V0200,
+          _lfm2_5_1_2bThinking$int4,
+          _lfm2_5_1_2bThinking$int8,
+        ],
+      );
+
+  /// `LFM2.5-1.2B-Thinking_int8_v0200.litertlm`, 1.25 GB.
+  LiteRtLmVariant get int8V0200 => _lfm2_5_1_2bThinking$int8V0200;
+
+  /// `LFM2.5-1.2B-Thinking_int4_v0200.litertlm`, 737 MB.
+  LiteRtLmVariant get int4V0200 => _lfm2_5_1_2bThinking$int4V0200;
+
+  /// `LFM2.5-1.2B-Thinking_int4.litertlm`, 736 MB.
+  LiteRtLmVariant get int4 => _lfm2_5_1_2bThinking$int4;
+
+  /// `LFM2.5-1.2B-Thinking_int8.litertlm`, 1.24 GB.
+  LiteRtLmVariant get int8 => _lfm2_5_1_2bThinking$int8;
+}
+
+const _lfm2_5_1_2bThinking$int8V0200 = LiteRtLmVariant._(
+  id: 'lfm2.5-1.2b-thinking/int8-v0200',
+  modelId: 'lfm2.5-1.2b-thinking',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2.5-1.2B-Thinking',
+    revision: 'a9a5e563410d19a9476beb578df4a5c6c5d4daae',
+    path: 'LFM2.5-1.2B-Thinking_int8_v0200.litertlm',
+    sha256: '50f3f2a3b6cd1957fe5a5b8d40f1982340f3f25bf4e11837ace1dba248ad0131',
+    sizeBytes: 1248985088,
+    installFilename: 'LFM2.5-1.2B-Thinking_int8_v0200.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.gpu,
+    supportImage: false,
+    supportAudio: false,
+  ),
+  supportsImage: false,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: true,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+);
+
+const _lfm2_5_1_2bThinking$int4V0200 = LiteRtLmVariant._(
+  id: 'lfm2.5-1.2b-thinking/int4-v0200',
+  modelId: 'lfm2.5-1.2b-thinking',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2.5-1.2B-Thinking',
+    revision: 'a9a5e563410d19a9476beb578df4a5c6c5d4daae',
+    path: 'LFM2.5-1.2B-Thinking_int4_v0200.litertlm',
+    sha256: '8cf87a5596a01012dced29a32fce46f301802e7b92384aa30ad3955ac3d01da9',
+    sizeBytes: 737427456,
+    installFilename: 'LFM2.5-1.2B-Thinking_int4_v0200.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.gpu,
+    supportImage: false,
+    supportAudio: false,
+  ),
+  supportsImage: false,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: true,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+);
+
+const _lfm2_5_1_2bThinking$int4 = LiteRtLmVariant._(
+  id: 'lfm2.5-1.2b-thinking/int4',
+  modelId: 'lfm2.5-1.2b-thinking',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2.5-1.2B-Thinking',
+    revision: 'a9a5e563410d19a9476beb578df4a5c6c5d4daae',
+    path: 'LFM2.5-1.2B-Thinking_int4.litertlm',
+    sha256: 'd5e0491428e225027d79c4790443e5cbb3551f6898fb8b03b965da0c0ff2329b',
+    sizeBytes: 736083968,
+    installFilename: 'LFM2.5-1.2B-Thinking_int4.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.cpu,
+    supportImage: false,
+    supportAudio: false,
+  ),
+  supportsImage: false,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: true,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+  withheld: {PreferredBackend.gpu},
+);
+
+const _lfm2_5_1_2bThinking$int8 = LiteRtLmVariant._(
+  id: 'lfm2.5-1.2b-thinking/int8',
+  modelId: 'lfm2.5-1.2b-thinking',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2.5-1.2B-Thinking',
+    revision: 'a9a5e563410d19a9476beb578df4a5c6c5d4daae',
+    path: 'LFM2.5-1.2B-Thinking_int8.litertlm',
+    sha256: '97129cb622ef2f9c1c64f62501a6789f2b2b2757922da9dce57c141269f46db5',
+    sizeBytes: 1244659712,
+    installFilename: 'LFM2.5-1.2B-Thinking_int8.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.cpu,
+    supportImage: false,
+    supportAudio: false,
+  ),
+  supportsImage: false,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: true,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+  withheld: {PreferredBackend.gpu},
+);
+
+/// LFM2.5 2.6B (`lfm2.5-2.6b`), lfm-open-1.0.
+final class LiteRtLmLfm2_5_2_6b extends LiteRtLmModel {
+  const LiteRtLmLfm2_5_2_6b._()
+    : super._(
+        id: 'lfm2.5-2.6b',
+        displayName: 'LFM2.5 2.6B',
+        family: 'lfm2',
+        archClass: 'conv-attention-hybrid',
+        license: 'lfm-open-1.0',
+        licenseUrl:
+            'https://huggingface.co/litert-community/LFM2.5-2.6B/blob/afd88a1ddb4591568977fcdf83a06b9f21ec758c/LICENSE',
+        variants: const [
+          _lfm2_5_2_6b$int8V0200,
+          _lfm2_5_2_6b$int4V0200,
+          _lfm2_5_2_6b$int4,
+          _lfm2_5_2_6b$int8,
+        ],
+      );
+
+  /// `LFM2.5-2.6B_int8_v0200.litertlm`, 2.87 GB.
+  LiteRtLmVariant get int8V0200 => _lfm2_5_2_6b$int8V0200;
+
+  /// `LFM2.5-2.6B_int4_v0200.litertlm`, 1.67 GB.
+  LiteRtLmVariant get int4V0200 => _lfm2_5_2_6b$int4V0200;
+
+  /// `LFM2.5-2.6B_int4.litertlm`, 1.67 GB.
+  LiteRtLmVariant get int4 => _lfm2_5_2_6b$int4;
+
+  /// `LFM2.5-2.6B_int8.litertlm`, 2.87 GB.
+  LiteRtLmVariant get int8 => _lfm2_5_2_6b$int8;
+}
+
+const _lfm2_5_2_6b$int8V0200 = LiteRtLmVariant._(
+  id: 'lfm2.5-2.6b/int8-v0200',
+  modelId: 'lfm2.5-2.6b',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2.5-2.6B',
+    revision: 'afd88a1ddb4591568977fcdf83a06b9f21ec758c',
+    path: 'LFM2.5-2.6B_int8_v0200.litertlm',
+    sha256: '995d9d285dfbf37a9eb8f6b96d1ebe90919343919216b8955aa1fa1aa6ab3ba3',
+    sizeBytes: 2868330496,
+    installFilename: 'LFM2.5-2.6B_int8_v0200.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.gpu,
+    supportImage: false,
+    supportAudio: false,
+  ),
+  supportsImage: false,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: true,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+);
+
+const _lfm2_5_2_6b$int4V0200 = LiteRtLmVariant._(
+  id: 'lfm2.5-2.6b/int4-v0200',
+  modelId: 'lfm2.5-2.6b',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2.5-2.6B',
+    revision: 'afd88a1ddb4591568977fcdf83a06b9f21ec758c',
+    path: 'LFM2.5-2.6B_int4_v0200.litertlm',
+    sha256: 'ed0c92df29ea582624ab21680ee085acc462fe11b046a946c33cfdc5e0cabd2b',
+    sizeBytes: 1670201344,
+    installFilename: 'LFM2.5-2.6B_int4_v0200.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.gpu,
+    supportImage: false,
+    supportAudio: false,
+  ),
+  supportsImage: false,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: true,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+);
+
+const _lfm2_5_2_6b$int4 = LiteRtLmVariant._(
+  id: 'lfm2.5-2.6b/int4',
+  modelId: 'lfm2.5-2.6b',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2.5-2.6B',
+    revision: 'afd88a1ddb4591568977fcdf83a06b9f21ec758c',
+    path: 'LFM2.5-2.6B_int4.litertlm',
+    sha256: '9df81c4ebe93f0a2bf227c5c071e7ed39098ea176febc4703d1f74dc533af88a',
+    sizeBytes: 1668251648,
+    installFilename: 'LFM2.5-2.6B_int4.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.cpu,
+    supportImage: false,
+    supportAudio: false,
+  ),
+  supportsImage: false,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: true,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+  withheld: {PreferredBackend.gpu},
+);
+
+const _lfm2_5_2_6b$int8 = LiteRtLmVariant._(
+  id: 'lfm2.5-2.6b/int8',
+  modelId: 'lfm2.5-2.6b',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2.5-2.6B',
+    revision: 'afd88a1ddb4591568977fcdf83a06b9f21ec758c',
+    path: 'LFM2.5-2.6B_int8.litertlm',
+    sha256: 'a29080bf6d171c4ede6085aa6acc90bdfc706e55d4e925535f31c00df3468c46',
+    sizeBytes: 2868297728,
+    installFilename: 'LFM2.5-2.6B_int8.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.cpu,
+    supportImage: false,
+    supportAudio: false,
+  ),
+  supportsImage: false,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: true,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+  withheld: {PreferredBackend.gpu},
+);
+
+/// LFM2.5 230M (`lfm2.5-230m`), lfm-open-1.0.
 final class LiteRtLmLfm2_5_230m extends LiteRtLmModel {
   const LiteRtLmLfm2_5_230m._()
     : super._(
@@ -1433,10 +2226,15 @@ final class LiteRtLmLfm2_5_230m extends LiteRtLmModel {
         displayName: 'LFM2.5 230M',
         family: 'lfm2',
         archClass: 'conv-attention-hybrid',
-        license: 'other',
+        license: 'lfm-open-1.0',
         licenseUrl:
-            'https://huggingface.co/LiquidAI/LFM2.5-230M/blob/main/LICENSE',
-        variants: const [_lfm2_5_230m$int4, _lfm2_5_230m$int8],
+            'https://huggingface.co/litert-community/LFM2.5-230M/blob/0e1778011c7c37347d039ed9ec5dcff4e962d619/LICENSE',
+        variants: const [
+          _lfm2_5_230m$int4,
+          _lfm2_5_230m$int8,
+          _lfm2_5_230m$int4V0200,
+          _lfm2_5_230m$int8V0200,
+        ],
       );
 
   /// `LFM2.5-230M_int4.litertlm`, 177 MB.
@@ -1444,6 +2242,12 @@ final class LiteRtLmLfm2_5_230m extends LiteRtLmModel {
 
   /// `LFM2.5-230M_int8.litertlm`, 266 MB.
   LiteRtLmVariant get int8 => _lfm2_5_230m$int8;
+
+  /// `LFM2.5-230M_int4_v0200.litertlm`, 178 MB.
+  LiteRtLmVariant get int4V0200 => _lfm2_5_230m$int4V0200;
+
+  /// `LFM2.5-230M_int8_v0200.litertlm`, 268 MB.
+  LiteRtLmVariant get int8V0200 => _lfm2_5_230m$int8V0200;
 }
 
 const _lfm2_5_230m$int4 = LiteRtLmVariant._(
@@ -1496,6 +2300,660 @@ const _lfm2_5_230m$int8 = LiteRtLmVariant._(
   supportsThinking: false,
   isWebBundle: false,
   textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+);
+
+const _lfm2_5_230m$int4V0200 = LiteRtLmVariant._(
+  id: 'lfm2.5-230m/int4-v0200',
+  modelId: 'lfm2.5-230m',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2.5-230M',
+    revision: '0e1778011c7c37347d039ed9ec5dcff4e962d619',
+    path: 'LFM2.5-230M_int4_v0200.litertlm',
+    sha256: '9b27bafc5626db0cc540811a514d529e9b6f5af62b2634666cbd62145f66aa85',
+    sizeBytes: 177831936,
+    installFilename: 'LFM2.5-230M_int4_v0200.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.gpu,
+    supportImage: false,
+    supportAudio: false,
+  ),
+  supportsImage: false,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: false,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+);
+
+const _lfm2_5_230m$int8V0200 = LiteRtLmVariant._(
+  id: 'lfm2.5-230m/int8-v0200',
+  modelId: 'lfm2.5-230m',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2.5-230M',
+    revision: '0e1778011c7c37347d039ed9ec5dcff4e962d619',
+    path: 'LFM2.5-230M_int8_v0200.litertlm',
+    sha256: 'e2a215d8238dc35790b80bfc698dbc13628394c5304b75dfb07f59dbe050c5b0',
+    sizeBytes: 268369920,
+    installFilename: 'LFM2.5-230M_int8_v0200.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.gpu,
+    supportImage: false,
+    supportAudio: false,
+  ),
+  supportsImage: false,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: false,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+);
+
+/// LFM2.5 350M (`lfm2.5-350m`), lfm-open-1.0.
+final class LiteRtLmLfm2_5_350m extends LiteRtLmModel {
+  const LiteRtLmLfm2_5_350m._()
+    : super._(
+        id: 'lfm2.5-350m',
+        displayName: 'LFM2.5 350M',
+        family: 'lfm2',
+        archClass: 'conv-attention-hybrid',
+        license: 'lfm-open-1.0',
+        licenseUrl:
+            'https://huggingface.co/litert-community/LFM2.5-350M/blob/0395836883b828507b95672db1a040d04bb1ba55/LICENSE',
+        variants: const [
+          _lfm2_5_350m$int4V0200,
+          _lfm2_5_350m$int8V0200,
+          _lfm2_5_350m$int4CompositeV0190,
+        ],
+      );
+
+  /// `LFM2.5-350M_int4_v0200.litertlm`, 249 MB.
+  LiteRtLmVariant get int4V0200 => _lfm2_5_350m$int4V0200;
+
+  /// `LFM2.5-350M_int8_v0200.litertlm`, 406 MB.
+  LiteRtLmVariant get int8V0200 => _lfm2_5_350m$int8V0200;
+
+  /// `LFM2.5-350M_int4_gpu_composite_v0190.litertlm`, 249 MB.
+  LiteRtLmVariant get int4CompositeV0190 => _lfm2_5_350m$int4CompositeV0190;
+}
+
+const _lfm2_5_350m$int4V0200 = LiteRtLmVariant._(
+  id: 'lfm2.5-350m/int4-v0200',
+  modelId: 'lfm2.5-350m',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2.5-350M',
+    revision: '0395836883b828507b95672db1a040d04bb1ba55',
+    path: 'LFM2.5-350M_int4_v0200.litertlm',
+    sha256: '55d2d9a00e381ade19f58398067993b352b7ce148928e97aee39ba55bcbcd696',
+    sizeBytes: 248922112,
+    installFilename: 'LFM2.5-350M_int4_v0200.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.gpu,
+    supportImage: false,
+    supportAudio: false,
+  ),
+  supportsImage: false,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: false,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+);
+
+const _lfm2_5_350m$int8V0200 = LiteRtLmVariant._(
+  id: 'lfm2.5-350m/int8-v0200',
+  modelId: 'lfm2.5-350m',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2.5-350M',
+    revision: '0395836883b828507b95672db1a040d04bb1ba55',
+    path: 'LFM2.5-350M_int8_v0200.litertlm',
+    sha256: '86ec4d2d36b3a3b982fc90ff7a95b673f85444d6cfc70d926320d9e460b66d53',
+    sizeBytes: 406388736,
+    installFilename: 'LFM2.5-350M_int8_v0200.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.gpu,
+    supportImage: false,
+    supportAudio: false,
+  ),
+  supportsImage: false,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: false,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+);
+
+const _lfm2_5_350m$int4CompositeV0190 = LiteRtLmVariant._(
+  id: 'lfm2.5-350m/int4-composite-v0190',
+  modelId: 'lfm2.5-350m',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2.5-350M',
+    revision: '0395836883b828507b95672db1a040d04bb1ba55',
+    path: 'LFM2.5-350M_int4_gpu_composite_v0190.litertlm',
+    sha256: '18ef9e32a82ba6c45818275c53253bbac80e7e8f826092228e3d446816fb5ae7',
+    sizeBytes: 249184256,
+    installFilename: 'LFM2.5-350M_int4_gpu_composite_v0190.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.cpu,
+    supportImage: false,
+    supportAudio: false,
+  ),
+  supportsImage: false,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: false,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+  withheld: {PreferredBackend.gpu},
+);
+
+/// LFM2.5-Audio 1.5B (`lfm2.5-audio-1.5b`), lfm-open-1.0.
+final class LiteRtLmLfm2_5Audio1_5b extends LiteRtLmModel {
+  const LiteRtLmLfm2_5Audio1_5b._()
+    : super._(
+        id: 'lfm2.5-audio-1.5b',
+        displayName: 'LFM2.5-Audio 1.5B',
+        family: 'lfm2',
+        archClass: 'conv-attention-hybrid',
+        license: 'lfm-open-1.0',
+        licenseUrl:
+            'https://huggingface.co/litert-community/LFM2.5-Audio-1.5B/blob/25b10de77dcba10be64f9508d61b9ee94b740651/LICENSE',
+        variants: const [
+          _lfm2_5Audio1_5b$int8Ekv2048,
+          _lfm2_5Audio1_5b$npuSm8850,
+        ],
+      );
+
+  /// `LFM2.5-Audio-1.5B_int8_ekv2048.litertlm`, 1.47 GB.
+  LiteRtLmVariant get int8Ekv2048 => _lfm2_5Audio1_5b$int8Ekv2048;
+
+  /// `LFM2.5-Audio-1.5B_Qualcomm_SM8850.litertlm`, 1.61 GB.
+  LiteRtLmVariant get npuSm8850 => _lfm2_5Audio1_5b$npuSm8850;
+}
+
+const _lfm2_5Audio1_5b$int8Ekv2048 = LiteRtLmVariant._(
+  id: 'lfm2.5-audio-1.5b/int8-ekv2048',
+  modelId: 'lfm2.5-audio-1.5b',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2.5-Audio-1.5B',
+    revision: '25b10de77dcba10be64f9508d61b9ee94b740651',
+    path: 'LFM2.5-Audio-1.5B_int8_ekv2048.litertlm',
+    sha256: 'c3bdb87ac05b8b69db4b79c10a4eb1f953c7f34e24fba67e0e09e7b57d95f2ca',
+    sizeBytes: 1468764160,
+    installFilename: 'LFM2.5-Audio-1.5B_int8_ekv2048.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 2048,
+    preferredBackend: PreferredBackend.cpu,
+    supportImage: false,
+    supportAudio: true,
+  ),
+  supportsImage: false,
+  supportsAudio: true,
+  supportsFunctionCalls: false,
+  supportsThinking: false,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+);
+
+const _lfm2_5Audio1_5b$npuSm8850 = LiteRtLmVariant._(
+  id: 'lfm2.5-audio-1.5b/npu-sm8850',
+  modelId: 'lfm2.5-audio-1.5b',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2.5-Audio-1.5B',
+    revision: '25b10de77dcba10be64f9508d61b9ee94b740651',
+    path: 'LFM2.5-Audio-1.5B_Qualcomm_SM8850.litertlm',
+    sha256: 'c87539348b5ba61dcfa9fb104297899343a0299d7ab753b5a692049320bb1ffb',
+    sizeBytes: 1607206144,
+    installFilename: 'LFM2.5-Audio-1.5B_Qualcomm_SM8850.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 2048,
+    preferredBackend: PreferredBackend.npu,
+    supportImage: false,
+    supportAudio: true,
+  ),
+  supportsImage: false,
+  supportsAudio: true,
+  supportsFunctionCalls: false,
+  supportsThinking: false,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.npu},
+  npuTarget: LiteRtLmNpuTarget(vendor: 'Qualcomm', soc: 'SM8850'),
+  requiredMaxTokens: 2048,
+);
+
+/// LFM2.5-Audio 1.5B JP (`lfm2.5-audio-1.5b-jp`), lfm-open-1.0.
+final class LiteRtLmLfm2_5Audio1_5bJp extends LiteRtLmModel {
+  const LiteRtLmLfm2_5Audio1_5bJp._()
+    : super._(
+        id: 'lfm2.5-audio-1.5b-jp',
+        displayName: 'LFM2.5-Audio 1.5B JP',
+        family: 'lfm2',
+        archClass: 'conv-attention-hybrid',
+        license: 'lfm-open-1.0',
+        licenseUrl:
+            'https://huggingface.co/litert-community/LFM2.5-Audio-1.5B-JP/blob/46d441bad06a0513b6beedc4313dfbf106b61068/LICENSE',
+        variants: const [_lfm2_5Audio1_5bJp$int8Ekv2048],
+      );
+
+  /// `LFM2.5-Audio-1.5B-JP_int8_ekv2048.litertlm`, 1.47 GB.
+  LiteRtLmVariant get int8Ekv2048 => _lfm2_5Audio1_5bJp$int8Ekv2048;
+}
+
+const _lfm2_5Audio1_5bJp$int8Ekv2048 = LiteRtLmVariant._(
+  id: 'lfm2.5-audio-1.5b-jp/int8-ekv2048',
+  modelId: 'lfm2.5-audio-1.5b-jp',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2.5-Audio-1.5B-JP',
+    revision: '46d441bad06a0513b6beedc4313dfbf106b61068',
+    path: 'LFM2.5-Audio-1.5B-JP_int8_ekv2048.litertlm',
+    sha256: '025acd9f229c742f3168570f203a43a2099d3be5126e2c44b50650cd5de84837',
+    sizeBytes: 1468764160,
+    installFilename: 'LFM2.5-Audio-1.5B-JP_int8_ekv2048.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 2048,
+    preferredBackend: PreferredBackend.cpu,
+    supportImage: false,
+    supportAudio: true,
+  ),
+  supportsImage: false,
+  supportsAudio: true,
+  supportsFunctionCalls: false,
+  supportsThinking: false,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+);
+
+/// LFM2.5-VL 1.6B (`lfm2.5-vl-1.6b`), lfm-open-1.0.
+final class LiteRtLmLfm2_5Vl1_6b extends LiteRtLmModel {
+  const LiteRtLmLfm2_5Vl1_6b._()
+    : super._(
+        id: 'lfm2.5-vl-1.6b',
+        displayName: 'LFM2.5-VL 1.6B',
+        family: 'lfm2',
+        archClass: 'conv-attention-hybrid',
+        license: 'lfm-open-1.0',
+        licenseUrl:
+            'https://huggingface.co/litert-community/LFM2.5-VL-1.6B/blob/0cb39a3ff1f19f6611e06095d146e02a5def3d8b/LICENSE',
+        variants: const [_lfm2_5Vl1_6b$int4FixbV0200, _lfm2_5Vl1_6b$int4Fixb],
+      );
+
+  /// `LFM2.5-VL-1.6B_int4_fixB_v0200.litertlm`, 1.31 GB.
+  LiteRtLmVariant get int4FixbV0200 => _lfm2_5Vl1_6b$int4FixbV0200;
+
+  /// `LFM2.5-VL-1.6B_int4_fixB.litertlm`, 1.30 GB.
+  LiteRtLmVariant get int4Fixb => _lfm2_5Vl1_6b$int4Fixb;
+}
+
+const _lfm2_5Vl1_6b$int4FixbV0200 = LiteRtLmVariant._(
+  id: 'lfm2.5-vl-1.6b/int4-fixb-v0200',
+  modelId: 'lfm2.5-vl-1.6b',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2.5-VL-1.6B',
+    revision: '0cb39a3ff1f19f6611e06095d146e02a5def3d8b',
+    path: 'LFM2.5-VL-1.6B_int4_fixB_v0200.litertlm',
+    sha256: '964f4315c95a9a6036b7e9b7db1566e5cf498061906e8b2227c49aa337c65485',
+    sizeBytes: 1308311552,
+    installFilename: 'LFM2.5-VL-1.6B_int4_fixB_v0200.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.gpu,
+    supportImage: true,
+    supportAudio: false,
+  ),
+  supportsImage: true,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: false,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+);
+
+const _lfm2_5Vl1_6b$int4Fixb = LiteRtLmVariant._(
+  id: 'lfm2.5-vl-1.6b/int4-fixb',
+  modelId: 'lfm2.5-vl-1.6b',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2.5-VL-1.6B',
+    revision: '0cb39a3ff1f19f6611e06095d146e02a5def3d8b',
+    path: 'LFM2.5-VL-1.6B_int4_fixB.litertlm',
+    sha256: '30abec4f4bd2a22f3316acfc17028e819224ce3bdb876e8c7f33d25378e7dd56',
+    sizeBytes: 1298235392,
+    installFilename: 'LFM2.5-VL-1.6B_int4_fixB.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.cpu,
+    supportImage: true,
+    supportAudio: false,
+  ),
+  supportsImage: true,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: false,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+);
+
+/// LFM2.5-VL 1.6B Extract (`lfm2.5-vl-1.6b-extract`), lfm-open-1.0.
+final class LiteRtLmLfm2_5Vl1_6bExtract extends LiteRtLmModel {
+  const LiteRtLmLfm2_5Vl1_6bExtract._()
+    : super._(
+        id: 'lfm2.5-vl-1.6b-extract',
+        displayName: 'LFM2.5-VL 1.6B Extract',
+        family: 'lfm2',
+        archClass: 'conv-attention-hybrid',
+        license: 'lfm-open-1.0',
+        licenseUrl:
+            'https://huggingface.co/litert-community/LFM2.5-VL-1.6B-Extract/blob/426c9903271e8ac1be7d4735f2675725662ffcf1/LICENSE',
+        variants: const [_lfm2_5Vl1_6bExtract$int8Ekv2048],
+      );
+
+  /// `LFM2.5-VL-1.6B-Extract_int8_ekv2048.litertlm`, 1.65 GB.
+  LiteRtLmVariant get int8Ekv2048 => _lfm2_5Vl1_6bExtract$int8Ekv2048;
+}
+
+const _lfm2_5Vl1_6bExtract$int8Ekv2048 = LiteRtLmVariant._(
+  id: 'lfm2.5-vl-1.6b-extract/int8-ekv2048',
+  modelId: 'lfm2.5-vl-1.6b-extract',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2.5-VL-1.6B-Extract',
+    revision: '426c9903271e8ac1be7d4735f2675725662ffcf1',
+    path: 'LFM2.5-VL-1.6B-Extract_int8_ekv2048.litertlm',
+    sha256: '73ab24da572de726fff9784d75e2201e7db426eb2f70525cd0fb13ed5e840959',
+    sizeBytes: 1647722496,
+    installFilename: 'LFM2.5-VL-1.6B-Extract_int8_ekv2048.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 2048,
+    preferredBackend: PreferredBackend.cpu,
+    supportImage: true,
+    supportAudio: false,
+  ),
+  supportsImage: true,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: false,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+);
+
+/// LFM2.5-VL 3B (`lfm2.5-vl-3b`), lfm-open-1.0.
+final class LiteRtLmLfm2_5Vl3b extends LiteRtLmModel {
+  const LiteRtLmLfm2_5Vl3b._()
+    : super._(
+        id: 'lfm2.5-vl-3b',
+        displayName: 'LFM2.5-VL 3B',
+        family: 'lfm2',
+        archClass: 'conv-attention-hybrid',
+        license: 'lfm-open-1.0',
+        licenseUrl:
+            'https://huggingface.co/litert-community/LFM2.5-VL-3B/blob/9b889497df8cf63df816916f2e0642d7d9de95b1/LICENSE',
+        variants: const [_lfm2_5Vl3b$int4FixbV0200, _lfm2_5Vl3b$int4Fixb],
+      );
+
+  /// `LFM2.5-VL-3B_int4_fixB_v0200.litertlm`, 2.37 GB.
+  LiteRtLmVariant get int4FixbV0200 => _lfm2_5Vl3b$int4FixbV0200;
+
+  /// `LFM2.5-VL-3B_int4_fixB.litertlm`, 2.35 GB.
+  LiteRtLmVariant get int4Fixb => _lfm2_5Vl3b$int4Fixb;
+}
+
+const _lfm2_5Vl3b$int4FixbV0200 = LiteRtLmVariant._(
+  id: 'lfm2.5-vl-3b/int4-fixb-v0200',
+  modelId: 'lfm2.5-vl-3b',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2.5-VL-3B',
+    revision: '9b889497df8cf63df816916f2e0642d7d9de95b1',
+    path: 'LFM2.5-VL-3B_int4_fixB_v0200.litertlm',
+    sha256: 'c3f38ea08cd6cec3af2f823dc5ac42f99d51c406bab5da601369f73747d53afe',
+    sizeBytes: 2371600384,
+    installFilename: 'LFM2.5-VL-3B_int4_fixB_v0200.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.gpu,
+    supportImage: true,
+    supportAudio: false,
+  ),
+  supportsImage: true,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: false,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+);
+
+const _lfm2_5Vl3b$int4Fixb = LiteRtLmVariant._(
+  id: 'lfm2.5-vl-3b/int4-fixb',
+  modelId: 'lfm2.5-vl-3b',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2.5-VL-3B',
+    revision: '9b889497df8cf63df816916f2e0642d7d9de95b1',
+    path: 'LFM2.5-VL-3B_int4_fixB.litertlm',
+    sha256: '08b108daea829b01a9ef405a64ec4c4a553373ad0b96f3d3bdebe8e1737504fb',
+    sizeBytes: 2352152576,
+    installFilename: 'LFM2.5-VL-3B_int4_fixB.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.cpu,
+    supportImage: true,
+    supportAudio: false,
+  ),
+  supportsImage: true,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: false,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+);
+
+/// LFM2.5-VL 450M (`lfm2.5-vl-450m`), lfm-open-1.0.
+final class LiteRtLmLfm2_5Vl450m extends LiteRtLmModel {
+  const LiteRtLmLfm2_5Vl450m._()
+    : super._(
+        id: 'lfm2.5-vl-450m',
+        displayName: 'LFM2.5-VL 450M',
+        family: 'lfm2',
+        archClass: 'conv-attention-hybrid',
+        license: 'lfm-open-1.0',
+        licenseUrl:
+            'https://huggingface.co/litert-community/LFM2.5-VL-450M/blob/4c0f50f6aa2c710ed8aa0a7c7c5690e2ee6acfeb/LICENSE',
+        variants: const [_lfm2_5Vl450m$int4FixbV0200, _lfm2_5Vl450m$int4Fixb],
+      );
+
+  /// `LFM2.5-VL-450M_int4_fixB_v0200.litertlm`, 417 MB.
+  LiteRtLmVariant get int4FixbV0200 => _lfm2_5Vl450m$int4FixbV0200;
+
+  /// `LFM2.5-VL-450M_int4_fixB.litertlm`, 407 MB.
+  LiteRtLmVariant get int4Fixb => _lfm2_5Vl450m$int4Fixb;
+}
+
+const _lfm2_5Vl450m$int4FixbV0200 = LiteRtLmVariant._(
+  id: 'lfm2.5-vl-450m/int4-fixb-v0200',
+  modelId: 'lfm2.5-vl-450m',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2.5-VL-450M',
+    revision: '4c0f50f6aa2c710ed8aa0a7c7c5690e2ee6acfeb',
+    path: 'LFM2.5-VL-450M_int4_fixB_v0200.litertlm',
+    sha256: 'a9367581f4add81dfc3e95e46ad407a0f0050119f37ffb0321de62142cd92451',
+    sizeBytes: 416989184,
+    installFilename: 'LFM2.5-VL-450M_int4_fixB_v0200.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.gpu,
+    supportImage: true,
+    supportAudio: false,
+  ),
+  supportsImage: true,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: false,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+);
+
+const _lfm2_5Vl450m$int4Fixb = LiteRtLmVariant._(
+  id: 'lfm2.5-vl-450m/int4-fixb',
+  modelId: 'lfm2.5-vl-450m',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2.5-VL-450M',
+    revision: '4c0f50f6aa2c710ed8aa0a7c7c5690e2ee6acfeb',
+    path: 'LFM2.5-VL-450M_int4_fixB.litertlm',
+    sha256: '18cb1f93cf35cc8a7c3ea47a9854bacecccf2e80cca574e49e6da1bbd940fcec',
+    sizeBytes: 406896640,
+    installFilename: 'LFM2.5-VL-450M_int4_fixB.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.cpu,
+    supportImage: true,
+    supportAudio: false,
+  ),
+  supportsImage: true,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: false,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+);
+
+/// LFM2.5-VL 450M Extract (`lfm2.5-vl-450m-extract`), lfm-open-1.0.
+final class LiteRtLmLfm2_5Vl450mExtract extends LiteRtLmModel {
+  const LiteRtLmLfm2_5Vl450mExtract._()
+    : super._(
+        id: 'lfm2.5-vl-450m-extract',
+        displayName: 'LFM2.5-VL 450M Extract',
+        family: 'lfm2',
+        archClass: 'conv-attention-hybrid',
+        license: 'lfm-open-1.0',
+        licenseUrl:
+            'https://huggingface.co/litert-community/LFM2.5-VL-450M-Extract/blob/013b44838d50312179a65ae9324e2c0fa19cb297/LICENSE',
+        variants: const [
+          _lfm2_5Vl450mExtract$int8Ekv2048,
+          _lfm2_5Vl450mExtract$npuTensorG6,
+          _lfm2_5Vl450mExtract$npuSm8850,
+        ],
+      );
+
+  /// `LFM2.5-VL-450M-Extract_int8_ekv2048.litertlm`, 480 MB.
+  LiteRtLmVariant get int8Ekv2048 => _lfm2_5Vl450mExtract$int8Ekv2048;
+
+  /// `LFM2.5-VL-450M-Extract_Google_Tensor_G6.litertlm`, 825 MB.
+  LiteRtLmVariant get npuTensorG6 => _lfm2_5Vl450mExtract$npuTensorG6;
+
+  /// `LFM2.5-VL-450M-Extract_Qualcomm_SM8850.litertlm`, 566 MB.
+  LiteRtLmVariant get npuSm8850 => _lfm2_5Vl450mExtract$npuSm8850;
+}
+
+const _lfm2_5Vl450mExtract$int8Ekv2048 = LiteRtLmVariant._(
+  id: 'lfm2.5-vl-450m-extract/int8-ekv2048',
+  modelId: 'lfm2.5-vl-450m-extract',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2.5-VL-450M-Extract',
+    revision: '013b44838d50312179a65ae9324e2c0fa19cb297',
+    path: 'LFM2.5-VL-450M-Extract_int8_ekv2048.litertlm',
+    sha256: '22d01eb72a5900a71d2749ea9db91e9cc8366180b904206f76f3470c7c05d431',
+    sizeBytes: 479805440,
+    installFilename: 'LFM2.5-VL-450M-Extract_int8_ekv2048.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 2048,
+    preferredBackend: PreferredBackend.cpu,
+    supportImage: true,
+    supportAudio: false,
+  ),
+  supportsImage: true,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: false,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+);
+
+const _lfm2_5Vl450mExtract$npuTensorG6 = LiteRtLmVariant._(
+  id: 'lfm2.5-vl-450m-extract/npu-tensor-g6',
+  modelId: 'lfm2.5-vl-450m-extract',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2.5-VL-450M-Extract',
+    revision: '013b44838d50312179a65ae9324e2c0fa19cb297',
+    path: 'LFM2.5-VL-450M-Extract_Google_Tensor_G6.litertlm',
+    sha256: '202d087e462e1ed0dcca3ab36f278e640d6e959c28f4f6a89e541a4bdaa1b1dd',
+    sizeBytes: 825345280,
+    installFilename: 'LFM2.5-VL-450M-Extract_Google_Tensor_G6.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 2048,
+    preferredBackend: PreferredBackend.npu,
+    supportImage: true,
+    supportAudio: false,
+  ),
+  supportsImage: true,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: false,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.npu},
+  npuTarget: LiteRtLmNpuTarget(vendor: 'Google', soc: 'Tensor_G6'),
+  requiredMaxTokens: 2048,
+);
+
+const _lfm2_5Vl450mExtract$npuSm8850 = LiteRtLmVariant._(
+  id: 'lfm2.5-vl-450m-extract/npu-sm8850',
+  modelId: 'lfm2.5-vl-450m-extract',
+  file: ModelArtifact(
+    repo: 'litert-community/LFM2.5-VL-450M-Extract',
+    revision: '013b44838d50312179a65ae9324e2c0fa19cb297',
+    path: 'LFM2.5-VL-450M-Extract_Qualcomm_SM8850.litertlm',
+    sha256: '52b7e8ed8fedfc6ea27a46a176db8dca8edbef54d7dd878b374432748e0213c3',
+    sizeBytes: 565544192,
+    installFilename: 'LFM2.5-VL-450M-Extract_Qualcomm_SM8850.litertlm',
+  ),
+  modelType: ModelType.general,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 2048,
+    preferredBackend: PreferredBackend.npu,
+    supportImage: true,
+    supportAudio: false,
+  ),
+  supportsImage: true,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: false,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.npu},
+  npuTarget: LiteRtLmNpuTarget(vendor: 'Qualcomm', soc: 'SM8850'),
+  requiredMaxTokens: 2048,
 );
 
 /// LLaVA-OneVision 0.5B (`llava-onevision-0.5b`), apache-2.0.

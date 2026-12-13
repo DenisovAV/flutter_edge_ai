@@ -1,0 +1,57 @@
+# Model registry entry. Schema and rules: model_registry/README.md.
+# Added 2026-12-12 with the LFM catalog. Tool calls are off: LiteRT-LM 0.20 refuses
+# constrained decoding for the LFM2 data processor, and litertlm_dart enables it
+# with tools; they work from LiteRT-LM 0.21 (decided 2026-12-12: from 0.21 only).
+# Not run here yet. The plain int4/int8 exports are not added: never run, and the
+# repository replaced their bytes after the pin.
+id: lfm2.5-350m
+kind: llm
+package: flutter_edge_ai_litertlm
+display_name: LFM2.5 350M
+family: lfm2
+arch_class: conv-attention-hybrid
+license: lfm-open-1.0
+license_url: https://huggingface.co/litert-community/LFM2.5-350M/blob/0395836883b828507b95672db1a040d04bb1ba55/LICENSE
+model_type: general
+capabilities:
+  image: false
+  audio: false
+  function_calls: false
+  thinking: false
+runtime:
+  max_tokens: 4096
+  preferred_backend: gpu
+variants:
+- slug: int4-v0200
+  file_type: litertlm
+  file:
+    repo: litert-community/LFM2.5-350M
+    revision: 0395836883b828507b95672db1a040d04bb1ba55
+    path: LFM2.5-350M_int4_v0200.litertlm
+    sha256: 55d2d9a00e381ade19f58398067993b352b7ce148928e97aee39ba55bcbcd696
+    size: 248922112
+    install_filename: LFM2.5-350M_int4_v0200.litertlm
+- slug: int8-v0200
+  file_type: litertlm
+  file:
+    repo: litert-community/LFM2.5-350M
+    revision: 0395836883b828507b95672db1a040d04bb1ba55
+    path: LFM2.5-350M_int8_v0200.litertlm
+    sha256: 86ec4d2d36b3a3b982fc90ff7a95b673f85444d6cfc70d926320d9e460b66d53
+    size: 406388736
+    install_filename: LFM2.5-350M_int8_v0200.litertlm
+- slug: int4-composite-v0190
+  file_type: litertlm
+  file:
+    repo: litert-community/LFM2.5-350M
+    revision: 0395836883b828507b95672db1a040d04bb1ba55
+    path: LFM2.5-350M_int4_gpu_composite_v0190.litertlm
+    sha256: 18ef9e32a82ba6c45818275c53253bbac80e7e8f826092228e3d446816fb5ae7
+    size: 249184256
+    install_filename: LFM2.5-350M_int4_gpu_composite_v0190.litertlm
+  runtime:
+    preferred_backend: cpu
+  withhold_backends:
+    gpu:
+      reason: "A LiteRT-LM 0.19 GPU composite: refused at GPU engine create on 0.20 (\"the graph is not fully delegated\"), measured for LFM2-700M on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12). It answers on the CPU; the _v0200 build runs on the GPU."
+      issue: https://github.com/DenisovAV/flutter_edge_ai/pull/1004

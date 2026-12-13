@@ -1,0 +1,71 @@
+# Model registry entry. Schema and rules: model_registry/README.md.
+# Added 2026-12-12 with the LFM catalog. Tool calls are off: LiteRT-LM 0.20 refuses
+# constrained decoding for the LFM2 data processor, and litertlm_dart enables it
+# with tools; they work from LiteRT-LM 0.21 (decided 2026-12-12: from 0.21 only).
+# Japanese. Not run here yet.
+id: lfm2.5-1.2b-jp
+kind: llm
+package: flutter_edge_ai_litertlm
+display_name: LFM2.5 1.2B JP
+family: lfm2
+arch_class: conv-attention-hybrid
+license: lfm-open-1.0
+license_url: https://huggingface.co/litert-community/LFM2.5-1.2B-JP/blob/7b98700265057a717ff162b3212c6b263f82a175/LICENSE
+model_type: general
+capabilities:
+  image: false
+  audio: false
+  function_calls: false
+  thinking: false
+runtime:
+  max_tokens: 4096
+  preferred_backend: gpu
+variants:
+- slug: int8-v0200
+  file_type: litertlm
+  file:
+    repo: litert-community/LFM2.5-1.2B-JP
+    revision: 7b98700265057a717ff162b3212c6b263f82a175
+    path: LFM2.5-1.2B-JP_int8_v0200.litertlm
+    sha256: 11a1d763418ae0a9382678ee6137db2092579faf06ecfea7583b0aa9e681d9e7
+    size: 1248985088
+    install_filename: LFM2.5-1.2B-JP_int8_v0200.litertlm
+- slug: int4-v0200
+  file_type: litertlm
+  file:
+    repo: litert-community/LFM2.5-1.2B-JP
+    revision: 7b98700265057a717ff162b3212c6b263f82a175
+    path: LFM2.5-1.2B-JP_int4_v0200.litertlm
+    sha256: 3aadc995be7d50cdbaa76dc3bc3e782a2dccdac332fa1287bb267269a384824b
+    size: 737427456
+    install_filename: LFM2.5-1.2B-JP_int4_v0200.litertlm
+- slug: int4
+  file_type: litertlm
+  file:
+    repo: litert-community/LFM2.5-1.2B-JP
+    revision: 7b98700265057a717ff162b3212c6b263f82a175
+    path: LFM2.5-1.2B-JP_int4.litertlm
+    sha256: 30b9c28dbcfd63d32cda5e170ad093596b4e25cb6f8651b11bec08f85df7a301
+    size: 736083968
+    install_filename: LFM2.5-1.2B-JP_int4.litertlm
+  runtime:
+    preferred_backend: cpu
+  withhold_backends:
+    gpu:
+      reason: "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU."
+      issue: https://github.com/DenisovAV/flutter_edge_ai/pull/1004
+- slug: int8
+  file_type: litertlm
+  file:
+    repo: litert-community/LFM2.5-1.2B-JP
+    revision: 7b98700265057a717ff162b3212c6b263f82a175
+    path: LFM2.5-1.2B-JP_int8.litertlm
+    sha256: 98b3e9bdb2ead54776c067ed4e53143380070ac33b1a2e7957a7d8d6bb7367b5
+    size: 1244659712
+    install_filename: LFM2.5-1.2B-JP_int8.litertlm
+  runtime:
+    preferred_backend: cpu
+  withhold_backends:
+    gpu:
+      reason: "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU."
+      issue: https://github.com/DenisovAV/flutter_edge_ai/pull/1004

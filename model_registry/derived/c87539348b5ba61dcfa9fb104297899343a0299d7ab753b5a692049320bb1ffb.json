@@ -1,0 +1,112 @@
+{
+  "container_version": "1.9.0",
+  "size": 1607206144,
+  "npu_target": "Qualcomm/SM8850",
+  "llm_metadata_max_num_tokens": 2048,
+  "kv_cache_length": 2048,
+  "prefill_decode_signatures": {
+    "prefill_128": {
+      "kv_cache_k_2": [
+        1,
+        8,
+        2048,
+        64
+      ],
+      "kv_cache_v_2": [
+        1,
+        8,
+        64,
+        2048
+      ]
+    },
+    "decode": {
+      "kv_cache_k_2": [
+        1,
+        8,
+        2048,
+        64
+      ],
+      "kv_cache_v_2": [
+        1,
+        8,
+        64,
+        2048
+      ]
+    }
+  },
+  "system_metadata": {
+    "Authors": "ODML",
+    "uuid": "981d6b4b-106e-4f66-ab92-3e9c198d358d",
+    "creation_timestamp": "2026-12-09T01:35:50.572324+00:00"
+  },
+  "sections": [
+    {
+      "data_type": "LlmMetadataProto",
+      "length": 2270,
+      "items": {
+        "sha256": "ad789d91ec11dc586dc6321faa175f42eafc7cff872bfbc4341e94a92fb048c9"
+      }
+    },
+    {
+      "data_type": "ExecutorMetadataProto",
+      "length": 1429,
+      "items": {
+        "sha256": "56b7e05b0ad3ab4a16b83bf6f4382d32754c06838b57a58f079612f2a106f3b4"
+      }
+    },
+    {
+      "data_type": "HF_Tokenizer_Zlib",
+      "length": 906859,
+      "items": {
+        "sha256": "91a600063b1b47010f626fb2182b6aa5f812e898337c77fed8fd0d38e5f900da"
+      }
+    },
+    {
+      "data_type": "TFLiteModel",
+      "model_type": "tf_lite_prefill_decode",
+      "length": 1215431600,
+      "npu_target": "Qualcomm/SM8850",
+      "items": {
+        "model_type": "tf_lite_prefill_decode",
+        "sha256": "15cd4b0419936ed95b225f32a36207fd2832b3b737c77ec3d951f1fc75160831"
+      }
+    },
+    {
+      "data_type": "TFLiteModel",
+      "model_type": "tf_lite_embedder",
+      "length": 135794728,
+      "items": {
+        "model_type": "tf_lite_embedder",
+        "sha256": "0212f4cb4731b2496de67de524186b170052c14d037cb83b43480e90f5274aac"
+      }
+    },
+    {
+      "data_type": "TFLiteModel",
+      "model_type": "tf_lite_audio_encoder_hw",
+      "length": 244389552,
+      "npu_target": "Qualcomm/SM8850",
+      "items": {
+        "model_type": "tf_lite_audio_encoder_hw",
+        "sha256": "f129064c2e97faa4a69dbcac47882991435fbdb9bc5c9b0801dd046fe610d7d6"
+      }
+    },
+    {
+      "data_type": "TFLiteModel",
+      "model_type": "tf_lite_audio_adapter",
+      "length": 10508672,
+      "items": {
+        "model_type": "tf_lite_audio_adapter",
+        "sha256": "fb43d040bcf73626a52dc8b3d3df1fccbed71d108a5331cc5263f5c805ef5bf8"
+      }
+    },
+    {
+      "data_type": "TFLiteModel",
+      "model_type": "tf_lite_aux",
+      "length": 66816,
+      "items": {
+        "model_type": "tf_lite_aux",
+        "sha256": "19160060e9a854fa32782cb04ec571d18153383c2404d24a150ce39a86163b3c"
+      }
+    }
+  ]
+}

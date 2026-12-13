@@ -1,0 +1,38 @@
+# Model registry entry. Schema and rules: model_registry/README.md.
+# Added 2026-12-12 with the LFM catalog. Tool calls are off: LiteRT-LM 0.20 refuses
+# constrained decoding for the LFM2 data processor, and litertlm_dart enables it
+# with tools; they work from LiteRT-LM 0.21 (decided 2026-12-12: from 0.21 only).
+# Japanese audio in, text out; the speech/*.tflite speech-output files are not
+# catalogued. Not run here yet; its NPU builds are not added until they run.
+# The CPU bundle is compiled for a 2048-token cache and its metadata says 4096; LiteRT-LM
+# uses the model's 2048 whatever maxTokens asks ("Using model limit"): a longer prompt is
+# refused (ContextFullException) and a reply stops at 2048 tokens, measured on
+# LFM2.5-Audio-1.5B int8_ekv2048, macOS CPU and Metal, maxNumTokens 4096 and unset
+# (2026-12-13). The context defaults to 2048.
+id: lfm2.5-audio-1.5b-jp
+kind: llm
+package: flutter_edge_ai_litertlm
+display_name: LFM2.5-Audio 1.5B JP
+family: lfm2
+arch_class: conv-attention-hybrid
+license: lfm-open-1.0
+license_url: https://huggingface.co/litert-community/LFM2.5-Audio-1.5B-JP/blob/46d441bad06a0513b6beedc4313dfbf106b61068/LICENSE
+model_type: general
+capabilities:
+  image: false
+  audio: true
+  function_calls: false
+  thinking: false
+runtime:
+  max_tokens: 2048
+  preferred_backend: cpu
+variants:
+- slug: int8-ekv2048
+  file_type: litertlm
+  file:
+    repo: litert-community/LFM2.5-Audio-1.5B-JP
+    revision: 46d441bad06a0513b6beedc4313dfbf106b61068
+    path: LFM2.5-Audio-1.5B-JP_int8_ekv2048.litertlm
+    sha256: 025acd9f229c742f3168570f203a43a2099d3be5126e2c44b50650cd5de84837
+    size: 1468764160
+    install_filename: LFM2.5-Audio-1.5B-JP_int8_ekv2048.litertlm

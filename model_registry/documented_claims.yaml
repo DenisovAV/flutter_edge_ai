@@ -18,6 +18,64 @@
 # EmbeddingGemma 2 bundles, and on Linux arm64 everything but the CPU and what
 # the Arduino VENTUNO Q (QCS8275) runs below.
 
+# --- LFM on DDP phones and a Mac (PR #1004, 2026-12-12) --------------------
+# Not FEA_EVIDENCE runs: the phones ran a scratch suite in the example app
+# (core + flutter_edge_ai_litertlm, litertlm_dart 0.20.2+1, native-v0.20.2-a),
+# the Mac plain Dart programs over litertlm_dart 0.20.2+1. The PR body names the logs.
+- what: LFM2.5-VL 450M Extract on the NPU, fields read from the top and the bottom of a test
+    image (DDP Pixel 11, Tensor G6; DDP Galaxy S26+, SM8850), vision encoder on the NPU
+  variants: [lfm2.5-vl-450m-extract/npu-tensor-g6, lfm2.5-vl-450m-extract/npu-sm8850]
+  hosts: [android_arm64]
+  backends: [npu]
+  status: documented
+  source: "PR #1004, DDP runs through the example app, 2026-12-12 19:35-20:29 UTC"
+- what: LFM2.5 1.2B JP 202606 text and LFM2.5-Audio 1.5B transcription (word for word, audio
+    encoder on the NPU) on the NPU (DDP Galaxy S26+, SM8850)
+  variants: [lfm2.5-1.2b-jp-202606/npu-sm8850, lfm2.5-audio-1.5b/npu-sm8850]
+  hosts: [android_arm64]
+  backends: [npu]
+  status: documented
+  source: "PR #1004, DDP runs through the example app, 2026-12-12 20:13-20:29 UTC"
+- what: LFM2.5 1.2B Instruct int8_v0200 text on the GPU (DDP Galaxy S25 Ultra, Adreno 830)
+  variants: [lfm2.5-1.2b-instruct/int8-v0200]
+  hosts: [android_arm64]
+  backends: [gpu]
+  status: documented
+  source: "PR #1004, DDP run through the example app, 2026-12-12 20:30-20:39 UTC"
+- what: LFM text on macOS CPU and Metal through litertlm_dart 0.20.2+1 (two-turn memory,
+    JSON response format); LFM2.5-VL 1.6B fixB reads the whole test image with the text model on either (vision
+    encoder on the CPU)
+  variants: [lfm2-700m/int4-v0200, lfm2.5-1.2b-instruct/int8-v0200, lfm2.5-230m/int4-v0200,
+    lfm2.5-vl-1.6b/int4-fixb-v0200]
+  hosts: [macos_arm64]
+  backends: [cpu, gpu]
+  status: documented
+  source: "PR #1004, Mac mini M5 Pro plain Dart runs, 2026-12-12"
+- what: LFM on the macOS CPU through litertlm_dart 0.20.2+1 (plain 1.2B Instruct int4, the
+    LFM2 700M 0.19 composite, LFM2.5 1.2B Thinking with thinking on, LFM2.5-Audio 1.5B
+    transcription word for word)
+  variants: [lfm2.5-1.2b-instruct/int4, lfm2-700m/int4-composite-v0190,
+    lfm2.5-1.2b-thinking/int4-v0200, lfm2.5-audio-1.5b/int8-ekv2048]
+  hosts: [macos_arm64]
+  backends: [cpu]
+  status: documented
+  source: "PR #1004, Mac mini M5 Pro plain Dart runs, 2026-12-12"
+
+- what: LFM2.5-VL 450M int4_fixB reads the whole test image (ruler 1-16, word and circle colour)
+    with the text model on the CPU and on Metal (vision encoder on the CPU), litertlm_dart 0.20.2+1
+  variants: [lfm2.5-vl-450m/int4-fixb]
+  hosts: [macos_arm64]
+  backends: [cpu, gpu]
+  status: documented
+  source: "PR #1004, Mac mini M5 Pro plain Dart runs, 2026-12-13"
+- what: LFM2.5 2.6B int4_v0200 on the macOS CPU through litertlm_dart 0.20.2+1, thinking unset,
+    off and on (the thought always goes to the thought channel, the text holds the answer)
+  variants: [lfm2.5-2.6b/int4-v0200]
+  hosts: [macos_arm64]
+  backends: [cpu]
+  status: documented
+  source: "PR #1004, Mac mini M5 Pro plain Dart runs, 2026-12-13"
+
 # --- GPU_ARTISAN on an Android GPU (PRs #929, #930, 2026-12-04/05 UTC) -----
 - what: Gemma 4 E2B's GPU_ARTISAN build on the GPU, text and a tool call, and beside the
     generic E2B on the GPU in one process (DDP Galaxy S25 Ultra, Adreno 830)

@@ -1,0 +1,38 @@
+# Model registry entry. Schema and rules: model_registry/README.md.
+# Added 2026-12-12 with the LFM catalog. Tool calls are off: LiteRT-LM 0.20 refuses
+# constrained decoding for the LFM2 data processor, and litertlm_dart enables it
+# with tools; they work from LiteRT-LM 0.21 (decided 2026-12-12: from 0.21 only).
+# Extracts fields from an image as JSON. Not run here yet; its NPU builds are not added
+# until they run.
+# The CPU bundle is compiled for a 2048-token cache and its metadata says 4096; LiteRT-LM
+# uses the model's 2048 whatever maxTokens asks ("Using model limit"): a longer prompt is
+# refused (ContextFullException) and a reply stops at 2048 tokens, measured on
+# LFM2.5-Audio-1.5B int8_ekv2048, macOS CPU and Metal, maxNumTokens 4096 and unset
+# (2026-12-13). The context defaults to 2048.
+id: lfm2.5-vl-1.6b-extract
+kind: llm
+package: flutter_edge_ai_litertlm
+display_name: LFM2.5-VL 1.6B Extract
+family: lfm2
+arch_class: conv-attention-hybrid
+license: lfm-open-1.0
+license_url: https://huggingface.co/litert-community/LFM2.5-VL-1.6B-Extract/blob/426c9903271e8ac1be7d4735f2675725662ffcf1/LICENSE
+model_type: general
+capabilities:
+  image: true
+  audio: false
+  function_calls: false
+  thinking: false
+runtime:
+  max_tokens: 2048
+  preferred_backend: cpu
+variants:
+- slug: int8-ekv2048
+  file_type: litertlm
+  file:
+    repo: litert-community/LFM2.5-VL-1.6B-Extract
+    revision: 426c9903271e8ac1be7d4735f2675725662ffcf1
+    path: LFM2.5-VL-1.6B-Extract_int8_ekv2048.litertlm
+    sha256: 73ab24da572de726fff9784d75e2201e7db426eb2f70525cd0fb13ed5e840959
+    size: 1647722496
+    install_filename: LFM2.5-VL-1.6B-Extract_int8_ekv2048.litertlm

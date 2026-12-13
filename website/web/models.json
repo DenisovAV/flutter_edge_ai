@@ -5451,14 +5451,1496 @@
    ]
   },
   {
+   "id": "lfm2-700m",
+   "kind": "llm",
+   "package": "flutter_edge_ai_litertlm",
+   "display_name": "LFM2 700M",
+   "family": "lfm2",
+   "arch_class": "conv-attention-hybrid",
+   "license": "lfm-open-1.0",
+   "license_url": "https://huggingface.co/LiquidAI/LFM2-700M/blob/86f49fc9a3800c3a325b7320bde179c318062583/LICENSE",
+   "variants": [
+    {
+     "id": "lfm2-700m/int4-v0200",
+     "slug": "int4-v0200",
+     "file": {
+      "repo": "litert-community/LFM2-700M",
+      "revision": "bd527c8c0d39e937c578b7b9f76c4d0ebb65541e",
+      "path": "LFM2-700M_int4_v0200.litertlm",
+      "sha256": "3b40427a970bfebbed6f87e795d60bc717485a53671d6597ee3ea0fc231d15cf",
+      "size": 481968128,
+      "url": "https://huggingface.co/litert-community/LFM2-700M/resolve/bd527c8c0d39e937c578b7b9f76c4d0ebb65541e/LFM2-700M_int4_v0200.litertlm"
+     },
+     "target": "generic",
+     "cells": {
+      "android_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "ios_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "macos_arm64": {
+       "gpu": {
+        "status": "documented",
+        "source": "PR #1004, Mac mini M5 Pro plain Dart runs, 2026-12-12"
+       },
+       "cpu": {
+        "status": "documented",
+        "source": "PR #1004, Mac mini M5 Pro plain Dart runs, 2026-12-12"
+       }
+      },
+      "windows_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      }
+     }
+    },
+    {
+     "id": "lfm2-700m/int8-v0200",
+     "slug": "int8-v0200",
+     "file": {
+      "repo": "litert-community/LFM2-700M",
+      "revision": "bd527c8c0d39e937c578b7b9f76c4d0ebb65541e",
+      "path": "LFM2-700M_int8_v0200.litertlm",
+      "sha256": "0223231e1033d41f574b92faf39e34a3e07f09d697759cf9a1c10ed7f458df83",
+      "size": 810123264,
+      "url": "https://huggingface.co/litert-community/LFM2-700M/resolve/bd527c8c0d39e937c578b7b9f76c4d0ebb65541e/LFM2-700M_int8_v0200.litertlm"
+     },
+     "target": "generic",
+     "cells": {
+      "android_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "ios_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "macos_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "windows_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      }
+     }
+    },
+    {
+     "id": "lfm2-700m/int4-composite-v0190",
+     "slug": "int4-composite-v0190",
+     "file": {
+      "repo": "litert-community/LFM2-700M",
+      "revision": "bd527c8c0d39e937c578b7b9f76c4d0ebb65541e",
+      "path": "LFM2-700M_int4_gpu_composite_v0190.litertlm",
+      "sha256": "af873216eca7b7ccabebf7d8ba072ef1e321f4e343afe460527bdafe7ba42b2d",
+      "size": 482230272,
+      "url": "https://huggingface.co/litert-community/LFM2-700M/resolve/bd527c8c0d39e937c578b7b9f76c4d0ebb65541e/LFM2-700M_int4_gpu_composite_v0190.litertlm"
+     },
+     "target": "generic",
+     "cells": {
+      "android_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "A LiteRT-LM 0.19 GPU composite: refused at GPU engine create on 0.20 (\"the graph is not fully delegated\"), measured for LFM2-700M on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12). It answers on the CPU; the _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "ios_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "A LiteRT-LM 0.19 GPU composite: refused at GPU engine create on 0.20 (\"the graph is not fully delegated\"), measured for LFM2-700M on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12). It answers on the CPU; the _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "macos_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "A LiteRT-LM 0.19 GPU composite: refused at GPU engine create on 0.20 (\"the graph is not fully delegated\"), measured for LFM2-700M on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12). It answers on the CPU; the _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "documented",
+        "source": "PR #1004, Mac mini M5 Pro plain Dart runs, 2026-12-12"
+       }
+      },
+      "windows_x64": {
+       "gpu": {
+        "status": "broken",
+        "note": "A LiteRT-LM 0.19 GPU composite: refused at GPU engine create on 0.20 (\"the graph is not fully delegated\"), measured for LFM2-700M on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12). It answers on the CPU; the _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_x64": {
+       "gpu": {
+        "status": "broken",
+        "note": "A LiteRT-LM 0.19 GPU composite: refused at GPU engine create on 0.20 (\"the graph is not fully delegated\"), measured for LFM2-700M on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12). It answers on the CPU; the _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "A LiteRT-LM 0.19 GPU composite: refused at GPU engine create on 0.20 (\"the graph is not fully delegated\"), measured for LFM2-700M on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12). It answers on the CPU; the _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "lfm2.5-1.2b-instruct",
+   "kind": "llm",
+   "package": "flutter_edge_ai_litertlm",
+   "display_name": "LFM2.5 1.2B Instruct",
+   "family": "lfm2",
+   "arch_class": "conv-attention-hybrid",
+   "license": "lfm-open-1.0",
+   "license_url": "https://huggingface.co/litert-community/LFM2.5-1.2B-Instruct/blob/9d37139c974f98730f275e9e35a5a9c3674c8702/LICENSE",
+   "variants": [
+    {
+     "id": "lfm2.5-1.2b-instruct/int8-v0200",
+     "slug": "int8-v0200",
+     "file": {
+      "repo": "litert-community/LFM2.5-1.2B-Instruct",
+      "revision": "9d37139c974f98730f275e9e35a5a9c3674c8702",
+      "path": "LFM2.5-1.2B-Instruct_int8_v0200.litertlm",
+      "sha256": "1daff49ce91983f18e7f55eaa55e61e370ca960435d390dad2d962fb75bc8f30",
+      "size": 1248985088,
+      "url": "https://huggingface.co/litert-community/LFM2.5-1.2B-Instruct/resolve/9d37139c974f98730f275e9e35a5a9c3674c8702/LFM2.5-1.2B-Instruct_int8_v0200.litertlm"
+     },
+     "target": "generic",
+     "cells": {
+      "android_arm64": {
+       "gpu": {
+        "status": "documented",
+        "source": "PR #1004, DDP run through the example app, 2026-12-12 20:30-20:39 UTC"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "ios_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "macos_arm64": {
+       "gpu": {
+        "status": "documented",
+        "source": "PR #1004, Mac mini M5 Pro plain Dart runs, 2026-12-12"
+       },
+       "cpu": {
+        "status": "documented",
+        "source": "PR #1004, Mac mini M5 Pro plain Dart runs, 2026-12-12"
+       }
+      },
+      "windows_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      }
+     }
+    },
+    {
+     "id": "lfm2.5-1.2b-instruct/int4-v0200",
+     "slug": "int4-v0200",
+     "file": {
+      "repo": "litert-community/LFM2.5-1.2B-Instruct",
+      "revision": "9d37139c974f98730f275e9e35a5a9c3674c8702",
+      "path": "LFM2.5-1.2B-Instruct_int4_v0200.litertlm",
+      "sha256": "44d1e3d002b84f68fe22ebd5605499d5b4dcfa721f9db0160db1ec7d2519591e",
+      "size": 737427456,
+      "url": "https://huggingface.co/litert-community/LFM2.5-1.2B-Instruct/resolve/9d37139c974f98730f275e9e35a5a9c3674c8702/LFM2.5-1.2B-Instruct_int4_v0200.litertlm"
+     },
+     "target": "generic",
+     "cells": {
+      "android_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "ios_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "macos_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "windows_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      }
+     }
+    },
+    {
+     "id": "lfm2.5-1.2b-instruct/int4",
+     "slug": "int4",
+     "file": {
+      "repo": "litert-community/LFM2.5-1.2B-Instruct",
+      "revision": "9d37139c974f98730f275e9e35a5a9c3674c8702",
+      "path": "LFM2.5-1.2B-Instruct_int4.litertlm",
+      "sha256": "e904729a8a8a0160658cb7cd22992e270a0547c05cc45b08c47ece5c0e29425b",
+      "size": 736015744,
+      "url": "https://huggingface.co/litert-community/LFM2.5-1.2B-Instruct/resolve/9d37139c974f98730f275e9e35a5a9c3674c8702/LFM2.5-1.2B-Instruct_int4.litertlm"
+     },
+     "target": "generic",
+     "cells": {
+      "android_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "ios_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "macos_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "documented",
+        "source": "PR #1004, Mac mini M5 Pro plain Dart runs, 2026-12-12"
+       }
+      },
+      "windows_x64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_x64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      }
+     }
+    },
+    {
+     "id": "lfm2.5-1.2b-instruct/int8",
+     "slug": "int8",
+     "file": {
+      "repo": "litert-community/LFM2.5-1.2B-Instruct",
+      "revision": "9d37139c974f98730f275e9e35a5a9c3674c8702",
+      "path": "LFM2.5-1.2B-Instruct_int8.litertlm",
+      "sha256": "ed8201f88a1a116218bf03cf7cc5c33accdc2f6f502aa8d682f616beea1ec870",
+      "size": 1247091440,
+      "url": "https://huggingface.co/litert-community/LFM2.5-1.2B-Instruct/resolve/9d37139c974f98730f275e9e35a5a9c3674c8702/LFM2.5-1.2B-Instruct_int8.litertlm"
+     },
+     "target": "generic",
+     "cells": {
+      "android_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "ios_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "macos_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "windows_x64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_x64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "lfm2.5-1.2b-jp-202606",
+   "kind": "llm",
+   "package": "flutter_edge_ai_litertlm",
+   "display_name": "LFM2.5 1.2B JP 202606",
+   "family": "lfm2",
+   "arch_class": "conv-attention-hybrid",
+   "license": "lfm-open-1.0",
+   "license_url": "https://huggingface.co/litert-community/LFM2.5-1.2B-JP-202606/blob/92e4f740c2cb59a1a047e121fbc217b84c81a064/LICENSE",
+   "variants": [
+    {
+     "id": "lfm2.5-1.2b-jp-202606/int8-ekv2048",
+     "slug": "int8-ekv2048",
+     "file": {
+      "repo": "litert-community/LFM2.5-1.2B-JP-202606",
+      "revision": "92e4f740c2cb59a1a047e121fbc217b84c81a064",
+      "path": "LFM2.5-1.2B-JP-202606_int8_ekv2048.litertlm",
+      "sha256": "d9dd8077bb4777bcd28e9ddeb5e68828eb5b88b13d479aa45ecc3da5324f6a82",
+      "size": 1214513152,
+      "url": "https://huggingface.co/litert-community/LFM2.5-1.2B-JP-202606/resolve/92e4f740c2cb59a1a047e121fbc217b84c81a064/LFM2.5-1.2B-JP-202606_int8_ekv2048.litertlm"
+     },
+     "target": "generic",
+     "cells": {
+      "android_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "ios_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "macos_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "windows_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      }
+     }
+    },
+    {
+     "id": "lfm2.5-1.2b-jp-202606/npu-sm8850",
+     "slug": "npu-sm8850",
+     "file": {
+      "repo": "litert-community/LFM2.5-1.2B-JP-202606",
+      "revision": "92e4f740c2cb59a1a047e121fbc217b84c81a064",
+      "path": "LFM2.5-1.2B-JP-202606_Qualcomm_SM8850.litertlm",
+      "sha256": "98df3b7f3b04d14f32fb0c6240bf3f446efba641a12abe14231fa80be407b8cf",
+      "size": 1352287488,
+      "url": "https://huggingface.co/litert-community/LFM2.5-1.2B-JP-202606/resolve/92e4f740c2cb59a1a047e121fbc217b84c81a064/LFM2.5-1.2B-JP-202606_Qualcomm_SM8850.litertlm"
+     },
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8850"
+      }
+     },
+     "user_define": "qualcomm_npu",
+     "fixed_max_tokens": 2048,
+     "cells": {
+      "android_arm64": {
+       "npu": {
+        "status": "documented",
+        "source": "PR #1004, DDP runs through the example app, 2026-12-12 20:13-20:29 UTC"
+       }
+      },
+      "linux_arm64": {
+       "npu": {
+        "status": "untested"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "lfm2.5-1.2b-jp",
+   "kind": "llm",
+   "package": "flutter_edge_ai_litertlm",
+   "display_name": "LFM2.5 1.2B JP",
+   "family": "lfm2",
+   "arch_class": "conv-attention-hybrid",
+   "license": "lfm-open-1.0",
+   "license_url": "https://huggingface.co/litert-community/LFM2.5-1.2B-JP/blob/7b98700265057a717ff162b3212c6b263f82a175/LICENSE",
+   "variants": [
+    {
+     "id": "lfm2.5-1.2b-jp/int8-v0200",
+     "slug": "int8-v0200",
+     "file": {
+      "repo": "litert-community/LFM2.5-1.2B-JP",
+      "revision": "7b98700265057a717ff162b3212c6b263f82a175",
+      "path": "LFM2.5-1.2B-JP_int8_v0200.litertlm",
+      "sha256": "11a1d763418ae0a9382678ee6137db2092579faf06ecfea7583b0aa9e681d9e7",
+      "size": 1248985088,
+      "url": "https://huggingface.co/litert-community/LFM2.5-1.2B-JP/resolve/7b98700265057a717ff162b3212c6b263f82a175/LFM2.5-1.2B-JP_int8_v0200.litertlm"
+     },
+     "target": "generic",
+     "cells": {
+      "android_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "ios_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "macos_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "windows_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      }
+     }
+    },
+    {
+     "id": "lfm2.5-1.2b-jp/int4-v0200",
+     "slug": "int4-v0200",
+     "file": {
+      "repo": "litert-community/LFM2.5-1.2B-JP",
+      "revision": "7b98700265057a717ff162b3212c6b263f82a175",
+      "path": "LFM2.5-1.2B-JP_int4_v0200.litertlm",
+      "sha256": "3aadc995be7d50cdbaa76dc3bc3e782a2dccdac332fa1287bb267269a384824b",
+      "size": 737427456,
+      "url": "https://huggingface.co/litert-community/LFM2.5-1.2B-JP/resolve/7b98700265057a717ff162b3212c6b263f82a175/LFM2.5-1.2B-JP_int4_v0200.litertlm"
+     },
+     "target": "generic",
+     "cells": {
+      "android_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "ios_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "macos_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "windows_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      }
+     }
+    },
+    {
+     "id": "lfm2.5-1.2b-jp/int4",
+     "slug": "int4",
+     "file": {
+      "repo": "litert-community/LFM2.5-1.2B-JP",
+      "revision": "7b98700265057a717ff162b3212c6b263f82a175",
+      "path": "LFM2.5-1.2B-JP_int4.litertlm",
+      "sha256": "30b9c28dbcfd63d32cda5e170ad093596b4e25cb6f8651b11bec08f85df7a301",
+      "size": 736083968,
+      "url": "https://huggingface.co/litert-community/LFM2.5-1.2B-JP/resolve/7b98700265057a717ff162b3212c6b263f82a175/LFM2.5-1.2B-JP_int4.litertlm"
+     },
+     "target": "generic",
+     "cells": {
+      "android_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "ios_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "macos_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "windows_x64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_x64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      }
+     }
+    },
+    {
+     "id": "lfm2.5-1.2b-jp/int8",
+     "slug": "int8",
+     "file": {
+      "repo": "litert-community/LFM2.5-1.2B-JP",
+      "revision": "7b98700265057a717ff162b3212c6b263f82a175",
+      "path": "LFM2.5-1.2B-JP_int8.litertlm",
+      "sha256": "98b3e9bdb2ead54776c067ed4e53143380070ac33b1a2e7957a7d8d6bb7367b5",
+      "size": 1244659712,
+      "url": "https://huggingface.co/litert-community/LFM2.5-1.2B-JP/resolve/7b98700265057a717ff162b3212c6b263f82a175/LFM2.5-1.2B-JP_int8.litertlm"
+     },
+     "target": "generic",
+     "cells": {
+      "android_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "ios_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "macos_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "windows_x64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_x64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "lfm2.5-1.2b-thinking",
+   "kind": "llm",
+   "package": "flutter_edge_ai_litertlm",
+   "display_name": "LFM2.5 1.2B Thinking",
+   "family": "lfm2",
+   "arch_class": "conv-attention-hybrid",
+   "license": "lfm-open-1.0",
+   "license_url": "https://huggingface.co/litert-community/LFM2.5-1.2B-Thinking/blob/a9a5e563410d19a9476beb578df4a5c6c5d4daae/LICENSE",
+   "variants": [
+    {
+     "id": "lfm2.5-1.2b-thinking/int8-v0200",
+     "slug": "int8-v0200",
+     "file": {
+      "repo": "litert-community/LFM2.5-1.2B-Thinking",
+      "revision": "a9a5e563410d19a9476beb578df4a5c6c5d4daae",
+      "path": "LFM2.5-1.2B-Thinking_int8_v0200.litertlm",
+      "sha256": "50f3f2a3b6cd1957fe5a5b8d40f1982340f3f25bf4e11837ace1dba248ad0131",
+      "size": 1248985088,
+      "url": "https://huggingface.co/litert-community/LFM2.5-1.2B-Thinking/resolve/a9a5e563410d19a9476beb578df4a5c6c5d4daae/LFM2.5-1.2B-Thinking_int8_v0200.litertlm"
+     },
+     "target": "generic",
+     "cells": {
+      "android_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "ios_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "macos_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "windows_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      }
+     }
+    },
+    {
+     "id": "lfm2.5-1.2b-thinking/int4-v0200",
+     "slug": "int4-v0200",
+     "file": {
+      "repo": "litert-community/LFM2.5-1.2B-Thinking",
+      "revision": "a9a5e563410d19a9476beb578df4a5c6c5d4daae",
+      "path": "LFM2.5-1.2B-Thinking_int4_v0200.litertlm",
+      "sha256": "8cf87a5596a01012dced29a32fce46f301802e7b92384aa30ad3955ac3d01da9",
+      "size": 737427456,
+      "url": "https://huggingface.co/litert-community/LFM2.5-1.2B-Thinking/resolve/a9a5e563410d19a9476beb578df4a5c6c5d4daae/LFM2.5-1.2B-Thinking_int4_v0200.litertlm"
+     },
+     "target": "generic",
+     "cells": {
+      "android_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "ios_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "macos_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "documented",
+        "source": "PR #1004, Mac mini M5 Pro plain Dart runs, 2026-12-12"
+       }
+      },
+      "windows_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      }
+     }
+    },
+    {
+     "id": "lfm2.5-1.2b-thinking/int4",
+     "slug": "int4",
+     "file": {
+      "repo": "litert-community/LFM2.5-1.2B-Thinking",
+      "revision": "a9a5e563410d19a9476beb578df4a5c6c5d4daae",
+      "path": "LFM2.5-1.2B-Thinking_int4.litertlm",
+      "sha256": "d5e0491428e225027d79c4790443e5cbb3551f6898fb8b03b965da0c0ff2329b",
+      "size": 736083968,
+      "url": "https://huggingface.co/litert-community/LFM2.5-1.2B-Thinking/resolve/a9a5e563410d19a9476beb578df4a5c6c5d4daae/LFM2.5-1.2B-Thinking_int4.litertlm"
+     },
+     "target": "generic",
+     "cells": {
+      "android_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "ios_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "macos_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "windows_x64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_x64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      }
+     }
+    },
+    {
+     "id": "lfm2.5-1.2b-thinking/int8",
+     "slug": "int8",
+     "file": {
+      "repo": "litert-community/LFM2.5-1.2B-Thinking",
+      "revision": "a9a5e563410d19a9476beb578df4a5c6c5d4daae",
+      "path": "LFM2.5-1.2B-Thinking_int8.litertlm",
+      "sha256": "97129cb622ef2f9c1c64f62501a6789f2b2b2757922da9dce57c141269f46db5",
+      "size": 1244659712,
+      "url": "https://huggingface.co/litert-community/LFM2.5-1.2B-Thinking/resolve/a9a5e563410d19a9476beb578df4a5c6c5d4daae/LFM2.5-1.2B-Thinking_int8.litertlm"
+     },
+     "target": "generic",
+     "cells": {
+      "android_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "ios_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "macos_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "windows_x64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_x64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "lfm2.5-2.6b",
+   "kind": "llm",
+   "package": "flutter_edge_ai_litertlm",
+   "display_name": "LFM2.5 2.6B",
+   "family": "lfm2",
+   "arch_class": "conv-attention-hybrid",
+   "license": "lfm-open-1.0",
+   "license_url": "https://huggingface.co/litert-community/LFM2.5-2.6B/blob/afd88a1ddb4591568977fcdf83a06b9f21ec758c/LICENSE",
+   "variants": [
+    {
+     "id": "lfm2.5-2.6b/int8-v0200",
+     "slug": "int8-v0200",
+     "file": {
+      "repo": "litert-community/LFM2.5-2.6B",
+      "revision": "afd88a1ddb4591568977fcdf83a06b9f21ec758c",
+      "path": "LFM2.5-2.6B_int8_v0200.litertlm",
+      "sha256": "995d9d285dfbf37a9eb8f6b96d1ebe90919343919216b8955aa1fa1aa6ab3ba3",
+      "size": 2868330496,
+      "url": "https://huggingface.co/litert-community/LFM2.5-2.6B/resolve/afd88a1ddb4591568977fcdf83a06b9f21ec758c/LFM2.5-2.6B_int8_v0200.litertlm"
+     },
+     "target": "generic",
+     "cells": {
+      "android_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "ios_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "macos_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "windows_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      }
+     }
+    },
+    {
+     "id": "lfm2.5-2.6b/int4-v0200",
+     "slug": "int4-v0200",
+     "file": {
+      "repo": "litert-community/LFM2.5-2.6B",
+      "revision": "afd88a1ddb4591568977fcdf83a06b9f21ec758c",
+      "path": "LFM2.5-2.6B_int4_v0200.litertlm",
+      "sha256": "ed0c92df29ea582624ab21680ee085acc462fe11b046a946c33cfdc5e0cabd2b",
+      "size": 1670201344,
+      "url": "https://huggingface.co/litert-community/LFM2.5-2.6B/resolve/afd88a1ddb4591568977fcdf83a06b9f21ec758c/LFM2.5-2.6B_int4_v0200.litertlm"
+     },
+     "target": "generic",
+     "cells": {
+      "android_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "ios_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "macos_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "documented",
+        "source": "PR #1004, Mac mini M5 Pro plain Dart runs, 2026-12-13"
+       }
+      },
+      "windows_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      }
+     }
+    },
+    {
+     "id": "lfm2.5-2.6b/int4",
+     "slug": "int4",
+     "file": {
+      "repo": "litert-community/LFM2.5-2.6B",
+      "revision": "afd88a1ddb4591568977fcdf83a06b9f21ec758c",
+      "path": "LFM2.5-2.6B_int4.litertlm",
+      "sha256": "9df81c4ebe93f0a2bf227c5c071e7ed39098ea176febc4703d1f74dc533af88a",
+      "size": 1668251648,
+      "url": "https://huggingface.co/litert-community/LFM2.5-2.6B/resolve/afd88a1ddb4591568977fcdf83a06b9f21ec758c/LFM2.5-2.6B_int4.litertlm"
+     },
+     "target": "generic",
+     "cells": {
+      "android_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "ios_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "macos_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "windows_x64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_x64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      }
+     }
+    },
+    {
+     "id": "lfm2.5-2.6b/int8",
+     "slug": "int8",
+     "file": {
+      "repo": "litert-community/LFM2.5-2.6B",
+      "revision": "afd88a1ddb4591568977fcdf83a06b9f21ec758c",
+      "path": "LFM2.5-2.6B_int8.litertlm",
+      "sha256": "a29080bf6d171c4ede6085aa6acc90bdfc706e55d4e925535f31c00df3468c46",
+      "size": 2868297728,
+      "url": "https://huggingface.co/litert-community/LFM2.5-2.6B/resolve/afd88a1ddb4591568977fcdf83a06b9f21ec758c/LFM2.5-2.6B_int8.litertlm"
+     },
+     "target": "generic",
+     "cells": {
+      "android_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "ios_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "macos_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "windows_x64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_x64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
    "id": "lfm2.5-230m",
    "kind": "llm",
    "package": "flutter_edge_ai_litertlm",
    "display_name": "LFM2.5 230M",
    "family": "lfm2",
    "arch_class": "conv-attention-hybrid",
-   "license": "other",
-   "license_url": "https://huggingface.co/LiquidAI/LFM2.5-230M/blob/main/LICENSE",
+   "license": "lfm-open-1.0",
+   "license_url": "https://huggingface.co/litert-community/LFM2.5-230M/blob/0e1778011c7c37347d039ed9ec5dcff4e962d619/LICENSE",
    "variants": [
     {
      "id": "lfm2.5-230m/int4",
@@ -5563,6 +7045,1160 @@
        },
        "cpu": {
         "status": "untested"
+       }
+      },
+      "windows_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      }
+     }
+    },
+    {
+     "id": "lfm2.5-230m/int4-v0200",
+     "slug": "int4-v0200",
+     "file": {
+      "repo": "litert-community/LFM2.5-230M",
+      "revision": "0e1778011c7c37347d039ed9ec5dcff4e962d619",
+      "path": "LFM2.5-230M_int4_v0200.litertlm",
+      "sha256": "9b27bafc5626db0cc540811a514d529e9b6f5af62b2634666cbd62145f66aa85",
+      "size": 177831936,
+      "url": "https://huggingface.co/litert-community/LFM2.5-230M/resolve/0e1778011c7c37347d039ed9ec5dcff4e962d619/LFM2.5-230M_int4_v0200.litertlm"
+     },
+     "target": "generic",
+     "cells": {
+      "android_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "ios_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "macos_arm64": {
+       "gpu": {
+        "status": "documented",
+        "source": "PR #1004, Mac mini M5 Pro plain Dart runs, 2026-12-12"
+       },
+       "cpu": {
+        "status": "documented",
+        "source": "PR #1004, Mac mini M5 Pro plain Dart runs, 2026-12-12"
+       }
+      },
+      "windows_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      }
+     }
+    },
+    {
+     "id": "lfm2.5-230m/int8-v0200",
+     "slug": "int8-v0200",
+     "file": {
+      "repo": "litert-community/LFM2.5-230M",
+      "revision": "0e1778011c7c37347d039ed9ec5dcff4e962d619",
+      "path": "LFM2.5-230M_int8_v0200.litertlm",
+      "sha256": "e2a215d8238dc35790b80bfc698dbc13628394c5304b75dfb07f59dbe050c5b0",
+      "size": 268369920,
+      "url": "https://huggingface.co/litert-community/LFM2.5-230M/resolve/0e1778011c7c37347d039ed9ec5dcff4e962d619/LFM2.5-230M_int8_v0200.litertlm"
+     },
+     "target": "generic",
+     "cells": {
+      "android_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "ios_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "macos_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "windows_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "lfm2.5-350m",
+   "kind": "llm",
+   "package": "flutter_edge_ai_litertlm",
+   "display_name": "LFM2.5 350M",
+   "family": "lfm2",
+   "arch_class": "conv-attention-hybrid",
+   "license": "lfm-open-1.0",
+   "license_url": "https://huggingface.co/litert-community/LFM2.5-350M/blob/0395836883b828507b95672db1a040d04bb1ba55/LICENSE",
+   "variants": [
+    {
+     "id": "lfm2.5-350m/int4-v0200",
+     "slug": "int4-v0200",
+     "file": {
+      "repo": "litert-community/LFM2.5-350M",
+      "revision": "0395836883b828507b95672db1a040d04bb1ba55",
+      "path": "LFM2.5-350M_int4_v0200.litertlm",
+      "sha256": "55d2d9a00e381ade19f58398067993b352b7ce148928e97aee39ba55bcbcd696",
+      "size": 248922112,
+      "url": "https://huggingface.co/litert-community/LFM2.5-350M/resolve/0395836883b828507b95672db1a040d04bb1ba55/LFM2.5-350M_int4_v0200.litertlm"
+     },
+     "target": "generic",
+     "cells": {
+      "android_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "ios_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "macos_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "windows_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      }
+     }
+    },
+    {
+     "id": "lfm2.5-350m/int8-v0200",
+     "slug": "int8-v0200",
+     "file": {
+      "repo": "litert-community/LFM2.5-350M",
+      "revision": "0395836883b828507b95672db1a040d04bb1ba55",
+      "path": "LFM2.5-350M_int8_v0200.litertlm",
+      "sha256": "86ec4d2d36b3a3b982fc90ff7a95b673f85444d6cfc70d926320d9e460b66d53",
+      "size": 406388736,
+      "url": "https://huggingface.co/litert-community/LFM2.5-350M/resolve/0395836883b828507b95672db1a040d04bb1ba55/LFM2.5-350M_int8_v0200.litertlm"
+     },
+     "target": "generic",
+     "cells": {
+      "android_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "ios_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "macos_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "windows_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      }
+     }
+    },
+    {
+     "id": "lfm2.5-350m/int4-composite-v0190",
+     "slug": "int4-composite-v0190",
+     "file": {
+      "repo": "litert-community/LFM2.5-350M",
+      "revision": "0395836883b828507b95672db1a040d04bb1ba55",
+      "path": "LFM2.5-350M_int4_gpu_composite_v0190.litertlm",
+      "sha256": "18ef9e32a82ba6c45818275c53253bbac80e7e8f826092228e3d446816fb5ae7",
+      "size": 249184256,
+      "url": "https://huggingface.co/litert-community/LFM2.5-350M/resolve/0395836883b828507b95672db1a040d04bb1ba55/LFM2.5-350M_int4_gpu_composite_v0190.litertlm"
+     },
+     "target": "generic",
+     "cells": {
+      "android_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "A LiteRT-LM 0.19 GPU composite: refused at GPU engine create on 0.20 (\"the graph is not fully delegated\"), measured for LFM2-700M on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12). It answers on the CPU; the _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "ios_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "A LiteRT-LM 0.19 GPU composite: refused at GPU engine create on 0.20 (\"the graph is not fully delegated\"), measured for LFM2-700M on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12). It answers on the CPU; the _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "macos_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "A LiteRT-LM 0.19 GPU composite: refused at GPU engine create on 0.20 (\"the graph is not fully delegated\"), measured for LFM2-700M on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12). It answers on the CPU; the _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "windows_x64": {
+       "gpu": {
+        "status": "broken",
+        "note": "A LiteRT-LM 0.19 GPU composite: refused at GPU engine create on 0.20 (\"the graph is not fully delegated\"), measured for LFM2-700M on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12). It answers on the CPU; the _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_x64": {
+       "gpu": {
+        "status": "broken",
+        "note": "A LiteRT-LM 0.19 GPU composite: refused at GPU engine create on 0.20 (\"the graph is not fully delegated\"), measured for LFM2-700M on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12). It answers on the CPU; the _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_arm64": {
+       "gpu": {
+        "status": "broken",
+        "note": "A LiteRT-LM 0.19 GPU composite: refused at GPU engine create on 0.20 (\"the graph is not fully delegated\"), measured for LFM2-700M on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12). It answers on the CPU; the _v0200 build runs on the GPU.",
+        "issue": "https://github.com/DenisovAV/flutter_edge_ai/pull/1004"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "lfm2.5-audio-1.5b-jp",
+   "kind": "llm",
+   "package": "flutter_edge_ai_litertlm",
+   "display_name": "LFM2.5-Audio 1.5B JP",
+   "family": "lfm2",
+   "arch_class": "conv-attention-hybrid",
+   "license": "lfm-open-1.0",
+   "license_url": "https://huggingface.co/litert-community/LFM2.5-Audio-1.5B-JP/blob/46d441bad06a0513b6beedc4313dfbf106b61068/LICENSE",
+   "variants": [
+    {
+     "id": "lfm2.5-audio-1.5b-jp/int8-ekv2048",
+     "slug": "int8-ekv2048",
+     "file": {
+      "repo": "litert-community/LFM2.5-Audio-1.5B-JP",
+      "revision": "46d441bad06a0513b6beedc4313dfbf106b61068",
+      "path": "LFM2.5-Audio-1.5B-JP_int8_ekv2048.litertlm",
+      "sha256": "025acd9f229c742f3168570f203a43a2099d3be5126e2c44b50650cd5de84837",
+      "size": 1468764160,
+      "url": "https://huggingface.co/litert-community/LFM2.5-Audio-1.5B-JP/resolve/46d441bad06a0513b6beedc4313dfbf106b61068/LFM2.5-Audio-1.5B-JP_int8_ekv2048.litertlm"
+     },
+     "target": "generic",
+     "cells": {
+      "android_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "ios_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "macos_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "windows_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "lfm2.5-audio-1.5b",
+   "kind": "llm",
+   "package": "flutter_edge_ai_litertlm",
+   "display_name": "LFM2.5-Audio 1.5B",
+   "family": "lfm2",
+   "arch_class": "conv-attention-hybrid",
+   "license": "lfm-open-1.0",
+   "license_url": "https://huggingface.co/litert-community/LFM2.5-Audio-1.5B/blob/25b10de77dcba10be64f9508d61b9ee94b740651/LICENSE",
+   "variants": [
+    {
+     "id": "lfm2.5-audio-1.5b/int8-ekv2048",
+     "slug": "int8-ekv2048",
+     "file": {
+      "repo": "litert-community/LFM2.5-Audio-1.5B",
+      "revision": "25b10de77dcba10be64f9508d61b9ee94b740651",
+      "path": "LFM2.5-Audio-1.5B_int8_ekv2048.litertlm",
+      "sha256": "c3bdb87ac05b8b69db4b79c10a4eb1f953c7f34e24fba67e0e09e7b57d95f2ca",
+      "size": 1468764160,
+      "url": "https://huggingface.co/litert-community/LFM2.5-Audio-1.5B/resolve/25b10de77dcba10be64f9508d61b9ee94b740651/LFM2.5-Audio-1.5B_int8_ekv2048.litertlm"
+     },
+     "target": "generic",
+     "cells": {
+      "android_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "ios_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "macos_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "documented",
+        "source": "PR #1004, Mac mini M5 Pro plain Dart runs, 2026-12-12"
+       }
+      },
+      "windows_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      }
+     }
+    },
+    {
+     "id": "lfm2.5-audio-1.5b/npu-sm8850",
+     "slug": "npu-sm8850",
+     "file": {
+      "repo": "litert-community/LFM2.5-Audio-1.5B",
+      "revision": "25b10de77dcba10be64f9508d61b9ee94b740651",
+      "path": "LFM2.5-Audio-1.5B_Qualcomm_SM8850.litertlm",
+      "sha256": "c87539348b5ba61dcfa9fb104297899343a0299d7ab753b5a692049320bb1ffb",
+      "size": 1607206144,
+      "url": "https://huggingface.co/litert-community/LFM2.5-Audio-1.5B/resolve/25b10de77dcba10be64f9508d61b9ee94b740651/LFM2.5-Audio-1.5B_Qualcomm_SM8850.litertlm"
+     },
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8850"
+      }
+     },
+     "user_define": "qualcomm_npu",
+     "fixed_max_tokens": 2048,
+     "cells": {
+      "android_arm64": {
+       "npu": {
+        "status": "documented",
+        "source": "PR #1004, DDP runs through the example app, 2026-12-12 20:13-20:29 UTC"
+       }
+      },
+      "linux_arm64": {
+       "npu": {
+        "status": "untested"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "lfm2.5-vl-1.6b-extract",
+   "kind": "llm",
+   "package": "flutter_edge_ai_litertlm",
+   "display_name": "LFM2.5-VL 1.6B Extract",
+   "family": "lfm2",
+   "arch_class": "conv-attention-hybrid",
+   "license": "lfm-open-1.0",
+   "license_url": "https://huggingface.co/litert-community/LFM2.5-VL-1.6B-Extract/blob/426c9903271e8ac1be7d4735f2675725662ffcf1/LICENSE",
+   "variants": [
+    {
+     "id": "lfm2.5-vl-1.6b-extract/int8-ekv2048",
+     "slug": "int8-ekv2048",
+     "file": {
+      "repo": "litert-community/LFM2.5-VL-1.6B-Extract",
+      "revision": "426c9903271e8ac1be7d4735f2675725662ffcf1",
+      "path": "LFM2.5-VL-1.6B-Extract_int8_ekv2048.litertlm",
+      "sha256": "73ab24da572de726fff9784d75e2201e7db426eb2f70525cd0fb13ed5e840959",
+      "size": 1647722496,
+      "url": "https://huggingface.co/litert-community/LFM2.5-VL-1.6B-Extract/resolve/426c9903271e8ac1be7d4735f2675725662ffcf1/LFM2.5-VL-1.6B-Extract_int8_ekv2048.litertlm"
+     },
+     "target": "generic",
+     "cells": {
+      "android_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "ios_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "macos_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "windows_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "lfm2.5-vl-1.6b",
+   "kind": "llm",
+   "package": "flutter_edge_ai_litertlm",
+   "display_name": "LFM2.5-VL 1.6B",
+   "family": "lfm2",
+   "arch_class": "conv-attention-hybrid",
+   "license": "lfm-open-1.0",
+   "license_url": "https://huggingface.co/litert-community/LFM2.5-VL-1.6B/blob/0cb39a3ff1f19f6611e06095d146e02a5def3d8b/LICENSE",
+   "variants": [
+    {
+     "id": "lfm2.5-vl-1.6b/int4-fixb-v0200",
+     "slug": "int4-fixb-v0200",
+     "file": {
+      "repo": "litert-community/LFM2.5-VL-1.6B",
+      "revision": "0cb39a3ff1f19f6611e06095d146e02a5def3d8b",
+      "path": "LFM2.5-VL-1.6B_int4_fixB_v0200.litertlm",
+      "sha256": "964f4315c95a9a6036b7e9b7db1566e5cf498061906e8b2227c49aa337c65485",
+      "size": 1308311552,
+      "url": "https://huggingface.co/litert-community/LFM2.5-VL-1.6B/resolve/0cb39a3ff1f19f6611e06095d146e02a5def3d8b/LFM2.5-VL-1.6B_int4_fixB_v0200.litertlm"
+     },
+     "target": "generic",
+     "cells": {
+      "android_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "ios_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "macos_arm64": {
+       "gpu": {
+        "status": "documented",
+        "source": "PR #1004, Mac mini M5 Pro plain Dart runs, 2026-12-12"
+       },
+       "cpu": {
+        "status": "documented",
+        "source": "PR #1004, Mac mini M5 Pro plain Dart runs, 2026-12-12"
+       }
+      },
+      "windows_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      }
+     }
+    },
+    {
+     "id": "lfm2.5-vl-1.6b/int4-fixb",
+     "slug": "int4-fixb",
+     "file": {
+      "repo": "litert-community/LFM2.5-VL-1.6B",
+      "revision": "0cb39a3ff1f19f6611e06095d146e02a5def3d8b",
+      "path": "LFM2.5-VL-1.6B_int4_fixB.litertlm",
+      "sha256": "30abec4f4bd2a22f3316acfc17028e819224ce3bdb876e8c7f33d25378e7dd56",
+      "size": 1298235392,
+      "url": "https://huggingface.co/litert-community/LFM2.5-VL-1.6B/resolve/0cb39a3ff1f19f6611e06095d146e02a5def3d8b/LFM2.5-VL-1.6B_int4_fixB.litertlm"
+     },
+     "target": "generic",
+     "cells": {
+      "android_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "ios_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "macos_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "windows_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "lfm2.5-vl-3b",
+   "kind": "llm",
+   "package": "flutter_edge_ai_litertlm",
+   "display_name": "LFM2.5-VL 3B",
+   "family": "lfm2",
+   "arch_class": "conv-attention-hybrid",
+   "license": "lfm-open-1.0",
+   "license_url": "https://huggingface.co/litert-community/LFM2.5-VL-3B/blob/9b889497df8cf63df816916f2e0642d7d9de95b1/LICENSE",
+   "variants": [
+    {
+     "id": "lfm2.5-vl-3b/int4-fixb-v0200",
+     "slug": "int4-fixb-v0200",
+     "file": {
+      "repo": "litert-community/LFM2.5-VL-3B",
+      "revision": "9b889497df8cf63df816916f2e0642d7d9de95b1",
+      "path": "LFM2.5-VL-3B_int4_fixB_v0200.litertlm",
+      "sha256": "c3f38ea08cd6cec3af2f823dc5ac42f99d51c406bab5da601369f73747d53afe",
+      "size": 2371600384,
+      "url": "https://huggingface.co/litert-community/LFM2.5-VL-3B/resolve/9b889497df8cf63df816916f2e0642d7d9de95b1/LFM2.5-VL-3B_int4_fixB_v0200.litertlm"
+     },
+     "target": "generic",
+     "cells": {
+      "android_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "ios_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "macos_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "windows_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      }
+     }
+    },
+    {
+     "id": "lfm2.5-vl-3b/int4-fixb",
+     "slug": "int4-fixb",
+     "file": {
+      "repo": "litert-community/LFM2.5-VL-3B",
+      "revision": "9b889497df8cf63df816916f2e0642d7d9de95b1",
+      "path": "LFM2.5-VL-3B_int4_fixB.litertlm",
+      "sha256": "08b108daea829b01a9ef405a64ec4c4a553373ad0b96f3d3bdebe8e1737504fb",
+      "size": 2352152576,
+      "url": "https://huggingface.co/litert-community/LFM2.5-VL-3B/resolve/9b889497df8cf63df816916f2e0642d7d9de95b1/LFM2.5-VL-3B_int4_fixB.litertlm"
+     },
+     "target": "generic",
+     "cells": {
+      "android_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "ios_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "macos_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "windows_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "lfm2.5-vl-450m-extract",
+   "kind": "llm",
+   "package": "flutter_edge_ai_litertlm",
+   "display_name": "LFM2.5-VL 450M Extract",
+   "family": "lfm2",
+   "arch_class": "conv-attention-hybrid",
+   "license": "lfm-open-1.0",
+   "license_url": "https://huggingface.co/litert-community/LFM2.5-VL-450M-Extract/blob/013b44838d50312179a65ae9324e2c0fa19cb297/LICENSE",
+   "variants": [
+    {
+     "id": "lfm2.5-vl-450m-extract/int8-ekv2048",
+     "slug": "int8-ekv2048",
+     "file": {
+      "repo": "litert-community/LFM2.5-VL-450M-Extract",
+      "revision": "013b44838d50312179a65ae9324e2c0fa19cb297",
+      "path": "LFM2.5-VL-450M-Extract_int8_ekv2048.litertlm",
+      "sha256": "22d01eb72a5900a71d2749ea9db91e9cc8366180b904206f76f3470c7c05d431",
+      "size": 479805440,
+      "url": "https://huggingface.co/litert-community/LFM2.5-VL-450M-Extract/resolve/013b44838d50312179a65ae9324e2c0fa19cb297/LFM2.5-VL-450M-Extract_int8_ekv2048.litertlm"
+     },
+     "target": "generic",
+     "cells": {
+      "android_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "ios_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "macos_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "windows_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      }
+     }
+    },
+    {
+     "id": "lfm2.5-vl-450m-extract/npu-tensor-g6",
+     "slug": "npu-tensor-g6",
+     "file": {
+      "repo": "litert-community/LFM2.5-VL-450M-Extract",
+      "revision": "013b44838d50312179a65ae9324e2c0fa19cb297",
+      "path": "LFM2.5-VL-450M-Extract_Google_Tensor_G6.litertlm",
+      "sha256": "202d087e462e1ed0dcca3ab36f278e640d6e959c28f4f6a89e541a4bdaa1b1dd",
+      "size": 825345280,
+      "url": "https://huggingface.co/litert-community/LFM2.5-VL-450M-Extract/resolve/013b44838d50312179a65ae9324e2c0fa19cb297/LFM2.5-VL-450M-Extract_Google_Tensor_G6.litertlm"
+     },
+     "target": {
+      "npu": {
+       "vendor": "google-tensor",
+       "soc": "Tensor_G6"
+      }
+     },
+     "user_define": "google_tensor_npu",
+     "fixed_max_tokens": 2048,
+     "cells": {
+      "android_arm64": {
+       "npu": {
+        "status": "documented",
+        "source": "PR #1004, DDP runs through the example app, 2026-12-12 19:35-20:29 UTC"
+       }
+      }
+     }
+    },
+    {
+     "id": "lfm2.5-vl-450m-extract/npu-sm8850",
+     "slug": "npu-sm8850",
+     "file": {
+      "repo": "litert-community/LFM2.5-VL-450M-Extract",
+      "revision": "013b44838d50312179a65ae9324e2c0fa19cb297",
+      "path": "LFM2.5-VL-450M-Extract_Qualcomm_SM8850.litertlm",
+      "sha256": "52b7e8ed8fedfc6ea27a46a176db8dca8edbef54d7dd878b374432748e0213c3",
+      "size": 565544192,
+      "url": "https://huggingface.co/litert-community/LFM2.5-VL-450M-Extract/resolve/013b44838d50312179a65ae9324e2c0fa19cb297/LFM2.5-VL-450M-Extract_Qualcomm_SM8850.litertlm"
+     },
+     "target": {
+      "npu": {
+       "vendor": "qualcomm",
+       "soc": "SM8850"
+      }
+     },
+     "user_define": "qualcomm_npu",
+     "fixed_max_tokens": 2048,
+     "cells": {
+      "android_arm64": {
+       "npu": {
+        "status": "documented",
+        "source": "PR #1004, DDP runs through the example app, 2026-12-12 19:35-20:29 UTC"
+       }
+      },
+      "linux_arm64": {
+       "npu": {
+        "status": "untested"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "lfm2.5-vl-450m",
+   "kind": "llm",
+   "package": "flutter_edge_ai_litertlm",
+   "display_name": "LFM2.5-VL 450M",
+   "family": "lfm2",
+   "arch_class": "conv-attention-hybrid",
+   "license": "lfm-open-1.0",
+   "license_url": "https://huggingface.co/litert-community/LFM2.5-VL-450M/blob/4c0f50f6aa2c710ed8aa0a7c7c5690e2ee6acfeb/LICENSE",
+   "variants": [
+    {
+     "id": "lfm2.5-vl-450m/int4-fixb-v0200",
+     "slug": "int4-fixb-v0200",
+     "file": {
+      "repo": "litert-community/LFM2.5-VL-450M",
+      "revision": "4c0f50f6aa2c710ed8aa0a7c7c5690e2ee6acfeb",
+      "path": "LFM2.5-VL-450M_int4_fixB_v0200.litertlm",
+      "sha256": "a9367581f4add81dfc3e95e46ad407a0f0050119f37ffb0321de62142cd92451",
+      "size": 416989184,
+      "url": "https://huggingface.co/litert-community/LFM2.5-VL-450M/resolve/4c0f50f6aa2c710ed8aa0a7c7c5690e2ee6acfeb/LFM2.5-VL-450M_int4_fixB_v0200.litertlm"
+     },
+     "target": "generic",
+     "cells": {
+      "android_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "ios_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "macos_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "windows_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_x64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "linux_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      }
+     }
+    },
+    {
+     "id": "lfm2.5-vl-450m/int4-fixb",
+     "slug": "int4-fixb",
+     "file": {
+      "repo": "litert-community/LFM2.5-VL-450M",
+      "revision": "4c0f50f6aa2c710ed8aa0a7c7c5690e2ee6acfeb",
+      "path": "LFM2.5-VL-450M_int4_fixB.litertlm",
+      "sha256": "18cb1f93cf35cc8a7c3ea47a9854bacecccf2e80cca574e49e6da1bbd940fcec",
+      "size": 406896640,
+      "url": "https://huggingface.co/litert-community/LFM2.5-VL-450M/resolve/4c0f50f6aa2c710ed8aa0a7c7c5690e2ee6acfeb/LFM2.5-VL-450M_int4_fixB.litertlm"
+     },
+     "target": "generic",
+     "cells": {
+      "android_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "ios_arm64": {
+       "gpu": {
+        "status": "untested"
+       },
+       "cpu": {
+        "status": "untested"
+       }
+      },
+      "macos_arm64": {
+       "gpu": {
+        "status": "documented",
+        "source": "PR #1004, Mac mini M5 Pro plain Dart runs, 2026-12-13"
+       },
+       "cpu": {
+        "status": "documented",
+        "source": "PR #1004, Mac mini M5 Pro plain Dart runs, 2026-12-13"
        }
       },
       "windows_x64": {

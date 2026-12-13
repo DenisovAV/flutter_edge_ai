@@ -46,6 +46,20 @@ const _withheld = <String, Set<PreferredBackend>>{
     PreferredBackend.gpu,
     PreferredBackend.npu,
   },
+  // LFM plain exports and LiteRT-LM 0.19 GPU composites: refused at GPU
+  // engine create on 0.20, "the graph is not fully delegated" (measured on
+  // Metal 2026-12-12 for LFM2.5-1.2B-Instruct int4 and LFM2-700M's composite;
+  // the model cards say it of every plain export). The _v0200 builds run there.
+  'lfm2-700m/int4-composite-v0190': {PreferredBackend.gpu},
+  'lfm2.5-350m/int4-composite-v0190': {PreferredBackend.gpu},
+  'lfm2.5-1.2b-instruct/int4': {PreferredBackend.gpu},
+  'lfm2.5-1.2b-instruct/int8': {PreferredBackend.gpu},
+  'lfm2.5-1.2b-thinking/int4': {PreferredBackend.gpu},
+  'lfm2.5-1.2b-thinking/int8': {PreferredBackend.gpu},
+  'lfm2.5-1.2b-jp/int4': {PreferredBackend.gpu},
+  'lfm2.5-1.2b-jp/int8': {PreferredBackend.gpu},
+  'lfm2.5-2.6b/int4': {PreferredBackend.gpu},
+  'lfm2.5-2.6b/int8': {PreferredBackend.gpu},
   // Its chat template renders typed content as empty (measured 2026-11-29).
   'qwen3-0.6b/mixed-int4': {
     PreferredBackend.cpu,

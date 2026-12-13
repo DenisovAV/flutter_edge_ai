@@ -1,0 +1,207 @@
+{
+  "container_version": "1.9.0",
+  "size": 1647722496,
+  "npu_target": null,
+  "llm_metadata_max_num_tokens": 4096,
+  "kv_cache_length": 2048,
+  "prefill_decode_signatures": {
+    "prefill_1024": {
+      "kv_cache_k_10": [
+        1,
+        8,
+        2048,
+        64
+      ],
+      "kv_cache_k_12": [
+        1,
+        8,
+        2048,
+        64
+      ]
+    },
+    "prefill_256": {
+      "kv_cache_k_10": [
+        1,
+        8,
+        2048,
+        64
+      ],
+      "kv_cache_k_12": [
+        1,
+        8,
+        2048,
+        64
+      ]
+    },
+    "prefill_64": {
+      "kv_cache_k_10": [
+        1,
+        8,
+        2048,
+        64
+      ],
+      "kv_cache_k_12": [
+        1,
+        8,
+        2048,
+        64
+      ]
+    },
+    "prefill_16": {
+      "kv_cache_k_10": [
+        1,
+        8,
+        2048,
+        64
+      ],
+      "kv_cache_k_12": [
+        1,
+        8,
+        2048,
+        64
+      ]
+    },
+    "prefill_4": {
+      "kv_cache_k_10": [
+        1,
+        8,
+        2048,
+        64
+      ],
+      "kv_cache_k_12": [
+        1,
+        8,
+        2048,
+        64
+      ]
+    },
+    "prefill_1": {
+      "kv_cache_k_10": [
+        1,
+        8,
+        2048,
+        64
+      ],
+      "kv_cache_k_12": [
+        1,
+        8,
+        2048,
+        64
+      ]
+    },
+    "decode": {
+      "kv_cache_k_10": [
+        1,
+        8,
+        2048,
+        64
+      ],
+      "kv_cache_k_12": [
+        1,
+        8,
+        2048,
+        64
+      ]
+    }
+  },
+  "system_metadata": {
+    "Authors": "ODML",
+    "uuid": "fa046f0a-f19f-4172-a0c4-1fb4c1e8e5e6",
+    "creation_timestamp": "2026-12-04T22:48:17.817899+00:00"
+  },
+  "sections": [
+    {
+      "data_type": "LlmMetadataProto",
+      "length": 2722,
+      "items": {
+        "sha256": "90e124789caf445621edf0abed3aca88823b31b8702f58eb47701e993d77bca3"
+      }
+    },
+    {
+      "data_type": "ExecutorMetadataProto",
+      "length": 1421,
+      "items": {
+        "sha256": "17619a66b9bac792e384240fad57a24a3e73a86049a520dcec2f3091ff93adcb"
+      }
+    },
+    {
+      "data_type": "HF_Tokenizer_Zlib",
+      "length": 906995,
+      "items": {
+        "sha256": "bf0c318359782f196e3ff2fa0a7483c772683bd66df6522ff85a514b9c03824d"
+      }
+    },
+    {
+      "data_type": "TFLiteModel",
+      "model_type": "tf_lite_prefill_decode",
+      "length": 39714208,
+      "items": {
+        "model_type": "tf_lite_prefill_decode",
+        "sha256": "ba8b8f15579017984d4e4496bbfbee2e802ead95e850a71a9082b75fd11c22ff"
+      }
+    },
+    {
+      "data_type": "TFLiteModel",
+      "model_type": "tf_lite_embedder",
+      "length": 788760,
+      "items": {
+        "model_type": "tf_lite_embedder",
+        "sha256": "4a20844622e043d4494866eb40e915c69e80d063906231e263aab98ba2d79251"
+      }
+    },
+    {
+      "data_type": "TFLiteModel",
+      "model_type": "tf_lite_vision_encoder",
+      "length": 10351752,
+      "items": {
+        "model_type": "tf_lite_vision_encoder",
+        "sha256": "903afd4205ca6c413063e640671ca0939e47ec2cb147ce14742d3e853aec2c43"
+      }
+    },
+    {
+      "data_type": "TFLiteModel",
+      "model_type": "tf_lite_vision_adapter",
+      "length": 68008,
+      "items": {
+        "model_type": "tf_lite_vision_adapter",
+        "sha256": "dcb5c12919458d456244657f7af9f5426a1ff3220eb5e31f8bad9f12e30688b4"
+      }
+    },
+    {
+      "data_type": "TFLiteWeights",
+      "model_type": "tf_lite_embedder",
+      "length": 134217728,
+      "items": {
+        "model_type": "tf_lite_embedder",
+        "sha256": "a9d12e571b82394587201dd82a2d56bf9f1e857b67eb94f370e91f7006435b72"
+      }
+    },
+    {
+      "data_type": "TFLiteWeights",
+      "model_type": "tf_lite_prefill_decode",
+      "length": 1035993088,
+      "items": {
+        "model_type": "tf_lite_prefill_decode",
+        "sha256": "fcbba022201c2e9491dc4db08e0b167544b03bbaaf409edf77dccc9c3a322d84"
+      }
+    },
+    {
+      "data_type": "TFLiteWeights",
+      "model_type": "tf_lite_vision_encoder",
+      "length": 411955200,
+      "items": {
+        "model_type": "tf_lite_vision_encoder",
+        "sha256": "e8c770e4c981afa28abb467740cbd949aff41ee880c834aa3e5134e5e441fbd2"
+      }
+    },
+    {
+      "data_type": "TFLiteWeights",
+      "model_type": "tf_lite_vision_adapter",
+      "length": 13631488,
+      "items": {
+        "model_type": "tf_lite_vision_adapter",
+        "sha256": "88c69782a6179137fc4df574d2a68c1a8db79e717da21fa37024749d3b61b820"
+      }
+    }
+  ]
+}

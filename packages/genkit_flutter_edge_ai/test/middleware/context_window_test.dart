@@ -30,9 +30,8 @@ void main() {
       final messages = [_msg(Role.user, 'hi'), _msg(Role.model, 'hello')];
       final request = ModelRequest(messages: messages);
 
-      await ContextWindowMiddleware(
-        maxInputTokens: 1000,
-      ).model(request, _ctx(), capture);
+      await ContextWindowMiddleware(maxInputTokens: 1000)
+          .model(request, _ctx(), capture);
 
       expect(forwarded.messages.map((m) => m.content.first.text).toList(), [
         'hi',
@@ -51,41 +50,36 @@ void main() {
         ],
       );
 
-      await ContextWindowMiddleware(
-        maxInputTokens: 15,
-      ).model(request, _ctx(), capture);
+      await ContextWindowMiddleware(maxInputTokens: 15)
+          .model(request, _ctx(), capture);
 
       final texts = forwarded.messages.map((m) => m.content.first.text);
       expect(texts, ['sys.', 'c' * 40]);
     });
 
-    test(
-      'keeps every system message AND actually trims the user turns',
-      () async {
-        // Two systems (~2 tok each) + two 80-char users (~20 tok each). Budget 5
-        // forces the older user out. Assert the FULL result — a loose "2 systems
-        // survived" check would also pass if the trimmer trimmed nothing.
-        final request = ModelRequest(
-          messages: [
-            _msg(Role.system, 'rule one'),
-            _msg(Role.user, 'x' * 80), // dropped
-            _msg(Role.system, 'rule two'),
-            _msg(Role.user, 'y' * 80), // most-recent → kept
-          ],
-        );
+    test('keeps every system message AND actually trims the user turns', () async {
+      // Two systems (~2 tok each) + two 80-char users (~20 tok each). Budget 5
+      // forces the older user out. Assert the FULL result — a loose "2 systems
+      // survived" check would also pass if the trimmer trimmed nothing.
+      final request = ModelRequest(
+        messages: [
+          _msg(Role.system, 'rule one'),
+          _msg(Role.user, 'x' * 80), // dropped
+          _msg(Role.system, 'rule two'),
+          _msg(Role.user, 'y' * 80), // most-recent → kept
+        ],
+      );
 
-        await ContextWindowMiddleware(
-          maxInputTokens: 5,
-        ).model(request, _ctx(), capture);
+      await ContextWindowMiddleware(maxInputTokens: 5)
+          .model(request, _ctx(), capture);
 
-        final texts = forwarded.messages
-            .map((m) => m.content.first.text)
-            .toList();
-        // Both systems (moved to front) + only the most-recent user; the older
-        // user 'x'*80 is gone.
-        expect(texts, ['rule one', 'rule two', 'y' * 80]);
-      },
-    );
+      final texts = forwarded.messages
+          .map((m) => m.content.first.text)
+          .toList();
+      // Both systems (moved to front) + only the most-recent user; the older
+      // user 'x'*80 is gone.
+      expect(texts, ['rule one', 'rule two', 'y' * 80]);
+    });
 
     test(
       'over-budget history of only system messages is left untouched',
@@ -97,9 +91,8 @@ void main() {
           ],
         );
 
-        await ContextWindowMiddleware(
-          maxInputTokens: 5,
-        ).model(request, _ctx(), capture);
+        await ContextWindowMiddleware(maxInputTokens: 5)
+            .model(request, _ctx(), capture);
 
         final texts = forwarded.messages.map((m) => m.content.first.text);
         expect(texts, [
@@ -123,9 +116,8 @@ void main() {
           ],
         );
 
-        await ContextWindowMiddleware(
-          maxInputTokens: 20,
-        ).model(request, _ctx(), capture);
+        await ContextWindowMiddleware(maxInputTokens: 20)
+            .model(request, _ctx(), capture);
 
         final roles = forwarded.messages.map((m) => m.role.value).toList();
         expect(
@@ -137,36 +129,31 @@ void main() {
       },
     );
 
-    test(
-      'a media part is estimated as heavy (256 tokens), forcing a drop',
-      () async {
-        // An image turn (~256 tok) then a tiny text turn, under a budget of 10.
-        // If the media term were ~0 the total (~1) would fit and BOTH would pass
-        // through; counting it at 256 forces the image out, leaving the text.
-        final imageTurn = Message(
-          role: Role.user,
-          content: [MediaPart(media: Media(url: 'data:image/png;base64,AAAA'))],
-        );
-        final request = ModelRequest(
-          messages: [
-            imageTurn, // ~256 tok, oldest → dropped
-            _msg(Role.user, 'and now?'), // most recent → kept
-          ],
-        );
+    test('a media part is estimated as heavy (256 tokens), forcing a drop', () async {
+      // An image turn (~256 tok) then a tiny text turn, under a budget of 10.
+      // If the media term were ~0 the total (~1) would fit and BOTH would pass
+      // through; counting it at 256 forces the image out, leaving the text.
+      final imageTurn = Message(
+        role: Role.user,
+        content: [MediaPart(media: Media(url: 'data:image/png;base64,AAAA'))],
+      );
+      final request = ModelRequest(
+        messages: [
+          imageTurn, // ~256 tok, oldest → dropped
+          _msg(Role.user, 'and now?'), // most recent → kept
+        ],
+      );
 
-        await ContextWindowMiddleware(
-          maxInputTokens: 10,
-        ).model(request, _ctx(), capture);
+      await ContextWindowMiddleware(maxInputTokens: 10)
+          .model(request, _ctx(), capture);
 
-        expect(
-          forwarded.messages,
-          hasLength(1),
-          reason:
-              'the 256-token image turn must be dropped under a budget of 10',
-        );
-        expect(forwarded.messages.single.content.first.isMedia, isFalse);
-      },
-    );
+      expect(
+        forwarded.messages,
+        hasLength(1),
+        reason: 'the 256-token image turn must be dropped under a budget of 10',
+      );
+      expect(forwarded.messages.single.content.first.isMedia, isFalse);
+    });
 
     test(
       'keeps the most recent message even if it alone exceeds budget',
@@ -178,9 +165,8 @@ void main() {
           ],
         );
 
-        await ContextWindowMiddleware(
-          maxInputTokens: 10,
-        ).model(request, _ctx(), capture);
+        await ContextWindowMiddleware(maxInputTokens: 10)
+            .model(request, _ctx(), capture);
 
         expect(forwarded.messages, hasLength(1));
         expect(forwarded.messages.single.content.first.text, 'z' * 400);
@@ -246,29 +232,26 @@ void main() {
         _msg(i.isEven ? Role.user : Role.model, 'turn $i ${'x' * 40}'),
     ];
 
-    test(
-      'explicit maxInputTokens actually trims the forwarded history',
-      () async {
-        final response = await ai.generate(
-          model: flutterEdgeAi.model(),
-          messages: longHistory(),
-          use: [trimContext(maxInputTokens: 20)], // tiny → must drop most turns
-        );
+    test('explicit maxInputTokens actually trims the forwarded history', () async {
+      final response = await ai.generate(
+        model: flutterEdgeAi.model(),
+        messages: longHistory(),
+        use: [trimContext(maxInputTokens: 20)], // tiny → must drop most turns
+      );
 
-        // A failed generation returns a result rather than throwing, and sends
-        // the chat nothing, which would satisfy the bound below on its own.
-        expect(response.finishReason, FinishReason.stop);
-        expect(fakeChat.receivedMessages, isNotEmpty);
-        // With the config-drop bug the budget silently derives from the default
-        // 1024 window, so all 9 turns reach the chat untrimmed. The tiny explicit
-        // budget must leave only the most recent turn(s).
-        expect(
-          fakeChat.receivedMessages.length,
-          lessThan(9),
-          reason: 'trimContext(maxInputTokens: 20) must trim the history',
-        );
-      },
-    );
+      // A failed generation returns a result rather than throwing, and sends
+      // the chat nothing, which would satisfy the bound below on its own.
+      expect(response.finishReason, FinishReason.stop);
+      expect(fakeChat.receivedMessages, isNotEmpty);
+      // With the config-drop bug the budget silently derives from the default
+      // 1024 window, so all 9 turns reach the chat untrimmed. The tiny explicit
+      // budget must leave only the most recent turn(s).
+      expect(
+        fakeChat.receivedMessages.length,
+        lessThan(9),
+        reason: 'trimContext(maxInputTokens: 20) must trim the history',
+      );
+    });
 
     test('no middleware leaves the full history intact (control)', () async {
       await ai.generate(model: flutterEdgeAi.model(), messages: longHistory());

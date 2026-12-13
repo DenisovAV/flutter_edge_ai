@@ -21,9 +21,9 @@ Future<void> main() async {
     'gemma-3-1b-it-int4.task',
   );
   if (!isInstalled) {
-    await FlutterEdgeAi.installModel(
-      modelType: ModelType.gemmaIt,
-    ).fromAsset('assets/gemma-3-1b-it-int4.task').install();
+    await FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+        .fromAsset('assets/gemma-3-1b-it-int4.task')
+        .install();
   }
 
   // 3. Create Genkit with the plugin. The loader holds the load-time

@@ -44,9 +44,8 @@ void main() {
       'window', (tester) async {
     // The context window is the loader's: another one makes core build the
     // model again.
-    final response1 = await createTestGenkit(
-      maxTokens: 1024,
-    ).generate(model: testModelRef, prompt: 'Say hello.');
+    final response1 = await createTestGenkit(maxTokens: 1024)
+        .generate(model: testModelRef, prompt: 'Say hello.');
     expect(
       response1.text,
       isNotEmpty,
@@ -54,9 +53,8 @@ void main() {
     );
     print('[Recreation] Response 1 (1024): "${response1.text}"');
 
-    final response2 = await createTestGenkit(
-      maxTokens: 2048,
-    ).generate(model: testModelRef, prompt: 'Say goodbye.');
+    final response2 = await createTestGenkit(maxTokens: 2048)
+        .generate(model: testModelRef, prompt: 'Say goodbye.');
     expect(
       response2.text,
       isNotEmpty,

@@ -5,6 +5,7 @@ import 'package:genkit/genkit.dart';
 import 'package:genkit_hybrid/genkit_hybrid.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
+
 import '../models/message_model.dart';
 import '../services/ai_engine.dart';
 import '../services/rag_service.dart';
@@ -289,6 +290,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final onSourcesColor = Theme.of(context).colorScheme.onTertiaryContainer;
     return Scaffold(
       appBar: AppBar(
         title: const Text('AI Chat'),
@@ -372,12 +374,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   Expanded(
                     child: Text(
                       'Sources: ${_lastRagSources.join(', ')}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Theme.of(
-                          context,
-                        ).colorScheme.onTertiaryContainer,
-                      ),
+                      style: TextStyle(fontSize: 12, color: onSourcesColor),
                     ),
                   ),
                 ],

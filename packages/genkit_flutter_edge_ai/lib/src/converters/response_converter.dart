@@ -87,10 +87,9 @@ ModelResponseChunk convertStreamChunk(
   List<gemma.FunctionCallResponse> earlierCalls = const [],
 }) {
   List<Part> requests(List<gemma.FunctionCallResponse> calls) {
-    final refs = toolCallRefs([
-      ...earlierCalls,
-      ...calls,
-    ]).skip(earlierCalls.length).toList();
+    final refs = toolCallRefs([...earlierCalls, ...calls])
+        .skip(earlierCalls.length)
+        .toList();
     return [
       for (final (i, c) in calls.indexed)
         ToolRequestPart(

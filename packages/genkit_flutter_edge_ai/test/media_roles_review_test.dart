@@ -8,6 +8,7 @@ import 'package:genkit/plugin.dart';
 import 'package:genkit_flutter_edge_ai/genkit_flutter_edge_ai.dart';
 import 'package:genkit_flutter_edge_ai/src/converters/wav.dart';
 import 'package:genkit_flutter_edge_ai/src/role_queue.dart' show roleHoldLimit;
+
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -234,7 +235,9 @@ void main() {
   group('m14', () {
     test('no active speech-to-text model is UNAVAILABLE', () async {
       final runtime = FakeRuntime()
-        ..loadError = StateError('No active STT model set. Use x.');
+        ..loadError = gemma.NoActiveModelError(
+          'No active STT model set. Use x.',
+        );
       await expectLater(
         _model(runtime, 'speech-to-text')(_audio()),
         throwsA(
@@ -292,8 +295,9 @@ void main() {
     test('no active decision model is UNAVAILABLE', () async {
       final plugin = flutterEdgeAi(
         deciders: {
-          'route': () async =>
-              throw StateError('No active decision model set. Use x.'),
+          'route': () async => throw gemma.NoActiveModelError(
+            'No active decision model set. Use x.',
+          ),
         },
       );
       final model = plugin.resolve(ActionType.model, 'decider/route')! as Model;

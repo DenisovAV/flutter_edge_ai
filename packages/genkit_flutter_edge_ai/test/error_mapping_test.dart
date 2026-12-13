@@ -13,27 +13,13 @@ void main() {
       NoActiveModelError('No active model.'),
       StatusCode.unavailable,
     ),
-    // TODO(core 2.9.1): core throws NoActiveModelError for every role; until
-    // then these roles' plain StateErrors are matched by their message.
+    // Core 2.9.1 throws NoActiveModelError for every role; a plain
+    // StateError worded like core 2.9.0's no longer counts as "no active
+    // model" and maps like any other StateError.
     (
-      'no active STT',
+      'plain StateError worded "No active …"',
       StateError('No active STT model set. Use x.'),
-      StatusCode.unavailable,
-    ),
-    (
-      'no active TTS',
-      StateError('No active TTS model set. Use x.'),
-      StatusCode.unavailable,
-    ),
-    (
-      'no active image generator',
-      StateError('No active image generator set. Use x.'),
-      StatusCode.unavailable,
-    ),
-    (
-      'no active decision model',
-      StateError('No active decision model set. Use x.'),
-      StatusCode.unavailable,
+      StatusCode.failedPrecondition,
     ),
     (
       'BackendInitException',

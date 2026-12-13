@@ -119,11 +119,11 @@ extension MessageExtension on Message {
       case _ChatFormatMode.raw:
         // MediaPipe's `.task` and the built-in OS models take the model's
         // turn as text, so its narration goes into that text. On LiteRT-LM,
-        // ONNX and GGUF the call goes out alone: the narration reaches the
-        // model only where the engine reads [Message.narration] in its own
-        // structured replay (flutter_edge_ai_litertlm 1.24.1,
-        // flutter_edge_ai_onnx 0.10.3, flutter_edge_ai_llama 0.2.2); an older
-        // engine drops it on replay.
+        // ONNX and GGUF the call goes out alone: the engine sends
+        // [Message.narration] beside it in a structured message, or calls
+        // [transformToReplayPrompt] where it sends the turn as text
+        // (flutter_edge_ai_litertlm 1.24.1, flutter_edge_ai_onnx 0.10.3,
+        // flutter_edge_ai_llama 0.2.2); an older engine drops it on replay.
         final result =
             fileType == ModelFileType.task || fileType == ModelFileType.builtIn
             ? _withNarration(_formatToolResponseContent(), type)
@@ -149,6 +149,31 @@ extension MessageExtension on Message {
         };
         return result;
     }
+  }
+
+  /// [transformToChatPrompt], with a toolCall message's [Message.narration]
+  /// placed as its model family writes it, for an engine that replays a
+  /// history as text. On `.litertlm`, ONNX and GGUF [transformToChatPrompt]
+  /// returns the call alone, because those engines can send the narration
+  /// beside the call in a structured message; an engine that sends the turn
+  /// as text instead calls this, and the narration follows the same
+  /// per-family rule as on `.task` and the built-in models: on the line
+  /// before the call (FunctionGemma: directly before it), left out for
+  /// Gemma 4 and Llama 3. Every other message and file type gets
+  /// [transformToChatPrompt] unchanged.
+  String transformToReplayPrompt({
+    ModelType type = ModelType.general,
+    ModelFileType fileType = ModelFileType.binary,
+  }) {
+    final prompt = transformToChatPrompt(type: type, fileType: fileType);
+    final engineReplaysAsText =
+        fileType == ModelFileType.litertlm ||
+        fileType == ModelFileType.onnx ||
+        fileType == ModelFileType.gguf;
+    if (!engineReplaysAsText || this.type != MessageType.toolCall) {
+      return prompt;
+    }
+    return _withNarration(prompt, type);
   }
 
   /// [content], a model turn's text, with this message's [Message.narration]

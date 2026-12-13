@@ -99,4 +99,68 @@ void main() {
       });
     }
   });
+
+  group('transformToReplayPrompt', () {
+    String replay(Message m, ModelType type, ModelFileType fileType) =>
+        m.transformToReplayPrompt(type: type, fileType: fileType);
+
+    for (final fileType in [
+      ModelFileType.litertlm,
+      ModelFileType.onnx,
+      ModelFileType.gguf,
+    ]) {
+      test('$fileType places it by family, as .task does', () {
+        final expected = <ModelType, String>{
+          ModelType.general: 'Let me check.\n$call',
+          ModelType.phi: 'Let me check.\n$call',
+          ModelType.gemmaIt: 'Let me check.\n$call',
+          ModelType.qwen: 'Let me check.\n$call',
+          ModelType.qwen3: 'Let me check.\n$call',
+          ModelType.qwen35: 'Let me check.\n$call',
+          ModelType.deepSeek: 'Let me check.\n$call',
+          ModelType.hammer: 'Let me check.\n$call',
+          ModelType.functionGemma: 'Let me check.$call',
+          ModelType.gemma4: call,
+          ModelType.llama: call,
+        };
+        expect(expected.keys.toSet(), ModelType.values.toSet());
+        for (final MapEntry(key: type, value: text) in expected.entries) {
+          expect(replay(said, type, fileType), text, reason: '$type');
+          expect(replay(silent, type, fileType), call, reason: '$type');
+        }
+      });
+    }
+
+    test('every other file type and message is transformToChatPrompt', () {
+      final user = Message.text(text: 'Hi', isUser: true);
+      final result = Message.toolResponse(
+        toolName: 'get_weather',
+        response: const {'temp': 21},
+      );
+      for (final fileType in ModelFileType.values) {
+        for (final type in ModelType.values) {
+          for (final m in [user, result]) {
+            expect(
+              replay(m, type, fileType),
+              render(m, type, fileType),
+              reason: '$fileType $type ${m.type}',
+            );
+          }
+        }
+      }
+      for (final fileType in [
+        ModelFileType.task,
+        ModelFileType.builtIn,
+        ModelFileType.binary,
+      ]) {
+        for (final type in ModelType.values) {
+          expect(
+            replay(said, type, fileType),
+            render(said, type, fileType),
+            reason: '$fileType $type',
+          );
+        }
+      }
+    });
+  });
 }

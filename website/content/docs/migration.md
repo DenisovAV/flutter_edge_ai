@@ -40,6 +40,12 @@ replay: `flutter_edge_ai_litertlm` 1.24.1, `flutter_edge_ai_onnx` 0.10.3 and
 `flutter_edge_ai_llama` 0.2.2 do. With an older engine a replayed call loses
 the sentence that 2.9.1's blocking path kept in its `text`.
 
+An engine that replays a history as text calls
+`MessageExtension.transformToReplayPrompt` (engine SPI, `engine.dart`) instead
+of `transformToChatPrompt`: on `.litertlm`, ONNX and GGUF it adds a call's
+narration by the same per-family rule, and is `transformToChatPrompt`
+everywhere else.
+
 `MessageTranscriptCodec` writes format version 2, with a `narration` key on
 every message, when some message has a narration, and version 1 otherwise; it
 reads both. A 2.9.1 or older build refuses a version 2 file with its version error, so

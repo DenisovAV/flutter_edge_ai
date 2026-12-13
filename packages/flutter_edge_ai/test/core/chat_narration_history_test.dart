@@ -87,6 +87,13 @@ typedef _Case = ({
 
 const _json = '{"name":"runIntent","parameters":{"intent":"x"}}';
 const _qwenCall = '<tool_call>\n$_json\n</tool_call>';
+const _phiCall =
+    '<|tool_calls|>[{"name":"runIntent","arguments":{"intent":"x"}}]'
+    '<|/tool_calls|>';
+const _deepSeekCall =
+    '<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>runIntent\n'
+    '{"intent":"x"}\n<｜tool▁call▁end｜><｜tool▁calls▁end｜>';
+const _llamaCall = '<|python_tag|>[runIntent(intent="x")]';
 const _fgCall =
     '<start_function_call>call:runIntent{intent:<escape>x<escape>}'
     '<end_function_call>';
@@ -113,6 +120,68 @@ final List<_Case> _cases = [
     ],
     raw: null,
     callText: _qwenCall,
+  ),
+  (
+    name: 'Qwen 3, thinking before the narration',
+    type: ModelType.qwen3,
+    fileType: ModelFileType.binary,
+    tokens: const [
+      '<think>\nI need the tool.\n</think>\n',
+      'Let me ',
+      'check.',
+      '\n<tool_call>\n',
+      _json,
+      '\n</tool_call>',
+    ],
+    raw: null,
+    callText: _qwenCall,
+  ),
+  (
+    name: 'Phi, <|tool_calls|> block',
+    type: ModelType.phi,
+    fileType: ModelFileType.binary,
+    tokens: const [
+      'Let me ',
+      'check.',
+      '\n',
+      '<|tool_calls|>',
+      '[{"name":"runIntent","arguments":{"intent":"x"}}]',
+      '<|/tool_calls|>',
+    ],
+    raw: null,
+    callText: _phiCall,
+  ),
+  (
+    name: 'DeepSeek, tool call tokens',
+    type: ModelType.deepSeek,
+    fileType: ModelFileType.task,
+    tokens: const [
+      // DeepSeek opens in thinking mode; its answer follows </think>.
+      '</think>',
+      'Let me ',
+      'check.',
+      '\n',
+      '<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>runIntent\n',
+      // The stream records the call at its end token: text after it is
+      // not part of the call there.
+      '{"intent":"x"}\n<｜tool▁call▁end｜><｜tool▁calls▁end｜>',
+    ],
+    raw: null,
+    callText: _deepSeekCall,
+  ),
+  (
+    name: 'Llama, <|python_tag|> call',
+    type: ModelType.llama,
+    fileType: ModelFileType.task,
+    tokens: const [
+      'Let me ',
+      'check.',
+      '\n',
+      '<|python_tag|>',
+      '[runIntent(intent="x")]',
+    ],
+    raw: null,
+    callText: _llamaCall,
   ),
   (
     name: 'FunctionGemma text',
@@ -170,7 +239,10 @@ void main() {
 
       test('a call with nothing before it has no narration', () async {
         final tokens = c.raw == null
-            ? c.tokens.skipWhile((t) => !t.contains('<') && t != _json).toList()
+            ? [
+                for (final t in c.tokens)
+                  if (t != 'Let me ' && t != 'check.') t,
+              ]
             : [_callChunk];
         final raw = c.raw == null ? null : _callChunk;
         for (final streamedTurn in [false, true]) {
@@ -232,6 +304,147 @@ void main() {
         'Let me check.'.length ~/ 4,
         reason: streamedTurn ? 'streamed' : 'blocking',
       );
+    }
+  });
+
+  test('a call at the end of the stream after one inside it keeps its own '
+      'narration', () async {
+    const other = '{"name":"runIntent","parameters":{"intent":"y"}}';
+    final chat = await _chat(ModelType.general, ModelFileType.task, [
+      'Let me check.',
+      '\n',
+      _json.substring(0, _json.length - 1),
+      '}',
+      '\nAnd the other one.',
+      '\n',
+      // One token: the stream ends before it is checked inside the stream.
+      other,
+    ], null);
+    await chat.generateChatResponseAsync().toList();
+
+    expect(_modelTurn(chat).map((m) => (m.narration, m.text)), [
+      ('Let me check.', _json),
+      ('And the other one.', other),
+    ]);
+  });
+
+  test(
+    'a brace that is no call stays in the narration, on both paths',
+    () async {
+      final tokens = [
+        'Use ',
+        '{x',
+        '}',
+        ' then.',
+        '\n',
+        _json.substring(0, _json.length - 1),
+        '}',
+      ];
+      for (final streamedTurn in [false, true]) {
+        final chat = await _chat(
+          ModelType.general,
+          ModelFileType.task,
+          tokens,
+          null,
+        );
+        if (streamedTurn) {
+          await chat.generateChatResponseAsync().toList();
+        } else {
+          await chat.generateChatResponse();
+        }
+        expect(_modelTurn(chat).map((m) => (m.narration, m.text)), [
+          ('Use {x} then.', _json),
+        ], reason: streamedTurn ? 'streamed' : 'blocking');
+      }
+    },
+  );
+
+  test('a passthrough narration counts toward the context', () async {
+    final c = _cases.last;
+    for (final streamedTurn in [false, true]) {
+      Future<int> tokensAfter(List<String> tokens, String raw) async {
+        final chat = await _chat(c.type, c.fileType, tokens, raw);
+        final before = chat.currentTokens;
+        if (streamedTurn) {
+          await chat.generateChatResponseAsync().toList();
+        } else {
+          await chat.generateChatResponse();
+        }
+        return chat.currentTokens - before;
+      }
+
+      expect(
+        await tokensAfter(c.tokens, c.raw!) -
+            await tokensAfter(const [_callChunk], _callChunk),
+        'Let me check.'.length ~/ 4,
+        reason: streamedTurn ? 'streamed' : 'blocking',
+      );
+    }
+  });
+
+  test('a replayed narration counts toward the context', () async {
+    Future<int> replayed(Message call) async {
+      final chat = await _chat(
+        ModelType.general,
+        ModelFileType.task,
+        const [],
+        null,
+      );
+      await chat.clearHistory(
+        replayHistory: [
+          const Message(text: 'hi', isUser: true),
+          call,
+          Message.toolResponse(toolName: 'runIntent', response: {'ok': true}),
+        ],
+      );
+      return chat.currentTokens;
+    }
+
+    final call = Message.toolCall(text: _json, calls: const [_call]);
+    expect(
+      await replayed(call.copyWith(narration: 'Let me check.')) -
+          await replayed(call),
+      'Let me check.'.length ~/ 4,
+    );
+  });
+
+  test(
+    'reasoning written into a passthrough text chunk is no narration',
+    () async {
+      final raw =
+          '${_textChunk('<|channel>thought\\nhmm<channel|>Let me check.')}'
+          '$_callChunk';
+      final chat = await _chat(ModelType.gemma4, ModelFileType.litertlm, const [
+        _callChunk,
+      ], raw);
+      await chat.generateChatResponse();
+      expect(_modelTurn(chat).single.narration, 'Let me check.');
+    },
+  );
+
+  test('a "<" in the narration of a tag format is no call start', () async {
+    for (final c in _cases.where(
+      (c) => const [
+        ModelType.phi,
+        ModelType.deepSeek,
+        ModelType.llama,
+      ].contains(c.type),
+    )) {
+      final tokens = [
+        for (final t in c.tokens)
+          if (t == 'Let me ') ...['Is 1 ', '< 2? ', t] else t,
+      ];
+      for (final streamedTurn in [false, true]) {
+        final chat = await _chat(c.type, c.fileType, tokens, null);
+        if (streamedTurn) {
+          await chat.generateChatResponseAsync().toList();
+        } else {
+          await chat.generateChatResponse();
+        }
+        expect(_modelTurn(chat).map((m) => (m.narration, m.text)), [
+          ('Is 1 < 2? Let me check.', c.callText),
+        ], reason: '${c.name}, ${streamedTurn ? 'streamed' : 'blocking'}');
+      }
     }
   });
 }

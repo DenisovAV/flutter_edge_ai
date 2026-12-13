@@ -118,9 +118,11 @@ extension MessageExtension on Message {
         return '';
       case _ChatFormatMode.raw:
         // MediaPipe's `.task` and the built-in OS models take the model's
-        // turn as text, so its narration goes into that text. LiteRT-LM, ONNX
-        // and GGUF replay a call in their own structured form and read
-        // [Message.narration] themselves.
+        // turn as text, so its narration goes into that text. On LiteRT-LM,
+        // ONNX and GGUF the call goes out alone: the narration reaches the
+        // model only where the engine reads [Message.narration] in its own
+        // structured replay (flutter_edge_ai_litertlm 1.24.1 and
+        // flutter_edge_ai_onnx 0.10.3); an older engine drops it on replay.
         final result =
             fileType == ModelFileType.task || fileType == ModelFileType.builtIn
             ? _withNarration(_formatToolResponseContent(), type)

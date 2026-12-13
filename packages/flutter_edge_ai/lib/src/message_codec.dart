@@ -87,8 +87,8 @@ typedef MessageMediaReader = Future<Uint8List> Function(
 ///
 /// The format is versioned: [decode] reads versions 1 to [formatVersion], so
 /// a file written by a newer build is a [FormatException]. An app that wants to
-/// say "saved by a newer version" compares `json['version']` with
-/// [formatVersion] first. Version 2 adds each message's [Message.narration];
+/// say "saved by a newer version" checks `json['version'] > formatVersion`
+/// first; an older version is still read. Version 2 adds each message's [Message.narration];
 /// [encode] writes it only when some message has one, and version 1 otherwise,
 /// so a transcript without narration still reads on a build that knows
 /// version 1 only.
@@ -139,7 +139,10 @@ final class MessageTranscriptCodec {
     ];
     final media = _MediaWriter(writeMedia);
     // Version 1 unless a message needs the version 2 key.
-    final version = messages.any((m) => m.narration != null)
+    final version =
+        messages.any(
+          (m) => m.type == MessageType.toolCall && m.narration != null,
+        )
         ? formatVersion
         : _v1;
     final encoded = <Object?>[];
@@ -282,6 +285,12 @@ final class MessageTranscriptCodec {
     if (type == null) {
       throw FormatException('$path.type: unknown message type "$typeName"');
     }
+    final narration = _nullable<String>(json, 'narration', path);
+    if (narration != null && type != MessageType.toolCall) {
+      throw FormatException(
+        '$path.narration: only a toolCall message has a narration',
+      );
+    }
     final imageBytes = json['imageBytes'];
     final audioBytes = json['audioBytes'];
     final images = _list(json, 'images', path);
@@ -306,7 +315,7 @@ final class MessageTranscriptCodec {
           _decodeCall(toolCalls[i], '$path.toolCalls[$i]'),
       ]),
       toolCallId: _nullable<String>(json, 'toolCallId', path),
-      narration: _nullable<String>(json, 'narration', path),
+      narration: narration,
     );
   }
 

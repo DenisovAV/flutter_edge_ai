@@ -847,12 +847,23 @@ class InferenceChat {
 
   /// A text-format reply that holds calls, split as the streamed path splits
   /// it: what the model wrote before its first call ([Message.narration]) and
-  /// the call text from there on ([Message.text]). The first call is where the
-  /// stream would have started one: the first position [_callFormat] reads as
-  /// a call start whose shortest complete call parses; a start whose call does
-  /// not parse is text, as the stream shows it. No call start found keeps the
-  /// whole reply as the call text.
+  /// the call text from there on ([Message.text]).
+  ///
+  /// The first call is where the stream would have started one: the first
+  /// position [_callFormat] reads as a call start whose shortest complete
+  /// call parses (a start whose call does not parse is text, as the stream
+  /// shows it), else the first of the format's [FunctionCallFormat.
+  /// callStartTags] from which the reply parses. The call text keeps what
+  /// follows the call, as the blocking path always kept the reply: the
+  /// stream, which records each call as it completes, leaves text after the
+  /// last call out. With no split found (no start, or an unbalanced brace or
+  /// fence before the call that never completes), the whole reply stays the
+  /// call text with no narration, as before 2.10.0.
   ({String? narration, String callText}) _splitNarration(String text) {
+    ({String? narration, String callText}) at(int start) => (
+      narration: _narrationOf(text.substring(0, start)),
+      callText: text.substring(start),
+    );
     if (_functionGemmaText) {
       final start = text.indexOf(functionGemmaStartCall);
       if (start < 0) return (narration: null, callText: text);
@@ -861,16 +872,29 @@ class InferenceChat {
         callText: _functionGemmaCallText(text.substring(start)),
       );
     }
+    // A tag opens a call wherever it stands; a call that starts the buffer
+    // (JSON, a fence, `<tool_call>`) is looked for before the first tag, where
+    // the tag-aware [isFunctionCallStart] does not see the tag.
+    int? tagAt;
+    for (final tag in _callFormat.callStartTags) {
+      final i = text.indexOf(tag);
+      if (i >= 0 && (tagAt == null || i < tagAt)) tagAt = i;
+    }
+    final limit = tagAt ?? text.length;
     var i = 0;
-    while (i < text.length) {
-      if (text[i].trim().isEmpty ||
-          !_callFormat.isFunctionCallStart(text.substring(i))) {
+    while (i < limit) {
+      // Every call start opens with one of these; skipping other positions
+      // keeps the scan from copying the reply at each character.
+      if (!_callOpeners.contains(text[i]) ||
+          !_callFormat.isFunctionCallStart(text.substring(i, limit))) {
         i++;
         continue;
       }
       int? end;
       for (var j = i + 1; j <= text.length; j++) {
-        if (_callFormat.isFunctionCallComplete(text.substring(i, j))) {
+        // A complete call ends with one of these.
+        if (_callClosers.contains(text[j - 1]) &&
+            _callFormat.isFunctionCallComplete(text.substring(i, j))) {
           end = j;
           break;
         }
@@ -878,16 +902,17 @@ class InferenceChat {
       final call = text.substring(i, end ?? text.length);
       final complete =
           end != null || _callFormat.isFunctionCallCompleteAtEnd(call);
-      if (complete && _parseCalls(call).isNotEmpty) {
-        return (
-          narration: _narrationOf(text.substring(0, i)),
-          callText: text.substring(i),
-        );
-      }
+      if (complete && _parseCalls(call).isNotEmpty) return at(i);
       i = end ?? text.length;
+    }
+    if (tagAt != null && _parseCalls(text.substring(tagAt)).isNotEmpty) {
+      return at(tagAt);
     }
     return (narration: null, callText: text);
   }
+
+  static const _callOpeners = {'{', '`', '<', '['};
+  static const _callClosers = {'}', '`', '>', ']'};
 
   /// Records the model's text reply in the history; an empty one is not a
   /// turn worth recording (#325).
@@ -2013,8 +2038,9 @@ class InferenceChat {
       await _narrationTokens(message) +
       _imageCount(message) * _tokensPerImage;
 
-  /// A call's narration, which the model generated and most engines replay
-  /// with the call (counted on all, Gemma 4 and Llama included).
+  /// A call's narration, which the model generated. Counted on every engine,
+  /// also where it is not replayed (Gemma 4, Llama, an engine that does not
+  /// read it): an over-count only makes a trim come earlier, never later.
   Future<int> _narrationTokens(Message message) async {
     final narration = message.narration;
     if (message.type != MessageType.toolCall ||

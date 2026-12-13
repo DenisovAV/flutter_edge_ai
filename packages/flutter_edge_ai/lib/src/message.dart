@@ -36,7 +36,10 @@ class Message {
     this.toolCalls = const [],
     this.toolCallId,
     this.narration,
-  });
+  }) : assert(
+         narration == null || type == MessageType.toolCall,
+         'narration belongs to a MessageType.toolCall message',
+       );
 
   final String text;
   final bool isUser;
@@ -63,15 +66,20 @@ class Message {
 
   /// What the model wrote in the same turn as the calls of a
   /// [MessageType.toolCall] message, before them ("Let me check the
-  /// weather."), or null when it wrote nothing else; ignored on any other
-  /// type. Not part of [text], which stays the call as text engines replay it.
+  /// weather."), or null when it wrote nothing else. Only a toolCall message
+  /// has one (asserted). Not part of [text], which stays the call as text
+  /// engines replay it. [copyWith] keeps it when given null, as it keeps every
+  /// field: build a message without it to clear it.
   ///
   /// `InferenceChat` records it on every path, streamed or not. Core's chat
   /// prompt formatting (`.bin`/`.tflite`, MediaPipe `.task` and built-in AI)
   /// renders it before the call in the same model turn for the families whose
   /// template has text before a call, and leaves it out for Gemma 4 and Llama,
-  /// whose templates have no place for it. On `.litertlm`, ONNX and GGUF the
-  /// engine decides.
+  /// whose templates have no place for it. On `.litertlm`, ONNX and GGUF core
+  /// renders the call alone, and the narration reaches the model only where
+  /// the engine reads it (`flutter_edge_ai_litertlm` 1.24.1 and
+  /// `flutter_edge_ai_onnx` 0.10.3 do); an older engine replays the call
+  /// without it. Up to 2.9.0 a blocking turn's narration was part of [text].
   final String? narration;
 
   bool get hasImage => imageBytes != null || images.isNotEmpty;

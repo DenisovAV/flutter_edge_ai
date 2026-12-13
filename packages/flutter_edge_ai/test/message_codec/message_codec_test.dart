@@ -417,7 +417,7 @@ void main() {
     expect(keys, fields.difference({'narration'}), reason: 'version 1');
     expect(fields, hasLength(10));
     final v2 = await const MessageTranscriptCodec().encode([
-      const Message(text: '', narration: ''),
+      const Message(text: '', type: MessageType.toolCall, narration: ''),
     ]);
     expect(((v2['messages']! as List).single as Map).keys.toSet(), fields);
 
@@ -869,7 +869,7 @@ void main() {
       final messages = [
         ..._everyKind(),
         Message.toolCall(text: '{}', narration: 'said first'),
-        const Message(text: 'x', narration: ''),
+        Message.toolCall(text: 'x', narration: ''),
       ];
       final decoded = await _roundTrip(messages);
       expect(decoded, messages);
@@ -912,6 +912,12 @@ void main() {
       final json = await v2();
       ((json['messages']! as List).first as Map).remove('narration');
       await refuses(json, 'messages[0]: missing key "narration"');
+    });
+
+    test('a narration on a message that is no tool call', () async {
+      final json = await v2();
+      ((json['messages']! as List).first as Map)['narration'] = 'x';
+      await refuses(json, 'messages[0].narration: only a toolCall message');
     });
 
     test('a narration of the wrong JSON type', () async {

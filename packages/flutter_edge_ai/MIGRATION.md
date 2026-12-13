@@ -19,13 +19,19 @@ Core's own prompt formatting (`.bin`/`.tflite`, MediaPipe `.task`, built-in
 AI) puts the narration before the call in the same model turn, as the
 family's template does: `narration` + `\n` + call (FunctionGemma without the
 newline). Gemma 4 and Llama leave it out: their templates have no place for
-text before a call. On `.litertlm`, ONNX and GGUF the engine decides.
+text before a call. On `.litertlm`, ONNX and GGUF core sends the call alone,
+and the narration reaches the model where the engine reads it in its own
+replay: `flutter_edge_ai_litertlm` 1.24.1 and `flutter_edge_ai_onnx` 0.10.3 do.
+With an older engine a replayed call loses the sentence that 2.9.0's blocking
+path kept in its `text`; upgrade the engines with core.
 
 `MessageTranscriptCodec` writes format version 2, with a `narration` key on
 every message, when some message has a narration, and version 1 otherwise; it
 reads both. A 2.9.0 build refuses a version 2 file with its version error, so
 a transcript that holds a narration needs 2.10.0 to read it back.
-`MessageTranscriptCodec.formatVersion` is 2.
+`MessageTranscriptCodec.formatVersion` is 2, and version 1 files stay valid:
+code that refused a file whose `json['version'] != formatVersion` now refuses
+its own saved files. Compare with `>` to detect a newer file.
 
 A class that `implements Message`, or overrides `copyWith`, adds the field and
 the parameter.

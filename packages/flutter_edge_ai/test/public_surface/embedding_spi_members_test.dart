@@ -130,7 +130,32 @@ final _sessionGolden = File(
   'test/public_surface/session_spi_members.golden.txt',
 );
 
+/// The message every engine stages and every app builds: its fields and
+/// factories are what an engine reads and a saved transcript holds.
+const _messageTypes = ['Message'];
+
+final _messageGolden = File('test/public_surface/message_members.golden.txt');
+
 void main() {
+  test('the Message members match their golden', () async {
+    final namespace = await exportNamespace('flutter_edge_ai.dart');
+    expectGolden(
+      _messageGolden,
+      _render(
+        namespace,
+        types: _messageTypes,
+        functions: const [],
+        library: 'flutter_edge_ai.dart',
+        title: 'Message',
+      ),
+      (expected, actual) => describeLineDrift(
+        'The members of Message in package:flutter_edge_ai/flutter_edge_ai.dart',
+        expected,
+        actual,
+      ),
+    );
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
   test('the session SPI members match their golden', () async {
     final namespace = await exportNamespace('engine.dart');
     expectGolden(

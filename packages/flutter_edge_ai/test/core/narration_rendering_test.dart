@@ -51,11 +51,14 @@ void main() {
       }
     });
 
-    test('a narration on another message type is not rendered', () {
-      const text = Message(text: 'Hi.', narration: 'Let me check.');
+    test('only a toolCall message has a narration', () {
       expect(
-        render(text, ModelType.qwen, bin),
-        render(const Message(text: 'Hi.'), ModelType.qwen, bin),
+        () => Message(text: 'Hi.', narration: 'Let me check.'),
+        throwsA(isA<AssertionError>()),
+      );
+      expect(
+        () => said.copyWith(type: MessageType.text),
+        throwsA(isA<AssertionError>()),
       );
     });
   });
@@ -69,8 +72,20 @@ void main() {
         );
         expect(render(said, ModelType.qwen3, fileType), 'Let me check.\n$call');
         expect(render(said, ModelType.gemma4, fileType), call);
+        expect(render(said, ModelType.llama, fileType), call);
       });
     }
+
+    test('FunctionGemma: .task is formatted by hand, built-in AI is raw', () {
+      expect(
+        render(said, ModelType.functionGemma, ModelFileType.task),
+        'Let me check.$call<end_of_turn>\n',
+      );
+      expect(
+        render(said, ModelType.functionGemma, ModelFileType.builtIn),
+        'Let me check.$call',
+      );
+    });
 
     for (final fileType in [
       ModelFileType.litertlm,

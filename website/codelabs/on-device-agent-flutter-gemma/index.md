@@ -38,7 +38,7 @@ of your own and use five that `flutter_edge_ai_agent` bundles.
 
 ### What you'll need
 
-* Flutter 3.44 or newer
+* Flutter 3.47 or newer
 * A device to run on, with about 3 GB free for the model:
   * an Android phone with 6 GB of RAM or more, Android 11 (API 30) or newer —
     a phone, not an x86 emulator: the runtime ships for arm64 only
@@ -204,7 +204,7 @@ bundles it:
 dependencies:
   flutter_edge_ai: ^2.7.0
   flutter_edge_ai_litertlm: ^1.23.0
-  flutter_edge_ai_agent: ^0.4.3
+  flutter_edge_ai_agent: ^0.5.0
 
 flutter:
   assets:
@@ -212,10 +212,13 @@ flutter:
 ```
 
 On Android, the agent package brings `flutter_local_notifications`, which
-needs core library desugaring. In `android/app/build.gradle.kts`:
+needs core library desugaring and Android 37 to compile against (Flutter's
+default is 36; the Android Gradle plugin must be 9.1.0 or later, which this
+app's 9.3.1 is). In `android/app/build.gradle.kts`:
 
 ```kotlin
 android {
+    compileSdk = maxOf(flutter.compileSdkVersion, 37)
     compileOptions {
         isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
@@ -859,19 +862,8 @@ skips the prompt for good is the tool's `alwaysAllow` flag in the server's
 `McpServerConfig`, and `McpManagerView` is a ready-made screen where the user
 connects servers and switches that flag per tool.
 
-`McpToolCallPermissionDialog` is built on `package:flutter/material.dart`,
-while this app imports `package:material_ui`, and the two have separate
-`Theme` and `MaterialLocalizations` types. A dialog opened from this app finds
-neither and fails with "No MaterialLocalizations found". Give it both with
-material_ui's `MaterialUiCompatibilityBridge`, in `MaterialApp.builder` so
-the dialog's route sits below it. Add this argument to the app's
-`MaterialApp` in `lib/main.dart`:
-
-```dart
-      // material_ui deprecates the bridge as a migration aid.
-      // ignore: deprecated_member_use
-      builder: (context, child) => MaterialUiCompatibilityBridge(child: child!),
-```
+`McpToolCallPermissionDialog` is built on `package:material_ui`, like this
+app, so it takes the app's theme and needs no bridge.
 
 ## What's next
 Duration: 2
@@ -889,9 +881,9 @@ Duration: 2
 * `AgentChatView(session: session)` is a ready-made version of the chat page
   you wrote, and `SkillManagerView` lets the user switch skills on and off.
   Like Step 5's dialog, these widgets and `McpManagerView` are built on
-  `package:flutter/material.dart`, so they need the same bridge in
-  `MaterialApp.builder`. Under it they bring their own `Material`, and a skill
-  that fails to add or a server that fails to connect is reported in a dialog.
+  `package:material_ui` and take this app's theme; a skill that fails to add
+  or a server that fails to connect is reported in a snack bar (in a dialog
+  when the view is inside a sheet or has no material_ui `Scaffold` above it).
 * The package bundles more skills: `query-wikipedia` (needs the network),
   `interactive-map` (answers with a webview) and `kitchen-adventure`, a
   text-only persona.

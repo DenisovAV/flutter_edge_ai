@@ -26,7 +26,7 @@ dependencies:
   flutter_edge_ai_embeddings: ^2.3.3
 
   # Hybrid on-device ↔ cloud routing
-  genkit_hybrid: ^0.5.1
+  genkit_hybrid: ^0.5.2
 
 dev_dependencies:
   flutter_test:

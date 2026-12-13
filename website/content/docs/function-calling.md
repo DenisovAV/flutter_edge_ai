@@ -295,9 +295,10 @@ as the engine returned it — for a LiteRT-LM call, its `tool_calls` objects.
 What the model wrote before the call in the same turn is its `narration`
 (2.10.0). Core's prompt formatting (`.bin`/`.tflite`, MediaPipe `.task`,
 built-in AI) puts it before the call in that turn, except for Gemma 4 and Llama,
-whose templates have no place for it; on `.litertlm` and ONNX it is replayed by
-`flutter_edge_ai_litertlm` 1.24.1 and `flutter_edge_ai_onnx` 0.10.3, and an
-older engine leaves it out. To restore a conversation with
+whose templates have no place for it; on `.litertlm`, ONNX and GGUF it is
+replayed by `flutter_edge_ai_litertlm` 1.24.1, `flutter_edge_ai_onnx` 0.10.3
+and `flutter_edge_ai_llama` 0.2.2, the engine releases core 2.10.0 ships with,
+and an older engine leaves it out. To restore a conversation with
 `clearHistory(replayHistory:)`, keep both, and `toolCallId` on each
 `Message.toolResponse`. A message you build yourself takes the calls alone, and
 the text formats read its text back if the model answers in that shape:

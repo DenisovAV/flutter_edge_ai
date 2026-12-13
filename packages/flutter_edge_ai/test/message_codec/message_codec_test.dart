@@ -893,11 +893,9 @@ void main() {
       ),
     );
 
-    Future<Map<String, Object?>> v2() async =>
-        jsonDecode(
-              jsonEncode(await const MessageTranscriptCodec().encode(fixed())),
-            )
-            as Map<String, Object?>;
+    Future<Map<String, Object?>> v2() async => jsonDecode(
+      jsonEncode(await const MessageTranscriptCodec().encode(fixed())),
+    ) as Map<String, Object?>;
 
     Map<String, Object?> second(Map<String, Object?> json) =>
         (json['messages']! as List)[1] as Map<String, Object?>;

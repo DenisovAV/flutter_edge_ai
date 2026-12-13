@@ -79,7 +79,7 @@ Six increments, each a directory you can open and run:
 
 ### What you'll need
 
-- Flutter 3.44 or newer
+- Flutter 3.47 or newer
 - A GEMINI_API_KEY from [aistudio.google.com](https://aistudio.google.com)
 - A HuggingFace account (for model downloads)
 - Any one of Flutter's six platforms: an arm64 Android device or emulator
@@ -496,7 +496,7 @@ tokenizers:
 ```yaml
   # Step 3: On-device AI (LiteRT-LM engine)
   genkit_flutter_edge_ai: ^0.13.0
-  flutter_edge_ai: ^2.9.0
+  flutter_edge_ai: ^2.9.1
   # flutter_edge_ai registers no engine by default — opt into LiteRT-LM
   # (.litertlm inference) here.
   flutter_edge_ai_litertlm: ^1.24.0

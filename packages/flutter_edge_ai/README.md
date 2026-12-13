@@ -80,7 +80,7 @@ ONNX is `x86_64` only. Details, GPU backends and per-feature limits:
 
 ```yaml
 dependencies:
-  flutter_edge_ai: ^2.9.0
+  flutter_edge_ai: ^2.9.1
   flutter_edge_ai_litertlm: ^1.24.0   # or any other engine from the table
 ```
 

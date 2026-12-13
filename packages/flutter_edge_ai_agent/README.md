@@ -120,7 +120,7 @@ on 0.4.x. The app also depends on an inference engine, here
 
 ```yaml
 dependencies:
-  flutter_edge_ai: ^2.9.0
+  flutter_edge_ai: ^2.9.1
   flutter_edge_ai_agent: ^0.5.0
   flutter_edge_ai_litertlm: ^1.24.0
   material_ui: ^1.11.0

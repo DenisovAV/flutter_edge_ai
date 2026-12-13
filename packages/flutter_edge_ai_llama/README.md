@@ -111,7 +111,7 @@ Use these hosted dependencies:
 dependencies:
   flutter:
     sdk: flutter
-  flutter_edge_ai: ^2.9.0
+  flutter_edge_ai: ^2.9.1
   flutter_edge_ai_llama: ^0.2.1
   # Add directly for iOS/macOS SwiftPM linkage:
   llamadart_llama_cpp_flutter: 0.20.1

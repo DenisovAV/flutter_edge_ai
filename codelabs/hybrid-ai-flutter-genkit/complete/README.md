@@ -20,7 +20,7 @@ Each step is a **directory**, not a branch — open the one you want and run it:
 
 ## Requirements
 
-- Flutter 3.44 or newer
+- Flutter 3.47 or newer
 - A GEMINI_API_KEY from [aistudio.google.com](https://aistudio.google.com)
 - A HuggingFace account (for model downloads)
 - Android, iOS, macOS, Windows, Linux, or the web
@@ -49,7 +49,7 @@ with the account the `HF_TOKEN` belongs to.
 genkit: ^1.0.0
 genkit_google_genai: ^1.0.0
 genkit_flutter_edge_ai: ^0.13.0
-flutter_edge_ai: ^2.9.0
+flutter_edge_ai: ^2.9.1
 flutter_edge_ai_litertlm: ^1.24.0   # LiteRT-LM engine (flutter_edge_ai ships none by default)
 flutter_edge_ai_embeddings: ^2.3.3
 genkit_hybrid: ^0.5.1

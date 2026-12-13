@@ -326,8 +326,7 @@ class TtsInstallationBuilder {
         }
         _checkListedFiles('"$repo"', family, resolved);
         knownSizes = {
-          for (final f in resolved)
-            if (f.sizeBytes case final size?) f.installFilename: size,
+          for (final f in resolved) f.installFilename: ?f.sizeBytes,
         };
         ttsType = family;
       }

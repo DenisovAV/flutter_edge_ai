@@ -43,14 +43,13 @@ class ChatApp extends StatelessWidget {
         ),
       ),
       themeMode: ThemeMode.dark,
-      // flutter_edge_ai_agent's widgets (the Agent Skills demo) are still built
-      // on package:flutter/material.dart, whose Theme and MaterialLocalizations
-      // are separate types from material_ui's. The bridge gives them both, here
-      // above the Navigator so the agent's dialogs and bottom sheets see them
-      // too. flutter_markdown (chat replies) is built on it as well and takes
-      // its heading, link and list styles from that Theme. Remove the bridge
-      // only once neither depends on package:flutter/material.dart. The app is
-      // English only: the bridge's default, every locale of
+      // flutter_markdown (chat replies) is built on package:flutter/material.dart,
+      // whose Theme and MaterialLocalizations are separate types from
+      // material_ui's, and takes its heading, link and list styles from that
+      // Theme. The bridge gives it both, here above the Navigator. Remove the
+      // bridge once it no longer depends on package:flutter/material.dart (the
+      // agent's widgets are on material_ui since flutter_edge_ai_agent 0.5.0).
+      // The app is English only: the bridge's default, every locale of
       // flutter_localizations, adds about 250 KB to the web build.
       builder: (context, child) =>
           // ignore: deprecated_member_use

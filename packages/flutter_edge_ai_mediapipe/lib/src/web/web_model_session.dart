@@ -97,7 +97,7 @@ base class WebModelSession extends InferenceModelSession {
        );
 
   WebModelSession._({
-    required WebLlmBackend backend,
+    required this._backend,
     required this.onClose,
     required this.modelType,
     required this.fileType,
@@ -108,8 +108,7 @@ base class WebModelSession extends InferenceModelSession {
     required int? maxImages,
     required bool preformatted,
     required this.previousCallWait,
-  }) : _backend = backend,
-       _preformatted = preformatted,
+  }) : _preformatted = preformatted,
        _conversation = WebConversation(
          // A message core wrote the markers into carries them already, so the
          // file's template must not add them a second time.

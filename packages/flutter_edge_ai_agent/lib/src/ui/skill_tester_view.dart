@@ -1,9 +1,10 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../secret_store.dart';
 import '../skill.dart';
 import '../skill_executor.dart';
 import '../skill_result.dart';
+import 'agent_ui_scope.dart';
 import 'skill_result_view.dart';
 
 /// Run a single [Skill] in isolation with manual JSON input, for debugging.
@@ -37,8 +38,8 @@ class SkillTesterView extends StatefulWidget {
     required List<SkillExecutor> executors,
     SecretStore? secretStore,
   }) {
-    return showModalBottomSheet<void>(
-      context: context,
+    return pushAgentSheet<void>(
+      context,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (_) => FractionallySizedBox(
@@ -106,10 +107,14 @@ class _SkillTesterViewState extends State<SkillTesterView> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      AgentUiScope(child: Builder(builder: _build));
+
+  Widget _build(BuildContext context) {
     final theme = Theme.of(context);
     final executorName = _executor?.name ?? 'none';
-    // Its own Material: see SkillManagerView.
+    // Its own Material, so the field and button have one inside a host's
+    // route that has none.
     return Material(
       type: MaterialType.transparency,
       child: Padding(
@@ -124,6 +129,7 @@ class _SkillTesterViewState extends State<SkillTesterView> {
             ),
             const SizedBox(height: 12),
             TextField(
+              contextMenuBuilder: agentContextMenu,
               controller: _dataController,
               minLines: 3,
               maxLines: 8,

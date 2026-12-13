@@ -32,10 +32,13 @@ void main() {
   test('every TTS bundle: each file under its type\'s namespace', () {
     for (final model in LiteRtSpeechModels.tts) {
       for (final variant in model.variants.cast<TtsVariant>()) {
-        final spec = TtsModelSpec.fromManifest(
+        // As core builds a catalog install: exactly the variant's own files,
+        // which may be more than the type's manifest (Inflect lists both of
+        // its file sets).
+        final spec = TtsModelSpec(
           name: variant.type.name,
+          sources: [for (final f in variant.files) ModelSource.network(f.url)],
           ttsModelType: variant.type,
-          sourceFor: (name) => ModelSource.network('${variant.baseUrl}$name'),
         );
         expect(
           {for (final (name, _) in installedNamesOf(variant)) name},

@@ -178,19 +178,25 @@ file, not taken from its name. File names on Hugging Face follow no single
 pattern, and once a file named `tensor_g6` held a Tensor G5 build.
 
 ```sh
-cd packages/flutter_edge_ai_litertlm
+cd packages/litertlm_dart
 INSPECT_FILES=<json list of {sha256, url, size}> \
 INSPECT_OUT=../../model_registry/derived \
 HF_TOKEN=<token, for gated repositories> \
-  flutter test test/catalog/inspect_bundle_test.dart
+  dart test test/catalog/inspect_bundle_test.dart
 ```
 
 It runs the package's own readers over HTTP range requests (a few hundred
 kilobytes per file) and writes `derived/<sha256>.json` for each file:
 - the compiler's NPU stamp;
 - for a `.litertlm`, also its sections (a `tf_lite_artisan_text_decoder` is
-  a GPU_ARTISAN build), `LlmMetadata.max_num_tokens` and the
-  KV-cache length of its decode graph.
+  a GPU_ARTISAN build), `LlmMetadata.max_num_tokens` and
+  `kv_cache_length`, the static KV-cache length its decode graph is compiled
+  for: the longest `kv_cache_k_`/`kv_cache_v_` input. It is what `check`
+  compares with an NPU build's `fixed_max_tokens`. A sliding-window layer or a
+  hybrid model's convolution or recurrent state is not read as the length.
+  Where the graph carries a magic dimension (a prime above 10, such as 32003
+  or 32771, which LiteRT-LM resizes at load), `kv_cache_length` is null and
+  `kv_cache_magic_dimension` names it.
 
 ## Evidence
 
@@ -311,8 +317,8 @@ When the log bytes cannot be copied from the machine that retains
 them, `log_sha256` is null and `log_location` names that machine; never
 substitute a hash of a report or copied evidence lines. A cell is verified
 while the packages ship the same `litertlm_dart` compatibility line
-(major.minor, e.g. 0.20.x) and the variant's package is on the same minor version; after either moves it
-is stale until the next run.
+(major.minor, e.g. 0.20.x), whichever version of its own package the run
+used; after the line moves it is stale until the next run.
 `evidence` refuses a log from more than one host or from a simulator,
 uncommitted changes under `packages/*/lib`, `hook` or `native`, a cell the
 package's snapshot does not run there, and a workspace `litertlm_dart` whose
@@ -343,8 +349,10 @@ archives:          # host: the sha256 of that litertlm_dart's archive
   macos_arm64: 698c48bc...
 ```
 
-A cell is verified when a run passed on the pinned compatibility line and its
-package is on the pinned minor version. Natively the compatibility line is
+A cell is verified when a run passed on the pinned compatibility line;
+natively the run's own package version does not decide (an adapter 1.23 run
+verifies 1.24 on the same line: what its release changes is the release
+review's to judge). Natively the compatibility line is
 `litertlm_dart`'s major.minor (`compatibilityLine`): a run on 0.20.1 or
 0.20.1+1 holds for a pin on 0.20.2, whichever archive each bundles, so a native
 rebuild (`-a`) or a new upstream patch on the line keeps its evidence; a run on
@@ -565,7 +573,7 @@ one, never written again (and when git cannot say, it is treated as one). `relea
 generated file are current, the frozen fields are written, and every cell
 `release_critical.yaml` lists for the package is verified: a run under
 `evidence/` on the compatibility line the moved pin names (the rule above),
-since that line or the package's minor version last moved, `pub_dev.yaml` names
+since that line last moved, `pub_dev.yaml` names
 the version, and nothing under `model_registry/`, `tool/model_registry/` or
 the package is uncommitted (an example app's `pubspec.lock`, which any
 `pub get` rewrites, aside). A release or a native rebuild on the same

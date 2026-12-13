@@ -20,11 +20,9 @@ final class InstallationFiles {
   InstallationFiles({
     required this.installationId,
     required Map<String, String> paths,
-    required Future<Uint8List> Function(String path) read,
-    Future<Uri> Function(String path)? url,
-  }) : _paths = Map.unmodifiable(paths),
-       _read = read,
-       _url = url;
+    required this._read,
+    this._url,
+  }) : _paths = Map.unmodifiable(paths);
 
   /// The installation the files are.
   final String installationId;

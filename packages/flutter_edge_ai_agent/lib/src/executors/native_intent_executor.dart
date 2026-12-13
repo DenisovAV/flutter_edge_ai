@@ -2,9 +2,6 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kIsWeb;
-import 'package:flutter_local_notifications/flutter_local_notifications.dart'
-    as fln;
-import 'package:timezone/timezone.dart' as tz;
 import 'package:url_launcher/url_launcher.dart' as launcher;
 
 import '../skill.dart';
@@ -12,6 +9,14 @@ import '../skill_executor.dart';
 import '../skill_result.dart';
 import 'next_occurrence.dart';
 import 'notification_intent_settings.dart';
+import 'notification_messages.dart';
+// flutter_local_notifications imports flutter_local_notifications_windows,
+// which imports dart:io, so the package would not compile to WebAssembly. It is
+// reached only through this conditional-import seam; the web, where the
+// handler refuses before it, gets the stub.
+import 'native_intent_notification_stub.dart'
+    if (dart.library.io) 'native_intent_notification_io.dart'
+    as notifications;
 // add_2_calendar transitively imports dart:io (web-incompatible), so it is
 // reached only via this conditional-import seam.
 import 'native_intent_calendar_stub.dart'
@@ -23,8 +28,9 @@ import 'native_intent_calendar_stub.dart'
 /// validates them before a handler is invoked: a built-in intent with
 /// [validateIntentParams], then with the app's [IntentValidator] if it gave
 /// one; an intent the app added only with the validator it gave.
-typedef IntentHandler =
-    Future<SkillResult> Function(Map<String, dynamic> params);
+typedef IntentHandler = Future<SkillResult> Function(
+  Map<String, dynamic> params,
+);
 
 /// Checks one intent's decoded [params] before its handler runs: null when
 /// they are valid, otherwise the reason, which is fed back to the model. The
@@ -420,7 +426,7 @@ class NativeIntentExecutor extends SkillExecutor {
         'Requested: "$title" at ${_wallClock(when)}.',
       );
     }
-    if (kIsWeb) return ErrorResult(_noScheduledNotificationsOn('the web'));
+    if (kIsWeb) return ErrorResult(noScheduledNotificationsOn('the web'));
     if (!when.isAfter(DateTime.now())) {
       return ErrorResult(
         'The requested time ${_wallClock(when)} is in the past; '
@@ -428,148 +434,13 @@ class NativeIntentExecutor extends SkillExecutor {
       );
     }
 
-    final plugin = fln.FlutterLocalNotificationsPlugin();
-    // The refusal, or null; and a note for the result.
-    final (refusal, note) = switch (defaultTargetPlatform) {
-      TargetPlatform.android => (await _androidRefusal(plugin, settings), ''),
-      TargetPlatform.iOS => await _darwinCheck(
-        plugin
-            .resolvePlatformSpecificImplementation<
-              fln.IOSFlutterLocalNotificationsPlugin
-            >()
-            ?.checkPermissions(),
-        'iOS',
-      ),
-      TargetPlatform.macOS => await _darwinCheck(
-        plugin
-            .resolvePlatformSpecificImplementation<
-              fln.MacOSFlutterLocalNotificationsPlugin
-            >()
-            ?.checkPermissions(),
-        'macOS',
-      ),
-      // flutter_local_notifications has no permission query on Windows; the
-      // app's initialize is what the plugin needs there.
-      TargetPlatform.windows => (null, ''),
-      TargetPlatform.linux => (_noScheduledNotificationsOn('Linux'), ''),
-      TargetPlatform.fuchsia => (_noScheduledNotificationsOn('Fuchsia'), ''),
-    };
-    if (refusal != null) return ErrorResult(refusal);
-
-    final details = fln.NotificationDetails(
-      android: fln.AndroidNotificationDetails(
-        settings.androidChannelId,
-        settings.androidChannelName,
-        icon: settings.androidSmallIcon,
-        importance: fln.Importance.defaultImportance,
-      ),
-      iOS: const fln.DarwinNotificationDetails(),
-      macOS: const fln.DarwinNotificationDetails(),
-    );
-
-    // The instant in UTC: tz.UTC is a fixed location that needs no time zone
-    // database. Loading the database (initializeTimeZones) would reset the
-    // app's tz.local to UTC, and tz.local is the app's, not the agent's.
-    await plugin.zonedSchedule(
+    return notifications.scheduleNotification(
       id: _notificationId(when, title, message),
       title: title,
-      body: message,
-      scheduledDate: tz.TZDateTime.from(when, tz.UTC),
-      notificationDetails: details,
-      androidScheduleMode: settings.androidExactAlarm
-          ? fln.AndroidScheduleMode.exactAllowWhileIdle
-          : fln.AndroidScheduleMode.inexactAllowWhileIdle,
-    );
-    return TextResult(
-      'Scheduled a notification "$title" for ${_wallClock(when)}.$note',
-    );
-  }
-
-  /// The refusal for a platform where flutter_local_notifications has no
-  /// scheduled notifications (`zonedSchedule` throws there).
-  static String _noScheduledNotificationsOn(String platform) =>
-      'Scheduling notifications is not supported on $platform: '
-      'flutter_local_notifications cannot schedule a notification there.';
-
-  /// Why Android cannot take the notification now, or null when it can.
-  /// Reads the state only; the prompts are the app's.
-  static Future<String?> _androidRefusal(
-    fln.FlutterLocalNotificationsPlugin plugin,
-    NotificationIntentSettings settings,
-  ) async {
-    final android = plugin
-        .resolvePlatformSpecificImplementation<
-          fln.AndroidFlutterLocalNotificationsPlugin
-        >();
-    if (android == null) {
-      return 'Scheduling notifications failed: flutter_local_notifications '
-          'has no Android implementation registered in this app.';
-    }
-    if (await android.areNotificationsEnabled() != true) {
-      return 'Notifications are turned off for this app, so the reminder '
-          'would never show. The user can turn them on in the system '
-          'settings; the app can ask with requestNotificationsPermission().';
-    }
-    // The app-wide switch above says nothing about one channel. A channel
-    // that does not exist yet is created on first use.
-    final channels = await android.getNotificationChannels() ?? const [];
-    for (final channel in channels) {
-      if (channel.id == settings.androidChannelId &&
-          channel.importance == fln.Importance.none) {
-        return 'The user turned off "${channel.name}" notifications for this '
-            'app, so the reminder would never show. They can turn them back '
-            'on in the system settings.';
-      }
-    }
-    if (settings.androidExactAlarm &&
-        await android.canScheduleExactNotifications() != true) {
-      return 'This app may not schedule exact alarms, so Android would refuse '
-          'the reminder. The app can grant SCHEDULE_EXACT_ALARM via '
-          'requestExactAlarmsPermission(), declare USE_EXACT_ALARM, or pass '
-          'NotificationIntentSettings(androidExactAlarm: false) for an inexact '
-          'reminder.';
-    }
-    return null;
-  }
-
-  /// Why iOS or macOS cannot show the notification (null when it can), and a
-  /// note for the result. [check] is the platform implementation's
-  /// `checkPermissions()`, null when none is registered; the permissions must
-  /// allow notifications, fully or provisionally. A provisional one is
-  /// delivered quietly, which the note says. Reads the state only; the
-  /// prompts are the app's.
-  static Future<(String?, String)> _darwinCheck(
-    Future<fln.NotificationsEnabledOptions?>? check,
-    String platform,
-  ) async {
-    if (check == null) {
-      return (
-        'Scheduling notifications failed: flutter_local_notifications '
-            'has no $platform implementation registered in this app.',
-        '',
-      );
-    }
-    final permissions = await check;
-    if (permissions == null) {
-      return (
-        'Scheduling notifications failed: flutter_local_notifications '
-            'returned no permission state on $platform.',
-        '',
-      );
-    }
-    if (permissions.isEnabled) return (null, '');
-    if (permissions.isProvisionalEnabled) {
-      return (
-        null,
-        ' It will arrive quietly in Notification Center, with no banner or '
-            'sound: the app has provisional permission only.',
-      );
-    }
-    return (
-      'Notifications are not allowed for this app, so the reminder would '
-          'never show. The user can allow them in the system settings; the '
-          'app can ask with requestPermissions().',
-      '',
+      message: message,
+      when: when,
+      settings: settings,
+      scheduled: 'Scheduled a notification "$title" for ${_wallClock(when)}.',
     );
   }
 

@@ -151,8 +151,9 @@ final class SiteInputs {
   /// compatibility line does not decide ([ranOnShippedLine]).
   final Map<String, String> natives;
 
-  /// Package → the version on pub.dev ([pin]), else the workspace's: the
-  /// minor version a run must match to count as verified.
+  /// Package → the version on pub.dev ([pin]), else the workspace's (a
+  /// native run counts whatever version of its package it ran with,
+  /// [countsFor]).
   final Map<String, String> shipped;
 
   /// What the workspace's litertlm_dart names ([workspaceLitertlmDart]),
@@ -608,9 +609,9 @@ Map<String, Map<String, Map<String, Cell>>> cells(
 
 /// The cell's status from recorded runs: verified when a run passed on the
 /// litertlm_dart compatibility line the packages on pub.dev run on [host]
-/// ([ranOnShippedLine]) and the variant's package is on the same minor
-/// version as on pub.dev, stale when every such run predates that. Null
-/// when nothing was recorded.
+/// ([ranOnShippedLine]), whichever version of the variant's own package it
+/// ran with, stale when every such run predates that. Null when nothing was
+/// recorded.
 Cell? _proven(
   SiteInputs inputs,
   String id,
@@ -634,13 +635,14 @@ Cell? _proven(
   );
 }
 
-/// Whether [run] verifies a cell of [package]: it ran on what pub.dev ships
-/// ([ranOnShippedLine]) with [package] on the minor version pub.dev ships.
-bool countsFor(SiteInputs inputs, EvidenceRun run, String package) {
-  String? minor(String? v) => v?.split('.').take(2).join('.');
-  return ranOnShippedLine(inputs, run) &&
-      minor(run.packages[package]) == minor(inputs.shipped[package]);
-}
+/// Whether [run] verifies a cell of [package]: it ran on the engine line
+/// pub.dev ships ([ranOnShippedLine]). Evidence holds within one engine
+/// line: a minor move of [package] itself (an adapter 1.23 to 1.24) leaves
+/// its cells verified; what such a release changes is its release review's
+/// to judge, as for a rebuild on the line. On the web [ranOnShippedLine]
+/// keeps the exact build ([webBuildKey]), the adapter's version included.
+bool countsFor(SiteInputs inputs, EvidenceRun run, String package) =>
+    ranOnShippedLine(inputs, run);
 
 /// Whether [run] ran on the litertlm_dart compatibility line the packages on
 /// pub.dev run on its host. A native run that recorded litertlm_dart holds

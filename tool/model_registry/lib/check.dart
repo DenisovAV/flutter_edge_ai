@@ -278,8 +278,8 @@ const _stampVendor = {
 };
 
 /// The registry against `derived/<sha256>.json`: what
-/// packages/flutter_edge_ai_litertlm/test/catalog/inspect_bundle_test.dart read
-/// from each file's bytes. A declared fact that the bytes contradict is an
+/// packages/litertlm_dart/test/catalog/inspect_bundle_test.dart read from each
+/// file's bytes. A declared fact that the bytes contradict is an
 /// error; so is an NPU build or a `.litertlm` file that was never read.
 void _checkDerived(
   Directory registryDir,

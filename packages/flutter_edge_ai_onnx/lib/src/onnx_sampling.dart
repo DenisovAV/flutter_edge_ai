@@ -40,11 +40,11 @@ Map<String, Object> onnxSearchOptions(SamplingParams sampling) {
   return {
     if (samples) 'do_sample': !greedy,
     if (samples && !greedy) ...{
-      if (sampling.temperature case final t?) 'temperature': t,
-      if (sampling.topK case final k?) 'top_k': k,
-      if (sampling.topP case final p?) 'top_p': p,
+      'temperature': ?sampling.temperature,
+      'top_k': ?sampling.topK,
+      'top_p': ?sampling.topP,
     },
-    if (sampling.randomSeed case final seed?) 'random_seed': seed,
+    'random_seed': ?sampling.randomSeed,
   };
 }
 

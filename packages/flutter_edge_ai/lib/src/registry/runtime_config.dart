@@ -64,9 +64,10 @@ class RuntimeConfig {
   /// engine follows the bundle — the encoder's declared `backend_constraint`
   /// (the CPU when that allows it), else the NPU it is compiled for, else the
   /// CPU, because the vision encoder's `STABLEHLO_COMPOSITE` ops fail to
-  /// prepare on the Metal/WebGPU delegates (LiteRT-LM#2461) — and reports its
-  /// choice in `InferenceModel.activeVisionBackend`. Set one only where the
-  /// section allows it (`(await readLiteRtLmBundleInfo(path)).visionEncoder`
+  /// prepare on the Metal/WebGPU delegates (reported on an iPhone, #413) —
+  /// and reports its choice in `InferenceModel.activeVisionBackend`. Set one
+  /// only where the section allows it
+  /// (`(await readLiteRtLmBundleInfo(path)).visionEncoder`
   /// in `flutter_edge_ai_litertlm` shows its `backend_constraint`); a backend
   /// it excludes is refused before the model loads. Ignored by the MediaPipe
   /// engine (whole-model backend, no per-encoder split).

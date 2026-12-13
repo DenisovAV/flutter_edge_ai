@@ -19,7 +19,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 version: 1.0.0+1
 
 environment:
-  sdk: ^3.12.0
+  sdk: ^3.13.0
 
 # Dependencies specify other packages that your package needs in order to work.
 # To automatically upgrade your package dependencies to the latest versions
@@ -43,7 +43,7 @@ dependencies:
   flutter_edge_ai_litertlm: ^1.23.0
   # The agent: SKILL.md skills, the tool loop that runs them, and the
   # executors for each kind of skill.
-  flutter_edge_ai_agent: ^0.4.3
+  flutter_edge_ai_agent: ^0.5.0
 
 dev_dependencies:
   flutter_test:

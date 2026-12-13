@@ -58,13 +58,12 @@ class InferenceInstallationBuilder {
   bool? _hfForeground;
   PreferredBackend? _hfBackend;
 
-  /// Create builder with model identity. [modelType] may be left out for
+  /// Create builder with model identity. `modelType` may be left out for
   /// [fromCatalog] and [fromHuggingFace], which take it from the model;
   /// [fileType] is `ModelFileType.task` when left out, or the catalog
   /// variant's.
-  InferenceInstallationBuilder({ModelType? modelType, ModelFileType? fileType})
-    : _modelType = modelType,
-      _givenFileType = fileType;
+  InferenceInstallationBuilder({this._modelType, ModelFileType? fileType})
+    : _givenFileType = fileType;
 
   /// Install an LLM model registry build: its model and file type, its
   /// pinned URL, the name the file is installed under and its size, which is

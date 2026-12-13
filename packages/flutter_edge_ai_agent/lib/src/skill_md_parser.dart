@@ -210,11 +210,8 @@ SkillMetadata _parseMetadata(dynamic node) {
     return null;
   }
 
-  final secretRaw = str([
-    'require-secret',
-    'require_secret',
-    'requireSecret',
-  ])?.toLowerCase();
+  final secretRaw = str(['require-secret', 'require_secret', 'requireSecret'])
+      ?.toLowerCase();
   final requireSecret = secretRaw == 'true';
 
   return SkillMetadata(

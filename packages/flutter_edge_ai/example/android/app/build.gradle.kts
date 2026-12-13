@@ -18,7 +18,10 @@ val flutterVersionName = localProperties.getProperty("flutter.versionName") ?: "
 
 android {
     namespace = "dev.flutterberlin.flutter_gemma_example"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_local_notifications 23 (through flutter_edge_ai_agent) and its
+    // androidx.core 1.19.0 need Android 37 to compile against; Flutter's
+    // default is 36.
+    compileSdk = maxOf(flutter.compileSdkVersion, 37)
     ndkVersion = "28.2.13676358"
 
     aaptOptions {

@@ -1,0 +1,2 @@
+# Checkout-only overrides (paths into this monorepo): not for a published copy.
+pubspec_overrides.yaml

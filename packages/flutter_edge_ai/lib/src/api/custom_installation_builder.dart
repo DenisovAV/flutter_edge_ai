@@ -187,8 +187,7 @@ final class CustomInstallationBuilder {
     final activeBefore = activeModelsOf(manager);
     final known = {
       for (final file in spec.files)
-        if (_expected[file.filename]?.size case final size?)
-          file.prefsKey: size,
+        file.prefsKey: ?_expected[file.filename]?.size,
     };
     BundleProgress? progress;
     List<void Function(int percent)?> perFileProgress() => [

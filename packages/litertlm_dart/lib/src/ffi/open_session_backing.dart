@@ -80,10 +80,11 @@ const liteRtLmConversationsAndroidGpus = {
   AndroidGpuFamily.mali,
 };
 
-/// The NPU stacks that ran them, each on the ABI it was run on, with §22
-/// (every KV buffer saved at a switch): Qualcomm SM8750 and Google Tensor G6
-/// on Android, Intel Panther Lake and Lunar Lake on Windows (npu-0.19 runs N2
-/// and N2b; L1 paid runs, `multiconv` and `ctxgroup` at 1104 tokens).
+/// The NPU stacks that ran them, each on the ABI it was run on, with every KV
+/// buffer saved at a switch (our §22 on 0.19; upstream 9738e180 since
+/// v0.20.0): Qualcomm SM8750 and Google Tensor G6 on Android, Intel Panther
+/// Lake and Lunar Lake on Windows (npu-0.19 runs N2 and N2b; L1 paid runs,
+/// `multiconv` and `ctxgroup` at 1104 tokens).
 /// Qualcomm on Linux arm64 was not run; MediaTek answers a second message
 /// empty even in one conversation ([liteRtLmFreshConversationNpus]).
 const liteRtLmConversationsNpus = {

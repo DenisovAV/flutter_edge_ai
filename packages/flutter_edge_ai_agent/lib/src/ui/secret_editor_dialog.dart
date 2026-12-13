@@ -1,7 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../secret_store.dart';
 import '../skill.dart';
+import 'agent_ui_scope.dart';
 
 /// Enter the API key / secret for a `require-secret` skill.
 ///
@@ -35,8 +36,8 @@ class SecretEditorDialog extends StatefulWidget {
     required SecretStore store,
     ValueChanged<String>? onSaved,
   }) async {
-    final saved = await showDialog<bool>(
-      context: context,
+    final saved = await pushAgentDialog<bool>(
+      context,
       builder: (_) =>
           SecretEditorDialog(skill: skill, store: store, onSaved: onSaved),
     );
@@ -72,7 +73,10 @@ class _SecretEditorDialogState extends State<SecretEditorDialog> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      AgentUiScope(child: Builder(builder: _build));
+
+  Widget _build(BuildContext context) {
     final hint = widget.skill.metadata.secretDescription;
     return AlertDialog(
       title: Text('Secret for ${widget.skill.name}'),
@@ -85,6 +89,7 @@ class _SecretEditorDialogState extends State<SecretEditorDialog> {
             const SizedBox(height: 12),
           ],
           TextField(
+            contextMenuBuilder: agentContextMenu,
             controller: _controller,
             autofocus: true,
             obscureText: _obscured,

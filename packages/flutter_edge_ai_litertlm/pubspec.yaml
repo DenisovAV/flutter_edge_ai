@@ -1,6 +1,6 @@
 name: flutter_edge_ai_litertlm
 description: "LiteRT-LM (.litertlm) engine for flutter_edge_ai: dart:ffi on 5 native platforms plus web, CPU/GPU/NPU, and the LiteRT embedding backend."
-version: 1.23.1
+version: 1.24.0
 homepage: https://flutteredge.ai
 repository: https://github.com/DenisovAV/flutter_edge_ai/tree/main/packages/flutter_edge_ai_litertlm
 topics: [gemma, llm, litert, on-device, ffi]
@@ -48,11 +48,13 @@ dependencies:
   # 2.7.0 brought `HuggingFaceResolver.type` (`ModelManagementType`), which
   # `LitertlmManifestResolver` declares. 2.8.0 adds the streaming speech
   # members, with default bodies, to classes this adapter does not implement.
-  flutter_edge_ai: '>=2.7.0 <2.9.0'
+  # 2.9.0 owns the close of every role: this version implements
+  # `closeModel`/`closeSession` and re-exports core's `BackendInitException`.
+  flutter_edge_ai: '>=2.9.0 <2.10.0'
   # The LiteRT-LM runtime and its build hook (libLiteRtLm and the NPU
-  # stacks). Any 0.20.x from 0.20.1+1 (not 0.21.0), so an app gets a
-  # litertlm_dart fix without a new adapter; 0.20.1+1 is the floor because
-  # the media refusal and the web sampler fix this release lists live there.
+  # stacks). Any 0.20.x from 0.20.2+1 (not 0.21.0), so an app gets a
+  # litertlm_dart fix without a new adapter; 0.20.2+1 (native-v0.20.2-a) is
+  # the floor because this release's device evidence ran on it.
   # This adapter reads litertlm_dart's internal libraries (internal.dart,
   # internal_io.dart, internal_web.dart) and re-exports some of their names,
   # so the rule is: no litertlm_dart 0.20.x may break an adapter on pub.dev
@@ -62,7 +64,7 @@ dependencies:
   # dispatch directory). A published adapter keeps resolving every later
   # 0.20.x, so a new adapter with a raised floor does not repair a break: a
   # change that cannot keep this must not be published as 0.20.x.
-  litertlm_dart: ^0.20.1+1
+  litertlm_dart: ^0.20.2+1
   ffi: ^2.1.0
   mutex: ^3.1.0
   crypto: ^3.0.6

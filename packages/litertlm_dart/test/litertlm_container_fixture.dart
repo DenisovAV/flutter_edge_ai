@@ -10,7 +10,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 /// A flatbuffer value: a table, a vector of tables, a string, a byte vector,
-/// or an inline scalar.
+/// an int32 vector, or an inline scalar.
 sealed class Fb {}
 
 final class FbTable extends Fb {
@@ -33,6 +33,12 @@ final class FbString extends Fb {
 final class FbBytes extends Fb {
   FbBytes(this.value);
   final List<int> value;
+}
+
+/// A vector of int32 scalars (a TFLite `Tensor.shape`).
+final class FbInt32s extends Fb {
+  FbInt32s(this.values);
+  final List<int> values;
 }
 
 final class FbU8 extends Fb {
@@ -134,6 +140,11 @@ Uint8List buildFlatBuffer(FbTable root) {
         final at = out.length;
         u32(value.length);
         out.add(value);
+        return at;
+      case FbInt32s(:final values):
+        final at = out.length;
+        u32(values.length);
+        values.forEach(i32);
         return at;
       case FbU8() || FbU32() || FbU64():
         throw ArgumentError('a scalar is inline, not referenced');

@@ -47,9 +47,9 @@ used below).
 
 ```
 dependencies:
-  flutter_edge_ai: ^2.8.0
-  flutter_edge_ai_agent: ^0.4.4
-  flutter_edge_ai_litertlm: ^1.23.0   # an inference engine (LiteRtLmEngine)
+  flutter_edge_ai: ^2.9.0
+  flutter_edge_ai_agent: ^0.5.0
+  flutter_edge_ai_litertlm: ^1.24.0   # an inference engine (LiteRtLmEngine)
 ```
 
 The agent is **not supported on Web** — never verified end-to-end, and the example app disables it. See the note below.
@@ -134,10 +134,16 @@ final session = await AgentSession.fromModel(
 a deployment that does not serve `assets/packages/flutter_edge_ai_agent/` causes it.
 
 The package also ships an adaptive UI: `AgentChatView`, `SkillManagerView`,
-`McpManagerView`, `SecretEditorDialog`, and `SkillTesterView`. From `flutter_edge_ai_agent`
-0.4.3, in an app built on `package:material_ui`, put `MaterialUiCompatibilityBridge` in
-`MaterialApp.builder`, above the Navigator:
-`builder: (context, child) => MaterialUiCompatibilityBridge(child: child!)`.
+`McpManagerView`, `SecretEditorDialog`, and `SkillTesterView`. From
+`flutter_edge_ai_agent` 0.5.0 it is built on `package:material_ui` (Flutter 3.47+)
+and needs no `MaterialUiCompatibilityBridge`. In an app built on
+`package:flutter/material.dart` the widgets work too, but take material_ui's
+default theme (light or dark by the platform brightness) and English Material
+strings rather than the app's; wrap them in material_ui's `Theme` to style them.
+A failed add in the manager views is a snack bar only when the view sits inline
+under a material_ui `Scaffold`; otherwise (a `package:flutter/material.dart` app,
+a page without that `Scaffold`, or the `showAdaptive` sheet and side panel) it is
+a dialog.
 
 ## Asking about a photo
 
@@ -517,9 +523,15 @@ need declarations in the app:
   This is unconditional: an app that never uses the `schedule_notification`
   intent still fails to build without it. Kotlin DSL below; in Groovy the lines
   are `coreLibraryDesugaringEnabled true` and
-  `coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'`.
+  `coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'`. From
+  `flutter_edge_ai_agent` 0.5.0 (`flutter_local_notifications` 23) the app also
+  compiles against Android 37 (Flutter's default is 36) with Android Gradle
+  plugin 9.1.0 or later.
   ```
-  android { compileOptions { isCoreLibraryDesugaringEnabled = true } }
+  android {
+      compileSdk = maxOf(flutter.compileSdkVersion, 37)
+      compileOptions { isCoreLibraryDesugaringEnabled = true }
+  }
   dependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4") }
   ```
 - **Android, AGP 9** — `flutter_inappwebview_android` 1.1.3, the latest stable

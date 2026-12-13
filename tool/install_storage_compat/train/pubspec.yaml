@@ -1,0 +1,30 @@
+name: install_storage_compat_train
+description: >-
+  Install storage downgrade harness, TRAIN side: this checkout's
+  flutter_edge_ai (2.9.0). Starts over the state the published 2.8.0 left,
+  installs a model of every role, and checks the re-upgrade after 2.8.0 ran
+  again. Not a workspace member; see ../README.md.
+publish_to: none
+
+# The SDK that wrote pubspec.lock (Flutter 3.50.0, Dart 3.14.0): the run
+# resolves with --enforce-lockfile, which an older SDK refuses.
+environment:
+  sdk: '>=3.14.0 <4.0.0'
+  flutter: '>=3.50.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_edge_ai: any
+  path: ^1.9.0
+  path_provider_platform_interface: ^2.1.0
+  shared_preferences: ^2.3.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+# The train's version is not on pub.dev yet.
+dependency_overrides:
+  flutter_edge_ai:
+    path: ../../../packages/flutter_edge_ai

@@ -1,3 +1,8 @@
+## 0.5.0
+- **Breaking**: UI widgets are built on `package:material_ui`; needs Flutter 3.47.
+- **Breaking**: `flutter_local_notifications` 23; Android apps need `compileSdk` 37 and AGP 9.1.0.
+- `AgentLoop.run` with an image or audio the chat does not take names the chat flag it needs; needs core 2.9.0.
+
 ## 0.4.4
 - Removes a stray line from the `kitchen-adventure` example skill.
 

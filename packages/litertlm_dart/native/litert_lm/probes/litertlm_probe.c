@@ -772,9 +772,9 @@ static char* ConvRewindRun(P engine, const char* user_json, bool with_b,
   const char* use = partial;
   char* esc_user_partial = NULL;
   // The step the cancelled decode reached, read once its final chunk is in:
-  // the rewind reuses the KV positions its tokens match (section 24), and on
-  // a GPU positions written by a decode are not bit-identical to the same
-  // tokens prefilled, so only runs that stopped at the same step compare.
+  // the rewind reuses the KV positions its tokens match (upstream e0dcad4e),
+  // and on a GPU positions written by a decode are not bit-identical to the
+  // same tokens prefilled, so only runs that stopped at the same step compare.
   {
     double t1 = Now();
     while (!st->final && Now() - t1 < 30) SleepMs(5);
@@ -1707,7 +1707,7 @@ static int CmdChat(P engine, const char* image) {
 // NPU check: a conversation longer than the first context group. A states a
 // code word, then grows past PROBE_CTX_FILL tokens (default 1100) with filler
 // turns; B runs a turn, which makes the engine save A's context and restore
-// it (section 22: every KV buffer, every group); A must still recall the
+// it (upstream 9738e180: every KV buffer, every group); A must still recall the
 // code word. Prints the token count at each step.
 static int CmdCtxGroup(P engine) {
   int fill = getenv("PROBE_CTX_FILL") ? atoi(getenv("PROBE_CTX_FILL")) : 1100;

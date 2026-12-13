@@ -425,11 +425,12 @@ StoppedTurnRewind stoppedTurnRewindOutcome(
 /// `_…On(conv, …)` methods.
 ///
 /// Several handles can be live on one engine (LiteRT-LM 0.19 lifts
-/// upstream #966; §22 on the NPU), and native generation is serialized by
-/// the client's lock. Where several live conversations were not verified,
-/// `openSession` sessions use the virtual-session multiplexer instead, which
-/// rebuilds one shared conversation seeded with the active session's
-/// history.
+/// upstream #966; on the NPU with every KV buffer saved at a switch: our
+/// §22 on 0.19, upstream 9738e180 since v0.20.0), and native generation is
+/// serialized by the client's lock. Where several live conversations were
+/// not verified, `openSession` sessions use the virtual-session multiplexer
+/// instead, which rebuilds one shared conversation seeded with the active
+/// session's history.
 ///
 /// Lifetime contract: the caller must call [close] when done. The owning
 /// client closes any remaining handles on [LiteRtLmFfiClient.shutdown].
@@ -2870,7 +2871,7 @@ class LiteRtLmFfiClient {
         // section's backend_constraint, else the NPU it is compiled for, else
         // CPU, because the VISION encoder's STABLEHLO_COMPOSITE ops fail to
         // prepare on the Metal/WebGPU delegates — hard-fails at
-        // conversation_create, no fallback, LiteRT-LM#2461).
+        // conversation_create, no fallback; reported on an iPhone, #413).
         visionBackend: enableVision ? visionBackend : null,
         audioBackend: enableAudio ? audioBackend : null,
         cacheDir: cacheDir,
@@ -3046,17 +3047,12 @@ class LiteRtLmFfiClient {
   }
 
   /// Create a new conversation handle with optional system message and
-  /// tools. The engine allows only ONE live conversation at a time
-  /// (upstream LiteRT-LM #966), so the caller must delete any prior
-  /// conversation before creating a new one — this is how virtual-session
-  /// multiplexing rebuilds context. The caller owns the handle and must
-  /// call [LiteRtLmConversationHandle.close].
+  /// tools. Each call gives an independent native conversation; the caller
+  /// owns the handle and must call [LiteRtLmConversationHandle.close].
   ///
   /// [messagesJson] optionally seeds the conversation with prior turns
-  /// (a JSON array of `{role, content}` objects). Used by the virtual-
-  /// session multiplexer to replay a session's history into a fresh
-  /// conversation. When null the conversation starts empty (legacy
-  /// behaviour).
+  /// (a JSON array of `{role, content}` objects), as when a conversation is
+  /// rebuilt from its history. When null the conversation starts empty.
   ///
   /// [sampling] is already resolved by the model layer, which knows the
   /// model's family; [samplingExplicit] says whether the caller set any of it.
@@ -3083,10 +3079,10 @@ class LiteRtLmFfiClient {
     // conversation on a deleted engine that nothing will ever close.
     return _guardCreate(() async {
       // Serialize the native create against generation and any other create on
-      // this engine. The engine is non-reentrant and holds one live
-      // conversation at a time (#966); the virtual path and generation already
-      // hold _nativeMutex, but this path did not — and once the create runs on
-      // a spawned isolate it can race them on the shared engine pointer.
+      // this engine. The engine is non-reentrant; the virtual path and
+      // generation already hold _nativeMutex, but this path did not — and
+      // once the create runs on a spawned isolate it can race them on the
+      // shared engine pointer.
       // `protect` releases on every path (_createRawConversation can throw).
       // Only the native create is guarded; handle registration below is
       // pure-Dart bookkeeping and must stay inside _guardCreate, not the mutex.
@@ -3728,10 +3724,13 @@ class LiteRtLmFfiClient {
   }
 
   /// The single native conversation currently materialized for the
-  /// virtual-session multiplexer. The LiteRT-LM engine allows only ONE live
-  /// conversation at a time (upstream #966), so virtual sessions take turns:
-  /// each turn tears this down and rebuilds it seeded with the active
-  /// session's history. null when no virtual turn is in flight.
+  /// virtual-session multiplexer. On the backends where several live
+  /// conversations were not verified (`liteRtLmOpenSessionBacking`; on
+  /// LiteRT-LM 0.18 every backend, upstream #966) virtual sessions share it
+  /// and take turns: it is torn down and rebuilt, seeded with the active
+  /// session's history, on a session switch, the first turn, after a stop,
+  /// and on every MediaTek fresh-conversation turn. null when no virtual turn
+  /// is in flight.
   Pointer<LiteRtLmConversation>? _virtualConv;
 
   /// Run one turn for a virtual session, holding [_nativeMutex] for the whole

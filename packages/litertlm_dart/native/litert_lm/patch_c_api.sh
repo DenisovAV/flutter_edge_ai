@@ -62,8 +62,9 @@
 # (Android's |wgcheck1 also became |wgcheck2 on the way); section 21's
 # XNNPACK patch is re-made against d89ef666.
 #
-# v0.20.0 migration: sections 15, 22, 24 and 27 are anchors only now (upstream
-# a48771d2, 9738e180, e0dcad4e and 3db1cfd0ab ship what they patched); section
+# v0.20.0 migration: sections 15, 22, 24 and 27 became anchors (upstream
+# a48771d2, 9738e180, e0dcad4e and 3db1cfd0ab ship what they patched), and the
+# anchors are gone too: a tree is upstream's, not re-tested by us; section
 # 10b drops the Google Tensor dispatch and Intel GlobalGraph v3 backports (in
 # the LiteRT pin bf49eb62) and adds two LiteRT backports after that pin
 # (aa9e40cd5, 95d3d567b). Section 12 (the Linux ABI bridge to Google's prebuilt
@@ -706,37 +707,6 @@ for field in input_length truncated_length; do
   }
 done
 
-# ── 15. Windows: no C runtime descriptor crosses into libLiteRt.dll ──
-# Since LiteRT-LM 9589b6b4 (first in v0.17.0) a bundle with a non-empty
-# TF_LITE_AUX (every AOT NPU bundle) is loaded file-backed: a CRT descriptor
-# reaches libLiteRt.dll, which links its own CRT, and the process ended with
-# 0xC0000409 (LiteRT-LM #4023). Our patch for it is gone: upstream a48771d2
-# (in v0.20.0) returns Unimplemented from CreateModelFromFileSection under
-# `_WIN32 && LITERT_DYNAMIC_RUNTIME`, and the caller falls back to
-# buffer-backed loading. Anchors only: the guard must be there, the only
-# descriptor call must stay behind it, and the define must reach the file
-# through @litert//litert/cc:litert_model (LiteRT puts LITERT_DYNAMIC_RUNTIME
-# on that target under litert_runtime_link_mode=dynamic, which our Windows
-# build sets). A guard whose define never arrives is the old crash.
-MRL="$DIR/runtime/components/model_resources_litert_lm.cc"
-grep -q 'defined(_WIN32) && defined(LITERT_DYNAMIC_RUNTIME)' "$MRL" || {
-  echo "  ERROR: section 15: upstream's Windows buffer-backed fallback is gone from $MRL" >&2
-  exit 1
-}
-nofd_callers="$(grep -rlE 'CreateLiteRtModelFromFd\(|LiteRtCreateModelFromFd\(|CreateFromFd\(' \
-  --include='*.cc' "$DIR/runtime" "$DIR/c" | grep -v '_test\.cc$' | sed "s|^$DIR/||" | sort | tr '\n' ' ')"
-[ "$nofd_callers" = "runtime/components/model_resources.cc runtime/components/model_resources_litert_lm.cc " ] || {
-  echo "  ERROR: section 15: unexpected CreateFromFd callers: $nofd_callers" >&2
-  exit 1
-}
-awk '/name = "model_resources_litert_lm"/,/^\)/' "$DIR/runtime/components/BUILD" \
-  | grep -q '"@litert//litert/cc:litert_model"' || {
-  echo "  ERROR: section 15: model_resources_litert_lm no longer depends on" \
-    "@litert//litert/cc:litert_model, which carries LITERT_DYNAMIC_RUNTIME" >&2
-  exit 1
-}
-echo "  OK: section 15: Windows loads AOT sections buffer-backed (upstream a48771d2)"
-
 # ── 16. Rewind a cancelled conversation turn ──
 # Conversation::CancelProcess leaves the session poisoned: every later task
 # depends on the cancelled one and ends as cancelled too, so after "stop" the
@@ -835,9 +805,8 @@ sp_fail() {
   echo "  ERROR: section 17: $1" >&2
   exit 1
 }
-SP_PATCH_CHOICE_FILE="$(mktemp)"
 if ! grep -q "flutter_gemma_sentencepiece_nul_piece.patch" "$WORKSPACE_FILE"; then
-  SP_PATCH_CHOICE="$SP_PATCH_CHOICE_FILE" python3 << 'PYEOF' || exit 1
+  python3 << 'PYEOF' || exit 1
 import os
 ws = os.environ['WORKSPACE_FILE']
 content = open(ws).read()
@@ -851,61 +820,38 @@ block = content[start:end]
 if 'strip_prefix = "sentencepiece-0.2.2"' not in block:
     raise SystemExit("  ERROR: section 17: sentencepiece is no longer 0.2.2 — "
                      "re-check the NUL-piece refusal and re-create the patch")
-if 'patches' in block:
-    # LiteRT-LM v0.19.0 carries its own (third_party/sentencepiece/
-    # sentencepiece.patch): it accepts exactly the one-byte piece "\0" when it
-    # is NORMAL in a BPE model without byte_fallback — enough for Qwen3-0.6B
-    # and FastVLM-0.5B, not for Phi-4-mini-instruct, whose vocabulary also
-    # holds the merge "\0\0" (id 156344; "piece must not include null
-    # character" on our v0.19.0 build). Ours goes second, against the
-    # upstream-patched file and in its -p0 form (patch_args apply to both).
-    upstream = 'patches = ["@//third_party/sentencepiece:sentencepiece.patch"]'
-    if block.count(upstream) != 1:
-        raise SystemExit("  ERROR: section 17: the sentencepiece archive has "
-                         "patches other than upstream's NUL-piece one")
-    if 'patch_args' in block:
-        raise SystemExit("  ERROR: section 17: the sentencepiece archive sets "
-                         "patch_args; re-create the on-upstream patch for it")
-    content = content.replace(
-        upstream,
-        'patches = ["@//third_party/sentencepiece:sentencepiece.patch", '
-        '"//:flutter_gemma_sentencepiece_nul_piece.patch"]', 1)
-    open(ws, 'w').write(content)
-    open(os.environ['SP_PATCH_CHOICE'], 'w').write('on_upstream')
-    print("  OK: sentencepiece archive applies upstream's patch, then "
-          "patches/sentencepiece_nul_piece_on_upstream.patch")
-    raise SystemExit(0)
-open(os.environ['SP_PATCH_CHOICE'], 'w').write('plain')
+# LiteRT-LM carries its own (third_party/sentencepiece/sentencepiece.patch,
+# every pin since v0.19.0): it accepts exactly the one-byte piece "\0" when it
+# is NORMAL in a BPE model without byte_fallback — enough for Qwen3-0.6B and
+# FastVLM-0.5B, not for Phi-4-mini-instruct, whose vocabulary also holds the
+# merge "\0\0" (id 156344; "piece must not include null character" on our
+# v0.19.0 build). Ours goes second, against the upstream-patched file and in
+# its -p0 form (patch_args apply to both). A tree without upstream's patch
+# (older than v0.19.0) is refused: the patch against the bare 0.2.2 source
+# was deleted when it had been unreachable since v0.19.0.
+upstream = 'patches = ["@//third_party/sentencepiece:sentencepiece.patch"]'
+if block.count(upstream) != 1:
+    raise SystemExit("  ERROR: section 17: the sentencepiece archive does not "
+                     "carry exactly upstream's NUL-piece patch")
+if 'patch_args' in block:
+    raise SystemExit("  ERROR: section 17: the sentencepiece archive sets "
+                     "patch_args; re-create the on-upstream patch for it")
 content = content.replace(
-    anchor,
-    anchor +
-    '    patches = ["//:flutter_gemma_sentencepiece_nul_piece.patch"],\n'
-    '    patch_args = ["-p1"],\n', 1)
+    upstream,
+    'patches = ["@//third_party/sentencepiece:sentencepiece.patch", '
+    '"//:flutter_gemma_sentencepiece_nul_piece.patch"]', 1)
 open(ws, 'w').write(content)
-print("  OK: sentencepiece archive applies patches/sentencepiece_nul_piece.patch")
+print("  OK: sentencepiece archive applies upstream's patch, then "
+      "patches/sentencepiece_nul_piece_on_upstream.patch")
 PYEOF
 else
   echo "  SKIP: sentencepiece NUL-piece patch already in WORKSPACE"
 fi
-# Which file the WORKSPACE entry names: against upstream's patch (v0.19.0
-# on) or against the bare 0.2.2 source. A WORKSPACE patched by an earlier run
-# keeps its choice, read back from the entry.
-sp_choice="$(cat "$SP_PATCH_CHOICE_FILE")"
-rm -f "$SP_PATCH_CHOICE_FILE"
-if [ -z "$sp_choice" ]; then
-  if grep -q 'sentencepiece.patch", "//:flutter_gemma_sentencepiece_nul_piece.patch"' "$WORKSPACE_FILE"; then
-    sp_choice=on_upstream
-  else
-    sp_choice=plain
-  fi
-fi
-if [ "$sp_choice" = on_upstream ]; then
-  cp "$SP_SRC_DIR/patches/sentencepiece_nul_piece_on_upstream.patch" \
-    "$DIR/flutter_gemma_sentencepiece_nul_piece.patch"
-else
-  cp "$SP_SRC_DIR/patches/sentencepiece_nul_piece.patch" \
-    "$DIR/flutter_gemma_sentencepiece_nul_piece.patch"
-fi
+# A WORKSPACE patched by an earlier run must name ours after upstream's.
+grep -q 'sentencepiece.patch", "//:flutter_gemma_sentencepiece_nul_piece.patch"' "$WORKSPACE_FILE" ||
+  sp_fail "the sentencepiece archive does not apply ours after upstream's patch"
+cp "$SP_SRC_DIR/patches/sentencepiece_nul_piece_on_upstream.patch" \
+  "$DIR/flutter_gemma_sentencepiece_nul_piece.patch"
 cp "$SP_SRC_DIR/sentencepiece_nul_piece_test.cc" \
   "$DIR/support/tokenizer/sentencepiece_nul_piece_test.cc"
 SP_TOKENIZER_BUILD="$DIR/support/tokenizer/BUILD"
@@ -1097,20 +1043,6 @@ fi
 cp "$TF_SH_SRC_DIR/patches/tensorflow_repo_bazel_sh.patch" \
   "$DIR/flutter_gemma_tensorflow_repo_bazel_sh.patch"
 
-# ── 22. NPU executor: save every KV cache buffer of a conversation ──
-# The NPU executor's CloneContext saved only the KV buffers its prefill
-# signature takes, so a layer only decode reads kept the previous
-# conversation's values (Gemma 4 E2B on the Qualcomm SM8750 bundle, DDP Galaxy
-# S25 Ultra 2026-11-02, N1). Our patch is gone: upstream 9738e180 (in v0.20.0,
-# LiteRT-LM #4355) saves every buffer of the active context group. Anchor only.
-grep -q 'ActiveContextGroup().input_kv_cache_buffers' \
-    "$DIR/runtime/executor/llm_litert_npu_compiled_model_executor.cc" || {
-  echo "  ERROR: section 22: NPU CloneContext no longer saves the active group's" \
-    "input_kv_cache_buffers (upstream 9738e180)" >&2
-  exit 1
-}
-echo "  OK: section 22: NPU CloneContext saves every KV cache buffer (upstream 9738e180)"
-
 # ── 23. How a turn ended: the turn-end record ──
 # A streamed reply ends with the same final chunk whether the model ended it
 # (stop token), it reached max_output_tokens (Tasks::Decode returns kDone for
@@ -1161,20 +1093,6 @@ else
   echo "  ERROR: $TURN_END_PATCH does not apply to this LiteRT-LM revision" >&2
   exit 1
 fi
-
-# ── 24. A prefill that reuses the KV positions a rewind left keeps its step ──
-# After a rewind, a prefill whose input fully matched the processed tokens ran
-# from the checkpoint's step and lost the matched tokens (Gemma 4 E2B, macOS CPU
-# and Metal, 2026-11-04, probe convrewind). Our patch is gone: upstream
-# e0dcad4e (in v0.20.0) calls SetCurrentStep(current_step) on that branch.
-# Anchor only.
-grep -q 'ABSL_RETURN_IF_ERROR(llm_executor_->SetCurrentStep(current_step));' \
-    "$DIR/runtime/framework/resource_management/resource_manager.cc" || {
-  echo "  ERROR: section 24: the full-match prefill no longer sets the executor's" \
-    "step (upstream e0dcad4e)" >&2
-  exit 1
-}
-echo "  OK: section 24: a prefill after a rewind keeps the matched step (upstream e0dcad4e)"
 
 # ── 25. A new context starts a hybrid model's linear attention state at zero ──
 # LFM2 keeps a convolution state (kv_cache_c_) beside its attention KV cache.
@@ -1232,19 +1150,6 @@ if grep -q 'words().end()' \
   echo "  ERROR: section 26: thinking_budget_constraint.cc still reads a user mask's words().end()" >&2
   exit 1
 fi
-
-# ── 27. A multi-signature NPU KV cache in an OpenVINO buffer is aliased ──
-# Intel's GlobalGraph-v3 bundles (gemma4-12B-it-Intel_PTL_NPU.litertlm) keep
-# KV caches of several lengths in OpenVINO tensor buffers, which
-# CreateAliasBuffer could not alias ("Unsupported tensor buffer type for
-# cross-platform aliasing: 100"). Our backport is gone: upstream 3db1cfd0ab is
-# in v0.20.0. Anchor only.
-if ! grep -q 'IsUserCustomBuffer' \
-    "$DIR/runtime/executor/npu/llm_litert_npu_compiled_model_executor_utils.cc"; then
-  echo "  ERROR: section 27: CreateAliasBuffer has no custom-buffer branch" >&2
-  exit 1
-fi
-echo "  OK: section 27: NPU KV caches in custom tensor buffers are aliased (upstream 3db1cfd0ab)"
 
 # ── 28. Apple: Metal argument buffers on, as up to v0.19.1 ──
 # v0.20.0 (upstream 08ec69e6) turns Metal argument buffers off in

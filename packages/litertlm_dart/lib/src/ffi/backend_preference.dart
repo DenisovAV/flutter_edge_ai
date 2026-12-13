@@ -397,7 +397,7 @@ String ffiBackendWireName(BackendKind backend) => switch (backend) {
 /// the safe value then: the VISION graph carries `STABLEHLO_COMPOSITE` ops the
 /// Metal (iOS/macOS) and WebGPU (Windows/Linux) LiteRT delegates cannot
 /// prepare — it hard-fails at `conversation_create` with no backend fallback
-/// (LiteRT-LM#2461, open upstream) — and the published Gemma 4 and Gemma 3n
+/// (reported on an iPhone, #413) — and the published Gemma 4 and Gemma 3n
 /// AUDIO encoders declare `backend_constraint` cpu.
 String encoderBackendWireName(BackendKind? encoderBackend) =>
     encoderBackend == null ? 'cpu' : ffiBackendWireName(encoderBackend);

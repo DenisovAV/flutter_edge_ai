@@ -915,27 +915,33 @@ class InferenceChat {
         i++;
         continue;
       }
-      // As the stream does: a buffer longer than [maxFunctionBufferLength]
-      // that is not complete is text, unless the format holds it to the end.
-      final bound = _callFormat.holdsUntilEnd(text.substring(i))
-          ? text.length
-          : math.min(text.length, i + maxFunctionBufferLength);
+      // As the stream does, one character at a time: a complete call is
+      // taken first; a buffer that is not complete and longer than
+      // [maxFunctionBufferLength] is text, unless the format holds it to the
+      // end. (The stream grows a token at a time, so a token that carries its
+      // buffer past the limit and completes it there is a call on that path
+      // alone.)
+      final holds = _callFormat.holdsUntilEnd(text.substring(i));
       int? end;
-      for (var j = i + 1; j <= bound; j++) {
+      int? flushed;
+      for (var j = i + 1; j <= text.length; j++) {
         // A complete call ends with one of these.
         if (_callClosers.contains(text[j - 1]) &&
             _callFormat.isFunctionCallComplete(text.substring(i, j))) {
           end = j;
           break;
         }
+        if (!holds && j - i > maxFunctionBufferLength) {
+          flushed = j;
+          break;
+        }
       }
-      final call = text.substring(i, end ?? bound);
+      final call = text.substring(i, end ?? flushed ?? text.length);
       final complete =
           end != null ||
-          (bound == text.length &&
-              _callFormat.isFunctionCallCompleteAtEnd(call));
+          (flushed == null && _callFormat.isFunctionCallCompleteAtEnd(call));
       if (complete && _parseCalls(call).isNotEmpty) return at(i);
-      i = end ?? bound;
+      i = end ?? flushed ?? text.length;
     }
     if (tagAt != null && _parseCalls(text.substring(tagAt)).isNotEmpty) {
       return at(tagAt);

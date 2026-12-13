@@ -500,4 +500,71 @@ void main() {
       ('Let me check.', c.callText),
     ]);
   });
+
+  group('a call at the call buffer limit (1024 characters)', () {
+    // The stream checks a buffer for a complete call first, and shows it as
+    // text only when it is incomplete and longer than the limit; streamed
+    // here one character per token, the blocking path reads it the same way.
+    // A longer token can carry a stream's buffer past the limit and complete
+    // it in one step, which the blocking path, seeing no tokens, cannot tell.
+    String callOf(int length) {
+      const open = '{"name":"runIntent","parameters":{"intent":"';
+      const close = '"}}';
+      return '$open${'x' * (length - open.length - close.length)}$close';
+    }
+
+    for (final length in [1024, 1025]) {
+      test(
+        '$length characters: a call with its narration on both paths',
+        () async {
+          final call = callOf(length);
+          expect(call.length, length);
+          final tokens = ['Let me check.', '\n', ...call.split('')];
+          for (final streamedTurn in [false, true]) {
+            final chat = await _chat(
+              ModelType.general,
+              ModelFileType.task,
+              tokens,
+              null,
+            );
+            if (streamedTurn) {
+              await chat.generateChatResponseAsync().toList();
+            } else {
+              await chat.generateChatResponse();
+            }
+            expect(_modelTurn(chat).map((m) => (m.type, m.narration, m.text)), [
+              (MessageType.toolCall, 'Let me check.', call),
+            ], reason: streamedTurn ? 'streamed' : 'blocking');
+          }
+        },
+      );
+    }
+
+    test('1026 characters: the stream shows it as text; the blocking path '
+        'still parses the call, with no narration', () async {
+      final call = callOf(1026);
+      final tokens = ['Let me check.', '\n', ...call.split('')];
+      final streamed = await _chat(
+        ModelType.general,
+        ModelFileType.task,
+        tokens,
+        null,
+      );
+      await streamed.generateChatResponseAsync().toList();
+      expect(_modelTurn(streamed).map((m) => (m.type, m.text)), [
+        (MessageType.text, 'Let me check.\n$call'),
+      ]);
+
+      final blocking = await _chat(
+        ModelType.general,
+        ModelFileType.task,
+        tokens,
+        null,
+      );
+      await blocking.generateChatResponse();
+      expect(_modelTurn(blocking).map((m) => (m.type, m.narration, m.text)), [
+        (MessageType.toolCall, null, 'Let me check.\n$call'),
+      ]);
+    });
+  });
 }

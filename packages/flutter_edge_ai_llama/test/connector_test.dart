@@ -1514,6 +1514,50 @@ void main() {
   );
 
   test(
+    'a replayed call keeps its narration as text before the call parts',
+    () async {
+      final chat = await model.openChat(tools: [tool]);
+      await chat.clearHistory(
+        replayHistory: [
+          edge.Message.text(text: 'search', isUser: true),
+          edge.Message.toolCall(
+            calls: const [
+              edge.FunctionCallResponse(
+                id: 'a',
+                name: 'search',
+                args: {'q': 'a'},
+              ),
+            ],
+            narration: 'Let me search.',
+          ),
+          edge.Message.toolResponse(
+            toolCallId: 'a',
+            toolName: 'search',
+            response: {'ok': true},
+          ),
+        ],
+      );
+      engine.script = [_chunk('done')];
+      await chat.generateChatResponse();
+      final assistant = engine.requests.last[1];
+      expect(assistant.role, llama.LlamaChatRole.assistant);
+      expect(assistant.parts.first, isA<llama.LlamaTextContent>());
+      expect(
+        (assistant.parts.first as llama.LlamaTextContent).text,
+        'Let me search.',
+      );
+      expect(assistant.parts[1], isA<llama.LlamaToolCallContent>());
+      // The chat's history keeps the narration on the call.
+      expect(
+        chat.fullHistory
+            .firstWhere((m) => m.type == edge.MessageType.toolCall)
+            .narration,
+        'Let me search.',
+      );
+    },
+  );
+
+  test(
     'missing session adapter does not invalidate an unaffected peer',
     () async {
       final bad = await model.openSession(loraPath: '$adapterPath.missing');

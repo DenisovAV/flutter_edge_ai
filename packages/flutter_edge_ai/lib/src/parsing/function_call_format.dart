@@ -17,6 +17,13 @@ abstract class FunctionCallFormat {
   /// Check if buffer starts with a function call indicator.
   bool isFunctionCallStart(String buffer);
 
+  /// The tags that open a call anywhere in a reply, for a format whose
+  /// [isFunctionCallStart] looks for its tag anywhere in the buffer (a
+  /// special token the model emits on its own). The chat's blocking path
+  /// splits a reply's narration from its call at the first of them. Empty
+  /// for formats whose call starts the buffer.
+  List<String> get callStartTags => const [];
+
   /// Check if buffer content is definitely plain text (not a function call).
   bool isDefinitelyText(String buffer);
 

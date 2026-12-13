@@ -1,5 +1,56 @@
 # Migration guide
 
+## flutter_edge_ai 2.9.2
+
+### Upgrading
+
+Core 2.9.2 ships with the engine releases that send a call's narration on
+replay: `flutter_edge_ai_litertlm` 1.24.1, `flutter_edge_ai_onnx` 0.10.3 and
+`flutter_edge_ai_llama` 0.2.2. Upgrade them together (`flutter pub upgrade`).
+
+### `Message.narration`: a call turn's text before the call
+
+A model may write a sentence and then call a tool in the same turn ("Let me
+check the weather." and then `get_weather`). `Message.toolCall(narration:)`
+and `Message.narration` keep that sentence beside the calls; `text` keeps its
+meaning, the call as text engines replay it.
+
+`InferenceChat` records it the same way on every path. Up to 2.9.0 a blocking
+`generateChatResponse` on a text tool format kept it inside `text`, while a
+streamed turn and the LiteRT-LM path dropped it. Now the sentence before the
+first call is the `narration` on every path. A streamed turn records each call
+as it completes, so its `text` is that call alone; a blocking reply is one
+message with every call it holds, and its `text` runs from the first call to
+the end of the reply. Code that read a call's `text` expecting the sentence in
+front reads `narration` instead.
+
+Core's own prompt formatting (`.bin`/`.tflite`, MediaPipe `.task`, built-in
+AI) puts the narration before the call in the same model turn, as the
+family's template does: `narration` + `\n` + call (FunctionGemma without the
+newline). Gemma 4 and Llama leave it out: their templates have no place for
+text before a call. On `.litertlm`, ONNX and GGUF core sends the call alone,
+and the narration reaches the model where the engine reads it in its own
+replay: `flutter_edge_ai_litertlm` 1.24.1, `flutter_edge_ai_onnx` 0.10.3 and
+`flutter_edge_ai_llama` 0.2.2 do. With an older engine a replayed call loses
+the sentence that 2.9.1's blocking path kept in its `text`.
+
+An engine that replays a history as text calls
+`MessageExtension.transformToReplayPrompt` (engine SPI, `engine.dart`) instead
+of `transformToChatPrompt`: on `.litertlm`, ONNX and GGUF it adds a call's
+narration by the same per-family rule, and is `transformToChatPrompt`
+everywhere else.
+
+`MessageTranscriptCodec` writes format version 2, with a `narration` key on
+every message, when some message has a narration, and version 1 otherwise; it
+reads both. A 2.9.1 or older build refuses a version 2 file with its version error, so
+a transcript that holds a narration needs 2.9.2 to read it back.
+`MessageTranscriptCodec.formatVersion` is 2, and version 1 files stay valid:
+code that refused a file whose `json['version'] != formatVersion` now refuses
+its own saved files. Compare with `>` to detect a newer file.
+
+A class that `implements Message`, or overrides `copyWith`, adds the field and
+the parameter.
+
 ## flutter_edge_ai 2.9.1
 
 Android model downloads now continue from their partial data when Android

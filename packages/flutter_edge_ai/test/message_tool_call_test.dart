@@ -199,4 +199,31 @@ void main() {
       );
     });
   });
+
+  group('Message.narration', () {
+    const call = FunctionCallResponse(name: 'get_weather', args: {'c': 'P'});
+    final said = Message.toolCall(
+      calls: const [call],
+      narration: 'Let me check.',
+    );
+
+    test('is kept apart from the text', () {
+      expect(said.narration, 'Let me check.');
+      expect(said.text, Message.toolCall(calls: const [call]).text);
+    });
+
+    test('takes part in equality, hashCode, copyWith and toString', () {
+      final silent = Message.toolCall(calls: const [call]);
+      expect(said, isNot(silent));
+      expect(said.hashCode, isNot(silent.hashCode));
+      expect(
+        said,
+        Message.toolCall(calls: const [call], narration: 'Let me check.'),
+      );
+      expect(silent.copyWith(narration: 'Let me check.'), said);
+      expect(said.copyWith(text: said.text).narration, 'Let me check.');
+      expect(said.toString(), contains('narration: Let me check.'));
+      expect(silent.toString(), isNot(contains('narration')));
+    });
+  });
 }

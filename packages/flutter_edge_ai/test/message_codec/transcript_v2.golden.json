@@ -1,0 +1,62 @@
+{
+  "format": "flutter_edge_ai.transcript",
+  "version": 2,
+  "messages": [
+    {
+      "type": "text",
+      "isUser": true,
+      "text": "What is the weather in Pune?",
+      "imageBytes": null,
+      "images": [],
+      "audioBytes": null,
+      "toolName": null,
+      "toolCalls": [],
+      "toolCallId": null,
+      "narration": null
+    },
+    {
+      "type": "toolCall",
+      "isUser": false,
+      "text": "{\"tool_calls\":[{\"id\":\"c1\",\"name\":\"get_weather\",\"arguments\":{\"city\":\"Pune\"}}]}",
+      "imageBytes": null,
+      "images": [],
+      "audioBytes": null,
+      "toolName": null,
+      "toolCalls": [
+        {
+          "name": "get_weather",
+          "args": {
+            "city": "Pune"
+          },
+          "id": "c1"
+        }
+      ],
+      "toolCallId": null,
+      "narration": "Let me check the weather."
+    },
+    {
+      "type": "toolResponse",
+      "isUser": true,
+      "text": "{\"temp\":21}",
+      "imageBytes": null,
+      "images": [],
+      "audioBytes": null,
+      "toolName": "get_weather",
+      "toolCalls": [],
+      "toolCallId": "c1",
+      "narration": null
+    },
+    {
+      "type": "text",
+      "isUser": false,
+      "text": "It is 21 degrees.",
+      "imageBytes": null,
+      "images": [],
+      "audioBytes": null,
+      "toolName": null,
+      "toolCalls": [],
+      "toolCallId": null,
+      "narration": null
+    }
+  ]
+}

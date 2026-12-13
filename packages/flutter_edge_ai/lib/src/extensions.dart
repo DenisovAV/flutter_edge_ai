@@ -117,7 +117,17 @@ extension MessageExtension on Message {
       case _ChatFormatMode.drop:
         return '';
       case _ChatFormatMode.raw:
-        final result = _formatToolResponseContent();
+        // MediaPipe's `.task` and the built-in OS models take the model's
+        // turn as text, so its narration goes into that text. On LiteRT-LM,
+        // ONNX and GGUF the call goes out alone: the engine sends
+        // [Message.narration] beside it in a structured message, or calls
+        // [transformToReplayPrompt] where it sends the turn as text
+        // (flutter_edge_ai_litertlm 1.24.1, flutter_edge_ai_onnx 0.10.3,
+        // flutter_edge_ai_llama 0.2.2); an older engine drops it on replay.
+        final result =
+            fileType == ModelFileType.task || fileType == ModelFileType.builtIn
+            ? _withNarration(_formatToolResponseContent(), type)
+            : _formatToolResponseContent();
         edgeAiLog(
           '[transformToChatPrompt] Using _formatToolResponseContent, result length=${result.length}',
         );
@@ -141,6 +151,62 @@ extension MessageExtension on Message {
     }
   }
 
+  /// [transformToChatPrompt], with a toolCall message's [Message.narration]
+  /// placed as its model family writes it, for an engine that replays a
+  /// history as text. On `.litertlm`, ONNX and GGUF [transformToChatPrompt]
+  /// returns the call alone, because those engines can send the narration
+  /// beside the call in a structured message; an engine that sends the turn
+  /// as text instead calls this, and the narration follows the same
+  /// per-family rule as on `.task` and the built-in models: on the line
+  /// before the call (FunctionGemma: directly before it), left out for
+  /// Gemma 4 and Llama 3. Every other message and file type gets
+  /// [transformToChatPrompt] unchanged.
+  String transformToReplayPrompt({
+    ModelType type = ModelType.general,
+    ModelFileType fileType = ModelFileType.binary,
+  }) {
+    final prompt = transformToChatPrompt(type: type, fileType: fileType);
+    final engineReplaysAsText =
+        fileType == ModelFileType.litertlm ||
+        fileType == ModelFileType.onnx ||
+        fileType == ModelFileType.gguf;
+    if (!engineReplaysAsText || this.type != MessageType.toolCall) {
+      return prompt;
+    }
+    return _withNarration(prompt, type);
+  }
+
+  /// [content], a model turn's text, with this message's [Message.narration]
+  /// before it, as the model wrote it in the same turn: for a toolCall
+  /// message with a narration, on the families whose chat template puts the
+  /// text of a turn before its calls (Qwen 2.5/3/3.5: `content` then
+  /// `<tool_call>`; FunctionGemma: `content` then `<start_function_call>`, no
+  /// separator; the others, whose call is text in core's own tools protocol).
+  /// Two families leave it out, so the turn replays as its call alone: Gemma 4,
+  /// whose template has no place for text before a call (it renders an
+  /// assistant message's `content` after the calls and their results), and
+  /// Llama 3, whose template renders a tool-call message as the call only.
+  String _withNarration(String content, ModelType type) {
+    final narration = this.narration;
+    if (this.type != MessageType.toolCall ||
+        narration == null ||
+        narration.isEmpty) {
+      return content;
+    }
+    return switch (type) {
+      ModelType.gemma4 || ModelType.llama => content,
+      ModelType.functionGemma => '$narration$content',
+      ModelType.general ||
+      ModelType.gemmaIt ||
+      ModelType.deepSeek ||
+      ModelType.qwen ||
+      ModelType.qwen3 ||
+      ModelType.qwen35 ||
+      ModelType.hammer ||
+      ModelType.phi => '$narration\n$content',
+    };
+  }
+
   // Helper method to format tool response content
   String _formatToolResponseContent() {
     if (type == MessageType.toolResponse) {
@@ -158,12 +224,8 @@ extension MessageExtension on Message {
       return '$startTurn$userPrefix\n$content$endTurn';
     }
 
-    // Handle model responses
-    var content = text;
-    if (type == MessageType.toolCall) {
-      // The text already contains the full <tool_code> block
-      content = text;
-    }
+    // Handle model responses: a call's text already holds its block.
+    final content = _withNarration(text, ModelType.general);
     return '$startTurn$modelPrefix\n$content$endTurn';
   }
 
@@ -174,10 +236,7 @@ extension MessageExtension on Message {
     }
 
     // Handle model responses - for GemmaIt format
-    var content = text;
-    if (type == MessageType.toolCall) {
-      content = text;
-    }
+    final content = _withNarration(text, ModelType.gemmaIt);
     return '$content$endTurn\n';
   }
 
@@ -191,6 +250,7 @@ extension MessageExtension on Message {
       return '$gemma4StartTurn$userPrefix\n$content$gemma4EndTurn\n'
           '$gemma4StartTurn$modelPrefix\n';
     }
+    // A call's narration is left out: see _withNarration.
     return '${_gemma4StripThinking(text)}$gemma4EndTurn\n';
   }
 
@@ -209,7 +269,7 @@ extension MessageExtension on Message {
       final content = _formatToolResponseContent();
       return '$deepseekStart$deepseekUser$content$deepseekAssistant';
     } else {
-      return text;
+      return _withNarration(text, ModelType.deepSeek);
     }
   }
 
@@ -218,10 +278,8 @@ extension MessageExtension on Message {
       final content = _formatToolResponseContent();
       return '$qwenStart$userPrefix\n$content$qwenEnd\n$qwenStart$modelPrefix\n';
     }
-    var content = text;
-    if (type == MessageType.toolCall) {
-      content = text;
-    }
+    // One message for every Qwen; their templates agree on text first.
+    final content = _withNarration(text, ModelType.qwen);
     return '$content$qwenEnd\n';
   }
 
@@ -230,6 +288,7 @@ extension MessageExtension on Message {
       final content = _formatToolResponseContent();
       return '$llamaInstStart $content $llamaInstEnd';
     }
+    // A call's narration is left out: see _withNarration.
     return text;
   }
 
@@ -238,7 +297,7 @@ extension MessageExtension on Message {
       final content = _formatToolResponseContent();
       return '$hammerUser $content\n$hammerAssistant ';
     }
-    return text;
+    return _withNarration(text, ModelType.hammer);
   }
 
   String _transformFunctionGemma() {
@@ -259,7 +318,7 @@ extension MessageExtension on Message {
       final content = _formatFunctionGemmaContent();
       return '$startTurn$userPrefix\n$content$endTurn\n$startTurn$modelPrefix\n';
     }
-    return '$text$endTurn\n';
+    return '${_withNarration(text, ModelType.functionGemma)}$endTurn\n';
   }
 
   String _formatFunctionGemmaContent() {

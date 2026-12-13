@@ -30,6 +30,9 @@ class DeepSeekFunctionCallFormat extends FunctionCallFormat {
   final _jsonFallback = JsonFunctionCallFormat();
 
   @override
+  List<String> get callStartTags => const [_toolCallsBegin, _toolCallBegin];
+
+  @override
   bool isFunctionCallStart(String buffer) {
     final clean = buffer.trim();
     if (clean.isEmpty) return false;

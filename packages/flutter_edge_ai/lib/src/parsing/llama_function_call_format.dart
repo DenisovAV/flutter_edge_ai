@@ -19,6 +19,9 @@ class LlamaFunctionCallFormat extends FunctionCallFormat {
   static const _pythonTag = '<|python_tag|>';
 
   @override
+  List<String> get callStartTags => const [_pythonTag];
+
+  @override
   bool isFunctionCallStart(String buffer) {
     final clean = buffer.trim();
     if (clean.isEmpty) return false;

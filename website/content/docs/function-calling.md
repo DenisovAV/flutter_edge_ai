@@ -274,8 +274,9 @@ await for (final response in stream) {
 Gemma 4 often writes a sentence and then calls a tool (`flutter_edge_ai`
 2.4.0). The sentence streams as `TextResponse` — clear what you collected when
 `onToolCall` runs if only the final answer should remain, as
-`flutter_edge_ai_agent` does — but the chat's history keeps only the call
-(`role` and `tool_calls`), not the sentence. Without
+`flutter_edge_ai_agent` does. The chat's history keeps the sentence apart from
+the call, as the call message's `narration` (`flutter_edge_ai` 2.9.2; up to
+2.9.1 it was dropped), on every model and path, streamed or not. Without
 `supportsFunctionCalls: true` the call is not parsed and its JSON stays in the
 text. So does a call made under `toolChoice: ToolChoice.none` where the model
 still sees the tools, as on a `.litertlm` before `flutter_edge_ai_litertlm`
@@ -289,9 +290,15 @@ runs function calls inside a spoken turn through it (see
 ### Tool calls in a saved history
 
 `chat.fullHistory` records each call as a `Message.toolCall` whose `toolCalls`
-hold the calls and whose `text` is what text engines replay: the model's output
-as the engine returned it — for a LiteRT-LM call, its `tool_calls` objects
-without the prose written before them. To restore a conversation with
+hold the calls and whose `text` is what text engines replay: the model's call
+as the engine returned it — for a LiteRT-LM call, its `tool_calls` objects.
+What the model wrote before the call in the same turn is its `narration`
+(2.9.2). Core's prompt formatting (`.bin`/`.tflite`, MediaPipe `.task`,
+built-in AI) puts it before the call in that turn, except for Gemma 4 and Llama,
+whose templates have no place for it; on `.litertlm`, ONNX and GGUF it is
+replayed by `flutter_edge_ai_litertlm` 1.24.1, `flutter_edge_ai_onnx` 0.10.3
+and `flutter_edge_ai_llama` 0.2.2, the engine releases core 2.9.2 ships with,
+and an older engine leaves it out. To restore a conversation with
 `clearHistory(replayHistory:)`, keep both, and `toolCallId` on each
 `Message.toolResponse`. A message you build yourself takes the calls alone, and
 the text formats read its text back if the model answers in that shape:
@@ -307,7 +314,8 @@ A history saved with `text` alone still replays: the calls are read back from
 it. One exception: on the web, a Gemma 4 call's text no longer marks its string
 arguments, so read back from text alone it has none — keep `toolCalls`.
 
-`MessageTranscriptCodec` saves both fields, and `toolCallId`, as JSON; see
+`MessageTranscriptCodec` saves both fields, `narration` and `toolCallId`, as
+JSON (format version 2 when a message has a narration, else 1); see
 [Getting started → Saving a conversation](/docs/getting-started#saving-a-conversation).
 
 ## Platform support

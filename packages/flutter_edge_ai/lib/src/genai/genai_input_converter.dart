@@ -10,7 +10,9 @@ import '../model_response.dart';
 ///
 /// One ChatMessage may yield >1 Message (tool results become sibling messages).
 /// The text/media parts collapse into a single [Message] emitted FIRST, then
-/// one sibling [Message] per tool result in part order. A [ThinkingPart] on a
+/// one sibling [Message] per tool result in part order. A model turn with text
+/// and tool calls (and no media) is the calls alone, its text the first call's
+/// [Message.narration]. A [ThinkingPart] on a
 /// model turn is stripped by design (thoughts aren't fed back as history), so a
 /// thought-only model turn yields no Message; a [ThinkingPart] on a user turn is
 /// misuse and throws. A [LinkPart] also throws: this inference layer does not
@@ -104,7 +106,17 @@ Future<List<Message>> messagesFromChatMessage(ChatMessage message) async {
   }
 
   final text = message.text;
-  if (text.isNotEmpty || images.isNotEmpty || audio != null) {
+  // A model turn that says something and calls tools is one turn: its text
+  // is the first call's narration, not a text message of its own, which
+  // would replay as a second model turn.
+  final firstCall = messages.indexWhere((m) => m.type == MessageType.toolCall);
+  if (!isUser &&
+      text.isNotEmpty &&
+      images.isEmpty &&
+      audio == null &&
+      firstCall >= 0) {
+    messages[firstCall] = messages[firstCall].copyWith(narration: text);
+  } else if (text.isNotEmpty || images.isNotEmpty || audio != null) {
     messages.insert(
       0,
       Message(

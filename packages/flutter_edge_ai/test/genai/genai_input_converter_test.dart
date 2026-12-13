@@ -101,6 +101,25 @@ void main() {
     expect(out.single.text, contains('"parameters"'));
   });
 
+  test('a model turn with text and calls is one call message whose '
+      'narration is the text', () async {
+    final out = await messagesFromChatMessage(
+      ChatMessage(
+        role: ChatMessageRole.model,
+        parts: [
+          TextPart('Let me check.'),
+          ToolPart.call(callId: 'c1', toolName: 'calc', arguments: {'a': 1}),
+          ToolPart.call(callId: 'c2', toolName: 'calc', arguments: {'a': 2}),
+        ],
+      ),
+    );
+
+    expect(out.map((m) => (m.type, m.narration)), [
+      (MessageType.toolCall, 'Let me check.'),
+      (MessageType.toolCall, null),
+    ]);
+  });
+
   test('a callId becomes the call id and the result names it', () async {
     final call = await messagesFromChatMessage(
       ChatMessage(

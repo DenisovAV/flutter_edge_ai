@@ -525,10 +525,11 @@ need declarations in the app:
   are `coreLibraryDesugaringEnabled true` and
   `coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'`. From
   `flutter_edge_ai_agent` 0.5.0 (`flutter_local_notifications` 23) the app also
-  compiles against Android 37 (`compileSdk = 37`; Flutter's default is 36).
+  compiles against Android 37 (Flutter's default is 36) with Android Gradle
+  plugin 9.1.0 or later.
   ```
   android {
-      compileSdk = 37
+      compileSdk = maxOf(flutter.compileSdkVersion, 37)
       compileOptions { isCoreLibraryDesugaringEnabled = true }
   }
   dependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4") }

@@ -9,7 +9,7 @@ android {
     // flutter_local_notifications 23 (through flutter_edge_ai_agent) and its
     // androidx.core 1.19.0 need Android 37 to compile against; Flutter's
     // default is 36.
-    compileSdk = 37
+    compileSdk = maxOf(flutter.compileSdkVersion, 37)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

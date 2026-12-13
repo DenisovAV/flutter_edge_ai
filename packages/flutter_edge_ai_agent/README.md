@@ -580,11 +580,13 @@ need declarations in the app:
     `handlers:` throws `ArgumentError`.
 - **Android** — `flutter_local_notifications` requires core-library desugaring in
   `android/app/build.gradle(.kts)`, whether or not the app uses the intent, and
-  since its 23.0.0 (agent 0.5.0) compiling against Android 37: it and its
-  `androidx.core` 1.19.0 refuse an app on Flutter's default `compileSdk` (36):
+  since its 23.0.0 (agent 0.5.0) compiling against Android 37 with Android
+  Gradle plugin 9.1.0 or later: its `androidx.core` 1.19.0 refuses an app on
+  Flutter's default `compileSdk` (36) or an older plugin (`flutter create` on
+  Flutter 3.47 and 3.50 writes 9.1.0 or later):
   ```kotlin
   android {
-      compileSdk = 37
+      compileSdk = maxOf(flutter.compileSdkVersion, 37)
       compileOptions { isCoreLibraryDesugaringEnabled = true }
   }
   dependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4") }

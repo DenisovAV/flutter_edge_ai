@@ -1,0 +1,9 @@
+# Checkout-only: build against this monorepo's packages instead of the hosted
+# releases. Pub does not publish this file.
+dependency_overrides:
+  flutter_edge_ai:
+    path: ../../flutter_edge_ai
+  flutter_edge_ai_litertlm:
+    path: ../../flutter_edge_ai_litertlm
+  litertlm_dart:
+    path: ../../litertlm_dart

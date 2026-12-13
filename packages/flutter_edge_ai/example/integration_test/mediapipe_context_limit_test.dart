@@ -15,12 +15,10 @@
 // Run:
 //   Android: cd example && flutter test integration_test/mediapipe_context_limit_test.dart -d <android-id>
 //
-// The blocking arm is skipped by default: on a device it takes the process
-// down inside MediaPipe's native code, before the call returns and before any
-// Kotlin catch runs (the NewByteArray abort #882 describes). Run it with
+// The blocking arm runs the async call and waits on our own thread, because
+// MediaPipe's blocking call takes the process down on a refused input before
+// any Kotlin catch runs (#882). It is opt-in only because it doubles the run:
 //   --dart-define=RUN_BLOCKING_REFUSAL_TEST=true
-// to see that for yourself; the log stops at "[context-limit blocking]
-// calling".
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -145,12 +143,10 @@ void main() {
         // the iOS session reports the refusal the same way.
         skip: Platform.isIOS);
 
-    // Last on purpose, and skipped by default: on the blocking path MediaPipe
-    // aborts the process inside its own native call (the `NewByteArray` abort
-    // in #882), so the turn never returns and there is no refusal for Kotlin
-    // to catch. The print below is the marker: a run that stops after
-    // "[context-limit blocking] calling" and reports the test as not
-    // completing has hit that abort. See the header for how to run it.
+    // Last on purpose: the blocking path runs the async call and waits on our
+    // own thread, so it reports the refusal instead of reaching the native
+    // blocking call that aborts the process on a refused input (#882). Opt-in
+    // only because it doubles the run; see the header.
     testWidgets('the blocking path reports the same refusal', (t) async {
       final model = await FlutterEdgeAi.getActiveModel(
         maxTokens: 512,

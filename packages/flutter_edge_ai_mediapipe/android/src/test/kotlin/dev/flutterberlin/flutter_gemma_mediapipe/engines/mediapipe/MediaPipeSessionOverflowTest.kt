@@ -62,7 +62,12 @@ class MediaPipeSessionOverflowTest {
                     nextFuture
                 }
                 "cloneSession" -> clones.pollFirst()?.invoke()
-                    ?: throw IllegalStateException("Graph has errors")
+                    // A refused session throws OUT_OF_RANGE when cloned; that
+                    // is the only clone failure that means the session is dead.
+                    ?: throw IllegalStateException(
+                        "Failed to clone session: %sOUT_OF_RANGE: " +
+                            "CalculatorGraph::Run() failed: Graph has errors",
+                    )
                 else -> null
             }
         })
@@ -150,6 +155,90 @@ class MediaPipeSessionOverflowTest {
         assertNull(refusal.get())
         assertEquals(listOf(""), ends)
         verify(live, never()).close()
+    }
+
+    @Test
+    fun `a clone that fails because the engine is busy is not a refusal`() {
+        clones.addLast { snapshot }
+        val session = session()
+        session.addQueryChunk("Q1")
+
+        // The probe's clone is the second one, and it fails the way a healthy
+        // session fails while another session of the engine generates.
+        clones.addLast {
+            throw IllegalStateException("Previous invocation still processing. Wait for done=true.")
+        }
+        val refusal = AtomicReference<Throwable?>(null)
+        val ends = mutableListOf<String>()
+        val settled = CountDownLatch(1)
+        session.generateResponseAsyncTagged(
+            onResult = { text, done -> if (done) ends.add(text) },
+            onSettled = { settled.countDown() },
+            onRefusal = { refusal.set(it) },
+        )
+        listener!!.run(null, true)
+        nextFuture.set("")
+        assertTrue("the turn never settled", settled.await(10, TimeUnit.SECONDS))
+
+        assertNull("a busy engine is not a context limit", refusal.get())
+        assertEquals(listOf(""), ends)
+        verify(live, never()).close()
+    }
+
+    @Test
+    fun `a done that arrives after the future still ends the turn`() {
+        clones.addLast { snapshot }
+        // The probe's clone answers, so the turn is a plain empty one.
+        clones.addLast { mock(LlmInferenceSession::class.java) }
+        val session = session()
+        session.addQueryChunk("Q1")
+
+        val ends = mutableListOf<String>()
+        val settled = CountDownLatch(1)
+        session.generateResponseAsyncTagged(
+            onResult = { text, done -> if (done) ends.add(text) },
+            onSettled = { settled.countDown() },
+            onRefusal = { },
+        )
+
+        // 0.10.35 sets the future before the listener reports done, and the
+        // worker can get there first: it has to wait for the done, or the turn
+        // streams and never ends (measured: 5 of 120 turns).
+        nextFuture.set("")
+        Thread.sleep(200)
+        listener!!.run(null, true)
+        assertTrue("the turn never settled", settled.await(10, TimeUnit.SECONDS))
+
+        assertEquals(listOf(""), ends)
+    }
+
+    @Test
+    fun `a text turn whose done carries no text still ends`() {
+        clones.addLast { snapshot }
+        clones.addLast { mock(LlmInferenceSession::class.java) }
+        val session = session()
+        session.addQueryChunk("Q1")
+
+        val chunks = mutableListOf<String>()
+        val ends = mutableListOf<String>()
+        val settled = CountDownLatch(1)
+        session.generateResponseAsyncTagged(
+            onResult = { text, done ->
+                chunks.add(text)
+                if (done) ends.add(text)
+            },
+            onSettled = { settled.countDown() },
+            onRefusal = { },
+        )
+
+        listener!!.run("hi", false)
+        nextFuture.set("hi")
+        Thread.sleep(200)
+        listener!!.run(null, true)
+        assertTrue("the turn never settled", settled.await(10, TimeUnit.SECONDS))
+
+        assertEquals(listOf("hi", ""), chunks)
+        assertEquals(listOf(""), ends)
     }
 
     @Test

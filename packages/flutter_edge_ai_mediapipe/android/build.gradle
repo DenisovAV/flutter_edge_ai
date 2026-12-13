@@ -51,6 +51,10 @@ android {
     }
 
     testOptions {
+        // The JVM tests exercise paths that log (a refused turn, a busy
+        // engine); android.util.Log is a stub in a plain JVM test and throws
+        // unless the default values are returned.
+        unitTests.returnDefaultValues = true
         unitTests.all { test ->
             useJUnitPlatform()
             // Mockito's inline mock maker as a Java agent: self-attaching is

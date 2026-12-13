@@ -462,12 +462,6 @@ internal class PlatformServiceImpl(
   }
 
   /**
-   * Reports a generation-time error to Dart as a TAGGED DATA event, not an
-   * EventChannel error: the latter would reach every session's listener and
-   * lose the sessionId. A refused input carries its own code, so Dart can end
-   * the turn as a context limit instead of as a plain failure.
-   */
-  /**
    * A turn the context window refused reaches Dart as the one code the Dart
    * side turns into a ContextLimitException. Pigeon passes a [FlutterError]
    * through with its own code and every other exception as its class name, so
@@ -481,6 +475,12 @@ internal class PlatformServiceImpl(
       e
     }
 
+  /**
+   * Reports a generation-time error to Dart as a TAGGED DATA event, not an
+   * EventChannel error: the latter would reach every session's listener and
+   * lose the sessionId. A refused input carries its own code, so Dart can end
+   * the turn as a context limit instead of as a plain failure.
+   */
   private fun emitSessionError(sessionId: Long, error: Throwable) {
     val payload = mapOf(
       "code" to if (error is ContextOverflowException) "CONTEXT_LIMIT" else "ERROR",
@@ -535,6 +535,15 @@ internal class PlatformServiceImpl(
               )
             }
           }
+        }
+
+        // A turn refused before this listener existed left its error in the
+        // session: the flow has no replay, so it is sent once the collectors
+        // above are running (#882, measured at 1 run in 7).
+        launch {
+          delay(100)
+          (session as? dev.flutterberlin.flutter_gemma_mediapipe.engines.mediapipe.MediaPipeSession)
+            ?.flushPendingError()
         }
       }
     }

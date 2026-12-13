@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_edge_ai/flutter_edge_ai.dart' as gemma;
 import 'package:genkit/plugin.dart';
+import 'package:meta/meta.dart' show visibleForTesting;
 
 import 'runtime_errors.dart';
 
@@ -16,6 +17,13 @@ import 'runtime_errors.dart';
 /// Pass the arguments the app's other `getActive*` calls pass: other ones
 /// make core rebuild the role's model.
 typedef ModelLoader<T> = Future<T> Function();
+
+/// How long a role stays held for a native call the caller already gave up
+/// on (a dropped transcription or synthesis, a speech stream's cancel):
+/// core's own close limit (`ModelCloseGate.defaultLimit`, 60 s). Past it the
+/// role is released with a warning.
+@visibleForTesting
+Duration roleHoldLimit = const Duration(seconds: 60);
 
 /// The FIFO of one role: core holds one active model per role, so a single
 /// request reaches it at a time, in the order requests arrived.
@@ -155,6 +163,28 @@ Future<T> runHoldingRole<T>(
     await turn.start(cancel);
     return await body(hold);
   } finally {
-    unawaited(Future.wait(held).whenComplete(turn.end));
+    unawaited(
+      withinRoleHoldLimit(
+        Future.wait(held),
+        'a native call the request gave up on is still running',
+      ).whenComplete(turn.end),
+    );
   }
 }
+
+/// [native], or nothing once [roleHoldLimit] has passed, with a warning
+/// naming [what]: the role is released then, and the next request may
+/// overlap a native call that never ended.
+Future<void> withinRoleHoldLimit(Future<Object?> native, String what) => native
+    .then<void>((_) {})
+    .timeout(
+      roleHoldLimit,
+      onTimeout: () {
+        // ignore: avoid_print
+        print(
+          '[genkit_flutter_edge_ai] WARNING: $what after '
+          '${roleHoldLimit.inSeconds} s; releasing the role, so the next '
+          'request may overlap it.',
+        );
+      },
+    );

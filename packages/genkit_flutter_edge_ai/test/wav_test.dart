@@ -122,4 +122,23 @@ void main() {
     expect(wav.sampleRate, 8000);
     expect(wav.pcm, [1, 2, 3, 4]);
   });
+
+  // n3: the endianness parameter is read case-insensitively, and a value
+  // other than little or big is refused, not read as little-endian.
+  test('endianness is little or big, any case; anything else is refused', () {
+    final bytes = Uint8List.fromList([0x12, 0x34]);
+    expect(pcm16kMonoOf(_media(bytes, 'audio/l16;rate=16000;endianness=BIG')), [
+      0x34,
+      0x12,
+    ]);
+    expect(
+      pcm16kMonoOf(_media(bytes, 'audio/l16;rate=16000;endianness=Little')),
+      [0x12, 0x34],
+    );
+    expect(
+      () =>
+          pcm16kMonoOf(_media(bytes, 'audio/l16;rate=16000;endianness=middle')),
+      _invalid,
+    );
+  });
 }

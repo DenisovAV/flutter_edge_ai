@@ -56,6 +56,8 @@ The per-request options (`FlutterEdgeAiModelOptions`, `FlutterEdgeAiEmbedderOpti
 
 ### Testing pattern
 
+`lib/fix_data.yaml` has goldens in `test_fixes/` (excluded from analysis): run `dart fix --compare-to-golden test_fixes` in this package after changing either.
+
 All tests use the fakes in `test/src/fake_runtime.dart` (`FakeRuntime` for the loaders, `FakeInferenceModel`, `FakeInferenceChat`, `FakeEmbeddingModel`, `FakeImageGenerator`, `FakeSpeechRecognizer`, `FakeSpeechSynthesizer`), each extending core's `abstract base` class. They must stay in sync with flutter_edge_ai's signatures when bumping the dependency.
 
 ## Lint rules

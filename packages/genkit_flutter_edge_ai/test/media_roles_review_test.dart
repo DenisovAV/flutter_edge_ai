@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:genkit/plugin.dart';
 import 'package:genkit_flutter_edge_ai/genkit_flutter_edge_ai.dart';
 import 'package:genkit_flutter_edge_ai/src/converters/wav.dart';
+import 'package:genkit_flutter_edge_ai/src/role_queue.dart' show roleHoldLimit;
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -305,6 +306,50 @@ void main() {
             StatusCode.unavailable,
           ),
         ),
+      );
+    });
+  });
+
+  // n2: a native call that never ends must not hold the role for ever.
+  group('n2: the role is released after core\'s close limit', () {
+    late Duration saved;
+    setUp(() {
+      saved = roleHoldLimit;
+      roleHoldLimit = const Duration(milliseconds: 50);
+    });
+    tearDown(() => roleHoldLimit = saved);
+
+    test('a dropped synthesis that never returns', () async {
+      final synth = FakeSpeechSynthesizer()
+        ..synthesizeGate = Completer<void>(); // never completed
+      final model = _model(FakeRuntime(synthesizer: synth), 'text-to-speech');
+      final controller = CancellationController();
+      final first = model(_text('one'), cancel: controller.token);
+      await pumpEventQueue();
+      controller.cancel('stop');
+      await expectLater(first, throwsA(isA<CancelledException>()));
+      // The next request waits for the limit, then runs.
+      synth.synthesizeGate = null;
+      final second = model(_text('two')).timeout(const Duration(seconds: 2));
+      expect((await second).message!.content.single.media, isNotNull);
+    });
+
+    test('a TTS stream whose cancel never lands', () async {
+      final synth = FakeSpeechSynthesizer(streams: true, chunks: 3)
+        ..afterFirstChunk = Completer<void>()
+        ..cancelLanding = Completer<void>(); // never completed
+      final model = _model(FakeRuntime(synthesizer: synth), 'text-to-speech');
+      final controller = CancellationController();
+      final call = model(
+        _text('Hello'),
+        onChunk: (_) {},
+        cancel: controller.token,
+      );
+      await pumpEventQueue();
+      controller.cancel('stop');
+      await expectLater(
+        call.timeout(const Duration(seconds: 2)),
+        throwsA(isA<CancelledException>()),
       );
     });
   });

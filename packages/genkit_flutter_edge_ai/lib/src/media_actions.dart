@@ -404,7 +404,11 @@ Uint8List pcm16kMonoOf(LoadedMedia loaded) {
     if (loaded.bytes.lengthInBytes.isOdd) refuse('an odd number of bytes');
     // Little-endian, as Gemini's own audio/L16 is; RFC 2586's network order
     // (big-endian) is taken when the type says `endianness=big`.
-    if (params['endianness'] == 'big') {
+    final endianness = params['endianness']?.toLowerCase() ?? 'little';
+    if (endianness != 'little' && endianness != 'big') {
+      refuse('of endianness ${params['endianness']} (little or big)');
+    }
+    if (endianness == 'big') {
       final swapped = Uint8List(loaded.bytes.length);
       for (var i = 0; i < swapped.length; i += 2) {
         swapped[i] = loaded.bytes[i + 1];
@@ -551,8 +555,7 @@ Future<(Uint8List, int)> _streamSpeech(
   /// Stops the stream and fails with [error] once the stop has landed.
   void stopWith(Object error, StackTrace stack) {
     if (done.isCompleted) return;
-    subscription
-        .cancel()
+    withinRoleHoldLimit(subscription.cancel(), 'a speech stream did not stop')
         .then(
           (_) {},
           onError: (Object e) => _warn('stopping a speech stream failed', e),

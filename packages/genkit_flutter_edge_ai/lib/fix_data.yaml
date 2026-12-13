@@ -49,7 +49,7 @@ transforms:
     date: 2026-12-13
     element:
       uris: [ 'genkit_flutter_edge_ai.dart' ]
-      typedef: 'FlutterEdgeAiEmbedConfig'
+      class: 'FlutterEdgeAiEmbedConfig'
     changes:
       - kind: 'rename'
         newName: 'FlutterEdgeAiEmbedderOptions'

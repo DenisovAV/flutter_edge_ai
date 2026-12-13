@@ -4,6 +4,7 @@ analyzer:
     implementation_imports: error
   exclude:
     - build/**
+    - test_fixes/**
 include: package:flutter_lints/flutter.yaml
 
 linter:

@@ -453,12 +453,13 @@ else is `INVALID_ARGUMENT` naming the format (`audio/L16` is read as
 little-endian, as Gemini writes it; add `endianness=big` for RFC 2586's
 network order). Core cannot stop a transcription or a synthesis, so a Genkit
 cancel drops the result at once, and the role's next request waits until the
-dropped one has ended. Text-to-speech takes the
+dropped one has ended, at most 60 s (core's own close limit); past that the
+role is released with a printed warning. Text-to-speech takes the
 user text and no options: the language and voice are the loader's
 (`getActiveTts(language:)`). With `generateStream`, a synthesizer that streams
 sends each chunk as `audio/L16;rate=<rate>;channels=1` (little-endian), and
 the reply still holds the whole WAV; a cancel stops the stream and the request
-ends once it has stopped. A chunk your stream consumer cannot take fails the
+ends once it has stopped (at most 60 s). A chunk your stream consumer cannot take fails the
 request with that error and stops the synthesis; output already sent is never
 repeated on another model.
 

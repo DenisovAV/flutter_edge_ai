@@ -1,0 +1,3 @@
+# Inputs of `dart fix --compare-to-golden test_fixes`: they use names the
+# package removed on purpose, so they are not analyzed with the package.
+include: ../analysis_options.yaml

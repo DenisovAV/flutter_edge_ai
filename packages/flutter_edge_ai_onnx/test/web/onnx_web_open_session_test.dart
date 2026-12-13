@@ -511,8 +511,9 @@ void main() {
     expect(_contents(c8).sublist(7), [
       'user:a5',
       'assistant:p5',
-      'user:a7',
-      'user:a8',
+      // Consecutive user messages go as one (Gemma 3's template refuses
+      // two in a row).
+      'user:a7\n\na8',
     ]);
     _finish(c8);
     await a8.done;
@@ -776,7 +777,7 @@ void main() {
     await chat.addQuery(const Message(text: 'next', isUser: true));
     final next = chat.generateChatResponse();
     final nextCall = await _call(3);
-    expect(_contents(nextCall), ['user:empty', 'user:next']);
+    expect(_contents(nextCall), ['user:empty\n\nnext']);
     _emit(nextCall, 'answer');
     _finish(nextCall);
     expect(((await next) as TextResponse).token, 'answer');
@@ -800,7 +801,7 @@ void main() {
     _finish(bRunning);
     await b1.done;
     final aRunning = await _call(2);
-    expect(_contents(aRunning), ['system:A', 'user:a1', 'user:a2', 'user:a3']);
+    expect(_contents(aRunning), ['system:A', 'user:a1\n\na2\n\na3']);
     await a.stopGeneration();
     await a2.done;
     expect(await a2.turn.end, TurnEnd.stopped);

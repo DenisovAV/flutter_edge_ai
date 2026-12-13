@@ -75,9 +75,8 @@ void main() {
         'assistant',
         'user',
       ]);
-      // Core's tools prompt and the question are one user turn, joined as
-      // the session's single-message turn joined them.
-      expect(messages[1]['content'], '$_toolsPrompt${_question.text}');
+      // Core's tools prompt and the question are one user turn.
+      expect(messages[1]['content'], '$_toolsPrompt\n\n${_question.text}');
       // The call as the model wrote it, in the assistant's turn.
       expect(messages[2]['content'], _call.text);
       // The result in core's wrapper, with its tool's name, as a live chat

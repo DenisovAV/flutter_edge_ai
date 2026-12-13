@@ -43,8 +43,7 @@ Map<String, String>? onnxChatMessage(
 /// question, a tool response and the next question) and a model turn's
 /// (its text, then its call) are one turn of the template's. Gemma 3's
 /// template refuses two consecutive messages of one role ("Conversation
-/// roles must alternate"). User contents are joined as the session's
-/// single-message turn always joined them, with nothing between them; a
+/// roles must alternate"). User contents are joined with a blank line, a
 /// model turn's with a line break.
 List<Map<String, String>> mergeOnnxChatRoles(
   Iterable<Map<String, String>> messages,
@@ -54,7 +53,7 @@ List<Map<String, String>> mergeOnnxChatRoles(
     final role = message['role']!;
     final last = merged.isEmpty ? null : merged.last;
     if (last != null && last['role'] == role && role != 'system') {
-      final joint = role == 'assistant' ? '\n' : '';
+      final joint = role == 'assistant' ? '\n' : '\n\n';
       merged[merged.length - 1] = {
         'role': role,
         'content': '${last['content']}$joint${message['content']}',

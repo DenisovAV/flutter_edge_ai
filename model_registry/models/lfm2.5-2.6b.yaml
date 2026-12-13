@@ -2,7 +2,8 @@
 # Added 2026-12-12 with the LFM catalog. Tool calls are off: LiteRT-LM 0.20 refuses
 # constrained decoding for the LFM2 data processor, and litertlm_dart enables it
 # with tools; they work from LiteRT-LM 0.21 (decided 2026-12-12: from 0.21 only).
-# Its template opens a think block (model card). Not run here yet.
+# It always thinks: with thinking off, unset or on, the thought goes to the thought
+# channel and the text holds only the answer (int4_v0200, macOS CPU, 2026-12-13).
 id: lfm2.5-2.6b
 kind: llm
 package: flutter_edge_ai_litertlm

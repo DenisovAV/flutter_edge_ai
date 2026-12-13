@@ -3,8 +3,12 @@
 # constrained decoding for the LFM2 data processor, and litertlm_dart enables it
 # with tools; they work from LiteRT-LM 0.21 (decided 2026-12-12: from 0.21 only).
 # Japanese audio in, text out; the speech/*.tflite speech-output files are not
-# catalogued. Not run here yet. The CPU bundle is compiled for a 2048-token cache, its
-# metadata says 4096.
+# catalogued. Not run here yet; its NPU builds are not added until they run.
+# The CPU bundle is compiled for a 2048-token cache and its metadata says 4096; LiteRT-LM
+# uses the model's 2048 whatever maxTokens asks ("Using model limit"): a longer prompt is
+# refused (ContextFullException) and a reply stops at 2048 tokens, measured on
+# LFM2.5-Audio-1.5B int8_ekv2048, macOS CPU and Metal, maxNumTokens 4096 and unset
+# (2026-12-13). The context defaults to 2048.
 id: lfm2.5-audio-1.5b-jp
 kind: llm
 package: flutter_edge_ai_litertlm
@@ -32,37 +36,3 @@ variants:
     sha256: 025acd9f229c742f3168570f203a43a2099d3be5126e2c44b50650cd5de84837
     size: 1468764160
     install_filename: LFM2.5-Audio-1.5B-JP_int8_ekv2048.litertlm
-- slug: npu-tensor-g6
-  file_type: litertlm
-  file:
-    repo: litert-community/LFM2.5-Audio-1.5B-JP
-    revision: 46d441bad06a0513b6beedc4313dfbf106b61068
-    path: LFM2.5-Audio-1.5B-JP_Google_Tensor_G6.litertlm
-    sha256: 927cc61fd0e35c0c04a48eb1b592c89dfbe76b0235dc8707bd6dd2cd9bf26ba5
-    size: 2566685952
-    install_filename: LFM2.5-Audio-1.5B-JP_Google_Tensor_G6.litertlm
-  target:
-    npu:
-      vendor: google-tensor
-      soc: Tensor_G6
-  fixed_max_tokens: 2048
-  runtime:
-    max_tokens: 2048
-    preferred_backend: npu
-- slug: npu-sm8850
-  file_type: litertlm
-  file:
-    repo: litert-community/LFM2.5-Audio-1.5B-JP
-    revision: 46d441bad06a0513b6beedc4313dfbf106b61068
-    path: LFM2.5-Audio-1.5B-JP_Qualcomm_SM8850.litertlm
-    sha256: 951301c7bb261db11eba7ff4dbf1b099d4d9cba34a451c66160a8921df510e88
-    size: 1607206144
-    install_filename: LFM2.5-Audio-1.5B-JP_Qualcomm_SM8850.litertlm
-  target:
-    npu:
-      vendor: qualcomm
-      soc: SM8850
-  fixed_max_tokens: 2048
-  runtime:
-    max_tokens: 2048
-    preferred_backend: npu

@@ -2,6 +2,9 @@
 # Added 2026-12-12 with the LFM catalog. Tool calls are off: LiteRT-LM 0.20 refuses
 # constrained decoding for the LFM2 data processor, and litertlm_dart enables it
 # with tools; they work from LiteRT-LM 0.21 (decided 2026-12-12: from 0.21 only).
+# int4_fixB read the whole test image (ruler 1-16, ZEBRA, red circle) on macOS CPU and
+# Metal, vision encoder on the CPU (2026-12-13). Stock (non-fixB) files are not added:
+# they show the model part of the image (LiteRT-LM#3246).
 id: lfm2.5-vl-450m
 kind: llm
 package: flutter_edge_ai_litertlm

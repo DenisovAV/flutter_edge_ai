@@ -2,7 +2,8 @@
 # Added 2026-12-12 with the LFM catalog. Tool calls are off: LiteRT-LM 0.20 refuses
 # constrained decoding for the LFM2 data processor, and litertlm_dart enables it
 # with tools; they work from LiteRT-LM 0.21 (decided 2026-12-12: from 0.21 only).
-# Not run here yet.
+# Not run here yet. The plain int4/int8 exports are not added: never run, and the
+# repository replaced their bytes after the pin.
 id: lfm2.5-350m
 kind: llm
 package: flutter_edge_ai_litertlm
@@ -53,34 +54,4 @@ variants:
   withhold_backends:
     gpu:
       reason: "A LiteRT-LM 0.19 GPU composite: refused at GPU engine create on 0.20 (\"the graph is not fully delegated\"), measured for LFM2-700M on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12). It answers on the CPU; the _v0200 build runs on the GPU."
-      issue: https://github.com/DenisovAV/flutter_edge_ai/pull/1004
-- slug: int4
-  file_type: litertlm
-  file:
-    repo: litert-community/LFM2.5-350M
-    revision: 0395836883b828507b95672db1a040d04bb1ba55
-    path: LFM2.5-350M_int4.litertlm
-    sha256: c29a41cdf4148ec9f4b6e57f8e598728a05a189fdc7ca0764b013b78f9dfd52f
-    size: 247808000
-    install_filename: LFM2.5-350M_int4.litertlm
-  runtime:
-    preferred_backend: cpu
-  withhold_backends:
-    gpu:
-      reason: "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU."
-      issue: https://github.com/DenisovAV/flutter_edge_ai/pull/1004
-- slug: int8
-  file_type: litertlm
-  file:
-    repo: litert-community/LFM2.5-350M
-    revision: 0395836883b828507b95672db1a040d04bb1ba55
-    path: LFM2.5-350M_int8.litertlm
-    sha256: a6b191d201e96b876d14eefb9bc34b7da05cc3951e28d06c3ad252481b36c121
-    size: 403472384
-    install_filename: LFM2.5-350M_int8.litertlm
-  runtime:
-    preferred_backend: cpu
-  withhold_backends:
-    gpu:
-      reason: "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU."
       issue: https://github.com/DenisovAV/flutter_edge_ai/pull/1004

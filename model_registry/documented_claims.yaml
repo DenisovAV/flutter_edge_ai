@@ -61,6 +61,21 @@
   status: documented
   source: "PR #1004, Mac mini M5 Pro plain Dart runs, 2026-12-12"
 
+- what: LFM2.5-VL 450M int4_fixB reads the whole test image (ruler 1-16, word and circle colour)
+    with the text model on the CPU and on Metal (vision encoder on the CPU), litertlm_dart 0.20.2+1
+  variants: [lfm2.5-vl-450m/int4-fixb]
+  hosts: [macos_arm64]
+  backends: [cpu, gpu]
+  status: documented
+  source: "PR #1004, Mac mini M5 Pro plain Dart runs, 2026-12-13"
+- what: LFM2.5 2.6B int4_v0200 on the macOS CPU through litertlm_dart 0.20.2+1, thinking unset,
+    off and on (the thought always goes to the thought channel, the text holds the answer)
+  variants: [lfm2.5-2.6b/int4-v0200]
+  hosts: [macos_arm64]
+  backends: [cpu]
+  status: documented
+  source: "PR #1004, Mac mini M5 Pro plain Dart runs, 2026-12-13"
+
 # --- GPU_ARTISAN on an Android GPU (PRs #929, #930, 2026-12-04/05 UTC) -----
 - what: Gemma 4 E2B's GPU_ARTISAN build on the GPU, text and a tool call, and beside the
     generic E2B on the GPU in one process (DDP Galaxy S25 Ultra, Adreno 830)

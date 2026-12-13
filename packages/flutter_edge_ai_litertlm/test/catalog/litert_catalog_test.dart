@@ -51,11 +51,7 @@ const _withheld = <String, Set<PreferredBackend>>{
   // Metal 2026-12-12 for LFM2.5-1.2B-Instruct int4 and LFM2-700M's composite;
   // the model cards say it of every plain export). The _v0200 builds run there.
   'lfm2-700m/int4-composite-v0190': {PreferredBackend.gpu},
-  'lfm2-700m/int4': {PreferredBackend.gpu},
-  'lfm2-700m/int8': {PreferredBackend.gpu},
   'lfm2.5-350m/int4-composite-v0190': {PreferredBackend.gpu},
-  'lfm2.5-350m/int4': {PreferredBackend.gpu},
-  'lfm2.5-350m/int8': {PreferredBackend.gpu},
   'lfm2.5-1.2b-instruct/int4': {PreferredBackend.gpu},
   'lfm2.5-1.2b-instruct/int8': {PreferredBackend.gpu},
   'lfm2.5-1.2b-thinking/int4': {PreferredBackend.gpu},

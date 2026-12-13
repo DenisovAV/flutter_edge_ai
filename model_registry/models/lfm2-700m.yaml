@@ -2,7 +2,8 @@
 # Added 2026-12-12 with the LFM catalog. Tool calls are off: LiteRT-LM 0.20 refuses
 # constrained decoding for the LFM2 data processor, and litertlm_dart enables it
 # with tools; they work from LiteRT-LM 0.21 (decided 2026-12-12: from 0.21 only).
-# LFM2-700M_int4_v0200 answered on macOS CPU and Metal (2026-12-12).
+# LFM2-700M_int4_v0200 answered on macOS CPU and Metal (2026-12-12). The plain int4/int8
+# exports are not added: never run, and the repository replaced their bytes after the pin.
 id: lfm2-700m
 kind: llm
 package: flutter_edge_ai_litertlm
@@ -10,7 +11,7 @@ display_name: LFM2 700M
 family: lfm2
 arch_class: conv-attention-hybrid
 license: lfm-open-1.0
-license_url: https://huggingface.co/LiquidAI/LFM2-700M/blob/main/LICENSE
+license_url: https://huggingface.co/LiquidAI/LFM2-700M/blob/86f49fc9a3800c3a325b7320bde179c318062583/LICENSE
 model_type: general
 capabilities:
   image: false
@@ -53,34 +54,4 @@ variants:
   withhold_backends:
     gpu:
       reason: "A LiteRT-LM 0.19 GPU composite: refused at GPU engine create on 0.20 (\"the graph is not fully delegated\"), measured for LFM2-700M on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12). It answers on the CPU; the _v0200 build runs on the GPU."
-      issue: https://github.com/DenisovAV/flutter_edge_ai/pull/1004
-- slug: int4
-  file_type: litertlm
-  file:
-    repo: litert-community/LFM2-700M
-    revision: bd527c8c0d39e937c578b7b9f76c4d0ebb65541e
-    path: LFM2-700M_int4.litertlm
-    sha256: 2366c6c032eafdf6aee60102f2b842a45c082ff61ef4176bcc921d5a48332fa9
-    size: 480854016
-    install_filename: LFM2-700M_int4.litertlm
-  runtime:
-    preferred_backend: cpu
-  withhold_backends:
-    gpu:
-      reason: "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU."
-      issue: https://github.com/DenisovAV/flutter_edge_ai/pull/1004
-- slug: int8
-  file_type: litertlm
-  file:
-    repo: litert-community/LFM2-700M
-    revision: bd527c8c0d39e937c578b7b9f76c4d0ebb65541e
-    path: LFM2-700M_int8.litertlm
-    sha256: 57e418871e08fc6b2e1408ab56c54a2a18247b03889c99f1af04a6f397d3dfcf
-    size: 808337408
-    install_filename: LFM2-700M_int8.litertlm
-  runtime:
-    preferred_backend: cpu
-  withhold_backends:
-    gpu:
-      reason: "The plain export is refused at GPU engine create (\"the graph is not fully delegated\"): measured for LFM2.5-1.2B-Instruct int4 on Metal with litertlm_dart 0.20.2+1 and 0.21.0-dev.20261211 (2026-12-12), and the model cards say it of every plain export. The _v0200 build runs on the GPU."
       issue: https://github.com/DenisovAV/flutter_edge_ai/pull/1004

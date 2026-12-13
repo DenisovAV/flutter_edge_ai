@@ -79,7 +79,7 @@ void main() {
   test(
     'a host no vendor runs on is refused by its ABI, nothing asked',
     () async {
-      for (final abi in ['macos_arm64', 'linux_x64', 'ios_arm64']) {
+      for (final abi in ['macos_x64', 'linux_x64', 'ios_arm64']) {
         final host = _FakeHost(abi);
         final choice = await chooseNpuVendor(target: null, host: host);
         expect(

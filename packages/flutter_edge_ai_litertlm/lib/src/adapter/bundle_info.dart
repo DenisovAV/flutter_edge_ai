@@ -42,6 +42,7 @@ final class LiteRtLmNpuTarget extends NpuTarget {
     NpuStack.googleTensor => NpuVendor.googleTensor,
     NpuStack.mediatek => NpuVendor.mediatek,
     NpuStack.intel => NpuVendor.intel,
+    NpuStack.apple => NpuVendor.apple,
     null => null,
   };
 
@@ -55,6 +56,9 @@ final class LiteRtLmNpuTarget extends NpuTarget {
   /// `…_Intel_PTL` bundles are stamped `IntelOpenVINO` / `PTL` (read from the
   /// published 270m, 440m and 740m, revisions 9be6e8b9, e301f74d, 24d962e9).
   bool get isIntel => stamp.isIntel;
+
+  /// Compiled by LiteRT's Apple Core AI compiler for Apple Silicon ANE.
+  bool get isApple => stamp.isApple;
 
   /// The same stamp as written. [sameSoc] is the comparison that ignores
   /// case (a stamp's case is the compiler's, not the SoC's).

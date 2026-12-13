@@ -81,6 +81,12 @@ String? npuUnreachable(
       'NpuStack.intel has no device probe for $operatingSystem',
     ),
   },
+  NpuStack.apple => switch (operatingSystem) {
+    'macos' => null,
+    _ => throw StateError(
+      'NpuStack.apple has no device probe for $operatingSystem',
+    ),
+  },
 };
 
 /// Why no NPU is on offer on [abi]: no vendor this package dispatches to runs
@@ -363,6 +369,9 @@ String whereNpuRuns(NpuStack vendor) => switch (vendor) {
         'hooks.user_defines.litertlm_dart.$mediatekNpuUserDefine: '
         'true)',
   NpuStack.intel => 'on Windows (Intel LunarLake/PantherLake)',
+  NpuStack.apple =>
+    'on macOS (Apple Silicon, in apps built with '
+        'hooks.user_defines.litertlm_dart.$appleCoreAiNpuUserDefine: true)',
 };
 
 /// The backends to try, in order, for a [preferredBackend] request, the NPU

@@ -189,6 +189,7 @@ String _bundleNames(NpuStack vendor) => switch (vendor) {
   NpuStack.googleTensor => '`<model>_Google_Tensor_G5|G6.litertlm`',
   NpuStack.mediatek => '`<model>_MediaTek_<SoC>.litertlm`',
   NpuStack.intel => '`<model>_Intel_PTL.litertlm`',
+  NpuStack.apple => '`<model>_coreai_<ctx>.litertlm`',
 };
 
 /// A per-SoC bundle asked to run anywhere but the NPU.

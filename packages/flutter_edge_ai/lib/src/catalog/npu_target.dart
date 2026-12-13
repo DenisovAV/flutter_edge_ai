@@ -16,6 +16,9 @@ final class NpuVendor {
   /// MediaTek APU (Dimensity).
   static const mediatek = NpuVendor._('mediatek');
 
+  /// Apple Neural Engine (Apple Silicon macOS via Apple Core AI).
+  static const apple = NpuVendor._('apple');
+
   /// The vendor's name in the model registry and on the website.
   final String name;
 

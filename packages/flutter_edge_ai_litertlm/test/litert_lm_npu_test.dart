@@ -191,7 +191,7 @@ void main() {
 
     for (final (os, abi) in [
       ('ios', 'ios_arm64'),
-      ('macos', 'macos_arm64'),
+      ('macos', 'macos_x64'),
       ('windows', 'windows_arm64'),
       ('linux', 'linux_x64'),
       ('android', 'android_x64'),
@@ -208,8 +208,8 @@ void main() {
                 contains(
                   'Qualcomm Android and Qualcomm Linux arm64, and on Google '
                   'Tensor G5/G6 Android devices, and on MediaTek Dimensity '
-                  'Android devices, and on Intel NPUs with '
-                  'Windows x64, only',
+                  'Android devices, and on Intel NPUs with Windows x64, and '
+                  'on Apple Silicon macOS (ANE), only',
                 ),
                 contains('this is $os ($abi)'),
                 contains('generic EmbeddingGemma 2 bundle'),
@@ -242,7 +242,7 @@ void main() {
               allOf(
                 contains('compiled for a ${target.vendor} NPU (${target.soc})'),
                 contains(
-                  'Qualcomm, Google Tensor, MediaTek and Intel NPUs only',
+                  'Qualcomm, Google Tensor, MediaTek, Intel and Apple NPUs only',
                 ),
               ),
             ),
@@ -450,8 +450,9 @@ void main() {
       liteRtLmWebNpuRefusal,
       'EmbeddingGemma 2 runs on the NPU on Qualcomm Android and Qualcomm Linux '
       'arm64, and on Google Tensor G5/G6 Android devices, and on MediaTek '
-      'Dimensity Android devices, and on Intel NPUs with Windows x64, only, '
-      'not on the web. Omit preferredBackend here.',
+      'Dimensity Android devices, and on Intel NPUs with Windows x64, and on '
+      'Apple Silicon macOS (ANE), only, not on the web. Omit preferredBackend '
+      'here.',
     );
   });
 
@@ -536,6 +537,8 @@ final class _FakeHost implements LiteRtLmNpuHost {
 
   NpuStackCheck intel = const NpuStackCheck.bundled();
 
+  NpuStackCheck apple = const NpuStackCheck.bundled();
+
   String dispatchDir = '/data/app/code_cache/npu';
 
   bool reachable = true;
@@ -558,6 +561,7 @@ final class _FakeHost implements LiteRtLmNpuHost {
       NpuStack.googleTensor => googleTensor,
       NpuStack.mediatek => mediatek,
       NpuStack.intel => intel,
+      NpuStack.apple => apple,
     };
   }
 

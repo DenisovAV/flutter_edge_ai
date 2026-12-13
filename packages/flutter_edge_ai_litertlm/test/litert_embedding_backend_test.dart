@@ -511,13 +511,15 @@ void main() {
           _loadRefusal(
             'LiteRT-LM',
             allOf(
-              contains(
-                Abi.current() == Abi.windowsX64
-                    ? 'runs Intel NPU bundles only'
-                    : 'Qualcomm Android and Qualcomm Linux arm64, and on Google '
-                          'Tensor G5/G6 Android devices, and on MediaTek Dimensity Android devices, and on Intel NPUs with '
-                          'Windows x64, only',
-              ),
+              contains(switch (Abi.current()) {
+                Abi.windowsX64 => 'runs Intel NPU bundles only',
+                Abi.macosArm64 => 'runs Apple NPU bundles only',
+                _ =>
+                  'Qualcomm Android and Qualcomm Linux arm64, and on Google '
+                      'Tensor G5/G6 Android devices, and on MediaTek Dimensity '
+                      'Android devices, and on Intel NPUs with Windows x64, '
+                      'and on Apple Silicon macOS (ANE), only',
+              }),
               contains('${Abi.current()}'),
             ),
           ),
@@ -1105,6 +1107,9 @@ final class _QualcommAndroid implements LiteRtLmNpuHost {
     NpuStack.intel => throw StateError(
       'an Android host has no Intel stack to ask about',
     ),
+    NpuStack.apple => throw StateError(
+      'an Android host has no Apple stack to ask about',
+    ),
   };
   @override
   String? unreachable(NpuStack vendor) => null;
@@ -1132,6 +1137,9 @@ final class _IntelWindows implements LiteRtLmNpuHost {
     ),
     NpuStack.mediatek => throw StateError(
       'a Windows host has no MediaTek stack to ask about',
+    ),
+    NpuStack.apple => throw StateError(
+      'a Windows host has no Apple stack to ask about',
     ),
   };
   @override

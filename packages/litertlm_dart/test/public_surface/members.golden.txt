@@ -366,6 +366,7 @@ final class NpuStamp
   field final String soc
   field final String vendor
   getter int hashCode
+  getter bool isApple
   getter bool isIntel
   getter bool isQualcomm
   method bool ==(Object other)

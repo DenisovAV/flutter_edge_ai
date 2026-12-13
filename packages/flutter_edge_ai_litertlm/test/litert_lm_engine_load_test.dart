@@ -975,7 +975,7 @@ void main() {
   test('a host no vendor runs on drops the NPU naming its ABI, with nothing '
       'asked', () async {
     for (final (os, abi) in [
-      ('macos', 'macos_arm64'),
+      ('macos', 'macos_x64'),
       ('linux', 'linux_x64'),
       ('android', 'android_x64'),
       ('windows', 'windows_arm64'),

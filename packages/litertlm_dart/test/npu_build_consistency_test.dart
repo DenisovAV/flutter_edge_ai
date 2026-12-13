@@ -36,8 +36,11 @@ String _tarballOf(String abi) => abi.replaceFirst(RegExp(r'_x64$'), '_x86_64');
 String _osOf(String abi) => abi.split('_').first;
 
 /// [name] as a file on [os].
-String _fileOf(String name, String os) =>
-    os == 'windows' ? '$name.dll' : 'lib$name.so';
+String _fileOf(String name, String os) => switch (os) {
+  'windows' => '$name.dll',
+  'macos' => 'lib$name.dylib',
+  _ => 'lib$name.so',
+};
 
 /// A workflow file with CRLF folded: a Windows checkout may carry either.
 String _workflow(String name) => File(

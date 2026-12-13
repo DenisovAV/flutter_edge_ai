@@ -67,7 +67,11 @@ enum NpuStack {
   /// x64 build. Google's `…_Intel_PTL` bundles are stamped `IntelOpenVINO` /
   /// `PTL` (read from the published 270m, 440m and 740m, revisions 9be6e8b9,
   /// e301f74d, 24d962e9); a bare `Intel` is not LiteRT's stamp.
-  intel('Intel', stampVendor: 'intelopenvino', abis: {'windows_x64'});
+  intel('Intel', stampVendor: 'intelopenvino', abis: {'windows_x64'}),
+
+  /// Apple Neural Engine (ANE) through Apple Core AI on Apple Silicon macOS,
+  /// in apps that opt in with [appleCoreAiNpuUserDefine].
+  apple('Apple', stampVendor: 'apple', abis: {'macos_arm64'});
 
   const NpuStack(this.label, {required this.stampVendor, required this.abis});
 
@@ -336,6 +340,20 @@ const intelNpuLibs = [
 /// Our Intel OpenVINO dispatch (built from the LiteRT pin), `LiteRtDispatch.dll`.
 const intelDispatchLib = 'LiteRtDispatch';
 
+/// The user_define that bundles the Apple Core AI dispatch into a macOS arm64
+/// app via Dart Native Assets.
+const appleCoreAiNpuUserDefine = 'apple_coreai_npu';
+
+/// Optional path to a local `libLiteRtDispatch_AppleCoreAI.dylib`, resolved
+/// against the pubspec that declares it (mirroring [qualcommNpuAarUserDefine]).
+const appleCoreAiDispatchDylibUserDefine = 'apple_coreai_dispatch_dylib';
+
+/// Our Apple Core AI dispatch (`libLiteRtDispatch_AppleCoreAI.dylib`).
+const appleDispatchLib = 'LiteRtDispatch_AppleCoreAI';
+
+/// Every library of the macOS Apple Core AI NPU stack.
+const appleNpuLibs = [appleDispatchLib];
+
 /// The user_define that bundles [vendor]'s stack into an app, or null when
 /// every build for the vendor's ABIs carries it.
 String? npuUserDefine(NpuStack vendor) => switch (vendor) {
@@ -343,6 +361,7 @@ String? npuUserDefine(NpuStack vendor) => switch (vendor) {
   NpuStack.googleTensor => googleTensorNpuUserDefine,
   NpuStack.mediatek => mediatekNpuUserDefine,
   NpuStack.intel => null,
+  NpuStack.apple => appleCoreAiNpuUserDefine,
 };
 
 /// [vendor]'s dispatch library, as a CodeAsset name: what LiteRT finds in the
@@ -354,6 +373,7 @@ String npuDispatchLib(NpuStack vendor) => switch (vendor) {
   NpuStack.googleTensor => googleTensorDispatchLib,
   NpuStack.mediatek => mediatekDispatchLib,
   NpuStack.intel => intelDispatchLib,
+  NpuStack.apple => appleDispatchLib,
 };
 
 /// Whether [vendor]'s dispatch ([npuDispatchLib]) ships in this package's
@@ -368,6 +388,7 @@ bool npuDispatchInNativeTarball(NpuStack vendor) => switch (vendor) {
   NpuStack.googleTensor => true,
   NpuStack.mediatek => true,
   NpuStack.intel => true,
+  NpuStack.apple => false,
 };
 
 /// Every library of [vendor]'s stack on [operatingSystem]
@@ -409,6 +430,14 @@ List<String> npuStackLibs(NpuStack vendor, String operatingSystem) =>
           'NpuStack.intel has no stack here',
         ),
       },
+      NpuStack.apple => switch (operatingSystem) {
+        'macos' => appleNpuLibs,
+        _ => throw ArgumentError.value(
+          operatingSystem,
+          'operatingSystem',
+          'NpuStack.apple has no stack here',
+        ),
+      },
     };
 
 /// Qualcomm's FastRPC library on Android, from the vendor partition: the
@@ -426,6 +455,7 @@ List<String> npuAndroidSystemLibs(NpuStack vendor) => switch (vendor) {
   NpuStack.googleTensor => const [googleTensorSystemRuntime],
   NpuStack.mediatek => mediatekAndroidSystemLibs,
   NpuStack.intel => const [],
+  NpuStack.apple => const [],
 };
 
 /// The asset id the build hook registers [name] under — the key Flutter

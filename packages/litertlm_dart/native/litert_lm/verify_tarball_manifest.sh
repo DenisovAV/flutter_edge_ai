@@ -297,6 +297,9 @@ FORBIDDEN=(
   # never bundled.
   "android_arm64:libmtk_litert_dispatch_legacy.so"
   "android_arm64:libLiteRtCompilerPlugin_MediaTek*"
+  # Apple Core AI dispatch is opt-in via `apple_coreai_npu` (fetched/staged by
+  # the build hook rather than bundled in the base macOS tarball).
+  "macos_arm64:libLiteRtDispatch_AppleCoreAI.dylib"
   # Linked into libLiteRtLm.so: the OpenCL accelerator and sampler since
   # native-v0.19.0-a (section 19), upstream's OpenCL + OpenGL accelerator from
   # native-v0.20.0 (decision D2, LiteRT-LM 6cf79561). A separate copy of any

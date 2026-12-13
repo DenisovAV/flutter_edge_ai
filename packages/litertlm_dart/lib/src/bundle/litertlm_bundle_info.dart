@@ -34,6 +34,9 @@ final class NpuStamp {
   /// published 270m, 440m and 740m, revisions 9be6e8b9, e301f74d, 24d962e9).
   bool get isIntel => npuVendorOf(this) == NpuStack.intel;
 
+  /// Compiled by LiteRT's Apple Core AI compiler for Apple Silicon ANE.
+  bool get isApple => npuVendorOf(this) == NpuStack.apple;
+
   /// The same stamp as written (a stamp's case is the compiler's).
   @override
   bool operator ==(Object other) =>

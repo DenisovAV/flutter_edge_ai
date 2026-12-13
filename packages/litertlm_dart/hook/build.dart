@@ -1003,6 +1003,16 @@ Future<void> _processBundle({
       // In every Windows x64 build, through windowsExtraLibs above.
       case NpuStack.intel:
         break;
+      // Apple Core AI dispatch on macOS arm64, registered as a CodeAsset
+      // (Flutter bundles and signs it into Contents/Frameworks/ as a framework).
+      case NpuStack.apple when os == OS.macOS:
+        _registerAppleCoreAiNpu(
+          output: output,
+          prebuiltDir: prebuiltDir,
+          stage: stage,
+        );
+      case NpuStack.apple:
+        throw StateError('NpuStack.apple has no stack for $targetAbi');
     }
   }
 
@@ -1074,6 +1084,59 @@ void _registerBundledNpuStack({
       ),
     );
   }
+}
+
+/// Registers `libLiteRtDispatch_AppleCoreAI.dylib` as a macOS `CodeAsset`,
+/// either from the local `apple_coreai_dispatch_dylib` user-define override
+/// or from [prebuiltDir] when bundled in the native archive.
+void _registerAppleCoreAiNpu({
+  required BuildOutputBuilder output,
+  required Uri prebuiltDir,
+  required Uri Function(Uri) stage,
+}) {
+  final fileName = _dylibFileName(OS.macOS, appleDispatchLib);
+  final rawPath = _defines[appleCoreAiDispatchDylibUserDefine];
+  if (rawPath != null && rawPath is! String) {
+    throw FormatException(
+      'hooks.user_defines.${_defines.packageOf(appleCoreAiDispatchDylibUserDefine)}.'
+      '$appleCoreAiDispatchDylibUserDefine must be a path string',
+    );
+  }
+  final localUri = _defines.path(appleCoreAiDispatchDylibUserDefine);
+  final Uri sourceUri;
+  if (localUri != null) {
+    output.dependencies.add(localUri);
+    final f = File.fromUri(localUri);
+    if (!f.existsSync()) {
+      throw StateError(
+        '[$_packageName] $appleCoreAiDispatchDylibUserDefine points at '
+        '${f.path}, which does not exist.',
+      );
+    }
+    sourceUri = localUri;
+  } else {
+    final bundledUri = prebuiltDir.resolve(fileName);
+    if (!File.fromUri(bundledUri).existsSync()) {
+      throw StateError(
+        '[$_packageName] $appleCoreAiNpuUserDefine: $fileName is not in this '
+        "release's macOS native bundle. Set hooks.user_defines.$_packageName."
+        '$appleCoreAiDispatchDylibUserDefine to a local $fileName path.',
+      );
+    }
+    sourceUri = bundledUri;
+  }
+  output.assets.code.add(
+    CodeAsset(
+      package: _packageName,
+      name: 'src/native/$appleDispatchLib',
+      linkMode: DynamicLoadingBundled(),
+      file: stage(sourceUri),
+    ),
+  );
+  stderr.writeln(
+    '[$_packageName] $appleCoreAiNpuUserDefine: bundling $fileName from '
+    '${File.fromUri(sourceUri).path} as a macOS CodeAsset.',
+  );
 }
 
 // ============================================================================

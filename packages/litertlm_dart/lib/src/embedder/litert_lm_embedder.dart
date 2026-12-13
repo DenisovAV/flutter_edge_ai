@@ -314,6 +314,8 @@ String liteRtLmNpuProbeFailureCauses(NpuStamp target) =>
       NpuStack.mediatek =>
         'on another SoC, or with a NeuroPilot runtime on this device that '
             "does not match the bundle's NeuroPilot SDK version",
+      NpuStack.apple =>
+        'on another Apple Silicon chip, or without a compatible macOS Core AI / ANE runtime',
       // The placement refuses a bundle of a vendor with no dispatch here
       // before any probe embed.
       null => throw StateError('$target: no NPU vendor of this package'),

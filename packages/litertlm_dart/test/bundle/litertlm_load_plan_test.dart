@@ -461,7 +461,7 @@ void main() {
         () => plan(info: samsung),
         refused(
           LiteRtLmBundleProblem.unsupportedNpu,
-          'Qualcomm, Google Tensor, MediaTek and Intel',
+          'Qualcomm, Google Tensor, MediaTek, Intel and Apple',
         ),
       );
       expect(
@@ -729,7 +729,7 @@ void main() {
         refused(
           LiteRtLmBundleProblem.unsupportedNpu,
           "model.litertlm's audio encoder is compiled for the Samsung E9955 "
-          'NPU. litertlm_dart runs Qualcomm, Google Tensor, MediaTek and Intel '
+          'NPU. litertlm_dart runs Qualcomm, Google Tensor, MediaTek, Intel and Apple '
           'NPU bundles only; load it without its audio encoder (audioBackend: null), or install',
         ),
       );

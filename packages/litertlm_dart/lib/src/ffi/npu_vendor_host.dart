@@ -76,6 +76,7 @@ String nativeLibraryDirOf(String os, NpuPlatform platform) =>
 @visibleForTesting
 String appNativeLibraryDirOf(String os, String executableDir) => switch (os) {
   'linux' => '$executableDir/lib',
+  'macos' => '$executableDir/../Frameworks',
   _ => executableDir,
 };
 
@@ -103,6 +104,14 @@ final class _PreparedDirNpuHost implements LiteRtLmNpuHost {
 
   @override
   Future<NpuStackCheck> stack(NpuStack vendor) async {
+    if (vendor == NpuStack.apple) {
+      return _findAppleNpuDispatchBinary(_dir) != null
+          ? const NpuStackCheck.bundled()
+          : NpuStackCheck.missing(
+              '$appleNpuDispatchLib is not in the dispatch directory passed as '
+              'Backend.npu(dispatchDir: $_dir)',
+            );
+    }
     if (vendor != NpuStack.intel) return _host.stack(vendor);
     return File(
           '$_dir${Platform.pathSeparator}$intelNpuDispatchLib',
@@ -279,6 +288,7 @@ Future<bool> npuHwMasking(
     broken: broken,
     sha256OfRange: sha256OfRange,
   ),
+  NpuStack.apple => true,
 };
 
 Future<bool> _intelBrokenNpuMasks(
@@ -400,6 +410,7 @@ bool npuStagesWeightBanks(NpuStack vendor) => switch (vendor) {
   NpuStack.googleTensor => false,
   NpuStack.mediatek => false,
   NpuStack.intel => true,
+  NpuStack.apple => false,
 };
 
 /// Whether this build carries [vendor]'s NPU stack where LiteRT will load it:
@@ -418,6 +429,9 @@ Future<NpuStackCheck> npuStackOf(NpuStack vendor, NpuPlatform platform) async =>
       NpuStack.mediatek => await _checkManifest(vendor, platform),
       NpuStack.intel => checkIntelNpuStack(
         nativeLibraryDirOf('windows', platform),
+      ),
+      NpuStack.apple => checkAppleNpuStack(
+        nativeLibraryDirOf('macos', platform),
       ),
     };
 
@@ -483,6 +497,14 @@ Future<String> prepareNpuDispatchDir(
     ),
     final os => throw StateError(
       'NpuStack.intel has no dispatch directory on $os',
+    ),
+  },
+  NpuStack.apple => switch (operatingSystem ?? Platform.operatingSystem) {
+    'macos' => prepareMacosNpuDispatchDir(
+      nativeLibraryDirOf('macos', platform),
+    ),
+    final os => throw StateError(
+      'NpuStack.apple has no dispatch directory on $os',
     ),
   },
 };
@@ -612,3 +634,78 @@ NpuStackCheck checkIntelNpuStack(String dir) =>
                   'stack there; ship all the DLLs the build put next to the '
                   'executable with the app',
       );
+
+/// The library LiteRT loads from the dispatch directory for Apple Core AI on
+/// macOS.
+const appleNpuDispatchLib = 'libLiteRtDispatch_AppleCoreAI.dylib';
+
+/// Where Flutter Native Assets bundles `CodeAsset(name: 'src/native/LiteRtDispatch_AppleCoreAI')`
+/// inside `.app/Contents/Frameworks/`.
+const appleNpuFrameworkBinary =
+    'LiteRtDispatch_AppleCoreAI.framework/Versions/A/LiteRtDispatch_AppleCoreAI';
+const _appleNpuFrameworkSymlink =
+    'LiteRtDispatch_AppleCoreAI.framework/LiteRtDispatch_AppleCoreAI';
+
+/// Resolves the bundled Apple Core AI dispatch binary inside [dir] — either a
+/// flat `libLiteRtDispatch_AppleCoreAI.dylib` (plain Dart / custom dispatchDir)
+/// or Flutter Native Assets' `LiteRtDispatch_AppleCoreAI.framework` binary.
+File? _findAppleNpuDispatchBinary(String dir) {
+  for (final rel in const [
+    appleNpuDispatchLib,
+    appleNpuFrameworkBinary,
+    _appleNpuFrameworkSymlink,
+  ]) {
+    final f = File('$dir${Platform.pathSeparator}$rel');
+    if (f.existsSync()) return f;
+  }
+  return null;
+}
+
+/// Whether [dir] holds the Apple Core AI dispatch library (either as a Native
+/// Assets `.framework` or a flat `.dylib`).
+NpuStackCheck checkAppleNpuStack(String dir) =>
+    _findAppleNpuDispatchBinary(dir) != null
+    ? const NpuStackCheck.bundled()
+    : NpuStackCheck.missing(
+        'LiteRtDispatch_AppleCoreAI is not in $dir. Enable '
+        'hooks.user_defines.litertlm_dart.$appleCoreAiNpuUserDefine: true in '
+        'pubspec.yaml and rebuild.',
+      );
+
+/// Returns the `dispatch_lib_dir` to hand LiteRT on macOS.
+///
+/// LiteRT's `FindLiteRtDispatchSharedLibs` only matches files named
+/// `libLiteRtDispatch*.{so,dylib}`. When Flutter Native Assets bundles the
+/// dispatch as `Contents/Frameworks/LiteRtDispatch_AppleCoreAI.framework/Versions/A/LiteRtDispatch_AppleCoreAI`,
+/// this creates a symlink named `libLiteRtDispatch_AppleCoreAI.dylib` in a
+/// clean directory under `Directory.systemTemp` pointing to the signed
+/// framework binary (preserving its code signature under macOS App Sandbox).
+String prepareMacosNpuDispatchDir(String libDir) {
+  final flat = File('$libDir${Platform.pathSeparator}$appleNpuDispatchLib');
+  if (flat.existsSync()) return libDir;
+  final frameworkBin = _findAppleNpuDispatchBinary(libDir);
+  if (frameworkBin == null) {
+    throw NpuDispatchUnavailableException(
+      'LiteRtDispatch_AppleCoreAI is not in $libDir; enable '
+      'hooks.user_defines.litertlm_dart.$appleCoreAiNpuUserDefine: true and '
+      'rebuild.',
+    );
+  }
+  final target = frameworkBin.resolveSymbolicLinksSync();
+  final stageDir = Directory(
+    '${Directory.systemTemp.path}${Platform.pathSeparator}'
+    'litert_npu_dispatch_apple',
+  );
+  stageDir.createSync(recursive: true);
+  final link = Link(
+    '${stageDir.path}${Platform.pathSeparator}$appleNpuDispatchLib',
+  );
+  if (link.existsSync()) {
+    if (link.targetSync() != target) {
+      link.updateSync(target);
+    }
+  } else {
+    link.createSync(target);
+  }
+  return stageDir.path;
+}

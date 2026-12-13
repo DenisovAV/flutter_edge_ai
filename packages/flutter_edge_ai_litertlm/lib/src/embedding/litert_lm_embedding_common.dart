@@ -87,6 +87,7 @@ String _embeddingNpuHosts(NpuStack vendor) => switch (vendor) {
   NpuStack.googleTensor => 'Google Tensor G5/G6 Android devices',
   NpuStack.mediatek => 'MediaTek Dimensity Android devices',
   NpuStack.intel => 'Intel NPUs with Windows x64',
+  NpuStack.apple => 'Apple Silicon macOS (ANE)',
 };
 
 /// Whether [spec] is one of the MediaPipe connector's own installs, which

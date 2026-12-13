@@ -121,6 +121,10 @@ String npuNotBundledReason(NpuStack vendor) => switch (vendor) {
   NpuStack.intel =>
     'this build carries none of the Intel NPU stack; use a '
         'litertlm_dart whose native release bundles it and rebuild',
+  NpuStack.apple =>
+    'this app was built without the Apple Core AI NPU dispatch. Enable '
+        'hooks.user_defines.litertlm_dart.$appleCoreAiNpuUserDefine: true in '
+        "the app's pubspec.yaml and rebuild",
 };
 
 /// What an app that did not opt in to Google Tensor sees when it asks for npu.

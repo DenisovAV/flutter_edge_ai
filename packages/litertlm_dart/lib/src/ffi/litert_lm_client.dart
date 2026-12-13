@@ -2806,7 +2806,11 @@ class LiteRtLmFfiClient {
     // mask update path off, except for a bundle whose NPU-compiled mask graphs
     // are known to be wrong (Intel's public Gemma 4 26B for Panther Lake).
     final useHwMasking = backend == 'npu' ? npuDispatch!.useHwMasking : null;
-    final npuFlags = backend == 'npu' ? npuExecutorFlags : null;
+    final npuFlags = backend == 'npu'
+        ? (Platform.isMacOS
+              ? (neonGreedySampling: true, hwCacheUpdate: true, hwPle: false)
+              : npuExecutorFlags)
+        : null;
     if (useHwMasking != null) {
       runtimeLog('[LiteRtLmFfi] NPU: use_hw_masking_for_npu=$useHwMasking');
     }

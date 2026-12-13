@@ -13,26 +13,33 @@ import 'package:litertlm_dart/litertlm_dart.dart' as lm;
 /// conversation as its `initialMessages`, by role, and the last turn (a user
 /// message or the tool results) is sent. Null when [staged] hold no model
 /// message (nothing is replayed: the turn is the one user message it always
-/// was) or end with one (there is no turn to answer).
+/// was), end with one (there is no turn to answer) or start with one or with
+/// tool results (the templates refuse a conversation that does not start with
+/// the user, and `InferenceChat` trims the oldest user message first, so a
+/// restored history can start with its reply); [liteRtLmFlatReplayNotice]
+/// says so where that sends a tool history flat. ONNX's replay follows the
+/// same rule.
 ///
 /// A model message is the model's turn: its text, and the calls of a tool
 /// call message where [sendsToolResults] (a model whose tool calling
 /// LiteRT-LM runs, on a conversation that declares the tools), with its
-/// [Message.narration] as the turn's text, so the model's own template
-/// renders both in its turn; elsewhere a tool call is the model's text as it
-/// wrote it, the narration then the call. A tool response is a `tool` message
-/// where [sendsToolResults], else user text in core's wrapper, as a live
-/// session sends it. Consecutive messages of one role are one message: core
-/// stages a model turn as several tool call messages, and a user turn as its
-/// tools prompt and question. A [MessageType.systemInfo] and a
-/// [MessageType.thinking] are not sent (the templates drop a reply's
-/// reasoning from the history).
+/// [Message.narration] as the turn's text where core's rule for the model's
+/// family keeps it ([MessageExtension.transformToReplayPrompt]: not for Gemma
+/// 4 and Llama 3), so the model's own template renders both in its turn;
+/// elsewhere a tool call is the model's text as it wrote it, the narration
+/// then the call. A tool response is a `tool` message where it follows the
+/// calls it answers, else user text in core's wrapper, as a live session
+/// sends it. Consecutive messages of one role are one message: core stages a
+/// model turn as several tool call messages, and a user turn as its tools
+/// prompt and question; a model turn's text comes before its calls. A
+/// [MessageType.systemInfo] and a [MessageType.thinking] are not sent (the
+/// templates drop a reply's reasoning from the history), nor is an empty
+/// model message.
 ///
 /// Measured on macOS CPU, greedy (2026-12-13): a history replayed as one
 /// user message makes FunctionGemma 270M call the tool it already called
 /// instead of answering; replayed by role it answers.
-({List<lm.Message> history, lm.Message send, bool carriesToolResponse})?
-liteRtLmReplay(
+({List<lm.Message> history, lm.Message send})? liteRtLmReplay(
   List<Message> staged, {
   required ModelType modelType,
   required ModelFileType fileType,
@@ -51,12 +58,18 @@ liteRtLmReplay(
     if (message.type case MessageType.systemInfo || MessageType.thinking) {
       continue;
     }
-    final prompt = liteRtLmPromptOf(
-      message,
-      modelType: modelType,
+    final prompt = message.transformToReplayPrompt(
+      type: modelType,
       fileType: fileType,
     );
-    if (sendsToolResults && message.type == MessageType.toolResponse) {
+    final previous = turns.lastOrNull;
+    final answersCalls =
+        previous != null &&
+        (previous.role == lm.Role.tool ||
+            (previous.role == lm.Role.model && previous.calls.isNotEmpty));
+    if (sendsToolResults &&
+        message.type == MessageType.toolResponse &&
+        answersCalls) {
       turnOf(lm.Role.tool).results.add(
         lm.Content.toolResponse(
           message.toolName!,
@@ -67,19 +80,24 @@ liteRtLmReplay(
       continue;
     }
     if (!message.isUser) {
-      final turn = turnOf(lm.Role.model);
       final calls = sendsToolResults && message.type == MessageType.toolCall
           ? toolCallsOf(message)
           : const <FunctionCallResponse>[];
       if (calls.isEmpty) {
         // The call as text, after the words the model wrote before it.
-        turn.addText(prompt, joint: '\n');
+        if (prompt.isNotEmpty) turnOf(lm.Role.model).addText(prompt);
       } else {
         // The words the model wrote beside its calls are the turn's text;
         // the model's template places them (Gemma 4 and LFM2 after the
         // calls, FunctionGemma and Qwen before).
-        if (message.narration case final narration? when narration.isNotEmpty) {
-          turn.addText(narration, joint: '\n');
+        final turn = turnOf(lm.Role.model);
+        if (_narrationBesideCalls(
+              message,
+              modelType: modelType,
+              fileType: fileType,
+            )
+            case final narration?) {
+          turn.addText(narration);
         }
         turn.calls.addAll([
           for (final call in calls)
@@ -103,34 +121,50 @@ liteRtLmReplay(
     }
   }
   if (!turns.any((t) => t.role == lm.Role.model)) return null;
+  if (turns.first.role != lm.Role.user) return null;
   if (turns.last.role == lm.Role.model) return null;
   final messages = [for (final turn in turns) turn.message(order)];
   return (
     history: messages.sublist(0, messages.length - 1),
     send: messages.last,
-    carriesToolResponse: turns.last.role == lm.Role.tool,
   );
 }
 
-/// What [message] stages as text: [MessageExtension.transformToChatPrompt],
-/// and for a tool call with a [Message.narration] the narration on the line
-/// before the call, the turn's text as the model wrote it (core 2.9.2 keeps
-/// the narration out of a call's [Message.text]).
-String liteRtLmPromptOf(
+/// What a session says, once, when the history of its first turn holds tool
+/// calls and still replays as one user message (the `print` of a release
+/// build, which [edgeAiLog] is not): [liteRtLmReplay] sends a history that
+/// ends with a model message or starts with a model turn that way, and that
+/// is the replay under which FunctionGemma calls the tool it already
+/// called. Null when [staged] hold no tool call.
+String? liteRtLmFlatReplayNotice(List<Message> staged) =>
+    staged.any((m) => m.type == MessageType.toolCall)
+    ? '[flutter_edge_ai_litertlm] WARNING: a history with tool calls does not '
+          'start with a user message and end with one (a context trim can '
+          'leave a reply first), so it is replayed as one user message; the '
+          'model may repeat a tool call it already made.'
+    : null;
+
+/// [message]'s [Message.narration] where core keeps it beside the calls of
+/// its model family, else null: the narration [MessageExtension
+/// .transformToReplayPrompt] adds to the call as text is the narration this
+/// returns, so the rule (left out for Gemma 4 and Llama 3, placed by family
+/// elsewhere) stays core's.
+String? _narrationBesideCalls(
   Message message, {
   required ModelType modelType,
   required ModelFileType fileType,
 }) {
-  final prompt = message.transformToChatPrompt(
+  final narration = message.narration;
+  if (narration == null || narration.isEmpty) return null;
+  final asText = message.transformToReplayPrompt(
     type: modelType,
     fileType: fileType,
   );
-  if (message.type == MessageType.toolCall) {
-    if (message.narration case final narration? when narration.isNotEmpty) {
-      return '$narration\n$prompt';
-    }
-  }
-  return prompt;
+  final alone = message.transformToChatPrompt(
+    type: modelType,
+    fileType: fileType,
+  );
+  return asText == alone ? null : narration;
 }
 
 /// One turn of a replayed history: consecutive staged messages of a role.
@@ -144,7 +178,7 @@ final class _Turn {
   final calls = <lm.ToolCall>[];
   final results = <lm.Content>[];
 
-  void addText(String more, {required String joint}) =>
+  void addText(String more, {String joint = '\n'}) =>
       text = text == null ? more : '$text$joint$more';
 
   lm.Message message(MultimodalOrder order) {
@@ -154,10 +188,14 @@ final class _Turn {
       case lm.Role.model:
         return lm.Message(
           role: lm.Role.model,
-          contents: [if (text case final t?) lm.Content.text(t)],
+          contents: [
+            if (text case final t? when t.isNotEmpty) lm.Content.text(t),
+          ],
           toolCalls: calls,
         );
-      case lm.Role.user || lm.Role.system:
+      case lm.Role.system:
+        throw StateError('A replayed history holds no system turn.');
+      case lm.Role.user:
         final before = <lm.Content>[];
         final after = <lm.Content>[];
         List<lm.Content> side(MediaPosition position) =>

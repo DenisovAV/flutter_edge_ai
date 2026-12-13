@@ -89,9 +89,12 @@ FfiInferenceModelSession ffiSessionForHandle({
   int? maxOutputTokens,
   List<lm.Tool> tools = const [],
   lm.ToolChoice? userTurnToolChoice,
+  Future<lm.Conversation> Function(List<lm.Message> initialMessages)?
+  reopenWith,
   required VoidCallback onClose,
 }) => FfiInferenceModelSession(
   declaresTools: tools.isNotEmpty,
+  reopenWith: reopenWith,
   conversation: conversationForTest(
     handle,
     config: lm.ConversationConfig(tools: tools),

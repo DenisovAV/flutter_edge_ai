@@ -899,7 +899,7 @@ base class FfiInferenceModel extends InferenceModel {
 base class FfiInferenceModelSession extends InferenceModelSession
     with RawSdkResponseSession {
   FfiInferenceModelSession({
-    required this.conversation,
+    required lm.Conversation conversation,
     this.reopenWith,
     required this.declaresTools,
     required this.modelType,
@@ -912,7 +912,7 @@ base class FfiInferenceModelSession extends InferenceModelSession
     this.maxOutputTokens,
     this.userTurnToolChoice,
     required this.onClose,
-  });
+  }) : _conversation = conversation;
 
   /// The tool choice each user turn is sent with (core's
   /// [ToolChoice.required] on a model whose tools LiteRT-LM renders); null
@@ -921,7 +921,8 @@ base class FfiInferenceModelSession extends InferenceModelSession
 
   /// The session's conversation: the one it was opened with, until a first
   /// turn that replays a history opens it again from that history.
-  lm.Conversation conversation;
+  lm.Conversation get conversation => _conversation;
+  lm.Conversation _conversation;
 
   /// Opens the session's conversation again, its configuration unchanged,
   /// starting from a history (`initialMessages`); null replays every history
@@ -985,6 +986,11 @@ base class FfiInferenceModelSession extends InferenceModelSession
   /// conversation again from a history, since a later one would drop what
   /// the conversation holds.
   bool _tookTurn = false;
+
+  /// Why the conversation could not be opened again from a replayed history,
+  /// as core's error: the session holds no live conversation then, and says
+  /// so to every turn after it.
+  ({Object error, StackTrace stack})? _reopenFailure;
   final List<Uint8List> _pendingImages = [];
   Uint8List? _pendingAudio;
   bool _rejectFurtherSends = false;
@@ -1057,9 +1063,8 @@ base class FfiInferenceModelSession extends InferenceModelSession
   Future<void> addQueryChunk(Message message) async {
     _assertNotClosed();
     validateMessage(message);
-    final prompt = liteRtLmPromptOf(
-      message,
-      modelType: modelType,
+    final prompt = message.transformToReplayPrompt(
+      type: modelType,
       fileType: fileType,
     );
     _queryBuffer.write(prompt);
@@ -1116,6 +1121,11 @@ base class FfiInferenceModelSession extends InferenceModelSession
             order: multimodalOrder,
           )
         : null;
+    if (replay == null && !_tookTurn && reopenWith != null) {
+      if (liteRtLmFlatReplayNotice(_stagedMessages) case final notice?) {
+        print(notice); // ignore: avoid_print
+      }
+    }
     _tookTurn = true;
     _stagedMessages.clear();
     final text = _queryBuffer.toString();
@@ -1142,7 +1152,7 @@ base class FfiInferenceModelSession extends InferenceModelSession
     if (replay != null) {
       return (
         message: replay.send,
-        carriesToolResponse: replay.carriesToolResponse,
+        carriesToolResponse: replay.send.role == lm.Role.tool,
         history: replay.history,
       );
     }
@@ -1156,16 +1166,30 @@ base class FfiInferenceModelSession extends InferenceModelSession
   /// The conversation opened again from [history], in place of the one the
   /// session holds, which is closed first: the singleton lane's engine may
   /// hold one native conversation of it at a time.
+  ///
+  /// A reopen that fails leaves the session with the conversation it closed
+  /// and the history it was to start from consumed, so the failure is the
+  /// session's: this turn and every later one fail with it ([_reopenFailure]),
+  /// instead of sending into a closed conversation.
   Future<void> _reopen(List<lm.Message> history) async {
     await conversation.close();
-    final reopened = await reopenWith!(history);
+    final lm.Conversation reopened;
+    try {
+      reopened = await reopenWith!(history);
+    } catch (error, stack) {
+      final failure = error is lm.LiteRtLmNativeException
+          ? _coreTurnError(error)
+          : error;
+      _reopenFailure = (error: failure, stack: stack);
+      Error.throwWithStackTrace(failure, stack);
+    }
     if (isClosing) {
       await reopened.close();
       throw LiteRtLmSessionClosedError(
         'The session was closed before this turn was sent.',
       );
     }
-    conversation = reopened;
+    _conversation = reopened;
   }
 
   /// The last turn asked for: a turn asked for while it still streams waits
@@ -1280,6 +1304,9 @@ base class FfiInferenceModelSession extends InferenceModelSession
         message;
         try {
           _assertNotClosed();
+          if (_reopenFailure case final failed?) {
+            Error.throwWithStackTrace(failed.error, failed.stack);
+          }
           message = _takeTurnMessage();
           if (previous != null && !previous.stop.asked) {
             previousLetGo = Future.any([
@@ -1368,11 +1395,7 @@ base class FfiInferenceModelSession extends InferenceModelSession
     required _TurnStop stop,
   }) async* {
     if (history != null) {
-      try {
-        await _reopen(history);
-      } on lm.LiteRtLmNativeException catch (e, st) {
-        Error.throwWithStackTrace(_coreTurnError(e), st);
-      }
+      await _reopen(history);
       // Stopped while the conversation opened: nothing reached the model.
       if (stop.asked) return;
     }

@@ -622,7 +622,7 @@ base class LiteRtLmWebInferenceModel extends InferenceModel {
 base class LiteRtLmWebSession extends InferenceModelSession
     with RawSdkResponseSession {
   LiteRtLmWebSession({
-    required this.conversation,
+    required lm.Conversation conversation,
     this.reopenWith,
     required this.declaresTools,
     required this.modelType,
@@ -633,7 +633,7 @@ base class LiteRtLmWebSession extends InferenceModelSession
     this.supportImage = false,
     this.supportAudio = false,
     this.multimodalOrder = const MultimodalOrder(),
-  });
+  }) : _conversation = conversation;
 
   /// This session sends images, audio: it was opened with them and its
   /// engine loaded that encoder.
@@ -648,7 +648,8 @@ base class LiteRtLmWebSession extends InferenceModelSession
 
   /// The session's conversation: the one it was opened with, until a first
   /// turn that replays a history opens it again from that history.
-  lm.Conversation conversation;
+  lm.Conversation get conversation => _conversation;
+  lm.Conversation _conversation;
 
   /// Opens the session's conversation again, its configuration unchanged,
   /// starting from a history (`initialMessages`); null replays every history
@@ -663,6 +664,11 @@ base class LiteRtLmWebSession extends InferenceModelSession
   /// Whether a turn has been taken: only the first one may open the
   /// conversation again from a history.
   bool _tookTurn = false;
+
+  /// Why the conversation could not be opened again from a replayed history:
+  /// the session holds no live conversation then (the one it had is closed),
+  /// and says why to every turn after it, as natively.
+  ({Object error, StackTrace stack})? _reopenFailure;
 
   /// Whether the session was opened with tools. Without, a tool response is
   /// sent as user text, as for a model whose tool calling runs in Dart:
@@ -750,9 +756,8 @@ base class LiteRtLmWebSession extends InferenceModelSession
   Future<void> addQueryChunk(Message message) async {
     _assertNotClosed();
     validateMessage(message);
-    final prompt = liteRtLmPromptOf(
-      message,
-      modelType: modelType,
+    final prompt = message.transformToReplayPrompt(
+      type: modelType,
       fileType: fileType,
     );
     _queryBuffer.write(prompt);
@@ -803,6 +808,11 @@ base class LiteRtLmWebSession extends InferenceModelSession
             order: multimodalOrder,
           )
         : null;
+    if (replay == null && !_tookTurn && reopenWith != null) {
+      if (liteRtLmFlatReplayNotice(_stagedMessages) case final notice?) {
+        print(notice); // ignore: avoid_print
+      }
+    }
     _tookTurn = true;
     _stagedMessages.clear();
     final onlyTools =
@@ -840,6 +850,9 @@ base class LiteRtLmWebSession extends InferenceModelSession
   @override
   Stream<String> getResponseAsync() {
     _assertNotClosed();
+    if (_reopenFailure case final failed?) {
+      return Stream<String>.error(failed.error, failed.stack);
+    }
     final (:message, :history) = _takeTurnMessage(_queryBuffer.toString());
     _queryBuffer.clear();
     _isCancelled = false;
@@ -897,14 +910,20 @@ base class LiteRtLmWebSession extends InferenceModelSession
           // replaced by one opened from the history, under the lock, since
           // the page runs one runtime call at a time.
           await conversation.close();
-          final reopened = await reopenWith!(history);
+          final lm.Conversation reopened;
+          try {
+            reopened = await reopenWith!(history);
+          } catch (error, stack) {
+            _reopenFailure = (error: error, stack: stack);
+            rethrow;
+          }
           if (isClosing) {
             await reopened.close();
             throw LiteRtLmSessionClosedError(
               'The session was closed before this turn was sent.',
             );
           }
-          conversation = reopened;
+          _conversation = reopened;
           if (_isCancelled || controller.isClosed) {
             letGo();
             return;

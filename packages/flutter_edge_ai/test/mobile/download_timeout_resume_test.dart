@@ -29,12 +29,16 @@ const _selfHostedUrl = 'https://models.example.com/model.litertlm';
 
 const _nativeChannel = MethodChannel('com.bbflight.background_downloader');
 
-/// background_downloader's Android side, as far as a model download uses it.
+/// background_downloader 9.8.0's Android side, as far as a model download
+/// uses it.
 final class _FakeNative {
-  _FakeNative() {
+  _FakeNative(this.tempDir) {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(_nativeChannel, _handle);
   }
+
+  /// Where the partial files go.
+  final Directory tempDir;
 
   /// Tasks enqueued fresh, in order (a resume is not one).
   final enqueued = <DownloadTask>[];
@@ -45,11 +49,22 @@ final class _FakeNative {
   /// The cancels core asked for.
   final cancelled = <String>[];
 
-  /// Task ids whose partial data is kept for a resume.
+  /// Task ids whose STORED resume data the native side keeps. A task
+  /// enqueued again carries its resume data in the WorkManager job instead,
+  /// and `doEnqueue` clears the stored copy.
   final resumeData = <String>{};
 
   /// Tasks the native side holds: enqueued, running or paused.
   final held = <String, DownloadTask>{};
+
+  /// Held tasks a worker is running now.
+  final running = <String>{};
+
+  /// The partial file of each task.
+  final partials = <String, File>{};
+
+  /// background_downloader refuses every `resume`.
+  var refuseResume = false;
 
   void dispose() => TestDefaultBinaryMessengerBinding
       .instance
@@ -63,17 +78,36 @@ final class _FakeNative {
         final task = Task.createFromJsonString(json) as DownloadTask;
         enqueued.add(task);
         held[task.taskId] = task;
+        partials[task.taskId] = File(
+          '${tempDir.path}/partial-${enqueued.length}',
+        )..writeAsStringSync('partial');
         return true;
       case 'taskCanResume':
-        final task = Task.createFromJsonString(call.arguments as String);
-        return resumeData.contains(task.taskId);
+        final id = Task.createFromJsonString(call.arguments as String).taskId;
+        if (resumeData.contains(id)) return true;
+        // BDPlugin.awaitTaskCanResume: a task the native side holds but no
+        // worker runs is answered only once it runs.
+        if (held.containsKey(id) && !running.contains(id)) {
+          return Completer<bool>().future;
+        }
+        return false;
       case 'resume':
         final json = (call.arguments as List<Object?>).first! as String;
         final task = Task.createFromJsonString(json) as DownloadTask;
-        if (!resumeData.contains(task.taskId)) return false;
+        if (refuseResume || !resumeData.remove(task.taskId)) return false;
         resumed.add(task.taskId);
         held[task.taskId] = task;
+        _status(task, TaskStatus.enqueued);
         return true;
+      case 'getResumeData':
+        final id = call.arguments as String;
+        final task = held[id] ?? enqueued.lastWhere((t) => t.taskId == id);
+        return resumeData.contains(id)
+            ? jsonEncode(ResumeData(task, partials[id]!.path, 7).toJson())
+            : null;
+      case 'removeResumeData':
+        resumeData.remove(call.arguments as String?);
+        return null;
       case 'taskForId':
         final task = held[call.arguments as String];
         return task == null ? null : jsonEncode(task.toJson());
@@ -82,7 +116,7 @@ final class _FakeNative {
         cancelled.addAll(ids);
         for (final id in ids) {
           held.remove(id);
-          resumeData.remove(id);
+          running.remove(id);
         }
         return true;
     }
@@ -98,14 +132,19 @@ final class _FakeNative {
       .downloaderForTesting
       .processProgressUpdate(TaskProgressUpdate(task, progress));
 
-  void running(DownloadTask task, double progress) {
+  void run(DownloadTask task, double progress) {
+    running.add(task.taskId);
     _status(task, TaskStatus.running);
     _progress(task, progress);
   }
 
-  /// The 9-minute limit, as `DownloadTaskRunner.timeoutResult` handles it.
-  /// [reschedule]: WorkManager runs the enqueued job again right away.
-  void timeOut(DownloadTask task, {bool reschedule = true}) {
+  /// The 9-minute limit, as `DownloadTaskRunner.timeoutResult` handles it: a
+  /// task that may pause is paused and enqueued again with its resume data
+  /// in the job (WorkManager may defer that job), one that may not fails.
+  /// [reenqueued]: false when that enqueue failed, and the native side kept
+  /// the task paused with stored resume data instead.
+  void timeOut(DownloadTask task, {bool reenqueued = true}) {
+    running.remove(task.taskId);
     if (!task.allowPause) {
       held.remove(task.taskId);
       _status(
@@ -115,20 +154,21 @@ final class _FakeNative {
       );
       return;
     }
-    resumeData.add(task.taskId);
     _progress(task, progressPaused);
     _status(task, TaskStatus.paused);
-    if (reschedule) _status(task, TaskStatus.enqueued);
+    if (reenqueued) {
+      _status(task, TaskStatus.enqueued);
+    } else {
+      resumeData.add(task.taskId);
+    }
   }
 
   /// A connection lost mid-transfer: the partial is kept only when the task
-  /// may pause (`prepResumeAfterFailure`).
+  /// may pause (`prepResumeAfterFailure`). The failed task is not held.
   void connectionLost(DownloadTask task) {
-    if (task.allowPause) {
-      resumeData.add(task.taskId);
-    } else {
-      held.remove(task.taskId);
-    }
+    running.remove(task.taskId);
+    held.remove(task.taskId);
+    if (task.allowPause) resumeData.add(task.taskId);
     _status(
       task,
       TaskStatus.failed,
@@ -136,7 +176,15 @@ final class _FakeNative {
     );
   }
 
+  /// The attached task fails on the native side for good.
+  void fail(DownloadTask task, String description) {
+    running.remove(task.taskId);
+    held.remove(task.taskId);
+    _status(task, TaskStatus.failed, TaskResumeException(description));
+  }
+
   void complete(DownloadTask task) {
+    running.remove(task.taskId);
     held.remove(task.taskId);
     resumeData.remove(task.taskId);
     _status(task, TaskStatus.complete);
@@ -197,7 +245,7 @@ void main() {
     SmartDownloader.clearConfiguration();
     await FileDownloader().resetUpdates();
     SmartDownloader.debugResetBackgroundCompletions(resume: () async {});
-    native = _FakeNative();
+    native = _FakeNative(Directory('${root.path}/tmp'));
   });
 
   tearDown(() async {
@@ -237,10 +285,10 @@ void main() {
     addTearDown(download.cancel);
     await untilEnqueued();
     final task = native.enqueued.single;
-    native.running(task, 0.62);
+    native.run(task, 0.62);
     native.timeOut(task);
     await settle();
-    native.running(task, 0.63);
+    native.run(task, 0.63);
     native.complete(task);
     await pumpEventQueue();
 
@@ -257,11 +305,11 @@ void main() {
     addTearDown(download.cancel);
     await untilEnqueued();
     final task = native.enqueued.single;
-    native.running(task, 0.40);
+    native.run(task, 0.40);
     native.connectionLost(task);
     await settle();
     expect(native.resumed, [task.taskId]);
-    native.running(task, 0.41);
+    native.run(task, 0.41);
     native.complete(task);
     await pumpEventQueue();
 
@@ -282,15 +330,15 @@ void main() {
     addTearDown(first.cancel);
     await untilEnqueued();
     final task = native.enqueued.single;
-    native.running(task, 0.70);
+    native.run(task, 0.70);
     // Doze: the job enqueued again does not run within the watchdog.
     native.timeOut(task);
     await Future<void>.delayed(const Duration(milliseconds: 400));
     await pumpEventQueue();
 
     expect(first.error, isA<DownloadException>());
+    expect('${first.error}', contains('may continue it'));
     expect(native.cancelled, isEmpty);
-    expect(native.resumeData, contains(task.taskId));
     expect(native.held, contains(task.taskId));
 
     // The install is tried again: it attaches to the same task.
@@ -299,7 +347,7 @@ void main() {
     for (var i = 0; i < 20; i++) {
       await pumpEventQueue();
     }
-    native.running(task, 0.71);
+    native.run(task, 0.71);
     native.complete(task);
     await pumpEventQueue();
 
@@ -307,6 +355,156 @@ void main() {
     expect(second.done, isTrue);
     expect(second.progress, [71, 100]);
     expect(native.enqueued, hasLength(1));
+  });
+
+  group('with the watchdog at 200 ms', () {
+    setUp(() {
+      final previous = resumeWatchdogTimeout;
+      resumeWatchdogTimeout = const Duration(milliseconds: 200);
+      addTearDown(() => resumeWatchdogTimeout = previous);
+    });
+
+    Future<void> pastWatchdog() async {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      await pumpEventQueue();
+    }
+
+    test('an install that attaches to a task Android still defers fails '
+        'within the watchdog and keeps the task', () async {
+      final target = '$support/hf_attach_deferred.litertlm';
+      final first = _Download(target, url: _selfHostedUrl);
+      addTearDown(first.cancel);
+      await untilEnqueued();
+      final task = native.enqueued.single;
+      native.run(task, 0.70);
+      native.timeOut(task);
+      await pastWatchdog();
+      expect(first.error, isA<DownloadException>());
+
+      // Still deferred: no event comes, and background_downloader answers
+      // taskCanResume only once the job runs.
+      final second = _Download(target, url: _selfHostedUrl);
+      addTearDown(second.cancel);
+      await pastWatchdog();
+      await pastWatchdog();
+
+      expect(second.error, isA<DownloadException>());
+      expect('${second.error}', contains('may continue it'));
+      expect(native.cancelled, isEmpty);
+      expect(native.held, contains(task.taskId));
+      expect(native.enqueued, hasLength(1));
+    });
+
+    test('a download resumed after a lost connection that waits past the '
+        'watchdog keeps its partial data', () async {
+      final download = _Download('$support/hf_offline.litertlm');
+      addTearDown(download.cancel);
+      await untilEnqueued();
+      final task = native.enqueued.single;
+      native.run(task, 0.40);
+      native.connectionLost(task);
+      await settle();
+      expect(native.resumed, [task.taskId]);
+      // Offline: the resumed job waits for a network.
+      await pastWatchdog();
+
+      expect(download.error, isA<DownloadException>());
+      expect('${download.error}', contains('may continue it'));
+      expect(native.cancelled, isEmpty);
+      expect(native.held, contains(task.taskId));
+      expect(native.partials[task.taskId]!.existsSync(), isTrue);
+    });
+
+    test('a task the native side no longer holds is purged, and the error '
+        'says the download starts over', () async {
+      final download = _Download('$support/hf_dropped.litertlm');
+      addTearDown(download.cancel);
+      await untilEnqueued();
+      final task = native.enqueued.single;
+      native.run(task, 0.50);
+      native.timeOut(task);
+      native.held.remove(task.taskId);
+      await pastWatchdog();
+
+      expect(download.error, isA<DownloadException>());
+      expect('${download.error}', contains('starts it over'));
+      expect(native.cancelled, [task.taskId]);
+    });
+  });
+
+  test('an attached task background_downloader will not resume is started '
+      'again', () async {
+    final previous = resumeWatchdogTimeout;
+    resumeWatchdogTimeout = const Duration(milliseconds: 200);
+    addTearDown(() => resumeWatchdogTimeout = previous);
+    final target = '$support/hf_refused.litertlm';
+    final first = _Download(target, url: _selfHostedUrl);
+    addTearDown(first.cancel);
+    await untilEnqueued();
+    final task = native.enqueued.single;
+    native.run(task, 0.30);
+    // The re-enqueue failed: paused, with stored resume data.
+    native.timeOut(task, reenqueued: false);
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(first.error, isA<DownloadException>());
+
+    native.refuseResume = true;
+    final second = _Download(target, url: _selfHostedUrl);
+    addTearDown(second.cancel);
+    await untilEnqueued(count: 2);
+    native.complete(native.enqueued.last);
+    await pumpEventQueue();
+
+    expect(second.error, isNull);
+    expect(second.done, isTrue);
+  });
+
+  test('an attached task that fails for good is started again, not '
+      'reported as failed', () async {
+    final previous = resumeWatchdogTimeout;
+    resumeWatchdogTimeout = const Duration(milliseconds: 200);
+    addTearDown(() => resumeWatchdogTimeout = previous);
+    final target = '$support/hf_etag.litertlm';
+    final first = _Download(target, url: _selfHostedUrl);
+    addTearDown(first.cancel);
+    await untilEnqueued();
+    final task = native.enqueued.single;
+    native.run(task, 0.30);
+    native.timeOut(task);
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+
+    final second = _Download(target, url: _selfHostedUrl);
+    addTearDown(second.cancel);
+    for (var i = 0; i < 20; i++) {
+      await pumpEventQueue();
+    }
+    native.fail(task, 'Cannot resume: ETag is not identical, or is weak');
+    await settle();
+    await untilEnqueued(count: 2);
+    native.complete(native.enqueued.last);
+    await pumpEventQueue();
+
+    expect(second.error, isNull);
+    expect(second.done, isTrue);
+  });
+
+  test('a resume background_downloader refuses after a failure starts the '
+      'download again and deletes the old partial file', () async {
+    final download = _Download('$support/hf_abandon.litertlm');
+    addTearDown(download.cancel);
+    await untilEnqueued();
+    final task = native.enqueued.single;
+    final partial = native.partials[task.taskId]!;
+    native.refuseResume = true;
+    native.run(task, 0.40);
+    native.connectionLost(task);
+    await settle();
+
+    expect(native.enqueued, hasLength(2));
+    expect(partial.existsSync(), isFalse);
+    native.complete(native.enqueued.last);
+    await pumpEventQueue();
+    expect(download.done, isTrue);
   });
 }
 

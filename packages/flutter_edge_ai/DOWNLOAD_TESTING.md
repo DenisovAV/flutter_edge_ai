@@ -37,8 +37,10 @@ partial data; this needs `background_downloader` 9.6.8 or later (9.5.x lost a so
 there and failed the task). Up to 2.9.0 Hugging Face URLs had `allowPause: false` because
 their CDN was assumed to send weak ETags; measured 2026-12-12, the Xet CDN a Hugging Face
 `resolve` URL redirects to answers with a strong ETag and `Accept-Ranges: bytes`, and a paused
-download resumed with HTTP 206. `background_downloader` still refuses to resume when the ETag
-is weak or has changed; the task then fails and core starts it again from byte 0.
+download resumed with HTTP 206. `background_downloader` resumes only on a 206 and, when the
+server sent an ETag, refuses one that is weak or has changed; the task then fails and core
+starts it again from byte 0. A server that sends no ETag is resumed unchecked, and core checks
+only the installed file's size, not its content.
 
 ### Potential fix: `ParallelDownloadTask`
 

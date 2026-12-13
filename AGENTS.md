@@ -159,9 +159,9 @@ Core has NO pigeon (dropped at the 1.0 cut; its value types are hand-written in 
 
 - **Flutter**: `>=3.44.0` (raised at the 1.0 cut: `large_file_handler` 0.5.0 + dart2wasm need it).
   **Exception: core `flutter_edge_ai` declares `>=3.47.0` (Dart `>=3.13.0`) from 2.9.1** —
-  `background_downloader` 9.6.8+ (core needs `^9.8.0`: before it a pausable download lost a
-  socket race at Android's 9-minute limit and restarted from byte 0) requires Dart 3.13 and
-  Flutter 3.47. Apps on 3.44–3.46 resolve core 2.9.0; the satellites keep `>=3.44.0`
+  core needs `background_downloader ^9.8.0` (before 9.6.8 a pausable download lost a socket
+  race at Android's 9-minute limit and restarted from byte 0), and every 9.6.x and later
+  release requires Dart 3.13 and Flutter 3.47. Apps on 3.44–3.46 resolve core 2.9.0; the satellites keep `>=3.44.0`
   and resolve there with 2.9.0 (their `^2.9.0` allows it), so their floors do not move.
   **Exception: `flutter_edge_ai_sqlite` declares `>=3.47.0`** — sqlite3 3.6.0, the first
   release whose web `flush()` awaits an in-flight write batch, requires `hooks ^2.2.0` →
@@ -180,7 +180,7 @@ Core has NO pigeon (dropped at the 1.0 cut; its value types are hand-written in 
   Android app in the repo (examples, codelabs) is on its template's Gradle 9.5.0,
   AGP 9.3.1 (the hybrid codelab 9.4.0, Gradle 9.7.1) and KGP 2.4.20. The llama
   connector keeps its own pinned CI SDK (3.47.1, `.github/actions/setup-flutter-llama`)
-- **Dart SDK**: `>=3.12.0 <4.0.0`
+- **Dart SDK**: `>=3.12.0 <4.0.0` (3.13 for core 2.9.1+ and `flutter_edge_ai_agent` 0.5.0+)
 - **iOS**: Minimum 15.0; **16.0 only with `flutter_edge_ai_mediapipe`** (MediaPipe GenAI). Core, litertlm, built-in AI and embeddings build from 15 (#441). `flutter_edge_ai_onnx` needs 15.1 (Microsoft's iOS ONNX Runtime objects target it). `flutter_edge_ai_llama` requires iOS 16.4 / macOS 14
 - **macOS**: 14.0 with `flutter_edge_ai_litertlm` (and so speech), declared since #689; 12.0 with `flutter_edge_ai_builtin_ai` (`flutter_local_ai`)
 - **MediaPipe Web**: v0.10.30, Android/iOS: v0.10.35

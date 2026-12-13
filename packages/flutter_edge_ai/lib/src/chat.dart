@@ -816,6 +816,79 @@ class InferenceChat {
         : '$call$functionGemmaEndCall';
   }
 
+  /// What the model wrote before a call, as [Message.narration] keeps it:
+  /// its thinking taken out and trimmed, null when nothing is left.
+  String? _narrationOf(String text) {
+    final narration = ModelThinkingFilter.removeThinkingFromText(
+      text,
+      modelType: modelType,
+    ).trim();
+    return narration.isEmpty ? null : narration;
+  }
+
+  /// A call the stream committed: [streamed] is the text shown since the
+  /// last call, [callBuffer] the call as buffered. FunctionGemma's call may
+  /// have started in the streamed text, so it is split as the blocking path
+  /// splits a reply.
+  Message _streamedCall(
+    String streamed,
+    String callBuffer,
+    List<FunctionCallResponse> calls,
+  ) {
+    final split = _functionGemmaText
+        ? _splitNarration('$streamed$callBuffer')
+        : (narration: _narrationOf(streamed), callText: callBuffer.trimLeft());
+    return Message.toolCall(
+      text: split.callText,
+      calls: calls,
+      narration: split.narration,
+    );
+  }
+
+  /// A text-format reply that holds calls, split as the streamed path splits
+  /// it: what the model wrote before its first call ([Message.narration]) and
+  /// the call text from there on ([Message.text]). The first call is where the
+  /// stream would have started one: the first position [_callFormat] reads as
+  /// a call start whose shortest complete call parses; a start whose call does
+  /// not parse is text, as the stream shows it. No call start found keeps the
+  /// whole reply as the call text.
+  ({String? narration, String callText}) _splitNarration(String text) {
+    if (_functionGemmaText) {
+      final start = text.indexOf(functionGemmaStartCall);
+      if (start < 0) return (narration: null, callText: text);
+      return (
+        narration: _narrationOf(text.substring(0, start)),
+        callText: _functionGemmaCallText(text.substring(start)),
+      );
+    }
+    var i = 0;
+    while (i < text.length) {
+      if (text[i].trim().isEmpty ||
+          !_callFormat.isFunctionCallStart(text.substring(i))) {
+        i++;
+        continue;
+      }
+      int? end;
+      for (var j = i + 1; j <= text.length; j++) {
+        if (_callFormat.isFunctionCallComplete(text.substring(i, j))) {
+          end = j;
+          break;
+        }
+      }
+      final call = text.substring(i, end ?? text.length);
+      final complete =
+          end != null || _callFormat.isFunctionCallCompleteAtEnd(call);
+      if (complete && _parseCalls(call).isNotEmpty) {
+        return (
+          narration: _narrationOf(text.substring(0, i)),
+          callText: text.substring(i),
+        );
+      }
+      i = end ?? text.length;
+    }
+    return (narration: null, callText: text);
+  }
+
   /// Records the model's text reply in the history; an empty one is not a
   /// turn worth recording (#325).
   Message? _commitText(String text) {
@@ -875,12 +948,13 @@ class InferenceChat {
           // Strip Gemma 4 escape tokens (`<|"|>`) before persisting to history.
           // Keeping raw lets the SDK echo those tokens back into the next
           // prompt and the model reproduces them in later tool_calls (#248).
-          // Only the call objects: text written before the call is not part
-          // of the call (see toolCallsRawForHistory).
+          // Only the call objects: text written before the call is its
+          // narration, as on the streamed path (see toolCallsRawForHistory).
           final cleanRaw = toolCallsRawForHistory(raw);
           final toolCallMessage = Message.toolCall(
             text: cleanRaw,
             calls: allCalls,
+            narration: _narrationOf(toolCallNarrationOf(raw)),
           );
           // Counted before it is committed: a failed count leaves no call
           // in the history waiting for an answer.
@@ -915,11 +989,13 @@ class InferenceChat {
         edgeAiLog(
           'InferenceChat: Detected ${allCalls.length} function call(s) in sync response',
         );
+        // The text before the call is its narration, as on the streamed
+        // path, which sees it streamed before the call starts.
+        final split = _splitNarration(cleanedResponse);
         final toolCallMessage = Message.toolCall(
-          text: _functionGemmaText
-              ? _functionGemmaCallText(cleanedResponse)
-              : cleanedResponse,
+          text: split.callText,
           calls: allCalls,
+          narration: split.narration,
         );
         final callTokens = await _tokensOf(toolCallMessage);
         _fullHistory.add(toolCallMessage);
@@ -1185,6 +1261,10 @@ class InferenceChat {
     // Smart function handling mode - continuous scanning for JSON patterns
     String funcBuffer = '';
 
+    // Where in [buffer] the text of the next call's narration starts: after
+    // the text streamed before the last call committed.
+    var narrationFrom = 0;
+
     edgeAiLog('InferenceChat: Starting to iterate over native tokens...');
 
     // Track if we emitted a function call (to record correct history and skip session clearing)
@@ -1211,7 +1291,8 @@ class InferenceChat {
     // end-of-stream like any other. Such a chunk is kept, and surfaced as text
     // if no call can be read from it. Without this guard (calls not handled)
     // such a chunk stays in the text as JSON. The prose written before a call
-    // is not recorded in history (see toolCallsRawForHistory).
+    // is recorded as the call's Message.narration, not in its text (see
+    // toolCallsRawForHistory and toolCallNarrationOf).
     final bool sdkPassthrough =
         _sdkPassthrough &&
         tools.isNotEmpty &&
@@ -1341,15 +1422,14 @@ class InferenceChat {
                 );
                 emittedFunctionCall = true;
                 // Add function call to history IMMEDIATELY (before yielding)
-                // so tool response from caller comes AFTER in history order
-                final toolCallMessage = Message.toolCall(
-                  // FunctionGemma's prefix may have streamed before the
-                  // buffer started.
-                  text: _functionGemmaText
-                      ? _functionGemmaCallText('$buffer$funcBuffer')
-                      : funcBuffer,
-                  calls: allCalls,
+                // so tool response from caller comes AFTER in history order.
+                // The text streamed since the last call is its narration.
+                final toolCallMessage = _streamedCall(
+                  buffer.toString().substring(narrationFrom),
+                  funcBuffer,
+                  allCalls,
                 );
+                narrationFrom = buffer.length;
                 // Counted at its commit, before the yield, as the blocking path
                 // counts it: a consumer may stop at the call (`.first`, a
                 // `break`), and the stream then ends here.
@@ -1483,11 +1563,12 @@ class InferenceChat {
           // corrupts the replayed history when the Gemma 4 session rotates.
           // Strip the Gemma 4 escape tokens first, same as the sync path (#248),
           // and keep only the call objects: prose streamed before the call is
-          // not part of it (see toolCallsRawForHistory).
+          // its narration (see toolCallsRawForHistory).
           final cleanRaw = toolCallsRawForHistory(raw);
           final toolCallMessage = Message.toolCall(
             text: cleanRaw,
             calls: allCalls,
+            narration: _narrationOf(toolCallNarrationOf(raw)),
           );
           // Counted at its commit, before the yield, as the blocking path
           // counts it: a consumer may stop at the call (`.first`, a
@@ -1567,11 +1648,10 @@ class InferenceChat {
             'InferenceChat: ${allCalls.length} function call(s) found at end of stream',
           );
           // Add function call to history IMMEDIATELY (before yielding)
-          final toolCallMessage = Message.toolCall(
-            text: _functionGemmaText
-                ? _functionGemmaCallText(contentToCheck)
-                : contentToCheck,
-            calls: allCalls,
+          final toolCallMessage = _streamedCall(
+            response.substring(narrationFrom),
+            funcBuffer,
+            allCalls,
           );
           // Counted at its commit, before the yield, as the blocking path
           // counts it: a consumer may stop at the call (`.first`, a
@@ -1925,11 +2005,25 @@ class InferenceChat {
       ? message.images.length
       : (message.imageBytes != null ? 1 : 0);
 
-  /// What [message] adds to [currentTokens]: its text as the session counts
-  /// it, plus [_tokensPerImage] per image. Audio is not counted.
+  /// What [message] adds to [currentTokens]: its text (and a call's
+  /// narration) as the session counts it, plus [_tokensPerImage] per image.
+  /// Audio is not counted.
   Future<int> _tokensOf(Message message) async =>
       await session.sizeInTokens(message.text) +
+      await _narrationTokens(message) +
       _imageCount(message) * _tokensPerImage;
+
+  /// A call's narration, which the model generated and most engines replay
+  /// with the call (counted on all, Gemma 4 and Llama included).
+  Future<int> _narrationTokens(Message message) async {
+    final narration = message.narration;
+    if (message.type != MessageType.toolCall ||
+        narration == null ||
+        narration.isEmpty) {
+      return 0;
+    }
+    return session.sizeInTokens(narration);
+  }
 
   /// How many of the oldest [_modelHistory] messages a trim may drop: none
   /// of those queued for the coming turn, and none of the tool calls still

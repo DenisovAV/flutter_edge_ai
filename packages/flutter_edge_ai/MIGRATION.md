@@ -1,5 +1,35 @@
 # Migration guide
 
+## flutter_edge_ai 2.10.0
+
+### `Message.narration`: a call turn's text before the call
+
+A model may write a sentence and then call a tool in the same turn ("Let me
+check the weather." and then `get_weather`). `Message.toolCall(narration:)`
+and `Message.narration` keep that sentence beside the calls; `text` keeps its
+meaning, the call as text engines replay it.
+
+`InferenceChat` records it the same way on every path. Up to 2.9.0 a blocking
+`generateChatResponse` on a text tool format kept it inside `text`, while a
+streamed turn and the LiteRT-LM path dropped it. Now the sentence is the
+`narration` and `text` holds the call alone, streamed or not. Code that read a
+call's `text` expecting the sentence in front reads `narration` instead.
+
+Core's own prompt formatting (`.bin`/`.tflite`, MediaPipe `.task`, built-in
+AI) puts the narration before the call in the same model turn, as the
+family's template does: `narration` + `\n` + call (FunctionGemma without the
+newline). Gemma 4 and Llama leave it out: their templates have no place for
+text before a call. On `.litertlm`, ONNX and GGUF the engine decides.
+
+`MessageTranscriptCodec` writes format version 2, with a `narration` key on
+every message, when some message has a narration, and version 1 otherwise; it
+reads both. A 2.9.0 build refuses a version 2 file with its version error, so
+a transcript that holds a narration needs 2.10.0 to read it back.
+`MessageTranscriptCodec.formatVersion` is 2.
+
+A class that `implements Message`, or overrides `copyWith`, adds the field and
+the parameter.
+
 ## flutter_edge_ai 2.9.1
 
 Android model downloads now continue from their partial data when Android

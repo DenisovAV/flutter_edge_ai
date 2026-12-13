@@ -316,9 +316,9 @@ class SdkResponseParser {
 ///
 /// A Gemma 4 turn can be a sentence and then a call; its raw response is then
 /// one JSON object per streamed chunk, and recorded whole it put every text
-/// chunk into the call's history entry. The sentence is not kept: a call turn
-/// is recorded as its calls only, as the LiteRT-LM virtual session replays one
-/// and as `toolCallsOf` reads one. An empty `tool_calls` list is no call. A raw
+/// chunk into the call's history entry. The text is the calls only, as the
+/// LiteRT-LM virtual session replays one and as `toolCallsOf` reads one; the
+/// sentence is the message's narration ([toolCallNarrationOf]). An empty `tool_calls` list is no call. A raw
 /// response with no `tool_calls` object (calls inside `content`, or raw call
 /// tokens on the web) is kept as [SdkResponseParser.cleanRawForHistory] returns
 /// it, which leaves a response of several chunks unchanged.
@@ -347,6 +347,44 @@ String toolCallsRawForHistory(String raw) {
   return calls.isEmpty
       ? SdkResponseParser.cleanRawForHistory(raw)
       : calls.toString();
+}
+
+/// The text a raw response carries up to its last `tool_calls` object: the
+/// text parts of each chunk's `content` (a string or a list of parts), in
+/// order, reasoning on a channel left out. What the model wrote in the turn
+/// before its calls, for `Message.narration`; empty when the response has no
+/// call object or no text before it. Untrimmed: the chat cleans it.
+///
+/// Internal to core: `engine.dart` exports only [SdkResponseParser].
+String toolCallNarrationOf(String raw) {
+  final chunks = <({String text, bool calls})>[];
+  for (final fragment in SdkResponseParser._splitConcatenatedJson(raw)) {
+    final Object? parsed;
+    try {
+      parsed = jsonDecode(fragment);
+    } on FormatException {
+      continue;
+    }
+    if (parsed is! Map) continue;
+    final text = StringBuffer();
+    switch (parsed['content']) {
+      case final String content:
+        text.write(content);
+      case final List<Object?> parts:
+        for (final part in parts) {
+          if (part case {'type': 'text', 'text': final String t}) {
+            text.write(t);
+          }
+        }
+    }
+    final calls = parsed['tool_calls'];
+    chunks.add((
+      text: text.toString(),
+      calls: calls is List && calls.isNotEmpty,
+    ));
+  }
+  final last = chunks.lastIndexWhere((c) => c.calls);
+  return [for (final c in chunks.take(last + 1)) c.text].join();
 }
 
 /// The JSON documents of [input], one object or several back to back

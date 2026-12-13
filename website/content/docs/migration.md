@@ -1,10 +1,40 @@
 ---
 title: Migration
-description: Upgrade to Flutter Edge AI 2.9.1 (Flutter 3.47, Android downloads resume past the 9-minute limit, NoActiveModelError for every role), 2.9 (engines on ^2.9.0, flutter_edge_ai_agent 0.5.0 widgets on material_ui, genkit_flutter_edge_ai 0.13.0 one action per role, core owns close, custom/decision/image-generation models, installations by id, a folder per native model, the chat's context window), flutter_edge_ai_litertlm 1.23.0 (re-copy litert_embeddings.js), Flutter Edge AI 2.8 (streaming speech members), flutter_edge_ai_litertlm 1.22.0 (litertlm_dart 0.20.0, the web module line), Flutter Edge AI 2.7 (Hugging Face resolvers per role, the litertlm_dart runtime and its user_defines key), 2.6 (engine session/chat/turn SPI, decider SPI on InferenceModel, typed responses and failed-turn rollback), 2.5 (openModel and embedding providers), and earlier releases.
+description: Upgrade to Flutter Edge AI 2.10 (Message.narration, transcript format v2), 2.9.1 (Flutter 3.47, Android downloads resume past the 9-minute limit, NoActiveModelError for every role), 2.9 (engines on ^2.9.0, flutter_edge_ai_agent 0.5.0 widgets on material_ui, genkit_flutter_edge_ai 0.13.0 one action per role, core owns close, custom/decision/image-generation models, installations by id, a folder per native model, the chat's context window), flutter_edge_ai_litertlm 1.23.0 (re-copy litert_embeddings.js), Flutter Edge AI 2.8 (streaming speech members), flutter_edge_ai_litertlm 1.22.0 (litertlm_dart 0.20.0, the web module line), Flutter Edge AI 2.7 (Hugging Face resolvers per role, the litertlm_dart runtime and its user_defines key), 2.6 (engine session/chat/turn SPI, decider SPI on InferenceModel, typed responses and failed-turn rollback), 2.5 (openModel and embedding providers), and earlier releases.
 meta:
   - property: og:image
     content: https://flutteredge.ai/images/og-image.png
 ---
+
+## flutter_edge_ai 2.10.0
+
+### `Message.narration`: a call turn's text before the call
+
+A model may write a sentence and then call a tool in the same turn ("Let me
+check the weather." and then `get_weather`). `Message.toolCall(narration:)`
+and `Message.narration` keep that sentence beside the calls; `text` keeps its
+meaning, the call as text engines replay it.
+
+`InferenceChat` records it the same way on every path. Up to 2.9.0 a blocking
+`generateChatResponse` on a text tool format kept it inside `text`, while a
+streamed turn and the LiteRT-LM path dropped it. Now the sentence is the
+`narration` and `text` holds the call alone, streamed or not. Code that read a
+call's `text` expecting the sentence in front reads `narration` instead.
+
+Core's own prompt formatting (`.bin`/`.tflite`, MediaPipe `.task`, built-in
+AI) puts the narration before the call in the same model turn, as the
+family's template does: `narration` + `\n` + call (FunctionGemma without the
+newline). Gemma 4 and Llama leave it out: their templates have no place for
+text before a call. On `.litertlm`, ONNX and GGUF the engine decides.
+
+`MessageTranscriptCodec` writes format version 2, with a `narration` key on
+every message, when some message has a narration, and version 1 otherwise; it
+reads both. A 2.9.0 build refuses a version 2 file with its version error, so
+a transcript that holds a narration needs 2.10.0 to read it back.
+`MessageTranscriptCodec.formatVersion` is 2.
+
+A class that `implements Message`, or overrides `copyWith`, adds the field and
+the parameter.
 
 ## flutter_edge_ai 2.9.1
 

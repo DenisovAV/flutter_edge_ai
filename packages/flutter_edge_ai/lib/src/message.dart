@@ -35,6 +35,7 @@ class Message {
     this.toolName,
     this.toolCalls = const [],
     this.toolCallId,
+    this.narration,
   });
 
   final String text;
@@ -60,6 +61,19 @@ class Message {
   /// call by [toolName], in order.
   final String? toolCallId;
 
+  /// What the model wrote in the same turn as the calls of a
+  /// [MessageType.toolCall] message, before them ("Let me check the
+  /// weather."), or null when it wrote nothing else; ignored on any other
+  /// type. Not part of [text], which stays the call as text engines replay it.
+  ///
+  /// `InferenceChat` records it on every path, streamed or not. Core's chat
+  /// prompt formatting (`.bin`/`.tflite`, MediaPipe `.task` and built-in AI)
+  /// renders it before the call in the same model turn for the families whose
+  /// template has text before a call, and leaves it out for Gemma 4 and Llama,
+  /// whose templates have no place for it. On `.litertlm`, ONNX and GGUF the
+  /// engine decides.
+  final String? narration;
+
   bool get hasImage => imageBytes != null || images.isNotEmpty;
   bool get hasAudio => audioBytes != null;
 
@@ -73,6 +87,7 @@ class Message {
     String? toolName,
     List<FunctionCallResponse>? toolCalls,
     String? toolCallId,
+    String? narration,
   }) {
     return Message(
       text: text ?? this.text,
@@ -84,6 +99,7 @@ class Message {
       toolName: toolName ?? this.toolName,
       toolCalls: toolCalls ?? this.toolCalls,
       toolCallId: toolCallId ?? this.toolCallId,
+      narration: narration ?? this.narration,
     );
   }
 
@@ -186,9 +202,13 @@ class Message {
   /// `{"tool_calls":[{"id","name","arguments"}]}` built from [calls] (an `id`
   /// only for a call that has one), which the text formats also read back.
   /// Give at least one of the two.
+  ///
+  /// [narration] is what the model wrote in the same turn before the calls,
+  /// kept apart from [text]: see [Message.narration].
   factory Message.toolCall({
     String? text,
     List<FunctionCallResponse> calls = const [],
+    String? narration,
   }) {
     if (text == null && calls.isEmpty) {
       throw ArgumentError('Message.toolCall needs text or at least one call.');
@@ -198,6 +218,7 @@ class Message {
       text: text ?? _toolCallsJson(calls),
       type: MessageType.toolCall,
       isUser: false,
+      narration: narration,
       toolCalls: List.unmodifiable([
         for (final call in calls)
           FunctionCallResponse(
@@ -228,7 +249,8 @@ class Message {
   String toString() {
     final calls = toolCalls.isEmpty ? '' : ', toolCalls: $toolCalls';
     final callId = toolCallId == null ? '' : ', toolCallId: $toolCallId';
-    return 'Message(text: $text, isUser: $isUser, imageCount: ${images.isNotEmpty ? images.length : (imageBytes == null ? 0 : 1)}, hasAudio: $hasAudio, type: $type, toolName: $toolName$calls$callId)';
+    final said = narration == null ? '' : ', narration: $narration';
+    return 'Message(text: $text, isUser: $isUser, imageCount: ${images.isNotEmpty ? images.length : (imageBytes == null ? 0 : 1)}, hasAudio: $hasAudio, type: $type, toolName: $toolName$calls$callId$said)';
   }
 
   @override
@@ -243,7 +265,8 @@ class Message {
         other.type == type &&
         other.toolName == toolName &&
         _listEquals(other.toolCalls, toolCalls) &&
-        other.toolCallId == toolCallId;
+        other.toolCallId == toolCallId &&
+        other.narration == narration;
   }
 
   /// Media is hashed by content, as `==` compares it: the same bytes in
@@ -260,6 +283,7 @@ class Message {
     toolName,
     Object.hashAll(toolCalls),
     toolCallId,
+    narration,
   );
 
   static bool _bytesEqual(Uint8List? a, Uint8List? b) {

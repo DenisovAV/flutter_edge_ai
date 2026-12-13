@@ -85,15 +85,23 @@ typedef MessageMediaReader = Future<Uint8List> Function(
 /// [readMedia] and refuses one when no reader is given; inline media needs
 /// no reader. The two callbacks are independent.
 ///
-/// The format is versioned: [decode] reads [formatVersion] only, so a file
-/// written by a newer build is a [FormatException]. An app that wants to say
-/// "saved by a newer version" compares `json['version']` with [formatVersion]
-/// first.
+/// The format is versioned: [decode] reads versions 1 to [formatVersion], so
+/// a file written by a newer build is a [FormatException]. An app that wants to
+/// say "saved by a newer version" compares `json['version']` with
+/// [formatVersion] first. Version 2 adds each message's [Message.narration];
+/// [encode] writes it only when some message has one, and version 1 otherwise,
+/// so a transcript without narration still reads on a build that knows
+/// version 1 only.
 final class MessageTranscriptCodec {
   const MessageTranscriptCodec({this.writeMedia, this.readMedia});
 
-  /// The format version this codec writes, and the only one it reads.
-  static const int formatVersion = 1;
+  /// The newest format version: what [encode] writes when a message has a
+  /// [Message.narration] (version 1 otherwise), and the highest [decode]
+  /// reads. Version 1 is the format without `narration`.
+  static const int formatVersion = 2;
+
+  /// Version 1: every key but `narration`.
+  static const int _v1 = 1;
 
   /// The value of the `format` key.
   static const String formatName = 'flutter_edge_ai.transcript';
@@ -130,6 +138,10 @@ final class MessageTranscriptCodec {
         ],
     ];
     final media = _MediaWriter(writeMedia);
+    // Version 1 unless a message needs the version 2 key.
+    final version = messages.any((m) => m.narration != null)
+        ? formatVersion
+        : _v1;
     final encoded = <Object?>[];
     for (var i = 0; i < messages.length; i++) {
       final message = messages[i];
@@ -165,20 +177,17 @@ final class MessageTranscriptCodec {
         'toolName': message.toolName,
         'toolCalls': calls[i],
         'toolCallId': message.toolCallId,
+        if (version >= 2) 'narration': message.narration,
       });
     }
-    return {
-      'format': formatName,
-      'version': formatVersion,
-      'messages': encoded,
-    };
+    return {'format': formatName, 'version': version, 'messages': encoded};
   }
 
   /// The messages [json] holds, as [encode] wrote them.
   ///
   /// Strict: [json] must be an object, its `format` [formatName] and its
-  /// `version` exactly [formatVersion]; every key must be present, none may be
-  /// added, each value must have its JSON type, and base64 must be the
+  /// `version` 1 or 2, an integer; every key of that version must be present
+  /// (`narration` only in version 2), none may be added, each value must have its JSON type, and base64 must be the
   /// standard alphabet with padding. Anything else is a [FormatException]
   /// naming the path; nothing is defaulted. A media reference without a
   /// [readMedia] is a [FormatException] too. The whole transcript is checked
@@ -196,9 +205,9 @@ final class MessageTranscriptCodec {
       );
     }
     final version = json['version'];
-    if (version is! int || version != formatVersion) {
+    if (version is! int || version < _v1 || version > formatVersion) {
       throw FormatException(
-        'version: this codec reads version $formatVersion only, found '
+        'version: this codec reads versions $_v1 to $formatVersion, found '
         '${_describe(version)}',
       );
     }
@@ -208,7 +217,7 @@ final class MessageTranscriptCodec {
     // media.
     final parsed = [
       for (var i = 0; i < list.length; i++)
-        _parseMessage(list[i], 'messages[$i]'),
+        _parseMessage(list[i], 'messages[$i]', version),
     ];
     final read = readMedia;
     final references = <String, Future<Uint8List>>{};
@@ -244,6 +253,7 @@ final class MessageTranscriptCodec {
           toolName: message.toolName,
           toolCalls: message.toolCalls,
           toolCallId: message.toolCallId,
+          narration: message.narration,
         ),
       );
     }
@@ -260,23 +270,13 @@ final class MessageTranscriptCodec {
     return {'name': call.name, 'args': frozenCopy(call.args), 'id': call.id};
   }
 
-  _ParsedMessage _parseMessage(Object? json, String path) {
+  _ParsedMessage _parseMessage(Object? json, String path, int version) {
     if (json is! Map) {
       throw FormatException(
         '$path: expected an object, found ${_describe(json)}',
       );
     }
-    _expectKeys(json, const {
-      'type',
-      'isUser',
-      'text',
-      'imageBytes',
-      'images',
-      'audioBytes',
-      'toolName',
-      'toolCalls',
-      'toolCallId',
-    }, path);
+    _expectKeys(json, version == _v1 ? _v1Keys : _v2Keys, path);
     final typeName = _value<String>(json, 'type', path);
     final type = MessageType.values.asNameMap()[typeName];
     if (type == null) {
@@ -306,8 +306,22 @@ final class MessageTranscriptCodec {
           _decodeCall(toolCalls[i], '$path.toolCalls[$i]'),
       ]),
       toolCallId: _nullable<String>(json, 'toolCallId', path),
+      narration: _nullable<String>(json, 'narration', path),
     );
   }
+
+  static const _v1Keys = {
+    'type',
+    'isUser',
+    'text',
+    'imageBytes',
+    'images',
+    'audioBytes',
+    'toolName',
+    'toolCalls',
+    'toolCallId',
+  };
+  static const _v2Keys = {..._v1Keys, 'narration'};
 
   _Media _parseMedia(Object? json, String path) {
     if (json is! Map) {
@@ -413,6 +427,7 @@ final class _ParsedMessage {
     required this.toolName,
     required this.toolCalls,
     required this.toolCallId,
+    required this.narration,
   });
 
   final MessageType type;
@@ -424,6 +439,7 @@ final class _ParsedMessage {
   final String? toolName;
   final List<FunctionCallResponse> toolCalls;
   final String? toolCallId;
+  final String? narration;
 }
 
 sealed class _Media {}

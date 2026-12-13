@@ -120,6 +120,7 @@ void _expectSameFields(List<Message> actual, List<Message> expected) {
       );
     }
     expect(a.toolCallId, e.toolCallId, reason: reason);
+    expect(a.narration, e.narration, reason: reason);
   }
 }
 
@@ -413,8 +414,12 @@ void main() {
       const Message(text: ''),
     ]);
     final keys = ((encoded['messages']! as List).single as Map).keys.toSet();
-    expect(keys, fields);
-    expect(fields, hasLength(9));
+    expect(keys, fields.difference({'narration'}), reason: 'version 1');
+    expect(fields, hasLength(10));
+    final v2 = await const MessageTranscriptCodec().encode([
+      const Message(text: '', narration: ''),
+    ]);
+    expect(((v2['messages']! as List).single as Map).keys.toSet(), fields);
 
     final call = names['FunctionCallResponse']! as InterfaceElement;
     final callFields = {
@@ -478,7 +483,7 @@ void main() {
     Map<String, Object?> first(Map<String, Object?> json) =>
         (json['messages']! as List).first as Map<String, Object?>;
 
-    for (final version in [0, -1, 2, '1', null]) {
+    for (final version in [0, -1, 3, '1', null, 2.0]) {
       test('version $version', () async {
         final json = await valid();
         json['version'] = version;
@@ -814,6 +819,105 @@ void main() {
       ];
       expect(await _roundTrip(messages, codec), messages);
       expect(store, hasLength(1));
+    });
+  });
+
+  group('version 2: narration', () {
+    final golden = File('test/message_codec/transcript_v2.golden.json');
+
+    List<Message> fixed() => [
+      Message.text(text: 'What is the weather in Pune?', isUser: true),
+      Message.toolCall(
+        calls: [
+          const FunctionCallResponse(
+            name: 'get_weather',
+            args: {'city': 'Pune'},
+            id: 'c1',
+          ),
+        ],
+        narration: 'Let me check the weather.',
+      ),
+      Message.toolResponse(
+        toolName: 'get_weather',
+        response: {'temp': 21},
+        toolCallId: 'c1',
+      ),
+      Message.text(text: 'It is 21 degrees.'),
+    ];
+
+    test('the encoder writes the committed v2 golden', () async {
+      final encoded = await const MessageTranscriptCodec().encode(fixed());
+      expect(encoded['version'], 2);
+      expectGolden(
+        golden,
+        '${const JsonEncoder.withIndent('  ').convert(encoded)}\n',
+        (expected, actual) =>
+            'transcript v2 changed. A change to the written format needs a '
+            'new version.\n${describeLineDrift('golden', expected, actual)}',
+      );
+    });
+
+    test('the committed v2 golden decodes to the fixed messages', () async {
+      final decoded = await const MessageTranscriptCodec().decode(
+        jsonDecode(golden.readAsStringSync()),
+      );
+      expect(decoded, fixed());
+      _expectSameFields(decoded, fixed());
+    });
+
+    test('every kind of message with a narration round trips', () async {
+      final messages = [
+        ..._everyKind(),
+        Message.toolCall(text: '{}', narration: 'said first'),
+        const Message(text: 'x', narration: ''),
+      ];
+      final decoded = await _roundTrip(messages);
+      expect(decoded, messages);
+      _expectSameFields(decoded, messages);
+    });
+
+    test('without any narration the encoder writes version 1', () async {
+      final encoded = await const MessageTranscriptCodec().encode(_everyKind());
+      expect(encoded['version'], 1);
+      expect(jsonEncode(encoded), isNot(contains('narration')));
+    });
+
+    Future<void> refuses(Object? json, String detail) => expectLater(
+      const MessageTranscriptCodec().decode(json),
+      throwsA(
+        isA<FormatException>().having(
+          (e) => e.message,
+          'message',
+          contains(detail),
+        ),
+      ),
+    );
+
+    Future<Map<String, Object?>> v2() async =>
+        jsonDecode(
+              jsonEncode(await const MessageTranscriptCodec().encode(fixed())),
+            )
+            as Map<String, Object?>;
+
+    Map<String, Object?> second(Map<String, Object?> json) =>
+        (json['messages']! as List)[1] as Map<String, Object?>;
+
+    test('a version 1 file with a narration key', () async {
+      final json = await v2();
+      json['version'] = 1;
+      await refuses(json, 'messages[0]: unknown key "narration"');
+    });
+
+    test('a version 2 file without a narration key, even a null one', () async {
+      final json = await v2();
+      ((json['messages']! as List).first as Map).remove('narration');
+      await refuses(json, 'messages[0]: missing key "narration"');
+    });
+
+    test('a narration of the wrong JSON type', () async {
+      final json = await v2();
+      second(json)['narration'] = 1;
+      await refuses(json, 'messages[1].narration: expected String');
     });
   });
 }

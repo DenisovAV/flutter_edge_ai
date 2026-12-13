@@ -514,7 +514,17 @@ The package exports no schema for it: the useful one names your decider's
 labels, which only your app knows. Build it with schemantic, for example to
 give a `genkit_hybrid` router's cloud fallback the same shape to fill:
 
+```yaml
+# pubspec.yaml (your app)
+dependencies:
+  schemantic: ^1.0.0
+```
+
 ```dart
+import 'package:genkit/genkit.dart';
+import 'package:genkit_flutter_edge_ai/genkit_flutter_edge_ai.dart';
+import 'package:schemantic/schemantic.dart';
+
 final routeSchema = SchemanticType.from<Map<String, Object?>>(
   jsonSchema: {
     'type': 'object',
@@ -526,7 +536,17 @@ final routeSchema = SchemanticType.from<Map<String, Object?>>(
   },
   parse: (json) => Map<String, Object?>.from(json as Map),
 );
-final r = await router.generate(prompt: text, outputSchema: routeSchema);
+
+Future<Map<String, Object?>?> route(Genkit ai, String text) async {
+  // The same outputSchema goes to a genkit_hybrid router.generate(...),
+  // whose cloud fallback then answers in this shape.
+  final r = await ai.generate(
+    model: flutterEdgeAi.decider('route'),
+    prompt: text,
+    outputSchema: routeSchema,
+  );
+  return r.output;
+}
 ```
 
 ## Warm-up

@@ -1,5 +1,5 @@
 ## 0.13.0
-- **Breaking:** one action per role, each with a loader; load settings left the request options (see MIGRATION).
+- **Breaking:** one action per role, each with a loader; load settings left the request options; `trimContext` requires `maxInputTokens` (see MIGRATION).
 - Embeddings with images and audio, image generation, speech-to-text, text-to-speech and deciders.
 - One error table for every role; engine failures and closed models stay on the device.
 - Require `flutter_edge_ai` ^2.9.0.

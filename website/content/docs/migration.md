@@ -114,9 +114,11 @@ await ai.generate(
   any key an options schema does not list.
 - **`trimContext` takes the budget.** `trimContext({required int maxInputTokens})`:
   `maxInputTokens` = the loader's `maxTokens` minus the room for the reply.
-  `trimContext()` and `reserveOutputTokens` are gone (with no `maxTokens` in a
-  request, the derived budget was always 1024); `trimContext(maxInputTokens: n)`
-  works as before.
+  `trimContext()` and `reserveOutputTokens` are gone. With no `maxTokens` in a
+  0.13 request, the old derived budget was `1024 - max(256, maxOutputTokens)`:
+  768 by default, less with a larger reply budget. To keep that behaviour,
+  pass `maxInputTokens: 768` (or 1024 minus your reply budget);
+  `trimContext(maxInputTokens: n)` works as before.
 - **`FlutterEdgeAiEmbedConfig` is `FlutterEdgeAiEmbedderOptions`**, with
   `taskType` only, which takes all nine `TaskType` names.
 - **Warm-up.** `flutterEdgeAi.warmUp(ref)` is the plugin instance's

@@ -1,5 +1,6 @@
 // flutter_gemma patch (section 17): tests for
-// patches/sentencepiece_nul_piece_on_upstream.patch, through LiteRT-LM's own tokenizer.
+// patches/sentencepiece_nul_piece_on_upstream.patch, through LiteRT-LM's own
+// tokenizer.
 //
 // SentencePiece 0.2.2 refuses any piece that contains a NUL byte, so a
 // byte-level BPE vocabulary converted without byte_fallback (Qwen3-0.6B and

@@ -293,8 +293,8 @@ void main() {
     // reaches here only for a file the plan could not read. The VISION encoder
     // graph carries STABLEHLO_COMPOSITE ops the Metal / WebGPU LiteRT delegates
     // can't prepare (hard-fails at conversation_create, no fallback —
-    // LiteRT-LM#2461), so CPU is the op-safe default there, and the published
-    // Gemma 4 and Gemma 3n audio encoders declare cpu.
+    // reported on an iPhone, #413), so CPU is the op-safe default there, and
+    // the published Gemma 4 and Gemma 3n audio encoders declare cpu.
     test('defaults to cpu when no encoder backend is set (null)', () {
       expect(encoderBackendWireName(null), 'cpu');
     });

@@ -28,7 +28,7 @@ import 'inference_test_helpers.dart' show registerTestEngines;
 
 const _androidDir = '/data/local/tmp/flutter_gemma_test';
 
-/// The blocking arm is opt-in: it aborts the process (see the header).
+/// The blocking arm is opt-in because it doubles the run (see the header).
 const _runBlockingArm = bool.fromEnvironment('RUN_BLOCKING_REFUSAL_TEST');
 const _taskFilename =
     'Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task';

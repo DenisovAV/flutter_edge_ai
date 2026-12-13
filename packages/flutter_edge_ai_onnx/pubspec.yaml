@@ -36,7 +36,7 @@ dependencies:
   # declares; 2.6.0 the engine-owned session and chat SPI this version uses.
   # 2.9.0 owns the close of every role (`closeModel`/`closeSession`) and
   # carries the backend fallback loop (`BackendInitException`).
-  flutter_edge_ai: ^2.10.0
+  flutter_edge_ai: '>=2.10.0 <2.11.0'
   ffi: ^2.1.0
   mutex: ^3.1.0
   hooks: ^2.0.0

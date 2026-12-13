@@ -599,15 +599,18 @@ It installs the model file and, when the resolver names one (`r.tokenizerFile`),
 
 <Info>
 
-Resume after interruption is server-dependent and **not supported by the
-HuggingFace CDN** — flutter_edge_ai uses smart retry logic with exponential
-backoff and automatic restart instead. See [Troubleshooting](/docs/troubleshooting).
+Resume after interruption is server-dependent: it needs a strong ETag and range
+requests, which the Hugging Face CDN serves. Since 2.9.1 every download may
+resume from its partial data, Hugging Face included; where a server cannot
+resume, flutter_edge_ai retries with exponential backoff from the start. See [Troubleshooting](/docs/troubleshooting).
 
 </Info>
 
 ### Android foreground service (large downloads)
 
-Android has a 9-minute background execution limit. A foreground service shows a
+Android ends a background download worker after 9 minutes. Since 2.9.1 the
+download is paused there and continues from its partial data (up to 2.9.0 it
+started again from byte 0). A foreground service shows a
 notification and exempts the download from battery-optimization kills, and you
 have to ask for it — the default configures no notification, and the platform
 will not start the service without one, so file size alone changes nothing:

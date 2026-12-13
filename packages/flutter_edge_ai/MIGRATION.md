@@ -1,5 +1,25 @@
 # Migration guide
 
+## flutter_edge_ai 2.9.1
+
+Android model downloads now continue from their partial data when Android
+ends the download worker after 9 minutes, or when the connection drops, for
+Hugging Face URLs too. Up to 2.9.0 such a download started again from byte 0,
+up to ten times, and a Hugging Face model that needed more than about 9
+minutes to download never finished without `foreground: true`. The partial
+file is kept for the resume. When Android does not run the paused download
+again within 90 seconds (Doze, for example), the install fails with a network
+`DownloadException`, and installing again continues the same download.
+
+This needs `background_downloader` 9.8.0, which needs Flutter 3.47 and Dart
+3.13: an app on an older Flutter resolves `flutter_edge_ai` 2.9.0. Nothing
+changes on iOS, desktop or the web.
+
+Speech recognition, speech synthesis, image generation and decision throw
+`NoActiveModelError` when no model of theirs is active, as chat and the
+embedder already did. It is a `StateError`, so code catching `StateError`
+still catches it.
+
 ## flutter_edge_ai 2.9.0
 
 ### Upgrading

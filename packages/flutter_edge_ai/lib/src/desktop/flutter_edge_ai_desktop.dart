@@ -355,7 +355,7 @@ class FlutterEdgeAiDesktop extends FlutterEdgeAiPlugin {
       if (resolvedModelPath == null || resolvedTokenizerPath == null) {
         final activeModel = _modelManager.activeSttModel;
         if (activeModel == null) {
-          throw StateError(
+          throw NoActiveModelError(
             'No active STT model set. '
             'Use `FlutterEdgeAi.installStt()` first.',
           );
@@ -504,7 +504,7 @@ class FlutterEdgeAiDesktop extends FlutterEdgeAiPlugin {
   }) => _ttsCache.obtain(() async {
     final activeModel = _modelManager.activeTtsModel;
     if (activeModel is! TtsModelSpec) {
-      throw StateError(
+      throw NoActiveModelError(
         'No active TTS model set. Use FlutterEdgeAi.installTts() first.',
       );
     }

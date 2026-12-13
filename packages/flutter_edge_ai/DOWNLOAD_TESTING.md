@@ -29,12 +29,16 @@ and `example/android/app/src/main/AndroidManifest.xml`. This is host-app respons
 something flutter_edge_ai adds automatically. None of these fixes change the 9-minute
 `TaskRunner` limit described above.)
 
-### Why `allowPause` doesn't help
+### `allowPause` (since 2.9.1)
 
-HuggingFace CDN returns **weak ETags** (`W/"..."`). `background_downloader` refuses to resume
-a partial download if the ETag is weak (both Android and Desktop implementations check this).
-So even if allowPause were enabled for HF URLs, the resume would be rejected and the download
-would restart from byte 0 — making the situation worse.
+Every model download has `allowPause: true`. At the 9-minute limit `background_downloader`
+pauses the task and enqueues it again, and it continues with a `Range` request from its
+partial data; this needs `background_downloader` 9.6.8 or later (9.5.x lost a socket race
+there and failed the task). Up to 2.9.0 Hugging Face URLs had `allowPause: false` because
+their CDN was assumed to send weak ETags; measured 2026-12-12, the Xet CDN a Hugging Face
+`resolve` URL redirects to answers with a strong ETag and `Accept-Ranges: bytes`, and a paused
+download resumed with HTTP 206. `background_downloader` still refuses to resume when the ETag
+is weak or has changed; the task then fails and core starts it again from byte 0.
 
 ### Potential fix: `ParallelDownloadTask`
 

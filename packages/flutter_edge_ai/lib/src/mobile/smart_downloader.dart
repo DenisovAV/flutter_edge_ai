@@ -25,6 +25,10 @@ const int kMaxResumeAttempts = 3;
 @visibleForTesting
 const Duration kResumeWatchdog = Duration(seconds: 90);
 
+/// The window core's downloads use: [kResumeWatchdog], shorter only in tests.
+@visibleForTesting
+Duration resumeWatchdogTimeout = kResumeWatchdog;
+
 /// Deterministic background_downloader task ID for a model download (#383/#2).
 ///
 /// Derived only from the stable `Task.split` identity — NOT the url (so a rotated
@@ -171,6 +175,15 @@ bool isUpdateOf(TaskUpdate update, Task task) =>
 ///   * `priority` — see [SmartDownloader.downloadPriority].
 ///   * `creationTime` — one second in the past, see
 ///     [_androidSafeCreationTime].
+///   * `allowPause: true` for every URL. Android ends a background_downloader
+///     worker after 9 minutes; a task that may pause is paused there and
+///     enqueued again, and goes on from its partial data with a `Range`
+///     request. One that may not fails, and core started it again from byte
+///     0, up to `maxRetries` times. Hugging Face was excluded for weak ETags,
+///     but its CDN now answers with a strong ETag and `Accept-Ranges: bytes`
+///     and a paused download of it resumed with HTTP 206 (measured
+///     2026-12-12). background_downloader itself refuses a resume whose ETag
+///     is weak or changed, and the task then fails into core's retry.
 @visibleForTesting
 DownloadTask buildModelDownloadTask({
   required String taskId,
@@ -179,7 +192,6 @@ DownloadTask buildModelDownloadTask({
   required BaseDirectory baseDirectory,
   required String directory,
   required String filename,
-  required bool allowPause,
 }) => DownloadTask(
   taskId: taskId,
   url: url,
@@ -195,8 +207,7 @@ DownloadTask buildModelDownloadTask({
   directory: directory,
   filename: filename,
   requiresWiFi: false,
-  // Auto-detect: false for HuggingFace (weak ETags), true for others
-  allowPause: allowPause,
+  allowPause: true,
   priority: SmartDownloader.downloadPriority,
   retries: 0,
   updates: Updates.statusAndProgress,
@@ -289,7 +300,8 @@ ResumeAction decideFailedDownloadAction({
 /// - Progress tracking with Updates.statusAndProgress
 /// - Works with ANY URL (HuggingFace, Google Drive, custom servers, etc.)
 /// - Supports multiple concurrent downloads
-/// - Auto-detects resume support based on server (HuggingFace = no resume)
+/// - Resumes from the partial data after Android's 9-minute worker limit and
+///   after a failure, for every server
 /// - Android foreground service for large files, opt in with `foreground: true`
 /// Raised when the download-updates fan-out is torn down while a download is
 /// still in flight — i.e. the host called `FlutterEdgeAi.dispose()`/`reset()`.
@@ -349,13 +361,10 @@ class SmartDownloader {
   ///     throw is swallowed to a `Log.w`, `doEnqueue`'s `false` is discarded,
   ///     and the runner returns `TaskStatus.paused` anyway.
   ///
-  /// Note the crash is only reachable for RESUMABLE downloads. HuggingFace
-  /// serves weak ETags, so `allowPause` is false for those URLs and the native
-  /// side fails outright at 9 minutes rather than pausing and re-enqueuing —
-  /// which is every URL in the example app. Anyone trying to reproduce the hang
-  /// against a HuggingFace model will not see it and may conclude this was
-  /// unnecessary. Self-hosted, GCS, Firebase Storage and Kaggle URLs do resume,
-  /// and those are the ones that hang.
+  /// Note the crash is only reachable for RESUMABLE downloads, which every
+  /// model download is since 2.9.1 (`allowPause: true`, see
+  /// [buildModelDownloadTask]); up to 2.9.0 Hugging Face URLs failed outright
+  /// at 9 minutes instead.
   ///
   /// So the correct Android value is the highest that is NOT expedited: 5, the
   /// package default. Against the old 10 this changes nothing observable on
@@ -498,14 +507,6 @@ class SmartDownloader {
 
     _isConfigured = true;
     _lastForegroundSetting = foreground;
-  }
-
-  /// Check if URL is from HuggingFace CDN (uses weak ETag, resume not reliable)
-  static bool _isHuggingFaceUrl(String url) {
-    return url.contains('huggingface.co') ||
-        url.contains('cdn-lfs.huggingface.co') ||
-        url.contains('cdn-lfs-us-1.huggingface.co') ||
-        url.contains('cdn-lfs-eu-1.huggingface.co');
   }
 
   /// Fan-out for THIS package's download updates, fed by group-scoped
@@ -1236,6 +1237,7 @@ class SmartDownloader {
                   taskId: taskId,
                   progress: progress,
                   listener: listener,
+                  keepPartial: true,
                   onSettle: () {
                     if (!completer.isCompleted) completer.complete();
                   },
@@ -1312,14 +1314,6 @@ class SmartDownloader {
         return;
       }
 
-      // Auto-detect allowPause based on URL
-      // HuggingFace uses weak ETags - resume not reliable
-      // Other servers (GCS, Kaggle, custom) - resume usually works
-      final allowPause = !_isHuggingFaceUrl(url);
-      edgeAiLog(
-        '🔵 allowPause: $allowPause (HuggingFace: ${_isHuggingFaceUrl(url)})',
-      );
-
       final task = buildModelDownloadTask(
         taskId: taskId,
         url: url,
@@ -1327,7 +1321,6 @@ class SmartDownloader {
         baseDirectory: baseDirectory,
         directory: downloadDirectory,
         filename: filename,
-        allowPause: allowPause,
       );
 
       // Create a completer to wait for download completion
@@ -1528,6 +1521,7 @@ class SmartDownloader {
                   taskId: task.taskId,
                   progress: progress,
                   listener: listener,
+                  keepPartial: true,
                   onSettle: () {
                     if (!completer.isCompleted) completer.complete();
                   },
@@ -1850,15 +1844,26 @@ class SmartDownloader {
   /// cancellation subscription leaks. [onSettle] lets the caller pass its
   /// completer-completion so a watchdog fire settles the same way any other
   /// terminal status update does.
+  ///
+  /// [keepPartial]: armed by a pause background_downloader made itself — on
+  /// Android, the 9-minute worker limit — after which it enqueues the task
+  /// again. WorkManager may hold that job longer than the window (Doze, app
+  /// standby), and the task is then waiting, not dead: while the native side
+  /// still holds it, the fire fails this download but neither cancels the
+  /// task nor deletes its partial data, so installing again attaches to it
+  /// and goes on from there. Without [keepPartial], or once the native side
+  /// no longer has the task, the fire cancels and purges as before.
   static void _armResumeWatchdog({
     required String taskId,
     required StreamController<int> progress,
     required StreamSubscription? listener,
     void Function()? onSettle,
+    bool keepPartial = false,
   }) {
     _resumeWatchdogs.remove(taskId)?.cancel();
     _resumeWatchdogs[taskId] = armResumeWatchdog(
       progress: progress,
+      timeout: resumeWatchdogTimeout,
       onTimeout: () {
         edgeAiLog(
           '⏱️ Resume watchdog fired for $taskId — cancelling + closing as failed',
@@ -1870,6 +1875,13 @@ class SmartDownloader {
         final downloader = FileDownloader();
         unawaited(() async {
           try {
+            if (keepPartial && await downloader.taskForId(taskId) != null) {
+              edgeAiLog(
+                '⏱️ $taskId is still held by the native side — keeping it '
+                'and its partial data for the next install',
+              );
+              return;
+            }
             await downloader.cancelTaskWithId(taskId);
             // ignore: invalid_use_of_visible_for_testing_member
             final storage = downloader.database.storage;
@@ -1880,8 +1892,14 @@ class SmartDownloader {
         }());
         if (!progress.isClosed) {
           progress.addError(
-            const DownloadException(
-              DownloadError.network('Download resume timed out (no progress)'),
+            DownloadException(
+              DownloadError.network(
+                keepPartial
+                    ? 'Download paused by the system and not resumed within '
+                          '${resumeWatchdogTimeout.inSeconds} s; installing '
+                          'again continues it from its partial data'
+                    : 'Download resume timed out (no progress)',
+              ),
             ),
             StackTrace.current,
           );

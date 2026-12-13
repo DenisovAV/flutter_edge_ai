@@ -1,3 +1,7 @@
+## 2.9.1
+- Android: downloads resume after the 9-minute worker limit, Hugging Face included (background_downloader ^9.8.0).
+- STT, TTS, image generation and decision throw `NoActiveModelError` when none is active.
+
 ## 2.9.0
 - **Breaking:** core owns every role's `close` (`isClosed` once it ended); engines implement `closeModel`; upgrade them with core.
 - `BackendInitException` and the engine SPI `initializeWithBackendFallback` move here from flutter_edge_ai_litertlm.

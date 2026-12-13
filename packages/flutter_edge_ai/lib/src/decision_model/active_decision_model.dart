@@ -21,6 +21,7 @@ import 'package:flutter_edge_ai/src/decision_model/decision_model.dart';
 import 'package:flutter_edge_ai/src/decision_model/decision_model_provider.dart';
 import 'package:flutter_edge_ai/src/decision_model/decision_model_registry.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
+import 'package:flutter_edge_ai/src/domain/no_active_model_error.dart';
 import 'package:flutter_edge_ai/src/domain/platform_types.dart'
     show PreferredBackend;
 import 'package:flutter_edge_ai/src/lifecycle/slot_model_cache.dart';
@@ -99,7 +100,7 @@ Future<DecisionModel> obtainActiveDecisionModel(
   // Again after every wait: the active model may have changed.
   final active = activeDecisionModelOf(manager);
   if (active is! DecisionModelSpec) {
-    throw StateError(
+    throw NoActiveModelError(
       'No active decision model set. Use FlutterEdgeAi.installDecisionModel() '
       'first.',
     );

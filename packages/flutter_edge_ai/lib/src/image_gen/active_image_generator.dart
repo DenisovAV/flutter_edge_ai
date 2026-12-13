@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:flutter_edge_ai/src/api/installations.dart'
     show currentInstallationId;
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
+import 'package:flutter_edge_ai/src/domain/no_active_model_error.dart';
 import 'package:flutter_edge_ai/src/domain/platform_types.dart'
     show PreferredBackend;
 import 'package:flutter_edge_ai/src/image_gen/image_generation.dart'
@@ -93,7 +94,7 @@ Future<ImageGenerator> obtainActiveImageGenerator(
   // Again after every wait: the active model may have changed.
   final active = activeImageGenModelOf(manager);
   if (active is! ImageGenModelSpec) {
-    throw StateError(
+    throw NoActiveModelError(
       'No active image generator set. Use '
       'FlutterEdgeAi.installImageGenerator() first.',
     );

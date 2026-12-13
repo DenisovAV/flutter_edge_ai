@@ -1379,7 +1379,7 @@ class FlutterEdgeAi {
   ///   argument > default > SDK default); its other fields are not read here.
   ///
   /// Throws:
-  /// - [StateError] if no active STT model is set
+  /// - [NoActiveModelError] (a [StateError]) if no active STT model is set
   /// - [ArgumentError] for a malformed [language], or for any [language] on a
   ///   model whose decoder prompt has no language token (moonshine, parakeet)
   ///
@@ -1414,7 +1414,7 @@ class FlutterEdgeAi {
     final activeSpec = manager.activeSttModel;
 
     if (activeSpec == null) {
-      throw StateError(
+      throw NoActiveModelError(
         'No active STT model set. Use FlutterEdgeAi.installStt() first.',
       );
     }
@@ -1466,7 +1466,7 @@ class FlutterEdgeAi {
   ///   argument > default > SDK default); its other fields are not read here.
   ///
   /// Throws:
-  /// - [StateError] if no active TTS model is set
+  /// - [NoActiveModelError] (a [StateError]) if no active TTS model is set
   ///
   /// Example:
   /// ```dart
@@ -1492,7 +1492,7 @@ class FlutterEdgeAi {
     final activeSpec = manager.activeTtsModel;
 
     if (activeSpec == null) {
-      throw StateError(
+      throw NoActiveModelError(
         'No active TTS model set. Use FlutterEdgeAi.installTts() first.',
       );
     }
@@ -1668,8 +1668,9 @@ class FlutterEdgeAi {
   /// deciders. A call with another [preferredBackend] builds the model again
   /// and closes the cached one with its deciders.
   ///
-  /// Throws [StateError] with no active model, when no registered provider
-  /// handles it (`initialize(decisionModels: …)`), when the provider of the
+  /// Throws [NoActiveModelError] (a [StateError]) with no active model;
+  /// [StateError] when no registered provider handles it
+  /// (`initialize(decisionModels: …)`), when the provider of the
   /// catalog it was installed from is missing, or when a file of it is gone;
   /// and the provider's `DeciderUnsupportedException` when it cannot run
   /// here.
@@ -1842,8 +1843,9 @@ class FlutterEdgeAi {
   /// On Android and iOS a generation runs in the app's process: when the OS
   /// suspends a backgrounded app, the generation stops with it.
   ///
-  /// Throws [StateError] with no active model, when no registered provider
-  /// handles it (`initialize(imageGenerators: …)`), when the provider of the
+  /// Throws [NoActiveModelError] (a [StateError]) with no active model;
+  /// [StateError] when no registered provider handles it
+  /// (`initialize(imageGenerators: …)`), when the provider of the
   /// catalog it was installed from is missing, or when a file of it is gone.
   @experimental
   static Future<ImageGenerator> getActiveImageGenerator({

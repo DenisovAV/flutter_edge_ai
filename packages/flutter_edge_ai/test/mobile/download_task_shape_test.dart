@@ -16,16 +16,17 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_edge_ai/src/mobile/smart_downloader.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-DownloadTask build({String? token, bool allowPause = true}) =>
-    buildModelDownloadTask(
-      taskId: 'abc',
-      url: 'https://example.invalid/model.bin',
-      token: token,
-      baseDirectory: BaseDirectory.applicationSupport,
-      directory: 'models',
-      filename: 'model.bin',
-      allowPause: allowPause,
-    );
+DownloadTask build({
+  String? token,
+  String url = 'https://example.invalid/model.bin',
+}) => buildModelDownloadTask(
+  taskId: 'abc',
+  url: url,
+  token: token,
+  baseDirectory: BaseDirectory.applicationSupport,
+  directory: 'models',
+  filename: 'model.bin',
+);
 
 void main() {
   tearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -61,11 +62,16 @@ void main() {
     );
   });
 
-  test('allowPause is passed through, not assumed', () {
-    // HuggingFace serves weak ETags, so resume is unreliable there and the
-    // caller decides. Hardcoding true reintroduces the silent-restart failure.
-    expect(build(allowPause: false).allowPause, isFalse);
-    expect(build(allowPause: true).allowPause, isTrue);
+  test('every download may pause, Hugging Face included', () {
+    // Without it Android's 9-minute worker limit fails the task, and core
+    // starts it again from byte 0.
+    expect(build().allowPause, isTrue);
+    expect(
+      build(
+        url: 'https://huggingface.co/org/repo/resolve/main/model.litertlm',
+      ).allowPause,
+      isTrue,
+    );
   });
 
   test('the task carries the platform priority, not a hardcoded one', () {

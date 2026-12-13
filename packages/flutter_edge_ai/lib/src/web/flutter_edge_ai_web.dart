@@ -269,7 +269,7 @@ class FlutterEdgeAiWeb extends FlutterEdgeAiPlugin {
 
         // No active STT model - user must set one first
         if (activeModel == null) {
-          throw StateError(
+          throw NoActiveModelError(
             'No active STT model set. Use `FlutterEdgeAi.installStt()` or `modelManager.ensureModelReadyFromSpec()` first',
           );
         }

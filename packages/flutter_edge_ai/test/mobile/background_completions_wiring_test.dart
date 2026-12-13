@@ -27,6 +27,8 @@ import 'package:mocktail/mocktail.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/connectivity_channels.dart';
+
 const _url = 'https://example.invalid/model.litertlm';
 
 /// background_downloader's channel to its native side.
@@ -67,18 +69,34 @@ void _deliver(TaskUpdate update) => update is TaskStatusUpdate
 Future<bool> _inactive(String _) async => false;
 
 /// The tasks core enqueues, from here to the end of the test, a resume
-/// included (background_downloader resumes through `enqueue` with the resume
-/// data). The native side takes each task and does nothing with it; no task
-/// exists before.
+/// included. From background_downloader 9.8 the native side keeps the resume
+/// data (`setResumeData`/`getResumeData`) and resumes a task itself
+/// (`resume`); a task can resume when it has resume data. The native side
+/// takes each task and does nothing with it; no task exists before.
 List<Task> _captureEnqueues() {
   final enqueued = <Task>[];
+  final resumeData = <String, String>{};
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   messenger.setMockMethodCallHandler(_nativeChannel, (call) async {
-    if (call.method == 'enqueue') {
-      final json = (call.arguments as List<Object?>).first! as String;
-      enqueued.add(Task.createFromJsonString(json));
-      return true;
+    switch (call.method) {
+      case 'enqueue' || 'resume':
+        final json = (call.arguments as List<Object?>).first! as String;
+        enqueued.add(Task.createFromJsonString(json));
+        return true;
+      case 'setResumeData':
+        final json = call.arguments as String;
+        resumeData[ResumeData.fromJsonString(json).taskId] = json;
+        return true;
+      case 'getResumeData':
+        return resumeData[call.arguments as String];
+      case 'removeResumeData':
+        final taskId = call.arguments as String?;
+        taskId == null ? resumeData.clear() : resumeData.remove(taskId);
+        return null;
+      case 'taskCanResume':
+        final task = Task.createFromJsonString(call.arguments as String);
+        return resumeData.containsKey(task.taskId);
     }
     return null;
   });
@@ -152,6 +170,7 @@ void main() {
   setUpAll(() async {
     // Its default storage runs in an isolate of its own, which cannot reach
     // the fake paths below; the download path's task lookup reads it.
+    mockConnectivityChannels();
     FileDownloader(persistentStorage: _MemoryStorage());
     root = await Directory.systemTemp.createTemp('fe_873_wiring_');
     Directory dir(String name) => Directory('${root.path}/$name')..createSync();

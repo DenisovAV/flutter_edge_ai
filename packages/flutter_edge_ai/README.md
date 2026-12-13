@@ -84,6 +84,9 @@ dependencies:
   flutter_edge_ai_litertlm: ^1.24.0   # or any other engine from the table
 ```
 
+Core 2.9.1 needs Flutter 3.47 (Dart 3.13); an app on Flutter 3.44 to 3.46
+resolves core 2.9.0.
+
 > **Upgrade every flutter_edge_ai package together.** Minimum versions with
 > core 2.3.0: `flutter_edge_ai_litertlm` 1.13.0 · `flutter_edge_ai_embeddings`
 > 2.3.0 · `flutter_edge_ai_onnx` 0.5.8 · `flutter_edge_ai_mediapipe` 1.2.2 ·

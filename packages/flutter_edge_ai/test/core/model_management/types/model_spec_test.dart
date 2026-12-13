@@ -102,45 +102,42 @@ void main() {
         expect(spec.files[1].filename, 'moonshine-tiny__tokenizer.json');
       });
 
-      test(
-        'moonshine and whisper tokenizers stay distinct despite the same basename',
-        () {
-          final moonshine = SttModelSpec(
-            name: 'moonshine-tiny',
-            modelSource: NetworkSource(
-              'https://huggingface.co/litert-community/moonshine-tiny/resolve/main/moonshine_tiny_5s_f32.tflite',
-            ),
-            tokenizerSource: NetworkSource(
-              'https://huggingface.co/UsefulSensors/moonshine/resolve/main/ctranslate2/tiny/tokenizer.json',
-            ),
-            sttModelType: SttModelType.moonshine,
-          );
-          final whisper = SttModelSpec(
-            name: 'whisper-tiny',
-            modelSource: NetworkSource(
-              'https://huggingface.co/litert-community/whisper-tiny/resolve/main/whisper_tiny_30s_f32.tflite',
-            ),
-            tokenizerSource: NetworkSource(
-              'https://huggingface.co/openai/whisper-tiny/resolve/main/tokenizer.json',
-            ),
-            sttModelType: SttModelType.whisper,
-          );
+      test('moonshine and whisper tokenizers stay distinct despite the same basename', () {
+        final moonshine = SttModelSpec(
+          name: 'moonshine-tiny',
+          modelSource: NetworkSource(
+            'https://huggingface.co/litert-community/moonshine-tiny/resolve/main/moonshine_tiny_5s_f32.tflite',
+          ),
+          tokenizerSource: NetworkSource(
+            'https://huggingface.co/UsefulSensors/moonshine/resolve/main/ctranslate2/tiny/tokenizer.json',
+          ),
+          sttModelType: SttModelType.moonshine,
+        );
+        final whisper = SttModelSpec(
+          name: 'whisper-tiny',
+          modelSource: NetworkSource(
+            'https://huggingface.co/litert-community/whisper-tiny/resolve/main/whisper_tiny_30s_f32.tflite',
+          ),
+          tokenizerSource: NetworkSource(
+            'https://huggingface.co/openai/whisper-tiny/resolve/main/tokenizer.json',
+          ),
+          sttModelType: SttModelType.whisper,
+        );
 
-          // Both source URLs end in literally 'tokenizer.json'.
-          expect(
-            moonshine.files[1].filename,
-            isNot(equals(whisper.files[1].filename)),
-          );
-          expect(
-            moonshine.files[1].filename,
-            'moonshine_tiny_5s_f32__tokenizer.json',
-          );
-          expect(
-            whisper.files[1].filename,
-            'whisper_tiny_30s_f32__tokenizer.json',
-          );
-        },
-      );
+        // Both source URLs end in literally 'tokenizer.json'.
+        expect(
+          moonshine.files[1].filename,
+          isNot(equals(whisper.files[1].filename)),
+        );
+        expect(
+          moonshine.files[1].filename,
+          'moonshine_tiny_5s_f32__tokenizer.json',
+        );
+        expect(
+          whisper.files[1].filename,
+          'whisper_tiny_30s_f32__tokenizer.json',
+        );
+      });
     });
 
     group('Namespacing distinctness (embedding, the per-broad-type-would-fail case)', () {

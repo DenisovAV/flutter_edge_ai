@@ -125,9 +125,9 @@ Future<M> buildUnderLease<M extends Object>(
   // nothing.
   if (isClosed(model)) {
     unawaited(
-      Future<void>.sync(
-        () => close(model),
-      ).then((_) {}, onError: (Object _) {}).whenComplete(lease.release),
+      Future<void>.sync(() => close(model))
+          .then((_) {}, onError: (Object _) {})
+          .whenComplete(lease.release),
     );
   }
   return model;

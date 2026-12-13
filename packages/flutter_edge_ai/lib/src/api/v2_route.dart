@@ -136,19 +136,17 @@ Future<void> closeRepinned(
   // A built-in OS model reads no file: the cache knows it by its carrier.
   if (spec is InferenceModelSpec && readsNoFile(spec)) {
     final carrier = filelessCarrier(spec);
-    await inferenceModelCacheOf(
-      FlutterEdgeAiPlugin.instance,
-    )?.closeForRemovalWhere(
-      (identity) =>
-          readsNoFile(identity.spec) &&
-          filelessCarrier(identity.spec) == carrier,
-      () async {},
-    );
+    await inferenceModelCacheOf(FlutterEdgeAiPlugin.instance)
+        ?.closeForRemovalWhere(
+          (identity) =>
+              readsNoFile(identity.spec) &&
+              filelessCarrier(identity.spec) == carrier,
+          () async {},
+        );
     return;
   }
-  await _cacheRemovalOf(
-    spec,
-  )?.call({for (final f in spec.files) f.filename}, () async {});
+  await _cacheRemovalOf(spec)
+      ?.call({for (final f in spec.files) f.filename}, () async {});
 }
 
 /// After [draft] installed through [installThroughV2] is active (or

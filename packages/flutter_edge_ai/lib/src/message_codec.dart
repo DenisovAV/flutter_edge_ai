@@ -52,8 +52,9 @@ typedef MessageMediaWriter = Future<String> Function(MessageMedia media);
 
 /// Returns the bytes a [MessageMediaWriter] stored under
 /// [MessageMediaReference.reference], for [MessageTranscriptCodec.decode].
-typedef MessageMediaReader =
-    Future<Uint8List> Function(MessageMediaReference reference);
+typedef MessageMediaReader = Future<Uint8List> Function(
+  MessageMediaReference reference,
+);
 
 /// Writes a list of [Message]s as versioned JSON and reads it back (#824).
 ///

@@ -2,7 +2,7 @@ name: Pinned Flutter SDK
 description: Install a verified Flutter Git tag without release-manifest discovery.
 inputs:
   flutter-version:
-    description: Contract SDK (3.47.1) or declared minimum (3.44.0).
+    description: Contract SDK (3.47.1), llama's declared minimum (3.44.0) or core's (3.47.0).
     default: '3.47.1'
 runs:
   using: composite
@@ -17,6 +17,7 @@ runs:
         flutter_version="${{ inputs.flutter-version }}"
         case "$flutter_version" in
           3.47.1) pinned_commit=6655482ec06e547f90abf8ae7590466f4415978d ;;
+          3.47.0) pinned_commit=4cf24164269a5ebf0c16a028a00727d0e77bbb05 ;;
           3.44.0) pinned_commit=559ffa3f75e7402d65a8def9c28389a9b2e6fe42 ;;
           *) echo "Unsupported SDK pin: $flutter_version" >&2; exit 1 ;;
         esac

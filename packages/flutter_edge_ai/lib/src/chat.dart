@@ -284,10 +284,8 @@ class InferenceChat {
         ModelFileType.task, // Default to task for backward compatibility
     this.toolChoice =
         ToolChoice.auto, // Default to auto for backward compatibility
-    bool?
-    runtimeInjectsToolDeclarations, // engine override; null → derive from format
-    String?
-    systemInstruction, // kept for API compatibility, forwarded to session via sessionCreator
+    bool? runtimeInjectsToolDeclarations, // engine override; null → derive from format
+    String? systemInstruction, // kept for API compatibility, forwarded to session via sessionCreator
     ChatTurnHooks? turnHooks, // null = core's
   }) : _runtimeInjectsToolDeclarationsOverride = runtimeInjectsToolDeclarations,
        _hooks = turnHooks ?? ChatTurnHooks();
@@ -1408,8 +1406,7 @@ class InferenceChat {
                 );
               }
               funcBuffer = token;
-              shouldAddToBuffer =
-                  false; // Don't add to main buffer while we determine if it's JSON
+              shouldAddToBuffer = false; // Don't add to main buffer while we determine if it's JSON
             } else if (_functionGemmaText &&
                 token.trim() == functionGemmaEndCall) {
               // The call's closing brace already completed the buffer, so this

@@ -84,22 +84,19 @@ void main() {
     return backend;
   }
 
-  test(
-    'desktop: the language reaches RuntimeConfig on the first load',
-    () async {
-      // The original #500 bug, on the shell no test covered: the parameter was
-      // accepted and dropped before RuntimeConfig. Deleting `language: language`
-      // from the desktop shell's sttConfig fails here.
-      final backend = await installWhisper();
+  test('desktop: the language reaches RuntimeConfig on the first load', () async {
+    // The original #500 bug, on the shell no test covered: the parameter was
+    // accepted and dropped before RuntimeConfig. Deleting `language: language`
+    // from the desktop shell's sttConfig fails here.
+    final backend = await installWhisper();
 
-      final recognizer = await FlutterEdgeAi.getActiveStt(language: 'de');
+    final recognizer = await FlutterEdgeAi.getActiveStt(language: 'de');
 
-      expect(backend.lastConfig?.language, 'de');
-      expect(recognizer.language, 'de');
+    expect(backend.lastConfig?.language, 'de');
+    expect(recognizer.language, 'de');
 
-      await recognizer.close();
-    },
-  );
+    await recognizer.close();
+  });
 
   test(
     'desktop: a second call in a new language yields that language',

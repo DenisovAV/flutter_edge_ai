@@ -201,9 +201,8 @@ Future<R> withInstallationId<R extends Object>(
     id = draft.installationId;
   } else if (_noInstallationOnTheWeb(spec)) {
     id = null;
-  } else if (spec case InferenceModelSpec(
-    fileType: ModelFileType.builtIn,
-  ) when ServiceRegistry.instance.v2Storage != null) {
+  } else if (spec case InferenceModelSpec(fileType: ModelFileType.builtIn)
+      when ServiceRegistry.instance.v2Storage != null) {
     // Its own installation, whatever file a record names like its carrier.
     id = InstallationDraft.fileless(spec).installationId;
   } else {
@@ -260,9 +259,8 @@ String installationIdOfInstalled(ModelSpec spec) {
     );
   }
   final native = ServiceRegistry.instance.v2Storage != null;
-  if (spec case InferenceModelSpec(
-    fileType: ModelFileType.builtIn,
-  ) when native) {
+  if (spec case InferenceModelSpec(fileType: ModelFileType.builtIn)
+      when native) {
     return InstallationDraft.fileless(spec).installationId;
   }
   if (native) {
@@ -290,9 +288,9 @@ Future<FoundInstallation> installationOfRole(
 }) async {
   final manager = FlutterEdgeAiPlugin.instance.modelManager;
   await manager.ensureInitialized();
-  final found = (await _installations(
-    manager,
-  )).where((f) => installationIdOf(f) == installationId).firstOrNull;
+  final found = (await _installations(manager))
+      .where((f) => installationIdOf(f) == installationId)
+      .firstOrNull;
   if (found == null) {
     // One this release does not list.
     switch (await ServiceRegistry.instance.v2Storage?.storedManifest(
@@ -467,9 +465,8 @@ Future<bool> _isActive(
   if (await activeInstallationIdOfRole(role!) == id) return true;
   // Restored by its files' paths, no id written (C2).
   final paths = {
-    ...?(await ServiceRegistry.instance.v2Storage?.filesOfInstallation(
-      id,
-    ))?.values,
+    ...?(await ServiceRegistry.instance.v2Storage?.filesOfInstallation(id))
+        ?.values,
   };
   return active.files.any(
     (f) => switch (f.source) {

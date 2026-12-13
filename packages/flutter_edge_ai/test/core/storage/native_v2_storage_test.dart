@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
 import '../../support/v2_test_root.dart' show DraftDirs;
+
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/handlers/fetched_file.dart';
 import 'package:flutter_edge_ai/src/infrastructure/in_memory_model_repository.dart';
@@ -143,9 +144,8 @@ void main() {
     test(
       'a pinned installation gives its pin, for a load as for an install',
       () async {
-        final d = InstallationDraft.of(
-          spec,
-        ).fromCatalog((name: 'catalog_a', variant: 'tiny'));
+        final d = InstallationDraft.of(spec)
+            .fromCatalog((name: 'catalog_a', variant: 'tiny'));
         await store.put(
           'inst_${d.installationId}',
           d
@@ -218,9 +218,8 @@ void main() {
 
     test('a damaged installation keeps its pin, a built-in model\'s as a '
         'file model\'s', () async {
-      final d = InstallationDraft.fileless(
-        builtIn,
-      ).fromCatalog((name: 'catalog_a', variant: 'os'));
+      final d = InstallationDraft.fileless(builtIn)
+          .fromCatalog((name: 'catalog_a', variant: 'os'));
       final json = d
           .manifest(sizes: const {}, installedAt: DateTime.utc(2026))
           .encode();
@@ -557,12 +556,10 @@ void main() {
 
       await v2.records.deleteModel(lora);
 
-      final stored =
-          jsonDecode(
-                store
-                    .snapshot['inst_${InstallationDraft.of(withLora).installationId}']!,
-              )
-              as Map<String, dynamic>;
+      final stored = jsonDecode(
+        store
+            .snapshot['inst_${InstallationDraft.of(withLora).installationId}']!,
+      ) as Map<String, dynamic>;
       expect(stored['rev'], 2);
       expect(File(fileOf(withLora, lora)).existsSync(), isFalse);
       expect(File(fileOf(withLora, 'm.task')).existsSync(), isTrue);
@@ -583,9 +580,8 @@ void main() {
         loraSource: ModelSource.network('https://m.example/l.bin'),
         modelType: ModelType.gemmaIt,
       );
-      final d = InstallationDraft.of(
-        withLora,
-      ).fromCatalog((name: 'catalog_a', variant: 'tiny'));
+      final d = InstallationDraft.of(withLora)
+          .fromCatalog((name: 'catalog_a', variant: 'tiny'));
       await store.put(
         'inst_${d.installationId}',
         d
@@ -917,9 +913,8 @@ void main() {
 
     expect(await v2.filesOf(old), isNull);
     expect(
-      Directory(
-        p.join(root.path, 'i', InstallationDraft.of(old).dir),
-      ).existsSync(),
+      Directory(p.join(root.path, 'i', InstallationDraft.of(old).dir))
+          .existsSync(),
       isFalse,
     );
     expect(await v2.filesOf(next), isNotNull);

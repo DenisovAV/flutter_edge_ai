@@ -271,9 +271,8 @@ void main() {
 
     test('recording the file fails: the completion is not consumed, for the '
         'next install', () async {
-      when(
-        () => repository.saveModel(any()),
-      ).thenAnswer((_) async => throw StateError('disk full'));
+      when(() => repository.saveModel(any()))
+          .thenAnswer((_) async => throw StateError('disk full'));
       await expectLater(
         handler(completion: _stated).install(_source),
         throwsA(isA<StateError>()),
@@ -286,9 +285,8 @@ void main() {
       final subject = handler(completion: _stated);
       // Nothing there when asked, the downloaded file once it has run.
       var downloaded = false;
-      when(
-        () => files.getFileSize(_path),
-      ).thenAnswer((_) async => downloaded ? 2048 : 0);
+      when(() => files.getFileSize(_path))
+          .thenAnswer((_) async => downloaded ? 2048 : 0);
       when(
         () => downloads.download(
           any(),
@@ -343,9 +341,9 @@ void main() {
 
     test('downloaded again on a size mismatch', () async {
       final lines = await _printed(
-        () => handler(
-          completion: _Completion(4096, 'X-Linked-Size'),
-        ).install(_source),
+        () =>
+            handler(completion: _Completion(4096, 'X-Linked-Size'))
+                .install(_source),
       );
       expect(lines.single, allOf(contains('4096'), contains('X-Linked-Size')));
       expect(lines.single, contains('downloading it again'));
@@ -370,9 +368,9 @@ void main() {
           'key=AIzasecret',
         ])
           _printed(
-            () => handler(
-              completion: _stated,
-            ).install(NetworkSource('$_url?$query')),
+            () =>
+                handler(completion: _stated)
+                    .install(NetworkSource('$_url?$query')),
           ).then((lines) {
             expect(lines.single, isNot(contains('secret')), reason: query);
             expect(lines.single, contains('($_url)'), reason: query);
@@ -561,9 +559,8 @@ void main() {
     });
 
     test('recording the file fails: the completion is not consumed', () async {
-      when(
-        () => repository.saveModel(any()),
-      ).thenAnswer((_) async => throw StateError('disk full'));
+      when(() => repository.saveModel(any()))
+          .thenAnswer((_) async => throw StateError('disk full'));
       await expectLater(
         handler(completion: _stated).installWithProgress(_source).toList(),
         throwsA(isA<StateError>()),

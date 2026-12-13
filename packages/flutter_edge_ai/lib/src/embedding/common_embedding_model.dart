@@ -126,15 +126,13 @@ final class CommonEmbeddingModel extends EmbeddingModel {
     if (requireReportedBackend && running.info.activeBackend == null) {
       // A failed placement check follows the same asynchronous cleanup gate as
       // a failed load: fail this caller now, but never overlap the next model.
-      final cleanup = Future<void>.sync(running.close).catchError((
-        Object e,
-        StackTrace st,
-      ) {
-        warnEmbeddingHost(
-          '${descriptor.engineTag} failed to close after missing '
-          'loaded accelerator information for $label: $e\n$st',
-        );
-      });
+      final cleanup = Future<void>.sync(running.close)
+          .catchError((Object e, StackTrace st) {
+            warnEmbeddingHost(
+              '${descriptor.engineTag} failed to close after missing '
+              'loaded accelerator information for $label: $e\n$st',
+            );
+          });
       onFailedLoadCleanup?.call(cleanup);
       unawaited(cleanup);
       throw EmbeddingLoadException(

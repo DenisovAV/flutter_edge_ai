@@ -65,9 +65,9 @@ void main() {
   }
 
   test('an inference model', () async {
-    await FlutterEdgeAi.installModel(
-      modelType: ModelType.gemmaIt,
-    ).fromNetwork('https://a.example/m.task').install();
+    await FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+        .fromNetwork('https://a.example/m.task')
+        .install();
     await expectUnderV2Root(['m.task']);
   });
 
@@ -89,17 +89,17 @@ void main() {
   });
 
   test('a 2.8 install of the name takes it, and the v2 file goes', () async {
-    await FlutterEdgeAi.installModel(
-      modelType: ModelType.gemmaIt,
-    ).fromNetwork('https://a.example/m.task').install();
+    await FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+        .fromNetwork('https://a.example/m.task')
+        .install();
     final v2File = File(await FlutterEdgeAi.getModelPath('m.task'));
 
     final picked = await Directory.systemTemp.createTemp('fea_picked_');
     addTearDown(() => picked.delete(recursive: true));
     final own = File(p.join(picked.path, 'm.task'))..writeAsBytesSync(_bytes);
-    await FlutterEdgeAi.installModel(
-      modelType: ModelType.gemmaIt,
-    ).fromFile(own.path).install();
+    await FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+        .fromFile(own.path)
+        .install();
 
     expect(await FlutterEdgeAi.getModelPath('m.task'), own.path);
     expect(v2File.existsSync(), isFalse);
@@ -119,9 +119,9 @@ void main() {
     final picked = await Directory.systemTemp.createTemp('fea_picked_');
     addTearDown(() => picked.delete(recursive: true));
     final own = File(p.join(picked.path, 'm.task'))..writeAsBytesSync(_bytes);
-    await FlutterEdgeAi.installModel(
-      modelType: ModelType.gemmaIt,
-    ).fromFile(own.path).install();
+    await FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+        .fromFile(own.path)
+        .install();
 
     await installX();
 
@@ -139,14 +139,14 @@ void main() {
 
   test('fromFile of the path core gave for an install storage v2 model is '
       'that model: its files stay', () async {
-    await FlutterEdgeAi.installModel(
-      modelType: ModelType.gemmaIt,
-    ).fromNetwork('https://a.example/m.task').install();
+    await FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+        .fromNetwork('https://a.example/m.task')
+        .install();
     final at = await FlutterEdgeAi.getModelPath('m.task');
 
-    await FlutterEdgeAi.installModel(
-      modelType: ModelType.gemmaIt,
-    ).fromFile(at).install();
+    await FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+        .fromFile(at)
+        .install();
 
     expect(File(at).existsSync(), isTrue);
     final manager = FlutterEdgeAiPlugin.instance.modelManager;
@@ -189,9 +189,9 @@ void main() {
   test('an install of the name from another source replaces it once '
       'active; a failed one keeps it', () async {
     Future<InferenceInstallation> install(String url) =>
-        FlutterEdgeAi.installModel(
-          modelType: ModelType.gemmaIt,
-        ).fromNetwork(url).install();
+        FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+            .fromNetwork(url)
+            .install();
     await install('https://a.example/m.task');
     final first = File(await FlutterEdgeAi.getModelPath('m.task'));
 
@@ -214,9 +214,9 @@ void main() {
 
   test('a cancel that lands once the files are published does not stop '
       'the install: it is active, and the one it replaced is gone', () async {
-    await FlutterEdgeAi.installModel(
-      modelType: ModelType.gemmaIt,
-    ).fromNetwork('https://a.example/m.task').install();
+    await FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+        .fromNetwork('https://a.example/m.task')
+        .install();
     final first = File(await FlutterEdgeAi.getModelPath('m.task'));
 
     final token = CancelToken();
@@ -225,9 +225,10 @@ void main() {
     _Downloads.afterWrite = () => unawaited(
       ServiceRegistry.instance.lifecycleLane.run(() => gate.future),
     );
-    final install = FlutterEdgeAi.installModel(
-      modelType: ModelType.gemmaIt,
-    ).fromNetwork('https://b.example/m.task').withCancelToken(token).install();
+    final install = FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+        .fromNetwork('https://b.example/m.task')
+        .withCancelToken(token)
+        .install();
     await pumpEventQueue();
     await Future<void>.delayed(const Duration(milliseconds: 50));
     _Downloads.afterWrite = null;
@@ -283,9 +284,9 @@ void main() {
                 .spec,
         clashing: (d) async {
           await write(['m.task']);
-          await FlutterEdgeAi.installModel(
-            modelType: ModelType.gemmaIt,
-          ).fromFile(p.join(d, 'm.task')).install();
+          await FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+              .fromFile(p.join(d, 'm.task'))
+              .install();
         },
       ),
       _Role(
@@ -396,9 +397,9 @@ void main() {
         ),
       );
 
-      await FlutterEdgeAi.installModel(
-        modelType: ModelType.gemmaIt,
-      ).fromNetwork('https://a.example/m.task').install();
+      await FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+          .fromNetwork('https://a.example/m.task')
+          .install();
 
       expect(copy.existsSync(), isFalse);
       expect(await legacy.loadModel('m.task'), isNull);
@@ -413,16 +414,16 @@ void main() {
 
     test('a refused fromFile (install(activate: false) over the active '
         'model\'s name) leaves its install storage v2 installation', () async {
-      await FlutterEdgeAi.installModel(
-        modelType: ModelType.gemmaIt,
-      ).fromNetwork('https://a.example/m.task').install();
+      await FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+          .fromNetwork('https://a.example/m.task')
+          .install();
       final at = await FlutterEdgeAi.getModelPath('m.task');
       await write(['m.task']);
 
       await expectLater(
-        FlutterEdgeAi.installModel(
-          modelType: ModelType.gemmaIt,
-        ).fromFile(p.join(user.path, 'm.task')).install(activate: false),
+        FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+            .fromFile(p.join(user.path, 'm.task'))
+            .install(activate: false),
         throwsA(isA<StateError>()),
       );
       expect(File(at).existsSync(), isTrue);
@@ -638,9 +639,9 @@ void main() {
 
   test('storage stats count the files under the v2 root', () async {
     final before = await FlutterEdgeAi.getStorageInfo();
-    await FlutterEdgeAi.installModel(
-      modelType: ModelType.gemmaIt,
-    ).fromNetwork('https://a.example/m.task').install();
+    await FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+        .fromNetwork('https://a.example/m.task')
+        .install();
     final after = await FlutterEdgeAi.getStorageInfo();
     expect(after.totalFiles, before.totalFiles + 1);
     expect(after.totalSizeBytes, before.totalSizeBytes + _bytes.length);
@@ -670,9 +671,9 @@ final class _Role {
     String at(int i) => p.join(directory, spec.files[i].filename);
     switch (spec) {
       case InferenceModelSpec():
-        await FlutterEdgeAi.installModel(
-          modelType: ModelType.gemmaIt,
-        ).fromFile(at(0)).install();
+        await FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+            .fromFile(at(0))
+            .install();
       case EmbeddingModelSpec():
         await FlutterEdgeAi.installEmbedder()
             .modelFromFile(at(0))
@@ -703,9 +704,8 @@ final class _Downloads implements DownloadService {
     String targetPath, {
     String? token,
     CancelToken? cancelToken,
-  }) => File(
-    targetPath,
-  ).writeAsBytes(sizes.containsKey(url) ? Uint8List(sizes[url]!) : _bytes);
+  }) => File(targetPath)
+      .writeAsBytes(sizes.containsKey(url) ? Uint8List(sizes[url]!) : _bytes);
 
   @override
   Stream<int> downloadWithProgress(
@@ -717,9 +717,8 @@ final class _Downloads implements DownloadService {
     bool? foreground,
   }) async* {
     if (failing) throw const HttpException('refused');
-    await File(
-      targetPath,
-    ).writeAsBytes(sizes.containsKey(url) ? Uint8List(sizes[url]!) : _bytes);
+    await File(targetPath)
+        .writeAsBytes(sizes.containsKey(url) ? Uint8List(sizes[url]!) : _bytes);
     afterWrite?.call();
     yield 100;
   }

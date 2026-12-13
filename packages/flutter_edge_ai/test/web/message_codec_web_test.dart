@@ -85,9 +85,11 @@ void main() {
           _call({'d': 1.0, 'big': 'BIG'}),
         ]),
       ).replaceFirst('"BIG"', '9007199254740993');
-      final args = (await codec.decode(
-        jsonDecode(text),
-      )).single.toolCalls.single.args;
+      final args = (await codec.decode(jsonDecode(text)))
+          .single
+          .toolCalls
+          .single
+          .args;
       expect(args['d'], isA<int>());
       expect(args['d'], 1);
       // 2^53 + 1 is not a JS number: it reads back as 2^53.

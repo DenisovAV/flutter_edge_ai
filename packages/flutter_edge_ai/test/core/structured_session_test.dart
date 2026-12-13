@@ -1387,11 +1387,9 @@ void main() {
           resolver: (r) => _carry(
             r,
             tools: r.tools,
-            responseFormat:
-                ResponseFormat.jsonSchema(
-                      (_order as JsonSchemaResponseFormat).schema,
-                    )
-                    as JsonSchemaResponseFormat,
+            responseFormat: ResponseFormat.jsonSchema(
+              (_order as JsonSchemaResponseFormat).schema,
+            ) as JsonSchemaResponseFormat,
           ),
         );
         final chat = await copying.openChat(responseFormat: _order);

@@ -388,14 +388,12 @@ void main() {
       );
       final draft = InstallationDraft.of(spec);
       expect([for (final f in draft.files) f.role], ['checkpoint', 'auto']);
-      final rebuilt =
-          specOfManifest(
-                draft.manifest(
-                  sizes: {for (final f in draft.files) f.path: 1},
-                  installedAt: DateTime.utc(2026),
-                ),
-              )
-              as ImageGenModelSpec;
+      final rebuilt = specOfManifest(
+        draft.manifest(
+          sizes: {for (final f in draft.files) f.path: 1},
+          installedAt: DateTime.utc(2026),
+        ),
+      ) as ImageGenModelSpec;
       expect(rebuilt.name, 'SD-Turbo');
       expect(
         [for (final f in rebuilt.files) f.role],

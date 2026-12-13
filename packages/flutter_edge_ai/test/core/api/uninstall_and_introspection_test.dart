@@ -282,9 +282,10 @@ void main() {
           () => FlutterEdgeAi.uninstallImageGenerator(),
           () => FlutterEdgeAi.uninstallImageGenerator('imageGen:0000'),
           () => FlutterEdgeAi.clearActiveImageGenIdentity(),
-          () => FlutterEdgeAi.installCustomModel(
-            name: 'yolo',
-          ).fromNetwork('https://example.com/yolo.tflite').install(),
+          () =>
+              FlutterEdgeAi.installCustomModel(name: 'yolo')
+                  .fromNetwork('https://example.com/yolo.tflite')
+                  .install(),
           () => FlutterEdgeAi.customInstallation('yolo'),
           () => FlutterEdgeAi.uninstallCustomModel('yolo'),
         ]) {

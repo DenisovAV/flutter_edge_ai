@@ -166,29 +166,23 @@ void main() {
       ]);
     });
 
-    test(
-      'tokenLevel uses the mask the graph echoed over the tokenizer mask',
-      () async {
-        // The graph padded to 3 positions and says the third is padding; the
-        // tokenizer's own mask (all ones, for 3 ids of 'a' + BOS/EOS) would pool
-        // the lopsided padding row in.
-        final pass = _FakePass(
-          contract: EmbeddingOutputContract.tokenLevel,
-          result: const ForwardResult(
-            values: [1, 0, 0, 1, 999, 0],
-            shape: [1, 3, 2],
-            attentionMask: [1, 1, 0],
-          ),
-        );
-        await pass.load();
-        final vector = await pass.embed(
-          EmbeddingInput.text('a'),
-          TaskType.none,
-        );
-        expect(vector[0], closeTo(0.70710678, 1e-6));
-        expect(vector[1], closeTo(0.70710678, 1e-6));
-      },
-    );
+    test('tokenLevel uses the mask the graph echoed over the tokenizer mask', () async {
+      // The graph padded to 3 positions and says the third is padding; the
+      // tokenizer's own mask (all ones, for 3 ids of 'a' + BOS/EOS) would pool
+      // the lopsided padding row in.
+      final pass = _FakePass(
+        contract: EmbeddingOutputContract.tokenLevel,
+        result: const ForwardResult(
+          values: [1, 0, 0, 1, 999, 0],
+          shape: [1, 3, 2],
+          attentionMask: [1, 1, 0],
+        ),
+      );
+      await pass.load();
+      final vector = await pass.embed(EmbeddingInput.text('a'), TaskType.none);
+      expect(vector[0], closeTo(0.70710678, 1e-6));
+      expect(vector[1], closeTo(0.70710678, 1e-6));
+    });
 
     test('tokenLevel falls back to the tokenizer mask', () async {
       final pass = _FakePass(

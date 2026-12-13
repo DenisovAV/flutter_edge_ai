@@ -24,6 +24,7 @@ import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart';
 
 import '../catalog/catalog_fixtures.dart';
+
 import 'package:flutter_edge_ai/src/model_management/model_leases.dart';
 
 final _fakeBundleBytes = Uint8List(1024 * 1024 + 16);
@@ -146,9 +147,9 @@ void main() {
       );
       // Another install of its name would replace it: refused while held.
       await expectLater(
-        FlutterEdgeAi.installModel(
-          modelType: ModelType.gemmaIt,
-        ).fromNetwork('https://example.com/other/model.bin').install(),
+        FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+            .fromNetwork('https://example.com/other/model.bin')
+            .install(),
         throwsStateError,
       );
       expect(File(engine.configs.single.modelPath).existsSync(), isTrue);
@@ -172,16 +173,16 @@ void main() {
       );
 
       await expectLater(
-        FlutterEdgeAi.installModel(
-          modelType: ModelType.gemmaIt,
-        ).fromFile(pick('b').path).install(),
+        FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+            .fromFile(pick('b').path)
+            .install(),
         throwsStateError,
       );
 
       await opened.close();
-      await FlutterEdgeAi.installModel(
-        modelType: ModelType.gemmaIt,
-      ).fromFile(pick('b').path).install();
+      await FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+          .fromFile(pick('b').path)
+          .install();
     });
 
     test('$label: the replace policy\'s cleanup keeps a file an opened model '
@@ -556,9 +557,8 @@ void main() {
         expect(engine.built, hasLength(1));
 
         // A wait on the close would never end: the gate opens only below.
-        final opened = await FlutterEdgeAi.openModel(
-          spec,
-        ).timeout(const Duration(seconds: 5));
+        final opened = await FlutterEdgeAi.openModel(spec)
+            .timeout(const Duration(seconds: 5));
         expect(engine.built, hasLength(2));
         expect(gate.isCompleted, isFalse);
 

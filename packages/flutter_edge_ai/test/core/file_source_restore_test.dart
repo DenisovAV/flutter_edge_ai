@@ -307,9 +307,8 @@ void main() {
       // Core's directory, and the Documents core used on desktop before
       // 0.15.1: neither file is the one the app installed.
       await coreDirFile('picked-model.task', _modelBytes);
-      File(
-        '${fakeDocuments.path}/picked-model.task',
-      ).writeAsBytesSync(_modelBytes);
+      File('${fakeDocuments.path}/picked-model.task')
+          .writeAsBytesSync(_modelBytes);
 
       expect((await restart()).activeInferenceModel, isNull);
     });

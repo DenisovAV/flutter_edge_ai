@@ -234,9 +234,8 @@ void main() {
 
   test('orElse keeps set fields and fills unset ones', () {
     expect(
-      const SamplingParams(
-        topK: 5,
-      ).orElse(const SamplingParams(temperature: 0.3, topK: 9)),
+      const SamplingParams(topK: 5)
+          .orElse(const SamplingParams(temperature: 0.3, topK: 9)),
       const SamplingParams(temperature: 0.3, topK: 5),
     );
   });

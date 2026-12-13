@@ -15,9 +15,10 @@ import 'package:shared_preferences_web/shared_preferences_web.dart';
 
 JSObject get _localStorage => globalContext['localStorage']! as JSObject;
 
-String? _get(String key) =>
-    (_localStorage.callMethod<JSAny?>('getItem'.toJS, key.toJS) as JSString?)
-        ?.toDart;
+String? _get(String key) => (_localStorage.callMethod<JSAny?>(
+  'getItem'.toJS,
+  key.toJS,
+) as JSString?)?.toDart;
 
 void _set(String key, String value) =>
     _localStorage.callMethod<JSAny?>('setItem'.toJS, key.toJS, value.toJS);

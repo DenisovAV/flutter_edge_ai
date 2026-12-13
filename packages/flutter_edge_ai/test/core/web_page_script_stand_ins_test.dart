@@ -36,9 +36,8 @@ int _arity(String params) =>
     params.split(',').where((p) => p.trim().isNotEmpty).length;
 
 void main() {
-  final standIns = File(
-    'test/web/web_page_script_stand_ins.js',
-  ).readAsStringSync();
+  final standIns = File('test/web/web_page_script_stand_ins.js')
+      .readAsStringSync();
 
   test('each cache_api.js stand-in matches the real function', () {
     final real = _windowFunctions(File('web/cache_api.js').readAsStringSync());

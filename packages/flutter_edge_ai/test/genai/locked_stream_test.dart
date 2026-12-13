@@ -61,31 +61,28 @@ String _text(ChatMessage m) =>
     m.parts.whereType<TextPart>().map((p) => p.text).join();
 
 void main() {
-  test(
-    'cancel during stage keeps the lock held until stage() finishes',
-    () async {
-      // The C1 bug: onCancel releases the mutex mid-stage, while stage() is still
-      // mutating shared session state — so a second turn can interleave.
-      final chat = _FakeChat()..stageDelay = const Duration(milliseconds: 120);
-      final sub = chat.sendMessageStream(ChatMessage.user('hi')).listen((_) {});
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-      expect(chat.genaiLock.isLocked, isTrue, reason: 'lock held during stage');
+  test('cancel during stage keeps the lock held until stage() finishes', () async {
+    // The C1 bug: onCancel releases the mutex mid-stage, while stage() is still
+    // mutating shared session state — so a second turn can interleave.
+    final chat = _FakeChat()..stageDelay = const Duration(milliseconds: 120);
+    final sub = chat.sendMessageStream(ChatMessage.user('hi')).listen((_) {});
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(chat.genaiLock.isLocked, isTrue, reason: 'lock held during stage');
 
-      await sub.cancel(); // cancel while stage() still has ~100ms to run
-      expect(
-        chat.genaiLock.isLocked,
-        isTrue,
-        reason: 'lock must NOT be released mid-stage',
-      );
+    await sub.cancel(); // cancel while stage() still has ~100ms to run
+    expect(
+      chat.genaiLock.isLocked,
+      isTrue,
+      reason: 'lock must NOT be released mid-stage',
+    );
 
-      await Future<void>.delayed(const Duration(milliseconds: 160));
-      expect(
-        chat.genaiLock.isLocked,
-        isFalse,
-        reason: 'lock released once stage() completes',
-      );
-    },
-  );
+    await Future<void>.delayed(const Duration(milliseconds: 160));
+    expect(
+      chat.genaiLock.isLocked,
+      isFalse,
+      reason: 'lock released once stage() completes',
+    );
+  });
 
   test(
     'a queued turn cancelled before acquiring never stages (no lock theft)',

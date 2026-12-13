@@ -43,17 +43,15 @@ void main() {
 
   test('downgrade: a record with the id reads, field by field, as the one '
       '2.8 wrote, and a key 2.8 does not know is no refusal', () {
-    final withId =
-        jsonDecode(
-              ActiveEmbeddingIdentityRecord.fromSpec(
-                spec,
-                installationId: 'embedding:0123456789abcdef',
-              ).encode(),
-            )
-            as Map<String, dynamic>;
-    final without =
-        jsonDecode(ActiveEmbeddingIdentityRecord.fromSpec(spec).encode())
-            as Map<String, dynamic>;
+    final withId = jsonDecode(
+      ActiveEmbeddingIdentityRecord.fromSpec(
+        spec,
+        installationId: 'embedding:0123456789abcdef',
+      ).encode(),
+    ) as Map<String, dynamic>;
+    final without = jsonDecode(
+      ActiveEmbeddingIdentityRecord.fromSpec(spec).encode(),
+    ) as Map<String, dynamic>;
     expect(withId..remove('installationId'), without);
     final future = ActiveEmbeddingIdentityRecord.decode(
       jsonEncode({...without, 'aLaterField': 'x'}),

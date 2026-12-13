@@ -558,11 +558,8 @@ class FlutterEdgeAi {
     ];
     // Built once for the registered providers (in their order): a getter an
     // app reads from build() does not merge the catalogs again.
-    if (_catalog case (
-      final r,
-      final p,
-      final c,
-    ) when identical(r, registry) && listEquals(p, providers)) {
+    if (_catalog case (final r, final p, final c)
+        when identical(r, registry) && listEquals(p, providers)) {
       return c;
     }
     final built = RegisteredCatalog(providers);

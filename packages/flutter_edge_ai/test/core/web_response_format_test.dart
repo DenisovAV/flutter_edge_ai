@@ -13,15 +13,13 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test('schemaJson keeps an integer-like key where the caller put it', () {
-    final format =
-        ResponseFormat.jsonSchema({
-              'type': 'object',
-              'properties': {
-                'b': {'type': 'string'},
-                '1': {'type': 'string'},
-              },
-            })
-            as JsonSchemaResponseFormat;
+    final format = ResponseFormat.jsonSchema({
+      'type': 'object',
+      'properties': {
+        'b': {'type': 'string'},
+        '1': {'type': 'string'},
+      },
+    }) as JsonSchemaResponseFormat;
     expect(
       format.schemaJson,
       '{"type":"object","properties":{"b":{"type":"string"},'
@@ -38,9 +36,9 @@ void main() {
   });
 
   test('the reply check refuses what JSON.parse would not take either', () {
-    final format =
-        ResponseFormat.jsonSchema({'type': 'number'})
-            as JsonSchemaResponseFormat;
+    final format = ResponseFormat.jsonSchema({
+      'type': 'number',
+    }) as JsonSchemaResponseFormat;
     expect(structuredReplyFailure(format, '1', TurnEnd.endOfSequence), isNull);
     for (final text in [' 1', '1e400']) {
       expect(

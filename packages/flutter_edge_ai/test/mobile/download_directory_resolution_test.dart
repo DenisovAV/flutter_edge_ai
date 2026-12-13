@@ -18,6 +18,7 @@ import 'package:flutter_edge_ai/src/mobile/smart_downloader.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/temp_path_provider.dart';
+
 import 'package:path/path.dart' as p;
 
 void main() {

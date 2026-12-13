@@ -9,6 +9,7 @@ import 'package:flutter_edge_ai/src/di/service_registry.dart';
 
 import '../support/installed_records.dart';
 import '../support/temp_path_provider.dart';
+
 import 'package:shared_preferences/shared_preferences.dart';
 
 TtsModelSpec _spec() => TtsModelSpec.fromManifest(

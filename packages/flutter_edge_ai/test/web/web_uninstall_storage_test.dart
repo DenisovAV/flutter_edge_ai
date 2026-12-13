@@ -259,9 +259,8 @@ Future<bool> _inOpfs(String name) async =>
 
 /// The location [name]'s record keeps, as stored.
 Future<String?> _locationOf(String name) async =>
-    (await ServiceRegistry.instance.modelRepository.loadModel(
-      name,
-    ))?.webLocation;
+    (await ServiceRegistry.instance.modelRepository.loadModel(name))
+        ?.webLocation;
 
 /// [name]'s record as 2.8 wrote it: without a location.
 Future<void> _dropLocation(String name) async {
@@ -1859,9 +1858,8 @@ void main() {
           throwsA(anything),
         );
         expect(
-          ((await ServiceRegistry.instance.modelRepository.loadModel(
-                    name,
-                  ))!.source
+          ((await ServiceRegistry.instance.modelRepository.loadModel(name))!
+                      .source
                   as NetworkSource)
               .url,
           older,
@@ -2068,9 +2066,8 @@ void main() {
             .install(newer, targetFilename: name);
 
         expect(
-          ((await ServiceRegistry.instance.modelRepository.loadModel(
-                    name,
-                  ))!.source
+          ((await ServiceRegistry.instance.modelRepository.loadModel(name))!
+                      .source
                   as NetworkSource)
               .url,
           (newer as NetworkSource).url,

@@ -80,9 +80,10 @@ void main() {
         // path later.
         await loraFile.writeAsBytes(_fakeModelBytes);
 
-        await FlutterEdgeAi.installModel(
-          modelType: ModelType.general,
-        ).fromFile(modelFile.path).withLoraFromFile(loraFile.path).install();
+        await FlutterEdgeAi.installModel(modelType: ModelType.general)
+            .fromFile(modelFile.path)
+            .withLoraFromFile(loraFile.path)
+            .install();
 
         final repository = ServiceRegistry.instance.modelRepository;
         expect(await repository.isInstalled('model.bin'), isTrue);
@@ -189,9 +190,8 @@ void main() {
         );
         expect(
           persisted.tokenizerSource,
-          ModelSource.network(
-            'https://example.com/sentencepiece.model',
-          ).encode(),
+          ModelSource.network('https://example.com/sentencepiece.model')
+              .encode(),
         );
         expect(
           prefs.getString(PreferencesKeys.activeEmbeddingFilename),
@@ -404,9 +404,8 @@ void main() {
       () async {
         final oldSpec = _embeddingSpecForTest('restore-old');
         final persistence = _MemoryEmbeddingIdentityPersistence()
-          ..encodedRecord = ActiveEmbeddingIdentityRecord.fromSpec(
-            oldSpec,
-          ).encode();
+          ..encodedRecord = ActiveEmbeddingIdentityRecord.fromSpec(oldSpec)
+              .encode();
         final fileSystem = _SuspendingFileSystemService();
         await ServiceRegistry.initialize(fileSystemService: fileSystem);
         // Installed, so only the lease decides whether the restore publishes.
@@ -427,9 +426,8 @@ void main() {
         expect(restoringManager.activeEmbeddingModel, isNull);
         expect(clearingManager.activeEmbeddingModel, isNull);
         expect(
-          ActiveEmbeddingIdentityRecord.tryDecode(
-            persistence.encodedRecord,
-          )!.active,
+          ActiveEmbeddingIdentityRecord.tryDecode(persistence.encodedRecord)!
+              .active,
           isFalse,
         );
       },
@@ -441,9 +439,8 @@ void main() {
         final oldSpec = _embeddingSpecForTest('restore-old-switch');
         final newSpec = _embeddingSpecForTest('restore-new-switch');
         final persistence = _MemoryEmbeddingIdentityPersistence()
-          ..encodedRecord = ActiveEmbeddingIdentityRecord.fromSpec(
-            oldSpec,
-          ).encode();
+          ..encodedRecord = ActiveEmbeddingIdentityRecord.fromSpec(oldSpec)
+              .encode();
         final fileSystem = _SuspendingFileSystemService();
         await ServiceRegistry.initialize(fileSystemService: fileSystem);
         // Installed, so only the lease decides whether the restore publishes.
@@ -579,9 +576,8 @@ void main() {
               'would hit the injected failure',
         );
         expect(
-          ActiveEmbeddingIdentityRecord.tryDecode(
-            persistence.encodedRecord,
-          )?.active,
+          ActiveEmbeddingIdentityRecord.tryDecode(persistence.encodedRecord)
+              ?.active,
           isFalse,
         );
         expect(manager.activeEmbeddingModel, isNull);
@@ -1348,12 +1344,10 @@ void main() {
         final fs = ServiceRegistry.instance.fileSystemService;
         const modelName = 'legacy-model.tflite';
         const tokenizerName = 'legacy-tokenizer.model';
-        await File(
-          await fs.getWriteTargetPath(modelName),
-        ).writeAsBytes(_fakeModelBytes);
-        await File(
-          await fs.getWriteTargetPath(tokenizerName),
-        ).writeAsBytes(_fakeCompanionBytes);
+        await File(await fs.getWriteTargetPath(modelName))
+            .writeAsBytes(_fakeModelBytes);
+        await File(await fs.getWriteTargetPath(tokenizerName))
+            .writeAsBytes(_fakeCompanionBytes);
 
         for (final atomicRecord in <String>[
           '{"schemaVersion":1,"active":true,"name":"partial"}',

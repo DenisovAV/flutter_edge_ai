@@ -180,12 +180,11 @@ Never _throwKaputFromThePass() => throw StateError('kaput');
 
 Never _refuseToLoadInThePass() => throw StateError('fake pass refused to load');
 
-typedef _Start =
-    Future<EmbeddingHost> Function(
-      EmbeddingPassDescriptor<Object> descriptor, {
-      required Set<EmbeddingModality> declaredMedia,
-      required String label,
-    });
+typedef _Start = Future<EmbeddingHost> Function(
+  EmbeddingPassDescriptor<Object> descriptor, {
+  required Set<EmbeddingModality> declaredMedia,
+  required String label,
+});
 
 final _hosts = <String, _Start>{
   'isolate host': (d, {required declaredMedia, required label}) =>
@@ -585,16 +584,15 @@ void main() {
             () async {
               await expectLater(
                 Function.apply(
-                      start,
-                      [_descriptor(_Mode.failLoadGatedClose, log)],
-                      {
-                        #declaredMedia: const <EmbeddingModality>{},
-                        #label: '/models/fake.bin',
-                        #slowCloseNotice: const Duration(milliseconds: 100),
-                        #onFailedLoadCleanup: (Future<void> c) => cleanup = c,
-                      },
-                    )
-                    as Future<EmbeddingHost>,
+                  start,
+                  [_descriptor(_Mode.failLoadGatedClose, log)],
+                  {
+                    #declaredMedia: const <EmbeddingModality>{},
+                    #label: '/models/fake.bin',
+                    #slowCloseNotice: const Duration(milliseconds: 100),
+                    #onFailedLoadCleanup: (Future<void> c) => cleanup = c,
+                  },
+                ) as Future<EmbeddingHost>,
                 throwsA(isA<EmbeddingLoadException>()),
               );
               expect(

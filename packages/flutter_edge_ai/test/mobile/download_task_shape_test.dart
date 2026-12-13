@@ -67,9 +67,8 @@ void main() {
     // starts it again from byte 0.
     expect(build().allowPause, isTrue);
     expect(
-      build(
-        url: 'https://huggingface.co/org/repo/resolve/main/model.litertlm',
-      ).allowPause,
+      build(url: 'https://huggingface.co/org/repo/resolve/main/model.litertlm')
+          .allowPause,
       isTrue,
     );
   });

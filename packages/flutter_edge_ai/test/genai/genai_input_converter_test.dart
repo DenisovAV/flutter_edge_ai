@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+
 import 'package:flutter_edge_ai/genai.dart';
 import 'package:flutter_edge_ai/src/genai/genai_input_converter.dart';
 import 'package:flutter_edge_ai/src/message.dart';
@@ -43,19 +44,25 @@ void main() {
     );
   });
 
-  test('a model-turn ThinkingPart is stripped, sibling parts are kept', () async {
-    // Gemma strips prior-turn thoughts from history; feeding a returned model
-    // turn (which carries its ThinkingPart) back must not throw — drop the
-    // thought, keep the answer. See genai_output_converter emitting ThinkingPart.
-    final msg = ChatMessage(
-      role: ChatMessageRole.model,
-      parts: [const ThinkingPart('secret reasoning'), TextPart('final answer')],
-    );
-    final out = await messagesFromChatMessage(msg);
-    expect(out, hasLength(1));
-    expect(out.single.text, 'final answer');
-    expect(out.single.isUser, isFalse);
-  });
+  test(
+    'a model-turn ThinkingPart is stripped, sibling parts are kept',
+    () async {
+      // Gemma strips prior-turn thoughts from history; feeding a returned model
+      // turn (which carries its ThinkingPart) back must not throw — drop the
+      // thought, keep the answer. See genai_output_converter emitting ThinkingPart.
+      final msg = ChatMessage(
+        role: ChatMessageRole.model,
+        parts: [
+          const ThinkingPart('secret reasoning'),
+          TextPart('final answer'),
+        ],
+      );
+      final out = await messagesFromChatMessage(msg);
+      expect(out, hasLength(1));
+      expect(out.single.text, 'final answer');
+      expect(out.single.isUser, isFalse);
+    },
+  );
 
   test('a pure-thought model turn yields no staged Message', () async {
     final msg = ChatMessage(

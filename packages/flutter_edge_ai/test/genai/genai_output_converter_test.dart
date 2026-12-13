@@ -56,9 +56,9 @@ void main() {
       ['c1', 'g'],
     );
     expect(
-      chatMessageFromParts(
-        calls: const [withId, withoutId],
-      ).parts.whereType<ToolPart>().map((t) => t.callId),
+      chatMessageFromParts(calls: const [withId, withoutId]).parts
+          .whereType<ToolPart>()
+          .map((t) => t.callId),
       ['c1', 'g'],
     );
   });

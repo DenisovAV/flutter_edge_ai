@@ -20,6 +20,7 @@ library;
 
 import 'package:flutter_edge_ai/src/model_management/model_leases.dart'
     show ModelLeases;
+
 import 'dart:async';
 import 'dart:io';
 
@@ -44,13 +45,12 @@ import 'package:path/path.dart' as p;
 
 /// Writes [source]'s bytes to [partPath] (`NetworkSourceHandler.fetchTo`,
 /// `fetchAssetTo`).
-typedef PartFetch =
-    Future<FetchedFile> Function(
-      ModelSource source,
-      String partPath, {
-      CancelToken? cancelToken,
-      void Function(int percent)? onProgress,
-    });
+typedef PartFetch = Future<FetchedFile> Function(
+  ModelSource source,
+  String partPath, {
+  CancelToken? cancelToken,
+  void Function(int percent)? onProgress,
+});
 
 /// The store key that makes the store authoritative over `i/` (7.3
 /// step 0; stored as `fea_v2_root` under the store's namespace), and its
@@ -423,10 +423,12 @@ final class V2Install {
     InstallationDraft draft,
     InstallationManifest? previous,
   ) {
-    if ((draft.catalog, previous?.catalog) case (
-      (name: final wanted, variant: _),
-      (name: final pinned, variant: final variant),
-    ) when wanted != pinned) {
+    if ((draft.catalog, previous?.catalog)
+        case (
+          (name: final wanted, variant: _),
+          (name: final pinned, variant: final variant),
+        )
+        when wanted != pinned) {
       throw ModelStorageException(
         '${draft.displayName} was not installed: it is installed from '
             "$pinned's catalog ($variant), so it runs only on that "
@@ -561,9 +563,8 @@ final class V2Install {
     // refused.
     final replaced = replacedInstallations(draft, [
       for (final m in all)
-        if (m case OwnManifest(
-          :final manifest,
-        ) when manifest.state == InstallationState.installed)
+        if (m case OwnManifest(:final manifest)
+            when manifest.state == InstallationState.installed)
           manifest,
     ]);
     // An installation this one would replace (its slot's: a custom model's
@@ -601,9 +602,8 @@ final class V2Install {
       await _store.put(rootSentinelKey, rootSentinelValue);
     }
     for (final file in toWrite) {
-      await Directory(
-        p.dirname(finalPathOf(draft, file)),
-      ).create(recursive: true);
+      await Directory(p.dirname(finalPathOf(draft, file)))
+          .create(recursive: true);
     }
     // D3: flagged before any file is written into it (the flag on a
     // directory covers what is renamed into it later); a flag that fails
@@ -656,9 +656,8 @@ final class V2Install {
       draft,
       replacedInstallations(draft, [
         for (final m in await _manifests.readAll())
-          if (m case OwnManifest(
-            :final manifest,
-          ) when manifest.state == InstallationState.installed)
+          if (m case OwnManifest(:final manifest)
+              when manifest.state == InstallationState.installed)
             manifest,
       ]),
     );

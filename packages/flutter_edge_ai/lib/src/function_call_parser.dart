@@ -39,9 +39,8 @@ class FunctionCallParser {
 
   /// Check if buffer starts with function call indicators
   static bool isFunctionCallStart(String buffer, {ModelType? modelType}) {
-    return FunctionCallFormatFactory.create(
-      modelType,
-    ).isFunctionCallStart(buffer);
+    return FunctionCallFormatFactory.create(modelType)
+        .isFunctionCallStart(buffer);
   }
 
   /// Checks if buffer looks definitely like text (not a function call)
@@ -51,9 +50,8 @@ class FunctionCallParser {
 
   /// Check if function call structure is complete
   static bool isFunctionCallComplete(String buffer, {ModelType? modelType}) {
-    return FunctionCallFormatFactory.create(
-      modelType,
-    ).isFunctionCallComplete(buffer);
+    return FunctionCallFormatFactory.create(modelType)
+        .isFunctionCallComplete(buffer);
   }
 
   /// Parse a single function call based on model type

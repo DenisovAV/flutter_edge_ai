@@ -248,9 +248,9 @@ void main() {
       FlutterEdgeAiPlugin.instance.modelManager.activeInferenceModel!,
     );
     _Downloads.count = 0;
-    await FlutterEdgeAi.installModel(
-      modelType: ModelType.gemmaIt,
-    ).fromNetwork('https://a.example/m.task').install(activate: false);
+    await FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+        .fromNetwork('https://a.example/m.task')
+        .install(activate: false);
     // The active model keeps its file: not taken over, downloaded.
     expect(_Downloads.count, 1);
     expect(File(copies['m.task']!).existsSync(), isTrue);
@@ -276,9 +276,9 @@ void main() {
 
     // Refused before anything is written: the active model keeps its name.
     await expectLater(
-      FlutterEdgeAi.installModel(
-        modelType: ModelType.gemmaIt,
-      ).fromNetwork('https://b.example/m.task').install(activate: false),
+      FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+          .fromNetwork('https://b.example/m.task')
+          .install(activate: false),
       throwsA(isA<StateError>()),
     );
     await restart();
@@ -330,9 +330,9 @@ void main() {
     final copies = await installedBy28(_roles.first);
     _Downloads.count = 0;
 
-    await FlutterEdgeAi.installModel(
-      modelType: ModelType.gemmaIt,
-    ).fromNetwork('https://b.example/m.task').install();
+    await FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+        .fromNetwork('https://b.example/m.task')
+        .install();
 
     expect(_Downloads.count, 1);
     expect(File(copies['m.task']!).existsSync(), isFalse);
@@ -449,65 +449,59 @@ void main() {
     );
   });
 
-  test(
-    'a downgrade\'s install of the name from another source (after the v2 install) '
-    'keeps its 2.8 record and copy, and its identity is never restored '
-    'onto the v2 model (nothing goes by the clock)',
-    () async {
+  test('a downgrade\'s install of the name from another source (after the v2 install) '
+      'keeps its 2.8 record and copy, and its identity is never restored '
+      'onto the v2 model (nothing goes by the clock)', () async {
+    await restart();
+    await installM();
+    final v2File = File(await FlutterEdgeAi.getModelPath('m.task'));
+    final other = await legacyRecord(
+      recorded: _bytes.length,
+      onDisk: _bytes.length,
+      source: ModelSource.network('https://b.example/m.task'),
+      installedAt: DateTime.utc(2100),
+    );
+    await _dropInstallationId('inference');
+
+    for (var start = 0; start < 2; start++) {
       await restart();
-      await installM();
-      final v2File = File(await FlutterEdgeAi.getModelPath('m.task'));
-      final other = await legacyRecord(
-        recorded: _bytes.length,
-        onDisk: _bytes.length,
-        source: ModelSource.network('https://b.example/m.task'),
-        installedAt: DateTime.utc(2100),
+      expect(
+        FlutterEdgeAiPlugin.instance.modelManager.activeInferenceModel,
+        isNull,
+        reason: 'start $start',
       );
-      await _dropInstallationId('inference');
+    }
+    expect(other.existsSync(), isTrue);
+    expect(v2File.existsSync(), isTrue);
+    keptLegacyBeside.add('m.task');
+  });
 
-      for (var start = 0; start < 2; start++) {
-        await restart();
-        expect(
-          FlutterEdgeAiPlugin.instance.modelManager.activeInferenceModel,
-          isNull,
-          reason: 'start $start',
-        );
-      }
-      expect(other.existsSync(), isTrue);
-      expect(v2File.existsSync(), isTrue);
-      keptLegacyBeside.add('m.task');
-    },
-  );
+  test('a downgrade\'s install of the name from another source (with an older clock) '
+      'keeps its 2.8 record and copy, and its identity is never restored '
+      'onto the v2 model (nothing goes by the clock)', () async {
+    await restart();
+    await installM();
+    final v2File = File(await FlutterEdgeAi.getModelPath('m.task'));
+    final other = await legacyRecord(
+      recorded: _bytes.length,
+      onDisk: _bytes.length,
+      source: ModelSource.network('https://b.example/m.task'),
+      installedAt: DateTime.utc(2000),
+    );
+    await _dropInstallationId('inference');
 
-  test(
-    'a downgrade\'s install of the name from another source (with an older clock) '
-    'keeps its 2.8 record and copy, and its identity is never restored '
-    'onto the v2 model (nothing goes by the clock)',
-    () async {
+    for (var start = 0; start < 2; start++) {
       await restart();
-      await installM();
-      final v2File = File(await FlutterEdgeAi.getModelPath('m.task'));
-      final other = await legacyRecord(
-        recorded: _bytes.length,
-        onDisk: _bytes.length,
-        source: ModelSource.network('https://b.example/m.task'),
-        installedAt: DateTime.utc(2000),
+      expect(
+        FlutterEdgeAiPlugin.instance.modelManager.activeInferenceModel,
+        isNull,
+        reason: 'start $start',
       );
-      await _dropInstallationId('inference');
-
-      for (var start = 0; start < 2; start++) {
-        await restart();
-        expect(
-          FlutterEdgeAiPlugin.instance.modelManager.activeInferenceModel,
-          isNull,
-          reason: 'start $start',
-        );
-      }
-      expect(other.existsSync(), isTrue);
-      expect(v2File.existsSync(), isTrue);
-      keptLegacyBeside.add('m.task');
-    },
-  );
+    }
+    expect(other.existsSync(), isTrue);
+    expect(v2File.existsSync(), isTrue);
+    keptLegacyBeside.add('m.task');
+  });
 
   test('at start, of one installation\'s 2.8 records the same-source one '
       'goes and another source\'s stays; the installation stays', () async {
@@ -744,9 +738,9 @@ void main() {
       final (v2File, other) = await both();
       _Downloads.count = 0;
 
-      await FlutterEdgeAi.installModel(
-        modelType: ModelType.gemmaIt,
-      ).fromNetwork('https://b.example/m.task').install();
+      await FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+          .fromNetwork('https://b.example/m.task')
+          .install();
 
       expect(_Downloads.count, 0);
       expect(other.existsSync(), isFalse, reason: 'moved in');
@@ -898,8 +892,10 @@ void main() {
       /// A start; the downloader's tasks are not this group's subject.
       Future<void> start() async {
         await restart();
-        (manager() as MobileModelManager).debugCleanupTasksOfType =
-            (_, _) async {};
+        (manager() as MobileModelManager).debugCleanupTasksOfType = (
+          _,
+          _,
+        ) async {};
       }
 
       /// A 2.8 record of [name] from [url] with core's copy.
@@ -933,9 +929,9 @@ void main() {
 
         // Installed again, not made active: the replacing model stays the
         // active one, and calling ensure for it again changes nothing.
-        await FlutterEdgeAi.installModel(
-          modelType: ModelType.gemmaIt,
-        ).fromNetwork('https://a.example/o.task').install(activate: false);
+        await FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+            .fromNetwork('https://a.example/o.task')
+            .install(activate: false);
         await manager().ensureModelReadyFromSpec(replacing);
         expect(await manager().isModelInstalled(specO), isTrue);
         expect(await manager().isModelInstalled(replacing), isTrue);
@@ -945,9 +941,9 @@ void main() {
           'nothing (the active spec is rebuilt from its files)', () async {
         await start();
         await manager().ensureModelReadyFromSpec(replacing);
-        await FlutterEdgeAi.installModel(
-          modelType: ModelType.gemmaIt,
-        ).fromNetwork('https://a.example/o.task').install(activate: false);
+        await FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+            .fromNetwork('https://a.example/o.task')
+            .install(activate: false);
 
         await start();
         await manager().ensureModelReadyFromSpec(replacing);
@@ -960,12 +956,12 @@ void main() {
         '(C2) is the active one: calling ensure for it changes nothing',
         () async {
           await installedBy28(_roles.first);
-          await FlutterEdgeAi.installModel(
-            modelType: ModelType.gemmaIt,
-          ).fromNetwork('https://a.example/m.task').install(activate: false);
-          await FlutterEdgeAi.installModel(
-            modelType: ModelType.gemmaIt,
-          ).fromNetwork('https://a.example/o.task').install(activate: false);
+          await FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+              .fromNetwork('https://a.example/m.task')
+              .install(activate: false);
+          await FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+              .fromNetwork('https://a.example/o.task')
+              .install(activate: false);
 
           await start();
           await manager().ensureModelReadyFromSpec(replacing);
@@ -977,9 +973,9 @@ void main() {
       test('a model installed earlier but not active (its activation failed '
           'after the publish) removes the others when made active', () async {
         await start();
-        await FlutterEdgeAi.installModel(
-          modelType: ModelType.gemmaIt,
-        ).fromNetwork('https://a.example/m.task').install(activate: false);
+        await FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+            .fromNetwork('https://a.example/m.task')
+            .install(activate: false);
         await manager().ensureModelReadyFromSpec(specO);
         final downloads = _Downloads.count;
 
@@ -1026,9 +1022,9 @@ void main() {
           'installation\'s file, and that model answers for the name; the '
           'second removes it', () async {
         await start();
-        await FlutterEdgeAi.installModel(
-          modelType: ModelType.gemmaIt,
-        ).fromNetwork('https://a.example/o.task').install(activate: false);
+        await FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+            .fromNetwork('https://a.example/o.task')
+            .install(activate: false);
         final v2File = File(await FlutterEdgeAi.getModelPath('o.task'));
         final copy = await plant(
           'o.task',
@@ -1126,9 +1122,9 @@ void main() {
       'with core\'s copy (a death between publish and forget, or a '
       'downgrade)', () async {
     await restart();
-    await FlutterEdgeAi.installModel(
-      modelType: ModelType.gemmaIt,
-    ).fromNetwork('https://a.example/m.task').install();
+    await FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+        .fromNetwork('https://a.example/m.task')
+        .install();
     final legacy = SharedPreferencesModelRepository();
     // Core's 2.8 directory, not the v2 file the name resolves to now.
     final copy =

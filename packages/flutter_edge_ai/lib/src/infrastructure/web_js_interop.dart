@@ -8,6 +8,7 @@ import 'package:flutter_edge_ai/src/web/web_model_url.dart'
 
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
+
 import 'package:meta/meta.dart' show visibleForTesting;
 
 import 'package:flutter_edge_ai/src/infrastructure/web_cache_interop_stub.dart'

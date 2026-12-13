@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+
 import 'image_processor.dart';
 import 'image_tokenizer.dart';
 import 'vision_encoder_validator.dart';
@@ -371,9 +372,8 @@ class ImageErrorHandler {
     );
 
     // Content analysis
-    analysis['isMostlySymbols'] = RegExp(
-      r'^[^a-zA-Z0-9\s]{10,}',
-    ).hasMatch(response);
+    analysis['isMostlySymbols'] = RegExp(r'^[^a-zA-Z0-9\s]{10,}')
+        .hasMatch(response);
     analysis['hasDescribeLoop'] = response.contains(
       RegExp(r'describe\.describe\.describe'),
     );

@@ -40,9 +40,8 @@ void main() {
       // normalization line was dropped and every backend change costs a
       // 570-780 ms recompile for nothing.
       expect(
-        params(
-          backend: PreferredBackend.gpu,
-        ).firstDifference(params(backend: PreferredBackend.cpu)),
+        params(backend: PreferredBackend.gpu)
+            .firstDifference(params(backend: PreferredBackend.cpu)),
         isNull,
       );
       expect(
@@ -63,9 +62,8 @@ void main() {
         'activeBackend',
       );
       expect(
-        params(
-          backend: PreferredBackend.cpu,
-        ).firstDifference(params(backend: PreferredBackend.npu)),
+        params(backend: PreferredBackend.cpu)
+            .firstDifference(params(backend: PreferredBackend.npu)),
         'activeBackend',
       );
       expect(
@@ -95,8 +93,7 @@ void main() {
       expect(
         params().firstDifference(params(tokenizer: null)),
         'tokenizerPath',
-        reason:
-            'losing the tokenizer is a different embedder, not a null-safe no-op',
+        reason: 'losing the tokenizer is a different embedder, not a null-safe no-op',
       );
     });
 
@@ -255,27 +252,24 @@ void main() {
     });
   });
 
-  test(
-    'the facade carries the engine\'s answer, it does not decide one',
-    () async {
-      // A descriptor claiming GPU must come back as GPU. If this goes red because
-      // it answers `cpu`, the fact was moved back into the shared facade — and
-      // then the next engine that really does use an accelerator is reported as
-      // CPU with nothing to catch it.
-      final model = await CommonEmbeddingModel.start(
-        const EmbeddingPassDescriptor<String>(
-          engineTag: 'fake',
-          factory: _buildFakePass,
-          config: 'fake',
-          activeBackend: PreferredBackend.gpu,
-        ),
-        declaredMedia: const {},
-        label: 'fake',
-      );
-      addTearDown(model.close);
-      expect(model.activeBackend, PreferredBackend.gpu);
-    },
-  );
+  test('the facade carries the engine\'s answer, it does not decide one', () async {
+    // A descriptor claiming GPU must come back as GPU. If this goes red because
+    // it answers `cpu`, the fact was moved back into the shared facade — and
+    // then the next engine that really does use an accelerator is reported as
+    // CPU with nothing to catch it.
+    final model = await CommonEmbeddingModel.start(
+      const EmbeddingPassDescriptor<String>(
+        engineTag: 'fake',
+        factory: _buildFakePass,
+        config: 'fake',
+        activeBackend: PreferredBackend.gpu,
+      ),
+      declaredMedia: const {},
+      label: 'fake',
+    );
+    addTearDown(model.close);
+    expect(model.activeBackend, PreferredBackend.gpu);
+  });
 
   test('EmbeddingModel.activeBackend defaults to null, not to a guess', () {
     // Defaulted rather than abstract, so a fake (the only subclass outside

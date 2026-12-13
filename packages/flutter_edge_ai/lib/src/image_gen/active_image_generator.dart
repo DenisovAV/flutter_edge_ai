@@ -2,6 +2,7 @@
 // desktop and web shells alike (design 12.3, 14.5).
 
 import 'package:flutter/foundation.dart' show kIsWeb;
+
 import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/src/api/installations.dart'

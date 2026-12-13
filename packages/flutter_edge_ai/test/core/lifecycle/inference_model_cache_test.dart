@@ -254,19 +254,17 @@ void main() {
         fileType: ModelFileType.task,
       );
       final cache = InferenceModelCache();
-      final model =
-          await cache.obtain(
-                () => (
-                  identity: (
-                    spec: spec,
-                    modelType: spec.modelType,
-                    fileType: spec.fileType,
-                  ),
-                  params: ActiveModelParams(maxTokens: 1024),
-                  build: () async => _Model(),
-                ),
-              )
-              as _Model;
+      final model = await cache.obtain(
+        () => (
+          identity: (
+            spec: spec,
+            modelType: spec.modelType,
+            fileType: spec.fileType,
+          ),
+          params: ActiveModelParams(maxTokens: 1024),
+          build: () async => _Model(),
+        ),
+      ) as _Model;
 
       await cache.closeForRemoval(spec.files.last.filename, () async {});
 

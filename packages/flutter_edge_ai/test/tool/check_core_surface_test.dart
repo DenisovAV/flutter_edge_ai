@@ -317,38 +317,35 @@ void main() {
     );
   });
 
-  test(
-    'a website fence and a codelab app on the public libraries pass',
-    () async {
-      final root = _cleanTree();
-      addTearDown(() => root.deleteSync(recursive: true));
-      _write(
-        root,
-        'website/content/docs/page.md',
-        "```dart\nimport 'package:flutter_edge_ai/flutter_edge_ai.dart';\n```\n",
-      );
-      _write(
-        root,
-        'website/codelabs/lab/index.md',
-        "```dart\nimport 'package:flutter_edge_ai/flutter_edge_ai.dart';\n```\n",
-      );
-      _write(
-        root,
-        'codelabs/lab/step/lib/main.dart',
-        "import 'package:flutter_edge_ai/flutter_edge_ai.dart';\n",
-      );
+  test('a website fence and a codelab app on the public libraries pass', () async {
+    final root = _cleanTree();
+    addTearDown(() => root.deleteSync(recursive: true));
+    _write(
+      root,
+      'website/content/docs/page.md',
+      "```dart\nimport 'package:flutter_edge_ai/flutter_edge_ai.dart';\n```\n",
+    );
+    _write(
+      root,
+      'website/codelabs/lab/index.md',
+      "```dart\nimport 'package:flutter_edge_ai/flutter_edge_ai.dart';\n```\n",
+    );
+    _write(
+      root,
+      'codelabs/lab/step/lib/main.dart',
+      "import 'package:flutter_edge_ai/flutter_edge_ai.dart';\n",
+    );
 
-      final result = await _run(root);
-      expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
-      expect(
-        result.stdout,
-        contains(
-          '(2 of them website fences, 1 in codelab texts; 1 codelab '
-          'sources)',
-        ),
-      );
-    },
-  );
+    final result = await _run(root);
+    expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
+    expect(
+      result.stdout,
+      contains(
+        '(2 of them website fences, 1 in codelab texts; 1 codelab '
+        'sources)',
+      ),
+    );
+  });
 
   test(
     'the real repository passes, website fences and codelabs included',

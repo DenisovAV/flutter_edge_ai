@@ -65,6 +65,7 @@ import 'package:flutter_edge_ai/engine.dart'
         TtsModelTypeManifest;
 
 import '../../catalog/catalog_fixtures.dart' as fixtures;
+
 import 'package:path/path.dart' as p;
 
 // Clears FileSourceHandler's size floors: 1 MB for model files, 1 KB for
@@ -998,9 +999,9 @@ void main() {
       test('restore by installation: an active inference model restored '
           'after a restart reads its own file, so uninstalling an embedder of '
           'the same URL installed later leaves it loadable', () async {
-        await FlutterEdgeAi.installModel(
-          modelType: ModelType.gemmaIt,
-        ).fromNetwork('https://example.com/b89/same.tflite').install();
+        await FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+            .fromNetwork('https://example.com/b89/same.tflite')
+            .install();
         await installSameUrlEmbedder();
 
         await restart();
@@ -1302,9 +1303,9 @@ void main() {
         });
         await pinnedAtLoad(
           registerBoth: () => EngineRegistry.instance.registerAll([other, own]),
-          install: () => FlutterEdgeAi.installModelFromCatalog(
-            fixtures.TestLlm('pinned'),
-          ).install(),
+          install: () =>
+              FlutterEdgeAi.installModelFromCatalog(fixtures.TestLlm('pinned'))
+                  .install(),
           load: () async {
             await FlutterEdgeAiPlugin.instance.initializedModel?.close();
             await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
@@ -1554,9 +1555,9 @@ void main() {
         'restore by installation: an active model whose installation is '
         'gone is not restored from another model\'s file of its name',
         () async {
-          await FlutterEdgeAi.installModel(
-            modelType: ModelType.gemmaIt,
-          ).fromNetwork('https://example.com/b89/same.tflite').install();
+          await FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+              .fromNetwork('https://example.com/b89/same.tflite')
+              .install();
           final llmFile = await installedPath('same.tflite');
           await installSameUrlEmbedder();
           await FlutterEdgeAi.clearActiveEmbeddingIdentity();
@@ -2829,9 +2830,8 @@ void main() {
           final key = 'inst_${installation.installationId}';
           await store.put(
             key,
-            (await store.read(
-              key,
-            ))!.replaceFirst('"state":"installed"', '"state":"damaged"'),
+            (await store.read(key))!
+                .replaceFirst('"state":"installed"', '"state":"damaged"'),
           );
 
           await expectLater(
@@ -3007,9 +3007,9 @@ void main() {
         };
 
         await expectLater(
-          FlutterEdgeAi.installCustomModel(
-            name: 'yolo',
-          ).fromNetwork('https://example.com/custom/yolo_v2.tflite').install(),
+          FlutterEdgeAi.installCustomModel(name: 'yolo')
+              .fromNetwork('https://example.com/custom/yolo_v2.tflite')
+              .install(),
 
           throwsA(
             isA<StateError>().having(
@@ -3041,9 +3041,9 @@ void main() {
 
         final downloaded = await installYolo();
         final downloadedFile = downloaded.paths['yolo.tflite']!;
-        await FlutterEdgeAi.installCustomModel(
-          name: 'yolo',
-        ).fromFile(picked.path).install();
+        await FlutterEdgeAi.installCustomModel(name: 'yolo')
+            .fromFile(picked.path)
+            .install();
         expect(await listed(), hasLength(1));
         expect((await FlutterEdgeAi.customInstallation('yolo')).paths, {
           'other.tflite': picked.path,
@@ -3120,9 +3120,9 @@ void main() {
         final picked = File('${documents.path}/picked/config.json')
           ..createSync(recursive: true)
           ..writeAsBytesSync(_fixtureBytes);
-        await FlutterEdgeAi.installCustomModel(
-          name: 'matcha',
-        ).fromFile(picked.path).install();
+        await FlutterEdgeAi.installCustomModel(name: 'matcha')
+            .fromFile(picked.path)
+            .install();
         addTearDown(() => FlutterEdgeAi.uninstallCustomModel('matcha'));
 
         final records = ServiceRegistry.instance.modelRepository;
@@ -3145,9 +3145,9 @@ void main() {
           'not found', () async {
         for (final file in ['../../state.json', 'a/b.bin', '..']) {
           expect(
-            () => FlutterEdgeAi.installCustomModel(
-              name: 'yolo',
-            ).fromNetwork(modelUrl, filename: file),
+            () =>
+                FlutterEdgeAi.installCustomModel(name: 'yolo')
+                    .fromNetwork(modelUrl, filename: file),
             throwsArgumentError,
             reason: file,
           );
@@ -3180,9 +3180,10 @@ void main() {
 
         for (final refused in [
           () => FlutterEdgeAi.uninstallCustomModel('yolo'),
-          () => FlutterEdgeAi.installCustomModel(
-            name: 'yolo',
-          ).fromNetwork('https://example.com/custom/v2/yolo.tflite').install(),
+          () =>
+              FlutterEdgeAi.installCustomModel(name: 'yolo')
+                  .fromNetwork('https://example.com/custom/v2/yolo.tflite')
+                  .install(),
           () => FlutterEdgeAi.uninstallModel('custom.yolo/labels.txt'),
         ]) {
           await expectLater(
@@ -3212,9 +3213,9 @@ void main() {
         'a second install of the name replaces the first, new first',
         () async {
           final first = await installYolo();
-          final second = await FlutterEdgeAi.installCustomModel(
-            name: 'yolo',
-          ).fromNetwork('https://example.com/custom/v2/yolo.tflite').install();
+          final second = await FlutterEdgeAi.installCustomModel(name: 'yolo')
+              .fromNetwork('https://example.com/custom/v2/yolo.tflite')
+              .install();
 
           expect(second.installationId, isNot(first.installationId));
           expect(File(first.path).existsSync(), isFalse);
@@ -3232,9 +3233,10 @@ void main() {
         final model = pick('det.tflite');
         final labels = pick('labels.txt');
 
-        final installation = await FlutterEdgeAi.installCustomModel(
-          name: 'det',
-        ).fromFile(model.path).fromFile(labels.path).install();
+        final installation = await FlutterEdgeAi.installCustomModel(name: 'det')
+            .fromFile(model.path)
+            .fromFile(labels.path)
+            .install();
 
         expect(installation.paths, {
           'det.tflite': model.path,
@@ -3259,9 +3261,9 @@ void main() {
 
         // A later version installed by download takes the name, and the
         // earlier version's records go.
-        await FlutterEdgeAi.installCustomModel(
-          name: 'det',
-        ).fromNetwork('https://example.com/custom/det.tflite').install();
+        await FlutterEdgeAi.installCustomModel(name: 'det')
+            .fromNetwork('https://example.com/custom/det.tflite')
+            .install();
         expect(
           await ServiceRegistry.instance.modelRepository.loadModel(
             'custom.det/labels.txt',
@@ -4219,15 +4221,13 @@ void main() {
         )).singleWhere((i) => i.isActive).installationId;
         final bId = await installSecond(_Role.embedder, activate: false);
 
-        final activation = FlutterEdgeAi.activateEmbedder(
-          bId,
-        ).then((_) {}, onError: (_) {});
+        final activation = FlutterEdgeAi.activateEmbedder(bId)
+            .then((_) {}, onError: (_) {});
         for (var i = 0; i < turn; i++) {
           await Future<void>.delayed(Duration.zero);
         }
-        await FlutterEdgeAi.uninstallEmbedder(
-          bId,
-        ).then((_) {}, onError: (_) {});
+        await FlutterEdgeAi.uninstallEmbedder(bId)
+            .then((_) {}, onError: (_) {});
         await activation;
 
         expect(
@@ -4742,9 +4742,9 @@ void main() {
       expect(FlutterEdgeAi.activeModelSpec?.name, installation.modelId);
 
       expect(
-        () => FlutterEdgeAi.installModel(
-          fileType: ModelFileType.binary,
-        ).fromCatalog(variant),
+        () =>
+            FlutterEdgeAi.installModel(fileType: ModelFileType.binary)
+                .fromCatalog(variant),
         throwsArgumentError,
       );
       await expectLater(

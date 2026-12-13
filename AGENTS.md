@@ -158,6 +158,11 @@ Core has NO pigeon (dropped at the 1.0 cut; its value types are hand-written in 
 ## Versions & Dependencies
 
 - **Flutter**: `>=3.44.0` (raised at the 1.0 cut: `large_file_handler` 0.5.0 + dart2wasm need it).
+  **Exception: core `flutter_edge_ai` declares `>=3.47.0` (Dart `>=3.13.0`) from 2.9.1** —
+  `background_downloader` 9.6.8+ (core needs `^9.8.0`: before it a pausable download lost a
+  socket race at Android's 9-minute limit and restarted from byte 0) requires Dart 3.13 and
+  Flutter 3.47. Apps on 3.44–3.46 resolve core 2.9.0; the satellites keep `>=3.44.0`
+  and resolve there with 2.9.0 (their `^2.9.0` allows it), so their floors do not move.
   **Exception: `flutter_edge_ai_sqlite` declares `>=3.47.0`** — sqlite3 3.6.0, the first
   release whose web `flush()` awaits an in-flight write batch, requires `hooks ^2.2.0` →
   `record_use` → `meta ^1.19.0`, and every Flutter 3.44.x pins `meta` to 1.18.0 exactly.

@@ -31,18 +31,14 @@ const _contractSha256 =
 const _emotionIds = ['sadness', 'joy', 'love', 'anger', 'fear', 'surprise'];
 const _emotionTargets = ['sad', 'joy', 'love', 'anger', 'fear', 'surprise'];
 
-Map<String, Object?> _golden() =>
-    jsonDecode(
-          File('$_fixtures/decisions-golden-v1-scores.json').readAsStringSync(),
-        )
-        as Map<String, Object?>;
+Map<String, Object?> _golden() => jsonDecode(
+  File('$_fixtures/decisions-golden-v1-scores.json').readAsStringSync(),
+) as Map<String, Object?>;
 
 Map<String, Object?> _contractCase(String name) {
-  final contract =
-      jsonDecode(
-            File('$_fixtures/decision-contract-v1.json').readAsStringSync(),
-          )
-          as Map<String, Object?>;
+  final contract = jsonDecode(
+    File('$_fixtures/decision-contract-v1.json').readAsStringSync(),
+  ) as Map<String, Object?>;
   return (contract['cases'] as List).cast<Map<String, Object?>>().firstWhere(
     (c) => c['name'] == name,
   );
@@ -290,9 +286,8 @@ void _setEmotionRow(_Scorer scorer, Map<String, Object?> row) {
 
 void main() {
   group('the prompt: litetune\'s contract, byte for byte', () {
-    final bytes = File(
-      '$_fixtures/decision-contract-v1.json',
-    ).readAsBytesSync();
+    final bytes = File('$_fixtures/decision-contract-v1.json')
+        .readAsBytesSync();
     final contract = jsonDecode(utf8.decode(bytes)) as Map<String, Object?>;
 
     test('the fixture is litetune\'s', () {

@@ -618,9 +618,8 @@ class SttInstallationBuilder {
     // names otherwise is refused, as a catalog variant's is.
     for (final f in [model, tokenizer]) {
       FileNameUtils.validatePortableFileNameSegment(f.name);
-      final urlName = SttModelFile.fromSource(
-        ModelSource.network(f.url),
-      ).filename;
+      final urlName = SttModelFile.fromSource(ModelSource.network(f.url))
+          .filename;
       if (f.name != urlName) {
         throw ArgumentError.value(
           repo,

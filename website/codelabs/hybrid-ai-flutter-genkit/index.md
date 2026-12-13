@@ -748,7 +748,7 @@ plugins and `flutter_edge_ai_litertlm`) is already in place from Steps 2–3:
 
 ```yaml
   # Hybrid on-device ↔ cloud routing
-  genkit_hybrid: ^0.5.1
+  genkit_hybrid: ^0.5.2
 ```
 
 Run `flutter pub get`.

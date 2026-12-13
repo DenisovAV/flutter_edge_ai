@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show VoidCallback;
 import 'package:flutter_edge_ai/engine.dart';
 
+import 'chat_messages.dart';
 import 'ffi/gen_ai_client.dart';
 import 'onnx_sampling.dart';
 
@@ -74,6 +75,11 @@ base class OnnxSession extends InferenceModelSession {
 
   final StringBuffer _queryBuffer = StringBuffer();
 
+  /// What [_queryBuffer] holds, message by message, as the chat template's
+  /// messages ([onnxChatMessage]): a turn on a fresh generator that replays
+  /// a history sends them by role.
+  final List<Map<String, String>> _stagedMessages = [];
+
   /// True until the first [getResponse]/[getResponseAsync] call completes —
   /// tells the worker to (re)create the generator and, if set, send
   /// [systemInstruction] as the `system` role. Later turns rely on the
@@ -129,14 +135,32 @@ base class OnnxSession extends InferenceModelSession {
       fileType: fileType,
     );
     _queryBuffer.write(prompt);
+    if (onnxChatMessage(message, modelType: modelType, fileType: fileType)
+        case final staged?) {
+      _stagedMessages.add(staged);
+    }
   }
 
-  GenAiTurn _drainTurn() {
-    final text = _queryBuffer.toString();
+  /// The turn of what was staged, and the history its fresh generator starts
+  /// from. A turn on a fresh generator whose staged messages replay a
+  /// history (core's rebuild, `clearHistory(replayHistory:)`, a Genkit
+  /// request) sends them by role: the turns before the last as [seed], the
+  /// last user turn as the prompt ([splitOnnxReplay]), so the model sees the
+  /// conversation it had rather than one user message holding every turn.
+  /// Any other turn — a live generator, nothing replayed, a client other
+  /// than [GenAiFfiClient], which takes no history — sends everything staged
+  /// as one user turn, as before.
+  ({GenAiTurn turn, List<Map<String, String>>? seed}) _drainTurn() {
+    final flat = _queryBuffer.toString();
     _queryBuffer.clear();
+    final staged = List.of(_stagedMessages);
+    _stagedMessages.clear();
     final startFresh = _isFirstTurn || _forceResetOnNextTurn;
+    final replay = startFresh && client is GenAiFfiClient
+        ? splitOnnxReplay(staged)
+        : null;
     final turn = GenAiTurn(
-      userContent: text,
+      userContent: replay?.prompt ?? flat,
       // Send the system instruction whenever a FRESH generator is created —
       // not only on the very first turn. `startFresh` also covers the
       // post-stop/post-cancel/post-error reset turn: that turn rebuilds the
@@ -152,7 +176,7 @@ base class OnnxSession extends InferenceModelSession {
     _isFirstTurn = false;
     _forceResetOnNextTurn = false;
     _stoppedThisTurn = false;
-    return turn;
+    return (turn: turn, seed: replay?.seed);
   }
 
   /// Records whether [stopGeneration] was called during the turn that just
@@ -205,8 +229,13 @@ base class OnnxSession extends InferenceModelSession {
   @override
   EngineTurn startTurn() {
     _assertNotClosed();
-    final turn = _drainTurn();
-    final started = startGenAiTurn(client, turn, guidance: _guidance);
+    final (:turn, :seed) = _drainTurn();
+    final started = startGenAiTurn(
+      client,
+      turn,
+      guidance: _guidance,
+      seedHistory: seed,
+    );
     final workerEnd = started.end;
     return EngineTurn(
       text: _streamTurn(started.text, workerEnd),
@@ -290,6 +319,7 @@ base class OnnxSession extends InferenceModelSession {
   @override
   Future<void> closeSession() async {
     _queryBuffer.clear();
+    _stagedMessages.clear();
     // Stop any turn still streaming BEFORE asking the worker to tear down
     // the generator — resetSession()/close() on the client race an
     // in-flight generate() on the worker side (the ORT-GenAI analogue of

@@ -1086,13 +1086,15 @@ Future<void> acquireGenAiAdapter(
 /// [unexpectedExitOf].
 ///
 /// [seedHistory] starts a first turn's new generator from a conversation
-/// given as text — what a session rebuilt from its history holds; for tests
-/// that compare against that.
+/// given as chat template messages (`{role, content}`): the history a
+/// session replays (`OnnxSession`), and what a session rebuilt from its
+/// history holds. A client other than [GenAiFfiClient] takes none
+/// ([StateError]).
 ({Stream<String> text, Future<TurnEnd>? end}) startGenAiTurn(
   GenAiClient client,
   GenAiTurn turn, {
   String? guidance,
-  @visibleForTesting List<Map<String, String>>? seedHistory,
+  List<Map<String, String>>? seedHistory,
 }) {
   if (client is GenAiFfiClient) {
     final started = client._startTurn(
@@ -1106,6 +1108,12 @@ Future<void> acquireGenAiAdapter(
     throw StateError(
       '${client.runtimeType} cannot take a response format: only '
       'GenAiFfiClient sets ORT-GenAI guidance.',
+    );
+  }
+  if (seedHistory != null) {
+    throw StateError(
+      '${client.runtimeType} cannot start a turn from a history: only '
+      'GenAiFfiClient seeds a generator.',
     );
   }
   return (text: client.generate(turn), end: null);

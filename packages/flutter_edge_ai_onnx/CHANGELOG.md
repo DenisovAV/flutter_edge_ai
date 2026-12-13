@@ -1,3 +1,6 @@
+## 0.10.3
+- A replayed chat history is sent by role; Gemma 3 on the web no longer throws.
+
 ## 0.10.2
 - Core owns the close of models and sessions: implements `closeModel`/`closeSession`; needs core 2.9.0.
 - **Breaking:** `OnnxInferenceModel` and `OnnxSession` are `base` classes: extend them, do not implement them.

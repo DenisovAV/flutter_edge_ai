@@ -13,6 +13,7 @@ import 'package:mutex/mutex.dart';
 
 import 'package:flutter_edge_ai/engine.dart';
 
+import '../chat_messages.dart';
 import '../onnx_sampling.dart';
 import '../reported_engine_turn.dart';
 import 'transformers_js_interop.dart';
@@ -530,9 +531,11 @@ base class OnnxWebInferenceModel extends InferenceModel {
 /// Accumulates the FULL chat history as a `List<Map<String, String>>` (each
 /// entry `{role, content}`) and re-sends the whole list on every
 /// [getResponseAsync] call — the pipeline itself is stateless per call (see
-/// [OnnxWebInferenceModel]'s module doc). [addQueryChunk] always appends a
-/// `role: 'user'` entry; the assistant's streamed reply is appended once
-/// generation completes.
+/// [OnnxWebInferenceModel]'s module doc). [addQueryChunk] appends an entry
+/// by role (`onnxChatMessage`: a model reply or tool call of a replayed
+/// history is `assistant`, everything else `user`); the assistant's streamed
+/// reply is appended once generation completes. Consecutive entries of one
+/// role go to the pipeline as one message.
 base class OnnxWebSession extends InferenceModelSession {
   OnnxWebSession({
     required this.pipeline,
@@ -617,7 +620,16 @@ base class OnnxWebSession extends InferenceModelSession {
   Future<void> addQueryChunk(Message message) async {
     _assertNotClosed();
     validateMessage(message);
-    _history.add({'role': 'user', 'content': message.text});
+    // By role, as the template's own conversation: a replayed model turn is
+    // the assistant's, not a user message (onnxChatMessage).
+    if (onnxChatMessage(
+          message,
+          modelType: ModelType.general,
+          fileType: ModelFileType.onnx,
+        )
+        case final staged?) {
+      _history.add(staged);
+    }
   }
 
   @override
@@ -865,7 +877,10 @@ base class OnnxWebSession extends InferenceModelSession {
         // stopped ahead of this one has recorded its reply or dropped its
         // input by now.)
         claimInput();
-        final messages = List<Map<String, String>>.from(_history);
+        // One message per turn: Gemma 3's template refuses two consecutive
+        // messages of one role, which core stages for a tools prompt and its
+        // question, and for a replayed history.
+        final messages = mergeOnnxChatRoles(_history);
         await runGeneration(messages);
         await (deliveriesDrained?.future ?? Future<void>.value());
         // Record exactly the assistant text streamed before a stop. An empty

@@ -170,6 +170,8 @@ Core has NO pigeon (dropped at the 1.0 cut; its value types are hand-written in 
   `flutter_edge_ai_sqlite` has no release below 3.47. **`flutter_edge_ai_agent` 0.5.0 also
   declares `>=3.47.0`** (Dart `>=3.13.0`): its widgets are built on `material_ui: ^1.11.0`,
   whose releases from 1.4.0 need Flutter 3.47; apps on 3.44 stay on agent 0.4.4.
+  **`genkit_flutter_edge_ai` 0.13.0 declares `>=3.47.0`** (Dart `>=3.13.0`): it needs core
+  `^2.9.1` (`NoActiveModelError` for every role); apps on 3.44 stay on 0.12.x.
   These are CONSUMER floors.
   The **workspace dev toolchain is Flutter 3.50.0** (`.fvmrc`; CI's jobs take
   `channel: stable`; the two website workflows pin 3.50.0 with jaspr 0.24.0-beta.1 —

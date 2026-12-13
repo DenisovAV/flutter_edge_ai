@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+
 import '../models/message_model.dart';
 import '../widgets/message_bubble.dart';
 

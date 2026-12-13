@@ -8,7 +8,7 @@ dependencies:
   flutter:
     sdk: flutter
   material_ui: ^1.1.0
-  flutter_edge_ai: ^2.9.0
+  flutter_edge_ai: ^2.9.1
   # Flutter Edge AI keeps engines/backends in opt-in packages; register
   # them via FlutterEdgeAi.initialize() in main.dart. The bridge package itself
   # stays engine-agnostic — these deps live in the consuming app only.

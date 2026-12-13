@@ -38,10 +38,8 @@ void main() {
   });
 
   Model buildModel() => createFlutterEdgeAiModel(
-    name: 'flutter-edge-ai/test-model',
-    modelType: gemma.ModelType.gemmaIt,
-    fileType: gemma.ModelFileType.task,
-    runtime: runtime,
+    name: 'flutter-edge-ai/model',
+    loader: runtime.getActiveModel,
   );
 
   ModelRequest request({
@@ -115,7 +113,6 @@ void main() {
             'topP': 0.8,
             'randomSeed': 42,
             'maxOutputTokens': 64,
-            'toolChoice': 'required',
           },
         ),
       );
@@ -126,23 +123,12 @@ void main() {
       expect(sent.topP, 0.8);
       expect(sent.randomSeed, 42);
       expect(sent.maxOutputTokens, 64);
-      expect(sent.modelType, gemma.ModelType.gemmaIt);
+      // The loaded model's own type: the plugin names none.
+      expect(fakeModel.lastModelType, isNull);
       // No tools to choose among on the structured path.
       expect(sent.toolChoice, gemma.ToolChoice.auto);
       expect(sent.tools, isEmpty);
       expect(sent.enableThinking, isFalse);
-    });
-
-    test('keeps the schema with a configured systemInstruction', () async {
-      fakeModel.newSession = () =>
-          FakeStructuredSession(tokens: ['{"backend": "gpu"}']);
-
-      await buildModel()(request(config: {'systemInstruction': 'Be brief.'}));
-
-      // Without a system message the schema goes into the user message;
-      // the configured instruction is sent as it is.
-      expect(fakeModel.sessionRequests.single.systemInstruction, 'Be brief.');
-      expect(sessionPrompt(), contains('conform to the following schema'));
     });
 
     test('passes a multi-turn history to the structured session', () async {

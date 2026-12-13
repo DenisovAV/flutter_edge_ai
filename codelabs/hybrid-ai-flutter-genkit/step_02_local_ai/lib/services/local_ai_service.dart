@@ -26,9 +26,6 @@ const ModelType _modelType = kIsWeb ? ModelType.gemma4 : ModelType.gemmaIt;
 // Pass at build time: flutter run --dart-define=HF_TOKEN=hf_xxx
 const String _hfToken = String.fromEnvironment('HF_TOKEN');
 
-const String _modelName = 'gemma-3-1b-it';
-const String _embedderName = 'embedding-gemma-300m';
-
 class LocalAIService implements AIService {
   Genkit? _ai;
   bool _isInitialized = false;
@@ -41,8 +38,6 @@ class LocalAIService implements AIService {
     if (ai == null) throw StateError('LocalAIService not initialized');
     return ai;
   }
-
-  String get embedderName => _embedderName;
 
   @override
   Future<void> initialize({void Function(int)? onProgress}) async {
@@ -76,24 +71,12 @@ class LocalAIService implements AIService {
     // (RagService doesn't exist until Step 5, by which point this whole
     // file is retired — see Step 4) and initialize() registers no embedding
     // backend either, so downloading the ~190 MB model here would just be
-    // wasted bandwidth. embedderName/embedders below stay purely
-    // declarative, ready for Step 4's AiEngine to actually install it.
+    // wasted bandwidth. The plugin's embedder is there all the same, ready
+    // for Step 4's AiEngine to actually install a model for it.
 
-    // One Genkit instance for both inference and embeddings.
-    _ai = Genkit(
-      plugins: [
-        GenkitFlutterEdgeAiPlugin(
-          models: [
-            FlutterEdgeAiModelConfig(
-              name: _modelName,
-              modelType: _modelType,
-              fileType: ModelFileType.litertlm,
-            ),
-          ],
-          embedders: [FlutterEdgeAiEmbedderConfig(name: _embedderName)],
-        ),
-      ],
-    );
+    // One Genkit instance for both inference and embeddings: the plugin
+    // exposes every on-device role and runs the model that is active.
+    _ai = Genkit(plugins: [flutterEdgeAi()]);
 
     _isInitialized = true;
   }
@@ -101,7 +84,7 @@ class LocalAIService implements AIService {
   @override
   Stream<String> generateResponseStream(String prompt) async* {
     final stream = ai.generateStream(
-      model: flutterEdgeAi.model(_modelName),
+      model: flutterEdgeAi.model(),
       prompt: prompt,
     );
 

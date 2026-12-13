@@ -1,3 +1,5 @@
+// ignore_for_file: experimental_member_use
+
 import 'package:flutter_edge_ai/flutter_edge_ai.dart' as gemma;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:genkit/genkit.dart' hide Message, ModelResponse;
@@ -5,77 +7,63 @@ import 'package:genkit_flutter_edge_ai/genkit_flutter_edge_ai.dart';
 
 import 'src/fake_runtime.dart';
 
-ModelRef<FlutterEdgeAiModelOptions> _ref(FlutterEdgeAiModelOptions? config) =>
-    modelRef<FlutterEdgeAiModelOptions>(
-      flutterEdgeAi.model('gemma').name,
-      customOptions: FlutterEdgeAiModelOptions.$schema,
-      config: config,
-    );
-
 void main() {
-  group('flutterEdgeAi.warmUp', () {
-    test('loads the active model with the target\'s config', () async {
+  group('plugin.warmUp', () {
+    test('loads the model through its loader', () async {
       final runtime = FakeRuntime();
-      await flutterEdgeAi.warmUp(
-        _ref(
-          FlutterEdgeAiModelOptions(maxTokens: 4096, preferredBackend: 'gpu'),
-        ),
-        runtime: runtime,
-      );
+      await runtime.plugin().warmUp(flutterEdgeAi.model());
       expect(runtime.getActiveModelCallCount, 1);
-      expect(runtime.modelToReturn.maxTokens, 4096);
-      expect(runtime.lastPreferredBackend, gemma.PreferredBackend.gpu);
     });
 
-    test('loads with the parameters a request with that config uses', () async {
-      final config = FlutterEdgeAiModelOptions(
-        maxTokens: 2048,
-        preferredBackend: 'cpu',
-        enableSpeculativeDecoding: true,
-      );
-      final warm = FakeRuntime();
-      await flutterEdgeAi.warmUp(_ref(config), runtime: warm);
-
-      final served = FakeRuntime();
-      final ai = Genkit(
-        isDevEnv: false,
-        promptDir: null,
-        plugins: [
-          GenkitFlutterEdgeAiPlugin(
-            models: [
-              FlutterEdgeAiModelConfig(
-                name: 'gemma',
-                modelType: gemma.ModelType.gemmaIt,
-              ),
-            ],
-            runtime: served,
-          ),
-        ],
-      );
-      addTearDown(ai.shutdown);
-      await ai.generate(model: _ref(config), prompt: 'hi');
-
-      expect(warm.modelToReturn.maxTokens, served.modelToReturn.maxTokens);
-      expect(warm.lastPreferredBackend, served.lastPreferredBackend);
-      expect(
-        warm.lastEnableSpeculativeDecoding,
-        served.lastEnableSpeculativeDecoding,
-      );
-    });
-
-    test('without a config it loads with the request defaults', () async {
+    test('a warmed model is what the first request runs', () async {
       final runtime = FakeRuntime();
-      await flutterEdgeAi.warmUp(_ref(null), runtime: runtime);
-      expect(runtime.modelToReturn.maxTokens, 1024);
-      expect(runtime.lastPreferredBackend, isNull);
+      final plugin = runtime.plugin();
+      await plugin.warmUp(flutterEdgeAi.model());
+      final ai = Genkit(isDevEnv: false, promptDir: null, plugins: [plugin]);
+      addTearDown(ai.shutdown);
+      final result = await ai.generate(
+        model: flutterEdgeAi.model(),
+        prompt: 'hi',
+      );
+      expect(result.finishReason, FinishReason.stop);
+      expect(runtime.modelToReturn.promptOpenChatCallCount, 1);
     });
 
-    test('an invalid config fails the warm-up as INVALID_ARGUMENT', () {
+    test('loads the image generator and warms it up', () async {
+      final generator = FakeImageGenerator();
+      final runtime = FakeRuntime(imageGenerator: generator);
+      await runtime.plugin().warmUp(flutterEdgeAi.imageGenerator());
+      expect(generator.warmUps, 1);
+    });
+
+    test('loads the speech models', () async {
+      final runtime = FakeRuntime();
+      final plugin = runtime.plugin();
+      await plugin.warmUp(flutterEdgeAi.speechToText());
+      await plugin.warmUp(flutterEdgeAi.textToSpeech());
+      expect(runtime.loadCallCount, 2);
+    });
+
+    test('loads a decider once and keeps it', () async {
+      var loads = 0;
+      final plugin = FakeRuntime().plugin(
+        deciders: {
+          'route': () async {
+            loads++;
+            throw StateError('no decider');
+          },
+        },
+      );
+      await expectLater(
+        plugin.warmUp(flutterEdgeAi.decider('route')),
+        throwsA(isA<GenkitException>()),
+      );
+      expect(loads, 1);
+    });
+
+    test('a ref of no role is INVALID_ARGUMENT', () {
       expect(
-        flutterEdgeAi.warmUp(
-          _ref(FlutterEdgeAiModelOptions(maxTokens: 0)),
-          runtime: FakeRuntime(),
-        ),
+        FakeRuntime().plugin().warmUp(modelRef('googleai/gemini-2.5-flash')),
         throwsA(
           isA<GenkitException>().having(
             (e) => e.status,
@@ -86,11 +74,18 @@ void main() {
       );
     });
 
-    test('a failed load fails the warm-up', () {
-      final runtime = FakeRuntime()..loadError = StateError('no model');
+    test('no active model fails the warm-up as UNAVAILABLE', () {
+      final runtime = FakeRuntime()
+        ..loadError = gemma.NoActiveModelError('No active inference model.');
       expect(
-        flutterEdgeAi.warmUp(_ref(null), runtime: runtime),
-        throwsA(isA<GenkitException>()),
+        runtime.plugin().warmUp(flutterEdgeAi.model()),
+        throwsA(
+          isA<GenkitException>().having(
+            (e) => e.status,
+            'status',
+            StatusCode.unavailable,
+          ),
+        ),
       );
     });
   });

@@ -30,14 +30,16 @@ This is a **Genkit Dart plugin** that bridges [flutter_edge_ai](https://pub.dev/
 
 ### Plugin structure
 
-`GenkitFlutterEdgeAiPlugin` implements Genkit's `GenkitPlugin` interface with `list()` (advertises models/embedders) and `resolve()` (lazily creates and caches actions). Models are registered under the `flutter-edge-ai/` prefix.
+`flutterEdgeAi(...)` (a `FlutterEdgeAiPluginHandle` call) builds `GenkitFlutterEdgeAiPlugin`, which registers one action per core role under the `flutter-edge-ai/` prefix: `model`, `embedder`, `image-generator`, `speech-to-text`, `text-to-speech`, and `decider/<name>` per registered decider. `resolve()` answers those names only (anything else is NOT_FOUND) and caches the actions; `warmUp(ref)` loads a role ahead of its first request.
 
 ### Key abstractions
 
-- **`FlutterEdgeAiRuntime`** — abstracts flutter_edge_ai's static API (`FlutterEdgeAi.getActiveModel`, `FlutterEdgeAi.getActiveEmbedder`). Production uses `DefaultFlutterEdgeAiRuntime`; tests use `FakeRuntime` from `test/src/fake_runtime.dart`.
-- **Model slot** (`model_slot.dart`) — the queue every configured name shares (`enqueue` → `ModelTurn.start` / `end`), since they all run the one active native model. It caches no model: each turn calls `getActiveModel`, and flutter_edge_ai decides whether the loaded model can be reused. The plugin shares one slot across its names.
-- **Model action** (`flutter_edge_ai_model.dart`) — `_prepare` validates options and converts messages, media and tools before the request's turn starts; `_generate` loads through the slot and runs blocking or streaming generation during the turn. Every request uses `openChat`; a constrained request's schema is always in the prompt and is also passed as `responseFormat` when the loaded model's `refusalFor` returns null (no tools, no thinking). A refusal from `openChat` or the first send runs the request again through a prompt-only `openChat`, once. Genkit's `$ref`-wrapped schemas are inlined first (`schema_inline.dart`). Structured failures map to non-transient Genkit statuses in `runtime_errors.dart` (`structuredOutputError`), so genkit_hybrid never moves them to the cloud (`test/hybrid_routing_test.dart`).
-- **Embedder action** (`flutter_edge_ai_embedder.dart`) — keeps no `EmbeddingModel`: every request resolves it through `runtime.getActiveEmbedder` (flutter_edge_ai's `EmbedderCache` does the reuse) and calls `embedAll(..., taskType:, cancelToken:)` — `retrievalQuery` unless the options say `retrievalDocument`, and a token that Genkit's cancel cancels; on `EmbedderClosedException` (the request never ran) it resolves again and retries once.
+- **Loaders** (`ModelLoader<T>`, `role_queue.dart`) — one `Future<T> Function()` per role, default core's `FlutterEdgeAi.getActive*()`. Load-time settings live in the app's loader, never in request options. Tests pass fakes through them (`FakeRuntime` in `test/src/fake_runtime.dart` gives the loader tear-offs and `plugin()`).
+- **Role queue** (`RoleQueue`) — one FIFO per role, since core holds one active model per role. `runOnLoaded` loads through the loader and, on a closed-model error before anything reached the caller, asks the loader once more.
+- **Model action** (`flutter_edge_ai_model.dart`) — `_prepare` validates options and converts messages, media and tools before the request's turn; `_generate` loads, checks `maxOutputTokens` against the loaded context window, opens a chat (no `modelType`: the loaded model's own), refuses media the chat's session does not take (FAILED_PRECONDITION), and runs blocking or streaming. A constrained request's schema is always in the prompt and also goes as `responseFormat` when `refusalFor` returns null (no tools, no thinking); a refusal runs the request again prompt-only, once.
+- **Embedder action** (`flutter_edge_ai_embedder.dart`) — each `DocumentData` becomes one `EmbeddingInput` (`converters/embedding_input_converter.dart`: text, images, one audio clip); `embedAll` with the options' `taskType` (nine values) and a cancel token; retried once on a closed embedder.
+- **Media roles** (`media_actions.dart`) — image generation (PNG `MediaPart`s, progress chunks in `custom.progress`), speech-to-text (WAV/L16 16 kHz mono in, text out), text-to-speech (WAV out, `audio/L16` chunks when streamed). **Deciders** (`decider_action.dart`) — `DeciderSlot` keeps each named decider, the reply is Jev JSON.
+- **Errors** (`runtime_errors.dart`) — `toGenkitError` is the one table for every role; `structuredOutputError` maps structured-output failures. `isNoActiveModel` also matches the plain "No active …" `StateError`s of core 2.9.0 (TODO core 2.9.1).
 
 ### Converter layer (`lib/src/converters/`)
 
@@ -48,13 +50,13 @@ Three converters handle the Genkit ↔ flutter_edge_ai type boundary:
 
 ### Config options
 
-`FlutterEdgeAiModelOptions` is defined via `@Schema()` annotation in `flutter_edge_ai_options.dart`. Generated via `schemantic` + `build_runner`.
+The per-request options (`FlutterEdgeAiModelOptions`, `FlutterEdgeAiEmbedderOptions`, `FlutterEdgeAiImageOptions`, `FlutterEdgeAiSttOptions`, `FlutterEdgeAiDecideOptions`) are `@Schema()` classes in `flutter_edge_ai_options.dart`, generated via `schemantic` + `build_runner` (`dart run build_runner build` in this package works too). `options_parse.dart` refuses a key a schema does not list, naming where a 0.12 option moved.
 
 **`build_runner` note**: Use `dart pub global run build_runner build --delete-conflicting-outputs` (run `dart pub global activate build_runner` once first). The globally activated build_runner runs as an AOT executable which avoids any native_assets bundling issues.
 
 ### Testing pattern
 
-All tests use `FakeRuntime` + `FakeInferenceModel` + `FakeInferenceChat` from `test/src/fake_runtime.dart`. The fakes must stay in sync with flutter_edge_ai's `InferenceModel`/`InferenceChat`/`EmbeddingModel` method signatures when bumping the dependency.
+All tests use the fakes in `test/src/fake_runtime.dart` (`FakeRuntime` for the loaders, `FakeInferenceModel`, `FakeInferenceChat`, `FakeEmbeddingModel`, `FakeImageGenerator`, `FakeSpeechRecognizer`, `FakeSpeechSynthesizer`), each extending core's `abstract base` class. They must stay in sync with flutter_edge_ai's signatures when bumping the dependency.
 
 ## Lint rules
 

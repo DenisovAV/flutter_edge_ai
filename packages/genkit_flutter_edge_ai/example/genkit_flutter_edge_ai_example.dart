@@ -17,37 +17,33 @@ Future<void> main() async {
   await FlutterEdgeAi.initialize();
 
   // 2. Install a model (if not already installed).
-  final isInstalled = await FlutterEdgeAi.isModelInstalled('gemma-3-nano');
+  final isInstalled = await FlutterEdgeAi.isModelInstalled(
+    'gemma-3-1b-it-int4.task',
+  );
   if (!isInstalled) {
     await FlutterEdgeAi.installModel(
       modelType: ModelType.gemmaIt,
     ).fromAsset('assets/gemma-3-1b-it-int4.task').install();
   }
 
-  // 3. Create Genkit with flutter_edge_ai plugin.
+  // 3. Create Genkit with the plugin. The loader holds the load-time
+  //    settings: here a 2048-token context window.
   final ai = Genkit(
     plugins: [
-      GenkitFlutterEdgeAiPlugin(
-        models: [
-          FlutterEdgeAiModelConfig(
-            name: 'gemma-3-nano',
-            modelType: ModelType.gemmaIt,
-          ),
-        ],
-      ),
+      flutterEdgeAi(model: () => FlutterEdgeAi.getActiveModel(maxTokens: 2048)),
     ],
   );
 
   // 4. Generate a response.
   final response = await ai.generate(
-    model: flutterEdgeAi.model('gemma-3-nano'),
+    model: flutterEdgeAi.model(),
     prompt: 'Tell me a short joke about programming.',
   );
   print('Response: ${response.text}');
 
   // 5. Streaming example.
   final stream = ai.generateStream(
-    model: flutterEdgeAi.model('gemma-3-nano'),
+    model: flutterEdgeAi.model(),
     prompt: 'Write a haiku about Dart programming.',
   );
 
@@ -55,12 +51,12 @@ Future<void> main() async {
     print(chunk.text);
   }
 
-  // 6. With custom options.
+  // 6. With per-request options.
   final creativeResponse = await ai.generate(
-    model: flutterEdgeAi.model('gemma-3-nano'),
+    model: flutterEdgeAi.model(),
     prompt: 'Invent a new programming language.',
     config: FlutterEdgeAiModelOptions(
-      maxTokens: 2048,
+      maxOutputTokens: 512,
       temperature: 1.2,
       topK: 40,
     ),

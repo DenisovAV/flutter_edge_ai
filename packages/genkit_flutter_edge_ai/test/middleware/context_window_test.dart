@@ -1,4 +1,3 @@
-import 'package:flutter_edge_ai/flutter_edge_ai.dart' as gemma;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:genkit/genkit.dart';
 import 'package:genkit_flutter_edge_ai/genkit_flutter_edge_ai.dart';
@@ -275,14 +274,7 @@ void main() {
     });
 
     test('plugin.middleware() registers the context-window def', () {
-      final plugin = GenkitFlutterEdgeAiPlugin(
-        models: [
-          FlutterEdgeAiModelConfig(
-            name: 'm',
-            modelType: gemma.ModelType.gemmaIt,
-          ),
-        ],
-      );
+      final plugin = flutterEdgeAi();
 
       final defs = plugin.middleware();
 
@@ -302,19 +294,7 @@ void main() {
     setUp(() {
       fakeChat = FakeInferenceChat();
       final fakeModel = FakeInferenceModel()..chatToReturn = fakeChat;
-      ai = Genkit(
-        plugins: [
-          GenkitFlutterEdgeAiPlugin(
-            models: [
-              FlutterEdgeAiModelConfig(
-                name: 'm',
-                modelType: gemma.ModelType.gemmaIt,
-              ),
-            ],
-            runtime: FakeRuntime(model: fakeModel),
-          ),
-        ],
-      );
+      ai = Genkit(plugins: [FakeRuntime(model: fakeModel).plugin()]);
     });
 
     // 9 alternating turns (last is a user turn), each ~14 estimated tokens.
@@ -327,7 +307,7 @@ void main() {
       'explicit maxInputTokens actually trims the forwarded history',
       () async {
         final response = await ai.generate(
-          model: flutterEdgeAi.model('m'),
+          model: flutterEdgeAi.model(),
           messages: longHistory(),
           use: [trimContext(maxInputTokens: 20)], // tiny → must drop most turns
         );
@@ -348,10 +328,7 @@ void main() {
     );
 
     test('no middleware leaves the full history intact (control)', () async {
-      await ai.generate(
-        model: flutterEdgeAi.model('m'),
-        messages: longHistory(),
-      );
+      await ai.generate(model: flutterEdgeAi.model(), messages: longHistory());
 
       expect(fakeChat.receivedMessages.length, 9);
     });
@@ -362,7 +339,7 @@ void main() {
         Object? outcome;
         try {
           final response = await ai.generate(
-            model: flutterEdgeAi.model('m'),
+            model: flutterEdgeAi.model(),
             messages: longHistory(),
             use: [
               middlewareRef<Map<String, dynamic>>(

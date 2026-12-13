@@ -9,8 +9,10 @@ import 'package:genkit/plugin.dart';
 /// can never drift apart.
 const kContextWindowMiddlewareName = 'flutter-edge-ai-context-window';
 
-/// Context window assumed when a request carries no `maxTokens` config. Matches
-/// flutter_edge_ai's own default and the `kv_cache_max_len` baked into every
+/// Context window assumed when a request carries no `maxTokens` config (a
+/// `flutter-edge-ai/model` request never does: its window is the model
+/// loader's, so pass the budget as `maxInputTokens`). Matches flutter_edge_ai's
+/// own default and the `kv_cache_max_len` baked into every
 /// supported `.litertlm` model.
 const _kDefaultContextWindow = 1024;
 
@@ -289,15 +291,18 @@ GenerateMiddlewareDef<Map<String, dynamic>> contextWindowMiddlewareDef() {
 ///
 /// ```dart
 /// await ai.generate(
-///   model: flutterEdgeAi.model('gemma-3-nano'),
+///   model: flutterEdgeAi.model(),
 ///   prompt: '…',
 ///   use: [trimContext(maxInputTokens: 800)],
 /// );
 /// ```
 ///
 /// With no arguments the budget is derived from the request's `maxTokens`
-/// (the model's context window) minus the response headroom: 256 tokens, or
-/// the request's `maxOutputTokens` when that is larger. An output schema the
+/// (the model's context window; 1024 when the request has none, as a
+/// `flutter-edge-ai/model` request does not: its window is the loader's
+/// `getActiveModel(maxTokens:)`, so pass `maxInputTokens` to match it) minus
+/// the response headroom: 256 tokens, or the request's `maxOutputTokens` when
+/// that is larger. An output schema the
 /// request asks for is held back as well, since it is written into the
 /// prompt after the trimmer runs.
 GenerateMiddlewareRef<Map<String, dynamic>> trimContext({

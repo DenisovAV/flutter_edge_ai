@@ -1,57 +1,124 @@
+// The image generation and decision APIs are experimental in
+// flutter_edge_ai; their use draws the experimental_member_use warning.
+// ignore_for_file: experimental_member_use
+
 import 'package:flutter_edge_ai/flutter_edge_ai.dart' as gemma;
 import 'package:genkit/plugin.dart';
 
-/// Runs a flutter_edge_ai call that loads, opens or feeds a model, and gives
-/// the errors it is known to throw a Genkit status.
-///
-/// - [gemma.NoActiveModelError] (nothing installed yet) → UNAVAILABLE, so a
-///   hybrid router hands the request to another branch;
-/// - any other [StateError] → FAILED_PRECONDITION: a model is there but cannot
-///   run as the app set it up (no engine registered for it, say), and falling
-///   back to another branch would hide that;
-/// - [UnsupportedError] (this engine or platform cannot do what was asked) →
-///   UNIMPLEMENTED, which a hybrid router also hands to its next branch;
-/// - [ArgumentError], except a [RangeError] → INVALID_ARGUMENT.
-///
-/// Anything else is rethrown as it is; Genkit reports it as INTERNAL.
-Future<T> withRuntimeErrors<T>(String what, Future<T> Function() call) async {
+/// Runs a flutter_edge_ai call of any role (load, open, feed, generate) and
+/// gives what it throws a Genkit status through [toGenkitError]. A
+/// [GenkitException] (a Genkit cancel included) passes through unchanged.
+Future<T> withRuntimeErrors<T>(
+  String what,
+  Future<T> Function() call, {
+  CancellationToken? cancel,
+}) async {
   try {
     return await call();
   } on GenkitException {
+    // A Genkit cancel (CancelledException) among them.
     rethrow;
-  } on gemma.NoActiveModelError catch (e, stack) {
-    throw GenkitException(
-      '$what: ${e.message}',
-      status: StatusCode.unavailable,
-      cause: e,
-      stackTrace: stack,
-    );
-  } on StateError catch (e, stack) {
-    throw GenkitException(
-      '$what: ${e.message}',
-      status: StatusCode.failedPrecondition,
-      cause: e,
-      stackTrace: stack,
-    );
-  } on UnsupportedError catch (e, stack) {
-    throw GenkitException(
-      '$what: $e',
-      status: StatusCode.unimplemented,
-      cause: e,
-      stackTrace: stack,
-    );
-  } on RangeError {
-    // An index out of range is a bug, not the caller's argument.
-    rethrow;
-  } on ArgumentError catch (e, stack) {
-    throw GenkitException(
-      '$what: $e',
-      status: StatusCode.invalidArgument,
-      cause: e,
-      stackTrace: stack,
-    );
+  } catch (e, stack) {
+    final mapped = toGenkitError(e, stack, what, cancel: cancel);
+    if (identical(mapped, e)) rethrow;
+    Error.throwWithStackTrace(mapped, stack);
   }
 }
+
+/// Whether [error] says that a role has no active model.
+///
+/// TODO(core 2.9.1): core throws `NoActiveModelError` for every role from
+/// 2.9.1; until then the speech, image generation and decision roles throw a
+/// plain `StateError` whose message starts "No active", matched here.
+bool isNoActiveModel(Object error) =>
+    error is gemma.NoActiveModelError ||
+    (error is StateError && error.message.startsWith('No active '));
+
+/// The Genkit error for what a flutter_edge_ai role threw: one table for
+/// every role (model, embedder, image generator, speech-to-text,
+/// text-to-speech, decider). The core error is the [GenkitException.cause].
+///
+/// | Core error | Status |
+/// |---|---|
+/// | no active model of the role ([isNoActiveModel]), `BackendInitException`, `EmbeddingLoadException` | UNAVAILABLE |
+/// | `UnsupportedError`, `ImageGenUnsupportedException`, `UnsupportedEmbeddingCombinationException`, `DeciderUnsupportedException` | UNIMPLEMENTED |
+/// | `ImageGenMemoryException` | RESOURCE_EXHAUSTED |
+/// | `ContextLimitException`, `EmbeddingInputTooLongException`, `DeciderInputTooLongException` | OUT_OF_RANGE |
+/// | `ArgumentError` (not a `RangeError`), `EmbeddingFormatNotSupportedException` | INVALID_ARGUMENT |
+/// | `EmbeddingModalityNotLoadedException`, `DeciderSpaceMismatchException`, any other `StateError` | FAILED_PRECONDITION |
+/// | `EmbedderClosedException` (closed under the call, after the one retry) | ABORTED |
+/// | a cancel (`EmbeddingCancelledException`, `DeciderCancelledException`, `ImageGenCancelledException`) | Genkit's `CancelledException` when [cancel] was cancelled, else ABORTED |
+/// | `EmbeddingEngineException`, `DeciderEngineException`, any other `ImageGenException` or core exception | INTERNAL |
+///
+/// UNAVAILABLE, UNIMPLEMENTED and RESOURCE_EXHAUSTED move a genkit_hybrid
+/// call to its next target; the others stay local. Anything else (a
+/// `RangeError`, a bug) is returned as it is, and Genkit reports it as
+/// INTERNAL. Structured-output failures have their own mapping,
+/// [structuredOutputError].
+Object toGenkitError(
+  Object error,
+  StackTrace stack,
+  String what, {
+  CancellationToken? cancel,
+}) {
+  if (error is GenkitException) return error;
+  GenkitException as(StatusCode status, [String? detail]) => GenkitException(
+    '$what: ${detail ?? _describe(error)}',
+    status: status,
+    cause: error,
+    stackTrace: stack,
+  );
+
+  if (isNoActiveModel(error)) return as(StatusCode.unavailable);
+  switch (error) {
+    case gemma.EmbeddingCancelledException() ||
+        gemma.DeciderCancelledException() ||
+        gemma.ImageGenCancelledException():
+      if (cancel != null && cancel.isCancelled) {
+        return CancelledException(reason: cancel.reason, token: cancel);
+      }
+      return as(StatusCode.aborted);
+    case gemma.EmbedderClosedException():
+      // Closed under the call, after the one retry with the loader's next
+      // model: as a chat turn whose model closed under it.
+      return as(StatusCode.aborted);
+    case gemma.BackendInitException() || gemma.EmbeddingLoadException():
+      return as(StatusCode.unavailable);
+    case gemma.ImageGenUnsupportedException() ||
+        gemma.UnsupportedEmbeddingCombinationException() ||
+        gemma.DeciderUnsupportedException() ||
+        UnsupportedError():
+      return as(StatusCode.unimplemented);
+    case gemma.ImageGenMemoryException():
+      return as(StatusCode.resourceExhausted);
+    case gemma.ContextLimitException() ||
+        gemma.EmbeddingInputTooLongException() ||
+        gemma.DeciderInputTooLongException():
+      return as(StatusCode.outOfRange);
+    case gemma.EmbeddingFormatNotSupportedException():
+      return as(StatusCode.invalidArgument);
+    case RangeError():
+      // An index out of range is a bug, not the caller's argument.
+      return error;
+    case ArgumentError():
+      return as(StatusCode.invalidArgument);
+    case gemma.EmbeddingModalityNotLoadedException() ||
+        gemma.DeciderSpaceMismatchException() ||
+        StateError():
+      return as(StatusCode.failedPrecondition);
+    case gemma.EmbeddingException() ||
+        gemma.DeciderException() ||
+        gemma.ImageGenException():
+      return as(StatusCode.internal);
+  }
+  return error;
+}
+
+String _describe(Object error) => switch (error) {
+  StateError(:final message) => message,
+  gemma.ContextLimitException(:final message) => message,
+  _ => '$error',
+};
 
 /// [error], an input the model refused as too long for what its context
 /// window had left, as OUT_OF_RANGE: not transient for genkit_hybrid, so no

@@ -4,35 +4,24 @@ import 'package:flutter_edge_ai/flutter_edge_ai.dart' as gemma;
 import 'package:genkit/genkit.dart'
     show SimulateConstrainedGenerationMiddleware;
 import 'package:genkit/plugin.dart';
+import 'package:http/http.dart' as http;
 
 import 'converters/request_converter.dart';
 import 'converters/response_converter.dart';
 import 'converters/tool_converter.dart';
 import 'flutter_edge_ai_options.dart';
-import 'flutter_edge_ai_runtime.dart';
 import 'model_options_parse.dart';
-import 'model_slot.dart';
+import 'role_queue.dart';
 import 'runtime_errors.dart';
 import 'schema_inline.dart';
 import 'tool_choice_parse.dart';
 
-/// Capabilities a flutter_edge_ai model advertises to Genkit, for a model
-/// configured with tools and media on (the defaults). See
-/// [flutterEdgeAiModelSupports].
-const Map<String, dynamic> kFlutterEdgeAiModelSupports = {
-  'multiturn': true,
-  'media': true,
-  'tools': true,
-  'toolChoice': true,
-  'systemRole': true,
-  'constrained': false,
-  'output': ['text', 'json'],
-};
-
-/// Capabilities a flutter_edge_ai model advertises to Genkit. Shared by the
-/// plugin's `list()` metadata AND the resolved [Model]'s `metadata` so the two
-/// never drift. [tools] and [media] come from the model's configuration; a
-/// request that needs one the model was configured without is rejected.
+/// What `flutter-edge-ai/model` advertises to Genkit, in `list()` and on the
+/// resolved action alike, so the two never drift. Advisory: Genkit Dart does
+/// not enforce it, and what the loaded model takes is decided at request
+/// time (an image on a model loaded without its image encoder is
+/// FAILED_PRECONDITION). Route on capabilities with genkit_hybrid's
+/// `HybridTarget.onDevice(ref, supports:)`.
 ///
 /// `constrained: false`: whether a schema is enforced depends on the model
 /// loaded at the time, so it is not promised. A request that asks for
@@ -43,40 +32,30 @@ const Map<String, dynamic> kFlutterEdgeAiModelSupports = {
 /// `responseFormat`: the engine enforces it and flutter_edge_ai checks the
 /// reply. Otherwise Genkit extracts the JSON from the reply, which nothing
 /// validates against the schema.
-Map<String, dynamic> flutterEdgeAiModelSupports({
-  bool tools = true,
-  bool media = true,
-}) => {
-  ...kFlutterEdgeAiModelSupports,
-  'tools': tools,
-  'toolChoice': tools,
-  'media': media,
+const Map<String, dynamic> kFlutterEdgeAiModelSupports = {
+  'multiturn': true,
+  'media': true,
+  'tools': true,
+  'toolChoice': true,
+  'systemRole': true,
+  'constrained': false,
+  'output': ['text', 'json'],
 };
 
-/// Creates a Genkit [Model] action backed by flutter_edge_ai inference.
+/// Creates the Genkit [Model] action over the inference model [loader]
+/// returns (`flutter-edge-ai/model`).
 ///
 /// A request is prepared first, while the ones ahead of it run: its options
 /// validated, its messages, media and tools converted. Then it takes its turn
-/// on [slot], the on-device model that every configured name runs, and
-/// generates. Without a [slot] the model gets one of its own.
-///
-/// [supportsTools] and [supportsMedia] declare what the installed model can
-/// take; a request with tools or media it cannot take is UNIMPLEMENTED
-/// instead of reaching a model that would ignore them.
-Model createFlutterEdgeAiModel({
+/// on [queue] and generates. The model's type (its chat template, its tool
+/// format) is the loaded model's own.
+Model<FlutterEdgeAiModelOptions> createFlutterEdgeAiModel({
   required String name,
-  required gemma.ModelType modelType,
-  required gemma.ModelFileType fileType,
-  required FlutterEdgeAiRuntime runtime,
-  FlutterEdgeAiModelSlot? slot,
-  bool supportsTools = true,
-  bool supportsMedia = true,
+  required ModelLoader<gemma.InferenceModel> loader,
+  RoleQueue? queue,
+  http.Client? httpClient,
 }) {
-  assert(
-    slot == null || identical(slot.runtime, runtime),
-    'The slot loads from another runtime than this model',
-  );
-  final modelSlot = slot ?? FlutterEdgeAiModelSlot(runtime);
+  final modelQueue = queue ?? RoleQueue();
 
   Future<ModelResponse> run(
     ModelRequest request,
@@ -85,18 +64,16 @@ Model createFlutterEdgeAiModel({
   }) async {
     // The place in the queue is taken on arrival, so requests reach the model
     // in the order they came.
-    final turn = modelSlot.enqueue();
+    final turn = modelQueue.enqueue();
     try {
       final prepared = await _prepare(
         request,
         context.cancel,
-        modelType: modelType,
-        supportsTools: supportsTools,
-        supportsMedia: supportsMedia,
+        httpClient: httpClient,
         responseFormat: responseFormat,
       );
       await turn.start(context.cancel);
-      return await _generate(prepared, modelSlot, context);
+      return await _generate(prepared, loader, context);
     } finally {
       turn.end();
     }
@@ -106,12 +83,7 @@ Model createFlutterEdgeAiModel({
     name: name,
     customOptions: FlutterEdgeAiModelOptions.$schema,
     metadata: {
-      'model': {
-        'supports': flutterEdgeAiModelSupports(
-          tools: supportsTools,
-          media: supportsMedia,
-        ),
-      },
+      'model': {'supports': kFlutterEdgeAiModelSupports},
     },
     fn: (request, context) {
       final output = request.output;
@@ -160,9 +132,7 @@ gemma.JsonSchemaResponseFormat? _responseFormatOf(OutputConfig output) {
 /// A request converted and checked, ready for the model.
 class _PreparedRequest {
   _PreparedRequest({
-    required this.load,
     required this.config,
-    required this.modelType,
     required this.toolChoice,
     required this.systemInstruction,
     required this.tools,
@@ -172,9 +142,7 @@ class _PreparedRequest {
     required this.responseFormat,
   });
 
-  final ModelLoadParams load;
   final FlutterEdgeAiModelOptions? config;
-  final gemma.ModelType modelType;
   final gemma.ToolChoice toolChoice;
   final String? systemInstruction;
   final List<gemma.Tool> tools;
@@ -194,9 +162,7 @@ class _PreparedRequest {
 Future<_PreparedRequest> _prepare(
   ModelRequest request,
   CancellationToken? cancel, {
-  required gemma.ModelType modelType,
-  required bool supportsTools,
-  required bool supportsMedia,
+  required http.Client? httpClient,
   required gemma.JsonSchemaResponseFormat? responseFormat,
 }) async {
   cancel?.throwIfCancelled();
@@ -204,39 +170,19 @@ Future<_PreparedRequest> _prepare(
   // A bad value is the caller's error, not a transient one a hybrid router
   // would hand to its next branch.
   final config = await parseModelOptions(request.config);
-  final supportImage = config?.supportImage ?? false;
-  final supportAudio = config?.supportAudio ?? false;
 
-  if (!supportsTools && (request.tools?.isNotEmpty ?? false)) {
-    throw GenkitException(
-      'This model is configured without tools (supportsTools: false), but '
-      'the request declares ${request.tools!.length}.',
-      status: StatusCode.unimplemented,
-    );
-  }
-  if (!supportsMedia && (supportImage || supportAudio)) {
-    throw GenkitException(
-      'This model is configured without media (supportsMedia: false), but '
-      'the config sets ${supportImage ? 'supportImage' : 'supportAudio'}.',
-      status: StatusCode.unimplemented,
-    );
-  }
-
-  // Prefer the native top-level request.toolChoice (Genkit's standard
-  // field) over the legacy config.toolChoice custom option. Fails loud on an
-  // unrecognized value (see parseToolChoice) rather than silently defaulting
-  // to auto — a 'none' typo must not quietly re-enable tools.
-  final toolChoice = parseToolChoice(
-    request.toolChoice?.value ?? config?.toolChoice,
-  );
-  final configSystemInstruction = config?.systemInstruction;
-  final systemInstruction = configSystemInstruction == null
-      ? extractSystemInstruction(request.messages)
-      : _withOutputInstructions(configSystemInstruction, request.messages);
-  final load = loadParamsOf(config);
+  // Genkit's own toolChoice. Fails loud on an unrecognized value (see
+  // parseToolChoice) rather than silently defaulting to auto: a 'none' typo
+  // must not quietly re-enable tools.
+  final toolChoice = parseToolChoice(request.toolChoice?.value);
+  final systemInstruction = extractSystemInstruction(request.messages);
   final tools = convertTools(request.tools);
 
-  final messages = await convertMessages(request.messages, cancel: cancel);
+  final messages = await convertMessages(
+    request.messages,
+    httpClient: httpClient,
+    cancel: cancel,
+  );
   if (messages.isEmpty) {
     throw GenkitException(
       'No convertible messages in request. System messages alone are not '
@@ -251,32 +197,9 @@ Future<_PreparedRequest> _prepare(
     inputImages += message.images.length;
     if (message.audioBytes != null) inputAudioFiles++;
   }
-  if ((inputImages > 0 || inputAudioFiles > 0) && !supportsMedia) {
-    throw GenkitException(
-      'This model is configured without media (supportsMedia: false), but '
-      'the request carries an image or audio.',
-      status: StatusCode.unimplemented,
-    );
-  }
-  if (inputImages > 0 && !supportImage) {
-    throw GenkitException(
-      'The request carries an image, but the config does not set '
-      'supportImage: true, so the model would never see it.',
-      status: StatusCode.invalidArgument,
-    );
-  }
-  if (inputAudioFiles > 0 && !supportAudio) {
-    throw GenkitException(
-      'The request carries audio, but the config does not set '
-      'supportAudio: true, so the model would never hear it.',
-      status: StatusCode.invalidArgument,
-    );
-  }
 
   return _PreparedRequest(
-    load: load,
     config: config,
-    modelType: modelType,
     toolChoice: toolChoice,
     systemInstruction: systemInstruction,
     tools: tools,
@@ -289,20 +212,45 @@ Future<_PreparedRequest> _prepare(
   );
 }
 
-/// Runs [prepared] on the model in [slot]. Call it only during the request's
-/// turn: everything here reaches the shared native model.
+/// Runs [prepared] on the model [loader] returns. Call it only during the
+/// request's turn: everything here reaches the shared native model.
 Future<ModelResponse> _generate(
   _PreparedRequest prepared,
-  FlutterEdgeAiModelSlot slot,
+  ModelLoader<gemma.InferenceModel> loader,
   ActionFnArg<ModelResponseChunk, ModelRequest, void> context,
 ) async {
   final cancel = context.cancel;
   final config = prepared.config;
+  const loadWhat = 'Could not load the on-device model';
 
-  final model = await slot.load(prepared.load);
-  // Loading can take seconds; a caller who gave up meanwhile should not pay
-  // for opening a chat as well.
-  cancel?.throwIfCancelled();
+  var model = await loadModel(loader, loadWhat, cancel: cancel);
+  // A model closed or replaced while the request waited: the loader's next
+  // answer is core's new one.
+  if (model.isClosed) model = await loadModel(loader, loadWhat, cancel: cancel);
+  checkMaxOutputTokens(config, model.maxTokens);
+
+  /// Opens a chat with [open]. A closed-model error (the model was closed
+  /// under the request before any chunk) asks the loader once more and opens
+  /// on the model it returns, when that is another one.
+  Future<gemma.InferenceChat> openOn(
+    Future<gemma.InferenceChat> Function(gemma.InferenceModel model) open,
+  ) => withRuntimeErrors(
+    'Could not open a chat on the on-device model',
+    () async {
+      try {
+        return await open(model);
+      } catch (error) {
+        if (!isClosedModelError(error)) rethrow;
+        cancel?.throwIfCancelled();
+        final again = await loadModel(loader, loadWhat, cancel: cancel);
+        if (identical(again, model)) rethrow;
+        model = again;
+        checkMaxOutputTokens(config, model.maxTokens);
+        return open(model);
+      }
+    },
+    cancel: cancel,
+  );
 
   // The format goes to the model only when it can enforce it. A refusal
   // (most engines enforce none yet) is not an error: the schema is already
@@ -315,19 +263,17 @@ Future<ModelResponse> _generate(
       )) {
     gemma.InferenceChat? structured;
     try {
-      structured = await withRuntimeErrors(
-        'Could not open a chat on the on-device model',
-        // A format is taken by openChat only. Tools and thinking are off:
-        // _prepare dropped the format for a request with either.
-        () => model.openChat(
+      // A format is taken by openChat only. Tools and thinking are off:
+      // _prepare dropped the format for a request with either.
+      structured = await openOn(
+        (model) => model.openChat(
           temperature: config?.temperature,
           randomSeed: config?.randomSeed,
           topK: config?.topK,
           topP: config?.topP,
-          supportImage: prepared.load.supportImage,
-          supportAudio: prepared.load.supportAudio,
+          supportImage: prepared.inputImages > 0,
+          supportAudio: prepared.inputAudioFiles > 0,
           supportsFunctionCalls: false,
-          modelType: prepared.modelType,
           // No tools to choose among; a `required` would be refused.
           toolChoice: gemma.ToolChoice.auto,
           systemInstruction: prepared.systemInstruction,
@@ -336,13 +282,17 @@ Future<ModelResponse> _generate(
           responseFormat: format,
         ),
       );
-    } on gemma.ResponseFormatUnsupportedException {
+    } on GenkitException catch (e) {
       // Refused after all: prompt-only, as a format refusalFor refuses.
+      if (e.cause is! gemma.ResponseFormatUnsupportedException) rethrow;
+      structured = null;
+    } on gemma.ResponseFormatUnsupportedException {
       structured = null;
     }
     if (structured != null) {
       final tracker = _ChunkTracker();
       try {
+        await _checkMedia(structured, prepared);
         return await _runChat(structured, prepared, context, tracker);
       } on GenkitException catch (e) {
         // The engine refused the schema at the first send (LiteRT-LM's
@@ -360,28 +310,59 @@ Future<ModelResponse> _generate(
     }
   }
 
-  final chat = await withRuntimeErrors(
-    'Could not open a chat on the on-device model',
-    // Unset sampling stays unset: flutter_edge_ai fills it from the model's
-    // own sampler or its family's defaults.
-    () => model.openChat(
+  // Unset sampling stays unset: flutter_edge_ai fills it from the model's own
+  // sampler or its family's defaults. The model type is the loaded model's.
+  final chat = await openOn(
+    (model) => model.openChat(
       temperature: config?.temperature,
       randomSeed: config?.randomSeed,
       topK: config?.topK,
       topP: config?.topP,
-      supportImage: prepared.load.supportImage,
-      supportAudio: prepared.load.supportAudio,
+      supportImage: prepared.inputImages > 0,
+      supportAudio: prepared.inputAudioFiles > 0,
       tools: prepared.tools,
       supportsFunctionCalls: prepared.tools.isNotEmpty,
       enableThinking: config?.enableThinking ?? false,
-      modelType: prepared.modelType,
       toolChoice: prepared.toolChoice,
       systemInstruction: prepared.systemInstruction,
       maxFunctionBufferLength: config?.maxFunctionBufferLength,
       maxOutputTokens: config?.maxOutputTokens,
     ),
   );
+  await _checkMedia(chat, prepared);
   return _runChat(chat, prepared, context, _ChunkTracker());
+}
+
+/// Throws FAILED_PRECONDITION, after closing [chat], when the request carries
+/// an image or audio that [chat]'s session does not take: the app's loader
+/// loaded the model without that encoder (or the model has none), and the
+/// model would never see it.
+Future<void> _checkMedia(
+  gemma.InferenceChat chat,
+  _PreparedRequest prepared,
+) async {
+  final String? missing;
+  if (prepared.inputImages > 0 && !chat.supportImage) {
+    missing =
+        'an image, but the loaded model takes no images: load it with '
+        'getActiveModel(supportImage: true) in flutterEdgeAi(model: ...)';
+  } else if (prepared.inputAudioFiles > 0 && !chat.supportAudio) {
+    missing =
+        'audio, but the loaded model takes no audio: load it with '
+        'getActiveModel(supportAudio: true) in flutterEdgeAi(model: ...)';
+  } else {
+    missing = null;
+  }
+  if (missing == null) return;
+  try {
+    await chat.close();
+  } catch (closeError, closeStack) {
+    _reportFailedClose(closeError, closeStack);
+  }
+  throw GenkitException(
+    'The request carries $missing, or the model has no such encoder.',
+    status: StatusCode.failedPrecondition,
+  );
 }
 
 /// Whether a chunk of the request's answer reached the caller.
@@ -549,24 +530,6 @@ Future<ModelResponse> _respond(
   );
   if (usage != null) result.usage = usage;
   return result;
-}
-
-/// [systemInstruction] with the output-schema instructions Genkit's
-/// constrained-output simulation wrote into the request's system messages. A
-/// configured system instruction replaces those messages, and without this
-/// the schema would go with them.
-String _withOutputInstructions(
-  String systemInstruction,
-  List<Message> messages,
-) {
-  final instructions = [
-    for (final message in messages)
-      if (message.role == Role.system)
-        for (final part in message.content)
-          if (part.isText && part.metadata?['purpose'] == 'output') part.text!,
-  ];
-  if (instructions.isEmpty) return systemInstruction;
-  return [systemInstruction, ...instructions].join('\n');
 }
 
 /// The chat's current session, or null on an engine whose chat has none to

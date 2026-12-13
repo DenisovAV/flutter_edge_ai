@@ -38,28 +38,33 @@ features to support (Phase 3).
 
 1. `cd packages/genkit_flutter_edge_ai && dart analyze` (repeat for `genkit_hybrid`).
 2. Fix all compilation errors. Files that depend on flutter_edge_ai's API:
-   - [ ] `lib/src/flutter_edge_ai_runtime.dart` — `FlutterEdgeAi.getActiveModel()`, `getActiveEmbedder()` signatures
+   - [ ] `lib/src/flutter_edge_ai_plugin.dart` — the default loaders (`FlutterEdgeAi.getActive*()` of each role), `ImageGenerator.warmUp()`
    - [ ] `lib/src/flutter_edge_ai_model.dart` — `InferenceModel.openChat()` signature, `ModelResponse` pattern matching, `InferenceChat` methods
-   - [ ] `lib/src/flutter_edge_ai_embedder.dart` — `EmbeddingModel.embedAll()`, `PreferredBackend` enum
+   - [ ] `lib/src/flutter_edge_ai_embedder.dart` + `converters/embedding_input_converter.dart` — `EmbeddingModel.embedAll()`, `EmbeddingInput`
+   - [ ] `lib/src/media_actions.dart` — `ImageGenerator.generate`/`TextToImageRequest`/`GeneratedImage`, `SpeechRecognizer.transcribe`, `SpeechSynthesizer.synthesize`/`synthesizeStream`
+   - [ ] `lib/src/decider_action.dart`, `decider_route_classifier.dart` — `Decider.choose`, `DeciderAnswer.toJevJson`
+   - [ ] `lib/src/runtime_errors.dart` — `toGenkitError`: every new core exception gets a row (and a case in `test/error_mapping_test.dart`)
    - [ ] `lib/src/converters/request_converter.dart` — `Message` constructors (`.withImage`, `.withAudio`, `.toolCall`, `.toolResponse`)
    - [ ] `lib/src/converters/response_converter.dart` — `ModelResponse` subtypes (`TextResponse`, `FunctionCallResponse`, `ParallelFunctionCallResponse`, `ThinkingResponse`)
    - [ ] `lib/src/converters/tool_converter.dart` — `Tool` constructor
-   - [ ] `lib/src/flutter_edge_ai_plugin.dart` — `ModelType`, `ModelFileType` enums
-   - [ ] `test/src/fake_runtime.dart` — `FakeInferenceModel`, `FakeInferenceChat`, `FakeEmbeddingModel` **must** match upstream abstract-class signatures (see genkit `AGENTS.md`)
+   - [ ] `test/src/fake_runtime.dart` — the fakes (`FakeInferenceModel`, `FakeInferenceChat`, `FakeEmbeddingModel`, `FakeImageGenerator`, `FakeSpeechRecognizer`, `FakeSpeechSynthesizer`) **must** match upstream abstract-class signatures (see genkit `AGENTS.md`)
 3. Repeat `dart analyze` until clean (0 issues).
 
 ## Phase 3: Support New Features
 
 Based on Phase 1, decide with the user which new APIs to support. Typical integration points:
 
-### New parameter in `openChat()` / `openSession()`
-1. Add field to `$FlutterEdgeAiModelOptions` in `lib/src/flutter_edge_ai_options.dart`
-2. Regenerate `lib/src/flutter_edge_ai_options.g.dart`: `dart pub global run build_runner build --delete-conflicting-outputs` in `PKG_DIR` (see the package `AGENTS.md`; `dart pub global activate build_runner` once). Never hand-edit it.
-3. Extract from config + pass in `lib/src/flutter_edge_ai_model.dart` (`_prepare` validates and converts; `_generate` passes it to `openChat`)
-4. Update `FakeInferenceModel.openChat()` in `test/src/fake_runtime.dart` (add param, store in `last*` field for assertions)
+### New load-time parameter (`getActive*()`)
+- Nothing in the plugin: load-time settings live in the app's loader (`flutterEdgeAi(model: () => FlutterEdgeAi.getActiveModel(...))`). Do not add them to request options.
 
-### New enum value (e.g. `ModelFileType`)
-- Update comments in `lib/src/flutter_edge_ai_plugin.dart` (`FlutterEdgeAiModelConfig.fileType`)
+### New per-request parameter in `openChat()`
+1. Add field to `$FlutterEdgeAiModelOptions` in `lib/src/flutter_edge_ai_options.dart`
+2. Regenerate `lib/src/flutter_edge_ai_options.g.dart`: `dart run build_runner build` in `PKG_DIR` (the globally activated `build_runner` 2.17 failed to resolve `schemantic_builder` in the workspace on 2026-12-13). Never hand-edit it.
+3. Extract from config + pass in `lib/src/flutter_edge_ai_model.dart` (`_prepare` validates and converts; `_generate` passes it to `openChat`)
+4. Record it in `FakeInferenceModel.createChatTurnHooks` in `test/src/fake_runtime.dart` (a `last*` field for assertions)
+
+### New core role
+- One action per role: a `create*` function, a fixed name in `FlutterEdgeAiRoleNames`, a loader parameter on `FlutterEdgeAiPluginHandle.call` (default `FlutterEdgeAi.getActive*()`), a ref method on the handle, a `warmUp` case, rows in `toGenkitError` and a fake. A new public shape needs the maintainer's approval first (Rule 1b).
 
 ### New method on `InferenceChat` / `InferenceModel`
 - Add override in `FakeInferenceChat` / `FakeInferenceModel` in `test/src/fake_runtime.dart`

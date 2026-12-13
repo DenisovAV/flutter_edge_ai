@@ -1,6 +1,6 @@
 name: genkit_flutter_edge_ai
-description: "Genkit Dart plugin for flutter_edge_ai: on-device inference with any model a registered engine runs, plus streaming, tool calling, JSON output and embeddings."
-version: 0.12.2+2
+description: "Genkit Dart plugin for flutter_edge_ai: on-device chat with tools and JSON output, embeddings, image generation, speech and decisions as Genkit models and embedders."
+version: 0.13.0
 homepage: https://github.com/DenisovAV/flutter_edge_ai/tree/main/packages/genkit_flutter_edge_ai
 repository: https://github.com/DenisovAV/flutter_edge_ai
 issue_tracker: https://github.com/DenisovAV/flutter_edge_ai/issues
@@ -23,10 +23,11 @@ dependencies:
   # 1.0.1: Model(...) wraps a tool whose input schema is not an object as
   # {input: ...} and unwraps its calls; convertTools relies on getting objects.
   genkit: ^1.0.1
-  # 2.6.0: deciderRouteClassifier uses the final decider SPI; tool
-  # refs travel as `FunctionCallResponse.id` and `Message.toolCall(calls:)` /
-  # `toolCallId` (2.4.0).
-  flutter_edge_ai: ^2.6.0
+  # 2.9.0: core owns every model's close (`isClosed` once it has ended) and
+  # installs need `initialize()`; deciderRouteClassifier takes a decision
+  # model's decider. Tool refs travel as `FunctionCallResponse.id` and
+  # `Message.toolCall(calls:)` / `toolCallId` (2.4.0).
+  flutter_edge_ai: ^2.9.0
   genkit_hybrid: ^0.5.0
   http: ^1.6.0
   schemantic: ^1.0.0

@@ -1,0 +1,130 @@
+import 'dart:async';
+
+import 'package:flutter_edge_ai/flutter_edge_ai.dart' as gemma;
+import 'package:genkit/plugin.dart';
+
+import 'runtime_errors.dart';
+
+/// Returns the model one of the plugin's roles runs, before each request of
+/// that role and on a warm-up.
+///
+/// The default for each role is core's cached model
+/// (`FlutterEdgeAi.getActiveModel()`, `getActiveEmbedder()`, …); an app
+/// passes its own to load with other settings
+/// (`() => FlutterEdgeAi.getActiveModel(maxTokens: 4096)`) or to hand over a
+/// model it opened and owns. The plugin never closes what a loader returns.
+typedef ModelLoader<T> = Future<T> Function();
+
+/// The FIFO of one role: core holds one active model per role, so a single
+/// request reaches it at a time, in the order requests arrived.
+class RoleQueue {
+  Future<void> _queue = Future.value();
+
+  /// Takes the next place in the queue. The caller starts its turn with
+  /// [RoleTurn.start] and must call [RoleTurn.end] whatever happens.
+  RoleTurn enqueue() {
+    final turn = RoleTurn._(_queue);
+    _queue = turn._done.future;
+    return turn;
+  }
+
+  /// Runs [body] in a turn of its own, started with [cancel].
+  Future<T> run<T>(CancellationToken? cancel, Future<T> Function() body) async {
+    final turn = enqueue();
+    try {
+      await turn.start(cancel);
+      return await body();
+    } finally {
+      turn.end();
+    }
+  }
+}
+
+/// One request's place in a [RoleQueue].
+class RoleTurn {
+  RoleTurn._(this._ahead);
+
+  final Future<void> _ahead;
+  final Completer<void> _done = Completer<void>();
+
+  /// Waits until the turn ahead has ended.
+  ///
+  /// A cancel while waiting throws at once. The place is still held until the
+  /// turn ahead ends, so nothing behind it overtakes the generation in
+  /// progress.
+  Future<void> start(CancellationToken? cancel) async {
+    if (cancel == null) return _ahead;
+    // onCancel, not whenCancelled: a token reused for a whole chat would
+    // keep one listener per call on a future that can never be detached.
+    final ready = Completer<void>();
+    final detach = cancel.onCancel(() {
+      if (!ready.isCompleted) ready.complete();
+    });
+    unawaited(
+      _ahead.then((_) {
+        if (!ready.isCompleted) ready.complete();
+      }),
+    );
+    await ready.future;
+    detach();
+    cancel.throwIfCancelled();
+  }
+
+  /// Ends this turn: at once if it has started, otherwise when the turn ahead
+  /// ends. Calling it again does nothing.
+  void end() {
+    unawaited(
+      _ahead.whenComplete(() {
+        if (!_done.isCompleted) _done.complete();
+      }),
+    );
+  }
+}
+
+/// Calls [loader], with its errors mapped ([withRuntimeErrors]).
+Future<M> loadModel<M>(
+  ModelLoader<M> loader,
+  String what, {
+  CancellationToken? cancel,
+}) async {
+  cancel?.throwIfCancelled();
+  final model = await withRuntimeErrors(what, loader, cancel: cancel);
+  cancel?.throwIfCancelled();
+  return model;
+}
+
+/// Whether [error] says that the model it came from was closed under the
+/// call (closed or replaced while the request waited), which a model the
+/// loader returns next can answer: a `StateError` other than "no active
+/// model", or `EmbedderClosedException`.
+///
+/// TODO(core 2.9.1): "no active model" is `NoActiveModelError` for every role
+/// from core 2.9.1; until then [isNoActiveModel] also matches the plain
+/// `StateError`s of the speech, image generation and decision roles.
+bool isClosedModelError(Object error) =>
+    (error is StateError && !isNoActiveModel(error)) ||
+    error is gemma.EmbedderClosedException;
+
+/// Loads the role's model and runs [run] on it. When [run] fails with
+/// [isClosedModelError] before it gave anything to the caller, [loader] is
+/// asked once more and, when it returns another model, [run] runs on that
+/// one; the same model again gives the first error. Errors of [run] are not
+/// mapped here.
+Future<R> runOnLoaded<M extends Object, R>(
+  ModelLoader<M> loader,
+  String loadWhat,
+  Future<R> Function(M model) run, {
+  CancellationToken? cancel,
+}) async {
+  final first = await loadModel(loader, loadWhat, cancel: cancel);
+  try {
+    return await run(first);
+  } catch (error) {
+    if (!isClosedModelError(error)) rethrow;
+    // A request cancelled meanwhile loads nothing more.
+    cancel?.throwIfCancelled();
+    final second = await loadModel(loader, loadWhat, cancel: cancel);
+    if (identical(second, first)) rethrow;
+    return run(second);
+  }
+}

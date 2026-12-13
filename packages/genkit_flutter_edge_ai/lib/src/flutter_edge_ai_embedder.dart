@@ -1,98 +1,84 @@
 import 'package:flutter_edge_ai/flutter_edge_ai.dart' as gemma;
 import 'package:genkit/plugin.dart';
+import 'package:http/http.dart' as http;
 
-import 'backend_parse.dart';
+import 'converters/embedding_input_converter.dart';
+import 'converters/request_converter.dart';
 import 'flutter_edge_ai_options.dart';
-import 'flutter_edge_ai_runtime.dart';
+import 'options_parse.dart';
+import 'role_queue.dart';
 import 'runtime_errors.dart';
 
-/// Creates a Genkit [Embedder] action backed by flutter_edge_ai's embedding model.
+/// Creates the Genkit [Embedder] action over the embedder [loader] returns.
 ///
-/// The embedding model comes from flutter_edge_ai on every call, which reuses
-/// the loaded one while nothing changed; a handle kept here could have been
-/// closed or replaced since. When the model is closed between that lookup and
-/// the request (`EmbedderClosedException`, which means the request never ran),
-/// it is resolved again and the request retried once. Texts are embedded as
-/// search queries unless the options say `taskType: 'retrievalDocument'`,
-/// which is what documents being indexed need: EmbeddingGemma prefixes the
-/// two differently.
-Embedder<FlutterEdgeAiEmbedConfig> createFlutterEdgeAiEmbedder({
+/// Each document becomes one `EmbeddingInput` (its text, images and audio
+/// clip together) and gets one vector, through `embedAll`. Whether the
+/// embedder takes images or audio is how the app's loader loaded it
+/// (`getActiveEmbedder(supportImage: true)`); a modality it was loaded
+/// without is FAILED_PRECONDITION.
+///
+/// The loader is asked on every call: core reuses the loaded embedder while
+/// nothing changed. When the model was closed between that lookup and the
+/// request (`EmbedderClosedException`, the request never ran), the loader is
+/// asked again and the request retried once. A Genkit cancel stops the call
+/// between inputs.
+Embedder<FlutterEdgeAiEmbedderOptions> createFlutterEdgeAiEmbedder({
   required String name,
-  required FlutterEdgeAiRuntime runtime,
+  required ModelLoader<gemma.EmbeddingModel> loader,
+  http.Client? httpClient,
 }) {
-  return Embedder<FlutterEdgeAiEmbedConfig>(
+  return Embedder<FlutterEdgeAiEmbedderOptions>(
     name: name,
-    customOptions: FlutterEdgeAiEmbedConfig.$schema,
+    customOptions: FlutterEdgeAiEmbedderOptions.$schema,
     fn: (request, context) async {
-      context.cancel?.throwIfCancelled();
-      final options = await _parseEmbedOptions(request.options);
-      final backend = parsePreferredBackend(options?.preferredBackend);
-      final taskType = switch (options?.taskType) {
-        null || 'retrievalQuery' => gemma.TaskType.retrievalQuery,
-        'retrievalDocument' => gemma.TaskType.retrievalDocument,
-        // The schema lists the two above; a value it lets through is a bug.
-        final other => throw StateError('Unhandled taskType "$other"'),
-      };
+      final cancel = context.cancel;
+      cancel?.throwIfCancelled();
+      final options = await parseOptions(
+        request.options,
+        FlutterEdgeAiEmbedderOptions.$schema,
+        FlutterEdgeAiEmbedderOptions.fromJson,
+        what: 'embed options',
+      );
+      final taskName = options?.taskType;
+      final taskType = taskName == null
+          ? gemma.TaskType.retrievalQuery
+          : gemma.TaskType.values.byName(taskName);
 
-      // Extract text from each document before loading anything: a document
-      // with no text would be embedded as an empty string.
-      final texts = [
-        for (final (index, doc) in request.input.indexed)
-          _documentText(doc, index),
-      ];
-
-      // One text input per document.
-      final inputs = [
-        for (final text in texts) gemma.EmbeddingInput.text(text),
-      ];
-
-      // Asked for on every call: flutter_edge_ai reuses the loaded embedder
-      // while it is open and nothing changed, and builds a new one when the
-      // active embedder or the backend did — a handle cached here would miss
-      // both.
-      //
-      // A Genkit cancel stops the call between inputs, through a token of
-      // this request's own.
-      final token = gemma.CancelToken();
-      Future<List<List<double>>> attempt() async {
-        final embedder = await withRuntimeErrors(
-          'Could not load the on-device embedder',
-          () => runtime.getActiveEmbedder(preferredBackend: backend),
-        );
-        context.cancel?.throwIfCancelled();
-        return embedder.embedAll(
-          inputs,
-          taskType: taskType,
-          cancelToken: token,
-        );
+      // Documents are read before anything loads: a bad one fails at once.
+      final downloads = MediaDownloads(client: httpClient, cancel: cancel);
+      final List<gemma.EmbeddingInput> inputs;
+      try {
+        inputs = await convertDocuments(request.input, downloads);
+      } finally {
+        downloads.close();
       }
 
-      // EmbedderClosedException means the request never ran: the model was
-      // closed between the lookup and the request. Resolve it again, once.
-      final detach = context.cancel?.onCancel(
-        () => token.cancel('Genkit cancelled'),
-      );
-      List<List<double>> vectors;
+      final token = gemma.CancelToken();
+      final detach = cancel?.onCancel(() => token.cancel('Genkit cancelled'));
+      final List<List<double>> vectors;
       try {
-        try {
-          vectors = await attempt();
-        } on gemma.EmbedderClosedException {
-          // A request cancelled meanwhile loads nothing more.
-          context.cancel?.throwIfCancelled();
-          vectors = await attempt();
-        }
-      } on gemma.EmbeddingCancelledException {
-        // Reported as Genkit's cancel, which callers catch by type.
-        context.cancel?.throwIfCancelled();
-        rethrow;
+        vectors = await withRuntimeErrors(
+          'The on-device embedder failed',
+          () => runOnLoaded(
+            loader,
+            'Could not load the on-device embedder',
+            (embedder) => embedder.embedAll(
+              inputs,
+              taskType: taskType,
+              cancelToken: token,
+            ),
+            cancel: cancel,
+          ),
+          cancel: cancel,
+        );
       } finally {
         detach?.call();
       }
-      context.cancel?.throwIfCancelled();
-      if (vectors.length != texts.length) {
+      cancel?.throwIfCancelled();
+      if (vectors.length != inputs.length) {
         throw GenkitException(
           'The on-device embedder returned ${vectors.length} vectors for '
-          '${texts.length} documents.',
+          '${inputs.length} documents.',
           status: StatusCode.internal,
         );
       }
@@ -108,43 +94,4 @@ Embedder<FlutterEdgeAiEmbedConfig> createFlutterEdgeAiEmbedder({
       );
     },
   );
-}
-
-/// Reads the embed options, or throws INVALID_ARGUMENT for a value of the
-/// wrong type or one the schema does not list.
-Future<FlutterEdgeAiEmbedConfig?> _parseEmbedOptions(
-  Map<String, dynamic>? options,
-) async {
-  if (options == null) return null;
-  final errors = await FlutterEdgeAiEmbedConfig.$schema.validate(options);
-  if (errors.isNotEmpty) {
-    throw GenkitException(
-      'Invalid embed options: '
-      '${errors.map((e) => e.toErrorString()).join('; ')}',
-      status: StatusCode.invalidArgument,
-    );
-  }
-  return FlutterEdgeAiEmbedConfig.fromJson(options);
-}
-
-/// The text of a document, its text parts joined by spaces. A document with
-/// no text — no text part, only empty ones, or only images — is an
-/// INVALID_ARGUMENT: it would be embedded as an empty string, and the
-/// embedder takes text only.
-String _documentText(DocumentData doc, int index) {
-  final buffer = StringBuffer();
-  for (final part in doc.content) {
-    final text = part.isText ? part.text : null;
-    if (text == null || text.isEmpty) continue;
-    if (buffer.isNotEmpty) buffer.write(' ');
-    buffer.write(text);
-  }
-  if (buffer.isEmpty) {
-    throw GenkitException(
-      'Document $index has no text part; the on-device embedder takes text '
-      'only.',
-      status: StatusCode.invalidArgument,
-    );
-  }
-  return buffer.toString();
 }

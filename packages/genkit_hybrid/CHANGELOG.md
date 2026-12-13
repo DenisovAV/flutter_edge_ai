@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.2
+
+- README: genkit_flutter_edge_ai 0.13's role refs and its plugin instance's `warmUp`.
+
 ## 0.5.1
 
 - README links the full documentation; the showcase link is in the core README only.

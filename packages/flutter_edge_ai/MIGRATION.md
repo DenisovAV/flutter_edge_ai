@@ -47,6 +47,85 @@ signature changes.
   types: `find.byType(AlertDialog)` with `package:material_ui` imported matches
   them, the `flutter/material.dart` one no longer does.
 
+### `genkit_flutter_edge_ai` 0.13.0: one action per role
+
+The plugin exposes one Genkit action per flutter_edge_ai role, each running the
+model that role has active, and takes load-time settings from a loader per
+role instead of from request options. It needs `flutter_edge_ai` ^2.9.0.
+
+```dart
+// 0.12
+final ai = Genkit(plugins: [
+  GenkitFlutterEdgeAiPlugin(
+    models: [FlutterEdgeAiModelConfig(name: 'gemma', modelType: ModelType.gemma4)],
+    embedders: [FlutterEdgeAiEmbedderConfig(name: 'eg')],
+  ),
+]);
+await ai.generate(
+  model: flutterEdgeAi.model('gemma'),
+  prompt: 'Hi',
+  config: FlutterEdgeAiModelOptions(maxTokens: 4096, supportImage: true, temperature: 0.2),
+);
+
+// 0.13.0
+final edge = flutterEdgeAi(
+  model: () => FlutterEdgeAi.getActiveModel(maxTokens: 4096, supportImage: true),
+);
+final ai = Genkit(plugins: [edge]);
+await ai.generate(
+  model: flutterEdgeAi.model(),
+  prompt: 'Hi',
+  config: FlutterEdgeAiModelOptions(temperature: 0.2),
+);
+```
+
+- **The plugin.** `flutterEdgeAi(...)` builds it;
+  `GenkitFlutterEdgeAiPlugin(models:, embedders:, runtime:)`,
+  `FlutterEdgeAiModelConfig` and `FlutterEdgeAiEmbedderConfig` are gone. The
+  model's type (chat template, tool format) is the loaded model's own, so
+  `modelType` and `fileType` have nowhere to go; `fileType` was never read.
+- **Names.** The actions are `flutter-edge-ai/model`, `/embedder`,
+  `/image-generator`, `/speech-to-text`, `/text-to-speech` and
+  `/decider/<name>`, built by `flutterEdgeAi.model()`, `.embedder()`,
+  `.imageGenerator()`, `.speechToText()`, `.textToSpeech()` and
+  `.decider(name)`. A 0.12 name (`flutter-edge-ai/gemma`) is NOT_FOUND: update
+  string ids in `.prompt` files and saved traces. Capability routing is
+  `genkit_hybrid`'s `HybridTarget.onDevice(ref, supports:)`, replacing
+  `supportsTools` and `supportsMedia`.
+- **Loaders replace `FlutterEdgeAiRuntime`.** Each role takes a
+  `ModelLoader<T>` (`Future<T> Function()`), by default core's
+  `FlutterEdgeAi.getActive*()`. `FlutterEdgeAiRuntime` and
+  `DefaultFlutterEdgeAiRuntime` are gone: a test passes fakes as loaders
+  (`flutterEdgeAi(model: () async => fakeModel)`); a loader may return a model
+  the app opened and owns, which the plugin never closes.
+- **Options that moved.** `maxTokens`, `supportImage`, `supportAudio`,
+  `enableSpeculativeDecoding`, `preferredBackend`, `preferredVisionBackend`
+  and `preferredAudioBackend` go into the model loader
+  (`getActiveModel(...)`); the embedder's `preferredBackend` into
+  `getActiveEmbedder(...)`. `toolChoice` is Genkit's own `toolChoice:`, and
+  `systemInstruction` Genkit's `system:` or a system message. A request that
+  still sends one fails with `INVALID_ARGUMENT` naming where it moved; so does
+  any key an options schema does not list.
+- **`FlutterEdgeAiEmbedConfig` is `FlutterEdgeAiEmbedderOptions`**, with
+  `taskType` only, which takes all nine `TaskType` names.
+- **Warm-up.** `flutterEdgeAi.warmUp(ref)` is the plugin instance's
+  `warmUp(ref)`: `HybridTarget.onDevice(flutterEdgeAi.model(), warmUp:
+  edge.warmUp)`.
+- **`dispose()` is gone**: the plugin holds nothing; core closes every model.
+- **Media.** An image or audio part on a model loaded without that encoder is
+  `FAILED_PRECONDITION` (0.12: `INVALID_ARGUMENT` when the config did not set
+  `supportImage`). Load the model with it.
+- **Errors.** One table for every role: no active model of any role,
+  `BackendInitException` and a failed embedder load are `UNAVAILABLE`, so a
+  `genkit_hybrid` router falls back (`BackendInitException` was `INTERNAL`).
+  Embedder failures are `GenkitException`s with the core error as `cause`,
+  no longer the core exception itself.
+- **New.** Embeddings of images, audio and combined inputs (load the embedder
+  with `supportImage` / `supportAudio`); image generation, with progress
+  chunks; speech-to-text (16 kHz mono 16-bit audio) and text-to-speech (WAV);
+  deciders as models replying Jev JSON (`flutterEdgeAi(deciders: {...})`).
+  Image generation and deciders are experimental, as in core.
+
 ### Core owns close, for engines and fakes
 
 Every object an engine builds — an `InferenceModel`, an `InferenceModelSession`,

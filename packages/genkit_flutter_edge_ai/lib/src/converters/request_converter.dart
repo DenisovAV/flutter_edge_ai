@@ -83,7 +83,7 @@ Future<List<gemma.Message>> convertMessages(
   CancellationToken? cancel,
   @visibleForTesting Duration downloadTimeout = kMediaDownloadTimeout,
 }) async {
-  final downloads = _MediaDownloads(
+  final downloads = MediaDownloads(
     client: httpClient,
     timeout: downloadTimeout,
     cancel: cancel,
@@ -159,11 +159,12 @@ Future<List<gemma.Message>> convertMessages(
 }
 
 /// The http(s) downloads of one request: one client, one deadline for all of
-/// them, and the request's cancel.
-class _MediaDownloads {
-  _MediaDownloads({
+/// them, and the request's cancel. [close] it when the request's media are
+/// loaded.
+class MediaDownloads {
+  MediaDownloads({
     required http.Client? client,
-    required this.timeout,
+    this.timeout = kMediaDownloadTimeout,
     required this.cancel,
   }) : _given = client;
 
@@ -205,7 +206,7 @@ typedef _UserMedia = ({List<Uint8List> images, Uint8List? audio});
 /// audio. Text is read separately; any other kind of part is rejected.
 Future<_UserMedia> _extractMedia(
   List<Part> parts,
-  _MediaDownloads downloads,
+  MediaDownloads downloads,
 ) async {
   final images = <Uint8List>[];
   Uint8List? audio;
@@ -391,7 +392,7 @@ String? _sniffType(Uint8List bytes) {
 /// sent.
 Future<(Uint8List, String?)> _loadMediaBytes(
   String url,
-  _MediaDownloads downloads,
+  MediaDownloads downloads,
 ) async {
   // data: URI (base64)
   if (url.startsWith('data:')) {
@@ -455,7 +456,7 @@ Future<(Uint8List, String?)> _loadMediaBytes(
 /// other requests are queued for, and a server that sends a byte now and then
 /// must not hold them. Errors name the host only: a signed URL's query is a
 /// credential.
-Future<(Uint8List, String?)> _download(String url, _MediaDownloads downloads) {
+Future<(Uint8List, String?)> _download(String url, MediaDownloads downloads) {
   final uri = Uri.tryParse(url);
   if (uri == null || uri.host.isEmpty) {
     throw GenkitException(
@@ -673,3 +674,39 @@ Map<String, dynamic> _toolResponseBody(ToolResponse response) {
 /// A Genkit `ref` as a call id: an empty ref is no id, as genai and the
 /// engines' parsers read one.
 String? _callId(String? ref) => ref == null || ref.isEmpty ? null : ref;
+
+/// A media part loaded: its bytes, what it is (`image`, `audio`, another
+/// top-level type, or null when nothing says) and its media type with its
+/// parameters as declared (the part's `contentType`, its data URI, the served
+/// Content-Type), or null.
+typedef LoadedMedia = ({Uint8List bytes, String? kind, String? declaredType});
+
+/// Loads [media] the way a model request's media are loaded: a `data:` URI,
+/// a `file://` URI or an absolute path (natively), or an `http(s)` URL within
+/// [downloads]' limits.
+Future<LoadedMedia> loadMedia(Media media, MediaDownloads downloads) async {
+  final (bytes, servedType) = await _loadMediaBytes(media.url, downloads);
+  return (
+    bytes: bytes,
+    kind: _mediaKind(media, bytes, servedType),
+    declaredType: _declaredType(media) ?? servedType?.trim().toLowerCase(),
+  );
+}
+
+/// The media type [media] declares, parameters included, lowercase: its
+/// `contentType`, else its data URI's.
+String? _declaredType(Media media) {
+  final contentType = media.contentType?.trim();
+  if (contentType != null && contentType.isNotEmpty) {
+    return contentType.toLowerCase();
+  }
+  final url = media.url;
+  if (!url.startsWith('data:')) return null;
+  final comma = url.indexOf(',');
+  if (comma <= 5) return null;
+  final header = url.substring(5, comma);
+  final type = header.endsWith(';base64')
+      ? header.substring(0, header.length - ';base64'.length)
+      : header;
+  return type.isEmpty ? null : type.toLowerCase();
+}

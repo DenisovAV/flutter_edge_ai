@@ -24,7 +24,7 @@ void main() {
     final response = await ai.generate(
       model: testModelRef,
       prompt: 'What is 2+2? Answer briefly.',
-      config: FlutterEdgeAiModelOptions(maxTokens: 256),
+      config: FlutterEdgeAiModelOptions(maxOutputTokens: 256),
     );
 
     final text = response.text;
@@ -40,7 +40,7 @@ void main() {
     final stream = ai.generateStream(
       model: testModelRef,
       prompt: 'Say hello in a few words.',
-      config: FlutterEdgeAiModelOptions(maxTokens: 128),
+      config: FlutterEdgeAiModelOptions(maxOutputTokens: 128),
     );
 
     await for (final chunk in stream) {
@@ -83,7 +83,7 @@ void main() {
           content: [TextPart(text: 'What is my name?')],
         ),
       ],
-      config: FlutterEdgeAiModelOptions(maxTokens: 128),
+      config: FlutterEdgeAiModelOptions(maxOutputTokens: 128),
     );
 
     final text = response.text;
@@ -104,7 +104,7 @@ void main() {
           content: [TextPart(text: 'What color is the sky?')],
         ),
       ],
-      config: FlutterEdgeAiModelOptions(maxTokens: 128),
+      config: FlutterEdgeAiModelOptions(maxOutputTokens: 128),
     );
 
     final text = response.text;
@@ -120,7 +120,7 @@ void main() {
     final response = await ai.generate(
       model: testModelRef,
       prompt: 'Write a long story about a dragon.',
-      config: FlutterEdgeAiModelOptions(maxTokens: 50, temperature: 0.1),
+      config: FlutterEdgeAiModelOptions(maxOutputTokens: 50, temperature: 0.1),
     );
 
     final text = response.text;

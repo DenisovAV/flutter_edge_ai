@@ -123,49 +123,23 @@ Future<void> forceInstallModel(TestModelConfig config) async {
   debugPrint('[Test] Model installed successfully');
 }
 
-/// Creates a fully configured [Genkit] instance for integration tests.
-///
-/// Uses real [DefaultFlutterEdgeAiRuntime] — no fakes.
-Genkit createTestGenkit([TestModelConfig? config]) {
-  config ??= TestModelConfig.forCurrentPlatform();
+/// Creates a fully configured [Genkit] instance for integration tests, over
+/// the real core: the model loader loads the active model with [maxTokens]
+/// (its context window). No fakes.
+Genkit createTestGenkit({int maxTokens = 1024}) => Genkit(
+  plugins: [
+    flutterEdgeAi(
+      model: () => FlutterEdgeAi.getActiveModel(maxTokens: maxTokens),
+    ),
+  ],
+);
 
-  return Genkit(
-    plugins: [
-      GenkitFlutterEdgeAiPlugin(
-        models: [
-          FlutterEdgeAiModelConfig(
-            name: kTestModelName,
-            modelType: ModelType.functionGemma,
-            fileType: config.fileType,
-          ),
-        ],
-      ),
-    ],
-  );
-}
-
-/// Creates a [Genkit] instance with both model and embedder configured.
-Genkit createTestGenkitWithEmbedder([TestModelConfig? config]) {
-  config ??= TestModelConfig.forCurrentPlatform();
-
-  return Genkit(
-    plugins: [
-      GenkitFlutterEdgeAiPlugin(
-        models: [
-          FlutterEdgeAiModelConfig(
-            name: kTestModelName,
-            modelType: ModelType.functionGemma,
-            fileType: config.fileType,
-          ),
-        ],
-        embedders: [FlutterEdgeAiEmbedderConfig(name: 'embedding-gemma-300m')],
-      ),
-    ],
-  );
-}
+/// Creates a [Genkit] instance with the model and the embedder: the same
+/// plugin, every role is there.
+Genkit createTestGenkitWithEmbedder() => createTestGenkit();
 
 /// Convenience [ModelRef] for the test model.
-final testModelRef = flutterEdgeAi.model(kTestModelName);
+final testModelRef = flutterEdgeAi.model();
 
 /// Convenience [EmbedderRef] for the test embedder.
-final testEmbedderRef = flutterEdgeAi.embedder('embedding-gemma-300m');
+final testEmbedderRef = flutterEdgeAi.embedder();

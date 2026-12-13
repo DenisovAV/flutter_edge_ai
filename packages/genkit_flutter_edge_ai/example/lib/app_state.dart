@@ -86,9 +86,6 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  static const _modelName = 'gemma-3-1b-it';
-  static const _embedderName = 'embedding-gemma-300m';
-
   /// genkit 1.0 reports a failed or aborted generation (a model error, a
   /// cancel, or a `maxTurns` overrun in agent mode) in the result instead of
   /// throwing; turn it back into an error so the caller's catch shows it. A
@@ -107,10 +104,9 @@ class AppState extends ChangeNotifier {
     developer.log('$e', name: context, error: e, stackTrace: stack);
   }
 
-  ModelRef<FlutterEdgeAiModelOptions> get modelRef =>
-      flutterEdgeAi.model(_modelName);
-  EmbedderRef<FlutterEdgeAiEmbedConfig> get embedderRef =>
-      flutterEdgeAi.embedder(_embedderName);
+  ModelRef<FlutterEdgeAiModelOptions> get modelRef => flutterEdgeAi.model();
+  EmbedderRef<FlutterEdgeAiEmbedderOptions> get embedderRef =>
+      flutterEdgeAi.embedder();
 
   Future<void> initialize() async {
     try {
@@ -127,31 +123,14 @@ class AppState extends ChangeNotifier {
   }
 
   void _createGenkit() {
-    final models = <FlutterEdgeAiModelConfig>[];
-    final embedders = <FlutterEdgeAiEmbedderConfig>[];
-
-    if (inferenceInstalled) {
-      models.add(
-        FlutterEdgeAiModelConfig(
-          name: _modelName,
-          modelType: gemma.ModelType.gemmaIt,
-          // Desktop downloads the .litertlm model (see inferenceUrl above) and so
-          // MUST declare ModelFileType.litertlm — otherwise the engine registry
-          // routes the .litertlm file to the MediaPipe (.task) engine, which
-          // can't load it. Mobile/web download the .task model → MediaPipe.
-          fileType: _isDesktop ? ModelFileType.litertlm : ModelFileType.task,
-        ),
-      );
-    }
-    if (embedderInstalled) {
-      embedders.add(FlutterEdgeAiEmbedderConfig(name: _embedderName));
-    }
-
-    if (models.isEmpty && embedders.isEmpty) return;
-
+    if (!inferenceInstalled && !embedderInstalled) return;
+    // One action per role; the loader holds the load-time settings, so the
+    // context window set in the UI is the one each request loads with.
     _ai = Genkit(
       plugins: [
-        GenkitFlutterEdgeAiPlugin(models: models, embedders: embedders),
+        flutterEdgeAi(
+          model: () => FlutterEdgeAi.getActiveModel(maxTokens: _maxTokens),
+        ),
       ],
     );
   }
@@ -170,7 +149,13 @@ class AppState extends ChangeNotifier {
     notifyListeners();
 
     try {
-      await FlutterEdgeAi.installModel(modelType: gemma.ModelType.gemmaIt)
+      // Desktop downloads the .litertlm model (see inferenceUrl above) and so
+      // MUST declare ModelFileType.litertlm: otherwise the engine registry
+      // routes it to the MediaPipe (.task) engine, which can't load it.
+      await FlutterEdgeAi.installModel(
+            modelType: gemma.ModelType.gemmaIt,
+            fileType: _isDesktop ? ModelFileType.litertlm : ModelFileType.task,
+          )
           .fromNetwork(inferenceUrl, token: hfToken.isNotEmpty ? hfToken : null)
           .withProgress((progress) {
             inferenceProgress = progress;
@@ -240,11 +225,7 @@ class AppState extends ChangeNotifier {
       }).toList();
 
       if (useStreaming) {
-        final stream = _ai!.generateStream(
-          model: modelRef,
-          messages: messages,
-          config: FlutterEdgeAiModelOptions(maxTokens: maxTokens),
-        );
+        final stream = _ai!.generateStream(model: modelRef, messages: messages);
 
         await for (final chunk in stream) {
           final token = chunk.text;
@@ -260,7 +241,6 @@ class AppState extends ChangeNotifier {
         final response = await _ai!.generate(
           model: modelRef,
           messages: messages,
-          config: FlutterEdgeAiModelOptions(maxTokens: maxTokens),
         );
         _throwIfFailed(response);
 
@@ -341,7 +321,6 @@ class AppState extends ChangeNotifier {
         model: modelRef,
         prompt: prompt,
         tools: [getWeather, calculate],
-        config: FlutterEdgeAiModelOptions(maxTokens: maxTokens),
         returnToolRequests: !_agentMode,
         maxTurns: _agentMode ? 5 : null,
       );

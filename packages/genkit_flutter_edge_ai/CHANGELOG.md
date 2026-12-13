@@ -1,3 +1,27 @@
+## 0.13.0
+- **Breaking:** `flutterEdgeAi(...)` builds the plugin; `GenkitFlutterEdgeAiPlugin(models:, embedders:, runtime:)` is gone.
+- **Breaking:** one action per role: `flutterEdgeAi.model()`, `.embedder()`; 0.12 names are NOT_FOUND.
+- **Breaking:** `FlutterEdgeAiModelConfig` and `FlutterEdgeAiEmbedderConfig` are removed; the loaded model's own type is used.
+- **Breaking:** `FlutterEdgeAiRuntime` and `DefaultFlutterEdgeAiRuntime` are removed; pass a `ModelLoader` per role.
+- **Breaking:** `maxTokens`, `supportImage`, `supportAudio` and backend options moved to the model loader.
+- **Breaking:** the `enableSpeculativeDecoding` option moved to the model loader.
+- **Breaking:** the `toolChoice` option is removed; use Genkit's `toolChoice`.
+- **Breaking:** the `systemInstruction` option is removed; use Genkit's `system` or a system message.
+- **Breaking:** an option the schema does not list is INVALID_ARGUMENT, naming where a 0.12 option moved.
+- **Breaking:** `FlutterEdgeAiEmbedConfig` is `FlutterEdgeAiEmbedderOptions`; its backend moved to the loader.
+- **Breaking:** `flutterEdgeAi.warmUp(ref)` is the plugin instance's `warmUp(ref)`.
+- **Breaking:** `GenkitFlutterEdgeAiPlugin.dispose()` is removed; core closes every model.
+- **Breaking:** an image on a model loaded without its image encoder is FAILED_PRECONDITION.
+- **Breaking:** `BackendInitException` and a failed embedder load are UNAVAILABLE, so a router falls back.
+- **Breaking:** embedder failures are Genkit errors with the core error as `cause`.
+- Require `flutter_edge_ai` ^2.9.0: core closes every model; installs need `initialize()`.
+- Embeddings of images, audio and combined inputs; `taskType` takes all nine task types.
+- Image generation: `flutterEdgeAi.imageGenerator()` replies PNG media, with progress chunks (experimental).
+- Speech: `flutterEdgeAi.speechToText()` (16 kHz mono PCM16) and `textToSpeech()` (WAV, streamed L16).
+- Deciders: `flutterEdgeAi(deciders:)` and `flutterEdgeAi.decider(name)` reply Jev JSON (experimental).
+- Route with a decision model's decider too (`DecisionModel.createDecider`, experimental).
+- One error table for every role; no active model of any role is UNAVAILABLE.
+
 ## 0.12.2+2
 - README: `.litertlm` takes each request's own sampling values (LiteRT-LM 0.20).
 

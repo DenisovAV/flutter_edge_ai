@@ -475,8 +475,8 @@ and never had to on the ~0.6 GB native file), from the same ungated
 `litert-community/gemma-4-E2B-it-litert-lm` repository the
 [Multimodal](/codelabs/multimodal-flutter-gemma) codelab uses — no token
 required for it. `LocalAIService` and `AiEngine` below both switch `_hfRepo`,
-`_hfModelFile`, `_hfRevision` and the `ModelType` passed to `installModel` and
-`FlutterEdgeAiModelConfig` on `kIsWeb`; native keeps Gemma 3 1B unchanged. The
+`_hfModelFile`, `_hfRevision` and the `ModelType` passed to `installModel` on
+`kIsWeb`; native keeps Gemma 3 1B unchanged. The
 web file is pinned to commit `cccc664`: the same file name in that repository
 has also held a 2.01 GB native GPU build, which the browser cannot run. A browser
 that ran this step before at the same address keeps the file it stored under that name
@@ -495,11 +495,11 @@ tokenizers:
 
 ```yaml
   # Step 3: On-device AI (LiteRT-LM engine)
-  genkit_flutter_edge_ai: ^0.12.1
-  flutter_edge_ai: ^2.7.0
+  genkit_flutter_edge_ai: ^0.13.0
+  flutter_edge_ai: ^2.9.0
   # flutter_edge_ai registers no engine by default — opt into LiteRT-LM
   # (.litertlm inference) here.
-  flutter_edge_ai_litertlm: ^1.23.0
+  flutter_edge_ai_litertlm: ^1.24.0
   # Step 5 embeds your documents. The engine above runs the forward pass;
   # this package supplies the tokenizers it needs.
   flutter_edge_ai_embeddings: ^2.3.3
@@ -557,8 +557,6 @@ const ModelType _modelType = kIsWeb ? ModelType.gemma4 : ModelType.gemmaIt;
 // Pass at build time: flutter run --dart-define=HF_TOKEN=hf_xxx
 const String _hfToken = String.fromEnvironment('HF_TOKEN');
 
-const String _modelName = 'gemma-3-1b-it';
-const String _embedderName = 'embedding-gemma-300m';
 
 class LocalAIService implements AIService {
   Genkit? _ai;
@@ -572,8 +570,6 @@ class LocalAIService implements AIService {
     if (ai == null) throw StateError('LocalAIService not initialized');
     return ai;
   }
-
-  String get embedderName => _embedderName;
 
   @override
   Future<void> initialize({void Function(int)? onProgress}) async {
@@ -607,24 +603,12 @@ class LocalAIService implements AIService {
     // (RagService doesn't exist until Step 5, by which point this whole
     // file is retired — see Step 4) and initialize() registers no embedding
     // backend either, so downloading the ~190 MB model here would just be
-    // wasted bandwidth. embedderName/embedders below stay purely
-    // declarative, ready for Step 4's AiEngine to actually install it.
+    // wasted bandwidth. The plugin's embedder is there all the same, ready
+    // for Step 4's AiEngine to actually install a model for it.
 
-    // One Genkit instance for both inference and embeddings.
-    _ai = Genkit(
-      plugins: [
-        GenkitFlutterEdgeAiPlugin(
-          models: [
-            FlutterEdgeAiModelConfig(
-              name: _modelName,
-              modelType: _modelType,
-              fileType: ModelFileType.litertlm,
-            ),
-          ],
-          embedders: [FlutterEdgeAiEmbedderConfig(name: _embedderName)],
-        ),
-      ],
-    );
+    // One Genkit instance for both inference and embeddings: the plugin
+    // exposes every on-device role and runs the model that is active.
+    _ai = Genkit(plugins: [flutterEdgeAi()]);
 
     _isInitialized = true;
   }
@@ -632,7 +616,7 @@ class LocalAIService implements AIService {
   @override
   Stream<String> generateResponseStream(String prompt) async* {
     final stream = ai.generateStream(
-      model: flutterEdgeAi.model(_modelName),
+      model: flutterEdgeAi.model(),
       prompt: prompt,
     );
 
@@ -659,10 +643,10 @@ class LocalAIService implements AIService {
 }
 ```
 
-Three things in that file run ahead of this step — the `ai` getter,
-`embedderName`, and the `embedders:` entry in `GenkitFlutterEdgeAiPlugin`.
-They ship here so that the RAG step is a new file and not a second edit of
-this one; ignore them until then. There's no `installEmbedder()` call to run
+One thing in that file runs ahead of this step: the `ai` getter, which the RAG
+step reads instead of editing this file; ignore it until then. The plugin,
+`flutterEdgeAi()`, exposes one action per on-device role (`flutterEdgeAi.model()`,
+`flutterEdgeAi.embedder()`, …), each running the model that role has active. There's no `installEmbedder()` call to run
 ahead of, though: nothing in this app, now or later in its short life,
 computes an embedding, so there's nothing to gain from downloading one.
 Step 4's `AiEngine` installs it for real, once RAG is actually on the way.
@@ -743,7 +727,7 @@ of Gemma 3 1B). Subsequent runs use the cached model.
 ai.generateStream(model: googleAI.gemini('gemini-3.7-flash'), prompt: prompt)
 
 // Local:
-ai.generateStream(model: flutterEdgeAi.model('gemma-3-1b-it'), prompt: prompt)
+ai.generateStream(model: flutterEdgeAi.model(), prompt: prompt)
 ```
 
 Same API. Different backends.
@@ -820,12 +804,10 @@ const _tokenizerUrl =
 const _hfToken = String.fromEnvironment('HF_TOKEN');
 const _geminiApiKey = String.fromEnvironment('GEMINI_API_KEY');
 
-const kLocalModel = 'gemma-3-1b-it';
 const kCloudModel = 'gemini-3.7-flash';
-const kEmbedder = 'embedding-gemma-300m';
 
-/// Context window for the on-device target, in tokens. `maxTokens` is the
-/// WHOLE window (input + output) and genkit_flutter_edge_ai defaults it to 1024.
+/// Context window for the on-device model, in tokens. `maxTokens` is the
+/// WHOLE window (input + output) and flutter_edge_ai defaults it to 1024.
 /// RagService's take(3) of ~550-token city guides alone is ~1.7k tokens —
 /// measured on device: "Input token ids are too long … 1713 >= 1024". The
 /// bundled Gemma-3-1B `.litertlm` is built for 4096 (`ekv4096`), so use it.
@@ -866,16 +848,10 @@ enum PolicyMode {
       (!needsCloud || cloud) && (!needsLocal || local);
 }
 
-/// The on-device model as a router target sees it: the plugin's model, with
-/// the context window the RAG prompt needs as its config. A routed call
-/// carries no config of its own — each target owns its own — so this is the
-/// one place the window is set, and Gemini never sees it.
-ModelRef<FlutterEdgeAiModelOptions> onDeviceModel(String name) =>
-    modelRef<FlutterEdgeAiModelOptions>(
-      flutterEdgeAi.model(name).name,
-      customOptions: FlutterEdgeAiModelOptions.$schema,
-      config: FlutterEdgeAiModelOptions(maxTokens: kOnDeviceContextTokens),
-    );
+/// The on-device model as a router target sees it: the plugin's model role.
+/// Its context window is not a request option: the plugin's model loader
+/// sets it (see [AiEngine.appGenkit]), so Gemini never sees it.
+ModelRef<FlutterEdgeAiModelOptions> onDeviceModel() => flutterEdgeAi.model();
 
 /// Owns the app's Genkit instance (the on-device plugin only) and one
 /// genkit_hybrid router over the two targets, with one policy per
@@ -901,22 +877,22 @@ class AiEngine {
   AiEngine();
 
   /// Test seam: skips [FlutterEdgeAi.initialize]/`installModel` (real I/O that
-  /// can't run in a unit test). [ai] must already serve [localModel], the
-  /// plugin model name, and [cloudPlugin] must resolve [cloudModel]; either
+  /// can't run in a unit test). With [local], [ai] must already serve
+  /// [onDeviceModel], and [cloudPlugin] must resolve [cloudModel]; either
   /// side may be absent. Then it defines the router the way [initialize]
   /// does, so a test driving [router] exercises the real wiring.
   @visibleForTesting
   AiEngine.forTest({
     required Genkit ai,
-    String? localModel,
+    bool local = false,
     ModelRef? cloudModel,
     GenkitPlugin? cloudPlugin,
   }) {
     _ai = ai;
-    localReady = localModel != null;
+    localReady = local;
     cloudReady = cloudModel != null;
     _defineRouter(
-      local: localModel == null ? null : onDeviceModel(localModel),
+      local: local ? onDeviceModel() : null,
       cloud: cloudModel,
       cloudPlugins: [?cloudPlugin],
     );
@@ -940,7 +916,6 @@ class AiEngine {
     return router;
   }
 
-  String get embedderName => kEmbedder;
 
   Future<void> initialize({
     void Function(int progress)? onProgress,
@@ -959,7 +934,7 @@ class AiEngine {
 
     // Building Genkit first keeps `ai` available whatever the installs below
     // do: its plugin list is declarative (no I/O).
-    _ai = appGenkit(embedders: embeddingsSupported);
+    _ai = appGenkit();
 
     // CLOUD: needs no install; the key is all it takes.
     cloudReady = _geminiApiKey.isNotEmpty;
@@ -1035,7 +1010,7 @@ class AiEngine {
 
     try {
       _defineRouter(
-        local: localReady ? onDeviceModel(kLocalModel) : null,
+        local: localReady ? onDeviceModel() : null,
         cloud: cloudReady ? googleAI.gemini(kCloudModel) : null,
         cloudPlugins: [if (cloudReady) googleAI(apiKey: _geminiApiKey)],
       );
@@ -1052,19 +1027,14 @@ class AiEngine {
   /// the router refuses one, because a call that forgot the router would go
   /// there. Gemini goes to the router alone (see [initialize]).
   @visibleForTesting
-  static Genkit appGenkit({required bool embedders}) => Genkit(
+  ///
+  /// The plugin's model loader holds the load-time settings: here the
+  /// context window the RAG prompt needs.
+  static Genkit appGenkit() => Genkit(
     plugins: [
-      GenkitFlutterEdgeAiPlugin(
-        models: [
-          FlutterEdgeAiModelConfig(
-            name: kLocalModel,
-            modelType: _modelType,
-            fileType: ModelFileType.litertlm,
-          ),
-        ],
-        embedders: embedders
-            ? [FlutterEdgeAiEmbedderConfig(name: kEmbedder)]
-            : const [],
+      flutterEdgeAi(
+        model: () =>
+            FlutterEdgeAi.getActiveModel(maxTokens: kOnDeviceContextTokens),
       ),
     ],
   );
@@ -1193,7 +1163,7 @@ without a 550 MB download, and `localModelPath` lets
 `integration_test/smoke_test.dart` install a model file staged on the device
 instead of downloading it. (`appGenkit` is split out of `initialize` for the
 same unit test, which checks that the app's own `Genkit` cannot resolve
-Gemini.) `onDeviceModel`'s `maxTokens` is Step 6's, and
+Gemini.) The `maxTokens` in `appGenkit`'s model loader is Step 6's, and
 Step 6 explains it; until RAG inflates the prompt it changes nothing you can
 observe.
 
@@ -1642,25 +1612,16 @@ smaller `seq256` build would refuse every one of them.
 
 ### Register the embedder with Genkit
 
-There's no second `Genkit` to build — `AiEngine` already declared the embedder
-back in Step 4, right next to the on-device model in the *same*
-`GenkitFlutterEdgeAiPlugin`, gated by `embeddingsSupported`, which `initialize()`
-passes as `embedders` (`_ai = appGenkit(embedders: embeddingsSupported);`):
+There's no second `Genkit` to build: the plugin `AiEngine` registered back in
+Step 4 (`appGenkit()`) has an embedder action next to the model, which runs the
+embedder `initialize()` installs (when `embeddingsSupported`):
 
 ```dart
-static Genkit appGenkit({required bool embedders}) => Genkit(
+static Genkit appGenkit() => Genkit(
   plugins: [
-    GenkitFlutterEdgeAiPlugin(
-      models: [
-        FlutterEdgeAiModelConfig(
-          name: kLocalModel,
-          modelType: _modelType,
-          fileType: ModelFileType.litertlm,
-        ),
-      ],
-      embedders: embedders
-          ? [FlutterEdgeAiEmbedderConfig(name: kEmbedder)]
-          : const [],
+    flutterEdgeAi(
+      model: () =>
+          FlutterEdgeAi.getActiveModel(maxTokens: kOnDeviceContextTokens),
     ),
   ],
 );
@@ -1673,7 +1634,7 @@ So the one `AiEngine` Genkit already exposes the embedder — you just call
 
 ```dart
 final embeddings = await _ai.embed(
-  embedder: flutterEdgeAi.embedder(_embedderName),
+  embedder: flutterEdgeAi.embedder(),
   document: DocumentData(content: [TextPart(text: content)]),
 );
 ```
@@ -1698,7 +1659,7 @@ for (final city in _cityFiles) {
   final content = _buildContent(data);
 
   final embeddings = await _ai.embed(
-    embedder: flutterEdgeAi.embedder(_embedderName),
+    embedder: flutterEdgeAi.embedder(),
     document: DocumentData(content: [TextPart(text: content)]),
   );
 
@@ -1714,7 +1675,7 @@ for (final city in _cityFiles) {
 ```
 
 > **Key insight**: `ai.embed(embedder: ...)` is model-agnostic. Replace
-> `flutterEdgeAi.embedder(...)` with any other registered embedder — the rest
+> `flutterEdgeAi.embedder()` with any other registered embedder — the rest
 > of the code stays the same.
 
 ## Step 6: RAG — Retrieval-Augmented Generation
@@ -1734,7 +1695,6 @@ if (installError != null) {
 }
 final rag = RagService(
   ai: _engine.ai,
-  embedderName: _engine.embedderName,
 );
 await rag.initialize(
   onStatus: (s) {
@@ -1781,7 +1741,7 @@ Future<RagResult> searchAndBuildContext(String query) async {
   if (!_isInitialized) throw StateError('RagService not initialized');
 
   final queryEmbeddings = await _ai.embed(
-    embedder: flutterEdgeAi.embedder(_embedderName),
+    embedder: flutterEdgeAi.embedder(),
     document: DocumentData(content: [TextPart(text: query)]),
   );
   final queryVector = queryEmbeddings.first.embedding;
@@ -1835,7 +1795,7 @@ on-device target is answering inside a fixed window.
 
 > **`maxTokens` is the whole context window, not the reply length.** It is the
 > KV-cache budget: everything the model reads *plus* everything it writes.
-> `genkit_flutter_edge_ai` defaults it to 1024, which is fine for the chat we've
+> `flutter_edge_ai` defaults it to 1024, which is fine for the chat we've
 > had so far and not fine the moment RAG lands. Three city guides at ~550
 > tokens each is ~1.7k of prompt before the model has said a word, so the
 > first RAG question on **Local** dies during prefill with
@@ -1844,34 +1804,28 @@ on-device target is answering inside a fixed window.
 > for a 4096-token window, which is what the `ekv4096` in its file name means.
 > Give the on-device target the window it already has.
 
-Back in `AiEngine`, the on-device target already carries that budget — it is
-the config of the model the router hands the target:
+Back in `AiEngine`, the on-device model already loads with that budget: it is
+the `maxTokens` of the plugin's model loader in `appGenkit()`:
 
 ```dart
-/// Context window for the on-device target, in tokens. `maxTokens` is the
-/// WHOLE window (input + output) and genkit_flutter_edge_ai defaults it to 1024.
+/// Context window for the on-device model, in tokens. `maxTokens` is the
+/// WHOLE window (input + output) and flutter_edge_ai defaults it to 1024.
 /// RagService's take(3) of ~550-token city guides alone is ~1.7k tokens —
 /// measured on device: "Input token ids are too long … 1713 >= 1024". The
 /// bundled Gemma-3-1B `.litertlm` is built for 4096 (`ekv4096`), so use it.
 const kOnDeviceContextTokens = 4096;
 
-/// The on-device model as a router target sees it: the plugin's model, with
-/// the context window the RAG prompt needs as its config. A routed call
-/// carries no config of its own — each target owns its own — so this is the
-/// one place the window is set, and Gemini never sees it.
-ModelRef<FlutterEdgeAiModelOptions> onDeviceModel(String name) =>
-    modelRef<FlutterEdgeAiModelOptions>(
-      flutterEdgeAi.model(name).name,
-      customOptions: FlutterEdgeAiModelOptions.$schema,
-      config: FlutterEdgeAiModelOptions(maxTokens: kOnDeviceContextTokens),
-    );
+/// The on-device model as a router target sees it: the plugin's model role.
+/// Its context window is not a request option: the plugin's model loader
+/// sets it (see [AiEngine.appGenkit]), so Gemini never sees it.
+ModelRef<FlutterEdgeAiModelOptions> onDeviceModel() => flutterEdgeAi.model();
 ```
 
-A routed call takes no `config:` of its own — the router refuses one —
-because each target owns its config: the router sends `maxTokens: 4096` with
-every request that runs on the phone, and nothing with the ones that run in
-the cloud, whose window is orders of magnitude larger. A cascade that
-escalates from the phone to the cloud can't carry the phone's config along.
+The window is a property of the loaded model, not of a request: the plugin's
+loader loads the phone's model with 4096 tokens, and no routed request carries
+it, so nothing of it reaches the cloud, whose window is orders of magnitude
+larger. A cascade that escalates from the phone to the cloud has no phone
+config to carry along.
 
 ### Add RAG toggle to the UI
 
@@ -1924,8 +1878,8 @@ cloud and raw flutter_edge_ai calls for local. With Genkit:
 
 ```dart
 // Every backend is a Genkit model or embedder behind the same API:
-ai.generateStream(model: flutterEdgeAi.model('gemma-3-1b-it'), prompt: prompt)
-ai.embed(embedder: flutterEdgeAi.embedder('embedding-gemma-300m'), document: ...)
+ai.generateStream(model: flutterEdgeAi.model(), prompt: prompt)
+ai.embed(embedder: flutterEdgeAi.embedder(), document: ...)
 
 // Gemini sits behind the router, which owns its plugin: the same call
 // reaches either model.

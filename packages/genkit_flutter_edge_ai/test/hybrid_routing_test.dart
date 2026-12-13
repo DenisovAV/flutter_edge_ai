@@ -17,12 +17,12 @@ void main() {
   /// Each failure a structured turn can end in, as the engine produces it.
   final failures = <(String, void Function(FakeInferenceModel))>[
     for (final (tokens, end) in [
-      (['{"preferredBackend": '], gemma.TurnEnd.outputLimit),
-      (['{"preferredBackend": '], gemma.TurnEnd.contextLimit),
-      (['{"preferredBackend": "gpu"}'], gemma.TurnEnd.closed),
-      (['{"preferredBackend": '], gemma.TurnEnd.stopped),
+      (['{"taskType": '], gemma.TurnEnd.outputLimit),
+      (['{"taskType": '], gemma.TurnEnd.contextLimit),
+      (['{"taskType": "clustering"}'], gemma.TurnEnd.closed),
+      (['{"taskType": '], gemma.TurnEnd.stopped),
       // Not one of the enum's values: the engine did not enforce it.
-      (['{"preferredBackend": "tpu"}'], gemma.TurnEnd.endOfSequence),
+      (['{"taskType": "bogus"}'], gemma.TurnEnd.endOfSequence),
     ])
       (
         '${end.name}: ${tokens.single}',
@@ -69,31 +69,21 @@ void main() {
     finishReason: FinishReason.stop,
     message: Message(
       role: Role.model,
-      content: [TextPart(text: '{"preferredBackend": "cpu"}')],
+      content: [TextPart(text: '{"taskType": "classification"}')],
     ),
   );
 
-  Future<GenerateResult<FlutterEdgeAiEmbedConfig>> routed() {
+  Future<GenerateResult<FlutterEdgeAiEmbedderOptions>> routed() {
     final ai = Genkit(
       isDevEnv: false,
       promptDir: null,
-      plugins: [
-        GenkitFlutterEdgeAiPlugin(
-          models: [
-            FlutterEdgeAiModelConfig(
-              name: 'm',
-              modelType: gemma.ModelType.gemmaIt,
-            ),
-          ],
-          runtime: runtime,
-        ),
-      ],
+      plugins: [runtime.plugin()],
     );
     final router = defineHybridRouter(
       ai,
       name: 'router',
       targets: {
-        kOnDevice: HybridTarget.onDevice(flutterEdgeAi.model('m')),
+        kOnDevice: HybridTarget.onDevice(flutterEdgeAi.model()),
         kCloud: HybridTarget.cloud(modelRef('fakecloud/big')),
       },
       cloudPlugins: [_CloudPlugin(() => cloudCalls++, cloudReply)],
@@ -112,7 +102,7 @@ void main() {
     );
     return router.generate(
       prompt: 'Pick a backend.',
-      outputSchema: FlutterEdgeAiEmbedConfig.$schema,
+      outputSchema: FlutterEdgeAiEmbedderOptions.$schema,
     );
   }
 
@@ -120,6 +110,22 @@ void main() {
     // No model installed: a status the hybrid policy moves on.
     runtime.loadError = gemma.NoActiveModelError('No model installed.');
 
+    final result = await routed();
+    expect(result.route!.attempts, [kOnDevice, kCloud]);
+    expect(cloudCalls, 1);
+  });
+
+  test('a model that loads on no backend moves to the cloud', () async {
+    // BackendInitException: UNAVAILABLE since 0.13.0 (was INTERNAL).
+    runtime.loadError = gemma.BackendInitException(
+      attempts: [
+        gemma.BackendInitAttemptFailure(
+          backend: gemma.PreferredBackend.gpu,
+          error: StateError('no GPU'),
+          stackTrace: StackTrace.empty,
+        ),
+      ],
+    );
     final result = await routed();
     expect(result.route!.attempts, [kOnDevice, kCloud]);
     expect(cloudCalls, 1);

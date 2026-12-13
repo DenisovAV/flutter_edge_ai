@@ -161,9 +161,8 @@ void main() {
   });
 
   test('an abstain is an answer with choice null, not an error', () async {
-    final result = await genkit({
-      'route': () async => _Decider(abstain: true),
-    }).generate(model: flutterEdgeAi.decider('route'), prompt: 'hmm');
+    final result = await genkit({'route': () async => _Decider(abstain: true)})
+        .generate(model: flutterEdgeAi.decider('route'), prompt: 'hmm');
     expect(
       result.finishReason,
       FinishReason.stop,
@@ -219,9 +218,8 @@ void main() {
       ..closeOnThrow = true;
     final served = [first, _Decider()];
     var loads = 0;
-    final result = await genkit({
-      'route': () async => served[loads++],
-    }).generate(model: flutterEdgeAi.decider('route'), prompt: 'x');
+    final result = await genkit({'route': () async => served[loads++]})
+        .generate(model: flutterEdgeAi.decider('route'), prompt: 'x');
     expect(result.finishReason, FinishReason.stop);
     expect(loads, 2);
   });
@@ -405,9 +403,8 @@ void main() {
 
   test('a score decider replies Jev score JSON', () async {
     final decider = _Decider(questionType: DeciderQuestionType.score);
-    final result = await genkit({
-      'level': () async => decider,
-    }).generate(model: flutterEdgeAi.decider('level'), prompt: 'How urgent?');
+    final result = await genkit({'level': () async => decider})
+        .generate(model: flutterEdgeAi.decider('level'), prompt: 'How urgent?');
     expect(
       result.finishReason,
       FinishReason.stop,

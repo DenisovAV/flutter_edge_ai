@@ -85,9 +85,9 @@ void main() {
       generator.gate = Completer<void>();
       final controller = CancellationController();
       final model =
-          FakeRuntime(
-                imageGenerator: generator,
-              ).plugin().resolve(ActionType.model, 'image-generator')!
+          FakeRuntime(imageGenerator: generator)
+                  .plugin()
+                  .resolve(ActionType.model, 'image-generator')!
               as Model;
       final result = model(
         ModelRequest(
@@ -155,9 +155,9 @@ void main() {
         availableBytes: 1,
       );
       final model =
-          FakeRuntime(
-                imageGenerator: generator,
-              ).plugin().resolve(ActionType.model, 'image-generator')!
+          FakeRuntime(imageGenerator: generator)
+                  .plugin()
+                  .resolve(ActionType.model, 'image-generator')!
               as Model;
       await expectLater(
         model(

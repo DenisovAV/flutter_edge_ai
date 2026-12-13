@@ -1001,9 +1001,8 @@ void main() {
         };
         final model = createFlutterEdgeAiModel(
           name: 'flutter-edge-ai/model',
-          loader: FakeRuntime(
-            model: FakeInferenceModel()..chatToReturn = chat,
-          ).getActiveModel,
+          loader: FakeRuntime(model: FakeInferenceModel()..chatToReturn = chat)
+              .getActiveModel,
         );
 
         // Listen at once: the failed turn may finish while the loop below runs.

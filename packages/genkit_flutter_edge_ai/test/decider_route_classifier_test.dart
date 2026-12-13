@@ -125,9 +125,8 @@ RouteRequest _request(String? text) => RouteRequest(
 void main() {
   test('a choice is a label scored by the abstain signal', () async {
     final decider = _FakeDecider(answer: (_) => _chose('hard'));
-    final verdict = await deciderRouteClassifier(
-      () => decider,
-    ).classify(_request('Write a sonnet'));
+    final verdict = await deciderRouteClassifier(() => decider)
+        .classify(_request('Write a sonnet'));
     expect(verdict, isA<LabelVerdict>());
     verdict as LabelVerdict;
     expect(verdict.label, 'hard');
@@ -143,13 +142,10 @@ void main() {
   });
 
   test('an infinite margin (one option) becomes null', () async {
-    final verdict =
-        await deciderRouteClassifier(
-              () => _FakeDecider(
-                answer: (_) => _chose('easy', margin: double.infinity),
-              ),
-            ).classify(_request('hi'))
-            as LabelVerdict;
+    final verdict = await deciderRouteClassifier(
+      () =>
+          _FakeDecider(answer: (_) => _chose('easy', margin: double.infinity)),
+    ).classify(_request('hi')) as LabelVerdict;
     expect(verdict.margin, isNull);
   });
 
@@ -181,18 +177,16 @@ void main() {
 
   test('a pending decider is waited for', () async {
     final loading = Completer<Decider?>();
-    final result = deciderRouteClassifier(
-      () => loading.future,
-    ).classify(_request('hi'));
+    final result = deciderRouteClassifier(() => loading.future)
+        .classify(_request('hi'));
     loading.complete(_FakeDecider(answer: (_) => _chose('easy')));
     expect(await result, isA<LabelVerdict>());
   });
 
   test('a Genkit cancel ends the wait for a pending decider', () async {
     final controller = CancellationController();
-    final result = deciderRouteClassifier(
-      () => Completer<Decider?>().future,
-    ).classify(_request('hi'), cancel: controller.token);
+    final result = deciderRouteClassifier(() => Completer<Decider?>().future)
+        .classify(_request('hi'), cancel: controller.token);
     controller.cancel('stop');
     await expectLater(result, throwsA(isA<CancelledException>()));
   });
@@ -201,9 +195,8 @@ void main() {
     final decider = _FakeDecider(answer: (_) => _chose('easy'))
       ..gate = Completer<void>();
     final controller = CancellationController();
-    final result = deciderRouteClassifier(
-      () => decider,
-    ).classify(_request('hi'), cancel: controller.token);
+    final result = deciderRouteClassifier(() => decider)
+        .classify(_request('hi'), cancel: controller.token);
     for (var i = 0; decider.lastRequest == null && i < 100; i++) {
       await Future<void>.delayed(Duration.zero);
     }
@@ -218,11 +211,9 @@ void main() {
     await old.close();
     final fresh = _FakeDecider(answer: (_) => _chose('hard'));
     var asked = 0;
-    final verdict =
-        await deciderRouteClassifier(
-              () => ++asked == 1 ? old : fresh,
-            ).classify(_request('hi'))
-            as LabelVerdict;
+    final verdict = await deciderRouteClassifier(
+      () => ++asked == 1 ? old : fresh,
+    ).classify(_request('hi')) as LabelVerdict;
     expect(verdict.label, 'hard');
     expect(asked, 2);
   });
@@ -265,9 +256,8 @@ void main() {
     final decider = _FakeDecider(answer: (_) => _chose('easy'))
       ..throws = const EmbedderClosedException('replaced')
       ..throwOnce = true;
-    final verdict = await deciderRouteClassifier(
-      () => decider,
-    ).classify(_request('hi'));
+    final verdict = await deciderRouteClassifier(() => decider)
+        .classify(_request('hi'));
     expect(verdict, isA<LabelVerdict>());
     expect(decider.calls, 2);
   });

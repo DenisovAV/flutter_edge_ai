@@ -25,14 +25,9 @@ Future<T> withRuntimeErrors<T>(
   }
 }
 
-/// Whether [error] says that a role has no active model.
-///
-/// TODO(core 2.9.1): core throws `NoActiveModelError` for every role from
-/// 2.9.1; until then the speech, image generation and decision roles throw a
-/// plain `StateError` whose message starts "No active", matched here.
-bool isNoActiveModel(Object error) =>
-    error is gemma.NoActiveModelError ||
-    (error is StateError && error.message.startsWith('No active '));
+/// Whether [error] says that a role has no active model: core throws
+/// `NoActiveModelError` for every role from 2.9.1.
+bool isNoActiveModel(Object error) => error is gemma.NoActiveModelError;
 
 /// Whether [error] says that no registered engine package runs the model of
 /// an image generation or decision role here (core 2.9.0's `StateError`

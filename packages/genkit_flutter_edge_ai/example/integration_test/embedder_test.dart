@@ -109,8 +109,7 @@ void main() {
     expect(
       simSimilarity,
       greaterThan(diffSimilarity),
-      reason:
-          'Similar text should have higher cosine similarity than different text',
+      reason: 'Similar text should have higher cosine similarity than different text',
     );
     expect(
       simSimilarity,

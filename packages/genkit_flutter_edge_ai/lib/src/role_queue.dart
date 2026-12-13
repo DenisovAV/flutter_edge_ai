@@ -106,11 +106,8 @@ Future<M> loadModel<M>(
 /// Whether [error] says that the model it came from was closed under the
 /// call (closed or replaced while the request waited), which a model the
 /// loader returns next can answer: a `StateError` other than "no active
-/// model", or `EmbedderClosedException`.
-///
-/// TODO(core 2.9.1): "no active model" is `NoActiveModelError` for every role
-/// from core 2.9.1; until then [isNoActiveModel] also matches the plain
-/// `StateError`s of the speech, image generation and decision roles.
+/// model" ([isNoActiveModel], a `NoActiveModelError` for every role), or
+/// `EmbedderClosedException`.
 bool isClosedModelError(Object error) =>
     (error is StateError && !isNoActiveModel(error)) ||
     error is gemma.EmbedderClosedException;

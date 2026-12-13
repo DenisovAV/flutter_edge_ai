@@ -189,12 +189,12 @@ void main() {
     (
       'text-to-speech',
       flutterEdgeAi.textToSpeech(),
-      StateError('No active TTS model set. Use x.'),
+      gemma.NoActiveModelError('No active TTS model set. Use x.'),
     ),
     (
       'image generator',
       flutterEdgeAi.imageGenerator(),
-      StateError('No active image generator set. Use x.'),
+      gemma.NoActiveModelError('No active image generator set. Use x.'),
     ),
   ]) {
     test('no active $name moves to the cloud', () async {

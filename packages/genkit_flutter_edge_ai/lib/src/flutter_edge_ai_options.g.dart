@@ -8,10 +8,14 @@ part of 'flutter_edge_ai_options.dart';
 // SchemaGenerator
 // **************************************************************************
 
-/// Configuration options for flutter_edge_ai model inference.
+/// The per-request options of `flutterEdgeAi.model()`: what `openChat` takes
+/// for one turn.
 ///
-/// These options map to flutter_edge_ai's `openChat` and `getActiveModel`
-/// parameters.
+/// How the model is loaded (context window, backends, image and audio
+/// encoders, speculative decoding) is not here: it is the app's loader,
+/// `flutterEdgeAi(model: () => FlutterEdgeAi.getActiveModel(...))`, so no
+/// request rebuilds the model. The tool choice is Genkit's own `toolChoice`,
+/// the system instruction Genkit's `system:` or a system message.
 base class FlutterEdgeAiModelOptions {
   /// Creates a [FlutterEdgeAiModelOptions] from a JSON map.
   factory FlutterEdgeAiModelOptions.fromJson(Map<String, dynamic> json) =>
@@ -20,40 +24,22 @@ base class FlutterEdgeAiModelOptions {
   FlutterEdgeAiModelOptions._(this._json);
 
   FlutterEdgeAiModelOptions({
-    int? maxTokens,
     int? maxOutputTokens,
     double? temperature,
     int? topK,
     double? topP,
-    bool? supportImage,
-    bool? supportAudio,
-    bool? enableThinking,
     int? randomSeed,
-    String? toolChoice,
-    String? systemInstruction,
+    bool? enableThinking,
     int? maxFunctionBufferLength,
-    bool? enableSpeculativeDecoding,
-    String? preferredBackend,
-    String? preferredVisionBackend,
-    String? preferredAudioBackend,
   }) {
     _json = {
-      'maxTokens': ?maxTokens,
       'maxOutputTokens': ?maxOutputTokens,
       'temperature': ?temperature,
       'topK': ?topK,
       'topP': ?topP,
-      'supportImage': ?supportImage,
-      'supportAudio': ?supportAudio,
-      'enableThinking': ?enableThinking,
       'randomSeed': ?randomSeed,
-      'toolChoice': ?toolChoice,
-      'systemInstruction': ?systemInstruction,
+      'enableThinking': ?enableThinking,
       'maxFunctionBufferLength': ?maxFunctionBufferLength,
-      'enableSpeculativeDecoding': ?enableSpeculativeDecoding,
-      'preferredBackend': ?preferredBackend,
-      'preferredVisionBackend': ?preferredVisionBackend,
-      'preferredAudioBackend': ?preferredAudioBackend,
     };
   }
 
@@ -63,34 +49,16 @@ base class FlutterEdgeAiModelOptions {
   static const SchemanticType<FlutterEdgeAiModelOptions> $schema =
       _FlutterEdgeAiModelOptionsTypeFactory();
 
-  /// The model's context window in tokens: prompt, history and reply
-  /// together, passed to `getActiveModel(maxTokens:)`. Defaults to 1024. It
-  /// does not limit the reply; [maxOutputTokens] does.
-  int? get maxTokens {
-    return (_json['maxTokens'] as num?)?.toInt();
-  }
-
-  /// The model's context window in tokens: prompt, history and reply
-  /// together, passed to `getActiveModel(maxTokens:)`. Defaults to 1024. It
-  /// does not limit the reply; [maxOutputTokens] does.
-  set maxTokens(int? value) {
-    if (value == null) {
-      _json.remove('maxTokens');
-    } else {
-      _json['maxTokens'] = value;
-    }
-  }
-
   /// Cap on the tokens generated for one reply, passed to
-  /// `openChat(maxOutputTokens:)`. `.litertlm` models honour it; MediaPipe
-  /// ignores it.
+  /// `openChat(maxOutputTokens:)`; at most the loaded model's context window.
+  /// `.litertlm` models honour it; MediaPipe ignores it.
   int? get maxOutputTokens {
     return (_json['maxOutputTokens'] as num?)?.toInt();
   }
 
   /// Cap on the tokens generated for one reply, passed to
-  /// `openChat(maxOutputTokens:)`. `.litertlm` models honour it; MediaPipe
-  /// ignores it.
+  /// `openChat(maxOutputTokens:)`; at most the loaded model's context window.
+  /// `.litertlm` models honour it; MediaPipe ignores it.
   set maxOutputTokens(int? value) {
     if (value == null) {
       _json.remove('maxOutputTokens');
@@ -147,31 +115,17 @@ base class FlutterEdgeAiModelOptions {
     }
   }
 
-  /// Whether the model supports image input (multimodal).
-  bool? get supportImage {
-    return _json['supportImage'] as bool?;
+  /// Random seed for sampling. Unset, 1; ONNX leaves it to the model config.
+  int? get randomSeed {
+    return (_json['randomSeed'] as num?)?.toInt();
   }
 
-  /// Whether the model supports image input (multimodal).
-  set supportImage(bool? value) {
+  /// Random seed for sampling. Unset, 1; ONNX leaves it to the model config.
+  set randomSeed(int? value) {
     if (value == null) {
-      _json.remove('supportImage');
+      _json.remove('randomSeed');
     } else {
-      _json['supportImage'] = value;
-    }
-  }
-
-  /// Whether the model supports audio input (Gemma 3n E4B).
-  bool? get supportAudio {
-    return _json['supportAudio'] as bool?;
-  }
-
-  /// Whether the model supports audio input (Gemma 3n E4B).
-  set supportAudio(bool? value) {
-    if (value == null) {
-      _json.remove('supportAudio');
-    } else {
-      _json['supportAudio'] = value;
+      _json['randomSeed'] = value;
     }
   }
 
@@ -193,139 +147,19 @@ base class FlutterEdgeAiModelOptions {
     }
   }
 
-  /// Random seed for sampling. Unset, 1; ONNX leaves it to the model config.
-  int? get randomSeed {
-    return (_json['randomSeed'] as num?)?.toInt();
-  }
-
-  /// Random seed for sampling. Unset, 1; ONNX leaves it to the model config.
-  set randomSeed(int? value) {
-    if (value == null) {
-      _json.remove('randomSeed');
-    } else {
-      _json['randomSeed'] = value;
-    }
-  }
-
-  /// Tool choice mode. Defaults to 'auto'. Genkit's own `toolChoice` on the
-  /// request takes precedence.
-  String? get toolChoice {
-    return _json['toolChoice'] as String?;
-  }
-
-  /// Tool choice mode. Defaults to 'auto'. Genkit's own `toolChoice` on the
-  /// request takes precedence.
-  set toolChoice(String? value) {
-    if (value == null) {
-      _json.remove('toolChoice');
-    } else {
-      _json['toolChoice'] = value;
-    }
-  }
-
-  /// System-level instruction passed natively to flutter_edge_ai's openChat().
-  /// If set, takes priority over any system-role messages in the Genkit request.
-  /// If not set, system messages from the request are extracted and used instead.
-  String? get systemInstruction {
-    return _json['systemInstruction'] as String?;
-  }
-
-  /// System-level instruction passed natively to flutter_edge_ai's openChat().
-  /// If set, takes priority over any system-role messages in the Genkit request.
-  /// If not set, system messages from the request are extracted and used instead.
-  set systemInstruction(String? value) {
-    if (value == null) {
-      _json.remove('systemInstruction');
-    } else {
-      _json['systemInstruction'] = value;
-    }
-  }
-
   /// Maximum buffer size (in tokens) for accumulating streamed function-call
-  /// arguments before parsing. Increase when models emit long function-call
-  /// argument payloads. When null, flutter_edge_ai uses its built-in default.
+  /// arguments before parsing. When null, flutter_edge_ai uses its default.
   int? get maxFunctionBufferLength {
     return (_json['maxFunctionBufferLength'] as num?)?.toInt();
   }
 
   /// Maximum buffer size (in tokens) for accumulating streamed function-call
-  /// arguments before parsing. Increase when models emit long function-call
-  /// argument payloads. When null, flutter_edge_ai uses its built-in default.
+  /// arguments before parsing. When null, flutter_edge_ai uses its default.
   set maxFunctionBufferLength(int? value) {
     if (value == null) {
       _json.remove('maxFunctionBufferLength');
     } else {
       _json['maxFunctionBufferLength'] = value;
-    }
-  }
-
-  /// Multi-Token Prediction (speculative decoding) toggle for Gemma 4 E2B/E4B
-  /// (LiteRT-LM v0.11.0+). `null` honors the model's default; `true`/`false`
-  /// forces on/off. Ignored by models without an embedded MTP drafter.
-  bool? get enableSpeculativeDecoding {
-    return _json['enableSpeculativeDecoding'] as bool?;
-  }
-
-  /// Multi-Token Prediction (speculative decoding) toggle for Gemma 4 E2B/E4B
-  /// (LiteRT-LM v0.11.0+). `null` honors the model's default; `true`/`false`
-  /// forces on/off. Ignored by models without an embedded MTP drafter.
-  set enableSpeculativeDecoding(bool? value) {
-    if (value == null) {
-      _json.remove('enableSpeculativeDecoding');
-    } else {
-      _json['enableSpeculativeDecoding'] = value;
-    }
-  }
-
-  /// Hardware backend for the text decoder. Null uses the engine default.
-  String? get preferredBackend {
-    return _json['preferredBackend'] as String?;
-  }
-
-  /// Hardware backend for the text decoder. Null uses the engine default.
-  set preferredBackend(String? value) {
-    if (value == null) {
-      _json.remove('preferredBackend');
-    } else {
-      _json['preferredBackend'] = value;
-    }
-  }
-
-  /// Backend for the vision encoder. Null follows the bundle: its section's
-  /// `backend_constraint`, else the NPU it is compiled for, else CPU (the
-  /// Metal/WebGPU delegates can't prepare its ops). Set one only where the
-  /// section allows it. Ignored by MediaPipe.
-  String? get preferredVisionBackend {
-    return _json['preferredVisionBackend'] as String?;
-  }
-
-  /// Backend for the vision encoder. Null follows the bundle: its section's
-  /// `backend_constraint`, else the NPU it is compiled for, else CPU (the
-  /// Metal/WebGPU delegates can't prepare its ops). Set one only where the
-  /// section allows it. Ignored by MediaPipe.
-  set preferredVisionBackend(String? value) {
-    if (value == null) {
-      _json.remove('preferredVisionBackend');
-    } else {
-      _json['preferredVisionBackend'] = value;
-    }
-  }
-
-  /// Backend for the audio encoder. Null follows the bundle, as for the
-  /// vision encoder; the published Gemma 4 and Gemma 3n audio encoders
-  /// declare cpu and refuse 'gpu'. Ignored by MediaPipe.
-  String? get preferredAudioBackend {
-    return _json['preferredAudioBackend'] as String?;
-  }
-
-  /// Backend for the audio encoder. Null follows the bundle, as for the
-  /// vision encoder; the published Gemma 4 and Gemma 3n audio encoders
-  /// declare cpu and refuse 'gpu'. Ignored by MediaPipe.
-  set preferredAudioBackend(String? value) {
-    if (value == null) {
-      _json.remove('preferredAudioBackend');
-    } else {
-      _json['preferredAudioBackend'] = value;
     }
   }
 
@@ -354,9 +188,8 @@ base class _FlutterEdgeAiModelOptionsTypeFactory
     name: 'FlutterEdgeAiModelOptions',
     definition: <String, Object?>{
       'type': 'object',
-      'description': 'Configuration options for flutter_edge_ai inference',
+      'description': 'Per-request options of the flutter_edge_ai model',
       'properties': <String, Object?>{
-        'maxTokens': <String, Object?>{'type': 'integer', 'minimum': 1},
         'maxOutputTokens': <String, Object?>{'type': 'integer', 'minimum': 1},
         'temperature': <String, Object?>{'type': 'number', 'minimum': 0},
         'topK': <String, Object?>{'type': 'integer', 'minimum': 1},
@@ -365,31 +198,11 @@ base class _FlutterEdgeAiModelOptionsTypeFactory
           'maximum': 1,
           'exclusiveMinimum': 0,
         },
-        'supportImage': <String, Object?>{'type': 'boolean'},
-        'supportAudio': <String, Object?>{'type': 'boolean'},
-        'enableThinking': <String, Object?>{'type': 'boolean'},
         'randomSeed': <String, Object?>{'type': 'integer'},
-        'toolChoice': <String, Object?>{
-          'type': 'string',
-          'enum': ['auto', 'required', 'none'],
-        },
-        'systemInstruction': <String, Object?>{'type': 'string'},
+        'enableThinking': <String, Object?>{'type': 'boolean'},
         'maxFunctionBufferLength': <String, Object?>{
           'type': 'integer',
           'minimum': 1,
-        },
-        'enableSpeculativeDecoding': <String, Object?>{'type': 'boolean'},
-        'preferredBackend': <String, Object?>{
-          'type': 'string',
-          'enum': ['cpu', 'gpu', 'npu'],
-        },
-        'preferredVisionBackend': <String, Object?>{
-          'type': 'string',
-          'enum': ['cpu', 'gpu', 'npu'],
-        },
-        'preferredAudioBackend': <String, Object?>{
-          'type': 'string',
-          'enum': ['cpu', 'gpu', 'npu'],
         },
       },
     },
@@ -397,48 +210,37 @@ base class _FlutterEdgeAiModelOptionsTypeFactory
   );
 }
 
-/// Configuration options for flutter_edge_ai embedding generation.
-base class FlutterEdgeAiEmbedConfig {
-  /// Creates a [FlutterEdgeAiEmbedConfig] from a JSON map.
-  factory FlutterEdgeAiEmbedConfig.fromJson(Map<String, dynamic> json) =>
+/// The per-request options of `flutterEdgeAi.embedder()`.
+///
+/// The backend and the image and audio encoders are the app's loader:
+/// `flutterEdgeAi(embedder: () => FlutterEdgeAi.getActiveEmbedder(...))`.
+base class FlutterEdgeAiEmbedderOptions {
+  /// Creates a [FlutterEdgeAiEmbedderOptions] from a JSON map.
+  factory FlutterEdgeAiEmbedderOptions.fromJson(Map<String, dynamic> json) =>
       $schema.parse(json);
 
-  FlutterEdgeAiEmbedConfig._(this._json);
+  FlutterEdgeAiEmbedderOptions._(this._json);
 
-  FlutterEdgeAiEmbedConfig({String? preferredBackend, String? taskType}) {
-    _json = {'preferredBackend': ?preferredBackend, 'taskType': ?taskType};
+  FlutterEdgeAiEmbedderOptions({String? taskType}) {
+    _json = {'taskType': ?taskType};
   }
 
   late final Map<String, dynamic> _json;
 
-  /// The JSON schema and type descriptor for [FlutterEdgeAiEmbedConfig].
-  static const SchemanticType<FlutterEdgeAiEmbedConfig> $schema =
-      _FlutterEdgeAiEmbedConfigTypeFactory();
+  /// The JSON schema and type descriptor for [FlutterEdgeAiEmbedderOptions].
+  static const SchemanticType<FlutterEdgeAiEmbedderOptions> $schema =
+      _FlutterEdgeAiEmbedderOptionsTypeFactory();
 
-  /// Preferred hardware backend hint.
-  String? get preferredBackend {
-    return _json['preferredBackend'] as String?;
-  }
-
-  /// Preferred hardware backend hint.
-  set preferredBackend(String? value) {
-    if (value == null) {
-      _json.remove('preferredBackend');
-    } else {
-      _json['preferredBackend'] = value;
-    }
-  }
-
-  /// What the text is embedded for: 'retrievalQuery' (the default) for a
-  /// search query, 'retrievalDocument' for a document to index. EmbeddingGemma
-  /// prefixes each differently, so index documents with 'retrievalDocument'.
+  /// What the documents are embedded for, one of flutter_edge_ai's
+  /// `TaskType` names. Defaults to `retrievalQuery`; index documents with
+  /// `retrievalDocument`: EmbeddingGemma prefixes the two differently.
   String? get taskType {
     return _json['taskType'] as String?;
   }
 
-  /// What the text is embedded for: 'retrievalQuery' (the default) for a
-  /// search query, 'retrievalDocument' for a document to index. EmbeddingGemma
-  /// prefixes each differently, so index documents with 'retrievalDocument'.
+  /// What the documents are embedded for, one of flutter_edge_ai's
+  /// `TaskType` names. Defaults to `retrievalQuery`; index documents with
+  /// `retrievalDocument`: EmbeddingGemma prefixes the two differently.
   set taskType(String? value) {
     if (value == null) {
       _json.remove('taskType');
@@ -452,36 +254,378 @@ base class FlutterEdgeAiEmbedConfig {
     return _json.toString();
   }
 
-  /// Serializes this [FlutterEdgeAiEmbedConfig] to a JSON map.
+  /// Serializes this [FlutterEdgeAiEmbedderOptions] to a JSON map.
   Map<String, dynamic> toJson() {
     return _json;
   }
 }
 
-base class _FlutterEdgeAiEmbedConfigTypeFactory
-    extends SchemanticType<FlutterEdgeAiEmbedConfig> {
-  const _FlutterEdgeAiEmbedConfigTypeFactory();
+base class _FlutterEdgeAiEmbedderOptionsTypeFactory
+    extends SchemanticType<FlutterEdgeAiEmbedderOptions> {
+  const _FlutterEdgeAiEmbedderOptionsTypeFactory();
 
   @override
-  FlutterEdgeAiEmbedConfig parse(Object? json) {
-    return FlutterEdgeAiEmbedConfig._(json as Map<String, dynamic>);
+  FlutterEdgeAiEmbedderOptions parse(Object? json) {
+    return FlutterEdgeAiEmbedderOptions._(json as Map<String, dynamic>);
   }
 
   @override
   JsonSchemaMetadata get schemaMetadata => JsonSchemaMetadata(
-    name: 'FlutterEdgeAiEmbedConfig',
+    name: 'FlutterEdgeAiEmbedderOptions',
     definition: <String, Object?>{
       'type': 'object',
-      'description': 'Configuration options for flutter_edge_ai embeddings',
+      'description': 'Per-request options of the flutter_edge_ai embedder',
       'properties': <String, Object?>{
-        'preferredBackend': <String, Object?>{
-          'type': 'string',
-          'enum': ['cpu', 'gpu', 'npu'],
-        },
         'taskType': <String, Object?>{
           'type': 'string',
-          'enum': ['retrievalQuery', 'retrievalDocument'],
+          'enum': [
+            'retrievalQuery',
+            'retrievalDocument',
+            'none',
+            'questionAnswering',
+            'factChecking',
+            'codeRetrieval',
+            'classification',
+            'clustering',
+            'sentenceSimilarity',
+          ],
         },
+      },
+    },
+    dependencies: [],
+  );
+}
+
+/// The per-request options of `flutterEdgeAi.imageGenerator()`.
+/// Experimental, as core's image generation is: it may change in a minor
+/// release. Unset values are the loaded generator's defaults, then the
+/// engine's own.
+base class FlutterEdgeAiImageOptions {
+  /// Creates a [FlutterEdgeAiImageOptions] from a JSON map.
+  factory FlutterEdgeAiImageOptions.fromJson(Map<String, dynamic> json) =>
+      $schema.parse(json);
+
+  FlutterEdgeAiImageOptions._(this._json);
+
+  FlutterEdgeAiImageOptions({
+    String? negativePrompt,
+    int? width,
+    int? height,
+    int? steps,
+    double? guidanceScale,
+    int? seed,
+    int? count,
+  }) {
+    _json = {
+      'negativePrompt': ?negativePrompt,
+      'width': ?width,
+      'height': ?height,
+      'steps': ?steps,
+      'guidanceScale': ?guidanceScale,
+      'seed': ?seed,
+      'count': ?count,
+    };
+  }
+
+  late final Map<String, dynamic> _json;
+
+  /// The JSON schema and type descriptor for [FlutterEdgeAiImageOptions].
+  static const SchemanticType<FlutterEdgeAiImageOptions> $schema =
+      _FlutterEdgeAiImageOptionsTypeFactory();
+
+  /// What the image should not show.
+  String? get negativePrompt {
+    return _json['negativePrompt'] as String?;
+  }
+
+  /// What the image should not show.
+  set negativePrompt(String? value) {
+    if (value == null) {
+      _json.remove('negativePrompt');
+    } else {
+      _json['negativePrompt'] = value;
+    }
+  }
+
+  /// Width in pixels.
+  int? get width {
+    return (_json['width'] as num?)?.toInt();
+  }
+
+  /// Width in pixels.
+  set width(int? value) {
+    if (value == null) {
+      _json.remove('width');
+    } else {
+      _json['width'] = value;
+    }
+  }
+
+  /// Height in pixels.
+  int? get height {
+    return (_json['height'] as num?)?.toInt();
+  }
+
+  /// Height in pixels.
+  set height(int? value) {
+    if (value == null) {
+      _json.remove('height');
+    } else {
+      _json['height'] = value;
+    }
+  }
+
+  /// Denoising steps.
+  int? get steps {
+    return (_json['steps'] as num?)?.toInt();
+  }
+
+  /// Denoising steps.
+  set steps(int? value) {
+    if (value == null) {
+      _json.remove('steps');
+    } else {
+      _json['steps'] = value;
+    }
+  }
+
+  /// Classifier-free guidance scale.
+  double? get guidanceScale {
+    return (_json['guidanceScale'] as num?)?.toDouble();
+  }
+
+  /// Classifier-free guidance scale.
+  set guidanceScale(double? value) {
+    if (value == null) {
+      _json.remove('guidanceScale');
+    } else {
+      _json['guidanceScale'] = value;
+    }
+  }
+
+  /// The first image's seed; image i uses `seed + i`. Unset, the engine
+  /// chooses, and the reply's `custom.seeds` says which.
+  int? get seed {
+    return (_json['seed'] as num?)?.toInt();
+  }
+
+  /// The first image's seed; image i uses `seed + i`. Unset, the engine
+  /// chooses, and the reply's `custom.seeds` says which.
+  set seed(int? value) {
+    if (value == null) {
+      _json.remove('seed');
+    } else {
+      _json['seed'] = value;
+    }
+  }
+
+  /// How many images; one when unset.
+  int? get count {
+    return (_json['count'] as num?)?.toInt();
+  }
+
+  /// How many images; one when unset.
+  set count(int? value) {
+    if (value == null) {
+      _json.remove('count');
+    } else {
+      _json['count'] = value;
+    }
+  }
+
+  @override
+  String toString() {
+    return _json.toString();
+  }
+
+  /// Serializes this [FlutterEdgeAiImageOptions] to a JSON map.
+  Map<String, dynamic> toJson() {
+    return _json;
+  }
+}
+
+base class _FlutterEdgeAiImageOptionsTypeFactory
+    extends SchemanticType<FlutterEdgeAiImageOptions> {
+  const _FlutterEdgeAiImageOptionsTypeFactory();
+
+  @override
+  FlutterEdgeAiImageOptions parse(Object? json) {
+    return FlutterEdgeAiImageOptions._(json as Map<String, dynamic>);
+  }
+
+  @override
+  JsonSchemaMetadata get schemaMetadata => JsonSchemaMetadata(
+    name: 'FlutterEdgeAiImageOptions',
+    definition: <String, Object?>{
+      'type': 'object',
+      'description':
+          'Per-request options of the flutter_edge_ai image generator',
+      'properties': <String, Object?>{
+        'negativePrompt': <String, Object?>{'type': 'string'},
+        'width': <String, Object?>{'type': 'integer', 'minimum': 1},
+        'height': <String, Object?>{'type': 'integer', 'minimum': 1},
+        'steps': <String, Object?>{'type': 'integer', 'minimum': 1},
+        'guidanceScale': <String, Object?>{'type': 'number', 'minimum': 0},
+        'seed': <String, Object?>{'type': 'integer'},
+        'count': <String, Object?>{'type': 'integer', 'minimum': 1},
+      },
+    },
+    dependencies: [],
+  );
+}
+
+/// The per-request options of `flutterEdgeAi.speechToText()`.
+base class FlutterEdgeAiSttOptions {
+  /// Creates a [FlutterEdgeAiSttOptions] from a JSON map.
+  factory FlutterEdgeAiSttOptions.fromJson(Map<String, dynamic> json) =>
+      $schema.parse(json);
+
+  FlutterEdgeAiSttOptions._(this._json);
+
+  FlutterEdgeAiSttOptions({String? language}) {
+    _json = {'language': ?language};
+  }
+
+  late final Map<String, dynamic> _json;
+
+  /// The JSON schema and type descriptor for [FlutterEdgeAiSttOptions].
+  static const SchemanticType<FlutterEdgeAiSttOptions> $schema =
+      _FlutterEdgeAiSttOptionsTypeFactory();
+
+  /// The spoken language (e.g. `en`), passed to `transcribe(language:)`.
+  /// Unset, the model's own setting applies.
+  String? get language {
+    return _json['language'] as String?;
+  }
+
+  /// The spoken language (e.g. `en`), passed to `transcribe(language:)`.
+  /// Unset, the model's own setting applies.
+  set language(String? value) {
+    if (value == null) {
+      _json.remove('language');
+    } else {
+      _json['language'] = value;
+    }
+  }
+
+  @override
+  String toString() {
+    return _json.toString();
+  }
+
+  /// Serializes this [FlutterEdgeAiSttOptions] to a JSON map.
+  Map<String, dynamic> toJson() {
+    return _json;
+  }
+}
+
+base class _FlutterEdgeAiSttOptionsTypeFactory
+    extends SchemanticType<FlutterEdgeAiSttOptions> {
+  const _FlutterEdgeAiSttOptionsTypeFactory();
+
+  @override
+  FlutterEdgeAiSttOptions parse(Object? json) {
+    return FlutterEdgeAiSttOptions._(json as Map<String, dynamic>);
+  }
+
+  @override
+  JsonSchemaMetadata get schemaMetadata => JsonSchemaMetadata(
+    name: 'FlutterEdgeAiSttOptions',
+    definition: <String, Object?>{
+      'type': 'object',
+      'description':
+          'Per-request options of the flutter_edge_ai speech-to-text model',
+      'properties': <String, Object?>{
+        'language': <String, Object?>{'type': 'string'},
+      },
+    },
+    dependencies: [],
+  );
+}
+
+/// The per-request options of `flutterEdgeAi.decider(name)`. Experimental,
+/// as core's Decider is: it may change in a minor release.
+base class FlutterEdgeAiDecideOptions {
+  /// Creates a [FlutterEdgeAiDecideOptions] from a JSON map.
+  factory FlutterEdgeAiDecideOptions.fromJson(Map<String, dynamic> json) =>
+      $schema.parse(json);
+
+  FlutterEdgeAiDecideOptions._(this._json);
+
+  FlutterEdgeAiDecideOptions({List<String>? among, int? topK}) {
+    _json = {'among': ?among, 'topK': ?topK};
+  }
+
+  late final Map<String, dynamic> _json;
+
+  /// The JSON schema and type descriptor for [FlutterEdgeAiDecideOptions].
+  static const SchemanticType<FlutterEdgeAiDecideOptions> $schema =
+      _FlutterEdgeAiDecideOptionsTypeFactory();
+
+  /// The option ids to choose among; every option when unset.
+  List<String>? get among {
+    return (_json['among'] as List?)?.cast<String>();
+  }
+
+  /// The option ids to choose among; every option when unset.
+  set among(List<String>? value) {
+    if (value == null) {
+      _json.remove('among');
+    } else {
+      _json['among'] = value;
+    }
+  }
+
+  /// `choose(topK:)`: how many ranked options the decider computes; core's
+  /// default (5) when unset. The Jev JSON reply carries the choice (and,
+  /// when calibrated, every candidate's probability), not the ranking.
+  int? get topK {
+    return (_json['topK'] as num?)?.toInt();
+  }
+
+  /// `choose(topK:)`: how many ranked options the decider computes; core's
+  /// default (5) when unset. The Jev JSON reply carries the choice (and,
+  /// when calibrated, every candidate's probability), not the ranking.
+  set topK(int? value) {
+    if (value == null) {
+      _json.remove('topK');
+    } else {
+      _json['topK'] = value;
+    }
+  }
+
+  @override
+  String toString() {
+    return _json.toString();
+  }
+
+  /// Serializes this [FlutterEdgeAiDecideOptions] to a JSON map.
+  Map<String, dynamic> toJson() {
+    return _json;
+  }
+}
+
+base class _FlutterEdgeAiDecideOptionsTypeFactory
+    extends SchemanticType<FlutterEdgeAiDecideOptions> {
+  const _FlutterEdgeAiDecideOptionsTypeFactory();
+
+  @override
+  FlutterEdgeAiDecideOptions parse(Object? json) {
+    return FlutterEdgeAiDecideOptions._(json as Map<String, dynamic>);
+  }
+
+  @override
+  JsonSchemaMetadata get schemaMetadata => JsonSchemaMetadata(
+    name: 'FlutterEdgeAiDecideOptions',
+    definition: <String, Object?>{
+      'type': 'object',
+      'description': 'Per-request options of a flutter_edge_ai decider',
+      'properties': <String, Object?>{
+        'among': <String, Object?>{
+          'type': 'array',
+          'items': <String, Object?>{'type': 'string'},
+        },
+        'topK': <String, Object?>{'type': 'integer', 'minimum': 1},
       },
     },
     dependencies: [],

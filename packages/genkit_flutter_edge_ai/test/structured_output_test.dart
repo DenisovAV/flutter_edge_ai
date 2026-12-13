@@ -20,58 +20,49 @@ void main() {
   setUp(() {
     fakeChat = FakeInferenceChat()
       ..blockingResponse = const gemma.TextResponse(
-        '{"preferredBackend": "gpu"}',
+        '{"taskType": "clustering"}',
       );
-    fakeModel = FakeInferenceModel()..chatToReturn = fakeChat;
-    ai = Genkit(
-      plugins: [
-        GenkitFlutterEdgeAiPlugin(
-          models: [
-            FlutterEdgeAiModelConfig(
-              name: 'm',
-              modelType: gemma.ModelType.gemmaIt,
-            ),
-          ],
-          runtime: FakeRuntime(model: fakeModel),
-        ),
-      ],
-    );
+    // Room for the schema: the fake counts a character as a token, and a
+    // chat over its window trims and opens another session.
+    fakeModel = FakeInferenceModel(maxTokensValue: 8192)
+      ..chatToReturn = fakeChat;
+    ai = Genkit(plugins: [FakeRuntime(model: fakeModel).plugin()]);
   });
 
   String prompt() => fakeChat.receivedMessages.map((m) => m.text).join('\n');
 
   test('simulateConstrainedGeneration puts the schema in the prompt', () async {
     final response = await ai.generate(
-      model: flutterEdgeAi.model('m'),
+      model: flutterEdgeAi.model(),
       prompt: 'Pick a backend.',
-      outputSchema: FlutterEdgeAiEmbedConfig.$schema,
+      outputSchema: FlutterEdgeAiEmbedderOptions.$schema,
       use: [simulateConstrainedGeneration()],
     );
 
     expect(prompt(), contains('conform to the following schema'));
-    expect(prompt(), contains('preferredBackend'));
-    expect(response.output?.preferredBackend, 'gpu');
+    expect(prompt(), contains('taskType'));
+    expect(response.output?.taskType, 'clustering');
   });
 
   test('without it the plugin writes the schema into the prompt', () async {
     final response = await ai.generate(
-      model: flutterEdgeAi.model('m'),
+      model: flutterEdgeAi.model(),
       prompt: 'Pick a backend.',
-      outputSchema: FlutterEdgeAiEmbedConfig.$schema,
+      outputSchema: FlutterEdgeAiEmbedderOptions.$schema,
     );
 
     // A failed generation leaves the prompt empty.
     expect(response.finishReason, FinishReason.stop);
     expect(prompt(), contains('Pick a backend.'));
     expect(prompt(), contains('conform to the following schema'));
-    expect(response.output?.preferredBackend, 'gpu');
+    expect(response.output?.taskType, 'clustering');
   });
 
   test('with the middleware the schema is written once', () async {
     await ai.generate(
-      model: flutterEdgeAi.model('m'),
+      model: flutterEdgeAi.model(),
       prompt: 'Pick a backend.',
-      outputSchema: FlutterEdgeAiEmbedConfig.$schema,
+      outputSchema: FlutterEdgeAiEmbedderOptions.$schema,
       use: [simulateConstrainedGeneration()],
     );
 
@@ -83,9 +74,9 @@ void main() {
 
   test('constrained: false leaves the prompt alone', () async {
     final response = await ai.generate(
-      model: flutterEdgeAi.model('m'),
+      model: flutterEdgeAi.model(),
       prompt: 'Pick a backend.',
-      outputSchema: FlutterEdgeAiEmbedConfig.$schema,
+      outputSchema: FlutterEdgeAiEmbedderOptions.$schema,
       outputConstrained: false,
     );
 
@@ -102,7 +93,7 @@ void main() {
       ];
 
     final stream = ai.generateStream(
-      model: flutterEdgeAi.model('m'),
+      model: flutterEdgeAi.model(),
       prompt: 'Keep going.',
       config: FlutterEdgeAiModelOptions(maxOutputTokens: 2),
     );
@@ -131,7 +122,7 @@ void main() {
       final cancel = CancellationController();
 
       final stream = ai.generateStream(
-        model: flutterEdgeAi.model('m'),
+        model: flutterEdgeAi.model(),
         prompt: 'Keep going.',
         cancel: cancel.token,
       );
@@ -152,21 +143,18 @@ void main() {
         keywords: gemma.ResponseFormat.dialect,
       )
       ..newSession = () =>
-          FakeStructuredSession(tokens: ['{"preferredBackend": "npu"}']);
+          FakeStructuredSession(tokens: ['{"taskType": "none"}']);
 
     final response = await ai.generate(
-      model: flutterEdgeAi.model('m'),
+      model: flutterEdgeAi.model(),
       prompt: 'Pick a backend.',
-      outputSchema: FlutterEdgeAiEmbedConfig.$schema,
+      outputSchema: FlutterEdgeAiEmbedderOptions.$schema,
     );
 
     expect(response.finishReason, FinishReason.stop);
-    expect(response.output?.preferredBackend, 'npu');
+    expect(response.output?.taskType, 'none');
     expect(fakeModel.promptOpenChatCallCount, 0);
     final schema = fakeModel.sessionRequests.single.responseFormat?.schema;
-    expect(
-      (schema?['properties'] as Map?)?.keys,
-      containsAll(['preferredBackend', 'taskType']),
-    );
+    expect((schema?['properties'] as Map?)?.keys, containsAll(['taskType']));
   });
 }

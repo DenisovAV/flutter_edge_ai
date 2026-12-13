@@ -2,21 +2,19 @@ import 'package:schemantic/schemantic.dart';
 
 part 'flutter_edge_ai_options.g.dart';
 
-/// Configuration options for flutter_edge_ai model inference.
+/// The per-request options of `flutterEdgeAi.model()`: what `openChat` takes
+/// for one turn.
 ///
-/// These options map to flutter_edge_ai's `openChat` and `getActiveModel`
-/// parameters.
-@Schema(description: 'Configuration options for flutter_edge_ai inference')
+/// How the model is loaded (context window, backends, image and audio
+/// encoders, speculative decoding) is not here: it is the app's loader,
+/// `flutterEdgeAi(model: () => FlutterEdgeAi.getActiveModel(...))`, so no
+/// request rebuilds the model. The tool choice is Genkit's own `toolChoice`,
+/// the system instruction Genkit's `system:` or a system message.
+@Schema(description: 'Per-request options of the flutter_edge_ai model')
 abstract class $FlutterEdgeAiModelOptions {
-  /// The model's context window in tokens: prompt, history and reply
-  /// together, passed to `getActiveModel(maxTokens:)`. Defaults to 1024. It
-  /// does not limit the reply; [maxOutputTokens] does.
-  @IntegerField(minimum: 1)
-  int? get maxTokens;
-
   /// Cap on the tokens generated for one reply, passed to
-  /// `openChat(maxOutputTokens:)`. `.litertlm` models honour it; MediaPipe
-  /// ignores it.
+  /// `openChat(maxOutputTokens:)`; at most the loaded model's context window.
+  /// `.litertlm` models honour it; MediaPipe ignores it.
   @IntegerField(minimum: 1)
   int? get maxOutputTokens;
 
@@ -35,69 +33,102 @@ abstract class $FlutterEdgeAiModelOptions {
   @DoubleField(exclusiveMinimum: 0, maximum: 1)
   double? get topP;
 
-  /// Whether the model supports image input (multimodal).
-  bool? get supportImage;
-
-  /// Whether the model supports audio input (Gemma 3n E4B).
-  bool? get supportAudio;
+  /// Random seed for sampling. Unset, 1; ONNX leaves it to the model config.
+  int? get randomSeed;
 
   /// Whether to show the model's reasoning (Gemma 4, Qwen3, DeepSeek, any
   /// bundle with a thought channel). Off, it is requested off where the model
   /// can switch it off, and hidden either way.
   bool? get enableThinking;
 
-  /// Random seed for sampling. Unset, 1; ONNX leaves it to the model config.
-  int? get randomSeed;
-
-  /// Tool choice mode. Defaults to 'auto'. Genkit's own `toolChoice` on the
-  /// request takes precedence.
-  @StringField(enumValues: ['auto', 'required', 'none'])
-  String? get toolChoice;
-
-  /// System-level instruction passed natively to flutter_edge_ai's openChat().
-  /// If set, takes priority over any system-role messages in the Genkit request.
-  /// If not set, system messages from the request are extracted and used instead.
-  String? get systemInstruction;
-
   /// Maximum buffer size (in tokens) for accumulating streamed function-call
-  /// arguments before parsing. Increase when models emit long function-call
-  /// argument payloads. When null, flutter_edge_ai uses its built-in default.
+  /// arguments before parsing. When null, flutter_edge_ai uses its default.
   @IntegerField(minimum: 1)
   int? get maxFunctionBufferLength;
-
-  /// Multi-Token Prediction (speculative decoding) toggle for Gemma 4 E2B/E4B
-  /// (LiteRT-LM v0.11.0+). `null` honors the model's default; `true`/`false`
-  /// forces on/off. Ignored by models without an embedded MTP drafter.
-  bool? get enableSpeculativeDecoding;
-
-  /// Hardware backend for the text decoder. Null uses the engine default.
-  @StringField(enumValues: ['cpu', 'gpu', 'npu'])
-  String? get preferredBackend;
-
-  /// Backend for the vision encoder. Null follows the bundle: its section's
-  /// `backend_constraint`, else the NPU it is compiled for, else CPU (the
-  /// Metal/WebGPU delegates can't prepare its ops). Set one only where the
-  /// section allows it. Ignored by MediaPipe.
-  @StringField(enumValues: ['cpu', 'gpu', 'npu'])
-  String? get preferredVisionBackend;
-
-  /// Backend for the audio encoder. Null follows the bundle, as for the
-  /// vision encoder; the published Gemma 4 and Gemma 3n audio encoders
-  /// declare cpu and refuse 'gpu'. Ignored by MediaPipe.
-  @StringField(enumValues: ['cpu', 'gpu', 'npu'])
-  String? get preferredAudioBackend;
 }
 
-/// Configuration options for flutter_edge_ai embedding generation.
-@Schema(description: 'Configuration options for flutter_edge_ai embeddings')
-abstract class $FlutterEdgeAiEmbedConfig {
-  /// Preferred hardware backend hint.
-  @StringField(enumValues: ['cpu', 'gpu', 'npu'])
-  String? get preferredBackend;
-
-  /// What the text is embedded for: 'retrievalQuery' (the default) for a
-  /// search query, 'retrievalDocument' for a document to index. EmbeddingGemma
-  /// prefixes each differently, so index documents with 'retrievalDocument'.
-  @StringField(enumValues: ['retrievalQuery', 'retrievalDocument'])
+/// The per-request options of `flutterEdgeAi.embedder()`.
+///
+/// The backend and the image and audio encoders are the app's loader:
+/// `flutterEdgeAi(embedder: () => FlutterEdgeAi.getActiveEmbedder(...))`.
+@Schema(description: 'Per-request options of the flutter_edge_ai embedder')
+abstract class $FlutterEdgeAiEmbedderOptions {
+  /// What the documents are embedded for, one of flutter_edge_ai's
+  /// `TaskType` names. Defaults to `retrievalQuery`; index documents with
+  /// `retrievalDocument`: EmbeddingGemma prefixes the two differently.
+  @StringField(
+    enumValues: [
+      'retrievalQuery',
+      'retrievalDocument',
+      'none',
+      'questionAnswering',
+      'factChecking',
+      'codeRetrieval',
+      'classification',
+      'clustering',
+      'sentenceSimilarity',
+    ],
+  )
   String? get taskType;
+}
+
+/// The per-request options of `flutterEdgeAi.imageGenerator()`.
+/// Experimental, as core's image generation is: it may change in a minor
+/// release. Unset values are the loaded generator's defaults, then the
+/// engine's own.
+@Schema(
+  description: 'Per-request options of the flutter_edge_ai image generator',
+)
+abstract class $FlutterEdgeAiImageOptions {
+  /// What the image should not show.
+  String? get negativePrompt;
+
+  /// Width in pixels.
+  @IntegerField(minimum: 1)
+  int? get width;
+
+  /// Height in pixels.
+  @IntegerField(minimum: 1)
+  int? get height;
+
+  /// Denoising steps.
+  @IntegerField(minimum: 1)
+  int? get steps;
+
+  /// Classifier-free guidance scale.
+  @DoubleField(minimum: 0)
+  double? get guidanceScale;
+
+  /// The first image's seed; image i uses `seed + i`. Unset, the engine
+  /// chooses, and the reply's `custom.seeds` says which.
+  int? get seed;
+
+  /// How many images; one when unset.
+  @IntegerField(minimum: 1)
+  int? get count;
+}
+
+/// The per-request options of `flutterEdgeAi.speechToText()`.
+@Schema(
+  description:
+      'Per-request options of the flutter_edge_ai speech-to-text model',
+)
+abstract class $FlutterEdgeAiSttOptions {
+  /// The spoken language (e.g. `en`), passed to `transcribe(language:)`.
+  /// Unset, the model's own setting applies.
+  String? get language;
+}
+
+/// The per-request options of `flutterEdgeAi.decider(name)`. Experimental,
+/// as core's Decider is: it may change in a minor release.
+@Schema(description: 'Per-request options of a flutter_edge_ai decider')
+abstract class $FlutterEdgeAiDecideOptions {
+  /// The option ids to choose among; every option when unset.
+  List<String>? get among;
+
+  /// `choose(topK:)`: how many ranked options the decider computes; core's
+  /// default (5) when unset. The Jev JSON reply carries the choice (and,
+  /// when calibrated, every candidate's probability), not the ranking.
+  @IntegerField(minimum: 1)
+  int? get topK;
 }

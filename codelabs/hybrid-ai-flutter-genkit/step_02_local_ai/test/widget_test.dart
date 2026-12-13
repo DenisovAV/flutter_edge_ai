@@ -17,6 +17,5 @@ void main() {
     final service = LocalAIService();
     expect(service.isInitialized, isFalse);
     expect(() => service.ai, throwsStateError);
-    expect(service.embedderName, 'embedding-gemma-300m');
   });
 }

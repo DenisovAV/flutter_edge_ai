@@ -48,9 +48,9 @@ with the account the `HF_TOKEN` belongs to.
 ```yaml
 genkit: ^1.0.0
 genkit_google_genai: ^1.0.0
-genkit_flutter_edge_ai: ^0.12.1
-flutter_edge_ai: ^2.7.0
-flutter_edge_ai_litertlm: ^1.23.0   # LiteRT-LM engine (flutter_edge_ai ships none by default)
+genkit_flutter_edge_ai: ^0.13.0
+flutter_edge_ai: ^2.9.0
+flutter_edge_ai_litertlm: ^1.24.0   # LiteRT-LM engine (flutter_edge_ai ships none by default)
 flutter_edge_ai_embeddings: ^2.3.3
 genkit_hybrid: ^0.5.1
 ```

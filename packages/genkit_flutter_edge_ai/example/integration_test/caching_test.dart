@@ -25,7 +25,7 @@ void main() {
     final response1 = await ai.generate(
       model: testModelRef,
       prompt: 'Say one.',
-      config: FlutterEdgeAiModelOptions(maxTokens: 128),
+      config: FlutterEdgeAiModelOptions(maxOutputTokens: 128),
     );
     expect(response1.text, isNotEmpty, reason: 'First call should succeed');
     print('[Reuse] Response 1: "${response1.text}"');
@@ -34,21 +34,19 @@ void main() {
     final response2 = await ai.generate(
       model: testModelRef,
       prompt: 'Say two.',
-      config: FlutterEdgeAiModelOptions(maxTokens: 128),
+      config: FlutterEdgeAiModelOptions(maxOutputTokens: 128),
     );
     expect(response2.text, isNotEmpty, reason: 'Second call should succeed');
     print('[Reuse] Response 2: "${response2.text}"');
   }, timeout: const Timeout(kInferenceTimeout));
 
-  testWidgets('Caching: model recreation — different maxTokens', (
-    tester,
-  ) async {
-    // First call with large maxTokens.
-    final response1 = await ai.generate(
-      model: testModelRef,
-      prompt: 'Say hello.',
-      config: FlutterEdgeAiModelOptions(maxTokens: 1024),
-    );
+  testWidgets('Caching: model recreation — a loader with another context '
+      'window', (tester) async {
+    // The context window is the loader's: another one makes core build the
+    // model again.
+    final response1 = await createTestGenkit(
+      maxTokens: 1024,
+    ).generate(model: testModelRef, prompt: 'Say hello.');
     expect(
       response1.text,
       isNotEmpty,
@@ -56,17 +54,14 @@ void main() {
     );
     print('[Recreation] Response 1 (1024): "${response1.text}"');
 
-    // Second call with smaller maxTokens — forces model recreation.
-    final response2 = await ai.generate(
-      model: testModelRef,
-      prompt: 'Say goodbye.',
-      config: FlutterEdgeAiModelOptions(maxTokens: 512),
-    );
+    final response2 = await createTestGenkit(
+      maxTokens: 2048,
+    ).generate(model: testModelRef, prompt: 'Say goodbye.');
     expect(
       response2.text,
       isNotEmpty,
-      reason: 'Call with maxTokens=512 should succeed after recreation',
+      reason: 'Call with maxTokens=2048 should succeed after recreation',
     );
-    print('[Recreation] Response 2 (512): "${response2.text}"');
+    print('[Recreation] Response 2 (2048): "${response2.text}"');
   }, timeout: const Timeout(kInferenceTimeout));
 }

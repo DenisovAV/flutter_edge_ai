@@ -17,7 +17,7 @@ final class HybridTarget {
   ///
   /// [warmUp], when given, loads the model ahead of the first request;
   /// `HybridRouter.warmUp` calls it with [model], config included, e.g.
-  /// genkit_flutter_edge_ai's `flutterEdgeAi.warmUp`.
+  /// genkit_flutter_edge_ai's plugin instance's `warmUp`.
   const HybridTarget.onDevice(this.model, {this.supports, this.warmUp})
     : isCloud = false;
 

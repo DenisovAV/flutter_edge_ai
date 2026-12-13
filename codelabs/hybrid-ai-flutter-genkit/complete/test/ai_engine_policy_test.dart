@@ -4,7 +4,6 @@ import 'package:genkit_google_genai/genkit_google_genai.dart' show googleAI;
 import 'package:genkit_hybrid/genkit_hybrid.dart';
 import 'package:workshop_genkit_flutter_hybrid_ai/services/ai_engine.dart';
 
-const _localName = 'local';
 final _cloudRef = modelRef('fakecloud/gemini');
 
 /// What the fake models received and how they answer, per test.
@@ -56,7 +55,7 @@ AiEngine _engine(_Models models, {bool local = true, bool cloud = true}) {
   addTearDown(ai.shutdown);
   if (local) {
     ai.defineModel(
-      name: onDeviceModel(_localName).name,
+      name: onDeviceModel().name,
       fn: (request, _) async {
         models.localSeen.add(request);
         return _answer(models.localText);
@@ -65,7 +64,7 @@ AiEngine _engine(_Models models, {bool local = true, bool cloud = true}) {
   }
   return AiEngine.forTest(
     ai: ai,
-    localModel: local ? _localName : null,
+    local: local,
     cloudModel: cloud ? _cloudRef : null,
     cloudPlugin: cloud ? _FakeCloud(models) : null,
   );
@@ -214,7 +213,7 @@ void main() {
     });
 
     test('the app\'s own Genkit cannot resolve the cloud model', () async {
-      final ai = AiEngine.appGenkit(embedders: false);
+      final ai = AiEngine.appGenkit();
       addTearDown(ai.shutdown);
       final gemini = googleAI.gemini(kCloudModel).name;
       expect(await ai.registry.lookupAction(ActionType.model, gemini), isNull);
@@ -234,19 +233,14 @@ void main() {
   });
 
   // --------------------------------------------------------------------
-  // Context budget: genkit_flutter_edge_ai reads `maxTokens` only from the
-  // request's config and defaults it to 1024, which the RAG prompt blows
-  // past ("Input token ids are too long … 1713 >= 1024" on device). The
-  // on-device target carries kOnDeviceContextTokens as its config — and only
-  // that target: Gemini has no such key.
+  // Context budget: the on-device context window is the plugin's model
+  // loader's (AiEngine.appGenkit), not a request option, so no routed call
+  // carries it, and Gemini has no such key.
   group('on-device context budget', () {
-    test('the on-device target is handed the 4096-token window', () async {
+    test('the on-device target is handed no config', () async {
       final models = _Models();
       await _send(_engine(models), PolicyMode.local);
-      expect(
-        models.localSeen.single.config?['maxTokens'],
-        kOnDeviceContextTokens,
-      );
+      expect(models.localSeen.single.config?['maxTokens'], isNull);
     });
 
     test('the cloud target is handed no maxTokens', () async {

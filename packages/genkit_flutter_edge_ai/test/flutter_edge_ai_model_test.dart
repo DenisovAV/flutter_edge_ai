@@ -4,7 +4,6 @@ import 'package:flutter_edge_ai/flutter_edge_ai.dart' as gemma;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:genkit/plugin.dart';
 import 'package:genkit_flutter_edge_ai/src/flutter_edge_ai_model.dart';
-import 'package:genkit_flutter_edge_ai/src/flutter_edge_ai_options.dart';
 
 import 'src/fake_runtime.dart';
 
@@ -21,10 +20,8 @@ void main() {
 
   Model buildModel() {
     return createFlutterEdgeAiModel(
-      name: 'flutter-edge-ai/test-model',
-      modelType: gemma.ModelType.gemmaIt,
-      fileType: gemma.ModelFileType.task,
-      runtime: runtime,
+      name: 'flutter-edge-ai/model',
+      loader: runtime.getActiveModel,
     );
   }
 
@@ -223,28 +220,6 @@ void main() {
       },
     );
 
-    test('recreates model when config changes', () async {
-      fakeChat.blockingResponse = const gemma.TextResponse('ok');
-      final model = buildModel();
-
-      // First call with default config.
-      await model(simpleRequest());
-
-      // Second call with different maxTokens.
-      final request = ModelRequest(
-        messages: [
-          Message(
-            role: Role.user,
-            content: [TextPart(text: 'Hi')],
-          ),
-        ],
-        config: {'maxTokens': 2048},
-      );
-      await model(request);
-
-      expect(runtime.getActiveModelCallCount, 2);
-    });
-
     test('converts messages and passes to chat', () async {
       fakeChat.blockingResponse = const gemma.TextResponse('ok');
 
@@ -276,44 +251,6 @@ void main() {
       expect(fakeChat.receivedMessages[2].text, 'How are you?');
     });
 
-    test('passes toolChoice required to openChat', () async {
-      fakeChat.blockingResponse = const gemma.TextResponse('ok');
-      final model = buildModel();
-
-      await model(
-        ModelRequest(
-          messages: [
-            Message(
-              role: Role.user,
-              content: [TextPart(text: 'Hi')],
-            ),
-          ],
-          config: {'toolChoice': 'required'},
-        ),
-      );
-
-      expect(fakeModel.lastToolChoice, gemma.ToolChoice.required);
-    });
-
-    test('passes toolChoice none to openChat', () async {
-      fakeChat.blockingResponse = const gemma.TextResponse('ok');
-      final model = buildModel();
-
-      await model(
-        ModelRequest(
-          messages: [
-            Message(
-              role: Role.user,
-              content: [TextPart(text: 'Hi')],
-            ),
-          ],
-          config: {'toolChoice': 'none'},
-        ),
-      );
-
-      expect(fakeModel.lastToolChoice, gemma.ToolChoice.none);
-    });
-
     test('native request.toolChoice reaches openChat', () async {
       fakeChat.blockingResponse = const gemma.TextResponse('ok');
       final model = buildModel();
@@ -331,26 +268,6 @@ void main() {
       );
 
       expect(fakeModel.lastToolChoice, gemma.ToolChoice.required);
-    });
-
-    test('native request.toolChoice wins over config.toolChoice', () async {
-      fakeChat.blockingResponse = const gemma.TextResponse('ok');
-      final model = buildModel();
-
-      await model(
-        ModelRequest(
-          messages: [
-            Message(
-              role: Role.user,
-              content: [TextPart(text: 'Hi')],
-            ),
-          ],
-          toolChoice: ToolChoice.none,
-          config: {'toolChoice': 'required'},
-        ),
-      );
-
-      expect(fakeModel.lastToolChoice, gemma.ToolChoice.none);
     });
 
     test(
@@ -411,183 +328,13 @@ void main() {
       },
     );
 
-    test(
-      'passes enableSpeculativeDecoding to getActiveModel when set',
-      () async {
-        fakeChat.blockingResponse = const gemma.TextResponse('ok');
-        final model = buildModel();
-
-        await model(
-          ModelRequest(
-            messages: [
-              Message(
-                role: Role.user,
-                content: [TextPart(text: 'Hi')],
-              ),
-            ],
-            config: {'enableSpeculativeDecoding': true},
-          ),
-        );
-
-        expect(runtime.lastEnableSpeculativeDecoding, isTrue);
-      },
-    );
-
-    test('passes null enableSpeculativeDecoding when not set', () async {
-      fakeChat.blockingResponse = const gemma.TextResponse('ok');
-      final model = buildModel();
-
-      await model(simpleRequest());
-
-      expect(runtime.lastEnableSpeculativeDecoding, isNull);
-    });
-
-    test('recreates model when enableSpeculativeDecoding changes', () async {
-      fakeChat.blockingResponse = const gemma.TextResponse('ok');
-      final model = buildModel();
-
-      await model(simpleRequest());
-      await model(
-        ModelRequest(
-          messages: [
-            Message(
-              role: Role.user,
-              content: [TextPart(text: 'Hi')],
-            ),
-          ],
-          config: {'enableSpeculativeDecoding': false},
-        ),
-      );
-
-      expect(runtime.getActiveModelCallCount, 2);
-    });
-
-    test(
-      'recreates model when enableSpeculativeDecoding reverts to null',
-      () async {
-        fakeChat.blockingResponse = const gemma.TextResponse('ok');
-        final model = buildModel();
-
-        await model(
-          ModelRequest(
-            messages: [
-              Message(
-                role: Role.user,
-                content: [TextPart(text: 'Hi')],
-              ),
-            ],
-            config: {'enableSpeculativeDecoding': true},
-          ),
-        );
-        await model(simpleRequest());
-
-        expect(runtime.getActiveModelCallCount, 2);
-        expect(runtime.lastEnableSpeculativeDecoding, isNull);
-      },
-    );
-
-    test('passes preferredBackend to getActiveModel when set', () async {
-      fakeChat.blockingResponse = const gemma.TextResponse('ok');
-      final model = buildModel();
-
-      await model(
-        ModelRequest(
-          messages: [
-            Message(
-              role: Role.user,
-              content: [TextPart(text: 'Hi')],
-            ),
-          ],
-          config: {'preferredBackend': 'gpu'},
-        ),
-      );
-
-      expect(runtime.lastPreferredBackend, gemma.PreferredBackend.gpu);
-    });
-
-    test('passes preferredVisionBackend to getActiveModel when set', () async {
-      fakeChat.blockingResponse = const gemma.TextResponse('ok');
-      final model = buildModel();
-
-      await model(
-        ModelRequest(
-          messages: [
-            Message(
-              role: Role.user,
-              content: [TextPart(text: 'Hi')],
-            ),
-          ],
-          config: {'preferredVisionBackend': 'gpu'},
-        ),
-      );
-
-      expect(runtime.lastPreferredVisionBackend, gemma.PreferredBackend.gpu);
-    });
-
-    test('passes preferredAudioBackend to getActiveModel when set', () async {
-      fakeChat.blockingResponse = const gemma.TextResponse('ok');
-      final model = buildModel();
-
-      await model(
-        ModelRequest(
-          messages: [
-            Message(
-              role: Role.user,
-              content: [TextPart(text: 'Hi')],
-            ),
-          ],
-          config: {'preferredAudioBackend': 'gpu'},
-        ),
-      );
-
-      expect(runtime.lastPreferredAudioBackend, gemma.PreferredBackend.gpu);
-    });
-
-    test('passes null backends to getActiveModel when not set', () async {
-      fakeChat.blockingResponse = const gemma.TextResponse('ok');
-      final model = buildModel();
-
-      await model(simpleRequest());
-
-      expect(runtime.lastPreferredBackend, isNull);
-      expect(runtime.lastPreferredVisionBackend, isNull);
-      expect(runtime.lastPreferredAudioBackend, isNull);
-    });
-
-    test('invalid preferredVisionBackend throws GenkitException', () async {
-      fakeChat.blockingResponse = const gemma.TextResponse('ok');
-      final model = buildModel();
-
-      await expectLater(
-        model(
-          ModelRequest(
-            messages: [
-              Message(
-                role: Role.user,
-                content: [TextPart(text: 'Hi')],
-              ),
-            ],
-            config: {'preferredVisionBackend': 'xyz'},
-          ),
-        ),
-        throwsA(
-          isA<GenkitException>().having(
-            (e) => e.status,
-            'status',
-            StatusCode.invalidArgument,
-          ),
-        ),
-      );
-    });
-
     // The generated getters cast lazily; read outside the parse try, a wrong
     // type escaped as a TypeError, which a hybrid router treats as transient.
     for (final (field, value) in [
       ('temperature', '0.7'),
-      ('maxTokens', 'big'),
-      ('supportImage', 'yes'),
-      ('toolChoice', 1),
-      ('preferredAudioBackend', 2),
+      ('maxOutputTokens', 'big'),
+      ('enableThinking', 'yes'),
+      ('randomSeed', '1'),
     ]) {
       test('a wrong type for $field is INVALID_ARGUMENT', () async {
         final model = buildModel();
@@ -650,8 +397,104 @@ void main() {
       });
     }
 
+    // 0.12's load-time and Genkit-owned options fail loudly, naming where
+    // they moved, before anything loads.
+    for (final (field, value, movedTo) in [
+      ('maxTokens', 2048, 'getActiveModel(maxTokens:)'),
+      ('supportImage', true, 'getActiveModel(supportImage:)'),
+      ('supportAudio', true, 'getActiveModel(supportAudio:)'),
+      ('preferredBackend', 'gpu', 'preferredBackend:'),
+      ('preferredVisionBackend', 'gpu', 'preferredVisionBackend:'),
+      ('preferredAudioBackend', 'cpu', 'preferredAudioBackend:'),
+      ('enableSpeculativeDecoding', true, 'enableSpeculativeDecoding:'),
+      ('toolChoice', 'none', 'toolChoice'),
+      ('systemInstruction', 'Be brief.', 'system'),
+    ]) {
+      test('the 0.12 option $field is INVALID_ARGUMENT naming where it '
+          'moved', () async {
+        final model = buildModel();
+        await expectLater(
+          model(
+            ModelRequest(
+              messages: [
+                Message(
+                  role: Role.user,
+                  content: [TextPart(text: 'Hi')],
+                ),
+              ],
+              config: {field: value},
+            ),
+          ),
+          throwsA(
+            isA<GenkitException>()
+                .having((e) => e.status, 'status', StatusCode.invalidArgument)
+                .having((e) => e.message, 'message', contains(movedTo)),
+          ),
+        );
+        expect(runtime.getActiveModelCallCount, 0);
+      });
+    }
+
+    test('an unknown option is INVALID_ARGUMENT', () async {
+      final model = buildModel();
+      await expectLater(
+        model(
+          ModelRequest(
+            messages: [
+              Message(
+                role: Role.user,
+                content: [TextPart(text: 'Hi')],
+              ),
+            ],
+            config: {'temprature': 0.2},
+          ),
+        ),
+        throwsA(
+          isA<GenkitException>()
+              .having((e) => e.status, 'status', StatusCode.invalidArgument)
+              .having((e) => e.message, 'message', contains('temprature')),
+        ),
+      );
+    });
+
+    test('maxOutputTokens above the loaded model\'s context window is '
+        'INVALID_ARGUMENT', () async {
+      fakeModel.maxTokensValue = 1024;
+      final model = buildModel();
+      await expectLater(
+        model(
+          ModelRequest(
+            messages: [
+              Message(
+                role: Role.user,
+                content: [TextPart(text: 'Hi')],
+              ),
+            ],
+            config: {'maxOutputTokens': 2048},
+          ),
+        ),
+        throwsA(
+          isA<GenkitException>().having(
+            (e) => e.status,
+            'status',
+            StatusCode.invalidArgument,
+          ),
+        ),
+      );
+      expect(fakeModel.promptOpenChatCallCount, 0);
+    });
+
+    test(
+      'the chat gets no model type: the loaded model\'s own applies',
+      () async {
+        fakeChat.blockingResponse = const gemma.TextResponse('ok');
+        await buildModel()(simpleRequest());
+        expect(fakeModel.lastModelType, isNull);
+      },
+    );
+
     for (final field in [
-      'maxTokens',
+      'maxOutputTokens',
       'topK',
       'randomSeed',
       'maxFunctionBufferLength',
@@ -699,87 +542,6 @@ void main() {
       );
 
       expect(fakeModel.lastMaxFunctionBufferLength, 2048);
-    });
-
-    test('recreates model when preferredVisionBackend changes', () async {
-      fakeChat.blockingResponse = const gemma.TextResponse('ok');
-      final model = buildModel();
-
-      await model(simpleRequest());
-      await model(
-        ModelRequest(
-          messages: [
-            Message(
-              role: Role.user,
-              content: [TextPart(text: 'Hi')],
-            ),
-          ],
-          config: {'preferredVisionBackend': 'gpu'},
-        ),
-      );
-
-      expect(runtime.getActiveModelCallCount, 2);
-      // Recreated AND forwarded the new value (not a stale-value recreate).
-      expect(runtime.lastPreferredVisionBackend, gemma.PreferredBackend.gpu);
-    });
-
-    test('recreates model when preferredBackend changes', () async {
-      fakeChat.blockingResponse = const gemma.TextResponse('ok');
-      final model = buildModel();
-
-      await model(simpleRequest());
-      await model(
-        ModelRequest(
-          messages: [
-            Message(
-              role: Role.user,
-              content: [TextPart(text: 'Hi')],
-            ),
-          ],
-          config: {'preferredBackend': 'gpu'},
-        ),
-      );
-
-      expect(runtime.getActiveModelCallCount, 2);
-      expect(runtime.lastPreferredBackend, gemma.PreferredBackend.gpu);
-    });
-
-    test('recreates model when preferredAudioBackend changes', () async {
-      fakeChat.blockingResponse = const gemma.TextResponse('ok');
-      final model = buildModel();
-
-      await model(simpleRequest());
-      await model(
-        ModelRequest(
-          messages: [
-            Message(
-              role: Role.user,
-              content: [TextPart(text: 'Hi')],
-            ),
-          ],
-          config: {'preferredAudioBackend': 'gpu'},
-        ),
-      );
-
-      expect(runtime.getActiveModelCallCount, 2);
-      expect(runtime.lastPreferredAudioBackend, gemma.PreferredBackend.gpu);
-    });
-
-    test('FlutterEdgeAiModelOptions round-trips backend strings', () {
-      final json = FlutterEdgeAiModelOptions(
-        preferredBackend: 'npu',
-        preferredVisionBackend: 'gpu',
-        preferredAudioBackend: 'cpu',
-      ).toJson();
-
-      expect(json['preferredBackend'], 'npu');
-      expect(json['preferredVisionBackend'], 'gpu');
-      expect(json['preferredAudioBackend'], 'cpu');
-
-      final parsed = FlutterEdgeAiModelOptions.fromJson(json);
-      expect(parsed.preferredBackend, 'npu');
-      expect(parsed.preferredVisionBackend, 'gpu');
-      expect(parsed.preferredAudioBackend, 'cpu');
     });
 
     test('blocking: returns parallel function call response', () async {
@@ -875,25 +637,6 @@ void main() {
       await expectLater(model(null), throwsA(isA<GenkitException>()));
     });
 
-    test('passes systemInstruction from config to openChat', () async {
-      fakeChat.blockingResponse = const gemma.TextResponse('ok');
-      final model = buildModel();
-
-      await model(
-        ModelRequest(
-          messages: [
-            Message(
-              role: Role.user,
-              content: [TextPart(text: 'Hi')],
-            ),
-          ],
-          config: {'systemInstruction': 'Be concise.'},
-        ),
-      );
-
-      expect(fakeModel.lastSystemInstruction, 'Be concise.');
-    });
-
     test('leaves unset sampling unset for the model to fill', () async {
       fakeChat.blockingResponse = const gemma.TextResponse('ok');
       final model = buildModel();
@@ -954,32 +697,6 @@ void main() {
       expect(fakeModel.lastSystemInstruction, 'You are helpful.');
     });
 
-    test(
-      'config systemInstruction takes priority over system messages',
-      () async {
-        fakeChat.blockingResponse = const gemma.TextResponse('ok');
-        final model = buildModel();
-
-        await model(
-          ModelRequest(
-            messages: [
-              Message(
-                role: Role.system,
-                content: [TextPart(text: 'From message.')],
-              ),
-              Message(
-                role: Role.user,
-                content: [TextPart(text: 'Hi')],
-              ),
-            ],
-            config: {'systemInstruction': 'From config.'},
-          ),
-        );
-
-        expect(fakeModel.lastSystemInstruction, 'From config.');
-      },
-    );
-
     test('system messages are not prepended to user messages', () async {
       fakeChat.blockingResponse = const gemma.TextResponse('ok');
       final model = buildModel();
@@ -1025,6 +742,137 @@ void main() {
         );
       },
     );
+  });
+
+  group('the loaded model', () {
+    ModelRequest imageRequest() => ModelRequest(
+      messages: [
+        Message(
+          role: Role.user,
+          content: [
+            TextPart(text: 'What is this?'),
+            MediaPart(
+              media: Media(
+                url: 'data:image/png;base64,iVBORw0KGgo=',
+                contentType: 'image/png',
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+
+    test('an image asks the chat for image support', () async {
+      fakeChat.blockingResponse = const gemma.TextResponse('a cat');
+      final response = await buildModel()(imageRequest());
+      expect(response.text, 'a cat');
+      expect(fakeChat.receivedMessages.single.images, hasLength(1));
+    });
+
+    test('an image on a model loaded without its image encoder is '
+        'FAILED_PRECONDITION, and the chat is closed', () async {
+      fakeModel.loadedWithImage = false;
+      await expectLater(
+        buildModel()(imageRequest()),
+        throwsA(
+          isA<GenkitException>()
+              .having((e) => e.status, 'status', StatusCode.failedPrecondition)
+              .having(
+                (e) => e.message,
+                'message',
+                contains('getActiveModel(supportImage: true)'),
+              ),
+        ),
+      );
+      expect(fakeChat.closeCallCount, 1);
+      expect(fakeChat.receivedMessages, isEmpty);
+    });
+
+    test('a model closed before the request asks the loader again', () async {
+      final closed = FakeInferenceModel();
+      await closed.close();
+      final fresh = FakeInferenceModel()
+        ..chatToReturn = (FakeInferenceChat()
+          ..blockingResponse = const gemma.TextResponse('fresh'));
+      final served = [closed, fresh];
+      var loads = 0;
+      final model = createFlutterEdgeAiModel(
+        name: 'flutter-edge-ai/model',
+        loader: () async => served[loads++],
+      );
+      final response = await model(simpleRequest());
+      expect(response.text, 'fresh');
+      expect(loads, 2);
+    });
+
+    test('a chat that fails to open on a closed model opens once on the '
+        "loader's next one", () async {
+      final first = FakeInferenceModel()
+        ..openError = StateError('The model is closed.');
+      final fresh = FakeInferenceModel()
+        ..chatToReturn = (FakeInferenceChat()
+          ..blockingResponse = const gemma.TextResponse('fresh'));
+      final served = <gemma.InferenceModel>[first, fresh];
+      var loads = 0;
+      final response = await createFlutterEdgeAiModel(
+        name: 'flutter-edge-ai/model',
+        loader: () async => served[loads++],
+      )(simpleRequest());
+      expect(response.text, 'fresh');
+      expect(loads, 2);
+    });
+
+    test('the same model again keeps the first error', () async {
+      final only = FakeInferenceModel()
+        ..openError = StateError('The model is closed.');
+      await expectLater(
+        createFlutterEdgeAiModel(
+          name: 'flutter-edge-ai/model',
+          loader: () async => only,
+        )(simpleRequest()),
+        throwsA(
+          isA<GenkitException>().having(
+            (e) => e.status,
+            'status',
+            StatusCode.failedPrecondition,
+          ),
+        ),
+      );
+    });
+  });
+
+  group('generation errors (G1)', () {
+    for (final (name, error, status) in <(String, Object, StatusCode)>[
+      ('UnsupportedError', UnsupportedError('no'), StatusCode.unimplemented),
+      (
+        'a StateError (a model closed mid-turn)',
+        StateError('The model was closed.'),
+        StatusCode.failedPrecondition,
+      ),
+      (
+        'an engine exception',
+        const gemma.EmbeddingEngineException('down', engine: 'x'),
+        StatusCode.internal,
+      ),
+    ]) {
+      for (final streamed in [false, true]) {
+        test('$name while generating${streamed ? ' (streamed)' : ''} goes '
+            'through the error table', () async {
+          if (streamed) {
+            fakeChat.streamingResponses = [const gemma.TextResponse('a')];
+          }
+          fakeChat.generationError = error;
+          await expectLater(
+            buildModel()(simpleRequest(), onChunk: streamed ? (_) {} : null),
+            throwsA(
+              isA<GenkitException>()
+                  .having((e) => e.status, 'status', status)
+                  .having((e) => e.cause, 'cause', same(error)),
+            ),
+          );
+        });
+      }
+    }
   });
 
   group('cancellation', () {
@@ -1152,12 +1000,10 @@ void main() {
           if (chat.generationError != null) after(depth, controller.cancel);
         };
         final model = createFlutterEdgeAiModel(
-          name: 'flutter-edge-ai/test-model',
-          modelType: gemma.ModelType.gemmaIt,
-          fileType: gemma.ModelFileType.task,
-          runtime: FakeRuntime(
+          name: 'flutter-edge-ai/model',
+          loader: FakeRuntime(
             model: FakeInferenceModel()..chatToReturn = chat,
-          ),
+          ).getActiveModel,
         );
 
         // Listen at once: the failed turn may finish while the loop below runs.
@@ -1203,7 +1049,13 @@ void main() {
 
       await expectLater(
         call,
-        throwsA(isA<StateError>().having((e) => e.message, 'message', 'boom')),
+        throwsA(
+          isA<GenkitException>().having(
+            (e) => (e.cause as StateError).message,
+            'cause',
+            'boom',
+          ),
+        ),
       );
     });
 
@@ -1361,9 +1213,9 @@ void main() {
         await expectLater(
           buildModel()(simpleRequest()),
           throwsA(
-            isA<StateError>().having(
-              (e) => e.message,
-              'message',
+            isA<GenkitException>().having(
+              (e) => (e.cause as StateError).message,
+              'cause',
               'generation failed',
             ),
           ),

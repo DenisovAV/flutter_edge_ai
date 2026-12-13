@@ -45,11 +45,10 @@ class _VectorDocument {
 /// The caller (AiEngine) owns model/embedder installation.
 class RagService {
   final Genkit _ai;
-  final String _embedderName;
   final List<_VectorDocument> _store = [];
   bool _isInitialized = false;
 
-  RagService({required this._ai, required this._embedderName});
+  RagService({required this._ai});
 
   Future<void> initialize({void Function(String status)? onStatus}) async {
     if (_isInitialized) return;
@@ -73,7 +72,7 @@ class RagService {
       final content = _buildContent(data);
 
       final embeddings = await _ai.embed(
-        embedder: flutterEdgeAi.embedder(_embedderName),
+        embedder: flutterEdgeAi.embedder(),
         document: DocumentData(content: [TextPart(text: content)]),
       );
 
@@ -105,7 +104,7 @@ class RagService {
     if (!_isInitialized) throw StateError('RagService not initialized');
 
     final queryEmbeddings = await _ai.embed(
-      embedder: flutterEdgeAi.embedder(_embedderName),
+      embedder: flutterEdgeAi.embedder(),
       document: DocumentData(content: [TextPart(text: query)]),
     );
     final queryVector = queryEmbeddings.first.embedding;

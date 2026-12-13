@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_edge_ai/flutter_edge_ai.dart' as gemma;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:genkit/plugin.dart';
@@ -16,8 +18,8 @@ void main() {
 
   Embedder buildEmbedder() {
     return createFlutterEdgeAiEmbedder(
-      name: 'flutter-edge-ai/embedding-gemma-300m',
-      runtime: runtime,
+      name: 'flutter-edge-ai/embedder',
+      loader: runtime.getActiveEmbedder,
     );
   }
 
@@ -178,7 +180,15 @@ void main() {
               ],
             ),
           ),
-          throwsA(isA<gemma.EmbedderClosedException>()),
+          throwsA(
+            isA<GenkitException>()
+                .having((e) => e.status, 'status', StatusCode.aborted)
+                .having(
+                  (e) => e.cause,
+                  'cause',
+                  isA<gemma.EmbedderClosedException>(),
+                ),
+          ),
         );
         expect(runtime.getActiveEmbedderCallCount, 2);
       },
@@ -198,7 +208,15 @@ void main() {
             ],
           ),
         ),
-        throwsA(isA<gemma.EmbeddingEngineException>()),
+        throwsA(
+          isA<GenkitException>()
+              .having((e) => e.status, 'status', StatusCode.internal)
+              .having(
+                (e) => e.cause,
+                'cause',
+                isA<gemma.EmbeddingEngineException>(),
+              ),
+        ),
       );
       expect(runtime.getActiveEmbedderCallCount, 1);
     });
@@ -231,52 +249,8 @@ void main() {
       await expectLater(embedder(null), throwsA(isA<GenkitException>()));
     });
 
-    test('passes preferredBackend to runtime', () async {
-      fakeEmbedder.embeddingsToReturn = [
-        [1.0],
-      ];
-
-      final embedder = buildEmbedder();
-      await embedder(
-        EmbedRequest(
-          input: [
-            DocumentData(content: [TextPart(text: 'test')]),
-          ],
-          options: {'preferredBackend': 'gpu'},
-        ),
-      );
-
-      expect(runtime.lastPreferredBackend, gemma.PreferredBackend.gpu);
-    });
-
-    test('each request passes its own preferredBackend', () async {
-      fakeEmbedder.embeddingsToReturn = [
-        [1.0],
-      ];
-
-      final embedder = buildEmbedder();
-
-      await embedder(
-        EmbedRequest(
-          input: [
-            DocumentData(content: [TextPart(text: 'a')]),
-          ],
-          options: {'preferredBackend': 'cpu'},
-        ),
-      );
-      await embedder(
-        EmbedRequest(
-          input: [
-            DocumentData(content: [TextPart(text: 'b')]),
-          ],
-          options: {'preferredBackend': 'gpu'},
-        ),
-      );
-
-      expect(runtime.getActiveEmbedderCallCount, 2);
-    });
-
-    test('throws on unknown preferredBackend', () async {
+    test('the 0.12 option preferredBackend is INVALID_ARGUMENT naming the '
+        'loader', () async {
       final embedder = buildEmbedder();
 
       await expectLater(
@@ -285,10 +259,14 @@ void main() {
             input: [
               DocumentData(content: [TextPart(text: 'test')]),
             ],
-            options: {'preferredBackend': 'tpu'},
+            options: {'preferredBackend': 'gpu'},
           ),
         ),
-        throwsA(isA<GenkitException>()),
+        throwsA(
+          isA<GenkitException>()
+              .having((e) => e.status, 'status', StatusCode.invalidArgument)
+              .having((e) => e.message, 'message', contains('loader')),
+        ),
       );
     });
 
@@ -301,7 +279,7 @@ void main() {
             input: [
               DocumentData(content: [TextPart(text: 'test')]),
             ],
-            options: {'preferredBackend': 42},
+            options: {'taskType': 42},
           ),
         ),
         throwsA(
@@ -313,6 +291,145 @@ void main() {
         ),
       );
     });
+  });
+
+  group('media', () {
+    MediaPart media(String type, List<int> bytes) => MediaPart(
+      media: Media(
+        url: 'data:$type;base64,${base64Encode(bytes)}',
+        contentType: type,
+      ),
+    );
+
+    test('a document of text, two images and audio is one combined input and '
+        'one vector', () async {
+      fakeEmbedder.embeddingsToReturn = [
+        [0.5],
+      ];
+      final response = await buildEmbedder()(
+        EmbedRequest(
+          input: [
+            DocumentData(
+              content: [
+                TextPart(text: 'a cat'),
+                media('image/png', [1, 2]),
+                media('image/jpeg', [3]),
+                media('audio/wav', [4, 5]),
+              ],
+            ),
+          ],
+          options: {'taskType': 'retrievalDocument'},
+        ),
+      );
+      expect(response.embeddings.single.embedding, [0.5]);
+      final input = fakeEmbedder.lastInputs.single;
+      expect(input.text, 'a cat');
+      expect(input.images.map((i) => i.toList()), [
+        [1, 2],
+        [3],
+      ]);
+      expect(input.audio, [4, 5]);
+      expect(fakeEmbedder.lastTaskType, gemma.TaskType.retrievalDocument);
+    });
+
+    test('an image-only document has no text part', () async {
+      fakeEmbedder.embeddingsToReturn = [
+        [1.0],
+      ];
+      await buildEmbedder()(
+        EmbedRequest(
+          input: [
+            DocumentData(
+              content: [
+                media('image/png', [9]),
+              ],
+            ),
+          ],
+        ),
+      );
+      final input = fakeEmbedder.lastInputs.single;
+      expect(input.text, isNull);
+      expect(input.images, hasLength(1));
+    });
+
+    for (final (name, parts) in <(String, List<Part>)>[
+      (
+        'a second audio clip',
+        [
+          media('audio/wav', [1]),
+          media('audio/wav', [2]),
+        ],
+      ),
+      (
+        'a video',
+        [
+          media('video/mp4', [1]),
+        ],
+      ),
+      ('no text, image or audio', [TextPart(text: '')]),
+    ]) {
+      test('$name is INVALID_ARGUMENT before the embedder loads', () async {
+        await expectLater(
+          buildEmbedder()(EmbedRequest(input: [DocumentData(content: parts)])),
+          throwsA(
+            isA<GenkitException>().having(
+              (e) => e.status,
+              'status',
+              StatusCode.invalidArgument,
+            ),
+          ),
+        );
+        expect(runtime.getActiveEmbedderCallCount, 0);
+      });
+    }
+
+    test(
+      'a modality the embedder was not loaded with is FAILED_PRECONDITION',
+      () async {
+        fakeEmbedder.failWith = const gemma.EmbeddingModalityNotLoadedException(
+          'images not loaded',
+          modality: gemma.EmbeddingModality.image,
+          loaded: {gemma.EmbeddingModality.text},
+        );
+        await expectLater(
+          buildEmbedder()(
+            EmbedRequest(
+              input: [
+                DocumentData(
+                  content: [
+                    media('image/png', [1]),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          throwsA(
+            isA<GenkitException>().having(
+              (e) => e.status,
+              'status',
+              StatusCode.failedPrecondition,
+            ),
+          ),
+        );
+      },
+    );
+
+    for (final taskType in gemma.TaskType.values) {
+      test('taskType ${taskType.name} reaches embedAll', () async {
+        fakeEmbedder.embeddingsToReturn = [
+          [1.0],
+        ];
+        await buildEmbedder()(
+          EmbedRequest(
+            input: [
+              DocumentData(content: [TextPart(text: 'x')]),
+            ],
+            options: {'taskType': taskType.name},
+          ),
+        );
+        expect(fakeEmbedder.lastTaskType, taskType);
+      });
+    }
   });
 
   group('cancellation', () {

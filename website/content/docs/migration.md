@@ -1,6 +1,6 @@
 ---
 title: Migration
-description: Upgrade to Flutter Edge AI 2.9 (engines on ^2.9.0, flutter_edge_ai_agent 0.5.0 widgets on material_ui, core owns close, custom/decision/image-generation models, installations by id, a folder per native model, the chat's context window), flutter_edge_ai_litertlm 1.23.0 (re-copy litert_embeddings.js), Flutter Edge AI 2.8 (streaming speech members), flutter_edge_ai_litertlm 1.22.0 (litertlm_dart 0.20.0, the web module line), Flutter Edge AI 2.7 (Hugging Face resolvers per role, the litertlm_dart runtime and its user_defines key), 2.6 (engine session/chat/turn SPI, decider SPI on InferenceModel, typed responses and failed-turn rollback), 2.5 (openModel and embedding providers), and earlier releases.
+description: Upgrade to Flutter Edge AI 2.9 (engines on ^2.9.0, flutter_edge_ai_agent 0.5.0 widgets on material_ui, genkit_flutter_edge_ai 0.13.0 one action per role, core owns close, custom/decision/image-generation models, installations by id, a folder per native model, the chat's context window), flutter_edge_ai_litertlm 1.23.0 (re-copy litert_embeddings.js), Flutter Edge AI 2.8 (streaming speech members), flutter_edge_ai_litertlm 1.22.0 (litertlm_dart 0.20.0, the web module line), Flutter Edge AI 2.7 (Hugging Face resolvers per role, the litertlm_dart runtime and its user_defines key), 2.6 (engine session/chat/turn SPI, decider SPI on InferenceModel, typed responses and failed-turn rollback), 2.5 (openModel and embedding providers), and earlier releases.
 meta:
   - property: og:image
     content: https://flutteredge.ai/images/og-image.png
@@ -58,6 +58,105 @@ signature changes.
 - **Widget tests** that find the agent's widgets by type need material_ui's
   types: `find.byType(AlertDialog)` with `package:material_ui` imported matches
   them, the `flutter/material.dart` one no longer does.
+
+### `genkit_flutter_edge_ai` 0.13.0: one action per role
+
+The plugin exposes one Genkit action per flutter_edge_ai role, each running the
+model that role has active, and takes load-time settings from a loader per
+role instead of from request options. It needs `flutter_edge_ai` ^2.9.0.
+
+```dart
+// 0.12
+final ai = Genkit(plugins: [
+  GenkitFlutterEdgeAiPlugin(
+    models: [FlutterEdgeAiModelConfig(name: 'gemma', modelType: ModelType.gemma4)],
+    embedders: [FlutterEdgeAiEmbedderConfig(name: 'eg')],
+  ),
+]);
+await ai.generate(
+  model: flutterEdgeAi.model('gemma'),
+  prompt: 'Hi',
+  config: FlutterEdgeAiModelOptions(maxTokens: 4096, supportImage: true, temperature: 0.2),
+);
+
+// 0.13.0
+final edge = flutterEdgeAi(
+  model: () => FlutterEdgeAi.getActiveModel(maxTokens: 4096, supportImage: true),
+);
+final ai = Genkit(plugins: [edge]);
+await ai.generate(
+  model: flutterEdgeAi.model(),
+  prompt: 'Hi',
+  config: FlutterEdgeAiModelOptions(temperature: 0.2),
+);
+```
+
+- **The plugin.** `flutterEdgeAi(...)` builds it;
+  `GenkitFlutterEdgeAiPlugin(models:, embedders:, runtime:)`,
+  `FlutterEdgeAiModelConfig` and `FlutterEdgeAiEmbedderConfig` are gone. The
+  model's type (chat template, tool format) is the loaded model's own, so
+  `modelType` and `fileType` have nowhere to go; `fileType` was never read.
+- **Names.** The actions are `flutter-edge-ai/model`, `/embedder`,
+  `/image-generator`, `/speech-to-text`, `/text-to-speech` and
+  `/decider/<name>`, built by `flutterEdgeAi.model()`, `.embedder()`,
+  `.imageGenerator()`, `.speechToText()`, `.textToSpeech()` and
+  `.decider(name)`. A 0.12 name (`flutter-edge-ai/gemma`) is NOT_FOUND: update
+  string ids in `.prompt` files and saved traces. Capability routing is
+  `genkit_hybrid`'s `HybridTarget.onDevice(ref, supports:)`, replacing
+  `supportsTools` and `supportsMedia`.
+- **Loaders replace `FlutterEdgeAiRuntime`.** Each role takes a
+  `ModelLoader<T>` (`Future<T> Function()`), by default core's
+  `FlutterEdgeAi.getActive*()`. `FlutterEdgeAiRuntime` and
+  `DefaultFlutterEdgeAiRuntime` are gone: a test passes fakes as loaders
+  (`flutterEdgeAi(model: () async => fakeModel)`); a loader may return a model
+  the app opened and owns, which the plugin never closes.
+- **Options that moved.** `maxTokens`, `supportImage`, `supportAudio`,
+  `enableSpeculativeDecoding`, `preferredBackend`, `preferredVisionBackend`
+  and `preferredAudioBackend` go into the model loader
+  (`getActiveModel(...)`); the embedder's `preferredBackend` into
+  `getActiveEmbedder(...)`. `toolChoice` is Genkit's own `toolChoice:`, and
+  `systemInstruction` Genkit's `system:` or a system message. A request that
+  still sends one fails with `INVALID_ARGUMENT` naming where it moved; so does
+  any key an options schema does not list.
+- **`trimContext` takes the budget.** `trimContext({required int maxInputTokens})`:
+  `maxInputTokens` = the loader's `maxTokens` minus the room for the reply.
+  `trimContext()` and `reserveOutputTokens` are gone. With no `maxTokens` in a
+  0.13 request, the old derived budget was `1024 - max(256, maxOutputTokens)`:
+  768 by default, less with a larger reply budget. To keep that behaviour,
+  pass `maxInputTokens: 768` (or 1024 minus your reply budget);
+  `trimContext(maxInputTokens: n)` works as before.
+- **`FlutterEdgeAiEmbedConfig` is `FlutterEdgeAiEmbedderOptions`**, with
+  `taskType` only, which takes all nine `TaskType` names.
+- **Warm-up.** `flutterEdgeAi.warmUp(ref)` is the plugin instance's
+  `warmUp(ref)`: `HybridTarget.onDevice(flutterEdgeAi.model(), warmUp:
+  edge.warmUp)`.
+- **`dispose()` is gone**: the plugin holds nothing; core closes every model.
+- **Tools and media on a model without them: no cloud fallback any more.** In
+  0.12, `supportsTools: false` or `supportsMedia: false` made a request with
+  tools or media `UNIMPLEMENTED`, and a `genkit_hybrid` router moved it to
+  the cloud. In 0.13.0 tools always reach the model (an engine without a tool
+  path only warns), and an image or audio part on a model loaded without that
+  encoder is `FAILED_PRECONDITION`, which stays on the device. To keep
+  sending such requests to the cloud, declare what the device target takes:
+  `HybridTarget.onDevice(flutterEdgeAi.model(), supports: {...})`.
+- **Loaders and your own `getActive*` calls.** A loader must pass the
+  arguments the rest of the app passes: core keeps one model per role and
+  rebuilds it on other arguments, so the default loader next to the app's
+  own `getActiveModel(maxTokens: 4096)` rebuilds that model on every
+  request. Give the plugin `model: () => FlutterEdgeAi.getActiveModel(maxTokens: 4096)`.
+- **Errors.** One table for every role, for a turn already running too: no
+  active model of any role and `BackendInitException` are `UNAVAILABLE`, so a
+  `genkit_hybrid` router falls back (`BackendInitException` was `INTERNAL`);
+  no registered provider for the model is `UNIMPLEMENTED`; an embedder load
+  the engine refused is `FAILED_PRECONDITION`. Engine failures (`INTERNAL`)
+  and a model closed under the request stay on the device. Embedder and
+  generation failures are `GenkitException`s with the core error as `cause`,
+  no longer the core exception itself.
+- **New.** Embeddings of images, audio and combined inputs (load the embedder
+  with `supportImage` / `supportAudio`); image generation, with progress
+  chunks; speech-to-text (16 kHz mono 16-bit audio) and text-to-speech (WAV);
+  deciders as models replying Jev JSON (`flutterEdgeAi(deciders: {...})`).
+  Image generation and deciders are experimental, as in core.
 
 ### Core owns close, for engines and fakes
 

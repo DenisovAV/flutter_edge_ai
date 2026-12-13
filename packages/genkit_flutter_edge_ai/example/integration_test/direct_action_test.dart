@@ -3,8 +3,6 @@
 // Integration test: direct plugin/action level access (bypassing Genkit.generate).
 // Run: flutter test integration_test/direct_action_test.dart -d <device>
 
-import 'package:flutter_edge_ai/flutter_edge_ai.dart'
-    hide Message, ModelResponse;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:genkit/genkit.dart';
 import 'package:genkit_flutter_edge_ai/genkit_flutter_edge_ai.dart';
@@ -20,25 +18,17 @@ void main() {
     await initializeGemmaForTest();
     await ensureModelInstalled();
 
-    plugin = GenkitFlutterEdgeAiPlugin(
-      models: [
-        FlutterEdgeAiModelConfig(
-          name: kTestModelName,
-          modelType: ModelType.functionGemma,
-          fileType: TestModelConfig.forCurrentPlatform().fileType,
-        ),
-      ],
-    );
+    plugin = flutterEdgeAi();
   }, timeout: const Timeout(kInstallTimeout));
 
   testWidgets('DirectAction: plugin resolve returns Model', (tester) async {
-    final action = plugin.resolve(ActionType.model, kTestModelName);
+    final action = plugin.resolve(ActionType.model, 'model');
     expect(action, isNotNull, reason: 'resolve() should return a Model action');
     print('[DirectAction] Resolved action: ${action.runtimeType}');
   });
 
   testWidgets('DirectAction: direct model call', (tester) async {
-    final action = plugin.resolve(ActionType.model, kTestModelName);
+    final action = plugin.resolve(ActionType.model, 'model');
     expect(action, isNotNull);
 
     final request = ModelRequest(
@@ -48,7 +38,7 @@ void main() {
           content: [TextPart(text: 'Say hi.')],
         ),
       ],
-      config: FlutterEdgeAiModelOptions(maxTokens: 64).toJson(),
+      config: FlutterEdgeAiModelOptions(maxOutputTokens: 64).toJson(),
     );
 
     final response = await action!(request) as ModelResponse;
@@ -71,6 +61,6 @@ void main() {
       isNotEmpty,
       reason: 'Should have at least one model action',
     );
-    expect(modelMeta.first.name, contains(kTestModelName));
+    expect(modelMeta.first.name, 'flutter-edge-ai/model');
   });
 }

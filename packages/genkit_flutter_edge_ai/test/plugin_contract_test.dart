@@ -34,15 +34,10 @@ void main() {
     runtime = FakeRuntime(model: inferenceModel);
   });
 
-  Model buildModel({bool supportsTools = true, bool supportsMedia = true}) =>
-      createFlutterEdgeAiModel(
-        name: 'flutter-edge-ai/test-model',
-        modelType: gemma.ModelType.gemmaIt,
-        fileType: gemma.ModelFileType.task,
-        runtime: runtime,
-        supportsTools: supportsTools,
-        supportsMedia: supportsMedia,
-      );
+  Model buildModel() => createFlutterEdgeAiModel(
+    name: 'flutter-edge-ai/model',
+    loader: runtime.getActiveModel,
+  );
 
   ModelRequest request(
     List<Part> parts, {
@@ -76,18 +71,15 @@ void main() {
       'data:$type;base64,${base64Encode(bytes)}';
 
   group('config', () {
-    test('a maxOutputTokens larger than the context window is an '
+    test('a maxOutputTokens larger than the loaded context window is an '
         'INVALID_ARGUMENT', () async {
+      inferenceModel.maxTokensValue = 512;
       await expectLater(
-        buildModel()(
-          text('hi', config: {'maxTokens': 512, 'maxOutputTokens': 600}),
-        ),
+        buildModel()(text('hi', config: {'maxOutputTokens': 600})),
         genkitError(StatusCode.invalidArgument, contains('maxOutputTokens')),
       );
-      await buildModel()(
-        text('hi', config: {'maxTokens': 512, 'maxOutputTokens': 512}),
-      );
-      expect(runtime.getActiveModelCallCount, 1);
+      await buildModel()(text('hi', config: {'maxOutputTokens': 512}));
+      expect(inferenceModel.lastMaxOutputTokens, 512);
     });
 
     test('a sampling value no engine takes is named in the error', () async {
@@ -101,42 +93,44 @@ void main() {
       );
     });
 
-    test('maxTokens below 1 is an INVALID_ARGUMENT before any load', () async {
-      await expectLater(
-        buildModel()(text('hi', config: {'maxTokens': 0})),
-        genkitError(StatusCode.invalidArgument, contains('maxTokens')),
-      );
-      expect(runtime.getActiveModelCallCount, 0);
-    });
-
-    test('a maxTokens of the wrong type is an INVALID_ARGUMENT', () async {
-      await expectLater(
-        buildModel()(text('hi', config: {'maxTokens': 'big'})),
-        genkitError(StatusCode.invalidArgument),
-      );
-    });
-
-    test('a fractional maxTokens fails, an integral double passes', () async {
-      await expectLater(
-        buildModel()(text('hi', config: {'maxTokens': 0.9})),
-        genkitError(StatusCode.invalidArgument),
-      );
-      await buildModel()(text('hi', config: {'maxTokens': 2048.0}));
-      expect(inferenceModel.maxTokens, 2048);
-    });
-
-    test('toolChoice and backends outside the schema fail', () async {
-      for (final config in [
-        {'toolChoice': 'any'},
-        {'preferredBackend': 'tpu'},
-        {'preferredAudioBackend': 'GPU'},
-      ]) {
+    test(
+      'maxOutputTokens below 1 is an INVALID_ARGUMENT before any load',
+      () async {
         await expectLater(
-          buildModel()(text('hi', config: config)),
-          genkitError(StatusCode.invalidArgument),
-          reason: '$config',
+          buildModel()(text('hi', config: {'maxOutputTokens': 0})),
+          genkitError(StatusCode.invalidArgument, contains('maxOutputTokens')),
         );
-      }
+        expect(runtime.getActiveModelCallCount, 0);
+      },
+    );
+
+    test(
+      'a fractional maxOutputTokens fails, an integral double passes',
+      () async {
+        await expectLater(
+          buildModel()(text('hi', config: {'maxOutputTokens': 0.9})),
+          genkitError(StatusCode.invalidArgument),
+        );
+        await buildModel()(text('hi', config: {'maxOutputTokens': 64.0}));
+        expect(inferenceModel.lastMaxOutputTokens, 64);
+      },
+    );
+
+    test('a toolChoice outside Genkit\'s values fails', () async {
+      await expectLater(
+        buildModel()(
+          ModelRequest(
+            messages: [
+              Message(
+                role: Role.user,
+                content: [TextPart(text: 'hi')],
+              ),
+            ],
+            toolChoice: const ToolChoice('any'),
+          ),
+        ),
+        genkitError(StatusCode.invalidArgument),
+      );
     });
 
     test('maxOutputTokens reaches openChat', () async {
@@ -149,23 +143,16 @@ void main() {
       final schema = (model.metadata['model'] as Map)['customOptions'] as Map;
       expect((schema['properties'] as Map).keys, contains('maxOutputTokens'));
 
-      final listed = await GenkitFlutterEdgeAiPlugin(
-        models: [
-          FlutterEdgeAiModelConfig(
-            name: 'm',
-            modelType: gemma.ModelType.gemmaIt,
-            supportsTools: false,
-            supportsMedia: false,
-          ),
-        ],
-        embedders: [FlutterEdgeAiEmbedderConfig(name: 'e')],
-        runtime: runtime,
-      ).list();
+      final listed = await runtime.plugin().list();
       final modelInfo = listed.first.metadata['model'] as Map;
       expect(modelInfo['customOptions'], isNotNull);
-      expect(modelInfo['supports'], containsPair('tools', false));
-      expect(modelInfo['supports'], containsPair('media', false));
-      final embedderInfo = listed.last.metadata['model'] as Map;
+      expect(modelInfo['supports'], containsPair('tools', true));
+      expect(modelInfo['supports'], containsPair('media', true));
+      final embedderInfo =
+          listed
+                  .firstWhere((m) => m.actionType == ActionType.embedder)
+                  .metadata['model']
+              as Map;
       expect(
         ((embedderInfo['customOptions'] as Map)['properties'] as Map).keys,
         contains('taskType'),
@@ -251,21 +238,6 @@ void main() {
       },
     );
 
-    test(
-      'a model configured without tools refuses them as UNIMPLEMENTED',
-      () async {
-        await expectLater(
-          buildModel(supportsTools: false)(
-            request(
-              [TextPart(text: 'hi')],
-              tools: [ToolDefinition(name: 't', description: 'd')],
-            ),
-          ),
-          genkitError(StatusCode.unimplemented, contains('supportsTools')),
-        );
-      },
-    );
-
     test(r'a $ref input schema is flattened; a recursive one fails', () {
       final tools = convertTools([
         ToolDefinition(
@@ -337,8 +309,6 @@ void main() {
   });
 
   group('media', () {
-    const images = {'supportImage': true};
-
     test('a media part without contentType is typed from its data URI, '
         'its extension-less bytes, or an octet-stream data URI', () async {
       for (final url in [
@@ -351,7 +321,7 @@ void main() {
           request([
             TextPart(text: 'what is this?'),
             MediaPart(media: Media(url: url)),
-          ], config: images),
+          ]),
         );
         expect(chat.receivedMessages.single.images, hasLength(1), reason: url);
       }
@@ -410,15 +380,12 @@ void main() {
 
     test('several images and an audio clip go together', () async {
       await buildModel()(
-        request(
-          [
-            TextPart(text: 'compare'),
-            MediaPart(media: Media(url: dataUri('image/png', png))),
-            MediaPart(media: Media(url: dataUri('image/png', png))),
-            MediaPart(media: Media(url: dataUri('audio/wav', wav))),
-          ],
-          config: {'supportImage': true, 'supportAudio': true},
-        ),
+        request([
+          TextPart(text: 'compare'),
+          MediaPart(media: Media(url: dataUri('image/png', png))),
+          MediaPart(media: Media(url: dataUri('image/png', png))),
+          MediaPart(media: Media(url: dataUri('audio/wav', wav))),
+        ]),
       );
       final message = chat.receivedMessages.single;
       expect(message.images, hasLength(2));
@@ -443,12 +410,7 @@ void main() {
       ];
       for (final parts in cases) {
         await expectLater(
-          buildModel()(
-            request(
-              [TextPart(text: 'x'), ...parts],
-              config: {'supportImage': true, 'supportAudio': true},
-            ),
-          ),
+          buildModel()(request([TextPart(text: 'x'), ...parts])),
           genkitError(StatusCode.invalidArgument),
           reason: '$parts',
         );
@@ -456,26 +418,32 @@ void main() {
       expect(runtime.getActiveModelCallCount, 0);
     });
 
-    test('an image without supportImage, or on a text-only model, fails '
-        'before the model loads', () async {
-      final withImage = [
-        TextPart(text: 'x'),
-        MediaPart(media: Media(url: dataUri('image/png', png))),
-      ];
+    test('an image on a model loaded without its image encoder fails as '
+        'FAILED_PRECONDITION', () async {
+      inferenceModel.loadedWithImage = false;
       await expectLater(
-        buildModel()(request(withImage)),
-        genkitError(StatusCode.invalidArgument, contains('supportImage')),
+        buildModel()(
+          request([
+            TextPart(text: 'x'),
+            MediaPart(media: Media(url: dataUri('image/png', png))),
+          ]),
+        ),
+        genkitError(StatusCode.failedPrecondition, contains('supportImage')),
       );
+    });
+
+    test('audio on a model loaded without its audio encoder fails as '
+        'FAILED_PRECONDITION', () async {
+      inferenceModel.loadedWithAudio = false;
       await expectLater(
-        buildModel(supportsMedia: false)(request(withImage, config: images)),
-        genkitError(StatusCode.unimplemented, contains('supportsMedia')),
+        buildModel()(
+          request([
+            TextPart(text: 'x'),
+            MediaPart(media: Media(url: dataUri('audio/wav', wav))),
+          ]),
+        ),
+        genkitError(StatusCode.failedPrecondition, contains('supportAudio')),
       );
-      // The config alone asks a text-only model to load its vision encoder.
-      await expectLater(
-        buildModel(supportsMedia: false)(text('x', config: images)),
-        genkitError(StatusCode.unimplemented, contains('supportImage')),
-      );
-      expect(runtime.getActiveModelCallCount, 0);
     });
   });
 
@@ -876,13 +844,10 @@ void main() {
 
     test('images the request carried are counted', () async {
       final response = await buildModel()(
-        request(
-          [
-            TextPart(text: 'x'),
-            MediaPart(media: Media(url: dataUri('image/png', png))),
-          ],
-          config: {'supportImage': true},
-        ),
+        request([
+          TextPart(text: 'x'),
+          MediaPart(media: Media(url: dataUri('image/png', png))),
+        ]),
       );
       expect(response.usage?.inputImages, 1);
     });
@@ -969,71 +934,34 @@ void main() {
   });
 
   group('structured output', () {
-    test(
-      'a configured system instruction keeps the schema instructions',
-      () async {
-        final ai = Genkit(
-          plugins: [
-            GenkitFlutterEdgeAiPlugin(
-              models: [
-                FlutterEdgeAiModelConfig(
-                  name: 'm',
-                  modelType: gemma.ModelType.gemmaIt,
-                ),
-              ],
-              runtime: runtime,
-            ),
-          ],
-        );
-        chat.blockingResponse = const gemma.TextResponse('{"taskType": "x"}');
-        await ai.generate(
-          model: flutterEdgeAi.model('m'),
-          messages: [
-            Message(
-              role: Role.system,
-              content: [TextPart(text: 'Be terse.')],
-            ),
-            Message(
-              role: Role.user,
-              content: [TextPart(text: 'Pick one.')],
-            ),
-          ],
-          config: FlutterEdgeAiModelOptions(
-            systemInstruction: 'You are a bot.',
+    test('a system message keeps the schema instructions beside it', () async {
+      final ai = Genkit(plugins: [runtime.plugin()], isDevEnv: false);
+      chat.blockingResponse = const gemma.TextResponse('{"taskType": "x"}');
+      await ai.generate(
+        model: flutterEdgeAi.model(),
+        messages: [
+          Message(
+            role: Role.system,
+            content: [TextPart(text: 'Be terse.')],
           ),
-          outputSchema: FlutterEdgeAiEmbedConfig.$schema,
-        );
-        final instruction = inferenceModel.lastSystemInstruction!;
-        expect(instruction, startsWith('You are a bot.'));
-        expect(instruction, contains('conform to the following schema'));
-        expect(instruction, isNot(contains('Be terse.')));
-      },
-    );
+          Message(
+            role: Role.user,
+            content: [TextPart(text: 'Pick one.')],
+          ),
+        ],
+        outputSchema: FlutterEdgeAiEmbedderOptions.$schema,
+      );
+      final instruction = inferenceModel.lastSystemInstruction!;
+      expect(instruction, startsWith('Be terse.'));
+      expect(instruction, contains('conform to the following schema'));
+    });
   });
 
   group('trimContext', () {
     test(
-      'a maxTokens that is not a positive integer is INVALID_ARGUMENT',
-      () async {
-        final middleware = ContextWindowMiddleware();
-        for (final value in ['big', 0, 10.5, double.infinity]) {
-          expect(
-            () => middleware.model(
-              text('hi', config: {'maxTokens': value}),
-              ActionFnArg(),
-              (r, c) async => ModelResponse(finishReason: FinishReason.stop),
-            ),
-            genkitError(StatusCode.invalidArgument),
-            reason: '$value',
-          );
-        }
-      },
-    );
-
-    test(
       'the reserved text is the text Genkit writes into the prompt',
       () async {
-        final schema = FlutterEdgeAiEmbedConfig.$schema.jsonSchema();
+        final schema = FlutterEdgeAiEmbedderOptions.$schema.jsonSchema();
         String? written;
         await SimulateConstrainedGenerationMiddleware().model(
           ModelRequest(
@@ -1052,38 +980,6 @@ void main() {
           },
         );
         expect(schemaInstructionsText(schema), written);
-      },
-    );
-
-    test(
-      'a maxOutputTokens larger than the default reserve is held back',
-      () async {
-        final middleware = ContextWindowMiddleware();
-        final old = Message(
-          role: Role.user,
-          content: [TextPart(text: 'a' * 400)], // ~100 tokens
-        );
-        final last = Message(
-          role: Role.user,
-          content: [TextPart(text: 'b' * 200)], // ~50 tokens
-        );
-        Future<int> keptWith(Map<String, dynamic> config) async {
-          var kept = -1;
-          await middleware.model(
-            ModelRequest(messages: [old, last], config: config),
-            ActionFnArg(),
-            (r, c) async {
-              kept = r.messages.length;
-              return ModelResponse(finishReason: FinishReason.stop);
-            },
-          );
-          return kept;
-        }
-
-        // 1024 - 256 leaves room for both; 1024 - 900 leaves room for the last.
-        expect(await keptWith({'maxTokens': 1024}), 2);
-        expect(await keptWith({'maxTokens': 1024, 'maxOutputTokens': 900}), 1);
-        expect(await keptWith({'maxTokens': 1024, 'maxOutputTokens': 100}), 2);
       },
     );
 
@@ -1140,8 +1036,8 @@ void main() {
 
     test('texts are queries unless the options say documents', () async {
       final embedder = createFlutterEdgeAiEmbedder(
-        name: 'flutter-edge-ai/e',
-        runtime: runtime,
+        name: 'flutter-edge-ai/embedder',
+        loader: runtime.getActiveEmbedder,
       );
       final model = runtime.embedderToReturn
         ..embeddingsToReturn = [
@@ -1155,40 +1051,25 @@ void main() {
       expect(model.lastTaskType, gemma.TaskType.retrievalDocument);
     });
 
-    test(
-      'a document with no text part, or an unknown taskType, fails',
-      () async {
-        final embedder = createFlutterEdgeAiEmbedder(
-          name: 'flutter-edge-ai/e',
-          runtime: runtime,
-        );
-        await expectLater(
-          embedder(
-            embedRequest([
-              DocumentData(
-                content: [
-                  MediaPart(media: Media(url: dataUri('image/png', png))),
-                ],
-              ),
-            ]),
-          ),
-          genkitError(StatusCode.invalidArgument, contains('no text part')),
-        );
-        await expectLater(
-          embedder(embedRequest([DocumentData(content: [])])),
-          genkitError(StatusCode.invalidArgument, contains('no text part')),
-        );
-        // A text part with no text is no text either.
-        await expectLater(
-          embedder(embedRequest([doc('')])),
-          genkitError(StatusCode.invalidArgument, contains('no text part')),
-        );
-        await expectLater(
-          embedder(embedRequest([doc('d')], {'taskType': 'document'})),
-          genkitError(StatusCode.invalidArgument),
-        );
-      },
-    );
+    test('a document with no part, or an unknown taskType, fails', () async {
+      final embedder = createFlutterEdgeAiEmbedder(
+        name: 'flutter-edge-ai/embedder',
+        loader: runtime.getActiveEmbedder,
+      );
+      await expectLater(
+        embedder(embedRequest([DocumentData(content: [])])),
+        genkitError(StatusCode.invalidArgument, contains('no text, image')),
+      );
+      // A text part with no text is no text either.
+      await expectLater(
+        embedder(embedRequest([doc('')])),
+        genkitError(StatusCode.invalidArgument, contains('no text, image')),
+      );
+      await expectLater(
+        embedder(embedRequest([doc('d')], {'taskType': 'document'})),
+        genkitError(StatusCode.invalidArgument),
+      );
+    });
 
     test('no embedder installed is UNAVAILABLE', () async {
       runtime.loadError = gemma.NoActiveModelError(
@@ -1196,8 +1077,8 @@ void main() {
       );
       await expectLater(
         createFlutterEdgeAiEmbedder(
-          name: 'flutter-edge-ai/e',
-          runtime: runtime,
+          name: 'flutter-edge-ai/embedder',
+          loader: runtime.getActiveEmbedder,
         )(embedRequest([doc('q')])),
         genkitError(StatusCode.unavailable),
       );
@@ -1211,8 +1092,8 @@ void main() {
         [0.1],
       ];
       final embedder = createFlutterEdgeAiEmbedder(
-        name: 'flutter-edge-ai/e',
-        runtime: runtime,
+        name: 'flutter-edge-ai/embedder',
+        loader: runtime.getActiveEmbedder,
       );
       await embedder(embedRequest([doc('q')]));
       runtime.embedderToReturn = FakeEmbeddingModel()
@@ -1232,8 +1113,8 @@ void main() {
         ];
         await expectLater(
           createFlutterEdgeAiEmbedder(
-            name: 'flutter-edge-ai/e',
-            runtime: runtime,
+            name: 'flutter-edge-ai/embedder',
+            loader: runtime.getActiveEmbedder,
           )(embedRequest([doc('a'), doc('b')])),
           genkitError(StatusCode.internal, contains('1 vectors for 2')),
         );
@@ -1257,22 +1138,10 @@ void main() {
       expect(response.text, 'from B');
     });
 
-    test('every configured name shares one queue', () async {
-      final plugin = GenkitFlutterEdgeAiPlugin(
-        models: [
-          FlutterEdgeAiModelConfig(
-            name: 'a',
-            modelType: gemma.ModelType.gemmaIt,
-          ),
-          FlutterEdgeAiModelConfig(
-            name: 'b',
-            modelType: gemma.ModelType.gemmaIt,
-          ),
-        ],
-        runtime: runtime,
-      );
-      final a = plugin.resolve(ActionType.model, 'a')! as Model;
-      final b = plugin.resolve(ActionType.model, 'b')! as Model;
+    test('every request of the role shares one queue', () async {
+      final plugin = runtime.plugin();
+      final a = plugin.resolve(ActionType.model, 'model')! as Model;
+      final b = plugin.resolve(ActionType.model, 'model')! as Model;
       chat.generationGate = Completer<void>();
 
       final first = a(text('one'));
@@ -1296,7 +1165,7 @@ void main() {
       await pumpEventQueue();
 
       var rejected = false;
-      final bad = model(text('two', config: {'maxTokens': 0})).then(
+      final bad = model(text('two', config: {'maxOutputTokens': 0})).then(
         (_) {},
         onError: (Object e) {
           rejected = true;

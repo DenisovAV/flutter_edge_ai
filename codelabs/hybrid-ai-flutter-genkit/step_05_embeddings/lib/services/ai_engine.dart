@@ -34,12 +34,10 @@ const _tokenizerUrl =
 const _hfToken = String.fromEnvironment('HF_TOKEN');
 const _geminiApiKey = String.fromEnvironment('GEMINI_API_KEY');
 
-const kLocalModel = 'gemma-3-1b-it';
 const kCloudModel = 'gemini-3.7-flash';
-const kEmbedder = 'embedding-gemma-300m';
 
-/// Context window for the on-device target, in tokens. `maxTokens` is the
-/// WHOLE window (input + output) and genkit_flutter_edge_ai defaults it to 1024.
+/// Context window for the on-device model, in tokens. `maxTokens` is the
+/// WHOLE window (input + output) and flutter_edge_ai defaults it to 1024.
 /// RagService's take(3) of ~550-token city guides alone is ~1.7k tokens —
 /// measured on device: "Input token ids are too long … 1713 >= 1024". The
 /// bundled Gemma-3-1B `.litertlm` is built for 4096 (`ekv4096`), so use it.
@@ -80,16 +78,10 @@ enum PolicyMode {
       (!needsCloud || cloud) && (!needsLocal || local);
 }
 
-/// The on-device model as a router target sees it: the plugin's model, with
-/// the context window the RAG prompt needs as its config. A routed call
-/// carries no config of its own — each target owns its own — so this is the
-/// one place the window is set, and Gemini never sees it.
-ModelRef<FlutterEdgeAiModelOptions> onDeviceModel(String name) =>
-    modelRef<FlutterEdgeAiModelOptions>(
-      flutterEdgeAi.model(name).name,
-      customOptions: FlutterEdgeAiModelOptions.$schema,
-      config: FlutterEdgeAiModelOptions(maxTokens: kOnDeviceContextTokens),
-    );
+/// The on-device model as a router target sees it: the plugin's model role.
+/// Its context window is not a request option: the plugin's model loader
+/// sets it (see [AiEngine.appGenkit]), so Gemini never sees it.
+ModelRef<FlutterEdgeAiModelOptions> onDeviceModel() => flutterEdgeAi.model();
 
 /// Owns the app's Genkit instance (the on-device plugin only) and one
 /// genkit_hybrid router over the two targets, with one policy per
@@ -115,22 +107,22 @@ class AiEngine {
   AiEngine();
 
   /// Test seam: skips [FlutterEdgeAi.initialize]/`installModel` (real I/O that
-  /// can't run in a unit test). [ai] must already serve [localModel], the
-  /// plugin model name, and [cloudPlugin] must resolve [cloudModel]; either
+  /// can't run in a unit test). With [local], [ai] must already serve
+  /// [onDeviceModel], and [cloudPlugin] must resolve [cloudModel]; either
   /// side may be absent. Then it defines the router the way [initialize]
   /// does, so a test driving [router] exercises the real wiring.
   @visibleForTesting
   AiEngine.forTest({
     required Genkit ai,
-    String? localModel,
+    bool local = false,
     ModelRef? cloudModel,
     GenkitPlugin? cloudPlugin,
   }) {
     _ai = ai;
-    localReady = localModel != null;
+    localReady = local;
     cloudReady = cloudModel != null;
     _defineRouter(
-      local: localModel == null ? null : onDeviceModel(localModel),
+      local: local ? onDeviceModel() : null,
       cloud: cloudModel,
       cloudPlugins: [?cloudPlugin],
     );
@@ -154,8 +146,6 @@ class AiEngine {
     return router;
   }
 
-  String get embedderName => kEmbedder;
-
   Future<void> initialize({
     void Function(int progress)? onProgress,
     // Test seam: install the LLM from a pre-staged local file instead of
@@ -173,7 +163,7 @@ class AiEngine {
 
     // Building Genkit first keeps `ai` available whatever the installs below
     // do: its plugin list is declarative (no I/O).
-    _ai = appGenkit(embedders: embeddingsSupported);
+    _ai = appGenkit();
 
     // CLOUD: needs no install; the key is all it takes.
     cloudReady = _geminiApiKey.isNotEmpty;
@@ -249,7 +239,7 @@ class AiEngine {
 
     try {
       _defineRouter(
-        local: localReady ? onDeviceModel(kLocalModel) : null,
+        local: localReady ? onDeviceModel() : null,
         cloud: cloudReady ? googleAI.gemini(kCloudModel) : null,
         cloudPlugins: [if (cloudReady) googleAI(apiKey: _geminiApiKey)],
       );
@@ -266,19 +256,14 @@ class AiEngine {
   /// the router refuses one, because a call that forgot the router would go
   /// there. Gemini goes to the router alone (see [initialize]).
   @visibleForTesting
-  static Genkit appGenkit({required bool embedders}) => Genkit(
+  ///
+  /// The plugin's model loader holds the load-time settings: here the
+  /// context window the RAG prompt needs.
+  static Genkit appGenkit() => Genkit(
     plugins: [
-      GenkitFlutterEdgeAiPlugin(
-        models: [
-          FlutterEdgeAiModelConfig(
-            name: kLocalModel,
-            modelType: _modelType,
-            fileType: ModelFileType.litertlm,
-          ),
-        ],
-        embedders: embedders
-            ? [FlutterEdgeAiEmbedderConfig(name: kEmbedder)]
-            : const [],
+      flutterEdgeAi(
+        model: () =>
+            FlutterEdgeAi.getActiveModel(maxTokens: kOnDeviceContextTokens),
       ),
     ],
   );

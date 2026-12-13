@@ -58,13 +58,35 @@ void _checkParts(Message message, bool Function(Part) allowed, String rule) {
   }
 }
 
+/// Whether the narration-drop notice was printed in this process.
+bool _narrationDropNoticed = false;
+
+/// Says once per process, in release builds too (`print`), that the text of
+/// a model message with tool requests was left out.
+void _noticeNarrationDropped() {
+  if (_narrationDropNoticed) return;
+  _narrationDropNoticed = true;
+  // ignore: avoid_print
+  print(
+    '[genkit_flutter_edge_ai] NOTE: a model message with tool requests also '
+    'had text; the text was dropped from the history sent to the on-device '
+    'model, which keeps a tool-call turn as the calls alone. Said once.',
+  );
+}
+
+/// Lets a test see the once-per-process notice again.
+@visibleForTesting
+void resetNarrationDropNotice() => _narrationDropNoticed = false;
+
 /// Converts Genkit [ModelRequest] messages to flutter_edge_ai [gemma.Message] list.
 ///
 /// Key mapping rules:
 /// - `Role.system` → Skipped (handled via [extractSystemInstruction] + `openChat(systemInstruction:)`)
 /// - `Role.user` → `Message(text: ..., isUser: true, images: ..., audioBytes: ...)`
-/// - `Role.model` → `Message(text: ..., isUser: false)`, or a tool call;
-///   its reasoning is left out, as models do not read their own back
+/// - `Role.model` → `Message(text: ..., isUser: false)`, or one
+///   `Message.toolCall` when it has tool requests: its text is then dropped
+///   (said once per process), since the model's tool-call turn is the calls
+///   alone; its reasoning is left out, as models do not read their own back
 /// - `Role.tool` → one `Message.toolResponse(toolName: ..., response: ...)`
 ///   per tool response: Genkit puts every response of a turn in one message.
 ///
@@ -83,7 +105,7 @@ Future<List<gemma.Message>> convertMessages(
   CancellationToken? cancel,
   @visibleForTesting Duration downloadTimeout = kMediaDownloadTimeout,
 }) async {
-  final downloads = _MediaDownloads(
+  final downloads = MediaDownloads(
     client: httpClient,
     timeout: downloadTimeout,
     cancel: cancel,
@@ -118,6 +140,12 @@ Future<List<gemma.Message>> convertMessages(
         final text = _extractText(message.content);
         final toolCall = _toolCallMessage(message.content);
         if (toolCall != null) {
+          // One tool-call turn, its text dropped (as 0.12, core and LiteRT-LM
+          // record their own calls): flutter_edge_ai renders every model
+          // message as a closed turn, so the text as a message of its own
+          // would give the template two model turns in a row, and a tool-call
+          // message's text is the calls' own rendering.
+          if (text.trim().isNotEmpty) _noticeNarrationDropped();
           result.add(toolCall);
         } else {
           result.add(gemma.Message(text: text, isUser: false));
@@ -159,11 +187,12 @@ Future<List<gemma.Message>> convertMessages(
 }
 
 /// The http(s) downloads of one request: one client, one deadline for all of
-/// them, and the request's cancel.
-class _MediaDownloads {
-  _MediaDownloads({
+/// them, and the request's cancel. [close] it when the request's media are
+/// loaded.
+class MediaDownloads {
+  MediaDownloads({
     required http.Client? client,
-    required this.timeout,
+    this.timeout = kMediaDownloadTimeout,
     required this.cancel,
   }) : _given = client;
 
@@ -205,7 +234,7 @@ typedef _UserMedia = ({List<Uint8List> images, Uint8List? audio});
 /// audio. Text is read separately; any other kind of part is rejected.
 Future<_UserMedia> _extractMedia(
   List<Part> parts,
-  _MediaDownloads downloads,
+  MediaDownloads downloads,
 ) async {
   final images = <Uint8List>[];
   Uint8List? audio;
@@ -391,7 +420,7 @@ String? _sniffType(Uint8List bytes) {
 /// sent.
 Future<(Uint8List, String?)> _loadMediaBytes(
   String url,
-  _MediaDownloads downloads,
+  MediaDownloads downloads,
 ) async {
   // data: URI (base64)
   if (url.startsWith('data:')) {
@@ -455,7 +484,7 @@ Future<(Uint8List, String?)> _loadMediaBytes(
 /// other requests are queued for, and a server that sends a byte now and then
 /// must not hold them. Errors name the host only: a signed URL's query is a
 /// credential.
-Future<(Uint8List, String?)> _download(String url, _MediaDownloads downloads) {
+Future<(Uint8List, String?)> _download(String url, MediaDownloads downloads) {
   final uri = Uri.tryParse(url);
   if (uri == null || uri.host.isEmpty) {
     throw GenkitException(
@@ -673,3 +702,39 @@ Map<String, dynamic> _toolResponseBody(ToolResponse response) {
 /// A Genkit `ref` as a call id: an empty ref is no id, as genai and the
 /// engines' parsers read one.
 String? _callId(String? ref) => ref == null || ref.isEmpty ? null : ref;
+
+/// A media part loaded: its bytes, what it is (`image`, `audio`, another
+/// top-level type, or null when nothing says) and its media type with its
+/// parameters as declared (the part's `contentType`, its data URI, the served
+/// Content-Type), or null.
+typedef LoadedMedia = ({Uint8List bytes, String? kind, String? declaredType});
+
+/// Loads [media] the way a model request's media are loaded: a `data:` URI,
+/// a `file://` URI or an absolute path (natively), or an `http(s)` URL within
+/// [downloads]' limits.
+Future<LoadedMedia> loadMedia(Media media, MediaDownloads downloads) async {
+  final (bytes, servedType) = await _loadMediaBytes(media.url, downloads);
+  return (
+    bytes: bytes,
+    kind: _mediaKind(media, bytes, servedType),
+    declaredType: _declaredType(media) ?? servedType?.trim().toLowerCase(),
+  );
+}
+
+/// The media type [media] declares, parameters included, lowercase: its
+/// `contentType`, else its data URI's.
+String? _declaredType(Media media) {
+  final contentType = media.contentType?.trim();
+  if (contentType != null && contentType.isNotEmpty) {
+    return contentType.toLowerCase();
+  }
+  final url = media.url;
+  if (!url.startsWith('data:')) return null;
+  final comma = url.indexOf(',');
+  if (comma <= 5) return null;
+  final header = url.substring(5, comma);
+  final type = header.endsWith(';base64')
+      ? header.substring(0, header.length - ';base64'.length)
+      : header;
+  return type.isEmpty ? null : type.toLowerCase();
+}

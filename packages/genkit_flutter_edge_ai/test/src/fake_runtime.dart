@@ -1,18 +1,30 @@
+// ignore_for_file: experimental_member_use
+
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/engine.dart'
-    show ChatTurnHooks, EngineTurn, ResolvedChatRequest, SessionRequest;
+    show
+        ChatRequest,
+        ChatTurnHooks,
+        EngineTurn,
+        ResolvedChatRequest,
+        SessionRequest;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart' as gemma;
-import 'package:genkit_flutter_edge_ai/src/flutter_edge_ai_runtime.dart';
+import 'package:genkit_flutter_edge_ai/genkit_flutter_edge_ai.dart';
 
-/// Test double for [FlutterEdgeAiRuntime].
-///
-/// Allows tests to configure model and embedder responses
-/// without depending on the real flutter_edge_ai static API.
-class FakeRuntime implements FlutterEdgeAiRuntime {
-  FakeRuntime({FakeInferenceModel? model, FakeEmbeddingModel? embedder})
-    : modelToReturn = model ?? FakeInferenceModel(),
-      embedderToReturn = embedder ?? FakeEmbeddingModel();
+/// The loaders a test hands the plugin: `flutterEdgeAi(model:
+/// runtime.getActiveModel, embedder: runtime.getActiveEmbedder, ...)`, with
+/// counters and a load error to script.
+class FakeRuntime {
+  FakeRuntime({
+    FakeInferenceModel? model,
+    FakeEmbeddingModel? embedder,
+    this.imageGenerator,
+    this.recognizer,
+    this.synthesizer,
+  }) : modelToReturn = model ?? FakeInferenceModel(),
+       embedderToReturn = embedder ?? FakeEmbeddingModel();
 
   /// What [getActiveModel] returns; a test swaps it to stand for a newly
   /// built model.
@@ -24,52 +36,70 @@ class FakeRuntime implements FlutterEdgeAiRuntime {
   /// Handed out, in order, before [embedderToReturn] — so a test can serve a
   /// model that is already closed and then a fresh one.
   final embedderQueue = <FakeEmbeddingModel>[];
+
+  /// What [getActiveImageGenerator], [getActiveStt] and [getActiveTts]
+  /// return.
+  FakeImageGenerator? imageGenerator;
+  FakeSpeechRecognizer? recognizer;
+  FakeSpeechSynthesizer? synthesizer;
+
   int getActiveModelCallCount = 0;
   int getActiveEmbedderCallCount = 0;
+  int loadCallCount = 0;
 
-  bool? lastEnableSpeculativeDecoding;
-  gemma.PreferredBackend? lastPreferredBackend;
-
-  /// When set, [getActiveModel] and [getActiveEmbedder] throw it.
+  /// When set, every loader throws it.
   Object? loadError;
-  gemma.PreferredBackend? lastPreferredVisionBackend;
-  gemma.PreferredBackend? lastPreferredAudioBackend;
 
-  @override
-  Future<gemma.InferenceModel> getActiveModel({
-    int maxTokens = 1024,
-    bool supportImage = false,
-    bool supportAudio = false,
-    bool? enableSpeculativeDecoding,
-    gemma.PreferredBackend? preferredBackend,
-    gemma.PreferredBackend? preferredVisionBackend,
-    gemma.PreferredBackend? preferredAudioBackend,
-  }) async {
+  Future<gemma.InferenceModel> getActiveModel() async {
     getActiveModelCallCount++;
     if (loadError case final error?) throw error;
-    modelToReturn._maxTokens = maxTokens;
-    lastEnableSpeculativeDecoding = enableSpeculativeDecoding;
-    lastPreferredBackend = preferredBackend;
-    lastPreferredVisionBackend = preferredVisionBackend;
-    lastPreferredAudioBackend = preferredAudioBackend;
     return modelToReturn;
   }
 
-  @override
-  Future<gemma.EmbeddingModel> getActiveEmbedder({
-    gemma.PreferredBackend? preferredBackend,
-  }) async {
+  Future<gemma.EmbeddingModel> getActiveEmbedder() async {
     getActiveEmbedderCallCount++;
     if (loadError case final error?) throw error;
-    lastPreferredBackend = preferredBackend;
     return embedderQueue.isEmpty ? embedderToReturn : embedderQueue.removeAt(0);
   }
+
+  Future<gemma.ImageGenerator> getActiveImageGenerator() async {
+    loadCallCount++;
+    if (loadError case final error?) throw error;
+    return imageGenerator ??= FakeImageGenerator();
+  }
+
+  Future<gemma.SpeechRecognizer> getActiveStt() async {
+    loadCallCount++;
+    if (loadError case final error?) throw error;
+    return recognizer ??= FakeSpeechRecognizer();
+  }
+
+  Future<gemma.SpeechSynthesizer> getActiveTts() async {
+    loadCallCount++;
+    if (loadError case final error?) throw error;
+    return synthesizer ??= FakeSpeechSynthesizer();
+  }
+
+  /// The plugin over these loaders.
+  GenkitFlutterEdgeAiPlugin plugin({
+    Map<String, ModelLoader<gemma.Decider>> deciders = const {},
+  }) => flutterEdgeAi(
+    model: getActiveModel,
+    embedder: getActiveEmbedder,
+    imageGenerator: getActiveImageGenerator,
+    speechToText: getActiveStt,
+    textToSpeech: getActiveTts,
+    deciders: deciders,
+  );
 }
 
 /// Fake inference model that backs each prompt-only [openChat] with a
 /// [FakeInferenceChat].
 final class FakeInferenceModel extends gemma.InferenceModel {
-  int _maxTokens = 1024;
+  FakeInferenceModel({this.maxTokensValue = 1024});
+
+  /// The context window the model reports.
+  int maxTokensValue;
   FakeInferenceChat? chatToReturn;
   int promptOpenChatCallCount = 0;
 
@@ -82,7 +112,7 @@ final class FakeInferenceModel extends gemma.InferenceModel {
   final List<FakeInferenceChat> _pendingPlainChats = [];
 
   @override
-  int get maxTokens => _maxTokens;
+  int get maxTokens => maxTokensValue;
 
   @override
   gemma.ModelFileType get fileType => gemma.ModelFileType.task;
@@ -107,8 +137,47 @@ final class FakeInferenceModel extends gemma.InferenceModel {
   ({double? temperature, int? topK, double? topP, int? randomSeed})?
   lastSampling;
 
+  /// Whether the model was loaded with its image / audio encoder: a chat
+  /// takes images or audio only when it asked for them and these are true,
+  /// as an engine's `resolveChatRequest` decides.
+  bool loadedWithImage = true;
+  bool loadedWithAudio = true;
+
+  /// The model type the last `openChat` asked for (null = the model's own).
+  gemma.ModelType? lastModelType;
+
+  @override
+  ResolvedChatRequest resolveChatRequest(ChatRequest request) {
+    lastModelType = request.modelType;
+    final resolved = super.resolveChatRequest(request);
+    return ResolvedChatRequest(
+      modelType: resolved.modelType,
+      supportImage: resolved.supportImage && loadedWithImage,
+      supportAudio: resolved.supportAudio && loadedWithAudio,
+      supportsFunctionCalls: resolved.supportsFunctionCalls,
+      tools: resolved.tools,
+      maxFunctionBufferLength: resolved.maxFunctionBufferLength,
+      temperature: resolved.temperature,
+      randomSeed: resolved.randomSeed,
+      topK: resolved.topK,
+      topP: resolved.topP,
+      tokenBuffer: resolved.tokenBuffer,
+      loraPath: resolved.loraPath,
+      enableThinking: resolved.enableThinking,
+      toolChoice: resolved.toolChoice,
+      systemInstruction: resolved.systemInstruction,
+      maxOutputTokens: resolved.maxOutputTokens,
+      responseFormat: resolved.responseFormat,
+    );
+  }
+
+  /// When set, every `openChat` fails with it, as on a model closed under
+  /// the request.
+  Object? openError;
+
   @override
   ChatTurnHooks createChatTurnHooks(ResolvedChatRequest request) {
+    if (openError case final error?) throw error;
     if (request.responseFormat != null) {
       return super.createChatTurnHooks(request);
     }
@@ -300,6 +369,11 @@ class FakeInferenceChat extends gemma.InferenceChat {
         // With a gate, the stream pauses after its first chunk until the
         // gate opens, so a test can cancel mid-stream.
         if (index == 0) await generationGate?.future;
+      }
+      // A failure after the chunks, as a model closed mid-turn ends.
+      if (generationError case final error?) {
+        generationError = null;
+        throw error;
       }
       return;
     }
@@ -519,6 +593,7 @@ final class FakeEmbeddingModel extends gemma.EmbeddingModel {
   /// Called as [embedAll] starts, before anything else.
   void Function()? onEmbedAll;
   List<String> lastTexts = [];
+  List<gemma.EmbeddingInput> lastInputs = [];
   gemma.TaskType? lastTaskType;
   bool closed = false;
 
@@ -549,6 +624,7 @@ final class FakeEmbeddingModel extends gemma.EmbeddingModel {
     embedAllCallCount++;
     onEmbedAll?.call();
     lastCancelToken = cancelToken;
+    lastInputs = inputs;
     lastTexts = [for (final input in inputs) input.text ?? ''];
     lastTaskType = taskType;
     _refuseIfUnusable();
@@ -592,4 +668,225 @@ final class _MetricsSession extends gemma.InferenceModelSession {
   @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw UnimplementedError('_MetricsSession: ${invocation.memberName}');
+}
+
+/// A fake image generator: each request's images are [width] x [height]
+/// RGB pixels of one grey, made after [progressSteps] progress reports.
+final class FakeImageGenerator extends gemma.ImageGenerator {
+  FakeImageGenerator({this.width = 2, this.height = 2, this.progressSteps = 2});
+
+  final int width;
+  final int height;
+  final int progressSteps;
+
+  /// The requests [runGeneration] got, defaults applied.
+  final List<gemma.TextToImageRequest> requests = [];
+
+  /// When set, a generation fails with it.
+  Object? failWith;
+
+  /// When set, a generation waits for it (so a test can cancel).
+  Completer<void>? gate;
+  int cancels = 0;
+  int warmUps = 0;
+
+  /// Called right after a generation's result completes.
+  void Function()? onResult;
+
+  @override
+  gemma.ImageGenModelSpec get spec => gemma.ImageGenModelSpec(
+    name: 'fake-image',
+    files: [gemma.ImageGenModelFile(source: gemma.FileSource('/m/fake.gguf'))],
+  );
+
+  @override
+  gemma.PreferredBackend get activeBackend => gemma.PreferredBackend.cpu;
+
+  @override
+  Future<void> warmUpEngine() async => warmUps++;
+
+  @override
+  gemma.ImageGenerationTask runGeneration(gemma.ImageRequest request) {
+    final textRequest = request as gemma.TextToImageRequest;
+    requests.add(textRequest);
+    final progress = StreamController<gemma.ImageGenerationProgress>();
+    final result = Completer<List<gemma.GeneratedImage>>();
+    var cancelled = false;
+    Future<void> run() async {
+      for (var step = 1; step <= progressSteps; step++) {
+        progress.add(
+          gemma.ImageGenerationProgress(
+            gemma.ImageGenerationPhase.sampling,
+            step: step,
+            steps: progressSteps,
+          ),
+        );
+        await Future<void>.delayed(Duration.zero);
+      }
+      await gate?.future;
+      await progress.close();
+      if (cancelled) {
+        result.completeError(const gemma.ImageGenCancelledException());
+        return;
+      }
+      if (failWith case final error?) {
+        result.completeError(error);
+        return;
+      }
+      final count = textRequest.count ?? 1;
+      final seed = textRequest.seed ?? 42;
+      result.complete([
+        for (var i = 0; i < count; i++)
+          gemma.GeneratedImage(
+            width: width,
+            height: height,
+            format: gemma.ImagePixelFormat.rgb8,
+            pixels: Uint8List(width * height * 3)
+              ..fillRange(0, width * height * 3, 128),
+            seed: seed + i,
+            elapsed: const Duration(milliseconds: 5),
+            backend: gemma.PreferredBackend.cpu,
+          ),
+      ]);
+      onResult?.call();
+    }
+
+    unawaited(run());
+    return gemma.ImageGenerationTask(
+      progress: progress.stream,
+      result: result.future,
+      cancel: () async {
+        cancels++;
+        cancelled = true;
+        final gate = this.gate;
+        if (gate != null && !gate.isCompleted) gate.complete();
+      },
+    );
+  }
+
+  @override
+  Future<void> closeModel() async {}
+}
+
+/// A fake recognizer that answers [transcript] and records what it got.
+final class FakeSpeechRecognizer extends gemma.SpeechRecognizer {
+  FakeSpeechRecognizer({this.transcript = 'hello world'});
+
+  String transcript;
+  Uint8List? lastPcm;
+  String? lastLanguage;
+
+  @override
+  String? language;
+
+  @override
+  Future<String> transcribe(Uint8List pcm16kMono, {String? language}) async {
+    lastPcm = pcm16kMono;
+    lastLanguage = language;
+    return transcript;
+  }
+
+  @override
+  Future<void> closeModel() async {}
+}
+
+/// A fake synthesizer: [samples] samples of silence per request at
+/// [sampleRate]; it streams in [chunks] chunks when [streams].
+final class FakeSpeechSynthesizer extends gemma.SpeechSynthesizer {
+  FakeSpeechSynthesizer({
+    this.sampleRate = 24000,
+    this.samples = 8,
+    this.streams = false,
+    this.chunks = 2,
+  });
+
+  @override
+  final int sampleRate;
+  final int samples;
+  final bool streams;
+  final int chunks;
+  String? lastText;
+
+  @override
+  bool get supportsStreaming => streams;
+
+  /// When set, a stream pauses after its first chunk until it completes.
+  Completer<void>? afterFirstChunk;
+
+  /// When set, a stream's cancel completes only when it does, as a native
+  /// stream that takes time to stop.
+  Completer<void>? cancelLanding;
+
+  /// When set, a stream fails with it after its first chunk.
+  Object? streamError;
+
+  /// Streams running now; more than one means two overlapped.
+  int activeStreams = 0;
+  int maxActiveStreams = 0;
+
+  /// When set, `synthesize` waits for it.
+  Completer<void>? synthesizeGate;
+  int activeSyntheses = 0;
+  int maxActiveSyntheses = 0;
+
+  @override
+  Future<Uint8List> synthesize(String text) async {
+    lastText = text;
+    activeSyntheses++;
+    if (activeSyntheses > maxActiveSyntheses) {
+      maxActiveSyntheses = activeSyntheses;
+    }
+    try {
+      await synthesizeGate?.future;
+      return Uint8List(samples * 2);
+    } finally {
+      activeSyntheses--;
+    }
+  }
+
+  @override
+  Stream<gemma.SpeechChunk> synthesizeStream(String text) {
+    lastText = text;
+    late final StreamController<gemma.SpeechChunk> controller;
+    var cancelled = false;
+    Future<void> run() async {
+      for (var i = 0; i < chunks && !cancelled; i++) {
+        controller.add(
+          gemma.SpeechChunk(
+            pcm: Uint8List(samples * 2),
+            sampleRate: sampleRate,
+            index: i,
+          ),
+        );
+        await Future<void>.delayed(Duration.zero);
+        if (i == 0) {
+          await afterFirstChunk?.future;
+          if (streamError case final error?) {
+            controller.addError(error);
+            break;
+          }
+        }
+      }
+      if (!cancelled) await controller.close();
+    }
+
+    controller = StreamController<gemma.SpeechChunk>(
+      onListen: () {
+        activeStreams++;
+        if (activeStreams > maxActiveStreams) {
+          maxActiveStreams = activeStreams;
+        }
+        unawaited(run());
+      },
+      onCancel: () async {
+        cancelled = true;
+        await cancelLanding?.future;
+        activeStreams--;
+      },
+    );
+    return controller.stream;
+  }
+
+  @override
+  Future<void> closeModel() async {}
 }

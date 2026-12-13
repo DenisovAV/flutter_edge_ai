@@ -10,8 +10,11 @@ import 'package:genkit_hybrid/genkit_hybrid.dart';
 
 /// A genkit_hybrid [RouteClassifier] over a flutter_edge_ai [Decider]: an
 /// EmbeddingGemma 2 decider (`EmbeddingModel.createDecider` /
-/// `loadDecider`) or a language-model one (`InferenceModel.createDecider`).
-/// Its options are the labels; map them to targets in the policy's `labels`.
+/// `loadDecider`), a language-model one (`InferenceModel.createDecider`) or
+/// a decision model's (`DecisionModel.createDecider`). Its options are the
+/// labels; map them to targets in the policy's `labels`. A decision model
+/// that fails closes itself and its deciders: hand out a decider of the one
+/// `FlutterEdgeAi.getActiveDecisionModel` builds next.
 ///
 /// [decider] is asked on every request, because a decider loads for seconds
 /// and is replaced on refit. While it loads, return the pending Future: the

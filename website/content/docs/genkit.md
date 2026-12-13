@@ -24,7 +24,7 @@ notes below).
 ```
 dependencies:
   genkit: ^1.0.0                  # the framework itself — every snippet below uses it
-  genkit_flutter_edge_ai: ^0.12.2+2
+  genkit_flutter_edge_ai: ^0.13.0
   flutter_edge_ai: ^2.9.0
   # Add the inference engine(s) you need:
   flutter_edge_ai_litertlm: ^1.24.0   # .litertlm models (mobile + desktop + web) + LiteRtEmbeddingBackend
@@ -64,38 +64,31 @@ await FlutterEdgeAi.installModel(
   'https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm',
 ).install();
 
-// FlutterEdgeAiModelConfig.fileType does not affect routing; installModel's
-// fileType does.
-
-// 3. Create a Genkit instance with the plugin.
-final ai = Genkit(plugins: [
-  GenkitFlutterEdgeAiPlugin(
-    models: [
-      FlutterEdgeAiModelConfig(
-        name: 'gemma-4-e2b',
-        modelType: ModelType.gemma4,
-      ),
-    ],
-    embedders: [
-      FlutterEdgeAiEmbedderConfig(name: 'embedding-gemma-300m'),
-    ],
-  ),
-]);
+// 3. Create a Genkit instance with the plugin: one action per role, each
+//    running the model its loader returns (by default the role's active
+//    model). Load-time settings go in the loader.
+final edge = flutterEdgeAi(
+  model: () => FlutterEdgeAi.getActiveModel(maxTokens: 4096),
+);
+final ai = Genkit(plugins: [edge]);
 ```
 
 New apps should prefer `.litertlm`: Google's MediaPipe LLM Inference API is
 maintenance-only, its `.task` models do not load on the iOS GPU, and it has no
 desktop.
 
-Model and embedder ids are `flutter-edge-ai/<name>` (they were
-`flutter-gemma/<name>`), and 0.7.0 drops the old `genkit_flutter_gemma` Dart
-names — `dart fix --apply` renames them.
+The actions are `flutter-edge-ai/model`, `flutter-edge-ai/embedder`,
+`flutter-edge-ai/image-generator`, `flutter-edge-ai/speech-to-text`,
+`flutter-edge-ai/text-to-speech` and `flutter-edge-ai/decider/<name>`, built by
+`flutterEdgeAi.model()`, `.embedder()`, `.imageGenerator()`, `.speechToText()`,
+`.textToSpeech()` and `.decider(name)`. 0.13.0 replaced 0.12's configured
+names and request-time load options; see [Migration](/docs/migration).
 
 ### Generate text
 
 ```dart
 final response = await ai.generate(
-  model: flutterEdgeAi.model('gemma-4-e2b'),
+  model: flutterEdgeAi.model(),
   prompt: 'Hello!',
 );
 final reason = response.finishReason;
@@ -119,7 +112,7 @@ empty line.
 
 ```dart
 final stream = ai.generateStream(
-  model: flutterEdgeAi.model('gemma-4-e2b'),
+  model: flutterEdgeAi.model(),
   prompt: 'Write a short story.',
 );
 
@@ -135,7 +128,7 @@ final result = await stream.onResult; // check finishReason as above
 
 ```dart
 final embeddings = await ai.embed(
-  embedder: flutterEdgeAi.embedder('embedding-gemma-300m'),
+  embedder: flutterEdgeAi.embedder(),
   documents: [
     DocumentData(content: [TextPart(text: 'Flutter is a UI toolkit.')]),
   ],
@@ -147,42 +140,101 @@ documents differently, so embed what you index as documents:
 
 ```dart
 final documentVectors = await ai.embed(
-  embedder: flutterEdgeAi.embedder('embedding-gemma-300m'),
+  embedder: flutterEdgeAi.embedder(),
   documents: chunks,
-  options: FlutterEdgeAiEmbedConfig(taskType: 'retrievalDocument'),
+  options: FlutterEdgeAiEmbedderOptions(taskType: 'retrievalDocument'),
 );
 ```
 
-Index with `retrievalDocument` and search with the default
-`retrievalQuery`. The embedder runs the model `installEmbedder()` made active,
-EmbeddingGemma 2 included; see [Embeddings & RAG](/docs/embeddings-and-rag). It
-takes text only: a document with no text part is an
-`INVALID_ARGUMENT`. Since 0.9.0 it resolves the active embedder again for
-every request, so it follows a model core replaced in between; since 0.9.1 a
-request that finds it closed resolves it again and is retried once.
+Index with `retrievalDocument` and search with the default `retrievalQuery`;
+`taskType` takes all nine of flutter_edge_ai's `TaskType` names. The embedder
+runs the model the embedder loader returns (by default the one
+`installEmbedder()` made active), EmbeddingGemma 2 included; see
+[Embeddings & RAG](/docs/embeddings-and-rag). Each document becomes one
+`EmbeddingInput` and one vector: its text, its images and one audio clip, a
+combined input when it has more than one part. Load the embedder with the
+modalities you send (`embedder: () => FlutterEdgeAi.getActiveEmbedder(
+supportImage: true)`): a modality it was loaded without is
+`FAILED_PRECONDITION`. A document with no text, image or audio, a second audio
+clip, or another media type is `INVALID_ARGUMENT`. The loader is asked on every
+request, so the embedder follows a model core replaced in between, and a
+request that finds it closed asks once more.
 
-### Configuration options
-
-Pass `FlutterEdgeAiModelOptions` to tune inference:
+### Image generation (experimental)
 
 ```dart
-final response = await ai.generate(
-  model: flutterEdgeAi.model('gemma-4-e2b'),
-  prompt: 'Hello!',
-  config: FlutterEdgeAiModelOptions(
+final result = await ai.generate(
+  model: flutterEdgeAi.imageGenerator(),
+  prompt: 'a red fox, watercolor',
+  config: FlutterEdgeAiImageOptions(width: 512, height: 512, steps: 4),
+);
+final png = result.media!.url; // data:image/png;base64,...
+```
+
+The reply holds one `image/png` media part per image (`count`);
+`usage.outputImages` counts them and `usage.custom` carries the seeds. With
+`generateStream`, progress arrives as chunks with no content and
+`custom: {progress: {phase, step, steps}}`. A Genkit cancel cancels the
+generation; a model that does not fit in memory is `RESOURCE_EXHAUSTED`.
+
+### Speech
+
+`flutterEdgeAi.speechToText()` takes one audio part, a WAV of 16-bit PCM, mono,
+16 kHz, or `audio/L16;rate=16000`, and replies with the transcript; anything
+else is `INVALID_ARGUMENT` (the plugin does not resample).
+`flutterEdgeAi.textToSpeech()` takes text and replies with one `audio/wav` part
+at the model's sample rate; streamed, a synthesizer that streams sends
+`audio/L16` chunks. Its language is the loader's
+(`getActiveTts(language:)`).
+
+### Deciders (experimental)
+
+`flutterEdgeAi(deciders: {'route': () => ...})` registers a decider of any
+kind (an embedding decider, `InferenceModel.createDecider`,
+`DecisionModel.createDecider`) as `flutterEdgeAi.decider('route')`. Its loader
+runs on the first request and the decider is kept; the last user message is
+chosen on, and the reply is the answer as Jev JSON, which
+`outputFormat: 'json'` parses. An abstain is an answer with `choice: null`.
+
+### Loaders and options
+
+Load-time settings belong to the model, not to a request: each role has a
+**loader** that returns its model before every request, by default core's
+active model (`FlutterEdgeAi.getActiveModel()`, `getActiveEmbedder()`,
+`getActiveImageGenerator()`, `getActiveStt()`, `getActiveTts()`). Core reuses
+the loaded model while nothing changed. Pass your own loader for other
+settings, or to hand over a model you opened and own; the plugin never closes
+what a loader returns. A loader must pass the same arguments as the app's other
+`getActive*` calls: core keeps one model per role and rebuilds it on other
+arguments, so a default loader beside your own `getActiveModel(maxTokens:
+4096)` would rebuild your model on every request (the embedder is reused when
+it covers the request):
+
+```dart
+final edge = flutterEdgeAi(
+  model: () => FlutterEdgeAi.getActiveModel(
     maxTokens: 2048,                // context window (input + output), not reply length
-    maxOutputTokens: 256,           // cap on the reply (not MediaPipe, nor built-in AI on Windows and web)
-    temperature: 0.5,
-    topK: 40,
     supportImage: true,
     supportAudio: true,             // audio input
-    enableThinking: true,           // reasoning arrives as a ReasoningPart
-    toolChoice: 'auto',             // tool calling mode: 'auto' / 'required' / 'none'
-    // Optional per-component backend ('cpu'/'gpu'/'npu'):
-    preferredBackend: 'gpu',        // text decoder
+    preferredBackend: PreferredBackend.gpu, // text decoder
     // preferredVisionBackend / preferredAudioBackend: unset, each encoder
     // follows the bundle (its backend_constraint, else the NPU it is compiled
     // for, else CPU); set one only where the section allows it.
+  ),
+);
+```
+
+Per-request values are `FlutterEdgeAiModelOptions`:
+
+```dart
+final response = await ai.generate(
+  model: flutterEdgeAi.model(),
+  prompt: 'Hello!',
+  config: FlutterEdgeAiModelOptions(
+    maxOutputTokens: 256,           // cap on the reply (not MediaPipe, nor built-in AI on Windows and web)
+    temperature: 0.5,
+    topK: 40,
+    enableThinking: true,           // reasoning arrives as a ReasoningPart
   ),
 );
 ```
@@ -199,35 +251,35 @@ one a `.litertlm` file ships, else the defaults its family publishes. Native
 (`@litert-lm/core` 0.20.0, measured on WebGPU with Gemma 4 E2B's GPU export),
 and the NPU decodes greedily.
 
-Prefer Genkit's standard top-level parameter — `ai.generate(toolChoice: .none)`
-— which takes **precedence** over the `toolChoice` config field above (kept as a
-legacy fallback). Write `.none`, not `ToolChoice.none`: genkit 1.0 and
-`flutter_edge_ai` both export a `ToolChoice`, so with both imported unprefixed
-the full name is an `ambiguous_import` error. Either way: `'auto'` lets the model decide, `'required'` forces
-a tool call, `'none'` forbids one. An unrecognized value is an
-`INVALID_ARGUMENT` error rather than a quiet fallback to `'auto'`.
+The tool choice is Genkit's own: `ai.generate(toolChoice: .none)`. Write
+`.none`, not `ToolChoice.none`: genkit 1.0 and `flutter_edge_ai` both export a
+`ToolChoice`, so with both imported unprefixed the full name is an
+`ambiguous_import` error. `'auto'` lets the model decide, `'required'` forces a
+tool call, `'none'` forbids one; an unrecognized value is an
+`INVALID_ARGUMENT` error rather than a quiet fallback to `'auto'`. The system
+instruction is Genkit's `system:` or a system message.
 
 <Info>
 
 The plugin does **not** manage model installation. Call
-`FlutterEdgeAi.installModel()` (and `FlutterEdgeAi.installEmbedder()` for
-embeddings) before using the plugin; without one a request fails with
-`UNAVAILABLE`, which a `genkit_hybrid` router treats as a reason to fall back.
-See [Getting Started](/docs/getting-started).
+`FlutterEdgeAi.installModel()` (and the other installers for the other roles)
+after `FlutterEdgeAi.initialize()`; without an active model a request of that
+role fails with `UNAVAILABLE`, which a `genkit_hybrid` router treats as a
+reason to fall back. See [Getting Started](/docs/getting-started).
 
-Every configured model name runs the model that is active in flutter_edge_ai;
-the name is a label. The names share one queue, and each request asks
-flutter_edge_ai for the active model, so a newly installed model is picked up
-by the next request. Set
-`supportsTools: false` or `supportsMedia: false` on a
-`FlutterEdgeAiModelConfig` whose model takes no tools or media: its `supports`
-metadata says so, and a request that needs them fails with `UNIMPLEMENTED`
-instead of reaching a model that would ignore them. Options are checked before
-anything loads, so a bad value, a `maxOutputTokens` larger than `maxTokens`
-among them, is an `INVALID_ARGUMENT`. An engine that cannot do what was asked
-on this platform is `UNIMPLEMENTED`, which a `genkit_hybrid` router falls back
-on. An installed model the app cannot run (no engine registered for it) is
-`FAILED_PRECONDITION`, which no router hides.
+Options are checked before anything loads: a bad value, or a key the options
+do not list, is an `INVALID_ARGUMENT`, and a 0.12 option (`maxTokens`,
+`supportImage`, a backend, `toolChoice`, `systemInstruction`) names where it
+moved. A `maxOutputTokens` larger than the loaded context window is an
+`INVALID_ARGUMENT` once the model is loaded. An image or audio part on a model
+loaded without that encoder is `FAILED_PRECONDITION`. An engine that cannot do
+what was asked on this platform is `UNIMPLEMENTED`, which a `genkit_hybrid`
+router falls back on. An installed model the app cannot run (no engine
+registered for it) is `FAILED_PRECONDITION`, which no router hides. Errors of
+a turn already running take the same statuses: an engine failure (`INTERNAL`)
+or a model closed under the turn stays on the device. To route
+on capabilities, declare them on the target:
+`HybridTarget.onDevice(ref, supports: {...})`.
 
 </Info>
 
@@ -238,7 +290,7 @@ calling (a tool-capable model, see [Function calling](/docs/function-calling)):
 
 ```dart
 final response = await ai.generate(
-  model: flutterEdgeAi.model('gemma-4-e2b'),
+  model: flutterEdgeAi.model(),
   prompt: 'What is the weather in Paris?',
   tools: [weatherTool],
 );
@@ -293,7 +345,7 @@ distinction matters; `refusalFor(format)` can still reject an individual schema.
 
 ```dart
 final response = await ai.generate(
-  model: flutterEdgeAi.model('gemma-4-e2b'),
+  model: flutterEdgeAi.model(),
   prompt: 'Give me a pancake recipe.',
   outputSchema: Recipe.$schema, // any @Schema()-annotated type
 );
@@ -330,31 +382,30 @@ validate `response.output` yourself. What you get depends on the reply:
   instead of returning a result.
 
 The schema goes into the first system message, or into the last user message
-when there is none. `FlutterEdgeAiModelOptions.systemInstruction` replaces
-system messages; the plugin keeps the schema and appends it to that
-instruction.
+when there is none.
 
 ### Context-window trimming
 
-On-device models run with a fixed, small context window (`maxTokens` — 1024 for
-most `.litertlm` models). A long multi-turn chat overflows it and the native
-runtime fails to allocate the KV cache mid-generation. `trimContext()` is a
+On-device models run with a fixed, small context window (the model loader's
+`maxTokens`, 1024 by default). A long multi-turn chat overflows it and the native
+runtime fails to allocate the KV cache mid-generation. `trimContext(maxInputTokens:)` is a
 middleware that drops the oldest **non-system** turns before each model call,
 always keeping every system message and the most recent message:
 
 ```dart
 final response = await ai.generate(
-  model: flutterEdgeAi.model('gemma-4-e2b'),
+  model: flutterEdgeAi.model(),
   prompt: 'Continue our conversation…',
   messages: longHistory,
   use: [trimContext(maxInputTokens: 800)],
 );
 ```
 
-With no arguments the budget is derived from the request's `maxTokens` (the
-model's context window) minus the response headroom: 256 tokens, or the
-request's `maxOutputTokens` when that is larger. A requested output schema is
-held back as well, since it is written into the prompt after the trimmer runs.
+`maxInputTokens` is required: the loader's window minus the room the reply
+needs, e.g. `getActiveModel(maxTokens: 4096)` with up to 512 reply tokens →
+`trimContext(maxInputTokens: 3584)`. The request's config is not read (it
+carries no window). A requested output schema is held back from the budget as
+well, since it is written into the prompt after the trimmer runs.
 
 ## genkit_hybrid
 
@@ -372,7 +423,7 @@ Genkit models.
 
 ```
 dependencies:
-  genkit_hybrid: ^0.5.1
+  genkit_hybrid: ^0.5.2
   genkit: ^1.0.0
 ```
 
@@ -384,14 +435,15 @@ import 'package:genkit_hybrid/genkit_hybrid.dart';
 
 // The on-device plugin only, and no `model:`: a call that forgets the router
 // must have nowhere to go.
-final ai = Genkit(plugins: [edgeAi]);
+final edge = flutterEdgeAi(); // genkit_flutter_edge_ai
+final ai = Genkit(plugins: [edge]);
 
 final router = defineHybridRouter(
   ai,
   targets: {
     kOnDevice: HybridTarget.onDevice(
-      flutterEdgeAi.model('gemma-4-e2b'),
-      warmUp: flutterEdgeAi.warmUp, // loads the model with this target's config
+      flutterEdgeAi.model(),
+      warmUp: edge.warmUp, // loads the model through the plugin's loader
     ),
     kCloud: HybridTarget.cloud(googleAI.gemini('gemini-2.5-flash')),
   },
@@ -485,7 +537,9 @@ without a `kOnDevice` target; false on a fallback target skips it.
 ### Decide on the device with a Decider
 
 `genkit_flutter_edge_ai`'s `DeciderRouteClassifier.load` turns an EmbeddingGemma 2
-decider into the router's classifier; its options are the labels:
+decider (or a language model's, or a decision model's `DecisionModel.createDecider`
+from `genkit_flutter_edge_ai` 0.13.0) into the router's classifier; its options
+are the labels:
 
 ```dart
 final intents = DeciderRouteClassifier.load(() async {
@@ -506,7 +560,8 @@ requests waiting for it and runs again at the next one, and `reload()` refits,
 closing the old decider once the new one is ready. To keep the decider
 yourself, `deciderRouteClassifier(() => decider)` asks your provider per
 request. A decider error fails the call, never an abstain — an input over the
-embedder's limit included, so keep `RouteRule.inputSize` before the classifier.
+embedder's or the model's limit included, so keep `RouteRule.inputSize` before
+the classifier.
 See [Decisions](/docs/decisions).
 
 ### Errors

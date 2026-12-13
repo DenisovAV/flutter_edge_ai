@@ -1,4 +1,3 @@
-import 'package:flutter_edge_ai/flutter_edge_ai.dart' as gemma;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:genkit/genkit.dart';
 import 'package:genkit_flutter_edge_ai/genkit_flutter_edge_ai.dart';
@@ -187,48 +186,6 @@ void main() {
         expect(forwarded.messages.single.content.first.text, 'z' * 400);
       },
     );
-
-    test('derives the budget from request maxTokens minus reserveOutputTokens '
-        'when maxInputTokens is null', () async {
-      // maxTokens 25, reserve 0 → input budget 25. Three 10-token turns (30)
-      // overflow, so the oldest is dropped and the two newest (20) are kept.
-      // All user turns to isolate the derive-budget math from the orphan-drop.
-      final request = ModelRequest(
-        messages: [
-          _msg(Role.user, 'a' * 40),
-          _msg(Role.user, 'b' * 40),
-          _msg(Role.user, 'c' * 40),
-        ],
-        config: {'maxTokens': 25},
-      );
-
-      await ContextWindowMiddleware(
-        reserveOutputTokens: 0,
-      ).model(request, _ctx(), capture);
-
-      final texts = forwarded.messages.map((m) => m.content.first.text);
-      expect(texts, ['b' * 40, 'c' * 40]);
-    });
-
-    test('throws INVALID_ARGUMENT when the derived budget is <= 0', () async {
-      // maxTokens 128 with the default 256 reserve → budget = -128. Fail loud
-      // instead of silently deleting the whole history down to the last turn.
-      final request = ModelRequest(
-        messages: [_msg(Role.user, 'a' * 40), _msg(Role.user, 'b' * 40)],
-        config: {'maxTokens': 128},
-      );
-
-      expect(
-        () => ContextWindowMiddleware().model(request, _ctx(), capture),
-        throwsA(
-          isA<GenkitException>().having(
-            (e) => e.status,
-            'status',
-            StatusCode.invalidArgument,
-          ),
-        ),
-      );
-    });
   });
 
   group('ContextWindowMiddleware construction validation', () {
@@ -242,22 +199,13 @@ void main() {
         throwsA(isA<ArgumentError>()),
       );
     });
-
-    test('rejects a negative reserveOutputTokens', () {
-      // A negative reserve would enlarge the derived budget past the context
-      // window and re-introduce the KV-overflow this middleware prevents.
-      expect(
-        () => ContextWindowMiddleware(reserveOutputTokens: -1),
-        throwsA(isA<ArgumentError>()),
-      );
-    });
   });
 
   group('trimContext ref + plugin registration', () {
     test(
       'trimContext() config is a serializable Map (survives _configToMap)',
       () {
-        final ref = trimContext(maxInputTokens: 800, reserveOutputTokens: 128);
+        final ref = trimContext(maxInputTokens: 800);
 
         expect(ref.name, kContextWindowMiddlewareName);
         // MUST be a Map, not a plain value class: Genkit's `_configToMap` nulls
@@ -265,24 +213,11 @@ void main() {
         // the reflection/Dev-UI path.
         expect(ref.config, isA<Map<String, dynamic>>());
         expect(ref.config?['maxInputTokens'], 800);
-        expect(ref.config?['reserveOutputTokens'], 128);
       },
     );
 
-    test('trimContext() omits absent keys (empty map, not nulls)', () {
-      expect(trimContext().config, isEmpty);
-      expect(trimContext(maxInputTokens: 500).config, {'maxInputTokens': 500});
-    });
-
     test('plugin.middleware() registers the context-window def', () {
-      final plugin = GenkitFlutterEdgeAiPlugin(
-        models: [
-          FlutterEdgeAiModelConfig(
-            name: 'm',
-            modelType: gemma.ModelType.gemmaIt,
-          ),
-        ],
-      );
+      final plugin = flutterEdgeAi();
 
       final defs = plugin.middleware();
 
@@ -302,19 +237,7 @@ void main() {
     setUp(() {
       fakeChat = FakeInferenceChat();
       final fakeModel = FakeInferenceModel()..chatToReturn = fakeChat;
-      ai = Genkit(
-        plugins: [
-          GenkitFlutterEdgeAiPlugin(
-            models: [
-              FlutterEdgeAiModelConfig(
-                name: 'm',
-                modelType: gemma.ModelType.gemmaIt,
-              ),
-            ],
-            runtime: FakeRuntime(model: fakeModel),
-          ),
-        ],
-      );
+      ai = Genkit(plugins: [FakeRuntime(model: fakeModel).plugin()]);
     });
 
     // 9 alternating turns (last is a user turn), each ~14 estimated tokens.
@@ -327,7 +250,7 @@ void main() {
       'explicit maxInputTokens actually trims the forwarded history',
       () async {
         final response = await ai.generate(
-          model: flutterEdgeAi.model('m'),
+          model: flutterEdgeAi.model(),
           messages: longHistory(),
           use: [trimContext(maxInputTokens: 20)], // tiny → must drop most turns
         );
@@ -348,10 +271,7 @@ void main() {
     );
 
     test('no middleware leaves the full history intact (control)', () async {
-      await ai.generate(
-        model: flutterEdgeAi.model('m'),
-        messages: longHistory(),
-      );
+      await ai.generate(model: flutterEdgeAi.model(), messages: longHistory());
 
       expect(fakeChat.receivedMessages.length, 9);
     });
@@ -362,7 +282,7 @@ void main() {
         Object? outcome;
         try {
           final response = await ai.generate(
-            model: flutterEdgeAi.model('m'),
+            model: flutterEdgeAi.model(),
             messages: longHistory(),
             use: [
               middlewareRef<Map<String, dynamic>>(
@@ -378,5 +298,100 @@ void main() {
         expect(outcome, isNot(FinishReason.stop), reason: '$value');
       }
     });
+  });
+
+  // Decision 2: the budget is the caller's maxInputTokens alone.
+  group('the budget is maxInputTokens alone', () {
+    Future<ModelResponse> pass(
+      ModelRequest request,
+      ActionFnArg<ModelResponseChunk, ModelRequest, void> ctx,
+    ) async => ModelResponse(
+      finishReason: FinishReason.stop,
+      message: Message(
+        role: Role.model,
+        content: [TextPart(text: '${request.messages.length}')],
+      ),
+    );
+
+    test('the request config is not read (maxTokens, maxOutputTokens, or a '
+        'value of no number type)', () async {
+      for (final config in <Map<String, dynamic>>[
+        {'maxTokens': 99999, 'maxOutputTokens': 5000},
+        {'maxTokens': 'big'},
+      ]) {
+        final response = await ContextWindowMiddleware(maxInputTokens: 25)
+            .model(
+              ModelRequest(
+                messages: [
+                  _msg(Role.user, 'a' * 40),
+                  _msg(Role.user, 'b' * 40),
+                  _msg(Role.user, 'c' * 40),
+                ],
+                config: config,
+              ),
+              _ctx(),
+              pass,
+            );
+        expect(response.text, '2', reason: '$config');
+      }
+    });
+
+    test('an output schema larger than maxInputTokens is INVALID_ARGUMENT', () {
+      final schema = {
+        'type': 'object',
+        'properties': {
+          for (var i = 0; i < 20; i++) 'field$i': {'type': 'string'},
+        },
+      };
+      expect(
+        () => ContextWindowMiddleware(maxInputTokens: 10).model(
+          ModelRequest(
+            messages: [_msg(Role.user, 'x')],
+            output: OutputConfig(constrained: true, schema: schema),
+          ),
+          _ctx(),
+          pass,
+        ),
+        throwsA(
+          isA<GenkitException>().having(
+            (e) => e.status,
+            'status',
+            StatusCode.invalidArgument,
+          ),
+        ),
+      );
+    });
+
+    test('a registered config without maxInputTokens is an ArgumentError', () {
+      final def = contextWindowMiddlewareDef();
+      final ctx = GenerateMiddlewareContext(
+        ai: Genkit(isDevEnv: false, promptDir: null),
+      );
+      for (final config in <Map<String, dynamic>>[
+        {},
+        {'reserveOutputTokens': 128},
+      ]) {
+        expect(
+          () => def.create(config, ctx),
+          throwsA(
+            isA<ArgumentError>().having(
+              (e) => e.name,
+              'name',
+              'maxInputTokens',
+            ),
+          ),
+          reason: '$config',
+        );
+      }
+    });
+
+    test(
+      'trimContext(maxInputTokens: n) writes exactly {maxInputTokens: n}',
+      () {
+        expect(trimContext(maxInputTokens: 500).config, {
+          'maxInputTokens': 500,
+        });
+      },
+    );
   });
 }

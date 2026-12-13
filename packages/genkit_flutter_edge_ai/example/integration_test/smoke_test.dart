@@ -20,7 +20,7 @@ void main() {
     final response = await ai.generate(
       model: testModelRef,
       prompt: 'Say hello in one sentence.',
-      config: FlutterEdgeAiModelOptions(maxTokens: 128),
+      config: FlutterEdgeAiModelOptions(maxOutputTokens: 128),
     );
 
     final text = response.text;

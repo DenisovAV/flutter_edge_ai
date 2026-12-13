@@ -13,22 +13,24 @@ Full documentation: [Hybrid routing](https://flutteredge.ai/docs/genkit).
 ```yaml
 dependencies:
   genkit: ^1.0.0
-  genkit_hybrid: ^0.5.0
+  genkit_hybrid: ^0.5.2
 ```
 
 ```dart
 import 'package:genkit/genkit.dart';
+import 'package:genkit_flutter_edge_ai/genkit_flutter_edge_ai.dart'; // the on-device plugin
 import 'package:genkit_hybrid/genkit_hybrid.dart';
 
 // No `model:` here: a call that forgets the router must have nowhere to go.
+final edgeAiPlugin = flutterEdgeAi(); // genkit_flutter_edge_ai 0.13
 final ai = Genkit(plugins: [edgeAiPlugin]); // the on-device plugin only
 
 final router = defineHybridRouter(
   ai,
   targets: {
     kOnDevice: HybridTarget.onDevice(
-      flutterEdgeAi.model('gemma-4-e2b'),
-      warmUp: flutterEdgeAi.warmUp, // loads the model with this target's config
+      flutterEdgeAi.model(),
+      warmUp: edgeAiPlugin.warmUp, // loads the model through the plugin's loader
     ),
     kCloud: HybridTarget.cloud(googleAI.gemini('gemini-2.5-flash')),
   },
@@ -106,8 +108,8 @@ target can do; a request that needs more moves a `prefer` decision to the first 
 
 `router.warmUp()` warms every policy's classifier (`RouteClassifier.warmUp`, once however many
 policies share it) and every on-device target given a `warmUp`, all at once; with
-genkit_flutter_edge_ai, `HybridTarget.onDevice(ref, warmUp: flutterEdgeAi.warmUp)` loads the model
-with the target's config, so the first request reuses it. Call it when the app starts and the
+genkit_flutter_edge_ai, `HybridTarget.onDevice(flutterEdgeAi.model(), warmUp: edgeAiPlugin.warmUp)`
+loads the model through the plugin's loader, so the first request reuses it. Call it when the app starts and the
 first request waits for none of it. It completes when all have ended, with the first failure if
 one failed; a request that needs what failed tries again.
 

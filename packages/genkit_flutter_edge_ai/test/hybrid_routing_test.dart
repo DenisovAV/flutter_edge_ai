@@ -1,3 +1,5 @@
+// ignore_for_file: experimental_member_use
+
 import 'package:flutter_edge_ai/flutter_edge_ai.dart' as gemma;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:genkit/genkit.dart';
@@ -17,12 +19,12 @@ void main() {
   /// Each failure a structured turn can end in, as the engine produces it.
   final failures = <(String, void Function(FakeInferenceModel))>[
     for (final (tokens, end) in [
-      (['{"preferredBackend": '], gemma.TurnEnd.outputLimit),
-      (['{"preferredBackend": '], gemma.TurnEnd.contextLimit),
-      (['{"preferredBackend": "gpu"}'], gemma.TurnEnd.closed),
-      (['{"preferredBackend": '], gemma.TurnEnd.stopped),
+      (['{"taskType": '], gemma.TurnEnd.outputLimit),
+      (['{"taskType": '], gemma.TurnEnd.contextLimit),
+      (['{"taskType": "clustering"}'], gemma.TurnEnd.closed),
+      (['{"taskType": '], gemma.TurnEnd.stopped),
       // Not one of the enum's values: the engine did not enforce it.
-      (['{"preferredBackend": "tpu"}'], gemma.TurnEnd.endOfSequence),
+      (['{"taskType": "bogus"}'], gemma.TurnEnd.endOfSequence),
     ])
       (
         '${end.name}: ${tokens.single}',
@@ -69,31 +71,24 @@ void main() {
     finishReason: FinishReason.stop,
     message: Message(
       role: Role.model,
-      content: [TextPart(text: '{"preferredBackend": "cpu"}')],
+      content: [TextPart(text: '{"taskType": "classification"}')],
     ),
   );
 
-  Future<GenerateResult<FlutterEdgeAiEmbedConfig>> routed() {
+  Future<GenerateResult<FlutterEdgeAiEmbedderOptions>> routed({
+    ModelRef? device,
+    Map<String, ModelLoader<gemma.Decider>> deciders = const {},
+  }) {
     final ai = Genkit(
       isDevEnv: false,
       promptDir: null,
-      plugins: [
-        GenkitFlutterEdgeAiPlugin(
-          models: [
-            FlutterEdgeAiModelConfig(
-              name: 'm',
-              modelType: gemma.ModelType.gemmaIt,
-            ),
-          ],
-          runtime: runtime,
-        ),
-      ],
+      plugins: [runtime.plugin(deciders: deciders)],
     );
     final router = defineHybridRouter(
       ai,
       name: 'router',
       targets: {
-        kOnDevice: HybridTarget.onDevice(flutterEdgeAi.model('m')),
+        kOnDevice: HybridTarget.onDevice(device ?? flutterEdgeAi.model()),
         kCloud: HybridTarget.cloud(modelRef('fakecloud/big')),
       },
       cloudPlugins: [_CloudPlugin(() => cloudCalls++, cloudReply)],
@@ -112,7 +107,9 @@ void main() {
     );
     return router.generate(
       prompt: 'Pick a backend.',
-      outputSchema: FlutterEdgeAiEmbedConfig.$schema,
+      outputSchema: device == null
+          ? FlutterEdgeAiEmbedderOptions.$schema
+          : null,
     );
   }
 
@@ -124,6 +121,89 @@ void main() {
     expect(result.route!.attempts, [kOnDevice, kCloud]);
     expect(cloudCalls, 1);
   });
+
+  test('a model that loads on no backend moves to the cloud', () async {
+    // BackendInitException: UNAVAILABLE since 0.13.0 (was INTERNAL).
+    runtime.loadError = gemma.BackendInitException(
+      attempts: [
+        gemma.BackendInitAttemptFailure(
+          backend: gemma.PreferredBackend.gpu,
+          error: StateError('no GPU'),
+          stackTrace: StackTrace.empty,
+        ),
+      ],
+    );
+    final result = await routed();
+    expect(result.route!.attempts, [kOnDevice, kCloud]);
+    expect(cloudCalls, 1);
+  });
+
+  // G1: what fails on the device must never carry the prompt to the cloud
+  // unless it is a status the router moves on (UNAVAILABLE, UNIMPLEMENTED,
+  // RESOURCE_EXHAUSTED, DEADLINE_EXCEEDED): an engine failure (INTERNAL) or a
+  // model closed under the turn stays local.
+  group('privacy: engine failures stay on the device', () {
+    for (final (name, error) in <(String, Object)>[
+      ('a model closed mid-turn', StateError('The model was closed.')),
+      (
+        'an engine failure',
+        const gemma.EmbeddingEngineException('engine down', engine: 'fake'),
+      ),
+      ('a bug', RangeError('index')),
+    ]) {
+      test('$name in the chat', () async {
+        runtime.modelToReturn.chatToReturn = FakeInferenceChat()
+          ..generationError = error;
+        final result = await routed();
+        expect(result.finishReason, FinishReason.failed);
+        expect(result.route!.attempts, [kOnDevice]);
+        expect(cloudCalls, 0);
+      });
+    }
+
+    test('an image generator engine failure', () async {
+      runtime.imageGenerator = FakeImageGenerator()
+        ..failWith = const gemma.ImageGenException('engine down');
+      final result = await routed(device: flutterEdgeAi.imageGenerator());
+      expect(result.finishReason, FinishReason.failed);
+      expect(result.route!.attempts, [kOnDevice]);
+      expect(cloudCalls, 0);
+    });
+
+    test('a decider engine failure', () async {
+      final result = await routed(
+        device: flutterEdgeAi.decider('route'),
+        deciders: {
+          'route': () async =>
+              throw const gemma.DeciderEngineException('engine down'),
+        },
+      );
+      expect(result.finishReason, FinishReason.failed);
+      expect(result.route!.attempts, [kOnDevice]);
+      expect(cloudCalls, 0);
+    });
+  });
+
+  // m14: no active model of a media role is UNAVAILABLE, which moves on.
+  for (final (name, ref, error) in <(String, ModelRef, Object)>[
+    (
+      'text-to-speech',
+      flutterEdgeAi.textToSpeech(),
+      StateError('No active TTS model set. Use x.'),
+    ),
+    (
+      'image generator',
+      flutterEdgeAi.imageGenerator(),
+      StateError('No active image generator set. Use x.'),
+    ),
+  ]) {
+    test('no active $name moves to the cloud', () async {
+      runtime.loadError = error;
+      final result = await routed(device: ref);
+      expect(result.route!.attempts, [kOnDevice, kCloud]);
+      expect(cloudCalls, 1);
+    });
+  }
 
   for (final (what, arrange) in failures) {
     group(what, () {

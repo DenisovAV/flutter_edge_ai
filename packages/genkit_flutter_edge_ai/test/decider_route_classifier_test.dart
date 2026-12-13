@@ -338,6 +338,46 @@ void main() {
     );
   });
 
+  for (final (name, error) in <(String, Object)>[
+    (
+      'an over-long input (DeciderInputTooLongException)',
+      const DeciderInputTooLongException(
+        'too long',
+        maxInputTokens: 512,
+        actualTokens: 900,
+      ),
+    ),
+    (
+      'a failed engine (DeciderEngineException)',
+      const DeciderEngineException('engine failed'),
+    ),
+  ]) {
+    test('$name from an open decider fails the call', () {
+      final decider = _FakeDecider(answer: (_) => _chose('easy'))
+        ..throws = error;
+      expect(
+        deciderRouteClassifier(() => decider).classify(_request('hi')),
+        throwsA(same(error)),
+      );
+    });
+  }
+
+  test('an answer outside the decider\'s options fails the call, not '
+      'unavailable', () {
+    // Core's choose refuses it (StateError) on an open decider.
+    final decider = _FakeDecider(answer: (_) => _chose('elsewhere'));
+    expect(
+      deciderRouteClassifier(() => decider).classify(_request('hi')),
+      throwsA(
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          contains('not one of the request\'s candidates'),
+        ),
+      ),
+    );
+  });
+
   test('a decider that is not a choice is refused as the app\'s '
       'mistake', () {
     final noul = _FakeDecider(questionType: DeciderQuestionType.noul);

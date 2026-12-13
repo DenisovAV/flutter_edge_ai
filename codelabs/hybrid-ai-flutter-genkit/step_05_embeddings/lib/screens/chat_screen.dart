@@ -86,10 +86,7 @@ class _ChatScreenState extends State<ChatScreen> {
           throw StateError('embedder install failed: $installError');
         }
         if (mounted) setState(() => _statusMessage = 'Setting up RAG...');
-        final rag = RagService(
-          ai: _engine.ai,
-          embedderName: _engine.embedderName,
-        );
+        final rag = RagService(ai: _engine.ai);
         await rag.initialize(
           onStatus: (s) {
             if (mounted) setState(() => _statusMessage = s);

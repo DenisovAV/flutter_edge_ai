@@ -38,9 +38,8 @@ Future<void> _expectStorageInvariants() async {
     for (final stored in await ManifestStore(
       SharedPreferencesInstallStateStore(),
     ).readAll())
-      if (stored case OwnManifest(
-        :final manifest,
-      ) when manifest.state == InstallationState.installed)
+      if (stored case OwnManifest(:final manifest)
+          when manifest.state == InstallationState.installed)
         manifest,
   ];
   final legacy = SharedPreferencesModelRepository();

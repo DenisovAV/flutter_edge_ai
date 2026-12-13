@@ -78,18 +78,17 @@ String functionGemmaArgument(dynamic value, {bool escapeKeys = true}) {
     return '[${items.join(',')}]';
   }
   if (value is Map) {
-    final entries = functionGemmaDictsort(value.keys.map((k) => '$k')).map((
-      key,
-    ) {
-      final renderedKey = escapeKeys
-          ? '$functionGemmaEscape$key$functionGemmaEscape'
-          : key;
-      final rendered = functionGemmaArgument(
-        value[key],
-        escapeKeys: escapeKeys,
-      );
-      return '$renderedKey:$rendered';
-    });
+    final entries = functionGemmaDictsort(value.keys.map((k) => '$k'))
+        .map((key) {
+          final renderedKey = escapeKeys
+              ? '$functionGemmaEscape$key$functionGemmaEscape'
+              : key;
+          final rendered = functionGemmaArgument(
+            value[key],
+            escapeKeys: escapeKeys,
+          );
+          return '$renderedKey:$rendered';
+        });
     return '{${entries.join(',')}}';
   }
   // Numbers and `None` fall through the macro's `{{ value }}` branch.

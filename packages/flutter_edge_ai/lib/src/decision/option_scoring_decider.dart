@@ -18,6 +18,7 @@ import 'dart:async';
 
 import 'package:flutter_edge_ai/src/lifecycle/core_closer.dart'
     show isRetiredOf;
+
 import 'dart:convert';
 import 'dart:math' as math;
 

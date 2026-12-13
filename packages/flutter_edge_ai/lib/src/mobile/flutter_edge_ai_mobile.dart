@@ -379,7 +379,7 @@ class FlutterEdgeAiMobile extends FlutterEdgeAiPlugin {
 
         // No active STT model - user must set one first
         if (activeModel == null) {
-          throw StateError(
+          throw NoActiveModelError(
             'No active STT model set. Use `FlutterEdgeAi.installStt()` or `modelManager.ensureModelReadyFromSpec()` first',
           );
         }
@@ -549,7 +549,7 @@ class FlutterEdgeAiMobile extends FlutterEdgeAiPlugin {
     final manager = _unifiedManager;
     final activeModel = manager.activeTtsModel;
     if (activeModel is! TtsModelSpec) {
-      throw StateError(
+      throw NoActiveModelError(
         'No active TTS model set. Use FlutterEdgeAi.installTts() first.',
       );
     }

@@ -134,33 +134,30 @@ void main() {
     },
   );
 
-  test(
-    'parallel Gemma 4 calls (concatenated JSON) suppress text, surface all',
-    () async {
-      // Exactly the tester's screenshot: two back-to-back tool_calls objects.
-      const raw =
-          '{"role":"assistant","tool_calls":[{"type":"function","function":'
-          '{"name":"runIntent","arguments":{"intent":"get_current_time"}}}]}'
-          '{"role":"assistant","tool_calls":[{"type":"function","function":'
-          '{"name":"runIntent","arguments":{"intent":"get_current_date_and_time"}}}]}';
-      // Streamed as one blob token (the whole turn), same content in lastRawResponse.
-      final responses = await _streamGemma4(const [raw], raw: raw);
+  test('parallel Gemma 4 calls (concatenated JSON) suppress text, surface all', () async {
+    // Exactly the tester's screenshot: two back-to-back tool_calls objects.
+    const raw =
+        '{"role":"assistant","tool_calls":[{"type":"function","function":'
+        '{"name":"runIntent","arguments":{"intent":"get_current_time"}}}]}'
+        '{"role":"assistant","tool_calls":[{"type":"function","function":'
+        '{"name":"runIntent","arguments":{"intent":"get_current_date_and_time"}}}]}';
+    // Streamed as one blob token (the whole turn), same content in lastRawResponse.
+    final responses = await _streamGemma4(const [raw], raw: raw);
 
-      expect(
-        responses.whereType<TextResponse>(),
-        isEmpty,
-        reason: 'no part of the concatenated tool-call JSON may reach the user',
-      );
-      final parallel = responses
-          .whereType<ParallelFunctionCallResponse>()
-          .toList();
-      expect(parallel, hasLength(1));
-      expect(parallel.single.calls.map((c) => c.args['intent']).toList(), [
-        'get_current_time',
-        'get_current_date_and_time',
-      ]);
-    },
-  );
+    expect(
+      responses.whereType<TextResponse>(),
+      isEmpty,
+      reason: 'no part of the concatenated tool-call JSON may reach the user',
+    );
+    final parallel = responses
+        .whereType<ParallelFunctionCallResponse>()
+        .toList();
+    expect(parallel, hasLength(1));
+    expect(parallel.single.calls.map((c) => c.args['intent']).toList(), [
+      'get_current_time',
+      'get_current_date_and_time',
+    ]);
+  });
 
   test('a Gemma 4 plain-text reply still streams token-by-token', () async {
     // No tool call → lastRawResponse is null. Plain natural language must NOT be
@@ -182,49 +179,43 @@ void main() {
     expect(responses.whereType<FunctionCallResponse>(), isEmpty);
   });
 
-  test(
-    'a suppressed JSON stream with no parseable call degrades to text',
-    () async {
-      // Defensive: a `{`-leading blob whose lastRawResponse yields no tool_calls
-      // must NOT be silently dropped — surface it as text (pre-fix behavior).
-      const blob = '{"weird":"shape","no":"tool_calls"}';
-      final responses = await _streamGemma4(const [blob], raw: blob);
+  test('a suppressed JSON stream with no parseable call degrades to text', () async {
+    // Defensive: a `{`-leading blob whose lastRawResponse yields no tool_calls
+    // must NOT be silently dropped — surface it as text (pre-fix behavior).
+    const blob = '{"weird":"shape","no":"tool_calls"}';
+    final responses = await _streamGemma4(const [blob], raw: blob);
 
-      expect(responses.whereType<FunctionCallResponse>(), isEmpty);
-      expect(
-        responses.whereType<TextResponse>().map((t) => t.token).join(),
-        blob,
-        reason: 'must not silently drop model output',
-      );
-    },
-  );
+    expect(responses.whereType<FunctionCallResponse>(), isEmpty);
+    expect(
+      responses.whereType<TextResponse>().map((t) => t.token).join(),
+      blob,
+      reason: 'must not silently drop model output',
+    );
+  });
 
-  test(
-    'leading whitespace before the tool-call JSON is still suppressed',
-    () async {
-      // Chat templates often prepend a newline/space before the JSON — the probe
-      // classifies on the first NON-whitespace char, so this must still swallow.
-      const raw =
-          '{"role":"assistant","tool_calls":[{"type":"function","function":'
-          '{"name":"runIntent","arguments":{"intent":"x"}}}]}';
-      final responses = await _streamGemma4(const [
-        '\n', // whitespace-only tokens: deferred classification (keep probing)
-        '  ',
-        '{"role":"assistant",',
-        '"tool_calls":[{"type":"function","function":'
-            '{"name":"runIntent","arguments":{"intent":"x"}}}]}',
-      ], raw: raw);
+  test('leading whitespace before the tool-call JSON is still suppressed', () async {
+    // Chat templates often prepend a newline/space before the JSON — the probe
+    // classifies on the first NON-whitespace char, so this must still swallow.
+    const raw =
+        '{"role":"assistant","tool_calls":[{"type":"function","function":'
+        '{"name":"runIntent","arguments":{"intent":"x"}}}]}';
+    final responses = await _streamGemma4(const [
+      '\n', // whitespace-only tokens: deferred classification (keep probing)
+      '  ',
+      '{"role":"assistant",',
+      '"tool_calls":[{"type":"function","function":'
+          '{"name":"runIntent","arguments":{"intent":"x"}}}]}',
+    ], raw: raw);
 
-      expect(
-        responses.whereType<TextResponse>(),
-        isEmpty,
-        reason: 'leading whitespace + the JSON are both suppressed',
-      );
-      final calls = responses.whereType<FunctionCallResponse>().toList();
-      expect(calls, hasLength(1));
-      expect(calls.single.args['intent'], 'x');
-    },
-  );
+    expect(
+      responses.whereType<TextResponse>(),
+      isEmpty,
+      reason: 'leading whitespace + the JSON are both suppressed',
+    );
+    final calls = responses.whereType<FunctionCallResponse>().toList();
+    expect(calls, hasLength(1));
+    expect(calls.single.args['intent'], 'x');
+  });
 
   test('leading whitespace before a plain-text reply is preserved', () async {
     // Same deferred-classification path, but the first non-whitespace char is
@@ -242,23 +233,20 @@ void main() {
     expect(responses.whereType<FunctionCallResponse>(), isEmpty);
   });
 
-  test(
-    'a suppressed JSON stream with a NULL lastRawResponse degrades to text',
-    () async {
-      // Distinct branch from the non-null-but-empty case above: the end-of-stream
-      // `if (raw != null)` guard is skipped entirely, so only the safety net can
-      // surface the output. A partial/aborted turn must not be silently dropped.
-      const blob = '{"role":"assistant","tool_calls":[]}';
-      final responses = await _streamGemma4(const [blob], raw: null);
+  test('a suppressed JSON stream with a NULL lastRawResponse degrades to text', () async {
+    // Distinct branch from the non-null-but-empty case above: the end-of-stream
+    // `if (raw != null)` guard is skipped entirely, so only the safety net can
+    // surface the output. A partial/aborted turn must not be silently dropped.
+    const blob = '{"role":"assistant","tool_calls":[]}';
+    final responses = await _streamGemma4(const [blob], raw: null);
 
-      expect(responses.whereType<FunctionCallResponse>(), isEmpty);
-      expect(
-        responses.whereType<TextResponse>().map((t) => t.token).join(),
-        blob,
-        reason: 'must not silently drop output when lastRawResponse is null',
-      );
-    },
-  );
+    expect(responses.whereType<FunctionCallResponse>(), isEmpty);
+    expect(
+      responses.whereType<TextResponse>().map((t) => t.token).join(),
+      blob,
+      reason: 'must not silently drop output when lastRawResponse is null',
+    );
+  });
 
   test('a suppressed tool-call turn is recorded in chat history', () async {
     // The tool-call must land in history (before the caller's tool-response), or

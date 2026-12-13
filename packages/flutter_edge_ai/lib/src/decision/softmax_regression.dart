@@ -213,8 +213,10 @@ final class LbfgsResult {
 }
 
 /// An objective: its value at `x`, its gradient written into `grad`.
-typedef LbfgsObjective =
-    Future<double> Function(Float64List x, Float64List grad);
+typedef LbfgsObjective = Future<double> Function(
+  Float64List x,
+  Float64List grad,
+);
 
 /// `torch.optim.LBFGS(..., line_search_fn="strong_wolfe").step(closure)`,
 /// minimising [evaluate] from [x] in place. [pacer] is asked between the

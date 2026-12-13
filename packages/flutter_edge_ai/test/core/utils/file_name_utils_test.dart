@@ -353,24 +353,21 @@ void main() {
         },
       );
 
-      test(
-        'is idempotent: re-namespacing an already-namespaced basename is a no-op',
-        () {
-          // Restoring an active model on mobile reconstructs a ModelFile from
-          // a FileSource that already points at a namespaced on-disk path
-          // (see MobileModelManager._restoreActiveEmbeddingModel /
-          // _restoreActiveSttModel / _restoreActiveTtsModel). When that
-          // reconstructed ModelFile's basename is re-namespaced, it must NOT
-          // be double-prefixed.
-          final once = FileNameUtils.namespaced(
-            'Gecko_64_quant',
-            'sentencepiece.model',
-          );
-          final twice = FileNameUtils.namespaced('Gecko_64_quant', once);
-          expect(twice, once);
-          expect(twice, 'Gecko_64_quant__sentencepiece.model');
-        },
-      );
+      test('is idempotent: re-namespacing an already-namespaced basename is a no-op', () {
+        // Restoring an active model on mobile reconstructs a ModelFile from
+        // a FileSource that already points at a namespaced on-disk path
+        // (see MobileModelManager._restoreActiveEmbeddingModel /
+        // _restoreActiveSttModel / _restoreActiveTtsModel). When that
+        // reconstructed ModelFile's basename is re-namespaced, it must NOT
+        // be double-prefixed.
+        final once = FileNameUtils.namespaced(
+          'Gecko_64_quant',
+          'sentencepiece.model',
+        );
+        final twice = FileNameUtils.namespaced('Gecko_64_quant', once);
+        expect(twice, once);
+        expect(twice, 'Gecko_64_quant__sentencepiece.model');
+      });
 
       test(
         'does not treat a DIFFERENT modelId prefix as already-namespaced',

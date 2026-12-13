@@ -60,5 +60,6 @@ abstract class EmbeddingTokenizer {
 /// captured object identity, and a runtime registry populated via some
 /// `register()` call is empty in the freshly spawned isolate no matter what
 /// the main isolate registered into it before spawning.
-typedef EmbeddingTokenizerFactory =
-    Future<EmbeddingTokenizer> Function(String tokenizerPath);
+typedef EmbeddingTokenizerFactory = Future<EmbeddingTokenizer> Function(
+  String tokenizerPath,
+);

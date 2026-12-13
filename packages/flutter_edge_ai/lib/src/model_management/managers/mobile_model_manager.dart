@@ -183,9 +183,9 @@ class MobileModelManager extends ModelFileManager
     final pausedIds = (await storage.retrieveAllPausedTasks())
         .map((t) => t.taskId)
         .toSet();
-    final allIds = (await downloader.allTasks(
-      allGroups: true,
-    )).map((t) => t.taskId).toSet();
+    final allIds = (await downloader.allTasks(allGroups: true))
+        .map((t) => t.taskId)
+        .toSet();
     final nativeRunningIds = allIds.difference(pausedIds);
 
     // Reconcile every group-scoped resume record against the current scheme,

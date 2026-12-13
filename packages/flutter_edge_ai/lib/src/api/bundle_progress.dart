@@ -49,9 +49,8 @@ Future<List<int?>> _sizes(
       return diskSize(await fileSystem.getReadTargetPath(file.filename));
     }
     if (source is NetworkSource) {
-      final huggingFace = Uri.tryParse(
-        source.url,
-      )?.host.contains('huggingface.co');
+      final huggingFace = Uri.tryParse(source.url)?.host
+          .contains('huggingface.co');
       return registry.remoteSizeProbe.sizeOf(
         source.url,
         cancelToken: cancelToken,

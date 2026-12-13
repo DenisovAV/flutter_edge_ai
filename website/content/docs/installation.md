@@ -15,7 +15,7 @@ formats and features you need.
 
 ```
 dependencies:
-  flutter_edge_ai: ^2.9.0                      # Core — always required (no engine on its own)
+  flutter_edge_ai: ^2.9.0                      # Core — always required (no engine on its own); 2.9.1 needs Flutter 3.47
 
   # Inference engines — add at least one:
   flutter_edge_ai_litertlm: ^1.24.0            # .litertlm models (FFI; mobile + desktop + web) + LiteRtEmbeddingBackend

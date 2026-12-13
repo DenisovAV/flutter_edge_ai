@@ -9,6 +9,7 @@ import 'dart:io';
 import 'package:background_downloader/background_downloader.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../../domain/model_source.dart';
 import '../../handlers/network_source_handler.dart';
 import '../../infrastructure/shared_preferences_install_state_store.dart';

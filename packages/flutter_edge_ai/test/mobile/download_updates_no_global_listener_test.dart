@@ -165,36 +165,31 @@ void main() {
     ], reason: 'the host must receive its own task and only its own');
   });
 
-  test(
-    'an external unregister does not leave a dead stream (#445 review)',
-    () async {
-      SmartDownloader.debugResolveUpdatesStream().listen((_) {}).cancel();
+  test('an external unregister does not leave a dead stream (#445 review)', () async {
+    SmartDownloader.debugResolveUpdatesStream().listen((_) {}).cancel();
 
-      // What `FileDownloader().destroy()` does to the callback map. It never
-      // touches our controller — so "my controller is open" is NOT the same fact
-      // as "I am still registered", and using it as one made every later download
-      // hang with no error at all.
-      FileDownloader().unregisterCallbacks(
-        group: SmartDownloader.downloadGroup,
-      );
+    // What `FileDownloader().destroy()` does to the callback map. It never
+    // touches our controller — so "my controller is open" is NOT the same fact
+    // as "I am still registered", and using it as one made every later download
+    // hang with no error at all.
+    FileDownloader().unregisterCallbacks(group: SmartDownloader.downloadGroup);
 
-      final got = <TaskUpdate>[];
-      final sub = SmartDownloader.debugResolveUpdatesStream().listen(got.add);
-      addTearDown(sub.cancel);
-      FileDownloader().downloaderForTesting.processStatusUpdate(
-        TaskStatusUpdate(_ourTask(), TaskStatus.running),
-      );
-      await Future<void>.delayed(Duration.zero);
+    final got = <TaskUpdate>[];
+    final sub = SmartDownloader.debugResolveUpdatesStream().listen(got.add);
+    addTearDown(sub.cancel);
+    FileDownloader().downloaderForTesting.processStatusUpdate(
+      TaskStatusUpdate(_ourTask(), TaskStatus.running),
+    );
+    await Future<void>.delayed(Duration.zero);
 
-      expect(
-        got,
-        hasLength(1),
-        reason:
-            'resolving again did not re-register, so the fan-out looked healthy '
-            'and delivered nothing',
-      );
-    },
-  );
+    expect(
+      got,
+      hasLength(1),
+      reason:
+          'resolving again did not re-register, so the fan-out looked healthy '
+          'and delivered nothing',
+    );
+  });
 
   test('delivery still works after clearConfiguration', () async {
     SmartDownloader.debugResolveUpdatesStream().listen((_) {}).cancel();

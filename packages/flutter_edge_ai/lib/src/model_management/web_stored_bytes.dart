@@ -345,9 +345,8 @@ Future<void> clearReplacedWebOpfsFile(
     return;
   }
   final record = await registry.modelRepository.loadModel(filename);
-  if (record?.source case NetworkSource(
-    :final url,
-  ) when UrlUtils.normalizeUrl(url) == UrlUtils.normalizeUrl(source.url)) {
+  if (record?.source case NetworkSource(:final url)
+      when UrlUtils.normalizeUrl(url) == UrlUtils.normalizeUrl(source.url)) {
     return;
   }
   cancelToken?.throwIfCancelled();

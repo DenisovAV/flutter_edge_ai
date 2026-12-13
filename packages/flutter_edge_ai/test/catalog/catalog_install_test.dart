@@ -225,9 +225,9 @@ void main() {
       () async {
         await initialize();
         final progress = <int>[];
-        await FlutterEdgeAi.installModelFromCatalog(
-          TestLlm('progress'),
-        ).withProgress(progress.add).install();
+        await FlutterEdgeAi.installModelFromCatalog(TestLlm('progress'))
+            .withProgress(progress.add)
+            .install();
         expect(progress, [50, 99, 100]);
       },
     );
@@ -239,9 +239,8 @@ void main() {
         modelType: ModelType.gemma4,
         fileType: ModelFileType.litertlm,
       );
-      final installation = await FlutterEdgeAi.installModelFromCatalog(
-        variant,
-      ).install();
+      final installation = await FlutterEdgeAi.installModelFromCatalog(variant)
+          .install();
       final spec = installation.spec;
       expect(spec.modelType, ModelType.gemma4);
       expect(spec.fileType, ModelFileType.litertlm);
@@ -263,9 +262,8 @@ void main() {
       );
       await clearActiveModels();
       final variant = TestLlm('no-resolver', fileType: ModelFileType.litertlm);
-      final installation = await FlutterEdgeAi.installModelFromCatalog(
-        variant,
-      ).install();
+      final installation = await FlutterEdgeAi.installModelFromCatalog(variant)
+          .install();
       expect(resolver.calls, 0);
       expect(installation.runtime, isNull);
       expect(downloads.urls, [variant.file!.url]);
@@ -331,15 +329,14 @@ void main() {
       () async {
         await initialize();
         final manager = FlutterEdgeAiPlugin.instance.modelManager;
-        await FlutterEdgeAi.installModelFromCatalog(
-          TestLlm('before'),
-        ).install();
+        await FlutterEdgeAi.installModelFromCatalog(TestLlm('before'))
+            .install();
         final cancel = CancelToken();
         downloads.onDownloaded = cancel.cancel;
         await expectLater(
-          FlutterEdgeAi.installModelFromCatalog(
-            TestLlm('cancelled'),
-          ).withCancelToken(cancel).install(),
+          FlutterEdgeAi.installModelFromCatalog(TestLlm('cancelled'))
+              .withCancelToken(cancel)
+              .install(),
           throwsA(isA<DownloadCancelledException>()),
         );
         expect(manager.activeInferenceModel?.name, 'before');
@@ -363,9 +360,8 @@ void main() {
       () async {
         await initialize();
         final manager = FlutterEdgeAiPlugin.instance.modelManager;
-        await FlutterEdgeAi.installModelFromCatalog(
-          TestLlm('shared'),
-        ).install();
+        await FlutterEdgeAi.installModelFromCatalog(TestLlm('shared'))
+            .install();
         final v2 = ServiceRegistry.instance.v2Storage!;
         final oldId = await v2.installationOf(manager.activeInferenceModel!);
 
@@ -402,9 +398,8 @@ void main() {
         'generic',
         file: artifact('model.litertlm', installFilename: 'tiny-llm.litertlm'),
       );
-      final installation = await FlutterEdgeAi.installModelFromCatalog(
-        variant,
-      ).install();
+      final installation = await FlutterEdgeAi.installModelFromCatalog(variant)
+          .install();
       expect(installation.spec.files.single.filename, 'tiny-llm.litertlm');
       expect(await FlutterEdgeAi.isModelInstalled('tiny-llm.litertlm'), isTrue);
       expect(await FlutterEdgeAi.isModelInstalled('model.litertlm'), isFalse);
@@ -1007,9 +1002,8 @@ void main() {
       test('refuses $what before a download', () async {
         await initialize();
         await expectLater(
-          FlutterEdgeAi.installModelFromCatalog(
-            TestLlm('x', file: file),
-          ).install(),
+          FlutterEdgeAi.installModelFromCatalog(TestLlm('x', file: file))
+              .install(),
           throwsArgumentError,
         );
         expect(downloads.urls, isEmpty);

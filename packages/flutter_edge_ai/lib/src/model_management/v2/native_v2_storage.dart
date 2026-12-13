@@ -4,6 +4,7 @@ library;
 
 import 'package:flutter_edge_ai/src/model_management/model_leases.dart'
     show ModelLeases;
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -282,9 +283,8 @@ final class NativeV2Storage implements V2Storage {
     final manifests = ManifestStore(_store);
     final installed = {
       for (final m in await manifests.readAll())
-        if (m case OwnManifest(
-          :final manifest,
-        ) when manifest.state == InstallationState.installed)
+        if (m case OwnManifest(:final manifest)
+            when manifest.state == InstallationState.installed)
           manifest.installationId: manifest,
     };
     // Gone already (a later install replaced it, or an uninstall): it
@@ -361,9 +361,8 @@ final class NativeV2Storage implements V2Storage {
     final slot = slotOf(spec);
     final held = [
       for (final m in await manifests.readAll())
-        if (m case OwnManifest(
-          :final manifest,
-        ) when manifest.files.any((f) => names.contains(f.path)))
+        if (m case OwnManifest(:final manifest)
+            when manifest.files.any((f) => names.contains(f.path)))
           manifest,
     ];
     for (final manifest in held) {
@@ -509,9 +508,8 @@ final class NativeV2Storage implements V2Storage {
     final manifests = ManifestStore(_store);
     final present = {
       for (final id in installationIds)
-        if (await manifests.read(id) case OwnManifest(
-          :final manifest,
-        ) when manifest.files.isEmpty)
+        if (await manifests.read(id) case OwnManifest(:final manifest)
+            when manifest.files.isEmpty)
           id,
     };
     if (present.isEmpty) return present;
@@ -825,9 +823,8 @@ final class NativeV2Storage implements V2Storage {
     await _lane.run(() async {
       final root = await _rootPath();
       for (final stored in await ManifestStore(_store).readAll()) {
-        if (stored case OwnManifest(
-          :final manifest,
-        ) when manifest.state == InstallationState.installed) {
+        if (stored case OwnManifest(:final manifest)
+            when manifest.state == InstallationState.installed) {
           final sources = manifestSources(manifest);
           for (final file in manifest.files) {
             try {

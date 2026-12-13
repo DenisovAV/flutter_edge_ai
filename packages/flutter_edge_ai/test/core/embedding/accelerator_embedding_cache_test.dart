@@ -25,9 +25,11 @@ void main() {
       preferredBackend: backend,
       supportImage: image,
       supportAudio: false,
-      entryPoint:
-          ({preferredBackend, supportImage = false, supportAudio = false}) =>
-              load(backend: preferredBackend, image: supportImage),
+      entryPoint: ({
+        preferredBackend,
+        supportImage = false,
+        supportAudio = false,
+      }) => load(backend: preferredBackend, image: supportImage),
     ),
   );
 

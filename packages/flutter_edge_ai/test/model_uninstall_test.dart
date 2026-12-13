@@ -454,38 +454,35 @@ void main() {
       );
     });
 
-    test(
-      'metadata persistence causes false positive on isInstalled (the bug)',
-      () async {
-        // This test demonstrates the bug behavior BEFORE the fix
-        // If only file is deleted but metadata remains, isInstalled returns true
+    test('metadata persistence causes false positive on isInstalled (the bug)', () async {
+      // This test demonstrates the bug behavior BEFORE the fix
+      // If only file is deleted but metadata remains, isInstalled returns true
 
-        // Arrange
-        const modelId = 'test-model.task';
+      // Arrange
+      const modelId = 'test-model.task';
 
-        final modelInfo = ModelInfo(
-          id: modelId,
-          source: ModelSource.network('https://example.com/$modelId'),
-          installedAt: DateTime.now(),
-          sizeBytes: 1024,
-          type: ModelType.inference,
-          hasLoraWeights: false,
-        );
-        await mockRepo.saveModel(modelInfo);
-        // Note: file is NOT created, simulating deleted file with remaining metadata
+      final modelInfo = ModelInfo(
+        id: modelId,
+        source: ModelSource.network('https://example.com/$modelId'),
+        installedAt: DateTime.now(),
+        sizeBytes: 1024,
+        type: ModelType.inference,
+        hasLoraWeights: false,
+      );
+      await mockRepo.saveModel(modelInfo);
+      // Note: file is NOT created, simulating deleted file with remaining metadata
 
-        // This is the bug: metadata says installed, but file doesn't exist
-        // isModelInstalled checks metadata, not file existence
-        expect(
-          await mockRepo.isInstalled(modelId),
-          isTrue,
-          reason: 'BUG: isInstalled returns true when metadata exists',
-        );
+      // This is the bug: metadata says installed, but file doesn't exist
+      // isModelInstalled checks metadata, not file existence
+      expect(
+        await mockRepo.isInstalled(modelId),
+        isTrue,
+        reason: 'BUG: isInstalled returns true when metadata exists',
+      );
 
-        // After proper uninstall (metadata + file), both should be false
-        await mockRepo.deleteModel(modelId);
-        expect(await mockRepo.isInstalled(modelId), isFalse);
-      },
-    );
+      // After proper uninstall (metadata + file), both should be false
+      await mockRepo.deleteModel(modelId);
+      expect(await mockRepo.isInstalled(modelId), isFalse);
+    });
   });
 }

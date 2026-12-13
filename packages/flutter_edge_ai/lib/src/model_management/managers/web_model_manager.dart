@@ -304,9 +304,8 @@ class WebModelManager extends ModelFileManager
           // record is a release's from before the namespacing, which wrote no
           // location, so this is null unless that release's plain name
           // collided with a later install's record.
-          webLocation: (await repository.loadModel(
-            persistedFilename,
-          ))?.webLocation,
+          webLocation: (await repository.loadModel(persistedFilename))
+              ?.webLocation,
         ),
       );
       edgeAiLog(
@@ -791,9 +790,8 @@ class WebModelManager extends ModelFileManager
     // spec is another object), and fileless models (built-in OS models,
     // ONNX web text generation) read no stored file: their spec's name is a
     // carrier.
-    final readers = activeModelsOf(
-      this,
-    ).where((m) => m.type != spec.type && !readsNoFile(m));
+    final readers = activeModelsOf(this)
+        .where((m) => m.type != spec.type && !readsNoFile(m));
     final read = {
       for (final model in readers)
         for (final file in model.files) file.filename,

@@ -273,9 +273,8 @@ void main() {
     test(
       'decoded tool calls are frozen, as Message.toolCall stores them',
       () async {
-        final decoded = (await _roundTrip(
-          _everyKind(),
-        )).firstWhere((m) => m.toolCalls.length == 2);
+        final decoded = (await _roundTrip(_everyKind()))
+            .firstWhere((m) => m.toolCalls.length == 2);
         final call = decoded.toolCalls.first;
         expect(() => decoded.toolCalls.add(call), throwsUnsupportedError);
         expect(() => call.args['city'] = 'x', throwsUnsupportedError);
@@ -463,24 +462,18 @@ void main() {
       ),
     );
 
-    Future<Map<String, Object?>> valid() async =>
-        jsonDecode(
-              jsonEncode(
-                await const MessageTranscriptCodec().encode([
-                  Message.toolCall(
-                    calls: [
-                      const FunctionCallResponse(
-                        name: 'f',
-                        args: {'a': 1},
-                        id: 'i',
-                      ),
-                    ],
-                  ),
-                  Message.withImage(text: 'x', imageBytes: _bytes([1])),
-                ]),
-              ),
-            )
-            as Map<String, Object?>;
+    Future<Map<String, Object?>> valid() async => jsonDecode(
+      jsonEncode(
+        await const MessageTranscriptCodec().encode([
+          Message.toolCall(
+            calls: [
+              const FunctionCallResponse(name: 'f', args: {'a': 1}, id: 'i'),
+            ],
+          ),
+          Message.withImage(text: 'x', imageBytes: _bytes([1])),
+        ]),
+      ),
+    ) as Map<String, Object?>;
 
     Map<String, Object?> first(Map<String, Object?> json) =>
         (json['messages']! as List).first as Map<String, Object?>;
@@ -569,11 +562,10 @@ void main() {
 
     test('a media reference without a reader', () async {
       final encoded =
-          await MessageTranscriptCodec(writeMedia: (media) async => 'r').encode(
-            [
-              Message.withImage(text: 'x', imageBytes: _bytes([1])),
-            ],
-          );
+          await MessageTranscriptCodec(writeMedia: (media) async => 'r')
+              .encode([
+                Message.withImage(text: 'x', imageBytes: _bytes([1])),
+              ]);
       await refuses(
         encoded,
         'messages[0].imageBytes.ref: a media reference '
@@ -623,12 +615,11 @@ void main() {
 
     test('a malformed file, before reading any media', () async {
       final encoded =
-          await MessageTranscriptCodec(
-            writeMedia: (media) async => media.path,
-          ).encode([
-            Message.withImage(text: 'x', imageBytes: _bytes([1])),
-            Message.text(text: 'y'),
-          ]);
+          await MessageTranscriptCodec(writeMedia: (media) async => media.path)
+              .encode([
+                Message.withImage(text: 'x', imageBytes: _bytes([1])),
+                Message.text(text: 'y'),
+              ]);
       ((encoded['messages']! as List)[1] as Map)['isUser'] = 'no';
       await expectLater(
         MessageTranscriptCodec(

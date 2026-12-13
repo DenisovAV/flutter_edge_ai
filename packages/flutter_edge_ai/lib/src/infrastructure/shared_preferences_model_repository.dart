@@ -1,4 +1,5 @@
 import 'dart:convert';
+
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_edge_ai/src/model_management/utils/local_file.dart'
     show bundledResourcesAreCopies;

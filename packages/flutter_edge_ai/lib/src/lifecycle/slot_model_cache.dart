@@ -266,11 +266,10 @@ class SlotModelCache<M extends Object, K extends Object> {
 }
 
 /// A cache's [SlotModelCache.closeForRemoval], as the facade calls it.
-typedef SlotRemoval =
-    Future<void> Function(
-      Set<String> filenames,
-      Future<void> Function() remove,
-    );
+typedef SlotRemoval = Future<void> Function(
+  Set<String> filenames,
+  Future<void> Function() remove,
+);
 
 /// Each shell's STT and TTS removals, for `FlutterEdgeAi.uninstallStt` and
 /// `uninstallTts`, which reach a shell only as a `FlutterEdgeAiPlugin`. A side

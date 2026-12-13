@@ -333,9 +333,8 @@ String toolCallsRawForHistory(String raw) {
     } on FormatException {
       continue;
     }
-    if (parsed case {
-      'tool_calls': final List toolCalls,
-    } when toolCalls.isNotEmpty) {
+    if (parsed case {'tool_calls': final List toolCalls}
+        when toolCalls.isNotEmpty) {
       // Role and calls only: a chunk can carry text or reasoning next to its
       // calls, and neither is the call.
       final callOnly = <String, Object?>{

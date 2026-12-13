@@ -266,9 +266,8 @@ void main() {
         expect(artifact['spaceId'], contains('@2048'));
 
         // Same file name, other bytes.
-        File(
-          fixture.modelPath('m.tflite'),
-        ).writeAsBytesSync(Uint8List(1024 * 1024 + 32));
+        File(fixture.modelPath('m.tflite'))
+            .writeAsBytesSync(Uint8List(1024 * 1024 + 32));
         await first.close();
         final second = await plugin.createEmbeddingModel();
         await expectLater(
@@ -319,9 +318,8 @@ void main() {
         );
         final text = await at70.loadDecider(textArtifact);
         expect(
-          (await text.choose(
-            DeciderInput(EmbeddingInput.text('about b')),
-          )).choice,
+          (await text.choose(DeciderInput(EmbeddingInput.text('about b'))))
+              .choice,
           'b',
         );
       });

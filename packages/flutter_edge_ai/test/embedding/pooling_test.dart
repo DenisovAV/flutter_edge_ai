@@ -53,18 +53,15 @@ void main() {
       },
     );
 
-    test(
-      '[1, dim] (already-final) is REJECTED — must not be re-normalized (D5 trap)',
-      () {
-        // A rank-2 result is the final embedding (e.g. LiteRT). Routing it
-        // through meanPoolAndNormalize would re-apply L2 (the D5 double-
-        // normalize regression), so it must throw, forcing callers onto the
-        // EmbeddingOutputContract.pooledFinal verbatim-copy path.
-        const result = ForwardResult(values: [3, 4], shape: [1, 2]);
+    test('[1, dim] (already-final) is REJECTED — must not be re-normalized (D5 trap)', () {
+      // A rank-2 result is the final embedding (e.g. LiteRT). Routing it
+      // through meanPoolAndNormalize would re-apply L2 (the D5 double-
+      // normalize regression), so it must throw, forcing callers onto the
+      // EmbeddingOutputContract.pooledFinal verbatim-copy path.
+      const result = ForwardResult(values: [3, 4], shape: [1, 2]);
 
-        expect(() => meanPoolAndNormalize(result), throwsArgumentError);
-      },
-    );
+      expect(() => meanPoolAndNormalize(result), throwsArgumentError);
+    });
 
     test('rejects an unsupported rank', () {
       const result = ForwardResult(values: [1, 2, 3], shape: [3]);

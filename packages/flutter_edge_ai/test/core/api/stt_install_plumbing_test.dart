@@ -73,36 +73,33 @@ void main() {
   });
 
   group('STT install/get plumbing', () {
-    test(
-      'installStt().ofType().install() sets active spec; getActiveStt() dispatches to the registered backend',
-      () async {
-        await ServiceRegistry.initialize();
-        final fakeBackend = _FakeSttBackend();
-        await FlutterEdgeAi.initialize(sttBackends: [fakeBackend]);
+    test('installStt().ofType().install() sets active spec; getActiveStt() dispatches to the registered backend', () async {
+      await ServiceRegistry.initialize();
+      final fakeBackend = _FakeSttBackend();
+      await FlutterEdgeAi.initialize(sttBackends: [fakeBackend]);
 
-        final modelFile = File(path.join(sourceDir.path, 'model.tflite'));
-        await modelFile.writeAsBytes(_fakeModelBytes);
-        final tokenizerFile = File(path.join(sourceDir.path, 'tokenizer.json'));
-        await tokenizerFile.writeAsBytes(_fakeTokenizerBytes);
+      final modelFile = File(path.join(sourceDir.path, 'model.tflite'));
+      await modelFile.writeAsBytes(_fakeModelBytes);
+      final tokenizerFile = File(path.join(sourceDir.path, 'tokenizer.json'));
+      await tokenizerFile.writeAsBytes(_fakeTokenizerBytes);
 
-        final installation = await FlutterEdgeAi.installStt()
-            .modelFromFile(modelFile.path)
-            .tokenizerFromFile(tokenizerFile.path)
-            .ofType(SttModelType.moonshine)
-            .install();
+      final installation = await FlutterEdgeAi.installStt()
+          .modelFromFile(modelFile.path)
+          .tokenizerFromFile(tokenizerFile.path)
+          .ofType(SttModelType.moonshine)
+          .install();
 
-        expect(installation.spec.sttModelType, SttModelType.moonshine);
-        expect(installation.spec, isA<SttModelSpec>());
+      expect(installation.spec.sttModelType, SttModelType.moonshine);
+      expect(installation.spec, isA<SttModelSpec>());
 
-        expect(FlutterEdgeAi.hasActiveStt(), isTrue);
+      expect(FlutterEdgeAi.hasActiveStt(), isTrue);
 
-        final recognizer = await FlutterEdgeAi.getActiveStt();
-        expect(recognizer, isA<_FakeSpeechRecognizer>());
-        expect(fakeBackend.lastSpec?.sttModelType, SttModelType.moonshine);
-        expect(fakeBackend.lastConfig?.modelPath, isNotEmpty);
-        expect(fakeBackend.lastConfig?.tokenizerPath, isNotEmpty);
-      },
-    );
+      final recognizer = await FlutterEdgeAi.getActiveStt();
+      expect(recognizer, isA<_FakeSpeechRecognizer>());
+      expect(fakeBackend.lastSpec?.sttModelType, SttModelType.moonshine);
+      expect(fakeBackend.lastConfig?.modelPath, isNotEmpty);
+      expect(fakeBackend.lastConfig?.tokenizerPath, isNotEmpty);
+    });
 
     test('installStt().install() without ofType() throws StateError', () async {
       await ServiceRegistry.initialize();

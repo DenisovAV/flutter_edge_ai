@@ -76,9 +76,9 @@ void main() {
     );
     final engine = _GatedEngine();
     EngineRegistry.instance.registerAll([engine]);
-    await FlutterEdgeAi.installModel(
-      modelType: modelType,
-    ).fromNetwork('https://example.com/model.bin').install();
+    await FlutterEdgeAi.installModel(modelType: modelType)
+        .fromNetwork('https://example.com/model.bin')
+        .install();
     return engine;
   }
 
@@ -110,9 +110,9 @@ void main() {
         );
         await model.close();
 
-        await FlutterEdgeAi.installModel(
-          modelType: ModelType.gemmaIt,
-        ).fromNetwork('https://example.com/other.bin').install();
+        await FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
+            .fromNetwork('https://example.com/other.bin')
+            .install();
         final other = await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
         expect(
           engine.configs.last.multimodalOrder,
@@ -434,17 +434,15 @@ void main() {
     }
 
     await expectLater(
-      FlutterEdgeAi.getActiveModel(
-        maxTokens: 1024,
-      ).timeout(const Duration(seconds: 5)),
+      FlutterEdgeAi.getActiveModel(maxTokens: 1024)
+          .timeout(const Duration(seconds: 5)),
       throwsA(isA<Exception>()),
     );
 
     // A DIFFERENT request must also fail — promptly, and on its own merits.
     await expectLater(
-      FlutterEdgeAi.getActiveModel(
-        maxTokens: 2048,
-      ).timeout(const Duration(seconds: 5)),
+      FlutterEdgeAi.getActiveModel(maxTokens: 2048)
+          .timeout(const Duration(seconds: 5)),
       throwsA(isA<Exception>()),
     );
 
@@ -464,9 +462,8 @@ void main() {
     for (final f in installed) {
       f.writeAsBytesSync(_fakeBundleBytes);
     }
-    final recovered = await FlutterEdgeAi.getActiveModel(
-      maxTokens: 2048,
-    ).timeout(const Duration(seconds: 5));
+    final recovered = await FlutterEdgeAi.getActiveModel(maxTokens: 2048)
+        .timeout(const Duration(seconds: 5));
     expect(engine.createModelCallCount, 1, reason: 'must build, not replay');
     await recovered.close();
   });
@@ -561,38 +558,35 @@ void main() {
     },
   );
 
-  test(
-    'getActiveModel(defaults:) threads the merged runtime into RuntimeConfig',
-    () async {
-      // Guards the actual wiring, not just the pure mergeRuntimeDefault helper:
-      // a refactor that computes eff* and then passes the raw params to
-      // createModel would keep the unit test green but be caught here.
-      final engine = await installWithGatedEngine();
-      engine.release();
+  test('getActiveModel(defaults:) threads the merged runtime into RuntimeConfig', () async {
+    // Guards the actual wiring, not just the pure mergeRuntimeDefault helper:
+    // a refactor that computes eff* and then passes the raw params to
+    // createModel would keep the unit test green but be caught here.
+    final engine = await installWithGatedEngine();
+    engine.release();
 
-      // Manifest defaults with no explicit args → merged values reach the engine.
-      final m1 = await FlutterEdgeAi.getActiveModel(
-        defaults: const ModelRuntimeDefaults(
-          maxTokens: 2048,
-          supportImage: true,
-          preferredBackend: PreferredBackend.gpu,
-        ),
-      );
-      expect(engine.configs.last.maxTokens, 2048);
-      expect(engine.configs.last.supportImage, isTrue);
-      expect(engine.configs.last.preferredBackend, PreferredBackend.gpu);
+    // Manifest defaults with no explicit args → merged values reach the engine.
+    final m1 = await FlutterEdgeAi.getActiveModel(
+      defaults: const ModelRuntimeDefaults(
+        maxTokens: 2048,
+        supportImage: true,
+        preferredBackend: PreferredBackend.gpu,
+      ),
+    );
+    expect(engine.configs.last.maxTokens, 2048);
+    expect(engine.configs.last.supportImage, isTrue);
+    expect(engine.configs.last.preferredBackend, PreferredBackend.gpu);
 
-      // Explicit argument wins over the manifest default (and rebuilds).
-      final m2 = await FlutterEdgeAi.getActiveModel(
-        maxTokens: 512,
-        defaults: const ModelRuntimeDefaults(maxTokens: 2048),
-      );
-      expect(engine.configs.last.maxTokens, 512);
-      expect(identical(m1, m2), isFalse);
+    // Explicit argument wins over the manifest default (and rebuilds).
+    final m2 = await FlutterEdgeAi.getActiveModel(
+      maxTokens: 512,
+      defaults: const ModelRuntimeDefaults(maxTokens: 2048),
+    );
+    expect(engine.configs.last.maxTokens, 512);
+    expect(identical(m1, m2), isFalse);
 
-      await FlutterEdgeAiPlugin.instance.initializedModel?.close();
-    },
-  );
+    await FlutterEdgeAiPlugin.instance.initializedModel?.close();
+  });
 }
 
 /// An engine whose createModel blocks until [release] is called, so a test can

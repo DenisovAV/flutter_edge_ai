@@ -207,9 +207,8 @@ void main() {
 
     test('another model id', () async {
       await expectLater(
-        _embedder(
-          backend: PreferredBackend.cpu,
-        ).loadDecider(await fitted(), embedderId: 'eg2-740m'),
+        _embedder(backend: PreferredBackend.cpu)
+            .loadDecider(await fitted(), embedderId: 'eg2-740m'),
         throwsA(
           isA<DeciderSpaceMismatchException>()
               .having((e) => e.expected, 'expected', contains('eg2-270m'))
@@ -220,9 +219,8 @@ void main() {
 
     test('the NPU instead of the CPU', () async {
       await expectLater(
-        _embedder(
-          backend: PreferredBackend.npu,
-        ).loadDecider(await fitted(), embedderId: 'eg2-270m'),
+        _embedder(backend: PreferredBackend.npu)
+            .loadDecider(await fitted(), embedderId: 'eg2-270m'),
         throwsA(
           isA<DeciderSpaceMismatchException>().having(
             (e) => e.actual,

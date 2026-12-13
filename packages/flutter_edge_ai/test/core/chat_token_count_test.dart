@@ -296,9 +296,8 @@ final class _Watch {
 
   static bool _same(List<Message> a, List<Message> b) =>
       a.length == b.length &&
-      [
-        for (var i = 0; i < a.length; i++) identical(a[i], b[i]),
-      ].every((x) => x);
+      [for (var i = 0; i < a.length; i++) identical(a[i], b[i])]
+          .every((x) => x);
 }
 
 /// Lets [InferenceChat.contextWindowChanges], which delivers asynchronously,
@@ -668,9 +667,8 @@ void main() {
       expect(reply, isA<FunctionCallResponse>());
       expect(chat.fullHistory.last.type, MessageType.toolCall);
       // The tools prompt and the question, as sent, and the call it holds.
-      final held = [
-        for (final m in sessions.single.staged) m.text.length,
-      ].fold<int>(0, (a, b) => a + b);
+      final held = [for (final m in sessions.single.staged) m.text.length]
+          .fold<int>(0, (a, b) => a + b);
       expect(chat.currentTokens, held + call.length);
     });
   }
@@ -1366,32 +1364,29 @@ void main() {
 
     group('prefix: true is an ordinary message', () {
       // ignore_for_file: deprecated_member_use_from_same_package
-      test(
-        'kept at its position, counted, trimmed away and not replayed',
-        () async {
-          final (chat, sessions) = await _chat(maxTokens: 300);
-          // [pinned, image message]: the flag changes nothing about either.
-          await chat.addQueryChunk(
-            const Message(text: 'pinned', isUser: true),
-            false,
-            true,
-          );
-          await chat.addQueryChunk(
-            Message(text: 'a', imageBytes: _image, isUser: true),
-          );
-          expect([for (final m in chat.fullHistory) m.text], ['pinned', 'a']);
-          expect(chat.currentTokens, 6 + 258);
-          await _reply(chat);
-          // 'pinned' (6), 'a' (258), 'bb' (2); 40 more reach 300: the oldest go.
-          final long = 'c' * 40;
-          await chat.addQuery(Message(text: long, isUser: true));
-          final event = await single(chat);
-          expect(event.start, 2, reason: 'pinned and a left, in order');
-          expect([for (final m in event.forgotten!) m.text], ['pinned', 'a']);
-          expect(_texts(sessions.last), ['bb', long]);
-          expect(_texts(sessions.last), isNot(contains('pinned')));
-        },
-      );
+      test('kept at its position, counted, trimmed away and not replayed', () async {
+        final (chat, sessions) = await _chat(maxTokens: 300);
+        // [pinned, image message]: the flag changes nothing about either.
+        await chat.addQueryChunk(
+          const Message(text: 'pinned', isUser: true),
+          false,
+          true,
+        );
+        await chat.addQueryChunk(
+          Message(text: 'a', imageBytes: _image, isUser: true),
+        );
+        expect([for (final m in chat.fullHistory) m.text], ['pinned', 'a']);
+        expect(chat.currentTokens, 6 + 258);
+        await _reply(chat);
+        // 'pinned' (6), 'a' (258), 'bb' (2); 40 more reach 300: the oldest go.
+        final long = 'c' * 40;
+        await chat.addQuery(Message(text: long, isUser: true));
+        final event = await single(chat);
+        expect(event.start, 2, reason: 'pinned and a left, in order');
+        expect([for (final m in event.forgotten!) m.text], ['pinned', 'a']);
+        expect(_texts(sessions.last), ['bb', long]);
+        expect(_texts(sessions.last), isNot(contains('pinned')));
+      });
 
       test('replayed in order: not moved to the front', () async {
         final (chat, sessions) = await _chat(maxTokens: 300);

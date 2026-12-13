@@ -360,10 +360,8 @@ void main() {
         'platform (dart2js reads it as the int 2); a later schema\'s own '
         'fractions elsewhere stay its own', () {
       for (final written in ['2.0', '2e0', '2E0', '1.0']) {
-        final raw = jsonEncode({
-          ...json(),
-          'schema': 2,
-        }).replaceFirst('"schema":2', '"schema":$written');
+        final raw = jsonEncode({...json(), 'schema': 2})
+            .replaceFirst('"schema":2', '"schema":$written');
         expect(raw, contains('"schema":$written'));
         expect(classifyManifest(_id, raw), isA<CorruptManifest>(), reason: raw);
       }
@@ -453,9 +451,8 @@ void main() {
     });
 
     test('item 75: a schema key written with an escape is the same key', () {
-      final escaped = jsonEncode(
-        json(),
-      ).replaceFirst('"schema":1', r'"sch\u0065ma":1');
+      final escaped = jsonEncode(json())
+          .replaceFirst('"schema":1', r'"sch\u0065ma":1');
       expect(escaped, contains(r'sch\u0065ma'));
       expect(classifyManifest(_id, escaped), isA<OwnManifest>());
       final twice = jsonEncode(json()).replaceFirst('{', r'{"sch\u0065ma":2,');
@@ -579,9 +576,10 @@ void main() {
         ),
       ]) {
         expect(
-          (classifyManifest(_id, jsonEncode(withFirst(change)))
-                  as CorruptManifest)
-              .reason,
+          (classifyManifest(
+            _id,
+            jsonEncode(withFirst(change)),
+          ) as CorruptManifest).reason,
           'schema 1: $reason',
           reason: '$change',
         );
@@ -625,9 +623,10 @@ void main() {
         ('2026-13-01T08:00:00.000Z', 'not a real date'),
       ]) {
         expect(
-          (classifyManifest(_id, jsonEncode({...json(), 'installedAt': bad}))
-                  as CorruptManifest)
-              .reason,
+          (classifyManifest(
+            _id,
+            jsonEncode({...json(), 'installedAt': bad}),
+          ) as CorruptManifest).reason,
           'schema 1: installedAt ($why)',
           reason: bad,
         );
@@ -715,24 +714,18 @@ void main() {
     test('item 73: a schema of more than 15 digits is corrupt (dart2js reads '
         'it as an int it cannot hold exactly)', () {
       for (final digits in ['1000000000000000', '100000000000000000000']) {
-        final raw = jsonEncode({
-          ...json(),
-          'schema': 2,
-        }).replaceFirst('"schema":2', '"schema":$digits');
+        final raw = jsonEncode({...json(), 'schema': 2})
+            .replaceFirst('"schema":2', '"schema":$digits');
         expect(classifyManifest(_id, raw), isA<CorruptManifest>(), reason: raw);
       }
-      final fifteen = jsonEncode({
-        ...json(),
-        'schema': 2,
-      }).replaceFirst('"schema":2', '"schema":100000000000000');
+      final fifteen = jsonEncode({...json(), 'schema': 2})
+          .replaceFirst('"schema":2', '"schema":100000000000000');
       expect(classifyManifest(_id, fifteen), isA<ForeignManifest>());
     });
 
     test('item 82: a schema written -0 is corrupt on every compiler', () {
-      final raw = jsonEncode({
-        ...json(),
-        'schema': 7,
-      }).replaceFirst('"schema":7', '"schema":-0');
+      final raw = jsonEncode({...json(), 'schema': 7})
+          .replaceFirst('"schema":7', '"schema":-0');
       expect(classifyManifest(_id, raw), isA<CorruptManifest>());
     });
 

@@ -124,7 +124,7 @@ and was measured on a Panther Lake PC, 2026-10-21; see
 
 ## Requirements
 
-- **Flutter** ≥ 3.44.0
+- **Flutter** ≥ 3.47.0 (core 2.9.1; on 3.44–3.46 an app resolves core 2.9.0)
 - **macOS**: Apple Silicon (arm64); 14.0 with `flutter_edge_ai_litertlm` (and so `flutter_edge_ai_speech`) or `flutter_edge_ai_llama`, 12.0 with `flutter_edge_ai_builtin_ai`
 - **Windows**: 10/11 64-bit. LiteRT-LM needs no Visual C++ Redistributable (see below); `flutter_edge_ai_llama`'s Windows runtime comes from llamadart; whether its current archive carries the Visual C++ runtime is not checked (see [llama.cpp](/docs/llama)).
 - **Linux**: glibc ≥ 2.34, libstdc++ ≥ 6.0.30 (Ubuntu 22.04+, Debian 12+, Fedora 36+, RHEL 10+ — RHEL 9 ships GCC 11's libstdc++, which is too old)

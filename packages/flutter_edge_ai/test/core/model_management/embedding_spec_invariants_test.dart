@@ -266,9 +266,8 @@ void main() {
             'active': true,
             'name': 'x',
             'modelSource': ModelSource.network('https://h/x.litertlm').encode(),
-            'tokenizerSource': ModelSource.network(
-              'https://h/t.model',
-            ).encode(),
+            'tokenizerSource': ModelSource.network('https://h/t.model')
+                .encode(),
             'modelFilename': 'x.litertlm',
             'tokenizerFilename': 'x__t.model',
             'modelFilenameExplicit': false,

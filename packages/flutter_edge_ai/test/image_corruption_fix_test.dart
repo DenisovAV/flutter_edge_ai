@@ -1,6 +1,7 @@
 @TestOn('!vm')
 import 'dart:convert';
 import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 
@@ -123,29 +124,32 @@ void main() {
       expect(result.validationPassed, isFalse);
     });
 
-    test('MultimodalImageHandler handles processing errors gracefully', () async {
-      // Test error handling with invalid image data
-      try {
-        final result = await MultimodalImageHandler.processImageForAI(
-          imageBytes: Uint8List.fromList([
-            0x00,
-            0x01,
-            0x02,
-          ]), // Invalid image data
-          modelType: ModelType.gemmaIt,
-          enableValidation: false,
-          enableProcessing: true,
-        );
+    test(
+      'MultimodalImageHandler handles processing errors gracefully',
+      () async {
+        // Test error handling with invalid image data
+        try {
+          final result = await MultimodalImageHandler.processImageForAI(
+            imageBytes: Uint8List.fromList([
+              0x00,
+              0x01,
+              0x02,
+            ]), // Invalid image data
+            modelType: ModelType.gemmaIt,
+            enableValidation: false,
+            enableProcessing: true,
+          );
 
-        expect(result, isA<MultimodalImageResult>());
-        expect(result.success, isFalse);
-        expect(result.error, isNotNull);
-        expect(result.error!.errorType, equals(ErrorType.imageFormat));
-      } catch (e) {
-        // If exception is thrown instead of returning error result, that's also acceptable
-        expect(e, isA<Exception>());
-      }
-    });
+          expect(result, isA<MultimodalImageResult>());
+          expect(result.success, isFalse);
+          expect(result.error, isNotNull);
+          expect(result.error!.errorType, equals(ErrorType.imageFormat));
+        } catch (e) {
+          // If exception is thrown instead of returning error result, that's also acceptable
+          expect(e, isA<Exception>());
+        }
+      },
+    );
 
     test('Response validation detects corruption', () {
       final processedImage = ProcessedImage(

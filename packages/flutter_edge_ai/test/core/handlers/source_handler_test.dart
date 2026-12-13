@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
@@ -97,9 +98,8 @@ void main() {
       final source = NetworkSource('https://example.com/model.bin');
       const targetPath = '/data/model.bin';
 
-      when(
-        () => mockFileSystem.getWriteTargetPath(any()),
-      ).thenAnswer((_) async => targetPath);
+      when(() => mockFileSystem.getWriteTargetPath(any()))
+          .thenAnswer((_) async => targetPath);
       when(
         () => mockDownloadService.download(
           any(),
@@ -107,9 +107,8 @@ void main() {
           token: any(named: 'token'),
         ),
       ).thenAnswer((_) async {});
-      when(
-        () => mockFileSystem.getFileSize(any()),
-      ).thenAnswer((_) async => 1024);
+      when(() => mockFileSystem.getFileSize(any()))
+          .thenAnswer((_) async => 1024);
       when(() => mockRepository.saveModel(any())).thenAnswer((_) async {});
 
       await handler.install(source);
@@ -137,9 +136,8 @@ void main() {
             cancelToken: any(named: 'cancelToken'),
           ),
         ).thenAnswer((_) async {});
-        when(
-          () => mockFileSystem.getFileSize(targetPath),
-        ).thenAnswer((_) async => 2048);
+        when(() => mockFileSystem.getFileSize(targetPath))
+            .thenAnswer((_) async => 2048);
         when(() => mockRepository.saveModel(any())).thenAnswer((_) async {});
 
         await handler.install(
@@ -150,9 +148,8 @@ void main() {
         verify(
           () => mockFileSystem.getWriteTargetPath('moonshine-tiny__model.bin'),
         ).called(1);
-        final captured = verify(
-          () => mockRepository.saveModel(captureAny()),
-        ).captured;
+        final captured = verify(() => mockRepository.saveModel(captureAny()))
+            .captured;
         final savedInfo = captured.single as ModelInfo;
         expect(savedInfo.id, 'moonshine-tiny__model.bin');
       },
@@ -161,9 +158,8 @@ void main() {
     test('threads modelType into the saved ModelInfo.type (#391)', () async {
       final source = NetworkSource('https://example.com/model.bin');
       const targetPath = '/data/model.bin';
-      when(
-        () => mockFileSystem.getWriteTargetPath(any()),
-      ).thenAnswer((_) async => targetPath);
+      when(() => mockFileSystem.getWriteTargetPath(any()))
+          .thenAnswer((_) async => targetPath);
       when(
         () => mockDownloadService.download(
           any(),
@@ -172,9 +168,8 @@ void main() {
           cancelToken: any(named: 'cancelToken'),
         ),
       ).thenAnswer((_) async {});
-      when(
-        () => mockFileSystem.getFileSize(targetPath),
-      ).thenAnswer((_) async => 2048);
+      when(() => mockFileSystem.getFileSize(targetPath))
+          .thenAnswer((_) async => 2048);
       when(() => mockRepository.saveModel(any())).thenAnswer((_) async {});
 
       // Default is inference; an explicit type must reach ModelInfo.type
@@ -182,9 +177,9 @@ void main() {
       await handler.install(source);
       await handler.install(source, modelType: ModelType.stt);
 
-      final saved = verify(
-        () => mockRepository.saveModel(captureAny()),
-      ).captured.cast<ModelInfo>();
+      final saved = verify(() => mockRepository.saveModel(captureAny()))
+          .captured
+          .cast<ModelInfo>();
       expect(saved[0].type, ModelType.inference);
       expect(saved[1].type, ModelType.stt);
     });
@@ -194,9 +189,8 @@ void main() {
       const targetPath = '/data/model.bin';
       final progressStream = Stream<int>.fromIterable([0, 25, 50, 75, 100]);
 
-      when(
-        () => mockFileSystem.getWriteTargetPath(any()),
-      ).thenAnswer((_) async => targetPath);
+      when(() => mockFileSystem.getWriteTargetPath(any()))
+          .thenAnswer((_) async => targetPath);
       when(
         () => mockDownloadService.downloadWithProgress(
           any(),
@@ -204,9 +198,8 @@ void main() {
           token: any(named: 'token'),
         ),
       ).thenAnswer((_) => progressStream);
-      when(
-        () => mockFileSystem.getFileSize(any()),
-      ).thenAnswer((_) async => 1024);
+      when(() => mockFileSystem.getFileSize(any()))
+          .thenAnswer((_) async => 1024);
       when(() => mockRepository.saveModel(any())).thenAnswer((_) async {});
 
       final progress = await handler.installWithProgress(source).toList();
@@ -230,9 +223,8 @@ void main() {
       final source = NetworkSource('https://huggingface.co/models/test.bin');
       const targetPath = '/data/model.bin';
 
-      when(
-        () => mockFileSystem.getWriteTargetPath(any()),
-      ).thenAnswer((_) async => targetPath);
+      when(() => mockFileSystem.getWriteTargetPath(any()))
+          .thenAnswer((_) async => targetPath);
       when(
         () => mockDownloadService.download(
           any(),
@@ -240,9 +232,8 @@ void main() {
           token: any(named: 'token'),
         ),
       ).thenAnswer((_) async {});
-      when(
-        () => mockFileSystem.getFileSize(any()),
-      ).thenAnswer((_) async => 1024);
+      when(() => mockFileSystem.getFileSize(any()))
+          .thenAnswer((_) async => 1024);
       when(() => mockRepository.saveModel(any())).thenAnswer((_) async {});
 
       await handler.install(source);
@@ -263,9 +254,8 @@ void main() {
       () async {
         final source = NetworkSource('https://example.com/model.bin');
         const targetPath = '/data/model.bin';
-        when(
-          () => mockFileSystem.getWriteTargetPath(any()),
-        ).thenAnswer((_) async => targetPath);
+        when(() => mockFileSystem.getWriteTargetPath(any()))
+            .thenAnswer((_) async => targetPath);
         when(
           () => mockDownloadService.download(
             any(),
@@ -273,9 +263,8 @@ void main() {
             token: any(named: 'token'),
           ),
         ).thenAnswer((_) async {});
-        when(
-          () => mockFileSystem.getFileSize(any()),
-        ).thenAnswer((_) async => 0);
+        when(() => mockFileSystem.getFileSize(any()))
+            .thenAnswer((_) async => 0);
         when(() => mockRepository.saveModel(any())).thenAnswer((_) async {});
 
         await expectLater(handler.install(source), throwsA(isA<StateError>()));
@@ -287,9 +276,8 @@ void main() {
         'landed at targetPath (0 bytes)', () async {
       final source = NetworkSource('https://example.com/model.bin');
       const targetPath = '/data/model.bin';
-      when(
-        () => mockFileSystem.getWriteTargetPath(any()),
-      ).thenAnswer((_) async => targetPath);
+      when(() => mockFileSystem.getWriteTargetPath(any()))
+          .thenAnswer((_) async => targetPath);
       when(
         () => mockDownloadService.downloadWithProgress(
           any(),
@@ -350,18 +338,14 @@ void main() {
       const targetPath = '/data/model.bin';
       final assetData = Uint8List.fromList([1, 2, 3, 4]);
 
-      when(
-        () => mockAssetLoader.loadAsset(any()),
-      ).thenAnswer((_) async => assetData);
-      when(
-        () => mockFileSystem.getWriteTargetPath(any()),
-      ).thenAnswer((_) async => targetPath);
-      when(
-        () => mockFileSystem.writeFile(any(), any()),
-      ).thenAnswer((_) async {});
-      when(
-        () => mockFileSystem.getFileSize(any()),
-      ).thenAnswer((_) async => assetData.length);
+      when(() => mockAssetLoader.loadAsset(any()))
+          .thenAnswer((_) async => assetData);
+      when(() => mockFileSystem.getWriteTargetPath(any()))
+          .thenAnswer((_) async => targetPath);
+      when(() => mockFileSystem.writeFile(any(), any()))
+          .thenAnswer((_) async {});
+      when(() => mockFileSystem.getFileSize(any()))
+          .thenAnswer((_) async => assetData.length);
       when(() => mockRepository.saveModel(any())).thenAnswer((_) async {});
 
       await handler.install(source);
@@ -380,18 +364,14 @@ void main() {
       const targetPath = '/data/model.bin';
       final assetData = Uint8List.fromList([1, 2, 3, 4]);
 
-      when(
-        () => mockAssetLoader.loadAsset(any()),
-      ).thenAnswer((_) async => assetData);
-      when(
-        () => mockFileSystem.getWriteTargetPath(any()),
-      ).thenAnswer((_) async => targetPath);
-      when(
-        () => mockFileSystem.writeFile(any(), any()),
-      ).thenAnswer((_) async {});
-      when(
-        () => mockFileSystem.getFileSize(any()),
-      ).thenAnswer((_) async => assetData.length);
+      when(() => mockAssetLoader.loadAsset(any()))
+          .thenAnswer((_) async => assetData);
+      when(() => mockFileSystem.getWriteTargetPath(any()))
+          .thenAnswer((_) async => targetPath);
+      when(() => mockFileSystem.writeFile(any(), any()))
+          .thenAnswer((_) async {});
+      when(() => mockFileSystem.getFileSize(any()))
+          .thenAnswer((_) async => assetData.length);
       when(() => mockRepository.saveModel(any())).thenAnswer((_) async {});
 
       final progress = await handler.installWithProgress(source).toList();
@@ -410,18 +390,14 @@ void main() {
       const targetPath = '/data/model.bin';
       final assetData = Uint8List.fromList([1, 2, 3, 4]);
 
-      when(
-        () => mockAssetLoader.loadAsset(any()),
-      ).thenAnswer((_) async => assetData);
-      when(
-        () => mockFileSystem.getWriteTargetPath(any()),
-      ).thenAnswer((_) async => targetPath);
-      when(
-        () => mockFileSystem.writeFile(any(), any()),
-      ).thenAnswer((_) async {});
-      when(
-        () => mockFileSystem.getFileSize(any()),
-      ).thenAnswer((_) async => assetData.length);
+      when(() => mockAssetLoader.loadAsset(any()))
+          .thenAnswer((_) async => assetData);
+      when(() => mockFileSystem.getWriteTargetPath(any()))
+          .thenAnswer((_) async => targetPath);
+      when(() => mockFileSystem.writeFile(any(), any()))
+          .thenAnswer((_) async {});
+      when(() => mockFileSystem.getFileSize(any()))
+          .thenAnswer((_) async => assetData.length);
       when(() => mockRepository.saveModel(any())).thenAnswer((_) async {});
 
       await handler.install(source1);
@@ -430,9 +406,8 @@ void main() {
       // Both should normalize to 'assets/models/test.bin' for the loadAsset
       // (rootBundle) path. The native lookup key (without prefix) is used
       // separately on the large_file_handler path.
-      verify(
-        () => mockAssetLoader.loadAsset('assets/models/test.bin'),
-      ).called(2);
+      verify(() => mockAssetLoader.loadAsset('assets/models/test.bin'))
+          .called(2);
     });
 
     test('install throws and does NOT save metadata when the copied asset is '
@@ -440,15 +415,12 @@ void main() {
       final source = AssetSource('models/test.bin');
       const targetPath = '/data/model.bin';
       final assetData = Uint8List.fromList([1, 2, 3, 4]);
-      when(
-        () => mockAssetLoader.loadAsset(any()),
-      ).thenAnswer((_) async => assetData);
-      when(
-        () => mockFileSystem.getWriteTargetPath(any()),
-      ).thenAnswer((_) async => targetPath);
-      when(
-        () => mockFileSystem.writeFile(any(), any()),
-      ).thenAnswer((_) async {});
+      when(() => mockAssetLoader.loadAsset(any()))
+          .thenAnswer((_) async => assetData);
+      when(() => mockFileSystem.getWriteTargetPath(any()))
+          .thenAnswer((_) async => targetPath);
+      when(() => mockFileSystem.writeFile(any(), any()))
+          .thenAnswer((_) async {});
       when(() => mockFileSystem.getFileSize(any())).thenAnswer((_) async => 0);
       when(() => mockRepository.saveModel(any())).thenAnswer((_) async {});
 
@@ -495,19 +467,16 @@ void main() {
       final source = BundledSource('test.bin');
       const bundledPath = '/native/resources/test.bin';
 
-      when(
-        () => mockFileSystem.getBundledResourcePath(any()),
-      ).thenAnswer((_) async => bundledPath);
-      when(
-        () => mockFileSystem.getFileSize(any()),
-      ).thenAnswer((_) async => 2048);
+      when(() => mockFileSystem.getBundledResourcePath(any()))
+          .thenAnswer((_) async => bundledPath);
+      when(() => mockFileSystem.getFileSize(any()))
+          .thenAnswer((_) async => 2048);
       when(() => mockRepository.saveModel(any())).thenAnswer((_) async {});
 
       await handler.install(source);
 
-      verify(
-        () => mockFileSystem.getBundledResourcePath(source.resourceName),
-      ).called(1);
+      verify(() => mockFileSystem.getBundledResourcePath(source.resourceName))
+          .called(1);
       verify(() => mockRepository.saveModel(any())).called(1);
     });
 
@@ -515,12 +484,10 @@ void main() {
       final source = BundledSource('test.bin');
       const bundledPath = '/native/resources/test.bin';
 
-      when(
-        () => mockFileSystem.getBundledResourcePath(any()),
-      ).thenAnswer((_) async => bundledPath);
-      when(
-        () => mockFileSystem.getFileSize(any()),
-      ).thenAnswer((_) async => 2048);
+      when(() => mockFileSystem.getBundledResourcePath(any()))
+          .thenAnswer((_) async => bundledPath);
+      when(() => mockFileSystem.getFileSize(any()))
+          .thenAnswer((_) async => 2048);
       when(() => mockRepository.saveModel(any())).thenAnswer((_) async {});
 
       final progress = await handler.installWithProgress(source).toList();
@@ -540,19 +507,16 @@ void main() {
       final source = BundledSource('test.bin');
       const bundledPath = '/platform/specific/test.bin';
 
-      when(
-        () => mockFileSystem.getBundledResourcePath(any()),
-      ).thenAnswer((_) async => bundledPath);
-      when(
-        () => mockFileSystem.getFileSize(any()),
-      ).thenAnswer((_) async => 2048);
+      when(() => mockFileSystem.getBundledResourcePath(any()))
+          .thenAnswer((_) async => bundledPath);
+      when(() => mockFileSystem.getFileSize(any()))
+          .thenAnswer((_) async => 2048);
       when(() => mockRepository.saveModel(any())).thenAnswer((_) async {});
 
       await handler.install(source);
 
-      verify(
-        () => mockFileSystem.getBundledResourcePath(source.resourceName),
-      ).called(1);
+      verify(() => mockFileSystem.getBundledResourcePath(source.resourceName))
+          .called(1);
     });
   });
 
@@ -596,37 +560,31 @@ void main() {
     test('install registers external file and protects it', () async {
       final source = FileSource('/tmp/external/model.bin');
 
-      when(
-        () => mockFileSystem.fileExists(any()),
-      ).thenAnswer((_) async => true);
-      when(
-        () => mockFileSystem.getFileSize(any()),
-      ).thenAnswer((_) async => 3072);
-      when(
-        () => mockFileSystem.registerExternalFile(any(), any()),
-      ).thenAnswer((_) async {});
+      when(() => mockFileSystem.fileExists(any()))
+          .thenAnswer((_) async => true);
+      when(() => mockFileSystem.getFileSize(any()))
+          .thenAnswer((_) async => 3072);
+      when(() => mockFileSystem.registerExternalFile(any(), any()))
+          .thenAnswer((_) async {});
       when(() => mockRegistry.protect(any())).thenAnswer((_) async {});
-      when(
-        () => mockRegistry.registerExternalPath(any(), any()),
-      ).thenAnswer((_) async {});
+      when(() => mockRegistry.registerExternalPath(any(), any()))
+          .thenAnswer((_) async {});
       when(() => mockRepository.saveModel(any())).thenAnswer((_) async {});
 
       await handler.install(source);
 
       verify(() => mockFileSystem.fileExists(source.path)).called(1);
       verify(() => mockRegistry.protect(any())).called(1);
-      verify(
-        () => mockRegistry.registerExternalPath(any(), source.path),
-      ).called(1);
+      verify(() => mockRegistry.registerExternalPath(any(), source.path))
+          .called(1);
       verify(() => mockRepository.saveModel(any())).called(1);
     });
 
     test('install throws if external file does not exist', () async {
       final source = FileSource('/tmp/nonexistent.bin');
 
-      when(
-        () => mockFileSystem.fileExists(any()),
-      ).thenAnswer((_) async => false);
+      when(() => mockFileSystem.fileExists(any()))
+          .thenAnswer((_) async => false);
 
       expect(() => handler.install(source), throwsA(isA<Exception>()));
 
@@ -638,19 +596,15 @@ void main() {
     test('installWithProgress reports single 100% progress', () async {
       final source = FileSource('/tmp/external/model.bin');
 
-      when(
-        () => mockFileSystem.fileExists(any()),
-      ).thenAnswer((_) async => true);
-      when(
-        () => mockFileSystem.getFileSize(any()),
-      ).thenAnswer((_) async => 3072);
-      when(
-        () => mockFileSystem.registerExternalFile(any(), any()),
-      ).thenAnswer((_) async {});
+      when(() => mockFileSystem.fileExists(any()))
+          .thenAnswer((_) async => true);
+      when(() => mockFileSystem.getFileSize(any()))
+          .thenAnswer((_) async => 3072);
+      when(() => mockFileSystem.registerExternalFile(any(), any()))
+          .thenAnswer((_) async {});
       when(() => mockRegistry.protect(any())).thenAnswer((_) async {});
-      when(
-        () => mockRegistry.registerExternalPath(any(), any()),
-      ).thenAnswer((_) async {});
+      when(() => mockRegistry.registerExternalPath(any(), any()))
+          .thenAnswer((_) async {});
       when(() => mockRepository.saveModel(any())).thenAnswer((_) async {});
 
       final progress = await handler.installWithProgress(source).toList();
@@ -666,43 +620,35 @@ void main() {
     test('protects external file from cleanup operations', () async {
       final source = FileSource('/important/user/model.bin');
 
-      when(
-        () => mockFileSystem.fileExists(any()),
-      ).thenAnswer((_) async => true);
-      when(
-        () => mockFileSystem.getFileSize(any()),
-      ).thenAnswer((_) async => 4096);
-      when(
-        () => mockFileSystem.registerExternalFile(any(), any()),
-      ).thenAnswer((_) async {});
+      when(() => mockFileSystem.fileExists(any()))
+          .thenAnswer((_) async => true);
+      when(() => mockFileSystem.getFileSize(any()))
+          .thenAnswer((_) async => 4096);
+      when(() => mockFileSystem.registerExternalFile(any(), any()))
+          .thenAnswer((_) async {});
       when(() => mockRegistry.protect(any())).thenAnswer((_) async {});
-      when(
-        () => mockRegistry.registerExternalPath(any(), any()),
-      ).thenAnswer((_) async {});
+      when(() => mockRegistry.registerExternalPath(any(), any()))
+          .thenAnswer((_) async {});
       when(() => mockRepository.saveModel(any())).thenAnswer((_) async {});
 
       await handler.install(source);
 
       // File should be protected to prevent deletion during cleanup
       verify(() => mockRegistry.protect(any())).called(1);
-      verify(
-        () => mockRegistry.registerExternalPath(any(), source.path),
-      ).called(1);
+      verify(() => mockRegistry.registerExternalPath(any(), source.path))
+          .called(1);
     });
 
     test('install throws and does NOT save metadata when the external file is '
         'present but 0 bytes', () async {
       final source = FileSource('/tmp/external/model.bin');
-      when(
-        () => mockFileSystem.fileExists(any()),
-      ).thenAnswer((_) async => true);
-      when(
-        () => mockFileSystem.registerExternalFile(any(), any()),
-      ).thenAnswer((_) async {});
+      when(() => mockFileSystem.fileExists(any()))
+          .thenAnswer((_) async => true);
+      when(() => mockFileSystem.registerExternalFile(any(), any()))
+          .thenAnswer((_) async {});
       when(() => mockRegistry.protect(any())).thenAnswer((_) async {});
-      when(
-        () => mockRegistry.registerExternalPath(any(), any()),
-      ).thenAnswer((_) async {});
+      when(() => mockRegistry.registerExternalPath(any(), any()))
+          .thenAnswer((_) async {});
       when(() => mockFileSystem.getFileSize(any())).thenAnswer((_) async => 0);
       when(() => mockRepository.saveModel(any())).thenAnswer((_) async {});
 

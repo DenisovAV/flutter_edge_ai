@@ -9,6 +9,7 @@ import 'dart:convert'
     show JsonUnsupportedObjectError, base64, jsonDecode, jsonEncode;
 import 'dart:math' as math;
 import 'dart:typed_data';
+
 import 'package:flutter_edge_ai/src/lifecycle/core_closer.dart'
     show isRetiredOf;
 

@@ -19,11 +19,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fake_embedder.dart';
 
-final _json =
-    jsonDecode(
-          File('test/decision/fixtures/dq1_fixture.json').readAsStringSync(),
-        )
-        as Map<String, Object?>;
+final _json = jsonDecode(
+  File('test/decision/fixtures/dq1_fixture.json').readAsStringSync(),
+) as Map<String, Object?>;
 final _bin = File('test/decision/fixtures/dq1_fixture.bin').readAsBytesSync();
 final int _d = _json['dimension']! as int;
 final _expected = _json['expected']! as Map<String, Object?>;

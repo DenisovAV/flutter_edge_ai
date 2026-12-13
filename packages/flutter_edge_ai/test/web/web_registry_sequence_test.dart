@@ -109,8 +109,7 @@ void main() {
       throwsA(
         isA<_LiteRtLmReached>(),
       ), // reaches the real build path (sentinel), NOT UnsupportedError
-      reason:
-          '.litertlm routes to the real litertlm engine, which builds (not throws-unsupported)',
+      reason: '.litertlm routes to the real litertlm engine, which builds (not throws-unsupported)',
     );
   });
 }

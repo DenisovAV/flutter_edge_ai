@@ -489,9 +489,8 @@ void main() {
 
     // The session's engine code (a listener made during one of its turns)
     // asks for the model's close.
-    final closing = CoreCloser.of(
-      session,
-    ).runInEngine(() => closeUntimedOf(model));
+    final closing = CoreCloser.of(session)
+        .runInEngine(() => closeUntimedOf(model));
     await pumpEventQueue();
     expect(order, ['session starts']);
 
@@ -517,9 +516,9 @@ void main() {
       });
       callbackDone.complete();
 
-      await CoreCloser.of(
-        model,
-      ).closeUntimed().timeout(const Duration(seconds: 2));
+      await CoreCloser.of(model)
+          .closeUntimed()
+          .timeout(const Duration(seconds: 2));
       expect(session.isClosed, isTrue);
       expect(model.isClosed, isTrue);
     },
@@ -561,9 +560,9 @@ void main() {
       });
       callbackDone.complete();
 
-      await CoreCloser.of(
-        model,
-      ).closeUntimed().timeout(const Duration(seconds: 2));
+      await CoreCloser.of(model)
+          .closeUntimed()
+          .timeout(const Duration(seconds: 2));
       expect(engineSession.isClosed, isTrue);
       expect(model.isClosed, isTrue);
     },
@@ -637,9 +636,9 @@ void main() {
       'the session\'s teardown waits for that turn', () async {
     final session = _SelfClosingTurnSession();
 
-    final text = await startEngineTurn(
-      session,
-    ).text.toList().timeout(const Duration(seconds: 2));
+    final text = await startEngineTurn(session).text
+        .toList()
+        .timeout(const Duration(seconds: 2));
 
     expect(text, ['a']);
     await pumpEventQueue();

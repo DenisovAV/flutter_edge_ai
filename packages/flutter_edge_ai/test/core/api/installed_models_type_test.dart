@@ -63,88 +63,80 @@ void main() {
     }
   });
 
-  test(
-    'an installed STT model is listed under stt, not inference (#391)',
-    () async {
-      await ServiceRegistry.initialize();
-      await FlutterEdgeAi.initialize(sttBackends: [_FakeSttBackend()]);
+  test('an installed STT model is listed under stt, not inference (#391)', () async {
+    await ServiceRegistry.initialize();
+    await FlutterEdgeAi.initialize(sttBackends: [_FakeSttBackend()]);
 
-      final modelFile = File(path.join(sourceDir.path, 'model.tflite'));
-      await modelFile.writeAsBytes(_fakeModelBytes);
-      final tokenizerFile = File(path.join(sourceDir.path, 'tokenizer.json'));
-      await tokenizerFile.writeAsBytes(_fakeTokenizerBytes);
+    final modelFile = File(path.join(sourceDir.path, 'model.tflite'));
+    await modelFile.writeAsBytes(_fakeModelBytes);
+    final tokenizerFile = File(path.join(sourceDir.path, 'tokenizer.json'));
+    await tokenizerFile.writeAsBytes(_fakeTokenizerBytes);
 
-      await FlutterEdgeAi.installStt()
-          .modelFromFile(modelFile.path)
-          .tokenizerFromFile(tokenizerFile.path)
-          .ofType(SttModelType.moonshine)
-          .install();
+    await FlutterEdgeAi.installStt()
+        .modelFromFile(modelFile.path)
+        .tokenizerFromFile(tokenizerFile.path)
+        .ofType(SttModelType.moonshine)
+        .install();
 
-      final manager = FlutterEdgeAiPlugin.instance.modelManager;
-      final sttModels = await manager.getInstalledModels(
-        ModelManagementType.stt,
-      );
-      final inferenceModels = await manager.getInstalledModels(
-        ModelManagementType.inference,
-      );
+    final manager = FlutterEdgeAiPlugin.instance.modelManager;
+    final sttModels = await manager.getInstalledModels(ModelManagementType.stt);
+    final inferenceModels = await manager.getInstalledModels(
+      ModelManagementType.inference,
+    );
 
-      // The just-installed STT model must show up under the stt filter...
-      expect(
-        sttModels,
-        isNotEmpty,
-        reason: 'getInstalledModels(stt) must return the installed STT model',
-      );
-      // ...and must NOT leak into the inference bucket (which would also make the
-      // inference replace-policy cleanup delete STT files).
-      expect(
-        inferenceModels,
-        isEmpty,
-        reason: 'an STT install must not be tagged inference',
-      );
-    },
-  );
+    // The just-installed STT model must show up under the stt filter...
+    expect(
+      sttModels,
+      isNotEmpty,
+      reason: 'getInstalledModels(stt) must return the installed STT model',
+    );
+    // ...and must NOT leak into the inference bucket (which would also make the
+    // inference replace-policy cleanup delete STT files).
+    expect(
+      inferenceModels,
+      isEmpty,
+      reason: 'an STT install must not be tagged inference',
+    );
+  });
 
-  test(
-    'an installed embedding model is listed under embedding, not inference (#391)',
-    () async {
-      await ServiceRegistry.initialize();
-      await FlutterEdgeAi.initialize(
-        embeddingBackends: [_FakeEmbeddingBackend()],
-      );
+  test('an installed embedding model is listed under embedding, not inference (#391)', () async {
+    await ServiceRegistry.initialize();
+    await FlutterEdgeAi.initialize(
+      embeddingBackends: [_FakeEmbeddingBackend()],
+    );
 
-      final modelFile = File(path.join(sourceDir.path, 'embed.tflite'));
-      await modelFile.writeAsBytes(_fakeModelBytes);
-      final tokenizerFile = File(
-        path.join(sourceDir.path, 'embed_tokenizer.json'),
-      );
-      await tokenizerFile.writeAsBytes(_fakeTokenizerBytes);
+    final modelFile = File(path.join(sourceDir.path, 'embed.tflite'));
+    await modelFile.writeAsBytes(_fakeModelBytes);
+    final tokenizerFile = File(
+      path.join(sourceDir.path, 'embed_tokenizer.json'),
+    );
+    await tokenizerFile.writeAsBytes(_fakeTokenizerBytes);
 
-      await FlutterEdgeAi.installEmbedder()
-          .modelFromFile(modelFile.path)
-          .tokenizerFromFile(tokenizerFile.path)
-          .install();
+    await FlutterEdgeAi.installEmbedder()
+        .modelFromFile(modelFile.path)
+        .tokenizerFromFile(tokenizerFile.path)
+        .install();
 
-      final manager = FlutterEdgeAiPlugin.instance.modelManager;
-      final embedModels = await manager.getInstalledModels(
-        ModelManagementType.embedding,
-      );
-      final inferenceModels = await manager.getInstalledModels(
-        ModelManagementType.inference,
-      );
+    final manager = FlutterEdgeAiPlugin.instance.modelManager;
+    final embedModels = await manager.getInstalledModels(
+      ModelManagementType.embedding,
+    );
+    final inferenceModels = await manager.getInstalledModels(
+      ModelManagementType.inference,
+    );
 
-      expect(
-        embedModels,
-        isNotEmpty,
-        reason:
-            'getInstalledModels(embedding) must return the installed embedder',
-      );
-      expect(
-        inferenceModels,
-        isEmpty,
-        reason: 'an embedder install must not be tagged inference',
-      );
-    },
-  );
+    expect(
+      embedModels,
+      isNotEmpty,
+      reason:
+          'getInstalledModels(embedding) must return the installed embedder',
+    );
+    expect(
+      inferenceModels,
+      isEmpty,
+      reason: 'an embedder install must not be tagged inference',
+    );
+  });
 }
 
 /// Claims every spec and describes a trivial pass. These tests install and

@@ -225,53 +225,46 @@ void main() {
     timeout: const Timeout(Duration(seconds: 20)),
   );
 
-  test(
-    'an installed-but-INACTIVE tts bundle is still protected from cleanup — '
-    'isolates the type-agnostic listInstalled keep-set (#391, limb 2)',
-    () async {
-      final fixtureDownload = _RecordingDownloadService(
-        Uint8List.fromList(List.filled(2048, 5)),
-      );
-      await ServiceRegistry.initialize(downloadService: fixtureDownload);
+  test('an installed-but-INACTIVE tts bundle is still protected from cleanup — '
+      'isolates the type-agnostic listInstalled keep-set (#391, limb 2)', () async {
+    final fixtureDownload = _RecordingDownloadService(
+      Uint8List.fromList(List.filled(2048, 5)),
+    );
+    await ServiceRegistry.initialize(downloadService: fixtureDownload);
 
-      await FlutterEdgeAi.installTts()
-          .fromNetwork('https://example.com/matcha/')
-          .ofType(TtsModelType.matcha)
-          .install();
+    await FlutterEdgeAi.installTts()
+        .fromNetwork('https://example.com/matcha/')
+        .ofType(TtsModelType.matcha)
+        .install();
 
-      // Drop it from the ACTIVE slot so the active-spec limb of
-      // _getProtectedFiles can no longer contribute — protection must now come
-      // ONLY from the type-agnostic listInstalled() keep-set (the actual #391
-      // anti-data-loss fix). Real-world case: a second TTS voice, or a TTS
-      // installed while a different modality is active.
-      await FlutterEdgeAiPlugin.instance.modelManager.clearActiveTtsIdentity();
+    // Drop it from the ACTIVE slot so the active-spec limb of
+    // _getProtectedFiles can no longer contribute — protection must now come
+    // ONLY from the type-agnostic listInstalled() keep-set (the actual #391
+    // anti-data-loss fix). Real-world case: a second TTS voice, or a TTS
+    // installed while a different modality is active.
+    await FlutterEdgeAiPlugin.instance.modelManager.clearActiveTtsIdentity();
 
-      expect(
-        await FlutterEdgeAi.getOrphanedFiles(),
-        isEmpty,
-        reason:
-            'installed-but-inactive TTS files must still be protected; reverting '
-            '_getAllProtectedFiles to a type-filtered set re-introduces #391',
-      );
-    },
-    timeout: const Timeout(Duration(seconds: 20)),
-  );
+    expect(
+      await FlutterEdgeAi.getOrphanedFiles(),
+      isEmpty,
+      reason:
+          'installed-but-inactive TTS files must still be protected; reverting '
+          '_getAllProtectedFiles to a type-filtered set re-introduces #391',
+    );
+  }, timeout: const Timeout(Duration(seconds: 20)));
 
-  test(
-    'getOrphanedFiles ABORTS (rethrows) when repository enumeration fails — a '
-    'partial keep-set must never feed the destructive cleanup',
-    () async {
-      // If listInstalled() throws, _getProtectedFiles must NOT swallow it and
-      // return a partial (active-only / empty) keep-set — cleanupStorage() would
-      // then delete installed models it should protect. The failure must abort.
-      await ServiceRegistry.initialize(modelRepository: _ThrowingRepository());
+  test('getOrphanedFiles ABORTS (rethrows) when repository enumeration fails — a '
+      'partial keep-set must never feed the destructive cleanup', () async {
+    // If listInstalled() throws, _getProtectedFiles must NOT swallow it and
+    // return a partial (active-only / empty) keep-set — cleanupStorage() would
+    // then delete installed models it should protect. The failure must abort.
+    await ServiceRegistry.initialize(modelRepository: _ThrowingRepository());
 
-      await expectLater(
-        FlutterEdgeAi.getOrphanedFiles(),
-        throwsA(isA<StateError>()),
-      );
-    },
-  );
+    await expectLater(
+      FlutterEdgeAi.getOrphanedFiles(),
+      throwsA(isA<StateError>()),
+    );
+  });
 }
 
 /// A ModelRepository whose enumeration throws — models a transient repo failure

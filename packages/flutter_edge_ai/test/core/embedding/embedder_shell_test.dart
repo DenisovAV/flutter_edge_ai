@@ -335,9 +335,7 @@ void main() {
           expect(model.activeBackend, PreferredBackend.cpu);
           expect(
             printed.where(
-              (l) =>
-                  l ==
-                  'ℹ️  preferredBackend npu is not applied: this embedder runs on cpu. Only EmbeddingGemma 2 per-SoC .litertlm bundles run on the NPU. Read EmbeddingModel.activeBackend for the backend in use — it is available in release builds, where this line is not.',
+              (l) => l == 'ℹ️  preferredBackend npu is not applied: this embedder runs on cpu. Only EmbeddingGemma 2 per-SoC .litertlm bundles run on the NPU. Read EmbeddingModel.activeBackend for the backend in use — it is available in release builds, where this line is not.',
             ),
             hasLength(1),
           );

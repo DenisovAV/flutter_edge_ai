@@ -467,9 +467,9 @@ void main() {
       () async {
         final embedder = _embedder();
         final probe = await _decider(embedder);
-        final atA = (await probe.choose(
-          _in('about a'),
-        )).provenance.abstainSignal!;
+        final atA = (await probe.choose(_in('about a')))
+            .provenance
+            .abstainSignal!;
         final decider = await _decider(
           embedder,
           calibration: EmbeddingDeciderCalibration.minSimilarity(atA),
@@ -501,9 +501,9 @@ void main() {
         // keep 1: the threshold is the lowest held-out signal. Every input's
         // nearest held-in centroid is its option's other input: a1·unit(a2) =
         // 0.9 / sqrt(0.82), and the same for the other three.
-        final threshold = (await decider.choose(
-          _in('about a'),
-        )).provenance.threshold!;
+        final threshold = (await decider.choose(_in('about a')))
+            .provenance
+            .threshold!;
         expect(threshold, closeTo(0.9 / math.sqrt(0.82), 1e-12));
       },
     );

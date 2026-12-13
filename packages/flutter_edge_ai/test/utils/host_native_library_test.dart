@@ -66,13 +66,11 @@ void main() {
       });
       // outer/ is a checkout with a worktree nested inside it at outer/wt/.
       final outer = Directory('${tmp.path}/outer')..createSync();
-      File(
-        '${outer.path}/pubspec.yaml',
-      ).writeAsStringSync('name: root\nworkspace:\n  - packages/p\n');
+      File('${outer.path}/pubspec.yaml')
+          .writeAsStringSync('name: root\nworkspace:\n  - packages/p\n');
       final wt = Directory('${outer.path}/wt')..createSync();
-      File(
-        '${wt.path}/pubspec.yaml',
-      ).writeAsStringSync('name: root\nworkspace:\n  - packages/p\n');
+      File('${wt.path}/pubspec.yaml')
+          .writeAsStringSync('name: root\nworkspace:\n  - packages/p\n');
       final pkg = Directory('${wt.path}/packages/p')
         ..createSync(recursive: true);
       File('${pkg.path}/pubspec.yaml').writeAsStringSync('name: p\n');
@@ -85,9 +83,8 @@ void main() {
       final roots = [
         for (final c in candidates)
           if (c.endsWith('/native/libX.so'))
-            Directory(
-              c.substring(0, c.length - '/native/libX.so'.length),
-            ).resolveSymbolicLinksSync(),
+            Directory(c.substring(0, c.length - '/native/libX.so'.length))
+                .resolveSymbolicLinksSync(),
       ];
       expect(roots, [
         pkg.resolveSymbolicLinksSync(),

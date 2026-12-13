@@ -38,7 +38,6 @@ DownloadTask _build() => buildModelDownloadTask(
   baseDirectory: BaseDirectory.applicationSupport,
   directory: 'models',
   filename: 'model.bin',
-  allowPause: true,
 );
 
 void main() {

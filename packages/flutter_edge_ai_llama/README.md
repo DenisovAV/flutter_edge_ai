@@ -14,7 +14,7 @@ Version 0.0.3 adds native text embeddings with llamadart 0.15.1.
 Version 0.0.6 moved to llamadart 0.17.5; 0.1.0 kept that runtime pair with core 2.6 sessions and response formats.
 Version 0.2.0 targets llamadart `^0.20.1` with exact Apple companion `0.20.1` and Web bridge `v0.1.86`.
 
-The minimum is Flutter **3.44 / Dart 3.12**, with core **2.6.0+**.
+The minimum is Flutter **3.44 / Dart 3.12**, with core **2.9.0+** (core 2.9.1 needs Flutter 3.47; on 3.44 it resolves core 2.9.0).
 Version 0.2.0 updates the SDK constraint to **^0.20.1** (tested on SDK
 **0.20.1**, Apple companion **0.20.1**, and Web bridge **v0.1.86**; 0.1.0 shipped
 on **0.17.5** / **0.17.3**, and 0.0.3 to 0.0.5 used **0.15.1** / **0.15.0**). Connector CI uses Flutter

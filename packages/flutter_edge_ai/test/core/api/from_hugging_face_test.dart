@@ -80,9 +80,9 @@ void main() {
 
     test('an empty repo throws', () {
       expect(
-        () => FlutterEdgeAi.installModel(
-          modelType: ModelType.general,
-        ).fromHuggingFace('   '),
+        () =>
+            FlutterEdgeAi.installModel(modelType: ModelType.general)
+                .fromHuggingFace('   '),
         throwsArgumentError,
       );
     });
@@ -153,9 +153,9 @@ void main() {
 
     test('an explicit but empty file throws', () {
       expect(
-        () => FlutterEdgeAi.installModel(
-          modelType: ModelType.general,
-        ).fromHuggingFace('org/repo', file: '  '),
+        () =>
+            FlutterEdgeAi.installModel(modelType: ModelType.general)
+                .fromHuggingFace('org/repo', file: '  '),
         throwsArgumentError,
       );
     });
@@ -1806,8 +1806,7 @@ void main() {
               files: [
                 ResolvedHfFile(
                   name: 'n-model.onnx',
-                  url:
-                      'https://huggingface.co/o/e/resolve/abc/onnx/n-model.onnx',
+                  url: 'https://huggingface.co/o/e/resolve/abc/onnx/n-model.onnx',
                 ),
                 ResolvedHfFile(
                   name: 'n-tokenizer.json',

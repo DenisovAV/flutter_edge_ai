@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:background_downloader/background_downloader.dart';
 import 'package:path/path.dart' as p;
 import 'package:flutter_edge_ai/src/domain/download_error.dart';
@@ -24,6 +25,10 @@ const int kMaxResumeAttempts = 3;
 /// this, the task is presumed silently dead (#355) and the stream is closed.
 @visibleForTesting
 const Duration kResumeWatchdog = Duration(seconds: 90);
+
+/// The window core's downloads use: [kResumeWatchdog], shorter only in tests.
+@visibleForTesting
+Duration resumeWatchdogTimeout = kResumeWatchdog;
 
 /// Deterministic background_downloader task ID for a model download (#383/#2).
 ///
@@ -114,22 +119,24 @@ Timer armResumeWatchdog({
 /// the only safety net, so a status that carries no progress and is not final
 /// must put it back or the download can hang unbounded.
 ///
-/// `enqueued` only counts once the task has already been seen PAUSED, and the
-/// native ordering is worth writing down because it is the opposite of what it
-/// looks like. The 9-minute slice emits `enqueued` -> `progress(-5)` ->
-/// `paused`, not the other way round: `DownloadTaskRunner` AWAITS the
-/// re-enqueue (`doEnqueue` is suspend, and posts `enqueued` itself) and only
-/// then returns `paused`, which the runner's `finally` posts last. So `paused`
-/// is the final word and arms the watchdog on its own.
+/// `enqueued` only counts once the task has already been seen PAUSED. In
+/// background_downloader 9.8 the 9-minute slice emits `progress(-5)` and
+/// `paused` first: `timeoutResult` launches the re-enqueue without awaiting
+/// it, and that re-enqueue posts `enqueued` about a second later, or when a
+/// slot frees if the app configured a holding queue. (Up to 9.5 the runner
+/// awaited the re-enqueue, so `enqueued` came before `paused`.) Either way
+/// both statuses arm the watchdog.
 ///
-/// Which leaves `enqueued` covering the resume-driven case only — and makes
+/// `enqueued` after a pause is the re-enqueue; without one it is the first
+/// enqueue of a download — and makes
 /// gating it essential rather than cosmetic, because `enqueued` is ALSO emitted
 /// on the very first enqueue. Arming there would put a 90-second deadline on
 /// every download before it had a chance to start: WorkManager legitimately
 /// holds a job enqueued while offline, in Doze, or behind other work, and iOS
-/// defers a background transfer started while backgrounded. The watchdog does
-/// not merely report — it cancels the task and deletes its resume data. A phone
-/// in a tunnel would lose a multi-gigabyte partial and restart from zero.
+/// defers a background transfer started while backgrounded. The watchdog fails
+/// the install, and it purged the task and its resume data up to 2.9.0 (now
+/// only one the native side no longer holds): a phone in a tunnel would lose a
+/// multi-gigabyte partial and restart from zero.
 @visibleForTesting
 bool shouldRearmWatchdog(TaskStatus status, {required bool sawPause}) =>
     status == TaskStatus.paused || (status == TaskStatus.enqueued && sawPause);
@@ -171,6 +178,18 @@ bool isUpdateOf(TaskUpdate update, Task task) =>
 ///   * `priority` — see [SmartDownloader.downloadPriority].
 ///   * `creationTime` — one second in the past, see
 ///     [_androidSafeCreationTime].
+///   * `allowPause: true` for every URL. Android ends a background_downloader
+///     worker after 9 minutes; a task that may pause is paused there and
+///     enqueued again, and goes on from its partial data with a `Range`
+///     request. One that may not fails, and core started it again from byte
+///     0, up to `maxRetries` times. Hugging Face was excluded for weak ETags,
+///     but its CDN now answers with a strong ETag and `Accept-Ranges: bytes`
+///     and a paused download of it resumed with HTTP 206 (measured
+///     2026-12-12). What a resume checks: background_downloader resumes only
+///     with a 206 and, when the server sent an ETag, refuses one that is
+///     weak or changed (the task then fails into core's retry); a server
+///     that sends no ETag is resumed unchecked. Core then checks only the
+///     file's size, not its content.
 @visibleForTesting
 DownloadTask buildModelDownloadTask({
   required String taskId,
@@ -179,7 +198,6 @@ DownloadTask buildModelDownloadTask({
   required BaseDirectory baseDirectory,
   required String directory,
   required String filename,
-  required bool allowPause,
 }) => DownloadTask(
   taskId: taskId,
   url: url,
@@ -195,8 +213,7 @@ DownloadTask buildModelDownloadTask({
   directory: directory,
   filename: filename,
   requiresWiFi: false,
-  // Auto-detect: false for HuggingFace (weak ETags), true for others
-  allowPause: allowPause,
+  allowPause: true,
   priority: SmartDownloader.downloadPriority,
   retries: 0,
   updates: Updates.statusAndProgress,
@@ -289,7 +306,8 @@ ResumeAction decideFailedDownloadAction({
 /// - Progress tracking with Updates.statusAndProgress
 /// - Works with ANY URL (HuggingFace, Google Drive, custom servers, etc.)
 /// - Supports multiple concurrent downloads
-/// - Auto-detects resume support based on server (HuggingFace = no resume)
+/// - Resumes from the partial data after Android's 9-minute worker limit and
+///   after a failure, for every server
 /// - Android foreground service for large files, opt in with `foreground: true`
 /// Raised when the download-updates fan-out is torn down while a download is
 /// still in flight — i.e. the host called `FlutterEdgeAi.dispose()`/`reset()`.
@@ -349,13 +367,10 @@ class SmartDownloader {
   ///     throw is swallowed to a `Log.w`, `doEnqueue`'s `false` is discarded,
   ///     and the runner returns `TaskStatus.paused` anyway.
   ///
-  /// Note the crash is only reachable for RESUMABLE downloads. HuggingFace
-  /// serves weak ETags, so `allowPause` is false for those URLs and the native
-  /// side fails outright at 9 minutes rather than pausing and re-enqueuing —
-  /// which is every URL in the example app. Anyone trying to reproduce the hang
-  /// against a HuggingFace model will not see it and may conclude this was
-  /// unnecessary. Self-hosted, GCS, Firebase Storage and Kaggle URLs do resume,
-  /// and those are the ones that hang.
+  /// Note the crash is only reachable for RESUMABLE downloads, which every
+  /// model download is since 2.9.1 (`allowPause: true`, see
+  /// [buildModelDownloadTask]); up to 2.9.0 Hugging Face URLs failed outright
+  /// at 9 minutes instead.
   ///
   /// So the correct Android value is the highest that is NOT expedited: 5, the
   /// package default. Against the old 10 this changes nothing observable on
@@ -498,14 +513,6 @@ class SmartDownloader {
 
     _isConfigured = true;
     _lastForegroundSetting = foreground;
-  }
-
-  /// Check if URL is from HuggingFace CDN (uses weak ETag, resume not reliable)
-  static bool _isHuggingFaceUrl(String url) {
-    return url.contains('huggingface.co') ||
-        url.contains('cdn-lfs.huggingface.co') ||
-        url.contains('cdn-lfs-us-1.huggingface.co') ||
-        url.contains('cdn-lfs-eu-1.huggingface.co');
   }
 
   /// Fan-out for THIS package's download updates, fed by group-scoped
@@ -1089,6 +1096,12 @@ class SmartDownloader {
     // this method with a fresh `resumeAttempt: 0` scope — it must NOT reuse
     // this local.
     var localResumeAttempt = resumeAttempt;
+    // The #355 cap is for resumes that make no progress: a resume that moved
+    // the download past where it failed gives the budget back, or a long
+    // download on a flaky link would start over from byte 0 after its fourth
+    // drop. Progress fractions, from background_downloader.
+    var lastProgress = 0.0;
+    var progressAtFailure = 0.0;
     // Check cancellation before starting
     try {
       cancelToken?.throwIfCancelled();
@@ -1148,6 +1161,9 @@ class SmartDownloader {
         // Set on the first `paused`; gates whether a later `enqueued` counts as
         // the 9-minute re-enqueue rather than an initial one.
         var sawPause = false;
+        // Why the attached task cannot go on, when core starts it again
+        // instead (a failure, or a resume background_downloader refused).
+        String? startOver;
 
         // Its updates go to this listener, not to the capture of background
         // completions (#873).
@@ -1186,9 +1202,15 @@ class SmartDownloader {
                 // path (unlike the fresh-task listener above), but guarded
                 // anyway for hygiene/consistency (#357 review, Bug A).
                 if (!completer.isCompleted) completer.complete();
-              } else if (update.status == TaskStatus.failed ||
-                  update.status == TaskStatus.canceled) {
-                // Existing task failed - let caller handle retry
+              } else if (update.status == TaskStatus.failed) {
+                // Started again below, as a failed fresh task is: an ETag
+                // that changed, say, fails a resume for good.
+                startOver =
+                    'the download it attached to failed: '
+                    '${update.exception?.description ?? update.status.name}';
+                await listener?.cancel();
+                if (!completer.isCompleted) completer.complete();
+              } else if (update.status == TaskStatus.canceled) {
                 if (!progress.isClosed) {
                   progress.addError(
                     DownloadException(
@@ -1266,6 +1288,21 @@ class SmartDownloader {
         onListenerCreated?.call(listener);
         onTaskCreated?.call(taskId);
 
+        void settle() {
+          if (!completer.isCompleted) completer.complete();
+        }
+
+        // #357 review (Bug E): a reattached task that goes completely silent
+        // would hang at `await completer.future` below forever. Armed before
+        // the platform round trips below, so a slow one is bounded too. The
+        // listener above disarms this on every real update.
+        _armResumeWatchdog(
+          taskId: taskId,
+          progress: progress,
+          listener: listener,
+          onSettle: settle,
+        );
+
         // A paused/killed-mid-download task emits nothing until resumed. The
         // attach path used to only listen → the watchdog fired → a permanent
         // wedge (#383/R1). Resume it so it actually makes progress.
@@ -1273,52 +1310,82 @@ class SmartDownloader {
         // Resumed AFTER the listener is attached, not before (#445 review).
         // `resume()` is a platform round trip, and the fan-out discards
         // anything emitted while nobody is listening — so a terminal
-        // `complete` landing in that window would be lost, the 90s watchdog
-        // would fire, and it would cancel a download that had actually
-        // finished, delete its resume data, and restart a multi-gigabyte
-        // transfer from zero. The fresh-enqueue path already listens first;
-        // this brings the reattach path in line.
-        if (existingTask is DownloadTask &&
-            await downloader.taskCanResume(existingTask)) {
-          edgeAiLog('🔵 Existing task $taskId is resumable — resuming');
-          await downloader.resume(existingTask);
-        }
-
-        // #357 review (Bug E): arm the resume watchdog here too. `retries: 0`
-        // means an `existingTask` reattach is effectively always a persisted
-        // PAUSED task (paused multi-GB downloads surviving an app restart are
-        // a common path) — without a watchdog, a reattached task that goes
-        // completely silent (no event ever arrives) hangs at
-        // `await completer.future` below forever. The listener above already
-        // calls `_cancelResumeWatchdog` on every real
-        // TaskProgressUpdate/TaskStatusUpdate, so a live task disarms this
-        // immediately; only a truly silent one lets it fire.
-        // Not if the task already finished during resume()'s round trip: the
-        // taskId is a deterministic hash of (base, directory, filename), so a
-        // stale timer firing 90s later would cancel and delete the resume data
-        // of a NEW download of the same model.
-        if (!completer.isCompleted) {
-          _armResumeWatchdog(
-            taskId: taskId,
-            progress: progress,
-            listener: listener,
-            onSettle: () {
-              if (!completer.isCompleted) completer.complete();
-            },
-          );
+        // `complete` landing in that window would be lost and the watchdog
+        // would fail a download that had actually finished. The
+        // fresh-enqueue path already listens first; this brings the reattach
+        // path in line.
+        //
+        // Only a task with STORED resume data is resumed: one the native side
+        // keeps paused. A task WorkManager holds — running, or enqueued again
+        // after the 9-minute limit with its resume data in the job — is just
+        // attached to. Not `taskCanResume`: background_downloader 9.8 answers
+        // true for a running task (and for a deferred one once it runs),
+        // while `resume()` of either is refused, which would start a running
+        // download over.
+        if (await _isDeadPause(downloader, taskId)) {
+          // The app was killed in the second between background_downloader
+          // pausing the task at the 9-minute limit and enqueuing it again:
+          // a paused task with no resume data, which nothing resumes.
+          startOver = 'it was left paused without resume data';
+          _cancelResumeWatchdog(taskId);
+          await listener.cancel();
+          settle();
+        } else if (existingTask is DownloadTask &&
+            await _hasStoredResumeData(downloader, taskId)) {
+          edgeAiLog('🔵 Existing task $taskId is paused — resuming');
+          if (!await downloader.resume(existingTask)) {
+            startOver = 'background_downloader did not resume it';
+            _cancelResumeWatchdog(taskId);
+            await listener.cancel();
+            settle();
+          }
+          // A fresh window for the resumed task. Not if it already finished
+          // during resume()'s round trip: the taskId is a deterministic hash
+          // of (base, directory, filename), so a stale timer would act on a
+          // NEW download of the same model.
+          if (!completer.isCompleted) {
+            _armResumeWatchdog(
+              taskId: taskId,
+              progress: progress,
+              listener: listener,
+              onSettle: settle,
+            );
+          }
         }
 
         await completer.future;
+        final reason = startOver;
+        if (reason == null) return;
+        if (currentAttempt >= maxRetries) {
+          if (!progress.isClosed) {
+            progress.addError(
+              DownloadException(
+                DownloadError.network(
+                  'Download failed after $maxRetries attempts: $reason',
+                ),
+              ),
+              StackTrace.current,
+            );
+            await progress.close();
+          }
+          return;
+        }
+        warnInRelease('starting download $taskId again: $reason.');
+        await _purgeTask(downloader, taskId);
+        await _downloadWithSmartRetry(
+          url: url,
+          targetPath: targetPath,
+          token: token,
+          maxRetries: maxRetries,
+          progress: progress,
+          currentAttempt: currentAttempt + 1,
+          currentListener: currentListener,
+          cancelToken: cancelToken,
+          onListenerCreated: onListenerCreated,
+          onTaskCreated: onTaskCreated,
+        );
         return;
       }
-
-      // Auto-detect allowPause based on URL
-      // HuggingFace uses weak ETags - resume not reliable
-      // Other servers (GCS, Kaggle, custom) - resume usually works
-      final allowPause = !_isHuggingFaceUrl(url);
-      edgeAiLog(
-        '🔵 allowPause: $allowPause (HuggingFace: ${_isHuggingFaceUrl(url)})',
-      );
 
       final task = buildModelDownloadTask(
         taskId: taskId,
@@ -1327,7 +1394,6 @@ class SmartDownloader {
         baseDirectory: baseDirectory,
         directory: downloadDirectory,
         filename: filename,
-        allowPause: allowPause,
       );
 
       // Create a completer to wait for download completion
@@ -1360,6 +1426,10 @@ class SmartDownloader {
             // Disarm only for REAL progress — see the reattach listener.
             if (percents == null) return;
             _cancelResumeWatchdog(update.task.taskId);
+            lastProgress = update.progress;
+            if (localResumeAttempt > 0 && lastProgress > progressAtFailure) {
+              localResumeAttempt = 0;
+            }
             edgeAiLog('📊 Progress: $percents%');
             if (!progress.isClosed) {
               progress.add(percents);
@@ -1420,6 +1490,7 @@ class SmartDownloader {
                 // failure never consumes budget it didn't use.
                 final attemptForThisRound = localResumeAttempt;
                 localResumeAttempt++;
+                progressAtFailure = lastProgress;
 
                 final resumePending = await _handleFailedDownload(
                   task: task,
@@ -1727,7 +1798,10 @@ class SmartDownloader {
     } catch (e) {
       // ❌ (not ⚠️): an unexpected throw, distinct from a normal
       // canResume=false decision (#357 review minor).
-      edgeAiLog('❌ taskCanResume threw: $e — treating as not resumable');
+      warnInRelease(
+        'asking whether download ${task.taskId} can resume failed '
+        '(${describeError(e)}); starting it again.',
+      );
     }
 
     final action = decideFailedDownloadAction(
@@ -1753,9 +1827,9 @@ class SmartDownloader {
         // caller stalled for the full 90s watchdog window for nothing.
         final resumed = await downloader.resume(task);
         if (!resumed) {
-          edgeAiLog(
-            '⚠️ resume() returned false (no resume data / enqueue failed) — '
-            'falling through to retry/give-up',
+          warnInRelease(
+            'background_downloader did not resume download ${task.taskId} '
+            '(no resume data, or the enqueue failed); starting it again.',
           );
           // Fall through to the bounded retry/give-up logic below — do NOT
           // arm the watchdog or return true.
@@ -1775,7 +1849,10 @@ class SmartDownloader {
           return true; // ✅ Resume pending - caller should keep listener active!
         }
       } catch (e) {
-        edgeAiLog('⚠️ resume() threw: $e — falling through to retry/give-up');
+        warnInRelease(
+          'resuming download ${task.taskId} failed (${describeError(e)}); '
+          'starting it again.',
+        );
         // resume() was never accepted, so no status event will ever arrive
         // for it — do NOT arm the watchdog or return true here, that would
         // leave the listener waiting forever. Fall through to the bounded
@@ -1797,6 +1874,20 @@ class SmartDownloader {
           progress.close();
         }
         return false; // Cancelled, no resume pending
+      }
+
+      // A fresh start never reads the old partial again: delete it, or each
+      // abandoned resume leaves a temp file until the next start (#383).
+      // Not a cancel: this round's listener is still attached.
+      if (canResume) {
+        try {
+          await _discardPartial(downloader, task.taskId);
+        } catch (error) {
+          warnInRelease(
+            'deleting the partial file of ${task.taskId} failed '
+            '(${describeError(error)}).',
+          );
+        }
       }
 
       // Start fresh retry - new listener will be created
@@ -1850,6 +1941,23 @@ class SmartDownloader {
   /// cancellation subscription leaks. [onSettle] lets the caller pass its
   /// completer-completion so a watchdog fire settles the same way any other
   /// terminal status update does.
+  ///
+  /// A fire keeps a task the native side still holds (2.9.1). Every arm is
+  /// for a paused or resumed task, which on Android waits in WorkManager:
+  /// after the 9-minute worker limit, for a network after a failure, or
+  /// deferred in Doze or app standby. Such a task is waiting, not dead, and
+  /// its partial data is what the next install continues from, so the fire
+  /// fails this download and leaves the task alone. Only a task the native
+  /// side no longer has is cancelled and purged (#383/#4), and not while a
+  /// newer download of the same id listens: the id is a hash of the target
+  /// path, so that is the next install's task.
+  /// background_downloader's own method channel, for the one question its
+  /// Dart API does not answer ([_isDeadPause]). Held to the `<9.9.0` cap with
+  /// the other internals core reads.
+  static const _backgroundDownloaderChannel = MethodChannel(
+    'com.bbflight.background_downloader',
+  );
+
   static void _armResumeWatchdog({
     required String taskId,
     required StreamController<int> progress,
@@ -1859,38 +1967,173 @@ class SmartDownloader {
     _resumeWatchdogs.remove(taskId)?.cancel();
     _resumeWatchdogs[taskId] = armResumeWatchdog(
       progress: progress,
+      timeout: resumeWatchdogTimeout,
       onTimeout: () {
-        edgeAiLog(
-          '⏱️ Resume watchdog fired for $taskId — cancelling + closing as failed',
-        );
         _resumeWatchdogs.remove(taskId);
-        // Cancel the presumed-dead native task and purge its persisted state so
-        // task/metadata/temp don't leak (#383/#4). Fire-and-forget: settling the
-        // install as failed must not wait on native cancellation.
-        final downloader = FileDownloader();
-        unawaited(() async {
-          try {
-            await downloader.cancelTaskWithId(taskId);
-            // ignore: invalid_use_of_visible_for_testing_member
-            final storage = downloader.database.storage;
-            await storage.removeResumeData(taskId);
-            await storage.removePausedTask(taskId);
-            await downloader.database.deleteRecordWithId(taskId);
-          } catch (_) {}
-        }());
-        if (!progress.isClosed) {
-          progress.addError(
-            const DownloadException(
-              DownloadError.network('Download resume timed out (no progress)'),
-            ),
-            StackTrace.current,
-          );
-          progress.close();
-        }
+        // First, so the listener count below no longer includes this one.
         listener?.cancel();
-        onSettle?.call();
+        unawaited(() async {
+          final downloader = FileDownloader();
+          var held = true; // when unknown, keep: a partial is not ours to lose
+          try {
+            held =
+                await downloader
+                        .taskForId(taskId)
+                        .timeout(const Duration(seconds: 10)) !=
+                    null &&
+                !await _isDeadPause(downloader, taskId);
+          } catch (error) {
+            warnInRelease(
+              'download $taskId made no progress, and asking the downloader '
+              'whether it still holds it failed (${describeError(error)}); '
+              'keeping it.',
+            );
+          }
+          final purge = !held && (_downloadListeners[taskId] ?? 0) == 0;
+          // Before the error: a caller that installs again from its error
+          // handler enqueues a task under the same id, which the purge must
+          // not cancel.
+          if (purge) await _purgeTask(downloader, taskId);
+          final seconds = resumeWatchdogTimeout.inSeconds;
+          warnInRelease(
+            purge
+                ? 'download $taskId made no progress for $seconds s and the '
+                      'downloader no longer holds it; its partial data is '
+                      'deleted.'
+                : 'download $taskId made no progress for $seconds s (paused '
+                      'by the system or waiting for a network); the '
+                      'downloader still holds it with its partial data.',
+          );
+          if (!progress.isClosed) {
+            progress.addError(
+              DownloadException(
+                DownloadError.network(
+                  purge
+                      ? 'Download made no progress for $seconds s and could '
+                            'not be continued; installing again starts it over'
+                      : 'Download made no progress for $seconds s (paused by '
+                            'the system or waiting for a network); installing '
+                            'again may continue it from its partial data',
+                ),
+              ),
+              StackTrace.current,
+            );
+            await progress.close();
+          }
+          onSettle?.call();
+        }());
       },
     );
+  }
+
+  /// Cancels [taskId] and deletes what background_downloader keeps of it:
+  /// its partial file, resume data, paused task and record (#383/#4). For a
+  /// task core gives up on; never throws, a failure is printed.
+  static Future<void> _purgeTask(
+    FileDownloader downloader,
+    String taskId,
+  ) async {
+    try {
+      await downloader.cancelTaskWithId(taskId);
+      await _discardPartial(downloader, taskId);
+      // ignore: invalid_use_of_visible_for_testing_member
+      final storage = downloader.database.storage;
+      await storage.removePausedTask(taskId);
+      await downloader.database.deleteRecordWithId(taskId);
+    } catch (error, stackTrace) {
+      warnInRelease(
+        'cleaning up the abandoned download $taskId failed '
+        '(${describeError(error)}); its partial file may stay until the next '
+        'start.',
+        stackTrace,
+      );
+    }
+  }
+
+  /// Whether background_downloader keeps [taskId] paused with no stored
+  /// resume data and no enqueue pending: the app died in the second between
+  /// the 9-minute pause and the task's new enqueue. `taskForId` still returns
+  /// it, but nothing can resume it. Not while the task waits in an app's
+  /// holding queue (`Config.holdingQueue`) or WorkManager: there it is paused
+  /// without stored data too, until its enqueue runs. False when asking
+  /// fails.
+  static Future<bool> _isDeadPause(
+    FileDownloader downloader,
+    String taskId,
+  ) async {
+    try {
+      // ignore: invalid_use_of_visible_for_testing_member
+      final native = downloader.downloaderForTesting;
+      if (await native.getPausedTask(taskId) == null ||
+          await native.getResumeData(taskId) != null) {
+        return false;
+      }
+      // The native side's own list: WorkManager, JobScheduler and the
+      // holding queue, without the paused store that the public
+      // `FileDownloader().allTasks` adds.
+      final active =
+          await _backgroundDownloaderChannel.invokeListMethod<String>(
+            'allTasks',
+            [null, true],
+          ) ??
+          const <String>[];
+      return !active.any(
+        (json) => Task.createFromJsonString(json).taskId == taskId,
+      );
+    } catch (error) {
+      warnInRelease(
+        'reading the paused state of download $taskId failed '
+        '(${describeError(error)}).',
+      );
+      return false;
+    }
+  }
+
+  /// Whether background_downloader stores resume data for [taskId]: a task
+  /// it keeps paused. False when asking fails, so the caller attaches.
+  ///
+  /// [_isDeadPause], [_hasStoredResumeData] and [_discardPartial] read
+  /// background_downloader's stored resume data and paused tasks through
+  /// `downloaderForTesting`: 9.8.0 has no public API for either (only
+  /// `taskCanResume`, which answers true for a running task too). That is why
+  /// core caps it at `<9.9.0`, and
+  /// `test/mobile/background_downloader_internals_test.dart` holds the calls
+  /// and the cap together.
+  static Future<bool> _hasStoredResumeData(
+    FileDownloader downloader,
+    String taskId,
+  ) async {
+    try {
+      // ignore: invalid_use_of_visible_for_testing_member
+      return await downloader.downloaderForTesting.getResumeData(taskId) !=
+          null;
+    } catch (error) {
+      warnInRelease(
+        'reading the resume data of download $taskId failed '
+        '(${describeError(error)}); attaching to it as it is.',
+      );
+      return false;
+    }
+  }
+
+  /// Deletes [taskId]'s partial file and resume data, which a fresh start of
+  /// the same download would otherwise leave behind: background_downloader
+  /// writes a new temp file and never reads this one again. Only STORED
+  /// resume data names the file: a task WorkManager still has enqueued
+  /// carries it in the job, and cancelling that task leaves the file until
+  /// the next start's sweep.
+  static Future<void> _discardPartial(
+    FileDownloader downloader,
+    String taskId,
+  ) async {
+    // ignore: invalid_use_of_visible_for_testing_member
+    final native = downloader.downloaderForTesting;
+    final resumeData = await native.getResumeData(taskId);
+    if (resumeData != null && resumeData.data.isNotEmpty) {
+      final file = File(resumeData.data);
+      if (await file.exists()) await file.delete();
+    }
+    await native.removeResumeData(taskId);
   }
 
   /// Cancels a pending resume watchdog for [taskId] — called the moment any

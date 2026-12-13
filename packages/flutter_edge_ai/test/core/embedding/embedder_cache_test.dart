@@ -225,58 +225,54 @@ void main() {
       expect(answered, isTrue);
     });
 
-    test(
-      'a close that outlasts the wait fails the caller with a '
-      'EmbedderCloseTimeoutException, keeps running, and holds every later build',
-      () async {
-        // Unbounded, one wedged native close hangs every embedder call in the
-        // app behind the serialize lane.
-        final cache = EmbedderCache(
-          closeWaitLimit: const Duration(milliseconds: 100),
-        );
-        final gate = Completer<void>();
-        final model = _FakeEmbedder(closeGate: gate);
-        cache.record(model, paramsFor('/a'));
+    test('a close that outlasts the wait fails the caller with a '
+        'EmbedderCloseTimeoutException, keeps running, and holds every later build', () async {
+      // Unbounded, one wedged native close hangs every embedder call in the
+      // app behind the serialize lane.
+      final cache = EmbedderCache(
+        closeWaitLimit: const Duration(milliseconds: 100),
+      );
+      final gate = Completer<void>();
+      final model = _FakeEmbedder(closeGate: gate);
+      cache.record(model, paramsFor('/a'));
 
-        await expectLater(
-          cache.reuseOrNull(paramsFor('/b'), label: 'first'),
-          throwsA(
-            isA<EmbedderCloseTimeoutException>()
-                .having(
-                  (e) => e.message,
-                  'message',
-                  allOf(contains('/a'), contains('closing')),
-                )
-                .having(
-                  (e) => e.waited,
-                  'waited',
-                  greaterThanOrEqualTo(const Duration(milliseconds: 90)),
-                ),
-          ),
-        );
-        expect(model.closeCount, 1, reason: 'the close was started...');
-        expect(model.closed, isFalse, reason: '...and was not cut short');
+      await expectLater(
+        cache.reuseOrNull(paramsFor('/b'), label: 'first'),
+        throwsA(
+          isA<EmbedderCloseTimeoutException>()
+              .having(
+                (e) => e.message,
+                'message',
+                allOf(contains('/a'), contains('closing')),
+              )
+              .having(
+                (e) => e.waited,
+                'waited',
+                greaterThanOrEqualTo(const Duration(milliseconds: 90)),
+              ),
+        ),
+      );
+      expect(model.closeCount, 1, reason: 'the close was started...');
+      expect(model.closed, isFalse, reason: '...and was not cut short');
 
-        // Still closing: the next caller must not be told to build either —
-        // and it waits for the SAME close rather than starting another.
-        await expectLater(
-          cache.reuseOrNull(paramsFor('/b'), label: 'second'),
-          throwsA(isA<EmbedderCloseTimeoutException>()),
-          reason: 'building now would put two native models in memory',
-        );
-        expect(model.closeCount, 1);
+      // Still closing: the next caller must not be told to build either —
+      // and it waits for the SAME close rather than starting another.
+      await expectLater(
+        cache.reuseOrNull(paramsFor('/b'), label: 'second'),
+        throwsA(isA<EmbedderCloseTimeoutException>()),
+        reason: 'building now would put two native models in memory',
+      );
+      expect(model.closeCount, 1);
 
-        gate.complete();
-        await pumpEventQueue();
-        expect(model.closed, isTrue);
-        expect(
-          await cache.reuseOrNull(paramsFor('/b'), label: 'third'),
-          isNull,
-          reason: 'with the old model gone, the build may go ahead',
-        );
-      },
-      timeout: const Timeout(Duration(seconds: 10)),
-    );
+      gate.complete();
+      await pumpEventQueue();
+      expect(model.closed, isTrue);
+      expect(
+        await cache.reuseOrNull(paramsFor('/b'), label: 'third'),
+        isNull,
+        reason: 'with the old model gone, the build may go ahead',
+      );
+    }, timeout: const Timeout(Duration(seconds: 10)));
 
     test('waited is what THIS caller waited: about the limit for the first, '
         'about zero for one that arrives after the deadline', () async {

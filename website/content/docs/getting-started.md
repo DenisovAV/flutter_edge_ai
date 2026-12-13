@@ -37,7 +37,7 @@ only the engines, stores and features your app uses — see
   the [Model Registry](/docs/registry).
 - **LoRA (MediaPipe `.task`):** Efficient fine-tuning and integration of LoRA (Low-Rank Adaptation) weights.
 - **Enhanced Downloads:** Smart retry logic with exponential backoff and automatic restart of interrupted downloads.
-- **Android Foreground Service:** opt in with `foreground: true` for large downloads to bypass the 9-minute timeout.
+- **Android Foreground Service:** opt in with `foreground: true` for large downloads, so they keep running while the app is in the background. Since 2.9.1 a download continues from its partial data after Android's 9-minute worker limit either way.
 - **Embeddings (text, images, audio) & RAG:** Generate vectors with pluggable embedding runtimes,
   then use independent `flutter_edge_ai_rag` indexes with Qdrant or SQLite
   storage. See [Embeddings & RAG](/docs/embeddings-and-rag).

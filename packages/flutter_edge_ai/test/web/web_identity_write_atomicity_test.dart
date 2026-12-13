@@ -465,9 +465,8 @@ void main() {
   test('suspended web restore cannot publish after concurrent clear', () async {
     final oldSpec = _embeddingSpec('restore-old');
     final persistence = _MemoryEmbeddingIdentityPersistence()
-      ..encodedRecord = ActiveEmbeddingIdentityRecord.fromSpec(
-        oldSpec,
-      ).encode();
+      ..encodedRecord = ActiveEmbeddingIdentityRecord.fromSpec(oldSpec)
+          .encode();
     final repository = _SuspendingModelRepository();
     await ServiceRegistry.initialize(modelRepository: repository);
     final restoringManager = WebModelManager(
@@ -486,9 +485,8 @@ void main() {
     expect(restoringManager.activeEmbeddingModel, isNull);
     expect(clearingManager.activeEmbeddingModel, isNull);
     expect(
-      ActiveEmbeddingIdentityRecord.tryDecode(
-        persistence.encodedRecord,
-      )!.active,
+      ActiveEmbeddingIdentityRecord.tryDecode(persistence.encodedRecord)!
+          .active,
       isFalse,
     );
   });
@@ -497,9 +495,8 @@ void main() {
     final oldSpec = _embeddingSpec('restore-old-switch');
     final newSpec = _embeddingSpec('restore-new-switch');
     final persistence = _MemoryEmbeddingIdentityPersistence()
-      ..encodedRecord = ActiveEmbeddingIdentityRecord.fromSpec(
-        oldSpec,
-      ).encode();
+      ..encodedRecord = ActiveEmbeddingIdentityRecord.fromSpec(oldSpec)
+          .encode();
     final repository = _SuspendingModelRepository();
     await ServiceRegistry.initialize(modelRepository: repository);
     final restoringManager = WebModelManager(

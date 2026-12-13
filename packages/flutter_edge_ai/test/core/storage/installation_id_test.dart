@@ -42,8 +42,7 @@ void main() {
               ),
             ),
           ],
-          json:
-              '{"family":"gemmaIt","fileType":"task","files":[{"path":"gemma.task","source":"network:https://huggingface.co:443/g/resolve/main/gemma.task"}],"role":"inference","v":1}',
+          json: '{"family":"gemmaIt","fileType":"task","files":[{"path":"gemma.task","source":"network:https://huggingface.co:443/g/resolve/main/gemma.task"}],"role":"inference","v":1}',
           id: 'inference:7b5006f8c85e90d6',
         ),
         (
@@ -61,8 +60,7 @@ void main() {
               source(NetworkSource('https://example.com:443/gemma.bin')),
             ),
           ],
-          json:
-              '{"family":"gemmaIt","fileType":"binary","files":[{"path":"gemma.bin","source":"network:https://example.com:443/gemma.bin"},{"path":"gemma__lora.bin","source":"network:https://example.com:443/lora.bin"}],"role":"inference","v":1}',
+          json: '{"family":"gemmaIt","fileType":"binary","files":[{"path":"gemma.bin","source":"network:https://example.com:443/gemma.bin"},{"path":"gemma__lora.bin","source":"network:https://example.com:443/lora.bin"}],"role":"inference","v":1}',
           id: 'inference:90804d6e0fda7ddf',
         ),
         (
@@ -77,8 +75,7 @@ void main() {
               source(AssetSource('/assets/models/tok.model')),
             ),
           ],
-          json:
-              '{"family":null,"fileType":null,"files":[{"path":"e.tflite","source":"asset:assets/models/e.tflite"},{"path":"e__tok.model","source":"asset:assets/models/tok.model"}],"role":"embedding","v":1}',
+          json: '{"family":null,"fileType":null,"files":[{"path":"e.tflite","source":"asset:assets/models/e.tflite"},{"path":"e__tok.model","source":"asset:assets/models/tok.model"}],"role":"embedding","v":1}',
           id: 'embedding:6dc6e8038eed66cd',
         ),
         (
@@ -90,8 +87,7 @@ void main() {
             IdentityFile('w.tflite', source(BundledSource('w.tflite'))),
             IdentityFile('w__tok.json', source(BundledSource('tok.json'))),
           ],
-          json:
-              '{"family":"whisper","fileType":null,"files":[{"path":"w.tflite","source":"bundled:w.tflite"},{"path":"w__tok.json","source":"bundled:tok.json"}],"role":"stt","v":1}',
+          json: '{"family":"whisper","fileType":null,"files":[{"path":"w.tflite","source":"bundled:w.tflite"},{"path":"w__tok.json","source":"bundled:tok.json"}],"role":"stt","v":1}',
           id: 'stt:bdb22b86022358a5',
         ),
         (
@@ -102,8 +98,7 @@ void main() {
           files: [
             IdentityFile('café.task', source(AssetSource('models/café.task'))),
           ],
-          json:
-              '{"family":"general","fileType":"litertlm","files":[{"path":"café.task","source":"asset:assets/models/café.task"}],"role":"inference","v":1}',
+          json: '{"family":"general","fileType":"litertlm","files":[{"path":"café.task","source":"asset:assets/models/café.task"}],"role":"inference","v":1}',
           id: 'inference:f45ba67e1e4b6f4b',
         ),
       ];
@@ -128,8 +123,7 @@ void main() {
           source(NetworkSource('https://h/phi/model.onnx')),
         ),
       ],
-      json:
-          '{"family":"general","fileType":"onnx","files":[{"path":"phi/genai_config.json","source":"network:https://h:443/phi/genai_config.json"},{"path":"phi/model.onnx","source":"network:https://h:443/phi/model.onnx"},{"path":"phi/tokenizer.json","source":"network:https://h:443/phi/tokenizer.json"}],"role":"inference","v":1}',
+      json: '{"family":"general","fileType":"onnx","files":[{"path":"phi/genai_config.json","source":"network:https://h:443/phi/genai_config.json"},{"path":"phi/model.onnx","source":"network:https://h:443/phi/model.onnx"},{"path":"phi/tokenizer.json","source":"network:https://h:443/phi/tokenizer.json"}],"role":"inference","v":1}',
       id: 'inference:3d767d2cc7bab341',
     ),
     (
@@ -144,8 +138,7 @@ void main() {
             source(NetworkSource('https://h/matcha/$name')),
           ),
       ],
-      json:
-          '{"family":"matcha","fileType":null,"files":[{"path":"matcha__config.json","source":"network:https://h:443/matcha/config.json"},{"path":"matcha__model.tflite","source":"network:https://h:443/matcha/model.tflite"},{"path":"matcha__vocoder.tflite","source":"network:https://h:443/matcha/vocoder.tflite"}],"role":"tts","v":1}',
+      json: '{"family":"matcha","fileType":null,"files":[{"path":"matcha__config.json","source":"network:https://h:443/matcha/config.json"},{"path":"matcha__model.tflite","source":"network:https://h:443/matcha/model.tflite"},{"path":"matcha__vocoder.tflite","source":"network:https://h:443/matcha/vocoder.tflite"}],"role":"tts","v":1}',
       id: 'tts:ee48bf4fe2795607',
     ),
   ]);

@@ -244,7 +244,11 @@ Tool `ref`s travel as call ids both ways (0.10.0, with `flutter_edge_ai`
 `call_0`, `call_1`, … when the engine gives none (`flutter_edge_ai_llama` gives its own),
 and never repeats within a turn; in the history the plugin sends back, a
 request's `ref` becomes its call's id (`Message.toolCall(calls:)`) and a tool
-response's `ref` its `toolCallId`.
+response's `ref` its `toolCallId`. A model message in the history that has
+both text and tool requests becomes one tool-call turn: its text is dropped
+(printed once per process), because the on-device model keeps a tool-call
+turn as the calls alone, and a separate text turn would give its template two
+model turns in a row.
 
 The model is offered the request's tools whatever it is: a model whose engine
 has no tool path takes them with a warning from core, not an error. Route
@@ -333,7 +337,7 @@ when there is none.
 
 On-device models run with a fixed, small context window (the loader's
 `maxTokens`, 1024 by default). A long multi-turn chat overflows it and the native
-runtime fails to allocate the KV cache mid-generation. `trimContext()` is a
+runtime fails to allocate the KV cache mid-generation. `trimContext(maxInputTokens:)` is a
 Genkit middleware that drops the oldest **non-system** turns before each model
 call, always keeping every system message and the most recent message:
 
@@ -346,11 +350,11 @@ final response = await ai.generate(
 );
 ```
 
-A `flutter-edge-ai/model` request carries no `maxTokens` (the window is the
-loader's), so pass the budget: with no arguments the trimmer assumes a
-1024-token window minus the response headroom (256 tokens, or the request's
-`maxOutputTokens` when that is larger). A requested output schema is
-held back as well, since it is written into the prompt after the trimmer runs.
+`maxInputTokens` is required: the loader's window minus the room the reply
+needs, e.g. `getActiveModel(maxTokens: 4096)` with up to 512 reply tokens →
+`trimContext(maxInputTokens: 3584)`. The request's config is not read (it
+carries no window). A requested output schema is held back from the budget as
+well, since it is written into the prompt after the trimmer runs.
 Token counts are estimated with a `chars / 4` heuristic; a contiguous suffix of
 recent turns is kept, never a gap.
 
@@ -494,8 +498,36 @@ an abstain is an answer with `choice: null`, not an error. Earlier messages are
 context, which only a decider whose capabilities take it accepts
 (`INVALID_ARGUMENT` otherwise); a system message is `INVALID_ARGUMENT`.
 `topK` caps the options the decider ranks; the Jev JSON reply carries the
-choice (and, when calibrated, every probability), not the ranking. A decider of any kind works: an embedding
-decider, `InferenceModel.createDecider` or `DecisionModel.createDecider`.
+choice (and, when calibrated, every probability), not the ranking. A decider
+of any kind works: an embedding decider, `InferenceModel.createDecider` or
+`DecisionModel.createDecider`.
+
+The reply has one of three Jev shapes, by the decider's question type:
+
+| `type` | Fields |
+|---|---|
+| `choice` | `choice` (an option id, or `null` for an abstain); `probabilities` and `confidence` when calibrated |
+| `noul` | `noul`: the probability of `yes` |
+| `score` | `score` (the expected level), `legend`, `probabilities`, `confidence` |
+
+The package exports no schema for it: the useful one names your decider's
+labels, which only your app knows. Build it with schemantic, for example to
+give a `genkit_hybrid` router's cloud fallback the same shape to fill:
+
+```dart
+final routeSchema = SchemanticType.from<Map<String, Object?>>(
+  jsonSchema: {
+    'type': 'object',
+    'properties': {
+      'type': {'const': 'choice'},
+      'choice': {'type': ['string', 'null'], 'enum': ['billing', 'support', null]},
+    },
+    'required': ['type', 'choice'],
+  },
+  parse: (json) => Map<String, Object?>.from(json as Map),
+);
+final r = await router.generate(prompt: text, outputSchema: routeSchema);
+```
 
 ## Warm-up
 

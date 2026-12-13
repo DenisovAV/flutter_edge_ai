@@ -106,6 +106,11 @@ await ai.generate(
   `systemInstruction` Genkit's `system:` or a system message. A request that
   still sends one fails with `INVALID_ARGUMENT` naming where it moved; so does
   any key an options schema does not list.
+- **`trimContext` takes the budget.** `trimContext({required int maxInputTokens})`:
+  `maxInputTokens` = the loader's `maxTokens` minus the room for the reply.
+  `trimContext()` and `reserveOutputTokens` are gone (with no `maxTokens` in a
+  request, the derived budget was always 1024); `trimContext(maxInputTokens: n)`
+  works as before.
 - **`FlutterEdgeAiEmbedConfig` is `FlutterEdgeAiEmbedderOptions`**, with
   `taskType` only, which takes all nine `TaskType` names.
 - **Warm-up.** `flutterEdgeAi.warmUp(ref)` is the plugin instance's

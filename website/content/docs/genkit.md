@@ -388,7 +388,7 @@ when there is none.
 
 On-device models run with a fixed, small context window (the model loader's
 `maxTokens`, 1024 by default). A long multi-turn chat overflows it and the native
-runtime fails to allocate the KV cache mid-generation. `trimContext()` is a
+runtime fails to allocate the KV cache mid-generation. `trimContext(maxInputTokens:)` is a
 middleware that drops the oldest **non-system** turns before each model call,
 always keeping every system message and the most recent message:
 
@@ -401,11 +401,11 @@ final response = await ai.generate(
 );
 ```
 
-A `flutter-edge-ai/model` request carries no `maxTokens` (the window is the
-loader's), so pass the budget: with no arguments the trimmer assumes a
-1024-token window minus the response headroom (256 tokens, or the request's
-`maxOutputTokens` when that is larger). A requested output schema is
-held back as well, since it is written into the prompt after the trimmer runs.
+`maxInputTokens` is required: the loader's window minus the room the reply
+needs, e.g. `getActiveModel(maxTokens: 4096)` with up to 512 reply tokens →
+`trimContext(maxInputTokens: 3584)`. The request's config is not read (it
+carries no window). A requested output schema is held back from the budget as
+well, since it is written into the prompt after the trimmer runs.
 
 ## genkit_hybrid
 

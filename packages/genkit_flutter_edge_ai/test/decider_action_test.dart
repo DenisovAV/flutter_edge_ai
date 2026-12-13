@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:genkit/genkit.dart' hide Message;
 import 'package:genkit/genkit.dart' as g show Message;
 import 'package:genkit_flutter_edge_ai/genkit_flutter_edge_ai.dart';
+import 'package:schemantic/schemantic.dart' show SchemanticType;
 
 import 'src/fake_runtime.dart';
 
@@ -44,6 +45,8 @@ final class _Decider extends Decider {
     for (final id
         in identical(questionType, DeciderQuestionType.noul)
             ? const ['yes', 'no']
+            : identical(questionType, DeciderQuestionType.score)
+            ? const ['0', '1', '2']
             : const ['billing', 'support'])
       DeciderOption(id, description: id),
   ];
@@ -52,7 +55,13 @@ final class _Decider extends Decider {
   bool get isClosed => _closed;
 
   @override
-  Future<DeciderAnswer> decide(DeciderRequest request) async {
+  Future<DeciderAnswer> decide(DeciderRequest request) async =>
+      lastAnswer = await _answer(request);
+
+  /// The last answer [decide] gave.
+  DeciderAnswer? lastAnswer;
+
+  Future<DeciderAnswer> _answer(DeciderRequest request) async {
     last = request;
     if (gate case final g?) await g.future;
     request.cancelToken?.throwIfCancelled();
@@ -60,6 +69,27 @@ final class _Decider extends Decider {
       // Closed as its choose runs, as a refit closes it.
       if (closeOnThrow) _closed = true;
       throw e;
+    }
+    if (identical(questionType, DeciderQuestionType.score)) {
+      return DeciderAnswer(
+        choice: '1',
+        ranked: const [
+          RankedOption(id: '1', score: 0.6, probability: 0.6),
+          RankedOption(id: '2', score: 0.3, probability: 0.3),
+          RankedOption(id: '0', score: 0.1, probability: 0.1),
+        ],
+        scoreKind: ScoreKind.probability,
+        margin: 0.3,
+        probabilities: const {'0': 0.1, '1': 0.6, '2': 0.3},
+        legend: const {'0': 'low', '1': 'mid', '2': 'high'},
+        questionType: DeciderQuestionType.score,
+        provenance: const DeciderProvenance(
+          method: DeciderMethod.centroid,
+          calibration: 'crossFit',
+          encodeTime: Duration.zero,
+          scoreTime: Duration.zero,
+        ),
+      );
     }
     if (identical(questionType, DeciderQuestionType.noul)) {
       return DeciderAnswer(
@@ -326,5 +356,66 @@ void main() {
       reason: result.finishMessage,
     );
     expect(jsonDecode(result.text), {'type': 'noul', 'noul': 0.9});
+  });
+
+  // Decision 1: the reply is the answer's Jev JSON; an app parses it with a
+  // schema of its own (the README's), and nothing of that schema reaches the
+  // decider.
+  test('a choice reply is the answer\'s Jev JSON, parsed by outputFormat '
+      'json', () async {
+    final decider = _Decider();
+    final result = await genkit({'route': () async => decider}).generate(
+      model: flutterEdgeAi.decider('route'),
+      prompt: 'refund please',
+      outputFormat: 'json',
+    );
+    expect(result.output, decider.lastAnswer!.toJevJson());
+  });
+
+  test('an app output schema parses the reply; no schema text reaches the '
+      'decider', () async {
+    final routeSchema = SchemanticType.from<Map<String, Object?>>(
+      jsonSchema: {
+        'type': 'object',
+        'properties': {
+          'type': {'const': 'choice'},
+          'choice': {
+            'type': ['string', 'null'],
+            'enum': ['billing', 'support', null],
+          },
+        },
+        'required': ['type', 'choice'],
+      },
+      parse: (json) => Map<String, Object?>.from(json as Map),
+    );
+    final decider = _Decider();
+    final result = await genkit({'route': () async => decider}).generate(
+      model: flutterEdgeAi.decider('route'),
+      prompt: 'refund please',
+      outputSchema: routeSchema,
+    );
+    expect(
+      result.finishReason,
+      FinishReason.stop,
+      reason: result.finishMessage,
+    );
+    expect(result.output, {'type': 'choice', 'choice': 'billing'});
+    expect(decider.last!.input.input.text, 'refund please');
+  });
+
+  test('a score decider replies Jev score JSON', () async {
+    final decider = _Decider(questionType: DeciderQuestionType.score);
+    final result = await genkit({
+      'level': () async => decider,
+    }).generate(model: flutterEdgeAi.decider('level'), prompt: 'How urgent?');
+    expect(
+      result.finishReason,
+      FinishReason.stop,
+      reason: result.finishMessage,
+    );
+    final json = jsonDecode(result.text) as Map;
+    expect(json, decider.lastAnswer!.toJevJson());
+    expect(json['type'], 'score');
+    expect(json['legend'], {'0': 'low', '1': 'mid', '2': 'high'});
   });
 }

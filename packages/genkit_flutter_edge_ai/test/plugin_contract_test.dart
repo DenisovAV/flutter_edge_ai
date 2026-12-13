@@ -959,24 +959,6 @@ void main() {
 
   group('trimContext', () {
     test(
-      'a maxTokens that is not a positive integer is INVALID_ARGUMENT',
-      () async {
-        final middleware = ContextWindowMiddleware();
-        for (final value in ['big', 0, 10.5, double.infinity]) {
-          expect(
-            () => middleware.model(
-              text('hi', config: {'maxTokens': value}),
-              ActionFnArg(),
-              (r, c) async => ModelResponse(finishReason: FinishReason.stop),
-            ),
-            genkitError(StatusCode.invalidArgument),
-            reason: '$value',
-          );
-        }
-      },
-    );
-
-    test(
       'the reserved text is the text Genkit writes into the prompt',
       () async {
         final schema = FlutterEdgeAiEmbedderOptions.$schema.jsonSchema();
@@ -998,38 +980,6 @@ void main() {
           },
         );
         expect(schemaInstructionsText(schema), written);
-      },
-    );
-
-    test(
-      'a maxOutputTokens larger than the default reserve is held back',
-      () async {
-        final middleware = ContextWindowMiddleware();
-        final old = Message(
-          role: Role.user,
-          content: [TextPart(text: 'a' * 400)], // ~100 tokens
-        );
-        final last = Message(
-          role: Role.user,
-          content: [TextPart(text: 'b' * 200)], // ~50 tokens
-        );
-        Future<int> keptWith(Map<String, dynamic> config) async {
-          var kept = -1;
-          await middleware.model(
-            ModelRequest(messages: [old, last], config: config),
-            ActionFnArg(),
-            (r, c) async {
-              kept = r.messages.length;
-              return ModelResponse(finishReason: FinishReason.stop);
-            },
-          );
-          return kept;
-        }
-
-        // 1024 - 256 leaves room for both; 1024 - 900 leaves room for the last.
-        expect(await keptWith({'maxTokens': 1024}), 2);
-        expect(await keptWith({'maxTokens': 1024, 'maxOutputTokens': 900}), 1);
-        expect(await keptWith({'maxTokens': 1024, 'maxOutputTokens': 100}), 2);
       },
     );
 

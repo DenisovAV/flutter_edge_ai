@@ -9,17 +9,6 @@ import 'package:genkit/plugin.dart';
 /// can never drift apart.
 const kContextWindowMiddlewareName = 'flutter-edge-ai-context-window';
 
-/// Context window assumed when a request carries no `maxTokens` config (a
-/// `flutter-edge-ai/model` request never does: its window is the model
-/// loader's, so pass the budget as `maxInputTokens`). Matches flutter_edge_ai's
-/// own default and the `kv_cache_max_len` baked into every
-/// supported `.litertlm` model.
-const _kDefaultContextWindow = 1024;
-
-/// Tokens held back from the context window for the model's response when the
-/// input budget is derived rather than given explicitly.
-const _kDefaultReserveOutputTokens = 256;
-
 /// The text Genkit writes into the prompt for an output [schema]: its
 /// `jsonSchemaInstructions`, which the constrained-output simulation uses. It
 /// is not exported, so it is rebuilt here; a test pins the two together.
@@ -59,39 +48,27 @@ const _kMediaPartTokenEstimate = 256;
 ///
 /// Token counts are a rough `chars / 4` estimate (plus a flat cost per media
 /// part). This undercounts CJK/dense-code text (often ≥ 1 token/char), so leave
-/// headroom via [reserveOutputTokens] rather than treating the budget as exact.
+/// headroom in [maxInputTokens] rather than treating the budget as exact.
 class ContextWindowMiddleware extends GenerateMiddleware {
-  ContextWindowMiddleware({this.maxInputTokens, int? reserveOutputTokens})
-    : reserveOutputTokens =
-          reserveOutputTokens ?? _kDefaultReserveOutputTokens {
-    // Fail loud on nonsensical config rather than silently mis-trimming. A
-    // non-positive explicit budget would keep only the last turn; a negative
-    // reserve would *enlarge* the derived budget past the context window and
-    // re-introduce the very KV-overflow crash this middleware prevents.
-    if (maxInputTokens != null && maxInputTokens! <= 0) {
+  /// [maxInputTokens] must be greater than 0 ([ArgumentError] otherwise).
+  ContextWindowMiddleware({required this.maxInputTokens}) {
+    // Fail loud on a nonsensical budget rather than silently mis-trimming:
+    // a non-positive one would keep only the last turn.
+    if (maxInputTokens <= 0) {
       throw ArgumentError.value(
         maxInputTokens,
         'maxInputTokens',
         'must be greater than 0',
       );
     }
-    if (this.reserveOutputTokens < 0) {
-      throw ArgumentError.value(
-        this.reserveOutputTokens,
-        'reserveOutputTokens',
-        'must be greater than or equal to 0',
-      );
-    }
   }
 
-  /// Explicit input-token budget; when null the budget is derived per request
-  /// from `maxTokens` (the context window) minus the response headroom: the
-  /// request's `maxOutputTokens` or [reserveOutputTokens], whichever is
-  /// larger.
-  final int? maxInputTokens;
-
-  /// Response headroom used only when [maxInputTokens] is null.
-  final int reserveOutputTokens;
+  /// The input-token budget: the model's context window minus the room the
+  /// reply needs. For `flutter-edge-ai/model` that window is the loader's
+  /// `getActiveModel(maxTokens:)`; with 4096 and up to 512 reply tokens,
+  /// pass 3584. The request's config is not read: neither Genkit Dart nor
+  /// this plugin's request options carry the window.
+  final int maxInputTokens;
 
   @override
   Future<ModelResponse> model(
@@ -103,22 +80,6 @@ class ContextWindowMiddleware extends GenerateMiddleware {
     )
     next,
   ) {
-    // Only maxTokens and maxOutputTokens, which Genkit's common config has
-    // too, are read: the middleware can sit in front of a model that is not
-    // this plugin's, whose other options are not ours to judge. A value that
-    // is not a positive integer fails as the model would fail it, not as a
-    // TypeError a hybrid router would take for a transient error.
-    final contextWindow =
-        _positiveIntConfig(request.config, 'maxTokens') ??
-        _kDefaultContextWindow;
-    final maxOutputTokens = _positiveIntConfig(
-      request.config,
-      'maxOutputTokens',
-    );
-    final reserve =
-        maxOutputTokens != null && maxOutputTokens > reserveOutputTokens
-        ? maxOutputTokens
-        : reserveOutputTokens;
     // A constrained request still carrying its schema gets the schema written
     // into the prompt downstream (by the model, or a later
     // simulateConstrainedGeneration), after this trims: hold room for it.
@@ -127,16 +88,13 @@ class ContextWindowMiddleware extends GenerateMiddleware {
     final schemaTokens = output?.constrained == true && schema != null
         ? (schemaInstructionsText(schema).length / 4).ceil()
         : 0;
-    final budget = (maxInputTokens ?? (contextWindow - reserve)) - schemaTokens;
+    final budget = maxInputTokens - schemaTokens;
     if (budget <= 0) {
-      // The reserves for the reply and the output schema take the whole
-      // context window. Surfacing this beats silently deleting the whole
-      // history down to the last turn.
+      // The output schema takes the whole budget. Surfacing this beats
+      // silently deleting the whole history down to the last turn.
       throw GenkitException(
-        'Context-window trimmer: input budget is <= 0 (context window '
-        '$contextWindow, maxInputTokens $maxInputTokens, reserved for the '
-        'response $reserve, output schema ~$schemaTokens tokens). Lower '
-        'reserveOutputTokens or maxOutputTokens, raise maxTokens or set '
+        'Context-window trimmer: input budget is <= 0 (maxInputTokens '
+        '$maxInputTokens, output schema ~$schemaTokens tokens). Raise '
         'maxInputTokens.',
         status: StatusCode.invalidArgument,
       );
@@ -238,23 +196,6 @@ class ContextWindowMiddleware extends GenerateMiddleware {
   }
 }
 
-/// [config]'s [key] as a positive integer, or null when it is not set. A
-/// whole double (`1024.0`, as JSON may deliver it) is accepted.
-int? _positiveIntConfig(Map<String, dynamic>? config, String key) {
-  final value = config?[key];
-  if (value == null) return null;
-  if (value is num &&
-      value.isFinite &&
-      value == value.roundToDouble() &&
-      value >= 1) {
-    return value.toInt();
-  }
-  throw GenkitException(
-    'Context-window trimmer: $key must be a positive integer, got $value.',
-    status: StatusCode.invalidArgument,
-  );
-}
-
 /// [config]'s [key] as an integer, or null when it is not set. The
 /// constructor judges its range.
 int? _intMiddlewareConfig(Map<String, dynamic>? config, String key) {
@@ -269,8 +210,8 @@ int? _intMiddlewareConfig(Map<String, dynamic>? config, String key) {
 /// The middleware definition to register from the plugin's
 /// [GenkitPlugin.middleware] hook.
 ///
-/// The config is a plain `Map<String, dynamic>` (`{maxInputTokens?,
-/// reserveOutputTokens?}`) rather than a schemantic type. Genkit serializes a
+/// The config is a plain `Map<String, dynamic>` (`{maxInputTokens}`) rather
+/// than a schemantic type. Genkit serializes a
 /// middleware ref's config through `_configToMap` (which calls `toJson()`)
 /// before it reaches the factory on the reflection/Dev-UI path; a Map survives
 /// that verbatim, whereas a plain value class with no `toJson()` would be
@@ -281,8 +222,9 @@ GenerateMiddlewareDef<Map<String, dynamic>> contextWindowMiddlewareDef() {
   return generateMiddleware<Map<String, dynamic>>(
     name: kContextWindowMiddlewareName,
     create: (config, ctx) => ContextWindowMiddleware(
-      maxInputTokens: _intMiddlewareConfig(config, 'maxInputTokens'),
-      reserveOutputTokens: _intMiddlewareConfig(config, 'reserveOutputTokens'),
+      maxInputTokens:
+          _intMiddlewareConfig(config, 'maxInputTokens') ??
+          (throw ArgumentError.notNull('maxInputTokens')),
     ),
   );
 }
@@ -297,23 +239,15 @@ GenerateMiddlewareDef<Map<String, dynamic>> contextWindowMiddlewareDef() {
 /// );
 /// ```
 ///
-/// With no arguments the budget is derived from the request's `maxTokens`
-/// (the model's context window; 1024 when the request has none, as a
-/// `flutter-edge-ai/model` request does not: its window is the loader's
-/// `getActiveModel(maxTokens:)`, so pass `maxInputTokens` to match it) minus
-/// the response headroom: 256 tokens, or the request's `maxOutputTokens` when
-/// that is larger. An output schema the
-/// request asks for is held back as well, since it is written into the
-/// prompt after the trimmer runs.
+/// [maxInputTokens] is the budget: the model's context window minus the room
+/// the reply needs (`getActiveModel(maxTokens: 4096)` with up to 512 reply
+/// tokens → 3584). An output schema the request asks for is held back from
+/// it as well, since it is written into the prompt after the trimmer runs.
 GenerateMiddlewareRef<Map<String, dynamic>> trimContext({
-  int? maxInputTokens,
-  int? reserveOutputTokens,
+  required int maxInputTokens,
 }) {
   return middlewareRef<Map<String, dynamic>>(
     name: kContextWindowMiddlewareName,
-    config: {
-      'maxInputTokens': ?maxInputTokens,
-      'reserveOutputTokens': ?reserveOutputTokens,
-    },
+    config: {'maxInputTokens': maxInputTokens},
   );
 }

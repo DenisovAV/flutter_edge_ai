@@ -238,6 +238,26 @@ void main() {
       expect(_chunks('addQueryChunkToSession', from: before), isEmpty);
     });
 
+    test('a refused turn ends as TurnEnd.contextLimit', () async {
+      final events = _Events();
+      final s = session();
+      await s.addQueryChunk(_q1);
+
+      final turn = s.startTurn();
+      final text = turn.text.toList();
+      await pumpEventQueue();
+      events.current.success({
+        'code': 'CONTEXT_LIMIT',
+        'message': _refusal,
+        'sessionId': 3,
+      });
+
+      await expectLater(text, throwsA(isA<ContextLimitException>()));
+      // Core reads the pair: the text fails with the refusal and the turn says
+      // why, so it takes the turn back instead of keeping an empty reply.
+      expect(await turn.end, TurnEnd.contextLimit);
+    });
+
     test('a plain ERROR is still a plain failure, and it is taken back by '
         'rebuilding', () async {
       final events = _Events();

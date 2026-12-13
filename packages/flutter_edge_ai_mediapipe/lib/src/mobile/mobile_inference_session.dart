@@ -349,6 +349,7 @@ base class MobileInferenceModelSession extends InferenceModelSession {
       getResponseAsync(),
       stopped: () => _stopAsked,
       closed: () => isClosing,
+      isContextLimit: (e) => e is ContextLimitException,
       completed: () => TurnEnd.endOfSequence,
     );
   }
@@ -751,6 +752,7 @@ base class MultiSessionMobileInferenceModelSession
       getResponseAsync(),
       stopped: () => _stopAsked,
       closed: () => isClosing,
+      isContextLimit: (e) => e is ContextLimitException,
       completed: () => TurnEnd.endOfSequence,
     );
   }

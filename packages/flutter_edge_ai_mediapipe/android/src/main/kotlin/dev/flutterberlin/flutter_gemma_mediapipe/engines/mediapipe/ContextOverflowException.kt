@@ -11,4 +11,7 @@ package dev.flutterberlin.flutter_gemma_mediapipe.engines.mediapipe
  * before the turn, so the platform layer can report it to Dart as a context
  * limit rather than as a plain generation error.
  */
-class ContextOverflowException(message: String) : IllegalStateException(message)
+internal class ContextOverflowException(
+  message: String,
+  cause: Throwable? = null,
+) : IllegalStateException(message, cause)

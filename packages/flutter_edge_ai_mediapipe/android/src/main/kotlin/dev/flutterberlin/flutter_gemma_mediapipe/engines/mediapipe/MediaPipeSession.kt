@@ -9,6 +9,8 @@ import com.google.mediapipe.tasks.genai.llminference.ProgressListener
 import android.util.Log
 import dev.flutterberlin.flutter_gemma_mediapipe.engines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Adapter wrapping MediaPipe LlmInferenceSession.
@@ -33,12 +35,19 @@ import kotlinx.coroutines.flow.MutableSharedFlow
  * previous turn left it ([turnSettled]); a clone kept from an earlier turn
  * restores an older conversation, and the first refusal throws away every turn
  * since.
+ *
+ * Nothing that clones or closes runs on a MediaPipe thread: the callbacks come
+ * back on MediaPipe's own thread, where a clone never returns and a close can
+ * delete a session under the call that is using it. [SessionGate.worker] owns
+ * that work, and [SessionGate.awaitIdle] keeps a clone away from a generation
+ * another session of the same engine is running.
  */
 class MediaPipeSession internal constructor(
     config: SessionConfig,
     private val resultFlow: MutableSharedFlow<Pair<String, Boolean>>,
     private val errorFlow: MutableSharedFlow<Throwable>,
     initialSession: LlmInferenceSession,
+    private val gate: SessionGate,
 ) : InferenceSession {
 
     /** The engine's session, built from the model and the options [config]
@@ -48,11 +57,13 @@ class MediaPipeSession internal constructor(
         config: SessionConfig,
         resultFlow: MutableSharedFlow<Pair<String, Boolean>>,
         errorFlow: MutableSharedFlow<Throwable>,
+        gate: SessionGate,
     ) : this(
         config,
         resultFlow,
         errorFlow,
         LlmInferenceSession.createFromOptions(llmInference, buildOptions(config)),
+        gate,
     )
 
     companion object {
@@ -60,6 +71,15 @@ class MediaPipeSession internal constructor(
 
         /** How MediaPipe words a refused input, in the message it throws. */
         private const val OVERFLOW_MARKER = "Input is too long"
+
+        /** The other half of a refusal: the graph reports it as OUT_OF_RANGE. */
+        private const val OVERFLOW_STATUS = "OUT_OF_RANGE"
+
+        /** How MediaPipe words a clone taken while a generation runs. */
+        private const val BUSY_MARKER = "Previous invocation still processing"
+
+        /** How long a snapshot waits for another session's generation. */
+        private const val SNAPSHOT_WAIT_MS = 30_000L
 
         private fun buildOptions(
             config: SessionConfig
@@ -86,10 +106,10 @@ class MediaPipeSession internal constructor(
     }
 
     /** Guards [session], [snapshot] and [snapshotStale]: the refusal is found
-     *  on MediaPipe's callback thread while the next turn's input arrives on
-     *  the platform thread, so the swap and the adds have to exclude each
-     *  other. [ReleaseGate] does not do that: it counts generations so a
-     *  release can wait, and the chunk adds never take it. */
+     *  on our worker while the next turn's input arrives on the platform
+     *  thread, so the swap and the adds have to exclude each other.
+     *  [ReleaseGate] does not do that: it counts generations so a release can
+     *  wait, and the chunk adds never take it. */
     private val sessionLock = Any()
 
     private var session: LlmInferenceSession = initialSession
@@ -124,29 +144,25 @@ class MediaPipeSession internal constructor(
         synchronized(sessionLock) { sessionForTurn().addAudio(audioBytes) }
     }
 
+    /**
+     * The blocking call MediaPipe offers is `predictSync`, which aborts the
+     * process on a refused input (`NewByteArray` with a pending exception, then
+     * SIGABRT) before any of this code runs. The async call plus a wait on our
+     * own thread reports the same refusal instead, so that is what this is.
+     */
     override fun generateResponse(): String {
-        val live = synchronized(sessionLock) { session }
-        return try {
-            val text = live.generateResponse()
-                ?: throw RuntimeException("MediaPipe returned null response")
-            turnSettled()
-            text
-        } catch (e: Exception) {
-            // Only a refusal that could be undone is a context limit: without
-            // a snapshot the session stays as it is, and the turn keeps the
-            // engine's own error rather than telling Dart to carry on.
-            if (isOverflow(e) && restoreAfterRefusal()) {
-                val refusal = overflow(e)
-                errorFlow.tryEmit(refusal)
-                throw refusal
-            }
-            Log.e(TAG, "Error generating response", e)
-            // The turn is over however it ended, so the next input has to
-            // clone the session again rather than reuse this turn's snapshot.
-            turnSettled()
-            errorFlow.tryEmit(e)
-            throw e
+        val text = StringBuilder()
+        val refusal = AtomicReference<Throwable?>(null)
+        val settled = CountDownLatch(1)
+        startAsync(
+            onSettled = { settled.countDown() },
+            onRefusal = { refusal.set(it) },
+        ) { result, _ ->
+            if (result != null) text.append(result)
         }
+        settled.await()
+        refusal.get()?.let { throw it }
+        return text.toString()
     }
 
     override fun generateResponseAsync(onSettled: () -> Unit) {
@@ -187,23 +203,37 @@ class MediaPipeSession internal constructor(
     // including a failure that never reports done, so it is what tells
     // [onSettled] the native call is over. A turn that ends without a single
     // token is the other half of the refusal race: the future says nothing
-    // about it, so the session is asked whether it is still usable.
+    // about it, so the session is asked whether it is still usable — on our
+    // worker, never on the thread the callback arrived on.
     private fun startAsync(
         onSettled: () -> Unit,
         onRefusal: (Throwable) -> Unit,
         listener: ProgressListener<String>,
     ) {
         var wroteText = false
+        var emptyDone = false
         val recording = object : ProgressListener<String> {
             override fun run(result: String?, done: Boolean) {
-                if (!result.isNullOrEmpty()) wroteText = true
-                listener.run(result, done)
+                if (!result.isNullOrEmpty()) {
+                    wroteText = true
+                    listener.run(result, done)
+                } else if (done) {
+                    // 0.10.35 sets the future first and then reports done, so
+                    // a done with no text can still be a turn the window
+                    // refused. It is held back until the probe has decided
+                    // below, and then sent as the end of an empty turn.
+                    emptyDone = true
+                } else {
+                    listener.run(result, done)
+                }
             }
         }
 
+        gate.begin()
         val future = try {
             synchronized(sessionLock) { session }.generateResponseAsync(recording)
         } catch (e: Exception) {
+            gate.end()
             if (isOverflow(e) && restoreAfterRefusal()) {
                 onSettled()
                 onRefusal(overflow(e))
@@ -215,11 +245,27 @@ class MediaPipeSession internal constructor(
         }
 
         future.addListener({
-            if (!wroteText && !isSessionAlive() && restoreAfterRefusal()) {
-                onRefusal(overflow(null))
+            // MediaPipe's callback thread. Only bookkeeping happens here; the
+            // probe, the restore and the clone run on the worker.
+            gate.worker.execute {
+                // This generation is over, so the gate can let the next clone
+                // through; the probe itself waits for other sessions.
+                gate.end()
+                try {
+                    val refused = !wroteText && !isSessionAlive() && restoreAfterRefusal()
+                    if (refused) {
+                        onRefusal(overflow(null))
+                    } else if (emptyDone) {
+                        listener.run("", true)
+                    }
+                    turnSettled()
+                } catch (e: Exception) {
+                    Log.e(TAG, "Work after the turn failed", e)
+                    if (emptyDone) listener.run("", true)
+                } finally {
+                    onSettled()
+                }
             }
-            turnSettled()
-            onSettled()
         }, { it.run() })
     }
 
@@ -231,7 +277,13 @@ class MediaPipeSession internal constructor(
      */
     private fun sessionForTurn(): LlmInferenceSession {
         if (snapshotStale) {
-            runCatching { snapshot?.close() }
+            // Cloning while another session of this engine generates throws
+            // "Previous invocation still processing" and leaks the clone, so
+            // the snapshot waits for the engine to be idle rather than retrying.
+            if (!gate.awaitIdle(SNAPSHOT_WAIT_MS)) {
+                Log.w(TAG, "Another session was still generating; the snapshot may fail")
+            }
+            snapshot?.let { old -> runCatching { old.close() }.onFailure { Log.w(TAG, "Could not close the previous snapshot", it) } }
             snapshot = try {
                 session.cloneSession()
             } catch (e: Exception) {
@@ -243,15 +295,30 @@ class MediaPipeSession internal constructor(
         return session
     }
 
-    /** Whether the session can still take input: a clone is the cheapest call
-     *  that answers it, and it is the one a dead session throws on. A dead
-     *  session is the refusal this class expects, not a fault to log: the turn
-     *  is reported as a context limit, which is what the caller acts on. */
-    private fun isSessionAlive(): Boolean = try {
-        synchronized(sessionLock) { session.cloneSession() }.close()
-        true
-    } catch (e: Exception) {
-        false
+    /**
+     * Whether the session can still take input: a clone is the cheapest call
+     * that answers it, and it is the one a dead session throws on. A clone
+     * that fails because another session is generating says nothing about this
+     * one, so the answer waits for the engine to be idle first. A dead session
+     * is the refusal this class expects, not a fault to log: the turn is
+     * reported as a context limit, which is what the caller acts on.
+     */
+    private fun isSessionAlive(): Boolean {
+        if (!gate.awaitIdle(SNAPSHOT_WAIT_MS)) {
+            Log.w(TAG, "Could not tell whether the session is alive: the engine is busy")
+            return true
+        }
+        return try {
+            synchronized(sessionLock) { session.cloneSession() }.close()
+            true
+        } catch (e: Exception) {
+            if (e.message?.contains(BUSY_MARKER) == true) {
+                Log.w(TAG, "The engine is still generating; not a refusal", e)
+                true
+            } else {
+                false
+            }
+        }
     }
 
     /**
@@ -267,22 +334,33 @@ class MediaPipeSession internal constructor(
 
     /** Puts the session back to the snapshot taken before the refused turn and
      *  closes the dead one. Returns whether there was a snapshot to go back
-     *  to. */
+     *  to. Runs on the worker: a close on MediaPipe's callback thread can
+     *  delete the session under the call that reported the refusal. */
     private fun restoreAfterRefusal(): Boolean = synchronized(sessionLock) {
         val restore = snapshot ?: return@synchronized false
         runCatching { session.close() }
+            .onFailure { Log.w(TAG, "Could not close the refused session", it) }
         session = restore
         snapshot = null
         snapshotStale = true
         true
     }
 
-    private fun isOverflow(e: Exception): Boolean =
-        e.message?.contains(OVERFLOW_MARKER) == true
+    /**
+     * A refused input is the one failure this class turns into a context
+     * limit. MediaPipe says it with `OUT_OF_RANGE`, or with "Input is too
+     * long"; anything else (a clone that raced a generation, a decode error)
+     * is the engine's own error and stays one.
+     */
+    private fun isOverflow(e: Exception): Boolean {
+        val message = e.message ?: return false
+        return message.contains(OVERFLOW_STATUS) || message.contains(OVERFLOW_MARKER)
+    }
 
     private fun overflow(cause: Exception?): ContextOverflowException =
         ContextOverflowException(
-            cause?.message ?: "The input did not fit the context window"
+            cause?.message ?: "The input did not fit the context window",
+            cause,
         )
 
     override fun sizeInTokens(prompt: String): Int {
@@ -299,7 +377,9 @@ class MediaPipeSession internal constructor(
 
     override fun close() {
         synchronized(sessionLock) {
-            runCatching { snapshot?.close() }
+            snapshot?.let { old ->
+                runCatching { old.close() }.onFailure { Log.w(TAG, "Could not close the snapshot", it) }
+            }
             snapshot = null
             session.close()
         }

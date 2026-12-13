@@ -9,6 +9,9 @@ import 'package:flutter_edge_ai/engine.dart';
 ///   cancelled subscription is a stop too.
 /// - [closed]: the session or its model was closed during this turn, or the
 ///   stream failed with an error [isCloseError] recognises as the close's.
+/// - [isContextLimit]: the input did not fit the context window. The text
+///   fails with that error and `end` completes with [TurnEnd.contextLimit],
+///   which is the pair core reads to take the turn back.
 ///
 /// An error that a stop or a close causes is not the turn's error: the text
 /// ends there, cleanly, with what was generated — whether or not the source
@@ -23,6 +26,7 @@ EngineTurn reportedEngineTurn(
   required bool Function() stopped,
   required bool Function() closed,
   bool Function(Object error)? isCloseError,
+  bool Function(Object error)? isContextLimit,
   required TurnEnd Function() completed,
 }) {
   final end = Completer<TurnEnd>();
@@ -58,6 +62,11 @@ EngineTurn reportedEngineTurn(
       source = text.listen(
         out.add,
         onError: (Object error, StackTrace stack) {
+          if (isContextLimit?.call(error) ?? false) {
+            out.addError(error, stack);
+            unawaited(endAs(TurnEnd.contextLimit));
+            return;
+          }
           if (isCloseError?.call(error) ?? false) {
             closeSeen = true;
           } else if (!stopped() && !closedNow()) {

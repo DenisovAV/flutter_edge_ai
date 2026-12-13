@@ -226,4 +226,18 @@ void main() {
       expect(await session.getResponse(), '[seed=null]ok');
     });
   });
+
+  test('a call\'s narration goes before the call in the assistant turn', () {
+    final narrated = Message.toolCall(
+      text: _call.text,
+      calls: _call.toolCalls,
+      narration: 'Let me check the weather.',
+    );
+    expect(_staged([narrated]), [
+      {
+        'role': 'assistant',
+        'content': 'Let me check the weather.\n${_call.text}',
+      },
+    ]);
+  });
 }

@@ -14,7 +14,8 @@ import 'package:flutter_edge_ai/engine.dart';
 /// live chat sends or keeps for it: a tool response in core's
 /// `<tool_response>` wrapper, as the live session sends it, and a tool call
 /// as its [Message.text], the call as the model wrote it (or a converter's
-/// JSON), which is what a live generator holds after the model's turn. So
+/// JSON), after its [Message.narration] on the line before: the turn as the
+/// model wrote it, which is what a live generator holds. So
 /// a replay renders the turns the live chat had, with no `tool` role and no
 /// `tool_calls`: core's tools prompt, not the template, declares the tools
 /// on this engine, and several templates (Gemma 3, Phi-3.5) have neither.
@@ -26,16 +27,30 @@ Map<String, String>? onnxChatMessage(
   if (message.type case MessageType.systemInfo || MessageType.thinking) {
     return null;
   }
-  // TODO(narration): put Message.narration before the call's text once core
-  // has the field (feat/core-message-narration): the words the model wrote
-  // in the same turn as its calls.
   return {
     'role': message.isUser ? 'user' : 'assistant',
-    'content': message.transformToChatPrompt(
-      type: modelType,
-      fileType: fileType,
-    ),
+    'content': onnxPromptOf(message, modelType: modelType, fileType: fileType),
   };
+}
+
+/// What [message] stages as text: [MessageExtension.transformToChatPrompt],
+/// and for a tool call with a [Message.narration] the narration on the line
+/// before the call (core 2.10.0 keeps it out of a call's [Message.text]).
+String onnxPromptOf(
+  Message message, {
+  required ModelType modelType,
+  required ModelFileType fileType,
+}) {
+  final prompt = message.transformToChatPrompt(
+    type: modelType,
+    fileType: fileType,
+  );
+  if (message.type == MessageType.toolCall) {
+    if (message.narration case final narration? when narration.isNotEmpty) {
+      return '$narration\n$prompt';
+    }
+  }
+  return prompt;
 }
 
 /// [messages] with consecutive messages of one role merged into one, their

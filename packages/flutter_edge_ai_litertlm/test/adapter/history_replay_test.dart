@@ -106,4 +106,22 @@ void main() {
     expect(r.history.last.text, 'A cat.');
     expect(r.send.text, 'Sure?');
   });
+
+  test('a call\'s narration is the model turn\'s text beside its calls', () {
+    final narrated = Message.toolCall(
+      calls: const [
+        FunctionCallResponse(name: 'get_weather', args: {'city': 'Paris'}),
+      ],
+      narration: 'Let me check the weather.',
+    );
+    final native = _replay([_question, narrated, _result])!;
+    expect(native.history.last.text, 'Let me check the weather.');
+    expect(native.history.last.toolCalls.single.name, 'get_weather');
+    final text = _replay([_question, narrated, _result], tools: false)!;
+    expect(text.history.last.toolCalls, isEmpty);
+    expect(
+      text.history.last.text,
+      'Let me check the weather.\n${narrated.text}',
+    );
+  });
 }

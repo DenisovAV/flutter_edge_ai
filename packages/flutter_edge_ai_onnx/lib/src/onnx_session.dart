@@ -130,8 +130,9 @@ base class OnnxSession extends InferenceModelSession {
   Future<void> addQueryChunk(Message message) async {
     _assertNotClosed();
     validateMessage(message);
-    final prompt = message.transformToChatPrompt(
-      type: modelType,
+    final prompt = onnxPromptOf(
+      message,
+      modelType: modelType,
       fileType: fileType,
     );
     _queryBuffer.write(prompt);

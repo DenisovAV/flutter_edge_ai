@@ -1057,8 +1057,9 @@ base class FfiInferenceModelSession extends InferenceModelSession
   Future<void> addQueryChunk(Message message) async {
     _assertNotClosed();
     validateMessage(message);
-    final prompt = message.transformToChatPrompt(
-      type: modelType,
+    final prompt = liteRtLmPromptOf(
+      message,
+      modelType: modelType,
       fileType: fileType,
     );
     _queryBuffer.write(prompt);

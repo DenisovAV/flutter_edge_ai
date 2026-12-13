@@ -17,9 +17,10 @@ import 'package:litertlm_dart/litertlm_dart.dart' as lm;
 ///
 /// A model message is the model's turn: its text, and the calls of a tool
 /// call message where [sendsToolResults] (a model whose tool calling
-/// LiteRT-LM runs, on a conversation that declares the tools), so the
-/// model's own template renders them in its turn; elsewhere a tool call is
-/// the model's text as it wrote it. A tool response is a `tool` message
+/// LiteRT-LM runs, on a conversation that declares the tools), with its
+/// [Message.narration] as the turn's text, so the model's own template
+/// renders both in its turn; elsewhere a tool call is the model's text as it
+/// wrote it, the narration then the call. A tool response is a `tool` message
 /// where [sendsToolResults], else user text in core's wrapper, as a live
 /// session sends it. Consecutive messages of one role are one message: core
 /// stages a model turn as several tool call messages, and a user turn as its
@@ -50,8 +51,9 @@ liteRtLmReplay(
     if (message.type case MessageType.systemInfo || MessageType.thinking) {
       continue;
     }
-    final prompt = message.transformToChatPrompt(
-      type: modelType,
+    final prompt = liteRtLmPromptOf(
+      message,
+      modelType: modelType,
       fileType: fileType,
     );
     if (sendsToolResults && message.type == MessageType.toolResponse) {
@@ -69,13 +71,16 @@ liteRtLmReplay(
       final calls = sendsToolResults && message.type == MessageType.toolCall
           ? toolCallsOf(message)
           : const <FunctionCallResponse>[];
-      // TODO(narration): send Message.narration as the model turn's text
-      // before its calls once core has the field
-      // (feat/core-message-narration); without it a call's text (the call
-      // itself) is not repeated beside the calls.
       if (calls.isEmpty) {
+        // The call as text, after the words the model wrote before it.
         turn.addText(prompt, joint: '\n');
       } else {
+        // The words the model wrote beside its calls are the turn's text;
+        // the model's template places them (Gemma 4 and LFM2 after the
+        // calls, FunctionGemma and Qwen before).
+        if (message.narration case final narration? when narration.isNotEmpty) {
+          turn.addText(narration, joint: '\n');
+        }
         turn.calls.addAll([
           for (final call in calls)
             lm.ToolCall(call.name, call.args, id: call.id),
@@ -105,6 +110,27 @@ liteRtLmReplay(
     send: messages.last,
     carriesToolResponse: turns.last.role == lm.Role.tool,
   );
+}
+
+/// What [message] stages as text: [MessageExtension.transformToChatPrompt],
+/// and for a tool call with a [Message.narration] the narration on the line
+/// before the call, the turn's text as the model wrote it (core 2.10.0 keeps
+/// the narration out of a call's [Message.text]).
+String liteRtLmPromptOf(
+  Message message, {
+  required ModelType modelType,
+  required ModelFileType fileType,
+}) {
+  final prompt = message.transformToChatPrompt(
+    type: modelType,
+    fileType: fileType,
+  );
+  if (message.type == MessageType.toolCall) {
+    if (message.narration case final narration? when narration.isNotEmpty) {
+      return '$narration\n$prompt';
+    }
+  }
+  return prompt;
 }
 
 /// One turn of a replayed history: consecutive staged messages of a role.

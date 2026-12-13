@@ -60,6 +60,9 @@ final class _FakeNative {
   /// Held tasks a worker is running now.
   final running = <String>{};
 
+  /// Held tasks the native side keeps paused (`NativeStore` paused tasks).
+  final paused = <String>{};
+
   /// The partial file of each task.
   final partials = <String, File>{};
 
@@ -108,6 +111,7 @@ final class _FakeNative {
         final json = (call.arguments as List<Object?>).first! as String;
         final task = Task.createFromJsonString(json) as DownloadTask;
         if (refuseResume || !resumeData.remove(task.taskId)) return false;
+        paused.remove(task.taskId);
         resumed.add(task.taskId);
         held[task.taskId] = task;
         _status(task, TaskStatus.enqueued);
@@ -121,6 +125,11 @@ final class _FakeNative {
       case 'removeResumeData':
         resumeData.remove(call.arguments as String?);
         return null;
+      case 'pausedTasks':
+        return [
+          for (final id in paused)
+            if (held[id] case final task?) jsonEncode(task.toJson()),
+        ];
       case 'taskForId':
         final task = held[call.arguments as String];
         return task == null ? null : jsonEncode(task.toJson());
@@ -130,6 +139,7 @@ final class _FakeNative {
         for (final id in ids) {
           held.remove(id);
           running.remove(id);
+          paused.remove(id);
         }
         return true;
     }
@@ -157,9 +167,7 @@ final class _FakeNative {
   /// The 9-minute limit, as `DownloadTaskRunner.timeoutResult` handles it: a
   /// task that may pause is paused and enqueued again with its resume data
   /// in the job (WorkManager may defer that job), one that may not fails.
-  /// [reenqueued]: false when that enqueue failed, and the native side kept
-  /// the task paused with stored resume data instead.
-  void timeOut(DownloadTask task, {bool reenqueued = true}) {
+  void timeOut(DownloadTask task) {
     running.remove(task.taskId);
     if (!task.allowPause) {
       held.remove(task.taskId);
@@ -172,11 +180,26 @@ final class _FakeNative {
     }
     _progress(task, progressPaused);
     _status(task, TaskStatus.paused);
-    if (reenqueued) {
-      _status(task, TaskStatus.enqueued);
-    } else {
-      resumeData.add(task.taskId);
-    }
+    _status(task, TaskStatus.enqueued);
+  }
+
+  /// The app dies in the second between the 9-minute pause and the task's
+  /// new enqueue: background_downloader keeps a paused task with no stored
+  /// resume data.
+  void dieDuringTimeoutPause(DownloadTask task) {
+    running.remove(task.taskId);
+    paused.add(task.taskId);
+    _progress(task, progressPaused);
+    _status(task, TaskStatus.paused);
+  }
+
+  /// `FileDownloader().pause(task)`: paused, with stored resume data.
+  void userPause(DownloadTask task) {
+    running.remove(task.taskId);
+    paused.add(task.taskId);
+    resumeData.add(task.taskId);
+    _progress(task, progressPaused);
+    _status(task, TaskStatus.paused);
   }
 
   /// A connection lost mid-transfer: the partial is kept only when the task
@@ -461,8 +484,8 @@ void main() {
     });
   });
 
-  test('an attached task background_downloader will not resume is started '
-      'again', () async {
+  test('an attached task the user paused, whose resume background_downloader '
+      'refuses, is started again', () async {
     final previous = resumeWatchdogTimeout;
     resumeWatchdogTimeout = const Duration(milliseconds: 200);
     addTearDown(() => resumeWatchdogTimeout = previous);
@@ -472,8 +495,7 @@ void main() {
     await untilEnqueued();
     final task = native.enqueued.single;
     native.run(task, 0.30);
-    // The re-enqueue failed: paused, with stored resume data.
-    native.timeOut(task, reenqueued: false);
+    native.userPause(task);
     await Future<void>.delayed(const Duration(milliseconds: 500));
     expect(first.error, isA<DownloadException>());
 
@@ -634,6 +656,50 @@ void main() {
     expect(native.enqueued, hasLength(1));
     expect(download.error, isNull);
     expect(download.done, isTrue);
+  });
+
+  group('a task left paused without resume data', () {
+    setUp(() {
+      final previous = resumeWatchdogTimeout;
+      resumeWatchdogTimeout = const Duration(milliseconds: 200);
+      addTearDown(() => resumeWatchdogTimeout = previous);
+    });
+
+    test('is not kept by the watchdog: purged, and the error says the '
+        'download starts over', () async {
+      final download = _Download('$support/hf_dead_pause.litertlm');
+      addTearDown(download.cancel);
+      await untilEnqueued();
+      final task = native.enqueued.single;
+      native.run(task, 0.80);
+      native.dieDuringTimeoutPause(task);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      await pumpEventQueue();
+
+      expect('${download.error}', contains('starts it over'));
+      expect(native.cancelled, [task.taskId]);
+    });
+
+    test('is started over by the next install instead of waiting', () async {
+      final target = '$support/hf_dead_pause_next.litertlm';
+      final first = _Download(target, url: _selfHostedUrl);
+      await untilEnqueued();
+      final task = native.enqueued.single;
+      native.run(task, 0.80);
+      // As after a process death: the install that started it is gone.
+      await first.cancel();
+      native.dieDuringTimeoutPause(task);
+
+      final second = _Download(target, url: _selfHostedUrl);
+      addTearDown(second.cancel);
+      await untilEnqueued(count: 2);
+      native.complete(native.enqueued.last);
+      await pumpEventQueue();
+
+      expect(native.cancelled, [task.taskId]);
+      expect(second.error, isNull);
+      expect(second.done, isTrue);
+    });
   });
 }
 

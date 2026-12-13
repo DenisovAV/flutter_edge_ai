@@ -30,7 +30,7 @@ dependencies:
   path_provider_windows: ^2.3.0
   plugin_platform_interface: ^2.0.2
   shared_preferences: ^2.5.2
-  background_downloader: ^9.8.0
+  background_downloader: ">=9.8.0 <9.9.0"
   # Native Assets build hooks (for hook/build.dart)
   hooks: ^2.0.0
   code_assets: ">=1.2.0 <3.0.0"

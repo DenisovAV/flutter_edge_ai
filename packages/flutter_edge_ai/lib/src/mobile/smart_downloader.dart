@@ -1291,12 +1291,9 @@ class SmartDownloader {
         }
 
         // #357 review (Bug E): a reattached task that goes completely silent
-        // would hang at `await completer.future` below forever. Armed BEFORE
-        // the platform round trips below, not after: background_downloader
-        // 9.8 answers `taskCanResume` for a task WorkManager still holds only
-        // once that task runs (its resume data travels in the job's input),
-        // so in Doze or offline the await below can take as long as the
-        // deferral. The listener above disarms this on every real update.
+        // would hang at `await completer.future` below forever. Armed before
+        // the platform round trips below, so a slow one is bounded too. The
+        // listener above disarms this on every real update.
         _armResumeWatchdog(
           taskId: taskId,
           progress: progress,
@@ -1323,7 +1320,15 @@ class SmartDownloader {
         // true for a running task (and for a deferred one once it runs),
         // while `resume()` of either is refused, which would start a running
         // download over.
-        if (existingTask is DownloadTask &&
+        if (await _isDeadPause(downloader, taskId)) {
+          // The app was killed in the second between background_downloader
+          // pausing the task at the 9-minute limit and enqueuing it again:
+          // a paused task with no resume data, which nothing resumes.
+          startOver = 'it was left paused without resume data';
+          _cancelResumeWatchdog(taskId);
+          await listener.cancel();
+          settle();
+        } else if (existingTask is DownloadTask &&
             await _hasStoredResumeData(downloader, taskId)) {
           edgeAiLog('🔵 Existing task $taskId is paused — resuming');
           if (!await downloader.resume(existingTask)) {
@@ -1964,9 +1969,10 @@ class SmartDownloader {
           try {
             held =
                 await downloader
-                    .taskForId(taskId)
-                    .timeout(const Duration(seconds: 10)) !=
-                null;
+                        .taskForId(taskId)
+                        .timeout(const Duration(seconds: 10)) !=
+                    null &&
+                !await _isDeadPause(downloader, taskId);
           } catch (error) {
             warnInRelease(
               'download $taskId made no progress, and asking the downloader '
@@ -2035,8 +2041,38 @@ class SmartDownloader {
     }
   }
 
+  /// Whether background_downloader keeps [taskId] paused with no stored
+  /// resume data: the app died in the second between the 9-minute pause and
+  /// the task's new enqueue. `taskForId` still returns it, but nothing can
+  /// resume it. False when asking fails.
+  static Future<bool> _isDeadPause(
+    FileDownloader downloader,
+    String taskId,
+  ) async {
+    try {
+      // ignore: invalid_use_of_visible_for_testing_member
+      final native = downloader.downloaderForTesting;
+      return await native.getPausedTask(taskId) != null &&
+          await native.getResumeData(taskId) == null;
+    } catch (error) {
+      warnInRelease(
+        'reading the paused state of download $taskId failed '
+        '(${describeError(error)}).',
+      );
+      return false;
+    }
+  }
+
   /// Whether background_downloader stores resume data for [taskId]: a task
   /// it keeps paused. False when asking fails, so the caller attaches.
+  ///
+  /// [_isDeadPause], [_hasStoredResumeData] and [_discardPartial] read
+  /// background_downloader's stored resume data and paused tasks through
+  /// `downloaderForTesting`: 9.8.0 has no public API for either (only
+  /// `taskCanResume`, which answers true for a running task too). That is why
+  /// core caps it at `<9.9.0`, and
+  /// `test/mobile/background_downloader_internals_test.dart` holds the calls
+  /// and the cap together.
   static Future<bool> _hasStoredResumeData(
     FileDownloader downloader,
     String taskId,

@@ -35,7 +35,7 @@ Map<String, String>? onnxChatMessage(
 
 /// What [message] stages as text: [MessageExtension.transformToChatPrompt],
 /// and for a tool call with a [Message.narration] the narration on the line
-/// before the call (core 2.10.0 keeps it out of a call's [Message.text]).
+/// before the call (core 2.9.2 keeps it out of a call's [Message.text]).
 String onnxPromptOf(
   Message message, {
   required ModelType modelType,

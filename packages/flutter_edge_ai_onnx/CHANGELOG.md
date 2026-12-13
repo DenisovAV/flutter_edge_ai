@@ -1,5 +1,5 @@
 ## 0.10.3
-- A replayed chat history is sent by role, with narration; Gemma 3 web no longer throws; needs core 2.10.0.
+- A replayed chat history is sent by role, with narration; Gemma 3 web no longer throws; needs core 2.9.2.
 
 ## 0.10.2
 - Core owns the close of models and sessions: implements `closeModel`/`closeSession`; needs core 2.9.0.

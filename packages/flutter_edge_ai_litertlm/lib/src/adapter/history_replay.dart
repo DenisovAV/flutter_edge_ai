@@ -114,7 +114,7 @@ liteRtLmReplay(
 
 /// What [message] stages as text: [MessageExtension.transformToChatPrompt],
 /// and for a tool call with a [Message.narration] the narration on the line
-/// before the call, the turn's text as the model wrote it (core 2.10.0 keeps
+/// before the call, the turn's text as the model wrote it (core 2.9.2 keeps
 /// the narration out of a call's [Message.text]).
 String liteRtLmPromptOf(
   Message message, {

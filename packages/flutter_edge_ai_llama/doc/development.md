@@ -2,7 +2,7 @@
 
 Use the connector CI SDK, Flutter 3.47.1 / Dart 3.13.1, for reproducible formatting.
 The runner also accepts the workspace SDK declared in the root `.fvmrc`. Other versions are
-rejected to keep formatting checks reproducible. The package minimum follows core: Flutter 3.44 / Dart 3.12. The root workspace
+rejected to keep formatting checks reproducible. The package minimum follows core: Flutter 3.47 (core 2.9.2); the Dart floor stays 3.12. The root workspace
 SDK and shared workflow settings remain upstream-owned.
 
 From a repository checkout at the package directory (development tools are
@@ -70,7 +70,7 @@ failure output, and a recovered launch emits a CI warning; the passing attempt m
 The independent pinned-model runner and prerequisites are in
 [embeddings.md](embeddings.md). Run both CPU and GPU profiles on a qualified
 desktop host. The separate source-qualification workflow covers packaged
-Linux/Windows CPU embeddings and Flutter 3.44 resolution against the workspace core
+Linux/Windows CPU embeddings and Flutter 3.47 resolution against the workspace core
 and published SDK. Its temporary core path override is source evidence only;
 hosted package and minimum-SDK gates must independently pass against published
 core 2.6.0 without overrides.

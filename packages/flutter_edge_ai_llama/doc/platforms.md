@@ -1,7 +1,7 @@
 # Platform support
 
 The connector provides GGUF inference through llamadart on Android, iOS, macOS,
-Windows, Linux and Web. Version 0.2.2 requires Flutter 3.44+, Dart 3.12+,
+Windows, Linux and Web. Version 0.2.2 requires Flutter 3.47+ (with its Dart 3.13),
 core 2.9.2+ (`flutter_edge_ai: >=2.9.2 <2.10.0`; 0.2.1 required core 2.9.0+, 0.2.0
 core 2.6.0+) and
 llamadart `^0.20.1` (0.1.0 used

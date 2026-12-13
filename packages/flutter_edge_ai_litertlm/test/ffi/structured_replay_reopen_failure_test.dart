@@ -24,6 +24,8 @@ class _Handle implements ConversationHandle {
   final turns = NativeTurns<String>(cancelNative: (_) {}, deleteNative: (_) {});
   bool closed = false;
   int cancels = 0;
+  int sentCount = 0;
+  bool failClose = false;
 
   @override
   Stream<String> chatRawMessage(
@@ -31,6 +33,7 @@ class _Handle implements ConversationHandle {
     bool enableThinking = false,
     SendOptions options = SendOptions.none,
   }) {
+    sentCount++;
     if (closed) throw lm.ConversationClosedException('Conversation is closed');
     return const Stream.empty();
   }
@@ -39,7 +42,10 @@ class _Handle implements ConversationHandle {
   void cancelGeneration() => cancels++;
 
   @override
-  Future<void> close() async => closed = true;
+  Future<void> close() async {
+    if (failClose) throw _CreateRefused();
+    closed = true;
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -48,8 +54,10 @@ class _Handle implements ConversationHandle {
 void main() {
   late _Handle first;
   late FfiInferenceModelSession session;
+  late Completer<void> gate;
 
   setUp(() {
+    gate = Completer<void>()..complete();
     first = _Handle();
     session = ffiSessionForHandle(
       handle: first,
@@ -58,7 +66,10 @@ void main() {
       supportImage: false,
       supportAudio: false,
       tools: [lm.Tool(name: 'get_weather')],
-      reopenWith: (_) async => throw _CreateRefused(),
+      reopenWith: (_) async {
+        await gate.future;
+        throw _CreateRefused();
+      },
       onClose: () {},
     );
   });
@@ -94,7 +105,28 @@ void main() {
   test('stopping a session whose reopen failed is a no-op', () async {
     await stageHistory();
     await expectLater(session.getResponse(), throwsA(isA<_CreateRefused>()));
+    final before = first.cancels;
     await session.stopGeneration();
+    // The closed conversation is cancelled as a no-op by the handle; the
+    // session itself asks nothing of a conversation it does not hold.
+    expect(first.cancels - before, lessThanOrEqualTo(1));
+    await session.addQueryChunk(const Message(text: 'x', isUser: true));
+    await expectLater(session.getResponse(), throwsA(isA<_CreateRefused>()));
+    expect(first.sentCount, 0, reason: 'nothing reached a conversation');
+  });
+
+  test('a turn queued while the reopen is pending gets the original error, '
+      'not "closed"', () async {
+    gate = Completer<void>();
+    await stageHistory();
+    final firstTurn = session.getResponse();
+    await pumpEventQueue();
+    await session.addQueryChunk(const Message(text: 'Again?', isUser: true));
+    final queued = session.getResponse();
+    await pumpEventQueue();
+    gate.complete();
+    await expectLater(firstTurn, throwsA(isA<_CreateRefused>()));
+    await expectLater(queued, throwsA(isA<_CreateRefused>()));
   });
 
   test('closing a session whose reopen failed completes', () async {
@@ -102,4 +134,17 @@ void main() {
     await expectLater(session.getResponse(), throwsA(isA<_CreateRefused>()));
     await session.close();
   });
+
+  test(
+    'a close that fails before the reopen is the session\'s failure too',
+    () async {
+      first.failClose = true;
+      await stageHistory();
+      await expectLater(session.getResponse(), throwsA(isA<_CreateRefused>()));
+      first.failClose = false;
+      await session.addQueryChunk(const Message(text: 'Again?', isUser: true));
+      await expectLater(session.getResponse(), throwsA(isA<_CreateRefused>()));
+      expect(first.sentCount, 0);
+    },
+  );
 }

@@ -1172,9 +1172,9 @@ base class FfiInferenceModelSession extends InferenceModelSession
   /// session's: this turn and every later one fail with it ([_reopenFailure]),
   /// instead of sending into a closed conversation.
   Future<void> _reopen(List<lm.Message> history) async {
-    await conversation.close();
     final lm.Conversation reopened;
     try {
+      await conversation.close();
       reopened = await reopenWith!(history);
     } catch (error, stack) {
       final failure = error is lm.LiteRtLmNativeException
@@ -1318,6 +1318,11 @@ base class FfiInferenceModelSession extends InferenceModelSession
           }
           // Let go by its consumer while it waited: onCancel finished it.
           if (!out.hasListener) return;
+          // The turn before it may have failed to open the conversation
+          // again: there is none to send into.
+          if (_reopenFailure case final failed?) {
+            Error.throwWithStackTrace(failed.error, failed.stack);
+          }
           if (isClosing) {
             throw LiteRtLmSessionClosedError(
               'The session was closed before this turn was sent.',

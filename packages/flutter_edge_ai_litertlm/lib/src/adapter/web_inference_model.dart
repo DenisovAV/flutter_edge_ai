@@ -905,13 +905,18 @@ base class LiteRtLmWebSession extends InferenceModelSession
           letGo();
           return;
         }
+        // A turn before this one may have failed to open the conversation
+        // again: there is none to send into.
+        if (_reopenFailure case final failed?) {
+          Error.throwWithStackTrace(failed.error, failed.stack);
+        }
         if (history != null) {
           // The conversation the session opened with has sent nothing: it is
           // replaced by one opened from the history, under the lock, since
           // the page runs one runtime call at a time.
-          await conversation.close();
           final lm.Conversation reopened;
           try {
+            await conversation.close();
             reopened = await reopenWith!(history);
           } catch (error, stack) {
             _reopenFailure = (error: error, stack: stack);

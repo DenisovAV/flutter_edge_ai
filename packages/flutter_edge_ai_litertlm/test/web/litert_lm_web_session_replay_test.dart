@@ -226,4 +226,37 @@ void main() {
       hasLength(1),
     );
   });
+
+  test(
+    'the notice for a tool history sent flat is said once per session',
+    () async {
+      final first = _stub();
+      final printed = <String>[];
+      await runZoned(
+        () async {
+          final session = webSessionOver(
+            first.conversation,
+            modelType: ModelType.functionGemma,
+            tools: [_tool],
+            reopenWith: (_) async => throw StateError('not reached'),
+          );
+          await session.addQueryChunk(const Message(text: 'Earlier answer.'));
+          await _stage(session);
+          await session.getResponse();
+          await session.addQueryChunk(
+            const Message(text: 'More', isUser: true),
+          );
+          await session.getResponse();
+          await session.close();
+        },
+        zoneSpecification: ZoneSpecification(
+          print: (self, parent, zone, line) => printed.add(line),
+        ),
+      );
+      expect(
+        printed.where((l) => l.contains('replayed as one user message')),
+        hasLength(1),
+      );
+    },
+  );
 }

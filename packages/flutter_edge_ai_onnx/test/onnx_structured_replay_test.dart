@@ -230,6 +230,9 @@ void main() {
             await session.addQueryChunk(m);
           }
           await session.getResponse();
+          // A second turn on the same session: no second notice.
+          await session.addQueryChunk(Message.text(text: 'More', isUser: true));
+          await session.getResponse();
         },
         zoneSpecification: ZoneSpecification(
           print: (self, parent, zone, line) => lines.add(line),

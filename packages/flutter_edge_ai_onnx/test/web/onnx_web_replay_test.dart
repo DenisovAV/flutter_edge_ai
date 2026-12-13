@@ -233,4 +233,40 @@ void main() {
     expect(() => _gemma3Render(r.sent), returnsNormally);
     expect(r.printed.where((l) => l.contains('WARNING')), hasLength(1));
   });
+
+  test('the notice is said once per session, not once per turn', () async {
+    final printed = <String>[];
+    await runZoned(
+      () async {
+        final model = _model(ModelType.gemmaIt);
+        final session = await model.openSession();
+        for (final m in [
+          const Message(text: 'An earlier answer.'),
+          const Message(text: 'Weather?', isUser: true),
+          _toolCall,
+          _result,
+        ]) {
+          await session.addQueryChunk(m);
+        }
+        // ignore: invalid_use_of_protected_member
+        final first = session.startTurn().text.drain<void>();
+        final call = await _call(1);
+        _emit(call, 'ok');
+        _finish(call);
+        await first;
+        await session.addQueryChunk(const Message(text: 'More', isUser: true));
+        // ignore: invalid_use_of_protected_member
+        final second = session.startTurn().text.drain<void>();
+        final call2 = await _call(2);
+        _emit(call2, 'ok');
+        _finish(call2);
+        await second;
+        await model.close();
+      },
+      zoneSpecification: ZoneSpecification(
+        print: (self, parent, zone, line) => printed.add(line),
+      ),
+    );
+    expect(printed.where((l) => l.contains('WARNING')), hasLength(1));
+  });
 }

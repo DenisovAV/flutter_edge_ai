@@ -53,10 +53,13 @@ Future<List<String>> _printed(List<Message> staged) async {
       for (final message in staged) {
         await session.addQueryChunk(message);
       }
-      try {
-        await session.getResponse();
-      } on Object {
-        // What the turn does is not this test's question.
+      for (var turn = 0; turn < 2; turn++) {
+        try {
+          await session.getResponse();
+        } on Object {
+          // What the turn does is not this test's question.
+        }
+        await session.addQueryChunk(const Message(text: 'More', isUser: true));
       }
       await session.close();
     },

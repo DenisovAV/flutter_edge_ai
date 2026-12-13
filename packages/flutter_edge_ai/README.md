@@ -477,13 +477,13 @@ when a message is deleted, so build the reference from a content hash of the
 bytes such as SHA-256 (not `bytes.hashCode`, which hashes the object), or the
 path plus an id new for each save. Decoding is strict: an unknown format
 version, a missing or an extra key is a `FormatException`. A transcript with a
-`Message.narration` is format version 2 (2.10.0), which older builds refuse;
+`Message.narration` is format version 2 (2.9.2), which older builds refuse;
 without one it stays version 1.
 
-A tool call's `Message.narration` (2.10.0) is what the model wrote before the
+A tool call's `Message.narration` (2.9.2) is what the model wrote before the
 call in the same turn. It reaches the model on replay through core's prompt
 formatting (`.bin`/`.tflite`, MediaPipe `.task`, built-in AI; not for Gemma 4
-and Llama) and through the engine releases core 2.10.0 ships with:
+and Llama) and through the engine releases core 2.9.2 ships with:
 `flutter_edge_ai_litertlm` 1.24.1, `flutter_edge_ai_onnx` 0.10.3 and
 `flutter_edge_ai_llama` 0.2.2. An older engine replays the call without it.
 

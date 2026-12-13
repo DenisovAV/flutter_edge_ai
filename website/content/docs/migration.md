@@ -1,16 +1,16 @@
 ---
 title: Migration
-description: Upgrade to Flutter Edge AI 2.10 (Message.narration, transcript format v2), 2.9.1 (Flutter 3.47, Android downloads resume past the 9-minute limit, NoActiveModelError for every role), 2.9 (engines on ^2.9.0, flutter_edge_ai_agent 0.5.0 widgets on material_ui, genkit_flutter_edge_ai 0.13.0 one action per role, core owns close, custom/decision/image-generation models, installations by id, a folder per native model, the chat's context window), flutter_edge_ai_litertlm 1.23.0 (re-copy litert_embeddings.js), Flutter Edge AI 2.8 (streaming speech members), flutter_edge_ai_litertlm 1.22.0 (litertlm_dart 0.20.0, the web module line), Flutter Edge AI 2.7 (Hugging Face resolvers per role, the litertlm_dart runtime and its user_defines key), 2.6 (engine session/chat/turn SPI, decider SPI on InferenceModel, typed responses and failed-turn rollback), 2.5 (openModel and embedding providers), and earlier releases.
+description: Upgrade to Flutter Edge AI 2.9.2 (Message.narration, transcript format v2), 2.9.1 (Flutter 3.47, Android downloads resume past the 9-minute limit, NoActiveModelError for every role), 2.9 (engines on ^2.9.0, flutter_edge_ai_agent 0.5.0 widgets on material_ui, genkit_flutter_edge_ai 0.13.0 one action per role, core owns close, custom/decision/image-generation models, installations by id, a folder per native model, the chat's context window), flutter_edge_ai_litertlm 1.23.0 (re-copy litert_embeddings.js), Flutter Edge AI 2.8 (streaming speech members), flutter_edge_ai_litertlm 1.22.0 (litertlm_dart 0.20.0, the web module line), Flutter Edge AI 2.7 (Hugging Face resolvers per role, the litertlm_dart runtime and its user_defines key), 2.6 (engine session/chat/turn SPI, decider SPI on InferenceModel, typed responses and failed-turn rollback), 2.5 (openModel and embedding providers), and earlier releases.
 meta:
   - property: og:image
     content: https://flutteredge.ai/images/og-image.png
 ---
 
-## flutter_edge_ai 2.10.0
+## flutter_edge_ai 2.9.2
 
 ### Upgrading
 
-Core 2.10.0 ships with the engine releases that send a call's narration on
+Core 2.9.2 ships with the engine releases that send a call's narration on
 replay: `flutter_edge_ai_litertlm` 1.24.1, `flutter_edge_ai_onnx` 0.10.3 and
 `flutter_edge_ai_llama` 0.2.2. Upgrade them together (`flutter pub upgrade`).
 
@@ -38,12 +38,12 @@ text before a call. On `.litertlm`, ONNX and GGUF core sends the call alone,
 and the narration reaches the model where the engine reads it in its own
 replay: `flutter_edge_ai_litertlm` 1.24.1, `flutter_edge_ai_onnx` 0.10.3 and
 `flutter_edge_ai_llama` 0.2.2 do. With an older engine a replayed call loses
-the sentence that 2.9.x's blocking path kept in its `text`.
+the sentence that 2.9.1's blocking path kept in its `text`.
 
 `MessageTranscriptCodec` writes format version 2, with a `narration` key on
 every message, when some message has a narration, and version 1 otherwise; it
-reads both. A 2.9.x build refuses a version 2 file with its version error, so
-a transcript that holds a narration needs 2.10.0 to read it back.
+reads both. A 2.9.1 or older build refuses a version 2 file with its version error, so
+a transcript that holds a narration needs 2.9.2 to read it back.
 `MessageTranscriptCodec.formatVersion` is 2, and version 1 files stay valid:
 code that refused a file whose `json['version'] != formatVersion` now refuses
 its own saved files. Compare with `>` to detect a newer file.

@@ -1,4 +1,4 @@
-## 2.10.0
+## 2.9.2
 - `Message.narration` keeps a call turn's text before the call; transcripts gain format v2.
 
 ## 2.9.1

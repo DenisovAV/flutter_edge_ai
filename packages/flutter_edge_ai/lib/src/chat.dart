@@ -879,7 +879,7 @@ class InferenceChat {
   /// stream, which records each call as it completes, leaves text after the
   /// last call out. With no split found (no start, or an unbalanced brace or
   /// fence before the call that never completes), the whole reply stays the
-  /// call text with no narration, as before 2.10.0.
+  /// call text with no narration, as before 2.9.2.
   ({String? narration, String callText}) _splitNarration(String text) {
     ({String? narration, String callText}) at(int start) => (
       narration: _narrationOf(text.substring(0, start)),

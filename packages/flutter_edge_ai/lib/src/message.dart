@@ -79,8 +79,8 @@ class Message {
   /// renders the call alone, and the narration reaches the model only where
   /// the engine reads it (`flutter_edge_ai_litertlm` 1.24.1,
   /// `flutter_edge_ai_onnx` 0.10.3 and `flutter_edge_ai_llama` 0.2.2 do, the
-  /// releases core 2.10.0 ships with); an older engine replays the call
-  /// without it. Up to 2.9.x a blocking turn's narration was part of [text].
+  /// releases core 2.9.2 ships with); an older engine replays the call
+  /// without it. Up to 2.9.1 a blocking turn's narration was part of [text].
   final String? narration;
 
   bool get hasImage => imageBytes != null || images.isNotEmpty;

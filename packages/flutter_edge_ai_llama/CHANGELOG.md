@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.2.2
+- A replayed tool call keeps the model's narration before it; needs core 2.9.2 and Flutter 3.47.
+
 ## 0.2.1
 - Core owns the close of models and sessions: implements `closeModel`/`closeSession`; needs core 2.9.0.
 

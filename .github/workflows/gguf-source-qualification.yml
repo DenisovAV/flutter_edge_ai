@@ -22,7 +22,7 @@ jobs:
         include:
           - {platform: linux, runner: ubuntu-latest, flutter: '3.47.1', runtime: true}
           - {platform: windows, runner: windows-latest, flutter: '3.47.1', runtime: true}
-          # Core from source declares Flutter 3.47.0 (2.9.1); llama's own 3.44
+          # Core from source declares Flutter 3.47.0 (2.9.1); llama's own 3.47
           # floor against hosted core is llama.yml's minimum-sdk job.
           - {platform: minimum-sdk, runner: ubuntu-latest, flutter: '3.47.0', runtime: false}
     runs-on: ${{ matrix.runner }}

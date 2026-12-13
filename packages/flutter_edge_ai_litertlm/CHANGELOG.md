@@ -1,4 +1,5 @@
-## Unreleased
+## 1.24.1
+- A replayed chat history is sent by role; needs core 2.9.2 and Flutter 3.47.
 - `LiteRtLmModels`: Liquid AI LFM2 and LFM2.5 text, vision and audio models (#1004).
 
 ## 1.24.0

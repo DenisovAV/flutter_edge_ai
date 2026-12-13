@@ -61,6 +61,8 @@
 //   sent FIRST, echoing what the worker received on [GenAiTurn.isFirstTurn]
 //   — lets a test assert the client-observable effect of `resetSession()`
 //   without reaching into worker-private state.
+// - `echoSeed`: when true, a marker chunk `[seed=<json>]` is sent first: the
+//   history the turn's fresh generator was seeded with (null when none).
 // - `echoSession`: when true, a marker chunk `[session=<id> turn=<n>]` is sent
 //   first: the session the turn ran on and how many turns that session has had
 //   since its generator was last reset (the fake's per-session "KV cache").
@@ -380,6 +382,10 @@ class _ScriptedEngine implements GenAiWorkerEngine {
     }
     if (script?['echoIsFirstTurn'] == true) {
       emit('[isFirstTurn=${turn.isFirstTurn}]');
+      generated++;
+    }
+    if (script?['echoSeed'] == true) {
+      emit('[seed=${jsonEncode(seedHistory)}]');
       generated++;
     }
 

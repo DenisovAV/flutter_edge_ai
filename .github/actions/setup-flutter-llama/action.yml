@@ -2,7 +2,7 @@ name: Pinned Flutter SDK
 description: Install a verified Flutter Git tag without release-manifest discovery.
 inputs:
   flutter-version:
-    description: Contract SDK (3.47.1), llama's declared minimum (3.44.0) or core's (3.47.0).
+    description: Contract SDK (3.47.1) or the declared minimum of llama and core (3.47.0); 3.44.0 for llama before 0.2.2.
     default: '3.47.1'
 runs:
   using: composite

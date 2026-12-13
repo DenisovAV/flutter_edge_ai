@@ -13,8 +13,31 @@ import 'package:litertlm_dart/internal_web.dart'
 import 'package:litertlm_dart/litertlm_dart.dart' as lm;
 import 'package:mutex/mutex.dart';
 
+/// A conversation over the stub [conversation], as a session holds it.
+lm.Conversation webConversationOver(
+  JSObject conversation, {
+  List<lm.Tool> tools = const [],
+}) {
+  final handle = WebConversationHandle(
+    conversation as JsLiteRtLmConversation,
+    enableThinking: false,
+    extraContext: const {},
+    rebuild: (_) => throw StateError('no rebuild in this fixture'),
+    vision: false,
+    maxImages: null,
+    maxTokens: 0,
+    audio: false,
+  );
+  return conversationForTest(
+    handle,
+    config: lm.ConversationConfig(tools: tools),
+  );
+}
+
 LiteRtLmWebSession webSessionOver(
   JSObject conversation, {
+  Future<lm.Conversation> Function(List<lm.Message> initialMessages)?
+  reopenWith,
   ModelType modelType = ModelType.gemmaIt,
   Mutex? generationMutex,
   int? maxOutputTokens,
@@ -46,6 +69,7 @@ LiteRtLmWebSession webSessionOver(
       handle,
       config: lm.ConversationConfig(tools: tools),
     ),
+    reopenWith: reopenWith,
     declaresTools: tools.isNotEmpty,
     modelType: modelType,
     fileType: ModelFileType.litertlm,

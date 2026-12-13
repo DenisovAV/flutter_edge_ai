@@ -110,6 +110,32 @@ void main() {
       ]);
     });
 
+    test('a replayed history seeds the first conversation and every fresh '
+        'one after it', () async {
+      final replayed = await model(fresh: true).openSession();
+      await replayed.addQueryChunk(const Message(text: 'one', isUser: true));
+      await replayed.addQueryChunk(const Message(text: 'ok one'));
+      await replayed.addQueryChunk(const Message(text: 'two', isUser: true));
+      final reply = replayed.getResponseAsync().join();
+      await pumpEventQueue();
+      sends.last
+        ..chunk(
+          '{"role":"assistant","content":[{"type":"text","text":"ok two"}]}',
+        )
+        ..finished();
+      expect(await reply, 'ok two');
+      // The first turn runs in the conversation opened from the history ...
+      expect(texts(seeds.last).map((t) => t.trim()), ['one', 'ok one']);
+      // ... and the turn after it, in a fresh one that replays all of it.
+      expect(await completeTurn(replayed, 'three'), 'ok three');
+      expect(texts(seeds.last).map((t) => t.trim()), [
+        'one',
+        'ok one',
+        'two',
+        'ok two',
+      ]);
+    });
+
     test('a follow-up started while the turn before it still streams '
         'replays that turn', () async {
       final session = await model(fresh: true).openSession();

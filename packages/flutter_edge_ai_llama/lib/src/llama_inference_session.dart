@@ -255,6 +255,12 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
       try {
         final calls = toolCallsOf(message);
         if (calls.isEmpty) throw const FormatException();
+        // The words the model wrote before its calls, in the same assistant
+        // message (llamadart sends `content` beside `tool_calls`): the GGUF's
+        // template places them.
+        if (message.narration case final narration? when narration.isNotEmpty) {
+          parts.add(llama.LlamaTextContent(narration));
+        }
         // Reserve every caller-provided ID before generating any missing ID,
         // including IDs on later calls in the same parallel batch.
         final reservedIds = {...usedIds};
@@ -381,6 +387,7 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
     } else if (message.type == edge.MessageType.toolCall) {
       recorded = _toolCallMessage(
         parts.whereType<llama.LlamaToolCallContent>(),
+        narration: message.narration,
       );
     }
     _pendingTranscript.add(recorded);
@@ -1255,14 +1262,17 @@ class _LeadingThoughtFilter {
 final _callIdPattern = RegExp(r'^[a-zA-Z0-9]{9}$');
 bool _validCallId(String id) => _callIdPattern.hasMatch(id);
 
-edge.Message _toolCallMessage(Iterable<llama.LlamaToolCallContent> calls) =>
-    edge.Message.toolCall(
-      calls: [
-        for (final call in calls)
-          edge.FunctionCallResponse(
-            id: call.id,
-            name: call.name,
-            args: call.arguments,
-          ),
-      ],
-    );
+edge.Message _toolCallMessage(
+  Iterable<llama.LlamaToolCallContent> calls, {
+  String? narration,
+}) => edge.Message.toolCall(
+  narration: narration,
+  calls: [
+    for (final call in calls)
+      edge.FunctionCallResponse(
+        id: call.id,
+        name: call.name,
+        args: call.arguments,
+      ),
+  ],
+);

@@ -1,3 +1,7 @@
+## 0.10.3
+- A replayed chat history is sent by role, with the call's narration; needs core 2.9.2 and Flutter 3.47.
+- Web: Gemma 3 no longer throws on a replayed reply.
+
 ## 0.10.2
 - Core owns the close of models and sessions: implements `closeModel`/`closeSession`; needs core 2.9.0.
 - **Breaking:** `OnnxInferenceModel` and `OnnxSession` are `base` classes: extend them, do not implement them.

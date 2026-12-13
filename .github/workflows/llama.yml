@@ -82,14 +82,14 @@ jobs:
           python tool/verify.py web --model-url http://127.0.0.1:8098/chat.gguf --storage-helper-url http://127.0.0.1:8098/cache_api.js
 
   minimum-sdk:
-    name: Resolve Flutter 3.44 floor
+    name: Resolve Flutter 3.47 floor
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
       - uses: ./.github/actions/setup-flutter-llama
         with:
-          flutter-version: '3.44.0'
+          flutter-version: '3.47.0'
       - name: Resolve a standalone hosted consumer at the declared minimum
         shell: bash
         run: |

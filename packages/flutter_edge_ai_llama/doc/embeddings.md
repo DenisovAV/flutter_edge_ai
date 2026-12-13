@@ -99,7 +99,7 @@ and the Android 16 arm64 emulator have been measured on `llamadart 0.20.1`
 (2026-11-19); Linux/Windows CPU and the Pixel 8a diagnostic are historical
 `0.15.1` measurements, and iOS embeddings remain unqualified. See the
 [per-platform results](platforms.md#embedding-qualification-by-platform).
-The dedicated source CI covers Linux/Windows CPU embeddings and Flutter 3.44
+The dedicated source CI covers Linux/Windows CPU embeddings and Flutter 3.47
 resolution. Hosted package qualification remains a separate release gate against
 the published core.
 Other EG2 quantizations need their own numerical qualification.

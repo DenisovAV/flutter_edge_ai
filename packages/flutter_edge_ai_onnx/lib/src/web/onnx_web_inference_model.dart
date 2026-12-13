@@ -13,6 +13,7 @@ import 'package:mutex/mutex.dart';
 
 import 'package:flutter_edge_ai/engine.dart';
 
+import '../chat_messages.dart';
 import '../onnx_sampling.dart';
 import '../reported_engine_turn.dart';
 import 'transformers_js_interop.dart';
@@ -324,6 +325,7 @@ base class OnnxWebInferenceModel extends InferenceModel {
       systemInstruction: systemInstruction,
       maxOutputTokens: maxOutputTokens,
       sampling: sampling,
+      modelType: modelType,
       generationMutex: generationMutex,
       onClose: () => _openSessions.remove(opened),
     );
@@ -463,6 +465,7 @@ base class OnnxWebInferenceModel extends InferenceModel {
         systemInstruction: systemInstruction,
         maxOutputTokens: maxOutputTokens,
         sampling: sampling,
+        modelType: modelType,
         generationMutex: generationMutex,
         onClose: () {
           if (identical(_session, newSession)) _session = null;
@@ -530,9 +533,11 @@ base class OnnxWebInferenceModel extends InferenceModel {
 /// Accumulates the FULL chat history as a `List<Map<String, String>>` (each
 /// entry `{role, content}`) and re-sends the whole list on every
 /// [getResponseAsync] call — the pipeline itself is stateless per call (see
-/// [OnnxWebInferenceModel]'s module doc). [addQueryChunk] always appends a
-/// `role: 'user'` entry; the assistant's streamed reply is appended once
-/// generation completes.
+/// [OnnxWebInferenceModel]'s module doc). [addQueryChunk] appends an entry
+/// by role (`onnxChatMessage`: a model reply or tool call of a replayed
+/// history is `assistant`, everything else `user`); the assistant's streamed
+/// reply is appended once generation completes. Consecutive entries of one
+/// role go to the pipeline as one message.
 base class OnnxWebSession extends InferenceModelSession {
   OnnxWebSession({
     required this.pipeline,
@@ -540,6 +545,7 @@ base class OnnxWebSession extends InferenceModelSession {
     this.systemInstruction,
     this.maxOutputTokens,
     this.sampling = const SamplingParams(),
+    this.modelType = ModelType.general,
     required this.generationMutex,
     required this.onClose,
   }) {
@@ -557,6 +563,10 @@ base class OnnxWebSession extends InferenceModelSession {
   /// What the caller set; unset fields keep the repo's generation_config.json.
   final SamplingParams sampling;
 
+  /// The model's family: it decides where a replayed call's narration goes
+  /// ([onnxChatMessage]).
+  final ModelType modelType;
+
   /// Shared across the owning model — serializes generation. Acquired for
   /// the whole duration of a getResponse(Async) call.
   final Mutex generationMutex;
@@ -565,6 +575,11 @@ base class OnnxWebSession extends InferenceModelSession {
   static const int _defaultMaxNewTokens = 512;
 
   final List<Map<String, String>> _history = [];
+
+  /// Whether a tool call was added to [_history], and whether the notice that
+  /// a history with one did not start with the user has been said.
+  bool _sawToolCall = false;
+  bool _flatNoted = false;
 
   /// Set while a generation is in flight; `.interrupt()`ed by
   /// [stopGeneration] / a cancelled subscription / [close].
@@ -617,7 +632,17 @@ base class OnnxWebSession extends InferenceModelSession {
   Future<void> addQueryChunk(Message message) async {
     _assertNotClosed();
     validateMessage(message);
-    _history.add({'role': 'user', 'content': message.text});
+    // By role, as the template's own conversation: a replayed model turn is
+    // the assistant's, not a user message (onnxChatMessage).
+    if (onnxChatMessage(
+          message,
+          modelType: modelType,
+          fileType: ModelFileType.onnx,
+        )
+        case final staged?) {
+      _history.add(staged);
+    }
+    if (message.type == MessageType.toolCall) _sawToolCall = true;
   }
 
   @override
@@ -865,7 +890,15 @@ base class OnnxWebSession extends InferenceModelSession {
         // stopped ahead of this one has recorded its reply or dropped its
         // input by now.)
         claimInput();
-        final messages = List<Map<String, String>>.from(_history);
+        // One message per turn: Gemma 3's template refuses two consecutive
+        // messages of one role, which core stages for a tools prompt and its
+        // question, and for a replayed history.
+        final starts = startOnnxChatOnUser(_history);
+        if (_sawToolCall && !identical(starts, _history) && !_flatNoted) {
+          _flatNoted = true;
+          print(onnxFlatReplayNotice()); // ignore: avoid_print
+        }
+        final messages = mergeOnnxChatRoles(starts);
         await runGeneration(messages);
         await (deliveriesDrained?.future ?? Future<void>.value());
         // Record exactly the assistant text streamed before a stop. An empty

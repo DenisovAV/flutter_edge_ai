@@ -231,6 +231,24 @@ turns "Turn on the living room lights" into the fine-tuned
 `set_device_state(device_id: light.living_room)`, and a chat without it on
 the same model, before and after, does not.
 
+## Replayed histories
+
+A session's first turn that holds a restored history (core's rebuild after a
+context trim, `clearHistory(replayHistory:)`, a Genkit request) opens the
+conversation again from it and sends the last turn: the history goes to
+LiteRT-LM by role, a model turn with its text and its tool calls, results as
+tool messages, instead of one user message holding every turn (FunctionGemma
+270M called the tool it had already called, macOS CPU, greedy). A call's
+`Message.narration` is the model turn's text where core keeps it for the
+model's family (not Gemma 4 and Llama 3). A history that starts with a model
+turn (a trim can leave a reply first) or ends with one is not replayed by role:
+it goes as one user message, and a history with tool calls says so with a
+`print`. If the conversation cannot be opened again from the history, that turn
+and every later one of the session fail with that error; open a new session. On
+the web the images of a replayed history count against `maxNumImages` (1 by
+default on Gemma 4 E2B), so a history with an image and a new image are
+refused there.
+
 ## Open sessions
 
 `openSession()` sessions share the model's engine. Where several live

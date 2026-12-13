@@ -212,10 +212,13 @@ flutter:
 ```
 
 On Android, the agent package brings `flutter_local_notifications`, which
-needs core library desugaring. In `android/app/build.gradle.kts`:
+needs core library desugaring and Android 37 to compile against (Flutter's
+default is 36; the Android Gradle plugin must be 9.1.0 or later, which this
+app's 9.3.1 is). In `android/app/build.gradle.kts`:
 
 ```kotlin
 android {
+    compileSdk = maxOf(flutter.compileSdkVersion, 37)
     compileOptions {
         isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17

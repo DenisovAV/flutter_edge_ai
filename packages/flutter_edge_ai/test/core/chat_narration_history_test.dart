@@ -447,4 +447,57 @@ void main() {
       }
     }
   });
+
+  test(
+    'a false start longer than the call buffer is text on both paths',
+    () async {
+      // The stream shows a buffer longer than maxFunctionBufferLength as text
+      // and looks for a call again after it: here at the python block's
+      // closing fence, which then opens the call's buffer.
+      final code = List.filled(11, 'x' * 99).join('\n');
+      final tokens = [
+        'Here is how: ',
+        '```python\n',
+        for (final line in code.split('\n')) '$line\n',
+        '```',
+        '\nCalling:\n',
+        '```json\n',
+        _json,
+        '\n```',
+      ];
+      final recorded = <Message>[];
+      for (final streamedTurn in [false, true]) {
+        final chat = await _chat(
+          ModelType.general,
+          ModelFileType.task,
+          tokens,
+          null,
+        );
+        if (streamedTurn) {
+          await chat.generateChatResponseAsync().toList();
+        } else {
+          await chat.generateChatResponse();
+        }
+        recorded.add(_modelTurn(chat).single);
+      }
+      expect(recorded.first.narration, startsWith('Here is how: ```python'));
+      expect(recorded.first, recorded.last);
+    },
+  );
+
+  test('a call tag inside a streamed token splits there', () async {
+    final c = _cases.firstWhere((c) => c.type == ModelType.phi);
+    final tokens = [
+      for (final t in c.tokens)
+        if (t == 'check.')
+          'check.<|tool_calls|>'
+        else if (t != '<|tool_calls|>' && t != '\n')
+          t,
+    ];
+    final chat = await _chat(c.type, c.fileType, tokens, null);
+    await chat.generateChatResponseAsync().toList();
+    expect(_modelTurn(chat).map((m) => (m.narration, m.text)), [
+      ('Let me check.', c.callText),
+    ]);
+  });
 }

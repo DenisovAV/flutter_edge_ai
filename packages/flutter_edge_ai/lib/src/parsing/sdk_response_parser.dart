@@ -310,18 +310,23 @@ class SdkResponseParser {
 }
 
 /// The text `InferenceChat` records for a turn's tool calls: the raw
-/// response's `tool_calls` objects (role and calls only), each cleaned as by
-/// [SdkResponseParser.cleanRawForHistory], without the text chunks streamed
-/// before them and without any text a call chunk carries itself.
+/// response's call objects, each cleaned as by
+/// [SdkResponseParser.cleanRawForHistory], without the text written before
+/// them, which is the message's narration ([toolCallNarrationOf]).
 ///
-/// A Gemma 4 turn can be a sentence and then a call; its raw response is then
-/// one JSON object per streamed chunk, and recorded whole it put every text
-/// chunk into the call's history entry. The text is the calls only, as the
-/// LiteRT-LM virtual session replays one and as `toolCallsOf` reads one; the
-/// sentence is the message's narration ([toolCallNarrationOf]). An empty `tool_calls` list is no call. A raw
-/// response with no `tool_calls` object (calls inside `content`, or raw call
-/// tokens on the web) is kept as [SdkResponseParser.cleanRawForHistory] returns
-/// it, which leaves a response of several chunks unchanged.
+/// - `tool_calls` objects: role and calls only, without the text chunks
+///   streamed before them and without any text a call chunk carries itself.
+///   A Gemma 4 turn can be a sentence and then a call; its raw response is
+///   then one JSON object per streamed chunk. An empty `tool_calls` list is no
+///   call.
+/// - calls inside a `content` list (`{"type":"tool_call"}` parts): role and
+///   those parts only.
+/// - raw call tokens in the text (`<|tool_call>`, FunctionGemma's
+///   `<start_function_call>`), when there is prose before them: the text from
+///   the first call token, as one `{"role":"assistant","content":…}` object
+///   (or as text, when the response was not JSON).
+///
+/// Anything else is kept as [SdkResponseParser.cleanRawForHistory] returns it.
 ///
 /// Internal to core: `engine.dart` exports only [SdkResponseParser].
 String toolCallsRawForHistory(String raw) {
@@ -333,31 +338,67 @@ String toolCallsRawForHistory(String raw) {
     } on FormatException {
       continue;
     }
+    if (parsed is! Map) continue;
+    final role = parsed['role'];
     if (parsed case {'tool_calls': final List toolCalls}
         when toolCalls.isNotEmpty) {
       // Role and calls only: a chunk can carry text or reasoning next to its
       // calls, and neither is the call.
       final callOnly = <String, Object?>{
-        if (parsed case {'role': final Object? role}) 'role': role,
+        if (parsed.containsKey('role')) 'role': role,
         'tool_calls': toolCalls,
       };
       calls.write(jsonEncode(SdkResponseParser._stripEscapeTokens(callOnly)));
+      continue;
+    }
+    if (parsed['content'] case final List content) {
+      final callParts = [
+        for (final part in content)
+          if (part is Map && part['type'] == 'tool_call') part,
+      ];
+      if (callParts.isNotEmpty) {
+        final callOnly = <String, Object?>{
+          if (parsed.containsKey('role')) 'role': role,
+          'content': callParts,
+        };
+        calls.write(jsonEncode(SdkResponseParser._stripEscapeTokens(callOnly)));
+      }
     }
   }
-  return calls.isEmpty
-      ? SdkResponseParser.cleanRawForHistory(raw)
-      : calls.toString();
+  if (calls.isNotEmpty) return calls.toString();
+  final text = SdkResponseParser._responseText(raw);
+  final at = _firstRawCallToken(text);
+  if (at > 0) {
+    final call = text.substring(at);
+    return text == raw
+        ? call
+        : jsonEncode({'role': 'assistant', 'content': call});
+  }
+  return SdkResponseParser.cleanRawForHistory(raw);
 }
 
-/// The text a raw response carries up to its last `tool_calls` object: the
-/// text parts of each chunk's `content` (a string or a list of parts), in
-/// order, reasoning on a channel left out. What the model wrote in the turn
-/// before its calls, for `Message.narration`; empty when the response has no
-/// call object or no text before it. Untrimmed: the chat cleans it.
+/// Where the first raw call token stands in [text]: Gemma 4's `<|tool_call>`
+/// or FunctionGemma's `<start_function_call>`; -1 when there is none.
+int _firstRawCallToken(String text) {
+  final starts = [
+    text.indexOf(SdkResponseParser._rawToolCallOpen),
+    text.indexOf(functionGemmaStartCall),
+  ].where((i) => i >= 0);
+  return starts.isEmpty ? -1 : starts.reduce((a, b) => a < b ? a : b);
+}
+
+/// What the model wrote in a raw response before its calls, for
+/// `Message.narration`: the text parts of each chunk's `content` (a string
+/// or a list of parts), in order, up to the last call — a `tool_calls`
+/// object (after the chunk's own content) or a `tool_call` part of a
+/// `content` list; reasoning on a channel left out. With no structured call,
+/// the response text before its first raw call token (`<|tool_call>`,
+/// `<start_function_call>`). Empty when there is no call or no text before
+/// it. Untrimmed: the chat cleans it.
 ///
 /// Internal to core: `engine.dart` exports only [SdkResponseParser].
 String toolCallNarrationOf(String raw) {
-  final chunks = <({String text, bool calls})>[];
+  final pieces = <({String text, bool call})>[];
   for (final fragment in SdkResponseParser._splitConcatenatedJson(raw)) {
     final Object? parsed;
     try {
@@ -366,25 +407,26 @@ String toolCallNarrationOf(String raw) {
       continue;
     }
     if (parsed is! Map) continue;
-    final text = StringBuffer();
     switch (parsed['content']) {
       case final String content:
-        text.write(content);
+        pieces.add((text: content, call: false));
       case final List<Object?> parts:
         for (final part in parts) {
           if (part case {'type': 'text', 'text': final String t}) {
-            text.write(t);
+            pieces.add((text: t, call: false));
+          } else if (part case {'type': 'tool_call'}) {
+            pieces.add((text: '', call: true));
           }
         }
     }
     final calls = parsed['tool_calls'];
-    chunks.add((
-      text: text.toString(),
-      calls: calls is List && calls.isNotEmpty,
-    ));
+    if (calls is List && calls.isNotEmpty) pieces.add((text: '', call: true));
   }
-  final last = chunks.lastIndexWhere((c) => c.calls);
-  return [for (final c in chunks.take(last + 1)) c.text].join();
+  final last = pieces.lastIndexWhere((p) => p.call);
+  if (last >= 0) return [for (final p in pieces.take(last)) p.text].join();
+  final text = SdkResponseParser._responseText(raw);
+  final at = _firstRawCallToken(text);
+  return at < 0 ? '' : text.substring(0, at);
 }
 
 /// The JSON documents of [input], one object or several back to back

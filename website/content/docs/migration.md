@@ -23,9 +23,12 @@ meaning, the call as text engines replay it.
 
 `InferenceChat` records it the same way on every path. Up to 2.9.0 a blocking
 `generateChatResponse` on a text tool format kept it inside `text`, while a
-streamed turn and the LiteRT-LM path dropped it. Now the sentence is the
-`narration` and `text` holds the call alone, streamed or not. Code that read a
-call's `text` expecting the sentence in front reads `narration` instead.
+streamed turn and the LiteRT-LM path dropped it. Now the sentence before the
+first call is the `narration` on every path. A streamed turn records each call
+as it completes, so its `text` is that call alone; a blocking reply is one
+message with every call it holds, and its `text` runs from the first call to
+the end of the reply. Code that read a call's `text` expecting the sentence in
+front reads `narration` instead.
 
 Core's own prompt formatting (`.bin`/`.tflite`, MediaPipe `.task`, built-in
 AI) puts the narration before the call in the same model turn, as the

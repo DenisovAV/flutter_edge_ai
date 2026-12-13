@@ -44,10 +44,69 @@ void main() {
       '${text('Hi.')}{"role":"assistant","tool_calls":[]}',
       '',
     ),
-    'not JSON: nothing': ('<|tool_call>call:f{}<tool_call|>', ''),
+    'raw tokens with no prose: nothing': (
+      '<|tool_call>call:f{}<tool_call|>',
+      '',
+    ),
+    'a call in the content list: the text parts before it': (
+      '{"role":"assistant","content":[{"type":"text","text":"Sure."},'
+          '{"type":"tool_call","tool_call":{"type":"function","function":'
+          '{"name":"f","arguments":{}}}},{"type":"text","text":"After."}]}',
+      'Sure.',
+    ),
+    'raw Gemma 4 call tokens in the text: the prose before them': (
+      '{"role":"assistant","content":"Let me check.<|tool_call>call:f{}'
+          '<tool_call|>"}',
+      'Let me check.',
+    ),
+    'raw FunctionGemma call tokens: the prose before them': (
+      '{"role":"assistant","content":"Let me check.<start_function_call>'
+          'call:f{}<end_function_call>"}',
+      'Let me check.',
+    ),
+    'raw call tokens that are not JSON: the prose before them': (
+      'Let me check.<|tool_call>call:f{}<tool_call|>',
+      'Let me check.',
+    ),
   };
 
   for (final MapEntry(key: name, value: (raw, narration)) in cases.entries) {
     test(name, () => expect(toolCallNarrationOf(raw), narration));
   }
+
+  group('toolCallsRawForHistory leaves the prose out of the call text', () {
+    test('a call in the content list keeps the call parts only', () {
+      expect(
+        toolCallsRawForHistory(
+          '{"role":"assistant","content":[{"type":"text","text":"Sure."},'
+          '{"type":"tool_call","tool_call":{"type":"function","function":'
+          '{"name":"f","arguments":{"a":"<|\\"|>x<|\\"|>"}}}}]}',
+        ),
+        '{"role":"assistant","content":[{"type":"tool_call","tool_call":'
+        '{"type":"function","function":{"name":"f","arguments":{"a":"x"}}}}]}',
+      );
+    });
+
+    test('raw call tokens keep the text from the first call token', () {
+      expect(
+        toolCallsRawForHistory(
+          '{"role":"assistant","content":"Let me check.<|tool_call>call:f{}'
+          '<tool_call|>"}',
+        ),
+        '{"role":"assistant","content":"<|tool_call>call:f{}<tool_call|>"}',
+      );
+      expect(
+        toolCallsRawForHistory('Let me check.<|tool_call>call:f{}<tool_call|>'),
+        '<|tool_call>call:f{}<tool_call|>',
+      );
+      expect(
+        toolCallsRawForHistory(
+          '{"role":"assistant","content":"Ok.<start_function_call>call:f{}'
+          '<end_function_call>"}',
+        ),
+        '{"role":"assistant","content":"<start_function_call>call:f{}'
+        '<end_function_call>"}',
+      );
+    });
+  });
 }

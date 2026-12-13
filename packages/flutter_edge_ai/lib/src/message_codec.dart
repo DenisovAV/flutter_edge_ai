@@ -180,7 +180,12 @@ final class MessageTranscriptCodec {
         'toolName': message.toolName,
         'toolCalls': calls[i],
         'toolCallId': message.toolCallId,
-        if (version >= 2) 'narration': message.narration,
+        // Only a toolCall's: the constructor's assert is gone in a release
+        // build, and decode refuses a narration on any other type.
+        if (version >= 2)
+          'narration': message.type == MessageType.toolCall
+              ? message.narration
+              : null,
       });
     }
     return {'format': formatName, 'version': version, 'messages': encoded};

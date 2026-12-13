@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_edge_ai/src/extensions.dart';
@@ -835,9 +836,29 @@ class InferenceChat {
     String callBuffer,
     List<FunctionCallResponse> calls,
   ) {
-    final split = _functionGemmaText
-        ? _splitNarration('$streamed$callBuffer')
-        : (narration: _narrationOf(streamed), callText: callBuffer.trimLeft());
+    if (_functionGemmaText) {
+      final split = _splitNarration('$streamed$callBuffer');
+      return Message.toolCall(
+        text: split.callText,
+        calls: calls,
+        narration: split.narration,
+      );
+    }
+    // A token that holds a call tag starts the buffer with whatever stood
+    // before the tag in it; that text is narration, as the blocking path
+    // splits it.
+    int? first;
+    for (final tag in _callFormat.callStartTags) {
+      final i = callBuffer.indexOf(tag);
+      if (i >= 0 && (first == null || i < first)) first = i;
+    }
+    final at = first ?? 0;
+    final before = callBuffer.substring(0, at);
+    final call = callBuffer.substring(at);
+    final split = (
+      narration: _narrationOf('$streamed$before'),
+      callText: call.trimLeft(),
+    );
     return Message.toolCall(
       text: split.callText,
       calls: calls,
@@ -885,13 +906,22 @@ class InferenceChat {
     while (i < limit) {
       // Every call start opens with one of these; skipping other positions
       // keeps the scan from copying the reply at each character.
+      // A start is read from the first characters (the longest opener is
+      // `<tool_code>`); a window keeps the check from copying the reply.
       if (!_callOpeners.contains(text[i]) ||
-          !_callFormat.isFunctionCallStart(text.substring(i, limit))) {
+          !_callFormat.isFunctionCallStart(
+            text.substring(i, math.min(limit, i + _callStartWindow)),
+          )) {
         i++;
         continue;
       }
+      // As the stream does: a buffer longer than [maxFunctionBufferLength]
+      // that is not complete is text, unless the format holds it to the end.
+      final bound = _callFormat.holdsUntilEnd(text.substring(i))
+          ? text.length
+          : math.min(text.length, i + maxFunctionBufferLength);
       int? end;
-      for (var j = i + 1; j <= text.length; j++) {
+      for (var j = i + 1; j <= bound; j++) {
         // A complete call ends with one of these.
         if (_callClosers.contains(text[j - 1]) &&
             _callFormat.isFunctionCallComplete(text.substring(i, j))) {
@@ -899,11 +929,13 @@ class InferenceChat {
           break;
         }
       }
-      final call = text.substring(i, end ?? text.length);
+      final call = text.substring(i, end ?? bound);
       final complete =
-          end != null || _callFormat.isFunctionCallCompleteAtEnd(call);
+          end != null ||
+          (bound == text.length &&
+              _callFormat.isFunctionCallCompleteAtEnd(call));
       if (complete && _parseCalls(call).isNotEmpty) return at(i);
-      i = end ?? text.length;
+      i = end ?? bound;
     }
     if (tagAt != null && _parseCalls(text.substring(tagAt)).isNotEmpty) {
       return at(tagAt);
@@ -912,6 +944,7 @@ class InferenceChat {
   }
 
   static const _callOpeners = {'{', '`', '<', '['};
+  static const _callStartWindow = 32;
   static const _callClosers = {'}', '`', '>', ']'};
 
   /// Records the model's text reply in the history; an empty one is not a

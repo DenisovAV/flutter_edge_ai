@@ -14,11 +14,17 @@ import 'package:flutter_edge_ai/engine.dart';
 /// live chat sends or keeps for it: a tool response in core's
 /// `<tool_response>` wrapper, as the live session sends it, and a tool call
 /// as its [Message.text], the call as the model wrote it (or a converter's
-/// JSON), after its [Message.narration] on the line before: the turn as the
-/// model wrote it, which is what a live generator holds. So
-/// a replay renders the turns the live chat had, with no `tool` role and no
-/// `tool_calls`: core's tools prompt, not the template, declares the tools
-/// on this engine, and several templates (Gemma 3, Phi-3.5) have neither.
+/// JSON), after its [Message.narration] placed as core places it for the
+/// model's family ([MessageExtension.transformToReplayPrompt]: on the line
+/// before the call, directly before it for FunctionGemma, left out for Gemma
+/// 4 and Llama 3): the turn as the model wrote it, which is what a live
+/// generator holds. So a replay renders the turns the live chat had, with no
+/// `tool` role and no `tool_calls`: core's tools prompt, not the template,
+/// declares the tools on this engine, and several templates (Gemma 3,
+/// Phi-3.5) have neither.
+///
+/// [modelType] decides the narration only: [fileType] `onnx` is core's raw
+/// mode for every model type, so nothing else of the prompt depends on it.
 Map<String, String>? onnxChatMessage(
   Message message, {
   required ModelType modelType,
@@ -29,28 +35,41 @@ Map<String, String>? onnxChatMessage(
   }
   return {
     'role': message.isUser ? 'user' : 'assistant',
-    'content': onnxPromptOf(message, modelType: modelType, fileType: fileType),
+    'content': message.transformToReplayPrompt(
+      type: modelType,
+      fileType: fileType,
+    ),
   };
 }
 
-/// What [message] stages as text: [MessageExtension.transformToChatPrompt],
-/// and for a tool call with a [Message.narration] the narration on the line
-/// before the call (core 2.9.2 keeps it out of a call's [Message.text]).
-String onnxPromptOf(
-  Message message, {
-  required ModelType modelType,
-  required ModelFileType fileType,
-}) {
-  final prompt = message.transformToChatPrompt(
-    type: modelType,
-    fileType: fileType,
-  );
-  if (message.type == MessageType.toolCall) {
-    if (message.narration case final narration? when narration.isNotEmpty) {
-      return '$narration\n$prompt';
-    }
+/// What a session says, once, when a history with tool calls is sent without
+/// its roles (the `print` of a release build): it does not start with a user
+/// turn (a context trim can leave a reply first), or on the native session
+/// ends with a model turn, so the model sees the oldest turn as the user's,
+/// or all of it as one user message, and may repeat a tool call it already
+/// made.
+String onnxFlatReplayNotice() =>
+    '[flutter_edge_ai_onnx] WARNING: a history with tool calls does not start '
+    'with a user message and end with one (a context trim can leave a reply '
+    'first), so its turns are not replayed by role; the model may repeat a '
+    'tool call it already made.';
+
+/// [messages] for a template that refuses a conversation that does not start
+/// with the user (Gemma 3), the web session's turns: the leading run of
+/// non-user turns after a system message is sent as user text. The same
+/// rule as [splitOnnxReplay]'s, which sends the whole replayed history as
+/// one user message instead; the web session holds turns it has already
+/// answered, which it keeps by role.
+List<Map<String, String>> startOnnxChatOnUser(
+  List<Map<String, String>> messages,
+) {
+  final first = messages.indexWhere((m) => m['role'] != 'system');
+  if (first < 0 || messages[first]['role'] == 'user') return messages;
+  final out = List.of(messages);
+  for (var i = first; i < out.length && out[i]['role'] != 'user'; i++) {
+    out[i] = {'role': 'user', 'content': out[i]['content']!};
   }
-  return prompt;
+  return out;
 }
 
 /// [messages] with consecutive messages of one role merged into one, their

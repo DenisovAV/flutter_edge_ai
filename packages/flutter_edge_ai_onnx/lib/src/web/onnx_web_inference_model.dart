@@ -325,6 +325,7 @@ base class OnnxWebInferenceModel extends InferenceModel {
       systemInstruction: systemInstruction,
       maxOutputTokens: maxOutputTokens,
       sampling: sampling,
+      modelType: modelType,
       generationMutex: generationMutex,
       onClose: () => _openSessions.remove(opened),
     );
@@ -464,6 +465,7 @@ base class OnnxWebInferenceModel extends InferenceModel {
         systemInstruction: systemInstruction,
         maxOutputTokens: maxOutputTokens,
         sampling: sampling,
+        modelType: modelType,
         generationMutex: generationMutex,
         onClose: () {
           if (identical(_session, newSession)) _session = null;
@@ -543,6 +545,7 @@ base class OnnxWebSession extends InferenceModelSession {
     this.systemInstruction,
     this.maxOutputTokens,
     this.sampling = const SamplingParams(),
+    this.modelType = ModelType.general,
     required this.generationMutex,
     required this.onClose,
   }) {
@@ -560,6 +563,10 @@ base class OnnxWebSession extends InferenceModelSession {
   /// What the caller set; unset fields keep the repo's generation_config.json.
   final SamplingParams sampling;
 
+  /// The model's family: it decides where a replayed call's narration goes
+  /// ([onnxChatMessage]).
+  final ModelType modelType;
+
   /// Shared across the owning model — serializes generation. Acquired for
   /// the whole duration of a getResponse(Async) call.
   final Mutex generationMutex;
@@ -568,6 +575,11 @@ base class OnnxWebSession extends InferenceModelSession {
   static const int _defaultMaxNewTokens = 512;
 
   final List<Map<String, String>> _history = [];
+
+  /// Whether a tool call was added to [_history], and whether the notice that
+  /// a history with one did not start with the user has been said.
+  bool _sawToolCall = false;
+  bool _flatNoted = false;
 
   /// Set while a generation is in flight; `.interrupt()`ed by
   /// [stopGeneration] / a cancelled subscription / [close].
@@ -624,12 +636,13 @@ base class OnnxWebSession extends InferenceModelSession {
     // the assistant's, not a user message (onnxChatMessage).
     if (onnxChatMessage(
           message,
-          modelType: ModelType.general,
+          modelType: modelType,
           fileType: ModelFileType.onnx,
         )
         case final staged?) {
       _history.add(staged);
     }
+    if (message.type == MessageType.toolCall) _sawToolCall = true;
   }
 
   @override
@@ -880,7 +893,12 @@ base class OnnxWebSession extends InferenceModelSession {
         // One message per turn: Gemma 3's template refuses two consecutive
         // messages of one role, which core stages for a tools prompt and its
         // question, and for a replayed history.
-        final messages = mergeOnnxChatRoles(_history);
+        final starts = startOnnxChatOnUser(_history);
+        if (_sawToolCall && !identical(starts, _history) && !_flatNoted) {
+          _flatNoted = true;
+          print(onnxFlatReplayNotice()); // ignore: avoid_print
+        }
+        final messages = mergeOnnxChatRoles(starts);
         await runGeneration(messages);
         await (deliveriesDrained?.future ?? Future<void>.value());
         // Record exactly the assistant text streamed before a stop. An empty

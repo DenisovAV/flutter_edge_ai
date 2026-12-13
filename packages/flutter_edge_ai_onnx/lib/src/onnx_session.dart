@@ -80,6 +80,9 @@ base class OnnxSession extends InferenceModelSession {
   /// a history sends them by role.
   final List<Map<String, String>> _stagedMessages = [];
 
+  /// Whether a tool call is among [_stagedMessages].
+  bool _stagedToolCall = false;
+
   /// True until the first [getResponse]/[getResponseAsync] call completes —
   /// tells the worker to (re)create the generator and, if set, send
   /// [systemInstruction] as the `system` role. Later turns rely on the
@@ -130,9 +133,8 @@ base class OnnxSession extends InferenceModelSession {
   Future<void> addQueryChunk(Message message) async {
     _assertNotClosed();
     validateMessage(message);
-    final prompt = onnxPromptOf(
-      message,
-      modelType: modelType,
+    final prompt = message.transformToReplayPrompt(
+      type: modelType,
       fileType: fileType,
     );
     _queryBuffer.write(prompt);
@@ -140,6 +142,7 @@ base class OnnxSession extends InferenceModelSession {
         case final staged?) {
       _stagedMessages.add(staged);
     }
+    if (message.type == MessageType.toolCall) _stagedToolCall = true;
   }
 
   /// The turn of what was staged, and the history its fresh generator starts
@@ -160,6 +163,13 @@ base class OnnxSession extends InferenceModelSession {
     final replay = startFresh && client is GenAiFfiClient
         ? splitOnnxReplay(staged)
         : null;
+    if (replay == null &&
+        _stagedToolCall &&
+        startFresh &&
+        client is GenAiFfiClient) {
+      print(onnxFlatReplayNotice()); // ignore: avoid_print
+    }
+    _stagedToolCall = false;
     final turn = GenAiTurn(
       userContent: replay?.prompt ?? flat,
       // Send the system instruction whenever a FRESH generator is created —
@@ -321,6 +331,7 @@ base class OnnxSession extends InferenceModelSession {
   Future<void> closeSession() async {
     _queryBuffer.clear();
     _stagedMessages.clear();
+    _stagedToolCall = false;
     // Stop any turn still streaming BEFORE asking the worker to tear down
     // the generator — resetSession()/close() on the client race an
     // in-flight generate() on the worker side (the ORT-GenAI analogue of

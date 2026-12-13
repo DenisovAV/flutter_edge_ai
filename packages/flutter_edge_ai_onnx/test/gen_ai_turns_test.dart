@@ -88,6 +88,52 @@ void main() {
     expect(turns.history(1), hasLength(1));
   });
 
+  group('a first turn rewound to its start', () {
+    // The first turn's prompt carries the system message and a replayed seed
+    // (the generator is created with them in its prompt), so its start is an
+    // empty generator while the history holds them. Kept empty, the next turn
+    // would find a generator, not rebuild from the history, and the system
+    // message and the seed would be gone from the context.
+    setUp(() {
+      generator = _Generator([]);
+      turns.begin(
+        1,
+        system: 'be brief',
+        seed: [
+          {'role': 'user', 'content': 'earlier question'},
+          {'role': 'assistant', 'content': 'earlier answer'},
+        ],
+      );
+    });
+
+    for (final how in [AfterTurn.rewind, AfterTurn.keepStopped]) {
+      test('$how drops the empty generator, so the next turn rebuilds it '
+          'from the history', () {
+        runTurn('hi', [10, 11, 12], [], '');
+        expect(settle(how), isTrue);
+        expect(generator.tokens, isEmpty);
+        expect(dropped, 1);
+        expect(turns.history(1), hasLength(3));
+      });
+    }
+
+    test('a first turn with no history keeps its empty generator', () {
+      turns.begin(1);
+      runTurn('hi', [10, 11, 12], [], '');
+      expect(settle(AfterTurn.rewind), isTrue);
+      expect(dropped, 0);
+    });
+
+    test('a later turn rewound to its start keeps the generator', () {
+      runTurn('hi', [10, 11], [20], 'hello');
+      expect(settle(AfterTurn.keep), isTrue);
+      runTurn('again', [12], [21], 'x');
+      expect(settle(AfterTurn.rewind), isTrue);
+      expect(dropped, 0);
+      expect(generator.tokens, [10, 11, 20]);
+    });
+  });
+
   test('a rewind that fails drops the generator; the history, without the '
       'turn, rebuilds it', () {
     runTurn('hi', [10, 11], [20, 21], 'hello');

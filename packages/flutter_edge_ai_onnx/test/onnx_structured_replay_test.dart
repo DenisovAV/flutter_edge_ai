@@ -4,6 +4,7 @@
 // staged message as one user message and the web one sent each as a user
 // message, which Gemma 3's template refuses ("Conversation roles must
 // alternate").
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_edge_ai/engine.dart';
@@ -220,6 +221,36 @@ void main() {
       expect(await session.getResponse(), 'Noted.${script()}');
     });
 
+    Future<List<String>> printedFor(List<Message> staged) async {
+      final lines = <String>[];
+      await runZoned(
+        () async {
+          final session = await model.openSession();
+          for (final m in staged) {
+            await session.addQueryChunk(m);
+          }
+          await session.getResponse();
+        },
+        zoneSpecification: ZoneSpecification(
+          print: (self, parent, zone, line) => lines.add(line),
+        ),
+      );
+      return lines.where((l) => l.contains('WARNING')).toList();
+    }
+
+    test('a tool history that cannot be replayed by role says so once, '
+        'and one that can does not', () async {
+      final flat = await printedFor([
+        Message.text(text: 'An earlier answer.'),
+        _question,
+        _call,
+        _result,
+      ]);
+      expect(flat, hasLength(1));
+      expect(await printedFor([_question, _call, _result, _question]), isEmpty);
+      expect(await printedFor([_question]), isEmpty);
+    });
+
     test('a first turn with nothing replayed is not seeded', () async {
       final session = await model.openSession();
       await session.addQueryChunk(Message.text(text: script(), isUser: true));
@@ -227,17 +258,97 @@ void main() {
     });
   });
 
-  test('a call\'s narration goes before the call in the assistant turn', () {
+  group('a call\'s narration, by the model\'s family (core\'s rule)', () {
     final narrated = Message.toolCall(
       text: _call.text,
       calls: _call.toolCalls,
       narration: 'Let me check the weather.',
     );
-    expect(_staged([narrated]), [
-      {
-        'role': 'assistant',
-        'content': 'Let me check the weather.\n${_call.text}',
-      },
-    ]);
+    String content(ModelType type) => onnxChatMessage(
+      narrated,
+      modelType: type,
+      fileType: ModelFileType.onnx,
+    )!['content']!;
+
+    test('on the line before the call, as most templates write the turn', () {
+      expect(
+        content(ModelType.qwen),
+        'Let me check the weather.\n${_call.text}',
+      );
+      expect(content(ModelType.general), startsWith('Let me check'));
+    });
+
+    test('directly before it for FunctionGemma', () {
+      expect(
+        content(ModelType.functionGemma),
+        'Let me check the weather.${_call.text}',
+      );
+    });
+
+    test('left out for Gemma 4 and Llama 3, whose templates have no place '
+        'for it', () {
+      expect(content(ModelType.gemma4), _call.text);
+      expect(content(ModelType.llama), _call.text);
+    });
+
+    test('an empty narration is nothing', () {
+      final empty = Message.toolCall(
+        text: _call.text,
+        calls: _call.toolCalls,
+        narration: '',
+      );
+      expect(
+        onnxChatMessage(
+          empty,
+          modelType: ModelType.qwen,
+          fileType: ModelFileType.onnx,
+        )!['content'],
+        _call.text,
+      );
+    });
+  });
+
+  group('a history that does not start with the user', () {
+    // InferenceChat trims the oldest user message first, so a restored
+    // history can start with its reply; Gemma 3's template refuses it.
+    final reply = {'role': 'assistant', 'content': 'An answer.'};
+    final ask = {'role': 'user', 'content': 'Next?'};
+
+    test('splitOnnxReplay does not replay it by role', () {
+      expect(splitOnnxReplay([reply, ask, reply, ask]), isNull);
+    });
+
+    test('startOnUser sends the leading reply as user text (web)', () {
+      final messages = startOnnxChatOnUser([reply, ask, reply, ask]);
+      expect(
+        () => _gemma3Render(mergeOnnxChatRoles(messages)),
+        returnsNormally,
+      );
+      expect(mergeOnnxChatRoles(messages).map((m) => m['role']), [
+        'user',
+        'assistant',
+        'user',
+      ]);
+      expect(
+        mergeOnnxChatRoles(messages).first['content'],
+        'An answer.\n\nNext?',
+      );
+    });
+
+    test('startOnUser leaves a system message and a history that starts '
+        'with the user alone', () {
+      final system = {'role': 'system', 'content': 'Be brief.'};
+      final fine = [system, ask, reply];
+      expect(startOnnxChatOnUser(fine), fine);
+      expect(startOnnxChatOnUser([system, reply, ask]).map((m) => m['role']), [
+        'system',
+        'user',
+        'user',
+      ]);
+    });
+  });
+
+  test('the notice for a tool history that replays flat', () {
+    expect(onnxFlatReplayNotice(), contains('WARNING'));
   });
 }

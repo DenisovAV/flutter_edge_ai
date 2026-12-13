@@ -131,7 +131,7 @@ final class SessionTurns {
         remember();
         return true;
       case AfterTurn.rewind:
-        return _rewind(generator, start, drop);
+        return _rewind(generator, start, drop, history);
       case AfterTurn.keepStopped:
         return _closeStopped(
           generator,
@@ -139,6 +139,7 @@ final class SessionTurns {
           exchange,
           drop,
           remember,
+          history,
           takeBackWithoutText: true,
         );
       case AfterTurn.keepCut:
@@ -148,6 +149,7 @@ final class SessionTurns {
           exchange,
           drop,
           remember,
+          history,
           takeBackWithoutText: false,
         );
     }
@@ -156,11 +158,24 @@ final class SessionTurns {
   /// [generator] back to [start], the turn gone from it and from the
   /// history. Where the model cannot rewind, it is dropped: the history
   /// (which never got the turn) rebuilds it.
-  bool _rewind(GeneratorOps? generator, int? start, void Function() drop) {
+  ///
+  /// A first turn starts at 0, its prompt carrying the system message and a
+  /// replayed seed, which only the history holds once the turn is gone. A
+  /// generator rewound to 0 while [history] holds something is dropped too,
+  /// else the next turn would meet an empty generator and never be given
+  /// them.
+  bool _rewind(
+    GeneratorOps? generator,
+    int? start,
+    void Function() drop,
+    List<Map<String, String>>? history,
+  ) {
     if (generator == null || start == null) return true;
-    if (generator.length == start) return true;
+    final emptyWithHistory = start == 0 && (history?.isNotEmpty ?? false);
+    if (generator.length == start && !emptyWithHistory) return true;
     try {
-      generator.rewindTo(start);
+      if (generator.length != start) generator.rewindTo(start);
+      if (emptyWithHistory) drop();
       return true;
     } catch (e) {
       drop();
@@ -192,7 +207,8 @@ final class SessionTurns {
     int? start,
     (String, StringBuffer)? exchange,
     void Function() drop,
-    void Function() remember, {
+    void Function() remember,
+    List<Map<String, String>>? history, {
     required bool takeBackWithoutText,
   }) {
     if (generator == null || start == null) return true;
@@ -204,7 +220,7 @@ final class SessionTurns {
         (takeBackWithoutText && exchange.$2.isEmpty) ||
         end == null ||
         length <= start) {
-      return _rewind(generator, start, drop);
+      return _rewind(generator, start, drop, history);
     }
     // Rewinding one token and appending two needs one free place; an
     // AppendTokens may fill the window exactly.

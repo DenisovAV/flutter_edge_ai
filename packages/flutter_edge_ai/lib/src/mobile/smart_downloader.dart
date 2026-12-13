@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:background_downloader/background_downloader.dart';
 import 'package:path/path.dart' as p;
 import 'package:flutter_edge_ai/src/domain/download_error.dart';
@@ -118,15 +119,16 @@ Timer armResumeWatchdog({
 /// the only safety net, so a status that carries no progress and is not final
 /// must put it back or the download can hang unbounded.
 ///
-/// `enqueued` only counts once the task has already been seen PAUSED, and the
-/// native ordering is worth writing down because it is the opposite of what it
-/// looks like. The 9-minute slice emits `enqueued` -> `progress(-5)` ->
-/// `paused`, not the other way round: `DownloadTaskRunner` AWAITS the
-/// re-enqueue (`doEnqueue` is suspend, and posts `enqueued` itself) and only
-/// then returns `paused`, which the runner's `finally` posts last. So `paused`
-/// is the final word and arms the watchdog on its own.
+/// `enqueued` only counts once the task has already been seen PAUSED. In
+/// background_downloader 9.8 the 9-minute slice emits `progress(-5)` and
+/// `paused` first: `timeoutResult` launches the re-enqueue without awaiting
+/// it, and that re-enqueue posts `enqueued` about a second later, or when a
+/// slot frees if the app configured a holding queue. (Up to 9.5 the runner
+/// awaited the re-enqueue, so `enqueued` came before `paused`.) Either way
+/// both statuses arm the watchdog.
 ///
-/// Which leaves `enqueued` covering the resume-driven case only — and makes
+/// `enqueued` after a pause is the re-enqueue; without one it is the first
+/// enqueue of a download — and makes
 /// gating it essential rather than cosmetic, because `enqueued` is ALSO emitted
 /// on the very first enqueue. Arming there would put a 90-second deadline on
 /// every download before it had a chance to start: WorkManager legitimately
@@ -1949,6 +1951,13 @@ class SmartDownloader {
   /// side no longer has is cancelled and purged (#383/#4), and not while a
   /// newer download of the same id listens: the id is a hash of the target
   /// path, so that is the next install's task.
+  /// background_downloader's own method channel, for the one question its
+  /// Dart API does not answer ([_isDeadPause]). Held to the `<9.9.0` cap with
+  /// the other internals core reads.
+  static const _backgroundDownloaderChannel = MethodChannel(
+    'com.bbflight.background_downloader',
+  );
+
   static void _armResumeWatchdog({
     required String taskId,
     required StreamController<int> progress,
@@ -2042,9 +2051,12 @@ class SmartDownloader {
   }
 
   /// Whether background_downloader keeps [taskId] paused with no stored
-  /// resume data: the app died in the second between the 9-minute pause and
-  /// the task's new enqueue. `taskForId` still returns it, but nothing can
-  /// resume it. False when asking fails.
+  /// resume data and no enqueue pending: the app died in the second between
+  /// the 9-minute pause and the task's new enqueue. `taskForId` still returns
+  /// it, but nothing can resume it. Not while the task waits in an app's
+  /// holding queue (`Config.holdingQueue`) or WorkManager: there it is paused
+  /// without stored data too, until its enqueue runs. False when asking
+  /// fails.
   static Future<bool> _isDeadPause(
     FileDownloader downloader,
     String taskId,
@@ -2052,8 +2064,22 @@ class SmartDownloader {
     try {
       // ignore: invalid_use_of_visible_for_testing_member
       final native = downloader.downloaderForTesting;
-      return await native.getPausedTask(taskId) != null &&
-          await native.getResumeData(taskId) == null;
+      if (await native.getPausedTask(taskId) == null ||
+          await native.getResumeData(taskId) != null) {
+        return false;
+      }
+      // The native side's own list: WorkManager, JobScheduler and the
+      // holding queue, without the paused store that the public
+      // `FileDownloader().allTasks` adds.
+      final active =
+          await _backgroundDownloaderChannel.invokeListMethod<String>(
+            'allTasks',
+            [null, true],
+          ) ??
+          const <String>[];
+      return !active.any(
+        (json) => Task.createFromJsonString(json).taskId == taskId,
+      );
     } catch (error) {
       warnInRelease(
         'reading the paused state of download $taskId failed '

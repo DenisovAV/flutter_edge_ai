@@ -1,5 +1,5 @@
 ## 2.9.1
-- **Requires Flutter 3.47:** Android downloads resume after the 9-minute limit (background_downloader 9.8), Hugging Face too.
+- **Requires Flutter 3.47:** Android downloads resume after the 9-minute limit (background_downloader `>=9.8.0 <9.9.0`), Hugging Face too.
 - STT, TTS, image generation and decision throw `NoActiveModelError` when none is active.
 
 ## 2.9.0

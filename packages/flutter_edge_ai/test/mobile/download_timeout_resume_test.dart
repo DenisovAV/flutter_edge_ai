@@ -63,6 +63,9 @@ final class _FakeNative {
   /// Held tasks the native side keeps paused (`NativeStore` paused tasks).
   final paused = <String>{};
 
+  /// Tasks waiting in the app's holding queue for their enqueue.
+  final holdingQueue = <String>{};
+
   /// The partial file of each task.
   final partials = <String, File>{};
 
@@ -130,6 +133,14 @@ final class _FakeNative {
           for (final id in paused)
             if (held[id] case final task?) jsonEncode(task.toJson()),
         ];
+      case 'allTasks':
+        // WorkManager, JobScheduler and the holding queue: not the paused
+        // store.
+        return [
+          for (final MapEntry(key: id, value: task) in held.entries)
+            if (!paused.contains(id) || holdingQueue.contains(id))
+              jsonEncode(task.toJson()),
+        ];
       case 'taskForId':
         final task = held[call.arguments as String];
         return task == null ? null : jsonEncode(task.toJson());
@@ -191,6 +202,25 @@ final class _FakeNative {
     paused.add(task.taskId);
     _progress(task, progressPaused);
     _status(task, TaskStatus.paused);
+  }
+
+  /// The 9-minute limit in an app with a holding queue
+  /// (`Config.holdingQueue`): the re-enqueue only joins the queue, and the
+  /// paused record stays, without stored resume data, until a slot frees.
+  void timeOutIntoHoldingQueue(DownloadTask task) {
+    running.remove(task.taskId);
+    paused.add(task.taskId);
+    holdingQueue.add(task.taskId);
+    _progress(task, progressPaused);
+    _status(task, TaskStatus.paused);
+  }
+
+  /// A slot frees: `doEnqueue` deletes the paused record and posts
+  /// `enqueued`.
+  void slotFrees(DownloadTask task) {
+    holdingQueue.remove(task.taskId);
+    paused.remove(task.taskId);
+    _status(task, TaskStatus.enqueued);
   }
 
   /// `FileDownloader().pause(task)`: paused, with stored resume data.
@@ -697,6 +727,42 @@ void main() {
       await pumpEventQueue();
 
       expect(native.cancelled, [task.taskId]);
+      expect(second.error, isNull);
+      expect(second.done, isTrue);
+    });
+  });
+
+  group('a task paused in an app\'s holding queue', () {
+    setUp(() {
+      final previous = resumeWatchdogTimeout;
+      resumeWatchdogTimeout = const Duration(milliseconds: 200);
+      addTearDown(() => resumeWatchdogTimeout = previous);
+    });
+
+    test('is kept by the watchdog, and the next install attaches and goes '
+        'on when a slot frees', () async {
+      final target = '$support/hf_holding_queue.litertlm';
+      final first = _Download(target, url: _selfHostedUrl);
+      addTearDown(first.cancel);
+      await untilEnqueued();
+      final task = native.enqueued.single;
+      native.run(task, 0.40);
+      native.timeOutIntoHoldingQueue(task);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      await pumpEventQueue();
+
+      expect('${first.error}', contains('may continue it'));
+      expect(native.cancelled, isEmpty);
+
+      resumeWatchdogTimeout = const Duration(seconds: 30);
+      final second = await attaching(target);
+      native.slotFrees(task);
+      native.run(task, 0.41);
+      native.complete(task);
+      await pumpEventQueue();
+
+      expect(native.cancelled, isEmpty);
+      expect(native.enqueued, hasLength(1));
       expect(second.error, isNull);
       expect(second.done, isTrue);
     });

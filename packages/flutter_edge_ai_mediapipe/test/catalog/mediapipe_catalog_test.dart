@@ -8,6 +8,8 @@ import 'dart:io';
 
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai_mediapipe/flutter_edge_ai_mediapipe.dart';
+import 'package:flutter_edge_ai_mediapipe/src/catalog/mediapipe_catalog.dart'
+    show debugMediaPipeCatalogHost;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -80,19 +82,16 @@ void main() {
       for (final m in MediaPipeEmbedders.all)
         for (final v in m.variants)
           v.id: {
-            for (final host in const [
+            for (final host in const <String?>[
               'android_arm64',
               'ios_arm64',
               'macos_arm64',
               'linux_x64',
               'linux_arm64',
               'windows_x64',
-              'web',
+              null,
             ])
-              host: [
-                for (final b in PreferredBackend.values)
-                  if (v.backendsHere.contains(b)) b.name,
-              ],
+              host ?? 'web': _backendsOn(host, v),
           },
     };
     final actual =
@@ -111,4 +110,16 @@ void main() {
     }
     expect(actual, golden.readAsStringSync());
   });
+}
+
+List<String> _backendsOn(String? host, MediaPipeEmbedderVariant variant) {
+  debugMediaPipeCatalogHost = () => host;
+  try {
+    return [
+      for (final b in PreferredBackend.values)
+        if (variant.backendsHere.contains(b)) b.name,
+    ];
+  } finally {
+    debugMediaPipeCatalogHost = null;
+  }
 }

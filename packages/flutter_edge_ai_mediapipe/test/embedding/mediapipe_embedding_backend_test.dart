@@ -6,6 +6,8 @@ import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
     show embeddingSpecWithoutTokenizerFile;
 import 'package:flutter_edge_ai_mediapipe/flutter_edge_ai_mediapipe.dart';
+import 'package:flutter_edge_ai_mediapipe/src/catalog/mediapipe_catalog.dart'
+    show debugMediaPipeCatalogHost;
 import 'package:flutter_edge_ai_mediapipe/src/embedding/mediapipe_embedding_pass.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -102,6 +104,35 @@ void main() {
   });
 
   group('describe', () {
+    // describe() checks the host; the unit tests run on every CI host, so
+    // they pin one the embedder has run on.
+    setUp(() => debugMediaPipeCatalogHost = () => 'macos_arm64');
+    tearDown(() => debugMediaPipeCatalogHost = null);
+
+    test('a host the embedder has not run on is refused by name', () async {
+      for (final host in ['linux_x64', 'linux_arm64', 'windows_x64']) {
+        debugMediaPipeCatalogHost = () => host;
+        await expectLater(
+          backend.describe(_spec(_name), _config()),
+          throwsA(
+            isA<EmbeddingLoadException>().having(
+              (e) => e.message,
+              'message',
+              allOf(contains(_name), contains(host)),
+            ),
+          ),
+        );
+      }
+    });
+
+    test('the web and the hosts it has run on are accepted', () async {
+      for (final host in [null, 'android_arm64', 'ios_arm64', 'macos_arm64']) {
+        debugMediaPipeCatalogHost = () => host;
+        final d = await backend.describe(_spec(_name), _config());
+        expect(d.activeBackend, PreferredBackend.cpu, reason: '$host');
+      }
+    });
+
     test(
       'an unset or cpu request runs on the calling isolate on the cpu',
       () async {

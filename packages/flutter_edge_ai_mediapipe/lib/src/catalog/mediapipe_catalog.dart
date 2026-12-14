@@ -3,9 +3,35 @@
 // commit and checked against its bytes. The data is generated into
 // generated/mediapipe_catalog.g.dart; this file holds its types.
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_edge_ai/engine.dart';
 
+import 'catalog_host_web.dart'
+    if (dart.library.ffi) 'catalog_host_io.dart'
+    as host;
+
 part 'generated/mediapipe_catalog.g.dart';
+
+/// The native hosts this connector's image embedder has run on: Android and
+/// iOS on arm64 and macOS on Apple silicon. The web runs it too. Google's
+/// runtime also has Linux and Windows builds; nothing has run there, so the
+/// connector refuses them by name rather than claim them.
+const mediaPipeEmbedderAbis = {'android_arm64', 'ios_arm64', 'macos_arm64'};
+
+/// Replaces the host [MediaPipeEmbedderVariant.backendsHere] and the backend's
+/// host check see: an `Abi` name such as `linux_x64`, or null for the web.
+@visibleForTesting
+String? Function()? debugMediaPipeCatalogHost;
+
+/// This process's host as the catalog names it; null on the web.
+String? get mediaPipeCatalogHost =>
+    (debugMediaPipeCatalogHost ?? () => host.catalogHostAbi)();
+
+/// Whether the image embedder has run on this host.
+bool get mediaPipeEmbedderRunsHere {
+  final abi = mediaPipeCatalogHost;
+  return abi == null || mediaPipeEmbedderAbis.contains(abi);
+}
 
 /// A catalog of this connector's models.
 final class MediaPipeCatalog extends ModelCatalog {
@@ -100,11 +126,12 @@ final class MediaPipeEmbedderVariant extends EmbedderVariant {
   @override
   final Set<EmbeddingModality> modalities;
 
-  /// The CPU, on every platform Google's Image Embedder runs on (Android,
-  /// iOS, macOS, Linux, Windows and the web). An explicit `gpu` request is
-  /// refused by name when the model loads: it has not been measured against
-  /// the CPU on any of them.
+  /// The CPU on the hosts it has run on ([mediaPipeEmbedderAbis] and the
+  /// web), nothing elsewhere. An explicit `gpu` request is refused by name
+  /// when the model loads: it has not been measured against the CPU on any
+  /// of them.
   @override
-  Set<PreferredBackend> get backendsHere =>
-      const {PreferredBackend.cpu}.difference(_withheld);
+  Set<PreferredBackend> get backendsHere => mediaPipeEmbedderRunsHere
+      ? const {PreferredBackend.cpu}.difference(_withheld)
+      : const {};
 }

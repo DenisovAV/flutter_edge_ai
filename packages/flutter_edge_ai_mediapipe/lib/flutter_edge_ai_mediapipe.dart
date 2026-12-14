@@ -25,4 +25,11 @@ export 'src/embedding/mediapipe_embedding_backend.dart'
     show MediaPipeEmbeddingBackend;
 // The catalog types, as litertlm exports its own: `MediaPipeEmbedders` and the
 // model and variant classes it returns.
-export 'src/catalog/mediapipe_catalog.dart';
+export 'src/catalog/mediapipe_catalog.dart'
+    show
+        MediaPipeCatalog,
+        MediaPipeEmbedderModel,
+        MediaPipeEmbedderVariant,
+        MediaPipeEmbedders,
+        MediaPipeEmbedderMobilenetV3Small,
+        mediaPipeEmbedderAbis;

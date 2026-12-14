@@ -4,7 +4,8 @@
 
 import 'package:flutter_edge_ai/engine.dart';
 
-import '../catalog/mediapipe_catalog.dart' show MediaPipeEmbedders;
+import '../catalog/mediapipe_catalog.dart'
+    show MediaPipeEmbedders, mediaPipeCatalogHost, mediaPipeEmbedderRunsHere;
 import 'google_usage_logging.dart';
 import 'mediapipe_embedding_pass.dart';
 
@@ -60,6 +61,14 @@ final class MediaPipeEmbeddingBackend extends EmbeddingBackendProvider
     RuntimeConfig config,
   ) async {
     final file = spec.files.first.filename;
+    if (!mediaPipeEmbedderRunsHere) {
+      throw EmbeddingLoadException(
+        '$file has not run on ${mediaPipeCatalogHost ?? 'this host'} with the '
+        'MediaPipe connector: it runs on Android arm64, iOS arm64, macOS on '
+        'Apple silicon and the web',
+        engine: mediaPipeEngineTag,
+      );
+    }
     switch (config.preferredBackend) {
       case PreferredBackend.gpu:
         throw EmbeddingLoadException(

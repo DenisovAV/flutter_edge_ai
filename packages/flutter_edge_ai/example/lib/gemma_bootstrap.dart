@@ -37,6 +37,8 @@ const kExampleInferenceEngines = [
 const kExampleEmbeddingBackends = [
   LiteRtEmbeddingBackend(visionTokensPerImage: kExampleVisionTokensPerImage),
   OnnxEmbeddingBackend(),
+  // Google's Image Embedder (MobileNetV3-small); claims only its catalog names.
+  MediaPipeEmbeddingBackend(usageLogging: GoogleUsageLogging.acknowledged),
 ];
 
 /// The tokenizer families the example registers. Separate from the backends

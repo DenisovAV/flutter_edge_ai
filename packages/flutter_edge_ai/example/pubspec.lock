@@ -273,7 +273,7 @@ packages:
       path: ".."
       relative: true
     source: path
-    version: "2.9.2"
+    version: "2.9.3"
   flutter_edge_ai_agent:
     dependency: "direct main"
     description:
@@ -315,7 +315,7 @@ packages:
       path: "../../flutter_edge_ai_litertlm"
       relative: true
     source: path
-    version: "1.24.0"
+    version: "1.24.1"
   flutter_edge_ai_mediapipe:
     dependency: "direct main"
     description:
@@ -329,7 +329,7 @@ packages:
       path: "../../flutter_edge_ai_onnx"
       relative: true
     source: path
-    version: "0.10.2"
+    version: "0.10.3"
   flutter_edge_ai_qdrant:
     dependency: "direct main"
     description:
@@ -664,18 +664,18 @@ packages:
     dependency: transitive
     description:
       name: jni
-      sha256: f038e58b4dc2c9037f50e233175086337e0b305e356d28211bf55f21c504cbd3
+      sha256: "19764f78f6b9e0d40f6395b04649d1046eb57f5ccf05afce50cc63e5a82777b0"
       url: "https://pub.dev"
     source: hosted
-    version: "1.0.3"
+    version: "1.2.1"
   jni_flutter:
     dependency: transitive
     description:
       name: jni_flutter
-      sha256: "7b717011ea40d04fd47c2731d3d1d36eb99eba3435c2753d62489e8c3c9991d5"
+      sha256: "586594ad345b403bda8a794b0b8a9e34298238b86c2a7d7f15160b092fe9ef3d"
       url: "https://pub.dev"
     source: hosted
-    version: "1.0.2"
+    version: "1.1.0"
   jni_util:
     dependency: transitive
     description:
@@ -756,14 +756,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.0.0"
-  listen:
-    dependency: transitive
-    description:
-      name: listen
-      sha256: "47501a08016a43fcad79252439d723f50f14f88fa7bfd8a177e0a417e5c9e1f2"
-      url: "https://pub.dev"
-    source: hosted
-    version: "1.0.1"
   litertlm_dart:
     dependency: "direct dev"
     description:
@@ -811,6 +803,22 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.11.0"
+  mediapipe_core:
+    dependency: transitive
+    description:
+      name: mediapipe_core
+      sha256: cc928b4cc2d7f12900ee898ed5a8d4139decbebaa4dac64e48ba4f33d639b9a5
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.6.1"
+  mediapipe_vision:
+    dependency: transitive
+    description:
+      name: mediapipe_vision
+      sha256: c518d64d50a420724a45c69f9dfd65cee0e81731ef48d13eff1815f022bef1c9
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.6.1"
   meta:
     dependency: transitive
     description:
@@ -1260,10 +1268,10 @@ packages:
     dependency: transitive
     description:
       name: test_api
-      sha256: "0a10344e901e5b2e63819567951cb6a06673ed6b84f40462188ff5a0c41f371f"
+      sha256: "2a122cbe059f8b610d3a5415f42e255b6c17b1f21eee1d960f31080237fb4f11"
       url: "https://pub.dev"
     source: hosted
-    version: "0.7.14"
+    version: "0.7.12"
   timezone:
     dependency: transitive
     description:
@@ -1418,4 +1426,4 @@ packages:
     version: "2.2.4"
 sdks:
   dart: ">=3.13.0 <4.0.0"
-  flutter: ">=3.47.0"
+  flutter: ">=3.47.5"

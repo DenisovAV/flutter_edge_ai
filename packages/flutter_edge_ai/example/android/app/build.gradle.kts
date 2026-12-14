@@ -56,7 +56,9 @@ android {
         // Raised to 26 for flutter_local_ai, which flutter_edge_ai_builtin_ai
         // builds on (Gemini Nano via ML Kit GenAI / AICore requires API 26+);
         // the manifest merger rejects a lower app minSdk against its minSdk 26.
-        minSdk = 26
+        // Raised to 28 for flutter_edge_ai_mediapipe 2.0.0, whose Google
+        // libraries are built for Android 9 (their build hook refuses lower).
+        minSdk = 28
         targetSdk = 34
         versionCode = flutterVersionCode.toInt()
         versionName = flutterVersionName

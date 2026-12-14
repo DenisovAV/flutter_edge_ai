@@ -4,7 +4,7 @@
 > swap the dependency and the `package:flutter_gemma_mediapipe/` imports; nothing on the device
 > changes. See the [migration guide](https://flutteredge.ai/docs/migration).
 
-MediaPipe (`.task`) on-device inference engine for [`flutter_edge_ai`](https://pub.dev/packages/flutter_edge_ai). Opt-in package — add it only if you run MediaPipe `.task` models. Android, iOS, and Web.
+MediaPipe (`.task`) on-device inference engine for [`flutter_edge_ai`](https://pub.dev/packages/flutter_edge_ai). Opt-in package — add it only if you run MediaPipe `.task` models. Android, iOS, and Web for the LLM engine; image embeddings also run on macOS, Linux and Windows.
 
 > **Google moved MediaPipe LLM Inference to maintenance-only.** New features and optimizations focus on LiteRT-LM, so a new app should use `.litertlm` models with [`flutter_edge_ai_litertlm`](https://pub.dev/packages/flutter_edge_ai_litertlm). On iOS, do not load a `.task` model on the GPU: Gemma 3 1B reached the app's memory limit while loading and iOS terminated the app ([details](https://flutteredge.ai/docs/mediapipe#backends)).
 
@@ -32,6 +32,34 @@ await FlutterEdgeAi.initialize(
 `maxTokens` is the whole context (input plus output), and a small value is not raised as it is on `.litertlm`. `maxOutputTokens` is ignored (only a debug log says so); stop early with `session.stopGeneration()`.
 
 On Android and iOS, pass `supportImage: true` to `openChat` as well as to `getActiveModel`, or the image is dropped. The Gemma 3n `.task` files carry no audio encoder; use a `.litertlm` model for audio.
+
+## Image embeddings
+
+`MediaPipeEmbeddingBackend` runs Google's MediaPipe Image Embedder (MobileNetV3-small, one 1024-value vector per image) through core's embedding API, for image-to-image search and RAG indexes.
+
+```dart
+await FlutterEdgeAi.initialize(
+  embeddingBackends: [
+    MediaPipeEmbeddingBackend(usageLogging: GoogleUsageLogging.acknowledged),
+  ],
+);
+await FlutterEdgeAi.installEmbedder()
+    .fromCatalog(MediaPipeEmbedders.mobilenetV3Small.generic)
+    .install();
+final embedder = await FlutterEdgeAi.getActiveEmbedder(supportImage: true);
+final vector = await embedder.embed(EmbeddingInput.image(jpegOrPngBytes));
+```
+
+- It claims only the catalog's install names (`MediaPipeEmbedders`), never an app's own `.tflite`.
+- It runs on the CPU. `preferredBackend: gpu` and `npu` are refused with `EmbeddingLoadException`, never run on the CPU instead.
+- JPEG and PNG; Google's own loader decodes the image, EXIF orientation included.
+- A vector that is all zeros or not finite is an `EmbeddingEngineException`, and after a failure Google's runtime reports, the task is closed and created again before the next call.
+
+### Google's usage logging
+
+Google's task code may send usage logs (the task, latencies and input counts, never the image; on mobile also the app's id and version) once a Google task exists, and this package cannot turn that off. `usageLogging: GoogleUsageLogging.acknowledged` is your acknowledgement. Describe it in your App Store privacy answers and Play Data safety form, and on the web allow `odml.pa.googleapis.com` and `cdn.jsdelivr.net` or self-host the runtime. Details: [Google's privacy notes](https://github.com/google/flutter-mediapipe/blob/main/doc/privacy_and_licenses.md). The `.task` LLM engine (`MediaPipeEngine`) does not create a Google task and is unchanged.
+
+The iOS pod carries a `PrivacyInfo.xcprivacy` for the two required-reason APIs Google's libraries call (file timestamps, user defaults); the reasons are Google's reading of its own code, which it has not confirmed.
 
 ## Structured output
 

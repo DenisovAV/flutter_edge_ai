@@ -31,8 +31,7 @@ const _androidDir = '/data/local/tmp/flutter_gemma_test';
 /// The blocking arm is opt-in because it doubles the run (see the header).
 /// Android only, like the rest of this file.
 const _runBlockingArm = bool.fromEnvironment('RUN_BLOCKING_REFUSAL_TEST');
-const _taskFilename =
-    'Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task';
+const _taskFilename = 'Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task';
 
 Future<String> _localTaskPath() async {
   const hostDir = String.fromEnvironment('IOS_TEST_DOCS_DIR');
@@ -72,8 +71,11 @@ void main() {
   // _install() reads a path that exists on an Android device. Desktop and web
   // would fail in the install before reaching anything worth testing.
   if (!Platform.isAndroid) {
-    testWidgets('MediaPipe context limit (#882) is Android only', (_) async {},
-        skip: true);
+    testWidgets(
+      'MediaPipe context limit (#882) is Android only',
+      (_) async {},
+      skip: true,
+    );
     return;
   }
 
@@ -83,108 +85,121 @@ void main() {
       await _install();
     });
 
-    testWidgets('a refused turn is a context limit, and the session survives '
-        'it with its history', (t) async {
-      final model = await FlutterEdgeAi.getActiveModel(
-        maxTokens: 512,
-        preferredBackend: PreferredBackend.cpu,
-      );
-      final session = await model.openSession(temperature: 0.0, topK: 1);
-      try {
-        await session.addQueryChunk(
-          const Message(text: 'My name is Alice. Remember it.', isUser: true),
+    testWidgets(
+      'a refused turn is a context limit, and the session survives '
+      'it with its history',
+      (t) async {
+        final model = await FlutterEdgeAi.getActiveModel(
+          maxTokens: 512,
+          preferredBackend: PreferredBackend.cpu,
         );
-        final first = await session.getResponseAsync().join();
-        // ignore: avoid_print
-        print('[context-limit] first="$first"');
-        expect(first.trim(), isNotEmpty, reason: 'the first turn should answer');
-
-        Object? refusal;
-        String text = '';
+        final session = await model.openSession(temperature: 0.0, topK: 1);
         try {
           await session.addQueryChunk(
-            Message(text: _tooLong(), isUser: true),
+            const Message(text: 'My name is Alice. Remember it.', isUser: true),
           );
-          final started = DateTime.now();
-          text = await session
-              .getResponseAsync()
-              .join()
-              .timeout(const Duration(minutes: 3));
+          final first = await session.getResponseAsync().join();
           // ignore: avoid_print
-          print(
-            '[context-limit] long turn took '
-            '${DateTime.now().difference(started).inSeconds}s',
+          print('[context-limit] first="$first"');
+          expect(
+            first.trim(),
+            isNotEmpty,
+            reason: 'the first turn should answer',
           );
-        } catch (e) {
-          refusal = e;
+
+          Object? refusal;
+          String text = '';
+          try {
+            await session.addQueryChunk(
+              Message(text: _tooLong(), isUser: true),
+            );
+            final started = DateTime.now();
+            text = await session.getResponseAsync().join().timeout(
+              const Duration(minutes: 3),
+            );
+            // ignore: avoid_print
+            print(
+              '[context-limit] long turn took '
+              '${DateTime.now().difference(started).inSeconds}s',
+            );
+          } catch (e) {
+            refusal = e;
+          }
+          // ignore: avoid_print
+          print('[context-limit] refusal=$refusal text="${text.length} chars"');
+
+          // One of the two arms of the race, and both are the same event to the
+          // caller. What must never happen is the silent empty reply.
+          expect(
+            refusal,
+            isA<ContextLimitException>(),
+            reason:
+                'an input too long for the window is a context limit, not an '
+                'empty answer',
+          );
+
+          // The session was put back to what it held before the refused turn, so
+          // the conversation is still there and the next message works.
+          await session.addQueryChunk(
+            const Message(text: 'What is my name? One word.', isUser: true),
+          );
+          final after = await session.getResponseAsync().join();
+          // ignore: avoid_print
+          print('[context-limit] after="$after"');
+          expect(
+            after.toLowerCase(),
+            contains('alice'),
+            reason:
+                'the session must be usable after the refusal, with the '
+                'history the clone carried',
+          );
+        } finally {
+          await session.close();
         }
-        // ignore: avoid_print
-        print('[context-limit] refusal=$refusal text="${text.length} chars"');
-
-        // One of the two arms of the race, and both are the same event to the
-        // caller. What must never happen is the silent empty reply.
-        expect(
-          refusal,
-          isA<ContextLimitException>(),
-          reason: 'an input too long for the window is a context limit, not an '
-              'empty answer',
-        );
-
-        // The session was put back to what it held before the refused turn, so
-        // the conversation is still there and the next message works.
-        await session.addQueryChunk(
-          const Message(text: 'What is my name? One word.', isUser: true),
-        );
-        final after = await session.getResponseAsync().join();
-        // ignore: avoid_print
-        print('[context-limit] after="$after"');
-        expect(
-          after.toLowerCase(),
-          contains('alice'),
-          reason: 'the session must be usable after the refusal, with the '
-              'history the clone carried',
-        );
-      } finally {
-        await session.close();
-      }
-    },
-        timeout: const Timeout(Duration(minutes: 8)),
-        // iOS has the same gap and this fix is Android only: run it there when
-        // the iOS session reports the refusal the same way.
-        skip: Platform.isIOS);
+      },
+      timeout: const Timeout(Duration(minutes: 8)),
+      // iOS has the same gap and this fix is Android only: run it there when
+      // the iOS session reports the refusal the same way.
+      skip: Platform.isIOS,
+    );
 
     // Last on purpose: the blocking path runs the async call and waits on our
     // own thread, so it reports the refusal instead of reaching the native
     // blocking call that aborts the process on a refused input (#882). Opt-in
     // only because it doubles the run; see the header.
-    testWidgets('the blocking path reports the same refusal', (t) async {
-      final model = await FlutterEdgeAi.getActiveModel(
-        maxTokens: 512,
-        preferredBackend: PreferredBackend.cpu,
-      );
-      final session = await model.openSession(temperature: 0.0, topK: 1);
-      try {
-        Object? refusal;
+    testWidgets(
+      'the blocking path reports the same refusal',
+      (t) async {
+        final model = await FlutterEdgeAi.getActiveModel(
+          maxTokens: 512,
+          preferredBackend: PreferredBackend.cpu,
+        );
+        final session = await model.openSession(temperature: 0.0, topK: 1);
         try {
-          await session.addQueryChunk(Message(text: _tooLong(), isUser: true));
+          Object? refusal;
+          try {
+            await session.addQueryChunk(
+              Message(text: _tooLong(), isUser: true),
+            );
+            // ignore: avoid_print
+            print('[context-limit blocking] calling');
+            await session.getResponse().timeout(const Duration(minutes: 3));
+            // ignore: avoid_print
+            print('[context-limit blocking] returned');
+          } catch (e) {
+            refusal = e;
+          }
           // ignore: avoid_print
-          print('[context-limit blocking] calling');
-          await session.getResponse().timeout(const Duration(minutes: 3));
-          // ignore: avoid_print
-          print('[context-limit blocking] returned');
-        } catch (e) {
-          refusal = e;
+          print('[context-limit blocking] refusal=$refusal');
+          expect(refusal, isA<ContextLimitException>());
+        } finally {
+          await session.close();
         }
-        // ignore: avoid_print
-        print('[context-limit blocking] refusal=$refusal');
-        expect(refusal, isA<ContextLimitException>());
-      } finally {
-        await session.close();
-      }
-    },
-        timeout: const Timeout(Duration(minutes: 8)),
-        // flutter_test takes a bool here, so the reason is in the header: the
-        // process aborts inside MediaPipe on this path (#882).
-        skip: !_runBlockingArm);
+      },
+      timeout: const Timeout(Duration(minutes: 8)),
+      // flutter_test takes a bool here, so the reason is in the header: the
+      // process aborts inside MediaPipe on this path (#882).
+      skip: !_runBlockingArm,
+    );
   });
 }

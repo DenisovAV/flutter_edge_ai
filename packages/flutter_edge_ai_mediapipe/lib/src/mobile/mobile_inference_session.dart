@@ -24,8 +24,8 @@ const eventChannel = EventChannel('flutter_gemma_stream');
 /// to what it held before the turn, so it is a [ContextLimitException]: core
 /// takes the turn back and the next message works. Anything else stays what it
 /// was.
-Object _turnError(Object error) => error is PlatformException &&
-        error.code == 'CONTEXT_LIMIT'
+Object _turnError(Object error) =>
+    error is PlatformException && error.code == 'CONTEXT_LIMIT'
     ? ContextLimitException(
         error.message ?? 'The input did not fit the context window',
       )

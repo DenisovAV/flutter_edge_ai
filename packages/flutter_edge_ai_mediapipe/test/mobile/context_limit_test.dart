@@ -74,7 +74,8 @@ List<String> _chunks(String method, {int from = 0}) => [
 const _q1 = Message(text: 'Q1', isUser: true);
 const _q2 = Message(text: 'Q2', isUser: true);
 
-const _refusal = 'Input is too long for the model to process: '
+const _refusal =
+    'Input is too long for the model to process: '
     'current_step(449) + input_size(94) was not less than maxTokens(512)';
 
 void main() {
@@ -212,15 +213,14 @@ void main() {
     test('a blocking refusal on a session is a ContextLimitException too, '
         'without a rebuild', () async {
       _Events();
-      _messenger.setMockMessageHandler(
-        '${_prefix}generateResponseForSession',
-        (message) async {
-          const codec = PlatformService.pigeonChannelCodec;
-          _calls.add(('generateResponseForSession', const []));
-          // Pigeon carries a host-side failure as [code, message, details].
-          return codec.encodeMessage(<Object?>['CONTEXT_LIMIT', _refusal, null]);
-        },
-      );
+      _messenger.setMockMessageHandler('${_prefix}generateResponseForSession', (
+        message,
+      ) async {
+        const codec = PlatformService.pigeonChannelCodec;
+        _calls.add(('generateResponseForSession', const []));
+        // Pigeon carries a host-side failure as [code, message, details].
+        return codec.encodeMessage(<Object?>['CONTEXT_LIMIT', _refusal, null]);
+      });
       addTearDown(
         () => _messenger.setMockMessageHandler(
           '${_prefix}generateResponseForSession',

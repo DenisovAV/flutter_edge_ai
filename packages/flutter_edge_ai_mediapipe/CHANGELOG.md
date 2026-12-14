@@ -1,5 +1,5 @@
-## Unreleased
-- Android: a prompt over the context window ends as `ContextLimitException`; a turn after a full window no longer hangs (#882).
+## 1.3.3
+- Android: a prompt over the context window ends as `ContextLimitException` and the session keeps its history; a turn after a full window no longer hangs (#882).
 
 ## 1.3.2
 - Core owns the close of models and sessions: implements `closeModel`/`closeSession`; needs core 2.9.0.

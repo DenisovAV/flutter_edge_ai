@@ -183,7 +183,7 @@ class MediaPipeSessionOverflowTest {
     }
 
     @Test
-    fun `a clone that fails because the engine is busy is not a refusal`() {
+    fun `a clone that fails because the engine is busy is an error, not a refusal and not a success`() {
         val session = session()
         session.addQueryChunk("Q1")
 
@@ -204,8 +204,11 @@ class MediaPipeSessionOverflowTest {
         nextFuture.set("")
         assertTrue("the turn never settled", settled.await(10, TimeUnit.SECONDS))
 
-        assertNull("a busy engine is not a context limit", refusal.get())
-        assertEquals(listOf(""), ends)
+        // Nothing says the session is alive, so it is not an empty success
+        // either; and a busy engine is never a context limit.
+        assertTrue("expected an error, got ${refusal.get()}", refusal.get() is IllegalStateException)
+        assertTrue("a busy engine is not a context limit", refusal.get() !is ContextOverflowException)
+        assertEquals(emptyList<String>(), ends)
         verify(live, never()).close()
     }
 
@@ -436,31 +439,17 @@ class MediaPipeSessionOverflowTest {
     }
 
     @Test
-    fun `a dead session with no snapshot ends the turn as an error, not an empty success`() {
-        // The snapshot cannot be taken, for a reason that is not the busy
-        // marker, and the probe then reports the dead session the way #882 saw
-        // it (OUT_OF_RANGE on the clone).
+    fun `a session that cannot be cloned and has no snapshot fails the input, not the turn after it`() {
+        // The session cannot be cloned, for a reason that is not the busy
+        // marker, and there is no snapshot to clone from: nothing may run on it.
         clones.addLast { throw IllegalStateException("RET_CHECK failed: llm_resource_manager") }
         val session = session(first = live)
-        session.addQueryChunk("Q1")
 
-        val refusal = AtomicReference<Throwable?>(null)
-        var emptyEnd = false
-        val settled = CountDownLatch(1)
-        session.generateResponseAsyncTagged(
-            onResult = { text, done -> if (text.isEmpty() && done) emptyEnd = true },
-            onSettled = { settled.countDown() },
-            onRefusal = { refusal.set(it) },
-        )
-        listener!!.run(null, true)
-        nextFuture.set("")
-        assertTrue("the turn never settled", settled.await(10, TimeUnit.SECONDS))
-
-        val error = refusal.get()
-        assertTrue("expected an error, got $error", error is IllegalStateException)
+        val failure = runCatching { session.addQueryChunk("Q1") }.exceptionOrNull()
+        assertTrue("expected an error, got $failure", failure is IllegalStateException)
         assertTrue("a dead session with nothing to restore is not a context limit",
-            error !is ContextOverflowException)
-        assertTrue("the empty done reached the caller as a turn end", !emptyEnd)
+            failure !is ContextOverflowException)
+        verify(live, never()).addQueryChunk("Q1")
     }
 
     @Test

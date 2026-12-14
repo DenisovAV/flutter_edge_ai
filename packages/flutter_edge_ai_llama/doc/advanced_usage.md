@@ -219,7 +219,8 @@ caps must be positive and are reduced to the actual remaining rendered context.
 
 
 Historical tool turns remain replayable under `ToolChoice.none`; that choice
-forbids newly generated calls. Results are rendered and persisted in call order.
+forbids newly generated calls. While the history has no tool call or result, `none`
+sends no tool declarations at all; once it has, they stay declared for the replay. Results are rendered and persisted in call order.
 Missing, reused or non-nine-character-alphanumeric historical IDs receive unique
 nine-character alphanumeric IDs, with explicit result references remapped together. An unanswered ID cannot
 be reused. Core tool-result copies and equality retain `toolCallId`.

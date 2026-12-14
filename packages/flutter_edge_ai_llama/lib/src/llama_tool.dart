@@ -188,3 +188,47 @@ Object? _canonical(Object? value) {
   if (value is List) return value.map(_canonical).toList();
   return value;
 }
+
+const _stringConstraints = ['enum', 'pattern', 'minLength', 'maxLength'];
+
+/// Where a string parameter of [schema] carries `enum`, `pattern`,
+/// `minLength` or `maxLength`, named like the other schema refusals
+/// (`tool "name" parameters.path`); null when none does.
+String? stringConstraintPath(String toolName, Map<String, dynamic> schema) {
+  String? walk(Object? node, String path) {
+    if (node is List) {
+      for (var i = 0; i < node.length; i++) {
+        final found = walk(node[i], '$path[$i]');
+        if (found != null) return found;
+      }
+      return null;
+    }
+    if (node is! Map) return null;
+    final type = node['type'];
+    final isString =
+        type == 'string' || type is List && type.contains('string');
+    final enumValues = node['enum'];
+    final stringEnum =
+        enumValues is List && enumValues.any((value) => value is String);
+    if (isString && _stringConstraints.any(node.containsKey) || stringEnum) {
+      return path;
+    }
+    for (final entry in node.entries) {
+      final key = entry.key;
+      if (key == 'enum' || key == 'const' || key == 'default') continue;
+      final child = entry.value;
+      if (key == 'properties' && child is Map) {
+        for (final property in child.entries) {
+          final found = walk(property.value, '$path.${property.key}');
+          if (found != null) return found;
+        }
+      } else if (child is Map || child is List) {
+        final found = walk(child, '$path.$key');
+        if (found != null) return found;
+      }
+    }
+    return null;
+  }
+
+  return walk(schema, 'tool "$toolName" parameters');
+}

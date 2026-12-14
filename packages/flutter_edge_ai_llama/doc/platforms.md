@@ -118,14 +118,20 @@ through this connector; the API of this package is unchanged.
   llama.cpp CPU loads, including the Android Vulkan fallback, keep a persistent
   CPU thread pool, which needs the Apple companion 0.23.1 or later (0.29.0 here).
 - **Tool calls and templates.** Chat-template detection, tool-call parsing and
-  grammars follow llamadart 0.29.0. Under `ToolChoice.none`, llamadart renders the
-  declared tools in Qwen XML templates (Qwen3-Coder, Qwen3.5, LFM3) with no grammar
-  and no parsing (0.26), so a model may see the tools and write a call as plain
-  text, which comes back as an ordinary reply, never as a tool call.
-  The XML-typed formats added since 0.20.1 keep numeric argument constraints in
-  their grammar but not string ones (`enum` and the like): Muse Spark rejects a
-  violating call when parsing it, K2 Horizon passes it through. Olala and GigaChat V3
-  constrain the whole argument schema.
+  grammars follow llamadart 0.29.0. Under `ToolChoice.none`, llamadart 0.26 renders
+  the declared tools in Qwen XML templates (Qwen3-Coder, Qwen3.5, LFM3) with no
+  grammar and no parsing. So that the model does not see tools it must not call,
+  this connector sends no tools under `none` while the history holds no tool call
+  or tool result (as the LiteRT-LM adapter's conversation without the tools); once
+  the history has tool turns the tools stay declared with llamadart's `none`, so the
+  replay renders correctly, and a call the model then writes as text comes back as
+  an ordinary reply, never as a tool call.
+- **String constraints on XML-typed formats.** K2 Horizon and Muse Spark keep numeric
+  argument constraints in their grammar but not string ones: Muse Spark rejects a
+  violating call when parsing it, K2 Horizon passes it through. A tool with a string
+  parameter carrying `enum`, `pattern`, `minLength` or `maxLength` is therefore
+  refused (`UnsupportedError`, naming the parameter path) on those two formats
+  instead of being weakened. Olala and GigaChat V3 constrain the whole argument schema.
 
 ## Apple workspaces
 

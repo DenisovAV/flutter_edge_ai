@@ -1707,7 +1707,7 @@ void main() {
   );
 
   test(
-    'none tool choice keeps declarations for replay and forbids calls',
+    'none tool choice withholds the tools while the history has no tool turns',
     () async {
       final chat = await model.openChat(
         tools: [tool],
@@ -1715,7 +1715,8 @@ void main() {
       );
       await chat.addQuery(edge.Message.text(text: 'hello', isUser: true));
       await chat.generateChatResponse();
-      expect(engine.lastTools.single.name, 'search');
+      expect(engine.lastTools, isEmpty);
+      expect(engine.lastTemplateTools, isEmpty);
       expect(engine.lastToolChoice, llama.ToolChoice.none);
     },
   );
@@ -2910,6 +2911,8 @@ void main() {
         ],
       );
       await chat.generateChatResponse();
+      // Tool turns in the history keep the declarations so the replay renders.
+      expect(engine.lastTools.single.name, 'search');
       expect(engine.lastToolChoice, llama.ToolChoice.none);
       engine.script = [_toolChunk(0, 'search', '{}', id: 'call00002')];
       await chat.addQuery(edge.Message.text(text: 'disabled', isUser: true));
@@ -3415,6 +3418,79 @@ void main() {
       throwsUnsupportedError,
     );
   });
+
+  for (final format in [
+    llama.ChatFormat.k2Horizon,
+    llama.ChatFormat.museSpark,
+  ]) {
+    group('string constraints on ${format.name}', () {
+      edge.Tool toolWith(Map<String, dynamic> property) => edge.Tool(
+        name: 'pick',
+        description: 'Pick',
+        parameters: {
+          'type': 'object',
+          'properties': {'u': property},
+          'required': ['u'],
+        },
+      );
+
+      for (final property in <Map<String, dynamic>>[
+        {
+          'type': 'string',
+          'enum': ['celsius', 'fahrenheit'],
+        },
+        {'type': 'string', 'pattern': '^a'},
+        {'type': 'string', 'minLength': 2},
+        {'type': 'string', 'maxLength': 5},
+      ]) {
+        test('refuses $property', () async {
+          engine.templateFormat = format.index;
+          await expectLater(
+            model.openChat(tools: [toolWith(property)]),
+            throwsA(
+              isA<UnsupportedError>().having(
+                (e) => e.message,
+                'message',
+                contains('tool "pick" parameters.u'),
+              ),
+            ),
+          );
+        });
+      }
+
+      test('accepts plain strings and numeric limits', () async {
+        engine.templateFormat = format.index;
+        await model.openChat(
+          tools: [
+            edge.Tool(
+              name: 'pick',
+              description: 'Pick',
+              parameters: {
+                'type': 'object',
+                'properties': {
+                  'u': {'type': 'string'},
+                  'n': {'type': 'integer', 'minimum': 3, 'maximum': 7},
+                },
+                'required': ['u', 'n'],
+              },
+            ),
+          ],
+        );
+      });
+
+      test('other formats still accept a string enum', () async {
+        engine.templateFormat = llama.ChatFormat.hermes.index;
+        await model.openChat(
+          tools: [
+            toolWith({
+              'type': 'string',
+              'enum': ['a', 'b'],
+            }),
+          ],
+        );
+      });
+    });
+  }
 
   for (final schema in <Map<String, dynamic>>[
     {

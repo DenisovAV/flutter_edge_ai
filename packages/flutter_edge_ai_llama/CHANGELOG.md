@@ -4,6 +4,7 @@
 
 - Update llamadart to ^0.29.0 with Apple companion 0.29.0 and Web bridge v0.1.103.
 - Tool-call and chat-template behaviour now follows llamadart 0.29.0; move the Apple companion to 0.29.0.
+- `ToolChoice.none` sends no tools until the history has tool turns; K2 Horizon and Muse Spark refuse string `enum`/`pattern`/length constraints.
 
 ## 0.2.2
 - A replayed tool call keeps the model's narration before it; needs core 2.9.2 and Flutter 3.47.

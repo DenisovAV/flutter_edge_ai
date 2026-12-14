@@ -22,6 +22,39 @@ that uses them gets the analyzer warning `experimental_member_use`. Add
 
 </Warning>
 
+## Where deciders run
+
+There are three kinds of decider. Each has one API and its own engine support.
+
+| Kind | API | Question types | Details |
+|---|---|---|---|
+| Embedding | `EmbeddingModel.createDecider` | Choice | [How it decides](#how-it-decides) |
+| Language model trained on the decision | `InferenceModel.createDecider` | Choice, Noul, Score (from the file) | [Deciders from a language model](#deciders-from-a-language-model) |
+| Decision model | `DecisionModel.createDecider` | set by the provider | [Decision model files](#decision-model-files) |
+
+What works today, by engine package:
+
+| Package | Embedding decider | Language-model decider | Decision model |
+|---|---|---|---|
+| `flutter_edge_ai_litertlm` | Yes: EmbeddingGemma 2 (`.litertlm`) and EmbeddingGemma 1 or Gecko (`.tflite`), native and web | Yes, native on the CPU and the GPU. Refused on the NPU (its executor rolls back one token only), on GPU_ARTISAN and on the web (no scoring in `@litert-lm/core`) | No provider |
+| `flutter_edge_ai_onnx` | Yes: a `.onnx` embedder with its tokenizer, natively on the hosts `flutter_edge_ai_onnx` supports (macOS arm64, Linux x64, Windows x64 and arm64, Android arm64, iOS arm64), and on the web for WordPiece (MiniLM-family) models only | No: the engine has no option scoring | No provider |
+| `flutter_edge_ai_llama` | Yes: a GGUF embedder, native only (the web is refused) | No: the engine has no option scoring | No provider |
+| `flutter_edge_ai_mediapipe` | No: no embedding backend | No: no scoring call in the package | No provider |
+| `flutter_edge_ai_builtin_ai` | No: no embedding API | No: the built-in AI APIs return no logits | No provider |
+
+- An embedding decider runs on any embedder, so it follows the embedder: its
+  platforms, its web support and its backend. It answers Choice questions
+  only. Its saved artifact is pinned to the embedding space, backend included.
+- A language-model decider needs a `.litertlm` that LiteTune trained on the
+  decision. Any other model throws `DeciderUnsupportedException`. The
+  question type (Choice, Noul or Score) comes from the file.
+- No package of this repository ships a decision-model provider. The role is
+  in core for engine packages to implement.
+- Web: embedding deciders work with `flutter_edge_ai_litertlm` and
+  `flutter_edge_ai_onnx` (WordPiece models only). Language-model deciders do not run on the web.
+- NPU: only an embedding decider can follow its embedder onto an NPU. A
+  language-model decider is refused there.
+
 ## Packages
 
 ```

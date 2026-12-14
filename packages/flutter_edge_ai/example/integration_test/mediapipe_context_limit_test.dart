@@ -163,6 +163,66 @@ void main() {
       skip: Platform.isIOS,
     );
 
+    // A turn whose decode reaches the window ends normally, but MediaPipe's next
+    // generation on that session never called back and left the engine locked
+    // (native log: "Reached max sequence length. Decoding aborted."), so the
+    // turn after it hung with no event. Each turn here repeats the same
+    // question until the window is full: every one of them has to end, and the
+    // turns past the end of the window are refused as a context limit.
+    testWidgets(
+      'a turn after one that filled the window ends instead of hanging',
+      (t) async {
+        final model = await FlutterEdgeAi.getActiveModel(
+          maxTokens: 512,
+          preferredBackend: PreferredBackend.cpu,
+        );
+        final session = await model.openSession(temperature: 0.0, topK: 1);
+        try {
+          final outcomes = <String>[];
+          for (var i = 1; i <= 6; i++) {
+            Object? error;
+            var text = '';
+            try {
+              await session.addQueryChunk(
+                const Message(
+                  text: 'Count from 1 to 60, numbers separated by spaces.',
+                  isUser: true,
+                ),
+              );
+              text = await session.getResponseAsync().join().timeout(
+                const Duration(minutes: 2),
+              );
+            } catch (e) {
+              error = e;
+            }
+            outcomes.add(
+              error == null
+                  ? 'text(${text.length})'
+                  : error.runtimeType.toString(),
+            );
+            // ignore: avoid_print
+            print('[context-limit fill $i] ${outcomes.last}');
+            expect(
+              error,
+              anyOf(isNull, isA<ContextLimitException>()),
+              reason:
+                  'turn $i must end with text or as a context limit, never '
+                  'hang or fail otherwise (outcomes: $outcomes)',
+            );
+          }
+          expect(
+            outcomes.last,
+            'ContextLimitException',
+            reason: 'a full window refuses the next turn (outcomes: $outcomes)',
+          );
+        } finally {
+          await session.close();
+        }
+      },
+      timeout: const Timeout(Duration(minutes: 15)),
+      skip: Platform.isIOS,
+    );
+
     // Last on purpose: the blocking path runs the async call and waits on our
     // own thread, so it reports the refusal instead of reaching the native
     // blocking call that aborts the process on a refused input (#882). Opt-in

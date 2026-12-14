@@ -26,19 +26,18 @@ import java.util.concurrent.atomic.AtomicReference
  * either throws `OUT_OF_RANGE` or settles with no text, depending on whether
  * the predict started before the graph rejected the chunk.
  *
- * So the session keeps a clone taken before the turn's first input, and puts
- * that clone back when a turn is refused: the history is the one the clone
- * carried, and the refused input is not in it. `cloneSession()` is cheap (about
- * a millisecond and 0.2 MB on the Qwen2.5-0.5B task), which is what makes a
- * clone per turn affordable.
- *
- * A clone carries the session's context at the moment it is taken, which is
- * what the restore relies on: MediaPipe documents `cloneSession()` as "you can
- * continue prompting the LLM from where you left off using the cloned
- * session". So the clone has to be retaken every turn, from the session as the
- * previous turn left it ([turnSettled]); a clone kept from an earlier turn
- * restores an older conversation, and the first refusal throws away every turn
- * since.
+ * So every turn runs on a clone of the session as the last turn left it,
+ * taken at the turn's first input, and the session it was cloned from is kept
+ * as the snapshot: when a turn is refused, the dead clone is closed and the
+ * snapshot becomes the live session again. The history is the one the snapshot
+ * carried, and the refused input is not in it. `cloneSession()` is cheap
+ * (about a millisecond and 0.2 MB on the Qwen2.5-0.5B task), which is what
+ * makes a clone per turn affordable. MediaPipe documents `cloneSession()` as
+ * "you can continue prompting the LLM from where you left off using the cloned
+ * session", so the clone is retaken every turn; a clone kept from an earlier
+ * turn restores an older conversation, and the first refusal throws away every
+ * turn since. It is also what keeps a turn that decoded into the window limit
+ * from wedging the engine (see [refreshSnapshot]).
  *
  * Nothing that clones or closes runs on a MediaPipe thread: the callbacks come
  * back on MediaPipe's own thread, where a clone never returns and a close can
@@ -130,6 +129,7 @@ class MediaPipeSession internal constructor(
 
     /** True when the next input is the first of a turn and the snapshot has to
      *  be taken before it. */
+    @Volatile
     private var snapshotStale = true
 
     /** A refusal that arrived before the legacy lane's error flow had a
@@ -144,18 +144,18 @@ class MediaPipeSession internal constructor(
     }
 
     override fun addQueryChunk(prompt: String) {
-        synchronized(sessionLock) { sessionForTurn().addQueryChunk(prompt) }
+        onTurnSession { it.addQueryChunk(prompt) }
     }
 
     override fun addImage(imageBytes: ByteArray) {
         val bitmap = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
             ?: throw IllegalArgumentException("Failed to decode image bytes")
         val mpImage = BitmapImageBuilder(bitmap).build()
-        synchronized(sessionLock) { sessionForTurn().addImage(mpImage) }
+        onTurnSession { it.addImage(mpImage) }
     }
 
     override fun addAudio(audioBytes: ByteArray) {
-        synchronized(sessionLock) { sessionForTurn().addAudio(audioBytes) }
+        onTurnSession { it.addAudio(audioBytes) }
     }
 
     /**
@@ -381,50 +381,84 @@ class MediaPipeSession internal constructor(
     }
 
     /**
-     * The session this turn's input goes to, with the snapshot taken before
-     * the first input of the turn. A clone that cannot be taken leaves
+     * Runs [block] on the session this turn's input goes to, with the snapshot
+     * taken before the turn's first input. A clone that cannot be taken leaves
      * [snapshot] null, and a refusal then has nothing to restore: the turn
      * keeps its plain error and the session stays as it is.
+     *
+     * The snapshot has to wait for the engine to be idle (another session's
+     * reply can take minutes), and that wait is outside [sessionLock]: under it,
+     * the session's cancel, its token count and the worker's restore would
+     * stall behind it. What stays under the lock is the check that the
+     * snapshot is still stale, the clone and the add, in one piece, so a
+     * restore or a next turn's mark that came in during the wait is seen and no
+     * input is added to a session whose snapshot was not taken for it.
      */
-    private fun sessionForTurn(): LlmInferenceSession {
-        if (snapshotStale) {
-            snapshot?.let { old ->
-                if (gate.awaitIdle(SNAPSHOT_WAIT_MS)) {
-                    runCatching { old.close() }
-                        .onFailure { Log.w(TAG, "Could not close the previous snapshot", it) }
-                } else {
-                    Log.w(TAG, "The engine is busy; the previous snapshot stays open")
-                }
+    private fun <T> onTurnSession(block: (LlmInferenceSession) -> T): T {
+        var attempt = 0
+        while (true) {
+            if (snapshotStale && !gate.awaitIdle(SNAPSHOT_WAIT_MS)) {
+                Log.w(TAG, "Another session was still generating; the snapshot may fail")
             }
-            snapshot = cloneWhenIdle()
-            snapshotStale = false
+            synchronized(sessionLock) {
+                if (!snapshotStale) return block(session)
+                // A clone taken while a generation started in between throws
+                // BUSY_MARKER; the wait is repeated once, outside the lock.
+                if (refreshSnapshot(mayRetry = attempt == 0)) return block(session)
+            }
+            attempt++
         }
-        return session
     }
 
     /**
-     * A clone taken while another session of this engine generates throws
-     * "Previous invocation still processing" and leaks the session it made, so
-     * the snapshot waits for the engine to be idle first, and tries once more
-     * if a generation started in between.
+     * Starts the turn on a clone of the session as the last turn left it, and
+     * keeps that session itself as the snapshot to go back to. Never waits:
+     * the caller has waited for the engine to be idle, and a clone that still
+     * meets a running generation says so at once. Returns false only for that
+     * case when [mayRetry], leaving the snapshot stale. Holds [sessionLock].
+     *
+     * Why the turn does not run on the session itself: a turn whose decode
+     * reaches the window ends normally ("Reached max sequence length. Decoding
+     * aborted."), but the next `generateResponseAsync` on that session never
+     * calls back, and the engine stays locked for every session ("Previous
+     * invocation still processing"). Nothing tells a turn that ended that way
+     * from one that did not, and a clone of such a session is clean (the next
+     * turn is then refused as an overflow, as any turn that does not fit), so
+     * every turn starts on a fresh clone. The session it leaves is only ever
+     * cloned or closed, never generated on again.
      */
-    private fun cloneWhenIdle(): LlmInferenceSession? {
-        repeat(2) { attempt ->
-            if (!gate.awaitIdle(SNAPSHOT_WAIT_MS)) {
-                Log.w(TAG, "Another session was still generating; the snapshot may fail")
+    private fun refreshSnapshot(mayRetry: Boolean): Boolean {
+        val fresh = try {
+            session.cloneSession()
+        } catch (e: Exception) {
+            if (mayRetry && e.message?.contains(BUSY_MARKER) == true) {
+                Log.w(TAG, "The engine started generating again; retrying the snapshot", e)
+                return false
             }
-            try {
-                return session.cloneSession()
-            } catch (e: Exception) {
-                if (e.message?.contains(BUSY_MARKER) == true && attempt == 0) {
-                    Log.w(TAG, "The engine started generating again; retrying the snapshot", e)
-                } else {
-                    Log.w(TAG, "Could not clone the session before the turn", e)
-                    return null
-                }
-            }
+            // Nothing to go back to; the turn runs on the session as it is.
+            Log.w(TAG, "Could not clone the session before the turn", e)
+            closeSnapshot()
+            snapshotStale = false
+            return true
         }
-        return null
+        closeSnapshot()
+        snapshot = session
+        session = fresh
+        snapshotStale = false
+        return true
+    }
+
+    /** Closes the snapshot of the turn before, if the engine allows it now. */
+    private fun closeSnapshot() {
+        val old = snapshot ?: return
+        // A close fails while any session of the engine generates.
+        if (gate.awaitIdle(0)) {
+            runCatching { old.close() }
+                .onFailure { Log.w(TAG, "Could not close the previous snapshot", it) }
+        } else {
+            Log.w(TAG, "The engine is busy; the previous snapshot stays open")
+        }
+        snapshot = null
     }
 
     /** What a clone taken after a turn that wrote no text says. */

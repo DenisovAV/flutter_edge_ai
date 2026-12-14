@@ -58,6 +58,7 @@ class MediaPipeSessionGateWaitTest {
         var wedged = false
         val chunks = CopyOnWriteArrayList<String>()
         val closes = AtomicInteger()
+        val closeAttempts = AtomicInteger()
         /** What the next clones throw, in order (a clone taken while busy, a dead session). */
         val cloneThrows = ConcurrentLinkedQueue<Throwable>()
         /** Runs inside every clone of this session: another session starting to generate. */
@@ -83,6 +84,7 @@ class MediaPipeSessionGateWaitTest {
                         calls.add("chunk:${inv.arguments[0]}"); chunks.add(inv.arguments[0] as String); null
                     }
                     "close" -> {
+                        closeAttempts.incrementAndGet()
                         if (failToClose) throw IllegalStateException("Failed to close the session")
                         if (!engineIdle()) {
                             throw IllegalStateException("Previous invocation still processing. Wait for done=true.")
@@ -253,10 +255,72 @@ class MediaPipeSessionGateWaitTest {
         assertEquals("the retired snapshot was closed while the engine was busy", 0, f.closes.get())
         gate.end()                             // the other session is done
         turn(s, c2)                            // the next refresh closes what is retired
+        val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (f.closes.get() == 0 && System.nanoTime() < end) Thread.sleep(5)
         assertEquals("the retired snapshot was dropped, not closed", 1, f.closes.get())
         s.close()
         assertEachClosedOnce(f)
         assertTrue(gate.awaitIdle(1_000))
+    }
+
+    /** Waits for the closes the engine's idle point does on its worker. */
+    private fun awaitAllClosedOnce(root: Fake) {
+        val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (root.family().any { it.closes.get() == 0 } && System.nanoTime() < end) Thread.sleep(5)
+        assertEachClosedOnce(root)
+    }
+
+    // close() while another session generates: every close fails then, and the
+    // sessions must not be dropped; the engine's idle point closes them, once.
+    @Test(timeout = 60_000)
+    fun closeWhileAnotherSessionGeneratesLeaksNothing() {
+        val gate = SessionGate()
+        val f = Fake(engineIdle = { gate.awaitIdle(0) })
+        val s = session(f, gate)
+        val c1 = turn(s, f)
+        c1.onClone = { gate.begin() }
+        turn(s, c1)                            // the other session is generating from here on
+        s.close()
+        assertEquals("closed while the engine was busy", 0, f.family().sumOf { it.closes.get() })
+        gate.end()                             // the engine goes idle
+        awaitAllClosedOnce(f)
+    }
+
+    // The probe clone is the only reference to a healthy clone; if the engine
+    // starts generating before it is closed, it is closed later, not dropped.
+    @Test(timeout = 60_000)
+    fun aProbeCloneThatCannotBeClosedWhileTheEngineIsBusyIsClosedLater() {
+        val gate = SessionGate()
+        val f = Fake(engineIdle = { gate.awaitIdle(0) })
+        val s = session(f, gate)
+        s.addQueryChunk("q")
+        val on = f.clones.last()
+        on.onClone = { gate.begin() }          // another session starts as the probe clones
+        val ends = CopyOnWriteArrayList<String>()
+        val settled = CountDownLatch(1)
+        s.generateResponseAsyncTagged({ t, d -> if (d) ends.add(t) }, { settled.countDown() }, {})
+        on.listener!!.run(null, true)
+        on.nextFuture.set("")
+        assertTrue(settled.await(10, TimeUnit.SECONDS))
+        assertEquals(listOf(""), ends.toList())
+        gate.end()
+        s.close()
+        awaitAllClosedOnce(f)
+    }
+
+    // A close that fails for a reason other than a busy engine is not retried
+    // every turn.
+    @Test(timeout = 60_000)
+    fun aPermanentlyFailingCloseIsNotRetriedEveryTurn() {
+        val gate = SessionGate()
+        val f = Fake(engineIdle = { gate.awaitIdle(0) })
+        f.failToClose = true
+        val s = session(f, gate)
+        val c1 = turn(s, f)
+        val c2 = turn(s, c1)                   // retires f: one attempt, fails for good
+        val c3 = turn(s, c2)
+        turn(s, c3)
+        assertEquals(1, f.closeAttempts.get())
     }
 
     // C3. A refused turn restores the snapshot and closes the dead session; if
@@ -279,7 +343,7 @@ class MediaPipeSessionGateWaitTest {
         assertTrue("expected the overflow, got ${refusal.get()}", refusal.get() is ContextOverflowException)
         gate.end()
         s.close()
-        assertEachClosedOnce(f)
+        awaitAllClosedOnce(f)
     }
 
     // A2. The session the last turn left no longer clones. The input must go to
@@ -329,6 +393,7 @@ class MediaPipeSessionGateWaitTest {
 
         val failure = runCatching { s.addQueryChunk("hello") }.exceptionOrNull()
         assertTrue("expected an error, got $failure", failure is IllegalStateException)
+        assertTrue("the message shows the real wait: ${failure?.message}", failure!!.message!!.contains("0.2 s"))
         assertEquals(0, f.calls.count { it == "clone" })
         assertEquals(emptyList<String>(), f.chunks)
 

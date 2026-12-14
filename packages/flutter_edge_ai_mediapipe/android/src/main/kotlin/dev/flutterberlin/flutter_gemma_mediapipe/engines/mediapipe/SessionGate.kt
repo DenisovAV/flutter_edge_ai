@@ -1,6 +1,9 @@
 package dev.flutterberlin.flutter_gemma_mediapipe.engines.mediapipe
 
+import android.util.Log
+import com.google.mediapipe.tasks.genai.llminference.LlmInferenceSession
 import java.util.concurrent.Executor
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -32,6 +35,43 @@ internal class SessionGate {
   private val idle = lock.newCondition()
   private var generating = 0
 
+  /** Sessions that could not be closed because a session of this engine was
+   *  generating. They belong to the engine, so they outlive the session that
+   *  dropped them and are closed at the next idle point. Guarded by [lock]. */
+  private val orphans = ArrayList<LlmInferenceSession>()
+
+  /**
+   * Closes [old] now if the engine allows it. A close that fails because the
+   * engine is generating keeps it for [closeOrphans]; any other failure is
+   * final (the session is gone or never will close) and is logged, not retried.
+   */
+  fun release(old: LlmInferenceSession) {
+    // A close while any session generates fails, so it is not attempted then.
+    val busy = lock.withLock { generating > 0 } || !tryClose(old)
+    if (busy) lock.withLock { orphans.add(old) }
+  }
+
+  /** Returns false only when the close failed because the engine is busy. */
+  private fun tryClose(old: LlmInferenceSession): Boolean {
+    try {
+      old.close()
+    } catch (e: Exception) {
+      if (e.message?.contains(BUSY_MARKER) == true) {
+        Log.w(TAG, "The engine is busy; a session stays open until it is idle", e)
+        return false
+      }
+      Log.w(TAG, "Could not close a session", e)
+    }
+    return true
+  }
+
+  /** Closes what [release] had to keep. Never on a MediaPipe thread. */
+  fun closeOrphans() {
+    val batch = lock.withLock { orphans.toList().also { orphans.clear() } }
+    val kept = batch.filterNot { tryClose(it) }
+    if (kept.isNotEmpty()) lock.withLock { orphans.addAll(kept) }
+  }
+
   /** Ends the worker thread; the engine is going away. */
   fun shutdown() {
     worker.shutdown()
@@ -46,7 +86,16 @@ internal class SessionGate {
   fun end() {
     lock.withLock {
       if (generating > 0) generating--
-      if (generating == 0) idle.signalAll()
+      if (generating == 0) {
+        idle.signalAll()
+        if (orphans.isNotEmpty()) {
+          try {
+            worker.execute { closeOrphans() }
+          } catch (_: RejectedExecutionException) {
+            // The engine is closing; it frees what is left.
+          }
+        }
+      }
     }
   }
 
@@ -65,5 +114,10 @@ internal class SessionGate {
       }
       return true
     }
+  }
+
+  private companion object {
+    const val TAG = "SessionGate"
+    const val BUSY_MARKER = "Previous invocation still processing"
   }
 }

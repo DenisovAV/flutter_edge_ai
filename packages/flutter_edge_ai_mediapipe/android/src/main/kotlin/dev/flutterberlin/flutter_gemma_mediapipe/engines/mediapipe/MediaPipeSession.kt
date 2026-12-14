@@ -131,12 +131,6 @@ class MediaPipeSession internal constructor(
      *  clone could not be taken (a dead session from an earlier failure). */
     private var snapshot: LlmInferenceSession? = null
 
-    /** Sessions that are done with but could not be closed yet, because a close
-     *  fails while any session of the engine generates. Every one is closed at
-     *  the next chance (a snapshot refresh, a restore) and at the latest by
-     *  [close]; none is ever dropped unclosed. Guarded by [sessionLock]. */
-    private val retired = ArrayList<LlmInferenceSession>()
-
     /** Set by [close]; no input is taken after it. Guarded by [sessionLock]. */
     private var closed = false
 
@@ -503,39 +497,24 @@ class MediaPipeSession internal constructor(
         return true
     }
 
-    /** Moves the snapshot of the turn before to [retired]. */
+    /** Moves the snapshot of the turn before to the engine's close list. */
     private fun retireSnapshot() {
         val old = snapshot ?: return
         snapshot = null
         retire(old)
     }
 
-    /** Closes [old] now if the engine allows it (a close fails while any
-     *  session of it generates), else keeps it until the next chance. Holds
-     *  [sessionLock]. */
+    /** Closes [old] now if the engine allows it, else hands it to the engine's
+     *  list of sessions to close at its next idle point (see
+     *  [SessionGate.release]): it is never dropped. */
     private fun retire(old: LlmInferenceSession) {
-        retired.add(old)
-        closeRetired()
-    }
-
-    /** Closes what [retired] holds, when the engine is idle. Holds
-     *  [sessionLock]. */
-    private fun closeRetired() {
-        if (retired.isEmpty()) return
-        if (!gate.awaitIdle(0)) {
-            Log.w(TAG, "The engine is busy; ${retired.size} closed session(s) stay open")
-            return
-        }
-        retired.removeAll { old ->
-            runCatching { old.close() }
-                .onFailure { Log.w(TAG, "Could not close a retired session", it) }
-                .isSuccess
-        }
+        gate.release(old)
+        gate.closeOrphans()
     }
 
     private fun engineBusy(): String =
         "Another session of this engine was still generating after " +
-            "${snapshotWaitMs / 1000} s; the input was not added"
+            "${"%.1f".format(snapshotWaitMs / 1000.0)} s; the input was not added"
 
     /** What a clone taken after a turn that wrote no text says. */
     private enum class SessionState { ALIVE, REFUSED, FAILED, UNKNOWN }
@@ -573,8 +552,7 @@ class MediaPipeSession internal constructor(
         }
         // The probe is a healthy clone; failing to close it says nothing about
         // the session, and it must not be taken for a dead one.
-        runCatching { probe.close() }
-            .onFailure { Log.w(TAG, "Could not close the probe clone", it) }
+        gate.release(probe)
         return SessionState.ALIVE
     }
 
@@ -637,14 +615,11 @@ class MediaPipeSession internal constructor(
         synchronized(sessionLock) {
             if (closed) return
             closed = true
-            // Every session this one ever held ends here, once.
-            val all = retired.toList() + listOfNotNull(snapshot)
-            retired.clear()
+            // Every session this one held ends here, once: closed now, or
+            // handed to the engine when a generation is running.
+            val all = listOfNotNull(snapshot) + session
             snapshot = null
-            all.forEach { old ->
-                runCatching { old.close() }.onFailure { Log.w(TAG, "Could not close a session", it) }
-            }
-            session.close()
+            all.forEach { gate.release(it) }
         }
     }
 }

@@ -188,3 +188,107 @@ Object? _canonical(Object? value) {
   if (value is List) return value.map(_canonical).toList();
   return value;
 }
+
+const _stringConstraints = ['enum', 'pattern', 'minLength', 'maxLength'];
+
+// The keywords whose values are schemas, from the JSON Schema 2020-12 core,
+// applicator, unevaluated and content vocabularies and from draft-07
+// (json-schema.org/draft/2020-12/json-schema-core.html, ...-validation.html;
+// draft-07's additionalItems, dependencies and definitions). Draft-07's
+// `dependencies` values may also be arrays of property names; those hold no
+// schema and are skipped by the walk.
+const _schemaMaps = [
+  'properties',
+  'patternProperties',
+  'dependentSchemas',
+  'dependencies',
+  r'$defs',
+  'definitions',
+];
+const _schemaKeywords = [
+  ..._schemaMaps,
+  'additionalProperties',
+  'additionalItems',
+  'unevaluatedProperties',
+  'unevaluatedItems',
+  'contentSchema',
+  'propertyNames',
+  'items',
+  'prefixItems',
+  'contains',
+  'anyOf',
+  'oneOf',
+  'allOf',
+  'not',
+  'if',
+  'then',
+  'else',
+];
+
+String? _walkEntries(
+  Map<dynamic, dynamic> entries,
+  String path,
+  String? Function(Object?, String) walk,
+) {
+  for (final entry in entries.entries) {
+    final found = walk(entry.value, '$path.${entry.key}');
+    if (found != null) return found;
+  }
+  return null;
+}
+
+/// Where a string parameter of [schema] carries `enum`, `const`, `pattern`,
+/// `minLength` or `maxLength`, named like the other schema refusals
+/// (`tool "name" parameters.path`); null when none does. A node without a
+/// `type` counts as a string for `pattern` and the length limits (they apply
+/// to strings only), and a `propertyNames` schema is walked like any other.
+String? stringConstraintPath(String toolName, Map<String, dynamic> schema) {
+  String? walk(Object? node, String path) {
+    if (node is List) {
+      for (var i = 0; i < node.length; i++) {
+        final found = walk(node[i], '$path[$i]');
+        if (found != null) return found;
+      }
+      return null;
+    }
+    if (node is! Map) return null;
+    final type = node['type'];
+    final mayBeString =
+        type == null ||
+        type == 'string' ||
+        type is List && type.contains('string');
+    final enumValues = node['enum'];
+    final stringEnum =
+        enumValues is List && enumValues.any((value) => value is String);
+    if (mayBeString &&
+            _stringConstraints.any(
+              (key) => key != 'enum' && node.containsKey(key),
+            ) ||
+        stringEnum ||
+        node['const'] is String) {
+      return path;
+    }
+    // Only schema-bearing keywords are walked: `examples`, `default`, `const`
+    // and `enum` values, titles and descriptions are data, not schemas.
+    for (final key in _schemaKeywords) {
+      final child = node[key];
+      if (child == null) continue;
+      final String? found;
+      if (_schemaMaps.contains(key)) {
+        found = child is Map
+            ? _walkEntries(
+                child,
+                key == 'properties' ? path : '$path.$key',
+                walk,
+              )
+            : null;
+      } else {
+        found = walk(child, '$path.$key');
+      }
+      if (found != null) return found;
+    }
+    return null;
+  }
+
+  return walk(schema, 'tool "$toolName" parameters');
+}

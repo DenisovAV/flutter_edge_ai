@@ -219,7 +219,8 @@ caps must be positive and are reduced to the actual remaining rendered context.
 
 
 Historical tool turns remain replayable under `ToolChoice.none`; that choice
-forbids newly generated calls. Results are rendered and persisted in call order.
+forbids newly generated calls. While the history has no tool call or result, `none`
+sends no tool declarations at all; once it has, they stay declared for the replay. Results are rendered and persisted in call order.
 Missing, reused or non-nine-character-alphanumeric historical IDs receive unique
 nine-character alphanumeric IDs, with explicit result references remapped together. An unanswered ID cannot
 be reused. Core tool-result copies and equality retain `toolCallId`.
@@ -229,7 +230,7 @@ an existing chat, without waiting for its running generation. A successful
 replacement cancels that turn; an invalid tool declaration leaves it usable. GLM-4.5, Laguna and Hunyuan-V3 accept the SDK's typed parameter
 subset; schemas requiring richer constraints fail explicitly for those grammars.
 Other templates receive the full schema, but the grammar may enforce only part of it.
-On llamadart 0.20.1, Qwen3-Coder and Qwen3.5 allow free text for top-level string
+Measured on llamadart 0.20.1 and not rechecked on 0.29.0, Qwen3-Coder and Qwen3.5 allow free text for top-level string
 arguments, including strings with an `enum` or `pattern`. Seed-OSS constrains the
 tool name and, when every tool has a typed parameter view, the parameter names.
 Validate argument values in the app before invoking either model’s tools.

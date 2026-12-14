@@ -152,16 +152,21 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
 
   /// Preflight the active template before replacing a usable legacy session.
   Future<void> validateTools() async {
-    if (_tools.isEmpty) return;
+    final messages = [
+      ..._history,
+      llama.LlamaChatMessage.fromText(
+        role: llama.LlamaChatRole.user,
+        text: 'Hello',
+      ),
+    ];
+    // The declared tools, not the ones the first turn sends: under
+    // `ToolChoice.none` they are withheld only until a tool turn appears, and
+    // a refusal then would come mid-conversation.
+    final tools = _tools;
+    if (tools.isEmpty) return;
     final rendered = await engine.chatTemplate(
-      [
-        ..._history,
-        llama.LlamaChatMessage.fromText(
-          role: llama.LlamaChatRole.user,
-          text: 'Hello',
-        ),
-      ],
-      tools: _tools,
+      messages,
+      tools: tools,
       toolChoice: toolChoice,
       parallelToolCalls: true,
       enableThinking: enableThinking,
@@ -172,13 +177,48 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
       llama.ChatFormat.laguna.index,
       llama.ChatFormat.hunyuanV3.index,
     };
+    final stringConstraintFormats = {
+      llama.ChatFormat.k2Horizon.index,
+      llama.ChatFormat.museSpark.index,
+    };
     if (parameterFormats.contains(rendered.format) &&
-        _tools.any((tool) => tool.requiresFullSchema)) {
+        tools.any((tool) => tool.requiresFullSchema)) {
       throw UnsupportedError(
         'This model grammar cannot preserve the supplied JSON Schema constraints with the pinned llamadart version. Use simple typed properties or another model format.',
       );
     }
+    // K2 Horizon and Muse Spark constrain numbers in their grammar but not
+    // strings: an `enum` or length limit would be neither generated nor (K2
+    // Horizon) checked on the reply. Refuse instead of weakening it.
+    if (stringConstraintFormats.contains(rendered.format)) {
+      for (final tool in tools) {
+        final path = stringConstraintPath(tool.name, tool.schema);
+        if (path != null) {
+          throw UnsupportedError(
+            'This model grammar cannot enforce the string constraint at $path with the pinned llamadart version. Use plain string properties or another model format.',
+          );
+        }
+      }
+    }
   }
+
+  /// The tools a render or generation sends. Under [llama.ToolChoice.none]
+  /// they are withheld while no message carries a tool call or result, so the
+  /// model never sees them (as the LiteRT-LM adapter does); once the history
+  /// holds tool turns they stay declared so the replay renders correctly.
+  List<SchemaToolDefinition> _toolsFor(List<llama.LlamaChatMessage> messages) =>
+      toolChoice == llama.ToolChoice.none && !_hasToolTurns(messages)
+      ? const []
+      : _tools;
+
+  static bool _hasToolTurns(List<llama.LlamaChatMessage> messages) =>
+      messages.any(
+        (m) => m.parts.any(
+          (p) =>
+              p is llama.LlamaToolCallContent ||
+              p is llama.LlamaToolResultContent,
+        ),
+      );
 
   String _nextCallId(Set<String> reserved) {
     String id;
@@ -709,7 +749,7 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
               messages,
               enableThinking: thinking,
               includeTokenCount: true,
-              tools: _tools,
+              tools: _toolsFor(messages),
               toolChoice: toolChoice,
               parallelToolCalls: true,
               responseFormat: llamaFormat,
@@ -759,7 +799,7 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
                 messages,
                 params: params.copyWith(maxTokens: generationLimit),
                 enableThinking: thinking,
-                tools: _tools,
+                tools: _toolsFor(messages),
                 toolChoice: toolChoice,
                 parallelToolCalls: true,
                 responseFormat: llamaFormat,
@@ -840,7 +880,8 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
             _metrics = _metricsOf(completion, promptTokens, firstTokenMs);
             return;
           }
-          if (atLimit && (_tools.isNotEmpty || visibleText.trim().isEmpty)) {
+          if (atLimit &&
+              (_toolsFor(messages).isNotEmpty || visibleText.trim().isEmpty)) {
             throw StateError(
               'Generation reached its token limit before completing a tool or visible answer. Increase maxOutputTokens/context size and retry.',
             );
@@ -1096,7 +1137,7 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
           kept,
           enableThinking: false,
           includeTokenCount: true,
-          tools: _tools,
+          tools: _toolsFor(kept),
           toolChoice: toolChoice,
           parallelToolCalls: true,
           responseFormat: llamaFormat,

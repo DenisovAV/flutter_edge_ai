@@ -514,7 +514,7 @@ class MediaPipeSession internal constructor(
 
     private fun engineBusy(): String =
         "Another session of this engine was still generating after " +
-            "${"%.1f".format(snapshotWaitMs / 1000.0)} s; the input was not added"
+            "${"%.1f".format(java.util.Locale.ROOT, snapshotWaitMs / 1000.0)} s; the input was not added"
 
     /** What a clone taken after a turn that wrote no text says. */
     private enum class SessionState { ALIVE, REFUSED, FAILED, UNKNOWN }

@@ -323,6 +323,43 @@ class MediaPipeSessionGateWaitTest {
         assertEquals(1, f.closeAttempts.get())
     }
 
+    // The last end() runs between release()'s decision that the engine is busy
+    // and the session being queued: it must still see the session, or the
+    // session stays open until some later generation.
+    @Test(timeout = 60_000)
+    fun aFinalEndBetweenTheBusyDecisionAndTheQueueStillClosesTheSession() {
+        val gate = SessionGate()
+        val f = Fake(engineIdle = { gate.awaitIdle(0) })
+        gate.begin()
+        var ender: Thread? = null
+        gate.afterBusyDecision = {
+            ender = thread(name = "ender") { gate.end() }
+            ender!!.join(300)                  // done at once if end() is not held off by release
+        }
+        gate.release(f.mock)
+        ender!!.join(10_000)
+        val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (f.closes.get() == 0 && System.nanoTime() < end) Thread.sleep(5)
+        assertEquals("the session was left open by a lost wakeup", 1, f.closes.get())
+    }
+
+    // The busy message prints seconds the same way in every locale.
+    @Test(timeout = 60_000)
+    fun theBusyMessageIsLocaleIndependent() {
+        val saved = java.util.Locale.getDefault()
+        java.util.Locale.setDefault(java.util.Locale.GERMANY)
+        try {
+            val gate = SessionGate()
+            val s = session(Fake(), gate, waitMs = 200)
+            gate.begin()
+            val failure = runCatching { s.addQueryChunk("hello") }.exceptionOrNull()
+            assertTrue("got ${failure?.message}", failure!!.message!!.contains("0.2 s"))
+            gate.end()
+        } finally {
+            java.util.Locale.setDefault(saved)
+        }
+    }
+
     // C3. A refused turn restores the snapshot and closes the dead session; if
     // another session generates then, the close fails and the dead session must
     // stay on the list instead of leaking.

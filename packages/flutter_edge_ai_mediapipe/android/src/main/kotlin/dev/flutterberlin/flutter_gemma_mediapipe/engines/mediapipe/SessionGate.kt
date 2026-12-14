@@ -46,10 +46,20 @@ internal class SessionGate {
    * final (the session is gone or never will close) and is logged, not retried.
    */
   fun release(old: LlmInferenceSession) {
-    // A close while any session generates fails, so it is not attempted then.
-    val busy = lock.withLock { generating > 0 } || !tryClose(old)
-    if (busy) lock.withLock { orphans.add(old) }
+    // One step under the lock: "busy" and the queueing cannot be split by the
+    // last end(), which takes the same lock and so always sees the session. An
+    // idle engine is closed here too, and no generation can begin meanwhile.
+    lock.withLock {
+      val busy = generating > 0
+      afterBusyDecision?.invoke()
+      if (busy || !tryClose(old)) orphans.add(old)
+    }
   }
+
+  /** Test hook: runs between the decision that a session is busy and its
+   *  enqueueing, to interleave a final [end] exactly there. */
+  @Volatile
+  internal var afterBusyDecision: (() -> Unit)? = null
 
   /** Returns false only when the close failed because the engine is busy. */
   private fun tryClose(old: LlmInferenceSession): Boolean {

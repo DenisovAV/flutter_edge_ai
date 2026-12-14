@@ -1,0 +1,205 @@
+// A turn the context window refuses ends as a context limit, and the session
+// keeps working afterwards (#882).
+//
+// MediaPipe refuses an input that does not fit what the window has left, and
+// reports it in one of two ways depending on whether the async predict started
+// before the graph rejected the chunk: `generateResponseAsync` throws
+// `OUT_OF_RANGE`, or the turn settles with no text and the session is dead
+// afterwards. Before the fix neither reached Dart, so the turn came back empty
+// and every later turn failed with "Graph has errors".
+//
+// Model: Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task at
+// maxTokens 512, the model and the settings the report used.
+// Push first: adb push <task> /data/local/tmp/flutter_gemma_test/
+//
+// Run:
+//   Android: cd example && flutter test integration_test/mediapipe_context_limit_test.dart -d <android-id>
+//
+// The blocking arm runs the async call and waits on our own thread, because
+// MediaPipe's blocking call takes the process down on a refused input before
+// any Kotlin catch runs (#882). It is opt-in only because it doubles the run:
+//   --dart-define=RUN_BLOCKING_REFUSAL_TEST=true
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:flutter_edge_ai/flutter_edge_ai.dart';
+import 'inference_test_helpers.dart' show registerTestEngines;
+
+const _androidDir = '/data/local/tmp/flutter_gemma_test';
+
+/// The blocking arm is opt-in because it doubles the run (see the header).
+/// Android only, like the rest of this file.
+const _runBlockingArm = bool.fromEnvironment('RUN_BLOCKING_REFUSAL_TEST');
+const _taskFilename = 'Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task';
+
+Future<String> _localTaskPath() async {
+  const hostDir = String.fromEnvironment('IOS_TEST_DOCS_DIR');
+  if (Platform.isIOS && hostDir.isNotEmpty) {
+    const p = '$hostDir/$_taskFilename';
+    if (File(p).existsSync()) return p;
+  }
+  return '$_androidDir/$_taskFilename';
+}
+
+Future<void> _install() async {
+  final local = await _localTaskPath();
+  if (File(local).existsSync()) {
+    await FlutterEdgeAi.installModel(
+      modelType: ModelType.qwen,
+      fileType: ModelFileType.task,
+    ).fromFile(local).install();
+  } else {
+    fail(
+      'MediaPipe .task model not found at $local. Push $_taskFilename to '
+      '$_androidDir.',
+    );
+  }
+}
+
+/// About 800 tokens: comfortably more than the 512-token window has left after
+/// the first turn, and small enough that a slow prefill cannot be mistaken for
+/// a turn that never settles. A larger one (2,000 tokens) made the emulator run
+/// sit for the whole test timeout with no event either way, which is a
+/// different question from the one this test asks.
+String _tooLong() => 'The archive index follows. ' * 120;
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  // Android only: the MediaPipe engine under test is the Android one, and
+  // _install() reads a path that exists on an Android device. Desktop and web
+  // would fail in the install before reaching anything worth testing.
+  if (!Platform.isAndroid) {
+    testWidgets(
+      'MediaPipe context limit (#882) is Android only',
+      (_) async {},
+      skip: true,
+    );
+    return;
+  }
+
+  group('MediaPipe context limit (#882)', () {
+    setUpAll(() async {
+      await registerTestEngines();
+      await _install();
+    });
+
+    testWidgets(
+      'a refused turn is a context limit, and the session survives '
+      'it with its history',
+      (t) async {
+        final model = await FlutterEdgeAi.getActiveModel(
+          maxTokens: 512,
+          preferredBackend: PreferredBackend.cpu,
+        );
+        final session = await model.openSession(temperature: 0.0, topK: 1);
+        try {
+          await session.addQueryChunk(
+            const Message(text: 'My name is Alice. Remember it.', isUser: true),
+          );
+          final first = await session.getResponseAsync().join();
+          // ignore: avoid_print
+          print('[context-limit] first="$first"');
+          expect(
+            first.trim(),
+            isNotEmpty,
+            reason: 'the first turn should answer',
+          );
+
+          Object? refusal;
+          String text = '';
+          try {
+            await session.addQueryChunk(
+              Message(text: _tooLong(), isUser: true),
+            );
+            final started = DateTime.now();
+            text = await session.getResponseAsync().join().timeout(
+              const Duration(minutes: 3),
+            );
+            // ignore: avoid_print
+            print(
+              '[context-limit] long turn took '
+              '${DateTime.now().difference(started).inSeconds}s',
+            );
+          } catch (e) {
+            refusal = e;
+          }
+          // ignore: avoid_print
+          print('[context-limit] refusal=$refusal text="${text.length} chars"');
+
+          // One of the two arms of the race, and both are the same event to the
+          // caller. What must never happen is the silent empty reply.
+          expect(
+            refusal,
+            isA<ContextLimitException>(),
+            reason:
+                'an input too long for the window is a context limit, not an '
+                'empty answer',
+          );
+
+          // The session was put back to what it held before the refused turn, so
+          // the conversation is still there and the next message works.
+          await session.addQueryChunk(
+            const Message(text: 'What is my name? One word.', isUser: true),
+          );
+          final after = await session.getResponseAsync().join();
+          // ignore: avoid_print
+          print('[context-limit] after="$after"');
+          expect(
+            after.toLowerCase(),
+            contains('alice'),
+            reason:
+                'the session must be usable after the refusal, with the '
+                'history the clone carried',
+          );
+        } finally {
+          await session.close();
+        }
+      },
+      timeout: const Timeout(Duration(minutes: 8)),
+      // iOS has the same gap and this fix is Android only: run it there when
+      // the iOS session reports the refusal the same way.
+      skip: Platform.isIOS,
+    );
+
+    // Last on purpose: the blocking path runs the async call and waits on our
+    // own thread, so it reports the refusal instead of reaching the native
+    // blocking call that aborts the process on a refused input (#882). Opt-in
+    // only because it doubles the run; see the header.
+    testWidgets(
+      'the blocking path reports the same refusal',
+      (t) async {
+        final model = await FlutterEdgeAi.getActiveModel(
+          maxTokens: 512,
+          preferredBackend: PreferredBackend.cpu,
+        );
+        final session = await model.openSession(temperature: 0.0, topK: 1);
+        try {
+          Object? refusal;
+          try {
+            await session.addQueryChunk(
+              Message(text: _tooLong(), isUser: true),
+            );
+            // ignore: avoid_print
+            print('[context-limit blocking] calling');
+            await session.getResponse().timeout(const Duration(minutes: 3));
+            // ignore: avoid_print
+            print('[context-limit blocking] returned');
+          } catch (e) {
+            refusal = e;
+          }
+          // ignore: avoid_print
+          print('[context-limit blocking] refusal=$refusal');
+          expect(refusal, isA<ContextLimitException>());
+        } finally {
+          await session.close();
+        }
+      },
+      timeout: const Timeout(Duration(minutes: 8)),
+      // flutter_test takes a bool here, so the reason is in the header: the
+      // process aborts inside MediaPipe on this path (#882).
+      skip: !_runBlockingArm,
+    );
+  });
+}

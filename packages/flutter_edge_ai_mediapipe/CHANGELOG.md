@@ -1,3 +1,6 @@
+## Unreleased
+- Android: a prompt over the context window ends as `ContextLimitException` and the session keeps its history (#882).
+
 ## 1.3.2
 - Core owns the close of models and sessions: implements `closeModel`/`closeSession`; needs core 2.9.0.
 - Web: a chat reports the model's image and audio support, which its session follows; needs core 2.9.0.

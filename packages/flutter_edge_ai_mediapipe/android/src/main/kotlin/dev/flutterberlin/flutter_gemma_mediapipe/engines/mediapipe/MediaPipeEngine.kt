@@ -21,6 +21,10 @@ class MediaPipeEngine(
 
     private var llmInference: LlmInference? = null
 
+    /** Shared by every session of this engine: they clone on the same graph,
+     *  and a clone fails while any of them generates (#882). */
+    private val gate = SessionGate()
+
     override var isInitialized: Boolean = false
         private set
 
@@ -94,10 +98,11 @@ class MediaPipeEngine(
             )
         }
 
-        return MediaPipeSession(inference, config, _partialResults, _errors)
+        return MediaPipeSession(inference, config, _partialResults, _errors, gate)
     }
 
     override fun close() {
+        gate.shutdown()
         llmInference?.close()
         llmInference = null
         isInitialized = false

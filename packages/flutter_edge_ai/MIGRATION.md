@@ -5,7 +5,8 @@
 ### Decision models: the answer space is `options` for every question type
 
 `DecisionModel.createDecider` now takes the answer space as `options` for all
-three question types, as `InferenceModel.createDecider` does:
+three question types, in the shape `InferenceModel.createDecider` uses, except that
+a Noul or Score question may also pass no options:
 
 - Choice: the options, as before.
 - Noul: no options, or exactly `no` and `yes` in that order, each optionally

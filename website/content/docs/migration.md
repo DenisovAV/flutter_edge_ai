@@ -1,10 +1,44 @@
 ---
 title: Migration
-description: Upgrade to Flutter Edge AI 2.9.2 (Message.narration, transcript format v2), 2.9.1 (Flutter 3.47, Android downloads resume past the 9-minute limit, NoActiveModelError for every role), 2.9 (engines on ^2.9.0, flutter_edge_ai_agent 0.5.0 widgets on material_ui, genkit_flutter_edge_ai 0.13.0 one action per role, core owns close, custom/decision/image-generation models, installations by id, a folder per native model, the chat's context window), flutter_edge_ai_litertlm 1.23.0 (re-copy litert_embeddings.js), Flutter Edge AI 2.8 (streaming speech members), flutter_edge_ai_litertlm 1.22.0 (litertlm_dart 0.20.0, the web module line), Flutter Edge AI 2.7 (Hugging Face resolvers per role, the litertlm_dart runtime and its user_defines key), 2.6 (engine session/chat/turn SPI, decider SPI on InferenceModel, typed responses and failed-turn rollback), 2.5 (openModel and embedding providers), and earlier releases.
+description: Upgrade to Flutter Edge AI 2.9.3 (decision models take Score levels and Noul no/yes as options), 2.9.2 (Message.narration, transcript format v2), 2.9.1 (Flutter 3.47, Android downloads resume past the 9-minute limit, NoActiveModelError for every role), 2.9 (engines on ^2.9.0, flutter_edge_ai_agent 0.5.0 widgets on material_ui, genkit_flutter_edge_ai 0.13.0 one action per role, core owns close, custom/decision/image-generation models, installations by id, a folder per native model, the chat's context window), flutter_edge_ai_litertlm 1.23.0 (re-copy litert_embeddings.js), Flutter Edge AI 2.8 (streaming speech members), flutter_edge_ai_litertlm 1.22.0 (litertlm_dart 0.20.0, the web module line), Flutter Edge AI 2.7 (Hugging Face resolvers per role, the litertlm_dart runtime and its user_defines key), 2.6 (engine session/chat/turn SPI, decider SPI on InferenceModel, typed responses and failed-turn rollback), 2.5 (openModel and embedding providers), and earlier releases.
 meta:
   - property: og:image
     content: https://flutteredge.ai/images/og-image.png
 ---
+
+## flutter_edge_ai 2.9.3
+
+### Decision models: the answer space is `options` for every question type
+
+`DecisionModel.createDecider` now takes the answer space as `options` for all
+three question types, in the shape `InferenceModel.createDecider` uses, except that
+a Noul or Score question may also pass no options:
+
+- Choice: the options, as before.
+- Noul: no options, or exactly `no` and `yes` in that order, each optionally
+  with a `description`. Core adds nothing when you pass none.
+- Score: no options (the provider uses its own levels, and core checks no
+  legend), or the levels `"0"`, `"1"`, … `"K - 1"`, lowest first, K >= 2, each
+  with its text in `description`. With levels, core builds the answer's
+  `legend` from them and refuses a provider's answer whose legend differs
+  (exact text by level id) with a `StateError` from `choose`, naming the
+  difference; the model stays open.
+
+For providers (`DecisionModelProvider`):
+
+- A provider that lists `score` reads its levels from `request.options`
+  (`options[i].description` is level `i`), refuses a request that differs from
+  levels in its own file with `ArgumentError`, and refuses what it cannot use
+  (`examples`, a Noul's descriptions) with `ArgumentError`.
+- `request.options` and `DeciderRequest.candidates` are no longer always empty
+  for Noul and Score: a Score request carries its levels, a Noul request
+  `no`/`yes` when the app passed them. Do not read empty candidates of a Noul
+  question as an abstention.
+- New `DecisionModelDescription.maxLevels` (`int?`, positive when set) bounds
+  a Score question's levels; when null `maxOptions` bounds them too.
+  `maxOptions` bounds Choice options; neither bounds a Noul's two answers. A
+  description that lists `score` with an effective level bound below 2 is now
+  an `ArgumentError`.
 
 ## flutter_edge_ai 2.9.2
 

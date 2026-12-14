@@ -29,6 +29,7 @@ import 'inference_test_helpers.dart' show registerTestEngines;
 const _androidDir = '/data/local/tmp/flutter_gemma_test';
 
 /// The blocking arm is opt-in because it doubles the run (see the header).
+/// Android only, like the rest of this file.
 const _runBlockingArm = bool.fromEnvironment('RUN_BLOCKING_REFUSAL_TEST');
 const _taskFilename =
     'Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task';
@@ -66,6 +67,15 @@ String _tooLong() => 'The archive index follows. ' * 120;
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  // Android only: the MediaPipe engine under test is the Android one, and
+  // _install() reads a path that exists on an Android device. Desktop and web
+  // would fail in the install before reaching anything worth testing.
+  if (!Platform.isAndroid) {
+    testWidgets('MediaPipe context limit (#882) is Android only', (_) async {},
+        skip: true);
+    return;
+  }
 
   group('MediaPipe context limit (#882)', () {
     setUpAll(() async {

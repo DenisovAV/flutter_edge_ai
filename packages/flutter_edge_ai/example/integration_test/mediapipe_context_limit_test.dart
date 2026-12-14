@@ -8,6 +8,14 @@
 // afterwards. Before the fix neither reached Dart, so the turn came back empty
 // and every later turn failed with "Graph has errors".
 //
+// A turn that decodes into the window and fills it ends normally, but the
+// session it ran on is left wedged (MediaPipe never calls back on its next
+// generation and keeps the engine locked). The window-full test below repeats
+// one question until the window is full: every turn must end, and the ones past
+// the end are refused as a context limit at once, not hung. A full window
+// leaves room for no input at all, so what a later turn recalls is checked by
+// the first test (a refusal that leaves room), not there.
+//
 // Model: Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task at
 // maxTokens 512, the model and the settings the report used.
 // Push first: adb push <task> /data/local/tmp/flutter_gemma_test/

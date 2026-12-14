@@ -262,7 +262,9 @@ Future<AttemptResult> _httpAttempt(Uri url, File dest) async {
         DateTime.now().toUtc(),
       );
       try {
-        await response.drain<void>();
+        // Bounded like a transfer: a server that sends the status and then
+        // stalls must not hold the hook past the retry budget.
+        await response.drain<void>().timeout(idleTimeout);
       } on Exception {
         // The status is what counts.
       }
@@ -300,7 +302,9 @@ Future<AttemptResult> _httpAttempt(Uri url, File dest) async {
     }
     return const AttemptResult.ok();
   } finally {
-    client.close();
+    // force: a timed-out connect or a stalled transfer is still open, and a
+    // graceful close would wait for it and keep the hook process alive.
+    client.close(force: true);
   }
 }
 

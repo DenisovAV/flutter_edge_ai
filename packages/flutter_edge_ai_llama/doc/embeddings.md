@@ -91,9 +91,7 @@ repeats neither warning.
 an explicit placement mismatch fails with `EmbeddingLoadException`. Model
 validation failures and worker initialization failures/timeouts are never retried
 as GPU availability failures. Other model architectures and pooling conventions,
-NPU, image/audio input and Web embeddings are refused. Browser registration does
-not claim GGUF embedding files, so an unsupported install can fail its pre-check.
-Inference remains independently available on the package's existing platforms.
+NPU and image/audio input are refused. Inference remains independently available on the package's existing platforms.
 
 Qualification uses the pinned fixture in `tool/embedding_model.json`. macOS CPU/Metal
 have been measured on `llamadart 0.29.0` (2026-12-14), and with the Android 16 arm64
@@ -151,4 +149,42 @@ No fixture means no qualification. The model is not included in the archive.
 
 Multimodal GGUF embeddings remain a later contribution using the same
 `EmbeddingInput` API, an app-owned projector and embedding-specific capability
-probes. Web also needs typed overflow transport and real browser qualification.
+probes.
+
+## Web
+
+Version 0.4.0 serves the same profile in the browser through llamadart's WebGPU
+bridge (llama.cpp compiled to WebAssembly). Register the backend as on native and
+install the `.gguf` with `installEmbedder().modelFromNetwork(url)` under
+`WebStorageMode.cacheApi` or `none` (the run below used `none`); `WebStorageMode.streaming` hands an OPFS
+stream llamadart cannot read and is refused by name. The page must stage the
+bridge assets (`dart run llamadart:web_setup --no-index-html`) and be served
+cross-origin isolated (COOP `same-origin`, COEP `require-corp`); a page without
+either fails the load with `EmbeddingLoadException` carrying llamadart's message.
+The model is one byte array in the browser, so use builds below about 2 GB (the
+EmbeddingGemma 2 Q8_0 fixture is 310 MB).
+
+Placement is `cpu` (WebAssembly) or `gpu` (WebGPU), and `activeBackend` reports
+which. The bridge names every device it sees ("WebGPU, CPU"), so the backend asks
+its GPU probe; an explicit `gpu` that cannot be honoured is refused by llamadart.
+Overflow is structured: the bridge reports the exact token count of an over-long
+input and the backend maps it to core's `EmbeddingInputTooLongException`; nothing
+is truncated. The text of that report is parsed by llamadart, so the suite checks
+it at the boundary (the longest input that fits, then one token more).
+
+Measured 2026-12-14 on a Mac mini M5 Pro, Chrome 158, `flutter drive -d chrome`
+(DDC debug build; a dart2js `--release` build also passed), `llamadart 0.29.0`, bridge `v0.1.103`, EmbeddingGemma 2 Q8_0:
+
+| | Web CPU | Web WebGPU (Apple GPU) | Native CPU (macOS) |
+| --- | --- | --- | --- |
+| Min cos to Sentence Transformers fp32 (10 texts) | 0.99979 | 0.99990 | 0.99974 |
+| Min cos to native CPU | 0.99978 | 0.99985 | 1 |
+| Load | 7.2 s | 6.7 s | |
+| Short text (10 golden texts) | 186-559 ms | 39-172 ms | 20-40 ms |
+
+Web vectors are not byte-identical to native ones, so give the browser the same
+RAG profile only if cos 0.995 is acceptable; the measured minimum is 0.9998.
+`example/integration_test/embedding_web_test.dart` is the suite (Rule 6b: nothing
+that can throw sits outside a test body, and a last test fails the run if a test
+did not start). Not measured: Safari and Firefox, hardware (non-Apple) WebGPU,
+a dart2wasm build of the example (a `--wasm --release` drive did not pass: its failures carried only minified exception names, and a diagnostic rerun hung until stopped; the unit tests pass under dart2wasm, and the debug and dart2js `--release` drives pass).

@@ -38,7 +38,7 @@ void main() {
     'claims self-contained GGUF and declares native CPU/GPU capabilities',
     () {
       const backend = LlamaEmbeddingBackend();
-      expect(backend.canHandle(_spec('eg2.GGUF')), !kIsWeb);
+      expect(backend.canHandle(_spec('eg2.GGUF')), isTrue);
       expect(backend.canHandle(_spec('eg2.litertlm')), isFalse);
       expect(
         backend.canHandle(
@@ -59,7 +59,7 @@ void main() {
             modelFilename: 'eg2.GGUF',
           ),
         ),
-        !kIsWeb,
+        isTrue,
       );
       expect(
         backend.canHandle(
@@ -73,10 +73,10 @@ void main() {
         ),
         isFalse,
       );
-      expect(
-        backend.honouredBackends(_spec('eg2.gguf')),
-        kIsWeb ? isEmpty : {PreferredBackend.cpu, PreferredBackend.gpu},
-      );
+      expect(backend.honouredBackends(_spec('eg2.gguf')), {
+        PreferredBackend.cpu,
+        PreferredBackend.gpu,
+      });
       expect(backend.backendFallback, isTrue);
     },
   );
@@ -96,7 +96,7 @@ void main() {
       expect(registry.findFor(_spec('eg2.GGUF')), same(llamaBackend));
       expect(registry.findFor(_spec('eg2.litertlm')), same(fallback));
     }
-  }, skip: kIsWeb);
+  });
 
   test('refuses unsupported configuration without loading a runtime', () async {
     final backend = createLlamaEmbeddingBackendForTest(
@@ -119,18 +119,21 @@ void main() {
     }
   });
 
-  test('Web is explicitly refused before constructing a pass', () async {
+  test('an OPFS stream is refused by name on the web', () async {
     await expectLater(
-      const LlamaEmbeddingBackend().describe(_spec('eg2.gguf'), _config()),
+      const LlamaEmbeddingBackend().describe(
+        _spec('eg2.gguf'),
+        _config(modelPath: 'opfs://eg2.gguf'),
+      ),
       throwsA(
         isA<EmbeddingLoadException>().having(
           (e) => e.message,
           'reason',
-          contains('native'),
+          contains(kIsWeb ? 'cacheApi' : 'local GGUF model path'),
         ),
       ),
     );
-  }, skip: !kIsWeb);
+  });
 
   group('native embedding pass', () {
     late _Engine engine;
@@ -192,6 +195,28 @@ void main() {
         );
       },
     );
+
+    // The web bridge names every device it sees; its GPU probe decides.
+    for (final gpu in [true, false]) {
+      test(
+        'web device list resolves through the GPU probe: gpu=$gpu',
+        () async {
+          engine
+            ..backendName = 'WebGPU, CPU'
+            ..gpuActive = gpu;
+          final load = (await pass(request: PreferredBackend.gpu)).load();
+          if (kIsWeb) {
+            expect(
+              (await load).activeBackend,
+              gpu ? PreferredBackend.gpu : PreferredBackend.cpu,
+            );
+          } else {
+            // Native keeps refusing a device list: it proves nothing.
+            await expectLater(load, throwsA(isA<EmbeddingLoadException>()));
+          }
+        },
+      );
+    }
 
     test('default GPU fallback reports the loaded CPU', () async {
       expect(
@@ -466,6 +491,8 @@ void main() {
           expect(guards, 1);
           expect(paramsSeen, hasLength(fallback ? 1 : 0));
         },
+        // The web stub of the platform seam has no host guard to exercise.
+        skip: kIsWeb,
       );
     }
 
@@ -814,7 +841,7 @@ void main() {
         expect(loadAttempts, 1);
       });
     }
-  }, skip: kIsWeb);
+  });
 }
 
 final class _Engine extends llama.LlamaEngine {
@@ -845,6 +872,9 @@ final class _Engine extends llama.LlamaEngine {
   Future<int> getContextSize() async => context;
   @override
   Future<String> getBackendName() async => backendName;
+  bool gpuActive = false;
+  @override
+  Future<bool> isGpuSupported() async => gpuActive;
   @override
   Future<List<double>> embed(String text, {bool normalize = true}) async {
     expect(normalize, isTrue);

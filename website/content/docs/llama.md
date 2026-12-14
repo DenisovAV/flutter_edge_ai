@@ -188,7 +188,7 @@ those requests before loading. From 0.0.6 the same
 refusal and CPU fallback policy applies to macOS x64/Rosetta, as a conservative guard
 for upstream-reported Intel/AMD Metal corruption; macOS arm64 Metal is unaffected.
 Automatic requests keep SDK automatic selection.
-Media and Web embeddings remain unavailable in the initial profile.
+Media embeddings remain unavailable in the initial profile. From 0.4.0 the same text profile runs in the browser (WebAssembly CPU and WebGPU, bridge assets and cross-origin isolation required; see `doc/embeddings.md`).
 
 ## Capabilities and qualification
 

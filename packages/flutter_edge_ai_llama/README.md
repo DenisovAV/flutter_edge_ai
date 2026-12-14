@@ -36,7 +36,7 @@ Register it with
 and install the `.gguf` alone with
 `FlutterEdgeAi.installEmbedder().modelFromFile(path).install()`; no tokenizer
 file.
-Media and Web embeddings are deferred.
+Media embeddings are deferred; the browser runs the same text profile from 0.4.0.
 
 ## Try a chat in a few minutes
 
@@ -238,8 +238,8 @@ conversation can continue. Close the model when your feature is finished.
 ## Contribution scope
 
 This contribution provides inference and a native EmbeddingGemma 2 text
-[embedding backend](doc/embeddings.md) in the same package. Media and Web
-embeddings remain follow-ups.
+[embedding backend](doc/embeddings.md) in the same package (the web from 0.4.0). Media
+embeddings remain a follow-up.
 
 The connector uses core 2.3's public `engine.dart` / `engine_web.dart` APIs.
 Dedicated GGUF identity removes the routing conflict with MediaPipe. Core restores

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0 (unreleased)
+
+- EmbeddingGemma 2 GGUF text embeddings on the web, on CPU and WebGPU, with exact overflow counts.
+
 ## 0.3.0
 
 - Update llamadart to ^0.29.0 (Apple companion 0.29.0, Web bridge v0.1.103); tool-call and chat-template behaviour follows it.

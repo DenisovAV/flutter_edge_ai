@@ -23,4 +23,6 @@ export 'src/mediapipe_engine_web.dart'
 export 'src/embedding/google_usage_logging.dart' show GoogleUsageLogging;
 export 'src/embedding/mediapipe_embedding_backend.dart'
     show MediaPipeEmbeddingBackend;
-export 'src/catalog/mediapipe_catalog.dart' show MediaPipeEmbedders;
+// The catalog types, as litertlm exports its own: `MediaPipeEmbedders` and the
+// model and variant classes it returns.
+export 'src/catalog/mediapipe_catalog.dart';

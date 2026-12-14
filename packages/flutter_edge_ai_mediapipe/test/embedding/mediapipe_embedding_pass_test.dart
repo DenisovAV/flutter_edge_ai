@@ -200,42 +200,39 @@ void main() {
     },
   );
 
-  test(
-    'a Google failure surfaces, then the task is recreated before the next call',
-    () async {
-      scripts.add([
-        _vec([0.6, 0.8]),
-        const VisionTaskFailure('graph failed', statusCode: 3),
-      ]);
-      scripts.add([
-        _vec([0.0, 1.0]),
-      ]);
-      final p = pass();
-      await p.load();
-      await expectLater(
-        p.embed(EmbeddingInput.image(_png), TaskType.sentenceSimilarity),
-        throwsA(
-          isA<EmbeddingEngineException>()
-              .having((e) => e.nativeCode, 'nativeCode', 3)
-              .having((e) => e.message, 'message', 'graph failed')
-              .having((e) => e.engine, 'engine', 'MediaPipe'),
-        ),
-      );
-      expect(opened, hasLength(1));
-      final v = await p.embed(
-        EmbeddingInput.image(_png),
-        TaskType.sentenceSimilarity,
-      );
-      expect(v, [0.0, 1.0]);
-      expect(opened, hasLength(2));
-      expect(opened.first.disposed, 1, reason: 'the failed task is closed');
-      expect(
-        staging.open,
-        0,
-        reason: 'the staged image was released on the throw',
-      );
-    },
-  );
+  test('a Google failure surfaces, then the task is recreated before the next call', () async {
+    scripts.add([
+      _vec([0.6, 0.8]),
+      const VisionTaskFailure('graph failed', statusCode: 3),
+    ]);
+    scripts.add([
+      _vec([0.0, 1.0]),
+    ]);
+    final p = pass();
+    await p.load();
+    await expectLater(
+      p.embed(EmbeddingInput.image(_png), TaskType.sentenceSimilarity),
+      throwsA(
+        isA<EmbeddingEngineException>()
+            .having((e) => e.nativeCode, 'nativeCode', 3)
+            .having((e) => e.message, 'message', 'graph failed')
+            .having((e) => e.engine, 'engine', 'MediaPipe'),
+      ),
+    );
+    expect(opened, hasLength(1));
+    final v = await p.embed(
+      EmbeddingInput.image(_png),
+      TaskType.sentenceSimilarity,
+    );
+    expect(v, [0.0, 1.0]);
+    expect(opened, hasLength(2));
+    expect(opened.first.disposed, 1, reason: 'the failed task is closed');
+    expect(
+      staging.open,
+      0,
+      reason: 'the staged image was released on the throw',
+    );
+  });
 
   test('a failed recreation is a load failure, and keeps failing', () async {
     scripts.add([

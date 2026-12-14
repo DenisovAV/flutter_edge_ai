@@ -33,14 +33,16 @@ dev_dependencies:
   # needs. lib/pigeon.g.dart is still the v26.3.4 output.
   pigeon: ^27.3.1
 
-# The Dart-only arms: Google's vision runtime runs on these, and the connector's
-# embedding backend with it. The LLM engine stays Android, iOS and web.
+# What the package supports, not what its native plugin registers (the plugin
+# block below is the LLM engine's: Android and iOS). android, ios and web: the
+# LLM engine, and the image embedder. macos: the image embedder only, run
+# through `flutter test integration_test/mediapipe_image_embedder_test.dart
+# -d macos` (5 of 5). Windows and Linux are NOT declared: Google's runtime has
+# them, but this backend has no run there yet.
 platforms:
   android:
   ios:
   macos:
-  linux:
-  windows:
   web:
 
 flutter:

@@ -16,7 +16,10 @@
 //   `EmbeddingEngineException`, and the next call works (the task is closed
 //   and created again).
 //
-// No setUp/setUpAll (Rule 6b): every body calls a guarded `_ensure()`.
+// No setUp/setUpAll (Rule 6b): every body calls a guarded `_ensure()`, and the
+// last test is a sentinel that fails unless every body above ran to its end
+// (a suite that never reached them would otherwise read as green under
+// `flutter drive` on the web).
 //   flutter test integration_test/mediapipe_image_embedder_test.dart -d macos
 //   (also -d <android emulator>, -d <iOS simulator>; the model, 4 MB, is
 //   downloaded from Hugging Face on first run)
@@ -32,6 +35,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
 bool _initialized = false;
+
+/// The bodies that ran to their last line; the sentinel checks it.
+final _done = <String>{};
 
 Future<EmbeddingModel> _ensure() async {
   if (!_initialized) {
@@ -88,6 +94,7 @@ void main() {
     _expectUnit(v);
     // ignore: avoid_print
     print('[mp-img] dim=${v.length} backend=${model.activeBackend}');
+    _done.add('load');
   });
 
   testWidgets('each scene\'s duplicate JPEG ranks its own PNG first', (
@@ -118,6 +125,7 @@ void main() {
       if (ranked.first == s) hits++;
     }
     expect(hits, scenes.length);
+    _done.add('rank');
   });
 
   testWidgets('EXIF orientation is honoured by Google\'s loader', (_) async {
@@ -138,6 +146,7 @@ void main() {
     // ignore: avoid_print
     print('[mp-img] exif6 vs upright cos=${c.toStringAsFixed(4)}');
     expect(c, greaterThan(0.95));
+    _done.add('exif');
   });
 
   testWidgets(
@@ -162,6 +171,7 @@ void main() {
         taskType: TaskType.sentenceSimilarity,
       );
       _expectUnit(v);
+      _done.add('gpu');
     },
   );
 
@@ -194,5 +204,10 @@ void main() {
       taskType: TaskType.sentenceSimilarity,
     );
     expect(_cos(before, after), closeTo(1.0, 1e-4));
+    _done.add('broken');
+  });
+
+  testWidgets('sentinel: every body above ran to its last line', (_) async {
+    expect(_done, {'load', 'rank', 'exif', 'gpu', 'broken'});
   });
 }

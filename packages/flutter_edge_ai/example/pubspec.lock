@@ -322,7 +322,7 @@ packages:
       path: "../../flutter_edge_ai_mediapipe"
       relative: true
     source: path
-    version: "1.3.2"
+    version: "1.3.3"
   flutter_edge_ai_onnx:
     dependency: "direct main"
     description:

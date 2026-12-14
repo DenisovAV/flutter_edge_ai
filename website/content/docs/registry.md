@@ -10,7 +10,7 @@ meta:
 
 <div class="rg" style="--rg-hosts: 7">
 <p class="rg-lead">Install any build by name, with no URL to copy. The same data is in <a href="/models.json">models.json</a>.</p>
-<p class="rg-stats"><span><b>50</b> models</span><span><b>244</b> builds</span><span><b>70</b> verified cells</span><span><b>138</b> documented cells</span><span class="rg-pin">As on pub.dev: <code>flutter_edge_ai</code> 2.9.3, <code>flutter_edge_ai_litertlm</code> 1.24.1, <code>flutter_edge_ai_mediapipe</code> 1.3.2, <code>flutter_edge_ai_speech</code> 0.7.4 · <code>native-v0.20.2-a</code></span></p>
+<p class="rg-stats"><span><b>50</b> models</span><span><b>244</b> builds</span><span><b>70</b> verified cells</span><span><b>138</b> documented cells</span><span class="rg-pin">As on pub.dev: <code>flutter_edge_ai</code> 2.9.3, <code>flutter_edge_ai_litertlm</code> 1.24.1, <code>flutter_edge_ai_mediapipe</code> 1.3.3, <code>flutter_edge_ai_speech</code> 0.7.4 · <code>native-v0.20.2-a</code></span></p>
 <div class="rg-toolbar" id="rg-toolbar" hidden>
 <div class="rg-search"><input id="rg-q" type="search" placeholder="Search models, families, files (gemma, sm8750, whisper…)" aria-label="Search models, families and files"><span class="rg-count" id="rg-count" aria-live="polite"></span><button type="button" class="rg-ftoggle" id="rg-ftoggle" aria-expanded="false" aria-controls="rg-filters">Filters</button></div>
 <div class="rg-filters" id="rg-filters">
@@ -2385,7 +2385,7 @@ meta:
 <div class="rg-snip"><code>await FlutterEdgeAi.installEmbedder().fromCatalog(MediaPipeEmbedders.mobilenetV3Small.generic).install();</code><button type="button" class="rg-copy" data-copy="await FlutterEdgeAi.installEmbedder().fromCatalog(MediaPipeEmbedders.mobilenetV3Small.generic).install();" hidden>Copy</button></div>
 <dl class="rg-facts">
 <div><dt>file</dt><dd><a href="https://huggingface.co/litert-community/MediaPipe-ImageEmbedder-MobileNet-V3-Small/blob/45a8f4237a3175e9d580be1e267b10681f323813/mobilenet_v3_small.tflite">mobilenet_v3_small.tflite</a> <span class="rg-dim">4 MB</span><span class="rg-prov"><a href="https://huggingface.co/litert-community/MediaPipe-ImageEmbedder-MobileNet-V3-Small/tree/45a8f4237a3175e9d580be1e267b10681f323813">litert-community/MediaPipe-ImageEmbedder-MobileNet-V3-Small</a> at <code>45a8f4237a3175e9d580be1e267b10681f323813</code></span><span class="rg-prov">sha256 <code class="rg-hash">bbbb4c51a55a53905af1daec995ca1aae355046f8839bb8c9f5ce9271394bc40</code></span></dd></div>
-<div><dt>refused by</dt><dd>flutter_edge_ai_mediapipe 1.3.2</dd></div>
+<div><dt>refused by</dt><dd>flutter_edge_ai_mediapipe 1.3.3</dd></div>
 </dl>
 </div></details>
 </div></article>

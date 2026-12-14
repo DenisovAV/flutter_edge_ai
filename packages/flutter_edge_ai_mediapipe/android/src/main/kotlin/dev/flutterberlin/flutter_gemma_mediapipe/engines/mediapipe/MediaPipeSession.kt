@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -26,19 +27,18 @@ import java.util.concurrent.atomic.AtomicReference
  * either throws `OUT_OF_RANGE` or settles with no text, depending on whether
  * the predict started before the graph rejected the chunk.
  *
- * So the session keeps a clone taken before the turn's first input, and puts
- * that clone back when a turn is refused: the history is the one the clone
- * carried, and the refused input is not in it. `cloneSession()` is cheap (about
- * a millisecond and 0.2 MB on the Qwen2.5-0.5B task), which is what makes a
- * clone per turn affordable.
- *
- * A clone carries the session's context at the moment it is taken, which is
- * what the restore relies on: MediaPipe documents `cloneSession()` as "you can
- * continue prompting the LLM from where you left off using the cloned
- * session". So the clone has to be retaken every turn, from the session as the
- * previous turn left it ([turnSettled]); a clone kept from an earlier turn
- * restores an older conversation, and the first refusal throws away every turn
- * since.
+ * So every turn runs on a clone of the session as the last turn left it,
+ * taken at the turn's first input, and the session it was cloned from is kept
+ * as the snapshot: when a turn is refused, the dead clone is closed and the
+ * snapshot becomes the live session again. The history is the one the snapshot
+ * carried, and the refused input is not in it. `cloneSession()` is cheap
+ * (about a millisecond and 0.2 MB on the Qwen2.5-0.5B task), which is what
+ * makes a clone per turn affordable. MediaPipe documents `cloneSession()` as
+ * "you can continue prompting the LLM from where you left off using the cloned
+ * session", so the clone is retaken every turn; a clone kept from an earlier
+ * turn restores an older conversation, and the first refusal throws away every
+ * turn since. It is also what keeps a turn that decoded into the window limit
+ * from wedging the engine (see [refreshSnapshot]).
  *
  * Nothing that clones or closes runs on a MediaPipe thread: the callbacks come
  * back on MediaPipe's own thread, where a clone never returns and a close can
@@ -52,6 +52,9 @@ class MediaPipeSession internal constructor(
     private val errorFlow: MutableSharedFlow<Throwable>,
     initialSession: LlmInferenceSession,
     private val gate: SessionGate,
+    /** How long an input, or the check after a silent turn, waits for another
+     *  session's generation. Only a test changes it. */
+    private val snapshotWaitMs: Long = SNAPSHOT_WAIT_MS,
 ) : InferenceSession {
 
     /** The engine's session, built from the model and the options [config]
@@ -128,8 +131,12 @@ class MediaPipeSession internal constructor(
      *  clone could not be taken (a dead session from an earlier failure). */
     private var snapshot: LlmInferenceSession? = null
 
+    /** Set by [close]; no input is taken after it. Guarded by [sessionLock]. */
+    private var closed = false
+
     /** True when the next input is the first of a turn and the snapshot has to
      *  be taken before it. */
+    @Volatile
     private var snapshotStale = true
 
     /** A refusal that arrived before the legacy lane's error flow had a
@@ -144,18 +151,18 @@ class MediaPipeSession internal constructor(
     }
 
     override fun addQueryChunk(prompt: String) {
-        synchronized(sessionLock) { sessionForTurn().addQueryChunk(prompt) }
+        onTurnSession { it.addQueryChunk(prompt) }
     }
 
     override fun addImage(imageBytes: ByteArray) {
         val bitmap = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
             ?: throw IllegalArgumentException("Failed to decode image bytes")
         val mpImage = BitmapImageBuilder(bitmap).build()
-        synchronized(sessionLock) { sessionForTurn().addImage(mpImage) }
+        onTurnSession { it.addImage(mpImage) }
     }
 
     override fun addAudio(audioBytes: ByteArray) {
-        synchronized(sessionLock) { sessionForTurn().addAudio(audioBytes) }
+        onTurnSession { it.addAudio(audioBytes) }
     }
 
     /**
@@ -315,44 +322,56 @@ class MediaPipeSession internal constructor(
                 failure.set(t)
             }
             gate.end()
-            gate.worker.execute {
-                try {
-                    val failed = failure.get()
-                    if (failed != null) {
-                        // A future that fails without a done: nothing else will
-                        // report it, so the turn ends here.
-                        deliverError(failed, onRefusal, doneForwarded, listener)
-                        return@execute
-                    }
-                    // 0.10.35 sets the future and only then reports done, so a
-                    // decision taken here can miss it: every thread idle, the
-                    // text streamed, and the turn never ends in Dart. Wait for
-                    // both before deciding what the turn was.
-                    doneArrived.await(DONE_WAIT_MS, TimeUnit.MILLISECONDS)
-                    when (if (wroteText.get()) SessionState.ALIVE else probeSession()) {
-                        // Dead after a refused input. With a snapshot the turn
-                        // is a context limit and the session goes back to what
-                        // it held; without one there is nothing to go back to
-                        // and the caller has to rebuild.
-                        SessionState.REFUSED ->
-                            if (restoreAfterRefusal()) {
-                                onRefusal(overflow(null))
-                            } else {
+            try {
+                gate.worker.execute {
+                    try {
+                        val failed = failure.get()
+                        if (failed != null) {
+                            // A future that fails without a done: nothing else will
+                            // report it, so the turn ends here.
+                            deliverError(failed, onRefusal, doneForwarded, listener)
+                            return@execute
+                        }
+                        // 0.10.35 sets the future and only then reports done, so a
+                        // decision taken here can miss it: every thread idle, the
+                        // text streamed, and the turn never ends in Dart. Wait for
+                        // both before deciding what the turn was.
+                        doneArrived.await(DONE_WAIT_MS, TimeUnit.MILLISECONDS)
+                        when (if (wroteText.get()) SessionState.ALIVE else probeSession()) {
+                            // Dead after a refused input. With a snapshot the turn
+                            // is a context limit and the session goes back to what
+                            // it held; without one there is nothing to go back to
+                            // and the caller has to rebuild.
+                            SessionState.REFUSED ->
+                                if (restoreAfterRefusal()) {
+                                    onRefusal(overflow(null))
+                                } else {
+                                    deliverError(sessionGone(), onRefusal, doneForwarded, listener)
+                                }
+                            // Dead for a reason that is not the window: an error,
+                            // never a context limit.
+                            SessionState.FAILED ->
                                 deliverError(sessionGone(), onRefusal, doneForwarded, listener)
-                            }
-                        // Dead for a reason that is not the window: an error,
-                        // never a context limit.
-                        SessionState.FAILED ->
-                            deliverError(sessionGone(), onRefusal, doneForwarded, listener)
-                        SessionState.ALIVE ->
-                            if (!doneForwarded.getAndSet(true)) listener.run("", true)
+                            // Could not be asked: the turn ended with no text and
+                            // nothing says why, so it is not a success.
+                            SessionState.UNKNOWN ->
+                                deliverError(sessionUnknown(), onRefusal, doneForwarded, listener)
+                            SessionState.ALIVE ->
+                                if (!doneForwarded.getAndSet(true)) listener.run("", true)
+                        }
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Work after the turn failed", e)
+                        deliverError(e, onRefusal, doneForwarded, listener)
+                    } finally {
+                        onSettled()
                     }
-                } catch (e: Exception) {
-                    Log.e(TAG, "Work after the turn failed", e)
-                    deliverError(e, onRefusal, doneForwarded, listener)
-                } finally {
-                    onSettled()
                 }
+            } catch (e: RejectedExecutionException) {
+                // The engine is closing and its worker is gone: nothing can
+                // finish the turn on it, so it ends here rather than never.
+                Log.w(TAG, "The engine closed before the turn's work could run", e)
+                deliverError(e, onRefusal, doneForwarded, listener)
+                onSettled()
             }
         }, { it.run() })
     }
@@ -381,54 +400,124 @@ class MediaPipeSession internal constructor(
     }
 
     /**
-     * The session this turn's input goes to, with the snapshot taken before
-     * the first input of the turn. A clone that cannot be taken leaves
+     * Runs [block] on the session this turn's input goes to, with the snapshot
+     * taken before the turn's first input. A clone that cannot be taken leaves
      * [snapshot] null, and a refusal then has nothing to restore: the turn
      * keeps its plain error and the session stays as it is.
+     *
+     * The snapshot has to wait for the engine to be idle (another session's
+     * reply can take minutes), and that wait is outside [sessionLock]: under it,
+     * the session's cancel, its token count and the worker's restore would
+     * stall behind it. What stays under the lock is the check that the
+     * snapshot is still stale, the clone and the add, in one piece, so a
+     * restore or a next turn's mark that came in during the wait is seen and no
+     * input is added to a session whose snapshot was not taken for it.
      */
-    private fun sessionForTurn(): LlmInferenceSession {
-        if (snapshotStale) {
-            snapshot?.let { old ->
-                if (gate.awaitIdle(SNAPSHOT_WAIT_MS)) {
-                    runCatching { old.close() }
-                        .onFailure { Log.w(TAG, "Could not close the previous snapshot", it) }
-                } else {
-                    Log.w(TAG, "The engine is busy; the previous snapshot stays open")
-                }
+    private fun <T> onTurnSession(block: (LlmInferenceSession) -> T): T {
+        var attempt = 0
+        while (true) {
+            // A clone taken while another session generates fails and leaks, and
+            // an input added without the snapshot has nothing to go back to, so
+            // a wait that runs out fails the input: it reaches Dart as an error
+            // of this call instead of a turn that runs unprotected.
+            if (snapshotStale && !gate.awaitIdle(snapshotWaitMs)) {
+                throw IllegalStateException(engineBusy())
             }
-            snapshot = cloneWhenIdle()
-            snapshotStale = false
+            synchronized(sessionLock) {
+                check(!closed) { "The session is closed" }
+                if (!snapshotStale) return block(session)
+                // A clone taken while a generation started in between throws
+                // BUSY_MARKER; the wait is repeated once, outside the lock.
+                if (refreshSnapshot(mayRetry = attempt == 0)) return block(session)
+            }
+            attempt++
         }
-        return session
     }
 
     /**
-     * A clone taken while another session of this engine generates throws
-     * "Previous invocation still processing" and leaks the session it made, so
-     * the snapshot waits for the engine to be idle first, and tries once more
-     * if a generation started in between.
+     * Starts the turn on a clone of the session as the last turn left it, and
+     * keeps that session itself as the snapshot to go back to. Never waits:
+     * the caller has waited for the engine to be idle, and a clone that still
+     * meets a running generation says so at once. Returns false only for that
+     * case when [mayRetry], leaving the snapshot stale. Holds [sessionLock].
+     *
+     * Why the turn does not run on the session itself: a turn whose decode
+     * reaches the window ends normally ("Reached max sequence length. Decoding
+     * aborted."), but the next `generateResponseAsync` on that session never
+     * calls back, and the engine stays locked for every session ("Previous
+     * invocation still processing"). Nothing tells a turn that ended that way
+     * from one that did not, and a clone of such a session is clean (the next
+     * turn is then refused as an overflow, as any turn that does not fit), so
+     * every turn starts on a fresh clone. The session it leaves is only ever
+     * cloned or closed, never generated on again.
      */
-    private fun cloneWhenIdle(): LlmInferenceSession? {
-        repeat(2) { attempt ->
-            if (!gate.awaitIdle(SNAPSHOT_WAIT_MS)) {
-                Log.w(TAG, "Another session was still generating; the snapshot may fail")
-            }
-            try {
-                return session.cloneSession()
-            } catch (e: Exception) {
-                if (e.message?.contains(BUSY_MARKER) == true && attempt == 0) {
+    private fun refreshSnapshot(mayRetry: Boolean): Boolean {
+        val fresh = try {
+            session.cloneSession()
+        } catch (e: Exception) {
+            if (e.message?.contains(BUSY_MARKER) == true) {
+                if (mayRetry) {
                     Log.w(TAG, "The engine started generating again; retrying the snapshot", e)
-                } else {
-                    Log.w(TAG, "Could not clone the session before the turn", e)
-                    return null
+                    return false
                 }
+                throw IllegalStateException(engineBusy(), e)
             }
+            // The session the last turn left no longer clones: it is dead. The
+            // snapshot is what it held before that turn, and still good.
+            return replaceDeadSession(e)
         }
-        return null
+        retireSnapshot()
+        snapshot = session
+        session = fresh
+        snapshotStale = false
+        return true
     }
 
+    /**
+     * The live session cannot be cloned, so a turn that failed before it could
+     * be restored left it dead. The turn starts on a clone of the snapshot
+     * instead, and the dead session is closed. With no snapshot, or one that
+     * does not clone either, there is nothing to run on: the input fails with
+     * an error, and no turn ever runs on a session that cannot be put back.
+     */
+    private fun replaceDeadSession(cause: Exception): Boolean {
+        Log.w(TAG, "Could not clone the session before the turn", cause)
+        val good = snapshot ?: throw IllegalStateException(sessionGone().message, cause)
+        val fresh = try {
+            good.cloneSession()
+        } catch (e: Exception) {
+            if (e.message?.contains(BUSY_MARKER) == true) {
+                throw IllegalStateException(engineBusy(), e)
+            }
+            throw IllegalStateException(sessionGone().message, e)
+        }
+        retire(session)
+        session = fresh
+        snapshotStale = false
+        return true
+    }
+
+    /** Moves the snapshot of the turn before to the engine's close list. */
+    private fun retireSnapshot() {
+        val old = snapshot ?: return
+        snapshot = null
+        retire(old)
+    }
+
+    /** Closes [old] now if the engine allows it, else hands it to the engine's
+     *  list of sessions to close at its next idle point (see
+     *  [SessionGate.release]): it is never dropped. */
+    private fun retire(old: LlmInferenceSession) {
+        gate.release(old)
+        gate.closeOrphans()
+    }
+
+    private fun engineBusy(): String =
+        "Another session of this engine was still generating after " +
+            "${"%.1f".format(java.util.Locale.ROOT, snapshotWaitMs / 1000.0)} s; the input was not added"
+
     /** What a clone taken after a turn that wrote no text says. */
-    private enum class SessionState { ALIVE, REFUSED, FAILED }
+    private enum class SessionState { ALIVE, REFUSED, FAILED, UNKNOWN }
 
     /**
      * Whether the session can still take input: a clone is the cheapest call
@@ -442,18 +531,17 @@ class MediaPipeSession internal constructor(
      * caller: the first is a context limit, the second is an error.
      */
     private fun probeSession(): SessionState {
-        if (!gate.awaitIdle(SNAPSHOT_WAIT_MS)) {
+        if (!gate.awaitIdle(snapshotWaitMs)) {
             Log.w(TAG, "Could not tell whether the session is alive: the engine is busy")
-            return SessionState.ALIVE
+            return SessionState.UNKNOWN
         }
-        return try {
-            synchronized(sessionLock) { session.cloneSession() }.close()
-            SessionState.ALIVE
+        val probe = try {
+            synchronized(sessionLock) { session.cloneSession() }
         } catch (e: Exception) {
-            when {
+            return when {
                 e.message?.contains(BUSY_MARKER) == true -> {
-                    Log.w(TAG, "The engine is still generating; not a refusal", e)
-                    SessionState.ALIVE
+                    Log.w(TAG, "The engine is still generating; could not tell", e)
+                    SessionState.UNKNOWN
                 }
                 isOverflow(e) -> SessionState.REFUSED
                 else -> {
@@ -462,7 +550,17 @@ class MediaPipeSession internal constructor(
                 }
             }
         }
+        // The probe is a healthy clone; failing to close it says nothing about
+        // the session, and it must not be taken for a dead one.
+        gate.release(probe)
+        return SessionState.ALIVE
     }
+
+    /** The turn wrote no text and the session could not be asked whether it is
+     *  alive: an error, never a success with nothing in it. */
+    private fun sessionUnknown(): Exception = IllegalStateException(
+        "A turn that produced no text could not be checked: " + engineBusy().substringBefore(";"),
+    )
 
     /** The session is unusable and there is no snapshot to put back, so the
      *  caller has to rebuild it: an error, not a context limit. */
@@ -476,8 +574,8 @@ class MediaPipeSession internal constructor(
      *  delete the session under the call that reported the refusal. */
     private fun restoreAfterRefusal(): Boolean = synchronized(sessionLock) {
         val restore = snapshot ?: return@synchronized false
-        runCatching { session.close() }
-            .onFailure { Log.w(TAG, "Could not close the refused session", it) }
+        // Another session may be generating by now, and a close fails then.
+        retire(session)
         session = restore
         snapshot = null
         snapshotStale = true
@@ -515,11 +613,13 @@ class MediaPipeSession internal constructor(
 
     override fun close() {
         synchronized(sessionLock) {
-            snapshot?.let { old ->
-                runCatching { old.close() }.onFailure { Log.w(TAG, "Could not close the snapshot", it) }
-            }
+            if (closed) return
+            closed = true
+            // Every session this one held ends here, once: closed now, or
+            // handed to the engine when a generation is running.
+            val all = listOfNotNull(snapshot) + session
             snapshot = null
-            session.close()
+            all.forEach { gate.release(it) }
         }
     }
 }

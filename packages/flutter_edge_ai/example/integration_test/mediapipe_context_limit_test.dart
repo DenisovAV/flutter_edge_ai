@@ -8,6 +8,14 @@
 // afterwards. Before the fix neither reached Dart, so the turn came back empty
 // and every later turn failed with "Graph has errors".
 //
+// A turn that decodes into the window and fills it ends normally, but the
+// session it ran on is left wedged (MediaPipe never calls back on its next
+// generation and keeps the engine locked). The window-full test below repeats
+// one question until the window is full: every turn must end, and the ones past
+// the end are refused as a context limit at once, not hung. A full window
+// leaves room for no input at all, so what a later turn recalls is checked by
+// the first test (a refusal that leaves room), not there.
+//
 // Model: Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task at
 // maxTokens 512, the model and the settings the report used.
 // Push first: adb push <task> /data/local/tmp/flutter_gemma_test/
@@ -160,6 +168,66 @@ void main() {
       timeout: const Timeout(Duration(minutes: 8)),
       // iOS has the same gap and this fix is Android only: run it there when
       // the iOS session reports the refusal the same way.
+      skip: Platform.isIOS,
+    );
+
+    // A turn whose decode reaches the window ends normally, but MediaPipe's next
+    // generation on that session never called back and left the engine locked
+    // (native log: "Reached max sequence length. Decoding aborted."), so the
+    // turn after it hung with no event. Each turn here repeats the same
+    // question until the window is full: every one of them has to end, and the
+    // turns past the end of the window are refused as a context limit.
+    testWidgets(
+      'a turn after one that filled the window ends instead of hanging',
+      (t) async {
+        final model = await FlutterEdgeAi.getActiveModel(
+          maxTokens: 512,
+          preferredBackend: PreferredBackend.cpu,
+        );
+        final session = await model.openSession(temperature: 0.0, topK: 1);
+        try {
+          final outcomes = <String>[];
+          for (var i = 1; i <= 6; i++) {
+            Object? error;
+            var text = '';
+            try {
+              await session.addQueryChunk(
+                const Message(
+                  text: 'Count from 1 to 60, numbers separated by spaces.',
+                  isUser: true,
+                ),
+              );
+              text = await session.getResponseAsync().join().timeout(
+                const Duration(minutes: 2),
+              );
+            } catch (e) {
+              error = e;
+            }
+            outcomes.add(
+              error == null
+                  ? 'text(${text.length})'
+                  : error.runtimeType.toString(),
+            );
+            // ignore: avoid_print
+            print('[context-limit fill $i] ${outcomes.last}');
+            expect(
+              error,
+              anyOf(isNull, isA<ContextLimitException>()),
+              reason:
+                  'turn $i must end with text or as a context limit, never '
+                  'hang or fail otherwise (outcomes: $outcomes)',
+            );
+          }
+          expect(
+            outcomes.last,
+            'ContextLimitException',
+            reason: 'a full window refuses the next turn (outcomes: $outcomes)',
+          );
+        } finally {
+          await session.close();
+        }
+      },
+      timeout: const Timeout(Duration(minutes: 15)),
       skip: Platform.isIOS,
     );
 

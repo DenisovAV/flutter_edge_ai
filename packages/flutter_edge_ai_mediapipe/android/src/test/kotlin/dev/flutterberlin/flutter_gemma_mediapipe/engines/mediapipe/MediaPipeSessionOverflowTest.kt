@@ -28,7 +28,7 @@ import java.util.concurrent.atomic.AtomicReference
  * the async predict started before the graph rejected the chunk: the call
  * throws `OUT_OF_RANGE`, or the turn settles with no text and the session is
  * dead afterwards. Both have to end as [ContextOverflowException], with the
- * session put back to the clone taken before the turn, and a turn that wrote
+ * session put back to the one the turn started from, and a turn that wrote
  * text has to leave the session alone.
  *
  * The work after a turn runs on [SessionGate.worker], as it does on a device
@@ -72,15 +72,38 @@ class MediaPipeSessionOverflowTest {
             }
         })
 
-    private val snapshot: LlmInferenceSession = mock(LlmInferenceSession::class.java)
+    /** What the session's own `cloneSession()` answers after the first turn's
+     *  clone, in order; running out gives a plain mock. */
+    private val snapshotClones = ConcurrentLinkedDeque<() -> Any>()
+    private var firstTurnClone = true
+
+    /**
+     * The session the model hands over. Every turn runs on a clone of the
+     * session as the last turn left it, and this one is what the clone was
+     * taken from, so it is also what a refused turn goes back to: its first
+     * clone is [live], the session the tests drive.
+     */
+    private val snapshot: LlmInferenceSession =
+        mock(LlmInferenceSession::class.java, Answer { invocation: InvocationOnMock ->
+            when (invocation.method.name) {
+                "cloneSession" ->
+                    if (firstTurnClone) {
+                        firstTurnClone = false
+                        live
+                    } else {
+                        snapshotClones.pollFirst()?.invoke() ?: mock(LlmInferenceSession::class.java)
+                    }
+                else -> null
+            }
+        })
 
     private val gate = SessionGate()
 
-    private fun session() = MediaPipeSession(
+    private fun session(first: LlmInferenceSession = snapshot) = MediaPipeSession(
         SessionConfig(),
         FlowFactory.createSharedFlow(),
         FlowFactory.createSharedFlow(),
-        live,
+        first,
         gate,
     )
 
@@ -100,10 +123,11 @@ class MediaPipeSessionOverflowTest {
     }
 
     @Test
-    fun `a turn that settles with no text on a dead session is a context limit, and the clone becomes the session`() {
-        // The snapshot is taken at the first chunk; the probe at the settle is
-        // what a dead session throws on, so only one clone is left to answer.
-        clones.addLast { snapshot }
+    fun `a turn that settles with no text on a dead session is a context limit, and the session it started from comes back`() {
+        // The turn runs on a clone of the session (the first one); the probe at
+        // the settle is what a dead session throws on, so none is left to answer.
+        val restored = mock(LlmInferenceSession::class.java)
+        snapshotClones.addLast { restored }
         val session = session()
         session.addQueryChunk("Q1")
 
@@ -125,14 +149,15 @@ class MediaPipeSessionOverflowTest {
         // The empty done is the refusal, not the end of an empty turn.
         assertTrue("the empty done reached the caller as a turn end", !emptyEnd)
         verify(live).close()
-        // The clone is the session now, so the next input goes to it.
+        // The session the turn started from is the session now: the next
+        // input goes to a clone of it, not to the dead one.
         session.addQueryChunk("Q2")
-        verify(snapshot).addQueryChunk("Q2")
+        verify(restored).addQueryChunk("Q2")
+        verify(live, never()).addQueryChunk("Q2")
     }
 
     @Test
     fun `an empty done on a session that is still alive ends the turn empty`() {
-        clones.addLast { snapshot }
         // The probe's clone answers: the session is alive, so the turn is a
         // plain empty one and its done is sent once the probe is done.
         clones.addLast { mock(LlmInferenceSession::class.java) }
@@ -158,8 +183,7 @@ class MediaPipeSessionOverflowTest {
     }
 
     @Test
-    fun `a clone that fails because the engine is busy is not a refusal`() {
-        clones.addLast { snapshot }
+    fun `a clone that fails because the engine is busy is an error, not a refusal and not a success`() {
         val session = session()
         session.addQueryChunk("Q1")
 
@@ -180,14 +204,16 @@ class MediaPipeSessionOverflowTest {
         nextFuture.set("")
         assertTrue("the turn never settled", settled.await(10, TimeUnit.SECONDS))
 
-        assertNull("a busy engine is not a context limit", refusal.get())
-        assertEquals(listOf(""), ends)
+        // Nothing says the session is alive, so it is not an empty success
+        // either; and a busy engine is never a context limit.
+        assertTrue("expected an error, got ${refusal.get()}", refusal.get() is IllegalStateException)
+        assertTrue("a busy engine is not a context limit", refusal.get() !is ContextOverflowException)
+        assertEquals(emptyList<String>(), ends)
         verify(live, never()).close()
     }
 
     @Test
     fun `a done that arrives after the future still ends the turn`() {
-        clones.addLast { snapshot }
         // The probe's clone answers, so the turn is a plain empty one.
         clones.addLast { mock(LlmInferenceSession::class.java) }
         val session = session()
@@ -214,7 +240,6 @@ class MediaPipeSessionOverflowTest {
 
     @Test
     fun `a text turn whose done carries no text still ends`() {
-        clones.addLast { snapshot }
         clones.addLast { mock(LlmInferenceSession::class.java) }
         val session = session()
         session.addQueryChunk("Q1")
@@ -243,7 +268,6 @@ class MediaPipeSessionOverflowTest {
 
     @Test
     fun `a synchronous OUT_OF_RANGE is the same refusal`() {
-        clones.addLast { snapshot }
         generateThrows = IllegalStateException(
             "Failed to predict async: %sOUT_OF_RANGE: Graph has errors: " +
                 "Input is too long for the model to process: current_step(449) " +
@@ -261,7 +285,6 @@ class MediaPipeSessionOverflowTest {
 
     @Test
     fun `a failure that is not a refusal stays the engine's own error`() {
-        clones.addLast { snapshot }
         generateThrows = IllegalStateException("Failed to predict async: INTERNAL: decode failed")
         val session = session()
         session.addQueryChunk("Q1")
@@ -285,15 +308,28 @@ class MediaPipeSessionOverflowTest {
     }
 
     @Test
-    fun `a refusal in a later turn goes back to the clone taken before that turn`() {
-        // A clone before each turn. The refusal in the second turn has to
-        // restore to the second one: the first carries none of the first turn's
-        // conversation, so restoring it throws the whole history away, which is
-        // what a real session did before this was fixed.
-        val beforeFirstTurn: LlmInferenceSession = mock(LlmInferenceSession::class.java)
-        val beforeSecondTurn: LlmInferenceSession = mock(LlmInferenceSession::class.java)
-        clones.addLast { beforeFirstTurn }
-        clones.addLast { beforeSecondTurn }
+    fun `a refusal in a later turn goes back to the session the turn before left`() {
+        // Each turn runs on a clone of the session as the last turn left it.
+        // The refusal in the second turn has to go back to the session the
+        // first turn left (here [live]), not to the one before the first turn
+        // (it carries none of that conversation, so restoring it throws the
+        // whole history away, which is what a real session did before this
+        // was fixed).
+        val secondTurnSession = mock(
+            LlmInferenceSession::class.java,
+            Answer { invocation: InvocationOnMock ->
+                if (invocation.method.name == "generateResponseAsync") {
+                    throw IllegalStateException(
+                        "Input is too long for the model to process: current_step(48) " +
+                            "+ input_size(625) was not less than maxTokens(512)",
+                    )
+                }
+                null
+            },
+        )
+        val afterRefusal: LlmInferenceSession = mock(LlmInferenceSession::class.java)
+        clones.addLast { secondTurnSession }
+        clones.addLast { afterRefusal }
         val session = session()
 
         session.addQueryChunk("My name is Alice.")
@@ -310,21 +346,17 @@ class MediaPipeSessionOverflowTest {
         assertNull(firstRefusal.get())
 
         // The next turn does not fit, and MediaPipe refuses it in the call.
-        generateThrows = IllegalStateException(
-            "Input is too long for the model to process: current_step(48) " +
-                "+ input_size(625) was not less than maxTokens(512)",
-        )
         session.addQueryChunk("Q2")
         val refusal = AtomicReference<Throwable?>(null)
         turn(session, onRefusal = { refusal.set(it) })
 
         assertTrue("expected a refusal, got ${refusal.get()}", refusal.get() is ContextOverflowException)
-        verify(live).close()
-        // The next input goes to the clone taken before the refused turn, which
-        // is the session the first turn left, not the empty one.
+        verify(secondTurnSession).close()
+        // The next input goes to a clone of the session the first turn left,
+        // which is [live], not to the one the first turn started from.
         session.addQueryChunk("What is my name?")
-        verify(beforeSecondTurn).addQueryChunk("What is my name?")
-        verify(beforeFirstTurn, never()).addQueryChunk("What is my name?")
+        verify(afterRefusal).addQueryChunk("What is my name?")
+        verify(snapshot, never()).addQueryChunk("What is my name?")
         // One clone per turn: the bug was that the second turn reused the first
         // turn's clone and never took its own.
         verify(live, times(2)).cloneSession()
@@ -332,7 +364,6 @@ class MediaPipeSessionOverflowTest {
 
     @Test
     fun `a turn that wrote text leaves the session as it is`() {
-        clones.addLast { snapshot }
         val session = session()
         session.addQueryChunk("Q1")
 
@@ -349,13 +380,12 @@ class MediaPipeSessionOverflowTest {
 
         assertNull(refusal.get())
         verify(live, never()).close()
-        // Only the snapshot clone: no probe, because the turn wrote text.
-        verify(live, times(1)).cloneSession()
+        // Only the clone the turn started on: no probe, because the turn wrote text.
+        verify(live, never()).cloneSession()
     }
 
     @Test
     fun `the blocking call reports the refusal instead of calling predictSync`() {
-        clones.addLast { snapshot }
         val session = session()
         session.addQueryChunk("Q1")
 
@@ -379,9 +409,7 @@ class MediaPipeSessionOverflowTest {
 
     @Test
     fun `a snapshot is retaken when the next turn starts before the worker settles the last one`() {
-        val first = mock(LlmInferenceSession::class.java)
         val second = mock(LlmInferenceSession::class.java)
-        clones.addLast { first }
         clones.addLast { second }
         val session = session()
         session.addQueryChunk("My name is Alice.")
@@ -403,42 +431,29 @@ class MediaPipeSessionOverflowTest {
         hold.countDown()
         assertTrue("the turn never settled", settled.await(10, TimeUnit.SECONDS))
 
-        // Two snapshots: the second turn cloned the session as turn 1 left it,
-        // instead of restoring the state from before turn 1.
-        verify(live, times(2)).cloneSession()
+        // Two snapshots: the second turn started on a clone of the session as
+        // turn 1 left it, instead of running on the state from before turn 1.
+        verify(snapshot, times(1)).cloneSession()
+        verify(live, times(1)).cloneSession()
+        verify(second).addQueryChunk("Remember: my cat is Tom.")
     }
 
     @Test
-    fun `a dead session with no snapshot ends the turn as an error, not an empty success`() {
-        // The snapshot cannot be taken, for a reason that is not the busy
-        // marker, and the probe then reports the dead session the way #882 saw
-        // it (OUT_OF_RANGE on the clone).
+    fun `a session that cannot be cloned and has no snapshot fails the input, not the turn after it`() {
+        // The session cannot be cloned, for a reason that is not the busy
+        // marker, and there is no snapshot to clone from: nothing may run on it.
         clones.addLast { throw IllegalStateException("RET_CHECK failed: llm_resource_manager") }
-        val session = session()
-        session.addQueryChunk("Q1")
+        val session = session(first = live)
 
-        val refusal = AtomicReference<Throwable?>(null)
-        var emptyEnd = false
-        val settled = CountDownLatch(1)
-        session.generateResponseAsyncTagged(
-            onResult = { text, done -> if (text.isEmpty() && done) emptyEnd = true },
-            onSettled = { settled.countDown() },
-            onRefusal = { refusal.set(it) },
-        )
-        listener!!.run(null, true)
-        nextFuture.set("")
-        assertTrue("the turn never settled", settled.await(10, TimeUnit.SECONDS))
-
-        val error = refusal.get()
-        assertTrue("expected an error, got $error", error is IllegalStateException)
+        val failure = runCatching { session.addQueryChunk("Q1") }.exceptionOrNull()
+        assertTrue("expected an error, got $failure", failure is IllegalStateException)
         assertTrue("a dead session with nothing to restore is not a context limit",
-            error !is ContextOverflowException)
-        assertTrue("the empty done reached the caller as a turn end", !emptyEnd)
+            failure !is ContextOverflowException)
+        verify(live, never()).addQueryChunk("Q1")
     }
 
     @Test
     fun `a clone that fails for a reason other than the window ends the turn as an error`() {
-        clones.addLast { snapshot }
         // "Graph has errors" is the dead session #882 reported; it carries no
         // OUT_OF_RANGE, so it is not the window's refusal.
         clones.addLast { throw IllegalStateException("Failed to clone session: Graph has errors") }
@@ -466,7 +481,6 @@ class MediaPipeSessionOverflowTest {
 
     @Test
     fun `a future that fails before the done ends the turn as an error`() {
-        clones.addLast { snapshot }
         // The probe would find the session alive, so without looking at the
         // future the turn would end as an empty success.
         clones.addLast { mock(LlmInferenceSession::class.java) }
@@ -490,7 +504,6 @@ class MediaPipeSessionOverflowTest {
 
     @Test
     fun `a failure in the work after a turn reaches the caller as an error`() {
-        clones.addLast { snapshot }
         clones.addLast { mock(LlmInferenceSession::class.java) }
         val session = session()
         session.addQueryChunk("Q1")

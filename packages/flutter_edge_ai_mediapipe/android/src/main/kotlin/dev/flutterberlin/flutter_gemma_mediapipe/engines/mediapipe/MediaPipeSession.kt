@@ -9,7 +9,9 @@ import com.google.mediapipe.tasks.genai.llminference.ProgressListener
 import android.util.Log
 import dev.flutterberlin.flutter_gemma_mediapipe.engines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -54,7 +56,7 @@ class MediaPipeSession internal constructor(
 
     /** The engine's session, built from the model and the options [config]
      *  describes. */
-    constructor(
+    internal constructor(
         llmInference: LlmInference,
         config: SessionConfig,
         resultFlow: MutableSharedFlow<Pair<String, Boolean>>,
@@ -178,6 +180,9 @@ class MediaPipeSession internal constructor(
     }
 
     override fun generateResponseAsync(onSettled: () -> Unit) {
+        // A refusal the previous turn left behind belongs to that turn: it is
+        // not this turn's to report.
+        pendingLegacyError.set(null)
         startAsync(onSettled = onSettled, onRefusal = { emitLegacyError(it) }) { result, done ->
             if (result != null) {
                 resultFlow.tryEmit(result to done)
@@ -202,9 +207,19 @@ class MediaPipeSession internal constructor(
     }
 
     /** Sends a refusal that arrived before the legacy flow had a collector. */
-    fun flushPendingError() {
+    internal fun flushPendingError() {
         val error = pendingLegacyError.getAndSet(null) ?: return
         errorFlow.tryEmit(error)
+    }
+
+    /**
+     * The same flush, once the legacy flow actually has a subscriber. The
+     * subscription count is the fact a fixed delay was guessing at, and the
+     * turn that follows a refusal can start before that delay is over.
+     */
+    suspend fun flushPendingErrorWhenCollected() {
+        errorFlow.subscriptionCount.first { it > 0 }
+        flushPendingError()
     }
 
     /**
@@ -262,50 +277,107 @@ class MediaPipeSession internal constructor(
 
         gate.begin()
         val future = try {
-            synchronized(sessionLock) { session }.generateResponseAsync(recording)
-        } catch (e: Exception) {
+            // The snapshot a turn restores to is the one taken before its first
+            // input, so the next turn has to take a fresh one. Marking it here,
+            // under the lock the adds take, closes the window the worker left
+            // open: a next-turn chunk that arrives before the worker settles
+            // this turn would otherwise keep the old snapshot, and a refusal
+            // would restore the turn before.
+            synchronized(sessionLock) {
+                snapshotStale = true
+                session
+            }.generateResponseAsync(recording)
+        } catch (t: Throwable) {
+            // Anything thrown here skipped the future, so nothing else will end
+            // the generation for the gate.
             gate.end()
-            if (isOverflow(e) && restoreAfterRefusal()) {
+            if (t is Exception && isOverflow(t) && restoreAfterRefusal()) {
                 onSettled()
-                onRefusal(overflow(e))
+                onRefusal(overflow(t))
                 return
             }
-            turnSettled()
             onSettled()
-            throw e
+            throw t
         }
 
+        val failure = AtomicReference<Throwable?>(null)
         future.addListener({
-            // MediaPipe's callback thread. Only bookkeeping happens here; the
-            // probe, the restore and the clone run on the worker.
+            // MediaPipe's callback thread. Reading the future and ending the
+            // gate are cheap and must not queue behind the worker: the probe
+            // below can sit in awaitIdle for the full snapshot wait, and
+            // another session's gate.end() behind it would report a healthy
+            // turn minutes late.
+            try {
+                future.get()
+            } catch (e: ExecutionException) {
+                failure.set(e.cause ?: e)
+            } catch (t: Throwable) {
+                failure.set(t)
+            }
+            gate.end()
             gate.worker.execute {
-                // This generation is over, so the gate can let the next clone
-                // through; the probe itself waits for other sessions.
-                gate.end()
                 try {
+                    val failed = failure.get()
+                    if (failed != null) {
+                        // A future that fails without a done: nothing else will
+                        // report it, so the turn ends here.
+                        deliverError(failed, onRefusal, doneForwarded, listener)
+                        return@execute
+                    }
                     // 0.10.35 sets the future and only then reports done, so a
                     // decision taken here can miss it: every thread idle, the
                     // text streamed, and the turn never ends in Dart. Wait for
                     // both before deciding what the turn was.
                     doneArrived.await(DONE_WAIT_MS, TimeUnit.MILLISECONDS)
-                    val refused = !wroteText.get() && !isSessionAlive() && restoreAfterRefusal()
-                    if (refused) {
-                        onRefusal(overflow(null))
-                    } else if (!doneForwarded.get()) {
-                        // A turn that wrote text can still end with a done that
-                        // carries none: the caller needs that end either way.
-                        doneForwarded.set(true)
-                        listener.run("", true)
+                    when (if (wroteText.get()) SessionState.ALIVE else probeSession()) {
+                        // Dead after a refused input. With a snapshot the turn
+                        // is a context limit and the session goes back to what
+                        // it held; without one there is nothing to go back to
+                        // and the caller has to rebuild.
+                        SessionState.REFUSED ->
+                            if (restoreAfterRefusal()) {
+                                onRefusal(overflow(null))
+                            } else {
+                                deliverError(sessionGone(), onRefusal, doneForwarded, listener)
+                            }
+                        // Dead for a reason that is not the window: an error,
+                        // never a context limit.
+                        SessionState.FAILED ->
+                            deliverError(sessionGone(), onRefusal, doneForwarded, listener)
+                        SessionState.ALIVE ->
+                            if (!doneForwarded.getAndSet(true)) listener.run("", true)
                     }
-                    turnSettled()
                 } catch (e: Exception) {
                     Log.e(TAG, "Work after the turn failed", e)
-                    if (!doneForwarded.getAndSet(true)) listener.run("", true)
+                    deliverError(e, onRefusal, doneForwarded, listener)
                 } finally {
                     onSettled()
                 }
             }
         }, { it.run() })
+    }
+
+    /**
+     * Ends a turn that has no text and no future: the error reaches the caller
+     * once, through the same channel a refusal uses, so the tagged lane reports
+     * an ERROR event and the legacy lane an error on its flow. The `done` that
+     * was held back is not sent as an empty success on top of it.
+     */
+    private fun deliverError(
+        error: Throwable,
+        onRefusal: (Throwable) -> Unit,
+        doneForwarded: AtomicBoolean,
+        listener: ProgressListener<String>,
+    ) {
+        doneForwarded.set(true)
+        try {
+            onRefusal(error)
+        } catch (t: Throwable) {
+            // The delivery itself failed. Nothing else can report it, so log it
+            // and let the turn end with no text rather than hang.
+            Log.e(TAG, "Could not deliver the turn error", t)
+            listener.run("", true)
+        }
     }
 
     /**
@@ -355,46 +427,48 @@ class MediaPipeSession internal constructor(
         return null
     }
 
+    /** What a clone taken after a turn that wrote no text says. */
+    private enum class SessionState { ALIVE, REFUSED, FAILED }
+
     /**
      * Whether the session can still take input: a clone is the cheapest call
-     * that answers it, and it is the one a dead session throws on. A clone
-     * that fails because another session is generating says nothing about this
-     * one, so the answer waits for the engine to be idle first. A dead session
-     * is the refusal this class expects, not a fault to log: the turn is
-     * reported as a context limit, which is what the caller acts on.
+     * that answers it, and it is the one a dead session throws on.
+     *
+     * A clone that fails because another session is generating says nothing
+     * about this one, so the answer waits for the engine to be idle first. A
+     * dead session is either the refusal this class expects (`OUT_OF_RANGE`,
+     * "Input is too long") or the graph's own failure ("Graph has errors",
+     * which is what #882 reported), and those are not the same thing to the
+     * caller: the first is a context limit, the second is an error.
      */
-    private fun isSessionAlive(): Boolean {
+    private fun probeSession(): SessionState {
         if (!gate.awaitIdle(SNAPSHOT_WAIT_MS)) {
             Log.w(TAG, "Could not tell whether the session is alive: the engine is busy")
-            return true
+            return SessionState.ALIVE
         }
         return try {
             synchronized(sessionLock) { session.cloneSession() }.close()
-            true
+            SessionState.ALIVE
         } catch (e: Exception) {
-            // Only a refused session is dead: it throws OUT_OF_RANGE. A clone
-            // that fails for any other reason ("Previous invocation still
-            // processing", the RET_CHECK race in llm_resource_manager) says the
-            // engine is busy, and calling that a context limit would be wrong.
-            if (isOverflow(e)) {
-                false
-            } else {
-                Log.w(TAG, "The session could not be cloned; treating it as alive", e)
-                true
+            when {
+                e.message?.contains(BUSY_MARKER) == true -> {
+                    Log.w(TAG, "The engine is still generating; not a refusal", e)
+                    SessionState.ALIVE
+                }
+                isOverflow(e) -> SessionState.REFUSED
+                else -> {
+                    Log.w(TAG, "The session no longer takes a clone", e)
+                    SessionState.FAILED
+                }
             }
         }
     }
 
-    /**
-     * A turn is over: the next input starts a new one, and the snapshot it
-     * restores to has to be the session as this turn left it. Taking the clone
-     * here would be the same thing, but the next input is the only point that
-     * knows a turn has really started, so the flag is set and the clone is left
-     * to [sessionForTurn].
-     */
-    private fun turnSettled() {
-        synchronized(sessionLock) { snapshotStale = true }
-    }
+    /** The session is unusable and there is no snapshot to put back, so the
+     *  caller has to rebuild it: an error, not a context limit. */
+    private fun sessionGone(): Exception = IllegalStateException(
+        "The session is no longer usable after a turn that produced no text",
+    )
 
     /** Puts the session back to the snapshot taken before the refused turn and
      *  closes the dead one. Returns whether there was a snapshot to go back

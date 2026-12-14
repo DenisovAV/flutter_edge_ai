@@ -21,7 +21,7 @@ import kotlin.concurrent.withLock
  * their follow-up work to [worker], and a snapshot waits for [idle] before it
  * clones.
  */
-class SessionGate {
+internal class SessionGate {
 
   /** One thread for everything that must not run in a MediaPipe callback. */
   val worker: ExecutorService = Executors.newSingleThreadExecutor { runnable ->

@@ -376,4 +376,137 @@ class MediaPipeSessionOverflowTest {
         assertTrue("expected a refusal, got $thrown", thrown is ContextOverflowException)
         verify(live, never()).generateResponse()
     }
+
+    @Test
+    fun `a snapshot is retaken when the next turn starts before the worker settles the last one`() {
+        val first = mock(LlmInferenceSession::class.java)
+        val second = mock(LlmInferenceSession::class.java)
+        clones.addLast { first }
+        clones.addLast { second }
+        val session = session()
+        session.addQueryChunk("My name is Alice.")
+
+        // Hold the worker, so the work after turn 1 has not run when turn 2's
+        // first chunk arrives: that is the window the old code left open.
+        val hold = CountDownLatch(1)
+        gate.worker.execute { hold.await() }
+        val settled = CountDownLatch(1)
+        session.generateResponseAsyncTagged(
+            onResult = { _, _ -> },
+            onSettled = { settled.countDown() },
+            onRefusal = {},
+        )
+        listener!!.run("Hello Alice", true)
+        nextFuture.set("Hello Alice")
+
+        session.addQueryChunk("Remember: my cat is Tom.")
+        hold.countDown()
+        assertTrue("the turn never settled", settled.await(10, TimeUnit.SECONDS))
+
+        // Two snapshots: the second turn cloned the session as turn 1 left it,
+        // instead of restoring the state from before turn 1.
+        verify(live, times(2)).cloneSession()
+    }
+
+    @Test
+    fun `a dead session with no snapshot ends the turn as an error, not an empty success`() {
+        // The snapshot cannot be taken, for a reason that is not the busy
+        // marker, and the probe then reports the dead session the way #882 saw
+        // it (OUT_OF_RANGE on the clone).
+        clones.addLast { throw IllegalStateException("RET_CHECK failed: llm_resource_manager") }
+        val session = session()
+        session.addQueryChunk("Q1")
+
+        val refusal = AtomicReference<Throwable?>(null)
+        var emptyEnd = false
+        val settled = CountDownLatch(1)
+        session.generateResponseAsyncTagged(
+            onResult = { text, done -> if (text.isEmpty() && done) emptyEnd = true },
+            onSettled = { settled.countDown() },
+            onRefusal = { refusal.set(it) },
+        )
+        listener!!.run(null, true)
+        nextFuture.set("")
+        assertTrue("the turn never settled", settled.await(10, TimeUnit.SECONDS))
+
+        val error = refusal.get()
+        assertTrue("expected an error, got $error", error is IllegalStateException)
+        assertTrue("a dead session with nothing to restore is not a context limit",
+            error !is ContextOverflowException)
+        assertTrue("the empty done reached the caller as a turn end", !emptyEnd)
+    }
+
+    @Test
+    fun `a clone that fails for a reason other than the window ends the turn as an error`() {
+        clones.addLast { snapshot }
+        // "Graph has errors" is the dead session #882 reported; it carries no
+        // OUT_OF_RANGE, so it is not the window's refusal.
+        clones.addLast { throw IllegalStateException("Failed to clone session: Graph has errors") }
+        val session = session()
+        session.addQueryChunk("Q1")
+
+        val refusal = AtomicReference<Throwable?>(null)
+        var emptyEnd = false
+        val settled = CountDownLatch(1)
+        session.generateResponseAsyncTagged(
+            onResult = { text, done -> if (text.isEmpty() && done) emptyEnd = true },
+            onSettled = { settled.countDown() },
+            onRefusal = { refusal.set(it) },
+        )
+        listener!!.run(null, true)
+        nextFuture.set("")
+        assertTrue("the turn never settled", settled.await(10, TimeUnit.SECONDS))
+
+        val error = refusal.get()
+        assertTrue("expected an error, got $error", error is IllegalStateException)
+        assertTrue("only the window is a context limit", error !is ContextOverflowException)
+        assertTrue("the empty done reached the caller as a turn end", !emptyEnd)
+        verify(live, never()).close()
+    }
+
+    @Test
+    fun `a future that fails before the done ends the turn as an error`() {
+        clones.addLast { snapshot }
+        // The probe would find the session alive, so without looking at the
+        // future the turn would end as an empty success.
+        clones.addLast { mock(LlmInferenceSession::class.java) }
+        val session = session()
+        session.addQueryChunk("Q1")
+
+        val refusal = AtomicReference<Throwable?>(null)
+        var emptyEnd = false
+        val settled = CountDownLatch(1)
+        session.generateResponseAsyncTagged(
+            onResult = { text, done -> if (text.isEmpty() && done) emptyEnd = true },
+            onSettled = { settled.countDown() },
+            onRefusal = { refusal.set(it) },
+        )
+        nextFuture.setException(RuntimeException("native generation failed: INTERNAL"))
+        assertTrue("the turn never settled", settled.await(20, TimeUnit.SECONDS))
+
+        assertEquals("native generation failed: INTERNAL", refusal.get()?.message)
+        assertTrue("the empty done reached the caller as a turn end", !emptyEnd)
+    }
+
+    @Test
+    fun `a failure in the work after a turn reaches the caller as an error`() {
+        clones.addLast { snapshot }
+        clones.addLast { mock(LlmInferenceSession::class.java) }
+        val session = session()
+        session.addQueryChunk("Q1")
+
+        val refusal = AtomicReference<Throwable?>(null)
+        val settled = CountDownLatch(1)
+        session.generateResponseAsyncTagged(
+            // The caller's own sink throws while the turn ends.
+            onResult = { _, _ -> throw RuntimeException("sink failed") },
+            onSettled = { settled.countDown() },
+            onRefusal = { refusal.set(it) },
+        )
+        listener!!.run(null, true)
+        nextFuture.set("")
+        assertTrue("the turn never settled", settled.await(10, TimeUnit.SECONDS))
+
+        assertEquals("sink failed", refusal.get()?.message)
+    }
 }

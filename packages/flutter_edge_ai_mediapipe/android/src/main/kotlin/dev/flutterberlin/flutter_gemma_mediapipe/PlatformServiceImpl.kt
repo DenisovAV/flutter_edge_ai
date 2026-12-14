@@ -541,9 +541,8 @@ internal class PlatformServiceImpl(
         // session: the flow has no replay, so it is sent once the collectors
         // above are running (#882, measured at 1 run in 7).
         launch {
-          delay(100)
           (session as? dev.flutterberlin.flutter_gemma_mediapipe.engines.mediapipe.MediaPipeSession)
-            ?.flushPendingError()
+            ?.flushPendingErrorWhenCollected()
         }
       }
     }

@@ -42,15 +42,9 @@ jobs:
         working-directory: packages/flutter_edge_ai/example
         run: flutter pub get
 
-      # The onnx hook caches the verified, extracted libraries here (the
-      # archives are deleted after extraction). The key is the file that pins
-      # their versions and sha256, so a changed pin is a new entry.
-      - name: Cache ONNX Runtime download
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/flutter_gemma/native/onnx_genai
-          key: onnx-genai-${{ runner.os }}-${{ hashFiles('packages/flutter_edge_ai_onnx/hook/build.dart') }}
-
+      # Deliberately no cache for the ONNX Runtime download here: this job
+      # runs at release time and is the one place a broken archive URL or pin
+      # is still exercised (test.yml's jobs restore the extracted libraries).
       - name: Build example APK (release)
         working-directory: packages/flutter_edge_ai/example
         run: flutter build apk --release

@@ -325,6 +325,96 @@ void main() {
       expect(waits, isEmpty);
     });
 
+    for (final status in [400, 403, 404, 410]) {
+      test('HTTP $status is not retried', () async {
+        final s = scripted([AttemptResult.status(status)]);
+        expect(
+          await fetchWithRetry(
+            url,
+            dest,
+            (_) {},
+            attempt: s.attempt,
+            sleep: (_) async {},
+          ),
+          isFalse,
+        );
+        expect(s.calls, hasLength(1));
+      });
+    }
+
+    for (final status in [500, 502, 503, 504]) {
+      test('HTTP $status is retried', () async {
+        final s = scripted([
+          AttemptResult.status(status),
+          const AttemptResult.ok(),
+        ]);
+        expect(
+          await fetchWithRetry(
+            url,
+            dest,
+            (_) {},
+            attempt: s.attempt,
+            sleep: (_) async {},
+          ),
+          isTrue,
+        );
+        expect(s.calls, hasLength(2));
+      });
+    }
+
+    test('a certificate failure is not retried', () async {
+      final s = scripted([const AttemptResult.permanentError('bad cert')]);
+      expect(
+        await fetchWithRetry(
+          url,
+          dest,
+          (_) {},
+          attempt: s.attempt,
+          sleep: (_) async {},
+        ),
+        isFalse,
+      );
+      expect(s.calls, hasLength(1));
+    });
+
+    test('jitter at 0.5 adds a quarter of the wait', () async {
+      final waits = <Duration>[];
+      await fetchWithRetry(
+        url,
+        dest,
+        (_) {},
+        attempt: scripted([
+          const AttemptResult.status(503),
+          const AttemptResult.ok(),
+        ]).attempt,
+        sleep: (d) async => waits.add(d),
+        jitter: () => 0.5,
+      );
+      expect(waits.single, const Duration(milliseconds: 2500));
+    });
+
+    test('waits past the total budget end the retries', () async {
+      final s = scripted(
+        List.filled(
+          4,
+          const AttemptResult.status(429, retryAfter: Duration(seconds: 50)),
+        ),
+      );
+      final waits = <Duration>[];
+      final log = <String>[];
+      final ok = await fetchWithRetry(
+        url,
+        dest,
+        log.add,
+        attempt: s.attempt,
+        sleep: (d) async => waits.add(d),
+      );
+      expect(ok, isFalse);
+      expect(waits, hasLength(2)); // 50 + 50 s; a third would pass 120 s
+      expect(s.calls, hasLength(3));
+      expect(log.last, contains('budget'));
+    });
+
     test('a network error and a 503 are retried', () async {
       final s = scripted([
         const AttemptResult.networkError('connection reset'),

@@ -4,6 +4,7 @@
 // Microsoft's release URL first and this repository's mirror release after
 // it. A source that cannot serve the file is skipped; a source that serves
 // different bytes is an error, never a reason to try the next one.
+import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
@@ -83,26 +84,43 @@ Future<PinnedArchiveResult> fetchPinnedArchive({
 
 /// How one download attempt ended.
 final class AttemptResult {
-  const AttemptResult.ok() : status = 200, retryAfter = null, error = null;
+  const AttemptResult.ok()
+    : status = 200,
+      retryAfter = null,
+      error = null,
+      permanent = false;
 
   /// A non-200 [status] answer, with the parsed `Retry-After` when sent.
-  const AttemptResult.status(this.status, {this.retryAfter}) : error = null;
+  const AttemptResult.status(this.status, {this.retryAfter})
+    : error = null,
+      permanent = false;
 
   /// A network failure (socket, TLS, HTTP protocol, a dropped transfer).
   const AttemptResult.networkError(this.error)
     : status = null,
-      retryAfter = null;
+      retryAfter = null,
+      permanent = false;
+
+  /// A failure that repeating cannot fix, such as a certificate the system
+  /// does not trust.
+  const AttemptResult.permanentError(this.error)
+    : status = null,
+      retryAfter = null,
+      permanent = true;
 
   final int? status;
   final Duration? retryAfter;
   final String? error;
+  final bool permanent;
 
   bool get isOk => status == 200;
 
   /// Worth another attempt: a network failure, 429 or a 5xx. A 404 (or any
   /// other 4xx) will not change, so it is not.
   bool get isTransient =>
-      error != null || status == 429 || (status != null && status! >= 500);
+      (error != null && !permanent) ||
+      status == 429 ||
+      (status != null && status! >= 500);
 
   String get describe => error ?? 'HTTP $status';
 }
@@ -141,11 +159,28 @@ Duration? parseRetryAfter(String? value, DateTime now) {
   }
 }
 
+/// The longest all the waits of one [fetchWithRetry] call may add up to. With
+/// the connect and idle timeouts below, one source is bounded at roughly
+/// 4 x (30 s + 60 s) of attempts plus this.
+const maxTotalRetryWait = Duration(seconds: 120);
+
+/// How long a connection may take, and how long a transfer may stall. The same
+/// values as litertlm_dart's `downloadVerified`.
+const connectTimeout = Duration(seconds: 30);
+const idleTimeout = Duration(seconds: 60);
+
 /// Downloads through [attempt], up to [maxAttempts] times, retrying only what
-/// can change: a network failure, 429 and 5xx. A 404 or other 4xx ends it at
-/// once (the caller then tries the next source). Each retry is logged with
-/// the attempt, the reason and the wait. Returns false when the source cannot
-/// serve the file, as [ArchiveFetch] does.
+/// can change: a network failure, 429 and 5xx. A 404 or other 4xx, and a
+/// certificate failure, end it at once (the caller then tries the next
+/// source). Each retry is logged with the attempt, the reason and the wait; a
+/// wait that would take the total past [maxTotalRetryWait] ends it too.
+/// Returns false when the source cannot serve the file, as [ArchiveFetch]
+/// does.
+///
+/// The policy differs from litertlm_dart's `downloadVerified` (3 attempts,
+/// linear 2 s x n, `Retry-After` ignored): this one is 429-aware, because
+/// Maven Central answers 429 with a `Retry-After`. That package is left as it
+/// is; the same policy is proposed for it separately.
 ///
 /// Checksum verification is not here: it happens on the downloaded bytes in
 /// [fetchPinnedArchive], which never retries a mismatch.
@@ -157,7 +192,9 @@ Future<bool> fetchWithRetry(
   int maxAttempts = 4,
   Future<void> Function(Duration) sleep = _sleep,
   double Function() jitter = _jitter,
+  Duration maxTotal = maxTotalRetryWait,
 }) async {
+  var waited = Duration.zero;
   for (var n = 1; n <= maxAttempts; n++) {
     final result = await attempt(url, dest);
     if (result.isOk) return true;
@@ -174,6 +211,15 @@ Future<bool> fetchWithRetry(
       return false;
     }
     final wait = retryWait(n + 1, result.retryAfter, jitter());
+    if (waited + wait > maxTotal) {
+      log(
+        'download failed (${result.describe}) for $url: giving up, the next '
+        'wait of ${wait.inSeconds} s would pass the ${maxTotal.inSeconds} s '
+        'budget',
+      );
+      return false;
+    }
+    waited += wait;
     log(
       'download failed (${result.describe}) for $url: attempt $n of '
       '$maxAttempts, retrying in ${(wait.inMilliseconds / 1000).toStringAsFixed(1)} s',
@@ -198,14 +244,15 @@ Future<bool> httpArchiveFetch(Uri url, File dest, void Function(String) log) =>
 /// HTTP protocol) are results; anything else, a local write failing for one,
 /// is thrown: trying again would only repeat it and then blame the network.
 Future<AttemptResult> _httpAttempt(Uri url, File dest) async {
-  final client = HttpClient();
+  final client = HttpClient()..connectionTimeout = connectTimeout;
   try {
     final HttpClientResponse response;
     try {
-      final request = await client.getUrl(url);
+      final request = await client.getUrl(url).timeout(connectTimeout);
       request.followRedirects = true;
-      response = await request.close();
+      response = await request.close().timeout(connectTimeout);
     } on Exception catch (e) {
+      if (_isCertificateError(e)) return AttemptResult.permanentError('$e');
       if (!_isNetworkError(e)) rethrow;
       return AttemptResult.networkError('$e');
     }
@@ -228,7 +275,12 @@ Future<AttemptResult> _httpAttempt(Uri url, File dest) async {
     Object? failure;
     StackTrace? failureStack;
     try {
-      await for (final chunk in response) {
+      await for (final chunk in response.timeout(
+        idleTimeout,
+        onTimeout: (sink) => sink.addError(
+          TimeoutException('no data for ${idleTimeout.inSeconds} s'),
+        ),
+      )) {
         await file.writeFrom(chunk);
       }
     } on Exception catch (e, st) {
@@ -238,6 +290,9 @@ Future<AttemptResult> _httpAttempt(Uri url, File dest) async {
       await file.close();
     }
     if (failure != null) {
+      if (_isCertificateError(failure)) {
+        return AttemptResult.permanentError('download interrupted: $failure');
+      }
       if (!_isNetworkError(failure)) {
         Error.throwWithStackTrace(failure, failureStack!);
       }
@@ -251,7 +306,16 @@ Future<AttemptResult> _httpAttempt(Uri url, File dest) async {
 
 /// A failure of the source or the network, as opposed to the local machine.
 bool _isNetworkError(Object e) =>
-    e is SocketException || e is HttpException || e is TlsException;
+    e is SocketException ||
+    e is HttpException ||
+    e is TlsException ||
+    e is TimeoutException;
+
+/// An untrusted or invalid certificate: a proxy or clock problem that the
+/// next attempt meets again.
+bool _isCertificateError(Object e) =>
+    e is CertificateException ||
+    (e is HandshakeException && '$e'.contains('CERTIFICATE'));
 
 /// Deletes a partial or rejected download without failing: a file still held
 /// open (Windows) is truncated by the next source's `openWrite` anyway.

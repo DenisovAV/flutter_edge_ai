@@ -26,7 +26,7 @@ What works today, by engine package:
 | Package | Embedding decider | Language-model decider | Decision model |
 |---|---|---|---|
 | `flutter_edge_ai_litertlm` | Yes: EmbeddingGemma 2 (`.litertlm`) and EmbeddingGemma 1 or Gecko (`.tflite`), native and web | Yes, native on the CPU and the GPU. Refused on the NPU (its executor rolls back one token only), on GPU_ARTISAN and on the web (no scoring in `@litert-lm/core`) | No provider |
-| `flutter_edge_ai_onnx` | Yes: a `.onnx` embedder with its tokenizer, native and web | No: the engine has no option scoring | No provider |
+| `flutter_edge_ai_onnx` | Yes: a `.onnx` embedder with its tokenizer, natively on the hosts `flutter_edge_ai_onnx` supports (macOS arm64, Linux x64, Windows x64 and arm64, Android arm64, iOS arm64), and on the web for WordPiece (MiniLM-family) models only | No: the engine has no option scoring | No provider |
 | `flutter_edge_ai_llama` | Yes: a GGUF embedder, native only (the web is refused) | No: the engine has no option scoring | No provider |
 | `flutter_edge_ai_mediapipe` | No: no embedding backend | No: no scoring call in the package | No provider |
 | `flutter_edge_ai_builtin_ai` | No: no embedding API | No: the built-in AI APIs return no logits | No provider |
@@ -40,7 +40,7 @@ What works today, by engine package:
 - No package of this repository ships a decision-model provider. The role is
   in core for engine packages to implement.
 - Web: embedding deciders work with `flutter_edge_ai_litertlm` and
-  `flutter_edge_ai_onnx`. Language-model deciders do not run on the web.
+  `flutter_edge_ai_onnx` (WordPiece models only). Language-model deciders do not run on the web.
 - NPU: only an embedding decider can follow its embedder onto an NPU. A
   language-model decider is refused there.
 

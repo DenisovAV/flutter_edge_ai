@@ -1,8 +1,11 @@
 // DecisionModel.createDecider and the Decider core builds around an engine's
 // DecisionSession (design 12.1).
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_edge_ai/engine.dart';
+import 'package:flutter_edge_ai/src/decision/option_scoring_decider.dart'
+    show DecisionSection, decisionContractVersion;
 import 'package:flutter_edge_ai/src/decision_model/decision_model.dart'
     show closeDecisionModel;
 import 'package:flutter_edge_ai/src/lifecycle/core_closer.dart'
@@ -19,6 +22,12 @@ void main() {
     ],
   );
   final options = [DeciderOption('billing'), DeciderOption('support')];
+  const provenance = DeciderProvenance(
+    method: DeciderMethod.crossEncoder,
+    calibration: 'supplied',
+    encodeTime: Duration.zero,
+    scoreTime: Duration.zero,
+  );
 
   group('createDecider checks its arguments against the description', () {
     test('a question type the model does not answer is unsupported', () async {
@@ -84,6 +93,441 @@ void main() {
         );
       },
     );
+  });
+
+  group('the answer space of a noul and a score question', () {
+    const all = {
+      DeciderQuestionType.choice,
+      DeciderQuestionType.noul,
+      DeciderQuestionType.score,
+    };
+    final levels = [
+      DeciderOption('0', description: 'Wrong'),
+      DeciderOption('1', description: 'Partly right'),
+      DeciderOption('2', description: 'Right'),
+    ];
+
+    DeciderAnswer noulAnswer() => DeciderAnswer(
+      choice: 'yes',
+      ranked: const [
+        RankedOption(id: 'yes', score: 0.7, probability: 0.7),
+        RankedOption(id: 'no', score: 0.3, probability: 0.3),
+      ],
+      scoreKind: ScoreKind.probability,
+      margin: 0.4,
+      provenance: provenance,
+      probabilities: const {'yes': 0.7, 'no': 0.3},
+      questionType: DeciderQuestionType.noul,
+    );
+
+    DeciderAnswer scoreAnswer(Map<String, String> legend) {
+      final ids = legend.keys.toList();
+      return DeciderAnswer(
+        choice: ids.first,
+        ranked: [
+          for (var i = 0; i < ids.length; i++)
+            RankedOption(
+              id: ids[i],
+              score: 1 - i / 10,
+              probability: i == 0 ? 0.5 : 0.5 / (ids.length - 1),
+            ),
+        ],
+        scoreKind: ScoreKind.probability,
+        margin: 0.1,
+        provenance: provenance,
+        probabilities: {
+          for (var i = 0; i < ids.length; i++)
+            ids[i]: i == 0 ? 0.5 : 0.5 / (ids.length - 1),
+        },
+        questionType: DeciderQuestionType.score,
+        legend: legend,
+      );
+    }
+
+    final input = DeciderInput(EmbeddingInput.text('the answer'));
+
+    test('a noul question takes no and yes, with or without texts', () async {
+      for (final noul in [
+        [DeciderOption('no'), DeciderOption('yes')],
+        [
+          DeciderOption('no', description: 'Not urgent'),
+          DeciderOption('yes', description: 'Urgent'),
+        ],
+      ]) {
+        final model = _FakeModel(spec, types: all);
+        final decider = await model.createDecider(
+          question: 'Urgent?',
+          options: noul,
+          questionType: DeciderQuestionType.noul,
+        );
+        model.sessions.single.reply = noulAnswer();
+        expect(model.sessions.single.request.options.map((o) => o.id), [
+          'no',
+          'yes',
+        ]);
+        expect(decider.options.map((o) => o.id), ['no', 'yes']);
+        expect((await decider.choose(input)).choice, 'yes');
+      }
+    });
+
+    test('a noul question without options reaches the session with none, '
+        'nothing added', () async {
+      final model = _FakeModel(spec, types: all);
+      final decider = await model.createDecider(
+        question: 'Urgent?',
+        questionType: DeciderQuestionType.noul,
+      );
+      model.sessions.single.reply = noulAnswer();
+      expect(model.sessions.single.request.options, isEmpty);
+      expect(decider.options, isEmpty);
+      expect((await decider.choose(input)).choice, 'yes');
+    });
+
+    test('a score question takes its levels; the request carries them and '
+        'the candidates are their ids', () async {
+      final model = _FakeModel(spec, types: all);
+      final decider = await model.createDecider(
+        question: 'How helpful?',
+        options: levels,
+        questionType: DeciderQuestionType.score,
+      );
+      final session = model.sessions.single;
+      expect(session.request.options.map((o) => o.description), [
+        'Wrong',
+        'Partly right',
+        'Right',
+      ]);
+      session.reply = scoreAnswer({
+        '0': 'Wrong',
+        '1': 'Partly right',
+        '2': 'Right',
+      });
+      final answer = await decider.choose(input);
+      expect(answer.legend, {'0': 'Wrong', '1': 'Partly right', '2': 'Right'});
+      expect(session.lastCandidates, ['0', '1', '2']);
+    });
+
+    test('a score level keeps its examples', () async {
+      final model = _FakeModel(spec, types: all);
+      await model.createDecider(
+        question: 'How helpful?',
+        options: [
+          DeciderOption(
+            '0',
+            description: 'Wrong',
+            examples: [EmbeddingInput.text('no')],
+          ),
+          DeciderOption('1', description: 'Right'),
+        ],
+        questionType: DeciderQuestionType.score,
+      );
+      expect(
+        model.sessions.single.request.options.first.examples,
+        hasLength(1),
+      );
+    });
+
+    group('maxOptions', () {
+      test('bounds the levels of a score question, saying so', () async {
+        final model = _FakeModel(spec, types: all, maxOptions: 2);
+        await expectLater(
+          model.createDecider(
+            question: 'How helpful?',
+            options: levels,
+            questionType: DeciderQuestionType.score,
+          ),
+          throwsA(
+            isA<ArgumentError>().having(
+              (e) => e.message,
+              'message',
+              contains('levels'),
+            ),
+          ),
+        );
+        expect(model.opened, 0);
+      });
+
+      test('bounds the options of a choice question, as before', () async {
+        final model = _FakeModel(spec, types: all, maxOptions: 2);
+        await expectLater(
+          model.createDecider(
+            question: 'Who?',
+            options: [for (var i = 0; i < 3; i++) DeciderOption('o$i')],
+          ),
+          throwsA(
+            isA<ArgumentError>().having(
+              (e) => e.message,
+              'message',
+              contains('options Laya S256 takes'),
+            ),
+          ),
+        );
+      });
+
+      test('maxLevels bounds the levels instead of maxOptions', () async {
+        final tight = _FakeModel(
+          spec,
+          types: all,
+          maxOptions: 10,
+          maxLevels: 2,
+        );
+        await expectLater(
+          tight.createDecider(
+            question: 'How helpful?',
+            options: levels,
+            questionType: DeciderQuestionType.score,
+          ),
+          throwsA(
+            isA<ArgumentError>().having(
+              (e) => e.message,
+              'message',
+              contains('2 levels'),
+            ),
+          ),
+        );
+        final wide = _FakeModel(spec, types: all, maxOptions: 1, maxLevels: 3);
+        await wide.createDecider(
+          question: 'How helpful?',
+          options: levels,
+          questionType: DeciderQuestionType.score,
+        );
+        expect(wide.opened, 1);
+      });
+
+      test('maxLevels does not bound a choice question', () async {
+        final model = _FakeModel(spec, types: all, maxOptions: 3, maxLevels: 1);
+        await model.createDecider(
+          question: 'Who?',
+          options: [for (var i = 0; i < 3; i++) DeciderOption('o$i')],
+        );
+        expect(model.opened, 1);
+      });
+
+      test('a maxLevels below 1 is refused', () {
+        for (final bad in [0, -1]) {
+          expect(
+            () => DecisionModelDescription(
+              questionTypes: all,
+              maxInputTokens: 256,
+              backends: {PreferredBackend.cpu},
+              maxLevels: bad,
+            ),
+            throwsArgumentError,
+          );
+        }
+      });
+
+      test('does not bound a noul question\'s two answers', () async {
+        final model = _FakeModel(spec, types: all, maxOptions: 1);
+        await model.createDecider(
+          question: 'Urgent?',
+          options: [DeciderOption('no'), DeciderOption('yes')],
+          questionType: DeciderQuestionType.noul,
+        );
+        expect(model.opened, 1);
+      });
+    });
+
+    final refused = <String, (DeciderQuestionType, List<DeciderOption>)>{
+      'a noul with yes before no': (
+        DeciderQuestionType.noul,
+        [DeciderOption('yes'), DeciderOption('no')],
+      ),
+      'a noul with one option': (
+        DeciderQuestionType.noul,
+        [DeciderOption('no')],
+      ),
+      'a noul with a third option': (
+        DeciderQuestionType.noul,
+        [DeciderOption('no'), DeciderOption('yes'), DeciderOption('maybe')],
+      ),
+      'a score with no levels': (DeciderQuestionType.score, const []),
+      'a score whose levels skip one': (
+        DeciderQuestionType.score,
+        [
+          DeciderOption('0', description: 'a'),
+          DeciderOption('2', description: 'b'),
+        ],
+      ),
+      'a score whose levels start at 1': (
+        DeciderQuestionType.score,
+        [
+          DeciderOption('1', description: 'a'),
+          DeciderOption('2', description: 'b'),
+        ],
+      ),
+      'a score whose levels are not numbers': (
+        DeciderQuestionType.score,
+        [
+          DeciderOption('a', description: 'a'),
+          DeciderOption('b', description: 'b'),
+        ],
+      ),
+      'a score whose levels are out of order': (
+        DeciderQuestionType.score,
+        [
+          DeciderOption('1', description: 'b'),
+          DeciderOption('0', description: 'a'),
+        ],
+      ),
+      'a score level without a text': (
+        DeciderQuestionType.score,
+        [DeciderOption('0', description: 'a'), DeciderOption('1')],
+      ),
+      'a score with one level': (
+        DeciderQuestionType.score,
+        [DeciderOption('0', description: 'a')],
+      ),
+    };
+    for (final MapEntry(key: why, value: (type, given)) in refused.entries) {
+      test('$why is an ArgumentError, before any session', () async {
+        final model = _FakeModel(spec, types: all);
+        await expectLater(
+          model.createDecider(
+            question: 'Q?',
+            options: given,
+            questionType: type,
+          ),
+          throwsArgumentError,
+        );
+        expect(model.opened, 0);
+      });
+    }
+
+    group('a score answer\'s legend is checked against the levels', () {
+      final other = <String, Map<String, String>>{
+        'another text': {'0': 'Wrong', '1': 'Mostly right', '2': 'Right'},
+        'another count': {'0': 'Wrong', '1': 'Partly right'},
+      };
+      for (final MapEntry(key: why, value: legend) in other.entries) {
+        test('$why is a StateError and the model stays open', () async {
+          final model = _FakeModel(spec, types: all);
+          final decider = await model.createDecider(
+            question: 'How helpful?',
+            options: levels,
+            questionType: DeciderQuestionType.score,
+          );
+          model.sessions.single.reply = scoreAnswer(legend);
+          await expectLater(
+            decider.choose(input),
+            throwsA(
+              isA<StateError>().having(
+                (e) => e.message,
+                'message',
+                contains('legend'),
+              ),
+            ),
+          );
+          expect(model.isClosed, isFalse);
+          expect(decider.isClosed, isFalse);
+          // Both still serve.
+          model.sessions.single.reply = scoreAnswer({
+            '0': 'Wrong',
+            '1': 'Partly right',
+            '2': 'Right',
+          });
+          expect((await decider.choose(input)).choice, '0');
+          expect(
+            await model.createDecider(
+              question: 'Again?',
+              options: levels,
+              questionType: DeciderQuestionType.score,
+            ),
+            isA<Decider>(),
+          );
+        });
+      }
+
+      test('a provider that ignores the request\'s levels and answers with '
+          'its own file\'s is refused when they differ, and passes when '
+          'they are equal', () async {
+        const file = {'0': 'Bad', '1': 'Good'};
+        final differs = _FakeModel(spec, types: all);
+        final decider = await differs.createDecider(
+          question: 'How helpful?',
+          options: levels,
+          questionType: DeciderQuestionType.score,
+        );
+        differs.sessions.single.reply = scoreAnswer(file);
+        await expectLater(decider.choose(input), throwsStateError);
+
+        final same = _FakeModel(spec, types: all);
+        final matching = await same.createDecider(
+          question: 'How helpful?',
+          options: [
+            DeciderOption('0', description: 'Bad'),
+            DeciderOption('1', description: 'Good'),
+          ],
+          questionType: DeciderQuestionType.score,
+        );
+        same.sessions.single.reply = scoreAnswer(file);
+        expect((await matching.choose(input)).legend, file);
+      });
+    });
+
+    test('createDecider\'s verdict on a section\'s options is the section '
+        'parser\'s', () async {
+      // The same option lists, as the role is given them and as a section
+      // lists them: one answer space, one rule.
+      final cases = <(DeciderQuestionType, List<(String, String?)>)>[
+        (DeciderQuestionType.noul, [('no', null), ('yes', null)]),
+        (DeciderQuestionType.noul, [('yes', null), ('no', null)]),
+        (DeciderQuestionType.noul, [('no', null)]),
+        (DeciderQuestionType.noul, [('no', 'n'), ('yes', 'y'), ('x', null)]),
+        (DeciderQuestionType.score, [('0', 'a'), ('1', 'b')]),
+        (DeciderQuestionType.score, [('0', 'a'), ('1', 'b'), ('2', 'c')]),
+        (DeciderQuestionType.score, [('0', 'a')]),
+        (DeciderQuestionType.score, [('0', null)]),
+        (DeciderQuestionType.score, [('0', 'a'), ('1', null)]),
+        (DeciderQuestionType.score, [('0', 'a'), ('2', 'c')]),
+        (DeciderQuestionType.score, [('1', 'a'), ('2', 'c')]),
+        (DeciderQuestionType.score, [('1', 'b'), ('0', 'a')]),
+        (DeciderQuestionType.score, [('a', 'a'), ('b', 'b')]),
+      ];
+      var taken = 0;
+      for (final (type, given) in cases) {
+        DecisionSection section() => DecisionSection.parse(
+          jsonEncode({
+            'contract_version': decisionContractVersion,
+            'type': type.name,
+            'question': 'Q?',
+            'options': [
+              for (final (id, text) in given) {'id': id, 'description': ?text},
+            ],
+            'none_option': null,
+            'scoring': 'unique_prefix',
+            'terminator': '<end_of_turn>',
+            'scored_lengths': List.filled(given.length, 1),
+            'temperature': 1.0,
+            'abstain_rule': null,
+            'abstain_below': null,
+          }),
+        );
+        var sectionTakes = true;
+        try {
+          section();
+        } on FormatException {
+          sectionTakes = false;
+        }
+        var roleTakes = true;
+        try {
+          await _FakeModel(spec, types: all).createDecider(
+            question: 'Q?',
+            options: [
+              for (final (id, text) in given)
+                DeciderOption(id, description: text),
+            ],
+            questionType: type,
+          );
+        } on ArgumentError {
+          roleTakes = false;
+        }
+        expect(roleTakes, sectionTakes, reason: '${type.name} $given');
+        if (sectionTakes) taken++;
+      }
+      // Not vacuous: some lists are taken, some are refused.
+      expect(taken, 3);
+    });
   });
 
   test('a spec names exactly one file', () {
@@ -520,18 +964,24 @@ void main() {
 }
 
 final class _FakeModel extends DecisionModel {
-  _FakeModel(this.spec);
+  _FakeModel(
+    this.spec, {
+    Set<DeciderQuestionType> types = const {DeciderQuestionType.choice},
+    int? maxOptions = 8,
+    int? maxLevels,
+  }) : description = DecisionModelDescription(
+         questionTypes: types,
+         maxInputTokens: 256,
+         backends: {PreferredBackend.cpu},
+         maxOptions: maxOptions,
+         maxLevels: maxLevels,
+       );
 
   @override
   final DecisionModelSpec spec;
 
   @override
-  final description = DecisionModelDescription(
-    questionTypes: {DeciderQuestionType.choice},
-    maxInputTokens: 256,
-    backends: {PreferredBackend.cpu},
-    maxOptions: 8,
-  );
+  final DecisionModelDescription description;
 
   @override
   PreferredBackend get activeBackend => PreferredBackend.cpu;
@@ -585,11 +1035,15 @@ final class _FakeSession implements DecisionSession {
   /// Answered instead of the usual one, when set.
   DeciderAnswer? reply;
 
+  /// The candidates of the last request answered.
+  List<String>? lastCandidates;
+
   @override
   Future<DeciderAnswer> answer(
     DeciderRequest request, {
     CancelToken? cancelToken,
   }) async {
+    lastCandidates = request.candidates;
     await gate;
     await answerHook?.call();
     if (failure case final f?) throw f;

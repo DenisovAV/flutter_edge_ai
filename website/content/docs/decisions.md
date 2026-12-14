@@ -659,6 +659,32 @@ final decider = await model.createDecider(
   Replacing the active model leaves it open.
 - On the web this hold covers the tab that opened the model, not other tabs.
 
+`createDecider` takes the answer space as `options` for each kind of question:
+
+| Question | Options | Limit |
+|---|---|---|
+| Choice | your options, unique ids, required | `maxOptions` |
+| Noul | none, or `no` and `yes` in that order, each optionally with a description | none |
+| Score | the levels `"0"` … `"K − 1"`, lowest first, K ≥ 2, each with its text in `description` | `maxLevels`, else `maxOptions` |
+
+```dart
+final quality = await model.createDecider(
+  question: 'How helpful was the answer?',
+  questionType: DeciderQuestionType.score,
+  options: [
+    DeciderOption('0', description: 'Wrong or harmful'),
+    DeciderOption('1', description: 'Partly right'),
+    DeciderOption('2', description: 'Right and complete'),
+  ],
+);
+```
+
+Core builds the answer's `legend` from the levels and refuses a provider's
+answer whose legend differs (`StateError`; the model stays open). The
+provider reads the options from its request: one that cannot use examples or
+a Noul's descriptions refuses them with `ArgumentError`. A scale the model
+was not trained on is expressible this way, not reliable.
+
 ## Jev Choice JSON
 
 `DeciderOption.fromJevChoice(question)` turns a Jev (TypeSafe AI) Choice
@@ -686,11 +712,12 @@ questions only: `noul` and `score` throw `ArgumentError`.
 | `DeciderInput.context` to a decider without `supportsContext` (none in this release); `among` to one without `supportsAmong`; an input modality not in `capabilities.modalities` | `DeciderUnsupportedException` |
 | `InferenceModel.createDecider` on a model whose engine does not score options (every model on the web), a file without a `litetune.decision` section or with one this release does not read, the NPU or a model that reports no backend, a tokenizer that splits the options otherwise than the calibration saw, a decision that cannot fit the model's `maxTokens`, an engine whose scoring self-check gives no answer; a language-model decider's engine returning scores that are not log-probabilities; `toArtifact()` on a decider with nothing to store | `DeciderUnsupportedException` |
 | `DeciderMethod.optionScoring` given to `EmbeddingModel.createDecider` | `ArgumentError` |
+| `DecisionModel.createDecider`: a Choice without options, a Noul whose options are not empty or `no`, `yes`, a Score whose options are not its levels with texts, more than `maxOptions` options or `maxLevels` levels | `ArgumentError` |
 | An artifact from another embedding space; core's replacement embedder in another space | `DeciderSpaceMismatchException` |
 | A malformed, contradictory or newer artifact | `FormatException` |
 | An input longer than the model's limit — never truncated | `EmbeddingInputTooLongException` |
 | `createDecider`, `choose` or `chooseAll` cancelled; a `choose` running when its decider is closed | `DeciderCancelledException` |
-| A vector that is not finite or has the wrong length; an option whose inputs cancel out; `choose` after `close` | `StateError` |
+| A vector that is not finite or has the wrong length; an option whose inputs cancel out; `choose` after `close`; a decision model's Score answer whose legend differs from the request's levels | `StateError` |
 
 Every error of a method that returns a future arrives as a failed future;
 `toArtifact()`, the `DeciderOption` constructor, `DeciderOption.fromJevChoice`

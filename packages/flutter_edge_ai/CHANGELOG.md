@@ -1,3 +1,6 @@
+## 2.9.3
+- **Behaviour change:** decision models take a Score's levels and a Noul's `no`/`yes` as `options`, a Score without levels throws; `DecisionModelDescription.maxLevels` added.
+
 ## 2.9.2
 - `Message.narration` keeps a call turn's text before the call; transcripts gain format v2.
 

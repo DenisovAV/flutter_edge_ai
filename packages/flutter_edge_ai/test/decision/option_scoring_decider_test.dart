@@ -403,6 +403,28 @@ void main() {
           ..['abstain_below'] = null,
         'never abstains',
       ),
+      'one score level, with its text': (
+        (p) => p
+          ..['type'] = 'score'
+          ..['options'] = [
+            {'id': '0', 'description': 'low'},
+          ]
+          ..['scored_lengths'] = [1]
+          ..['abstain_rule'] = null
+          ..['abstain_below'] = null,
+        'two levels',
+      ),
+      'one score level, without its text': (
+        (p) => p
+          ..['type'] = 'score'
+          ..['options'] = [
+            {'id': '0'},
+          ]
+          ..['scored_lengths'] = [1]
+          ..['abstain_rule'] = null
+          ..['abstain_below'] = null,
+        'levels "0", "1", … lowest first',
+      ),
       'a score level without its text': (
         (p) => p
           ..['type'] = 'score'

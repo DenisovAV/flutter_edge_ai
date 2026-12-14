@@ -20,6 +20,7 @@ final class DecisionModelDescription {
     required this.maxInputTokens,
     required Set<PreferredBackend> backends,
     this.maxOptions,
+    this.maxLevels,
   }) : questionTypes = Set.unmodifiable(questionTypes),
        backends = Set.unmodifiable(backends) {
     if (this.questionTypes.isEmpty) {
@@ -31,13 +32,24 @@ final class DecisionModelDescription {
     if (maxOptions case final n? when n < 1) {
       throw ArgumentError.value(n, 'maxOptions');
     }
+    if (maxLevels case final n? when n < 1) {
+      throw ArgumentError.value(n, 'maxLevels');
+    }
   }
 
-  /// The kinds of question its deciders answer.
+  /// The kinds of question its deciders answer. A provider that lists
+  /// `score` takes the levels from the request's options (see
+  /// `DecisionSessionRequest.options`).
   final Set<DeciderQuestionType> questionTypes;
 
-  /// The most options a choice decider takes; null for no bound.
+  /// The most options a choice decider takes; null for no bound. It does
+  /// not bound a score decider's levels (see [maxLevels]) or a noul
+  /// decider's two answers.
   final int? maxOptions;
+
+  /// The most levels a score decider takes; null for [maxOptions]'s bound,
+  /// and for no bound when that is null too.
+  final int? maxLevels;
 
   /// The token window the model is proven on: a longer request is refused
   /// with `DeciderInputTooLongException`, never cut.

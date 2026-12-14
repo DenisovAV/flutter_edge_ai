@@ -26,6 +26,7 @@ import '../embedding/embedding_modality.dart';
 import '../interface.dart'
     show InferenceModel, openOptionScorerOf, readDecisionSectionOf;
 import '../model_management/cancel_token.dart' show CancelToken;
+import 'answer_space.dart';
 import 'decider.dart';
 import 'decider_exceptions.dart';
 import 'decider_method.dart';
@@ -263,25 +264,26 @@ final class DecisionSection {
           'and none_option are null',
         );
       }
+      final space = [
+        for (final o in options) (id: o.id, description: o.description),
+      ];
       if (type == 'noul') {
-        if (options.length != 2 ||
-            options[0].id != 'no' ||
-            options[1].id != 'yes') {
+        if (noulOptionsFault(space) != null) {
           throw const FormatException(
             'a noul question\'s options are "no" and "yes", in that order',
           );
         }
       } else {
-        for (var i = 0; i < options.length; i++) {
-          if (options[i].id != '$i' || options[i].description == null) {
+        switch (scoreLevelsFault(space)) {
+          case AnswerSpaceFault.scoreLevels:
             throw const FormatException(
               'a score question\'s options are the levels "0", "1", … lowest '
               'first, each with its text',
             );
-          }
-        }
-        if (options.length < 2) {
-          throw const FormatException('a score question has two levels');
+          case AnswerSpaceFault.scoreTooFewLevels:
+            throw const FormatException('a score question has two levels');
+          case _:
+            break;
         }
       }
     }

@@ -1,5 +1,36 @@
 # Migration guide
 
+## flutter_edge_ai 2.9.3
+
+### Decision models: the answer space is `options` for every question type
+
+`DecisionModel.createDecider` now takes the answer space as `options` for all
+three question types, as `InferenceModel.createDecider` does:
+
+- Choice: the options, as before.
+- Noul: no options, or exactly `no` and `yes` in that order, each optionally
+  with a `description`. Core adds nothing when you pass none.
+- Score: the levels `"0"`, `"1"`, … `"K - 1"`, lowest first, K >= 2, each with
+  its text in `description`. A Score question without levels is now an
+  `ArgumentError`. Core builds the answer's `legend` from them and refuses a
+  provider's answer whose legend differs with a `StateError` from `choose`
+  (the model stays open).
+
+For providers (`DecisionModelProvider`):
+
+- A provider that lists `score` reads its levels from `request.options`
+  (`options[i].description` is level `i`), refuses a request that differs from
+  levels in its own file with `ArgumentError`, and refuses what it cannot use
+  (`examples`, a Noul's descriptions) with `ArgumentError`.
+- `request.options` and `DeciderRequest.candidates` are no longer always empty
+  for Noul and Score: a Score request carries its levels, a Noul request
+  `no`/`yes` when the app passed them. Do not read empty candidates of a Noul
+  question as an abstention.
+- New `DecisionModelDescription.maxLevels` (`int?`, positive when set) bounds
+  a Score question's levels; when null `maxOptions` bounds them. `maxOptions`
+  bounds Choice options; neither bounds a Noul's two answers. A provider that
+  lists `score` with `maxOptions` set keeps the same bound for its levels.
+
 ## flutter_edge_ai 2.9.2
 
 ### Upgrading

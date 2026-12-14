@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show VoidCallback;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart' show warnInRelease;
 import 'package:flutter_edge_ai/src/lifecycle/core_closer.dart' show CoreCloser;
+import 'package:flutter_edge_ai/src/decision/answer_space.dart';
 import 'package:flutter_edge_ai/src/decision/decider.dart';
 import 'package:flutter_edge_ai/src/decision/decider_exceptions.dart';
 import 'package:flutter_edge_ai/src/decision/decider_option.dart';
@@ -53,8 +54,16 @@ final class DecisionSessionRequest {
 
   final String question;
 
-  /// The options of a choice question, in the order given; empty for a Noul
-  /// or a Score question. Unmodifiable.
+  /// The answer space as the caller gave it, in the order given.
+  /// Unmodifiable. Core has checked its shape: a choice question's options; a
+  /// score question's levels `"0"` … `"K − 1"`, lowest first, K ≥ 2, each with
+  /// its text in `description`; a noul question's `no` and `yes`, or empty
+  /// when the caller passed none (core adds nothing). `examples` are as the
+  /// caller gave them. A provider whose levels or answers come from its own
+  /// file refuses a score request whose options differ from them with
+  /// [ArgumentError], and never ignores them; one that cannot use the
+  /// options' `examples` or a noul question's descriptions says so the same
+  /// way.
   final List<DeciderOption> options;
 
   final DeciderQuestionType questionType;
@@ -71,7 +80,10 @@ final class DecisionSessionRequest {
 @experimental
 abstract interface class DecisionSession {
   /// The answer to [request], whose candidates are the session's options
-  /// (all of them: a decision model's decider has no `among`). Throws
+  /// (all of them: a decision model's decider has no `among`; none for a noul
+  /// question created without options). A score answer's `legend` is the
+  /// request's options' descriptions by level id; core refuses one that
+  /// differs with [StateError]. Throws
   /// `DeciderInputTooLongException` for a request longer than the model's
   /// window, never truncating it.
   Future<DeciderAnswer> answer(
@@ -151,10 +163,23 @@ abstract base class DecisionModel {
 
   /// A decider for [question] over this model.
   ///
-  /// [options] are required for a [DeciderQuestionType.choice] question
-  /// (unique ids, at most `description.maxOptions`) and must be empty for a
-  /// Noul or a Score question: [ArgumentError] otherwise, as for an empty
-  /// [question]. A [questionType] the model does not answer is
+  /// [options] are the answer space, as for `InferenceModel.createDecider`:
+  ///
+  /// - [DeciderQuestionType.choice]: the options, required, unique ids, at
+  ///   most `description.maxOptions`.
+  /// - [DeciderQuestionType.noul]: empty, or exactly `no` and `yes` in that
+  ///   order, each optionally with a description. Core does not add them when
+  ///   empty.
+  /// - [DeciderQuestionType.score]: the levels `"0"`, `"1"`, … `"K − 1"`,
+  ///   lowest first, K ≥ 2, each with its text in `description`, at most
+  ///   `description.maxLevels` (`maxOptions` when that is null) of them. The answer's `legend` is built from
+  ///   them, and a provider's answer with another legend is a [StateError]
+  ///   from `choose`.
+  ///
+  /// `DeciderOption.examples` are passed to the provider as given; a provider
+  /// that cannot use them refuses them with [ArgumentError]. Any other shape
+  /// is [ArgumentError], as for an empty [question]. A [questionType] the
+  /// model does not answer is
   /// [DeciderUnsupportedException]. [cancelToken] fails it with
   /// [DeciderCancelledException]; a closed model with [StateError]. A model
   /// closed while a decider's `choose` runs fails that `choose` with
@@ -182,6 +207,7 @@ abstract base class DecisionModel {
       );
     }
     final choice = identical(questionType, DeciderQuestionType.choice);
+    final score = identical(questionType, DeciderQuestionType.score);
     if (choice && options.isEmpty) {
       throw ArgumentError.value(
         options,
@@ -189,24 +215,61 @@ abstract base class DecisionModel {
         'a choice question needs options',
       );
     }
-    if (!choice && options.isNotEmpty) {
-      throw ArgumentError.value(
-        options,
-        'options',
-        'a ${questionType.name} question takes no options',
-      );
-    }
-    final ids = <String>{};
-    for (final option in options) {
-      if (!ids.add(option.id)) {
-        throw ArgumentError.value(option.id, 'options', 'repeats an id');
+    final space = [
+      for (final o in options) (id: o.id, description: o.description),
+    ];
+    if (identical(questionType, DeciderQuestionType.noul)) {
+      if (options.isNotEmpty && noulOptionsFault(space) != null) {
+        throw ArgumentError.value(
+          options,
+          'options',
+          'a noul question\'s options are empty, or "no" and "yes" in that '
+              'order',
+        );
+      }
+    } else if (score) {
+      if (options.isEmpty) {
+        throw ArgumentError.value(
+          options,
+          'options',
+          'a score question needs its levels as options: "0", "1", … lowest '
+              'first, each with its text in description',
+        );
+      }
+      switch (scoreLevelsFault(space)) {
+        case AnswerSpaceFault.scoreLevels:
+          throw ArgumentError.value(
+            options,
+            'options',
+            'a score question\'s options are the levels "0", "1", … lowest '
+                'first, each with a description',
+          );
+        case AnswerSpaceFault.scoreTooFewLevels:
+          throw ArgumentError.value(
+            options,
+            'options',
+            'a score question has at least two levels',
+          );
+        case _:
+          break;
+      }
+    } else {
+      final ids = <String>{};
+      for (final option in options) {
+        if (!ids.add(option.id)) {
+          throw ArgumentError.value(option.id, 'options', 'repeats an id');
+        }
       }
     }
-    if (description.maxOptions case final max? when options.length > max) {
+    final max = score
+        ? description.maxLevels ?? description.maxOptions
+        : description.maxOptions;
+    if ((choice || score) && max != null && options.length > max) {
       throw ArgumentError.value(
         options.length,
         'options',
-        'is more than the $max options ${spec.name} takes',
+        'is more than the $max ${score ? 'levels' : 'options'} '
+            '${spec.name} takes',
       );
     }
     throwIfDeciderCancelled(cancelToken);
@@ -277,7 +340,20 @@ abstract base class DecisionModel {
 
 /// Core's [Decider] over a [DecisionSession].
 final class _SessionDecider extends Decider {
-  _SessionDecider(this._model, this._session, this.options, this._type);
+  _SessionDecider(this._model, this._session, this.options, this._type)
+    : _legend = identical(_type, DeciderQuestionType.score)
+          ? scoreLegendOf([
+              for (final o in options) (id: o.id, description: o.description),
+            ])
+          : null;
+
+  /// A score question's expected legend, from its levels.
+  final Map<String, String>? _legend;
+
+  static bool _sameLegend(Map<String, String>? got, Map<String, String> want) =>
+      got != null &&
+      got.length == want.length &&
+      want.entries.every((e) => got[e.key] == e.value);
 
   final DecisionModel _model;
   final DecisionSession _session;
@@ -349,6 +425,15 @@ final class _SessionDecider extends Decider {
     }
     // A close while it ran drops its answer.
     if (isClosed) throw const DeciderCancelledException();
+    // A provider that answers a score question on levels of its own breaks
+    // the request, not its engine: the model stays open.
+    if (_legend case final expected?
+        when !_sameLegend(answer.legend, expected)) {
+      throw StateError(
+        '${_model.spec.name} answered a score question with the legend '
+        '${answer.legend}; the request\'s levels are $expected.',
+      );
+    }
     return answer;
   }
 

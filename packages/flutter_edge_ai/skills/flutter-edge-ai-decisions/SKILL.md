@@ -462,3 +462,11 @@ Register it with
   when both are one installation. Close it first. Replacing the active
   model leaves it open.
 - The hold covers only the web tab that opened the model.
+- `createDecider` takes the answer space as `options`: Choice its options
+  (`maxOptions`); Noul none or `no`, `yes` (each may have a description);
+  Score none (the provider's own levels, no legend check) or the levels
+  `DeciderOption('0', description: …)`, `'1'`, … lowest first, K >= 2, each
+  with a description (`maxLevels`, else `maxOptions`). Wrong shape:
+  `ArgumentError`. With levels, core builds the answer's `legend` from them;
+  a provider answer with another legend is a `StateError` from `choose`,
+  and the model stays open.

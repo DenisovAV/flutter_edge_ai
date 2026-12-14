@@ -13,6 +13,7 @@ import '../embedding/embedding_input.dart';
 import '../embedding/embedding_modality.dart';
 import '../message.dart';
 import '../model_management/cancel_token.dart' show CancelToken;
+import 'answer_space.dart';
 import 'decider_exceptions.dart';
 import 'decider_method.dart';
 import 'decider_option.dart';
@@ -758,7 +759,7 @@ final class DeciderAnswer {
       }
       return;
     }
-    final levels = [for (var i = 0; i < p.length; i++) '$i'];
+    final levels = scoreLevelIds(p.length);
     if (p.length < 2 || !levels.every(p.containsKey)) {
       throw ArgumentError.value(
         p.keys.toList(),
@@ -767,12 +768,9 @@ final class DeciderAnswer {
             'K ≥ 2',
       );
     }
-    final l = legend;
-    if (l == null ||
-        l.length != levels.length ||
-        !levels.every((level) => (l[level] ?? '').isNotEmpty)) {
+    if (!scoreLegendMatchesLevels(legend, levels.length)) {
       throw ArgumentError.value(
-        l?.keys.toList(),
+        legend?.keys.toList(),
         'legend',
         'a score answer has a non-empty text for each level and nothing else',
       );

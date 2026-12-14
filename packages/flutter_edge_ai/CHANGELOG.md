@@ -1,3 +1,6 @@
+## 2.9.3
+- Decision models take a Score's levels and a Noul's `no`/`yes` as `options`; `maxLevels` added (#1016).
+
 ## 2.9.2
 - `Message.narration` keeps a call turn's text before the call; transcripts gain format v2.
 

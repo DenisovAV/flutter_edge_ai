@@ -129,7 +129,7 @@ through this connector; the API of this package is unchanged.
 - **String constraints on XML-typed formats.** K2 Horizon and Muse Spark keep numeric
   argument constraints in their grammar but not string ones: Muse Spark rejects a
   violating call when parsing it, K2 Horizon passes it through. A tool with a string
-  parameter carrying `enum`, `pattern`, `minLength` or `maxLength` is therefore
+  parameter carrying `enum`, a string `const`, `pattern`, `minLength` or `maxLength` (typed or not, at any depth, in `anyOf`/`items`/`$defs` or `propertyNames`) is therefore
   refused (`UnsupportedError`, naming the parameter path) on those two formats
   instead of being weakened. Olala and GigaChat V3 constrain the whole argument schema.
 

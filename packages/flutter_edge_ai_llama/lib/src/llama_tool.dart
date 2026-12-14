@@ -191,9 +191,11 @@ Object? _canonical(Object? value) {
 
 const _stringConstraints = ['enum', 'pattern', 'minLength', 'maxLength'];
 
-/// Where a string parameter of [schema] carries `enum`, `pattern`,
+/// Where a string parameter of [schema] carries `enum`, `const`, `pattern`,
 /// `minLength` or `maxLength`, named like the other schema refusals
-/// (`tool "name" parameters.path`); null when none does.
+/// (`tool "name" parameters.path`); null when none does. A node without a
+/// `type` counts as a string for `pattern` and the length limits (they apply
+/// to strings only), and a `propertyNames` schema is walked like any other.
 String? stringConstraintPath(String toolName, Map<String, dynamic> schema) {
   String? walk(Object? node, String path) {
     if (node is List) {
@@ -205,12 +207,19 @@ String? stringConstraintPath(String toolName, Map<String, dynamic> schema) {
     }
     if (node is! Map) return null;
     final type = node['type'];
-    final isString =
-        type == 'string' || type is List && type.contains('string');
+    final mayBeString =
+        type == null ||
+        type == 'string' ||
+        type is List && type.contains('string');
     final enumValues = node['enum'];
     final stringEnum =
         enumValues is List && enumValues.any((value) => value is String);
-    if (isString && _stringConstraints.any(node.containsKey) || stringEnum) {
+    if (mayBeString &&
+            _stringConstraints.any(
+              (key) => key != 'enum' && node.containsKey(key),
+            ) ||
+        stringEnum ||
+        node['const'] is String) {
       return path;
     }
     for (final entry in node.entries) {

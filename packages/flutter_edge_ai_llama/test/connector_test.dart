@@ -2893,6 +2893,26 @@ void main() {
   });
 
   test(
+    'none with no tool turns: a plain reply at the token cap is not a tool failure',
+    () async {
+      engine.script = [
+        _chunk('plain truncated answer'),
+        _chunk(null, finishReason: 'length'),
+      ];
+      final chat = await model.openChat(
+        tools: [tool],
+        toolChoice: edge.ToolChoice.none,
+      );
+      await chat.addQuery(edge.Message.text(text: 'plain', isUser: true));
+      expect(
+        (await chat.generateChatResponse() as edge.TextResponse).token,
+        'plain truncated answer',
+      );
+      expect(engine.lastTools, isEmpty);
+    },
+  );
+
+  test(
     'round4 none permits historical tools while disabling generated calls',
     () async {
       final chat = await model.openChat(
@@ -3457,6 +3477,166 @@ void main() {
           );
         });
       }
+
+      Future<void> refused(Map<String, dynamic> schema, String path) async {
+        engine.templateFormat = format.index;
+        await expectLater(
+          model.openChat(
+            tools: [
+              edge.Tool(name: 'pick', description: 'Pick', parameters: schema),
+            ],
+          ),
+          throwsA(
+            isA<UnsupportedError>().having(
+              (e) => e.message,
+              'message',
+              contains(path),
+            ),
+          ),
+        );
+      }
+
+      Map<String, dynamic> object(Map<String, dynamic> properties) => {
+        'type': 'object',
+        'properties': properties,
+      };
+
+      for (final entry in <String, Map<String, dynamic>>{
+        'a string const': {'type': 'string', 'const': 'celsius'},
+        'a const without type': {'const': 'celsius'},
+        'a pattern without type': {'pattern': '^a'},
+        'a minLength without type': {'minLength': 2},
+        'a maxLength without type': {'maxLength': 5},
+      }.entries) {
+        test(
+          'refuses ${entry.key}',
+          () => refused(object({'u': entry.value}), 'tool "pick" parameters.u'),
+        );
+      }
+
+      test(
+        'refuses constraints under propertyNames',
+        () => refused(
+          object({
+            'u': {
+              'type': 'object',
+              'propertyNames': {'pattern': '^a'},
+            },
+          }),
+          'tool "pick" parameters.u.propertyNames',
+        ),
+      );
+
+      const enumString = {
+        'type': 'string',
+        'enum': ['a', 'b'],
+      };
+      test(
+        'refuses a nested property',
+        () => refused(
+          object({
+            'o': object({'u': enumString}),
+          }),
+          'tool "pick" parameters.o.u',
+        ),
+      );
+      test(
+        'refuses items',
+        () => refused(
+          object({
+            'l': {'type': 'array', 'items': enumString},
+          }),
+          'tool "pick" parameters.l.items',
+        ),
+      );
+      test(
+        'refuses anyOf',
+        () => refused(
+          object({
+            'u': {
+              'anyOf': [
+                {'type': 'integer'},
+                enumString,
+              ],
+            },
+          }),
+          'tool "pick" parameters.u.anyOf[1]',
+        ),
+      );
+      test(
+        'refuses oneOf',
+        () => refused(
+          object({
+            'u': {
+              'oneOf': [
+                {'type': 'integer'},
+                enumString,
+              ],
+            },
+          }),
+          'tool "pick" parameters.u.oneOf[1]',
+        ),
+      );
+      test(
+        'refuses a constraint reached through \$defs and \$ref',
+        () => refused({
+          'type': 'object',
+          'properties': {
+            'u': {'\$ref': '#/\$defs/s'},
+          },
+          '\$defs': {'s': enumString},
+        }, 'tool "pick" parameters.\$defs.s'),
+      );
+      test(
+        'refuses a nullable string',
+        () => refused(
+          object({
+            'u': {
+              'type': ['string', 'null'],
+              'maxLength': 3,
+            },
+          }),
+          'tool "pick" parameters.u',
+        ),
+      );
+
+      test(
+        'a typed non-string keeps its pattern-free numeric limits',
+        () async {
+          engine.templateFormat = format.index;
+          await model.openChat(
+            tools: [
+              edge.Tool(
+                name: 'pick',
+                description: 'Pick',
+                parameters: object({
+                  'n': {'type': 'integer', 'minimum': 1, 'maxLength': 2},
+                }),
+              ),
+            ],
+          );
+        },
+      );
+
+      test(
+        'none validates the declared tools before tool turns appear',
+        () async {
+          engine.templateFormat = format.index;
+          await expectLater(
+            model.openChat(
+              toolChoice: edge.ToolChoice.none,
+              tools: [
+                edge.Tool(
+                  name: 'pick',
+                  description: 'Pick',
+                  parameters: object({'u': enumString}),
+                ),
+              ],
+            ),
+            throwsUnsupportedError,
+          );
+        },
+      );
 
       test('accepts plain strings and numeric limits', () async {
         engine.templateFormat = format.index;

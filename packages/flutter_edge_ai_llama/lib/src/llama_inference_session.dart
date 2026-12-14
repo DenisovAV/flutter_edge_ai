@@ -159,7 +159,10 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
         text: 'Hello',
       ),
     ];
-    final tools = _toolsFor(messages);
+    // The declared tools, not the ones the first turn sends: under
+    // `ToolChoice.none` they are withheld only until a tool turn appears, and
+    // a refusal then would come mid-conversation.
+    final tools = _tools;
     if (tools.isEmpty) return;
     final rendered = await engine.chatTemplate(
       messages,
@@ -877,7 +880,8 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
             _metrics = _metricsOf(completion, promptTokens, firstTokenMs);
             return;
           }
-          if (atLimit && (_tools.isNotEmpty || visibleText.trim().isEmpty)) {
+          if (atLimit &&
+              (_toolsFor(messages).isNotEmpty || visibleText.trim().isEmpty)) {
             throw StateError(
               'Generation reached its token limit before completing a tool or visible answer. Increase maxOutputTokens/context size and retry.',
             );

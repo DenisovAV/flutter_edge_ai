@@ -89,6 +89,11 @@ flutter run -d chrome \
   --web-header Cross-Origin-Embedder-Policy=require-corp
 ```
 
+With `--wasm`, leave out both `--web-header` flags. Flutter 3.50 already serves a
+Wasm build with COOP `same-origin` and COEP `credentialless`. An extra COEP value
+makes the header `credentialless, require-corp`, and Chrome then blocks the
+runtime's workers.
+
 Paste the direct model-file URL above into **GGUF model URL** and click
 **Load URL**. The host must allow CORS and cross-origin resource access. If a
 remote host blocks the request, serve the downloaded fixture locally with

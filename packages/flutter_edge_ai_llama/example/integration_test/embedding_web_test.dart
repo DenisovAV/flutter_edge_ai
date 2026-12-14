@@ -11,6 +11,12 @@
 //     --web-header=Cross-Origin-Opener-Policy=same-origin \
 //     --web-header=Cross-Origin-Embedder-Policy=require-corp \
 //     --dart-define=GGUF_EMBEDDING_MODEL_URL=http://127.0.0.1:8099/embedding.gguf
+//
+// Under `--wasm` leave both `--web-header` flags out: Flutter's server already
+// sends COOP same-origin and COEP credentialless, and a second COEP value makes
+// the header `credentialless, require-corp`, which Chrome reads as no COEP for
+// the bridge's workers (`coep-frame-resource-needs-coep-header`), so the model
+// load ends in "Bridge core init timeout (90000ms)".
 import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';

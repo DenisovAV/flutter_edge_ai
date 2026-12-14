@@ -100,6 +100,14 @@ silently do the other thing.
         desktop.md post_install block → the same. Paste the result rows into the
         PR body
 [ ] 1g  each changed satellite's flutter_edge_ai: floor >= the core version it now needs
+[ ] 1h  a new role, SPI or provider interface in this release → at least one package
+        implements it in the same release, OR PLAN.md records it as deferred with
+        Sasha's word and the release notes say it has no implementation yet. Also
+        walk the PLAN rows for this version ("satellites", promised connectors) and
+        list each one as shipped / deferred-with-approval; "TODO" is a blocker.
+        Core 2.9.0 shipped the decision role (`DecisionModelProvider`) with no
+        provider in any package while PLAN row 3c still read "TODO — no branches";
+        the first contributor to implement it hit a missing piece (#1016)
 [ ] 2   versions bumped: pubspec + podspec (if any) + AGENTS.md Current-Version line
 [ ] 7   CHANGELOG: one short line per package, every published package
 [ ] 8   dart pub publish --dry-run → 0 warnings, every package; AND

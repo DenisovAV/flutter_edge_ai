@@ -7,7 +7,10 @@ import 'package:flutter_edge_ai_onnx/flutter_edge_ai_onnx.dart';
 
 /// Minimal use of `flutter_edge_ai_onnx`: register the engine and the
 /// embedding backend, install one ORT-GenAI model and one embedder, then run
-/// a chat turn and an embedding. Call from `main()` of a Flutter app.
+/// a chat turn and an embedding. Call from `main()` of a Flutter app that
+/// also depends on `flutter_edge_ai_embeddings` (the tokenizers); on the web
+/// the page needs the Transformers.js and onnxruntime-web scripts from the
+/// README's Web section.
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
@@ -33,15 +36,21 @@ Future<void> main() async {
       .install();
 
   final model = await FlutterEdgeAi.getActiveModel(maxTokens: 2048);
-  final chat = await model.openChat();
-  await chat.addQueryChunk(
-    Message.text(text: 'Say hello in one sentence.', isUser: true),
-  );
-  await for (final response in chat.generateChatResponseAsync()) {
-    if (response is TextResponse) print(response.token);
+  try {
+    final chat = await model.openChat();
+    try {
+      await chat.addQueryChunk(
+        Message.text(text: 'Say hello in one sentence.', isUser: true),
+      );
+      await for (final response in chat.generateChatResponseAsync()) {
+        if (response is TextResponse) print(response.token);
+      }
+    } finally {
+      await chat.close();
+    }
+  } finally {
+    await model.close();
   }
-  await chat.close();
-  await model.close();
 
   // Embeddings: one .onnx file plus its tokenizer.
   await FlutterEdgeAi.installEmbedder()
@@ -56,10 +65,13 @@ Future<void> main() async {
       .install();
 
   final embedder = await FlutterEdgeAi.getActiveEmbedder();
-  final vector = await embedder.embed(
-    EmbeddingInput.text('On-device AI with ONNX Runtime'),
-    taskType: TaskType.none,
-  );
-  print('embedding dimension: ${vector.length}');
-  await embedder.close();
+  try {
+    final vector = await embedder.embed(
+      EmbeddingInput.text('On-device AI with ONNX Runtime'),
+      taskType: TaskType.none,
+    );
+    print('embedding dimension: ${vector.length}');
+  } finally {
+    await embedder.close();
+  }
 }

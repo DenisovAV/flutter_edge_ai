@@ -530,12 +530,16 @@ void _checkModel(Entry entry, String fileId, List<Problem> problems) {
       for (final x in modalities ?? const []) {
         c.oneOf('.modalities', x, _modalities);
       }
-      // An image embedder (MobileNetV3-small) has no text tower: it has no
-      // tokenizer and no token bound either (see the variant checks).
-      if (modalities != null &&
-          !modalities.contains('text') &&
-          !modalities.contains('image')) {
-        c.error('.modalities', 'must include text or image');
+      // Only the MediaPipe connector runs an embedder with no text tower
+      // (MobileNetV3-small images): no tokenizer and no token bound (see the
+      // variant checks). Every other package's embedder embeds text, so the
+      // LiteRT catalog never meets one (its `maxInputTokens` is an `int`).
+      if (modalities != null && !modalities.contains('text')) {
+        if (m['package'] != 'flutter_edge_ai_mediapipe') {
+          c.error('.modalities', 'must include text');
+        } else if (!modalities.contains('image')) {
+          c.error('.modalities', 'must include text or image');
+        }
       }
     case 'stt':
       c.oneOf('.stt_type', c.need<String>('', m, 'stt_type'), _sttTypes);

@@ -3645,6 +3645,13 @@ void main() {
           'prefixItems': {
             'prefixItems': [enumString],
           },
+          'additionalItems': {'additionalItems': enumString},
+          'unevaluatedProperties': {'unevaluatedProperties': enumString},
+          'unevaluatedItems': {'unevaluatedItems': enumString},
+          'contentSchema': {'contentSchema': enumString},
+          'dependencies': {
+            'dependencies': {'a': enumString},
+          },
         }.entries) {
           await refused(
             object({'u': entry.value}),
@@ -3652,6 +3659,22 @@ void main() {
           );
         }
       });
+
+      test(
+        'accepts dependencies holding property names and boolean schemas',
+        () => accepted(
+          object({
+            'u': {
+              'type': 'object',
+              'dependencies': {
+                'a': ['b', 'c'],
+              },
+              'unevaluatedProperties': false,
+              'unevaluatedItems': true,
+            },
+          }),
+        ),
+      );
 
       test(
         'refuses a nullable string',

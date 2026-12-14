@@ -191,16 +191,27 @@ Object? _canonical(Object? value) {
 
 const _stringConstraints = ['enum', 'pattern', 'minLength', 'maxLength'];
 
+// The keywords whose values are schemas, from the JSON Schema 2020-12 core,
+// applicator, unevaluated and content vocabularies and from draft-07
+// (json-schema.org/draft/2020-12/json-schema-core.html, ...-validation.html;
+// draft-07's additionalItems, dependencies and definitions). Draft-07's
+// `dependencies` values may also be arrays of property names; those hold no
+// schema and are skipped by the walk.
 const _schemaMaps = [
   'properties',
   'patternProperties',
   'dependentSchemas',
+  'dependencies',
   r'$defs',
   'definitions',
 ];
 const _schemaKeywords = [
   ..._schemaMaps,
   'additionalProperties',
+  'additionalItems',
+  'unevaluatedProperties',
+  'unevaluatedItems',
+  'contentSchema',
   'propertyNames',
   'items',
   'prefixItems',

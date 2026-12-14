@@ -10,11 +10,12 @@ three question types, as `InferenceModel.createDecider` does:
 - Choice: the options, as before.
 - Noul: no options, or exactly `no` and `yes` in that order, each optionally
   with a `description`. Core adds nothing when you pass none.
-- Score: the levels `"0"`, `"1"`, … `"K - 1"`, lowest first, K >= 2, each with
-  its text in `description`. A Score question without levels is now an
-  `ArgumentError`. Core builds the answer's `legend` from them and refuses a
-  provider's answer whose legend differs with a `StateError` from `choose`
-  (the model stays open).
+- Score: no options (the provider uses its own levels, and core checks no
+  legend), or the levels `"0"`, `"1"`, … `"K - 1"`, lowest first, K >= 2, each
+  with its text in `description`. With levels, core builds the answer's
+  `legend` from them and refuses a provider's answer whose legend differs
+  (exact text by level id) with a `StateError` from `choose`, naming the
+  difference; the model stays open.
 
 For providers (`DecisionModelProvider`):
 
@@ -27,9 +28,10 @@ For providers (`DecisionModelProvider`):
   `no`/`yes` when the app passed them. Do not read empty candidates of a Noul
   question as an abstention.
 - New `DecisionModelDescription.maxLevels` (`int?`, positive when set) bounds
-  a Score question's levels; when null `maxOptions` bounds them. `maxOptions`
-  bounds Choice options; neither bounds a Noul's two answers. A provider that
-  lists `score` with `maxOptions` set keeps the same bound for its levels.
+  a Score question's levels; when null `maxOptions` bounds them too.
+  `maxOptions` bounds Choice options; neither bounds a Noul's two answers. A
+  description that lists `score` with an effective level bound below 2 is now
+  an `ArgumentError`.
 
 ## flutter_edge_ai 2.9.2
 

@@ -13,8 +13,10 @@ import 'package:meta/meta.dart' show experimental;
 /// describes it without loading it.
 @experimental
 final class DecisionModelDescription {
-  /// [questionTypes] is copied; it is not empty, and [maxInputTokens] and a
-  /// non-null [maxOptions] are positive ([ArgumentError] otherwise).
+  /// [questionTypes] is copied; it is not empty, and [maxInputTokens],
+  /// [maxOptions] and [maxLevels], when given, are positive. A description
+  /// that lists `score` bounds its levels (`maxLevels ?? maxOptions`) at two
+  /// or more. [ArgumentError] otherwise.
   DecisionModelDescription({
     required Set<DeciderQuestionType> questionTypes,
     required this.maxInputTokens,
@@ -30,10 +32,20 @@ final class DecisionModelDescription {
       throw ArgumentError.value(maxInputTokens, 'maxInputTokens');
     }
     if (maxOptions case final n? when n < 1) {
-      throw ArgumentError.value(n, 'maxOptions');
+      throw ArgumentError.value(n, 'maxOptions', 'must be at least 1');
     }
     if (maxLevels case final n? when n < 1) {
-      throw ArgumentError.value(n, 'maxLevels');
+      throw ArgumentError.value(n, 'maxLevels', 'must be at least 1');
+    }
+    if (this.questionTypes.contains(DeciderQuestionType.score)) {
+      final levels = maxLevels ?? maxOptions;
+      if (levels != null && levels < 2) {
+        throw ArgumentError.value(
+          levels,
+          maxLevels != null ? 'maxLevels' : 'maxOptions',
+          'a model that answers score questions takes at least two levels',
+        );
+      }
     }
   }
 
@@ -42,9 +54,9 @@ final class DecisionModelDescription {
   /// `DecisionSessionRequest.options`).
   final Set<DeciderQuestionType> questionTypes;
 
-  /// The most options a choice decider takes; null for no bound. It does
-  /// not bound a score decider's levels (see [maxLevels]) or a noul
-  /// decider's two answers.
+  /// The most options a choice decider takes, and a score decider's levels
+  /// too when [maxLevels] is null; null for no bound. A noul decider's two
+  /// answers are never counted.
   final int? maxOptions;
 
   /// The most levels a score decider takes; null for [maxOptions]'s bound,

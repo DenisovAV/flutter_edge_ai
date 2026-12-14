@@ -665,7 +665,7 @@ final decider = await model.createDecider(
 |---|---|---|
 | Choice | your options, unique ids, required | `maxOptions` |
 | Noul | none, or `no` and `yes` in that order, each optionally with a description | none |
-| Score | the levels `"0"` … `"K − 1"`, lowest first, K ≥ 2, each with its text in `description` | `maxLevels`, else `maxOptions` |
+| Score | none (the provider's own levels), or the levels `"0"` … `"K − 1"`, lowest first, K ≥ 2, each with its text in `description` | `maxLevels`, else `maxOptions` |
 
 ```dart
 final quality = await model.createDecider(
@@ -679,8 +679,9 @@ final quality = await model.createDecider(
 );
 ```
 
-Core builds the answer's `legend` from the levels and refuses a provider's
-answer whose legend differs (`StateError`; the model stays open). The
+With levels, core builds the answer's `legend` from them and refuses a
+provider's answer whose legend differs (exact text; `StateError` naming the
+difference; the model stays open). Without levels it checks no legend. The
 provider reads the options from its request: one that cannot use examples or
 a Noul's descriptions refuses them with `ArgumentError`. A scale the model
 was not trained on is expressible this way, not reliable.
@@ -712,7 +713,7 @@ questions only: `noul` and `score` throw `ArgumentError`.
 | `DeciderInput.context` to a decider without `supportsContext` (none in this release); `among` to one without `supportsAmong`; an input modality not in `capabilities.modalities` | `DeciderUnsupportedException` |
 | `InferenceModel.createDecider` on a model whose engine does not score options (every model on the web), a file without a `litetune.decision` section or with one this release does not read, the NPU or a model that reports no backend, a tokenizer that splits the options otherwise than the calibration saw, a decision that cannot fit the model's `maxTokens`, an engine whose scoring self-check gives no answer; a language-model decider's engine returning scores that are not log-probabilities; `toArtifact()` on a decider with nothing to store | `DeciderUnsupportedException` |
 | `DeciderMethod.optionScoring` given to `EmbeddingModel.createDecider` | `ArgumentError` |
-| `DecisionModel.createDecider`: a Choice without options, a Noul whose options are not empty or `no`, `yes`, a Score whose options are not its levels with texts, more than `maxOptions` options or `maxLevels` levels | `ArgumentError` |
+| `DecisionModel.createDecider`: a Choice without options, a Noul whose options are not empty or `no`, `yes`, a Score whose options, when given, are not its levels with texts, more than `maxOptions` options or `maxLevels` levels | `ArgumentError` |
 | An artifact from another embedding space; core's replacement embedder in another space | `DeciderSpaceMismatchException` |
 | A malformed, contradictory or newer artifact | `FormatException` |
 | An input longer than the model's limit — never truncated | `EmbeddingInputTooLongException` |

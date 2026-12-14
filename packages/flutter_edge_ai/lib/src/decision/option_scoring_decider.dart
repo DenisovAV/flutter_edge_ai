@@ -268,21 +268,21 @@ final class DecisionSection {
         for (final o in options) (id: o.id, description: o.description),
       ];
       if (type == 'noul') {
-        if (noulOptionsFault(space) != null) {
+        if (!isNoulOptions(space)) {
           throw const FormatException(
             'a noul question\'s options are "no" and "yes", in that order',
           );
         }
       } else {
-        switch (scoreLevelsFault(space)) {
-          case AnswerSpaceFault.scoreLevels:
+        switch (scoreLevelsFault(space)?.fault) {
+          case ScoreLevelsFault.wrongId || ScoreLevelsFault.missingText:
             throw const FormatException(
               'a score question\'s options are the levels "0", "1", … lowest '
               'first, each with its text',
             );
-          case AnswerSpaceFault.scoreTooFewLevels:
+          case ScoreLevelsFault.tooFewLevels:
             throw const FormatException('a score question has two levels');
-          case _:
+          case null:
             break;
         }
       }

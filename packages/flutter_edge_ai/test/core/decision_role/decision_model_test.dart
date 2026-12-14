@@ -227,6 +227,187 @@ void main() {
       );
     });
 
+    test('a score question without options is accepted: the provider\'s own '
+        'levels, no legend check', () async {
+      final model = _FakeModel(spec, types: all);
+      final decider = await model.createDecider(
+        question: 'How helpful?',
+        questionType: DeciderQuestionType.score,
+      );
+      final session = model.sessions.single;
+      expect(session.request.options, isEmpty);
+      expect(decider.options, isEmpty);
+      session.reply = scoreAnswer({'0': 'Bad', '1': 'Good'});
+      expect((await decider.choose(input)).legend, {'0': 'Bad', '1': 'Good'});
+      session.reply = scoreAnswer({'0': 'Wrong', '1': 'Right', '2': 'Great'});
+      expect((await decider.choose(input)).legend, hasLength(3));
+      expect(model.isClosed, isFalse);
+    });
+
+    group('maxLevels', () {
+      test('bounds the levels when maxOptions is null', () async {
+        final model = _FakeModel(
+          spec,
+          types: all,
+          maxOptions: null,
+          maxLevels: 2,
+        );
+        await expectLater(
+          model.createDecider(
+            question: 'How helpful?',
+            options: levels,
+            questionType: DeciderQuestionType.score,
+          ),
+          throwsArgumentError,
+        );
+        expect(model.opened, 0);
+      });
+    });
+
+    group('the messages say what is wrong', () {
+      Future<Object?> refusal(
+        DeciderQuestionType type,
+        List<DeciderOption> given,
+      ) async {
+        try {
+          await _FakeModel(
+            spec,
+            types: all,
+          ).createDecider(question: 'Q?', options: given, questionType: type);
+        } on ArgumentError catch (e) {
+          return e.message;
+        }
+        return null;
+      }
+
+      test(
+        'a score level with another id names its index and both ids',
+        () async {
+          expect(
+            await refusal(DeciderQuestionType.score, [
+              DeciderOption('0', description: 'a'),
+              DeciderOption('2', description: 'b'),
+            ]),
+            allOf(contains('options[1]'), contains('"2"'), contains('"1"')),
+          );
+        },
+      );
+
+      test('a score level without a text names its index', () async {
+        expect(
+          await refusal(DeciderQuestionType.score, [
+            DeciderOption('0', description: 'a'),
+            DeciderOption('1'),
+          ]),
+          allOf(contains('options[1]'), contains('description')),
+        );
+      });
+
+      test('one score level says how many it got', () async {
+        expect(
+          await refusal(DeciderQuestionType.score, [
+            DeciderOption('0', description: 'a'),
+          ]),
+          allOf(contains('at least two'), contains('1')),
+        );
+      });
+
+      test('a noul says what it was given', () async {
+        expect(
+          await refusal(DeciderQuestionType.noul, [
+            DeciderOption('yes'),
+            DeciderOption('no'),
+          ]),
+          allOf(contains('[yes, no]'), contains('order')),
+        );
+      });
+    });
+
+    group('a description with a bound a score question cannot meet', () {
+      for (final (why, maxOptions, maxLevels) in [
+        ('maxLevels 1', 8, 1),
+        ('maxOptions 1 and no maxLevels', 1, null),
+      ]) {
+        test('$why is refused when score is listed', () {
+          expect(
+            () => DecisionModelDescription(
+              questionTypes: all,
+              maxInputTokens: 256,
+              backends: {PreferredBackend.cpu},
+              maxOptions: maxOptions,
+              maxLevels: maxLevels,
+            ),
+            throwsA(
+              isA<ArgumentError>().having(
+                (e) => e.message,
+                'message',
+                contains('two levels'),
+              ),
+            ),
+          );
+        });
+      }
+
+      test('maxOptions 1 is fine without score', () {
+        DecisionModelDescription(
+          questionTypes: {DeciderQuestionType.choice},
+          maxInputTokens: 256,
+          backends: {PreferredBackend.cpu},
+          maxOptions: 1,
+        );
+      });
+
+      test('a bound below 1 says which', () {
+        expect(
+          () => DecisionModelDescription(
+            questionTypes: {DeciderQuestionType.choice},
+            maxInputTokens: 256,
+            backends: {PreferredBackend.cpu},
+            maxOptions: 0,
+          ),
+          throwsA(
+            isA<ArgumentError>().having(
+              (e) => e.message,
+              'message',
+              isNotEmpty,
+            ),
+          ),
+        );
+      });
+    });
+
+    test('an empty-string description is refused by the option, and by the '
+        'section parser as before', () {
+      expect(() => DeciderOption('1', description: ''), throwsArgumentError);
+      expect(
+        () => DecisionSection.parse(
+          jsonEncode({
+            'contract_version': decisionContractVersion,
+            'type': 'score',
+            'question': 'Q?',
+            'options': [
+              {'id': '0', 'description': 'a'},
+              {'id': '1', 'description': ''},
+            ],
+            'none_option': null,
+            'scoring': 'unique_prefix',
+            'terminator': '<end_of_turn>',
+            'scored_lengths': [1, 1],
+            'temperature': 1.0,
+            'abstain_rule': null,
+            'abstain_below': null,
+          }),
+        ),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            contains('non-empty string'),
+          ),
+        ),
+      );
+    });
+
     group('maxOptions', () {
       test('bounds the levels of a score question, saying so', () async {
         final model = _FakeModel(spec, types: all, maxOptions: 2);
@@ -295,7 +476,7 @@ void main() {
       });
 
       test('maxLevels does not bound a choice question', () async {
-        final model = _FakeModel(spec, types: all, maxOptions: 3, maxLevels: 1);
+        final model = _FakeModel(spec, types: all, maxOptions: 3, maxLevels: 2);
         await model.createDecider(
           question: 'Who?',
           options: [for (var i = 0; i < 3; i++) DeciderOption('o$i')],
@@ -318,7 +499,11 @@ void main() {
       });
 
       test('does not bound a noul question\'s two answers', () async {
-        final model = _FakeModel(spec, types: all, maxOptions: 1);
+        final model = _FakeModel(
+          spec,
+          types: {DeciderQuestionType.noul},
+          maxOptions: 1,
+        );
         await model.createDecider(
           question: 'Urgent?',
           options: [DeciderOption('no'), DeciderOption('yes')],
@@ -341,7 +526,6 @@ void main() {
         DeciderQuestionType.noul,
         [DeciderOption('no'), DeciderOption('yes'), DeciderOption('maybe')],
       ),
-      'a score with no levels': (DeciderQuestionType.score, const []),
       'a score whose levels skip one': (
         DeciderQuestionType.score,
         [
@@ -398,6 +582,17 @@ void main() {
       final other = <String, Map<String, String>>{
         'another text': {'0': 'Wrong', '1': 'Mostly right', '2': 'Right'},
         'another count': {'0': 'Wrong', '1': 'Partly right'},
+        'an extra level': {
+          '0': 'Wrong',
+          '1': 'Partly right',
+          '2': 'Right',
+          '3': 'Great',
+        },
+      };
+      final says = <String, List<String>>{
+        'another text': ['level "1"', 'Mostly right', 'Partly right'],
+        'another count': ['2 levels', '3'],
+        'an extra level': ['4 levels', '3'],
       };
       for (final MapEntry(key: why, value: legend) in other.entries) {
         test('$why is a StateError and the model stays open', () async {
@@ -414,7 +609,10 @@ void main() {
               isA<StateError>().having(
                 (e) => e.message,
                 'message',
-                contains('legend'),
+                allOf([
+                  contains('Laya S256'),
+                  for (final part in says[why]!) contains(part),
+                ]),
               ),
             ),
           );
@@ -437,6 +635,29 @@ void main() {
           );
         });
       }
+
+      test(
+        'a cancel during the answer wins over a mismatched legend',
+        () async {
+          final model = _FakeModel(spec, types: all);
+          final decider = await model.createDecider(
+            question: 'How helpful?',
+            options: levels,
+            questionType: DeciderQuestionType.score,
+          );
+          final token = CancelToken();
+          final session = model.sessions.single;
+          session.answerHook = () async {
+            token.cancel();
+          };
+          session.reply = scoreAnswer({'0': 'Bad', '1': 'Good'});
+          await expectLater(
+            decider.choose(input, cancelToken: token),
+            throwsA(isA<DeciderCancelledException>()),
+          );
+          expect(model.isClosed, isFalse);
+        },
+      );
 
       test('a provider that ignores the request\'s levels and answers with '
           'its own file\'s is refused when they differ, and passes when '
@@ -468,7 +689,8 @@ void main() {
     test('createDecider\'s verdict on a section\'s options is the section '
         'parser\'s', () async {
       // The same option lists, as the role is given them and as a section
-      // lists them: one answer space, one rule.
+      // lists them: one answer space, one rule. (Empty options are outside
+      // the parser: a section always lists its options.)
       final cases = <(DeciderQuestionType, List<(String, String?)>)>[
         (DeciderQuestionType.noul, [('no', null), ('yes', null)]),
         (DeciderQuestionType.noul, [('yes', null), ('no', null)]),

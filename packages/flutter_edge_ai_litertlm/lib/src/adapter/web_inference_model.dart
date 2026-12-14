@@ -622,7 +622,7 @@ base class LiteRtLmWebInferenceModel extends InferenceModel {
 base class LiteRtLmWebSession extends InferenceModelSession
     with RawSdkResponseSession {
   LiteRtLmWebSession({
-    required lm.Conversation conversation,
+    required this._conversation,
     this.reopenWith,
     required this.declaresTools,
     required this.modelType,
@@ -633,7 +633,7 @@ base class LiteRtLmWebSession extends InferenceModelSession
     this.supportImage = false,
     this.supportAudio = false,
     this.multimodalOrder = const MultimodalOrder(),
-  }) : _conversation = conversation;
+  });
 
   /// This session sends images, audio: it was opened with them and its
   /// engine loaded that encoder.

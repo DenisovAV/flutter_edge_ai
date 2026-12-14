@@ -899,7 +899,7 @@ base class FfiInferenceModel extends InferenceModel {
 base class FfiInferenceModelSession extends InferenceModelSession
     with RawSdkResponseSession {
   FfiInferenceModelSession({
-    required lm.Conversation conversation,
+    required this._conversation,
     this.reopenWith,
     required this.declaresTools,
     required this.modelType,
@@ -912,7 +912,7 @@ base class FfiInferenceModelSession extends InferenceModelSession
     this.maxOutputTokens,
     this.userTurnToolChoice,
     required this.onClose,
-  }) : _conversation = conversation;
+  });
 
   /// The tool choice each user turn is sent with (core's
   /// [ToolChoice.required] on a model whose tools LiteRT-LM renders); null

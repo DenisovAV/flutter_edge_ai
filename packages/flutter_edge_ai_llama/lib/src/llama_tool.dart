@@ -191,6 +191,41 @@ Object? _canonical(Object? value) {
 
 const _stringConstraints = ['enum', 'pattern', 'minLength', 'maxLength'];
 
+const _schemaMaps = [
+  'properties',
+  'patternProperties',
+  'dependentSchemas',
+  r'$defs',
+  'definitions',
+];
+const _schemaKeywords = [
+  ..._schemaMaps,
+  'additionalProperties',
+  'propertyNames',
+  'items',
+  'prefixItems',
+  'contains',
+  'anyOf',
+  'oneOf',
+  'allOf',
+  'not',
+  'if',
+  'then',
+  'else',
+];
+
+String? _walkEntries(
+  Map<dynamic, dynamic> entries,
+  String path,
+  String? Function(Object?, String) walk,
+) {
+  for (final entry in entries.entries) {
+    final found = walk(entry.value, '$path.${entry.key}');
+    if (found != null) return found;
+  }
+  return null;
+}
+
 /// Where a string parameter of [schema] carries `enum`, `const`, `pattern`,
 /// `minLength` or `maxLength`, named like the other schema refusals
 /// (`tool "name" parameters.path`); null when none does. A node without a
@@ -222,19 +257,24 @@ String? stringConstraintPath(String toolName, Map<String, dynamic> schema) {
         node['const'] is String) {
       return path;
     }
-    for (final entry in node.entries) {
-      final key = entry.key;
-      if (key == 'enum' || key == 'const' || key == 'default') continue;
-      final child = entry.value;
-      if (key == 'properties' && child is Map) {
-        for (final property in child.entries) {
-          final found = walk(property.value, '$path.${property.key}');
-          if (found != null) return found;
-        }
-      } else if (child is Map || child is List) {
-        final found = walk(child, '$path.$key');
-        if (found != null) return found;
+    // Only schema-bearing keywords are walked: `examples`, `default`, `const`
+    // and `enum` values, titles and descriptions are data, not schemas.
+    for (final key in _schemaKeywords) {
+      final child = node[key];
+      if (child == null) continue;
+      final String? found;
+      if (_schemaMaps.contains(key)) {
+        found = child is Map
+            ? _walkEntries(
+                child,
+                key == 'properties' ? path : '$path.$key',
+                walk,
+              )
+            : null;
+      } else {
+        found = walk(child, '$path.$key');
       }
+      if (found != null) return found;
     }
     return null;
   }

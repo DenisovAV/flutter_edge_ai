@@ -3587,6 +3587,72 @@ void main() {
           '\$defs': {'s': enumString},
         }, 'tool "pick" parameters.\$defs.s'),
       );
+      Future<void> accepted(Map<String, dynamic> schema) async {
+        engine.templateFormat = format.index;
+        await model.openChat(
+          tools: [
+            edge.Tool(name: 'pick', description: 'Pick', parameters: schema),
+          ],
+        );
+      }
+
+      test(
+        'accepts annotation payloads that look like constraints',
+        () => accepted(
+          object({
+            'u': {
+              'type': 'string',
+              'examples': [
+                {'pattern': 'foo'},
+                'a',
+              ],
+              'default': {'minLength': 2},
+              'title': 'x',
+            },
+            'n': {
+              'type': 'object',
+              'enum': [
+                {'pattern': 'foo'},
+                {'maxLength': 3},
+              ],
+            },
+            'c': {
+              'type': 'object',
+              'const': {'pattern': 'foo'},
+            },
+          }),
+        ),
+      );
+
+      test('refuses constraints under every schema-bearing keyword', () async {
+        for (final entry in <String, Map<String, dynamic>>{
+          'allOf': {
+            'allOf': [enumString],
+          },
+          'not': {'not': enumString},
+          'then': {
+            'if': {'type': 'object'},
+            'then': enumString,
+          },
+          'contains': {'type': 'array', 'contains': enumString},
+          'patternProperties': {
+            'patternProperties': {'^x': enumString},
+          },
+          'dependentSchemas': {
+            'dependentSchemas': {'a': enumString},
+          },
+          'additionalProperties': {'additionalProperties': enumString},
+          'prefixItems': {
+            'prefixItems': [enumString],
+          },
+        }.entries) {
+          await refused(
+            object({'u': entry.value}),
+            'tool "pick" parameters.u.${entry.key}',
+          );
+        }
+      });
+
       test(
         'refuses a nullable string',
         () => refused(

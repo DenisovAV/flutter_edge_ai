@@ -42,7 +42,7 @@ engines your app uses:
 
 ```
 dependencies:
-  flutter_edge_ai: ^2.9.2
+  flutter_edge_ai: ^2.9.3
   flutter_edge_ai_builtin_ai: ^0.4.4   # OS/browser built-in AI
 ```
 

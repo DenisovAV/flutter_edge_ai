@@ -92,8 +92,8 @@ only the engines, stores and features your app uses — see
   [Migration](/docs/migration).
 - **ONNX response formats on Windows x64** (`flutter_edge_ai_onnx` 0.10.0, on
   ORT-GenAI 0.20.0) and on Linux x64 (0.10.1). See [ONNX](/docs/onnx).
-- **llama.cpp** (`flutter_edge_ai_llama` 0.2.0): llamadart `^0.20.1` with
-  Apple companion 0.20.1. See [llama.cpp](/docs/llama).
+- **llama.cpp** (`flutter_edge_ai_llama` 0.3.0): llamadart `^0.29.0` with
+  Apple companion 0.29.0. See [llama.cpp](/docs/llama).
 
 ## What's new in 2.6
 
@@ -138,7 +138,7 @@ only the engines, stores and features your app uses — see
 - **Windows memory diagnostics** (`flutter_edge_ai_diagnostics` 0.6.0):
   `memorySnapshot()` on Windows. See [Diagnostics](/docs/diagnostics).
 - **llama.cpp on llamadart 0.17.5** (`flutter_edge_ai_llama` 0.0.6; superseded by
-  0.2.0 on `^0.20.1`), with Apple companion 0.17.3. See [llama.cpp](/docs/llama).
+  0.2.0 on `^0.20.1` and 0.3.0 on `^0.29.0`), with Apple companion 0.17.3. See [llama.cpp](/docs/llama).
 
 ## What's new in 2.4
 

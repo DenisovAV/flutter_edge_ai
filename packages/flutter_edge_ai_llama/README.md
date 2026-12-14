@@ -12,13 +12,16 @@ compatible models and runtimes. See [advanced usage](doc/advanced_usage.md) and 
 Version 0.0.2 is published with llamadart 0.15.0 (0.0.1 used 0.13.1).
 Version 0.0.3 adds native text embeddings with llamadart 0.15.1.
 Version 0.0.6 moved to llamadart 0.17.5; 0.1.0 kept that runtime pair with core 2.6 sessions and response formats.
-The unreleased update targets llamadart `^0.29.0` with exact Apple companion `0.29.0` and Web bridge `v0.1.103` (0.2.0 to 0.2.2 used `^0.20.1`, companion `0.20.1`, bridge `v0.1.86`).
+Version 0.3.0 targets llamadart `^0.29.0` with exact Apple companion `0.29.0` and Web bridge `v0.1.103` (0.2.0 to 0.2.2 used `^0.20.1`, companion `0.20.1`, bridge `v0.1.86`).
 
 The minimum is Flutter **3.47**, with core **2.9.2+**, which needs it (0.2.1 ran on Flutter 3.44 / Dart 3.12 with core 2.9.0).
-The unreleased update moves the SDK constraint to **^0.29.0** (tested on SDK
+Version 0.3.0 moves the SDK constraint to **^0.29.0** (tested on SDK
 **0.29.0**, Apple companion **0.29.0**, and Web bridge **v0.1.103**; 0.2.0 to 0.2.2
 used **0.20.1** / **0.20.1** / **v0.1.86**, 0.1.0 shipped
-on **0.17.5** / **0.17.3**, and 0.0.3 to 0.0.5 used **0.15.1** / **0.15.0**). Connector CI uses Flutter
+on **0.17.5** / **0.17.3**, and 0.0.3 to 0.0.5 used **0.15.1** / **0.15.0**). The 0.29.0 runs covered macOS (CPU chat, embeddings on CPU and
+Metal, native structured output) and, on the web, Chrome 158 with a dart2wasm build on macOS: CPU chat
+and cancellation plus the WebGPU structured-output check. Nothing else ran on 0.29.0
+(see [platforms](doc/platforms.md)). Connector CI uses Flutter
 3.47.1 / Dart 3.13.1 for reproducible checks. Native EmbeddingGemma 2 text embeddings are described in
 [the embedding guide](doc/embeddings.md). macOS CPU/Metal (llamadart 0.15.1,
 0.17.5 (#764), 0.20.1 and 0.29.0) and Linux/Windows CPU (0.15.1) have been measured; Android has an
@@ -105,7 +108,9 @@ connector, even if the download completes. Choose the storage mode before instal
 
 ## Add it to your app
 
-The unreleased update requires llamadart `^0.29.0` (0.2.2 and earlier: `^0.20.1`).
+Version 0.3.0 requires llamadart `^0.29.0` (0.2.2 and earlier: `^0.20.1`).
+
+**Migrating from 0.2.x:** move the Apple companion `llamadart_llama_cpp_flutter` from `0.20.1` to `0.29.0` and llamadart to `^0.29.0`; tool-call and chat-template behaviour now follows llamadart 0.29.0 (see [platforms](doc/platforms.md#llamadart-029-behaviour-changes)).
 Use these hosted dependencies:
 
 ```yaml
@@ -113,7 +118,7 @@ dependencies:
   flutter:
     sdk: flutter
   flutter_edge_ai: ^2.9.2
-  flutter_edge_ai_llama: ^0.2.2
+  flutter_edge_ai_llama: ^0.3.0
   # Add directly for iOS/macOS SwiftPM linkage:
   llamadart_llama_cpp_flutter: 0.29.0
 
@@ -129,7 +134,7 @@ when this connector or Flutter Edge AI LiteRT-LM is in the dependency graph.
 Keep the explicit setting as defence in depth. Explicitly selecting llamadart's
 LiteRT-LM beside `flutter_edge_ai_litertlm` fails the native build with an
 actionable collision error. On Apple the llama.cpp companion is required too.
-The unreleased update bounds llamadart to `^0.29.0` and selects exact Apple companion `0.29.0`
+Version 0.3.0 bounds llamadart to `^0.29.0` and selects exact Apple companion `0.29.0`
 (tested with SDK `0.29.0`, companion `0.29.0`, native artifacts `v1.1.1-4` (llama.cpp v1.1.1), and
 Web bridge `v0.1.103`). Full platform qualification of this pair is pending (see the
 [platform matrix](doc/platforms.md)). The companion requires SDK `>=0.29.0 <0.30.0`.

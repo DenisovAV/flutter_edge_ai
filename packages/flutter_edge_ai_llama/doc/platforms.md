@@ -1,10 +1,10 @@
 # Platform support
 
 The connector provides GGUF inference through llamadart on Android, iOS, macOS,
-Windows, Linux and Web. Version 0.2.2 requires Flutter 3.47+ (with its Dart 3.13),
+Windows, Linux and Web. Version 0.3.0 requires Flutter 3.47+ (with its Dart 3.13),
 core 2.9.2+ (`flutter_edge_ai: >=2.9.2 <2.10.0`; 0.2.1 required core 2.9.0+, 0.2.0
 core 2.6.0+) and
-llamadart `^0.29.0` (0.2.2 and earlier used `^0.20.1`; 0.1.0 used
+llamadart `^0.29.0` (0.2.x used `^0.20.1`; 0.1.0 used
 llamadart 0.17.5 with Apple companion 0.17.3; the 0.0.x releases are the
 historical core 2.5.x line).
 A passing build does not qualify every device, model or accelerator.
@@ -92,6 +92,41 @@ CUDA sidecar only when `cuda` is selected. A CPU-only SDK download is about
 15 MiB; it no longer includes the large CUDA DLL payload
 ([#812](https://github.com/leehack/llamadart/issues/812)).
 
+## llamadart 0.29 behaviour changes
+
+Version 0.3.0 moves from llamadart 0.20.1 to 0.29.0. These changes reach apps
+through this connector; the API of this package is unchanged.
+
+- **Explicit GPU inference is refused, not downgraded.** `PreferredBackend.gpu`
+  throws `LlamaUnsupportedException` on iOS simulators (llama.cpp no longer runs on
+  Metal there, 0.22.0: "On an iOS simulator, llama.cpp no longer runs on Metal") and
+  on Android devices with a Qualcomm (0.23.0) or Imagination PowerVR (0.23.1)
+  proprietary Vulkan device ("Block llama.cpp GPU loads on Android when ...").
+  There is no fallback to the CPU for an explicit request; this is by design. An
+  unset backend still tries the GPU and falls back to the CPU with a warning.
+  Choose `PreferredBackend.cpu` on those targets. (GGUF embeddings keep their own
+  policy above: an explicit GPU request loads on the CPU, or fails with
+  `backendFallback: false`.)
+- **Android OpenCL needs a manifest entry.** llamadart's optional `opencl` module,
+  when an app selects it, needs `<uses-native-library android:name="libOpenCL.so"
+  android:required="false"/>` in the app manifest (llamadart 0.19.11: "Document
+  Android llama.cpp OpenCL requirements"). Without it the module cannot load and
+  an explicit `GpuBackend.opencl` throws. A refused Qualcomm or PowerVR Vulkan
+  device no longer blocks an explicit non-Vulkan GPU backend such as OpenCL (0.27.1).
+- **Threads.** An unset thread count (0) uses at most `Platform.numberOfProcessors`
+  threads and at most four (llamadart 0.17.1, already in 0.20.1). From 0.23.1
+  llama.cpp CPU loads, including the Android Vulkan fallback, keep a persistent
+  CPU thread pool, which needs the Apple companion 0.23.1 or later (0.29.0 here).
+- **Tool calls and templates.** Chat-template detection, tool-call parsing and
+  grammars follow llamadart 0.29.0. Under `ToolChoice.none`, llamadart renders the
+  declared tools in Qwen XML templates (Qwen3-Coder, Qwen3.5, LFM3) with no grammar
+  and no parsing (0.26), so a model may see the tools and write a call as plain
+  text, which comes back as an ordinary reply, never as a tool call.
+  The XML-typed formats added since 0.20.1 keep numeric argument constraints in
+  their grammar but not string ones (`enum` and the like): Muse Spark rejects a
+  violating call when parsing it, K2 Horizon passes it through. Olala and GigaChat V3
+  constrain the whole argument schema.
+
 ## Apple workspaces
 
 With llamadart 0.20.1 and later, the hook discovers the Flutter app member and validates its
@@ -145,7 +180,7 @@ qualify every device, model or accelerator.
 | Web | Wasm build and real worker/Wasm generation | Hardware WebGPU, advanced model/browser combinations |
 
 CI uses pinned Flutter 3.47.1 for reproducible checks; that is a test SDK, not the
-package minimum. The unreleased update constrains `llamadart: ^0.29.0`. On **2026-12-14**,
+package minimum. Version 0.3.0 constrains `llamadart: ^0.29.0`. On **2026-12-14**,
 local checks on a **Mac (Apple M5 Pro, 64 GB, macOS 27.0.1)** used SDK **0.29.0**,
 Apple companion **0.29.0** (native **v1.1.1-4**, llama.cpp v1.1.1), and Web bridge
 **v0.1.103**:
@@ -153,7 +188,7 @@ Apple companion **0.29.0** (native **v1.1.1-4**, llama.cpp v1.1.1), and Web brid
 - Packaged macOS CPU chat smoke (1 CPU thread, SmolLM2 135M Q8_0): 3 lifecycle cycles passed in **9,453 ms**.
 - macOS EmbeddingGemma 2 Q8_0: CPU passed 3 cycles (dim 768, fp32 golden cosines **0.999744-0.999940**, min **0.99974**) and Metal passed 3 cycles (CPU/Metal cosine **0.999939**).
 - Native structured output (`verify.py capabilities --capability structured`, SmolLM2 135M): CPU passed (480.8 tok/s unconstrained, 380.7 constrained) and Metal passed (421.3 / 406.7); the explicit-GPU load capability passed.
-- Web (`verify.py web`, Chrome, dart2wasm): CPU load, reply generation and cancellation rollback/retry passed. The WebGPU structured-output check was not run.
+- Web (Chrome 158, dart2wasm; `verify.py web` for the CPU smoke, then `python3 tool/run_web_smoke.py --model-url ... --structured-gpu` after `llamadart:web_setup`): CPU load, reply generation and cancellation rollback/retry passed, and so did the discriminating WebGPU structured-output check (SmolLM2 135M Q8_0 on `PreferredBackend.gpu`: the unconstrained control did not conform, two constrained turns conformed to an `enum`, `minimum`/`maximum` and `maxLength` schema; whole run 9.8 s). Web response formats are therefore allowed again on 0.29.0 only for the combination that ran: Chrome on macOS, a dart2wasm build and WebGPU.
 - Hosted package gate (`verify.py package`) passed with 0 warnings; pana scored 160/160 on a clean copy; a standalone hosted consumer and the source-qualification stage both resolve on Flutter 3.47.0.
 - Not run on 0.29.0: Android (emulator or phone), iOS (simulator or device), Linux, Windows. Their evidence below is from 0.20.1 or earlier.
 

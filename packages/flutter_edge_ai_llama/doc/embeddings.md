@@ -6,7 +6,7 @@ That release requires core 2.5.0 and llamadart
 [flutter_edge_ai #685](https://github.com/DenisovAV/flutter_edge_ai/pull/685);
 the typed SDK error is [llamadart #1201](https://github.com/leehack/llamadart/pull/1201).
 Version 0.0.6 bounded the SDK to `>=0.17.5 <0.17.6` (kept in 0.1.0); 0.2.0 to 0.2.2 target
-`^0.20.1` (tested with `0.20.1` / Apple companion `0.20.1`); the unreleased update targets
+`^0.20.1` (tested with `0.20.1` / Apple companion `0.20.1`); 0.3.0 targets
 `^0.29.0` (tested with `0.29.0` / Apple companion `0.29.0`).
 Full platform qualification of that update is pending.
 Source qualification does not replace standalone hosted qualification. Do not

@@ -4,7 +4,9 @@ import 'package:flutter_edge_ai/flutter_edge_ai.dart' as edge;
 /// compiled by dart2wasm when [wasm], for a model loaded on [backend]; null
 /// where the discriminating run passed: Chrome on macOS, a dart2wasm build
 /// and WebGPU (2026-11-19, macOS arm64, llamadart 0.20.1, bridge assets v0.1.86,
-/// SmolLM2 135M). The user agent names macOS, not the CPU: Chrome reports
+/// SmolLM2 135M; run again 2026-12-14 on llamadart 0.29.0, bridge assets
+/// v0.1.103, Chrome 158, Apple M5 Pro, macOS 27.0.1, same model and check:
+/// `tool/run_web_smoke.py --structured-gpu`). The user agent names macOS, not the CPU: Chrome reports
 /// "Intel Mac OS X" on Apple silicon too. Pure, so the VM tests it.
 String? webStructuredOutputRefusal(
   edge.PreferredBackend? backend, {

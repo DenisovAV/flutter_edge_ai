@@ -60,7 +60,7 @@ const _kinds = {'llm', 'embedder', 'stt', 'tts'};
 /// here when their catalogs are.
 const _packageFor = {
   'llm': {'flutter_edge_ai_litertlm'},
-  'embedder': {'flutter_edge_ai_litertlm'},
+  'embedder': {'flutter_edge_ai_litertlm', 'flutter_edge_ai_mediapipe'},
   'stt': {'flutter_edge_ai_speech'},
   'tts': {'flutter_edge_ai_speech'},
 };
@@ -73,6 +73,9 @@ const _fileTypesFor = {
   },
   'flutter_edge_ai_speech': {
     'stt': {'tflite'},
+  },
+  'flutter_edge_ai_mediapipe': {
+    'embedder': {'tflite'},
   },
 };
 
@@ -527,8 +530,12 @@ void _checkModel(Entry entry, String fileId, List<Problem> problems) {
       for (final x in modalities ?? const []) {
         c.oneOf('.modalities', x, _modalities);
       }
-      if (modalities != null && !modalities.contains('text')) {
-        c.error('.modalities', 'must include text');
+      // An image embedder (MobileNetV3-small) has no text tower: it has no
+      // tokenizer and no token bound either (see the variant checks).
+      if (modalities != null &&
+          !modalities.contains('text') &&
+          !modalities.contains('image')) {
+        c.error('.modalities', 'must include text or image');
       }
     case 'stt':
       c.oneOf('.stt_type', c.need<String>('', m, 'stt_type'), _sttTypes);
@@ -724,9 +731,17 @@ void _checkVariant(
       final dimension = c.need<int>(where, v, 'dimension');
       if (dimension != null && dimension <= 0)
         c.error('$where.dimension', 'must be positive');
-      final maxInput = c.need<int>(where, v, 'max_input_tokens');
+      // A model with no text has no token bound: the key is absent, never a
+      // sentinel number.
+      final embedsText = modalities.contains('text');
+      final maxInput = embedsText
+          ? c.need<int>(where, v, 'max_input_tokens')
+          : c.opt<int>(where, v, 'max_input_tokens');
       if (maxInput != null && maxInput <= 0) {
         c.error('$where.max_input_tokens', 'must be positive');
+      }
+      if (!embedsText && maxInput != null) {
+        c.error('$where.max_input_tokens', 'the model embeds no text');
       }
       final backend = c.opt<String>(where, v, 'preferred_backend');
       c.oneOf('$where.preferred_backend', backend, _backends);
@@ -738,8 +753,11 @@ void _checkVariant(
       }
       final tokenizer = c.opt<Map<String, Object?>>(where, v, 'tokenizer');
       if (tokenizer != null) _checkArtifact(c, '$where.tokenizer', tokenizer);
-      if (fileType == 'tflite' && tokenizer == null) {
+      if (fileType == 'tflite' && tokenizer == null && embedsText) {
         c.error('$where.tokenizer', 'a .tflite embedder needs its tokenizer');
+      }
+      if (tokenizer != null && !embedsText) {
+        c.error('$where.tokenizer', 'the model embeds no text');
       }
       if (fileType == 'litertlm' && tokenizer != null) {
         c.error(

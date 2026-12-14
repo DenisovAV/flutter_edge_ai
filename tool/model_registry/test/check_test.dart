@@ -107,6 +107,34 @@ Map<String, Object?> _embedder() => {
   ],
 };
 
+/// An image-only embedder the MediaPipe connector runs: no text tower, so no
+/// tokenizer and no token bound.
+Map<String, Object?> _imageEmbedder() => {
+  'id': 'tiny-image',
+  'kind': 'embedder',
+  'package': 'flutter_edge_ai_mediapipe',
+  'display_name': 'Tiny Image',
+  'family': 'tiny',
+  'arch_class': 'encoder',
+  'license': 'apache-2.0',
+  'license_url': 'https://www.apache.org/licenses/LICENSE-2.0',
+  'modalities': ['image'],
+  'variants': [
+    {
+      'slug': 'generic',
+      'file_type': 'tflite',
+      'file': _artifact(
+        'tiny_image.tflite',
+        sha: _sha2,
+        name: 'tiny-image__rev-0123456789ab.tflite',
+      ),
+      'rag_profile_id': 'tiny-image-rev-0123456789ab-image-l2-v1',
+      'image_rag_profile_id': 'tiny-image-rev-0123456789ab-image-l2-v1',
+      'dimension': 1024,
+    },
+  ],
+};
+
 Map<String, Object?> _stt() => {
   'id': 'tiny-stt',
   'kind': 'stt',
@@ -392,6 +420,31 @@ void main() {
     fails('a .tflite embedder without its tokenizer', [
       _with(_embedder(), (e) => _variant(e, 0).remove('tokenizer')),
     ], 'needs its tokenizer');
+    test('an image-only embedder needs no tokenizer and no token bound', () {
+      final problems = _problems([_imageEmbedder()]);
+      expect(
+        problems.where((x) => x.contains('tiny-image')),
+        isEmpty,
+        reason: problems.join('\n'),
+      );
+    });
+    fails('an image-only embedder with a token bound', [
+      _with(_imageEmbedder(), (e) => _variant(e, 0)['max_input_tokens'] = 64),
+    ], 'the model embeds no text');
+    fails('an image-only embedder with a tokenizer', [
+      _with(
+        _imageEmbedder(),
+        (e) => _variant(e, 0)['tokenizer'] = _artifact(
+          'sentencepiece.model',
+          sha:
+              'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd',
+          name: 'tiny-image__sentencepiece.model',
+        ),
+      ),
+    ], 'the model embeds no text');
+    fails('an audio-only embedder', [
+      _with(_imageEmbedder(), (e) => e['modalities'] = ['audio']),
+    ], 'must include text or image');
     fails('a speech model in the wrong package', [
       _with(_stt(), (e) => e['package'] = 'flutter_edge_ai_litertlm'),
     ], 'is not one of flutter_edge_ai_speech');

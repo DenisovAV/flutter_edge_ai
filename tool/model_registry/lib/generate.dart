@@ -30,6 +30,12 @@ List<GeneratedFile> generateAll(Directory registryDir, List<Entry> entries) {
           'speech_catalog.g.dart',
       content: generateSpeechCatalog(entries),
     ),
+    (
+      path:
+          'packages/flutter_edge_ai_mediapipe/lib/src/catalog/generated/'
+          'mediapipe_catalog.g.dart',
+      content: generateMediaPipeCatalog(entries),
+    ),
   ];
 }
 
@@ -108,14 +114,14 @@ void _namespace(
   required String classPrefix,
   required String doc,
   required List<Map<String, Object?>> models,
+  String catalogType = 'LiteRtCatalog',
+  String package = 'flutter_edge_ai_litertlm',
 }) {
   out
     ..writeln('/// $doc')
     ..writeln('abstract final class $name {')
     ..writeln('  /// Every model, in one catalog.')
-    ..writeln(
-      "  static const catalog = LiteRtCatalog._('flutter_edge_ai_litertlm', all);",
-    )
+    ..writeln("  static const catalog = $catalogType._('$package', all);")
     ..writeln()
     ..writeln('  /// Every model.')
     ..writeln('  static const List<$modelType> all = [');
@@ -365,6 +371,65 @@ void _embedderModel(StringBuffer out, Map<String, Object?> m) {
         ..writeln();
     },
   );
+}
+
+/// `flutter_edge_ai_mediapipe`'s catalog part: its image embedder.
+String generateMediaPipeCatalog(List<Entry> entries) {
+  final embedders = [
+    for (final e in entries.toList()..sort((a, b) => a.id.compareTo(b.id)))
+      if (e.data['package'] == 'flutter_edge_ai_mediapipe' &&
+          e.data['kind'] == 'embedder')
+        e.data,
+  ];
+  final out = StringBuffer(_header)
+    ..writeln()
+    ..writeln("part of '../mediapipe_catalog.dart';")
+    ..writeln();
+  _namespace(
+    out,
+    name: 'MediaPipeEmbedders',
+    modelType: 'MediaPipeEmbedderModel',
+    classPrefix: 'MediaPipeEmbedder',
+    catalogType: 'MediaPipeCatalog',
+    package: 'flutter_edge_ai_mediapipe',
+    doc:
+        'The embedding models `flutter_edge_ai_mediapipe` runs: Google\'s '
+        'MediaPipe Image Embedder models, pinned to Hugging Face commits.',
+    models: embedders,
+  );
+  for (final m in embedders) {
+    final modalities = (m['modalities']! as List).cast<String>();
+    _modelClass(
+      out,
+      m,
+      base: 'MediaPipeEmbedderModel',
+      variantType: 'MediaPipeEmbedderVariant',
+      classPrefix: 'MediaPipeEmbedder',
+      extraSuper: const [],
+      variant: (v, name) {
+        final file = v['file']! as Map<String, Object?>;
+        out
+          ..writeln('const $name = MediaPipeEmbedderVariant._(')
+          ..writeln("  id: ${_str('${m['id']}/${v['slug']}')},")
+          ..writeln("  modelId: ${_str(m['id']! as String)},")
+          ..writeln('  model: ${_artifact(file)},')
+          ..writeln('  ragProfileId: ${_str(v['rag_profile_id']! as String)},');
+        if (v['image_rag_profile_id'] case final String image) {
+          out.writeln('  imageRagProfileId: ${_str(image)},');
+        }
+        out
+          ..writeln('  dimension: ${v['dimension']},')
+          ..writeln(
+            '  modalities: {${modalities.map((x) => 'EmbeddingModality.$x').join(', ')}},',
+          );
+        _writeWithheld(out, v);
+        out
+          ..writeln(');')
+          ..writeln();
+      },
+    );
+  }
+  return out.toString();
 }
 
 /// `flutter_edge_ai_speech`'s catalog part: its STT and TTS models.

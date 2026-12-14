@@ -985,7 +985,9 @@ String _installCall(Entry e, String ref) {
     'llm' =>
       'await FlutterEdgeAi.installModelFromCatalog(LiteRtLmModels.$ref).install();',
     'embedder' =>
-      'await FlutterEdgeAi.installEmbedder().fromCatalog(LiteRtEmbedders.$ref).install();',
+      'await FlutterEdgeAi.installEmbedder().fromCatalog('
+          '${e.data['package'] == 'flutter_edge_ai_mediapipe' ? 'MediaPipeEmbedders' : 'LiteRtEmbedders'}'
+          '.$ref).install();',
     'stt' =>
       'await FlutterEdgeAi.installStt().fromCatalog(LiteRtSpeechModels.$ref).install();',
     _ =>

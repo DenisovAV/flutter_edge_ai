@@ -1,4 +1,5 @@
 // ignore_for_file: avoid_print
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_embeddings/flutter_edge_ai_embeddings.dart';
@@ -17,11 +18,19 @@ Future<void> main() async {
     embeddingTokenizers: [GemmaEmbeddingTokenizers()],
   );
 
-  // Text generation: an ORT-GenAI model is a directory, installed whole.
+  // Text generation. Natively an ORT-GenAI model is a directory, installed
+  // whole; on the web Transformers.js runs a repo id with the model at its
+  // root, and the install only marks it active.
   await FlutterEdgeAi.installModel(
-    modelType: ModelType.general,
-    fileType: ModelFileType.onnx,
-  ).fromHuggingFace('microsoft/Phi-3.5-mini-instruct-onnx').install();
+        modelType: ModelType.general,
+        fileType: ModelFileType.onnx,
+      )
+      .fromHuggingFace(
+        kIsWeb
+            ? 'onnx-community/Qwen2.5-0.5B-Instruct'
+            : 'microsoft/Phi-3.5-mini-instruct-onnx',
+      )
+      .install();
 
   final model = await FlutterEdgeAi.getActiveModel(maxTokens: 2048);
   final chat = await model.openChat();

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Update llamadart to ^0.29.0 with Apple companion 0.29.0 and Web bridge v0.1.103.
+
 ## 0.2.2
 - A replayed tool call keeps the model's narration before it; needs core 2.9.2 and Flutter 3.47.
 

@@ -229,7 +229,7 @@ an existing chat, without waiting for its running generation. A successful
 replacement cancels that turn; an invalid tool declaration leaves it usable. GLM-4.5, Laguna and Hunyuan-V3 accept the SDK's typed parameter
 subset; schemas requiring richer constraints fail explicitly for those grammars.
 Other templates receive the full schema, but the grammar may enforce only part of it.
-On llamadart 0.20.1, Qwen3-Coder and Qwen3.5 allow free text for top-level string
+Measured on llamadart 0.20.1 and not rechecked on 0.29.0, Qwen3-Coder and Qwen3.5 allow free text for top-level string
 arguments, including strings with an `enum` or `pattern`. Seed-OSS constrains the
 tool name and, when every tool has a typed parameter view, the parameter names.
 Validate argument values in the app before invoking either model’s tools.

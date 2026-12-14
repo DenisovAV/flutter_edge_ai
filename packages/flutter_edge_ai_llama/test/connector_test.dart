@@ -4579,6 +4579,8 @@ class _FakeEngine extends llama.LlamaEngine {
     llama.ModelLoadOptions? download,
     llama.ModelLoadOptions? options,
     llama.ModelDownloadProgressCallback? onProgress,
+    int? imageMinTokens,
+    int? imageMaxTokens,
   }) async {
     projector = source.path ?? source.url?.toString();
   }

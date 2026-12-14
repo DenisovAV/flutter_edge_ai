@@ -2,7 +2,7 @@
  "schema_version": 2,
  "packages": {
   "flutter_edge_ai": "2.9.3",
-  "flutter_edge_ai_litertlm": "1.24.0",
+  "flutter_edge_ai_litertlm": "1.24.1",
   "flutter_edge_ai_speech": "0.7.4"
  },
  "native_release": "native-v0.20.2-a",
@@ -208,8 +208,8 @@
       "web": {
        "gpu": {
         "status": "verified",
-        "source": "evidence/2026-12-12_web_chrome-158-on-mac-mini-m5-pro-mac17-16.json",
-        "note": "Chrome 158 on Mac mini (M5 Pro, Mac17,16), 2026-12-12, flutter_edge_ai_litertlm 1.24.0, litertlm_dart 0.20.2+1"
+        "source": "evidence/2026-12-14_web_chrome-158-on-mac-mini-m5-pro-mac17-16-2.json",
+        "note": "Chrome 158 on Mac mini (M5 Pro, Mac17,16), 2026-12-14, flutter_edge_ai_litertlm 1.24.1, litertlm_dart 0.20.2+1"
        }
       }
      }
@@ -593,8 +593,8 @@
       "web": {
        "gpu": {
         "status": "verified",
-        "source": "evidence/2026-12-12_web_chrome-158-on-mac-mini-m5-pro-mac17-16.json",
-        "note": "Chrome 158 on Mac mini (M5 Pro, Mac17,16), 2026-12-12, flutter_edge_ai_litertlm 1.24.0, litertlm_dart 0.20.2+1"
+        "source": "evidence/2026-12-14_web_chrome-158-on-mac-mini-m5-pro-mac17-16.json",
+        "note": "Chrome 158 on Mac mini (M5 Pro, Mac17,16), 2026-12-14, flutter_edge_ai_litertlm 1.24.1, litertlm_dart 0.20.2+1"
        }
       }
      }
@@ -986,8 +986,8 @@
       "web": {
        "gpu": {
         "status": "verified",
-        "source": "evidence/2026-12-12_web_chrome-158-on-mac-mini-m5-pro-mac17-16.json",
-        "note": "Chrome 158 on Mac mini (M5 Pro, Mac17,16), 2026-12-12, flutter_edge_ai_litertlm 1.24.0, litertlm_dart 0.20.2+1"
+        "source": "evidence/2026-12-14_web_chrome-158-on-mac-mini-m5-pro-mac17-16.json",
+        "note": "Chrome 158 on Mac mini (M5 Pro, Mac17,16), 2026-12-14, flutter_edge_ai_litertlm 1.24.1, litertlm_dart 0.20.2+1"
        }
       }
      }

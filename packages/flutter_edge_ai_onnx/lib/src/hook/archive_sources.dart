@@ -5,6 +5,7 @@
 // it. A source that cannot serve the file is skipped; a source that serves
 // different bytes is an error, never a reason to try the next one.
 import 'dart:io';
+import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 
@@ -80,18 +81,123 @@ Future<PinnedArchiveResult> fetchPinnedArchive({
   );
 }
 
-/// The [ArchiveFetch] the hook uses: an HTTP GET, redirects followed (GitHub
-/// release assets redirect to signed storage URLs).
+/// How one download attempt ended.
+final class AttemptResult {
+  const AttemptResult.ok() : status = 200, retryAfter = null, error = null;
+
+  /// A non-200 [status] answer, with the parsed `Retry-After` when sent.
+  const AttemptResult.status(this.status, {this.retryAfter}) : error = null;
+
+  /// A network failure (socket, TLS, HTTP protocol, a dropped transfer).
+  const AttemptResult.networkError(this.error)
+    : status = null,
+      retryAfter = null;
+
+  final int? status;
+  final Duration? retryAfter;
+  final String? error;
+
+  bool get isOk => status == 200;
+
+  /// Worth another attempt: a network failure, 429 or a 5xx. A 404 (or any
+  /// other 4xx) will not change, so it is not.
+  bool get isTransient =>
+      error != null || status == 429 || (status != null && status! >= 500);
+
+  String get describe => error ?? 'HTTP $status';
+}
+
+/// One download attempt of [url] into [dest]; see [AttemptResult].
+typedef FetchAttempt = Future<AttemptResult> Function(Uri url, File dest);
+
+/// The longest a single wait between attempts may be.
+const maxRetryWait = Duration(seconds: 60);
+
+/// The wait before attempt [nextAttempt] (2 for the first retry): `2 s * 2^(n-2)`
+/// plus up to 50 % jitter, or the server's [retryAfter] when it sent one, and
+/// never more than [maxRetryWait].
+Duration retryWait(int nextAttempt, Duration? retryAfter, double jitter) {
+  final base =
+      retryAfter ??
+      Duration(
+        milliseconds: (2000 * (1 << (nextAttempt - 2)) * (1 + 0.5 * jitter))
+            .round(),
+      );
+  return base > maxRetryWait ? maxRetryWait : base;
+}
+
+/// Parses a `Retry-After` value: delay-seconds, or an HTTP date relative to
+/// [now]. Null when absent or unreadable; never negative.
+Duration? parseRetryAfter(String? value, DateTime now) {
+  if (value == null) return null;
+  final trimmed = value.trim();
+  final seconds = int.tryParse(trimmed);
+  if (seconds != null) return Duration(seconds: seconds < 0 ? 0 : seconds);
+  try {
+    final delta = HttpDate.parse(trimmed).difference(now);
+    return delta.isNegative ? Duration.zero : delta;
+  } on Exception {
+    return null;
+  }
+}
+
+/// Downloads through [attempt], up to [maxAttempts] times, retrying only what
+/// can change: a network failure, 429 and 5xx. A 404 or other 4xx ends it at
+/// once (the caller then tries the next source). Each retry is logged with
+/// the attempt, the reason and the wait. Returns false when the source cannot
+/// serve the file, as [ArchiveFetch] does.
 ///
-/// A status other than 200 and a network failure (socket, TLS, HTTP
-/// protocol) mean the source cannot serve the file. Anything else, a local
-/// write failing for one, is thrown: trying the next source would only repeat
-/// it and then blame the network.
-Future<bool> httpArchiveFetch(
+/// Checksum verification is not here: it happens on the downloaded bytes in
+/// [fetchPinnedArchive], which never retries a mismatch.
+Future<bool> fetchWithRetry(
   Uri url,
   File dest,
-  void Function(String) log,
-) async {
+  void Function(String) log, {
+  FetchAttempt attempt = _httpAttempt,
+  int maxAttempts = 4,
+  Future<void> Function(Duration) sleep = _sleep,
+  double Function() jitter = _jitter,
+}) async {
+  for (var n = 1; n <= maxAttempts; n++) {
+    final result = await attempt(url, dest);
+    if (result.isOk) return true;
+    _deleteQuietly(dest);
+    if (!result.isTransient) {
+      log('download failed (${result.describe}) for $url');
+      return false;
+    }
+    if (n == maxAttempts) {
+      log(
+        'download failed (${result.describe}) for $url '
+        'after $maxAttempts attempts',
+      );
+      return false;
+    }
+    final wait = retryWait(n + 1, result.retryAfter, jitter());
+    log(
+      'download failed (${result.describe}) for $url: attempt $n of '
+      '$maxAttempts, retrying in ${(wait.inMilliseconds / 1000).toStringAsFixed(1)} s',
+    );
+    await sleep(wait);
+  }
+  return false;
+}
+
+Future<void> _sleep(Duration d) => Future<void>.delayed(d);
+
+final _random = Random();
+double _jitter() => _random.nextDouble();
+
+/// The [ArchiveFetch] the hook uses: an HTTP GET with retries
+/// ([fetchWithRetry]), redirects followed (GitHub release assets redirect to
+/// signed storage URLs).
+Future<bool> httpArchiveFetch(Uri url, File dest, void Function(String) log) =>
+    fetchWithRetry(url, dest, log);
+
+/// One HTTP GET. A status other than 200 and a network failure (socket, TLS,
+/// HTTP protocol) are results; anything else, a local write failing for one,
+/// is thrown: trying again would only repeat it and then blame the network.
+Future<AttemptResult> _httpAttempt(Uri url, File dest) async {
   final client = HttpClient();
   try {
     final HttpClientResponse response;
@@ -101,17 +207,23 @@ Future<bool> httpArchiveFetch(
       response = await request.close();
     } on Exception catch (e) {
       if (!_isNetworkError(e)) rethrow;
-      log('download failed for $url: $e');
-      return false;
+      return AttemptResult.networkError('$e');
     }
     if (response.statusCode != 200) {
-      log('download failed (HTTP ${response.statusCode}) for $url');
-      await response.drain<void>();
-      return false;
+      final retryAfter = parseRetryAfter(
+        response.headers.value(HttpHeaders.retryAfterHeader),
+        DateTime.now().toUtc(),
+      );
+      try {
+        await response.drain<void>();
+      } on Exception {
+        // The status is what counts.
+      }
+      return AttemptResult.status(response.statusCode, retryAfter: retryAfter);
     }
     // The file handle is ours to close, and is closed (awaited) before any
     // delete: on Windows an open handle keeps the partial file, and the next
-    // source writes to the same path.
+    // attempt writes to the same path.
     final file = await dest.open(mode: FileMode.write);
     Object? failure;
     StackTrace? failureStack;
@@ -129,11 +241,9 @@ Future<bool> httpArchiveFetch(
       if (!_isNetworkError(failure)) {
         Error.throwWithStackTrace(failure, failureStack!);
       }
-      log('download interrupted for $url: $failure');
-      _deleteQuietly(dest);
-      return false;
+      return AttemptResult.networkError('download interrupted: $failure');
     }
-    return true;
+    return const AttemptResult.ok();
   } finally {
     client.close();
   }

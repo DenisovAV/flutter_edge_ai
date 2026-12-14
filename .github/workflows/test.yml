@@ -271,6 +271,15 @@ jobs:
           path: ~/.cache/litertlm_dart/native/qnn
           key: qnn-runtime-${{ hashFiles('packages/litertlm_dart/lib/src/hook/qnn_runtime.dart') }}
 
+      # The onnx hook caches the verified, extracted libraries here (the
+      # archives are deleted after extraction). The key is the file that pins
+      # their versions and sha256, so a changed pin is a new entry.
+      - name: Cache ONNX Runtime download
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/flutter_gemma/native/onnx_genai
+          key: onnx-genai-${{ runner.os }}-${{ hashFiles('packages/flutter_edge_ai_onnx/hook/build.dart') }}
+
       - name: Build example APK
         working-directory: packages/flutter_edge_ai/example
         run: flutter build apk --release
@@ -312,6 +321,15 @@ jobs:
         working-directory: packages/flutter_edge_ai/example
         run: flutter pub get
 
+      # The onnx hook caches the verified, extracted libraries here (the
+      # archives are deleted after extraction). The key is the file that pins
+      # their versions and sha256, so a changed pin is a new entry.
+      - name: Cache ONNX Runtime download
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/flutter_gemma/native/onnx_genai
+          key: onnx-genai-${{ runner.os }}-${{ hashFiles('packages/flutter_edge_ai_onnx/hook/build.dart') }}
+
       - name: Build example iOS (no signing)
         working-directory: packages/flutter_edge_ai/example
         run: flutter build ios --release --no-codesign
@@ -346,6 +364,15 @@ jobs:
       # build order never relocates the dependency before the phase runs, so
       # the old hardcoded logic passed there too. This step is the only place
       # in CI where the fix is actually executed.
+      # The onnx hook caches the verified, extracted libraries here (the
+      # archives are deleted after extraction). The key is the file that pins
+      # their versions and sha256, so a changed pin is a new entry.
+      - name: Cache ONNX Runtime download
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/flutter_gemma/native/onnx_genai
+          key: onnx-genai-${{ runner.os }}-${{ hashFiles('packages/flutter_edge_ai_onnx/hook/build.dart') }}
+
       - name: Test flutter_edge_ai_litertlm (macOS-only suites included)
         working-directory: packages/flutter_edge_ai_litertlm
         run: flutter test

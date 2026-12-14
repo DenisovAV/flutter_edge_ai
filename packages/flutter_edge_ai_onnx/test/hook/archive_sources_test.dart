@@ -169,11 +169,17 @@ void main() {
     test('a body cut short is an unavailable source, no file left', () async {
       final log = <String>[];
       expect(
-        await httpArchiveFetch(base.resolve('/cut.tgz'), dest, log.add),
+        await fetchWithRetry(
+          base.resolve('/cut.tgz'),
+          dest,
+          log.add,
+          sleep: (_) async {},
+        ),
         isFalse,
       );
       expect(dest.existsSync(), isFalse);
-      expect(log.single, contains('interrupted'));
+      expect(log.last, contains('interrupted'));
+      expect(log.last, contains('after 4 attempts'));
     });
 
     test('a refused connection is an unavailable source', () async {
@@ -181,10 +187,11 @@ void main() {
       final port = closed.port;
       await closed.close();
       expect(
-        await httpArchiveFetch(
+        await fetchWithRetry(
           Uri.parse('http://127.0.0.1:$port/a.tgz'),
           dest,
           (_) {},
+          sleep: (_) async {},
         ),
         isFalse,
       );
@@ -221,4 +228,220 @@ void main() {
       }
     },
   );
+
+  group('fetchWithRetry', () {
+    final url = Uri.parse('https://repo1.maven.org/a.aar');
+
+    /// Attempts answering [results] in turn; counts the calls.
+    ({FetchAttempt attempt, List<int> calls}) scripted(
+      List<AttemptResult> results,
+    ) {
+      final calls = <int>[];
+      return (
+        calls: calls,
+        attempt: (u, file) async {
+          final r = results[calls.length];
+          calls.add(1);
+          if (r.isOk) file.writeAsBytesSync(good);
+          return r;
+        },
+      );
+    }
+
+    test(
+      '429, 429, 200 succeeds on the third attempt, waits 2 s then 4 s',
+      () async {
+        final s = scripted([
+          const AttemptResult.status(429),
+          const AttemptResult.status(429),
+          const AttemptResult.ok(),
+        ]);
+        final waits = <Duration>[];
+        final log = <String>[];
+        final ok = await fetchWithRetry(
+          url,
+          dest,
+          log.add,
+          attempt: s.attempt,
+          sleep: (d) async => waits.add(d),
+          jitter: () => 0,
+        );
+        expect(ok, isTrue);
+        expect(s.calls, hasLength(3));
+        expect(waits, [const Duration(seconds: 2), const Duration(seconds: 4)]);
+        expect(log, hasLength(2));
+        expect(log.first, contains('HTTP 429'));
+        expect(log.first, contains('attempt 1 of 4'));
+        expect(log.first, contains('2.0 s'));
+        expect(dest.readAsBytesSync(), good);
+      },
+    );
+
+    test('jitter adds up to half of the wait', () async {
+      final waits = <Duration>[];
+      await fetchWithRetry(
+        url,
+        dest,
+        (_) {},
+        attempt: scripted([
+          const AttemptResult.status(503),
+          const AttemptResult.ok(),
+        ]).attempt,
+        sleep: (d) async => waits.add(d),
+        jitter: () => 1,
+      );
+      expect(waits.single, const Duration(seconds: 3));
+    });
+
+    test('Retry-After is honoured and capped at 60 s', () async {
+      final waits = <Duration>[];
+      await fetchWithRetry(
+        url,
+        dest,
+        (_) {},
+        attempt: scripted([
+          const AttemptResult.status(429, retryAfter: Duration(seconds: 7)),
+          const AttemptResult.status(429, retryAfter: Duration(seconds: 3600)),
+          const AttemptResult.ok(),
+        ]).attempt,
+        sleep: (d) async => waits.add(d),
+        jitter: () => 0,
+      );
+      expect(waits, [const Duration(seconds: 7), const Duration(seconds: 60)]);
+    });
+
+    test('a 404 is not retried', () async {
+      final s = scripted([const AttemptResult.status(404)]);
+      final waits = <Duration>[];
+      final ok = await fetchWithRetry(
+        url,
+        dest,
+        (_) {},
+        attempt: s.attempt,
+        sleep: (d) async => waits.add(d),
+      );
+      expect(ok, isFalse);
+      expect(s.calls, hasLength(1));
+      expect(waits, isEmpty);
+    });
+
+    test('a network error and a 503 are retried', () async {
+      final s = scripted([
+        const AttemptResult.networkError('connection reset'),
+        const AttemptResult.status(503),
+        const AttemptResult.ok(),
+      ]);
+      expect(
+        await fetchWithRetry(
+          url,
+          dest,
+          (_) {},
+          attempt: s.attempt,
+          sleep: (_) async {},
+        ),
+        isTrue,
+      );
+      expect(s.calls, hasLength(3));
+    });
+
+    test(
+      'attempts exhausted: 4 tries, false, so the caller reports it',
+      () async {
+        final s = scripted(List.filled(4, const AttemptResult.status(429)));
+        final log = <String>[];
+        final ok = await fetchWithRetry(
+          url,
+          dest,
+          log.add,
+          attempt: s.attempt,
+          sleep: (_) async {},
+        );
+        expect(ok, isFalse);
+        expect(s.calls, hasLength(4));
+        expect(log.last, contains('after 4 attempts'));
+        expect(dest.existsSync(), isFalse);
+      },
+    );
+
+    test(
+      'exhausted attempts end in the same error as an unavailable source',
+      () async {
+        final result = await fetchPinnedArchive(
+          sources: [url],
+          sha256Hex: goodSha,
+          dest: dest,
+          fetch: (u, f, log) => fetchWithRetry(
+            u,
+            f,
+            log,
+            attempt: scripted(
+              List.filled(4, const AttemptResult.status(429)),
+            ).attempt,
+            sleep: (_) async {},
+          ),
+          log: (_) {},
+        );
+        expect(result.ok, isFalse);
+        expect(result.error, contains('not available from any source'));
+        expect(result.error, contains('$url'));
+      },
+    );
+
+    test('a checksum mismatch is not retried', () async {
+      final s = scripted([const AttemptResult.ok(), const AttemptResult.ok()]);
+      final result = await fetchPinnedArchive(
+        sources: [url],
+        sha256Hex: sha256.convert(utf8.encode('other')).toString(),
+        dest: dest,
+        fetch: (u, f, log) =>
+            fetchWithRetry(u, f, log, attempt: s.attempt, sleep: (_) async {}),
+        log: (_) {},
+      );
+      expect(result.error, contains('CHECKSUM MISMATCH'));
+      expect(s.calls, hasLength(1));
+    });
+
+    test('parseRetryAfter reads seconds and HTTP dates', () {
+      final now = DateTime.utc(2026, 12, 14, 12);
+      expect(parseRetryAfter('5', now), const Duration(seconds: 5));
+      expect(
+        parseRetryAfter('Mon, 14 Dec 2026 12:00:30 GMT', now),
+        const Duration(seconds: 30),
+      );
+      expect(
+        parseRetryAfter('Mon, 14 Dec 2026 11:00:00 GMT', now),
+        Duration.zero,
+      );
+      expect(parseRetryAfter('soon', now), isNull);
+      expect(parseRetryAfter(null, now), isNull);
+    });
+
+    test('the real client reads Retry-After from a 429', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      var hits = 0;
+      server.listen((request) async {
+        hits++;
+        if (hits < 3) {
+          request.response
+            ..statusCode = 429
+            ..headers.set(HttpHeaders.retryAfterHeader, '9');
+        } else {
+          request.response.add(good);
+        }
+        await request.response.close();
+      });
+      addTearDown(() => server.close(force: true));
+      final waits = <Duration>[];
+      final ok = await fetchWithRetry(
+        Uri.parse('http://127.0.0.1:${server.port}/a.tgz'),
+        dest,
+        (_) {},
+        sleep: (d) async => waits.add(d),
+      );
+      expect(ok, isTrue);
+      expect(hits, 3);
+      expect(waits, [const Duration(seconds: 9), const Duration(seconds: 9)]);
+      expect(dest.readAsBytesSync(), good);
+    });
+  });
 }

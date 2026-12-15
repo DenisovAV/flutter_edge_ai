@@ -638,7 +638,9 @@ have been running since Step 2, so this codelab sits inside the path the tool
 knows best.
 
 Install litetune into a virtual environment of its own, with Python 3.11 as
-on this run. This run used uv, seeding the environment with `pip`:
+on this run, created in `step_04_finetune/`. This run used
+[uv](https://docs.astral.sh/uv/getting-started/installation/) (`brew install uv`
+on a Mac with Homebrew), seeding the environment with `pip`:
 
 ```bash
 uv venv --python 3.11 --seed .venv
@@ -661,9 +663,9 @@ The last line must print
 `litetune @ git+https://github.com/DenisovAV/litetune@67309eb6c980036eb5a63d64ee1f6958891dd371`,
 not `litetune==0.11.2`; `litetune --version` cannot tell the two apart.
 
-The install needs
-`git` on the `PATH`, and nothing else: each stage builds its own environment
-the first time it runs, from a git install as from PyPI.
+Besides uv or a Python 3.11, the install needs `git` on the `PATH`. After
+that, each stage builds its own environment the first time it runs, from a git
+install as from PyPI.
 **Linux, macOS or Windows**, Python 3.10–3.12. `convert` specifically needs
 Linux x86_64 or an Apple Silicon Mac; Windows runs `prepare`, `tune`, `verify`
 and `bundle`, but not `convert`. Python 3.13 runs `prepare`, `tune` and `bundle`
@@ -677,8 +679,6 @@ sudo apt-get install -y libvulkan1
 ```
 
 That is the Debian/Ubuntu package name.
-
-The run above used uv's Python 3.11.
 
 By default, `tune` and the float-reference side of `verify` choose CUDA, then
 Apple's Metal (`mps`), then CPU. The commands below set
@@ -723,8 +723,8 @@ Natively (Android, iOS and desktop) this app runs with it on, because
 `litertlm_dart` enables it on every conversation that has tools and
 `complete/` passes its four whenever the chat allows tool calls. On the web
 `litertlm_dart` never turns it on
-(`packages/litertlm_dart/lib/src/web/engine_web.dart`), so there the stock
-model runs in the grammar-off mode. With the grammar on, the
+(`packages/litertlm_dart/lib/src/web/engine_web.dart`); function calling in a
+browser was not run (see "Where this runs" below). With the grammar on, the
 tuned model writes the right call — tool name and every argument — on 18 of 18
 held-out rows with either recipe (`weight_only_wi8_afp32`,
 `dynamic_wi8_afp32`), against 14 for the stock model this codelab downloads.
@@ -738,8 +738,9 @@ and what training costs outside the four tools was not measured here.
 
 ### The five commands
 
-Run them from `step_04_finetune/`, in one terminal: the step after command 2 sets a
-variable that command 5 reads. Each command is separate because each fails
+Run them from `step_04_finetune/`, in the terminal where you activated `.venv`: a new terminal
+loses that activation, `LITETUNE_DEVICE` and the variable that the step after
+command 2 sets for command 5. Each command is separate because each fails
 differently. The blocks hold commands only, no comments, so they paste the same
 into bash and into the default zsh on macOS.
 
@@ -771,15 +772,16 @@ litetune tune --model google/functiongemma-270m-it --data data/train.jsonl \
 ```
 
 Right after it, record which commit of `google/functiongemma-270m-it` it
-trained on. `tune` downloads the repository's `main`, and Hugging Face's cache
-writes the commit that `main` pointed to into
+trained on. `prepare` and `tune` download the repository's `main`, and Hugging
+Face's cache writes the commit that `main` pointed to into
 `hub/models--google--functiongemma-270m-it/refs/main` under `$HF_HOME`, which
 defaults to `~/.cache/huggingface` (`$XDG_CACHE_HOME/huggingface` when that is
-set; with `HF_HUB_CACHE` set, the file is directly under it). Any later
+set; with `HF_HUB_CACHE`, or the older `HUGGINGFACE_HUB_CACHE`, set, the file
+is directly under it). Any later
 download of `main` rewrites that file, so read it now:
 
 ```bash
-BASE_SHA=$(cat "${HF_HUB_CACHE:-${HF_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/huggingface}/hub}/models--google--functiongemma-270m-it/refs/main")
+BASE_SHA=$(cat "${HF_HUB_CACHE:-${HUGGINGFACE_HUB_CACHE:-${HF_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/huggingface}/hub}}/models--google--functiongemma-270m-it/refs/main")
 echo "$BASE_SHA"
 ```
 
@@ -890,21 +892,32 @@ model the way it runs the ones it downloads.
 Both recipes write `model.litertlm`, and the app names a model from disk by
 its file name and reads it where it is: it copies nothing. So copy the
 artifact to a name of its own first, and give the app the absolute path of the
-copy. On macOS the app is sandboxed and cannot read the step directory, so the
-copy goes into its own documents directory, which exists once the app has run
-at least once:
+copy. The path is printed only when the copy succeeded.
+
+On macOS the app is sandboxed and cannot read the step directory, so the copy
+goes into its own documents directory. That directory exists only once the app
+has run on this Mac, so launch `complete/` on macOS once first, then:
 
 ```bash
-cp artifacts/weight_only_wi8_afp32/model.litertlm ~/Library/Containers/dev.fluttergemma.functioncalling/Data/Documents/functiongemma-tuned-weight_only.litertlm
-echo ~/Library/Containers/dev.fluttergemma.functioncalling/Data/Documents/functiongemma-tuned-weight_only.litertlm
+cp artifacts/weight_only_wi8_afp32/model.litertlm ~/Library/Containers/dev.fluttergemma.functioncalling/Data/Documents/functiongemma-tuned-weight_only.litertlm && echo ~/Library/Containers/dev.fluttergemma.functioncalling/Data/Documents/functiongemma-tuned-weight_only.litertlm
 ```
 
 On Linux the copy can stay in the step directory:
 
 ```bash
-cp artifacts/weight_only_wi8_afp32/model.litertlm functiongemma-tuned-weight_only.litertlm
-echo "$PWD/functiongemma-tuned-weight_only.litertlm"
+cp artifacts/weight_only_wi8_afp32/model.litertlm functiongemma-tuned-weight_only.litertlm && echo "$PWD/functiongemma-tuned-weight_only.litertlm"
 ```
+
+On Windows, where `convert` does not run, bring the converted file over from
+the machine that made it, give it its own name, and paste its native path, for
+example `C:\Users\you\functiongemma-tuned-weight_only.litertlm`. The app
+accepts a path that starts with a drive letter or `/`, so a Git Bash path such
+as `/c/Users/you/…` passes that check and then names a file that does not
+exist. Opening a tuned file on Windows was not run here.
+
+On Android and iOS, **Open a .litertlm from disk** also takes a path on the
+device itself; putting the file there is not covered by this step, and was not
+run.
 
 Then run `complete/`, choose **Open a .litertlm from disk**, and paste the path
 `echo` printed. For the other recipe, do the same with `dynamic_wi8_afp32` and
@@ -925,9 +938,9 @@ and the only thing that differs is where the bytes are:
 ```
 
 `fromFile` does not copy. It checks the file exists, registers the path, and
-marks it protected — so `getModelPath` later hands back your own
-`artifacts/` directory, and moving or deleting the file takes the model with
-it. It is also why the delete button in `complete/` is safe on a tuned model:
+marks it protected — so `getModelPath` later hands back the path you gave
+it — the copy you made above — and moving or deleting that copy takes the
+model with it. It is also why the delete button in `complete/` is safe on a tuned model:
 `uninstallModel` skips the file for a `FileSource` install and only forgets the
 metadata. The app never owned that file.
 

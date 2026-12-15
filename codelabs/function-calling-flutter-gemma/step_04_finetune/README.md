@@ -47,7 +47,9 @@ this codelab needs a token: the `.litertlm` the app downloads comes from the
 ungated `sasha-denisov/function-gemma-270M-it`.
 
 Install litetune into a virtual environment of its own, with Python 3.11 as
-on this run. This run used uv, seeding the environment with `pip`:
+on this run, created in this directory. This run used
+[uv](https://docs.astral.sh/uv/getting-started/installation/) (`brew install uv`
+on a Mac with Homebrew), seeding the environment with `pip`:
 
 ```bash
 uv venv --python 3.11 --seed .venv
@@ -70,9 +72,9 @@ The last line must print
 `litetune @ git+https://github.com/DenisovAV/litetune@67309eb6c980036eb5a63d64ee1f6958891dd371`,
 not `litetune==0.11.2`; `litetune --version` cannot tell the two apart.
 
-The install needs
-`git` on the `PATH`, and nothing else: each stage builds its own environment
-the first time it runs, from a git install as from PyPI.
+Besides uv or a Python 3.11, the install needs `git` on the `PATH`. After
+that, each stage builds its own environment the first time it runs, from a git
+install as from PyPI.
 **Linux, macOS or Windows**, Python 3.10–3.12.
 `convert` specifically needs Linux x86_64 or an Apple Silicon Mac; Windows runs
 `prepare`, `tune`, `verify` and `bundle`, but not `convert`. Python 3.13 runs
@@ -80,8 +82,6 @@ the first time it runs, from a git install as from PyPI.
 toolchain pins `numpy==2.0.2` and that stops publishing wheels after 3.12. On
 Linux also `sudo apt-get install -y libvulkan1`, or every invocation — `--help`
 included — dies in under a second.
-
-The run above used uv's Python 3.11.
 
 By default, `tune` and the float-reference side of `verify` choose CUDA, then
 Apple's Metal (`mps`), then CPU. The commands below set
@@ -103,8 +103,9 @@ FunctionGemma and on Gemma 4 without any of it.
 
 ## The five commands
 
-Run them from this directory, in one terminal: the step after command 2 sets a
-variable that command 5 reads. Each command is separate because each fails
+Run them from this directory, in the terminal where you activated `.venv`: a new terminal
+loses that activation, `LITETUNE_DEVICE` and the variable that the step after
+command 2 sets for command 5. Each command is separate because each fails
 differently. The blocks hold commands only, no comments, so they paste the same
 into bash and into the default zsh on macOS.
 
@@ -136,15 +137,16 @@ litetune tune --model google/functiongemma-270m-it --data data/train.jsonl \
 ```
 
 Right after it, record which commit of `google/functiongemma-270m-it` it
-trained on. `tune` downloads the repository's `main`, and Hugging Face's cache
-writes the commit that `main` pointed to into
+trained on. `prepare` and `tune` download the repository's `main`, and Hugging
+Face's cache writes the commit that `main` pointed to into
 `hub/models--google--functiongemma-270m-it/refs/main` under `$HF_HOME`, which
 defaults to `~/.cache/huggingface` (`$XDG_CACHE_HOME/huggingface` when that is
-set; with `HF_HUB_CACHE` set, the file is directly under it). Any later
+set; with `HF_HUB_CACHE`, or the older `HUGGINGFACE_HUB_CACHE`, set, the file
+is directly under it). Any later
 download of `main` rewrites that file, so read it now:
 
 ```bash
-BASE_SHA=$(cat "${HF_HUB_CACHE:-${HF_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/huggingface}/hub}/models--google--functiongemma-270m-it/refs/main")
+BASE_SHA=$(cat "${HF_HUB_CACHE:-${HUGGINGFACE_HUB_CACHE:-${HF_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/huggingface}/hub}}/models--google--functiongemma-270m-it/refs/main")
 echo "$BASE_SHA"
 ```
 
@@ -232,21 +234,32 @@ way it opens the two it downloads.
 Both recipes write `model.litertlm`, and the app names a model from disk by
 its file name and reads it where it is: it copies nothing. So copy the
 artifact to a name of its own first, and give the app the absolute path of the
-copy. On macOS the app is sandboxed and cannot read the step directory, so the
-copy goes into its own documents directory, which exists once the app has run
-at least once:
+copy. The path is printed only when the copy succeeded.
+
+On macOS the app is sandboxed and cannot read the step directory, so the copy
+goes into its own documents directory. That directory exists only once the app
+has run on this Mac, so launch `complete/` on macOS once first, then:
 
 ```bash
-cp artifacts/weight_only_wi8_afp32/model.litertlm ~/Library/Containers/dev.fluttergemma.functioncalling/Data/Documents/functiongemma-tuned-weight_only.litertlm
-echo ~/Library/Containers/dev.fluttergemma.functioncalling/Data/Documents/functiongemma-tuned-weight_only.litertlm
+cp artifacts/weight_only_wi8_afp32/model.litertlm ~/Library/Containers/dev.fluttergemma.functioncalling/Data/Documents/functiongemma-tuned-weight_only.litertlm && echo ~/Library/Containers/dev.fluttergemma.functioncalling/Data/Documents/functiongemma-tuned-weight_only.litertlm
 ```
 
 On Linux the copy can stay in the step directory:
 
 ```bash
-cp artifacts/weight_only_wi8_afp32/model.litertlm functiongemma-tuned-weight_only.litertlm
-echo "$PWD/functiongemma-tuned-weight_only.litertlm"
+cp artifacts/weight_only_wi8_afp32/model.litertlm functiongemma-tuned-weight_only.litertlm && echo "$PWD/functiongemma-tuned-weight_only.litertlm"
 ```
+
+On Windows, where `convert` does not run, bring the converted file over from
+the machine that made it, give it its own name, and paste its native path, for
+example `C:\Users\you\functiongemma-tuned-weight_only.litertlm`. The app
+accepts a path that starts with a drive letter or `/`, so a Git Bash path such
+as `/c/Users/you/…` passes that check and then names a file that does not
+exist. Opening a tuned file on Windows was not run here.
+
+On Android and iOS, **Open a .litertlm from disk** also takes a path on the
+device itself; putting the file there is not covered by this step, and was not
+run.
 
 Then run `complete/`, choose **Open a .litertlm from disk**, and paste the path
 `echo` printed. For the other recipe, do the same with `dynamic_wi8_afp32` and
@@ -260,8 +273,8 @@ above exited 0: `prepare` 51s, `tune` 133s, `convert` 176s for both recipes,
 tokenizer's first download. `convert`'s includes building its environment, and
 the first `verify`'s building two: the runtime environment, and `tune`'s again,
 because this run moved litetune's environment directory after `tune`. `tune`'s
-environment already existed from an earlier run, so its 133s is the training
-itself. The held-out split is 18 rows, scored
+environment already existed from an earlier run; its 133s includes the first
+download of the base model (536 MB, about 43s here). The held-out split is 18 rows, scored
 through the runtime's tool path: a call counts only when the operation name
 and every argument match.
 
@@ -274,20 +287,21 @@ decoding on every conversation that has tools
 (`packages/litertlm_dart/lib/src/ffi/litert_lm_client.dart`), and `complete/`
 passes its four tools whenever the chat allows tool calls. So in a native build
 the first column is the mode the app runs, and the second is the model on its
-own. The web build is the other way round: there `litertlm_dart` never turns
-constrained decoding on (`packages/litertlm_dart/lib/src/web/engine_web.dart`),
-so in a browser the stock model this codelab downloads runs in the mode of the
-grammar-off column. That column was measured natively by the verifier, not in a
-browser, and the web build cannot open a tuned file from disk at all.
+own. On the web `litertlm_dart` never turns constrained decoding on
+(`packages/litertlm_dart/lib/src/web/engine_web.dart`), so a model that runs
+there runs without it. Function calling in a browser was not run, and neither
+column says anything about it (see "Where this runs" in the codelab). The web
+build cannot open a tuned file from disk at all.
 
-| right call (name and every argument), of 18 | grammar on: the native app | grammar off: the model alone, and the web |
+| right call (name and every argument), of 18 | grammar on: the native app | grammar off: the model alone |
 |---|---|---|
 | the published FunctionGemma this codelab downloads | 14 | 11 |
 | tuned here, `weight_only_wi8_afp32` | 18 | 16 |
 | tuned here, `dynamic_wi8_afp32` | 18 | 17 |
 
 The grammar-on column is the closest measurement of the app, not a run of it:
-the verifier runs Google's LiteRT-LM 0.20.0 wheel and its tool-call grammar,
+both columns were measured by the verifier, which runs Google's LiteRT-LM
+0.20.0 Python wheel on macOS CPU with that wheel's tool-call grammar,
 while the app's native library builds its grammar with LLGuidance.
 
 The float checkpoint `tune` wrote scores 16 of 18 on the same rows, with no

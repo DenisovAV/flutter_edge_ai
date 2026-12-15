@@ -463,6 +463,6 @@ void _deleteQuietly(File file, void Function(String) log) {
   try {
     if (file.existsSync()) file.deleteSync();
   } on FileSystemException catch (e) {
-    log('could not delete the partial download: $e');
+    log('could not delete the downloaded file: $e');
   }
 }

@@ -1023,7 +1023,7 @@ void main() {
     }
   });
 
-  test('a partial download that cannot be deleted is logged', () async {
+  test('a downloaded file that cannot be deleted is logged', () async {
     final locked = Directory('${tmp.path}/locked')..createSync();
     final stale = File('${locked.path}/a.tgz')..writeAsBytesSync(good);
     await Process.run('chmod', ['555', locked.path]);
@@ -1036,7 +1036,7 @@ void main() {
       fetch: serving({}, []),
       log: log.add,
     );
-    expect(log.first, contains('could not delete the partial download'));
+    expect(log.first, contains('could not delete the downloaded file'));
   }, skip: _chmodSkip);
 
   test(
@@ -1059,7 +1059,7 @@ void main() {
       );
       expect(result.error, contains('CHECKSUM MISMATCH for $official'));
       expect(result.error, contains('expected: $goodSha'));
-      expect(log.last, contains('could not delete the partial download'));
+      expect(log.last, contains('could not delete the downloaded file'));
     },
     skip: _chmodSkip,
   );

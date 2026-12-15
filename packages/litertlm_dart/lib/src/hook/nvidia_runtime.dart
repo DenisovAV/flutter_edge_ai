@@ -427,12 +427,9 @@ typedef NvidiaLiteRtArchive = ({
 
 /// The LiteRT NVIDIA archive of each target ABI on the native release
 /// (`liteRtLmNativeReleaseTag`; first on native-v0.21.0-dev.20261205-a): the
-/// dispatch and compiler plugin of CI run 47759249449 (LiteRT a5d835ce in
-/// the LiteRT-LM 20a7fbbf tree; 9fb36391 kept that LiteRT pin, so the same
-/// files were attached to native-v0.21.0-dev.20261211).
-/// TODO(native-v0.21.0-dev.20261214): d5077e4e moves LiteRT to 5d111371, so
-/// both archives are rebuilt from it and these checksums replaced. Renamed to
-/// [nvidiaDispatchLib] and
+/// dispatch and compiler plugin of CI run 49504936030 (LiteRT 5d111371 in
+/// the LiteRT-LM d5077e4e tree; up to native-v0.21.0-dev.20261211 run
+/// 47759249449, LiteRT a5d835ce), renamed to [nvidiaDispatchLib] and
 /// [nvidiaCompilerPluginLib]; on Linux with their Bazel RPATH removed
 /// (`patchelf --remove-rpath`: the runtime loads their dependencies by full
 /// path first, and a build-tree RPATH would search directories of the build
@@ -440,22 +437,22 @@ typedef NvidiaLiteRtArchive = ({
 const Map<String, NvidiaLiteRtArchive> nvidiaLiteRtArchives = {
   'linux_x64': (
     name: 'litertlm-nvidia-linux_x86_64.tar.gz',
-    sha256: '16df35ac5a746bbd926b257bc70607ee825c6215652c402c1bdad9c6dc2bf549',
+    sha256: '6431408ccc68edef362751534cd714a1e4ee7bc6544034660dae90946f8361d3',
     files: {
       'libLiteRtNvidiaDispatch.so':
-          'e4f0d3955fc9498c2abf783b329e6e25fff7cb31fda426e25722e4233ef55ace',
+          '7ed2b6ef0671b2a666b3935dca1c563a782d5eee35a0d01455b11ce7dfb5cdc8',
       'libLiteRtNvidiaCompiler.so':
-          '1477768d9f79fa869634c81649559484293c3c49a69f2e0aab01633f2bf3bb13',
+          'ab2750e7167e8ecdb1634f0da2b5cbcc3df7ae4f4951e0fe247975a1120f331b',
     },
   ),
   'windows_x64': (
     name: 'litertlm-nvidia-windows_x86_64.tar.gz',
-    sha256: '93a4803e4b569133db197022720ad8d556c68fb6170f5dab93fe4a0ff5b98430',
+    sha256: 'd62a29163ee8ac64d69dd23c3362363cbb4052207666a6c8b3cfa2736775a2fb',
     files: {
       'LiteRtNvidiaDispatch.dll':
-          'f64e39b3796da1f265ce429cb4dd297d719b012346eb0359f1d5c943a1f67c39',
+          '5a5380a142d7581171dbd2a4731f6dc2fa4defd75421c7620f8998c7b2ed5141',
       'LiteRtNvidiaCompiler.dll':
-          'c9c52dfb06eaa9f28881735924d459b14c0f87839b1001a1fe99480124dcf7bd',
+          '234ee23bee0dd40344f520541be7a2adf1f7707bbf4e0479cae9897c2b0fb629',
     },
   ),
 };

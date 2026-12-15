@@ -183,6 +183,8 @@ final _litertlmBundle = _NativeBundle(
   // the FST provider), sections 31 and 40 are dropped (40: LiteRT 4fb4ac63ce).
   // The Qualcomm dispatch is built against QAIRT 2.53.0.261127, LiteRT's pin,
   // on Android (the hook fetches Maven qnn-runtime 2.53.0) and Linux arm64.
+  // Linux and Windows: CI run 49516148570; NVIDIA: run 49504936030; Apple
+  // and Android locally.
   //
   // 0.21.0-dev.20261211: a pre-release from LiteRT-LM main 9fb36391 (the
   // 0.21.0-nightly.20261211 tree; LiteRT a5d835ce, ML Drift e818dd26 and C
@@ -427,23 +429,21 @@ final _litertlmBundle = _NativeBundle(
   // must equal both the bytes GitHub serves and the `checksums_litertlm.txt`
   // published on the release — a stale txt sent a user down the wrong path
   // while debugging a mismatch (#316).
-  // TODO(native-v0.21.0-dev.20261214): still native-v0.21.0-dev.20261211's
-  // sums; replace them with the new archives' once they are built.
   checksums: {
     'litertlm-linux_x86_64.tar.gz':
-        '1371e0097a968f358fcae7775fbdb0de9451ecf11121cf668be34420491b4b8e',
+        '06633b8d9fb7f298c480fb4f8005bfd3c089e0b214ce6ad654c92355e8221ff4',
     'litertlm-linux_arm64.tar.gz':
-        'b2ad3bc8030c5024d80b97afac9a6a1f9925469e313a2233916fdeab08c706ef',
+        '435b073848441fe3a4c06e94346bfafea7f887194c4e8ce13cd7159504684d55',
     'litertlm-windows_x86_64.tar.gz':
-        '85090e97a4d42ceccedd4eef1410641233bf633068d6b87b514f3b03797c5180',
+        '7cd21b25962dd64ba5725ae36e3dcc2a1585276df90bd664a974caf9e8cc7105',
     'litertlm-macos_arm64.tar.gz':
-        '1e173bb3bd6f59b54ac0b45eb21749b670840a69ca98754884ef84b9276d5d84',
+        'af8540e7414900b31b7497ff0168e2695c6a568124ab2678695c0c8ce93584ed',
     'litertlm-ios_arm64.tar.gz':
-        'b662c956314c0bb6fb4fa2c7e61bc2299d056fdbbfab02ca83eaa9cc6f5ee09d',
+        '1d924212b616cd5fd820839ea24e4d43de71807340de0d948aa3a80c8e997d0a',
     'litertlm-ios_sim_arm64.tar.gz':
-        '5bda3842e12201c624d92464cfb800888bbc42ec1d4d1234855a994dfb68565e',
+        'dfd3e3a0b0dabbf993df4ef467e3b920c277eb741ee8a2c9ab6ff5793660126f',
     'litertlm-android_arm64.tar.gz':
-        '800e51c0c39b96876d26d69a7eeb6188bd309085ba8e4316145c1ca4094e84da',
+        '042de58c2fbd6a2df71ebcb771f5063569897265b731720d495e9a06ed337006',
   },
   // Up to native-v0.19.1 also Google's prebuilt GemmaModelConstraintProvider
   // (every platform) and, on Apple, the Metal accelerator as

@@ -128,3 +128,6 @@ flutter_*.log
 # FVM: machine-local SDK links; the pinned version lives in .fvmrc.
 .fvm/
 
+
+# IDE project files
+*.iml

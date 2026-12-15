@@ -20,6 +20,8 @@ workspace:
   - packages/flutter_edge_ai_mediapipe
   - packages/flutter_edge_ai_builtin_ai
   - packages/flutter_edge_ai_onnx
+  - packages/flutter_edge_ai_executortorch
+  - smoke_app
   - packages/flutter_edge_ai_agent
   - packages/flutter_edge_ai_any
   - packages/genkit_flutter_edge_ai

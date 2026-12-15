@@ -130,7 +130,7 @@ class ToolingTests(unittest.TestCase):
             with patch.object(sys, "argv", ["verify.py", "native", "--model-path", str(model)]), \
                  patch.object(sys, "platform", "win32"), \
                  patch.object(package_verify.shutil, "which", return_value="flutter"), \
-                 patch.object(package_verify.subprocess, "check_output", return_value='{"frameworkVersion":"3.47.1"}'), \
+                 patch.object(package_verify.subprocess, "check_output", return_value='{"frameworkVersion":"3.47.5"}'), \
                  patch.object(package_verify.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout=json.dumps({"type":"testStart","test":{"id":1,"name":"packaged native runtime installs"}}) + "\n" + json.dumps({"type":"testDone","testID":1,"result":"success","skipped":False,"hidden":False}) + "\n" + json.dumps({"type":"done","success":True}))) as run:
                 package_verify.main()
             command = run.call_args_list[-1].args[0]
@@ -147,7 +147,7 @@ class ToolingTests(unittest.TestCase):
             with patch.object(sys, "argv", ["verify.py", "native", "--model-path", str(model)]), \
                  patch.object(sys, "platform", "darwin"), \
                  patch.object(package_verify, "create_server", return_value=server) as create_server, \
-                 patch.object(package_verify.subprocess, "check_output", return_value='{"frameworkVersion":"3.47.1"}'), \
+                 patch.object(package_verify.subprocess, "check_output", return_value='{"frameworkVersion":"3.47.5"}'), \
                  patch.object(package_verify.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout=json.dumps({"type":"testStart","test":{"id":1,"name":"packaged native runtime installs"}}) + "\n" + json.dumps({"type":"testDone","testID":1,"result":"success","skipped":False,"hidden":False}) + "\n" + json.dumps({"type":"done","success":True}))) as run:
                 package_verify.main()
             command = run.call_args_list[-1].args[0]
@@ -169,7 +169,7 @@ class ToolingTests(unittest.TestCase):
             with patch.object(sys, "argv", ["verify.py", "native", "--model-path", str(model)]), \
                  patch.object(sys, "platform", "darwin"), \
                  patch.object(package_verify, "create_server", return_value=server), \
-                 patch.object(package_verify.subprocess, "check_output", return_value='{"frameworkVersion":"3.47.1"}'), \
+                 patch.object(package_verify.subprocess, "check_output", return_value='{"frameworkVersion":"3.47.5"}'), \
                  patch.object(package_verify.subprocess, "run", side_effect=[
                      subprocess.CompletedProcess([], 0, stdout=json.dumps({"type":"testStart","test":{"id":1,"name":"packaged native runtime installs"}}) + "\n" + json.dumps({"type":"testDone","testID":1,"result":"success","skipped":False,"hidden":False}) + "\n" + json.dumps({"type":"done","success":True})),
                      subprocess.CompletedProcess([], 0, stdout=json.dumps({"type":"testStart","test":{"id":1,"name":"packaged native runtime installs"}}) + "\n" + json.dumps({"type":"testDone","testID":1,"result":"success","skipped":False,"hidden":False}) + "\n" + json.dumps({"type":"done","success":True})),
@@ -182,7 +182,7 @@ class ToolingTests(unittest.TestCase):
 
     def test_packaged_cpu_budget_is_passed_to_the_real_device_smoke(self):
         with patch.object(sys, "argv", ["verify.py", "device", "--device", "emulator-5554", "--model-url", "https://example.test/model.gguf", "--cpu-threads", "1"]), \
-             patch.object(package_verify.subprocess, "check_output", return_value='{"frameworkVersion":"3.47.1"}'), \
+             patch.object(package_verify.subprocess, "check_output", return_value='{"frameworkVersion":"3.47.5"}'), \
              patch.object(package_verify.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout=json.dumps({"type":"testStart","test":{"id":1,"name":"packaged native runtime installs"}}) + "\n" + json.dumps({"type":"testDone","testID":1,"result":"success","skipped":False,"hidden":False}) + "\n" + json.dumps({"type":"done","success":True}))) as run:
             package_verify.main()
         command = run.call_args_list[-1].args[0]
@@ -192,7 +192,7 @@ class ToolingTests(unittest.TestCase):
     def test_failed_device_smoke_preserves_output_and_remains_failed(self):
         output = io.StringIO()
         with patch.object(sys, "argv", ["verify.py", "device", "--device", "ios", "--model-url", "https://example.test/model.gguf"]), \
-             patch.object(package_verify.subprocess, "check_output", return_value='{"frameworkVersion":"3.47.1"}'), \
+             patch.object(package_verify.subprocess, "check_output", return_value='{"frameworkVersion":"3.47.5"}'), \
              patch.object(package_verify.subprocess, "run", side_effect=[
                  subprocess.CompletedProcess([], 0),
                  subprocess.CompletedProcess([], 0),
@@ -255,7 +255,7 @@ class ToolingTests(unittest.TestCase):
             (root / ".pubignore").write_text("/connector/\n")
             for name in ("pubspec.yaml", "LICENSE", "README.md", "CHANGELOG.md"):
                 (package / name).write_text("source metadata")
-            (package / ".flutter-version").write_text("3.47.1")
+            (package / ".flutter-version").write_text("3.47.5")
             (package / ".dart_tool").mkdir()
             (package / ".dart_tool/cache").write_text("local cache")
             (package / "tool/fixtures").mkdir(parents=True)
@@ -275,7 +275,7 @@ class ToolingTests(unittest.TestCase):
 
             with patch.object(package_verify, "PACKAGE", package), \
                  patch.object(sys, "argv", ["verify.py", "package"]), \
-                 patch.object(package_verify.subprocess, "check_output", return_value='{"frameworkVersion":"3.47.1"}'), \
+                 patch.object(package_verify.subprocess, "check_output", return_value='{"frameworkVersion":"3.47.5"}'), \
                  patch.object(package_verify.subprocess, "run", side_effect=invoke):
                 package_verify.main()
             self.assertEqual(len(checked), 1)
@@ -287,7 +287,7 @@ class ToolingTests(unittest.TestCase):
             package.mkdir()
             source = "name: connector\nresolution: workspace\ndependencies:\n  flutter_edge_ai: 2.2.0\n"
             (package / "pubspec.yaml").write_text(source)
-            (package / ".flutter-version").write_text("3.47.1")
+            (package / ".flutter-version").write_text("3.47.5")
             (package / "example").mkdir()
             (package / "example/pubspec_overrides.yaml").write_text("dependency_overrides: {}\n")
             checked = []
@@ -304,7 +304,7 @@ class ToolingTests(unittest.TestCase):
 
             with patch.object(package_verify, "PACKAGE", package), \
                  patch.object(sys, "argv", ["verify.py", "package"]), \
-                 patch.object(package_verify.subprocess, "check_output", return_value='{"frameworkVersion":"3.47.1"}'), \
+                 patch.object(package_verify.subprocess, "check_output", return_value='{"frameworkVersion":"3.47.5"}'), \
                  patch.object(package_verify.subprocess, "run", side_effect=invoke):
                 package_verify.main()
             self.assertEqual(len(checked), 2)
@@ -314,7 +314,7 @@ class ToolingTests(unittest.TestCase):
         flutter = r"C:\flutter\bin\flutter.bat"
         with patch.object(sys, "argv", ["verify.py", "package"]), \
              patch.object(package_verify.shutil, "which", return_value=flutter), \
-             patch.object(package_verify.subprocess, "check_output", return_value='{"frameworkVersion":"3.47.1"}') as version, \
+             patch.object(package_verify.subprocess, "check_output", return_value='{"frameworkVersion":"3.47.5"}') as version, \
              patch.object(package_verify.subprocess, "run", side_effect=[
                  subprocess.CompletedProcess([], 0, stdout=json.dumps({"type":"testStart","test":{"id":1,"name":"packaged native runtime installs"}}) + "\n" + json.dumps({"type":"testDone","testID":1,"result":"success","skipped":False,"hidden":False}) + "\n" + json.dumps({"type":"done","success":True})),
                  subprocess.CompletedProcess([], 0, stdout="Validating package...\n"),
@@ -327,7 +327,7 @@ class ToolingTests(unittest.TestCase):
 
     def test_publish_gate_rejects_exact_dependency_warning(self):
         with patch.object(sys, "argv", ["verify.py", "package"]), \
-             patch.object(package_verify.subprocess, "check_output", return_value='{"frameworkVersion":"3.47.1"}'), \
+             patch.object(package_verify.subprocess, "check_output", return_value='{"frameworkVersion":"3.47.5"}'), \
              patch.object(package_verify.subprocess, "run", side_effect=[
                  subprocess.CompletedProcess([], 0, stdout=json.dumps({"type":"testStart","test":{"id":1,"name":"packaged native runtime installs"}}) + "\n" + json.dumps({"type":"testDone","testID":1,"result":"success","skipped":False,"hidden":False}) + "\n" + json.dumps({"type":"done","success":True})),
                  subprocess.CompletedProcess([], 0, stdout='Validating package...\n* Your dependency on "flutter_edge_ai" should allow more than one version.\n'),
@@ -367,7 +367,7 @@ class ToolingTests(unittest.TestCase):
 
     def test_hosted_package_gate_rejects_a_development_override_hint(self):
         with patch.object(sys, "argv", ["verify.py", "package"]), \
-             patch.object(package_verify.subprocess, "check_output", return_value='{"frameworkVersion":"3.47.1"}'), \
+             patch.object(package_verify.subprocess, "check_output", return_value='{"frameworkVersion":"3.47.5"}'), \
              patch.object(package_verify.subprocess, "run", side_effect=[
                  subprocess.CompletedProcess([], 0, stdout=json.dumps({"type":"testStart","test":{"id":1,"name":"packaged native runtime installs"}}) + "\n" + json.dumps({"type":"testDone","testID":1,"result":"success","skipped":False,"hidden":False}) + "\n" + json.dumps({"type":"done","success":True})),
                  subprocess.CompletedProcess([], 0, stdout="Validating package...\n* Non-dev dependencies are overridden in pubspec_overrides.yaml.\n"),
@@ -378,7 +378,7 @@ class ToolingTests(unittest.TestCase):
     def test_hosted_resolution_failure_is_not_retried_with_local_core(self):
         failure = subprocess.CalledProcessError(1, ["flutter", "pub", "get"])
         with patch.object(sys, "argv", ["verify.py", "package"]), \
-             patch.object(package_verify.subprocess, "check_output", return_value='{"frameworkVersion":"3.47.1"}'), \
+             patch.object(package_verify.subprocess, "check_output", return_value='{"frameworkVersion":"3.47.5"}'), \
              patch.object(package_verify.subprocess, "run", side_effect=failure) as run:
             with self.assertRaises(subprocess.CalledProcessError):
                 package_verify.main()
@@ -392,7 +392,7 @@ class ToolingTests(unittest.TestCase):
 
     def test_publish_gate_rejects_unexpected_warnings(self):
         with patch.object(sys, "argv", ["verify.py", "package", "--flutter", "flutter"]), \
-             patch.object(package_verify.subprocess, "check_output", return_value='{"frameworkVersion":"3.47.1"}'), \
+             patch.object(package_verify.subprocess, "check_output", return_value='{"frameworkVersion":"3.47.5"}'), \
              patch.object(package_verify.subprocess, "run", side_effect=[
                  subprocess.CompletedProcess([], 0, stdout=json.dumps({"type":"testStart","test":{"id":1,"name":"packaged native runtime installs"}}) + "\n" + json.dumps({"type":"testDone","testID":1,"result":"success","skipped":False,"hidden":False}) + "\n" + json.dumps({"type":"done","success":True})),
                  subprocess.CompletedProcess([], 0, stdout="Validating package...\n* Unexpected warning\n"),
@@ -640,7 +640,7 @@ const data = JSON.parse(fs.readFileSync(0, 'utf8'));
         arguments = ["verify.py", "device", "--device", "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE", "--model-url", "https://example.test/chat.gguf", "--simulator-retry"]
         timeout = subprocess.TimeoutExpired(["flutter"], 1200, output="loading test")
         with patch.object(sys, "argv", arguments), patch.object(sys, "platform", "darwin"), \
-             patch.object(package_verify.subprocess, "check_output", return_value='{"frameworkVersion":"3.47.1"}'), \
+             patch.object(package_verify.subprocess, "check_output", return_value='{"frameworkVersion":"3.47.5"}'), \
              patch.object(package_verify.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run, \
              patch.object(package_verify, "run_smoke", side_effect=[timeout, None]) as smoke:
             package_verify.main()
@@ -655,7 +655,7 @@ const data = JSON.parse(fs.readFileSync(0, 'utf8'));
                     subprocess.TimeoutExpired(["flutter"], 1200, output='{"type":"testStart","test":{"name":"iOS picker import"}}')]
         for error in failures:
             with patch.object(sys, "argv", arguments), patch.object(sys, "platform", "darwin"), \
-                 patch.object(package_verify.subprocess, "check_output", return_value='{"frameworkVersion":"3.47.1"}'), \
+                 patch.object(package_verify.subprocess, "check_output", return_value='{"frameworkVersion":"3.47.5"}'), \
                  patch.object(package_verify.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)), \
                  patch.object(package_verify, "run_smoke", side_effect=error) as smoke:
                 with self.assertRaises(type(error)): package_verify.main()
@@ -740,10 +740,10 @@ const data = JSON.parse(fs.readFileSync(0, 'utf8'));
         with tempfile.TemporaryDirectory() as directory:
             package = Path(directory) / "connector"
             (package / "example/web").mkdir(parents=True)
-            (package / ".flutter-version").write_text("3.47.1")
+            (package / ".flutter-version").write_text("3.47.5")
             with patch.object(package_verify, "PACKAGE", package), \
                  patch.object(sys, "argv", ["verify.py", "web", "--model-url", "https://example.test/chat.gguf"]), \
-                 patch.object(package_verify.subprocess, "check_output", return_value='{"frameworkVersion":"3.47.1"}'), \
+                 patch.object(package_verify.subprocess, "check_output", return_value='{"frameworkVersion":"3.47.5"}'), \
                  patch.object(package_verify.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
                 package_verify.main()
             commands = [call.args[0] for call in run.call_args_list]
@@ -755,7 +755,7 @@ const data = JSON.parse(fs.readFileSync(0, 'utf8'));
             self.assertEqual(os.readlink(link), "../example/web/webgpu_bridge")
             with patch.object(package_verify, "PACKAGE", package), \
                  patch.object(sys, "argv", ["verify.py", "build", "--platform", "web"]), \
-                 patch.object(package_verify.subprocess, "check_output", return_value='{"frameworkVersion":"3.47.1"}'), \
+                 patch.object(package_verify.subprocess, "check_output", return_value='{"frameworkVersion":"3.47.5"}'), \
                  patch.object(package_verify.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
                 package_verify.main()
             build_commands = [call.args[0] for call in run.call_args_list]

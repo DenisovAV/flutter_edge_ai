@@ -22,7 +22,7 @@ on **0.17.5** / **0.17.3**, and 0.0.3 to 0.0.5 used **0.15.1** / **0.15.0**). Th
 Metal, native structured output) and, on the web, Chrome 158 with a dart2wasm build on macOS: CPU chat
 and cancellation plus the WebGPU structured-output check. Nothing else ran on 0.29.0
 (see [platforms](doc/platforms.md)). Connector CI uses Flutter
-3.47.1 / Dart 3.13.1 for reproducible checks. Native EmbeddingGemma 2 text embeddings are described in
+3.47.5 / Dart 3.13.4 for reproducible checks. Native EmbeddingGemma 2 text embeddings are described in
 [the embedding guide](doc/embeddings.md). macOS CPU/Metal (llamadart 0.15.1,
 0.17.5 (#764), 0.20.1 and 0.29.0) and Linux/Windows CPU (0.15.1) have been measured; Android has an
 ARM64 emulator gate (0.20.1) plus a maintainer Pixel 8a diagnostic (0.15.1) and iOS remains unqualified. See the [per-platform evidence](doc/platforms.md#embedding-qualification-by-platform).

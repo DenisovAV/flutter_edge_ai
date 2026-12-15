@@ -1,6 +1,6 @@
 ---
 title: MediaPipe
-description: Run .task / .bin models on Android, iOS and Web through Google's MediaPipe (tasks-genai) engine — chat templates handled internally for .task, GPU-only on Web.
+description: Run .task / .bin models on Android, iOS and Web through Google's MediaPipe (tasks-genai) engine, and image embeddings through Google's Image Embedder on Android, iOS, macOS and Web.
 meta:
   - property: og:image
     content: https://flutteredge.ai/images/og-image.png
@@ -29,14 +29,21 @@ bundle has none either.
 
 | Platform | Support | Runtime |
 |----------|---------|---------|
-| Android | ✅ | `com.google.mediapipe:tasks-genai` (Gradle) |
+| Android | ✅ | `com.google.mediapipe:tasks-genai` (Gradle) — **`minSdk` 28+** |
 | iOS | ✅ | `MediaPipeTasksGenAI` (CocoaPods) — **requires iOS 16.0+** |
 | Web | ✅ | `@mediapipe/tasks-genai` (CDN) |
-| Desktop (macOS/Windows/Linux) | ❌ | no MediaPipe engine — use [LiteRT-LM](/docs/litertlm) or ONNX |
+| macOS | image embedder only | Google's vision library — **macOS 15.0+, Apple silicon** |
+| Windows, Linux | ❌ | not supported; Google's runtime has them but this backend has no run there |
 
-> **Mobile + Web only.** There is no MediaPipe engine on desktop; for
-> macOS/Windows/Linux run the `.litertlm` format via
-> [LiteRT-LM](/docs/litertlm) instead.
+> **The `.task` LLM engine is Mobile + Web only.** There is no MediaPipe LLM
+> engine on desktop; for macOS/Windows/Linux run the `.litertlm` format via
+> [LiteRT-LM](/docs/litertlm) instead. The image embedder below also runs on
+> macOS 15+ (Apple silicon).
+
+**Floors since 2.0.0:** Flutter 3.47.5, Android `minSdk` 28, macOS 15.0 for the
+embedder. The build hook refuses the Intel iOS simulator and Intel macOS
+(`mediapipe_core`'s family table has no runtime for them; not run here). See the
+package's `MIGRATION.md`.
 
 ## Setup
 
@@ -125,6 +132,43 @@ share its sampling and LoRA: those of the session that loaded the model apply
 to every session, and a later session that asks for others gets a one-time
 warning. A stop, a close or a cancelled response stream ends only that
 session's turn.
+
+## Image embeddings
+
+`MediaPipeEmbeddingBackend` runs Google's Image Embedder (MobileNetV3-small, one
+1024-value vector per image) through core's embedding API, for image-to-image
+search and RAG indexes. It runs on Android arm64 (`minSdk` 28), iOS arm64,
+macOS 15.0+ on Apple silicon and the web, on the CPU; Linux and Windows are not
+run.
+
+```dart
+await FlutterEdgeAi.initialize(
+  embeddingBackends: [
+    MediaPipeEmbeddingBackend(usageLogging: GoogleUsageLogging.acknowledged),
+  ],
+);
+await FlutterEdgeAi.installEmbedder()
+    .fromCatalog(MediaPipeEmbedders.mobilenetV3Small.generic)
+    .install();
+final embedder = await FlutterEdgeAi.getActiveEmbedder(supportImage: true);
+final vector = await embedder.embed(EmbeddingInput.image(jpegOrPngBytes));
+```
+
+- **Web:** the embedder needs no `<script>` in `index.html`. Its runtime,
+  `@mediapipe/tasks-vision`, is pinned by `mediapipe_core` and loaded from
+  jsDelivr. To self-host it, set `MediaPipeWebRuntime.baseUrl` before the first
+  task (`dart run mediapipe_core:web_runtime web/mediapipe` fills a folder). A
+  Content Security Policy must allow the runtime's origin and
+  `odml.pa.googleapis.com` (Google's usage logging).
+- **macOS:** the app needs the `com.apple.security.network.client` entitlement
+  for the model download, and an Apple-silicon (`ARCHS = arm64`) build.
+- **Build hook:** `mediapipe_vision`'s `tasks` user define only checks names;
+  `image_embedder` works with its default, so no define is needed.
+- `usageLogging: GoogleUsageLogging.acknowledged` is required: Google's task
+  code may send usage logs and this package cannot turn that off. Describe it
+  in your privacy answers.
+- The vision runtime adds about 19 MB to an arm64 APK of every app that depends
+  on the package, including apps that only use the LLM engine.
 
 ## Backends
 

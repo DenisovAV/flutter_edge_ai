@@ -124,7 +124,7 @@ final class SiteInputs {
               for (final h in hosts)
                 if (pin.nativeFor(h.id) case final key?) h.id: key,
             },
-      shipped = {...versions, ...?pin?.packages},
+      unreleased = {...?pin?.unreleasedCatalogs},
       workspaceRuntime = workspaceLitertlmDart(repoRoot);
 
   final String repoRoot;
@@ -154,7 +154,16 @@ final class SiteInputs {
   /// Package → the version on pub.dev ([pin]), else the workspace's (a
   /// native run counts whatever version of its package it ran with,
   /// [countsFor]).
-  final Map<String, String> shipped;
+  Map<String, String> get shipped => {
+    for (final MapEntry(:key, :value) in versions.entries)
+      if (!unreleased.contains(key)) key: value,
+    ...?pin?.packages,
+  };
+
+  /// Catalog packages whose catalog pub.dev does not ship yet
+  /// (`unreleased_catalogs` in [pinFile]). Their models stay off the site
+  /// until the release commit pins the package.
+  final Set<String> unreleased;
 
   /// What the workspace's litertlm_dart names ([workspaceLitertlmDart]),
   /// read once.
@@ -985,7 +994,9 @@ String _installCall(Entry e, String ref) {
     'llm' =>
       'await FlutterEdgeAi.installModelFromCatalog(LiteRtLmModels.$ref).install();',
     'embedder' =>
-      'await FlutterEdgeAi.installEmbedder().fromCatalog(LiteRtEmbedders.$ref).install();',
+      'await FlutterEdgeAi.installEmbedder().fromCatalog('
+          '${e.data['package'] == 'flutter_edge_ai_mediapipe' ? 'MediaPipeEmbedders' : 'LiteRtEmbedders'}'
+          '.$ref).install();',
     'stt' =>
       'await FlutterEdgeAi.installStt().fromCatalog(LiteRtSpeechModels.$ref).install();',
     _ =>
@@ -1567,21 +1578,27 @@ String llmPlatformsBlock(SiteInputs inputs, List<Entry> entries) {
 /// generated blocks of the hand-written pages.
 List<({String path, String content})> generateSite(
   SiteInputs inputs,
-  List<Entry> entries,
-) => [
-  (path: 'website/web/models.json', content: modelsJson(inputs, entries)),
-  (
-    path: 'website/content/docs/registry.md',
-    content: registryPage(inputs, entries),
-  ),
-  for (final MapEntry(key: path, value: name) in _blocks.entries)
-    if (File(p.join(inputs.repoRoot, path)) case final file
-        when file.existsSync())
-      if (spliceBlock(
-            file.readAsStringSync(),
-            name,
-            llmPlatformsBlock(inputs, entries),
-          )
-          case final content?)
-        (path: path, content: content),
-];
+  List<Entry> allEntries,
+) {
+  final entries = [
+    for (final e in allEntries)
+      if (!inputs.unreleased.contains('${e.data['package']}')) e,
+  ];
+  return [
+    (path: 'website/web/models.json', content: modelsJson(inputs, entries)),
+    (
+      path: 'website/content/docs/registry.md',
+      content: registryPage(inputs, entries),
+    ),
+    for (final MapEntry(key: path, value: name) in _blocks.entries)
+      if (File(p.join(inputs.repoRoot, path)) case final file
+          when file.existsSync())
+        if (spliceBlock(
+              file.readAsStringSync(),
+              name,
+              llmPlatformsBlock(inputs, entries),
+            )
+            case final content?)
+          (path: path, content: content),
+  ];
+}

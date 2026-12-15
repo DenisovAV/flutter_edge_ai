@@ -98,6 +98,7 @@ void main() {
     final catalogs = [
       'packages/flutter_edge_ai_litertlm/lib/src/catalog/generated/litert_catalog.g.dart',
       'packages/flutter_edge_ai_speech/lib/src/catalog/generated/speech_catalog.g.dart',
+      'packages/flutter_edge_ai_mediapipe/lib/src/catalog/generated/mediapipe_catalog.g.dart',
     ].map((f) => File(p.join('..', '..', f)).readAsStringSync()).join('\n');
     var snippets = 0;
     for (final e in entries) {

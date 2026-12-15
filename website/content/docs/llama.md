@@ -18,7 +18,7 @@ Version 0.3.0 targets llamadart **^0.29.0** (tested on **0.29.0** / Apple compan
 **0.29.0** / Web bridge **v0.1.103**; 0.2.0 to 0.2.2 used **0.20.1** / **0.20.1** / **v0.1.86**, 0.1.0 shipped on **0.17.5** / **0.17.3** with
 typed overflow reporting and the 2.6 session and response-format integration, and
 0.0.3 to 0.0.5 used **0.15.1**). Connector CI uses
-Flutter 3.47.1 for reproducible checks. From the repository root:
+Flutter 3.47.5 for reproducible checks. From the repository root:
 
 ```
 cd packages/flutter_edge_ai_llama/example

@@ -1,0 +1,27 @@
+# Model registry entry. Schema and rules: model_registry/README.md.
+# Google's MediaPipe Image Embedder model, served by the
+# flutter_edge_ai_mediapipe connector (Google's own preprocessing is the
+# model's contract, so no other engine runs it).
+id: mobilenet-v3-small
+kind: embedder
+package: flutter_edge_ai_mediapipe
+display_name: MobileNetV3-small (image embedder)
+family: mobilenet
+arch_class: encoder
+license: apache-2.0
+license_url: https://www.apache.org/licenses/LICENSE-2.0
+modalities:
+- image
+variants:
+- slug: generic
+  file_type: tflite
+  file:
+    repo: litert-community/MediaPipe-ImageEmbedder-MobileNet-V3-Small
+    revision: 45a8f4237a3175e9d580be1e267b10681f323813
+    path: mobilenet_v3_small.tflite
+    sha256: bbbb4c51a55a53905af1daec995ca1aae355046f8839bb8c9f5ce9271394bc40
+    size: 4117670
+    install_filename: mobilenet-v3-small__rev-45a8f4237a31.tflite
+  rag_profile_id: mobilenet-v3-small-rev-45a8f4237a31-image-l2-v1
+  image_rag_profile_id: mobilenet-v3-small-rev-45a8f4237a31-image-l2-v1
+  dimension: 1024

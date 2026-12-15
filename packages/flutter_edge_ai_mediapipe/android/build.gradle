@@ -45,7 +45,9 @@ android {
     }
 
     defaultConfig {
-        minSdkVersion 24
+        // 28 is the floor of Google's MediaPipe libraries (mediapipe_vision's hook
+        // refuses a lower one).
+        minSdkVersion 28
         targetSdk = 36
         consumerProguardFiles 'consumer-proguard-rules.pro'
     }

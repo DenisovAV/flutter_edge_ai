@@ -17,6 +17,13 @@ on iOS via MediaPipe GenAI.
   s.author           = { 'Flutter Berlin' => 'flutter@flutterberlin.dev' }
   s.source           = { :path => '.' }
   s.source_files = 'Classes/**/*'
+  # Google's iOS libraries (mediapipe_vision, through Native Assets) call APIs
+  # on Apple's required-reason list and carry no manifest, and Native Assets
+  # cannot add one: this pod's bundle declares them (categories and reasons from
+  # Google's doc/privacy_and_licenses.md, which marks the reasons as unconfirmed).
+  s.resource_bundles = {
+    'flutter_edge_ai_mediapipe_privacy' => ['Resources/PrivacyInfo.xcprivacy']
+  }
   s.dependency 'Flutter'
   s.dependency 'MediaPipeTasksGenAI', '= 0.10.35'
   s.dependency 'MediaPipeTasksGenAIC', '= 0.10.35'

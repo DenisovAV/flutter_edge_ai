@@ -4,7 +4,7 @@
 > swap the dependency and the `package:flutter_gemma_mediapipe/` imports; nothing on the device
 > changes. See the [migration guide](https://flutteredge.ai/docs/migration).
 
-MediaPipe (`.task`) on-device inference engine for [`flutter_edge_ai`](https://pub.dev/packages/flutter_edge_ai). Opt-in package — add it only if you run MediaPipe `.task` models. Android, iOS, and Web.
+MediaPipe (`.task`) on-device inference engine for [`flutter_edge_ai`](https://pub.dev/packages/flutter_edge_ai). Opt-in package — add it only if you run MediaPipe `.task` models. The LLM engine runs on Android, iOS and Web. Image embeddings run on Android arm64, iOS arm64, macOS 15+ on Apple silicon and the web; Linux and Windows are not run and not supported.
 
 > **Google moved MediaPipe LLM Inference to maintenance-only.** New features and optimizations focus on LiteRT-LM, so a new app should use `.litertlm` models with [`flutter_edge_ai_litertlm`](https://pub.dev/packages/flutter_edge_ai_litertlm). On iOS, do not load a `.task` model on the GPU: Gemma 3 1B reached the app's memory limit while loading and iOS terminated the app ([details](https://flutteredge.ai/docs/mediapipe#backends)).
 
@@ -14,7 +14,7 @@ MediaPipe (`.task`) on-device inference engine for [`flutter_edge_ai`](https://p
 dart run skills@ get --all
 ```
 
-Installs the agent skills `flutter_edge_ai` bundles — this package depends on it, so they come with it. One of them, `flutter-edge-ai-mediapipe`, covers `.task` and `.bin` models on Android, iOS and web.
+Installs the agent skills `flutter_edge_ai` bundles — this package depends on it, so they come with it. One of them, `flutter-edge-ai-mediapipe`, covers `.task` and `.bin` models on Android, iOS and web, and the image embedder.
 
 ## Usage
 
@@ -33,6 +33,43 @@ await FlutterEdgeAi.initialize(
 
 On Android and iOS, pass `supportImage: true` to `openChat` as well as to `getActiveModel`, or the image is dropped. The Gemma 3n `.task` files carry no audio encoder; use a `.litertlm` model for audio.
 
+## Image embeddings
+
+`MediaPipeEmbeddingBackend` runs Google's MediaPipe Image Embedder (MobileNetV3-small, one 1024-value vector per image) through core's embedding API, for image-to-image search and RAG indexes.
+
+```dart
+await FlutterEdgeAi.initialize(
+  embeddingBackends: [
+    MediaPipeEmbeddingBackend(usageLogging: GoogleUsageLogging.acknowledged),
+  ],
+);
+await FlutterEdgeAi.installEmbedder()
+    .fromCatalog(MediaPipeEmbedders.mobilenetV3Small.generic)
+    .install();
+final embedder = await FlutterEdgeAi.getActiveEmbedder(supportImage: true);
+final vector = await embedder.embed(EmbeddingInput.image(jpegOrPngBytes));
+```
+
+- It claims only the catalog's install names (`MediaPipeEmbedders`), never an app's own `.tflite`.
+- It runs on the CPU. `preferredBackend: gpu` and `npu` are refused with `EmbeddingLoadException`, never run on the CPU instead.
+- It needs Android arm64 with `minSdk` 28, iOS arm64 (16.0), macOS 15.0 or newer on Apple silicon, or the web; `describe()` refuses any other host with `EmbeddingLoadException`. Linux and Windows are not run.
+- JPEG and PNG; Google's own loader decodes the image, EXIF orientation included.
+- A vector that is all zeros or not finite is an `EmbeddingEngineException`, and after a failure Google's runtime reports, the task is closed and created again before the next call.
+
+### Setup
+
+- **Android:** `minSdk` 28 (Google's libraries are built for Android 9). Ship an AAB or `abiFilters 'arm64-v8a'` to keep the download small; the vision runtime adds about 19 MB to an arm64 APK, for every app that depends on this package.
+- **iOS:** arm64 only. The build hook refuses the Intel simulator (`mediapipe_core`'s family table has no runtime for it); not run here.
+- **macOS:** **15.0 or newer, Apple silicon only** (Google's vision dylib is built for macOS 15.0). The build hook refuses Intel macOS (`mediapipe_core`'s family table has no runtime for it); not run here. The app needs the `com.apple.security.network.client` entitlement for the model download.
+- **Web:** nothing to add to `index.html` for the embedder. Its runtime, `@mediapipe/tasks-vision`, is pinned by `mediapipe_core` and loaded from jsDelivr; to self-host it, set `MediaPipeWebRuntime.baseUrl` (exported by `package:mediapipe_vision/mediapipe_vision.dart`) before the first task; `dart run mediapipe_core:web_runtime web/mediapipe` fills a folder with the verified runtime. A Content Security Policy must allow the script, the WASM and `odml.pa.googleapis.com`, or the self-hosted origin.
+- **Build hook:** `mediapipe_vision`'s `hooks: user_defines: mediapipe_vision: tasks:` list only checks task names against the target (default `face_detector`, `face_landmarker`); `image_embedder` works with the default, so no define is needed.
+
+### Google's usage logging
+
+Google's task code may send usage logs (the task, latencies and input counts, never the image; on mobile also the app's id and version) once a Google task exists, and this package cannot turn that off. `usageLogging: GoogleUsageLogging.acknowledged` is your acknowledgement. Describe it in your App Store privacy answers and Play Data safety form, and on the web allow `odml.pa.googleapis.com` and `cdn.jsdelivr.net` or self-host the runtime. Details: [Google's privacy notes](https://github.com/google/flutter-mediapipe/blob/main/doc/privacy_and_licenses.md). The `.task` LLM engine (`MediaPipeEngine`) does not create a Google task and is unchanged.
+
+The iOS pod carries a `PrivacyInfo.xcprivacy` for the two required-reason APIs Google's libraries call (file timestamps, user defaults); the reasons are Google's reading of its own code, which it has not confirmed.
+
 ## Structured output
 
 MediaPipe does not expose constrained decoding. `model.structuredOutputSupport`
@@ -45,6 +82,8 @@ Use prompt-only JSON or an engine that supports `ResponseFormat`.
 A `.task` file ships no sampler, so an unset `temperature`, `topK` or `topP` comes from the model family's defaults (`SamplingParams.forModelType`), with an unset `topK` capped at 40, MediaPipe's own default; an unset `randomSeed` is 1. `topK: 1` or `temperature: 0` decodes greedily, as Phi and Hammer do by default; before 1.2.0 every family did. On Android and iOS each session starts from its seed, so vary `randomSeed` for a different answer to the same prompt. On web the loaded model keeps the sampling and LoRA of its first session, so those of a later `openSession` are not applied, and a one-time warning names them; web also has no top-p, and a `topP` you pass is ignored with a one-time warning.
 
 ## Web setup
+
+This section is for the `.task` LLM engine; the image embedder needs none of it (see "Image embeddings" above).
 
 On Web, the MediaPipe runtime is loaded from a CDN. Add this to your app's `web/index.html` (inside a `<script type="module">` before your Flutter bootstrap), exposing the symbols on `window`:
 
@@ -82,7 +121,8 @@ statically linked binaries".
 
 | Platform | Support |
 |----------|---------|
-| Android  | ✅ `com.google.mediapipe:tasks-genai` 0.10.35 (Gradle) |
-| iOS      | ✅ `MediaPipeTasksGenAI` 0.10.35 (CocoaPods) — **requires iOS 16.0+**; run `.task` models on `PreferredBackend.cpu` |
+| Android  | ✅ `com.google.mediapipe:tasks-genai` 0.10.35 (Gradle) — **`minSdk` 28+**; image embeddings on arm64 |
+| iOS      | ✅ `MediaPipeTasksGenAI` 0.10.35 (CocoaPods) — **requires iOS 16.0+**; run `.task` models on `PreferredBackend.cpu`; image embeddings on arm64 |
 | Web      | ✅ `@mediapipe/tasks-genai` 0.10.30 (CDN, see above) — GPU only, `-web.task` models |
-| Desktop  | ❌ (MediaPipe `.task` not supported on desktop — use `flutter_edge_ai_litertlm`) |
+| macOS    | Image embeddings only (macOS 15.0+, Apple silicon); no `.task` LLM engine — use `flutter_edge_ai_litertlm` |
+| Linux, Windows | ❌ Not supported. Google's runtime has them, but this backend has no run there; `.task` is not supported on desktop |

@@ -1189,8 +1189,7 @@ echo "  OK: section 28: Metal argument buffers on (Apple)"
 # rebased onto it, with the active adapter bound where the stripped block was,
 # and SaveContext keeping the context's lora_id (section 16 restores through
 # it); its header says what is ours. Drop it once upstream loads text LoRA
-# itself. It patches c/engine.cc and the executor after the sections before
-# it.
+# itself.
 LORA_DIR="$(cd "$(dirname "$0")" && pwd)/patches"
 for LORA_PATCH in "$LORA_DIR/text_lora_sessions.patch"; do
   # The build scripts reuse a tree and reset it with `git checkout -f`, which

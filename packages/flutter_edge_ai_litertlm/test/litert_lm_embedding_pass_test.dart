@@ -2842,6 +2842,43 @@ void main() {
       expectNothingLeaked();
     });
 
+    test('requireWeightCache: a vision tower cache path past the limit is '
+        'refused before the engine is created', () async {
+      // As above: only the vision tower's program cache name is past 255.
+      final size = File(_header440m).lengthSync();
+      final text = liteRtLmGpuCacheFileNames('', size).program.length;
+      final long = '${'m' * (254 - text - '.litertlm'.length)}.litertlm';
+      modelPath = '${root.path}/models/$long';
+      Directory('${root.path}/models').createSync(recursive: true);
+      File(_header440m).copySync(modelPath);
+      native.visionSignatures = const [70, 140];
+      final p = pass(
+        gpu: true,
+        declaredMedia: {EmbeddingModality.image},
+        requireWeightCache: true,
+      );
+      await expectLater(
+        p.load(),
+        throwsA(
+          isA<EmbeddingLoadException>().having(
+            (e) => e.message,
+            'message',
+            allOf([
+              contains(
+                'cannot write the GPU program cache for the vision tower of '
+                '$long',
+              ),
+              contains('255-$_nameUnit limit'),
+              contains('requireWeightCache: true'),
+            ]),
+          ),
+        ),
+      );
+      expect(native.created('engine'), 0);
+      await p.close();
+      expectNothingLeaked();
+    });
+
     test(
       'without the flag a vision tower that wrote none is a warning',
       () async {

@@ -143,8 +143,9 @@ and reply — not the reply length. On CPU and GPU a value below 1024 is raised
 to 1024, because the published bundles fail to allocate below it; on the NPU it
 is passed through, so use the context size the bundle was compiled for. Cap the
 reply with `openSession(maxOutputTokens:)`; the cap counts the thinking too,
-so a thinking turn with a small cap can end with no answer (`thinkingTokenBudget`
-on `LiteRtLmEngine` below the cap leaves room for one).
+so a thinking turn with a small cap can end with no answer (natively,
+`thinkingTokenBudget` on `LiteRtLmEngine` below the cap leaves room for one;
+the web ignores the budget).
 
 ### The usable window
 

@@ -200,7 +200,8 @@ String? _bundleNames(NpuStack vendor) => switch (vendor) {
   NpuStack.googleTensor => '`<model>_Google_Tensor_G5|G6.litertlm`',
   NpuStack.mediatek => '`<model>_MediaTek_<SoC>.litertlm`',
   NpuStack.intel => '`<model>_Intel_PTL.litertlm`',
-  NpuStack.appleCoreAi => '`embeddinggemma-2-740m_coreai.litertlm`',
+  NpuStack.appleCoreAi =>
+    '`embeddinggemma-2-740m_coreai.litertlm` (the 740m only)',
   NpuStack.nvidiaTensorRtRtx => null,
 };
 

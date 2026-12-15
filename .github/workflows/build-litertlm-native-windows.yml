@@ -208,9 +208,9 @@ jobs:
           if ($dll.Contains('AVTopKWebGpuSampler@lm@litert@@')) {
             throw 'LiteRtLm.dll links the TopK WebGPU sampler (section 20 did not apply)'
           }
-          # From v0.20.0 upstream's prebuilt/ holds only the constraint provider,
-          # which no longer ships (LLGuidance constraints), and
-          # webgpu_dawn.dll (c57b9ae0; cea62fa2 deleted libwebgpu_dawn.dll).
+          # Upstream's prebuilt/ holds only webgpu_dawn.dll (c57b9ae0;
+          # cea62fa2 deleted libwebgpu_dawn.dll, 644308d7 the constraint
+          # provider).
           # libLiteRt.dll and the WebGPU accelerator are ours, built above from
           # LiteRT at the tag's pin. A LiteRT runtime or accelerator back in
           # prebuilt/ means upstream ships one again: decide which copy ships

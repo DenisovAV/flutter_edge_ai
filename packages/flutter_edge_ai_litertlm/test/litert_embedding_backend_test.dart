@@ -1054,6 +1054,20 @@ void main() {
         },
       );
 
+      test('audioOnNpuOnly reads the audio tower\'s constraint, not the '
+          'vision tower\'s', () {
+        final audioNpu = '$bundles/eg2_audio_npu_only.litertlm';
+        File(audioNpu).writeAsBytesSync(
+          eg2Container(vision: true, audio: true, audioConstraint: 'npu'),
+        );
+        final visionNpu = '$bundles/eg2_vision_npu_only.litertlm';
+        File(visionNpu).writeAsBytesSync(
+          eg2Container(vision: true, audio: true, visionConstraint: 'npu'),
+        );
+        expect(readLiteRtLmMediaTowers(audioNpu).audioOnNpuOnly, isTrue);
+        expect(readLiteRtLmMediaTowers(visionNpu).audioOnNpuOnly, isFalse);
+      });
+
       test('an unreadable container on the GPU is a load failure naming the '
           'towers it looked for', () async {
         hostIs(_LinuxX64());

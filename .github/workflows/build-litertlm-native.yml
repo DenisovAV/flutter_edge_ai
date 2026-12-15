@@ -161,9 +161,8 @@ jobs:
           }
           pick_built libLiteRt.so c
           pick_built libLiteRtWebGpuAccelerator.so runtime/accelerators/gpu
-          # Only Dawn comes from upstream's prebuilt/ now (the constraint
-          # provider it also holds is linked by nothing: patch_c_api.sh
-          # from source). A LiteRT runtime or accelerator back in there means
+          # Only Dawn comes from upstream's prebuilt/ now (it has held no
+          # constraint provider since upstream 644308d7). A LiteRT runtime or accelerator back in there means
           # upstream ships one again: decide which copy ships rather than
           # letting a glob pick.
           shopt -s nullglob
@@ -435,9 +434,8 @@ jobs:
           }
           pick_built libLiteRt.so c
           pick_built libLiteRtWebGpuAccelerator.so runtime/accelerators/gpu
-          # Only Dawn comes from upstream's prebuilt/ now (the constraint
-          # provider it also holds is linked by nothing: patch_c_api.sh
-          # from source). A LiteRT runtime or accelerator back in there means
+          # Only Dawn comes from upstream's prebuilt/ now (it has held no
+          # constraint provider since upstream 644308d7). A LiteRT runtime or accelerator back in there means
           # upstream ships one again: decide which copy ships rather than
           # letting a glob pick.
           shopt -s nullglob
@@ -760,9 +758,9 @@ jobs:
           # and our MSVC build of it crashed the first GPU decode
           # (0xC0000409). Section 20 leaves it out and no sampler DLL ships, so
           # GPU decoding samples on the CPU.
-          # From v0.20.0 upstream's prebuilt/ holds only the constraint provider,
-          # which no longer ships (LLGuidance constraints), and
-          # webgpu_dawn.dll (c57b9ae0; cea62fa2 deleted libwebgpu_dawn.dll).
+          # Upstream's prebuilt/ holds only webgpu_dawn.dll (c57b9ae0;
+          # cea62fa2 deleted libwebgpu_dawn.dll, 644308d7 the constraint
+          # provider).
           # libLiteRt.dll and the WebGPU accelerator are ours, built above from
           # LiteRT at the tag's pin. A LiteRT runtime or accelerator back in
           # prebuilt/ means upstream ships one again: decide which copy ships

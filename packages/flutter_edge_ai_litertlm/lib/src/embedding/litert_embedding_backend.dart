@@ -306,7 +306,7 @@ Future<EmbeddingPassDescriptor<LiteRtLmEmbeddingConfig>> _describeBundle(
       },
       visionTokensPerImage: visionTokensPerImage,
       // The pass checks the cache on CPU and on the GPU, and on the NPU for
-      // declared audio only (see LiteRtLmEmbeddingConfig).
+      // an audio tower on the CPU only (see LiteRtLmEmbeddingConfig).
       requireWeightCache: requireWeightCache,
       npuTarget: placement.target,
       npuDispatchDir: placement.dispatchDir,

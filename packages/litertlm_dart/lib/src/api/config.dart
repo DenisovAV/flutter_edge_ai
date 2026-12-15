@@ -589,8 +589,8 @@ final class ConversationConfig {
 
   /// The most tokens a reply may have, thinking included: a turn with
   /// thinking on and a small cap can spend it all thinking and end with no
-  /// answer (a [ThinkingConfig.thinkingTokenBudget] below the cap leaves
-  /// room for one).
+  /// answer (natively, a [ThinkingConfig.thinkingTokenBudget] below the cap
+  /// leaves room for one; the web runtime takes no budget).
   final int? maxOutputTokens;
 
   /// Thinking for every message; `sendMessage` can override it per message.

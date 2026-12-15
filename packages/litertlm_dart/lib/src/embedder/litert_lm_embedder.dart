@@ -47,8 +47,9 @@
 //   that fills as the cache is built aborts the process inside XNNPack
 //   (`weight_cache.cc`, `XNNPACK_ABORT_CHECK`), which nothing here can catch.
 //   After create the pass looks for the caches (`_checkWeightCache`): on CPU,
-//   and on the NPU only for declared audio, whose tower runs on CPU (the NPU
-//   text and vision towers write none). No real cache file at all is a
+//   and on the NPU only for an audio tower named cpu (a per-SoC 740m; the NPU
+//   text and vision towers write none, and the Apple Core AI 740m runs every
+//   tower on the NPU, so nothing is checked for it). No real cache file at all is a
 //   printed warning, or with `requireWeightCache` an `EmbedderLoadException`
 //   (the engine deleted); one expected tower's file missing is a printed
 //   warning either way. On the GPU the text tower's caches are ML Drift's
@@ -63,8 +64,9 @@
 //   The 440m/740m vision and audio towers beside the GPU text tower run on
 //   CPU and are checked as on CPU, except a vision tower on the GPU
 //   (`visionBackend: gpu`, macOS), whose own ML Drift caches
-//   (`<model>.vision_encoder_…_mldrift_*`) are checked as the text tower's. A cache directory that cannot be listed
-//   is a warning, or a refusal under the flag. Caches of earlier copies of
+//   (`<model>.vision_encoder_…_mldrift_*`) are checked as the text tower's.
+//   A cache directory that cannot be listed is a warning, or a refusal under
+//   the flag. Caches of earlier copies of
 //   the same file name are deleted only once the engine exists — after a
 //   successful load, or right before the no-cache refusal, since an older
 //   copy's cache may be what left no free space — and not while they were
@@ -291,7 +293,9 @@ final class LiteRtLmEmbeddingConfig {
   /// A generic bundle's text tower on the GPU (LiteRT-LM's GPU executor, which
   /// LiteRT runs on the GPU alone, never falling back to CPU), asked for with
   /// `preferredBackend: gpu` on a `liteRtLmEmbeddingGpuAbis` host. Its vision
-  /// and audio towers run on CPU ([visionTowerOnCpu], [audioTowerOnCpu]).
+  /// and audio towers run on CPU ([visionTowerOnCpu], [audioTowerOnCpu]),
+  /// except a vision tower asked for with `visionBackend: gpu` on a
+  /// `liteRtLmEmbeddingGpuVisionAbis` host, which runs on the GPU.
   /// Never set with [npuTarget].
   final bool gpu;
 
@@ -300,9 +304,9 @@ final class LiteRtLmEmbeddingConfig {
   /// compiles a present tower at create, on the main backend when its own is
   /// NULL. Set from the container header by `describe()`
   /// ([readLiteRtLmMediaTowers]), because naming a tower the bundle lacks
-  /// fails create. False with [gpu] and declared images on a host where the
-  /// vision tower ran on the GPU (`liteRtLmEmbeddingGpuVisionAbis`): then it
-  /// runs there with the text tower.
+  /// fails create. False with [gpu], declared images and `visionBackend: gpu`
+  /// on a `liteRtLmEmbeddingGpuVisionAbis` host: then it runs on the GPU with
+  /// the text tower.
   final bool visionTowerOnCpu;
 
   /// With [gpu] or on the NPU: the bundle carries an audio tower (the 740m),
@@ -560,7 +564,8 @@ final class LiteRtLmEmbedder {
       // one, unless the bundle compiles the audio tower for the NPU alone.
       // The GPU's text tower writes ML Drift's caches instead, checked
       // above, and the 440m/740m vision and audio towers beside it run on CPU
-      // (named so at create, declared or not) and write XNNPack's.
+      // (named so at create, declared or not) and write XNNPack's, except a
+      // vision tower on the GPU (`visionBackend: gpu`), checked above too.
       // Inside the try: a refusal deletes the engine and the options it made.
       final onCpu = _config.backend == BackendKind.cpu;
       final vision = onCpu ? _hasVision(info) : _config.visionTowerOnCpu;
@@ -1454,9 +1459,9 @@ final class LiteRtLmEmbedder {
   /// accelerator cannot create in [cacheDir] ([liteRtLmGpuCachePathProblem]).
   /// The directory is not shortened for it: its name is already the short
   /// form, and the rest is the app's cache path and the model's file name.
-  /// Returns the cache kinds (`weight`, `program`) it warned about, so the
-  /// check after the probe does not warn again about those, and still warns
-  /// about one missing for another reason.
+  /// Returns, per tower on the GPU, the cache kinds (`weight`, `program`) it
+  /// warned about, so the check after the probe does not warn again about
+  /// those, and still warns about one missing for another reason.
   Map<String, Set<String>> _checkGpuCachePaths(
     String cacheDir,
     int modelSize,
@@ -1531,7 +1536,7 @@ final class LiteRtLmEmbedder {
   }
 
   /// After the probe embedding on the GPU, looks for ML Drift's two caches
-  /// ([liteRtLmWrittenGpuCaches]). As on CPU, the refusal under
+  /// of each tower on the GPU ([_gpuTowers], [liteRtLmWrittenGpuCaches]). As on CPU, the refusal under
   /// [LiteRtLmEmbeddingConfig.requireWeightCache] needs no GPU cache at all
   /// and one missing beside the other is a printed warning either way. That
   /// split is the assumption a device run confirms (the listings
@@ -1543,8 +1548,8 @@ final class LiteRtLmEmbedder {
   ///
   /// [pathWarned]: per tower, the cache kinds the check before create already
   /// warned about ([_checkGpuCachePaths]); a missing one of those is not
-  /// warned about twice, a missing one it did not name for that tower is. The refusal is not affected:
-  /// with the flag, that check refused first.
+  /// warned about twice, a missing one it did not name for that tower is.
+  /// The refusal is not affected: with the flag, that check refused first.
   void _checkGpuCache(
     String cacheDir, {
     required int modelSize,
@@ -2051,16 +2056,17 @@ int liteRtLmCacheFilePathLength(
     _xnnpackCacheSuffix.length;
 
 /// The suffixes LiteRT's WebGPU accelerator (ML Drift, a closed library)
-/// appends to the cache key LiteRT-LM hands it for the text tower on the GPU.
+/// appends to the cache key LiteRT-LM hands it for a tower on the GPU.
 const _gpuWeightCacheSuffix = '_mldrift_weight_cache.bin';
 const _gpuProgramCacheSuffix = '_mldrift_program_cache.bin';
 
 /// The longest file name NTFS, ext4 and the other usual file systems accept.
 const _maxFileNameLength = 255;
 
-/// The names LiteRT's WebGPU accelerator gives the text tower's GPU caches in
-/// a cache directory: LiteRT-LM sets the serialization directory and the model
-/// cache key `<model file name>.text_encoder_<mtime s>_<size>`
+/// The names LiteRT's WebGPU accelerator gives [tower]'s GPU caches (the text
+/// tower's by default) in a cache directory: LiteRT-LM sets the serialization
+/// directory and the model cache key
+/// `<model file name><tower>_<mtime s>_<size>`
 /// (`litert_compiled_model_executor_utils.cc`, `file_util.cc`), and ML Drift
 /// appends `_mldrift_weight_cache.bin` / `_mldrift_program_cache.bin`. The
 /// mtime's seconds are taken as 10 digits, as in

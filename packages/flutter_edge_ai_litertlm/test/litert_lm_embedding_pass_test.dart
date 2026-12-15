@@ -2798,6 +2798,50 @@ void main() {
       expectNothingLeaked();
     });
 
+    test('a path warned about for the vision tower does not silence the text '
+        'tower\'s own missing cache', () async {
+      // A model name for which only the vision tower's program cache name is
+      // past 255 (its tower name is two characters longer than the text's).
+      final size = File(_header440m).lengthSync();
+      final text = liteRtLmGpuCacheFileNames('', size).program.length;
+      final long = '${'m' * (254 - text - '.litertlm'.length)}.litertlm';
+      expect(liteRtLmGpuCacheFileNames(long, size).program.length, 254);
+      expect(
+        liteRtLmGpuCacheFileNames(
+          long,
+          size,
+          tower: '.vision_encoder',
+        ).program.length,
+        256,
+      );
+      modelPath = '${root.path}/models/$long';
+      Directory('${root.path}/models').createSync(recursive: true);
+      File(_header440m).copySync(modelPath);
+      native
+        ..visionSignatures = const [70, 140]
+        // The text tower's program cache is missing for another reason.
+        ..omitGpuCaches = const {'program'};
+      final p = pass(gpu: true, declaredMedia: {EmbeddingModality.image});
+      final lines = await _printsDuring(() async {
+        expect((await p.load()).activeBackend, PreferredBackend.gpu);
+      });
+      expect(
+        lines.where((l) => l.contains('WARNING')),
+        containsAll([
+          allOf(
+            contains('cannot write the GPU program cache for the vision tower'),
+            contains('255-$_nameUnit limit'),
+          ),
+          allOf(
+            contains('wrote no GPU program cache (ML Drift) to'),
+            isNot(contains('for the vision tower')),
+          ),
+        ]),
+      );
+      await p.close();
+      expectNothingLeaked();
+    });
+
     test(
       'without the flag a vision tower that wrote none is a warning',
       () async {

@@ -58,8 +58,8 @@
 //   create (`_checkGpuCachePaths`: MAX_PATH, a name past 255 — UTF-8 bytes
 //   off Windows — and on Windows a cache directory with a character outside
 //   ASCII unless the ANSI code page is UTF-8), the files after the probe
-//   embedding (`_checkGpuCache`, which does not warn again about a cache
-//   already warned about), with the same warning / refusal split.
+//   embedding (`_checkGpuCache`, which does not warn again about a tower's
+//   cache already warned about), with the same warning / refusal split.
 //   The 440m/740m vision and audio towers beside the GPU text tower run on
 //   CPU and are checked as on CPU, except a vision tower on the GPU
 //   (`visionBackend: gpu`, macOS), whose own ML Drift caches
@@ -529,7 +529,7 @@ final class LiteRtLmEmbedder {
       // about here, it is not warned about again after the probe.
       final gpuPathWarned = _config.gpu
           ? _checkGpuCachePaths(cacheDir, modelSize)
-          : const <String>{};
+          : const <String, Set<String>>{};
       _engine = _createEngine(
         b,
         maxInputLength: setting,
@@ -1457,18 +1457,33 @@ final class LiteRtLmEmbedder {
   /// Returns the cache kinds (`weight`, `program`) it warned about, so the
   /// check after the probe does not warn again about those, and still warns
   /// about one missing for another reason.
-  Set<String> _checkGpuCachePaths(String cacheDir, int modelSize) {
-    // The vision tower's names are the longer ones: checked when it runs on
-    // the GPU, they cover the text tower's too.
+  Map<String, Set<String>> _checkGpuCachePaths(
+    String cacheDir,
+    int modelSize,
+  ) => {
+    for (final tower in _gpuTowers)
+      tower: _checkGpuTowerCachePaths(cacheDir, modelSize, tower),
+  };
+
+  /// [_checkGpuCachePaths] for one tower on the GPU: each tower's file names
+  /// have their own length (the vision tower's are two characters longer),
+  /// so each is checked, and warned about, on its own.
+  Set<String> _checkGpuTowerCachePaths(
+    String cacheDir,
+    int modelSize,
+    String tower,
+  ) {
     final check = liteRtLmGpuCachePathCheck(
       cacheDir,
       _file,
       modelSize,
       windows: Platform.isWindows,
       ansiCodePageIsUtf8: _ansiCodePageIsUtf8(),
-      tower: _gpuTowers.last,
+      tower: tower,
     );
     if (check == null) return const {};
+    // The text tower's message stays as it was; another tower is named.
+    final of = tower == _textTower ? '' : ' for the vision tower';
     final both = check.kinds.length == 2;
     // A cache directory the engine likely cannot use is not claimed to load
     // cold: what happens then is not measured.
@@ -1481,7 +1496,7 @@ final class LiteRtLmEmbedder {
         : ' Without it every GPU load uploads the weights again.';
     final what =
         'LiteRT-LM cannot write the GPU '
-        '${both ? 'caches' : '${check.kinds.single} cache'} of $_file under '
+        '${both ? 'caches' : '${check.kinds.single} cache'}$of of $_file under '
         'the cache root ${_config.cacheBase}: ${check.problem}.$cost A shorter '
         'model file name or app cache path, in ASCII, avoids it.';
     if (_config.requireWeightCache) {
@@ -1526,14 +1541,14 @@ final class LiteRtLmEmbedder {
   /// load under the flag on its first start, which the integration tests,
   /// registered with the flag, would show.
   ///
-  /// [pathWarned]: the cache kinds the check before create already warned
-  /// about ([_checkGpuCachePaths]); a missing one of those is not warned about
-  /// twice, a missing one it did not name is. The refusal is not affected:
+  /// [pathWarned]: per tower, the cache kinds the check before create already
+  /// warned about ([_checkGpuCachePaths]); a missing one of those is not
+  /// warned about twice, a missing one it did not name for that tower is. The refusal is not affected:
   /// with the flag, that check refused first.
   void _checkGpuCache(
     String cacheDir, {
     required int modelSize,
-    required Set<String> pathWarned,
+    required Map<String, Set<String>> pathWarned,
   }) {
     final List<FileSystemEntity> entries;
     try {
@@ -1559,7 +1574,7 @@ final class LiteRtLmEmbedder {
         entries,
         tower: tower,
         modelSize: modelSize,
-        pathWarned: pathWarned,
+        pathWarned: pathWarned[tower] ?? const {},
       );
     }
   }

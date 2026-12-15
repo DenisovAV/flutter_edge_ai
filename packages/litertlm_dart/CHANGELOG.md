@@ -1,6 +1,6 @@
 ## 0.21.0-dev.20261214
 - Pre-release on LiteRT-LM main `d5077e4e` (`native-v0.21.0-dev.20261214`, LiteRT `5d111371`).
-- FunctionGemma tool-call arguments follow LLGuidance's alphabetical order again.
+- FunctionGemma tool-call arguments are now in alphabetical order, as LLGuidance writes them.
 - Images are read with their JPEG EXIF orientation (upstream `3f161885`).
 - Qualcomm NPU on QAIRT 2.53.0 (Android: Maven `qnn-runtime` 2.53.0; Linux arm64: the 2.53.0 zip).
 - EmbeddingGemma 2 on the Apple Core AI NPU: the Core AI 740m runs text, vision and audio on the Neural Engine.

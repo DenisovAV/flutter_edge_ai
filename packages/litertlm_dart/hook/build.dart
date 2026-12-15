@@ -179,8 +179,9 @@ final _litertlmBundle = _NativeBundle(
   // 0.21.0-dev.20261214: a pre-release from LiteRT-LM main d5077e4e (the
   // 0.21.0-nightly.20261214 tree; LiteRT 5d111371, ML Drift 22c0ba79,
   // TensorFlow 2b1a2b68; C API 1.2 unchanged), all seven archives and both
-  // NVIDIA archives to be rebuilt. Section 29 is an anchor (upstream deleted
-  // the FST provider), sections 31 and 40 are dropped (40: LiteRT 4fb4ac63ce).
+  // NVIDIA archives rebuilt. Sections 18 and 29 are deleted (anchors only:
+  // upstream f36e1303; upstream deleted the FST provider), sections 31 and 40
+  // are dropped (40: LiteRT 4fb4ac63ce).
   // The Qualcomm dispatch is built against QAIRT 2.53.0.261127, LiteRT's pin,
   // on Android (the hook fetches Maven qnn-runtime 2.53.0) and Linux arm64.
   // Linux and Windows: CI run 49516148570; NVIDIA: run 49504936030; Apple

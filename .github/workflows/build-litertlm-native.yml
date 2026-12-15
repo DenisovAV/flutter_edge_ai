@@ -66,7 +66,7 @@ jobs:
           # Only Dawn comes from upstream's prebuilt/. Up to native-v0.19.1
           # Google's prebuilt libGemmaModelConstraintProvider.so did too; from
           # native-v0.20.0 the tool-call constraints are built with
-          # LLGuidance (patch_c_api.sh section 29) and no provider ships.
+          # LLGuidance (upstream's only provider since d5077e4e; patch_c_api.sh section 29 before) and no provider ships.
           git lfs pull --include="prebuilt/linux_x86_64/*"
 
       - name: Patch C API
@@ -163,7 +163,7 @@ jobs:
           pick_built libLiteRtWebGpuAccelerator.so runtime/accelerators/gpu
           # Only Dawn comes from upstream's prebuilt/ now (the constraint
           # provider it also holds is linked by nothing: patch_c_api.sh
-          # section 29). A LiteRT runtime or accelerator back in there means
+          # from source). A LiteRT runtime or accelerator back in there means
           # upstream ships one again: decide which copy ships rather than
           # letting a glob pick.
           shopt -s nullglob
@@ -192,7 +192,7 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq patchelf
           chmod u+w artifacts/*.so   # Bazel outputs and git-lfs files are read-only; patchelf edits in place
           # No constraint provider: libLiteRtLm.so must neither NEED nor name
-          # one (LLGuidance constraints, patch_c_api.sh section 29).
+          # one (LLGuidance constraints).
           # `strings … || true` passes on a missing or empty file.
           if [ ! -s artifacts/libLiteRtLm.so ]; then
             echo "::error::artifacts/libLiteRtLm.so is missing or empty"
@@ -276,7 +276,7 @@ jobs:
           # Only Dawn comes from upstream's prebuilt/. Up to native-v0.19.1
           # Google's prebuilt libGemmaModelConstraintProvider.so did too; from
           # native-v0.20.0 the tool-call constraints are built with
-          # LLGuidance (patch_c_api.sh section 29) and no provider ships.
+          # LLGuidance (upstream's only provider since d5077e4e; patch_c_api.sh section 29 before) and no provider ships.
           git lfs pull --include="prebuilt/linux_arm64/*"
 
       - name: Patch C API
@@ -329,7 +329,7 @@ jobs:
         # the tool constraint's bitmap. Up to native-v0.19.1 that bitmap came
         # from Google's prebuilt provider (libc++), and on Windows reading its
         # vector's end() aborted the process. From native-v0.20.0 the
-        # constraint is LLGuidance's, built here (section 29); section 26
+        # constraint is LLGuidance's, built here; section 26
         # still copies the words the vocabulary needs from data(), which is
         # right for either. Upstream's test plus a bitmap holding more words
         # than its vocabulary needs.
@@ -437,7 +437,7 @@ jobs:
           pick_built libLiteRtWebGpuAccelerator.so runtime/accelerators/gpu
           # Only Dawn comes from upstream's prebuilt/ now (the constraint
           # provider it also holds is linked by nothing: patch_c_api.sh
-          # section 29). A LiteRT runtime or accelerator back in there means
+          # from source). A LiteRT runtime or accelerator back in there means
           # upstream ships one again: decide which copy ships rather than
           # letting a glob pick.
           shopt -s nullglob
@@ -466,7 +466,7 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq patchelf
           chmod u+w artifacts/*.so   # Bazel outputs and git-lfs files are read-only; patchelf edits in place
           # No constraint provider: libLiteRtLm.so must neither NEED nor name
-          # one (LLGuidance constraints, patch_c_api.sh section 29).
+          # one (LLGuidance constraints).
           # `strings … || true` passes on a missing or empty file.
           if [ ! -s artifacts/libLiteRtLm.so ]; then
             echo "::error::artifacts/libLiteRtLm.so is missing or empty"
@@ -573,7 +573,7 @@ jobs:
           # Only Dawn comes from upstream's prebuilt/. Up to native-v0.19.1
           # Google's prebuilt libGemmaModelConstraintProvider.dll did too; from
           # native-v0.20.0 the tool-call constraints are built with
-          # LLGuidance (patch_c_api.sh section 29) and no provider ships.
+          # LLGuidance (upstream's only provider since d5077e4e; patch_c_api.sh section 29 before) and no provider ships.
           git lfs pull --include="prebuilt/windows_x86_64/*"
 
       - name: Patch C API
@@ -761,7 +761,7 @@ jobs:
           # (0xC0000409). Section 20 leaves it out and no sampler DLL ships, so
           # GPU decoding samples on the CPU.
           # From v0.20.0 upstream's prebuilt/ holds only the constraint provider,
-          # which no longer ships (LLGuidance constraints, section 29), and
+          # which no longer ships (LLGuidance constraints), and
           # webgpu_dawn.dll (c57b9ae0; cea62fa2 deleted libwebgpu_dawn.dll).
           # libLiteRt.dll and the WebGPU accelerator are ours, built above from
           # LiteRT at the tag's pin. A LiteRT runtime or accelerator back in
@@ -831,7 +831,7 @@ jobs:
             throw "artifacts\webgpu_dawn.dll is not upstream's prebuilt Dawn"
           }
           # No constraint provider: LiteRtLm.dll must neither import nor name
-          # one (LLGuidance constraints, patch_c_api.sh section 29).
+          # one (LLGuidance constraints).
           if (-not (Test-Path artifacts\LiteRtLm.dll) -or (Get-Item artifacts\LiteRtLm.dll).Length -eq 0) {
             throw 'artifacts\LiteRtLm.dll is missing or empty'
           }

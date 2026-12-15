@@ -38,7 +38,8 @@ import 'package:litertlm_dart/src/hook/qnn_runtime.dart';
 import 'package:litertlm_dart/src/runtime/npu_stacks.dart';
 
 /// The TensorRT for RTX release the LiteRT pin builds its NVIDIA dispatch
-/// against (`third_party/nvidia_sdk/repositories.bzl` at LiteRT a5d835ce).
+/// against (`third_party/nvidia_sdk/repositories.bzl` at LiteRT 5d111371,
+/// as at a5d835ce).
 const nvidiaTensorRtRtxVersion = '1.7.1.116';
 
 /// The CUDA runtime release of the same pin (CUDA 12.9: cudart 12.9.79).

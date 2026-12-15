@@ -75,11 +75,11 @@ LITERTLM_KERNEL_WG_PATCH=0 bash "$SCRIPT_DIR/patch_c_api.sh" "$LITERT_LM_DIR"
 # 4. No prebuilt companion. Up to native-v0.19.1 this fetched Google's prebuilt
 # libGemmaModelConstraintProvider (FST tool-call constraints) for both slices and
 # checked its Constraint ABI against the source. From native-v0.20.0 the
-# tool-call constraints are built with LLGuidance from source (section 29 up
-# to 9fb36391, upstream's only provider since), so libLiteRtLm links no provider and none ships; the checks after
-# the build refuse a libLiteRtLm that still names one. The LFS pull stays for
-# upstream's other prebuilt files a target of the tree may name; the provider it
-# also pulls is linked by nothing.
+# tool-call constraints are built with LLGuidance from source (upstream's only
+# provider from d5077e4e), so libLiteRtLm links no provider and none ships; the
+# checks after the build refuse a libLiteRtLm that still names one. From
+# d5077e4e upstream's prebuilt/ has no iOS directory at all; the LFS pull
+# stays harmless for a tree that has one.
 echo "Pulling LFS files..."
 git lfs pull --include="prebuilt/ios_arm64/*,prebuilt/ios_sim_arm64/*"
 

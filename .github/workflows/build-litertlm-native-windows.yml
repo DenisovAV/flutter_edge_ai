@@ -71,7 +71,7 @@ jobs:
           # Only Dawn comes from upstream's prebuilt/. Up to native-v0.19.1
           # Google's prebuilt libGemmaModelConstraintProvider.dll did too; from
           # native-v0.20.0 the tool-call constraints are built with
-          # LLGuidance (patch_c_api.sh section 29) and no provider ships.
+          # LLGuidance (upstream's only provider since d5077e4e; patch_c_api.sh section 29 before) and no provider ships.
           git lfs pull --include="prebuilt/windows_x86_64/*"
 
       - name: Patch C API
@@ -209,7 +209,7 @@ jobs:
             throw 'LiteRtLm.dll links the TopK WebGPU sampler (section 20 did not apply)'
           }
           # From v0.20.0 upstream's prebuilt/ holds only the constraint provider,
-          # which no longer ships (LLGuidance constraints, section 29), and
+          # which no longer ships (LLGuidance constraints), and
           # webgpu_dawn.dll (c57b9ae0; cea62fa2 deleted libwebgpu_dawn.dll).
           # libLiteRt.dll and the WebGPU accelerator are ours, built above from
           # LiteRT at the tag's pin. A LiteRT runtime or accelerator back in
@@ -279,7 +279,7 @@ jobs:
             throw "artifacts\webgpu_dawn.dll is not upstream's prebuilt Dawn"
           }
           # No constraint provider: LiteRtLm.dll must neither import nor name
-          # one (LLGuidance constraints, patch_c_api.sh section 29).
+          # one (LLGuidance constraints).
           if (-not (Test-Path artifacts\LiteRtLm.dll) -or (Get-Item artifacts\LiteRtLm.dll).Length -eq 0) {
             throw 'artifacts\LiteRtLm.dll is missing or empty'
           }

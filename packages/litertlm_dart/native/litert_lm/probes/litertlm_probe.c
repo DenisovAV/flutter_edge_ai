@@ -1784,7 +1784,7 @@ static int CmdDeterminism(P engine) {
 
 // A tool call through the model's own tool-call constraint (Gemma): Google's
 // prebuilt provider up to native-v0.19.1, LLGuidance from native-v0.20.0
-// (patch_c_api.sh section 29).
+// (LLGuidance: patch_c_api.sh section 29 up to native-v0.21.0-dev.20261211, upstream's only provider since).
 static int CmdTools(P engine) {
   const char* tools =
       "[{\"type\":\"function\",\"function\":{\"name\":\"get_weather\","

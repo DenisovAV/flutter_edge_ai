@@ -2,8 +2,8 @@ name: Pinned Flutter SDK
 description: Install a verified Flutter Git tag without release-manifest discovery.
 inputs:
   flutter-version:
-    description: Contract SDK (3.47.1) or the declared minimum of llama and core (3.47.0); 3.44.0 for llama before 0.2.2.
-    default: '3.47.1'
+    description: Contract SDK (3.47.5: the workspace needs >=3.47.5 since flutter_edge_ai_mediapipe 2.0.0; 3.47.1 stays for the non-workspace source qualification) or the declared minimum of llama and core (3.47.0); 3.44.0 for llama before 0.2.2.
+    default: '3.47.5'
 runs:
   using: composite
   steps:
@@ -16,6 +16,7 @@ runs:
         fi
         flutter_version="${{ inputs.flutter-version }}"
         case "$flutter_version" in
+          3.47.5) pinned_commit=6a19cca56475dbfba1478ee68d7bd0c2ef891da1 ;;
           3.47.1) pinned_commit=6655482ec06e547f90abf8ae7590466f4415978d ;;
           3.47.0) pinned_commit=4cf24164269a5ebf0c16a028a00727d0e77bbb05 ;;
           3.44.0) pinned_commit=559ffa3f75e7402d65a8def9c28389a9b2e6fe42 ;;

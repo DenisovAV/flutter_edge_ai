@@ -184,7 +184,7 @@ Core has NO pigeon (dropped at the 1.0 cut; its value types are hand-written in 
   Gradle plugin refuses Gradle < 9.3.1, AGP < 9.1.1 and KGP < 2.4.10, so every
   Android app in the repo (examples, codelabs) is on its template's Gradle 9.5.0,
   AGP 9.3.1 (the hybrid codelab 9.4.0, Gradle 9.7.1) and KGP 2.4.20. The llama
-  connector keeps its own pinned CI SDK (3.47.1, `.github/actions/setup-flutter-llama`)
+  connector keeps its own pinned CI SDK (3.47.5, the workspace floor since mediapipe 2.0.0; `.github/actions/setup-flutter-llama`)
 - **Dart SDK**: `>=3.12.0 <4.0.0` (3.13 for core 2.9.1+ and `flutter_edge_ai_agent` 0.5.0+)
 - **iOS**: Minimum 15.0; **16.0 only with `flutter_edge_ai_mediapipe`** (MediaPipe GenAI). Core, litertlm, built-in AI and embeddings build from 15 (#441). `flutter_edge_ai_onnx` needs 15.1 (Microsoft's iOS ONNX Runtime objects target it). `flutter_edge_ai_llama` requires iOS 16.4 / macOS 14
 - **macOS**: 14.0 with `flutter_edge_ai_litertlm` (and so speech), declared since #689; 12.0 with `flutter_edge_ai_builtin_ai` (`flutter_local_ai`)

@@ -92,10 +92,13 @@ await FlutterEdgeAi.installEmbedder()
     .fromCatalog(MediaPipeEmbedders.mobilenetV3Small.generic)
     .install();
 final embedder = await FlutterEdgeAi.getActiveEmbedder(supportImage: true);
-final vector = await embedder.embed(EmbeddingInput.image(jpegOrPngBytes));
+final vector = await embedder.embed(
+  EmbeddingInput.image(bytes), // JPEG or PNG bytes
+  taskType: TaskType.sentenceSimilarity,
+);
 ```
 
-The embedder is images only (JPEG, PNG), CPU only (`preferredBackend: gpu` throws `EmbeddingLoadException`) and claims only the catalog's models. `GoogleUsageLogging.acknowledged` is required: Google's task code may send usage logs. Hosts: Android arm64 (`minSdk` 28), iOS arm64, macOS 15.0+ Apple silicon, web. On web it needs no `<script>`; `@mediapipe/tasks-vision` is pinned by `mediapipe_core`, self-host through `MediaPipeWebRuntime.baseUrl`, and a CSP must allow its origin and `odml.pa.googleapis.com`. The `mediapipe_vision` `tasks` user define needs no change for `image_embedder`.
+The embedder is images only (JPEG, PNG), CPU only (`preferredBackend: gpu` throws `EmbeddingLoadException`) and claims only the catalog's models. `GoogleUsageLogging.acknowledged` is required: Google's task code may send usage logs. Hosts: Android arm64 (`minSdk` 28), iOS arm64, macOS 15.0+ Apple silicon, web. On web it needs no `<script>`; `@mediapipe/tasks-vision` is pinned by `mediapipe_core`, self-host by setting the web runtime's base URL (MediaPipeWebRuntime.baseUrl, exported by mediapipe_vision) before the first task, and a CSP must allow its origin and `odml.pa.googleapis.com`. The `mediapipe_vision` `tasks` user define needs no change for `image_embedder`.
 
 ## Bounding output
 

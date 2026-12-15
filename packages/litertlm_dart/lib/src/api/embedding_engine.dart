@@ -23,7 +23,8 @@ import '../runtime/native_hosts.dart'
         LiteRtLmEg2Bundle,
         liteRtLmEmbeddingGpuAbis,
         liteRtLmEmbeddingGpuMeasured,
-        liteRtLmEmbeddingGpuRefusedAbis;
+        liteRtLmEmbeddingGpuRefusedAbis,
+        liteRtLmEmbeddingGpuVisionAbis;
 import '../runtime/npu_stacks.dart' show NpuStack, embeddingGemma2NpuMeasured;
 import '../runtime/runtime_log.dart' show runtimeLog;
 import '../bundle/litertlm_bundle_info.dart' show LiteRtLmBundleException;
@@ -238,40 +239,55 @@ Future<LiteRtLmEmbeddingConfig> embedderConfigFor(
     );
   }
   // The towers run where the bundle puts them: vision on the NPU beside an
-  // NPU text tower and on the CPU otherwise, audio on the CPU everywhere
-  // (LiteRT-LM's EG2 audio encoder is compiled for the CPU and the GPU, and
-  // its GPU is not measured). Another backend is refused, never moved.
+  // NPU text tower and on the CPU otherwise, or on the GPU beside a GPU text
+  // tower where that ran (liteRtLmEmbeddingGpuVisionAbis); audio on the CPU
+  // (LiteRT-LM's generic and per-SoC EG2 audio encoders are compiled for the
+  // CPU and the GPU, and its GPU is not measured), or on the NPU beside an
+  // NPU text tower when the bundle declares its audio encoder for the NPU
+  // alone (the Apple Core AI 740m, whose encoders refuse a CPU backend).
+  // Another backend is refused, never moved. The container's declared
+  // backend_constraint decides, never the file name.
   final textKind = backendKindOf(backend);
-  final visionKind = textKind == BackendKind.npu
-      ? BackendKind.npu
-      : BackendKind.cpu;
+  final onAccelerator = gpu || npuTarget != null;
+  final towers = onAccelerator
+      ? await read(() async => readLiteRtLmMediaTowers(path))
+      : liteRtLmNoMediaTowers;
+  final visionOnGpu =
+      gpu &&
+      liteRtLmEmbeddingGpuVisionAbis.contains(abi) &&
+      config.visionBackend is GpuBackend;
+  final visionKind = switch (textKind) {
+    BackendKind.npu => BackendKind.npu,
+    _ when visionOnGpu => BackendKind.gpu,
+    _ => BackendKind.cpu,
+  };
   if (config.visionBackend case final vision?
       when backendKindOf(vision) != visionKind) {
+    final gpuHere = gpu && liteRtLmEmbeddingGpuVisionAbis.contains(abi);
     refuse(
       "$file's vision tower runs on the ${visionKind.name.toUpperCase()} "
       'beside a ${textKind.name.toUpperCase()} text tower, not on the '
-      '${backendKindOf(vision).name.toUpperCase()}: pass visionBackend: '
-      'Backend.${visionKind.name}().',
+      '${backendKindOf(vision).name.toUpperCase()}'
+      '${backendKindOf(vision) == BackendKind.gpu && gpu ? ' (the GPU vision tower has run on ${liteRtLmEmbeddingGpuVisionAbis.join(', ')} only, and this is $abi)' : ''}: '
+      'pass visionBackend: Backend.${visionKind.name}()'
+      '${gpuHere ? ' or Backend.gpu()' : ''}.',
     );
   }
-  if (config.audioBackend case final audio? when audio is! CpuBackend) {
+  final audioOnNpu = npuTarget != null && towers.audioOnNpuOnly;
+  final audioKind = audioOnNpu ? BackendKind.npu : BackendKind.cpu;
+  if (config.audioBackend case final audio?
+      when backendKindOf(audio) != audioKind) {
     refuse(
-      "$file's audio tower runs on the CPU only, not on the "
-      '${backendKindOf(audio).name.toUpperCase()}: pass audioBackend: '
-      'Backend.cpu().',
+      "$file's audio tower runs on the ${audioKind.name.toUpperCase()} "
+      '${audioOnNpu ? 'only (the bundle compiles it for the NPU alone)' : 'only'}, '
+      'not on the ${backendKindOf(audio).name.toUpperCase()}: pass '
+      'audioBackend: Backend.${audioKind.name}().',
     );
   }
   final declared = {
     if (config.visionBackend != null) EmbedderModality.image,
     if (config.audioBackend != null) EmbedderModality.audio,
   };
-  // The towers a bundle has load with the text tower: vision on the CPU beside
-  // a GPU text tower, audio on the CPU everywhere (LiteRT-LM's EG2 audio
-  // encoder is compiled for cpu/gpu only).
-  final onAccelerator = gpu || npuTarget != null;
-  final towers = onAccelerator
-      ? await read(() async => readLiteRtLmMediaTowers(path))
-      : (vision: false, audio: false);
   return LiteRtLmEmbeddingConfig(
     modelPath: path,
     cacheBase: cacheBase,
@@ -288,8 +304,9 @@ Future<LiteRtLmEmbeddingConfig> embedderConfigFor(
     npuTarget: npuTarget,
     npuDispatchDir: dispatchDir,
     gpu: gpu,
-    visionTowerOnCpu: gpu && towers.vision,
-    audioTowerOnCpu: onAccelerator && towers.audio,
+    visionTowerOnCpu: gpu && towers.vision && !visionOnGpu,
+    audioTowerOnCpu: onAccelerator && towers.audio && !audioOnNpu,
+    audioTowerOnNpu: audioOnNpu && towers.audio,
   );
 }
 

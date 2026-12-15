@@ -215,9 +215,8 @@ void main() {
       ('macos', 'macos_x64'),
       ('windows', 'windows_arm64'),
       ('android', 'android_x64'),
-      // Apple Core AI and NVIDIA TensorRT-RTX run LLMs only: no EmbeddingGemma
-      // 2 run, so these hosts have no EmbeddingGemma 2 NPU.
-      ('macos', 'macos_arm64'),
+      // NVIDIA TensorRT-RTX runs LLMs only: no EmbeddingGemma 2 run, so
+      // Linux x64 has no EmbeddingGemma 2 NPU.
       ('linux', 'linux_x64'),
     ]) {
       test('with npu on $abi is refused before anything is asked', () async {
@@ -233,7 +232,7 @@ void main() {
                   'Qualcomm Android and Qualcomm Linux arm64, and on Google '
                   'Tensor G5/G6 Android devices, and on MediaTek Dimensity '
                   'Android devices, and on Intel NPUs with '
-                  'Windows x64, only',
+                  'Windows x64, and on Apple Core AI on macOS arm64, only',
                 ),
                 contains('this is $os ($abi)'),
                 contains('generic EmbeddingGemma 2 bundle'),
@@ -245,6 +244,21 @@ void main() {
         expect(host.asked, isEmpty);
       });
     }
+
+    test('on macos_arm64 a Qualcomm or Intel bundle is refused naming the '
+        'Apple Core AI NPU the host runs, before anything is asked', () async {
+      host
+        ..operatingSystem = 'macos'
+        ..abi = 'macos_arm64';
+      for (final target in const [_sm8850, _ptl]) {
+        await expectLater(
+          place(target: target),
+          _refusal(contains('runs Apple Core AI NPU bundles only')),
+          reason: '$target',
+        );
+      }
+      expect(host.asked, isEmpty);
+    });
 
     test('an Apple Core AI or NVIDIA TensorRT-RTX bundle is refused as '
         'unmeasured on a host whose vendors include it, before anything is '
@@ -289,7 +303,8 @@ void main() {
               allOf(
                 contains('compiled for a ${target.vendor} NPU (${target.soc})'),
                 contains(
-                  'Qualcomm, Google Tensor, MediaTek and Intel NPUs only',
+                  'Qualcomm, Google Tensor, MediaTek, Intel and Apple Core AI '
+                  'NPUs only',
                 ),
               ),
             ),
@@ -497,8 +512,9 @@ void main() {
       liteRtLmWebNpuRefusal,
       'EmbeddingGemma 2 runs on the NPU on Qualcomm Android and Qualcomm Linux '
       'arm64, and on Google Tensor G5/G6 Android devices, and on MediaTek '
-      'Dimensity Android devices, and on Intel NPUs with Windows x64, only, '
-      'not on the web. Omit preferredBackend here.',
+      'Dimensity Android devices, and on Intel NPUs with Windows x64, and on '
+      'Apple Core AI on macOS arm64, only, not on the web. Omit '
+      'preferredBackend here.',
     );
   });
 

@@ -55,6 +55,8 @@ export 'src/embedder/litert_lm_embedder.dart'
         liteRtLmPathOutsideAscii,
         liteRtLmWrittenGpuCaches,
         liteRtLmWrittenWeightCaches,
+        LiteRtLmMediaTowers,
+        liteRtLmNoMediaTowers,
         readLiteRtLmMediaTowers,
         requireLiteRtLmAudioEncoder;
 export 'src/embedder/litertlm_container_io.dart' show readLitertlmModelTypes;

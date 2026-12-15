@@ -151,15 +151,38 @@ void requireLiteRtLmAudioEncoder(String modelPath) {
   if (!litertlmHasAudioEncoder(types)) throw liteRtLmNoAudioEncoder(file);
 }
 
+/// The vision and audio towers of an EmbeddingGemma 2 bundle
+/// ([readLiteRtLmMediaTowers]): which it carries, and which of them its
+/// container declares to run on the NPU alone (`backend_constraint` naming
+/// `npu` and not `cpu`, [litertlmTowerOnNpuOnly]).
+typedef LiteRtLmMediaTowers = ({
+  bool vision,
+  bool audio,
+  bool visionOnNpuOnly,
+  bool audioOnNpuOnly,
+});
+
+/// A bundle read as carrying no media tower (a CPU load reads none).
+const LiteRtLmMediaTowers liteRtLmNoMediaTowers = (
+  vision: false,
+  audio: false,
+  visionOnNpuOnly: false,
+  audioOnNpuOnly: false,
+);
+
 /// The vision and audio towers the `.litertlm` bundle at [modelPath] carries,
 /// read from its container header. Called by `LiteRtEmbeddingBackend.describe()`
-/// for a GPU load: LiteRT-LM compiles every present tower at create, declared
-/// or not, on the main backend unless the tower's own is named, so the pass
-/// names each present tower `cpu` and keeps only the text tower on the GPU.
+/// for a GPU or an NPU load: LiteRT-LM compiles every present tower at
+/// create, declared or not, on the main backend unless the tower's own is
+/// named, so on the GPU the pass names each present tower `cpu` and keeps
+/// only the text tower on the GPU, and on the NPU it names a tower `cpu`
+/// unless the bundle declares the tower for the NPU alone (the Apple Core AI
+/// bundle), which then runs on the NPU with the text tower. Decided from the
+/// container's declared `backend_constraint`, never from the file name.
 /// A tower the bundle lacks is never named (measured: create fails with code
 /// 5; not found in upstream's source). A
 /// header this reader cannot parse is a load failure.
-({bool vision, bool audio}) readLiteRtLmMediaTowers(String modelPath) {
+LiteRtLmMediaTowers readLiteRtLmMediaTowers(String modelPath) {
   final file = _fileName(modelPath);
   Never cannotRead(Object e, String reason) =>
       throw liteRtLmUnreadableContainer(
@@ -168,17 +191,20 @@ void requireLiteRtLmAudioEncoder(String modelPath) {
         e,
         looking: 'its vision and audio towers',
       );
-  final List<String> types;
+  final List<({String modelType, List<String>? backendConstraint})> sections;
   try {
-    types = readLitertlmModelTypes(modelPath);
+    sections = readLitertlmModelSections(modelPath);
   } on FileSystemException catch (e) {
     cannotRead(e, e.osError?.message ?? e.message);
   } on FormatException catch (e) {
     cannotRead(e, e.message);
   }
+  final types = [for (final s in sections) s.modelType];
   return (
     vision: litertlmHasVisionTower(types),
     audio: litertlmHasAudioTower(types),
+    visionOnNpuOnly: litertlmTowerOnNpuOnly(sections, litertlmVisionTowerType),
+    audioOnNpuOnly: litertlmTowerOnNpuOnly(sections, litertlmAudioTowerType),
   );
 }
 
@@ -197,6 +223,7 @@ final class LiteRtLmEmbeddingConfig {
     this.gpu = false,
     this.visionTowerOnCpu = false,
     this.audioTowerOnCpu = false,
+    this.audioTowerOnNpu = false,
     this.maxInputLength,
     this.activationDataType,
   }) : assert(
@@ -210,6 +237,14 @@ final class LiteRtLmEmbeddingConfig {
        assert(
          gpu || npuTarget != null || !audioTowerOnCpu,
          'the audio tower is named cpu only beside a GPU or an NPU text tower',
+       ),
+       assert(
+         npuTarget != null || !audioTowerOnNpu,
+         'the audio tower stays on the NPU only beside an NPU text tower',
+       ),
+       assert(
+         !(audioTowerOnCpu && audioTowerOnNpu),
+         'the audio tower runs on the CPU or on the NPU, not both',
        );
 
   /// The `.litertlm` bundle to load.
@@ -265,14 +300,26 @@ final class LiteRtLmEmbeddingConfig {
   /// compiles a present tower at create, on the main backend when its own is
   /// NULL. Set from the container header by `describe()`
   /// ([readLiteRtLmMediaTowers]), because naming a tower the bundle lacks
-  /// fails create.
+  /// fails create. False with [gpu] and declared images on a host where the
+  /// vision tower ran on the GPU (`liteRtLmEmbeddingGpuVisionAbis`): then it
+  /// runs there with the text tower.
   final bool visionTowerOnCpu;
 
   /// With [gpu] or on the NPU: the bundle carries an audio tower (the 740m),
   /// named `cpu` like [visionTowerOnCpu], declared audio or not. On the NPU
   /// the per-SoC 740m compiles it for cpu/gpu only, and with its backend NULL
-  /// engine create fails ("Audio backend constraint mismatch").
+  /// engine create fails ("Audio backend constraint mismatch"). False on the
+  /// NPU for a bundle that declares its audio tower for the NPU alone (the
+  /// Apple Core AI 740m): naming it `cpu` fails create the same way, so it
+  /// runs on the NPU with the text tower ([audioTowerOnNpu]).
   final bool audioTowerOnCpu;
+
+  /// On the NPU: the bundle declares its audio tower for the NPU alone
+  /// (`backend_constraint` npu, the Apple Core AI 740m), so the tower stays
+  /// NULL and runs there with the text tower, declared audio or not, and
+  /// writes no weight cache. Set from the container header by `describe()`
+  /// ([readLiteRtLmMediaTowers]).
+  final bool audioTowerOnNpu;
 
   /// The longest input the caller asked the engine to take, in tokens
   /// (`EmbeddingEngineConfig.maxInputLength`, Kotlin's and Swift's); null is
@@ -510,13 +557,15 @@ final class LiteRtLmEmbedder {
       // Every tower on CPU writes a weight cache. On the NPU the text and
       // vision towers write none (upstream gives an NPU graph no XNNPack
       // cache), but declared audio runs on CPU (see _createEngine) and writes
-      // one. The GPU's text tower writes ML Drift's caches instead, checked
+      // one, unless the bundle compiles the audio tower for the NPU alone.
+      // The GPU's text tower writes ML Drift's caches instead, checked
       // above, and the 440m/740m vision and audio towers beside it run on CPU
       // (named so at create, declared or not) and write XNNPack's.
       // Inside the try: a refusal deletes the engine and the options it made.
       final onCpu = _config.backend == BackendKind.cpu;
       final vision = onCpu ? _hasVision(info) : _config.visionTowerOnCpu;
-      final audioOnCpu = audio || _config.audioTowerOnCpu;
+      final audioOnCpu =
+          !_config.audioTowerOnNpu && (audio || _config.audioTowerOnCpu);
       if (onCpu ||
           (_onNpu && audioOnCpu) ||
           (_config.gpu && (vision || audioOnCpu))) {
@@ -1541,20 +1590,24 @@ final class LiteRtLmEmbedder {
     final path = _config.modelPath.toNativeUtf8(allocator: _alloc);
     final backend = _config.backend.name.toNativeUtf8(allocator: _alloc);
     // Tower backends NULL (D26): present towers run on the main backend, and
-    // naming one the bundle lacks fails create with code 5. One exception:
-    // the per-SoC 740m bundles compile the audio encoder for cpu/gpu only —
-    // on the NPU its NULL backend fails create with "Audio backend constraint
-    // mismatch. Model requires one of [cpu,gpu] but Audio backend is NPU"
-    // (Galaxy S26+, SM8850, 2026-10-13). Audio is declared only on a bundle
-    // whose container has an audio encoder, so naming it here is safe.
-    // The other: with the text tower on the GPU, every tower the container
-    // has is named cpu (describe() read which), so only text runs on the GPU;
-    // the bundles' `tf_lite_end_of_vision`/`_audio` sections are themselves
-    // constrained to cpu.
+    // naming one the bundle lacks fails create with code 5. describe() names
+    // a tower cpu where NULL would fail or is not measured: the per-SoC 740m
+    // bundles compile the audio encoder for cpu/gpu only — on the NPU its
+    // NULL backend fails create with "Audio backend constraint mismatch.
+    // Model requires one of [cpu,gpu] but Audio backend is NPU" (Galaxy S26+,
+    // SM8850, 2026-10-13) — while the Apple Core AI 740m declares its audio
+    // and vision encoders for the NPU alone, and there a cpu name fails
+    // ("Model requires one of [npu] but Audio backend is CPU"), so they stay
+    // NULL. With the text tower on the GPU every tower the container has is
+    // named cpu (describe() read which), except the vision tower on a host
+    // where it ran on the GPU; the bundles' `tf_lite_end_of_vision`/`_audio`
+    // sections are themselves constrained to cpu.
     final visionBackend = _config.visionTowerOnCpu
         ? 'cpu'.toNativeUtf8(allocator: _alloc)
         : nullptr;
-    final audioBackend = (_onNpu && audio) || _config.audioTowerOnCpu
+    final audioBackend =
+        !_config.audioTowerOnNpu &&
+            ((_onNpu && audio) || _config.audioTowerOnCpu)
         ? 'cpu'.toNativeUtf8(allocator: _alloc)
         : nullptr;
     final settingsOut = _alloc<Pointer<LiteRtLmEmbeddingEngineSettings>>();

@@ -87,6 +87,7 @@ export 'src/runtime/native_hosts.dart'
         liteRtLmEmbeddingGpuAbis,
         liteRtLmEmbeddingGpuMeasured,
         liteRtLmEmbeddingGpuRefusedAbis,
+        liteRtLmEmbeddingGpuVisionAbis,
         liteRtLmNativeAbis;
 export 'src/api/conversation.dart'
     show

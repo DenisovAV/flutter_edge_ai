@@ -28,6 +28,20 @@ List<String> readLitertlmModelTypes(String path) {
   }
 }
 
+/// The `TFLiteModel` sections of [path] with their `model_type` and declared
+/// `backend_constraint` ([litertlmModelSections]). Throws as
+/// [readLitertlmModelTypes] does.
+List<({String modelType, List<String>? backendConstraint})>
+readLitertlmModelSections(String path) {
+  final file = File(path).openSync();
+  try {
+    final headerEnd = litertlmHeaderEnd(_readExactly(file, 0, 32));
+    return litertlmModelSections(_readExactly(file, 32, headerEnd - 32));
+  } finally {
+    file.closeSync();
+  }
+}
+
 Uint8List _readExactly(RandomAccessFile file, int position, int length) {
   file.setPositionSync(position);
   final bytes = file.readSync(length);

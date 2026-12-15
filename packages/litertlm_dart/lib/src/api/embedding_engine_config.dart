@@ -59,12 +59,17 @@ final class EmbeddingEngineConfig {
 
   /// Null: images are not taken. Set: they are, and a bundle without a vision
   /// tower is refused. Natively the vision tower runs on the NPU beside an
-  /// NPU text tower and on the CPU otherwise; any other backend is refused.
-  /// On the web it runs on the text tower's backend, and another is refused.
+  /// NPU text tower, on the CPU or (macOS arm64, where it was measured) the
+  /// GPU beside a GPU text tower, and on the CPU otherwise; any other backend
+  /// is refused. On the web it runs on the text tower's backend, and another
+  /// is refused.
   final Backend? visionBackend;
 
   /// Null: audio is not taken. Set: it is, and a bundle without an audio
-  /// tower is refused. Natively the audio tower runs on the CPU only; on the
+  /// tower is refused. Natively the audio tower runs on the CPU, except on a
+  /// bundle that compiles it for the NPU alone (the Apple Core AI 740m),
+  /// where it runs on the NPU with the text tower; another backend is
+  /// refused. On the
   /// web on [Backend.gpu] (measured some 65 times faster than its WebAssembly
   /// CPU path) or [Backend.cpu].
   final Backend? audioBackend;

@@ -241,13 +241,17 @@ Future<EmbeddingPassDescriptor<LiteRtLmEmbeddingConfig>> _describeBundle(
   final onGpu = placement.backend == PreferredBackend.gpu;
   // On the GPU only the text tower runs there: the pass names every tower the
   // container has cpu, and must not name one it lacks (create fails).
-  // On the NPU the 740m's audio tower, compiled for cpu/gpu only, must be
-  // named cpu whether or not audio is declared: with its backend NULL it runs
-  // on the NPU and engine create fails (L1, Galaxy S25 Ultra, 2026-11-04).
+  // On the NPU the per-SoC 740m's audio tower, compiled for cpu/gpu only,
+  // must be named cpu whether or not audio is declared: with its backend NULL
+  // it runs on the NPU and engine create fails (L1, Galaxy S25 Ultra,
+  // 2026-11-04). The Apple Core AI 740m declares its audio and vision
+  // encoders for the NPU alone (backend_constraint npu), where a cpu name
+  // fails create the same way: both stay NULL and run on the NPU.
   final onNpu = placement.target != null;
   final towers = onGpu || onNpu
       ? readLiteRtLmMediaTowersForCore(config.modelPath)
-      : (vision: false, audio: false);
+      : liteRtLmNoMediaTowers;
+  final audioOnCpu = towers.audio && !(onNpu && towers.audioOnNpuOnly);
   if (onGpu) {
     final bundle = LiteRtLmEg2Bundle.of(
       vision: towers.vision,
@@ -275,11 +279,10 @@ Future<EmbeddingPassDescriptor<LiteRtLmEmbeddingConfig>> _describeBundle(
       engine: _liteRtLm,
     );
   }
-  if (requireWeightCache && onNpu && !towers.audio) {
+  if (requireWeightCache && onNpu && !audioOnCpu) {
     noticeRequireWeightCacheNotApplied(
-      '$file runs on the ${placement.target} NPU, whose text and vision '
-      'towers write no weight cache, and it has no audio tower (which runs '
-      'on CPU)',
+      '$file runs on the ${placement.target} NPU, whose towers write no '
+      'weight cache, and it has no audio tower on the CPU',
     );
   }
   // The platform CACHE directory, not application support: iOS backs that up
@@ -309,12 +312,13 @@ Future<EmbeddingPassDescriptor<LiteRtLmEmbeddingConfig>> _describeBundle(
       npuDispatchDir: placement.dispatchDir,
       gpu: onGpu,
       visionTowerOnCpu: onGpu && towers.vision,
-      audioTowerOnCpu: towers.audio,
+      audioTowerOnCpu: audioOnCpu,
+      audioTowerOnNpu: onNpu && towers.audio && towers.audioOnNpuOnly,
     ),
     // `settings_create(path, "cpu" | "gpu" | "npu", vision, audio)`: the text
     // tower on that backend. The vision and audio towers run with it (NULL,
     // D26), except on the GPU, where each present one is named cpu, and the
-    // 740m's audio on the NPU (cpu). The pass refuses to load rather than
+    // per-SoC 740m's audio on the NPU (cpu; the Core AI 740m's stays NULL). The pass refuses to load rather than
     // fall back, so this is what runs; the core API reports the text tower's.
     activeBackend: placement.backend,
   );

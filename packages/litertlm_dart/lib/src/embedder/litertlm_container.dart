@@ -64,7 +64,16 @@ Future<List<String>> readLitertlmModelTypesFrom(
 
 /// The `model_type` of every `TFLiteModel` section in [header] — the
 /// `LiteRTLMMetaData` flatbuffer that follows the preamble.
-List<String> litertlmModelTypes(Uint8List header) {
+List<String> litertlmModelTypes(Uint8List header) => [
+  for (final section in litertlmModelSections(header)) section.modelType,
+];
+
+/// Every `TFLiteModel` section in [header] that has a `model_type`, in file
+/// order: its type and its declared `backend_constraint` (a comma-separated
+/// list LiteRT-LM checks a tower's backend against), both lowercased; null
+/// when the section declares none.
+List<({String modelType, List<String>? backendConstraint})>
+litertlmModelSections(Uint8List header) {
   try {
     final fb = LitertlmFlatBuffer(header);
     // LiteRTLMMetaData.section_metadata = 1; SectionMetadata.objects = 0.
@@ -76,7 +85,7 @@ List<String> litertlmModelTypes(Uint8List header) {
     if (objects == null) {
       throw const FormatException('.litertlm header has no section table');
     }
-    final types = <String>[];
+    final sections = <({String modelType, List<String>? backendConstraint})>[];
     for (var i = 0; i < fb.length(objects); i++) {
       final section = fb.element(objects, i);
       // SectionObject: items = 0, begin_offset = 1, end_offset = 2,
@@ -84,25 +93,65 @@ List<String> litertlmModelTypes(Uint8List header) {
       if (fb.uint8(section, 3) != _tfliteModel) continue;
       final items = fb.vector(section, 0);
       if (items == null) continue;
+      String? type;
+      List<String>? constraint;
       for (var j = 0; j < fb.length(items); j++) {
         final item = fb.element(items, j);
         // KeyValuePair: key = 0; the union `value` takes two slots,
-        // value_type = 1 and value = 2.
-        if (fb.string(item, 0) != 'model_type') continue;
+        // value_type = 1 and value = 2. LiteRT-LM reads keys
+        // case-insensitively.
+        final key = fb.string(item, 0)?.toLowerCase();
+        if (key != 'model_type' && key != 'backend_constraint') continue;
         if (fb.uint8(item, 1) != _stringValue) continue;
         final value = fb.table(item, 2);
         // StringValue.value = 0.
-        final type = value == null ? null : fb.string(value, 0);
-        if (type != null) types.add(type.toLowerCase());
+        final text = value == null ? null : fb.string(value, 0);
+        if (text == null) continue;
+        if (key == 'model_type') {
+          type = text.toLowerCase();
+        } else {
+          constraint = [
+            for (final name in text.split(','))
+              if (name.trim().isNotEmpty) name.trim().toLowerCase(),
+          ];
+        }
+      }
+      if (type != null) {
+        sections.add((modelType: type, backendConstraint: constraint));
       }
     }
-    return types;
+    return sections;
   } on RangeError {
     // LitertlmFlatBuffer checks every offset itself, so this is a Dart
     // RangeError on every compiler (dart2js and dart2wasm included).
     throw const FormatException('.litertlm header flatbuffer is truncated');
   }
 }
+
+/// Whether the tower of `model_type` [towerType] in [sections] is declared to
+/// run on the NPU alone: its `backend_constraint` names `npu` and not `cpu`
+/// (litert-community's `embeddinggemma-2-740m_coreai` bundle, whose vision
+/// and audio encoders are compiled for Apple's Neural Engine; LiteRT-LM
+/// refuses a CPU backend for them, "Audio backend constraint mismatch. Model
+/// requires one of [npu] but Audio backend is CPU"). Such a tower runs on
+/// the main backend: its own backend is left unset.
+bool litertlmTowerOnNpuOnly(
+  Iterable<({String modelType, List<String>? backendConstraint})> sections,
+  String towerType,
+) {
+  for (final section in sections) {
+    if (section.modelType != towerType) continue;
+    final declared = section.backendConstraint ?? const <String>[];
+    return declared.contains('npu') && !declared.contains('cpu');
+  }
+  return false;
+}
+
+/// The `model_type` of a vision tower ([litertlmHasVisionTower]).
+const litertlmVisionTowerType = _visionTowerType;
+
+/// The `model_type` of an audio tower ([litertlmHasAudioTower]).
+const litertlmAudioTowerType = _audioTowerType;
 
 /// Whether a bundle whose `TFLiteModel` sections have [modelTypes] carries a
 /// vision tower: a `tf_lite_vision_encoder` section, the one key LiteRT-LM

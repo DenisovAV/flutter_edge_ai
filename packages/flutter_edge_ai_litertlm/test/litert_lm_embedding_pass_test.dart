@@ -109,6 +109,7 @@ void main() {
     bool gpu = false,
     bool visionTowerOnCpu = false,
     bool audioTowerOnCpu = false,
+    bool audioTowerOnNpu = false,
   }) => LiteRtLmEmbeddingPass(
     LiteRtLmEmbeddingConfig(
       modelPath: modelPath,
@@ -122,6 +123,7 @@ void main() {
       gpu: gpu,
       visionTowerOnCpu: visionTowerOnCpu,
       audioTowerOnCpu: audioTowerOnCpu,
+      audioTowerOnNpu: audioTowerOnNpu,
     ),
     openBindings: openBindings ?? () => native,
     allocator: allocator,
@@ -2771,6 +2773,30 @@ void main() {
         expect(native.settingsVisionBackend, isNull);
       },
     );
+
+    test('the Apple Core AI 740m with declared audio: its audio tower, '
+        'declared for the NPU alone, stays NULL (a cpu name fails create), '
+        'and no weight cache is looked for', () async {
+      File(_header740m).copySync(modelPath);
+      native
+        ..writeCacheOnCreate = false
+        ..visionSignatures = const [70, 140];
+      final p = pass(
+        npuTarget: const NpuStamp(vendor: 'Apple', soc: 'APPLE_SILICON'),
+        declaredMedia: {EmbeddingModality.image, EmbeddingModality.audio},
+        requireWeightCache: true,
+        audioTowerOnNpu: true,
+      );
+      final lines = await _printsDuring(() async {
+        expect((await p.load()).dimension, 4);
+      });
+      expect(native.settingsBackend, 'npu');
+      expect(native.settingsAudioBackend, isNull);
+      expect(native.settingsVisionBackend, isNull);
+      expect(_aboutWeightCache(lines), isEmpty);
+      await p.close();
+      expectNothingLeaked();
+    });
 
     test('no audio declared on the 740m: the audio tower is still named '
         '"cpu" (describe() sets audioTowerOnCpu from the container: with its '

@@ -43,7 +43,7 @@ Core registers no engine. Add `flutter_edge_ai` plus what your app needs:
 |---|---|
 | Run any `.litertlm` model, and LiteRT embeddings | [`flutter_edge_ai_litertlm`](https://pub.dev/packages/flutter_edge_ai_litertlm) |
 | Run `.task` / `.bin` models (MediaPipe; mobile and web; maintenance-only upstream, prefer `.litertlm`) | [`flutter_edge_ai_mediapipe`](https://pub.dev/packages/flutter_edge_ai_mediapipe) |
-| Run GGUF chat and native EmbeddingGemma 2 text embeddings through llama.cpp | [`flutter_edge_ai_llama`](https://pub.dev/packages/flutter_edge_ai_llama) |
+| Run GGUF chat and EmbeddingGemma 2 text embeddings (native; web from 0.4.0) through llama.cpp | [`flutter_edge_ai_llama`](https://pub.dev/packages/flutter_edge_ai_llama) |
 | Run ONNX models — text generation and embeddings | [`flutter_edge_ai_onnx`](https://pub.dev/packages/flutter_edge_ai_onnx) |
 | Use the model built into the OS or browser | [`flutter_edge_ai_builtin_ai`](https://pub.dev/packages/flutter_edge_ai_builtin_ai) |
 | Tokenizers for text embeddings (needed for `.tflite` / `.onnx` embedders; an EmbeddingGemma 2 `.litertlm` carries its own) | [`flutter_edge_ai_embeddings`](https://pub.dev/packages/flutter_edge_ai_embeddings) |
@@ -582,7 +582,7 @@ per platform, embedding and speech models:
 Core 2.5.0 lets embedding providers accept self-contained `.gguf` files without
 a separate tokenizer. The opt-in `LlamaEmbeddingBackend` in
 `flutter_edge_ai_llama` 0.0.3 runs native EmbeddingGemma 2
-text embeddings through llamadart. Give GGUF its own RAG vector profile;
+text embeddings through llamadart (in the browser too from 0.4.0). Give GGUF its own RAG vector profile;
 equal dimensions do not make GGUF and LiteRT vectors interchangeable.
 `flutter_edge_ai_embeddings` supplies tokenizers only and owns no runtime.
 Providers declare capabilities with

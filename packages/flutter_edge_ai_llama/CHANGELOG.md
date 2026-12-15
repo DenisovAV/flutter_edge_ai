@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.0 (unreleased)
+## 0.4.0
 
 - EmbeddingGemma 2 GGUF text embeddings on the web, on CPU and WebGPU, with exact overflow counts.
 

@@ -71,23 +71,27 @@ void main() {
       tester,
     ) async {
       _started.add('isolation');
-      expect(
-        _crossOriginIsolated,
-        isFalse,
-        reason: 'This run must be served without COOP/COEP.',
-      );
+      // Plain strings: a minified release build prints no matcher detail.
+      expect('isolated=$_crossOriginIsolated', 'isolated=false');
       await _ensure();
-      Object? error;
+      var outcome = 'loaded';
       try {
         await edge.FlutterEdgeAi.getActiveEmbedder(
           preferredBackend: edge.PreferredBackend.cpu,
         );
+      } on edge.EmbeddingLoadException catch (e) {
+        outcome = 'refused: $e';
       } catch (e) {
-        error = e;
+        outcome = 'other ${e.runtimeType}: $e';
       }
-      expect(error, isA<edge.EmbeddingLoadException>());
-      expect('$error', contains('COOP same-origin'));
-      binding.reportData = {'refusal': '$error'};
+      expect(outcome, startsWith('refused: '));
+      // The example's index.html guard names the headers as 'COOP
+      // same-origin and COEP require-corp'; a page without that guard gets
+      // llamadart's '"Cross-Origin-Opener-Policy: same-origin"'. Both name them.
+      expect(outcome, contains('same-origin'));
+      expect(outcome, contains('require-corp'));
+      final error = outcome;
+      binding.reportData = {'refusal': error};
     }, timeout: const Timeout(Duration(minutes: 5)));
     return;
   }

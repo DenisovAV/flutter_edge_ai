@@ -12,15 +12,15 @@ compatible models and runtimes. See [advanced usage](doc/advanced_usage.md) and 
 Version 0.0.2 is published with llamadart 0.15.0 (0.0.1 used 0.13.1).
 Version 0.0.3 adds native text embeddings with llamadart 0.15.1.
 Version 0.0.6 moved to llamadart 0.17.5; 0.1.0 kept that runtime pair with core 2.6 sessions and response formats.
-Version 0.3.0 targets llamadart `^0.29.0` with exact Apple companion `0.29.0` and Web bridge `v0.1.103` (0.2.0 to 0.2.2 used `^0.20.1`, companion `0.20.1`, bridge `v0.1.86`).
+Version 0.4.0 (like 0.3.0) targets llamadart `^0.29.0` with exact Apple companion `0.29.0` and Web bridge `v0.1.103`; 0.4.0 adds EmbeddingGemma 2 text embeddings in the browser (0.2.0 to 0.2.2 used `^0.20.1`, companion `0.20.1`, bridge `v0.1.86`).
 
 The minimum is Flutter **3.47**, with core **2.9.2+**, which needs it (0.2.1 ran on Flutter 3.44 / Dart 3.12 with core 2.9.0).
-Version 0.3.0 moves the SDK constraint to **^0.29.0** (tested on SDK
+Version 0.3.0 moved the SDK constraint to **^0.29.0**, which 0.4.0 keeps (tested on SDK
 **0.29.0**, Apple companion **0.29.0**, and Web bridge **v0.1.103**; 0.2.0 to 0.2.2
 used **0.20.1** / **0.20.1** / **v0.1.86**, 0.1.0 shipped
 on **0.17.5** / **0.17.3**, and 0.0.3 to 0.0.5 used **0.15.1** / **0.15.0**). The 0.29.0 runs covered macOS (CPU chat, embeddings on CPU and
 Metal, native structured output) and, on the web, Chrome 158 with a dart2wasm build on macOS: CPU chat
-and cancellation plus the WebGPU structured-output check. Nothing else ran on 0.29.0
+and cancellation plus the WebGPU structured-output check, and (0.4.0) EmbeddingGemma 2 text embeddings in Chrome 158 on macOS, on WebAssembly CPU and WebGPU, under DDC, dart2js and dart2wasm builds. Nothing else ran on 0.29.0
 (see [platforms](doc/platforms.md)). Connector CI uses Flutter
 3.47.1 / Dart 3.13.1 for reproducible checks. Native EmbeddingGemma 2 text embeddings are described in
 [the embedding guide](doc/embeddings.md). macOS CPU/Metal (llamadart 0.15.1,

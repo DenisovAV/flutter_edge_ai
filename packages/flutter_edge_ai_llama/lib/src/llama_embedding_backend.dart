@@ -52,8 +52,9 @@ typedef _EngineLoader =
 /// a fallback, until a rebuild is needed or it is closed. NPU and media
 /// embeddings are unavailable in this profile. On the web the model loads from
 /// an installed URL (`WebStorageMode.cacheApi` or `none`) through llamadart's
-/// bridge assets, which the page must stage and serve cross-origin isolated. Give GGUF its own RAG
-/// profile ID; equal dimensions do not make it interchangeable with LiteRT.
+/// bridge assets, which the page must stage and serve cross-origin isolated.
+/// Give GGUF its own RAG profile ID; equal dimensions do not make it
+/// interchangeable with LiteRT.
 final class LlamaEmbeddingBackend extends EmbeddingBackendProvider {
   /// Creates the qualified native text embedding provider.
   /// With [backendFallback] true, an explicit GPU request may retry once on
@@ -151,6 +152,12 @@ final class LlamaEmbeddingBackend extends EmbeddingBackendProvider {
   }
 }
 
+/// Test seam: run the web placement rules on the VM.
+@visibleForTesting
+bool? llamaEmbeddingWebForTest;
+
+bool get _isWeb => llamaEmbeddingWebForTest ?? kIsWeb;
+
 final class _PassConfig {
   const _PassConfig(
     this.path,
@@ -247,16 +254,9 @@ final class _LlamaEmbeddingPass extends EmbeddingPass {
       );
     }
     final backendName = await engine.getBackendName();
-    var activeBackend = resolveBackend(backendName, null);
-    if (activeBackend == null && kIsWeb && backendName.contains(',')) {
-      // The bridge names every device it can see ("WebGPU, CPU"), not the one
-      // the model runs on. Its own probe says whether the GPU holds the
-      // layers; an explicit gpu load is already refused by llamadart when it
-      // does not.
-      activeBackend = await engine.isGpuSupported()
-          ? PreferredBackend.gpu
-          : PreferredBackend.cpu;
-    }
+    final activeBackend = _isWeb
+        ? await _webPlacement(engine, metadata)
+        : resolveBackend(backendName, null);
     if (activeBackend == null ||
         (_config.backend == PreferredBackend.cpu &&
             activeBackend != PreferredBackend.cpu) ||
@@ -305,6 +305,26 @@ final class _LlamaEmbeddingPass extends EmbeddingPass {
       maxInputTokens: _contextTokens,
       activeBackend: activeBackend,
     );
+  }
+
+  /// The bridge names every device it can see ("WebGPU, CPU") or a fixed
+  /// fallback ("WebGPU (Web)"), never the one that holds the model, so the web
+  /// never reads the name. llamadart itself decides placement from the
+  /// `llamadart.webgpu.n_gpu_layers` the bridge reports for the loaded model
+  /// (an active adapter does not mean the layers are on it); only a bridge
+  /// without that key falls back to the GPU-active probe. llamadart folds an
+  /// unreported probe into false, so a false there is unknown, not cpu.
+  Future<PreferredBackend?> _webPlacement(
+    llama.LlamaEngine engine,
+    Map<String, String> metadata,
+  ) async {
+    final layers = int.tryParse(
+      metadata['llamadart.webgpu.n_gpu_layers'] ?? '',
+    );
+    if (layers != null) {
+      return layers == 0 ? PreferredBackend.cpu : PreferredBackend.gpu;
+    }
+    return await engine.isGpuSupported() ? PreferredBackend.gpu : null;
   }
 
   Future<llama.LlamaEngine> _load(llama.ModelParams params) async {

@@ -136,7 +136,7 @@ for another task, e.g. `TaskType.questionAnswering`.
 ## GGUF embeddings (`flutter_edge_ai_llama` 0.0.3+)
 
 `LlamaEmbeddingBackend` in `flutter_edge_ai_llama` 0.0.3 (core 2.5.0, llamadart
-0.15.1) runs EmbeddingGemma 2 GGUF text embeddings natively. 0.0.6 moved to
+0.15.1) runs EmbeddingGemma 2 GGUF text embeddings natively, and from 0.4.0 in the browser (see the package's `doc/embeddings.md`). 0.0.6 moved to
 llamadart 0.17.5, 0.2.0 (core 2.6.0) to llamadart `^0.20.1` and 0.3.0 to `^0.29.0`: macOS CPU/Metal
 was measured on 0.17.5 (#764), 0.20.1 and 0.29.0; Linux/Windows CPU on 0.15.1 only;
 Android has a CPU gate on an arm64 emulator (0.20.1) and no physical-phone

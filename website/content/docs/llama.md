@@ -1,13 +1,13 @@
 ---
 title: llama.cpp
-description: Run local GGUF chat and native EmbeddingGemma 2 text embeddings with Flutter Edge AI.
+description: Run local GGUF chat and EmbeddingGemma 2 text embeddings (native, and web from 0.4.0) with Flutter Edge AI.
 meta:
   - property: og:image
     content: https://flutteredge.ai/images/og-image.png
 ---
 
 `flutter_edge_ai_llama` provides optional GGUF inference. Version 0.0.3 adds
-native text embeddings powered by
+native text embeddings (and 0.4.0 the same profile in the browser) powered by
 [llamadart](https://pub.dev/packages/llamadart). The adapter registers through
 core's existing provider APIs; core does not depend on it or bundle llama.cpp.
 
@@ -169,7 +169,7 @@ member's companion. Keep companion choices consistent across app members using
 llamadart; ambiguous or mixed Flutter/Dart setups warn and retain hook-bundled assets.
 See the [workspace setup and qualification scope](https://github.com/DenisovAV/flutter_edge_ai/blob/main/packages/flutter_edge_ai_llama/doc/platforms.md#apple-workspaces).
 
-Native EmbeddingGemma 2 GGUF text embeddings register through core's embedding
+EmbeddingGemma 2 GGUF text embeddings (native, and web from 0.4.0) register through core's embedding
 SPI as `LlamaEmbeddingBackend` in this same engine package. The dedicated
 `flutter_edge_ai_embeddings` package remains tokenizer-only: GGUF carries its
 own tokenizer. Version 0.3.0 requires core 2.9.2+ and targets `^0.29.0` (0.2.x

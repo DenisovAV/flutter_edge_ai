@@ -1,5 +1,5 @@
 diff --git a/litert/c/BUILD b/litert/c/BUILD
-index fe405af96..6f5925cb9 100644
+index 98f2b249f..0cd90d451 100644
 --- a/litert/c/BUILD
 +++ b/litert/c/BUILD
 @@ -630,6 +630,7 @@ litert_c_api_library(

@@ -674,8 +674,11 @@ await embedder.close();
   bundles measured there; elsewhere the GPU is refused. Nothing moves to
   another backend on its own: an NPU bundle's vectors and the generic
   bundle's are in different spaces.
-- The vision tower runs on the CPU, or on the NPU beside an NPU text tower;
-  the audio tower on the CPU only.
+- The vision tower runs on the CPU, on the NPU beside an NPU text tower, or
+  (macOS arm64) on the GPU beside a GPU text tower with `visionBackend:
+  Backend.gpu()`; the audio tower on the CPU, except on the Apple Core AI
+  740m, which compiles it for the NPU alone and runs it there
+  (`audioBackend: Backend.npu()`).
 - An input over `info.maxInputTokens` is an `EmbedderInputTooLongException`;
   it is never truncated.
 - Unlike `Engine`, an `EmbeddingEngine` runs on the isolate that creates it:
@@ -943,8 +946,10 @@ GPU. LiteRT's NPU dispatch is process-wide: one process uses one NPU vendor.
 (`libLiteRtDispatch_AppleCoreAI.dylib`, built from LiteRT's source) ships in
 every macOS arm64 build; LiteRT-LM compiles its NPU backend out on iOS, so
 there is no Core AI on iOS. It runs only bundles compiled for Core AI by
-LiteRT's ahead-of-time compiler; no catalog model is one, and a file the
-bundle reader cannot read is never tried on it. The probe refuses macOS
+LiteRT's ahead-of-time compiler; no catalog model is one (litert-community's
+`embeddinggemma-2-740m_coreai.litertlm` runs, installed by path: text, images
+and audio on the Neural Engine, measured 2026-12-15), and a file the bundle
+reader cannot read is never tried on it. The probe refuses macOS
 before 27, Intel Macs and a macOS without `CoreAI.framework`. Measured
 2026-12-07 on an M5 Pro (macOS 27.0.1) with Gemma 4 E2B compiled for Core
 AI from Google's `NPU_Uncompiled` export: decode about 2 tokens/s, against

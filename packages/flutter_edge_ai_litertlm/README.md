@@ -484,7 +484,7 @@ on every install, because the variant's filename is only known after the fetch.
 
 | Model file | Platforms | Tokenizer | Longest input |
 |---|---|---|---|
-| EmbeddingGemma 2 text, images and audio, one `.litertlm` | Android, iOS, macOS, Linux, Windows; Web via `@litert-lm/core` (WebGPU); per-SoC bundles on Qualcomm NPUs (Android, Linux arm64), Google Tensor G5/G6 (Android, opt-in; G5 not run) and Intel Panther Lake NPUs (Windows x64); MediaTek MT6991/MT6993 refused in this release | inside the bundle | 1024 tokens |
+| EmbeddingGemma 2 text, images and audio, one `.litertlm` | Android, iOS, macOS, Linux, Windows; Web via `@litert-lm/core` (WebGPU); per-SoC bundles on Qualcomm NPUs (Android, Linux arm64), Google Tensor G5/G6 (Android, opt-in; G5 not run), Intel Panther Lake NPUs (Windows x64) and Apple Core AI (macOS 27 on Apple silicon, the `_coreai` 740m, experimental); MediaTek MT6991/MT6993 refused in this release | inside the bundle | 1024 tokens |
 | EmbeddingGemma 1, Gecko: `.tflite` + a tokenizer file | Android, iOS, macOS, Linux, Windows; Web via LiteRT.js | `flutter_edge_ai_embeddings` | the model's sequence length (256 for a `seq256` file) |
 
 ```dart
@@ -662,8 +662,9 @@ final vector = await embedder.embed(
   running. One tower's cache missing beside the others stays a printed
   warning. It applies on CPU, on the GPU (ML Drift's weight and program
   caches, one of the two missing stays a warning; and the CPU caches of the
-  440m/740m vision and audio towers), and on the NPU only to a
-  load with declared audio, whose tower runs on CPU. For a `.tflite` embedder and on the web it
+  440m/740m vision and audio towers), and on the NPU only to an audio
+  tower that runs on the CPU (a per-SoC 740m); the Apple Core AI 740m runs
+  every tower on the NPU, so nothing is checked for it. For a `.tflite` embedder and on the web it
   is accepted and ignored, which a debug build says once. It takes effect
   when an embedder is loaded: one already loaded is kept.
   - **The warning is invisible on Windows release builds.** It is a `print`,

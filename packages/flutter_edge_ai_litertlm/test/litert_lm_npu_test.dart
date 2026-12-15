@@ -139,6 +139,7 @@ void main() {
               contains('_Qualcomm_<SoC>.litertlm'),
               contains('<model>_Google_Tensor_G5|G6.litertlm'),
               contains('<model>_Intel_PTL.litertlm'),
+              contains('embeddinggemma-2-740m_coreai.litertlm'),
               contains('https://flutteredge.ai/docs/registry'),
               contains('omit preferredBackend'),
             ),
@@ -260,9 +261,8 @@ void main() {
       expect(host.asked, isEmpty);
     });
 
-    test('an Apple Core AI or NVIDIA TensorRT-RTX bundle is refused as '
-        'unmeasured on a host whose vendors include it, before anything is '
-        'asked', () async {
+    test('an NVIDIA TensorRT-RTX bundle is refused as unmeasured on a host '
+        'whose vendors include it, before anything is asked', () async {
       host
         ..operatingSystem = 'windows'
         ..abi = 'windows_x64';

@@ -636,9 +636,10 @@ String androidLibFileName(String name) => 'lib$name.so';
 
 /// Whether EmbeddingGemma 2 has run on [vendor]'s NPU. Apple Core AI: the
 /// litert-community `embeddinggemma-2-740m_coreai` bundle (text, vision and
-/// audio on the Neural Engine) on an M5 Pro, macOS 27.0.1, 2026-12-15 (one
-/// 512 px frame in about 110 ms; the first Core AI load about 78 s, later
-/// ones seconds). NVIDIA TensorRT-RTX (LLMs only, litertlm_dart 0.21.0-dev)
+/// audio on the Neural Engine) on an M5 Pro, macOS 27.0.1, this release's
+/// native build, 2026-12-15: the first load 80.9 s (Core AI compiles), the next
+/// 1.5 s; an image 103-212 ms, an audio clip 38-102 ms; cos to the CPU 740m
+/// 0.9996 for text, 0.935-0.995 for images, 0.9975 for audio. NVIDIA TensorRT-RTX (LLMs only, litertlm_dart 0.21.0-dev)
 /// has no EmbeddingGemma 2 run and no published bundle, so it is refused as
 /// an unmeasured GPU host is.
 bool embeddingGemma2NpuMeasured(NpuStack vendor) => switch (vendor) {

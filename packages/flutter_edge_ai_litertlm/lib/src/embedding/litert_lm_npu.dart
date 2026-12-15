@@ -91,8 +91,8 @@ bool liteRtLmEmbeddingGpuRefusedHost() =>
 /// stack, the device, then the dispatch directory (Android extracts the
 /// libraries out of the APK there). Where EmbeddingGemma 2 runs on an NPU is
 /// [NpuStack.abis]: Qualcomm on Android arm64 and Linux arm64, Google Tensor
-/// and MediaTek on Android arm64, Intel on Windows x64; which builds have run
-/// where is [liteRtLmRegistryUrl].
+/// and MediaTek on Android arm64, Intel on Windows x64, Apple Core AI on
+/// macOS arm64; which builds have run where is [liteRtLmRegistryUrl].
 Future<LiteRtLmEmbeddingPlacement> placeLiteRtLmEmbedder({
   required String file,
   required NpuStamp? target,
@@ -194,14 +194,14 @@ String liteRtLmGenericOnNpuRefusal(String file) =>
     'it with PreferredBackend.npu. To run this bundle, omit preferredBackend.';
 
 /// The file names litert-community gives [vendor]'s EmbeddingGemma 2 bundles;
-/// null for a vendor it publishes none for (Apple Core AI, NVIDIA
-/// TensorRT-RTX).
+/// null for a vendor it publishes none for (NVIDIA TensorRT-RTX).
 String? _bundleNames(NpuStack vendor) => switch (vendor) {
   NpuStack.qualcomm => '`<model>_Qualcomm_<SoC>.litertlm`',
   NpuStack.googleTensor => '`<model>_Google_Tensor_G5|G6.litertlm`',
   NpuStack.mediatek => '`<model>_MediaTek_<SoC>.litertlm`',
   NpuStack.intel => '`<model>_Intel_PTL.litertlm`',
-  NpuStack.appleCoreAi || NpuStack.nvidiaTensorRtRtx => null,
+  NpuStack.appleCoreAi => '`embeddinggemma-2-740m_coreai.litertlm`',
+  NpuStack.nvidiaTensorRtRtx => null,
 };
 
 /// A per-SoC bundle asked to run anywhere but the NPU.

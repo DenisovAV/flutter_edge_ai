@@ -355,10 +355,9 @@ reads the bundle's header and asks for them itself when a
 
 So this is not "FunctionGemma cannot use a GPU", and it is not a platform bug. It is
 one published artifact carrying a conversion setting that predates the fix. Step
-4 converts the model again with a current litetune, and that artifact scores the
-same on GPU as on CPU and runs about 1.5× faster — which is a fair summary of
-what the fine-tuning step buys you even before you change a single training
-row.
+4 converts the model again. An earlier litetune's conversion of it scored the
+same on GPU as on CPU and ran about 1.5× faster; that was not re-checked with
+the litetune commit Step 4 pins.
 
 On Android, float32 for FunctionGemma is measured on one GPU: a fine-tuned
 FunctionGemma on a Galaxy S24 (Adreno 750) flooded 14 of 20 prompts with
@@ -614,12 +613,14 @@ at commit `67309eb6`, on an Apple M5 Pro, on CPU. Install that commit, not
 0.11.2 from PyPI: on this codelab 0.11.2's `verify --scorer tool-call` stops
 with `failed_harness` (exit 4), because LiteRT-LM 0.20 no longer logs the line
 it used to tell a malformed FunctionGemma call from a runtime failure. The fix
-is litetune #189; until a release carries it, use the pinned commit. That
-commit still calls itself 0.11.2 in `litetune --version`. Its verifier runs
+is part of [litetune #189](https://github.com/DenisovAV/litetune/pull/189),
+whose merge commit is the pinned one; until a release carries it, use that
+commit. It still calls itself 0.11.2 in `litetune --version`. Its verifier runs
 LiteRT-LM 0.20.0 and its converter the 0.18.0 builder. The completed Flutter
-app uses `flutter_edge_ai_litertlm` 1.23.0 and runs LiteRT-LM 0.20.1 through
-`litertlm_dart`; the verifier version is not the app runtime. The source is
-available on [GitHub](https://github.com/DenisovAV/litetune).
+app declares `flutter_edge_ai_litertlm: ^1.23.0`, which on 2026-12-15 resolves
+to 1.24.1 and runs LiteRT-LM 0.20.2 through `litertlm_dart` 0.20.2+1; the
+verifier version is not the app runtime. The source is available on
+[GitHub](https://github.com/DenisovAV/litetune).
 
 Converted with litetune 0.3.0 on Python 3.10 or 3.11? Convert again: with a
 relative `--output-dir`, as below, that version wrote a bundle without its GPU
@@ -634,11 +635,16 @@ have been running since Step 2, so this codelab sits inside the path the tool
 knows best.
 
 ```bash
+# Remove a litetune from PyPI first: it is also 0.11.2, so pip would keep it.
+pip uninstall -y litetune
 pip install "litetune @ git+https://github.com/DenisovAV/litetune@67309eb6c980036eb5a63d64ee1f6958891dd371"
+# Must print the git+...@67309eb6... URL, not litetune==0.11.2.
+pip freeze | grep litetune
 ```
 
-That needs `git` on the `PATH`, and nothing else: each stage builds its own
-environment the first time it runs, from a git install as from PyPI.
+`litetune --version` cannot tell the two apart; `pip freeze` can. That needs
+`git` on the `PATH`, and nothing else: each stage builds its own environment
+the first time it runs, from a git install as from PyPI.
 **Linux, macOS or Windows**, Python 3.10–3.12. `convert` specifically needs
 Linux x86_64 or an Apple Silicon Mac; Windows runs `prepare`, `tune`, `verify`
 and `bundle`, but not `convert`. Python 3.13 runs `prepare`, `tune` and `bundle`
@@ -658,9 +664,8 @@ Apple's Metal (`mps`), then CPU. The commands below set
 `LITETUNE_DEVICE=cpu` for a reproducible 270M run; CPU is workable at that
 size. `convert` always runs on CPU, while the converted side of `verify` has
 its own `--backend` flag. Each stage builds and caches its own environment,
-and they are not small: on that run `convert` took 1.7 GB, `tune` 691 MB, and
-`verify` reused `tune`'s and added 117 MB. `litetune env` shows what
-is on disk, `litetune env --clean` removes it. Colab works out of the box.
+and they are not small: on that run `convert`'s alone took 1.7 GB.
+`litetune env` shows what is on disk, `litetune env --clean` removes it.
 
 ### Your data declares the task
 
@@ -690,13 +695,22 @@ refuses a row whose call contradicts the declaration the prompt shows, and it
 is right to — training that teaches the model to argue with its own schema.
 
 Ninety rows are enough to run all five commands end to end and get a file out,
-and on this task they do move the number: with the runtime's grammar off, which
-is what an app gets by default, the tuned model picks the right tool on 16 of 18
-held-out rows (`weight_only_wi8_afp32`) or 17 (`dynamic_wi8_afp32`), against
-12 for the stock model this codelab downloads; with the grammar on, 18 and 18
-against 15. They are not enough to resolve much — the interval on 18 rows
-is wider than most differences worth having — and they cost something that the
-score cannot see. `step_04_finetune/README.md` has both halves, measured.
+and on this task they do move the number. "Grammar" here is the runtime's
+constrained decoding: with it on, LiteRT-LM holds any call the model writes
+to the form of a declared tool (the model can still answer in prose).
+Natively (Android, iOS and desktop) this app runs with it on, because
+`litertlm_dart` enables it on every conversation that has tools and
+`complete/` always passes its four. With the grammar on, the
+tuned model writes the right call — tool name and every argument — on 18 of 18
+held-out rows with either recipe (`weight_only_wi8_afp32`,
+`dynamic_wi8_afp32`), against 14 for the stock model this codelab downloads.
+With the grammar off, which is the model on its own as `litetune verify` also
+reports it, 16 and 17 against 11. The verifier runs Google's LiteRT-LM 0.20.0
+wheel rather than the app's library, so the grammar-on number is the closest
+measurement of the app, not a run of it. Ninety rows are not enough to resolve
+much — the interval on 18 rows is wider than most differences worth having —
+and what training costs outside the four tools was not measured here.
+`step_04_finetune/README.md` has the tables.
 
 ### The five commands
 
@@ -714,7 +728,7 @@ litetune prepare --data raw.jsonl --output-dir data --context-length 1024 \
                  --declarations tools.json
 
 # 2. Fine-tune. One epoch at a twentieth of the default rate, and on a CPU
-#    --dtype float32: bfloat16 has no hardware behind it there.
+#    --dtype float32, as this run did.
 litetune tune --model google/functiongemma-270m-it --data data/train.jsonl \
               --output-dir tuned --method lora --epochs 1 \
               --learning-rate 1e-5 --dtype float32 \
@@ -725,24 +739,49 @@ litetune convert litertlm --model tuned/model --output-dir artifacts \
                           --train-metrics tuned/metrics.json \
                           --recipe dynamic_wi8_afp32 --recipe weight_only_wi8_afp32
 
-# 4. Measure what the conversion cost, against the float twin.
-#    `convert` names the artifact (it was model.litertlm on this run); look
-#    the filename up rather than build it. Verify each recipe you converted.
-litetune verify --model artifacts/weight_only_wi8_afp32/<name>.litertlm \
+# 4. Measure what the conversion cost, against the float twin, once per
+#    recipe, each into its own manifest. On this run `convert` named both
+#    artifacts model.litertlm; if yours prints another name, use that.
+litetune verify --model artifacts/weight_only_wi8_afp32/model.litertlm \
                 --reference tuned/model --data data/heldout.jsonl \
                 --declarations tools.json --scorer tool-call \
-                --backend cpu --json > manifest.json
+                --backend cpu --json > manifest-weight_only.json
+litetune verify --model artifacts/dynamic_wi8_afp32/model.litertlm \
+                --reference tuned/model --data data/heldout.jsonl \
+                --declarations tools.json --scorer tool-call \
+                --backend cpu --json > manifest-dynamic.json
 
-# 5. Package the artifact with what was measured about it.
+# 5. Package one artifact with what was measured about it. --verify-manifest
+#    must be the manifest of the same file as --model: for a tool-call bundle
+#    nothing checks that they match.
 litetune bundle --output-dir bundle \
-                --model artifacts/weight_only_wi8_afp32/<name>.litertlm \
+                --model artifacts/weight_only_wi8_afp32/model.litertlm \
                 --declarations tools.json --prompt-mode runtime_rendered \
                 --base-model google/functiongemma-270m-it \
                 --base-model-revision <commit-sha> \
                 --adapter tuned/adapter \
                 --train-metrics tuned/metrics.json \
-                --verify-manifest manifest.json
+                --verify-manifest manifest-weight_only.json
 ```
+
+`<commit-sha>` is the 40-character commit of `google/functiongemma-270m-it`
+that `tune` trained on. `bundle` refuses `main`, and nothing checks the value
+you give, so a wrong one goes into the bundle silently. `tune` downloads the
+repository's `main`, and Hugging Face's cache writes the commit that `main`
+pointed to into
+`~/.cache/huggingface/hub/models--google--functiongemma-270m-it/refs/main`
+(`$HF_HOME/hub/…` if you set `HF_HOME`, `$HF_HUB_CACHE/…` if you set that).
+Read it right after `tune`: any later download of `main` rewrites that file.
+On this run it was `39eccb091651513a5dfb56892d3714c1b5b8276c`. To pin it up
+front instead, pass the same sha to `tune --revision`; this run did not.
+
+`bundle` passes with three notes that are expected here: `--wire-convention`
+was not given (only `multiply` has two properties, and `a`, `b` are already in
+sorted order, so either convention renders these tools the same);
+`base_float` was not measured (the untuned base in float, which a training gain
+is measured against; the stock comparison above was a separate `verify`); and
+its `manifest.json` status is inconclusive because no run manifest was given
+to it (what was measured is in `report.json`).
 
 Four of those flags decide something, and it is worth knowing which.
 
@@ -754,12 +793,14 @@ model is served a prompt it never saw. The value has to be the **same**
 everywhere, and the wrong one produces a fluent wrong answer rather than an
 error.
 
-**`--learning-rate 1e-5`, one epoch**, because that already gets the tool
-choice: with the grammar on it is 18 of 18, as at three epochs and at 1e-4.
-With the grammar off, three epochs also fix two malformed `get_device_info`
-calls (18 of 18 on `weight_only`), and 1e-4 gets an argument wrong; 18 rows
-cannot resolve either difference, and nothing here measured what more training
-costs outside the four tools. `step_04_finetune/README.md` has the table.
+**`--learning-rate 1e-5`, one epoch**, because with the grammar on — what the
+app runs — that already writes every held-out call right, 18 of 18 on both
+recipes, as three epochs do. At 1e-4 one argument goes wrong on both recipes
+(*"quick, 33 times 3"* becomes 3 × 3: 17 of 18). With the grammar off, three
+epochs also fix two `get_device_info` calls the runtime's parser refused
+(18 of 18 on `weight_only`); 18 rows cannot resolve that difference, and
+nothing here measured what more training costs outside the four tools.
+`step_04_finetune/README.md` has the table.
 FunctionGemma is an action model, `google/mobile-actions` has 9654 rows (8693
 of them training) and not one where the assistant writes a sentence after a
 tool result, so prose was never its job. If you want
@@ -773,9 +814,9 @@ answers new inputs. Re-running `prepare` puts the same rows on the same side.
 
 **`--reference` is the float twin** — the same weights before conversion. That
 is what makes the difference between the two sides the *conversion cost*,
-rather than a mixture of that and whatever training did. Point it at an untuned
-base instead and both numbers come back unavailable, because one measurement
-cannot separate two effects.
+rather than a mixture of that and whatever training did. (An earlier litetune
+reported both numbers as unavailable when pointed at an untuned base; that was
+not re-checked with the pinned commit.)
 
 **`--recipe` has no default**, and litetune's own line for why is the right one
 to keep: *"A sweep of one is not a comparison."*
@@ -792,6 +833,11 @@ Commands 4 and 5 are what let you say anything about it.
 Here is the punchline, and it is a small one on purpose. Run `complete/`,
 choose **Open a .litertlm from disk**, paste the absolute path that `convert`
 printed, and the app runs your model.
+
+Both recipes write `model.litertlm`, and the app names a model from disk by
+its file name, so give each a name of its own before you open the second one —
+for example `functiongemma-tuned-weight_only.litertlm` and
+`functiongemma-tuned-dynamic.litertlm`.
 
 On macOS the app is sandboxed, so a path under `~/Downloads` or in a scratch
 directory is not readable from inside it. Copy the file into the app's own

@@ -605,12 +605,22 @@ Future<bool> _downloadVerifyExtract(_Archive archive, Directory destDir) async {
     }
     archiveFile.deleteSync();
     return true;
-  } catch (e) {
+  } catch (e, st) {
+    // Download, network and checksum failures come back as results and are
+    // reported above. What is thrown is something else, most likely local
+    // (writing the file, a missing `unzip` or `tar`); it is rethrown with its
+    // stack rather than reported as a failed download.
     stderr.writeln(
-      'flutter_edge_ai_onnx: fetch failed for ${archive.archiveFileName}: $e',
+      'flutter_edge_ai_onnx: ${archive.archiveFileName}: a local failure '
+      '(writing the file, the disk, a permission, a missing unzip, tar or '
+      'lipo), not a network or checksum failure: $e',
     );
-    if (archiveFile.existsSync()) archiveFile.deleteSync();
-    return false;
+    try {
+      if (archiveFile.existsSync()) archiveFile.deleteSync();
+    } on FileSystemException catch (d) {
+      stderr.writeln('flutter_edge_ai_onnx: could not delete the archive: $d');
+    }
+    Error.throwWithStackTrace(e, st);
   }
 }
 
@@ -711,8 +721,9 @@ void main(List<String> args) async {
           // no benign reading.
           throw StateError(
             'flutter_edge_ai_onnx: could not obtain ${archive.archiveFileName} '
-            'for ${bundle.dirName} — see the diagnostics above (download '
-            'failure or CHECKSUM MISMATCH). This platform is registered as '
+            'for ${bundle.dirName} — see the diagnostics above (no source '
+            'served it, a CHECKSUM MISMATCH, or the extraction failed). This '
+            'platform is registered as '
             'supported, so a missing library is a broken build, not a skip.',
           );
         }

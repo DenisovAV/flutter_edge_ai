@@ -1,3 +1,6 @@
+## Unreleased
+- Build hook retries downloads on HTTP 429, 5xx and network errors.
+
 ## 0.10.3
 - A replayed chat history is sent by role, with the call's narration; needs core 2.9.2 and Flutter 3.47.
 - Web: Gemma 3 no longer throws on a replayed reply.

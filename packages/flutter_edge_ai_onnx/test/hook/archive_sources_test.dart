@@ -293,7 +293,7 @@ void main() {
       expect(waits.single, const Duration(seconds: 3));
     });
 
-    test('Retry-After is honoured and capped at 60 s', () async {
+    test('Retry-After is honoured', () async {
       final waits = <Duration>[];
       await fetchWithRetry(
         url,
@@ -301,13 +301,52 @@ void main() {
         (_) {},
         attempt: scripted([
           const AttemptResult.status(429, retryAfter: Duration(seconds: 7)),
-          const AttemptResult.status(429, retryAfter: Duration(seconds: 3600)),
           const AttemptResult.ok(),
         ]).attempt,
         sleep: (d) async => waits.add(d),
         jitter: () => 0,
       );
-      expect(waits, [const Duration(seconds: 7), const Duration(seconds: 60)]);
+      expect(waits, [const Duration(seconds: 7)]);
+    });
+
+    test('a Retry-After above 60 s ends this source, no retry', () async {
+      final s = scripted([
+        const AttemptResult.status(429, retryAfter: Duration(seconds: 7)),
+        const AttemptResult.status(429, retryAfter: Duration(seconds: 3600)),
+        const AttemptResult.ok(),
+      ]);
+      final waits = <Duration>[];
+      final log = <String>[];
+      final ok = await fetchWithRetry(
+        url,
+        dest,
+        log.add,
+        attempt: s.attempt,
+        sleep: (d) async => waits.add(d),
+        jitter: () => 0,
+      );
+      expect(ok, isFalse);
+      expect(s.calls, hasLength(2));
+      expect(waits, [const Duration(seconds: 7)]);
+      expect(log.last, contains('asked for a wait of 3600 s (Retry-After)'));
+    });
+
+    test('Retry-After 0 waits the backoff, a short one the backoff', () async {
+      final waits = <Duration>[];
+      final ok = await fetchWithRetry(
+        url,
+        dest,
+        (_) {},
+        attempt: scripted([
+          const AttemptResult.status(503, retryAfter: Duration.zero),
+          const AttemptResult.status(503, retryAfter: Duration(seconds: 1)),
+          const AttemptResult.ok(),
+        ]).attempt,
+        sleep: (d) async => waits.add(d),
+        jitter: () => 0,
+      );
+      expect(ok, isTrue);
+      expect(waits, [const Duration(seconds: 2), const Duration(seconds: 4)]);
     });
 
     test('a 404 is not retried', () async {
@@ -412,6 +451,7 @@ void main() {
       expect(ok, isFalse);
       expect(waits, hasLength(2)); // 50 + 50 s; a third would pass 120 s
       expect(s.calls, hasLength(3));
+      expect(log.last, contains("50 s (the server's Retry-After)"));
       expect(log.last, contains('budget'));
     });
 
@@ -506,6 +546,17 @@ void main() {
       expect(parseRetryAfter(null, now), isNull);
     });
 
+    test('parseRetryAfter clamps a huge value to a day, never negative', () {
+      final now = DateTime.utc(2026, 12, 14, 12);
+      // Duration(seconds: 10000000000000) wraps to a negative duration.
+      expect(parseRetryAfter('10000000000000', now), const Duration(days: 1));
+      expect(parseRetryAfter('-5', now), Duration.zero);
+      expect(
+        parseRetryAfter('Fri, 14 Dec 2096 12:00:00 GMT', now),
+        const Duration(days: 1),
+      );
+    });
+
     test('the real client reads Retry-After from a 429', () async {
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       var hits = 0;
@@ -534,4 +585,226 @@ void main() {
       expect(dest.readAsBytesSync(), good);
     });
   });
+  group('the real client', () {
+    final sockets = <Socket>[];
+    final servers = <ServerSocket>[];
+    tearDown(() async {
+      for (final socket in sockets) {
+        socket.destroy();
+      }
+      sockets.clear();
+      for (final server in servers) {
+        await server.close();
+      }
+      servers.clear();
+    });
+
+    /// A loopback server that hands each connection to [onConnect]; returns
+    /// its port.
+    Future<int> raw(void Function(Socket) onConnect) async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      servers.add(server);
+      server.listen((socket) {
+        sockets.add(socket);
+        socket.listen((_) {}, onError: (_) {}, cancelOnError: true);
+        socket.done.catchError((_) {});
+        onConnect(socket);
+      });
+      return server.port;
+    }
+
+    /// Writes [head] as the response and then holds the connection open.
+    Future<int> answering(String head, [List<int> body = const []]) =>
+        raw((socket) {
+          socket.add(utf8.encode(head));
+          socket.add(body);
+        });
+
+    test(
+      'a repeated Retry-After is read as none: the backoff, retried',
+      () async {
+        var hits = 0;
+        final port = await raw((socket) {
+          hits++;
+          socket.add(
+            utf8.encode(
+              hits == 1
+                  ? 'HTTP/1.1 429 Too Many Requests\r\n'
+                        'Retry-After: 9\r\nRetry-After: 30\r\n'
+                        'Content-Length: 0\r\nConnection: close\r\n\r\n'
+                  : 'HTTP/1.1 200 OK\r\nContent-Length: ${good.length}\r\n'
+                        'Connection: close\r\n\r\n',
+            ),
+          );
+          if (hits > 1) socket.add(good);
+          socket.close();
+        });
+        final waits = <Duration>[];
+        final ok = await fetchWithRetry(
+          Uri.parse('http://127.0.0.1:$port/a.tgz'),
+          dest,
+          (_) {},
+          sleep: (d) async => waits.add(d),
+          jitter: () => 0,
+        );
+        expect(ok, isTrue);
+        expect(waits, [const Duration(seconds: 2)]);
+        expect(dest.readAsBytesSync(), good);
+      },
+    );
+
+    test('a 14-digit Retry-After ends this source at once', () async {
+      final port = await answering(
+        'HTTP/1.1 429 Too Many Requests\r\nRetry-After: 10000000000000\r\n'
+        'Content-Length: 0\r\n\r\n',
+      );
+      final waits = <Duration>[];
+      final log = <String>[];
+      final ok = await fetchWithRetry(
+        Uri.parse('http://127.0.0.1:$port/a.tgz'),
+        dest,
+        log.add,
+        sleep: (d) async => waits.add(d),
+      );
+      expect(ok, isFalse);
+      expect(waits, isEmpty);
+      expect(log.last, contains('asked for a wait of 86400 s'));
+    });
+
+    test(
+      'a 200 body that stalls times out, is retried, and leaves no file',
+      () async {
+        final port = await answering(
+          'HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n',
+          good,
+        );
+        final waits = <Duration>[];
+        final log = <String>[];
+        final ok = await fetchWithRetry(
+          Uri.parse('http://127.0.0.1:$port/a.tgz'),
+          dest,
+          log.add,
+          attempt: httpAttempt(idle: const Duration(milliseconds: 100)),
+          maxAttempts: 2,
+          sleep: (d) async => waits.add(d),
+        );
+        expect(ok, isFalse);
+        expect(waits, hasLength(1));
+        expect(log.last, contains('interrupted'));
+        expect(log.last, contains('TimeoutException'));
+        expect(dest.existsSync(), isFalse);
+      },
+      timeout: const Timeout(Duration(seconds: 20)),
+    );
+
+    test('a server that never answers times out and is retried', () async {
+      final port = await raw((_) {});
+      final waits = <Duration>[];
+      final log = <String>[];
+      final ok = await fetchWithRetry(
+        Uri.parse('http://127.0.0.1:$port/a.tgz'),
+        dest,
+        log.add,
+        attempt: httpAttempt(connect: const Duration(milliseconds: 100)),
+        maxAttempts: 2,
+        sleep: (d) async => waits.add(d),
+      );
+      expect(ok, isFalse);
+      expect(waits, hasLength(1));
+      expect(log.last, contains('TimeoutException'));
+    }, timeout: const Timeout(Duration(seconds: 20)));
+
+    test(
+      'an error status whose body stalls still ends with its status',
+      () async {
+        final port = await answering(
+          'HTTP/1.1 404 Not Found\r\nContent-Length: 1000\r\n\r\n',
+        );
+        final log = <String>[];
+        final ok = await fetchWithRetry(
+          Uri.parse('http://127.0.0.1:$port/a.tgz'),
+          dest,
+          log.add,
+          attempt: httpAttempt(idle: const Duration(milliseconds: 100)),
+          sleep: (_) async {},
+        );
+        expect(ok, isFalse);
+        expect(log.single, contains('HTTP 404'));
+      },
+      timeout: const Timeout(Duration(seconds: 20)),
+    );
+
+    test('a refused connection is retried', () async {
+      final closed = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final port = closed.port;
+      await closed.close();
+      final waits = <Duration>[];
+      expect(
+        await fetchWithRetry(
+          Uri.parse('http://127.0.0.1:$port/a.tgz'),
+          dest,
+          (_) {},
+          sleep: (d) async => waits.add(d),
+        ),
+        isFalse,
+      );
+      expect(waits, hasLength(3));
+    });
+
+    test('a redirect loop is not retried', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((request) async {
+        request.response
+          ..statusCode = HttpStatus.found
+          ..headers.set(HttpHeaders.locationHeader, '/loop');
+        await request.response.close();
+      });
+      final waits = <Duration>[];
+      final log = <String>[];
+      final ok = await fetchWithRetry(
+        Uri.parse('http://127.0.0.1:${server.port}/loop'),
+        dest,
+        log.add,
+        sleep: (d) async => waits.add(d),
+      );
+      expect(ok, isFalse);
+      expect(waits, isEmpty);
+      expect(log.single, contains('Redirect loop'));
+    });
+
+    test('a server that does not speak TLS is not retried', () async {
+      // What a captive portal does: a plain HTTP answer to the TLS hello.
+      final port = await answering(
+        'HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n',
+      );
+      final waits = <Duration>[];
+      final log = <String>[];
+      final ok = await fetchWithRetry(
+        Uri.parse('https://127.0.0.1:$port/a.tgz'),
+        dest,
+        log.add,
+        sleep: (d) async => waits.add(d),
+      );
+      expect(ok, isFalse);
+      expect(waits, isEmpty);
+      expect(log.single, contains('HandshakeException'));
+    });
+  });
+
+  test('a partial download that cannot be deleted is logged', () async {
+    final locked = Directory('${tmp.path}/locked')..createSync();
+    final stale = File('${locked.path}/a.tgz')..writeAsBytesSync(good);
+    await Process.run('chmod', ['555', locked.path]);
+    addTearDown(() => Process.run('chmod', ['755', locked.path]));
+    final log = <String>[];
+    await fetchPinnedArchive(
+      sources: [official],
+      sha256Hex: goodSha,
+      dest: stale,
+      fetch: serving({}, []),
+      log: log.add,
+    );
+    expect(log.first, contains('could not delete the partial download'));
+  }, skip: Platform.isWindows ? 'chmod' : false);
 }

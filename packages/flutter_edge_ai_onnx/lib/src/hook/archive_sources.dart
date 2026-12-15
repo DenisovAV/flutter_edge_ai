@@ -50,7 +50,7 @@ Future<PinnedArchiveResult> fetchPinnedArchive({
   }
   final tried = <String>[];
   for (final source in sources) {
-    _deleteQuietly(dest);
+    _deleteQuietly(dest, log);
     log('downloading $source ...');
     final served = await fetch(source, dest, log);
     if (!served) {
@@ -95,14 +95,15 @@ final class AttemptResult {
     : error = null,
       permanent = false;
 
-  /// A network failure (socket, TLS, HTTP protocol, a dropped transfer).
+  /// A network failure that another attempt may not meet: a refused or reset
+  /// connection, a timeout, a dropped transfer.
   const AttemptResult.networkError(this.error)
     : status = null,
       retryAfter = null,
       permanent = false;
 
-  /// A failure that repeating cannot fix, such as a certificate the system
-  /// does not trust.
+  /// A failure that repeating cannot fix: a certificate the system does not
+  /// trust, a TLS handshake the server cannot speak, a redirect loop.
   const AttemptResult.permanentError(this.error)
     : status = null,
       retryAfter = null,
@@ -128,54 +129,77 @@ final class AttemptResult {
 /// One download attempt of [url] into [dest]; see [AttemptResult].
 typedef FetchAttempt = Future<AttemptResult> Function(Uri url, File dest);
 
-/// The longest a single wait between attempts may be.
+/// The longest wait a server's `Retry-After` may ask for. A server that asks
+/// for more is not retried: the hook moves on to the next source instead of
+/// asking again inside the window the server refused.
 const maxRetryWait = Duration(seconds: 60);
 
 /// The wait before attempt [nextAttempt] (2 for the first retry): `2 s * 2^(n-2)`
-/// plus up to 50 % jitter, or the server's [retryAfter] when it sent one, and
-/// never more than [maxRetryWait].
+/// plus up to 50 % jitter, or the server's [retryAfter] when that is longer.
+/// A `Retry-After` of 0 therefore still waits the backoff.
 Duration retryWait(int nextAttempt, Duration? retryAfter, double jitter) {
-  final base =
-      retryAfter ??
-      Duration(
-        milliseconds: (2000 * (1 << (nextAttempt - 2)) * (1 + 0.5 * jitter))
-            .round(),
-      );
-  return base > maxRetryWait ? maxRetryWait : base;
+  final backoff = Duration(
+    milliseconds: (2000 * (1 << (nextAttempt - 2)) * (1 + 0.5 * jitter))
+        .round(),
+  );
+  return retryAfter != null && retryAfter > backoff ? retryAfter : backoff;
 }
 
+/// Where [parseRetryAfter] clamps a long `Retry-After`: past every limit the
+/// hook applies, and small enough that building the [Duration] cannot
+/// overflow.
+const _retryAfterCeiling = Duration(days: 1);
+
 /// Parses a `Retry-After` value: delay-seconds, or an HTTP date relative to
-/// [now]. Null when absent or unreadable; never negative.
+/// [now]. Null when absent or unreadable; never negative and never more than
+/// a day.
 Duration? parseRetryAfter(String? value, DateTime now) {
   if (value == null) return null;
   final trimmed = value.trim();
   final seconds = int.tryParse(trimmed);
-  if (seconds != null) return Duration(seconds: seconds < 0 ? 0 : seconds);
+  if (seconds != null) {
+    // Clamped as an int: `Duration(seconds:)` of a 14-digit value wraps
+    // around to a negative duration.
+    return Duration(
+      seconds: seconds.clamp(0, _retryAfterCeiling.inSeconds).toInt(),
+    );
+  }
   try {
     final delta = HttpDate.parse(trimmed).difference(now);
-    return delta.isNegative ? Duration.zero : delta;
+    if (delta.isNegative) return Duration.zero;
+    return delta > _retryAfterCeiling ? _retryAfterCeiling : delta;
   } on Exception {
     return null;
   }
 }
 
-/// The longest all the waits of one [fetchWithRetry] call may add up to. With
-/// the connect and idle timeouts below, one source is bounded at roughly
-/// 4 x (30 s + 60 s) of attempts plus this.
+/// The longest all the waits of one [fetchWithRetry] call may add up to.
 const maxTotalRetryWait = Duration(seconds: 120);
 
-/// How long a connection may take, and how long a transfer may stall. The same
-/// values as litertlm_dart's `downloadVerified`.
+/// How long a connection may take to open, and the response headers to
+/// arrive: each of the two steps is bounded by it. The same value as
+/// litertlm_dart's `downloadVerified`.
 const connectTimeout = Duration(seconds: 30);
+
+/// How long a transfer may go without data: between two chunks of a 200
+/// body, and for the whole body of any other status.
 const idleTimeout = Duration(seconds: 60);
 
 /// Downloads through [attempt], up to [maxAttempts] times, retrying only what
-/// can change: a network failure, 429 and 5xx. A 404 or other 4xx, and a
-/// certificate failure, end it at once (the caller then tries the next
-/// source). Each retry is logged with the attempt, the reason and the wait; a
-/// wait that would take the total past [maxTotalRetryWait] ends it too.
+/// can change: a refused or reset connection, a timeout, a dropped transfer,
+/// 429 and 5xx. A 404 or other 4xx, a certificate or other TLS failure and a
+/// redirect loop end it at once (the caller then tries the next source). Each
+/// retry is logged with the attempt, the reason and the wait. It ends too when
+/// a server's `Retry-After` asks for more than [maxRetryWait], or when the
+/// next wait would take the total past [maxTotalRetryWait].
 /// Returns false when the source cannot serve the file, as [ArchiveFetch]
 /// does.
+///
+/// Time per attempt: up to [connectTimeout] to connect plus [connectTimeout]
+/// for the response headers; a status other than 200 then up to
+/// [idleTimeout] for its body, about 120 s in all. A 200 body is bounded only
+/// per stall ([idleTimeout] without data), not in total: a large archive on a
+/// slow link must be allowed to finish.
 ///
 /// The policy differs from litertlm_dart's `downloadVerified` (3 attempts,
 /// linear 2 s x n, `Retry-After` ignored): this one is 429-aware, because
@@ -188,17 +212,18 @@ Future<bool> fetchWithRetry(
   Uri url,
   File dest,
   void Function(String) log, {
-  FetchAttempt attempt = _httpAttempt,
+  FetchAttempt? attempt,
   int maxAttempts = 4,
   Future<void> Function(Duration) sleep = _sleep,
   double Function() jitter = _jitter,
   Duration maxTotal = maxTotalRetryWait,
 }) async {
+  final run = attempt ?? httpAttempt();
   var waited = Duration.zero;
   for (var n = 1; n <= maxAttempts; n++) {
-    final result = await attempt(url, dest);
+    final result = await run(url, dest);
     if (result.isOk) return true;
-    _deleteQuietly(dest);
+    _deleteQuietly(dest, log);
     if (!result.isTransient) {
       log('download failed (${result.describe}) for $url');
       return false;
@@ -210,12 +235,24 @@ Future<bool> fetchWithRetry(
       );
       return false;
     }
-    final wait = retryWait(n + 1, result.retryAfter, jitter());
+    final asked = result.retryAfter;
+    if (asked != null && asked > maxRetryWait) {
+      log(
+        'download failed (${result.describe}) for $url: giving up, the server '
+        'asked for a wait of ${asked.inSeconds} s (Retry-After), more than '
+        'the ${maxRetryWait.inSeconds} s this hook waits',
+      );
+      return false;
+    }
+    final wait = retryWait(n + 1, asked, jitter());
     if (waited + wait > maxTotal) {
+      final whose = asked != null && asked >= wait
+          ? ' (the server\'s Retry-After)'
+          : '';
       log(
         'download failed (${result.describe}) for $url: giving up, the next '
-        'wait of ${wait.inSeconds} s would pass the ${maxTotal.inSeconds} s '
-        'budget',
+        'wait of ${wait.inSeconds} s$whose would pass the '
+        '${maxTotal.inSeconds} s budget',
       );
       return false;
     }
@@ -240,10 +277,24 @@ double _jitter() => _random.nextDouble();
 Future<bool> httpArchiveFetch(Uri url, File dest, void Function(String) log) =>
     fetchWithRetry(url, dest, log);
 
+/// The real [FetchAttempt]: one HTTP GET per call, redirects followed. The
+/// timeouts are parameters for the tests; the hook uses the defaults.
+FetchAttempt httpAttempt({
+  Duration connect = connectTimeout,
+  Duration idle = idleTimeout,
+}) =>
+    (url, dest) => _httpAttempt(url, dest, connect, idle);
+
 /// One HTTP GET. A status other than 200 and a network failure (socket, TLS,
-/// HTTP protocol) are results; anything else, a local write failing for one,
-/// is thrown: trying again would only repeat it and then blame the network.
-Future<AttemptResult> _httpAttempt(Uri url, File dest) async {
+/// HTTP protocol, a timeout) are results; anything else, a local write
+/// failing for one, is thrown: trying again would only repeat it and then
+/// blame the network.
+Future<AttemptResult> _httpAttempt(
+  Uri url,
+  File dest,
+  Duration connectTimeout,
+  Duration idleTimeout,
+) async {
   final client = HttpClient()..connectionTimeout = connectTimeout;
   try {
     final HttpClientResponse response;
@@ -252,13 +303,13 @@ Future<AttemptResult> _httpAttempt(Uri url, File dest) async {
       request.followRedirects = true;
       response = await request.close().timeout(connectTimeout);
     } on Exception catch (e) {
-      if (_isCertificateError(e)) return AttemptResult.permanentError('$e');
-      if (!_isNetworkError(e)) rethrow;
-      return AttemptResult.networkError('$e');
+      final result = _networkResult(e, '');
+      if (result == null) rethrow;
+      return result;
     }
     if (response.statusCode != 200) {
       final retryAfter = parseRetryAfter(
-        response.headers.value(HttpHeaders.retryAfterHeader),
+        _singleHeader(response.headers, HttpHeaders.retryAfterHeader),
         DateTime.now().toUtc(),
       );
       try {
@@ -292,13 +343,10 @@ Future<AttemptResult> _httpAttempt(Uri url, File dest) async {
       await file.close();
     }
     if (failure != null) {
-      if (_isCertificateError(failure)) {
-        return AttemptResult.permanentError('download interrupted: $failure');
-      }
       if (!_isNetworkError(failure)) {
         Error.throwWithStackTrace(failure, failureStack!);
       }
-      return AttemptResult.networkError('download interrupted: $failure');
+      return _networkResult(failure, 'download interrupted: ')!;
     }
     return const AttemptResult.ok();
   } finally {
@@ -308,6 +356,25 @@ Future<AttemptResult> _httpAttempt(Uri url, File dest) async {
   }
 }
 
+/// The header's value when the response carries it exactly once, else null:
+/// `HttpHeaders.value` throws on a repeated header, and two `Retry-After`
+/// values are no answer to act on.
+String? _singleHeader(HttpHeaders headers, String name) {
+  final values = headers[name];
+  return values != null && values.length == 1 ? values.single : null;
+}
+
+/// [e], a failure of the source or the network, as a result: transient when
+/// another attempt may not meet it, permanent otherwise. Null for anything
+/// else (the local machine), which the caller rethrows.
+AttemptResult? _networkResult(Object e, String prefix) {
+  if (_isTransientNetworkError(e)) {
+    return AttemptResult.networkError('$prefix$e');
+  }
+  if (_isNetworkError(e)) return AttemptResult.permanentError('$prefix$e');
+  return null;
+}
+
 /// A failure of the source or the network, as opposed to the local machine.
 bool _isNetworkError(Object e) =>
     e is SocketException ||
@@ -315,18 +382,24 @@ bool _isNetworkError(Object e) =>
     e is TlsException ||
     e is TimeoutException;
 
-/// An untrusted or invalid certificate: a proxy or clock problem that the
-/// next attempt meets again.
-bool _isCertificateError(Object e) =>
-    e is CertificateException ||
-    (e is HandshakeException && '$e'.contains('CERTIFICATE'));
+/// A network failure another attempt may not meet: a refused, reset or
+/// dropped connection (a TLS handshake cut off included) and a timeout.
+/// A redirect loop, an untrusted certificate and a server that does not
+/// speak TLS (a captive portal: `WRONG_VERSION_NUMBER`) are met again.
+bool _isTransientNetworkError(Object e) =>
+    e is SocketException ||
+    e is TimeoutException ||
+    (e is HttpException && e is! RedirectException) ||
+    (e is HandshakeException &&
+        '$e'.contains('Connection terminated during handshake'));
 
-/// Deletes a partial or rejected download without failing: a file still held
-/// open (Windows) is truncated by the next source's `openWrite` anyway.
-void _deleteQuietly(File file) {
+/// Deletes a partial or rejected download. A failure is logged, not thrown:
+/// a file still held open (Windows) is truncated by the next attempt's
+/// write anyway, and if that write fails too, this line explains it.
+void _deleteQuietly(File file, void Function(String) log) {
   try {
     if (file.existsSync()) file.deleteSync();
-  } on FileSystemException {
-    // Left for the next attempt to replace.
+  } on FileSystemException catch (e) {
+    log('could not delete the partial download: $e');
   }
 }

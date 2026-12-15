@@ -79,7 +79,14 @@ final class EmbeddingEngineConfig {
 
   /// Refuse a load that leaves no real weight cache behind, instead of
   /// warning. Native only: the web keeps no weight cache, and `true` is
-  /// refused there.
+  /// refused there. Checked on the CPU (XNNPack's caches); on the GPU (ML
+  /// Drift's caches of the text tower, and of the vision tower when it runs
+  /// there, `visionBackend: gpu`; a tower beside them on the CPU as on the
+  /// CPU); on the NPU only for an audio tower that runs on the CPU (a
+  /// per-SoC 740m). A tower on the NPU writes no cache this can check, so
+  /// the Apple Core AI 740m, whose towers all run on the NPU, is loaded
+  /// under the flag with nothing checked, as an NPU load without an audio
+  /// tower is.
   final bool requireWeightCache;
 
   /// The longest text input the engine must take, in tokens (Kotlin's and

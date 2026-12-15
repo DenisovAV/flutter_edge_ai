@@ -431,6 +431,25 @@ void main() {
       ]);
     });
 
+    test('the Apple Core AI 740m with declared audio under the flag is said: '
+        'every tower runs on the NPU, so nothing is checked', () async {
+      liteRtLmNpuHost = _CoreAiMac();
+      addTearDown(() => liteRtLmNpuHost = flutterNpuHost);
+      await describeNpu(
+        strict,
+        model: 'eg2_coreai.litertlm',
+        supportAudio: true,
+      );
+      expect(notices(), [
+        allOf(
+          contains('does not apply to this load'),
+          contains('eg2_coreai.litertlm'),
+          contains('no audio tower on the CPU'),
+          contains('the Apple Core AI 740m runs all of them there'),
+        ),
+      ]);
+    });
+
     test('with logging off the one shot is not spent: raised later, the line '
         'still comes', () async {
       edgeAiLogLevel = EdgeAiLogLevel.none;
@@ -592,7 +611,7 @@ void main() {
 
     test('the Apple Core AI 740m with npu on macOS arm64: its vision and audio '
         'towers, declared for the NPU alone, run on the NPU (never named '
-        'cpu), and requireWeightCache does not apply', () async {
+        'cpu)', () async {
       liteRtLmNpuHost = _CoreAiMac();
       addTearDown(() => liteRtLmNpuHost = flutterNpuHost);
       final descriptor = await backend.describe(

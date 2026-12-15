@@ -18,7 +18,7 @@ on:
   # workflow_dispatch reaches only workflows on the default branch; while this
   # file lives on a native branch alone, a push that changes it runs it.
   push:
-    branches: [native/v0.21.0]
+    branches: [native/v0.21.0, native/v0.21.0-dev.20261214]
     paths: [.github/workflows/trt-rtx-dispatch-trial.yml]
   workflow_dispatch:
     inputs:

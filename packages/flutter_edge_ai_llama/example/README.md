@@ -7,7 +7,7 @@ Windows, Linux and Web runners.
 ## First run
 
 The package needs Flutter 3.47 / Dart 3.12 and core 2.9.2+. For the repository's
-reproducible checks use Flutter 3.47.1; ordinary app development can use a newer
+reproducible checks use Flutter 3.47.5; ordinary app development can use a newer
 compatible stable SDK. The workspace example resolves core locally.
 
 From `packages/flutter_edge_ai_llama/`:

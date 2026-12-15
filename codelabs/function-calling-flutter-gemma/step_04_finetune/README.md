@@ -57,8 +57,9 @@ source .venv/bin/activate
 ```
 
 With a Python 3.11 already installed, `python3.11 -m venv .venv` does the same.
-On Windows the activation script is `.venv/Scripts/activate` instead
-(`source .venv/Scripts/activate` in Git Bash); this run did not use Windows.
+On Windows run every block of this step in Git Bash, because they are all
+bash; there the activation line is `source .venv/Scripts/activate`. This run
+did not use Windows.
 Install inside that environment, not with pipx or `uv tool`: `pip uninstall`
 does not touch those, and a litetune they put on the `PATH` can shadow this one.
 Remove any litetune from PyPI first, because the pinned commit also calls
@@ -119,6 +120,18 @@ reproducible. Leave it unset to let litetune pick CUDA, then Apple's Metal
 export LITETUNE_DEVICE=cpu
 ```
 
+**Optional: pin the base model's commit.** Decide it now, before command 1.
+Set `BASE_SHA` to a 40-character commit of `google/functiongemma-270m-it`.
+The `sha` field of
+<https://huggingface.co/api/models/google/functiongemma-270m-it> is the
+commit `main` points to, readable without signing in; on 2026-12-15 it was
+`39eccb091651513a5dfb56892d3714c1b5b8276c`, the one this run trained on. The
+model page's commit history lists the others once you are signed in. Then add
+`--tokenizer-revision "$BASE_SHA"` to `prepare` and `--revision "$BASE_SHA"`
+to `tune`, and skip the `BASE_SHA=$(cat …)` block after command 2: with a
+pinned revision, `refs/main` need not name the commit used. This run did not
+pin it, and that variant was not run.
+
 **1. Split**, and reject rows that cannot be scored. Seconds.
 
 ```bash
@@ -155,12 +168,8 @@ echo "$BASE_SHA"
 It must print 40 hexadecimal characters; on this run it was
 `39eccb091651513a5dfb56892d3714c1b5b8276c`. `bundle` refuses `main`, and
 nothing checks the value against the training, so a wrong one goes into the
-bundle silently. To pin the commit up front instead, set `BASE_SHA` to a
-40-character commit yourself before command 1, add
-`--tokenizer-revision "$BASE_SHA"` to `prepare` and `--revision "$BASE_SHA"`
-to `tune`, and skip the `cat` above: with a pinned revision, `refs/main` need
-not name the commit used. This run did not pin it, and that variant was not
-run.
+bundle silently. If you pinned the commit before command 1, skip this
+block: it would overwrite your `BASE_SHA`.
 
 **3. Convert**, sweeping recipes rather than trusting a default.
 

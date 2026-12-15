@@ -1349,10 +1349,12 @@ the answer.
 
 `complete/` ships an integration test that downloads Gemma 4, opens one chat
 with all four declarations, and asks a question the model cannot answer on its
-own. It needs a device and a 2.59 GB download, so it is not part of CI:
+own. It needs a device and a 2.59 GB download, so it is not part of CI. Run it
+from `function-calling-flutter-gemma/`, where "Get the code" left you (after
+Step 4, `cd ..` first):
 
 ```bash
-cd codelabs/function-calling-flutter-gemma/complete
+cd complete
 flutter test integration_test/function_calling_test.dart -d <device-id>
 ```
 

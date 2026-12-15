@@ -1131,7 +1131,7 @@ LITETUNE_LATEST=$(curl -fsSL https://pypi.org/pypi/litetune/json | python3 -c 'i
 printf 'PyPI LiteTune: %s\n' "$LITETUNE_LATEST"
 grep -rnEiI --exclude-dir=build --exclude-dir=node_modules --exclude-dir=.dart_tool --exclude-dir=.git --exclude-dir=.gradle 'litetune +v?[0-9]+\.[0-9]+\.[0-9]+' .
 grep -rnFI --exclude-dir=build --exclude-dir=node_modules --exclude-dir=.dart_tool --exclude-dir=.git --exclude-dir=.gradle 'https://litetune.dev' .
-grep -rhoE --exclude-dir=build --exclude-dir=node_modules --exclude-dir=.dart_tool --exclude-dir=.git --exclude-dir=.gradle 'DenisovAV/litetune@[0-9a-f]{40}' . | sort -u | cut -d@ -f2 | while read -r pin; do printf 'pin %s vs v%s: ' "$pin" "$LITETUNE_LATEST"; curl -fsSL "https://api.github.com/repos/DenisovAV/litetune/compare/v$LITETUNE_LATEST...$pin" | python3 -c 'import json,sys; print(json.load(sys.stdin)["status"])' 2>/dev/null || echo 'MISSING: the pinned commit or the tag does not resolve'; done
+grep -rhoEI --exclude-dir=build --exclude-dir=node_modules --exclude-dir=.dart_tool --exclude-dir=.git --exclude-dir=.gradle 'DenisovAV/litetune@[0-9a-f]{40}' . | sort -u | cut -d@ -f2 | while read -r pin; do printf 'pin %s vs v%s: ' "$pin" "$LITETUNE_LATEST"; curl -fsSL "https://api.github.com/repos/DenisovAV/litetune/compare/v$LITETUNE_LATEST...$pin" | python3 -c 'import json,sys; print(json.load(sys.stdin)["status"])' 2>/dev/null || echo 'MISSING: the pinned commit or the tag does not resolve'; done
 ```
 
 The greps search every file of the repository, not only Markdown (code
@@ -1147,8 +1147,11 @@ one line per pinned commit:
   commands against it and re-running the step's verify (the pin exists because
   of a verify failure). For the current pin, that is the first release
   containing litetune #189.
-- `MISSING`: the commit is gone (force-push) or the tag name changed. A
-  blocker: the codelab's install line no longer works.
+- `MISSING`: read curl's error line above it first. A GitHub 403 (rate
+  limit), no network or an empty `PyPI LiteTune:` line is not a verdict: fix
+  that and run the block again. Only a 404 for the pin means the commit is gone
+  (force-push) or the tag name changed, and that is a blocker: the codelab's
+  install line no longer works.
 
 Without a pin, every current-version claim must equal `$LITETUNE_LATEST`;
 historical notes may keep the version they describe. If the PyPI version moved,

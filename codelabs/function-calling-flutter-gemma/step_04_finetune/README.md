@@ -156,9 +156,11 @@ It must print 40 hexadecimal characters; on this run it was
 `39eccb091651513a5dfb56892d3714c1b5b8276c`. `bundle` refuses `main`, and
 nothing checks the value against the training, so a wrong one goes into the
 bundle silently. To pin the commit up front instead, set `BASE_SHA` to a
-40-character commit yourself before command 2, add `--revision "$BASE_SHA"`
-to `tune`, and skip the `cat` above: with `--revision`, `refs/main` need not
-name the commit `tune` used. This run did not pin it.
+40-character commit yourself before command 1, add
+`--tokenizer-revision "$BASE_SHA"` to `prepare` and `--revision "$BASE_SHA"`
+to `tune`, and skip the `cat` above: with a pinned revision, `refs/main` need
+not name the commit used. This run did not pin it, and that variant was not
+run.
 
 **3. Convert**, sweeping recipes rather than trusting a default.
 

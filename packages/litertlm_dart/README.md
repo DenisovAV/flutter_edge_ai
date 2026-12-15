@@ -92,7 +92,9 @@ await engine.close();
 ```
 
 - **`maxNumTokens`** is the context window: the prompt, the history and every
-  reply. The reply length is `ConversationConfig.maxOutputTokens`. On the CPU
+  reply. The reply length is `ConversationConfig.maxOutputTokens`, which
+  counts the thinking too: a thinking turn with a small cap can end with no
+  answer. On the CPU
   and the GPU a value below 1024 is raised to 1024 (the cache length those
   bundles bake). Unset, LiteRT-LM chooses, as in its Kotlin API: the bundle's
   `max_num_tokens`, else 4096 (at most 4096 on a GPU other than Apple's).

@@ -40,7 +40,9 @@ import 'thinking_token_budget.dart';
 /// Minimum context window (`max_num_tokens`) of a CPU or GPU `.litertlm`
 /// load: litertlm_dart's [lm.minCpuGpuContextTokens], where the floor is
 /// applied (`Engine.create`). `maxTokens` is the CONTEXT WINDOW, not the
-/// reply length; cap a reply with `maxOutputTokens` on the session.
+/// reply length; cap a reply with `maxOutputTokens` on the session, which
+/// counts the thinking too: a thinking turn with a small cap can end with no
+/// answer.
 const int kMinLitertlmContextTokens = minCpuGpuContextTokens;
 
 /// LiteRT-LM (.litertlm) inference engine. Pure factory: builds and returns a

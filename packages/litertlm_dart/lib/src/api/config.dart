@@ -587,7 +587,10 @@ final class ConversationConfig {
   /// there, so null is 0.8 / 40 / 0.95 / seed 1.
   final SamplerConfig? samplerConfig;
 
-  /// The most tokens a reply may have, thinking included.
+  /// The most tokens a reply may have, thinking included: a turn with
+  /// thinking on and a small cap can spend it all thinking and end with no
+  /// answer (a [ThinkingConfig.thinkingTokenBudget] below the cap leaves
+  /// room for one).
   final int? maxOutputTokens;
 
   /// Thinking for every message; `sendMessage` can override it per message.

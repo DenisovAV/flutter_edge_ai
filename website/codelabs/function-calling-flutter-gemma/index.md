@@ -609,18 +609,17 @@ It takes a Hugging Face checkpoint through LoRA fine-tuning, merges, exports to
 `.litertlm`, and bundles the result with metadata — five commands, because each
 stage fails differently and a single `run` would hide which one you are in.
 
-The commands below are checked against **litetune 0.11.2**: run end to end on
-2026-10-12 with 0.4.1, and every option and value they use is accepted by
-0.11.2's command line (checked on 2026-12-11; since 0.11 `convert` names its
-format: `litetune convert litertlm`). It pins LiteRT-LM 0.20.0 for verification
-and the 0.18.0 builder for conversion. The source is
+The commands below were run end to end on 2026-12-15 with litetune from GitHub
+at commit `67309eb6`, on an Apple M5 Pro, on CPU. Install that commit, not
+0.11.2 from PyPI: on this codelab 0.11.2's `verify --scorer tool-call` stops
+with `failed_harness` (exit 4), because LiteRT-LM 0.20 no longer logs the line
+it used to tell a malformed FunctionGemma call from a runtime failure. The fix
+is litetune #189; until a release carries it, use the pinned commit. That
+commit still calls itself 0.11.2 in `litetune --version`. Its verifier runs
+LiteRT-LM 0.20.0 and its converter the 0.18.0 builder. The completed Flutter
+app uses `flutter_edge_ai_litertlm` 1.23.0 and runs LiteRT-LM 0.20.1 through
+`litertlm_dart`; the verifier version is not the app runtime. The source is
 available on [GitHub](https://github.com/DenisovAV/litetune).
-
-The measurements below were taken with litetune 0.4.1, whose verifier ran
-LiteRT-LM 0.18; litetune 0.9.1 verifies on LiteRT-LM 0.19.1, and its changelog
-reports the same numbers on 0.18.0 and 0.19.1 for every family it measured. The
-completed Flutter app uses `flutter_edge_ai_litertlm` 1.23.0 and runs LiteRT-LM
-0.20.1 through `litertlm_dart`; the verifier version is not the app runtime.
 
 Converted with litetune 0.3.0 on Python 3.10 or 3.11? Convert again: with a
 relative `--output-dir`, as below, that version wrote a bundle without its GPU
@@ -635,9 +634,11 @@ have been running since Step 2, so this codelab sits inside the path the tool
 knows best.
 
 ```bash
-pip install litetune
+pip install "litetune @ git+https://github.com/DenisovAV/litetune@67309eb6c980036eb5a63d64ee1f6958891dd371"
 ```
 
+That needs `git` on the `PATH`, and nothing else: each stage builds its own
+environment the first time it runs, from a git install as from PyPI.
 **Linux, macOS or Windows**, Python 3.10–3.12. `convert` specifically needs
 Linux x86_64 or an Apple Silicon Mac; Windows runs `prepare`, `tune`, `verify`
 and `bundle`, but not `convert`. Python 3.13 runs `prepare`, `tune` and `bundle`
@@ -650,18 +651,15 @@ without it every invocation, `--help` included, dies in under a second:
 sudo apt-get install -y libvulkan1     # Debian/Ubuntu
 ```
 
-Use litetune 0.4.1 or later with a Python that uv installed: 0.4.0 could not
-start its stage environments there (`venv --copies` left `libpython` behind)
-and every stage reported `could_not_check`. The run above used uv's Python
-3.11 with 0.4.1.
+The run above used uv's Python 3.11.
 
 By default, `tune` and the float-reference side of `verify` choose CUDA, then
 Apple's Metal (`mps`), then CPU. The commands below set
 `LITETUNE_DEVICE=cpu` for a reproducible 270M run; CPU is workable at that
 size. `convert` always runs on CPU, while the converted side of `verify` has
 its own `--backend` flag. Each stage builds and caches its own environment,
-and they are not small: `convert` pulls about 1.6 GB, `tune` 588 MB and
-`verify` about 740 MB across its two environments. `litetune env` shows what
+and they are not small: on that run `convert` took 1.7 GB, `tune` 691 MB, and
+`verify` reused `tune`'s and added 117 MB. `litetune env` shows what
 is on disk, `litetune env --clean` removes it. Colab works out of the box.
 
 ### Your data declares the task
@@ -692,14 +690,13 @@ refuses a row whose call contradicts the declaration the prompt shows, and it
 is right to — training that teaches the model to argue with its own schema.
 
 Ninety rows are enough to run all five commands end to end and get a file out,
-and on this task they do move the number: 18 of 18 held-out calls against the
-stock model's 13. They are not enough to resolve much — the interval on 18 rows
+and on this task they do move the number: with the runtime's grammar off, which
+is what an app gets by default, the tuned model picks the right tool on 16 of 18
+held-out rows (`weight_only_wi8_afp32`) or 17 (`dynamic_wi8_afp32`), against
+12 for the stock model this codelab downloads; with the grammar on, 18 and 18
+against 15. They are not enough to resolve much — the interval on 18 rows
 is wider than most differences worth having — and they cost something that the
 score cannot see. `step_04_finetune/README.md` has both halves, measured.
-
-That score snapshot was recorded with litetune 0.1.7 and LiteRT-LM 0.16.1. A
-rerun on litetune 0.4.1 and LiteRT-LM 0.18.0 (2026-10-12) gave the tuned model
-the same 18 of 18 with the runtime's grammar on, and 16 of 18 with it off.
 
 ### The five commands
 
@@ -717,8 +714,7 @@ litetune prepare --data raw.jsonl --output-dir data --context-length 1024 \
                  --declarations tools.json
 
 # 2. Fine-tune. One epoch at a twentieth of the default rate, and on a CPU
-#    --dtype float32: bfloat16 has no hardware behind it there and ran 165x
-#    slower for the same loss.
+#    --dtype float32: bfloat16 has no hardware behind it there.
 litetune tune --model google/functiongemma-270m-it --data data/train.jsonl \
               --output-dir tuned --method lora --epochs 1 \
               --learning-rate 1e-5 --dtype float32 \
@@ -730,7 +726,8 @@ litetune convert litertlm --model tuned/model --output-dir artifacts \
                           --recipe dynamic_wi8_afp32 --recipe weight_only_wi8_afp32
 
 # 4. Measure what the conversion cost, against the float twin.
-#    `convert` names the artifact; look the filename up rather than build it.
+#    `convert` names the artifact (it was model.litertlm on this run); look
+#    the filename up rather than build it. Verify each recipe you converted.
 litetune verify --model artifacts/weight_only_wi8_afp32/<name>.litertlm \
                 --reference tuned/model --data data/heldout.jsonl \
                 --declarations tools.json --scorer tool-call \
@@ -757,12 +754,15 @@ model is served a prompt it never saw. The value has to be the **same**
 everywhere, and the wrong one produces a fluent wrong answer rather than an
 error.
 
-**`--learning-rate 1e-5`, one epoch**, because that is already the whole gain:
-18 of 18 held-out calls, the same score the default rate and three epochs
-reach. Tool choice is learned in the first pass. Raising the rate buys nothing
-here and spends the model's residual small talk — FunctionGemma is an action
-model, `google/mobile-actions` has 9654 rows (8693 of them training) and not one where the assistant
-writes a sentence after a tool result, so prose was never its job. If you want
+**`--learning-rate 1e-5`, one epoch**, because that already gets the tool
+choice: with the grammar on it is 18 of 18, as at three epochs and at 1e-4.
+With the grammar off, three epochs also fix two malformed `get_device_info`
+calls (18 of 18 on `weight_only`), and 1e-4 gets an argument wrong; 18 rows
+cannot resolve either difference, and nothing here measured what more training
+costs outside the four tools. `step_04_finetune/README.md` has the table.
+FunctionGemma is an action model, `google/mobile-actions` has 9654 rows (8693
+of them training) and not one where the assistant writes a sentence after a
+tool result, so prose was never its job. If you want
 the model to *discuss* what the tool returned, that is Gemma 4, which this app
 also ships.
 
@@ -778,9 +778,8 @@ base instead and both numbers come back unavailable, because one measurement
 cannot separate two effects.
 
 **`--recipe` has no default**, and litetune's own line for why is the right one
-to keep: *"A sweep of one is not a comparison."* Four of its six recipes reached a score;
-the two plain 4-bit ones were measured to a refusal, which is a result too.
-The two artifacts a sweep produces are 0.04% apart in bytes; nothing in file
+to keep: *"A sweep of one is not a comparison."*
+The two artifacts this sweep produced are 0.04% apart in bytes; nothing in file
 size, exit code or logs separates them, and running both against held-out data
 is the only thing that does.
 

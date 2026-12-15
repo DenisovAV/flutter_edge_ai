@@ -9,18 +9,17 @@ tools.json    the four declarations, the same ones lib/tools.dart holds
 raw.jsonl     90 prompt -> tool-call rows to train and score on
 ```
 
-The commands below are checked against **litetune 0.11.2**: run end to end on
-2026-10-12 with 0.4.1, and every option and value they use is accepted by
-0.11.2's command line (checked on 2026-12-11; since 0.11 `convert` names its
-format: `litetune convert litertlm`). It pins LiteRT-LM 0.20.0 for verification
-and the 0.18.0 builder for conversion. The project source
-is also available on [GitHub](https://github.com/DenisovAV/litetune).
-
-The measurements below were taken with litetune 0.4.1, whose verifier ran
-LiteRT-LM 0.18; litetune 0.9.1 verifies on LiteRT-LM 0.19.1, and its changelog
-reports the same numbers on 0.18.0 and 0.19.1 for every family it measured. The
-completed Flutter app uses `flutter_edge_ai_litertlm` 1.23.0 and runs LiteRT-LM
-0.20.1 through `litertlm_dart`; the verifier version is not the app runtime.
+The commands below were run end to end on 2026-12-15 with litetune from GitHub
+at commit `67309eb6`, on an Apple M5 Pro, on CPU. Install that commit, not
+0.11.2 from PyPI: on this codelab 0.11.2's `verify --scorer tool-call` stops
+with `failed_harness` (exit 4), because LiteRT-LM 0.20 no longer logs the line
+it used to tell a malformed FunctionGemma call from a runtime failure. The fix
+is litetune #189; until a release carries it, use the pinned commit. That
+commit still calls itself 0.11.2 in `litetune --version`. Its verifier runs
+LiteRT-LM 0.20.0 and its converter the 0.18.0 builder. The completed Flutter app uses
+`flutter_edge_ai_litertlm` 1.23.0 and runs LiteRT-LM 0.20.1 through
+`litertlm_dart`; the verifier version is not the app runtime. The project
+source is on [GitHub](https://github.com/DenisovAV/litetune).
 
 Converted with litetune 0.3.0 on Python 3.10 or 3.11? Convert again: with a
 relative `--output-dir`, as below, that version wrote a bundle without its GPU
@@ -43,7 +42,13 @@ fails on the tokenizer download and you never reach command 2. Nothing else in
 this codelab needs a token: the `.litertlm` the app downloads comes from the
 ungated `sasha-denisov/function-gemma-270M-it`.
 
-`pip install litetune` — **Linux, macOS or Windows**, Python 3.10–3.12.
+```bash
+pip install "litetune @ git+https://github.com/DenisovAV/litetune@67309eb6c980036eb5a63d64ee1f6958891dd371"
+```
+
+That needs `git` on the `PATH`, and nothing else: each stage builds its own
+environment the first time it runs, from a git install as from PyPI.
+**Linux, macOS or Windows**, Python 3.10–3.12.
 `convert` specifically needs Linux x86_64 or an Apple Silicon Mac; Windows runs
 `prepare`, `tune`, `verify` and `bundle`, but not `convert`. Python 3.13 runs
 `prepare`, `tune` and `bundle` but not `convert` or `verify`, because the export
@@ -51,18 +56,15 @@ toolchain pins `numpy==2.0.2` and that stops publishing wheels after 3.12. On
 Linux also `sudo apt-get install -y libvulkan1`, or every invocation — `--help`
 included — dies in under a second.
 
-Use litetune 0.4.1 or later with a Python that uv installed: 0.4.0 could not
-start its stage environments there (`venv --copies` left `libpython` behind)
-and every stage reported `could_not_check`. The run above used uv's Python
-3.11 with 0.4.1.
+The run above used uv's Python 3.11.
 
 By default, `tune` and the float-reference side of `verify` choose CUDA, then
 Apple's Metal (`mps`), then CPU. The commands below set
 `LITETUNE_DEVICE=cpu` for a reproducible 270M run; CPU is workable at that
 size. `convert` always runs on CPU, while the converted side of `verify` has
 its own `--backend` flag. The stage environments are cached and they are
-large: `convert` pulls ~1.6 GB, `tune` 588 MB and `verify` about 740 MB across
-its two environments. `litetune env` shows what is on disk and `litetune env
+large: on that run `convert` took 1.7 GB, `tune` 691 MB, and `verify` reused
+`tune`'s and added 117 MB. `litetune env` shows what is on disk and `litetune env
 --clean` removes it.
 
 This is alpha software, and it states what it has measured: six models end to
@@ -93,7 +95,7 @@ litetune prepare --data raw.jsonl --output-dir data --context-length 1024 \
 # 2. Fine-tune. One epoch at 1e-5 — a twentieth of the default rate — because
 #    72 rows that are all tool calls will happily eat the rest of the model;
 #    see "How hard to train" below. On a CPU add --dtype float32:
-#    bfloat16 has no hardware behind it there and ran 165x slower.
+#    bfloat16 has no hardware behind it there.
 litetune tune --model google/functiongemma-270m-it --data data/train.jsonl \
               --output-dir tuned --method lora --epochs 1 \
               --learning-rate 1e-5 --dtype float32 \
@@ -105,7 +107,8 @@ litetune convert litertlm --model tuned/model --output-dir artifacts \
                           --recipe dynamic_wi8_afp32 --recipe weight_only_wi8_afp32
 
 # 4. Measure what the conversion cost, against the float twin.
-#    `convert` names the artifact; look the filename up rather than build it.
+#    `convert` names the artifact (it was model.litertlm on this run); look
+#    the filename up rather than build it. Verify each recipe you converted.
 #    The prompt mode comes from the record `tune` left beside the checkpoint.
 litetune verify --model artifacts/weight_only_wi8_afp32/<name>.litertlm \
                 --reference tuned/model --data data/heldout.jsonl \
@@ -122,6 +125,9 @@ litetune bundle --output-dir bundle \
                 --train-metrics tuned/metrics.json \
                 --verify-manifest manifest.json
 ```
+
+`<commit-sha>` is the base-model commit you trained from: Hugging Face's cache
+records it in `hub/models--google--functiongemma-270m-it/refs/main`.
 
 `--prompt-mode runtime_rendered`, and `tools.json` passed to every stage, because
 that is how this app calls the model: the declarations go to LiteRT-LM, which
@@ -154,50 +160,59 @@ documents directory — `~/Library/Containers/dev.fluttergemma.functioncalling/D
 
 ## What this run actually measured
 
-This timing and score snapshot was recorded with litetune 0.1.7 and its
-LiteRT-LM 0.16.1 runtime, on a MacBook Pro M4 Pro: `prepare` a second, `tune`
-82s, `convert` 84s for `weight_only_wi8_afp32`, `verify` 52s. A rerun on
-litetune 0.4.1 and LiteRT-LM 0.18.0 (2026-10-12, same machine, on CPU) gave
-the tuned model the same 18 of 18 with the runtime's grammar on, and 16 of 18
-with it off; `tune` took 92s, `convert` 300s and `verify` 74s, on a first run
-that also built litetune's stage environments. The held-out split is
-18 rows, scored through the runtime's tool path — a call counts only when the
-operation name and every argument match.
+On 2026-12-15, with the pinned commit, on an Apple M5 Pro on CPU, every command
+above exited 0: `prepare` 51s, `tune` 133s, `convert` 176s for both recipes,
+`verify` 76s and 32s, `bundle` under a second. Those times include the first
+download of the base model and building `convert`'s and `verify`'s
+environments. The held-out split is 18 rows, scored through the runtime's tool
+path: a call counts only when the operation name and every argument match.
 
-| | picks the right tool |
-|---|---|
-| the published FunctionGemma this codelab downloads | 13 / 18 |
-| tuned here, one epoch at 1e-5 | 18 / 18 |
+| picks the right tool, of 18 | grammar off | grammar on |
+|---|---|---|
+| the published FunctionGemma this codelab downloads | 12 | 15 |
+| tuned here, `weight_only_wi8_afp32` | 16 | 18 |
+| tuned here, `dynamic_wi8_afp32` | 17 | 18 |
 
-The gain is in one place, and it is the place that matters: the base answers
-*"which system am I using?"* with a refusal in prose and never calls
-`get_device_info` — four of its five misses are that one tool. After training it
-calls, every time.
+"Grammar" is the runtime's constrained decoding; LiteRT-LM leaves it off unless
+the application turns it on, so the first column is what an app gets by
+default. When the tuned models pick the right tool, the arguments are right
+every time. The float checkpoint `tune` wrote scores 16 of 18 on the same rows,
+so neither recipe lost anything in conversion.
 
-Colours it already got right — a separate check, not part of the 18: asked for
-each of the six in six different phrasings, the stock model called
-`change_background_color` with the right colour every time. Measure the base
-first; the rows worth writing are the ones it gets wrong.
+Training fixes the base's worst habit: twice it answers a `get_device_info`
+question (*"am I on a phone or a desktop?"*) with a refusal in prose, and once
+it reads *"compute 144 * 12"* as a colour change. The tuned model calls the
+right tool on all three. What one epoch does not fix is the call's spelling on
+`get_device_info`: with the grammar off, the two `weight_only` misses are
+malformed calls to that tool that the runtime's parser refuses, so the app gets
+no call at all. With the grammar on, both come out right.
 
 ## How hard to train, and why gently is enough
 
-One epoch at 1e-5 is a twentieth of litetune's default, and it is not timidity:
-on this task it is already the whole gain. The held-out score is 18/18 at 1e-5,
-at 5e-5 and at three epochs of 2e-4 — the tool choice is learned in the first
-pass, and everything after that is spent on something else.
+One epoch at 1e-5 is a twentieth of litetune's default, and on this task it
+already gets the tool choice. Two stronger settings, each through `tune`,
+`convert` and `verify` on the same split:
 
-What it is spent on is worth knowing before you spend it. FunctionGemma is an
-action model: `google/mobile-actions`, the corpus it was tuned on, is 9654 rows (8693 train, 961 eval)
-of *developer, user, call* and **not one** row where the assistant writes a
-sentence after a tool result. Ending a turn at the call is what this model is
-for. The base still answers in prose now and then — that is residual Gemma 3
-behind the task tuning, not a promise — and more training on calls leaves less
-of it: at 1e-5 `multiply` is still narrated and the colour is not, at 5e-5
-neither is.
+| picks the right tool, of 18 | `weight_only`, grammar off | `dynamic`, grammar off | float checkpoint |
+|---|---|---|---|
+| 1 epoch at 1e-5 (the commands above) | 16 | 17 | 16 |
+| 3 epochs at 1e-5 | 18 | 17 | 17 |
+| 1 epoch at 1e-4 | 17 | 18 | 17 |
 
-So train for the thing the model is for, and keep the rate low because there is
-nothing further to gain by raising it. If you want a model that *talks* about
-what the tool returned, that is Gemma 4's job, and `complete/` ships it.
+With the grammar on, every setting picks the right tool 18 times of 18. At
+1e-4 one argument goes wrong in every mode and on both recipes: *"quick, 33
+times 3"* becomes 3 × 3. Three
+epochs at 1e-5 trained to the same bytes on a second run and scored the same.
+Its two extra rows are the malformed `get_device_info` calls, and 18 rows
+cannot resolve a difference of two. The commands stay at one epoch: nothing here
+measured what the extra epochs cost outside the four tools.
+
+FunctionGemma is an action model: `google/mobile-actions`, the corpus it was
+tuned on, is 9654 rows (8693 train, 961 eval) of *developer, user, call* and
+**not one** row where the assistant writes a sentence after a tool result.
+Ending a turn at the call is what this model is for. If you want a model that
+*talks* about what the tool returned, that is Gemma 4's job, and `complete/`
+ships it.
 
 Either way the app stays correct: it renders the tool's own result rather than
 waiting for the model to describe it, which is why the screen repaints whether

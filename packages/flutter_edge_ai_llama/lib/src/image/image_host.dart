@@ -1,0 +1,37 @@
+/// Where image generation runs, for the backend rules: which explicit GPU
+/// request is refused before a load, and what an unset backend asks
+/// llamadart for. Src-only.
+enum ImageGenHost {
+  /// The web: image generation through this provider is native only.
+  web('the web'),
+
+  /// Android: llamadart's image runtime is CPU only.
+  android('Android'),
+
+  /// iOS, a device or a simulator.
+  ios('iOS'),
+
+  /// macOS: llamadart's `auto` picks Metal, which has not run here.
+  macos('macOS'),
+
+  /// Windows.
+  windows('Windows'),
+
+  /// Linux x64: CPU and Vulkan have run (#866).
+  linuxX64('Linux x64'),
+
+  /// Any other native host (Linux arm64, …).
+  other('this platform');
+
+  const ImageGenHost(this.label);
+
+  /// The host's name in messages.
+  final String label;
+
+  /// Whether an explicit `gpu` has run here. Elsewhere it is refused.
+  bool get gpuHasRun => this == linuxX64;
+
+  /// Whether an unset backend lets llamadart choose (a GPU when it finds
+  /// one), where its choice has run. Elsewhere an unset backend is the CPU.
+  bool get unsetChoosesDevice => this == linuxX64;
+}

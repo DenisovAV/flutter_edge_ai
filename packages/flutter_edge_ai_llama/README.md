@@ -267,6 +267,7 @@ They shipped in core 2.3.2; typed tool history requires core 2.4.0; the embeddin
 
 - [Full documentation](https://flutteredge.ai/docs/llama).
 - [Advanced API usage](doc/advanced_usage.md): tools, thinking, independent chats, media and LoRA.
+- [Image generation](doc/image_generation.md): experimental text-to-image, its setup, backends, limits and licences.
 - [Platform setup and qualification](doc/platforms.md): current capabilities, setup requirements and qualification gaps.
 - [Example walkthrough](example/README.md): first run and a short showcase sequence.
 - [Contributor checks](doc/development.md): tests, builds and package validation.

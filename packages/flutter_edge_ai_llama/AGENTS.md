@@ -11,7 +11,8 @@ LlamaEmbeddingBackend registers self-contained GGUF through core's embedding SPI
 - Run `python3 tool/verify.py contracts` and `python3 tool/verify.py package`.
   The latter validates hosted consumers without workspace resolution or overrides.
 - Shipped code uses `engine.dart` and conditional `engine_web.dart`, never core src.
-- Public exports are the inference provider, embedding backend and projector resolver. Tool messages use core types.
+- Public exports are the inference provider, embedding backend, projector resolver
+  and image generator provider ([image generation](doc/image_generation.md)). Tool messages use core types.
   Implementation classes and diagnostics stay internal; the loader factory is internal and test-only.
 - Model/device lanes require machine-reported execution of the selected smoke.
   Optional features use `verify.py capabilities` with explicit compatible fixtures.

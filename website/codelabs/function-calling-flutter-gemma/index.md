@@ -589,7 +589,9 @@ So do this part first, not when you reach command 1:
 
 1. Open [the model page](https://huggingface.co/google/functiongemma-270m-it)
    and request access.
-2. When it is granted, `hf auth login` (or export `HF_TOKEN`).
+2. When it is granted, export `HF_TOKEN`, as this run did (or run
+   `hf auth login`, which needs `pip install huggingface_hub` for the `hf`
+   command).
 
 Without it `prepare` fails on the tokenizer download and you never reach
 `tune`. This is the only place in the codelab that needs a token — the
@@ -618,7 +620,8 @@ whose merge commit is the pinned one; until a release carries it, use that
 commit. It still calls itself 0.11.2 in `litetune --version`. Its verifier runs
 LiteRT-LM 0.20.0 and its converter the 0.18.0 builder. The completed Flutter
 app declares `flutter_edge_ai_litertlm: ^1.23.0`, which on 2026-12-15 resolves
-to 1.24.1 and runs LiteRT-LM 0.20.2 through `litertlm_dart` 0.20.2+1; the
+to a 1.24.x (which one depends on your Flutter version) and runs LiteRT-LM
+0.20.2 through `litertlm_dart` 0.20.2+1; the
 verifier version is not the app runtime. The source is available on
 [GitHub](https://github.com/DenisovAV/litetune).
 
@@ -634,15 +637,31 @@ end — `google/functiongemma-270m-it` with the tool-call scorer, plus
 have been running since Step 2, so this codelab sits inside the path the tool
 knows best.
 
+Install litetune into a virtual environment of its own, with Python 3.11 as
+on this run. This run used uv, seeding the environment with `pip`:
+
 ```bash
-# Remove a litetune from PyPI first: it is also 0.11.2, so pip would keep it.
+uv venv --python 3.11 --seed .venv
+source .venv/bin/activate
+```
+
+With a Python 3.11 already installed, `python3.11 -m venv .venv` does the same.
+Install inside that environment, not with pipx or `uv tool`: `pip uninstall`
+does not touch those, and a litetune they put on the `PATH` can shadow this one.
+Remove any litetune from PyPI first, because the pinned commit also calls
+itself 0.11.2 and pip would keep the old one:
+
+```bash
 pip uninstall -y litetune
 pip install "litetune @ git+https://github.com/DenisovAV/litetune@67309eb6c980036eb5a63d64ee1f6958891dd371"
-# Must print the git+...@67309eb6... URL, not litetune==0.11.2.
 pip freeze | grep litetune
 ```
 
-`litetune --version` cannot tell the two apart; `pip freeze` can. That needs
+The last line must print
+`litetune @ git+https://github.com/DenisovAV/litetune@67309eb6c980036eb5a63d64ee1f6958891dd371`,
+not `litetune==0.11.2`; `litetune --version` cannot tell the two apart.
+
+The install needs
 `git` on the `PATH`, and nothing else: each stage builds its own environment
 the first time it runs, from a git install as from PyPI.
 **Linux, macOS or Windows**, Python 3.10–3.12. `convert` specifically needs
@@ -654,8 +673,10 @@ that stops publishing wheels after 3.12. On Linux you also need `libvulkan1` —
 without it every invocation, `--help` included, dies in under a second:
 
 ```bash
-sudo apt-get install -y libvulkan1     # Debian/Ubuntu
+sudo apt-get install -y libvulkan1
 ```
+
+That is the Debian/Ubuntu package name.
 
 The run above used uv's Python 3.11.
 
@@ -700,7 +721,10 @@ constrained decoding: with it on, LiteRT-LM holds any call the model writes
 to the form of a declared tool (the model can still answer in prose).
 Natively (Android, iOS and desktop) this app runs with it on, because
 `litertlm_dart` enables it on every conversation that has tools and
-`complete/` always passes its four. With the grammar on, the
+`complete/` passes its four whenever the chat allows tool calls. On the web
+`litertlm_dart` never turns it on
+(`packages/litertlm_dart/lib/src/web/engine_web.dart`), so there the stock
+model runs in the grammar-off mode. With the grammar on, the
 tuned model writes the right call — tool name and every argument — on 18 of 18
 held-out rows with either recipe (`weight_only_wi8_afp32`,
 `dynamic_wi8_afp32`), against 14 for the stock model this codelab downloads.
@@ -714,34 +738,71 @@ and what training costs outside the four tools was not measured here.
 
 ### The five commands
 
-Run them from `step_04_finetune/`.
+Run them from `step_04_finetune/`, in one terminal: the step after command 2 sets a
+variable that command 5 reads. Each command is separate because each fails
+differently. The blocks hold commands only, no comments, so they paste the same
+into bash and into the default zsh on macOS.
+
+First put litetune on the CPU, which keeps this tutorial's measurements
+reproducible. Leave it unset to let litetune pick CUDA, then Apple's Metal
+(`mps`), then the CPU.
 
 ```bash
-# Keep this tutorial's measurements reproducible. Unset it to let litetune
-# auto-select CUDA, then MPS, then CPU.
 export LITETUNE_DEVICE=cpu
+```
 
-# 1. Split, and reject rows that cannot be scored. Seconds.
+**1. Split**, and reject rows that cannot be scored. Seconds.
+
+```bash
 litetune prepare --data raw.jsonl --output-dir data --context-length 1024 \
                  --tokenizer google/functiongemma-270m-it \
                  --base-model google/functiongemma-270m-it \
                  --declarations tools.json
+```
 
-# 2. Fine-tune. One epoch at a twentieth of the default rate, and on a CPU
-#    --dtype float32, as this run did.
+**2. Fine-tune.** One epoch at 1e-5, a twentieth of the default rate; see
+the learning-rate paragraph below. On a CPU pass `--dtype float32`, as this run did.
+
+```bash
 litetune tune --model google/functiongemma-270m-it --data data/train.jsonl \
               --output-dir tuned --method lora --epochs 1 \
               --learning-rate 1e-5 --dtype float32 \
               --prompt-mode runtime_rendered --declarations tools.json
+```
 
-# 3. Convert, sweeping recipes rather than trusting a default.
+Right after it, record which commit of `google/functiongemma-270m-it` it
+trained on. `tune` downloads the repository's `main`, and Hugging Face's cache
+writes the commit that `main` pointed to into
+`hub/models--google--functiongemma-270m-it/refs/main` under `$HF_HOME`, which
+defaults to `~/.cache/huggingface` (`$XDG_CACHE_HOME/huggingface` when that is
+set; with `HF_HUB_CACHE` set, the file is directly under it). Any later
+download of `main` rewrites that file, so read it now:
+
+```bash
+BASE_SHA=$(cat "${HF_HUB_CACHE:-${HF_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/huggingface}/hub}/models--google--functiongemma-270m-it/refs/main")
+echo "$BASE_SHA"
+```
+
+It must print 40 hexadecimal characters; on this run it was
+`39eccb091651513a5dfb56892d3714c1b5b8276c`. `bundle` refuses `main`, and
+nothing checks the value against the training, so a wrong one goes into the
+bundle silently. To pin the commit up front instead, pass it to
+`tune --revision`; this run did not.
+
+**3. Convert**, sweeping recipes rather than trusting a default.
+
+```bash
 litetune convert litertlm --model tuned/model --output-dir artifacts \
                           --train-metrics tuned/metrics.json \
                           --recipe dynamic_wi8_afp32 --recipe weight_only_wi8_afp32
+```
 
-# 4. Measure what the conversion cost, against the float twin, once per
-#    recipe, each into its own manifest. On this run `convert` named both
-#    artifacts model.litertlm; if yours prints another name, use that.
+**4. Measure what the conversion cost**, against the float twin, once per
+recipe, each into its own manifest. On this run `convert` named both artifacts
+`model.litertlm`; if yours prints another name, use that. The prompt mode comes
+from the record `tune` left beside the checkpoint.
+
+```bash
 litetune verify --model artifacts/weight_only_wi8_afp32/model.litertlm \
                 --reference tuned/model --data data/heldout.jsonl \
                 --declarations tools.json --scorer tool-call \
@@ -750,38 +811,30 @@ litetune verify --model artifacts/dynamic_wi8_afp32/model.litertlm \
                 --reference tuned/model --data data/heldout.jsonl \
                 --declarations tools.json --scorer tool-call \
                 --backend cpu --json > manifest-dynamic.json
+```
 
-# 5. Package one artifact with what was measured about it. --verify-manifest
-#    must be the manifest of the same file as --model: for a tool-call bundle
-#    nothing checks that they match.
+**5. Package one artifact** with what was measured about it. `--verify-manifest`
+must be the manifest of the same file as `--model`: for a tool-call bundle
+nothing checks that they match.
+
+```bash
 litetune bundle --output-dir bundle \
                 --model artifacts/weight_only_wi8_afp32/model.litertlm \
                 --declarations tools.json --prompt-mode runtime_rendered \
                 --base-model google/functiongemma-270m-it \
-                --base-model-revision <commit-sha> \
+                --base-model-revision "$BASE_SHA" \
                 --adapter tuned/adapter \
                 --train-metrics tuned/metrics.json \
                 --verify-manifest manifest-weight_only.json
 ```
 
-`<commit-sha>` is the 40-character commit of `google/functiongemma-270m-it`
-that `tune` trained on. `bundle` refuses `main`, and nothing checks the value
-you give, so a wrong one goes into the bundle silently. `tune` downloads the
-repository's `main`, and Hugging Face's cache writes the commit that `main`
-pointed to into
-`~/.cache/huggingface/hub/models--google--functiongemma-270m-it/refs/main`
-(`$HF_HOME/hub/…` if you set `HF_HOME`, `$HF_HUB_CACHE/…` if you set that).
-Read it right after `tune`: any later download of `main` rewrites that file.
-On this run it was `39eccb091651513a5dfb56892d3714c1b5b8276c`. To pin it up
-front instead, pass the same sha to `tune --revision`; this run did not.
-
-`bundle` passes with three notes that are expected here: `--wire-convention`
-was not given (only `multiply` has two properties, and `a`, `b` are already in
-sorted order, so either convention renders these tools the same);
-`base_float` was not measured (the untuned base in float, which a training gain
-is measured against; the stock comparison above was a separate `verify`); and
-its `manifest.json` status is inconclusive because no run manifest was given
-to it (what was measured is in `report.json`).
+`bundle` prints `passed`, and among its notes three are expected here:
+`--wire-convention` was not given (only `multiply` has two properties, and `a`,
+`b` are already in sorted order, so either convention renders these tools the
+same); `base_float` was not measured (the untuned base in float, which a
+training gain is measured against; the stock comparison above was a separate
+`verify`); and the `manifest.json` it writes has status inconclusive, because
+no run manifest was given to it (what was measured is in `report.json`).
 
 Four of those flags decide something, and it is worth knowing which.
 
@@ -794,13 +847,14 @@ everywhere, and the wrong one produces a fluent wrong answer rather than an
 error.
 
 **`--learning-rate 1e-5`, one epoch**, because with the grammar on — what the
-app runs — that already writes every held-out call right, 18 of 18 on both
+native app runs — that already writes every held-out call right, 18 of 18 on both
 recipes, as three epochs do. At 1e-4 one argument goes wrong on both recipes
 (*"quick, 33 times 3"* becomes 3 × 3: 17 of 18). With the grammar off, three
 epochs also fix two `get_device_info` calls the runtime's parser refused
 (18 of 18 on `weight_only`); 18 rows cannot resolve that difference, and
 nothing here measured what more training costs outside the four tools.
 `step_04_finetune/README.md` has the table.
+
 FunctionGemma is an action model, `google/mobile-actions` has 9654 rows (8693
 of them training) and not one where the assistant writes a sentence after a
 tool result, so prose was never its job. If you want
@@ -830,20 +884,31 @@ Commands 4 and 5 are what let you say anything about it.
 
 ### Then open it in the app
 
-Here is the punchline, and it is a small one on purpose. Run `complete/`,
-choose **Open a .litertlm from disk**, paste the absolute path that `convert`
-printed, and the app runs your model.
+Here is the punchline, and it is a small one on purpose: the app runs your
+model the way it runs the ones it downloads.
 
 Both recipes write `model.litertlm`, and the app names a model from disk by
-its file name, so give each a name of its own before you open the second one —
-for example `functiongemma-tuned-weight_only.litertlm` and
-`functiongemma-tuned-dynamic.litertlm`.
+its file name and reads it where it is: it copies nothing. So copy the
+artifact to a name of its own first, and give the app the absolute path of the
+copy. On macOS the app is sandboxed and cannot read the step directory, so the
+copy goes into its own documents directory, which exists once the app has run
+at least once:
 
-On macOS the app is sandboxed, so a path under `~/Downloads` or in a scratch
-directory is not readable from inside it. Copy the file into the app's own
-documents directory first —
-`~/Library/Containers/dev.fluttergemma.functioncalling/Data/Documents/` — and
-paste that path instead.
+```bash
+cp artifacts/weight_only_wi8_afp32/model.litertlm ~/Library/Containers/dev.fluttergemma.functioncalling/Data/Documents/functiongemma-tuned-weight_only.litertlm
+echo ~/Library/Containers/dev.fluttergemma.functioncalling/Data/Documents/functiongemma-tuned-weight_only.litertlm
+```
+
+On Linux the copy can stay in the step directory:
+
+```bash
+cp artifacts/weight_only_wi8_afp32/model.litertlm functiongemma-tuned-weight_only.litertlm
+echo "$PWD/functiongemma-tuned-weight_only.litertlm"
+```
+
+Then run `complete/`, choose **Open a .litertlm from disk**, and paste the path
+`echo` printed. For the other recipe, do the same with `dynamic_wi8_afp32` and
+`functiongemma-tuned-dynamic.litertlm`.
 
 Not one line of Dart changes. The `.litertlm` you produced is a `.litertlm`,
 and the only thing that differs is where the bytes are:

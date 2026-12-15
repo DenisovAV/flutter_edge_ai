@@ -71,16 +71,12 @@ LITERTLM_KERNEL_WG_PATCH=0 bash "$SCRIPT_DIR/patch_c_api.sh" "$LITERT_LM_DIR"
 # libGemmaModelConstraintProvider (FST tool-call constraints) from upstream's
 # LFS prebuilt/ and checked its Constraint ABI against the source. From
 # native-v0.20.0 the tool-call constraints are built with LLGuidance from
-# source (patch_c_api.sh section 29), so libLiteRtLm links no provider and none
+# source (upstream since d5077e4e, patch_c_api.sh section 29 before), so libLiteRtLm links no provider and none
 # ships; the check after the build refuses a libLiteRtLm that still names one.
 # The LFS pull stays for upstream's other prebuilt (Dawn), which a target of
 # the tree may name; the provider it also pulls is linked by nothing.
 echo "Pulling LFS files..."
 git lfs pull --include="prebuilt/macos_arm64/*"
-grep -q 'llg_constraint_provider_or_noop' runtime/conversation/model_data_processor/gemma_data_processor.bzl || {
-  echo "ERROR: the Gemma data processors no longer link LLGuidance (patch_c_api.sh section 29)." >&2
-  exit 1
-}
 
 # 5. Build
 echo "Building with Bazel..."
@@ -112,8 +108,7 @@ install_name_tool -add_rpath '@loader_path/../../..' "$PREBUILT_DIR/libLiteRtLm.
 
 # No companion library ships. Up to native-v0.19.1 Google's prebuilt Gemma
 # constraint provider and Metal accelerator were copied here. From
-# native-v0.20.0 the tool-call constraints come from LLGuidance (patch_c_api.sh
-# section 29) and libLiteRtLm links the Metal accelerator in
+# native-v0.20.0 the tool-call constraints come from LLGuidance and libLiteRtLm links the Metal accelerator in
 # (runtime/executor:default_static_gpu_accelerator, set by
 # LiteRtStaticLinkedAcceleratorGpuDef when the library loads), which LiteRT's
 # gpu_registry registers before it dlopens anything (0.20 migration decision
@@ -280,7 +275,7 @@ check_dlopened_frameworks() {
   [ "$missing" -eq 0 ] || exit 1
 }
 # No constraint provider, linked or named: the tool-call constraints are
-# LLGuidance's (patch_c_api.sh section 29). No `grep -q` (pipefail, see above).
+# LLGuidance's (upstream since d5077e4e, patch_c_api.sh section 29 before). No `grep -q` (pipefail, see above).
 check_no_constraint_provider() {
   local dir="$1" named
   require_library "$dir/libLiteRtLm.dylib"

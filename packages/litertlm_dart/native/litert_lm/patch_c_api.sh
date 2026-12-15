@@ -16,8 +16,6 @@
 #
 # 28. Apple: Metal argument buffers stay on (every run of this line is with them
 #     on; upstream's off mode, fixed for Gemma 4 in v0.20.2, is not measured here)
-# 29. Tool-call constraints from LLGuidance (every tool_choice), not FST
-#     (an anchor since d5077e4e, which deleted the FST provider)
 # 34. Android OpenCL: a work group that does not fit the compiled kernel fails
 #     at engine create, and the create is retried with a lower limit
 # 35. ML Drift: a serialized inference context is verified with a table limit
@@ -35,8 +33,11 @@
 # native-v0.21.0-dev.20261214 (LiteRT-LM main d5077e4e, the
 # 0.21.0-nightly.20261214 tree minus its Package.swift commit; LiteRT
 # 5d111371, ML Drift 22c0ba79, TensorFlow 2b1a2b68; XNNPACK and sentencepiece
-# unchanged): section 29 is an anchor (upstream 4491d04a and 644308d7 delete
-# the FST provider and its build flag); section 31 is dropped (decided
+# unchanged): sections 18 and 29 are deleted (anchors only re-check
+# upstream source: 18 on f36e1303's rewind bookkeeping, 29 on upstream
+# 4491d04a and 644308d7 deleting the FST provider and its build flag, so
+# LLGuidance is the only provider; verify_tarball_manifest.sh still refuses a
+# provider in any archive); section 31 is dropped (decided
 # 2026-12-13: FunctionGemma's template sorts its arguments as LLGuidance's FC
 # grammar does); section 40 is dropped (LiteRT 4fb4ac63ce fixes the same
 # elementwise broadcasting layouts); sections 33 and 42 are re-made on moved
@@ -47,7 +48,7 @@
 # 0.21.0-nightly.20261211 tree; LiteRT, ML Drift, TensorFlow and XNNPACK pins
 # unchanged): section 42 (main's CPU conversation switch, native-v0.20.2) joins
 # the line, re-made on upstream's released-handler skip (b7745916) and shared
-# clone copy (f2cd25b1); section 18 is an anchor on upstream f36e1303; section
+# clone copy (f2cd25b1); section 18 became an anchor on upstream f36e1303; section
 # 16 follows upstream declaring session_ last (20be9795); sections 23, 25 and
 # 33 are re-made on moved context only; section 17's patch is re-made on
 # upstream's sentencepiece.patch, which accepts "\0\0" too (25e5136d).
@@ -903,35 +904,6 @@ BUILDEOF
 fi
 echo "  OK: section 17 test target in support/tokenizer"
 
-# ── 18. Rewind bookkeeping (upstream PR #4197: LiteRT-LM #3947, #4195) ──
-# Anchor only since 9fb36391. 0.19.0's RollBackProcessedTokens turned the token
-# before a rewind target into a pending token with no embedding (fixed by
-# v0.20.0's 0101cf3b, LookupPendingTokenEmbeddings), and a rewind left
-# last_prefill_token_id at the last token prefilled (#4195), which the patch
-# up to native-v0.21.0-dev.20261205 restored in both execution managers'
-# SetCurrentStep. Upstream f36e1303 ("Restore the token that a decode starts
-# from when a session rewinds") does the same in SetCurrentStep and, for
-# section 16's SaveContext checkpoints, in RestoreContext
-# (UpdateLastPrefillTokenId). The checks keep both premises.
-# Upstream's is stricter than the patch was: a step whose previous step holds
-# no token is an InternalError (the patch left the token as it was), and it
-# takes token_ids[0] even when negative (the patch skipped those). It runs on
-# RestoreContext, section 16's path with rewinding off, too; device runs of
-# the stop-rewind suite are what check it.
-grep -qF 'LookupPendingTokenEmbeddings(' "$DIR/runtime/executor/llm_litert_compiled_model_executor.cc" || {
-  echo "  ERROR: section 18: upstream's pending-token embedding lookup (0101cf3b) is gone" >&2
-  exit 1
-}
-for em in serial_execution_manager.cc threaded_execution_manager.cc; do
-  n=$(grep -cF 'return UpdateLastPrefillTokenId(*llm_executor, *session_info);' \
-    "$DIR/runtime/framework/resource_management/$em" || true)
-  if [ "$n" -lt 2 ]; then
-    echo "  ERROR: section 18: $em no longer restores last_prefill_token_id in SetCurrentStep and RestoreContext (upstream f36e1303)" >&2
-    exit 1
-  fi
-done
-echo "  OK: section 18: a rewind restores the last prefill token (upstream f36e1303)"
-
 # ── 19. Android: the statically linked GPU accelerator is OpenCL only ──
 # libLiteRtLm links runtime/executor:default_static_gpu_accelerator on Apple
 # and Android. Up to v0.19.1 Android's was LiteRT's combined ML Drift
@@ -1162,7 +1134,8 @@ fi
 # from words().data() instead: the begin pointer and vocab_size sit at the
 # same offsets in both layouts, and they are all CompositeLogitMask and the
 # mask runner read. From native-v0.20.0 the tool constraint is LLGuidance's
-# (section 29), built into this runtime with its own standard library, so no
+# (section 29 up to native-v0.21.0-dev.20261211, upstream's only provider
+# since d5077e4e), built into this runtime with its own standard library, so no
 # mask crosses a standard-library boundary any more; the copy stays because it
 # is right for any BitmapLogitMask, and its test (a user bitmap holding more
 # words than its vocabulary needs) runs in the Linux CI build. Applied on
@@ -1204,30 +1177,6 @@ fi
   exit 1
 }
 echo "  OK: section 28: Metal argument buffers on (Apple)"
-
-# ── 29. Tool-call constraints from LLGuidance, not the prebuilt FST provider ──
-# Up to LiteRT-LM 9fb36391 the Gemma 3, Gemma 4 and FunctionGemma tool-call
-# constraints came from Google's prebuilt libGemmaModelConstraintProvider (FST)
-# by default, which knew only "call a tool or not" (every tool_choice but auto
-# failed with FailedPrecondition); this section turned it off
-# (enable_fst_constraints=false in .bazelrc) so the processors built them with
-# LLGuidance, which implements every tool_choice (0.20 migration decision D8).
-# Upstream 4491d04a and 644308d7 (in d5077e4e) delete the FST provider, its
-# prebuilt binaries and the build flag: LLGuidance is the only provider. Anchor
-# only: the Gemma data processors must link LLGuidance and nothing may name the
-# FST path again.
-GDP_BZL="$DIR/runtime/conversation/model_data_processor/gemma_data_processor.bzl"
-grep -q '"//runtime/components/constrained_decoding:llg_constraint_provider_or_noop",' "$GDP_BZL" || {
-  echo "  ERROR: section 29: the Gemma data processors no longer link LLGuidance" >&2
-  exit 1
-}
-if grep -rqE 'enable_fst_constraints|LITERT_LM_USE_FST_TOOL_CALL_CONSTRAINTS|gemma_model_constraint_provider' \
-    "$DIR/build_config" "$DIR/runtime/conversation" "$DIR/runtime/components/constrained_decoding" \
-    "$DIR/.bazelrc"; then
-  echo "  ERROR: section 29: the FST constraint provider is back in the tree" >&2
-  exit 1
-fi
-echo "  OK: section 29: tool-call constraints from LLGuidance alone (upstream 4491d04a)"
 
 # ── 33. Text LoRA sessions (upstream 4d4fd6e5 + backport of LiteRT-LM PR #2508) ──
 # The public source (v0.20.0, v0.20.1 and main) refuses every text LoRA: ResourceManager

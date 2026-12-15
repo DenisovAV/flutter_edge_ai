@@ -92,7 +92,7 @@ INTENTIONAL_DROPS=(
   "windows_x86_64:libwebgpu_dawn.dll"
   # native-v0.20.0: Google's prebuilt Gemma constraint provider (FST) is
   # gone. The tool-call constraints are built with LLGuidance from source
-  # (patch_c_api.sh section 29) and libLiteRtLm links no provider; FORBIDDEN
+  # (upstream since d5077e4e, patch_c_api.sh section 29 before) and libLiteRtLm links no provider; FORBIDDEN
   # below keeps a stale copy out of every archive.
   "android_arm64:libGemmaModelConstraintProvider.so"
   "ios_arm64:libGemmaModelConstraintProvider.dylib"
@@ -328,7 +328,7 @@ FORBIDDEN=(
   "windows_x86_64:libwebgpu_dawn.dll"
   # native-v0.20.0: no Gemma constraint provider in any archive. The
   # tool-call constraints are LLGuidance's, compiled into libLiteRtLm
-  # (patch_c_api.sh section 29); a copy left in prebuilt/ is dead weight that
+  # (upstream since d5077e4e, patch_c_api.sh section 29 before); a copy left in prebuilt/ is dead weight that
   # an older hook would still bundle. The SwiftPM zips are checked below.
   "android_arm64:*GemmaModelConstraintProvider*"
   "ios_arm64:*GemmaModelConstraintProvider*"
@@ -491,7 +491,7 @@ for new in "$DIST_DIR"/litertlm-windows_x86_64.tar.gz; do
   done
 done
 # No macOS companion is left for a SwiftPM zip (native-v0.20.0): not the
-# Metal accelerator (decision D1), not the constraint provider (section 29).
+# Metal accelerator (decision D1), not the constraint provider (LLGuidance).
 # Up to native-v0.19.1 the release carried both as xcframework zips beside a
 # checksums_spm_macos.txt; none of them may come back.
 for f in "$DIST_DIR"/*; do

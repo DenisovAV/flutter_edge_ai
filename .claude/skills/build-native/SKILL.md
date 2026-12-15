@@ -635,8 +635,9 @@ If anything other than `.framework/` is in there, App Store will reject with ITM
 
 The litertlm smoke suite never passes a tool to a session, so nothing in checks
 1–8 builds a tool-call constraint. From native-v0.20.0 the constraints are
-LLGuidance's, compiled into libLiteRtLm (`patch_c_api.sh` §29; from
-native-v0.21.0-dev.20261214 upstream has no other provider and §31 is gone), and no constraint provider ships:
+LLGuidance's, compiled into libLiteRtLm (`patch_c_api.sh` §29 up to
+native-v0.21.0-dev.20261211; from native-v0.21.0-dev.20261214 upstream has no
+other provider, and §29 and §31 are gone), and no constraint provider ships:
 the build scripts, `check_linux_bundle.py` and `verify_tarball_manifest.sh`
 refuse one. Up to native-v0.19.1 the constraints came from
 `libGemmaModelConstraintProvider`, a Google prebuilt against a `Constraint`

@@ -113,16 +113,12 @@ LITERTLM_KERNEL_WG_PATCH=1 bash "$SCRIPT_DIR/patch_c_api.sh" "$LITERT_LM_DIR"
 # 4. No prebuilt companion. Up to native-v0.19.1 this fetched Google's prebuilt
 # libGemmaModelConstraintProvider.so (FST tool-call constraints) and checked its
 # Constraint ABI against the source. From native-v0.20.0 the tool-call
-# constraints are built with LLGuidance from source (patch_c_api.sh section 29),
+# constraints are built with LLGuidance from source (upstream since d5077e4e, patch_c_api.sh section 29 before),
 # so libLiteRtLm.so links no provider and none ships; step 9 refuses a library
 # that still names one. The LFS pull stays for upstream's other prebuilt files a
 # target of the tree may name; the provider it also pulls is linked by nothing.
 echo "Pulling LFS files..."
 git lfs pull --include="prebuilt/android_arm64/*"
-grep -q 'llg_constraint_provider_or_noop' runtime/conversation/model_data_processor/gemma_data_processor.bzl || {
-  echo "ERROR: the Gemma data processors no longer link LLGuidance (patch_c_api.sh section 29)." >&2
-  exit 1
-}
 
 # 5. Build for Android arm64
 echo ""
@@ -272,14 +268,14 @@ echo "  libLiteRtDispatch_MediaTek.so → $PREBUILT_DIR/"
 #    not be dlopen'ed. Google's own Android SDKs ship no Dawn either. Up to
 #    native-v0.19.1 Google's prebuilt Gemma constraint provider was copied here;
 #    from native-v0.20.0 the tool-call constraints come from LLGuidance
-#    (patch_c_api.sh section 29) and no provider ships.
+#    (upstream since d5077e4e, patch_c_api.sh section 29 before) and no provider ships.
 echo ""
 echo "=== Removing stale companion libs ==="
 # PREBUILT_DIR outlives builds: drop copies an older build left there, or they
 # get packed into the tarball again.
 if [ -f "$PREBUILT_DIR/libGemmaModelConstraintProvider.so" ]; then
   rm -f "$PREBUILT_DIR/libGemmaModelConstraintProvider.so"
-  echo "  removed stale libGemmaModelConstraintProvider.so (LLGuidance constraints, section 29)"
+  echo "  removed stale libGemmaModelConstraintProvider.so (LLGuidance constraints)"
 fi
 for lib in libLiteRtGpuAccelerator.so \
            libLiteRtClGlAccelerator.so \
@@ -345,7 +341,7 @@ echo ""
 echo "Symbols (libLiteRtLm.so):"
 nm -D "$PREBUILT_DIR/libLiteRtLm.so" 2>/dev/null | grep -i "litert_lm_engine_create\|SetPendingSamplerParams" | head -5
 # No constraint provider, NEEDED or named: the tool-call constraints are
-# LLGuidance's (patch_c_api.sh section 29). No `grep -q` (pipefail).
+# LLGuidance's (upstream since d5077e4e, patch_c_api.sh section 29 before). No `grep -q` (pipefail).
 if [ ! -s "$PREBUILT_DIR/libLiteRtLm.so" ]; then
   echo "ERROR: $PREBUILT_DIR/libLiteRtLm.so is missing or empty" >&2
   exit 1

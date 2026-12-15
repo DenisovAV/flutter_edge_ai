@@ -187,7 +187,7 @@ final _litertlmBundle = _NativeBundle(
   // 0.21.0-dev.20261211: a pre-release from LiteRT-LM main 9fb36391 (the
   // 0.21.0-nightly.20261211 tree; LiteRT a5d835ce, ML Drift e818dd26 and C
   // API 1.2 unchanged), all seven archives to be rebuilt. Adds section 42
-  // (main's CPU conversation switch, #920); section 18 is upstream's
+  // (main's CPU conversation switch, #920); section 18 became upstream's
   // (f36e1303). The NVIDIA archives keep the -a bytes (same LiteRT pin).
   //
   // 0.21.0-dev.20261205-a: the seven archives of 0.21.0-dev.20261205,
@@ -448,7 +448,7 @@ final _litertlmBundle = _NativeBundle(
   // Up to native-v0.19.1 also Google's prebuilt GemmaModelConstraintProvider
   // (every platform) and, on Apple, the Metal accelerator as
   // LiteRtLmMetalAccelerator. From native-v0.20.0 the tool-call constraints
-  // are built with LLGuidance (patch_c_api.sh section 29) and libLiteRtLm links
+  // are built with LLGuidance and libLiteRtLm links
   // the Metal accelerator in (0.20 migration decision D1), so no archive
   // carries either, and the macOS companions' framework staging (#247, #689)
   // is gone with them: on macOS and iOS only LiteRtLm and StreamProxy ship.

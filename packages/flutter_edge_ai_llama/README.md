@@ -23,8 +23,8 @@ on **0.17.5** / **0.17.3**, and 0.0.3 to 0.0.5 used **0.15.1** / **0.15.0**). Th
 (see [platforms](doc/platforms.md)). Connector CI uses Flutter
 3.47.1 / Dart 3.13.1 for reproducible checks. Native EmbeddingGemma 2 text embeddings are described in
 [the embedding guide](doc/embeddings.md). macOS CPU/Metal (llamadart 0.15.1,
-0.17.5 (#764), 0.20.1, 0.29.0 and 0.30.0) and Linux/Windows CPU (0.15.1) have been measured; Android has an
-ARM64 emulator gate (0.20.1) plus a maintainer Pixel 8a diagnostic (0.15.1) and iOS remains unqualified. See the [per-platform evidence](doc/platforms.md#embedding-qualification-by-platform).
+0.17.5 (#764), 0.20.1, 0.29.0 and 0.30.0) and Linux/Windows CPU (0.15.1, and in CI on 0.30.0) have been measured; Android has an
+ARM64 emulator gate (0.20.1), an x86_64 emulator CI gate (0.30.0) plus a maintainer Pixel 8a diagnostic (0.15.1) and iOS remains unqualified. See the [per-platform evidence](doc/platforms.md#embedding-qualification-by-platform).
 Explicit GPU embeddings on Android (every device) and on iOS simulators fall
 back to CPU by default; `backendFallback: false` refuses those requests before
 loading.

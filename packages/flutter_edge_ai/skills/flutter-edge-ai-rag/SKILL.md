@@ -138,8 +138,8 @@ for another task, e.g. `TaskType.questionAnswering`.
 `LlamaEmbeddingBackend` in `flutter_edge_ai_llama` 0.0.3 (core 2.5.0, llamadart
 0.15.1) runs EmbeddingGemma 2 GGUF text embeddings natively, and from 0.4.0 in the browser (see the package's `doc/embeddings.md`). 0.0.6 moved to
 llamadart 0.17.5, 0.2.0 (core 2.6.0) to llamadart `^0.20.1`, 0.3.0 to `^0.29.0` and 0.4.0 to `^0.30.0`: macOS CPU/Metal
-was measured on 0.17.5 (#764), 0.20.1, 0.29.0 and 0.30.0; Linux/Windows CPU on 0.15.1 only;
-Android has a CPU gate on an arm64 emulator (0.20.1) and no physical-phone
+was measured on 0.17.5 (#764), 0.20.1, 0.29.0 and 0.30.0; Linux/Windows CPU on 0.15.1 and in CI on 0.30.0 (min cosine to Sentence Transformers fp32 0.99966 / 0.99968);
+Android has a CPU gate on an arm64 emulator (0.20.1), an x86_64 emulator CI gate on 0.30.0 (min 0.99970) and no physical-phone
 qualification; iOS is not qualified, and only the Q8_0 file below is
 numerically qualified. An explicit GPU request on
 Android, iOS simulators and, from 0.0.6, macOS x64 loads on the CPU, or fails

@@ -179,8 +179,9 @@ own tokenizer. Version 0.4.0 requires core 2.9.2+ and targets `^0.30.0` (0.3.0 u
 not make their vectors interchangeable.
 See the [embedding design and qualification](https://github.com/DenisovAV/flutter_edge_ai/blob/main/packages/flutter_edge_ai_llama/doc/embeddings.md).
 Embedding execution has been measured on macOS CPU/Metal (llamadart 0.15.1,
-0.17.5 (#764), 0.20.1, 0.29.0 and 0.30.0) and Linux/Windows CPU (0.15.1). Android has an
-ARM64 emulator gate (0.20.1) plus a maintainer Pixel 8a CPU/Vulkan diagnostic
+0.17.5 (#764), 0.20.1, 0.29.0 and 0.30.0) and Linux/Windows CPU (0.15.1, and in CI on 0.30.0, min cosine to Sentence Transformers fp32
+0.99966 / 0.99968). Android has an
+ARM64 emulator gate (0.20.1), an x86_64 emulator CI gate on 0.30.0 (min cosine 0.99970) plus a maintainer Pixel 8a CPU/Vulkan diagnostic
 (0.15.1); physical Android qualification and iOS embedding execution remain
 unqualified. See the
 [per-platform embedding evidence](https://github.com/DenisovAV/flutter_edge_ai/blob/main/packages/flutter_edge_ai_llama/doc/platforms.md#embedding-qualification-by-platform).

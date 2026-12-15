@@ -220,7 +220,8 @@ that day. The macOS app ran with the App Sandbox off in `DebugProfile.entitlemen
 - Web EmbeddingGemma 2 (`flutter drive`, Chrome 159): see the embedding table below.
 - Web chat smoke (`run_web_smoke.py --structured-gpu`): not completed on this machine that day. The bridge did not initialize within 45 s and the model was never requested, on SDK 0.29.0 as on 0.30.0, so the run says nothing about either SDK; web chat, cancellation and the WebGPU structured-output check were not re-run on 0.30.0.
 - The standalone hosted consumer resolves SDK 0.30.0 on Flutter 3.47.0 and 3.47.1.
-- Not run on 0.30.0: Android (emulator or phone), iOS (simulator or device), Linux, Windows.
+- Connector CI on this head ([PR #1026](https://github.com/DenisovAV/flutter_edge_ai/pull/1026)): the CPU chat lifecycle passed on the Android x86_64 emulator, the iOS simulator, Linux and Windows, and the web CPU chat smoke passed in Chrome on Linux; release builds passed for Android, Linux, Windows, macOS and web (the iOS release build and the macOS CPU lane got no macOS runner).
+- Not run on 0.30.0: physical Android or iOS devices, embeddings on Android, iOS, Linux and Windows, and GPUs off macOS.
 
 Earlier, on **2026-12-14**, for 0.3.0,
 local checks on a **Mac (Apple M5 Pro, 64 GB, macOS 27.0.1)** used SDK **0.29.0**,

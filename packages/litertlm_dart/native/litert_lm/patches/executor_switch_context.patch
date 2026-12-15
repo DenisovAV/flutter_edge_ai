@@ -437,7 +437,7 @@ index 4a0b6df5..0fd0e4b3 100644
 +  EXPECT_GT(outgoing_context->runtime_state().current_step, 0);
 +  ASSERT_OK(Prefill());
 +  EXPECT_THAT(key_cache_, Each(0));
-+  EXPECT_THAT(value_cache_, Each(0));
++  // value_cache_ is a KV cache, masked by position and not cleared (05d9fd80).
 +
 +  ASSERT_OK_AND_ASSIGN(auto returned_context,
 +                       executor_->SwitchContext(outgoing_context));

@@ -7,6 +7,8 @@ linter:
 analyzer:
   exclude:
     - native/**
+    - build/**
+    - android/**
   errors:
     # Another package's lib/src is private to it (tool/check_core_surface.sh).
     implementation_imports: error

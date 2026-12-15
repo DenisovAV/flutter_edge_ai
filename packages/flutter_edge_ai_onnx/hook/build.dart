@@ -606,13 +606,13 @@ Future<bool> _downloadVerifyExtract(_Archive archive, Directory destDir) async {
     archiveFile.deleteSync();
     return true;
   } catch (e, st) {
-    // Every download and checksum failure is a result above, never thrown:
-    // what reaches here is local (the disk, a permission, a missing `unzip`
-    // or `tar`). It is rethrown with its stack, so the build does not blame
-    // the download.
+    // Download, network and checksum failures come back as results and are
+    // reported above. What is thrown is something else, most likely local
+    // (writing the file, a missing `unzip` or `tar`); it is rethrown with its
+    // stack rather than reported as a failed download.
     stderr.writeln(
-      'flutter_edge_ai_onnx: ${archive.archiveFileName}: a local failure '
-      'while saving or extracting it (not the download): $e',
+      'flutter_edge_ai_onnx: ${archive.archiveFileName} failed outside the '
+      'download and checksum checks: $e',
     );
     try {
       if (archiveFile.existsSync()) archiveFile.deleteSync();

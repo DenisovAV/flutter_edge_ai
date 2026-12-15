@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -23,7 +24,7 @@ void main() {
 
   /// A fetcher serving [bodies] by URL; a URL that is absent answers 404.
   ArchiveFetch serving(Map<Uri, List<int>> bodies, List<Uri> asked) =>
-      (url, file, log) async {
+      (url, file, log, {required lastSource}) async {
         asked.add(url);
         final body = bodies[url];
         if (body == null) {
@@ -87,8 +88,8 @@ void main() {
       log: (_) {},
     );
     expect(result.ok, isFalse);
-    expect(result.error, contains('$official'));
-    expect(result.error, contains('$mirror'));
+    expect(result.error, contains('download failed (HTTP 404) for $official'));
+    expect(result.error, contains('download failed (HTTP 404) for $mirror'));
     expect(dest.existsSync(), isFalse);
   });
 
@@ -104,6 +105,8 @@ void main() {
   });
 
   group('httpArchiveFetch', () {
+    Future<bool> get(Uri u, File f, void Function(String) log) =>
+        httpArchiveFetch(u, f, log, lastSource: true);
     late HttpServer server;
     late Uri base;
 
@@ -141,27 +144,18 @@ void main() {
     tearDown(() => server.close(force: true));
 
     test('200 writes the body', () async {
-      expect(
-        await httpArchiveFetch(base.resolve('/a.tgz'), dest, (_) {}),
-        isTrue,
-      );
+      expect(await get(base.resolve('/a.tgz'), dest, (_) {}), isTrue);
       expect(dest.readAsBytesSync(), good);
     });
 
     test('a redirect is followed', () async {
-      expect(
-        await httpArchiveFetch(base.resolve('/moved.tgz'), dest, (_) {}),
-        isTrue,
-      );
+      expect(await get(base.resolve('/moved.tgz'), dest, (_) {}), isTrue);
       expect(dest.readAsBytesSync(), good);
     });
 
     test('404 is an unavailable source, and no file is left', () async {
       final log = <String>[];
-      expect(
-        await httpArchiveFetch(base.resolve('/gone.tgz'), dest, log.add),
-        isFalse,
-      );
+      expect(await get(base.resolve('/gone.tgz'), dest, log.add), isFalse);
       expect(dest.existsSync(), isFalse);
       expect(log.single, contains('HTTP 404'));
     });
@@ -200,7 +194,7 @@ void main() {
     test('a local write failure is thrown, not blamed on the source', () async {
       final unwritable = File('${tmp.path}/missing/dir/a.tgz');
       await expectLater(
-        httpArchiveFetch(base.resolve('/a.tgz'), unwritable, (_) {}),
+        get(base.resolve('/a.tgz'), unwritable, (_) {}),
         throwsA(isA<FileSystemException>()),
       );
     });
@@ -309,10 +303,62 @@ void main() {
       expect(waits, [const Duration(seconds: 7)]);
     });
 
-    test('a Retry-After above 60 s ends this source, no retry', () async {
+    test('the last source waits a Retry-After of 90 s', () async {
+      final s = scripted([
+        const AttemptResult.status(429, retryAfter: Duration(seconds: 90)),
+        const AttemptResult.ok(),
+      ]);
+      final waits = <Duration>[];
+      final ok = await fetchWithRetry(
+        url,
+        dest,
+        (_) {},
+        attempt: s.attempt,
+        sleep: (d) async => waits.add(d),
+        jitter: () => 0,
+      );
+      expect(ok, isTrue);
+      expect(waits, [const Duration(seconds: 90)]);
+    });
+
+    test('a Retry-After of 90 s moves on to the mirror at once', () async {
+      final calls = <Uri>[];
+      final waits = <Duration>[];
+      final log = <String>[];
+      final result = await fetchPinnedArchive(
+        sources: [official, mirror],
+        sha256Hex: goodSha,
+        dest: dest,
+        fetch: (u, f, log, {required lastSource}) => fetchWithRetry(
+          u,
+          f,
+          log,
+          lastSource: lastSource,
+          attempt: (u, file) async {
+            calls.add(u);
+            if (u == official) {
+              return const AttemptResult.status(
+                429,
+                retryAfter: Duration(seconds: 90),
+              );
+            }
+            file.writeAsBytesSync(good);
+            return const AttemptResult.ok();
+          },
+          sleep: (d) async => waits.add(d),
+        ),
+        log: log.add,
+      );
+      expect(result.source, mirror);
+      expect(calls, [official, mirror]);
+      expect(waits, isEmpty);
+      expect(log, contains(contains('trying the next source')));
+    });
+
+    test('a Retry-After past the remaining budget ends the source', () async {
       final s = scripted([
         const AttemptResult.status(429, retryAfter: Duration(seconds: 7)),
-        const AttemptResult.status(429, retryAfter: Duration(seconds: 3600)),
+        const AttemptResult.status(429, retryAfter: Duration(seconds: 118)),
         const AttemptResult.ok(),
       ]);
       final waits = <Duration>[];
@@ -328,7 +374,54 @@ void main() {
       expect(ok, isFalse);
       expect(s.calls, hasLength(2));
       expect(waits, [const Duration(seconds: 7)]);
-      expect(log.last, contains('asked for a wait of 3600 s (Retry-After)'));
+      expect(log.last, contains('HTTP 429, Retry-After 118 s'));
+      expect(log.last, contains("118 s (the server's Retry-After)"));
+      expect(log.last, contains('budget'));
+    });
+
+    test('the last failure names the last Retry-After', () async {
+      final log = <String>[];
+      await fetchWithRetry(
+        url,
+        dest,
+        log.add,
+        attempt: scripted(
+          List.filled(
+            4,
+            const AttemptResult.status(429, retryAfter: Duration(seconds: 3)),
+          ),
+        ).attempt,
+        sleep: (_) async {},
+      );
+      expect(log.last, contains('HTTP 429, Retry-After 3 s'));
+      expect(log.last, contains('after 4 attempts'));
+    });
+
+    test('the final error names each source and its reason', () async {
+      final result = await fetchPinnedArchive(
+        sources: [official, mirror],
+        sha256Hex: goodSha,
+        dest: dest,
+        fetch: (u, f, log, {required lastSource}) => fetchWithRetry(
+          u,
+          f,
+          log,
+          lastSource: lastSource,
+          attempt: (u, file) async => u == official
+              ? const AttemptResult.status(
+                  429,
+                  retryAfter: Duration(seconds: 300),
+                )
+              : const AttemptResult.status(404),
+          sleep: (_) async {},
+        ),
+        log: (_) {},
+      );
+      expect(
+        result.error,
+        contains('(HTTP 429, Retry-After 300 s) for $official'),
+      );
+      expect(result.error, contains('(HTTP 404) for $mirror'));
     });
 
     test('Retry-After 0 waits the backoff, a short one the backoff', () async {
@@ -500,10 +593,11 @@ void main() {
           sources: [url],
           sha256Hex: goodSha,
           dest: dest,
-          fetch: (u, f, log) => fetchWithRetry(
+          fetch: (u, f, log, {required lastSource}) => fetchWithRetry(
             u,
             f,
             log,
+            lastSource: lastSource,
             attempt: scripted(
               List.filled(4, const AttemptResult.status(429)),
             ).attempt,
@@ -513,7 +607,7 @@ void main() {
         );
         expect(result.ok, isFalse);
         expect(result.error, contains('not available from any source'));
-        expect(result.error, contains('$url'));
+        expect(result.error, contains('$url after 4 attempts'));
       },
     );
 
@@ -523,7 +617,7 @@ void main() {
         sources: [url],
         sha256Hex: sha256.convert(utf8.encode('other')).toString(),
         dest: dest,
-        fetch: (u, f, log) =>
+        fetch: (u, f, log, {required lastSource}) =>
             fetchWithRetry(u, f, log, attempt: s.attempt, sleep: (_) async {}),
         log: (_) {},
       );
@@ -551,6 +645,12 @@ void main() {
       // Duration(seconds: 10000000000000) wraps to a negative duration.
       expect(parseRetryAfter('10000000000000', now), const Duration(days: 1));
       expect(parseRetryAfter('-5', now), Duration.zero);
+      // Too long for an int: still a number of seconds, not unreadable.
+      expect(
+        parseRetryAfter('123456789012345678901234', now),
+        const Duration(days: 1),
+      );
+      expect(parseRetryAfter('-123456789012345678901234', now), Duration.zero);
       expect(
         parseRetryAfter('Fri, 14 Dec 2096 12:00:00 GMT', now),
         const Duration(days: 1),
@@ -640,36 +740,47 @@ void main() {
           socket.close();
         });
         final waits = <Duration>[];
+        final log = <String>[];
         final ok = await fetchWithRetry(
           Uri.parse('http://127.0.0.1:$port/a.tgz'),
           dest,
-          (_) {},
+          log.add,
           sleep: (d) async => waits.add(d),
           jitter: () => 0,
         );
         expect(ok, isTrue);
         expect(waits, [const Duration(seconds: 2)]);
         expect(dest.readAsBytesSync(), good);
+        expect(
+          log.where((l) => l.contains('ignoring the Retry-After')).single,
+          contains('sent 2 times (9, 30)'),
+        );
       },
     );
 
-    test('a 14-digit Retry-After ends this source at once', () async {
-      final port = await answering(
-        'HTTP/1.1 429 Too Many Requests\r\nRetry-After: 10000000000000\r\n'
-        'Content-Length: 0\r\n\r\n',
+    for (final digits in ['10000000000000', '123456789012345678901234']) {
+      test(
+        'a ${digits.length}-digit Retry-After ends the source as too long',
+        () async {
+          final port = await answering(
+            'HTTP/1.1 429 Too Many Requests\r\nRetry-After: $digits\r\n'
+            'Content-Length: 0\r\n\r\n',
+          );
+          final waits = <Duration>[];
+          final log = <String>[];
+          final ok = await fetchWithRetry(
+            Uri.parse('http://127.0.0.1:$port/a.tgz'),
+            dest,
+            log.add,
+            sleep: (d) async => waits.add(d),
+          );
+          expect(ok, isFalse);
+          expect(waits, isEmpty);
+          expect(log.last, contains('Retry-After 86400 s'));
+          expect(log.last, contains('budget'));
+        },
       );
-      final waits = <Duration>[];
-      final log = <String>[];
-      final ok = await fetchWithRetry(
-        Uri.parse('http://127.0.0.1:$port/a.tgz'),
-        dest,
-        log.add,
-        sleep: (d) async => waits.add(d),
-      );
-      expect(ok, isFalse);
-      expect(waits, isEmpty);
-      expect(log.last, contains('asked for a wait of 86400 s'));
-    });
+    }
 
     test(
       'a 200 body that stalls times out, is retried, and leaves no file',
@@ -790,6 +901,126 @@ void main() {
       expect(waits, isEmpty);
       expect(log.single, contains('HandshakeException'));
     });
+
+    test('a TLS handshake cut off is retried', () async {
+      // Reads the hello, then hangs up: "Connection terminated during
+      // handshake".
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      servers.add(server);
+      server.listen((socket) {
+        sockets.add(socket);
+        socket.done.catchError((_) {});
+        socket.listen((_) => socket.destroy(), onError: (_) {});
+      });
+      final port = server.port;
+      final waits = <Duration>[];
+      final log = <String>[];
+      final ok = await fetchWithRetry(
+        Uri.parse('https://127.0.0.1:$port/a.tgz'),
+        dest,
+        log.add,
+        sleep: (d) async => waits.add(d),
+      );
+      expect(ok, isFalse);
+      expect(waits, hasLength(3));
+      expect(log.last, contains('Connection terminated during handshake'));
+    });
+
+    test('a corrupt compressed body is retried, not thrown', () async {
+      final port = await answering(
+        'HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\n'
+        'Content-Length: 64\r\nConnection: close\r\n\r\n',
+        List.filled(64, 0x41),
+      );
+      final waits = <Duration>[];
+      final log = <String>[];
+      final ok = await fetchWithRetry(
+        Uri.parse('http://127.0.0.1:$port/a.tgz'),
+        dest,
+        log.add,
+        maxAttempts: 2,
+        sleep: (d) async => waits.add(d),
+      );
+      expect(ok, isFalse);
+      expect(waits, hasLength(1));
+      expect(log.last, contains('download interrupted'));
+      expect(dest.existsSync(), isFalse);
+    });
+
+    test('a local write failure mid-transfer is thrown', () async {
+      final port = await answering(
+        'HTTP/1.1 200 OK\r\nContent-Length: ${good.length}\r\n\r\n',
+        good,
+      );
+      final waits = <Duration>[];
+      await expectLater(
+        fetchWithRetry(
+          Uri.parse('http://127.0.0.1:$port/a.tgz'),
+          dest,
+          (_) {},
+          attempt: httpAttempt(open: (_) async => _FullDisk()),
+          sleep: (d) async => waits.add(d),
+        ),
+        throwsA(
+          isA<FileSystemException>().having(
+            (e) => e.message,
+            'message',
+            'disk full',
+          ),
+        ),
+      );
+      expect(waits, isEmpty);
+    });
+  });
+
+  group('networkFailureResult', () {
+    for (final (name, error) in [
+      ('a redirect loop', RedirectException('Redirect loop detected', [])),
+      ('a CertificateException', const CertificateException('bad')),
+      (
+        'CERTIFICATE_VERIFY_FAILED',
+        const HandshakeException(
+          'Handshake error in client',
+          OSError('CERTIFICATE_VERIFY_FAILED: unable to get local issuer'),
+        ),
+      ),
+      (
+        'WRONG_VERSION_NUMBER',
+        const HandshakeException(
+          'Handshake error in client',
+          OSError('WRONG_VERSION_NUMBER(tls_record.cc:127)'),
+        ),
+      ),
+    ]) {
+      test('$name is permanent', () {
+        expect(networkFailureResult(error).isTransient, isFalse);
+      });
+    }
+    for (final (name, error) in [
+      (
+        'a TLS alert from the server',
+        const HandshakeException(
+          'Handshake error in client',
+          OSError('TLSV1_ALERT_INTERNAL_ERROR(tls_record.cc:592)'),
+        ),
+      ),
+      ('a handshake error code', const HandshakeException('ssl error -1')),
+      ('a record error mid-transfer', const TlsException('BAD_RECORD_MAC')),
+      (
+        'a cut handshake',
+        const HandshakeException('Connection terminated during handshake'),
+      ),
+      (
+        'a dropped transfer',
+        const HttpException('Connection closed while receiving data'),
+      ),
+      ('a reset', const SocketException('Connection reset by peer')),
+      ('a timeout', TimeoutException('no data')),
+    ]) {
+      test('$name is transient', () {
+        expect(networkFailureResult(error).isTransient, isTrue);
+      });
+    }
   });
 
   test('a partial download that cannot be deleted is logged', () async {
@@ -806,5 +1037,53 @@ void main() {
       log: log.add,
     );
     expect(log.first, contains('could not delete the partial download'));
-  }, skip: Platform.isWindows ? 'chmod' : false);
+  }, skip: _chmodSkip);
+
+  test(
+    'a checksum mismatch whose file cannot be deleted still reports it',
+    () async {
+      final locked = Directory('${tmp.path}/locked')..createSync();
+      final target = File('${locked.path}/a.tgz');
+      addTearDown(() => Process.run('chmod', ['755', locked.path]));
+      final log = <String>[];
+      final result = await fetchPinnedArchive(
+        sources: [official, mirror],
+        sha256Hex: goodSha,
+        dest: target,
+        fetch: (u, f, log, {required lastSource}) async {
+          f.writeAsBytesSync(utf8.encode('tampered'));
+          await Process.run('chmod', ['555', locked.path]);
+          return true;
+        },
+        log: log.add,
+      );
+      expect(result.error, contains('CHECKSUM MISMATCH for $official'));
+      expect(result.error, contains('expected: $goodSha'));
+      expect(log.last, contains('could not delete the partial download'));
+    },
+    skip: _chmodSkip,
+  );
+}
+
+/// Why the directory-permission tests cannot run here, or false.
+final Object _chmodSkip = Platform.isWindows
+    ? 'chmod does not apply on Windows'
+    : Process.runSync('id', ['-u']).stdout.toString().trim() == '0'
+    ? 'root ignores directory permissions, so a delete cannot be made to fail'
+    : false;
+
+/// A destination whose every write fails as a full disk would.
+final class _FullDisk implements RandomAccessFile {
+  @override
+  Future<RandomAccessFile> writeFrom(
+    List<int> buffer, [
+    int start = 0,
+    int? end,
+  ]) async => throw const FileSystemException('disk full');
+
+  @override
+  Future<void> close() async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

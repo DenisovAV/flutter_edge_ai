@@ -50,31 +50,38 @@ void main() {
     expect(variant.model.installFilename, isNot(startsWith('mediapipe-')));
   });
 
-  test('catalog, byId and variantFor agree', () {
-    expect(MediaPipeEmbedders.catalog.name, 'flutter_edge_ai_mediapipe');
-    expect(MediaPipeEmbedders.catalog.models, MediaPipeEmbedders.all);
-    expect(
-      MediaPipeEmbedders.byId('mobilenet-v3-small'),
-      MediaPipeEmbedders.mobilenetV3Small,
-    );
-    expect(MediaPipeEmbedders.byId('nope'), isNull);
-    expect(
-      MediaPipeEmbedders.catalog.variantById('mobilenet-v3-small/generic'),
-      variant,
-    );
-    expect(
-      MediaPipeEmbedders.mobilenetV3Small.variantFor(
-        backend: PreferredBackend.cpu,
-      ),
-      variant,
-    );
-    expect(
-      MediaPipeEmbedders.mobilenetV3Small.variantFor(
-        backend: PreferredBackend.gpu,
-      ),
-      isNull,
-      reason: 'the connector runs it on the CPU only',
-    );
+  group('with the catalog host pinned', () {
+    // variantFor skips a variant that runs nowhere on the host, so the
+    // answer depends on the machine the test runs on unless it is pinned.
+    setUp(() => debugMediaPipeCatalogHost = () => 'macos_arm64');
+    tearDown(() => debugMediaPipeCatalogHost = null);
+
+    test('catalog, byId and variantFor agree', () {
+      expect(MediaPipeEmbedders.catalog.name, 'flutter_edge_ai_mediapipe');
+      expect(MediaPipeEmbedders.catalog.models, MediaPipeEmbedders.all);
+      expect(
+        MediaPipeEmbedders.byId('mobilenet-v3-small'),
+        MediaPipeEmbedders.mobilenetV3Small,
+      );
+      expect(MediaPipeEmbedders.byId('nope'), isNull);
+      expect(
+        MediaPipeEmbedders.catalog.variantById('mobilenet-v3-small/generic'),
+        variant,
+      );
+      expect(
+        MediaPipeEmbedders.mobilenetV3Small.variantFor(
+          backend: PreferredBackend.cpu,
+        ),
+        variant,
+      );
+      expect(
+        MediaPipeEmbedders.mobilenetV3Small.variantFor(
+          backend: PreferredBackend.gpu,
+        ),
+        isNull,
+        reason: 'the connector runs it on the CPU only',
+      );
+    });
   });
 
   test('the snapshot of every variant on every host', () {

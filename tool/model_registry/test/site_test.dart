@@ -1270,31 +1270,27 @@ void main() {
     });
 
     group('a catalog package pub.dev does not ship yet', () {
-      const unreleasedFiles = {
+      const files = {
         'model_registry/snapshots/flutter_edge_ai_mediapipe.json':
             '{"package":"flutter_edge_ai_mediapipe","backends_here":'
             '{"unreleased-model/generic":{"android_arm64":["cpu"],'
             '"macos_arm64":["cpu"],"linux_arm64":[],"web":[]}}}',
         'packages/flutter_edge_ai_mediapipe/pubspec.yaml':
             'name: flutter_edge_ai_mediapipe\nversion: 1.3.3\n',
+        // A normal in-progress section changes nothing: only the pin file
+        // says a catalog is unreleased.
+        'packages/flutter_edge_ai_mediapipe/CHANGELOG.md':
+            '## Unreleased\n- x\n\n## 1.3.3\n- y\n',
       };
-      Map<String, String> files(String changelog) => {
-        ...unreleasedFiles,
-        'packages/flutter_edge_ai_mediapipe/CHANGELOG.md': changelog,
-      };
+      final listed = _pin.replaceFirst(
+        'packages:\n',
+        'unreleased_catalogs:\n  - flutter_edge_ai_mediapipe\npackages:\n',
+      );
 
-      test('needs no pin while its CHANGELOG has only an unreleased top '
-          'section', () {
+      test('listed in the pin file it needs no pin and is not shipped', () {
         final problems = <Problem>[];
-        final inputs = _repo(
-          '[]',
-          problems,
-          extraFiles: files(
-            '## Next major (2.0.0, unreleased)\n- Catalog.\n\n## 1.3.3\n- x\n',
-          ),
-        ).$1;
+        final inputs = _repo('[]', problems, pin: listed, extraFiles: files).$1;
         expect(problems.map((x) => '$x'), isEmpty);
-        // The site does not advertise it as shipped.
         expect(
           inputs.shipped.keys,
           isNot(contains('flutter_edge_ai_mediapipe')),
@@ -1304,11 +1300,7 @@ void main() {
 
       test('its models are left off the generated site', () {
         final problems = <Problem>[];
-        final inputs = _repo(
-          '[]',
-          problems,
-          extraFiles: files('## Unreleased\n- x\n'),
-        ).$1;
+        final inputs = _repo('[]', problems, pin: listed, extraFiles: files).$1;
         final unreleasedModel = Entry('models/unreleased-model.yaml', {
           'id': 'unreleased-model',
           'kind': 'embedder',
@@ -1334,29 +1326,47 @@ void main() {
         );
       });
 
-      test('needs the pin once its top section is a release', () {
+      test('not listed, a missing pin is a problem whatever the CHANGELOG '
+          'says', () {
         final problems = <Problem>[];
-        _repo('[]', problems, extraFiles: files('## 2.0.0\n- Catalog.\n'));
+        _repo('[]', problems, extraFiles: files);
         expect(
           problems.map((x) => '$x'),
           contains(contains('flutter_edge_ai_mediapipe ships a catalog')),
         );
       });
 
-      test('a pinned one is shipped as pinned', () {
+      test('listed and pinned is a problem', () {
         final problems = <Problem>[];
-        final inputs = _repo(
+        _repo(
+          '[]',
+          problems,
+          pin: listed.replaceFirst(
+            'packages:\n',
+            'packages:\n  flutter_edge_ai_mediapipe: 1.3.3\n',
+          ),
+          extraFiles: files,
+        );
+        expect(
+          problems.map((x) => '$x'),
+          contains(contains('flutter_edge_ai_mediapipe is pinned')),
+        );
+      });
+
+      test('listed with no catalog is a problem', () {
+        final problems = <Problem>[];
+        _repo(
           '[]',
           problems,
           pin: _pin.replaceFirst(
             'packages:\n',
-            'packages:\n  flutter_edge_ai_mediapipe: 1.3.3\n',
+            'unreleased_catalogs:\n  - flutter_edge_ai_nothing\npackages:\n',
           ),
-          extraFiles: files('## Unreleased\n- x\n'),
-        ).$1;
-        expect(problems.map((x) => '$x'), isEmpty);
-        expect(inputs.shipped['flutter_edge_ai_mediapipe'], '1.3.3');
-        expect(inputs.unreleased, isEmpty);
+        );
+        expect(
+          problems.map((x) => '$x'),
+          contains(contains('flutter_edge_ai_nothing has no catalog')),
+        );
       });
     });
 

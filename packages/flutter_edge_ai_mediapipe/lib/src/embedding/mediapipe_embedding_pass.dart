@@ -67,7 +67,7 @@ final class MediaPipeEmbeddingPass extends EmbeddingPass {
       final heads = await staging.withLocation(
         base64Decode(probeImageBase64),
         'png',
-        task.embedFile,
+        (location) => _embedFile(task, location),
       );
       _dimension = _checkedVector(heads, expectedDimension: null).length;
     } on VisionTaskFailure catch (e) {

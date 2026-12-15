@@ -65,7 +65,8 @@ final class MediaPipeEmbeddingBackend extends EmbeddingBackendProvider
       throw EmbeddingLoadException(
         '$file has not run on ${mediaPipeCatalogHost ?? 'this host'} with the '
         'MediaPipe connector: it runs on Android arm64, iOS arm64, macOS on '
-        'Apple silicon and the web',
+        'Apple silicon and the web, not on the Android x86_64 emulator, '
+        'Intel macOS, Linux or Windows',
         engine: mediaPipeEngineTag,
       );
     }

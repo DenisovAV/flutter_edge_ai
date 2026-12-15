@@ -106,6 +106,26 @@ void main() {
       expect(read!.toYaml(), _pin().toYaml());
     });
 
+    test('unreleased_catalogs round-trips and pin removes the package', () {
+      final pin = PubDevPin(
+        packages: {adapterPackage: '1.2.3'},
+        litertlmDart: '0.9.0+1',
+        nativeRelease: 'native-v0.9.0-a',
+        archives: _archives,
+        unreleasedCatalogs: {'flutter_edge_ai_speech'},
+      );
+      write('model_registry/$pinFile', pin.toYaml());
+      final problems = <Problem>[];
+      final read = readPin(
+        Directory(p.join(root.path, 'model_registry')),
+        problems,
+      );
+      expect(problems, isEmpty);
+      expect(read!.unreleasedCatalogs, {'flutter_edge_ai_speech'});
+      expect(read.toYaml(), pin.toYaml());
+      expect(_pin().toYaml(), isNot(contains('unreleased_catalogs')));
+    });
+
     test('a malformed archive and an unknown key', () {
       write(
         'model_registry/$pinFile',
@@ -190,6 +210,22 @@ void main() {
       );
       workspace(dep: '^0.9.0', speechDep: '>=0.9.0 <0.10.0');
       expect(movePin(pin, root.path, adapterPackage).litertlmDart, '0.9.0+2');
+    });
+
+    test('pin of a package takes it off the unreleased list', () {
+      workspace();
+      final listed = PubDevPin(
+        packages: {adapterPackage: '1.2.3'},
+        litertlmDart: '0.9.0+1',
+        nativeRelease: 'native-v0.9.0-a',
+        archives: _archives,
+        unreleasedCatalogs: {'flutter_edge_ai_speech', 'other'},
+      );
+      final moved = movePin(listed, root.path, 'flutter_edge_ai_speech');
+      expect(moved.unreleasedCatalogs, {'other'});
+      expect(moved.packages['flutter_edge_ai_speech'], '0.2.0');
+      final adapter = movePin(listed, root.path, adapterPackage);
+      expect(adapter.unreleasedCatalogs, {'flutter_edge_ai_speech', 'other'});
     });
 
     test('pin moves speech alone', () {

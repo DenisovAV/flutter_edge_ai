@@ -312,6 +312,20 @@ void main() {
     },
   );
 
+  test('a non-Google error at the load probe is a load failure', () async {
+    scripts.add([StateError('native bridge died')]);
+    await expectLater(
+      pass().load(),
+      throwsA(
+        isA<EmbeddingLoadException>().having(
+          (e) => e.cause,
+          'cause',
+          isA<StateError>(),
+        ),
+      ),
+    );
+  });
+
   test('a non-Google error from the task is an engine failure that marks the '
       'task failed', () async {
     scripts.add([

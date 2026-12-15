@@ -17,7 +17,7 @@ New dependency: `mediapipe_vision` ^0.6.0 (Google's family; `mediapipe_core` 0.6
 ## What to change
 
 - Raise `minSdk` to 28 in `android/app/build.gradle(.kts)`, and Flutter to 3.47.5 or newer.
-- **Intel builds now fail.** Apps that built for the iOS simulator on Intel, or for macOS on Intel, no longer build once they depend on this package: Google's libraries are arm64 only there and the build hook throws. Set `EXCLUDED_ARCHS[sdk=iphonesimulator*] = x86_64` for iOS and `ARCHS = arm64` for macOS (also for an app that never used the connector on macOS but now resolves it).
+- **Intel builds are refused.** `mediapipe_vision`'s build hook has no library for Intel macOS or the Intel iOS simulator (`mediapipe_core`'s family table has no `macos/x64` or `ios-simulator/x64` runtime), so an app that depends on this package and builds for either slice fails with the hook's own error, which names the setting to change. Not run here. This also hits an app that never used the connector on macOS but now resolves it.
 - On macOS the embedder needs macOS 15.0 or newer; set the app's deployment target to 15.0 if it uses the embedder.
 - To keep the Android download small, ship an AAB or set `abiFilters 'arm64-v8a'`: the family adds libraries for armeabi-v7a and x86_64 too.
 - Using `MediaPipeEmbeddingBackend` requires `usageLogging: GoogleUsageLogging.acknowledged`; read "Google's usage logging" in the README first.

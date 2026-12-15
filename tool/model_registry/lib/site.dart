@@ -124,13 +124,7 @@ final class SiteInputs {
               for (final h in hosts)
                 if (pin.nativeFor(h.id) case final key?) h.id: key,
             },
-      unreleased = {
-        if (pin != null)
-          for (final package in snapshots.keys)
-            if (!pin.packages.containsKey(package) &&
-                changelogUnreleased(repoRoot, package))
-              package,
-      },
+      unreleased = {...?pin?.unreleasedCatalogs},
       workspaceRuntime = workspaceLitertlmDart(repoRoot);
 
   final String repoRoot;
@@ -166,9 +160,9 @@ final class SiteInputs {
     ...?pin?.packages,
   };
 
-  /// Catalog packages whose catalog pub.dev does not ship yet: no pin names
-  /// them and their CHANGELOG's top section is unreleased. Their models stay
-  /// off the site until the release commit pins the package.
+  /// Catalog packages whose catalog pub.dev does not ship yet
+  /// (`unreleased_catalogs` in [pinFile]). Their models stay off the site
+  /// until the release commit pins the package.
   final Set<String> unreleased;
 
   /// What the workspace's litertlm_dart names ([workspaceLitertlmDart]),

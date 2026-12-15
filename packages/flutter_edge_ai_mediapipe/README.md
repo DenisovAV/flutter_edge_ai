@@ -59,8 +59,8 @@ final vector = await embedder.embed(EmbeddingInput.image(jpegOrPngBytes));
 ### Setup
 
 - **Android:** `minSdk` 28 (Google's libraries are built for Android 9). Ship an AAB or `abiFilters 'arm64-v8a'` to keep the download small; the vision runtime adds about 19 MB to an arm64 APK, for every app that depends on this package.
-- **iOS:** arm64 only. An app that builds for the Intel simulator fails: set `EXCLUDED_ARCHS[sdk=iphonesimulator*] = x86_64`.
-- **macOS:** **15.0 or newer, Apple silicon only** (Google's vision dylib is built for macOS 15.0). An Intel build of an app that depends on this package fails in the build hook; set `ARCHS = arm64`. The app needs the `com.apple.security.network.client` entitlement for the model download.
+- **iOS:** arm64 only. The build hook refuses the Intel simulator (`mediapipe_core`'s family table has no runtime for it); not run here.
+- **macOS:** **15.0 or newer, Apple silicon only** (Google's vision dylib is built for macOS 15.0). The build hook refuses Intel macOS (`mediapipe_core`'s family table has no runtime for it); not run here. The app needs the `com.apple.security.network.client` entitlement for the model download.
 - **Web:** nothing to add to `index.html` for the embedder. Its runtime, `@mediapipe/tasks-vision`, is pinned by `mediapipe_core` and loaded from jsDelivr; to self-host it, set `MediaPipeWebRuntime.baseUrl` (exported by `package:mediapipe_vision/mediapipe_vision.dart`) before the first task; `dart run mediapipe_core:web_runtime web/mediapipe` fills a folder with the verified runtime. A Content Security Policy must allow the script, the WASM and `odml.pa.googleapis.com`, or the self-hosted origin.
 - **Build hook:** `mediapipe_vision`'s `hooks: user_defines: mediapipe_vision: tasks:` list only checks task names against the target (default `face_detector`, `face_landmarker`); `image_embedder` works with the default, so no define is needed.
 

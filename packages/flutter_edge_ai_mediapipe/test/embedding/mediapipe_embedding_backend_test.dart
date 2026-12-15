@@ -110,7 +110,13 @@ void main() {
     tearDown(() => debugMediaPipeCatalogHost = null);
 
     test('a host the embedder has not run on is refused by name', () async {
-      for (final host in ['linux_x64', 'linux_arm64', 'windows_x64']) {
+      for (final host in [
+        'android_x64',
+        'macos_x64',
+        'linux_x64',
+        'linux_arm64',
+        'windows_x64',
+      ]) {
         debugMediaPipeCatalogHost = () => host;
         await expectLater(
           backend.describe(_spec(_name), _config()),

@@ -41,8 +41,8 @@ bundle has none either.
 > macOS 15+ (Apple silicon).
 
 **Floors since 2.0.0:** Flutter 3.47.5, Android `minSdk` 28, macOS 15.0 for the
-embedder. Apps that build for the Intel iOS simulator or Intel macOS fail once
-they depend on this package (Google's libraries are arm64 only there). See the
+embedder. The build hook refuses the Intel iOS simulator and Intel macOS
+(`mediapipe_core`'s family table has no runtime for them; not run here). See the
 package's `MIGRATION.md`.
 
 ## Setup

@@ -10,7 +10,7 @@ description: Use when running .task or .bin models (MediaPipe GenAI, ModelFileTy
 1. Depend on `flutter_edge_ai` and `flutter_edge_ai_mediapipe`, and import both. The engine package does not re-export core.
 2. Declare `fileType: ModelFileType.task` for `.task` files and `ModelFileType.binary` for `.bin` files.
 3. An app that includes this package needs iOS 16.0, Android `minSdk` 28 and Flutter 3.47.5 (2.0.0).
-4. The `.task` LLM engine has no desktop support. The image embedder runs on macOS 15.0+ on Apple silicon only; Linux and Windows are not run. Intel macOS and Intel iOS-simulator builds of an app with this package fail.
+4. The `.task` LLM engine has no desktop support. The image embedder runs on macOS 15.0+ on Apple silicon only; Linux and Windows are not run. The build hook refuses Intel macOS and the Intel iOS simulator, and the Android x86_64 emulator is not a host of the embedder.
 5. `maxTokens` is the real context limit — small values are not raised as they are on `.litertlm`. `maxOutputTokens` is ignored; stop generation with `session.stopGeneration()`.
 6. On Android and iOS, `openChat` inherits the model's audio support but **not** its image support — pass `supportImage: true` to the chat as well, or the image is dropped.
 7. Upstream MediaPipe LLM Inference is maintenance-only; prefer a `.litertlm` model (flutter-edge-ai-inference) for new work.

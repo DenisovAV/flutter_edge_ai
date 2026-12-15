@@ -1129,12 +1129,14 @@ Check both on every release:
 curl -fsSIL https://litetune.dev | grep -E '^HTTP/.* 200'
 LITETUNE_LATEST=$(curl -fsSL https://pypi.org/pypi/litetune/json | python3 -c 'import json,sys; print(json.load(sys.stdin)["info"]["version"])')
 printf 'PyPI LiteTune: %s\n' "$LITETUNE_LATEST"
-grep -rnEi --include='*.md' --exclude-dir=build 'litetune +v?[0-9]+\.[0-9]+\.[0-9]+' codelabs website packages docs
-grep -rnF --include='*.md' --exclude-dir=build 'https://litetune.dev' packages website codelabs docs
-grep -rhoE --include='*.md' --exclude-dir=build 'DenisovAV/litetune@[0-9a-f]{40}' codelabs website packages docs | sort -u | cut -d@ -f2 | while read -r pin; do printf 'pin %s vs v%s: ' "$pin" "$LITETUNE_LATEST"; curl -fsSL "https://api.github.com/repos/DenisovAV/litetune/compare/v$LITETUNE_LATEST...$pin" | python3 -c 'import json,sys; print(json.load(sys.stdin)["status"])' 2>/dev/null || echo 'MISSING: the pinned commit or the tag does not resolve'; done
+grep -rnEiI --exclude-dir=build --exclude-dir=node_modules --exclude-dir=.dart_tool --exclude-dir=.git --exclude-dir=.gradle 'litetune +v?[0-9]+\.[0-9]+\.[0-9]+' .
+grep -rnFI --exclude-dir=build --exclude-dir=node_modules --exclude-dir=.dart_tool --exclude-dir=.git --exclude-dir=.gradle 'https://litetune.dev' .
+grep -rhoE --exclude-dir=build --exclude-dir=node_modules --exclude-dir=.dart_tool --exclude-dir=.git --exclude-dir=.gradle 'DenisovAV/litetune@[0-9a-f]{40}' . | sort -u | cut -d@ -f2 | while read -r pin; do printf 'pin %s vs v%s: ' "$pin" "$LITETUNE_LATEST"; curl -fsSL "https://api.github.com/repos/DenisovAV/litetune/compare/v$LITETUNE_LATEST...$pin" | python3 -c 'import json,sys; print(json.load(sys.stdin)["status"])' 2>/dev/null || echo 'MISSING: the pinned commit or the tag does not resolve'; done
 ```
 
-The last command prints one line per pinned commit:
+The greps search every file of the repository, not only Markdown (code
+comments that name an old version are historical). The last command prints
+one line per pinned commit:
 
 - `ahead` (or `diverged`): the pin has commits the latest release lacks. Keep
   the pin; the docs must say why PyPI is not used, and the version they name

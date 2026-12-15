@@ -202,9 +202,10 @@ silently do the other thing.
         updated where the prose drifted, `dart tool/check_skills.dart` green and
         `dart run skills_lint@0.5.3` green — backstop: rule 4 means the PRs in
         this release already did it
-[ ] 12e LiteTune version in authored docs matches the latest PyPI release; if it
-        moved, the documented prepare/tune/convert/verify/bundle commands were
-        checked against that release before updating the version
+[ ] 12e LiteTune in authored docs: a pinned commit still resolves and is not yet
+        in a release (else switch to the release), or the named version is
+        PyPI's latest; a moved version or a pin switch had the documented
+        prepare/tune/convert/verify/bundle commands checked against it first
 [ ] 12c after merge: firebase-hosting-merge run == success (not just triggered)
 ```
 
@@ -1114,29 +1115,49 @@ change in front of your eyes; only reading closes it.
 Skills live only in `flutter_edge_ai`, so a fix to any of them is one publish of
 core. That is why they are all there rather than in the packages they describe.
 
-### 12e. Verify the documented LiteTune version
+### 12e. Verify the documented LiteTune version or pin
 
-The fine-tuning codelab pins a LiteTune version in prose, while `pip install
-litetune` resolves from PyPI. Check PyPI on every release so the instructions do
-not silently remain on an obsolete CLI:
+The fine-tuning codelab (step 4 README and the site's Step 4) installs
+LiteTune either from PyPI (`pip install litetune`, a version named in prose) or
+from a pinned GitHub commit (`litetune @ git+https://github.com/DenisovAV/litetune@<sha>`)
+while the fix it needs is in no release yet. Since 2026-12-15 it pins
+`67309eb6`, the merge commit of litetune #189, because 0.11.2's
+`verify --scorer tool-call` stops with `failed_harness` on LiteRT-LM 0.20.
+Check both on every release:
 
 ```bash
 curl -fsSIL https://litetune.dev | grep -E '^HTTP/.* 200'
-LITETUNE_LATEST=$(curl -fsSL https://pypi.org/pypi/litetune/json | \
-  python3 -c 'import json,sys; print(json.load(sys.stdin)["info"]["version"])')
+LITETUNE_LATEST=$(curl -fsSL https://pypi.org/pypi/litetune/json | python3 -c 'import json,sys; print(json.load(sys.stdin)["info"]["version"])')
 printf 'PyPI LiteTune: %s\n' "$LITETUNE_LATEST"
-grep -rnEi --include='*.md' --exclude-dir=build \
-  'litetune +v?[0-9]+\.[0-9]+\.[0-9]+' codelabs website packages docs
-grep -rnF --include='*.md' --exclude-dir=build \
-  'https://litetune.dev' packages website codelabs docs
+grep -rnEiI --exclude-dir=build --exclude-dir=node_modules --exclude-dir=.dart_tool --exclude-dir=.git --exclude-dir=.gradle 'litetune +v?[0-9]+\.[0-9]+\.[0-9]+' .
+grep -rnFI --exclude-dir=build --exclude-dir=node_modules --exclude-dir=.dart_tool --exclude-dir=.git --exclude-dir=.gradle 'https://litetune.dev' .
+grep -rhoEI --exclude-dir=build --exclude-dir=node_modules --exclude-dir=.dart_tool --exclude-dir=.git --exclude-dir=.gradle 'DenisovAV/litetune@[0-9a-f]{40}' . | sort -u | cut -d@ -f2 | while read -r pin; do printf 'pin %s vs v%s: ' "$pin" "$LITETUNE_LATEST"; curl -fsSL "https://api.github.com/repos/DenisovAV/litetune/compare/v$LITETUNE_LATEST...$pin" | python3 -c 'import json,sys; print(json.load(sys.stdin)["status"])' 2>/dev/null || echo 'MISSING: the pinned commit or the tag does not resolve'; done
 ```
 
-Every current-version claim must equal `$LITETUNE_LATEST`; historical release
-notes may retain the version they describe. If the PyPI version moved, do not
-only replace the number: verify the documented `prepare`, `tune`, `convert`,
-`verify`, and `bundle` commands and their options against that exact release.
-The HTTP check must succeed, every current version claim must match PyPI, and at
-least one current README/docs fine-tuning entry must link directly to
+The greps search every file of the repository, not only Markdown (code
+comments that name an old version are historical). The last command prints
+one line per pinned commit:
+
+- `ahead` (or `diverged`): the pin has commits the latest release lacks. Keep
+  the pin; the docs must say why PyPI is not used, and the version they name
+  is the one to avoid, not a current claim.
+- `behind` or `identical`: the latest release contains the pin. Replace the
+  pin with that release (`pip install litetune==$LITETUNE_LATEST`), after
+  checking the documented `prepare`, `tune`, `convert`, `verify` and `bundle`
+  commands against it and re-running the step's verify (the pin exists because
+  of a verify failure). For the current pin, that is the first release
+  containing litetune #189.
+- `MISSING`: read curl's error line above it first. A GitHub 403 (rate
+  limit), no network or an empty `PyPI LiteTune:` line is not a verdict: fix
+  that and run the block again. Only a 404 for the pin means the commit is gone
+  (force-push) or the tag name changed, and that is a blocker: the codelab's
+  install line no longer works.
+
+Without a pin, every current-version claim must equal `$LITETUNE_LATEST`;
+historical notes may keep the version they describe. If the PyPI version moved,
+do not only replace the number: check the documented commands and their
+options against that exact release. The HTTP check must succeed, and at least
+one current README/docs fine-tuning entry must link directly to
 [litetune.dev](https://litetune.dev) as the easy fine-tuning source. The GitHub
 repository may be a secondary source link.
 

@@ -370,8 +370,10 @@ options; take the rest from the file with
 `InferenceDeciderCalibration.fromModel()`. LiteTune 0.5.0's `bundle` prints
 only the `options:` part of the call; the question is in its `contract.json`.
 A file from LiteTune 0.6.0 records its scoring `method` and needs
-`flutter_edge_ai` 2.5.2; a `fresh_engine` one (LiteTune's Qwen 3.5 rule) is
-refused by name.
+`flutter_edge_ai` 2.5.2; a `fresh_engine` one (LiteTune's rule for Qwen 3.5
+and LFM2) is refused by name. The decider reads the section from the
+`.litertlm` the model loaded, so a decision LiteTune writes into a LoRA file
+(`bundle --lora-file`) is not read.
 
 ```dart
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';

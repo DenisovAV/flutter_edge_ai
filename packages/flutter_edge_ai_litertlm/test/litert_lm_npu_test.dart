@@ -133,7 +133,7 @@ void main() {
         await expectLater(
           place(target: null),
           _refusal(
-            allOf(
+            allOf([
               contains('generic EmbeddingGemma 2 bundle'),
               contains('no NPU graph'),
               contains('_Qualcomm_<SoC>.litertlm'),
@@ -142,7 +142,7 @@ void main() {
               contains('embeddinggemma-2-740m_coreai.litertlm'),
               contains('https://flutteredge.ai/docs/registry'),
               contains('omit preferredBackend'),
-            ),
+            ]),
           ),
         );
         expect(host.asked, isEmpty);

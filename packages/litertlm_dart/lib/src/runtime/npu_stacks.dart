@@ -296,14 +296,15 @@ const mediatekAndroidSystemLibs = [
 /// Qualcomm's QNN runtime, taken from `com.qualcomm.qti:qnn-runtime` on Maven
 /// Central at build time — never shipped in this package's own release.
 ///
-/// The AAR carries 201 MB; this is the subset the dispatch needs for
-/// ahead-of-time compiled models on Hexagon V73/V75/V79/V81 (82.8 MiB as
+/// The AAR carries 260 MB (2.53.0); this is the subset the dispatch needs for
+/// ahead-of-time compiled models on Hexagon V73/V75/V79/V81 (92.5 MiB as
 /// published, the Skels carrying non-loaded sections we leave alone). Left
 /// out on purpose: libQnnHtpPrepare (on-device compilation only), the GPU and
 /// DSP backends, and the V66/V68/V69 pairs no LiteRT-LM model targets. Also
-/// left out: the V85 pair that qnn-runtime 2.52.0 adds — no SoC in LiteRT's
-/// table (`litert/vendors/qualcomm/supported_soc.csv` at `bf49eb62`) has a
-/// v85 runtime library, so no per-SoC bundle can target it.
+/// left out: the V85 pair that qnn-runtime 2.52.0 and 2.53.0 add — no SoC in
+/// LiteRT's table (`litert/vendors/qualcomm/supported_soc.csv` at `bf49eb62`
+/// and `5d111371`) has a v85 runtime library, so no per-SoC bundle can target
+/// it.
 const qnnRuntimeLibs = [
   'QnnHtp',
   'QnnSystem',

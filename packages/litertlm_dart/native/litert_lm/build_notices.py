@@ -66,12 +66,12 @@ OPENVINO_ZIP = (
 )
 # Android opt-in: what the hook fetches (lib/src/hook/qnn_runtime.dart).
 QNN_AAR = (
-    "https://repo1.maven.org/maven2/com/qualcomm/qti/qnn-runtime/2.52.0/"
-    "qnn-runtime-2.52.0.aar"
+    "https://repo1.maven.org/maven2/com/qualcomm/qti/qnn-runtime/2.53.0/"
+    "qnn-runtime-2.53.0.aar"
 )
 # Linux arm64 opt-in: the QAIRT SDK zip the hook reads the QNN libraries out of
 # (lib/src/hook/qairt_linux.dart qairtBuild / qairtZipUrl).
-QAIRT_LINUX_BUILD = "2.52.1.261105"
+QAIRT_LINUX_BUILD = "2.53.0.261127"
 QAIRT_LINUX_ZIP = (
     "https://softwarecenter.qualcomm.com/api/download/software/sdks/"
     f"Qualcomm_AI_Runtime_Community/All/{QAIRT_LINUX_BUILD}/"
@@ -311,7 +311,7 @@ def main():
             "`qualcomm_npu: true` in their pubspec's hooks: user_defines. The "
             "build hook of such an app fetches the QNN libraries and bundles "
             "them into the app: on Android from "
-            "com.qualcomm.qti:qnn-runtime:2.52.0 on Maven Central, on Linux "
+            "com.qualcomm.qti:qnn-runtime:2.53.0 on Maven Central, on Linux "
             f"arm64 from Qualcomm's public QAIRT SDK {QAIRT_LINUX_BUILD} zip. "
             "Those libraries are licensed by Qualcomm Technologies, Inc. under "
             "the AI Stack License, LICENSE.pdf in each artifact, which the "
@@ -322,7 +322,7 @@ def main():
                if qnn["NOTICE.txt"] == qairt[qairt_notice] else ")."),
             *([_text(qnn["NOTICE.txt"])]
               if qnn["NOTICE.txt"] == qairt[qairt_notice] else [
-                  _section("qnn-runtime-2.52.0.aar NOTICE.txt",
+                  _section("qnn-runtime-2.53.0.aar NOTICE.txt",
                            qnn["NOTICE.txt"]),
                   _section(f"QAIRT {QAIRT_LINUX_BUILD} QNN_NOTICE.txt",
                            qairt[qairt_notice]),

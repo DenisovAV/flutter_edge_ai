@@ -181,6 +181,8 @@ final _litertlmBundle = _NativeBundle(
   // TensorFlow 2b1a2b68; C API 1.2 unchanged), all seven archives and both
   // NVIDIA archives to be rebuilt. Section 29 is an anchor (upstream deleted
   // the FST provider), sections 31 and 40 are dropped (40: LiteRT 4fb4ac63ce).
+  // The Qualcomm dispatch is built against QAIRT 2.53.0.261127, LiteRT's pin,
+  // on Android (the hook fetches Maven qnn-runtime 2.53.0) and Linux arm64.
   //
   // 0.21.0-dev.20261211: a pre-release from LiteRT-LM main 9fb36391 (the
   // 0.21.0-nightly.20261211 tree; LiteRT a5d835ce, ML Drift e818dd26 and C

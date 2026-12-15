@@ -346,9 +346,9 @@ void main() {
         // built against the same QAIRT 2.52.0.261104 SDK as 20261205's.
         '0.21.0-dev.20261211': '2.52.0',
         // LiteRT-LM d5077e4e moves LiteRT to 5d111371, which pins QAIRT
-        // 2.53.0.261127 (Maven now publishes qnn-runtime 2.53.0); the hook
-        // still fetches 2.52.0 and the dispatch is built against that SDK.
-        '0.21.0-dev.20261214': '2.52.0',
+        // 2.53.0.261127; Maven publishes qnn-runtime 2.53.0, so the hook
+        // fetches it and the dispatch is built against that release.
+        '0.21.0-dev.20261214': '2.53.0',
       };
       const bundle = liteRtLmNativeVersion;
       expect(

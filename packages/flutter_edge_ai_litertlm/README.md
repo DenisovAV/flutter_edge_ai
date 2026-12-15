@@ -1552,7 +1552,7 @@ Put it in the pubspec of the app you build. If that app is a member of a pub
 workspace, put it in the workspace root's pubspec instead; pub ignores
 `user_defines` anywhere else.
 
-With the flag set, the build hook downloads `com.qualcomm.qti:qnn-runtime:2.52.0`
+With the flag set, the build hook downloads `com.qualcomm.qti:qnn-runtime:2.53.0`
 from Maven Central once, checks its SHA-256, raises the Hexagon libraries'
 page alignment to the 16 KB Google Play requires, and bundles the ten QNN
 libraries into the Android app: about 23 MB more to download and 90 MB more
@@ -1572,7 +1572,7 @@ hooks:
     litertlm_dart:
       qualcomm_npu: true
       qualcomm_npu_maven_url: https://maven.example.com/maven2
-      # or: qualcomm_npu_aar: third_party/qnn-runtime-2.52.0.aar
+      # or: qualcomm_npu_aar: third_party/qnn-runtime-2.53.0.aar
 ```
 
 `qualcomm_npu_aar` is resolved against the pubspec that declares it and must be
@@ -1592,17 +1592,17 @@ the registry lists such bundles for the QCS8275 only
 (https://flutteredge.ai/docs/registry). Qualcomm publishes no Maven artifact
 for Linux, so the hook reads
 the fourteen libraries it needs (libQnnHtp, libQnnSystem and a Stub/Skel pair
-per Hexagon version) out of Qualcomm's public QAIRT 2.52 SDK zip with HTTP range
-requests — about 35 MB of a 3.0 GB archive — checks each against a pinned
+per Hexagon version) out of Qualcomm's public QAIRT 2.53 SDK zip with HTTP range
+requests — about 35 MB of a 3.1 GB archive — checks each against a pinned
 SHA-256, and caches them; about 92 MB more installed. Offline, download
-`v2.52.0.261104.zip` yourself and point the hook at it:
+`v2.53.0.261127.zip` yourself and point the hook at it:
 
 ```yaml
 hooks:
   user_defines:
     litertlm_dart:
       qualcomm_npu: true
-      qualcomm_npu_qairt_zip: third_party/v2.52.0.261104.zip
+      qualcomm_npu_qairt_zip: third_party/v2.53.0.261127.zip
 ```
 
 On the board, Qualcomm's FastRPC library must be installed (`qcom-fastrpc1` on

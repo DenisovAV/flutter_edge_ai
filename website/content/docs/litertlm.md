@@ -175,7 +175,7 @@ hooks:
 
 The `litertlm_dart:` key is read from `flutter_edge_ai_litertlm` 1.21.0;
 earlier versions read the same flags under `flutter_edge_ai_litertlm:`.
-The build hook then fetches `com.qualcomm.qti:qnn-runtime:2.52.0` from Maven
+The build hook then fetches `com.qualcomm.qti:qnn-runtime:2.53.0` from Maven
 Central once, verifies its SHA-256, raises the Hexagon libraries to the 16 KB
 page alignment Google Play requires, and bundles them: about 23 MB more to
 download and 90 MB more installed, plus a copy of the same size made on the
@@ -236,8 +236,8 @@ printed after the first such turn; keep the context short, or use a generic
 Hexagon V68–V81 compute DSP (Dragonwing QCS6490, QCS8275 — the Arduino
 VENTUNO Q — QCS9075, …), `qualcomm_npu: true` bundles the stack into the
 Linux arm64 build. Qualcomm publishes no Maven artifact for Linux, so the hook
-reads the 14 libraries it needs out of Qualcomm's public QAIRT 2.52 SDK zip with
-HTTP range requests — about 35 MB of the 3.0 GB archive — checks each one
+reads the 14 libraries it needs out of Qualcomm's public QAIRT 2.53 SDK zip with
+HTTP range requests — about 35 MB of the 3.1 GB archive — checks each one
 against a pinned SHA-256, and caches them; about 92 MB more installed. Offline,
 download the zip yourself and add `qualcomm_npu_qairt_zip: <path>`. On the
 board, Qualcomm's FastRPC library has to be present (`qcom-fastrpc1` on Ubuntu;

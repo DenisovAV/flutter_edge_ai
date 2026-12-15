@@ -1,3 +1,7 @@
+## 1.25.0-dev.20261214
+- Pre-release on `litertlm_dart` 0.21.0-dev.20261214 (LiteRT-LM main `d5077e4e`).
+- Includes 1.24.1 (replayed histories by role, LFM2 models); needs flutter_edge_ai 2.9.3.
+
 ## 1.25.0-dev.20261211
 - Pre-release on `litertlm_dart` 0.21.0-dev.20261211 (LiteRT-LM main `9fb36391`).
 - Includes the core 2.9.0 train; needs flutter_edge_ai 2.9.0.

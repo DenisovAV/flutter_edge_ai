@@ -1,3 +1,8 @@
+## 0.21.0-dev.20261214
+- Pre-release on LiteRT-LM main `d5077e4e` (`native-v0.21.0-dev.20261214`, LiteRT `5d111371`).
+- FunctionGemma tool-call arguments follow LLGuidance's alphabetical order again.
+- Images are read with their JPEG EXIF orientation (upstream `3f161885`).
+
 ## 0.21.0-dev.20261211
 - Pre-release on LiteRT-LM main `9fb36391` (`native-v0.21.0-dev.20261211`).
 - Switching conversations on the CPU no longer copies the KV cache (#920).

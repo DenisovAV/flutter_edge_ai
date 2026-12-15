@@ -176,6 +176,12 @@ final _litertlmBundle = _NativeBundle(
   // from native-v0.20.0 there is no macOS companion, and nothing is put
   // there.
   useFlatLayout: true,
+  // 0.21.0-dev.20261214: a pre-release from LiteRT-LM main d5077e4e (the
+  // 0.21.0-nightly.20261214 tree; LiteRT 5d111371, ML Drift 22c0ba79,
+  // TensorFlow 2b1a2b68; C API 1.2 unchanged), all seven archives and both
+  // NVIDIA archives to be rebuilt. Section 29 is an anchor (upstream deleted
+  // the FST provider), sections 31 and 40 are dropped (40: LiteRT 4fb4ac63ce).
+  //
   // 0.21.0-dev.20261211: a pre-release from LiteRT-LM main 9fb36391 (the
   // 0.21.0-nightly.20261211 tree; LiteRT a5d835ce, ML Drift e818dd26 and C
   // API 1.2 unchanged), all seven archives to be rebuilt. Adds section 42
@@ -419,6 +425,8 @@ final _litertlmBundle = _NativeBundle(
   // must equal both the bytes GitHub serves and the `checksums_litertlm.txt`
   // published on the release — a stale txt sent a user down the wrong path
   // while debugging a mismatch (#316).
+  // TODO(native-v0.21.0-dev.20261214): still native-v0.21.0-dev.20261211's
+  // sums; replace them with the new archives' once they are built.
   checksums: {
     'litertlm-linux_x86_64.tar.gz':
         '1371e0097a968f358fcae7775fbdb0de9451ecf11121cf668be34420491b4b8e',

@@ -1,3 +1,7 @@
+## 0.8.0-dev.20261214
+- Pre-release on `litertlm_dart` 0.21.0-dev.20261214 and `flutter_edge_ai_litertlm` 1.25.0-dev.20261214.
+- Includes 0.7.4; needs flutter_edge_ai 2.9.3.
+
 ## 0.8.0-dev.20261211
 - Pre-release on `litertlm_dart` 0.21.0-dev.20261211 (LiteRT-LM main `9fb36391`).
 - Includes the core 2.9.0 train; needs flutter_edge_ai 2.9.0.

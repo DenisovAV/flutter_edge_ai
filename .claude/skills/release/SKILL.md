@@ -845,7 +845,7 @@ flutter test integration_test/litertlm_native_tools_test.dart -d macos   # and e
 
 Host tests cannot see this, and neither can the litertlm smoke suite: it never
 passes a tool, so it never builds a tool-call constraint. From native-v0.20.0
-those are LLGuidance's, compiled into libLiteRtLm (`patch_c_api.sh` §29, §31);
+those are LLGuidance's, compiled into libLiteRtLm (`patch_c_api.sh` §29; from native-v0.21.0-dev.20261214 upstream's only provider);
 up to native-v0.19.1 they came from Google's prebuilt
 `libGemmaModelConstraintProvider`, and a mismatch between it and the runtime we
 build segfaulted on the first tool call — `CompositeLogitMask::Apply`, no Dart

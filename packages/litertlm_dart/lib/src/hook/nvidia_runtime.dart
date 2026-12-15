@@ -428,8 +428,11 @@ typedef NvidiaLiteRtArchive = ({
 /// The LiteRT NVIDIA archive of each target ABI on the native release
 /// (`liteRtLmNativeReleaseTag`; first on native-v0.21.0-dev.20261205-a): the
 /// dispatch and compiler plugin of CI run 47759249449 (LiteRT a5d835ce in
-/// the LiteRT-LM 20a7fbbf tree; 9fb36391 keeps that LiteRT pin, so the same
-/// files are attached to each later release until it moves), renamed to [nvidiaDispatchLib] and
+/// the LiteRT-LM 20a7fbbf tree; 9fb36391 kept that LiteRT pin, so the same
+/// files were attached to native-v0.21.0-dev.20261211).
+/// TODO(native-v0.21.0-dev.20261214): d5077e4e moves LiteRT to 5d111371, so
+/// both archives are rebuilt from it and these checksums replaced. Renamed to
+/// [nvidiaDispatchLib] and
 /// [nvidiaCompilerPluginLib]; on Linux with their Bazel RPATH removed
 /// (`patchelf --remove-rpath`: the runtime loads their dependencies by full
 /// path first, and a build-tree RPATH would search directories of the build

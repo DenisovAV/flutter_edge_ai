@@ -25,7 +25,7 @@ on:
       litertlm_version:
         description: 'LiteRT-LM ref (tag, branch, or commit SHA)'
         required: true
-        default: '9fb36391ef7d97c3d0f37ad02523d8be591cbf2e'
+        default: 'd5077e4e9809a4a993440f73af7285f0b3678a68'
 
 jobs:
   linux-x86_64:
@@ -33,7 +33,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 240
     env:
-      LITERTLM_VERSION: ${{ inputs.litertlm_version || '9fb36391ef7d97c3d0f37ad02523d8be591cbf2e' }}
+      LITERTLM_VERSION: ${{ inputs.litertlm_version || 'd5077e4e9809a4a993440f73af7285f0b3678a68' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -121,7 +121,7 @@ jobs:
       run:
         shell: pwsh
     env:
-      LITERTLM_VERSION: ${{ inputs.litertlm_version || '9fb36391ef7d97c3d0f37ad02523d8be591cbf2e' }}
+      LITERTLM_VERSION: ${{ inputs.litertlm_version || 'd5077e4e9809a4a993440f73af7285f0b3678a68' }}
       ANDROID_NDK_HOME: ''
       BAZEL_OUTPUT_BASE: 'D:\b'
     steps:

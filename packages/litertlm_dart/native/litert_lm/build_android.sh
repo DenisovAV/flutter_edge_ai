@@ -11,7 +11,7 @@
 #
 # Usage:
 #   ./build_android.sh [ref]
-#   ./build_android.sh 9fb36391       # main 0.21.0-dev.20261211 (the default)
+#   ./build_android.sh d5077e4e       # main 0.21.0-dev.20261214 (the default)
 #   ./build_android.sh v0.11.0        # WARNING: v0.11.0 prebuilt accelerators
 #                                     # are ABI-incompatible with libLiteRtLm
 #                                     # rebuilt from v0.11.0 source. Use 032334d
@@ -23,7 +23,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PREBUILT_DIR="$SCRIPT_DIR/prebuilt/android_arm64"
 LITERT_LM_DIR="${LITERT_LM_DIR:-/tmp/LiteRT-LM}"
-DEFAULT_REF="9fb36391ef7d97c3d0f37ad02523d8be591cbf2e"   # main, 0.21.0-dev.20261211
+DEFAULT_REF="d5077e4e9809a4a993440f73af7285f0b3678a68"   # main, 0.21.0-dev.20261214
 VERSION="${1:-}"
 
 # Resolve Android NDK — prefer ANDROID_NDK_HOME env, else newest under
@@ -119,8 +119,8 @@ LITERTLM_KERNEL_WG_PATCH=1 bash "$SCRIPT_DIR/patch_c_api.sh" "$LITERT_LM_DIR"
 # target of the tree may name; the provider it also pulls is linked by nothing.
 echo "Pulling LFS files..."
 git lfs pull --include="prebuilt/android_arm64/*"
-grep -q 'enable_fst_constraints=false' .bazelrc || {
-  echo "ERROR: .bazelrc does not turn FST constraints off (patch_c_api.sh section 29); the build would link Google's prebuilt constraint provider." >&2
+grep -q 'llg_constraint_provider_or_noop' runtime/conversation/model_data_processor/gemma_data_processor.bzl || {
+  echo "ERROR: the Gemma data processors no longer link LLGuidance (patch_c_api.sh section 29)." >&2
   exit 1
 }
 

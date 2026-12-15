@@ -17,7 +17,7 @@
 # 28. Apple: Metal argument buffers stay on (every run of this line is with them
 #     on; upstream's off mode, fixed for Gemma 4 in v0.20.2, is not measured here)
 # 29. Tool-call constraints from LLGuidance (every tool_choice), not FST
-# 31. FunctionGemma: tool-call arguments in the declared order under LLGuidance
+#     (an anchor since d5077e4e, which deleted the FST provider)
 # 34. Android OpenCL: a work group that does not fit the compiled kernel fails
 #     at engine create, and the create is retried with a lower limit
 # 35. ML Drift: a serialized inference context is verified with a table limit
@@ -25,13 +25,23 @@
 # 38. GPU program and weight caches keyed by a computed build label (every platform)
 # 39. ML Drift delegate: a FULLY_CONNECTED with int8 or int4 weights reshapes its
 #     output like the float one (one helper for every weight kind; #922)
-# 40. ML Drift delegate: a binary op of a runtime input and a constant runs in
-#     right-aligned shapes when the input's layout differs from the constant's
-#     or the output's (#923)
+# 40. (gone: LiteRT 4fb4ac63ce in the 5d111371 pin fixes the elementwise
+#     constant broadcasting layout, #923)
 # 41. ML Drift: WeightsDescription initialized (an indeterminate layout broke
 #     Metal kernels on M5 at random: "No GPU object with name - weights_scale")
 # 42. A CPU conversation switch moves the live KV cache / state to the outgoing
 #     conversation instead of deep-copying it (#920, LiteRT-LM #4933)
+#
+# native-v0.21.0-dev.20261214 (LiteRT-LM main d5077e4e, the
+# 0.21.0-nightly.20261214 tree minus its Package.swift commit; LiteRT
+# 5d111371, ML Drift 22c0ba79, TensorFlow 2b1a2b68; XNNPACK and sentencepiece
+# unchanged): section 29 is an anchor (upstream 4491d04a and 644308d7 delete
+# the FST provider and its build flag); section 31 is dropped (decided
+# 2026-12-13: FunctionGemma's template sorts its arguments as LLGuidance's FC
+# grammar does); section 40 is dropped (LiteRT 4fb4ac63ce fixes the same
+# elementwise broadcasting layouts); sections 33 and 42 are re-made on moved
+# context (the executor's new mrope fields and LlmExecutorProperties alias);
+# every other section and archive patch applies unchanged.
 #
 # native-v0.21.0-dev.20261211 (LiteRT-LM main 9fb36391, the
 # 0.21.0-nightly.20261211 tree; LiteRT, ML Drift, TensorFlow and XNNPACK pins
@@ -493,31 +503,17 @@ fi
 #     builder (convert_fully_connected.cc, off
 #     unless use_ir_model) already had one tail for all kinds. LiteRT main
 #     42b31da7f (2026-12-06) has the same int8/int4 branches.
-#   - patches/litert_elementwise_constant_rank_reshape.patch (ours, section
-#     40, every platform): a binary op of a runtime input and a constant
-#     ([512, 1024] * [1, 1, 1024] -> [1, 512, 1024], Matcha's decoder) mapped
-#     the input left-aligned, BHWC(512, 1, 1, 1024), and the output BHWC(1,
-#     1, 512, 1024), so the op read the input in the output's layout (cosine
-#     0.87 to the CPU in float32; #923). Only two runtime inputs of different
-#     ranks were reshaped (IsBroadcastNeeded). Now the same path, with one
-#     AddReshape() helper, also takes one runtime input and a constant when
-#     the input's shape differs from the output's, or when the constant is
-#     read as a BHWC tensor (rank 2 or 3, placed right-aligned) and on some
-#     axis its placed size is neither 1 nor the input's size there, or when
-#     a linear constant's size is not the input's C ([8] + const [8]: the
-#     input is BHWC(8, 1, 1, 1); 0.07 off on Metal before) ([4, 8] +
-#     const [4, 8] took the constant's first row for every row, and so did
-#     [4, 8] + [4, 1] and [2, 4, 8] + [2, 1, 8]; measured on Metal with
-#     one-op models, on native-v0.20.1 as well; [A, B, C] + [B, C], already
-#     right, keeps the direct path). Only when the input and the output are
-#     float32 (the reshape path types the op's output like the TFLite output,
-#     int8 for a quantized one), the input is not broadcast itself (as
-#     many elements as the output) and the constant is read right-aligned (a
-#     scalar or float-convertible: ParseConstantInput(), split out of
-#     ParseInputsWithConstTensor()). Not fixed, and wrong on native-v0.20.1
-#     too: a runtime input that is broadcast itself ([1, 8] + [4, 1],
-#     [4, 1] * [1, 1, 8] on Metal). The IR builder's IsBroadcastNeeded has the
-#     same gap (not used here).
+#   - Section 40 (patches/litert_elementwise_constant_rank_reshape.patch,
+#     native-v0.20.1-a to native-v0.21.0-dev.20261211) is gone: LiteRT
+#     4fb4ac63ce ("Fix ML Drift TFLite elementwise constant-input
+#     broadcasting layout bugs", in the 5d111371 pin) reshapes a lower-rank
+#     runtime input to the output rank, places a constant right-aligned at
+#     the output rank and keeps a rank-1 output off the Linear path: the
+#     cases ours fixed ([512, 1024] * [1, 1, 1024], Matcha's decoder, #923;
+#     [8] + const [8]; [4, 8] + const [4, 8], + [4, 1]; [2, 4, 8] +
+#     [2, 1, 8]). Ours no longer applied (its hunk in
+#     ParseInputsWithConstTensor). A runtime input that is broadcast itself
+#     ([1, 8] + [4, 1]) stays unhandled there as it was here.
 # v0.20.1 (LiteRT 28e1e805 = v2.4.1) contains aa9e40cd5 (WebGPU prefill_8,
 # LiteRT-LM #4460), 435efa884 (Adreno 8xx FP32 watchdog) and 4be73079f
 # (Exynos OpenCL AHWB import, LiteRT-LM #4423), whose backports this list
@@ -537,7 +533,6 @@ LITERT_PATCHES=(
   litert_intel_webgpu_no_dp4a
   litert_gpu_cache_build_label
   litert_fully_connected_output_reshape
-  litert_elementwise_constant_rank_reshape
 )
 # Section 34's LiteRT half (the OpenCL work-group limit in the ML Drift
 # delegate) rides on this list, so a tree patched once queues exactly it. Only
@@ -1211,45 +1206,28 @@ fi
 echo "  OK: section 28: Metal argument buffers on (Apple)"
 
 # ── 29. Tool-call constraints from LLGuidance, not the prebuilt FST provider ──
-# LiteRT-LM builds the Gemma 3, Gemma 4 and FunctionGemma tool-call
-# constraints with Google's prebuilt libGemmaModelConstraintProvider (FST) by
-# default. Its constraints know only "call a tool or not": every tool_choice
-# but auto (none, required, a forced function, allowed tools; C API 1.1)
-# fails the send with FailedPrecondition. With enable_fst_constraints=false the
-# processors build them with LLGuidance, compiled from source here, which
-# implements every tool_choice (0.20 migration decision D8). The flag goes into
-# the tree's .bazelrc so every build of it gets it: the scripts here and both
-# CI workflows. Upstream keeps FST the default pending its own validation
-# (b/574011343); ours is the tool-call accuracy matrix of the migration.
-grep -q 'name = "enable_fst_constraints"' "$DIR/build_config/BUILD" &&
-  grep -q 'litert_lm_fst_constraints_disabled' "$DIR/runtime/conversation/model_data_processor/BUILD" || {
-  echo "  ERROR: section 29: build_config:enable_fst_constraints is gone" >&2
+# Up to LiteRT-LM 9fb36391 the Gemma 3, Gemma 4 and FunctionGemma tool-call
+# constraints came from Google's prebuilt libGemmaModelConstraintProvider (FST)
+# by default, which knew only "call a tool or not" (every tool_choice but auto
+# failed with FailedPrecondition); this section turned it off
+# (enable_fst_constraints=false in .bazelrc) so the processors built them with
+# LLGuidance, which implements every tool_choice (0.20 migration decision D8).
+# Upstream 4491d04a and 644308d7 (in d5077e4e) delete the FST provider, its
+# prebuilt binaries and the build flag: LLGuidance is the only provider. Anchor
+# only: the Gemma data processors must link LLGuidance and nothing may name the
+# FST path again.
+GDP_BZL="$DIR/runtime/conversation/model_data_processor/gemma_data_processor.bzl"
+grep -q '"//runtime/components/constrained_decoding:llg_constraint_provider_or_noop",' "$GDP_BZL" || {
+  echo "  ERROR: section 29: the Gemma data processors no longer link LLGuidance" >&2
   exit 1
 }
-if ! grep -q 'flutter_edge_ai section 29' "$DIR/.bazelrc"; then
-  printf '\n# flutter_edge_ai section 29: tool-call constraints from LLGuidance\nbuild --//build_config:enable_fst_constraints=false\n' >> "$DIR/.bazelrc"
-fi
-echo "  OK: section 29: tool-call constraints from LLGuidance (enable_fst_constraints=false)"
-
-# ── 31. FunctionGemma: tool-call arguments in the declared order (LLGuidance) ──
-# With section 29 the tool-call grammar is LLGuidance's, which (upstream
-# 9235f915) puts a tool call's arguments in alphabetical order, as Gemma 4's
-# template renders them. FunctionGemma's templates render them in the order
-# the tool declares them, and FunctionGemma 270M writes that order: forced into
-# alphabetical order it chose worse argument values than under the FST provider
-# (the D8 tool-call matrix, macOS CPU and Metal, 2026-11-25).
-# patches/llg_fc_declared_argument_order.patch adds a declared-order mode to the
-# FC grammar and turns it on for FunctionGemma only.
-LLG_ORDER_PATCH="$(cd "$(dirname "$0")" && pwd)/patches/llg_fc_declared_argument_order.patch"
-if git -C "$DIR" apply --check "$LLG_ORDER_PATCH" 2>/dev/null; then
-  git -C "$DIR" apply "$LLG_ORDER_PATCH"
-  echo "  OK: section 31: FunctionGemma's tool-call arguments in the declared order"
-elif git -C "$DIR" apply --reverse --check "$LLG_ORDER_PATCH" 2>/dev/null; then
-  echo "  SKIP: section 31 already applied"
-else
-  echo "  ERROR: $LLG_ORDER_PATCH does not apply to this LiteRT-LM revision" >&2
+if grep -rqE 'enable_fst_constraints|LITERT_LM_USE_FST_TOOL_CALL_CONSTRAINTS|gemma_model_constraint_provider' \
+    "$DIR/build_config" "$DIR/runtime/conversation" "$DIR/runtime/components/constrained_decoding" \
+    "$DIR/.bazelrc"; then
+  echo "  ERROR: section 29: the FST constraint provider is back in the tree" >&2
   exit 1
 fi
+echo "  OK: section 29: tool-call constraints from LLGuidance alone (upstream 4491d04a)"
 
 # ── 33. Text LoRA sessions (upstream 4d4fd6e5 + backport of LiteRT-LM PR #2508) ──
 # The public source (v0.20.0, v0.20.1 and main) refuses every text LoRA: ResourceManager
@@ -1263,7 +1241,7 @@ fi
 # and SaveContext keeping the context's lora_id (section 16 restores through
 # it); its header says what is ours. Drop it once upstream loads text LoRA
 # itself. Comes last: it patches
-# c/engine.cc and the executor after sections 1-31.
+# c/engine.cc and the executor after sections 1-29.
 LORA_DIR="$(cd "$(dirname "$0")" && pwd)/patches"
 for LORA_PATCH in "$LORA_DIR/text_lora_sessions.patch"; do
   # The build scripts reuse a tree and reset it with `git checkout -f`, which
@@ -1309,8 +1287,8 @@ grep -q 'bound_active_lora = true;' "$DIR/runtime/executor/llm_litert_compiled_m
 # Drift main (2026-11-29) keeps e420a73d9's clamp of the RMSNorm work group to
 # the device limit, but not its dispatch clamp (reverted in 0848ea1), and
 # nothing compares a work group with CL_KERNEL_WORK_GROUP_SIZE;
-# google-ai-edge/ml-drift#30 (ours) is open. The v0.21 nightly pin e818dd26
-# contains e420a73d9 (and 0848ea1); its FullyConnected GetWorkGroupSize still
+# google-ai-edge/ml-drift#30 (ours) is open (2026-12-15). The v0.21 nightly
+# pins e818dd26 and 22c0ba79 contain e420a73d9 (and 0848ea1); its FullyConnected GetWorkGroupSize still
 # never clamps to the device total, so this section's ML Drift patch keeps
 # that clamp (up to native-v0.20.1-a section 37 carried e420a73d9 onto
 # 1b18771f).
@@ -1404,8 +1382,9 @@ grep -q 'bound_active_lora = true;' "$DIR/runtime/executor/llm_litert_compiled_m
 # create retry.
 # Only Android links the OpenCL delegate (section 19); Apple, Linux and
 # Windows compile the same sources and never see the payload.
-# The patches are written against ML Drift e818dd26 and LiteRT a5d835ce
-# (LiteRT-LM 20a7fbbf and 9fb36391; 1b18771f and 28e1e805 on v0.20.1): a
+# The patches are written against ML Drift 22c0ba79 and LiteRT 5d111371
+# (LiteRT-LM d5077e4e; e818dd26 and a5d835ce on 20a7fbbf and 9fb36391,
+# 1b18771f and 28e1e805 on v0.20.1; they apply unchanged on each): a
 # WORKSPACE that pins anything else fails here, before any fetch.
 # Comes after section 33, which also patches c/engine.cc.
 # On only with LITERTLM_KERNEL_WG_PATCH=1, which build_android.sh sets: the ML
@@ -1433,8 +1412,8 @@ c = open(ws).read()
 def fail(msg):
     raise SystemExit("  ERROR: section 34: " + msg)
 pins = {
-    'ML_DRIFT_COMMIT': 'e818dd26a1a5e41b22f5cb40b38b48950f3e0628',
-    'LITERT_REF': 'a5d835ce429311af17cb3fff831b8506841bc2da',
+    'ML_DRIFT_COMMIT': '22c0ba79714537e735efaa5cbb79589f066d5c95',
+    'LITERT_REF': '5d111371db1d24a5be7c32b9497f26e39cfedf31',
 }
 for name, want in pins.items():
     m = re.search(r'^' + name + r' = "([0-9a-f]+)"', c, re.M)
@@ -1500,7 +1479,8 @@ fi
 # file, which never reclaims the old one (measured on native-v0.20.0, macOS
 # Metal: 967 MB to 1.92 GB per creation; Adreno 616: 1.87 to 2.33 GB, 383 s
 # each). LiteRT-LM #4178 (open); ML Drift main fad4e43 (2026-12-03), the
-# v0.20.1 pin 1b18771f and the v0.21 nightly pin e818dd26 verify the same way.
+# v0.20.1 pin 1b18771f and the v0.21 nightly pins e818dd26 and 22c0ba79
+# verify the same way.
 # patches/ml_drift_verifier_table_limit.patch (ml_drift archive) adds
 # ml_drift/common/flatbuffer_verifier.h, whose InferenceContextVerifierOptions
 # keeps the defaults but raises max_tables to max(1,000,000, size / 4) (each
@@ -1520,7 +1500,7 @@ ws = os.environ['WORKSPACE_FILE']
 c = open(ws).read()
 def fail(msg):
     raise SystemExit("  ERROR: section 35: " + msg)
-want = 'e818dd26a1a5e41b22f5cb40b38b48950f3e0628'
+want = '22c0ba79714537e735efaa5cbb79589f066d5c95'
 m = re.search(r'^ML_DRIFT_COMMIT = "([0-9a-f]+)"', c, re.M)
 if not m:
     fail("ML_DRIFT_COMMIT is not in WORKSPACE")
@@ -1568,8 +1548,8 @@ cp "$VT_SRC_DIR/patches/ml_drift_verifier_table_limit.patch" \
 # generation reads its layout and type: on an M5 (ConvWaveMatrixApple, Apple10+
 # with MSL 4.0) an indeterminate layout made a float-weight conv read
 # args.weights_scale, and EmbeddingGemma 2 failed to load on Metal at random
-# ("No GPU object with name - weights_scale"). Upstream main a575efa still has
-# it; drop the section once ML Drift initializes the fields. Joins the list
+# ("No GPU object with name - weights_scale"). Upstream 22c0ba79 (the
+# d5077e4e pin) still has it; drop the section once ML Drift initializes the fields. Joins the list
 # section 35 makes; changes generated code, so it is an input of section 38's
 # label.
 # ---------------------------------------------------------------------------
@@ -1579,7 +1559,7 @@ ws = os.environ['WORKSPACE_FILE']
 c = open(ws).read()
 def fail(msg):
     raise SystemExit("  ERROR: section 41: " + msg)
-want = 'e818dd26a1a5e41b22f5cb40b38b48950f3e0628'
+want = '22c0ba79714537e735efaa5cbb79589f066d5c95'
 m = re.search(r'^ML_DRIFT_COMMIT = "([0-9a-f]+)"', c, re.M)
 if not m or m.group(1) != want:
     fail(f"ML_DRIFT_COMMIT is {m.group(1) if m else 'missing'}, the patch is written for {want}")
@@ -1633,7 +1613,8 @@ cp "$VT_SRC_DIR/patches/ml_drift_weights_description_init.patch" \
 # case left as is: a failed audio save leaves the outgoing handler with its
 # previous audio context. FakeLlmExecutor's new contexts get a processed
 # context, as a real executor's do. Written against the tree after sections
-# 16, 23, 25 and 33 (LiteRT-LM 9fb36391): a switch away from a released handler
+# 16, 23, 25 and 33 (LiteRT-LM 9fb36391; re-made on d5077e4e's moved
+# context): a switch away from a released handler
 # (upstream b7745916: only the manager holds it and no clone shares its
 # processed context) restores the incoming context without storing the
 # outgoing one, as upstream; LockedLlmExecutor::SwitchContext copies a shared

@@ -30,7 +30,7 @@ import urllib.request
 import zipfile
 
 # LiteRT-LM tag the native bundles are built from (build_*.sh DEFAULT_REF).
-LITERTLM_REF = "9fb36391ef7d97c3d0f37ad02523d8be591cbf2e"  # main (0.21.0-nightly.20261211)
+LITERTLM_REF = "d5077e4e9809a4a993440f73af7285f0b3678a68"  # main (0.21.0-nightly.20261214)
 # Google's Android library for the latest published LiteRT-LM release: its
 # THIRD_PARTY_NOTICE.txt is Google's own list for the code the runtime links.
 # LITERTLM_REF is a pre-release from main (no 0.21 AAR is published yet), so
@@ -45,7 +45,7 @@ LITERTLM_AAR = (
 # Linux and Windows bundles: Dawn. libwebgpu_dawn.so / webgpu_dawn.dll are
 # Google's prebuilt from LiteRT-LM's prebuilt/ at LITERTLM_REF; our WebGPU
 # accelerator is compiled against Dawn's headers at the release LiteRT's
-# third_party/dawn/workspace.bzl pins (LiteRT a5d835ce, the LITERT_REF of
+# third_party/dawn/workspace.bzl pins (LiteRT 5d111371, the LITERT_REF of
 # LITERTLM_REF's WORKSPACE). Google's 0.20.1 AAR does not list Dawn (Android
 # ships none), so its licence is read from Dawn itself.
 DAWN_TAG = "v20260720.160313"
@@ -56,7 +56,7 @@ DXC_ZIP = (
 )
 # Windows bundle: OpenVINO + oneTBB, the build LiteRT's
 # third_party/intel_openvino/openvino_version.bzl names at the LiteRT ref (the
-# workflows' $ovRelease): the 2026.5.0 release at LiteRT a5d835ce (the
+# workflows' $ovRelease): the 2026.5.0 release at LiteRT a5d835ce and 5d111371 (the
 # 2026.5.0 rc1 pre-release up to native-v0.20.1-a).
 OPENVINO_VERSION = "2026.5.0.23836.73088206582"
 OPENVINO_ROOT = "openvino_toolkit_windows_2026.5.0.23836.73088206582_x86_64/"
@@ -265,7 +265,7 @@ def main():
             "publishes for the same release (THIRD_PARTY_NOTICE.txt in "
             "com.google.ai.edge.litertlm:litertlm-android:"
             f"{LITERTLM_AAR_VERSION}, built from LiteRT-LM v0.20.1; this "
-            "pre-release is built from LiteRT-LM main 9fb36391, for which "
+            "pre-release is built from LiteRT-LM main d5077e4e, for which "
             "Google has published no list yet). They may name components that "
             "a given platform's build does not contain.",
             _text(google["THIRD_PARTY_NOTICE.txt"]),
@@ -273,7 +273,7 @@ def main():
         _entry(
             ["Dawn"],
             "libwebgpu_dawn.so in the Linux bundles and webgpu_dawn.dll in the "
-            "Windows bundle are Google's prebuilt Dawn from LiteRT-LM 9fb36391, "
+            "Windows bundle are Google's prebuilt Dawn from LiteRT-LM d5077e4e, "
             "unmodified, and the WebGPU accelerator in those bundles is "
             f"compiled against Dawn's headers at {DAWN_TAG}. Dawn's licence "
             "at that release follows.",

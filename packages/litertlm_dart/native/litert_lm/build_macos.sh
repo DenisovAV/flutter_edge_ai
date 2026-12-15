@@ -8,14 +8,14 @@
 #
 # Usage:
 #   ./build_macos.sh [ref]
-#   ./build_macos.sh 9fb36391       # main 0.21.0-dev.20261211 (the default)
+#   ./build_macos.sh d5077e4e       # main 0.21.0-dev.20261214 (the default)
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PREBUILT_DIR="$SCRIPT_DIR/prebuilt/macos_arm64"
 LITERT_LM_DIR="${LITERT_LM_DIR:-/tmp/LiteRT-LM}"
-DEFAULT_REF="9fb36391ef7d97c3d0f37ad02523d8be591cbf2e"   # main, 0.21.0-dev.20261211
+DEFAULT_REF="d5077e4e9809a4a993440f73af7285f0b3678a68"   # main, 0.21.0-dev.20261214
 VERSION="${1:-}"
 
 # Since v0.18.0 the WORKSPACE registers the Android NDK toolchain whenever
@@ -77,8 +77,8 @@ LITERTLM_KERNEL_WG_PATCH=0 bash "$SCRIPT_DIR/patch_c_api.sh" "$LITERT_LM_DIR"
 # the tree may name; the provider it also pulls is linked by nothing.
 echo "Pulling LFS files..."
 git lfs pull --include="prebuilt/macos_arm64/*"
-grep -q 'enable_fst_constraints=false' .bazelrc || {
-  echo "ERROR: .bazelrc does not turn FST constraints off (patch_c_api.sh section 29); the build would link Google's prebuilt constraint provider." >&2
+grep -q 'llg_constraint_provider_or_noop' runtime/conversation/model_data_processor/gemma_data_processor.bzl || {
+  echo "ERROR: the Gemma data processors no longer link LLGuidance (patch_c_api.sh section 29)." >&2
   exit 1
 }
 

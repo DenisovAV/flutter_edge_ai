@@ -8,7 +8,7 @@
 #
 # Usage:
 #   ./build_ios.sh [ref]
-#   ./build_ios.sh 9fb36391       # main 0.21.0-dev.20261211 (the default)
+#   ./build_ios.sh d5077e4e       # main 0.21.0-dev.20261214 (the default)
 
 set -euo pipefail
 
@@ -38,10 +38,10 @@ else
 fi
 
 # 2. Checkout version
-# LiteRT-LM main 9fb36391 (0.21.0-dev.20261211). Since v0.20.0 the Metal
+# LiteRT-LM main d5077e4e (0.21.0-dev.20261214). Since v0.20.0 the Metal
 # accelerator is compiled from the same tree and linked into libLiteRtLm, so
 # the old source/prebuilt accelerator mismatch cannot happen any more.
-DEFAULT_REF="9fb36391ef7d97c3d0f37ad02523d8be591cbf2e"
+DEFAULT_REF="d5077e4e9809a4a993440f73af7285f0b3678a68"
 TARGET_REF="${VERSION:-$DEFAULT_REF}"
 echo "Checking out $TARGET_REF..."
 git checkout -f "$TARGET_REF"
@@ -82,8 +82,8 @@ LITERTLM_KERNEL_WG_PATCH=0 bash "$SCRIPT_DIR/patch_c_api.sh" "$LITERT_LM_DIR"
 # also pulls is linked by nothing.
 echo "Pulling LFS files..."
 git lfs pull --include="prebuilt/ios_arm64/*,prebuilt/ios_sim_arm64/*"
-grep -q 'enable_fst_constraints=false' .bazelrc || {
-  echo "ERROR: .bazelrc does not turn FST constraints off (patch_c_api.sh section 29); the build would link Google's prebuilt constraint provider." >&2
+grep -q 'llg_constraint_provider_or_noop' runtime/conversation/model_data_processor/gemma_data_processor.bzl || {
+  echo "ERROR: the Gemma data processors no longer link LLGuidance (patch_c_api.sh section 29)." >&2
   exit 1
 }
 

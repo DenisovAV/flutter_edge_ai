@@ -16,9 +16,9 @@ What it covers, and why each input is there:
     (third_party/litert/litert.patch, the WGSL `active` rename);
   - a hash over our patches that change generated GPU code or converted
     weights: every ML Drift patch of that build, and the LiteRT ones that
-    reach the delegate's code generation (the Intel no-dp4a guard, sections
-    39 and 40's graph building) — on Android also
-    section 34's two delegate patches;
+    reach the delegate's code generation (the Intel no-dp4a guard, section
+    39's graph building) — on Android also section 34's two delegate
+    patches;
   - nothing else: patches that change loading, registration, the CRT or the
     C API (gpu_registry_apple, libLiteRt_static_crt,
     compiled_model_work_group_retry, the LiteRT-LM patches)
@@ -33,9 +33,9 @@ import os
 import sys
 
 # The pins of the build. patch_c_api.sh fails when the tree it patches differs.
-ML_DRIFT_COMMIT = "e818dd26a1a5e41b22f5cb40b38b48950f3e0628"
-LITERT_REF = "a5d835ce429311af17cb3fff831b8506841bc2da"
-LITERTLM_REF = "9fb36391ef7d97c3d0f37ad02523d8be591cbf2e"
+ML_DRIFT_COMMIT = "22c0ba79714537e735efaa5cbb79589f066d5c95"
+LITERT_REF = "5d111371db1d24a5be7c32b9497f26e39cfedf31"
+LITERTLM_REF = "d5077e4e9809a4a993440f73af7285f0b3678a68"
 
 # Our patches that change generated code or converted weights.
 CODEGEN_PATCHES = [
@@ -43,7 +43,6 @@ CODEGEN_PATCHES = [
     "ml_drift_weights_description_init.patch",
     "litert_intel_webgpu_no_dp4a.patch",
     "litert_fully_connected_output_reshape.patch",
-    "litert_elementwise_constant_rank_reshape.patch",
 ]
 # Android only: section 34's two patches.
 ANDROID_CODEGEN_PATCHES = [

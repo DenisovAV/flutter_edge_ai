@@ -1,5 +1,5 @@
 diff --git a/runtime/executor/BUILD b/runtime/executor/BUILD
-index 42eb61cd..a6d7c017 100644
+index 13cc7faf..3e56a79a 100644
 --- a/runtime/executor/BUILD
 +++ b/runtime/executor/BUILD
 @@ -577,14 +577,17 @@ cc_test(
@@ -20,7 +20,7 @@ index 42eb61cd..a6d7c017 100644
          "@com_google_googletest//:gtest_main",
          "@com_google_absl//absl/cleanup",
          "@com_google_absl//absl/container:flat_hash_map",
-@@ -810,10 +813,12 @@ cc_library(
+@@ -812,10 +815,12 @@ cc_library(
          ":llm_executor_processed_tokens",
          ":llm_executor_settings",
          ":run_options",
@@ -34,10 +34,10 @@ index 42eb61cd..a6d7c017 100644
          "@com_google_absl//absl/types:span",
          "@litert//litert/cc:litert_environment",
 diff --git a/runtime/executor/fake_llm_executor.h b/runtime/executor/fake_llm_executor.h
-index e80c50bd..b7321fba 100644
+index 28b7dab0..cccdcd85 100644
 --- a/runtime/executor/fake_llm_executor.h
 +++ b/runtime/executor/fake_llm_executor.h
-@@ -123,8 +123,11 @@ class FakeLlmExecutor : public LlmExecutor {
+@@ -126,8 +126,11 @@ class FakeLlmExecutor : public LlmExecutor {
    absl::StatusOr<std::unique_ptr<LlmContext>> CreateNewContext(
        std::optional<uint32_t> lora_id,
        RuntimeConfig runtime_config) const override {
@@ -51,7 +51,7 @@ index e80c50bd..b7321fba 100644
    };
  
 diff --git a/runtime/executor/llm_executor_base.h b/runtime/executor/llm_executor_base.h
-index cab16435..8ebc7bd4 100644
+index dd33492d..4a7b116d 100644
 --- a/runtime/executor/llm_executor_base.h
 +++ b/runtime/executor/llm_executor_base.h
 @@ -21,9 +21,11 @@
@@ -66,7 +66,7 @@ index cab16435..8ebc7bd4 100644
  #include "absl/strings/str_cat.h"  // from @com_google_absl
  #include "absl/strings/string_view.h"  // from @com_google_absl
  #include "absl/types/span.h"  // from @com_google_absl
-@@ -37,6 +39,12 @@
+@@ -38,6 +40,12 @@
  
  namespace litert::lm {
  
@@ -78,8 +78,8 @@ index cab16435..8ebc7bd4 100644
 +
  class ModelAssets;
  
- // The LLM Executor serves as a lightweight and portable wrapper around various
-@@ -280,6 +288,54 @@ class LlmExecutorBase {
+ using LlmExecutorProperties = ::litert::support::LlmExecutorProperties;
+@@ -288,6 +296,54 @@ class LlmExecutorBase {
          "RestoreContext not implemented for backend: ", ExecutorBackendName()));
    };
  
@@ -135,10 +135,10 @@ index cab16435..8ebc7bd4 100644
    // container to the caller.
    virtual absl::StatusOr<std::unique_ptr<ProcessedContext>> SaveContext()
 diff --git a/runtime/executor/llm_litert_compiled_model_executor.cc b/runtime/executor/llm_litert_compiled_model_executor.cc
-index 5ecb12c6..eccfcd60 100644
+index 87e8d53a..56aca581 100644
 --- a/runtime/executor/llm_litert_compiled_model_executor.cc
 +++ b/runtime/executor/llm_litert_compiled_model_executor.cc
-@@ -1873,7 +1873,7 @@ absl::Status LlmLiteRtCompiledModelExecutorBase::RestoreState(
+@@ -2073,7 +2073,7 @@ absl::Status LlmLiteRtCompiledModelExecutorBase::RestoreState(
    // `CloneState()` snapshots; single-head decoding (`output_heads == 1`) leaves
    // `decode_state_` null and shares `state_` across prefill and decode.
    std::unique_ptr<StateInterface>& target =
@@ -147,7 +147,7 @@ index 5ecb12c6..eccfcd60 100644
  
    // Restore into the existing hardware state buffers in place instead of
    // swapping in the restored buffer objects:
-@@ -1892,17 +1892,30 @@ absl::Status LlmLiteRtCompiledModelExecutorBase::RestoreState(
+@@ -2092,17 +2092,30 @@ absl::Status LlmLiteRtCompiledModelExecutorBase::RestoreState(
    // snapshots are always copied in place, even if their layout changed:
    // swapping them in would hand host buffers to the hardware delegate, so
    // `CopyContentsFrom()` returns an error for a layout mismatch instead.
@@ -183,7 +183,7 @@ index 5ecb12c6..eccfcd60 100644
  absl::StatusOr<std::unique_ptr<StateInterface>>
  LlmLiteRtCompiledModelExecutorBase::CloneLocalOrRecurrentState() const {
    const int output_heads =
-@@ -1996,6 +2009,93 @@ absl::Status LlmLiteRtCompiledModelExecutorBase::RestoreContext(
+@@ -2196,6 +2209,93 @@ absl::Status LlmLiteRtCompiledModelExecutorBase::RestoreContext(
    return absl::OkStatus();
  }
  
@@ -278,7 +278,7 @@ index 5ecb12c6..eccfcd60 100644
  LlmLiteRtCompiledModelExecutorBase::SaveContext() const {
    std::optional<uint32_t> lora_id = llm_context_->processed_context().lora_id();
 diff --git a/runtime/executor/llm_litert_compiled_model_executor.h b/runtime/executor/llm_litert_compiled_model_executor.h
-index 19f326dd..73b124ec 100644
+index 23192a26..1ce3feb1 100644
 --- a/runtime/executor/llm_litert_compiled_model_executor.h
 +++ b/runtime/executor/llm_litert_compiled_model_executor.h
 @@ -111,6 +111,12 @@ class LlmLiteRtCompiledModelExecutorBase : public LlmExecutor {
@@ -294,7 +294,7 @@ index 19f326dd..73b124ec 100644
    absl::StatusOr<std::unique_ptr<ProcessedContext>> SaveContext()
        const override;
  
-@@ -546,6 +552,15 @@ class LlmLiteRtCompiledModelExecutorBase : public LlmExecutor {
+@@ -552,6 +558,15 @@ class LlmLiteRtCompiledModelExecutorBase : public LlmExecutor {
  
    absl::Status RestoreState(std::unique_ptr<StateInterface> state);
  
@@ -311,7 +311,7 @@ index 19f326dd..73b124ec 100644
    // (linear/conv attention) state buffers.
    absl::StatusOr<std::unique_ptr<StateInterface>> CloneLocalOrRecurrentState()
 diff --git a/runtime/executor/llm_litert_compiled_model_executor_test.cc b/runtime/executor/llm_litert_compiled_model_executor_test.cc
-index bf626d4e..9c8317a8 100644
+index 4a0b6df5..0fd0e4b3 100644
 --- a/runtime/executor/llm_litert_compiled_model_executor_test.cc
 +++ b/runtime/executor/llm_litert_compiled_model_executor_test.cc
 @@ -68,13 +68,16 @@
@@ -340,7 +340,7 @@ index bf626d4e..9c8317a8 100644
  using ::testing::status::IsOkAndHolds;
  using ::testing::status::StatusIs;
 @@ -2571,6 +2575,278 @@ TEST_F(LlmLiteRtCompiledModelExecutorLinearAttentionTest,
-   EXPECT_THAT(value_cache_, Each(0));
+   EXPECT_THAT(value_cache_, Contains(Ne(0)));
  }
  
 +// The state object of `context`.
@@ -619,7 +619,7 @@ index bf626d4e..9c8317a8 100644
         PrefillAfterRewindToStepZeroStartsFromZeroState) {
    ASSERT_NO_FATAL_FAILURE(CreateExecutor("magic_test_none.tflite",
 diff --git a/runtime/framework/resource_management/resource_manager.cc b/runtime/framework/resource_management/resource_manager.cc
-index 1a1f7120..12c589ee 100644
+index 06ecc7e5..7d361894 100644
 --- a/runtime/framework/resource_management/resource_manager.cc
 +++ b/runtime/framework/resource_management/resource_manager.cc
 @@ -28,6 +28,7 @@
@@ -645,7 +645,7 @@ index 1a1f7120..12c589ee 100644
    absl::StatusOr<std::unique_ptr<ProcessedContext>> SaveContext()
        const override {
      return llm_executor_->SaveContext();
-@@ -833,6 +842,54 @@ ResourceManager::AcquireExecutor() {
+@@ -834,6 +843,54 @@ ResourceManager::AcquireExecutor() {
    return std::make_unique<LockedLlmExecutor>(llm_executor_, std::move(lock));
  }
  
@@ -700,7 +700,7 @@ index 1a1f7120..12c589ee 100644
  absl::StatusOr<std::unique_ptr<LlmExecutor>>
  ResourceManager::AcquireExecutorWithContextHandler(
      std::shared_ptr<ContextHandler> new_context_handler) {
-@@ -877,31 +934,45 @@ ResourceManager::AcquireExecutorWithContextHandler(
+@@ -878,31 +935,45 @@ ResourceManager::AcquireExecutorWithContextHandler(
                            new_context_handler->RetrieveRuntimeConfig());
      ABSL_ASSIGN_OR_RETURN(auto new_runtime_state,
                            new_context_handler->RetrieveRuntimeState());
@@ -768,7 +768,7 @@ index 1a1f7120..12c589ee 100644
      ABSL_ASSIGN_OR_RETURN(auto new_runtime_config,
                            new_context_handler->RetrieveRuntimeConfig());
      ABSL_ASSIGN_OR_RETURN(auto new_runtime_state,
-@@ -912,28 +983,88 @@ ResourceManager::AcquireExecutorWithContextHandler(
+@@ -913,28 +984,88 @@ ResourceManager::AcquireExecutorWithContextHandler(
      auto llm_context = std::make_unique<LlmContext>(
          std::move(new_processed_context), std::move(new_runtime_config),
          std::move(new_runtime_state));
@@ -897,10 +897,10 @@ index 46d177b8..6ddda679 100644
    absl::Status MaybeCreateLitertEnv();
  
 diff --git a/runtime/framework/resource_management/resource_manager_test.cc b/runtime/framework/resource_management/resource_manager_test.cc
-index 39bb9e1c..a30f8ea0 100644
+index 5f215526..f6e01ae2 100644
 --- a/runtime/framework/resource_management/resource_manager_test.cc
 +++ b/runtime/framework/resource_management/resource_manager_test.cc
-@@ -233,6 +233,13 @@ struct ContextSwitchCounts {
+@@ -250,6 +250,13 @@ struct ContextSwitchCounts {
    int restored_contexts = 0;
    int updated_runtime_states = 0;
    std::vector<int> prefill_start_steps;
@@ -914,7 +914,7 @@ index 39bb9e1c..a30f8ea0 100644
  };
  
  // A fake executor that counts context installs.
-@@ -253,10 +260,26 @@ class ContextSwitchFakeLlmExecutor : public FakeLlmExecutor {
+@@ -270,10 +277,26 @@ class ContextSwitchFakeLlmExecutor : public FakeLlmExecutor {
    }
  
    absl::StatusOr<std::unique_ptr<LlmContext>> CloneContext() const override {
@@ -941,7 +941,7 @@ index 39bb9e1c..a30f8ea0 100644
    using FakeLlmExecutor::RestoreContext;
    absl::Status RestoreContext(
        std::unique_ptr<LlmContext> llm_context) override {
-@@ -274,6 +297,10 @@ class ContextSwitchFakeLlmExecutor : public FakeLlmExecutor {
+@@ -291,6 +314,10 @@ class ContextSwitchFakeLlmExecutor : public FakeLlmExecutor {
      return RuntimeState{.current_step = GetCurrentStep().value_or(0)};
    }
    absl::Status UpdateRuntimeState(const RuntimeState& runtime_state) override {
@@ -952,7 +952,7 @@ index 39bb9e1c..a30f8ea0 100644
      ++counts_->updated_runtime_states;
      return SetCurrentStep(runtime_state.current_step);
    }
-@@ -319,6 +346,182 @@ TEST(ResourceManagerTest, SwitchesToClonesByUpdatingRuntimeState) {
+@@ -336,6 +363,182 @@ TEST(ResourceManagerTest, SwitchesToClonesByUpdatingRuntimeState) {
    EXPECT_EQ(counts.updated_runtime_states, 2);
  }
  

@@ -640,7 +640,15 @@ knows best.
 Install litetune into a virtual environment of its own, with Python 3.11 as
 on this run, created in `step_04_finetune/`. This run used
 [uv](https://docs.astral.sh/uv/getting-started/installation/) (`brew install uv`
-on a Mac with Homebrew), seeding the environment with `pip`:
+on a Mac with Homebrew), seeding the environment with `pip`. Every command
+of this step runs in `step_04_finetune/`, so first go there from
+`function-calling-flutter-gemma/`, where "Get the code" left you:
+
+```bash
+cd step_04_finetune
+```
+
+Then create and activate the environment:
 
 ```bash
 uv venv --python 3.11 --seed .venv

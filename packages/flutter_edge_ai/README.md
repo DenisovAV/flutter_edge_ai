@@ -58,7 +58,7 @@ Core registers no engine. Add `flutter_edge_ai` plus what your app needs:
 | Engine | Android | iOS | Web | macOS | Windows | Linux |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|
 | LiteRT-LM (`.litertlm`) | ✅ | ✅ | ⚠️ preview ¹ | ✅ | ✅ | ✅ |
-| MediaPipe (`.task`) | ✅ | ✅ ² | ✅ | — | — | — |
+| MediaPipe (`.task`) | ✅ | ✅ ² | ✅ | image embedder only ⁵ | — | — |
 | ONNX Runtime | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | llama.cpp (`.gguf`) ³ | ✅ | ✅ ⁴ | ✅ | ✅ ⁴ | ✅ | ✅ |
 | Built-in AI | ✅ | ✅ | ✅ | ✅ | ✅ | — |
@@ -66,6 +66,8 @@ Core registers no engine. Add `flutter_edge_ai` plus what your app needs:
 ¹ Web `.litertlm` runs on `@litert-lm/core` 0.20.0: text, function calling and thinking, and images and audio with Gemma 4 E2B's GPU export loaded with `supportImage`/`supportAudio` (without them an image or audio message throws `UnsupportedError`).
 
 ² CPU only: a GPU `.task` does not load on iOS; use a `.litertlm` for the iOS GPU.
+
+⁵ `flutter_edge_ai_mediapipe` 2.0.0 adds image embeddings (Google's Image Embedder) on Android arm64, iOS arm64, macOS 15.0+ on Apple silicon and the web; Linux and Windows are not run.
 
 ³ Through llamadart; CI covers the CPU lifecycle — see its [qualification matrix](https://github.com/DenisovAV/flutter_edge_ai/blob/main/packages/flutter_edge_ai_llama/doc/platforms.md).
 
@@ -131,7 +133,8 @@ Release builds need `<uses-permission android:name="android.permission.INTERNET"
 in `android/app/src/main/AndroidManifest.xml` to download models (Flutter's
 template adds it only to the debug and profile manifests). Anything backed by
 LiteRT — `.litertlm`, LiteRT embeddings, speech — needs `minSdk 30` and is
-`arm64-v8a` only. `flutter_edge_ai_builtin_ai` needs `minSdk 26` (and macOS
+`arm64-v8a` only. `flutter_edge_ai_mediapipe` 2.0.0 needs `minSdk 28`
+(Google's vision libraries). `flutter_edge_ai_builtin_ai` needs `minSdk 26` (and macOS
 12.0). The GPU and NPU `uses-native-library` entries still merge in from the
 plugin manifest automatically.
 

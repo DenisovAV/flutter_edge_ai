@@ -1269,6 +1269,97 @@ void main() {
       );
     });
 
+    group('a catalog package pub.dev does not ship yet', () {
+      const unreleasedFiles = {
+        'model_registry/snapshots/flutter_edge_ai_mediapipe.json':
+            '{"package":"flutter_edge_ai_mediapipe","backends_here":'
+            '{"unreleased-model/generic":{"android_arm64":["cpu"],'
+            '"macos_arm64":["cpu"],"linux_arm64":[],"web":[]}}}',
+        'packages/flutter_edge_ai_mediapipe/pubspec.yaml':
+            'name: flutter_edge_ai_mediapipe\nversion: 1.3.3\n',
+      };
+      Map<String, String> files(String changelog) => {
+        ...unreleasedFiles,
+        'packages/flutter_edge_ai_mediapipe/CHANGELOG.md': changelog,
+      };
+
+      test('needs no pin while its CHANGELOG has only an unreleased top '
+          'section', () {
+        final problems = <Problem>[];
+        final inputs = _repo(
+          '[]',
+          problems,
+          extraFiles: files(
+            '## Next major (2.0.0, unreleased)\n- Catalog.\n\n## 1.3.3\n- x\n',
+          ),
+        ).$1;
+        expect(problems.map((x) => '$x'), isEmpty);
+        // The site does not advertise it as shipped.
+        expect(
+          inputs.shipped.keys,
+          isNot(contains('flutter_edge_ai_mediapipe')),
+        );
+        expect(inputs.unreleased, {'flutter_edge_ai_mediapipe'});
+      });
+
+      test('its models are left off the generated site', () {
+        final problems = <Problem>[];
+        final inputs = _repo(
+          '[]',
+          problems,
+          extraFiles: files('## Unreleased\n- x\n'),
+        ).$1;
+        final unreleasedModel = Entry('models/unreleased-model.yaml', {
+          'id': 'unreleased-model',
+          'kind': 'embedder',
+          'package': 'flutter_edge_ai_mediapipe',
+          'display_name': 'Unreleased model',
+          'license': 'apache-2.0',
+          'variants': [
+            {'slug': 'generic', 'file': _file('u.tflite')},
+          ],
+        });
+        final out = {
+          for (final f in generateSite(inputs, [_llm(), unreleasedModel]))
+            f.path: f.content,
+        };
+        expect(out['website/web/models.json'], contains('"tiny"'));
+        expect(
+          out['website/web/models.json'],
+          isNot(contains('unreleased-model')),
+        );
+        expect(
+          out['website/content/docs/registry.md'],
+          isNot(contains('unreleased-model')),
+        );
+      });
+
+      test('needs the pin once its top section is a release', () {
+        final problems = <Problem>[];
+        _repo('[]', problems, extraFiles: files('## 2.0.0\n- Catalog.\n'));
+        expect(
+          problems.map((x) => '$x'),
+          contains(contains('flutter_edge_ai_mediapipe ships a catalog')),
+        );
+      });
+
+      test('a pinned one is shipped as pinned', () {
+        final problems = <Problem>[];
+        final inputs = _repo(
+          '[]',
+          problems,
+          pin: _pin.replaceFirst(
+            'packages:\n',
+            'packages:\n  flutter_edge_ai_mediapipe: 1.3.3\n',
+          ),
+          extraFiles: files('## Unreleased\n- x\n'),
+        ).$1;
+        expect(problems.map((x) => '$x'), isEmpty);
+        expect(inputs.shipped['flutter_edge_ai_mediapipe'], '1.3.3');
+        expect(inputs.unreleased, isEmpty);
+      });
+    });
+
     test('a pin with no archive for a host makes it stale everywhere', () {
       final problems = <Problem>[];
       _repo(

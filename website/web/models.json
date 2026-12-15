@@ -3,7 +3,6 @@
  "packages": {
   "flutter_edge_ai": "2.9.3",
   "flutter_edge_ai_litertlm": "1.24.1",
-  "flutter_edge_ai_mediapipe": "1.3.3",
   "flutter_edge_ai_speech": "0.7.4"
  },
  "native_release": "native-v0.20.2-a",
@@ -8448,95 +8447,6 @@
        "cpu": {
         "status": "documented",
         "source": "PR #688, device matrix (native-v0.18.0-f)"
-       }
-      }
-     }
-    }
-   ]
-  },
-  {
-   "id": "mobilenet-v3-small",
-   "kind": "embedder",
-   "package": "flutter_edge_ai_mediapipe",
-   "display_name": "MobileNetV3-small (image embedder)",
-   "family": "mobilenet",
-   "arch_class": "encoder",
-   "license": "apache-2.0",
-   "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
-   "variants": [
-    {
-     "id": "mobilenet-v3-small/generic",
-     "slug": "generic",
-     "file": {
-      "repo": "litert-community/MediaPipe-ImageEmbedder-MobileNet-V3-Small",
-      "revision": "45a8f4237a3175e9d580be1e267b10681f323813",
-      "path": "mobilenet_v3_small.tflite",
-      "sha256": "bbbb4c51a55a53905af1daec995ca1aae355046f8839bb8c9f5ce9271394bc40",
-      "size": 4117670,
-      "url": "https://huggingface.co/litert-community/MediaPipe-ImageEmbedder-MobileNet-V3-Small/resolve/45a8f4237a3175e9d580be1e267b10681f323813/mobilenet_v3_small.tflite"
-     },
-     "target": "generic",
-     "cells": {
-      "android_arm64": {
-       "gpu": {
-        "status": "refused",
-        "refused_by": "flutter_edge_ai_mediapipe 1.3.3"
-       },
-       "cpu": {
-        "status": "untested"
-       }
-      },
-      "ios_arm64": {
-       "gpu": {
-        "status": "refused",
-        "refused_by": "flutter_edge_ai_mediapipe 1.3.3"
-       },
-       "cpu": {
-        "status": "untested"
-       }
-      },
-      "macos_arm64": {
-       "gpu": {
-        "status": "refused",
-        "refused_by": "flutter_edge_ai_mediapipe 1.3.3"
-       },
-       "cpu": {
-        "status": "untested"
-       }
-      },
-      "windows_x64": {
-       "gpu": {
-        "status": "refused",
-        "refused_by": "flutter_edge_ai_mediapipe 1.3.3"
-       },
-       "cpu": {
-        "status": "refused",
-        "refused_by": "flutter_edge_ai_mediapipe 1.3.3"
-       }
-      },
-      "linux_x64": {
-       "gpu": {
-        "status": "refused",
-        "refused_by": "flutter_edge_ai_mediapipe 1.3.3"
-       },
-       "cpu": {
-        "status": "refused",
-        "refused_by": "flutter_edge_ai_mediapipe 1.3.3"
-       }
-      },
-      "linux_arm64": {
-       "gpu": {
-        "status": "refused",
-        "refused_by": "flutter_edge_ai_mediapipe 1.3.3"
-       },
-       "cpu": {
-        "status": "refused",
-        "refused_by": "flutter_edge_ai_mediapipe 1.3.3"
-       }
-      },
-      "web": {
-       "cpu": {
-        "status": "untested"
        }
       }
      }

@@ -37,7 +37,8 @@ dev_dependencies:
 # block below is the LLM engine's: Android and iOS). android, ios and web: the
 # LLM engine, and the image embedder. macos: the image embedder only, run
 # through `flutter test integration_test/mediapipe_image_embedder_test.dart
-# -d macos` (5 of 5). Windows and Linux are NOT declared: Google's runtime has
+# -d macos` (5 of 5), and needs macOS 15.0 on Apple silicon (Google's vision
+# dylib has minos 15.0). Windows and Linux are NOT declared: Google's runtime has
 # them, but this backend has no run there yet.
 platforms:
   android:

@@ -445,7 +445,8 @@ android {
 Anything backed by `libLiteRtLm.so` on Android — `.litertlm` inference,
 embeddings, and speech (STT + TTS) — requires **minSdk 30**: the library depends on
 API 30+ Bionic syscalls (`pthread_cond_clockwait`, `sem_clockwait`) that cannot
-be shimmed on older devices. MediaPipe `.task` models work on lower API levels.
+be shimmed on older devices. `flutter_edge_ai_mediapipe` 2.0.0 needs **minSdk 28**
+(Google's vision libraries are built for Android 9); 1.x kept the lower floor.
 
 </Warning>
 

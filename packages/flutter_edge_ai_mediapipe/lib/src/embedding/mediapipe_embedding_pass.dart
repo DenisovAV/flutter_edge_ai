@@ -5,6 +5,7 @@
 
 import 'dart:convert' show base64Decode;
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_edge_ai/engine.dart';
 
 import 'image_staging.dart';
@@ -28,6 +29,11 @@ EmbeddingPass buildMediaPipeEmbeddingPass(MediaPipeEmbeddingConfig config) =>
     MediaPipeEmbeddingPass(modelPath: config.modelPath);
 
 /// Embeds one image per call with Google's preprocessing.
+///
+/// One call at a time: `_failed`, `_task` and the recreation are unguarded
+/// state that rely on core's serialised request pump (`CommonEmbeddingModel`
+/// never runs two `embed` calls of one pass at once). A caller that bypassed
+/// core would race them.
 ///
 /// - An all-zero, non-finite or wrong-size vector, at the load probe or on any
 ///   call, is an `EmbeddingEngineException`: it never reaches an index.
@@ -103,7 +109,7 @@ final class MediaPipeEmbeddingPass extends EmbeddingPass {
       heads = await staging.withLocation(
         bytes,
         sniffEncodedMediaFormat(bytes)?.name ?? 'jpeg',
-        task.embedFile,
+        (location) => _embedFile(task, location),
       );
     } on VisionTaskFailure catch (e) {
       _failed = true;
@@ -115,6 +121,22 @@ final class MediaPipeEmbeddingPass extends EmbeddingPass {
       );
     }
     return _checkedVector(heads, expectedDimension: _dimension);
+  }
+
+  /// The task's call, with anything but Google's own failure made one, so it
+  /// marks the task failed; staging errors never pass through here and keep
+  /// their own type.
+  Future<List<List<double>>> _embedFile(
+    VisionEmbedTask task,
+    String location,
+  ) async {
+    try {
+      return await task.embedFile(location);
+    } on VisionTaskFailure {
+      rethrow;
+    } on Object catch (e) {
+      throw VisionTaskFailure('the Image Embedder failed: $e', cause: e);
+    }
   }
 
   @override
@@ -144,11 +166,21 @@ final class MediaPipeEmbeddingPass extends EmbeddingPass {
     _task = null;
     try {
       await old?.dispose();
-    } on Object {
+    } on Object catch (e) {
       // The failed task is being thrown away; its own close error adds
       // nothing to the call that is about to run on a new one.
+      debugPrint('MediaPipe: closing the failed Image Embedder threw: $e');
     }
-    await _open();
+    final task = await _open();
+    if (_closed) {
+      // close() ran while the task opened and found none to dispose.
+      _task = null;
+      await task.dispose();
+      throw const EmbeddingEngineException(
+        'the embedder is closed',
+        engine: mediaPipeEngineTag,
+      );
+    }
     _failed = false;
   }
 

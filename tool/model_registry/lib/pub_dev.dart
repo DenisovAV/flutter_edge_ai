@@ -300,6 +300,20 @@ workspaceLitertlmDart(String repoRoot) {
   );
 }
 
+/// Whether [package]'s CHANGELOG opens with a section that is not released
+/// (its first `## ` heading says "unreleased"): its catalog is not on pub.dev
+/// yet, so [pinFile] must not name it. The release commit renames the heading
+/// to a version, and `pin` then writes the package in.
+bool changelogUnreleased(String repoRoot, String package) {
+  final file = File(p.join(repoRoot, 'packages', package, 'CHANGELOG.md'));
+  if (!file.existsSync()) return false;
+  for (final line in file.readAsLinesSync()) {
+    if (line.startsWith('## '))
+      return line.toLowerCase().contains('unreleased');
+  }
+  return false;
+}
+
 /// Problems with [pin] that need no network: a host it names no archive for,
 /// a package with a catalog it leaves out, and, when the workspace's
 /// litertlm_dart is the pinned version, any tag or archive that differs from
@@ -323,7 +337,8 @@ void checkPin(
     }
   }
   for (final package in catalogPackages) {
-    if (!pin.packages.containsKey(package)) {
+    if (!pin.packages.containsKey(package) &&
+        !changelogUnreleased(repoRoot, package)) {
       error('packages', '$package ships a catalog and has no version here');
     }
   }

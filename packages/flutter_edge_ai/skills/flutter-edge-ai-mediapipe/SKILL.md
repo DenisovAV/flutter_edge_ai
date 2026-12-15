@@ -1,6 +1,6 @@
 ---
 name: flutter-edge-ai-mediapipe
-description: Use when running .task or .bin models (MediaPipe GenAI, ModelFileType.task or ModelFileType.binary) with flutter_edge_ai_mediapipe on Android, iOS or web. Also use when CocoaPods rejects the iOS platform version, images are ignored in a MediaPipe chat, maxOutputTokens has no effect, or an iOS app is terminated while loading a .task model on the GPU. MediaPipe has no macOS, Windows or Linux support — use a .litertlm model there (flutter-edge-ai-inference).
+description: Use when running .task or .bin models (MediaPipe GenAI, ModelFileType.task or ModelFileType.binary) with flutter_edge_ai_mediapipe on Android, iOS or web, or image embeddings with MediaPipeEmbeddingBackend (Google's Image Embedder, MediaPipeEmbedders). Also use when CocoaPods rejects the iOS platform version, images are ignored in a MediaPipe chat, maxOutputTokens has no effect, or an iOS app is terminated while loading a .task model on the GPU. The .task LLM engine has no macOS, Windows or Linux support — use a .litertlm model there (flutter-edge-ai-inference); the image embedder runs on macOS 15+ (Apple silicon) but not on Windows or Linux.
 ---
 
 # The MediaPipe engine
@@ -9,8 +9,8 @@ description: Use when running .task or .bin models (MediaPipe GenAI, ModelFileTy
 
 1. Depend on `flutter_edge_ai` and `flutter_edge_ai_mediapipe`, and import both. The engine package does not re-export core.
 2. Declare `fileType: ModelFileType.task` for `.task` files and `ModelFileType.binary` for `.bin` files.
-3. An app that includes this package needs iOS 16.0.
-4. There is no desktop support.
+3. An app that includes this package needs iOS 16.0, Android `minSdk` 28 and Flutter 3.47.5 (2.0.0).
+4. The `.task` LLM engine has no desktop support. The image embedder runs on macOS 15.0+ on Apple silicon only; Linux and Windows are not run. Intel macOS and Intel iOS-simulator builds of an app with this package fail.
 5. `maxTokens` is the real context limit — small values are not raised as they are on `.litertlm`. `maxOutputTokens` is ignored; stop generation with `session.stopGeneration()`.
 6. On Android and iOS, `openChat` inherits the model's audio support but **not** its image support — pass `supportImage: true` to the chat as well, or the image is dropped.
 7. Upstream MediaPipe LLM Inference is maintenance-only; prefer a `.litertlm` model (flutter-edge-ai-inference) for new work.
@@ -79,6 +79,23 @@ try {
 On Android and iOS, a chat without `supportImage: true` drops the image and the model answers the text alone. On web the chat follows the model: an image sent to a model loaded without `supportImage: true` throws `ArgumentError`.
 
 Audio input works on Android and iOS only with a `.task` that carries an audio encoder. The Gemma 3n `.task` files do not, so for audio use a `.litertlm` model (flutter-edge-ai-inference).
+
+## Image embeddings
+
+```dart
+await FlutterEdgeAi.initialize(
+  embeddingBackends: [
+    MediaPipeEmbeddingBackend(usageLogging: GoogleUsageLogging.acknowledged),
+  ],
+);
+await FlutterEdgeAi.installEmbedder()
+    .fromCatalog(MediaPipeEmbedders.mobilenetV3Small.generic)
+    .install();
+final embedder = await FlutterEdgeAi.getActiveEmbedder(supportImage: true);
+final vector = await embedder.embed(EmbeddingInput.image(jpegOrPngBytes));
+```
+
+The embedder is images only (JPEG, PNG), CPU only (`preferredBackend: gpu` throws `EmbeddingLoadException`) and claims only the catalog's models. `GoogleUsageLogging.acknowledged` is required: Google's task code may send usage logs. Hosts: Android arm64 (`minSdk` 28), iOS arm64, macOS 15.0+ Apple silicon, web. On web it needs no `<script>`; `@mediapipe/tasks-vision` is pinned by `mediapipe_core`, self-host through `MediaPipeWebRuntime.baseUrl`, and a CSP must allow its origin and `odml.pa.googleapis.com`. The `mediapipe_vision` `tasks` user define needs no change for `image_embedder`.
 
 ## Bounding output
 

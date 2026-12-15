@@ -1,11 +1,14 @@
 // The pass over a fake task and a fake staging: the probe, the vector checks,
 // the sticky failure and its recreation, and what is released on a throw.
 
+import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai_mediapipe/src/embedding/image_staging.dart';
 import 'package:flutter_edge_ai_mediapipe/src/embedding/mediapipe_embedding_pass.dart';
+import 'package:flutter_edge_ai_mediapipe/src/embedding/platform_io.dart';
 import 'package:flutter_edge_ai_mediapipe/src/embedding/vision_task.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -63,6 +66,24 @@ final class _FakeStaging implements ImageStaging {
     } finally {
       open--;
     }
+  }
+}
+
+/// Fails like a full disk before the task is reached, when [error] gives one.
+final class _ScriptedStaging implements ImageStaging {
+  _ScriptedStaging(this.inner, this.error);
+
+  final ImageStaging inner;
+  final Object? Function() error;
+
+  @override
+  Future<T> withLocation<T>(
+    Uint8List bytes,
+    String extension,
+    Future<T> Function(String location) use,
+  ) async {
+    if (error() case final e?) throw e;
+    return inner.withLocation(bytes, extension, use);
   }
 }
 
@@ -288,6 +309,123 @@ void main() {
         p.embed(EmbeddingInput.image(_png), TaskType.sentenceSimilarity),
         throwsA(isA<EmbeddingEngineException>()),
       );
+    },
+  );
+
+  test('a non-Google error from the task is an engine failure that marks the '
+      'task failed', () async {
+    scripts.add([
+      _vec([0.6, 0.8]),
+      StateError('native bridge died'),
+    ]);
+    scripts.add([
+      _vec([0.0, 1.0]),
+    ]);
+    final p = pass();
+    await p.load();
+    await expectLater(
+      p.embed(EmbeddingInput.image(_png), TaskType.sentenceSimilarity),
+      throwsA(
+        isA<EmbeddingEngineException>()
+            .having((e) => e.engine, 'engine', 'MediaPipe')
+            .having((e) => e.cause, 'cause', isA<StateError>()),
+      ),
+    );
+    await p.embed(EmbeddingInput.image(_png), TaskType.sentenceSimilarity);
+    expect(
+      opened,
+      hasLength(2),
+      reason: 'recreated, as after a Google failure',
+    );
+  });
+
+  test('a staging I/O error is not an engine failure and does not mark the '
+      'task failed', () async {
+    scripts.add([
+      _vec([0.6, 0.8]),
+      _vec([0.0, 1.0]),
+    ]);
+    final ioError = FileSystemException('disk full');
+    var stagingFails = false;
+    final p = MediaPipeEmbeddingPass(
+      modelPath: '/m.tflite',
+      staging: _ScriptedStaging(staging, () => stagingFails ? ioError : null),
+      openTask: (_) async {
+        final task = _FakeTask(scripts.removeAt(0));
+        opened.add(task);
+        return task;
+      },
+    );
+    await p.load();
+    stagingFails = true;
+    await expectLater(
+      p.embed(EmbeddingInput.image(_png), TaskType.sentenceSimilarity),
+      throwsA(same(ioError)),
+    );
+    stagingFails = false;
+    await p.embed(EmbeddingInput.image(_png), TaskType.sentenceSimilarity);
+    expect(opened, hasLength(1), reason: 'the task was never failed');
+  });
+
+  test('a close during the recreation disposes the new task and fails the '
+      'call', () async {
+    scripts.add([
+      _vec([0.6, 0.8]),
+      const VisionTaskFailure('graph failed'),
+    ]);
+    final reopen = Completer<VisionEmbedTask>();
+    final second = _FakeTask([]);
+    var opens = 0;
+    final p = MediaPipeEmbeddingPass(
+      modelPath: '/m.tflite',
+      staging: staging,
+      openTask: (_) {
+        if (opens++ == 0) {
+          final task = _FakeTask(scripts.removeAt(0));
+          opened.add(task);
+          return Future.value(task);
+        }
+        return reopen.future;
+      },
+    );
+    await p.load();
+    await expectLater(
+      p.embed(EmbeddingInput.image(_png), TaskType.sentenceSimilarity),
+      throwsA(isA<EmbeddingEngineException>()),
+    );
+    final call = p.embed(
+      EmbeddingInput.image(_png),
+      TaskType.sentenceSimilarity,
+    );
+    final outcome = expectLater(call, throwsA(isA<EmbeddingEngineException>()));
+    await Future<void>.delayed(Duration.zero);
+    await p.close();
+    reopen.complete(second);
+    await outcome;
+    expect(second.disposed, 1, reason: 'the task opened after close is freed');
+  });
+
+  test(
+    'the real staging deletes its temporary directory when use throws',
+    () async {
+      Set<String> stagedDirs() => {
+        for (final e in Directory.systemTemp.listSync())
+          if (e.path.split('/').last.startsWith('fea_mp_img_')) e.path,
+      };
+      final before = stagedDirs();
+      String? seen;
+      await expectLater(
+        const PlatformImageStaging().withLocation(_png, 'png', (
+          location,
+        ) async {
+          seen = location;
+          expect(File(location).existsSync(), isTrue);
+          throw StateError('use failed');
+        }),
+        throwsStateError,
+      );
+      expect(File(seen!).existsSync(), isFalse);
+      expect(stagedDirs(), before);
     },
   );
 }

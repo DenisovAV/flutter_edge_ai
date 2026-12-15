@@ -446,10 +446,7 @@ void main() {
       _with(_imageEmbedder(), (e) => e['modalities'] = ['audio']),
     ], 'must include text or image');
     fails('an image-only embedder in the LiteRT-LM package', [
-      _with(
-        _imageEmbedder(),
-        (e) => e['package'] = 'flutter_edge_ai_litertlm',
-      ),
+      _with(_imageEmbedder(), (e) => e['package'] = 'flutter_edge_ai_litertlm'),
     ], 'must include text');
     fails('a speech model in the wrong package', [
       _with(_stt(), (e) => e['package'] = 'flutter_edge_ai_litertlm'),

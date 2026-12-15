@@ -12,20 +12,19 @@ compatible models and runtimes. See [advanced usage](doc/advanced_usage.md) and 
 Version 0.0.2 is published with llamadart 0.15.0 (0.0.1 used 0.13.1).
 Version 0.0.3 adds native text embeddings with llamadart 0.15.1.
 Version 0.0.6 moved to llamadart 0.17.5; 0.1.0 kept that runtime pair with core 2.6 sessions and response formats.
-Version 0.3.0 targets llamadart `^0.29.0` with exact Apple companion `0.29.0` and Web bridge `v0.1.103` (0.2.0 to 0.2.2 used `^0.20.1`, companion `0.20.1`, bridge `v0.1.86`).
+Version 0.4.0 targets llamadart `^0.30.0` with exact Apple companion `0.30.0` and Web bridge `v0.1.103`, and adds EmbeddingGemma 2 text embeddings in the browser (0.3.0 used `^0.29.0`, companion `0.29.0`, the same bridge; 0.2.0 to 0.2.2 used `^0.20.1`, companion `0.20.1`, bridge `v0.1.86`).
 
 The minimum is Flutter **3.47**, with core **2.9.2+**, which needs it (0.2.1 ran on Flutter 3.44 / Dart 3.12 with core 2.9.0).
-Version 0.3.0 moves the SDK constraint to **^0.29.0** (tested on SDK
-**0.29.0**, Apple companion **0.29.0**, and Web bridge **v0.1.103**; 0.2.0 to 0.2.2
+Version 0.4.0 moves the SDK constraint to **^0.30.0** (tested on SDK
+**0.30.0**, Apple companion **0.30.0**, native llama.cpp **v1.1.1-5**, and Web bridge **v0.1.103**; 0.3.0 used
+**0.29.0** / **0.29.0** / **v0.1.103**, 0.2.0 to 0.2.2
 used **0.20.1** / **0.20.1** / **v0.1.86**, 0.1.0 shipped
-on **0.17.5** / **0.17.3**, and 0.0.3 to 0.0.5 used **0.15.1** / **0.15.0**). The 0.29.0 runs covered macOS (CPU chat, embeddings on CPU and
-Metal, native structured output) and, on the web, Chrome 158 with a dart2wasm build on macOS: CPU chat
-and cancellation plus the WebGPU structured-output check. Nothing else ran on 0.29.0
+on **0.17.5** / **0.17.3**, and 0.0.3 to 0.0.5 used **0.15.1** / **0.15.0**). The 0.30.0 runs covered macOS (CPU chat, explicit Metal loads, embeddings and native structured output on CPU and Metal) and, on the web, EmbeddingGemma 2 text embeddings in Chrome 159 on macOS, on WebAssembly CPU and WebGPU, under DDC, dart2js and dart2wasm builds. Connector CI ran the CPU chat lifecycle on the Android emulator, the iOS simulator, Linux, Windows and in Chrome on Linux, and CPU embeddings on Linux, Windows and the Android emulator (min cosine to Sentence Transformers fp32 0.99966, 0.99968 and 0.99970; floors 0.999, 0.999 and 0.998); the WebGPU structured-output check was not repeated on 0.30.0, so web response formats rest on the 0.29.0 run
 (see [platforms](doc/platforms.md)). Connector CI uses Flutter
 3.47.1 / Dart 3.13.1 for reproducible checks. Native EmbeddingGemma 2 text embeddings are described in
 [the embedding guide](doc/embeddings.md). macOS CPU/Metal (llamadart 0.15.1,
-0.17.5 (#764), 0.20.1 and 0.29.0) and Linux/Windows CPU (0.15.1) have been measured; Android has an
-ARM64 emulator gate (0.20.1) plus a maintainer Pixel 8a diagnostic (0.15.1) and iOS remains unqualified. See the [per-platform evidence](doc/platforms.md#embedding-qualification-by-platform).
+0.17.5 (#764), 0.20.1, 0.29.0 and 0.30.0) and Linux/Windows CPU (0.15.1, and in CI on 0.30.0) have been measured; Android has an
+ARM64 emulator gate (0.20.1), an x86_64 emulator CI gate (0.30.0) plus a maintainer Pixel 8a diagnostic (0.15.1) and iOS remains unqualified. See the [per-platform evidence](doc/platforms.md#embedding-qualification-by-platform).
 Explicit GPU embeddings on Android (every device) and on iOS simulators fall
 back to CPU by default; `backendFallback: false` refuses those requests before
 loading.
@@ -36,7 +35,7 @@ Register it with
 and install the `.gguf` alone with
 `FlutterEdgeAi.installEmbedder().modelFromFile(path).install()`; no tokenizer
 file.
-Media and Web embeddings are deferred.
+Media embeddings are deferred; the browser runs the same text profile from 0.4.0.
 
 ## Try a chat in a few minutes
 
@@ -89,6 +88,11 @@ flutter run -d chrome \
   --web-header Cross-Origin-Embedder-Policy=require-corp
 ```
 
+With `--wasm`, leave out both `--web-header` flags. Flutter 3.50 already serves a
+Wasm build with COOP `same-origin` and COEP `credentialless`. An extra COEP value
+makes the header `credentialless, require-corp`, and Chrome then blocks the
+runtime's workers.
+
 Paste the direct model-file URL above into **GGUF model URL** and click
 **Load URL**. The host must allow CORS and cross-origin resource access. If a
 remote host blocks the request, serve the downloaded fixture locally with
@@ -108,9 +112,11 @@ connector, even if the download completes. Choose the storage mode before instal
 
 ## Add it to your app
 
-Version 0.3.0 requires llamadart `^0.29.0` (0.2.2 and earlier: `^0.20.1`).
+Version 0.4.0 requires llamadart `^0.30.0` (0.3.0: `^0.29.0`; 0.2.2 and earlier: `^0.20.1`).
 
-**Migrating from 0.2.x:** move the Apple companion `llamadart_llama_cpp_flutter` from `0.20.1` to `0.29.0` and llamadart to `^0.29.0`; tool-call and chat-template behaviour now follows llamadart 0.29.0 (see [platforms](doc/platforms.md#llamadart-029-behaviour-changes)).
+**Migrating from 0.3.x:** move the Apple companion `llamadart_llama_cpp_flutter` from `0.29.0` to `0.30.0` and llamadart to `^0.30.0`; tool-call grammars follow llamadart 0.30.0 (see [platforms](doc/platforms.md#llamadart-030-behaviour-changes)).
+
+**Migrating from 0.2.x:** as above, and tool-call and chat-template behaviour follows llamadart 0.29.0 onward (see [platforms](doc/platforms.md#llamadart-029-behaviour-changes)).
 Use these hosted dependencies:
 
 ```yaml
@@ -118,9 +124,9 @@ dependencies:
   flutter:
     sdk: flutter
   flutter_edge_ai: ^2.9.2
-  flutter_edge_ai_llama: ^0.3.0
+  flutter_edge_ai_llama: ^0.4.0
   # Add directly for iOS/macOS SwiftPM linkage:
-  llamadart_llama_cpp_flutter: 0.29.0
+  llamadart_llama_cpp_flutter: 0.30.0
 
 hooks:
   user_defines:
@@ -129,15 +135,15 @@ hooks:
 ```
 
 Merge the hook settings into your **application's** pubspec, or its workspace
-root. Dependency settings do not propagate. llamadart `^0.29.0` omits its LiteRT-LM
+root. Dependency settings do not propagate. llamadart `^0.30.0` omits its LiteRT-LM
 when this connector or Flutter Edge AI LiteRT-LM is in the dependency graph.
 Keep the explicit setting as defence in depth. Explicitly selecting llamadart's
 LiteRT-LM beside `flutter_edge_ai_litertlm` fails the native build with an
 actionable collision error. On Apple the llama.cpp companion is required too.
-Version 0.3.0 bounds llamadart to `^0.29.0` and selects exact Apple companion `0.29.0`
-(tested with SDK `0.29.0`, companion `0.29.0`, native artifacts `v1.1.1-4` (llama.cpp v1.1.1), and
+Version 0.4.0 bounds llamadart to `^0.30.0` and selects exact Apple companion `0.30.0`
+(tested with SDK `0.30.0`, companion `0.30.0`, native artifacts `v1.1.1-5` (llama.cpp v1.1.1), and
 Web bridge `v0.1.103`). Full platform qualification of this pair is pending (see the
-[platform matrix](doc/platforms.md)). The companion requires SDK `>=0.29.0 <0.30.0`.
+[platform matrix](doc/platforms.md)). The companion requires SDK `>=0.30.0 <0.31.0`.
 The Apple build hook validates its SwiftPM package. For Web, stage and check your
 app's bridge assets against its resolved SDK using `dart run llamadart:web_setup --no-index-html`
 and `tool/validate_web_build.py`.
@@ -163,10 +169,10 @@ is not qualified.
 The Apple metadata fix from
 [llamadart-native #110](https://github.com/leehack/llamadart-native/issues/110)
 is carried forward from 0.17.3 (`v0.8.0-1`) into `0.20.1` (`v1.0.0-2`); `0.29.0`
-(`v1.1.1-4`) has not been rechecked for it. App Store submission remains **unvalidated**.
+(`v1.1.1-4`) and `0.30.0` (`v1.1.1-5`) have not been rechecked for it. App Store submission remains **unvalidated**.
 
 In an Apple workspace, declare
-`llamadart_llama_cpp_flutter: 0.29.0` directly in the **app member's** dependencies
+`llamadart_llama_cpp_flutter: 0.30.0` directly in the **app member's** dependencies
 and put the `hooks` selection in the **workspace root**. Run `flutter pub get`
 from the root, then build from the app directory. The SDK discovers the member
 and uses its SwiftPM companion instead of bundling a second runtime.
@@ -175,7 +181,7 @@ If the hook warns that it cannot choose a consistent setup, fix those declaratio
 separate workspaces. See the [tested workspace scope](doc/platforms.md#apple-workspaces).
 For the historical 0.0.6 release, the verified native `v0.8.0-1` Windows x64
 archive included app-local Visual C++ runtime DLLs; this evidence does not cover
-`v1.0.0-2`, `v1.1.1-4` or Windows arm64. Older/custom bundles follow the SDK's
+`v1.0.0-2`, `v1.1.1-4`, `v1.1.1-5` or Windows arm64. Older/custom bundles follow the SDK's
 redistributable diagnostics. See the [archive evidence and combined-app limitation](doc/platforms.md#consumer-setup).
 See [platform setup](doc/platforms.md#consumer-setup) for backend selection.
 
@@ -238,8 +244,8 @@ conversation can continue. Close the model when your feature is finished.
 ## Contribution scope
 
 This contribution provides inference and a native EmbeddingGemma 2 text
-[embedding backend](doc/embeddings.md) in the same package. Media and Web
-embeddings remain follow-ups.
+[embedding backend](doc/embeddings.md) in the same package (the web from 0.4.0). Media
+embeddings remain a follow-up.
 
 The connector uses core 2.3's public `engine.dart` / `engine_web.dart` APIs.
 Dedicated GGUF identity removes the routing conflict with MediaPipe. Core restores

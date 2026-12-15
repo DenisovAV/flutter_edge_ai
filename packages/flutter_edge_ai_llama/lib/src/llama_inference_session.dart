@@ -187,15 +187,17 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
         'This model grammar cannot preserve the supplied JSON Schema constraints with the pinned llamadart version. Use simple typed properties or another model format.',
       );
     }
-    // K2 Horizon and Muse Spark constrain numbers in their grammar but not
-    // strings: an `enum` or length limit would be neither generated nor (K2
-    // Horizon) checked on the reply. Refuse instead of weakening it.
+    // From llamadart 0.30 the K2 Horizon and Muse Spark grammars limit string
+    // `enum` and `const` arguments to their values, but leave `pattern` and
+    // length limits free text, so a call could break them. Every string
+    // constraint stays refused rather than weakened; lifting the refusal for
+    // `enum` and `const` alone is a separate change.
     if (stringConstraintFormats.contains(rendered.format)) {
       for (final tool in tools) {
         final path = stringConstraintPath(tool.name, tool.schema);
         if (path != null) {
           throw UnsupportedError(
-            'This model grammar cannot enforce the string constraint at $path with the pinned llamadart version. Use plain string properties or another model format.',
+            'String constraints are refused for this model grammar, at $path: with the pinned llamadart version it does not enforce `pattern` or length limits on string arguments, so the connector refuses every string constraint, `enum` and `const` included. Use plain string properties or another model format.',
           );
         }
       }

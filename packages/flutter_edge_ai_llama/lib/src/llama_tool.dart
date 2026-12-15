@@ -33,8 +33,12 @@ class SchemaToolDefinition extends llama.ToolDefinition {
 
   final bool _typable;
 
-  /// XML grammars derive one parameter-name union for the whole tool set.
-  /// Partial typed views would forbid names from the untypable tools.
+  /// If any tool has no typed parameter view, every tool of the set drops
+  /// its view. Up to llamadart 0.29 the shared XML tool-call grammar derived
+  /// one parameter-name union for the whole set, so a partial view forbade
+  /// the untypable tools' names; from 0.30 it builds names per tool from
+  /// [toJsonSchema], which returns the full schema either way. What remains
+  /// is that every tool of such a set reports [requiresFullSchema].
   static List<SchemaToolDefinition> fromTools(List<edge.Tool> tools) {
     final definitions = tools.map(SchemaToolDefinition.new).toList();
     if (definitions.every((tool) => tool._typable)) return definitions;

@@ -23,9 +23,9 @@ inference model and is not initialized through **FlutterEdgeAi.initialize()**.
 Core accepts self-contained `.gguf` files without a separate tokenizer. When
 backends are registered, installation checks that one can serve the file; with
 none registered, installation can still proceed. The opt-in
-`LlamaEmbeddingBackend` in `flutter_edge_ai_llama` 0.3.0 (backend added in 0.0.3;
-llamadart `^0.29.0` in 0.3.0, `^0.20.1` in 0.2.x, `0.17.5` in 0.0.6/0.1.0) runs native EmbeddingGemma 2 GGUF text embeddings
-with core 2.6.0+ (`flutter_edge_ai: ^2.6.0`). The 0.0.x releases are the
+`LlamaEmbeddingBackend` in `flutter_edge_ai_llama` 0.4.0 (backend added in 0.0.3;
+llamadart `^0.30.0` in 0.4.0, `^0.29.0` in 0.3.0, `^0.20.1` in 0.2.x, `0.17.5` in 0.0.6/0.1.0) runs EmbeddingGemma 2 GGUF text embeddings natively and, from 0.4.0, in the browser
+with core 2.6.0+ in 0.1.x and 0.2.0, 2.9.0+ in 0.2.1, and 2.9.2+ in 0.2.2, 0.3.0 and 0.4.0 (`flutter_edge_ai: '>=2.9.2 <2.10.0'`). The 0.0.x releases are the
 historical core 2.5.x line. Register it in
 `FlutterEdgeAi.initialize(embeddingBackends:)`; GGUF needs
 no external tokenizer. Use separate GGUF and LiteRT RAG vector profile IDs,

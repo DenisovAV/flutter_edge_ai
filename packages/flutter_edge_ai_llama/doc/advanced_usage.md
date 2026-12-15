@@ -85,7 +85,8 @@ throws `IncompleteStructuredOutputException` or
 `NonConformingStructuredOutputException`. A format is enforced only where a
 discriminating run passed: macOS arm64 on CPU and Metal, and Chrome on macOS
 running a dart2wasm build on WebGPU (not llama.cpp's WebAssembly CPU runtime, a
-dart2js build, another browser or another operating system).
+dart2js build, another browser or another operating system). The web check ran on
+llamadart 0.29.0 only and was not re-run on 0.30.0, which this release uses.
 Elsewhere, and on a model whose device the runtime does not report,
 `structuredOutputSupport` is `none` and `openSession` throws
 `ResponseFormatUnsupportedException`.
@@ -230,9 +231,12 @@ an existing chat, without waiting for its running generation. A successful
 replacement cancels that turn; an invalid tool declaration leaves it usable. GLM-4.5, Laguna and Hunyuan-V3 accept the SDK's typed parameter
 subset; schemas requiring richer constraints fail explicitly for those grammars.
 Other templates receive the full schema, but the grammar may enforce only part of it.
-Measured on llamadart 0.20.1 and not rechecked on 0.29.0, Qwen3-Coder and Qwen3.5 allow free text for top-level string
-arguments, including strings with an `enum` or `pattern`. Seed-OSS constrains the
-tool name and, when every tool has a typed parameter view, the parameter names.
+Measured on llamadart 0.20.1 and not rechecked on 0.29.0 or 0.30.0, Qwen3-Coder and Qwen3.5 allow free text for top-level string
+arguments, including strings with an `enum` or `pattern`; llamadart 0.30.0's changelog says its Qwen3-Coder XML
+grammar now limits string `enum` and `const` arguments (not run here). Seed-OSS constrains the
+tool name and, from llamadart 0.30.0, each tool's parameter names and their values, taken from
+that tool's full schema: its changelog says the grammar holds each tool's arguments to their types
+and string enums (not run here).
 Validate argument values in the app before invoking either model’s tools.
 
 If any tool cannot be represented as typed

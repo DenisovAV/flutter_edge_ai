@@ -7,7 +7,8 @@ That release requires core 2.5.0 and llamadart
 the typed SDK error is [llamadart #1201](https://github.com/leehack/llamadart/pull/1201).
 Version 0.0.6 bounded the SDK to `>=0.17.5 <0.17.6` (kept in 0.1.0); 0.2.0 to 0.2.2 target
 `^0.20.1` (tested with `0.20.1` / Apple companion `0.20.1`); 0.3.0 targets
-`^0.29.0` (tested with `0.29.0` / Apple companion `0.29.0`).
+`^0.29.0` (tested with `0.29.0` / Apple companion `0.29.0`) and 0.4.0 `^0.30.0`
+(tested with `0.30.0` / Apple companion `0.30.0`).
 Full platform qualification of that update is pending.
 Source qualification does not replace standalone hosted qualification. Do not
 use a dependency override in production.
@@ -91,12 +92,10 @@ repeats neither warning.
 an explicit placement mismatch fails with `EmbeddingLoadException`. Model
 validation failures and worker initialization failures/timeouts are never retried
 as GPU availability failures. Other model architectures and pooling conventions,
-NPU, image/audio input and Web embeddings are refused. Browser registration does
-not claim GGUF embedding files, so an unsupported install can fail its pre-check.
-Inference remains independently available on the package's existing platforms.
+NPU and image/audio input are refused. Inference remains independently available on the package's existing platforms.
 
 Qualification uses the pinned fixture in `tool/embedding_model.json`. macOS CPU/Metal
-have been measured on `llamadart 0.29.0` (2026-12-14), and with the Android 16 arm64
+have been measured on `llamadart 0.30.0` (2026-12-15) and `0.29.0` (2026-12-14), and with the Android 16 arm64
 emulator on `llamadart 0.20.1` (2026-11-19); Linux/Windows CPU and the Pixel 8a diagnostic are historical
 `0.15.1` measurements, and iOS embeddings remain unqualified. See the
 [per-platform results](platforms.md#embedding-qualification-by-platform).
@@ -151,4 +150,64 @@ No fixture means no qualification. The model is not included in the archive.
 
 Multimodal GGUF embeddings remain a later contribution using the same
 `EmbeddingInput` API, an app-owned projector and embedding-specific capability
-probes. Web also needs typed overflow transport and real browser qualification.
+probes.
+
+## Web
+
+Version 0.4.0 serves the same profile in the browser through llamadart's WebGPU
+bridge (llama.cpp compiled to WebAssembly). Register the backend as on native and
+install the `.gguf` with `installEmbedder().modelFromNetwork(url)` under
+`WebStorageMode.cacheApi` or `none` (the run below used `none`); `WebStorageMode.streaming` hands an OPFS
+stream llamadart cannot read and is refused by name. The page must stage the
+bridge assets (`dart run llamadart:web_setup --no-index-html`) and be served
+cross-origin isolated (COOP `same-origin`, COEP `require-corp`; under a `--wasm` build `flutter run`/`flutter drive` already send COEP `credentialless`, and adding `--web-header` COEP `require-corp` on top makes the bridge's workers time out, so pass no `--web-header` flags there); a page without
+either fails the load with `EmbeddingLoadException` carrying llamadart's message.
+The model is one byte array in the browser, so use builds below about 2 GB (the
+EmbeddingGemma 2 Q8_0 fixture is 310 MB).
+
+Placement is `cpu` (WebAssembly) or `gpu` (WebGPU), and `activeBackend` reports
+which. The bridge's device name ("WebGPU, CPU", or the fixed "WebGPU (Web)") says
+what it can see, not where the model sits, so the backend never reads it on the
+web: it uses the `llamadart.webgpu.n_gpu_layers` the bridge reports for the loaded
+model (0 is `cpu`), as llamadart does itself, and only a bridge without that key
+falls back to the GPU-active probe. An unreported probe is unknown and the load is
+refused, never reported as `cpu`. An explicit `gpu` that llamadart cannot honour
+(no WebGPU) retries once on the CPU with a printed WARNING under the default
+`backendFallback: true`, and fails with `backendFallback: false`; an automatic
+load that ends on the CPU prints the same WARNING as native.
+Overflow is structured: the bridge reports the exact token count of an over-long
+input and the backend maps it to core's `EmbeddingInputTooLongException`; nothing
+is truncated. The text of that report is parsed by llamadart, so the suite checks
+it at the boundary (the longest input that fits, then one token more).
+
+Measured on a Mac mini M5 Pro, Chrome 159, `flutter drive -d chrome`,
+`llamadart 0.30.0`, bridge `v0.1.103`, EmbeddingGemma 2 Q8_0, WebStorageMode `none`
+(2026-12-15). Min cos is over the ten golden texts; times are one load and the range
+of one embed. The machine was shared (load average 16-25), so the times are slower
+than on SDK 0.29.0 earlier that day (Chrome 158, in brackets); every cosine and
+overflow count is the same:
+
+| Build | Placement | Load | Embed | Min cos to ST fp32 | Overflow |
+| --- | --- | --- | --- | --- | --- |
+| DDC debug | CPU | 8.4 s (5.0) | 248-540 ms (117-230) | 0.99979 | 1024 / 1025 |
+| DDC debug | WebGPU | 10.7 s (6.0) | 45-165 ms (38-118) | 0.99990 | 1024 / 1025 |
+| dart2js `--release` | CPU | 10.5 s (6.0) | 725-1568 ms (180-520) | 0.99979 | 1024 / 1025 |
+| dart2js `--release` | WebGPU | 9.5 s (5.9) | 66-182 ms (37-76) | 0.99990 | 1024 / 1025 |
+| dart2wasm `--wasm --release` (no `--web-header`) | CPU | 11.4 s (5.8) | 443-930 ms (183-440) | 0.99979 | 1024 / 1025 |
+| dart2wasm `--wasm --release` | WebGPU | 10.3 s (5.8) | 45-106 ms (38-65) | 0.99990 | 1024 / 1025 |
+
+Native CPU on the same Mac: min cos 0.99974 to ST fp32 (equal to the 0.29.0 run to
+16 digits), 20-40 ms per text on 0.29.0. Web to
+native CPU (against the 0.29.0 native vectors; the 0.30.0 native run gave the same cosines to ST fp32 to 16 digits): min cos 0.99978 (web CPU) and 0.99985 (WebGPU); web CPU to web WebGPU
+0.99985. The page without cross-origin isolation was refused by name under DDC
+debug and dart2js `--release` (the message there is the example's `index.html`
+guard, "Serve the app with COOP same-origin and COEP require-corp headers";
+llamadart's own text is the same instruction); it cannot run under wasm, where
+Flutter adds COEP itself.
+
+Web vectors are not byte-identical to native ones, so give the browser the same
+RAG profile only if cos 0.995 is acceptable; the measured minimum is 0.9998.
+`example/integration_test/embedding_web_test.dart` is the suite (Rule 6b: nothing
+that can throw sits outside a test body, and a last test fails the run if a test
+did not start). Not measured: Safari and Firefox, hardware (non-Apple) WebGPU,
+`WebStorageMode.cacheApi` installs, and the isolation refusal under wasm.

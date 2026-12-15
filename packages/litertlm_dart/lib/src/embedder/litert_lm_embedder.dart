@@ -61,7 +61,9 @@
 //   embedding (`_checkGpuCache`, which does not warn again about a cache
 //   already warned about), with the same warning / refusal split.
 //   The 440m/740m vision and audio towers beside the GPU text tower run on
-//   CPU and are checked as on CPU. A cache directory that cannot be listed
+//   CPU and are checked as on CPU, except a vision tower on the GPU
+//   (`visionBackend: gpu`, macOS), whose own ML Drift caches
+//   (`<model>.vision_encoder_…_mldrift_*`) are checked as the text tower's. A cache directory that cannot be listed
 //   is a warning, or a refusal under the flag. Caches of earlier copies of
 //   the same file name are deleted only once the engine exists — after a
 //   successful load, or right before the no-cache refusal, since an older
@@ -271,10 +273,12 @@ final class LiteRtLmEmbeddingConfig {
   /// Whether a load that leaves [cacheBase]'s directory for this bundle
   /// without a real weight cache file is refused with [EmbedderLoadException]
   /// instead of printing a warning (`requireWeightCache`).
-  /// Checked on CPU, on the GPU (ML Drift's weight and program caches, whose
-  /// path lengths are also checked before create), and on the NPU only when
-  /// audio is declared: there the text and vision towers write no cache,
-  /// while the audio tower, pinned to CPU, writes one.
+  /// Checked on CPU, on the GPU (ML Drift's weight and program caches of the
+  /// text tower, and of the vision tower when it runs there, whose path
+  /// lengths are also checked before create), and on the NPU only for an
+  /// audio tower named cpu: there the towers on the NPU write no cache. The
+  /// Apple Core AI 740m runs every tower on the NPU ([audioTowerOnNpu]), so
+  /// nothing is checked for it.
   final bool requireWeightCache;
 
   /// The SoC a per-SoC bundle is compiled for, when `describe()` placed it on
@@ -898,6 +902,18 @@ final class LiteRtLmEmbedder {
 
   bool get _onNpu => _config.npuTarget != null;
 
+  /// The vision tower runs on the GPU beside the GPU text tower: images
+  /// declared and the tower left unnamed (`visionBackend: gpu` on a
+  /// `liteRtLmEmbeddingGpuVisionAbis` host). It writes ML Drift caches of its
+  /// own (`.vision_encoder_…_mldrift_*`, at engine create, macOS 2026-12-15).
+  bool get _visionOnGpu =>
+      _config.gpu &&
+      !_config.visionTowerOnCpu &&
+      _config.declaredMedia.contains(EmbedderModality.image);
+
+  /// The towers whose ML Drift caches a GPU load checks.
+  List<String> get _gpuTowers => [_textTower, if (_visionOnGpu) _visionTower];
+
   /// Runs [body] as an NPU call must run on Linux: with SIGPROF blocked on
   /// this thread. A debug or profile VM samples every isolate thread with it,
   /// and Qualcomm's QNN backend does not survive that on Linux (measured on a
@@ -1446,12 +1462,15 @@ final class LiteRtLmEmbedder {
   /// check after the probe does not warn again about those, and still warns
   /// about one missing for another reason.
   Set<String> _checkGpuCachePaths(String cacheDir, int modelSize) {
+    // The vision tower's names are the longer ones: checked when it runs on
+    // the GPU, they cover the text tower's too.
     final check = liteRtLmGpuCachePathCheck(
       cacheDir,
       _file,
       modelSize,
       windows: Platform.isWindows,
       ansiCodePageIsUtf8: _ansiCodePageIsUtf8(),
+      tower: _gpuTowers.last,
     );
     if (check == null) return const {};
     final both = check.kinds.length == 2;
@@ -1520,9 +1539,9 @@ final class LiteRtLmEmbedder {
     required int modelSize,
     required Set<String> pathWarned,
   }) {
-    final ({bool weight, bool program}) written;
+    final List<FileSystemEntity> entries;
     try {
-      written = liteRtLmWrittenGpuCaches(Directory(cacheDir).listSync());
+      entries = Directory(cacheDir).listSync();
     } on FileSystemException catch (e) {
       final what =
           'could not check the GPU caches LiteRT-LM was to write to $cacheDir '
@@ -1538,12 +1557,35 @@ final class LiteRtLmEmbedder {
       );
       return;
     }
+    for (final tower in _gpuTowers) {
+      _checkGpuTowerCache(
+        cacheDir,
+        entries,
+        tower: tower,
+        modelSize: modelSize,
+        pathWarned: pathWarned,
+      );
+    }
+  }
+
+  /// [_checkGpuCache] for one tower on the GPU: the text tower, and the
+  /// vision tower when it runs there ([_visionOnGpu]).
+  void _checkGpuTowerCache(
+    String cacheDir,
+    List<FileSystemEntity> entries, {
+    required String tower,
+    required int modelSize,
+    required Set<String> pathWarned,
+  }) {
+    final written = liteRtLmWrittenGpuCaches(entries, tower: tower);
     final unwarned = {
       if (!written.weight) 'weight',
       if (!written.program) 'program',
     }.difference(pathWarned);
     if (unwarned.isEmpty) return;
-    final names = liteRtLmGpuCacheFileNames(_file, modelSize);
+    // The text tower's messages stay as they were; another tower is named.
+    final of = tower == _textTower ? '' : ' for the vision tower';
+    final names = liteRtLmGpuCacheFileNames(_file, modelSize, tower: tower);
     final path = '$cacheDir${Platform.pathSeparator}${names.program}';
     final why =
         'The program cache file path is about ${path.length} characters long. '
@@ -1553,8 +1595,8 @@ final class LiteRtLmEmbedder {
         // As on CPU: an older copy's cache may be what left no free space.
         _deleteStaleSiblings(cacheDir);
         throw EmbedderLoadException(
-          'LiteRT-LM wrote no GPU cache (ML Drift weight and program caches) '
-          'to $cacheDir while loading $_file, and '
+          'LiteRT-LM wrote no GPU cache (ML Drift weight and program caches)'
+          '$of to $cacheDir while loading $_file, and '
           '`requireWeightCache: true` refuses to run it '
           'without them: $_coldGpuCost. $why',
         );
@@ -1562,7 +1604,7 @@ final class LiteRtLmEmbedder {
       // ignore: avoid_print
       print(
         '[litertlm_dart] WARNING: LiteRT-LM wrote no GPU cache (ML '
-        'Drift weight and program caches) to $cacheDir while loading $_file: '
+        'Drift weight and program caches)$of to $cacheDir while loading $_file: '
         '$_coldGpuCost. $why `requireWeightCache: true` '
         'makes this a load failure.',
       );
@@ -1572,7 +1614,7 @@ final class LiteRtLmEmbedder {
     // ignore: avoid_print
     print(
       '[litertlm_dart] WARNING: LiteRT-LM wrote no GPU $missing '
-      'cache (ML Drift) to $cacheDir while loading $_file, so the next GPU '
+      'cache (ML Drift)$of to $cacheDir while loading $_file, so the next GPU '
       'load ${missing == 'program' ? 'compiles the programs' : 'uploads the weights'} '
       'again. $why',
     );
@@ -2015,9 +2057,10 @@ const _maxFileNameLength = 255;
 @visibleForTesting
 ({String weight, String program}) liteRtLmGpuCacheFileNames(
   String modelFileName,
-  int modelSize,
-) {
-  final key = '$modelFileName${_textTower}_0000000000_$modelSize';
+  int modelSize, {
+  String tower = _textTower,
+}) {
+  final key = '$modelFileName${tower}_0000000000_$modelSize';
   return (
     weight: '$key$_gpuWeightCacheSuffix',
     program: '$key$_gpuProgramCacheSuffix',
@@ -2077,8 +2120,13 @@ LiteRtLmGpuCachePathCheck? liteRtLmGpuCachePathCheck(
   int modelSize, {
   required bool windows,
   bool ansiCodePageIsUtf8 = false,
+  String tower = _textTower,
 }) {
-  final names = liteRtLmGpuCacheFileNames(modelFileName, modelSize);
+  final names = liteRtLmGpuCacheFileNames(
+    modelFileName,
+    modelSize,
+    tower: tower,
+  );
   // What Windows counts is UTF-16 units of the path it ends up with: the
   // path as it is when the code page is UTF-8, else one character per UTF-8
   // byte (on a single-byte code page). Elsewhere a name's UTF-8 bytes.
@@ -2143,17 +2191,21 @@ final bool _ansiCodePageIsUtf8Once =
         ).lookupFunction<Uint32 Function(), int Function()>('GetACP')() ==
         65001;
 
-/// The names of the real GPU cache files among [entries], a cache directory's
-/// listing: `*_mldrift_weight_cache.bin` and `*_mldrift_program_cache.bin` of
-/// at least [liteRtLmMinWeightCacheBytes] (measured on the 270m: 68 MB and
-/// 9 MB).
+/// The names of the real GPU cache files of [tower] among [entries], a cache
+/// directory's listing: `*<tower>_*_mldrift_weight_cache.bin` and
+/// `*<tower>_*_mldrift_program_cache.bin` of at least
+/// [liteRtLmMinWeightCacheBytes] (measured on the 270m: 68 MB and 9 MB; the
+/// 740m's vision tower on Metal: 151 MB and 13 MB). Another tower's caches do
+/// not count: the text tower's do not stand for a vision tower's.
 @visibleForTesting
 ({bool weight, bool program}) liteRtLmWrittenGpuCaches(
-  Iterable<FileSystemEntity> entries,
-) {
+  Iterable<FileSystemEntity> entries, {
+  String tower = _textTower,
+}) {
   bool has(String suffix) => entries.any(
     (entry) =>
         entry is File &&
+        _fileName(entry.path).contains('${tower}_') &&
         entry.path.endsWith(suffix) &&
         _sizeOf(entry) >= liteRtLmMinWeightCacheBytes,
   );

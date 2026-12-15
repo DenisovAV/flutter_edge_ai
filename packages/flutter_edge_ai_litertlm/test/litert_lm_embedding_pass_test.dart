@@ -2755,6 +2755,72 @@ void main() {
     });
   });
 
+  group('the vision tower on the GPU (macOS)', () {
+    test('requireWeightCache: the vision tower\'s own ML Drift caches are '
+        'required; the text tower\'s do not stand for them', () async {
+      File(_header440m).copySync(modelPath);
+      native
+        ..visionSignatures = const [70, 140]
+        ..omitGpuVisionCaches = true;
+      final missing = pass(
+        gpu: true,
+        declaredMedia: {EmbeddingModality.image},
+        requireWeightCache: true,
+      );
+      await expectLater(
+        missing.load(),
+        throwsA(
+          isA<EmbeddingLoadException>().having(
+            (e) => e.message,
+            'message',
+            contains(
+              'wrote no GPU cache (ML Drift weight and program caches) for '
+              'the vision tower',
+            ),
+          ),
+        ),
+      );
+      expect(native.settingsVisionBackend, isNull);
+      await missing.close();
+      expectNothingLeaked();
+
+      native.omitGpuVisionCaches = false;
+      final written = pass(
+        gpu: true,
+        declaredMedia: {EmbeddingModality.image},
+        requireWeightCache: true,
+      );
+      final lines = await _printsDuring(() async {
+        expect((await written.load()).dimension, 4);
+      });
+      expect(lines.where((l) => l.contains('WARNING')), isEmpty);
+      await written.close();
+      expectNothingLeaked();
+    });
+
+    test(
+      'without the flag a vision tower that wrote none is a warning',
+      () async {
+        File(_header440m).copySync(modelPath);
+        native
+          ..visionSignatures = const [70, 140]
+          ..omitGpuVisionCaches = true;
+        final p = pass(gpu: true, declaredMedia: {EmbeddingModality.image});
+        final lines = await _printsDuring(() async {
+          expect((await p.load()).dimension, 4);
+        });
+        expect(
+          lines,
+          contains(
+            contains('Drift weight and program caches) for the vision tower'),
+          ),
+        );
+        await p.close();
+        expectNothingLeaked();
+      },
+    );
+  });
+
   group('a per-SoC bundle on the NPU', () {
     setUp(() => native.textSignatures = _npuSignatures);
 
@@ -3260,6 +3326,10 @@ final class _FakeLiteRtLm extends LiteRtLmEmbeddingBindings {
   /// does not write.
   Set<String> omitGpuCaches = const {};
 
+  /// The vision tower on the GPU (its backend NULL beside a GPU text tower)
+  /// writes no ML Drift cache of its own.
+  bool omitGpuVisionCaches = false;
+
   /// The GPU program cache is written by the first compute_embedding (the
   /// probe), not by engine_create.
   bool gpuProgramCacheOnCompute = false;
@@ -3642,6 +3712,15 @@ final class _FakeLiteRtLm extends LiteRtLmEmbeddingBindings {
         ]) {
           if (!omitGpuCaches.contains(kind)) _writeGpuCache(dir, kind);
         }
+        // A vision tower left NULL runs on the GPU and writes its own
+        // caches at create (measured on Metal, 2026-12-15).
+        if (settingsVisionBackend == null &&
+            (visionSignatures?.any((length) => length > 0) ?? false) &&
+            !omitGpuVisionCaches) {
+          for (final kind in ['weight', 'program']) {
+            _writeGpuCache(dir, kind, tower: 'vision_encoder');
+          }
+        }
       }
     }
     if (deleteCacheDirOnCreate && dir != null) {
@@ -3652,9 +3731,13 @@ final class _FakeLiteRtLm extends LiteRtLmEmbeddingBindings {
 
   /// ML Drift's [kind] cache of the 37-byte test model, as LiteRT's WebGPU
   /// accelerator names it: `<file>.text_encoder_<mtime s>_<size>_mldrift_…`.
-  void _writeGpuCache(String dir, String kind) {
+  void _writeGpuCache(
+    String dir,
+    String kind, {
+    String tower = 'text_encoder',
+  }) {
     File(
-        '$dir/eg2.litertlm.text_encoder_1791758581_37_mldrift_${kind}_cache.bin',
+        '$dir/eg2.litertlm.${tower}_1791758581_37_mldrift_${kind}_cache.bin',
       ).openSync(mode: FileMode.write)
       ..truncateSync(cacheFileBytes)
       ..closeSync();

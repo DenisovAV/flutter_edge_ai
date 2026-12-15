@@ -154,21 +154,18 @@ void requireLiteRtLmAudioEncoder(String modelPath) {
 }
 
 /// The vision and audio towers of an EmbeddingGemma 2 bundle
-/// ([readLiteRtLmMediaTowers]): which it carries, and which of them its
-/// container declares to run on the NPU alone (`backend_constraint` naming
-/// `npu` and not `cpu`, [litertlmTowerOnNpuOnly]).
-typedef LiteRtLmMediaTowers = ({
-  bool vision,
-  bool audio,
-  bool visionOnNpuOnly,
-  bool audioOnNpuOnly,
-});
+/// ([readLiteRtLmMediaTowers]): which it carries, and whether its container
+/// declares the audio tower to run on the NPU alone (`backend_constraint`
+/// naming `npu` and not `cpu`, [litertlmTowerOnNpuOnly]), which then stays
+/// unnamed. The vision tower needs no such flag: beside an NPU text tower it
+/// is never named, and an NPU-compiled bundle runs its text tower nowhere
+/// else.
+typedef LiteRtLmMediaTowers = ({bool vision, bool audio, bool audioOnNpuOnly});
 
 /// A bundle read as carrying no media tower (a CPU load reads none).
 const LiteRtLmMediaTowers liteRtLmNoMediaTowers = (
   vision: false,
   audio: false,
-  visionOnNpuOnly: false,
   audioOnNpuOnly: false,
 );
 
@@ -205,7 +202,6 @@ LiteRtLmMediaTowers readLiteRtLmMediaTowers(String modelPath) {
   return (
     vision: litertlmHasVisionTower(types),
     audio: litertlmHasAudioTower(types),
-    visionOnNpuOnly: litertlmTowerOnNpuOnly(sections, litertlmVisionTowerType),
     audioOnNpuOnly: litertlmTowerOnNpuOnly(sections, litertlmAudioTowerType),
   );
 }

@@ -57,6 +57,8 @@ RuntimeConfig _config(
 const _header270m = 'test/ffi/fixtures/embeddinggemma2_270m_header.litertlm';
 const _header440m = 'test/ffi/fixtures/embeddinggemma2_440m_header.litertlm';
 const _header740m = 'test/ffi/fixtures/embeddinggemma2_740m_header.litertlm';
+const _header740mCoreAi =
+    'test/ffi/fixtures/embeddinggemma2_740m_coreai_header.litertlm';
 
 Matcher _loadRefusal(String engine, Object message) => throwsA(
   isA<EmbeddingLoadException>()
@@ -1035,14 +1037,19 @@ void main() {
           expect(readLiteRtLmMediaTowers(_header440m), (
             vision: true,
             audio: false,
-            visionOnNpuOnly: false,
             audioOnNpuOnly: false,
           ));
           expect(readLiteRtLmMediaTowers(_header740m), (
             vision: true,
             audio: true,
-            visionOnNpuOnly: false,
             audioOnNpuOnly: false,
+          ));
+          // litert-community's Core AI 740m: its audio encoder declares
+          // `backend_constraint: npu`, so it stays on the NPU.
+          expect(readLiteRtLmMediaTowers(_header740mCoreAi), (
+            vision: true,
+            audio: true,
+            audioOnNpuOnly: true,
           ));
         },
       );

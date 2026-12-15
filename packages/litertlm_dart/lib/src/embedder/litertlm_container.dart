@@ -147,9 +147,6 @@ bool litertlmTowerOnNpuOnly(
   return false;
 }
 
-/// The `model_type` of a vision tower ([litertlmHasVisionTower]).
-const litertlmVisionTowerType = _visionTowerType;
-
 /// The `model_type` of an audio tower ([litertlmHasAudioTower]).
 const litertlmAudioTowerType = _audioTowerType;
 

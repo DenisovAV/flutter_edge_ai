@@ -31,6 +31,7 @@ pass tells a bundle with an audio encoder (R5 D23).
 | `embeddinggemma2_270m_header.litertlm` | `embeddinggemma-2-text-270m-litert-lm` @ `9be6e8b9`, `embeddinggemma-2-text-270m.litertlm` | `2d079ee2…6fb` | 880 |
 | `embeddinggemma2_440m_header.litertlm` | `embeddinggemma-2-text-vision-440m-litert-lm` @ `e301f74d`, `embeddinggemma-2-text-vision-440m.litertlm` | `92dcbea1…2eb0` | 1552 |
 | `embeddinggemma2_740m_header.litertlm` | `embeddinggemma-2-740m-litert-lm` @ `24d962e9`, `embeddinggemma-2-740m.litertlm` | `e7a8a220…7f4c` | 2176 |
+| `embeddinggemma2_740m_coreai_header.litertlm` | `embeddinggemma-2-740m-litert-lm` @ `8e39b14c`, `embeddinggemma-2-740m_coreai.litertlm` (Apple Core AI; vision and audio encoders `backend_constraint: npu`) | `8de99434…bf4a` | 1576 |
 
 ```bash
 head -c 2176 embeddinggemma-2-740m.litertlm > embeddinggemma2_740m_header.litertlm

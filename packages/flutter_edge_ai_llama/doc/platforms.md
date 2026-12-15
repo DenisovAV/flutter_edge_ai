@@ -97,18 +97,29 @@ CUDA sidecar only when `cuda` is selected. A CPU-only SDK download is about
 Version 0.4.0 moves from llamadart 0.29.0 to 0.30.0 (native llama.cpp `v1.1.1-5`,
 Web bridge `v0.1.103` unchanged). The API of this package is unchanged.
 
-- **Tool-call grammars hold more arguments to their schema.** String `enum` and
-  `const` arguments are limited to their values for K2 Horizon, Muse Glimmer/Spark,
-  DeepSeek DSML, MiniMax M3, Kimi K3, Qwen3-Coder XML, Ling 3, Hunyuan V3, Hermes and
-  Command R7B templates; MiniMax M2, MiniCPM5, Seed-OSS, Apriel, Xiaomi MiMo, Kimi K2
-  and Inkling hold each tool's arguments to their declared names, types and string
-  enums. A model that wrote an argument outside its schema before now cannot.
-- **K2 Horizon keeps a failing call as text.** A K2 Horizon tool call whose string
-  argument fails its schema stays in the reply instead of being returned as a call.
-  This connector still refuses string constraints on K2 Horizon and Muse Spark (see
-  the 0.29 list below); lifting that refusal is a separate change.
-- **Numbers.** Tool-call and response grammars no longer accept numbers that decode to
-  infinity: exponents have at most two digits and integer parts at most 200 digits.
+- **Tool-call grammars hold more arguments to their schema.** In llamadart's
+  words, they "now limit string `enum` and `const` arguments to their values" for
+  K2 Horizon, Muse Glimmer/Spark, DeepSeek DSML, MiniMax M3, Kimi K3, Qwen3-Coder XML,
+  Ling 3, Hunyuan V3, Hermes and Command R7B templates, and "hold each tool's
+  arguments to their types and string enums" for MiniMax M2, MiniCPM5, Seed-OSS,
+  Apriel, Xiaomi MiMo, Kimi K2 and Inkling templates. Kimi K2 and Inkling also
+  require the required arguments, in any order, but only in objects with at most
+  six required arguments; a larger object's required arguments stay optional in
+  the grammar. On those templates a model can no longer write a string argument
+  outside its `enum` or `const` (first list), or an argument of another type or
+  enum value (second list). Other templates are unchanged, and the changelog names
+  no change for `pattern` or length limits.
+- **K2 Horizon keeps a failing call as text.** In llamadart's words, K2 Horizon "no
+  longer returns a tool call whose string argument fails its schema; the call stays
+  in `content`". This connector still refuses string constraints on K2 Horizon and
+  Muse Spark (see the 0.29 list below): their grammars now limit `enum` and `const`
+  values, but not `pattern` or length limits. Lifting the refusal for `enum` and
+  `const` is a separate change.
+- **Numbers.** Tool-call and response grammars no longer accept numbers that decode
+  to infinity: exponents are limited to two digits. Integer parts are limited to 200
+  digits in the tool-call grammars and to 16 in converted schemas, which response
+  formats use; the 16-digit limit is not new (0.29.0 had it), so for response
+  formats only the exponent limit is new.
 - **Native llama.cpp `v1.1.1-5`** fixes the KleidiAI F16 4-D matmul dispatch and
   drops directories from native load logs.
 
@@ -218,10 +229,11 @@ that day. The macOS app ran with the App Sandbox off in `DebugProfile.entitlemen
 - macOS EmbeddingGemma 2 Q8_0: CPU passed 3 cycles (dim 768, fp32 golden cosines **0.999744-0.999940**, min **0.99974**, every value equal to the 0.29.0 run to 16 digits) and Metal passed 3 cycles (CPU/Metal cosine **0.999939**).
 - Native structured output (`verify.py capabilities --capability structured`, SmolLM2 135M): CPU passed (336.3 tok/s unconstrained, 264.9 constrained) and Metal passed (226.2 / 134.5); the explicit-GPU load capability passed.
 - Web EmbeddingGemma 2 (`flutter drive`, Chrome 159): see the embedding table below.
-- Web chat smoke (`run_web_smoke.py --structured-gpu`): not completed on this machine that day. The bridge did not initialize within 45 s and the model was never requested, on SDK 0.29.0 as on 0.30.0, so the run says nothing about either SDK; web chat, cancellation and the WebGPU structured-output check were not re-run on 0.30.0.
+- Web chat smoke (`run_web_smoke.py --structured-gpu`): not completed on this machine that day. The bridge did not initialize within 45 s and the model was never requested, on SDK 0.29.0 as on 0.30.0, so the run says nothing about either SDK. Web CPU chat and cancellation did run on 0.30.0 in connector CI (next items); the WebGPU structured-output check did not run on 0.30.0, locally or in CI.
 - The standalone hosted consumer resolves SDK 0.30.0 on Flutter 3.47.0 and 3.47.1.
-- Connector CI on this head ([PR #1026](https://github.com/DenisovAV/flutter_edge_ai/pull/1026)): the CPU chat lifecycle passed on the Android x86_64 emulator, the iOS simulator, Linux and Windows, and the web CPU chat smoke passed in Chrome on Linux; release builds passed for Android, Linux, Windows, macOS and web (the iOS release build and the macOS CPU lane got no macOS runner).
-- Not run on 0.30.0: physical Android or iOS devices, embeddings on Android, iOS, Linux and Windows, and GPUs off macOS.
+- Connector CI on commit `721d7d9d5` (2026-12-15, [PR #1026](https://github.com/DenisovAV/flutter_edge_ai/pull/1026)): the CPU chat lifecycle passed on the Android x86_64 emulator, the iOS simulator, Linux and Windows, and the web CPU chat smoke (load, reply, cancellation rollback and retry) passed in Chrome on Linux; release builds passed for Android, Linux, Windows, macOS and web (the iOS release build and the macOS CPU lane got no macOS runner).
+- The same CI ran packaged CPU EmbeddingGemma 2 Q8_0 on 0.30.0: on Linux and Windows in GGUF source qualification run [49548388695](https://github.com/DenisovAV/flutter_edge_ai/actions/runs/49548388695) (3 cycles each, dim 768), and on the Android x86_64 emulator in job [152561898478](https://github.com/DenisovAV/flutter_edge_ai/actions/runs/49548388690/job/152561898478) (`verify_embeddings.py --backend auto`: CPU selected, 3 cycles, dim 768; explicit GPU refused, `unavailable on Android`). These gates check the dimension and that a related pair scores above an unrelated one, not cosines to Sentence Transformers.
+- Not run on 0.30.0: physical Android or iOS devices, embeddings on iOS, GPUs off macOS, the WebGPU structured-output check (so web response formats rest on the 0.29.0 run), pana, the placement unit-test mutations, and the web unit tests under `--wasm`.
 
 Earlier, on **2026-12-14**, for 0.3.0,
 local checks on a **Mac (Apple M5 Pro, 64 GB, macOS 27.0.1)** used SDK **0.29.0**,
@@ -276,16 +288,17 @@ All results below use the pinned EmbeddingGemma 2 Q8_0 fixture. **macOS**
 CPU/Metal were measured on **llamadart 0.30.0** (2026-12-15), **0.29.0** (2026-12-14) and, with the
 **Android 16 arm64 emulator**, on **llamadart 0.20.1** (2026-11-19); **Linux**, **Windows**, and the **Pixel 8a** diagnostic
 are historical **0.15.1** measurements that predate 0.20.1 (Linux and Windows
-CPU embeddings also run in GGUF source CI). Inference qualification does not
+CPU embeddings also run in GGUF source CI; on **0.30.0** connector CI ran Linux,
+Windows and Android emulator CPU embeddings, checking dimension and ranking only). Inference qualification does not
 qualify embeddings or other EG2 quantizations. Source checks and standalone
 hosted-consumer checks remain separate gates.
 
 | Platform | Embedding evidence | Remaining scope |
 | --- | --- | --- |
 | macOS | **SDK 0.30.0 (2026-12-15, Mac mini Apple M5 Pro, 64 GB, macOS 27.0.1):** packaged CPU (3 cycles, dim 768, min cos **0.99974** to Sentence Transformers fp32) and Metal (3 cycles, CPU/Metal cos **0.99994** [`0.999939`]), the same values as on 0.29.0. **SDK 0.29.0 (2026-12-14, Mac Apple M5 Pro, 64 GB, macOS 27.0.1):** packaged CPU (3 cycles, dim 768, min cos **0.99974** to Sentence Transformers fp32) and Metal (3 cycles, CPU/Metal cos **0.99994** [`0.999939`]). Earlier, **SDK 0.20.1 (2026-11-19, MacBook Pro Apple M4 Max, 64 GB, macOS 26.7.1):** packaged CPU (3 cycles, dim 768, min cos **0.99974** to Sentence Transformers fp32) and Metal (3 cycles, CPU/Metal cos **0.99994** [`0.999939`]) | Other devices, models and quantizations |
-| Linux | Historical (SDK 0.15.1): packaged CPU embeddings measured; GGUF source CI runs Linux CPU embeddings against workspace core and resolved SDK | GPU and other hardware |
-| Windows | Historical (SDK 0.15.1): packaged CPU embeddings measured; GGUF source CI runs Windows CPU embeddings against workspace core and resolved SDK | GPU and other hardware |
-| Android | **SDK 0.20.1 (2026-11-19, Android 16 API 36 `arm64-v8a` `Pixel_9_Pro` emulator):** packaged CPU embeddings (3 cycles, dim 768, min cos **0.99887** to Sentence Transformers fp32), automatic placement on CPU, explicit GPU refused (`unavailable on Android`). Historical (0.15.1): maintainer Pixel 8a diagnostic below; CI runs the same gates on the x86_64 emulator | CPU qualification on physical devices; explicit GPU embeddings are refused |
+| Linux | **SDK 0.30.0 (CI, 2026-12-15, run [49548388695](https://github.com/DenisovAV/flutter_edge_ai/actions/runs/49548388695)):** packaged CPU embeddings, 3 cycles, dim 768, related above unrelated (no cosines to Sentence Transformers). Historical (SDK 0.15.1): packaged CPU embeddings measured; GGUF source CI runs Linux CPU embeddings against workspace core and resolved SDK | GPU and other hardware |
+| Windows | **SDK 0.30.0 (CI, 2026-12-15, run [49548388695](https://github.com/DenisovAV/flutter_edge_ai/actions/runs/49548388695)):** packaged CPU embeddings, 3 cycles, dim 768, related above unrelated (no cosines to Sentence Transformers). Historical (SDK 0.15.1): packaged CPU embeddings measured; GGUF source CI runs Windows CPU embeddings against workspace core and resolved SDK | GPU and other hardware |
+| Android | **SDK 0.30.0 (CI, 2026-12-15, x86_64 emulator, job [152561898478](https://github.com/DenisovAV/flutter_edge_ai/actions/runs/49548388690/job/152561898478)):** automatic placement on CPU, 3 cycles, dim 768, related above unrelated; explicit GPU refused (`unavailable on Android`). **SDK 0.20.1 (2026-11-19, Android 16 API 36 `arm64-v8a` `Pixel_9_Pro` emulator):** packaged CPU embeddings (3 cycles, dim 768, min cos **0.99887** to Sentence Transformers fp32), automatic placement on CPU, explicit GPU refused (`unavailable on Android`). Historical (0.15.1): maintainer Pixel 8a diagnostic below; CI runs the same gates on the x86_64 emulator | CPU qualification on physical devices; explicit GPU embeddings are refused |
 | iOS | Unqualified; simulator GPU embeddings are refused | Physical-device CPU/Metal and simulator CPU embedding execution |
 | Web | **SDK 0.30.0, bridge v0.1.103 (2026-12-15, Mac mini M5 Pro, Chrome 159, `flutter drive`; DDC debug, dart2js `--release` and dart2wasm `--release`):** EmbeddingGemma 2 Q8_0 on WebAssembly CPU (min cos **0.99979** to Sentence Transformers fp32, **0.99978** to native CPU) and WebGPU on the Apple GPU (**0.99990**, **0.99985**) in all three builds, as on SDK 0.29.0 (Chrome 158, 2026-12-14/15); exact overflow (1024 / 1025) at the boundary; a page without cross-origin isolation refused by name (DDC and dart2js; not under wasm, where Flutter adds COEP). Per-build numbers in [embeddings.md](embeddings.md#web) | Safari, Firefox, non-Apple WebGPU, `cacheApi` installs |
 

@@ -19,7 +19,7 @@ Version 0.4.0 moves the SDK constraint to **^0.30.0** (tested on SDK
 **0.30.0**, Apple companion **0.30.0**, native llama.cpp **v1.1.1-5**, and Web bridge **v0.1.103**; 0.3.0 used
 **0.29.0** / **0.29.0** / **v0.1.103**, 0.2.0 to 0.2.2
 used **0.20.1** / **0.20.1** / **v0.1.86**, 0.1.0 shipped
-on **0.17.5** / **0.17.3**, and 0.0.3 to 0.0.5 used **0.15.1** / **0.15.0**). The 0.30.0 runs covered macOS (CPU chat, explicit Metal loads, embeddings and native structured output on CPU and Metal) and, on the web, EmbeddingGemma 2 text embeddings in Chrome 159 on macOS, on WebAssembly CPU and WebGPU, under DDC, dart2js and dart2wasm builds. Connector CI ran the CPU chat lifecycle on the Android emulator, the iOS simulator, Linux, Windows and in Chrome on Linux; the WebGPU structured-output check was not repeated on 0.30.0
+on **0.17.5** / **0.17.3**, and 0.0.3 to 0.0.5 used **0.15.1** / **0.15.0**). The 0.30.0 runs covered macOS (CPU chat, explicit Metal loads, embeddings and native structured output on CPU and Metal) and, on the web, EmbeddingGemma 2 text embeddings in Chrome 159 on macOS, on WebAssembly CPU and WebGPU, under DDC, dart2js and dart2wasm builds. Connector CI ran the CPU chat lifecycle on the Android emulator, the iOS simulator, Linux, Windows and in Chrome on Linux, and CPU embeddings on Linux, Windows and the Android emulator (dimension and ranking only); the WebGPU structured-output check was not repeated on 0.30.0, so web response formats rest on the 0.29.0 run
 (see [platforms](doc/platforms.md)). Connector CI uses Flutter
 3.47.1 / Dart 3.13.1 for reproducible checks. Native EmbeddingGemma 2 text embeddings are described in
 [the embedding guide](doc/embeddings.md). macOS CPU/Metal (llamadart 0.15.1,

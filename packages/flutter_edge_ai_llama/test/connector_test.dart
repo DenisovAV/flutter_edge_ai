@@ -3431,14 +3431,23 @@ void main() {
     // names; the untyped values stay free.
     expect(
       sharedXmlGrammar,
-      contains('param-0 ::= "<parameter name=\\"" "q" "\\">" argument-value'),
+      contains(
+        'tool-call-0 ::= "<invoke name=\\"" "search" "\\">\\n" arguments-0 '
+        '"</invoke>\\n"\n'
+        'arguments-0 ::= (param-0 "</parameter>\\n")*\n'
+        'param-0 ::= "<parameter name=\\"" "q" "\\">" argument-value\n',
+      ),
     );
     expect(
       sharedXmlGrammar,
       contains(
-        'param-1 ::= "<parameter name=\\"" "date" "\\">" argument-value',
+        'tool-call-1 ::= "<invoke name=\\"" "book_table" "\\">\\n" '
+        'arguments-1 "</invoke>\\n"\n'
+        'arguments-1 ::= (param-1 "</parameter>\\n")*\n'
+        'param-1 ::= "<parameter name=\\"" "date" "\\">" argument-value\n',
       ),
     );
+    expect(sharedXmlGrammar, isNot(contains('param-name')));
     expect(definitions.last.toJsonSchema(), nullableTool.parameters);
     // A fully typed set still retains its optimized argument names.
     await model.openChat(tools: [tool]);

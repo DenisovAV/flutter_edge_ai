@@ -90,7 +90,8 @@ llamadart's grammar to constrain every reply, and core validates the complete
 JSON value again. Check `model.structuredOutputSupport` and
 `model.refusalFor(format)` first. That release enables formats only on macOS
 arm64 with CPU or Metal, and in Chrome on macOS in a dart2wasm build using
-WebGPU. Other hosts, browsers, build modes and backends refuse them until
+WebGPU; that web check ran on llamadart 0.29.0 only and was not re-run on 0.30.0,
+which 0.4.0 uses. Other hosts, browsers, build modes and backends refuse them until
 qualified. The capability advertises the core dialect, but `refusalFor` rejects
 schemas that llamadart's GBNF converter cannot express, including
 `minimum`/`maximum` on `number`, some one-sided integer bounds, length or item

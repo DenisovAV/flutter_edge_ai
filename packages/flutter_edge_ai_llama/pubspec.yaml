@@ -26,7 +26,7 @@ dependencies:
   # 2.6.0 supplies the engine-owned session and chat SPI this version uses;
   # 2.9.0 owns the close of every role (`closeModel`/`closeSession`).
   flutter_edge_ai: '>=2.9.2 <2.10.0'
-  llamadart: ^0.29.0
+  llamadart: ^0.30.0
 
 dev_dependencies:
   shared_preferences: ^2.5.2

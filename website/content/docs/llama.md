@@ -14,8 +14,8 @@ core's existing provider APIs; core does not depend on it or bundle llama.cpp.
 ## Try the example
 
 The package minimum is Flutter **3.47 / Dart 3.12**, with core **2.9.2+**, which needs 3.47 (0.2.1 ran on Flutter 3.44 with core 2.9.0).
-Version 0.3.0 targets llamadart **^0.29.0** (tested on **0.29.0** / Apple companion
-**0.29.0** / Web bridge **v0.1.103**; 0.2.0 to 0.2.2 used **0.20.1** / **0.20.1** / **v0.1.86**, 0.1.0 shipped on **0.17.5** / **0.17.3** with
+Version 0.4.0 targets llamadart **^0.30.0** (tested on **0.30.0** / Apple companion
+**0.30.0** / Web bridge **v0.1.103**; 0.3.0 used **0.29.0** / **0.29.0** / **v0.1.103**, 0.2.0 to 0.2.2 used **0.20.1** / **0.20.1** / **v0.1.86**, 0.1.0 shipped on **0.17.5** / **0.17.3** with
 typed overflow reporting and the 2.6 session and response-format integration, and
 0.0.3 to 0.0.5 used **0.15.1**). Connector CI uses
 Flutter 3.47.1 for reproducible checks. From the repository root:
@@ -129,19 +129,20 @@ Version 0.0.2 is published with llamadart 0.15.0 (0.0.1 used 0.13.1).
 Version 0.0.3 adds native embeddings with llamadart 0.15.1; 0.0.4 and 0.0.5
 change only the docs; 0.0.6 moves to llamadart 0.17.5; 0.1.0 adopts core 2.6;
 0.2.0 updates to llamadart `^0.20.1`; 0.3.0 moves to llamadart `^0.29.0` (tool-call and
-chat-template behaviour now follows llamadart 0.29.0):
+chat-template behaviour now follows llamadart 0.29.0); 0.4.0 moves to `^0.30.0`, whose
+tool-call grammars hold more arguments to their schema:
 
 ```
 dependencies:
   flutter_edge_ai: ^2.9.3
-  flutter_edge_ai_llama: ^0.3.0
+  flutter_edge_ai_llama: ^0.4.0
 ```
 
 Core 2.6.0 supplies the engine session SPI, embedding SPI and typed tool history.
 
 The [package setup guide](https://github.com/DenisovAV/flutter_edge_ai/blob/main/packages/flutter_edge_ai_llama/README.md#add-it-to-your-app)
 shows the dependency YAML. Apple apps use iOS 16.4+ / macOS 14+ and the direct
-`llamadart_llama_cpp_flutter: 0.29.0` SwiftPM companion (`0.20.1` on 0.2.x, `0.17.3` on 0.1.0).
+`llamadart_llama_cpp_flutter: 0.30.0` SwiftPM companion (`0.29.0` on 0.3.0, `0.20.1` on 0.2.x, `0.17.3` on 0.1.0).
 
 ## Select llama.cpp only
 
@@ -154,11 +155,11 @@ hooks:
       llamadart_native_runtimes: [llama_cpp]
 ```
 
-Dependency settings do not propagate. llamadart `^0.29.0` omits its LiteRT-LM
+Dependency settings do not propagate. llamadart `^0.30.0` omits its LiteRT-LM
 when this connector or Flutter Edge AI LiteRT-LM is in the app graph. Keep the
 explicit selection as defence in depth; selecting both LiteRT-LM owners is rejected. The monorepo configures llama.cpp for its own workspace tests; that
 does not suppress another engine package's independently owned runtime.
-Apple Flutter apps add `llamadart_llama_cpp_flutter: 0.29.0` directly and enable
+Apple Flutter apps add `llamadart_llama_cpp_flutter: 0.30.0` directly and enable
 SwiftPM. To keep an app
 llama.cpp only, omit the separate LiteRT-LM engine and companion dependencies.
 
@@ -172,12 +173,12 @@ See the [workspace setup and qualification scope](https://github.com/DenisovAV/f
 EmbeddingGemma 2 GGUF text embeddings (native, and web from 0.4.0) register through core's embedding
 SPI as `LlamaEmbeddingBackend` in this same engine package. The dedicated
 `flutter_edge_ai_embeddings` package remains tokenizer-only: GGUF carries its
-own tokenizer. Version 0.3.0 requires core 2.9.2+ and targets `^0.29.0` (0.2.x
-used 0.20.1, 0.1.0 used 0.17.5; 0.0.3 introduced the backend on core 2.5.0's SPI). Use separate GGUF and LiteRT RAG profile IDs; matching dimensions do
+own tokenizer. Version 0.4.0 requires core 2.9.2+ and targets `^0.30.0` (0.3.0 used
+0.29.0, 0.2.x used 0.20.1, 0.1.0 used 0.17.5; 0.0.3 introduced the backend on core 2.5.0's SPI). Use separate GGUF and LiteRT RAG profile IDs; matching dimensions do
 not make their vectors interchangeable.
 See the [embedding design and qualification](https://github.com/DenisovAV/flutter_edge_ai/blob/main/packages/flutter_edge_ai_llama/doc/embeddings.md).
 Embedding execution has been measured on macOS CPU/Metal (llamadart 0.15.1,
-0.17.5 (#764), 0.20.1 and 0.29.0) and Linux/Windows CPU (0.15.1). Android has an
+0.17.5 (#764), 0.20.1, 0.29.0 and 0.30.0) and Linux/Windows CPU (0.15.1). Android has an
 ARM64 emulator gate (0.20.1) plus a maintainer Pixel 8a CPU/Vulkan diagnostic
 (0.15.1); physical Android qualification and iOS embedding execution remain
 unqualified. See the
@@ -192,9 +193,9 @@ Media embeddings remain unavailable in the initial profile. From 0.4.0 the same 
 
 ## Capabilities and qualification
 
-Version 0.3.0 pins llamadart `^0.29.0` and exact Apple companion `0.29.0` (tested on SDK
-`0.29.0`, companion `0.29.0`, native artifacts `v1.1.1-4`, and Web bridge
-`v0.1.103`; 0.2.0 to 0.2.2 used `0.20.1` / `0.20.1` / `v1.0.0-2` / `v0.1.86`, 0.1.0 used `0.17.5` / `0.17.3` / `v0.8.0-1` / `v0.1.79`).
+Version 0.4.0 pins llamadart `^0.30.0` and exact Apple companion `0.30.0` (tested on SDK
+`0.30.0`, companion `0.30.0`, native artifacts `v1.1.1-5`, and Web bridge
+`v0.1.103`; 0.3.0 used `0.29.0` / `0.29.0` / `v1.1.1-4` / `v0.1.103`, 0.2.0 to 0.2.2 used `0.20.1` / `0.20.1` / `v1.0.0-2` / `v0.1.86`, 0.1.0 used `0.17.5` / `0.17.3` / `v0.8.0-1` / `v0.1.79`).
 Full platform qualification of these pins is pending; earlier qualification
 evidence does not qualify the updated pair.
 
@@ -212,7 +213,7 @@ Web installation buffers a byte array; use models below about 2 GB and avoid str
 [support matrix](https://github.com/DenisovAV/flutter_edge_ai/blob/main/packages/flutter_edge_ai_llama/doc/platforms.md)
 for setup, capability limits and qualification.
 
-With llamadart `^0.29.0`, adding `flutter_edge_ai_litertlm` keeps the SDK on
+With llamadart `^0.30.0`, adding `flutter_edge_ai_litertlm` keeps the SDK on
 llama.cpp automatically. Retain the root `[llama_cpp]` selection as defence in
 depth; explicitly selecting both LiteRT-LM owners fails with an actionable error.
 On Apple the direct `llamadart_llama_cpp_flutter` companion dependency is required too. From

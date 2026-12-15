@@ -3427,7 +3427,18 @@ void main() {
     expect(qwenGrammar, contains('<parameter=q>'));
     expect(qwenGrammar, contains('<parameter=date>'));
     final sharedXmlGrammar = MinimaxM2Handler().buildGrammar(definitions)!;
-    expect(sharedXmlGrammar, contains('param-name ::= identifier'));
+    // llamadart 0.30.0 holds each MiniMax M2 tool to its own parameter
+    // names; the untyped values stay free.
+    expect(
+      sharedXmlGrammar,
+      contains('param-0 ::= "<parameter name=\\"" "q" "\\">" argument-value'),
+    );
+    expect(
+      sharedXmlGrammar,
+      contains(
+        'param-1 ::= "<parameter name=\\"" "date" "\\">" argument-value',
+      ),
+    );
     expect(definitions.last.toJsonSchema(), nullableTool.parameters);
     // A fully typed set still retains its optimized argument names.
     await model.openChat(tools: [tool]);

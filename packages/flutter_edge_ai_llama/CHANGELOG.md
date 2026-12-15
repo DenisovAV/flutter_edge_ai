@@ -3,6 +3,7 @@
 ## 0.4.0
 
 - EmbeddingGemma 2 GGUF text embeddings on the web, on CPU and WebGPU, with exact overflow counts.
+- Update llamadart to ^0.30.0 (Apple companion 0.30.0, native llama.cpp v1.1.1-5).
 
 ## 0.3.0
 

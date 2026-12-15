@@ -137,8 +137,8 @@ for another task, e.g. `TaskType.questionAnswering`.
 
 `LlamaEmbeddingBackend` in `flutter_edge_ai_llama` 0.0.3 (core 2.5.0, llamadart
 0.15.1) runs EmbeddingGemma 2 GGUF text embeddings natively, and from 0.4.0 in the browser (see the package's `doc/embeddings.md`). 0.0.6 moved to
-llamadart 0.17.5, 0.2.0 (core 2.6.0) to llamadart `^0.20.1` and 0.3.0 to `^0.29.0`: macOS CPU/Metal
-was measured on 0.17.5 (#764), 0.20.1 and 0.29.0; Linux/Windows CPU on 0.15.1 only;
+llamadart 0.17.5, 0.2.0 (core 2.6.0) to llamadart `^0.20.1`, 0.3.0 to `^0.29.0` and 0.4.0 to `^0.30.0`: macOS CPU/Metal
+was measured on 0.17.5 (#764), 0.20.1, 0.29.0 and 0.30.0; Linux/Windows CPU on 0.15.1 only;
 Android has a CPU gate on an arm64 emulator (0.20.1) and no physical-phone
 qualification; iOS is not qualified, and only the Q8_0 file below is
 numerically qualified. An explicit GPU request on
@@ -149,7 +149,7 @@ tokenizer: a `tokenizerFrom…()` makes `install()` throw `ArgumentError`.
 App setup (that package's README, *Add it to your app*, and `doc/platforms.md`):
 `hooks: user_defines: llamadart: llamadart_native_runtimes: [llama_cpp]` in the
 app's pubspec, or the workspace root's; on iOS/macOS also
-`llamadart_llama_cpp_flutter: 0.29.0` (0.20.1 with 0.2.x, 0.17.3 with 0.0.6 and 0.1.0, 0.15.0 before 0.0.6) in the app's own dependencies,
+`llamadart_llama_cpp_flutter: 0.30.0` (0.29.0 with 0.3.0, 0.20.1 with 0.2.x, 0.17.3 with 0.0.6 and 0.1.0, 0.15.0 before 0.0.6) in the app's own dependencies,
 `flutter config --enable-swift-package-manager`, and iOS 16.4 / macOS 14
 deployment targets; on Android arm64-v8a and x86_64 only. From
 `flutter_edge_ai_litertlm` 1.19.0 LiteRT-LM keeps Swift Package Manager on too,

@@ -289,6 +289,9 @@ int _evidence(
       '${dirty.join('\n')}',
     );
   }
+  // Per log: process ids are compared only within one log, since two logs
+  // (or two launches of one app on Android) may reuse a pid.
+  final logLines = <List<EvidenceLine>>[];
   for (final log in logs) {
     if (!File(log).existsSync()) {
       problems.add('$log: no such file');
@@ -296,9 +299,12 @@ int _evidence(
     }
     final text = File(log).readAsStringSync();
     bytes.addAll(utf8.encode(text));
-    lines.addAll(
-      parseEvidenceLog(text, (line, m) => problems.add('$log:$line: $m')),
+    final parsed = parseEvidenceLog(
+      text,
+      (line, m) => problems.add('$log:$line: $m'),
     );
+    lines.addAll(parsed);
+    logLines.add(parsed);
   }
   final date =
       option('--date') ??
@@ -340,6 +346,16 @@ int _evidence(
     logUrl: option('--log-url'),
     error: problems.add,
   );
+  final variants = variantsById(result.entries);
+  for (final one in logLines) {
+    if (npuVendorConflict(one, (id) {
+          final npu = variants[id]?.$2['npu'];
+          return npu is Map ? '${npu['vendor']}' : null;
+        })
+        case final conflict?) {
+      problems.add(conflict);
+    }
+  }
   if (run != null) {
     final found = <Problem>[];
     checkEvidence(site, result.entries, found, runs: [run]);

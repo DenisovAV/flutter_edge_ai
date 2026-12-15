@@ -4,7 +4,13 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:litertlm_dart/internal_io.dart'
-    show GpuActivationReason, LiteRtLmEngineCreateException, LiteRtLmLogLevel;
+    show
+        GpuActivationReason,
+        LiteRtLmEngineCreateException,
+        LiteRtLmLogLevel,
+        NpuStack,
+        npuExecutorFlags,
+        npuExecutorFlagsFor;
 import 'package:litertlm_dart/src/ffi/litert_lm_bindings.dart';
 import 'package:litertlm_dart/src/ffi/litert_lm_client.dart';
 import 'package:test/test.dart';
@@ -247,6 +253,7 @@ void main() {
           dir: '/vendor/dispatch',
           useHwMasking: false,
           stagesWeightBanks: true,
+          executorFlags: npuExecutorFlags,
         ),
       ),
     );
@@ -273,6 +280,7 @@ void main() {
           dir: r'C:\app',
           useHwMasking: true,
           stagesWeightBanks: true,
+          executorFlags: npuExecutorFlags,
         ),
       ),
     );
@@ -289,11 +297,42 @@ void main() {
           dir: '/vendor/dispatch',
           useHwMasking: null,
           stagesWeightBanks: false,
+          executorFlags: npuExecutorFlags,
         ),
       ),
     );
 
     expect(requests.single.useHwMaskingForNpu, isNull);
+  });
+
+  test('the vendor\'s NPU executor flags reach the request, and none are '
+      'sent when the vendor leaves them to LiteRT-LM', () async {
+    for (final flags in [npuExecutorFlags, null]) {
+      requests.clear();
+      await quietly(
+        () => clientWithoutNativeLibrary().initialize(
+          modelPath: '/models/gemma.litertlm',
+          backend: 'npu',
+          npuDispatch: (
+            dir: '/vendor/dispatch',
+            useHwMasking: null,
+            stagesWeightBanks: false,
+            executorFlags: flags,
+          ),
+        ),
+      );
+      expect(requests.single.npuExecutorFlags, flags);
+    }
+  });
+
+  test('Apple Core AI and NVIDIA leave the NPU executor flags to LiteRT-LM; '
+      'the vendors that ran with them keep them', () {
+    for (final vendor in NpuStack.values) {
+      expect(npuExecutorFlagsFor(vendor), switch (vendor) {
+        NpuStack.appleCoreAi || NpuStack.nvidiaTensorRtRtx => isNull,
+        _ => npuExecutorFlags,
+      }, reason: vendor.name);
+    }
   });
 
   test('a NULL engine fails initialize with the model path, and nothing is '

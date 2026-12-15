@@ -8,6 +8,7 @@
 import 'dart:io';
 
 import 'package:litertlm_dart/src/ffi/npu_stack_manifest.dart';
+import 'package:litertlm_dart/src/hook/nvidia_runtime.dart';
 import 'package:litertlm_dart/src/runtime/npu_stacks.dart';
 import 'package:test/test.dart';
 
@@ -36,8 +37,11 @@ String _tarballOf(String abi) => abi.replaceFirst(RegExp(r'_x64$'), '_x86_64');
 String _osOf(String abi) => abi.split('_').first;
 
 /// [name] as a file on [os].
-String _fileOf(String name, String os) =>
-    os == 'windows' ? '$name.dll' : 'lib$name.so';
+String _fileOf(String name, String os) => switch (os) {
+  'windows' => '$name.dll',
+  'macos' => 'lib$name.dylib',
+  _ => 'lib$name.so',
+};
 
 /// A workflow file with CRLF folded: a Windows checkout may carry either.
 String _workflow(String name) => File(
@@ -173,6 +177,158 @@ void main() {
     }
   });
 
+  test('the Apple Core AI dispatch is a required file of the macOS arm64 '
+      'tarball, and build_macos.sh builds it with one export', () {
+    expect(
+      _tarballRules('REQUIRED'),
+      contains('macos_arm64:libLiteRtDispatch_AppleCoreAI.dylib'),
+    );
+    final script = File(
+      'native/litert_lm/build_macos.sh',
+    ).readAsStringSync().replaceAll('\r\n', '\n');
+    expect(
+      script,
+      allOf(
+        contains(
+          "@litert//litert/vendors/apple_coreai/dispatch:"
+          "libLiteRtDispatch_AppleCoreAI_dylib",
+        ),
+        contains('--repo_env=HERMETIC_PYTHON_VERSION='),
+        contains('-exported_symbols_list'),
+        contains('-headerpad_max_install_names'),
+        contains('check_coreai_dispatch "\$PREBUILT_DIR"'),
+      ),
+    );
+    expect(
+      File(
+        'native/litert_lm/apple_coreai_dispatch.exports',
+      ).readAsLinesSync().where((l) => l.trim().isNotEmpty),
+      ['_LiteRtDispatchQueryInterface'],
+    );
+  });
+
+  test("NVIDIA's runtimes are forbidden in every native tarball and NVIDIA "
+      "asset, under every name either OS gives them; LiteRT's NVIDIA "
+      'libraries are required in their NVIDIA asset, forbidden in the base '
+      'tarballs, and never under a name LiteRT scans for', () {
+    final forbidden = _tarballRules('FORBIDDEN');
+    final required = _tarballRules('REQUIRED');
+    final hook = File('hook/build.dart').readAsStringSync();
+    final tarballs = {
+      for (final m in RegExp(r"'litertlm-(\w+)\.tar\.gz'").allMatches(hook))
+        m.group(1)!,
+    };
+    expect(tarballs, hasLength(7));
+    final assets = {
+      for (final abi in NpuStack.nvidiaTensorRtRtx.abis)
+        'nvidia-${_tarballOf(abi)}',
+    };
+    bool forbids(String tarball, String file) =>
+        forbidden.where((r) => r.startsWith('$tarball:')).any((r) {
+          final glob = r.substring(tarball.length + 1);
+          return RegExp(
+            '^${RegExp.escape(glob).replaceAll(r'\*', '.*')}\$',
+          ).hasMatch(file);
+        });
+    for (final tarball in {...tarballs, ...assets}) {
+      for (final os in ['linux', 'windows']) {
+        for (final lib in [nvidiaTensorRtLib, nvidiaCudaRuntimeLib]) {
+          final file = nvidiaRuntimeFileName(lib, os);
+          expect(forbids(tarball, file), isTrue, reason: '$tarball:$file');
+        }
+      }
+    }
+    for (final abi in NpuStack.nvidiaTensorRtRtx.abis) {
+      final tarball = _tarballOf(abi);
+      final asset = 'nvidia-$tarball';
+      final os = _osOf(abi);
+      expect(
+        nvidiaLiteRtArchives[abi]!.name,
+        'litertlm-$asset.tar.gz',
+        reason: abi,
+      );
+      for (final lib in [nvidiaDispatchLib, nvidiaCompilerPluginLib]) {
+        final file = nvidiaRuntimeFileName(lib, os);
+        expect(file, _fileOf(lib, os));
+        expect(required, contains('$asset:$file'));
+        expect(required, isNot(contains('$tarball:$file')));
+        expect(forbids(asset, file), isFalse, reason: '$asset:$file');
+        expect(forbids(tarball, file), isTrue, reason: '$tarball:$file');
+        expect(nvidiaLiteRtArchives[abi]!.files.keys, contains(file));
+      }
+      expect(nvidiaLiteRtArchives[abi]!.files, hasLength(2));
+      for (final name in [
+        nvidiaStagedDispatchName,
+        nvidiaStagedCompilerPluginName,
+      ]) {
+        for (final t in [tarball, asset]) {
+          expect(
+            forbidden.where((r) => r.startsWith('$t:') && r.contains(name)),
+            isNotEmpty,
+            reason: '$t:$name',
+          );
+        }
+      }
+    }
+    expect(nvidiaLiteRtArchives.keys.toSet(), NpuStack.nvidiaTensorRtRtx.abis);
+  });
+
+  test("no list the hook bundles in every build names one of NVIDIA's "
+      'libraries: they reach an app only through nvidia_npu', () {
+    final hook = File('hook/build.dart').readAsStringSync();
+    final bundle = hook.substring(
+      hook.indexOf('final _litertlmBundle = _NativeBundle('),
+      hook.indexOf('final _bundles = [_litertlmBundle];'),
+    );
+    final code = bundle
+        .split('\n')
+        .where((l) => !l.trimLeft().startsWith('//'))
+        .join('\n');
+    for (final lib in nvidiaNpuLibs) {
+      expect(code, isNot(contains("'$lib'")), reason: lib);
+    }
+    expect(code, isNot(contains('nvidia')));
+    for (final list in [intelNpuLibs, qualcommNpuLibs, qualcommNpuLibsLinux]) {
+      expect(list.toSet().intersection(nvidiaNpuLibs.toSet()), isEmpty);
+    }
+  });
+
+  test('the pinned NVIDIA runtime is complete per ABI of the stack: one '
+      'TensorRT-RTX and one CUDA runtime, each member named as the dispatch '
+      'imports it, each with its own wheel and licence', () {
+    expect(nvidiaRuntimePins.keys.toSet(), NpuStack.nvidiaTensorRtRtx.abis);
+    for (final abi in NpuStack.nvidiaTensorRtRtx.abis) {
+      final os = _osOf(abi);
+      final pins = nvidiaRuntimePins[abi]!;
+      // Throws for a missing library or a member under another name.
+      checkNvidiaRuntimePins(abi, pins);
+      // The runtime libraries of the stack are exactly the pinned ones.
+      expect(npuStackLibs(NpuStack.nvidiaTensorRtRtx, os).toSet(), {
+        nvidiaDispatchLib,
+        nvidiaCompilerPluginLib,
+        ...pins.keys,
+      }, reason: abi);
+      for (final f in pins.values) {
+        expect(f.wheelPath, startsWith('packages/'), reason: f.wheel);
+        expect(f.wheelPath, endsWith('/${f.wheel}'), reason: f.wheel);
+        expect(
+          f.wheel,
+          endsWith(os == 'windows' ? '_amd64.whl' : '_x86_64.whl'),
+        );
+        expect(f.wheelSha256, matches(RegExp(r'^[0-9a-f]{64}$')));
+        expect(f.fileSha256, matches(RegExp(r'^[0-9a-f]{64}$')));
+      }
+      expect({for (final f in pins.values) f.wheel}, hasLength(pins.length));
+    }
+    expect(
+      nvidiaWheelUrl(
+        nvidiaRuntimePins['linux_x64']![nvidiaTensorRtLib]!,
+        nvidiaDefaultPypiFilesBase,
+      ).toString(),
+      startsWith('https://files.pythonhosted.org/packages/'),
+    );
+  });
+
   test('the OpenVINO DLLs the Windows workflows put in the tarball are the '
       'ones intelNpuLibs bundles into the app', () {
     // One set in two places (npu_stacks.dart): a DLL only in $ovWanted reaches
@@ -208,8 +364,11 @@ void main() {
     // 28e1e805, e824c17401): openvino_version.bzl names only
     // 2026.5.0.dev20261106; the build number 23816 is the one the windows
     // archive's runtime/version.txt carries (2026.5.0-23816-92096e1c255),
-    // which is what the workflows compare. Re-read both when the pin moves.
-    const pinRelease = '2026.5.0-23816';
+    // which is what the workflows compare; the 2026.5.0 release at the
+    // LiteRT-LM 0.21 pin (LiteRT a5d835ce: openvino_version.bzl names
+    // 2026.5.0.23836.73088206582, version.txt 2026.5.0-23836-73088206582-...).
+    // Re-read both when the pin moves.
+    const pinRelease = '2026.5.0-23836';
     for (final workflow in _windowsWorkflows) {
       expect(
         _workflow(workflow),

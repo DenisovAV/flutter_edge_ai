@@ -45,6 +45,7 @@ export 'src/runtime/npu_stacks.dart'
     show
         NpuStack,
         androidLibFileName,
+        embeddingGemma2NpuMeasured,
         googleTensorNpuLibs,
         nativeAssetId,
         npuSentenceList,

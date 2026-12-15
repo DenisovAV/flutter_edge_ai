@@ -1,8 +1,8 @@
 diff --git a/litert/c/BUILD b/litert/c/BUILD
-index fe0e54597..1b132b5a4 100644
+index fe405af96..6f5925cb9 100644
 --- a/litert/c/BUILD
 +++ b/litert/c/BUILD
-@@ -628,6 +628,7 @@ litert_c_api_library(
+@@ -630,6 +630,7 @@ litert_c_api_library(
          "//litert/c/internal:litert_logging",
          "//litert/cc:litert_macros",
          "//litert/cc:litert_common",
@@ -41,10 +41,10 @@ index b3e06aa27..0ca77e1ac 100644
              LiteRtGetCompiledModelInputBufferRequirements,
          .litert_get_compiled_model_output_buffer_requirements =
 diff --git a/litert/c/litert_compiled_model.cc b/litert/c/litert_compiled_model.cc
-index 6eaa964ab..a695ca57c 100644
+index 79faef37f..bd4a7b07c 100644
 --- a/litert/c/litert_compiled_model.cc
 +++ b/litert/c/litert_compiled_model.cc
-@@ -35,33 +35,154 @@
+@@ -36,22 +36,73 @@
  #include "litert/cc/litert_common.h"
  #include "litert/cc/litert_macros.h"
  #include "litert/core/util/perfetto_profiling.h"
@@ -69,16 +69,32 @@ index 6eaa964ab..a695ca57c 100644
 +
 +ABSL_CONST_INIT absl::Mutex compiled_model_create_mutex(absl::kConstInit);
 +
-+// One attempt. The caller holds compiled_model_create_mutex.
++// One attempt. The caller holds compiled_model_create_mutex: exclusively for a
++// GPU request, shared otherwise.
 +LiteRtStatus CreateCompiledModelLocked(LiteRtEnvironment environment,
                                         LiteRtModel model,
                                         LiteRtOptions jit_compilation_options,
                                         LiteRtCompiledModel* compiled_model) {
-+  LITERT_ASSIGN_OR_RETURN(auto created_compiled_model,
-+                          LiteRtCompiledModelT::Create(
-+                              environment, model, jit_compilation_options));
-+  *compiled_model = created_compiled_model.release();
++  auto created_compiled_model = LiteRtCompiledModelT::Create(
++      environment, model, jit_compilation_options);
++  if (!created_compiled_model) {
++    // The error message does not cross the C API. Log it here so that the
++    // reason for the failure is also visible in optimized builds.
++    LITERT_LOG(LITERT_ERROR, "Failed to create compiled model: %s",
++               created_compiled_model.Error().Message().c_str());
++    return litert::ToLiteRtStatus(created_compiled_model.Error().StatusCC());
++  }
++  *compiled_model = created_compiled_model->release();
 +  return kLiteRtStatusOk;
++}
++
++LiteRtHwAcceleratorSet RequestedAccelerators(
++    LiteRtOptions jit_compilation_options) {
++  LiteRtHwAcceleratorSet hw = kLiteRtHwAcceleratorNone;
++  if (jit_compilation_options) {
++    LiteRtGetOptionsHardwareAccelerators(jit_compilation_options, &hw);
++  }
++  return hw;
 +}
 +
 +}  // namespace
@@ -106,15 +122,33 @@ index 6eaa964ab..a695ca57c 100644
 -      absl::kConstInit);
    // TODO b/491180241 - Experimental multi-threading support for CompiledModel
    // creation.
-   // Note: The entire CompiledModel APIs are not verified to support
-   // multi-threading.
-   absl::MutexLock lock(compiled_model_create_mutex);
+   // Serialize GPU CompiledModel creation with an exclusive lock to avoid GPU
+@@ -61,10 +112,8 @@ LiteRtStatus LiteRtCreateCompiledModel(LiteRtEnvironment environment,
+   // creation (callers must pass distinct LiteRtModel and LiteRtOptions per
+   // call). Concurrent NPU creation is not verified; callers must serialize it
+   // themselves.
+-  LiteRtHwAcceleratorSet hw = kLiteRtHwAcceleratorNone;
+-  if (jit_compilation_options) {
+-    LiteRtGetOptionsHardwareAccelerators(jit_compilation_options, &hw);
+-  }
++  const LiteRtHwAcceleratorSet hw =
++      RequestedAccelerators(jit_compilation_options);
+   std::optional<absl::MutexLock> exclusive_lock;
+   std::optional<absl::ReaderMutexLock> shared_lock;
+   if (hw & kLiteRtHwAcceleratorGpu) {
+@@ -72,18 +121,95 @@ LiteRtStatus LiteRtCreateCompiledModel(LiteRtEnvironment environment,
+   } else {
+     shared_lock.emplace(compiled_model_create_mutex);
+   }
 -
--  LITERT_ASSIGN_OR_RETURN(auto created_compiled_model,
--                          LiteRtCompiledModelT::Create(
--                              environment, model, jit_compilation_options));
--  *compiled_model = created_compiled_model.release();
--  return kLiteRtStatusOk;
+-  auto created_compiled_model = LiteRtCompiledModelT::Create(
+-      environment, model, jit_compilation_options);
+-  if (!created_compiled_model) {
+-    // The error message does not cross the C API. Log it here so that the
+-    // reason for the failure is also visible in optimized builds.
+-    LITERT_LOG(LITERT_ERROR, "Failed to create compiled model: %s",
+-               created_compiled_model.Error().Message().c_str());
+-    return litert::ToLiteRtStatus(created_compiled_model.Error().StatusCC());
 +  return CreateCompiledModelLocked(environment, model, jit_compilation_options,
 +                                   compiled_model);
 +}
@@ -138,21 +172,27 @@ index 6eaa964ab..a695ca57c 100644
 +// delegates through them): the pointer is restored after every failed
 +// attempt, the last one included, and a scoped weight source the attempt
 +// consumed ends the loop, since a second attempt would read the model's
-+// weights another way. A request that includes the NPU creates once: the NPU
-+// path can rewrite the model (compiler plugins, external weights bound to the
-+// failed attempt's memory), and the work-group check is the GPU's.
++// weights another way. Only a GPU request without the NPU retries, under the
++// exclusive lock upstream takes for a GPU request; a request that includes the
++// NPU creates once (the NPU path can rewrite the model: compiler plugins,
++// external weights bound to the failed attempt's memory), and a request
++// without the GPU never reaches the OpenCL check and creates once under the
++// shared lock, as upstream does.
 +LiteRtStatus LiteRtCreateCompiledModel(LiteRtEnvironment environment,
 +                                       LiteRtModel model,
 +                                       LiteRtOptions jit_compilation_options,
 +                                       LiteRtCompiledModel* compiled_model) {
 +#if defined(__ANDROID__)
-+  if (jit_compilation_options &&
-+      (jit_compilation_options->hardware_accelerators &
-+       kLiteRtHwAcceleratorNpu) != 0) {
++  const LiteRtHwAcceleratorSet hw =
++      RequestedAccelerators(jit_compilation_options);
++  if ((hw & kLiteRtHwAcceleratorGpu) == 0 ||
++      (hw & kLiteRtHwAcceleratorNpu) != 0) {
 +    return LiteRtCreateCompiledModelOnce(environment, model,
 +                                         jit_compilation_options,
 +                                         compiled_model);
-+  }
+   }
+-  *compiled_model = created_compiled_model->release();
+-  return kLiteRtStatusOk;
 +  LITERT_PERFETTO_TRACE_EVENT("CompiledModel Creation");
 +  if (!environment || !model || !compiled_model) {
 +    return kLiteRtStatusErrorInvalidArgument;
@@ -164,30 +204,23 @@ index 6eaa964ab..a695ca57c 100644
 +  constexpr int kEntryRefused = 1 << 1;
 +  flutter_edge_ai_kernel_work_group_begin_create();
 +  for (int attempt = 1;; ++attempt) {
-+    auto* const weight_loader = jit_compilation_options
-+                                    ? jit_compilation_options->weight_loader
-+                                    : nullptr;
++    auto* const weight_loader = jit_compilation_options->weight_loader;
 +    const bool had_weight_source =
-+        jit_compilation_options &&
 +        jit_compilation_options->scoped_weight_source != nullptr;
 +    flutter_edge_ai_kernel_work_group_begin_attempt();
 +    const LiteRtStatus status = CreateCompiledModelLocked(
 +        environment, model, jit_compilation_options, compiled_model);
 +    if (status == kLiteRtStatusOk) return status;
-+    if (jit_compilation_options) {
-+      jit_compilation_options->weight_loader = weight_loader;
-+    }
++    jit_compilation_options->weight_loader = weight_loader;
 +    const int reason = flutter_edge_ai_kernel_work_group_recorded();
 +    if (reason == 0) return status;
-+    if (jit_compilation_options) {
-+      if (had_weight_source &&
-+          jit_compilation_options->scoped_weight_source == nullptr) {
-+        LITERT_LOG(LITERT_WARNING,
-+                   "Compiled model create failed (%s) after it consumed the "
-+                   "options' scoped weight source; not creating it again.",
-+                   LiteRtGetStatusString(status));
-+        return status;
-+      }
++    if (had_weight_source &&
++        jit_compilation_options->scoped_weight_source == nullptr) {
++      LITERT_LOG(LITERT_WARNING,
++                 "Compiled model create failed (%s) after it consumed the "
++                 "options' scoped weight source; not creating it again.",
++                 LiteRtGetStatusString(status));
++      return status;
 +    }
 +    const std::string why =
 +        (reason & kLimitLowered) != 0

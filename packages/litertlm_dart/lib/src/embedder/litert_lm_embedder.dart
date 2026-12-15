@@ -296,6 +296,12 @@ final class LiteRtLmEmbeddingConfig {
       : BackendKind.cpu;
 }
 
+/// Why an NPU embedder takes no vision budget but its own: from LiteRT-LM
+/// 1d01bc3e (in the 0.21.0-nightly.20261211 pin) the EmbeddingEngine loads
+/// one vision signature on the NPU, the engine's, as the web runtime does.
+const liteRtLmNpuOneVisionSignature =
+    'on the NPU LiteRT-LM loads one vision signature, the engine\'s';
+
 /// Why a bundle compiled for [target] fails the NPU probe embed, for the
 /// refusal: another SoC's bundle, or a stack that cannot reach this device's
 /// NPU — a QNN runtime without this Hexagon version's Skel, or on Windows a PC
@@ -314,6 +320,12 @@ String liteRtLmNpuProbeFailureCauses(NpuStamp target) =>
       NpuStack.mediatek =>
         'on another SoC, or with a NeuroPilot runtime on this device that '
             "does not match the bundle's NeuroPilot SDK version",
+      NpuStack.appleCoreAi =>
+        'with a Core AI that cannot compile it for this Mac (Apple Core AI '
+            'support is experimental)',
+      NpuStack.nvidiaTensorRtRtx =>
+        'with a TensorRT-RTX runtime or driver that cannot build it for this '
+            'GPU',
       // The placement refuses a bundle of a vendor with no dispatch here
       // before any probe embed.
       null => throw StateError('$target: no NPU vendor of this package'),
@@ -585,7 +597,8 @@ final class LiteRtLmEmbedder {
   /// per-request `EmbeddingOptions`; the default is the engine's own: the
   /// whole vector, L2-normalised, special tokens added). Throws
   /// [ArgumentError] for [options] this engine cannot apply
-  /// ([checkEmbeddingOptions]).
+  /// ([checkEmbeddingOptions]; on the NPU a vision budget other than the
+  /// engine's own, as on the web: [liteRtLmNpuOneVisionSignature]).
   Future<List<double>> embed(
     EmbedderInput input, {
     EmbeddingOptions options = const EmbeddingOptions(),
@@ -601,6 +614,7 @@ final class LiteRtLmEmbedder {
       dimension: _dimension,
       engineVisionTokensPerImage: _images ? _config.visionTokensPerImage : null,
       budgets: liteRtLmVisionTokenBudgets,
+      onlyEngineBudget: _onNpu ? liteRtLmNpuOneVisionSignature : null,
     );
     final parts = embeddingParts(input);
     final kinds = {for (final part in parts) part.kind};

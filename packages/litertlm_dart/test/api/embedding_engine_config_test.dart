@@ -231,6 +231,33 @@ void main() {
     );
   });
 
+  test('an Apple Core AI or NVIDIA TensorRT-RTX EmbeddingGemma 2 bundle is '
+      'refused as unmeasured on the host that runs that vendor', () async {
+    for (final (stamp, abi, label) in [
+      (('Apple', 'APPLE_SILICON'), 'macos_arm64', 'Apple Core AI'),
+      (('NVIDIA', 'tensorrt-rtx'), 'windows_x64', 'NVIDIA TensorRT-RTX'),
+    ]) {
+      final path = write(
+        '${stamp.$1}.litertlm',
+        eg2Container(textStamp: stamp),
+      );
+      debugEngineHost = _Host(abi);
+      await expectLater(
+        embedderConfigFor(
+          config(path, backend: Backend.npu(dispatchDir: '/ready')),
+        ),
+        throwsA(
+          isA<EmbedderLoadException>().having(
+            (e) => '$e',
+            'message',
+            contains('EmbeddingGemma 2 on the $label NPU has not been run'),
+          ),
+        ),
+        reason: abi,
+      );
+    }
+  });
+
   test(
     'a prepared directory does not skip the stack and device checks',
     () async {

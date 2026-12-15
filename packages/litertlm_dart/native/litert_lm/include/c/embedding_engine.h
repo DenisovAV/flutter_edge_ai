@@ -75,7 +75,8 @@ typedef struct LiteRtLmEmbeddingResponses LiteRtLmEmbeddingResponses;
 // Creates LiteRT LM Embedding Engine Settings.
 //
 // @param model_path The path to the model file.
-// @param backend_str The backend to use (e.g., "cpu", "gpu", "npu").
+// @param backend_str The backend to use (e.g., "cpu", "gpu", "npu"), or NULL or
+//   "" to let the engine choose its default: CPU, or GPU on Web.
 // @param vision_backend_str The vision backend to use, or NULL if not set.
 // @param audio_backend_str The audio backend to use, or NULL if not set.
 // @param out_settings On success, receives the created settings, owned by the
@@ -83,13 +84,15 @@ typedef struct LiteRtLmEmbeddingResponses LiteRtLmEmbeddingResponses;
 //   NULL on failure.
 // @return kLiteRtLmStatusOk on success, or another LiteRtLmStatusCode on
 //   failure (see error_reporter.h). kLiteRtLmStatusInvalidArgument if
-//   `model_path`, `backend_str` or `out_settings` is NULL, or a backend string
-//   is not recognized; otherwise the code of the error that prevented the
-//   settings from being created (e.g. the model file could not be opened).
+//   `model_path` or `out_settings` is NULL, or a backend string is not
+//   recognized; otherwise the code of the error that prevented the settings
+//   from being created (e.g. the model file could not be opened).
 //
 // Added in version 0.2.0.
 // Changed in version 1.0.0: returns a status code; the settings are returned
 // through out_settings.
+// Changed in version 1.2.0: a NULL or empty `backend_str` selects the engine
+// default backend instead of failing.
 LITERT_LM_C_API_EXPORT
 LiteRtLmStatusCode litert_lm_embedding_engine_settings_create(
     const char* model_path, const char* backend_str,
@@ -237,6 +240,26 @@ LiteRtLmStatusCode
 litert_lm_embedding_engine_settings_set_vision_tokens_per_image(
     LiteRtLmEmbeddingEngineSettings* settings, int vision_tokens_per_image);
 
+// Sets the smallest vision encoder signature to load (in vision tokens per
+// image) in Embedding Engine Settings. Vision signatures smaller than this are
+// not loaded, which saves memory. When unset, NPU and Web load a single vision
+// signature matching the vision tokens per image, while CPU and GPU load every
+// signature up to it. Pass 0 to load every signature up to the vision tokens
+// per image.
+//
+// @param settings The embedding engine settings.
+// @param min_vision_tokens_per_image The minimum vision tokens per image.
+//   Engine creation fails if it exceeds the vision tokens per image. Passing a
+//   negative value unsets the option (restoring the engine default).
+// @return kLiteRtLmStatusOk on success, or kLiteRtLmStatusInvalidArgument if
+//   `settings` is NULL.
+//
+// Added in version 1.2.0.
+LITERT_LM_C_API_EXPORT
+LiteRtLmStatusCode
+litert_lm_embedding_engine_settings_set_min_vision_tokens_per_image(
+    LiteRtLmEmbeddingEngineSettings* settings, int min_vision_tokens_per_image);
+
 // Sets the activation data type for the embedding engine settings.
 //
 // @param settings The embedding engine settings.
@@ -252,6 +275,25 @@ LITERT_LM_C_API_EXPORT
 LiteRtLmStatusCode litert_lm_embedding_engine_settings_set_activation_data_type(
     LiteRtLmEmbeddingEngineSettings* settings,
     LiteRtLmActivationDataType activation_data_type);
+
+#if defined(LITERT_LM_APPLE_COREAI_ENABLED)
+// Sets the compute unit that the Apple CoreAI runtime prefers for the NPU
+// backend, for the main, vision and audio executors. If unset, the Neural
+// Engine is preferred.
+//
+// @param settings The embedding engine settings.
+// @param compute_unit One of "auto", "cpu", "gpu" or "neural_engine"
+//   (case-insensitive).
+// @return kLiteRtLmStatusOk on success, or kLiteRtLmStatusInvalidArgument if
+//   `settings` or `compute_unit` is NULL or `compute_unit` is not a known
+//   compute unit.
+//
+// Added in version 1.0.0.
+LITERT_LM_C_API_EXPORT
+LiteRtLmStatusCode
+litert_lm_embedding_engine_settings_set_apple_coreai_compute_unit(
+    LiteRtLmEmbeddingEngineSettings* settings, const char* compute_unit);
+#endif  // defined(LITERT_LM_APPLE_COREAI_ENABLED)
 
 // Creates LiteRT LM Embedding Options with default values (`normalize = true`,
 // `insert_special_tokens = true`).

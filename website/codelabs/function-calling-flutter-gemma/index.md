@@ -357,7 +357,7 @@ So this is not "FunctionGemma cannot use a GPU", and it is not a platform bug. I
 one published artifact carrying a conversion setting that predates the fix. Step
 4 converts the model again. An earlier litetune's conversion of it scored the
 same on GPU as on CPU and ran about 1.5× faster; that was not re-checked with
-the litetune commit Step 4 pins.
+litetune 0.12.0, which Step 4 installs.
 
 On Android, float32 for FunctionGemma is measured on one GPU: a fine-tuned
 FunctionGemma on a Galaxy S24 (Adreno 750) flooded 14 of 20 prompts with
@@ -610,15 +610,13 @@ It takes a Hugging Face checkpoint through LoRA fine-tuning, merges, exports to
 `.litertlm`, and bundles the result with metadata — five commands, because each
 stage fails differently and a single `run` would hide which one you are in.
 
-The commands below were run end to end on 2026-12-15 with litetune from GitHub
-at commit `67309eb6`, on an Apple M5 Pro, on CPU. Install that commit, not
-0.11.2 from PyPI: on this codelab 0.11.2's `verify --scorer tool-call` stops
-with `failed_harness` (exit 4), because LiteRT-LM 0.20 no longer logs the line
-it used to tell a malformed FunctionGemma call from a runtime failure. The fix
-is part of [litetune #189](https://github.com/DenisovAV/litetune/pull/189),
-whose merge commit is the pinned one; until a release carries it, use that
-commit. It still calls itself 0.11.2 in `litetune --version`. Its verifier runs
-LiteRT-LM 0.20.0 and its converter the 0.18.0 builder. The completed Flutter
+The commands below were run end to end on 2026-12-16 with litetune 0.12.0 from
+PyPI, on an Apple M5 Pro, on CPU. Do not use 0.11.2: on this codelab its
+`verify --scorer tool-call` stops with `failed_harness` (exit 4), because
+LiteRT-LM 0.20 no longer logs the line it used to tell a malformed
+FunctionGemma call from a runtime failure. 0.12.0 is the first release with
+the fix ([litetune #189](https://github.com/DenisovAV/litetune/pull/189)). Its
+verifier runs LiteRT-LM 0.20.0 and its converter the 0.18.0 builder. The completed Flutter
 app declares `flutter_edge_ai_litertlm: ^1.23.0`, which on 2026-12-15 resolves
 to a 1.24.x (which one depends on your Flutter version) and runs LiteRT-LM
 0.20.2 through `litertlm_dart` 0.20.2+1; the
@@ -659,24 +657,18 @@ With a Python 3.11 already installed, `python3.11 -m venv .venv` does the same.
 On Windows run every block of this step in Git Bash, because they are all
 bash; there the activation line is `source .venv/Scripts/activate`. This run
 did not use Windows.
-Install inside that environment, not with pipx or `uv tool`: `pip uninstall`
-does not touch those, and a litetune they put on the `PATH` can shadow this one.
-Remove any litetune from PyPI first, because the pinned commit also calls
-itself 0.11.2 and pip would keep the old one:
+Install inside that environment, not with pipx or `uv tool`: a litetune they
+put on the `PATH` can shadow this one.
 
 ```bash
-pip uninstall -y litetune
-pip install "litetune @ git+https://github.com/DenisovAV/litetune@67309eb6c980036eb5a63d64ee1f6958891dd371"
-pip freeze | grep litetune
+pip install litetune==0.12.0
+litetune --version
 ```
 
-The last line must print
-`litetune @ git+https://github.com/DenisovAV/litetune@67309eb6c980036eb5a63d64ee1f6958891dd371`,
-not `litetune==0.11.2`; `litetune --version` cannot tell the two apart.
-
-Besides uv or a Python 3.11, the install needs `git` on the `PATH`. After
-that, each stage builds its own environment the first time it runs, from a git
-install as from PyPI.
+The last line must print `litetune 0.12.0`. An earlier litetune in the same
+environment, 0.11.2 or a GitHub commit, is replaced by that `pip install`
+without uninstalling it first. After that, each stage builds its own
+environment the first time it runs.
 **Linux, macOS or Windows**, Python 3.10–3.12. `convert` specifically needs
 Linux x86_64 or an Apple Silicon Mac; Windows runs `prepare`, `tune`, `verify`
 and `bundle`, but not `convert`. Python 3.13 runs `prepare`, `tune` and `bundle`
@@ -878,6 +870,9 @@ recipes, as three epochs do. At 1e-4 one argument goes wrong on both recipes
 epochs also fix two `get_device_info` calls the runtime's parser refused
 (18 of 18 on `weight_only`); 18 rows cannot resolve that difference, and
 nothing here measured what more training costs outside the four tools.
+The three-epoch and 1e-4 runs were made on 2026-12-15 with GitHub commit
+`67309eb6`, which 0.12.0 contains, and were not repeated on 0.12.0; the
+one-epoch run was, with the same numbers.
 `step_04_finetune/README.md` has the table.
 
 FunctionGemma is an action model, `google/mobile-actions` has 9654 rows (8693
@@ -895,7 +890,7 @@ answers new inputs. Re-running `prepare` puts the same rows on the same side.
 is what makes the difference between the two sides the *conversion cost*,
 rather than a mixture of that and whatever training did. (An earlier litetune
 reported both numbers as unavailable when pointed at an untuned base; that was
-not re-checked with the pinned commit.)
+not re-checked with 0.12.0.)
 
 **`--recipe` has no default**, and litetune's own line for why is the right one
 to keep: *"A sweep of one is not a comparison."*

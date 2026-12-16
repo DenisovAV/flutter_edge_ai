@@ -1118,25 +1118,28 @@ core. That is why they are all there rather than in the packages they describe.
 ### 12e. Verify the documented LiteTune version or pin
 
 The fine-tuning codelab (step 4 README and the site's Step 4) installs
-LiteTune either from PyPI (`pip install litetune`, a version named in prose) or
+LiteTune either from PyPI (`pip install litetune==X.Y.Z`) or
 from a pinned GitHub commit (`litetune @ git+https://github.com/DenisovAV/litetune@<sha>`)
-while the fix it needs is in no release yet. Since 2026-12-15 it pins
+while the fix it needs is in no release yet. From 2026-12-15 it pinned
 `67309eb6`, the merge commit of litetune #189, because 0.11.2's
-`verify --scorer tool-call` stops with `failed_harness` on LiteRT-LM 0.20.
-Check both on every release:
+`verify --scorer tool-call` stops with `failed_harness` on LiteRT-LM 0.20;
+since 2026-12-16 it installs `litetune==0.12.0`, the first release with that
+fix, and pins nothing. Check both on every release:
 
 ```bash
 curl -fsSIL https://litetune.dev | grep -E '^HTTP/.* 200'
 LITETUNE_LATEST=$(curl -fsSL https://pypi.org/pypi/litetune/json | python3 -c 'import json,sys; print(json.load(sys.stdin)["info"]["version"])')
 printf 'PyPI LiteTune: %s\n' "$LITETUNE_LATEST"
-grep -rnEiI --exclude-dir=build --exclude-dir=node_modules --exclude-dir=.dart_tool --exclude-dir=.git --exclude-dir=.gradle 'litetune +v?[0-9]+\.[0-9]+\.[0-9]+' .
+grep -rnEiI --exclude-dir=build --exclude-dir=node_modules --exclude-dir=.dart_tool --exclude-dir=.git --exclude-dir=.gradle 'litetune( +v?|==)[0-9]+\.[0-9]+\.[0-9]+' .
 grep -rnFI --exclude-dir=build --exclude-dir=node_modules --exclude-dir=.dart_tool --exclude-dir=.git --exclude-dir=.gradle 'https://litetune.dev' .
-grep -rhoEI --exclude-dir=build --exclude-dir=node_modules --exclude-dir=.dart_tool --exclude-dir=.git --exclude-dir=.gradle 'DenisovAV/litetune@[0-9a-f]{40}' . | sort -u | cut -d@ -f2 | while read -r pin; do printf 'pin %s vs v%s: ' "$pin" "$LITETUNE_LATEST"; curl -fsSL "https://api.github.com/repos/DenisovAV/litetune/compare/v$LITETUNE_LATEST...$pin" | python3 -c 'import json,sys; print(json.load(sys.stdin)["status"])' 2>/dev/null || echo 'MISSING: the pinned commit or the tag does not resolve'; done
+LITETUNE_PINS=$(grep -rhoEI --exclude-dir=build --exclude-dir=node_modules --exclude-dir=.dart_tool --exclude-dir=.git --exclude-dir=.gradle 'DenisovAV/litetune@[0-9a-f]{40}' . | sort -u | cut -d@ -f2)
+[ -n "$LITETUNE_PINS" ] || echo 'pins: none'
+printf '%s\n' "$LITETUNE_PINS" | while read -r pin; do [ -n "$pin" ] || continue; printf 'pin %s vs v%s: ' "$pin" "$LITETUNE_LATEST"; curl -fsSL "https://api.github.com/repos/DenisovAV/litetune/compare/v$LITETUNE_LATEST...$pin" | python3 -c 'import json,sys; print(json.load(sys.stdin)["status"])' 2>/dev/null || echo 'MISSING: the pinned commit or the tag does not resolve'; done
 ```
 
 The greps search every file of the repository, not only Markdown (code
-comments that name an old version are historical). The last command prints
-one line per pinned commit:
+comments that name an old version are historical). The last two commands
+print `pins: none` when the docs pin no commit, else one line per pinned commit:
 
 - `ahead` (or `diverged`): the pin has commits the latest release lacks. Keep
   the pin; the docs must say why PyPI is not used, and the version they name
@@ -1145,15 +1148,15 @@ one line per pinned commit:
   pin with that release (`pip install litetune==$LITETUNE_LATEST`), after
   checking the documented `prepare`, `tune`, `convert`, `verify` and `bundle`
   commands against it and re-running the step's verify (the pin exists because
-  of a verify failure). For the current pin, that is the first release
-  containing litetune #189.
+  of a verify failure).
 - `MISSING`: read curl's error line above it first. A GitHub 403 (rate
   limit), no network or an empty `PyPI LiteTune:` line is not a verdict: fix
   that and run the block again. Only a 404 for the pin means the commit is gone
   (force-push) or the tag name changed, and that is a blocker: the codelab's
   install line no longer works.
 
-Without a pin, every current-version claim must equal `$LITETUNE_LATEST`;
+Without a pin (`pins: none`), every current-version claim, the
+`pip install litetune==` line included, must equal `$LITETUNE_LATEST`;
 historical notes may keep the version they describe. If the PyPI version moved,
 do not only replace the number: check the documented commands and their
 options against that exact release. The HTTP check must succeed, and at least

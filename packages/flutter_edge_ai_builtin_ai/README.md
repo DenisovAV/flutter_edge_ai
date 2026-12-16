@@ -231,28 +231,21 @@ Where it is enabled:
 
 ### Reaching what flutter_edge_ai's interface has no slot for
 
-Native tool calling (Apple, OS 26+) is a `flutter_local_ai` feature with no equivalent in
-flutter_edge_ai's `InferenceModelSession`, and so is schema-constrained output on a platform that
-does not take a `responseFormat` yet. They stay available through
-`flutter_local_ai`'s own API — `LocalAi`, `LocalAiModel.create()`, `LocalAiSession` — which you can
-use alongside this engine, since it is the same package driving the same native host:
+Native tool calling from `flutter_local_ai` is available on Apple Foundation Models and
+experimental on compatible Android Gemini Nano 4 devices in on-device-only sessions. It is
+separate from `InferenceChat`'s prompt-based tool loop; do not run both for the same turn.
 
-```dart
-import 'package:flutter_local_ai/flutter_local_ai.dart';
+Use `LocalAi.capabilities()` and check `supportsToolCalling` and
+`supportsStructuredOutput` independently. Android can support native tool calls without
+supporting schema-constrained output. Open a native session with tool declarations through
+`BuiltInAiModel.localAiModel` when tool calling is available.
 
-final caps = await LocalAi.capabilities();
-if (caps.supportsToolCalling && caps.supportsStructuredOutput) {
-  // Apple Foundation Models today. Open a LocalAiSession with tools/schema.
-}
-```
+For an existing adapter session, `BuiltInAiSession.localAiSession.features()` reports whether
+prewarming, snapshot export/restore, and summary-based compaction are supported for that
+session. These features depend on the platform and execution policy. The adapter still
+uses on-device execution by default; this upgrade does not opt in to cloud inference.
 
-Gate on `LocalAi.capabilities()` rather than on `Platform.isX`: the same binary answers differently
-across OS versions.
-
-To reach the exact native model or session this engine is driving, cast to `BuiltInAiModel` /
-`BuiltInAiSession` and read `localAiModel` / `localAiSession`. Both are **`@experimental`**: they
-return `flutter_local_ai` types, which may change with that package's next major release without a
-breaking release of this one.
+Both native accessors are **`@experimental`** and return `flutter_local_ai` types.
 
 ## Android setup
 

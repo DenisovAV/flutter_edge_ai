@@ -102,6 +102,13 @@ final class _FakeEngine implements ImageEngine {
   var warmUps = 0;
   var disposals = 0;
 
+  /// Tasks still running when the model was freed: llamadart's dispose
+  /// cancels them natively, which aborts a Flutter app on Linux.
+  var cancelledByDispose = 0;
+
+  /// What dispose throws, once freed.
+  Object? disposeError;
+
   @override
   Future<ImageEngineTask> generate(llama.ImageGenerationRequest request) async {
     requests.add(request);
@@ -119,7 +126,16 @@ final class _FakeEngine implements ImageEngine {
   Future<void> warmUp() async => warmUps++;
 
   @override
-  Future<void> dispose() async => disposals++;
+  Future<void> dispose() async {
+    disposals++;
+    for (final task in tasks) {
+      if (!task.done_.isCompleted) {
+        cancelledByDispose++;
+        task.cancel();
+      }
+    }
+    if (disposeError case final error?) throw error;
+  }
 }
 
 /// A loader that records what it was asked and returns [engine].
@@ -271,6 +287,61 @@ void main() {
         ),
       );
       expect(loader.engine.disposals, 1);
+    });
+
+    test('llamadart\'s CPU name is matched in any case', () async {
+      final (_, error) = await load(
+        ImageGenHost.android,
+        PreferredBackend.cpu,
+        loaded: 'cpu',
+      );
+      expect(error, isNull);
+    });
+
+    test('a negative thread count is refused before the load', () async {
+      final loader = _Loader(_FakeEngine('CPU'));
+      final provider = createLlamaImageGeneratorProviderForTest(
+        loader: loader.call,
+        host: ImageGenHost.linuxX64,
+        threads: -1,
+      );
+      await expectLater(
+        provider.createModel(_spec(), _files(_spec()), _config()),
+        throwsA(isA<ArgumentError>().having((e) => e.name, 'name', 'threads')),
+      );
+      expect(loader.models, isEmpty);
+    });
+
+    test('the backend refusal stands when freeing the model throws', () async {
+      final engine = _FakeEngine('CPU')..disposeError = StateError('busy');
+      final provider = createLlamaImageGeneratorProviderForTest(
+        loader: _Loader(engine).call,
+        host: ImageGenHost.linuxX64,
+      );
+      await expectLater(
+        provider.createModel(
+          _spec(),
+          _files(_spec()),
+          _config(PreferredBackend.gpu),
+        ),
+        throwsA(isA<ImageGenUnsupportedException>()),
+      );
+      expect(engine.disposals, 1);
+    });
+
+    test('a load failure keeps llamadart\'s stack', () async {
+      final loader = _Loader(_FakeEngine('CPU'))
+        ..refuse = llama.LlamaModelException('not an image model');
+      final provider = createLlamaImageGeneratorProviderForTest(
+        loader: loader.call,
+        host: ImageGenHost.linuxX64,
+      );
+      try {
+        await provider.createModel(_spec(), _files(_spec()), _config());
+        fail('the load should fail');
+      } on ImageGenException catch (_, st) {
+        expect(st.toString(), contains('_Loader.call'));
+      }
     });
 
     test('reports where it runs', () async {
@@ -508,7 +579,17 @@ void main() {
       );
     });
 
-    tearDown(() => generator.close());
+    tearDown(() async {
+      for (final task in engine.tasks) {
+        if (!task.done_.isCompleted) task.finish(_result());
+      }
+      await generator.close();
+      expect(
+        engine.cancelledByDispose,
+        0,
+        reason: 'the model was freed under a running image',
+      );
+    });
 
     Future<_FakeTask> started(int index) async {
       while (engine.tasks.length <= index) {
@@ -574,14 +655,25 @@ void main() {
       running.finish(_result());
       await closed;
       expect((running.cancels, engine.disposals), (0, 1));
+      expect(engine.cancelledByDispose, 0);
     });
 
-    test('a run that fails after the cancel still ends cancelled', () async {
-      final task = generator.generate(TextToImageRequest(prompt: 'x'));
+    test('a run that fails after the cancel still ends cancelled, and says '
+        'so in release builds', () async {
+      final printed = <String>[];
+      final task = runZoned(
+        () => generator.generate(TextToImageRequest(prompt: 'x')),
+        zoneSpecification: ZoneSpecification(
+          print: (_, _, _, line) => printed.add(line),
+        ),
+      );
       final running = await started(0);
       final cancelled = task.cancel();
       running.fail(llama.LlamaInferenceException('boom'));
       await cancelled;
+      expect(printed, [
+        allOf(contains('WARNING'), contains('cancelled'), contains('boom')),
+      ]);
       await expectLater(
         task.result,
         throwsA(isA<ImageGenCancelledException>()),

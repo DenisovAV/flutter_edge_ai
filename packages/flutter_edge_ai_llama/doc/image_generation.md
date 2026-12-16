@@ -30,15 +30,19 @@ hooks:
 
 Without `llamadart_stable_diffusion_backends` the image runtime follows
 `llamadart_native_backends`. `libstable-diffusion.so` adds 51.3 MB to an Android
-arm64 APK. Android x86_64 has no image runtime, and Apple platforms need a
-companion package this provider does not set up yet. Without the runtime the
-load fails with `ImageGenUnsupportedException`, naming the key to set.
+arm64 APK. Android x86_64 has no image runtime. Image generation has not run on
+iOS or macOS: they need a companion package this provider does not set up, so do
+not name `stable_diffusion` for them in the hook. Without the runtime the load
+fails with `ImageGenUnsupportedException`, naming the key to set.
 
 ## Install and generate
 
-There is no catalog yet: install the files by hand, each with its role
-(llamadart's `ImageModelRole` name), or with none to have llamadart read it from
-the file. SD-Turbo is `sd_turbo-f16-q8_0.gguf` from `Green-Sky/SD-Turbo-GGUF`
+There is no catalog yet: install the files by hand. The first file is the main
+model (a checkpoint or a diffusion model), the others its components. Each has
+its role (llamadart's `ImageModelRole` name), or none to have llamadart read it
+from the file; a role llamadart does not know is refused when the model loads,
+after the download (a provider can only claim or decline a spec before it).
+SD-Turbo is `sd_turbo-f16-q8_0.gguf` from `Green-Sky/SD-Turbo-GGUF`
 with TAESD's `diffusion_pytorch_model.safetensors` from `madebyollin/taesd`
 (llamadart refuses `taesd_decoder.safetensors`):
 
@@ -79,23 +83,29 @@ description.
 
 ## Limits
 
-- **Linux: a cancel takes effect when the current image finishes.** In a
-  Flutter app on Linux, `cancel()` lets the running generation (all `count`
-  images) finish, discards it, and ends the task with
-  `ImageGenCancelledException`. Stopping llamadart's image runtime throws a C++
-  exception, and Flutter's `libflutter_linux_gtk.so` exports its own
-  `_Unwind_RaiseException`, which loads before the system `libgcc_s` and aborts
-  the process on it (`terminate called after throwing an instance of
-  'sd::dgl::Error'`). Any other error the runtime throws as an exception would
-  still abort the same way. Plain Dart on Linux and Android, whose engine exports
-  no unwind symbols, stop at once; Windows has not been run.
+- **Linux and Windows: a cancel takes effect when the current generation
+  finishes.** There `cancel()` lets the running generation (all `count` images)
+  finish, discards it, and ends the task with `ImageGenCancelledException`.
+  Stopping llamadart's image runtime throws a C++ exception; in a Flutter app on
+  Linux, `libflutter_linux_gtk.so` exports its own `_Unwind_RaiseException`,
+  which loads before the system `libgcc_s` and aborts the process on it
+  (`terminate called after throwing an instance of 'sd::dgl::Error'`). Any other
+  error the runtime throws as an exception would still abort the same way. A
+  Flutter cancel has not run on Windows, so it waits there too. `close()` waits
+  for the running generation the same way, which with a large `count` or on a
+  slow CPU can pass core's 60-second close warning; the close still ends when the
+  generation does. On Android a cancel stops the generation at once; no cancel
+  has run on an Android device yet.
 - **One generation per isolate.** llamadart runs one load or generation at a time
   per isolate and does not guard across isolates: do not run a second image
   generator in another isolate.
 - **Memory.** llamadart's memory check stays on: it needs the weights plus a
   quarter plus 512 MiB (SD-Turbo F16/Q8_0 + TAESD: 2.87 GiB; SDXS-512 Q8_0:
   1.29 GiB), and refuses a model above the budget with
-  `ImageGenMemoryException`. On Android the budget is the larger of
+  `ImageGenMemoryException` on Android, Linux, iOS and macOS. On Windows, on a
+  GPU that does not report its memory, and with the `SD_VK_DEVICE` environment
+  variable set, llamadart never refuses a load. On Linux a Vulkan load is refused only above the free
+  memory of every discrete GPU plus `MemAvailable`. On Android the budget is the larger of
   `MemAvailable` and half of `MemTotal` less the app's own memory, so on a 6 GB
   phone SD-Turbo fits only when `MemAvailable` is at least 2.87 GiB, and beside a
   chat model rarely; on an 8 GB phone it fits while the app, chat model included,
@@ -110,9 +120,11 @@ description.
 ## Licences
 
 A model's licence binds the app that ships it. SD-Turbo's, the Stability AI
-Community License, requires registering with Stability AI for commercial use
-(https://stability.ai/community-license); an app that distributes it gives
-users a copy of the licence, keeps its attribution notice in a NOTICE file
+Community License (https://stability.ai/community-license), is free only to
+individuals and organisations under US$1M in annual revenue (above that, an
+Enterprise licence from Stability AI), requires registering with Stability AI
+for commercial use, and binds every use to Stability AI's Acceptable Use Policy.
+An app that distributes it gives users a copy of the licence, keeps its attribution notice in a NOTICE file
 ("This Stability AI Model is licensed under the Stability AI Community License,
 Copyright © Stability AI Ltd. All Rights Reserved") and shows "Powered by
 Stability AI". TAESD is MIT. SDXS-512 is OpenRAIL++.
@@ -120,22 +132,26 @@ Stability AI". TAESD is MIT. SDXS-512 is OpenRAIL++.
 ## Measured (llamadart 0.30.0, 2026-12-16)
 
 `example/integration_test/image_generation_smoke_test.dart`, SD-Turbo F16/Q8_0 +
-TAESD, 512 × 512, one step, guidance 1. On Linux a cancel waits for the running
-image (see Limits), so its time is about one image:
+TAESD, 512 × 512, guidance 1; one step, and four for the cancelled and the
+closed generation, so a fast GPU cannot finish before them. On Linux a cancel
+and a close wait for the running generation (see Limits), so their times are a
+four-step image's:
 
-| Host | Load | warmUp | First image | Warm image | Cancel in sampling | RSS after load / after close |
-| --- | --- | --- | --- | --- | --- | --- |
-| Linux x64 CPU (i5-12450H) | 2.6 s | 0 s | 6.8 s | 5.7 s | 6.5 s | 2.28 / 0.60 GiB |
-| RTX 3050 Laptop, Vulkan | 2.7 s | 1.1 s | 0.47 s | 0.44 s | 0.39 s | 2.11 / 0.76 GiB |
-| Intel ADL GT2, Vulkan | 1.9 s | 9.9 s | 5.0 s | 4.5 s | 4.4 s | 0.61 / 0.66 GiB |
-| Linux x64, backend unset | 2.7 s, Vulkan0 | 1.1 s | 0.46 s | 0.43 s | 0.38 s | 2.11 / 0.73 GiB |
+| Host | Load | warmUp | First image | Warm image | Cancel in sampling | Close in sampling | RSS after load / after close |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Linux x64 CPU (i5-12450H) | 3.4 s | 0 s | 5.8 s | 5.5 s | 18.0 s | 19.0 s | 2.29 / 0.60 GiB |
+| RTX 3050 Laptop, Vulkan | 2.9 s | 1.1 s | 0.45 s | 0.43 s | 1.2 s | 1.3 s | 2.12 / 0.77 GiB |
+| Intel ADL GT2, Vulkan | 2.8 s | 11.1 s | 5.2 s | 6.3 s | 14.9 s | 16.4 s | 0.61 / 0.68 GiB |
+| Linux x64, backend unset | 2.6 s, Vulkan0 | 1.1 s | 0.47 s | 0.45 s | 1.3 s | 1.4 s | 2.10 / 0.73 GiB |
 
-Each run also checked the same seed twice (identical pixels), a batch of two
-against single images of seeds 42 and 43 (identical), the cancelled task's
-`ImageGenCancelledException`, a generation after the cancel, and two queued
-generations. In plain Dart on Linux llamadart's own cancel ended a generation in
-0.1-0.3 s at each phase (RTX 3050, Vulkan). No cancel has run on an Android
-device: the one at hand is refused (below).
+On each of these four, the same seed twice gave identical pixels, and a batch of
+two gave the pixels of single images of seeds 42 and 43; the cancelled and the
+closed tasks ended with `ImageGenCancelledException`, a generation after the
+cancel gave the first image's pixels again, and two queued generations ran in
+order. Pixel equality was recorded only there (Linux x64, CPU and both Vulkan
+GPUs, each against itself). No cancel has run on an Android device: the one at
+hand is refused (below). Without `IMAGE_MODEL_DIR` on Linux the test reports a
+skip.
 
 On a vivo 1933 (Snapdragon 712, Armv8.0, Android 11) the test passes through
 `flutter test` and through the example's `androidTest` runner under

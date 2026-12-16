@@ -1,7 +1,7 @@
 # llama.cpp adapter maintenance
 
 Version 0.2.0 requires core 2.6.0+ through public engine libraries; 0.3.0 targets
-llamadart `^0.29.0` and 0.4.0 `^0.30.0` (0.2.0 to 0.2.2 shipped on 0.20.1; 0.1.0 shipped on 0.17.5; 0.0.3 to 0.0.5 used SDK
+llamadart `^0.29.0` and 0.4.0 and 0.5.0 `^0.30.0` (0.2.0 to 0.2.2 shipped on 0.20.1; 0.1.0 shipped on 0.17.5; 0.0.3 to 0.0.5 used SDK
 0.15.1 / companion 0.15.0). Keep source qualification
 separate from hosted consumer qualification. Inference routes by declared type.
 LlamaEmbeddingBackend registers self-contained GGUF through core's embedding SPI; see doc/embeddings.md.

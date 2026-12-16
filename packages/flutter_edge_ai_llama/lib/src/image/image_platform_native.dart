@@ -13,10 +13,9 @@ ImageGenHost currentImageGenHost() {
   return ImageGenHost.other;
 }
 
-/// Whether a cancel must let the running image finish: in a Flutter app on
-/// Linux. llamadart's image runtime stops a cancelled generation with a C++
-/// exception, and Flutter's `libflutter_linux_gtk.so` exports an
+/// Whether a cancel must let the running generation finish: on Linux and
+/// Windows. llamadart's image runtime stops a cancelled generation with a C++
+/// exception, and on Linux Flutter's `libflutter_linux_gtk.so` exports an
 /// `_Unwind_RaiseException` that loads before the system `libgcc_s` and
-/// aborts the process on it (#866). Plain Dart on Linux cancels at once.
-bool imageCancelRunsToEnd() =>
-    Platform.isLinux && const bool.fromEnvironment('dart.library.ui');
+/// aborts the process on it (#866). A Flutter cancel has not run on Windows.
+bool imageCancelRunsToEnd() => Platform.isLinux || Platform.isWindows;

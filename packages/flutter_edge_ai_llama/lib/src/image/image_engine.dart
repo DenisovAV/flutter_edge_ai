@@ -44,8 +44,16 @@ Future<ImageEngine> loadLlamadartImageEngine(
   llama.ImageModelParams params,
 ) async {
   final engine = await llama.ImageGenerationEngine.load(model, params: params);
-  final capabilities = await engine.capabilities;
-  return _LlamadartImageEngine(engine, capabilities.backendName ?? 'unknown');
+  final name = (await engine.capabilities).backendName;
+  if (name == null) {
+    // A loaded engine always names its backend in llamadart 0.30.0; without
+    // one, where it runs cannot be told.
+    await engine.dispose();
+    throw llama.LlamaStateException(
+      'llamadart loaded the image model without naming its backend.',
+    );
+  }
+  return _LlamadartImageEngine(engine, name);
 }
 
 final class _LlamadartImageEngine implements ImageEngine {

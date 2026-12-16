@@ -20,12 +20,14 @@ const _providerName = 'llamadart image generation';
 /// as the role is.
 ///
 /// Register in `FlutterEdgeAi.initialize(imageGenerators: [...])` and install
-/// the model's files with `FlutterEdgeAi.installImageGenerator()`, each with
-/// its role (llamadart's `ImageModelRole` name, such as `checkpoint` or
-/// `taesd`) or none, in which case llamadart reads it from the file. It
-/// claims a model whose files include a `.gguf` or `.safetensors` file, on
-/// native platforms only: on the web no provider claims it, so core refuses
-/// the install before any download.
+/// the model's files with `FlutterEdgeAi.installImageGenerator()`. The first
+/// file is the main model (a checkpoint or a diffusion model), the others its
+/// components. Each file has its role (llamadart's `ImageModelRole` name, such
+/// as `checkpoint` or `taesd`) or none, in which case llamadart reads it from
+/// the file; a role llamadart does not know is refused at the load. It claims
+/// a model whose files include a `.gguf` or `.safetensors` file, on native
+/// platforms only: on the web no provider claims it, so core refuses the
+/// install before any download.
 ///
 /// The app bundles the runtime in its root `pubspec.yaml`, per platform:
 ///
@@ -34,6 +36,7 @@ const _providerName = 'llamadart image generation';
 ///   user_defines:
 ///     llamadart:
 ///       llamadart_native_runtimes:
+///         default: [llama_cpp]
 ///         platforms:
 ///           android: [llama_cpp, stable_diffusion]
 ///           linux: [llama_cpp, stable_diffusion]
@@ -49,7 +52,9 @@ const _providerName = 'llamadart image generation';
 /// the image runtime follows `llamadart_native_backends`. Without the
 /// runtime the load fails with [ImageGenUnsupportedException], whose message
 /// names the key. It adds about 51 MB to an Android arm64 APK. Android x86_64
-/// has no image runtime.
+/// has no image runtime. Image generation has not run on iOS or macOS: they
+/// need a companion package this provider does not set up, so do not name
+/// `stable_diffusion` for them in the hook.
 ///
 /// Backends:
 /// - unset: what has run on the host: llamadart's choice on Linux x64 (Vulkan
@@ -66,24 +71,30 @@ const _providerName = 'llamadart image generation';
 ///
 /// llamadart runs one generation or load at a time per isolate and does not
 /// guard across isolates: do not run a second image generator in another
-/// isolate. Its memory check stays on: a model that does not fit is refused
-/// with [ImageGenMemoryException]. No content filter runs on the prompt or
-/// the images.
+/// isolate. Its memory check stays on: on Android, Linux, iOS and macOS a
+/// model that does not fit is refused with [ImageGenMemoryException]. On
+/// Windows, on a GPU that does not report its memory, and with the
+/// `SD_VK_DEVICE` environment variable set, llamadart never refuses a load.
+/// No content filter runs on the prompt or the images.
 ///
-/// In a Flutter app on Linux a cancel takes effect when the current image
-/// finishes: the image is made, then discarded, and the task ends with
-/// [ImageGenCancelledException]. Stopping llamadart's image runtime throws a
-/// C++ exception that Flutter's `libflutter_linux_gtk.so` unwinder cannot
-/// handle, which aborts the app. Elsewhere, plain Dart on Linux included, a
-/// cancel stops the generation at once. See `doc/image_generation.md`.
+/// On Linux and Windows a cancel takes effect when the current generation
+/// (all `count` images) finishes: it is made, then discarded, and the task
+/// ends with [ImageGenCancelledException]. Stopping llamadart's image runtime
+/// throws a C++ exception, which aborted a Flutter app on Linux
+/// (`libflutter_linux_gtk.so` exports its own unwinder); a Flutter cancel has
+/// not run on Windows. `close()` waits the same way, which can exceed core's
+/// 60-second close warning. On Android a cancel stops the generation at once;
+/// it has not run on a device yet. See `doc/image_generation.md`.
 ///
 /// A model's licence binds the app that ships it. SD-Turbo's, the Stability
-/// AI Community License, requires registering with Stability AI for
-/// commercial use (https://stability.ai/community-license), and an app that
-/// distributes it gives users a copy of the licence, keeps its attribution
-/// notice in a NOTICE file ("This Stability AI Model is licensed under the
-/// Stability AI Community License, Copyright © Stability AI Ltd. All Rights
-/// Reserved") and shows "Powered by Stability AI".
+/// AI Community License (https://stability.ai/community-license), is free
+/// only to individuals and organisations under US$1M in annual revenue
+/// (above that, an Enterprise licence), requires registering with Stability
+/// AI for commercial use, and binds use to Stability AI's Acceptable Use
+/// Policy. An app that distributes it gives users a copy of the licence,
+/// keeps its attribution notice in a NOTICE file ("This Stability AI Model is
+/// licensed under the Stability AI Community License, Copyright © Stability
+/// AI Ltd. All Rights Reserved") and shows "Powered by Stability AI".
 final class LlamaImageGeneratorProvider extends ImageGeneratorProvider {
   /// [threads] for the runtime's CPU work; 0 lets it choose.
   const LlamaImageGeneratorProvider({this.threads = 0})
@@ -125,6 +136,13 @@ final class LlamaImageGeneratorProvider extends ImageGeneratorProvider {
     InstallationFiles files,
     RuntimeConfig config,
   ) async {
+    if (threads < 0) {
+      throw ArgumentError.value(
+        threads,
+        'threads',
+        'is 0 (the runtime chooses) or more',
+      );
+    }
     final host = _currentHost;
     final requested = config.preferredBackend;
     final device = _deviceFor(requested, host);
@@ -135,18 +153,23 @@ final class LlamaImageGeneratorProvider extends ImageGeneratorProvider {
         model,
         llama.ImageModelParams(device: device, threads: threads),
       );
-    } catch (e) {
-      throw imageGenError(e);
+    } catch (e, st) {
+      Error.throwWithStackTrace(imageGenError(e), st);
     }
-    final backend = engine.backendName == 'CPU'
+    final backend = engine.backendName.toUpperCase() == 'CPU'
         ? PreferredBackend.cpu
         : PreferredBackend.gpu;
     if (requested != null && requested != backend) {
-      await engine.dispose();
-      throw ImageGenUnsupportedException(
+      final refusal = ImageGenUnsupportedException(
         '${spec.name}: ${requested.name} was asked for, and llamadart loaded '
         'it on ${engine.backendName}.',
       );
+      try {
+        await engine.dispose();
+      } catch (e, st) {
+        edgeAiLog('${spec.name}: freeing the refused model failed: $e\n$st');
+      }
+      throw refusal;
     }
     return _LlamaImageGenerator(
       spec,
@@ -248,14 +271,20 @@ final class _LlamaImageGenerator extends ImageGenerator {
   Future<void> warmUpEngine() async {
     try {
       await _engine.warmUp();
-    } catch (e) {
-      throw imageGenError(e);
+    } catch (e, st) {
+      Error.throwWithStackTrace(imageGenError(e), st);
     }
   }
 
   @override
   ImageGenerationTask runGeneration(ImageRequest request) {
-    final text = request as TextToImageRequest;
+    if (request is! TextToImageRequest) {
+      throw ImageGenUnsupportedException(
+        '${spec.name}: llamadart generates images from text only, not from a '
+        '${request.runtimeType}.',
+      );
+    }
+    final text = request;
     final progress = StreamController<ImageGenerationProgress>();
     final result = Completer<List<GeneratedImage>>();
     ImageEngineTask? running;
@@ -305,16 +334,32 @@ final class _LlamaImageGenerator extends ImageGenerator {
         final completion = await task.done;
         await eventsEnded.future;
         if (cancelled && cancelRunsToEnd) {
-          // Asked to stop: whatever the image's end, it is discarded.
+          // Asked to stop: whatever the image's end, it is discarded. A
+          // failure would be hidden behind the cancel, so say it.
+          if (completion.state == llama.ImageGenerationCompletionState.failed) {
+            // ignore: avoid_print
+            print(
+              '[flutter_edge_ai_llama] WARNING: ${spec.name}: a cancelled '
+              'image generation failed: ${completion.error}',
+            );
+          }
           throw const ImageGenCancelledException();
         }
         switch (completion.state) {
           case llama.ImageGenerationCompletionState.completed:
             result.complete(_imagesOf(completion.result!));
+          // llamadart's completion carries no stack: this one says where
+          // the generation was waited for.
           case llama.ImageGenerationCompletionState.cancelled:
-            result.completeError(const ImageGenCancelledException());
+            result.completeError(
+              const ImageGenCancelledException(),
+              StackTrace.current,
+            );
           case llama.ImageGenerationCompletionState.failed:
-            result.completeError(imageGenError(completion.error!));
+            result.completeError(
+              imageGenError(completion.error!),
+              StackTrace.current,
+            );
         }
       } catch (e, st) {
         if (!result.isCompleted) result.completeError(imageGenError(e), st);

@@ -26,7 +26,18 @@ const _requested = String.fromEnvironment(
 // On a device llamadart's image runtime refuses (an Armv8.0 CPU, a build
 // without the runtime): the text the refusal must name. Android x86_64 (the
 // CI emulator), which has no image runtime, is refused without it.
-const _expectedRefusal = String.fromEnvironment('IMAGE_EXPECT_UNSUPPORTED');
+const _expectedRefusalDefine = String.fromEnvironment(
+  'IMAGE_EXPECT_UNSUPPORTED',
+);
+
+/// The text the refusal must name, or null where the runtime should load.
+String? _expectedRefusal() {
+  if (_expectedRefusalDefine.isNotEmpty) return _expectedRefusalDefine;
+  if (Platform.isAndroid && Abi.current() == Abi.androidX64) {
+    return 'not published for android-x64';
+  }
+  return null;
+}
 
 const _files = [
   ('sd_turbo-f16-q8_0.gguf', edge.ModelFileRole('checkpoint')),
@@ -50,13 +61,7 @@ void main() {
   testWidgets(
     'SD-Turbo generates, repeats a seed exactly, batches, cancels and queues',
     (tester) async {
-      final refused =
-          _expectedRefusal.isNotEmpty ||
-          (Platform.isAndroid && Abi.current() == Abi.androidX64);
-      if (_modelDir.isEmpty && !refused) {
-        debugPrint('IMAGE skipped: pass IMAGE_MODEL_DIR to run SD-Turbo.');
-        return;
-      }
+      final refusal = _expectedRefusal();
       expect(['cpu', 'gpu', 'auto'], contains(_requested));
       final backend = switch (_requested) {
         'cpu' => edge.PreferredBackend.cpu,
@@ -84,7 +89,7 @@ void main() {
       await builder.install();
       addTearDown(edge.FlutterEdgeAi.uninstallImageGenerator);
 
-      if (refused) {
+      if (refusal != null) {
         final error =
             await edge.FlutterEdgeAi.getActiveImageGenerator(
               preferredBackend: backend,
@@ -97,7 +102,7 @@ void main() {
           isA<edge.ImageGenUnsupportedException>().having(
             (e) => e.message,
             'message',
-            contains(_expectedRefusal),
+            contains(refusal),
           ),
         );
         debugPrint('IMAGE refused: $error');
@@ -167,26 +172,13 @@ void main() {
       final (seed43, _) = await one(43);
       expect(batch[1].pixels, seed43.pixels);
 
-      // A cancel during sampling ends the task cancelled (on Linux once the
-      // image finishes); the generator keeps working.
+      // A cancel during sampling ends the task cancelled (on Linux and
+      // Windows once the image finishes); the generator keeps working. Four
+      // steps, so a fast GPU cannot finish before the cancel.
       final cancelled = generator.generate(
-        edge.TextToImageRequest(prompt: _prompt, seed: 7),
+        edge.TextToImageRequest(prompt: _prompt, seed: 7, steps: 4),
       );
-      final sampling = Completer<void>();
-      cancelled.progress.listen(
-        (p) {
-          if (p.phase == edge.ImageGenerationPhase.sampling &&
-              !sampling.isCompleted) {
-            sampling.complete();
-          }
-        },
-        // The cancel ends `progress` with ImageGenCancelledException too.
-        onError: (_) {},
-        onDone: () {
-          if (!sampling.isCompleted) sampling.complete();
-        },
-      );
-      await sampling.future;
+      await _sampling(cancelled);
       watch.reset();
       await cancelled.cancel();
       debugPrint('IMAGE cancel in sampling ${watch.elapsedMilliseconds}ms');
@@ -207,12 +199,47 @@ void main() {
       expect((await a.result).single.pixels, first.pixels);
       expect((await b.result).single.pixels, seed43.pixels);
 
+      // A close during sampling ends the running task cancelled and frees
+      // the model only after it (on Linux and Windows the image finishes
+      // first: freeing it under a running image would abort the app).
+      final running = generator.generate(
+        edge.TextToImageRequest(prompt: _prompt, seed: 9, steps: 4),
+      );
+      await _sampling(running);
+      watch.reset();
       await generator.close();
       expect(generator.isClosed, isTrue);
-      debugPrint('IMAGE closed, ${_rss()}');
+      await expectLater(
+        running.result,
+        throwsA(isA<edge.ImageGenCancelledException>()),
+      );
+      debugPrint(
+        'IMAGE close in sampling ${watch.elapsedMilliseconds}ms, ${_rss()}',
+      );
     },
+    // A run that lost its IMAGE_MODEL_DIR define reports a skip, not a pass.
+    skip: _modelDir.isEmpty && _expectedRefusal() == null,
     timeout: const Timeout(Duration(minutes: 30)),
   );
+}
+
+/// Waits until [task] samples (or ends).
+Future<void> _sampling(edge.ImageGenerationTask task) {
+  final sampling = Completer<void>();
+  task.progress.listen(
+    (p) {
+      if (p.phase == edge.ImageGenerationPhase.sampling &&
+          !sampling.isCompleted) {
+        sampling.complete();
+      }
+    },
+    // A cancel or close ends `progress` with ImageGenCancelledException too.
+    onError: (_) {},
+    onDone: () {
+      if (!sampling.isCompleted) sampling.complete();
+    },
+  );
+  return sampling.future;
 }
 
 /// The process's resident memory, where /proc has it.

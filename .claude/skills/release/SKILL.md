@@ -1118,7 +1118,7 @@ core. That is why they are all there rather than in the packages they describe.
 ### 12e. Verify the documented LiteTune version or pin
 
 The fine-tuning codelab (step 4 README and the site's Step 4) installs
-LiteTune either from PyPI (`pip install litetune`, a version named in prose) or
+LiteTune either from PyPI (`pip install litetune==X.Y.Z`) or
 from a pinned GitHub commit (`litetune @ git+https://github.com/DenisovAV/litetune@<sha>`)
 while the fix it needs is in no release yet. From 2026-12-15 it pinned
 `67309eb6`, the merge commit of litetune #189, because 0.11.2's
@@ -1138,8 +1138,8 @@ printf '%s\n' "$LITETUNE_PINS" | while read -r pin; do [ -n "$pin" ] || continue
 ```
 
 The greps search every file of the repository, not only Markdown (code
-comments that name an old version are historical). The last command prints
-one line per pinned commit, or `pins: none` when the docs pin no commit:
+comments that name an old version are historical). The last two commands
+print `pins: none` when the docs pin no commit, else one line per pinned commit:
 
 - `ahead` (or `diverged`): the pin has commits the latest release lacks. Keep
   the pin; the docs must say why PyPI is not used, and the version they name

@@ -36,7 +36,7 @@ dependencies:
   # (`closeModel`/`closeSession`).
   flutter_edge_ai: ^2.9.0
   # Supplies the whole native/web layer this package used to ship itself.
-  flutter_local_ai: ^0.4.1
+  flutter_local_ai: ^0.6.0
   meta: ^1.15.0
 
 dev_dependencies:

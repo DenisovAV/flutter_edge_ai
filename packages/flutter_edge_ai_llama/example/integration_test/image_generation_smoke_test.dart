@@ -167,7 +167,8 @@ void main() {
       final (seed43, _) = await one(43);
       expect(batch[1].pixels, seed43.pixels);
 
-      // A cancel during sampling stops it; the generator keeps working.
+      // A cancel during sampling ends the task cancelled (on Linux once the
+      // image finishes); the generator keeps working.
       final cancelled = generator.generate(
         edge.TextToImageRequest(prompt: _prompt, seed: 7),
       );

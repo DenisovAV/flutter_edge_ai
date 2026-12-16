@@ -79,15 +79,16 @@ description.
 
 ## Limits
 
-- **Linux: a cancel aborts the app.** llamadart's image runtime stops a cancelled
-  generation by throwing a C++ exception; Flutter's `libflutter_linux_gtk.so`
-  exports its own `_Unwind_RaiseException` and loads before the system
-  `libgcc_s`, so the exception is unwound by Flutter's unwinder and the process
-  aborts (`terminate called after throwing an instance of 'sd::dgl::Error'`). The
-  same cancel works in plain Dart, and in the app with the system `libgcc_s`
-  preloaded (`LD_PRELOAD=/lib/x86_64-linux-gnu/libgcc_s.so.1`). Any other error
-  the runtime throws as an exception would abort the same way. Android's engine
-  exports no unwind symbols; Windows has not been run.
+- **Linux: a cancel takes effect when the current image finishes.** In a
+  Flutter app on Linux, `cancel()` lets the running generation (all `count`
+  images) finish, discards it, and ends the task with
+  `ImageGenCancelledException`. Stopping llamadart's image runtime throws a C++
+  exception, and Flutter's `libflutter_linux_gtk.so` exports its own
+  `_Unwind_RaiseException`, which loads before the system `libgcc_s` and aborts
+  the process on it (`terminate called after throwing an instance of
+  'sd::dgl::Error'`). Any other error the runtime throws as an exception would
+  still abort the same way. Plain Dart on Linux and Android, whose engine exports
+  no unwind symbols, stop at once; Windows has not been run.
 - **One generation per isolate.** llamadart runs one load or generation at a time
   per isolate and does not guard across isolates: do not run a second image
   generator in another isolate.
@@ -116,22 +117,25 @@ users a copy of the licence, keeps its attribution notice in a NOTICE file
 Copyright © Stability AI Ltd. All Rights Reserved") and shows "Powered by
 Stability AI". TAESD is MIT. SDXS-512 is OpenRAIL++.
 
-## Measured (llamadart 0.30.0, 2026-12-15)
+## Measured (llamadart 0.30.0, 2026-12-16)
 
 `example/integration_test/image_generation_smoke_test.dart`, SD-Turbo F16/Q8_0 +
-TAESD, 512 × 512, one step, guidance 1:
+TAESD, 512 × 512, one step, guidance 1. On Linux a cancel waits for the running
+image (see Limits), so its time is about one image:
 
 | Host | Load | warmUp | First image | Warm image | Cancel in sampling | RSS after load / after close |
 | --- | --- | --- | --- | --- | --- | --- |
-| Linux x64 CPU (i5-12450H) | 2.5 s | 0 s | 6.5 s | 6.0 s | 4.1 s | 2.33 / 0.62 GiB |
-| RTX 3050 Laptop, Vulkan | 2.3 s | 1.0 s | 0.45 s | 0.42 s | 0.25 s | 2.04 / 0.75 GiB |
-| Intel ADL GT2, Vulkan | 1.9 s | 10.3 s | 5.1 s | 4.4 s | 3.5 s | 0.63 / 0.68 GiB |
-| Linux x64, backend unset | 1.9 s, Vulkan0 | 1.0 s | 0.45 s | 0.42 s | 0.25 s | 2.03 / 0.73 GiB |
+| Linux x64 CPU (i5-12450H) | 2.6 s | 0 s | 6.8 s | 5.7 s | 6.5 s | 2.28 / 0.60 GiB |
+| RTX 3050 Laptop, Vulkan | 2.7 s | 1.1 s | 0.47 s | 0.44 s | 0.39 s | 2.11 / 0.76 GiB |
+| Intel ADL GT2, Vulkan | 1.9 s | 9.9 s | 5.0 s | 4.5 s | 4.4 s | 0.61 / 0.66 GiB |
+| Linux x64, backend unset | 2.7 s, Vulkan0 | 1.1 s | 0.46 s | 0.43 s | 0.38 s | 2.11 / 0.73 GiB |
 
 Each run also checked the same seed twice (identical pixels), a batch of two
-against single images of seeds 42 and 43 (identical), a generation after the
-cancel, and two queued generations. The Linux runs preloaded the system
-`libgcc_s` (see Limits); without it every run aborted at the cancel.
+against single images of seeds 42 and 43 (identical), the cancelled task's
+`ImageGenCancelledException`, a generation after the cancel, and two queued
+generations. In plain Dart on Linux llamadart's own cancel ended a generation in
+0.1-0.3 s at each phase (RTX 3050, Vulkan). No cancel has run on an Android
+device: the one at hand is refused (below).
 
 On a vivo 1933 (Snapdragon 712, Armv8.0, Android 11) the test passes through
 `flutter test` and through the example's `androidTest` runner under

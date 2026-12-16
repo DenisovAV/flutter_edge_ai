@@ -490,6 +490,105 @@ void main() {
     });
   });
 
+  group('a cancel in a Flutter app on Linux', () {
+    late _FakeEngine engine;
+    late ImageGenerator generator;
+
+    setUp(() async {
+      engine = _FakeEngine('Vulkan0');
+      final provider = createLlamaImageGeneratorProviderForTest(
+        loader: _Loader(engine).call,
+        host: ImageGenHost.linuxX64,
+        cancelRunsToEnd: true,
+      );
+      generator = await provider.createModel(
+        _spec(),
+        _files(_spec()),
+        _config(),
+      );
+    });
+
+    tearDown(() => generator.close());
+
+    Future<_FakeTask> started(int index) async {
+      while (engine.tasks.length <= index) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      return engine.tasks[index];
+    }
+
+    test('lets the image finish, discards it and ends the task cancelled; '
+        'the next one runs', () async {
+      final first = generator.generate(TextToImageRequest(prompt: 'one'));
+      final progress = <ImageGenerationPhase>[];
+      first.progress.listen((p) => progress.add(p.phase), onError: (_) {});
+      final running = await started(0);
+      running.progress(llama.ImageGenerationPhase.sampling, 0, 1);
+      await Future<void>.delayed(Duration.zero);
+      var cancelReturned = false;
+      final cancel = first.cancel().then((_) => cancelReturned = true);
+      await Future<void>.delayed(Duration.zero);
+      running.progress(llama.ImageGenerationPhase.decoding, 0, 1);
+      await Future<void>.delayed(Duration.zero);
+      expect(running.cancels, 0, reason: 'llamadart is never stopped');
+      expect(cancelReturned, isFalse, reason: 'the image is still running');
+      running.finish(_result());
+      await cancel;
+      await expectLater(
+        first.result,
+        throwsA(isA<ImageGenCancelledException>()),
+      );
+      expect(progress, [ImageGenerationPhase.sampling]);
+      final second = generator.generate(TextToImageRequest(prompt: 'two'));
+      (await started(1)).finish(_result());
+      expect(await second.result, hasLength(1));
+    });
+
+    test('a cancel before llamadart has started the task does not stop it '
+        'either', () async {
+      engine.holdGenerate = Completer<void>();
+      final task = generator.generate(TextToImageRequest(prompt: 'early'));
+      while (engine.requests.isEmpty) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      final cancelled = task.cancel();
+      engine.holdGenerate!.complete();
+      final running = await started(0);
+      running.finish(_result());
+      await cancelled;
+      expect(running.cancels, 0);
+      await expectLater(
+        task.result,
+        throwsA(isA<ImageGenCancelledException>()),
+      );
+    });
+
+    test('a close during an image frees the model only after the image '
+        'ends, without stopping llamadart', () async {
+      final task = generator.generate(TextToImageRequest(prompt: 'x'));
+      unawaited(task.result.then((_) {}, onError: (_) {}));
+      final running = await started(0);
+      final closed = generator.close();
+      await Future<void>.delayed(Duration.zero);
+      expect(engine.disposals, 0);
+      running.finish(_result());
+      await closed;
+      expect((running.cancels, engine.disposals), (0, 1));
+    });
+
+    test('a run that fails after the cancel still ends cancelled', () async {
+      final task = generator.generate(TextToImageRequest(prompt: 'x'));
+      final running = await started(0);
+      final cancelled = task.cancel();
+      running.fail(llama.LlamaInferenceException('boom'));
+      await cancelled;
+      await expectLater(
+        task.result,
+        throwsA(isA<ImageGenCancelledException>()),
+      );
+    });
+  });
+
   group('errors', () {
     test('the memory refusal carries both figures', () {
       final refusal = llama.LlamaImageMemoryException(

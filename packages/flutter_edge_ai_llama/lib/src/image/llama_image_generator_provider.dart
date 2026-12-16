@@ -70,11 +70,12 @@ const _providerName = 'llamadart image generation';
 /// with [ImageGenMemoryException]. No content filter runs on the prompt or
 /// the images.
 ///
-/// On Linux a cancel aborts the Flutter app: llamadart's image runtime stops
-/// a cancelled generation with a C++ exception, and Flutter's
-/// `libflutter_linux_gtk.so` exports its own unwinder, which loads first and
-/// cannot unwind it. The cancel works in plain Dart, and in the app with the
-/// system `libgcc_s` preloaded. See `doc/image_generation.md`.
+/// In a Flutter app on Linux a cancel takes effect when the current image
+/// finishes: the image is made, then discarded, and the task ends with
+/// [ImageGenCancelledException]. Stopping llamadart's image runtime throws a
+/// C++ exception that Flutter's `libflutter_linux_gtk.so` unwinder cannot
+/// handle, which aborts the app. Elsewhere, plain Dart on Linux included, a
+/// cancel stops the generation at once. See `doc/image_generation.md`.
 ///
 /// A model's licence binds the app that ships it. SD-Turbo's, the Stability
 /// AI Community License, requires registering with Stability AI for
@@ -88,11 +89,13 @@ final class LlamaImageGeneratorProvider extends ImageGeneratorProvider {
   const LlamaImageGeneratorProvider({this.threads = 0})
     : assert(threads >= 0, 'threads is 0 (the runtime chooses) or more'),
       _loader = null,
-      _host = null;
+      _host = null,
+      _cancelRunsToEnd = null;
 
   const LlamaImageGeneratorProvider._(
     this._loader,
-    this._host, {
+    this._host,
+    this._cancelRunsToEnd, {
     this.threads = 0,
   });
 
@@ -101,6 +104,7 @@ final class LlamaImageGeneratorProvider extends ImageGeneratorProvider {
 
   final ImageEngineLoader? _loader;
   final ImageGenHost Function()? _host;
+  final bool Function()? _cancelRunsToEnd;
 
   ImageGenHost get _currentHost => (_host ?? currentImageGenHost)();
 
@@ -144,7 +148,12 @@ final class LlamaImageGeneratorProvider extends ImageGeneratorProvider {
         'it on ${engine.backendName}.',
       );
     }
-    return _LlamaImageGenerator(spec, engine, backend);
+    return _LlamaImageGenerator(
+      spec,
+      engine,
+      backend,
+      cancelRunsToEnd: (_cancelRunsToEnd ?? imageCancelRunsToEnd)(),
+    );
   }
 }
 
@@ -210,7 +219,12 @@ llama.ImageModelRole? _roleOf(ImageGenModelFile file) {
 }
 
 final class _LlamaImageGenerator extends ImageGenerator {
-  _LlamaImageGenerator(this.spec, this._engine, this.activeBackend);
+  _LlamaImageGenerator(
+    this.spec,
+    this._engine,
+    this.activeBackend, {
+    required this.cancelRunsToEnd,
+  });
 
   @override
   final ImageGenModelSpec spec;
@@ -219,6 +233,10 @@ final class _LlamaImageGenerator extends ImageGenerator {
 
   @override
   final PreferredBackend activeBackend;
+
+  /// A cancel lets the running image finish and discards it, instead of
+  /// stopping llamadart (see [imageCancelRunsToEnd]).
+  final bool cancelRunsToEnd;
 
   @override
   String? get activeDevice => _engine.backendName;
@@ -258,7 +276,7 @@ final class _LlamaImageGenerator extends ImageGenerator {
           ),
         );
         running = task;
-        if (cancelled) task.cancel();
+        if (cancelled && !cancelRunsToEnd) task.cancel();
         final eventsEnded = Completer<void>();
         task.events.listen(onDone: eventsEnded.complete, (event) {
           if (event is! llama.ImageGenerationProgressEvent) return;
@@ -272,7 +290,7 @@ final class _LlamaImageGenerator extends ImageGenerator {
             llama.ImageGenerationPhase.decoding =>
               ImageGenerationPhase.decoding,
           };
-          if (phase != null && !progress.isClosed) {
+          if (phase != null && !cancelled && !progress.isClosed) {
             progress.add(
               ImageGenerationProgress(
                 phase,
@@ -286,6 +304,10 @@ final class _LlamaImageGenerator extends ImageGenerator {
         // close too, or the events still queued are lost.
         final completion = await task.done;
         await eventsEnded.future;
+        if (cancelled && cancelRunsToEnd) {
+          // Asked to stop: whatever the image's end, it is discarded.
+          throw const ImageGenCancelledException();
+        }
         switch (completion.state) {
           case llama.ImageGenerationCompletionState.completed:
             result.complete(_imagesOf(completion.result!));
@@ -308,7 +330,7 @@ final class _LlamaImageGenerator extends ImageGenerator {
       result: result.future,
       cancel: () async {
         cancelled = true;
-        running?.cancel();
+        if (!cancelRunsToEnd) running?.cancel();
         await result.future.then((_) {}, onError: (_) {});
       },
     );
@@ -343,4 +365,10 @@ LlamaImageGeneratorProvider createLlamaImageGeneratorProviderForTest({
   required ImageEngineLoader loader,
   required ImageGenHost host,
   int threads = 0,
-}) => LlamaImageGeneratorProvider._(loader, () => host, threads: threads);
+  bool cancelRunsToEnd = false,
+}) => LlamaImageGeneratorProvider._(
+  loader,
+  () => host,
+  () => cancelRunsToEnd,
+  threads: threads,
+);

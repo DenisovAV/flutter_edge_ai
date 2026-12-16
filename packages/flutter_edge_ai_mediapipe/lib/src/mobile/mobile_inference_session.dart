@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter_edge_ai/engine.dart';
 
 import 'package:flutter/foundation.dart';
@@ -31,12 +32,33 @@ Object _turnError(Object error) =>
       )
     : error;
 
+/// A partial safety check for the blocking path. MediaPipe's token counter
+/// sees this turn's text only; it cannot include the session history or
+/// non-text inputs.
+Future<void> _guardBlockingTurn({
+  required NativeTurnLog log,
+  required int? maxTokens,
+  required Future<int> Function(String) sizeInTokens,
+}) async {
+  final limit = maxTokens;
+  final text = log.currentTurnText;
+  if (limit == null || limit <= 0 || text.isEmpty) return;
+  final tokens = await sizeInTokens(text);
+  if (tokens >= limit) {
+    throw ContextLimitException(
+      'The current turn has $tokens input tokens and reaches the configured '
+      'maxTokens limit of $limit. The check does not count earlier turns.',
+    );
+  }
+}
+
 base class MobileInferenceModelSession extends InferenceModelSession {
   final ModelType modelType;
   final ModelFileType fileType;
   final VoidCallback onClose;
   final bool supportImage;
   final bool supportAudio; // Enabling audio support (Gemma 3n E4B)
+  final int? maxTokens;
 
   /// [stopGeneration] was called during the current turn.
   bool _stopAsked = false;
@@ -69,6 +91,7 @@ base class MobileInferenceModelSession extends InferenceModelSession {
     this.fileType = ModelFileType.task,
     this.supportImage = false,
     this.supportAudio = false,
+    this.maxTokens,
     this.systemInstruction,
     this.recreateNative,
   });
@@ -222,6 +245,16 @@ base class MobileInferenceModelSession extends InferenceModelSession {
     try {
       if (message != null) {
         await addQueryChunk(message);
+      }
+      try {
+        await _guardBlockingTurn(
+          log: _log,
+          maxTokens: maxTokens,
+          sizeInTokens: sizeInTokens,
+        );
+      } catch (e, st) {
+        await _endTurn('', failed: true);
+        Error.throwWithStackTrace(e, st);
       }
       final String reply;
       try {
@@ -441,6 +474,7 @@ base class MultiSessionMobileInferenceModelSession
   final ModelFileType fileType;
   final bool supportImage;
   final bool supportAudio;
+  final int? maxTokens;
   final String? systemInstruction;
   final Mutex generationMutex;
   final VoidCallback onClose;
@@ -469,6 +503,7 @@ base class MultiSessionMobileInferenceModelSession
     required this.supportAudio,
     required this.generationMutex,
     required this.onClose,
+    this.maxTokens,
     this.systemInstruction,
     this.recreateNative,
   });
@@ -585,6 +620,16 @@ base class MultiSessionMobileInferenceModelSession
     // Serialize generation across sessions (mobile can't afford parallel
     // generations; also keeps the shared event channel unambiguous).
     return generationMutex.protect(() async {
+      try {
+        await _guardBlockingTurn(
+          log: _log,
+          maxTokens: maxTokens,
+          sizeInTokens: sizeInTokens,
+        );
+      } catch (e, st) {
+        await _endTurn('', failed: true);
+        Error.throwWithStackTrace(e, st);
+      }
       final String reply;
       try {
         reply = await platformService.generateResponseForSession(sessionId);

@@ -68,7 +68,7 @@ Every row is a property of the running device, OS and build — not of the packa
 
 | Platform | Built-in model | Runtime API | Devices & requirements |
 |----------|----------------|-------------|------------------------|
-| Android | Gemini Nano | ML Kit GenAI / AICore (`genai-prompt` 1.0.0-beta4) | Devices on [Google's Prompt API device list](https://developers.google.com/ml-kit/genai#prompt-device). **`minSdk 26`** and **Kotlin 2.3.21** in your app (see [Android setup](#android-setup)). |
+| Android | Gemini Nano | ML Kit GenAI / AICore (`genai-prompt` 1.0.0) | Devices on [Google's Prompt API device list](https://developers.google.com/ml-kit/genai#prompt-device). **`minSdk 26`** and **Kotlin 2.3.21** in your app (see [Android setup](#android-setup)). |
 | iOS / macOS | Apple Foundation Models | FoundationModels framework | iPhone 15 Pro+, Apple Silicon Macs, Apple Intelligence enabled in **Settings → Apple Intelligence & Siri**. Inference needs **OS 26+** at runtime — below that the plugin reports `unavailableOsTooOld`, so you can still ship a fallback. The plugin itself builds from **iOS 13.0 / macOS 12.0**, so it links and runs on older OSes. |
 | Windows | Phi Silica | Windows AI Foundry (Windows App SDK 2.0+) | Windows 11 25H2+ on Copilot+ class hardware (or a supported GPU), in a packaged app. The build resolves the App SDK projection itself; a build that could not reports `unavailableDeviceUnsupported`. See [Windows setup](#windows-setup). |
 | Web | Gemini Nano (Chrome), Phi-4-mini (Edge) | **Prompt API** (`self.LanguageModel`) | Desktop Chrome / Chromium-Edge only (on ChromeOS, Chromebook Plus only) — **not** Chrome-Android/iOS, **not** Firefox/Safari. ~22 GB free disk + a GPU with >4 GB VRAM (or a CPU-only path with 16 GB RAM and 4+ cores). See [Web setup](#web-setup). |
@@ -160,7 +160,7 @@ await session.close();
 | Thinking mode | ❌ | ❌ | ❌ | ❌ |
 | `sizeInTokens` | ✅ native token count | ✅ on OS 26.4+, built with Xcode 26.4+ (estimate otherwise) | ❌ estimate | ✅ `measureContextUsage` |
 | `maxOutputTokens` | ✅ | ✅ | ❌ ignored | ❌ ignored (warns once) |
-| `topP` | ❌ ignored | ❌ ignored (top-k wins) | ✅ | ❌ ignored |
+| `topP` | ✅ on-device ML Kit requests | ❌ ignored (top-k wins) | ✅ | ❌ ignored |
 | `randomSeed` | ❌ ignored | ❌ ignored | ❌ ignored | ❌ ignored |
 | LoRA weights | ❌ | ❌ | ❌ | ❌ |
 | Concurrent sessions (`openSession`) | ✅ | ✅ | ✅ | ✅ |
@@ -179,8 +179,8 @@ Audio input, LoRA, and `loraPath` throw `UnsupportedError` — the OS models exp
 
 An unset `temperature` or `topK` is sent as `0.8` or `1`, `flutter_local_ai`'s own defaults, so
 the OS model decodes greedily unless you pass a `topK` above 1 — on Android, Apple and Windows; a
-Chrome web page ignores both and samples with Chrome's own settings. Windows applies `topP` only
-alongside one. `temperature: 0` is greedy whatever `topK` comes with it. A `temperature` or `topP` without
+Chrome web page ignores both and samples with Chrome's own settings. Android and Windows
+apply `topP` in sampling mode. `temperature: 0` is greedy whatever `topK` comes with it. A `temperature` or `topP` without
 `topK`, an ignored `topP`, and any `randomSeed` are each reported once, in release builds too.
 
 "Prompt-based" function calling means tool definitions are woven into the prompt (by core
@@ -235,24 +235,26 @@ Native tool calling from `flutter_local_ai` is available on Apple Foundation Mod
 experimental on compatible Android Gemini Nano 4 devices in on-device-only sessions. It is
 separate from `InferenceChat`'s prompt-based tool loop; do not run both for the same turn.
 
-Use `LocalAi.capabilities()` and check `supportsToolCalling` and
+Gate on `LocalAi.capabilities()`, not `Platform.isX`, and check `supportsToolCalling` and
 `supportsStructuredOutput` independently. Android can support native tool calls without
 supporting schema-constrained output. Open a native session with tool declarations through
-`BuiltInAiModel.localAiModel` when tool calling is available.
+`BuiltInAiModel.localAiModel` when tool calling is available. App-owned native sessions count
+toward the model's `maxConcurrentSessions` and close when core closes the model.
 
-For an existing adapter session, `BuiltInAiSession.localAiSession.features()` reports whether
-prewarming, snapshot export/restore, and summary-based compaction are supported for that
-session. These features depend on the platform and execution policy. The adapter still
-uses on-device execution by default; this upgrade does not opt in to cloud inference.
+For a session your app opens via `localAiModel.openSession(...)`, `session.features()` reports
+whether prewarming, snapshot export/restore, and summary-based compaction are available. Do not
+restore or compact a session managed by `InferenceChat`: the native transcript changes without
+updating the chat's history or `contextWindow`. The adapter always creates on-device-only models.
 
-Both native accessors are **`@experimental`** and return `flutter_local_ai` types.
+Both native accessors are **`@experimental`** and return `flutter_local_ai` types that may change
+with a future breaking release of that package.
 
 ## Android setup
 
 `flutter_local_ai` declares **`minSdk 26`** (the ML Kit GenAI / AICore floor) — raise your app's
 `android/app/build.gradle(.kts)` `minSdk` to 26 or the manifest merger fails with a
-`uses-sdk:minSdkVersion` conflict. The ML Kit Prompt API `beta4` artifact carries Kotlin 2.3
-metadata, so the app needs **Kotlin 2.3.21** and the current `compilerOptions` DSL:
+`uses-sdk:minSdkVersion` conflict. The ML Kit Prompt API 1.0.0 artifact uses Kotlin 2.3 metadata;
+use **Kotlin 2.3.21** and the current `compilerOptions` DSL:
 
 ```kotlin
 kotlin {
@@ -261,6 +263,10 @@ kotlin {
     }
 }
 ```
+
+Since 0.5.0, `flutter_local_ai` brings in `firebase-ai` and `firebase-ai-ondevice` on Android.
+They add network permissions and Firebase's initialization provider to the app manifest. The
+adapter does not use either Firebase inference route.
 
 Let the Prompt API resolve its own common and coroutine dependencies rather than pinning older
 versions. Since 0.2.0, `flutter_local_ai` no longer applies the Kotlin Gradle Plugin itself (Flutter

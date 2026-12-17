@@ -174,6 +174,30 @@ llama.ImageGenerationResult _result({int count = 1, int seed = 42}) =>
     );
 
 void main() {
+  test('a cancel runs to the end on Linux and Windows only', () {
+    expect(
+      {
+        for (final os in [
+          'linux',
+          'windows',
+          'android',
+          'ios',
+          'macos',
+          'fuchsia',
+        ])
+          os: cancelRunsToEndOn(os),
+      },
+      {
+        'linux': true,
+        'windows': true,
+        'android': false,
+        'ios': false,
+        'macos': false,
+        'fuchsia': false,
+      },
+    );
+  });
+
   group('canHandle', () {
     test('claims GGUF and safetensors image models natively', () {
       final provider = createLlamaImageGeneratorProviderForTest(
@@ -312,21 +336,29 @@ void main() {
       expect(loader.models, isEmpty);
     });
 
-    test('the backend refusal stands when freeing the model throws', () async {
+    test('the backend refusal stands when freeing the model throws, and '
+        'the failure is said in release builds', () async {
       final engine = _FakeEngine('CPU')..disposeError = StateError('busy');
       final provider = createLlamaImageGeneratorProviderForTest(
         loader: _Loader(engine).call,
         host: ImageGenHost.linuxX64,
       );
-      await expectLater(
-        provider.createModel(
-          _spec(),
-          _files(_spec()),
-          _config(PreferredBackend.gpu),
+      final printed = <String>[];
+      await runZoned(
+        () => expectLater(
+          provider.createModel(
+            _spec(),
+            _files(_spec()),
+            _config(PreferredBackend.gpu),
+          ),
+          throwsA(isA<ImageGenUnsupportedException>()),
         ),
-        throwsA(isA<ImageGenUnsupportedException>()),
+        zoneSpecification: ZoneSpecification(
+          print: (_, _, _, line) => printed.add(line),
+        ),
       );
       expect(engine.disposals, 1);
+      expect(printed, [allOf(contains('WARNING'), contains('busy'))]);
     });
 
     test('a load failure keeps llamadart\'s stack', () async {

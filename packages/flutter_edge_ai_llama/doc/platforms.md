@@ -354,7 +354,7 @@ one step:
 | Android arm64, Armv8.0 CPU | — | Refused by llamadart (`requires Armv8.2 dot-product and fp16`), vivo 1933 (SD712), through `flutter test` and `am instrument` |
 | Android arm64, Armv8.2+ | CPU | Not run (immediate cancel included) |
 | Android x86_64 | — | No runtime; refused (`not published for android-x64`) |
-| Windows x64 | CPU, Vulkan | Not run; a cancel runs to the image's end; llamadart never refuses a load for memory |
+| Windows x64 | CPU (`gpu` is refused) | Not run; a cancel runs to the image's end; llamadart never refuses a load for memory |
 | iOS, macOS | — | Not run; needs a companion package the provider does not set up |
 | Linux arm64 | — | Not run |
 | Web | — | Not supported: `canHandle` is false |

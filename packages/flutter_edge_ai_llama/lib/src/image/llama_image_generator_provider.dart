@@ -80,8 +80,9 @@ const _providerName = 'llamadart image generation';
 /// On Linux and Windows a cancel takes effect when the current generation
 /// (all `count` images) finishes: it is made, then discarded, and the task
 /// ends with [ImageGenCancelledException]. Stopping llamadart's image runtime
-/// throws a C++ exception, which aborted a Flutter app on Linux
-/// (`libflutter_linux_gtk.so` exports its own unwinder); a Flutter cancel has
+/// throws a C++ exception, which aborted a Flutter 3.50 app on Linux
+/// (flutter/flutter#196402: `libflutter_linux_gtk.so` exports its own
+/// unwinder); a Flutter cancel has
 /// not run on Windows. `close()` waits the same way, which can exceed core's
 /// 60-second close warning. On Android a cancel stops the generation at once;
 /// it has not run on a device yet. See `doc/image_generation.md`.
@@ -167,7 +168,11 @@ final class LlamaImageGeneratorProvider extends ImageGeneratorProvider {
       try {
         await engine.dispose();
       } catch (e, st) {
-        edgeAiLog('${spec.name}: freeing the refused model failed: $e\n$st');
+        // ignore: avoid_print
+        print(
+          '[flutter_edge_ai_llama] WARNING: ${spec.name}: freeing the '
+          'refused model failed: $e\n$st',
+        );
       }
       throw refusal;
     }

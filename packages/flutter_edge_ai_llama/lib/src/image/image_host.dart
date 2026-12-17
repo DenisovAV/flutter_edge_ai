@@ -35,3 +35,15 @@ enum ImageGenHost {
   /// one), where its choice has run. Elsewhere an unset backend is the CPU.
   bool get unsetChoosesDevice => this == linuxX64;
 }
+
+/// Whether a cancel lets the running generation finish, on the OS named
+/// [operatingSystem] (`Platform.operatingSystem`): on Linux and Windows.
+/// llamadart's image runtime stops a cancelled generation with a C++
+/// exception, which a Flutter 3.50 Linux app cannot unwind: its
+/// `libflutter_linux_gtk.so` exports its own libunwind, which loads before the
+/// system `libgcc_s` (flutter/flutter#196402, #866). A Flutter cancel has not
+/// run on Windows. Elsewhere a cancel stops the generation at once.
+bool cancelRunsToEndOn(String operatingSystem) => switch (operatingSystem) {
+  'linux' || 'windows' => true,
+  _ => false,
+};

@@ -89,9 +89,24 @@ description.
   Stopping llamadart's image runtime throws a C++ exception; in a Flutter app on
   Linux, `libflutter_linux_gtk.so` exports its own `_Unwind_RaiseException`,
   which loads before the system `libgcc_s` and aborts the process on it
-  (`terminate called after throwing an instance of 'sd::dgl::Error'`). Any other
-  error the runtime throws as an exception would still abort the same way. A
-  Flutter cancel has not run on Windows, so it waits there too. `close()` waits
+  (`terminate called after throwing an instance of 'sd::dgl::Error'`). This is
+  Flutter's [#196402](https://github.com/flutter/flutter/issues/196402): since
+  Flutter 3.50.0 the Linux engine exports its own libunwind; the fix
+  ([#196451](https://github.com/flutter/flutter/pull/196451)) is on master and in
+  the 3.52 beta, not in 3.50.x stable. Any other error the runtime throws as an
+  exception would still abort the same way. An app can avoid it by linking
+  `gcc_s` ahead of the engine in its `linux/runner/CMakeLists.txt` (a package
+  cannot set this for the app):
+
+  ```cmake
+  target_link_options(${BINARY_NAME} PRIVATE
+    "LINKER:--no-as-needed" "-lgcc_s" "LINKER:--as-needed")
+  ```
+
+  With that line, an immediate cancel in the example app on Linux took 258 ms
+  and passed (RTX 3050, Vulkan, Flutter 3.50.0, 2026-12-17). The provider still
+  runs the generation to its end on Linux, with or without it. A Flutter cancel
+  has not run on Windows, so it waits there too. `close()` waits
   for the running generation the same way, which with a large `count` or on a
   slow CPU can pass core's 60-second close warning; the close still ends when the
   generation does. On Android a cancel stops the generation at once; no cancel

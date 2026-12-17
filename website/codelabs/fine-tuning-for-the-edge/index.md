@@ -64,9 +64,11 @@ both converted to `.litertlm`:
 For tool calls, the score is the model alone. `verify` also measures it with
 the runtime's tool-call grammar, which the native app turns on; Step 4 of the
 [function-calling codelab](/codelabs/function-calling-flutter-gemma) reports
-both.
+both. Its base score differs from the 9 here because it measures the published
+FunctionGemma file, not the base converted in this codelab.
 
-In the app on an iPhone 17 Pro, a reply took 0.4 to 1.4 seconds.
+In the app on an iPhone 17 Pro, measured on the same day, a reply took 0.4 to
+1.4 seconds.
 
 ### What you'll need
 
@@ -76,8 +78,9 @@ In the app on an iPhone 17 Pro, a reply took 0.4 to 1.4 seconds.
 * Disk space: LiteTune builds an environment for each stage the first time it
   runs, about 0.7 GB for training and 1.7 GB for `convert`, plus the base model,
   the tuned checkpoint and the `.litertlm` files. `litetune env` shows what its
-  environments take, and `litetune env --clean` removes them. The Forms screen
-  downloads about 600 MB of speech models on its first launch.
+  environments take, and `litetune env --clean` removes them. The app
+  downloads about 600 MB of speech models for the Forms screen when it first
+  starts.
 * Flutter and Xcode, and an iPhone with a cable or the Mac itself.
 * For the tool-call track only, access to `google/functiongemma-270m-it` on
   Hugging Face. The next step explains it.
@@ -275,8 +278,10 @@ The model for the app is
 
 ### Read the result
 
-`verify` with `--dump-rows` prints a line like
-`rows: N of M candidate answers wrong`. The candidate is the `.litertlm`.
+`verify` with `--dump-rows` writes every scored row to a file and prints a
+line like `rows: N of M candidate answers wrong`. `--dump-rows` refuses to
+write over an existing file: delete the old `rows-*.jsonl` before running the
+same command again. The candidate is the `.litertlm`.
 Held-out rows minus wrong rows is its score: compare the base with the tuned
 model, and both with the table in the Overview. Expect your numbers to be close
 to those, not equal: they come from one run on one machine.
@@ -301,8 +306,10 @@ run is not a broken one.
 Duration: 5
 
 `run.sh` runs these LiteTune commands. You can run them yourself, one at a
-time, from inside a track folder such as `train/text`, with `BASE` set to its
-base model:
+time, instead of `run.sh`, from inside a track folder such as `train/text`,
+with `BASE` set to its base model. Use a track folder `run.sh` has not filled
+yet, or delete its `data`, `tuned`, `artifacts` and `base-artifacts` folders
+first.
 
 ```bash
 cd train/text
@@ -344,11 +351,12 @@ litetune convert litertlm --model tuned/model --output-dir artifacts --train-met
 ```
 
 **verify** runs the `.litertlm` through LiteRT-LM on the CPU, on every held-out
-row, beside its float twin. For answers add `--scorer exact-text`; for JSON
-leave it out.
+row, beside its float twin. The commands below are for answers. For JSON,
+drop `--scorer exact-text` from both `verify` commands: rows with a schema are
+scored against it only without that flag.
 
 ```bash
-litetune verify --model artifacts/dynamic_wi8_afp32/model.litertlm --reference tuned/model --data data/heldout.jsonl --scorer exact-text --backend cpu
+litetune verify --model artifacts/dynamic_wi8_afp32/model.litertlm --reference tuned/model --data data/heldout.jsonl --scorer exact-text --backend cpu --dump-rows rows-tuned.jsonl
 ```
 
 **The base model** goes through the same `convert` and `verify`. Its reference
@@ -357,7 +365,7 @@ it:
 
 ```bash
 litetune convert litertlm --model $BASE --output-dir base-artifacts --recipe dynamic_wi8_afp32
-litetune verify --model base-artifacts/dynamic_wi8_afp32/model.litertlm --reference $BASE --data data/heldout.jsonl --scorer exact-text --prompt-mode runtime_rendered --backend cpu
+litetune verify --model base-artifacts/dynamic_wi8_afp32/model.litertlm --reference $BASE --data data/heldout.jsonl --scorer exact-text --prompt-mode runtime_rendered --backend cpu --dump-rows rows-base.jsonl
 cd ../..
 ```
 
@@ -386,18 +394,23 @@ instead, under the same name, and run the app again.
 
 ### On an iPhone
 
-The repository sets no signing team. Open `app/ios/Runner.xcworkspace` in
+The repository sets no signing team. Fetch the app's packages first:
+
+```bash
+cd app && flutter pub get; cd ..
+```
+
+Then open `app/ios/Runner.xcworkspace` in
 Xcode and choose your team under Signing & Capabilities. The bundle identifier
 is `dev.sashadenisov.litetuneDeviceDemo`; if Xcode asks for a unique one,
 change it there.
 
-Run the app on the iPhone once, so that its data container exists, then press
-`q` to stop `flutter run`:
+Run the app on the iPhone once in release mode, so that its data container
+exists and it can later start from the home screen. Press `q` to stop
+`flutter run`; the line then returns to the repository root:
 
 ```bash
-cd app
-flutter run
-cd ..
+cd app && flutter run --release; cd ..
 ```
 
 Then copy the model over the cable, from the repository root.
@@ -413,7 +426,7 @@ xcrun devicectl device copy to --device $DEVICE --domain-type appDataContainer -
 
 `devicectl` creates `Documents/models/` if it does not exist. For the other
 tracks, change `--source` and the file name as in the table above. Start the
-app again and open the screen of your track.
+app from the iPhone's home screen and open the screen of your track.
 
 ### On a Mac
 
@@ -436,7 +449,7 @@ Then start the built app from the Terminal, with both variables set:
 
 ```bash
 APP=$(ls -d app/build/macos/Build/Products/Release/*.app)
-MODEL_DIR=$PWD/models DEMO=forms "$APP/Contents/MacOS/$(basename "$APP" .app)"
+MODEL_DIR="$PWD/models" DEMO=forms "$APP/Contents/MacOS/$(basename "$APP" .app)"
 ```
 
 ### Try it

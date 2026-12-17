@@ -869,6 +869,33 @@ void main() {
       expect(_chunks('addQueryChunkToSession', from: before), ['Q1']);
     });
 
+    test('a blocking refusal whose rebuild fails is a StateError, and the '
+        'session stays unusable', () async {
+      _Events();
+      _replyInTurn('generateResponseForSession', [
+        'A1',
+        ('ERROR', 'decode failed'),
+        ('CONTEXT_LIMIT', _refusal),
+      ]);
+      failRebuild = 2;
+      final s = session();
+      await s.getResponse(message: _q1);
+      await expectLater(s.getResponse(message: _q2), throwsA(anything));
+
+      await expectLater(
+        s.getResponse(message: _q2),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('after a refused turn'),
+          ),
+        ),
+      );
+      expect(recreated, 2);
+      await expectLater(s.addQueryChunk(_q1), throwsStateError);
+    });
+
     test('a tagged refusal whose rebuild fails ends the turn as closed, and '
         'the session stays unusable', () async {
       final events = _Events();

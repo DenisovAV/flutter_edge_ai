@@ -90,9 +90,10 @@ final class _WordHashEmbedder implements RagEmbedder {
   }
 }
 
-/// Hands out one in-memory store per location.
+/// Hands out a fresh store on every open; stores of one location share its
+/// in-memory contents, as a real provider's share the file on disk.
 final class _MemoryStoreProvider implements VectorStoreProvider {
-  final Map<String, _MemoryStore> _stores = {};
+  final Map<String, _Location> _locations = {};
 
   @override
   String get id => 'memory';
@@ -108,14 +109,21 @@ final class _MemoryStoreProvider implements VectorStoreProvider {
 
   @override
   Future<VectorStoreRepository> createStore(VectorStoreSpec spec) async =>
-      _stores.putIfAbsent(spec.location, _MemoryStore.new);
+      _MemoryStore(_locations.putIfAbsent(spec.location, _Location.new));
+}
+
+/// What one location holds: its binding and its documents.
+final class _Location {
+  final Map<String, ({String content, List<double> vector, String? metadata})>
+  documents = {};
+  VectorStoreBinding? binding;
 }
 
 /// A brute-force cosine store. It persists nothing and supports no filters.
 final class _MemoryStore extends VectorStoreRepository {
-  final Map<String, ({String content, List<double> vector, String? metadata})>
-  _documents = {};
-  VectorStoreBinding? _binding;
+  _MemoryStore(this._location);
+
+  final _Location _location;
   FilterSchema _schema = FilterSchema.empty;
   bool _initialized = false;
 
@@ -132,15 +140,15 @@ final class _MemoryStore extends VectorStoreRepository {
   Future<void> initialize(String location) async => _initialized = true;
 
   @override
-  Future<VectorStoreBinding?> readBinding() async => _binding;
+  Future<VectorStoreBinding?> readBinding() async => _location.binding;
 
   @override
   Future<void> bind(VectorStoreBinding binding) async {
-    final existing = _binding;
+    final existing = _location.binding;
     if (existing != null && existing != binding) {
       throw VectorStoreException('This location is bound to $existing.');
     }
-    _binding = binding;
+    _location.binding = binding;
   }
 
   @override
@@ -149,7 +157,7 @@ final class _MemoryStore extends VectorStoreRepository {
     required String content,
     required List<double> embedding,
     String? metadata,
-  }) async => _documents[id] = (
+  }) async => _location.documents[id] = (
     content: content,
     vector: List.unmodifiable(embedding),
     metadata: metadata,
@@ -157,7 +165,7 @@ final class _MemoryStore extends VectorStoreRepository {
 
   @override
   Future<void> removeDocument({required String id}) async =>
-      _documents.remove(id);
+      _location.documents.remove(id);
 
   @override
   Future<List<RetrievalResult>> searchSimilar({
@@ -171,7 +179,8 @@ final class _MemoryStore extends VectorStoreRepository {
     }
     final results =
         [
-            for (final MapEntry(key: id, value: doc) in _documents.entries)
+            for (final MapEntry(key: id, value: doc)
+                in _location.documents.entries)
               RetrievalResult(
                 id: id,
                 content: doc.content,
@@ -185,12 +194,12 @@ final class _MemoryStore extends VectorStoreRepository {
 
   @override
   Future<VectorStoreStats> getStats() async => VectorStoreStats(
-    documentCount: _documents.length,
-    vectorDimension: _binding?.profile.dimension ?? 0,
+    documentCount: _location.documents.length,
+    vectorDimension: _location.binding?.profile.dimension ?? 0,
   );
 
   @override
-  Future<void> clear() async => _documents.clear();
+  Future<void> clear() async => _location.documents.clear();
 
   @override
   Future<void> flush() async {}

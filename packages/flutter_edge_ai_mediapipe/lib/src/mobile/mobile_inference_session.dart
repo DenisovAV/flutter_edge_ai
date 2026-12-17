@@ -31,6 +31,24 @@ Object _turnError(Object error) =>
       )
     : error;
 
+/// A refused turn whose native session could not be rebuilt: the context the
+/// refusal promised to keep is gone and the session is unusable, so the turn
+/// ends as [TurnEnd.closed] instead of a context limit.
+final class _SessionLostError extends StateError {
+  _SessionLostError(Object cause)
+    : super(
+        'The native session could not be rebuilt after a refused turn '
+        '($cause); this session cannot be used again.',
+      );
+}
+
+/// [error] as the turn reports it once the take-back has run: a context
+/// limit whose rebuild failed ([rebuildFailure]) is a [_SessionLostError].
+Object _afterTakeBack(Object error, Object? rebuildFailure) =>
+    error is ContextLimitException && rebuildFailure != null
+    ? _SessionLostError(rebuildFailure)
+    : error;
+
 base class MobileInferenceModelSession extends InferenceModelSession {
   final ModelType modelType;
   final ModelFileType fileType;
@@ -158,8 +176,9 @@ base class MobileInferenceModelSession extends InferenceModelSession {
   /// put the session back to what it held before the turn by itself (the
   /// clone it takes before each turn), so the log entry is taken back and
   /// nothing is replayed, unless that clone predates a replay
-  /// ([_replayPending]). Replaying is the lossy path here: a `.task` session
-  /// has no way to tell the model's reply from the user's text.
+  /// ([_replayPending]) or the turn staged nothing. Replaying is the lossy
+  /// path here: a `.task` session has no way to tell the model's reply from
+  /// the user's text.
   Future<void> _endTurn(
     String text, {
     required bool failed,
@@ -176,11 +195,12 @@ base class MobileInferenceModelSession extends InferenceModelSession {
     // The restored session holds what the snapshot held, so a system
     // instruction the refused turn carried has to go out again.
     if (before?.systemInstruction ?? false) _systemInstructionSent = false;
-    if (nativeRestored && !_replayPending) return;
-    // A refused turn that staged nothing ran over the replay alone, and the
-    // snapshot it went back to predates all of it.
-    final replay = before?.before ?? (nativeRestored ? _log.inputs : null);
-    if (replay == null) return;
+    // A turn that staged nothing generated on the session the turn before it
+    // left, whose snapshot predates that turn: a restore or a dead session
+    // loses it. A stop leaves that session as it was.
+    if (before == null && !nativeRestored && _stopAsked) return;
+    if (before != null && nativeRestored && !_replayPending) return;
+    final replay = _log.inputs;
     final recreate = recreateNative;
     if (recreate == null) return;
     _rebuildFailure = await rebuildNativeSession(
@@ -244,8 +264,9 @@ base class MobileInferenceModelSession extends InferenceModelSession {
           failed: true,
           nativeRestored: error is ContextLimitException,
         );
-        if (identical(error, e)) rethrow;
-        Error.throwWithStackTrace(error, st);
+        final thrown = _afterTakeBack(error, _rebuildFailure);
+        if (identical(thrown, e)) rethrow;
+        Error.throwWithStackTrace(thrown, st);
       }
       await _endTurn(reply, failed: false);
       return reply;
@@ -336,8 +357,9 @@ base class MobileInferenceModelSession extends InferenceModelSession {
           failed: true,
           nativeRestored: error is ContextLimitException,
         );
-        if (identical(error, e)) rethrow;
-        Error.throwWithStackTrace(error, st);
+        final thrown = _afterTakeBack(error, _rebuildFailure);
+        if (identical(thrown, e)) rethrow;
+        Error.throwWithStackTrace(thrown, st);
       } finally {
         // Run to its end, or cancelled by the consumer, which this async*
         // stream sees only at a chunk: a turn with text is kept either way.
@@ -360,6 +382,7 @@ base class MobileInferenceModelSession extends InferenceModelSession {
       getResponseAsync(),
       stopped: () => _stopAsked,
       closed: () => isClosing,
+      isCloseError: (e) => e is _SessionLostError,
       isContextLimit: (e) => e is ContextLimitException,
       completed: () => TurnEnd.endOfSequence,
     );
@@ -537,11 +560,15 @@ base class MultiSessionMobileInferenceModelSession
     _log.stage(NativeText(finalPrompt));
   }
 
-  /// See [MobileInferenceModelSession._endTurn].
+  /// See [MobileInferenceModelSession._endTurn]. [generated] is false for a
+  /// turn that failed before its generation was asked for (an input the
+  /// platform refused): with nothing staged, the native session is as the
+  /// last turn left it.
   Future<void> _endTurn(
     String text, {
     required bool failed,
     bool nativeRestored = false,
+    bool generated = true,
   }) async {
     if (isClosing) return;
     final takeBack = failed && !_stopAsked || _stopAsked && text.isEmpty;
@@ -560,11 +587,14 @@ base class MultiSessionMobileInferenceModelSession
     // The restored session holds what the snapshot held, so a system
     // instruction the refused turn carried has to go out again.
     if (before?.systemInstruction ?? false) _systemInstructionSent = false;
-    if (nativeRestored && !_replayPending) return;
-    // A refused turn that staged nothing ran over the replay alone, and the
-    // snapshot it went back to predates all of it.
-    final replay = before?.before ?? (nativeRestored ? _log.inputs : null);
-    if (replay == null) return;
+    // A turn that staged nothing generated on the session the turn before it
+    // left, whose snapshot predates that turn: a restore or a dead session
+    // loses it. A stop leaves that session as it was.
+    if (before == null && (!generated || !nativeRestored && _stopAsked)) {
+      return;
+    }
+    if (before != null && nativeRestored && !_replayPending) return;
+    final replay = _log.inputs;
     final recreate = recreateNative;
     if (recreate == null) return;
     _rebuildFailure = await rebuildNativeSession(
@@ -614,8 +644,9 @@ base class MultiSessionMobileInferenceModelSession
           failed: true,
           nativeRestored: error is ContextLimitException,
         );
-        if (identical(error, e)) rethrow;
-        Error.throwWithStackTrace(error, st);
+        final thrown = _afterTakeBack(error, _rebuildFailure);
+        if (identical(thrown, e)) rethrow;
+        Error.throwWithStackTrace(thrown, st);
       }
       await _endTurn(reply, failed: false);
       return reply;
@@ -645,6 +676,7 @@ base class MultiSessionMobileInferenceModelSession
       (Object, StackTrace)? error,
       bool cancelled = false,
       bool nativeRestored = false,
+      bool generated = true,
     }) async {
       if (finished) return;
       finished = true;
@@ -657,6 +689,7 @@ base class MultiSessionMobileInferenceModelSession
           text.toString(),
           failed: error != null,
           nativeRestored: nativeRestored,
+          generated: generated,
         );
       } finally {
         if (mutexHeld) {
@@ -664,7 +697,10 @@ base class MultiSessionMobileInferenceModelSession
           generationMutex.release();
         }
         if (error != null && !controller.isClosed) {
-          controller.addError(error.$1, error.$2);
+          controller.addError(
+            _afterTakeBack(error.$1, _rebuildFailure),
+            error.$2,
+          );
         }
         if (!controller.isClosed) await controller.close();
       }
@@ -695,7 +731,8 @@ base class MultiSessionMobileInferenceModelSession
             // {code: ERROR, sessionId, message} (not an EventChannel error,
             // which would be broadcast to every session and lose the id).
             // A refused input comes with its own code and a session the native
-            // side has already restored, so nothing is replayed for it.
+            // side has already restored; _endTurn decides whether that
+            // restore kept the history or it has to be replayed.
             if (event['code'] == 'CONTEXT_LIMIT') {
               unawaited(
                 endTurn(
@@ -750,7 +787,9 @@ base class MultiSessionMobileInferenceModelSession
               ),
         );
       } catch (e, st) {
-        await endTurn(error: (e, st));
+        // Before the generation was asked for: an input the platform
+        // refused, the lock or the listen.
+        await endTurn(error: (e, st), generated: false);
       }
     };
 
@@ -771,6 +810,7 @@ base class MultiSessionMobileInferenceModelSession
       getResponseAsync(),
       stopped: () => _stopAsked,
       closed: () => isClosing,
+      isCloseError: (e) => e is _SessionLostError,
       isContextLimit: (e) => e is ContextLimitException,
       completed: () => TurnEnd.endOfSequence,
     );

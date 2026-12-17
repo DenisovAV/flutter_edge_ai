@@ -103,17 +103,23 @@ void main() {
 
   group('createSession session', () {
     late int recreated;
+
+    /// The rebuild that fails, counted from 1; null when none does.
+    int? failRebuild;
     MobileInferenceModelSession session() => MobileInferenceModelSession(
       modelType: ModelType.gemmaIt,
       fileType: ModelFileType.task,
       onClose: () {},
       systemInstruction: 'Be brief',
       supportImage: false,
-      recreateNative: () async => recreated++,
+      recreateNative: () async {
+        if (++recreated == failRebuild) throw StateError('create failed');
+      },
     );
 
     setUp(() {
       recreated = 0;
+      failRebuild = null;
       _record(
         [
           'addQueryChunk',
@@ -254,10 +260,201 @@ void main() {
         expect(_chunks('addQueryChunk', from: before), ['Q1']);
       },
     );
+    test(
+      'a second refusal after a rebuild replays the history again',
+      () async {
+        _Events();
+        _replyInTurn('generateResponse', [
+          'A1',
+          ('ERROR', 'decode failed'),
+          ('CONTEXT_LIMIT', _refusal),
+          ('CONTEXT_LIMIT', _refusal),
+        ]);
+        final s = session();
+        await s.getResponse(message: _q1);
+        final history = _chunks('addQueryChunk');
+        await expectLater(s.getResponse(message: _q2), throwsA(anything));
+        await expectLater(
+          s.getResponse(message: _q2),
+          throwsA(isA<ContextLimitException>()),
+        );
+        expect(recreated, 2);
+
+        // The replay after the first refusal went into a new session, whose
+        // snapshot is empty again.
+        final before = _calls.length;
+        await expectLater(
+          s.getResponse(message: _q2),
+          throwsA(isA<ContextLimitException>()),
+        );
+        expect(recreated, 3);
+        expect(_chunks('addQueryChunk', from: before), [
+          contains('Q2'),
+          ...history,
+          contains('A1'),
+        ]);
+      },
+    );
+
+    test('a stop with text after a rebuild runs over the replay: a later '
+        'refusal replays nothing', () async {
+      final events = _Events();
+      _replyInTurn('generateResponse', [
+        'A1',
+        ('ERROR', 'decode failed'),
+        ('CONTEXT_LIMIT', _refusal),
+      ]);
+      final s = session();
+      await s.getResponse(message: _q1);
+      await expectLater(s.getResponse(message: _q2), throwsA(anything));
+      expect(recreated, 1);
+
+      final text = s.getResponseAsync(message: _q2).toList();
+      await pumpEventQueue();
+      events.current.success({'partialResult': 'A2'});
+      await s.stopGeneration();
+      events.current.endOfStream();
+      expect(await text, ['A2']);
+
+      final before = _calls.length;
+      await expectLater(
+        s.getResponse(message: _q1),
+        throwsA(isA<ContextLimitException>()),
+      );
+      expect(recreated, 1);
+      expect(_chunks('addQueryChunk', from: before), ['Q1']);
+    });
+
+    test(
+      'a refusal after a rebuild that replayed nothing rebuilds nothing',
+      () async {
+        _Events();
+        _replyInTurn('generateResponse', [
+          ('ERROR', 'decode failed'),
+          ('CONTEXT_LIMIT', _refusal),
+        ]);
+        final s = session();
+        // The first turn fails: rebuilt, with nothing to replay.
+        await expectLater(s.getResponse(message: _q1), throwsA(anything));
+        expect(recreated, 1);
+
+        await expectLater(
+          s.getResponse(message: _q2),
+          throwsA(isA<ContextLimitException>()),
+        );
+        expect(recreated, 1);
+      },
+    );
+
+    test('a refused turn that staged nothing takes the turn before it back '
+        'in: its snapshot predates that turn', () async {
+      _Events();
+      _replyInTurn('generateResponse', ['A1', ('CONTEXT_LIMIT', _refusal)]);
+      final s = session();
+      await s.getResponse(message: _q1);
+      final history = _chunks('addQueryChunk');
+
+      final before = _calls.length;
+      await expectLater(s.getResponse(), throwsA(isA<ContextLimitException>()));
+      expect(recreated, 1);
+      expect(_chunks('addQueryChunk', from: before), [
+        ...history,
+        contains('A1'),
+      ]);
+    });
+
+    test('a failed turn that staged nothing rebuilds: the dead session would '
+        'go back to a snapshot without the replay', () async {
+      _Events();
+      _replyInTurn('generateResponse', [
+        'A1',
+        ('ERROR', 'decode failed'),
+        ('ERROR', 'Graph has errors'),
+      ]);
+      final s = session();
+      await s.getResponse(message: _q1);
+      final history = _chunks('addQueryChunk');
+      await expectLater(s.getResponse(message: _q2), throwsA(anything));
+      expect(recreated, 1);
+
+      final before = _calls.length;
+      await expectLater(s.getResponse(), throwsA(anything));
+      expect(recreated, 2);
+      expect(_chunks('addQueryChunk', from: before), [
+        ...history,
+        contains('A1'),
+      ]);
+    });
+
+    test('a refusal whose rebuild fails is a StateError, and the session '
+        'stays unusable', () async {
+      _Events();
+      _replyInTurn('generateResponse', [
+        'A1',
+        ('ERROR', 'decode failed'),
+        ('CONTEXT_LIMIT', _refusal),
+      ]);
+      failRebuild = 2;
+      final s = session();
+      await s.getResponse(message: _q1);
+      await expectLater(s.getResponse(message: _q2), throwsA(anything));
+
+      await expectLater(
+        s.getResponse(message: _q2),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('after a refused turn'),
+          ),
+        ),
+      );
+      await expectLater(s.addQueryChunk(_q1), throwsStateError);
+    });
+    test(
+      'a stop of a turn that staged nothing leaves the session alone',
+      () async {
+        final events = _Events();
+        _replyInTurn('generateResponse', ['A1']);
+        final s = session();
+        await s.getResponse(message: _q1);
+
+        final text = s.getResponseAsync().toList();
+        await pumpEventQueue();
+        await s.stopGeneration();
+        events.current.endOfStream();
+        expect(await text, isEmpty);
+        expect(recreated, 0);
+      },
+    );
+
+    test(
+      'a streamed refusal whose rebuild fails ends the turn as closed',
+      () async {
+        final events = _Events();
+        _replyInTurn('generateResponse', ['A1', ('ERROR', 'decode failed')]);
+        failRebuild = 2;
+        final s = session();
+        await s.getResponse(message: _q1);
+        await expectLater(s.getResponse(message: _q2), throwsA(anything));
+
+        await s.addQueryChunk(_q2);
+        final turn = s.startTurn();
+        final text = turn.text.toList();
+        await pumpEventQueue();
+        events.current.error(code: 'CONTEXT_LIMIT', message: _refusal);
+        expect(await text, isEmpty);
+        expect(await turn.end, TurnEnd.closed);
+        await expectLater(s.addQueryChunk(_q1), throwsStateError);
+      },
+    );
   });
 
   group('openSession session', () {
     late int recreated;
+
+    /// The rebuild that fails, counted from 1; null when none does.
+    int? failRebuild;
     MultiSessionMobileInferenceModelSession session() =>
         MultiSessionMobileInferenceModelSession(
           sessionId: 3,
@@ -268,11 +465,14 @@ void main() {
           generationMutex: Mutex(),
           onClose: () {},
           systemInstruction: 'Be brief',
-          recreateNative: () async => recreated++,
+          recreateNative: () async {
+            if (++recreated == failRebuild) throw StateError('create failed');
+          },
         );
 
     setUp(() {
       recreated = 0;
+      failRebuild = null;
       _record([
         'addQueryChunkToSession',
         'generateResponseAsyncForSession',
@@ -422,6 +622,280 @@ void main() {
         ]);
       },
     );
+
+    test('a refused turn that staged nothing takes the turn before it back '
+        'in: its snapshot predates that turn', () async {
+      _Events();
+      _replyInTurn('generateResponseForSession', [
+        'A1',
+        ('CONTEXT_LIMIT', _refusal),
+      ]);
+      final s = session();
+      await s.getResponse(message: _q1);
+      final history = _chunks('addQueryChunkToSession');
+
+      final before = _calls.length;
+      await expectLater(s.getResponse(), throwsA(isA<ContextLimitException>()));
+      expect(recreated, 1);
+      expect(_chunks('addQueryChunkToSession', from: before), [
+        ...history,
+        contains('A1'),
+      ]);
+    });
+
+    test('a failed turn that staged nothing rebuilds', () async {
+      _Events();
+      _replyInTurn('generateResponseForSession', [
+        'A1',
+        ('ERROR', 'Graph has errors'),
+      ]);
+      final s = session();
+      await s.getResponse(message: _q1);
+      final history = _chunks('addQueryChunkToSession');
+
+      final before = _calls.length;
+      await expectLater(s.getResponse(), throwsA(anything));
+      expect(recreated, 1);
+      expect(_chunks('addQueryChunkToSession', from: before), [
+        ...history,
+        contains('A1'),
+      ]);
+    });
+
+    test(
+      'a stop of a turn that staged nothing leaves the session alone',
+      () async {
+        final events = _Events();
+        _replyInTurn('generateResponseForSession', ['A1']);
+        final s = session();
+        await s.getResponse(message: _q1);
+
+        final text = s.getResponseAsync().toList();
+        await pumpEventQueue();
+        await s.stopGeneration();
+        events.current.success({
+          'partialResult': '',
+          'done': true,
+          'sessionId': 3,
+        });
+        expect(await text, isEmpty);
+        expect(recreated, 0);
+      },
+    );
+
+    test('an input the platform refuses before staging leaves the session '
+        'alone', () async {
+      _Events();
+      _replyInTurn('generateResponseForSession', ['A1']);
+      final s = session();
+      await s.getResponse(message: _q1);
+      const codec = PlatformService.pigeonChannelCodec;
+      _messenger.setMockMessageHandler('${_prefix}addQueryChunkToSession', (
+        message,
+      ) async {
+        return codec.encodeMessage(<Object?>[
+          'ERROR',
+          'Another session of this engine was still generating',
+          null,
+        ]);
+      });
+
+      await expectLater(
+        s.getResponseAsync(message: _q2).toList(),
+        throwsA(anything),
+      );
+      expect(recreated, 0);
+    });
+
+    test(
+      'a refusal after a rebuild that replayed nothing rebuilds nothing',
+      () async {
+        _Events();
+        _replyInTurn('generateResponseForSession', [
+          ('ERROR', 'decode failed'),
+          ('CONTEXT_LIMIT', _refusal),
+        ]);
+        final s = session();
+        await expectLater(s.getResponse(message: _q1), throwsA(anything));
+        expect(recreated, 1);
+
+        await expectLater(
+          s.getResponse(message: _q2),
+          throwsA(isA<ContextLimitException>()),
+        );
+        expect(recreated, 1);
+      },
+    );
+
+    test(
+      'a refusal after a kept turn on a rebuilt session replays nothing',
+      () async {
+        _Events();
+        _replyInTurn('generateResponseForSession', [
+          'A1',
+          ('ERROR', 'decode failed'),
+          'A2',
+          ('CONTEXT_LIMIT', _refusal),
+        ]);
+        final s = session();
+        await s.getResponse(message: _q1);
+        await expectLater(s.getResponse(message: _q2), throwsA(anything));
+        await s.getResponse(message: _q2);
+
+        final before = _calls.length;
+        await expectLater(
+          s.getResponse(message: _q1),
+          throwsA(isA<ContextLimitException>()),
+        );
+        expect(recreated, 1);
+        expect(_chunks('addQueryChunkToSession', from: before), ['Q1']);
+      },
+    );
+
+    test('a refused turn that staged nothing after a rebuild replays the '
+        'history again', () async {
+      _Events();
+      _replyInTurn('generateResponseForSession', [
+        'A1',
+        ('ERROR', 'decode failed'),
+        ('CONTEXT_LIMIT', _refusal),
+      ]);
+      final s = session();
+      await s.getResponse(message: _q1);
+      final history = _chunks('addQueryChunkToSession');
+      await expectLater(s.getResponse(message: _q2), throwsA(anything));
+
+      final before = _calls.length;
+      await expectLater(s.getResponse(), throwsA(isA<ContextLimitException>()));
+      expect(recreated, 2);
+      expect(_chunks('addQueryChunkToSession', from: before), [
+        ...history,
+        contains('A1'),
+      ]);
+    });
+
+    test('a tagged refusal of a turn that staged nothing after a rebuild '
+        'replays the history again', () async {
+      final events = _Events();
+      _replyInTurn('generateResponseForSession', [
+        'A1',
+        ('ERROR', 'decode failed'),
+      ]);
+      final s = session();
+      await s.getResponse(message: _q1);
+      final history = _chunks('addQueryChunkToSession');
+      await expectLater(s.getResponse(message: _q2), throwsA(anything));
+
+      final before = _calls.length;
+      final text = s.getResponseAsync().toList();
+      await pumpEventQueue();
+      events.current.success({
+        'code': 'CONTEXT_LIMIT',
+        'message': _refusal,
+        'sessionId': 3,
+      });
+      await expectLater(text, throwsA(isA<ContextLimitException>()));
+      expect(recreated, 2);
+      expect(_chunks('addQueryChunkToSession', from: before), [
+        ...history,
+        contains('A1'),
+      ]);
+    });
+
+    test(
+      'a second refusal after a rebuild replays the history again',
+      () async {
+        _Events();
+        _replyInTurn('generateResponseForSession', [
+          'A1',
+          ('ERROR', 'decode failed'),
+          ('CONTEXT_LIMIT', _refusal),
+          ('CONTEXT_LIMIT', _refusal),
+        ]);
+        final s = session();
+        await s.getResponse(message: _q1);
+        final history = _chunks('addQueryChunkToSession');
+        await expectLater(s.getResponse(message: _q2), throwsA(anything));
+        await expectLater(
+          s.getResponse(message: _q2),
+          throwsA(isA<ContextLimitException>()),
+        );
+        expect(recreated, 2);
+
+        final before = _calls.length;
+        await expectLater(
+          s.getResponse(message: _q2),
+          throwsA(isA<ContextLimitException>()),
+        );
+        expect(recreated, 3);
+        expect(_chunks('addQueryChunkToSession', from: before), [
+          contains('Q2'),
+          ...history,
+          contains('A1'),
+        ]);
+      },
+    );
+
+    test('a stop with text after a rebuild runs over the replay: a later '
+        'refusal replays nothing', () async {
+      final events = _Events();
+      _replyInTurn('generateResponseForSession', [
+        'A1',
+        ('ERROR', 'decode failed'),
+        ('CONTEXT_LIMIT', _refusal),
+      ]);
+      final s = session();
+      await s.getResponse(message: _q1);
+      await expectLater(s.getResponse(message: _q2), throwsA(anything));
+      expect(recreated, 1);
+
+      final text = s.getResponseAsync(message: _q2).toList();
+      await pumpEventQueue();
+      events.current.success({'partialResult': 'A2', 'sessionId': 3});
+      await s.stopGeneration();
+      events.current.success({
+        'partialResult': '',
+        'done': true,
+        'sessionId': 3,
+      });
+      expect(await text, ['A2']);
+
+      final before = _calls.length;
+      await expectLater(
+        s.getResponse(message: _q1),
+        throwsA(isA<ContextLimitException>()),
+      );
+      expect(recreated, 1);
+      expect(_chunks('addQueryChunkToSession', from: before), ['Q1']);
+    });
+
+    test('a tagged refusal whose rebuild fails ends the turn as closed, and '
+        'the session stays unusable', () async {
+      final events = _Events();
+      _replyInTurn('generateResponseForSession', [
+        'A1',
+        ('ERROR', 'decode failed'),
+      ]);
+      failRebuild = 2;
+      final s = session();
+      await s.getResponse(message: _q1);
+      await expectLater(s.getResponse(message: _q2), throwsA(anything));
+
+      await s.addQueryChunk(_q2);
+      final turn = s.startTurn();
+      final text = turn.text.toList();
+      await pumpEventQueue();
+      events.current.success({
+        'code': 'CONTEXT_LIMIT',
+        'message': _refusal,
+        'sessionId': 3,
+      });
+      // Not a context limit: the context is gone, so core is told the
+      // session closed.
+      expect(await text, isEmpty);
+      expect(await turn.end, TurnEnd.closed);
+      await expectLater(s.addQueryChunk(_q1), throwsStateError);
+    });
 
     test('a plain ERROR is still a plain failure, and it is taken back by '
         'rebuilding', () async {

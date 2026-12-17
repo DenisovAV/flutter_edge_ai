@@ -1,7 +1,7 @@
 # Platform support
 
 The connector provides GGUF inference through llamadart on Android, iOS, macOS,
-Windows, Linux and Web. Version 0.4.0, like 0.3.0, requires Flutter 3.47+ (with its Dart 3.13),
+Windows, Linux and Web. Version 0.5.0, like 0.4.0 and 0.3.0, requires Flutter 3.47+ (with its Dart 3.13),
 core 2.9.2+ (`flutter_edge_ai: >=2.9.2 <2.10.0`; 0.2.1 required core 2.9.0+, 0.2.0
 core 2.6.0+) and
 llamadart `^0.30.0` (0.3.0 used `^0.29.0`; 0.2.x used `^0.20.1`; 0.1.0 used
@@ -339,6 +339,25 @@ request can load CPU instead; with `false`, the request fails. The diagnostic
 GPU timings above describe the measured unguarded path.
 See the [embedding guide](embeddings.md) for the supported model profile and
 reproducible checks.
+
+## Image generation (0.5.0)
+
+`LlamaImageGeneratorProvider` (experimental) runs text-to-image through
+llamadart 0.30.0's `stable_diffusion` runtime; setup, limits and licences are in
+[image generation](image_generation.md). SD-Turbo f16-q8_0 + TAESD, 512 × 512,
+one step:
+
+| Platform | Backend | Status |
+| --- | --- | --- |
+| Linux x64 | CPU | Ran 2026-12-16: 5.5 s a warm image, seed repeat, batch, cancel and close in sampling (run to the image's end), queue |
+| Linux x64 | Vulkan (RTX 3050 Laptop, Intel ADL GT2) | Ran 2026-12-16: 0.43 s and 6.3 s a warm image, same checks; unset picks Vulkan |
+| Android arm64, Armv8.0 CPU | — | Refused by llamadart (`requires Armv8.2 dot-product and fp16`), vivo 1933 (SD712), through `flutter test` and `am instrument` |
+| Android arm64, Armv8.2+ | CPU | Not run (immediate cancel included) |
+| Android x86_64 | — | No runtime; refused (`not published for android-x64`) |
+| Windows x64 | CPU (`gpu` is refused) | Not run; a cancel runs to the image's end; llamadart never refuses a load for memory |
+| iOS, macOS | — | Not run; needs a companion package the provider does not set up |
+| Linux arm64 | — | Not run |
+| Web | — | Not supported: `canHandle` is false |
 
 ## Core 2.5.0 model ownership
 

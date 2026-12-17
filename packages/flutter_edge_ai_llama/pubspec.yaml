@@ -1,6 +1,6 @@
 name: flutter_edge_ai_llama
-description: Cross-platform GGUF inference and EmbeddingGemma 2 text embeddings (native, and web from 0.4.0) for Flutter Edge AI, powered by llamadart.
-version: 0.4.0
+description: GGUF inference, EmbeddingGemma 2 text embeddings (native and web) and experimental text-to-image for Flutter Edge AI, powered by llamadart.
+version: 0.5.0
 homepage: https://flutteredge.ai
 repository: https://github.com/DenisovAV/flutter_edge_ai/tree/main/packages/flutter_edge_ai_llama
 

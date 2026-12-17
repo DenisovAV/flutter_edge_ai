@@ -1,7 +1,7 @@
 # llama.cpp adapter maintenance
 
 Version 0.2.0 requires core 2.6.0+ through public engine libraries; 0.3.0 targets
-llamadart `^0.29.0` and 0.4.0 `^0.30.0` (0.2.0 to 0.2.2 shipped on 0.20.1; 0.1.0 shipped on 0.17.5; 0.0.3 to 0.0.5 used SDK
+llamadart `^0.29.0` and 0.4.0 and 0.5.0 `^0.30.0` (0.2.0 to 0.2.2 shipped on 0.20.1; 0.1.0 shipped on 0.17.5; 0.0.3 to 0.0.5 used SDK
 0.15.1 / companion 0.15.0). Keep source qualification
 separate from hosted consumer qualification. Inference routes by declared type.
 LlamaEmbeddingBackend registers self-contained GGUF through core's embedding SPI; see doc/embeddings.md.
@@ -11,7 +11,8 @@ LlamaEmbeddingBackend registers self-contained GGUF through core's embedding SPI
 - Run `python3 tool/verify.py contracts` and `python3 tool/verify.py package`.
   The latter validates hosted consumers without workspace resolution or overrides.
 - Shipped code uses `engine.dart` and conditional `engine_web.dart`, never core src.
-- Public exports are the inference provider, embedding backend and projector resolver. Tool messages use core types.
+- Public exports are the inference provider, embedding backend, projector resolver
+  and image generator provider ([image generation](doc/image_generation.md)). Tool messages use core types.
   Implementation classes and diagnostics stay internal; the loader factory is internal and test-only.
 - Model/device lanes require machine-reported execution of the selected smoke.
   Optional features use `verify.py capabilities` with explicit compatible fixtures.

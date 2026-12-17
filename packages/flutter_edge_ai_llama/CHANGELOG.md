@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0
+
+- Experimental text-to-image through llamadart's image runtime: `LlamaImageGeneratorProvider` (#866).
+
 ## 0.4.0
 
 - EmbeddingGemma 2 GGUF text embeddings on the web, on CPU and WebGPU, with exact overflow counts.

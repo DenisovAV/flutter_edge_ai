@@ -21,7 +21,20 @@ dependencies:
 hooks:
   user_defines:
     llamadart:
-      llamadart_native_runtimes: [llama_cpp]
+      # stable_diffusion for LlamaImageGeneratorProvider
+      # (integration_test/image_generation_smoke_test.dart); no Apple
+      # companion yet, so Apple keeps llama_cpp alone.
+      llamadart_native_runtimes:
+        default: [llama_cpp]
+        platforms:
+          android: [llama_cpp, stable_diffusion]
+          linux: [llama_cpp, stable_diffusion]
+          windows: [llama_cpp, stable_diffusion]
+      # Without it the image runtime follows llamadart_native_backends ([cpu]).
+      llamadart_stable_diffusion_backends:
+        platforms:
+          linux: [vulkan]
+          windows: [vulkan]
       llamadart_native_backends:
         platforms:
           android: [cpu]

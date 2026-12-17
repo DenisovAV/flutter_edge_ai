@@ -13,7 +13,8 @@ Duration: 3
 ### What you'll do
 
 You will fine-tune a small language model on your own laptop, on the CPU, and
-then run it in a Flutter app on a phone. The model never leaves your machines.
+then run it in a Flutter app on a phone. Your fine-tuned model never leaves
+your machines.
 
 The pipeline has four commands, all from [LiteTune](https://litetune.dev)
 0.12.0:
@@ -53,22 +54,33 @@ with an Apple M4 Pro, on the CPU. The scores are right answers on the held-out
 rows, for the base model and for the fine-tuned one, both converted to
 `.litertlm`:
 
-| Track | Held-out rows | Base | Fine-tuned | prepare + tune + convert + verify |
+| Track | Held-out rows | Base | Fine-tuned | prepare, tune, convert and verify of the fine-tuned model |
 |---|---|---|---|---|
 | Tool calls | 18 | 9 | 16 | about 4 minutes |
 | Answers | 120 | 49 | 91 | about 38 minutes, 30 of them in `tune` |
 | JSON | 120 | 0 | 102 | about 19 minutes: `tune` 7 min 14 s, `verify` 10 min 20 s |
 
-The answers run shared the CPU with other builds, so yours may be faster.
+The times leave out the base model's own `convert` and `verify`, which you
+also run. The answers run shared the CPU with other builds, so yours may be
+faster.
+
+For tool calls, the score is the model alone. `verify` also measures it with
+the runtime's tool-call grammar, which the native app turns on; Step 4 of the
+[function-calling codelab](/codelabs/function-calling-flutter-gemma) reports
+both.
 In the app on an iPhone 17 Pro, a reply took 0.4 to 1.4 seconds.
 
 ### What you'll need
 
 * A Mac with Apple Silicon, or a Linux x86_64 machine. `convert` runs only on
-  these two.
-* A few GB of free disk space. LiteTune builds an environment for each stage
-  the first time it runs, and the one for `convert` alone is about 1.7 GB.
-* Flutter, and an iPhone with a cable, or the Mac itself, to run the app.
+  these two. On Linux, install `libvulkan1` first
+  (`sudo apt-get install -y libvulkan1`), or every `litetune` command fails.
+* Disk space: LiteTune builds an environment for each stage the first time it
+  runs, about 0.7 GB for training and 1.7 GB for `convert`, plus the base model,
+  the tuned checkpoint and the `.litertlm` files. `litetune env` shows what its
+  environments take, and `litetune env --clean` removes them.
+* For the app: a Mac with Flutter and Xcode, and an iPhone with a cable or the
+  Mac itself.
 * For the tool-call track only, access to `google/functiongemma-270m-it` on
   Hugging Face. The next step explains it.
 
@@ -111,7 +123,7 @@ export LITETUNE_DEVICE=cpu
 ```
 
 Run every later command in this terminal. A new terminal loses the activated
-environment and this variable: if you open one, run
+environment and this variable: if you open one, go back to `edge-tuning`, run
 `source .venv/bin/activate` and the `export` line again.
 
 ### Hugging Face access
@@ -132,9 +144,10 @@ and JSON tracks need no token.
 ## Pick a track
 Duration: 2
 
-Each track works in a folder of its own inside `edge-tuning`. The answers and
-JSON tracks also set `BASE` to their base model, so that the commands in the
-later steps are the same for both.
+Each track works in a folder of its own inside `edge-tuning`. Run the block of
+your track from `edge-tuning`. The answers and JSON tracks also set `BASE` to
+their base model, so that the commands in the later steps are the same for
+both.
 
 **Tool calls.** Uses the data of the function-calling codelab. Its commands
 differ a little from the other two tracks, and each later step lists them
@@ -161,8 +174,8 @@ cd forms
 export BASE=LiquidAI/LFM2.5-350M
 ```
 
-You can do all three tracks. Run each one in its own folder, and set `BASE`
-again when you switch.
+You can do all three tracks. To switch, `cd ..` back to `edge-tuning`, then run
+the block of the next track, which also sets `BASE` again.
 
 ## Get the data
 Duration: 5
@@ -198,8 +211,8 @@ wc -l raw.jsonl
 These two datasets are not hosted here. A script downloads each one from its
 source and writes `raw.jsonl`. The scripts are in the app's repository,
 [DenisovAV/fine-tuning-for-the-edge](https://github.com/DenisovAV/fine-tuning-for-the-edge).
-Clone it into `edge-tuning`, next to your track folders. You need it for the
-app later as well:
+Clone it into `edge-tuning`, next to your track folders, unless you already
+did for another track. You need it for the app later as well:
 
 ```bash
 git clone https://github.com/DenisovAV/fine-tuning-for-the-edge.git ../fine-tuning-for-the-edge
@@ -283,8 +296,7 @@ base model, so it takes longer than later runs.
 ### Tool calls
 
 One epoch at a learning rate of 1e-5, the setting of the function-calling
-codelab, whose Step 4 explains why that gentle setting is enough. About 3
-minutes on the M4 Pro:
+codelab, whose Step 4 explains why that gentle setting is enough:
 
 ```bash
 litetune tune --model google/functiongemma-270m-it --data data/train.jsonl --output-dir tuned --method lora --epochs 1 --learning-rate 1e-5 --dtype float32 --prompt-mode runtime_rendered --declarations tools.json
@@ -292,7 +304,7 @@ litetune tune --model google/functiongemma-270m-it --data data/train.jsonl --out
 
 ### Answers and JSON
 
-Two epochs at LiteTune's default LoRA learning rate. About 30 minutes for
+Two epochs at LiteTune's default LoRA learning rate, 2e-4. About 30 minutes for
 answers and 7 minutes for JSON on the M4 Pro:
 
 ```bash
@@ -406,7 +418,8 @@ passes `--prompt-mode runtime_rendered` to score it the way the app calls it.
 
 ### Read the result
 
-Each run prints a line like `rows: N of M candidate answers wrong`. The
+With `--dump-rows`, each run prints a line like
+`rows: N of M candidate answers wrong`. The
 candidate is the `.litertlm`. Held-out rows minus wrong rows is its score:
 compare the base with the tuned model, and both with the table in the
 Overview. Expect your numbers to be close to those, not equal: they come from
@@ -461,17 +474,20 @@ the app again.
 
 ### On an iPhone
 
-Run the app on the iPhone once, so that its data container exists. From
-`edge-tuning`:
+Run the app on the iPhone once, so that its data container exists. A fresh
+clone has no signing team: open `ios/Runner.xcworkspace` in Xcode, choose your
+team under Signing & Capabilities, and change the bundle identifier if Xcode
+asks for a unique one. From `edge-tuning`:
 
 ```bash
 cd fine-tuning-for-the-edge/app
 flutter run
 ```
 
-Then copy the model over the cable. `xcrun devicectl list devices` lists your
-iPhone's identifier, and the repository's README gives the app's bundle
-identifier. Set both, then copy. This example is the JSON track; for the others
+Press `q` to stop `flutter run`, then copy the model over the cable.
+`xcrun devicectl list devices` lists your iPhone's identifier. The bundle
+identifier is the one Xcode shows under Signing & Capabilities. Set both, then
+copy. This example is the JSON track; for the others
 use your own track folder and `tools.litertlm` or `text.litertlm`:
 
 ```bash

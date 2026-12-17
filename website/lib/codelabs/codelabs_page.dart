@@ -60,7 +60,7 @@ class CodelabsPage extends StatelessComponent {
           'it to .litertlm, check it on held-out examples against the base, '
           'and run it in a Flutter app on a phone. Pick a track: tool calls, '
           'one-word answers or JSON forms.',
-      duration: '1 hr 30 min',
+      duration: '1 hr 20 min',
       level: 'Intermediate',
       tags: ['fine-tuning', 'LiteTune', '.litertlm'],
       accent: Brand.orange,

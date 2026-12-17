@@ -1,3 +1,6 @@
+## 1.3.1
+- Require `flutter_edge_ai` ^2.3.1 (lower-bound fix); add an example.
+
 ## 1.3.0
 - `RagIndex.removeWhere(filter)`: remove documents by metadata filter, returns the count (#860).
 

@@ -1,0 +1,211 @@
+// ignore_for_file: avoid_print
+import 'dart:math' as math;
+
+import 'package:flutter_edge_ai_rag/flutter_edge_ai_rag.dart';
+
+/// Registers a vector-store provider, opens a [RagIndex] with an embedder,
+/// adds documents and searches them.
+///
+/// Both the store and the embedder are in-memory stand-ins so the example
+/// needs no model and no native code. In an app the store comes from
+/// `flutter_edge_ai_sqlite` or `flutter_edge_ai_qdrant`, and the embedder is
+/// `FlutterEdgeAiActiveEmbedder.forActiveModel(namespace: ...)` over an
+/// embedding model installed with `FlutterEdgeAi.installEmbedder()`.
+Future<void> main() async {
+  final rag = FlutterEdgeAiRag(providers: [_MemoryStoreProvider()]);
+
+  final spec = VectorStoreSpec(providerId: 'memory', location: 'knowledge');
+  if (!rag.canOpen(spec)) {
+    throw UnsupportedError('No provider can open $spec');
+  }
+
+  final index = await rag.open(spec: spec, embedder: _WordHashEmbedder());
+  try {
+    await index.add(
+      id: 'flutter',
+      document: EmbeddingInput.text('Flutter builds apps for six platforms.'),
+    );
+    await index.add(
+      id: 'gemma',
+      document: EmbeddingInput.text('Gemma models run on the device.'),
+    );
+
+    final hits = await index.search(
+      query: EmbeddingInput.text('Which models run on the device?'),
+      topK: 1,
+    );
+    for (final hit in hits) {
+      print('${hit.id}: ${hit.content} (${hit.similarity.toStringAsFixed(2)})');
+    }
+  } finally {
+    await index.dispose();
+  }
+}
+
+/// A toy embedder: each word is hashed into one of [_dimension] buckets and
+/// the counts are normalised. It only shows the [RagEmbedder] contract; its
+/// vectors carry no meaning beyond shared words.
+final class _WordHashEmbedder implements RagEmbedder {
+  static const _dimension = 16;
+
+  @override
+  Future<EmbeddingProfile> resolveProfile() async =>
+      EmbeddingProfile(id: 'example-word-hash-v1', dimension: _dimension);
+
+  @override
+  Set<EmbeddingModality> get modalities => const {EmbeddingModality.text};
+
+  @override
+  Future<List<double>> embedDocument(EmbeddingInput document) async =>
+      _embed(document);
+
+  @override
+  Future<List<double>> embedQuery(
+    EmbeddingInput query, {
+    required EmbeddingModality documentModality,
+  }) async => _embed(query);
+
+  static List<double> _embed(EmbeddingInput input) {
+    final text = input.text;
+    if (text == null) {
+      throw ArgumentError.value(input, 'input', 'this embedder reads text');
+    }
+    final vector = List<double>.filled(_dimension, 0);
+    for (final word in text.toLowerCase().split(RegExp(r'[^a-z0-9]+'))) {
+      if (word.isEmpty) continue;
+      vector[_stableHash(word) % _dimension] += 1;
+    }
+    final norm = math.sqrt(vector.fold<double>(0, (sum, v) => sum + v * v));
+    return [for (final v in vector) norm == 0 ? 0 : v / norm];
+  }
+
+  /// FNV-1a over the code units, so a word lands in the same bucket on every
+  /// run and platform (unlike `String.hashCode`).
+  static int _stableHash(String word) {
+    var hash = 0x811c9dc5;
+    for (final unit in word.codeUnits) {
+      hash = ((hash ^ unit) * 0x01000193) & 0xffffffff;
+    }
+    return hash;
+  }
+}
+
+/// Hands out one in-memory store per location.
+final class _MemoryStoreProvider implements VectorStoreProvider {
+  final Map<String, _MemoryStore> _stores = {};
+
+  @override
+  String get id => 'memory';
+
+  @override
+  String get name => 'In-memory example store';
+
+  @override
+  int get priority => 0;
+
+  @override
+  bool canHandle(VectorStoreSpec spec) => true;
+
+  @override
+  Future<VectorStoreRepository> createStore(VectorStoreSpec spec) async =>
+      _stores.putIfAbsent(spec.location, _MemoryStore.new);
+}
+
+/// A brute-force cosine store. It persists nothing and supports no filters.
+final class _MemoryStore extends VectorStoreRepository {
+  final Map<String, ({String content, List<double> vector, String? metadata})>
+  _documents = {};
+  VectorStoreBinding? _binding;
+  FilterSchema _schema = FilterSchema.empty;
+  bool _initialized = false;
+
+  @override
+  bool get isInitialized => _initialized;
+
+  @override
+  FilterSchema get filterSchema => _schema;
+
+  @override
+  void configure(FilterSchema schema) => _schema = schema;
+
+  @override
+  Future<void> initialize(String location) async => _initialized = true;
+
+  @override
+  Future<VectorStoreBinding?> readBinding() async => _binding;
+
+  @override
+  Future<void> bind(VectorStoreBinding binding) async {
+    final existing = _binding;
+    if (existing != null && existing != binding) {
+      throw VectorStoreException('This location is bound to $existing.');
+    }
+    _binding = binding;
+  }
+
+  @override
+  Future<void> addDocument({
+    required String id,
+    required String content,
+    required List<double> embedding,
+    String? metadata,
+  }) async => _documents[id] = (
+    content: content,
+    vector: List.unmodifiable(embedding),
+    metadata: metadata,
+  );
+
+  @override
+  Future<void> removeDocument({required String id}) async =>
+      _documents.remove(id);
+
+  @override
+  Future<List<RetrievalResult>> searchSimilar({
+    required List<double> queryEmbedding,
+    required int topK,
+    double threshold = 0.0,
+    Filter? filter,
+  }) async {
+    if (filter != null) {
+      throw UnsupportedError('The example store does not filter.');
+    }
+    final results =
+        [
+            for (final MapEntry(key: id, value: doc) in _documents.entries)
+              RetrievalResult(
+                id: id,
+                content: doc.content,
+                similarity: _cosine(queryEmbedding, doc.vector),
+                metadata: doc.metadata,
+              ),
+          ].where((r) => r.similarity >= threshold).toList()
+          ..sort((a, b) => b.similarity.compareTo(a.similarity));
+    return results.take(topK).toList();
+  }
+
+  @override
+  Future<VectorStoreStats> getStats() async => VectorStoreStats(
+    documentCount: _documents.length,
+    vectorDimension: _binding?.profile.dimension ?? 0,
+  );
+
+  @override
+  Future<void> clear() async => _documents.clear();
+
+  @override
+  Future<void> flush() async {}
+
+  @override
+  Future<void> close() async => _initialized = false;
+
+  static double _cosine(List<double> a, List<double> b) {
+    var dot = 0.0, normA = 0.0, normB = 0.0;
+    for (var i = 0; i < a.length; i++) {
+      dot += a[i] * b[i];
+      normA += a[i] * a[i];
+      normB += b[i] * b[i];
+    }
+    if (normA == 0 || normB == 0) return 0;
+    return dot / math.sqrt(normA * normB);
+  }
+}

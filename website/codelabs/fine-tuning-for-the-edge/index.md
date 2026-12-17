@@ -25,7 +25,7 @@ The pipeline has four commands, all from [LiteTune](https://litetune.dev)
 3. **convert** writes a `.litertlm` file, the format LiteRT-LM runs on the
    device.
 4. **verify** runs the `.litertlm` on the held-out rows, which training never
-   saw, and counts the wrong answers.
+   saw, and scores every answer.
 
 You run `convert` and `verify` on the untuned base model too, so you can see
 what fine-tuning changed on the same rows.
@@ -45,17 +45,18 @@ Pick one. Each track trains a different model for a different kind of output.
 | Track | Base model | The model learns to | App screen |
 |---|---|---|---|
 | Tool calls | `google/functiongemma-270m-it` | call one of four app functions with the right arguments | Assistant |
-| Answers | `Qwen/Qwen3.5-0.8B` | name the emotion of a sentence in one word, one of six | Journal |
-| JSON | `LiquidAI/LFM2.5-350M` | fill a form from a request: JSON by one schema, `null` for anything not said | Forms |
+| Answers | `Qwen/Qwen3.5-0.8B` | name the emotion of a text in one word, one of six | Journal |
+| JSON | `LiquidAI/LFM2.5-350M` | fill in one of four forms from a request, as JSON, with `null` for what was not said | Forms |
 
 ### What it takes
 
 These are the results and times of one run of this codelab with LiteTune
-0.12.0 on a MacBook Pro with an Apple M4 Pro, on the CPU. The scores are right
-answers on the held-out rows, for the base model and for the fine-tuned one,
-both converted to `.litertlm`:
+0.12.0 on the CPU of a MacBook Pro with an Apple M4 Pro. Before and after are
+the base model and the fine-tuned one, both converted to int8 the same way and
+scored on the same held-out rows: exactly the right call, word or JSON. The
+time is the whole track, the base model included.
 
-| Track | Held-out rows | Base | Fine-tuned | Time |
+| Track | Held-out rows | Before | After | Time |
 |---|---|---|---|---|
 | Tool calls | 18 | 9 | 16 | about 4 minutes |
 | Answers | 120 | 49 | 91 | about 40 minutes |
@@ -75,13 +76,14 @@ In the app on an iPhone 17 Pro, measured on the same day, a reply took 0.4 to
 * A Mac with Apple Silicon for the app. Training also runs on Linux x86_64:
   `convert` runs only on these two. On Linux, install `libvulkan1` first
   (`sudo apt-get install -y libvulkan1`), or every `litetune` command fails.
+* Python 3.10 to 3.12.
 * Disk space: LiteTune builds an environment for each stage the first time it
   runs, about 0.7 GB for training and 1.7 GB for `convert`, plus the base model,
   the tuned checkpoint and the `.litertlm` files. `litetune env` shows what its
-  environments take, and `litetune env --clean` removes them. The app
-  downloads about 600 MB of speech models for the Forms screen when it first
-  starts.
-* Flutter and Xcode, and an iPhone with a cable or the Mac itself.
+  environments take, and `litetune env --clean` removes them. The app downloads
+  about 600 MB of speech models for the Forms screen the first time.
+* Flutter 3.47 or later and Xcode, and an iPhone with a cable or the Mac
+  itself.
 * For the tool-call track only, access to `google/functiongemma-270m-it` on
   Hugging Face. The next step explains it.
 
@@ -100,50 +102,52 @@ unless a step says otherwise.
 
 ### Python and LiteTune
 
-LiteTune runs on Python 3.10 to 3.12; this codelab uses 3.11. Create the
-environment with [uv](https://docs.astral.sh/uv/getting-started/installation/);
-on a Mac with Homebrew, `brew install uv` installs it.
+Create a virtual environment with Python 3.10 to 3.12 and install LiteTune and
+the two packages the data scripts use. If your `python3` is one of those
+versions:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install litetune==0.12.0 pyarrow huggingface_hub
+litetune --version
+```
+
+The last line must print `litetune 0.12.0`. If your `python3` is older, as the
+one that ships with macOS is, create the environment with
+[uv](https://docs.astral.sh/uv/getting-started/installation/) instead
+(`brew install uv` on a Mac with Homebrew), then run the same `pip install`:
 
 ```bash
 uv venv --python 3.11 --seed .venv
 source .venv/bin/activate
-pip install litetune==0.12.0 pyarrow
-litetune --version
 ```
 
-The last line must print `litetune 0.12.0`. `pyarrow` is for the answers
-track's data script. If you already have Python 3.11,
-`python3.11 -m venv .venv` creates the environment too. Install LiteTune into
-this environment, not with pipx or `uv tool`, so that no other copy on your
-`PATH` shadows it.
+Install LiteTune into this environment, not with pipx or `uv tool`, so that no
+other copy on your `PATH` shadows it. A new terminal loses the activated
+environment: go back to the repository root and run
+`source .venv/bin/activate` again.
 
 ### Run on the CPU
 
 By default `tune` and the float side of `verify` pick CUDA, then Apple's Metal,
-then the CPU. This codelab runs on the CPU, as the run above did:
-
-```bash
-export LITETUNE_DEVICE=cpu
-```
-
-Run every later command in this terminal. A new terminal loses the activated
-environment and this variable: if you open one, go back to the repository root,
-run `source .venv/bin/activate` and the `export` line again.
+then the CPU. The commands in this codelab set `LITETUNE_DEVICE=cpu`
+themselves, as the run above did: `train/run.sh` sets it unless you set it to
+something else, and the tool-call block exports it.
 
 ### Hugging Face access
 
-Only the tool-call track needs a token. `google/functiongemma-270m-it` is gated
-with manual approval: a person grants access, so it can take hours. Request it
-on [the model page](https://huggingface.co/google/functiongemma-270m-it). Once
-it is granted, create an access token in your Hugging Face settings and export
-it:
+Only the tool-call track needs it. `google/functiongemma-270m-it` is gated:
+accept its terms on [the model page](https://huggingface.co/google/functiongemma-270m-it).
+Access is granted by a person, so it can take hours. Once it is granted, log in
+with the `hf` command that `huggingface_hub` installed:
 
 ```bash
-export HF_TOKEN=paste_your_token_here
+hf auth login
 ```
 
 `Qwen/Qwen3.5-0.8B` and `LiquidAI/LFM2.5-350M` are not gated, so the answers
-and JSON tracks need no token.
+and JSON tracks need no login.
 
 ## Pick a track and get the data
 Duration: 5
@@ -154,7 +158,7 @@ Each track has a folder under `train/`, and each ends up with one file in it,
 | Track | Folder | Data |
 |---|---|---|
 | Tool calls | `train/tools` | in the repository |
-| Answers | `train/text` | downloaded by `train/make_text.py` |
+| Answers | `train/text` | built by `train/make_text.py`, which downloads the dataset |
 | JSON | `train/forms` | built by `train/make_forms.py` from a dataset you clone |
 
 You can do all three tracks. Each one writes only into its own folder.
@@ -163,9 +167,8 @@ You can do all three tracks. Each one writes only into its own folder.
 
 The data is already in the repository: `train/tools/tools.json` holds the four
 tool declarations the app sends to the model, and `train/tools/raw.jsonl` 90
-rows of a request and the tool call it should produce. They are the same files
-as in Step 4 of the
-[function-calling codelab](/codelabs/function-calling-flutter-gemma). A row
+rows of a request and the tool call it should produce. They come from Step 4 of
+the [function-calling codelab](/codelabs/function-calling-flutter-gemma). A row
 looks like this:
 
 ```json
@@ -178,26 +181,29 @@ The four tools are `multiply`, `get_current_time`, `get_device_info` and
 ### Answers
 
 The data comes from [dair-ai/emotion](https://huggingface.co/datasets/dair-ai/emotion):
-English sentences, each labelled with one of six emotions. Its licence is
-unclear (the dataset card says "other"), which is why the repository does not
-host it: a script downloads it and takes 100 sentences per emotion.
+English texts, each labelled with one of six emotions. It is for educational
+and research use only, so the repository does not store it: the script
+downloads it from Hugging Face and takes 100 texts per emotion. The example
+sentences in the app's Journal screen are written for the app, not taken from
+the dataset.
 
 ```bash
 python -I train/make_text.py train/text
 wc -l train/text/raw.jsonl
 ```
 
-`wc` prints 600. Each row's target is the emotion as one word:
+`wc` prints 600. Each row asks which emotion the text expresses, and its target
+is the emotion as one word:
 
 ```json
-{"prompt": "...", "target": "fear"}
+{"prompt": "Which emotion does this text express? Answer with one word: sadness, joy, love, anger, fear or surprise.\nText: ...", "target": "fear"}
 ```
 
 ### JSON
 
 The data comes from Google's
 [Schema-Guided Dialogue dataset](https://github.com/google-research-datasets/dstc8-schema-guided-dialogue)
-(DSTC8, CC BY-SA 4.0). Clone only the parts the script reads:
+(CC BY-SA 4.0). Clone only the parts the script reads:
 
 ```bash
 git clone --depth 1 --filter=blob:none --sparse https://github.com/google-research-datasets/dstc8-schema-guided-dialogue train/sgd
@@ -212,10 +218,12 @@ python -I train/make_forms.py train/sgd train/forms
 wc -l train/forms/raw.jsonl
 ```
 
-`wc` prints 600. Each row is `{"prompt", "schema", "target"}`, and every row
-has the same schema: a `form` field, one of the four form names, plus every
-field of all four forms, each a string or `null`. The model has to pick the
-form and leave `null` in every field the request does not mention.
+`wc` prints 600. The script stops with an error if the clone is incomplete or
+the rows do not come to 600; then run the `sparse-checkout` line again. Each
+row is `{"prompt", "schema", "target"}`, and every row has the same schema: a
+`form` field, one of the four form names, plus every field of all four forms,
+each a string or `null`. The model has to pick the form and leave `null` in
+every field the request does not say.
 
 ## Train and verify
 Duration: 40
@@ -246,138 +254,144 @@ without a flag.
 The first run also builds LiteTune's environments and downloads the base
 model, so it takes longer than later ones.
 
-The model for the app is
-`train/text/artifacts/dynamic_wi8_afp32/model.litertlm` for answers and
-`train/forms/artifacts/dynamic_wi8_afp32/model.litertlm` for JSON.
+Everything goes into the track folder: `data/` (the split), `tuned/`,
+`artifacts/`, `base-artifacts/`, `manifest-tuned.json` and
+`manifest-base.json` (what `verify` measured), and `rows-tuned.jsonl` and
+`rows-base.jsonl` (every answer). At the end the script prints the path of the
+model for the app, `artifacts/dynamic_wi8_afp32/model.litertlm` in the track
+folder.
+
+A `verify` exit code of 1, 2 or 3 is its verdict on the conversion, not a
+broken run, so the script goes on to the base model; 4 or higher stops it.
+
+To run a track again, delete what the last run wrote first. `run.sh` refuses
+to start while `data/` is there, and `verify` refuses to write over a rows
+file. For the answers track:
+
+```bash
+cd train/text && rm -r data tuned artifacts base-artifacts manifest-tuned.json manifest-base.json rows-tuned.jsonl rows-base.jsonl; cd ../..
+```
 
 ### Tool calls: the function-calling codelab's commands
 
-The tool-call track runs the commands of Step 4 of the function-calling
-codelab, not `run.sh`: one epoch at a learning rate of 1e-5, which that
-codelab explains, and declarations passed to every stage. Run them inside
-`train/tools`:
+The tool-call track does not use `run.sh`. It runs the commands of Step 4 of
+the function-calling codelab, one epoch at a learning rate of 1e-5, which that
+codelab explains, with the declarations passed to every stage, and then
+converts and scores the base model the same way. This is the block from the
+repository's README; it runs in a subshell, so you stay in the repository root:
 
 ```bash
-cd train/tools
-litetune prepare --data raw.jsonl --output-dir data --context-length 1024 --tokenizer google/functiongemma-270m-it --base-model google/functiongemma-270m-it --declarations tools.json
-litetune tune --model google/functiongemma-270m-it --data data/train.jsonl --output-dir tuned --method lora --epochs 1 --learning-rate 1e-5 --dtype float32 --prompt-mode runtime_rendered --declarations tools.json
-litetune convert litertlm --model tuned/model --output-dir artifacts --train-metrics tuned/metrics.json --recipe weight_only_wi8_afp32
-litetune verify --model artifacts/weight_only_wi8_afp32/model.litertlm --reference tuned/model --data data/heldout.jsonl --declarations tools.json --scorer tool-call --backend cpu --dump-rows rows-tuned.jsonl
+(
+  cd train/tools
+  export LITETUNE_DEVICE=cpu
+  litetune prepare --data raw.jsonl --output-dir data --context-length 1024 \
+    --tokenizer google/functiongemma-270m-it --base-model google/functiongemma-270m-it \
+    --declarations tools.json
+  litetune tune --model google/functiongemma-270m-it --data data/train.jsonl \
+    --output-dir tuned --method lora --epochs 1 --learning-rate 1e-5 \
+    --dtype float32 --prompt-mode runtime_rendered --declarations tools.json
+  litetune convert litertlm --model tuned/model --output-dir artifacts \
+    --train-metrics tuned/metrics.json --recipe weight_only_wi8_afp32
+  litetune verify --model artifacts/weight_only_wi8_afp32/model.litertlm \
+    --reference tuned/model --data data/heldout.jsonl --declarations tools.json \
+    --scorer tool-call --backend cpu
+  litetune convert litertlm --model google/functiongemma-270m-it \
+    --output-dir base-artifacts --recipe weight_only_wi8_afp32
+  litetune verify --model base-artifacts/weight_only_wi8_afp32/model.litertlm \
+    --reference google/functiongemma-270m-it --data data/heldout.jsonl \
+    --declarations tools.json --scorer tool-call --backend cpu
+)
 ```
 
-And the base model, converted and verified the same way:
-
-```bash
-litetune convert litertlm --model google/functiongemma-270m-it --output-dir base-artifacts --recipe weight_only_wi8_afp32
-litetune verify --model base-artifacts/weight_only_wi8_afp32/model.litertlm --reference google/functiongemma-270m-it --data data/heldout.jsonl --declarations tools.json --scorer tool-call --prompt-mode runtime_rendered --backend cpu --dump-rows rows-base.jsonl
-cd ../..
-```
-
-The model for the app is
-`train/tools/artifacts/weight_only_wi8_afp32/model.litertlm`.
+The first `verify` scores the fine-tuned model, the second the base. The model
+for the app is `train/tools/artifacts/weight_only_wi8_afp32/model.litertlm`.
 
 ### Read the result
 
-`verify` with `--dump-rows` writes every scored row to a file and prints a
-line like `rows: N of M candidate answers wrong`. `--dump-rows` refuses to
-write over an existing file: delete the old `rows-*.jsonl` before running the
-same command again. The candidate is the `.litertlm`.
-Held-out rows minus wrong rows is its score: compare the base with the tuned
-model, and both with the table in the Overview. Expect your numbers to be close
-to those, not equal: they come from one run on one machine.
-
-To read the rows a converted model got wrong, for example in the tool-call
-track:
+Each `verify` scores the converted model and its float twin, the same weights
+before conversion, on every held-out row, and prints what it measured. For the
+answers and JSON tracks, the full results are in `manifest-tuned.json` and
+`manifest-base.json`, and every answer is in the rows files. To count the
+converted model's wrong answers, before and after:
 
 ```bash
-jq -c 'select(.candidate_wrong)' train/tools/rows-tuned.jsonl
+grep -c '"candidate_wrong": true' train/text/rows-base.jsonl train/text/rows-tuned.jsonl
+```
+
+Held-out rows minus wrong rows is the score. Compare it with the table in the
+Overview: expect your numbers to be close, not equal, since they come from one
+run on one machine. To read the wrong answers themselves:
+
+```bash
+jq -c 'select(.candidate_wrong)' train/text/rows-tuned.jsonl
 ```
 
 Read a few before you trust the score. A wrong row that is really a mislabelled
-row tells you about the data, not about the model.
+row tells you about the data, not about the model. For the JSON track, use
+`train/forms` in both commands.
 
-The exit code of `verify` is about the conversion cost: whether the `.litertlm`
-scores worse than its float twin, the same weights before conversion. It is 0
-passed, 1 failed, 2 inconclusive, 3 nothing established, or 4 could not check.
-On 18 or 120 rows a difference can be too small to call, so an inconclusive
-run is not a broken one.
+`verify`'s own exit code is about the conversion cost: whether the `.litertlm`
+scores worse than its float twin. It is 0 passed, 1 failed, 2 inconclusive, 3
+nothing established, or 4 could not check. On 18 or 120 rows a difference can
+be too small to call, so an inconclusive run is not a broken one.
 
 ## Under the hood
 Duration: 5
 
-`run.sh` runs these LiteTune commands. You can run them yourself, one at a
-time, instead of `run.sh`, from inside a track folder such as `train/text`,
-with `BASE` set to its base model. Use a track folder `run.sh` has not filled
-yet, or delete its `data`, `tuned`, `artifacts` and `base-artifacts` folders
-first.
+`run.sh` is a short shell script, and you can read it in `train/run.sh`. For a
+track folder such as `train/text`, with `BASE` the base model, it runs these
+commands in that folder:
 
-```bash
-cd train/text
-export BASE=Qwen/Qwen3.5-0.8B
+```text
+litetune prepare --data raw.jsonl --output-dir data --context-length 512 \
+  --tokenizer $BASE --base-model $BASE
+
+litetune tune --model $BASE --data data/train.jsonl --output-dir tuned \
+  --method lora --epochs 2 --dtype float32 --prompt-mode runtime_rendered
+
+litetune convert litertlm --model tuned/model --output-dir artifacts \
+  --train-metrics tuned/metrics.json --recipe dynamic_wi8_afp32
+
+litetune verify --model artifacts/dynamic_wi8_afp32/model.litertlm \
+  --reference tuned/model --data data/heldout.jsonl [verify flags] --backend cpu \
+  --dump-rows rows-tuned.jsonl --json > manifest-tuned.json
+
+litetune convert litertlm --model $BASE --output-dir base-artifacts \
+  --recipe dynamic_wi8_afp32
+
+litetune verify --model base-artifacts/dynamic_wi8_afp32/model.litertlm \
+  --reference $BASE --data data/heldout.jsonl [verify flags] --backend cpu \
+  --dump-rows rows-base.jsonl --json > manifest-base.json
 ```
 
-**prepare** holds out a fifth of the rows, 120 of 600, and measures every row
-with the base model's tokenizer. A row longer than the context length is
-named, not cut.
+What each one does:
 
-```bash
-litetune prepare --data raw.jsonl --output-dir data --context-length 512 --tokenizer $BASE --base-model $BASE
-```
-
-**Exit code 4 here is expected.** In LiteTune 0.12.0, `prepare` on these text
-and JSON rows ends with exit code 4, `could_not_check`. It is a known quirk of
-this release: the split is still written in full, 480 rows in
-`data/train.jsonl` and 120 in `data/heldout.jsonl`.
-
-**tune** trains a LoRA adapter for two epochs at LiteTune's default LoRA
-learning rate, 2e-4, and writes the merged model to `tuned/model`.
-`--prompt-mode runtime_rendered` means the prompts are plain text and the
-runtime applies the model's own chat template, which is how the app calls the
-model. `--dtype float32` is for a CPU run.
-
-```bash
-litetune tune --model $BASE --data data/train.jsonl --output-dir tuned --method lora --epochs 2 --dtype float32 --prompt-mode runtime_rendered
-```
-
-A training run that finishes is not yet a good model, and a lower loss is not
-evidence either. The number that counts comes from `verify`.
-
-**convert** writes one `.litertlm` per recipe. `dynamic_wi8_afp32` is 8-bit
-weights with float activations. `--train-metrics` tells it which model family
-the checkpoint came from.
-
-```bash
-litetune convert litertlm --model tuned/model --output-dir artifacts --train-metrics tuned/metrics.json --recipe dynamic_wi8_afp32
-```
-
-**verify** runs the `.litertlm` through LiteRT-LM on the CPU, on every held-out
-row, beside its float twin. The commands below are for answers. For JSON,
-drop `--scorer exact-text` from both `verify` commands: rows with a schema are
-scored against it only without that flag.
-
-```bash
-litetune verify --model artifacts/dynamic_wi8_afp32/model.litertlm --reference tuned/model --data data/heldout.jsonl --scorer exact-text --backend cpu --dump-rows rows-tuned.jsonl
-```
-
-**The base model** goes through the same `convert` and `verify`. Its reference
-is the base itself, and nothing records its prompt mode, so the command passes
-it:
-
-```bash
-litetune convert litertlm --model $BASE --output-dir base-artifacts --recipe dynamic_wi8_afp32
-litetune verify --model base-artifacts/dynamic_wi8_afp32/model.litertlm --reference $BASE --data data/heldout.jsonl --scorer exact-text --prompt-mode runtime_rendered --backend cpu --dump-rows rows-base.jsonl
-cd ../..
-```
+* **prepare** holds out a fifth of the rows, 120 of 600, and measures every row
+  with the base model's tokenizer. A row longer than the 512-token context is
+  named, not cut. **Exit code 4 here is expected**: in LiteTune 0.12.0,
+  `prepare` on these text and JSON rows ends with exit code 4,
+  `could_not_check`, although the split it writes is complete. `run.sh` goes on
+  when `data/train.jsonl` and `data/heldout.jsonl` are there.
+* **tune** trains a LoRA adapter for two epochs at LiteTune's default LoRA
+  learning rate, 2e-4, and writes the merged model to `tuned/model`.
+  `--prompt-mode runtime_rendered` means the prompts are plain text and the
+  runtime applies the model's own chat template, which is how the app calls the
+  model. `--dtype float32` is for a CPU run. A training run that finishes is
+  not yet a good model, and a lower loss is not evidence either: the number
+  that counts comes from `verify`.
+* **convert** writes one `.litertlm` per recipe. `dynamic_wi8_afp32` is 8-bit
+  weights with float activations. `--train-metrics` tells it which model family
+  the checkpoint came from.
+* **verify** runs the `.litertlm` through LiteRT-LM on the CPU, on every
+  held-out row, beside its float twin, and writes every answer to a rows file.
+* **The base model** goes through the same `convert` and `verify`, with the
+  base itself as the reference.
 
 ## Run it in the app
 Duration: 15
 
 The app is in `app/`. It uses flutter_edge_ai 2.9.3 and
-flutter_edge_ai_litertlm 1.24.1, and runs on iOS and macOS. The Forms screen
-also uses flutter_edge_ai_speech 0.7.4, so you can say the request and hear the
-answer: Parakeet CTC 0.6B for speech to text and Inflect for text to speech.
-If they are not in `Documents/speech/` yet, the app downloads both on its first
-launch, about 600 MB.
+flutter_edge_ai_litertlm 1.24.1, and runs on iOS and macOS.
 
 ### Which file goes where
 
@@ -392,6 +406,22 @@ The app reads one model per screen from a `models` folder:
 To see the difference in the app too, copy the file from `base-artifacts`
 instead, under the same name, and run the app again.
 
+### Speech in Forms
+
+The Forms screen speaks each request with a synthetic voice, Inflect-Nano-v2,
+and turns the same audio back into text with Parakeet CTC 0.6B, both on the
+device through flutter_edge_ai_speech; tap the microphone to say your own.
+The first time, the app downloads both models from the flutter_edge_ai_speech
+catalog, about 600 MB, and shows the progress. To skip the download, copy the
+files into `Documents/speech` (on the Mac, a folder named by `SPEECH_DIR`).
+Every file has to be there; the list is in the
+[repository's README](https://github.com/DenisovAV/fine-tuning-for-the-edge#2-run-the-app):
+
+* `parakeet/`: `parakeet_ctc_0.6b_5s_i8.tflite`, `tokenizer.json`
+* `inflect/`: `inflect_text_encoder_fp16.tflite`, `inflect_decoder_fp16.tflite`,
+  `config.json`, `g2p_dict.txt.gz`, `dp_g2p_matcha_fp16.tflite`,
+  `g2p_meta.json`
+
 ### On an iPhone
 
 The repository sets no signing team. Fetch the app's packages first:
@@ -400,10 +430,9 @@ The repository sets no signing team. Fetch the app's packages first:
 cd app && flutter pub get; cd ..
 ```
 
-Then open `app/ios/Runner.xcworkspace` in
-Xcode and choose your team under Signing & Capabilities. The bundle identifier
-is `dev.sashadenisov.litetuneDeviceDemo`; if Xcode asks for a unique one,
-change it there.
+Then open `app/ios/Runner.xcworkspace` in Xcode, choose your team under
+Signing & Capabilities, and give the app your own bundle identifier: the
+repository's is `dev.sashadenisov.litetuneDeviceDemo`.
 
 Run the app on the iPhone once in release mode, so that its data container
 exists and it can later start from the home screen. Press `q` to stop
@@ -414,13 +443,12 @@ cd app && flutter run --release; cd ..
 ```
 
 Then copy the model over the cable, from the repository root.
-`xcrun devicectl list devices` lists your iPhone's identifier. This example
-copies the JSON track's model; if you changed the bundle identifier, use yours
-in `BUNDLE_ID`.
+`xcrun devicectl list devices` lists your iPhone's identifier. Put your own
+bundle identifier in `BUNDLE_ID`. This example copies the JSON track's model:
 
 ```bash
 export DEVICE=paste_the_device_identifier_here
-export BUNDLE_ID=dev.sashadenisov.litetuneDeviceDemo
+export BUNDLE_ID=paste_your_bundle_identifier_here
 xcrun devicectl device copy to --device $DEVICE --domain-type appDataContainer --domain-identifier $BUNDLE_ID --source train/forms/artifacts/dynamic_wi8_afp32/model.litertlm --destination Documents/models/forms.litertlm
 ```
 
@@ -428,29 +456,33 @@ xcrun devicectl device copy to --device $DEVICE --domain-type appDataContainer -
 tracks, change `--source` and the file name as in the table above. Start the
 app from the iPhone's home screen and open the screen of your track.
 
+The app runs on an iPhone 17 Pro as it is. On an iPhone with less memory, add
+the Increased Memory Limit capability in Xcode if iOS stops the app.
+
 ### On a Mac
 
-On macOS the app reads its models from `~/Documents/models`, or from the
-folder the `MODEL_DIR` environment variable names. `DEMO=tools`, `DEMO=mood` or
-`DEMO=forms` opens that screen directly; `mood` is the Journal. The macOS app
-is not sandboxed, so it can read a folder in the repository.
+On macOS the app reads its models from the folder the `MODEL_DIR` environment
+variable names, or from `~/Documents/models` without it. `DEMO=tools`,
+`DEMO=mood` or `DEMO=forms` opens that screen straight away; `mood` is the
+Journal. The macOS app is not sandboxed, so it can read a folder in the
+repository.
 
 Put the model in `models/` at the repository root and build the app:
 
 ```bash
 mkdir -p models
 cp train/forms/artifacts/dynamic_wi8_afp32/model.litertlm models/forms.litertlm
-cd app
-flutter build macos
-cd ..
+cd app && flutter build macos; cd ..
 ```
 
 Then start the built app from the Terminal, with both variables set:
 
 ```bash
-APP=$(ls -d app/build/macos/Build/Products/Release/*.app)
-MODEL_DIR="$PWD/models" DEMO=forms "$APP/Contents/MacOS/$(basename "$APP" .app)"
+MODEL_DIR="$PWD/models" DEMO=forms app/build/macos/Build/Products/Release/litetune_device_demo.app/Contents/MacOS/litetune_device_demo
 ```
+
+The repository's README also starts it with
+`MODEL_DIR=/path/to/models flutter run -d macos` from `app/`.
 
 ### Try it
 
@@ -458,9 +490,9 @@ MODEL_DIR="$PWD/models" DEMO=forms "$APP/Contents/MacOS/$(basename "$APP" .app)"
   running on.
 * **Journal**: write a sentence about your day. The model answers with one
   emotion.
-* **Forms**: ask for a table for four tomorrow at seven, by typing or by
-  voice. The form fills in from the JSON the model writes, and the fields you
-  did not mention stay empty.
+* **Forms**: ask for a table for four tomorrow at seven, by typing or with the
+  microphone. The form fills in from the JSON the model writes, and the fields
+  you did not mention stay empty.
 
 ## What's next
 Duration: 2

@@ -1,3 +1,6 @@
+## 1.3.4
+- Android: a context limit after a failed turn no longer drops the session's history.
+
 ## 1.3.3
 - Android: an over-long prompt ends as `ContextLimitException`, keeping the session usable (#882).
 

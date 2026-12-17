@@ -15,7 +15,7 @@ Future<void> main() async {
     inferenceEngines: const [BuiltInAiEngine()],
   );
 
-  // Null on Linux: there is no OS model to install there.
+  // Null on Linux and Fuchsia: there is no OS model to install there.
   final spec = BuiltInAiModels.forCurrentPlatform;
   if (spec == null) return;
 
@@ -25,8 +25,9 @@ Future<void> main() async {
     fileType: ModelFileType.builtIn,
   ).fromBundled(spec.name).install();
 
-  // Drives the OS download the first time (ask the user first; on the web,
-  // call it from a tap handler).
+  // Drives the OS download the first time (ask the user first). This
+  // straight-line main is for native platforms: on the web, call
+  // ensureReady() from a tap handler, or the browser refuses the download.
   await BuiltInAi.ensureReady(
     onProgress: (percent) => debugPrint('Preparing built-in AI: $percent%'),
   );
@@ -37,5 +38,6 @@ Future<void> main() async {
   final response = await session.getResponse();
   debugPrint(response);
   await session.close();
+  await model.close();
 }
 ```

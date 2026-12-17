@@ -46,7 +46,7 @@ engines your app uses:
 ```
 dependencies:
   flutter_edge_ai: ^2.9.3
-  flutter_edge_ai_mediapipe: ^1.3.3   # MediaPipe .task engine
+  flutter_edge_ai_mediapipe: ^1.3.4   # MediaPipe .task engine
 ```
 
 ```dart

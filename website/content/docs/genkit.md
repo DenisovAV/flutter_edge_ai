@@ -28,7 +28,7 @@ dependencies:
   flutter_edge_ai: ^2.9.3
   # Add the inference engine(s) you need:
   flutter_edge_ai_litertlm: ^1.24.1   # .litertlm models (mobile + desktop + web) + LiteRtEmbeddingBackend
-  flutter_edge_ai_mediapipe: ^1.3.3  # .task / .bin models (mobile + web)
+  flutter_edge_ai_mediapipe: ^1.3.4  # .task / .bin models (mobile + web)
   # Optional — tokenizers for .tflite / .onnx embedding models (an EmbeddingGemma 2
   # .litertlm needs none; the backend is flutter_edge_ai_litertlm above):
   flutter_edge_ai_embeddings: ^2.3.3

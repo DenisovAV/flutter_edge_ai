@@ -157,7 +157,8 @@ base class MobileInferenceModelSession extends InferenceModelSession {
   /// [nativeRestored] is a turn the context window refused: the native side
   /// put the session back to what it held before the turn by itself (the
   /// clone it takes before each turn), so the log entry is taken back and
-  /// nothing is replayed. Replaying is the lossy path here: a `.task` session
+  /// nothing is replayed, unless that clone predates a replay
+  /// ([_replayPending]). Replaying is the lossy path here: a `.task` session
   /// has no way to tell the model's reply from the user's text.
   Future<void> _endTurn(
     String text, {
@@ -167,6 +168,7 @@ base class MobileInferenceModelSession extends InferenceModelSession {
     if (isClosing) return;
     final takeBack = failed && !_stopAsked || _stopAsked && text.isEmpty;
     if (!takeBack) {
+      _replayPending = false;
       _log.kept(text.isEmpty ? null : _replyChunk(text));
       return;
     }
@@ -174,12 +176,15 @@ base class MobileInferenceModelSession extends InferenceModelSession {
     // The restored session holds what the snapshot held, so a system
     // instruction the refused turn carried has to go out again.
     if (before?.systemInstruction ?? false) _systemInstructionSent = false;
-    if (nativeRestored) return;
-    if (before == null) return;
+    if (nativeRestored && !_replayPending) return;
+    // A refused turn that staged nothing ran over the replay alone, and the
+    // snapshot it went back to predates all of it.
+    final replay = before?.before ?? (nativeRestored ? _log.inputs : null);
+    if (replay == null) return;
     final recreate = recreateNative;
     if (recreate == null) return;
     _rebuildFailure = await rebuildNativeSession(
-      before: before.before,
+      before: replay,
       recreate: recreate,
       closeRebuilt: platformService.closeSession,
       isClosed: () => isClosing,
@@ -189,7 +194,13 @@ base class MobileInferenceModelSession extends InferenceModelSession {
         NativeAudio(:final bytes) => platformService.addAudio(bytes),
       },
     );
+    _replayPending = _rebuildFailure == null && replay.isNotEmpty;
   }
+
+  /// The native session holds a replay no turn has run over yet. Its
+  /// snapshot (Android) was then taken before the replay, so a refused turn
+  /// puts back a session without the history: the history is replayed again.
+  bool _replayPending = false;
 
   /// Why the native session could not be rebuilt after a take-back; the
   /// session refuses every call from then on.
@@ -535,6 +546,7 @@ base class MultiSessionMobileInferenceModelSession
     if (isClosing) return;
     final takeBack = failed && !_stopAsked || _stopAsked && text.isEmpty;
     if (!takeBack) {
+      _replayPending = false;
       _log.kept(
         text.isEmpty
             ? null
@@ -548,12 +560,15 @@ base class MultiSessionMobileInferenceModelSession
     // The restored session holds what the snapshot held, so a system
     // instruction the refused turn carried has to go out again.
     if (before?.systemInstruction ?? false) _systemInstructionSent = false;
-    if (nativeRestored) return;
-    if (before == null) return;
+    if (nativeRestored && !_replayPending) return;
+    // A refused turn that staged nothing ran over the replay alone, and the
+    // snapshot it went back to predates all of it.
+    final replay = before?.before ?? (nativeRestored ? _log.inputs : null);
+    if (replay == null) return;
     final recreate = recreateNative;
     if (recreate == null) return;
     _rebuildFailure = await rebuildNativeSession(
-      before: before.before,
+      before: replay,
       recreate: recreate,
       closeRebuilt: () => platformService.closeSessionId(sessionId),
       isClosed: () => isClosing,
@@ -572,7 +587,11 @@ base class MultiSessionMobileInferenceModelSession
         ),
       },
     );
+    _replayPending = _rebuildFailure == null && replay.isNotEmpty;
   }
+
+  /// See [MobileInferenceModelSession._replayPending].
+  bool _replayPending = false;
 
   /// See [MobileInferenceModelSession._rebuildFailure].
   Object? _rebuildFailure;

@@ -59,6 +59,9 @@ final class NativeTurnLog {
     _turnCarriesSystemInstruction = false;
   }
 
+  /// Everything the native session holds, in order.
+  List<NativeInput> get inputs => List.unmodifiable(_inputs);
+
   /// Takes the current turn back: what the native session held before it,
   /// to replay, and whether the turn carried the system instruction (which
   /// the next turn must then send again). Null when the turn staged nothing.

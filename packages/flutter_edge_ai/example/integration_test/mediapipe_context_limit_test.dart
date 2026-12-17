@@ -171,6 +171,81 @@ void main() {
       skip: Platform.isIOS,
     );
 
+    // A turn stopped before any text is taken back: the session builds its
+    // native session again and replays the history into it. The native
+    // snapshot of the next turn is then the empty session the replay went
+    // into, so a refusal there has to replay the history again, or the
+    // conversation is silently lost (1.3.4).
+    testWidgets('a refusal after a replay keeps the history', (t) async {
+      final model = await FlutterEdgeAi.getActiveModel(
+        maxTokens: 512,
+        preferredBackend: PreferredBackend.cpu,
+      );
+      final session = await model.openSession(temperature: 0.0, topK: 1);
+      try {
+        await session.addQueryChunk(
+          const Message(text: 'My name is Alice. Remember it.', isUser: true),
+        );
+        final first = await session.getResponseAsync().join();
+        // ignore: avoid_print
+        print('[replay-refusal] first="$first"');
+
+        // A turn stopped before its first token: a long enough prompt that
+        // the stop lands in the prefill.
+        await session.addQueryChunk(
+          Message(
+            text: 'Summarize this. ${'A short note. ' * 40}',
+            isUser: true,
+          ),
+        );
+        final stopped = StringBuffer();
+        final done = session
+            .getResponseAsync()
+            .listen(stopped.write)
+            .asFuture<void>()
+            .catchError((Object _) {});
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        await session.stopGeneration();
+        await done.timeout(const Duration(minutes: 3));
+        // ignore: avoid_print
+        print('[replay-refusal] stopped="${stopped.length} chars"');
+        expect(
+          stopped.toString(),
+          isEmpty,
+          reason:
+              'the stop has to land before the first token, or there is no '
+              'replay to test; run again',
+        );
+
+        Object? refusal;
+        try {
+          await session.addQueryChunk(Message(text: _tooLong(), isUser: true));
+          await session.getResponseAsync().join().timeout(
+            const Duration(minutes: 3),
+          );
+        } catch (e) {
+          refusal = e;
+        }
+        // ignore: avoid_print
+        print('[replay-refusal] refusal=$refusal');
+        expect(refusal, isA<ContextLimitException>());
+
+        await session.addQueryChunk(
+          const Message(text: 'What is my name? One word.', isUser: true),
+        );
+        final after = await session.getResponseAsync().join();
+        // ignore: avoid_print
+        print('[replay-refusal] after="$after"');
+        expect(
+          after.toLowerCase(),
+          contains('alice'),
+          reason: 'the refusal must not drop the replayed history',
+        );
+      } finally {
+        await session.close();
+      }
+    }, timeout: const Timeout(Duration(minutes: 10)));
+
     // A turn whose decode reaches the window ends normally, but MediaPipe's next
     // generation on that session never called back and left the engine locked
     // (native log: "Reached max sequence length. Decoding aborted."), so the

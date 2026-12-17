@@ -30,7 +30,9 @@ hooks:
 
 Without `llamadart_stable_diffusion_backends` the image runtime follows
 `llamadart_native_backends`. `libstable-diffusion.so` adds 51.3 MB to an Android
-arm64 APK. Android x86_64 has no image runtime. Image generation has not run on
+arm64 APK; in the example's release APK it is 16 KB page-aligned (every `LOAD`
+segment at `0x4000`, `zipalign -P 16` passes) and needs only `libc`, `libm` and
+`libdl`. Android x86_64 has no image runtime. Image generation has not run on
 iOS or macOS: they need a companion package this provider does not set up, so do
 not name `stable_diffusion` for them in the hook. Without the runtime the load
 fails with `ImageGenUnsupportedException`, naming the key to set.
@@ -103,14 +105,17 @@ description.
     "LINKER:--no-as-needed" "-lgcc_s" "LINKER:--as-needed")
   ```
 
-  With that line, an immediate cancel in the example app on Linux took 258 ms
-  and passed (RTX 3050, Vulkan, Flutter 3.50.0, 2026-12-17). The provider still
+  With that line, and the provider switched to an immediate cancel for that
+  run, a cancel in the example app on Linux took 258 ms and passed (RTX 3050,
+  Vulkan, Flutter 3.50.0, 2026-12-17). The provider still
   runs the generation to its end on Linux, with or without it. A Flutter cancel
   has not run on Windows, so it waits there too. `close()` waits
   for the running generation the same way, which with a large `count` or on a
   slow CPU can pass core's 60-second close warning; the close still ends when the
-  generation does. On Android a cancel stops the generation at once; no cancel
-  has run on an Android device yet.
+  generation does. On Android a cancel or close stops the running generation
+  without finishing it: on a Galaxy S24 the task ended 10.6 s after a cancel
+  and 11.0 s after a close in the sampling of a four-step image, where a
+  one-step image takes 13 s (see Measured).
 - **One generation per isolate.** llamadart runs one load or generation at a time
   per isolate and does not guard across isolates: do not run a second image
   generator in another isolate.
@@ -144,7 +149,7 @@ An app that distributes it gives users a copy of the licence, keeps its attribut
 Copyright © Stability AI Ltd. All Rights Reserved") and shows "Powered by
 Stability AI". TAESD is MIT. SDXS-512 is OpenRAIL++.
 
-## Measured (llamadart 0.30.0, 2026-12-16)
+## Measured (llamadart 0.30.0, 2026-12-16 and 2026-12-17)
 
 `example/integration_test/image_generation_smoke_test.dart`, SD-Turbo F16/Q8_0 +
 TAESD, 512 × 512, guidance 1; one step, and four for the cancelled and the
@@ -158,15 +163,18 @@ four-step image's:
 | RTX 3050 Laptop, Vulkan | 2.9 s | 1.1 s | 0.45 s | 0.43 s | 1.2 s | 1.3 s | 2.12 / 0.77 GiB |
 | Intel ADL GT2, Vulkan | 2.8 s | 11.1 s | 5.2 s | 6.3 s | 14.9 s | 16.4 s | 0.61 / 0.68 GiB |
 | Linux x64, backend unset | 2.6 s, Vulkan0 | 1.1 s | 0.47 s | 0.45 s | 1.3 s | 1.4 s | 2.10 / 0.73 GiB |
+| Galaxy S24 (SM8650, Android 14), backend unset: CPU | 2.4 s | 0 s | 13.4 s | 13.1 s | 10.6 s | 11.0 s | 2.25 / 0.54 GiB |
 
-On each of these four, the same seed twice gave identical pixels, and a batch of
+On each of these five, the same seed twice gave identical pixels, and a batch of
 two gave the pixels of single images of seeds 42 and 43; the cancelled and the
 closed tasks ended with `ImageGenCancelledException`, a generation after the
 cancel gave the first image's pixels again, and two queued generations ran in
 order. Pixel equality was recorded only there (Linux x64, CPU and both Vulkan
-GPUs, each against itself). No cancel has run on an Android device: the one at
-hand is refused (below). Without `IMAGE_MODEL_DIR` on Linux the test reports a
-skip.
+GPUs, and the Galaxy S24 CPU, each against itself). The Galaxy S24 run
+(DDP `e1q-34`, 2026-12-17) went through the example's `androidTest` runner
+under `am instrument`, a debug build whose `libstable-diffusion.so` is
+byte-identical to the release APK's; no native crash or `terminate` was logged.
+Without `IMAGE_MODEL_DIR` on Linux the test reports a skip.
 
 On a vivo 1933 (Snapdragon 712, Armv8.0, Android 11) the test passes through
 `flutter test` and through the example's `androidTest` runner under

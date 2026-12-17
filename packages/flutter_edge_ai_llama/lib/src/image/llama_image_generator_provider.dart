@@ -84,8 +84,10 @@ const _providerName = 'llamadart image generation';
 /// (flutter/flutter#196402: `libflutter_linux_gtk.so` exports its own
 /// unwinder); a Flutter cancel has
 /// not run on Windows. `close()` waits the same way, which can exceed core's
-/// 60-second close warning. On Android a cancel stops the generation at once;
-/// it has not run on a device yet. See `doc/image_generation.md`.
+/// 60-second close warning. On Android a cancel or close stops the running
+/// generation without finishing it (Galaxy S24: 10.6 s after a cancel in the
+/// sampling of a four-step image, where a one-step image takes 13 s). See
+/// `doc/image_generation.md`.
 ///
 /// A model's licence binds the app that ships it. SD-Turbo's, the Stability
 /// AI Community License (https://stability.ai/community-license), is free

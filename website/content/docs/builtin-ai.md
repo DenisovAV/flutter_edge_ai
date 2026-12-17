@@ -43,7 +43,7 @@ engines your app uses:
 ```
 dependencies:
   flutter_edge_ai: ^2.9.3
-  flutter_edge_ai_builtin_ai: ^0.4.4   # OS/browser built-in AI
+  flutter_edge_ai_builtin_ai: ^0.5.0   # OS/browser built-in AI
 ```
 
 ```dart
@@ -183,7 +183,8 @@ listed below.
 | `maxOutputTokens` | ✅ | ✅ | ❌ ignored | ❌ ignored (warns once) |
 
 - **Function calling is prompt-based** — tool definitions are woven into the
-  prompt by core `InferenceChat` on every platform. Apple's native tool calling
+  prompt by core `InferenceChat` on every platform. Native tool calling (Apple Foundation
+  Models, and experimentally Gemini Nano 4 on compatible Android devices)
   remains available through the experimental `BuiltInAiModel.localAiModel` /
   `BuiltInAiSession.localAiSession` escape hatch. On Web, Chrome's native
   Prompt-API tool use is still experimental, so it also uses the prompt path.

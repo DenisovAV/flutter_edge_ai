@@ -181,8 +181,8 @@ defaultConfig {
 If you are adding built-in AI to an app that has *no* LiteRT-LM engine in it,
 26 is enough.
 
-The Prompt API's Android artifact also carries Kotlin 2.3 metadata, so the app
-needs Kotlin 2.3.21 or newer. The step apps declare 2.4.20 in
+`flutter_local_ai` puts Kotlin Gradle Plugin 2.3.21 on its buildscript
+classpath, so the app needs Kotlin 2.3.21 or newer. The step apps declare 2.4.20 in
 `android/settings.gradle.kts`; an app on an older Kotlin raises it there.
 
 iOS needs nothing beyond what Getting Started already set up — the iOS 15.0

@@ -1,20 +1,21 @@
 ---
 title: llama.cpp
-description: Run local GGUF chat and EmbeddingGemma 2 text embeddings (native, and web from 0.4.0) with Flutter Edge AI.
+description: Run local GGUF chat, EmbeddingGemma 2 text embeddings (native, and web from 0.4.0) and experimental text-to-image (0.5.0) with Flutter Edge AI.
 meta:
   - property: og:image
     content: https://flutteredge.ai/images/og-image.png
 ---
 
 `flutter_edge_ai_llama` provides optional GGUF inference. Version 0.0.3 adds
-native text embeddings (and 0.4.0 the same profile in the browser) powered by
+native text embeddings (and 0.4.0 the same profile in the browser), and 0.5.0
+experimental text-to-image, powered by
 [llamadart](https://pub.dev/packages/llamadart). The adapter registers through
 core's existing provider APIs; core does not depend on it or bundle llama.cpp.
 
 ## Try the example
 
 The package minimum is Flutter **3.47 / Dart 3.12**, with core **2.9.2+**, which needs 3.47 (0.2.1 ran on Flutter 3.44 with core 2.9.0).
-Version 0.4.0 targets llamadart **^0.30.0** (tested on **0.30.0** / Apple companion
+Versions 0.5.0 and 0.4.0 target llamadart **^0.30.0** (tested on **0.30.0** / Apple companion
 **0.30.0** / Web bridge **v0.1.103**; 0.3.0 used **0.29.0** / **0.29.0** / **v0.1.103**, 0.2.0 to 0.2.2 used **0.20.1** / **0.20.1** / **v0.1.86**, 0.1.0 shipped on **0.17.5** / **0.17.3** with
 typed overflow reporting and the 2.6 session and response-format integration, and
 0.0.3 to 0.0.5 used **0.15.1**). Connector CI uses
@@ -131,12 +132,13 @@ Version 0.0.3 adds native embeddings with llamadart 0.15.1; 0.0.4 and 0.0.5
 change only the docs; 0.0.6 moves to llamadart 0.17.5; 0.1.0 adopts core 2.6;
 0.2.0 updates to llamadart `^0.20.1`; 0.3.0 moves to llamadart `^0.29.0` (tool-call and
 chat-template behaviour now follows llamadart 0.29.0); 0.4.0 moves to `^0.30.0`, whose
-tool-call grammars hold more arguments to their schema:
+tool-call grammars hold more arguments to their schema; 0.5.0 adds experimental
+text-to-image on the same llamadart:
 
 ```
 dependencies:
   flutter_edge_ai: ^2.9.3
-  flutter_edge_ai_llama: ^0.4.0
+  flutter_edge_ai_llama: ^0.5.0
 ```
 
 Core 2.6.0 supplies the engine session SPI, embedding SPI and typed tool history.
@@ -192,6 +194,85 @@ refusal and CPU fallback policy applies to macOS x64/Rosetta, as a conservative 
 for upstream-reported Intel/AMD Metal corruption; macOS arm64 Metal is unaffected.
 Automatic requests keep SDK automatic selection.
 Media embeddings remain unavailable in the initial profile. From 0.4.0 the same text profile runs in the browser (WebAssembly CPU and WebGPU, bridge assets and cross-origin isolation required; see `doc/embeddings.md`).
+
+## Image generation
+
+`LlamaImageGeneratorProvider` (experimental, 0.5.0) runs text-to-image through
+llamadart's `stable_diffusion` runtime (stable-diffusion.cpp) for core's experimental image
+generation role: core installs the files, queues generations, applies the
+defaults and owns `close()`; the provider loads the model and runs it. The
+runtime is opt-in, per platform, in the app's root pubspec (a list replaces
+llamadart's default, so keep `llama_cpp` when the app also chats):
+
+```
+hooks:
+  user_defines:
+    llamadart:
+      llamadart_native_runtimes:
+        default: [llama_cpp]
+        platforms:
+          android: [llama_cpp, stable_diffusion]
+          linux: [llama_cpp, stable_diffusion]
+          windows: [llama_cpp, stable_diffusion]
+      llamadart_stable_diffusion_backends:
+        platforms:
+          linux: [vulkan]
+          windows: [vulkan]
+```
+
+There is no catalog yet: install the files by hand. SD-Turbo is
+`sd_turbo-f16-q8_0.gguf` from `Green-Sky/SD-Turbo-GGUF` with TAESD's
+`diffusion_pytorch_model.safetensors` from `madebyollin/taesd`:
+
+```dart
+await FlutterEdgeAi.initialize(
+  imageGenerators: [const LlamaImageGeneratorProvider()],
+);
+await FlutterEdgeAi.installImageGenerator()
+    .fromNetwork(sdTurboUrl, role: const ModelFileRole('checkpoint'))
+    .fromNetwork(taesdUrl,
+        filename: 'taesd.safetensors', role: const ModelFileRole('taesd'))
+    .install();
+final generator = await FlutterEdgeAi.getActiveImageGenerator(
+  defaults: const ImageGenConfig(
+      width: 512, height: 512, steps: 1, guidanceScale: 1),
+);
+final [image] = await generator
+    .generate(TextToImageRequest(prompt: 'a red fox'))
+    .result;
+final png = image.toPng();
+```
+
+What ran (SD-Turbo F16/Q8_0 + TAESD, 512 × 512, one step; llamadart 0.30.0):
+
+| Platform | Backend | Warm image | Status |
+| --- | --- | --- | --- |
+| Linux x64 | CPU (i5-12450H) | 5.5 s | Seed repeat, batch, cancel and close in sampling, queue (2026-12-16) |
+| Linux x64 | Vulkan (RTX 3050 Laptop / Intel ADL GT2) | 0.43 s / 6.3 s | Same checks; an unset backend picks Vulkan |
+| Android arm64, Armv8.2+ | CPU (Galaxy S24, SM8650) | 13.1 s | Same checks (2026-12-17, DDP, `am instrument`) |
+| Android arm64, Armv8.0 | — | — | Refused by llamadart (`requires Armv8.2 dot-product and fp16`) |
+| Android x86_64 | — | — | No runtime; refused |
+| Windows x64 | CPU (`gpu` refused) | — | Not run |
+| iOS, macOS, Linux arm64 | — | — | Not run; iOS and macOS need a companion package the provider does not set up |
+| Web | — | — | Not supported |
+
+- **Cancel and close.** On Linux and Windows a cancel or close lets the running
+  generation finish, then discards it: stopping the runtime throws a C++
+  exception, which aborts a Flutter 3.50 app on Linux
+  ([flutter#196402](https://github.com/flutter/flutter/issues/196402)). On
+  Android a cancel or close stops the running generation without finishing it
+  (Galaxy S24: 10.6 s after a cancel in the sampling of a four-step image).
+- **Memory.** llamadart refuses a model above its memory budget (the weights
+  plus a quarter plus 512 MiB; 2.87 GiB for SD-Turbo + TAESD) with
+  `ImageGenMemoryException`; on Windows it never refuses.
+- **Size.** `libstable-diffusion.so` adds 51.3 MB to an Android arm64 APK; it
+  is 16 KB page-aligned in a release APK.
+- **Licence.** SD-Turbo's Stability AI Community License binds the app that
+  ships it (free under US$1M annual revenue, registration for commercial use,
+  attribution); TAESD is MIT.
+
+Setup, backends, limits and licences in full:
+[image generation](https://github.com/DenisovAV/flutter_edge_ai/blob/main/packages/flutter_edge_ai_llama/doc/image_generation.md).
 
 ## Capabilities and qualification
 

@@ -352,7 +352,7 @@ one step:
 | Linux x64 | CPU | Ran 2026-12-16: 5.5 s a warm image, seed repeat, batch, cancel and close in sampling (run to the image's end), queue |
 | Linux x64 | Vulkan (RTX 3050 Laptop, Intel ADL GT2) | Ran 2026-12-16: 0.43 s and 6.3 s a warm image, same checks; unset picks Vulkan |
 | Android arm64, Armv8.0 CPU | — | Refused by llamadart (`requires Armv8.2 dot-product and fp16`), vivo 1933 (SD712), through `flutter test` and `am instrument` |
-| Android arm64, Armv8.2+ | CPU | Not run (immediate cancel included) |
+| Android arm64, Armv8.2+ | CPU | Ran 2026-12-17 on a Galaxy S24 (SM8650, Android 14, DDP): 13.1 s a warm image, seed repeat, batch, cancel and close in sampling (stopped before the image's end), queue |
 | Android x86_64 | — | No runtime; refused (`not published for android-x64`) |
 | Windows x64 | CPU (`gpu` is refused) | Not run; a cancel runs to the image's end; llamadart never refuses a load for memory |
 | iOS, macOS | — | Not run; needs a companion package the provider does not set up |

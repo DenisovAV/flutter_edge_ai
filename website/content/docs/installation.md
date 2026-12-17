@@ -20,9 +20,9 @@ dependencies:
   # Inference engines — add at least one:
   flutter_edge_ai_litertlm: ^1.24.1            # .litertlm models (FFI; mobile + desktop + web) + LiteRtEmbeddingBackend
   flutter_edge_ai_mediapipe: ^1.3.3            # .task / .bin models (MediaPipe; mobile + web)
-  flutter_edge_ai_builtin_ai: ^0.4.4           # OS system models — Gemini Nano (Android) / Apple FM (iOS 26+/macOS 26+) / Windows AI Foundry / Chrome Prompt API (Web)
+  flutter_edge_ai_builtin_ai: ^0.5.0           # OS system models — Gemini Nano (Android) / Apple FM (iOS 26+/macOS 26+) / Windows AI Foundry / Chrome Prompt API (Web)
   flutter_edge_ai_onnx: ^0.10.3                 # ONNX models — ORT-GenAI (FFI, native) / Transformers.js (web) + OnnxEmbeddingBackend
-  flutter_edge_ai_llama: ^0.4.0                # .gguf models — llama.cpp through llamadart, + LlamaEmbeddingBackend (EmbeddingGemma 2 text, native and web) (see /docs/llama)
+  flutter_edge_ai_llama: ^0.5.0                # .gguf models — llama.cpp through llamadart, + LlamaEmbeddingBackend (EmbeddingGemma 2 text, native and web) (see /docs/llama)
 
   # Optional — text-embedding tokenizer implementations (.tflite / .onnx models; an EmbeddingGemma 2 .litertlm needs none):
   flutter_edge_ai_embeddings: ^2.3.3           # embedding tokenizer implementations (Gemma SentencePiece, BERT WordPiece), registered via embeddingTokenizers: (needs a backend, e.g. LiteRtEmbeddingBackend above)
@@ -395,10 +395,12 @@ classes), so it needs no ProGuard rules.
 
 **`flutter_edge_ai_builtin_ai`** brings in `flutter_local_ai`, which declares
 `minSdk 26` (the ML Kit GenAI / AICore floor) — raise your app's `minSdk` to 26
-or the manifest merger fails. The ML Kit Prompt API `beta4` artifact carries
-Kotlin 2.3 metadata, so the app also needs **Kotlin 2.3.21**. Since 0.2.0
-`flutter_local_ai` no longer applies KGP itself (Flutter 3.44+ does), but it
-still puts KGP 2.3.21 on its buildscript classpath. On AGP 9,
+or the manifest merger fails. Since 0.2.0 `flutter_local_ai` no longer
+applies KGP itself (Flutter 3.44+ does), but it still puts KGP 2.3.21 on its
+buildscript classpath, so the app also needs **Kotlin 2.3.21**. From 0.5.0 it
+also brings in `firebase-ai` and `firebase-ai-ondevice` on Android, which add
+network permissions and Firebase's initialization provider to the app manifest;
+the adapter uses neither Firebase inference route. On AGP 9,
 `android.builtInKotlin=true` fails for any app with a plugin that still applies
 KGP itself, which is nearly every app today: keep
 `android.builtInKotlin=false`, which is what Flutter's migrator writes.

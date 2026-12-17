@@ -35,6 +35,19 @@ final class NativeTurnLog {
   /// Where the inputs of the current turn start; null between turns.
   int? _turnStart;
 
+  /// Text sent for the current turn, excluding every earlier turn. The native
+  /// session also receives non-text inputs, which this text-only estimate
+  /// cannot count.
+  String get currentTurnText {
+    final start = _turnStart;
+    if (start == null) return '';
+    return _inputs
+        .skip(start)
+        .whereType<NativeText>()
+        .map((input) => input.prompt)
+        .join();
+  }
+
   /// The current turn carried the session's system instruction.
   bool _turnCarriesSystemInstruction = false;
 

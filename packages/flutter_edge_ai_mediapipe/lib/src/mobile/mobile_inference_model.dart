@@ -283,6 +283,7 @@ base class MobileInferenceModel extends InferenceModel {
         fileType: fileType,
         supportImage: enableVisionModality ?? supportImage,
         supportAudio: enableAudioModality ?? supportAudio,
+        maxTokens: maxTokens,
         systemInstruction: systemInstruction,
         // The native createSession replaces the one native session: a
         // take-back rebuilds it, in this model's createSession lane, and
@@ -422,6 +423,7 @@ base class MobileInferenceModel extends InferenceModel {
       fileType: fileType,
       supportImage: enableVisionModality ?? supportImage,
       supportAudio: enableAudioModality ?? supportAudio,
+      maxTokens: maxTokens,
       systemInstruction: systemInstruction,
       generationMutex: _generationMutex,
       // A take-back closes this native session and builds it again, same id.

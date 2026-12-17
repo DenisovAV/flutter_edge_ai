@@ -84,14 +84,16 @@ void main() {
 
   group('createSession session', () {
     late int recreated;
-    MobileInferenceModelSession session() => MobileInferenceModelSession(
-      modelType: ModelType.gemmaIt,
-      fileType: ModelFileType.task,
-      onClose: () {},
-      systemInstruction: 'Be brief',
-      supportImage: false,
-      recreateNative: () async => recreated++,
-    );
+    MobileInferenceModelSession session({int? maxTokens}) =>
+        MobileInferenceModelSession(
+          modelType: ModelType.gemmaIt,
+          fileType: ModelFileType.task,
+          onClose: () {},
+          systemInstruction: 'Be brief',
+          maxTokens: maxTokens,
+          supportImage: false,
+          recreateNative: () async => recreated++,
+        );
 
     setUp(() {
       recreated = 0;
@@ -103,15 +105,16 @@ void main() {
           'generateResponseAsync',
           'stopGeneration',
           'closeSession',
+          'sizeInTokens',
         ],
-        replies: {'generateResponse': 'A1'},
+        replies: {'generateResponse': 'A1', 'sizeInTokens': 5},
       );
     });
 
     test('a refused turn ends the stream with ContextLimitException and '
         'does not replay the log', () async {
       final events = _Events();
-      final s = session();
+      final s = session(maxTokens: 4);
       await s.addQueryChunk(_q1);
       final before = _calls.length;
 
@@ -125,6 +128,7 @@ void main() {
       // The native side restored itself: no rebuild, no replay.
       expect(recreated, 0);
       expect(_chunks('addQueryChunk', from: before), isEmpty);
+      expect(_calls.where((call) => call.$1 == 'sizeInTokens'), isEmpty);
     });
 
     test('a blocking refusal is a ContextLimitException too, and the next '
@@ -151,11 +155,39 @@ void main() {
         contains('[System: Be brief]'),
       );
     });
+
+    test('a blocking prompt that reaches maxTokens is taken back before the '
+        'native blocking call', () async {
+      _Events();
+      final s = session(maxTokens: 5);
+      await s.addQueryChunk(_q1);
+
+      await expectLater(s.getResponse(), throwsA(isA<ContextLimitException>()));
+
+      final countCall = _calls.singleWhere((call) => call.$1 == 'sizeInTokens');
+      expect(countCall.$2.single, contains('[System: Be brief]'));
+      expect(countCall.$2.single, contains('Q1'));
+      expect(_calls.where((call) => call.$1 == 'generateResponse'), isEmpty);
+      expect(recreated, 1);
+    });
+
+    test('a blocking prompt below maxTokens reaches MediaPipe', () async {
+      _Events();
+      final s = session(maxTokens: 6);
+      await s.addQueryChunk(_q1);
+
+      await expectLater(s.getResponse(), completion('A1'));
+      expect(
+        _calls.where((call) => call.$1 == 'generateResponse'),
+        hasLength(1),
+      );
+      expect(recreated, 0);
+    });
   });
 
   group('openSession session', () {
     late int recreated;
-    MultiSessionMobileInferenceModelSession session() =>
+    MultiSessionMobileInferenceModelSession session({int? maxTokens}) =>
         MultiSessionMobileInferenceModelSession(
           sessionId: 3,
           modelType: ModelType.gemmaIt,
@@ -165,23 +197,32 @@ void main() {
           generationMutex: Mutex(),
           onClose: () {},
           systemInstruction: 'Be brief',
+          maxTokens: maxTokens,
           recreateNative: () async => recreated++,
         );
 
     setUp(() {
       recreated = 0;
-      _record([
-        'addQueryChunkToSession',
-        'generateResponseAsyncForSession',
-        'stopGenerationForSession',
-        'closeSessionId',
-      ]);
+      _record(
+        [
+          'addQueryChunkToSession',
+          'generateResponseForSession',
+          'generateResponseAsyncForSession',
+          'stopGenerationForSession',
+          'closeSessionId',
+          'sizeInTokensForSession',
+        ],
+        replies: {
+          'generateResponseForSession': 'A1',
+          'sizeInTokensForSession': 5,
+        },
+      );
     });
 
     test('a tagged CONTEXT_LIMIT ends the turn as a context limit, without a '
         'rebuild', () async {
       final events = _Events();
-      final s = session();
+      final s = session(maxTokens: 5);
       await s.addQueryChunk(_q1);
       final before = _calls.length;
 
@@ -200,6 +241,10 @@ void main() {
 
       expect(recreated, 0);
       expect(_chunks('addQueryChunkToSession', from: before), isEmpty);
+      expect(
+        _calls.where((call) => call.$1 == 'sizeInTokensForSession'),
+        isEmpty,
+      );
       // The generation lock is free again: a second turn gets to the platform.
       final second = s.getResponseAsync().listen(null);
       await pumpEventQueue();
@@ -236,6 +281,39 @@ void main() {
       // The native side restored itself: no rebuild, no replay.
       expect(recreated, 0);
       expect(_chunks('addQueryChunkToSession', from: before), isEmpty);
+    });
+
+    test('a blocking prompt that reaches maxTokens is taken back before the '
+        'native blocking call', () async {
+      _Events();
+      final s = session(maxTokens: 5);
+      await s.addQueryChunk(_q1);
+
+      await expectLater(s.getResponse(), throwsA(isA<ContextLimitException>()));
+
+      final countCall = _calls.singleWhere(
+        (call) => call.$1 == 'sizeInTokensForSession',
+      );
+      expect(countCall.$2.last, contains('[System: Be brief]'));
+      expect(countCall.$2.last, contains('Q1'));
+      expect(
+        _calls.where((call) => call.$1 == 'generateResponseForSession'),
+        isEmpty,
+      );
+      expect(recreated, 1);
+    });
+
+    test('a blocking prompt below maxTokens reaches MediaPipe', () async {
+      _Events();
+      final s = session(maxTokens: 6);
+      await s.addQueryChunk(_q1);
+
+      await expectLater(s.getResponse(), completion('A1'));
+      expect(
+        _calls.where((call) => call.$1 == 'generateResponseForSession'),
+        hasLength(1),
+      );
+      expect(recreated, 0);
     });
 
     test('a refused turn ends as TurnEnd.contextLimit', () async {

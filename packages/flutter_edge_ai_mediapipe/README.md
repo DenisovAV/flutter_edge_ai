@@ -31,6 +31,8 @@ await FlutterEdgeAi.initialize(
 
 `maxTokens` is the whole context (input plus output), and a small value is not raised as it is on `.litertlm`. `maxOutputTokens` is ignored (only a debug log says so); stop early with `session.stopGeneration()`.
 
+Blocking mobile `getResponse` calls use `sizeInTokens` as a partial guard for the current turn's text. It does not count conversation history, image or audio tokens, or generated output, so it cannot guarantee that the whole turn fits. If earlier turns make the full native input exceed the limit, the guard can miss it and the blocking call can still abort, as documented in [#1000](https://github.com/DenisovAV/flutter_edge_ai/pull/1000).
+
 On Android and iOS, pass `supportImage: true` to `openChat` as well as to `getActiveModel`, or the image is dropped. The Gemma 3n `.task` files carry no audio encoder; use a `.litertlm` model for audio.
 
 ## Structured output

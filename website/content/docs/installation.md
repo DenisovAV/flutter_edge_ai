@@ -397,8 +397,8 @@ classes), so it needs no ProGuard rules.
 `minSdk 26` (the ML Kit GenAI / AICore floor) — raise your app's `minSdk` to 26
 or the manifest merger fails. Since 0.2.0 `flutter_local_ai` no longer
 applies KGP itself (Flutter 3.44+ does), but it still puts KGP 2.3.21 on its
-buildscript classpath, so the app also needs **Kotlin 2.3.21**. From 0.5.0 it
-also brings in `firebase-ai` and `firebase-ai-ondevice` on Android, which add
+buildscript classpath, so the app also needs **Kotlin 2.3.21**. From
+`flutter_local_ai` 0.5.0 it also brings in `firebase-ai` and `firebase-ai-ondevice` on Android, which add
 network permissions and Firebase's initialization provider to the app manifest;
 the adapter uses neither Firebase inference route. On AGP 9,
 `android.builtInKotlin=true` fails for any app with a plugin that still applies

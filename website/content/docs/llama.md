@@ -243,12 +243,16 @@ final [image] = await generator
 final png = image.toPng();
 ```
 
+The image generation API is `@experimental`, so the analyzer reports
+`experimental_member_use` where an app calls it. `toPng()` encodes on the
+calling isolate; run it off the UI isolate (`Isolate.run(image.toPng)`).
+
 What ran (SD-Turbo F16/Q8_0 + TAESD, 512 × 512, one step; llamadart 0.30.0):
 
 | Platform | Backend | Warm image | Status |
 | --- | --- | --- | --- |
 | Linux x64 | CPU (i5-12450H) | 5.5 s | Seed repeat, batch, cancel and close in sampling, queue (2026-12-16) |
-| Linux x64 | Vulkan (RTX 3050 Laptop / Intel ADL GT2) | 0.43 s / 6.3 s | Same checks; an unset backend picks Vulkan |
+| Linux x64 | Vulkan (RTX 3050 Laptop / Intel ADL GT2) | 0.43 s / 6.3 s | Same checks; an unset backend picks Vulkan (2026-12-16) |
 | Android arm64, Armv8.2+ | CPU (Galaxy S24, SM8650) | 13.1 s | Same checks (2026-12-17, DDP, `am instrument`) |
 | Android arm64, Armv8.0 | — | — | Refused by llamadart (`requires Armv8.2 dot-product and fp16`) |
 | Android x86_64 | — | — | No runtime; refused |
@@ -260,16 +264,22 @@ What ran (SD-Turbo F16/Q8_0 + TAESD, 512 × 512, one step; llamadart 0.30.0):
   generation finish, then discards it: stopping the runtime throws a C++
   exception, which aborts a Flutter 3.50 app on Linux
   ([flutter#196402](https://github.com/flutter/flutter/issues/196402)). On
-  Android a cancel or close stops the running generation without finishing it
-  (Galaxy S24: 10.6 s after a cancel in the sampling of a four-step image).
-- **Memory.** llamadart refuses a model above its memory budget (the weights
-  plus a quarter plus 512 MiB; 2.87 GiB for SD-Turbo + TAESD) with
-  `ImageGenMemoryException`; on Windows it never refuses.
+  Android a cancel or close stops the running generation before it finishes (llamadart reports it cancelled), but not
+  at once: on a Galaxy S24 CPU, during the sampling of a four-step image,
+  `cancel()` took 10.6 s and `close()` 11.0 s, about what a whole one-step
+  image takes there (13 s).
+- **Memory.** llamadart refuses a model above its memory budget (the weights,
+  plus a quarter of the weights, plus 512 MiB; 2.87 GiB for SD-Turbo + TAESD)
+  with `ImageGenMemoryException`. On Windows, on a GPU that does not report
+  its memory and with `SD_VK_DEVICE` set it never refuses a load.
 - **Size.** `libstable-diffusion.so` adds 51.3 MB to an Android arm64 APK; it
   is 16 KB page-aligned in a release APK.
 - **Licence.** SD-Turbo's Stability AI Community License binds the app that
-  ships it (free under US$1M annual revenue, registration for commercial use,
-  attribution); TAESD is MIT.
+  ships it: free only under US$1M annual revenue (an Enterprise licence from
+  Stability AI above that), registration for commercial use, every use bound
+  by Stability AI's Acceptable Use Policy, and a copy of the licence, its
+  attribution notice and "Powered by Stability AI" shipped with the app.
+  TAESD is MIT.
 
 Setup, backends, limits and licences in full:
 [image generation](https://github.com/DenisovAV/flutter_edge_ai/blob/main/packages/flutter_edge_ai_llama/doc/image_generation.md).

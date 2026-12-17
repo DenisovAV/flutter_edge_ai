@@ -58,7 +58,7 @@ await FlutterEdgeAi.initialize(
 > **Android:** the package's native layer, `flutter_local_ai`, declares
 > `minSdk 26` (the ML Kit GenAI / AICore floor) — raise your app's
 > `android/app/build.gradle(.kts)` `minSdk` to 26 or the manifest merger fails.
-> It needs Kotlin 2.3.21 (for ML Kit's metadata). Since 0.2.0 it no longer
+> It needs Kotlin 2.3.21, the KGP `flutter_local_ai` puts on its buildscript classpath. Since 0.2.0 it no longer
 > applies the Kotlin Gradle Plugin itself (Flutter's Gradle plugin applies
 > `kotlin-android` to a plugin that does not), but it still puts KGP 2.3.21 on
 > its buildscript classpath. On AGP 9, `android.builtInKotlin=true` fails for
@@ -184,7 +184,8 @@ listed below.
 
 - **Function calling is prompt-based** — tool definitions are woven into the
   prompt by core `InferenceChat` on every platform. Native tool calling (Apple Foundation
-  Models, and experimentally Gemini Nano 4 on compatible Android devices)
+  Models, and experimentally Gemini Nano 4 on compatible Android devices in
+  on-device-only sessions)
   remains available through the experimental `BuiltInAiModel.localAiModel` /
   `BuiltInAiSession.localAiSession` escape hatch. On Web, Chrome's native
   Prompt-API tool use is still experimental, so it also uses the prompt path.

@@ -112,10 +112,10 @@ description.
   has not run on Windows, so it waits there too. `close()` waits
   for the running generation the same way, which with a large `count` or on a
   slow CPU can pass core's 60-second close warning; the close still ends when the
-  generation does. On Android a cancel or close stops the running generation
-  without finishing it: on a Galaxy S24 the task ended 10.6 s after a cancel
-  and 11.0 s after a close in the sampling of a four-step image, where a
-  one-step image takes 13 s (see Measured).
+  generation does. On Android a cancel or close stops the running generation before it finishes (llamadart reports it cancelled),
+  but not at once: on a Galaxy S24 CPU, during the sampling of a four-step
+  image, `cancel()` took 10.6 s and `close()` 11.0 s, about what a whole
+  one-step image takes there (13 s; see Measured).
 - **One generation per isolate.** llamadart runs one load or generation at a time
   per isolate and does not guard across isolates: do not run a second image
   generator in another isolate.

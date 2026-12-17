@@ -105,7 +105,7 @@ Adreno/Mali/PowerVR GPU. NPU, Web, and every unlisted row are refused.
   an app built with the OS 27 SDK, and is not verified on a device yet; on OS 26
   it is text-only. Apple Foundation Models (iOS and macOS 26+) also has native
   tool calling, and so, experimentally, has Gemini Nano 4 on compatible Android
-  devices (`flutter_local_ai` 0.6).
+  devices in on-device-only sessions (`flutter_local_ai` 0.6).
   `BuiltInAiEngine` does not pass tools to it, because `InferenceChat` already
   runs the tool loop; you can reach it through the experimental
   `BuiltInAiModel.localAiModel`. Phi Silica and the Chrome Prompt API have no

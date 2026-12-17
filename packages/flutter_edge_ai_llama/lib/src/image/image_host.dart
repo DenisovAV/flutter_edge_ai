@@ -42,7 +42,8 @@ enum ImageGenHost {
 /// exception, which a Flutter 3.50 Linux app cannot unwind: its
 /// `libflutter_linux_gtk.so` exports its own libunwind, which loads before the
 /// system `libgcc_s` (flutter/flutter#196402, #866). A Flutter cancel has not
-/// run on Windows. Elsewhere a cancel stops the generation at once.
+/// run on Windows. Elsewhere (Android) a cancel stops the running generation
+/// before it finishes.
 bool cancelRunsToEndOn(String operatingSystem) => switch (operatingSystem) {
   'linux' || 'windows' => true,
   _ => false,

@@ -73,7 +73,7 @@ const _providerName = 'llamadart image generation';
 /// guard across isolates: do not run a second image generator in another
 /// isolate. Its memory check stays on: on Android, Linux, iOS and macOS a
 /// model that does not fit is refused with [ImageGenMemoryException]. On
-/// Windows, on a GPU that does not report its memory, and with the
+/// Windows, on a GPU that does not report its memory, or with the
 /// `SD_VK_DEVICE` environment variable set, llamadart never refuses a load.
 /// No content filter runs on the prompt or the images.
 ///

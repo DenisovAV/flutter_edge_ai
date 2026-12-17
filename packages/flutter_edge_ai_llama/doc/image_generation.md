@@ -112,10 +112,11 @@ description.
   has not run on Windows, so it waits there too. `close()` waits
   for the running generation the same way, which with a large `count` or on a
   slow CPU can pass core's 60-second close warning; the close still ends when the
-  generation does. On Android a cancel or close stops the running generation before it finishes (llamadart reports it cancelled),
-  but not at once: on a Galaxy S24 CPU, during the sampling of a four-step
-  image, `cancel()` took 10.6 s and `close()` 11.0 s, about what a whole
-  one-step image takes there (13 s; see Measured).
+  generation does. On Android a cancel or close stops the running generation
+  before it finishes (llamadart reports it cancelled), but not at once: on a
+  Galaxy S24 CPU, during the sampling of a four-step image, `cancel()` took
+  10.6 s and `close()` 11.0 s, about what a whole one-step image takes there
+  (13 s; see Measured).
 - **One generation per isolate.** llamadart runs one load or generation at a time
   per isolate and does not guard across isolates: do not run a second image
   generator in another isolate.
@@ -123,7 +124,7 @@ description.
   quarter plus 512 MiB (SD-Turbo F16/Q8_0 + TAESD: 2.87 GiB; SDXS-512 Q8_0:
   1.29 GiB), and refuses a model above the budget with
   `ImageGenMemoryException` on Android, Linux, iOS and macOS. On Windows, on a
-  GPU that does not report its memory, and with the `SD_VK_DEVICE` environment
+  GPU that does not report its memory, or with the `SD_VK_DEVICE` environment
   variable set, llamadart never refuses a load. On Linux a Vulkan load is refused only above the free
   memory of every discrete GPU plus `MemAvailable`. On Android the budget is the larger of
   `MemAvailable` and half of `MemTotal` less the app's own memory, so on a 6 GB

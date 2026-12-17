@@ -264,14 +264,16 @@ What ran (SD-Turbo F16/Q8_0 + TAESD, 512 × 512, one step; llamadart 0.30.0):
   generation finish, then discards it: stopping the runtime throws a C++
   exception, which aborts a Flutter 3.50 app on Linux
   ([flutter#196402](https://github.com/flutter/flutter/issues/196402)). On
-  Android a cancel or close stops the running generation before it finishes (llamadart reports it cancelled), but not
-  at once: on a Galaxy S24 CPU, during the sampling of a four-step image,
+  Android a cancel or close stops the running generation before it finishes
+  (llamadart reports it cancelled), but not at once: on a Galaxy S24 CPU, during the sampling of a four-step image,
   `cancel()` took 10.6 s and `close()` 11.0 s, about what a whole one-step
   image takes there (13 s).
 - **Memory.** llamadart refuses a model above its memory budget (the weights,
   plus a quarter of the weights, plus 512 MiB; 2.87 GiB for SD-Turbo + TAESD)
   with `ImageGenMemoryException`. On Windows, on a GPU that does not report
-  its memory and with `SD_VK_DEVICE` set it never refuses a load.
+  its memory, or with `SD_VK_DEVICE` set, it never refuses a load; on Linux a
+  Vulkan load is refused only above the free memory of every discrete GPU
+  plus `MemAvailable`.
 - **Size.** `libstable-diffusion.so` adds 51.3 MB to an Android arm64 APK; it
   is 16 KB page-aligned in a release APK.
 - **Licence.** SD-Turbo's Stability AI Community License binds the app that

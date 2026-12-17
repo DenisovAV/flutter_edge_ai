@@ -340,7 +340,9 @@ function calling is prompt-based rather than a native tool API — Gemini Nano
 (Android), Apple Foundation Models (iOS/macOS), and Phi Silica (Windows) handle
 single-turn tool calls; on Web multi-turn agent chaining is not supported. Tool
 declarations are deliberately not handed to the OS runner as well, which would
-run two competing tool loops for one turn. Apple's *native* tool calling stays
+run two competing tool loops for one turn. *Native* tool calling (Apple Foundation
+Models, and experimentally Gemini Nano 4 on compatible Android devices in on-device-only
+sessions) stays
 reachable through `flutter_local_ai`'s own `LocalAiSession` API, outside
 flutter_edge_ai's chat loop.
 

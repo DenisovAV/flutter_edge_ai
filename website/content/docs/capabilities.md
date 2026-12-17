@@ -31,8 +31,10 @@ should use LiteRT-LM (`.litertlm`). The packages are
 So text generation has five interchangeable runtimes (the fifth is llama.cpp through `flutter_edge_ai_llama`, for GGUF models, with image and audio input through a compatible GGUF projector; see [llama.cpp](/docs/llama)), embeddings have three
 (LiteRT and ONNX on every platform, and llama.cpp for EmbeddingGemma 2 GGUF text
 natively through `flutter_edge_ai_llama` 0.0.3, measured on macOS, Linux,
-Windows and an Android emulator; Android phones and iOS not qualified), and speech has one (LiteRT, on
-native platforms).
+Windows and an Android emulator; Android phones and iOS not qualified), speech has one (LiteRT, on
+native platforms), and image generation has one, experimental: stable-diffusion.cpp
+through `flutter_edge_ai_llama` 0.5.0, run on Linux x64 (CPU and Vulkan) and on
+an Armv8.2+ Android phone's CPU (see [llama.cpp](/docs/llama#image-generation)).
 
 - **Embeddings**: LiteRT runs `.tflite` models (EmbeddingGemma 1, Gecko) and
   EmbeddingGemma 2 `.litertlm` bundles — text, and JPEG/PNG/GIF/BMP images
@@ -102,11 +104,12 @@ Adreno/Mali/PowerVR GPU. NPU, Web, and every unlisted row are refused.
 - **Built-in AI**: vision works on Android. On iOS and macOS it needs OS 27 and
   an app built with the OS 27 SDK, and is not verified on a device yet; on OS 26
   it is text-only. Apple Foundation Models (iOS and macOS 26+) also has native
-  tool calling.
+  tool calling, and so, experimentally, has Gemini Nano 4 on compatible Android
+  devices in on-device-only sessions (`flutter_local_ai` 0.6).
   `BuiltInAiEngine` does not pass tools to it, because `InferenceChat` already
   runs the tool loop; you can reach it through the experimental
-  `BuiltInAiModel.localAiModel`. Gemini Nano, Phi Silica and the Chrome Prompt
-  API have no native tool calling. Phi Silica returns the whole reply as one
+  `BuiltInAiModel.localAiModel`. Phi Silica and the Chrome Prompt API have no
+  native tool calling here. Phi Silica returns the whole reply as one
   chunk instead of streaming it.
 
 ## Checking support at runtime

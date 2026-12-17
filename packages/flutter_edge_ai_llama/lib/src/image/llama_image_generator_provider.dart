@@ -73,7 +73,7 @@ const _providerName = 'llamadart image generation';
 /// guard across isolates: do not run a second image generator in another
 /// isolate. Its memory check stays on: on Android, Linux, iOS and macOS a
 /// model that does not fit is refused with [ImageGenMemoryException]. On
-/// Windows, on a GPU that does not report its memory, and with the
+/// Windows, on a GPU that does not report its memory, or with the
 /// `SD_VK_DEVICE` environment variable set, llamadart never refuses a load.
 /// No content filter runs on the prompt or the images.
 ///
@@ -84,8 +84,10 @@ const _providerName = 'llamadart image generation';
 /// (flutter/flutter#196402: `libflutter_linux_gtk.so` exports its own
 /// unwinder); a Flutter cancel has
 /// not run on Windows. `close()` waits the same way, which can exceed core's
-/// 60-second close warning. On Android a cancel stops the generation at once;
-/// it has not run on a device yet. See `doc/image_generation.md`.
+/// 60-second close warning. On Android a cancel or close stops the running
+/// generation before it finishes, but not at once (Galaxy S24 CPU: `cancel()`
+/// took 10.6 s during the sampling of a four-step image, where a whole
+/// one-step image takes 13 s). See `doc/image_generation.md`.
 ///
 /// A model's licence binds the app that ships it. SD-Turbo's, the Stability
 /// AI Community License (https://stability.ai/community-license), is free

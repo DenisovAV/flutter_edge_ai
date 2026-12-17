@@ -458,7 +458,7 @@ wins, field by field. Pass `topK: 1` or `temperature: 0` for greedy decoding.
   web keeps the sampling of the first session that loads the model: to change
   it there, close the model and load it again.
 - **What an engine ignores** is printed once: built-in AI takes no seed and
-  applies top-p only on Windows, MediaPipe web takes no top-p, ONNX web
+  applies top-p only on Android and Windows, MediaPipe web takes no top-p, ONNX web
   applies neither the seed nor top-p, and the NPU decodes greedily whatever
   you set. `randomSeed` is 1 when unset, unless a `.litertlm` bundle ships
   one; ONNX leaves it to the model config. Built-in AI sends

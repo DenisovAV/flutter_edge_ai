@@ -53,7 +53,7 @@ their names, members and signatures; only the import moves with the rename, from
 
 ## Generation errors since 0.3.7
 
-Since 0.3.7 (`flutter_local_ai` ^0.3.0; 0.4.1 requires ^0.4.0), on Android, generation
+Since 0.3.7 (`flutter_local_ai` ^0.3.0; 0.4.1 requires ^0.4.0, 0.5.0 ^0.6.0), on Android, generation
 failures can be caught as `LocalAiGenerationException` from `package:flutter_local_ai`; its `errorCode` and
 `retryDelay` expose the metadata supplied by ML Kit GenAI. On Apple, recognized FoundationModels
 generation failures use the same type and expose the native case through `errorCode`; other Apple
@@ -160,7 +160,7 @@ await session.close();
 | Thinking mode | ❌ | ❌ | ❌ | ❌ |
 | `sizeInTokens` | ✅ native token count | ✅ on OS 26.4+, built with Xcode 26.4+ (estimate otherwise) | ❌ estimate | ✅ `measureContextUsage` |
 | `maxOutputTokens` | ✅ | ✅ | ❌ ignored | ❌ ignored (warns once) |
-| `topP` | ✅ on-device ML Kit requests | ❌ ignored (top-k wins) | ✅ | ❌ ignored |
+| `topP` | ✅ (sampling mode) | ❌ ignored (top-k wins) | ✅ | ❌ ignored |
 | `randomSeed` | ❌ ignored | ❌ ignored | ❌ ignored | ❌ ignored |
 | LoRA weights | ❌ | ❌ | ❌ | ❌ |
 | Concurrent sessions (`openSession`) | ✅ | ✅ | ✅ | ✅ |
@@ -233,7 +233,8 @@ Where it is enabled:
 
 Native tool calling from `flutter_local_ai` is available on Apple Foundation Models and
 experimental on compatible Android Gemini Nano 4 devices in on-device-only sessions. It is
-separate from `InferenceChat`'s prompt-based tool loop; do not run both for the same turn.
+separate from `InferenceChat`'s prompt-based tool loop: the adapter never passes tools to the
+native session, so a native tool session is a separate conversation with its own history.
 
 Gate on `LocalAi.capabilities()`, not `Platform.isX`, and check `supportsToolCalling` and
 `supportsStructuredOutput` independently. Android can support native tool calls without
@@ -253,8 +254,9 @@ with a future breaking release of that package.
 
 `flutter_local_ai` declares **`minSdk 26`** (the ML Kit GenAI / AICore floor) — raise your app's
 `android/app/build.gradle(.kts)` `minSdk` to 26 or the manifest merger fails with a
-`uses-sdk:minSdkVersion` conflict. The ML Kit Prompt API 1.0.0 artifact uses Kotlin 2.3 metadata;
-use **Kotlin 2.3.21** and the current `compilerOptions` DSL:
+`uses-sdk:minSdkVersion` conflict. Use **Kotlin 2.3.21**, the Kotlin Gradle Plugin that
+`flutter_local_ai` puts on its buildscript classpath (the ML Kit Prompt API 1.0.0 artifact itself
+carries Kotlin 2.0 metadata), and the current `compilerOptions` DSL:
 
 ```kotlin
 kotlin {
@@ -264,7 +266,7 @@ kotlin {
 }
 ```
 
-Since 0.5.0, `flutter_local_ai` brings in `firebase-ai` and `firebase-ai-ondevice` on Android.
+`flutter_local_ai` 0.5.0 and later bring in `firebase-ai` and `firebase-ai-ondevice` on Android.
 They add network permissions and Firebase's initialization provider to the app manifest. The
 adapter does not use either Firebase inference route.
 

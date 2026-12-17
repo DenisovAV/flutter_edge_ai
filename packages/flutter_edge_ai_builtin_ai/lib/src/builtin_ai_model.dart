@@ -49,13 +49,13 @@ void _warnThinkingIgnoredOnce() {
   );
 }
 
-// flutter_local_ai's own `openSession` defaults (0.3.0 and 0.4.0). It takes no null
-// temperature or top-k, so an unset one is sent as these, as built-in AI
-// always has: the OS models' own defaults are out of reach until it does, and
-// an invented top-k could exceed a browser's `maxTopK`, which Chrome 151+ no
-// longer lets flutter_local_ai clamp to. top-p is passed only when set; it
-// reaches Windows only (Android and Chrome drop it, Apple's sampler takes the
-// top-k first).
+// flutter_local_ai's own `openSession` defaults (the same from 0.3.0 to 0.6.0).
+// It takes no null temperature or top-k, so an unset one is sent as these, as
+// built-in AI always has: the OS models' own defaults are out of reach until it
+// does, and an invented top-k could exceed a browser's `maxTopK`, which Chrome
+// 151+ no longer lets flutter_local_ai clamp to. top-p is passed only when set;
+// Android and Windows apply it, the web drops it, and Apple's sampler takes the
+// top-k first.
 const _localAiTemperature = 0.8;
 const _localAiTopK = 1;
 

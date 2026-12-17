@@ -19,11 +19,13 @@ environment:
   flutter: '>=3.44.0'
 
 dependencies:
-  # ^2.3.1: the embedder adapter calls `EmbeddingModel.embed` with
-  # `EmbeddingInput` and `TaskType`, and the barrel re-exports the
-  # `EmbeddingException` family (all new in 2.3.0); `RagIndex.searchHybrid`
-  # builds an `EmbeddingInput(text:)`, whose unnamed constructor is 2.3.1's.
-  flutter_edge_ai: ^2.3.1
+  # ^2.5.5: `EmbeddingModel.embed`, `EmbeddingInput` and the re-exported
+  # `EmbeddingException` family are 2.3.0's, and `RagIndex.searchHybrid`'s
+  # `EmbeddingInput(text:)` is 2.3.1's. Up to 2.5.4 `uninstallEmbedder` left
+  # the cached embedder open, so a model reinstalled under the same file name
+  # kept embedding with the old weights into a store bound to the new profile
+  # (#735, fixed in 2.5.5).
+  flutter_edge_ai: ^2.5.5
   # @visibleForTesting on FlutterEdgeAiActiveEmbedder's resolver seams.
   meta: ^1.15.0
 

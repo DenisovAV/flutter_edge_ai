@@ -6,17 +6,24 @@ import 'package:flutter_edge_ai_rag/flutter_edge_ai_rag.dart';
 /// Registers a vector-store provider, opens a [RagIndex] with an embedder,
 /// adds documents and searches them.
 ///
-/// Both the store and the embedder are in-memory stand-ins so the example
-/// needs no model and no native code. In an app the store comes from
-/// `flutter_edge_ai_sqlite` or `flutter_edge_ai_qdrant`, and the embedder is
-/// `FlutterEdgeAiActiveEmbedder.forActiveModel(namespace: ...)` over an
-/// embedding model installed with `FlutterEdgeAi.installEmbedder()`.
+/// The store and the embedder are in-memory stand-ins, so the example needs
+/// no model and no native code; it still runs under Flutter (`flutter test`
+/// or an app), because `flutter_edge_ai` imports `dart:ui`.
+///
+/// In an app the provider comes from `flutter_edge_ai_sqlite`,
+/// `flutter_edge_ai_qdrant` or `flutter_edge_ai_any`, and the embedder is
+/// `FlutterEdgeAiActiveEmbedder.forActiveModel(namespace: ...)`: call
+/// `FlutterEdgeAi.initialize(...)` with an embedding backend and install the
+/// model with `FlutterEdgeAi.installEmbedder()` before `open`. The index
+/// borrows the embedder, so dispose the index first.
 Future<void> main() async {
   final rag = FlutterEdgeAiRag(providers: [_MemoryStoreProvider()]);
 
   final spec = VectorStoreSpec(providerId: 'memory', location: 'knowledge');
   if (!rag.canOpen(spec)) {
-    throw UnsupportedError('No provider can open $spec');
+    throw UnsupportedError(
+      'No provider can open "${spec.location}" with "${spec.providerId}"',
+    );
   }
 
   final index = await rag.open(spec: spec, embedder: _WordHashEmbedder());
@@ -42,9 +49,9 @@ Future<void> main() async {
   }
 }
 
-/// A toy embedder: each word is hashed into one of [_dimension] buckets and
-/// the counts are normalised. It only shows the [RagEmbedder] contract; its
-/// vectors carry no meaning beyond shared words.
+/// A toy embedder: each ASCII word (`[a-z0-9]+`) is hashed into one of
+/// [_dimension] buckets and the counts are normalised. It only shows the
+/// [RagEmbedder] contract; its vectors carry no meaning beyond shared words.
 final class _WordHashEmbedder implements RagEmbedder {
   static const _dimension = 16;
 
@@ -76,22 +83,34 @@ final class _WordHashEmbedder implements RagEmbedder {
       vector[_stableHash(word) % _dimension] += 1;
     }
     final norm = math.sqrt(vector.fold<double>(0, (sum, v) => sum + v * v));
-    return [for (final v in vector) norm == 0 ? 0 : v / norm];
+    if (norm == 0) {
+      // A zero vector would rank as a plausible hit for every query.
+      throw ArgumentError.value(
+        text,
+        'input',
+        'has no ASCII word, which is all this toy embedder reads',
+      );
+    }
+    return [for (final v in vector) v / norm];
   }
 
-  /// FNV-1a over the code units, so a word lands in the same bucket on every
-  /// run and platform (unlike `String.hashCode`).
+  /// 32-bit FNV-1a over the code units, so a word lands in the same bucket on
+  /// every run (unlike `String.hashCode`). The multiply by 0x01000193 is split
+  /// into `x * 0x193 + (x << 24)` so no intermediate exceeds 2^53: on the web
+  /// integers are doubles, and a full product would lose its low bits.
   static int _stableHash(String word) {
     var hash = 0x811c9dc5;
     for (final unit in word.codeUnits) {
-      hash = ((hash ^ unit) * 0x01000193) & 0xffffffff;
+      final x = hash ^ unit;
+      hash = (x * 0x193 + ((x << 24) & 0xffffffff)) & 0xffffffff;
     }
     return hash;
   }
 }
 
-/// Hands out a fresh store on every open; stores of one location share its
-/// in-memory contents, as a real provider's share the file on disk.
+/// Hands out a fresh store on every open. Stores opened on one location share
+/// that location's in-memory contents, as a real provider's stores share what
+/// it keeps at that location.
 final class _MemoryStoreProvider implements VectorStoreProvider {
   final Map<String, _Location> _locations = {};
 
@@ -104,8 +123,10 @@ final class _MemoryStoreProvider implements VectorStoreProvider {
   @override
   int get priority => 0;
 
+  /// This store does not filter, so a spec that declares filter fields is
+  /// refused here, at open, not at its first filtered search.
   @override
-  bool canHandle(VectorStoreSpec spec) => true;
+  bool canHandle(VectorStoreSpec spec) => spec.filterSchema.fields.isEmpty;
 
   @override
   Future<VectorStoreRepository> createStore(VectorStoreSpec spec) async =>
@@ -195,7 +216,9 @@ final class _MemoryStore extends VectorStoreRepository {
   @override
   Future<VectorStoreStats> getStats() async => VectorStoreStats(
     documentCount: _location.documents.length,
-    vectorDimension: _location.binding?.profile.dimension ?? 0,
+    // The dimension of what is stored, not of the binding: the orchestrator
+    // compares the two to detect a store written in another space.
+    vectorDimension: _location.documents.values.firstOrNull?.vector.length ?? 0,
   );
 
   @override

@@ -95,13 +95,15 @@ void _checkSampling({
     );
   }
   final topPApplies =
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.windows);
   if (topP != null && !topPApplies && !_topPIgnoredWarned) {
     _topPIgnoredWarned = true;
     // ignore: avoid_print
     print(
-      '[flutter_edge_ai_builtin_ai] WARNING: topP is ignored: only Windows '
-      "applies it; Android and Chrome drop it, and Apple's sampler takes the "
+      '[flutter_edge_ai_builtin_ai] WARNING: topP is ignored: only Android '
+      "and Windows apply it; the web drops it, and Apple's sampler takes the "
       'top-k first. Shown once.',
     );
   }

@@ -1,3 +1,6 @@
+## 0.5.0
+- Require `flutter_local_ai` ^0.6.0 and recognize Android `topP` support.
+
 ## 0.4.4
 - Core owns the close of models and sessions: implements `closeModel`/`closeSession`; needs core 2.9.0.
 - **Breaking:** `BuiltInAiModel` and `BuiltInAiSession` are `base` classes: extend them, do not implement them.

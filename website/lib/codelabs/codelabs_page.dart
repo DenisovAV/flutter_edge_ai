@@ -54,6 +54,19 @@ class CodelabsPage extends StatelessComponent {
   /// several of them (RAG, voice, hybrid routing).
   static const _items = <_Codelab>[
     _Codelab(
+      title: 'Fine-Tuning for the Edge: From Your Laptop to a Phone',
+      blurb:
+          'Fine-tune a small model with LiteTune on your laptop CPU, convert '
+          'it to .litertlm, check it on held-out examples against the base, '
+          'and run it in a Flutter app on a phone. Pick a track: tool calls, '
+          'one-word answers or JSON forms.',
+      duration: '1 hr 30 min',
+      level: 'Intermediate',
+      tags: ['fine-tuning', 'LiteTune', '.litertlm'],
+      accent: Brand.orange,
+      href: '/codelabs/fine-tuning-for-the-edge',
+    ),
+    _Codelab(
       title: 'Getting Started with On-Device LLMs in Flutter',
       blurb:
           'Install flutter_edge_ai, pick and download a model, and stream your '

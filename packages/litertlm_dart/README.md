@@ -703,10 +703,10 @@ final short = await embedder.computeEmbedding(
   tokens; the vector then differs (cos 0.90 on the 270m).
 - `visionTokensPerImage` per request: 70 or 140, at most the engine's own
   (LiteRT-LM answers a larger one with INVALID_ARGUMENT; measured on the
-  440m). On the NPU only the engine's own (from 0.21.0-dev.20261211
-  LiteRT-LM loads one vision signature there), and on the web too, unless
-  `EmbeddingEngineConfig.minVisionTokensPerImage` has the runtime prepare
-  the smaller ones down to it.
+  440m). On the NPU and on the web only the engine's own, unless
+  `EmbeddingEngineConfig.minVisionTokensPerImage` has LiteRT-LM prepare the
+  smaller ones down to it; on every backend a request below that minimum is
+  refused.
 - `EmbeddingEngineConfig.maxInputLength` (Kotlin's and Swift's) picks the
   text signature: the engine takes inputs up to the smallest one at or above
   it, and that is `info.maxInputTokens` (300 gives 512 on the 270m). Null is
@@ -808,7 +808,7 @@ API's numbers, as Swift's `BenchmarkInfo`.
 | Constrained decoding | `ResponseFormat` per message, after `ConversationConfig.enableResponseFormat` | `ConversationConfig.responseFormat`, for every message |
 | `benchmark()` | `BenchmarkInfo`, with mark durations in Kotlin's (Swift's has none); `loraConfig` and `repetitionPenaltyConfig` in Kotlin's | `LlmBenchmarkResult`, plus the whole create's time, the backend and the GPU activation type; `loraConfig` and `repetitionPenaltyConfig` as Kotlin's; no mark durations (no C API getter); no media contents |
 | EmbeddingGemma 2 | text, images, audio | the same, text with images and audio in one vector, per-SoC NPU bundles |
-| Embedding options | `EmbeddingOptions` per request: `normalize`, `insertSpecialTokens`, `outputSize`, `visionTokensPerImage` | the same; a request's vision budget is 70 or 140, at most the engine's, and on the web (without `minVisionTokensPerImage`) and the NPU the engine's own |
+| Embedding options | `EmbeddingOptions` per request: `normalize`, `insertSpecialTokens`, `outputSize`, `visionTokensPerImage` | the same; a request's vision budget is 70 or 140, at most the engine's, and on the web and the NPU the engine's own unless `minVisionTokensPerImage` is set |
 | `EmbeddingEngineConfig` | `maxInputLength` (Kotlin and Swift), `activationDataType` and `modelFd` (Kotlin) | `maxInputLength`; `activationDataType` natively; no `modelFd`: LiteRT-LM's C API creates embedding settings from a path only, and the bundle is read by path before the engine exists |
 | `computeEmbeddingBatch` | Kotlin and Swift | not bound: one `computeEmbedding` per input |
 | LoRA | `LoraConfig` on the conversation and the session (Kotlin), `loraPath` and `loraRank` (Swift) | `ConversationConfig.loraConfig`, `SessionConfig.loraConfig` and `benchmark(loraConfig:)` (`LoraConfig`), `EngineConfig.loraRank`; the native libraries carry a text LoRA backport (LiteRT-LM PR #2508) |

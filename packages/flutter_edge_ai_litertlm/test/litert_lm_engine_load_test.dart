@@ -489,6 +489,27 @@ void main() {
     expect(host.attempts, hasLength(1), reason: 'refused before any engine');
   });
 
+  test('a bundle whose family LiteRT-LM applies no tool choice for refuses '
+      'it by the model, so a session says so when it opens', () async {
+    final unnamed =
+        await load(
+              write('unnamed-tools.litertlm', _bundle(text: 'cpu')),
+              preferredBackend: PreferredBackend.cpu,
+            )
+            as FfiInferenceModel;
+    expect(unnamed.toolChoiceRefusal, isNotNull);
+    await unnamed.close();
+
+    final gemma4 =
+        await load(
+              write('g4-tools.litertlm', _bundle(text: 'cpu', llmModelType: 8)),
+              preferredBackend: PreferredBackend.cpu,
+            )
+            as FfiInferenceModel;
+    expect(gemma4.toolChoiceRefusal, isNull);
+    await gemma4.close();
+  });
+
   test('Gemma 4: maxTokens reaches the activation default, and only the GPU '
       'attempt takes it (LiteRT-LM #4001)', () async {
     // The bundle names its family; the runtime's rule decides from it.

@@ -235,7 +235,12 @@ final class WebConversationHandle
     Object error,
   ) {
     if (_maxTokens <= 0) return false;
-    final held = max(count ?? 0, _rebuilt ? _replayedTokens : 0);
+    // A rebuilt conversation that has prefilled counts the replayed history
+    // too; until then (0), and when it does not answer, the count is the one
+    // it was rebuilt from.
+    final held = count != null && count > 0
+        ? count
+        : (_rebuilt ? _replayedTokens : 0);
     // Learnt only where what precedes the message is a known count: a
     // rebuilt conversation's first call prefills the replayed history (the
     // preface and the BOS token included, as the count it was rebuilt from
@@ -763,7 +768,7 @@ final class WebConversationHandle
       // rebuilt one counts 0 until its next message.
       if (_historyLength > 0) {
         final held = await _fence();
-        if (held != null && held > _knownTokens) _knownTokens = held;
+        if (held != null && held > 0) _knownTokens = held;
         if (turn.asked) {
           finishAsked(StackTrace.current);
           return;
@@ -1165,15 +1170,15 @@ final class WebConversationHandle
     final replaced = await _fence();
     if (replaced == null) {
       // On @litert-lm/core 0.21.0 a cancelled conversation refuses
-      // getTokenCount(): keep _knownTokens as a lower bound for
-      // kvTokenCount() / room <= 0, but never mark it exact for
+      // getTokenCount(): _knownTokens, its last count, stands in for
+      // kvTokenCount() / room <= 0, but is never marked exact for
       // _overheadAtLeast in _historyLeavesNoRoom().
       _replayedKnown = false;
-      if (_knownTokens > _replayedTokens) _replayedTokens = _knownTokens;
+      _replayedTokens = _knownTokens;
     } else if (replaced > 0) {
       _replayedTokens = replaced;
       _replayedKnown = true;
-      if (replaced > _knownTokens) _knownTokens = replaced;
+      _knownTokens = replaced;
     }
     _rebuilt = true;
     _conversation = next;
@@ -1254,8 +1259,8 @@ final class WebConversationHandle
       );
     }
     final held = count.toDartDouble.toInt();
-    if (held > _knownTokens) _knownTokens = held;
-    return _rebuilt ? max(held, _replayedTokens) : held;
+    if (held > 0) _knownTokens = held;
+    return held == 0 && _rebuilt ? _replayedTokens : held;
   });
 
   @override
@@ -1379,7 +1384,12 @@ final class WebConversationHandle
       }
       if (_call case final call?) await _drainCall(call);
       try {
-        await awaitIfThenable(_conversation.close());
+        // The runtime's close() waits for the engine's executor mutex
+        // (0.21.0), which another conversation's generation that never ends
+        // holds for good: a poisoned page ends this wait.
+        await _pageLock.orPoisoned(awaitIfThenable(_conversation.close()));
+      } on LiteRtLmPagePoisonedError {
+        rethrow;
       } catch (e) {
         noteWebDeleteFailure('A conversation', e);
       }

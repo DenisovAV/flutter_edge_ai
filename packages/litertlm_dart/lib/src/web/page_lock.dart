@@ -51,6 +51,26 @@ final class LiteRtLmPageLock {
   /// Why the lock is poisoned; null while it is not.
   LiteRtLmPagePoisonedError? get poison => _poison;
 
+  /// The calls [orPoisoned] waits for, each failed when the lock is poisoned.
+  final _waiting = <Completer<void>>{};
+
+  /// Waits for [call], a call into the module that does not hold the lock
+  /// but may wait for one that does, or fails with [poison] when the lock is
+  /// poisoned first: [call] may then never end.
+  Future<void> orPoisoned(Future<void> call) async {
+    if (_poison case final poison?) {
+      call.ignore();
+      throw poison;
+    }
+    final waiting = Completer<void>();
+    _waiting.add(waiting);
+    try {
+      await Future.any([call, waiting.future]);
+    } finally {
+      _waiting.remove(waiting);
+    }
+  }
+
   /// Waits for every earlier lease to be released, then returns this
   /// caller's. The place in the queue is taken when this is CALLED, not when
   /// the future is awaited. The lease must be released on every path, or
@@ -90,6 +110,9 @@ final class LiteRtLmPageLock {
       final poison = _poison = LiteRtLmPagePoisonedError(why);
       // ignore: avoid_print
       print('[litertlm_dart] ERROR: ${poison.message}');
+      for (final waiting in _waiting) {
+        waiting.completeError(poison, StackTrace.current);
+      }
     }
     holder.release();
   }

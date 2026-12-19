@@ -1341,6 +1341,29 @@ void main() {
       );
     });
 
+    test('an engine close beside an idle conversation, whose own close waits '
+        'for that generation, fails with the poison', () async {
+      setOnPage('closeOnExecutor', true);
+      final engine = await webEngine();
+      final idle = await engine.createConversation();
+      await exchange(idle, 'One', 'Uno');
+      final conversation = await engine.createConversation();
+      final reply = conversation
+          .sendMessageStream(Message.user('Hello'))
+          .drain<void>()
+          .then<Object?>((_) => null, onError: (Object e) => e);
+      await settle();
+
+      await printsOf(
+        () => expectLater(
+          engine.close().timeout(const Duration(seconds: 5)),
+          throwsA(errorWith<web.LiteRtLmPagePoisonedError>('Reload the page')),
+        ),
+      );
+      await reply;
+      expect(count('engineDeletes'), 0);
+    });
+
     test('a stream that failed and never leaves the module poisons the page '
         'too', () async {
       final lock = web.LiteRtLmPageLock();
@@ -1715,6 +1738,70 @@ void main() {
       await stoppedExchange(conversation, 'Two', 'Do');
 
       expect(await conversation.getTokenCount(), 42);
+    });
+
+    test('getTokenCount after a rebuilt conversation answered is its own '
+        'count, also when it is the smaller one', () async {
+      setOnPage('tokenCount', 42);
+      final conversation = await engine.createConversation();
+      await exchange(conversation, 'One', 'Uno');
+      await stoppedExchange(conversation, 'Two', 'Do');
+      setOnPage('tokenCount', 20);
+      await exchange(conversation, 'Three', 'Tres');
+      expect(await conversation.getTokenCount(), 20);
+
+      // And that count is what a second stop falls back to.
+      await stoppedExchange(conversation, 'Four', 'Cua');
+      expect(await conversation.getTokenCount(), 20);
+    });
+
+    test(
+      'a message too long for a rebuilt conversation that answered is '
+      'judged by its own count, not the larger one before the stop',
+      () async {
+        setOnPage('maxNumTokens', 100);
+        addTearDown(() => setOnPage('maxNumTokens', 4096));
+        final smallEngine = await web.createWebEngine(
+          webConfig(tokens: 100),
+          pageLock: web.LiteRtLmPageLock(),
+        );
+        addTearDown(smallEngine.close);
+        setOnPage('tokenCount', 100);
+        final conversation = await smallEngine.createConversation();
+        await exchange(conversation, 'One', 'Uno');
+        await stoppedExchange(conversation, 'Two', 'Do');
+        setOnPage('tokenCount', 20);
+        await exchange(conversation, 'Three', 'Tres');
+
+        final tooLong = conversation
+            .sendMessageStream(Message.user('a'))
+            .drain<void>()
+            .then<Object?>((_) => null, onError: (Object e) => e);
+        await settle();
+        js('__tooLong', '110,100');
+        expect(await tooLong, isA<ContextFullException>());
+
+        await exchange(conversation, 'Four', 'Cuatro');
+      },
+    );
+
+    test('a stop while the conversation is counted before a send does not '
+        'send the message', () async {
+      final conversation = await engine.createConversation();
+      await exchange(conversation, 'One', 'Uno');
+      setOnPage('holdFence', true);
+      final stopped = conversation
+          .sendMessageStream(Message.user('Two'))
+          .drain<void>();
+      await settle();
+      conversation.cancel();
+      setOnPage('holdFence', false);
+      js('__releaseFences');
+      await stopped;
+      expect(list('sent'), hasLength(1));
+
+      await exchange(conversation, 'Three', 'Tres');
+      expect(list('sent'), hasLength(2));
     });
 
     test('stale _knownTokens after a 0.21.0 cancel does not poison '

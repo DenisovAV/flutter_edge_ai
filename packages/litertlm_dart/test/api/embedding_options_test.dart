@@ -47,6 +47,7 @@ void main() {
     int? activationDataType,
     bool images = false,
     int visionTokensPerImage = 140,
+    int? minVisionTokensPerImage,
     bool npu = false,
   }) async {
     final engine = await createEmbeddingEngineWith(
@@ -55,6 +56,7 @@ void main() {
         cacheBase: '${root.path}/cache',
         declaredMedia: {if (images) EmbedderModality.image},
         visionTokensPerImage: visionTokensPerImage,
+        minVisionTokensPerImage: minVisionTokensPerImage,
         maxInputLength: maxInputLength,
         activationDataType: activationDataType,
         npuTarget: npu
@@ -187,7 +189,48 @@ void main() {
       ], options: const EmbeddingOptions(visionTokensPerImage: 140));
       expect(native.lastComputeOptions!.visionTokensPerImage, 140);
     });
+
+    test('with minVisionTokensPerImage the engine loads the signatures from '
+        'it up, and a request may ask for one of them', () async {
+      native.visionSignatures = [70, 140];
+      final engine = await open(
+        images: true,
+        npu: true,
+        minVisionTokensPerImage: 70,
+      );
+      expect(native.minVisionTokensPerImage, 70);
+      await engine.computeEmbedding([
+        Content.imageBytes(Uint8List.fromList([1, 2, 3])),
+      ], options: const EmbeddingOptions(visionTokensPerImage: 70));
+      expect(native.lastComputeOptions!.visionTokensPerImage, 70);
+    });
   });
+
+  for (final npu in [false, true]) {
+    test('a visionTokensPerImage below minVisionTokensPerImage is refused '
+        'before any native call (npu: $npu)', () async {
+      native.visionSignatures = [70, 140];
+      final engine = await open(
+        images: true,
+        npu: npu,
+        minVisionTokensPerImage: 140,
+      );
+      final computes = native.computes;
+      await expectLater(
+        engine.computeEmbedding([
+          Content.imageBytes(Uint8List.fromList([1, 2, 3])),
+        ], options: const EmbeddingOptions(visionTokensPerImage: 70)),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => '${e.message}',
+            'message',
+            contains('minVisionTokensPerImage, 140'),
+          ),
+        ),
+      );
+      expect(native.computes, computes);
+    });
+  }
 
   group('EmbeddingEngineConfig', () {
     test('maxInputLength is set, and its signature is the limit', () async {
@@ -438,6 +481,18 @@ final class _Fake extends LiteRtLmEmbeddingBindings {
     Pointer<LiteRtLmEmbeddingEngineSettings> s,
     int budget,
   ) => 0;
+
+  /// The minimum budget the settings were given; null while none was.
+  int? minVisionTokensPerImage;
+
+  @override
+  int litert_lm_embedding_engine_settings_set_min_vision_tokens_per_image(
+    Pointer<LiteRtLmEmbeddingEngineSettings> s,
+    int budget,
+  ) {
+    minVisionTokensPerImage = budget;
+    return 0;
+  }
 
   @override
   int litert_lm_embedding_engine_settings_set_activation_data_type(

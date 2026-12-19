@@ -306,9 +306,9 @@ final class ModelSync {
             );
             written += chunk.length;
           }
-          final want =
-              expectedBytes ??
-              (response.contentLength >= 0 ? response.contentLength : length);
+          // Without a Content-Range nothing says the file ends early, a short
+          // Content-Length included: the whole range is owed.
+          final want = expectedBytes ?? length;
           if (written != want) {
             throw HttpException(
               'Truncated 206 response: expected $want bytes, '

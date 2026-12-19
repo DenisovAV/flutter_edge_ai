@@ -47,6 +47,9 @@ const _stub = r'''
     // even when idle or after the last chunk, and getHistory()/getTokenCount()
     // reject with "Task cancelled" once dead.
     cancelBlocksHistory: false,
+    // When true (as 0.21.0), a conversation's close() waits while any
+    // generation is in the module.
+    closeOnExecutor: false,
   };
   const open = () => p.streams.find((s) => !s.closed);
   const contextFull = 'Max number of tokens reached, the context window is full.';
@@ -147,6 +150,9 @@ const _stub = r'''
       return Promise.resolve(n);
     };
     c.close = () => {
+      // As 0.21.0: close() waits for the engine's executor mutex, which a
+      // generation of any of its conversations holds until it has ended.
+      if (p.closeOnExecutor && open()) return new Promise(() => {});
       p.conversationDeletes++;
       if (p.deleteError) throw new Error(p.deleteError);
     };

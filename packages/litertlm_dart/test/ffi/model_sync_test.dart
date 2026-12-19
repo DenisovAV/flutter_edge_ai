@@ -325,6 +325,11 @@ void main() {
             req.response.statusCode = HttpStatus.partialContent;
             req.response.add([1, 2, 3]);
             await req.response.close();
+          case '/no-cr-short-stated':
+            req.response.statusCode = HttpStatus.partialContent;
+            req.response.contentLength = 3;
+            req.response.add([1, 2, 3]);
+            await req.response.close();
           case '/clamped':
             req.response.statusCode = HttpStatus.partialContent;
             req.response.headers.set(
@@ -390,6 +395,15 @@ void main() {
 
       await expectLater(
         ModelSync.httpRangeFetcher(url('/no-cr-short'))(
+          0,
+          10,
+          _RecordingWriter(),
+        ),
+        throwsA(isA<HttpException>()),
+      );
+      // A short length alone does not say the file ends there.
+      await expectLater(
+        ModelSync.httpRangeFetcher(url('/no-cr-short-stated'))(
           0,
           10,
           _RecordingWriter(),

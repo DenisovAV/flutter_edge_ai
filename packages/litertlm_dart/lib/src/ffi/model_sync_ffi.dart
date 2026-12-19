@@ -419,16 +419,14 @@ final class ModelSync {
     final bridgeAddr = bridge.address;
     final callbackAddr = callback.address;
     try {
-      final result = await Isolate.run(
-        () => _runOnWorker(
-          op: op,
-          localModelPath: localModelPath,
-          outputOrCacheDir: outputOrCacheDir,
-          modelId: modelId,
-          fullDownloadThreshold: threshold,
-          callbackAddr: callbackAddr,
-          bridgeAddr: bridgeAddr,
-        ),
+      final result = await _spawnModelSyncWorker(
+        op: op,
+        localModelPath: localModelPath,
+        outputOrCacheDir: outputOrCacheDir,
+        modelId: modelId,
+        fullDownloadThreshold: threshold,
+        callbackAddr: callbackAddr,
+        bridgeAddr: bridgeAddr,
       );
       if (result.code != liteRtLmStatusOk) {
         if (lastFetcherError != null && lastFetcherCode == result.code) {
@@ -451,6 +449,29 @@ final class ModelSync {
     }
   }
 }
+
+// Runs in a top-level helper so the closure passed to `Isolate.run` does not
+// capture `ModelSync._run`'s shared context (which holds `DynamicLibrary` and
+// `LiteRtLmBindings`).
+Future<_WorkerResult> _spawnModelSyncWorker({
+  required _ModelSyncOp op,
+  required String? localModelPath,
+  required String? outputOrCacheDir,
+  required String? modelId,
+  required double? fullDownloadThreshold,
+  required int callbackAddr,
+  required int bridgeAddr,
+}) => Isolate.run(
+  () => _runOnWorker(
+    op: op,
+    localModelPath: localModelPath,
+    outputOrCacheDir: outputOrCacheDir,
+    modelId: modelId,
+    fullDownloadThreshold: fullDownloadThreshold,
+    callbackAddr: callbackAddr,
+    bridgeAddr: bridgeAddr,
+  ),
+);
 
 _WorkerResult _runOnWorker({
   required _ModelSyncOp op,

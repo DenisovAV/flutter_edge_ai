@@ -1,3 +1,6 @@
+## 2.9.4
+- `openSession` and `openChat` accept an optional per-image `visualTokenBudget`.
+
 ## 2.9.3
 - Decision models take a Score's levels and a Noul's `no`/`yes` as `options`; `maxLevels` added (#1016).
 

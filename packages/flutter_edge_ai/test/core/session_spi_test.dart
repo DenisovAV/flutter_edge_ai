@@ -219,10 +219,69 @@ final class _RecordingHooks extends ChatTurnHooks {
   ) async => calls.add('failed $error');
 }
 
+final class _VisionModel extends _Model {
+  @override
+  bool get supportsVisualTokenBudget => true;
+}
+
 const _tool = Tool(name: 'get_time', description: 'Time.');
 
 void main() {
   _failedTurnTests();
+
+  group('visualTokenBudget', () {
+    test(
+      'only the requested session and rebuilt chat sessions use it',
+      () async {
+        final model = _VisionModel();
+        addTearDown(model.close);
+        await model.openSession(
+          visualTokenBudget: 70,
+          enableVisionModality: true,
+        );
+        final chat = await model.openChat(
+          visualTokenBudget: 140,
+          supportImage: true,
+        );
+        await model.openSession();
+        await chat.clearHistory();
+        expect(model.requests.map((r) => r.visualTokenBudget), [
+          70,
+          140,
+          null,
+          140,
+        ]);
+      },
+    );
+
+    test('engines must opt in before receiving a budget', () async {
+      final model = _Model();
+      addTearDown(model.close);
+      await expectLater(
+        model.openSession(visualTokenBudget: 70),
+        throwsUnsupportedError,
+      );
+      await expectLater(
+        model.openChat(visualTokenBudget: 70),
+        throwsUnsupportedError,
+      );
+      expect(model.requests, isEmpty);
+    });
+
+    test('rejects nonpositive budgets before opening a session', () async {
+      final model = _VisionModel();
+      addTearDown(model.close);
+      await expectLater(
+        model.openSession(visualTokenBudget: 0),
+        throwsArgumentError,
+      );
+      await expectLater(
+        model.openChat(visualTokenBudget: -1),
+        throwsArgumentError,
+      );
+      expect(model.requests, isEmpty);
+    });
+  });
 
   group('openSession', () {
     test('reaches openEngineSession with every argument', () async {

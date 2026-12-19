@@ -377,6 +377,7 @@ base class FfiInferenceModel extends InferenceModel {
     required String? systemInstruction,
     required List<Tool> tools,
     required int? maxOutputTokens,
+    int? visualTokenBudget,
     String? jsonSchema,
     String? loraPath,
     List<lm.Message> initialMessages = const [],
@@ -389,6 +390,7 @@ base class FfiInferenceModel extends InferenceModel {
       automaticToolCalling: false,
       samplerConfig: explicit.isEmpty ? null : _samplerConfig(sampling),
       maxOutputTokens: maxOutputTokens,
+      visualTokenBudget: visualTokenBudget,
       responseFormat: jsonSchema == null
           ? null
           : lm.ResponseFormat.json(
@@ -584,6 +586,9 @@ base class FfiInferenceModel extends InferenceModel {
   }
 
   @override
+  bool get supportsVisualTokenBudget => modelType == ModelType.gemma4;
+
+  @override
   Future<InferenceModelSession> openEngineSession(
     SessionRequest request,
   ) async {
@@ -602,6 +607,14 @@ base class FfiInferenceModel extends InferenceModel {
       :responseFormat,
       :toolChoice,
     ) = request;
+    if (request.visualTokenBudget != null &&
+        !_takesImage(enableVisionModality)) {
+      throw ArgumentError.value(
+        request.visualTokenBudget,
+        'visualTokenBudget',
+        'requires a session with image support',
+      );
+    }
     final jsonSchema = responseFormat?.schemaJson;
     if (isClosing) {
       throw StateError(
@@ -643,6 +656,7 @@ base class FfiInferenceModel extends InferenceModel {
         sampling: sampling,
         systemInstruction: systemInstruction,
         tools: sessionTools,
+        visualTokenBudget: request.visualTokenBudget,
         maxOutputTokens: maxOutputTokens,
         jsonSchema: jsonSchema,
         loraPath: loraPath,

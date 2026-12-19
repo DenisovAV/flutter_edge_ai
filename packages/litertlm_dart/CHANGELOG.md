@@ -6,7 +6,8 @@
 - `benchmark()` now requires `prefillTokens: 0, decodeTokens: 0` with `speculativeDecoding` `on`/`adaptive`.
 - Nullable `EngineConfig.backend` and `EmbeddingEngineConfig.backend` (CPU native, GPU web).
 - `EmbeddingEngineConfig.minVisionTokensPerImage`; GPU_ARTISAN updated to `0.21.0` (`litert_lm_c_api-1.2.0.zip`).
-- Dropped patches §17, §25, §26, §28 now fixed or removed upstream.
+- From the 0.21.0-dev releases: NVIDIA and Apple Core AI NPUs, Qwen4, JPEG EXIF orientation.
+- GPU caches are rebuilt once; FunctionGemma tool-call arguments come in alphabetical order.
 
 ## 0.21.0-dev.20261214
 - Pre-release on LiteRT-LM main `d5077e4e` (`native-v0.21.0-dev.20261214`, LiteRT `5d111371`).

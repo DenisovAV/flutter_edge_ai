@@ -286,7 +286,9 @@ final class ModelSync {
             if (start == 0 && take == chunk.length && chunk is Uint8List) {
               writer.write(chunk);
             } else {
-              writer.write(Uint8List.fromList(chunk.sublist(start, start + take)));
+              writer.write(
+                Uint8List.fromList(chunk.sublist(start, start + take)),
+              );
             }
             written += take;
             if (written >= length) break;
@@ -311,34 +313,35 @@ final class ModelSync {
 
   /// A [RangeFetcher] that reads byte ranges directly from a local file at
   /// [path].
-  static RangeFetcher fileRangeFetcher(String path) =>
-      (int offset, int length, RangeWriter writer) async {
-        if (offset < 0 || length < 0) {
-          throw ArgumentError(
-            'Byte range must be non-negative (offset: $offset, length: $length).',
-          );
-        }
-        final file = await File(path).open();
-        try {
-          final fileLength = await file.length();
-          if (offset > fileLength) {
-            throw RangeError.range(offset, 0, fileLength, 'offset');
-          }
-          await file.setPosition(offset);
-          var remaining = length < fileLength - offset
-              ? length
-              : fileLength - offset;
-          while (remaining > 0) {
-            final toRead = remaining < _chunkSize ? remaining : _chunkSize;
-            final bytes = await file.read(toRead);
-            if (bytes.isEmpty) break;
-            writer.write(bytes);
-            remaining -= bytes.length;
-          }
-        } finally {
-          await file.close();
-        }
-      };
+  static RangeFetcher fileRangeFetcher(
+    String path,
+  ) => (int offset, int length, RangeWriter writer) async {
+    if (offset < 0 || length < 0) {
+      throw ArgumentError(
+        'Byte range must be non-negative (offset: $offset, length: $length).',
+      );
+    }
+    final file = await File(path).open();
+    try {
+      final fileLength = await file.length();
+      if (offset > fileLength) {
+        throw RangeError.range(offset, 0, fileLength, 'offset');
+      }
+      await file.setPosition(offset);
+      var remaining = length < fileLength - offset
+          ? length
+          : fileLength - offset;
+      while (remaining > 0) {
+        final toRead = remaining < _chunkSize ? remaining : _chunkSize;
+        final bytes = await file.read(toRead);
+        if (bytes.isEmpty) break;
+        writer.write(bytes);
+        remaining -= bytes.length;
+      }
+    } finally {
+      await file.close();
+    }
+  };
 
   static Future<_WorkerResult> _run({
     required _ModelSyncOp op,
@@ -351,9 +354,10 @@ final class ModelSync {
     final libs = LiteRtLmFfiClient.openOwnNativeLibraries();
     final bindings = LiteRtLmBindings(libs.lib);
     final bridgeCreate = libs.proxyLib
-        .lookupFunction<_ModelSyncBridgeCreateNative, _ModelSyncBridgeCreateDart>(
-          'stream_proxy_model_sync_bridge_create',
-        );
+        .lookupFunction<
+          _ModelSyncBridgeCreateNative,
+          _ModelSyncBridgeCreateDart
+        >('stream_proxy_model_sync_bridge_create');
     final bridgeComplete = libs.proxyLib
         .lookupFunction<
           _ModelSyncBridgeCompleteNative,
@@ -477,10 +481,11 @@ _WorkerResult _runOnWorker({
       } finally {
         calloc.free(outOpts);
       }
-      final setCode = b.litert_lm_model_sync_options_set_full_download_threshold(
-        optionsPtr,
-        fullDownloadThreshold,
-      );
+      final setCode = b
+          .litert_lm_model_sync_options_set_full_download_threshold(
+            optionsPtr,
+            fullDownloadThreshold,
+          );
       if (setCode != liteRtLmStatusOk) {
         return (
           code: setCode,
@@ -492,8 +497,9 @@ _WorkerResult _runOnWorker({
     }
 
     final fetcher =
-        Pointer<NativeFunction<LiteRtLmModelSyncRangeFetcherCallbackFunction>>
-            .fromAddress(callbackAddr);
+        Pointer<
+          NativeFunction<LiteRtLmModelSyncRangeFetcherCallbackFunction>
+        >.fromAddress(callbackAddr);
     final userData = Pointer<Void>.fromAddress(bridgeAddr);
 
     final localPtr = localModelPath != null
@@ -674,7 +680,9 @@ _WorkerResult _runOnWorker({
       if (localPtr != nullptr) calloc.free(localPtr);
     }
   } finally {
-    if (optionsPtr != nullptr) b.litert_lm_model_sync_options_delete(optionsPtr);
+    if (optionsPtr != nullptr) {
+      b.litert_lm_model_sync_options_delete(optionsPtr);
+    }
   }
 }
 
@@ -724,7 +732,10 @@ final class _NativeRangeWriter implements RangeWriter {
     if (_closed) return;
     final ptr = message.toNativeUtf8();
     try {
-      _bindings.litert_lm_model_sync_range_writer_set_error(_writer, ptr.cast());
+      _bindings.litert_lm_model_sync_range_writer_set_error(
+        _writer,
+        ptr.cast(),
+      );
     } finally {
       calloc.free(ptr);
     }

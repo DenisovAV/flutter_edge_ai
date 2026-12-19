@@ -568,9 +568,7 @@ final class Engine {
     BenchmarkTokens? benchmarkTokens,
   }) async {
     final backend = config.backend ?? const Backend.cpu();
-    if (backend case CpuBackend(
-      :final threadCount?,
-    ) when threadCount < 1) {
+    if (backend case CpuBackend(:final threadCount?) when threadCount < 1) {
       throw ArgumentError.value(
         threadCount,
         'threadCount',

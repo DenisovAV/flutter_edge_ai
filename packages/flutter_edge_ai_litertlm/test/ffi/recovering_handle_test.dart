@@ -936,6 +936,49 @@ void main() {
       expect(first.rewinds, [textReply('Hello')]);
     });
 
+    group('the end-of-turn chunk (finish reason, executor statistics)', () {
+      const endOfTurn =
+          '{"role":"assistant","finish_reason":"stop","executor_stats":'
+          '{"module_name":"LLM","metrics":{"plain_steps":2}}}';
+      Map<String, Object?> user(String text) => {
+        'role': 'user',
+        'content': [
+          {'type': 'text', 'text': text},
+        ],
+      };
+
+      test('is not replayed as reply text after a rebuild', () async {
+        first.lead = [endOfTurn];
+        final out = await handle.chatRawMessage(jsonEncode(user('one'))).join();
+        expect(out, contains(endOfTurn), reason: 'the raw stream carries it');
+        first.failWith = const LiteRtLmTurnCancelledException();
+        await expectLater(
+          handle.chatRawMessage(jsonEncode(user('bad'))).join(),
+          throwsA(anything),
+        );
+        await handle.chatRawMessage(jsonEncode(user('two'))).join();
+        expect(jsonDecode(reopened.single.seed!), [
+          user('one'),
+          textReply('Hello there.'),
+        ]);
+      });
+
+      test('does not count as produced text: a turn stopped with nothing '
+          'else is taken back', () async {
+        first
+          ..rewindOutcome = StoppedTurnRewind.rewound
+          ..lead = [endOfTurn]
+          ..silent = true;
+        final gate = first.hold = Completer<void>();
+        await for (final _ in handle.chatRawMessage(jsonEncode(user('one')))) {
+          handle.cancelGeneration();
+          gate.complete();
+        }
+        await handle.chatRawMessage(jsonEncode(user('two'))).join();
+        expect(first.rewinds, [null]);
+      });
+    });
+
     test('a turn queued behind a healthy, long one waits for it: the long '
         'one is not cut off and nothing is rebuilt', () async {
       handle = RecoveringConversationHandle(

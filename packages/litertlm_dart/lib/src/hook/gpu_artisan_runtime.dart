@@ -125,8 +125,8 @@ const Map<String, GpuArtisanLibrary> gpuArtisanLibraries = {
 /// The licence the zip carries at its root.
 const gpuArtisanLicenseEntry = 'LICENSE';
 
-/// The directory of the third-party notices in the zip (221 files at
-/// v0.20.1, `oss_licenses_index.txt` among them).
+/// The directory of the third-party notices in the zip (198 files at
+/// v0.21.0, `oss_licenses_index.txt` among them).
 const gpuArtisanNoticesPrefix = 'licenses/';
 
 /// Directory name of one immutable cache entry for [abi].
@@ -137,7 +137,7 @@ String gpuArtisanCacheEntryName(String abi) =>
 
 /// The library of [abi] after unzipping: refused unless its SHA256 is the
 /// pinned one, and, on Android, unless every PT_LOAD is 16 KB-aligned (it is
-/// at v0.20.1), since Google Play rejects an app bundling a library that is
+/// at v0.21.0), since Google Play rejects an app bundling a library that is
 /// not.
 Uint8List prepareGpuArtisanLibrary(String abi, Uint8List bytes) {
   final pin = gpuArtisanLibraries[abi];

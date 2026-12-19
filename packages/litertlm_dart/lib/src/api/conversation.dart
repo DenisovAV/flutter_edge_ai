@@ -545,7 +545,16 @@ final class Conversation {
                     return;
                   }
                   if (piece.isEndOfTurn) {
-                    pendingEndOfTurn = piece;
+                    final prev = pendingEndOfTurn;
+                    pendingEndOfTurn = prev == null
+                        ? piece
+                        : Message(
+                            role: piece.role,
+                            finishReason:
+                                piece.finishReason ?? prev.finishReason,
+                            executorStats:
+                                piece.executorStats ?? prev.executorStats,
+                          );
                     return;
                   }
                   if (automaticTools != null && piece.toolCalls.isNotEmpty) {

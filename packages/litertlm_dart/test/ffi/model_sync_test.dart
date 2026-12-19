@@ -343,13 +343,27 @@ void main() {
             );
             await socket.flush();
             await socket.close();
+          case '/truncated-200-before-offset':
+            final socket = await req.response.detachSocket(writeHeaders: false);
+            socket.write(
+              'HTTP/1.1 200 OK\r\n'
+              'Content-Length: 20\r\n'
+              'Connection: close\r\n\r\n'
+              '1',
+            );
+            await socket.flush();
+            await socket.close();
           case '/stalled-404':
-            req.response.statusCode = HttpStatus.notFound;
-            req.response.headers.set(HttpHeaders.contentLengthHeader, '1024');
-            req.response.add([1]);
-            await req.response.flush();
+            final socket = await req.response.detachSocket(writeHeaders: false);
+            socket.write(
+              'HTTP/1.1 404 Not Found\r\n'
+              'Content-Length: 1024\r\n'
+              'Connection: close\r\n\r\n'
+              '1',
+            );
+            await socket.flush();
             await Future<void>.delayed(const Duration(milliseconds: 400));
-            await req.response.close();
+            await socket.close();
         }
       });
       Uri url(String p) => Uri.parse('http://127.0.0.1:${server.port}$p');
@@ -376,6 +390,14 @@ void main() {
         ModelSync.httpRangeFetcher(url('/short-200'))(
           2,
           10,
+          _RecordingWriter(),
+        ),
+        throwsA(isA<HttpException>()),
+      );
+      await expectLater(
+        ModelSync.httpRangeFetcher(url('/truncated-200-before-offset'))(
+          5,
+          4,
           _RecordingWriter(),
         ),
         throwsA(isA<HttpException>()),

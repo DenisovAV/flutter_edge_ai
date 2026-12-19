@@ -193,7 +193,10 @@ final class ModelSync {
           final res = await request.close().timeout(timeout);
           if (_isRedirect(res.statusCode)) {
             final location = res.headers.value(HttpHeaders.locationHeader);
-            await res.drain<void>().timeout(timeout).catchError((_) {});
+            await res
+                .drain<void>()
+                .timeout(timeout)
+                .catchError((_) {}, test: (e) => e is Exception);
             if (location == null || redirects >= _maxRedirects) {
               throw HttpRangeStatusException(
                 res.statusCode,
@@ -237,7 +240,10 @@ final class ModelSync {
               caseSensitive: false,
             ).firstMatch(contentRange.trim());
             if (match == null) {
-              await response.drain<void>().timeout(timeout).catchError((_) {});
+              await response
+                  .drain<void>()
+                  .timeout(timeout)
+                  .catchError((_) {}, test: (e) => e is Exception);
               throw FormatException(
                 'Invalid Content-Range header: $contentRange',
               );
@@ -249,13 +255,19 @@ final class ModelSync {
             if (start == null ||
                 end == null ||
                 (totalStr != '*' && total == null)) {
-              await response.drain<void>().timeout(timeout).catchError((_) {});
+              await response
+                  .drain<void>()
+                  .timeout(timeout)
+                  .catchError((_) {}, test: (e) => e is Exception);
               throw FormatException(
                 'Invalid Content-Range header: $contentRange',
               );
             }
             if (start != offset || end < start || (end - start) >= length) {
-              await response.drain<void>().timeout(timeout).catchError((_) {});
+              await response
+                  .drain<void>()
+                  .timeout(timeout)
+                  .catchError((_) {}, test: (e) => e is Exception);
               throw HttpRangeStatusException(
                 statusCode,
                 currentUri,
@@ -268,7 +280,10 @@ final class ModelSync {
             if (total != null &&
                 (end >= total ||
                     (expectedBytes < length && end != total - 1))) {
-              await response.drain<void>().timeout(timeout).catchError((_) {});
+              await response
+                  .drain<void>()
+                  .timeout(timeout)
+                  .catchError((_) {}, test: (e) => e is Exception);
               throw HttpRangeStatusException(
                 statusCode,
                 currentUri,
@@ -280,7 +295,7 @@ final class ModelSync {
           }
           var written = 0;
           await for (final chunk in response.timeout(timeout)) {
-            if (written + chunk.length > length) {
+            if (chunk.length > length - written) {
               throw FormatException(
                 'Server returned more bytes than requested ($length).',
               );
@@ -333,6 +348,14 @@ final class ModelSync {
             if (written >= length) break;
           }
           if (skipped < offset) {
+            if (response.contentLength >= 0 &&
+                skipped < response.contentLength) {
+              throw HttpException(
+                'Truncated 200 response: expected ${response.contentLength} '
+                'bytes, got $skipped.',
+                uri: currentUri,
+              );
+            }
             throw HttpRangeStatusException(
               HttpStatus.requestedRangeNotSatisfiable,
               currentUri,
@@ -352,7 +375,10 @@ final class ModelSync {
           return;
         }
 
-        await response.drain<void>().timeout(timeout).catchError((_) {});
+        await response
+            .drain<void>()
+            .timeout(timeout)
+            .catchError((_) {}, test: (e) => e is Exception);
         throw HttpRangeStatusException(statusCode, currentUri);
       } finally {
         client.close(force: true);
@@ -473,15 +499,21 @@ final class ModelSync {
     final bridgeAddr = bridge.address;
     final callbackAddr = callback.address;
     try {
-      final result = await _spawnModelSyncWorker(
-        op: op,
-        localModelPath: localModelPath,
-        outputOrCacheDir: outputOrCacheDir,
-        modelId: modelId,
-        fullDownloadThreshold: threshold,
-        callbackAddr: callbackAddr,
-        bridgeAddr: bridgeAddr,
-      );
+      final result =
+          await _spawnModelSyncWorker(
+            op: op,
+            localModelPath: localModelPath,
+            outputOrCacheDir: outputOrCacheDir,
+            modelId: modelId,
+            fullDownloadThreshold: threshold,
+            callbackAddr: callbackAddr,
+            bridgeAddr: bridgeAddr,
+          ).onError<LiteRtLmCallException>(
+            (e, st) => Error.throwWithStackTrace(
+              LiteRtLmNativeException(e.toString()),
+              st,
+            ),
+          );
       if (result.code != liteRtLmStatusOk) {
         if (lastFetcherError != null && lastFetcherCode == result.code) {
           final error = lastFetcherError!;

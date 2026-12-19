@@ -1608,12 +1608,46 @@ void main() {
         expect(await conversation.getTokenCount(), 42);
 
         await stoppedExchange(conversation, 'Two', 'Do');
-        await exchange(conversation, 'Three', 'Tres');
+        // Fail the rebuilt turn before any prefill so next.getTokenCount()
+        // returns 0 and only _replayedTokens preserves 42.
+        final failed = conversation
+            .sendMessageStream(Message.user('Three'))
+            .drain<void>()
+            .then<Object?>((_) => null, onError: (Object e) => e);
+        await settle();
+        js('__fail', 'boom');
+        expect(await failed, isA<TurnFailedException>());
 
         expect(list('conversationOptions'), hasLength(2));
         expect(await conversation.getTokenCount(), 42);
       },
     );
+
+    test('stale _knownTokens after a 0.21.0 cancel does not poison '
+        '_overheadAtLeast or trip permanent contextFull', () async {
+      final smallEngine = await web.createWebEngine(
+        webConfig(tokens: 100),
+        pageLock: web.LiteRtLmPageLock(),
+      );
+      addTearDown(smallEngine.close);
+      setOnPage('tokenCount', 42);
+      final conversation = await smallEngine.createConversation();
+      await exchange(conversation, 'One', 'Uno');
+      expect(await conversation.getTokenCount(), 42);
+
+      await stoppedExchange(conversation, 'Two', 'Do');
+      // If _replayedKnown were true with stale 42, 110 - 42 - 1 = 67 would
+      // exceed remaining room (58) and permanently mark the conversation full.
+      final tooLong = conversation
+          .sendMessageStream(Message.user('a'))
+          .drain<void>()
+          .then<Object?>((_) => null, onError: (Object e) => e);
+      await settle();
+      js('__tooLong', '110,100');
+      expect(await tooLong, isA<ContextFullException>());
+
+      await exchange(conversation, 'Four', 'Cuatro');
+    });
 
     test('cancel during _settleEmptyTurn forces a rebuild on the next '
         'turn', () async {
@@ -1691,6 +1725,36 @@ void main() {
       js('__end');
       await done;
       setOnPage('stuckOnCancel', false);
+
+      await exchange(conversation, 'Three', 'Tres');
+      expect(list('conversationOptions'), hasLength(2));
+      expect(prefaceMessages(1), [userPart('One'), assistantPart('Uno')]);
+    });
+
+    test('local chunk fault followed by cancel rejecting via onError does not '
+        'record partial reply or clobber rebuild cause', () async {
+      final conversation = await engine.createConversation();
+      await exchange(conversation, 'One', 'Uno');
+
+      final sub = conversation.sendMessageStream(Message.user('Two'));
+      final done = expectLater(
+        sub,
+        emitsThrough(
+          emitsError(
+            isA<TurnFailedException>().having(
+              (e) => '${web.turnFailureCause(e)}',
+              'cause',
+              contains('could not read a chunk'),
+            ),
+          ),
+        ),
+      );
+      await settle();
+      js('__step', 'partial');
+      await settle();
+      js('__unwritable');
+      await settle();
+      await done;
 
       await exchange(conversation, 'Three', 'Tres');
       expect(list('conversationOptions'), hasLength(2));

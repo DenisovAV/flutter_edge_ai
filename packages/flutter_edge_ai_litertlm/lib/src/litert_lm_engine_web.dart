@@ -32,9 +32,9 @@ class LiteRtLmEngine
   /// Read by the native engine only: the web runtime has no such setting.
   final LiteRtLmLogLevel? nativeLogLevel;
 
-  /// Checked as natively, then ignored: the web runtime takes no thinking
-  /// budget (litertlm_dart refuses one there). A load with one set says so
-  /// once per isolate, in debug.
+  /// Checked as natively, then ignored: the web adapter does not forward a
+  /// thinking budget yet (though `litertlm_dart` 0.21.0 accepts one on web).
+  /// A load with one set says so once per isolate, in debug.
   final int? thinkingTokenBudget;
 
   @override

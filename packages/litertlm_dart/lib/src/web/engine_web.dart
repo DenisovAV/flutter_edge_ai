@@ -238,7 +238,7 @@ final class Engine {
       if (c.thinkingConfig case final tc?) {
         js['thinkingConfig'] = <String, Object>{
           'enableThinking': tc.enableThinking,
-          'thinkingTokenBudget': ?tc.thinkingTokenBudget,
+          if (tc.enableThinking) 'thinkingTokenBudget': ?tc.thinkingTokenBudget,
         }.jsify();
       }
       // Strips the thinking channel from the KV cache so it does not pollute
@@ -324,7 +324,9 @@ final class Engine {
       handle = WebConversationHandle(
         js,
         enableThinking: enableThinking,
-        thinkingTokenBudget: c.thinkingConfig?.thinkingTokenBudget,
+        thinkingTokenBudget: enableThinking
+            ? c.thinkingConfig?.thinkingTokenBudget
+            : null,
         extraContext: c.extraContext,
         rebuild: create,
         preface: base,

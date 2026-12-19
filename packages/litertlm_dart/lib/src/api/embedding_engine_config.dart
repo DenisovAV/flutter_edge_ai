@@ -19,7 +19,9 @@ import 'message.dart';
 /// before the engine exists.
 @immutable
 final class EmbeddingEngineConfig {
-  /// Throws [ArgumentError] for a [maxInputLength] below 1.
+  /// Throws [ArgumentError] for a [maxInputLength] or
+  /// [minVisionTokensPerImage] below 1, or when [minVisionTokensPerImage]
+  /// exceeds [visionTokensPerImage] (defaulting to 140 when unset).
   EmbeddingEngineConfig({
     required this.modelPath,
     this.cacheDir,

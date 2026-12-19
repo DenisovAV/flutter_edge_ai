@@ -402,10 +402,11 @@ index ccd918333..53a9059eb 100644
          // The preferred number is picked based on the performance of Gemma3N
          // 4B running on Linux + Nvidia GTX 4090 with WebGPU backend. We
          // observed that the peak memory usage keeps dropping, as the
-@@ -1044,6 +1343,10 @@ std::string DelegateKernel::ComputeOptionsFingerprint() const {
+@@ -1048,7 +1347,11 @@ std::string DelegateKernel::ComputeOptionsFingerprint() const {
    // Keeps entries built for one backend from being restored by another; the
    // program cache file itself is keyed only by the model token.
-   absl::StrAppend(&options_fingerprint, backend_->GetBackendName());
+   absl::StrAppend(&options_fingerprint, backend_->GetBackendName(),
+                   kProgramCacheLoweringVersion);
 +  // flutter_edge_ai (native-v0.20.1): entries written by another build (no
 +  // work-group check up to native-v0.20.0, ML Drift e9229fa8's kernels in
 +  // native-v0.20.0-a) are not looked up at all.

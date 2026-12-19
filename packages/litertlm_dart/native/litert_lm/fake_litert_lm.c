@@ -13,6 +13,10 @@ typedef struct {
   int text_status;   // returned by get_text when non-zero
   int error_status;  // returned by get_error when non-zero
   int final_status;  // returned by is_final when non-zero
+  const char* finish_reason;
+  const char* executor_stats_json;
+  int finish_reason_status;
+  int executor_stats_status;
 } FakeChunk;
 
 int litert_lm_stream_chunk_get_text(const void* chunk, const char** out_text) {
@@ -38,5 +42,21 @@ int litert_lm_stream_chunk_is_final(const void* chunk, _Bool* out_is_final) {
   const FakeChunk* c = (const FakeChunk*)chunk;
   if (c->final_status) return c->final_status;
   *out_is_final = c->is_final;
+  return 0;
+}
+
+int litert_lm_stream_chunk_get_finish_reason(const void* chunk,
+                                             const char** out_finish_reason) {
+  const FakeChunk* c = (const FakeChunk*)chunk;
+  if (c->finish_reason_status) return c->finish_reason_status;
+  *out_finish_reason = c->finish_reason;
+  return 0;
+}
+
+int litert_lm_stream_chunk_get_executor_stats_json(
+    const void* chunk, const char** out_executor_stats_json) {
+  const FakeChunk* c = (const FakeChunk*)chunk;
+  if (c->executor_stats_status) return c->executor_stats_status;
+  *out_executor_stats_json = c->executor_stats_json;
   return 0;
 }

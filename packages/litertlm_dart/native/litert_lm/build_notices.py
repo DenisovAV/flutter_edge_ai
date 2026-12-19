@@ -30,13 +30,10 @@ import urllib.request
 import zipfile
 
 # LiteRT-LM tag the native bundles are built from (build_*.sh DEFAULT_REF).
-LITERTLM_REF = "d5077e4e9809a4a993440f73af7285f0b3678a68"  # main (0.21.0-nightly.20261214)
+LITERTLM_REF = "a38b9962f8f24a65b23d2d870770e43d7da2c8f6"  # v0.21.0
 # Google's Android library for the latest published LiteRT-LM release: its
 # THIRD_PARTY_NOTICE.txt is Google's own list for the code the runtime links.
-# LITERTLM_REF is a pre-release from main (no 0.21 AAR is published yet), so
-# the list is 0.20.1's; the NOTICES entry says so. Move it with LITERTLM_REF
-# when Google publishes the matching AAR.
-LITERTLM_AAR_VERSION = "0.20.1"
+LITERTLM_AAR_VERSION = "0.21.0"
 LITERTLM_AAR = (
     "https://dl.google.com/android/maven2/com/google/ai/edge/litertlm/"
     f"litertlm-android/{LITERTLM_AAR_VERSION}/"
@@ -45,8 +42,8 @@ LITERTLM_AAR = (
 # Linux and Windows bundles: Dawn. libwebgpu_dawn.so / webgpu_dawn.dll are
 # Google's prebuilt from LiteRT-LM's prebuilt/ at LITERTLM_REF; our WebGPU
 # accelerator is compiled against Dawn's headers at the release LiteRT's
-# third_party/dawn/workspace.bzl pins (LiteRT 5d111371, the LITERT_REF of
-# LITERTLM_REF's WORKSPACE). Google's 0.20.1 AAR does not list Dawn (Android
+# third_party/dawn/workspace.bzl pins (LiteRT e12b78b3, the LITERT_REF of
+# LITERTLM_REF's WORKSPACE). Google's AAR does not list Dawn (Android
 # ships none), so its licence is read from Dawn itself.
 DAWN_TAG = "v20260720.160313"
 # Windows bundle: DXC runtime (build-litertlm-native*.yml $dxcVer).
@@ -84,11 +81,11 @@ QAIRT_LINUX_ZIP = (
 # GPU_ARTISAN_ZIP / GPU_ARTISAN_IOS_ZIP to local copies to skip the download;
 # a local copy must have the pinned sha256.
 GPU_ARTISAN_RELEASE = (
-    "https://github.com/google-ai-edge/LiteRT-LM/releases/download/v0.20.1/")
-GPU_ARTISAN_CAPI_ZIP = ("litert_lm_c_api-1.1.0.zip",
-    "0868ebc7862bd75dba0199458b03f6cf8daeffb64024ecaef29c763ab1a5157d")
+    "https://github.com/google-ai-edge/LiteRT-LM/releases/download/v0.21.0/")
+GPU_ARTISAN_CAPI_ZIP = ("litert_lm_c_api-1.2.0.zip",
+    "798d425d570e70a2d505e64e22658cd7791cbc449259e2b40b15c0268faf03b7")
 GPU_ARTISAN_IOS_ZIP = ("CLiteRTLM.xcframework.zip",
-    "f7f688d9e76d3648a947f1fa750b4435798fedb6aa15d02df617ead4ef5c9d28")
+    "1bc82b9f478bd4dff4435adf8c23ebf499aa1891c44240a79476b916c7fa5ec5")
 GPU_ARTISAN_IOS_LICENSES = (
     "CLiteRTLM.xcframework/ios-arm64/CLiteRTLM.framework/"
     "third_party_licenses.bundle/oss_licenses.zip")
@@ -264,16 +261,15 @@ def main():
             "links third-party code. The notices below are the ones Google "
             "publishes for the same release (THIRD_PARTY_NOTICE.txt in "
             "com.google.ai.edge.litertlm:litertlm-android:"
-            f"{LITERTLM_AAR_VERSION}, built from LiteRT-LM v0.20.1; this "
-            "pre-release is built from LiteRT-LM main d5077e4e, for which "
-            "Google has published no list yet). They may name components that "
+            f"{LITERTLM_AAR_VERSION}, built from LiteRT-LM v0.21.0). "
+            "They may name components that "
             "a given platform's build does not contain.",
             _text(google["THIRD_PARTY_NOTICE.txt"]),
         ),
         _entry(
             ["Dawn"],
             "libwebgpu_dawn.so in the Linux bundles and webgpu_dawn.dll in the "
-            "Windows bundle are Google's prebuilt Dawn from LiteRT-LM d5077e4e, "
+            "Windows bundle are Google's prebuilt Dawn from LiteRT-LM v0.21.0, "
             "unmodified, and the WebGPU accelerator in those bundles is "
             f"compiled against Dawn's headers at {DAWN_TAG}. Dawn's licence "
             "at that release follows.",

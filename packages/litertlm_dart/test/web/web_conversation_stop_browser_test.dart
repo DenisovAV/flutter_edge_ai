@@ -1625,11 +1625,14 @@ void main() {
 
     test('stale _knownTokens after a 0.21.0 cancel does not poison '
         '_overheadAtLeast or trip permanent contextFull', () async {
+      setOnPage('maxNumTokens', 100);
+      addTearDown(() => setOnPage('maxNumTokens', 4096));
       final smallEngine = await web.createWebEngine(
         webConfig(tokens: 100),
         pageLock: web.LiteRtLmPageLock(),
       );
       addTearDown(smallEngine.close);
+      expect(smallEngine.maxNumTokens, 100);
       setOnPage('tokenCount', 42);
       final conversation = await smallEngine.createConversation();
       await exchange(conversation, 'One', 'Uno');
@@ -1736,6 +1739,7 @@ void main() {
       final conversation = await engine.createConversation();
       await exchange(conversation, 'One', 'Uno');
 
+      setOnPage('stuckOnCancel', true);
       final sub = conversation.sendMessageStream(Message.user('Two'));
       final done = expectLater(
         sub,
@@ -1754,11 +1758,44 @@ void main() {
       await settle();
       js('__unwritable');
       await settle();
+      conversation.cancel();
+      js('__fail', 'Task cancelled');
       await done;
+      setOnPage('stuckOnCancel', false);
 
       await exchange(conversation, 'Three', 'Tres');
       expect(list('conversationOptions'), hasLength(2));
       expect(prefaceMessages(1), [userPart('One'), assistantPart('Uno')]);
+
+      // Companion check: _rebuildCause is not clobbered to 'a stopped reply'.
+      final conversation2 = await engine.createConversation();
+      await exchange(conversation2, 'One', 'Uno');
+      setOnPage('stuckOnCancel', true);
+      final faulted = conversation2
+          .sendMessageStream(Message.user('Two'))
+          .drain<void>()
+          .catchError((Object _) {});
+      await settle();
+      js('__step', 'partial');
+      await settle();
+      js('__unwritable');
+      await settle();
+      conversation2.cancel();
+      js('__fail', 'Task cancelled');
+      await faulted;
+      setOnPage('stuckOnCancel', false);
+      setOnPage('conversationErrorAfter', 3);
+
+      await expectLater(
+        conversation2.sendMessageStream(Message.user('Three')),
+        emitsError(
+          isA<TurnFailedException>().having(
+            (e) => '${web.turnFailureCause(e)}',
+            'cause',
+            contains('after a reply litertlm_dart could not read'),
+          ),
+        ),
+      );
     });
 
     test('per-message ThinkingConfig without budget overrides conversation '

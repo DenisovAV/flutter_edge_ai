@@ -909,7 +909,8 @@ final class Conversation {
 
   /// Ends the conversation. A reply still streaming ends with
   /// [ConversationClosedException]; a later send is a [StateError]. A second
-  /// call completes when the first does.
+  /// call completes when the first does. On the web it fails when a
+  /// generation on the page never ended: the page has to be reloaded.
   Future<void> close() {
     _closed = true;
     for (final end in _toolPhases.toList()) {

@@ -145,9 +145,9 @@ final class WebConversationHandle
   /// so a new conversation counts 0 until then (N5, 0.19.0 and 0.20.0).
   int _replayedTokens = 0;
 
-  /// Highest token count observed from `getTokenCount()` on this conversation
-  /// lineage: preserved across a 0.21.0 cancel where the cancelled
-  /// conversation refuses `getTokenCount()` during rebuild.
+  /// The last token count above 0 that `getTokenCount()` gave for this
+  /// conversation or the ones it was rebuilt from: what a rebuild goes by,
+  /// because on 0.21.0 a cancelled conversation refuses `getTokenCount()`.
   int _knownTokens = 0;
 
   /// The entries of the runtime conversation's history (`getHistory()`),

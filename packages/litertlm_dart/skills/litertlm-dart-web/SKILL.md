@@ -77,7 +77,7 @@ await embedder.close();
 - WebGPU only: a page without WebGPU is refused before anything loads. `Backend.cpu` loads the bundles but too slowly to use (110–225 s, then 9–12 s per short text), so it is refused.
 - `cacheDir` and `requireWeightCache` are refused (the web keeps no weight cache), and so is `activationDataType`.
 - Images on the 270m and audio on the 270m or the 440m are refused from the bundle's header. The vision tower runs on the text tower's backend; the audio tower on `Backend.gpu()` or `Backend.cpu()`.
-- A request's `visionTokensPerImage` can only be the engine's own.
+- A request's `visionTokensPerImage` can only be the engine's own, unless `EmbeddingEngineConfig.minVisionTokensPerImage` is set.
 - An LLM and an embedder share the page's WebAssembly module (4 GB) and WebGPU device: their calls take turns and their memory adds up.
 
 ## Tests

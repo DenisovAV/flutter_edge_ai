@@ -1755,6 +1755,34 @@ void main() {
       expect(await conversation.getTokenCount(), 20);
     });
 
+    test('a second stop falls back to the count read before its own message, '
+        'without the app asking for one', () async {
+      setOnPage('tokenCount', 42);
+      final conversation = await engine.createConversation();
+      await exchange(conversation, 'One', 'Uno');
+      // The count is read before a send: 42 is known from here.
+      await exchange(conversation, 'Two', 'Dos');
+      await stoppedExchange(conversation, 'Three', 'Tr');
+      setOnPage('tokenCount', 20);
+      await exchange(conversation, 'Four', 'Cuatro');
+      await stoppedExchange(conversation, 'Five', 'Cin');
+      expect(await conversation.getTokenCount(), 20);
+    });
+
+    test('a count the app read replaces a larger earlier one', () async {
+      setOnPage('tokenCount', 42);
+      final conversation = await engine.createConversation();
+      await exchange(conversation, 'One', 'Uno');
+      expect(await conversation.getTokenCount(), 42);
+      setOnPage('tokenCount', 20);
+      expect(await conversation.getTokenCount(), 20);
+      // The stopped message's own read gives nothing, so only the app's is
+      // left to go by.
+      setOnPage('tokenCount', 0);
+      await stoppedExchange(conversation, 'Two', 'Do');
+      expect(await conversation.getTokenCount(), 20);
+    });
+
     test(
       'a message too long for a rebuilt conversation that answered is '
       'judged by its own count, not the larger one before the stop',

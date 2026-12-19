@@ -526,7 +526,7 @@ base class LiteRtLmWebInferenceModel extends InferenceModel {
   /// The tools a session's conversation gets for core's [toolChoice]:
   /// none for [ToolChoice.none], so the model never sees them, as natively.
   /// [ToolChoice.required] without tools is an [ArgumentError]. The page's
-  /// `@litert-lm/core` 0.20.0 takes no per-message tool choice, so on a model
+  /// `@litert-lm/core` 0.21.0 takes no per-message tool choice, so on a model
   /// whose tools the runtime renders (Gemma 4, FunctionGemma) required
   /// answers as auto; on the others core's tools prompt carries it.
   List<Tool> _toolChoiceTools(ToolChoice toolChoice, List<Tool> tools) {

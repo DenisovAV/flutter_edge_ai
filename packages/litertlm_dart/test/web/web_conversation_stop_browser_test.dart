@@ -1364,6 +1364,22 @@ void main() {
       expect(count('engineDeletes'), 0);
     });
 
+    test('a close after the page was poisoned does not call the runtime, and '
+        'fails with the poison', () async {
+      final lock = web.LiteRtLmPageLock();
+      final engine = await webEngine(lock: lock);
+      final idle = await engine.createConversation();
+      await exchange(idle, 'One', 'Uno');
+      final stuck = await lock.acquire();
+      await printsOf(() async => lock.poisonFor(stuck, 'A test held it.'));
+
+      await expectLater(
+        idle.close(),
+        throwsA(errorWith<web.LiteRtLmPagePoisonedError>('Reload the page')),
+      );
+      expect(count('conversationDeletes'), 0);
+    });
+
     test('a stream that failed and never leaves the module poisons the page '
         'too', () async {
       final lock = web.LiteRtLmPageLock();
@@ -1767,6 +1783,25 @@ void main() {
       await exchange(conversation, 'Four', 'Cuatro');
       await stoppedExchange(conversation, 'Five', 'Cin');
       expect(await conversation.getTokenCount(), 20);
+    });
+
+    test('getTokenCount of a stopped conversation no rebuild can continue is '
+        'the count before the stop', () async {
+      setOnPage('tokenCount', 42);
+      final conversation = await engine.createConversation();
+      await exchange(conversation, 'One', 'Uno');
+      await stoppedExchange(conversation, 'Two', 'Do');
+      setOnPage(
+        'conversationError',
+        'Max number of tokens reached, the context window is full.',
+      );
+      await expectLater(
+        conversation.getTokenCount(),
+        throwsA(isA<ContextFullException>()),
+      );
+      setOnPage('conversationError', null);
+
+      expect(await conversation.getTokenCount(), 42);
     });
 
     test('a count the app read replaces a larger earlier one', () async {

@@ -1251,6 +1251,9 @@ final class WebConversationHandle
   @override
   Future<int> kvTokenCount() => _sideCall(() async {
     if (_mustRebuild && _deadEnd() == null) await _rebuildConversation();
+    // Still the stopped one: no rebuild can continue it, and on 0.21.0 it
+    // refuses to count.
+    if (_jsCancelled) return _knownTokens;
     final count = await _conversation.getTokenCount().toDart;
     // A JS number is a double under dart2wasm.
     if (!count.isA<JSNumber>()) {
@@ -1383,6 +1386,9 @@ final class WebConversationHandle
         if (_pageLock.poison case final poison?) throw poison;
       }
       if (_call case final call?) await _drainCall(call);
+      // Nothing enters the module once the page is poisoned, this
+      // conversation's own close included.
+      if (_pageLock.poison case final poison?) throw poison;
       try {
         // The runtime's close() waits for the engine's executor mutex
         // (0.21.0), which another conversation's generation that never ends

@@ -11,7 +11,7 @@
 #
 # Usage:
 #   ./build_android.sh [ref]
-#   ./build_android.sh d5077e4e       # main 0.21.0-dev.20261214 (the default)
+#   ./build_android.sh a38b9962       # v0.21.0 (the default)
 #   ./build_android.sh v0.11.0        # WARNING: v0.11.0 prebuilt accelerators
 #                                     # are ABI-incompatible with libLiteRtLm
 #                                     # rebuilt from v0.11.0 source. Use 032334d
@@ -23,7 +23,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PREBUILT_DIR="$SCRIPT_DIR/prebuilt/android_arm64"
 LITERT_LM_DIR="${LITERT_LM_DIR:-/tmp/LiteRT-LM}"
-DEFAULT_REF="d5077e4e9809a4a993440f73af7285f0b3678a68"   # main, 0.21.0-dev.20261214
+DEFAULT_REF="a38b9962f8f24a65b23d2d870770e43d7da2c8f6"   # v0.21.0
 VERSION="${1:-}"
 
 # Resolve Android NDK — prefer ANDROID_NDK_HOME env, else newest under

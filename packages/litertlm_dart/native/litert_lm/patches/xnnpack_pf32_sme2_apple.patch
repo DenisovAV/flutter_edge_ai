@@ -16,15 +16,15 @@ Drop this when XNNPACK fixes #11789: re-run the scorerep probe at 1/4/12
 threads on an SME2 Mac without it. It joins the patches of LiteRT-LM's own
 XNNPACK archive (patch_c_api.sh section 21); a pin whose config lines moved
 fails the fetch until this is re-checked against the new pin.
-Against XNNPACK edecd8af5e45bde84a36fa8220c80d6878824de2 (LiteRT-LM 20a7fbbf's and 9fb36391's
-WORKSPACE, after upstream's windows_arm64.patch; d89ef666 on v0.20.1, 08cc38b6
-on v0.20.0), strip 1.
+Against XNNPACK 3d9b1d60035b59d6808abe82ca1ae5bfc05df5a0 (LiteRT-LM v0.21.0
+WORKSPACE, after upstream's windows_arm64.patch; edecd8af on nightly 20261214,
+d89ef666 on v0.20.1, 08cc38b6 on v0.20.0), strip 1.
 
 diff --git a/src/configs/gemm-config.c b/src/configs/gemm-config.c
 index 1765aa1..634919a 100644
 --- a/src/configs/gemm-config.c
 +++ b/src/configs/gemm-config.c
-@@ -488,7 +488,8 @@ static void init_pf32_gemm_config(void) {
+@@ -613,7 +613,8 @@ static void init_pf32_gemm_config(void) {
    const struct xnn_hardware_config* hardware_config = xnn_init_hardware_config();
    assert(hardware_config != NULL);
    (void) hardware_config;  // May be unused.

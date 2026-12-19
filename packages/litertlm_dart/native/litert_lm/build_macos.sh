@@ -8,14 +8,14 @@
 #
 # Usage:
 #   ./build_macos.sh [ref]
-#   ./build_macos.sh d5077e4e       # main 0.21.0-dev.20261214 (the default)
+#   ./build_macos.sh a38b9962       # v0.21.0 (the default)
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PREBUILT_DIR="$SCRIPT_DIR/prebuilt/macos_arm64"
 LITERT_LM_DIR="${LITERT_LM_DIR:-/tmp/LiteRT-LM}"
-DEFAULT_REF="d5077e4e9809a4a993440f73af7285f0b3678a68"   # main, 0.21.0-dev.20261214
+DEFAULT_REF="a38b9962f8f24a65b23d2d870770e43d7da2c8f6"   # v0.21.0
 VERSION="${1:-}"
 
 # Since v0.18.0 the WORKSPACE registers the Android NDK toolchain whenever

@@ -9,13 +9,14 @@
 #    backports after the pin
 # 16. litert_lm_conversation_rewind_cancelled_turn: a stopped turn is rewound
 #     instead of leaving the conversation poisoned
-# 17. SentencePiece loads a BPE vocabulary with a NUL-byte piece (#659); on
-#     v0.19.0 a second patch on top of upstream's, which accepts only "\0"
-# 26. ThinkingBudgetConstraint copies a user bitmap by data() and vocabulary
-#     size (up to native-v0.19.1 the bitmap came from Google's libc++ provider)
+# 17. (gone: upstream 25e5136d in v0.21.0 accepts "\0" and "\0\0" in BPE
+#     vocabularies without byte_fallback)
+# 26. (gone: upstream deleted the FST provider, so no logit mask crosses a
+#     standard-library boundary)
 #
-# 28. Apple: Metal argument buffers stay on (every run of this line is with them
-#     on; upstream's off mode, fixed for Gemma 4 in v0.20.2, is not measured here)
+# 25. (gone: upstream 05d9fd80 LitertState::Reset clears TYPE_LINEAR_ATTENTION
+#     on CPU and GPU)
+# 28. (gone: ML Drift 22c0ba79 fixes #4886; Metal argument buffers stay off)
 # 34. Android OpenCL: a work group that does not fit the compiled kernel fails
 #     at engine create, and the create is retried with a lower limit
 # 35. ML Drift: a serialized inference context is verified with a table limit
@@ -29,6 +30,15 @@
 #     Metal kernels on M5 at random: "No GPU object with name - weights_scale")
 # 42. A CPU conversation switch moves the live KV cache / state to the outgoing
 #     conversation instead of deep-copying it (#920, LiteRT-LM #4933)
+#
+# native-v0.21.0 (LiteRT-LM v0.21.0, a38b9962; LiteRT e12b78b3, ML Drift
+# 22c0ba79, TensorFlow 2b1a2b68, XNNPACK 3d9b1d60): sections 17, 25, 26, and 28
+# are deleted (upstream 25e5136d handles "\0" and "\0\0" BPE pieces; upstream
+# 05d9fd80 LitertState::Reset clears TYPE_LINEAR_ATTENTION on CPU and GPU;
+# upstream deleted the FST provider; ML Drift 22c0ba79 fixes #4886 so Metal
+# argument buffers stay off). Section 34's DelegateKernel context matches
+# LiteRT e12b78b3's kProgramCacheLoweringVersion. Section 21's XNNPACK patch
+# is rebased onto 3d9b1d60.
 #
 # native-v0.21.0-dev.20261214 (LiteRT-LM main d5077e4e, the
 # 0.21.0-nightly.20261214 tree minus its Package.swift commit; LiteRT
@@ -174,6 +184,7 @@ EXPORTS
   litert_lm_benchmark_info_delete
   litert_lm_benchmark_info_get_decode_token_count_at
   litert_lm_benchmark_info_get_decode_tokens_per_sec_at
+  litert_lm_benchmark_info_get_init_to_first_token_time_in_second
   litert_lm_benchmark_info_get_num_decode_turns
   litert_lm_benchmark_info_get_num_prefill_turns
   litert_lm_benchmark_info_get_prefill_token_count_at
@@ -196,6 +207,7 @@ EXPORTS
   litert_lm_conversation_rewind_cancelled_turn
   litert_lm_conversation_send_message
   litert_lm_conversation_send_message_stream
+  litert_lm_embedding_engine_settings_set_min_vision_tokens_per_image
   litert_lm_embedding_response_get_input_length
   litert_lm_embedding_response_get_truncated_length
   litert_lm_engine_create
@@ -220,8 +232,25 @@ EXPORTS
   litert_lm_engine_settings_set_use_hw_cache_update_for_npu
   litert_lm_engine_settings_set_use_hw_masking_for_npu
   litert_lm_engine_settings_set_use_hw_ple_for_npu
+  litert_lm_experimental_engine_settings_set_kv_cache_type
   litert_lm_json_response_delete
   litert_lm_json_response_get_string
+  litert_lm_model_sync_cache_sync
+  litert_lm_model_sync_options_create
+  litert_lm_model_sync_options_delete
+  litert_lm_model_sync_options_set_full_download_threshold
+  litert_lm_model_sync_plan_create_from_file
+  litert_lm_model_sync_plan_delete
+  litert_lm_model_sync_plan_format
+  litert_lm_model_sync_plan_get_bytes_to_download
+  litert_lm_model_sync_plan_get_bytes_to_reuse
+  litert_lm_model_sync_plan_get_total_remote_size
+  litert_lm_model_sync_plan_is_up_to_date
+  litert_lm_model_sync_range_writer_set_error
+  litert_lm_model_sync_range_writer_write
+  litert_lm_model_sync_result_delete
+  litert_lm_model_sync_result_get_cached_path
+  litert_lm_model_sync_update
   litert_lm_responses_delete
   litert_lm_responses_get_num_candidates
   litert_lm_responses_get_response_text_at
@@ -244,6 +273,8 @@ EXPORTS
   litert_lm_session_get_benchmark_info
   litert_lm_set_min_log_level
   litert_lm_stream_chunk_get_error
+  litert_lm_stream_chunk_get_executor_stats_json
+  litert_lm_stream_chunk_get_finish_reason
   litert_lm_stream_chunk_get_text
   litert_lm_stream_chunk_is_final
 DEFEOF
@@ -588,7 +619,7 @@ if name_idx < 0:
     raise SystemExit("  ERROR: section 10b: no litert http_archive in WORKSPACE")
 end_idx = content.find('\n)', name_idx)
 block = content[name_idx:end_idx]
-queued = re.findall(r'"(//:flutter_gemma_[a-z0-9_]+\.patch)"', block)
+queued = re.findall(r'"(//:flutter_gemma_[A-Za-z0-9_]+\.patch)"', block)
 if queued:
     # A tree this script patched before. Its list must be exactly ours: an
     # older script's list names backports the pin already contains, which
@@ -807,102 +838,9 @@ grep -qF 'ABSL_ASSIGN_OR_RETURN(auto state, CloneLocalOrRecurrentState());' \
 grep -qF 'litert::lm::IsEndOfTurnMessage(*message)) {' "$DIR/c/conversation.cc" ||
   rewind_fail "the C stream callback no longer ends a turn at IsEndOfTurnMessage"
 
-# ── 17. SentencePiece: a NUL byte in a BPE piece ──
-# SentencePiece 0.2.2 (the WORKSPACE pin since LiteRT-LM v0.17.0) refuses any
-# vocabulary piece containing '\0' ("piece must not include null character").
-# Byte-level BPE vocabularies converted to SP_Tokenizer without byte_fallback
-# carry byte 0x00 as a NORMAL piece (Qwen3-0.6B.litertlm before HF e6687177,
-# FastVLM-0.5B.litertlm: id 188), so engine_create fails on them, while
-# LiteRT-LM's own pip wheel, which links Google's internal SentencePiece,
-# loads and answers them (LiteRT-LM #3865). Upstream SentencePiece's own fix
-# (867f4ae8, #1308) only covers models with byte_fallback.
-# The check guards Darts, which throws on a NUL byte in a key. A BPE model
-# builds no trie over its pieces (a hash map, InitializePieces(false)); only
-# its USER_DEFINED pieces reach one (the prefix matcher). The patch keeps the
-# refusal there and for every other model type (Unigram's trie holds all its
-# pieces) and drops it for the rest of a BPE vocabulary.
-# A Bazel `patches=` on the sentencepiece archive: Bazel applies it before
-# the archive's patch_cmds (still under src/) and fails the fetch when the
-# hunk no longer applies, which is what a SentencePiece bump has to produce.
-# support/tokenizer:sentencepiece_nul_piece_test pins both halves.
-SP_SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
-sp_fail() {
-  echo "  ERROR: section 17: $1" >&2
-  exit 1
-}
-if ! grep -q "flutter_gemma_sentencepiece_nul_piece.patch" "$WORKSPACE_FILE"; then
-  python3 << 'PYEOF' || exit 1
-import os
-ws = os.environ['WORKSPACE_FILE']
-content = open(ws).read()
-anchor = '    name = "sentencepiece",\n'
-if content.count(anchor) != 1:
-    raise SystemExit("  ERROR: section 17: the sentencepiece http_archive is not in WORKSPACE")
-start = content.index(anchor)
-end = content.find('\n)', start)
-block = content[start:end]
-# The patch is a diff against this release; a moved pin needs a new one.
-if 'strip_prefix = "sentencepiece-0.2.2"' not in block:
-    raise SystemExit("  ERROR: section 17: sentencepiece is no longer 0.2.2 — "
-                     "re-check the NUL-piece refusal and re-create the patch")
-# LiteRT-LM carries its own (third_party/sentencepiece/sentencepiece.patch,
-# every pin since v0.19.0): it accepts exactly the one-byte piece "\0" when it
-# is NORMAL in a BPE model without byte_fallback — enough for Qwen3-0.6B and
-# FastVLM-0.5B, not for Phi-4-mini-instruct, whose vocabulary also holds the
-# merge "\0\0" (id 156344; "piece must not include null character" on our
-# v0.19.0 build). Upstream 25e5136d (in 9fb36391) accepts "\0\0" too; ours
-# still accepts any NUL piece a BPE model keeps out of a trie. Ours goes
-# second, against the upstream-patched file and in its -p0 form (patch_args
-# apply to both). A tree without upstream's patch
-# (older than v0.19.0) is refused: the patch against the bare 0.2.2 source
-# was deleted when it had been unreachable since v0.19.0.
-upstream = 'patches = ["@//third_party/sentencepiece:sentencepiece.patch"]'
-if block.count(upstream) != 1:
-    raise SystemExit("  ERROR: section 17: the sentencepiece archive does not "
-                     "carry exactly upstream's NUL-piece patch")
-if 'patch_args' in block:
-    raise SystemExit("  ERROR: section 17: the sentencepiece archive sets "
-                     "patch_args; re-create the on-upstream patch for it")
-content = content.replace(
-    upstream,
-    'patches = ["@//third_party/sentencepiece:sentencepiece.patch", '
-    '"//:flutter_gemma_sentencepiece_nul_piece.patch"]', 1)
-open(ws, 'w').write(content)
-print("  OK: sentencepiece archive applies upstream's patch, then "
-      "patches/sentencepiece_nul_piece_on_upstream.patch")
-PYEOF
-else
-  echo "  SKIP: sentencepiece NUL-piece patch already in WORKSPACE"
-fi
-# A WORKSPACE patched by an earlier run must name ours after upstream's.
-grep -q 'sentencepiece.patch", "//:flutter_gemma_sentencepiece_nul_piece.patch"' "$WORKSPACE_FILE" ||
-  sp_fail "the sentencepiece archive does not apply ours after upstream's patch"
-cp "$SP_SRC_DIR/patches/sentencepiece_nul_piece_on_upstream.patch" \
-  "$DIR/flutter_gemma_sentencepiece_nul_piece.patch"
-cp "$SP_SRC_DIR/sentencepiece_nul_piece_test.cc" \
-  "$DIR/support/tokenizer/sentencepiece_nul_piece_test.cc"
-SP_TOKENIZER_BUILD="$DIR/support/tokenizer/BUILD"
-grep -q 'name = "sentencepiece_tokenizer",' "$SP_TOKENIZER_BUILD" ||
-  sp_fail "support/tokenizer:sentencepiece_tokenizer moved"
-grep -qF 'CreateFromProto(' "$DIR/support/tokenizer/sentencepiece_tokenizer.h" ||
-  sp_fail "SentencePieceTokenizer::CreateFromProto is gone"
-if ! grep -q '"sentencepiece_nul_piece_test"' "$SP_TOKENIZER_BUILD"; then
-  cat >> "$SP_TOKENIZER_BUILD" << 'BUILDEOF'
-
-cc_test(
-    name = "sentencepiece_nul_piece_test",
-    srcs = ["sentencepiece_nul_piece_test.cc"],
-    deps = [
-        ":sentencepiece_tokenizer",
-        "@com_google_absl//absl/status",
-        "@com_google_absl//absl/strings:string_view",
-        "@com_google_googletest//:gtest_main",
-        "@sentencepiece//:sentencepiece_model_cc_proto",
-    ],
-)
-BUILDEOF
-fi
-echo "  OK: section 17 test target in support/tokenizer"
+# ── 17. (gone in native-v0.21.0) ──
+# Upstream 25e5136d accepts "\0" and "\0\0" in BPE vocabularies without
+# byte_fallback.
 
 # ── 19. Android: the statically linked GPU accelerator is OpenCL only ──
 # libLiteRtLm links runtime/executor:default_static_gpu_accelerator on Apple
@@ -1098,85 +1036,17 @@ else
   exit 1
 fi
 
-# ── 25. A new context starts a hybrid model's linear attention state at zero ──
-# LFM2 keeps a convolution state (kv_cache_c_) beside its attention KV cache.
-# Reset() and a new session only move the step to 0: enough for a KV cache,
-# which is masked by position, but the convolution state of the previous
-# conversation stayed, so every conversation after the first on one engine
-# answered differently (LFM2.5-230M int8, macOS CPU and Metal, 2026-11-04,
-# probe command xsession; a fresh engine always gave the first answer). The
-# state was only cleared when its buffers were created. A prefill into an
-# empty context (step 0, no processed tokens) now clears the buffers of type
-# TYPE_LINEAR_ATTENTION in both states; attention-only models have none.
-LINEAR_STATE_PATCH="$(cd "$(dirname "$0")" && pwd)/patches/linear_attention_state_clear.patch"
-if git -C "$DIR" apply --check "$LINEAR_STATE_PATCH" 2>/dev/null; then
-  git -C "$DIR" apply "$LINEAR_STATE_PATCH"
-  echo "  OK: a new context clears the linear attention state"
-elif git -C "$DIR" apply --reverse --check "$LINEAR_STATE_PATCH" 2>/dev/null; then
-  echo "  SKIP: linear attention state clear already applied"
-else
-  echo "  ERROR: $LINEAR_STATE_PATCH does not apply to this LiteRT-LM revision" >&2
-  exit 1
-fi
+# ── 25. (gone in native-v0.21.0) ──
+# Upstream 05d9fd80 LitertState::Reset clears TYPE_LINEAR_ATTENTION buffers on
+# CPU and GPU (verified by LFM2.5-1.2B CPU A/B and upstream state_test.cc).
 
-# ── 26. The thinking constraint copies a user bitmap without its end() ──
-# With thinking on, Tasks::Decode wraps the user constraint (the tool
-# constraint, whenever a session has tools) in ThinkingBudgetConstraint. On
-# the first decode step of a turn its ComputeMask copies the user mask's
-# words(), begin() to end(), to add the start-of-thought token. Up to
-# native-v0.19.1 that mask came from Google's prebuilt
-# libGemmaModelConstraintProvider, whose vector is libc++'s {begin, size,
-# capacity} (std::__u), while LiteRtLm.dll is MSVC STL ({first, last, end}):
-# on Windows the element count was read as the end pointer, the copy threw
-# std::length_error, and the process aborted (0xc0000409, fast-fail 7) on the
-# first token of every thinking turn with tools (Intel's Gemma 4 12B on the
-# Panther Lake NPU, 2026-11-12). The copy takes (vocab_size + 63) / 64 words
-# from words().data() instead: the begin pointer and vocab_size sit at the
-# same offsets in both layouts, and they are all CompositeLogitMask and the
-# mask runner read. From native-v0.20.0 the tool constraint is LLGuidance's
-# (section 29 up to native-v0.21.0-dev.20261211, upstream's only provider
-# since d5077e4e), built into this runtime with its own standard library, so no
-# mask crosses a standard-library boundary any more; the copy stays because it
-# is right for any BitmapLogitMask, and its test (a user bitmap holding more
-# words than its vocabulary needs) runs in the Linux CI build. Applied on
-# every target to keep one source tree.
-THINKING_MASK_PATCH="$(cd "$(dirname "$0")" && pwd)/patches/thinking_budget_user_bitmap_words.patch"
-if git -C "$DIR" apply --check "$THINKING_MASK_PATCH" 2>/dev/null; then
-  git -C "$DIR" apply "$THINKING_MASK_PATCH"
-  echo "  OK: the thinking constraint copies a user bitmap by data() and vocab size"
-elif git -C "$DIR" apply --reverse --check "$THINKING_MASK_PATCH" 2>/dev/null; then
-  echo "  SKIP: thinking constraint user-bitmap fix already applied"
-else
-  echo "  ERROR: $THINKING_MASK_PATCH does not apply to this LiteRT-LM revision" >&2
-  exit 1
-fi
-if grep -q 'words().end()' \
-    "$DIR/runtime/components/constrained_decoding/thinking_budget_constraint.cc"; then
-  echo "  ERROR: section 26: thinking_budget_constraint.cc still reads a user mask's words().end()" >&2
-  exit 1
-fi
+# ── 26. (gone in native-v0.21.0) ──
+# Upstream deleted the FST provider, so no logit mask crosses a
+# standard-library boundary.
 
-# ── 28. Apple: Metal argument buffers on, as up to v0.19.1 ──
-# v0.20.0 (upstream 08ec69e6) turns Metal argument buffers off in
-# SetCommonGpuOptions for speed. Without them every buffer a kernel binds is a
-# [[buffer(n)]] slot, and Apple GPUs have 31 (0-30): Gemma 4 E2B on Metal then
-# failed engine_create with "'buffer' attribute parameter is out of bounds:
-# must be between 0 and 30" (a kernel binding buffer(31) and buffer(32); FP32
-# at 4096 tokens and FP16 at 2048, our v0.20.0 build on an M5 Pro,
-# 2026-11-25). With them on, as every release up to v0.19.1 ran, the same
-# build answers text, image, audio, tools, thinking and a stopped turn at
-# ~120 tok/s. Drop this section once upstream's kernels fit the slot limit.
-GPU_UTILS="$DIR/runtime/executor/litert_compiled_model_executor_utils.cc"
-if grep -q 'gpu_options.SetUseMetalArgumentBuffers(false);' "$GPU_UTILS"; then
-  sed -i.bak 's/gpu_options\.SetUseMetalArgumentBuffers(false);/gpu_options.SetUseMetalArgumentBuffers(true);  \/\/ flutter_edge_ai section 28/' "$GPU_UTILS"
-  rm -f "$GPU_UTILS.bak"
-fi
-[ "$(grep -c 'SetUseMetalArgumentBuffers(true);  // flutter_edge_ai section 28' "$GPU_UTILS")" = 1 ] &&
-  ! grep -q 'SetUseMetalArgumentBuffers(false)' "$GPU_UTILS" || {
-  echo "  ERROR: section 28: SetCommonGpuOptions' Metal argument-buffer line moved" >&2
-  exit 1
-}
-echo "  OK: section 28: Metal argument buffers on (Apple)"
+# ── 28. (gone in native-v0.21.0) ──
+# ML Drift 22c0ba79 fixes #4886 so Metal argument buffers stay off (verified
+# on Gemma 4 E2B Metal FP16 2048, FP32 4096 multimodal, and EG2 740m Metal).
 
 # ── 33. Text LoRA sessions (upstream 4d4fd6e5 + backport of LiteRT-LM PR #2508) ──
 # The public source (v0.20.0, v0.20.1 and main) refuses every text LoRA: ResourceManager
@@ -1330,9 +1200,9 @@ grep -q 'bound_active_lora = true;' "$DIR/runtime/executor/llm_litert_compiled_m
 # create retry.
 # Only Android links the OpenCL delegate (section 19); Apple, Linux and
 # Windows compile the same sources and never see the payload.
-# The patches are written against ML Drift 22c0ba79 and LiteRT 5d111371
-# (LiteRT-LM d5077e4e; e818dd26 and a5d835ce on 20a7fbbf and 9fb36391,
-# 1b18771f and 28e1e805 on v0.20.1; they apply unchanged on each): a
+# The patches are written against ML Drift 22c0ba79 and LiteRT e12b78b3
+# (LiteRT-LM v0.21.0, a38b9962; 5d111371 on d5077e4e; e818dd26 and a5d835ce on
+# 20a7fbbf and 9fb36391, 1b18771f and 28e1e805 on v0.20.1): a
 # WORKSPACE that pins anything else fails here, before any fetch.
 # Comes after section 33, which also patches c/engine.cc.
 # On only with LITERTLM_KERNEL_WG_PATCH=1, which build_android.sh sets: the ML
@@ -1361,7 +1231,7 @@ def fail(msg):
     raise SystemExit("  ERROR: section 34: " + msg)
 pins = {
     'ML_DRIFT_COMMIT': '22c0ba79714537e735efaa5cbb79589f066d5c95',
-    'LITERT_REF': '5d111371db1d24a5be7c32b9497f26e39cfedf31',
+    'LITERT_REF': 'e12b78b3e474e4e6f35cb9d15258d3f4b6d9c765',
 }
 for name, want in pins.items():
     m = re.search(r'^' + name + r' = "([0-9a-f]+)"', c, re.M)

@@ -1808,7 +1808,7 @@ static int CmdTools(P engine) {
   return called ? 0 : 1;
 }
 
-// A tool call with thinking on (patch_c_api.sh section 26): the Gemma tool
+// A tool call with thinking on (formerly patch_c_api.sh section 26): the tool
 // constraint wrapped in ThinkingBudgetConstraint, whose first decode step used
 // to copy the provider's mask inline. On Windows that aborted the process
 // (libc++ provider, MSVC runtime). PROBE_THINK_BUDGET sets the budget (512).

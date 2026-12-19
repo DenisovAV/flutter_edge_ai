@@ -54,12 +54,20 @@ typedef struct {
   int text_status;
   int error_status;
   int final_status;
+  const char* finish_reason;
+  const char* executor_stats_json;
+  int finish_reason_status;
+  int executor_stats_status;
 } FakeChunk;
 
 static int g_calls;
 static char g_last_text[64];
 static char g_last_error[160];
 static int g_last_error_null;
+static char g_last_finish[64];
+static int g_last_finish_null;
+static char g_last_stats[128];
+static int g_last_stats_null;
 static _Bool g_last_final;
 
 static void dart_cb(void* data, const char* chunk, _Bool is_final,
@@ -70,9 +78,35 @@ static void dart_cb(void* data, const char* chunk, _Bool is_final,
   snprintf(g_last_error, sizeof g_last_error, "%s",
            error_msg ? error_msg : "<null>");
   g_last_error_null = error_msg == NULL;
+  g_last_finish[0] = 0;
+  g_last_finish_null = 1;
+  g_last_stats[0] = 0;
+  g_last_stats_null = 1;
   g_last_final = is_final;
   stream_proxy_free_string((char*)chunk);
   stream_proxy_free_string((char*)error_msg);
+}
+
+static void dart_cb_v2(void* data, const char* chunk, _Bool is_final,
+                       const char* error_msg, const char* finish_reason,
+                       const char* executor_stats_json) {
+  (void)data;
+  g_calls++;
+  snprintf(g_last_text, sizeof g_last_text, "%s", chunk ? chunk : "<null>");
+  snprintf(g_last_error, sizeof g_last_error, "%s",
+           error_msg ? error_msg : "<null>");
+  g_last_error_null = error_msg == NULL;
+  snprintf(g_last_finish, sizeof g_last_finish, "%s",
+           finish_reason ? finish_reason : "<null>");
+  g_last_finish_null = finish_reason == NULL;
+  snprintf(g_last_stats, sizeof g_last_stats, "%s",
+           executor_stats_json ? executor_stats_json : "<null>");
+  g_last_stats_null = executor_stats_json == NULL;
+  g_last_final = is_final;
+  stream_proxy_free_string((char*)chunk);
+  stream_proxy_free_string((char*)error_msg);
+  stream_proxy_free_string((char*)finish_reason);
+  stream_proxy_free_string((char*)executor_stats_json);
 }
 
 #define CHECK(cond)                                                       \
@@ -91,6 +125,8 @@ typedef struct {
   ChunkGetTextFn get_text;
   ChunkGetErrorFn get_error;
   ChunkIsFinalFn is_final;
+  ChunkGetFinishReasonFn get_finish_reason;
+  ChunkGetExecutorStatsJsonFn get_executor_stats_json;
 } Fake;
 
 static int open_fake(const char* dir, const char* name, int global, Fake* f) {
@@ -101,12 +137,23 @@ static int open_fake(const char* dir, const char* name, int global, Fake* f) {
   f->get_text = (ChunkGetTextFn)dlsym(f->handle, "litert_lm_stream_chunk_get_text");
   f->get_error = (ChunkGetErrorFn)dlsym(f->handle, "litert_lm_stream_chunk_get_error");
   f->is_final = (ChunkIsFinalFn)dlsym(f->handle, "litert_lm_stream_chunk_is_final");
-  return f->get_text && f->get_error && f->is_final;
+  f->get_finish_reason = (ChunkGetFinishReasonFn)dlsym(
+      f->handle, "litert_lm_stream_chunk_get_finish_reason");
+  f->get_executor_stats_json = (ChunkGetExecutorStatsJsonFn)dlsym(
+      f->handle, "litert_lm_stream_chunk_get_executor_stats_json");
+  return f->get_text && f->get_error && f->is_final &&
+         f->get_finish_reason && f->get_executor_stats_json;
 }
 
 static void* create(const Fake* f, LiteRtLmChunkCallback* fn) {
   return stream_proxy_create_v1(dart_cb, NULL, f->get_text, f->get_error,
                                 f->is_final, fn);
+}
+
+static void* create_v2(const Fake* f, LiteRtLmChunkCallback* fn) {
+  return stream_proxy_create_v2(dart_cb_v2, NULL, f->get_text, f->get_error,
+                                f->is_final, f->get_finish_reason,
+                                f->get_executor_stats_json, fn);
 }
 
 static int s_ok(const char* dir) {
@@ -379,10 +426,206 @@ static int s_concurrent(const char* dir) {
 static int s_concurrent(const char* dir) { (void)dir; return 0; }
 #endif
 
+static int s_v2_ok(const char* dir) {
+  Fake f;
+  CHECK(open_fake(dir, "libfake_ok.so", 0, &f));
+  LiteRtLmChunkCallback fn;
+  void* proxy = create_v2(&f, &fn);
+  CHECK(proxy != NULL && fn != NULL);
+  // Non-final chunk: finish_reason and stats are ignored even if set (or bad status).
+  FakeChunk token = {"hi", "", 0, 0, 0, 0, "stop", "{\"tokens\":1}", 9, 9};
+  fn(proxy, &token);
+  CHECK(g_calls == 1 && strcmp(g_last_text, "hi") == 0);
+  CHECK(g_last_error_null && g_last_finish_null && g_last_stats_null && !g_last_final);
+  FakeChunk last = {NULL, "", 1, 0, 0, 0, "stop", "{\"total_prefill_tokens\":5}", 0, 0};
+  fn(proxy, &last);  // frees proxy
+  CHECK(g_calls == 2 && g_last_final && g_last_error_null);
+  CHECK(!g_last_finish_null && strcmp(g_last_finish, "stop") == 0);
+  CHECK(!g_last_stats_null &&
+        strcmp(g_last_stats, "{\"total_prefill_tokens\":5}") == 0);
+  CHECK(g_live == 0);
+  return 0;
+}
+
+static int s_v2_optional_null_and_empty(const char* dir) {
+  Fake f;
+  CHECK(open_fake(dir, "libfake_ok.so", 0, &f));
+  LiteRtLmChunkCallback fn;
+  void* proxy = stream_proxy_create_v2(dart_cb_v2, NULL, f.get_text, f.get_error,
+                                       f.is_final, NULL, NULL, &fn);
+  CHECK(proxy != NULL && fn != NULL);
+  FakeChunk last = {NULL, "", 1, 0, 0, 0, "stop", "{}", 9, 9};
+  fn(proxy, &last);
+  CHECK(g_calls == 1 && g_last_final && g_last_error_null);
+  CHECK(g_last_finish_null && g_last_stats_null);
+  CHECK(g_live == 0);
+  // Empty strings from accessors map to NULL too.
+  g_calls = 0;
+  proxy = create_v2(&f, &fn);
+  CHECK(proxy != NULL);
+  FakeChunk empty_last = {NULL, "", 1, 0, 0, 0, "", "", 0, 0};
+  fn(proxy, &empty_last);
+  CHECK(g_calls == 1 && g_last_final && g_last_error_null);
+  CHECK(g_last_finish_null && g_last_stats_null);
+  CHECK(g_live == 0);
+  return 0;
+}
+
+static int s_v2_bad_args_and_refused(const char* dir) {
+  Fake f;
+  CHECK(open_fake(dir, "libfake_ok.so", 0, &f));
+  LiteRtLmChunkCallback fn = (LiteRtLmChunkCallback)(void*)1;
+  CHECK(stream_proxy_create_v2(NULL, NULL, f.get_text, f.get_error, f.is_final,
+                               f.get_finish_reason, f.get_executor_stats_json,
+                               &fn) == NULL);
+  CHECK(fn == NULL);
+  CHECK(stream_proxy_create_v2(dart_cb_v2, NULL, f.get_text, f.get_error,
+                               f.is_final, f.get_finish_reason,
+                               f.get_executor_stats_json, NULL) == NULL);
+  void* proxy = create_v2(&f, &fn);
+  CHECK(proxy != NULL && g_live == 2);
+  stream_proxy_destroy_v2(proxy);
+  stream_proxy_destroy_v2(NULL);
+  CHECK(g_live == 0);
+  return 0;
+}
+
+static int s_v2_failed_meta(const char* dir) {
+  Fake f;
+  CHECK(open_fake(dir, "libfake_ok.so", 0, &f));
+  LiteRtLmChunkCallback fn;
+  void* proxy = create_v2(&f, &fn);
+  CHECK(proxy != NULL);
+  FakeChunk bad_fr = {NULL, "", 1, 0, 0, 0, "stop", "{}", 5, 0};
+  fn(proxy, &bad_fr);
+  CHECK(g_calls == 1 && g_last_final && !g_last_error_null);
+  CHECK(strstr(g_last_error, "get_finish_reason") != NULL);
+  CHECK(g_last_finish_null && g_last_stats_null && g_live == 0);
+  g_calls = 0;
+  proxy = create_v2(&f, &fn);
+  CHECK(proxy != NULL);
+  FakeChunk bad_st = {NULL, "", 1, 0, 0, 0, "stop", "{}", 0, 6};
+  fn(proxy, &bad_st);
+  CHECK(g_calls == 1 && g_last_final && !g_last_error_null);
+  CHECK(strstr(g_last_error, "get_executor_stats_json") != NULL);
+  CHECK(g_last_finish_null && g_last_stats_null && g_live == 0);
+  // Error on final chunk suppresses reading finish_reason/stats.
+  g_calls = 0;
+  proxy = create_v2(&f, &fn);
+  CHECK(proxy != NULL);
+  FakeChunk err_last = {NULL, "boom", 1, 0, 0, 0, "stop", "{}", 5, 6};
+  fn(proxy, &err_last);
+  CHECK(g_calls == 1 && g_last_final && strcmp(g_last_error, "boom") == 0);
+  CHECK(g_last_finish_null && g_last_stats_null && g_live == 0);
+  return 0;
+}
+
+static int s_v2_oom_meta(const char* dir) {
+  Fake f;
+  CHECK(open_fake(dir, "libfake_ok.so", 0, &f));
+  for (int fail_at = 1; fail_at <= 2; fail_at++) {
+    g_calls = 0;
+    LiteRtLmChunkCallback fn;
+    void* proxy = create_v2(&f, &fn);
+    CHECK(proxy != NULL);
+    FakeChunk last = {NULL, "", 1, 0, 0, 0, "stop", "{\"a\":1}", 0, 0};
+    g_fail_after = fail_at;
+    fn(proxy, &last);
+    g_fail_after = 0;
+    CHECK(g_calls == 1 && g_last_final && !g_last_error_null);
+    CHECK(strstr(g_last_error, "out of memory") != NULL);
+    CHECK(g_last_finish_null && g_last_stats_null && g_live == 0);
+  }
+  return 0;
+}
+
+#ifndef _WIN32
+typedef struct {
+  void* bridge;
+  uint64_t offset;
+  uint64_t length;
+  void* writer;
+  int reply_status;
+} BridgeCall;
+
+static void* bridge_complete_thread(void* arg) {
+  BridgeCall* call = (BridgeCall*)arg;
+  usleep(2000);
+  stream_proxy_model_sync_bridge_complete(call->bridge, call->reply_status);
+  return NULL;
+}
+
+static BridgeCall g_bridge_call;
+static pthread_t g_bridge_thread;
+static int g_bridge_spawned;
+
+static void bridge_listener(uint64_t offset, uint64_t length, void* writer,
+                            void* bridge) {
+  g_bridge_call.offset = offset;
+  g_bridge_call.length = length;
+  g_bridge_call.writer = writer;
+  g_bridge_call.bridge = bridge;
+  g_bridge_spawned = 1;
+  pthread_create(&g_bridge_thread, NULL, bridge_complete_thread,
+                 &g_bridge_call);
+}
+
+static int s_model_sync_bridge_ok(const char* dir) {
+  (void)dir;
+  LiteRtLmModelSyncRangeFetcherFn cb = NULL;
+  void* bridge = stream_proxy_model_sync_bridge_create(bridge_listener, &cb);
+  CHECK(bridge != NULL && cb != NULL);
+  int sentinel = 42;
+  // Two sequential round trips confirm done/status reset properly.
+  int statuses[2] = {0, 7};
+  for (int i = 0; i < 2; i++) {
+    g_bridge_spawned = 0;
+    g_bridge_call.reply_status = statuses[i];
+    int got = cb(100u + (uint64_t)i, 200u, &sentinel, bridge);
+    CHECK(g_bridge_spawned == 1);
+    pthread_join(g_bridge_thread, NULL);
+    CHECK(got == statuses[i]);
+    CHECK(g_bridge_call.offset == 100u + (uint64_t)i);
+    CHECK(g_bridge_call.length == 200u);
+    CHECK(g_bridge_call.writer == &sentinel);
+  }
+  stream_proxy_model_sync_bridge_destroy(bridge);
+  CHECK(g_live == 0);
+  return 0;
+}
+#else
+static int s_model_sync_bridge_ok(const char* dir) { (void)dir; return 0; }
+#endif
+
+static int s_model_sync_bridge_bad_args(const char* dir) {
+  (void)dir;
+  LiteRtLmModelSyncRangeFetcherFn cb = (LiteRtLmModelSyncRangeFetcherFn)(void*)1;
+  CHECK(stream_proxy_model_sync_bridge_create(NULL, &cb) == NULL);
+  CHECK(cb == NULL);
+  CHECK(stream_proxy_model_sync_bridge_create(bridge_listener, NULL) == NULL);
+  stream_proxy_model_sync_bridge_complete(NULL, 0);
+  stream_proxy_model_sync_bridge_destroy(NULL);
+  CHECK(g_live == 0);
+  return 0;
+}
+
+static int s_model_sync_bridge_oom(const char* dir) {
+  (void)dir;
+  LiteRtLmModelSyncRangeFetcherFn cb = (LiteRtLmModelSyncRangeFetcherFn)(void*)1;
+  g_fail_after = 1;
+  CHECK(stream_proxy_model_sync_bridge_create(bridge_listener, &cb) == NULL);
+  g_fail_after = 0;
+  CHECK(cb == NULL);
+  CHECK(g_live == 0);
+  return 0;
+}
+
 static const char* kScenarios =
     "ok bad_args shadowed empty_error_is_null failed_text failed_error "
     "failed_final failed_final_on_last failed_on_final native_error_not_final "
-    "oom_text oom_error_final oom_create refused_send concurrent";
+    "oom_text oom_error_final oom_create refused_send concurrent "
+    "v2_ok v2_optional_null_and_empty v2_bad_args_and_refused v2_failed_meta v2_oom_meta "
+    "model_sync_bridge_ok model_sync_bridge_bad_args model_sync_bridge_oom";
 
 int main(int argc, char** argv) {
   if (argc == 2 && !strcmp(argv[1], "list")) {
@@ -408,6 +651,14 @@ int main(int argc, char** argv) {
   else if (!strcmp(s, "oom_create")) rc = s_oom_create(dir);
   else if (!strcmp(s, "refused_send")) rc = s_refused_send(dir);
   else if (!strcmp(s, "concurrent")) rc = s_concurrent(dir);
+  else if (!strcmp(s, "v2_ok")) rc = s_v2_ok(dir);
+  else if (!strcmp(s, "v2_optional_null_and_empty")) rc = s_v2_optional_null_and_empty(dir);
+  else if (!strcmp(s, "v2_bad_args_and_refused")) rc = s_v2_bad_args_and_refused(dir);
+  else if (!strcmp(s, "v2_failed_meta")) rc = s_v2_failed_meta(dir);
+  else if (!strcmp(s, "v2_oom_meta")) rc = s_v2_oom_meta(dir);
+  else if (!strcmp(s, "model_sync_bridge_ok")) rc = s_model_sync_bridge_ok(dir);
+  else if (!strcmp(s, "model_sync_bridge_bad_args")) rc = s_model_sync_bridge_bad_args(dir);
+  else if (!strcmp(s, "model_sync_bridge_oom")) rc = s_model_sync_bridge_oom(dir);
   else return 2;
   printf("%s: %s\n", s, rc == 0 ? "ok" : "FAILED");
   return rc;

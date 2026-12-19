@@ -14,7 +14,7 @@ diff --git a/ml_drift_delegate/delegate/delegate_kernel.cc b/ml_drift_delegate/d
 index f0566ce52..e60307ff0 100644
 --- a/ml_drift_delegate/delegate/delegate_kernel.cc
 +++ b/ml_drift_delegate/delegate/delegate_kernel.cc
-@@ -885,6 +885,10 @@ std::string DelegateKernel::ComputeOptionsFingerprint() const {
+@@ -1045,7 +1045,11 @@ std::string DelegateKernel::ComputeOptionsFingerprint() const {
         delegate_data_->options->litert_buffer_storage_tensor_patterns) {
      absl::StrAppend(&options_fingerprint, "|buf:", pattern);
    }
@@ -24,7 +24,8 @@ index f0566ce52..e60307ff0 100644
 +  absl::StrAppend(&options_fingerprint, "|@FLUTTER_EDGE_AI_GPU_CACHE_LABEL@");
    // Keeps entries built for one backend from being restored by another; the
    // program cache file itself is keyed only by the model token.
-   absl::StrAppend(&options_fingerprint, backend_->GetBackendName());
+   absl::StrAppend(&options_fingerprint, backend_->GetBackendName(),
+                   kProgramCacheLoweringVersion);
 diff --git a/ml_drift_delegate/delegate/serialization_weight_cache/serialization_weight_cache.cc b/ml_drift_delegate/delegate/serialization_weight_cache/serialization_weight_cache.cc
 index 53d3a3fc2..6b8baafd5 100644
 --- a/ml_drift_delegate/delegate/serialization_weight_cache/serialization_weight_cache.cc

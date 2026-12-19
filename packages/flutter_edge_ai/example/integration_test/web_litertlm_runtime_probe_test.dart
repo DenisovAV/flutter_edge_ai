@@ -321,6 +321,20 @@ window.__litertlmParityProbe = async (url, eg2Url, eg2VisionUrl, image) => {
                   cosToCall140: c ? cos(a, c) : null};
         } finally { await w.close(); }
       });
+      // An engine asked for the 70 signature beside its 140.
+      await attempt('eg2_image_engine_min_70_call_70', async () => {
+        const w = await E.create({model: eg2VisionUrl, backend: B.GPU, visionBackend: B.GPU,
+          maxInputLength: 1024, visionTokensPerImage: 140, minVisionTokensPerImage: 70});
+        try {
+          const call = (extra) => w.computeEmbedding(
+            {type: 'image', data: image.slice().buffer}, opts(extra));
+          const at70 = await call({visionTokensPerImage: 70});
+          const at140 = await call({visionTokensPerImage: 140});
+          const cos = (x, y) => x.reduce((s, xi, i) => s + xi * y[i], 0);
+          return {call70: summary(at70), call140: summary(at140),
+                  cosTo140: vectors[140] ? cos(at140.embedding, vectors[140]) : null};
+        } finally { await w.close(); }
+      });
     }
   }
   return JSON.stringify(r);
@@ -1186,6 +1200,8 @@ void main() {
         (think['thinkingConfigTrueBudget64']! as Map)['hasThought'],
         isTrue,
       );
+      // A message cannot turn thinking on in a conversation without it.
+      expect((think['perTurnOverride']! as Map)['hasThought'], isFalse);
       // 0.21.0 rejects speculativeDecodingConfig mode ON when model lacks MTP.
       expect((record['speculative_decoding_on']! as Map)['ok'], isFalse);
       // What 0.21.0 does with a message its template cannot take. Each probe
@@ -1366,6 +1382,12 @@ void main() {
         expect(tokens('70'), lessThan(tokens('140')));
         final against = value('eg2_image_engine_70_vs_call_70')! as Map;
         expect((against['cosToCall70'] as num).isFinite, isTrue);
+        // With minVisionTokensPerImage both signatures are prepared, and the
+        // 140 vector is the one of an engine without it.
+        final both = value('eg2_image_engine_min_70_call_70')! as Map;
+        expect((both['call70']! as Map)['inputLength'], tokens('70'));
+        expect((both['call140']! as Map)['inputLength'], tokens('140'));
+        expect(both['cosTo140'] as num, greaterThan(0.999));
       }
     },
     timeout: const Timeout(Duration(minutes: 60)),
@@ -1399,5 +1421,6 @@ const _parityProbes = [
     'eg2_image_vision_tokens_140',
     'eg2_image_vision_tokens_70',
     'eg2_image_engine_70_vs_call_70',
+    'eg2_image_engine_min_70_call_70',
   ],
 ];

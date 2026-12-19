@@ -844,8 +844,10 @@ final class LiteRtLmWebEmbedder {
   /// any other failure.
   ///
   /// [options] are Kotlin's and Swift's per-request `EmbeddingOptions`
-  /// ([checkEmbeddingOptions]; a vision budget other than the engine's own is
-  /// refused here: the web runtime prepares that one vision signature).
+  /// ([checkEmbeddingOptions]; without a
+  /// [LiteRtLmWebEmbedderConfig.minVisionTokensPerImage] the web runtime
+  /// prepares one vision signature, the engine's, and another vision budget is
+  /// refused here; with one, budgets from it to the engine's are taken).
   Future<List<double>> embed(
     EmbedderInput input, {
     EmbeddingOptions options = const EmbeddingOptions(),
@@ -861,9 +863,11 @@ final class LiteRtLmWebEmbedder {
       dimension: _dimension,
       engineVisionTokensPerImage: _images ? _config.visionTokensPerImage : null,
       budgets: liteRtLmVisionTokenBudgets,
-      onlyEngineBudget:
-          'on the web $liteRtLmWebRuntime prepares one vision signature, the '
-          "engine's",
+      onlyEngineBudget: _config.minVisionTokensPerImage == null
+          ? 'on the web $liteRtLmWebRuntime prepares one vision signature, '
+                "the engine's, unless minVisionTokensPerImage is set"
+          : null,
+      minEngineBudget: _config.minVisionTokensPerImage,
     );
     final requestOptions = options.isDefault
         ? _options

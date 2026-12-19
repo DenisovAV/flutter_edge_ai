@@ -79,7 +79,7 @@ final class EmbeddingEngine {
         'thread, about 80 times WebGPU). Pass backend: Backend.gpu().',
       );
     }
-    final backend = _webBackend(config.backend, 'backend');
+    final backend = _webBackend(config.backend ?? const Backend.gpu(), 'backend');
     final audio = config.audioBackend;
     final budget =
         config.visionTokensPerImage ?? liteRtLmDefaultVisionTokensPerImage;
@@ -110,6 +110,7 @@ final class EmbeddingEngine {
           if (audio != null) EmbedderModality.audio,
         },
         visionTokensPerImage: budget,
+        minVisionTokensPerImage: config.minVisionTokensPerImage,
         maxInputLength: config.maxInputLength ?? liteRtLmMaxInputLength,
         backend: backend,
         audioBackend: audio == null

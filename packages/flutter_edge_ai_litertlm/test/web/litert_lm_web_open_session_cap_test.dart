@@ -40,7 +40,7 @@ JSObject _engineConstructor(JSObject engine) =>
           function Engine() {}
           Engine.prototype.createConversation = function () {};
           Engine.prototype.createSession = function () {};
-          Engine.prototype.delete = function () {};
+          Engine.prototype.close = function () {};
           return Engine;
         })()'''
             .toJS,
@@ -52,12 +52,12 @@ JSObject _engineConstructor(JSObject engine) =>
 /// A runtime conversation with the members litertlm_dart calls on 0.20.0;
 /// [onDelete] counts its deletes.
 JSObject _conversation({void Function()? onDelete}) => JSObject()
-  ..['sendMessageStreaming'] = ((JSAny? message) => JSObject()).toJS
+  ..['sendMessageStream'] = ((JSAny? message) => JSObject()).toJS
   ..['cancel'] = (() {}).toJS
   ..['getHistory'] = (() => Future.value(JSArray<JSObject>()).toJS).toJS
   ..['getTokenCount'] = (() => Future.value(0.toJS).toJS).toJS
   ..['clone'] = (() => Future.value(JSObject()).toJS).toJS
-  ..['delete'] = (() {
+  ..['close'] = (() {
     onDelete?.call();
     return Future<void>.value().toJS;
   }).toJS;
@@ -68,10 +68,10 @@ JSObject _runtimeEngine(JSAny? Function(JSAny? options) createConversation) =>
     JSObject()
       ..['settings'] = {
         'backend': 2,
-        'mainExecutorSettings': {'maxNumTokens': 4096},
+        'maxNumTokens': 4096,
       }.jsify()
       ..['createConversation'] = createConversation.toJS
-      ..['delete'] = (() => Future<void>.value().toJS).toJS;
+      ..['close'] = (() => Future<void>.value().toJS).toJS;
 
 void main() {
   test('two openSession calls that overlap cannot both pass '
@@ -184,7 +184,7 @@ void main() {
     // Its stream ends only once the runtime is asked to stop: the turn holds
     // the page lock until then.
     JSObject generating() => _conversation()
-      ..['sendMessageStreaming'] =
+      ..['sendMessageStream'] =
           ((JSAny? message) => JSObject()
                 ..['next'] =
                     (() => cancelled.future.then((_) => done).toJS).toJS)
@@ -235,7 +235,7 @@ void main() {
     final done = JSObject()..['done'] = true.toJS;
     // Its stream ends only once the test lets it, after the stop.
     JSObject generating() => _conversation()
-      ..['sendMessageStreaming'] =
+      ..['sendMessageStream'] =
           ((JSAny? message) => JSObject()
                 ..['next'] =
                     (() => streamEnds.future.then((_) => done).toJS).toJS)
@@ -248,7 +248,7 @@ void main() {
               created++ == 0 ? generating() : _conversation(),
             ).toJS,
           )
-          ..['delete'] = (() {
+          ..['close'] = (() {
             engineDeleted = true;
             return Future<void>.value().toJS;
           }).toJS;

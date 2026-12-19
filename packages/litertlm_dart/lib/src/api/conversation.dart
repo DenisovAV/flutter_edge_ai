@@ -348,6 +348,9 @@ final class Conversation {
     // The current round's pieces that carry tool calls, held back until the
     // round ends shows whether they are run or returned to the caller.
     var held = <Message>[];
+    // The current round's content-less end-of-turn marker, emitted only if
+    // this round finishes the turn (withheld on intermediate tool rounds).
+    Message? pendingEndOfTurn;
     // The turn ended on its own (done, or the error the handle's stream ends
     // with): a done event, and a subscriber that cancels on the error, also
     // run onCancel, and there is nothing left to stop.
@@ -403,9 +406,14 @@ final class Conversation {
         void afterRound() {
           final pieces = held;
           held = [];
+          final endOfTurn = pendingEndOfTurn;
+          pendingEndOfTurn = null;
           final calls = [for (final piece in pieces) ...piece.toolCalls];
           final tools = automaticTools;
-          if (calls.isEmpty || tools == null) return finish();
+          if (calls.isEmpty || tools == null) {
+            if (endOfTurn != null) controller.add(endOfTurn);
+            return finish();
+          }
           // A stop (cancel()) let the turn go: no further round starts, and
           // the calls are returned unrun with what else was generated.
           final stopped = !identical(_sending, turn);
@@ -417,6 +425,7 @@ final class Conversation {
             for (final piece in pieces) {
               controller.add(piece);
             }
+            if (endOfTurn != null) controller.add(endOfTurn);
             return finish();
           }
           ConversationClosedException? closedNow(String when) =>
@@ -535,6 +544,10 @@ final class Conversation {
                     );
                     return;
                   }
+                  if (piece.isEndOfTurn) {
+                    pendingEndOfTurn = piece;
+                    return;
+                  }
                   if (automaticTools != null && piece.toolCalls.isNotEmpty) {
                     // Only the calls wait for the round's end; the text and
                     // thought go out now, in native's order.
@@ -568,6 +581,7 @@ final class Conversation {
                     controller.add(piece);
                   }
                   held = [];
+                  pendingEndOfTurn = null;
                   controller.addError(_mapError(error), stack);
                 },
                 onDone: () {
@@ -739,6 +753,8 @@ final class Conversation {
     final text = StringBuffer();
     final thought = StringBuffer();
     final calls = <ToolCall>[];
+    String? finishReason;
+    ExecutorStats? executorStats;
     await for (final piece in _send(
       message,
       extraContext: extraContext,
@@ -752,17 +768,23 @@ final class Conversation {
         text.clear();
         thought.clear();
         calls.clear();
+        finishReason = null;
+        executorStats = null;
       },
     )) {
       text.write(piece.text);
       thought.write(piece.channels['thought'] ?? '');
       calls.addAll(piece.toolCalls);
+      if (piece.finishReason != null) finishReason = piece.finishReason;
+      if (piece.executorStats != null) executorStats = piece.executorStats;
     }
     return Message(
       role: Role.model,
       contents: [if (text.isNotEmpty) Content.text(text.toString())],
       toolCalls: calls,
       channels: {if (thought.isNotEmpty) 'thought': thought.toString()},
+      finishReason: finishReason,
+      executorStats: executorStats,
     );
   }
 
@@ -938,7 +960,12 @@ UnsupportedError? mediaRefusal(
   required bool audioLoaded,
 }) {
   if (!visionLoaded &&
-      contents.any((c) => c is ImageBytesContent || c is ImageFileContent)) {
+      contents.any(
+        (c) =>
+            c is ImageBytesContent ||
+            c is ImageFileContent ||
+            c is VideoFramesContent,
+      )) {
     return UnsupportedError(
       'This engine loaded no vision encoder: create it with a '
       'visionBackend to send images.',

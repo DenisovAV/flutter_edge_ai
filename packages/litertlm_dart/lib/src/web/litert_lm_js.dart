@@ -283,14 +283,16 @@ extension type JsLiteRtLmEngine._(JSObject _) implements JSObject {
 
   /// Frees the engine; a Promise in the published typings (await it with
   /// [awaitIfThenable]).
-  external JSAny? delete();
+  external JSAny? close();
 }
 
 extension type JsLiteRtLmConversation._(JSObject _) implements JSObject {
-  /// A `ReadableStream` of `{role, content: [{type, text}, ...], ...}` chunks.
+  /// A `ReadableStream` of `{role, content: [{type, text}, ...], ...}` chunks,
+  /// ending with a content-less `{role: 'assistant', finish_reason,
+  /// executor_stats}` element.
   /// [message] is a `string` (a user message of that text) or a `Message`
-  /// object.
-  external JSObject sendMessageStreaming(JSAny message);
+  /// object; [options] may hold `{thinkingConfig}`.
+  external JSObject sendMessageStream(JSAny message, [JSObject options]);
 
   /// Asks the generation in flight to stop (`cancelProcess()`). Measured on
   /// 0.18.0 and 0.19.0 (2026-11-23) and 0.20.0 (2026-11-25,
@@ -316,7 +318,7 @@ extension type JsLiteRtLmConversation._(JSObject _) implements JSObject {
   external JSPromise<JSNumber> getTokenCount();
 
   /// Frees the conversation once its executor is free ([awaitIfThenable]).
-  external JSAny? delete();
+  external JSAny? close();
 
   /// A copy of the conversation, independent of it from then on: its
   /// history and state (`Conversation.clone()`, 0.20.0).
@@ -328,21 +330,21 @@ extension type JsLiteRtLmConversation._(JSObject _) implements JSObject {
 extension type JsLiteRtLmSession._(JSObject _) implements JSObject {
   external JSPromise<JSAny?> runPrefill(JSArray<JSString> inputs);
 
-  /// A `Responses`: `getTexts()` and `delete()`.
+  /// A `Responses`: `getTexts()` and `close()`.
   external JSPromise<JsLiteRtLmResponses> runDecode();
 
   external void cancel();
 
   external JSPromise<JsLiteRtLmSession> clone();
 
-  external JSAny? delete();
+  external JSAny? close();
 }
 
 /// A session's `Responses`.
 extension type JsLiteRtLmResponses._(JSObject _) implements JSObject {
   external JSArray<JSString> getTexts();
 
-  external void delete();
+  external void close();
 }
 
 /// A JS AsyncIterator: `next()` is a Promise of `{value, done}`.

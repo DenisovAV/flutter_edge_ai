@@ -100,7 +100,7 @@ void main() {
       final settings = asMap(list('createSettings').single);
       expect(settings['visionBackend'], backendId('GPU'));
       expect(settings['audioBackend'], backendId('CPU'));
-      expect(asMap(settings['mainExecutorSettings'])['maxNumImages'], 1);
+      expect(settings['maxNumImages'], 1);
       await engine.close();
     });
 
@@ -118,9 +118,7 @@ void main() {
         );
 
         expect(
-          asMap(
-            asMap(list('createSettings').single)['mainExecutorSettings'],
-          )['maxNumImages'],
+          asMap(list('createSettings').single)['maxNumImages'],
           3,
         );
         await engine.close();
@@ -335,7 +333,7 @@ void main() {
       expect(asMap(list('createSettings').single), {
         'model': 'blob:https://example.com/model',
         'backend': backendId('GPU'),
-        'mainExecutorSettings': {'maxNumTokens': 2048},
+        'maxNumTokens': 2048,
       });
       expect(engine.backend, const Backend.gpu());
       expect(engine.maxNumTokens, 2048);
@@ -349,9 +347,7 @@ void main() {
       );
       final cpuSettings = asMap(list('createSettings').single);
       expect(cpuSettings['backend'], backendId('CPU'));
-      expect(cpuSettings['mainExecutorSettings'], {
-        'backendConfig': {'number_of_threads': 2},
-      });
+      expect(cpuSettings['backendConfig'], {'number_of_threads': 2});
       expect(cpu.backend, const Backend.cpu());
       await cpu.close();
     });
@@ -587,6 +583,8 @@ void main() {
         'extra_context': {'x': 1, 'enable_thinking': true},
       });
       expect(options['filterChannelContentFromKvCache'], isTrue);
+      expect(options['automaticToolCalling'], isFalse);
+      expect(options['thinkingConfig'], {'enableThinking': true});
       expect(options.containsKey('enableConstrainedDecoding'), isFalse);
     });
 
@@ -655,16 +653,19 @@ void main() {
         expect(list('conversationOptions'), isEmpty);
       });
 
-      test('a thinking token budget', () async {
-        await expectLater(
-          engine.createConversation(
-            ConversationConfig(
-              thinkingConfig: ThinkingConfig(thinkingTokenBudget: 10),
-            ),
+      test('a thinking token budget is forwarded to ConversationConfig', () async {
+        final conv = await engine.createConversation(
+          ConversationConfig(
+            thinkingConfig: ThinkingConfig(thinkingTokenBudget: 10),
           ),
-          refusal('no thinking token budget'),
         );
-        expect(list('conversationOptions'), isEmpty);
+        final opts = asMap(list('conversationOptions').last);
+        expect(opts['automaticToolCalling'], isFalse);
+        expect(opts['thinkingConfig'], {
+          'enableThinking': true,
+          'thinkingTokenBudget': 10,
+        });
+        await conv.close();
       });
 
       test('an initial image on an engine without a vision encoder', () async {
@@ -805,17 +806,20 @@ void main() {
         expect(list('sent'), isEmpty);
       });
 
-      test('thinking asked per message', () async {
-        await expectLater(
-          c.sendMessageStream(
-            Message.user('x'),
-            thinkingConfig: ThinkingConfig(),
-          ),
-          emitsError(
-            errorWith<UnsupportedError>('thinking is set per conversation'),
-          ),
-        );
-        expect(list('sent'), isEmpty);
+      test('thinking asked per message forwards thinkingConfig', () async {
+        final reply = c
+            .sendMessageStream(
+              Message.user('x'),
+              thinkingConfig: ThinkingConfig(thinkingTokenBudget: 12),
+            )
+            .toList();
+        await settle();
+        js('__end');
+        await reply;
+        expect(asMap(list('sendOptions').last)['thinkingConfig'], {
+          'enableThinking': true,
+          'thinkingTokenBudget': 12,
+        });
       });
 
       test('other template variables', () async {

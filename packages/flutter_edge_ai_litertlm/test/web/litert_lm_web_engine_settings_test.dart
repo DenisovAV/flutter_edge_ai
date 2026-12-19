@@ -51,12 +51,12 @@ List<Map<String, Object?>> _installEngine({
       'backend': backends['GPU_ARTISAN'],
       'visionBackend': ?asked['visionBackend'],
       'audioBackend': ?asked['audioBackend'],
-      'mainExecutorSettings': {'maxNumTokens': 8192},
+      'maxNumTokens': 8192,
     }.jsify()
     ..['createConversation'] = ((JSAny? _) => Future.value(
       _conversation(),
     ).toJS).toJS
-    ..['delete'] = (() => Future<void>.value().toJS).toJS;
+    ..['close'] = (() => Future<void>.value().toJS).toJS;
   final constructor =
       globalContext.callMethod<JSObject>(
           'eval'.toJS,
@@ -64,7 +64,7 @@ List<Map<String, Object?>> _installEngine({
             function Engine() {}
             Engine.prototype.createConversation = function () {};
             Engine.prototype.createSession = function () {};
-            Engine.prototype.delete = function () {};
+            Engine.prototype.close = function () {};
             return Engine;
           })()'''
               .toJS,
@@ -92,7 +92,7 @@ JSObject _conversation() {
 }
 
 Map<String, Object?> _executor(Map<String, Object?> settings) =>
-    (settings['mainExecutorSettings']! as Map).cast<String, Object?>();
+    settings;
 
 void main() {
   test('a text model asks for the GPU and the context, no encoder', () async {
@@ -236,7 +236,7 @@ void main() {
       (((globalContext['litertLm']! as JSObject)['Engine']!
                   as JSObject)['prototype']!
               as JSObject)
-          .delete('delete'.toJS);
+          .delete('close'.toJS);
 
       await expectLater(
         createWebEngineFromStream(streamed(), stream),
@@ -260,7 +260,7 @@ void main() {
     (((globalContext['litertLm']! as JSObject)['Engine']!
                 as JSObject)['prototype']!
             as JSObject)
-        .delete('delete'.toJS);
+        .delete('close'.toJS);
 
     await expectLater(
       createWebEngineFromStream(streamed(), stream),
@@ -277,7 +277,7 @@ void main() {
     (((globalContext['litertLm']! as JSObject)['Engine']!
                 as JSObject)['prototype']!
             as JSObject)
-        .delete('delete'.toJS);
+        .delete('close'.toJS);
 
     await expectLater(
       createWebEngineFromStream(streamed(), stream),
@@ -285,7 +285,7 @@ void main() {
         isA<StateError>().having(
           (e) => e.message,
           'message',
-          contains('delete'),
+          contains('close'),
         ),
       ),
     );

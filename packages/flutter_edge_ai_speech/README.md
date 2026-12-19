@@ -12,16 +12,12 @@ loop.
 
 This package depends on `litertlm_dart`, which owns the shared `libLiteRtLm`
 native bundle and exposes the LiteRT C API bindings (`LiteRtBindings`) used here,
-and on `flutter_edge_ai_litertlm` for the catalog's NPU targets (1.23.1 or later on
-the 0.7.x line; this pre-release takes 1.25.0-dev.20261214 exactly).
+and on `flutter_edge_ai_litertlm` for the catalog's NPU targets (`^1.25.0` on
+the 0.8.x line).
 
-**Pre-release 0.8.0-dev.20261214** takes `litertlm_dart`
-0.21.0-dev.20261214 (`native-v0.21.0-dev.20261214`, a LiteRT-LM 0.21
-nightly) and exactly `flutter_edge_ai_litertlm` 1.25.0-dev.20261214. The
-measurements below were taken on `native-v0.20.1-a` unless they say
-otherwise; on the 20261205 nightly build only macOS (Metal and CPU) was run:
-the STT suites, Matcha and Inflect's fixed-length graphs; nothing yet on the
-20261211 or 20261214 ones.
+**0.8.0** takes `litertlm_dart` `^0.21.0` (`native-v0.21.0`, LiteRT-LM
+`v0.21.0`) and `flutter_edge_ai_litertlm` `^1.25.0`. The measurements below
+were taken on `native-v0.20.1-a` unless they say otherwise.
 
 ## Status
 

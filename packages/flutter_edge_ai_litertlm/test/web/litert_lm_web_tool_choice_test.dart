@@ -39,7 +39,7 @@ JSObject _engineConstructor(JSObject engine) =>
           function Engine() {}
           Engine.prototype.createConversation = function () {};
           Engine.prototype.createSession = function () {};
-          Engine.prototype.delete = function () {};
+          Engine.prototype.close = function () {};
           return Engine;
         })()'''
             .toJS,
@@ -51,12 +51,12 @@ JSObject _engineConstructor(JSObject engine) =>
 /// A runtime conversation with the members litertlm_dart calls on 0.20.0;
 /// [onDelete] counts its deletes.
 JSObject _conversation({void Function()? onDelete}) => JSObject()
-  ..['sendMessageStreaming'] = ((JSAny? message) => JSObject()).toJS
+  ..['sendMessageStream'] = ((JSAny? message) => JSObject()).toJS
   ..['cancel'] = (() {}).toJS
   ..['getHistory'] = (() => Future.value(JSArray<JSObject>()).toJS).toJS
   ..['getTokenCount'] = (() => Future.value(0.toJS).toJS).toJS
   ..['clone'] = (() => Future.value(JSObject()).toJS).toJS
-  ..['delete'] = (() {
+  ..['close'] = (() {
     onDelete?.call();
     return Future<void>.value().toJS;
   }).toJS;
@@ -67,10 +67,10 @@ JSObject _runtimeEngine(JSAny? Function(JSAny? options) createConversation) =>
     JSObject()
       ..['settings'] = {
         'backend': 2,
-        'mainExecutorSettings': {'maxNumTokens': 4096},
+        'maxNumTokens': 4096,
       }.jsify()
       ..['createConversation'] = createConversation.toJS
-      ..['delete'] = (() => Future<void>.value().toJS).toJS;
+      ..['close'] = (() => Future<void>.value().toJS).toJS;
 
 const _tools = [
   Tool(

@@ -22,7 +22,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'web_session_fixture.dart';
 
-/// A Conversation whose `sendMessageStreaming` records what it was sent and
+/// A Conversation whose `sendMessageStream` records what it was sent and
 /// returns an iterator that is already done: an empty reply, which its
 /// `getHistory()` shows as the message answered by an empty assistant entry
 /// (a reply that ends before any chunk with no such entry is a refused
@@ -33,7 +33,7 @@ import 'web_session_fixture.dart';
   final iterator = JSObject()
     ..['next'] = (() => Future<JSObject>.value(done).toJS).toJS;
   final conversation = JSObject()
-    ..['sendMessageStreaming'] = ((JSAny? message) {
+    ..['sendMessageStream'] = ((JSAny? message) {
       sent.add(message);
       return iterator;
     }).toJS
@@ -51,7 +51,7 @@ import 'web_session_fixture.dart';
       }.jsify();
       return Future<JSArray<JSAny?>>.value([message, reply].toJS).toJS;
     }).toJS
-    ..['delete'] = (() => Future<void>.value().toJS).toJS;
+    ..['close'] = (() => Future<void>.value().toJS).toJS;
   return (conversation: conversation, sent: sent);
 }
 

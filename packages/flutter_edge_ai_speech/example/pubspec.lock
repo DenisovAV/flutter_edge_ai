@@ -225,14 +225,14 @@ packages:
       path: "../../flutter_edge_ai_litertlm"
       relative: true
     source: path
-    version: "1.25.0-dev.20261214"
+    version: "1.25.0"
   flutter_edge_ai_speech:
     dependency: "direct main"
     description:
       path: ".."
       relative: true
     source: path
-    version: "0.8.0-dev.20261214"
+    version: "0.8.0"
   flutter_inappwebview:
     dependency: transitive
     description:
@@ -510,7 +510,7 @@ packages:
       path: "../../litertlm_dart"
       relative: true
     source: path
-    version: "0.21.0-dev.20261214"
+    version: "0.21.0"
   logging:
     dependency: transitive
     description:

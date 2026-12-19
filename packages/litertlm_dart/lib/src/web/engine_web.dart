@@ -182,17 +182,16 @@ final class Engine {
       );
     }
     final enableThinking = c.thinkingConfig?.enableThinking ?? false;
-    if (enableThinking && c.thinkingConfig?.thinkingTokenBudget != null) {
-      throw UnsupportedError(
-        'The web runtime ($liteRtLmWebRuntime) takes no thinking token '
-        'budget.',
-      );
-    }
     for (final message in c.initialMessages) {
       if (message.contents.any(
         (part) => part is ImageFileContent || part is AudioFileContent,
       )) {
         throw UnsupportedError(webMediaPathMessage);
+      }
+      if (message.contents.any((part) => part is VideoFramesContent)) {
+        throw UnsupportedError(
+          'Video frames are not supported on the web ($liteRtLmWebRuntime).',
+        );
       }
       _checkMediaLoaded(message.contents);
     }
@@ -235,7 +234,14 @@ final class Engine {
           sampling,
           maxOutputTokens: c.maxOutputTokens,
         ).jsify()
-        ..['preface'] = preface.jsify();
+        ..['preface'] = preface.jsify()
+        ..['automaticToolCalling'] = false.toJS;
+      if (c.thinkingConfig case final tc?) {
+        js['thinkingConfig'] = <String, Object>{
+          'enableThinking': tc.enableThinking,
+          'thinkingTokenBudget': ?tc.thinkingTokenBudget,
+        }.jsify();
+      }
       // Strips the thinking channel from the KV cache so it does not pollute
       // later turns, as natively. A rebuild replays the runtime's history,
       // which then holds no thinking either; the stopped exchange is put
@@ -267,7 +273,7 @@ final class Engine {
       );
       if (missing.isNotEmpty) {
         try {
-          await awaitIfThenable(conversation.delete());
+          await awaitIfThenable(conversation.close());
         } catch (e) {
           noteWebDeleteFailure('An incomplete conversation', e);
         }
@@ -302,7 +308,7 @@ final class Engine {
     if (_closed) {
       // Closed while the runtime built it: nobody else will delete it.
       try {
-        await awaitIfThenable(js.delete());
+        await awaitIfThenable(js.close());
       } catch (e) {
         noteWebDeleteFailure('A conversation opened during the close', e);
       }
@@ -333,7 +339,7 @@ final class Engine {
             // Nobody else will delete it.
             unawaited(
               awaitIfThenable(
-                clone.delete(),
+                clone.close(),
               ).catchError((Object e) => noteWebDeleteFailure('A clone', e)),
             );
             throw StateError('The engine is closed.');
@@ -391,7 +397,13 @@ final class Engine {
         final JsLiteRtLmSession js;
         try {
           js = await _js
-              .createSession(webSessionConfig(sampling).jsify()! as JSObject)
+              .createSession(
+                webSessionConfig(
+                  sampling,
+                  maxOutputTokens: c.maxOutputTokens,
+                  applyPromptTemplate: c.applyPromptTemplate,
+                ).jsify()! as JSObject,
+              )
               .toDart;
         } catch (e) {
           throw LiteRtLmNativeException(
@@ -466,7 +478,7 @@ final class Engine {
       throw poisoned ?? _pageLock.poison!;
     }
     try {
-      await awaitIfThenable(_js.delete());
+      await awaitIfThenable(_js.close());
     } catch (e) {
       noteWebDeleteFailure('An engine', e);
     }
@@ -474,19 +486,19 @@ final class Engine {
 }
 
 /// The members of a runtime conversation this release calls
-/// (`Conversation.clone()` since 0.20.0).
+/// (`sendMessageStream` and `close` since 0.21.0).
 const webConversationMembers = [
-  'sendMessageStreaming',
+  'sendMessageStream',
   'cancel',
   'getHistory',
   'getTokenCount',
   'clone',
-  'delete',
+  'close',
 ];
 
 /// The members of the runtime's `Engine` this release calls, on its
-/// prototype (`Engine.createSession` since 0.20.0).
-const webEngineMembers = ['createConversation', 'createSession', 'delete'];
+/// prototype (`close` since 0.21.0).
+const webEngineMembers = ['createConversation', 'createSession', 'close'];
 
 /// Why a page's `@litert-lm/core` cannot be driven: its [what] lacks
 /// [missing].
@@ -518,8 +530,9 @@ Future<Engine> createWebEngine(
   // Said before the create: an older runtime fails it ("Unsupported backend:
   // 2" on 0.18.0), and the reason is the version.
   noteOtherWebRuntimeVersion();
+  final askedBackend = config.backend ?? const Backend.gpu();
   final settings = JSObject()..['model'] = model ?? config.modelPath.toJS;
-  settings['backend'] = _webBackendValue(config.backend, ids).toJS;
+  settings['backend'] = _webBackendValue(askedBackend, ids).toJS;
   if (config.visionBackend case final vision?) {
     settings['visionBackend'] = _webBackendValue(vision, ids).toJS;
   }
@@ -542,20 +555,24 @@ Future<Engine> createWebEngine(
     }
     settings['maxVisionTokensPerImage'] = budget.toJS;
   }
-  final executor = JSObject();
   // A GPU_ARTISAN model (Gemma 4's web exports) reserves its images' space
   // per conversation up front: with none reserved the first image fails
   // ("Media embedding cache was not set.", 0.19.0, measured 2026-11-23). As
-  // natively, unset is 1 with a vision encoder. 0.20.0 reserves 4 when none
-  // is set, and answers an image past the reservation (measured 2026-11-25).
+  // natively, unset is 1 with a vision encoder.
   if (config.maxNumImages ?? (config.visionBackend == null ? null : 1)
       case final images?) {
-    executor['maxNumImages'] = images.toJS;
+    settings['maxNumImages'] = images.toJS;
   }
   if (config.maxNumTokens case final tokens?) {
-    executor['maxNumTokens'] = tokens.toJS;
+    settings['maxNumTokens'] = tokens.toJS;
   }
-  if (config.backend case CpuBackend(:final threadCount?)) {
+  if (config.kvCacheType case final kv?) {
+    settings['kvCacheType'] = kv.wireValue.toJS;
+  }
+  if (config.cacheDir == ':nocache') {
+    settings['modelCache'] = false.toJS;
+  }
+  if (askedBackend case CpuBackend(:final threadCount?)) {
     if (threadCount < 1) {
       throw ArgumentError.value(
         threadCount,
@@ -563,11 +580,8 @@ Future<Engine> createWebEngine(
         'must be 1 or more',
       );
     }
-    executor['backendConfig'] = JSObject()
+    settings['backendConfig'] = JSObject()
       ..['number_of_threads'] = threadCount.toJS;
-  }
-  if (_hasKeys(executor)) {
-    settings['mainExecutorSettings'] = executor;
   }
   final lock = pageLock ?? liteRtLmPageLock;
   runtimeLog(
@@ -589,9 +603,9 @@ Future<Engine> createWebEngine(
     throw LiteRtLmEngineCreateException(
       others.isEmpty
           ? '$liteRtLmWebRuntime could not create the engine for '
-                '${config.modelPath} on ${config.backend}: $message'
+                '${config.modelPath} on $askedBackend: $message'
           : 'The page\'s @litert-lm/core ${others.join(', ')} could not create '
-                'the engine for ${config.modelPath} on ${config.backend}: '
+                'the engine for ${config.modelPath} on $askedBackend: '
                 '$message. This release runs on $liteRtLmWebRuntimeVersion: '
                 'import $liteRtLmWebModuleUrl in the page\'s module script.',
       nativeMessage: message,
@@ -602,10 +616,7 @@ Future<Engine> createWebEngine(
   );
   final resolved = js.settings;
   final resolvedBackend = resolved?['backend'];
-  final resolvedExecutor = resolved?['mainExecutorSettings'];
-  final tokens = resolvedExecutor.isA<JSObject>()
-      ? (resolvedExecutor as JSObject)['maxNumTokens']
-      : null;
+  final tokens = resolved?['maxNumTokens'];
   final Backend backend;
   try {
     final id = _resolvedId(resolvedBackend);
@@ -623,7 +634,7 @@ Future<Engine> createWebEngine(
   } catch (_) {
     // Nobody else holds the engine: free it before refusing it.
     try {
-      await awaitIfThenable(js.delete());
+      await awaitIfThenable(js.close());
     } catch (e) {
       noteWebDeleteFailure('An engine', e);
     }
@@ -656,7 +667,7 @@ Future<Engine> createWebEngine(
     // Asked for, not loaded where this release can tell: a message with
     // that medium would fail later.
     try {
-      await awaitIfThenable(js.delete());
+      await awaitIfThenable(js.close());
     } catch (e) {
       noteWebDeleteFailure('An engine', e);
     }
@@ -678,11 +689,6 @@ Future<Engine> createWebEngine(
     toolCallsOf: toolCallsOf,
   );
 }
-
-bool _hasKeys(JSObject object) => (globalContext['Object']! as JSObject)
-    .callMethod<JSArray<JSAny?>>('keys'.toJS, object)
-    .toDart
-    .isNotEmpty;
 
 /// [Engine.createConversation] with the model's sampler default when the
 /// config sets none, as natively: values the Flutter adapter resolves, so the
@@ -728,7 +734,8 @@ void _refuseOnWeb(EngineConfig config) {
     if (config.backend is NpuBackend) 'the NPU (Backend.npu)',
     if (config.visionBackend is NpuBackend) 'an NPU vision encoder',
     if (config.audioBackend is NpuBackend) 'an NPU audio encoder',
-    if (config.cacheDir != null) 'a cache directory (cacheDir)',
+    if (config.cacheDir != null && config.cacheDir != ':nocache')
+      'a cache directory (cacheDir)',
     if (config.selectedSignatures != null) 'selected signatures',
     if (config.loraRank != null) 'a LoRA rank (loraRank)',
     if (config.audioLoraRank != null) 'an audio LoRA rank (audioLoraRank)',

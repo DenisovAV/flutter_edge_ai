@@ -217,6 +217,7 @@ final class LiteRtLmEmbeddingConfig {
     this.declaredMedia = const {},
     this.numThreads,
     this.visionTokensPerImage = liteRtLmDefaultVisionTokensPerImage,
+    this.minVisionTokensPerImage,
     this.requireWeightCache = false,
     this.npuTarget,
     this.npuDispatchDir,
@@ -267,6 +268,10 @@ final class LiteRtLmEmbeddingConfig {
 
   /// Vision tokens per image (D25): 140 or 70, checked by `describe()`.
   final int visionTokensPerImage;
+
+  /// Smallest vision signature in tokens per image to prepare; null leaves the
+  /// runtime default.
+  final int? minVisionTokensPerImage;
 
   /// Whether a load that leaves [cacheBase]'s directory for this bundle
   /// without a real weight cache file is refused with [EmbedderLoadException]
@@ -400,6 +405,7 @@ const liteRtLmEmbeddingSymbols = <String>[
   'litert_lm_embedding_engine_settings_set_max_input_length',
   'litert_lm_embedding_engine_settings_set_num_threads',
   'litert_lm_embedding_engine_settings_set_vision_tokens_per_image',
+  'litert_lm_embedding_engine_settings_set_min_vision_tokens_per_image',
   'litert_lm_embedding_engine_settings_set_litert_dispatch_lib_dir',
   'litert_lm_embedding_engine_settings_set_vision_litert_dispatch_lib_dir',
   'litert_lm_embedding_engine_settings_set_audio_litert_dispatch_lib_dir',
@@ -541,6 +547,9 @@ final class LiteRtLmEmbedder {
         // Only when images will be embedded: the budget means nothing to a
         // text request, and the bundle's own default is 140 anyway.
         visionTokensPerImage: images ? _config.visionTokensPerImage : null,
+        minVisionTokensPerImage: images
+            ? _config.minVisionTokensPerImage
+            : null,
         audio: audio,
       );
       _options = _createOptions(b);
@@ -1643,6 +1652,7 @@ final class LiteRtLmEmbedder {
     required int maxInputLength,
     required String cacheDir,
     required int? visionTokensPerImage,
+    int? minVisionTokensPerImage,
     required bool audio,
   }) {
     final path = _config.modelPath.toNativeUtf8(allocator: _alloc);
@@ -1748,6 +1758,15 @@ final class LiteRtLmEmbedder {
           b.litert_lm_embedding_engine_settings_set_vision_tokens_per_image(
             settings,
             visionTokensPerImage,
+          ),
+        );
+      }
+      if (minVisionTokensPerImage != null) {
+        setter(
+          'litert_lm_embedding_engine_settings_set_min_vision_tokens_per_image',
+          b.litert_lm_embedding_engine_settings_set_min_vision_tokens_per_image(
+            settings,
+            minVisionTokensPerImage,
           ),
         );
       }

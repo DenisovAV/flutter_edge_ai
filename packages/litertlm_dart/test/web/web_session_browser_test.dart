@@ -147,7 +147,7 @@ void main() {
         globalContext.callMethod<JSObject>(
               'eval'.toJS,
               '({runPrefill() {}, runDecode() {}, cancel() {}, clone() {}, '
-                      'delete() {}})'
+                      'close() {}})'
                   .toJS,
             )
             as JsLiteRtLmSession;

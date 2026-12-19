@@ -23,16 +23,32 @@ final class EmbeddingEngineConfig {
   EmbeddingEngineConfig({
     required this.modelPath,
     this.cacheDir,
-    Backend? backend,
+    this.backend,
     this.visionBackend,
     this.audioBackend,
     this.visionTokensPerImage,
+    this.minVisionTokensPerImage,
     this.requireWeightCache = false,
     this.maxInputLength,
     this.activationDataType,
-  }) : backend = backend ?? const Backend.cpu() {
+  }) {
     if (maxInputLength case final length? when length < 1) {
       throw ArgumentError.value(length, 'maxInputLength', 'must be 1 or more');
+    }
+    if (minVisionTokensPerImage case final minTokens? when minTokens < 1) {
+      throw ArgumentError.value(
+        minTokens,
+        'minVisionTokensPerImage',
+        'must be 1 or more',
+      );
+    }
+    if (minVisionTokensPerImage != null &&
+        visionTokensPerImage != null &&
+        minVisionTokensPerImage! > visionTokensPerImage!) {
+      throw ArgumentError(
+        'minVisionTokensPerImage ($minVisionTokensPerImage) must be <= '
+        'visionTokensPerImage ($visionTokensPerImage).',
+      );
     }
   }
 
@@ -47,15 +63,9 @@ final class EmbeddingEngineConfig {
   /// cache, and a given one is refused, as `EngineConfig.cacheDir` is.
   final String? cacheDir;
 
-  /// The text tower's backend. Natively: a per-SoC bundle runs on the NPU
-  /// only, a generic one never there; the GPU is taken where it was measured,
-  /// for the bundles measured there, and refused elsewhere (never moved to
-  /// the CPU). On the web: [Backend.gpu] (WebGPU) only — the CPU
-  /// (WebAssembly) path of the pinned `@litert-lm/core` 0.20.0 loads these
-  /// bundles but takes 110-225 s to load and 9-12 s per short text, so
-  /// `Backend.cpu`, the default, is refused there for speed, as is the
-  /// NPU.
-  final Backend backend;
+  /// The text tower's backend; null uses the platform default ([Backend.cpu]
+  /// natively, [Backend.gpu] on the web).
+  final Backend? backend;
 
   /// Null: images are not taken. Set: they are, and a bundle without a vision
   /// tower is refused. Natively the vision tower runs on the NPU beside an
@@ -76,6 +86,10 @@ final class EmbeddingEngineConfig {
 
   /// Vision tokens per image: 140 (null) or 70.
   final int? visionTokensPerImage;
+
+  /// Smallest vision signature in tokens per image to prepare; null uses the
+  /// runtime default.
+  final int? minVisionTokensPerImage;
 
   /// Refuse a load that leaves no real weight cache behind, instead of
   /// warning. Native only: the web keeps no weight cache, and `true` is
@@ -136,7 +150,10 @@ EmbedderInput embedderInputOfContents(
           throw ArgumentError.value(contents, 'contents', 'has two audios');
         }
         audio = bytes;
-      case ImageFileContent() || AudioFileContent() || ToolResponseContent():
+      case ImageFileContent() ||
+          AudioFileContent() ||
+          VideoFramesContent() ||
+          ToolResponseContent():
         throw ArgumentError.value(
           part,
           'contents',

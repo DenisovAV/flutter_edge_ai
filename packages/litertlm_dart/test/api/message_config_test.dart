@@ -323,8 +323,8 @@ void main() {
       },
     );
 
-    test('an engine config without a backend runs on the CPU', () {
-      expect(EngineConfig(modelPath: 'm').backend, const Backend.cpu());
+    test('an engine config without a backend defaults to null (resolved at Engine.create)', () {
+      expect(EngineConfig(modelPath: 'm').backend, isNull);
       expect(const Backend.cpu(threadCount: 4), isNot(const Backend.cpu()));
       expect(backendKindOf(Backend.npu(dispatchDir: '/d')), BackendKind.npu);
     });

@@ -1,3 +1,12 @@
+## 0.21.0
+- LiteRT-LM `v0.21.0` (`native-v0.21.0`, C API 1.2) and `@litert-lm/core` 0.21.0.
+- `Message.{finishReason,executorStats,isEndOfTurn}`, `ExecutorStats`, and final end-of-turn stream chunk.
+- `ModelSync` for native model sync downloads; throws `UnsupportedError` on web.
+- `VideoFrame`/`Content.videoFrames`, `SessionConfig.{maxOutputTokens,applyPromptTemplate}`, `KvCacheType`, and `initToFirstTokenTime`.
+- Nullable `EngineConfig.backend` and `EmbeddingEngineConfig.backend` (CPU native, GPU web).
+- `EmbeddingEngineConfig.minVisionTokensPerImage`; GPU_ARTISAN updated to `0.21.0` (`litert_lm_c_api-1.2.0.zip`).
+- Dropped patches §17, §25, §26, §28 now fixed or removed upstream.
+
 ## 0.21.0-dev.20261214
 - Pre-release on LiteRT-LM main `d5077e4e` (`native-v0.21.0-dev.20261214`, LiteRT `5d111371`).
 - FunctionGemma tool-call arguments are now in alphabetical order, as LLGuidance writes them.

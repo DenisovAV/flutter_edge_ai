@@ -267,6 +267,7 @@ class EngineHost {
     required LiteRtLmLogLevel? nativeLogLevel,
     BenchmarkTokens? benchmarkTokens,
     int? maxVisionTokensPerImage,
+    int? kvCacheType,
     LiteRtLmLibrary library = LiteRtLmLibrary.own,
   }) => client.initialize(
     modelPath: modelPath,
@@ -292,6 +293,7 @@ class EngineHost {
     nativeLogLevel: nativeLogLevel,
     benchmarkTokens: benchmarkTokens,
     maxVisionTokensPerImage: maxVisionTokensPerImage,
+    kvCacheType: kvCacheType,
     library: library,
   );
 
@@ -565,7 +567,8 @@ final class Engine {
     GpuActivationDecision? gpuActivation,
     BenchmarkTokens? benchmarkTokens,
   }) async {
-    if (config.backend case CpuBackend(
+    final backend = config.backend ?? const Backend.cpu();
+    if (backend case CpuBackend(
       :final threadCount?,
     ) when threadCount < 1) {
       throw ArgumentError.value(
@@ -584,15 +587,15 @@ final class Engine {
             'unset',
       );
     }
-    final kind = backendKindOf(config.backend);
+    final kind = backendKindOf(backend);
     final path = config.modelPath;
     final platform =
-        npuPlatformOf(config.backend) ??
+        npuPlatformOf(backend) ??
         npuPlatformOf(config.visionBackend) ??
         npuPlatformOf(config.audioBackend);
     final npuHost = npuHostWithDispatchDir(
       host.npuHost(platform),
-      switch (config.backend) {
+      switch (backend) {
         NpuBackend(:final dispatchDir) => dispatchDir,
         _ => null,
       },
@@ -887,7 +890,7 @@ final class Engine {
         selectedSignatures: selected,
         loraRank: config.loraRank,
         audioLoraRank: config.audioLoraRank,
-        numThreads: switch (config.backend) {
+        numThreads: switch (backend) {
           CpuBackend(:final threadCount) => threadCount,
           _ => null,
         },
@@ -897,6 +900,7 @@ final class Engine {
         nativeLogLevel: nativeLevel,
         benchmarkTokens: benchmarkTokens,
         maxVisionTokensPerImage: config.visualTokenBudget,
+        kvCacheType: config.kvCacheType?.wireValue,
         library: artisan ? LiteRtLmLibrary.gpuArtisan : LiteRtLmLibrary.own,
       );
     } on LiteRtLmEngineCreateException catch (e, st) {
@@ -957,7 +961,7 @@ final class Engine {
       );
       return Engine._(
         client: client,
-        backend: config.backend,
+        backend: backend,
         visionBackend: switch (plan.visionBackend) {
           final k? => backendOf(k, platform: platform),
           null => null,
@@ -1366,6 +1370,8 @@ final class Engine {
         audioLoraPath: lora?.audioLoraPath,
         speculativeMode: c.speculativeDecoding?.mode?.index,
         speculativeLenience: c.speculativeDecoding?.lenience,
+        maxOutputTokens: c.maxOutputTokens,
+        applyPromptTemplate: c.applyPromptTemplate,
       )),
     );
     _client.noteNpuSampling(sampler, explicit: c.samplerConfig != null);

@@ -8,7 +8,7 @@ description: Use when adding litertlm_dart to a Flutter app or a plain Dart prog
 ## Rules
 
 1. Import `package:litertlm_dart/litertlm_dart.dart` only.
-2. This is the pre-release `0.21.0-dev.20261214` (LiteRT-LM main `d5077e4e`). Depend on it exactly (`litertlm_dart: 0.21.0-dev.20261214`): pub never picks a pre-release for `^0.20.1+1`, and the next pre-release or 0.21.0 may change the Dart API. Production stays on the 0.20.x line (`^0.20.1+1`, which takes 0.20.2).
+2. Depend on `^0.21.0` (`litertlm_dart: ^0.21.0`), built from LiteRT-LM `v0.21.0` (`a38b9962`). Within the 0.21.x line the Dart API does not break.
 3. The build hook downloads and bundles the native libraries for the target: nothing to install by hand on any platform, and no define for the CPU and the GPU except GPU_ARTISAN bundles (`*-gpu.litertlm`, `gpu_artisan: true`).
 4. Build options go under `hooks: user_defines: litertlm_dart:` in the pubspec of the app or program you build — the workspace root's if it is a workspace member.
 5. One `libLiteRtLm` per app: another package that bundles its own through a build hook leaves which build runs undefined.
@@ -18,15 +18,15 @@ description: Use when adding litertlm_dart to a Flutter app or a plain Dart prog
 
 ```yaml
 dependencies:
-  litertlm_dart: 0.21.0-dev.20261214
+  litertlm_dart: ^0.21.0
 ```
 
 | Release | Runs |
 |---|---|
-| Native | LiteRT-LM main `d5077e4e` (C API 1.2), the package's own build `native-v0.21.0-dev.20261214` |
-| Web | `@litert-lm/core` 0.20.0 (see litertlm-dart-web; Qwen4 and the new NPU vendors are native only) |
+| Native | LiteRT-LM `v0.21.0` (`a38b9962`, C API 1.2), the package's own build `native-v0.21.0` |
+| Web | `@litert-lm/core` 0.21.0 (see litertlm-dart-web; Qwen4, `ModelSync`, video frames and the new NPU vendors are native only) |
 
-The package version is the upstream LiteRT-LM version it is built from: `0.20.1`, then `0.20.1+1`; `0.20.2` on LiteRT-LM 0.20.2; a pre-release on upstream's main branch carries the nightly's date (`0.21.0-dev.20261214`). Within one released line the Dart API stays compatible.
+The package version is the upstream LiteRT-LM version it is built from: `0.21.0`, then `0.21.0+1`; within one released line the Dart API stays compatible.
 
 The hook fetches the build for Android arm64, iOS (devices and the Apple-silicon simulator), macOS arm64, Linux x64/arm64 and Windows x64 (SHA256-verified). Nothing else has a build: an Intel Mac, an x86_64 simulator or emulator and Windows ARM64 build green and then fail at the first load with `LiteRtLmLibraryException`. The hook caches the build per release under `~/Library/Caches/litertlm_dart/native/` (macOS), `~/.cache/litertlm_dart/native/` (Linux) or `%LOCALAPPDATA%\litertlm_dart\native\` (Windows).
 
@@ -77,7 +77,7 @@ hooks:
 
 - `nvidia_npu` bundles LiteRT's NVIDIA dispatch and compiler plugin from the release's separate `litertlm-nvidia-<target>.tar.gz` (fetched only with the define, as `gpu_artisan` fetches Google's library; the base archives do not carry them), and NVIDIA's TensorRT for RTX 1.7.1.116 and CUDA runtime 12.9.79, which the app's build downloads from NVIDIA's PyPI wheels (files.pythonhosted.org; each wheel, archive and library sha256-pinned, never modified) because NVIDIA's licences let them reach users only inside an application: about 390 MB per app. Setting it means accepting the NVIDIA TensorRT for RTX SLA and the CUDA Toolkit EULA; each wheel's licence is kept beside the cached library. `nvidia_npu_pypi_url: <url>` fetches the wheels from an http(s) mirror of files.pythonhosted.org; `nvidia_npu_wheels: <directory>` and `nvidia_npu_archives: <directory>` build offline from local copies. Packagers must not strip or `patchelf` the NVIDIA libraries (Flatpak `strip: false`, `dh_strip -X`, exclude them from linuxdeploy); after turning the define off, run `flutter clean`. On Windows the Visual C++ 2015-2022 runtime must be installed or shipped beside the executable, with `MSVCP140.dll` 14.40 or later (an older one is refused by path and version). `nvidia_tensorrt_rtx` (the 0.21.0-dev.20261205 name) fails the build with the line to move it, or to remove it when false.
 
-- `gpu_artisan` bundles Google's prebuilt LiteRT-LM 0.20.1 library. A bundle whose text model is a `tf_lite_artisan_text_decoder` (litert-community's `*-gpu.litertlm`, Gemma 4 26B A4B among them) loads through it on `Backend.gpu()` only; every other bundle stays on this package's build. Without the define such a bundle is refused with the line to add. On it a tool choice other than auto and LoRA are refused, a stopped turn is rebuilt from the history, Gemma 4's float32 rule above 2,048 tokens is not applied, it keeps no turn-end record (a message that does not fit is recognised from LiteRT-LM's error text, and a reply the window cut short reads as a natural end; neither build reports how a reply ended through the public API), and its conversations share one native conversation by replay. On Android it adds 17.6 MB (uncompressed) to each arm64 APK; on iOS its floor is iOS 15. Not run through this package on Linux. Its licence and notices are in the package's NOTICES file. `gpu_artisan_zip: <path>` and `gpu_artisan_ios_zip: <path>` build offline from local copies of Google's zips.
+- `gpu_artisan` bundles Google's prebuilt LiteRT-LM 0.21.0 library. A bundle whose text model is a `tf_lite_artisan_text_decoder` (litert-community's `*-gpu.litertlm`, Gemma 4 26B A4B among them) loads through it on `Backend.gpu()` only; every other bundle stays on this package's build. Without the define such a bundle is refused with the line to add. On it a tool choice other than auto and LoRA are refused, a stopped turn is rebuilt from the history, Gemma 4's float32 rule above 2,048 tokens is not applied, it keeps no turn-end record (a message that does not fit is recognised from LiteRT-LM's error text, and a reply the window cut short reads as a natural end; neither build reports how a reply ended through the public API), and its conversations share one native conversation by replay. On Android it adds 17.6 MB (uncompressed) to each arm64 APK; on iOS its floor is iOS 15. Not run through this package on Linux. Its licence and notices are in the package's NOTICES file. `gpu_artisan_zip: <path>` and `gpu_artisan_ios_zip: <path>` build offline from local copies of Google's zips.
 - A define under an old key fails the build with the line to move: put it under `litertlm_dart:`. `macos_companions` is obsolete and ignored, with a warning.
 
 ## In a plain Dart program

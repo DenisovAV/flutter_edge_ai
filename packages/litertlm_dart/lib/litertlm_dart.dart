@@ -31,6 +31,7 @@ export 'src/api/config.dart'
         ConversationConfig,
         EngineConfig,
         JsonResponseFormat,
+        KvCacheType,
         LoraConfig,
         NoRepeatNgramConfig,
         RegexResponseFormat,
@@ -59,6 +60,16 @@ export 'src/api/engine.dart'
     if (dart.library.js_interop) 'src/web/engine_web.dart'
     show Engine;
 export 'src/api/log.dart' show LiteRtLmLog;
+export 'src/api/model_sync_types.dart'
+    show
+        HttpRangeStatusException,
+        RangeFetcher,
+        RangeWriter,
+        SyncOptions,
+        SyncPlan;
+export 'src/ffi/model_sync_ffi.dart'
+    if (dart.library.js_interop) 'src/web/model_sync_web.dart'
+    show ModelSync;
 export 'src/api/session.dart'
     show
         AudioInputData,
@@ -72,6 +83,7 @@ export 'src/api/message.dart'
         AudioBytesContent,
         AudioFileContent,
         Content,
+        ExecutorStats,
         ImageBytesContent,
         ImageFileContent,
         Message,
@@ -79,7 +91,12 @@ export 'src/api/message.dart'
         TextContent,
         Tool,
         ToolCall,
-        ToolResponseContent;
+        ToolResponseContent,
+        VideoFrame,
+        VideoFrameImageBytes,
+        VideoFrameImageFile,
+        VideoFramePixels,
+        VideoFramesContent;
 export 'src/bundle/litertlm_bundle_info.dart'
     show
         BundleInfo,

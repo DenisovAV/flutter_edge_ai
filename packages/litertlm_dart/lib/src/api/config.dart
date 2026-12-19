@@ -340,25 +340,41 @@ final class ToolChoiceAllowedTools extends ToolChoice {
       'ToolChoice.allowedTools($names${required ? ', required: true' : ''})';
 }
 
+/// KV cache quantization type on supported Artisan GPU models: LiteRT-LM's
+/// experimental `KvCacheType` (C API 1.2.0 / `@litert-lm/core` 0.21.0).
+enum KvCacheType {
+  /// Model/backend default KV cache representation.
+  default_(0),
+
+  /// Dynamic INT8 KV cache quantization on global attention layers for
+  /// supported Artisan GPU models when static range quantization is not used.
+  int8(1);
+
+  const KvCacheType(this.wireValue);
+
+  /// The integer value matching `LiteRtLmKvCacheType` and JS `KvCacheType`.
+  final int wireValue;
+}
+
 /// What an `Engine` loads, and on what: LiteRT-LM's `EngineConfig`.
 @immutable
 final class EngineConfig {
   EngineConfig({
     required this.modelPath,
-    Backend? backend,
+    this.backend,
     this.visionBackend,
     this.audioBackend,
     this.maxNumTokens,
     this.maxNumImages,
     this.cacheDir,
     this.activationDataType,
+    this.kvCacheType,
     this.speculativeDecoding,
     List<String>? selectedSignatures,
     this.loraRank,
     this.audioLoraRank,
     this.visualTokenBudget,
-  }) : backend = backend ?? const Backend.cpu(),
-       selectedSignatures = selectedSignatures == null
+  }) : selectedSignatures = selectedSignatures == null
            ? null
            : List.unmodifiable(selectedSignatures) {
     final selected = this.selectedSignatures;
@@ -386,10 +402,9 @@ final class EngineConfig {
   /// export.
   final String modelPath;
 
-  /// Where the text model runs; [Backend.cpu] when unset. On the web pass
-  /// [Backend.gpu]: on the WebAssembly CPU path Gemma 4's GPU export fails
-  /// its first send (see the README, "On the web").
-  final Backend backend;
+  /// Where the text model runs; null leaves the platform default
+  /// ([Backend.cpu] natively, [Backend.gpu] on the web).
+  final Backend? backend;
 
   /// Where the vision encoder runs; null loads none, as in Kotlin and Swift.
   /// `BundleInfo.declaredVisionBackend` is what the file asks for. On the
@@ -428,6 +443,10 @@ final class EngineConfig {
   /// bundle's own, or float32 where float16 is known to break). Refused on
   /// the web, whose runtime takes none.
   final ActivationDataType? activationDataType;
+
+  /// Experimental KV cache quantization type (`KvCacheType.default_` or
+  /// `KvCacheType.int8`); null uses the runtime default.
+  final KvCacheType? kvCacheType;
 
   /// Speculative decoding (MTP); null is LiteRT-LM's default (off).
   final SpeculativeDecodingConfig? speculativeDecoding;

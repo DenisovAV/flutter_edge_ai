@@ -16,6 +16,7 @@ final class LlmBenchmarkResult {
     required this.initTime,
     required this.createTime,
     required this.timeToFirstToken,
+    this.initToFirstTokenTime = Duration.zero,
     required this.prefillTokenCount,
     required this.decodeTokenCount,
     required this.prefillTokensPerSecond,
@@ -43,6 +44,11 @@ final class LlmBenchmarkResult {
   /// turn's tokens (LiteRT-LM v0.19.1 `runtime/engine/io_types.cc`). The
   /// prompt template, tokenization and the Dart stream are not in it.
   final Duration timeToFirstToken;
+
+  /// Elapsed time from the start of engine initialization to completion of the
+  /// first decode step (`init_to_first_token_time_in_second`). [Duration.zero]
+  /// when not recorded.
+  final Duration initToFirstTokenTime;
 
   /// The tokens of the last prefill and the last decode: the counts asked
   /// for, unless the runtime did otherwise.

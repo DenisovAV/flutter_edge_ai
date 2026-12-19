@@ -193,6 +193,7 @@ class _Host extends EngineHost implements LiteRtLmNpuHost {
     required LiteRtLmLogLevel? nativeLogLevel,
     BenchmarkTokens? benchmarkTokens,
     int? maxVisionTokensPerImage,
+    int? kvCacheType,
     LiteRtLmLibrary library = LiteRtLmLibrary.own,
   }) async {
     if (initializeError case final e?) throw e;
@@ -553,6 +554,7 @@ void main() {
       (
         initSeconds: 1.5,
         timeToFirstTokenSeconds: 0.25,
+        initToFirstTokenSeconds: 0.0,
         prefill: [
           (tokens: 3, tokensPerSecond: 10.0),
           (tokens: 256, tokensPerSecond: 800.0),
@@ -584,6 +586,7 @@ void main() {
         (
           initSeconds: 0,
           timeToFirstTokenSeconds: 0,
+          initToFirstTokenSeconds: 0.0,
           prefill: [(tokens: 256, tokensPerSecond: 1.0)],
           decode: const [],
           maxNumTokens: 0,
@@ -601,6 +604,7 @@ void main() {
     final info = benchmarkInfoOf((
       initSeconds: 0.5,
       timeToFirstTokenSeconds: 0,
+      initToFirstTokenSeconds: 0.0,
       prefill: [
         (tokens: 10, tokensPerSecond: 100.0),
         (tokens: 20, tokensPerSecond: 200.0),
@@ -621,6 +625,7 @@ void main() {
     final empty = benchmarkInfoOf((
       initSeconds: 0,
       timeToFirstTokenSeconds: 0,
+      initToFirstTokenSeconds: 0.0,
       prefill: const [],
       decode: const [],
       maxNumTokens: 0,

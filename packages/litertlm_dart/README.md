@@ -1,11 +1,5 @@
 # litertlm_dart
 
-> **Pre-release.** `0.21.0-dev.20261214` is built from LiteRT-LM's main branch
-> (commit `d5077e4e`, the tree of upstream's `0.21.0-nightly.20261214`), not
-> from a LiteRT-LM release. Use 0.20.2 for production; this version exists
-> to try LiteRT-LM 0.21's features (Qwen4, the Apple Core AI and NVIDIA
-> TensorRT-RTX NPUs) before Google tags 0.21.0.
-
 [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) in pure Dart, with
 no Flutter dependency: `dart:ffi` over LiteRT-LM's C API, with the native
 libraries fetched and bundled by a build hook, and on the web the same API over
@@ -40,25 +34,20 @@ await engine.close();
 
 ```yaml
 dependencies:
-  litertlm_dart: 0.21.0-dev.20261214
+  litertlm_dart: ^0.21.0
 ```
 
-A pre-release is pinned exactly: pub never picks it for `^0.20.1+1`, and the
-next one (another nightly, or 0.21.0) may change the Dart API. The released
-line is `^0.20.1+1` (0.20.2 today).
-
 The version is the upstream LiteRT-LM version this package is built from:
-the first release on an upstream version carries it as is (`0.20.0`), and
-each later one adds its number (`0.20.0+1`, `0.20.0+2`). A pre-release on
-upstream's main branch carries the nightly's date
-(`0.21.0-dev.20261214`). Within one released line (0.20.x) the Dart API does
-not break; a breaking change waits for the next upstream version.
+the first release on an upstream version carries it as is (`0.21.0`), and
+each later one adds its number (`0.21.0+1`, `0.21.0+2`). Within one released
+line (0.21.x) the Dart API does not break; a breaking change waits for the
+next upstream version.
 This release runs:
 
 | | |
 |---|---|
-| Native | LiteRT-LM main `d5077e4e` (C API 1.2), our build `native-v0.21.0-dev.20261214` |
-| Web | `@litert-lm/core` 0.20.0 (Qwen4 and the new NPU vendors are native only) |
+| Native | LiteRT-LM `v0.21.0` (`a38b9962`, C API 1.2), our build `native-v0.21.0` |
+| Web | `@litert-lm/core` 0.21.0 (Qwen4, `ModelSync`, video frames and the new NPU vendors are native only) |
 
 The build hook downloads our patched LiteRT-LM build (the `native-v*`
 releases of this repository, SHA256-verified) for Android arm64, iOS, macOS
@@ -262,7 +251,7 @@ there answers right only while its prompt fits one prefill chunk). Linux Vulkan,
 Windows D3D12, iOS and the Android CPU are unmeasured for a session beside a
 conversation.
 
-On the web (`@litert-lm/core` 0.20.0) a session takes text only ("inputs_array[0]
+On the web (`@litert-lm/core` 0.21.0) a session takes text only ("inputs_array[0]
 must be a string"), decodes whole replies and does not stream;
 `generateContent` holds the page lock across its prefill and decode.
 `cancelProcess` ends a decode there as natively, with the text it had
@@ -607,7 +596,7 @@ both are an unset budget here), caps the first channel the bundle declares
   (LiteRT-LM 0.20 fixed #2080; measured on macOS arm64 CPU and Metal, Linux
   x64 CPU and a Tesla T4, Windows x64 CPU and an Arc B390, and Android
   Adreno 830 and Mali-G715, GPU and CPU; not measured on iOS, Linux arm64 or
-  PowerVR). On the web `@litert-lm/core` 0.20.0 gives each
+  PowerVR). On the web `@litert-lm/core` 0.21.0 gives each
   conversation and each `Session` its own sampler too (measured on WebGPU in
   Chrome 158 on macOS with Gemma 4 E2B's GPU export; the WebAssembly backend
   not measured). On the NPU the executor decodes greedily
@@ -1132,10 +1121,10 @@ hooks:
       nvidia_npu: true         # NVIDIA TensorRT-RTX (Linux x64, Windows x64)
 ```
 
-`gpu_artisan` bundles Google's prebuilt LiteRT-LM 0.20.1 library from the
+`gpu_artisan` bundles Google's prebuilt LiteRT-LM 0.21.0 library from the
 LiteRT-LM release, sha256-pinned, Apache-2.0 with its third-party notices,
 which the hook keeps beside the cached library: from
-`litert_lm_c_api-1.1.0.zip` on Android arm64, Linux x64 and arm64, macOS
+`litert_lm_c_api-1.2.0.zip` on Android arm64, Linux x64 and arm64, macOS
 arm64 and Windows x64, and from `CLiteRTLM.xcframework.zip` on iOS (device
 and Apple-silicon simulator, relabelled to minos 13.0 as this package's other
 iOS libraries are; the Swift runtime it links is the system's, and the
@@ -1220,14 +1209,13 @@ fix (`native/litert_lm/patch_c_api.sh`).
 ## On the web
 
 The same `Engine`, `Conversation` and `EmbeddingEngine` run in a browser over
-`@litert-lm/core` 0.20.0, which the page loads itself (the web stays on 0.20.0;
-the newer `@litert-lm/core` patch release is not measured). Add to
+`@litert-lm/core` 0.21.0, which the page loads itself. Add to
 `web/index.html`:
 
 ```html
 <script type="module">
 window.litertLmReady = (async () => {
-  const m = await import('https://cdn.jsdelivr.net/npm/@litert-lm/core@0.20.0/+esm');
+  const m = await import('https://cdn.jsdelivr.net/npm/@litert-lm/core@0.21.0/+esm');
   window.litertLm = m;
   return m;
 })();
@@ -1261,7 +1249,7 @@ release reads only `window.litertLm`, but two runtimes sharing the GPU and the
 page's memory is not tested.
 
 What differs on the web, measured with Gemma 4 E2B's GPU export on
-`@litert-lm/core` 0.20.0 in Chrome 158 (2026-11-25), and on 0.19.0 in
+`@litert-lm/core` 0.21.0 in Chrome 158 (2026-11-25), and on 0.19.0 in
 Chrome 157 before it (2026-11-23):
 
 - **Images and audio** run with a `visionBackend` (GPU or CPU) and an
@@ -1340,16 +1328,13 @@ Chrome 157 before it (2026-11-23):
   speculative decoding (accepted by 0.20.0, but the web export has no
   drafter and the runtime runs without one, silently), the tokenizer,
   option scoring, `benchmark()`, `Conversation.getBenchmarkInfo()`,
-  `readBundleInfo`, `readBundleGenericData`. `Backend.cpu` (WebAssembly), the
-  default of `EngineConfig`, is handed to the runtime, but Gemma 4's GPU
-  export fails at the first send there ("Environment was not initialized
-  during streaming."): pass `Backend.gpu()`.
+  `readBundleInfo`, `readBundleGenericData`, `ModelSync` and `Content.videoFrames`. `EngineConfig.backend` defaults to `Backend.gpu()` on the web (passing `Backend.cpu()` fails Gemma 4's GPU export at the first send: "Environment was not initialized during streaming.").
 - **EmbeddingGemma 2** runs on WebGPU only: the CPU (WebAssembly) path of
-  `@litert-lm/core` 0.20.0 loads the bundles but is too slow to use (load
+  `@litert-lm/core` 0.21.0 loads the bundles but is too slow to use (load
   110-225 s, then 9-12 s per short text on the page's main thread, about 80
-  times WebGPU; 0.19.0 could not load them at all), so `Backend.cpu` — the
-  default of `EmbeddingEngineConfig` — is refused; pass
-  `backend: Backend.gpu()`. `cacheDir` and
+  times WebGPU; 0.19.0 could not load them at all), so `Backend.cpu` is
+  refused; `EmbeddingEngineConfig.backend` defaults to `Backend.gpu()` on the
+  web. `cacheDir` and
   `requireWeightCache` are refused (the web keeps no weight cache). A page
   without WebGPU is refused before anything loads. Images on the 270m and
   audio on the 270m or the 440m are refused from the bundle's header: the
@@ -1357,7 +1342,7 @@ Chrome 157 before it (2026-11-23):
   `maxInputLength` above the largest text signature (8192) is refused, as
   natively.
 - **`EngineConfig.visualTokenBudget`** cannot be checked against the
-  bundle's budgets on the web: `@litert-lm/core` 0.20.0 takes any (70 and 100
+  bundle's budgets on the web: `@litert-lm/core` 0.21.0 takes any (70 and 100
   were both read back and answered); unset, it is 280.
 - **One module per page.** An LLM and an embedder share the page's
   WebAssembly module (4 GB) and WebGPU device: their calls take turns, and

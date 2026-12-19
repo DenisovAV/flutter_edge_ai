@@ -349,6 +349,9 @@ void main() {
         // 2.53.0.261127; Maven publishes qnn-runtime 2.53.0, so the hook
         // fetches it and the dispatch is built against that release.
         '0.21.0-dev.20261214': '2.53.0',
+        // LiteRT-LM v0.21.0 (a38b9962) pins LiteRT e12b78b3, which keeps
+        // QAIRT 2.53.0.261127.
+        '0.21.0': '2.53.0',
       };
       const bundle = liteRtLmNativeVersion;
       expect(

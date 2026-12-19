@@ -31,10 +31,10 @@ final class _StubStream {
       }).toJS;
     conversation =
         (JSObject()
-              ..['sendMessageStreaming'] = ((JSAny? message) => iterator).toJS
+              ..['sendMessageStream'] = ((JSAny? message) => iterator).toJS
               ..['cancel'] = (() {}).toJS
               ..['getTokenCount'] = (() => Future.value(0.toJS).toJS).toJS
-              ..['delete'] = (() => Future<void>.value().toJS).toJS)
+              ..['close'] = (() => Future<void>.value().toJS).toJS)
             as JsLiteRtLmConversation;
   }
 

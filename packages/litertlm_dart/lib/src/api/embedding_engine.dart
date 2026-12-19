@@ -98,7 +98,8 @@ Future<LiteRtLmEmbeddingConfig> embedderConfigFor(
         'is required natively: the directory the engine keeps its weight '
             'caches in (one that is not backed up)',
       ));
-  if (config.backend case CpuBackend(
+  final backend = config.backend ?? const Backend.cpu();
+  if (backend case CpuBackend(
     :final threadCount?,
   ) when threadCount < 1) {
     throw ArgumentError.value(threadCount, 'threadCount', 'must be 1 or more');
@@ -127,7 +128,6 @@ Future<LiteRtLmEmbeddingConfig> embedderConfigFor(
   }
 
   final target = await read(() => readLiteRtLmNpuTarget(path));
-  final backend = config.backend;
   final abi = currentEngineHost.abi;
   var gpu = false;
   String? dispatchDir;
@@ -298,6 +298,7 @@ Future<LiteRtLmEmbeddingConfig> embedderConfigFor(
     },
     visionTokensPerImage:
         config.visionTokensPerImage ?? liteRtLmDefaultVisionTokensPerImage,
+    minVisionTokensPerImage: config.minVisionTokensPerImage,
     requireWeightCache: config.requireWeightCache,
     maxInputLength: config.maxInputLength,
     activationDataType: activationDataTypeWireValue(config.activationDataType),

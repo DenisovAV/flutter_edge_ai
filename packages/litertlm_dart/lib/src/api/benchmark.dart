@@ -67,11 +67,24 @@ Future<LlmBenchmarkResult> benchmark({
   LoraConfig? loraConfig,
   RepetitionPenaltyConfig? repetitionPenaltyConfig,
 }) async {
-  if (prefillTokens < 1) {
-    throw ArgumentError.value(prefillTokens, 'prefillTokens', 'must be 1+');
-  }
-  if (decodeTokens < 1) {
-    throw ArgumentError.value(decodeTokens, 'decodeTokens', 'must be 1+');
+  final speculativeMode = speculativeDecoding?.mode;
+  final usesSpeculative =
+      speculativeMode == SpeculativeDecodingMode.on ||
+      speculativeMode == SpeculativeDecodingMode.adaptive;
+  if (usesSpeculative) {
+    if (prefillTokens != 0 || decodeTokens != 0) {
+      throw ArgumentError(
+        'Speculative decoding modes on/adaptive in benchmark() require '
+        'prefillTokens == 0 and decodeTokens == 0.',
+      );
+    }
+  } else {
+    if (prefillTokens < 1) {
+      throw ArgumentError.value(prefillTokens, 'prefillTokens', 'must be 1+');
+    }
+    if (decodeTokens < 1) {
+      throw ArgumentError.value(decodeTokens, 'decodeTokens', 'must be 1+');
+    }
   }
   if (maxNumTokens != null && maxNumTokens < 1) {
     throw ArgumentError.value(maxNumTokens, 'maxNumTokens', 'must be 1+');
@@ -135,6 +148,7 @@ LlmBenchmarkResult llmBenchmarkResultOf(
     initTime: seconds(turns.initSeconds),
     createTime: createTime,
     timeToFirstToken: seconds(turns.timeToFirstTokenSeconds),
+    initToFirstTokenTime: seconds(turns.initToFirstTokenSeconds),
     prefillTokenCount: prefill.tokens,
     decodeTokenCount: decode.tokens,
     prefillTokensPerSecond: prefill.tokensPerSecond,

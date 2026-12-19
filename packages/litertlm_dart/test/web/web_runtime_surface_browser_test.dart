@@ -31,7 +31,7 @@ void main() {
 
   group('an Engine lacking a member the release calls is refused before '
       'the runtime creates anything', () {
-    for (final member in ['createConversation', 'createSession', 'delete']) {
+    for (final member in ['createConversation', 'createSession', 'close']) {
       test(member, () async {
         ((stubModule['Engine']! as JSObject)['prototype']! as JSObject).delete(
           member.toJS,
@@ -53,12 +53,12 @@ void main() {
   group('a conversation lacking a member the release calls is refused, and '
       'deleted', () {
     for (final member in [
-      'sendMessageStreaming',
+      'sendMessageStream',
       'cancel',
       'getHistory',
       'getTokenCount',
       'clone',
-      'delete',
+      'close',
     ]) {
       test(member, () async {
         final engine = await webEngine();
@@ -66,21 +66,21 @@ void main() {
 
         await expectLater(engine.createConversation(), _incomplete(member));
 
-        // `delete` itself is the member missing: there is nothing to call.
-        expect(count('conversationDeletes'), member == 'delete' ? 0 : 1);
+        // `close` itself is the member missing: there is nothing to call.
+        expect(count('conversationDeletes'), member == 'close' ? 0 : 1);
         await engine.close();
       });
     }
   });
 
   group('a session lacking a member the release calls is refused, and '
-      'deleted', () {
+      'closed', () {
     for (final member in [
       'runPrefill',
       'runDecode',
       'cancel',
       'clone',
-      'delete',
+      'close',
     ]) {
       test(member, () async {
         final engine = await webEngine();
@@ -88,10 +88,10 @@ void main() {
 
         await expectLater(engine.createSession(), _incomplete(member));
 
-        // `delete` itself is the member missing: there is nothing to call.
+        // `close` itself is the member missing: there is nothing to call.
         expect(
           page['sessionDeletes'].dartify(),
-          member == 'delete' ? isNull : 1,
+          member == 'close' ? isNull : 1,
         );
         await engine.close();
       });
@@ -100,7 +100,7 @@ void main() {
 
   group("a session's Responses lacking a member the release calls is "
       'refused', () {
-    for (final member in ['getTexts', 'delete']) {
+    for (final member in ['getTexts', 'close']) {
       test(member, () async {
         final engine = await webEngine();
         final session = await engine.createSession();

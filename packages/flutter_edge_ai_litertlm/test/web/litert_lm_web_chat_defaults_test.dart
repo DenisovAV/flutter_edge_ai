@@ -39,7 +39,7 @@ JSObject _engineConstructor(JSObject engine) =>
           function Engine() {}
           Engine.prototype.createConversation = function () {};
           Engine.prototype.createSession = function () {};
-          Engine.prototype.delete = function () {};
+          Engine.prototype.close = function () {};
           return Engine;
         })()'''
             .toJS,
@@ -50,12 +50,12 @@ JSObject _engineConstructor(JSObject engine) =>
 
 /// A runtime conversation with the members litertlm_dart calls on 0.20.0.
 JSObject _conversation() => JSObject()
-  ..['sendMessageStreaming'] = ((JSAny? message) => JSObject()).toJS
+  ..['sendMessageStream'] = ((JSAny? message) => JSObject()).toJS
   ..['cancel'] = (() {}).toJS
   ..['getHistory'] = (() => Future.value(JSArray<JSObject>()).toJS).toJS
   ..['getTokenCount'] = (() => Future.value(0.toJS).toJS).toJS
   ..['clone'] = (() => Future.value(JSObject()).toJS).toJS
-  ..['delete'] = (() => Future<void>.value().toJS).toJS;
+  ..['close'] = (() => Future<void>.value().toJS).toJS;
 
 /// A model over a stub runtime, loaded with both encoders as 0.20.0 places
 /// them (vision on the GPU, audio on the CPU), or with none without
@@ -69,13 +69,13 @@ LiteRtLmWebInferenceModel _model({
       'backend': 3,
       if (encoders) 'visionBackend': 3,
       if (encoders) 'audioBackend': 2,
-      'mainExecutorSettings': {'maxNumTokens': 4096},
+      'maxNumTokens': 4096,
     }.jsify()
     ..['createConversation'] = ((JSAny? o) {
       options?.add(o.dartify());
       return Future<JSObject>.value(_conversation()).toJS;
     }).toJS
-    ..['delete'] = (() => Future<void>.value().toJS).toJS;
+    ..['close'] = (() => Future<void>.value().toJS).toJS;
   globalContext['litertLmReady'] = Future<void>.value().toJS;
   globalContext['litertLm'] = JSObject()
     ..['Engine'] = _engineConstructor(engine)

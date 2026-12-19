@@ -37,7 +37,7 @@ void main() {
                   .toJS)
               .toJS;
     final conversation = JSObject()
-      ..['sendMessageStreaming'] = ((JSAny? message) {
+      ..['sendMessageStream'] = ((JSAny? message) {
         if (!started.isCompleted) started.complete();
         return iterator;
       }).toJS
@@ -45,7 +45,7 @@ void main() {
         if (!cancelled.isCompleted) cancelled.complete();
       }).toJS
       ..['getTokenCount'] = (() => Future.value(0.toJS).toJS).toJS
-      ..['delete'] = (() => Future<void>.value().toJS).toJS;
+      ..['close'] = (() => Future<void>.value().toJS).toJS;
     final session = webSessionOver(conversation, modelType: ModelType.gemma4);
     await session.addQueryChunk(const Message(text: 'Hello', isUser: true));
     Object? turnError;

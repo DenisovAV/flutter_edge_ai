@@ -25,7 +25,8 @@ import 'package:litertlm_dart/src/runtime/npu_stacks.dart';
 /// runtime older than the dispatch fails only on real hardware (`Qnn System
 /// library version … is mismatched`).
 ///
-/// LiteRT `5d111371` (the LiteRT-LM d5077e4e pin, native-v0.21.0-dev.20261214)
+/// LiteRT `e12b78b3` (the LiteRT-LM v0.21.0 `a38b9962` pin, native-v0.21.0)
+/// and `5d111371` (d5077e4e, native-v0.21.0-dev.20261214)
 /// pins QAIRT 2.53.0.261127 in `third_party/qairt/workspace.bzl`, the release
 /// of this runtime (on 9fb36391 and 20a7fbbf LiteRT `a5d835ce` pinned
 /// 2.52.1.261105, which Maven Central does not carry, and Android stayed on

@@ -5,13 +5,13 @@ description: Use when running litertlm_dart in a browser (Flutter web, dart2js o
 
 # litertlm_dart on the web
 
-The same `Engine`, `Conversation` and `EmbeddingEngine` run in a browser over `@litert-lm/core` 0.20.0, which the page loads itself. The API is in litertlm-dart-inference; this skill is what differs.
+The same `Engine`, `Conversation` and `EmbeddingEngine` run in a browser over `@litert-lm/core` 0.21.0, which the page loads itself. The API is in litertlm-dart-inference; this skill is what differs.
 
 ## Rules
 
 1. Import `package:litertlm_dart/litertlm_dart.dart` only.
-2. Load exactly `@litert-lm/core` 0.20.0 in `web/index.html` and hand the whole module over once as `window.litertLm`.
-3. Pass `backend: Backend.gpu()` to `EngineConfig` and `EmbeddingEngineConfig`. The default `Backend.cpu()` fails Gemma 4's GPU export at the first send, and is refused outright for embeddings.
+2. Load exactly `@litert-lm/core` 0.21.0 in `web/index.html` and hand the whole module over once as `window.litertLm`.
+3. Leave `backend` unset (defaults to `Backend.gpu()` on the web) or pass `backend: Backend.gpu()` to `EngineConfig` and `EmbeddingEngineConfig`. Passing `Backend.cpu()` fails Gemma 4's GPU export at the first send, and is refused outright for embeddings.
 4. `modelPath` is a URL the page can fetch (`blob:`, `https:`), never a file path.
 5. For Gemma 4 E2B use its GPU export `gemma-4-E2B-it-gpu.litertlm` of 2026-11-11 (2.34 GB). Pass an `https:` URL the page can fetch: a `blob:` URL of more than 2 GB fails in Chrome.
 6. Media goes as bytes (`Content.imageBytes`, `Content.audioBytes`); a file path is refused.
@@ -21,7 +21,7 @@ The same `Engine`, `Conversation` and `EmbeddingEngine` run in a browser over `@
 ```html
 <script type="module">
 window.litertLmReady = (async () => {
-  const m = await import('https://cdn.jsdelivr.net/npm/@litert-lm/core@0.20.0/+esm');
+  const m = await import('https://cdn.jsdelivr.net/npm/@litert-lm/core@0.21.0/+esm');
   window.litertLm = m;
   return m;
 })();
@@ -48,12 +48,12 @@ print(reply.text);
 - **A stuck stop.** A stopped generation that does not end within 30 s makes the page unusable for LiteRT-LM: that turn, `close()` and every later call fail and say so. Reload the page.
 - **Tool results go as user text**: `Tool <name> returned: <JSON>`, one per line, in one user message. `Tool.execute` and the manual loop work as natively; `ToolChoice` other than `ToolChoice.auto` is refused.
 - **Per conversation only:** thinking and `extraContext`. A per-message `maxOutputTokens` is refused; use `ConversationConfig.maxOutputTokens`.
-- **The sampler** of the model file cannot be read: without a `samplerConfig` a conversation samples with 0.8 / 40 / 0.95 / seed 1. Each conversation and each `Session` gets its own sampler, as natively (`@litert-lm/core` 0.20.0, measured on WebGPU with Gemma 4 E2B's GPU export in Chrome 158 on macOS; `Backend.cpu` not measured).
+- **The sampler** of the model file cannot be read: without a `samplerConfig` a conversation samples with 0.8 / 40 / 0.95 / seed 1. Each conversation and each `Session` gets its own sampler, as natively (`@litert-lm/core` 0.21.0, measured on WebGPU with Gemma 4 E2B's GPU export in Chrome 158 on macOS; `Backend.cpu` not measured).
 - **Images and audio** need a `visionBackend` and an `audioBackend`. `maxNumImages` counts the images of the whole conversation (unset: 1 with a vision encoder); an image past it is refused before it is sent. `EngineConfig.visualTokenBudget` needs a `visionBackend` (else an `ArgumentError`) and is not checked against the bundle (unset: 280); `ConversationConfig.visualTokenBudget` is refused.
 - **The context window** (`maxNumTokens`) is passed as given (unset: the bundle's, 8192 for the GPU export). No 1024 floor, no float32 rule.
 - **Sessions** (`Engine.createSession`) take text only, decode whole replies and do not stream.
 - **Response formats** are a `ConstraintUnsupportedException` at `createConversation`.
-- **Refused** (`UnsupportedError` or `ArgumentError`): the NPU, `cacheDir`, `activationDataType`, speculative decoding, `chatTemplate`, `enableToolCallStreaming`, `renderMessageIntoString`, `renderPrefaceIntoString`, `loraRank`, `audioLoraRank`, repetition penalties, no-repeat n-grams, suppressed tokens, a thinking token budget, LoRA, `selectedSignatures`, `tokenize`/`detokenize`, `scoreTargets`, `benchmark()`, `Conversation.getBenchmarkInfo()`, `readBundleInfo`, `readBundleGenericData`.
+- **Refused** (`UnsupportedError` or `ArgumentError`): the NPU, `cacheDir`, `activationDataType`, speculative decoding, `chatTemplate`, `enableToolCallStreaming`, `renderMessageIntoString`, `renderPrefaceIntoString`, `loraRank`, `audioLoraRank`, repetition penalties, no-repeat n-grams, suppressed tokens, a thinking token budget, LoRA, `selectedSignatures`, `tokenize`/`detokenize`, `scoreTargets`, `benchmark()`, `Conversation.getBenchmarkInfo()`, `readBundleInfo`, `readBundleGenericData`, `ModelSync`, `Content.videoFrames`.
 
 ## Embeddings on the web
 

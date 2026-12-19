@@ -24,7 +24,7 @@ const _stub = r'''
                            pinnable: true};
   const EmbeddingEngine = function EmbeddingEngine() {};
   EmbeddingEngine.prototype.computeEmbedding = function () {};
-  EmbeddingEngine.prototype.delete = function () {};
+  EmbeddingEngine.prototype.close = function () {};
   EmbeddingEngine.create = async (settings) => {
     p.settings.push(settings);
     return {
@@ -46,7 +46,7 @@ const _stub = r'''
                     vector.slice(0, options.outputSize) : vector,
                 inputLength: tokens, numChunks: chunks};
       },
-      delete: async () => { p.deletes++; },
+      close: async () => { p.deletes++; },
     };
   };
   window.litertLm = {EmbeddingEngine};
@@ -320,7 +320,7 @@ void main() {
 
   group('an EmbeddingEngine lacking a member the release calls is refused '
       'naming it and the pinned version', () {
-    for (final member in ['computeEmbedding', 'delete']) {
+    for (final member in ['computeEmbedding', 'close']) {
       test(member, () async {
         ((_module['EmbeddingEngine']! as JSObject)['prototype']! as JSObject)
             .delete(member.toJS);

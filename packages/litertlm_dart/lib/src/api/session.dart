@@ -13,14 +13,21 @@ import 'backend.dart' show SpeculativeDecodingConfig;
 import 'config.dart' show LoraConfig, SamplerConfig;
 
 /// A session's setup: Kotlin's `SessionConfig(samplerConfig, loraConfig,
-/// speculativeDecodingConfig)` (Config.kt). Swift has no session API.
+/// speculativeDecodingConfig, maxOutputTokens, applyPromptTemplate)`
+/// (Config.kt). Swift has no session API.
 @immutable
 final class SessionConfig {
   SessionConfig({
     this.samplerConfig,
     this.loraConfig,
     this.speculativeDecoding,
-  });
+    this.maxOutputTokens,
+    this.applyPromptTemplate,
+  }) {
+    if (maxOutputTokens case final max? when max < 1) {
+      throw ArgumentError.value(max, 'maxOutputTokens', 'must be 1 or more');
+    }
+  }
 
   /// The sampler; null takes the model file's, field by field, then 0.8 /
   /// 40 / 0.95 / seed 1, as a conversation's does.
@@ -33,6 +40,14 @@ final class SessionConfig {
   /// Speculative decoding for this session; a field left null inherits the
   /// engine's. Refused on the web.
   final SpeculativeDecodingConfig? speculativeDecoding;
+
+  /// Maximum output tokens per decode response; null uses the model/engine
+  /// default. Must be 1 or more.
+  final int? maxOutputTokens;
+
+  /// Whether the session applies the model's prompt template; null uses the
+  /// runtime default.
+  final bool? applyPromptTemplate;
 }
 
 /// One input of a session's prefill: Kotlin's `InputData` (Session.kt).

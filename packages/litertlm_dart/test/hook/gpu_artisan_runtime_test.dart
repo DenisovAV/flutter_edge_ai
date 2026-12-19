@@ -68,7 +68,7 @@ void main() {
       }
       expect(
         gpuArtisanZipUrlOf(gpuArtisanCApiZip).toString(),
-        endsWith('/v0.20.1/$gpuArtisanZipName'),
+        endsWith('/v0.21.0/$gpuArtisanZipName'),
       );
     },
   );

@@ -30,6 +30,8 @@ const _settings = (
   audioLoraPath: null,
   speculativeMode: null,
   speculativeLenience: null,
+  maxOutputTokens: null,
+  applyPromptTemplate: null,
 );
 
 Future<LiteRtLmLibrary> _openedBy(Future<Object?> Function() call) async {

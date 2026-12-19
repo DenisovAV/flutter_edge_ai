@@ -44,13 +44,13 @@ typedef GpuArtisanZip = ({String name, String sha256});
 /// The C API zip: Android, Linux, macOS and Windows.
 const GpuArtisanZip gpuArtisanCApiZip = (
   name: gpuArtisanZipName,
-  sha256: '0868ebc7862bd75dba0199458b03f6cf8daeffb64024ecaef29c763ab1a5157d',
+  sha256: '798d425d570e70a2d505e64e22658cd7791cbc449259e2b40b15c0268faf03b7',
 );
 
 /// The iOS xcframework zip.
 const GpuArtisanZip gpuArtisanIosZip = (
   name: gpuArtisanIosZipName,
-  sha256: 'f7f688d9e76d3648a947f1fa750b4435798fedb6aa15d02df617ead4ef5c9d28',
+  sha256: '1bc82b9f478bd4dff4435adf8c23ebf499aa1891c44240a79476b916c7fa5ec5',
 );
 
 /// Where [zip] is published.

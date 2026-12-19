@@ -16,11 +16,11 @@ const webSessionMembers = [
   'runDecode',
   'cancel',
   'clone',
-  'delete',
+  'close',
 ];
 
 /// The members of a session's `Responses` this release calls.
-const webResponsesMembers = ['getTexts', 'delete'];
+const webResponsesMembers = ['getTexts', 'close'];
 
 /// What a [WebSessionHandle] needs of the engine that made it: its open
 /// sessions, whether its close has begun, and the creates that close waits
@@ -58,9 +58,9 @@ final class WebSessionHandle implements SessionHandle {
   ) async {
     final missing = liteRtLmWebObjectMissing(js, webSessionMembers);
     if (missing.isNotEmpty || owner.closed) {
-      if (!missing.contains('delete')) {
+      if (!missing.contains('close')) {
         try {
-          await awaitIfThenable(js.delete());
+          await awaitIfThenable(js.close());
         } catch (e) {
           noteWebDeleteFailure('A session', e);
         }
@@ -156,8 +156,8 @@ final class WebSessionHandle implements SessionHandle {
       final texts = responses.getTexts().toDart;
       return texts.isEmpty ? '' : texts.first.toDart;
     } finally {
-      // Deleted also when refused, if it can be: nobody else would.
-      if (!missing.contains('delete')) responses.delete();
+      // Closed also when refused, if it can be: nobody else would.
+      if (!missing.contains('close')) responses.close();
     }
   }
 
@@ -231,7 +231,7 @@ final class WebSessionHandle implements SessionHandle {
       }
       await _pageLock.run(() async {
         try {
-          await awaitIfThenable(_js.delete());
+          await awaitIfThenable(_js.close());
         } catch (e) {
           noteWebDeleteFailure('A session', e);
         }

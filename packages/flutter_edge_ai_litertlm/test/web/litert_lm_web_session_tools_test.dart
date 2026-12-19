@@ -25,7 +25,7 @@ import 'web_session_fixture.dart';
   final iterator = JSObject()
     ..['next'] = (() => Future<JSObject>.value(done).toJS).toJS;
   final conversation = JSObject()
-    ..['sendMessageStreaming'] = ((JSAny? message) {
+    ..['sendMessageStream'] = ((JSAny? message) {
       sent.add(message);
       return iterator;
     }).toJS
@@ -43,7 +43,7 @@ import 'web_session_fixture.dart';
       }.jsify();
       return Future<JSArray<JSAny?>>.value([message, reply].toJS).toJS;
     }).toJS
-    ..['delete'] = (() => Future<void>.value().toJS).toJS;
+    ..['close'] = (() => Future<void>.value().toJS).toJS;
   return (conversation: conversation, sent: sent);
 }
 

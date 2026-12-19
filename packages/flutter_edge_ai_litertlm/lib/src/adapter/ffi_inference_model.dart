@@ -1424,6 +1424,7 @@ base class FfiInferenceModelSession extends InferenceModelSession
     final raw = _nativeTools ? StringBuffer() : null;
     _lastRawResponse = null;
     await for (final chunk in _turn(message, toolChoice: toolChoice)) {
+      if (chunk.isEndOfTurn) continue;
       if (firstChunkMs == null) {
         firstChunkMs = genSw.elapsedMilliseconds;
         runtimeLog(

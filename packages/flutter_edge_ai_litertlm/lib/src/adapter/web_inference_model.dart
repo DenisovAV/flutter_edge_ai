@@ -943,6 +943,7 @@ base class LiteRtLmWebSession extends InferenceModelSession
                   letGo();
                   return;
                 }
+                if (piece.isEndOfTurn) return;
                 if (firstChunkMs == null) {
                   firstChunkMs = genSw.elapsedMilliseconds;
                   if (kDebugMode) {

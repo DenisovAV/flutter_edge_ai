@@ -66,7 +66,7 @@ void main() {
     _eval('''window.__deleted = false; window.__finishDelete = null;
       window.litertLm.Engine.create = ((create) => async (s) => {
         const e = await create(s);
-        e.delete = () => new Promise((resolve) => {
+        e.close = () => new Promise((resolve) => {
           window.__finishDelete = () => { window.__deleted = true; resolve(); };
         });
         return e;

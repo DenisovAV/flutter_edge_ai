@@ -282,6 +282,11 @@ String freshConversationChunkAssumedNote(int chunk, String why) =>
 const streamProxyV1Entries = [
   'stream_proxy_create_v1',
   'stream_proxy_destroy_v1',
+  'stream_proxy_create_v2',
+  'stream_proxy_destroy_v2',
+  'stream_proxy_model_sync_bridge_create',
+  'stream_proxy_model_sync_bridge_complete',
+  'stream_proxy_model_sync_bridge_destroy',
 ];
 
 /// Frees the proxy of a send `litert_lm_conversation_send_message_stream`
@@ -340,6 +345,32 @@ typedef _ProxyCreateNative =
       Pointer<Pointer<NativeFunction<StreamCallbackNative>>> outProxyFn,
     );
 typedef _ProxyCreateDart = _ProxyCreateNative;
+
+/// Callback typedef with Uint8 for bool (C _Bool = 1 byte), C API 1.2.0
+/// variant carrying optional final-chunk `finish_reason` and
+/// `executor_stats_json`.
+typedef StreamCallbackV2Native =
+    Void Function(
+      Pointer<Void> callbackData,
+      Pointer<Char> chunk,
+      Uint8 isFinal,
+      Pointer<Char> errorMsg,
+      Pointer<Char> finishReason,
+      Pointer<Char> executorStatsJson,
+    );
+
+typedef _ProxyCreateV2Native =
+    Pointer<Void> Function(
+      Pointer<NativeFunction<StreamCallbackV2Native>> dartCallback,
+      Pointer<Void> dartData,
+      Pointer<Void> getText,
+      Pointer<Void> getError,
+      Pointer<Void> isFinal,
+      Pointer<Void> getFinishReason,
+      Pointer<Void> getExecutorStatsJson,
+      Pointer<Pointer<NativeFunction<StreamCallbackNative>>> outProxyFn,
+    );
+typedef _ProxyCreateV2Dart = _ProxyCreateV2Native;
 
 /// Free a strdup'd string from the proxy callback.
 typedef _ProxyFreeStringNative = Void Function(Pointer<Char> str);
@@ -1154,6 +1185,7 @@ class EngineCreateRequest {
     this.benchmarkPrefillTokens,
     this.benchmarkDecodeTokens,
     this.maxVisionTokensPerImage,
+    this.kvCacheType,
     this.library = LiteRtLmLibrary.own,
   });
 
@@ -1213,6 +1245,10 @@ class EngineCreateRequest {
   /// `engine_settings_set_max_vision_tokens_per_image`
   /// (`EngineConfig.visualTokenBudget`); null leaves the bundle's.
   final int? maxVisionTokensPerImage;
+
+  /// `litert_lm_experimental_engine_settings_set_kv_cache_type`
+  /// (`EngineConfig.kvCacheType`); null leaves the runtime default.
+  final int? kvCacheType;
 
   /// The C API's number; null leaves the engine's own choice.
   final int? activationDataType;
@@ -1544,6 +1580,17 @@ EngineCreateResult createEngineWith(
           b.litert_lm_engine_settings_set_activation_data_type(
             settings,
             LiteRtLmActivationDataType.fromValue(activationDataType),
+          ),
+        );
+      }
+
+      final kvCacheType = r.kvCacheType;
+      if (kvCacheType != null) {
+        setter(
+          'litert_lm_experimental_engine_settings_set_kv_cache_type',
+          b.litert_lm_experimental_engine_settings_set_kv_cache_type(
+            settings,
+            LiteRtLmKvCacheType.fromValue(kvCacheType),
           ),
         );
       }
@@ -1938,11 +1985,15 @@ class LiteRtLmFfiClient {
   // ignore: unused_field
   DynamicLibrary? _proxyLib;
 
-  /// `stream_proxy_create_v1` and the accessors every stream is created with.
+  /// `stream_proxy_create_v1` / `stream_proxy_create_v2` and the accessors
+  /// every stream is created with.
   _ProxyCreateDart? _proxyCreate;
+  _ProxyCreateV2Dart? _proxyCreateV2;
   Pointer<Void> _chunkGetText = nullptr;
   Pointer<Void> _chunkGetError = nullptr;
   Pointer<Void> _chunkIsFinal = nullptr;
+  Pointer<Void> _chunkGetFinishReason = nullptr;
+  Pointer<Void> _chunkGetExecutorStatsJson = nullptr;
   List<String> _missingChunkAccessors = const [];
 
   /// The loaded libLiteRtLm exports
@@ -2244,10 +2295,22 @@ class LiteRtLmFfiClient {
     _chunkGetText = find('litert_lm_stream_chunk_get_text', missing);
     _chunkGetError = find('litert_lm_stream_chunk_get_error', missing);
     _chunkIsFinal = find('litert_lm_stream_chunk_is_final', missing);
+    _chunkGetFinishReason =
+        lib.providesSymbol('litert_lm_stream_chunk_get_finish_reason')
+        ? lib.lookup<Void>('litert_lm_stream_chunk_get_finish_reason')
+        : nullptr;
+    _chunkGetExecutorStatsJson =
+        lib.providesSymbol('litert_lm_stream_chunk_get_executor_stats_json')
+        ? lib.lookup<Void>('litert_lm_stream_chunk_get_executor_stats_json')
+        : nullptr;
     _missingChunkAccessors = missing;
     _proxyCreate = proxyLib
         .lookupFunction<_ProxyCreateNative, _ProxyCreateDart>(
           'stream_proxy_create_v1',
+        );
+    _proxyCreateV2 = proxyLib
+        .lookupFunction<_ProxyCreateV2Native, _ProxyCreateV2Dart>(
+          'stream_proxy_create_v2',
         );
   }
 
@@ -2266,6 +2329,12 @@ class LiteRtLmFfiClient {
   /// for any load (StreamProxy, and on Windows and Linux the GPU libraries
   /// Google's library finds already loaded: the shader compiler and Dawn),
   /// then returns Google's library as `lib` ([openGpuArtisanLibrary]).
+  /// Opens this package's own `libLiteRtLm` and `StreamProxy` libraries using
+  /// the same loader and build check as engine initialization.
+  @internal
+  static ({DynamicLibrary lib, DynamicLibrary proxyLib})
+  openOwnNativeLibraries() => _openNativeLibraries();
+
   static ({DynamicLibrary lib, DynamicLibrary proxyLib}) _openNativeLibraries({
     Pointer<Void>? Function(String path) preload = _preloadNothing,
     LiteRtLmLibrary library = LiteRtLmLibrary.own,
@@ -2584,11 +2653,12 @@ class LiteRtLmFfiClient {
           rewind: _hasTurnRewind,
         );
       }
+      // Both stream_proxy_destroy_v1 and stream_proxy_destroy_v2 call proxy_free.
       _proxyDestroy = proxyLib
           .lookupFunction<
             Void Function(Pointer<Void>),
             void Function(Pointer<Void>)
-          >('stream_proxy_destroy_v1');
+          >('stream_proxy_destroy_v2');
       _proxyFreeString = proxyLib
           .lookupFunction<_ProxyFreeStringNative, _ProxyFreeStringDart>(
             'stream_proxy_free_string',
@@ -2731,6 +2801,7 @@ class LiteRtLmFfiClient {
     int? thinkingTokenBudget,
     BenchmarkTokens? benchmarkTokens,
     int? maxVisionTokensPerImage,
+    int? kvCacheType,
     LiteRtLmLibrary library = LiteRtLmLibrary.own,
   }) async {
     if (library == LiteRtLmLibrary.gpuArtisan && backend != 'gpu') {
@@ -2886,6 +2957,7 @@ class LiteRtLmFfiClient {
         numThreads: numThreads,
         activationDataType: activationDataType,
         maxVisionTokensPerImage: maxVisionTokensPerImage,
+        kvCacheType: kvCacheType,
         nativeLogLevel: nativeLogLevel,
         dispatchLibDir: npuDispatchDir,
         useHwMaskingForNpu: useHwMasking,
@@ -4294,7 +4366,7 @@ class LiteRtLmFfiClient {
         ? extraContext.toNativeUtf8()
         : nullptr;
 
-    late final NativeCallable<StreamCallbackNative> callable;
+    void Function()? closeCallable;
 
     var nativeReleased = false;
     final gate = SendCallGate(
@@ -4307,16 +4379,24 @@ class LiteRtLmFfiClient {
     void releaseNative() {
       if (nativeReleased) return;
       nativeReleased = true;
-      callable.close();
+      closeCallable?.call();
       gate.release();
     }
 
-    void onChunk(Pointer<Char> chunk, int isFinal, Pointer<Char> errorMsg) {
+    void onChunk(
+      Pointer<Char> chunk,
+      int isFinal,
+      Pointer<Char> errorMsg,
+      Pointer<Char> finishReason,
+      Pointer<Char> executorStatsJson,
+    ) {
       if (errorMsg != nullptr && errorMsg.address != 0) {
         final error = decodeNativeString(errorMsg, maxBytes: _maxErrorBytes);
         _proxyFreeString!(errorMsg); // free strdup'd string
         // The proxy copies the chunk's text too, error or not.
         if (chunk != nullptr) _proxyFreeString!(chunk);
+        if (finishReason != nullptr) _proxyFreeString!(finishReason);
+        if (executorStatsJson != nullptr) _proxyFreeString!(executorStatsJson);
         // stopGeneration() (and any other caller-initiated cancel) surfaces
         // here as a CANCELLED error from native. That's not an error from
         // the API consumer's perspective — the stream just stops cleanly
@@ -4338,13 +4418,46 @@ class LiteRtLmFfiClient {
         return;
       }
 
+      String? finish;
+      if (finishReason != nullptr && finishReason.address != 0) {
+        finish = decodeNativeString(finishReason);
+        _proxyFreeString!(finishReason);
+      }
+      String? statsRaw;
+      if (executorStatsJson != nullptr && executorStatsJson.address != 0) {
+        statsRaw = decodeNativeString(executorStatsJson);
+        _proxyFreeString!(executorStatsJson);
+      }
+
       if (chunk != nullptr && chunk.address != 0) {
         final text = decodeNativeString(chunk);
         _proxyFreeString!(chunk); // free strdup'd string
-        send.chunk(text);
+        if (text.isNotEmpty || (finish == null && statsRaw == null)) {
+          send.chunk(text);
+        }
       }
 
       if (isFinal != 0) {
+        if (finish != null || statsRaw != null) {
+          Object? statsDecoded;
+          if (statsRaw != null) {
+            try {
+              statsDecoded = jsonDecode(statsRaw);
+            } on FormatException {
+              statsDecoded = null;
+            }
+          }
+          if (finish != null || statsDecoded is Map<String, Object?>) {
+            send.chunk(
+              jsonEncode(<String, Object?>{
+                'role': 'assistant',
+                'finish_reason': ?finish,
+                if (statsDecoded is Map<String, Object?>)
+                  'executor_stats': statsDecoded,
+              }),
+            );
+          }
+        }
         gate.end(() {
           // See the error path above: native getters cannot overlap the
           // spawned send call on this conversation.
@@ -4359,27 +4472,54 @@ class LiteRtLmFfiClient {
     // NativeCallable.listener is thread-safe — the callback can be
     // invoked from the native background thread that LiteRT-LM uses
     // for streaming, and Dart will marshal it to the right isolate.
-    // Dart callback — receives heap-copied strings from proxy
-    callable = NativeCallable<StreamCallbackNative>.listener((
-      Pointer<Void> data,
-      Pointer<Char> chunk,
-      int isFinal,
-      Pointer<Char> errorMsg,
-    ) {
-      // A throw here would leave the turn — and the engine lock — running
-      // forever; end it as failed instead.
-      try {
-        onChunk(chunk, isFinal, errorMsg);
-      } catch (e) {
-        if (!send.turn.hasEnded) {
-          gate.end(() => send.failed(e));
-          releaseNative();
+    // Production always uses stream_proxy_create_v2; streamForTest may supply
+    // only the v1 factory.
+    final createProxyV2 = _proxyCreateV2;
+    final createProxyV1 = _proxyCreate;
+    Pointer<NativeFunction<StreamCallbackV2Native>>? v2Fn;
+    Pointer<NativeFunction<StreamCallbackNative>>? v1Fn;
+    if (createProxyV2 != null) {
+      final callable = NativeCallable<StreamCallbackV2Native>.listener((
+        Pointer<Void> data,
+        Pointer<Char> chunk,
+        int isFinal,
+        Pointer<Char> errorMsg,
+        Pointer<Char> finishReason,
+        Pointer<Char> executorStatsJson,
+      ) {
+        // A throw here would leave the turn — and the engine lock — running
+        // forever; end it as failed instead.
+        try {
+          onChunk(chunk, isFinal, errorMsg, finishReason, executorStatsJson);
+        } catch (e) {
+          if (!send.turn.hasEnded) {
+            gate.end(() => send.failed(e));
+            releaseNative();
+          }
         }
-      }
-    });
+      });
+      closeCallable = callable.close;
+      v2Fn = callable.nativeFunction;
+    } else {
+      final callable = NativeCallable<StreamCallbackNative>.listener((
+        Pointer<Void> data,
+        Pointer<Char> chunk,
+        int isFinal,
+        Pointer<Char> errorMsg,
+      ) {
+        try {
+          onChunk(chunk, isFinal, errorMsg, nullptr, nullptr);
+        } catch (e) {
+          if (!send.turn.hasEnded) {
+            gate.end(() => send.failed(e));
+            releaseNative();
+          }
+        }
+      });
+      closeCallable = callable.close;
+      v1Fn = callable.nativeFunction;
+    }
 
-    // Create proxy that strdup's strings before forwarding to Dart callback
-    final createProxy = _proxyCreate!;
     if (_missingChunkAccessors.isNotEmpty) {
       releaseNative();
       send.failed(StateError('no stream-chunk accessors'));
@@ -4411,14 +4551,25 @@ class LiteRtLmFfiClient {
     }
 
     final outProxyFn = calloc<Pointer<NativeFunction<StreamCallbackNative>>>();
-    final proxyData = createProxy(
-      callable.nativeFunction,
-      nullptr,
-      _chunkGetText,
-      _chunkGetError,
-      _chunkIsFinal,
-      outProxyFn,
-    );
+    final proxyData = createProxyV2 != null
+        ? createProxyV2(
+            v2Fn!,
+            nullptr,
+            _chunkGetText,
+            _chunkGetError,
+            _chunkIsFinal,
+            _chunkGetFinishReason,
+            _chunkGetExecutorStatsJson,
+            outProxyFn,
+          )
+        : createProxyV1!(
+            v1Fn!,
+            nullptr,
+            _chunkGetText,
+            _chunkGetError,
+            _chunkIsFinal,
+            outProxyFn,
+          );
     final proxyFn = outProxyFn.value;
     calloc.free(outProxyFn);
 
@@ -4430,7 +4581,8 @@ class LiteRtLmFfiClient {
       releaseNative();
       send.failed(StateError('no stream proxy'));
       throw StateError(
-        'stream_proxy_create_v1 returned null, so no generation was started '
+        '${createProxyV2 != null ? 'stream_proxy_create_v2' : 'stream_proxy_create_v1'} '
+        'returned null, so no generation was started '
         '(an allocation failure in StreamProxy). See #453.',
       );
     }
@@ -6148,6 +6300,20 @@ class LiteRtLmFfiClient {
       } finally {
         calloc.free(window);
       }
+      final initToFirstTokenOut = calloc<Double>();
+      final double initToFirstTokenSeconds;
+      try {
+        initToFirstTokenSeconds =
+            b.litert_lm_benchmark_info_get_init_to_first_token_time_in_second(
+                  info,
+                  initToFirstTokenOut,
+                ) ==
+                liteRtLmStatusOk
+            ? initToFirstTokenOut.value
+            : 0.0;
+      } finally {
+        calloc.free(initToFirstTokenOut);
+      }
       return (
         initSeconds: number(
           'litert_lm_benchmark_info_get_total_init_time_in_second',
@@ -6158,6 +6324,7 @@ class LiteRtLmFfiClient {
           'litert_lm_benchmark_info_get_time_to_first_token',
           (o) => b.litert_lm_benchmark_info_get_time_to_first_token(info, o),
         ),
+        initToFirstTokenSeconds: initToFirstTokenSeconds,
         prefill: prefill,
         decode: decode,
         maxNumTokens: maxNumTokens,

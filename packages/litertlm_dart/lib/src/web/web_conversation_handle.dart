@@ -265,6 +265,25 @@ final class WebConversationHandle
     }
   }
 
+  static bool _isWebGpuDeviceLost(Object error) {
+    if (error.isA<JSObject>()) {
+      final js = error as JSObject;
+      final code = js['code'];
+      if (code.isA<JSString>() &&
+          (code as JSString).toDart == 'WEBGPU_DEVICE_LOST') {
+        return true;
+      }
+      final name = js['name'];
+      if (name.isA<JSString>() &&
+          (name as JSString).toDart == 'WebGpuDeviceLostError') {
+        return true;
+      }
+    }
+    final text = '$error';
+    return text.contains('WEBGPU_DEVICE_LOST') ||
+        text.contains('WebGpuDeviceLostError');
+  }
+
   static bool _isContextFull(Object error) =>
       '$error'.contains('Max number of tokens reached') ||
       '$error'.contains('Input token ids are too long');
@@ -439,7 +458,18 @@ final class WebConversationHandle
     }
 
     void start() {
-      final stream = _conversation.sendMessageStreaming(message);
+      final JSObject? sendOptions =
+          enableThinking != _enableThinking ||
+              options.thinkingTokenBudget != null
+          ? (JSObject()
+              ..['thinkingConfig'] = <String, Object>{
+                'enableThinking': enableThinking,
+                'thinkingTokenBudget': ?options.thinkingTokenBudget,
+              }.jsify())
+          : null;
+      final stream = sendOptions == null
+          ? _conversation.sendMessageStream(message)
+          : _conversation.sendMessageStream(message, sendOptions);
       turn.sent = true;
       _images += _imagesIn([turn.message]);
       final JsAsyncIterator iterator;
@@ -518,12 +548,17 @@ final class WebConversationHandle
               final json = _stringify(value);
               // Bookkeeping for a stop only: a chunk it cannot read keeps
               // nothing, and the chunk still goes to the listener.
-              turn.raw.write(json);
               try {
-                // As natively: any chunk with text, a thought or a tool call
-                // counts, and the kept reply is the text without thoughts.
-                if (extractResponseText(json).isNotEmpty) turn.streamed = true;
-                turn.reply.write(messageFromChunk(json).text);
+                final piece = messageFromChunk(json);
+                if (!piece.isEndOfTurn) {
+                  turn.raw.write(json);
+                  // As natively: any chunk with text, a thought or a tool call
+                  // counts, and the kept reply is the text without thoughts.
+                  if (extractResponseText(json).isNotEmpty) {
+                    turn.streamed = true;
+                  }
+                  turn.reply.write(piece.text);
+                }
               } catch (e) {
                 runtimeLog('[WebConversationHandle] unreadable chunk: $e');
               }
@@ -569,7 +604,9 @@ final class WebConversationHandle
             // (M1, N5): the rebuild leaves it out.
             _failed = turn.message;
             _historyLength += 1;
-            if (_isContextFull(error)) {
+            if (_isWebGpuDeviceLost(error)) {
+              _rebuildCause = 'a lost WebGPU device';
+            } else if (_isContextFull(error)) {
               _rebuildCause = 'a message too long for the context window';
               _lastTurnEnd = NativeLastTurnEnd.contextFull;
             } else {
@@ -797,10 +834,16 @@ final class WebConversationHandle
 
   /// A runtime error as the typed exception the shared `Conversation` maps;
   /// errors already typed pass as they are.
-  static Object _typed(Object error) =>
-      error is Error || error is LiteRtLmNativeException
-      ? error
-      : LiteRtLmNativeException('$liteRtLmWebRuntime failed the turn: $error');
+  static Object _typed(Object error) {
+    if (error is Error || error is LiteRtLmNativeException) return error;
+    if (_isWebGpuDeviceLost(error)) {
+      return LiteRtLmNativeException(
+        'WebGPU device was lost ($error). Close the engine and recreate it '
+        'to recover.',
+      );
+    }
+    return LiteRtLmNativeException('$liteRtLmWebRuntime failed the turn: $error');
+  }
 
   static String _stringifySafe(JSAny value) {
     try {
@@ -832,14 +875,6 @@ final class WebConversationHandle
     bool enableThinking,
     SendOptions options,
   ) {
-    if (enableThinking != _enableThinking) {
-      return UnsupportedError(
-        'On the web ($liteRtLmWebRuntime) thinking is set per conversation, '
-        'in its ConversationConfig.thinkingConfig; this conversation has it '
-        '${_enableThinking ? 'on' : 'off'}, so a message cannot turn it '
-        '${enableThinking ? 'on' : 'off'}.',
-      );
-    }
     if (!_jsonEquals(options.extraContext, _extraContext)) {
       return UnsupportedError(
         'On the web ($liteRtLmWebRuntime) template variables are set per '
@@ -851,7 +886,6 @@ final class WebConversationHandle
       if (options.repetitionPenalty != null) 'repetitionPenaltyConfig',
       if (options.noRepeatNgram != null) 'noRepeatNgramConfig',
       if (options.suppressTokens != null) 'suppressTokens',
-      if (options.thinkingTokenBudget != null) 'a thinking token budget',
       // Its SessionConfig.maxOutputTokens is fixed when the conversation is
       // created.
       if (options.maxOutputTokens != null) 'maxOutputTokens',
@@ -878,6 +912,11 @@ final class WebConversationHandle
     }
     if (json case {'content': final List<Object?> parts}) {
       for (final part in parts) {
+        if (part case {'type': 'video'}) {
+          return UnsupportedError(
+            'Video frames are not supported on the web ($liteRtLmWebRuntime).',
+          );
+        }
         if (part case {'type': 'image' || 'audio', 'path': _}) {
           return UnsupportedError(webMediaPathMessage);
         }
@@ -1061,7 +1100,7 @@ final class WebConversationHandle
       '(${_preface.length + replay.length} messages replayed)',
     );
     try {
-      await awaitIfThenable(old.delete());
+      await awaitIfThenable(old.close());
     } catch (e) {
       noteWebDeleteFailure('A stopped conversation', e);
     }
@@ -1195,7 +1234,7 @@ final class WebConversationHandle
         if (_pageLock.poison case final poison?) throw poison;
       }
       try {
-        await awaitIfThenable(_conversation.delete());
+        await awaitIfThenable(_conversation.close());
       } catch (e) {
         noteWebDeleteFailure('A conversation', e);
       }

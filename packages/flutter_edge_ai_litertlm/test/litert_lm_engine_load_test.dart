@@ -152,6 +152,7 @@ class _FakeHost extends EngineHost implements LiteRtLmNpuHost {
     required LiteRtLmLogLevel? nativeLogLevel,
     BenchmarkTokens? benchmarkTokens,
     int? maxVisionTokensPerImage,
+    int? kvCacheType,
     LiteRtLmLibrary library = LiteRtLmLibrary.own,
   }) async {
     libraries.add(library);
@@ -232,6 +233,7 @@ class _InitCapturingClient extends LiteRtLmFfiClient {
     int? thinkingTokenBudget,
     BenchmarkTokens? benchmarkTokens,
     int? maxVisionTokensPerImage,
+    int? kvCacheType,
     LiteRtLmLibrary library = LiteRtLmLibrary.own,
   }) async {
     this.gpuActivationReason = gpuActivationReason;

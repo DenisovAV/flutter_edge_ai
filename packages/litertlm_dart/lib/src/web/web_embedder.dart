@@ -124,6 +124,7 @@ final class LiteRtLmWebEngineSettings {
     this.audioBackend,
     this.minInputLength,
     this.visionTokensPerImage,
+    this.minVisionTokensPerImage,
   });
 
   /// A URL the runtime's `fetch()` can read: `blob:` or `https:`.
@@ -135,6 +136,7 @@ final class LiteRtLmWebEngineSettings {
   final int maxInputLength;
   final int? minInputLength;
   final int? visionTokensPerImage;
+  final int? minVisionTokensPerImage;
 
   @override
   String toString() =>
@@ -309,6 +311,7 @@ final class LiteRtLmWebEmbedderConfig {
     required this.revokeUrl,
     this.declaredMedia = const {},
     this.visionTokensPerImage = liteRtLmDefaultVisionTokensPerImage,
+    this.minVisionTokensPerImage,
     this.backend = LiteRtLmWebBackend.gpu,
     this.audioBackend = liteRtLmWebAudioBackend,
     this.maxInputLength = liteRtLmMaxInputLength,
@@ -339,6 +342,10 @@ final class LiteRtLmWebEmbedderConfig {
 
   /// Vision tokens per image (D25): 140 or 70, checked by `describe()`.
   final int visionTokensPerImage;
+
+  /// Smallest vision signature in tokens per image to prepare; null leaves the
+  /// runtime default.
+  final int? minVisionTokensPerImage;
 
   /// The backend of the text tower, and of the vision tower when images are
   /// declared: WebGPU. CPU is left selectable for the drive suite, which
@@ -784,6 +791,7 @@ final class LiteRtLmWebEmbedder {
       maxInputLength: _config.maxInputLength,
       minInputLength: _config.minInputLength,
       visionTokensPerImage: images ? _config.visionTokensPerImage : null,
+      minVisionTokensPerImage: images ? _config.minVisionTokensPerImage : null,
     );
     try {
       _engine = await _config.runtime.create(settings);

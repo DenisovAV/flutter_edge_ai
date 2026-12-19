@@ -16,6 +16,7 @@ import 'package:ffi/ffi.dart';
 import 'package:meta/meta.dart' show visibleForTesting;
 
 import '../api/model_sync_types.dart';
+import '../runtime/errors.dart' show LiteRtLmNativeException;
 import 'litert_lm_bindings.dart';
 import 'litert_lm_client.dart' show LiteRtLmFfiClient, LiteRtLmLastErrorRead;
 import 'litert_lm_status.dart';
@@ -32,6 +33,7 @@ const _kStatusUnauthenticated = 16;
 
 const _chunkSize = 256 * 1024;
 const _maxRedirects = 5;
+const _maxInt64 = 0x7fffffffffffffff;
 
 typedef _ModelSyncDartListenerNative =
     Void Function(
@@ -146,6 +148,13 @@ final class ModelSync {
     Map<String, String>? headers,
     Duration timeout = const Duration(seconds: 30),
   }) {
+    final initialScheme = url.scheme.toLowerCase();
+    if (initialScheme != 'http' && initialScheme != 'https') {
+      throw ArgumentError.value(url, 'url', 'must use http or https scheme');
+    }
+    if (timeout <= Duration.zero) {
+      throw ArgumentError.value(timeout, 'timeout', 'must be positive');
+    }
     final initialHeaders = headers == null
         ? const <String, String>{}
         : Map<String, String>.unmodifiable(headers);
@@ -156,8 +165,16 @@ final class ModelSync {
         );
       }
       if (length == 0) return;
+      if (length > _maxInt64 - offset) {
+        throw RangeError(
+          'Byte range overflows 64-bit signed integer '
+          '(offset: $offset, length: $length).',
+        );
+      }
 
-      final client = HttpClient()..connectionTimeout = timeout;
+      final client = HttpClient()
+        ..connectionTimeout = timeout
+        ..autoUncompress = false;
       try {
         var currentUri = url;
         var currentHeaders = Map<String, String>.of(initialHeaders);
@@ -176,7 +193,7 @@ final class ModelSync {
           final res = await request.close().timeout(timeout);
           if (_isRedirect(res.statusCode)) {
             final location = res.headers.value(HttpHeaders.locationHeader);
-            await res.drain<void>().timeout(timeout);
+            await res.drain<void>().timeout(timeout).catchError((_) {});
             if (location == null || redirects >= _maxRedirects) {
               throw HttpRangeStatusException(
                 res.statusCode,
@@ -189,9 +206,8 @@ final class ModelSync {
             final nextUri = currentUri.resolve(location);
             final scheme = nextUri.scheme.toLowerCase();
             if (scheme != 'http' && scheme != 'https') {
-              throw HttpException(
+              throw FormatException(
                 'Unsupported redirect scheme "${nextUri.scheme}" for $nextUri',
-                uri: currentUri,
               );
             }
             if (!_sameOrigin(currentUri, nextUri)) {
@@ -221,16 +237,25 @@ final class ModelSync {
               caseSensitive: false,
             ).firstMatch(contentRange.trim());
             if (match == null) {
-              await response.drain<void>().timeout(timeout);
-              throw HttpException(
+              await response.drain<void>().timeout(timeout).catchError((_) {});
+              throw FormatException(
                 'Invalid Content-Range header: $contentRange',
-                uri: currentUri,
               );
             }
-            final start = int.parse(match.group(1)!);
-            final end = int.parse(match.group(2)!);
-            if (start != offset || end < start || (end - start + 1) > length) {
-              await response.drain<void>().timeout(timeout);
+            final start = int.tryParse(match.group(1)!);
+            final end = int.tryParse(match.group(2)!);
+            final totalStr = match.group(3)!;
+            final total = totalStr == '*' ? null : int.tryParse(totalStr);
+            if (start == null ||
+                end == null ||
+                (totalStr != '*' && total == null)) {
+              await response.drain<void>().timeout(timeout).catchError((_) {});
+              throw FormatException(
+                'Invalid Content-Range header: $contentRange',
+              );
+            }
+            if (start != offset || end < start || (end - start) >= length) {
+              await response.drain<void>().timeout(timeout).catchError((_) {});
               throw HttpRangeStatusException(
                 statusCode,
                 currentUri,
@@ -240,13 +265,24 @@ final class ModelSync {
               );
             }
             expectedBytes = end - start + 1;
+            if (total != null &&
+                (end >= total ||
+                    (expectedBytes < length && end != total - 1))) {
+              await response.drain<void>().timeout(timeout).catchError((_) {});
+              throw HttpRangeStatusException(
+                statusCode,
+                currentUri,
+                message:
+                    'unexpected Content-Range "$contentRange" for '
+                    'bytes=$offset-${offset + length - 1}',
+              );
+            }
           }
           var written = 0;
           await for (final chunk in response.timeout(timeout)) {
             if (written + chunk.length > length) {
-              throw HttpException(
+              throw FormatException(
                 'Server returned more bytes than requested ($length).',
-                uri: currentUri,
               );
             }
             writer.write(
@@ -254,9 +290,12 @@ final class ModelSync {
             );
             written += chunk.length;
           }
-          if (expectedBytes != null && written != expectedBytes) {
+          final want =
+              expectedBytes ??
+              (response.contentLength >= 0 ? response.contentLength : length);
+          if (written != want) {
             throw HttpException(
-              'Truncated 206 response: expected $expectedBytes bytes, '
+              'Truncated 206 response: expected $want bytes, '
               'got $written.',
               uri: currentUri,
             );
@@ -300,10 +339,20 @@ final class ModelSync {
               message: 'offset $offset exceeds response size',
             );
           }
+          if (response.contentLength >= 0) {
+            final available = response.contentLength - offset;
+            final want = available < length ? available : length;
+            if (written < want) {
+              throw HttpException(
+                'Truncated 200 response: expected $want bytes, got $written.',
+                uri: currentUri,
+              );
+            }
+          }
           return;
         }
 
-        await response.drain<void>().timeout(timeout);
+        await response.drain<void>().timeout(timeout).catchError((_) {});
         throw HttpRangeStatusException(statusCode, currentUri);
       } finally {
         client.close(force: true);
@@ -381,6 +430,9 @@ final class ModelSync {
       Pointer<Void> bridgePtr,
     ) {
       unawaited(() async {
+        lastFetcherError = null;
+        lastFetcherStack = null;
+        lastFetcherCode = null;
         final writer = _NativeRangeWriter(
           bindings,
           writerPtr.cast<LiteRtLmModelSyncRangeWriter>(),
@@ -393,7 +445,9 @@ final class ModelSync {
           lastFetcherError = e;
           lastFetcherStack = st;
           lastFetcherCode = status;
-          writer.setError('$e');
+          try {
+            writer.setError('$e');
+          } on Object catch (_) {}
         } finally {
           writer.close();
           bridgeComplete(bridgePtr, status);
@@ -430,8 +484,11 @@ final class ModelSync {
       );
       if (result.code != liteRtLmStatusOk) {
         if (lastFetcherError != null && lastFetcherCode == result.code) {
+          final error = lastFetcherError!;
           Error.throwWithStackTrace(
-            lastFetcherError!,
+            error is LiteRtLmCallException
+                ? LiteRtLmNativeException(error.toString())
+                : error,
             lastFetcherStack ?? StackTrace.current,
           );
         }
@@ -440,7 +497,9 @@ final class ModelSync {
           _ModelSyncOp.update => 'litert_lm_model_sync_update',
           _ModelSyncOp.cacheSync => 'litert_lm_model_sync_cache_sync',
         };
-        throw LiteRtLmCallException(callName, result.code, result.error);
+        throw LiteRtLmNativeException(
+          LiteRtLmCallException(callName, result.code, result.error).toString(),
+        );
       }
       return result;
     } finally {
@@ -789,9 +848,8 @@ int modelSyncStatusCodeForError(Object error) => switch (error) {
     _kStatusUnavailable,
   HttpRangeStatusException() => _kStatusInternal,
   LiteRtLmCallException(:final code) => code != 0 ? code : _kStatusInternal,
-  FormatException() ||
-  ArgumentError() ||
-  RangeError() => _kStatusInvalidArgument,
+  RangeError() => _kStatusOutOfRange,
+  FormatException() || ArgumentError() => _kStatusInvalidArgument,
   PathNotFoundException() => _kStatusNotFound,
   _ => _kStatusInternal,
 };

@@ -428,7 +428,8 @@ final class EngineConfig {
   final int? maxNumImages;
 
   /// Where LiteRT-LM keeps its caches (compiled programs, weight caches).
-  /// Refused on the web, which keeps none.
+  /// On the web, `':nocache'` disables runtime model caching (`modelCache:
+  /// false`); any other value is refused.
   ///
   /// On the NVIDIA TensorRT-RTX NPU it also holds NVIDIA's engine caches, in
   /// `nvidia/tensorrt_aot` and `nvidia/dispatch_runtime`: they are named
@@ -601,15 +602,15 @@ final class ConversationConfig {
   /// macOS arm64 CPU and Metal, Linux x64 CPU and a Tesla T4, Windows x64 CPU
   /// and an Arc B390, Android Adreno 830 and Mali-G715; not measured on iOS,
   /// Linux arm64 or PowerVR); the NPU decodes greedily. On the web
-  /// (`@litert-lm/core` 0.20.0; measured on WebGPU, not on WebAssembly) each
+  /// (`@litert-lm/core` 0.21.0; measured on WebGPU, not on WebAssembly) each
   /// conversation's sampler is its own too; the file's sampler cannot be read
   /// there, so null is 0.8 / 40 / 0.95 / seed 1.
   final SamplerConfig? samplerConfig;
 
   /// The most tokens a reply may have, thinking included: a turn with
   /// thinking on and a small cap can spend it all thinking and end with no
-  /// answer (natively, a [ThinkingConfig.thinkingTokenBudget] below the cap
-  /// leaves room for one; the web runtime takes no budget).
+  /// answer (a [ThinkingConfig.thinkingTokenBudget] below the cap leaves room
+  /// for one).
   final int? maxOutputTokens;
 
   /// Thinking for every message; `sendMessage` can override it per message.

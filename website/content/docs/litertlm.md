@@ -12,7 +12,7 @@ no engine by default — you opt in by registering `LiteRtLmEngine()`.) It runs
 JVM, no gRPC — and it is the **primary desktop engine** (macOS, Windows, Linux);
 [ONNX Runtime](/docs/onnx) also runs on desktop, and macOS and Windows can additionally
 use [Built-in AI](/docs/builtin-ai). The native library is fetched at build time via
-**Native Assets** (SHA256-verified, from the `native-v0.20.2-a` GitHub release,
+**Native Assets** (SHA256-verified, from the `native-v0.21.0` GitHub release,
 containing LiteRT-LM 0.20.2), so there is no manual native setup.
 
 From 1.21.0 the runtime and the native build live in
@@ -35,9 +35,9 @@ EmbeddingGemma 1 / Gecko
 | iOS | ✅ FFI (GPU via Metal on device; CPU on simulator) |
 | macOS / Linux | ✅ FFI (GPU via Metal / Vulkan; NPU on Qualcomm Linux arm64 — opt-in via `qualcomm_npu`) |
 | Windows | ✅ FFI (CPU + GPU via DirectX 12 + Intel NPU) |
-| Web | ⚠️ early preview via `@litert-lm/core` 0.20.0 (images and audio with Gemma 4 E2B's GPU export) |
+| Web | ⚠️ early preview via `@litert-lm/core` 0.21.0 (images and audio with Gemma 4 E2B's GPU export) |
 
-> **Web is a preview.** It runs through `@litert-lm/core` 0.20.0 (WebGPU) and
+> **Web is a preview.** It runs through `@litert-lm/core` 0.21.0 (WebGPU) and
 > supports function calling and thinking; core parses `<think>` tags from any
 > model that emits them. Gemma 4 E2B runs from its GPU export
 > (`LiteRtLmModels.gemma4E2bIt.webGpu`, 2.34 GB, installed with
@@ -175,7 +175,7 @@ hooks:
 
 The `litertlm_dart:` key is read from `flutter_edge_ai_litertlm` 1.21.0;
 earlier versions read the same flags under `flutter_edge_ai_litertlm:`.
-The build hook then fetches `com.qualcomm.qti:qnn-runtime:2.52.0` from Maven
+The build hook then fetches `com.qualcomm.qti:qnn-runtime:2.53.0` from Maven
 Central once, verifies its SHA-256, raises the Hexagon libraries to the 16 KB
 page alignment Google Play requires, and bundles them: about 23 MB more to
 download and 90 MB more installed, plus a copy of the same size made on the
@@ -481,7 +481,7 @@ exception. Formats cannot be combined with tools or thinking.
 | iOS arm64 CPU / Metal | ✅ |
 | NPU, Web, and every unlisted row | ❌ refused |
 
-The Web `.litertlm` runtime (`@litert-lm/core` 0.20.0) has no constraint
+The Web `.litertlm` runtime (`@litert-lm/core` 0.21.0) has no constraint
 API. NPU support is refused per vendor until that exact row passes a
 discriminating device run; support never silently falls back to unconstrained
 decoding.
@@ -524,7 +524,7 @@ third session onward (the first two reused freed memory). Set
 
 ## Web setup
 
-`.litertlm` web inference runs via `@litert-lm/core` 0.20.0 (0.18.0 refuses
+`.litertlm` web inference runs via `@litert-lm/core` 0.21.0 (0.18.0 refuses
 the GPU export: "Unsupported backend: 2"). The ESM doesn't assign
 window globals, so add this handshake to your `web/index.html` `<head>` — Dart
 awaits `window.litertLmReady` and reads the module from `window.litertLm`:
@@ -544,7 +544,7 @@ the browser, on WebGPU — text, images, audio and combined inputs. A page
 without `window.litertLm` fails the embedder's load with an
 `EmbeddingLoadException` naming the line, and so does a browser without
 WebGPU: there is no CPU fallback, because the CPU (WebAssembly) path of
-`@litert-lm/core` 0.20.0 takes 110–225 s to load these bundles and 9–12 s per
+`@litert-lm/core` 0.21.0 takes 110–225 s to load these bundles and 9–12 s per
 short text.
 An LLM and an embedder on the same page share one WebAssembly module and one
 WebGPU device, and take turns: an embedding waits while a reply is being

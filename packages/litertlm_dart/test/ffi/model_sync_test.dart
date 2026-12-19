@@ -202,7 +202,7 @@ void main() {
         4,
         _RecordingWriter(),
       ),
-      throwsA(isA<HttpException>()),
+      throwsFormatException,
     );
 
     for (final (path, expected) in [('/missing', 404), ('/range-err', 416)]) {
@@ -256,6 +256,7 @@ void main() {
       );
       expect(modelSyncStatusCodeForError(ArgumentError('bad')), 3);
       expect(modelSyncStatusCodeForError(const FormatException('bad')), 3);
+      expect(modelSyncStatusCodeForError(RangeError('bad')), 11);
       expect(
         modelSyncStatusCodeForError(
           const PathNotFoundException('x', OSError()),
@@ -289,6 +290,125 @@ void main() {
           m.group(1)!,
       };
       expect(called, expected);
+    },
+  );
+
+  test(
+    'ModelSync.httpRangeFetcher validates url, timeout, overflow, headerless '
+    '206, and clamped mid-file 206',
+    () async {
+      expect(
+        () => ModelSync.httpRangeFetcher(Uri.parse('file:///etc/passwd')),
+        throwsArgumentError,
+      );
+      expect(
+        () => ModelSync.httpRangeFetcher(
+          Uri.parse('https://example.com/m'),
+          timeout: Duration.zero,
+        ),
+        throwsArgumentError,
+      );
+      await expectLater(
+        ModelSync.httpRangeFetcher(Uri.parse('https://example.com/m'))(
+          0x7ffffffffffffff0,
+          32,
+          _RecordingWriter(),
+        ),
+        throwsRangeError,
+      );
+
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(server.close);
+      server.listen((req) async {
+        switch (req.uri.path) {
+          case '/no-cr-short':
+            req.response.statusCode = HttpStatus.partialContent;
+            req.response.add([1, 2, 3]);
+            await req.response.close();
+          case '/clamped':
+            req.response.statusCode = HttpStatus.partialContent;
+            req.response.headers.set(
+              HttpHeaders.contentRangeHeader,
+              'bytes 0-3/100',
+            );
+            req.response.add([1, 2, 3, 4]);
+            await req.response.close();
+          case '/short-200':
+            final socket = await req.response.detachSocket(writeHeaders: false);
+            socket.write(
+              'HTTP/1.1 200 OK\r\n'
+              'Content-Length: 20\r\n'
+              'Connection: close\r\n\r\n'
+              '1234',
+            );
+            await socket.flush();
+            await socket.close();
+          case '/stalled-404':
+            req.response.statusCode = HttpStatus.notFound;
+            req.response.headers.set(HttpHeaders.contentLengthHeader, '1024');
+            req.response.add([1]);
+            await req.response.flush();
+            await Future<void>.delayed(const Duration(milliseconds: 400));
+            await req.response.close();
+        }
+      });
+      Uri url(String p) => Uri.parse('http://127.0.0.1:${server.port}$p');
+
+      await expectLater(
+        ModelSync.httpRangeFetcher(url('/no-cr-short'))(
+          0,
+          10,
+          _RecordingWriter(),
+        ),
+        throwsA(isA<HttpException>()),
+      );
+      await expectLater(
+        ModelSync.httpRangeFetcher(url('/clamped'))(0, 10, _RecordingWriter()),
+        throwsA(
+          isA<HttpRangeStatusException>().having(
+            (e) => e.statusCode,
+            'statusCode',
+            HttpStatus.partialContent,
+          ),
+        ),
+      );
+      await expectLater(
+        ModelSync.httpRangeFetcher(url('/short-200'))(
+          2,
+          10,
+          _RecordingWriter(),
+        ),
+        throwsA(isA<HttpException>()),
+      );
+      await expectLater(
+        ModelSync.httpRangeFetcher(
+          url('/stalled-404'),
+          timeout: const Duration(milliseconds: 100),
+        )(0, 4, _RecordingWriter()),
+        throwsA(
+          isA<HttpRangeStatusException>().having(
+            (e) => e.statusCode,
+            'statusCode',
+            HttpStatus.notFound,
+          ),
+        ),
+      );
+    },
+  );
+
+  test(
+    'ModelSync native error throws exported LiteRtLmNativeException',
+    () async {
+      await expectLater(
+        ModelSync.planFromFile(null, (
+          int offset,
+          int length,
+          RangeWriter writer,
+        ) async {
+          writer.write(Uint8List.fromList([1, 2, 3, 4]));
+        }),
+        throwsA(isA<LiteRtLmNativeException>()),
+      );
     },
   );
 

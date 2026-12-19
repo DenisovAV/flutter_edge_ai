@@ -67,8 +67,13 @@ final class ExecutorStats {
     final substats = <ExecutorStats>[];
     if (rawSubstats is List<Object?>) {
       for (final item in rawSubstats) {
-        if (item is Map<String, Object?>) {
-          substats.add(ExecutorStats.fromJson(item));
+        if (item is Map<Object?, Object?>) {
+          substats.add(
+            ExecutorStats.fromJson({
+              for (final MapEntry(:key, :value) in item.entries)
+                if (key is String) key: value,
+            }),
+          );
         }
       }
     }
@@ -179,7 +184,7 @@ final class Message {
 
   /// True for a content-less end-of-turn marker message.
   bool get isEndOfTurn =>
-      finishReason != null &&
+      (finishReason != null || executorStats != null) &&
       contents.isEmpty &&
       toolCalls.isEmpty &&
       channels.isEmpty;
@@ -364,21 +369,26 @@ final class VideoFramePixels extends VideoFrame {
     required this.width,
     required this.height,
     double? timestamp,
-  }) : bytes = Uint8List.fromList(bytes),
+  }) : bytes = _checkedPixels(bytes, width, height),
        super._(timestamp) {
+    _checkVideoTimestamp(timestamp);
+  }
+
+  static Uint8List _checkedPixels(Uint8List bytes, int width, int height) {
     if (width <= 0 || height <= 0) {
       throw ArgumentError(
         'Video frame width and height must be positive, got ${width}x$height.',
       );
     }
-    final expected = width * height * 3;
-    if (bytes.length != expected) {
+    if (bytes.length % 3 != 0 ||
+        (bytes.length ~/ 3) ~/ width != height ||
+        (bytes.length ~/ 3) % width != 0) {
       throw ArgumentError(
-        'Video frame pixels must have width * height * 3 ($expected) bytes, '
-        'got ${bytes.length}.',
+        'Video frame pixels must have width * height * 3 bytes '
+        '(for ${width}x$height), got ${bytes.length}.',
       );
     }
-    _checkVideoTimestamp(timestamp);
+    return Uint8List.fromList(bytes);
   }
 
   final Uint8List bytes;

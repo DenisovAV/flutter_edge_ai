@@ -71,9 +71,10 @@ const liteRtLmCApiMajor = 1;
 const liteRtLmCApiMinMinor = 2;
 
 /// The oldest C API minor version accepted from Google's prebuilt GPU_ARTISAN
-/// library ([requireGpuArtisanBuild]): it is LiteRT-LM 0.20.1's C API 1.1
-/// (gpuArtisanLiteRtLmVersion), and the client calls nothing added in 1.2.
-const liteRtLmGpuArtisanCApiMinMinor = 1;
+/// library ([requireGpuArtisanBuild]): LiteRT-LM 0.21.0's C API 1.2
+/// (`gpuArtisanLiteRtLmVersion`), matching the unconditional C API 1.2 calls
+/// in the client.
+const liteRtLmGpuArtisanCApiMinMinor = 2;
 
 /// Throws [StateError] unless the library opened as [path] reports a C API
 /// version [liteRtLmCApiMajor].x, x at least [liteRtLmCApiMinMinor], through

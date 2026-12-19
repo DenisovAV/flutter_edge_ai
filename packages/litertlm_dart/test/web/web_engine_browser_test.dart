@@ -117,10 +117,7 @@ void main() {
           ),
         );
 
-        expect(
-          asMap(list('createSettings').single)['maxNumImages'],
-          3,
-        );
+        expect(asMap(list('createSettings').single)['maxNumImages'], 3);
         await engine.close();
       },
     );
@@ -653,20 +650,23 @@ void main() {
         expect(list('conversationOptions'), isEmpty);
       });
 
-      test('a thinking token budget is forwarded to ConversationConfig', () async {
-        final conv = await engine.createConversation(
-          ConversationConfig(
-            thinkingConfig: ThinkingConfig(thinkingTokenBudget: 10),
-          ),
-        );
-        final opts = asMap(list('conversationOptions').last);
-        expect(opts['automaticToolCalling'], isFalse);
-        expect(opts['thinkingConfig'], {
-          'enableThinking': true,
-          'thinkingTokenBudget': 10,
-        });
-        await conv.close();
-      });
+      test(
+        'a thinking token budget is forwarded to ConversationConfig',
+        () async {
+          final conv = await engine.createConversation(
+            ConversationConfig(
+              thinkingConfig: ThinkingConfig(thinkingTokenBudget: 10),
+            ),
+          );
+          final opts = asMap(list('conversationOptions').last);
+          expect(opts['automaticToolCalling'], isFalse);
+          expect(opts['thinkingConfig'], {
+            'enableThinking': true,
+            'thinkingTokenBudget': 10,
+          });
+          await conv.close();
+        },
+      );
 
       test('an initial image on an engine without a vision encoder', () async {
         await expectLater(

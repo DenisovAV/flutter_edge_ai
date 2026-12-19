@@ -338,8 +338,8 @@ def main():
     artisan_parts = [
         "Applies only to apps built with `gpu_artisan: true` in their "
         "pubspec's hooks: user_defines. The build hook of such an app fetches "
-        "Google's prebuilt LiteRT-LM v0.20.1 library (litert_lm_c_api-1.1.0.zip "
-        "and, on iOS, CLiteRTLM.xcframework.zip from the LiteRT-LM v0.20.1 "
+        "Google's prebuilt LiteRT-LM v0.21.0 library (litert_lm_c_api-1.2.0.zip "
+        "and, on iOS, CLiteRTLM.xcframework.zip from the LiteRT-LM v0.21.0 "
         "GitHub release) and bundles it into the app as LiteRtLmArtisan. Its "
         "licence and the notices Google ships for its "
         f"{len(artisan_components)} third-party components are in those zips; "

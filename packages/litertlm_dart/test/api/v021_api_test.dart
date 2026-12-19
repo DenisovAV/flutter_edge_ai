@@ -199,6 +199,20 @@ void main() {
       );
       expect(withText.isEndOfTurn, isFalse);
 
+      final statsOnly = Message(role: Role.model, executorStats: stats);
+      expect(statsOnly.isEndOfTurn, isTrue);
+
+      final withDynamicSubstat = ExecutorStats.fromJson({
+        'module_name': 'llm',
+        'substats': [
+          <Object?, Object?>{
+            'module_name': 'nested',
+            'metrics': {'a': 1},
+          },
+        ],
+      });
+      expect(withDynamicSubstat.substats.single.moduleName, 'nested');
+
       final wire = messageJson(withText);
       expect(wire.containsKey('finish_reason'), isFalse);
       expect(wire.containsKey('executor_stats'), isFalse);
@@ -250,7 +264,9 @@ void main() {
       final conv = conversationForTest(
         handle,
         config: ConversationConfig(
-          tools: [Tool(name: 'ping', execute: (_) => {'ok': true})],
+          tools: [
+            Tool(name: 'ping', execute: (_) => {'ok': true}),
+          ],
         ),
       );
       final chunks = await conv.sendMessageStream(Message.user('go')).toList();
@@ -316,7 +332,10 @@ void main() {
       expect(video['type'], 'video');
       expect(video['fps'], 2.0);
       final frames = (video['frames']! as List).cast<Map<String, Object?>>();
-      expect(frames[0], {'blob': base64Encode([1, 2]), 'timestamp': 0.5});
+      expect(frames[0], {
+        'blob': base64Encode([1, 2]),
+        'timestamp': 0.5,
+      });
       expect(frames[1], {'path': '/tmp/f.png'});
       expect(frames[2]['width'], 2);
       expect(frames[2]['height'], 2);
@@ -340,127 +359,148 @@ void main() {
     });
   });
 
-  group('KvCacheType, SessionConfig, minVisionTokensPerImage, nullable backend', () {
-    test('KvCacheType wire values and EngineConfig defaults to CPU', () async {
-      expect(KvCacheType.default_.wireValue, 0);
-      expect(KvCacheType.int8.wireValue, 1);
+  group(
+    'KvCacheType, SessionConfig, minVisionTokensPerImage, nullable backend',
+    () {
+      test(
+        'KvCacheType wire values and EngineConfig defaults to CPU',
+        () async {
+          expect(KvCacheType.default_.wireValue, 0);
+          expect(KvCacheType.int8.wireValue, 1);
 
-      final modelPath = '${tmp.path}/m.litertlm';
-      File(modelPath).writeAsBytesSync(
-        litertlmContainer([
-          (
-            type: sectionTfliteModel,
-            modelType: 'tf_lite_prefill_decode',
-            bytes: Uint8List(4),
+          final modelPath = '${tmp.path}/m.litertlm';
+          File(modelPath).writeAsBytesSync(
+            litertlmContainer([
+              (
+                type: sectionTfliteModel,
+                modelType: 'tf_lite_prefill_decode',
+                bytes: Uint8List(4),
+              ),
+            ]),
+          );
+          final host = _CapturingHost();
+          debugEngineHost = host;
+          final engine = await Engine.create(
+            EngineConfig(modelPath: modelPath, kvCacheType: KvCacheType.int8),
+          );
+          expect(engine.backend, const Backend.cpu());
+          expect(host.lastBackend, 'cpu');
+          expect(host.lastKvCacheType, 1);
+
+          final session = await engine.createSession(
+            SessionConfig(maxOutputTokens: 64, applyPromptTemplate: true),
+          );
+          expect(host.lastSessionSettings?.maxOutputTokens, 64);
+          expect(host.lastSessionSettings?.applyPromptTemplate, isTrue);
+          await session.close();
+          await engine.close();
+        },
+      );
+
+      test('SessionConfig and EmbeddingEngineConfig validation', () async {
+        expect(() => SessionConfig(maxOutputTokens: 0), throwsArgumentError);
+        expect(
+          () => EmbeddingEngineConfig(
+            modelPath: '/m.litertlm',
+            minVisionTokensPerImage: 0,
           ),
-        ]),
-      );
-      final host = _CapturingHost();
-      debugEngineHost = host;
-      final engine = await Engine.create(
-        EngineConfig(modelPath: modelPath, kvCacheType: KvCacheType.int8),
-      );
-      expect(engine.backend, const Backend.cpu());
-      expect(host.lastBackend, 'cpu');
-      expect(host.lastKvCacheType, 1);
+          throwsArgumentError,
+        );
+        expect(
+          () => EmbeddingEngineConfig(
+            modelPath: '/m.litertlm',
+            visionTokensPerImage: 70,
+            minVisionTokensPerImage: 140,
+          ),
+          throwsArgumentError,
+        );
+        expect(
+          () => EmbeddingEngineConfig(
+            modelPath: '/m.litertlm',
+            minVisionTokensPerImage: 200,
+          ),
+          throwsArgumentError,
+        );
+        expect(
+          () =>
+              VideoFrame.pixels(Uint8List(0), width: 1 << 32, height: 1 << 32),
+          throwsArgumentError,
+        );
 
-      final session = await engine.createSession(
-        SessionConfig(maxOutputTokens: 64, applyPromptTemplate: true),
-      );
-      expect(host.lastSessionSettings?.maxOutputTokens, 64);
-      expect(host.lastSessionSettings?.applyPromptTemplate, isTrue);
-      await session.close();
-      await engine.close();
-    });
-
-    test('SessionConfig and EmbeddingEngineConfig validation', () async {
-      expect(() => SessionConfig(maxOutputTokens: 0), throwsArgumentError);
-      expect(
-        () => EmbeddingEngineConfig(
-          modelPath: '/m.litertlm',
-          minVisionTokensPerImage: 0,
-        ),
-        throwsArgumentError,
-      );
-      expect(
-        () => EmbeddingEngineConfig(
-          modelPath: '/m.litertlm',
-          visionTokensPerImage: 70,
-          minVisionTokensPerImage: 140,
-        ),
-        throwsArgumentError,
-      );
-
-      final modelPath = '${tmp.path}/eg2.litertlm';
-      File(modelPath).writeAsBytesSync(litertlmContainer(const []));
-      final cfg = await embedderConfigFor(
-        EmbeddingEngineConfig(
-          modelPath: modelPath,
-          cacheDir: tmp.path,
-          visionTokensPerImage: 140,
-          minVisionTokensPerImage: 70,
-        ),
-      );
-      expect(cfg.npuTarget, isNull);
-      expect(cfg.gpu, isFalse);
-      expect(cfg.minVisionTokensPerImage, 70);
-    });
-  });
+        final modelPath = '${tmp.path}/eg2.litertlm';
+        File(modelPath).writeAsBytesSync(litertlmContainer(const []));
+        final cfg = await embedderConfigFor(
+          EmbeddingEngineConfig(
+            modelPath: modelPath,
+            cacheDir: tmp.path,
+            visionTokensPerImage: 140,
+            minVisionTokensPerImage: 70,
+          ),
+        );
+        expect(cfg.npuTarget, isNull);
+        expect(cfg.gpu, isFalse);
+        expect(cfg.minVisionTokensPerImage, 70);
+      });
+    },
+  );
 
   group('LlmBenchmarkResult.initToFirstTokenTime and speculative guard', () {
-    test('maps initToFirstTokenSeconds and enforces 0/0 for speculative', () async {
-      final host = _CapturingHost();
-      debugEngineHost = host;
-      final modelPath = '${tmp.path}/b.litertlm';
-      File(modelPath).writeAsBytesSync(
-        litertlmContainer([
+    test(
+      'maps initToFirstTokenSeconds and enforces 0/0 for speculative',
+      () async {
+        final host = _CapturingHost();
+        debugEngineHost = host;
+        final modelPath = '${tmp.path}/b.litertlm';
+        File(modelPath).writeAsBytesSync(
+          litertlmContainer([
+            (
+              type: sectionTfliteModel,
+              modelType: 'tf_lite_prefill_decode',
+              bytes: Uint8List(4),
+            ),
+          ]),
+        );
+        final engine = await Engine.create(EngineConfig(modelPath: modelPath));
+        final result = llmBenchmarkResultOf(
           (
-            type: sectionTfliteModel,
-            modelType: 'tf_lite_prefill_decode',
-            bytes: Uint8List(4),
+            initSeconds: 1.0,
+            timeToFirstTokenSeconds: 0.2,
+            initToFirstTokenSeconds: 1.35,
+            prefill: [(tokens: 16, tokensPerSecond: 100.0)],
+            decode: [(tokens: 8, tokensPerSecond: 50.0)],
+            maxNumTokens: 2048,
           ),
-        ]),
-      );
-      final engine = await Engine.create(EngineConfig(modelPath: modelPath));
-      final result = llmBenchmarkResultOf(
-        (
-          initSeconds: 1.0,
-          timeToFirstTokenSeconds: 0.2,
-          initToFirstTokenSeconds: 1.35,
-          prefill: [(tokens: 16, tokensPerSecond: 100.0)],
-          decode: [(tokens: 8, tokensPerSecond: 50.0)],
-          maxNumTokens: 2048,
-        ),
-        createTime: const Duration(milliseconds: 900),
-        engine: engine,
-      );
-      expect(result.initToFirstTokenTime, const Duration(milliseconds: 1350));
-      await engine.close();
+          createTime: const Duration(milliseconds: 900),
+          engine: engine,
+        );
+        expect(result.initToFirstTokenTime, const Duration(milliseconds: 1350));
+        await engine.close();
 
-      await expectLater(
-        benchmark(
-          modelPath: modelPath,
-          backend: const Backend.cpu(),
-          prefillTokens: 16,
-          decodeTokens: 16,
-          speculativeDecoding: SpeculativeDecodingConfig(
-            mode: SpeculativeDecodingMode.on,
+        await expectLater(
+          benchmark(
+            modelPath: modelPath,
+            backend: const Backend.cpu(),
+            prefillTokens: 16,
+            decodeTokens: 16,
+            speculativeDecoding: SpeculativeDecodingConfig(
+              mode: SpeculativeDecodingMode.on,
+            ),
           ),
-        ),
-        throwsArgumentError,
-      );
-      await expectLater(
-        benchmark(
-          modelPath: modelPath,
-          backend: const Backend.cpu(),
-          prefillTokens: 0,
-          decodeTokens: 8,
-          speculativeDecoding: SpeculativeDecodingConfig(
-            mode: SpeculativeDecodingMode.adaptive,
+          throwsArgumentError,
+        );
+        await expectLater(
+          benchmark(
+            modelPath: modelPath,
+            backend: const Backend.cpu(),
+            prefillTokens: 0,
+            decodeTokens: 8,
+            speculativeDecoding: SpeculativeDecodingConfig(
+              mode: SpeculativeDecodingMode.adaptive,
+            ),
           ),
-        ),
-        throwsArgumentError,
-      );
-    });
+          throwsArgumentError,
+        );
+      },
+    );
   });
 }

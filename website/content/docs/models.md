@@ -96,7 +96,7 @@ for ONNX models ([`flutter_edge_ai_onnx`](/docs/onnx)), and
 devices. The Simulator stays CPU-only because Metal sim has a 256 MB
 single-allocation cap.
 
-² Web `.litertlm` is an **early preview** via `@litert-lm/core` 0.20.0. A
+² Web `.litertlm` is an **early preview** via `@litert-lm/core` 0.21.0. A
 language model runs only from a build for the web — Gemma 4 E2B's GPU export
 (images and audio too) and Gemma 3n's web exports (documented on 0.18.0, not
 measured since); a native language-model

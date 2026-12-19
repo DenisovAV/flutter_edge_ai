@@ -94,8 +94,7 @@ Future<Map<String, Object?>> _created(RuntimeConfig config) async {
   return settings.single;
 }
 
-Map<String, Object?> _executor(Map<String, Object?> settings) =>
-    settings;
+Map<String, Object?> _executor(Map<String, Object?> settings) => settings;
 
 void main() {
   setUp(() => activeWebModelSource = _Resolver.new);

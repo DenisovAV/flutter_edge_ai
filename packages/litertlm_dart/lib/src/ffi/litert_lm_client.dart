@@ -6300,20 +6300,14 @@ class LiteRtLmFfiClient {
       } finally {
         calloc.free(window);
       }
-      final initToFirstTokenOut = calloc<Double>();
-      final double initToFirstTokenSeconds;
-      try {
-        initToFirstTokenSeconds =
+      final initToFirstTokenSeconds = number(
+        'litert_lm_benchmark_info_get_init_to_first_token_time_in_second',
+        (o) =>
             b.litert_lm_benchmark_info_get_init_to_first_token_time_in_second(
-                  info,
-                  initToFirstTokenOut,
-                ) ==
-                liteRtLmStatusOk
-            ? initToFirstTokenOut.value
-            : 0.0;
-      } finally {
-        calloc.free(initToFirstTokenOut);
-      }
+              info,
+              o,
+            ),
+      );
       return (
         initSeconds: number(
           'litert_lm_benchmark_info_get_total_init_time_in_second',

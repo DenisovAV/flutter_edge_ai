@@ -1420,19 +1420,45 @@ Future<void> _registerNvidiaNpu({
     archivesPath: _defines.path(nvidiaNpuArchivesUserDefine),
     mirror: _defines[nvidiaNpuPypiUrlUserDefine],
   );
-  output.dependencies.addAll(sources.dependencies);
   if (sources.notice != null) stderr.writeln(sources.notice);
 
+  final liteRtRoot = _npuCacheRoot(input, 'nvidia_litert', targetAbi);
+  final liteRtPin = nvidiaLiteRtArchives[targetAbi];
+  if (sources.localArchives != null &&
+      liteRtPin != null &&
+      !isCompleteQnnCache(
+        Directory(
+          '${liteRtRoot.path}/${nvidiaLiteRtCacheEntryName(bundle.releaseTag, targetAbi, liteRtPin)}',
+        ),
+        fileNames: liteRtPin.files.keys.toList(),
+      )) {
+    output.dependencies.add(Directory(sources.localArchives!.path).uri);
+  }
   final liteRtDir = await ensureNvidiaLiteRtCache(
     abi: targetAbi,
-    entryRoot: _npuCacheRoot(input, 'nvidia_litert', targetAbi),
+    entryRoot: liteRtRoot,
     releaseBase: bundle.releaseBase,
     releaseTag: bundle.releaseTag,
     localArchives: sources.localArchives,
   );
+  final runtimeRoot = _npuCacheRoot(input, 'nvidia', targetAbi);
+  final runtimePin = nvidiaRuntimePins[targetAbi];
+  if (sources.localWheels != null &&
+      runtimePin != null &&
+      !isCompleteQnnCache(
+        Directory(
+          '${runtimeRoot.path}/${nvidiaCacheEntryName(targetAbi, runtimePin)}',
+        ),
+        fileNames: [
+          for (final lib in runtimePin.keys)
+            nvidiaRuntimeFileOf(targetAbi, lib),
+        ],
+      )) {
+    output.dependencies.add(Directory(sources.localWheels!.path).uri);
+  }
   final runtimeDir = await ensureNvidiaRuntimeCache(
     abi: targetAbi,
-    entryRoot: _npuCacheRoot(input, 'nvidia', targetAbi),
+    entryRoot: runtimeRoot,
     localWheels: sources.localWheels,
     filesBase: sources.filesBase,
   );

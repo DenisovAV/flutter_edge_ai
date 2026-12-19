@@ -74,7 +74,7 @@ hooks:
       qualcomm_npu: true
 ```
 
-The build hook then fetches `com.qualcomm.qti:qnn-runtime:2.52.0` from Maven
+The build hook then fetches `com.qualcomm.qti:qnn-runtime:2.53.0` from Maven
 Central and bundles it (about 90 MB installed; the first NPU run copies the
 libraries out of the APK once more, so a phone that uses the NPU holds about
 180 MB of them). Without the flag, a bundle compiled for
@@ -304,16 +304,18 @@ shader compiler and NPU runtime — are bundled at build time.
   driver; Mesa's `llvmpipe` software fallback cannot run Gemma 4.
 - Linux arm64 NPU (Qualcomm boards with a Hexagon V68–V81 DSP; bundles are published for the QCS8275 only) uses the same
   `qualcomm_npu: true` as Android; the build hook reads the QNN runtime out of
-  Qualcomm's public QAIRT 2.52 SDK zip (`v2.52.0.261104.zip`) by range
-  request, about 35 MB of the 3.0 GB archive; offline, download it and set
-  `qualcomm_npu_qairt_zip: <path>`. QAIRT 2.52 (`flutter_edge_ai_litertlm`
-  1.23.0) is not run on a board yet. On the board the
+  Qualcomm's public QAIRT 2.53 SDK zip (`v2.53.0.261127.zip`) by range
+  request, about 35 MB of the 3.1 GB archive; offline, download it and set
+  `qualcomm_npu_qairt_zip: <path>`. QAIRT 2.53 (`flutter_edge_ai_litertlm`
+  1.25.0) is not run on a board yet. On the board the
   user must be in group `fastrpc` and `qcom-fastrpc1` must be installed, or
   the bundle compiled for the SoC (`LiteRtLmModels.gemma4E2bIt.npuQcs8275`,
   installed from the catalog: the file left the repository's `main`), the one
-  to use, is refused with the reason. A generic bundle never runs on
-  the NPU on any platform: `npu` falls back to GPU, then CPU, for it, because
-  it has no NPU graph.
+  to use, is refused with the reason. A generic bundle runs on the NPU only
+  on Linux x64 / Windows x64 with `nvidia_npu: true` (NVIDIA TensorRT-RTX; on
+  Windows, requires Visual C++ 2015–2022 runtime with `msvcp140.dll >= 14.40`).
+  On macOS 27+ Apple silicon, experimental Apple Core AI runs Core AI bundles
+  on `PreferredBackend.npu`.
 
 ## Web
 

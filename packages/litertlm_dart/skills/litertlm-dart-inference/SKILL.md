@@ -54,7 +54,8 @@ await engine.close();
 `Engine.create` loads the model on an isolate of its own.
 
 - `maxNumTokens` below 1024 is raised to 1024 on the CPU and the GPU (the cache length those bundles bake). Unset, LiteRT-LM chooses: the bundle's `max_num_tokens`, else 4096 (at most 4096 on a GPU other than Apple's).
-- `Backend.cpu(threadCount:)` takes a thread count. `Backend.npu()` reads the NPU vendor (Qualcomm, Google Tensor, MediaTek, Intel) from the bundle, which must be compiled for that NPU; `Backend.npu(dispatchDir:)` names a directory holding that vendor's dispatch libraries, and only that vendor's (LiteRT loads the first dispatch it finds there; on Android copy one vendor's libraries out of the APK into a directory of their own, never pass `nativeLibraryDir`). Platform rules are in litertlm-dart-setup.
+- `Backend.cpu(threadCount:)` takes a thread count. `Backend.npu()` reads the NPU vendor (Qualcomm, Google Tensor, MediaTek, Intel, Apple Core AI, NVIDIA TensorRT-RTX) from the bundle (per-SoC NPU bundles must match that NPU; NVIDIA TensorRT-RTX compiles generic bundles on device with `nvidia_npu: true`); `Backend.npu(dispatchDir:)` names a directory holding that vendor's dispatch libraries, and only that vendor's (LiteRT loads the first dispatch it finds there; on Android copy one vendor's libraries out of the APK into a directory of their own, never pass `nativeLibraryDir`). Platform rules are in litertlm-dart-setup.
+- `EngineConfig.kvCacheType` (`KvCacheType`), `SessionConfig.{maxOutputTokens,applyPromptTemplate}`, and `Content.videoFrames` (`VideoFrame`) are supported natively from `0.21.0`.
 - `initialMessages` on `ConversationConfig` seeds a history: `Message.user(...)`, `Message.model(...)`.
 - `extraContext` on `ConversationConfig`, and per message on `sendMessage`/`sendMessageStream`, feeds the model's prompt template; per-message keys win.
 
@@ -308,7 +309,7 @@ LiteRtLmLog.level = LiteRtLmLogLevel.warning; // this package's own lines
 
 ## Traps
 
-- **Reply cut short.** `maxNumTokens` is the whole context; a small value starves the reply. Set `maxOutputTokens` for the reply length. The public API has no finish reason: a reply capped by `maxOutputTokens` or by the context window ends normally and looks complete.
+- **Reply cut short.** `maxNumTokens` is the whole context; a small value starves the reply. Set `maxOutputTokens` for the reply length. Check `Message.finishReason` and `Message.executorStats` (emitted on the trailing `Message.isEndOfTurn` stream chunk and populated on `sendMessage`'s reply) to detect truncated turns.
 - **GPU nonsense.** `activationDataType` unset keeps the bundle's, except Gemma 4 above a 2,048-token context and FunctionGemma bundles that declare no type get `ActivationDataType.float32` on the GPU. `int16` and `int8` are refused on the GPU for Gemma 4 and FunctionGemma: they decode nonsense.
 - **Tool choice, LoRA or rewinds on `*-gpu.litertlm`.** Those GPU_ARTISAN bundles run through Google's prebuilt library (`gpu_artisan: true`, see litertlm-dart-setup) and refuse a tool choice other than auto and LoRA.
 - **Kotlin/Swift ports.** The names mostly match; the differences are in [references/kotlin-swift-differences.md](references/kotlin-swift-differences.md).

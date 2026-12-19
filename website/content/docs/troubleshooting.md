@@ -147,9 +147,9 @@ models via OPFS streaming.
 <Info>
 
 On Web, `.litertlm` images and audio need Gemma 4 E2B's GPU export on
-`@litert-lm/core` 0.20.0, loaded with `supportImage`/`supportAudio`; a
+`@litert-lm/core` 0.21.0, loaded with `supportImage`/`supportAudio`; a
 compatible MediaPipe `.task` build also takes images. A page on 0.18.0 fails
-the GPU export at load ("Unsupported backend: 2"): import 0.20.0.
+the GPU export at load ("Unsupported backend: 2"): import 0.21.0.
 
 </Info>
 
@@ -343,7 +343,7 @@ which of these is missing:
   (`qcom-fastrpc1` on Ubuntu).
 
 If the build fails reading the QAIRT SDK, the machine cannot reach
-`softwarecenter.qualcomm.com`; download `v2.52.0.261104.zip` elsewhere and set
+`softwarecenter.qualcomm.com`; download `v2.53.0.261127.zip` elsewhere and set
 `qualcomm_npu_qairt_zip` to its path. Do not set `DSP_LIBRARY_PATH`: FastRPC
 prefers it over `ADSP_LIBRARY_PATH`, which is where the bundled Skels are
 announced.
@@ -490,7 +490,7 @@ hooks:
 
 - **`EmbeddingLoadException` naming `web/litert_embeddings.js`** on web, at the first `getActiveEmbedder()` after upgrading to `flutter_edge_ai_litertlm` 1.13.0. The LiteRT.js bundle changed its API, and your app's `web/` still holds the copy of an earlier version. Copy all four files again from the package's `web/` (`litert_embeddings.js`, `sentencepiece.js`, `litert.js`, `tensorflow.js`). See [Installation → Web](/docs/installation#web).
 - **`window.litertLm is not set`** on web (a `StateError`, or an `EmbeddingLoadException` for an EmbeddingGemma 2 embedder), when a `.litertlm` model or embedder loads. The runtime reads `@litert-lm/core` from `window.litertLm`, the whole module, which your `web/index.html` does not hand over. In its `@litert-lm/core` module script, replace `window.Engine = m.Engine;`, `window.EmbeddingEngine = m.EmbeddingEngine;` and `return m.Engine;` with `window.litertLm = m;` and `return m;`. See [Installation → Web](/docs/installation#web) and [Migration](/docs/migration).
-- **`EmbeddingLoadException: EmbeddingGemma 2 on the web needs WebGPU`** on web, when an EmbeddingGemma 2 (`.litertlm`) embedder loads in a browser without WebGPU — no `navigator.gpu`, or no GPU adapter (WebGPU switched off, a blocklisted driver, a headless browser without a GPU). On the web EmbeddingGemma 2 runs on WebGPU only: the CPU (WebAssembly) path of `@litert-lm/core` 0.20.0 loads these bundles but takes 110–225 s to load and 9–12 s per short text (0.19.0 could not load them), so it is refused and there is nothing to fall back to. Use a browser with WebGPU enabled; check `navigator.gpu` and `await navigator.gpu.requestAdapter()` in its console. See [Embeddings & RAG](/docs/embeddings-and-rag#embeddinggemma-2).
+- **`EmbeddingLoadException: EmbeddingGemma 2 on the web needs WebGPU`** on web, when an EmbeddingGemma 2 (`.litertlm`) embedder loads in a browser without WebGPU — no `navigator.gpu`, or no GPU adapter (WebGPU switched off, a blocklisted driver, a headless browser without a GPU). On the web EmbeddingGemma 2 runs on WebGPU only: the CPU (WebAssembly) path of `@litert-lm/core` 0.21.0 loads these bundles but takes 110–225 s to load and 9–12 s per short text (0.19.0 could not load them), so it is refused and there is nothing to fall back to. Use a browser with WebGPU enabled; check `navigator.gpu` and `await navigator.gpu.requestAdapter()` in its console. See [Embeddings & RAG](/docs/embeddings-and-rag#embeddinggemma-2).
 - **`EmbeddingInputTooLongException`** from `embed`, `embedAll` or `RagIndex.add`/`search`. The input is longer than the model's `maxInputTokens`, task prefix, BOS and EOS included; since 2.3.0 it is refused instead of silently truncated. Split the text into smaller chunks — at most 512 tokens for EmbeddingGemma 2, whose limit is 1024. See [Embeddings & RAG](/docs/embeddings-and-rag#embedding-api).
 - **`EmbeddingLoadException` … `No embedding tokenizer is configured`** from `getActiveEmbedder()`, for a `.tflite` or ONNX embedder (an EmbeddingGemma 2 `.litertlm` carries its own and needs none). Since `flutter_gemma` 1.9.0 an embedding backend no longer carries a tokenizer: which family a model needs (Gemma SentencePiece, BERT WordPiece) is a property of the model, not of the engine that runs it, so the app registers it once. Add `flutter_edge_ai_embeddings` to `pubspec.yaml`, import it, and pass `embeddingTokenizers: [GemmaEmbeddingTokenizers()]` to `FlutterEdgeAi.initialize()` beside `embeddingBackends:`. The error text names the package and the parameter. See [Embeddings & RAG](/docs/embeddings-and-rag).
 - **On the old `flutter_gemma_*` packages: `Target of URI doesn't exist: package:flutter_gemma_embeddings/web_embedding_model.dart`** at `flutter build web`. `flutter_gemma_embeddings` 2.2.0 moved that file into `flutter_gemma_litertlm` 1.8.0, alongside the rest of the LiteRT.js bundle it belongs to. A lockfile holding `flutter_gemma_litertlm` at 1.7.x while `flutter_gemma_embeddings` moves to 2.2.0 resolves cleanly and only then fails to compile. Upgrade `flutter_gemma_litertlm` to 1.8.0. Native builds are unaffected — that import sits behind a web-only conditional export.

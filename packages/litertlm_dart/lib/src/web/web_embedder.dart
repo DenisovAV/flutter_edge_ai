@@ -478,9 +478,9 @@ String _the(int count) => List.filled(count, 'the').join(' ');
 final _probeText = _the(_probeWords);
 
 /// Every request: L2-normalised, BOS and EOS added (D26), and TRUNCATE for an
-/// over-long input, so the response carries the engine's exact counts (on
-/// WebGPU the engine ignores the strategy and splits the input instead; the
-/// counts are there either way).
+/// over-long input, so the response carries the engine's exact counts (0.21.0
+/// WebGPU truncates and reports `truncatedLength`; 0.18.0-0.20.0 split into
+/// windows and reported `numChunks`).
 const _options = LiteRtLmWebEmbeddingOptions(
   normalize: true,
   insertSpecialTokens: true,
@@ -649,9 +649,9 @@ final class LiteRtLmWebEmbedder {
   /// The input limit the engine enforces — the text signature it prepared,
   /// the smallest of the bundle's at or above `maxInputLength` (D21) — read
   /// from what it did with the [probe], which is longer than any signature:
-  /// - cut it (the CPU path): `truncatedLength` is the limit;
-  /// - split it into windows and averaged them (WebGPU, which ignores the
-  ///   overflow strategy): the window is the limit. It is pinned, not
+  /// - cut it (CPU, and WebGPU on 0.21.0): `truncatedLength` is the limit;
+  /// - split it into windows and averaged them (WebGPU on 0.18.0-0.20.0, which
+  ///   ignored the overflow strategy): the window is the limit. It is pinned, not
   ///   guessed: the window must be the signature the engine was asked to
   ///   prepare — the smallest EmbeddingGemma 2 text signature at or above
   ///   the configured `maxInputLength` ([liteRtLmEg2TextSignatures]) — so

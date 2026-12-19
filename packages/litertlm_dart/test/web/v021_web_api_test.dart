@@ -13,29 +13,32 @@ void main() {
   setUp(installRuntime);
   tearDown(removeRuntime);
 
-  test('ModelSync throws UnsupportedError for every method on the web', () async {
-    Future<void> noop(int o, int l, RangeWriter w) async {}
-    await expectLater(
-      ModelSync.planFromFile(null, noop),
-      throwsUnsupportedError,
-    );
-    await expectLater(
-      ModelSync.update(null, 'out.litertlm', noop),
-      throwsUnsupportedError,
-    );
-    await expectLater(
-      ModelSync.cacheSync('cache', 'id', noop),
-      throwsUnsupportedError,
-    );
-    expect(
-      () => ModelSync.httpRangeFetcher(Uri.parse('https://example.com/m')),
-      throwsUnsupportedError,
-    );
-    expect(
-      () => ModelSync.fileRangeFetcher('/m.litertlm'),
-      throwsUnsupportedError,
-    );
-  });
+  test(
+    'ModelSync throws UnsupportedError for every method on the web',
+    () async {
+      Future<void> noop(int o, int l, RangeWriter w) async {}
+      await expectLater(
+        ModelSync.planFromFile(null, noop),
+        throwsUnsupportedError,
+      );
+      await expectLater(
+        ModelSync.update(null, 'out.litertlm', noop),
+        throwsUnsupportedError,
+      );
+      await expectLater(
+        ModelSync.cacheSync('cache', 'id', noop),
+        throwsUnsupportedError,
+      );
+      expect(
+        () => ModelSync.httpRangeFetcher(Uri.parse('https://example.com/m')),
+        throwsUnsupportedError,
+      );
+      expect(
+        () => ModelSync.fileRangeFetcher('/m.litertlm'),
+        throwsUnsupportedError,
+      );
+    },
+  );
 
   test('EngineConfig defaults backend to GPU, forwards kvCacheType and '
       'cacheDir :nocache as modelCache: false', () async {
@@ -55,18 +58,21 @@ void main() {
     await engine.close();
   });
 
-  test('SessionConfig forwards maxOutputTokens and applyPromptTemplateInSession', () async {
-    setOnPage('resolvedBackend', backendId('GPU'));
-    final engine = await Engine.create(EngineConfig(modelPath: 'blob:x'));
-    final session = await engine.createSession(
-      SessionConfig(maxOutputTokens: 32, applyPromptTemplate: true),
-    );
-    final cfg = asMap(list('sessionConfigs').single);
-    expect(cfg['maxOutputTokens'], 32);
-    expect(cfg['applyPromptTemplateInSession'], isTrue);
-    await session.close();
-    await engine.close();
-  });
+  test(
+    'SessionConfig forwards maxOutputTokens and applyPromptTemplateInSession',
+    () async {
+      setOnPage('resolvedBackend', backendId('GPU'));
+      final engine = await Engine.create(EngineConfig(modelPath: 'blob:x'));
+      final session = await engine.createSession(
+        SessionConfig(maxOutputTokens: 32, applyPromptTemplate: true),
+      );
+      final cfg = asMap(list('sessionConfigs').single);
+      expect(cfg['maxOutputTokens'], 32);
+      expect(cfg['applyPromptTemplateInSession'], isTrue);
+      await session.close();
+      await engine.close();
+    },
+  );
 
   test('Conversation refuses VideoFramesContent, forwards end-of-turn chunk, '
       'and reports WebGpuDeviceLostError clearly', () async {

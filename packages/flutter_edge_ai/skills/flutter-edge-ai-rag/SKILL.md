@@ -314,7 +314,8 @@ final eg2Index = await rag.open(
   free space at all) still runs, slower and larger, with a printed warning;
   `LiteRtEmbeddingBackend(requireWeightCache: true)`
   (`flutter_edge_ai_litertlm` 1.14.0) refuses it with `EmbeddingLoadException`
-  instead — on CPU, and on the NPU with declared audio. A disk that fills
+  instead — on CPU, and on the NPU with declared audio (except Apple Core AI
+  740m, whose audio tower runs on the NPU and writes no checkable cache). A disk that fills
   while the cache is being written aborts the process in native code
   (XNNPack); no flag catches that. Web keeps no weight cache and ignores the
   flag, and so does a `.tflite` embedder (EmbeddingGemma 1, Gecko); each says
@@ -470,7 +471,8 @@ final npuIndex = await rag.open(
   never compare NPU vectors with CPU ones; within the NPU space retrieval
   holds (text → image 10/10).
 - Nothing falls back: a per-SoC bundle without `npu`, the generic bundle with
-  `npu`, `npu` on iOS/macOS/Linux x64/Web, a Qualcomm bundle on Windows, a
+  `npu`, `npu` on iOS/Linux x64/Web (on macOS 27+ Apple silicon, Apple Core AI
+  740m runs text, vision and audio on the NPU), a Qualcomm bundle on Windows, a
   Tensor or MediaTek bundle off Android, a build without the bundle vendor's flag
   (`qualcomm_npu`, `google_tensor_npu`, `mediatek_npu`), a device without a
   reachable NPU of
@@ -566,12 +568,10 @@ await photos.add(
 final hits = await photos.search(query: EmbeddingInput.text('a red bicycle'));
 ```
 
-Pass upright, downscaled images. The engine decodes the file itself, ignores
-EXIF orientation — a portrait phone photo, stored sideways with an orientation
-tag, is embedded lying on its side (measured cos 0.89 against the upright
-picture) — and decodes at full size, which a 12 MP photo pays for. Decode with
-Flutter first: it applies the orientation and decodes straight to the target
-size:
+Pass downscaled images. From LiteRT-LM 0.21.0 (`native-v0.21.0`) the engine
+honours JPEG EXIF orientation, though it still decodes at full size, which a
+12 MP photo pays for. Decode with Flutter first to downscale straight to the
+target size:
 
 ```dart
 import 'dart:math' as math;

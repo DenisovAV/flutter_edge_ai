@@ -593,9 +593,6 @@ static int s_model_sync_bridge_ok(const char* dir) {
   CHECK(g_live == 0);
   return 0;
 }
-#else
-static int s_model_sync_bridge_ok(const char* dir) { (void)dir; return 0; }
-#endif
 
 static int s_model_sync_bridge_bad_args(const char* dir) {
   (void)dir;
@@ -619,6 +616,11 @@ static int s_model_sync_bridge_oom(const char* dir) {
   CHECK(g_live == 0);
   return 0;
 }
+#else
+static int s_model_sync_bridge_ok(const char* dir) { (void)dir; return 0; }
+static int s_model_sync_bridge_bad_args(const char* dir) { (void)dir; return 0; }
+static int s_model_sync_bridge_oom(const char* dir) { (void)dir; return 0; }
+#endif
 
 static const char* kScenarios =
     "ok bad_args shadowed empty_error_is_null failed_text failed_error "

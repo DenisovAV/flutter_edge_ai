@@ -1598,5 +1598,131 @@ void main() {
         );
       },
     );
+
+    test(
+      'getTokenCount is preserved across a 0.21.0 cancel and rebuild',
+      () async {
+        setOnPage('tokenCount', 42);
+        final conversation = await engine.createConversation();
+        await exchange(conversation, 'One', 'Uno');
+        expect(await conversation.getTokenCount(), 42);
+
+        await stoppedExchange(conversation, 'Two', 'Do');
+        await exchange(conversation, 'Three', 'Tres');
+
+        expect(list('conversationOptions'), hasLength(2));
+        expect(await conversation.getTokenCount(), 42);
+      },
+    );
+
+    test('cancel during _settleEmptyTurn forces a rebuild on the next '
+        'turn', () async {
+      final conversation = await engine.createConversation();
+      setOnPage('holdHistory', true);
+      final first = conversation
+          .sendMessageStream(Message.user('One'))
+          .drain<void>();
+      await settle();
+      // Close stream with no content chunks -> enters _settleEmptyTurn.
+      js('__end');
+      await settle();
+      expect(count('historyReads'), 1);
+
+      conversation.cancel();
+      // Release history showing an empty reply to 'One'.
+      js('__releaseHistories');
+      await first;
+
+      // Next send must rebuild instead of hitting the cancelled conversation.
+      setOnPage('holdHistory', false);
+      await exchange(conversation, 'Two', 'Dos');
+      expect(list('conversationOptions'), hasLength(2));
+      expect(prefaceMessages(1), [userPart('One'), assistantPart('')]);
+    });
+
+    test('content-less end-of-turn chunk without content still runs '
+        '_settleEmptyTurn', () async {
+      final conversation = await engine.createConversation();
+      final reply = conversation
+          .sendMessageStream(Message.user('One'))
+          .drain<void>();
+      await settle();
+      js('__chunk', '{"role":"assistant","finish_reason":"stop"}');
+      js('__endRefused');
+
+      await expectLater(
+        reply,
+        throwsA(
+          isA<TurnFailedException>().having(
+            (e) => '${web.turnFailureCause(e)}',
+            'cause',
+            contains('refused the message without a reason'),
+          ),
+        ),
+      );
+      expect(count('historyReads'), 1);
+    });
+
+    test('local chunk fault followed by cancel does not record partial reply '
+        'into _completed', () async {
+      final conversation = await engine.createConversation();
+      await exchange(conversation, 'One', 'Uno');
+
+      setOnPage('stuckOnCancel', true);
+      final sub = conversation.sendMessageStream(Message.user('Two'));
+      final done = expectLater(
+        sub,
+        emitsThrough(
+          emitsError(
+            isA<TurnFailedException>().having(
+              (e) => '${web.turnFailureCause(e)}',
+              'cause',
+              contains('could not read a chunk'),
+            ),
+          ),
+        ),
+      );
+      await settle();
+      js('__step', 'partial');
+      await settle();
+      js('__unwritable');
+      await settle();
+      conversation.cancel();
+      js('__end');
+      await done;
+      setOnPage('stuckOnCancel', false);
+
+      await exchange(conversation, 'Three', 'Tres');
+      expect(list('conversationOptions'), hasLength(2));
+      expect(prefaceMessages(1), [userPart('One'), assistantPart('Uno')]);
+    });
+
+    test('per-message ThinkingConfig without budget overrides conversation '
+        'thinkingTokenBudget', () async {
+      final conversation = await engine.createConversation(
+        ConversationConfig(
+          thinkingConfig: ThinkingConfig(
+            enableThinking: true,
+            thinkingTokenBudget: 64,
+          ),
+        ),
+      );
+      final done = conversation
+          .sendMessageStream(
+            Message.user('Think freely'),
+            thinkingConfig: ThinkingConfig(enableThinking: true),
+          )
+          .drain<void>();
+      await settle();
+      js('__step', 'ok');
+      js('__end');
+      await done;
+
+      final opts = list('sendOptions');
+      expect(opts, hasLength(1));
+      expect(opts.single, {
+        'thinkingConfig': {'enableThinking': true},
+      });
+    });
   });
 }

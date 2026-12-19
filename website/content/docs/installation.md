@@ -480,7 +480,7 @@ window.LlmInference = LlmInference;
 ```
 
 **`flutter_edge_ai_litertlm`** (`.litertlm` web models — early preview, on
-`@litert-lm/core` 0.20.0). Only builds made for the web load: Gemma 4 E2B's GPU
+`@litert-lm/core` 0.21.0). Only builds made for the web load: Gemma 4 E2B's GPU
 export (`LiteRtLmModels.gemma4E2bIt.webGpu`, text, images and audio; 2.34 GB,
 so install it with `WebStorageMode.streaming`) and Gemma 3n's `-web.litertlm`
 exports (documented on 0.18.0, not measured since); a native `.litertlm`

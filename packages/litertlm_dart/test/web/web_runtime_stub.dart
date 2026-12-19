@@ -153,8 +153,12 @@ const _stub = r'''
     // 0.20.0's Conversation.clone(): a copy with the history and state.
     c.clone = async () => {
       p.clones = (p.clones || 0) + 1;
+      if (c.dead && p.cancelBlocksHistory) {
+        throw new Error('Task cancelled');
+      }
       const copy = conversation(options, maxImages);
       copy.history = [...c.history];
+      copy.images = c.images;
       copy.prefilled = c.prefilled;
       return copy;
     };
@@ -260,6 +264,13 @@ const _stub = r'''
     const s = open();
     if (!s.generated) window.__generated();
     s.closed = true;
+    s.controller.close();
+  };
+  // Closes the stream leaving only the user message in history (a refused send).
+  window.__endRefused = () => {
+    const s = open();
+    s.closed = true;
+    s.conversation.history.push(asHistory(s.message));
     s.controller.close();
   };
   window.__fail = (message) => {

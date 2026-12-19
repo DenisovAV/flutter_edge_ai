@@ -110,9 +110,9 @@ final class Engine {
   /// — on [config.backend]: WebGPU for [Backend.gpu], WebAssembly for
   /// [Backend.cpu] (whose `threadCount` becomes the runtime's
   /// `number_of_threads`). One attempt, no fallback. Pass [Backend.gpu] for
-  /// Gemma 4's GPU export: the default [Backend.cpu] fails it at the first
-  /// send (0.19.0 and 0.20.0: "Environment was not initialized during
-  /// streaming.").
+  /// Gemma 4's GPU export: the default on the web is [Backend.gpu]; passing
+  /// [Backend.cpu] explicitly fails it at the first send ("Environment was
+  /// not initialized during streaming.").
   ///
   /// Throws [UnsupportedError] for what does not run on the web (see the
   /// library comment), [StateError] when the page did not load
@@ -127,9 +127,8 @@ final class Engine {
   /// [ConversationConfig.samplerConfig] samples with 0.8 / 40 / 0.95 / seed 1,
   /// which is said once per engine. Throws [ConstraintUnsupportedException]
   /// for a response format (the web conversation API has no constrained
-  /// decoding), [UnsupportedError] for speculative decoding, a thinking token
-  /// budget, an initial image or audio by file path or for an encoder the
-  /// engine did not load, and
+  /// decoding), [UnsupportedError] for speculative decoding, an initial image
+  /// or audio by file path or for an encoder the engine did not load, and
   /// [LiteRtLmNativeException] with the runtime's message when it refuses the
   /// conversation.
   Future<Conversation> createConversation([ConversationConfig? config]) {
@@ -325,6 +324,7 @@ final class Engine {
       handle = WebConversationHandle(
         js,
         enableThinking: enableThinking,
+        thinkingTokenBudget: c.thinkingConfig?.thinkingTokenBudget,
         extraContext: c.extraContext,
         rebuild: create,
         preface: base,
@@ -372,7 +372,7 @@ final class Engine {
 
   late final WebSessionOwner _sessionOwner = _EngineSessionOwner(this);
 
-  /// A low-level session: `@litert-lm/core` 0.20.0's
+  /// A low-level session: `@litert-lm/core` 0.21.0's
   /// `Engine.createSession(sessionConfig)`, as Kotlin's `Engine.createSession`
   /// natively. Text prefill and whole-reply decode only (see [Session]); a
   /// [SessionConfig] with LoRA or speculative decoding is refused, as for a
@@ -765,10 +765,9 @@ void _refuseOnWeb(EngineConfig config) {
 /// conversation.
 const _webSpeculativeDecodingRefusal =
     'The web runtime ($liteRtLmWebRuntime) refuses speculative decoding: '
-    '0.20.0 accepts the config (on and adaptive read back), but the web '
-    'export has no drafter, and the runtime then decodes without one and '
-    'says nothing (every MTP counter 0, measured 2026-11-25). Leave it unset '
-    'on the web.';
+    'the web export has no drafter (0.20.0 accepted it and decoded silently '
+    'without one; 0.21.0 refuses mode ON without an MTP drafter). Leave it '
+    'unset on the web.';
 
 /// Waits for the page's module script (`window.litertLmReady`) to have
 /// loaded `@litert-lm/core`, and returns the module it handed over

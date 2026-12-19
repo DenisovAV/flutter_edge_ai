@@ -91,8 +91,7 @@ JSObject _conversation() {
   return conversation;
 }
 
-Map<String, Object?> _executor(Map<String, Object?> settings) =>
-    settings;
+Map<String, Object?> _executor(Map<String, Object?> settings) => settings;
 
 void main() {
   test('a text model asks for the GPU and the context, no encoder', () async {

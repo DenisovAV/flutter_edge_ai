@@ -433,7 +433,7 @@ void main() {
 
       await exchange(conversation, 'Two', 'Dos');
 
-      expect(prefaceMessages(1), [
+      expect(prefaceMessages(2), [
         {'role': 'user', 'content': 'One'},
         assistantPart('Uno'),
       ]);
@@ -627,26 +627,33 @@ void main() {
       expect(list('sent'), ['One']);
     });
 
-    test('after the last chunk: the reply ends, and the next message goes '
-        'to the same conversation with no exchange added twice', () async {
-      final pieces = <Message>[];
-      final reply = conversation
-          .sendMessageStream(Message.user('One'))
-          .forEach(pieces.add);
-      await settle();
-      js('__step', 'Uno');
-      js('__generated');
-      await settle();
-      conversation.cancel();
-      await reply;
+    test(
+      'after the last chunk: on 0.21.0 the reply ends, and the next '
+      'message goes to a rebuilt conversation with that exchange once',
+      () async {
+        final pieces = <Message>[];
+        final reply = conversation
+            .sendMessageStream(Message.user('One'))
+            .forEach(pieces.add);
+        await settle();
+        js('__step', 'Uno');
+        js('__generated');
+        await settle();
+        conversation.cancel();
+        await reply;
 
-      await exchange(conversation, 'Two', 'Dos');
+        await exchange(conversation, 'Two', 'Dos');
 
-      expect(pieces.single.text, 'Uno');
-      expect(count('cancels'), 1);
-      expect(list('conversationOptions'), hasLength(1));
-      expect(list('sent'), ['One', 'Two']);
-    });
+        expect(pieces.single.text, 'Uno');
+        expect(count('cancels'), 1);
+        expect(list('conversationOptions'), hasLength(2));
+        expect(prefaceMessages(1), [
+          {'role': 'user', 'content': 'One'},
+          assistantPart('Uno'),
+        ]);
+        expect(list('sent'), ['One', 'Two']);
+      },
+    );
   });
 
   group('a stream that rejects', () {
@@ -1070,7 +1077,16 @@ void main() {
 
       await expectLater(
         conversation.sendMessageStream(Message.user('Two')),
-        failsRebuild('History unavailable'),
+        emitsError(
+          isA<TurnFailedException>().having(
+            (e) => '${web.turnFailureCause(e)}',
+            'cause',
+            allOf(
+              contains('History unavailable'),
+              contains('cannot be used until a rebuild succeeds'),
+            ),
+          ),
+        ),
       );
 
       expect(
@@ -1482,5 +1498,105 @@ void main() {
     await second;
     await reply;
     await engine.close();
+  });
+
+  group('on @litert-lm/core 0.21.0, cancel rejects getHistory and '
+      'getTokenCount', () {
+    late web.Engine engine;
+    setUp(() async {
+      setOnPage('cancelBlocksHistory', true);
+      engine = await webEngine();
+    });
+    tearDown(() => engine.close());
+
+    test('stop mid-reply rebuilds cleanly from recorded exchanges across two '
+        'stops without losing or duplicating exchanges', () async {
+      final conversation = await engine.createConversation(
+        ConversationConfig(systemInstruction: 'Be brief.'),
+      );
+      await exchange(conversation, 'One', 'Uno');
+      await stoppedExchange(conversation, 'Two', 'Do');
+      await exchange(conversation, 'Three', 'Tres');
+      await stoppedExchange(conversation, 'Four', 'Cua');
+
+      await exchange(conversation, 'Five', 'Cinco');
+
+      expect(list('conversationOptions'), hasLength(3));
+      expect(prefaceMessages(2), [
+        {'role': 'system', 'content': 'Be brief.'},
+        userPart('One'),
+        assistantPart('Uno'),
+        userPart('Two'),
+        assistantPart('Do'),
+        userPart('Three'),
+        assistantPart('Tres'),
+        userPart('Four'),
+        assistantPart('Cua'),
+      ]);
+    });
+
+    test('stop after the last chunk rebuilds cleanly with that exchange '
+        'once', () async {
+      final conversation = await engine.createConversation();
+      final reply = conversation
+          .sendMessageStream(Message.user('One'))
+          .drain<void>();
+      await settle();
+      js('__step', 'Uno');
+      js('__generated');
+      await settle();
+      conversation.cancel();
+      await reply;
+
+      await exchange(conversation, 'Two', 'Dos');
+
+      expect(list('conversationOptions'), hasLength(2));
+      expect(prefaceMessages(1), [userPart('One'), assistantPart('Uno')]);
+    });
+
+    test(
+      'clone followed by stop on the clone keeps pre-clone exchanges',
+      () async {
+        final original = await engine.createConversation(
+          ConversationConfig(systemInstruction: 'Be brief.'),
+        );
+        await exchange(original, 'One', 'Uno');
+        final cloned = await original.clone();
+        await stoppedExchange(cloned, 'Two', 'Do');
+
+        await exchange(cloned, 'Three', 'Tres');
+
+        expect(prefaceMessages(1), [
+          {'role': 'system', 'content': 'Be brief.'},
+          userPart('One'),
+          assistantPart('Uno'),
+          userPart('Two'),
+          assistantPart('Do'),
+        ]);
+      },
+    );
+
+    test(
+      'non-cancel historyError still surfaces LiteRtLmNativeException',
+      () async {
+        final conversation = await engine.createConversation();
+        await stoppedExchange(conversation, 'One', 'Un');
+        setOnPage('historyError', 'History unavailable');
+
+        await expectLater(
+          conversation.sendMessageStream(Message.user('Two')),
+          emitsError(
+            isA<TurnFailedException>().having(
+              (e) => '${web.turnFailureCause(e)}',
+              'cause',
+              allOf(
+                contains('History unavailable'),
+                contains('cannot be used until a rebuild succeeds'),
+              ),
+            ),
+          ),
+        );
+      },
+    );
   });
 }

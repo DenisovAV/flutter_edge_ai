@@ -43,6 +43,10 @@ const _stub = r'''
     resolvedVisionBackend: null, resolvedAudioBackend: null,
     // What getTokenCount() answers: the tokens a conversation holds.
     tokenCount: 7,
+    // When true (as @litert-lm/core 0.21.0), cancel() sets dead permanently
+    // even when idle or after the last chunk, and getHistory()/getTokenCount()
+    // reject with "Task cancelled" once dead.
+    cancelBlocksHistory: false,
   };
   const open = () => p.streams.find((s) => !s.closed);
   const contextFull = 'Max number of tokens reached, the context window is full.';
@@ -102,6 +106,7 @@ const _stub = r'''
     };
     c.cancel = () => {
       p.cancels++;
+      if (p.cancelBlocksHistory) c.dead = true;
       const s = p.streams.find((s) => s.conversation === c && !s.closed);
       if (!s) return; // nothing in flight: nothing changes
       if (s.generated) {
@@ -125,6 +130,9 @@ const _stub = r'''
       if (p.holdHistory) {
         return new Promise((resolve) => p.histories.push(() => resolve(c.history)));
       }
+      if (c.dead && p.cancelBlocksHistory) {
+        return Promise.reject(new Error('Task cancelled'));
+      }
       return Promise.resolve([...c.history, ...(p.historyTail || [])]);
     };
     c.getTokenCount = () => {
@@ -133,6 +141,9 @@ const _stub = r'''
       // prefilled on it; a refused message is not counted.
       const n = c.prefilled ? p.tokenCount : 0;
       if (p.holdFence) return new Promise((resolve) => p.fences.push(() => resolve(n)));
+      if (c.dead && p.cancelBlocksHistory) {
+        return Promise.reject(new Error('Task cancelled'));
+      }
       return Promise.resolve(n);
     };
     c.close = () => {

@@ -42,6 +42,7 @@
 
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -617,23 +618,34 @@ void stageNvidiaFile(
     return;
   }
   final existing = File(dest);
-  if (existing.existsSync() && nvidiaStagedFileIsCurrent(dest, source)) {
-    return;
+  try {
+    if (existing.existsSync() && nvidiaStagedFileIsCurrent(dest, source)) {
+      return;
+    }
+    if (existing.existsSync()) existing.deleteSync();
+  } on FileSystemException catch (_) {
+    try {
+      if (File(dest).existsSync() && nvidiaStagedFileIsCurrent(dest, source)) {
+        return;
+      }
+    } on FileSystemException catch (_) {}
   }
-  if (existing.existsSync()) existing.deleteSync();
   if (_createHardLink(dest, source)) return;
   final partial =
-      '$dest.$pid.${DateTime.now().microsecondsSinceEpoch}.${_stageTempSeq++}.tmp';
+      '$dest.$pid.${identityHashCode(Isolate.current)}.'
+      '${DateTime.now().microsecondsSinceEpoch}.${_stageTempSeq++}.tmp';
   try {
     File(source).copySync(partial);
     File(partial).renameSync(dest);
-  } on Object {
+  } on FileSystemException {
     try {
       if (File(partial).existsSync()) File(partial).deleteSync();
     } on FileSystemException catch (_) {}
-    if (File(dest).existsSync() && nvidiaStagedFileIsCurrent(dest, source)) {
-      return;
-    }
+    try {
+      if (File(dest).existsSync() && nvidiaStagedFileIsCurrent(dest, source)) {
+        return;
+      }
+    } on FileSystemException catch (_) {}
     rethrow;
   }
 }

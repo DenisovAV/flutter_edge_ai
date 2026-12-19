@@ -4,7 +4,7 @@
 // and the web runtime's pure-Dart half (the page lock, the session config,
 // the EmbeddingGemma 2 web embedder over an injected runtime). No dart:io, no
 // dart:ffi, no dart:js_interop: VM tests import it. For this repository's
-// packages only: no compatibility promise to anyone else, but no 0.20.x
+// packages only: no compatibility promise to anyone else, but no 0.21.x
 // release breaks what a published package of this repository uses from it.
 library;
 

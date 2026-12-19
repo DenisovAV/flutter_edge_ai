@@ -634,28 +634,30 @@ final class WebConversationHandle
           // send ("Task cancelled" after a stop, measured on 0.18.0, 0.19.0
           // and 0.20.0).
           _mustRebuild = true;
-          if (turn.stopAsked) _rebuildCause = 'a stopped reply';
-          if (turn.stopAsked && turn.streamed) {
-            _stopped = (
-              message: turn.message,
-              reply: assistantTurnMessage(
-                toolCallsOf,
-                turn.reply.toString(),
-                turn.raw.toString(),
-              ),
-            );
-          } else if (!turn.asked && turn.fault == null) {
-            // The runtime keeps a refused message at the end of its history
-            // (M1, N5): the rebuild leaves it out.
-            _failed = turn.message;
-            _historyLength += 1;
-            if (_isWebGpuDeviceLost(error)) {
-              _rebuildCause = 'a lost WebGPU device';
-            } else if (_isContextFull(error)) {
-              _rebuildCause = 'a message too long for the context window';
-              _lastTurnEnd = NativeLastTurnEnd.contextFull;
-            } else {
-              _rebuildCause = 'a failed turn';
+          if (turn.fault == null) {
+            if (turn.stopAsked) _rebuildCause = 'a stopped reply';
+            if (turn.stopAsked && turn.streamed) {
+              _stopped = (
+                message: turn.message,
+                reply: assistantTurnMessage(
+                  toolCallsOf,
+                  turn.reply.toString(),
+                  turn.raw.toString(),
+                ),
+              );
+            } else if (!turn.asked) {
+              // The runtime keeps a refused message at the end of its history
+              // (M1, N5): the rebuild leaves it out.
+              _failed = turn.message;
+              _historyLength += 1;
+              if (_isWebGpuDeviceLost(error)) {
+                _rebuildCause = 'a lost WebGPU device';
+              } else if (_isContextFull(error)) {
+                _rebuildCause = 'a message too long for the context window';
+                _lastTurnEnd = NativeLastTurnEnd.contextFull;
+              } else {
+                _rebuildCause = 'a failed turn';
+              }
             }
           }
           // 0.19.0 rejects from inside the generation's chunk callback:
@@ -1145,14 +1147,18 @@ final class WebConversationHandle
     // (N5) but still holds the history it was rebuilt with: the count it was
     // rebuilt from stays. One that prefilled counts all of it (the history
     // only grows; a refused message is neither counted nor replayed).
-    final replaced = await _fence() ?? 0;
-    if (replaced > 0) {
+    final replaced = await _fence();
+    if (replaced == null) {
+      // On @litert-lm/core 0.21.0 a cancelled conversation refuses
+      // getTokenCount(): keep _knownTokens as a lower bound for
+      // kvTokenCount() / room <= 0, but never mark it exact for
+      // _overheadAtLeast in _historyLeavesNoRoom().
+      _replayedKnown = false;
+      if (_knownTokens > _replayedTokens) _replayedTokens = _knownTokens;
+    } else if (replaced > 0) {
       _replayedTokens = replaced;
       _replayedKnown = true;
       if (replaced > _knownTokens) _knownTokens = replaced;
-    } else if (_knownTokens > _replayedTokens) {
-      _replayedTokens = _knownTokens;
-      _replayedKnown = true;
     }
     _rebuilt = true;
     _conversation = next;

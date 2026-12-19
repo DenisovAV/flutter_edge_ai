@@ -278,7 +278,7 @@ NvidiaCacheOutcome setNvidiaCacheLocationsIn(
 
   // Sentinel cacheDir values (':nocache', ':memory') mean "keep no cache",
   // never a literal directory name (valid on Linux/macOS).
-  if (cacheDir.startsWith(':')) {
+  if (cacheDir == ':nocache' || cacheDir == ':memory') {
     apply(modelOnly());
     return NvidiaCacheOutcome.noCache;
   }

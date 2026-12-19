@@ -13,7 +13,7 @@ JVM, no gRPC — and it is the **primary desktop engine** (macOS, Windows, Linux
 [ONNX Runtime](/docs/onnx) also runs on desktop, and macOS and Windows can additionally
 use [Built-in AI](/docs/builtin-ai). The native library is fetched at build time via
 **Native Assets** (SHA256-verified, from the `native-v0.21.0` GitHub release,
-containing LiteRT-LM 0.20.2), so there is no manual native setup.
+containing LiteRT-LM 0.21.0), so there is no manual native setup.
 
 From 1.21.0 the runtime and the native build live in
 [litertlm_dart](https://pub.dev/packages/litertlm_dart), which this package
@@ -236,8 +236,8 @@ printed after the first such turn; keep the context short, or use a generic
 Hexagon V68–V81 compute DSP (Dragonwing QCS6490, QCS8275 — the Arduino
 VENTUNO Q — QCS9075, …), `qualcomm_npu: true` bundles the stack into the
 Linux arm64 build. Qualcomm publishes no Maven artifact for Linux, so the hook
-reads the 14 libraries it needs out of Qualcomm's public QAIRT 2.52 SDK zip with
-HTTP range requests — about 35 MB of the 3.0 GB archive — checks each one
+reads the 14 libraries it needs out of Qualcomm's public QAIRT 2.53 SDK zip with
+HTTP range requests — about 35 MB of the 3.1 GB archive — checks each one
 against a pinned SHA-256, and caches them; about 92 MB more installed. Offline,
 download the zip yourself and add `qualcomm_npu_qairt_zip: <path>`. On the
 board, Qualcomm's FastRPC library has to be present (`qcom-fastrpc1` on Ubuntu;

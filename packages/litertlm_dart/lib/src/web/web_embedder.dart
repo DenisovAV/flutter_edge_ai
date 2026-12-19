@@ -65,13 +65,15 @@
 //   the fp16 failure — refuses the load instead of serving wrong vectors. The
 //   input limit the engine really enforces (prefix, BOS and EOS included)
 //   comes from what it did with the probe: on the CPU path it truncates and
-//   reports `truncatedLength`; on WebGPU `@litert-lm/core` (0.18.0, and 0.19.0
-//   on 2026-11-23) ignores the
-//   overflow strategy (TRUNCATE and ERROR alike) and always splits an
-//   over-long input into windows of its text signature and averages them
-//   (`numChunks` > 1, no `truncatedLength`; measured on Chrome 155: 1024
-//   tokens are one window, 1025 are two). There the limit is the window,
-//   pinned by embedding exactly 1024 tokens (one window) and 1025 (two).
+//   reports `truncatedLength`; on WebGPU `@litert-lm/core` 0.21.0 also
+//   truncates under TRUNCATE and reports `truncatedLength` (`numChunks`: 1,
+//   matching native), whereas 0.18.0-0.20.0 ignored the overflow strategy
+//   (TRUNCATE and ERROR alike) and split an over-long input into windows of
+//   its text signature and averaged them (`numChunks` > 1, no
+//   `truncatedLength`; measured on Chrome 155: 1024 tokens are one window,
+//   1025 are two), which this code still handles. There the limit is the
+//   window, pinned by embedding exactly 1024 tokens (one window) and 1025
+//   (two).
 // - Every request runs under TRUNCATE. An input the engine had to cut
 //   (`truncatedLength`) or split (`numChunks` > 1) is thrown as
 //   EmbedderInputTooLongException with the engine's exact count

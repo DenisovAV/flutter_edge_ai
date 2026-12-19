@@ -337,15 +337,8 @@ final class Engine {
         toolCallsOf: _toolCallsOf,
         onClose: () => _handles.remove(handle),
         cloneWith: (clone) {
-          if (_closed) {
-            // Nobody else will delete it.
-            unawaited(
-              awaitIfThenable(
-                clone.close(),
-              ).catchError((Object e) => noteWebDeleteFailure('A clone', e)),
-            );
-            throw StateError('The engine is closed.');
-          }
+          // The handle that cloned it deletes it then.
+          if (_closed) throw StateError('The engine is closed.');
           return handleFor(clone);
         },
         pageLock: _pageLock,

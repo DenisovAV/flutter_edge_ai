@@ -261,6 +261,28 @@ void main() {
     },
   );
 
+  test('minVisionTokensPerImage reaches create, and a request may then ask '
+      'for the smaller budget', () async {
+    final engine = await EmbeddingEngine.create(
+      EmbeddingEngineConfig(
+        modelPath:
+            'blob:https://example.com/0f9a/embeddinggemma-2-740m.litertlm',
+        visionBackend: const Backend.gpu(),
+        minVisionTokensPerImage: 70,
+      ),
+    );
+    final settings = (_list('settings').single! as Map).cast<String, Object?>();
+    expect(settings['backend'], _backends020['GPU']);
+    expect(settings['minVisionTokensPerImage'], 70);
+    expect(settings['visionTokensPerImage'], 140);
+    await engine.computeEmbedding([
+      Content.imageBytes(Uint8List.fromList([1, 2, 3])),
+    ], options: const EmbeddingOptions(visionTokensPerImage: 70));
+    final sent = (_list('options').last! as Map).cast<String, Object?>();
+    expect(sent['visionTokensPerImage'], 70);
+    await engine.close();
+  });
+
   test("Kotlin's and Swift's EmbeddingOptions reach the runtime's "
       'computeEmbedding, and outputSize is the vector length; maxInputLength '
       'reaches create', () async {

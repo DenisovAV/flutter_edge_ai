@@ -163,8 +163,9 @@ final class EmbeddingEngine {
   /// `EmbeddingOptions`, as Kotlin's and Swift's). Throws
   /// [EmbedderInputTooLongException] for an input over the limit (never
   /// truncated), [ArgumentError] for contents it does not take or [options]
-  /// it cannot apply (a vision budget other than the engine's: the runtime
-  /// prepares that one vision signature) and [StateError] after [close].
+  /// it cannot apply (a vision budget other than the engine's, unless
+  /// [EmbeddingEngineConfig.minVisionTokensPerImage] had the runtime prepare
+  /// the smaller ones down to it) and [StateError] after [close].
   Future<Float32List> computeEmbedding(
     List<Content> contents, {
     EmbeddingOptions options = const EmbeddingOptions(),

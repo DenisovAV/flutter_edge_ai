@@ -1190,6 +1190,89 @@ void main() {
     await engine.close();
   });
 
+  // getTokenCount() and clone() enter the module, and a stop before them makes
+  // them rebuild the conversation there: a close must not pull the
+  // conversation, and the engine behind it, from under either.
+  group('a close while a call that is no reply is in the module', () {
+    late web.Engine engine;
+    late Conversation conversation;
+    setUp(() async {
+      engine = await webEngine();
+      conversation = await engine.createConversation();
+    });
+
+    Future<Object?> outcome(Future<Object?> call) =>
+        call.then<Object?>((v) => v, onError: (Object e) => e);
+
+    // The stopped conversation, the rebuilt one, and a clone's own.
+    for (final (name, call, deletes) in [
+      ('getTokenCount', () => conversation.getTokenCount(), 2),
+      ('clone', () => conversation.clone(), 3),
+    ]) {
+      test('$name rebuilding: the engine is deleted after the rebuild, and '
+          'each conversation once', () async {
+        await stoppedExchange(conversation, 'One', 'Un');
+        setOnPage('holdConversation', true);
+        final ended = outcome(call());
+        await settle();
+
+        final closing = engine.close();
+        await settle();
+        expect(count('engineDeletes'), 0);
+        expect(count('conversationDeletes'), 0);
+        js('__releaseConversations');
+        await closing;
+        await ended;
+
+        expect(count('engineDeletes'), 1);
+        expect(count('conversationDeletes'), deletes);
+      });
+    }
+
+    test('getTokenCount waiting on the runtime: the conversation is deleted '
+        'after it', () async {
+      await exchange(conversation, 'One', 'Uno');
+      setOnPage('holdFence', true);
+      final counted = outcome(conversation.getTokenCount());
+      await settle();
+
+      final closing = conversation.close();
+      await settle();
+      expect(count('conversationDeletes'), 0);
+      js('__releaseFences');
+      await closing;
+
+      expect(await counted, 7);
+      expect(count('conversationDeletes'), 1);
+      await engine.close();
+    });
+
+    test('a call that never returns poisons the page, and both the close and '
+        'the call fail with it', () async {
+      web.WebConversationHandle.drainTimeout = const Duration(milliseconds: 50);
+      addTearDown(
+        () => web.WebConversationHandle.drainTimeout = const Duration(
+          seconds: 30,
+        ),
+      );
+      await exchange(conversation, 'One', 'Uno');
+      setOnPage('holdFence', true);
+      final counted = outcome(conversation.getTokenCount());
+      await settle();
+
+      await printsOf(
+        () => expectLater(
+          conversation.close(),
+          throwsA(errorWith<web.LiteRtLmPagePoisonedError>('Reload the page')),
+        ),
+      );
+      expect(
+        await counted,
+        errorWith<web.LiteRtLmPagePoisonedError>('Reload the page'),
+      );
+    });
+  });
+
   test('a stop while a rebuild fails ends the turn as stopped and logs the '
       'rebuild\'s failure', () async {
     final logged = <String>[];
@@ -1622,6 +1705,17 @@ void main() {
         expect(await conversation.getTokenCount(), 42);
       },
     );
+
+    test('getTokenCount after a stop counts the exchanges before it, with no '
+        'count read in between', () async {
+      setOnPage('tokenCount', 42);
+      final conversation = await engine.createConversation();
+      await exchange(conversation, 'One', 'Uno');
+
+      await stoppedExchange(conversation, 'Two', 'Do');
+
+      expect(await conversation.getTokenCount(), 42);
+    });
 
     test('stale _knownTokens after a 0.21.0 cancel does not poison '
         '_overheadAtLeast or trip permanent contextFull', () async {

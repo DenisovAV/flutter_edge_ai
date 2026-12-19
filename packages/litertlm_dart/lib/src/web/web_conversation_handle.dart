@@ -320,6 +320,10 @@ final class WebConversationHandle
 
   bool _closed = false;
 
+  /// The token count or clone in the module now. One at a time: each holds
+  /// the page lock.
+  _SideCall? _call;
+
   /// The turns asked for and not ended yet, oldest first: the one streaming
   /// and those queued behind it on the page lock. A stop marks every one of
   /// them, so a queued turn is never sent and the streaming one ends normally
@@ -754,6 +758,17 @@ final class WebConversationHandle
       // is the model's empty reply only if the history then grew by exactly
       // the message and an empty answer ([_settleEmptyTurn]).
       turn.historyBefore = _historyLength;
+      // What the conversation holds, while it still says so: a stop of this
+      // turn makes it refuse getTokenCount() for good (0.21.0), and the
+      // rebuilt one counts 0 until its next message.
+      if (_historyLength > 0) {
+        final held = await _fence();
+        if (held != null && held > _knownTokens) _knownTokens = held;
+        if (turn.asked) {
+          finishAsked(StackTrace.current);
+          return;
+        }
+      }
       try {
         start();
       } catch (e, st) {
@@ -1225,10 +1240,11 @@ final class WebConversationHandle
   /// 0 until its next message, which prefills the replayed history with it
   /// (N5): until then its count is the one of the conversation it replaced,
   /// which holds that history. A rebuild that fails fails this call with the
-  /// rebuild's error, as it fails [cloneHandle] and the next send.
+  /// rebuild's error, as it fails [cloneHandle] and the next send. On 0.21.0
+  /// a stopped conversation no longer counts, so after a stop it is the count
+  /// before the stopped message, until the next one.
   @override
-  Future<int> kvTokenCount() => _pageLock.run(() async {
-    if (_closed) throw StateError('Conversation handle is closed');
+  Future<int> kvTokenCount() => _sideCall(() async {
     if (_mustRebuild && _deadEnd() == null) await _rebuildConversation();
     final count = await _conversation.getTokenCount().toDart;
     // A JS number is a double under dart2wasm.
@@ -1264,8 +1280,7 @@ final class WebConversationHandle
     if (cloneWith == null) {
       throw UnsupportedError('This conversation cannot be cloned.');
     }
-    return _pageLock.run(() async {
-      if (_closed) throw StateError('Conversation handle is closed');
+    return _sideCall(() async {
       if (_deadEnd() case final error?) throw error;
       if (_mustRebuild) await _rebuildConversation();
       // clone() is checked when the conversation is created
@@ -1278,7 +1293,21 @@ final class WebConversationHandle
           '$liteRtLmWebRuntime could not clone the conversation: $e',
         );
       }
-      final handle = cloneWith(cloned as JsLiteRtLmConversation)
+      final js = cloned as JsLiteRtLmConversation;
+      final WebConversationHandle handle;
+      try {
+        handle = cloneWith(js);
+      } catch (_) {
+        // The engine closed meanwhile: nobody else will delete the clone, and
+        // the engine's close waits for this call.
+        try {
+          await awaitIfThenable(js.close());
+        } catch (e) {
+          noteWebDeleteFailure('A clone', e);
+        }
+        rethrow;
+      }
+      handle
         .._replayed = _replayed
         .._replayedTokens = _replayedTokens
         .._knownTokens = _knownTokens
@@ -1290,6 +1319,42 @@ final class WebConversationHandle
         .._completed.addAll(_completed);
       return handle;
     });
+  }
+
+  /// Runs [body], a call into the module that is no turn, holding the page
+  /// lock, as a turn holds it: [close] waits for its end before it deletes
+  /// the conversation, and one that does not end within [drainTimeout] of a
+  /// close poisons the page lock and fails with that error.
+  Future<T> _sideCall<T>(Future<T> Function() body) async {
+    final lease = await _pageLock.acquire();
+    if (_closed) {
+      lease.release();
+      throw StateError('Conversation handle is closed');
+    }
+    final call = _call = _SideCall(lease);
+    try {
+      return await Future.any([body(), call.aborted.future]);
+    } finally {
+      _call = null;
+      call.ended.complete();
+      lease.release();
+    }
+  }
+
+  /// Waits for [call] to leave the module; after [drainTimeout] the page lock
+  /// is poisoned and [call] fails with that error, which this throws.
+  Future<void> _drainCall(_SideCall call) async {
+    final drain = Timer(drainTimeout, () {
+      _pageLock.poisonFor(
+        call.lease,
+        'A $liteRtLmWebRuntime token count or clone did not end within '
+        '${drainTimeout.inSeconds} s after its conversation closed.',
+      );
+      call.aborted.completeError(_pageLock.poison!, StackTrace.current);
+    });
+    await call.ended.future;
+    drain.cancel();
+    if (_pageLock.poison case final poison?) throw poison;
   }
 
   Future<void> _close() async {
@@ -1312,6 +1377,7 @@ final class WebConversationHandle
         await streaming.ended.future;
         if (_pageLock.poison case final poison?) throw poison;
       }
+      if (_call case final call?) await _drainCall(call);
       try {
         await awaitIfThenable(_conversation.close());
       } catch (e) {
@@ -1321,6 +1387,19 @@ final class WebConversationHandle
       _onClose?.call();
     }
   }
+}
+
+/// A call into the module that is no turn ([WebConversationHandle._sideCall]).
+final class _SideCall {
+  _SideCall(this.lease);
+
+  final LiteRtLmPageLease lease;
+
+  /// Completes when the call is over, however it ended.
+  final Completer<void> ended = Completer<void>();
+
+  /// Fails the call when a close gave up on it.
+  final Completer<Never> aborted = Completer<Never>();
 }
 
 /// The image parts of [messages], conversation API JSON.

@@ -276,6 +276,12 @@ NvidiaCacheOutcome setNvidiaCacheLocationsIn(
     },
   };
 
+  // Sentinel cacheDir values (':nocache', ':memory') mean "keep no cache",
+  // never a literal directory name (valid on Linux/macOS).
+  if (cacheDir.startsWith(':')) {
+    apply(modelOnly());
+    return NvidiaCacheOutcome.noCache;
+  }
   final aot = '$cacheDir${sep}nvidia${sep}tensorrt_aot';
   final runtime = '$cacheDir${sep}nvidia${sep}dispatch_runtime';
   try {
@@ -464,7 +470,7 @@ final class _WindowsEnvironment implements NvidiaProcessEnvironment {
       if (size == 0) return null;
       final buffer = arena<Uint16>(size).cast<Utf16>();
       final n = get(wide, buffer, size);
-      return n == 0 ? null : buffer.toDartString(length: n);
+      return n == 0 || n >= size ? null : buffer.toDartString(length: n);
     });
   }
 

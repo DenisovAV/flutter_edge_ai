@@ -42,12 +42,12 @@ final class EmbeddingEngineConfig {
         'must be 1 or more',
       );
     }
+    final effectiveMax = visionTokensPerImage ?? 140;
     if (minVisionTokensPerImage != null &&
-        visionTokensPerImage != null &&
-        minVisionTokensPerImage! > visionTokensPerImage!) {
+        minVisionTokensPerImage! > effectiveMax) {
       throw ArgumentError(
         'minVisionTokensPerImage ($minVisionTokensPerImage) must be <= '
-        'visionTokensPerImage ($visionTokensPerImage).',
+        'visionTokensPerImage ($effectiveMax).',
       );
     }
   }

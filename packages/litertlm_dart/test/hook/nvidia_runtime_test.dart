@@ -827,7 +827,9 @@ void main() {
       );
       for (final call in [
         'nvidiaSources(',
-        'output.dependencies.addAll(sources.dependencies);',
+        'isCompleteQnnCache(',
+        'sources.localArchives!.path',
+        'sources.localWheels!.path',
         'ensureNvidiaLiteRtCache(',
         "_npuCacheRoot(input, 'nvidia_litert', targetAbi)",
         'releaseBase: bundle.releaseBase,',

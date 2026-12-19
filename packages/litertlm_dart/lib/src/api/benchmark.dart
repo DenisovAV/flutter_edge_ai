@@ -50,7 +50,9 @@ export 'benchmark_result.dart';
 /// API's numbers only, as Swift's `BenchmarkInfo`.
 ///
 /// Throws what [Engine.create] throws, an [ArgumentError] for a count below
-/// 1, and a [StateError] when LiteRT-LM reports no prefill or no decode.
+/// 1 (or non-zero [prefillTokens]/[decodeTokens] when [speculativeDecoding]
+/// is `on` or `adaptive`), and a [StateError] when LiteRT-LM reports no
+/// prefill or no decode.
 @experimental
 Future<LlmBenchmarkResult> benchmark({
   required String modelPath,

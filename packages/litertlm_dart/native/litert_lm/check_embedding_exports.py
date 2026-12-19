@@ -607,7 +607,7 @@ def main(argv):
                   f"{', '.join(STREAM_PROXY_RETIRED)}")
     dispatches = sorted(
         path for path in find_libraries_containing(bundle, DISPATCH_NAME)
-        if path.endswith((".so", ".dll")))
+        if path.endswith((".so", ".dll", ".dylib")))
     for dispatch in dispatches:
         try:
             dispatch_names = exports(dispatch)

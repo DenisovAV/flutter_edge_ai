@@ -734,12 +734,11 @@ final query = await embedder.embed(
 );
 ```
 
-**Pass upright, downscaled images.** LiteRT-LM decodes the file itself and
-ignores EXIF orientation, so a portrait photo from a phone camera — stored
-sideways with an orientation tag — is embedded lying on its side (measured: cos
-0.89 against the same picture upright). It also decodes at full size, which a
-12 MP photo pays for in time and memory the model does not need: it scales
-every image down to its vision budget anyway. Flutter's codec fixes both:
+**Pass downscaled images.** LiteRT-LM decodes the file itself and honours
+JPEG EXIF orientation from LiteRT-LM 0.21.0 (`native-v0.21.0`), though it still
+decodes at full size, which a 12 MP photo pays for in time and memory the model
+does not need: it scales every image down to its vision budget anyway.
+Flutter's codec downscales straight to the target size:
 
 ```dart
 import 'dart:math' as math;
@@ -1164,7 +1163,7 @@ globals, the lines it replaces; see MIGRATION.md). A browser without WebGPU
 fails the embedder's load too, with no fallback here (the CPU path of
 `@litert-lm/core` 0.21.0 loads these bundles but takes 110-225 s to load and
 9-12 s per short text). A page whose `@litert-lm/core` lacks a member or call
-litertlm_dart makes is refused, naming it and 0.20.0. Another library that
+litertlm_dart makes is refused, naming it and 0.21.0. Another library that
 loads its own copy of `@litert-lm/core` from another URL (llamadart's
 LiteRT-LM loader, for one) puts a second runtime in the page: only
 `window.litertLm` is read here, but two runtimes sharing the GPU and the
@@ -1193,7 +1192,7 @@ Native platforms need no web setup.
 | Windows  | ✅ FFI on x64 (CPU + GPU via DirectX 12 + Intel NPU); ARM64 has no native archive, see [Troubleshooting](#windows-arm64-litert-lm-inference-is-not-available) |
 | Web      | ⚠️ early preview via `@litert-lm/core` 0.21.0 (CDN; LLM text, images and audio with Gemma 4 E2B's GPU export; EmbeddingGemma 2 text, images and audio on WebGPU) |
 
-The native library (`native-v0.20.2-a`, LiteRT-LM v0.20.2) is fetched at build
+The native library (`native-v0.21.0`, LiteRT-LM v0.21.0) is fetched at build
 time by `hook/build.dart` from a SHA256-verified GitHub release. The app still
 needs its platform setup: Android `minSdk 30`, iOS 15.0 and the memory
 entitlements, and macOS 14.0. Since 1.22.0 macOS needs no companion
@@ -1962,7 +1961,7 @@ package's `LiteRtEmbeddingBackend` and `flutter_edge_ai_speech` both use it
 through `litertlm_dart`. A stale Native-Assets cache after a
 native version bump can leave the library unbundled, surfacing as an opaque
 `dlopen` "no such file" on the first inference. The hook caches each release
-under its own tag (`<cache>/litertlm_dart/native/native-v0.20.2-a/<platform>`).
+under its own tag (`<cache>/litertlm_dart/native/native-v0.21.0/<platform>`).
 Fix with a clean rebuild:
 
 ```bash

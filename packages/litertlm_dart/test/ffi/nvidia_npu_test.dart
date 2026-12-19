@@ -413,7 +413,7 @@ void main() {
     test('nvidiaAnsiDispatchDir: an ASCII path as it is, else its short form, '
         'else itself on a UTF-8 code page, else refused', () {
       const ascii = r'C:\Users\a\AppData\Local\litertlm_dart\npu\nvidia-k';
-      const wide = r'C:\Users\Сергей\AppData\Local\litertlm_dart\npu\nvidia-k';
+      const wide = r'C:\Users\José\AppData\Local\litertlm_dart\npu\nvidia-k';
       const short = r'C:\Users\D0AB~1\AppData\Local\litertlm_dart\npu\nvidia-k';
       expect(
         nvidiaAnsiDispatchDir(

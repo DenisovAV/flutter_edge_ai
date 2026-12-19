@@ -65,10 +65,7 @@ JSObject _conversation({void Function()? onDelete}) => JSObject()
 /// bundle's 4096 tokens), whose conversations come from [createConversation].
 JSObject _runtimeEngine(JSAny? Function(JSAny? options) createConversation) =>
     JSObject()
-      ..['settings'] = {
-        'backend': 2,
-        'maxNumTokens': 4096,
-      }.jsify()
+      ..['settings'] = {'backend': 2, 'maxNumTokens': 4096}.jsify()
       ..['createConversation'] = createConversation.toJS
       ..['close'] = (() => Future<void>.value().toJS).toJS;
 

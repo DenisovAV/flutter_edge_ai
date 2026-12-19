@@ -142,29 +142,29 @@ void main() {
       }
     });
 
-    test('Google\'s GPU_ARTISAN library (LiteRT-LM 0.20.1, C API 1.1) has '
-        'its own floor: 1.1 passes there, 1.0 does not', () {
+    test('Google\'s GPU_ARTISAN library (LiteRT-LM 0.21.0, C API 1.2) '
+        'requires 1.2 and refuses 1.1', () {
       expect(
         () => checkLiteRtLmCApiVersion(
           all,
-          () => (code: 0, major: 1, minor: 1, patch: 0),
+          () => (code: 0, major: 1, minor: 2, patch: 0),
           path: _iosPath,
-          minMinor: 1,
+          minMinor: 2,
         ),
         returnsNormally,
       );
       expect(
         () => checkLiteRtLmCApiVersion(
           all,
-          () => (code: 0, major: 1, minor: 0, patch: 0),
+          () => (code: 0, major: 1, minor: 1, patch: 0),
           path: _iosPath,
-          minMinor: 1,
+          minMinor: 2,
         ),
         throwsA(
           isA<StateError>().having(
             (e) => e.message,
             'message',
-            contains('built against 1.1 or later'),
+            contains('built against 1.2 or later'),
           ),
         ),
       );
@@ -178,7 +178,7 @@ void main() {
         artisan.substring(0, artisan.indexOf('\n}')),
         contains('minMinor: liteRtLmGpuArtisanCApiMinMinor'),
       );
-      expect(check, contains('const liteRtLmGpuArtisanCApiMinMinor = 1;'));
+      expect(check, contains('const liteRtLmGpuArtisanCApiMinMinor = 2;'));
     });
 
     test('the major and the oldest minor are the vendored headers\' ', () {

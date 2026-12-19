@@ -34,8 +34,9 @@
 // archives it links are), so the Visual C++ 2015-2022 runtime must resolve;
 // it is asked for before anything NVIDIA's is loaded.
 //
-// None of this has run on NVIDIA hardware yet. The stack is in the build only
-// with nvidia_npu (lib/src/hook/nvidia_runtime.dart fetches the runtimes).
+// Run on Linux x64 (L4) via nvidia_npu (not yet on Windows hardware); the
+// stack is in the build only with nvidia_npu (lib/src/hook/nvidia_runtime.dart
+// fetches the runtimes).
 //
 // Package-private.
 
@@ -589,6 +590,8 @@ int _ansiCodePage() {
 String _stagedFileName(String name, String operatingSystem) =>
     operatingSystem == 'windows' ? 'lib$name.dll' : 'lib$name.so';
 
+int _stageTempSeq = 0;
+
 /// Puts [source] at [dest]: a symlink on Linux (remade when it points
 /// elsewhere); on Windows a file already there is kept only when it is
 /// [source] itself (a hard link to it: the same file id) or has its bytes
@@ -619,9 +622,20 @@ void stageNvidiaFile(
   }
   if (existing.existsSync()) existing.deleteSync();
   if (_createHardLink(dest, source)) return;
-  final partial = '$dest.$pid.tmp';
-  File(source).copySync(partial);
-  File(partial).renameSync(dest);
+  final partial =
+      '$dest.$pid.${DateTime.now().microsecondsSinceEpoch}.${_stageTempSeq++}.tmp';
+  try {
+    File(source).copySync(partial);
+    File(partial).renameSync(dest);
+  } on Object {
+    try {
+      if (File(partial).existsSync()) File(partial).deleteSync();
+    } on FileSystemException catch (_) {}
+    if (File(dest).existsSync() && nvidiaStagedFileIsCurrent(dest, source)) {
+      return;
+    }
+    rethrow;
+  }
 }
 
 /// Whether the staged [dest] may stay for [source]: the same file (a hard

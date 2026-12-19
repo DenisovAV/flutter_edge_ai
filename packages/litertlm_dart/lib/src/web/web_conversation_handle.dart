@@ -93,6 +93,7 @@ final class WebConversationHandle
   WebConversationHandle(
     this._conversation, {
     required this._enableThinking,
+    this._thinkingTokenBudget,
     required this._extraContext,
     required this._rebuild,
     this._preface = const [],
@@ -143,6 +144,11 @@ final class WebConversationHandle
   /// it was replaced: the runtime prefills a preface only at the first send,
   /// so a new conversation counts 0 until then (N5, 0.19.0 and 0.20.0).
   int _replayedTokens = 0;
+
+  /// Highest token count observed from `getTokenCount()` on this conversation
+  /// lineage: preserved across a 0.21.0 cancel where the cancelled
+  /// conversation refuses `getTokenCount()` during rebuild.
+  int _knownTokens = 0;
 
   /// The entries of the runtime conversation's history (`getHistory()`),
   /// kept here instead of read before every send: two per exchange it
@@ -307,6 +313,7 @@ final class WebConversationHandle
   final bool _audio;
 
   final bool _enableThinking;
+  final int? _thinkingTokenBudget;
   final Map<String, Object?> _extraContext;
   final void Function()? _onClose;
   final LiteRtLmPageLock _pageLock;
@@ -489,7 +496,7 @@ final class WebConversationHandle
     void start() {
       final JSObject? sendOptions =
           enableThinking != _enableThinking ||
-              options.thinkingTokenBudget != null
+              options.thinkingTokenBudget != _thinkingTokenBudget
           ? (JSObject()
               ..['thinkingConfig'] = <String, Object>{
                 'enableThinking': enableThinking,
@@ -556,11 +563,15 @@ final class WebConversationHandle
             if (turn.asked || turn.fault != null) {
               // On 0.21.0, calling `conversation.cancel()` sets `isCancelled`
               // permanently even when the stream still ends `done`.
-              _historyLength += 2;
+              if (!_jsCancelled && turn.fault == null && turn.chunked) {
+                _historyLength += 2;
+              }
               if (_jsCancelled) {
                 _mustRebuild = true;
-                if (turn.stopAsked) _rebuildCause = 'a stopped reply';
-                if (turn.stopAsked && turn.streamed) _recordCompleted(turn);
+                if (turn.fault == null) {
+                  if (turn.stopAsked) _rebuildCause = 'a stopped reply';
+                  if (turn.stopAsked && turn.streamed) _recordCompleted(turn);
+                }
               }
               finishAsked(StackTrace.current);
             } else if (!turn.chunked) {
@@ -576,7 +587,6 @@ final class WebConversationHandle
           }
           try {
             final value = step.getProperty<JSAny?>('value'.toJS);
-            if (value != null) turn.chunked = true;
             if (value != null && turn.fault == null) {
               final json = _stringify(value);
               // Bookkeeping for a stop only: a chunk it cannot read keeps
@@ -584,6 +594,7 @@ final class WebConversationHandle
               try {
                 final piece = messageFromChunk(json);
                 if (!piece.isEndOfTurn) {
+                  turn.chunked = true;
                   turn.raw.write(json);
                   // As natively: any chunk with text, a thought or a tool call
                   // counts, and the kept reply is the text without thoughts.
@@ -593,6 +604,7 @@ final class WebConversationHandle
                   turn.reply.write(piece.text);
                 }
               } catch (e) {
+                turn.chunked = true;
                 runtimeLog('[WebConversationHandle] unreadable chunk: $e');
               }
               if (!listenerGone && !controller.isClosed) controller.add(json);
@@ -787,6 +799,10 @@ final class WebConversationHandle
                 {'type': 'text', 'text': ''},
               ],
             });
+          if (_jsCancelled) {
+            _mustRebuild = true;
+            if (turn.stopAsked) _rebuildCause = 'a stopped reply';
+          }
           if (turn.asked) {
             finishAsked(StackTrace.current);
           } else {
@@ -1133,6 +1149,10 @@ final class WebConversationHandle
     if (replaced > 0) {
       _replayedTokens = replaced;
       _replayedKnown = true;
+      if (replaced > _knownTokens) _knownTokens = replaced;
+    } else if (_knownTokens > _replayedTokens) {
+      _replayedTokens = _knownTokens;
+      _replayedKnown = true;
     }
     _rebuilt = true;
     _conversation = next;
@@ -1212,6 +1232,7 @@ final class WebConversationHandle
       );
     }
     final held = count.toDartDouble.toInt();
+    if (held > _knownTokens) _knownTokens = held;
     return _rebuilt ? max(held, _replayedTokens) : held;
   });
 
@@ -1254,6 +1275,7 @@ final class WebConversationHandle
       final handle = cloneWith(cloned as JsLiteRtLmConversation)
         .._replayed = _replayed
         .._replayedTokens = _replayedTokens
+        .._knownTokens = _knownTokens
         .._replayedKnown = _replayedKnown
         .._rebuilt = _rebuilt
         .._historyLength = _historyLength

@@ -38,7 +38,9 @@
 # upstream deleted the FST provider; ML Drift 22c0ba79 fixes #4886 so Metal
 # argument buffers stay off). Section 34's DelegateKernel context matches
 # LiteRT e12b78b3's kProgramCacheLoweringVersion. Section 21's XNNPACK patch
-# is rebased onto 3d9b1d60.
+# is rebased onto 3d9b1d60. Section 43 (Adreno wave memory, ML Drift 937dc5fd)
+# is already in ML Drift 22c0ba79 (confirmed in Android libLiteRtLm.so:
+# ucl_wave_memory, qcom_sub_group_constant_load4/8, QCOM_CLK_CONST_LOAD_SYNC).
 #
 # native-v0.21.0-dev.20261214 (LiteRT-LM main d5077e4e, the
 # 0.21.0-nightly.20261214 tree minus its Package.swift commit; LiteRT
@@ -1024,7 +1026,7 @@ cp "$TF_SH_SRC_DIR/patches/tensorflow_repo_bazel_sh.patch" \
 # start on every exit. A send refused before it starts (a NULL argument, a
 # message that is not JSON) is reported as kLiteRtLmTurnEndRefused with its
 # status code instead of the end of the send before it; rewind_cancelled_turn
-# still decides by the last send that started. Needs sections 16 and 18.
+# still decides by the last send that started. Needs section 16.
 TURN_END_PATCH="$(cd "$(dirname "$0")" && pwd)/patches/conversation_turn_end_record.patch"
 if git -C "$DIR" apply --check "$TURN_END_PATCH" 2>/dev/null; then
   git -C "$DIR" apply "$TURN_END_PATCH"
@@ -1431,7 +1433,7 @@ cp "$VT_SRC_DIR/patches/ml_drift_weights_description_init.patch" \
 # case left as is: a failed audio save leaves the outgoing handler with its
 # previous audio context. FakeLlmExecutor's new contexts get a processed
 # context, as a real executor's do. Written against the tree after sections
-# 16, 23, 25 and 33 (LiteRT-LM 9fb36391; re-made on d5077e4e's moved
+# 16, 23 and 33 (LiteRT-LM 9fb36391; re-made on d5077e4e's moved
 # context): a switch away from a released handler
 # (upstream b7745916: only the manager holds it and no clone shares its
 # processed context) restores the incoming context without storing the

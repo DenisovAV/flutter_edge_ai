@@ -33,7 +33,7 @@ sealed class Backend {
   ///
   /// NVIDIA TensorRT-RTX (Linux x64, Windows x64) is the one vendor that
   /// takes a generic bundle, compiled on the device; it does not accept a
-  /// [dispatchDir], and this pre-release does not build its stack. One
+  /// [dispatchDir] (opt-in via `nvidia_npu: true`). One
   /// process uses one NPU vendor.
   ///
   /// On Android the libraries are inside the APK: an app's

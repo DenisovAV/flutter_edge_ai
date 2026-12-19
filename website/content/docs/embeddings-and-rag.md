@@ -199,11 +199,11 @@ final vector = await embedder.embed(
 - The NPU runs the per-SoC bundles
   ([below](#embeddinggemma-2-on-a-qualcomm-npu)); this bundle refuses
   **PreferredBackend.npu**. The Web has no CPU path for these bundles — the
-  CPU (WebAssembly) backend of `@litert-lm/core` 0.20.0 loads them but takes
+  CPU (WebAssembly) backend of `@litert-lm/core` 0.21.0 loads them but takes
   110–225 s to load and 9–12 s per short text — so a browser without WebGPU
   (no **navigator.gpu**, or no GPU adapter) throws **EmbeddingLoadException**
   saying so before anything loads. Web vectors come from WebGPU and differ
-  slightly from the native CPU ones (on `@litert-lm/core` 0.20.0, Chrome 158 on
+  slightly from the native CPU ones (on `@litert-lm/core` 0.21.0, Chrome 158 on
   an Apple GPU, 2026-11-25: min cos 0.99713 for text, 0.99642 for images,
   0.973–0.990 per audio clip; on 0.19, Chrome 155 on a Tesla T4: about 0.995
   for text, 0.998 for images); retrieval
@@ -331,12 +331,10 @@ await photos.add(
 final hits = await photos.search(query: EmbeddingInput.text('a red bicycle'));
 ```
 
-**Pass upright, downscaled images.** The engine decodes the file itself and
-ignores EXIF orientation, so a portrait photo from a phone camera — stored
-sideways with an orientation tag — is embedded lying on its side (measured: cos
-0.89 against the same picture upright). It also decodes at full size, which a
-12 MP photo pays for in time and memory. Decode with Flutter first: it applies
-the orientation and decodes straight to the target size.
+**Pass downscaled images.** The engine decodes the file itself and honours
+JPEG EXIF orientation from LiteRT-LM 0.21.0 (`native-v0.21.0`), though it still
+decodes at full size, which a 12 MP photo pays for in time and memory. Decode
+with Flutter first to downscale straight to the target size.
 
 ```dart
 import 'dart:math' as math;

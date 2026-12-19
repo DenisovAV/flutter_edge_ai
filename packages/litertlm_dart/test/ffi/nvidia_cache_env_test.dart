@@ -292,14 +292,14 @@ void main() {
       'form removes it (LiteRT-LM then skips its own fallback)', () {
     final env = _Env();
     apply(env, os: 'windows', model: r'C:\models\a.litertlm');
-    final wide = Directory('${root.path}/Сергей')..createSync();
+    final wide = Directory('${root.path}/José')..createSync();
     final warnings = <String>[];
     expect(
       apply(
         env,
         os: 'windows',
         cacheDir: wide.path,
-        model: r'C:\Сергей\b.litertlm',
+        model: r'C:\José\b.litertlm',
         warnings: warnings,
       ),
       NvidiaCacheOutcome.noCache,
@@ -310,14 +310,14 @@ void main() {
 
   test('windows: a path outside ASCII goes as its 8.3 short form', () {
     final env = _Env();
-    String short(String p) => p.replaceAll('Сергей', 'D0AB~1');
-    final wide = Directory('${root.path}/Сергей')..createSync();
+    String short(String p) => p.replaceAll('José', 'D0AB~1');
+    final wide = Directory('${root.path}/José')..createSync();
     expect(
       apply(
         env,
         os: 'windows',
         cacheDir: wide.path,
-        model: r'C:\Users\Сергей\m.litertlm',
+        model: r'C:\Users\José\m.litertlm',
         shortPath: short,
       ),
       NvidiaCacheOutcome.set,
@@ -331,7 +331,7 @@ void main() {
       'so in release, and still names the model', () {
     final env = _Env();
     final warnings = <String>[];
-    final wide = Directory('${root.path}/Сергей')..createSync();
+    final wide = Directory('${root.path}/José')..createSync();
     expect(
       apply(
         env,
@@ -362,5 +362,18 @@ void main() {
     final dir = Directory('${root.path}/next')..createSync();
     expect(apply(ok, cacheDir: dir.path), NvidiaCacheOutcome.set);
     expect(ok[nvidiaAotCacheDirVariable], '${dir.path}/nvidia/tensorrt_aot');
+  });
+
+  test('sentinel cacheDir values keep no cache and create no directory', () {
+    for (final sentinel in [':nocache', ':memory']) {
+      final env = _Env();
+      expect(
+        apply(env, cacheDir: sentinel, model: '/models/m.litertlm'),
+        NvidiaCacheOutcome.noCache,
+      );
+      expect(env[nvidiaAotCacheDirVariable], isNull);
+      expect(env[nvidiaRuntimeCacheDirVariable], isNull);
+      expect(Directory(sentinel).existsSync(), isFalse);
+    }
   });
 }

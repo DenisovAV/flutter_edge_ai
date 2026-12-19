@@ -33,8 +33,9 @@ String extractResponseText(String jsonStr) {
     case final String text:
       return text;
     case null:
+      final toolCalls = json['tool_calls'];
       final endsTurn =
-          json['tool_calls'] == null &&
+          (toolCalls == null || toolCalls is List && toolCalls.isEmpty) &&
           (json['finish_reason'] != null || json['executor_stats'] != null);
       return endsTurn ? '' : jsonStr;
     case final List<Object?> parts:

@@ -496,6 +496,7 @@ final class Conversation {
               // results are not sent; the reply ends with the calls.
               if (!identical(_sending, turn)) {
                 controller.add(Message(role: Role.model, toolCalls: calls));
+                if (endOfTurn != null) controller.add(endOfTurn);
                 return finish();
               }
               if (closedNow('while its tools ran') case final closed?) {

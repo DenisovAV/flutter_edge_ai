@@ -18,6 +18,7 @@ void main() {
       _endOfTurn,
       '{"role":"assistant","finish_reason":"stop"}',
       '{"role":"assistant","executor_stats":{"module_name":"LLM"}}',
+      '{"role":"assistant","tool_calls":[],"finish_reason":"stop"}',
     ]) {
       test('reads no text from the end-of-turn chunk $chunk', () {
         expect(extractResponseText(chunk), '');

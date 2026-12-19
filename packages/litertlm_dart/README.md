@@ -1312,10 +1312,15 @@ Chrome 157 before it (2026-11-23):
   The runtime's history then holds the user message, and a rebuilt
   conversation replays it. A tool response in `initialMessages` goes the
   same way.
-- **Per conversation, not per message:** thinking and the template variables
-  (`extraContext`). Repetition penalties, no-repeat n-grams, suppressed
-  tokens, a thinking token budget, response formats and speculative decoding
-  are refused.
+- **Per conversation, not per message:** the template variables
+  (`extraContext`) and `maxOutputTokens`. `@litert-lm/core` 0.21.0 accepts
+  `thinkingConfig` (`enableThinking` and `thinkingTokenBudget`) on both
+  `ConversationConfig` and per-message `sendMessage`/`sendMessageStream` (on
+  Gemma 4,
+  enabling thinking mid-conversation after Turn 0 prefilled without
+  `<|think|>` does not turn thinking on, matching native). Repetition
+  penalties, no-repeat n-grams, suppressed tokens, response formats and
+  speculative decoding are refused.
 - **The sampler** of the model file cannot be read: a conversation without a
   `samplerConfig` samples with 0.8 / 40 / 0.95 / seed 1, said once per engine.
 - **The context window** (`maxNumTokens`) is passed through as given (unset:

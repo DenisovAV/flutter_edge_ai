@@ -333,6 +333,26 @@ void main() {
             );
             req.response.add([1, 2, 3, 4]);
             await req.response.close();
+          case '/clamped-unknown-total':
+            req.response.statusCode = HttpStatus.partialContent;
+            req.response.headers.set(
+              HttpHeaders.contentRangeHeader,
+              'bytes 0-3/*',
+            );
+            req.response.add([1, 2, 3, 4]);
+            await req.response.close();
+          case '/tail':
+            req.response.statusCode = HttpStatus.partialContent;
+            req.response.headers.set(
+              HttpHeaders.contentRangeHeader,
+              'bytes 6-9/10',
+            );
+            req.response.add([7, 8, 9, 10]);
+            await req.response.close();
+          case '/chunked-200':
+            // No Content-Length: `HttpServer` sends it chunked.
+            req.response.add([1, 2, 3, 4]);
+            await req.response.close();
           case '/short-200':
             final socket = await req.response.detachSocket(writeHeaders: false);
             socket.write(
@@ -386,6 +406,33 @@ void main() {
           ),
         ),
       );
+      // Nothing says the file ends at byte 3, so the short range is not taken.
+      await expectLater(
+        ModelSync.httpRangeFetcher(url('/clamped-unknown-total'))(
+          0,
+          10,
+          _RecordingWriter(),
+        ),
+        throwsA(
+          isA<HttpRangeStatusException>().having(
+            (e) => e.statusCode,
+            'statusCode',
+            HttpStatus.partialContent,
+          ),
+        ),
+      );
+      await expectLater(
+        ModelSync.httpRangeFetcher(url('/chunked-200'))(
+          0,
+          10,
+          _RecordingWriter(),
+        ),
+        throwsA(isA<HttpException>()),
+      );
+      // The file's stated end: shorter than asked, and complete.
+      final tail = _RecordingWriter();
+      await ModelSync.httpRangeFetcher(url('/tail'))(6, 10, tail);
+      expect(tail.takeBytes(), [7, 8, 9, 10]);
       await expectLater(
         ModelSync.httpRangeFetcher(url('/short-200'))(
           2,

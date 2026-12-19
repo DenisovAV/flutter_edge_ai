@@ -277,9 +277,10 @@ final class ModelSync {
               );
             }
             expectedBytes = end - start + 1;
-            if (total != null &&
-                (end >= total ||
-                    (expectedBytes < length && end != total - 1))) {
+            // A range shorter than asked is taken only where the response says
+            // the file ends there; with the total unknown (`*`) nothing does.
+            if ((total != null && end >= total) ||
+                (expectedBytes < length && end + 1 != total)) {
               await response
                   .drain<void>()
                   .timeout(timeout)
@@ -362,15 +363,17 @@ final class ModelSync {
               message: 'offset $offset exceeds response size',
             );
           }
-          if (response.contentLength >= 0) {
-            final available = response.contentLength - offset;
-            final want = available < length ? available : length;
-            if (written < want) {
-              throw HttpException(
-                'Truncated 200 response: expected $want bytes, got $written.',
-                uri: currentUri,
-              );
-            }
+          // Without a Content-Length nothing says where the file ends, so a
+          // body that stops inside the range is short.
+          final available = response.contentLength >= 0
+              ? response.contentLength - offset
+              : length;
+          final want = available < length ? available : length;
+          if (written < want) {
+            throw HttpException(
+              'Truncated 200 response: expected $want bytes, got $written.',
+              uri: currentUri,
+            );
           }
           return;
         }

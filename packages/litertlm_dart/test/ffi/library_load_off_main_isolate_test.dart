@@ -4,7 +4,7 @@ import 'dart:isolate';
 
 import 'package:litertlm_dart/src/ffi/litert_lm_client.dart';
 import 'package:litertlm_dart/src/runtime/load_errors.dart'
-    show LibraryLoadFailure;
+    show LibraryLoadFailure, LiteRtLmLibraryException, markLibraryLoadFailure;
 import 'package:test/test.dart';
 
 /// The process's first load of the libraries ran on the calling isolate, 13 ms
@@ -133,6 +133,31 @@ void main() {
       reason:
           'with the default loader the warm-up isolate would go on to '
           "DynamicLibrary.open and fail with the Dart loader's error",
+    );
+  });
+
+  test('ModelSync reports a library that did not load as Engine.create does: '
+      'a LiteRtLmLibraryException', () {
+    expect(
+      () => LiteRtLmFfiClient.openOwnNativeLibraries(
+        open: () => throw markLibraryLoadFailure(
+          ArgumentError('Failed to load dynamic library LiteRtLm.framework'),
+        ),
+      ),
+      throwsA(
+        isA<LiteRtLmLibraryException>().having(
+          (e) => e.message,
+          'message',
+          contains('LiteRtLm.framework'),
+        ),
+      ),
+    );
+    expect(
+      () => LiteRtLmFfiClient.openOwnNativeLibraries(
+        open: () => throw TypeError(),
+      ),
+      throwsA(isA<TypeError>()),
+      reason: 'what is no load failure keeps its type',
     );
   });
 

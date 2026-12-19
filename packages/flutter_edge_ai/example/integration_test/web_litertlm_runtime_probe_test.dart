@@ -1163,24 +1163,19 @@ void main() {
         (record['idle_cancel_then_send']! as Map)['value'],
         'rejected: Task cancelled',
       );
-      final cancelAtEnd =
-          (record['cancel_at_end']! as Map)['value'] as Map;
+      final cancelAtEnd = (record['cancel_at_end']! as Map)['value'] as Map;
       expect(
         cancelAtEnd['history'],
         startsWith('getHistory rejected: Task cancelled'),
       );
       expect(cancelAtEnd['next'], 'rejected: Task cancelled');
-      expect(
-        (record['history_after_cancel']! as Map)['ok'],
-        isFalse,
-      );
+      expect((record['history_after_cancel']! as Map)['ok'], isFalse);
       expect(
         (record['history_after_cancel']! as Map)['error'],
         'Task cancelled',
       );
       // 0.21.0 stream end metadata and thinkingConfig probes.
-      final endMeta =
-          (record['stream_end_metadata']! as Map)['value'] as Map;
+      final endMeta = (record['stream_end_metadata']! as Map)['value'] as Map;
       expect(endMeta['finish_reason'], 'stop');
       expect(endMeta['executor_stats'], isNotNull);
       final think =

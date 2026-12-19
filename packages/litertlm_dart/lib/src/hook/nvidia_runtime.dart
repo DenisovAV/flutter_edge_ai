@@ -428,8 +428,9 @@ typedef NvidiaLiteRtArchive = ({
 
 /// The LiteRT NVIDIA archive of each target ABI on the native release
 /// (`liteRtLmNativeReleaseTag`; first on native-v0.21.0-dev.20261205-a): the
-/// dispatch and compiler plugin of CI run 49504936030 (LiteRT 5d111371 in
-/// the LiteRT-LM d5077e4e tree; up to native-v0.21.0-dev.20261211 run
+/// dispatch and compiler plugin of CI run 50504709303 (LiteRT e12b78b3 in
+/// the LiteRT-LM a38b9962 = v0.21.0 tree; on native-v0.21.0-dev.20261214 run
+/// 49504936030, LiteRT 5d111371; up to native-v0.21.0-dev.20261211 run
 /// 47759249449, LiteRT a5d835ce), renamed to [nvidiaDispatchLib] and
 /// [nvidiaCompilerPluginLib]; on Linux with their Bazel RPATH removed
 /// (`patchelf --remove-rpath`: the runtime loads their dependencies by full
@@ -438,22 +439,22 @@ typedef NvidiaLiteRtArchive = ({
 const Map<String, NvidiaLiteRtArchive> nvidiaLiteRtArchives = {
   'linux_x64': (
     name: 'litertlm-nvidia-linux_x86_64.tar.gz',
-    sha256: '6431408ccc68edef362751534cd714a1e4ee7bc6544034660dae90946f8361d3',
+    sha256: '9a154ac9c954ee18f5ad756780e083caf1cf1d9b80ccbad86bba76ccd2f09a1c',
     files: {
       'libLiteRtNvidiaDispatch.so':
-          '7ed2b6ef0671b2a666b3935dca1c563a782d5eee35a0d01455b11ce7dfb5cdc8',
+          'bb62952506cb71b2e2aa6b5f7ca09c77498c1314fdbd934cb9aaebc118e0b347',
       'libLiteRtNvidiaCompiler.so':
-          'ab2750e7167e8ecdb1634f0da2b5cbcc3df7ae4f4951e0fe247975a1120f331b',
+          '85f67830d28ff043c6c0a88f8e91ae0cb660e7ee7e4f40f8b45cbe38e60f234e',
     },
   ),
   'windows_x64': (
     name: 'litertlm-nvidia-windows_x86_64.tar.gz',
-    sha256: 'd62a29163ee8ac64d69dd23c3362363cbb4052207666a6c8b3cfa2736775a2fb',
+    sha256: '35241926edaf285b5226f1912ac6431d4c43e5d6156e4df0f4e13716ffe2ffd4',
     files: {
       'LiteRtNvidiaDispatch.dll':
-          '5a5380a142d7581171dbd2a4731f6dc2fa4defd75421c7620f8998c7b2ed5141',
+          '7ea64c776498922239b8ef7f6574765b91913e4d60348b193b3846525b6c55a3',
       'LiteRtNvidiaCompiler.dll':
-          '234ee23bee0dd40344f520541be7a2adf1f7707bbf4e0479cae9897c2b0fb629',
+          'bff55d36f6f60a1261b06103a41f77176adace90b6bfbbd6004fdf5505b36ce2',
     },
   ),
 };

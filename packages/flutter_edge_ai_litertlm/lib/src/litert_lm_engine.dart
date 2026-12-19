@@ -351,14 +351,17 @@ class LiteRtLmEngine
               npuVendor: engineNpuVendor(engine),
               androidGpu: androidGpu,
             ),
-      toolChoiceRefusal: engineRunsGpuArtisan(engine)
-          ? engineToolChoiceRefusal(engine)
-          : liteRtLmToolChoiceRefusal(
-              abi: host.abi,
-              backend: activeBackend,
-              npuVendor: engineNpuVendor(engine),
-              androidGpu: androidGpu,
-            ),
+      // The engine's own refusal first (GPU_ARTISAN, or a bundle of a family
+      // whose tool choice LiteRT-LM drops), so a session is refused when it
+      // opens, not at its first message.
+      toolChoiceRefusal:
+          engineToolChoiceRefusal(engine) ??
+          liteRtLmToolChoiceRefusal(
+            abi: host.abi,
+            backend: activeBackend,
+            npuVendor: engineNpuVendor(engine),
+            androidGpu: androidGpu,
+          ),
       onClose: () {}, // no-op: core resets its own state via addCloseListener
     );
   }

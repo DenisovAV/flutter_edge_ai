@@ -2329,12 +2329,6 @@ class LiteRtLmFfiClient {
   /// for any load (StreamProxy, and on Windows and Linux the GPU libraries
   /// Google's library finds already loaded: the shader compiler and Dawn),
   /// then returns Google's library as `lib` ([openGpuArtisanLibrary]).
-  /// Opens this package's own `libLiteRtLm` and `StreamProxy` libraries using
-  /// the same loader and build check as engine initialization.
-  @internal
-  static ({DynamicLibrary lib, DynamicLibrary proxyLib})
-  openOwnNativeLibraries() => _openNativeLibraries();
-
   static ({DynamicLibrary lib, DynamicLibrary proxyLib}) _openNativeLibraries({
     Pointer<Void>? Function(String path) preload = _preloadNothing,
     LiteRtLmLibrary library = LiteRtLmLibrary.own,
@@ -2352,6 +2346,27 @@ class LiteRtLmFfiClient {
       // What a failed load throws, marked so Engine.create reports it as a
       // LiteRtLmLibraryException; its type is unchanged for the adapter.
       Error.throwWithStackTrace(markLibraryLoadFailure(error), stack);
+    }
+  }
+
+  /// Opens this package's own `libLiteRtLm` and `StreamProxy` libraries using
+  /// the same loader and build check as engine initialization, for a caller
+  /// with no engine (`ModelSync`). A failed load is the public
+  /// [LiteRtLmLibraryException], as from `Engine.create`.
+  @internal
+  static ({DynamicLibrary lib, DynamicLibrary proxyLib})
+  openOwnNativeLibraries({
+    @visibleForTesting
+    ({DynamicLibrary lib, DynamicLibrary proxyLib}) Function() open =
+        _openNativeLibraries,
+  }) {
+    try {
+      return open();
+    } on LibraryLoadFailure catch (error, stack) {
+      Error.throwWithStackTrace(
+        LiteRtLmLibraryException(error.loadMessage),
+        stack,
+      );
     }
   }
 

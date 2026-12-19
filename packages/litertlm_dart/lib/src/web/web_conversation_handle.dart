@@ -35,10 +35,16 @@
 //   empty assistant entry after the message is an empty reply; anything else
 //   is a refused send, which fails the turn with a [LiteRtLmNativeException]
 //   and is left out of the conversation by the rebuild the next turn runs.
-// - A generation stopped before its end leaves the runtime conversation
-//   refusing every later send ("Task cancelled"); the next turn replaces it
-//   by one built from the preface, the exchanges kept so far and
-//   `getHistory()` (which holds no preface), the stopped exchange put back.
+// - A generation stopped by `conversation.cancel()` leaves the runtime
+//   conversation refusing every later send ("Task cancelled") — on 0.21.0
+//   even an idle cancel or one after the last chunk sets `isCancelled`, and
+//   `getHistory()` / `getTokenCount()` reject with "Task cancelled" too.
+//   So the next turn replaces it by one built from the preface, the exchanges
+//   replayed so far and either `getHistory()` (which holds no preface) or,
+//   when `getHistory()` rejects with "Task cancelled" after a cancel we sent,
+//   the exchanges recorded locally (`_completed`), plus any stopped exchange.
+//   With nothing in flight, `cancelGeneration()` does not call
+//   `conversation.cancel()`.
 // - The web runtime takes thinking and the template variables per
 //   conversation (its `preface.extra_context`), not per message, and has no
 //   per-message decoding options: a send that asks for either differently is
@@ -316,11 +322,34 @@ final class WebConversationHandle
   /// The turn holding the page, and the lease it holds; null between turns.
   _Turn? _streaming;
 
-  /// A generation on this conversation ended by rejection (a stop before its
-  /// end, a runtime error, or a local fault that cancelled it): the runtime
-  /// then fails every later send on it, so the next turn first replaces it
+  /// A generation on this conversation ended by rejection, or
+  /// `conversation.cancel()` was called on 0.21.0 (which sets `isCancelled`
+  /// permanently even when idle or after the last chunk): the runtime then
+  /// fails every later send on it, so the next turn first replaces it
   /// ([_rebuildConversation]).
   bool _mustRebuild = false;
+
+  /// Whether `_conversation.cancel()` was sent on the current runtime
+  /// conversation: on 0.21.0 that makes `getHistory()` and `getTokenCount()`
+  /// reject with `Task cancelled` as well as `sendMessageStream()`.
+  bool _jsCancelled = false;
+
+  /// Completed `[message, reply]` exchanges sent on the current runtime
+  /// conversation since creation or the last rebuild, used when
+  /// `getHistory()` rejects with `Task cancelled` after [_jsCancelled].
+  final List<Object?> _completed = [];
+
+  void _recordCompleted(_Turn turn) {
+    _completed
+      ..add(turn.message)
+      ..add(
+        assistantTurnMessage(
+          toolCallsOf,
+          turn.reply.toString(),
+          turn.raw.toString(),
+        ),
+      );
+  }
 
   /// The exchange a stop cut short, kept as natively: its message and what
   /// was generated before the stop ([assistantTurnMessage]: the tool calls
@@ -524,18 +553,22 @@ final class WebConversationHandle
             return;
           }
           if ((done as JSBoolean).toDart) {
-            // Ended on its own: the runtime conversation keeps working (also
-            // after a stop that came after the last chunk).
             if (turn.asked || turn.fault != null) {
-              // The stream ended `done`: the runtime completed the exchange
-              // (a stop after its last chunk changes nothing).
+              // On 0.21.0, calling `conversation.cancel()` sets `isCancelled`
+              // permanently even when the stream still ends `done`.
               _historyLength += 2;
+              if (_jsCancelled) {
+                _mustRebuild = true;
+                if (turn.stopAsked) _rebuildCause = 'a stopped reply';
+                if (turn.stopAsked && turn.streamed) _recordCompleted(turn);
+              }
               finishAsked(StackTrace.current);
             } else if (!turn.chunked) {
               // An empty reply, or a send the runtime refused: its history
               // says which.
               _settleEmptyTurn(turn, finish, finishAsked);
             } else {
+              _recordCompleted(turn);
               _historyLength += 2;
               finish();
             }
@@ -746,6 +779,14 @@ final class WebConversationHandle
         // What the runtime holds, read anyway: the count kept here follows it.
         _historyLength = history.length;
         if (_isEmptyReply(history, turn.message, before: turn.historyBefore)) {
+          _completed
+            ..add(turn.message)
+            ..add({
+              'role': 'assistant',
+              'content': [
+                {'type': 'text', 'text': ''},
+              ],
+            });
           if (turn.asked) {
             finishAsked(StackTrace.current);
           } else {
@@ -977,8 +1018,8 @@ final class WebConversationHandle
   static bool _toolTextNoted = false;
 
   /// Marks every live turn stopped and stops the one streaming, if it was
-  /// sent. With nothing in flight the runtime is not asked: a cancel there
-  /// changes nothing (0.18.0, 0.19.0 and 0.20.0, measured).
+  /// sent. With nothing in flight the runtime is not asked, so idle stops do
+  /// not set `@litert-lm/core 0.21.0`'s permanent `isCancelled` flag.
   @override
   void cancelGeneration() {
     for (final turn in _liveTurns) {
@@ -993,6 +1034,7 @@ final class WebConversationHandle
   /// drain timer armed: a generation that does not end within
   /// [drainTimeout] poisons the page lock, and [turn] fails with that error.
   void _stopJs(_Turn turn, String why) {
+    _jsCancelled = true;
     try {
       _conversation.cancel();
     } catch (e) {
@@ -1026,7 +1068,7 @@ final class WebConversationHandle
   /// the conversation, and a new conversation the runtime refuses because
   /// the history fills its context window is [ContextFullException].
   Future<void> _rebuildConversation() async {
-    final List<Object?> history;
+    List<Object?> history;
     try {
       history = [
         for (final message in (await _conversation.getHistory().toDart).toDart)
@@ -1041,10 +1083,14 @@ final class WebConversationHandle
             'new conversation.',
       );
     } catch (e) {
-      throw LiteRtLmNativeException(
-        'Could not read the history of the conversation after '
-        '$_rebuildCause ($e). $_untilRebuilt',
-      );
+      if (_jsCancelled && '$e'.contains('Task cancelled')) {
+        history = List<Object?>.of(_completed);
+      } else {
+        throw LiteRtLmNativeException(
+          'Could not read the history of the conversation after '
+          '$_rebuildCause ($e). $_untilRebuilt',
+        );
+      }
     }
     // The runtime's history holds no preface (P1, 0.18.0, 0.19.0 and 0.20.0
     // measured): it is the exchanges since this conversation was created. A
@@ -1090,6 +1136,8 @@ final class WebConversationHandle
     }
     _rebuilt = true;
     _conversation = next;
+    _completed.clear();
+    _jsCancelled = false;
     // The replayed exchanges are its preface, which its history leaves out.
     _historyLength = 0;
     _replayed = replay;
@@ -1210,7 +1258,8 @@ final class WebConversationHandle
         .._rebuilt = _rebuilt
         .._historyLength = _historyLength
         .._overheadAtLeast = _overheadAtLeast
-        .._images = _images;
+        .._images = _images
+        .._completed.addAll(_completed);
       return handle;
     });
   }

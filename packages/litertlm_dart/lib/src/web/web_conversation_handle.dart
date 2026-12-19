@@ -842,7 +842,9 @@ final class WebConversationHandle
         'to recover.',
       );
     }
-    return LiteRtLmNativeException('$liteRtLmWebRuntime failed the turn: $error');
+    return LiteRtLmNativeException(
+      '$liteRtLmWebRuntime failed the turn: $error',
+    );
   }
 
   static String _stringifySafe(JSAny value) {

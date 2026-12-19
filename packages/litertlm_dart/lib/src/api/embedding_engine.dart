@@ -99,9 +99,7 @@ Future<LiteRtLmEmbeddingConfig> embedderConfigFor(
             'caches in (one that is not backed up)',
       ));
   final backend = config.backend ?? const Backend.cpu();
-  if (backend case CpuBackend(
-    :final threadCount?,
-  ) when threadCount < 1) {
+  if (backend case CpuBackend(:final threadCount?) when threadCount < 1) {
     throw ArgumentError.value(threadCount, 'threadCount', 'must be 1 or more');
   }
   final path = config.modelPath;

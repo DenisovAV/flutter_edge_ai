@@ -399,10 +399,11 @@ final class Engine {
           js = await _js
               .createSession(
                 webSessionConfig(
-                  sampling,
-                  maxOutputTokens: c.maxOutputTokens,
-                  applyPromptTemplate: c.applyPromptTemplate,
-                ).jsify()! as JSObject,
+                      sampling,
+                      maxOutputTokens: c.maxOutputTokens,
+                      applyPromptTemplate: c.applyPromptTemplate,
+                    ).jsify()!
+                    as JSObject,
               )
               .toDart;
         } catch (e) {

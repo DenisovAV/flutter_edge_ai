@@ -79,7 +79,10 @@ final class EmbeddingEngine {
         'thread, about 80 times WebGPU). Pass backend: Backend.gpu().',
       );
     }
-    final backend = _webBackend(config.backend ?? const Backend.gpu(), 'backend');
+    final backend = _webBackend(
+      config.backend ?? const Backend.gpu(),
+      'backend',
+    );
     final audio = config.audioBackend;
     final budget =
         config.visionTokensPerImage ?? liteRtLmDefaultVisionTokensPerImage;

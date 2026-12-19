@@ -1,0 +1,49 @@
+{
+  "schema_version": 2,
+  "date": "2026-12-19",
+  "host": "android_arm64",
+  "device": "Pixel 8a (DDP akita-35, Tensor G3, Mali-G715)",
+  "commit": "71c1e1029c690be282d4299c956458dbc99aecb3",
+  "packages": {
+    "flutter_edge_ai": "2.9.3",
+    "flutter_edge_ai_litertlm": "1.25.0",
+    "flutter_edge_ai_speech": "0.8.0",
+    "litertlm_dart": "0.21.0"
+  },
+  "native": "f18931335a7ccb45f4e4a39de1e9b49f8b8c4c5ecea06244a61bfb395d9256eb",
+  "log_sha256": "e5d38274b95752df583dd20498c4a706ec241ddb0c470a222cf0e43957edb1dc",
+  "log_url": null,
+  "cells": {
+    "embeddinggemma-2-text-270m/generic": {
+      "cpu": [
+        "golden text vectors and ranking"
+      ]
+    },
+    "embeddinggemma-2-text-vision-440m/generic": {
+      "cpu": [
+        "image to image retrieval",
+        "text to image retrieval"
+      ]
+    },
+    "gemma-4-e2b-it/generic": {
+      "cpu": [
+        "audio",
+        "text",
+        "vision"
+      ],
+      "gpu": [
+        "text"
+      ]
+    },
+    "matcha-tts/bundle": {
+      "cpu": [
+        "synthesizes within the golden tolerance"
+      ]
+    },
+    "moonshine-tiny/f32": {
+      "cpu": [
+        "transcribes the bundled clip"
+      ]
+    }
+  }
+}

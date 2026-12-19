@@ -1,0 +1,64 @@
+{
+  "schema_version": 2,
+  "date": "2026-12-19",
+  "host": "ios_arm64",
+  "device": "iPhone 17 Pro",
+  "commit": "71c1e1029c690be282d4299c956458dbc99aecb3",
+  "packages": {
+    "flutter_edge_ai": "2.9.3",
+    "flutter_edge_ai_litertlm": "1.25.0",
+    "flutter_edge_ai_speech": "0.8.0",
+    "litertlm_dart": "0.21.0"
+  },
+  "native": "7946657e140cc07496c36320e9442b9d764abf3b8bcfdec78063fa80c3ca58ae",
+  "log_sha256": "1cd14a836a4b410002cc9e24d50c31768b26cf75068f26711028fae23fb8a11b",
+  "log_url": null,
+  "cells": {
+    "embeddinggemma-2-740m/generic": {
+      "cpu": [
+        "combined inputs",
+        "golden audio vectors",
+        "text to audio retrieval"
+      ]
+    },
+    "embeddinggemma-2-text-270m/generic": {
+      "cpu": [
+        "golden text vectors and ranking"
+      ]
+    },
+    "embeddinggemma-2-text-vision-440m/generic": {
+      "cpu": [
+        "image to image retrieval",
+        "text to image retrieval"
+      ]
+    },
+    "functiongemma-270m-it/generic": {
+      "cpu": [
+        "tool call"
+      ]
+    },
+    "gemma-4-e2b-it/generic": {
+      "cpu": [
+        "audio",
+        "text",
+        "tool call",
+        "tool call across sessions",
+        "vision"
+      ],
+      "gpu": [
+        "text"
+      ]
+    },
+    "matcha-tts/bundle": {
+      "cpu": [
+        "synthesizes the golden pcm within 8 lsb",
+        "synthesizes within the golden tolerance"
+      ]
+    },
+    "moonshine-tiny/f32": {
+      "cpu": [
+        "transcribes the bundled clip"
+      ]
+    }
+  }
+}

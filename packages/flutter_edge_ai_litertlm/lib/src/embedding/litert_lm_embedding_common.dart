@@ -80,13 +80,18 @@ final liteRtLmWebNpuRefusal =
 /// Where EmbeddingGemma 2 runs on an NPU, for a sentence: `on <vendor's
 /// hosts>, and on <…>, only`.
 String liteRtLmEmbeddingNpuHosts() =>
-    'on ${NpuStack.values.map(_embeddingNpuHosts).join(', and on ')}, only';
+    'on ${NpuStack.values.map(_embeddingNpuHosts).nonNulls.join(', and on ')}, '
+    'only';
 
-String _embeddingNpuHosts(NpuStack vendor) => switch (vendor) {
+/// Null for a vendor no EmbeddingGemma 2 bundle has run on (NVIDIA
+/// TensorRT-RTX: none is published).
+String? _embeddingNpuHosts(NpuStack vendor) => switch (vendor) {
   NpuStack.qualcomm => 'Qualcomm Android and Qualcomm Linux arm64',
   NpuStack.googleTensor => 'Google Tensor G5/G6 Android devices',
   NpuStack.mediatek => 'MediaTek Dimensity Android devices',
   NpuStack.intel => 'Intel NPUs with Windows x64',
+  NpuStack.appleCoreAi => 'Apple Core AI on macOS arm64',
+  NpuStack.nvidiaTensorRtRtx => null,
 };
 
 /// Whether [spec] is one of the MediaPipe connector's own installs, which

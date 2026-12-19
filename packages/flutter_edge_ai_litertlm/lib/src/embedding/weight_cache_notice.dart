@@ -11,8 +11,8 @@ bool _noticed = false;
 
 /// Says, once per isolate and in debug builds only (`edgeAiLog`), that
 /// `LiteRtEmbeddingBackend(requireWeightCache: true)` does not apply to the
-/// load being described, and [why]: a `.tflite` embedder, an NPU load
-/// without declared audio, or the web. The backend accepts the flag on every
+/// load being described, and [why]: a `.tflite` embedder, an NPU load with
+/// no audio tower on the CPU (the Apple Core AI 740m included), or the web. The backend accepts the flag on every
 /// path so that one registration compiles everywhere; accepting it in silence
 /// is what core's `noticeEmbedderBackendIgnored` exists to avoid. Nothing
 /// here changes what runs.
@@ -25,8 +25,9 @@ void noticeRequireWeightCacheNotApplied(String why) {
   edgeAiLog(
     'ℹ️  LiteRtEmbeddingBackend(requireWeightCache: true) does not apply to '
     'this load: $why. It applies to EmbeddingGemma 2 .litertlm bundles on '
-    'CPU and on the GPU, and on the NPU to the audio tower of a load with '
-    'declared audio.',
+    'CPU and on the GPU, and on the NPU to an audio tower that runs on the '
+    'CPU (a per-SoC 740m); a tower on the NPU writes no cache it can check '
+    '(the Apple Core AI 740m runs all of them there).',
   );
 }
 

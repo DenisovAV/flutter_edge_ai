@@ -45,6 +45,19 @@ const webFileCheck = 'catalog_url';
 /// Whether [host] is the web, whose runs carry [webFileCheck].
 bool isWebHost(String host) => host == 'web';
 
+/// The NPU vendors an evidence line or file may name (`npu_vendor`), in the
+/// registry's spelling. A generic build's NPU cell names one: it ran on a
+/// vendor that compiles a generic build on the device (NVIDIA TensorRT-RTX);
+/// an NPU build's vendor is its `target`, and a line for it needs none.
+const knownNpuVendors = {
+  'qualcomm',
+  'google-tensor',
+  'mediatek',
+  'intel',
+  'apple-core-ai',
+  'nvidia',
+};
+
 /// The evidence file schema [runFromLines] writes.
 const evidenceSchemaVersion = 2;
 
@@ -107,6 +120,7 @@ final class EvidenceRun {
     this.logLocation,
     this.fileCheck,
     required this.cells,
+    this.npuVendors = const {},
     this.schemaVersion = evidenceSchemaVersion,
   });
 
@@ -140,6 +154,11 @@ final class EvidenceRun {
   /// Variant id → backend → the checks that passed.
   final Map<String, Map<String, List<String>>> cells;
 
+  /// Variant id → the NPU vendor its `npu` cell ran on, for
+  /// the lines that named one (`npu_vendor`, [knownNpuVendors]). Empty in a file written before
+  /// the field, whose NPU cells are NPU builds on their target's vendor.
+  final Map<String, String> npuVendors;
+
   Map<String, Object?> toJson() => {
     'schema_version': schemaVersion,
     'date': date,
@@ -152,6 +171,10 @@ final class EvidenceRun {
     'log_url': logUrl,
     if (logLocation != null) 'log_location': logLocation,
     if (fileCheck != null) 'file_check': fileCheck,
+    if (npuVendors.isNotEmpty)
+      'npu_vendors': {
+        for (final k in npuVendors.keys.toList()..sort()) k: npuVendors[k],
+      },
     'cells': {
       for (final MapEntry(key: v, value: byBackend)
           in (cells.entries.toList()..sort((a, b) => a.key.compareTo(b.key))))
@@ -184,6 +207,7 @@ final class EvidenceRun {
       'log_location',
       'file_check',
       'cells',
+      'npu_vendors',
     };
     for (final k in json.keys) {
       if (!keys.contains(k)) error('unknown key "$k"');
@@ -274,6 +298,26 @@ final class EvidenceRun {
         };
       }
     }
+    final vendors = <String, String>{};
+    final rawVendors = json['npu_vendors'];
+    if (rawVendors != null) {
+      if (rawVendors is! Map<String, Object?>) {
+        error('npu_vendors: a map of variant to NPU vendor');
+      } else {
+        for (final MapEntry(key: v, value: vendor) in rawVendors.entries) {
+          if (vendor is! String || !knownNpuVendors.contains(vendor)) {
+            error(
+              'npu_vendors.$v: ${jsonEncode(vendor)} is not one of '
+              '${knownNpuVendors.join(', ')}',
+            );
+          } else if (!(cells[v]?.containsKey('npu') ?? false)) {
+            error('npu_vendors.$v: the run has no npu cell for it');
+          } else {
+            vendors[v] = vendor;
+          }
+        }
+      }
+    }
     if ([date, host, device, commit, native].contains(null) ||
         packages is! Map<String, Object?>) {
       return null;
@@ -303,6 +347,7 @@ final class EvidenceRun {
       logLocation: logLocation,
       fileCheck: rawFileCheck is String ? rawFileCheck : null,
       cells: cells,
+      npuVendors: vendors,
     );
   }
 }
@@ -346,6 +391,15 @@ typedef EvidenceLine = ({
   /// [webFileCheck] when the line says its build is named by a pinned
   /// catalog URL, not by a file hash.
   String? pinnedBy,
+
+  /// The NPU vendor an `npu` line ran on ([knownNpuVendors]), when it names one.
+  String? npuVendor,
+
+  /// The id of the process that printed the line, when it says
+  /// ([npuVendorConflict]). One evidence run is one host, not one process:
+  /// `registry.dart evidence` takes several logs, and one `flutter test`
+  /// log may hold several app launches.
+  int? process,
 });
 
 /// The FEA_EVIDENCE lines of [log]; a malformed one is reported by line.
@@ -386,6 +440,32 @@ List<EvidenceLine> parseEvidenceLog(
         error(i + 1, 'pinned_by must be a string, not ${jsonEncode(pinnedBy)}');
         continue;
       }
+      final process = json['process'];
+      if (json.containsKey('process') && process is! int) {
+        error(i + 1, 'process must be an integer, not ${jsonEncode(process)}');
+        continue;
+      }
+      final npuVendor = json['npu_vendor'];
+      if (json.containsKey('npu_vendor')) {
+        if (npuVendor is! String) {
+          error(
+            i + 1,
+            'npu_vendor must be a string, not ${jsonEncode(npuVendor)}',
+          );
+          continue;
+        }
+        if (backend != 'npu') {
+          error(i + 1, 'npu_vendor only on an npu line, not on $backend');
+          continue;
+        }
+        if (!knownNpuVendors.contains(npuVendor)) {
+          error(
+            i + 1,
+            'npu_vendor "$npuVendor" is not one of ${knownNpuVendors.join(', ')}',
+          );
+          continue;
+        }
+      }
       out.add((
         variant: variant,
         host: host,
@@ -393,12 +473,45 @@ List<EvidenceLine> parseEvidenceLog(
         check: check,
         simulator: json['simulator'] == true,
         pinnedBy: pinnedBy as String?,
+        npuVendor: npuVendor as String?,
+        process: process as int?,
       ));
     } else {
       error(i + 1, 'needs variant, host, backend and check');
     }
   }
   return out;
+}
+
+/// Why [lines] cannot be one run's: one process whose `npu` lines ran on
+/// more than one NPU vendor, each line's vendor being the one it names, else
+/// its build's target vendor ([targetVendor]; null for a generic build).
+/// LiteRT's NPU dispatch is process-wide (the first vendor loaded wins), so
+/// such a process ran at least one of them on the wrong vendor. Lines that
+/// name no process (written before the field) and lines of different
+/// processes are not compared: a run may join several processes. Null when
+/// nothing conflicts.
+String? npuVendorConflict(
+  List<EvidenceLine> lines,
+  String? Function(String variant) targetVendor,
+) {
+  final byProcess = <int, Map<String, String>>{};
+  for (final l in lines) {
+    final process = l.process;
+    if (l.backend != 'npu' || process == null) continue;
+    final vendor = l.npuVendor ?? targetVendor(l.variant);
+    if (vendor == null) continue;
+    byProcess.putIfAbsent(process, () => {})[vendor] = l.variant;
+  }
+  for (final MapEntry(key: process, value: vendors) in byProcess.entries) {
+    if (vendors.length > 1) {
+      return 'process $process ran npu lines on '
+          '${[for (final MapEntry(:key, :value) in vendors.entries) '$key ($value)'].join(' and ')}; '
+          "LiteRT's NPU dispatch is process-wide, so one of them did not run "
+          'on its vendor. Run them in separate processes';
+    }
+  }
+  return null;
 }
 
 /// sha256 of [bytes], hex.
@@ -451,9 +564,20 @@ EvidenceRun? runFromLines(
     return null;
   }
   final cells = <String, Map<String, List<String>>>{};
+  final vendors = <String, String>{};
   for (final l in lines) {
     (cells.putIfAbsent(l.variant, () => {}).putIfAbsent(l.backend, () => []))
         .add(l.check);
+    if (l.npuVendor case final vendor?) {
+      if (vendors[l.variant] case final other? when other != vendor) {
+        error(
+          '${l.variant}: two NPU vendors in one run ($other, $vendor); one '
+          'process uses one NPU vendor',
+        );
+        return null;
+      }
+      vendors[l.variant] = vendor;
+    }
   }
   return EvidenceRun(
     file: file,
@@ -467,5 +591,6 @@ EvidenceRun? runFromLines(
     logUrl: logUrl,
     fileCheck: web ? webFileCheck : null,
     cells: cells,
+    npuVendors: vendors,
   );
 }

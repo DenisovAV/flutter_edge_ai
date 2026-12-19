@@ -10,7 +10,12 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path_provider/path_provider.dart';
 
 import 'package:litertlm_dart/internal_io.dart'
-    show AndroidGpuFamily, NpuPlatform, androidGpuFamilyFrom;
+    show
+        AndroidGpuFamily,
+        LiteRtLmNpuHost,
+        LiteRtLmPlatformNpuHost,
+        NpuPlatform,
+        androidGpuFamilyFrom;
 
 import 'flutter_npu_platform.dart';
 
@@ -42,6 +47,11 @@ class LiteRtLmEngineHost {
 
   /// `Abi.current()`, as its `toString()`.
   String get abi => '${Abi.current()}';
+
+  /// The NPU answers for [npuPlatform] on [abi]: what `Engine.create` asks
+  /// when a load goes to `npuBackendOn(npuPlatform)`, so the candidate list
+  /// and the engine judge the same stack and device.
+  LiteRtLmNpuHost npuHost() => LiteRtLmPlatformNpuHost(npuPlatform);
 
   /// The GPU family of an Android device, told by the device node its driver
   /// exposes (`/dev/kgsl-3d0` Adreno, `/dev/mali0` Mali, `/dev/pvr_sync`

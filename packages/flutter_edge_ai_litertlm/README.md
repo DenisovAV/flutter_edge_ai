@@ -142,7 +142,10 @@ field by field. `topK: 1` or `temperature: 0` decodes greedily. Before core
 and reply — not the reply length. On CPU and GPU a value below 1024 is raised
 to 1024, because the published bundles fail to allocate below it; on the NPU it
 is passed through, so use the context size the bundle was compiled for. Cap the
-reply with `openSession(maxOutputTokens:)`.
+reply with `openSession(maxOutputTokens:)`; the cap counts the thinking too,
+so a thinking turn with a small cap can end with no answer (natively,
+`thinkingTokenBudget` on `LiteRtLmEngine` below the cap leaves room for one;
+the web ignores the budget).
 
 ### The usable window
 
@@ -507,7 +510,7 @@ on every install, because the variant's filename is only known after the fetch.
 
 | Model file | Platforms | Tokenizer | Longest input |
 |---|---|---|---|
-| EmbeddingGemma 2 text, images and audio, one `.litertlm` | Android, iOS, macOS, Linux, Windows; Web via `@litert-lm/core` (WebGPU); per-SoC bundles on Qualcomm NPUs (Android, Linux arm64), Google Tensor G5/G6 (Android, opt-in; G5 not run) and Intel Panther Lake NPUs (Windows x64); MediaTek MT6991/MT6993 refused in this release | inside the bundle | 1024 tokens |
+| EmbeddingGemma 2 text, images and audio, one `.litertlm` | Android, iOS, macOS, Linux, Windows; Web via `@litert-lm/core` (WebGPU); per-SoC bundles on Qualcomm NPUs (Android, Linux arm64), Google Tensor G5/G6 (Android, opt-in; G5 not run), Intel Panther Lake NPUs (Windows x64) and Apple Core AI (macOS 27 on Apple silicon, the `_coreai` 740m, experimental); MediaTek MT6991/MT6993 refused in this release | inside the bundle | 1024 tokens |
 | EmbeddingGemma 1, Gecko: `.tflite` + a tokenizer file | Android, iOS, macOS, Linux, Windows; Web via LiteRT.js | `flutter_edge_ai_embeddings` | the model's sequence length (256 for a `seq256` file) |
 
 ```dart
@@ -685,8 +688,9 @@ final vector = await embedder.embed(
   running. One tower's cache missing beside the others stays a printed
   warning. It applies on CPU, on the GPU (ML Drift's weight and program
   caches, one of the two missing stays a warning; and the CPU caches of the
-  440m/740m vision and audio towers), and on the NPU only to a
-  load with declared audio, whose tower runs on CPU. For a `.tflite` embedder and on the web it
+  440m/740m vision and audio towers), and on the NPU only to an audio
+  tower that runs on the CPU (a per-SoC 740m); the Apple Core AI 740m runs
+  every tower on the NPU, so nothing is checked for it. For a `.tflite` embedder and on the web it
   is accepted and ignored, which a debug build says once. It takes effect
   when an embedder is loaded: one already loaded is kept.
   - **The warning is invisible on Windows release builds.** It is a `print`,
@@ -1575,7 +1579,7 @@ Put it in the pubspec of the app you build. If that app is a member of a pub
 workspace, put it in the workspace root's pubspec instead; pub ignores
 `user_defines` anywhere else.
 
-With the flag set, the build hook downloads `com.qualcomm.qti:qnn-runtime:2.52.0`
+With the flag set, the build hook downloads `com.qualcomm.qti:qnn-runtime:2.53.0`
 from Maven Central once, checks its SHA-256, raises the Hexagon libraries'
 page alignment to the 16 KB Google Play requires, and bundles the ten QNN
 libraries into the Android app: about 23 MB more to download and 90 MB more
@@ -1595,7 +1599,7 @@ hooks:
     litertlm_dart:
       qualcomm_npu: true
       qualcomm_npu_maven_url: https://maven.example.com/maven2
-      # or: qualcomm_npu_aar: third_party/qnn-runtime-2.52.0.aar
+      # or: qualcomm_npu_aar: third_party/qnn-runtime-2.53.0.aar
 ```
 
 `qualcomm_npu_aar` is resolved against the pubspec that declares it and must be
@@ -1615,17 +1619,17 @@ the registry lists such bundles for the QCS8275 only
 (https://flutteredge.ai/docs/registry). Qualcomm publishes no Maven artifact
 for Linux, so the hook reads
 the fourteen libraries it needs (libQnnHtp, libQnnSystem and a Stub/Skel pair
-per Hexagon version) out of Qualcomm's public QAIRT 2.52 SDK zip with HTTP range
-requests — about 35 MB of a 3.0 GB archive — checks each against a pinned
+per Hexagon version) out of Qualcomm's public QAIRT 2.53 SDK zip with HTTP range
+requests — about 35 MB of a 3.1 GB archive — checks each against a pinned
 SHA-256, and caches them; about 92 MB more installed. Offline, download
-`v2.52.0.261104.zip` yourself and point the hook at it:
+`v2.53.0.261127.zip` yourself and point the hook at it:
 
 ```yaml
 hooks:
   user_defines:
     litertlm_dart:
       qualcomm_npu: true
-      qualcomm_npu_qairt_zip: third_party/v2.52.0.261104.zip
+      qualcomm_npu_qairt_zip: third_party/v2.53.0.261127.zip
 ```
 
 On the board, Qualcomm's FastRPC library must be installed (`qcom-fastrpc1` on
@@ -1645,6 +1649,42 @@ Windows runs the Intel ones without it
 Unlike the LLM path, an embedder never falls back: when the NPU cannot run the
 bundle, `getActiveEmbedder` fails with `EmbeddingLoadException` and the reason,
 because CPU vectors would land in another space.
+
+### NVIDIA TensorRT-RTX on Linux x64 and Windows x64 (opt-in)
+
+With `nvidia_npu: true` in the app's `pubspec.yaml` (under
+`hooks: user_defines: litertlm_dart:`), `PreferredBackend.npu` on Linux x64 and
+Windows x64 is an NVIDIA RTX GPU (compute capability 8.6–8.9 or 12.x: RTX 30,
+40, 50, L4, L40) through NVIDIA's TensorRT for RTX. LiteRT drives it as an NPU
+vendor, and it takes a **generic** `.litertlm`: the file is compiled for the
+GPU on the device at its first load. The build fetches NVIDIA's runtime at
+build time; `litertlm_dart`'s README has the requirements (driver, Visual C++
+runtime on Windows) and NVIDIA's licence terms.
+
+```dart
+final model = await FlutterEdgeAi.getActiveModel(
+  maxTokens: 4096,
+  preferredBackend: PreferredBackend.npu, // NVIDIA RTX, with nvidia_npu
+);
+```
+
+The fallback is the other vendors': without the define, without an NVIDIA
+driver or on another GPU, `npu` is dropped with a warning naming why and the
+load tries the GPU, then the CPU (`LiteRtLmEngine(backendFallback: false)`
+refuses instead, with the same reason). The 1024-token CPU/GPU context floor
+applies. EmbeddingGemma 2 is not run there (a generic embedding bundle on `npu`
+is refused). Run on an NVIDIA L4 on Linux x64; not yet on Windows. NVIDIA's
+engine caches go under the app's support directory (the engine's cache
+directory), never next to the model file; see `litertlm_dart`'s README.
+
+On a Windows x64 PC with both an Intel NPU (Lunar Lake, Panther Lake) and an
+RTX GPU, `npu` means the RTX for a generic bundle and the Intel NPU for an
+`…_Intel_PTL` one. LiteRT's NPU dispatch is process-wide: one process uses one
+NPU vendor, whichever loads first. So an `_Intel_PTL` EmbeddingGemma 2 on the
+Intel NPU and an LLM on NVIDIA cannot share a process: the later LLM load
+falls back to the GPU with a warning (or is refused with
+`backendFallback: false`), and a later EmbeddingGemma 2 load on the NPU is
+refused.
 
 ## Troubleshooting
 

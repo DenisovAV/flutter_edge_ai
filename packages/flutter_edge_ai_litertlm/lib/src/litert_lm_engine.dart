@@ -14,6 +14,7 @@ import 'package:litertlm_dart/internal_io.dart'
         LlmModelFamily,
         gpuActivationFor,
         liteRtLmEncoderOnNpu,
+        liteRtLmOnDeviceNpuCompile,
         liteRtLmTextCandidates,
         readEngineBundle,
         GpuActivationDecision,
@@ -39,7 +40,9 @@ import 'thinking_token_budget.dart';
 /// Minimum context window (`max_num_tokens`) of a CPU or GPU `.litertlm`
 /// load: litertlm_dart's [lm.minCpuGpuContextTokens], where the floor is
 /// applied (`Engine.create`). `maxTokens` is the CONTEXT WINDOW, not the
-/// reply length; cap a reply with `maxOutputTokens` on the session.
+/// reply length; cap a reply with `maxOutputTokens` on the session, which
+/// counts the thinking too: a thinking turn with a small cap can end with no
+/// answer.
 const int kMinLitertlmContextTokens = minCpuGpuContextTokens;
 
 /// LiteRT-LM (.litertlm) inference engine. Pure factory: builds and returns a
@@ -177,12 +180,29 @@ class LiteRtLmEngine
     // floor and the GPU activation rules.
     final read = await readEngineBundle(config.modelPath);
     final bundle = read.info;
+    // A generic bundle asked on the NPU: tried there only where a vendor
+    // compiles it on the device (NVIDIA TensorRT-RTX on Linux x64 and
+    // Windows x64, with nvidia_npu) and its stack and device answer; the
+    // same rule and answer as Engine.create's (litertlm_dart). This only
+    // decides whether npu is a candidate: Engine.create chooses the vendor
+    // again for the npu attempt and checks the bundle's claim there; the
+    // stack (manifest) and device probe answers are cached, so the second
+    // choice reads nothing again.
+    final onDeviceCompile = await liteRtLmOnDeviceNpuCompile(
+      path: config.modelPath,
+      bundle: bundle,
+      backend: config.preferredBackend?.toRuntime,
+      supportImage: config.supportImage,
+      supportAudio: config.supportAudio,
+      host: host.npuHost(),
+    );
     final candidates = liteRtLmTextCandidates(
       path: config.modelPath,
       bundle: bundle,
       preferredBackend: config.preferredBackend?.toRuntime,
       backendFallback: backendFallback,
       abi: host.abi,
+      onDeviceCompile: onDeviceCompile,
     );
 
     lm.Backend backendOf(PreferredBackend backend) => switch (backend) {

@@ -3,7 +3,7 @@
 
 The dispatch compiles against QAIRT's headers only (@qairt//:qnn_lib_headers in
 LiteRT's dispatch BUILD), but LiteRT's repository rule downloads the whole SDK
-zip — 3.0 GB, ~7.7 GB unpacked (2.52.0.261104), more than a hosted arm64
+zip — 3.1 GB (2.53.0.261127; ~7.7 GB unpacked at 2.52.0), more than a hosted arm64
 runner can spare beside a Bazel build of LiteRT. This reads the zip's central
 directory and the wanted entries with HTTP range requests (~5 MB) and writes
 them out as an SDK root
@@ -17,10 +17,10 @@ that LITERT_QAIRT_SDK can point at:
 
 Usage: fetch_qairt_sdk_slim.py <out-dir> [--host aarch64-oe-linux-gcc11.2]
 
-The URL, build and archive size are LiteRT's pin at 28e1e805 (the LiteRT-LM
-v0.20.1 pin, third_party/qairt/workspace.bzl) and the hook's
+The URL, build and archive size are LiteRT's pin at 5d111371 (the LiteRT-LM
+0.21 pin d5077e4e, third_party/qairt/workspace.bzl) and the hook's
 (lib/src/hook/qairt_linux.dart, qairtBuild). Android uses its own release
-(qnnRuntimeVersion), so this BUILD may differ from it.
+(qnnRuntimeVersion, the Maven runtime of the same QAIRT release, 2.53.0).
 A different total size in a range answer means a different file, and stops.
 
 Integrity: the dispatch we ship is compiled from these headers, so a tampered
@@ -38,15 +38,15 @@ import sys
 import urllib.request
 import zlib
 
-BUILD = "2.52.0.261104"
+BUILD = "2.53.0.261127"
 URL = ("https://softwarecenter.qualcomm.com/api/download/software/sdks/"
        f"Qualcomm_AI_Runtime_Community/All/{BUILD}/v{BUILD}.zip")
-LENGTH = 3036597557
+LENGTH = 3122799471
 ROOT = f"qairt/{BUILD}/"
 # 222 headers + sdk.yaml + LICENSE.pdf + the two host libraries; the libraries
 # are the same bytes the hook pins (lib/src/hook/qairt_linux.dart).
 SLICE_FILES = 226
-SLICE_SHA256 = "ee0bab438e18a2197119e5d93ae7f5338b0f5bb1ebf237cffa61912910cfc527"
+SLICE_SHA256 = "fb5a01a5df2d3cb20ba6de880b6df238228fba4f2da0a2630cacb0ed0a7d12ec"
 
 
 def ranged(url, start, end):

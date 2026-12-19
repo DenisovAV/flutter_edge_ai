@@ -47,8 +47,9 @@
 //   that fills as the cache is built aborts the process inside XNNPack
 //   (`weight_cache.cc`, `XNNPACK_ABORT_CHECK`), which nothing here can catch.
 //   After create the pass looks for the caches (`_checkWeightCache`): on CPU,
-//   and on the NPU only for declared audio, whose tower runs on CPU (the NPU
-//   text and vision towers write none). No real cache file at all is a
+//   and on the NPU only for an audio tower named cpu (a per-SoC 740m; the NPU
+//   text and vision towers write none, and the Apple Core AI 740m runs every
+//   tower on the NPU, so nothing is checked for it). No real cache file at all is a
 //   printed warning, or with `requireWeightCache` an `EmbedderLoadException`
 //   (the engine deleted); one expected tower's file missing is a printed
 //   warning either way. On the GPU the text tower's caches are ML Drift's
@@ -58,11 +59,14 @@
 //   create (`_checkGpuCachePaths`: MAX_PATH, a name past 255 — UTF-8 bytes
 //   off Windows — and on Windows a cache directory with a character outside
 //   ASCII unless the ANSI code page is UTF-8), the files after the probe
-//   embedding (`_checkGpuCache`, which does not warn again about a cache
-//   already warned about), with the same warning / refusal split.
+//   embedding (`_checkGpuCache`, which does not warn again about a tower's
+//   cache already warned about), with the same warning / refusal split.
 //   The 440m/740m vision and audio towers beside the GPU text tower run on
-//   CPU and are checked as on CPU. A cache directory that cannot be listed
-//   is a warning, or a refusal under the flag. Caches of earlier copies of
+//   CPU and are checked as on CPU, except a vision tower on the GPU
+//   (`visionBackend: gpu`, macOS), whose own ML Drift caches
+//   (`<model>.vision_encoder_…_mldrift_*`) are checked as the text tower's.
+//   A cache directory that cannot be listed is a warning, or a refusal under
+//   the flag. Caches of earlier copies of
 //   the same file name are deleted only once the engine exists — after a
 //   successful load, or right before the no-cache refusal, since an older
 //   copy's cache may be what left no free space — and not while they were
@@ -151,15 +155,35 @@ void requireLiteRtLmAudioEncoder(String modelPath) {
   if (!litertlmHasAudioEncoder(types)) throw liteRtLmNoAudioEncoder(file);
 }
 
+/// The vision and audio towers of an EmbeddingGemma 2 bundle
+/// ([readLiteRtLmMediaTowers]): which it carries, and whether its container
+/// declares the audio tower to run on the NPU alone (`backend_constraint`
+/// naming `npu` and not `cpu`, [litertlmTowerOnNpuOnly]), which then stays
+/// unnamed. The vision tower needs no such flag: beside an NPU text tower it
+/// is never named, and an NPU-compiled bundle runs its text tower nowhere
+/// else.
+typedef LiteRtLmMediaTowers = ({bool vision, bool audio, bool audioOnNpuOnly});
+
+/// A bundle read as carrying no media tower (a CPU load reads none).
+const LiteRtLmMediaTowers liteRtLmNoMediaTowers = (
+  vision: false,
+  audio: false,
+  audioOnNpuOnly: false,
+);
+
 /// The vision and audio towers the `.litertlm` bundle at [modelPath] carries,
 /// read from its container header. Called by `LiteRtEmbeddingBackend.describe()`
-/// for a GPU load: LiteRT-LM compiles every present tower at create, declared
-/// or not, on the main backend unless the tower's own is named, so the pass
-/// names each present tower `cpu` and keeps only the text tower on the GPU.
+/// for a GPU or an NPU load: LiteRT-LM compiles every present tower at
+/// create, declared or not, on the main backend unless the tower's own is
+/// named, so on the GPU the pass names each present tower `cpu` and keeps
+/// only the text tower on the GPU, and on the NPU it names a tower `cpu`
+/// unless the bundle declares the tower for the NPU alone (the Apple Core AI
+/// bundle), which then runs on the NPU with the text tower. Decided from the
+/// container's declared `backend_constraint`, never from the file name.
 /// A tower the bundle lacks is never named (measured: create fails with code
 /// 5; not found in upstream's source). A
 /// header this reader cannot parse is a load failure.
-({bool vision, bool audio}) readLiteRtLmMediaTowers(String modelPath) {
+LiteRtLmMediaTowers readLiteRtLmMediaTowers(String modelPath) {
   final file = _fileName(modelPath);
   Never cannotRead(Object e, String reason) =>
       throw liteRtLmUnreadableContainer(
@@ -168,17 +192,19 @@ void requireLiteRtLmAudioEncoder(String modelPath) {
         e,
         looking: 'its vision and audio towers',
       );
-  final List<String> types;
+  final List<({String modelType, List<String>? backendConstraint})> sections;
   try {
-    types = readLitertlmModelTypes(modelPath);
+    sections = readLitertlmModelSections(modelPath);
   } on FileSystemException catch (e) {
     cannotRead(e, e.osError?.message ?? e.message);
   } on FormatException catch (e) {
     cannotRead(e, e.message);
   }
+  final types = [for (final s in sections) s.modelType];
   return (
     vision: litertlmHasVisionTower(types),
     audio: litertlmHasAudioTower(types),
+    audioOnNpuOnly: litertlmTowerOnNpuOnly(sections, litertlmAudioTowerType),
   );
 }
 
@@ -197,6 +223,7 @@ final class LiteRtLmEmbeddingConfig {
     this.gpu = false,
     this.visionTowerOnCpu = false,
     this.audioTowerOnCpu = false,
+    this.audioTowerOnNpu = false,
     this.maxInputLength,
     this.activationDataType,
   }) : assert(
@@ -210,6 +237,14 @@ final class LiteRtLmEmbeddingConfig {
        assert(
          gpu || npuTarget != null || !audioTowerOnCpu,
          'the audio tower is named cpu only beside a GPU or an NPU text tower',
+       ),
+       assert(
+         npuTarget != null || !audioTowerOnNpu,
+         'the audio tower stays on the NPU only beside an NPU text tower',
+       ),
+       assert(
+         !(audioTowerOnCpu && audioTowerOnNpu),
+         'the audio tower runs on the CPU or on the NPU, not both',
        );
 
   /// The `.litertlm` bundle to load.
@@ -236,10 +271,12 @@ final class LiteRtLmEmbeddingConfig {
   /// Whether a load that leaves [cacheBase]'s directory for this bundle
   /// without a real weight cache file is refused with [EmbedderLoadException]
   /// instead of printing a warning (`requireWeightCache`).
-  /// Checked on CPU, on the GPU (ML Drift's weight and program caches, whose
-  /// path lengths are also checked before create), and on the NPU only when
-  /// audio is declared: there the text and vision towers write no cache,
-  /// while the audio tower, pinned to CPU, writes one.
+  /// Checked on CPU, on the GPU (ML Drift's weight and program caches of the
+  /// text tower, and of the vision tower when it runs there, whose path
+  /// lengths are also checked before create), and on the NPU only for an
+  /// audio tower named cpu: there the towers on the NPU write no cache. The
+  /// Apple Core AI 740m runs every tower on the NPU ([audioTowerOnNpu]), so
+  /// nothing is checked for it.
   final bool requireWeightCache;
 
   /// The SoC a per-SoC bundle is compiled for, when `describe()` placed it on
@@ -256,7 +293,9 @@ final class LiteRtLmEmbeddingConfig {
   /// A generic bundle's text tower on the GPU (LiteRT-LM's GPU executor, which
   /// LiteRT runs on the GPU alone, never falling back to CPU), asked for with
   /// `preferredBackend: gpu` on a `liteRtLmEmbeddingGpuAbis` host. Its vision
-  /// and audio towers run on CPU ([visionTowerOnCpu], [audioTowerOnCpu]).
+  /// and audio towers run on CPU ([visionTowerOnCpu], [audioTowerOnCpu]),
+  /// except a vision tower asked for with `visionBackend: gpu` on a
+  /// `liteRtLmEmbeddingGpuVisionAbis` host, which runs on the GPU.
   /// Never set with [npuTarget].
   final bool gpu;
 
@@ -265,14 +304,26 @@ final class LiteRtLmEmbeddingConfig {
   /// compiles a present tower at create, on the main backend when its own is
   /// NULL. Set from the container header by `describe()`
   /// ([readLiteRtLmMediaTowers]), because naming a tower the bundle lacks
-  /// fails create.
+  /// fails create. False with [gpu], declared images and `visionBackend: gpu`
+  /// on a `liteRtLmEmbeddingGpuVisionAbis` host: then it runs on the GPU with
+  /// the text tower.
   final bool visionTowerOnCpu;
 
   /// With [gpu] or on the NPU: the bundle carries an audio tower (the 740m),
   /// named `cpu` like [visionTowerOnCpu], declared audio or not. On the NPU
   /// the per-SoC 740m compiles it for cpu/gpu only, and with its backend NULL
-  /// engine create fails ("Audio backend constraint mismatch").
+  /// engine create fails ("Audio backend constraint mismatch"). False on the
+  /// NPU for a bundle that declares its audio tower for the NPU alone (the
+  /// Apple Core AI 740m): naming it `cpu` fails create the same way, so it
+  /// runs on the NPU with the text tower ([audioTowerOnNpu]).
   final bool audioTowerOnCpu;
+
+  /// On the NPU: the bundle declares its audio tower for the NPU alone
+  /// (`backend_constraint` npu, the Apple Core AI 740m), so the tower stays
+  /// NULL and runs there with the text tower, declared audio or not, and
+  /// writes no weight cache. Set from the container header by `describe()`
+  /// ([readLiteRtLmMediaTowers]).
+  final bool audioTowerOnNpu;
 
   /// The longest input the caller asked the engine to take, in tokens
   /// (`EmbeddingEngineConfig.maxInputLength`, Kotlin's and Swift's); null is
@@ -296,6 +347,12 @@ final class LiteRtLmEmbeddingConfig {
       : BackendKind.cpu;
 }
 
+/// Why an NPU embedder takes no vision budget but its own: from LiteRT-LM
+/// 1d01bc3e (in the 0.21.0-nightly.20261211 pin) the EmbeddingEngine loads
+/// one vision signature on the NPU, the engine's, as the web runtime does.
+const liteRtLmNpuOneVisionSignature =
+    'on the NPU LiteRT-LM loads one vision signature, the engine\'s';
+
 /// Why a bundle compiled for [target] fails the NPU probe embed, for the
 /// refusal: another SoC's bundle, or a stack that cannot reach this device's
 /// NPU — a QNN runtime without this Hexagon version's Skel, or on Windows a PC
@@ -314,6 +371,12 @@ String liteRtLmNpuProbeFailureCauses(NpuStamp target) =>
       NpuStack.mediatek =>
         'on another SoC, or with a NeuroPilot runtime on this device that '
             "does not match the bundle's NeuroPilot SDK version",
+      NpuStack.appleCoreAi =>
+        'with a Core AI that cannot compile it for this Mac (Apple Core AI '
+            'support is experimental)',
+      NpuStack.nvidiaTensorRtRtx =>
+        'with a TensorRT-RTX runtime or driver that cannot build it for this '
+            'GPU',
       // The placement refuses a bundle of a vendor with no dispatch here
       // before any probe embed.
       null => throw StateError('$target: no NPU vendor of this package'),
@@ -470,7 +533,7 @@ final class LiteRtLmEmbedder {
       // about here, it is not warned about again after the probe.
       final gpuPathWarned = _config.gpu
           ? _checkGpuCachePaths(cacheDir, modelSize)
-          : const <String>{};
+          : const <String, Set<String>>{};
       _engine = _createEngine(
         b,
         maxInputLength: setting,
@@ -498,13 +561,16 @@ final class LiteRtLmEmbedder {
       // Every tower on CPU writes a weight cache. On the NPU the text and
       // vision towers write none (upstream gives an NPU graph no XNNPack
       // cache), but declared audio runs on CPU (see _createEngine) and writes
-      // one. The GPU's text tower writes ML Drift's caches instead, checked
+      // one, unless the bundle compiles the audio tower for the NPU alone.
+      // The GPU's text tower writes ML Drift's caches instead, checked
       // above, and the 440m/740m vision and audio towers beside it run on CPU
-      // (named so at create, declared or not) and write XNNPack's.
+      // (named so at create, declared or not) and write XNNPack's, except a
+      // vision tower on the GPU (`visionBackend: gpu`), checked above too.
       // Inside the try: a refusal deletes the engine and the options it made.
       final onCpu = _config.backend == BackendKind.cpu;
       final vision = onCpu ? _hasVision(info) : _config.visionTowerOnCpu;
-      final audioOnCpu = audio || _config.audioTowerOnCpu;
+      final audioOnCpu =
+          !_config.audioTowerOnNpu && (audio || _config.audioTowerOnCpu);
       if (onCpu ||
           (_onNpu && audioOnCpu) ||
           (_config.gpu && (vision || audioOnCpu))) {
@@ -585,7 +651,8 @@ final class LiteRtLmEmbedder {
   /// per-request `EmbeddingOptions`; the default is the engine's own: the
   /// whole vector, L2-normalised, special tokens added). Throws
   /// [ArgumentError] for [options] this engine cannot apply
-  /// ([checkEmbeddingOptions]).
+  /// ([checkEmbeddingOptions]; on the NPU a vision budget other than the
+  /// engine's own, as on the web: [liteRtLmNpuOneVisionSignature]).
   Future<List<double>> embed(
     EmbedderInput input, {
     EmbeddingOptions options = const EmbeddingOptions(),
@@ -601,6 +668,7 @@ final class LiteRtLmEmbedder {
       dimension: _dimension,
       engineVisionTokensPerImage: _images ? _config.visionTokensPerImage : null,
       budgets: liteRtLmVisionTokenBudgets,
+      onlyEngineBudget: _onNpu ? liteRtLmNpuOneVisionSignature : null,
     );
     final parts = embeddingParts(input);
     final kinds = {for (final part in parts) part.kind};
@@ -834,6 +902,18 @@ final class LiteRtLmEmbedder {
   }
 
   bool get _onNpu => _config.npuTarget != null;
+
+  /// The vision tower runs on the GPU beside the GPU text tower: images
+  /// declared and the tower left unnamed (`visionBackend: gpu` on a
+  /// `liteRtLmEmbeddingGpuVisionAbis` host). It writes ML Drift caches of its
+  /// own (`.vision_encoder_…_mldrift_*`, at engine create, macOS 2026-12-15).
+  bool get _visionOnGpu =>
+      _config.gpu &&
+      !_config.visionTowerOnCpu &&
+      _config.declaredMedia.contains(EmbedderModality.image);
+
+  /// The towers whose ML Drift caches a GPU load checks.
+  List<String> get _gpuTowers => [_textTower, if (_visionOnGpu) _visionTower];
 
   /// Runs [body] as an NPU call must run on Linux: with SIGPROF blocked on
   /// this thread. A debug or profile VM samples every isolate thread with it,
@@ -1379,18 +1459,36 @@ final class LiteRtLmEmbedder {
   /// accelerator cannot create in [cacheDir] ([liteRtLmGpuCachePathProblem]).
   /// The directory is not shortened for it: its name is already the short
   /// form, and the rest is the app's cache path and the model's file name.
-  /// Returns the cache kinds (`weight`, `program`) it warned about, so the
-  /// check after the probe does not warn again about those, and still warns
-  /// about one missing for another reason.
-  Set<String> _checkGpuCachePaths(String cacheDir, int modelSize) {
+  /// Returns, per tower on the GPU, the cache kinds (`weight`, `program`) it
+  /// warned about, so the check after the probe does not warn again about
+  /// those, and still warns about one missing for another reason.
+  Map<String, Set<String>> _checkGpuCachePaths(
+    String cacheDir,
+    int modelSize,
+  ) => {
+    for (final tower in _gpuTowers)
+      tower: _checkGpuTowerCachePaths(cacheDir, modelSize, tower),
+  };
+
+  /// [_checkGpuCachePaths] for one tower on the GPU: each tower's file names
+  /// have their own length (the vision tower's are two characters longer),
+  /// so each is checked, and warned about, on its own.
+  Set<String> _checkGpuTowerCachePaths(
+    String cacheDir,
+    int modelSize,
+    String tower,
+  ) {
     final check = liteRtLmGpuCachePathCheck(
       cacheDir,
       _file,
       modelSize,
       windows: Platform.isWindows,
       ansiCodePageIsUtf8: _ansiCodePageIsUtf8(),
+      tower: tower,
     );
     if (check == null) return const {};
+    // The text tower's message stays as it was; another tower is named.
+    final of = tower == _textTower ? '' : ' for the vision tower';
     final both = check.kinds.length == 2;
     // A cache directory the engine likely cannot use is not claimed to load
     // cold: what happens then is not measured.
@@ -1403,7 +1501,7 @@ final class LiteRtLmEmbedder {
         : ' Without it every GPU load uploads the weights again.';
     final what =
         'LiteRT-LM cannot write the GPU '
-        '${both ? 'caches' : '${check.kinds.single} cache'} of $_file under '
+        '${both ? 'caches' : '${check.kinds.single} cache'}$of of $_file under '
         'the cache root ${_config.cacheBase}: ${check.problem}.$cost A shorter '
         'model file name or app cache path, in ASCII, avoids it.';
     if (_config.requireWeightCache) {
@@ -1438,7 +1536,7 @@ final class LiteRtLmEmbedder {
   }
 
   /// After the probe embedding on the GPU, looks for ML Drift's two caches
-  /// ([liteRtLmWrittenGpuCaches]). As on CPU, the refusal under
+  /// of each tower on the GPU ([_gpuTowers], [liteRtLmWrittenGpuCaches]). As on CPU, the refusal under
   /// [LiteRtLmEmbeddingConfig.requireWeightCache] needs no GPU cache at all
   /// and one missing beside the other is a printed warning either way. That
   /// split is the assumption a device run confirms (the listings
@@ -1448,18 +1546,18 @@ final class LiteRtLmEmbedder {
   /// load under the flag on its first start, which the integration tests,
   /// registered with the flag, would show.
   ///
-  /// [pathWarned]: the cache kinds the check before create already warned
-  /// about ([_checkGpuCachePaths]); a missing one of those is not warned about
-  /// twice, a missing one it did not name is. The refusal is not affected:
-  /// with the flag, that check refused first.
+  /// [pathWarned]: per tower, the cache kinds the check before create already
+  /// warned about ([_checkGpuCachePaths]); a missing one of those is not
+  /// warned about twice, a missing one it did not name for that tower is.
+  /// The refusal is not affected: with the flag, that check refused first.
   void _checkGpuCache(
     String cacheDir, {
     required int modelSize,
-    required Set<String> pathWarned,
+    required Map<String, Set<String>> pathWarned,
   }) {
-    final ({bool weight, bool program}) written;
+    final List<FileSystemEntity> entries;
     try {
-      written = liteRtLmWrittenGpuCaches(Directory(cacheDir).listSync());
+      entries = Directory(cacheDir).listSync();
     } on FileSystemException catch (e) {
       final what =
           'could not check the GPU caches LiteRT-LM was to write to $cacheDir '
@@ -1475,12 +1573,35 @@ final class LiteRtLmEmbedder {
       );
       return;
     }
+    for (final tower in _gpuTowers) {
+      _checkGpuTowerCache(
+        cacheDir,
+        entries,
+        tower: tower,
+        modelSize: modelSize,
+        pathWarned: pathWarned[tower] ?? const {},
+      );
+    }
+  }
+
+  /// [_checkGpuCache] for one tower on the GPU: the text tower, and the
+  /// vision tower when it runs there ([_visionOnGpu]).
+  void _checkGpuTowerCache(
+    String cacheDir,
+    List<FileSystemEntity> entries, {
+    required String tower,
+    required int modelSize,
+    required Set<String> pathWarned,
+  }) {
+    final written = liteRtLmWrittenGpuCaches(entries, tower: tower);
     final unwarned = {
       if (!written.weight) 'weight',
       if (!written.program) 'program',
     }.difference(pathWarned);
     if (unwarned.isEmpty) return;
-    final names = liteRtLmGpuCacheFileNames(_file, modelSize);
+    // The text tower's messages stay as they were; another tower is named.
+    final of = tower == _textTower ? '' : ' for the vision tower';
+    final names = liteRtLmGpuCacheFileNames(_file, modelSize, tower: tower);
     final path = '$cacheDir${Platform.pathSeparator}${names.program}';
     final why =
         'The program cache file path is about ${path.length} characters long. '
@@ -1490,8 +1611,8 @@ final class LiteRtLmEmbedder {
         // As on CPU: an older copy's cache may be what left no free space.
         _deleteStaleSiblings(cacheDir);
         throw EmbedderLoadException(
-          'LiteRT-LM wrote no GPU cache (ML Drift weight and program caches) '
-          'to $cacheDir while loading $_file, and '
+          'LiteRT-LM wrote no GPU cache (ML Drift weight and program caches)'
+          '$of to $cacheDir while loading $_file, and '
           '`requireWeightCache: true` refuses to run it '
           'without them: $_coldGpuCost. $why',
         );
@@ -1499,7 +1620,7 @@ final class LiteRtLmEmbedder {
       // ignore: avoid_print
       print(
         '[litertlm_dart] WARNING: LiteRT-LM wrote no GPU cache (ML '
-        'Drift weight and program caches) to $cacheDir while loading $_file: '
+        'Drift weight and program caches)$of to $cacheDir while loading $_file: '
         '$_coldGpuCost. $why `requireWeightCache: true` '
         'makes this a load failure.',
       );
@@ -1509,7 +1630,7 @@ final class LiteRtLmEmbedder {
     // ignore: avoid_print
     print(
       '[litertlm_dart] WARNING: LiteRT-LM wrote no GPU $missing '
-      'cache (ML Drift) to $cacheDir while loading $_file, so the next GPU '
+      'cache (ML Drift)$of to $cacheDir while loading $_file, so the next GPU '
       'load ${missing == 'program' ? 'compiles the programs' : 'uploads the weights'} '
       'again. $why',
     );
@@ -1527,20 +1648,24 @@ final class LiteRtLmEmbedder {
     final path = _config.modelPath.toNativeUtf8(allocator: _alloc);
     final backend = _config.backend.name.toNativeUtf8(allocator: _alloc);
     // Tower backends NULL (D26): present towers run on the main backend, and
-    // naming one the bundle lacks fails create with code 5. One exception:
-    // the per-SoC 740m bundles compile the audio encoder for cpu/gpu only —
-    // on the NPU its NULL backend fails create with "Audio backend constraint
-    // mismatch. Model requires one of [cpu,gpu] but Audio backend is NPU"
-    // (Galaxy S26+, SM8850, 2026-10-13). Audio is declared only on a bundle
-    // whose container has an audio encoder, so naming it here is safe.
-    // The other: with the text tower on the GPU, every tower the container
-    // has is named cpu (describe() read which), so only text runs on the GPU;
-    // the bundles' `tf_lite_end_of_vision`/`_audio` sections are themselves
-    // constrained to cpu.
+    // naming one the bundle lacks fails create with code 5. describe() names
+    // a tower cpu where NULL would fail or is not measured: the per-SoC 740m
+    // bundles compile the audio encoder for cpu/gpu only — on the NPU its
+    // NULL backend fails create with "Audio backend constraint mismatch.
+    // Model requires one of [cpu,gpu] but Audio backend is NPU" (Galaxy S26+,
+    // SM8850, 2026-10-13) — while the Apple Core AI 740m declares its audio
+    // and vision encoders for the NPU alone, and there a cpu name fails
+    // ("Model requires one of [npu] but Audio backend is CPU"), so they stay
+    // NULL. With the text tower on the GPU every tower the container has is
+    // named cpu (describe() read which), except the vision tower on a host
+    // where it ran on the GPU; the bundles' `tf_lite_end_of_vision`/`_audio`
+    // sections are themselves constrained to cpu.
     final visionBackend = _config.visionTowerOnCpu
         ? 'cpu'.toNativeUtf8(allocator: _alloc)
         : nullptr;
-    final audioBackend = (_onNpu && audio) || _config.audioTowerOnCpu
+    final audioBackend =
+        !_config.audioTowerOnNpu &&
+            ((_onNpu && audio) || _config.audioTowerOnCpu)
         ? 'cpu'.toNativeUtf8(allocator: _alloc)
         : nullptr;
     final settingsOut = _alloc<Pointer<LiteRtLmEmbeddingEngineSettings>>();
@@ -1931,16 +2056,17 @@ int liteRtLmCacheFilePathLength(
     _xnnpackCacheSuffix.length;
 
 /// The suffixes LiteRT's WebGPU accelerator (ML Drift, a closed library)
-/// appends to the cache key LiteRT-LM hands it for the text tower on the GPU.
+/// appends to the cache key LiteRT-LM hands it for a tower on the GPU.
 const _gpuWeightCacheSuffix = '_mldrift_weight_cache.bin';
 const _gpuProgramCacheSuffix = '_mldrift_program_cache.bin';
 
 /// The longest file name NTFS, ext4 and the other usual file systems accept.
 const _maxFileNameLength = 255;
 
-/// The names LiteRT's WebGPU accelerator gives the text tower's GPU caches in
-/// a cache directory: LiteRT-LM sets the serialization directory and the model
-/// cache key `<model file name>.text_encoder_<mtime s>_<size>`
+/// The names LiteRT's WebGPU accelerator gives [tower]'s GPU caches (the text
+/// tower's by default) in a cache directory: LiteRT-LM sets the serialization
+/// directory and the model cache key
+/// `<model file name><tower>_<mtime s>_<size>`
 /// (`litert_compiled_model_executor_utils.cc`, `file_util.cc`), and ML Drift
 /// appends `_mldrift_weight_cache.bin` / `_mldrift_program_cache.bin`. The
 /// mtime's seconds are taken as 10 digits, as in
@@ -1948,9 +2074,10 @@ const _maxFileNameLength = 255;
 @visibleForTesting
 ({String weight, String program}) liteRtLmGpuCacheFileNames(
   String modelFileName,
-  int modelSize,
-) {
-  final key = '$modelFileName${_textTower}_0000000000_$modelSize';
+  int modelSize, {
+  String tower = _textTower,
+}) {
+  final key = '$modelFileName${tower}_0000000000_$modelSize';
   return (
     weight: '$key$_gpuWeightCacheSuffix',
     program: '$key$_gpuProgramCacheSuffix',
@@ -2010,8 +2137,13 @@ LiteRtLmGpuCachePathCheck? liteRtLmGpuCachePathCheck(
   int modelSize, {
   required bool windows,
   bool ansiCodePageIsUtf8 = false,
+  String tower = _textTower,
 }) {
-  final names = liteRtLmGpuCacheFileNames(modelFileName, modelSize);
+  final names = liteRtLmGpuCacheFileNames(
+    modelFileName,
+    modelSize,
+    tower: tower,
+  );
   // What Windows counts is UTF-16 units of the path it ends up with: the
   // path as it is when the code page is UTF-8, else one character per UTF-8
   // byte (on a single-byte code page). Elsewhere a name's UTF-8 bytes.
@@ -2076,17 +2208,21 @@ final bool _ansiCodePageIsUtf8Once =
         ).lookupFunction<Uint32 Function(), int Function()>('GetACP')() ==
         65001;
 
-/// The names of the real GPU cache files among [entries], a cache directory's
-/// listing: `*_mldrift_weight_cache.bin` and `*_mldrift_program_cache.bin` of
-/// at least [liteRtLmMinWeightCacheBytes] (measured on the 270m: 68 MB and
-/// 9 MB).
+/// The names of the real GPU cache files of [tower] among [entries], a cache
+/// directory's listing: `*<tower>_*_mldrift_weight_cache.bin` and
+/// `*<tower>_*_mldrift_program_cache.bin` of at least
+/// [liteRtLmMinWeightCacheBytes] (measured on the 270m: 68 MB and 9 MB; the
+/// 740m's vision tower on Metal: 151 MB and 13 MB). Another tower's caches do
+/// not count: the text tower's do not stand for a vision tower's.
 @visibleForTesting
 ({bool weight, bool program}) liteRtLmWrittenGpuCaches(
-  Iterable<FileSystemEntity> entries,
-) {
+  Iterable<FileSystemEntity> entries, {
+  String tower = _textTower,
+}) {
   bool has(String suffix) => entries.any(
     (entry) =>
         entry is File &&
+        _fileName(entry.path).contains('${tower}_') &&
         entry.path.endsWith(suffix) &&
         _sizeOf(entry) >= liteRtLmMinWeightCacheBytes,
   );

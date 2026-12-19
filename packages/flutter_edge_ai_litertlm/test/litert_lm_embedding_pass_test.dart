@@ -109,6 +109,7 @@ void main() {
     bool gpu = false,
     bool visionTowerOnCpu = false,
     bool audioTowerOnCpu = false,
+    bool audioTowerOnNpu = false,
   }) => LiteRtLmEmbeddingPass(
     LiteRtLmEmbeddingConfig(
       modelPath: modelPath,
@@ -122,6 +123,7 @@ void main() {
       gpu: gpu,
       visionTowerOnCpu: visionTowerOnCpu,
       audioTowerOnCpu: audioTowerOnCpu,
+      audioTowerOnNpu: audioTowerOnNpu,
     ),
     openBindings: openBindings ?? () => native,
     allocator: allocator,
@@ -2753,6 +2755,153 @@ void main() {
     });
   });
 
+  group('the vision tower on the GPU (macOS)', () {
+    test('requireWeightCache: the vision tower\'s own ML Drift caches are '
+        'required; the text tower\'s do not stand for them', () async {
+      File(_header440m).copySync(modelPath);
+      native
+        ..visionSignatures = const [70, 140]
+        ..omitGpuVisionCaches = true;
+      final missing = pass(
+        gpu: true,
+        declaredMedia: {EmbeddingModality.image},
+        requireWeightCache: true,
+      );
+      await expectLater(
+        missing.load(),
+        throwsA(
+          isA<EmbeddingLoadException>().having(
+            (e) => e.message,
+            'message',
+            contains(
+              'wrote no GPU cache (ML Drift weight and program caches) for '
+              'the vision tower',
+            ),
+          ),
+        ),
+      );
+      expect(native.settingsVisionBackend, isNull);
+      await missing.close();
+      expectNothingLeaked();
+
+      native.omitGpuVisionCaches = false;
+      final written = pass(
+        gpu: true,
+        declaredMedia: {EmbeddingModality.image},
+        requireWeightCache: true,
+      );
+      final lines = await _printsDuring(() async {
+        expect((await written.load()).dimension, 4);
+      });
+      expect(lines.where((l) => l.contains('WARNING')), isEmpty);
+      await written.close();
+      expectNothingLeaked();
+    });
+
+    test('a path warned about for the vision tower does not silence the text '
+        'tower\'s own missing cache', () async {
+      // A model name for which only the vision tower's program cache name is
+      // past 255 (its tower name is two characters longer than the text's).
+      final size = File(_header440m).lengthSync();
+      final text = liteRtLmGpuCacheFileNames('', size).program.length;
+      final long = '${'m' * (254 - text - '.litertlm'.length)}.litertlm';
+      expect(liteRtLmGpuCacheFileNames(long, size).program.length, 254);
+      expect(
+        liteRtLmGpuCacheFileNames(
+          long,
+          size,
+          tower: '.vision_encoder',
+        ).program.length,
+        256,
+      );
+      modelPath = '${root.path}/models/$long';
+      Directory('${root.path}/models').createSync(recursive: true);
+      File(_header440m).copySync(modelPath);
+      native
+        ..visionSignatures = const [70, 140]
+        // The text tower's program cache is missing for another reason.
+        ..omitGpuCaches = const {'program'};
+      final p = pass(gpu: true, declaredMedia: {EmbeddingModality.image});
+      final lines = await _printsDuring(() async {
+        expect((await p.load()).activeBackend, PreferredBackend.gpu);
+      });
+      expect(
+        lines.where((l) => l.contains('WARNING')),
+        containsAll([
+          allOf(
+            contains('cannot write the GPU program cache for the vision tower'),
+            contains('255-$_nameUnit limit'),
+          ),
+          allOf(
+            contains('wrote no GPU program cache (ML Drift) to'),
+            isNot(contains('for the vision tower')),
+          ),
+        ]),
+      );
+      await p.close();
+      expectNothingLeaked();
+    });
+
+    test('requireWeightCache: a vision tower cache path past the limit is '
+        'refused before the engine is created', () async {
+      // As above: only the vision tower's program cache name is past 255.
+      final size = File(_header440m).lengthSync();
+      final text = liteRtLmGpuCacheFileNames('', size).program.length;
+      final long = '${'m' * (254 - text - '.litertlm'.length)}.litertlm';
+      modelPath = '${root.path}/models/$long';
+      Directory('${root.path}/models').createSync(recursive: true);
+      File(_header440m).copySync(modelPath);
+      native.visionSignatures = const [70, 140];
+      final p = pass(
+        gpu: true,
+        declaredMedia: {EmbeddingModality.image},
+        requireWeightCache: true,
+      );
+      await expectLater(
+        p.load(),
+        throwsA(
+          isA<EmbeddingLoadException>().having(
+            (e) => e.message,
+            'message',
+            allOf([
+              contains(
+                'cannot write the GPU program cache for the vision tower of '
+                '$long',
+              ),
+              contains('255-$_nameUnit limit'),
+              contains('requireWeightCache: true'),
+            ]),
+          ),
+        ),
+      );
+      expect(native.created('engine'), 0);
+      await p.close();
+      expectNothingLeaked();
+    });
+
+    test(
+      'without the flag a vision tower that wrote none is a warning',
+      () async {
+        File(_header440m).copySync(modelPath);
+        native
+          ..visionSignatures = const [70, 140]
+          ..omitGpuVisionCaches = true;
+        final p = pass(gpu: true, declaredMedia: {EmbeddingModality.image});
+        final lines = await _printsDuring(() async {
+          expect((await p.load()).dimension, 4);
+        });
+        expect(
+          lines,
+          contains(
+            contains('Drift weight and program caches) for the vision tower'),
+          ),
+        );
+        await p.close();
+        expectNothingLeaked();
+      },
+    );
+  });
+
   group('a per-SoC bundle on the NPU', () {
     setUp(() => native.textSignatures = _npuSignatures);
 
@@ -2771,6 +2920,30 @@ void main() {
         expect(native.settingsVisionBackend, isNull);
       },
     );
+
+    test('the Apple Core AI 740m with declared audio: its audio tower, '
+        'declared for the NPU alone, stays NULL (a cpu name fails create), '
+        'and no weight cache is looked for', () async {
+      File(_header740m).copySync(modelPath);
+      native
+        ..writeCacheOnCreate = false
+        ..visionSignatures = const [70, 140];
+      final p = pass(
+        npuTarget: const NpuStamp(vendor: 'Apple', soc: 'APPLE_SILICON'),
+        declaredMedia: {EmbeddingModality.image, EmbeddingModality.audio},
+        requireWeightCache: true,
+        audioTowerOnNpu: true,
+      );
+      final lines = await _printsDuring(() async {
+        expect((await p.load()).dimension, 4);
+      });
+      expect(native.settingsBackend, 'npu');
+      expect(native.settingsAudioBackend, isNull);
+      expect(native.settingsVisionBackend, isNull);
+      expect(_aboutWeightCache(lines), isEmpty);
+      await p.close();
+      expectNothingLeaked();
+    });
 
     test('no audio declared on the 740m: the audio tower is still named '
         '"cpu" (describe() sets audioTowerOnCpu from the container: with its '
@@ -3234,6 +3407,10 @@ final class _FakeLiteRtLm extends LiteRtLmEmbeddingBindings {
   /// does not write.
   Set<String> omitGpuCaches = const {};
 
+  /// The vision tower on the GPU (its backend NULL beside a GPU text tower)
+  /// writes no ML Drift cache of its own.
+  bool omitGpuVisionCaches = false;
+
   /// The GPU program cache is written by the first compute_embedding (the
   /// probe), not by engine_create.
   bool gpuProgramCacheOnCompute = false;
@@ -3616,6 +3793,15 @@ final class _FakeLiteRtLm extends LiteRtLmEmbeddingBindings {
         ]) {
           if (!omitGpuCaches.contains(kind)) _writeGpuCache(dir, kind);
         }
+        // A vision tower left NULL runs on the GPU and writes its own
+        // caches at create (measured on Metal, 2026-12-15).
+        if (settingsVisionBackend == null &&
+            (visionSignatures?.any((length) => length > 0) ?? false) &&
+            !omitGpuVisionCaches) {
+          for (final kind in ['weight', 'program']) {
+            _writeGpuCache(dir, kind, tower: 'vision_encoder');
+          }
+        }
       }
     }
     if (deleteCacheDirOnCreate && dir != null) {
@@ -3626,9 +3812,13 @@ final class _FakeLiteRtLm extends LiteRtLmEmbeddingBindings {
 
   /// ML Drift's [kind] cache of the 37-byte test model, as LiteRT's WebGPU
   /// accelerator names it: `<file>.text_encoder_<mtime s>_<size>_mldrift_…`.
-  void _writeGpuCache(String dir, String kind) {
+  void _writeGpuCache(
+    String dir,
+    String kind, {
+    String tower = 'text_encoder',
+  }) {
     File(
-        '$dir/eg2.litertlm.text_encoder_1791758581_37_mldrift_${kind}_cache.bin',
+        '$dir/eg2.litertlm.${tower}_1791758581_37_mldrift_${kind}_cache.bin',
       ).openSync(mode: FileMode.write)
       ..truncateSync(cacheFileBytes)
       ..closeSync();

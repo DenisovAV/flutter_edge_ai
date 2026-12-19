@@ -1,5 +1,11 @@
-## Unreleased
-- Native Gemma 4 sessions and chats support `visualTokenBudget` with matching core.
+## 1.25.0-dev.20261214
+- Pre-release on `litertlm_dart` 0.21.0-dev.20261214 (LiteRT-LM main `d5077e4e`).
+- Includes 1.24.1 (replayed histories by role, LFM2 models); needs flutter_edge_ai 2.9.3.
+- From litertlm_dart: JPEG EXIF orientation honoured, Qualcomm QAIRT 2.53, GPU caches rebuilt once.
+- EmbeddingGemma 2 Core AI bundles run on the Apple Core AI NPU with `preferredBackend: npu`.
+
+## 1.24.0-dev.20261205
+- Pre-release on `litertlm_dart` 0.21.0-dev.20261205.1: Apple Core AI and NVIDIA TensorRT-RTX (`nvidia_npu: true`) NPUs.
 
 ## 1.24.1
 - A replayed chat history is sent by role; needs core 2.9.2 and Flutter 3.47.

@@ -49,34 +49,34 @@ void main() {
     );
   });
 
-  test('fileRangeFetcher slices accurately and guards offset > length', () async {
-    final tmp = Directory.systemTemp.createTempSync('ms_file_');
-    addTearDown(() => tmp.deleteSync(recursive: true));
-    final file = File('${tmp.path}/data.bin')
-      ..writeAsBytesSync([for (var i = 0; i < 100; i++) i]);
-    final fetcher = ModelSync.fileRangeFetcher(file.path);
+  test(
+    'fileRangeFetcher slices accurately and guards offset > length',
+    () async {
+      final tmp = Directory.systemTemp.createTempSync('ms_file_');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+      final file = File('${tmp.path}/data.bin')
+        ..writeAsBytesSync([for (var i = 0; i < 100; i++) i]);
+      final fetcher = ModelSync.fileRangeFetcher(file.path);
 
-    final w = _RecordingWriter();
-    await fetcher(10, 5, w);
-    expect(w.takeBytes(), [10, 11, 12, 13, 14]);
+      final w = _RecordingWriter();
+      await fetcher(10, 5, w);
+      expect(w.takeBytes(), [10, 11, 12, 13, 14]);
 
-    final tail = _RecordingWriter();
-    await fetcher(97, 20, tail);
-    expect(tail.takeBytes(), [97, 98, 99]);
+      final tail = _RecordingWriter();
+      await fetcher(97, 20, tail);
+      expect(tail.takeBytes(), [97, 98, 99]);
 
-    await expectLater(
-      fetcher(101, 4, _RecordingWriter()),
-      throwsRangeError,
-    );
-    await expectLater(
-      ModelSync.fileRangeFetcher('${tmp.path}/missing.bin')(
-        0,
-        4,
-        _RecordingWriter(),
-      ),
-      throwsA(isA<PathNotFoundException>()),
-    );
-  });
+      await expectLater(fetcher(101, 4, _RecordingWriter()), throwsRangeError);
+      await expectLater(
+        ModelSync.fileRangeFetcher('${tmp.path}/missing.bin')(
+          0,
+          4,
+          _RecordingWriter(),
+        ),
+        throwsA(isA<PathNotFoundException>()),
+      );
+    },
+  );
 
   test('httpRangeFetcher handles 206, truncated 206, 200 fallback, 404/416, '
       'and cross-origin redirect header stripping', () async {
@@ -131,7 +131,10 @@ void main() {
           await req.response.close();
         case '/redirect-file':
           req.response.statusCode = HttpStatus.found;
-          req.response.headers.set(HttpHeaders.locationHeader, 'file:///etc/passwd');
+          req.response.headers.set(
+            HttpHeaders.locationHeader,
+            'file:///etc/passwd',
+          );
           await req.response.close();
         case '/missing':
           req.response.statusCode = HttpStatus.notFound;
@@ -202,10 +205,7 @@ void main() {
       throwsA(isA<HttpException>()),
     );
 
-    for (final (path, expected) in [
-      ('/missing', 404),
-      ('/range-err', 416),
-    ]) {
+    for (final (path, expected) in [('/missing', 404), ('/range-err', 416)]) {
       await expectLater(
         ModelSync.httpRangeFetcher(url(path))(0, 4, _RecordingWriter()),
         throwsA(
@@ -219,47 +219,97 @@ void main() {
     }
   });
 
-  test('modelSyncStatusCodeForError preserves UNAVAILABLE and DEADLINE_EXCEEDED', () {
-    expect(modelSyncStatusCodeForError(TimeoutException('t')), 4);
-    expect(modelSyncStatusCodeForError(const SocketException('offline')), 14);
-    expect(modelSyncStatusCodeForError(const HttpException('bad')), 14);
-    final uri = Uri.parse('https://example.com/m');
-    expect(modelSyncStatusCodeForError(HttpRangeStatusException(404, uri)), 5);
-    expect(modelSyncStatusCodeForError(HttpRangeStatusException(416, uri)), 11);
-    expect(modelSyncStatusCodeForError(HttpRangeStatusException(401, uri)), 16);
-    expect(modelSyncStatusCodeForError(HttpRangeStatusException(403, uri)), 7);
-    expect(modelSyncStatusCodeForError(HttpRangeStatusException(408, uri)), 4);
-    expect(modelSyncStatusCodeForError(HttpRangeStatusException(429, uri)), 8);
-    expect(modelSyncStatusCodeForError(HttpRangeStatusException(503, uri)), 14);
-    expect(modelSyncStatusCodeForError(ArgumentError('bad')), 3);
-    expect(modelSyncStatusCodeForError(const FormatException('bad')), 3);
-    expect(
-      modelSyncStatusCodeForError(const PathNotFoundException('x', OSError())),
-      5,
-    );
-  });
+  test(
+    'modelSyncStatusCodeForError preserves UNAVAILABLE and DEADLINE_EXCEEDED',
+    () {
+      expect(modelSyncStatusCodeForError(TimeoutException('t')), 4);
+      expect(modelSyncStatusCodeForError(const SocketException('offline')), 14);
+      expect(modelSyncStatusCodeForError(const HttpException('bad')), 14);
+      final uri = Uri.parse('https://example.com/m');
+      expect(
+        modelSyncStatusCodeForError(HttpRangeStatusException(404, uri)),
+        5,
+      );
+      expect(
+        modelSyncStatusCodeForError(HttpRangeStatusException(416, uri)),
+        11,
+      );
+      expect(
+        modelSyncStatusCodeForError(HttpRangeStatusException(401, uri)),
+        16,
+      );
+      expect(
+        modelSyncStatusCodeForError(HttpRangeStatusException(403, uri)),
+        7,
+      );
+      expect(
+        modelSyncStatusCodeForError(HttpRangeStatusException(408, uri)),
+        4,
+      );
+      expect(
+        modelSyncStatusCodeForError(HttpRangeStatusException(429, uri)),
+        8,
+      );
+      expect(
+        modelSyncStatusCodeForError(HttpRangeStatusException(503, uri)),
+        14,
+      );
+      expect(modelSyncStatusCodeForError(ArgumentError('bad')), 3);
+      expect(modelSyncStatusCodeForError(const FormatException('bad')), 3);
+      expect(
+        modelSyncStatusCodeForError(
+          const PathNotFoundException('x', OSError()),
+        ),
+        5,
+      );
+    },
+  );
 
-  test('check_embedding_exports.py MODEL_SYNC_SYMBOLS matches model_sync_ffi.dart', () {
-    final src = File('lib/src/ffi/model_sync_ffi.dart').readAsStringSync();
-    final called = {
-      for (final m in RegExp(
-        r'\b(litert_lm_model_sync_[a-z_]+)\b',
-      ).allMatches(src))
-        m.group(1)!,
-    };
-    final gate = File(
-      'native/litert_lm/check_embedding_exports.py',
-    ).readAsStringSync();
-    final listed = RegExp(
-      r'MODEL_SYNC_SYMBOLS = \[(.*?)\]',
-      dotAll: true,
-    ).firstMatch(gate)!.group(1)!;
-    final expected = {
-      for (final m in RegExp(r'"(litert_lm_model_sync_[a-z_]+)"').allMatches(
-        listed,
-      ))
-        m.group(1)!,
-    };
-    expect(called, expected);
-  });
+  test(
+    'check_embedding_exports.py MODEL_SYNC_SYMBOLS matches model_sync_ffi.dart',
+    () {
+      final src = File('lib/src/ffi/model_sync_ffi.dart').readAsStringSync();
+      final called = {
+        for (final m in RegExp(
+          r'\b(litert_lm_model_sync_[a-z_]+)\b',
+        ).allMatches(src))
+          m.group(1)!,
+      };
+      final gate = File(
+        'native/litert_lm/check_embedding_exports.py',
+      ).readAsStringSync();
+      final listed = RegExp(
+        r'MODEL_SYNC_SYMBOLS = \[(.*?)\]',
+        dotAll: true,
+      ).firstMatch(gate)!.group(1)!;
+      final expected = {
+        for (final m in RegExp(
+          r'"(litert_lm_model_sync_[a-z_]+)"',
+        ).allMatches(listed))
+          m.group(1)!,
+      };
+      expect(called, expected);
+    },
+  );
+
+  test(
+    'ModelSync.planFromFile crosses worker isolate and surfaces fetcher error',
+    () async {
+      final uri = Uri.parse('https://example.com/missing.litertlm');
+      await expectLater(
+        ModelSync.planFromFile(null, (
+          int offset,
+          int length,
+          RangeWriter writer,
+        ) async {
+          throw HttpRangeStatusException(HttpStatus.notFound, uri);
+        }),
+        throwsA(
+          isA<HttpRangeStatusException>()
+              .having((e) => e.statusCode, 'statusCode', HttpStatus.notFound)
+              .having((e) => e.uri, 'uri', uri),
+        ),
+      );
+    },
+  );
 }

@@ -59,12 +59,17 @@ final class EmbeddingEngineConfig {
 
   /// Null: images are not taken. Set: they are, and a bundle without a vision
   /// tower is refused. Natively the vision tower runs on the NPU beside an
-  /// NPU text tower and on the CPU otherwise; any other backend is refused.
-  /// On the web it runs on the text tower's backend, and another is refused.
+  /// NPU text tower, on the CPU or (macOS arm64, where it was measured) the
+  /// GPU beside a GPU text tower, and on the CPU otherwise; any other backend
+  /// is refused. On the web it runs on the text tower's backend, and another
+  /// is refused.
   final Backend? visionBackend;
 
   /// Null: audio is not taken. Set: it is, and a bundle without an audio
-  /// tower is refused. Natively the audio tower runs on the CPU only; on the
+  /// tower is refused. Natively the audio tower runs on the CPU, except on a
+  /// bundle that compiles it for the NPU alone (the Apple Core AI 740m),
+  /// where it runs on the NPU with the text tower; another backend is
+  /// refused. On the
   /// web on [Backend.gpu] (measured some 65 times faster than its WebAssembly
   /// CPU path) or [Backend.cpu].
   final Backend? audioBackend;
@@ -74,7 +79,14 @@ final class EmbeddingEngineConfig {
 
   /// Refuse a load that leaves no real weight cache behind, instead of
   /// warning. Native only: the web keeps no weight cache, and `true` is
-  /// refused there.
+  /// refused there. Checked on the CPU (XNNPack's caches); on the GPU (ML
+  /// Drift's caches of the text tower, and of the vision tower when it runs
+  /// there, `visionBackend: gpu`; a tower beside them on the CPU as on the
+  /// CPU); on the NPU only for an audio tower that runs on the CPU (a
+  /// per-SoC 740m). A tower on the NPU writes no cache this can check, so
+  /// the Apple Core AI 740m, whose towers all run on the NPU, is loaded
+  /// under the flag with nothing checked, as an NPU load without an audio
+  /// tower is.
   final bool requireWeightCache;
 
   /// The longest text input the engine must take, in tokens (Kotlin's and

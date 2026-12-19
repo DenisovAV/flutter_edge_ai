@@ -414,6 +414,14 @@ final class EngineConfig {
 
   /// Where LiteRT-LM keeps its caches (compiled programs, weight caches).
   /// Refused on the web, which keeps none.
+  ///
+  /// On the NVIDIA TensorRT-RTX NPU it also holds NVIDIA's engine caches, in
+  /// `nvidia/tensorrt_aot` and `nvidia/dispatch_runtime`: they are named
+  /// through process environment variables, so the last NVIDIA load's
+  /// cacheDir holds for every NVIDIA engine of the process, and NVIDIA loads
+  /// in several isolates at once must be serialised by the app. An app that
+  /// sets those variables itself keeps its own. Null leaves the choice to
+  /// LiteRT-LM, which writes them next to the model file.
   final String? cacheDir;
 
   /// The GPU executor's activation type; null lets the engine choose (the
@@ -579,7 +587,10 @@ final class ConversationConfig {
   /// there, so null is 0.8 / 40 / 0.95 / seed 1.
   final SamplerConfig? samplerConfig;
 
-  /// The most tokens a reply may have, thinking included.
+  /// The most tokens a reply may have, thinking included: a turn with
+  /// thinking on and a small cap can spend it all thinking and end with no
+  /// answer (natively, a [ThinkingConfig.thinkingTokenBudget] below the cap
+  /// leaves room for one; the web runtime takes no budget).
   final int? maxOutputTokens;
 
   /// Thinking for every message; `sendMessage` can override it per message.

@@ -144,6 +144,8 @@ void main() {
         llmModelFamilyFrom(_metadataOfType(3)),
         LlmModelFamily.functionGemma,
       );
+      // LiteRT-LM 0.21 (main 3c272308).
+      expect(llmModelFamilyFrom(_metadataOfType(14)), LlmModelFamily.qwen4);
     });
 
     test('any other family is other, none is null', () {

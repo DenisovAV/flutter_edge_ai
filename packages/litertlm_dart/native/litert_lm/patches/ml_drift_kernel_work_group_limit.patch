@@ -1,8 +1,8 @@
 diff --git a/ml_drift/cl/BUILD b/ml_drift/cl/BUILD
-index 06311e5..4b1274a 100644
+index 3463b42..7412b97 100644
 --- a/ml_drift/cl/BUILD
 +++ b/ml_drift/cl/BUILD
-@@ -499,6 +499,7 @@ cc_library(
+@@ -547,6 +547,7 @@ cc_library(
          "@com_google_absl//absl/status",
          "@com_google_absl//absl/status:status_macros",
          "@com_google_absl//absl/status:statusor",
@@ -28,7 +28,7 @@ index cb6a4ff..e476ba2 100644
  
    uint64_t GetConstArgsSize() const { return operation_->const_args_size_; }
 diff --git a/ml_drift/cl/inference_context.cc b/ml_drift/cl/inference_context.cc
-index bdf6d32..81aafde 100644
+index 45273c9..42f9c16 100644
 --- a/ml_drift/cl/inference_context.cc
 +++ b/ml_drift/cl/inference_context.cc
 @@ -19,6 +19,7 @@
@@ -39,7 +39,7 @@ index bdf6d32..81aafde 100644
  #include <memory>
  #include <set>
  #include <string>
-@@ -31,6 +32,7 @@
+@@ -32,6 +33,7 @@
  #include "absl/status/status.h"
  #include "absl/status/status_macros.h"
  #include "absl/status/statusor.h"
@@ -47,7 +47,7 @@ index bdf6d32..81aafde 100644
  #include "absl/strings/str_cat.h"
  #include "absl/time/time.h"
  #include "absl/types/span.h"
-@@ -261,6 +263,18 @@ absl::Status InferenceContext::InitFromGpuModel(
+@@ -270,6 +272,18 @@ absl::Status InferenceContext::InitFromGpuModel(
      }
    }
    ABSL_RETURN_IF_ERROR(Tune(tuning_type, gpu_info_, env->profiling_queue()));
@@ -66,7 +66,7 @@ index bdf6d32..81aafde 100644
    ABSL_RETURN_IF_ERROR(
        BuildExecutionPlan(env, create_info.options.allow_cl_khr_command_buffer));
  
-@@ -282,6 +296,50 @@ absl::Status InferenceContext::InitFromGpuModel(
+@@ -291,6 +305,50 @@ absl::Status InferenceContext::InitFromGpuModel(
    return absl::OkStatus();
  }
  
@@ -117,7 +117,7 @@ index bdf6d32..81aafde 100644
  absl::Status InferenceContext::AddToCommandBuffer(cl_command_buffer_khr cb) {
    for (auto& node : nodes_) {
      ABSL_RETURN_IF_ERROR(node.cl_operation.AddToCommandBuffer(cb));
-@@ -344,6 +402,16 @@ absl::Status InferenceContext::RestoreDeserialized(
+@@ -353,6 +411,16 @@ absl::Status InferenceContext::RestoreDeserialized(
          *env->program_cache(), fingerprint, env->GetDevicePtr()->GetInfo(),
          wg_size, &env->context()));
    }
@@ -135,7 +135,7 @@ index bdf6d32..81aafde 100644
    ABSL_RETURN_IF_ERROR(UpdateParams());
    ABSL_RETURN_IF_ERROR(BuildExecutionPlan(
 diff --git a/ml_drift/cl/inference_context.h b/ml_drift/cl/inference_context.h
-index 552867f..5e4e224 100644
+index 14231aa..5ed62f6 100644
 --- a/ml_drift/cl/inference_context.h
 +++ b/ml_drift/cl/inference_context.h
 @@ -168,6 +168,10 @@ class InferenceContext {
@@ -150,7 +150,7 @@ index 552867f..5e4e224 100644
        const CLDevice& device, const ProgramCache& program_cache,
        flatbuffers::Offset<ml_drift::data::GpuModel> gpu_model_fb,
 diff --git a/ml_drift/common/gpu_info.h b/ml_drift/common/gpu_info.h
-index f9c018e..49302f5 100644
+index 33bad9b..8477255 100644
 --- a/ml_drift/common/gpu_info.h
 +++ b/ml_drift/common/gpu_info.h
 @@ -26,6 +26,20 @@
@@ -175,28 +175,181 @@ index f9c018e..49302f5 100644
  enum class GpuVendor {
    // start
 diff --git a/ml_drift/common/kernels/fully_connected.cc b/ml_drift/common/kernels/fully_connected.cc
-index d7ec307..1c037b9 100644
+index 7cf9ae2..2b255ff 100644
 --- a/ml_drift/common/kernels/fully_connected.cc
 +++ b/ml_drift/common/kernels/fully_connected.cc
-@@ -246,6 +246,13 @@ int3 GetWorkGroupSize(const FullyConnected::ConvParams& params,
-       wg_total_size = 128;
+@@ -275,6 +275,18 @@ int3 GetWorkGroupSize(const FullyConnected::ConvParams& params,
+       y_size_multiplier = 2;
      }
    }
 +  // The kernel is written for this work group (WG_SIZE_X/Y), so it must not
 +  // exceed the device limit, which a caller may lower below the hardware's
-+  // (see kKernelWorkGroupLimitPayload).
++  // (see kKernelWorkGroupLimitPayload). The limit is rounded down to a power of
++  // two first: the reduction over WG_SIZE_Y halves its stride, so a Y that is
++  // not a power of two (48 / 4 = 12) leaves partial sums out.
 +  if (gpu_info.GetMaxWorkGroupTotalSize() > 0) {
-+    wg_total_size =
-+        std::min(wg_total_size, gpu_info.GetMaxWorkGroupTotalSize());
++    int wg_size_limit = 1;
++    while (wg_size_limit <= gpu_info.GetMaxWorkGroupTotalSize() / 2) {
++      wg_size_limit *= 2;
++    }
++    wg_total_size = std::min(wg_total_size, wg_size_limit);
 +  }
    int y_size = 8;
    if (is_quantized) {
      if (params.weights_type == DataType::kInt2) {
-@@ -295,6 +302,7 @@ int3 GetWorkGroupSize(const FullyConnected::ConvParams& params,
+@@ -328,6 +340,7 @@ int3 GetWorkGroupSize(const FullyConnected::ConvParams& params,
      y_size = 1;
    }
    y_size *= y_size_multiplier;
 +  y_size = std::min(y_size, wg_total_size);
    int x_size = wg_total_size / y_size;
-   if (dst_slices <= 64 && x_size >= 8) {
+   if (total_task_size <= 64 && x_size >= 8) {
      if (is_quantized) {
+diff --git a/ml_drift/common/kernels/tests/BUILD b/ml_drift/common/kernels/tests/BUILD
+index ab80904..b3332b4 100644
+--- a/ml_drift/common/kernels/tests/BUILD
++++ b/ml_drift/common/kernels/tests/BUILD
+@@ -2284,6 +2284,23 @@ test_suite(
+     ],
+ )
+ 
++cc_test(
++    name = "fully_connected_work_group_test",
++    srcs = ["fully_connected_work_group_test.cc"],
++    deps = [
++        "//ml_drift/common:data_type",
++        "//ml_drift/common:gpu_info",
++        "//ml_drift/common:precision",
++        "//ml_drift/common:shape",
++        "//ml_drift/common:types",
++        "//ml_drift/common/kernels:fully_connected",
++        "//ml_drift/common/task:gpu_operation",
++        "//ml_drift/common/task:tensor_desc",
++        "@com_google_absl//absl/status:status_matchers",
++        "@com_google_googletest//:gtest_main",
++    ],
++)
++
+ cc_test(
+     name = "softmax_work_group_test",
+     srcs = ["softmax_work_group_test.cc"],
+diff --git a/ml_drift/common/kernels/tests/fully_connected_work_group_test.cc b/ml_drift/common/kernels/tests/fully_connected_work_group_test.cc
+new file mode 100644
+index 0000000..f725473
+--- /dev/null
++++ b/ml_drift/common/kernels/tests/fully_connected_work_group_test.cc
+@@ -0,0 +1,114 @@
++// Copyright 2026 The ML Drift Authors.
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++#include <string>
++
++#include "absl/status/status_matchers.h"
++#include "gmock/gmock.h"
++#include "gtest/gtest.h"
++#include "ml_drift/common/data_type.h"
++#include "ml_drift/common/gpu_info.h"
++#include "ml_drift/common/kernels/fully_connected.h"
++#include "ml_drift/common/precision.h"
++#include "ml_drift/common/shape.h"
++#include "ml_drift/common/task/gpu_operation.h"
++#include "ml_drift/common/task/tensor_desc.h"
++#include "ml_drift/common/types.h"
++
++namespace ml_drift {
++namespace {
++
++// 64 compute units select the 256 work-item branches on Intel and desktop GPUs.
++constexpr int kComputeUnits = 64;
++
++GpuInfo GetGpuInfo(const std::string& description, GpuApi api,
++                   int max_work_group_total_size) {
++  GpuInfo gpu_info;
++  GetGpuInfoFromDeviceDescription(description, api, &gpu_info);
++  if (api == GpuApi::kMetal) {
++    gpu_info.metal_info.max_work_group_size_x = max_work_group_total_size;
++    gpu_info.metal_info.max_work_group_size_y = max_work_group_total_size;
++    gpu_info.metal_info.max_work_group_size_z = max_work_group_total_size;
++  } else {
++    gpu_info.opencl_info.compute_units_count = kComputeUnits;
++    gpu_info.opencl_info.max_work_group_size_x = 1024;
++    gpu_info.opencl_info.max_work_group_size_y = 1024;
++    gpu_info.opencl_info.max_work_group_size_z = 64;
++    gpu_info.opencl_info.max_work_group_total_size = max_work_group_total_size;
++  }
++  return gpu_info;
++}
++
++int3 FullyConnectedWorkGroup(const GpuInfo& gpu_info, DataType weights_type,
++                             int output_channels) {
++  OperationDef op_def;
++  op_def.src_tensors.push_back(
++      {DataType::kFloat32, TensorStorageType::kBuffer, Layout::kHWC});
++  op_def.src_tensors.push_back(
++      {weights_type, TensorStorageType::kBuffer, Layout::kHWC});
++  op_def.dst_tensors.push_back(
++      {DataType::kFloat32, TensorStorageType::kBuffer, Layout::kHWC});
++  auto op = CreateFullyConnectedWeightsAreSpatialTensor(
++      gpu_info, op_def, CalculationsPrecision::kF32,
++      OHWI(output_channels, 1, 1, 64));
++  EXPECT_THAT(op.status(), absl_testing::IsOk());
++  return op.ok() ? op->work_group_size_ : int3(0, 0, 0);
++}
++
++int TotalSize(const int3& wg) { return wg.x * wg.y * wg.z; }
++
++bool IsPowerOfTwo(int value) { return value > 0 && (value & (value - 1)) == 0; }
++
++// Expects, under a limit of 48 and of 96 below the unlimited work group, one
++// within the limit whose Y is a power of two: the kernel's reduction over
++// WG_SIZE_Y halves its stride, so any other Y drops partial sums.
++void ExpectWithinLimit(const std::string& description, GpuApi api) {
++  for (const DataType weights_type : {DataType::kFloat32, DataType::kInt8}) {
++    for (const int output_channels : {16, 4096}) {
++      SCOPED_TRACE(testing::Message()
++                   << ToString(weights_type) << " x " << output_channels);
++      const int3 unlimited = FullyConnectedWorkGroup(
++          GetGpuInfo(description, api, 1024), weights_type, output_channels);
++      ASSERT_GT(TotalSize(unlimited), 48);
++      for (const int limit : {48, 96}) {
++        if (TotalSize(unlimited) <= limit) continue;
++        SCOPED_TRACE(limit);
++        const int3 limited = FullyConnectedWorkGroup(
++            GetGpuInfo(description, api, limit), weights_type, output_channels);
++        EXPECT_GT(TotalSize(limited), 0);
++        EXPECT_LE(TotalSize(limited), limit);
++        EXPECT_TRUE(IsPowerOfTwo(limited.y)) << limited.y;
++      }
++    }
++  }
++}
++
++// The OpenCL paths that reach the clamp (flutter_edge_ai patch_c_api.sh
++// section 34). The Apple and Intel branches return before it and are not
++// covered here.
++TEST(FullyConnectedWorkGroupTest, AdrenoStaysWithinLimit) {
++  ASSERT_TRUE(GetGpuInfo("Adreno (TM) 830", GpuApi::kOpenCl, 1024).IsAdreno());
++  ExpectWithinLimit("Adreno (TM) 830", GpuApi::kOpenCl);
++}
++
++// A desktop GPU with many compute units multiplies Y by 4 (64 for int8
++// weights), above a limit of 48.
++TEST(FullyConnectedWorkGroupTest, DesktopOpenClStaysWithinLimit) {
++  ASSERT_TRUE(
++      GetGpuInfo("NVIDIA GeForce RTX 4090", GpuApi::kOpenCl, 1024).IsNvidia());
++  ExpectWithinLimit("NVIDIA GeForce RTX 4090", GpuApi::kOpenCl);
++}
++
++}  // namespace
++}  // namespace ml_drift

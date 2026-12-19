@@ -10,7 +10,7 @@
 // A plain Dart program (`dart run`, `dart test`, `dart build cli`) has no
 // app: there LiteRtLm is a code asset, in the directory [nativeAssetLookup]
 // finds. From native-v0.20.0 LiteRtLm links no companion library on macOS
-// (the Gemma constraint provider is gone, patch_c_api.sh section 29; the
+// (the Gemma constraint provider is gone: LLGuidance builds them; the
 // Metal accelerator is linked in), so a plain Dart program needs no define
 // and a Flutter app's build bundles the same files.
 //

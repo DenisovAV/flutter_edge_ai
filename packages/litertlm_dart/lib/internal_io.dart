@@ -26,6 +26,7 @@ export 'src/bundle/litertlm_flatbuffer.dart'
 export 'src/bundle/litertlm_load_plan.dart'
     show
         LiteRtLmLoadPlan,
+        OnDeviceNpuCompile,
         bundleIsGpuArtisan,
         liteRtLmEncoderOnNpu,
         liteRtLmLoadNpuTarget,
@@ -54,6 +55,8 @@ export 'src/embedder/litert_lm_embedder.dart'
         liteRtLmPathOutsideAscii,
         liteRtLmWrittenGpuCaches,
         liteRtLmWrittenWeightCaches,
+        LiteRtLmMediaTowers,
+        liteRtLmNoMediaTowers,
         readLiteRtLmMediaTowers,
         requireLiteRtLmAudioEncoder;
 export 'src/embedder/litertlm_container_io.dart' show readLitertlmModelTypes;
@@ -155,6 +158,8 @@ export 'src/ffi/npu_vendor_host.dart'
         debugIntelBrokenNpuMaskAux,
         executableDirOf,
         intelBrokenNpuMaskAux,
+        npuExecutorFlags,
+        npuExecutorFlagsFor,
         npuHwMasking,
         npuStackOf,
         npuStagesWeightBanks,
@@ -224,6 +229,7 @@ export 'src/api/engine.dart'
         contextTokensFor,
         engineContextFor,
         liteRtLmDefaultContextTokens,
+        liteRtLmOnDeviceNpuCompile,
         EngineBundle,
         createBenchmarkEngine,
         createEngineWithBundle,

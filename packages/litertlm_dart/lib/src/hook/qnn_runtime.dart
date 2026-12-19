@@ -25,24 +25,27 @@ import 'package:litertlm_dart/src/runtime/npu_stacks.dart';
 /// runtime older than the dispatch fails only on real hardware (`Qnn System
 /// library version … is mismatched`).
 ///
-/// LiteRT `28e1e805` (v2.4.1, the LiteRT-LM v0.20.1 pin) pins QAIRT
-/// 2.52.0.261104 in `third_party/qairt/workspace.bzl`, the release of this
-/// runtime. On v0.20.0 LiteRT `bf49eb62` pinned 2.51.1.261002, which Maven
-/// Central does not carry, and the dispatch was built against a local 2.52.0
-/// SDK (`LITERT_QAIRT_SDK`), the pair Google publishes in LiteRT v2.4.0. Run
-/// on the NPU on DDP phones with native-v0.20.0's dispatch, 2026-11-25: Gemma 4
+/// LiteRT `5d111371` (the LiteRT-LM d5077e4e pin, native-v0.21.0-dev.20261214)
+/// pins QAIRT 2.53.0.261127 in `third_party/qairt/workspace.bzl`, the release
+/// of this runtime (on 9fb36391 and 20a7fbbf LiteRT `a5d835ce` pinned
+/// 2.52.1.261105, which Maven Central does not carry, and Android stayed on
+/// 2.52.0). LiteRT `28e1e805` (v2.4.1, the LiteRT-LM v0.20.1 pin) pinned
+/// 2.52.0.261104; on v0.20.0 LiteRT `bf49eb62` pinned 2.51.1.261002 and the
+/// dispatch was built against a local 2.52.0 SDK (`LITERT_QAIRT_SDK`). Run on
+/// the NPU on DDP phones with native-v0.20.0's dispatch, 2026-11-25: Gemma 4
 /// E2B on a Galaxy S25 Ultra (SM8750) and EmbeddingGemma 2 on a Galaxy S24
 /// (SM8650), S25 Ultra and S26+ (SM8850), each with the same outputs as
-/// native-v0.19.1-c on QNN 2.50.0. native-v0.20.1's dispatch (built against
-/// LiteRT's own QAIRT 2.52.0.261104) ran Gemma 4 E2B `_qualcomm_sm8750` on
-/// the NPU of a DDP Galaxy S25 Ultra, 2026-12-04 and 2026-12-05 (UTC).
-const qnnRuntimeVersion = '2.52.0';
+/// native-v0.19.1-c on QNN 2.50.0. native-v0.20.1's dispatch (QAIRT
+/// 2.52.0.261104) ran Gemma 4 E2B `_qualcomm_sm8750` on the NPU of a DDP
+/// Galaxy S25 Ultra, 2026-12-04 and 2026-12-05 (UTC). 2.53.0 is not yet run
+/// on a device.
+const qnnRuntimeVersion = '2.53.0';
 
-/// SHA256 of `qnn-runtime-2.52.0.aar` as published on Maven Central (its SHA1
-/// fb08db09c9adeca9a5ad6fdbaf18547928b9a942 matches Maven's own `.sha1`;
-/// 82,248,067 bytes, downloaded 2026-11-25).
+/// SHA256 of `qnn-runtime-2.53.0.aar` as published on Maven Central (its SHA1
+/// 523173b2dc69017bcc02cbb2d65743ad789e1ad6 matches Maven's own `.sha1`;
+/// 84,395,958 bytes, downloaded 2026-12-15).
 const qnnRuntimeSha256 =
-    '02fb79bc70368e86a27c4d26f54cb030f51575f18ee1cc9bd5f2fdf195b30f6c';
+    '19145be81c2a0d9d067a8b9570dbda29686946757f482337cff25fd8126bccb7';
 
 /// Maven repository the AAR comes from unless the app names a mirror.
 const qnnDefaultMavenBase = 'https://repo1.maven.org/maven2';
@@ -475,7 +478,7 @@ bool hasLoadAlignment16K(
 /// Makes one QNN library from the AAR ready to bundle.
 ///
 /// Only the four Hexagon Skels are patched; every other library is arm64 and
-/// must already be 16 KB-aligned (all are at 2.50.0 and 2.52.0) — if a future AAR is
+/// must already be 16 KB-aligned (all are at 2.50.0, 2.52.0 and 2.53.0) — if a future AAR is
 /// not, the build fails instead of shipping an APK Play rejects (#529).
 Uint8List prepareQnnLibrary(String fileName, Uint8List bytes) {
   final out = Uint8List.fromList(bytes);

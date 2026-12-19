@@ -45,6 +45,7 @@ export 'src/runtime/npu_stacks.dart'
     show
         NpuStack,
         androidLibFileName,
+        embeddingGemma2NpuMeasured,
         googleTensorNpuLibs,
         nativeAssetId,
         npuSentenceList,
@@ -86,6 +87,7 @@ export 'src/runtime/native_hosts.dart'
         liteRtLmEmbeddingGpuAbis,
         liteRtLmEmbeddingGpuMeasured,
         liteRtLmEmbeddingGpuRefusedAbis,
+        liteRtLmEmbeddingGpuVisionAbis,
         liteRtLmNativeAbis;
 export 'src/api/conversation.dart'
     show

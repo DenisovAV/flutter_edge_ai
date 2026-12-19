@@ -11,6 +11,7 @@ import 'package:litertlm_dart/src/hook/legacy_user_defines.dart';
 import 'package:litertlm_dart/src/hook/macos_companions.dart';
 import 'package:litertlm_dart/src/hook/macos_stager_stub.dart';
 import 'package:litertlm_dart/src/hook/mediatek_runtime.dart';
+import 'package:litertlm_dart/src/hook/nvidia_runtime.dart';
 import 'package:litertlm_dart/src/hook/qairt_linux.dart';
 import 'package:litertlm_dart/src/hook/qnn_runtime.dart';
 import 'package:litertlm_dart/src/hook/unsupported_target.dart';
@@ -168,13 +169,50 @@ final _litertlmBundle = _NativeBundle(
   releaseTagPrefix: 'native-v',
   archivePrefix: 'litertlm',
   mainLibName: 'LiteRtLm',
-  // One directory per release tag (`<cacheBase>/native-v0.20.2-a/<platform>`),
+  // One directory per release tag (`<cacheBase>/native-v<version>/<platform>`),
   // so two tags never share files. Up to litertlm_dart 0.19.1+4 the hook also
   // mirrored the macOS companions and their stager into the old flat
   // `flutter_gemma/native/macos_arm64` for the Podfile block apps pasted;
   // from native-v0.20.0 there is no macOS companion, and nothing is put
   // there.
   useFlatLayout: true,
+  // 0.21.0-dev.20261214: a pre-release from LiteRT-LM main d5077e4e (the
+  // 0.21.0-nightly.20261214 tree; LiteRT 5d111371, ML Drift 22c0ba79,
+  // TensorFlow 2b1a2b68; C API 1.2 unchanged), all seven archives and both
+  // NVIDIA archives rebuilt. Sections 18 and 29 are deleted (anchors only:
+  // upstream f36e1303; upstream deleted the FST provider), sections 31 and 40
+  // are dropped (40: LiteRT 4fb4ac63ce).
+  // The Qualcomm dispatch is built against QAIRT 2.53.0.261127, LiteRT's pin,
+  // on Android (the hook fetches Maven qnn-runtime 2.53.0) and Linux arm64.
+  // Linux and Windows: CI run 49516148570; NVIDIA: run 49504936030; Apple
+  // and Android locally.
+  //
+  // 0.21.0-dev.20261211: a pre-release from LiteRT-LM main 9fb36391 (the
+  // 0.21.0-nightly.20261211 tree; LiteRT a5d835ce, ML Drift e818dd26 and C
+  // API 1.2 unchanged), all seven archives to be rebuilt. Adds section 42
+  // (main's CPU conversation switch, #920); section 18 became upstream's
+  // (f36e1303). The NVIDIA archives keep the -a bytes (same LiteRT pin).
+  //
+  // 0.21.0-dev.20261205-a: the seven archives of 0.21.0-dev.20261205,
+  // byte-identical, plus two new assets, litertlm-nvidia-linux_x86_64.tar.gz
+  // and litertlm-nvidia-windows_x86_64.tar.gz: LiteRT's NVIDIA TensorRT-RTX
+  // dispatch and compiler plugin (LiteRtNvidiaDispatch, LiteRtNvidiaCompiler;
+  // Apache-2.0), built from the LiteRT a5d835ce pin in the LiteRT-LM 20a7fbbf
+  // tree (CI run 47759249449), fetched only with nvidia_npu and pinned in
+  // nvidia_runtime.dart (nvidiaLiteRtArchives), as GPU_ARTISAN's library is.
+  // NVIDIA's own runtime is in no asset: the app's build fetches it from
+  // NVIDIA's PyPI wheels.
+  //
+  // 0.21.0-dev.20261205: a pre-release from LiteRT-LM main 20a7fbbf (the
+  // 0.21.0-nightly.20261205 tree; LiteRT a5d835ce, ML Drift e818dd26, C API
+  // 1.2), all seven archives rebuilt (Linux and Windows: CI run 47759251553;
+  // Apple and Android locally). Upstream turns rewinding off on every
+  // backend, so section 16 checkpoints with SaveContext/RestoreContext;
+  // section 41 initializes ML Drift's WeightsDescription (EmbeddingGemma 2 on
+  // M5 Metal failed at random); the macOS archive adds our Apple Core AI
+  // dispatch (experimental). Intel NPU on OpenVINO 2026.5.0 (release); the
+  // Qualcomm dispatch on QAIRT 2.52.0.261104 for Android (the Maven runtime)
+  // and 2.52.1.261105 for Linux arm64.
   // 0.20.2-a changes the Android archive and nothing else: patch_c_api.sh
   // section 43, a backport of ml-drift 937dc5fd (Adreno wave memory,
   // Apache-2.0). At our ML Drift pin Adreno never got "ucl_wave_memory", so
@@ -394,24 +432,24 @@ final _litertlmBundle = _NativeBundle(
   // while debugging a mismatch (#316).
   checksums: {
     'litertlm-linux_x86_64.tar.gz':
-        '6ed62f668096b59f8cf11c7dccf207f2d7b98d88368e09bcc219ec282df87e27',
+        '06633b8d9fb7f298c480fb4f8005bfd3c089e0b214ce6ad654c92355e8221ff4',
     'litertlm-linux_arm64.tar.gz':
-        '3a3315fbe9e549fadc644642fec46271ac33ec7a3c96c9f3e316de948ddd7201',
+        '435b073848441fe3a4c06e94346bfafea7f887194c4e8ce13cd7159504684d55',
     'litertlm-windows_x86_64.tar.gz':
-        'fcfe630ee9b89bac26139a5f54141b8b9b825fc75f020317f83d1cd5cec00143',
+        '7cd21b25962dd64ba5725ae36e3dcc2a1585276df90bd664a974caf9e8cc7105',
     'litertlm-macos_arm64.tar.gz':
-        '0cb3448eb74600b42eba921605f01cdc0279cc431e67afdaf1b520f0ab7cbf32',
+        'af8540e7414900b31b7497ff0168e2695c6a568124ab2678695c0c8ce93584ed',
     'litertlm-ios_arm64.tar.gz':
-        '90a42ad65687e2dfae26865f371848ea5eb1c89675e2d78c598323dddccd1f6b',
+        '1d924212b616cd5fd820839ea24e4d43de71807340de0d948aa3a80c8e997d0a',
     'litertlm-ios_sim_arm64.tar.gz':
-        '57cdf9f0c145793f9d811f7efdeb225a952d5bcd73fa49e5482259c420f60c11',
+        'dfd3e3a0b0dabbf993df4ef467e3b920c277eb741ee8a2c9ab6ff5793660126f',
     'litertlm-android_arm64.tar.gz':
-        '2c6135d8c54244ef760d7d30e46d5176baf348343a2896a99af70d2f51bfbf83',
+        '042de58c2fbd6a2df71ebcb771f5063569897265b731720d495e9a06ed337006',
   },
   // Up to native-v0.19.1 also Google's prebuilt GemmaModelConstraintProvider
   // (every platform) and, on Apple, the Metal accelerator as
   // LiteRtLmMetalAccelerator. From native-v0.20.0 the tool-call constraints
-  // are built with LLGuidance (patch_c_api.sh section 29) and libLiteRtLm links
+  // are built with LLGuidance and libLiteRtLm links
   // the Metal accelerator in (0.20 migration decision D1), so no archive
   // carries either, and the macOS companions' framework staging (#247, #689)
   // is gone with them: on macOS and iOS only LiteRtLm and StreamProxy ship.
@@ -1003,6 +1041,35 @@ Future<void> _processBundle({
       // In every Windows x64 build, through windowsExtraLibs above.
       case NpuStack.intel:
         break;
+      // Experimental. In every macOS arm64 build, from the native archive.
+      case NpuStack.appleCoreAi when os == OS.macOS:
+        _registerAppleCoreAiDispatch(
+          output: output,
+          prebuiltDir: prebuiltDir,
+          localPrebuilt:
+              prebuiltDir ==
+              Directory.fromUri(
+                input.packageRoot.resolve(_localPrebuiltPath(bundle, dirName)),
+              ).uri,
+          stage: stage,
+        );
+      case NpuStack.appleCoreAi:
+        throw StateError('NpuStack.appleCoreAi has no stack for $targetAbi');
+      // Opt-in: LiteRT's dispatch and compiler plugin from the release's
+      // litertlm-nvidia-<target>.tar.gz, NVIDIA's runtimes from NVIDIA's
+      // PyPI wheels (see nvidia_runtime.dart for why).
+      case NpuStack.nvidiaTensorRtRtx when os == OS.linux || os == OS.windows:
+        await _registerNvidiaNpu(
+          input: input,
+          output: output,
+          bundle: bundle,
+          targetAbi: targetAbi,
+          stage: stage,
+        );
+      case NpuStack.nvidiaTensorRtRtx:
+        throw StateError(
+          'NpuStack.nvidiaTensorRtRtx has no stack for $targetAbi',
+        );
     }
   }
 
@@ -1036,6 +1103,51 @@ Future<void> _processBundle({
   );
   if (localDir.uri != prebuiltDir) {
     output.dependencies.add(watchableAncestor(localDir).uri);
+  }
+}
+
+/// Registers the Apple Core AI dispatch (experimental), which every macOS
+/// arm64 build carries, from the native archive. The archive of this
+/// package's native release must hold it (verify_tarball_manifest.sh
+/// REQUIRED, from native-v0.21.0): a release archive without it fails the
+/// build rather than ship an `npu` that cannot load. A maintainer's
+/// [localPrebuilt] directory built before the dispatch step of
+/// build_macos.sh is said on stderr and built without it; an NPU load then
+/// fails at load naming the missing file (`checkAppleCoreAiStack`).
+void _registerAppleCoreAiDispatch({
+  required BuildOutputBuilder output,
+  required Uri prebuiltDir,
+  required bool localPrebuilt,
+  required Uri Function(Uri) stage,
+}) {
+  for (final name in npuStackLibs(NpuStack.appleCoreAi, 'macos')) {
+    final fileName = _dylibFileName(OS.macOS, name);
+    final file = prebuiltDir.resolve(fileName);
+    if (!File.fromUri(file).existsSync()) {
+      if (localPrebuilt) {
+        stderr.writeln(
+          '[$_packageName] $fileName is not in the local prebuilt '
+          '${prebuiltDir.toFilePath()}; building without Apple Core AI. '
+          'native/litert_lm/build_macos.sh builds it.',
+        );
+        continue;
+      }
+      throw StateError(
+        '[$_packageName] $fileName is not in ${prebuiltDir.toFilePath()}: '
+        'the macOS arm64 native archive of $liteRtLmNativeReleaseTag carries '
+        "it (Apple Core AI's dispatch). A local prebuilt/macos_arm64/ from "
+        'before it: run native/litert_lm/build_macos.sh again, or remove the '
+        'directory to use the release archive.',
+      );
+    }
+    output.assets.code.add(
+      CodeAsset(
+        package: _packageName,
+        name: 'src/native/$name',
+        linkMode: DynamicLoadingBundled(),
+        file: stage(file),
+      ),
+    );
   }
 }
 
@@ -1272,6 +1384,76 @@ Future<Directory> _ensureMediatekRuntime(
 }
 
 // ============================================================================
+// Opt-in NVIDIA TensorRT-RTX stack (Linux x64, Windows x64)
+// ============================================================================
+
+/// Registers the NVIDIA TensorRT-RTX stack, for an app that set `nvidia_npu`
+/// (checked by the caller's vendor loop, from the table, which also says on
+/// the other ABIs of the OS that there is nothing to bundle), as
+/// GPU_ARTISAN's library is: LiteRT's dispatch and compiler plugin from the
+/// native release's `litertlm-nvidia-<target>.tar.gz`, NVIDIA's TensorRT for
+/// RTX and CUDA runtimes from NVIDIA's PyPI wheels, both via the cache and
+/// sha256-pinned (nvidia_runtime.dart), under the names the runtime loads
+/// them by.
+Future<void> _registerNvidiaNpu({
+  required BuildInput input,
+  required BuildOutputBuilder output,
+  required _NativeBundle bundle,
+  required String targetAbi,
+  required Uri Function(Uri) stage,
+}) async {
+  final sources = nvidiaSources(
+    wheels: _defines[nvidiaNpuWheelsUserDefine],
+    wheelsPath: _defines.path(nvidiaNpuWheelsUserDefine),
+    archives: _defines[nvidiaNpuArchivesUserDefine],
+    archivesPath: _defines.path(nvidiaNpuArchivesUserDefine),
+    mirror: _defines[nvidiaNpuPypiUrlUserDefine],
+  );
+  output.dependencies.addAll(sources.dependencies);
+  if (sources.notice != null) stderr.writeln(sources.notice);
+
+  final liteRtDir = await ensureNvidiaLiteRtCache(
+    abi: targetAbi,
+    entryRoot: _npuCacheRoot(input, 'nvidia_litert', targetAbi),
+    releaseBase: bundle.releaseBase,
+    releaseTag: bundle.releaseTag,
+    localArchives: sources.localArchives,
+  );
+  final runtimeDir = await ensureNvidiaRuntimeCache(
+    abi: targetAbi,
+    entryRoot: _npuCacheRoot(input, 'nvidia', targetAbi),
+    localWheels: sources.localWheels,
+    filesBase: sources.filesBase,
+  );
+  final files = nvidiaStackFiles(
+    abi: targetAbi,
+    liteRtDir: liteRtDir,
+    runtimeDir: runtimeDir,
+  );
+  for (final MapEntry(key: name, value: file) in files.entries) {
+    output.assets.code.add(
+      CodeAsset(
+        package: _packageName,
+        name: 'src/native/$name',
+        linkMode: DynamicLoadingBundled(),
+        file: stage(file),
+      ),
+    );
+  }
+  // Said once per hook run (the hook is cached, so not on every build): the
+  // runtimes are NVIDIA's, and their licences travel with them.
+  stderr.writeln(
+    '[$_packageName] $nvidiaNpuUserDefine: bundling NVIDIA TensorRT for RTX '
+    '$nvidiaTensorRtRtxVersion and the CUDA runtime $nvidiaCudaRuntimeVersion '
+    "from NVIDIA's PyPI wheels (NVIDIA's licences; "
+    '$nvidiaTensorRtLicenseFile and $nvidiaCudaRuntimeLicenseFile in '
+    '${runtimeDir.path}), and LiteRT\'s NVIDIA dispatch and compiler plugin '
+    'from ${bundle.releaseTag}. The runtimes may be used only by this '
+    'application, on systems with an NVIDIA GPU.',
+  );
+}
+
+// ============================================================================
 // Opt-in Qualcomm NPU stack (Android)
 // ============================================================================
 
@@ -1395,7 +1577,8 @@ Future<Directory> _ensureQnnRuntime(
 Directory _qnnCacheRoot(BuildInput input, [String target = 'android_arm64']) =>
     _npuCacheRoot(input, 'qnn', target);
 
-/// Where a vendor's prepared NPU libraries ([name]: `qnn`, `mediatek`) for
+/// Where a vendor's prepared NPU libraries ([name]: `qnn`, `mediatek`,
+/// `nvidia`, `gpu_artisan`) for
 /// [target] are cached: beside the native bundles, or — when that is not
 /// writable — in the hook's shared output directory for this project.
 Directory _npuCacheRoot(BuildInput input, String name, String target) {
@@ -1537,6 +1720,11 @@ void main(List<String> args) async {
       current: (key) => input.userDefines[key],
       currentPath: input.userDefines.path,
     );
+    // Renamed to nvidia_npu: failed, never ignored (nvidia_runtime.dart).
+    final renamed = nvidiaRenamedUserDefineRefusal(
+      _defines[nvidiaRenamedUserDefine],
+    );
+    if (renamed != null) throw StateError(renamed);
 
     final codeConfig = input.config.code;
     final os = codeConfig.targetOS;

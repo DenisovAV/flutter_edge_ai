@@ -16,7 +16,11 @@
 // - text: a bundle compiled for an NPU runs on the NPU only; otherwise the
 //   text model's `backend_constraint`, when it has one, limits the backends
 //   tried; without a request the first of GPU, CPU the bundle allows is
-//   tried, and the NPU when it allows neither;
+//   tried, and the NPU when it allows neither. A generic bundle (compiled for
+//   no NPU) is never tried on the NPU, with one exception: where a vendor
+//   that compiles it on the device (`NpuStack.compilesGenericBundles`, NVIDIA
+//   TensorRT-RTX on Linux x64 and Windows x64) has its stack in the build and
+//   passes its device probe ([OnDeviceNpuCompile]);
 // - an encoder (vision, audio) the caller left unset runs where its section
 //   says: its `backend_constraint` (CPU when it allows CPU), the NPU when it
 //   is compiled for one, else the CPU, as before; an encoder asked for a
@@ -74,6 +78,15 @@ typedef LiteRtLmLoadPlan = ({
   bool gpuArtisan,
 });
 
+/// What the engine found, before the plan, about running a generic bundle
+/// (one compiled for no NPU) on the NPU of this host: whether a vendor of its
+/// ABI that compiles such a bundle on the device
+/// ([NpuStack.compilesGenericBundles], NVIDIA TensorRT-RTX) has its stack in
+/// this build and passed its device probe ([reachable]), and if not, why not
+/// ([reason]). Null where no vendor of the host's ABI compiles on the device:
+/// a generic bundle is then never tried on the NPU.
+typedef OnDeviceNpuCompile = ({bool reachable, String reason});
+
 /// Whether [bundle]'s text model is a [gpuArtisanSectionType] section, which
 /// only LiteRT-LM's GPU artisan executor runs (Google's prebuilt library,
 /// runtime/gpu_artisan.dart). False for a file that was not read.
@@ -86,6 +99,10 @@ bool bundleIsGpuArtisan(BundleInfo? bundle) =>
 /// first, so that it looks for the app's NPU stack only when the NPU is one of
 /// the backends.
 ///
+/// [onDeviceCompile] is what the host says about compiling a generic bundle
+/// for its NPU (see [OnDeviceNpuCompile]); null keeps a generic bundle off the
+/// NPU.
+///
 /// Throws [LiteRtLmBundleException] as [planLiteRtLmLoad] does.
 ({List<BackendKind> backends, Map<BackendKind, String> dropped})
 liteRtLmTextCandidates({
@@ -94,6 +111,7 @@ liteRtLmTextCandidates({
   required BackendKind? preferredBackend,
   required bool backendFallback,
   required String abi,
+  OnDeviceNpuCompile? onDeviceCompile,
 }) {
   if (bundle != null && !bundle.isComplete) {
     throw LiteRtLmBundleException(
@@ -108,7 +126,10 @@ liteRtLmTextCandidates({
   final target = _textNpuTarget(bundle);
   if (target != null) _checkNpuVendor(path, target, abi);
 
-  final allowed = _textBackendsAllowed(bundle);
+  final allowed = _textBackendsAllowed(
+    bundle,
+    onDeviceCompile: onDeviceCompile?.reachable ?? false,
+  );
   final requested = preferredBackend;
   final order = switch (requested) {
     null => [
@@ -130,7 +151,7 @@ liteRtLmTextCandidates({
       (requested != null && !allowed.contains(requested) && !backendFallback)) {
     throw LiteRtLmBundleException(
       LiteRtLmBundleProblem.wrongBackend,
-      _wrongTextBackend(path, bundle!, requested),
+      _wrongTextBackend(path, bundle!, requested, onDeviceCompile),
       path: path,
     );
   }
@@ -140,7 +161,7 @@ liteRtLmTextCandidates({
       if (requested != null && backendFallback)
         for (final candidate in _fallbackOrder(requested))
           if (!allowed.contains(candidate))
-            candidate: _textRulesOut(path, bundle!, candidate),
+            candidate: _textRulesOut(path, bundle!, candidate, onDeviceCompile),
     },
   );
 }
@@ -220,7 +241,9 @@ NpuStamp? liteRtLmLoadNpuTarget({
 /// [npuAvailable] is asked only when the NPU is one of the backends to try,
 /// or an encoder that is on runs there, because on Android it opens a vendor
 /// library; [npuUnavailableReason] says why it is false. [abi] is
-/// `Abi.current()` as a string.
+/// `Abi.current()` as a string. [onDeviceCompile] says whether a generic
+/// bundle may be tried on the NPU here ([OnDeviceNpuCompile]); for such a
+/// load [npuAvailable] must answer for the vendor that compiles it.
 ///
 /// Throws [LiteRtLmBundleException] for a file that cannot run as asked
 /// (among them an encoder that is on and runs on the NPU while the text model
@@ -240,6 +263,7 @@ LiteRtLmLoadPlan planLiteRtLmLoad({
   required bool Function() npuAvailable,
   required String Function() npuUnavailableReason,
   required String abi,
+  OnDeviceNpuCompile? onDeviceCompile,
 }) {
   final candidates = liteRtLmTextCandidates(
     path: path,
@@ -247,6 +271,7 @@ LiteRtLmLoadPlan planLiteRtLmLoad({
     preferredBackend: preferredBackend,
     backendFallback: backendFallback,
     abi: abi,
+    onDeviceCompile: onDeviceCompile,
   );
   final loadNpuTarget = liteRtLmLoadNpuTarget(
     path: path,
@@ -355,31 +380,46 @@ List<BackendKind> _fallbackOrder(BackendKind requested) => switch (requested) {
 /// Not the NPU for a bundle compiled for none, whatever its
 /// `backend_constraint` says. Without a `tf_lite_aux` section LiteRT-LM takes
 /// its on-device compiler-plugin path for `npu`
-/// (`llm_litert_compiled_model_executor_factory.cc`), no NPU stack here ships a
-/// compiler plugin, and LiteRT then falls through to the CPU while the engine
+/// (`llm_litert_compiled_model_executor_factory.cc`), no stack but NVIDIA's
+/// ships a compiler plugin, and LiteRT then falls through to the CPU while the engine
 /// reports `npu`. Measured 2026-10-18 on a DDP Galaxy S24 (SM8650) with the
 /// generic Gemma 3 1B: `activeBackend == npu`, "No compiler plugin found", no
 /// dispatch or QNN library mapped, the CPU's text at 28 tokens/s against 41 on
 /// an explicit CPU. A vendor whose stack ships a LiteRT compiler plugin makes
-/// that path real, and this rule then has to ask the vendor table. Google's
-/// `litert-npu-runtime-mediatek` AAR carries one; the hook takes only its
-/// dispatch (`mediatekNpuLibs`). A file that could not be read keeps every
-/// backend.
-Set<BackendKind> _textBackendsAllowed(BundleInfo? bundle) {
+/// that path real: NVIDIA TensorRT-RTX's stack does
+/// ([NpuStack.compilesGenericBundles]), so with [onDeviceCompile] (its stack
+/// bundled and its device probe passed, [OnDeviceNpuCompile]) a generic
+/// bundle may also run on the NPU, unless its `backend_constraint` names
+/// neither the GPU nor the NPU (NVIDIA's engine is a GPU). Google's
+/// `litert-npu-runtime-mediatek` AAR carries a plugin too; the hook takes
+/// only its dispatch (`mediatekNpuLibs`). A file that could not be read keeps
+/// every backend.
+Set<BackendKind> _textBackendsAllowed(
+  BundleInfo? bundle, {
+  bool onDeviceCompile = false,
+}) {
   if (bundle == null) return BackendKind.values.toSet();
   if (bundleIsGpuArtisan(bundle)) return const {BackendKind.gpu};
   if (bundle.isCompiledForNpu) return {BackendKind.npu};
   final declared = _backends(bundle.textModel?.backendConstraint);
-  return declared.isEmpty
+  final generic = declared.isEmpty
       ? const {BackendKind.gpu, BackendKind.cpu}
       : declared.difference(const {BackendKind.npu});
+  final npuCompiles =
+      onDeviceCompile &&
+      (declared.isEmpty ||
+          declared.contains(BackendKind.gpu) ||
+          declared.contains(BackendKind.npu));
+  return npuCompiles ? {...generic, BackendKind.npu} : generic;
 }
 
 /// [_textBackendsAllowed], for the catalog test that checks the generated
 /// catalog against it.
 @visibleForTesting
-Set<BackendKind> textBackendsAllowedForTesting(BundleInfo? bundle) =>
-    _textBackendsAllowed(bundle);
+Set<BackendKind> textBackendsAllowedForTesting(
+  BundleInfo? bundle, {
+  bool onDeviceCompile = false,
+}) => _textBackendsAllowed(bundle, onDeviceCompile: onDeviceCompile);
 
 /// Why a text model is compiled for no NPU
 /// ([BundleInfo.isCompiledForNpu]).
@@ -389,7 +429,20 @@ const _noNpuGraph =
 /// What LiteRT does with such a text model on `npu` ([_textBackendsAllowed]).
 const _npuRunsItOnTheCpu =
     'LiteRT would try to compile it on the device with a compiler plugin, '
-    'which no NPU stack here ships, and run it on the CPU';
+    'which no NPU stack this load can use ships (only NVIDIA TensorRT-RTX '
+    'compiles on the device: Linux x64 and Windows x64, with nvidia_npu), '
+    'and run it on the CPU';
+
+/// Why such a text model cannot run on the NPU of a host whose vendor would
+/// compile it on the device ([onDeviceCompile] not reachable).
+String _onDeviceCompileRefused(OnDeviceNpuCompile onDeviceCompile) {
+  final vendors = npuSentenceList([
+    for (final vendor in NpuStack.values)
+      if (vendor.compilesGenericBundles) vendor.label,
+  ]);
+  return 'only $vendors compiles it for the NPU on the device here, and '
+      '${onDeviceCompile.reason}';
+}
 
 /// The NPU the text model is compiled for: its own stamp, else the
 /// `tf_lite_aux` section's — the two sections that make it NPU-only
@@ -416,24 +469,26 @@ String _wrongTextBackend(
   String path,
   BundleInfo bundle,
   BackendKind? requested,
+  OnDeviceNpuCompile? onDeviceCompile,
 ) {
   if (bundleIsGpuArtisan(bundle)) {
     // Set: with none asked, it runs on the GPU.
     final asked = requested!;
-    return '${_textRulesOut(path, bundle, asked)}. Load it '
+    return '${_textRulesOut(path, bundle, asked, onDeviceCompile)}. Load it '
         '${_loadOn([BackendKind.gpu])}.';
   }
   if (bundle.isCompiledForNpu) {
     // Set: with none asked, a bundle compiled for an NPU runs there.
     final asked = requested!;
-    return '${_textRulesOut(path, bundle, asked)}, not on ${asked.name}. Load '
-        'it ${_loadOn([BackendKind.npu])}; to run on the ${asked.name}, '
-        'install the generic bundle of this model.';
+    return '${_textRulesOut(path, bundle, asked, onDeviceCompile)}, not on '
+        '${asked.name}. Load it ${_loadOn([BackendKind.npu])}; to run on the '
+        '${asked.name}, install the generic bundle of this model.';
   }
   final runs = [
     BackendKind.gpu,
     BackendKind.cpu,
   ].where(_textBackendsAllowed(bundle).contains).toList();
+  final reachable = onDeviceCompile?.reachable ?? false;
   if (runs.isEmpty) {
     final declared = bundle.textModel!.backendConstraint!.join(', ');
     return '$path declares that its text model runs on $declared '
@@ -444,12 +499,16 @@ String _wrongTextBackend(
   final options = _loadOn(runs);
   // Set: with none asked, the text model runs on [runs].
   final asked = requested!;
-  if (_noNpuGraphRulesOut(bundle, asked)) {
-    return '${_textRulesOut(path, bundle, asked)}. Load it $options; to run '
-        "on the NPU, install the bundle compiled for this device's NPU.";
+  if (_noNpuGraphRulesOut(bundle, asked, onDeviceCompile: reachable)) {
+    // Where a vendor compiles it on the device, the reason above says why it
+    // did not run here: its opt-in when the stack is missing, the device
+    // otherwise. No second hint, which would advise a define already set.
+    return '${_textRulesOut(path, bundle, asked, onDeviceCompile)}. Load it '
+        "$options; to run on the NPU, install the bundle compiled for this "
+        "device's NPU.";
   }
-  return '${_textRulesOut(path, bundle, asked)}, not on ${asked.name}. Load it '
-      '$options.';
+  return '${_textRulesOut(path, bundle, asked, onDeviceCompile)}, not on '
+      '${asked.name}. Load it $options.';
 }
 
 /// Where to load a model that runs on [backends] (the NPU, or the GPU and/or
@@ -465,8 +524,13 @@ String _loadOn(List<BackendKind> backends) {
 /// Whether [backend] is ruled out for [bundle]'s text model because it is
 /// compiled for no NPU, and not by its own `backend_constraint`: the NPU, when
 /// the file declares nothing or declares the NPU too.
-bool _noNpuGraphRulesOut(BundleInfo bundle, BackendKind backend) {
+bool _noNpuGraphRulesOut(
+  BundleInfo bundle,
+  BackendKind backend, {
+  bool onDeviceCompile = false,
+}) {
   if (bundle.isCompiledForNpu || backend != BackendKind.npu) return false;
+  if (onDeviceCompile) return false;
   final declared = _backends(bundle.textModel?.backendConstraint);
   return declared.isEmpty || declared.contains(BackendKind.npu);
 }
@@ -474,7 +538,12 @@ bool _noNpuGraphRulesOut(BundleInfo bundle, BackendKind backend) {
 /// Why the file rules [backend] out for its text model: it is compiled for an
 /// NPU; it is compiled for none ([_noNpuGraphRulesOut]); else it declares the
 /// backends it runs on ([_textBackendsAllowed]).
-String _textRulesOut(String path, BundleInfo bundle, BackendKind backend) {
+String _textRulesOut(
+  String path,
+  BundleInfo bundle,
+  BackendKind backend,
+  OnDeviceNpuCompile? onDeviceCompile,
+) {
   if (bundleIsGpuArtisan(bundle)) {
     return '$path is a GPU_ARTISAN build (its text model is a '
         '$gpuArtisanSectionType section), which runs only on LiteRT-LM\'s GPU '
@@ -485,9 +554,20 @@ String _textRulesOut(String path, BundleInfo bundle, BackendKind backend) {
     return '$path is compiled for the ${target == null ? 'NPU' : '$target NPU'} '
         'and runs only there';
   }
-  if (_noNpuGraphRulesOut(bundle, backend)) {
-    return '$path is not compiled for an NPU ($_noNpuGraph), so it cannot run '
-        'on one: $_npuRunsItOnTheCpu';
+  if (_noNpuGraphRulesOut(
+    bundle,
+    backend,
+    onDeviceCompile: onDeviceCompile?.reachable ?? false,
+  )) {
+    return switch (onDeviceCompile) {
+      // A vendor here compiles it on the device, and cannot run.
+      final refused? =>
+        '$path is not compiled for an NPU ($_noNpuGraph): '
+            '${_onDeviceCompileRefused(refused)}',
+      null =>
+        '$path is not compiled for an NPU ($_noNpuGraph), so it cannot run '
+            'on one: $_npuRunsItOnTheCpu',
+    };
   }
   final declared = bundle.textModel!.backendConstraint!.join(', ');
   return '$path declares that its text model runs on $declared '

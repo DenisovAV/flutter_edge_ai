@@ -47,7 +47,7 @@ void requireLiteRtLmAudioEncoderForCore(String modelPath) {
 
 /// The runtime's container read of the vision and audio towers
 /// (`readLiteRtLmMediaTowers`), with core's EmbeddingLoadException.
-({bool vision, bool audio}) readLiteRtLmMediaTowersForCore(String modelPath) {
+LiteRtLmMediaTowers readLiteRtLmMediaTowersForCore(String modelPath) {
   try {
     return readLiteRtLmMediaTowers(modelPath);
   } on EmbedderLoadException catch (e, st) {

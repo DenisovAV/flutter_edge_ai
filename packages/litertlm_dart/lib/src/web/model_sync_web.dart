@@ -7,13 +7,13 @@ import '../api/model_sync_types.dart';
 final class ModelSync {
   const ModelSync._();
 
-  static Future<SyncPlan> planFromFile(
+  static Future<SyncPlan> planSync(
     String? localModelPath,
     RangeFetcher remoteFetcher, {
     SyncOptions? options,
   }) => Future.error(UnsupportedError(_unsupported));
 
-  static Future<void> update(
+  static Future<void> updateModel(
     String? localModelPath,
     String outputModelPath,
     RangeFetcher remoteFetcher, {
@@ -27,13 +27,13 @@ final class ModelSync {
     SyncOptions? options,
   }) => Future.error(UnsupportedError(_unsupported));
 
-  static RangeFetcher httpRangeFetcher(
+  static RangeFetcher createHttpRangeFetcher(
     Uri url, {
     Map<String, String>? headers,
     Duration timeout = const Duration(seconds: 30),
   }) => throw UnsupportedError(_unsupported);
 
-  static RangeFetcher fileRangeFetcher(String path) =>
+  static RangeFetcher createFileRangeFetcher(String path) =>
       throw UnsupportedError(_unsupported);
 
   static const _unsupported = 'ModelSync is not supported on the web.';

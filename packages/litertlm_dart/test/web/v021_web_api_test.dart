@@ -17,12 +17,9 @@ void main() {
     'ModelSync throws UnsupportedError for every method on the web',
     () async {
       Future<void> noop(int o, int l, RangeWriter w) async {}
+      await expectLater(ModelSync.planSync(null, noop), throwsUnsupportedError);
       await expectLater(
-        ModelSync.planFromFile(null, noop),
-        throwsUnsupportedError,
-      );
-      await expectLater(
-        ModelSync.update(null, 'out.litertlm', noop),
+        ModelSync.updateModel(null, 'out.litertlm', noop),
         throwsUnsupportedError,
       );
       await expectLater(
@@ -30,11 +27,13 @@ void main() {
         throwsUnsupportedError,
       );
       expect(
-        () => ModelSync.httpRangeFetcher(Uri.parse('https://example.com/m')),
+        () => ModelSync.createHttpRangeFetcher(
+          Uri.parse('https://example.com/m'),
+        ),
         throwsUnsupportedError,
       );
       expect(
-        () => ModelSync.fileRangeFetcher('/m.litertlm'),
+        () => ModelSync.createFileRangeFetcher('/m.litertlm'),
         throwsUnsupportedError,
       );
     },

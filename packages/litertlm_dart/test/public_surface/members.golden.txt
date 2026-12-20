@@ -247,11 +247,9 @@ final class GpuBackend extends Backend
   method bool ==(Object other)
   method String toString()
 
-final class HttpRangeStatusException implements Exception
-  constructor const HttpRangeStatusException(int statusCode, Uri uri, {String? message})
-  field final String? message
+final class HttpRangeStatusException extends LiteRtLmException
+  constructor const HttpRangeStatusException(int statusCode, String message)
   field final int statusCode
-  field final Uri uri
   method String toString()
 
 final class ImageBytesContent extends Content
@@ -371,10 +369,10 @@ final class Message
 
 final class ModelSync
   method static Future<String> cacheSync(String cacheDir, String modelId, RangeFetcher remoteFetcher, {SyncOptions? options})
-  method static RangeFetcher fileRangeFetcher(String path)
-  method static RangeFetcher httpRangeFetcher(Uri url, {Map<String, String>? headers, Duration timeout = const Duration(seconds: 30)})
-  method static Future<SyncPlan> planFromFile(String? localModelPath, RangeFetcher remoteFetcher, {SyncOptions? options})
-  method static Future<void> update(String? localModelPath, String outputModelPath, RangeFetcher remoteFetcher, {SyncOptions? options})
+  method static RangeFetcher createFileRangeFetcher(String path)
+  method static RangeFetcher createHttpRangeFetcher(Uri url, {Map<String, String>? headers, Duration timeout = const Duration(seconds: 30)})
+  method static Future<SyncPlan> planSync(String? localModelPath, RangeFetcher remoteFetcher, {SyncOptions? options})
+  method static Future<void> updateModel(String? localModelPath, String outputModelPath, RangeFetcher remoteFetcher, {SyncOptions? options})
 
 final class NoRepeatNgramConfig
   constructor NoRepeatNgramConfig({int? noRepeatNgramSize, int? windowSize})
@@ -493,11 +491,11 @@ final class SyncPlan
   constructor const SyncPlan({required bool isUpToDate, required int bytesToDownload, required int bytesToReuse, required int totalRemoteSize, required String formatted})
   field final int bytesToDownload
   field final int bytesToReuse
-  field final String formatted
   field final bool isUpToDate
   field final int totalRemoteSize
   getter int hashCode
   method bool ==(Object other)
+  method String format()
   method String toString()
 
 final class TextContent extends Content

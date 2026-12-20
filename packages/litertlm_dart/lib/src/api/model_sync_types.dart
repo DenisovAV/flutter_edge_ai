@@ -5,17 +5,17 @@ import 'dart:typed_data' show Uint8List;
 
 import 'package:meta/meta.dart' show immutable;
 
+import '../runtime/errors.dart' show LiteRtLmException;
+
 /// Configuration for `ModelSync` operations.
 @immutable
 final class SyncOptions {
   /// [fullDownloadThreshold] is the change ratio in `[0.0, 1.0]` above which
-  /// `ModelSync` falls back to a full download instead of differential slice
-  /// assembly (`0.0` disables threshold-based fallback; `null` uses the
-  /// runtime default of `0.80`).
+  /// `ModelSync` downloads the whole file instead of the changed sections
+  /// (`0.0` never does; `null` uses the runtime default of `0.80`).
   SyncOptions({this.fullDownloadThreshold}) {
     final threshold = fullDownloadThreshold;
-    if (threshold != null &&
-        (threshold.isNaN || threshold < 0.0 || threshold > 1.0)) {
+    if (threshold != null && !(threshold >= 0.0 && threshold <= 1.0)) {
       throw ArgumentError.value(
         threshold,
         'fullDownloadThreshold',
@@ -40,7 +40,7 @@ final class SyncOptions {
       'SyncOptions(fullDownloadThreshold: $fullDownloadThreshold)';
 }
 
-/// Summary of a differential sync plan returned by `ModelSync.planFromFile`.
+/// What `ModelSync.planSync` found an update would do.
 @immutable
 final class SyncPlan {
   const SyncPlan({
@@ -48,7 +48,7 @@ final class SyncPlan {
     required this.bytesToDownload,
     required this.bytesToReuse,
     required this.totalRemoteSize,
-    required this.formatted,
+    required this._formatted,
   });
 
   /// True when the local model already matches the remote model.
@@ -63,8 +63,10 @@ final class SyncPlan {
   /// Total size of the remote model in bytes.
   final int totalRemoteSize;
 
-  /// Human-readable summary from LiteRT-LM.
-  final String formatted;
+  final String _formatted;
+
+  /// LiteRT-LM's human-readable summary, section by section.
+  String format() => _formatted;
 
   @override
   bool operator ==(Object other) =>
@@ -73,7 +75,7 @@ final class SyncPlan {
       other.bytesToDownload == bytesToDownload &&
       other.bytesToReuse == bytesToReuse &&
       other.totalRemoteSize == totalRemoteSize &&
-      other.formatted == formatted;
+      other._formatted == _formatted;
 
   @override
   int get hashCode => Object.hash(
@@ -81,38 +83,42 @@ final class SyncPlan {
     bytesToDownload,
     bytesToReuse,
     totalRemoteSize,
-    formatted,
+    _formatted,
   );
 
   @override
-  String toString() => formatted;
+  String toString() => _formatted;
 }
 
-/// Raised by `ModelSync.httpRangeFetcher` when the server responds with an
-/// unexpected HTTP status code (for example `404` or `416`).
-final class HttpRangeStatusException implements Exception {
-  const HttpRangeStatusException(this.statusCode, this.uri, {this.message});
+/// The server answered a range request of `ModelSync.createHttpRangeFetcher`
+/// with a status, or a range, that cannot be used.
+final class HttpRangeStatusException extends LiteRtLmException {
+  const HttpRangeStatusException(this.statusCode, super.message);
 
+  /// The HTTP status code.
   final int statusCode;
-  final Uri uri;
-  final String? message;
 
   @override
-  String toString() =>
-      'HttpRangeStatusException($statusCode for $uri'
-      '${message == null ? '' : ': $message'})';
+  String toString() => 'HttpRangeStatusException: $message';
 }
 
-/// Sink passed to a [RangeFetcher] to stream fetched bytes into `ModelSync`.
+/// Takes the bytes a [RangeFetcher] fetched.
 ///
-/// Valid only for the duration of the [RangeFetcher] invocation; calling
-/// [write] after the fetcher returns or throws raises [StateError].
+/// Valid only until the [RangeFetcher] returns: a later [write] is a
+/// [StateError].
 abstract interface class RangeWriter {
-  /// Writes [data] into the sync engine.
+  /// Writes [data] after what was written before it.
   void write(Uint8List data);
 }
 
-/// Fetches the byte range `[offset, offset + length)` and streams it to
-/// [writer].
+/// Fetches [length] bytes from [offset] and writes them to [writer], in order.
+///
+/// Kotlin's and Swift's fetchers take an inclusive `startByte`-`endByte`
+/// instead: `endByte` is `offset + length - 1`.
+///
+/// Only the first request of an operation, for the file's header, may be
+/// answered with fewer bytes (a file shorter than the request). A fetcher that
+/// cannot serve a range throws [UnsupportedError], and the whole file is then
+/// asked for from offset 0.
 typedef RangeFetcher =
     Future<void> Function(int offset, int length, RangeWriter writer);

@@ -5,43 +5,102 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:litertlm_dart/litertlm_dart.dart';
 import 'package:litertlm_dart/src/ffi/model_sync_ffi.dart'
-    show modelSyncStatusCodeForError;
+    show checkModelSyncPath, modelSyncStatusCodeForError;
 import 'package:test/test.dart';
 
+import '../litertlm_container_fixture.dart';
+
 final class _RecordingWriter implements RangeWriter {
-  final BytesBuilder _builder = BytesBuilder(copy: false);
-  bool closed = false;
+  final BytesBuilder _builder = BytesBuilder();
 
   @override
-  void write(Uint8List data) {
-    if (closed) throw StateError('writer closed');
-    _builder.add(data);
-  }
+  void write(Uint8List data) => _builder.add(data);
 
-  Uint8List takeBytes() => _builder.takeBytes();
+  Uint8List get bytes => _builder.toBytes();
 }
 
+/// A `.litertlm` whose sections hold 20,000 bytes of each of [fills], with
+/// their sha256 in the header unless [hashes] is false.
+Uint8List _bundle(List<int> fills, {bool hashes = true}) {
+  final sections = [for (final fill in fills) List.filled(20000, fill)];
+  return litertlmContainer(
+    [
+      for (final bytes in sections)
+        (type: sectionTfliteWeights, modelType: 'w', bytes: bytes),
+    ],
+    items: {
+      if (hashes)
+        for (final (i, bytes) in sections.indexed)
+          i: {'sha256': '${sha256.convert(bytes)}'},
+    },
+  );
+}
+
+/// Serves with [handle] until the test ends; returns the server's base URL.
+Future<Uri> _serve(Future<void> Function(HttpRequest) handle) async {
+  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  addTearDown(() => server.close(force: true));
+  server.listen((req) async {
+    try {
+      await handle(req);
+      await req.response.close();
+    } on Exception {
+      // The client closed the connection.
+    }
+  });
+  return Uri.parse('http://127.0.0.1:${server.port}');
+}
+
+/// Answers [req] with the range of [file] it asks for, recorded in [ranges].
+void _answerRange(HttpRequest req, Uint8List file, [List<String>? ranges]) {
+  final range = req.headers.value('range')!;
+  ranges?.add(range);
+  final match = RegExp(r'^bytes=(\d+)-(\d+)$').firstMatch(range)!;
+  final start = int.parse(match[1]!);
+  final last = int.parse(match[2]!);
+  final end = last < file.length ? last + 1 : file.length;
+  req.response
+    ..statusCode = HttpStatus.partialContent
+    ..headers.set('content-range', 'bytes $start-${end - 1}/${file.length}')
+    ..add(Uint8List.sublistView(file, start, end));
+}
+
+TypeMatcher<HttpRangeStatusException> _statusException(int code) =>
+    isA<HttpRangeStatusException>().having(
+      (e) => e.statusCode,
+      'statusCode',
+      code,
+    );
+
 void main() {
-  test('SyncOptions validates threshold range', () {
+  late Directory dir;
+  setUp(() => dir = Directory.systemTemp.createTempSync('model_sync_'));
+  tearDown(() => dir.deleteSync(recursive: true));
+
+  String write(String name, List<int> bytes) =>
+      (File('${dir.path}/$name')..writeAsBytesSync(bytes)).path;
+
+  test('SyncOptions validates the threshold', () {
     expect(SyncOptions().fullDownloadThreshold, isNull);
     expect(SyncOptions(fullDownloadThreshold: 0.0).fullDownloadThreshold, 0.0);
     expect(SyncOptions(fullDownloadThreshold: 1.0).fullDownloadThreshold, 1.0);
-    expect(
-      () => SyncOptions(fullDownloadThreshold: -0.01),
-      throwsArgumentError,
-    );
-    expect(() => SyncOptions(fullDownloadThreshold: 1.01), throwsArgumentError);
-    expect(
-      () => SyncOptions(fullDownloadThreshold: double.nan),
-      throwsArgumentError,
-    );
+    for (final bad in [-0.01, 1.01, double.nan]) {
+      expect(
+        () => SyncOptions(fullDownloadThreshold: bad),
+        throwsArgumentError,
+      );
+    }
   });
 
-  test('ModelSync.update and cacheSync reject empty paths/ids', () async {
+  test('empty paths and ids are refused', () async {
     Future<void> noop(int o, int l, RangeWriter w) async {}
-    await expectLater(ModelSync.update(null, '', noop), throwsArgumentError);
+    await expectLater(
+      ModelSync.updateModel(null, '', noop),
+      throwsArgumentError,
+    );
     await expectLater(ModelSync.cacheSync('', 'id', noop), throwsArgumentError);
     await expectLater(
       ModelSync.cacheSync('/tmp', '', noop),
@@ -49,232 +108,432 @@ void main() {
     );
   });
 
-  test(
-    'fileRangeFetcher slices accurately and guards offset > length',
-    () async {
-      final tmp = Directory.systemTemp.createTempSync('ms_file_');
-      addTearDown(() => tmp.deleteSync(recursive: true));
-      final file = File('${tmp.path}/data.bin')
-        ..writeAsBytesSync([for (var i = 0; i < 100; i++) i]);
-      final fetcher = ModelSync.fileRangeFetcher(file.path);
+  test('a path outside ASCII is refused where native paths are ANSI', () {
+    void check(String? path, {required bool ansi}) =>
+        checkModelSyncPath(path, 'path', ansiPaths: ansi);
+    expect(() => check(r'C:\Users\Žofie\m', ansi: true), throwsArgumentError);
+    expect(() => check(r'C:\Users\Zofie\m', ansi: true), returnsNormally);
+    expect(() => check(null, ansi: true), returnsNormally);
+    expect(() => check(r'C:\Users\Žofie\m', ansi: false), returnsNormally);
+  });
 
-      final w = _RecordingWriter();
-      await fetcher(10, 5, w);
-      expect(w.takeBytes(), [10, 11, 12, 13, 14]);
-
+  group('createFileRangeFetcher', () {
+    test('reads the range, up to the end of the file', () async {
+      final path = write('data.bin', [for (var i = 0; i < 100; i++) i]);
+      final fetch = ModelSync.createFileRangeFetcher(path);
+      final middle = _RecordingWriter();
+      await fetch(10, 5, middle);
+      expect(middle.bytes, [10, 11, 12, 13, 14]);
       final tail = _RecordingWriter();
-      await fetcher(97, 20, tail);
-      expect(tail.takeBytes(), [97, 98, 99]);
+      await fetch(97, 20, tail);
+      expect(tail.bytes, [97, 98, 99]);
+    });
 
-      await expectLater(fetcher(101, 4, _RecordingWriter()), throwsRangeError);
-      await expectLater(
-        ModelSync.fileRangeFetcher('${tmp.path}/missing.bin')(
+    test(
+      'a missing file is an error',
+      () => expectLater(
+        ModelSync.createFileRangeFetcher('${dir.path}/none')(
           0,
           4,
           _RecordingWriter(),
         ),
         throwsA(isA<PathNotFoundException>()),
-      );
-    },
-  );
+      ),
+    );
+  });
 
-  test('httpRangeFetcher handles 206, truncated 206, 200 fallback, 404/416, '
-      'and cross-origin redirect header stripping', () async {
+  group('createHttpRangeFetcher', () {
     final payload = Uint8List.fromList([for (var i = 0; i < 64; i++) i]);
-    final receivedHeaders = <String, HttpHeaders>{};
 
-    final other = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    addTearDown(other.close);
-    other.listen((req) async {
-      receivedHeaders[req.uri.path] = req.headers;
-      req.response.statusCode = HttpStatus.partialContent;
-      req.response.headers.set(HttpHeaders.contentRangeHeader, 'bytes 2-5/64');
-      req.response.add(payload.sublist(2, 6));
-      await req.response.close();
+    Future<Uint8List> fetch(
+      Uri url,
+      int offset,
+      int length, {
+      Map<String, String>? headers,
+      Duration timeout = const Duration(seconds: 30),
+    }) async {
+      final writer = _RecordingWriter();
+      await ModelSync.createHttpRangeFetcher(
+        url,
+        headers: headers,
+        timeout: timeout,
+      )(offset, length, writer);
+      return writer.bytes;
+    }
+
+    test('refuses a URL that is not http(s) and a timeout of 0', () {
+      expect(
+        () => ModelSync.createHttpRangeFetcher(Uri.parse('file:///etc/passwd')),
+        throwsArgumentError,
+      );
+      expect(
+        () => ModelSync.createHttpRangeFetcher(
+          Uri.parse('https://example.com/m'),
+          timeout: Duration.zero,
+        ),
+        throwsArgumentError,
+      );
     });
 
-    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    addTearDown(server.close);
-    server.listen((req) async {
-      receivedHeaders[req.uri.path] = req.headers;
-      switch (req.uri.path) {
-        case '/ok206':
-          req.response.statusCode = HttpStatus.partialContent;
-          req.response.headers.set(
-            HttpHeaders.contentRangeHeader,
-            'bytes 10-19/64',
-          );
-          req.response.add(payload.sublist(10, 20));
-          await req.response.close();
-        case '/truncated206':
-          req.response.statusCode = HttpStatus.partialContent;
-          req.response.headers.set(
-            HttpHeaders.contentRangeHeader,
-            'bytes 0-9/64',
-          );
-          req.response.add(payload.sublist(0, 5));
-          await req.response.close();
-        case '/ok200':
-          req.response.statusCode = HttpStatus.ok;
-          req.response.add(payload);
-          await req.response.close();
-        case '/redirect-cross':
-          req.response.statusCode = HttpStatus.found;
-          req.response.headers.set(
-            HttpHeaders.locationHeader,
-            'http://127.0.0.1:${other.port}/target',
-          );
-          await req.response.close();
-        case '/redirect-same':
-          req.response.statusCode = HttpStatus.found;
-          req.response.headers.set(HttpHeaders.locationHeader, '/ok206');
-          await req.response.close();
-        case '/redirect-file':
-          req.response.statusCode = HttpStatus.found;
-          req.response.headers.set(
-            HttpHeaders.locationHeader,
-            'file:///etc/passwd',
-          );
-          await req.response.close();
-        case '/missing':
-          req.response.statusCode = HttpStatus.notFound;
-          await req.response.close();
-        case '/range-err':
-          req.response.statusCode = HttpStatus.requestedRangeNotSatisfiable;
-          await req.response.close();
+    test('asks for the bytes as they are, whatever the caller set', () async {
+      late HttpHeaders seen;
+      final url = await _serve((req) async {
+        seen = req.headers;
+        _answerRange(req, payload);
+      });
+      expect(
+        await fetch(
+          url,
+          10,
+          10,
+          headers: {'X-Own': '1', 'accept-encoding': 'gzip', 'range': 'x'},
+        ),
+        payload.sublist(10, 20),
+      );
+      expect(seen['accept-encoding'], ['identity']);
+      expect(seen['range'], ['bytes=10-19']);
+      expect(seen.value('x-own'), '1');
+    });
+
+    test('a 200 serves the head of the file and refuses an offset', () async {
+      final url = await _serve((req) async => req.response.add(payload));
+      expect(await fetch(url, 0, 8), payload.sublist(0, 8));
+      expect(await fetch(url, 0, 100), payload);
+      await expectLater(fetch(url, 5, 8), throwsUnsupportedError);
+    });
+
+    test('a 206 must hold exactly the range it states', () async {
+      final url = await _serve((req) async {
+        final [range, size] = req.uri.pathSegments;
+        req.response.statusCode = HttpStatus.partialContent;
+        if (range != 'none') {
+          req.response.headers.set('content-range', 'bytes $range/*');
+        }
+        req.response.add(payload.sublist(0, int.parse(size)));
+      });
+      Future<Uint8List> get(String path) => fetch(url.resolve(path), 6, 10);
+
+      expect(await get('/6-15/10'), hasLength(10));
+      expect(await get('/6-9/4'), hasLength(4), reason: 'the file ends there');
+      expect(await get('/none/10'), hasLength(10));
+      for (final path in ['/6-15/9', '/none/3']) {
+        await expectLater(get(path), throwsA(isA<HttpException>()));
+      }
+      for (final path in ['/6-9/5', '/5-14/10', '/6-16/11', '/x/10']) {
+        await expectLater(get(path), throwsA(_statusException(206)));
       }
     });
 
-    Uri url(String path) => Uri.parse('http://127.0.0.1:${server.port}$path');
+    test('an error status is thrown without reading its body', () async {
+      final url = await _serve((req) async {
+        req.response
+          ..statusCode = int.parse(req.uri.pathSegments.single)
+          ..contentLength = 1024
+          ..add([1]);
+        await req.response.flush();
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+      });
+      for (final code in [404, 416]) {
+        await expectLater(
+          fetch(
+            url.resolve('/$code'),
+            0,
+            4,
+            timeout: const Duration(milliseconds: 300),
+          ),
+          throwsA(_statusException(code)),
+        );
+      }
+    });
 
-    final w206 = _RecordingWriter();
-    await ModelSync.httpRangeFetcher(url('/ok206'))(10, 10, w206);
-    expect(w206.takeBytes(), payload.sublist(10, 20));
+    test('credentials stay on their origin through redirects', () async {
+      final seen = <String, HttpHeaders>{};
+      Future<void> answer(HttpRequest req) async {
+        seen['${req.uri.port}${req.uri.path}'] = req.headers;
+        _answerRange(req, payload);
+      }
 
-    await expectLater(
-      ModelSync.httpRangeFetcher(url('/truncated206'))(
-        0,
-        10,
-        _RecordingWriter(),
-      ),
-      throwsA(isA<HttpException>()),
-    );
-
-    final w200 = _RecordingWriter();
-    await ModelSync.httpRangeFetcher(url('/ok200'))(5, 8, w200);
-    expect(w200.takeBytes(), payload.sublist(5, 13));
-
-    await expectLater(
-      ModelSync.httpRangeFetcher(url('/ok200'))(100, 4, _RecordingWriter()),
-      throwsA(
-        isA<HttpRangeStatusException>().having(
-          (e) => e.statusCode,
-          'statusCode',
-          HttpStatus.requestedRangeNotSatisfiable,
-        ),
-      ),
-    );
-
-    final wCross = _RecordingWriter();
-    await ModelSync.httpRangeFetcher(
-      url('/redirect-cross'),
-      headers: {
+      final other = await _serve(answer);
+      late final Uri url;
+      url = await _serve((req) async {
+        final to = switch (req.uri.path) {
+          '/cross' => '$other/target',
+          '/same' => '/target',
+          '/file' => 'file:///etc/passwd',
+          '/loop' => '/loop',
+          _ => null,
+        };
+        if (req.uri.path == '/no-location' || to != null) {
+          req.response.statusCode = HttpStatus.found;
+          if (to != null) req.response.headers.set('location', to);
+        } else {
+          seen['own'] = req.headers;
+          _answerRange(req, payload);
+        }
+      });
+      const secrets = {
         'Authorization': 'Bearer secret',
         'Proxy-Authorization': 'Basic secret',
         'Cookie': 'sid=1',
-      },
-    )(2, 4, wCross);
-    expect(wCross.takeBytes(), payload.sublist(2, 6));
-    expect(receivedHeaders['/target']?.value('authorization'), isNull);
-    expect(receivedHeaders['/target']?.value('proxy-authorization'), isNull);
-    expect(receivedHeaders['/target']?.value('cookie'), isNull);
+      };
+      Future<Uint8List> get(String path) =>
+          fetch(url.resolve(path), 2, 4, headers: secrets);
 
-    final wSame = _RecordingWriter();
-    await ModelSync.httpRangeFetcher(
-      url('/redirect-same'),
-      headers: {'Authorization': 'Bearer keep'},
-    )(10, 10, wSame);
-    expect(receivedHeaders['/ok206']?.value('authorization'), 'Bearer keep');
+      expect(await get('/cross'), payload.sublist(2, 6));
+      final crossed = seen.remove(seen.keys.single)!;
+      for (final name in secrets.keys) {
+        expect(crossed.value(name), isNull, reason: name);
+      }
+      expect(await get('/same'), payload.sublist(2, 6));
+      expect(seen['own']!.value('authorization'), 'Bearer secret');
+      for (final path in ['/file', '/loop', '/no-location']) {
+        await expectLater(get(path), throwsA(_statusException(302)));
+      }
+    });
 
-    await expectLater(
-      ModelSync.httpRangeFetcher(url('/redirect-file'))(
-        0,
-        4,
-        _RecordingWriter(),
-      ),
-      throwsFormatException,
-    );
+    test('a redirect from https to http is refused', () async {
+      final plain = await _serve((req) async => _answerRange(req, payload));
+      await HttpOverrides.runZoned(
+        () => expectLater(
+          fetch(Uri.parse('https://example.com/m?token=SECRET'), 0, 4),
+          throwsA(
+            _statusException(302).having(
+              (e) => '$e',
+              'text',
+              allOf(contains('refused'), isNot(contains('SECRET'))),
+            ),
+          ),
+        ),
+        createHttpClient: (_) => _RedirectingClient('$plain/m?token=SECRET'),
+      );
+    });
 
-    for (final (path, expected) in [('/missing', 404), ('/range-err', 416)]) {
+    test('no error text holds a secret of the URL or the headers', () async {
+      final url = await _serve((req) async {
+        switch (req.uri.path) {
+          case '/404':
+            req.response.statusCode = HttpStatus.notFound;
+          case '/ignored':
+            req.response.add(payload);
+          case '/loop':
+            req.response
+              ..statusCode = HttpStatus.found
+              ..headers.set('location', '${req.uri}');
+          case '/cut': // dart:io's own HttpException
+            final socket = await req.response.detachSocket(writeHeaders: false);
+            socket.write(
+              'HTTP/1.1 206 Partial Content\r\nContent-Length: 9\r\n\r\n1',
+            );
+            await socket.close();
+        }
+      });
+      for (final path in ['/404', '/ignored', '/loop', '/cut']) {
+        final secret = url.replace(
+          path: path,
+          userInfo: 'user:SECRET',
+          query: 'token=SECRET',
+          fragment: 'SECRET',
+        );
+        await expectLater(
+          fetch(secret, 1, 9),
+          throwsA(
+            predicate(
+              (Object e) => '$e'.contains(path) && !'$e'.contains('SECRET'),
+            ),
+          ),
+          reason: path,
+        );
+      }
       await expectLater(
-        ModelSync.httpRangeFetcher(url(path))(0, 4, _RecordingWriter()),
+        fetch(url, 0, 4, headers: {'Authorization': 'SECRET\n'}),
         throwsA(
-          isA<HttpRangeStatusException>().having(
-            (e) => e.statusCode,
-            'statusCode',
-            expected,
+          isA<ArgumentError>().having(
+            (e) => '$e',
+            'text',
+            allOf(contains('Authorization'), isNot(contains('SECRET'))),
           ),
         ),
       );
+    });
+  });
+
+  test('the status native gets for each fetcher error', () {
+    HttpRangeStatusException http(int code) =>
+        HttpRangeStatusException(code, '');
+    final expected = <Object, int>{
+      TimeoutException('t'): 4,
+      http(408): 4,
+      http(416): 11,
+      UnsupportedError('no ranges'): 12,
+      const SocketException('offline'): 14,
+      const HttpException('cut'): 14,
+      http(500): 14,
+      http(599): 14,
+      const LiteRtLmNativeException('write failed'): 15,
+      const HandshakeException('bad certificate'): 2,
+      http(401): 2,
+      http(404): 2,
+      http(429): 2,
+      const PathNotFoundException('x', OSError()): 2,
+      RangeError('a bug'): 2,
+    };
+    for (final MapEntry(:key, :value) in expected.entries) {
+      expect(modelSyncStatusCodeForError(key), value, reason: '$key');
     }
   });
 
-  test(
-    'modelSyncStatusCodeForError preserves UNAVAILABLE and DEADLINE_EXCEEDED',
-    () {
-      expect(modelSyncStatusCodeForError(TimeoutException('t')), 4);
-      expect(modelSyncStatusCodeForError(const SocketException('offline')), 14);
-      expect(modelSyncStatusCodeForError(const HttpException('bad')), 14);
-      final uri = Uri.parse('https://example.com/m');
-      expect(
-        modelSyncStatusCodeForError(HttpRangeStatusException(404, uri)),
-        5,
+  test('HttpRangeStatusException is a LiteRtLmException', () {
+    expect(const HttpRangeStatusException(404, 'x'), isA<LiteRtLmException>());
+  });
+
+  group('natively', () {
+    final older = _bundle([1, 2, 3]);
+    final newer = _bundle([1, 2, 4]);
+
+    test('only the changed section is downloaded', () async {
+      final ranges = <String>[];
+      final url = await _serve((req) async => _answerRange(req, newer, ranges));
+      final fetch = ModelSync.createHttpRangeFetcher(url);
+      final local = write('m.litertlm', older);
+
+      final plan = await ModelSync.planSync(local, fetch);
+      expect(plan.isUpToDate, isFalse);
+      expect(plan.bytesToReuse, 40000);
+      expect(plan.bytesToDownload, inExclusiveRange(20000, 21000));
+      expect(plan.totalRemoteSize, inInclusiveRange(60000, newer.length));
+      expect(plan.format(), contains('DIFFERENTIAL'));
+      expect(ranges, ['bytes=0-16383']);
+
+      ranges.clear();
+      await ModelSync.updateModel(local, local, fetch);
+      expect(File(local).readAsBytesSync(), newer);
+      expect(ranges, hasLength(2));
+      expect((await ModelSync.planSync(local, fetch)).isUpToDate, isTrue);
+    });
+
+    test('without sha256 values the whole file is downloaded', () async {
+      final path = write('remote', _bundle([1, 2, 4], hashes: false));
+      final plan = await ModelSync.planSync(
+        write('m.litertlm', _bundle([1, 2, 3], hashes: false)),
+        ModelSync.createFileRangeFetcher(path),
       );
-      expect(
-        modelSyncStatusCodeForError(HttpRangeStatusException(416, uri)),
-        11,
+      expect(plan.bytesToReuse, 0);
+      expect(plan.bytesToDownload, plan.totalRemoteSize);
+    });
+
+    test('the threshold reaches LiteRT-LM', () async {
+      final plan = await ModelSync.planSync(
+        write('m.litertlm', older),
+        ModelSync.createFileRangeFetcher(write('remote', newer)),
+        options: SyncOptions(fullDownloadThreshold: 0.1),
       );
-      expect(
-        modelSyncStatusCodeForError(HttpRangeStatusException(401, uri)),
-        16,
+      expect(plan.bytesToReuse, 0);
+    });
+
+    test('a server without ranges is read once, in full', () async {
+      var whole = 0;
+      final url = await _serve((req) async {
+        if (req.headers.value('range')!.startsWith('bytes=0-')) whole++;
+        req.response.add(newer);
+      });
+      final local = write('m.litertlm', older);
+      await ModelSync.updateModel(
+        local,
+        local,
+        ModelSync.createHttpRangeFetcher(url),
       );
-      expect(
-        modelSyncStatusCodeForError(HttpRangeStatusException(403, uri)),
-        7,
-      );
-      expect(
-        modelSyncStatusCodeForError(HttpRangeStatusException(408, uri)),
-        4,
-      );
-      expect(
-        modelSyncStatusCodeForError(HttpRangeStatusException(429, uri)),
-        8,
-      );
-      expect(
-        modelSyncStatusCodeForError(HttpRangeStatusException(503, uri)),
-        14,
-      );
-      expect(modelSyncStatusCodeForError(ArgumentError('bad')), 3);
-      expect(modelSyncStatusCodeForError(const FormatException('bad')), 3);
-      expect(modelSyncStatusCodeForError(RangeError('bad')), 11);
-      expect(
-        modelSyncStatusCodeForError(
-          const PathNotFoundException('x', OSError()),
+      expect(File(local).readAsBytesSync(), newer);
+      expect(whole, 2, reason: 'the header probe and the download');
+    });
+
+    test('a truncated source without sha256 values fails', () async {
+      final remote = _bundle([1, 2], hashes: false);
+      final path = write('remote', remote.sublist(0, 30000));
+      final out = '${dir.path}/out.litertlm';
+      await expectLater(
+        ModelSync.updateModel(
+          null,
+          out,
+          ModelSync.createFileRangeFetcher(path),
         ),
-        5,
+        throwsA(isA<LiteRtLmNativeException>()),
       );
-    },
-  );
+      expect(File(out).existsSync(), isFalse);
+    });
+
+    test('cacheSync keeps its file offline, and says so', () async {
+      final cached = await ModelSync.cacheSync(
+        dir.path,
+        'org/model',
+        ModelSync.createFileRangeFetcher(write('remote', older)),
+      );
+      expect(cached, startsWith(dir.path));
+      expect(File(cached).readAsBytesSync(), older);
+
+      final printed = <String>[];
+      final again = await runZoned(
+        () => ModelSync.cacheSync(
+          dir.path,
+          'org/model',
+          (_, _, _) async => throw const SocketException('offline'),
+        ),
+        zoneSpecification: ZoneSpecification(
+          print: (_, _, _, line) => printed.add(line),
+        ),
+      );
+      expect(again, cached);
+      expect(printed.single, allOf(contains('offline'), contains(cached)));
+    });
+
+    test('cacheSync does not hide a failed TLS handshake', () async {
+      await ModelSync.cacheSync(
+        dir.path,
+        'm',
+        ModelSync.createFileRangeFetcher(write('remote', older)),
+      );
+      // Plain HTTP where https is asked for.
+      final url = await _serve((req) async => _answerRange(req, newer));
+      await expectLater(
+        ModelSync.cacheSync(
+          dir.path,
+          'm',
+          ModelSync.createHttpRangeFetcher(url.replace(scheme: 'https')),
+        ),
+        throwsA(isA<HandshakeException>()),
+      );
+    });
+
+    test("the fetcher's own error is thrown", () async {
+      await expectLater(
+        ModelSync.planSync(
+          null,
+          (_, _, _) async => throw const HttpRangeStatusException(404, 'gone'),
+        ),
+        throwsA(_statusException(404)),
+      );
+    });
+
+    test('a refused file is a LiteRtLmNativeException', () async {
+      late RangeWriter late;
+      await expectLater(
+        ModelSync.planSync(null, (_, _, writer) async {
+          late = writer;
+          writer.write(Uint8List.fromList([1, 2, 3, 4]));
+        }),
+        throwsA(isA<LiteRtLmNativeException>()),
+      );
+      expect(() => late.write(Uint8List(1)), throwsStateError);
+    });
+  });
 
   test(
     'check_embedding_exports.py MODEL_SYNC_SYMBOLS matches model_sync_ffi.dart',
     () {
-      final src = File('lib/src/ffi/model_sync_ffi.dart').readAsStringSync();
-      final called = {
+      Set<String> symbols(String text) => {
         for (final m in RegExp(
-          r'\b(litert_lm_model_sync_[a-z_]+)\b',
-        ).allMatches(src))
-          m.group(1)!,
+          r'\blitert_lm_model_sync_[a-z_]+\b',
+        ).allMatches(text))
+          m[0]!,
       };
       final gate = File(
         'native/litert_lm/check_embedding_exports.py',
@@ -282,237 +541,70 @@ void main() {
       final listed = RegExp(
         r'MODEL_SYNC_SYMBOLS = \[(.*?)\]',
         dotAll: true,
-      ).firstMatch(gate)!.group(1)!;
-      final expected = {
-        for (final m in RegExp(
-          r'"(litert_lm_model_sync_[a-z_]+)"',
-        ).allMatches(listed))
-          m.group(1)!,
-      };
-      expect(called, expected);
-    },
-  );
-
-  test(
-    'ModelSync.httpRangeFetcher validates url, timeout, overflow, headerless '
-    '206, and clamped mid-file 206',
-    () async {
+      ).firstMatch(gate)![1]!;
+      final called = RegExp(r'\b_?b\.litert_lm_model_sync_[a-z_]+\b');
+      final source = File('lib/src/ffi/model_sync_ffi.dart').readAsStringSync();
       expect(
-        () => ModelSync.httpRangeFetcher(Uri.parse('file:///etc/passwd')),
-        throwsArgumentError,
-      );
-      expect(
-        () => ModelSync.httpRangeFetcher(
-          Uri.parse('https://example.com/m'),
-          timeout: Duration.zero,
-        ),
-        throwsArgumentError,
-      );
-      await expectLater(
-        ModelSync.httpRangeFetcher(Uri.parse('https://example.com/m'))(
-          0x7ffffffffffffff0,
-          32,
-          _RecordingWriter(),
-        ),
-        throwsRangeError,
-      );
-
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      addTearDown(server.close);
-      server.listen((req) async {
-        switch (req.uri.path) {
-          case '/no-cr-short':
-            req.response.statusCode = HttpStatus.partialContent;
-            req.response.add([1, 2, 3]);
-            await req.response.close();
-          case '/no-cr-short-stated':
-            req.response.statusCode = HttpStatus.partialContent;
-            req.response.contentLength = 3;
-            req.response.add([1, 2, 3]);
-            await req.response.close();
-          case '/clamped':
-            req.response.statusCode = HttpStatus.partialContent;
-            req.response.headers.set(
-              HttpHeaders.contentRangeHeader,
-              'bytes 0-3/100',
-            );
-            req.response.add([1, 2, 3, 4]);
-            await req.response.close();
-          case '/clamped-unknown-total':
-            req.response.statusCode = HttpStatus.partialContent;
-            req.response.headers.set(
-              HttpHeaders.contentRangeHeader,
-              'bytes 0-3/*',
-            );
-            req.response.add([1, 2, 3, 4]);
-            await req.response.close();
-          case '/tail':
-            req.response.statusCode = HttpStatus.partialContent;
-            req.response.headers.set(
-              HttpHeaders.contentRangeHeader,
-              'bytes 6-9/10',
-            );
-            req.response.add([7, 8, 9, 10]);
-            await req.response.close();
-          case '/chunked-200':
-            // No Content-Length: `HttpServer` sends it chunked.
-            req.response.add([1, 2, 3, 4]);
-            await req.response.close();
-          case '/short-200':
-            final socket = await req.response.detachSocket(writeHeaders: false);
-            socket.write(
-              'HTTP/1.1 200 OK\r\n'
-              'Content-Length: 20\r\n'
-              'Connection: close\r\n\r\n'
-              '1234',
-            );
-            await socket.flush();
-            await socket.close();
-          case '/truncated-200-before-offset':
-            final socket = await req.response.detachSocket(writeHeaders: false);
-            socket.write(
-              'HTTP/1.1 200 OK\r\n'
-              'Content-Length: 20\r\n'
-              'Connection: close\r\n\r\n'
-              '1',
-            );
-            await socket.flush();
-            await socket.close();
-          case '/stalled-404':
-            final socket = await req.response.detachSocket(writeHeaders: false);
-            socket.write(
-              'HTTP/1.1 404 Not Found\r\n'
-              'Content-Length: 1024\r\n'
-              'Connection: close\r\n\r\n'
-              '1',
-            );
-            await socket.flush();
-            await Future<void>.delayed(const Duration(milliseconds: 400));
-            await socket.close();
-        }
-      });
-      Uri url(String p) => Uri.parse('http://127.0.0.1:${server.port}$p');
-
-      await expectLater(
-        ModelSync.httpRangeFetcher(url('/no-cr-short'))(
-          0,
-          10,
-          _RecordingWriter(),
-        ),
-        throwsA(isA<HttpException>()),
-      );
-      // A short length alone does not say the file ends there.
-      await expectLater(
-        ModelSync.httpRangeFetcher(url('/no-cr-short-stated'))(
-          0,
-          10,
-          _RecordingWriter(),
-        ),
-        throwsA(isA<HttpException>()),
-      );
-      await expectLater(
-        ModelSync.httpRangeFetcher(url('/clamped'))(0, 10, _RecordingWriter()),
-        throwsA(
-          isA<HttpRangeStatusException>().having(
-            (e) => e.statusCode,
-            'statusCode',
-            HttpStatus.partialContent,
-          ),
-        ),
-      );
-      // Nothing says the file ends at byte 3, so the short range is not taken.
-      await expectLater(
-        ModelSync.httpRangeFetcher(url('/clamped-unknown-total'))(
-          0,
-          10,
-          _RecordingWriter(),
-        ),
-        throwsA(
-          isA<HttpRangeStatusException>().having(
-            (e) => e.statusCode,
-            'statusCode',
-            HttpStatus.partialContent,
-          ),
-        ),
-      );
-      await expectLater(
-        ModelSync.httpRangeFetcher(url('/chunked-200'))(
-          0,
-          10,
-          _RecordingWriter(),
-        ),
-        throwsA(isA<HttpException>()),
-      );
-      // The file's stated end: shorter than asked, and complete.
-      final tail = _RecordingWriter();
-      await ModelSync.httpRangeFetcher(url('/tail'))(6, 10, tail);
-      expect(tail.takeBytes(), [7, 8, 9, 10]);
-      await expectLater(
-        ModelSync.httpRangeFetcher(url('/short-200'))(
-          2,
-          10,
-          _RecordingWriter(),
-        ),
-        throwsA(isA<HttpException>()),
-      );
-      await expectLater(
-        ModelSync.httpRangeFetcher(url('/truncated-200-before-offset'))(
-          5,
-          4,
-          _RecordingWriter(),
-        ),
-        throwsA(isA<HttpException>()),
-      );
-      await expectLater(
-        ModelSync.httpRangeFetcher(
-          url('/stalled-404'),
-          timeout: const Duration(milliseconds: 100),
-        )(0, 4, _RecordingWriter()),
-        throwsA(
-          isA<HttpRangeStatusException>().having(
-            (e) => e.statusCode,
-            'statusCode',
-            HttpStatus.notFound,
-          ),
-        ),
+        symbols([for (final m in called.allMatches(source)) m[0]!].join(' ')),
+        symbols(listed),
       );
     },
   );
+}
 
-  test(
-    'ModelSync native error throws exported LiteRtLmNativeException',
-    () async {
-      await expectLater(
-        ModelSync.planFromFile(null, (
-          int offset,
-          int length,
-          RangeWriter writer,
-        ) async {
-          writer.write(Uint8List.fromList([1, 2, 3, 4]));
-        }),
-        throwsA(isA<LiteRtLmNativeException>()),
-      );
-    },
-  );
+/// An [HttpClient] whose every response is a redirect to [location]: a TLS
+/// server would need a certificate the client trusts.
+final class _RedirectingClient implements HttpClient {
+  _RedirectingClient(this.location);
 
-  test(
-    'ModelSync.planFromFile crosses worker isolate and surfaces fetcher error',
-    () async {
-      final uri = Uri.parse('https://example.com/missing.litertlm');
-      await expectLater(
-        ModelSync.planFromFile(null, (
-          int offset,
-          int length,
-          RangeWriter writer,
-        ) async {
-          throw HttpRangeStatusException(HttpStatus.notFound, uri);
-        }),
-        throwsA(
-          isA<HttpRangeStatusException>()
-              .having((e) => e.statusCode, 'statusCode', HttpStatus.notFound)
-              .having((e) => e.uri, 'uri', uri),
-        ),
-      );
-    },
-  );
+  final String location;
+
+  @override
+  Future<HttpClientRequest> getUrl(Uri url) async => _RedirectingRequest(this);
+
+  @override
+  Object? noSuchMethod(Invocation invocation) => null;
+}
+
+final class _RedirectingRequest implements HttpClientRequest {
+  _RedirectingRequest(this.client);
+
+  final _RedirectingClient client;
+
+  @override
+  HttpHeaders get headers => _LocationHeader(client.location);
+
+  @override
+  Future<HttpClientResponse> close() async => _RedirectingResponse(headers);
+
+  @override
+  Object? noSuchMethod(Invocation invocation) => null;
+}
+
+final class _RedirectingResponse implements HttpClientResponse {
+  _RedirectingResponse(this.headers);
+
+  @override
+  final HttpHeaders headers;
+
+  @override
+  int get statusCode => HttpStatus.found;
+
+  @override
+  bool get isRedirect => true;
+
+  @override
+  Object? noSuchMethod(Invocation invocation) => null;
+}
+
+final class _LocationHeader implements HttpHeaders {
+  _LocationHeader(this.location);
+
+  final String location;
+
+  @override
+  String? value(String name) => name == 'location' ? location : null;
+
+  @override
+  Object? noSuchMethod(Invocation invocation) => null;
 }

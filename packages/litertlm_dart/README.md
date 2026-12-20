@@ -1321,8 +1321,8 @@ What differs on the web, measured with Gemma 4 E2B's GPU export on the
   say that no message fits beside the history, that turn and every later one
   fail with `ContextFullException` without being sent, as natively a
   conversation with no room left ends every turn at the context limit;
-  nothing is truncated. A message with an image, audio or a tool result ends
-  the conversation only when the history fills the window. A reply that fills
+  nothing is truncated. A message with an image or audio ends the
+  conversation only when the history fills the window. A reply that fills
   the window ends normally, so the turn after it is the one refused.
 - **A stuck stop.** A stopped generation that does not end within 30 s, after
   a stop or a close, makes the page unusable for LiteRT-LM (the module may

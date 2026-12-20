@@ -222,7 +222,7 @@ final class WebConversationHandle
   );
 
   /// The UTF-8 bytes of [message]'s text, or null when it holds anything
-  /// else (media, a tool response), whose tokens cannot be bounded here.
+  /// else (media), whose tokens cannot be bounded here.
   static int? _textBytes(Map<String, Object?> message) {
     switch (message['content']) {
       case final String text:

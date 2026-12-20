@@ -85,7 +85,7 @@ ONNX is `x86_64` only. Details, GPU backends and per-feature limits:
 ```yaml
 dependencies:
   flutter_edge_ai: ^2.9.3
-  flutter_edge_ai_litertlm: ^1.24.1   # or any other engine from the table
+  flutter_edge_ai_litertlm: ^1.25.0   # or any other engine from the table
 ```
 
 Core 2.9.1 needs Flutter 3.47 (Dart 3.13); an app on Flutter 3.44 to 3.46

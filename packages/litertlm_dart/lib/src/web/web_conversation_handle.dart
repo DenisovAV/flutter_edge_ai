@@ -1235,7 +1235,8 @@ final class WebConversationHandle
   /// that does not end within [drainTimeout] poisons the page lock
   /// ([LiteRtLmPageLock.poisonFor]): the module may still be suspended in
   /// it, so nothing else may enter, and the returned future fails with that
-  /// error. The conversation is then left to the page.
+  /// error. The conversation is then left to the page, as it is when the page
+  /// is already poisoned.
   @override
   Future<void> close() => _closedFuture ??= _close();
 
@@ -1247,7 +1248,8 @@ final class WebConversationHandle
   /// which holds that history. A rebuild that fails fails this call with the
   /// rebuild's error, as it fails [cloneHandle] and the next send. On 0.21.0
   /// a stopped conversation no longer counts, so after a stop it is the count
-  /// before the stopped message, until the next one.
+  /// before the stopped message, until the next one; once no rebuild can
+  /// continue the conversation, every later call gives that count.
   @override
   Future<int> kvTokenCount() => _sideCall(() async {
     if (_mustRebuild && _deadEnd() == null) await _rebuildConversation();

@@ -17,6 +17,7 @@ import 'package:flutter_edge_ai/engine.dart'
         TextResponse,
         ToolChoice,
         TurnEnd;
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_edge_ai_builtin_ai/flutter_edge_ai_builtin_ai.dart'
     show BuiltInAiEngine, BuiltInAiModel, BuiltInAiSession;
 import 'package:flutter_local_ai/flutter_local_ai.dart' show debugLocalAiHost;
@@ -183,6 +184,115 @@ void main() {
       expect(chat.lastTurnEnd, isNull);
       expect(chat.lastTurnMetrics, isNull);
     });
+
+    test('a cancelled turn stops the model, so the session is free for a '
+        'copy right after', () async {
+      install(SnapshotHost());
+      final chat = await (await newModel()).openChat();
+      final id = lastId();
+      await chat.addQueryChunk(user('hi'));
+      final turn = chat.generateChatResponseAsync().listen((_) {});
+      await pumpEventQueue();
+      host.emitToken(id, 'Hel');
+      await pumpEventQueue();
+      final cancelled = turn.cancel();
+      host.emitToken(id, 'lo');
+      await cancelled;
+      await pumpEventQueue();
+
+      expect(host.calls.where((c) => c == 'stopGeneration'), hasLength(1));
+      expect(chat.lastTurnEnd, TurnEnd.stopped);
+      final copy = await chat.clone();
+      expect(idOf(copy), isNot(id));
+    });
+
+    test('a session closed mid-reply fails the blocking call with the '
+        'partial reply kept', () async {
+      final chat = await (await newModel()).openChat();
+      final id = lastId();
+      await chat.addQueryChunk(user('hi'));
+      final reply = chat.generateChatResponse();
+      unawaited(reply.catchError((Object _) => const TextResponse('')));
+      await pumpEventQueue();
+      host.emitToken(id, 'Hel');
+      await pumpEventQueue();
+      final closing = chat.session.close();
+      host.emitDone(id);
+      await closing;
+
+      // Core's decision-H error, not a later one from the closed session.
+      await expectLater(
+        reply,
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('closed during this turn'),
+          ),
+        ),
+      );
+      expect(chat.lastTurnEnd, TurnEnd.closed);
+      expect(chat.fullHistory.last.text, 'Hel');
+    });
+
+    test('an error the close causes is the end, not a failure', () async {
+      final chat = await (await newModel()).openChat();
+      final id = lastId();
+      final turn = await send(chat, 'hi');
+      host.emitToken(id, 'Hel');
+      await pumpEventQueue();
+      final closing = chat.session.close();
+      host.emitError(id, 'session released');
+      await closing;
+
+      await expectLater(turn.done, throwsStateError);
+      expect(turn.chunks.join(), 'Hel');
+      expect(chat.lastTurnEnd, TurnEnd.closed);
+      expect(chat.fullHistory.last.text, 'Hel');
+    });
+
+    test('an error after a stop is the end, not a failure', () async {
+      final chat = await (await newModel()).openChat();
+      final id = lastId();
+      final turn = await send(chat, 'hi');
+      host.emitToken(id, 'Hel');
+      await pumpEventQueue();
+      await chat.stopGeneration();
+      host.emitError(id, 'cancelled');
+      await turn.done;
+
+      expect(turn.chunks.join(), 'Hel');
+      expect(chat.lastTurnEnd, TurnEnd.stopped);
+      expect(chat.fullHistory.last.text, 'Hel');
+    });
+
+    test('a stop between startTurn and its listen still counts', () async {
+      final chat = await (await newModel()).openChat();
+      final session = chat.session as BuiltInAiSession;
+      await session.addQueryChunk(user('hi'));
+      // ignore: invalid_use_of_protected_member
+      final turn = session.startTurn();
+      await session.stopGeneration();
+      final text = turn.text.join();
+      await pumpEventQueue();
+      host.emitDone(lastId());
+      await text;
+
+      expect(await turn.exactEnd, TurnEnd.stopped);
+      expect(await turn.end, TurnEnd.stopped);
+      // The stop asked before the turn reached the model is passed on.
+      expect(host.calls.where((c) => c == 'stopGeneration'), hasLength(2));
+    });
+
+    test('contextTokens during a running turn is a StateError', () async {
+      install(ContextUsageHost()..usage = 5);
+      final chat = await (await newModel()).openChat();
+      final turn = await send(chat, 'hi');
+      await expectLater(chat.session.contextTokens(), throwsStateError);
+      host.emitDone(lastId());
+      await turn.done;
+      expect(await chat.session.contextTokens(), 5);
+    });
   });
 
   group('contextTokens', () {
@@ -315,6 +425,108 @@ void main() {
       expect(host.sessions, hasLength(2));
       expect(host.closedIds, [lastId()]);
       expect(model.sessions, hasLength(1));
+    });
+
+    test('waits while the OS still unwinds a stopped turn', () async {
+      final chat = await (await newModel()).openChat();
+      await turn(chat, lastId(), 'first');
+      snapshots.busyExports = 3;
+
+      final copy = await chat.clone();
+      expect(snapshots.held[idOf(copy)], contains('first'));
+      expect(host.calls.where((c) => c == 'exportSession'), hasLength(4));
+    });
+
+    test('a session that stays busy fails with the busy error, opening '
+        'nothing', () async {
+      final chat = await (await newModel()).openChat();
+      await turn(chat, lastId(), 'first');
+      snapshots.busyExports = 1 << 30;
+
+      await expectLater(
+        chat.clone(),
+        throwsA(
+          isA<PlatformException>().having(
+            (e) => e.code,
+            'code',
+            'SESSION_BUSY',
+          ),
+        ),
+      );
+      expect(host.sessions, hasLength(1));
+    }, timeout: const Timeout(Duration(seconds: 30)));
+
+    test('a message that reached the OS only in part is a clear error, before '
+        'and after a turn', () async {
+      final chat = await (await newModel(
+        const RuntimeConfig(maxTokens: 4096, modelPath: '', supportImage: true),
+      )).openChat();
+      snapshots.queryError = StateError('text refused');
+      final image = Message.withImage(
+        text: 'look',
+        imageBytes: Uint8List.fromList([7]),
+        isUser: true,
+      );
+      await expectLater(chat.addQueryChunk(image), throwsStateError);
+
+      Matcher partial() => throwsA(
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          contains('in part'),
+        ),
+      );
+      await expectLater(chat.clone(), partial());
+      expect(host.sessions, hasLength(1));
+
+      // The next turn sends what was left, and the copy works again.
+      await turn(chat, lastId(), 'first');
+      final copy = await chat.clone();
+      expect(idOf(copy), isNot(0));
+    });
+
+    test(
+      'input the OS still holds is a clear error, not its own code',
+      () async {
+        final chat = await (await newModel()).openChat();
+        await turn(chat, lastId(), 'first');
+        // Left there outside the adapter, as a failed start may leave it.
+        await (chat.session as BuiltInAiSession).localAiSession.addQueryChunk(
+          'left',
+        );
+
+        await expectLater(
+          chat.clone(),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains('still holds input'),
+            ),
+          ),
+        );
+        expect(host.sessions, hasLength(1));
+      },
+    );
+
+    test('a copy whose close fails too keeps the first error', () async {
+      final model = await newModel();
+      final chat = await model.openChat();
+      await turn(chat, lastId(), 'first');
+      snapshots.restoreError = StateError('restore failed');
+      host.closeSessionError = Exception('close failed');
+      addTearDown(() => host.closeSessionError = null);
+
+      await expectLater(
+        chat.clone(),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            'restore failed',
+          ),
+        ),
+      );
     });
 
     test('counts toward maxConcurrentSessions', () async {

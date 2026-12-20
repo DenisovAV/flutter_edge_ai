@@ -21,6 +21,19 @@ import 'package:meta/meta.dart' show experimental, internal, protected;
 import 'structured_output.dart'
     show BuiltInPlatform, builtInWireSchema, currentBuiltInPlatform;
 
+/// How long [BuiltInAiSession]'s copy waits for an OS session that still
+/// answers busy: Apple's FoundationModels unwinds a stopped response after
+/// the stop has returned.
+const _cloneBusyWait = Duration(seconds: 5);
+
+/// Lets [session] be copied by opening a session with [openCopy]; the model
+/// calls it for the sessions of its own `openSession`.
+@internal
+void setBuiltInAiSessionCopier(
+  BuiltInAiSession session,
+  Future<BuiltInAiSession> Function() openCopy,
+) => session._openCopy = openCopy;
+
 /// A generation session on an OS built-in model, adapting flutter_local_ai's
 /// [LocalAiSession] to flutter_edge_ai's [InferenceModelSession].
 ///
@@ -68,6 +81,10 @@ base class BuiltInAiSession extends InferenceModelSession {
   /// native session this adapter drives, so anything read or generated through
   /// it shares this session's context.
   ///
+  /// Reading it marks the session as possibly holding history this adapter
+  /// did not see, so from then on `chat.clone()` refuses a chat with
+  /// messages queued for its next turn (as after any turn).
+  ///
   /// Experimental: this is a `flutter_local_ai` type, so it may change with
   /// that package's next major release independently of this one.
   @experimental
@@ -77,10 +94,10 @@ base class BuiltInAiSession extends InferenceModelSession {
     return _session;
   }
 
-  /// Opens a session with this one's options, for [cloneSession]; set by the
-  /// model on a session of its own `openSession`.
-  @internal
-  Future<BuiltInAiSession> Function()? openCopy;
+  /// Opens a session with this one's options, for [cloneSession]; set
+  /// through [setBuiltInAiSessionCopier] on a session of the model's own
+  /// `openSession`.
+  Future<BuiltInAiSession> Function()? _openCopy;
 
   /// Messages added since the last turn was sent.
   final _queued = <Message>[];
@@ -88,8 +105,18 @@ base class BuiltInAiSession extends InferenceModelSession {
   /// Whether the OS session may hold more than its instruction and [_queued].
   bool _mayHoldHistory = false;
 
+  /// Whether a message failed after part of it reached the OS: its pending
+  /// turn then holds input [_queued] does not have, until the next turn.
+  bool _partlyQueued = false;
+
+  /// Whether a turn of this session runs: from its start to its end.
+  bool _plainTurnRunning = false;
+
+  bool get _turnRunning => _plainTurnRunning;
+
   void _turnSent() {
     _queued.clear();
+    _partlyQueued = false;
     _mayHoldHistory = true;
   }
 
@@ -124,6 +151,7 @@ base class BuiltInAiSession extends InferenceModelSession {
     );
     // Images first, so the host has them buffered before the text that refers
     // to them — the ordering the native multimodal requests expect.
+    final partlyBefore = _partlyQueued;
     if (message.hasImage && supportImage) {
       final images = message.images.isNotEmpty
           ? message.images
@@ -132,9 +160,13 @@ base class BuiltInAiSession extends InferenceModelSession {
                 : const <Uint8List>[]);
       for (final image in images) {
         await _session.addImage(image);
+        // Until the text is in too: when a later part fails, this image
+        // stays in the OS's pending turn without its message.
+        _partlyQueued = true;
       }
     }
     await _session.addQueryChunk(prompt);
+    _partlyQueued = partlyBefore;
     _queued.add(message);
   }
 
@@ -144,8 +176,9 @@ base class BuiltInAiSession extends InferenceModelSession {
   @override
   Future<String> getResponse() => Future.sync(() {
     _turnSent();
+    _plainTurnRunning = true;
     return _session.getResponse();
-  });
+  }).whenComplete(() => _plainTurnRunning = false);
 
   @override
   Stream<String> getResponseAsync() => startTurn().text;
@@ -156,11 +189,29 @@ base class BuiltInAiSession extends InferenceModelSession {
   /// One turn. The OS models report no finish reason and no token counts
   /// (flutter_local_ai's last event only says done), so the exact end is known
   /// for a stopped and a closed turn alone, and the metrics of a completed one
-  /// hold the time to the first text. Windows sends the whole reply at once:
-  /// no metrics there.
+  /// hold the time to the first text, from the start of the turn (a wait for
+  /// another session's turn on the same model included, messages added before
+  /// the turn not). Windows sends the whole reply at once: no metrics there.
+  ///
+  /// An error that a stop or a close causes is not the turn's error: the text
+  /// ends there, cleanly, with what was generated, and `end` says why, so
+  /// core's chat keeps the partial reply (and raises for a close). A cancelled
+  /// subscription is a stop, at the model too.
   @override
   EngineTurn startTurn() {
-    final report = Completer<({TurnEnd? end, TurnMetrics? metrics})>();
+    // From here, not from the listen: a stop or a close between the two is
+    // this turn's too.
+    final stopsAtStart = _stops;
+    final closedAtStart = isClosing;
+    bool stopped() => _stops > stopsAtStart;
+    bool closed() => !closedAtStart && isClosing;
+    TurnEnd how() => stopped()
+        ? TurnEnd.stopped
+        : closed()
+        ? TurnEnd.closed
+        : TurnEnd.endOfSequence;
+
+    final end = Completer<TurnEnd>();
     final clock = Stopwatch();
     Duration? firstText;
     var failed = false;
@@ -168,10 +219,21 @@ base class BuiltInAiSession extends InferenceModelSession {
     StreamSubscription<String>? source;
     late final StreamController<String> text;
 
+    /// Closes the text, then completes `end` with [how].
+    Future<void> endAs(TurnEnd how) async {
+      if (ending) return;
+      ending = true;
+      try {
+        await text.close();
+      } finally {
+        _plainTurnRunning = false;
+        if (!end.isCompleted) end.complete(how);
+      }
+    }
+
     void listen() {
-      final stopsBefore = _stops;
-      final closedBefore = isClosing;
       _turnSent();
+      _plainTurnRunning = true;
       clock.start();
       Stream<String> reply;
       try {
@@ -181,69 +243,95 @@ base class BuiltInAiSession extends InferenceModelSession {
       }
       source = reply.listen(
         (chunk) {
-          firstText ??= clock.elapsed;
+          if (chunk.isNotEmpty) firstText ??= clock.elapsed;
           text.add(chunk);
         },
         onError: (Object error, StackTrace stack) {
-          failed = true;
-          text.addError(error, stack);
+          if (ending) return;
+          if (!stopped() && !closed()) {
+            failed = true;
+            text.addError(error, stack);
+          }
+          // The stop's or the close's own error ends the turn here; a failed
+          // turn ends too, as a closed one (core reads no end after an
+          // error).
+          unawaited(source?.cancel());
+          unawaited(endAs(failed ? TurnEnd.closed : how()));
         },
-        onDone: () {
-          ending = true;
-          final end = failed
-              ? null
-              : _stops > stopsBefore
-              ? TurnEnd.stopped
-              : isClosing && !closedBefore
-              ? TurnEnd.closed
-              : null;
-          final timed =
-              !failed &&
-              end == null &&
-              firstText != null &&
-              currentBuiltInPlatform() != BuiltInPlatform.windows;
-          final metrics = timed
-              ? TurnMetrics(timeToFirstToken: firstText)
-              : null;
-          unawaited(
-            text.close().whenComplete(
-              () => report.complete((end: end, metrics: metrics)),
-            ),
-          );
-        },
+        onDone: () => unawaited(endAs(how())),
       );
+      // Asked before the turn reached the model: passed on now.
+      if (stopped()) unawaited(_stopAtModel());
     }
 
     text = StreamController<String>(
       onListen: listen,
       onPause: () => source?.pause(),
       onResume: () => source?.resume(),
+      // Also runs once the text has delivered its done; only a cancel before
+      // that is the consumer's stop, and the model must stop too: a cancel
+      // alone only detaches from flutter_local_ai's stream.
       onCancel: () async {
-        // Also runs after the done; only a cancel before it is a stop.
-        if (!ending) {
-          report.complete((
-            end: failed ? null : TurnEnd.stopped,
-            metrics: null,
-          ));
+        if (ending) return;
+        ending = true;
+        _plainTurnRunning = false;
+        _stops++;
+        await _stopAtModel();
+        try {
+          await source?.cancel();
+        } finally {
+          if (!end.isCompleted) end.complete(TurnEnd.stopped);
         }
-        await source?.cancel();
       },
     );
     return EngineTurn(
       text: text.stream,
-      end: null,
-      exactEnd: report.future.then((r) => r.end),
-      metrics: report.future.then((r) => r.metrics),
+      end: end.future,
+      exactEnd: end.future.then(
+        (how) => !failed && (how == TurnEnd.stopped || how == TurnEnd.closed)
+            ? how
+            : null,
+      ),
+      metrics: end.future.then(
+        (how) =>
+            !failed &&
+                how == TurnEnd.endOfSequence &&
+                firstText != null &&
+                currentBuiltInPlatform() != BuiltInPlatform.windows
+            ? TurnMetrics(timeToFirstToken: firstText)
+            : null,
+      ),
     );
+  }
+
+  /// Asks the OS to stop; a failure has no listener left to take it, so it
+  /// is printed (release builds too). The turn still ends when the platform
+  /// call settles.
+  Future<void> _stopAtModel() async {
+    try {
+      await _session.stopGeneration();
+    } catch (error) {
+      // ignore: avoid_print
+      print(
+        '[flutter_edge_ai_builtin_ai] WARNING: stopping a cancelled turn '
+        'failed ($error).',
+      );
+    }
   }
 
   @override
   Future<int> sizeInTokens(String text) => _session.sizeInTokens(text);
 
   /// What the browser's Prompt API says its session holds; null natively,
-  /// where flutter_local_ai has no such count.
+  /// where flutter_local_ai has no such count. A [StateError] while a turn
+  /// of this session runs.
   @override
-  Future<int?> contextTokens() => _session.contextUsage();
+  Future<int?> contextTokens() async {
+    if (_turnRunning) {
+      throw StateError('contextTokens() is not available during a turn');
+    }
+    return _session.contextUsage();
+  }
 
   @override
   Future<void> stopGeneration() {
@@ -253,24 +341,36 @@ base class BuiltInAiSession extends InferenceModelSession {
 
   /// A session opened with the same options, holding a snapshot of this one's
   /// conversation (Android, iOS and macOS; flutter_local_ai has none on Windows
-  /// and the web). The platform takes no snapshot while input is queued: the
-  /// queued messages are sent again to the copy of a session that had no turn
-  /// yet, and refused after one.
+  /// and the web). The queued messages of a session that had no turn yet are
+  /// sent again to the copy; after a turn, queued messages are refused
+  /// ([UnsupportedError]): the OS keeps them in its own pending turn, exports
+  /// no snapshot while it holds one (`SESSION_HAS_PENDING_INPUT`), and
+  /// flutter_local_ai has no call that takes them back. A session the OS
+  /// still reports busy (Apple, while a stopped response unwinds) is retried
+  /// for up to [_cloneBusyWait].
   @override
   @protected
   Future<InferenceModelSession> cloneSession() async {
-    final openCopy = this.openCopy;
+    final openCopy = _openCopy;
     if (openCopy == null || !(await _session.features()).supportsSnapshots) {
       return super.cloneSession();
+    }
+    if (_partlyQueued) {
+      throw StateError(
+        'Built-in AI cannot copy this conversation: a message reached the OS '
+        'in part (an image was added, the rest failed), and the OS keeps it '
+        'for the next turn. Send a turn or open a new chat first',
+      );
     }
     final queued = List.of(_queued);
     if (queued.isNotEmpty && _mayHoldHistory) {
       throw UnsupportedError(
         'Built-in AI cannot copy a conversation with messages queued for its '
-        'next turn: clone it before adding them',
+        'next turn: the OS holds them and takes no snapshot until they are '
+        'sent. Clone it before adding them',
       );
     }
-    final snapshot = queued.isEmpty ? await _session.exportSnapshot() : null;
+    final snapshot = queued.isEmpty ? await _exportSettled() : null;
     final copy = await openCopy();
     try {
       if (snapshot != null) {
@@ -280,11 +380,43 @@ base class BuiltInAiSession extends InferenceModelSession {
       for (final message in queued) {
         await copy.addQueryChunk(message);
       }
-    } catch (_) {
-      await copy.close();
-      rethrow;
+    } catch (error, stack) {
+      try {
+        await copy.close();
+      } catch (closeError) {
+        // ignore: avoid_print
+        print(
+          '[flutter_edge_ai_builtin_ai] WARNING: closing a failed copy of a '
+          'session failed too ($closeError).',
+        );
+      }
+      Error.throwWithStackTrace(error, stack);
     }
     return copy;
+  }
+
+  /// This session's snapshot, retried while the OS answers busy, for at most
+  /// [_cloneBusyWait]; input the OS still holds is a [StateError].
+  Future<String> _exportSettled() async {
+    final waited = Stopwatch()..start();
+    while (true) {
+      try {
+        return await _session.exportSnapshot();
+      } on PlatformException catch (error) {
+        if (error.code == 'SESSION_HAS_PENDING_INPUT') {
+          throw StateError(
+            'Built-in AI cannot copy this conversation: the OS session still '
+            'holds input for its next turn that this chat did not queue (a '
+            'failed turn, or input added through localAiSession). Send a turn '
+            'or open a new chat first',
+          );
+        }
+        if (error.code != 'SESSION_BUSY' || waited.elapsed >= _cloneBusyWait) {
+          rethrow;
+        }
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
   }
 
   /// Built-in OS models expose no benchmark counters, so there is nothing
@@ -331,6 +463,12 @@ final class StructuredBuiltInAiSession extends BuiltInAiSession {
   final JsonSchemaResponseFormat format;
 
   _StructuredTurn? _turn;
+
+  @override
+  bool get _turnRunning {
+    final turn = _turn;
+    return super._turnRunning || (turn != null && !turn.ended);
+  }
 
   @override
   EngineTurn startTurn() {

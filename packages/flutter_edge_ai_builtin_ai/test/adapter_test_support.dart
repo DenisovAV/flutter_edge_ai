@@ -24,6 +24,7 @@ import 'package:flutter_local_ai/flutter_local_ai.dart'
         LocalAiAvailability,
         LocalAiContextUsageHost,
         LocalAiGenerationOverrides,
+        LocalAiSessionBusyException,
         LocalAiSessionFeatures,
         LocalAiSessionMaintenanceHost;
 import 'package:flutter_local_ai/testing.dart' show FakeLocalAiHost;
@@ -222,8 +223,29 @@ class SnapshotHost extends FakeLocalAiHost
   /// Where each session's queued input starts in the fake's transcript.
   final Map<int, int> _sent = {};
 
+  /// How many of each session's images went with a turn.
+  final Map<int, int> _sentImages = {};
+
   /// Thrown by [restoreSession] when set.
   Object? restoreError;
+
+  /// How many of the next exports answer busy, as Apple does while
+  /// FoundationModels unwinds a cancelled response.
+  int busyExports = 0;
+
+  /// Thrown by the next [addQueryChunk] when set, after any image of the
+  /// same message was added.
+  Object? queryError;
+
+  @override
+  Future<void> addQueryChunk({required int sessionId, required String text}) {
+    final error = queryError;
+    if (error != null) {
+      queryError = null;
+      throw error;
+    }
+    return super.addQueryChunk(sessionId: sessionId, text: text);
+  }
 
   String queued(int id) =>
       session(id)!.transcript.toString().substring(_sent[id] ?? 0);
@@ -235,6 +257,7 @@ class SnapshotHost extends FakeLocalAiHost
   }) {
     held[sessionId] = '${held[sessionId] ?? ''}${queued(sessionId)}';
     _sent[sessionId] = session(sessionId)!.transcript.length;
+    _sentImages[sessionId] = session(sessionId)!.images.length;
     return super.generateResponseAsync(sessionId, overrides: overrides);
   }
 
@@ -250,7 +273,13 @@ class SnapshotHost extends FakeLocalAiHost
 
   @override
   Future<String> exportSession(int sessionId) async {
-    if (queued(sessionId).isNotEmpty || session(sessionId)!.images.isNotEmpty) {
+    calls.add('exportSession');
+    if (busyExports > 0) {
+      busyExports--;
+      throw LocalAiSessionBusyException(sessionId, 'Generating');
+    }
+    if (queued(sessionId).isNotEmpty ||
+        session(sessionId)!.images.length > (_sentImages[sessionId] ?? 0)) {
       throw PlatformException(code: 'SESSION_HAS_PENDING_INPUT');
     }
     return '${_options(sessionId)}\n${held[sessionId] ?? ''}';

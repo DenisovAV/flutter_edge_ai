@@ -67,7 +67,7 @@ dependencies:
   flutter_edge_ai: ^2.9.1
   flutter_edge_ai_litertlm: ^1.24.0  # only the engines/backends you actually use
   flutter_edge_ai_embeddings: ^2.3.3  # the tokenizers an embedding backend needs
-  flutter_edge_ai_mediapipe: ^1.3.4
+  flutter_edge_ai_mediapipe: ^1.4.0
 ```
 
 ```dart

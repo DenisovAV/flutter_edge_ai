@@ -143,8 +143,9 @@ class MediaPipeSessionGateWaitTest {
         val on = live.clones.last()
         val settled = CountDownLatch(1)
         s.generateResponseAsyncTagged({ _, _ -> }, { settled.countDown() }, {})
-        if (silent) on.listener!!.run(null, true) else on.listener!!.run("r", true)
+        // 0.10.35's order: the lock goes, the future is set, then done.
         on.nextFuture.set("r")
+        if (silent) on.listener!!.run(null, true) else on.listener!!.run("r", true)
         assertTrue("the turn never settled", settled.await(10, TimeUnit.SECONDS))
         return on
     }
@@ -191,8 +192,8 @@ class MediaPipeSessionGateWaitTest {
 
         // A ends: B's add goes through, after a clone taken on the idle engine.
         val aTurn = (listOf(a) + a.clones).first { it.listener != null }
-        aTurn.listener!!.run("done", true)
         aTurn.nextFuture.set("done")
+        aTurn.listener!!.run("done", true)
         assertTrue("B's add never finished", added.await(10, TimeUnit.SECONDS))
         assertEquals(null, addFailure.get())
         assertEquals(1, b.calls.count { it == "clone" })
@@ -219,8 +220,8 @@ class MediaPipeSessionGateWaitTest {
         // The session the turn ran on: a clone of [f] once turns run on clones.
         val turn1 = (listOf(f) + f.clones).first { it.listener != null }
         turn1.listener!!.run("1 2 3", false)
-        turn1.listener!!.run("4 5", true)      // decode reached the window; MediaPipe says done
         turn1.nextFuture.set("1 2 3 4 5")
+        turn1.listener!!.run("4 5", true)      // decode reached the window; MediaPipe says done
         assertTrue(firstSettled.await(10, TimeUnit.SECONDS))
         turn1.wedged = true                     // ... and the session is left wedged
 
@@ -313,8 +314,8 @@ class MediaPipeSessionGateWaitTest {
         val ends = CopyOnWriteArrayList<String>()
         val settled = CountDownLatch(1)
         s.generateResponseAsyncTagged({ t, d -> if (d) ends.add(t) }, { settled.countDown() }, {})
-        on.listener!!.run(null, true)
         on.nextFuture.set("")
+        on.listener!!.run(null, true)
         assertTrue(settled.await(10, TimeUnit.SECONDS))
         assertEquals(listOf(""), ends.toList())
         gate.end()
@@ -484,8 +485,8 @@ class MediaPipeSessionGateWaitTest {
         val settled = CountDownLatch(1)
         s.generateResponseAsyncTagged({ t, d -> if (d) ends.add(t) }, { settled.countDown() }, { refusal.set(it) })
         gate.begin()                           // another session generates
-        on.listener!!.run(null, true)
         on.nextFuture.set("")
+        on.listener!!.run(null, true)
         assertTrue(settled.await(10, TimeUnit.SECONDS))
         gate.end()
 
@@ -507,8 +508,8 @@ class MediaPipeSessionGateWaitTest {
         val ends = CopyOnWriteArrayList<String>()
         val settled = CountDownLatch(1)
         s.generateResponseAsyncTagged({ t, d -> if (d) ends.add(t) }, { settled.countDown() }, { refusal.set(it) })
-        on.listener!!.run(null, true)
         on.nextFuture.set("")
+        on.listener!!.run(null, true)
         assertTrue(settled.await(10, TimeUnit.SECONDS))
 
         assertNull("a probe close failure is not a session failure: ${refusal.get()}", refusal.get())
@@ -543,8 +544,8 @@ class MediaPipeSessionGateWaitTest {
         val settled = CountDownLatch(1)
         s.generateResponseAsyncTagged({ _, _ -> }, { settled.countDown() }, { refusal.set(it) })
         gate.shutdown()
-        on.listener!!.run("r", true)
         on.nextFuture.set("r")
+        on.listener!!.run("r", true)
         assertTrue("the turn never settled", settled.await(10, TimeUnit.SECONDS))
         assertTrue("expected an error, got ${refusal.get()}", refusal.get() != null)
     }
@@ -564,8 +565,8 @@ class MediaPipeSessionGateWaitTest {
     }
 
     private fun Fake.finish() {
-        listener!!.run("done", true)
         nextFuture.set("done")
+        listener!!.run("done", true)
     }
 
     // A count on B while A generates waits for A, as B's input does, instead
@@ -588,10 +589,24 @@ class MediaPipeSessionGateWaitTest {
         assertEquals(7, result.get())
     }
 
-    // The count after a reply can arrive before the turn's future, which ends
-    // the gate: it waits for its own turn's end and does not deadlock.
+    // The count after a reply, in 0.10.35's order: the lock is released and
+    // the future set (the gate ends) before done reaches Dart, so the count
+    // that done triggers finds the engine idle.
     @Test(timeout = 60_000)
-    fun aCountAfterTheReplyWaitsForTheTurnsOwnEnd() {
+    fun aCountAfterTheReplyFindsTheEngineIdle() {
+        val gate = SessionGate()
+        val f = Fake(engineIdle = { gate.awaitIdle(0) })
+        val s = session(f, gate)
+        val on = generating(s, f)
+        on.finish()
+        assertEquals(7, s.sizeInTokens("x"))
+    }
+
+    // Defensive, not 0.10.35's order: a done that reaches Dart before the
+    // turn's future, which ends the gate. The count waits for its own turn's
+    // end and does not deadlock.
+    @Test(timeout = 60_000)
+    fun aCountAfterADoneBeforeTheFutureWaitsForTheTurnsOwnEnd() {
         val gate = SessionGate()
         val f = Fake(engineIdle = { gate.awaitIdle(0) })
         val s = session(f, gate)
@@ -616,10 +631,11 @@ class MediaPipeSessionGateWaitTest {
         assertEquals(7, session(f, gate).sizeInTokens("x"))
     }
 
-    // The session closes while its count waits: the count ends with an error
-    // once the engine is idle, and never reaches the closed session.
+    // The session closes while its count waits: the close wakes the count,
+    // which fails at once, without waiting for the engine, and never reaches
+    // the closed session.
     @Test(timeout = 60_000)
-    fun aCountWaitingWhenTheSessionClosesFailsWithoutCounting() {
+    fun aCountWaitingWhenTheSessionClosesFailsAtOnceWithoutCounting() {
         val gate = SessionGate()
         val a = Fake(engineIdle = { gate.awaitIdle(0) })
         val b = Fake(engineIdle = { gate.awaitIdle(0) })
@@ -630,10 +646,14 @@ class MediaPipeSessionGateWaitTest {
         val done = CountDownLatch(1)
         awaitParked(countOn(sb, result, done))
         sb.close()
+        assertTrue("the close did not wake the count", done.await(5, TimeUnit.SECONDS))
+        val failure = result.get()
+        assertTrue(
+            "expected the closed session's error, got $failure",
+            failure is IllegalStateException && failure.message == "The session is closed",
+        )
+        assertEquals(0, b.sizeAttempts.get())
         aTurn.finish()
-        assertTrue("the count never finished", done.await(10, TimeUnit.SECONDS))
-        assertTrue("expected an error, got ${result.get()}", result.get() is IllegalStateException)
-        assertEquals(0, b.calls.count { it == "size" })
     }
 
     // A generation that does not end within the wait fails the count with

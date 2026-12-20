@@ -115,15 +115,21 @@ internal class SessionGate {
    * [timeoutMillis]: the caller then knows its clone may fail for that reason
    * rather than because the session is dead.
    */
-  fun awaitIdle(timeoutMillis: Long = 30_000): Boolean {
+  fun awaitIdle(timeoutMillis: Long = 30_000, givenUp: () -> Boolean = { false }): Boolean {
     var remaining = TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
     lock.withLock {
       while (generating > 0) {
-        if (remaining <= 0) return false
+        if (remaining <= 0 || givenUp()) return false
         remaining = idle.awaitNanos(remaining)
       }
       return true
     }
+  }
+
+  /** Wakes every [awaitIdle], which then asks its `givenUp` again: a session
+   *  that closed while its call waited. */
+  fun wake() {
+    lock.withLock { idle.signalAll() }
   }
 
   private companion object {

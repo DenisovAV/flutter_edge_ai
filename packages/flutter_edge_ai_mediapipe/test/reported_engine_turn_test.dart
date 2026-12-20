@@ -108,13 +108,12 @@ void main() {
   });
 
   group('metrics', () {
-    test('only the time to the first text, with the time the messages took; '
-        'the rest is null, and so is exactEnd', () async {
+    test('only the time to the first text, from the turn\'s start; the rest '
+        'is null, and so is exactEnd', () async {
       final t = reportedEngineTurn(
         source.stream,
         stopped: () => stopped,
         closed: () => closed,
-        inputTime: const Duration(seconds: 10),
         completed: () => completed,
       );
       final text = t.text.toList();
@@ -128,8 +127,8 @@ void main() {
       expect(await text, ['', 'o', 'k']);
       final metrics = (await t.metrics)!;
       final first = metrics.timeToFirstToken!;
-      expect(first, greaterThanOrEqualTo(const Duration(milliseconds: 10040)));
-      expect(first, lessThan(const Duration(milliseconds: 10400)));
+      expect(first, greaterThanOrEqualTo(const Duration(milliseconds: 40)));
+      expect(first, lessThan(const Duration(milliseconds: 400)));
       expect(metrics.inputTokens, isNull);
       expect(metrics.outputTokens, isNull);
       expect(metrics.tokensPerSecond, isNull);

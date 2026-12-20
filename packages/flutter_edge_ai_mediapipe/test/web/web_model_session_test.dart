@@ -58,8 +58,15 @@ class FakeBackend implements WebLlmBackend {
     ]);
   }
 
+  /// What the next cancel throws.
+  Object? cancelThrows;
+
   @override
   void cancel(WebLlmCall call) {
+    if (cancelThrows case final e?) {
+      cancelThrows = null;
+      throw e;
+    }
     cancels++;
     cancelled.add(call);
     // A cancelled call ends; the next one waits for that.
@@ -399,6 +406,24 @@ void main() {
   });
 
   group('a cancelled subscription is a stop', () {
+    test('a cancel that fails is printed in every build', () async {
+      final b = FakeBackend([])..cancelThrows = StateError('gone');
+      final s = _session(b);
+      await s.addQueryChunk(_user);
+      final printed = <String>[];
+      await runZoned(
+        () async {
+          final sub = s.getResponseAsync().listen((_) {});
+          await Future<void>.delayed(Duration.zero);
+          await sub.cancel();
+        },
+        zoneSpecification: ZoneSpecification(
+          print: (_, _, _, line) => printed.add(line),
+        ),
+      );
+      expect(printed, [contains('a cancel failed: Bad state: gone')]);
+    });
+
     test('it cancels its call and keeps the partial reply in the '
         'history', () async {
       final b = FakeBackend([]);

@@ -535,9 +535,9 @@ base class WebModelSession extends InferenceModelSession {
       try {
         _backend.cancel(run.call);
       } catch (e) {
-        if (kDebugMode) {
-          edgeAiLog('[WebModelSession] cancel error: $e');
-        }
+        // Release builds too: a generation the cancel missed keeps running.
+        // ignore: avoid_print
+        print('[flutter_edge_ai_mediapipe] WARNING: a cancel failed: $e');
       }
     }
   }

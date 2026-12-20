@@ -41,83 +41,105 @@ void main() {
         maxTokens: 1024,
         preferredBackend: PreferredBackend.cpu,
       );
-      final chat = await model.openChat(temperature: 0, topK: 1);
-      final other = await model.openChat(temperature: 0, topK: 1);
+      try {
+        final chat = await model.openChat(temperature: 0, topK: 1);
+        final other = await model.openChat(temperature: 0, topK: 1);
 
-      final watch = Stopwatch()..start();
-      await chat.addQueryChunk(_user('What is the capital of France?'));
-      final reply = await chat.generateChatResponse();
-      final total = watch.elapsed;
-      final metrics = chat.lastTurnMetrics!;
-      print('[report] $reply in $total: $metrics');
-      expect((reply as TextResponse).token, contains('Paris'));
-      expect(metrics.timeToFirstToken, greaterThan(Duration.zero));
-      expect(metrics.timeToFirstToken, lessThan(total));
-      expect(metrics.outputTokens, isNull);
-      expect(chat.lastTurnEnd, isNull);
-      expect(await chat.contextTokens(), isNull);
+        final watch = Stopwatch()..start();
+        await chat.addQueryChunk(_user('What is the capital of France?'));
+        final reply = await chat.generateChatResponse();
+        final total = watch.elapsed;
+        final metrics = chat.lastTurnMetrics!;
+        print('[report] $reply in $total: $metrics');
+        expect((reply as TextResponse).token, contains('Paris'));
+        expect(metrics.timeToFirstToken, greaterThan(Duration.zero));
+        expect(metrics.timeToFirstToken, lessThan(total));
+        expect(metrics.outputTokens, isNull);
+        expect(chat.lastTurnEnd, isNull);
+        expect(await chat.contextTokens(), isNull);
 
-      await expectLater(
-        chat.addQueryChunk(
-          Message.withVideo(
-            text: 'What happens?',
-            frames: [
-              Uint8List.fromList([1]),
-            ],
-            isUser: true,
+        await expectLater(
+          chat.addQueryChunk(
+            Message.withVideo(
+              text: 'What happens?',
+              frames: [
+                Uint8List.fromList([1]),
+              ],
+              isUser: true,
+            ),
           ),
-        ),
-        throwsUnsupportedError,
-      );
-      await expectLater(chat.clone(), throwsUnsupportedError);
-      await expectLater(
-        model.openSession(repetitionPenalty: 1.2),
-        throwsUnsupportedError,
-      );
+          throwsUnsupportedError,
+        );
+        await expectLater(chat.clone(), throwsUnsupportedError);
+        await expectLater(
+          model.openSession(repetitionPenalty: 1.2),
+          throwsUnsupportedError,
+        );
 
-      // Two chats on one model: `other` sends its message and asks for its
-      // reply while `chat` generates, and each counts its tokens while the
-      // other one runs.
-      await chat.addQueryChunk(_user('Count from 1 to 40.'));
-      final started = Completer<void>();
-      final counted = Completer<void>();
-      chat.generateChatResponseAsync().listen(
-        (_) => started.isCompleted ? null : started.complete(),
-        onDone: counted.complete,
-        onError: counted.completeError,
-      );
-      await started.future;
-      final sent = Stopwatch()..start();
-      final waited = counted.future.then((_) => sent.elapsed);
-      await other.addQueryChunk(_user('What is the capital of Italy?'));
-      // The chat counted the message's tokens, which waited for `chat`'s turn.
-      final added = sent.elapsed;
-      final second = await other.generateChatResponse();
-      final wait = await waited;
-      print(
-        '[report] added in $added, waited $wait: $second '
-        '${other.lastTurnMetrics} ${chat.lastTurnMetrics}',
-      );
-      expect((second as TextResponse).token, contains('Rome'));
-      expect(added, greaterThan(wait - const Duration(milliseconds: 200)));
-      expect(
-        other.lastTurnMetrics!.timeToFirstToken,
-        greaterThan(Duration.zero),
-      );
-      expect(
-        chat.lastTurnMetrics!.timeToFirstToken,
-        greaterThan(Duration.zero),
-      );
+        // Two chats on one model: `other` sends its message and asks for its
+        // reply while `chat` generates, and each counts its tokens while the
+        // other one runs.
+        await chat.addQueryChunk(_user('Count from 1 to 40.'));
+        final started = Completer<void>();
+        final counted = Completer<void>();
+        chat.generateChatResponseAsync().listen(
+          (_) => started.isCompleted ? null : started.complete(),
+          onDone: counted.complete,
+          onError: counted.completeError,
+        );
+        await started.future;
+        // The premise: `chat`'s turn is still running when `other` adds.
+        expect(
+          counted.isCompleted,
+          isFalse,
+          reason: 'the first turn ended early',
+        );
+        final sent = Stopwatch()..start();
+        final waited = counted.future.then((_) => sent.elapsed);
+        await other.addQueryChunk(_user('What is the capital of Italy?'));
+        // The chat counted the message's tokens, which waited for `chat`'s turn.
+        final added = sent.elapsed;
+        final second = await other.generateChatResponse();
+        final wait = await waited;
+        print(
+          '[report] added in $added, waited $wait: $second '
+          '${other.lastTurnMetrics} ${chat.lastTurnMetrics}',
+        );
+        expect((second as TextResponse).token, contains('Rome'));
+        expect(added, greaterThan(wait - const Duration(milliseconds: 200)));
+        expect(
+          other.lastTurnMetrics!.timeToFirstToken,
+          greaterThan(Duration.zero),
+        );
+        expect(
+          chat.lastTurnMetrics!.timeToFirstToken,
+          greaterThan(Duration.zero),
+        );
 
-      // A stopped turn: its end is known, and it has no numbers.
-      await chat.addQueryChunk(_user('Count from 1 to 100.'));
-      await for (final _ in chat.generateChatResponseAsync()) {
-        unawaited(chat.stopGeneration());
+        // A stopped turn: its end is known, and it has no numbers.
+        await chat.addQueryChunk(_user('Count from 1 to 100.'));
+        await for (final _ in chat.generateChatResponseAsync()) {
+          unawaited(chat.stopGeneration());
+        }
+        print('[report] stopped: ${chat.lastTurnEnd} ${chat.lastTurnMetrics}');
+        expect(chat.lastTurnEnd, TurnEnd.stopped);
+        expect(chat.lastTurnMetrics, isNull);
+
+        // A reply abandoned mid-way (the consumer stops listening): native is
+        // stopped before the next turn, so the other chat answers at once.
+        await chat.addQueryChunk(_user('Count from 1 to 200.'));
+        await for (final _ in chat.generateChatResponseAsync()) {
+          break;
+        }
+        print('[report] abandoned: ${chat.lastTurnEnd}');
+        expect(chat.lastTurnEnd, TurnEnd.stopped);
+        await other.addQueryChunk(_user('What is the capital of Spain?'));
+        final third = await other.generateChatResponse();
+        print('[report] after the abandoned turn: $third');
+        expect((third as TextResponse).token, contains('Madrid'));
+      } finally {
+        await model.close();
       }
-      print('[report] stopped: ${chat.lastTurnEnd} ${chat.lastTurnMetrics}');
-      expect(chat.lastTurnEnd, TurnEnd.stopped);
-      expect(chat.lastTurnMetrics, isNull);
-      await model.close();
     },
   );
 }

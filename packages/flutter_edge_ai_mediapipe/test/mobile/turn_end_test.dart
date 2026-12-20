@@ -272,36 +272,113 @@ void main() {
       expect(sent.single, contains('[System: Be brief]'));
     });
 
-    test('$lane session: the time to the first text counts what adding this '
-        'turn\'s messages took, once', () async {
+    test('$lane session: the time to the first text leaves out the input '
+        'added before the turn', () async {
       final open = lane == 'open';
       _prompts('addQueryChunk$suffix', takes: const Duration(seconds: 1));
       _answer(open ? 'generateResponseAsyncForSession' : _generate);
       final session = build();
+      // Adding takes a second; a getResponse-style add also never counts.
       await session.addQueryChunk(const Message(text: 'Hi', isUser: true));
+      final events = _events();
+      final turn = _turn(session);
+      final text = turn.text.toList();
+      final sink = await events;
+      await pumpEventQueue();
+      sink.success({if (open) 'sessionId': 9, 'partialResult': 'ok'});
+      if (open) {
+        sink.success({'sessionId': 9, 'partialResult': '', 'done': true});
+      } else {
+        sink.endOfStream();
+      }
+      await text;
+      expect(
+        (await turn.metrics)!.timeToFirstToken,
+        lessThan(const Duration(seconds: 1)),
+      );
+    });
 
-      Future<Duration> firstText() async {
-        final events = _events();
-        final turn = _turn(session);
-        final text = turn.text.toList();
-        final sink = await events;
-        await pumpEventQueue();
-        sink.success({if (open) 'sessionId': 9, 'partialResult': 'ok'});
-        if (open) {
-          sink.success({'sessionId': 9, 'partialResult': '', 'done': true});
-        } else {
-          sink.endOfStream();
-        }
-        await text;
-        return (await turn.metrics)!.timeToFirstToken!;
+    test('$lane session: a cancelled turn stops native, and the next turn '
+        'waits until native has ended it', () async {
+      final open = lane == 'open';
+      final stops = <String>[];
+      final events = _events();
+      _answer(open ? 'generateResponseAsyncForSession' : _generate);
+      _answer(
+        open ? 'stopGenerationForSession' : 'stopGeneration',
+        then: () => stops.add('stop'),
+      );
+      final mutex = Mutex();
+      final session = open
+          ? MultiSessionMobileInferenceModelSession(
+              sessionId: 9,
+              modelType: ModelType.gemmaIt,
+              fileType: ModelFileType.task,
+              supportImage: false,
+              supportAudio: false,
+              generationMutex: mutex,
+              onClose: () {},
+            )
+          : build();
+      final turn = _turn(session);
+      final first = Completer<void>();
+      final sub = turn.text.listen((_) {
+        if (!first.isCompleted) first.complete();
+      });
+      final sink = await events;
+      sink.success({if (open) 'sessionId': 9, 'partialResult': 'Par'});
+      await first.future;
+
+      var cancelled = false;
+      unawaited(sub.cancel().then((_) => cancelled = true));
+      // The legacy stream sees a cancel at its next chunk, which a running
+      // generation sends.
+      if (!open) sink.success({'partialResult': 'is'});
+      await pumpEventQueue();
+      expect(stops, ['stop'], reason: 'native was not asked to stop');
+      expect(cancelled, isFalse, reason: 'the turn ended before native did');
+      if (open) {
+        expect(
+          mutex.isLocked,
+          isTrue,
+          reason: 'the lock went before native ended',
+        );
       }
 
-      expect(
-        await firstText(),
-        greaterThanOrEqualTo(const Duration(seconds: 1)),
+      // Native ends the stopped generation.
+      if (open) {
+        sink.success({'sessionId': 9, 'partialResult': '', 'done': true});
+      } else {
+        sink.endOfStream();
+      }
+      await pumpEventQueue();
+      expect(cancelled, isTrue);
+      expect(await turn.end, TurnEnd.stopped);
+      if (open) expect(mutex.isLocked, isFalse);
+    });
+
+    test('$lane session: a turn that ran to its end asks native for no '
+        'stop', () async {
+      final open = lane == 'open';
+      final stops = <String>[];
+      final events = _events();
+      _answer(open ? 'generateResponseAsyncForSession' : _generate);
+      _answer(
+        open ? 'stopGenerationForSession' : 'stopGeneration',
+        then: () => stops.add('stop'),
       );
-      // The next turn added nothing: the second is not counted again.
-      expect(await firstText(), lessThan(const Duration(seconds: 1)));
+      final turn = _turn(build());
+      final text = turn.text.toList();
+      final sink = await events;
+      sink.success({if (open) 'sessionId': 9, 'partialResult': 'ok'});
+      if (open) {
+        sink.success({'sessionId': 9, 'partialResult': '', 'done': true});
+      } else {
+        sink.endOfStream();
+      }
+      expect(await text, ['ok']);
+      expect(await turn.end, TurnEnd.endOfSequence);
+      expect(stops, isEmpty);
     });
   }
 }

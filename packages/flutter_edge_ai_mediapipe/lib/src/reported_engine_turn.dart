@@ -23,8 +23,9 @@ import 'package:flutter_edge_ai/engine.dart';
 /// of the turn. `end` completes after the text has closed.
 ///
 /// `metrics` completes with it: MediaPipe reports no numbers of a turn, so it
-/// holds only the time to the first text, clocked here from this call with
-/// [inputTime] (what the session spent on the turn's messages before it) added.
+/// holds only the time to the first text, clocked from this call, the turn's
+/// start: a wait for another session's turn is in it, input added before the
+/// turn is not.
 /// It is null for a turn that failed, was stopped or closed, or wrote no text.
 /// `exactEnd` is left out: MediaPipe ends a reply the same way when the model
 /// finished it and when the context window cut it.
@@ -34,7 +35,6 @@ EngineTurn reportedEngineTurn(
   required bool Function() closed,
   bool Function(Object error)? isCloseError,
   bool Function(Object error)? isContextLimit,
-  Duration inputTime = Duration.zero,
   required TurnEnd Function() completed,
 }) {
   final end = Completer<TurnEnd>();
@@ -72,7 +72,7 @@ EngineTurn reportedEngineTurn(
     onListen: () {
       source = text.listen(
         (chunk) {
-          if (chunk.isNotEmpty) firstText ??= inputTime + clock.elapsed;
+          if (chunk.isNotEmpty) firstText ??= clock.elapsed;
           out.add(chunk);
         },
         onError: (Object error, StackTrace stack) {

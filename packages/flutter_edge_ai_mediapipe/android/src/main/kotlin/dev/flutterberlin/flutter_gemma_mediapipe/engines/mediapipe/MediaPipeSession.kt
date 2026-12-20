@@ -135,7 +135,9 @@ class MediaPipeSession internal constructor(
      *  clone could not be taken (a dead session from an earlier failure). */
     private var snapshot: LlmInferenceSession? = null
 
-    /** Set by [close]; no input is taken after it. Guarded by [sessionLock]. */
+    /** Set by [close]; no input is taken after it. Written under
+     *  [sessionLock]; read without it by a count's wait. */
+    @Volatile
     private var closed = false
 
     /** True when the next input is the first of a turn and the snapshot has to
@@ -613,11 +615,13 @@ class MediaPipeSession internal constructor(
      */
     override fun sizeInTokens(prompt: String): Int {
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(snapshotWaitMs)
+        var warned = false
         while (true) {
             val left = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())
-            if (left <= 0 || !gate.awaitIdle(left)) {
-                throw IllegalStateException(engineBusy("the tokens were not counted"))
-            }
+            // A close wakes the wait (see [close]).
+            val idle = left > 0 && gate.awaitIdle(left) { closed }
+            check(!closed) { "The session is closed" }
+            if (!idle) throw IllegalStateException(engineBusy("the tokens were not counted"))
             try {
                 return synchronized(sessionLock) {
                     check(!closed) { "The session is closed" }
@@ -625,7 +629,10 @@ class MediaPipeSession internal constructor(
                 }
             } catch (e: IllegalStateException) {
                 if (e.message?.contains(BUSY_MARKER) != true) throw e
-                Log.w(TAG, "The engine started generating again; the count waits for it", e)
+                if (!warned) {
+                    warned = true
+                    Log.w(TAG, "The engine started generating again; the count waits for it", e)
+                }
                 Thread.sleep(BUSY_RETRY_MS)
             }
         }
@@ -649,5 +656,7 @@ class MediaPipeSession internal constructor(
             snapshot = null
             all.forEach { gate.release(it) }
         }
+        // A count waiting for the engine fails now, not when it is idle.
+        gate.wake()
     }
 }

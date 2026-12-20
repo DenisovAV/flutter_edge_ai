@@ -34,6 +34,37 @@ Object _turnError(Object error) =>
 /// A refused turn whose native session could not be rebuilt: the context the
 /// refusal promised to keep is gone and the session is unusable, so the turn
 /// ends as [TurnEnd.closed] instead of a context limit.
+/// How long a cancelled turn waits for native to end the generation it
+/// stopped, before the next turn may start anyway.
+const _nativeStopWait = Duration(seconds: 5);
+
+void _warn(String message) {
+  // Release builds too: a generation left running blocks the next turn.
+  // ignore: avoid_print
+  print('[flutter_edge_ai_mediapipe] WARNING: $message');
+}
+
+/// Asks native to stop the generation a cancelled subscription left running
+/// and waits until it has ended ([ended]), so the next turn never meets it.
+/// Neither platform stops on a cancelled event subscription.
+Future<void> _stopNative(
+  Future<void> Function() stop,
+  Future<void> ended,
+) async {
+  try {
+    await stop();
+  } catch (e) {
+    _warn('could not stop the generation of a cancelled turn: $e');
+  }
+  await ended.timeout(
+    _nativeStopWait,
+    onTimeout: () => _warn(
+      'the generation of a cancelled turn did not end within '
+      '${_nativeStopWait.inSeconds} s; the next turn starts anyway',
+    ),
+  );
+}
+
 final class _SessionLostError extends StateError {
   _SessionLostError(Object cause)
     : super(
@@ -66,12 +97,6 @@ base class MobileInferenceModelSession extends InferenceModelSession {
 
   /// [stopGeneration] was called during the current turn.
   bool _stopAsked = false;
-
-  /// How long the next turn's messages took to add. MediaPipe reads them, the
-  /// images included, as they are added, and on Android an add waits for the
-  /// generation of another session, so it is part of the turn's time to its
-  /// first text.
-  Duration _inputTime = Duration.zero;
 
   /// What the native session holds, so a turn can be taken back (rule A).
   final NativeTurnLog _log = NativeTurnLog();
@@ -136,7 +161,6 @@ base class MobileInferenceModelSession extends InferenceModelSession {
   Future<void> addQueryChunk(Message message) async {
     _assertRebuilt();
     _refuseVideo(message);
-    final adding = Stopwatch()..start();
     var messageToSend = message;
     if (message.isUser &&
         !_systemInstructionSent &&
@@ -176,7 +200,6 @@ base class MobileInferenceModelSession extends InferenceModelSession {
     }
     await platformService.addQueryChunk(finalPrompt);
     _log.stage(NativeText(finalPrompt));
-    _inputTime += adding.elapsed;
   }
 
   /// The model's reply as a prompt chunk, for a replay.
@@ -301,6 +324,11 @@ base class MobileInferenceModelSession extends InferenceModelSession {
     final completer = _responseCompleter = Completer<void>();
     try {
       final controller = _asyncResponseController = StreamController<String>();
+      // Native has ended the generation: its end, its error or a failed start.
+      final nativeEnded = Completer<void>();
+      void nativeEnd() {
+        if (!nativeEnded.isCompleted) nativeEnded.complete();
+      }
 
       // Store subscription for proper cleanup
       _eventSubscription = eventChannel.receiveBroadcastStream().listen(
@@ -319,6 +347,7 @@ base class MobileInferenceModelSession extends InferenceModelSession {
               );
               // A failed generation is over: no end follows it.
               controller.close();
+              nativeEnd();
             } else if (event is Map && event.containsKey('partialResult')) {
               final partial = event['partialResult'] as String;
               controller.add(partial);
@@ -328,6 +357,7 @@ base class MobileInferenceModelSession extends InferenceModelSession {
           }
         },
         onError: (error, st) {
+          nativeEnd();
           if (!controller.isClosed) {
             controller.addError(_turnError(error), st);
             // A failed or cancelled generation is over: neither Android's
@@ -336,6 +366,7 @@ base class MobileInferenceModelSession extends InferenceModelSession {
           }
         },
         onDone: () {
+          nativeEnd();
           if (!controller.isClosed) {
             controller.close();
           }
@@ -352,6 +383,7 @@ base class MobileInferenceModelSession extends InferenceModelSession {
         platformService.generateResponseAsync().then<void>(
           (_) {},
           onError: (Object e, StackTrace st) {
+            nativeEnd();
             if (controller.isClosed) return;
             controller.addError(e, st);
             controller.close();
@@ -378,8 +410,15 @@ base class MobileInferenceModelSession extends InferenceModelSession {
         if (identical(thrown, e)) rethrow;
         Error.throwWithStackTrace(thrown, st);
       } finally {
-        // Run to its end, or cancelled by the consumer, which this async*
-        // stream sees only at a chunk: a turn with text is kept either way.
+        // Cancelled by the consumer, which this async* stream sees only at the
+        // next chunk: native is still generating and is stopped first.
+        // A close, which stops native itself, or native's own end closes the
+        // controller; open, it is the consumer's cancel.
+        if (!ended && !controller.isClosed) {
+          _stopAsked = true;
+          await _stopNative(platformService.stopGeneration, nativeEnded.future);
+        }
+        // Run to its end, or cancelled: a turn with text is kept either way.
         if (!ended) await _endTurn(text.toString(), failed: false);
       }
     } finally {
@@ -395,15 +434,12 @@ base class MobileInferenceModelSession extends InferenceModelSession {
   @override
   EngineTurn startTurn() {
     _stopAsked = false;
-    final inputTime = _inputTime;
-    _inputTime = Duration.zero;
     return reportedEngineTurn(
       getResponseAsync(),
       stopped: () => _stopAsked,
       closed: () => isClosing,
       isCloseError: (e) => e is _SessionLostError,
       isContextLimit: (e) => e is ContextLimitException,
-      inputTime: inputTime,
       completed: () => TurnEnd.endOfSequence,
     );
   }
@@ -507,9 +543,6 @@ base class MultiSessionMobileInferenceModelSession
   /// Ends the turn that is running, if any; [closeSession] calls it.
   void Function()? _endRunningTurn;
 
-  /// See [MobileInferenceModelSession._inputTime].
-  Duration _inputTime = Duration.zero;
-
   /// What the native session holds, so a turn can be taken back (rule A).
   final NativeTurnLog _log = NativeTurnLog();
 
@@ -550,7 +583,6 @@ base class MultiSessionMobileInferenceModelSession
   Future<void> addQueryChunk(Message message) async {
     _assertNotClosed();
     _refuseVideo(message);
-    final adding = Stopwatch()..start();
     var messageToSend = message;
     if (message.isUser &&
         !_systemInstructionSent &&
@@ -583,7 +615,6 @@ base class MultiSessionMobileInferenceModelSession
     }
     await platformService.addQueryChunkToSession(sessionId, finalPrompt);
     _log.stage(NativeText(finalPrompt));
-    _inputTime += adding.elapsed;
   }
 
   /// See [MobileInferenceModelSession._endTurn]. [generated] is false for a
@@ -694,6 +725,14 @@ base class MultiSessionMobileInferenceModelSession
     var mutexHeld = false;
     var finished = false;
     final text = StringBuffer();
+    // The generation was asked for, and native has ended it (its done, its
+    // error or a failed start); a cancel in between stops it first.
+    var generationAsked = false;
+    var cancelling = false;
+    final nativeEnded = Completer<void>();
+    void nativeEnd() {
+      if (!nativeEnded.isCompleted) nativeEnded.complete();
+    }
 
     /// Ends the turn once: records it in [_log] (kept, or taken back from the
     /// native session) before the generation lock goes, then delivers
@@ -734,7 +773,10 @@ base class MultiSessionMobileInferenceModelSession
 
     // A close ends this turn: the native session it ran on is gone, and no
     // tagged done will come.
-    _endRunningTurn = () => unawaited(endTurn());
+    _endRunningTurn = () {
+      nativeEnd();
+      unawaited(endTurn());
+    };
 
     controller.onListen = () async {
       try {
@@ -759,6 +801,16 @@ base class MultiSessionMobileInferenceModelSession
             // A refused input comes with its own code and a session the native
             // side has already restored; _endTurn decides whether that
             // restore kept the history or it has to be replayed.
+            final code = event['code'];
+            if (code == 'CONTEXT_LIMIT' ||
+                code == 'ERROR' ||
+                event['done'] == true) {
+              nativeEnd();
+            }
+            if (cancelling) {
+              text.write(event['partialResult'] as String? ?? '');
+              return;
+            }
             if (event['code'] == 'CONTEXT_LIMIT') {
               unawaited(
                 endTurn(
@@ -798,9 +850,12 @@ base class MultiSessionMobileInferenceModelSession
             // rather than closing the whole channel via endOfStream).
             if (event['done'] == true) unawaited(endTurn());
           },
-          onError: (Object error, StackTrace st) =>
-              unawaited(endTurn(error: (error, st))),
+          onError: (Object error, StackTrace st) {
+            nativeEnd();
+            if (!cancelling) unawaited(endTurn(error: (error, st)));
+          },
         );
+        generationAsked = true;
         unawaited(
           platformService
               .generateResponseAsyncForSession(sessionId)
@@ -808,8 +863,10 @@ base class MultiSessionMobileInferenceModelSession
                 (_) {},
                 // A synchronous native failure (before any event) must surface
                 // and release the mutex, not hang the controller.
-                onError: (Object e, StackTrace st) =>
-                    unawaited(endTurn(error: (e, st))),
+                onError: (Object e, StackTrace st) {
+                  nativeEnd();
+                  if (!cancelling) unawaited(endTurn(error: (e, st)));
+                },
               ),
         );
       } catch (e, st) {
@@ -819,8 +876,19 @@ base class MultiSessionMobileInferenceModelSession
       }
     };
 
-    // Consumer cancelled / abandoned the stream: a stop. The mutex goes.
-    controller.onCancel = () => endTurn(cancelled: true);
+    // Consumer cancelled / abandoned the stream: a stop. Native is stopped
+    // and has ended before the mutex goes, so another session never meets it.
+    controller.onCancel = () async {
+      if (!finished && generationAsked && !nativeEnded.isCompleted) {
+        cancelling = true;
+        _stopAsked = true;
+        await _stopNative(
+          () => platformService.stopGenerationForSession(sessionId),
+          nativeEnded.future,
+        );
+      }
+      await endTurn(cancelled: true);
+    };
 
     return controller.stream;
   }
@@ -832,15 +900,12 @@ base class MultiSessionMobileInferenceModelSession
   @override
   EngineTurn startTurn() {
     _stopAsked = false;
-    final inputTime = _inputTime;
-    _inputTime = Duration.zero;
     return reportedEngineTurn(
       getResponseAsync(),
       stopped: () => _stopAsked,
       closed: () => isClosing,
       isCloseError: (e) => e is _SessionLostError,
       isContextLimit: (e) => e is ContextLimitException,
-      inputTime: inputTime,
       completed: () => TurnEnd.endOfSequence,
     );
   }

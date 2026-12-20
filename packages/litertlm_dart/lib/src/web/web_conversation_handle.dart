@@ -66,7 +66,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
-import 'dart:math' show max;
 import 'dart:typed_data';
 
 import '../ffi/native_turns.dart' show LiteRtLmTurnClosedException;
@@ -76,6 +75,7 @@ import '../api/conversation.dart' show ContextFullException;
 import '../api/message.dart' show messageFromChunk;
 import '../runtime/conversation_handle.dart';
 import '../runtime/errors.dart' show LiteRtLmNativeException;
+import '../runtime/gpu_artisan.dart' show isLiteRtLmContextFullMessage;
 import '../runtime/response_text.dart';
 import '../runtime/runtime_log.dart';
 import '../runtime/send_options.dart';
@@ -140,14 +140,10 @@ final class WebConversationHandle
   /// makes no conversation final for its size.
   final int _maxTokens;
 
-  /// The tokens the conversation this one was rebuilt from held, read when
-  /// it was replaced: the runtime prefills a preface only at the first send,
-  /// so a new conversation counts 0 until then (N5, 0.19.0 and 0.20.0).
-  int _replayedTokens = 0;
-
   /// The last token count above 0 that `getTokenCount()` gave for this
-  /// conversation or the ones it was rebuilt from: what a rebuild goes by,
-  /// because on 0.21.0 a cancelled conversation refuses `getTokenCount()`.
+  /// conversation or the ones it was rebuilt from: what [kvTokenCount] gives
+  /// while the runtime has no count (a stopped conversation refuses the call,
+  /// a rebuilt one counts 0 until its first send prefills its preface).
   int _knownTokens = 0;
 
   /// The entries of the runtime conversation's history (`getHistory()`),
@@ -157,25 +153,6 @@ final class WebConversationHandle
   /// replayed exchanges are its preface, which the history leaves out (P1).
   /// Set from the history itself when a reply with no chunk reads it.
   int _historyLength = 0;
-
-  /// Whether the runtime conversation was rebuilt here: until something is
-  /// prefilled on it (it counts 0 until then, N5), its first send prefills
-  /// the replayed history with the message, and a refusal's count holds both
-  /// (N7, 0.19.0 and 0.20.0).
-  bool _rebuilt = false;
-
-  /// Whether [_replayedTokens] is a count the runtime gave: set once a
-  /// conversation this one replaced had prefilled (a count above 0, which
-  /// holds the preface and the BOS token). Until then the size of what a
-  /// rebuild replays is unknown, and a refusal teaches nothing.
-  bool _replayedKnown = false;
-
-  /// A lower bound on the tokens the chat template adds to a message, learnt
-  /// from refusals (N7: "Input token ids are too long… X >= Y" counts what
-  /// that call would prefill). The web cannot read the template, as natively
-  /// the bundle's prefill lengths are read: the count less the message's
-  /// UTF-8 bytes is at most the overhead, as no token spans less than a byte.
-  int _overheadAtLeast = 0;
 
   /// The images the current runtime conversation holds: its preface's, its
   /// replayed exchanges' and every message sent on it since. A turn that
@@ -192,16 +169,12 @@ final class WebConversationHandle
   /// Why the conversation must be rebuilt, for the errors of a rebuild.
   String _rebuildCause = 'a stopped reply';
 
-  /// Set once the history alone fills the context window: the runtime
-  /// refused a message for its size ("Max number of tokens reached, the
-  /// context window is full." or "Input token ids are too long.", 0.19.0
-  /// and 0.20.0)
-  /// while the conversation already held [_maxTokens] tokens (N6: 128 of
-  /// 128), so a rebuild replaying that history is refused too. Every later
-  /// turn fails with [ContextFullException] without being sent, as natively
-  /// a session with no room left ends every turn at the context limit;
-  /// nothing is truncated. A message refused with room left is only left
-  /// out (N5).
+  /// Set once the history alone fills the context window
+  /// ([_historyLeavesNoRoom]), so a rebuild replaying it is refused too.
+  /// Every later turn fails with [ContextFullException] without being sent,
+  /// as natively a session with no room left ends every turn at the context
+  /// limit; nothing is truncated. A message refused with room left is only
+  /// left out.
   String? _contextFull;
 
   /// Why the conversation cannot continue (a history no rebuild can
@@ -222,44 +195,31 @@ final class WebConversationHandle
     return null;
   }
 
-  /// Whether, after the runtime refused [message] for its size, the history
-  /// alone leaves no room for any message, as natively a conversation whose
-  /// room is below its shortest prefill is (`liteRtLmPrefillFits`). [count]
-  /// is what the conversation holds (`getTokenCount()`; the runtime does not
-  /// count a refused message, N5). Final when the history fills the window,
-  /// or when the room left is at most the template's overhead learnt from
-  /// refusals plus one token, the least a message's text takes.
+  /// Whether, after the runtime refused [message] for its size, no message
+  /// fits beside the history: it fills the window by [count]
+  /// (`getTokenCount()`), or [error] says so. A refusal counts the tokens of
+  /// the message, with everything before it that is in the same prefill or
+  /// in the context already; no token spans less than a byte of text, so
+  /// what is left without the message's bytes is there for any message.
   bool _historyLeavesNoRoom(
     int? count,
     Map<String, Object?> message,
     Object error,
   ) {
-    if (_maxTokens <= 0) return false;
-    // A rebuilt conversation that has prefilled counts the replayed history
-    // too; until then (0), and when it does not answer, the count is the one
-    // it was rebuilt from.
-    final held = count != null && count > 0
-        ? count
-        : (_rebuilt ? _replayedTokens : 0);
-    // Learnt only where what precedes the message is a known count: a
-    // rebuilt conversation's first call prefills the replayed history (the
-    // preface and the BOS token included, as the count it was rebuilt from
-    // has them), then the message. A conversation that never prefilled has
-    // no such count, so neither its first call (its preface, the BOS token)
-    // nor a rebuild of it teaches anything. Once a conversation has
-    // prefilled, a count is the message alone, refused for being longer than
-    // the window: with the replay taken off it bounds nothing (a token is at
-    // least a byte), which is harmless.
-    final counts = RegExp(r'(\d+) >= \d+').firstMatch('$error');
-    if (counts != null && _rebuilt && _replayedKnown) {
-      if (_textBytes(message) case final bytes?) {
-        final turnTokens = int.parse(counts.group(1)!) - _replayedTokens;
-        _overheadAtLeast = max(_overheadAtLeast, turnTokens - bytes);
-      }
-    }
-    final room = _maxTokens - held;
-    return room <= 0 || (_overheadAtLeast > 0 && room <= _overheadAtLeast + 1);
+    if (_maxTokens > 0 && (count ?? 0) >= _maxTokens) return true;
+    final bytes = _textBytes(message);
+    final counts = _refusedCounts.firstMatch('$error');
+    if (bytes == null || counts == null) return false;
+    final held = int.parse(counts.group(1) ?? '0');
+    final tokens = held + int.parse(counts.group(2)!);
+    return tokens - bytes + 1 >= int.parse(counts.group(3)!);
   }
+
+  /// The counts of a refusal: "X >= limit", or "S tokens in the context + N
+  /// input tokens >= limit".
+  static final _refusedCounts = RegExp(
+    r'(?:(\d+) tokens in the context \+ )?(\d+)(?: input tokens)? >= (\d+)',
+  );
 
   /// The UTF-8 bytes of [message]'s text, or null when it holds anything
   /// else (media, a tool response), whose tokens cannot be bounded here.
@@ -300,10 +260,6 @@ final class WebConversationHandle
     return text.contains('WEBGPU_DEVICE_LOST') ||
         text.contains('WebGpuDeviceLostError');
   }
-
-  static bool _isContextFull(Object error) =>
-      '$error'.contains('Max number of tokens reached') ||
-      '$error'.contains('Input token ids are too long');
 
   static String _tooLongMessage(Object error) =>
       'The message did not fit the room the context window has left: '
@@ -661,7 +617,7 @@ final class WebConversationHandle
               _historyLength += 1;
               if (_isWebGpuDeviceLost(error)) {
                 _rebuildCause = 'a lost WebGPU device';
-              } else if (_isContextFull(error)) {
+              } else if (isLiteRtLmContextFullMessage('$error')) {
                 _rebuildCause = 'a message too long for the context window';
                 _lastTurnEnd = NativeLastTurnEnd.contextFull;
               } else {
@@ -1063,10 +1019,15 @@ final class WebConversationHandle
     for (final turn in _liveTurns) {
       turn.stopAsked = true;
     }
-    if (_streaming case final turn? when turn.sent) {
-      _stopJs(turn, 'it was stopped');
-    }
+    if (_streaming case final turn?) _end(turn, 'it was stopped');
   }
+
+  /// Ends [turn], which holds the page: its generation is cancelled, or, when
+  /// its message is not sent yet, the call it waits for (a rebuild, a count)
+  /// gets [drainTimeout] to end.
+  void _end(_Turn turn, String why) => turn.sent
+      ? _stopJs(turn, why)
+      : _armDrain(turn, '$why before its message was sent');
 
   /// `conversation.cancel()` for [turn], whose stream is running, with the
   /// drain timer armed: a generation that does not end within
@@ -1153,7 +1114,7 @@ final class WebConversationHandle
     try {
       next = await _rebuild(replay);
     } catch (e) {
-      if (_isContextFull(e)) {
+      if (isLiteRtLmContextFullMessage('$e')) {
         _lastTurnEnd = NativeLastTurnEnd.contextFull;
         throw ContextFullException(_contextFull = _contextFullMessage(e));
       }
@@ -1163,24 +1124,8 @@ final class WebConversationHandle
       );
     }
     final old = _conversation;
-    // A conversation refused before anything was prefilled on it counts 0
-    // (N5) but still holds the history it was rebuilt with: the count it was
-    // rebuilt from stays. One that prefilled counts all of it (the history
-    // only grows; a refused message is neither counted nor replayed).
-    final replaced = await _fence();
-    if (replaced == null) {
-      // On @litert-lm/core 0.21.0 a cancelled conversation refuses
-      // getTokenCount(): _knownTokens, its last count, stands in for
-      // kvTokenCount() / room <= 0, but is never marked exact for
-      // _overheadAtLeast in _historyLeavesNoRoom().
-      _replayedKnown = false;
-      _replayedTokens = _knownTokens;
-    } else if (replaced > 0) {
-      _replayedTokens = replaced;
-      _replayedKnown = true;
-      _knownTokens = replaced;
-    }
-    _rebuilt = true;
+    final held = await _fence();
+    if (held != null && held > 0) _knownTokens = held;
     _conversation = next;
     _completed.clear();
     _jsCancelled = false;
@@ -1242,14 +1187,11 @@ final class WebConversationHandle
 
   /// `@litert-lm/core`'s `Conversation.getTokenCount()`, holding the page
   /// lock, after the conversation is rebuilt from a stop or failure that left
-  /// it refusing sends (as [cloneHandle] does). A rebuilt conversation counts
-  /// 0 until its next message, which prefills the replayed history with it
-  /// (N5): until then its count is the one of the conversation it replaced,
-  /// which holds that history. A rebuild that fails fails this call with the
-  /// rebuild's error, as it fails [cloneHandle] and the next send. On 0.21.0
-  /// a stopped conversation no longer counts, so after a stop it is the count
-  /// before the stopped message, until the next one; once no rebuild can
-  /// continue the conversation, every later call gives that count.
+  /// it refusing sends (as [cloneHandle] does). A rebuild that fails fails
+  /// this call with the rebuild's error, as it fails [cloneHandle] and the
+  /// next send. While the runtime has no count, after a stop until the next
+  /// message and once no rebuild can continue the conversation, it is the
+  /// last one ([_knownTokens]).
   @override
   Future<int> kvTokenCount() => _sideCall(() async {
     if (_mustRebuild && _deadEnd() == null) await _rebuildConversation();
@@ -1264,8 +1206,7 @@ final class WebConversationHandle
       );
     }
     final held = count.toDartDouble.toInt();
-    if (held > 0) _knownTokens = held;
-    return held == 0 && _rebuilt ? _replayedTokens : held;
+    return held == 0 ? _knownTokens : _knownTokens = held;
   });
 
   @override
@@ -1319,12 +1260,8 @@ final class WebConversationHandle
       }
       handle
         .._replayed = _replayed
-        .._replayedTokens = _replayedTokens
         .._knownTokens = _knownTokens
-        .._replayedKnown = _replayedKnown
-        .._rebuilt = _rebuilt
         .._historyLength = _historyLength
-        .._overheadAtLeast = _overheadAtLeast
         .._images = _images
         .._completed.addAll(_completed);
       return handle;
@@ -1378,12 +1315,7 @@ final class WebConversationHandle
         // Abort the JS generation before the engine is torn down: deleting
         // the engine while an iterator's next() still resolves against this
         // conversation would free what it reads.
-        if (streaming.sent) {
-          _stopJs(streaming, 'its conversation closed');
-        } else {
-          // Still rebuilding the conversation inside the module.
-          _armDrain(streaming, 'its conversation closed during a rebuild');
-        }
+        _end(streaming, 'its conversation closed');
         await streaming.ended.future;
         if (_pageLock.poison case final poison?) throw poison;
       }

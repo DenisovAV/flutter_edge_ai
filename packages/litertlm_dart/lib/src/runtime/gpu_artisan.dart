@@ -196,9 +196,8 @@ String gpuArtisanUnreadBundle(String modelPath) =>
 
 /// Whether [message], a failed turn's error, is LiteRT-LM saying the context
 /// window is full: a decode that filled it (`RESOURCE_EXHAUSTED`) or an input
-/// that does not fit what is left (`INVALID_ARGUMENT`). Read only when the
-/// library keeps no turn-end record (Google's GPU_ARTISAN library), the
-/// texts measured with it on LiteRT-LM 0.20.1 (2026-12-04).
+/// that does not fit what is left (`INVALID_ARGUMENT`). Read where LiteRT-LM
+/// keeps no turn-end record: Google's GPU_ARTISAN library and the web runtime.
 bool isLiteRtLmContextFullMessage(String message) =>
     message.contains(
       'Max number of tokens reached, the context window is '
@@ -207,6 +206,10 @@ bool isLiteRtLmContextFullMessage(String message) =>
     message.contains(
       'Input token ids are too long. Exceeding the maximum '
       'number of tokens allowed',
+    ) ||
+    message.contains(
+      'Not enough space left in the context window for the '
+      'input',
     );
 
 var _gpuArtisanLimitsNoted = false;

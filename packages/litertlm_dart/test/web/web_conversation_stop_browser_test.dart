@@ -874,50 +874,8 @@ void main() {
       );
     });
 
-    test('the largest overhead learnt holds', () async {
-      setOnPage('tokenCount', 4000);
-      await exchange(conversation, 'One', 'Uno');
-      await refused('Hi', '__contextFull');
-      // At least 11 tokens of template (30 tokens, 19 bytes), then a refusal
-      // that alone bounds it at 7.
-      await refused('Hello there, friend', '__tooLong', '4030,4096');
-      await refused('Hi', '__tooLong', '4009,4096');
-      setOnPage('tokenCount', 4084);
-      await exchange(conversation, 'Two', 'Dos');
-
-      // 12 tokens of room are within the 11 learnt, plus one.
-      expect(
-        await refused('Hi', '__contextFull'),
-        errorWith<ContextFullException>('of this conversation is full'),
-      );
-    });
-
-    test('a rebuilt conversation refused before it prefilled still counts '
-        'the history it replays', () async {
-      setOnPage('tokenCount', 4000);
-      await exchange(conversation, 'One', 'Uno');
-      await refused('Hi', '__contextFull');
-      // Refused on the rebuilt conversation before anything was prefilled:
-      // it counts 0, and teaches nothing (no count).
-      await refused('Hi', '__contextFull');
-
-      // The next rebuild still replays 4000 tokens, so this count is 9 for
-      // 'Hi': 96 tokens of room take a message.
-      expect(
-        await refused('Hi', '__tooLong', '4009,4096'),
-        errorWith<ContextFullException>('Send a shorter message'),
-      );
-      // Had the count been read as 0, the overhead learnt would be 4007, and
-      // this conversation, back to counting 4000, would end here.
-      await exchange(conversation, 'Two', 'Dos');
-      expect(
-        await refused('Hi', '__contextFull'),
-        errorWith<ContextFullException>('Send a shorter message'),
-      );
-    });
-
-    test('a new conversation\'s first refusal, which counts its preface too, '
-        'teaches nothing', () async {
+    test('a new conversation whose preface leaves no room ends at its first '
+        'refusal', () async {
       final prefaced = await engine.createConversation(
         ConversationConfig(initialMessages: [Message.user('Remember this.')]),
       );
@@ -930,69 +888,78 @@ void main() {
 
       expect(
         await reply,
-        errorWith<ContextFullException>('Send a shorter message'),
+        errorWith<ContextFullException>('of this conversation is full'),
       );
     });
 
-    test('a rebuild of a conversation that never prefilled teaches nothing: '
-        'what it replays has no count', () async {
-      setOnPage('tokenCount', 4000);
-      final prefaced = await engine.createConversation(
-        ConversationConfig(initialMessages: [Message.user('Remember this.')]),
-      );
-      Future<Object?> refusedOn(String text, String how, [String? counts]) {
-        final reply = prefaced
-            .sendMessageStream(Message.user(text))
-            .drain<void>()
-            .then<Object?>((_) => null, onError: (Object e) => e);
-        return settle().then((_) {
-          js(how, counts);
-          return reply;
-        });
-      }
+    /// 0.21.0's refusal of a message behind what the conversation holds.
+    String noSpace(int held, int input) =>
+        'Not enough space left in the context window for the input: $held '
+        'tokens in the context + $input input tokens >= 4096 max number of '
+        'tokens.';
 
-      // Refused before anything was prefilled, then refused again on the
-      // rebuild, whose count holds the preface (4000 tokens) too.
-      await refusedOn('Long', '__contextFull');
-      await refusedOn('Hi', '__tooLong', '4009,4096');
-      // A shorter turn is answered, and the history counts 4000.
-      await exchange(prefaced, 'Short', 'Ok');
-
-      // 96 tokens of room take a message.
+    test('a message refused for the space the history leaves is too long, and '
+        'a shorter one is answered', () async {
+      await exchange(conversation, 'One', 'Uno');
       expect(
-        await refusedOn('Hi', '__contextFull'),
+        await refused('word ' * 20, '__fail', noSpace(4020, 90)),
         errorWith<ContextFullException>('Send a shorter message'),
+      );
+      expect(lastEnd(), web.NativeLastTurnEnd.contextFull);
+
+      await exchange(conversation, 'Short', 'Ok');
+    });
+
+    test('a message refused for the space the history leaves ends the '
+        'conversation when no message would fit it', () async {
+      await exchange(conversation, 'One', 'Uno');
+      expect(
+        await refused('Hi', '__fail', noSpace(4090, 9)),
+        errorWith<ContextFullException>('of this conversation is full'),
       );
     });
 
-    test(
-      'a refused message with a part that is not text teaches nothing',
-      () async {
-        setOnPage('tokenCount', 4090);
-        await exchange(conversation, 'One', 'Uno');
-        await refused('Hi', '__contextFull');
-        final reply = web
-            .conversationHandle(conversation)
-            .chatRawMessage(
-              jsonEncode({
-                'role': 'user',
-                'content': [
-                  {'type': 'text', 'text': 'Hi'},
-                  {'type': 'tool_response', 'name': 'f', 'response': 1},
-                ],
-              }),
-            )
-            .drain<void>()
-            .then<Object?>((_) => null, onError: (Object e) => e);
-        await settle();
-        js('__tooLong', '4099,4096');
+    test('a history that no longer fits after a stop ends the conversation at '
+        'the next refusal', () async {
+      setOnPage('cancelBlocksHistory', true);
+      addTearDown(() => setOnPage('cancelBlocksHistory', false));
+      setOnPage('tokenCount', 4000);
+      await exchange(conversation, 'One', 'Uno');
+      // The stopped reply filled the window; nothing counts it.
+      await stoppedExchange(conversation, 'Two', 'Do');
 
-        expect(
-          await reply,
-          errorWith<ContextFullException>('Send a shorter message'),
-        );
-      },
-    );
+      expect(
+        await refused('Three', '__tooLong', '4110,4096'),
+        errorWith<ContextFullException>('of this conversation is full'),
+      );
+    });
+
+    test('a refused message with a part that is not text does not end the '
+        'conversation: its tokens are not bounded by its text', () async {
+      setOnPage('tokenCount', 4090);
+      await exchange(conversation, 'One', 'Uno');
+      await refused('Hi', '__contextFull');
+      final reply = web
+          .conversationHandle(conversation)
+          .chatRawMessage(
+            jsonEncode({
+              'role': 'user',
+              'content': [
+                {'type': 'text', 'text': 'Hi'},
+                {'type': 'tool_response', 'name': 'f', 'response': 1},
+              ],
+            }),
+          )
+          .drain<void>()
+          .then<Object?>((_) => null, onError: (Object e) => e);
+      await settle();
+      js('__tooLong', '4099,4096');
+
+      expect(
+        await reply,
+        errorWith<ContextFullException>('Send a shorter message'),
+      );
+    });
 
     test('a rebuild the runtime refuses for it is a ContextFullException, '
         'and so is every later message', () async {
@@ -1426,7 +1393,7 @@ void main() {
             isA<web.LiteRtLmPagePoisonedError>().having(
               (e) => e.message,
               'message',
-              contains('during a rebuild'),
+              contains('before its message was sent'),
             ),
           ),
         ),
@@ -1437,6 +1404,39 @@ void main() {
         errorWith<web.LiteRtLmPagePoisonedError>('Reload the page'),
       );
     });
+
+    for (final (name, hold, rebuilding) in [
+      ('a rebuild', 'holdHistory', true),
+      ('the count before the send', 'holdFence', false),
+    ]) {
+      test('a stop during $name that never ends poisons the page', () async {
+        setOnPage('stuckOnCancel', false);
+        final lock = web.LiteRtLmPageLock();
+        final engine = await webEngine(lock: lock);
+        final conversation = await engine.createConversation();
+        await exchange(conversation, 'One', 'Uno');
+        if (rebuilding) await stoppedExchange(conversation, 'Two', 'Do');
+        setOnPage(hold, true);
+        addTearDown(() => setOnPage(hold, false));
+        final reply = conversation
+            .sendMessageStream(Message.user('Three'))
+            .drain<void>()
+            .then<Object?>((_) => null, onError: (Object e) => e);
+        await settle();
+
+        late Object? error;
+        await printsOf(() async {
+          conversation.cancel();
+          error = await reply.timeout(const Duration(seconds: 5));
+        });
+
+        expect(lock.poison?.message, contains('before its message was sent'));
+        expect(
+          error,
+          errorWith<web.LiteRtLmPagePoisonedError>('Reload the page'),
+        );
+      });
+    }
 
     test(
       'ends the reply a caller awaits with the poisoned page, on close',
@@ -1731,7 +1731,7 @@ void main() {
 
         await stoppedExchange(conversation, 'Two', 'Do');
         // Fail the rebuilt turn before any prefill so next.getTokenCount()
-        // returns 0 and only _replayedTokens preserves 42.
+        // returns 0 and only the count before the stop is left.
         final failed = conversation
             .sendMessageStream(Message.user('Three'))
             .drain<void>()
@@ -1837,7 +1837,7 @@ void main() {
         await exchange(conversation, 'Three', 'Tres');
 
         final tooLong = conversation
-            .sendMessageStream(Message.user('a'))
+            .sendMessageStream(Message.user('a' * 105))
             .drain<void>()
             .then<Object?>((_) => null, onError: (Object e) => e);
         await settle();
@@ -1865,35 +1865,6 @@ void main() {
 
       await exchange(conversation, 'Three', 'Tres');
       expect(list('sent'), hasLength(2));
-    });
-
-    test('stale _knownTokens after a 0.21.0 cancel does not poison '
-        '_overheadAtLeast or trip permanent contextFull', () async {
-      setOnPage('maxNumTokens', 100);
-      addTearDown(() => setOnPage('maxNumTokens', 4096));
-      final smallEngine = await web.createWebEngine(
-        webConfig(tokens: 100),
-        pageLock: web.LiteRtLmPageLock(),
-      );
-      addTearDown(smallEngine.close);
-      expect(smallEngine.maxNumTokens, 100);
-      setOnPage('tokenCount', 42);
-      final conversation = await smallEngine.createConversation();
-      await exchange(conversation, 'One', 'Uno');
-      expect(await conversation.getTokenCount(), 42);
-
-      await stoppedExchange(conversation, 'Two', 'Do');
-      // If _replayedKnown were true with stale 42, 110 - 42 - 1 = 67 would
-      // exceed remaining room (58) and permanently mark the conversation full.
-      final tooLong = conversation
-          .sendMessageStream(Message.user('a'))
-          .drain<void>()
-          .then<Object?>((_) => null, onError: (Object e) => e);
-      await settle();
-      js('__tooLong', '110,100');
-      expect(await tooLong, isA<ContextFullException>());
-
-      await exchange(conversation, 'Four', 'Cuatro');
     });
 
     test('cancel during _settleEmptyTurn forces a rebuild on the next '

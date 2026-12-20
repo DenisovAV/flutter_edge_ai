@@ -638,6 +638,12 @@ void main() {
 
     final standard = await embed(null);
     final same = await embed(140);
+    if (_onNpu) {
+      // Compiled for one budget.
+      expect(_cos(standard, same), greaterThan(0.99999));
+      await expectLater(embed(70), throwsArgumentError);
+      return;
+    }
     final small = await embed(70);
     final again = await embed(null);
     _log(

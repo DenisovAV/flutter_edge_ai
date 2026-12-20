@@ -82,8 +82,6 @@ String appNativeLibraryDirOf(String os, String executableDir) => switch (os) {
   _ => executableDir,
 };
 
-/// The host this process runs on, with what only the app's platform layer
-/// can answer coming from [platform].
 /// [host], for a load the caller gave a prepared [dispatchDir]: the Intel
 /// stack is checked in that directory, not beside the executable, and the
 /// directory is the one a dispatch loads from. Null [dispatchDir]: [host].
@@ -129,12 +127,11 @@ final class _PreparedDirNpuHost implements LiteRtLmNpuHost {
   @override
   String? unreachable(NpuStack vendor) => _host.unreachable(vendor);
 
-  /// [_dir], under the same one-vendor guard as a prepared directory
-  /// ([claimNpuVendorWhile]). NVIDIA is refused: its runtimes are loaded by
-  /// full path and its dispatch staged by this package, which a directory
-  /// the caller prepared skips.
+  /// [_dir], unless another vendor's dispatch is loaded in this process.
+  /// NVIDIA is refused: its runtimes are loaded by full path and its dispatch
+  /// staged by this package, which a directory the caller prepared skips.
   @override
-  Future<String> prepareDispatchDir(NpuStack vendor) {
+  Future<String> prepareDispatchDir(NpuStack vendor) async {
     if (vendor == NpuStack.nvidiaTensorRtRtx) {
       throw NpuDispatchUnavailableException(
         'Backend.npu(dispatchDir:) is not supported for ${vendor.label}: '
@@ -142,10 +139,13 @@ final class _PreparedDirNpuHost implements LiteRtLmNpuHost {
         'Pass Backend.npu() without a directory',
       );
     }
-    return claimNpuVendorWhile(vendor, () async => _dir);
+    _refuseForeignDispatch(vendor);
+    return _dir;
   }
 }
 
+/// The host this process runs on, with what only the app's platform layer
+/// can answer coming from [platform].
 final class LiteRtLmPlatformNpuHost implements LiteRtLmNpuHost {
   const LiteRtLmPlatformNpuHost(this.platform);
 
@@ -166,36 +166,18 @@ final class LiteRtLmPlatformNpuHost implements LiteRtLmNpuHost {
   String? unreachable(NpuStack vendor) =>
       npuUnreachable(vendor, operatingSystem, platformNpuProbes);
 
-  /// [prepareNpuDispatchDir], refusing NVIDIA after another vendor's
-  /// dispatch directory was prepared in this isolate, and another vendor
-  /// after NVIDIA's ([npuOtherVendorRefusal]).
+  /// [prepareNpuDispatchDir], unless another vendor's dispatch is loaded in
+  /// this process.
   @override
-  Future<String> prepareDispatchDir(NpuStack vendor) => claimNpuVendorWhile(
-    vendor,
-    () => prepareNpuDispatchDir(vendor, platform),
-  );
+  Future<String> prepareDispatchDir(NpuStack vendor) async {
+    _refuseForeignDispatch(vendor);
+    return prepareNpuDispatchDir(vendor, platform);
+  }
 }
 
-/// The vendor whose dispatch directory was prepared first in this isolate
-/// (or is being prepared: [claimNpuVendorWhile] holds it from before its
-/// await), how many preparations are in flight, and whether one succeeded.
-NpuStack? _claimedNpuVendor;
-int _pendingNpuClaims = 0;
-bool _npuClaimCommitted = false;
-
-/// Runs [prepare] for [vendor] under the one-vendor guard
-/// ([npuOtherVendorRefusal]): the vendor is claimed before [prepare] starts,
-/// so two loads of different vendors cannot both pass the check across the
-/// await. A claim whose every preparation failed is released (LiteRT never
-/// loaded that dispatch); one that succeeded stays for the isolate.
-@visibleForTesting
-Future<String> claimNpuVendorWhile(
-  NpuStack vendor,
-  Future<String> Function() prepare,
-) async {
-  if (npuOtherVendorRefusal(_claimedNpuVendor, vendor) case final reason?) {
-    throw NpuDispatchUnavailableException(reason);
-  }
+/// Throws when another vendor's dispatch is loaded in this process
+/// ([npuForeignDispatchRefusal]).
+void _refuseForeignDispatch(NpuStack vendor) {
   if (npuForeignDispatchRefusal(
         vendor,
         Platform.operatingSystem,
@@ -204,57 +186,12 @@ Future<String> claimNpuVendorWhile(
       case final reason?) {
     throw NpuDispatchUnavailableException(reason);
   }
-  _claimedNpuVendor ??= vendor;
-  _pendingNpuClaims++;
-  try {
-    final dir = await prepare();
-    _npuClaimCommitted = true;
-    return dir;
-  } finally {
-    _pendingNpuClaims--;
-    if (!_npuClaimCommitted && _pendingNpuClaims == 0) {
-      _claimedNpuVendor = null;
-    }
-  }
-}
-
-/// Forgets the claimed vendor, for tests only.
-@visibleForTesting
-void debugResetNpuVendorClaim() {
-  _claimedNpuVendor = null;
-  _pendingNpuClaims = 0;
-  _npuClaimCommitted = false;
-}
-
-/// Why [vendor]'s dispatch cannot be prepared in a process that prepared
-/// [first]'s, or null when it can.
-///
-/// LiteRT's dispatch is process-wide: the first NPU load that initializes it
-/// keeps its vendor, and a later load of another vendor's dispatch only logs
-/// "ignoring different requested library" and runs on the first. On Windows
-/// x64 that would put an Intel bundle on NVIDIA's dispatch or the reverse, so
-/// a load that would mix NVIDIA with another vendor is refused instead. Kept
-/// per isolate, which is where loads prepare their dispatch (the caller's);
-/// a prepared vendor whose engine then failed to create still counts, though
-/// LiteRT would not have kept it. The vendors that predate NVIDIA keep
-/// LiteRT's behaviour.
-@visibleForTesting
-String? npuOtherVendorRefusal(NpuStack? first, NpuStack vendor) {
-  if (first == null || first == vendor) return null;
-  if (first != NpuStack.nvidiaTensorRtRtx &&
-      vendor != NpuStack.nvidiaTensorRtRtx) {
-    return null;
-  }
-  return 'this process already prepared the ${first.label} NPU dispatch, and '
-      "LiteRT's NPU dispatch is process-wide: one process uses one NPU vendor. "
-      'Run the ${vendor.label} load in a new process';
 }
 
 /// The dispatch file names whose presence in the process rules out
-/// [vendor]'s on [operatingSystem]: the other side of the NVIDIA / other
-/// vendor split ([npuOtherVendorRefusal]), by the name each is loaded under
-/// (on Linux NVIDIA's staged link resolves to the bundled file, so both
-/// names count). Empty where no such pair exists.
+/// [vendor]'s on [operatingSystem]: NVIDIA's for another vendor, another
+/// vendor's for NVIDIA. On Linux NVIDIA's staged link resolves to the bundled
+/// file, so both names count. Empty where no such pair exists.
 @visibleForTesting
 List<String> npuForeignDispatchNames(NpuStack vendor, String operatingSystem) =>
     switch ((vendor == NpuStack.nvidiaTensorRtRtx, operatingSystem)) {
@@ -272,15 +209,13 @@ List<String> npuForeignDispatchNames(NpuStack vendor, String operatingSystem) =>
     };
 
 /// Why [vendor]'s dispatch cannot be prepared because another vendor's is
-/// already loaded in this process ([isLoaded] asks the process, not this
-/// isolate: another isolate, or another copy of this package, may have
-/// loaded it), or null.
+/// already loaded in this process ([isLoaded]), or null.
 ///
-/// What it does not catch: two isolates that claim different vendors at the
-/// same moment can both pass before either dispatch is loaded (the
-/// per-isolate claim, [claimNpuVendorWhile], serialises one isolate only),
-/// and a dispatch LiteRT has unloaded is no longer visible, though LiteRT's
-/// process-wide choice of vendor may outlive it.
+/// LiteRT's dispatch is process-wide and is never unloaded: a later load of
+/// another vendor's only logs "ignoring different requested library" and runs
+/// on the first. The process is asked, not this isolate, so a load whose
+/// engine failed before LiteRT loaded a dispatch rules nothing out. Two loads
+/// of different vendors started at the same moment can both pass.
 @visibleForTesting
 String? npuForeignDispatchRefusal(
   NpuStack vendor,
@@ -465,21 +400,15 @@ typedef NpuDispatch = ({
   ({bool neonGreedySampling, bool hwCacheUpdate, bool hwPle})? executorFlags,
 });
 
-/// The NPU executor flags other than the mask, as every NPU load had them up
-/// to LiteRT-LM v0.19.1, where all four flags defaulted to on. v0.20.0
-/// (upstream fd79fb15) resolves an unset flag from the bundle's NPU executor
-/// metadata, else off, which would change the decode path of every NPU bundle
-/// we know; so they are set explicitly until the new defaults are measured per
-/// vendor (0.20 migration decision D5).
+/// The NPU executor flags other than the mask, all on. LiteRT-LM would resolve
+/// an unset one from the bundle's NPU executor metadata, else off, and every
+/// bundle measured here ran with them on.
 const ({bool neonGreedySampling, bool hwCacheUpdate, bool hwPle})
 npuExecutorFlags = (neonGreedySampling: true, hwCacheUpdate: true, hwPle: true);
 
-/// The NPU executor flags an LLM load on [vendor] sets: [npuExecutorFlags]
-/// for the vendors that ran with them up to v0.19.1 (Qualcomm, Google Tensor,
-/// MediaTek, Intel); null for Apple Core AI and NVIDIA TensorRT-RTX, which
-/// never ran with them, so LiteRT-LM's own resolution applies (the bundle's
-/// NPU executor metadata, else off; the one Core AI run, 2026-12-07, set
-/// nothing).
+/// The NPU executor flags an LLM load on [vendor] sets: [npuExecutorFlags], or
+/// null (LiteRT-LM's own resolution) for Apple Core AI and NVIDIA TensorRT-RTX,
+/// which run without them.
 ({bool neonGreedySampling, bool hwCacheUpdate, bool hwPle})?
 npuExecutorFlagsFor(NpuStack vendor) => switch (vendor) {
   NpuStack.qualcomm ||
@@ -492,34 +421,19 @@ npuExecutorFlagsFor(NpuStack vendor) => switch (vendor) {
 /// What an LLM engine on [vendor]'s NPU sets `use_hw_masking_for_npu` to for
 /// the bundle at [path] ([bundle]: null when the file could not be read).
 ///
-/// Qualcomm, Tensor and MediaTek: on, explicitly — the value they ran with up
-/// to LiteRT-LM v0.19.1, where it was the default; v0.20.0 resolves an unset
-/// flag to the bundle's metadata, else off, so it is set until the new default
-/// is measured per vendor (see [npuExecutorFlags], decision D5).
+/// Qualcomm, Tensor and MediaTek: on, as every bundle measured here ran.
 ///
-/// Intel: off (false), because with it on LiteRT sets up the kWH HW mask
-/// method, which Intel preview NPUs (LunarLake/PantherLake) did not fully
-/// support → CFG check failure 0xc0000409 (per Matt Kreileder's Intel NPU
-/// pipeline instructions). Up to LiteRT-LM v0.19.1 the flag defaulted to on,
-/// so off had to be set; from v0.20.0 (fd79fb15) off is LiteRT-LM's own
-/// default (an unset flag resolves to the bundle's NPU executor metadata,
-/// else off). It stays explicit, so that no bundle's metadata turns the kWH
-/// method back on. On, explicitly, for a bundle whose `tf_lite_aux` section
-/// is one of [intelBrokenNpuMaskAux] (Intel's public Gemma 4 26B A4B
-/// for Panther Lake), whose NPU-compiled mask graphs are wrong: the masks are
-/// then computed by the runtime. Every other Intel bundle, including the
-/// Panther Lake ones whose mask graphs are compiled for the NPU and right
-/// (Intel's 12Bs, Google's E2B `_intel_PTL`), stays off.
-///
-/// Only an aux section stamped for the Panther Lake NPU, of a listed length,
-/// is hashed ([sha256OfRange], off the calling isolate by default); a hash
-/// that cannot be read is logged and counts as unlisted.
+/// Intel: off, explicitly, so that no bundle's metadata turns it on: Panther
+/// Lake and Lunar Lake NPUs do not fully support the mask method LiteRT then
+/// uses, and the process ends with 0xc0000409. On only for a bundle whose
+/// `tf_lite_aux` section is one of [intelBrokenNpuMaskAux]: the runtime then
+/// computes the masks its NPU graphs get wrong. Only an aux section stamped
+/// for Panther Lake, of a listed length, is hashed ([sha256OfRange], off the
+/// calling isolate by default); a hash that cannot be read is logged and
+/// counts as unlisted.
 ///
 /// Apple Core AI and NVIDIA TensorRT-RTX: null, LiteRT-LM's own resolution
-/// (the bundle's NPU executor metadata, else off). The one Core AI run
-/// (2026-12-07, LiteRT-LM 0.21 nightly through its Python API) set nothing;
-/// NVIDIA's generic bundles take LiteRT-LM's compiled-model executor, which
-/// does not read the flag.
+/// (the bundle's NPU executor metadata, else off).
 Future<bool?> npuHwMasking(
   NpuStack vendor,
   BundleInfo? bundle, {
@@ -759,9 +673,9 @@ Future<String> prepareNpuDispatchDir(
   },
   NpuStack.nvidiaTensorRtRtx => switch (operatingSystem ??
       Platform.operatingSystem) {
-    final os && ('linux' || 'windows') => prepareNvidiaDispatchDir(
+    final os && ('linux' || 'windows') => await _prepareNvidiaDispatchDir(
       nativeLibraryDirOf(os, platform),
-      operatingSystem: os,
+      os,
     ),
     final os => throw StateError(
       'NpuStack.nvidiaTensorRtRtx has no dispatch directory on $os',
@@ -783,14 +697,8 @@ Future<String> prepareNpuDispatchDir(
 /// returns a directory holding exactly [libs] — nativeLibraryDir when the
 /// installer extracted them and it holds no other dispatch or compiler plugin,
 /// else a copy taken from the base APK or its config split (a Play install).
-/// A core from before that rule returns nativeLibraryDir whatever else it
-/// holds, so adding a second Android vendor needs a core with that rule. This
-/// package does not depend on core, and flutter_edge_ai_litertlm takes every
-/// litertlm_dart 0.20.x, so a new adapter with a raised core floor would not
-/// reach apps on a published one: such a change cannot ship as a 0.20.x
-/// release. The list comes
-/// from here because the build decides it; [platform] asks the core plugin
-/// (`FlutterNpuPlatform.prepareAndroidDispatchDir`).
+/// The list comes from here because the build decides it; [platform] asks the
+/// core plugin (`FlutterNpuPlatform.prepareAndroidDispatchDir`).
 Future<String> prepareAndroidNpuDispatchDir(
   List<String> libs,
   NpuStack vendor,
@@ -865,6 +773,11 @@ Future<String> _prepareIntelDispatchDir(String libDir) async {
   }
   return libDir;
 }
+
+/// [prepareNvidiaDispatchDir] on another isolate: it loads NVIDIA's runtimes
+/// and may copy hundreds of megabytes. What it loads stays in the process.
+Future<String> _prepareNvidiaDispatchDir(String libDir, String os) =>
+    Isolate.run(() => prepareNvidiaDispatchDir(libDir, operatingSystem: os));
 
 /// The library LiteRT loads from the dispatch directory for an Intel NPU: our
 /// OpenVINO dispatch, which the Windows x64 native archive carries with

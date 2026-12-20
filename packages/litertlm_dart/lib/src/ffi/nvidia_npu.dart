@@ -11,47 +11,39 @@
 // 8.6-8.9 and 12.x. A T4 (7.5), an A100 (8.0), an H100 (9.0) or a B200 (10.x)
 // is refused by name.
 //
-// The dispatch directory is one of its own on both operating systems. The
-// stack is bundled under names LiteRT's scan never matches
-// (`nvidiaDispatchLib`, `nvidiaCompilerPluginLib`), so that on Windows x64 it
-// never sits beside Intel's `LiteRtDispatch.dll` in the executable's directory,
-// where LiteRT would load the first match in sorted order and LiteRT-LM would
-// hand Intel loads NVIDIA's compiler plugin. At load the two are staged under
-// LiteRT's names into a directory keyed by their size and modification time:
-// symlinks on Linux, hard links on Windows when the volume allows, else
-// copies (a staged file is kept only when it is the source itself or has its
-// bytes). Before that the CUDA and TensorRT-RTX runtimes are loaded by full
-// path from where the build put them: the dispatch imports both by name, and
-// on Windows LiteRT loads it with LOAD_WITH_ALTERED_SEARCH_PATH, which searches
-// the dispatch's own directory, not the executable's; on Linux our dispatch
-// carries no RPATH at all (removed when the release asset is assembled). A
-// loaded module satisfies the import by name (on Linux by its SONAME).
+// The stack is bundled under names LiteRT's scan never matches
+// (`nvidiaDispatchLib`, `nvidiaCompilerPluginLib`), because on Windows x64 it
+// sits beside Intel's `LiteRtDispatch.dll` and LiteRT loads the first match.
+// At load the dispatch and the compiler plugin are staged under LiteRT's names
+// into one directory per installed app: symlinks on Linux, hard links on
+// Windows, or copies where the volume allows none. The CUDA and TensorRT-RTX
+// runtimes are loaded by full path first: the dispatch imports them by name,
+// and nothing else would find them.
 //
-// Windows: LiteRT opens the dispatch with LoadLibraryExA from the directory's
-// `path.string()`, which is the ANSI code page: a staging directory outside
-// it is replaced by its 8.3 short form, and one still outside it is refused
-// unless the code page is UTF-8. The dispatch is a /MD build (the CUDA
-// archives it links are), so the Visual C++ 2015-2022 runtime must resolve;
-// it is asked for before anything NVIDIA's is loaded.
+// Windows: LiteRT opens the dispatch in the ANSI code page, so a staging
+// directory outside it goes as its 8.3 short form. The dispatch needs the
+// Visual C++ 2015-2022 runtime, which is asked for first.
 //
-// Run on Linux x64 (L4) via nvidia_npu (not yet on Windows hardware); the
-// stack is in the build only with nvidia_npu (lib/src/hook/nvidia_runtime.dart
-// fetches the runtimes).
+// Hardware runs: Gemma 4 E2B on an NVIDIA L4, Linux x64, with the native
+// libraries of 0.21.0-dev.20261205. Later native builds, this package's cache
+// locations (nvidia_cache_env.dart) and Windows have not run on a GPU.
+//
+// LiteRT-LM creates an NPU engine with the CPU allowed beside it, and LiteRT
+// goes on without a compiler plugin that fails to apply. So a load can run on
+// the CPU and still report the NPU; LiteRT-LM has no call that tells.
 //
 // Package-private.
 
 import 'dart:ffi';
 import 'dart:io';
-import 'dart:isolate';
 import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart';
 import 'package:ffi/ffi.dart';
 import 'package:meta/meta.dart' show visibleForTesting;
 
 import '../runtime/load_errors.dart' show NpuDispatchUnavailableException;
 import '../runtime/npu_stacks.dart';
-import 'apple_coreai_npu.dart' show createDispatchLink;
+import 'apple_coreai_npu.dart' show createDispatchLink, dispatchStageKey;
 import 'npu_stack_manifest.dart' show nvidiaNpuNotEnabledReason;
 
 /// The CUDA driver API version the bundled CUDA runtime (12.9.79) needs, as
@@ -212,16 +204,16 @@ String? nvidiaHostRefusal(String operatingSystem) {
   }
 }
 
-/// The directory NVIDIA's dispatch and compiler plugin are staged into for
-/// sources of [key] (their sizes and modification times), always one of the
-/// user's own: `%LOCALAPPDATA%\litertlm_dart\npu` on Windows,
+/// The directory the dispatch and compiler plugin of the app whose native
+/// libraries are in [libDir] are staged into, always one of the user's own:
+/// `%LOCALAPPDATA%\litertlm_dart\npu` on Windows,
 /// `$XDG_CACHE_HOME/litertlm_dart/npu` (else `$HOME/.cache/…`) on Linux,
 /// never the shared `/tmp`, where another user could plant a dispatch.
 /// Throws [NpuDispatchUnavailableException] when [environment] (by default
 /// the process's) names none of them.
 String nvidiaStageDir(
   String operatingSystem,
-  String key, {
+  String libDir, {
   Map<String, String>? environment,
 }) {
   final env = environment ?? Platform.environment;
@@ -246,7 +238,7 @@ String nvidiaStageDir(
     );
   }
   final sep = operatingSystem == 'windows' ? r'\' : '/';
-  return '$base${sep}nvidia-$key';
+  return '$base${sep}nvidia-${dispatchStageKey(libDir)}';
 }
 
 /// The Visual C++ runtime libraries LiteRT's NVIDIA dispatch and compiler
@@ -417,6 +409,9 @@ String nvidiaMissingStackReason(
 /// not ASCII, refused when that is still not ASCII and the ANSI code page
 /// ([ansiCodePage], `GetACP` by default) is not UTF-8. Throws
 /// [NpuDispatchUnavailableException] naming what is missing or did not load.
+///
+/// Blocks on library loads and, on Windows, possibly a copy of hundreds of
+/// megabytes: call it off the UI isolate.
 String prepareNvidiaDispatchDir(
   String libDir, {
   required String operatingSystem,
@@ -490,26 +485,19 @@ String prepareNvidiaDispatchDir(
       nvidiaCompilerPluginLib,
     ),
   };
-  final key = [
-    for (final source in sources.values)
-      () {
-        final stat = File(source).statSync();
-        return '${stat.size.toRadixString(36)}'
-            '${stat.modified.millisecondsSinceEpoch.toRadixString(36)}';
-      }(),
-  ].join('-');
-  final dir = stageDir ?? nvidiaStageDir(operatingSystem, key);
+  final dir = stageDir ?? nvidiaStageDir(operatingSystem, libDir);
   try {
     final directory = Directory(dir)..createSync(recursive: true);
-    // Only the two staged files: LiteRT scans the directory for dispatch
-    // libraries and compiler plugins and loads what it finds. A `*.tmp` is
-    // another process's copy in flight (stageNvidiaFile on Windows), which LiteRT's
-    // scan does not match; it is left alone.
-    final separators = RegExp(operatingSystem == 'windows' ? r'[\\/]' : '/');
+    // Only the two staged files: LiteRT loads the first match it finds there.
+    final separators = RegExp(windows ? r'[\\/]' : '/');
     for (final entry in directory.listSync(followLinks: false)) {
       final name = entry.path.split(separators).last;
-      if (!sources.containsKey(name) && !name.endsWith('.tmp')) {
+      if (sources.containsKey(name)) continue;
+      try {
         entry.deleteSync(recursive: true);
+      } on FileSystemException {
+        // Another process's copy in flight, which LiteRT's scan never matches.
+        if (!name.endsWith('.tmp')) rethrow;
       }
     }
     for (final MapEntry(key: name, value: source) in sources.entries) {
@@ -591,13 +579,9 @@ int _ansiCodePage() {
 String _stagedFileName(String name, String operatingSystem) =>
     operatingSystem == 'windows' ? 'lib$name.dll' : 'lib$name.so';
 
-int _stageTempSeq = 0;
-
-/// Puts [source] at [dest]: a symlink on Linux (remade when it points
-/// elsewhere); on Windows a file already there is kept only when it is
-/// [source] itself (a hard link to it: the same file id) or has its bytes
-/// (a copy: equal sha256), else it is replaced by a hard link, or by a copy
-/// written beside it and renamed into place.
+/// Puts [source] at [dest]: a symlink on Linux; on Windows a hard link, or a
+/// copy renamed into place. A staged file of [source]'s size and modification
+/// time is kept, so a copy is made once per build of the app.
 @visibleForTesting
 void stageNvidiaFile(
   String source,
@@ -617,54 +601,32 @@ void stageNvidiaFile(
     createDispatchLink(link, source);
     return;
   }
-  final existing = File(dest);
-  try {
-    if (existing.existsSync() && nvidiaStagedFileIsCurrent(dest, source)) {
-      return;
-    }
-    if (existing.existsSync()) existing.deleteSync();
-  } on FileSystemException catch (_) {
-    try {
-      if (File(dest).existsSync() && nvidiaStagedFileIsCurrent(dest, source)) {
-        return;
-      }
-    } on FileSystemException catch (_) {}
+  final want = File(source).statSync();
+  // In whole seconds: what a modification time can be set to.
+  bool current() {
+    final have = File(dest).statSync();
+    return have.type == FileSystemEntityType.file &&
+        have.size == want.size &&
+        have.modified.millisecondsSinceEpoch ~/ 1000 ==
+            want.modified.millisecondsSinceEpoch ~/ 1000;
   }
-  if (_createHardLink(dest, source)) return;
-  final partial =
-      '$dest.$pid.${identityHashCode(Isolate.current)}.'
-      '${DateTime.now().microsecondsSinceEpoch}.${_stageTempSeq++}.tmp';
-  try {
-    File(source).copySync(partial);
-    File(partial).renameSync(dest);
-  } on FileSystemException {
-    try {
-      if (File(partial).existsSync()) File(partial).deleteSync();
-    } on FileSystemException catch (_) {}
-    try {
-      if (File(dest).existsSync() && nvidiaStagedFileIsCurrent(dest, source)) {
-        return;
-      }
-    } on FileSystemException catch (_) {}
-    rethrow;
-  }
-}
 
-/// Whether the staged [dest] may stay for [source]: the same file (a hard
-/// link: `FileSystemEntity.identicalSync` compares the file id on Windows) or
-/// the same bytes. A same-size file of other bytes (a dispatch of another
-/// build, a truncated copy written over) is not.
-@visibleForTesting
-bool nvidiaStagedFileIsCurrent(String dest, String source) {
+  if (current()) return;
+  if (File(dest).existsSync()) File(dest).deleteSync();
+  if (_createHardLink(dest, source)) return;
+  final partial = File(
+    '$dest.$pid.${DateTime.now().microsecondsSinceEpoch}.tmp',
+  );
   try {
-    if (FileSystemEntity.identicalSync(dest, source)) return true;
+    File(source).copySync(partial.path);
+    partial
+      ..setLastModifiedSync(want.modified)
+      ..renameSync(dest);
   } on FileSystemException {
-    return false;
+    if (partial.existsSync()) partial.deleteSync();
+    // Another load of this app staged it meanwhile, and may have it open.
+    if (!current()) rethrow;
   }
-  final a = File(dest), b = File(source);
-  if (a.lengthSync() != b.lengthSync()) return false;
-  return sha256.convert(a.readAsBytesSync()) ==
-      sha256.convert(b.readAsBytesSync());
 }
 
 /// `CreateHardLinkW` (Windows only): false when the volume or the policy does

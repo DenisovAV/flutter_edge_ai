@@ -5,6 +5,8 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:litertlm_dart/src/ffi/apple_coreai_npu.dart'
+    show dispatchStageKey;
 import 'package:litertlm_dart/src/ffi/npu_vendor_host.dart';
 import 'package:litertlm_dart/src/ffi/nvidia_npu.dart';
 import 'package:litertlm_dart/src/runtime/load_errors.dart';
@@ -24,6 +26,13 @@ NvidiaDriverReport _report({
   minor: minor,
   name: name,
 );
+
+final class _Platform implements NpuPlatform {
+  const _Platform();
+
+  @override
+  Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
   group('nvidiaDeviceRefusal', () {
@@ -101,9 +110,10 @@ void main() {
 
     // By the path the code builds: on a POSIX host the Windows separator is
     // part of the file name.
-    void bundle(String os) {
+    void bundle(String os, {Set<String> skip = const {}}) {
       final sep = os == 'windows' ? r'\' : '/';
       for (final name in nvidiaNpuLibs) {
+        if (skip.contains(name)) continue;
         File(
           '${lib.path}$sep${nvidiaRuntimeFileName(name, os)}',
         ).writeAsStringSync(name);
@@ -182,10 +192,7 @@ void main() {
       Directory(stage).createSync();
       File('$stage/libLiteRtDispatch_Planted.so').writeAsStringSync('x');
       File('$stage/libLiteRtCompilerPlugin_Planted.so').writeAsStringSync('x');
-      // Another process's copy in flight stays.
-      File(
-        '$stage/libLiteRtDispatch_Nvidia.dll.4242.tmp',
-      ).writeAsStringSync('');
+      File('$stage/libLiteRtDispatch_Nvidia.dll.1.2.tmp').writeAsStringSync('');
       prepareNvidiaDispatchDir(
         lib.path,
         operatingSystem: 'linux',
@@ -200,7 +207,6 @@ void main() {
         {
           'lib$nvidiaStagedDispatchName.so',
           'lib$nvidiaStagedCompilerPluginName.so',
-          'libLiteRtDispatch_Nvidia.dll.4242.tmp',
         },
       );
     });
@@ -224,26 +230,6 @@ void main() {
         ),
       );
     });
-  });
-
-  group('prepareNvidiaDispatchDir, review fixes', () {
-    late Directory root;
-    late Directory lib;
-    setUp(() {
-      root = Directory.systemTemp.createTempSync('nvidia_stage');
-      lib = Directory('${root.path}/lib')..createSync();
-    });
-    tearDown(() => root.deleteSync(recursive: true));
-
-    void bundle(String os, {Set<String> skip = const {}}) {
-      final sep = os == 'windows' ? r'\' : '/';
-      for (final name in nvidiaNpuLibs) {
-        if (skip.contains(name)) continue;
-        File(
-          '${lib.path}$sep${nvidiaRuntimeFileName(name, os)}',
-        ).writeAsStringSync(name);
-      }
-    }
 
     test('part of the stack is named as such: what is missing, what is '
         'there, the opt-in only as one cause', () {
@@ -380,35 +366,44 @@ void main() {
       expect(parseVsFixedFileInfo(Uint8List(8)), isNull);
     });
 
-    test('windows: a staged file of the same size but other bytes is '
-        'replaced', () {
+    test('windows: a staged copy of the same size and modification time is '
+        'kept, another is replaced', () {
       bundle('windows');
       final stage = '${root.path}/stage';
       Directory(stage).createSync();
-      final dest = File('$stage\\lib$nvidiaStagedDispatchName.dll')
-        ..writeAsStringSync(
-          String.fromCharCodes(List.filled(nvidiaDispatchLib.length, 0x78)),
-        );
-      prepareNvidiaDispatchDir(
+      String run() => prepareNvidiaDispatchDir(
         lib.path,
         operatingSystem: 'windows',
         stageDir: stage,
         open: (_) {},
       );
+      final source = File(
+        '${lib.path}\\${nvidiaRuntimeFileName(nvidiaDispatchLib, 'windows')}',
+      );
+      final dest = File('$stage\\lib$nvidiaStagedDispatchName.dll');
+      run();
       expect(dest.readAsStringSync(), nvidiaDispatchLib);
-    });
 
-    test('nvidiaStagedFileIsCurrent: the same file (a hard link) or the '
-        'same bytes, never only the same size', () {
-      final source = File('${root.path}/source')..writeAsStringSync('abcd');
-      final link = '${root.path}/link';
-      expect(Process.runSync('ln', [source.path, link]).exitCode, 0);
-      expect(nvidiaStagedFileIsCurrent(link, source.path), isTrue);
-      final copy = File('${root.path}/copy')..writeAsStringSync('abcd');
-      expect(nvidiaStagedFileIsCurrent(copy.path, source.path), isTrue);
-      final other = File('${root.path}/other')..writeAsStringSync('abce');
-      expect(nvidiaStagedFileIsCurrent(other.path, source.path), isFalse);
-    }, skip: Platform.isWindows ? 'ln' : false);
+      // The staged bytes are not read again.
+      final marked = nvidiaDispatchLib.toUpperCase();
+      dest
+        ..writeAsStringSync(marked)
+        ..setLastModifiedSync(source.lastModifiedSync());
+      run();
+      expect(dest.readAsStringSync(), marked);
+
+      source.setLastModifiedSync(
+        source.lastModifiedSync().add(const Duration(minutes: 1)),
+      );
+      run();
+      expect(dest.readAsStringSync(), nvidiaDispatchLib);
+
+      source.writeAsStringSync('a longer dispatch of another build');
+      run();
+      expect(dest.readAsStringSync(), source.readAsStringSync());
+      // On a POSIX host the staged files sit beside the stage directory.
+      expect(root.listSync().where((e) => e.path.endsWith('.tmp')), isEmpty);
+    }, testOn: '!windows');
 
     test('nvidiaAnsiDispatchDir: an ASCII path as it is, else its short form, '
         'else itself on a UTF-8 code page, else refused', () {
@@ -457,11 +452,7 @@ void main() {
   });
 
   group('another vendor\'s dispatch loaded in the process', () {
-    setUp(debugResetNpuVendorClaim);
-    tearDown(() {
-      debugResetNpuVendorClaim();
-      debugNpuDispatchLoaded = null;
-    });
+    tearDown(() => debugNpuDispatchLoaded = null);
 
     test('the names that rule a vendor out, per OS', () {
       expect(npuForeignDispatchNames(NpuStack.nvidiaTensorRtRtx, 'windows'), [
@@ -492,21 +483,23 @@ void main() {
         npuForeignDispatchRefusal(NpuStack.intel, 'windows', loaded.contains),
         isNull,
       );
-      // Through the claim every preparation runs under, on this host's OS.
-      debugNpuDispatchLoaded = (name) => npuForeignDispatchNames(
-        NpuStack.nvidiaTensorRtRtx,
-        Platform.operatingSystem,
-      ).contains(name);
-      if (npuForeignDispatchNames(
-        NpuStack.nvidiaTensorRtRtx,
-        Platform.operatingSystem,
-      ).isNotEmpty) {
-        await expectLater(
-          claimNpuVendorWhile(NpuStack.nvidiaTensorRtRtx, () async => 'n'),
-          throwsA(isA<NpuDispatchUnavailableException>()),
-        );
-      }
     });
+
+    test('a vendor is ruled out by what the process has loaded, not by a '
+        'directory prepared for a create that failed', () async {
+      final host = npuHostWithDispatchDir(
+        const LiteRtLmPlatformNpuHost(_Platform()),
+        '/d',
+      );
+      debugNpuDispatchLoaded = (_) => false;
+      expect(await host.prepareDispatchDir(NpuStack.intel), '/d');
+      expect(await host.prepareDispatchDir(NpuStack.qualcomm), '/d');
+      debugNpuDispatchLoaded = (_) => true;
+      await expectLater(
+        host.prepareDispatchDir(NpuStack.intel),
+        throwsA(isA<NpuDispatchUnavailableException>()),
+      );
+    }, testOn: 'linux || windows');
 
     test('/proc/self/maps: a mapping of a file of that name', () {
       const maps =
@@ -542,7 +535,7 @@ void main() {
       final source = File('${root.path}/dispatch.so')..writeAsStringSync('d');
       final other = File('${root.path}/other.so')..writeAsStringSync('o');
       final dest = '${root.path}/libLiteRtDispatch_Nvidia.so';
-      // Codex P2: the link appears between the check and the create (EEXIST).
+      // The link appears between the check and the create (EEXIST).
       stageNvidiaFile(
         source.path,
         dest,
@@ -564,30 +557,45 @@ void main() {
     });
   }, testOn: '!windows');
 
-  group('nvidiaStageDir is one of the user\'s own directories', () {
+  group('nvidiaStageDir is one of the user\'s own directories, one per '
+      'installed app', () {
+    final key = dispatchStageKey('/opt/app/lib');
+
+    test('two apps never share one', () {
+      const env = {'HOME': '/home/u'};
+      expect(
+        nvidiaStageDir('linux', '/opt/other/lib', environment: env),
+        isNot(nvidiaStageDir('linux', '/opt/app/lib', environment: env)),
+      );
+    });
+
     test('linux: XDG_CACHE_HOME, else HOME/.cache, never /tmp', () {
       expect(
         nvidiaStageDir(
           'linux',
-          'k',
+          '/opt/app/lib',
           environment: {'XDG_CACHE_HOME': '/x/cache', 'HOME': '/home/u'},
         ),
-        '/x/cache/litertlm_dart/npu/nvidia-k',
-      );
-      expect(
-        nvidiaStageDir('linux', 'k', environment: {'HOME': '/home/u'}),
-        '/home/u/.cache/litertlm_dart/npu/nvidia-k',
+        '/x/cache/litertlm_dart/npu/nvidia-$key',
       );
       expect(
         nvidiaStageDir(
           'linux',
-          'k',
-          environment: {'XDG_CACHE_HOME': 'relative', 'HOME': '/home/u'},
+          '/opt/app/lib',
+          environment: {'HOME': '/home/u'},
         ),
-        '/home/u/.cache/litertlm_dart/npu/nvidia-k',
+        '/home/u/.cache/litertlm_dart/npu/nvidia-$key',
       );
       expect(
-        () => nvidiaStageDir('linux', 'k', environment: {}),
+        nvidiaStageDir(
+          'linux',
+          '/opt/app/lib',
+          environment: {'XDG_CACHE_HOME': 'relative', 'HOME': '/home/u'},
+        ),
+        '/home/u/.cache/litertlm_dart/npu/nvidia-$key',
+      );
+      expect(
+        () => nvidiaStageDir('linux', '/opt/app/lib', environment: {}),
         throwsA(isA<NpuDispatchUnavailableException>()),
       );
     });
@@ -596,13 +604,13 @@ void main() {
       expect(
         nvidiaStageDir(
           'windows',
-          'k',
+          '/opt/app/lib',
           environment: {'LOCALAPPDATA': r'C:\Users\u\AppData\Local'},
         ),
-        r'C:\Users\u\AppData\Local\litertlm_dart\npu\nvidia-k',
+        'C:\\Users\\u\\AppData\\Local\\litertlm_dart\\npu\\nvidia-$key',
       );
       expect(
-        () => nvidiaStageDir('windows', 'k', environment: {}),
+        () => nvidiaStageDir('windows', '/opt/app/lib', environment: {}),
         throwsA(isA<NpuDispatchUnavailableException>()),
       );
     });

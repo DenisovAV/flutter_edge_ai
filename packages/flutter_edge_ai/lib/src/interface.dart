@@ -486,6 +486,12 @@ abstract base class InferenceModel {
   /// `FlutterEdgeAi.getActiveModel` or `FlutterEdgeAi.openModel`) would be
   /// exceeded — close an existing session before opening a new one.
   ///
+  /// [visualTokenBudget] caps vision tokens per image for this session.
+  /// A smaller budget can speed up image processing at the cost of detail.
+  /// Omit it for the model default. Native LiteRT-LM with Gemma 4 accepts
+  /// budgets supported by the loaded vision encoder. Unsupported engines
+  /// throw [UnsupportedError]. Invalid budgets throw [ArgumentError].
+  ///
   /// [responseFormat] — what every reply of the session must be. Core checks
   /// each reply: a turn that ends before the value is complete (the output
   /// cap, a full context, a stop, a close) fails the response with
@@ -513,6 +519,7 @@ abstract base class InferenceModel {
     bool enableThinking = false,
     List<Tool> tools = const [],
     int? maxOutputTokens,
+    int? visualTokenBudget,
     ResponseFormat? responseFormat,
   }) => _openSession(
     SessionRequest(
@@ -527,6 +534,7 @@ abstract base class InferenceModel {
       enableThinking: enableThinking,
       tools: tools,
       maxOutputTokens: maxOutputTokens,
+      visualTokenBudget: visualTokenBudget,
       responseFormat: _jsonSchemaFormat(responseFormat),
     ),
   );
@@ -549,7 +557,26 @@ abstract base class InferenceModel {
         return session;
       });
 
+  /// Override only when [openEngineSession] applies the requested per-image
+  /// budget. Older engines must never silently discard an explicit budget.
+  @protected
+  bool get supportsVisualTokenBudget => false;
+
   Future<InferenceModelSession> _openSessionOf(SessionRequest request) async {
+    if (request.visualTokenBudget case final budget?) {
+      if (budget < 1) {
+        throw ArgumentError.value(
+          budget,
+          'visualTokenBudget',
+          'must be positive',
+        );
+      }
+      if (!supportsVisualTokenBudget) {
+        throw UnsupportedError(
+          '$runtimeType does not support visualTokenBudget',
+        );
+      }
+    }
     final format = request.responseFormat;
     if (format == null) return openEngineSession(request);
     _checkFormatArguments(
@@ -757,6 +784,9 @@ abstract base class InferenceModel {
   /// (on a `.litertlm` model, for one, false where the model loaded no such
   /// encoder, whatever was asked).
   ///
+  /// [visualTokenBudget] sets the per-image budget described by [openSession]
+  /// for every session of this chat, including rebuilt sessions.
+  ///
   /// [responseFormat] — what every reply must be, as on [openSession]: every
   /// session of the chat, its rebuilt ones too, is opened with it. A reply
   /// that fails the check is kept in the chat's history, then thrown
@@ -788,6 +818,7 @@ abstract base class InferenceModel {
     int? maxFunctionBufferLength,
     String? systemInstruction,
     int? maxOutputTokens, // Cap GENERATED tokens (see createSession)
+    int? visualTokenBudget,
     ResponseFormat? responseFormat,
   }) async {
     final format = _jsonSchemaFormat(responseFormat);
@@ -842,6 +873,7 @@ abstract base class InferenceModel {
           maxOutputTokens: resolved.maxOutputTokens,
           modelType: resolved.modelType,
           toolChoice: resolved.toolChoice,
+          visualTokenBudget: visualTokenBudget,
           responseFormat: format,
         ),
       ),
@@ -1358,6 +1390,7 @@ final class SessionRequest {
     this.enableThinking = false,
     List<Tool> tools = const [],
     this.maxOutputTokens,
+    this.visualTokenBudget,
     this.modelType,
     this.toolChoice = ToolChoice.auto,
     this.responseFormat,
@@ -1380,6 +1413,9 @@ final class SessionRequest {
   /// Unmodifiable.
   final List<Tool> tools;
   final int? maxOutputTokens;
+
+  /// Vision tokens per image, or null for the engine default.
+  final int? visualTokenBudget;
 
   /// From [InferenceModel.openChat]; null = the model's own.
   final ModelType? modelType;

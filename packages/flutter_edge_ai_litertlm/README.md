@@ -197,6 +197,29 @@ counts replies and images, not your own messages, so it does not prevent a
 long message from being refused. On the NPU the window is the one the bundle
 was compiled for; when it differs from `maxTokens`, the first turn prints it.
 
+## Vision tokens per image
+
+On a native Gemma 4 model loaded with image support, choose a budget for
+one session or chat. For example, on a bundle supporting 140 tokens per image,
+
+```dart
+final session = await model.openSession(visualTokenBudget: 140);
+try {
+  await session.addQueryChunk(
+    Message.withImage(text: prompt, imageBytes: jpeg, isUser: true),
+  );
+  print(await session.getResponse());
+} finally {
+  await session.close();
+}
+```
+
+A smaller budget can reduce latency and lose fine detail. Omit the option
+to keep the model default. `model.openChat(visualTokenBudget: 140)` keeps
+the same budget when rebuilding the chat. Each session has its own budget
+on the same engine. The native runtime checks the bundle's available
+budgets. Web and other model families reject an explicit budget.
+
 ## Tool choice
 
 Core's `ToolChoice` (`openChat(toolChoice:)`) reaches LiteRT-LM on the models

@@ -497,7 +497,8 @@ abstract base class InferenceModel {
   /// [thinkingTokenBudget] caps the tokens the model may spend thinking in a
   /// turn: 1 or more, with `enableThinking: true`. [repetitionPenalty] lowers
   /// the odds of tokens already in the context: finite, above 0; 1.0 is no
-  /// penalty. Null leaves the engine's default; another value throws
+  /// penalty, an engine may refuse less, and which tokens count is the
+  /// engine's. Null leaves the engine's default; another value throws
   /// [ArgumentError], an engine without the option [UnsupportedError].
   ///
   /// [responseFormat] — what every reply of the session must be. Core checks
@@ -569,9 +570,23 @@ abstract base class InferenceModel {
     // Core closes it with the model, whether or not the engine lists it.
     final untrack = _closer.track(session, () => closeUntimedOf(session));
     session.addCloseListener(untrack);
-    _sessionModels[session] = this;
     return session;
   });
+
+  /// [InferenceModelSession.cloneSession] of [session], tracked and closed by
+  /// this model like a session it opened. A close of [session] waits for it.
+  Future<InferenceModelSession> _cloneSession(InferenceModelSession session) {
+    session._closer.checkOpen();
+    return _opening(() async {
+      final source = engineSessionOf(session);
+      final copy = await source._closer.opening(
+        () => source._closer.runInEngine(source.cloneSession),
+      );
+      return session is StructuredSession
+          ? _structured(copy, session.format)
+          : copy;
+    });
+  }
 
   /// Override only when [openEngineSession] applies the requested per-image
   /// budget. Older engines must never silently discard an explicit budget.
@@ -914,6 +929,7 @@ abstract base class InferenceModel {
         maxFunctionBufferLength: maxFunctionBufferLength,
         systemInstruction: systemInstruction,
         maxOutputTokens: maxOutputTokens,
+        visualTokenBudget: visualTokenBudget,
         thinkingTokenBudget: thinkingTokenBudget,
         repetitionPenalty: repetitionPenalty,
         responseFormat: format,
@@ -928,48 +944,52 @@ abstract base class InferenceModel {
         'ChatRequest.responseFormat over unchanged.',
       );
     }
-    final independentChat = InferenceChat(
-      sessionCreator: () => _openSession(
-        SessionRequest(
-          temperature: resolved.temperature,
-          randomSeed: resolved.randomSeed,
-          topK: resolved.topK,
-          topP: resolved.topP,
-          loraPath: resolved.loraPath,
-          enableVisionModality: resolved.supportImage,
-          enableAudioModality: resolved.supportAudio,
-          systemInstruction: resolved.systemInstruction,
-          enableThinking: resolved.enableThinking,
-          tools: resolved.tools,
-          maxOutputTokens: resolved.maxOutputTokens,
-          modelType: resolved.modelType,
-          toolChoice: resolved.toolChoice,
-          visualTokenBudget: visualTokenBudget,
-          thinkingTokenBudget: thinkingTokenBudget,
-          repetitionPenalty: repetitionPenalty,
-          responseFormat: format,
-        ),
-      ),
-      maxTokens: maxTokens,
-      tokenBuffer: resolved.tokenBuffer,
-      supportImage: resolved.supportImage,
-      supportAudio: resolved.supportAudio,
-      supportsFunctionCalls: resolved.supportsFunctionCalls,
-      maxFunctionBufferLength: resolved.maxFunctionBufferLength,
-      tools: resolved.tools,
-      enableThinking: resolved.enableThinking,
-      modelType: resolved.modelType,
-      fileType: fileType,
-      toolChoice: resolved.toolChoice,
-      // false means "not forced": the chat then derives it from the model's
-      // function-call format, which is true for Gemma 4 and FunctionGemma on
-      // .litertlm.
-      runtimeInjectsToolDeclarations: resolved.runtimeInjectsToolDeclarations
-          ? true
-          : null,
-      systemInstruction: resolved.systemInstruction,
-      turnHooks: createChatTurnHooks(resolved),
-    )..newTurnHooks = () => createChatTurnHooks(resolved);
+    final independentChat =
+        InferenceChat(
+            sessionCreator: () => _openSession(
+              SessionRequest(
+                temperature: resolved.temperature,
+                randomSeed: resolved.randomSeed,
+                topK: resolved.topK,
+                topP: resolved.topP,
+                loraPath: resolved.loraPath,
+                enableVisionModality: resolved.supportImage,
+                enableAudioModality: resolved.supportAudio,
+                systemInstruction: resolved.systemInstruction,
+                enableThinking: resolved.enableThinking,
+                tools: resolved.tools,
+                maxOutputTokens: resolved.maxOutputTokens,
+                modelType: resolved.modelType,
+                toolChoice: resolved.toolChoice,
+                visualTokenBudget: visualTokenBudget,
+                thinkingTokenBudget: thinkingTokenBudget,
+                repetitionPenalty: repetitionPenalty,
+                responseFormat: format,
+              ),
+            ),
+            maxTokens: maxTokens,
+            tokenBuffer: resolved.tokenBuffer,
+            supportImage: resolved.supportImage,
+            supportAudio: resolved.supportAudio,
+            supportsFunctionCalls: resolved.supportsFunctionCalls,
+            maxFunctionBufferLength: resolved.maxFunctionBufferLength,
+            tools: resolved.tools,
+            enableThinking: resolved.enableThinking,
+            modelType: resolved.modelType,
+            fileType: fileType,
+            toolChoice: resolved.toolChoice,
+            // false means "not forced": the chat then derives it from the model's
+            // function-call format, which is true for Gemma 4 and FunctionGemma on
+            // .litertlm.
+            runtimeInjectsToolDeclarations:
+                resolved.runtimeInjectsToolDeclarations ? true : null,
+            systemInstruction: resolved.systemInstruction,
+            turnHooks: createChatTurnHooks(resolved),
+          )
+          ..cloning = (
+            cloneSession: _cloneSession,
+            newHooks: () => createChatTurnHooks(resolved),
+          );
     await independentChat.initSession();
     return independentChat;
   }
@@ -1187,21 +1207,23 @@ Future<OptionScorer> openOptionScorerOf(InferenceModel model) =>
     model.openOptionScorer();
 
 /// [InferenceModelSession.validateMessage], for core's chat and structured
-/// session, which live in other libraries, after core's own check: a session
-/// that takes no video refuses a message with one.
+/// session, which live in other libraries, after core's own check of a video
+/// ([checkVideo]).
 @internal
 void validateMessageOf(InferenceModelSession session, Message message) {
-  refuseUnsupportedVideo(engineSessionOf(session), message);
+  checkVideo(engineSessionOf(session), message);
   session._closer.runInEngine(() => session.validateMessage(message));
 }
 
-/// Throws [UnsupportedError] for a [message] with a video when
-/// [engineSession] takes none.
+/// Throws [ArgumentError] for a [Message.videoFps] that is none, and
+/// [UnsupportedError] for a [message] with a video when [engineSession] takes
+/// none.
 @internal
-void refuseUnsupportedVideo(
-  InferenceModelSession engineSession,
-  Message message,
-) {
+void checkVideo(InferenceModelSession engineSession, Message message) {
+  final problem = videoFpsProblem(message.videoFps, message.videoFrames);
+  if (problem != null) {
+    throw ArgumentError.value(message.videoFps, 'videoFps', problem);
+  }
   if (message.videoFrames.isNotEmpty && !engineSession.supportsVideoFrames) {
     throw UnsupportedError(
       'Message.videoFrames is not supported by this session on this engine '
@@ -1209,32 +1231,6 @@ void refuseUnsupportedVideo(
     );
   }
 }
-
-/// [InferenceModelSession.cloneSession] of [session], tracked and closed by
-/// its model like one from [InferenceModel.openSession], for core's chat.
-@internal
-Future<InferenceModelSession> cloneSessionOf(InferenceModelSession session) {
-  final model = _sessionModels[session];
-  if (model == null) {
-    throw UnsupportedError(
-      'Only a session from InferenceModel.openSession() can be cloned '
-      '(${session.runtimeType})',
-    );
-  }
-  session._closer.checkOpen();
-  return model._opening(() async {
-    final engineSession = engineSessionOf(session);
-    final copy = await engineSession._closer.runInEngine(
-      engineSession.cloneSession,
-    );
-    return session is StructuredSession
-        ? model._structured(copy, session.format)
-        : copy;
-  });
-}
-
-/// The model whose `openSession` made each session.
-final _sessionModels = Expando<InferenceModel>('session model');
 
 /// Session metrics containing token usage and performance statistics.
 class SessionMetrics {
@@ -1440,10 +1436,13 @@ abstract base class InferenceModelSession {
 
   /// A new session with this one's context and options, messages queued for
   /// the next turn included; afterwards the two are independent. Core calls it
-  /// for [InferenceChat.clone] with no turn running, and tracks and closes the
-  /// copy like a session from [InferenceModel.openEngineSession]. An engine
-  /// without a native copy keeps the default, [UnsupportedError], and does not
-  /// replay the history instead.
+  /// for [InferenceChat.clone] with no turn running (a cancelled one may still
+  /// be ending natively), and tracks and closes the copy like a session from
+  /// [InferenceModel.openEngineSession]: it counts toward
+  /// `maxConcurrentSessions`, with the same [StateError], and is in
+  /// [InferenceModel.engineSessions]. A session that keeps its context by
+  /// replaying its history copies that history; any other engine without a
+  /// native copy keeps the default, [UnsupportedError].
   @protected
   Future<InferenceModelSession> cloneSession() => Future.error(
     UnsupportedError(
@@ -1451,7 +1450,9 @@ abstract base class InferenceModelSession {
     ),
   );
 
-  /// Tokens the session's context holds now; null when the engine cannot say.
+  /// Tokens the session's context holds now, without messages not sent yet;
+  /// null, not an error, when the engine cannot say. May throw [StateError]
+  /// during a turn.
   Future<int?> contextTokens() async => null;
 }
 
@@ -1472,7 +1473,7 @@ EngineTurn startEngineTurn(
   return EngineTurn(
     text: session._closer.streamInEngine(() => turn.text),
     end: turn.end,
-    endIsExact: turn.endIsExact,
+    exactEnd: turn.exactEnd,
     metrics: turn.metrics,
   );
 }
@@ -1547,27 +1548,27 @@ final class EngineTurn {
   EngineTurn({
     required this.text,
     required this.end,
-    this.endIsExact = false,
+    this.exactEnd,
     this.metrics,
   });
 
   final Stream<String> text;
   final Future<TurnEnd>? end;
 
-  /// Whether [end] tells [TurnEnd.endOfSequence], [TurnEnd.outputLimit] and
-  /// [TurnEnd.contextLimit] apart on every turn. False: it may be a guess, and
-  /// [InferenceChat.lastTurnEnd] is null for those three.
-  final bool endIsExact;
+  /// How the turn ended when the engine knows it exactly, null when [end] is a
+  /// guess: [InferenceChat.lastTurnEnd]. Completes with [text], like [end], and
+  /// never with an error.
+  final Future<TurnEnd?>? exactEnd;
 
-  /// This turn's numbers, or null when the engine has none. Never completes
-  /// with an error. The chat's turn waits for it after [text], as it does for
-  /// [end].
+  /// This turn's numbers, or null when the engine has none. Completes with
+  /// [text], like [end], and never with an error.
   final Future<TurnMetrics?>? metrics;
 }
 
 /// What the app asked for one turn only
 /// ([InferenceModelSession.startTurnWith]); at least one is set. A later
-/// option is a new field.
+/// option is a new field with a `supports…` getter of its own, which core
+/// checks first.
 final class TurnOptions {
   const TurnOptions({this.toolChoice, this.allowedTools});
 
@@ -1627,7 +1628,8 @@ final class SessionRequest {
   /// Thinking tokens per turn, or null for the engine default.
   final int? thinkingTokenBudget;
 
-  /// 1.0 is no penalty; null is the engine default.
+  /// 1.0 is no penalty; null is the engine default. An engine may refuse a
+  /// value below 1, and which tokens count is the engine's.
   final double? repetitionPenalty;
 
   /// From [InferenceModel.openChat]; null = the model's own.
@@ -1665,6 +1667,7 @@ final class ChatRequest {
     this.maxFunctionBufferLength,
     this.systemInstruction,
     this.maxOutputTokens,
+    this.visualTokenBudget,
     this.thinkingTokenBudget,
     this.repetitionPenalty,
     this.responseFormat,
@@ -1688,6 +1691,9 @@ final class ChatRequest {
   final int? maxFunctionBufferLength;
   final String? systemInstruction;
   final int? maxOutputTokens;
+
+  /// Core passes the caller's value to every session it opens.
+  final int? visualTokenBudget;
 
   /// Core passes the caller's value to every session it opens.
   final int? thinkingTokenBudget;

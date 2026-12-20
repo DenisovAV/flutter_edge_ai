@@ -84,6 +84,7 @@ void main() {
       expect(video.images, isEmpty);
       frames.add(bytes([3]));
       expect(video.videoFrames, hasLength(2), reason: 'its own list');
+      expect(video.videoFrames.clear, throwsUnsupportedError);
       frames.removeLast();
       expect(Message.withVideo(text: 'x', frames: frames).videoFps, isNull);
     });

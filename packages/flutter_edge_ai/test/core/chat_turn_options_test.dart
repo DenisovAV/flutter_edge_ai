@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter_edge_ai/engine.dart';
+import 'package:flutter_edge_ai/src/structured/structured_session.dart'
+    show StructuredSession;
 import 'package:flutter_test/flutter_test.dart';
 
 /// Answers from [replies]; [options] holds what each turn was started with,
@@ -57,11 +59,16 @@ final class _OptionSession extends _Session {
 base class _Hooks extends ChatTurnHooks {
   var plainTurns = 0;
 
+  /// False: core's turns.
+  var on = true;
+
   @override
   Stream<ModelResponse>? responses(
     InferenceModelSession session, {
     required int tokenBuffer,
-  }) async* {
+  }) => on ? _plain() : null;
+
+  Stream<ModelResponse> _plain() async* {
     plainTurns++;
     yield const TextResponse('plain');
   }
@@ -93,11 +100,14 @@ Future<InferenceChat> _chat(
   List<Tool> tools = _tools,
   ToolChoice toolChoice = ToolChoice.auto,
   ChatTurnHooks? hooks,
+  bool? supportsFunctionCalls,
+  bool? runtimeInjects,
 }) async {
   final chat = InferenceChat(
     sessionCreator: () async => session,
     maxTokens: 4096,
-    supportsFunctionCalls: tools.isNotEmpty,
+    supportsFunctionCalls: supportsFunctionCalls ?? tools.isNotEmpty,
+    runtimeInjectsToolDeclarations: runtimeInjects,
     tools: tools,
     toolChoice: toolChoice,
     tokenBuffer: 77,
@@ -172,6 +182,11 @@ void main() {
           (await _chat(_OptionSession()), null, <String>{}),
           (await _chat(_OptionSession()), ToolChoice.none, {'get_time'}),
           (
+            await _chat(_OptionSession(), supportsFunctionCalls: false),
+            ToolChoice.none,
+            null,
+          ),
+          (
             await _chat(_OptionSession(), toolChoice: ToolChoice.none),
             null,
             {'get_time'},
@@ -190,11 +205,54 @@ void main() {
           'own', () async {
         final session = _OptionSession();
         await run(
-          await _chat(session, toolChoice: ToolChoice.none),
+          await _chat(
+            session,
+            toolChoice: ToolChoice.none,
+            runtimeInjects: true,
+          ),
           toolChoice: ToolChoice.required,
           allowedTools: {'get_time'},
         );
         expect(session.options.single!.toolChoice, ToolChoice.required);
+      });
+
+      test('a choice among tools core has not told the model of is refused; '
+          'none is not', () async {
+        final session = _OptionSession();
+        final chat = await _chat(session, toolChoice: ToolChoice.none);
+        for (final choice in [ToolChoice.auto, ToolChoice.required]) {
+          await expectLater(
+            run(chat, toolChoice: choice),
+            throwsUnsupportedError,
+          );
+        }
+        expect(session.options, isEmpty);
+        expect(chat.fullHistory, hasLength(1));
+        await run(chat, toolChoice: ToolChoice.none);
+        expect(session.options.single!.toolChoice, ToolChoice.none);
+      });
+
+      test('a structured chat refuses them', () async {
+        final engine = _OptionSession(['{}']);
+        final chat = InferenceChat(
+          sessionCreator: () async => StructuredSession(
+            engine,
+            ResponseFormat.jsonSchema({'type': 'object', 'properties': {}})
+                as JsonSchemaResponseFormat,
+            engine: _OptionSession,
+          ),
+          maxTokens: 4096,
+          supportsFunctionCalls: true,
+          tools: _tools,
+        );
+        await chat.initSession();
+        await chat.addQueryChunk(const Message(text: 'q', isUser: true));
+        await expectLater(
+          run(chat, toolChoice: ToolChoice.required),
+          throwsUnsupportedError,
+        );
+        expect(engine.options, isEmpty);
+        expect(chat.fullHistory, hasLength(1));
       });
 
       test('an engine without startTurnWith refuses by name; the message '
@@ -258,6 +316,7 @@ void main() {
       final on = await _chat(
         _OptionSession([_call]),
         toolChoice: ToolChoice.none,
+        runtimeInjects: true,
       );
       final call = await _forms[name]!(on, toolChoice: ToolChoice.required);
       expect(call.whereType<FunctionCallResponse>().single.name, 'get_time');
@@ -277,6 +336,45 @@ void main() {
     expect(session.options.first!.allowedTools, {'get_time'});
     expect(session.options.first!.toolChoice, ToolChoice.required);
     expect(session.options.skip(1), [null]);
+  });
+
+  test('a hooked turn refused for its options, or never listened to, leaves '
+      'an unsent replay unsent', () async {
+    for (final refused in [true, false]) {
+      final opened = <_Session>[];
+      final hooks = _Hooks();
+      final chat = InferenceChat(
+        sessionCreator: () async {
+          opened.add(opened.length == 1 ? _FailingSession() : _Session());
+          return opened.last;
+        },
+        maxTokens: 4096,
+        supportsFunctionCalls: true,
+        tools: _tools,
+        turnHooks: hooks,
+      );
+      await chat.initSession();
+      await chat.clearHistory(
+        replayHistory: const [Message(text: 'old', isUser: true)],
+      );
+      await chat.addQueryChunk(const Message(text: 'q', isUser: true));
+      if (refused) {
+        await expectLater(
+          chat.generateChatResponse(toolChoice: ToolChoice.auto),
+          throwsUnsupportedError,
+        );
+      } else {
+        chat.generateChatResponseAsync();
+      }
+      expect(chat.fullHistory, hasLength(2));
+      // Core's turn fails and takes the replay with it: the next call
+      // rebuilds the session.
+      hooks.on = false;
+      await expectLater(chat.generateChatResponse(), throwsStateError);
+      await chat.addQueryChunk(const Message(text: 'next', isUser: true));
+      expect(opened, hasLength(3), reason: 'refused: $refused');
+      expect(opened.last.staged.map((m) => m.text), contains('old'));
+    }
   });
 
   test('the options survive a rebuild the turn runs first', () async {

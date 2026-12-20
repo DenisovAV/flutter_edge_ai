@@ -58,11 +58,6 @@ final class StructuredSession extends InferenceModelSession {
   /// stop (if it was cancelled) returned.
   Future<void> _lastTurn = Future<void>.value();
 
-  /// [EngineTurn.endIsExact] of the engine's running turn. The turns returned
-  /// by [startTurn] cannot carry it: the engine's turn starts only when their
-  /// text is listened to.
-  bool endIsExact = false;
-
   /// A turn whose [EngineTurn.end] is the engine's end. A turn that ends
   /// without one — cancelled before it reached the engine: [TurnEnd.stopped];
   /// the engine failed to start it, gave no end, or its end failed:
@@ -70,6 +65,7 @@ final class StructuredSession extends InferenceModelSession {
   @override
   EngineTurn startTurn() {
     final reported = Completer<TurnEnd>();
+    final exactEnd = Completer<TurnEnd?>();
     final metrics = Completer<TurnMetrics?>();
     final settled = Completer<void>();
     late final StreamController<String> controller;
@@ -85,6 +81,7 @@ final class StructuredSession extends InferenceModelSession {
     void report(TurnEnd end) {
       if (!reported.isCompleted) reported.complete(end);
       // Not yet given the engine's: the turn never reached it.
+      if (!exactEnd.isCompleted) exactEnd.complete(null);
       if (!metrics.isCompleted) metrics.complete(null);
     }
 
@@ -148,8 +145,6 @@ final class StructuredSession extends InferenceModelSession {
           await fail(error, stack);
           return;
         }
-        endIsExact = turn.endIsExact;
-        metrics.complete(turn.metrics);
         final end = engineEnd = turn.end;
         if (end == null) {
           await fail(
@@ -161,6 +156,8 @@ final class StructuredSession extends InferenceModelSession {
           );
           return;
         }
+        exactEnd.complete(turn.exactEnd);
+        metrics.complete(turn.metrics);
         // The turn has ended once [end] completes; it has settled once a
         // stop asked for on cancel has returned too.
         unawaited(
@@ -235,6 +232,7 @@ final class StructuredSession extends InferenceModelSession {
     return EngineTurn(
       text: controller.stream,
       end: reported.future,
+      exactEnd: exactEnd.future,
       metrics: metrics.future,
     );
   }
@@ -255,7 +253,7 @@ final class StructuredSession extends InferenceModelSession {
 
   @override
   Future<void> addQueryChunk(Message message) async {
-    refuseUnsupportedVideo(engineSession, message);
+    checkVideo(engineSession, message);
     await inSessionEngine(
       engineSession,
       () => engineSession.addQueryChunk(message),

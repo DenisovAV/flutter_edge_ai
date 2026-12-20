@@ -49,7 +49,7 @@ EngineTurn _turn({
     if (error != null) throw error;
   }(),
   end: end == null ? null : Future.value(end),
-  endIsExact: exact,
+  exactEnd: exact ? Future.value(end) : null,
   metrics: metrics,
 );
 
@@ -154,7 +154,7 @@ void main() {
             () => EngineTurn(
               text: _turn(error: StateError('broken')).text,
               end: end,
-              endIsExact: true,
+              exactEnd: end,
             ),
           ]);
           await expectLater(_run(chat, blocking: blocking), throwsStateError);
@@ -220,36 +220,83 @@ void main() {
         expect(chat.lastTurnMetrics, same(_metrics));
       });
 
-      test('metrics that never complete hold the turn no longer than '
-          'chatTurnErrorEndTimeout, with the end', () async {
+      test('an exact end and metrics that never complete hold the turn no '
+          'longer than chatTurnErrorEndTimeout', () async {
         _shortTimeout();
-        final chat = await _chat([
-          () => _turn(
-            end: TurnEnd.endOfSequence,
-            exact: true,
-            metrics: Completer<TurnMetrics?>().future,
-          ),
-        ]);
-        await _run(
-          chat,
-          blocking: blocking,
-        ).timeout(const Duration(seconds: 2));
-        expect(chat.lastTurnEnd, TurnEnd.endOfSequence);
-        expect(chat.lastTurnMetrics, isNull);
-        expect(chat.fullHistory.last.text, 'Hi');
+        for (final (exact, metrics) in [
+          (Future.value(TurnEnd.endOfSequence), Completer<TurnMetrics?>()),
+          (Completer<TurnEnd?>().future, null),
+        ]) {
+          final chat = await _chat([
+            () => EngineTurn(
+              text: Stream.value('Hi'),
+              end: Future.value(TurnEnd.endOfSequence),
+              exactEnd: exact,
+              metrics: metrics?.future,
+            ),
+          ]);
+          await _run(
+            chat,
+            blocking: blocking,
+          ).timeout(const Duration(seconds: 2));
+          expect(
+            chat.lastTurnEnd,
+            metrics == null ? null : TurnEnd.endOfSequence,
+          );
+          expect(chat.lastTurnMetrics, isNull);
+          expect(chat.fullHistory.last.text, 'Hi');
+        }
       });
 
-      test('metrics that fail leave the reply alone', () async {
-        final chat = await _chat([
-          () => _turn(
-            end: TurnEnd.endOfSequence,
-            metrics: Future.error(StateError('no numbers')),
+      test('the turn waits for the end and an exact one, in any order: the '
+          'exact one wins, null leaves a stop', () async {
+        Future<TurnEnd> late(TurnEnd end) =>
+            Future.delayed(const Duration(milliseconds: 20), () => end);
+        final first = await _chat([
+          () => EngineTurn(
+            text: Stream.value('Hi'),
+            end: late(TurnEnd.stopped),
+            exactEnd: Future.value(TurnEnd.outputLimit),
           ),
         ]);
-        await _run(chat, blocking: blocking);
-        expect(chat.lastTurnMetrics, isNull);
-        expect(chat.fullHistory.last.text, 'Hi');
+        await _run(first, blocking: blocking);
+        expect(first.lastTurnEnd, TurnEnd.outputLimit);
+        for (final (exact, expected) in [
+          (TurnEnd.outputLimit, TurnEnd.outputLimit),
+          (null, TurnEnd.stopped),
+        ]) {
+          final chat = await _chat([
+            () => EngineTurn(
+              text: Stream.value('Hi'),
+              end: Future.value(TurnEnd.stopped),
+              exactEnd: Future.delayed(
+                const Duration(milliseconds: 20),
+                () => exact,
+              ),
+            ),
+          ]);
+          await _run(chat, blocking: blocking);
+          expect(chat.lastTurnEnd, expected);
+        }
       });
+
+      test(
+        'an exact end and metrics that fail leave the reply alone',
+        () async {
+          final chat = await _chat([
+            () => EngineTurn(
+              text: Stream.value('Hi'),
+              end: Future.value(TurnEnd.endOfSequence),
+              exactEnd: Future.error(StateError('no end')),
+              metrics: Future.error(StateError('no numbers')),
+            ),
+          ]);
+          await _run(chat, blocking: blocking);
+          expect(chat.lastTurnEnd, isNull);
+          expect(chat.lastTurnMetrics, isNull);
+          expect(chat.fullHistory.last.text, 'Hi');
+        },
+      );
 
       test('an engine that reports neither leaves both null', () async {
         final chat = await _chat([_turn]);
@@ -299,6 +346,21 @@ void main() {
             expect(chat.lastTurnEnd, exact ? TurnEnd.endOfSequence : null);
             expect(chat.lastTurnMetrics, same(_metrics));
           }
+        });
+
+        test('a turn without an end hands nothing over', () async {
+          final chat = await _chat([
+            () => EngineTurn(
+              text: Stream.value('{}'),
+              end: null,
+              exactEnd: Future.value(TurnEnd.endOfSequence),
+              metrics: Future.value(_metrics),
+            ),
+          ], structured: true);
+          await expectLater(_run(chat, blocking: blocking), throwsStateError);
+          await pumpEventQueue();
+          expect(chat.lastTurnEnd, isNull);
+          expect(chat.lastTurnMetrics, isNull);
         });
 
         test('a reply that fails its format keeps the engine\'s end', () async {
@@ -407,23 +469,57 @@ void main() {
         expect(hooks.asked, [true, true]);
       });
 
-      test('$name: reports it after an error too, which stays the '
-          'error', () async {
+      test('$name: after an error, which stays the error, only a stop or a '
+          'close is reported', () async {
+        for (final (said, reported) in [
+          (TurnEnd.closed, TurnEnd.closed),
+          (TurnEnd.stopped, TurnEnd.stopped),
+          (TurnEnd.endOfSequence, null),
+          (TurnEnd.outputLimit, null),
+          (TurnEnd.contextLimit, null),
+        ]) {
+          final hooks = _ReportingHooks(
+            [() => failing(StateError('broken'))],
+            end: said,
+            metrics: _metrics,
+          );
+          final chat = await hookedChat(hooks);
+          await expectLater(
+            run(chat),
+            throwsA(
+              isA<StateError>().having((e) => e.message, 'message', 'broken'),
+            ),
+          );
+          expect(chat.lastTurnEnd, reported, reason: said.name);
+          expect(chat.lastTurnMetrics, same(_metrics));
+          expect(hooks.asked, [true, true]);
+        }
+      });
+
+      test('$name: a turn refused for its options reports nothing', () async {
         final hooks = _ReportingHooks(
-          [() => failing(StateError('broken'))],
-          end: TurnEnd.closed,
+          [() => Stream.value(const TextResponse('one')), Stream.empty],
+          end: TurnEnd.outputLimit,
           metrics: _metrics,
         );
         final chat = await hookedChat(hooks);
-        await expectLater(
-          run(chat),
-          throwsA(
-            isA<StateError>().having((e) => e.message, 'message', 'broken'),
-          ),
-        );
-        expect(chat.lastTurnEnd, TurnEnd.closed);
-        expect(chat.lastTurnMetrics, same(_metrics));
-        expect(hooks.asked, [true, true]);
+        await run(chat);
+        final asked = hooks.asked.length;
+        await expectLater(switch (name) {
+          'blocking' => chat.generateChatResponse(toolChoice: ToolChoice.auto),
+          'streaming' =>
+            chat.generateChatResponseAsync(toolChoice: ToolChoice.auto).drain(),
+          _ =>
+            chat
+                .generateChatResponseWithTools(
+                  onToolCall: (_) => const {},
+                  toolChoice: ToolChoice.auto,
+                )
+                .drain(),
+        }, throwsUnsupportedError);
+        expect(hooks.asked, hasLength(asked));
+        expect(chat.lastTurnEnd, isNull);
+        expect(chat.lastTurnMetrics, isNull);
       });
 
       test('$name: a ContextLimitException is contextLimit', () async {
@@ -486,6 +582,35 @@ void main() {
       });
     }
 
+    test('a turn cancelled before its stream starts reports nothing', () async {
+      final hooks = _ReportingHooks(
+        [() => Stream.value(const TextResponse('one')), Stream.empty],
+        end: TurnEnd.outputLimit,
+        metrics: _metrics,
+      );
+      final chat = await hookedChat(hooks);
+      await chat.generateChatResponse();
+      await chat.generateChatResponseAsync().listen((_) {}).cancel();
+      await pumpEventQueue();
+      expect(hooks.asked, hasLength(2));
+      expect(chat.lastTurnEnd, isNull);
+      expect(chat.lastTurnMetrics, isNull);
+    });
+
+    test('a stream nobody listens to leaves the report of the turn '
+        'before it', () async {
+      final chat = await hookedChat(
+        _ReportingHooks([
+          () => Stream.value(const TextResponse('one')),
+          Stream.empty,
+        ], end: TurnEnd.outputLimit),
+      );
+      await chat.generateChatResponse();
+      chat.generateChatResponseAsync();
+      await pumpEventQueue();
+      expect(chat.lastTurnEnd, TurnEnd.outputLimit);
+    });
+
     test('a stream listened to after another turn starts from null', () async {
       final running = StreamController<ModelResponse>();
       final hooks = _ReportingHooks([
@@ -530,7 +655,7 @@ void main() {
       () => EngineTurn(
         text: Stream.value('one'),
         end: end.future,
-        endIsExact: true,
+        exactEnd: end.future,
         metrics: metrics.future,
       ),
       () => _turn(text: 'two'),

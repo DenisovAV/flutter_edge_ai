@@ -102,6 +102,51 @@ void main() {
     expect(second.staged.single.videoFrames, video.videoFrames);
   });
 
+  test('a rate that is none is an ArgumentError, before the support '
+      'check', () async {
+    final frames = video.videoFrames;
+    for (final bad in [
+      const Message(text: 'x', videoFps: 2),
+      for (final fps in [0.0, -1.0, double.nan, double.infinity])
+        Message(text: 'x', videoFrames: frames, videoFps: fps),
+    ]) {
+      for (final session in [_Session(), _VideoSession()]) {
+        final chat = await _chat([session]);
+        await expectLater(chat.addQueryChunk(bad), throwsArgumentError);
+        expect(chat.fullHistory, isEmpty);
+        expect(session.staged, isEmpty);
+        await expectLater(
+          StructuredSession(
+            session,
+            _format,
+            engine: _Session,
+          ).addQueryChunk(bad),
+          throwsArgumentError,
+        );
+      }
+    }
+  });
+
+  test('a replay with a video the session does not take fails, and the chat '
+      'starts over empty', () async {
+    final last = _Session();
+    final chat = await _chat([_Session(), _Session(), last]);
+    await expectLater(
+      chat.clearHistory(
+        replayHistory: [
+          const Message(text: 'old', isUser: true),
+          video,
+        ],
+      ),
+      throwsUnsupportedError,
+    );
+    expect(chat.fullHistory, isEmpty);
+    expect(chat.currentTokens, 0);
+    await chat.addQueryChunk(const Message(text: 'text', isUser: true));
+    expect(last.staged.single.text, 'text');
+    expect(await chat.generateChatResponse(), isA<TextResponse>());
+  });
+
   test('a structured session used directly refuses it too', () async {
     final engine = _Session();
     final session = StructuredSession(engine, _format, engine: _Session);

@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:meta/meta.dart' show internal;
+
 import 'model_response.dart';
 
 enum MessageType {
@@ -21,8 +23,8 @@ enum MessageType {
 /// `ValueKey(message)`.
 ///
 /// A message keeps what it is given: [copyWith] and the factories do not copy
-/// the media bytes, and the constructor keeps the caller's [images] and
-/// [toolCalls] lists. Do not change them while the message is a `Set` member
+/// the media bytes, and the constructor keeps the caller's [images],
+/// [videoFrames] and [toolCalls] lists. Do not change them while the message is a `Set` member
 /// or a `Map` key.
 class Message {
   const Message({
@@ -87,10 +89,12 @@ class Message {
 
   /// The frames of one video, in order, each an encoded image like [images];
   /// empty = no video. [type] stays [MessageType.text]. A chat whose session
-  /// takes no video refuses the message.
+  /// takes no video refuses the message; a session used directly refuses it
+  /// only if its engine package knows about video.
   final List<Uint8List> videoFrames;
 
-  /// Frames per second of [videoFrames]; null = the engine's default.
+  /// Frames per second of [videoFrames], finite and above 0; null = the
+  /// engine's default, and the only value without frames.
   final double? videoFps;
 
   bool get hasImage => imageBytes != null || images.isNotEmpty;
@@ -210,12 +214,11 @@ class Message {
     if (frames.isEmpty) {
       throw ArgumentError.value(frames, 'frames', 'must not be empty');
     }
-    if (fps != null && (!fps.isFinite || fps <= 0)) {
-      throw ArgumentError.value(fps, 'fps', 'must be finite and above 0');
-    }
+    final problem = videoFpsProblem(fps, frames);
+    if (problem != null) throw ArgumentError.value(fps, 'fps', problem);
     return Message(
       text: text,
-      videoFrames: List<Uint8List>.from(frames),
+      videoFrames: List.unmodifiable(frames),
       videoFps: fps,
       isUser: isUser,
     );
@@ -393,3 +396,12 @@ String _toolCallsJson(List<FunctionCallResponse> calls) => jsonEncode({
       },
   ],
 });
+
+/// What is wrong with [fps] as the [Message.videoFps] of [frames], or null.
+@internal
+String? videoFpsProblem(double? fps, List<Object?> frames) => switch (fps) {
+  null => null,
+  _ when frames.isEmpty => 'needs videoFrames',
+  _ when !fps.isFinite || fps <= 0 => 'must be finite and above 0',
+  _ => null,
+};

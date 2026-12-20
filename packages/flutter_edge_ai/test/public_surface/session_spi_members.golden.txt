@@ -3,6 +3,40 @@
 # (UPDATE_GOLDENS=1 regenerates). One block per type: its declaration,
 # then one line per public member it declares, sorted by kind and name.
 
+abstract base class InferenceModel
+  constructor InferenceModel()
+  field InferenceChat? chat @Deprecated
+  getter PreferredBackend? activeAudioBackend
+  getter PreferredBackend? activeBackend abstract
+  getter PreferredBackend? activeVisionBackend
+  getter List<InferenceModelSession> engineSessions @protected
+  getter StructuredOutputSupport engineStructuredOutputSupport @protected
+  getter ModelFileType fileType abstract
+  getter bool isClosed @nonVirtual
+  getter bool isClosing @nonVirtual @protected
+  getter int maxTokens abstract
+  getter InferenceModelSession? session abstract @Deprecated
+  getter List<InferenceModelSession> sessions @nonVirtual
+  getter StructuredOutputSupport structuredOutputSupport @nonVirtual
+  getter bool supportsRepetitionPenalty @protected
+  getter bool supportsThinkingTokenBudget @protected
+  getter bool supportsVisualTokenBudget @protected
+  method void addCloseListener(void Function() listener) @nonVirtual
+  method Future<void> close() @nonVirtual
+  method Future<void> closeModel() abstract @protected
+  method Future<InferenceChat> createChat({double? temperature, int? randomSeed, int? topK, double? topP, int tokenBuffer = 256, String? loraPath, bool? supportImage, bool? supportAudio, List<Tool> tools = const [], bool? supportsFunctionCalls, bool enableThinking = false, ModelType? modelType, ToolChoice toolChoice = ToolChoice.auto, int? maxFunctionBufferLength, String? systemInstruction, int? maxOutputTokens}) @Deprecated
+  method ChatTurnHooks createChatTurnHooks(ResolvedChatRequest request) @protected
+  method Future<Decider> createDecider({required String question, required List<DeciderOption> options, required InferenceDeciderCalibration calibration, CancelToken? cancelToken}) @nonVirtual @experimental
+  method Future<InferenceModelSession> createSession({double? temperature, int? randomSeed, int? topK, double? topP, String? loraPath, bool? enableVisionModality, bool? enableAudioModality, String? systemInstruction, bool enableThinking = false, List<Tool> tools = const [], int? maxOutputTokens}) abstract @Deprecated
+  method ResponseFormatUnsupportedException? engineRefusalFor(JsonSchemaResponseFormat format) @protected
+  method Future<InferenceChat> openChat({double? temperature, int? randomSeed, int? topK, double? topP, int tokenBuffer = 256, String? loraPath, bool? supportImage, bool? supportAudio, List<Tool> tools = const [], bool? supportsFunctionCalls, bool enableThinking = false, ModelType? modelType, ToolChoice toolChoice = ToolChoice.auto, int? maxFunctionBufferLength, String? systemInstruction, int? maxOutputTokens, int? visualTokenBudget, int? thinkingTokenBudget, double? repetitionPenalty, ResponseFormat? responseFormat}) @nonVirtual
+  method Future<InferenceModelSession> openEngineSession(SessionRequest request) @protected
+  method Future<OptionScorer> openOptionScorer() @protected @experimental
+  method Future<InferenceModelSession> openSession({double? temperature, int? randomSeed, int? topK, double? topP, String? loraPath, bool? enableVisionModality, bool? enableAudioModality, String? systemInstruction, bool enableThinking = false, List<Tool> tools = const [], int? maxOutputTokens, int? visualTokenBudget, int? thinkingTokenBudget, double? repetitionPenalty, ResponseFormat? responseFormat}) @nonVirtual
+  method Future<String?> readDecisionSection() @protected @experimental
+  method ResponseFormatUnsupportedException? refusalFor(ResponseFormat format) @nonVirtual
+  method ResolvedChatRequest resolveChatRequest(ChatRequest request) @protected
+
 abstract base class InferenceModelSession
   constructor InferenceModelSession()
   getter bool isClosed @nonVirtual
@@ -22,4 +56,121 @@ abstract base class InferenceModelSession
   method EngineTurn startTurnWith(TurnOptions options) @protected
   method Future<void> stopGeneration() abstract
   method void validateMessage(Message message) @protected
+
+class InferenceChat
+  constructor InferenceChat({required Future<InferenceModelSession> Function()? sessionCreator, required int maxTokens, int tokenBuffer = 2000, bool supportImage = false, bool supportAudio = false, bool supportsFunctionCalls = false, int maxFunctionBufferLength = defaultMaxFunctionBufferLength, List<Tool> tools = const [], ModelType modelType = ModelType.gemmaIt, bool enableThinking = false, ModelFileType fileType = ModelFileType.task, ToolChoice toolChoice = ToolChoice.auto, bool? runtimeInjectsToolDeclarations, String? systemInstruction, ChatTurnHooks? turnHooks})
+  field ({Future<InferenceModelSession> Function(InferenceModelSession) cloneSession, ChatTurnHooks Function() newHooks})? cloning
+  field final bool enableThinking
+  field final ModelFileType fileType
+  field final Mutex genaiLock
+  field final int maxFunctionBufferLength
+  field final int maxTokens
+  field final ModelType modelType
+  field final late bool runtimeInjectsToolDeclarations
+  field final Future<InferenceModelSession> Function()? sessionCreator
+  field final bool supportAudio
+  field final bool supportImage
+  field final bool supportsFunctionCalls
+  field final int tokenBuffer
+  field final ToolChoice toolChoice
+  field final late List<Tool> tools
+  getter ChatContextWindow contextWindow @experimental
+  getter Stream<ChatContextWindow> contextWindowChanges @experimental
+  getter int currentTokens
+  getter List<Message> fullHistory
+  getter int imageMessageCount
+  getter TurnEnd? lastTurnEnd
+  getter TurnMetrics? lastTurnMetrics
+  getter ResponseFormat? responseFormat
+  getter InferenceModelSession session
+  getter bool supportsImages
+  setter session(InferenceModelSession value)
+  method Future<void> addQuery(Message message)
+  method Future<void> addQueryChunk(Message message, [bool noTool = false, bool prefix = false])
+  method Future<void> clearHistory({List<Message>? replayHistory})
+  method Future<InferenceChat> clone()
+  method Future<void> close()
+  method Future<int?> contextTokens()
+  method String createToolsPrompt() @visibleForTesting
+  method Future<ModelResponse> generateChatResponse({ToolChoice? toolChoice, Set<String>? allowedTools}) @nonVirtual
+  method Stream<ModelResponse> generateChatResponseAsync({ToolChoice? toolChoice, Set<String>? allowedTools}) @nonVirtual
+  method Stream<ModelResponse> generateChatResponseWithTools({required FutureOr<Map<String, dynamic>> Function(FunctionCallResponse) onToolCall, int maxToolTurns = 8, bool Function()? isCancelled, void Function()? onMaxToolTurns, ToolChoice? toolChoice, Set<String>? allowedTools})
+  method Future<void> initSession()
+  method Future<void> stopGeneration()
+
+base class ChatTurnHooks
+  constructor ChatTurnHooks()
+  method Future<void>? addQueryChunk(InferenceModelSession session, Message message)
+  method int? contextWindowStart(InferenceModelSession session, {required int? coreStart}) @experimental
+  method List<Message>? history(InferenceModelSession session)
+  method TurnEnd? lastTurnEnd(InferenceModelSession session)
+  method TurnMetrics? lastTurnMetrics(InferenceModelSession session)
+  method Future<void> replayFailed(InferenceModelSession session, Object error)
+  method Future<void> replayFinished(InferenceModelSession session)
+  method Stream<ModelResponse>? responses(InferenceModelSession session, {required int tokenBuffer})
+  method Stream<ModelResponse> responsesWith(InferenceModelSession session, {required int tokenBuffer, required TurnOptions options})
+  method int? tokenCount(InferenceModelSession session)
+
+final class EngineTurn
+  constructor EngineTurn({required Stream<String> text, required Future<TurnEnd>? end, Future<TurnEnd?>? exactEnd, Future<TurnMetrics?>? metrics})
+  field final Future<TurnEnd>? end
+  field final Future<TurnEnd?>? exactEnd
+  field final Future<TurnMetrics?>? metrics
+  field final Stream<String> text
+
+final class SessionRequest
+  constructor SessionRequest({double? temperature, int? randomSeed, int? topK, double? topP, String? loraPath, bool? enableVisionModality, bool? enableAudioModality, String? systemInstruction, bool enableThinking = false, List<Tool> tools = const [], int? maxOutputTokens, int? visualTokenBudget, int? thinkingTokenBudget, double? repetitionPenalty, ModelType? modelType, ToolChoice toolChoice = ToolChoice.auto, JsonSchemaResponseFormat? responseFormat})
+  field final bool? enableAudioModality
+  field final bool enableThinking
+  field final bool? enableVisionModality
+  field final String? loraPath
+  field final int? maxOutputTokens
+  field final ModelType? modelType
+  field final int? randomSeed
+  field final double? repetitionPenalty
+  field final JsonSchemaResponseFormat? responseFormat
+  field final String? systemInstruction
+  field final double? temperature
+  field final int? thinkingTokenBudget
+  field final ToolChoice toolChoice
+  field final List<Tool> tools
+  field final int? topK
+  field final double? topP
+  field final int? visualTokenBudget
+
+final class ChatRequest
+  constructor ChatRequest({double? temperature, int? randomSeed, int? topK, double? topP, int tokenBuffer = 256, String? loraPath, bool? supportImage, bool? supportAudio, List<Tool> tools = const [], bool? supportsFunctionCalls, bool enableThinking = false, ModelType? modelType, ToolChoice toolChoice = ToolChoice.auto, int? maxFunctionBufferLength, String? systemInstruction, int? maxOutputTokens, int? visualTokenBudget, int? thinkingTokenBudget, double? repetitionPenalty, JsonSchemaResponseFormat? responseFormat})
+  field final bool enableThinking
+  field final String? loraPath
+  field final int? maxFunctionBufferLength
+  field final int? maxOutputTokens
+  field final ModelType? modelType
+  field final int? randomSeed
+  field final double? repetitionPenalty
+  field final JsonSchemaResponseFormat? responseFormat
+  field final bool? supportAudio
+  field final bool? supportImage
+  field final bool? supportsFunctionCalls
+  field final String? systemInstruction
+  field final double? temperature
+  field final int? thinkingTokenBudget
+  field final int tokenBuffer
+  field final ToolChoice toolChoice
+  field final List<Tool> tools
+  field final int? topK
+  field final double? topP
+  field final int? visualTokenBudget
+
+final class TurnOptions
+  constructor const TurnOptions({ToolChoice? toolChoice, Set<String>? allowedTools})
+  field final Set<String>? allowedTools
+  field final ToolChoice? toolChoice
+
+final class TurnMetrics
+  constructor const TurnMetrics({int? inputTokens, int? outputTokens, Duration? timeToFirstToken, double? tokensPerSecond})
+  field final int? inputTokens
+  field final int? outputTokens
+  field final Duration? timeToFirstToken
+  field final double? tokensPerSecond
+  method String toString()
 

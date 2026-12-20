@@ -142,17 +142,15 @@ final class MessageTranscriptCodec {
             _encodeCall(messages[i].toolCalls[c], 'messages[$i].toolCalls[$c]'),
         ],
     ];
-    for (var i = 0; i < messages.length; i++) {
-      _checkJsonValue(
-        messages[i].videoFps,
-        'messages[$i].videoFps',
-        (where, what) => ArgumentError('$where: $what is not a JSON value'),
-      );
+    for (final (i, Message(:videoFps, :videoFrames)) in messages.indexed) {
+      final problem = videoFpsProblem(videoFps, videoFrames);
+      if (problem != null) {
+        throw ArgumentError.value(videoFps, 'messages[$i].videoFps', problem);
+      }
     }
     final media = _MediaWriter(writeMedia);
     // The lowest version with a key for everything the messages hold.
-    final version =
-        messages.any((m) => m.videoFrames.isNotEmpty || m.videoFps != null)
+    final version = messages.any((m) => m.videoFrames.isNotEmpty)
         ? formatVersion
         : messages.any(
             (m) => m.type == MessageType.toolCall && m.narration != null,
@@ -222,8 +220,7 @@ final class MessageTranscriptCodec {
   /// `version` 1, 2 or 3, an integer; every key of that version must be present
   /// (`narration` from version 2 on, `videoFrames` and `videoFps` from version
   /// 3 on), none may be added, each value must have its JSON type, and base64
-  /// must be the
-  /// standard alphabet with padding. Anything else is a [FormatException]
+  /// must be the standard alphabet with padding. Anything else is a [FormatException]
   /// naming the path; nothing is defaulted. A media reference without a
   /// [readMedia] is a [FormatException] too. The whole transcript is checked
   /// before [readMedia] is first called; an error from it is passed through.
@@ -338,6 +335,11 @@ final class MessageTranscriptCodec {
     final videoFrames = version >= formatVersion
         ? _list(json, 'videoFrames', path)
         : const <Object?>[];
+    final videoFps = _nullable<num>(json, 'videoFps', path)?.toDouble();
+    final fpsProblem = videoFpsProblem(videoFps, videoFrames);
+    if (fpsProblem != null) {
+      throw FormatException('$path.videoFps: $fpsProblem, found $videoFps');
+    }
     return _ParsedMessage(
       type: type,
       isUser: _value<bool>(json, 'isUser', path),
@@ -363,7 +365,7 @@ final class MessageTranscriptCodec {
         for (var i = 0; i < videoFrames.length; i++)
           _parseMedia(videoFrames[i], '$path.videoFrames[$i]'),
       ],
-      videoFps: _nullable<num>(json, 'videoFps', path)?.toDouble(),
+      videoFps: videoFps,
     );
   }
 

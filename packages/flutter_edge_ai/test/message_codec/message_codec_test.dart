@@ -891,7 +891,6 @@ void main() {
             _bytes([4]),
           ],
         ),
-        const Message(text: 'rate alone', videoFps: 2),
       ];
       final decoded = await _roundTrip(messages);
       expect(decoded, messages);
@@ -922,22 +921,28 @@ void main() {
       expect(await codec.decode(json), [clip]);
     });
 
-    test('a rate that is no JSON number is refused before any media is '
-        'written', () async {
+    test('a rate that is none, or without frames, is refused before any '
+        'media is written', () async {
       final codec = MessageTranscriptCodec(
         writeMedia: (_) => fail('written'),
         readMedia: (_) => fail('read'),
       );
-      await expectLater(
-        codec.encode([clip.copyWith(videoFps: double.nan)]),
-        throwsA(
-          isA<ArgumentError>().having(
-            (e) => '$e',
-            'message',
-            contains('messages[0].videoFps'),
+      for (final bad in [
+        clip.copyWith(videoFps: double.nan),
+        clip.copyWith(videoFps: 0),
+        clip.copyWith(videoFrames: const []),
+      ]) {
+        await expectLater(
+          codec.encode([clip, bad]),
+          throwsA(
+            isA<ArgumentError>().having(
+              (e) => e.name,
+              'name',
+              'messages[1].videoFps',
+            ),
           ),
-        ),
-      );
+        );
+      }
     });
 
     test('decode refuses a video in versions 1 and 2, half a video and wrong '
@@ -979,6 +984,16 @@ void main() {
       await refuses(
         (json) => only(json)['videoFps'] = 'fast',
         'messages[0].videoFps',
+      );
+      for (final fps in [0, -1.5]) {
+        await refuses(
+          (json) => only(json)['videoFps'] = fps,
+          'messages[0].videoFps: must be finite and above 0',
+        );
+      }
+      await refuses(
+        (json) => only(json)['videoFrames'] = <Object?>[],
+        'messages[0].videoFps: needs videoFrames',
       );
       await refuses(
         (json) => only(json)['videoFrames'] = [1],

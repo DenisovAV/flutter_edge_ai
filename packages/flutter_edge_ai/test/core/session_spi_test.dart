@@ -315,7 +315,7 @@ void main() {
       );
     });
 
-    test('resolveChatRequest gets both', () async {
+    test('resolveChatRequest gets both, and visualTokenBudget', () async {
       late ChatRequest asked;
       final model = _Model(
         resolver: (request) {
@@ -327,11 +327,13 @@ void main() {
       await expectLater(
         model.openChat(
           enableThinking: true,
+          visualTokenBudget: 70,
           thinkingTokenBudget: 64,
           repetitionPenalty: 0.9,
         ),
         throwsUnsupportedError,
       );
+      expect(asked.visualTokenBudget, 70);
       expect((asked.thinkingTokenBudget, asked.repetitionPenalty), (64, 0.9));
     });
 

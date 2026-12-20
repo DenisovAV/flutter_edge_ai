@@ -336,12 +336,20 @@ void main() {
 
     test('a subscription cancelled before any text is a stop: the turn is '
         'taken out', () async {
-      _Events();
+      final events = _Events();
       final s = session();
       await s.addQueryChunk(_q1);
       final sub = s.getResponseAsync().listen(null);
       await pumpEventQueue();
-      await sub.cancel();
+      final cancel = sub.cancel();
+      await pumpEventQueue();
+      // Native ends the generation it was asked to stop.
+      events.current.success({
+        'sessionId': 3,
+        'partialResult': '',
+        'done': true,
+      });
+      await cancel;
       expect(recreated, 1);
     });
 

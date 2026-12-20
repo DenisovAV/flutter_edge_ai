@@ -510,7 +510,15 @@ void main() {
         _calls.where((c) => c.$1 == 'generateResponseAsyncForSession'),
         hasLength(2),
       );
-      await second.cancel();
+      final cancel = second.cancel();
+      await pumpEventQueue();
+      // Native ends the generation it was asked to stop.
+      events.current.success({
+        'sessionId': 3,
+        'partialResult': '',
+        'done': true,
+      });
+      await cancel;
     });
 
     test('a blocking refusal on a session is a ContextLimitException too, '

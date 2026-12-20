@@ -4,6 +4,7 @@
 // (iOS), and a close the consumer did not ask for is TurnEnd.closed.
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai_mediapipe/pigeon.g.dart';
@@ -88,6 +89,11 @@ EngineTurn _turn(InferenceModelSession session) => session.startTurn();
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('a cancelled turn waits up to 60 s for native, core\'s bound on a '
+      'close', () {
+    expect(nativeStopWait, const Duration(seconds: 60));
+  });
 
   test('a native start that fails is the turn\'s error, not a wait', () async {
     unawaited(_events());
@@ -356,6 +362,74 @@ void main() {
       expect(await turn.end, TurnEnd.stopped);
       if (open) expect(mutex.isLocked, isFalse);
     });
+
+    for (final (platform, consequence) in [
+      (TargetPlatform.android, 'and its generation still waits for the engine'),
+      (TargetPlatform.iOS, 'and may meet the running generation'),
+    ]) {
+      test('$lane session on ${platform.name}: a cancelled turn waits for '
+          'native to end a generation it cannot stop (a running prefill) as '
+          'long as the cap, then warns with what follows', () async {
+        nativeStopWait = const Duration(milliseconds: 300);
+        debugDefaultTargetPlatformOverride = platform;
+        addTearDown(() {
+          nativeStopWait = const Duration(seconds: 60);
+          debugDefaultTargetPlatformOverride = null;
+        });
+        final printed = <String>[];
+        await runZoned(
+          () async {
+            final open = lane == 'open';
+            final events = _events();
+            _answer(open ? 'generateResponseAsyncForSession' : _generate);
+            _answer(open ? 'stopGenerationForSession' : 'stopGeneration');
+            final mutex = Mutex();
+            final session = open
+                ? MultiSessionMobileInferenceModelSession(
+                    sessionId: 9,
+                    modelType: ModelType.gemmaIt,
+                    fileType: ModelFileType.task,
+                    supportImage: false,
+                    supportAudio: false,
+                    generationMutex: mutex,
+                    onClose: () {},
+                  )
+                : build();
+            final turn = _turn(session);
+            final first = Completer<void>();
+            final sub = turn.text.listen((_) {
+              if (!first.isCompleted) first.complete();
+            });
+            final sink = await events;
+            sink.success({if (open) 'sessionId': 9, 'partialResult': 'Par'});
+            await first.future;
+
+            var cancelled = false;
+            unawaited(sub.cancel().then((_) => cancelled = true));
+            if (!open) sink.success({'partialResult': 'is'});
+            await Future<void>.delayed(const Duration(milliseconds: 150));
+            expect(cancelled, isFalse, reason: 'the wait ended before the cap');
+            if (open) expect(mutex.isLocked, isTrue);
+            expect(printed.where((l) => l.contains('WARNING')), isEmpty);
+
+            await Future<void>.delayed(const Duration(milliseconds: 400));
+            expect(cancelled, isTrue);
+            expect(printed.where((l) => l.contains('WARNING')), [
+              '[flutter_edge_ai_mediapipe] WARNING: the generation of a '
+                  'cancelled turn did not end within 0 s; the next turn '
+                  'starts $consequence',
+            ]);
+            if (open) expect(mutex.isLocked, isFalse);
+          },
+          zoneSpecification: ZoneSpecification(
+            print: (self, parent, zone, line) {
+              printed.add(line);
+              parent.print(zone, line);
+            },
+          ),
+        );
+      });
+    }
 
     if (lane == 'open') {
       test('open session: a cancel waits for native to take the start before '

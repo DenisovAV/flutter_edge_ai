@@ -32,8 +32,11 @@ Object _turnError(Object error) =>
     : error;
 
 /// How long a cancelled turn waits for native to end the generation it
-/// stopped, before the next turn may start anyway.
-const _nativeStopWait = Duration(seconds: 5);
+/// stopped, before the next turn may start anyway: core's bound on a close.
+/// MediaPipe does not interrupt a prefill that is running, so a stop during a
+/// long prompt's prefill ends only when the prefill does.
+@visibleForTesting
+Duration nativeStopWait = const Duration(seconds: 60);
 
 void _warn(String message) {
   // Release builds too: a generation left running blocks the next turn.
@@ -54,11 +57,18 @@ Future<void> _stopNative(
     _warn('could not stop the generation of a cancelled turn: $e');
   }
   await ended.timeout(
-    _nativeStopWait,
-    onTimeout: () => _warn(
-      'the generation of a cancelled turn did not end within '
-      '${_nativeStopWait.inSeconds} s; the next turn starts anyway',
-    ),
+    nativeStopWait,
+    onTimeout: () {
+      final next = defaultTargetPlatform == TargetPlatform.android
+          // Android's gate holds the next generation until the engine is idle.
+          ? 'and its generation still waits for the engine'
+          // iOS has no gate.
+          : 'and may meet the running generation';
+      _warn(
+        'the generation of a cancelled turn did not end within '
+        '${nativeStopWait.inSeconds} s; the next turn starts $next',
+      );
+    },
   );
 }
 

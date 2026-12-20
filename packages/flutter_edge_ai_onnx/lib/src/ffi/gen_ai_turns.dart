@@ -100,15 +100,20 @@ String? continuationOf(
 /// The token a later turn's prompt starts with when it is a special token:
 /// the template's own end-of-turn marker (Qwen's `<|im_end|>`, Gemma's
 /// `<end_of_turn>`), which a stopped turn is closed with, whether or not the
-/// export lists it as an end token. A special token is one whose [decode],
-/// which skips special tokens, is not the text it was encoded from (empty,
-/// or U+FFFD for one token alone in ORT-GenAI 0.20). Null when the
-/// continuation cannot be told or starts with plain text.
+/// export lists it as an end token. Special means listed in [specialTokens]
+/// (`tokenizer.json`'s `added_tokens` marked `special`); decoding cannot
+/// tell, since a SentencePiece `▁` or byte-fallback token alone decodes to
+/// nothing too. The token [encode] puts before a plain text (a BOS) is never
+/// the marker. In a template that closes a reply with nothing, the
+/// continuation's first special token can be the next turn's start marker
+/// instead. Null when the continuation cannot be told, starts with plain
+/// text, or [specialTokens] is null (no readable `tokenizer.json`).
 int? templateEndMarker({
   required ChatRender render,
   required List<int> Function(String text) encode,
-  required String Function(int token) decode,
+  required Set<int>? specialTokens,
 }) {
+  if (specialTokens == null) return null;
   final continuation = continuationOf(
     const [
       {'role': 'user', 'content': 'a'},
@@ -119,9 +124,9 @@ int? templateEndMarker({
   );
   if (continuation == null) return null;
   final tokens = encode(continuation);
-  if (tokens.isEmpty) return null;
-  final text = decode(tokens.first);
-  return text.isEmpty || !continuation.startsWith(text) ? tokens.first : null;
+  if (tokens.isEmpty || !specialTokens.contains(tokens.first)) return null;
+  final plain = encode('x');
+  return plain.isNotEmpty && plain.first == tokens.first ? null : tokens.first;
 }
 
 /// Whether a prompt starting with [promptFirst] would feed again the end token

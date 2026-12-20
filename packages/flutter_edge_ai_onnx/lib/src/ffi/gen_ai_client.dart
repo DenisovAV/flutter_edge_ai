@@ -52,6 +52,7 @@ import '../onnx_execution_providers.dart' show onnxDeclaredBackend;
 import 'load_probe_steps.dart';
 import 'ort_genai_bindings.g.dart';
 import 'ort_telemetry.dart';
+import 'tokenizer_special_tokens.dart';
 
 /// Env var override for host tests / macOS dev: a directory containing both
 /// `libonnxruntime` and `libonnxruntime-genai` (platform-specific names) —
@@ -1585,7 +1586,7 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
             oga.OgaDestroySequences(sequences);
           }
         },
-        decode: (token) => _decode(oga, token),
+        specialTokens: readSpecialTokenIds('${_init.modelDir}/tokenizer.json'),
       );
     } on Object {
       return null;
@@ -2065,23 +2066,6 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
         oga.OgaDestroyString(templatedOut.value);
       }
       pkg_ffi.calloc.free(templatedOut);
-    }
-  }
-
-  /// [token] as text, special tokens skipped.
-  String _decode(OrtGenAiBindings oga, int token) {
-    final tokens = pkg_ffi.calloc<ffi.Int32>()..value = token;
-    final out = pkg_ffi.calloc<ffi.Pointer<ffi.Char>>();
-    try {
-      _check(
-        oga.OgaTokenizerDecode(_loadedTokenizer, tokens, 1, out),
-        'OgaTokenizerDecode',
-      );
-      return out.value.cast<pkg_ffi.Utf8>().toDartString();
-    } finally {
-      if (out.value != ffi.nullptr) oga.OgaDestroyString(out.value);
-      pkg_ffi.calloc.free(out);
-      pkg_ffi.calloc.free(tokens);
     }
   }
 

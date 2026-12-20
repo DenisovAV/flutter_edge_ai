@@ -426,8 +426,8 @@ void main() {
       expect(calls, 2);
     });
 
-    test('the template\'s end marker is the continuation\'s first token when '
-        'decoding drops it, an end token of the model or not', () {
+    test('the template\'s end marker is the continuation\'s first token only '
+        'when tokenizer.json marks it special and it is not the BOS', () {
       // Gemma 3: <end_of_turn> (106) is not in an export's eos_token_id [1].
       String gemma(List<Map<String, String>> messages) => [
         for (final m in messages)
@@ -439,31 +439,53 @@ void main() {
         if (text.startsWith('\n')) 10,
         5,
       ];
-      // ORT-GenAI skips special tokens: one decodes to nothing, or alone to
-      // U+FFFD; a text token decodes to its text.
-      for (final skipped in ['', '\u{FFFD}']) {
-        expect(
-          templateEndMarker(
-            render: gemma,
-            encode: encode,
-            decode: (t) => t == 106 ? skipped : '\n',
-          ),
-          106,
-        );
-      }
       expect(
         templateEndMarker(
-          render: (m) => [for (final e in m) '\n${e['content']}'].join(),
+          render: gemma,
           encode: encode,
-          decode: (t) => t == 10 ? '\n' : 'x',
+          specialTokens: const {1, 2, 105, 106},
         ),
+        106,
+      );
+      // Llama 2: the continuation starts with a space, encoded as the bare
+      // SentencePiece `▁` (29871), which decodes alone to nothing but is not
+      // special.
+      String llama2(List<Map<String, String>> messages) => [
+        for (final m in messages) '[INST] ${m['content']} [/INST] </s><s>',
+      ].join();
+      List<int> spm(String text) => [
+        if (text.startsWith(' ')) 29871,
+        if (text.startsWith('x')) 921,
+        5,
+      ];
+      expect(
+        templateEndMarker(
+          render: llama2,
+          encode: spm,
+          specialTokens: const {0, 1, 2},
+        ),
+        isNull,
+      );
+      // An encode that puts a BOS (2) first: the BOS is no marker.
+      List<int> withBos(String text) => [2, ...encode(text)];
+      expect(
+        templateEndMarker(
+          render: gemma,
+          encode: withBos,
+          specialTokens: const {1, 2, 105, 106},
+        ),
+        isNull,
+      );
+      // No readable tokenizer.json, or a template that cannot be told.
+      expect(
+        templateEndMarker(render: gemma, encode: encode, specialTokens: null),
         isNull,
       );
       expect(
         templateEndMarker(
           render: (m) => throw StateError('jinja'),
           encode: encode,
-          decode: (t) => '',
+          specialTokens: const {106},
         ),
         isNull,
       );

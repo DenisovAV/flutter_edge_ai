@@ -215,13 +215,12 @@ final class Engine
   method Future<List<int>> tokenize(String text)
 
 final class EngineConfig
-  constructor EngineConfig({required String modelPath, Backend? backend, Backend? visionBackend, Backend? audioBackend, int? maxNumTokens, int? maxNumImages, String? cacheDir, ActivationDataType? activationDataType, KvCacheType? kvCacheType, SpeculativeDecodingConfig? speculativeDecoding, List<String>? selectedSignatures, int? loraRank, int? audioLoraRank, int? visualTokenBudget})
+  constructor EngineConfig({required String modelPath, Backend? backend, Backend? visionBackend, Backend? audioBackend, int? maxNumTokens, int? maxNumImages, String? cacheDir, ActivationDataType? activationDataType, SpeculativeDecodingConfig? speculativeDecoding, List<String>? selectedSignatures, int? loraRank, int? audioLoraRank, int? visualTokenBudget})
   field final ActivationDataType? activationDataType
   field final Backend? audioBackend
   field final int? audioLoraRank
   field final Backend? backend
   field final String? cacheDir
-  field final KvCacheType? kvCacheType
   field final int? loraRank
   field final int? maxNumImages
   field final int? maxNumTokens
@@ -278,12 +277,6 @@ final class JsonResponseFormat extends ResponseFormat
   constructor JsonResponseFormat(Map<String, Object?> schema)
   field final Map<String, Object?> schema
   field final String schemaJson
-
-enum KvCacheType
-  value default_
-  value int8
-  constructor const KvCacheType(int wireValue)
-  field final int wireValue
 
 final class LiteRtLmBundleException extends LiteRtLmException
   constructor const LiteRtLmBundleException(LiteRtLmBundleProblem problem, String message, {String? path})

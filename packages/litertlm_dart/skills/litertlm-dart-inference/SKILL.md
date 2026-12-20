@@ -55,7 +55,7 @@ await engine.close();
 
 - `maxNumTokens` below 1024 is raised to 1024 on the CPU and the GPU (the cache length those bundles bake). Unset, LiteRT-LM chooses: the bundle's `max_num_tokens`, else 4096 (at most 4096 on a GPU other than Apple's).
 - `Backend.cpu(threadCount:)` takes a thread count. `Backend.npu()` reads the NPU vendor (Qualcomm, Google Tensor, MediaTek, Intel, Apple Core AI, NVIDIA TensorRT-RTX) from the bundle (per-SoC NPU bundles must match that NPU; NVIDIA TensorRT-RTX compiles generic bundles on device with `nvidia_npu: true`); `Backend.npu(dispatchDir:)` names a directory holding that vendor's dispatch libraries, and only that vendor's (LiteRT loads the first dispatch it finds there; on Android copy one vendor's libraries out of the APK into a directory of their own, never pass `nativeLibraryDir`). Platform rules are in litertlm-dart-setup.
-- `EngineConfig.kvCacheType` (`KvCacheType`), `SessionConfig.{maxOutputTokens,applyPromptTemplate}`, and `Content.videoFrames` (`VideoFrame`) are supported natively from `0.21.0`.
+- `SessionConfig.{maxOutputTokens,applyPromptTemplate}`, and `Content.videoFrames` (`VideoFrame`) are supported natively from `0.21.0`.
 - `initialMessages` on `ConversationConfig` seeds a history: `Message.user(...)`, `Message.model(...)`.
 - `extraContext` on `ConversationConfig`, and per message on `sendMessage`/`sendMessageStream`, feeds the model's prompt template; per-message keys win.
 

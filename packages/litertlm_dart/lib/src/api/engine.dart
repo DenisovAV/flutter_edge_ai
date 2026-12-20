@@ -267,7 +267,6 @@ class EngineHost {
     required LiteRtLmLogLevel? nativeLogLevel,
     BenchmarkTokens? benchmarkTokens,
     int? maxVisionTokensPerImage,
-    int? kvCacheType,
     LiteRtLmLibrary library = LiteRtLmLibrary.own,
   }) => client.initialize(
     modelPath: modelPath,
@@ -293,7 +292,6 @@ class EngineHost {
     nativeLogLevel: nativeLogLevel,
     benchmarkTokens: benchmarkTokens,
     maxVisionTokensPerImage: maxVisionTokensPerImage,
-    kvCacheType: kvCacheType,
     library: library,
   );
 
@@ -898,7 +896,6 @@ final class Engine {
         nativeLogLevel: nativeLevel,
         benchmarkTokens: benchmarkTokens,
         maxVisionTokensPerImage: config.visualTokenBudget,
-        kvCacheType: config.kvCacheType?.wireValue,
         library: artisan ? LiteRtLmLibrary.gpuArtisan : LiteRtLmLibrary.own,
       );
     } on LiteRtLmEngineCreateException catch (e, st) {

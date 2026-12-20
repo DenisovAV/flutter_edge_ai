@@ -40,19 +40,17 @@ void main() {
     },
   );
 
-  test('EngineConfig defaults backend to GPU, forwards kvCacheType and '
+  test('EngineConfig defaults backend to GPU, forwards '
       'cacheDir :nocache as modelCache: false', () async {
     setOnPage('resolvedBackend', backendId('GPU'));
     final engine = await Engine.create(
       EngineConfig(
         modelPath: 'https://example.com/m.litertlm',
-        kvCacheType: KvCacheType.int8,
         cacheDir: ':nocache',
       ),
     );
     final settings = asMap(list('createSettings').single);
     expect(settings['backend'], backendId('GPU'));
-    expect(settings['kvCacheType'], 1);
     expect(settings['modelCache'], isFalse);
     expect(engine.backend, const Backend.gpu());
     await engine.close();

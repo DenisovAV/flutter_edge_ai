@@ -193,7 +193,6 @@ class _Host extends EngineHost implements LiteRtLmNpuHost {
     required LiteRtLmLogLevel? nativeLogLevel,
     BenchmarkTokens? benchmarkTokens,
     int? maxVisionTokensPerImage,
-    int? kvCacheType,
     LiteRtLmLibrary library = LiteRtLmLibrary.own,
   }) async {
     if (initializeError case final e?) throw e;

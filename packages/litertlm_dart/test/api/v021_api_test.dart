@@ -16,7 +16,6 @@ import '../litertlm_container_fixture.dart';
 final class _CapturingHost extends EngineHost {
   _CapturingHost();
 
-  int? lastKvCacheType;
   String? lastBackend;
   SessionSettings? lastSessionSettings;
 
@@ -55,11 +54,9 @@ final class _CapturingHost extends EngineHost {
     required LiteRtLmLogLevel? nativeLogLevel,
     BenchmarkTokens? benchmarkTokens,
     int? maxVisionTokensPerImage,
-    int? kvCacheType,
     LiteRtLmLibrary library = LiteRtLmLibrary.own,
   }) async {
     lastBackend = backend;
-    lastKvCacheType = kvCacheType;
     client.libraryForTest = library;
   }
 }
@@ -359,90 +356,77 @@ void main() {
     });
   });
 
-  group(
-    'KvCacheType, SessionConfig, minVisionTokensPerImage, nullable backend',
-    () {
-      test(
-        'KvCacheType wire values and EngineConfig defaults to CPU',
-        () async {
-          expect(KvCacheType.default_.wireValue, 0);
-          expect(KvCacheType.int8.wireValue, 1);
+  group('SessionConfig, minVisionTokensPerImage, nullable backend', () {
+    test('EngineConfig defaults to CPU', () async {
+      final modelPath = '${tmp.path}/m.litertlm';
+      File(modelPath).writeAsBytesSync(
+        litertlmContainer([
+          (
+            type: sectionTfliteModel,
+            modelType: 'tf_lite_prefill_decode',
+            bytes: Uint8List(4),
+          ),
+        ]),
+      );
+      final host = _CapturingHost();
+      debugEngineHost = host;
+      final engine = await Engine.create(EngineConfig(modelPath: modelPath));
+      expect(engine.backend, const Backend.cpu());
+      expect(host.lastBackend, 'cpu');
 
-          final modelPath = '${tmp.path}/m.litertlm';
-          File(modelPath).writeAsBytesSync(
-            litertlmContainer([
-              (
-                type: sectionTfliteModel,
-                modelType: 'tf_lite_prefill_decode',
-                bytes: Uint8List(4),
-              ),
-            ]),
-          );
-          final host = _CapturingHost();
-          debugEngineHost = host;
-          final engine = await Engine.create(
-            EngineConfig(modelPath: modelPath, kvCacheType: KvCacheType.int8),
-          );
-          expect(engine.backend, const Backend.cpu());
-          expect(host.lastBackend, 'cpu');
-          expect(host.lastKvCacheType, 1);
+      final session = await engine.createSession(
+        SessionConfig(maxOutputTokens: 64, applyPromptTemplate: true),
+      );
+      expect(host.lastSessionSettings?.maxOutputTokens, 64);
+      expect(host.lastSessionSettings?.applyPromptTemplate, isTrue);
+      await session.close();
+      await engine.close();
+    });
 
-          final session = await engine.createSession(
-            SessionConfig(maxOutputTokens: 64, applyPromptTemplate: true),
-          );
-          expect(host.lastSessionSettings?.maxOutputTokens, 64);
-          expect(host.lastSessionSettings?.applyPromptTemplate, isTrue);
-          await session.close();
-          await engine.close();
-        },
+    test('SessionConfig and EmbeddingEngineConfig validation', () async {
+      expect(() => SessionConfig(maxOutputTokens: 0), throwsArgumentError);
+      expect(
+        () => EmbeddingEngineConfig(
+          modelPath: '/m.litertlm',
+          minVisionTokensPerImage: 0,
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => EmbeddingEngineConfig(
+          modelPath: '/m.litertlm',
+          visionTokensPerImage: 70,
+          minVisionTokensPerImage: 140,
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => EmbeddingEngineConfig(
+          modelPath: '/m.litertlm',
+          minVisionTokensPerImage: 200,
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => VideoFrame.pixels(Uint8List(0), width: 1 << 32, height: 1 << 32),
+        throwsArgumentError,
       );
 
-      test('SessionConfig and EmbeddingEngineConfig validation', () async {
-        expect(() => SessionConfig(maxOutputTokens: 0), throwsArgumentError);
-        expect(
-          () => EmbeddingEngineConfig(
-            modelPath: '/m.litertlm',
-            minVisionTokensPerImage: 0,
-          ),
-          throwsArgumentError,
-        );
-        expect(
-          () => EmbeddingEngineConfig(
-            modelPath: '/m.litertlm',
-            visionTokensPerImage: 70,
-            minVisionTokensPerImage: 140,
-          ),
-          throwsArgumentError,
-        );
-        expect(
-          () => EmbeddingEngineConfig(
-            modelPath: '/m.litertlm',
-            minVisionTokensPerImage: 200,
-          ),
-          throwsArgumentError,
-        );
-        expect(
-          () =>
-              VideoFrame.pixels(Uint8List(0), width: 1 << 32, height: 1 << 32),
-          throwsArgumentError,
-        );
-
-        final modelPath = '${tmp.path}/eg2.litertlm';
-        File(modelPath).writeAsBytesSync(litertlmContainer(const []));
-        final cfg = await embedderConfigFor(
-          EmbeddingEngineConfig(
-            modelPath: modelPath,
-            cacheDir: tmp.path,
-            visionTokensPerImage: 140,
-            minVisionTokensPerImage: 70,
-          ),
-        );
-        expect(cfg.npuTarget, isNull);
-        expect(cfg.gpu, isFalse);
-        expect(cfg.minVisionTokensPerImage, 70);
-      });
-    },
-  );
+      final modelPath = '${tmp.path}/eg2.litertlm';
+      File(modelPath).writeAsBytesSync(litertlmContainer(const []));
+      final cfg = await embedderConfigFor(
+        EmbeddingEngineConfig(
+          modelPath: modelPath,
+          cacheDir: tmp.path,
+          visionTokensPerImage: 140,
+          minVisionTokensPerImage: 70,
+        ),
+      );
+      expect(cfg.npuTarget, isNull);
+      expect(cfg.gpu, isFalse);
+      expect(cfg.minVisionTokensPerImage, 70);
+    });
+  });
 
   group('LlmBenchmarkResult.initToFirstTokenTime and speculative guard', () {
     test(

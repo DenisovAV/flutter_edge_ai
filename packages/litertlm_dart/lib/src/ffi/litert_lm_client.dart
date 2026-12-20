@@ -1185,7 +1185,6 @@ class EngineCreateRequest {
     this.benchmarkPrefillTokens,
     this.benchmarkDecodeTokens,
     this.maxVisionTokensPerImage,
-    this.kvCacheType,
     this.library = LiteRtLmLibrary.own,
   });
 
@@ -1245,10 +1244,6 @@ class EngineCreateRequest {
   /// `engine_settings_set_max_vision_tokens_per_image`
   /// (`EngineConfig.visualTokenBudget`); null leaves the bundle's.
   final int? maxVisionTokensPerImage;
-
-  /// `litert_lm_experimental_engine_settings_set_kv_cache_type`
-  /// (`EngineConfig.kvCacheType`); null leaves the runtime default.
-  final int? kvCacheType;
 
   /// The C API's number; null leaves the engine's own choice.
   final int? activationDataType;
@@ -1580,17 +1575,6 @@ EngineCreateResult createEngineWith(
           b.litert_lm_engine_settings_set_activation_data_type(
             settings,
             LiteRtLmActivationDataType.fromValue(activationDataType),
-          ),
-        );
-      }
-
-      final kvCacheType = r.kvCacheType;
-      if (kvCacheType != null) {
-        setter(
-          'litert_lm_experimental_engine_settings_set_kv_cache_type',
-          b.litert_lm_experimental_engine_settings_set_kv_cache_type(
-            settings,
-            LiteRtLmKvCacheType.fromValue(kvCacheType),
           ),
         );
       }
@@ -2816,7 +2800,6 @@ class LiteRtLmFfiClient {
     int? thinkingTokenBudget,
     BenchmarkTokens? benchmarkTokens,
     int? maxVisionTokensPerImage,
-    int? kvCacheType,
     LiteRtLmLibrary library = LiteRtLmLibrary.own,
   }) async {
     if (library == LiteRtLmLibrary.gpuArtisan && backend != 'gpu') {
@@ -2972,7 +2955,6 @@ class LiteRtLmFfiClient {
         numThreads: numThreads,
         activationDataType: activationDataType,
         maxVisionTokensPerImage: maxVisionTokensPerImage,
-        kvCacheType: kvCacheType,
         nativeLogLevel: nativeLogLevel,
         dispatchLibDir: npuDispatchDir,
         useHwMaskingForNpu: useHwMasking,

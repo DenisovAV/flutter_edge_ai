@@ -31,7 +31,6 @@ export 'src/api/config.dart'
         ConversationConfig,
         EngineConfig,
         JsonResponseFormat,
-        KvCacheType,
         LoraConfig,
         NoRepeatNgramConfig,
         RegexResponseFormat,

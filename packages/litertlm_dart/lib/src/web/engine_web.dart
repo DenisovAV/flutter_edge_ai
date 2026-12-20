@@ -562,9 +562,6 @@ Future<Engine> createWebEngine(
   if (config.maxNumTokens case final tokens?) {
     settings['maxNumTokens'] = tokens.toJS;
   }
-  if (config.kvCacheType case final kv?) {
-    settings['kvCacheType'] = kv.wireValue.toJS;
-  }
   if (config.cacheDir == ':nocache') {
     settings['modelCache'] = false.toJS;
   }

@@ -34,7 +34,6 @@ ImageFileContent
 ImageInputData
 InputData
 JsonResponseFormat
-KvCacheType
 LiteRtLmBundleException
 LiteRtLmBundleProblem
 LiteRtLmEngineCreateException

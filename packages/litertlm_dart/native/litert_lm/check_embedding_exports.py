@@ -244,7 +244,6 @@ LLM_SYMBOLS = [
     "litert_lm_engine_settings_set_use_hw_cache_update_for_npu",
     "litert_lm_engine_settings_set_use_hw_masking_for_npu",
     "litert_lm_engine_settings_set_use_hw_ple_for_npu",
-    "litert_lm_experimental_engine_settings_set_kv_cache_type",
     "litert_lm_get_api_version",
     "litert_lm_stream_chunk_get_error",
     "litert_lm_stream_chunk_get_executor_stats_json",

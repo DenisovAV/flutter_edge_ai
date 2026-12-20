@@ -13,6 +13,9 @@ Flutter Edge AI separates three concerns:
   embedding profiles, filters, and **RagIndex**.
 - **flutter_edge_ai_sqlite** and **flutter_edge_ai_qdrant** provide
   interchangeable vector stores.
+- **flutter_edge_ai_any** (experimental, native) is a store whose documents sync
+  between one user's devices; see
+  [Synced store](#synced-store-any-sync-experimental).
 
 RAG can borrow the active core embedder, use an application-provided
 **RagEmbedder**, or run entirely on precomputed vectors. It does not require an

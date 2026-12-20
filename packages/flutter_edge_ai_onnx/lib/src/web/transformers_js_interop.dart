@@ -107,14 +107,20 @@ extension type TransformersPipeline._(JSObject _) implements JSObject {
   /// `pipe.tokenizer`.
   external TransformersTokenizer get tokenizer;
 
-  /// The token ids that end a generation: the repo's
-  /// `generation_config.eos_token_id`, one id or a list; null when it names
-  /// none.
+  /// The token ids that end a generation, one id or a list; null when the
+  /// repo names none. Read as Transformers.js does
+  /// (`_prepare_generation_config`): `generation_config.json`, else the
+  /// model's config, where a nested one goes over the top level.
   List<int>? get endOfSequenceIds {
-    final config = getProperty<JSObject?>(
-      'model'.toJS,
-    )?.getProperty<JSObject?>('generation_config'.toJS);
-    final ids = config?.getProperty<JSAny?>('eos_token_id'.toJS).dartify();
+    final model = getProperty<JSObject?>('model'.toJS);
+    final config = model?.getProperty<JSObject?>('config'.toJS);
+    final source = [
+      model?.getProperty<JSObject?>('generation_config'.toJS),
+      for (final key in ['text_config', 'generator', 'decoder'])
+        config?.getProperty<JSObject?>(key.toJS),
+      config,
+    ].nonNulls.where((c) => c.has('eos_token_id')).firstOrNull;
+    final ids = source?.getProperty<JSAny?>('eos_token_id'.toJS).dartify();
     return switch (ids) {
       final num id => [id.toInt()],
       final List<Object?> ids => [

@@ -712,13 +712,12 @@ base class OnnxWebSession extends InferenceModelSession {
 
   /// One turn: its text, whether it was stopped — by its own stop
   /// ([stopGeneration] while it was listened to, or a cancelled
-  /// subscription), never by another turn's — and, once its generation has
-  /// run to the end, how it ended and its numbers.
+  /// subscription), never by another turn's — and what it reports, known once
+  /// its generation has run to the end.
   ({
     Stream<String> text,
     bool Function() stopped,
-    TurnEnd? Function() completed,
-    TurnMetrics? Function() metrics,
+    TurnReport Function() completed,
   })
   _turn() {
     _assertNotClosed();
@@ -738,8 +737,11 @@ base class OnnxWebSession extends InferenceModelSession {
     int? lastToken;
     Duration? firstTokenAt;
     Duration? lastTokenAt;
-    TurnEnd? completed;
-    TurnMetrics? metrics;
+    TurnReport report = (
+      end: TurnEnd.endOfSequence,
+      exactEnd: null,
+      metrics: null,
+    );
 
     // `mutexHeld` is the SINGLE source of truth for lock ownership — the lock
     // is released exactly once, and only ever while we actually hold it. (An
@@ -865,7 +867,7 @@ base class OnnxWebSession extends InferenceModelSession {
     // Transformers.js stops at an end-of-sequence token or at
     // max_new_tokens (an interrupt is the stop reported apart). A cap reached
     // with the model's end tokens unknown is either: null.
-    TurnEnd? completedEnd() {
+    TurnEnd? exactEnd() {
       if (tokenCount < _maxNewTokens) return TurnEnd.endOfSequence;
       final ends = pipeline.endOfSequenceIds;
       if (ends == null) return null;
@@ -997,8 +999,15 @@ base class OnnxWebSession extends InferenceModelSession {
         }
         final messages = mergeOnnxChatRoles(starts);
         await runGeneration(messages);
-        completed = completedEnd();
-        metrics = turnMetrics();
+        // No token reported: nothing is known about the turn.
+        if (tokenCount > 0) {
+          final exact = exactEnd();
+          report = (
+            end: exact ?? TurnEnd.endOfSequence,
+            exactEnd: exact,
+            metrics: turnMetrics(),
+          );
+        }
         await (deliveriesDrained?.future ?? Future<void>.value());
         // Record exactly the assistant text streamed before a stop. An empty
         // stopped turn is taken back, while a natural empty completion keeps
@@ -1059,8 +1068,7 @@ base class OnnxWebSession extends InferenceModelSession {
     return (
       text: controller.stream.transform(deliveredText),
       stopped: () => stoppedByConsumer,
-      completed: () => completed,
-      metrics: () => metrics,
+      completed: () => report,
     );
   }
 
@@ -1080,10 +1088,11 @@ base class OnnxWebSession extends InferenceModelSession {
   ///
   /// Transformers.js resolves the same way at the end of sequence and at
   /// `max_new_tokens` (512 when `maxOutputTokens` is unset); the tokens it
-  /// reports to the streamer tell them apart. `exactEnd` is null only when
-  /// the cap was reached and the repo's generation_config.json names no end
-  /// token. The metrics count the same tokens; Transformers.js does not
-  /// report the prompt's, so `inputTokens` is null.
+  /// reports to the streamer tell them apart. `exactEnd` is null when the
+  /// turn failed, when no token was reported, and when the cap was reached and
+  /// the repo names no end token. The metrics count the same tokens, and are
+  /// null for a turn that failed or was stopped or closed; Transformers.js
+  /// does not report the prompt's tokens, so `inputTokens` is null.
   @override
   EngineTurn startTurn() {
     final turn = _turn();
@@ -1092,7 +1101,6 @@ base class OnnxWebSession extends InferenceModelSession {
       stopped: turn.stopped,
       closed: () => isClosing,
       completed: turn.completed,
-      metrics: turn.metrics,
     );
   }
 

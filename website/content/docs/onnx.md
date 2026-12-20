@@ -207,15 +207,15 @@ that calls tools they describe the last round.
 
 | | Native (ORT-GenAI) | Web (Transformers.js) |
 |---|---|---|
-| `lastTurnEnd` | exact | exact; null for a turn cut at its cap when the repo's `generation_config.json` names no end token |
+| `lastTurnEnd` | exact | exact; null for a turn cut at its cap when neither `generation_config.json` nor `config.json` names an end token |
 | `inputTokens` | the turn's rendered prompt; a first turn and a replay count the instruction and the history | null |
 | `outputTokens` | every token generated, the end token included | the same |
 | `timeToFirstToken` | from the send to the first text, a wait for another session's turn included | the same, to the first token |
 | `tokensPerSecond` | the tokens after the first over the time they took; null for one token | the same |
-| `contextTokens()` | what the session's generator holds; 0 before the first turn; null when a model ORT-GenAI cannot rewind has to rebuild it | null: nothing is kept between calls |
+| `contextTokens()` | what the session's generator holds; 0 before the first turn; null when the next turn has to rebuild it; the call waits for any running turn of the model | null: nothing is kept between calls |
 
-A failed turn has neither; a stopped one has the numbers up to the stop; a
-prompt that does not fit ends `contextLimit`, without numbers.
+A failed turn has neither; a stopped or closed one has its end and no numbers.
+Natively a prompt that does not fit ends `contextLimit`, without numbers.
 
 `repetitionPenalty` on `openSession` / `openChat` is the runtime's own
 `repetition_penalty`, applied to every token already in the sequence, the

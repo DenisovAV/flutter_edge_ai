@@ -125,21 +125,30 @@ void main() {
       expect(whole, lessThan(const Duration(milliseconds: 290)));
     });
 
-    test('a stop, with the numbers up to it', () async {
+    test('a stop exactly and without numbers, also by a cancelled '
+        'subscription', () async {
       final session = await model.openSession();
-      final turn = await start(session, {
+      Future<EngineTurn> running() => start(session, {
         'chunks': ['a', 'b'],
         'untilStopped': true,
       });
-      final text = turn.text.join();
+      final stopped = await running();
+      final text = stopped.text.join();
       await _waitForLine(log, 'generate:1');
       await session.stopGeneration();
       await text;
-      expect(await turn.exactEnd, TurnEnd.stopped);
-      expect((await turn.metrics)!.outputTokens, lessThanOrEqualTo(2));
+
+      final cancelled = await running();
+      await cancelled.text.first;
+
+      for (final turn in [stopped, cancelled]) {
+        expect(await turn.end, TurnEnd.stopped);
+        expect(await turn.exactEnd, TurnEnd.stopped);
+        expect(await turn.metrics, isNull);
+      }
     });
 
-    test('a close, exactly', () async {
+    test('a close exactly and without numbers', () async {
       final session = await model.openSession();
       final turn = await start(session, {
         'chunks': ['a'],
@@ -150,6 +159,24 @@ void main() {
       await session.close();
       await text;
       expect(await turn.exactEnd, TurnEnd.closed);
+      expect(await turn.metrics, isNull);
+    });
+
+    test('a close without numbers, also when the reply had just '
+        'ended', () async {
+      final session = await model.openSession();
+      final turn = await start(session, {
+        'chunks': ['a'],
+        'gateAtTail': true,
+      });
+      final text = turn.text.join();
+      await _waitForLine(log, 'tail');
+      final closed = session.close();
+      File('${log.path}.release').writeAsStringSync('');
+      await text;
+      await closed;
+      expect(await turn.exactEnd, TurnEnd.closed);
+      expect(await turn.metrics, isNull);
     });
 
     test('nothing for a turn that failed', () async {
@@ -250,6 +277,23 @@ void main() {
       final text = turn.text.drain<void>();
       expect(await session.contextTokens(), 10);
       await text;
+    });
+
+    test('is an error when the session closes while it waits', () async {
+      final session = await model.openSession();
+      final other = await model.openSession();
+      final turn = await start(other, {
+        'chunks': ['a'],
+        'untilStopped': true,
+      });
+      final text = turn.text.drain<void>();
+      await _waitForLine(log, 'generate:2');
+      final tokens = expectLater(session.contextTokens(), throwsStateError);
+      final closed = session.close();
+      await other.stopGeneration();
+      await text;
+      await closed;
+      await tokens;
     });
 
     test('is null on another client, an error once closed', () async {

@@ -220,7 +220,7 @@ base class OnnxSession extends InferenceModelSession {
   /// One turn, with how it ended and its numbers when the client can say (a
   /// [GenAiFfiClient]; any other client gives null for them). The end is
   /// exact except after a failure, when `exactEnd` is null; `metrics` is null
-  /// for a turn that failed or was stopped before it ran. A turn of a
+  /// for a turn that failed, was stopped or was closed. A turn of a
   /// session closed while it ran ends [TurnEnd.closed]; one that
   /// [stopGeneration] or a cancelled subscription stopped,
   /// [TurnEnd.stopped]; otherwise the worker's end-of-sequence, output or
@@ -272,7 +272,7 @@ base class OnnxSession extends InferenceModelSession {
             ? null
             : end,
       ),
-      metrics: started.metrics,
+      metrics: started.metrics?.then((metrics) => isClosing ? null : metrics),
     );
   }
 
@@ -326,14 +326,17 @@ base class OnnxSession extends InferenceModelSession {
   Future<int> sizeInTokens(String text) async => client.countTokens(text);
 
   /// What ORT-GenAI's generator of this session holds
-  /// (`OgaGenerator_GetSequenceCount`): 0 before the first turn. Null after a
-  /// turn that left the context to be rebuilt from the conversation's text
-  /// (a model ORT-GenAI cannot rewind), and for a client other than
-  /// [GenAiFfiClient]. During a turn it completes when the turn has ended.
+  /// (`OgaGenerator_GetSequenceCount`): 0 before the first turn. Null when the
+  /// next turn has to rebuild the context from the conversation's text, and
+  /// for a client other than [GenAiFfiClient]. Waits for any running turn of
+  /// the model, another session's too; a [StateError] when the session closes
+  /// meanwhile.
   @override
   Future<int?> contextTokens() async {
     _assertNotClosed();
-    return genAiContextTokens(client, sessionId: sessionId);
+    final tokens = await genAiContextTokens(client, sessionId: sessionId);
+    _assertNotClosed();
+    return tokens;
   }
 
   @override

@@ -57,8 +57,8 @@ Sessions, chats and streaming work as in the flutter-edge-ai-inference skill. `o
 Core's optional calls on ONNX (`flutter_edge_ai_onnx` 0.11.0):
 
 - `repetitionPenalty` on `openSession` / `openChat`: native and web.
-- `chat.lastTurnEnd` and `chat.lastTurnMetrics`: native and web; on web `inputTokens` is null.
-- `chat.contextTokens()`: native; null on web.
+- `chat.lastTurnEnd` and `chat.lastTurnMetrics`: native and web; a stopped or closed turn has no metrics, and on web `inputTokens` is null.
+- `chat.contextTokens()`: native, waits for any running turn of the model, null when the next turn has to rebuild the context; null on web.
 - `chat.clone()`: web only; natively `UnsupportedError`.
 - `thinkingTokenBudget`, `visualTokenBudget`, `toolChoice` / `allowedTools` for one message: `UnsupportedError` on both.
 

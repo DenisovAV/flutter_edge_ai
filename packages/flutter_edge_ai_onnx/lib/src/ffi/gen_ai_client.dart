@@ -727,7 +727,7 @@ class GenAiFfiClient implements GenAiClient {
   /// turn puts its error on the text — [ContextLimitException] with end
   /// [TurnEnd.contextLimit] when the prompt did not fit, a [StateError] with
   /// end [TurnEnd.closed] otherwise. The metrics complete with the end: null
-  /// for a turn that failed or never ran.
+  /// for a turn that failed, was stopped or never ran.
   ({Stream<String> text, Future<TurnEnd> end, Future<TurnMetrics?> metrics})
   _startTurn(
     GenAiTurn turn, {
@@ -1095,8 +1095,8 @@ Future<void> acquireGenAiAdapter(
 
 /// Tokens [sessionId]'s generator on [client] holds (null = the legacy
 /// session): 0 before its first turn; null when it has to be rebuilt first, or
-/// when [client] is not a [GenAiFfiClient]. Waits for a turn in flight. Not
-/// exported, like [unexpectedExitOf].
+/// when [client] is not a [GenAiFfiClient]. Waits for any turn running on
+/// [client]. Not exported, like [unexpectedExitOf].
 Future<int?> genAiContextTokens(GenAiClient client, {int? sessionId}) async =>
     client is GenAiFfiClient
     ? client._count((id) => ContextTokensRequest(id, sessionId))
@@ -1156,12 +1156,12 @@ final class _TurnReport {
   final Completer<TurnMetrics?> metrics = Completer();
 
   /// Completes both, once; [stats] is null for a turn that failed or never
-  /// ran.
+  /// ran, and not reported for one that was stopped.
   void complete(TurnEnd how, [GenAiGenerationStats? stats]) {
     if (end.isCompleted) return;
     end.complete(how);
     metrics.complete(
-      stats == null
+      stats == null || how == TurnEnd.stopped
           ? null
           : TurnMetrics(
               inputTokens: stats.promptTokens,

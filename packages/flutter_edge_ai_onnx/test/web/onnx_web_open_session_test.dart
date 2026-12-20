@@ -31,13 +31,24 @@ import 'package:flutter_test/flutter_test.dart';
 /// `__tf.rejectOnInterrupt` an interrupt fails the call instead; with
 /// `__tf.holdOnInterrupt` it only marks the call, which then settles when the
 /// test resolves it, as a real generation does a moment after the interrupt.
+/// As the real loop, a call first puts the prompt into the streamer, and an
+/// interrupted one puts one more token before it settles.
 const _fakeTransformers = r'''
 (() => {
-  const tf = { calls: [], gate: Promise.resolve(), pipelines: 0, failures: 0, disposes: 0, devices: [], eos: [106, 107] };
+  const tf = { calls: [], gate: Promise.resolve(), pipelines: 0, failures: 0, disposes: 0, devices: [], eos: [106, 107], config: {} };
   class TextStreamer {
     constructor(tokenizer, options) {
       this.cb = options.callback_function;
       this.tokenCb = options.token_callback_function;
+      this.skipPrompt = options.skip_prompt ?? false;
+      this.nextIsPrompt = true;
+    }
+    put(ids, text) {
+      const isPrompt = this.nextIsPrompt;
+      this.nextIsPrompt = false;
+      if (isPrompt && this.skipPrompt) return;
+      this.tokenCb?.(ids);
+      if (text) this.cb(text);
     }
   }
   class InterruptableStoppingCriteria {
@@ -57,12 +68,22 @@ const _fakeTransformers = r'''
           ? tf.calls.at(-1).reject(new Error('generate failed after the stop'))
           : tf.calls.at(-1).resolve();
         const call = { messages, options, settled: false };
-        call.resolve = (v) => { call.settled = true; resolve(v); };
+        call.resolve = (v) => {
+          if (!call.settled && options.stopping_criteria.interrupted) {
+            options.streamer.put([9n], 'after the interrupt');
+          }
+          call.settled = true;
+          resolve(v);
+        };
         call.reject = (e) => { call.settled = true; reject(e); };
         tf.calls.push(call);
+        options.streamer.put([1n, 2n, 3n], 'the prompt');
       });
     };
-    pipe.model = { generation_config: { eos_token_id: tf.eos } };
+    pipe.model = {
+      generation_config: tf.eos === undefined ? null : { eos_token_id: tf.eos },
+      config: tf.config,
+    };
     pipe.tokenizer = { encode: (text) => Array.from(text) };
     pipe.dispose = async () => {
       tf.disposes++;
@@ -122,7 +143,7 @@ external JSAny _bigInt(JSNumber value);
 
 /// The runtime generated token [id], as the streamer gets it.
 void _token(JSObject call, int id) => (_options(call)['streamer']! as JSObject)
-    .callMethod('tokenCb'.toJS, [_bigInt(id.toJS)].toJS);
+    .callMethod('put'.toJS, [_bigInt(id.toJS)].toJS);
 
 void _finish(JSObject call) => call.callMethod('resolve'.toJS);
 
@@ -1329,6 +1350,36 @@ void main() {
       expect(await turn.end, TurnEnd.endOfSequence);
     });
 
+    test('an end token only the model\'s config.json names', () async {
+      _tf.delete('eos'.toJS);
+      for (final config in [
+        {'eos_token_id': 5},
+        {
+          'eos_token_id': 6,
+          'text_config': {
+            'eos_token_id': [5, 7],
+          },
+        },
+      ]) {
+        _tf['config'] = config.jsify();
+        expect(
+          await (await run([1, 5], cap: 2)).exactEnd,
+          TurnEnd.endOfSequence,
+        );
+        expect(await (await run([1, 6], cap: 2)).exactEnd, TurnEnd.outputLimit);
+      }
+      // As in Transformers.js, generation_config.json goes over config.json.
+      _tf['eos'] = 6.toJS;
+      expect(await (await run([1, 5], cap: 2)).exactEnd, TurnEnd.outputLimit);
+    });
+
+    test('no exact end and no numbers when no token was reported', () async {
+      final turn = await run([]);
+      expect(await turn.end, TurnEnd.endOfSequence);
+      expect(await turn.exactEnd, isNull);
+      expect(await turn.metrics, isNull);
+    });
+
     test('the tokens generated, the first one\'s time from the send — a wait '
         'for another session included — and the decode speed', () async {
       final model = _model();
@@ -1367,7 +1418,8 @@ void main() {
       expect(one.tokensPerSecond, isNull);
     });
 
-    test('nothing for a failed turn, a stop exactly', () async {
+    test('nothing for a failed turn; a stop, a cancelled subscription and a '
+        'close exactly, without numbers', () async {
       final model = _model();
       addTearDown(model.close);
       final session = await model.openSession();
@@ -1388,8 +1440,33 @@ void main() {
       await pumpEventQueue();
       await session.stopGeneration();
       await stopped.done;
-      expect(await stopped.turn.exactEnd, TurnEnd.stopped);
-      expect((await stopped.turn.metrics)!.outputTokens, 1);
+      expect(stopped.text, ['x']);
+
+      await session.addQueryChunk(const Message(text: 'q', isUser: true));
+      final cancelled = _turn(session);
+      final first = cancelled.text.first;
+      final third = await _call(3);
+      _token(third, 1);
+      _emit(third, 'x');
+      await first;
+
+      final closed = await _ask(session, 'q');
+      final fourth = await _call(4);
+      _token(fourth, 1);
+      _emit(fourth, 'x');
+      await pumpEventQueue();
+      await session.close();
+      await closed.done;
+
+      for (final (turn, end) in [
+        (stopped.turn, TurnEnd.stopped),
+        (cancelled, TurnEnd.stopped),
+        (closed.turn, TurnEnd.closed),
+      ]) {
+        expect(await turn.end, end);
+        expect(await turn.exactEnd, end);
+        expect(await turn.metrics, isNull);
+      }
     });
   });
 

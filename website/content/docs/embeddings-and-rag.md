@@ -381,7 +381,8 @@ the Web, where the browser decodes (CanvasKit or skwasm) on the page itself.
   and Google AI Edge Gallery use — is about twice as fast with slightly lower
   fidelity (min cos 0.970). Any other value throws **EmbeddingLoadException**.
   Text vectors do not depend on it; image stores do, so their profile id names
-  it (`-vis140`, `-vis70`).
+  it (`-vis140`, `-vis70`). For one request only, see
+  [Image budget for one request](#image-budget-for-one-request).
 - **On the Web, next to an LLM:** the page's `@litert-lm/core` module has
   4 GB of WebAssembly memory, shared with a loaded `.litertlm` LLM; on 0.19.0
   the vision encoder loads next to Gemma 4 E2B's GPU export and embeds while a
@@ -682,6 +683,24 @@ print('${embedder.dimension} dimensions, up to ${embedder.maxInputTokens} tokens
   empty bytes throws **ArgumentError** when it is built.
 - **generateEmbedding**, **generateEmbeddings** and **getDimension** were
   removed in 2.5.0; see [Migration](/docs/migration).
+
+### Image budget for one request
+
+`visionTokensPerImage` sets how many tokens each image of one request may take;
+left out, the embedder's own budget applies:
+
+```dart
+final vector = await embedder.embed(
+  EmbeddingInput(images: [photo], visionTokensPerImage: 70),
+  taskType: TaskType.none,
+);
+```
+
+It needs an engine that supports it; another throws `UnsupportedError`. A budget
+the model does not take throws `ArgumentError` naming the allowed ones, and so
+does a budget on an input without an image. Vectors of one image under two
+budgets differ: compare and store together only vectors of one budget, with the
+budget in the index's profile id.
 
 ## RAG with the active core embedder
 

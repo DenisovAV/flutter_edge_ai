@@ -255,11 +255,11 @@ class InferenceChat {
 
   /// How the last turn ended; null before the first turn and while one runs.
   ///
-  /// Also null when the engine failed the turn, and when it cannot say exactly
-  /// ([EngineTurn.exactEnd]), except [TurnEnd.stopped] and [TurnEnd.closed].
-  /// A chat whose turns the engine runs itself reports what
-  /// [ChatTurnHooks.lastTurnEnd] says. A turn refused with [ContextLimitException] is
-  /// [TurnEnd.contextLimit] on every engine. After
+  /// Also null when the engine failed the turn and when it cannot say exactly
+  /// ([EngineTurn.exactEnd]); [TurnEnd.stopped] and [TurnEnd.closed] need only
+  /// its [EngineTurn.end]. A chat whose turns the engine runs itself reports
+  /// what [ChatTurnHooks.lastTurnEnd] says. A turn refused with
+  /// [ContextLimitException] is [TurnEnd.contextLimit] on every engine. After
   /// [generateChatResponseWithTools] it is the last round's.
   TurnEnd? get lastTurnEnd => _report.end;
 

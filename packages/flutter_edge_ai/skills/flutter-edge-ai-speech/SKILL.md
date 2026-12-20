@@ -37,7 +37,7 @@ Speech runs on the same native libraries as the `.litertlm` engine. Its build se
 
 ## Speech-to-text
 
-An STT model is two files — the model and its tokenizer — usually from different repos. A catalog build (`LiteRtSpeechModels`, installed with `installStt().fromCatalog`) carries both, pinned to their Hugging Face commits; `install()` skips files already on disk. `FlutterEdgeAi.installStt()` installs your own files. `installStt().fromHuggingFace(repo)` / `installTts().fromHuggingFace(repo)` (core 2.9.0) take a catalog repo's id and install the variant `CatalogModel.variantFor` picks here, exactly as `fromCatalog` of it does; NPU builds and repos outside the catalog need `fromCatalog` or the files' URLs.
+An STT model is two files — the model and its tokenizer — usually from different repos. A catalog build (`LiteRtSpeechModels`, installed with `installStt().fromCatalog`) carries both, pinned to their Hugging Face commits; `install()` skips files already on disk. `FlutterEdgeAi.installStt()` installs your own files. `installStt().fromHuggingFace(repo)` / `installTts().fromHuggingFace(repo)` take a catalog repo's id and install the variant `CatalogModel.variantFor` picks here, exactly as `fromCatalog` of it does; NPU builds and repos outside the catalog need `fromCatalog` or the files' URLs.
 
 ```dart
 await FlutterEdgeAi.installStt().fromCatalog(LiteRtSpeechModels.whisperTiny.f32)
@@ -56,13 +56,13 @@ try {
 | --- | --- | --- |
 | `SttModelType.moonshine` | English | 5 s |
 | `SttModelType.whisper` | 99, selectable, default `'en'` | 30 s |
-| `SttModelType.parakeet` | English | 5 s; f32 is 2.35 GB, for desktop — on a Galaxy S23 (8 GB) its GPU load was killed. On a phone use the int8 `parakeet_ctc_0.6b_5s_i8.tflite` (596 MB) on the CPU (#747) |
+| `SttModelType.parakeet` | English | 5 s; f32 is 2.35 GB, for desktop. On a phone use the int8 `parakeet_ctc_0.6b_5s_i8.tflite` (596 MB) on the CPU: on the GPU the f32 file and, on phones with 8 GB of memory or less, the int8 file get the app killed for memory |
 
-On the GPU, the int8 (`_i8`) files need `litertlm_dart` 0.20.1+1 (`native-v0.20.1-a`, which `flutter_edge_ai_litertlm` 1.23.1 allows: `flutter pub upgrade`); with an older one they fail to compile there (LiteRT status 3), so run the f32 files. Measured from 0.20.1+1: on macOS Metal moonshine, whisper and parakeet int8 transcribe word for word as on the CPU; on a Galaxy A05s (Adreno 610), a Galaxy S25 Ultra (Adreno 830) and a Pixel 8a (Mali-G715) moonshine int8 gives the f32 model's transcript and whisper tiny int8 is one split word and one substitution away from the CPU's; not run on an iPhone. Parakeet int8 matched the CPU on the S25 Ultra and the Pixel 8a; on an earlier build of `native-v0.20.1-a` Android's low-memory killer stopped it on a Galaxy A05s (4 GB) and on the GPU of a Galaxy S23 (8 GB), so on such a phone run it on the CPU. Matcha on the GPU needs `flutter_edge_ai_speech` 0.7.2 with `litertlm_dart` 0.20.1+1; with older versions run it on the CPU. On an Adreno 610 (Galaxy A05s) a GPU speech model loads from `litertlm_dart` 0.20.1+1 after one retry with a lower OpenCL work-group limit; with an older one it is refused at load with a `StateError` (`LiteRtCreateCompiledModel … failed on the gpu`): use the CPU there.
+On low-end Adreno GPUs the first GPU load is tried twice, with a WARNING in the log. If a GPU synthesis fails with a `StateError` that names a graph, use `PreferredBackend.cpu`.
 
 **Audio longer than the window is silently truncated**, not rejected: it is zero-padded when shorter and cut when longer, so a 40-second clip on Whisper returns the first 30 seconds with no error. Split long recordings yourself.
 
-Whisper tiny is weak outside English. Whisper base int8 is the next size up in the catalog: `LiteRtSpeechModels.whisperBase.i8`. Every speech build and where it has been run: https://flutteredge.ai/docs/registry.
+Whisper tiny is weak outside English. Whisper base int8 is the next size up in the catalog: `LiteRtSpeechModels.whisperBase.i8`. Every speech build: https://flutteredge.ai/docs/registry.
 
 ## Live transcription and voice activity detection
 
@@ -196,7 +196,7 @@ try {
 | `TtsModelType.qwen3` | `chinese`, `english`, `german`, `italian`, `portuguese`, `spanish`, `japanese`, `korean`, `french`, `russian`, or `auto` |
 | `TtsModelType.inflect` | English |
 
-Inflect-Nano-v2 is in the catalog from `flutter_edge_ai_speech` 0.7.4: `LiteRtSpeechModels.inflectNanoV2.bundle` installs both its file sets (about 50 MB), the any-length pair the CPU runs and the fixed-length set the GPU runs; an install without the fixed-length set is refused on the GPU.
+`LiteRtSpeechModels.inflectNanoV2.bundle` installs both its file sets (about 50 MB), the any-length pair the CPU runs and the fixed-length set the GPU runs; an install without the fixed-length set is refused on the GPU.
 
 `TtsModelType.supertonic` and `TtsModelType.kokoro` are in the enum but throw `UnimplementedError` — do not use them.
 
@@ -208,7 +208,7 @@ To ship the voice with the app instead of downloading it, swap `fromCatalog` (or
 | `fromFile('/abs/dir')` | Directory on disk, same layout | Used in place and stays the app's — `uninstallTts()` leaves these files |
 | `fromBundled()` | Native resources named `<type>__<file>`, e.g. `matcha__config.json` | Android `assets/models/`, iOS Runner target; Android and iOS only |
 
-Inflect's four Matcha G2P files go next to its own two. A missing file fails `install()` with the full list before the current voice is replaced. From core 2.9.0 a network or asset install keeps the active voice until the new bundle is in place, so a switch that fails partway (lost connection) leaves the previous voice active; a `fromFile` or bundled install takes the voice of its type out of service first, so one that fails partway leaves no voice active, and `getActiveTts` throws until `install()` is run again. `install()` throws `UnsupportedError` on web. To ship a changed voice in an app update, use a new asset directory (a bundled voice refreshes itself); with `fromFile` on iOS, call `install()` at launch, because the data directory moves on update.
+Inflect's four Matcha G2P files go next to its own two. A missing file fails `install()` with the full list before the current voice is replaced. A network or asset install keeps the active voice until the new bundle is in place, so a switch that fails partway (lost connection) leaves the previous voice active; a `fromFile` or bundled install takes the voice of its type out of service first, so one that fails partway leaves no voice active, and `getActiveTts` throws until `install()` is run again. `install()` throws `UnsupportedError` on web. To ship a changed voice in an app update, use a new asset directory (a bundled voice refreshes itself); with `fromFile` on iOS, call `install()` at launch, because the data directory moves on update.
 
 Switching the Qwen3 language — full lowercase names, not ISO codes, and only with the Qwen3 bundle installed (Matcha still throws the same `StateError` but the language changes nothing):
 
@@ -224,7 +224,7 @@ Without the `close()`, the second call throws `StateError: Active TTS synthesize
 
 `VoiceSession` runs one push-to-talk turn: transcribe, generate, speak, with barge-in. It uses the recognizer's current language.
 
-Wrap the loop in `try`/`catch`: a failed stage — transcribe, generate or synthesize — arrives as a **stream error**, not as an event. `VoiceErrorEvent` is reserved in this release and never emitted; the `case` is only there because the switch must be exhaustive. To barge in, call `await voice.interrupt()` — cancelling the subscription is not a portable stop.
+Wrap the loop in `try`/`catch`: a failed stage — transcribe, generate or synthesize — arrives as a **stream error**, not as an event. `VoiceErrorEvent` is reserved and never emitted; the `case` is only there because the switch must be exhaustive. To barge in, call `await voice.interrupt()` — cancelling the subscription is not a portable stop.
 
 ```dart
 final reply = StringBuffer();
@@ -256,7 +256,7 @@ await for (final event in voice.runTurn(pcm16kMono)) {
 
 ### Audio turns: no speech-to-text
 
-A model that hears audio (Gemma 4 or Gemma 3n E2B/E4B as `.litertlm`, native platforms only) can take the recording itself: `runAudioTurn` skips the transcription and sends the PCM to the chat. Set `supportAudio: true` on `getActiveModel`, which loads the audio encoder; `openChat` takes the flag from the model unless you pass it, and on a chat whose `supportAudio` is false `runAudioTurn` throws `StateError`. It takes the same 16 kHz mono 16-bit PCM as `runTurn`, and wraps it in a WAV header, because a `.litertlm` model decodes an audio file; a custom `VoiceResponder.respondToAudio` gets that WAV and can pass it to `AgentSession.ask(audioBytes:)` as is. There is no `VoiceTranscriptEvent`, the complete and interrupted events carry an empty transcript, and a recording under 2 bytes completes without asking the model. After a barge-in, a stopped partial exchange remains in chat history; current LiteRT-LM recovery either rewinds it or rebuilds from full message history, including earlier audio, so the next turn does not forget that media. Requires `flutter_edge_ai_speech` 0.5.7 or later.
+A model that hears audio (Gemma 4 or Gemma 3n E2B/E4B as `.litertlm`, native platforms only) can take the recording itself: `runAudioTurn` skips the transcription and sends the PCM to the chat. Set `supportAudio: true` on `getActiveModel`, which loads the audio encoder; `openChat` takes the flag from the model unless you pass it, and on a chat whose `supportAudio` is false `runAudioTurn` throws `StateError`. It takes the same 16 kHz mono 16-bit PCM as `runTurn`, and wraps it in a WAV header, because a `.litertlm` model decodes an audio file; a custom `VoiceResponder.respondToAudio` gets that WAV and can pass it to `AgentSession.ask(audioBytes:)` as is. There is no `VoiceTranscriptEvent`, the complete and interrupted events carry an empty transcript, and a recording under 2 bytes completes without asking the model. After a barge-in, a stopped partial exchange stays in the chat history with its audio, so the next turn does not forget it.
 
 ```dart
 final model = await FlutterEdgeAi.getActiveModel(

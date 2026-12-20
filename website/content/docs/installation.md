@@ -28,10 +28,10 @@ dependencies:
   flutter_edge_ai_embeddings: ^2.3.3           # embedding tokenizer implementations (Gemma SentencePiece, BERT WordPiece), registered via embeddingTokenizers: (needs a backend, e.g. LiteRtEmbeddingBackend above)
 
   # Optional — independent RAG orchestration plus one storage provider:
-  flutter_edge_ai_rag: ^1.3.2               # RagIndex, profiles, filters
+  flutter_edge_ai_rag: ^1.3.2               # RagIndex, profiles, filters — needs Flutter 3.47
   flutter_edge_ai_qdrant: ^2.3.0            # qdrant-edge; fastest on native
   flutter_edge_ai_sqlite: ^2.3.1            # sqlite-vec / vec0; all platforms incl. web — needs Flutter 3.47
-  # flutter_edge_ai_any: ^0.2.1             # experimental: any-sync store synced between a user's devices; native only, LAN for now
+  # flutter_edge_ai_any: ^0.2.2             # experimental: any-sync store synced between a user's devices; native only, LAN for now; needs Flutter 3.47
 
   # Optional — on-device speech (STT + TTS):
   flutter_edge_ai_speech: ^0.7.4               # transcribe audio + synthesize speech (on-device STT + TTS; native only) + voice loop

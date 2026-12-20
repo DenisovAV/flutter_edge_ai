@@ -70,7 +70,8 @@ qdrant 2.3.0. The full list is in [Migration](/docs/migration).
 
 </Warning>
 
-**flutter_edge_ai_sqlite** needs Flutter 3.47 or later. On Web, `.tflite`
+**flutter_edge_ai_rag** 1.3.2 and **flutter_edge_ai_sqlite** need Flutter 3.47
+or later. On Web, `.tflite`
 embeddings and SQLite RAG need files copied into your app's **web/** — the
 LiteRT.js loader and **rag/sqlite3.wasm**; EmbeddingGemma 2 needs only the
 `@litert-lm/core` module script, with its **window.litertLm = m;** line, in

@@ -15,7 +15,7 @@ Add this package and at least one storage provider:
 ```yaml
 dependencies:
   flutter_edge_ai: ^2.9.4
-  flutter_edge_ai_rag: ^1.3.2
+  flutter_edge_ai_rag: ^1.3.2      # needs Flutter 3.47
   flutter_edge_ai_sqlite: ^2.3.0   # all six platforms; needs Flutter 3.47
   # or flutter_edge_ai_qdrant: ^2.3.0 (native only)
 ```

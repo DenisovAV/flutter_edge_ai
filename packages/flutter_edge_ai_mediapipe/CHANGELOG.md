@@ -2,6 +2,7 @@
 - `chat.lastTurnMetrics` has the time to the first text; needs core 2.9.4 and Flutter 3.47.
 - Web: `chat.clone()` copies a chat with its conversation.
 - A video message is refused before the session changes.
+- Android: a token count while another session generates waits instead of failing.
 
 ## 1.3.4
 - Android: a context limit after a failed turn no longer drops the session's history.

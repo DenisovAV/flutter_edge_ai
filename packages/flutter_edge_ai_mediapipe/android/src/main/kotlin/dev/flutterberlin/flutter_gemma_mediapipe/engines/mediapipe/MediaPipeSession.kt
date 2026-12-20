@@ -94,6 +94,10 @@ class MediaPipeSession internal constructor(
          *  0.10.35 reports after it sets the future. */
         private const val DONE_WAIT_MS = 5_000L
 
+        /** A pause before a count that met a new generation waits again, so
+         *  the retry never spins if MediaPipe's lock and the gate disagree. */
+        private const val BUSY_RETRY_MS = 10L
+
         private fun buildOptions(
             config: SessionConfig
         ): LlmInferenceSession.LlmInferenceSessionOptions {
@@ -512,9 +516,9 @@ class MediaPipeSession internal constructor(
         gate.closeOrphans()
     }
 
-    private fun engineBusy(): String =
+    private fun engineBusy(what: String = "the input was not added"): String =
         "Another session of this engine was still generating after " +
-            "${"%.1f".format(java.util.Locale.ROOT, snapshotWaitMs / 1000.0)} s; the input was not added"
+            "${"%.1f".format(java.util.Locale.ROOT, snapshotWaitMs / 1000.0)} s; $what"
 
     /** What a clone taken after a turn that wrote no text says. */
     private enum class SessionState { ALIVE, REFUSED, FAILED, UNKNOWN }
@@ -599,8 +603,32 @@ class MediaPipeSession internal constructor(
             cause,
         )
 
+    /**
+     * MediaPipe refuses a count while any session of the engine generates
+     * ("Previous invocation still processing"), so the count waits for the
+     * engine to be idle, outside [sessionLock] as an input does. A generation
+     * that starts between the wait and the count makes it wait again. The
+     * count after a reply can arrive before its own turn's future: it waits
+     * for that turn's end, which MediaPipe's callback thread reports.
+     */
     override fun sizeInTokens(prompt: String): Int {
-        return synchronized(sessionLock) { session }.sizeInTokens(prompt)
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(snapshotWaitMs)
+        while (true) {
+            val left = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())
+            if (left <= 0 || !gate.awaitIdle(left)) {
+                throw IllegalStateException(engineBusy("the tokens were not counted"))
+            }
+            try {
+                return synchronized(sessionLock) {
+                    check(!closed) { "The session is closed" }
+                    session.sizeInTokens(prompt)
+                }
+            } catch (e: IllegalStateException) {
+                if (e.message?.contains(BUSY_MARKER) != true) throw e
+                Log.w(TAG, "The engine started generating again; the count waits for it", e)
+                Thread.sleep(BUSY_RETRY_MS)
+            }
+        }
     }
 
     override fun cancelGeneration() {

@@ -61,6 +61,10 @@ class MediaPipeSessionGateWaitTest {
         val closeAttempts = AtomicInteger()
         /** What the next clones throw, in order (a clone taken while busy, a dead session). */
         val cloneThrows = ConcurrentLinkedQueue<Throwable>()
+        /** What the next token counts throw, in order. */
+        val sizeThrows = ConcurrentLinkedQueue<Throwable>()
+        /** Every count asked of MediaPipe, refused ones included. */
+        val sizeAttempts = AtomicInteger()
         /** Runs inside every clone of this session: another session starting to generate. */
         var onClone: (() -> Unit)? = null
         /** The clones this session makes cannot be closed (the probe's close fails). */
@@ -92,7 +96,14 @@ class MediaPipeSessionGateWaitTest {
                         closes.incrementAndGet(); null
                     }
                     "cancelGenerateResponseAsync" -> { calls.add("cancel"); null }
-                    "sizeInTokens" -> { calls.add("size"); 7 }
+                    "sizeInTokens" -> {
+                        // MediaPipe refuses a count while any session of the
+                        // engine generates (validateState, as the clone).
+                        sizeAttempts.incrementAndGet()
+                        sizeThrows.poll()?.let { throw it }
+                        if (!engineIdle()) throw IllegalStateException(BUSY)
+                        calls.add("size"); 7
+                    }
                     "cloneSession" -> {
                         calls.add("clone")
                         onClone?.invoke()
@@ -119,7 +130,11 @@ class MediaPipeSessionGateWaitTest {
         root.family().forEachIndexed { i, f -> assertEquals("session #$i of the family", 1, f.closes.get()) }
     }
 
-    private val busy = "Previous invocation still processing. Wait for done=true."
+    private val busy = BUSY
+
+    private companion object {
+        const val BUSY = "Previous invocation still processing. Wait for done=true."
+    }
 
     /** One ordinary turn on [s]: its input, a reply, and the work after it. The
      *  session the turn ran on is [live]'s newest clone. */
@@ -167,11 +182,10 @@ class MediaPipeSessionGateWaitTest {
         awaitParked(adder)
         assertEquals("B must not clone while A generates", 0, b.calls.count { it == "clone" })
 
-        val others = CountDownLatch(2)
+        val others = CountDownLatch(1)
         thread(name = "b-cancel") { sb.cancelGeneration(); others.countDown() }
-        thread(name = "b-size") { sb.sizeInTokens("x"); others.countDown() }
         assertTrue(
-            "cancel and sizeInTokens of B blocked behind its snapshot wait (session lock held)",
+            "cancel of B blocked behind its snapshot wait (session lock held)",
             others.await(5, TimeUnit.SECONDS),
         )
 
@@ -533,5 +547,109 @@ class MediaPipeSessionGateWaitTest {
         on.nextFuture.set("r")
         assertTrue("the turn never settled", settled.await(10, TimeUnit.SECONDS))
         assertTrue("expected an error, got ${refusal.get()}", refusal.get() != null)
+    }
+
+    /** Counts on [s] on a thread of its own; [result] gets the count or the error. */
+    private fun countOn(s: MediaPipeSession, result: AtomicReference<Any?>, done: CountDownLatch) =
+        thread(name = "count") {
+            try { result.set(s.sizeInTokens("x")) } catch (t: Throwable) { result.set(t) }
+            done.countDown()
+        }
+
+    /** Starts a generation on [s] and returns the session it runs on. */
+    private fun generating(s: MediaPipeSession, live: Fake): Fake {
+        s.addQueryChunk("A prompt")
+        s.generateResponseAsyncTagged({ _, _ -> }, {}, {})
+        return (listOf(live) + live.clones).first { it.listener != null }
+    }
+
+    private fun Fake.finish() {
+        listener!!.run("done", true)
+        nextFuture.set("done")
+    }
+
+    // A count on B while A generates waits for A, as B's input does, instead
+    // of failing with MediaPipe's "Previous invocation still processing".
+    @Test(timeout = 60_000)
+    fun aCountWaitsForAnotherSessionsGeneration() {
+        val gate = SessionGate()
+        val a = Fake(engineIdle = { gate.awaitIdle(0) })
+        val b = Fake(engineIdle = { gate.awaitIdle(0) })
+        val sb = session(b, gate)
+        val aTurn = generating(session(a, gate), a)
+
+        val result = AtomicReference<Any?>(null)
+        val done = CountDownLatch(1)
+        awaitParked(countOn(sb, result, done))
+        assertEquals("B counted while A generates: ${result.get()}", 1L, done.count)
+        assertEquals("B asked MediaPipe while A generates", 0, b.sizeAttempts.get())
+        aTurn.finish()
+        assertTrue("the count never finished", done.await(10, TimeUnit.SECONDS))
+        assertEquals(7, result.get())
+    }
+
+    // The count after a reply can arrive before the turn's future, which ends
+    // the gate: it waits for its own turn's end and does not deadlock.
+    @Test(timeout = 60_000)
+    fun aCountAfterTheReplyWaitsForTheTurnsOwnEnd() {
+        val gate = SessionGate()
+        val f = Fake(engineIdle = { gate.awaitIdle(0) })
+        val s = session(f, gate)
+        val on = generating(s, f)
+        on.listener!!.run("r", true)           // the reply is out, the future not yet set
+
+        val result = AtomicReference<Any?>(null)
+        val done = CountDownLatch(1)
+        awaitParked(countOn(s, result, done))
+        on.nextFuture.set("r")
+        assertTrue("the count after the reply never finished", done.await(10, TimeUnit.SECONDS))
+        assertEquals(7, result.get())
+    }
+
+    // A generation that starts between the wait and the count: the count
+    // waits again instead of failing.
+    @Test(timeout = 60_000)
+    fun aCountThatMeetsANewGenerationWaitsAgain() {
+        val gate = SessionGate()
+        val f = Fake()
+        f.sizeThrows.add(IllegalStateException(BUSY))
+        assertEquals(7, session(f, gate).sizeInTokens("x"))
+    }
+
+    // The session closes while its count waits: the count ends with an error
+    // once the engine is idle, and never reaches the closed session.
+    @Test(timeout = 60_000)
+    fun aCountWaitingWhenTheSessionClosesFailsWithoutCounting() {
+        val gate = SessionGate()
+        val a = Fake(engineIdle = { gate.awaitIdle(0) })
+        val b = Fake(engineIdle = { gate.awaitIdle(0) })
+        val sb = session(b, gate)
+        val aTurn = generating(session(a, gate), a)
+
+        val result = AtomicReference<Any?>(null)
+        val done = CountDownLatch(1)
+        awaitParked(countOn(sb, result, done))
+        sb.close()
+        aTurn.finish()
+        assertTrue("the count never finished", done.await(10, TimeUnit.SECONDS))
+        assertTrue("expected an error, got ${result.get()}", result.get() is IllegalStateException)
+        assertEquals(0, b.calls.count { it == "size" })
+    }
+
+    // A generation that does not end within the wait fails the count with
+    // the engine's state, as an input that waited as long.
+    @Test(timeout = 60_000)
+    fun aCountWhoseWaitRunsOutFails() {
+        val gate = SessionGate()
+        val a = Fake(engineIdle = { gate.awaitIdle(0) })
+        val b = Fake(engineIdle = { gate.awaitIdle(0) })
+        val sb = session(b, gate, waitMs = 50)
+        generating(session(a, gate), a)
+        val failure = runCatching { sb.sizeInTokens("x") }.exceptionOrNull()
+        assertTrue(
+            "expected the busy error, got $failure",
+            failure is IllegalStateException && failure.message!!.contains("still generating"),
+        )
+        assertEquals(0, b.sizeAttempts.get())
     }
 }

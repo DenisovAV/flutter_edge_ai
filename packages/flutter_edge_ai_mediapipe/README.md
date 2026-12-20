@@ -51,7 +51,7 @@ Core's optional calls on MediaPipe, from `flutter_edge_ai_mediapipe` 1.4.0:
 | | Android and iOS | Web |
 |---|---|---|
 | `chat.lastTurnEnd` | `stopped`, `closed`, and on Android `contextLimit` for an input that did not fit; null for a reply that ran to its end | `stopped`, `closed`; null for a reply that ran to its end |
-| `chat.lastTurnMetrics` | `timeToFirstToken` only: from the send to the first text, with the time the turn's messages and images took to add and a wait for another session's turn | the same, with a wait for the calls of the other sessions |
+| `chat.lastTurnMetrics` | `timeToFirstToken` only: from the send to the first text, with the time the session took to add the turn's messages and images; a chat's wait for another session's turn is not in it (the chat waits while it counts the message's tokens) | the same, with a wait for the calls of the other sessions |
 | `chat.contextTokens()` | null | null |
 | `chat.clone()` | `UnsupportedError` | copies the conversation; the copy counts toward `maxConcurrentSessions` |
 

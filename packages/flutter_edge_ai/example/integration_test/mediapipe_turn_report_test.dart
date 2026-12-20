@@ -1,5 +1,6 @@
 // What a MediaPipe `.task` chat reports after a turn on Android (core 2.9.4):
-// the time to the first text, which holds the wait for another chat's turn;
+// the time to the first text, which holds the wait for another chat's turn
+// (two chats of one model, each counting its tokens while the other runs);
 // no exact end and no token counts, which MediaPipe does not report; and the
 // requests it refuses, after which the chat still answers.
 //
@@ -74,13 +75,13 @@ void main() {
         throwsUnsupportedError,
       );
 
-      // `other` asks for its reply while another session generates.
-      await other.addQueryChunk(_user('What is the capital of Italy?'));
-      final busy = await model.openSession(temperature: 0, topK: 1);
-      await busy.addQueryChunk(_user('Count from 1 to 40.'));
+      // Two chats on one model: `other` sends its message and asks for its
+      // reply while `chat` generates, and each counts its tokens while the
+      // other one runs.
+      await chat.addQueryChunk(_user('Count from 1 to 40.'));
       final started = Completer<void>();
       final counted = Completer<void>();
-      busy.getResponseAsync().listen(
+      chat.generateChatResponseAsync().listen(
         (_) => started.isCompleted ? null : started.complete(),
         onDone: counted.complete,
         onError: counted.completeError,
@@ -88,13 +89,24 @@ void main() {
       await started.future;
       final sent = Stopwatch()..start();
       final waited = counted.future.then((_) => sent.elapsed);
+      await other.addQueryChunk(_user('What is the capital of Italy?'));
+      // The chat counted the message's tokens, which waited for `chat`'s turn.
+      final added = sent.elapsed;
       final second = await other.generateChatResponse();
       final wait = await waited;
-      print('[report] waited $wait: $second ${other.lastTurnMetrics}');
+      print(
+        '[report] added in $added, waited $wait: $second '
+        '${other.lastTurnMetrics} ${chat.lastTurnMetrics}',
+      );
       expect((second as TextResponse).token, contains('Rome'));
+      expect(added, greaterThan(wait - const Duration(milliseconds: 200)));
       expect(
         other.lastTurnMetrics!.timeToFirstToken,
-        greaterThan(wait - const Duration(milliseconds: 200)),
+        greaterThan(Duration.zero),
+      );
+      expect(
+        chat.lastTurnMetrics!.timeToFirstToken,
+        greaterThan(Duration.zero),
       );
 
       // A stopped turn: its end is known, and it has no numbers.

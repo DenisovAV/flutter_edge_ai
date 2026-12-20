@@ -458,8 +458,8 @@ void main() {
     expect(host.nvidiaCaches, [(generic, '/cache/app')]);
     await npu.close();
 
-    // Without a cacheDir it is asked too, to take this package's earlier
-    // values back out (LiteRT-LM's default applies).
+    // Without a cacheDir it is asked too, so that an earlier load's
+    // locations do not stay.
     final noDir = await create(generic, backend: Backend.npu());
     final gpu = await create(
       generic,

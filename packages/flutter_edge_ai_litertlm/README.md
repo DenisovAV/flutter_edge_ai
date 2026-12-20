@@ -1671,7 +1671,7 @@ The fallback is the other vendors': without the define, without an NVIDIA
 driver or on another GPU, `npu` is dropped with a warning naming why and the
 load tries the GPU, then the CPU (`LiteRtLmEngine(backendFallback: false)`
 refuses instead, with the same reason). The 1024-token CPU/GPU context floor
-applies. EmbeddingGemma 2 is not run there (a generic embedding bundle on `npu`
+applies to a generic bundle. EmbeddingGemma 2 is not run there (a generic embedding bundle on `npu`
 is refused). What has run: Gemma 4 E2B on an NVIDIA L4 on Linux x64, with the
 native libraries of `litertlm_dart` 0.21.0-dev.20261205.1; this release's
 libraries and Windows have not run on a GPU yet. If NVIDIA's compiler plugin

@@ -222,9 +222,9 @@ class EngineHost {
       LiteRtLmPlatformNpuHost(platform ?? const _DartNpuPlatform());
 
   /// Points NVIDIA TensorRT-RTX's engine caches at [cacheDir] for an NPU
-  /// load of [modelPath] on NVIDIA (nvidia_cache_env.dart): the process
-  /// environment LiteRT-LM would otherwise point at the model's folder; a
-  /// null [cacheDir] takes this package's earlier values back out.
+  /// load of [modelPath] on NVIDIA (nvidia_cache_env.dart), through the
+  /// process environment; a null [cacheDir] gives LiteRT-LM's own locations
+  /// beside the model, not an earlier load's.
   void setNvidiaCacheLocations({
     required String modelPath,
     required String? cacheDir,
@@ -789,9 +789,8 @@ final class Engine {
             null => throw StateError('an NPU load without an NPU vendor'),
           };
     // NVIDIA's engine caches under cacheDir, not next to the model: set
-    // before the create, which is where LiteRT-LM would choose the model's
-    // folder. Without a cacheDir this package's earlier values are taken
-    // out, and LiteRT-LM's own choice applies.
+    // before the create, where LiteRT-LM reads them. Asked without a cacheDir
+    // too, so that an earlier load's locations do not stay.
     if (kind == BackendKind.npu && vendor == NpuStack.nvidiaTensorRtRtx) {
       host.setNvidiaCacheLocations(modelPath: path, cacheDir: config.cacheDir);
     }

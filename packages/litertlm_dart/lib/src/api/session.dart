@@ -1,8 +1,8 @@
 // Kotlin's and Swift's low-level Session API (Engine.createSession,
 // Session.kt, Session.swift): input prefilled and decoded directly, without a
-// conversation's history or tool calls. No dart:ffi, no dart:io: the same class on every platform,
-// over a SessionHandle (natively the C API's session, on the web
-// `@litert-lm/core`'s).
+// conversation's history or tool calls. No dart:ffi, no dart:io: the same
+// class on every platform, over a SessionHandle (natively the C API's
+// session, on the web `@litert-lm/core`'s).
 
 import 'dart:async';
 import 'dart:typed_data';

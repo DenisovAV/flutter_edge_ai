@@ -612,9 +612,9 @@ both are an unset budget here), caps the first channel the bundle declares
   x64 CPU and a Tesla T4, Windows x64 CPU and an Arc B390, and Android
   Adreno 830 and Mali-G715, GPU and CPU; not measured on iOS, Linux arm64 or
   PowerVR). On the web `@litert-lm/core` gives each
-  conversation and each `Session` its own sampler too (0.20.0 on WebGPU in
-  Chrome 158 on macOS with Gemma 4 E2B's GPU export; the WebAssembly backend
-  not measured). On the NPU the executor decodes greedily
+  conversation and each `Session` its own sampler too (on WebGPU on
+  macOS with Gemma 4 E2B's GPU export: 0.20.0 in Chrome 158, 0.21.0 in
+  Chrome 159; the WebAssembly backend not measured). On the NPU the executor decodes greedily
   whatever is sent, and an explicit sampler there prints a warning.
 - **`ResponseFormat.json(schema)`** and **`ResponseFormat.regex(pattern)`**
   constrain every reply while it is decoded. They run on the hosts and

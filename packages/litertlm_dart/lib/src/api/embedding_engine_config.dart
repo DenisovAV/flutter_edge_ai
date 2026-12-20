@@ -91,8 +91,9 @@ final class EmbeddingEngineConfig {
 
   /// Smallest vision signature to prepare, in tokens per image: a request may
   /// then ask for any budget from it up to [visionTokensPerImage]. 0 prepares
-  /// every signature up to [visionTokensPerImage]. Null prepares all of them on the CPU and the GPU, and only the engine's own on
-  /// the NPU and on the web.
+  /// every signature up to [visionTokensPerImage]. Null prepares all of them
+  /// on the CPU and the GPU, and only the engine's own on the NPU and on the
+  /// web.
   final int? minVisionTokensPerImage;
 
   /// Refuse a load that leaves no real weight cache behind, instead of

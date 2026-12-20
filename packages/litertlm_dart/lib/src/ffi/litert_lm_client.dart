@@ -512,9 +512,9 @@ class LiteRtLmConversationHandle
   }
 
   /// The last message sent on this conversation with its `extra_context` and
-  /// visual token budget, as handed to native, so [rewindStoppedTurn] can put a stopped turn back. It
-  /// can hold megabytes of base64 media, so it is kept only while it may be
-  /// needed: dropped when native ends the send by itself, and by a rewind.
+  /// visual token budget, as handed to native, so [rewindStoppedTurn] can put
+  /// a stopped turn back. It can hold megabytes of base64 media, so it is
+  /// kept only while it may be needed: dropped when native ends the send by itself, and by a rewind.
   /// Null after a send that ended by itself, which needs no rewind; kept after
   /// a context_full one.
   ({String messageJson, String? extraContext, int? visualTokenBudget})?

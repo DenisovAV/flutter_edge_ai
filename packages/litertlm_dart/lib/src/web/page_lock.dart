@@ -5,14 +5,12 @@
 // load probe, each `computeEmbedding`). Internal (internal.dart), for the
 // flutter_edge_ai_litertlm tests that order their own calls against it.
 //
-// Why a page-wide lock, read from @litert-lm/core 0.18.0 and again from
-// 0.19.0, which adds a per-module creation mutex (`runExclusiveEngineCreation`)
-// that orders the two engines' creates, but not a generation against an
-// embedding:
+// Why a page-wide lock, read from @litert-lm/core 0.21.0:
 // - Both engines run in ONE Emscripten module per page
 //   (`getOrLoadGlobalLiteRtLm()`), but the runtime's own `Mutex` is per engine
-//   object (`Engine.mutexes.executor`, `EmbeddingEngine.mutex`): nothing
-//   orders a call of one engine against a call of the other. Both run on
+//   object (`Engine.mutexes.executor`, `EmbeddingEngine.mutex`), and its
+//   per-module one (`runExclusiveEngineCreation`) orders creates only: nothing
+//   orders a generation against an embedding. Both run on
 //   WebGPU, on the module's one device (`preinitializedWebGPUDevice`, set up
 //   by whichever engine is created first), so their GPU memory adds up too.
 // - In the Asyncify builds (`litertlm_wasm_*asyncify_internal.js`, loaded where
@@ -29,8 +27,9 @@
 //   runtime's own comment warns that re-entering C++ while a paused stack holds
 //   a mutex deadlocks.
 // So every call that can suspend inside the module takes this lock, in call
-// order. Calls that never suspend (`delete()`, `cancel()`) do not: `cancel()`
-// must be able to stop a generation that holds the lock.
+// order. Calls that never suspend in it do not: `cancel()`, which must be able
+// to stop a generation that holds the lock, and `close()`, which waits for its
+// own engine's mutex first ([LiteRtLmPageLock.orPoisoned]).
 //
 // Pure Dart (no `dart:js_interop`), so the ordering is tested on the VM.
 

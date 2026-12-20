@@ -11,16 +11,16 @@
 // through global `@JS` names, so dart2js and dart2wasm resolve them alike.
 //
 // API surface mirrored, as published (`dist/engine.d.ts`, `conversation.d.ts`,
-// `conversation_config.d.ts`, `engine_settings.d.ts`):
+// `conversation_config.d.ts`, `engine_config.d.ts`):
 //   const engine =
-//       await Engine.create({model, backend?, mainExecutorSettings?});
+//       await Engine.create({model, backend?, maxNumTokens?, ...});
 //   const convo =
 //       await engine.createConversation({sessionConfig, preface, ...});
-//   const stream = convo.sendMessageStreaming(message); // ReadableStream
+//   const stream = convo.sendMessageStream(message); // ReadableStream
 //   for await (const chunk of stream) ...  // {role, content: [...]}
-//   convo.cancel(); await convo.delete(); await engine.delete();
+//   convo.cancel(); await convo.close(); await engine.close();
 //
-// `sendMessageStreaming` returns a ReadableStream, which Chrome iterates as an
+// `sendMessageStream` returns a ReadableStream, which Chrome iterates as an
 // async iterable. Dart has no async-iterator interop type, so the return is the
 // opaque [JSObject] and is driven through `[Symbol.asyncIterator]().next()`
 // (web_conversation_handle.dart).
@@ -250,8 +250,8 @@ String? otherWebRuntimeVersionSentence() {
       'the page\'s module script.';
 }
 
-/// Awaits [result] when it is a thenable: `delete()` is a Promise in the
-/// typings of 0.18.0 and 0.19.0, but nothing here relies on it.
+/// Awaits [result] when it is a thenable: `close()` is a Promise in the
+/// typings, but nothing here relies on it.
 Future<void> awaitIfThenable(JSAny? result) async {
   if (result != null &&
       result.isA<JSObject>() &&
@@ -262,16 +262,14 @@ Future<void> awaitIfThenable(JSAny? result) async {
 
 /// The module's `Engine` class ([LiteRtLmWebModule.engineClass]).
 extension type JsLiteRtLmEngineClass._(JSObject _) implements JSObject {
-  /// `Engine.create(engineSettings)`: `{model, backend?,
-  /// mainExecutorSettings?: {maxNumTokens?}}`. `model` is a URL string, a
-  /// `Blob` or a `ReadableStream<Uint8Array>`.
+  /// `Engine.create(engineConfig)`: `{model, backend?, maxNumTokens?, ...}`.
+  /// `model` is a URL string, a `Blob` or a `ReadableStream<Uint8Array>`.
   external JSPromise<JsLiteRtLmEngine> create(JSObject settings);
 }
 
 /// An `Engine` the runtime created.
 extension type JsLiteRtLmEngine._(JSObject _) implements JSObject {
-  /// What the engine resolved: `{backend, mainExecutorSettings: {maxNumTokens,
-  /// ...}, ...}`.
+  /// What the engine resolved: `{backend, maxNumTokens, ...}`.
   external JSObject? get settings;
 
   external JSPromise<JsLiteRtLmConversation> createConversation(
@@ -294,13 +292,9 @@ extension type JsLiteRtLmConversation._(JSObject _) implements JSObject {
   /// object; [options] may hold `{thinkingConfig}`.
   external JSObject sendMessageStream(JSAny message, [JSObject options]);
 
-  /// Asks the generation in flight to stop (`cancelProcess()`). Measured on
-  /// 0.18.0 and 0.19.0 (2026-11-23) and 0.20.0 (2026-11-25,
-  /// web_litertlm_runtime_probe_test.dart): a generation
-  /// stopped before its end rejects with "Task cancelled", and so does every
-  /// later send on this conversation, so it is replaced by one rebuilt from
-  /// [getHistory]; with nothing in flight, or after the last chunk, the
-  /// conversation keeps working.
+  /// Ends the conversation: the generation in flight stops, and it, every
+  /// later send, [getHistory], [getTokenCount] and [clone] fail with "Task
+  /// cancelled", also when nothing was in flight. [close] still works.
   external void cancel();
 
   /// The conversation's completed exchanges, without its preface (0.18.0 and

@@ -3,7 +3,7 @@
 - `repetitionPenalty` on `openSession`/`openChat`, native and web.
 - Web: `chat.clone()`, and a turn cut at `maxOutputTokens` ends `outputLimit`.
 - `tokensPerSecond` no longer counts the first token, which its time excludes.
-- Native: a chat's later turns no longer feed the template's default system prompt again.
+- Native: later turns keep the previous reply's end marker and no longer repeat the template's opening.
 - A video message is refused before it is queued.
 - An Android library with an invalid program header offset fails the build by name.
 - Build hook retries downloads on HTTP 429, 5xx and network errors.

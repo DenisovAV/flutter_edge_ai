@@ -285,4 +285,70 @@ void main() {
               'set or the files are absent locally — see this file\'s header.',
     timeout: const Timeout(Duration(minutes: 5)),
   );
+
+  // A Qwen2.5 export (its template adds a default system prompt to a
+  // conversation without one), loaded on the CPU:
+  //   ONNX_SMOKE_QWEN25_MODEL_DIR=/dir/with/genai_config.json+tokenizer.json
+  final qwenDir = Platform.environment['ONNX_SMOKE_QWEN25_MODEL_DIR'];
+  test(
+    'Qwen2.5: a later turn feeds only what follows the last reply, and a '
+    'stopped turn\'s end marker once',
+    () async {
+      final client = GenAiFfiClient();
+      await client.loadWithProviders(
+        qwenDir!,
+        providers: const [],
+        contextWindow: 2048,
+      );
+      final model = OnnxInferenceModel(
+        client: client,
+        maxTokens: 2048,
+        modelType: ModelType.general,
+        activeBackend: null,
+        onClose: () {},
+      );
+      addTearDown(model.close);
+      final chat = await model.openChat(topK: 1);
+      Future<int> continuation(String message) => client.countTokens(
+        '<|im_end|>\n<|im_start|>user\n$message<|im_end|>\n'
+        '<|im_start|>assistant\n',
+      );
+
+      await chat.addQueryChunk(
+        const Message(text: 'Hi, my name is Sasha.', isUser: true),
+      );
+      await chat.generateChatResponse();
+      final first = (await chat.contextTokens())!;
+      const second = 'What is the capital of France? One word.';
+      await chat.addQueryChunk(const Message(text: second, isUser: true));
+      await chat.generateChatResponse();
+      final metrics = chat.lastTurnMetrics!;
+      expect(metrics.inputTokens, await continuation(second));
+      // The end token of a reply that ended on its own is not held.
+      expect(
+        await chat.contextTokens(),
+        first + metrics.inputTokens! + metrics.outputTokens! - 1,
+      );
+
+      await chat.addQueryChunk(
+        const Message(text: 'Count from 1 to 50.', isUser: true),
+      );
+      await chat.generateChatResponseAsync().first;
+      final stopped = (await chat.contextTokens())!;
+      const after = 'Say OK.';
+      await chat.addQueryChunk(const Message(text: after, isUser: true));
+      await chat.generateChatResponse();
+      final next = chat.lastTurnMetrics!;
+      // The stopped turn holds its <|im_end|>: the prompt's is left out.
+      expect(next.inputTokens, await continuation(after) - 1);
+      expect(
+        await chat.contextTokens(),
+        stopped + next.inputTokens! + next.outputTokens! - 1,
+      );
+    },
+    skip: libsDir != null && qwenDir != null && Directory(qwenDir).existsSync()
+        ? false
+        : 'FLUTTER_GEMMA_ORT_GENAI_LIBS / ONNX_SMOKE_QWEN25_MODEL_DIR not set.',
+    timeout: const Timeout(Duration(minutes: 5)),
+  );
 }

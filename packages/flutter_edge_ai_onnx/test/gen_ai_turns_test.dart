@@ -323,28 +323,147 @@ void main() {
   });
 
   group('a later turn\'s prompt', () {
-    // What the models' templates render (Qwen2.5 0.5B, Phi-3.5 mini).
-    const qwenPast =
-        '<|im_start|>system\nYou are Qwen, created by Alibaba Cloud. You are '
-        'a helpful assistant.<|im_end|>\n<|im_start|>user\nHi<|im_end|>\n'
-        '<|im_start|>assistant\nHello!<|im_end|>\n';
-    const qwenNext =
-        '$qwenPast<|im_start|>user\nName?<|im_end|>\n<|im_start|>assistant\n';
-    const phiPast =
-        '<|user|>\nHi<|end|>\n<|assistant|>\nHello!<|end|>\n<|endoftext|>';
-    const phiNext =
-        '<|user|>\nHi<|end|>\n<|assistant|>\nHello!<|end|>\n<|user|>\nName?'
-        '<|end|>\n<|assistant|>\n';
+    // Qwen2.5's template: a default system prompt when the conversation has
+    // none, `<|im_end|>\n` after every message.
+    String qwen(List<Map<String, String>> messages) => [
+      if (messages.first['role'] != 'system')
+        '<|im_start|>system\nYou are Qwen.<|im_end|>\n',
+      for (final m in messages)
+        '<|im_start|>${m['role']}\n${m['content']}<|im_end|>\n',
+      '<|im_start|>assistant\n',
+    ].join();
+    const user = {'role': 'user', 'content': 'Name?'};
+    List<Map<String, String>> history(String reply) => [
+      {'role': 'user', 'content': 'Hi'},
+      {'role': 'assistant', 'content': reply},
+    ];
+    const next =
+        '<|im_end|>\n<|im_start|>user\nName?<|im_end|>\n<|im_start|>assistant\n';
 
-    test('is the text after the last reply, its end marker included, without '
-        'what the template adds at the start', () {
+    test('is the text after the last reply, its end marker included, '
+        'whatever the reply holds', () {
+      for (final reply in ['Hello!', 'end', 'im_end', '\n', '', ' ', 'user']) {
+        expect(continuationOf(history(reply), user, qwen), next, reason: reply);
+      }
+    });
+
+    test('is null when the reply is not rendered exactly once, or the '
+        'template throws', () {
+      expect(continuationOf(history('x'), user, (m) => 'nothing'), isNull);
       expect(
-        continuationOf(past: qwenPast, next: qwenNext, lastReply: 'Hello!'),
-        '<|im_end|>\n<|im_start|>user\nName?<|im_end|>\n<|im_start|>assistant\n',
+        continuationOf(history('x'), user, (m) => qwen(m) + qwen(m)),
+        isNull,
       );
       expect(
-        continuationOf(past: phiPast, next: phiNext, lastReply: 'Hello!'),
-        '<|end|>\n<|user|>\nName?<|end|>\n<|assistant|>\n',
+        continuationOf(
+          history('x'),
+          user,
+          (m) => throw StateError('jinja: no assistant last'),
+        ),
+        isNull,
+      );
+      expect(
+        continuationOf(
+          [
+            {'role': 'system', 'content': 'S'},
+          ],
+          user,
+          qwen,
+        ),
+        isNull,
+      );
+    });
+
+    test('a live generator with a history gets the continuation; a fresh one, '
+        'or one with no history, the whole render', () {
+      expect(
+        turnPrompt(
+          history: history('Hello!'),
+          user: user,
+          freshGenerator: false,
+          render: qwen,
+        ),
+        (prompt: next, fellBack: false),
+      );
+      expect(
+        turnPrompt(
+          history: history('Hello!'),
+          user: user,
+          freshGenerator: true,
+          render: qwen,
+        ).prompt,
+        qwen([...history('Hello!'), user]),
+      );
+      expect(
+        turnPrompt(
+          history: const [],
+          user: user,
+          freshGenerator: false,
+          render: qwen,
+        ),
+        (prompt: qwen([user]), fellBack: false),
+      );
+    });
+
+    test('falls back to the new message alone when the continuation cannot '
+        'be told', () {
+      var calls = 0;
+      String throwsOnHistory(List<Map<String, String>> m) {
+        calls++;
+        if (m.length > 1) throw StateError('jinja');
+        return qwen(m);
+      }
+
+      expect(
+        turnPrompt(
+          history: history('Hello!'),
+          user: user,
+          freshGenerator: false,
+          render: throwsOnHistory,
+        ),
+        (prompt: qwen([user]), fellBack: true),
+      );
+      expect(calls, 2);
+    });
+
+    test('the template\'s end marker is the continuation\'s first token when '
+        'it is an end token', () {
+      List<int> encode(String text) => [
+        if (text.startsWith('<|im_end|>')) 7,
+        if (text.startsWith('\n')) 10,
+        5,
+      ];
+      expect(
+        templateEndMarker(
+          render: qwen,
+          encode: encode,
+          isEndToken: (t) => t == 7,
+        ),
+        7,
+      );
+      expect(
+        templateEndMarker(
+          render: qwen,
+          encode: encode,
+          isEndToken: (t) => false,
+        ),
+        isNull,
+      );
+      expect(
+        templateEndMarker(
+          render: (m) => '\n${m.last['content']}',
+          encode: encode,
+          isEndToken: (t) => t == 7,
+        ),
+        isNull,
+      );
+      expect(
+        templateEndMarker(
+          render: (m) => throw StateError('jinja'),
+          encode: encode,
+          isEndToken: (t) => true,
+        ),
+        isNull,
       );
     });
 
@@ -370,35 +489,21 @@ void main() {
       }
     });
 
-    test('finds a reply the template trimmed', () {
-      expect(
-        continuationOf(past: qwenPast, next: qwenNext, lastReply: 'Hello!\n'),
-        startsWith('<|im_end|>\n<|im_start|>user'),
-      );
-    });
-
-    test('is null when the history renders otherwise once a message follows, '
-        'or the reply is not in it', () {
-      // Qwen3 drops the reasoning of a reply that is no longer the last.
-      const past =
-          '<|im_start|>user\nHi<|im_end|>\n<|im_start|>assistant\n<think>\n\n'
-          '</think>\n\nHello!<|im_end|>\n';
-      const next =
-          '<|im_start|>user\nHi<|im_end|>\n<|im_start|>assistant\nHello!'
-          '<|im_end|>\n<|im_start|>user\nName?<|im_end|>\n'
-          '<|im_start|>assistant\n';
-      expect(
-        continuationOf(past: past, next: next, lastReply: 'Hello!'),
-        isNull,
-      );
-      expect(
-        continuationOf(past: qwenPast, next: qwenNext, lastReply: 'Bye'),
-        isNull,
-      );
-      expect(
-        continuationOf(past: qwenPast, next: qwenNext, lastReply: ''),
-        isNull,
-      );
+    test('a template\'s end marker is not replaced by the end token a turn '
+        'was sampled with', () {
+      final fixed = SessionTurns(
+        contextWindow: 20,
+        endOfTurnToken: 7,
+        endOfTurnFixed: true,
+        onRewindFailure: (_) {},
+      )..finished(8);
+      expect(fixed.endOfTurnToken, 7);
+      final sampled = SessionTurns(
+        contextWindow: 20,
+        endOfTurnToken: 7,
+        onRewindFailure: (_) {},
+      )..finished(8);
+      expect(sampled.endOfTurnToken, 8);
     });
   });
 }

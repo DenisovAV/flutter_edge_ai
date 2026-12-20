@@ -1550,12 +1550,6 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
     }
     _deviceType = _readDeviceType(oga, _loadedModel);
 
-    _turns = SessionTurns(
-      contextWindow: _init.contextWindow,
-      endOfTurnToken: _configEosToken(_init.modelDir),
-      onRewindFailure: _reportRewindFailure,
-    );
-
     final tokenizerOut = pkg_ffi.calloc<ffi.Pointer<OgaTokenizer>>();
     try {
       _check(
@@ -1565,6 +1559,37 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
       _tokenizer = tokenizerOut.value;
     } finally {
       pkg_ffi.calloc.free(tokenizerOut);
+    }
+
+    final marker = _templateEndMarker(oga);
+    _turns = SessionTurns(
+      contextWindow: _init.contextWindow,
+      endOfTurnToken: marker ?? _configEosToken(_init.modelDir),
+      endOfTurnFixed: marker != null,
+      onRewindFailure: _reportRewindFailure,
+    );
+  }
+
+  /// [templateEndMarker] of the loaded model; null when it cannot be read.
+  int? _templateEndMarker(OrtGenAiBindings oga) {
+    final ends = _configEosTokens(_init.modelDir);
+    try {
+      return templateEndMarker(
+        render: (messages) => _render(oga, _loadedTokenizer, messages),
+        encode: (text) {
+          final sequences = _encodeProbe(oga, text);
+          try {
+            final data = oga.OgaSequencesGetSequenceData(sequences, 0);
+            final count = oga.OgaSequencesGetSequenceCount(sequences, 0);
+            return [for (var i = 0; i < count; i++) data[i]];
+          } finally {
+            oga.OgaDestroySequences(sequences);
+          }
+        },
+        isEndToken: ends.contains,
+      );
+    } on Object {
+      return null;
     }
   }
 
@@ -1806,16 +1831,13 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
       // A generator created now for a session with history — dropped by a
       // failed rewind — gets that history first, as text. A live one holding
       // a history gets only what follows it in the template's rendering.
-      final history = _turns.history(session);
-      final user = {'role': 'user', 'content': turn.userContent};
-      final templated =
-          (created == null && history.isNotEmpty
-              ? _continuation(oga, tokenizer, history, user)
-              : null) ??
-          _render(oga, tokenizer, [
-            if (created != null) ...history,
-            user,
-          ], addGenerationPrompt: true);
+      final (prompt: templated, :fellBack) = turnPrompt(
+        history: _turns.history(session),
+        user: {'role': 'user', 'content': turn.userContent},
+        freshGenerator: created != null,
+        render: (messages) => _render(oga, tokenizer, messages),
+      );
+      if (fellBack) _noteContinuationFallback();
 
       // --- Encode + prefill (AppendTokenSequences) -------------------------
       // Prefill runs INSIDE AppendTokenSequences on this GenAI version, not
@@ -2016,13 +2038,13 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
     }
   }
 
-  /// [messages] through the tokenizer's own chat template.
+  /// [messages] through the tokenizer's own chat template, with the
+  /// generation prompt.
   String _render(
     OrtGenAiBindings oga,
     ffi.Pointer<OgaTokenizer> tokenizer,
-    List<Map<String, String>> messages, {
-    required bool addGenerationPrompt,
-  }) {
+    List<Map<String, String>> messages,
+  ) {
     final messagesJsonC = jsonEncode(messages).toNativeUtf8();
     final templatedOut = pkg_ffi.calloc<ffi.Pointer<ffi.Char>>();
     try {
@@ -2032,7 +2054,7 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
           ffi.nullptr, // template_str: use the tokenizer's own built-in
           messagesJsonC.cast(),
           ffi.nullptr, // tools
-          addGenerationPrompt,
+          true, // add_generation_prompt
           templatedOut,
         ),
         'OgaTokenizerApplyChatTemplate',
@@ -2047,40 +2069,20 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
     }
   }
 
-  /// The prompt of a turn on [generator], which holds [history]: the text
-  /// the template renders after its last reply ([continuationOf]). Null, with
-  /// a warning once per model, when that cannot be told: the turn is then
-  /// rendered on its own, as ORT-GenAI's chat examples do.
-  String? _continuation(
-    OrtGenAiBindings oga,
-    ffi.Pointer<OgaTokenizer> tokenizer,
-    List<Map<String, String>> history,
-    Map<String, String> user,
-  ) {
-    final reply = history.last;
-    final text = reply['role'] != 'assistant'
-        ? null
-        : continuationOf(
-            past: _render(oga, tokenizer, history, addGenerationPrompt: false),
-            next: _render(oga, tokenizer, [
-              ...history,
-              user,
-            ], addGenerationPrompt: true),
-            lastReply: reply['content'] ?? '',
-          );
-    if (text == null && !_continuationNoted) {
-      _continuationNoted = true;
-      // `print`: edgeAiLog is silent in release.
-      // ignore: avoid_print
-      print(
-        '[flutter_edge_ai_onnx] WARNING: the chat template of this model '
-        'renders a conversation\'s earlier turns differently once another '
-        'message follows, so a later turn is rendered on its own, and what '
-        'the template puts at the start of a conversation reaches the context '
-        'again. Said once per model.',
-      );
-    }
-    return text;
+  /// Says once per model that a later turn was rendered on its own
+  /// ([turnPrompt]'s fallback).
+  void _noteContinuationFallback() {
+    if (_continuationNoted) return;
+    _continuationNoted = true;
+    // `print`: edgeAiLog is silent in release.
+    // ignore: avoid_print
+    print(
+      '[flutter_edge_ai_onnx] WARNING: the chat template of this model '
+      "could not render a conversation's next turn after its last reply, so "
+      'a later turn is rendered on its own, and what the template puts at '
+      'the start of a conversation reaches the context again. Said once per '
+      'model.',
+    );
   }
 
   bool _continuationNoted = false;
@@ -2250,7 +2252,12 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
 
   /// The first `model.eos_token_id` in [modelDir]'s genai_config.json, or
   /// null when it has none or does not parse.
-  static int? _configEosToken(String modelDir) {
+  static int? _configEosToken(String modelDir) =>
+      _configEosTokens(modelDir).firstOrNull;
+
+  /// Every `model.eos_token_id` in [modelDir]'s genai_config.json; none when
+  /// it has none or does not parse.
+  static List<int> _configEosTokens(String modelDir) {
     try {
       final config = jsonDecode(
         File('$modelDir/genai_config.json').readAsStringSync(),
@@ -2259,12 +2266,12 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
           ? (config['model'] as Map)['eos_token_id']
           : null;
       return switch (eos) {
-        final int id => id,
-        [final int id, ...] => id,
-        _ => null,
+        final int id => [id],
+        final List<Object?> ids => ids.whereType<int>().toList(),
+        _ => const [],
       };
     } on Object {
-      return null;
+      return const [];
     }
   }
 

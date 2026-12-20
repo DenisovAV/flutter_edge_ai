@@ -318,7 +318,8 @@ final decider = await model.createDecider(
   it between two options.
 - It runs natively on the CPU or the GPU. The web, the NPU, a GPU_ARTISAN
   bundle and a file without the section are a `DeciderUnsupportedException`.
-- An input whose prompt does not fit `maxTokens` is an `ArgumentError`.
+- An input whose prompt does not fit `maxTokens` is a
+  `DeciderInputTooLongException`.
 - **CPU or GPU.** The file's temperature and threshold were fitted on CPU
   probabilities, and the GPU's scores differ a little, so a near-tie can come
   out differently. A model loaded without `preferredBackend` tries the GPU

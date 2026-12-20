@@ -981,8 +981,8 @@ apps change nothing.
 - **Gemma 4 E2B on the web is `LiteRtLmModels.gemma4E2bIt.webGpu`.** The
   catalog no longer offers `gemma4E2bIt.web` or `gemma4E4bIt.web` (the
   `-web.litertlm` exports) on the web. An app that installed one of them
-  keeps loading it. On 0.19.0 the E2B one answers a tool result with an
-  empty reply; the E4B one is not measured there. The new E2B build is
+  keeps loading it, but the E2B one can answer a tool result with an empty
+  reply. The new E2B build is
   2.34 GB, more than the 2 GiB a `WebStorageMode.cacheApi` install holds.
   The storage mode is read once per page load (a second `initialize` with
   another mode only logs a warning), so the move takes two runs:
@@ -994,8 +994,7 @@ apps change nothing.
      // or 'gemma-4-E4B-it-web.litertlm'
      ```
 
-     What an uninstall under `streaming` removes of a file installed under
-     `cacheApi` is not measured: uninstall first.
+     Uninstall it before you change the storage mode.
   2. In the next run (after a reload), initialize with
      `webStorageMode: WebStorageMode.streaming`.
   3. Install the new build:

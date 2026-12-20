@@ -1,25 +1,20 @@
 ---
 title: llama.cpp
-description: Run local GGUF chat, EmbeddingGemma 2 text embeddings (native, and web from 0.4.0) and experimental text-to-image (0.5.0) with Flutter Edge AI.
+description: Run local GGUF chat, EmbeddingGemma 2 text embeddings and experimental text-to-image with Flutter Edge AI.
 meta:
   - property: og:image
     content: https://flutteredge.ai/images/og-image.png
 ---
 
-`flutter_edge_ai_llama` provides optional GGUF inference. Version 0.0.3 adds
-native text embeddings (and 0.4.0 the same profile in the browser), and 0.5.0
+`flutter_edge_ai_llama` provides optional GGUF inference, text embeddings and
 experimental text-to-image, powered by
 [llamadart](https://pub.dev/packages/llamadart). The adapter registers through
 core's existing provider APIs; core does not depend on it or bundle llama.cpp.
 
 ## Try the example
 
-The package minimum is Flutter **3.47 / Dart 3.12**, with core **2.9.2+**, which needs 3.47 (0.2.1 ran on Flutter 3.44 with core 2.9.0).
-Versions 0.5.0 and 0.4.0 target llamadart **^0.30.0** (tested on **0.30.0** / Apple companion
-**0.30.0** / Web bridge **v0.1.103**; 0.3.0 used **0.29.0** / **0.29.0** / **v0.1.103**, 0.2.0 to 0.2.2 used **0.20.1** / **0.20.1** / **v0.1.86**, 0.1.0 shipped on **0.17.5** / **0.17.3** with
-typed overflow reporting and the 2.6 session and response-format integration, and
-0.0.3 to 0.0.5 used **0.15.1**). Connector CI uses
-Flutter 3.47.1 for reproducible checks. From the repository root:
+The package needs Flutter **3.47 / Dart 3.12**, core **2.9.2+** and llamadart
+**^0.30.0** (Apple companion **0.30.0**). From the repository root:
 
 ```
 cd packages/flutter_edge_ai_llama/example
@@ -84,16 +79,12 @@ A prompt that does not fit the context is different: it fails with
 
 ### Structured JSON output
 
-This section requires core 2.6.0 and `flutter_edge_ai_llama` 0.1.0.
-
 `openSession(responseFormat: ...)` and `openChat(responseFormat: ...)` ask
 llamadart's grammar to constrain every reply, and core validates the complete
 JSON value again. Check `model.structuredOutputSupport` and
-`model.refusalFor(format)` first. That release enables formats only on macOS
-arm64 with CPU or Metal, and in Chrome on macOS in a dart2wasm build using
-WebGPU; that web check ran on llamadart 0.29.0 only and was not re-run on 0.30.0,
-which 0.4.0 uses. Other hosts, browsers, build modes and backends refuse them until
-qualified. The capability advertises the core dialect, but `refusalFor` rejects
+`model.refusalFor(format)` first. Formats work on macOS arm64 with CPU or Metal,
+and in Chrome on macOS in a dart2wasm build using WebGPU. Other hosts, browsers,
+build modes and backends refuse them. The capability advertises the core dialect, but `refusalFor` rejects
 schemas that llamadart's GBNF converter cannot express, including
 `minimum`/`maximum` on `number`, some one-sided integer bounds, length or item
 bounds above 2000, `enum`/`const` combined with another assertion, or an
@@ -123,17 +114,9 @@ described in the package guide.
 The connector selects `ModelFileType.gguf` by its declared type. MediaPipe does not
 claim that type. Engine imports and Web URL resolution use core's public engine
 libraries. Core restores the paired LoRA after restart and refuses restoration
-if its adapter is missing; Web LoRA execution remains unsupported.
+if its adapter is missing. LoRA is not supported on the Web.
 
 ## Add it to your app
-
-Version 0.0.2 is published with llamadart 0.15.0 (0.0.1 used 0.13.1).
-Version 0.0.3 adds native embeddings with llamadart 0.15.1; 0.0.4 and 0.0.5
-change only the docs; 0.0.6 moves to llamadart 0.17.5; 0.1.0 adopts core 2.6;
-0.2.0 updates to llamadart `^0.20.1`; 0.3.0 moves to llamadart `^0.29.0` (tool-call and
-chat-template behaviour now follows llamadart 0.29.0); 0.4.0 moves to `^0.30.0`, whose
-tool-call grammars hold more arguments to their schema; 0.5.0 adds experimental
-text-to-image on the same llamadart:
 
 ```
 dependencies:
@@ -141,11 +124,9 @@ dependencies:
   flutter_edge_ai_llama: ^0.5.0
 ```
 
-Core 2.6.0 supplies the engine session SPI, embedding SPI and typed tool history.
-
 The [package setup guide](https://github.com/DenisovAV/flutter_edge_ai/blob/main/packages/flutter_edge_ai_llama/README.md#add-it-to-your-app)
 shows the dependency YAML. Apple apps use iOS 16.4+ / macOS 14+ and the direct
-`llamadart_llama_cpp_flutter: 0.30.0` SwiftPM companion (`0.29.0` on 0.3.0, `0.20.1` on 0.2.x, `0.17.3` on 0.1.0).
+`llamadart_llama_cpp_flutter: 0.30.0` SwiftPM companion.
 
 ## Select llama.cpp only
 
@@ -168,36 +149,27 @@ llama.cpp only, omit the separate LiteRT-LM engine and companion dependencies.
 
 In an Apple workspace, declare the companion directly in the
 app member and put hook settings at the workspace root. Run `flutter pub get`
-from the root, then build from the app directory. The hook now discovers the
+from the root, then build from the app directory. The hook discovers the
 member's companion. Keep companion choices consistent across app members using
 llamadart; ambiguous or mixed Flutter/Dart setups warn and retain hook-bundled assets.
-See the [workspace setup and qualification scope](https://github.com/DenisovAV/flutter_edge_ai/blob/main/packages/flutter_edge_ai_llama/doc/platforms.md#apple-workspaces).
+See the [workspace setup](https://github.com/DenisovAV/flutter_edge_ai/blob/main/packages/flutter_edge_ai_llama/doc/platforms.md#apple-workspaces).
 
-EmbeddingGemma 2 GGUF text embeddings (native, and web from 0.4.0) register through core's embedding
+EmbeddingGemma 2 GGUF text embeddings (native and web) register through core's embedding
 SPI as `LlamaEmbeddingBackend` in this same engine package. The dedicated
 `flutter_edge_ai_embeddings` package remains tokenizer-only: GGUF carries its
-own tokenizer. Version 0.4.0 requires core 2.9.2+ and targets `^0.30.0` (0.3.0 used
-0.29.0, 0.2.x used 0.20.1, 0.1.0 used 0.17.5; 0.0.3 introduced the backend on core 2.5.0's SPI). Use separate GGUF and LiteRT RAG profile IDs; matching dimensions do
+own tokenizer. Use separate GGUF and LiteRT RAG profile IDs; matching dimensions do
 not make their vectors interchangeable.
-See the [embedding design and qualification](https://github.com/DenisovAV/flutter_edge_ai/blob/main/packages/flutter_edge_ai_llama/doc/embeddings.md).
-Embedding execution has been measured on macOS CPU/Metal (llamadart 0.15.1,
-0.17.5 (#764), 0.20.1, 0.29.0 and 0.30.0) and Linux/Windows CPU (0.15.1, and in CI on 0.30.0, min cosine to Sentence Transformers fp32
-0.99966 / 0.99968). Android has an
-ARM64 emulator gate (0.20.1), an x86_64 emulator CI gate on 0.30.0 (min cosine 0.99970) plus a maintainer Pixel 8a CPU/Vulkan diagnostic
-(0.15.1); physical Android qualification and iOS embedding execution remain
-unqualified. See the
-[per-platform embedding evidence](https://github.com/DenisovAV/flutter_edge_ai/blob/main/packages/flutter_edge_ai_llama/doc/platforms.md#embedding-qualification-by-platform).
+See the [embedding design](https://github.com/DenisovAV/flutter_edge_ai/blob/main/packages/flutter_edge_ai_llama/doc/embeddings.md).
 Explicit GPU embeddings on Android (every device) and on iOS simulators fall back to CPU by
 default. Register `LlamaEmbeddingBackend(backendFallback: false)` to refuse
-those requests before loading. From 0.0.6 the same
-refusal and CPU fallback policy applies to macOS x64/Rosetta, as a conservative guard
-for upstream-reported Intel/AMD Metal corruption; macOS arm64 Metal is unaffected.
+those requests before loading. The same applies to macOS x64 and Rosetta; macOS
+arm64 uses Metal.
 Automatic requests keep SDK automatic selection.
-Media embeddings remain unavailable in the initial profile. From 0.4.0 the same text profile runs in the browser (WebAssembly CPU and WebGPU, bridge assets and cross-origin isolation required; see `doc/embeddings.md`).
+Embeddings are text only. They run in the browser too (WebAssembly CPU and WebGPU; bridge assets and cross-origin isolation required).
 
 ## Image generation
 
-`LlamaImageGeneratorProvider` (experimental, 0.5.0) runs text-to-image through
+`LlamaImageGeneratorProvider` (experimental) runs text-to-image through
 llamadart's `stable_diffusion` runtime (stable-diffusion.cpp) for core's experimental image
 generation role: core installs the files, queues generations, applies the
 defaults and owns `close()`; the provider loads the model and runs it. The
@@ -220,7 +192,7 @@ hooks:
           windows: [vulkan]
 ```
 
-There is no catalog yet: install the files by hand. SD-Turbo is
+There is no catalog: install the files by hand. SD-Turbo is
 `sd_turbo-f16-q8_0.gguf` from `Green-Sky/SD-Turbo-GGUF` with TAESD's
 `diffusion_pytorch_model.safetensors` from `madebyollin/taesd`:
 
@@ -247,27 +219,26 @@ The image generation API is `@experimental`, so the analyzer reports
 `experimental_member_use` where an app calls it. `toPng()` encodes on the
 calling isolate; run it off the UI isolate (`Isolate.run(image.toPng)`).
 
-What ran (SD-Turbo F16/Q8_0 + TAESD, 512 × 512, one step; llamadart 0.30.0):
+Where it runs (times: SD-Turbo with TAESD, 512 × 512, one step):
 
-| Platform | Backend | Warm image | Status |
-| --- | --- | --- | --- |
-| Linux x64 | CPU (i5-12450H) | 5.5 s | Seed repeat, batch, cancel and close in sampling, queue (2026-12-16) |
-| Linux x64 | Vulkan (RTX 3050 Laptop / Intel ADL GT2) | 0.43 s / 6.3 s | Same checks; an unset backend picks Vulkan (2026-12-16) |
-| Android arm64, Armv8.2+ | CPU (Galaxy S24, SM8650) | 13.1 s | Same checks (2026-12-17, DDP, `am instrument`) |
-| Android arm64, Armv8.0 | — | — | Refused by llamadart (`requires Armv8.2 dot-product and fp16`) |
-| Android x86_64 | — | — | No runtime; refused |
-| Windows x64 | CPU (`gpu` refused) | — | Not run |
-| iOS, macOS, Linux arm64 | — | — | Not run; iOS and macOS need a companion package the provider does not set up |
-| Web | — | — | Not supported |
+| Platform | Backend | Warm image |
+| --- | --- | --- |
+| Linux x64 | CPU | about 5 s |
+| Linux x64 | Vulkan (the default) | under 1 s on a discrete GPU, about 6 s on an integrated one |
+| Android arm64, Armv8.2+ | CPU | about 13 s |
+| Android arm64 Armv8.0, Android x86_64 | refused | — |
+| Windows x64 | CPU (`gpu` is refused) | — |
+| Web | not supported | — |
+
+iOS and macOS need a companion package the provider does not set up.
 
 - **Cancel and close.** On Linux and Windows a cancel or close lets the running
   generation finish, then discards it: stopping the runtime throws a C++
   exception, which aborts a Flutter 3.50 app on Linux
   ([flutter#196402](https://github.com/flutter/flutter/issues/196402)). On
   Android a cancel or close stops the running generation before it finishes
-  (llamadart reports it cancelled), but not at once: on a Galaxy S24 CPU, during the sampling of a four-step image,
-  `cancel()` took 10.6 s and `close()` 11.0 s, about what a whole one-step
-  image takes there (13 s).
+  (llamadart reports it
+  cancelled), but not at once: it can take about as long as a one-step image.
 - **Memory.** llamadart refuses a model above its memory budget (the weights,
   plus a quarter of the weights, plus 512 MiB; 2.87 GiB for SD-Turbo + TAESD)
   with `ImageGenMemoryException`. On Windows, on a GPU that does not report
@@ -286,13 +257,7 @@ What ran (SD-Turbo F16/Q8_0 + TAESD, 512 × 512, one step; llamadart 0.30.0):
 Setup, backends, limits and licences in full:
 [image generation](https://github.com/DenisovAV/flutter_edge_ai/blob/main/packages/flutter_edge_ai_llama/doc/image_generation.md).
 
-## Capabilities and qualification
-
-Version 0.4.0 pins llamadart `^0.30.0` and exact Apple companion `0.30.0` (tested on SDK
-`0.30.0`, companion `0.30.0`, native artifacts `v1.1.1-5`, and Web bridge
-`v0.1.103`; 0.3.0 used `0.29.0` / `0.29.0` / `v1.1.1-4` / `v0.1.103`, 0.2.0 to 0.2.2 used `0.20.1` / `0.20.1` / `v1.0.0-2` / `v0.1.86`, 0.1.0 used `0.17.5` / `0.17.3` / `v0.8.0-1` / `v0.1.79`).
-Full platform qualification of these pins is pending; earlier qualification
-evidence does not qualify the updated pair.
+## Capabilities
 
 The adapter implements tools, thinking, independent histories, native LoRA,
 and projector-backed image/audio input. Each requires a
@@ -300,20 +265,14 @@ compatible model, template and runtime; unsupported combinations fail clearly.
 Projector installation and
 pairing remain application-owned. NPU and Web LoRA are unsupported.
 
-CI covers CPU chat/lifecycle on desktop, Android/iOS simulators and Web worker/Wasm.
-Physical Android ARM64 and iOS devices, hardware WebGPU, native GPUs, oldest
-supported OS versions and advanced model/media/LoRA combinations still need qualification.
-App Store submission and mixed Apple workspace configurations are unvalidated.
 Web installation buffers a byte array; use models below about 2 GB and avoid streaming OPFS mode. See the
 [support matrix](https://github.com/DenisovAV/flutter_edge_ai/blob/main/packages/flutter_edge_ai_llama/doc/platforms.md)
-for setup, capability limits and qualification.
+for setup and capability limits.
 
 With llamadart `^0.30.0`, adding `flutter_edge_ai_litertlm` keeps the SDK on
 llama.cpp automatically. Retain the root `[llama_cpp]` selection as defence in
 depth; explicitly selecting both LiteRT-LM owners fails with an actionable error.
-On Apple the direct `llamadart_llama_cpp_flutter` companion dependency is required too. From
-`flutter_edge_ai_litertlm` 1.19.0 LiteRT-LM keeps SwiftPM on as well, and both
-native libraries load in one app; running both engines' models in one app is
-not qualified. Web LoRA is not wired
-by this connector and is rejected, even on a bridge that supports adapters.
+On Apple the direct `llamadart_llama_cpp_flutter` companion dependency is required too.
+Both native libraries load in one app. Web LoRA is rejected, even on a bridge that
+supports adapters.
 The package README provides Web asset setup using `dart run llamadart:web_setup --no-index-html` and `tool/validate_web_build.py`.

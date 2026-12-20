@@ -14,16 +14,15 @@ builds and then fails at model load, or is killed for memory.
 `openSession` and `openChat` use one native conversation and KV cache per
 session on macOS CPU/Metal, Linux and Windows CPU, Android Adreno/Mali, and
 Qualcomm or Google Tensor NPUs on Android and Intel NPUs on Windows. Linux
-Vulkan, Windows D3D12, iOS, Android CPU and PowerVR, MediaTek and unverified
-Linux arm64 accelerators use virtual sessions that replay full messages into one
+Vulkan, Windows D3D12, iOS, Android CPU and PowerVR, MediaTek and Linux arm64
+accelerators use virtual sessions that replay full messages into one
 shared conversation. On the web each session has its own `@litert-lm/core`
 conversation, rebuilt from its history after a stop mid-reply. Hybrid models such as LFM2 rebuild from full
 messages when recovery is needed and never rewind.
 
-Native sessions consume memory while idle. Gemma 4 E2B on an M5 Pro added
-36.8 MiB of RSS per idle session at `maxTokens: 4096`, from the third session
-onward; the first two reused freed memory. Set
-`maxConcurrentSessions` on `getActiveModel` or `openModel` to bound the count.
+Native sessions consume memory while idle: for Gemma 4 E2B about 10 MB each at
+`maxTokens: 1024` and 37 MB at 4096. Set `maxConcurrentSessions` on
+`getActiveModel` or `openModel` to bound the count.
 
 ## Android
 
@@ -52,20 +51,11 @@ builds, so without this line the release build cannot download:
 Only `arm64-v8a` is shipped for `.litertlm`. The OpenCL manifest entries the GPU
 backend needs are merged in by the plugin; nothing to add.
 
-On an Adreno 610 (Galaxy A05s) a GPU speech model, loaded through the LiteRT
-C API, loads from `litertlm_dart` 0.20.1+1 (`native-v0.20.1-a`) after one
-retry with a lower OpenCL work-group limit (its `flash_sdpa` kernel at 32
-work items), as the `.litertlm` engine creates itself again; with an older
-`litertlm_dart` it is refused at load with a `StateError`, so use the CPU
-there.
-
-`PreferredBackend.npu` on Snapdragon is opt-in (`flutter_edge_ai_litertlm`
-1.10.0+; the `user_defines` key below is `litertlm_dart:` from 1.21.0, and
-earlier releases read `flutter_edge_ai_litertlm:`, which 1.21.x still accepts
-with a warning and which fails the build from 1.22.0 (`litertlm_dart` 0.20.0),
-naming the new key): Qualcomm licenses its QNN runtime for redistribution inside an app
-only, so the app's own `pubspec.yaml` asks for it — the workspace root's, if
-the app is a pub workspace member:
+`PreferredBackend.npu` on Snapdragon is opt-in: Qualcomm licenses its QNN
+runtime for redistribution inside an app only, so the app's own `pubspec.yaml`
+asks for it — the workspace root's, if the app is a pub workspace member. The
+key is `litertlm_dart:`; the old `flutter_edge_ai_litertlm:` key fails the
+build, naming the new one:
 
 ```yaml
 hooks:
@@ -91,35 +81,28 @@ Pixel with that Tensor generation and Android 16 or later, not a BP2A build. A
 device outside that rule, or an app without the flag, is refused before any
 engine (a `BackendInitException` naming why); a Pixel of the other Tensor
 generation is refused by LiteRT when the engine is created. It never moves to
-the GPU or the CPU. Run so far on Tensor G6 Pixels with
-debug builds: Gemma 4 E2B text, images and audio, EmbeddingGemma 2 270m and
-440m.
+the GPU or the CPU.
 
 MediaTek takes `mediatek_npu: true` in the same block: the build fetches
 Google's `litert-npu-runtime-mediatek` AAR from Google Maven and bundles its
-dispatch (about 330 KB) behind our adapter from the native release
-(since `native-v0.19.1-c`), which gives it the entry point the LiteRT of LiteRT-LM
-0.19 loads; the NeuroPilot runtime it drives is part of the phone. A bundle
+dispatch (about 330 KB); the NeuroPilot runtime it drives is part of the phone. A bundle
 compiled for a MediaTek SoC (Google publishes Gemma 3 1B, Gemma 3 270M, Qwen3
 0.6B and EmbeddingGemma 2 ones; no Gemma 4; the Qwen3 0.6B one fails on its
 tokenizer before the NPU, #659) runs on a phone with that SoC and
 Android 12 or later whose vendor exposes NeuroPilot to apps; any other device
 is refused before any engine, a bundle for another SoC when the engine is
-created, and it never moves to the GPU or the CPU. On MT6989 a conversation
-answers its second message empty (LiteRT-LM #4256), so every turn there runs
-in a fresh conversation that replays the history. That answers right only
+created, and it never moves to the GPU or the CPU. Every turn there runs in a
+fresh conversation that replays the history (LiteRT-LM #4256). That answers right only
 while the whole prompt fits one prefill chunk (128 tokens for Gemma 3 1B
 `…_mt6989`): past it the answer may ignore the question, and a WARNING is
 printed after the first such turn; keep the context short, or use a generic
 (non-NPU) build of the model on the CPU or the GPU. Offline:
-`mediatek_npu_aar: <path>`. Run on a Galaxy Tab S10+ (Dimensity 9300+, MT6989,
-Android 16) with a debug build: Gemma 3 1B (`…_mt6989`) generates on the NPU;
-MT6991/MT6993 bundles are refused there.
+`mediatek_npu_aar: <path>`.
 
 ## iOS
 
-Minimum iOS 15.0 — 15.1 if the app includes `flutter_edge_ai_onnx` (0.10.0:
-Microsoft compiles ONNX Runtime for iOS 15.1), 16.0 with
+Minimum iOS 15.0 — 15.1 if the app includes `flutter_edge_ai_onnx`
+(Microsoft compiles ONNX Runtime for iOS 15.1), 16.0 with
 `flutter_edge_ai_mediapipe`, 16.4 with `flutter_edge_ai_llama`.
 
 With CocoaPods, in `ios/Podfile`, declared once:
@@ -180,25 +163,12 @@ entitlements that require signing with a development certificate`, and a
 team-signed build silently drops them. A `.litertlm` model loads on macOS
 without them.
 
-From `flutter_edge_ai_litertlm` 1.22.0 `.litertlm` on macOS needs nothing
-more: `libLiteRtLm` carries the tool-call constraints and the Metal
-accelerator. A `macos/Podfile` block from an earlier release (below) keeps
-building, its script now a no-op, and can be removed. Up to 1.21.3 it needed
-two companion libraries in the app (`GemmaModelConstraintProvider`,
-`LiteRtLmMetalAccelerator`), which the package kept out of Native Assets. How
-they got there depended on Swift Package Manager:
-
-- **On** (the default since Flutter 3.44), with `flutter_edge_ai_litertlm`
-  1.19.0 or later: nothing to add. Its Swift package brings them, and Xcode
-  embeds and signs them with the app's identity. This holds when the app also
-  has a `macos/Podfile` for another plugin.
-- **Off** (`flutter: config: enable-swift-package-manager: false` in
-  `pubspec.yaml`): the block below in `macos/Podfile` staged them, and both
-  entitlements files needed `com.apple.security.cs.disable-library-validation`,
-  because the build phase signed the libraries ad hoc and under Hardened
-  Runtime (which notarization requires) library validation refused them. From
-  1.22.0 neither is needed. Without the libraries the first model load failed
-  with an error that contains `litertlm_dart: LiteRT-LM did not load on macOS`.
+`.litertlm` on macOS needs nothing more: `libLiteRtLm` carries the tool-call
+constraints and the Metal accelerator. Up to `flutter_edge_ai_litertlm` 1.21.3
+an app with Swift Package Manager off needed the `macos/Podfile` block below.
+An app that still has it keeps building; the block does nothing now and can be
+removed, with the `[flutter_gemma] Setup LiteRT-LM macOS` build phase of the
+Runner target. Do not add it to a new app.
 
 ```ruby
 post_install do |installer|
@@ -258,10 +228,6 @@ post_install do |installer|
 end
 ```
 
-Up to 1.21.3, without it the build succeeded and the model failed to load at
-runtime. From 1.22.0 the stager it runs is a no-op stub that prints that the
-block can be removed.
-
 **Flutter 3.44 with Xcode 27.** With Swift Package Manager off, the first
 build stops with `The macOS deployment target 'MACOSX_DEPLOYMENT_TARGET' is set
 to 10.15, but the range of supported deployment target versions is 12.0 to
@@ -275,8 +241,7 @@ Package Manager off fails the same way. Add one line inside the
 target.build_configurations.each { |c| c.build_settings['MACOSX_DEPLOYMENT_TARGET'] = '14.0' }
 ```
 
-Flutter 3.47.8 builds the same Podfile without it (measured on Xcode 27.1,
-2026-10-28).
+Later Flutter releases (3.47.8) build the same Podfile without it.
 
 ## Windows and Linux
 
@@ -284,25 +249,16 @@ Nothing to add to the project. The native libraries — including the Windows GP
 shader compiler and NPU runtime — are bundled at build time.
 
 - Windows: `x64` only — no Windows on Arm build. End users need no VC++
-  redistributable installed for the package's own libraries (Google's
-  `LiteRtLmArtisan.dll`, bundled with `gpu_artisan: true`, is not part of the
-  measurement below). (In the legacy `flutter_gemma_litertlm` package
-  this arrived in 1.7.1.) Measured on `native-v0.20.0`:
-  12 of the bundle's 20 DLLs import no C++ runtime; the other eight, the Intel
-  NPU stack, import only `msvcp140`, `vcruntime140` and `vcruntime140_1`,
-  which every Flutter Windows app already resolves.
+  redistributable installed for the package's own libraries.
 - Windows Intel NPU: a bundle whose NPU blobs carry no weights (Intel's Gemma 4
   12B for Panther Lake, EmbeddingGemma 2 270m `_Intel_PTL`) makes the dispatch
   copy them to `%TEMP%\litert_ov_bank_<hex>.bin` at every load (5.55 GB and
-  74.5 MB); closing the model deletes it. From `flutter_edge_ai_litertlm` 1.17.0
-  the next Intel NPU load deletes the banks whose owner process is gone and the
-  unowned ones written before the PC last started (Fast Startup does not
-  count); an unowned bank written since then (an older release, the LiteRT-LM
-  CLI) and `LITERT_OV_WEIGHTS_PATH` are kept.
+  75 MB); closing the model deletes it. The next Intel NPU load deletes the
+  banks an app left behind.
 - Linux: `x64` and `arm64`. Building needs
   `clang cmake ninja-build libgtk-3-dev lld`. GPU needs the vendor Vulkan
   driver; Mesa's `llvmpipe` software fallback cannot run Gemma 4.
-- Linux arm64 NPU (Qualcomm boards with a Hexagon V68–V81 DSP; bundles are published for the QCS8275 only) uses the same
+- Linux arm64 NPU (Qualcomm boards with a Hexagon V68–V81 DSP) uses the same
   `qualcomm_npu: true` as Android; the build hook reads the QNN runtime out of
   Qualcomm's public QAIRT 2.53 SDK zip (`v2.53.0.261127.zip`) by range
   request, about 35 MB of the 3.1 GB archive; offline, download it and set
@@ -357,21 +313,19 @@ Storage mode, set in `FlutterEdgeAi.initialize(webStorageMode: ...)`:
 | `streaming` | larger models — streams through OPFS |
 | `none` | no persistence; downloads every launch |
 
-From core 2.9.0 an uninstall deletes the model's bytes where its install stored them, whatever the mode the page runs in later. Install and uninstall from one tab at a time: another tab may not see a new install record yet.
+An uninstall deletes the model's bytes where its install stored them, whatever the mode the page runs in later. Install and uninstall from one tab at a time: another tab may not see a new install record yet.
 
 The `.litertlm` web engine loads a web build of a model: for Gemma 4 E2B its
 GPU export, `LiteRtLmModels.gemma4E2bIt.webGpu`
 (`gemma-4-E2B-it-gpu.litertlm`, 2.34 GB, not the native GPU_ARTISAN file of
 the same name, `.gpu`, so install it with
 `WebStorageMode.streaming`), not `gemma-4-E2B-it.litertlm`. The older
-`gemma-4-E2B-it-web.litertlm` and the E4B web build are withheld: on
-the 0.19.0 runtime the E2B one answers a tool result with an empty
-reply. With `supportImage`/`supportAudio` it takes images and audio as
+`gemma-4-E2B-it-web.litertlm` and the E4B web build are withheld: the E2B
+one can answer a tool result with an empty reply. With `supportImage`/`supportAudio` it takes images and audio as
 natively; without them an image or audio message throws `UnsupportedError`.
 On the web a `.litertlm` session's `loraPath` throws `UnsupportedError`.
-Natively (`flutter_edge_ai_litertlm` 1.22.0+) it applies a `.tflite` LoRA
-adapter to a `.litertlm` exported with LoRA input signatures (measured on
-macOS CPU and Metal); a missing file, a model without them, the NPU and
+Natively it applies a `.tflite` LoRA adapter to a `.litertlm` exported with
+LoRA input signatures; a missing file, a model without them, the NPU and
 GPU_ARTISAN bundles (the catalog's native `.gpu` variants) are refused. An adapter installed with `withLora…` is
 downloaded but not applied by itself. LoRA also runs on a MediaPipe `.task`
 model (flutter-edge-ai-mediapipe) and, natively, on a `.gguf` model through

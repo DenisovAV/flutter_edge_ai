@@ -11,7 +11,7 @@ Packages, engine and model install are in the flutter-edge-ai-inference skill. T
 
 1. `openChat` needs `tools` and `supportsFunctionCalls: true`. Without the flag no call is parsed and only a debug warning is logged — and on `.litertlm` with Gemma 4 or FunctionGemma the declarations still reach the SDK, so the model answers with raw tool-call JSON inside the text stream.
 2. `openChat` on native LiteRT-LM, MediaPipe Android/iOS/Web, built-in AI, native/web ONNX and llama.cpp takes the installed model's type when it is omitted. LiteRT-LM Web still uses core's Gemma default, so pass `modelType` there or another model's calls arrive as raw text. On `flutter_edge_ai_llama`, the GGUF chat template parses calls itself; `modelType` only selects sampling defaults, and tools are enabled unless `supportsFunctionCalls: false`.
-   Gemma 4 calls tools natively on `.litertlm` only. From `flutter_edge_ai` 2.9.0 a Gemma 4 chat on a MediaPipe `.task` (web) or ONNX sends the JSON tools prompt and parses JSON calls; on `.bin` the tools reach nothing, and the chat says so once.
+   Gemma 4 calls tools natively on `.litertlm` only. A Gemma 4 chat on a MediaPipe `.task` (web) or ONNX sends the JSON tools prompt and parses JSON calls; on `.bin` the tools reach nothing, and the chat says so once.
 3. Switch over all four `ModelResponse` subtypes. It is sealed — a switch that leaves out `ThinkingResponse` does not compile.
 4. Return tool results as data, errors included. Never throw from a tool.
 5. Prefer `generateChatResponseWithTools` to a hand-written loop.
@@ -77,7 +77,7 @@ try {
 }
 ```
 
-Gemma 4 often writes a sentence, then calls a tool. The sentence streams as `TextResponse`, so the snippet clears the buffer when a call arrives, as `flutter_edge_ai_agent` does; the chat's history keeps the sentence as the call message's `narration` (2.9.2), apart from the call's text (its `tool_calls` objects). Without `supportsFunctionCalls: true` the call's JSON stays in the text instead; so does a call made under `toolChoice: ToolChoice.none` where the model still sees the tools (a `.litertlm` before `flutter_edge_ai_litertlm` 1.22.0). From 1.22.0 a `.litertlm` Gemma 4 or FunctionGemma session under `none` is opened without the tools, and `required` makes it call one natively (not on the web, where it behaves as `auto`); `required` without tools is an `ArgumentError`, and on an NPU, Linux arm64 or an unknown Android GPU it is refused at open.
+Gemma 4 often writes a sentence, then calls a tool. The sentence streams as `TextResponse`, so the snippet clears the buffer when a call arrives, as `flutter_edge_ai_agent` does; the chat's history keeps the sentence as the call message's `narration`, apart from the call's text (its `tool_calls` objects). Without `supportsFunctionCalls: true` the call's JSON stays in the text instead. A `.litertlm` Gemma 4 or FunctionGemma session under `none` is opened without the tools, and `required` makes it call one natively (not on the web, where it behaves as `auto`); `required` without tools is an `ArgumentError`, and on an NPU, Linux arm64, a GPU_ARTISAN bundle or an Android GPU other than Adreno, Mali and PowerVR it is refused at open.
 
 `onToolCall` receives a `FunctionCallResponse` with `name` and `args`, and returns the map the model reads back. `args` keeps the JSON types the model wrote — numbers, booleans, null, nested maps and lists, not only strings — so read a number as `num`. Its `id` is null on the `.litertlm`, MediaPipe, ONNX and built-in AI engines; `flutter_edge_ai_llama` gives every call one, and genai `callId`s and Genkit `ref`s carry theirs. The stream carries `TextResponse` and `ThinkingResponse`. Reaching `maxToolTurns` ends the stream without an error — `onMaxToolTurns` is the only signal. An exception from `onToolCall` is answered to the model as `{"error": …}`, and a result `jsonEncode` cannot write (a `DateTime`, say) as `{"status": "ran", …}`, because the tool did run — do not run it again. The turn's other calls are answered as not run, and the error is rethrown on the stream. When an answer cannot be fed (a session closed by a barge-in), that failure is printed and the tool's own error is still the one rethrown; recreate the chat, or `clearHistory(replayHistory:)`, before the next turn.
 
@@ -117,7 +117,7 @@ try {
 
 ## Calls in a history
 
-A chat records each call as `Message.toolCall(calls:)` (`flutter_edge_ai` 2.4.0): `toolCalls` holds the structured `FunctionCallResponse`s with their ids, and `text` is what text engines replay — for a `.litertlm` call, its `tool_calls` objects; the text written before them in the same turn is `narration` (2.9.2). To restore a conversation, keep both, and pair each result with its call through `toolCallId`:
+A chat records each call as `Message.toolCall(calls:)`: `toolCalls` holds the structured `FunctionCallResponse`s with their ids, and `text` is what text engines replay — for a `.litertlm` call, its `tool_calls` objects; the text written before them in the same turn is `narration`. To restore a conversation, keep both, and pair each result with its call through `toolCallId`:
 
 ```dart
 const call = FunctionCallResponse(
@@ -159,15 +159,11 @@ The model can recover from an error it can read. An exception thrown out of a to
 
 **Raw markers in the text**
 - Symptom: `<|tool_call>` or `<tool_call|>` appears in `TextResponse` tokens.
-- Fix: `modelType` does not match the installed model — or the call was cut off or malformed. A raw Gemma 4 call runs with its typed arguments or not at all (`flutter_edge_ai` 2.4.1): if one call of the turn does not parse in full — cut off by `maxOutputTokens`, say — none of that turn's calls runs and the text stays as it came. Raise `maxOutputTokens`.
+- Fix: `modelType` does not match the installed model — or the call was cut off or malformed. A raw Gemma 4 call runs with its typed arguments or not at all: if one call of the turn does not parse in full — cut off by `maxOutputTokens`, say — none of that turn's calls runs and the text stays as it came. Raise `maxOutputTokens`.
 
 **Model calls the same tool again instead of answering the result**
 - Symptom: FunctionGemma on `.litertlm` repeats the call it just made after `Message.toolResponse`.
-- Fix: upgrade `flutter_edge_ai` and `flutter_edge_ai_litertlm` together. The
-  current renamed packages include both halves. For the legacy package names,
-  the minimum fixed pair was `flutter_gemma` 1.8.4 with
-  `flutter_gemma_litertlm` 1.7.1; older pairs send the result as an ordinary
-  user message.
+- Fix: upgrade `flutter_edge_ai` and `flutter_edge_ai_litertlm` together; the old `flutter_gemma` packages can send the result as an ordinary user message.
 
 **Nothing after the tool result**
 - Symptom: the call arrives, the result goes back, and the stream ends with no text.

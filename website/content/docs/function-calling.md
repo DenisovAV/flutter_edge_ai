@@ -32,9 +32,7 @@ A call takes one of two paths, chosen from `modelType` and the file type:
   - **FunctionGemma 270M** as a MediaPipe `.task`.
   - **DeepSeek R1** — function calling + thinking mode.
   - **Qwen 2.5 0.5B / 1.5B** (`.task`) and **Qwen3 0.6B** (`.litertlm` — use
-    `Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm`; `Qwen3-0.6B.litertlm`
-    downloaded after 2026-10-13, 15:53 UTC loads on macOS, other platforms not
-    run, [#659](https://github.com/DenisovAV/flutter_edge_ai/issues/659)).
+    `Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm`).
   - **Phi-4 Mini**.
   - The [Built-in AI](#built-in-ai-os-models) OS models.
 
@@ -125,23 +123,19 @@ final chat = await model.openChat(
 - `ToolChoice.required` — the model must respond with a function call.
 - `ToolChoice.none` — the model must not call any tool. Where the SDK renders the
   declarations this takes them out of the prompt; on a `.litertlm` Gemma 4 or
-  FunctionGemma (`flutter_edge_ai_litertlm` 1.22.0+, native and web) the
+  FunctionGemma the
   session is opened without the tools, so the model never sees them.
 
 <Info>
 
 On a `.litertlm` Gemma 4 or FunctionGemma the runtime renders the
-declarations. From `flutter_edge_ai_litertlm` 1.22.0 `ToolChoice.required`
-reaches it natively as LiteRT-LM's per-message tool choice, sent with each user
-message (not with the one answering tool calls): measured on macOS, Gemma 4 E2B
-called the tool for a question no tool answers, which it answered in text with
-`auto`. On the web the runtime takes no per-message choice, so there
-`required` behaves as `auto`, as it did natively before 1.22.0. `required`
-without tools is an `ArgumentError`. LiteRT-LM applies a tool choice by
-constrained decoding, so where that is not qualified (every NPU, Linux arm64,
-an Android GPU that is neither Adreno, Mali nor PowerVR) `required` on these
-two models is refused at open with an `UnsupportedError`. A `.task`
-FunctionGemma gets the old "not supported" warning, and the JSON-format
+declarations. Natively `ToolChoice.required` reaches it as LiteRT-LM's per-message
+tool choice, sent with each user message (not with the one answering tool calls).
+On the web `required` behaves as `auto`. `required` without tools is an
+`ArgumentError`, and it is refused at open with an `UnsupportedError` on every
+NPU, on Linux arm64, on an Android GPU that is neither Adreno, Mali nor PowerVR,
+and on a GPU_ARTISAN bundle. A `.task`
+FunctionGemma gets a "not supported" warning, and the JSON-format
 families (Qwen, DeepSeek, Phi-4 Mini) get a "you must call a function"
 instruction written into their prompt.
 
@@ -152,12 +146,7 @@ instruction written into their prompt.
 On a `.litertlm`, both Gemma 4 and FunctionGemma go through LiteRT-LM's own tool
 path: the declarations travel to the runtime as structured data, the call comes
 back parsed, and the result of a turn goes back as one role-`tool` message that
-continues the same model turn. That is true for FunctionGemma too, in every
-`flutter_edge_ai` release (it arrived in `flutter_gemma` 1.8.4 with
-`flutter_gemma_litertlm` 1.7.1) — before them,
-its tool results were sent as an ordinary user message, and the model answered
-them by repeating the call it had just made. Both halves are needed: core decides
-the wire format, the engine sends it.
+continues the same model turn.
 
 Where a call comes back as text rather than structured `tool_calls` — the web
 SDK, or a `.litertlm` exported without the FunctionGemma model type, whose
@@ -169,9 +158,7 @@ Two consequences worth knowing:
 - Nothing in your code changes. `openChat(tools: ..., supportsFunctionCalls: true)`
   and the loop stay the same; the wire format is chosen from `modelType` and the
   file type together.
-- `ToolChoice.none` opens the runtime's conversation without the declarations
-  (`flutter_edge_ai_litertlm` 1.22.0+). Before 1.22.0 it could not take them
-  back out, so a call made under `none` could reach the bubble as raw markup.
+- `ToolChoice.none` opens the runtime's conversation without the declarations.
 
 On `.task` models through MediaPipe there is no native tool path, so
 FunctionGemma keeps the text wire format the SDK renders itself.
@@ -271,17 +258,12 @@ await for (final response in stream) {
 }
 ```
 
-Gemma 4 often writes a sentence and then calls a tool (`flutter_edge_ai`
-2.4.0). The sentence streams as `TextResponse` — clear what you collected when
+Gemma 4 often writes a sentence and then calls a tool. The sentence streams as `TextResponse` — clear what you collected when
 `onToolCall` runs if only the final answer should remain, as
 `flutter_edge_ai_agent` does. The chat's history keeps the sentence apart from
-the call, as the call message's `narration` (`flutter_edge_ai` 2.9.2; up to
-2.9.1 it was dropped), on every model and path, streamed or not. Without
+the call, as the call message's `narration`. Without
 `supportsFunctionCalls: true` the call is not parsed and its JSON stays in the
-text. So does a call made under `toolChoice: ToolChoice.none` where the model
-still sees the tools, as on a `.litertlm` before `flutter_edge_ai_litertlm`
-1.22.0; from 1.22.0 a `.litertlm` Gemma 4 or FunctionGemma session under
-`none` has no tools to call.
+text.
 
 This is the same driver the voice loop uses: `VoiceSession.fromChat(…, onToolCall:)`
 runs function calls inside a spoken turn through it (see
@@ -292,13 +274,10 @@ runs function calls inside a spoken turn through it (see
 `chat.fullHistory` records each call as a `Message.toolCall` whose `toolCalls`
 hold the calls and whose `text` is what text engines replay: the model's call
 as the engine returned it — for a LiteRT-LM call, its `tool_calls` objects.
-What the model wrote before the call in the same turn is its `narration`
-(2.9.2). Core's prompt formatting (`.bin`/`.tflite`, MediaPipe `.task`,
+What the model wrote before the call in the same turn is its `narration`. Core's prompt formatting (`.bin`/`.tflite`, MediaPipe `.task`,
 built-in AI) puts it before the call in that turn, except for Gemma 4 and Llama,
-whose templates have no place for it; on `.litertlm`, ONNX and GGUF it is
-replayed by `flutter_edge_ai_litertlm` 1.24.1, `flutter_edge_ai_onnx` 0.10.3
-and `flutter_edge_ai_llama` 0.2.2, the engine releases core 2.9.2 ships with,
-and an older engine leaves it out. To restore a conversation with
+whose templates have no place for it; `.litertlm`, ONNX and GGUF replay it
+too. To restore a conversation with
 `clearHistory(replayHistory:)`, keep both, and `toolCallId` on each
 `Message.toolResponse`. A message you build yourself takes the calls alone, and
 the text formats read its text back if the model answers in that shape:
@@ -324,16 +303,8 @@ Function calling is supported on **Android, iOS, Web, and Desktop**. For Gemma 4
 the native function-call tokens are routed through the LiteRT-LM SDK chat-template
 path (use `ModelType.gemma4`) on a `.litertlm` model only. With a MediaPipe
 `.task` (including the web `-web.task` builds) and with ONNX, a Gemma 4 chat gets
-the JSON tools prompt and parser of the prompt-based models: measured on Gemma 4
-E2B `-web.task` in Chrome (WebGPU) with the example app's three tools: three
-prompts that each need one tool, sync and streamed, greedy (topK 1) and the
-example entry's sampling (temperature 1.0, topK 64, seed 1, three runs each) on
-separate model loads — every call had the right name and arguments, the turn
-after the tool result was a text answer, and a question that needs no tool
-called none; an earlier run with other tools once wrote a sentence after the
-call claiming the outcome before the tool ran. No Gemma 4 mobile `.task` is
-published; E4B web and ONNX are not measured; `.litertlm` stays the recommended
-path. A Gemma 4 `.bin` has no function calling. See [Capabilities](/docs/capabilities).
+the JSON tools prompt and parser of the prompt-based models. `.litertlm` is the
+recommended path. A Gemma 4 `.bin` has no function calling. See [Capabilities](/docs/capabilities).
 
 With the [Built-in AI](/docs/builtin-ai) engine (`flutter_edge_ai_builtin_ai`)
 function calling is prompt-based rather than a native tool API — Gemini Nano
@@ -349,8 +320,7 @@ flutter_edge_ai's chat loop.
 <Warning>
 
 Function calling works on the web `.litertlm` path, with one upstream caveat:
-constrained decoding is left off there ([LiteRT-LM#2434](https://github.com/google-ai-edge/LiteRT-LM/issues/2434)
-aborts the next turn after a tool call when it is on), so the call's JSON shape
+constrained decoding is left off there ([LiteRT-LM#2434](https://github.com/google-ai-edge/LiteRT-LM/issues/2434)), so the call's JSON shape
 is not grammar-enforced. See [Troubleshooting](/docs/troubleshooting).
 
 </Warning>

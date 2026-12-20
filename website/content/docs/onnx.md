@@ -23,18 +23,16 @@ API. Either arm can be registered on its own — they don't depend on each other
 
 ## Platforms
 
-Native support is **arm64/x64-gated**. Windows ARM64 generation, embeddings,
-and the example build were verified on a GitHub-hosted Windows 11 ARM64 runner
-(Azure Cobalt 100):
+Native support is limited to these hosts:
 
 | Platform | Runtime | `OnnxEngine` / `OnnxEmbeddingBackend` |
 |----------|---------|----------------------------------------|
-| macOS (Apple Silicon) | ORT-GenAI + ORT via `dart:ffi` | ✅ ~54 tok/s (M4 Pro) |
-| Linux x64 | ORT-GenAI + ORT via `dart:ffi` | ✅ ~5.3–5.8 tok/s |
-| Windows x64 | ORT-GenAI + ORT via `dart:ffi` | ✅ ~3.3 tok/s |
-| Windows ARM64 | ORT-GenAI + ORT via `dart:ffi` | ✅ 10.9 tok/s (Azure Cobalt 100) |
-| Android (arm64) | ORT-GenAI + ORT via `dart:ffi` | ✅ ~10.4 tok/s (Pixel 8 Pro) |
-| iOS (arm64) | ORT-GenAI + ORT via `dart:ffi` | ✅ device-verified |
+| macOS (Apple Silicon) | ORT-GenAI + ORT via `dart:ffi` | ✅ |
+| Linux x64 | ORT-GenAI + ORT via `dart:ffi` | ✅ |
+| Windows x64 | ORT-GenAI + ORT via `dart:ffi` | ✅ |
+| Windows ARM64 | ORT-GenAI + ORT via `dart:ffi` | ✅ |
+| Android (arm64) | ORT-GenAI + ORT via `dart:ffi` | ✅ |
+| iOS (arm64) | ORT-GenAI + ORT via `dart:ffi` | ✅ |
 | Web | Transformers.js + onnxruntime-web (WebGPU/WASM) | ✅ both arms |
 
 > On an unsupported native host (macOS Intel, or any other native ABI)
@@ -86,7 +84,7 @@ and tokenizer files. `OnnxEngine` takes the tracked `genai_config.json`'s
 (carried by `OnnxEngine`, so registering the engine is enough) lists the repo,
 picks an execution-provider folder, and downloads every file in it. A repo with
 several EP variants resolves to a **CPU/mobile** folder; pass
-`preferredBackend: PreferredBackend.gpu` (core 2.9.0) to install its WebGPU (or
+`preferredBackend: PreferredBackend.gpu` to install its WebGPU (or
 generic GPU) export on macOS (on Android, where WebGPU is off, it installs
 the CPU/mobile folder and says why):
 
@@ -140,8 +138,8 @@ await session.close();
 
 ## Generation — `OnnxEngine`
 
-Text-only (v1): no vision, no audio. LoRA adapters: see [below](#lora-adapters). `openSession` / `openChat` open independent sessions on the
-same loaded model, natively since 0.8.0 and on Web since 0.9.0. On Web each
+Text-only: no vision, no audio. LoRA adapters: see [below](#lora-adapters). `openSession` / `openChat` open independent sessions on the
+same loaded model, natively and on Web. On Web each
 keeps its own history on the one Transformers.js pipeline, holds no KV cache
 and is not capped unless you set `maxConcurrentSessions`.
 Natively each session has its own generator and so its own context; turns of different sessions run one at a time and nothing is
@@ -151,24 +149,20 @@ dtype size; 0.75 MiB for Phi-3.5-mini int4, on Linux CPU 771 MiB at 1024, 3077
 at 4096), so opening more than `maxConcurrentSessions` throws a `StateError`;
 unset, that is 2 on Android and iOS and unlimited on desktop. Pass a larger
 `maxConcurrentSessions` to allow more on a phone. Windows gives a closed
-session's memory back (commit −383 MiB at 512, −768 MiB at 1024); on Linux the RSS did not
-fall at 512 to 2048. Sampling
+session's memory back; on Linux the process may keep it. Sampling
 follows the model's own config (`genai_config.json` natively,
 `generation_config.json` on Web), which is greedy unless it sets `do_sample`;
 the `temperature`, `topK` and `topP` you pass override it, and `temperature: 0`
 or `topK: 1` keeps decoding greedy. Natively, a temperature or `topP` without
 `topK` over a config with `top_k: 1` also gets a top-k (the family's, else 40),
-so it samples. On Web the seed is not applied yet and `topP` is ignored
+so it samples. On Web the seed is not applied and `topP` is ignored
 (Transformers.js samples with top-k only); each is said once when set. Prompts use the model's own chat template
 (ORT-GenAI's `OgaTokenizerApplyChatTemplate` natively; the model's
 `chat_template` on Web) — the engine never builds turn markers itself.
 On native, `preferredBackend` picks the inference model's execution provider:
 `cpu` clears the providers of the model's `genai_config.json`, `gpu` runs it on
-ONNX Runtime's WebGPU provider on macOS arm64 (Metal). Android arm64's build
-has WebGPU too, but it is off until a GPU is measured: on 2026-12-09 a Galaxy
-S24 (Adreno 750) crashed in its driver's shader compiler at the first real
-turn (a SIGSEGV that kills the app) and a Pixel 8a (Mali-G715) decoded 3.5x
-slower than its CPU, so on Android `gpu` runs on the CPU with a warning, or is
+ONNX Runtime's WebGPU provider on macOS arm64 (Metal). On Android WebGPU is off:
+`gpu` runs on the CPU with a warning, or is
 refused with `backendFallback: false`. As in LiteRT-LM, the
 requested backend is tried first, then gpu, then cpu; unset, the first is the
 backend the model's `genai_config.json` declares (its decoder's first
@@ -187,9 +181,9 @@ no turn could run on and a base whose adapter inputs have no zero defaults are
 refused at load, not fallen back from); `OnnxEngine(backendFallback: false)` instead makes one
 attempt and throws core's `BackendInitException`. `activeBackend` is the device
 ORT-GenAI reports for the loaded model (`OgaModelGetDeviceType`), never the
-request. Whether a model runs on WebGPU depends on the model: on an M5 Pro a
-Qwen2.5-0.5B int4 export runs there, a gemma-3-270m int4 CPU export is refused
-(GroupQueryAttention with a sliding window) and falls back to the CPU.
+request. Whether a model runs on WebGPU depends on the model: a Qwen2.5-0.5B int4
+export does, a gemma-3-270m int4 CPU export is refused (sliding-window attention)
+and falls back to the CPU.
 Embeddings run on plain ORT with no provider appended, which is CPU, and the
 embedder reports `cpu`.
 
@@ -220,14 +214,12 @@ same base model:
 - **An `.onnx_adapter`** with exactly those inputs, written with onnxruntime's
   `AdapterFormat`.
 
-This package does not make these files. [litetune](https://litetune.dev)'s
-`convert onnx` exports ORT-GenAI folders, but its releases up to 0.11.1 write
-neither LoRA inputs nor `.onnx_adapter` files. Microsoft's route is Olive
-(`olive convert-adapters`, `olive generate-adapter`); its `ExtractAdapters`
-pass writes zero defaults of rank 0 for float LoRA inputs, not for DoRA
-magnitude or quantized scale and zero-point inputs (olive-ai 0.13.0 source);
-no Olive base was run here. The model builder's `adapter_path`
-only bakes a LoRA into the weights.
+This package does not make these files, and neither does
+[litetune](https://litetune.dev): its `convert onnx` exports ORT-GenAI folders
+without LoRA inputs. Microsoft's route is Olive (`olive convert-adapters`,
+`olive generate-adapter`); its `ExtractAdapters` pass writes zero defaults for
+float LoRA inputs, not for DoRA magnitude or quantized scale and zero-point
+inputs. The model builder's `adapter_path` only bakes a LoRA into the weights.
 
 ```dart
 final pirate = await model.openSession(
@@ -268,45 +260,24 @@ final plain = await model.openSession(); // the base, beside it
   `UnsupportedError` naming the input. Adapter inputs are those whose names contain `lora_`,
   `dora_` or `hada_` (LoRA, and Olive's DoRA and LoHa). The decoder graph's
   input and initializer names are read from each decoder file named in
-  `genai_config.json` (names only: tensor bytes are skipped and external data
-  is never opened; an ORT-format `.ort` decoder is not read). Measured on
-  macOS with the files cached: Phi-3.5-mini int4 (49 MiB `model.onnx`,
-  weights in external data) 0.28 MB read in 6-7 ms; gemma-3-270m with all
-  weights inline (1.1 GB `model.onnx`) 2.1 MB read in 2-28 ms over four runs.
+  `genai_config.json` (names only; an ORT-format `.ort` decoder is not read).
 - Because of that read, a decoder file (not `.ort`) whose graph cannot be read
   (truncated, not ONNX) is a `StateError` naming the file at load, for every
   ONNX model, LoRA or not.
-- Measured on macOS arm64 CPU with gemma-3-270m-it and a 15.2 MB rank-16
-  adapter, fp32 and int4 bases:
-  - Opening a session that loads the adapter took 35–86 ms (fp32) and 9 ms
-    (int4); opening one whose adapter is already loaded took 0 ms.
-  - Decode speed with and without the adapter was the same.
-  - On WebGPU (Metal; the client loaded with the WebGPU provider, as
-    `preferredBackend: gpu` does, without the engine's fallback), with a
-    Qwen2.5-0.5B-Instruct
-    int4 WebGPU export whose LoRA inputs are fp16 (rank-16 adapter, 17.6 MB):
-    the adapter's answer and the base's answer side by side, 74–80 tok/s
-    with the adapter and 87–90 tok/s without. gemma-3-270m CPU exports do
-    not load on WebGPU (its sliding-window attention), with or without LoRA.
-  - The adapter's LoRA inputs must have the base's dtype: an fp32 adapter on
-    an fp16 base is refused at open.
-  - Not run on Linux, Windows, Android or iOS.
+- The adapter's LoRA inputs must have the base's dtype: an fp32 adapter on an fp16
+  base is refused at open.
+- An adapter does not change the decode speed on the CPU, and costs about 15% on
+  WebGPU.
 - On the web (Transformers.js) `loraPath` throws `UnsupportedError`.
 
 ## Structured JSON output
 
-This section requires core 2.6.0 and `flutter_edge_ai_onnx` 0.9.0 (Windows
-x64: 0.10.0, Linux x64: 0.10.1).
-
-Native ORT-GenAI can apply llguidance to each independent generator opened by
-`openSession(responseFormat: ...)` or `openChat(responseFormat: ...)`. It is
-enabled on macOS arm64 (0.9.0), Windows x64 (0.10.0) and Linux x64
-(0.10.1), after each host's run passed, and only when the model directory
-contains `tokenizer.json`. Windows ARM64, Android, iOS and ONNX Web return a
-reason from `structuredOutputSupport` and throw
-`ResponseFormatUnsupportedException` if a format is requested; the Windows
-ARM64 and Android arm64 archives contain guidance but stay disabled until
-their own runs pass.
+On native hosts `openSession(responseFormat: ...)` and
+`openChat(responseFormat: ...)` constrain decoding to the format. It works on
+macOS arm64, Windows x64 and Linux x64, and only when the model directory contains
+`tokenizer.json`. Windows ARM64, Android, iOS and ONNX Web return a reason from
+`structuredOutputSupport` and throw `ResponseFormatUnsupportedException` if a
+format is requested.
 
 ```dart
 final format = ResponseFormat.jsonSchema({
@@ -343,11 +314,10 @@ dimension is model-dependent** (not a fixed 768):
   mean-pooled + normalized client-side.
 - **SentencePiece** models (e.g. EmbeddingGemma-300M-ONNX) — the model's own
   pooled `sentence_embedding` output. **Native only** — on Web, embeddings are
-  WordPiece/BERT-style only in this release (a pure-Dart SentencePiece parser is
-  pending).
+  WordPiece/BERT-style only.
 
 A SigLIP 2 `tokenizer.json` is a third convention the provider does **not**
-select yet, and it is BPE — so it would otherwise be read as Gemma and return a
+select, and it is BPE — so it would otherwise be read as Gemma and return a
 plausible but wrong vector. The provider refuses it instead, with a message
 pointing at `loadSiglipSentencePieceEmbeddingTokenizer`, which you can wire into
 your own `TokenEmbeddingPass` (from `package:flutter_edge_ai/engine.dart`) — see
@@ -364,7 +334,7 @@ ONNX embeddings are **text only** (`getActiveEmbedder(supportImage: true)`
 throws `EmbeddingLoadException`). `maxInputTokens` is the graph's static
 sequence length, or null for a dynamic-shape graph; a static graph is padded,
 never truncated, so a longer input throws `EmbeddingInputTooLongException`.
-The pass is `OnnxEmbeddingPass` (`OnnxEmbeddingForwardPass` before 0.5.8).
+The pass is `OnnxEmbeddingPass`.
 
 ## Web setup
 

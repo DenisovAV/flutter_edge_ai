@@ -101,6 +101,14 @@ class SiteFooter extends StatelessComponent {
                 ]),
                 li([
                   a(
+                    href: 'https://pub.dev/packages/flutter_edge_ai_any',
+                    classes: 'footer-link',
+                    attributes: {'target': '_blank', 'rel': 'noopener'},
+                    [Component.text('flutter_edge_ai_any')],
+                  ),
+                ]),
+                li([
+                  a(
                     href: 'https://pub.dev/packages/flutter_edge_ai_agent',
                     classes: 'footer-link',
                     attributes: {'target': '_blank', 'rel': 'noopener'},

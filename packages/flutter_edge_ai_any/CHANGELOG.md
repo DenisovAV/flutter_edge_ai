@@ -1,3 +1,6 @@
+## 0.2.2
+- `AnySyncAccount.backfillVectors` refuses an input with its own `visionTokensPerImage`; needs Flutter 3.47.
+
 ## 0.2.1
 - A local prebuilt override missing a library fails the build.
 

@@ -117,6 +117,40 @@ void main() {
     );
   });
 
+  test('backfill refuses an input with its own image budget', () async {
+    final p = await pair(w, profileB: other);
+    await p.ia.addVector(id: 'x', embedding: [1, 0, 0, 0], content: 'x');
+    await p.sync();
+    final e = FakeEmbedder(profile: other);
+    await expectLater(
+      p.b.backfillVectors(
+        p.loc,
+        e,
+        inputFor: (i) => EmbeddingInput(
+          images: [
+            Uint8List.fromList([1, 2, 3]),
+          ],
+          visionTokensPerImage: 70,
+        ),
+      ),
+      throwsA(
+        isA<ArgumentError>()
+            .having((e) => e.name, 'name', 'visionTokensPerImage')
+            .having((e) => e.invalidValue, 'invalidValue', 70)
+            .having(
+              (e) => e.message,
+              'message',
+              allOf(
+                contains('sets its own image budget'),
+                contains('profile id'),
+              ),
+            ),
+      ),
+    );
+    expect(e.calls, 0);
+    expect((await p.b.missingVectors(p.loc)).items.single.key, 'x');
+  });
+
   test('account calls on a location this device never opened', () async {
     final a = await w.open('a');
     final s = await a.createSpace('s');

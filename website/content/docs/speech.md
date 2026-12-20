@@ -39,7 +39,7 @@ constrain the version they need.
 ```
 dependencies:
   flutter_edge_ai: ^2.9.4
-  flutter_edge_ai_speech: ^0.7.4
+  flutter_edge_ai_speech: ^0.8.0
 ```
 
 ## Register the backend

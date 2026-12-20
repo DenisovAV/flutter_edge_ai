@@ -94,6 +94,11 @@ const _eg2VisionUrl = String.fromEnvironment('EG2_440M_MODEL_URL');
 
 const _parityProbe = r'''
 window.__litertlmParityProbe = async (url, eg2Url, eg2VisionUrl, image) => {
+  // The page's module script is deferred and can run after this: until it
+  // does there is no promise to await, and no module to read.
+  for (let i = 0; !window.litertLmReady && i < 600; i++) {
+    await new Promise((done) => setTimeout(done, 100));
+  }
   await window.litertLmReady;
   const m = window.litertLm;
   const Engine = m.Engine;
@@ -345,6 +350,11 @@ window.__litertlmParityProbe = async (url, eg2Url, eg2VisionUrl, image) => {
 // explicit forms are probed on their own.
 const _probe = r'''
 window.__litertlmProbe = async (url, image, audio, shapes) => {
+  // The page's module script is deferred and can run after this: until it
+  // does there is no promise to await, and no module to read.
+  for (let i = 0; !window.litertLmReady && i < 600; i++) {
+    await new Promise((done) => setTimeout(done, 100));
+  }
   await window.litertLmReady;
   const m = window.litertLm;
   if (!m) {

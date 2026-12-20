@@ -184,8 +184,8 @@ void main() {
     final conv = Pointer<LiteRtLmConversation>.fromAddress(0x40);
     client
       ..streamForTest(
-        createProxy: (dartCallback, _, _, _, _, outProxyFn) {
-          outProxyFn.value = dartCallback;
+        createProxy: (dartCallback, _, _, _, _, _, _, outProxyFn) {
+          outProxyFn.value = dartCallback.cast();
           return Pointer.fromAddress(0x20);
         },
         freeString: calloc.free,

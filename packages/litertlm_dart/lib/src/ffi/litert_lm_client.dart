@@ -1783,24 +1783,37 @@ class LiteRtLmFfiClient {
   final _executor = ExecutorConversation<Pointer<LiteRtLmConversation>>();
 
   /// Test seam: a client that sends with [bindingsForTest] and these
-  /// stream-proxy functions, with no native library loaded.
+  /// stream-proxy functions, with no native library loaded: [createProxy] for
+  /// a conversation's sends, [createSessionProxy] for a session's streams.
   @visibleForTesting
   void streamForTest({
-    required Pointer<Void> Function(
+    Pointer<Void> Function(
+      Pointer<NativeFunction<StreamCallbackV2Native>> dartCallback,
+      Pointer<Void> dartData,
+      Pointer<Void> getText,
+      Pointer<Void> getError,
+      Pointer<Void> isFinal,
+      Pointer<Void> getFinishReason,
+      Pointer<Void> getExecutorStatsJson,
+      Pointer<Pointer<NativeFunction<StreamCallbackNative>>> outProxyFn,
+    )?
+    createProxy,
+    Pointer<Void> Function(
       Pointer<NativeFunction<StreamCallbackNative>> dartCallback,
       Pointer<Void> dartData,
       Pointer<Void> getText,
       Pointer<Void> getError,
       Pointer<Void> isFinal,
       Pointer<Pointer<NativeFunction<StreamCallbackNative>>> outProxyFn,
-    )
-    createProxy,
+    )?
+    createSessionProxy,
     required void Function(Pointer<Char> str) freeString,
     required void Function(Pointer<Void> proxy) destroyProxy,
   }) {
     _isInitialized = true;
     _engine = Pointer.fromAddress(0x10);
-    _proxyCreate = createProxy;
+    _proxyCreateV2 = createProxy;
+    _proxyCreate = createSessionProxy;
     _proxyFreeString = freeString;
     _proxyDestroy = destroyProxy;
     _missingChunkAccessors = const [];
@@ -2006,8 +2019,8 @@ class LiteRtLmFfiClient {
   // ignore: unused_field
   DynamicLibrary? _proxyLib;
 
-  /// `stream_proxy_create_v1` / `stream_proxy_create_v2` and the accessors
-  /// every stream is created with.
+  /// `stream_proxy_create_v1` (a session's streams), `stream_proxy_create_v2`
+  /// (a conversation's sends) and the accessors every stream is created with.
   _ProxyCreateDart? _proxyCreate;
   _ProxyCreateV2Dart? _proxyCreateV2;
   Pointer<Void> _chunkGetText = nullptr;
@@ -2285,8 +2298,8 @@ class LiteRtLmFfiClient {
   /// where redirection isn't wired (currently it works on macOS + iOS).
   String? get nativeLogPath => _nativeLogPath;
 
-  /// Resolves the three stream-chunk accessors on [lib], the libLiteRtLm this
-  /// client drives, for `stream_proxy_create_v1`. A name the library does not
+  /// Resolves the stream-chunk accessors on [lib], the libLiteRtLm this
+  /// client drives, for the stream proxies. A name the library does not
   /// export is kept, so the first send can say which one (#453).
   ///
   /// Throws [StateError] for a StreamProxy without `stream_proxy_create_v1`:
@@ -2316,14 +2329,14 @@ class LiteRtLmFfiClient {
     _chunkGetText = find('litert_lm_stream_chunk_get_text', missing);
     _chunkGetError = find('litert_lm_stream_chunk_get_error', missing);
     _chunkIsFinal = find('litert_lm_stream_chunk_is_final', missing);
-    _chunkGetFinishReason =
-        lib.providesSymbol('litert_lm_stream_chunk_get_finish_reason')
-        ? lib.lookup<Void>('litert_lm_stream_chunk_get_finish_reason')
-        : nullptr;
-    _chunkGetExecutorStatsJson =
-        lib.providesSymbol('litert_lm_stream_chunk_get_executor_stats_json')
-        ? lib.lookup<Void>('litert_lm_stream_chunk_get_executor_stats_json')
-        : nullptr;
+    _chunkGetFinishReason = find(
+      'litert_lm_stream_chunk_get_finish_reason',
+      missing,
+    );
+    _chunkGetExecutorStatsJson = find(
+      'litert_lm_stream_chunk_get_executor_stats_json',
+      missing,
+    );
     _missingChunkAccessors = missing;
     _proxyCreate = proxyLib
         .lookupFunction<_ProxyCreateNative, _ProxyCreateDart>(
@@ -4395,8 +4408,7 @@ class LiteRtLmFfiClient {
         ? extraContext.toNativeUtf8()
         : nullptr;
 
-    void Function()? closeCallable;
-
+    late final NativeCallable<StreamCallbackV2Native> callable;
     var nativeReleased = false;
     final gate = SendCallGate(
       freeStrings: () {
@@ -4408,7 +4420,7 @@ class LiteRtLmFfiClient {
     void releaseNative() {
       if (nativeReleased) return;
       nativeReleased = true;
-      closeCallable?.call();
+      callable.close();
       gate.release();
     }
 
@@ -4501,53 +4513,25 @@ class LiteRtLmFfiClient {
     // NativeCallable.listener is thread-safe — the callback can be
     // invoked from the native background thread that LiteRT-LM uses
     // for streaming, and Dart will marshal it to the right isolate.
-    // Production always uses stream_proxy_create_v2; streamForTest may supply
-    // only the v1 factory.
-    final createProxyV2 = _proxyCreateV2;
-    final createProxyV1 = _proxyCreate;
-    Pointer<NativeFunction<StreamCallbackV2Native>>? v2Fn;
-    Pointer<NativeFunction<StreamCallbackNative>>? v1Fn;
-    if (createProxyV2 != null) {
-      final callable = NativeCallable<StreamCallbackV2Native>.listener((
-        Pointer<Void> data,
-        Pointer<Char> chunk,
-        int isFinal,
-        Pointer<Char> errorMsg,
-        Pointer<Char> finishReason,
-        Pointer<Char> executorStatsJson,
-      ) {
-        // A throw here would leave the turn — and the engine lock — running
-        // forever; end it as failed instead.
-        try {
-          onChunk(chunk, isFinal, errorMsg, finishReason, executorStatsJson);
-        } catch (e) {
-          if (!send.turn.hasEnded) {
-            gate.end(() => send.failed(e));
-            releaseNative();
-          }
+    callable = NativeCallable<StreamCallbackV2Native>.listener((
+      Pointer<Void> data,
+      Pointer<Char> chunk,
+      int isFinal,
+      Pointer<Char> errorMsg,
+      Pointer<Char> finishReason,
+      Pointer<Char> executorStatsJson,
+    ) {
+      // A throw here would leave the turn — and the engine lock — running
+      // forever; end it as failed instead.
+      try {
+        onChunk(chunk, isFinal, errorMsg, finishReason, executorStatsJson);
+      } catch (e) {
+        if (!send.turn.hasEnded) {
+          gate.end(() => send.failed(e));
+          releaseNative();
         }
-      });
-      closeCallable = callable.close;
-      v2Fn = callable.nativeFunction;
-    } else {
-      final callable = NativeCallable<StreamCallbackNative>.listener((
-        Pointer<Void> data,
-        Pointer<Char> chunk,
-        int isFinal,
-        Pointer<Char> errorMsg,
-      ) {
-        try {
-          onChunk(chunk, isFinal, errorMsg, nullptr, nullptr);
-        } catch (e) {
-          if (!send.turn.hasEnded) {
-            gate.end(() => send.failed(e));
-            releaseNative();
-          }
-        }
-      });
-      closeCallable = callable.close;
-      v1Fn = callable.nativeFunction;
-    }
+      }
+    });
 
     if (_missingChunkAccessors.isNotEmpty) {
       releaseNative();
@@ -4580,25 +4564,16 @@ class LiteRtLmFfiClient {
     }
 
     final outProxyFn = calloc<Pointer<NativeFunction<StreamCallbackNative>>>();
-    final proxyData = createProxyV2 != null
-        ? createProxyV2(
-            v2Fn!,
-            nullptr,
-            _chunkGetText,
-            _chunkGetError,
-            _chunkIsFinal,
-            _chunkGetFinishReason,
-            _chunkGetExecutorStatsJson,
-            outProxyFn,
-          )
-        : createProxyV1!(
-            v1Fn!,
-            nullptr,
-            _chunkGetText,
-            _chunkGetError,
-            _chunkIsFinal,
-            outProxyFn,
-          );
+    final proxyData = _proxyCreateV2!(
+      callable.nativeFunction,
+      nullptr,
+      _chunkGetText,
+      _chunkGetError,
+      _chunkIsFinal,
+      _chunkGetFinishReason,
+      _chunkGetExecutorStatsJson,
+      outProxyFn,
+    );
     final proxyFn = outProxyFn.value;
     calloc.free(outProxyFn);
 
@@ -4610,8 +4585,7 @@ class LiteRtLmFfiClient {
       releaseNative();
       send.failed(StateError('no stream proxy'));
       throw StateError(
-        '${createProxyV2 != null ? 'stream_proxy_create_v2' : 'stream_proxy_create_v1'} '
-        'returned null, so no generation was started '
+        'stream_proxy_create_v2 returned null, so no generation was started '
         '(an allocation failure in StreamProxy). See #453.',
       );
     }

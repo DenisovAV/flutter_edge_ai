@@ -72,7 +72,14 @@ void main() {
 
     Pointer<
       NativeFunction<
-        Void Function(Pointer<Void>, Pointer<Char>, Uint8, Pointer<Char>)
+        Void Function(
+          Pointer<Void>,
+          Pointer<Char>,
+          Uint8,
+          Pointer<Char>,
+          Pointer<Char>,
+          Pointer<Char>,
+        )
       >
     >?
     callback;
@@ -91,9 +98,9 @@ void main() {
       ..metricsForTest = ((_) => BenchmarkInfo())
       ..spawnedSendPrefillDelayForTest = const Duration(milliseconds: 600);
     client.streamForTest(
-      createProxy: (dartCallback, _, _, _, _, outProxyFn) {
+      createProxy: (dartCallback, _, _, _, _, _, _, outProxyFn) {
         callback = dartCallback;
-        outProxyFn.value = dartCallback;
+        outProxyFn.value = dartCallback.cast();
         return Pointer.fromAddress(0x20);
       },
       freeString: calloc.free,
@@ -136,8 +143,22 @@ void main() {
     );
     callback!
         .asFunction<
-          void Function(Pointer<Void>, Pointer<Char>, int, Pointer<Char>)
-        >()(nullptr, nullptr, 0, 'CANCELLED'.toNativeUtf8().cast());
+          void Function(
+            Pointer<Void>,
+            Pointer<Char>,
+            int,
+            Pointer<Char>,
+            Pointer<Char>,
+            Pointer<Char>,
+          )
+        >()(
+      nullptr,
+      nullptr,
+      0,
+      'CANCELLED'.toNativeUtf8().cast(),
+      nullptr,
+      nullptr,
+    );
     expect(await response, isEmpty);
     final cancelsAtEnd = nativeCancels;
     await pumpEventQueue();

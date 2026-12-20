@@ -28,10 +28,10 @@ dependencies:
   flutter_edge_ai_embeddings: ^2.3.3           # embedding tokenizer implementations (Gemma SentencePiece, BERT WordPiece), registered via embeddingTokenizers: (needs a backend, e.g. LiteRtEmbeddingBackend above)
 
   # Optional — independent RAG orchestration plus one storage provider:
-  flutter_edge_ai_rag: ^1.3.0               # RagIndex, profiles, filters
+  flutter_edge_ai_rag: ^1.3.2               # RagIndex, profiles, filters — needs Flutter 3.47
   flutter_edge_ai_qdrant: ^2.3.0            # qdrant-edge; fastest on native
   flutter_edge_ai_sqlite: ^2.3.1            # sqlite-vec / vec0; all platforms incl. web — needs Flutter 3.47
-  # flutter_edge_ai_any: ^0.2.1             # experimental: any-sync store synced between a user's devices; native only, LAN for now
+  # flutter_edge_ai_any: ^0.2.2             # experimental: any-sync store synced between a user's devices; native only, LAN for now; needs Flutter 3.47
 
   # Optional — on-device speech (STT + TTS):
   flutter_edge_ai_speech: ^0.7.4               # transcribe audio + synthesize speech (on-device STT + TTS; native only) + voice loop
@@ -60,6 +60,7 @@ dependencies:
 | Generate text embeddings from ONNX/ORT models | `flutter_edge_ai_embeddings` + `flutter_edge_ai_onnx` (`OnnxEmbeddingBackend`) |
 | On-device RAG on native, fastest (Android/iOS/desktop) | `flutter_edge_ai_rag` + `flutter_edge_ai_qdrant` |
 | On-device RAG on web, or a portable/exact store on any platform | `flutter_edge_ai_rag` + `flutter_edge_ai_sqlite` (Flutter 3.47+) |
+| A RAG store that syncs between one user's devices (experimental, native, LAN only for now) | `flutter_edge_ai_rag` + `flutter_edge_ai_any` (Flutter 3.47+) |
 | Transcribe audio, synthesize speech, or run a voice loop on-device (STT + TTS + voice) | `flutter_edge_ai_speech` |
 | Run on-device agent skills the model executes itself (text / JS / native-intent / MCP) | `flutter_edge_ai_agent` |
 | Measure what a model costs in memory the OS cannot reclaim (Android + iOS + macOS + Linux + Windows) | [`flutter_edge_ai_diagnostics`](/docs/diagnostics) |

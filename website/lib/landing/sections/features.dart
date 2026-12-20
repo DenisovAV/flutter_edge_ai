@@ -50,7 +50,9 @@ const _features = [
   _FeatureData(
     icon: '🔍',
     title: 'On-device RAG',
-    desc: 'Independent RAG with pluggable qdrant-edge or sqlite-vec storage',
+    desc:
+        'Independent RAG with pluggable qdrant-edge or sqlite-vec storage, '
+        'or a store synced between one user\'s devices (experimental)',
     accent: Brand.green,
   ),
   _FeatureData(

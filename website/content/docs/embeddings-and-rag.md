@@ -13,6 +13,9 @@ Flutter Edge AI separates three concerns:
   embedding profiles, filters, and **RagIndex**.
 - **flutter_edge_ai_sqlite** and **flutter_edge_ai_qdrant** provide
   interchangeable vector stores.
+- **flutter_edge_ai_any** (experimental, native) is a store whose documents sync
+  between one user's devices; see
+  [Synced store](#synced-store-any-sync-experimental).
 
 RAG can borrow the active core embedder, use an application-provided
 **RagEmbedder**, or run entirely on precomputed vectors. It does not require an
@@ -56,7 +59,7 @@ dependencies:
   flutter_edge_ai: ^2.9.4
   flutter_edge_ai_litertlm: ^1.24.1
   flutter_edge_ai_embeddings: ^2.3.3 # tokenizers for .tflite / .onnx models
-  flutter_edge_ai_rag: ^1.3.0
+  flutter_edge_ai_rag: ^1.3.2
   flutter_edge_ai_sqlite: ^2.3.1 # all six platforms, including Web
   # flutter_edge_ai_qdrant: ^2.3.0 # native alternative
 ```
@@ -70,7 +73,8 @@ qdrant 2.3.0. The full list is in [Migration](/docs/migration).
 
 </Warning>
 
-**flutter_edge_ai_sqlite** needs Flutter 3.47 or later. On Web, `.tflite`
+**flutter_edge_ai_rag** 1.3.2 and **flutter_edge_ai_sqlite** need Flutter 3.47
+or later. On Web, `.tflite`
 embeddings and SQLite RAG need files copied into your app's **web/** — the
 LiteRT.js loader and **rag/sqlite3.wasm**; EmbeddingGemma 2 needs only the
 `@litert-lm/core` module script, with its **window.litertLm = m;** line, in
@@ -875,6 +879,9 @@ litertlm 1.13.1 for images, 1.13.2 for audio. With any other model the index
 fails to open with **EmbeddingLoadException**.
 A custom **RagEmbedder** can embed media with any model. Cross-modal scores are not on one scale:
 mixed corpora use one index per modality.
+**RagIndex.add** and **search** refuse an input that sets its own
+[image budget](#image-budget-for-one-request) with **ArgumentError**
+(flutter_edge_ai_rag 1.3.2).
 
 ## Profiles, locations, and migration
 

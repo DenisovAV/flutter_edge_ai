@@ -713,6 +713,69 @@ void main() {
       },
     );
 
+    group('an input with its own image budget is refused', () {
+      final budgeted = EmbeddingInput(
+        images: [
+          Uint8List.fromList([1, 2, 3]),
+        ],
+        visionTokensPerImage: 70,
+      );
+      final refusal = throwsA(
+        isA<ArgumentError>()
+            .having((error) => error.name, 'name', 'visionTokensPerImage')
+            .having((error) => error.invalidValue, 'invalidValue', 70)
+            .having(
+              (error) => error.message,
+              'message',
+              allOf(
+                contains('sets its own image budget'),
+                contains('profile id'),
+              ),
+            ),
+      );
+      late _FakeStore store;
+      late _FakeEmbedder embedder;
+
+      setUp(() {
+        store = _FakeStore();
+        embedder = _FakeEmbedder(
+          profileValue: _profile2,
+          modalities: const {EmbeddingModality.text, EmbeddingModality.image},
+        );
+      });
+
+      test('by add, before anything is embedded or written', () async {
+        final index = await _openImages(store, embedder);
+        final events = [...store.events];
+
+        await _expectFailedFuture(
+          () => index.add(id: 'a', document: budgeted, content: 'a.png'),
+          refusal,
+        );
+        expect(embedder.documentCalls, 0);
+        expect(store.events, events);
+        await index.dispose();
+      });
+
+      for (final (name, open) in [
+        ('an image index', _openImages),
+        ('a text index', _openText),
+      ]) {
+        test('by search on $name, before anything is embedded', () async {
+          final index = await open(store, embedder);
+          final events = [...store.events];
+
+          await _expectFailedFuture(
+            () => index.search(query: budgeted),
+            refusal,
+          );
+          expect(embedder.queryCalls, 0);
+          expect(store.events, events);
+          await index.dispose();
+        });
+      }
+    });
+
     test(
       'embedded and explicit vectors must match the bound dimension',
       () async {

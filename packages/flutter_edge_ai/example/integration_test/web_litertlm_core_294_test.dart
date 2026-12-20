@@ -135,7 +135,7 @@ void main() {
     expect(chat.lastTurnEnd, TurnEnd.endOfSequence);
     expect(first!.outputTokens, inInclusiveRange(1, 10));
     expect(first.inputTokens, isNull);
-    expect(first.timeToFirstToken, isNull);
+    expect(first.timeToFirstToken, greaterThan(Duration.zero));
 
     final capped = await model.openChat(
       topK: 1,

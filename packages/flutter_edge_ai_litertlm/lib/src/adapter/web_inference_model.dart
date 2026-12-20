@@ -31,6 +31,7 @@ import 'package:litertlm_dart/litertlm_dart.dart' as lm;
 import 'package:mutex/mutex.dart';
 
 import '../reported_engine_turn.dart';
+import '../thinking_token_budget.dart';
 import 'chat_request.dart';
 import 'core_hints.dart';
 import 'history_replay.dart';
@@ -461,6 +462,7 @@ base class LiteRtLmWebInferenceModel extends InferenceModel {
         'MediaPipe .task model.',
       );
     }
+    checkThinkingTokenBudget(request.thinkingTokenBudget);
     _checkSessionCap();
 
     // Resolved before anything loads: values it rejects must not load the
@@ -664,10 +666,6 @@ base class LiteRtLmWebInferenceModel extends InferenceModel {
     }
   }
 }
-
-/// Why a web session applies no tool choice of its own.
-const _noToolChoice =
-    '$liteRtLmWebRuntime has no option for it. Use ToolChoice.auto';
 
 /// A session over one [lm.Conversation]: core's staging of query chunks, the
 /// raw reply JSON native tool models leave for core's parser, the model-wide
@@ -949,7 +947,7 @@ base class LiteRtLmWebSession extends InferenceModelSession
     _isCancelled = false;
 
     final controller = StreamController<String>();
-    final genSw = Stopwatch()..start();
+    final genSw = Stopwatch();
     int? firstChunkMs;
     var chunkCount = 0;
 
@@ -1025,6 +1023,7 @@ base class LiteRtLmWebSession extends InferenceModelSession
             return;
           }
         }
+        genSw.start();
         turn = conversation
             .sendMessageStream(message)
             .listen(
@@ -1039,6 +1038,7 @@ base class LiteRtLmWebSession extends InferenceModelSession
                   return;
                 }
                 if (firstChunkMs == null) {
+                  marker.timeToFirstToken = genSw.elapsed;
                   firstChunkMs = genSw.elapsedMilliseconds;
                   if (kDebugMode) {
                     edgeAiLog(
@@ -1134,7 +1134,13 @@ base class LiteRtLmWebSession extends InferenceModelSession
         conversationHandle(conversation).lastTurnEnd,
         finishReason: marker.last?.finishReason,
         maxOutputTokens: maxOutputTokens,
-        metrics: liteRtLmTurnMetricsOfStats(marker.last?.executorStats),
+        // As natively: only a reply that reached its end has numbers.
+        metrics: marker.last == null
+            ? null
+            : liteRtLmTurnMetricsOfStats(
+                marker.last!.executorStats,
+                timeToFirstToken: marker.timeToFirstToken,
+              ),
       ),
     );
   }
@@ -1149,9 +1155,18 @@ base class LiteRtLmWebSession extends InferenceModelSession
         options.allowedTools == null) {
       return startTurn();
     }
+    final refusal = !_nativeTools
+        ? 'this model reads its tools from a prompt, which the choice was '
+              'written into'
+        : !declaresTools
+        ? 'the session was opened without tools'
+        : options.allowedTools != null
+        ? '$liteRtLmWebRuntime has no allowedTools. Open a chat with those '
+              'tools'
+        : '$liteRtLmWebRuntime has no tool choice. Use ToolChoice.auto';
     throw UnsupportedError(
       'toolChoice and allowedTools cannot be set for one message on the web: '
-      '$_noToolChoice',
+      '$refusal',
     );
   }
 
@@ -1210,7 +1225,11 @@ base class LiteRtLmWebSession extends InferenceModelSession
   }
 }
 
-/// The end-of-turn marker of one reply; null until the runtime sent it.
+/// What one reply leaves for its report.
 final class _TurnEndMarker {
+  /// The end-of-turn marker; null until the runtime sent it.
   lm.Message? last;
+
+  /// From the send to the reply's first chunk.
+  Duration? timeToFirstToken;
 }

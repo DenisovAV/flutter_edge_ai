@@ -9,9 +9,9 @@
 //   gemma-4-E2B-it.litertlm  litert-community/gemma-4-E2B-it-litert-lm
 // EmbeddingGemma 2 440m, or the 740m where the 440m does not run on the
 // backend, comes from the catalog, or from the file
-// --dart-define=EG2_440M_MODEL_FILE / EG2_740M_MODEL_FILE names. The video test needs a model that
-// takes video: --dart-define=VIDEO_MODEL_FILE=<a Qwen4 .litertlm>; without
-// it, only Gemma 4's refusal runs.
+// --dart-define=EG2_440M_MODEL_FILE / EG2_740M_MODEL_FILE names. The video
+// test needs a model that takes video: --dart-define=VIDEO_MODEL_FILE=<a Qwen4
+// .litertlm>; without it, only Gemma 4's refusal runs.
 //
 // Run, one GPU workload at a time:
 //   flutter test integration_test/litertlm_core_294_test.dart -d macos
@@ -41,6 +41,7 @@ const _backendName = String.fromEnvironment(
   defaultValue: 'cpu',
 );
 final _backend = PreferredBackend.values.byName(_backendName);
+const _onNpu = _backendName == 'npu';
 
 const _weather = Tool(
   name: 'get_weather',
@@ -281,7 +282,10 @@ void main() {
     );
   }, timeout: _timeout);
 
-  testWidgets('a tool choice holds for one message', (tester) async {
+  // LiteRT-LM constrains no decoding on an NPU, so a choice is refused there.
+  testWidgets('a tool choice holds for one message', skip: _onNpu, (
+    tester,
+  ) async {
     final model = await _ensureGemma();
     Future<InferenceChat> open([ToolChoice choice = ToolChoice.auto]) =>
         model.openChat(
@@ -370,12 +374,18 @@ void main() {
     addTearDown(copy.close);
     final copied = await copy.contextTokens();
     _log('tokens: empty $empty, after a turn $before, the copy $copied');
-    expect(before, greaterThan(empty!));
-    expect(copied, before);
+    // Null where a chat has no context of its own: it replays its history.
+    final counted = empty != null;
+    if (counted) {
+      expect(before, greaterThan(empty));
+      expect(copied, before);
+    } else {
+      expect([before, copied], [null, null]);
+    }
     expect(model.sessions, hasLength(2));
 
     await _say(copy, 'My favourite colour is green. Reply with one word.');
-    expect(await copy.contextTokens(), greaterThan(before!));
+    expect(await copy.contextTokens(), counted ? greaterThan(before!) : isNull);
     expect(await chat.contextTokens(), before);
 
     const name = 'What is my name? Answer with the name only.';

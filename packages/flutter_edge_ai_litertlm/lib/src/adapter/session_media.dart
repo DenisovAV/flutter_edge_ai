@@ -6,9 +6,10 @@
 import 'package:flutter_edge_ai/engine.dart';
 
 /// The error for [message] when it carries an image without [supportImage],
-/// audio without [supportAudio] or video without [supportVideo], naming only what is missing; null when
-/// the session can send it. Thrown before anything is staged: dropping the
-/// bytes instead would let the model answer about media it never received.
+/// audio without [supportAudio] or video without [supportVideo], naming only
+/// what is missing; null when the session can send it. Thrown before anything
+/// is staged: dropping the bytes instead would let the model answer about media
+/// it never received.
 UnsupportedError? sessionMediaRefusal(
   Message message, {
   required bool supportImage,

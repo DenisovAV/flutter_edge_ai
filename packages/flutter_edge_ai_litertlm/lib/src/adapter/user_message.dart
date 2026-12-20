@@ -16,7 +16,8 @@ lm.Content? liteRtLmVideoOf(Message message) => message.videoFrames.isEmpty
       ], fps: message.videoFps);
 
 /// A user message of [text] with its media placed by [order]: images, then
-/// [videos] on the images' side, then audio, before the text or after it, as each [MediaPosition] says.
+/// [videos] on the images' side, then audio, before the text or after it, as
+/// each [MediaPosition] says.
 lm.Message liteRtLmUserMessage(
   String text, {
   List<Uint8List> images = const [],

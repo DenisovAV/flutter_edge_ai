@@ -351,10 +351,10 @@ budget. Keep the budget below `maxOutputTokens` and below what the context
 is never reached. It does nothing with `enableThinking: false`, even on a model
 that reasons anyway (Qwen3 4B Thinking 2507). LiteRT-LM caps the bundle's first
 declared channel; a bundle that declares none is not
-capped, and loading one with a budget prints a warning. It is set per engine
-and fixed when the engine is registered; `thinkingTokenBudget` on `openChat`
-overrides it for one chat (Options an engine may refuse). On the GPU it slows decoding for the whole generation, by about 20 to
-40%.
+capped (natively the first message with thinking on prints a warning). It is set
+per engine and fixed when the engine is registered; `thinkingTokenBudget` on
+`openChat` overrides it for one chat (Options an engine may refuse). On the GPU
+it slows decoding for the whole generation, by about 20 to 40%.
 
 ```dart
 final chat = await model.openChat(enableThinking: true, modelType: ModelType.qwen3);

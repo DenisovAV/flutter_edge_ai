@@ -35,9 +35,15 @@ class _Resolver implements WebModelSourceResolver {
 /// A page whose conversations answer "ok" and end their stream with [ending]
 /// (none when null).
 class _Page {
-  _Page({this.ending});
+  _Page({this.ending, this.beforeReply});
 
   final Map<String, Object?>? ending;
+
+  /// What the model takes before its first chunk.
+  final Duration? beforeReply;
+
+  /// Engines created.
+  int engines = 0;
 
   /// Each conversation's create options, and the texts each was sent.
   final created = <Map<Object?, Object?>>[];
@@ -64,7 +70,10 @@ class _Page {
           ..['next'] = (() {
             final result = JSObject()..['done'] = chunks.isEmpty.toJS;
             if (chunks.isNotEmpty) result['value'] = chunks.removeAt(0).jsify();
-            return Future<JSObject>.value(result).toJS;
+            return Future<JSObject>.delayed(
+              beforeReply ?? Duration.zero,
+              () => result,
+            ).toJS;
           }).toJS;
       }).toJS
       ..['cancel'] = (() {}).toJS
@@ -101,9 +110,10 @@ class _Page {
       })()'''
           .toJS,
     );
-    constructor['create'] = ((JSAny? options) => Future<JSObject>.value(
-      engine,
-    ).toJS).toJS;
+    constructor['create'] = ((JSAny? options) {
+      engines++;
+      return Future<JSObject>.value(engine).toJS;
+    }).toJS;
     globalContext['litertLmReady'] = Future<void>.value().toJS;
     globalContext['litertLm'] = JSObject()
       ..['Engine'] = constructor
@@ -160,12 +170,16 @@ void main() {
       final turn = session.startTurn();
       expect(await turn.text.join(), 'ok');
       expect(await turn.exactEnd, exact);
-      expect(await turn.metrics, isNull);
+      final metrics = await turn.metrics;
+      // Without the runtime's end of the reply nothing was measured.
+      expect(metrics?.timeToFirstToken, reason == null ? isNull : isNotNull);
+      expect(metrics?.outputTokens, isNull);
     });
   }
 
   test('a turn\'s numbers are its decode steps and their speed', () async {
     final page = _Page(
+      beforeReply: const Duration(milliseconds: 300),
       ending: _ending('stop', {
         'module_name': 'LLM',
         'metrics': {'plain_steps': 12},
@@ -180,7 +194,30 @@ void main() {
     expect(metrics.outputTokens, 12);
     expect(metrics.tokensPerSecond, closeTo(30, 0.001));
     expect(metrics.inputTokens, isNull);
-    expect(metrics.timeToFirstToken, isNull);
+    expect(
+      metrics.timeToFirstToken!.inMilliseconds,
+      inInclusiveRange(290, 5000),
+    );
+  });
+
+  test('a message that waits for another session\'s reply counts its time to '
+      'the first token from its own send', () async {
+    final page = _Page(
+      beforeReply: const Duration(milliseconds: 300),
+      ending: _ending('stop'),
+    );
+    final model = page.model();
+    final first = await model.openSession();
+    final second = await model.openSession();
+    await first.addQueryChunk(_hi);
+    await second.addQueryChunk(_hi);
+    final replies = [first.startTurn(), second.startTurn()];
+    await Future.wait([for (final turn in replies) turn.text.drain<void>()]);
+    // The first reply takes three reads of 300 ms.
+    expect(
+      (await replies.last.metrics)!.timeToFirstToken!.inMilliseconds,
+      inInclusiveRange(290, 800),
+    );
   });
 
   group('the thinking budget', () {
@@ -218,9 +255,11 @@ void main() {
       expect(budgetOf(page.created.single), 256);
     });
 
-    test('LiteRT-LM cannot take fails the open', () async {
+    test('LiteRT-LM cannot take fails the open before the engine '
+        'loads', () async {
+      final page = _Page();
       await expectLater(
-        _Page().model().openEngineSession(
+        page.model().openEngineSession(
           SessionRequest(
             enableThinking: true,
             thinkingTokenBudget: maxThinkingTokenBudget + 1,
@@ -228,6 +267,7 @@ void main() {
         ),
         throwsArgumentError,
       );
+      expect(page.engines, 0);
     });
   });
 
@@ -267,13 +307,27 @@ void main() {
       expect(await turn.text.join(), 'ok');
     });
 
-    for (final options in [
-      const TurnOptions(toolChoice: ToolChoice.required),
-      const TurnOptions(toolChoice: ToolChoice.none),
-      const TurnOptions(allowedTools: {'get_weather'}),
-      const TurnOptions(
-        toolChoice: ToolChoice.auto,
-        allowedTools: {'get_weather'},
+    Matcher refusal(String reason) => throwsA(
+      isA<UnsupportedError>().having(
+        (e) => e.message,
+        'message',
+        contains(reason),
+      ),
+    );
+
+    for (final (options, reason) in [
+      (
+        const TurnOptions(toolChoice: ToolChoice.required),
+        'Use ToolChoice.auto',
+      ),
+      (const TurnOptions(toolChoice: ToolChoice.none), 'Use ToolChoice.auto'),
+      (const TurnOptions(allowedTools: {'get_weather'}), 'no allowedTools'),
+      (
+        const TurnOptions(
+          toolChoice: ToolChoice.auto,
+          allowedTools: {'get_weather'},
+        ),
+        'no allowedTools',
       ),
     ]) {
       test('${options.toolChoice} ${options.allowedTools} is refused at once '
@@ -283,7 +337,7 @@ void main() {
           SessionRequest(tools: _tools),
         );
         await session.addQueryChunk(_hi);
-        expect(() => session.startTurnWith(options), throwsUnsupportedError);
+        expect(() => session.startTurnWith(options), refusal(reason));
         expect(page.sent.single, isEmpty);
         await session.getResponse();
         expect(page.sent.single.single, contains('Hi'));
@@ -291,11 +345,12 @@ void main() {
     }
 
     test('auto is refused where the session has no tools of its own', () async {
-      for (final (type, request) in [
-        (ModelType.gemmaIt, SessionRequest(tools: _tools)),
+      for (final (type, request, reason) in [
+        (ModelType.gemmaIt, SessionRequest(tools: _tools), 'from a prompt'),
         (
           ModelType.gemma4,
           SessionRequest(tools: _tools, toolChoice: ToolChoice.none),
+          'opened without tools',
         ),
       ]) {
         final session = await _Page()
@@ -305,7 +360,7 @@ void main() {
           () => session.startTurnWith(
             const TurnOptions(toolChoice: ToolChoice.auto),
           ),
-          throwsUnsupportedError,
+          refusal(reason),
         );
       }
     });

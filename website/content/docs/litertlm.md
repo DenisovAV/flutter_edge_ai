@@ -373,19 +373,28 @@ unconstrained decoding.
 | Core API | Native | Web |
 |---|---|---|
 | `openChat(thinkingTokenBudget:)` | yes | yes |
-| `openChat(repetitionPenalty:)` | yes; 1 or more | refused |
+| `openChat(repetitionPenalty:)` | 1 or more; refused on GPU_ARTISAN | refused |
 | `openChat(visualTokenBudget:)` | Gemma 4 | refused |
-| `toolChoice:` / `allowedTools:` for one message | Gemma 4 and FunctionGemma | `ToolChoice.auto` only |
-| `Message.withVideo` | Qwen4 loaded with image support | refused |
+| `toolChoice:` / `allowedTools:` for one message | Gemma 4 and FunctionGemma | `ToolChoice.auto` on Gemma 4 and FunctionGemma |
+| `Message.withVideo` | Qwen4 exported with temporal vision inputs, loaded with image support | refused |
 | `chat.clone()` | yes | yes |
 | `chat.lastTurnEnd` | yes; null for a finished GPU_ARTISAN turn with `maxOutputTokens` | a full context, a stop, or a reply without `maxOutputTokens`; else null |
-| `chat.lastTurnMetrics` | all four numbers | output tokens and decode speed |
+| `chat.lastTurnMetrics` | all four numbers; no input tokens after a thought | no input tokens |
 | `chat.contextTokens()` | null on sessions that replay | yes |
 | `EmbeddingInput(visionTokensPerImage:)` | EmbeddingGemma 2 440m and 740m | the same |
 
 Refused means `UnsupportedError`, before anything is sent. A copy counts towards
 `maxConcurrentSessions`. One embedding request takes 70 or 140 vision tokens per
 image, up to the embedder's own budget; on an NPU only the embedder's own.
+
+A video's frames have one size; without `fps` they count as 2 per second.
+
+`lastTurnMetrics` is null after a stopped or failed turn. `timeToFirstToken` runs
+from the send to the first chunk, image and audio encoding included.
+`inputTokens` is what the turn read: a first turn and a replayed history count the
+system instruction, the tools and the history too. Natively `contextTokens()`
+can also be null after a stop, until the next message: LiteRT-LM then reads the
+history again with it.
 
 After `ToolChoice.none` for one message the model calls no tool, but it still knows
 them and may write the call as text. Open the chat with `ToolChoice.none` to keep

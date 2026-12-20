@@ -89,7 +89,7 @@ with an empty answer.
 - It is per generation: every send with thinking on carries it, so in a tool
   loop a generation after a tool result has its own budget.
 - LiteRT-LM caps the first channel the bundle declares. A bundle that declares none
-  is not capped, and loading one with a budget prints a warning.
+  is not capped; natively the first message with thinking on prints a warning.
 - It is fixed when the engine is registered; a budget per session (below)
   overrides it. To change it, close the model,
   call `FlutterEdgeAi.reset()` (it drops every registration, not only the
@@ -103,8 +103,8 @@ with an empty answer.
 
 ### A budget per session
 
-`openChat` and `openSession` take `thinkingTokenBudget`, the thinking tokens one
-turn may spend, on an engine that supports it; another throws
+`openChat` and `openSession` take `thinkingTokenBudget`, the thinking tokens each
+generation may spend, on an engine that supports it; another throws
 `UnsupportedError`:
 
 ```dart

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show FileSystemException;
 
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:litertlm_dart/internal_io.dart'
@@ -87,9 +88,9 @@ class LiteRtLmEngine
   final bool backendFallback;
 
   /// The minimum severity of LiteRT-LM's own native log, set before every
-  /// engine this one creates, on Android, iOS, macOS, Linux and Windows. The level is process-wide: engines with
-  /// different values override each other, and null leaves whatever level the
-  /// process has, LiteRT-LM's default until an engine sets one. Other native
+  /// engine this one creates, on Android, iOS, macOS, Linux and Windows. The
+  /// level is process-wide: engines with different values override each other,
+  /// and null leaves whatever level the process has, LiteRT-LM's default until an engine sets one. Other native
   /// loggers in the process (LiteRT's, the GPU and NPU drivers') are not
   /// covered. Above `info`, debug builds lose the INFO lines from which a
   /// failed create names the backend a model requires.
@@ -112,10 +113,8 @@ class LiteRtLmEngine
   /// default), so a budget that can act is below both, with room left for
   /// the answer. LiteRT-LM caps the first channel the bundle declares
   /// (`thought` on the Gemma 4 bundles); a bundle that declares none is not
-  /// capped, and loading one with a budget prints a warning. On the GPU it
-  /// slows the decoding of the whole generation (Gemma 4 E2B: about a fifth
-  /// on an M5 Pro, about 40% on an NVIDIA L4); on the CPU no cost was
-  /// measured.
+  /// capped, and the first message with thinking on prints a warning. On the
+  /// GPU it slows the decoding of the whole generation, by about 20 to 40%.
   ///
   /// It is fixed when the engine is registered: a second `LiteRtLmEngine`
   /// with another budget does not replace the first. To change it, close the
@@ -424,7 +423,12 @@ class LiteRtLmEngine
     if (!config.supportImage || engine.visionBackend == null) return false;
     try {
       return await readLlmModelFamily(config.modelPath) == LlmModelFamily.qwen4;
-    } on FormatException catch (e) {
+    } on Object catch (e) {
+      if (e is! FileSystemException &&
+          e is! FormatException &&
+          e is! RangeError) {
+        rethrow;
+      }
       runtimeLog('[LiteRtLmEngine] video is off, the model type is unread: $e');
       return false;
     }

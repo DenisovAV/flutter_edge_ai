@@ -24,8 +24,9 @@ typedef TurnReport = ({TurnEnd end, TurnEnd? exactEnd, TurnMetrics? metrics});
 /// decision H). Any other error stays on the text.
 ///
 /// As the session SPI requires (core 2.6.0 design §3), `end`, `exactEnd` and
-/// `metrics` never complete with an error and complete after the text is done, whether the text
-/// ended normally or with an error, and also when the consumer cancels it.
+/// `metrics` never complete with an error and complete after the text is
+/// done, whether the text ended normally or with an error, and also when the
+/// consumer cancels it.
 /// When neither a stop nor a close ended the turn, they are what [completed]
 /// returns, called once the text has ended, so it can read a record the
 /// engine writes at the end of the turn: after an error too (LiteRT-LM: a
@@ -170,38 +171,45 @@ TurnReport liteRtLmTurnReport(
   );
 }
 
-/// The last turn's numbers in [benchmark], LiteRT-LM's record of a
-/// conversation turn by turn; null without one. The time to the first token
-/// is counted as LiteRT-LM counts it: the prefill and one decode step.
-TurnMetrics? liteRtLmTurnMetrics(NativeBenchmark? benchmark) {
+/// The last turn's numbers: [timeToFirstToken] as the session measured it,
+/// the rest from [benchmark], LiteRT-LM's record of a conversation turn by
+/// turn. No input tokens for a reply that [carriedThought]: LiteRT-LM then
+/// prefills the answer again without the thought, in the background, and
+/// records that as the last prefill.
+TurnMetrics? liteRtLmTurnMetrics(
+  NativeBenchmark? benchmark, {
+  required Duration? timeToFirstToken,
+  required bool carriedThought,
+}) {
   final prefill = benchmark?.prefill.lastOrNull;
   final decode = benchmark?.decode.lastOrNull;
-  if (prefill == null && decode == null) return null;
-  final prefillSpeed = _speed(prefill?.tokensPerSecond);
-  final decodeSpeed = _speed(decode?.tokensPerSecond);
+  if (prefill == null && decode == null && timeToFirstToken == null) {
+    return null;
+  }
   return TurnMetrics(
-    inputTokens: prefill?.tokens,
+    inputTokens: carriedThought ? null : prefill?.tokens,
     outputTokens: decode?.tokens,
-    timeToFirstToken: prefillSpeed == null || decodeSpeed == null
-        ? null
-        : Duration(
-            microseconds:
-                (1e6 * (prefill!.tokens / prefillSpeed + 1 / decodeSpeed))
-                    .round(),
-          ),
-    tokensPerSecond: decodeSpeed,
+    timeToFirstToken: timeToFirstToken,
+    tokensPerSecond: _speed(decode?.tokensPerSecond),
   );
 }
 
-/// A turn's numbers in [stats], what the web runtime attaches to the end of a
-/// reply: the decode steps, one token each, and their time.
-TurnMetrics? liteRtLmTurnMetricsOfStats(lm.ExecutorStats? stats) {
+/// A web turn's numbers: [timeToFirstToken] as the session measured it, and
+/// in [stats], what the runtime attaches to the end of a reply, the decode
+/// steps, one token each, and their time.
+TurnMetrics? liteRtLmTurnMetricsOfStats(
+  lm.ExecutorStats? stats, {
+  required Duration? timeToFirstToken,
+}) {
   final steps = stats?.metrics['plain_steps'];
-  if (steps == null) return null;
-  final micros = stats!.latenciesInMicroseconds['plain_step_time'];
+  if (steps == null && timeToFirstToken == null) return null;
+  final micros = stats?.latenciesInMicroseconds['plain_step_time'];
   return TurnMetrics(
-    outputTokens: steps.round(),
-    tokensPerSecond: micros == null ? null : _speed(steps * 1e6 / micros),
+    outputTokens: steps?.round(),
+    timeToFirstToken: timeToFirstToken,
+    tokensPerSecond: steps == null || micros == null
+        ? null
+        : _speed(steps * 1e6 / micros),
   );
 }
 

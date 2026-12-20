@@ -15,15 +15,27 @@ import 'ffi_test_support.dart';
 
 /// A conversation that answers "ok" and ends its stream as LiteRT-LM does.
 class _Handle implements ConversationHandle, ConversationStateAccess {
-  _Handle({this.finishReason = 'stop', this.end, this.benchmark});
+  _Handle({
+    this.finishReason = 'stop',
+    this.end,
+    this.benchmark,
+    this.thought,
+    this.beforeReply,
+  });
 
   final String? finishReason;
   final NativeLastTurnEnd? end;
   final NativeBenchmark? benchmark;
 
+  /// A thought streamed before the answer.
+  final String? thought;
+
+  /// What the model takes before its first chunk.
+  final Duration? beforeReply;
+
   /// What the conversation holds.
   int held = 40;
-  Object? countFailure;
+  int counts = 0;
   final sends = <({Map<String, Object?> message, SendOptions options})>[];
 
   @override
@@ -36,6 +48,10 @@ class _Handle implements ConversationHandle, ConversationStateAccess {
       message: jsonDecode(messageJson) as Map<String, Object?>,
       options: options,
     ));
+    if (beforeReply case final wait?) await Future<void>.delayed(wait);
+    if (thought case final thought?) {
+      yield '{"role":"assistant","channels":{"thought":"$thought"}}';
+    }
     yield '{"role":"assistant","content":[{"type":"text","text":"ok"}]}';
     if (finishReason case final reason?) {
       yield '{"role":"assistant","finish_reason":"$reason"}';
@@ -44,7 +60,7 @@ class _Handle implements ConversationHandle, ConversationStateAccess {
 
   @override
   Future<int> kvTokenCount() async {
-    if (countFailure case final failure?) throw failure;
+    counts++;
     return held;
   }
 
@@ -189,8 +205,31 @@ void main() {
       expect(metrics.inputTokens, 20);
       expect(metrics.outputTokens, 8);
       expect(metrics.tokensPerSecond, 50);
-      // 20 tokens at 100/s and one decode step at 50/s.
-      expect(metrics.timeToFirstToken, const Duration(milliseconds: 220));
+    });
+
+    test('count the time to the first token by the clock, from the send to '
+        'the first chunk', () async {
+      // LiteRT-LM's own speeds leave out the encoding of an image or audio.
+      final metrics = (await metricsOf(
+        _Handle(
+          benchmark: benchmark(),
+          beforeReply: const Duration(milliseconds: 600),
+        ),
+      ))!;
+      expect(
+        metrics.timeToFirstToken!.inMilliseconds,
+        inInclusiveRange(590, 5000),
+      );
+    });
+
+    test('leave the input out after a thought: LiteRT-LM\'s last prefill may '
+        'be the answer it put back without the thought', () async {
+      final metrics = (await metricsOf(
+        _Handle(benchmark: benchmark(), thought: 'Hm.'),
+      ))!;
+      expect(metrics.inputTokens, isNull);
+      expect(metrics.outputTokens, 8);
+      expect(metrics.timeToFirstToken, isNotNull);
     });
 
     test('LiteRT-LM did not measure are null, not 0', () async {
@@ -201,12 +240,15 @@ void main() {
       ))!;
       expect(metrics.outputTokens, 1);
       expect(metrics.tokensPerSecond, isNull);
-      expect(metrics.timeToFirstToken, isNull);
     });
 
-    test('are null without a record, and for a turn that did not reach its '
-        'end', () async {
-      expect(await metricsOf(_Handle()), isNull);
+    test('are the time to the first token alone without a record, and null '
+        'for a turn that did not reach its end', () async {
+      final metrics = (await metricsOf(_Handle()))!;
+      expect(metrics.timeToFirstToken, isNotNull);
+      expect(metrics.inputTokens, isNull);
+      expect(metrics.outputTokens, isNull);
+      expect(metrics.tokensPerSecond, isNull);
       expect(
         await metricsOf(_Handle(finishReason: null, benchmark: benchmark())),
         isNull,
@@ -361,47 +403,28 @@ void main() {
       expect((await _model().openSession()).supportsVideoFrames, isFalse);
     });
 
-    test('is counted as LiteRT-LM counted it once it was sent', () async {
+    test('leaves the chat\'s count to core, and a turn counts '
+        'nothing', () async {
       final model = _model(modelType: ModelType.qwen3, supportVideo: true);
       final hooks = model.createChatTurnHooks(
         model.resolveChatRequest(ChatRequest()),
       );
-      final handle = _Handle()..held = 300;
+      final handle = _Handle();
       final session = _session(
         handle,
         modelType: ModelType.qwen3,
         supportVideo: true,
       );
       await session.addQueryChunk(clip);
-      expect(hooks.tokenCount(session), isNull);
-      await session.getResponse();
-      expect(hooks.tokenCount(session), 300);
-      await session.addQueryChunk(clip);
-      final staged = hooks.tokenCount(session)!;
-      expect(staged, greaterThan(300 + 2 * 257));
-
-      // A count that fails leaves the reply, and the estimate to core.
-      handle.countFailure = Exception('no count');
-      expect(await session.getResponse(), 'ok');
-      expect(hooks.tokenCount(session), isNull);
-    });
-
-    test('leaves the count of other models to core', () async {
-      final model = _model();
-      final hooks = model.createChatTurnHooks(
-        model.resolveChatRequest(ChatRequest()),
-      );
-      final session = _session(_Handle());
-      await session.addQueryChunk(_hi);
       await session.getResponse();
       expect(hooks.tokenCount(session), isNull);
+      expect(handle.counts, 0);
     });
   });
 
   group('a tool choice for one message', () {
     for (final (options, session, expected)
         in <(TurnOptions, lm.ToolChoice?, Object)>[
-          (const TurnOptions(toolChoice: ToolChoice.auto), null, 'auto'),
           (const TurnOptions(toolChoice: ToolChoice.none), null, 'none'),
           (
             const TurnOptions(toolChoice: ToolChoice.required),
@@ -493,6 +516,56 @@ void main() {
       });
     }
 
+    test('auto over all tools on a chat that chooses itself is an ordinary '
+        'message, also where LiteRT-LM constrains nothing', () async {
+      for (final refusal in [null, 'not on this bundle']) {
+        final handle = _Handle();
+        final s = _session(
+          handle,
+          tools: [_weather],
+          toolChoiceRefusal: refusal,
+        );
+        await s.addQueryChunk(_hi);
+        final turn = s.startTurnWith(
+          const TurnOptions(toolChoice: ToolChoice.auto),
+        );
+        expect(await turn.text.join(), 'ok');
+        expect(handle.sends.single.options.toolChoiceJson, isNull);
+      }
+    });
+
+    test('allowedTools alone asks for no call from the message that answers '
+        'one, on a required chat too', () async {
+      const result = Message(
+        text: '{"sky":"clear"}',
+        toolName: 'get_weather',
+        type: MessageType.toolResponse,
+        isUser: true,
+      );
+      Future<String?> sent(TurnOptions options) async {
+        final handle = _Handle();
+        final s = _session(
+          handle,
+          tools: [_weather],
+          userTurnToolChoice: lm.ToolChoice.required,
+        );
+        await s.addQueryChunk(result);
+        await s.startTurnWith(options).text.drain<void>();
+        expect(handle.sends.single.message['role'], 'tool');
+        return handle.sends.single.options.toolChoiceJson;
+      }
+
+      const names = {'get_weather'};
+      final free = await sent(const TurnOptions(allowedTools: names));
+      expect(free, contains('"auto"'));
+      expect(free, isNot(contains('required')));
+      // Asked for, the call is forced there too.
+      final asked = await sent(
+        const TurnOptions(toolChoice: ToolChoice.required, allowedTools: names),
+      );
+      expect(asked, isNot(free));
+    });
+
     for (final (why, session) in [
       (
         'a model that reads its tools from a prompt',
@@ -517,11 +590,12 @@ void main() {
         () async {
           final s = session();
           await s.addQueryChunk(_hi);
-          for (final choice in ToolChoice.values) {
-            expect(
-              () => s.startTurnWith(TurnOptions(toolChoice: choice)),
-              throwsUnsupportedError,
-            );
+          for (final options in const [
+            TurnOptions(toolChoice: ToolChoice.required),
+            TurnOptions(toolChoice: ToolChoice.none),
+            TurnOptions(allowedTools: {'get_weather'}),
+          ]) {
+            expect(() => s.startTurnWith(options), throwsUnsupportedError);
           }
           expect(await s.getResponse(), 'ok');
           final handle = conversationHandle(s.conversation) as _Handle;
@@ -621,6 +695,24 @@ void main() {
   group('the tokens in the context', () {
     test('are LiteRT-LM\'s count', () async {
       expect(await _session(_Handle()..held = 77).contextTokens(), 77);
+    });
+
+    test('are unknown, not 0, while LiteRT-LM has yet to read the history of '
+        'a turn taken', () async {
+      final handle = _Handle()..held = 0;
+      final session = _session(handle);
+      expect(await session.contextTokens(), 0);
+      await session.addQueryChunk(_hi);
+      handle.held = 40;
+      await session.getResponse();
+      expect(await session.contextTokens(), 40);
+      await session.addQueryChunk(_hi);
+      final turn = session.startTurn().text.listen(null);
+      await session.stopGeneration();
+      await turn.cancel();
+      // Rebuilt from its messages, which go with the next turn.
+      handle.held = 0;
+      expect(await session.contextTokens(), isNull);
     });
 
     test('are null in a session that replays its history', () async {

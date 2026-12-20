@@ -209,13 +209,13 @@ own tools prompt carries it. On Gemma 4 and FunctionGemma:
 | Core API | Native | Web |
 |---|---|---|
 | `openChat(thinkingTokenBudget:)` | yes | yes |
-| `openChat(repetitionPenalty:)` | yes; 1 or more | refused |
+| `openChat(repetitionPenalty:)` | 1 or more; refused on GPU_ARTISAN | refused |
 | `openChat(visualTokenBudget:)` | Gemma 4 | refused |
-| `toolChoice:` / `allowedTools:` for one message | Gemma 4 and FunctionGemma | `ToolChoice.auto` only |
-| `Message.withVideo` | Qwen4 loaded with image support | refused |
+| `toolChoice:` / `allowedTools:` for one message | Gemma 4 and FunctionGemma | `ToolChoice.auto` on Gemma 4 and FunctionGemma |
+| `Message.withVideo` | Qwen4 exported with temporal vision inputs, loaded with image support | refused |
 | `chat.clone()` | yes | yes |
 | `chat.lastTurnEnd` | yes; null for a finished GPU_ARTISAN turn with `maxOutputTokens` | a full context, a stop, or a reply without `maxOutputTokens`; else null |
-| `chat.lastTurnMetrics` | all four numbers | output tokens and decode speed |
+| `chat.lastTurnMetrics` | all four numbers; no input tokens after a thought | no input tokens |
 | `chat.contextTokens()` | null on sessions that replay | yes |
 | `EmbeddingInput(visionTokensPerImage:)` | EmbeddingGemma 2 440m and 740m | the same |
 
@@ -224,11 +224,19 @@ Refused means `UnsupportedError`, before anything is sent.
 - `thinkingTokenBudget` of a session wins over the one of `LiteRtLmEngine`.
 - With `ToolChoice.required`, one name in `allowedTools` forces that tool. The
   choice for one message is refused where `required` is (see
-  [Tool choice](#tool-choice)) and on a chat opened with `ToolChoice.none`.
+  [Tool choice](#tool-choice)), except `auto` on a chat that is `auto` itself,
+  and on a chat opened with `ToolChoice.none`.
 - `ToolChoice.none` for one message keeps the model from calling a tool, but the
   model still knows the tools and may write the call as text. For a reply
   without them, open the chat with `ToolChoice.none`.
 - A copy counts towards `maxConcurrentSessions`.
+- A video's frames have one size; without `fps` they count as 2 per second.
+- `lastTurnMetrics` is null after a stopped or failed turn. `timeToFirstToken`
+  runs from the send to the first chunk, image and audio encoding included.
+  `inputTokens` is what the turn read: a first turn and a replayed history
+  count the system instruction, the tools and the history too.
+- Natively `contextTokens()` can also be null after a stop, until the next
+  message: LiteRT-LM then reads the history again with it.
 - One embedding request takes 70 or 140 vision tokens per image, up to the
   embedder's own budget. On an NPU it takes the embedder's own only.
 
@@ -838,7 +846,9 @@ What differs on the web:
   `preferredBackend` says, and its `activeBackend` is null. An embedder refuses
   `PreferredBackend.npu`.
 - **Refused:** `loraPath`, `responseFormat`, `visualTokenBudget`,
-  `repetitionPenalty` and video.
+  `repetitionPenalty`, video, and for one message `allowedTools` and any tool
+  choice other than `auto`. `ToolChoice.required` of a chat behaves as `auto`
+  on Gemma 4 and FunctionGemma.
 - **Ignored:** `backendFallback` and `nativeLogLevel` on `LiteRtLmEngine`.
 
 More: "On the web" in
@@ -999,15 +1009,15 @@ try {
   its own budget.
 - It applies only with thinking on. A model that reasons with thinking off too
   (Qwen3 4B Thinking 2507) is not capped then.
-- A bundle that declares no thought channel is not capped; loading one with a
-  budget prints a warning.
+- A bundle that declares no thought channel is not capped. Natively the first
+  message with thinking on prints a warning.
 - A response format cannot be combined with it.
 - On the GPU it slows decoding by about 20 to 40%.
-- It is fixed when the engine is registered. To change it, close the model, call
+- It is fixed when the engine is registered; `openChat(thinkingTokenBudget:)`
+  overrides it for one chat. To change it, close the model, call
   `FlutterEdgeAi.reset()` (it drops every registration), and `initialize` again
   with every provider the app uses.
-- A value outside 1..0x7fffffff is an `ArgumentError` when a model loads. The
-  web ignores it.
+- A value outside 1..0x7fffffff is an `ArgumentError` when a model loads.
 
 **Native log level.** `LiteRtLmEngine(nativeLogLevel: LiteRtLmLogLevel.verbose)`
 sets the minimum severity of LiteRT-LM's own native log (`silent` turns it

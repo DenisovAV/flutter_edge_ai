@@ -94,6 +94,9 @@ class _FakeHost extends EngineHost implements LiteRtLmNpuHost {
   /// The adapter's view of this host.
   late final LiteRtLmEngineHost adapter = _AdapterHost(this);
 
+  /// Runs once the engine is created.
+  void Function()? onCreated;
+
   /// What the device's GPU family probe answers.
   AndroidGpuFamily? gpuFamily;
 
@@ -171,6 +174,7 @@ class _FakeHost extends EngineHost implements LiteRtLmNpuHost {
     ));
     npuDispatches.add(npuDispatch);
     if (failures[backend] case final error?) throw error;
+    onCreated?.call();
   }
 }
 
@@ -440,6 +444,16 @@ void main() {
     expect(await takesVideo(null, supportImage: true), isFalse);
   });
 
+  test('video is off, and the model loads, when its type cannot be '
+      'read', () async {
+    final bytes = _bundle(llmModelType: 14);
+    final path = write('gone.litertlm', bytes);
+    host.onCreated = () => File(path).deleteSync();
+    final model = await load(path, supportImage: true) as FfiInferenceModel;
+    expect(model.supportVideo, isFalse);
+    await model.close();
+  });
+
   test('thinkingTokenBudget reaches the model whatever backend loaded, a '
       'fallback included; unset stays null', () async {
     final path = write('gpu.litertlm', _bundle(text: 'gpu,cpu'));
@@ -481,6 +495,12 @@ void main() {
     expect(host.gpuActivationReasons, [null]);
     expect(model.activeBackend, PreferredBackend.gpu);
     expect(model.toolChoiceRefusal, gpuArtisanToolChoiceRefusal);
+    // Google's library fails a turn sent with a repetition penalty.
+    expect(model.supportsRepetitionPenalty, isFalse);
+    await expectLater(
+      model.openChat(repetitionPenalty: 1.5),
+      throwsUnsupportedError,
+    );
     // Its turn ends are guessed: no structured output, no option scoring.
     expect(model.structuredOutput.isSupported, isFalse);
     expect(model.structuredOutput.reason, contains('GPU_ARTISAN'));

@@ -1,5 +1,5 @@
-## 1.24.2
-- Native Gemma 4 sessions and chats support `visualTokenBudget` with core 2.9.4.
+## Unreleased
+- Native Gemma 4 sessions and chats support `visualTokenBudget` with matching core.
 
 ## 1.24.1
 - A replayed chat history is sent by role; needs core 2.9.2 and Flutter 3.47.

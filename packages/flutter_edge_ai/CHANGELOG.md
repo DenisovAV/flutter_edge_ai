@@ -1,4 +1,4 @@
-## 2.9.4
+## Unreleased
 - `openSession` and `openChat` accept an optional per-image `visualTokenBudget`.
 
 ## 2.9.3

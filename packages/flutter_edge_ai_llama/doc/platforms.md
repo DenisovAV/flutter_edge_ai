@@ -27,7 +27,7 @@ pending. 0.0.3 to 0.0.5 paired SDK 0.15.1 with companion 0.15.0.
 | Response formats (`responseFormat`) | macOS arm64 CPU and Metal; refused on other hosts until they have run | Chrome on macOS running a dart2wasm build on WebGPU; refused on llama.cpp's WebAssembly CPU runtime, in dart2js builds, in other browsers and on other operating systems |
 | Images and audio | Compatible app-owned projector required | Compatible projector and bridge capabilities required |
 | LoRA | Installed adapter loads with the model; temporary session overrides are serialized | This connector does not wire Web adapters; it rejects installed or session adapters |
-| GGUF embeddings | EmbeddingGemma 2 text; see per-platform status below | Unavailable |
+| GGUF embeddings | EmbeddingGemma 2 text; see per-platform status below | EmbeddingGemma 2 text, on WebAssembly CPU or WebGPU |
 | OPFS stream model handles | Not applicable | Unsupported; use cacheApi or network URLs |
 | NPU, separate encoder backends, LiteRT activation/MTP and MediaPipe LoRA ranks | Unsupported by this connector | Unsupported |
 

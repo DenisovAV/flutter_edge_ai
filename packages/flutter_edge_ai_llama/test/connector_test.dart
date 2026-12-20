@@ -3937,6 +3937,20 @@ void main() {
         duration: duration,
       ),
     );
+    // The clock of the runtime's loop at its first text and at its end, for
+    // a 100 ms prompt and 50 ms a decode. Natively a token's text leaves before
+    // the token is decoded; the bridge decodes it first.
+    ({Duration firstText, Duration end}) loopOf(int tokens) {
+      var clock = const Duration(milliseconds: 100);
+      Duration? firstText;
+      for (var token = 0; token < tokens; token++) {
+        if (!kIsWeb) firstText ??= clock;
+        clock += const Duration(milliseconds: 50);
+        firstText ??= clock;
+      }
+      return (firstText: firstText!, end: clock);
+    }
+
     final tools = [
       for (final name in ['light', 'door'])
         edge.Tool(name: name, description: name, parameters: const {}),
@@ -3957,6 +3971,7 @@ void main() {
     }
 
     test('a finished turn reports its end and the engine\'s numbers', () async {
+      final loop = loopOf(5);
       engine.script = [
         _chunk('Hi'),
         end(
@@ -3964,8 +3979,8 @@ void main() {
           prompt: 30,
           cached: 12,
           completion: 5,
-          ttft: const Duration(milliseconds: 100),
-          duration: const Duration(milliseconds: 300),
+          ttft: loop.firstText,
+          duration: loop.end,
         ),
       ];
       final chat = await model.openChat();
@@ -3989,17 +4004,17 @@ void main() {
       expect(metrics.outputTokens, 2);
       expect(metrics.tokensPerSecond, isNull);
 
+      final loop = loopOf(1);
       engine.script = [
         _chunk('Hi'),
-        end(
-          'stop',
-          completion: 1,
-          ttft: const Duration(milliseconds: 1),
-          duration: const Duration(milliseconds: 2),
-        ),
+        end('stop', completion: 1, ttft: loop.firstText, duration: loop.end),
       ];
-      await ask(chat, 'one token has no speed');
-      expect(chat.lastTurnMetrics!.tokensPerSecond, isNull);
+      await ask(chat, 'one token');
+      // The bridge decoded it before its text: nothing was timed after.
+      expect(
+        chat.lastTurnMetrics!.tokensPerSecond,
+        kIsWeb ? isNull : closeTo(20, 1e-9),
+      );
 
       engine.script = [_chunk('Hi'), _chunk(null, finishReason: 'stop')];
       await ask(chat, 'no usage');
@@ -4250,6 +4265,45 @@ void main() {
       expect(chat.lastTurnMetrics!.outputTokens, 2);
     });
 
+    test('a structured turn with an image that filled the context', () async {
+      final structured = LlamaInferenceModel(
+        engine: engine,
+        maxTokens: 2048,
+        activeBackend: edge.PreferredBackend.cpu,
+        supportImage: true,
+        structuredOutput: const edge.StructuredOutputSupport(
+          keywords: edge.ResponseFormat.dialect,
+        ),
+      );
+      addTearDown(structured.close);
+      final chat = await structured.openChat(
+        supportImage: true,
+        maxOutputTokens: 100,
+        responseFormat: edge.ResponseFormat.jsonObject(),
+      );
+      // The image's tokens are not in the count the budget is made from.
+      engine.script = [_chunk('{"a":'), end('length', completion: 40)];
+      await chat.addQuery(
+        edge.Message.withImage(
+          text: 'look',
+          imageBytes: Uint8List.fromList([1]),
+          isUser: true,
+        ),
+      );
+      await expectLater(
+        chat.generateChatResponseAsync().toList(),
+        throwsA(
+          isA<edge.IncompleteStructuredOutputException>().having(
+            (e) => e.end,
+            'end',
+            // The bridge does not tell its own media limit from the context.
+            kIsWeb ? edge.TurnEnd.outputLimit : edge.TurnEnd.contextLimit,
+          ),
+        ),
+      );
+      expect(chat.lastTurnEnd, kIsWeb ? isNull : edge.TurnEnd.contextLimit);
+    });
+
     test('one message replaces the tool choice and the tools', () async {
       final chat = await model.openChat(
         tools: tools,
@@ -4472,6 +4526,11 @@ void main() {
             isUser: true,
           ),
         ]) {
+          // ignore: invalid_use_of_protected_member
+          expect(
+            () => session.validateMessage(message),
+            throwsUnsupportedError,
+          );
           await expectLater(
             session.addQueryChunk(message),
             throwsUnsupportedError,
@@ -4480,7 +4539,7 @@ void main() {
         expect(session.messages, isEmpty);
       });
 
-      test('a model that reasons in channels is refused', () async {
+      test('the templates the budget does not count are refused', () async {
         for (final format in [
           llama.ChatFormat.gptOss,
           llama.ChatFormat.harmonyXml,
@@ -4491,7 +4550,13 @@ void main() {
           engine.templateFormat = format.index;
           await expectLater(
             thinking.openSession(enableThinking: true, thinkingTokenBudget: 32),
-            throwsUnsupportedError,
+            throwsA(
+              isA<UnsupportedError>().having(
+                (e) => e.message,
+                'message',
+                contains('GPT-OSS, Harmony and Muse'),
+              ),
+            ),
             reason: format.name,
           );
           await (await thinking.openSession(enableThinking: true)).close();
@@ -4499,20 +4564,21 @@ void main() {
       });
     });
 
-    test('video and an image budget are refused', () async {
+    test('video, media not enabled and an image budget are refused', () async {
       final session = await model.openSession() as LlamaInferenceSession;
-      await expectLater(
-        session.addQueryChunk(
-          edge.Message.withVideo(
-            text: 'watch',
-            frames: [
-              Uint8List.fromList([1]),
-            ],
-            isUser: true,
-          ),
-        ),
-        throwsUnsupportedError,
-      );
+      final bytes = Uint8List.fromList([1]);
+      for (final message in [
+        edge.Message.withVideo(text: 'watch', frames: [bytes], isUser: true),
+        edge.Message.withImage(text: 'look', imageBytes: bytes, isUser: true),
+        edge.Message.withAudio(text: 'hear', audioBytes: bytes, isUser: true),
+      ]) {
+        // ignore: invalid_use_of_protected_member
+        expect(() => session.validateMessage(message), throwsUnsupportedError);
+        await expectLater(
+          session.addQueryChunk(message),
+          throwsUnsupportedError,
+        );
+      }
       expect(session.messages, isEmpty);
       await expectLater(
         model.openSession(enableVisionModality: true, visualTokenBudget: 70),
@@ -4652,6 +4718,29 @@ void main() {
       final copy = await session.cloneSession();
       expect(copy.messages, isEmpty);
       await stopped;
+    });
+
+    test('a clone waits for a turn started as the last one ended', () async {
+      engine.blockGeneration = true;
+      final session = await model.openSession() as LlamaInferenceSession;
+      await session.addQueryChunk(user('stop me'));
+      final first = Completer<void>();
+      session.getResponses().listen((_) {
+        if (!first.isCompleted) first.complete();
+      });
+      await first.future;
+      final restarted = session.stopGeneration().then((_) {
+        engine.blockGeneration = false;
+        session.addQueryChunk(user('again'));
+        return session.getResponses().drain<void>();
+      });
+      final copy = await session.cloneSession();
+      // dart2wasm copies before the second turn starts; never in the middle.
+      expect(
+        copy.messages.map((m) => m.text),
+        anyOf(isEmpty, ['again', 'Hello world']),
+      );
+      await restarted;
     });
   });
 
@@ -5493,8 +5582,22 @@ void main() {
         ..structuredSupport = true
         ..grammarSupport = true
         ..capabilityError = StateError('probe failed');
-      loaded = await load();
+      final printed = <String>[];
+      loaded = await runZoned(
+        load,
+        zoneSpecification: ZoneSpecification(
+          print: (_, _, _, line) => printed.add(line),
+        ),
+      );
       expect(loaded.structuredOutputSupport.reason, contains('probe failed'));
+      expect(
+        printed.single,
+        allOf(
+          startsWith('[flutter_edge_ai] WARNING'),
+          contains('probe failed'),
+          contains('thinkingTokenBudget'),
+        ),
+      );
       await loaded.close();
 
       // Each half of the capability check refuses on its own.

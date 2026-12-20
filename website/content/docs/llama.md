@@ -269,10 +269,12 @@ From 0.6.0 a GGUF chat supports:
 - [`toolChoice` and `allowedTools`](/docs/function-calling#tool-choice-for-one-message)
   for one message.
 - [`thinkingTokenBudget`](/docs/thinking-mode#a-budget-per-session) for text
-  input, when the runtime reports llama.cpp's reasoning-budget sampler. Models
-  that reason in channels, such as GPT-OSS, refuse it.
+  input, when the runtime reports llama.cpp's reasoning-budget sampler. It caps
+  each reasoning block, on the reasoning tags llamadart recognises; GPT-OSS,
+  Harmony and Muse templates refuse it.
 - [`repetitionPenalty`](/docs/getting-started#sampling) from 0.001 to 100,
-  natively over the last 64 tokens. Unset, llamadart's own 1.1 applies.
+  natively over the last 64 tokens. Unset, llamadart's own 1.1 applies. The
+  prompt does not count when tools or a response format attach a grammar.
 
 `visualTokenBudget` and `Message.withVideo` throw `UnsupportedError`.
 

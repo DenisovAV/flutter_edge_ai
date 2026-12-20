@@ -23,8 +23,9 @@ dependencies:
   ffi: ^2.1.4
   flutter:
     sdk: flutter
-  # 2.6.0 supplies the engine-owned session and chat SPI this version uses;
-  # 2.9.0 owns the close of every role (`closeModel`/`closeSession`).
+  # 2.9.4 supplies the turn reports (`exactEnd`, `metrics`, `contextTokens`),
+  # `cloneSession`, `startTurnWith` and the thinking budget and repetition
+  # penalty of a session request.
   flutter_edge_ai: '>=2.9.4 <2.10.0'
   llamadart: ^0.30.0
 

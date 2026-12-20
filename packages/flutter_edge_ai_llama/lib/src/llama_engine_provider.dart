@@ -240,6 +240,12 @@ _generationSupport(
   try {
     capabilities = await engine.capabilities;
   } catch (error) {
+    // Printed in release too: it is why the model refuses a thinking budget.
+    // ignore: avoid_print
+    print(
+      '[flutter_edge_ai] WARNING: reading the GGUF runtime capabilities failed '
+      '($error): this model refuses thinkingTokenBudget and response formats.',
+    );
     return (
       structuredOutput: edge.StructuredOutputSupport.none(
         'Reading the GGUF runtime capabilities failed ($error), so no response '

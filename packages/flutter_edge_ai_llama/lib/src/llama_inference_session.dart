@@ -239,9 +239,9 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
       enableThinking: enableThinking,
       includeTokenCount: false,
     );
-    // llamadart gives these formats the default `<think>` tag, while their
-    // models reason in channels, so the budget would never start counting.
-    final channelThinkingFormats = {
+    // llamadart gives these formats the default `<think>` tag, which their
+    // models do not write, so the budget would never start counting.
+    final uncountedThinkingFormats = {
       llama.ChatFormat.gptOss.index,
       llama.ChatFormat.harmonyXml.index,
       llama.ChatFormat.llmJpHarmony.index,
@@ -249,9 +249,9 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
       llama.ChatFormat.museGlimmer.index,
     };
     if (params.thinkingBudget != null &&
-        channelThinkingFormats.contains(rendered.format)) {
+        uncountedThinkingFormats.contains(rendered.format)) {
       throw UnsupportedError(
-        'thinkingTokenBudget is not supported by this model: it reasons in channels, which the pinned llamadart version does not count.',
+        'thinkingTokenBudget is not supported by this model: llamadart does not recognise the reasoning tags of GPT-OSS, Harmony and Muse templates.',
       );
     }
     final parameterFormats = {
@@ -342,12 +342,9 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
         if (part is llama.LlamaToolCallContent && part.id != null) part.id!,
   };
 
+  /// Refuses media this session was not opened for ([UnsupportedError]).
   @override
-  Future<void> addQueryChunk(edge.Message message) async {
-    _ensureOpen();
-    if (_done != null) {
-      throw StateError('Wait for generation before adding input.');
-    }
+  void validateMessage(edge.Message message) {
     if (message.videoFrames.isNotEmpty) {
       throw UnsupportedError('llamadart takes no video (videoFrames).');
     }
@@ -357,6 +354,22 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
         'llamadart applies a thinking budget to text input only: open the session without thinkingTokenBudget to send images or audio.',
       );
     }
+    if (message.type == edge.MessageType.text &&
+        (message.hasImage && !enableVision ||
+            message.hasAudio && !enableAudio)) {
+      throw UnsupportedError(
+        'Enable the corresponding modality on the model and session first.',
+      );
+    }
+  }
+
+  @override
+  Future<void> addQueryChunk(edge.Message message) async {
+    _ensureOpen();
+    if (_done != null) {
+      throw StateError('Wait for generation before adding input.');
+    }
+    validateMessage(message);
     final parts = <llama.LlamaContentPart>[];
     var role = message.isUser
         ? llama.LlamaChatRole.user
@@ -461,12 +474,6 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
       if (message.isUser && _unansweredCalls().isNotEmpty) {
         throw StateError(
           'Answer outstanding tool calls before starting a new user turn.',
-        );
-      }
-      if (message.hasImage && !enableVision ||
-          message.hasAudio && !enableAudio) {
-        throw UnsupportedError(
-          'Enable the corresponding modality on the model and session first.',
         );
       }
       final images = message.images.isNotEmpty
@@ -1021,7 +1028,6 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
             ),
           );
           void complete({bool historyTrimmed = false}) {
-            reached = atLimit ? lengthEnd : edge.TurnEnd.endOfSequence;
             reachedExactly = _exactEndOf(
               usage,
               atLimit: atLimit,
@@ -1029,6 +1035,9 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
               lengthEnd: lengthEnd,
               hasMedia: hasMedia,
             );
+            reached =
+                reachedExactly ??
+                (atLimit ? lengthEnd : edge.TurnEnd.endOfSequence);
             _metrics = _metricsOf(completion!, promptTokens, firstTokenMs);
             turnMetrics = _turnMetricsOf(usage, firstText, hasMedia: hasMedia);
             // The bridge counts media as context positions, not tokens.
@@ -1365,8 +1374,10 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
   /// How a finished turn ended, or null when llamadart does not say.
   ///
   /// Natively `length` covers the request's limit and the context, told apart
-  /// by the tokens generated. The bridge also reports `stop` when it gives no
-  /// reason, and its `length` covers a limit of its own for media.
+  /// by the tokens generated. Its `stop` is also what llamadart reports when
+  /// llama.cpp fails to decode a token mid-reply, with no error, so such a
+  /// reply counts as an end of sequence. The bridge also reports `stop` when it
+  /// gives no reason, and its `length` covers a limit of its own for media.
   static edge.TurnEnd? _exactEndOf(
     llama.LlamaGenerationUsage? usage, {
     required bool atLimit,
@@ -1391,11 +1402,13 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
     final outputTokens = usage?.completionTokens;
     final duration = usage?.duration;
     final firstToken = usage?.timeToFirstToken;
-    // llamadart's own decode timer stops before a GPU has finished, so the
-    // speed is the tokens after the first over the time after the first.
     final decode = duration == null || firstToken == null
         ? Duration.zero
         : duration - firstToken;
+    // The tokens decoded in that time. Natively a token's text is sent before
+    // the token is decoded, so it holds every one; the bridge decodes a token
+    // before it returns the text, so the first is already done.
+    final decoded = (outputTokens ?? 0) - (kIsWeb ? 1 : 0);
     return edge.TurnMetrics(
       // What this turn evaluated; the rest was cached.
       inputTokens: cached == null || (kIsWeb && hasMedia)
@@ -1403,10 +1416,9 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
           : usage!.promptTokens - cached,
       outputTokens: outputTokens,
       timeToFirstToken: firstText,
-      tokensPerSecond:
-          outputTokens == null || outputTokens < 2 || decode <= Duration.zero
+      tokensPerSecond: decoded < 1 || decode <= Duration.zero
           ? null
-          : (outputTokens - 1) * 1000000 / decode.inMicroseconds,
+          : decoded * 1000000 / decode.inMicroseconds,
     );
   }
 
@@ -1441,8 +1453,11 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
   @override
   Future<LlamaInferenceSession> cloneSession() async {
     _ensureOpen();
-    // A cancelled turn may still be rolling back.
-    await _done?.future;
+    // A cancelled turn may still be rolling back, and another may start as it
+    // ends.
+    while (_done != null) {
+      await _done!.future;
+    }
     _ensureOpen();
     return onClone(this);
   }

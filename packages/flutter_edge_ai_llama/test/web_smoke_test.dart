@@ -410,6 +410,7 @@ void main() {
           print(
             'WEB_SMOKE: generated a nonempty reply (${response.token.length} characters)',
           );
+          await _turnReports(model);
           final interruptible = await model.openChat(
             temperature: 0,
             maxOutputTokens: 256,
@@ -471,6 +472,44 @@ void main() {
   );
 }
 
+/// What the bridge's own numbers become: a reply cut by its cap, then one the
+/// model ended.
+Future<void> _turnReports(edge.InferenceModel model) async {
+  for (final (cap, end) in [
+    (4, edge.TurnEnd.outputLimit),
+    (256, edge.TurnEnd.endOfSequence),
+  ]) {
+    final chat = await model.openChat(temperature: 0, maxOutputTokens: cap);
+    expect(await chat.contextTokens(), isNull);
+    await chat.addQuery(edge.Message.text(text: 'Say hello.', isUser: true));
+    final watch = Stopwatch()..start();
+    await chat.generateChatResponse();
+    watch.stop();
+    final metrics = chat.lastTurnMetrics!;
+    // ignore: avoid_print
+    print(
+      'WEB_SMOKE: turn of at most $cap tokens on ${model.activeBackend}: '
+      '${chat.lastTurnEnd}, $metrics, context ${await chat.contextTokens()}',
+    );
+    expect(chat.lastTurnEnd, end);
+    final output = metrics.outputTokens!;
+    expect(output, cap == 4 ? 4 : inExclusiveRange(1, cap));
+    expect(metrics.inputTokens, greaterThan(0));
+    expect(metrics.timeToFirstToken, greaterThan(Duration.zero));
+    expect(metrics.timeToFirstToken, lessThan(watch.elapsed));
+    // The tokens after the first cannot take longer than the whole turn.
+    expect(
+      metrics.tokensPerSecond,
+      greaterThan((output - 1) * 1000000 / watch.elapsedMicroseconds),
+    );
+    expect(
+      await chat.contextTokens(),
+      greaterThanOrEqualTo(metrics.inputTokens! + output),
+    );
+    await chat.close();
+  }
+}
+
 /// The discriminating run that enables a response format on WebGPU: an
 /// enum the model would not produce unprompted, checked unconstrained first.
 Future<void> _structuredOnWebGpu(edge.InferenceModel cpuModel) async {
@@ -514,6 +553,7 @@ Future<void> _structuredOnWebGpu(edge.InferenceModel cpuModel) async {
     }
   }
 
+  await _turnReports(model);
   final control = await model.openSession(temperature: 0, maxOutputTokens: 96);
   await control.addQueryChunk(edge.Message.text(text: prompt, isUser: true));
   final unconstrained = await control.getResponse();

@@ -1337,6 +1337,11 @@ What differs on the web, measured with Gemma 4 E2B's GPU export on the
   a stop or a close, makes the page unusable for LiteRT-LM (the module may
   still be suspended in it): the turn, `close()` and every later call fail
   and say so.
+  This is what every stop or close mid-reply does in a browser without
+  WebAssembly JSPI (Chrome before 137, Firefox before 153, Safari before 27):
+  there `@litert-lm/core` 0.20.0 and 0.21.0 run an Asyncify build whose
+  `cancel()` leaves the generation suspended for good. Reload the page to go
+  on (measured in Chrome 159 with JSPI turned off).
 - **Tool results go as user text.** Each result of a turn's tool calls goes
   as `Tool <name> returned: <JSON>` (with a call id,
   `Tool <name> (call <id>) returned: <JSON>`), one per line, in one user

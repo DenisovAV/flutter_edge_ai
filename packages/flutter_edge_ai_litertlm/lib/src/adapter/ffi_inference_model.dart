@@ -13,6 +13,7 @@ import 'package:flutter/foundation.dart';
 
 import 'package:litertlm_dart/internal_io.dart'
     show
+        NativeBenchmarkTurn,
         ScoringStoppedError,
         conversationHandle,
         conversationNativeBenchmark,
@@ -143,7 +144,7 @@ base class FfiInferenceModel extends InferenceModel {
   String? get noRewindReason => engineNoRewindReason(engine);
 
   /// Whether LiteRT-LM may strip a finished reply's thought from the KV
-  /// cache of a conversation without tools ([lm.Engine.filtersChannelContent]);
+  /// cache of a conversation without tools ([engineFiltersChannelContent]);
   /// one with tools keeps its thoughts.
   bool get filterChannelContent => engineFiltersChannelContent(engine);
   final ModelType modelType;
@@ -555,7 +556,8 @@ base class FfiInferenceModel extends InferenceModel {
         conversation: conversation,
         reopenWith: open,
         declaresTools: sessionTools.isNotEmpty,
-        filtersThoughts: filterChannelContent && sessionTools.isEmpty,
+        filtersThoughts:
+            filterChannelContent && _nativeTools(sessionTools).isEmpty,
         userTurnToolChoice: userTurnToolChoice,
         multimodalOrder: multimodalOrder,
         thinkingTokenBudget: thinkingTokenBudget,
@@ -686,7 +688,8 @@ base class FfiInferenceModel extends InferenceModel {
       reopenWith: open,
       cloneWith: _cloneSession,
       declaresTools: sessionTools.isNotEmpty,
-      filtersThoughts: filterChannelContent && sessionTools.isEmpty,
+      filtersThoughts:
+          filterChannelContent && _nativeTools(sessionTools).isEmpty,
       multimodalOrder: multimodalOrder,
       thinkingTokenBudget: request.thinkingTokenBudget ?? thinkingTokenBudget,
       repetitionPenalty: repetitionPenalty,
@@ -1552,6 +1555,10 @@ base class FfiInferenceModelSession extends InferenceModelSession
       // Stopped while the conversation opened: nothing reached the model.
       if (stop.asked) return;
     }
+    if (filtersThoughts) {
+      stop.prefillsBefore =
+          conversationNativeBenchmark(conversation)?.prefill ?? const [];
+    }
     final genSw = Stopwatch()..start();
     int? firstChunkMs;
     var chunkCount = 0;
@@ -1581,6 +1588,9 @@ base class FfiInferenceModelSession extends InferenceModelSession
 
   /// LiteRT-LM's count. A count of 0 after a turn was taken is a conversation
   /// rebuilt from its messages, which LiteRT-LM reads with the next one: null.
+  /// So is a count taken after a thought before LiteRT-LM, which takes the
+  /// thought out with the answer, has put the answer back: it does that in
+  /// the background, and its record shows when.
   @override
   Future<int?> contextTokens() async {
     _assertNotClosed();
@@ -1589,6 +1599,14 @@ base class FfiInferenceModelSession extends InferenceModelSession
     }
     try {
       final count = await conversation.getTokenCount();
+      if (_lastTurn?.stop
+          case _TurnStop(carriedThought: true, :final prefillsBefore?)
+          when liteRtLmAddedOnePrefill(
+            prefillsBefore,
+            conversationNativeBenchmark(conversation)?.prefill,
+          )) {
+        return null;
+      }
       return count == 0 && _tookTurn ? null : count;
     } on UnsupportedError {
       // A conversation that shares the engine's by replay holds no context of
@@ -1750,7 +1768,8 @@ base class FfiInferenceModelSession extends InferenceModelSession
             : liteRtLmTurnMetrics(
                 conversationNativeBenchmark(conversation),
                 timeToFirstToken: stop.timeToFirstToken,
-                thoughtFiltered: filtersThoughts && stop.carriedThought,
+                carriedThought: stop.carriedThought,
+                prefillsBefore: stop.prefillsBefore,
               ),
       ),
     );
@@ -1921,6 +1940,10 @@ final class _TurnStop {
 
   /// Whether the reply thought, or wrote to another channel.
   bool carriedThought = false;
+
+  /// The prefills on record before the send, where LiteRT-LM filters thoughts
+  /// ([FfiInferenceModelSession.filtersThoughts]); null elsewhere.
+  List<NativeBenchmarkTurn>? prefillsBefore;
 
   final _asked = Completer<void>();
 

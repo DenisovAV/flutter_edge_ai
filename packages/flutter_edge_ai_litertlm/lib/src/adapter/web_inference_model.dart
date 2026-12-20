@@ -1183,8 +1183,8 @@ base class LiteRtLmWebSession extends InferenceModelSession
     );
   }
 
-  /// The runtime's count; null after a stop until a reply reaches its end, as
-  /// natively: the runtime counts no stopped conversation.
+  /// The runtime's count; null after a stop until a reply reaches its end: the
+  /// runtime counts no stopped conversation.
   @override
   Future<int?> contextTokens() async {
     _assertNotClosed();

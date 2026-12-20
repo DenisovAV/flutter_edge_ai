@@ -215,7 +215,7 @@ own tools prompt carries it. On Gemma 4 and FunctionGemma:
 | `Message.withVideo` | Qwen4 exported with temporal vision inputs, loaded with image support | refused |
 | `chat.clone()` | yes | yes |
 | `chat.lastTurnEnd` | yes; null for a finished GPU_ARTISAN turn with `maxOutputTokens` | a full context, a stop, or a reply without `maxOutputTokens`; else null |
-| `chat.lastTurnMetrics` | all four numbers; no input tokens after a thought in a chat without tools | no input tokens |
+| `chat.lastTurnMetrics` | all four numbers | no input tokens |
 | `chat.contextTokens()` | null on sessions that replay | yes |
 | `EmbeddingInput(visionTokensPerImage:)` | EmbeddingGemma 2 440m and 740m | the same |
 
@@ -235,9 +235,11 @@ Refused means `UnsupportedError`, before anything is sent.
   runs from the send to the first chunk, image and audio encoding and a wait for
   another chat's reply included; it is null for a reply that starts with a tool
   call. `inputTokens` is what the turn read: a first turn and a replayed history
-  count the system instruction, the tools and the history too.
+  count the system instruction, the tools and the history too. It can be null
+  after a reply that thinks or after a stop.
 - After a stop `contextTokens()` can be null until the next reply: LiteRT-LM
-  reads the history again with the next message.
+  reads the history again with the next message. It can also be null right
+  after a reply that thinks.
 - One embedding request takes 70 or 140 vision tokens per image, up to the
   embedder's own budget. On an NPU it takes the embedder's own only.
 

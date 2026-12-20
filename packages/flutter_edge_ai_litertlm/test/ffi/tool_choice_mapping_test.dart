@@ -326,11 +326,14 @@ void main() {
     );
   });
 
-  test('a legacy session keeps its thoughts in the context with tools, as an '
-      'open one', () async {
-    final model = _model(ModelType.gemma4);
-    for (final (tools, filters) in [(_tools, false), (<Tool>[], true)]) {
-      final legacy = await model.createSession(tools: tools);
+  test('a legacy session keeps its thoughts in the context with tools given '
+      'to LiteRT-LM, as an open one', () async {
+    for (final (type, tools, filters) in [
+      (ModelType.gemma4, _tools, false),
+      (ModelType.gemma4, <Tool>[], true),
+      (ModelType.qwen3, _tools, true),
+    ]) {
+      final legacy = await _model(type).createSession(tools: tools);
       expect((legacy as FfiInferenceModelSession).filtersThoughts, filters);
       await legacy.close();
     }

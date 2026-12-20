@@ -79,6 +79,57 @@ void main() {
     expect(await t.exactEnd, TurnEnd.stopped);
   });
 
+  test('a failed turn reports what the engine says, whether its consumer '
+      'leaves on the error or stops it after', () async {
+    const refused = ContextLimitException('full');
+    for (final (name, consume)
+        in <(String, Future<Object?> Function(EngineTurn))>[
+          ('join', (t) => t.text.join()),
+          ('toList', (t) => t.text.toList()),
+          (
+            'await for',
+            (t) async {
+              await for (final _ in t.text) {}
+              return null;
+            },
+          ),
+          (
+            'a stop after the error',
+            (t) async {
+              final failed = Completer<Object?>();
+              t.text.listen(
+                null,
+                onError: (Object e, StackTrace s) {
+                  stopped = true;
+                  closed = true;
+                  unawaited(source.close());
+                  failed.completeError(e, s);
+                },
+              );
+              return failed.future;
+            },
+          ),
+        ]) {
+      source = StreamController<String>();
+      stopped = closed = false;
+      final t = reportedEngineTurn(
+        source.stream,
+        stopped: () => stopped,
+        closed: () => closed,
+        completed: () => (
+          end: TurnEnd.contextLimit,
+          exactEnd: TurnEnd.contextLimit,
+          metrics: null,
+        ),
+      );
+      final text = consume(t);
+      source.addError(refused);
+      await expectLater(text, throwsA(same(refused)), reason: name);
+      expect(await t.exactEnd, TurnEnd.contextLimit, reason: name);
+      expect(await t.end, TurnEnd.contextLimit, reason: name);
+    }
+  });
+
   test('what a completed turn reports is read when its text ends, not when '
       'it starts', () async {
     final t = turn();

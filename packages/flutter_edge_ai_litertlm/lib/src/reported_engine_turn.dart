@@ -1,8 +1,9 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:litertlm_dart/internal.dart'
-    show NativeBenchmark, NativeLastTurnEnd;
+    show NativeBenchmark, NativeBenchmarkTurn, NativeLastTurnEnd;
 import 'package:litertlm_dart/litertlm_dart.dart' as lm;
 
 /// What a finished turn reports: how it [end]ed, the same when it is known
@@ -29,9 +30,10 @@ typedef TurnReport = ({TurnEnd end, TurnEnd? exactEnd, TurnMetrics? metrics});
 /// consumer cancels it.
 /// When neither a stop nor a close ended the turn, they are what [completed]
 /// returns, called once the text has ended, so it can read a record the
-/// engine writes at the end of the turn: after an error too (LiteRT-LM: a
-/// turn native ended `context_full` fails with `ContextLimitException`, and
-/// its end is [TurnEnd.contextLimit]).
+/// engine writes at the end of the turn: after an error too, also when the
+/// consumer leaves because of it (LiteRT-LM: a turn native ended
+/// `context_full` fails with `ContextLimitException`, and its end is
+/// [TurnEnd.contextLimit]).
 EngineTurn reportedEngineTurn(
   Stream<String> text, {
   required bool Function() stopped,
@@ -47,7 +49,10 @@ EngineTurn reportedEngineTurn(
   final closedAtStart = closed();
   bool closedNow() => !closedAtStart && closed();
   var closeSeen = false;
-  TurnReport how() => stopped()
+  var failed = false;
+  TurnReport how() => failed
+      ? completed()
+      : stopped()
       ? exactly(TurnEnd.stopped)
       : closeSeen || closedNow()
       ? exactly(TurnEnd.closed)
@@ -76,6 +81,7 @@ EngineTurn reportedEngineTurn(
           if (isCloseError?.call(error) ?? false) {
             closeSeen = true;
           } else if (!stopped() && !closedNow()) {
+            failed = true;
             out.addError(error, stack);
             return;
           }
@@ -96,7 +102,7 @@ EngineTurn reportedEngineTurn(
         await source?.cancel();
       } finally {
         if (stop && !report.isCompleted) {
-          report.complete(exactly(TurnEnd.stopped));
+          report.complete(failed ? completed() : exactly(TurnEnd.stopped));
         }
       }
     },
@@ -173,13 +179,19 @@ TurnReport liteRtLmTurnReport(
 
 /// The last turn's numbers: [timeToFirstToken] as the session measured it,
 /// the rest from [benchmark], LiteRT-LM's record of a conversation turn by
-/// turn. No input tokens for a reply whose thought was [thoughtFiltered] out
-/// of the context: LiteRT-LM then prefills the answer again without it, in
-/// the background, and records that as the last prefill.
+/// turn.
+///
+/// [prefillsBefore] is that record's prefills before the send, where LiteRT-LM
+/// takes a thought out of the context: it then prefills the answer again
+/// without it, in the background, as the record's last. So no input tokens
+/// for a reply that [carriedThought], or when the turn added anything but one
+/// prefill: an empty thought is never streamed, and a message after a stop
+/// puts the stopped exchange back first.
 TurnMetrics? liteRtLmTurnMetrics(
   NativeBenchmark? benchmark, {
   required Duration? timeToFirstToken,
-  required bool thoughtFiltered,
+  required bool carriedThought,
+  required List<NativeBenchmarkTurn>? prefillsBefore,
 }) {
   final prefill = benchmark?.prefill.lastOrNull;
   final decode = benchmark?.decode.lastOrNull;
@@ -187,11 +199,29 @@ TurnMetrics? liteRtLmTurnMetrics(
     return null;
   }
   return TurnMetrics(
-    inputTokens: thoughtFiltered ? null : prefill?.tokens,
+    inputTokens:
+        prefillsBefore == null ||
+            !carriedThought &&
+                liteRtLmAddedOnePrefill(prefillsBefore, benchmark?.prefill)
+        ? prefill?.tokens
+        : null,
     outputTokens: decode?.tokens,
     timeToFirstToken: timeToFirstToken,
     tokensPerSecond: _speed(decode?.tokensPerSecond),
   );
+}
+
+/// Whether [after] is [before] and one more prefill. A record that does not
+/// start with [before] is a rebuilt conversation's, all of it new.
+bool liteRtLmAddedOnePrefill(
+  List<NativeBenchmarkTurn> before,
+  List<NativeBenchmarkTurn>? after,
+) {
+  if (after == null) return false;
+  final kept =
+      after.length >= before.length &&
+      listEquals(after.sublist(0, before.length), before);
+  return after.length - (kept ? before.length : 0) == 1;
 }
 
 /// A web turn's numbers: [timeToFirstToken] as the session measured it, and

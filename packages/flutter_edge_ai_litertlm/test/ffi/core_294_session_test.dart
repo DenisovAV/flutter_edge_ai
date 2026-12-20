@@ -19,6 +19,7 @@ class _Handle implements ConversationHandle, ConversationStateAccess {
     this.finishReason = 'stop',
     this.end,
     this.benchmark,
+    this.earlier,
     this.thought,
     this.callFirst = false,
     this.beforeReply,
@@ -27,6 +28,9 @@ class _Handle implements ConversationHandle, ConversationStateAccess {
   final String? finishReason;
   final NativeLastTurnEnd? end;
   final NativeBenchmark? benchmark;
+
+  /// The record before the first send.
+  final NativeBenchmark? earlier;
 
   /// A thought streamed before the answer.
   final String? thought;
@@ -76,7 +80,7 @@ class _Handle implements ConversationHandle, ConversationStateAccess {
   Future<int?> tokenCount(String text) async => text.length;
 
   @override
-  NativeBenchmark? getNativeBenchmark() => benchmark;
+  NativeBenchmark? getNativeBenchmark() => sends.isEmpty ? earlier : benchmark;
 
   @override
   NativeLastTurnEnd? get lastTurnEnd => end;
@@ -237,20 +241,42 @@ void main() {
       );
     });
 
-    test('leave the input out after a thought LiteRT-LM takes out of the '
-        'context: its last prefill may be the answer it put back', () async {
-      for (final (thought, filters, input) in [
-        ('Hm.', true, null),
-        ('Hm.', false, 20),
-        (null, true, 20),
+    test('leave the input out where LiteRT-LM may have put the answer back '
+        'without its thought: the last prefill is that one then', () async {
+      const old = (tokens: 20, tokensPerSecond: 90.0);
+      const other = (tokens: 20, tokensPerSecond: 91.0);
+      const own = (tokens: 20, tokensPerSecond: 100.0);
+      const refill = (tokens: 13, tokensPerSecond: 500.0);
+      for (final (name, filters, thought, before, after, input) in [
+        ('a plain turn', true, null, [old], [old, own], 20),
+        ('a first turn', true, null, null, [own], 20),
+        ('a thought', true, 'Hm.', [old], [old, own], null),
+        ('a thought kept', false, 'Hm.', [old], [old, own], 20),
+        ('an empty thought', true, null, [old], [old, own, refill], null),
+        ('rebuilt', true, null, [old, other], [own], 20),
+        ('rebuilt, as long', true, null, [old, other], [own, refill], null),
+        ('rebuilt, longer', true, null, [old], [own, refill], null),
+        (
+          'rebuilt, its input like an old one',
+          true,
+          null,
+          [old, other],
+          [other, refill],
+          null,
+        ),
+        ('nothing new', true, null, [old, own], [old, own], null),
       ]) {
         final metrics = (await metricsOf(
-          _Handle(benchmark: benchmark(), thought: thought),
+          _Handle(
+            benchmark: benchmark(prefill: after),
+            earlier: before == null ? null : benchmark(prefill: before),
+            thought: thought,
+          ),
           filtersThoughts: filters,
         ))!;
-        expect(metrics.inputTokens, input, reason: '$thought, $filters');
-        expect(metrics.outputTokens, 8);
-        expect(metrics.timeToFirstToken, isNotNull);
+        expect(metrics.inputTokens, input, reason: name);
+        expect(metrics.outputTokens, 8, reason: name);
+        expect(metrics.timeToFirstToken, isNotNull, reason: name);
       }
     });
 
@@ -292,9 +318,11 @@ void main() {
     Future<bool> filters({
       bool? linearAttentionState = false,
       List<Tool> tools = const [],
+      ModelType modelType = ModelType.gemma4,
       bool copy = false,
     }) async {
       final session = await _model(
+        modelType: modelType,
         linearAttentionState: linearAttentionState,
       ).openSession(tools: tools);
       return ((copy ? await session.cloneSession() : session)
@@ -310,6 +338,8 @@ void main() {
     expect(await filters(), isTrue);
     expect(await filters(copy: true), isTrue);
     expect(await filters(tools: [tool]), isFalse);
+    // Its tools are in the prompt, so LiteRT-LM is given none.
+    expect(await filters(tools: [tool], modelType: ModelType.qwen3), isTrue);
     expect(await filters(linearAttentionState: true), isFalse);
   });
 
@@ -770,6 +800,43 @@ void main() {
       // Rebuilt from its messages, which go with the next turn.
       handle.held = 0;
       expect(await session.contextTokens(), isNull);
+    });
+
+    test('are unknown after a thought until LiteRT-LM has put the answer '
+        'back without it', () async {
+      const old = (tokens: 20, tokensPerSecond: 90.0);
+      const own = (tokens: 22, tokensPerSecond: 100.0);
+      const refill = (tokens: 192, tokensPerSecond: 500.0);
+      for (final (filters, thought, after, count) in [
+        (true, 'Hm.', [old, own], null),
+        (true, 'Hm.', [old, own, refill], 40),
+        (true, null, [old, own], 40),
+        (false, 'Hm.', [old, own], 40),
+      ]) {
+        NativeBenchmark record(List<NativeBenchmarkTurn> prefill) => (
+          initSeconds: 0,
+          timeToFirstTokenSeconds: 0,
+          initToFirstTokenSeconds: 0,
+          prefill: prefill,
+          decode: const [],
+          maxNumTokens: 1024,
+        );
+        final session = _session(
+          _Handle(
+            earlier: record(const [old]),
+            benchmark: record(after),
+            thought: thought,
+          ),
+          filtersThoughts: filters,
+        );
+        await session.addQueryChunk(_hi);
+        await session.startTurn().text.drain<void>();
+        expect(
+          await session.contextTokens(),
+          count,
+          reason: '$filters $thought ${after.length}',
+        );
+      }
     });
 
     test('are null in a session that replays its history', () async {

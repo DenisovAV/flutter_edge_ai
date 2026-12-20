@@ -97,6 +97,29 @@ void main() {
     },
   );
 
+  test('a whole-number videoFps round trips, and 30 and 30.0 both '
+      'decode', () async {
+    final clip = Message.withVideo(
+      text: 'clip',
+      frames: [
+        Uint8List.fromList([1]),
+      ],
+      fps: 30,
+      isUser: true,
+    );
+    expect(await _roundTrip([clip]), [clip]);
+    const codec = MessageTranscriptCodec();
+    final text = jsonEncode(await codec.encode([clip]));
+    for (final fps in ['30', '30.0']) {
+      final stored = text.replaceFirst(
+        RegExp(r'"videoFps":30(\.0)?'),
+        '"videoFps":$fps',
+      );
+      expect(stored, contains('"videoFps":$fps}'));
+      expect(await codec.decode(jsonDecode(stored)), [clip]);
+    }
+  });
+
   test('infinity and NaN are refused', () async {
     // Compiled to JS, `double.infinity is int` is true: the codec checks
     // finiteness on num, not double.

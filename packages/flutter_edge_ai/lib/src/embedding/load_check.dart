@@ -88,6 +88,18 @@ Set<EmbeddingModality> checkLoadedPass(
       );
     }
   }
+  if (info.requestVisionTokensPerImage case final budgets?) {
+    if (budgets.isEmpty ||
+        budgets.any((budget) => budget <= 0) ||
+        !info.modalities.contains(EmbeddingModality.image)) {
+      throw EmbeddingLoadException(
+        '$engine reports $budgets as the tokens per image a request for $label '
+        'may ask for; the set is not empty, its budgets are positive, and it '
+        'belongs to a model that embeds images (an engine bug).',
+        engine: engine,
+      );
+    }
+  }
   final modalities = Set<EmbeddingModality>.unmodifiable({
     if (info.modalities.contains(EmbeddingModality.text))
       EmbeddingModality.text,

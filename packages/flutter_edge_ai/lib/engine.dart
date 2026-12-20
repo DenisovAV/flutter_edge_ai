@@ -45,7 +45,12 @@ export 'src/media/encoded_media_format.dart' show detectImageMimeType;
 // Session SPI: what an engine implements so that core's openSession, openChat
 // and chat turns run on it.
 export 'src/interface.dart'
-    show ChatRequest, EngineTurn, ResolvedChatRequest, SessionRequest;
+    show
+        ChatRequest,
+        EngineTurn,
+        ResolvedChatRequest,
+        SessionRequest,
+        TurnOptions;
 export 'src/chat.dart' show ChatTurnHooks;
 
 // Inference-engine helpers. (`supportedLoraRanks` and

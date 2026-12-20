@@ -121,6 +121,12 @@ void _expectSameFields(List<Message> actual, List<Message> expected) {
     }
     expect(a.toolCallId, e.toolCallId, reason: reason);
     expect(a.narration, e.narration, reason: reason);
+    expect(
+      [for (final frame in a.videoFrames) frame.toList()],
+      [for (final frame in e.videoFrames) frame.toList()],
+      reason: reason,
+    );
+    expect(a.videoFps, e.videoFps, reason: reason);
   }
 }
 
@@ -414,12 +420,29 @@ void main() {
       const Message(text: ''),
     ]);
     final keys = ((encoded['messages']! as List).single as Map).keys.toSet();
-    expect(keys, fields.difference({'narration'}), reason: 'version 1');
-    expect(fields, hasLength(10));
+    expect(
+      keys,
+      fields.difference({'narration', 'videoFrames', 'videoFps'}),
+      reason: 'version 1',
+    );
+    expect(fields, hasLength(12));
     final v2 = await const MessageTranscriptCodec().encode([
       const Message(text: '', type: MessageType.toolCall, narration: ''),
     ]);
-    expect(((v2['messages']! as List).single as Map).keys.toSet(), fields);
+    expect(
+      ((v2['messages']! as List).single as Map).keys.toSet(),
+      fields.difference({'videoFrames', 'videoFps'}),
+      reason: 'version 2',
+    );
+    final video = await const MessageTranscriptCodec().encode([
+      Message.withVideo(
+        text: '',
+        frames: [
+          _bytes([1]),
+        ],
+      ),
+    ]);
+    expect(((video['messages']! as List).single as Map).keys.toSet(), fields);
 
     final call = names['FunctionCallResponse']! as InterfaceElement;
     final callFields = {
@@ -483,7 +506,7 @@ void main() {
     Map<String, Object?> first(Map<String, Object?> json) =>
         (json['messages']! as List).first as Map<String, Object?>;
 
-    for (final version in [0, -1, 3, '1', null, 2.0]) {
+    for (final version in [0, -1, 4, '1', null, 2.0]) {
       test('version $version', () async {
         final json = await valid();
         json['version'] = version;
@@ -819,6 +842,163 @@ void main() {
       ];
       expect(await _roundTrip(messages, codec), messages);
       expect(store, hasLength(1));
+    });
+  });
+
+  group('version 3: video', () {
+    final golden = File('test/message_codec/transcript_v3.golden.json');
+
+    final clip = Message.withVideo(
+      text: 'what happens?',
+      frames: [
+        _bytes([1, 2]),
+        _bytes([3]),
+      ],
+      fps: 1.5,
+      isUser: true,
+    );
+
+    Future<Map<String, Object?>> encoded() async => jsonDecode(
+      jsonEncode(await const MessageTranscriptCodec().encode([clip])),
+    ) as Map<String, Object?>;
+
+    Map<String, Object?> only(Map<String, Object?> json) =>
+        (json['messages']! as List).single as Map<String, Object?>;
+
+    test('the encoder writes the committed v3 golden, which decodes to the '
+        'message', () async {
+      expectGolden(
+        golden,
+        '${const JsonEncoder.withIndent('  ').convert(await encoded())}\n',
+        (expected, actual) =>
+            'transcript v3 changed. A change to the written format needs a '
+            'new version.\n${describeLineDrift('golden', expected, actual)}',
+      );
+      final decoded = await const MessageTranscriptCodec().decode(
+        jsonDecode(golden.readAsStringSync()),
+      );
+      expect(decoded, [clip]);
+      _expectSameFields(decoded, [clip]);
+    });
+
+    test('round trips beside messages without one', () async {
+      final messages = [
+        ..._everyKind(),
+        clip,
+        Message.withVideo(
+          text: 'no rate',
+          frames: [
+            _bytes([4]),
+          ],
+        ),
+      ];
+      final decoded = await _roundTrip(messages);
+      expect(decoded, messages);
+      _expectSameFields(decoded, messages);
+      for (final video in messages.skip(_everyKind().length)) {
+        final json = await const MessageTranscriptCodec().encode([video]);
+        expect(json['version'], 3, reason: '$video');
+      }
+    });
+
+    test('frames go through the writer and the reader as images', () async {
+      final store = <String, Uint8List>{};
+      final written = <String>[];
+      final codec = MessageTranscriptCodec(
+        writeMedia: (media) async {
+          written.add('${media.path} ${media.type.name}');
+          store[media.path] = Uint8List.fromList(media.bytes);
+          return media.path;
+        },
+        readMedia: (ref) async => store[ref.reference]!,
+      );
+      final json = await codec.encode([clip]);
+      expect(written, [
+        'messages[0].videoFrames[0] image',
+        'messages[0].videoFrames[1] image',
+      ]);
+      expect(jsonEncode(json), isNot(contains('base64')));
+      expect(await codec.decode(json), [clip]);
+    });
+
+    test('a rate that is none, or without frames, is refused before any '
+        'media is written', () async {
+      final codec = MessageTranscriptCodec(
+        writeMedia: (_) => fail('written'),
+        readMedia: (_) => fail('read'),
+      );
+      for (final bad in [
+        clip.copyWith(videoFps: double.nan),
+        clip.copyWith(videoFps: 0),
+        clip.copyWith(videoFrames: const []),
+      ]) {
+        await expectLater(
+          codec.encode([clip, bad]),
+          throwsA(
+            isA<ArgumentError>().having(
+              (e) => e.name,
+              'name',
+              'messages[1].videoFps',
+            ),
+          ),
+        );
+      }
+    });
+
+    test('decode refuses a video in versions 1 and 2, half a video and wrong '
+        'types', () async {
+      Future<void> refuses(
+        void Function(Map<String, Object?> json) edit,
+        String detail,
+      ) async {
+        final json = await encoded();
+        edit(json);
+        await expectLater(
+          const MessageTranscriptCodec().decode(json),
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message,
+              'message',
+              contains(detail),
+            ),
+          ),
+        );
+      }
+
+      await refuses((json) {
+        json['version'] = 1;
+        only(json).remove('narration');
+      }, 'messages[0]: unknown key "videoF');
+      await refuses(
+        (json) => json['version'] = 2,
+        'messages[0]: unknown key "videoF',
+      );
+      await refuses(
+        (json) => only(json).remove('videoFps'),
+        'messages[0]: missing key "videoFps"',
+      );
+      await refuses(
+        (json) => only(json).remove('videoFrames'),
+        'messages[0]: missing key "videoFrames"',
+      );
+      await refuses(
+        (json) => only(json)['videoFps'] = 'fast',
+        'messages[0].videoFps',
+      );
+      for (final fps in [0, -1.5]) {
+        await refuses(
+          (json) => only(json)['videoFps'] = fps,
+          'messages[0].videoFps: must be finite and above 0',
+        );
+      }
+      await refuses(
+        (json) => only(json)['videoFrames'] = <Object?>[],
+        'messages[0].videoFps: needs videoFrames',
+      );
+      await refuses(
+        (json) => only(json)['videoFrames'] = [1],
+        'messages[0].videoFrames[0]',
+      );
     });
   });
 

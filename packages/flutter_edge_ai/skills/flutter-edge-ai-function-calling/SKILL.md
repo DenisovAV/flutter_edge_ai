@@ -81,6 +81,19 @@ Gemma 4 often writes a sentence, then calls a tool. The sentence streams as `Tex
 
 `onToolCall` receives a `FunctionCallResponse` with `name` and `args`, and returns the map the model reads back. `args` keeps the JSON types the model wrote — numbers, booleans, null, nested maps and lists, not only strings — so read a number as `num`. Its `id` is null on the `.litertlm`, MediaPipe, ONNX and built-in AI engines; `flutter_edge_ai_llama` gives every call one, and genai `callId`s and Genkit `ref`s carry theirs. The stream carries `TextResponse` and `ThinkingResponse`. Reaching `maxToolTurns` ends the stream without an error — `onMaxToolTurns` is the only signal. An exception from `onToolCall` is answered to the model as `{"error": …}`, and a result `jsonEncode` cannot write (a `DateTime`, say) as `{"status": "ran", …}`, because the tool did run — do not run it again. The turn's other calls are answered as not run, and the error is rethrown on the stream. When an answer cannot be fed (a session closed by a barge-in), that failure is printed and the tool's own error is still the one rethrown; recreate the chat, or `clearHistory(replayHistory:)`, before the next turn.
 
+## Tool choice for one message
+
+`generateChatResponse`, `generateChatResponseAsync` and `generateChatResponseWithTools` take `toolChoice` and `allowedTools` for one turn, on an engine that supports it; another throws `UnsupportedError`. Force one tool with `required` and its name:
+
+```dart
+final response = await chat.generateChatResponse(
+  toolChoice: ToolChoice.required,
+  allowedTools: {'change_color'},
+);
+```
+
+Names must be tools of this chat. An unknown or empty `allowedTools`, `allowedTools` with `ToolChoice.none`, or either on a chat without tools or `supportsFunctionCalls: true` throws `ArgumentError`. The message stays queued after an error. In the built-in loop both apply to the first round only.
+
 ## Handling calls yourself
 
 ```dart

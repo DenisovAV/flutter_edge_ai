@@ -195,8 +195,9 @@ a format with tools or `enableThinking: true`.
 
 Current support: LiteRT-LM enforces the whole dialect on macOS and iOS arm64
 CPU/Metal, Linux x64 CPU/Vulkan, Windows x64 CPU/D3D12, and Android arm64 CPU
-plus Adreno/Mali/PowerVR GPU; not with a `thinkingTokenBudget` or on a
-GPU_ARTISAN bundle. Every NPU, Web, and unlisted row is refused.
+plus Adreno/Mali/PowerVR GPU; not with
+`LiteRtLmEngine(thinkingTokenBudget:)` or on a GPU_ARTISAN bundle. Every NPU,
+Web, and unlisted row is refused.
 MediaPipe refuses every format. ONNX accepts
 native macOS arm64, Linux x64 and Windows x64 with `tokenizer.json`; GGUF accepts
 macOS arm64 CPU/Metal and Chrome on macOS with dart2wasm + WebGPU, subject to
@@ -236,6 +237,33 @@ committed, so shorten it or reopen with less history. Do not treat every
 and end cleanly after producing text, in which case the partial exchange is
 kept.
 
+## Options an engine may refuse
+
+Each of these needs an engine that supports it; another throws
+`UnsupportedError`, so catch it or leave the option out:
+
+- on `openSession` / `openChat`: `visualTokenBudget`, `thinkingTokenBudget`
+  (1 or more, with `enableThinking: true`) and `repetitionPenalty` (finite,
+  above 0; 1.0 is no penalty). A bad value is an `ArgumentError`;
+- `Message.withVideo`;
+- `toolChoice:` and `allowedTools:` for one message (the
+  flutter-edge-ai-function-calling skill);
+- `chat.clone()`: a second, independent chat with the same history and context.
+  Close both. `StateError` while a turn runs, after `close()`, or when
+  `maxConcurrentSessions` are open.
+
+`chat.lastTurnEnd`, `chat.lastTurnMetrics` and `await chat.contextTokens()` do
+not throw for this: each is null where the engine does not report it.
+
+```dart
+await chat.generateChatResponse();
+if (chat.lastTurnEnd == TurnEnd.outputLimit) {
+  print('cut at maxOutputTokens');
+}
+final double? speed = chat.lastTurnMetrics?.tokensPerSecond;
+final int? used = await chat.contextTokens();
+```
+
 ## Saving a conversation
 
 `MessageTranscriptCodec` turns `chat.fullHistory` into versioned JSON and back; decoded messages are `==` to the saved ones when tool-call arguments are JSON values. It does not save the system instruction, tools or response format: reopen the chat with the app's own configuration and pass the decoded list to `clearHistory(replayHistory:)`.
@@ -250,7 +278,7 @@ final messages = await codec.decode(jsonDecode(json));
 await chat.clearHistory(replayHistory: messages);
 ```
 
-Replay what `fullHistory` returned, not a display list: `systemInfo` and `thinking` messages are not model input, and llama refuses `systemInfo`. Numbers come back as JSON numbers (compiled to JavaScript, `1.0` reads as `1`; integers past 2^53 lose precision). Media goes inline as base64 unless `writeMedia` stores it and returns a reference (`readMedia` resolves it on decode). The writer gets the media `type` and a `path` such as `messages[3].images[0]`, which changes when a message is deleted: build the reference from a content hash of the bytes such as SHA-256 (not `bytes.hashCode`), or the path plus an id new for each save. Decoding is strict: another version, a missing or an extra key throws `FormatException`. `encode` throws `ArgumentError` for a tool-call argument JSON cannot hold (a `BigInt`, `DateTime`, NaN, a non-string key or a cycle).
+Replay what `fullHistory` returned, not a display list: `systemInfo` and `thinking` messages are not model input, and llama refuses `systemInfo`. Numbers come back as JSON numbers (compiled to JavaScript, `1.0` reads as `1`; integers past 2^53 lose precision). Media goes inline as base64 unless `writeMedia` stores it and returns a reference (`readMedia` resolves it on decode). The writer gets the media `type` and a `path` such as `messages[3].images[0]`, which changes when a message is deleted: build the reference from a content hash of the bytes such as SHA-256 (not `bytes.hashCode`), or the path plus an id new for each save. Decoding is strict: an unknown version, a missing or an extra key throws `FormatException`. A transcript with a video is format 3, one with a narration 2, any other 1; core reads all three, and core before 2.9.4 refuses format 3. `encode` throws `ArgumentError` for a tool-call argument JSON cannot hold (a `BigInt`, `DateTime`, NaN, a non-string key or a cycle).
 
 A long chat is trimmed: core drops the oldest messages the model holds and rebuilds its session, while `fullHistory` keeps every message. `chat.contextWindow` (experimental) says what the model still holds: `start` is the first index of `history` it holds, `messages` is `history[start..]` and `forgotten` is what came before; `start` is `null` when the engine cannot say (llama, and the browser's Prompt API once a session reported a context overflow, or its overflow report failed; a trim or `clearHistory` opens a new session whose start is known again unless that happens to it too). To restore a window after the process died, save its `history` (with `MessageTranscriptCodec`) and `start`, open the chat again with the same `systemInstruction` and tools, and call `clearHistory(replayHistory: history.sublist(start ?? 0))`. Reading `chat.contextWindow` throws what the engine's hooks throw. `chat.contextWindowChanges` is an asynchronous broadcast stream with a snapshot after each trim that dropped messages, each single-turn model's reset and each `clearHistory` (also when `start` stays 0, and also when it throws after resetting the history), its `kind` saying which; a rebuild that fails can move `contextWindow` without one; nothing is sent while `start` is unknown, so on llama, and on the browser's Prompt API after an overflow or a failed report, an app that saves from events also saves after its own `clearHistory`; a browser whose Prompt API session exposes neither `oncontextoverflow` nor `onquotaoverflow` never reports an overflow, so there `start` stays known even after it evicted; what a trim dropped is the previous snapshot's `start` to this one's. `openChat(systemInstruction:)` stays outside the history and is never trimmed; `addQueryChunk`'s `prefix` flag no longer pins a message.
 
@@ -325,7 +353,8 @@ that reasons anyway (Qwen3 4B Thinking 2507). LiteRT-LM caps the bundle's first
 declared channel; a bundle that declares none is not
 capped, and loading one with a budget prints a warning. It is set per engine,
 not per chat, and fixed when the engine is registered; the web engine ignores
-it. On the GPU it slows decoding for the whole generation, by about 20 to
+it. The per-chat `thinkingTokenBudget` is another option (Options an engine may
+refuse). On the GPU it slows decoding for the whole generation, by about 20 to
 40%.
 
 ```dart
@@ -360,7 +389,13 @@ try {
 }
 ```
 
+`visualTokenBudget` on `openChat` or `openSession` sets the vision tokens per image; a smaller budget can speed up image processing at the cost of detail. The model file decides which values it takes (Gemma 4 E2B: 70, 140 and 280) and the default. Another value, or a budget without images, throws `ArgumentError`.
+
 On web, the `.litertlm` engine takes images and audio with Gemma 4 E2B's GPU export (`LiteRtLmModels.gemma4E2bIt.webGpu`, `@litert-lm/core` 0.21.0, installed with `WebStorageMode.streaming`) when the model loads with `supportImage`/`supportAudio`; a conversation reserves one image unless `maxNumImages` says more. A MediaPipe `.task` build such as `gemma-4-E2B-it-web.task` (the flutter-edge-ai-mediapipe skill) also takes images, but on it Gemma 4 has no thinking, and its tools go through the chat's JSON prompt, not the runtime. No Gemma 4 mobile `.task` is published; `.litertlm` is the recommended path.
+
+## Video
+
+`Message.withVideo(text:, frames:, fps:, isUser: true)` sends a video as encoded images in order; extract the frames yourself. `fps` is optional. The message keeps `MessageType.text`: check `videoFrames.isNotEmpty`. Each frame counts as one image in the chat's context estimate.
 
 ## Audio
 

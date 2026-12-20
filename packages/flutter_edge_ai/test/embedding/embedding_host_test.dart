@@ -95,6 +95,7 @@ final class _FakePass extends EmbeddingPass {
           modalities: const {EmbeddingModality.text, EmbeddingModality.image},
           imageFormats: {EncodedMediaFormat.jpeg},
           maxInputTokens: 16,
+          requestVisionTokensPerImage: const {70, 140},
         );
       default:
         return const EmbeddingPassInfo(dimension: 2, maxInputTokens: 16);
@@ -106,7 +107,8 @@ final class _FakePass extends EmbeddingPass {
     final label =
         input.text ??
         'image:${utf8.decode(input.images.isEmpty ? input.audio! : input.images.single)}';
-    _log('embed:$label');
+    final budget = input.visionTokensPerImage;
+    _log('embed:$label${budget == null ? '' : '@$budget'}');
     if (label == '#gate') {
       final deadline = DateTime.now().add(_gateDeadline);
       while (!_release.existsSync()) {
@@ -289,6 +291,26 @@ void main() {
           EmbeddingModality.text,
           EmbeddingModality.image,
         });
+      });
+
+      test('a request\'s image budget and the allowed ones cross the '
+          'host', () async {
+        final log = _newLog();
+        final host = await _start(
+          start,
+          _Mode.imageCapable,
+          log,
+          declaredMedia: const {EmbeddingModality.image},
+        );
+        expect(host.info.requestVisionTokensPerImage, {70, 140});
+        await host.embed(
+          EmbeddingInput(
+            images: [Uint8List.fromList(utf8.encode('A'))],
+            visionTokensPerImage: 70,
+          ),
+          TaskType.none,
+        );
+        await _waitForLog(log, (l) => l.contains('embed:image:A@70'));
       });
 
       test('text before media, FIFO within each lane, one at a time', () async {

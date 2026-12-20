@@ -65,6 +65,8 @@ final class StructuredSession extends InferenceModelSession {
   @override
   EngineTurn startTurn() {
     final reported = Completer<TurnEnd>();
+    final exactEnd = Completer<TurnEnd?>();
+    final metrics = Completer<TurnMetrics?>();
     final settled = Completer<void>();
     late final StreamController<String> controller;
     StreamSubscription<String>? subscription;
@@ -78,6 +80,9 @@ final class StructuredSession extends InferenceModelSession {
 
     void report(TurnEnd end) {
       if (!reported.isCompleted) reported.complete(end);
+      // Not yet given the engine's: the turn never reached it.
+      if (!exactEnd.isCompleted) exactEnd.complete(null);
+      if (!metrics.isCompleted) metrics.complete(null);
     }
 
     void settle() {
@@ -151,6 +156,8 @@ final class StructuredSession extends InferenceModelSession {
           );
           return;
         }
+        exactEnd.complete(turn.exactEnd);
+        metrics.complete(turn.metrics);
         // The turn has ended once [end] completes; it has settled once a
         // stop asked for on cancel has returned too.
         unawaited(
@@ -222,7 +229,12 @@ final class StructuredSession extends InferenceModelSession {
         await letGo();
       },
     );
-    return EngineTurn(text: controller.stream, end: reported.future);
+    return EngineTurn(
+      text: controller.stream,
+      end: reported.future,
+      exactEnd: exactEnd.future,
+      metrics: metrics.future,
+    );
   }
 
   @override
@@ -240,14 +252,21 @@ final class StructuredSession extends InferenceModelSession {
       validateMessageOf(engineSession, message);
 
   @override
-  Future<void> addQueryChunk(Message message) => inSessionEngine(
-    engineSession,
-    () => engineSession.addQueryChunk(message),
-  );
+  Future<void> addQueryChunk(Message message) async {
+    checkVideo(engineSession, message);
+    await inSessionEngine(
+      engineSession,
+      () => engineSession.addQueryChunk(message),
+    );
+  }
 
   @override
   Future<void> stopGeneration() =>
       inSessionEngine(engineSession, engineSession.stopGeneration);
+
+  @override
+  Future<int?> contextTokens() =>
+      inSessionEngine(engineSession, engineSession.contextTokens);
 
   @override
   SessionMetrics getSessionMetrics() => engineSession.getSessionMetrics();

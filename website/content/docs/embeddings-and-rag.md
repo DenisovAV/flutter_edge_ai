@@ -301,7 +301,8 @@ result.
   **LiteRtEmbeddingBackend(visionTokensPerImage: 70)** is about twice as fast
   with slightly lower fidelity. Any other value is an
   **EmbeddingLoadException**. Text vectors do not depend on it; image stores do,
-  so their profile id names it (`-vis140`, `-vis70`).
+  so their profile id names it (`-vis140`, `-vis70`). For one request only, see
+  [Image budget for one request](#image-budget-for-one-request).
 - **Next to an LLM on the Web**, both share the 4 GB of memory of the page's
   `@litert-lm/core` module. When the embedder does not fit,
   **getActiveEmbedder(supportImage: true)** throws an
@@ -526,6 +527,24 @@ print('${embedder.dimension} dimensions, up to ${embedder.maxInputTokens} tokens
   that cannot load, and with **StateError** when no embedder is installed or
   no registered backend can run it. An **EmbeddingInput** with no part or
   empty bytes throws **ArgumentError** when it is built.
+
+### Image budget for one request
+
+`visionTokensPerImage` sets how many tokens each image of one request may take;
+left out, the embedder's own budget applies:
+
+```dart
+final vector = await embedder.embed(
+  EmbeddingInput(images: [photo], visionTokensPerImage: 70),
+  taskType: TaskType.none,
+);
+```
+
+It needs an engine that supports it; another throws `UnsupportedError`. A budget
+the model does not take throws `ArgumentError` naming the allowed ones, and so
+does a budget on an input without an image. Vectors of one image under two
+budgets differ: compare and store together only vectors of one budget, with the
+budget in the index's profile id.
 
 ## RAG with the active core embedder
 

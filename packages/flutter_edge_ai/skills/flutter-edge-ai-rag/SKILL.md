@@ -564,6 +564,10 @@ page itself: there are no isolates there.
   other value throws `EmbeddingLoadException`. Text vectors do not depend on
   it. `forActiveModel` ids follow file names only, so an app that changes the
   budget puts it in the namespace (`'photos-vis70'`).
+- `EmbeddingInput(images: [bytes], visionTokensPerImage: 70)` sets the budget of
+  one request on an engine that supports it; another throws `UnsupportedError`,
+  and a budget the model does not take, or one without an image, throws
+  `ArgumentError`. Vectors of two budgets do not belong in one index.
 - On Web the page's `@litert-lm/core` module has 4 GB of WebAssembly memory,
   shared with a loaded `.litertlm` LLM. When a load does not fit, the
   `EmbeddingLoadException` says to close the LLM first.

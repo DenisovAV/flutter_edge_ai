@@ -224,6 +224,15 @@ final class _VisionModel extends _Model {
   bool get supportsVisualTokenBudget => true;
 }
 
+/// Applies both options; [_Model] applies neither.
+final class _ReasoningModel extends _Model {
+  @override
+  bool get supportsThinkingTokenBudget => true;
+
+  @override
+  bool get supportsRepetitionPenalty => true;
+}
+
 const _tool = Tool(name: 'get_time', description: 'Time.');
 
 void main() {
@@ -281,6 +290,122 @@ void main() {
       );
       expect(model.requests, isEmpty);
     });
+  });
+
+  group('thinkingTokenBudget and repetitionPenalty', () {
+    test('reach the engine from openSession and from every session of a '
+        'chat, its rebuilt ones too', () async {
+      final model = _ReasoningModel();
+      addTearDown(model.close);
+      await model.openSession(
+        enableThinking: true,
+        thinkingTokenBudget: 1,
+        repetitionPenalty: 1.1,
+      );
+      final chat = await model.openChat(
+        enableThinking: true,
+        thinkingTokenBudget: 64,
+        repetitionPenalty: 0.9,
+      );
+      await model.openSession();
+      await chat.clearHistory();
+      expect(
+        model.requests.map((r) => (r.thinkingTokenBudget, r.repetitionPenalty)),
+        [(1, 1.1), (64, 0.9), (null, null), (64, 0.9)],
+      );
+    });
+
+    test('resolveChatRequest gets both, and visualTokenBudget', () async {
+      late ChatRequest asked;
+      final model = _Model(
+        resolver: (request) {
+          asked = request;
+          return _ownDefaults(request);
+        },
+      );
+      addTearDown(model.close);
+      await expectLater(
+        model.openChat(
+          enableThinking: true,
+          visualTokenBudget: 70,
+          thinkingTokenBudget: 64,
+          repetitionPenalty: 0.9,
+        ),
+        throwsUnsupportedError,
+      );
+      expect(asked.visualTokenBudget, 70);
+      expect((asked.thinkingTokenBudget, asked.repetitionPenalty), (64, 0.9));
+    });
+
+    for (final (name, budget, penalty) in [
+      ('thinkingTokenBudget', 64, null),
+      ('repetitionPenalty', null, 1.1),
+    ]) {
+      test('an engine without $name refuses it by name', () async {
+        final model = _Model();
+        addTearDown(model.close);
+        final refusal = throwsA(
+          isA<UnsupportedError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains(name), contains('_Model')),
+          ),
+        );
+        await expectLater(
+          model.openSession(
+            enableThinking: true,
+            thinkingTokenBudget: budget,
+            repetitionPenalty: penalty,
+          ),
+          refusal,
+        );
+        await expectLater(
+          model.openChat(
+            enableThinking: true,
+            thinkingTokenBudget: budget,
+            repetitionPenalty: penalty,
+          ),
+          refusal,
+        );
+        expect(model.requests, isEmpty);
+      });
+    }
+
+    for (final (name, thinking, budget, penalty) in [
+      ('thinkingTokenBudget', true, 0, null),
+      ('thinkingTokenBudget', true, -1, null),
+      ('thinkingTokenBudget', false, 64, null),
+      ('repetitionPenalty', false, null, 0.0),
+      ('repetitionPenalty', false, null, -1.0),
+      ('repetitionPenalty', false, null, double.nan),
+      ('repetitionPenalty', false, null, double.infinity),
+    ]) {
+      test('$name ${budget ?? penalty} with enableThinking: $thinking is an '
+          'ArgumentError before the engine is called', () async {
+        final model = _ReasoningModel();
+        addTearDown(model.close);
+        final refusal = throwsA(
+          isA<ArgumentError>().having((e) => e.name, 'name', name),
+        );
+        await expectLater(
+          model.openSession(
+            enableThinking: thinking,
+            thinkingTokenBudget: budget,
+            repetitionPenalty: penalty,
+          ),
+          refusal,
+        );
+        await expectLater(
+          model.openChat(
+            enableThinking: thinking,
+            thinkingTokenBudget: budget,
+            repetitionPenalty: penalty,
+          ),
+          refusal,
+        );
+        expect(model.requests, isEmpty);
+      });
+    }
   });
 
   group('openSession', () {

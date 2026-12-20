@@ -29,7 +29,9 @@ abstract base class EmbeddingPass {
   /// subset of the model's modalities; it has one part (one text, one image or
   /// one audio clip) unless `EmbeddingPassInfo.combinedInputs`; every media
   /// part's sniffed format is
-  /// in `EmbeddingPassInfo.imageFormats` / `audioFormats`; one call at a time.
+  /// in `EmbeddingPassInfo.imageFormats` / `audioFormats`;
+  /// `input.visionTokensPerImage` is null or in
+  /// `EmbeddingPassInfo.requestVisionTokensPerImage`; one call at a time.
   ///
   /// The pass owns tokenization and the prefix: text parts get
   /// `taskType.prefix`, media parts never do. Throws
@@ -57,6 +59,7 @@ final class EmbeddingPassInfo {
     this.audioFormats = const {},
     this.combinedInputs = false,
     this.visionTokensPerImage,
+    this.requestVisionTokensPerImage,
     this.activeBackend,
   });
 
@@ -97,12 +100,20 @@ final class EmbeddingPassInfo {
   /// [modalities].
   final int? visionTokensPerImage;
 
+  /// The budgets one request may ask for with
+  /// [EmbeddingInput.visionTokensPerImage]; null = none. Core refuses any other
+  /// before [EmbeddingPass.embed]. When set: not empty, each positive, and only
+  /// with [EmbeddingModality.image] in [modalities].
+  final Set<int>? requestVisionTokensPerImage;
+
   @override
   String toString() =>
       'EmbeddingPassInfo(dimension: $dimension, modalities: $modalities, '
       'maxInputTokens: $maxInputTokens, imageFormats: $imageFormats, '
       'audioFormats: $audioFormats, combinedInputs: $combinedInputs, '
-      'visionTokensPerImage: $visionTokensPerImage, activeBackend: $activeBackend)';
+      'visionTokensPerImage: $visionTokensPerImage, '
+      'requestVisionTokensPerImage: $requestVisionTokensPerImage, '
+      'activeBackend: $activeBackend)';
 }
 
 /// Where core runs an [EmbeddingPass] on native platforms. On the web every

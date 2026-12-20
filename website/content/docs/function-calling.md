@@ -141,6 +141,28 @@ instruction written into their prompt.
 
 </Info>
 
+### Tool choice for one message
+
+`generateChatResponse`, `generateChatResponseAsync` and
+`generateChatResponseWithTools` take `toolChoice` and `allowedTools` for one
+turn; left out, the chat's own choice and all its tools apply. To force one tool,
+pass `ToolChoice.required` and its name:
+
+```dart
+final response = await chat.generateChatResponse(
+  toolChoice: ToolChoice.required,
+  allowedTools: {'change_background_color'},
+);
+```
+
+It needs an engine that supports it; another throws `UnsupportedError`. So does
+a choice among tools the model was not told about: in a chat whose tools core
+writes into the prompt, one opened with `ToolChoice.none`. An unknown or empty
+`allowedTools`, `allowedTools` with `ToolChoice.none`, and either option on a chat
+without tools or with `supportsFunctionCalls: false` throw `ArgumentError`. The
+message stays queued after an error. In `generateChatResponseWithTools` both
+apply to the first round only.
+
 ## Who renders the declarations
 
 On a `.litertlm`, both Gemma 4 and FunctionGemma go through LiteRT-LM's own tool
@@ -294,7 +316,7 @@ it. One exception: on the web, a Gemma 4 call's text no longer marks its string
 arguments, so read back from text alone it has none — keep `toolCalls`.
 
 `MessageTranscriptCodec` saves both fields, `narration` and `toolCallId`, as
-JSON (format version 2 when a message has a narration, else 1); see
+JSON; see
 [Getting started → Saving a conversation](/docs/getting-started#saving-a-conversation).
 
 ## Platform support

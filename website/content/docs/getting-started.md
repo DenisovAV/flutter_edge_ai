@@ -148,6 +148,11 @@ wins, field by field. Pass `topK: 1` or `temperature: 0` for greedy decoding.
   one; ONNX leaves it to the model config. Built-in AI sends
   `temperature: 0.8, topK: 1` for unset values.
 
+`openSession` and `openChat` also take `repetitionPenalty`: finite and above 0,
+where 1.0 is no penalty and a higher value makes tokens already in the context
+less likely. Unset, the engine decides. It needs
+[an engine that supports it](/docs/capabilities#options-an-engine-may-refuse).
+
 ### System Instructions
 
 Control model behavior with a system-level instruction:
@@ -353,6 +358,48 @@ A reported close keeps partial text, then a plain core-managed chat throws
 `IncompleteStructuredOutputException`, including `outputLimit`, a clean
 `contextLimit`, `stopped`, and `closed`.
 
+Read the last turn's end and numbers from the chat:
+
+```dart
+await chat.generateChatResponse();
+switch (chat.lastTurnEnd) {
+  case TurnEnd.outputLimit:
+    print('The reply was cut at maxOutputTokens.');
+  case TurnEnd.contextLimit:
+    print('The context is full.');
+  case _: // null: the engine cannot say
+}
+final metrics = chat.lastTurnMetrics;
+print('${metrics?.outputTokens} tokens, ${metrics?.tokensPerSecond} tokens/s, '
+    'first after ${metrics?.timeToFirstToken}');
+print('${await chat.contextTokens()} of ${chat.maxTokens} tokens used');
+```
+
+`lastTurnMetrics`, each value in it and `contextTokens()` are null where the
+engine does not report them. `lastTurnEnd` and `lastTurnMetrics` are also null
+before the first turn and while one runs; after `generateChatResponseWithTools`
+they describe the last round. `contextTokens()` is the engine's count, without
+messages not sent yet; `chat.currentTokens` is the chat's estimate.
+
+### Copying a chat
+
+`clone()` makes a second chat with the same history, options and context, for
+example to try two answers to one conversation:
+
+```dart
+final other = await chat.clone();
+try {
+  await other.addQueryChunk(Message(text: 'Shorter, please.', isUser: true));
+  print(await other.generateChatResponse());
+} finally {
+  await other.close(); // close the original too
+}
+```
+
+It needs an engine that can copy a session; another throws `UnsupportedError`.
+It throws `StateError` while a turn runs, after `close()`, and when
+`maxConcurrentSessions` are open. Only a chat from `openChat` can be copied.
+
 ### Saving a conversation
 
 `MessageTranscriptCodec` writes a list of messages, such as `chat.fullHistory`,
@@ -386,8 +433,10 @@ type and the field's path, such as `messages[3].images[0]`; the path changes
 when a message is deleted, so build the reference from a content hash of the
 bytes such as SHA-256 (not `bytes.hashCode`, which hashes the object), or the
 path plus an id new for each save. Decoding is strict: an unknown format
-version, a missing or an extra key is a `FormatException`. A transcript with a
-`Message.narration` is format version 2, without one version 1.
+version, a missing or an extra key is a `FormatException`. The codec writes the
+lowest version that holds the messages: 3 with a video (2.9.4), 2 with a
+`Message.narration` (2.9.2), else 1. It reads all three; an older build refuses
+a version it does not know.
 
 A long chat is trimmed: core drops the oldest messages the model holds and
 rebuilds its session, while `fullHistory` keeps every message.
@@ -523,6 +572,14 @@ final multimodalMessage = Message.withImages(
 
 // Image only
 final imageMessage = Message.imagesOnly(imageBytes: [imageBytes], isUser: true);
+
+// Text + video, as image frames (see Multimodal)
+final videoMessage = Message.withVideo(
+  text: 'What happens here?',
+  frames: frames,
+  fps: 1,
+  isUser: true,
+);
 
 // Tool response (for function calling)
 final toolMessage = Message.toolResponse(

@@ -156,3 +156,22 @@ After a model loads, `InferenceModel.activeBackend` and
 `InferenceModel.activeVisionBackend` and `activeAudioBackend` where its vision
 and audio encoders run (null when the model has no such encoder or
 the engine does not say).
+
+### Options an engine may refuse
+
+Each of these needs an engine that supports it; another throws
+`UnsupportedError` before the model gets anything.
+
+| Option | Where | Details |
+|---|---|---|
+| `visualTokenBudget` | `openSession`, `openChat` | [Vision tokens per image](/docs/multimodal#vision-tokens-per-image) |
+| `thinkingTokenBudget` | `openSession`, `openChat` | [A budget per session](/docs/thinking-mode#a-budget-per-session) |
+| `repetitionPenalty` | `openSession`, `openChat` | [Sampling](/docs/getting-started#sampling) |
+| `toolChoice`, `allowedTools` | one message | [Tool choice for one message](/docs/function-calling#tool-choice-for-one-message) |
+| `Message.withVideo` | `addQueryChunk` | [Video](/docs/multimodal#video) |
+| `InferenceChat.clone()` | chat | [Copying a chat](/docs/getting-started#copying-a-chat) |
+| `EmbeddingInput(visionTokensPerImage:)` | one request | [Image budget for one request](/docs/embeddings-and-rag#image-budget-for-one-request) |
+
+[Turn reports](/docs/getting-started#turn-outcomes-and-chat-history)
+(`lastTurnEnd`, `lastTurnMetrics`, `contextTokens()`) never throw for this: they
+are null where the engine does not report them.

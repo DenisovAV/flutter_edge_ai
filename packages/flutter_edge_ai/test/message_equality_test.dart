@@ -30,6 +30,7 @@ void main() {
     ('imageBytes', (b) => Message(text: 'x', isUser: true, imageBytes: b)),
     ('images', (b) => Message(text: 'x', isUser: true, images: [b])),
     ('audioBytes', (b) => Message(text: 'x', isUser: true, audioBytes: b)),
+    ('videoFrames', (b) => Message(text: 'x', isUser: true, videoFrames: [b])),
   ]) {
     group(field, () {
       test('equal bytes in different buffers are equal and hash alike', () {
@@ -60,6 +61,64 @@ void main() {
       none,
       isNot(Message(text: 'x', isUser: true, audioBytes: bytes([]))),
     );
+  });
+
+  group('video', () {
+    final frames = [
+      bytes([1]),
+      bytes([2]),
+    ];
+    final video = Message.withVideo(
+      text: 'x',
+      frames: frames,
+      fps: 2,
+      isUser: true,
+    );
+
+    test('withVideo keeps the frames and the rate on a text message', () {
+      expect(video.type, MessageType.text);
+      expect(video.isUser, isTrue);
+      expect(video.videoFrames, frames);
+      expect(video.videoFps, 2);
+      expect(video.hasImage, isFalse);
+      expect(video.images, isEmpty);
+      frames.add(bytes([3]));
+      expect(video.videoFrames, hasLength(2), reason: 'its own list');
+      expect(video.videoFrames.clear, throwsUnsupportedError);
+      frames.removeLast();
+      expect(Message.withVideo(text: 'x', frames: frames).videoFps, isNull);
+    });
+
+    test('withVideo refuses no frames and a rate that is none', () {
+      expect(
+        () => Message.withVideo(text: 'x', frames: const []),
+        throwsArgumentError,
+      );
+      for (final fps in [0.0, -1.0, double.nan, double.infinity]) {
+        expect(
+          () => Message.withVideo(text: 'x', frames: frames, fps: fps),
+          throwsArgumentError,
+          reason: '$fps',
+        );
+      }
+    });
+
+    test('the frames, their order and the rate count in equality', () {
+      expect(video, isNot(video.copyWith(videoFps: 3)));
+      expect(video, isNot(video.copyWith(videoFrames: const [])));
+      expect(
+        video,
+        isNot(video.copyWith(videoFrames: frames.reversed.toList())),
+      );
+    });
+
+    test('copyWith keeps both, toString shows them only when there', () {
+      final copy = video.copyWith(text: 'y');
+      expect(copy.videoFrames, frames);
+      expect(copy.videoFps, 2);
+      expect('$copy', contains('videoFrameCount: 2, videoFps: 2.0'));
+      expect('${const Message(text: 'x')}', isNot(contains('video')));
+    });
   });
 
   group('images', () {

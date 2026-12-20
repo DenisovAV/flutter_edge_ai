@@ -391,7 +391,9 @@ budget — EmbeddingGemma 2 encodes an image into 140 tokens, or 70 with
 `LiteRtEmbeddingBackend(visionTokensPerImage: 70)`, and the same photo gives
 another vector under the other budget — so it is refused at the other budget
 too; a decider fitted on text alone is not, and an embedder widened to images
-does not move its space. A malformed or newer artifact, or one
+does not move its space. All images of a decider use the embedder's budget: an
+option example, a labelled request or an input with its own
+`EmbeddingInput.visionTokensPerImage` throws `ArgumentError`. A malformed or newer artifact, or one
 that contradicts itself, is a `FormatException`. Media examples are not stored
 (their count is); a restored option lists its text examples.
 
@@ -658,7 +660,7 @@ questions only: `noul` and `score` throw `ArgumentError`.
 
 | Failure | Thrown |
 |---|---|
-| `InferenceModel.createDecider`: a blank question, an option with examples, a calibration value out of range or a `noneOption` that is not an option, or any of them other than the model was trained with; no options, duplicate ids, an option with nothing to embed, a calibration the options or labelled rows cannot support, an unknown `among` id, a model without installed files or a backend and no `embedderId` | `ArgumentError` |
+| `InferenceModel.createDecider`: a blank question, an option with examples, a calibration value out of range or a `noneOption` that is not an option, or any of them other than the model was trained with; no options, duplicate ids, an option with nothing to embed, a calibration the options or labelled rows cannot support, an unknown `among` id, a model without installed files or a backend and no `embedderId`; an embedding decider's example, labelled row or input with its own `visionTokensPerImage` | `ArgumentError` |
 | A language-model decider's input that is empty or contains a chat template's control text | `ArgumentError` |
 | A decider's input longer than its model's window (a language-model decider: a prompt longer than `maxTokens`), never truncated | `DeciderInputTooLongException` |
 | `DeciderInput.context` to a decider without `supportsContext` (no decider has it yet); `among` to one without `supportsAmong`; an input modality not in `capabilities.modalities` | `DeciderUnsupportedException` |

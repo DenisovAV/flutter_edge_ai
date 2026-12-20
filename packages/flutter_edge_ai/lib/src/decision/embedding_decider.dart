@@ -318,6 +318,19 @@ Future<Decider> createEmbeddingDecider(
   return decider;
 }
 
+/// An embedding decider's inputs all use the model's own image budget, which
+/// its space id names: vectors of two budgets are not comparable.
+void refuseImageBudget(EmbeddingInput input, String what) {
+  if (input.visionTokensPerImage case final budget?) {
+    throw ArgumentError.value(
+      budget,
+      'visionTokensPerImage',
+      '$what sets its own image budget; an embedding decider compares vectors '
+          'of one budget, the embedding model\'s',
+    );
+  }
+}
+
 void _validateOptions(
   List<DeciderOption> options,
   DeciderMethod method,
@@ -355,6 +368,12 @@ void _validateOptions(
             'nothing to embed',
       );
     }
+    for (final (i, example) in option.examples.indexed) {
+      refuseImageBudget(example, 'Option "${option.id}", example $i,');
+    }
+  }
+  for (final (i, row) in (labelledRows ?? const []).indexed) {
+    refuseImageBudget(row.input, 'Labelled row $i');
   }
   if (identical(method, DeciderMethod.linear) && options.length < 2) {
     throw ArgumentError.value(

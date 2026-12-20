@@ -1292,6 +1292,8 @@ void main() {
       final failedStart = startEngineTurn(session);
       await _drain(failedStart.text);
       expect(await failedStart.end, TurnEnd.closed);
+      expect(await failedStart.exactEnd, isNull);
+      expect(await failedStart.metrics, isNull);
 
       engine
         ..startError = null

@@ -100,6 +100,22 @@ with an empty answer.
   cost.
 - The web engine ignores it.
 
+### A budget per session
+
+`openChat` and `openSession` take `thinkingTokenBudget`, the thinking tokens one
+turn may spend, on an engine that supports it; another throws
+`UnsupportedError`:
+
+```dart
+final chat = await model.openChat(
+  enableThinking: true,
+  thinkingTokenBudget: 256,
+);
+```
+
+A value below 1, or a budget without `enableThinking: true`, throws
+`ArgumentError`.
+
 ## Handling thinking responses
 
 The model emits a `ThinkingResponse` (with `response.content`) for its reasoning,

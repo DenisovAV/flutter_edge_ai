@@ -135,6 +135,7 @@ base class OnnxInferenceModel extends InferenceModel {
       :enableAudioModality,
       :systemInstruction,
       :maxOutputTokens,
+      :repetitionPenalty,
       :responseFormat,
     ) = request;
     if (isClosing) throw _closedError();
@@ -193,33 +194,26 @@ base class OnnxInferenceModel extends InferenceModel {
       if (isClosing) throw _closedError();
     }
     late final OnnxSession opened;
-    if (jsonSchema != null) {
-      opened = openGuidedOnnxSession(
-        client: client,
-        modelType: modelType,
-        fileType: fileType,
-        systemInstruction: systemInstruction,
-        maxOutputTokens: maxOutputTokens,
-        sampling: sampling,
-        sessionId: sessionId,
-        onClose: () => _openSessions.remove(opened),
-        jsonSchema: jsonSchema,
-      );
-    } else {
-      opened = OnnxSession(
-        client: client,
-        modelType: modelType,
-        fileType: fileType,
-        systemInstruction: systemInstruction,
-        maxOutputTokens: maxOutputTokens,
-        sampling: sampling,
-        sessionId: sessionId,
-        onClose: () => _openSessions.remove(opened),
-      );
-    }
+    opened = openOnnxSession(
+      client: client,
+      modelType: modelType,
+      fileType: fileType,
+      systemInstruction: systemInstruction,
+      maxOutputTokens: maxOutputTokens,
+      sampling: sampling,
+      sessionId: sessionId,
+      onClose: () => _openSessions.remove(opened),
+      jsonSchema: jsonSchema,
+      repetitionPenalty: repetitionPenalty,
+    );
     _openSessions.add(opened);
     return opened;
   }
+
+  /// ORT-GenAI's `repetition_penalty` search option, set when a session's
+  /// generator is created. Only [GenAiFfiClient] is known to apply it.
+  @override
+  bool get supportsRepetitionPenalty => client is GenAiFfiClient;
 
   /// The whole dialect, through ORT-GenAI's guidance (llguidance, a
   /// `json_schema` on each open session's own generator), on a

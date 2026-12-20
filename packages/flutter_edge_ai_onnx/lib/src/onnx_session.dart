@@ -31,6 +31,7 @@ base class OnnxSession extends InferenceModelSession {
     required VoidCallback onClose,
   }) : this._(
          null,
+         null,
          client: client,
          modelType: modelType,
          fileType: fileType,
@@ -42,7 +43,8 @@ base class OnnxSession extends InferenceModelSession {
        );
 
   OnnxSession._(
-    this._guidance, {
+    this._guidance,
+    this._repetitionPenalty, {
     required this.client,
     required this.modelType,
     required this.fileType,
@@ -55,8 +57,12 @@ base class OnnxSession extends InferenceModelSession {
 
   /// The JSON schema ORT-GenAI's guidance enforces on every reply of this
   /// session, set on its generator; null = unguided. Only
-  /// [openGuidedOnnxSession] sets it.
+  /// [openOnnxSession] sets it.
   final String? _guidance;
+
+  /// ORT-GenAI's `repetition_penalty` for this session's generator; null =
+  /// the model's `genai_config.json` value. Only [openOnnxSession] sets it.
+  final double? _repetitionPenalty;
 
   /// Which generator this session drives: null is the legacy singleton
   /// session (`createSession`), any other value an `openSession` session with
@@ -116,13 +122,15 @@ base class OnnxSession extends InferenceModelSession {
     }
   }
 
-  /// Refuses an image or audio message ([UnsupportedError]): the session
-  /// takes text only.
+  /// Refuses an image, audio or video message ([UnsupportedError]): the
+  /// session takes text only.
   @override
   void validateMessage(Message message) {
-    if (message.hasImage || message.hasAudio) {
+    if (message.hasImage ||
+        message.hasAudio ||
+        message.videoFrames.isNotEmpty) {
       throw UnsupportedError(
-        'Image/audio input is not supported on the ONNX GenAI session (v1, '
+        'Image/audio/video input is not supported on the ONNX GenAI session (v1, '
         'text-only). Use a MediaPipe .task or .litertlm model for '
         'multimodal input.',
       );
@@ -181,7 +189,10 @@ base class OnnxSession extends InferenceModelSession {
       systemInstruction: startFresh ? systemInstruction : null,
       isFirstTurn: startFresh,
       maxOutputTokens: maxOutputTokens,
-      searchOptions: onnxSearchOptions(sampling),
+      searchOptions: onnxSearchOptions(
+        sampling,
+        repetitionPenalty: _repetitionPenalty,
+      ),
       sessionId: sessionId,
     );
     _isFirstTurn = false;
@@ -206,8 +217,10 @@ base class OnnxSession extends InferenceModelSession {
     yield* startTurn().text;
   }
 
-  /// One turn, with how it ended when the client can say (a
-  /// [GenAiFfiClient]; any other client gives `end: null`). A turn of a
+  /// One turn, with how it ended and its numbers when the client can say (a
+  /// [GenAiFfiClient]; any other client gives null for them). The end is
+  /// exact except after a failure, when `exactEnd` is null; `metrics` is null
+  /// for a turn that failed or was stopped before it ran. A turn of a
   /// session closed while it ran ends [TurnEnd.closed]; one that
   /// [stopGeneration] or a cancelled subscription stopped,
   /// [TurnEnd.stopped]; otherwise the worker's end-of-sequence, output or
@@ -251,6 +264,15 @@ base class OnnxSession extends InferenceModelSession {
     return EngineTurn(
       text: _streamTurn(started.text, workerEnd),
       end: workerEnd?.then((end) => isClosing ? TurnEnd.closed : end),
+      // `closed` without a close of this session is a turn that failed.
+      exactEnd: workerEnd?.then(
+        (end) => isClosing
+            ? TurnEnd.closed
+            : end == TurnEnd.closed
+            ? null
+            : end,
+      ),
+      metrics: started.metrics,
     );
   }
 
@@ -303,6 +325,17 @@ base class OnnxSession extends InferenceModelSession {
   @override
   Future<int> sizeInTokens(String text) async => client.countTokens(text);
 
+  /// What ORT-GenAI's generator of this session holds
+  /// (`OgaGenerator_GetSequenceCount`): 0 before the first turn. Null after a
+  /// turn that left the context to be rebuilt from the conversation's text
+  /// (a model ORT-GenAI cannot rewind), and for a client other than
+  /// [GenAiFfiClient]. During a turn it completes when the turn has ended.
+  @override
+  Future<int?> contextTokens() async {
+    _assertNotClosed();
+    return genAiContextTokens(client, sessionId: sessionId);
+  }
+
   @override
   Future<void> stopGeneration() {
     _stoppedThisTurn = true;
@@ -353,11 +386,12 @@ base class OnnxSession extends InferenceModelSession {
   }
 }
 
-/// An [OnnxSession] whose every reply ORT-GenAI's guidance holds to
-/// [jsonSchema]: set on the session's own generator, each time one is created.
-/// Only for a [GenAiFfiClient] whose host has guidance (`guidanceRefusalOf`);
+/// An [OnnxSession] with a generator of its own, each time one is created:
+/// every reply held to [jsonSchema] by ORT-GenAI's guidance when it is set,
+/// and decoded with [repetitionPenalty]. A schema needs a [GenAiFfiClient]
+/// whose host has guidance (`guidanceRefusalOf`);
 /// `OnnxInferenceModel.openEngineSession` checks that first. Not exported.
-OnnxSession openGuidedOnnxSession({
+OnnxSession openOnnxSession({
   required GenAiClient client,
   required ModelType modelType,
   required ModelFileType fileType,
@@ -366,9 +400,11 @@ OnnxSession openGuidedOnnxSession({
   SamplingParams sampling = const SamplingParams(),
   required int sessionId,
   required VoidCallback onClose,
-  required String jsonSchema,
+  String? jsonSchema,
+  double? repetitionPenalty,
 }) => OnnxSession._(
   jsonSchema,
+  repetitionPenalty,
   client: client,
   modelType: modelType,
   fileType: fileType,

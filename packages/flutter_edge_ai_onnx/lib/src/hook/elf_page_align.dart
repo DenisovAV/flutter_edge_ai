@@ -31,7 +31,8 @@ int? smallestLoadAlign(Uint8List bytes) {
   final phoff = data.getUint64(0x20, Endian.little);
   final phentsize = data.getUint16(0x36, Endian.little);
   final phnum = data.getUint16(0x38, Endian.little);
-  if (phentsize < 56 || phoff + phentsize * phnum > bytes.length) {
+  // An offset with bit 63 set reads negative; a sum could wrap.
+  if (phentsize < 56 || phoff < 0 || phoff > bytes.length - phentsize * phnum) {
     throw const FormatException('ELF program headers are out of range');
   }
   int? smallest;

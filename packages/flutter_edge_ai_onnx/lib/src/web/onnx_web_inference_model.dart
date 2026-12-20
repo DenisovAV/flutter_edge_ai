@@ -283,6 +283,7 @@ base class OnnxWebInferenceModel extends InferenceModel {
       :enableThinking,
       :tools,
       :maxOutputTokens,
+      :repetitionPenalty,
     ) = request;
     _checkRequest(
       loraPath: loraPath,
@@ -291,13 +292,7 @@ base class OnnxWebInferenceModel extends InferenceModel {
       enableThinking: enableThinking,
       tools: tools,
     );
-    final cap = maxConcurrentSessions;
-    if (cap != null && _openSessions.length + _openingSessions >= cap) {
-      throw StateError(
-        'Max concurrent sessions ($cap) reached. Close an existing session '
-        'before opening a new one. The createSession session is not counted.',
-      );
-    }
+    _checkCap();
     // Checked before the pipeline loads: values it rejects must not load it.
     final sampling = SamplingParams(
       temperature: temperature,
@@ -318,6 +313,30 @@ base class OnnxWebInferenceModel extends InferenceModel {
     if (isClosing) {
       throw StateError('Model was closed while opening a session');
     }
+    return _addOpenSession(
+      systemInstruction: systemInstruction,
+      maxOutputTokens: maxOutputTokens,
+      sampling: sampling,
+      repetitionPenalty: repetitionPenalty,
+    );
+  }
+
+  void _checkCap() {
+    final cap = maxConcurrentSessions;
+    if (cap != null && _openSessions.length + _openingSessions >= cap) {
+      throw StateError(
+        'Max concurrent sessions ($cap) reached. Close an existing session '
+        'before opening a new one. The createSession session is not counted.',
+      );
+    }
+  }
+
+  OnnxWebSession _addOpenSession({
+    required String? systemInstruction,
+    required int? maxOutputTokens,
+    required SamplingParams sampling,
+    required double? repetitionPenalty,
+  }) {
     late final OnnxWebSession opened;
     opened = OnnxWebSession(
       pipeline: _pipeline!,
@@ -325,13 +344,34 @@ base class OnnxWebInferenceModel extends InferenceModel {
       systemInstruction: systemInstruction,
       maxOutputTokens: maxOutputTokens,
       sampling: sampling,
+      repetitionPenalty: repetitionPenalty,
       modelType: modelType,
       generationMutex: generationMutex,
+      onClone: _cloneOf,
       onClose: () => _openSessions.remove(opened),
     );
     _openSessions.add(opened);
     return opened;
   }
+
+  /// An open session with [source]'s options and a copy of its history
+  /// ([OnnxWebSession.cloneSession]).
+  OnnxWebSession _cloneOf(OnnxWebSession source) {
+    if (isClosing) {
+      throw StateError('Model was closed while cloning a session');
+    }
+    _checkCap();
+    return _addOpenSession(
+      systemInstruction: source.systemInstruction,
+      maxOutputTokens: source.maxOutputTokens,
+      sampling: source.sampling,
+      repetitionPenalty: source.repetitionPenalty,
+    ).._copyHistoryOf(source);
+  }
+
+  /// Transformers.js's `repetition_penalty`, sent with every generation.
+  @override
+  bool get supportsRepetitionPenalty => true;
 
   /// [openChat]'s unset model type is this model's own (D8), so a Qwen3
   /// repo chats with Qwen3's thinking rules rather than Gemma's; the rest
@@ -359,8 +399,7 @@ base class OnnxWebInferenceModel extends InferenceModel {
         responseFormat: request.responseFormat,
       );
 
-  /// None: Transformers.js generation here has no constrained decoding, and a
-  /// turn's end is a placeholder (see [OnnxWebSession.startTurn]).
+  /// None: Transformers.js generation here has no constrained decoding.
   @override
   StructuredOutputSupport get engineStructuredOutputSupport =>
       const StructuredOutputSupport.none(
@@ -467,6 +506,7 @@ base class OnnxWebInferenceModel extends InferenceModel {
         sampling: sampling,
         modelType: modelType,
         generationMutex: generationMutex,
+        onClone: _cloneOf,
         onClose: () {
           if (identical(_session, newSession)) _session = null;
         },
@@ -545,8 +585,10 @@ base class OnnxWebSession extends InferenceModelSession {
     this.systemInstruction,
     this.maxOutputTokens,
     this.sampling = const SamplingParams(),
+    this.repetitionPenalty,
     this.modelType = ModelType.general,
     required this.generationMutex,
+    this.onClone,
     required this.onClose,
   }) {
     final instruction = systemInstruction;
@@ -563,6 +605,9 @@ base class OnnxWebSession extends InferenceModelSession {
   /// What the caller set; unset fields keep the repo's generation_config.json.
   final SamplingParams sampling;
 
+  /// Null keeps the repo's generation_config.json value.
+  final double? repetitionPenalty;
+
   /// The model's family: it decides where a replayed call's narration goes
   /// ([onnxChatMessage]).
   final ModelType modelType;
@@ -570,9 +615,14 @@ base class OnnxWebSession extends InferenceModelSession {
   /// Shared across the owning model — serializes generation. Acquired for
   /// the whole duration of a getResponse(Async) call.
   final Mutex generationMutex;
+
+  /// How the owning model opens a copy of this session; null without one.
+  final OnnxWebSession Function(OnnxWebSession source)? onClone;
   final VoidCallback onClose;
 
   static const int _defaultMaxNewTokens = 512;
+
+  int get _maxNewTokens => maxOutputTokens ?? _defaultMaxNewTokens;
 
   final List<Map<String, String>> _history = [];
 
@@ -615,13 +665,15 @@ base class OnnxWebSession extends InferenceModelSession {
     if (isClosing) throw StateError('Session is closed');
   }
 
-  /// Refuses an image or audio message ([UnsupportedError]): the session
-  /// takes text only.
+  /// Refuses an image, audio or video message ([UnsupportedError]): the
+  /// session takes text only.
   @override
   void validateMessage(Message message) {
-    if (message.hasImage || message.hasAudio) {
+    if (message.hasImage ||
+        message.hasAudio ||
+        message.videoFrames.isNotEmpty) {
       throw UnsupportedError(
-        'Image/audio input is not supported on the ONNX web '
+        'Image/audio/video input is not supported on the ONNX web '
         '(Transformers.js) session (v1, text-only). Use a MediaPipe .task '
         'or .litertlm model.',
       );
@@ -658,10 +710,17 @@ base class OnnxWebSession extends InferenceModelSession {
   @override
   Stream<String> getResponseAsync() => _turn().text;
 
-  /// One turn: its text, and whether it was stopped — by its own stop
+  /// One turn: its text, whether it was stopped — by its own stop
   /// ([stopGeneration] while it was listened to, or a cancelled
-  /// subscription), never by another turn's.
-  ({Stream<String> text, bool Function() stopped}) _turn() {
+  /// subscription), never by another turn's — and, once its generation has
+  /// run to the end, how it ended and its numbers.
+  ({
+    Stream<String> text,
+    bool Function() stopped,
+    TurnEnd? Function() completed,
+    TurnMetrics? Function() metrics,
+  })
+  _turn() {
     _assertNotClosed();
     if (_turnInFlight != null) throw _turnUnderWay();
     final token = Object();
@@ -673,6 +732,14 @@ base class OnnxWebSession extends InferenceModelSession {
     final genSw = Stopwatch()..start();
     int? firstChunkMs;
     var chunkCount = 0;
+
+    // Every token Transformers.js generates, the end-of-sequence one too.
+    var tokenCount = 0;
+    int? lastToken;
+    Duration? firstTokenAt;
+    Duration? lastTokenAt;
+    TurnEnd? completed;
+    TurnMetrics? metrics;
 
     // `mutexHeld` is the SINGLE source of truth for lock ownership — the lock
     // is released exactly once, and only ever while we actually hold it. (An
@@ -788,6 +855,37 @@ base class OnnxWebSession extends InferenceModelSession {
       }
     }
 
+    void onTokenIds(JSArray<JSBigInt> ids) {
+      tokenCount += ids.length;
+      lastToken = jsNumber(ids.toDart.last).toDartInt;
+      lastTokenAt = genSw.elapsed;
+      firstTokenAt ??= lastTokenAt;
+    }
+
+    // Transformers.js stops at an end-of-sequence token or at
+    // max_new_tokens (an interrupt is the stop reported apart). A cap reached
+    // with the model's end tokens unknown is either: null.
+    TurnEnd? completedEnd() {
+      if (tokenCount < _maxNewTokens) return TurnEnd.endOfSequence;
+      final ends = pipeline.endOfSequenceIds;
+      if (ends == null) return null;
+      return ends.contains(lastToken)
+          ? TurnEnd.endOfSequence
+          : TurnEnd.outputLimit;
+    }
+
+    TurnMetrics turnMetrics() {
+      final first = firstTokenAt;
+      final decode = first == null ? Duration.zero : lastTokenAt! - first;
+      return TurnMetrics(
+        outputTokens: tokenCount,
+        timeToFirstToken: first,
+        tokensPerSecond: tokenCount > 1 && decode > Duration.zero
+            ? (tokenCount - 1) * 1e6 / decode.inMicroseconds
+            : null,
+      );
+    }
+
     void finishPendingDelivery() {
       if (pendingDeliveries > 0) pendingDeliveries--;
       if (pendingDeliveries == 0) {
@@ -817,7 +915,8 @@ base class OnnxWebSession extends InferenceModelSession {
         ..setProperty(
           'callback_function'.toJS,
           ((JSString chunk) => onToken(chunk.toDart)).toJS,
-        );
+        )
+        ..setProperty('token_callback_function'.toJS, onTokenIds.toJS);
       final streamer = TextStreamer(tokenizer, streamerOptions);
 
       final stoppingCriteria = InterruptableStoppingCriteria();
@@ -825,10 +924,7 @@ base class OnnxWebSession extends InferenceModelSession {
 
       final messagesJs = messages.jsify();
       final generateOptions = JSObject()
-        ..setProperty(
-          'max_new_tokens'.toJS,
-          (maxOutputTokens ?? _defaultMaxNewTokens).toJS,
-        )
+        ..setProperty('max_new_tokens'.toJS, _maxNewTokens.toJS)
         ..setProperty('streamer'.toJS, streamer)
         ..setProperty('stopping_criteria'.toJS, stoppingCriteria);
       // Only what the caller set; the rest comes from the repo's
@@ -836,6 +932,7 @@ base class OnnxWebSession extends InferenceModelSession {
       // _noteIgnoredOnWeb).
       for (final MapEntry(:key, :value) in onnxSearchOptions(
         sampling,
+        repetitionPenalty: repetitionPenalty,
       ).entries) {
         if (key == 'random_seed') continue;
         generateOptions.setProperty(key.toJS, value.jsify());
@@ -900,6 +997,8 @@ base class OnnxWebSession extends InferenceModelSession {
         }
         final messages = mergeOnnxChatRoles(starts);
         await runGeneration(messages);
+        completed = completedEnd();
+        metrics = turnMetrics();
         await (deliveriesDrained?.future ?? Future<void>.value());
         // Record exactly the assistant text streamed before a stop. An empty
         // stopped turn is taken back, while a natural empty completion keeps
@@ -960,6 +1059,8 @@ base class OnnxWebSession extends InferenceModelSession {
     return (
       text: controller.stream.transform(deliveredText),
       stopped: () => stoppedByConsumer,
+      completed: () => completed,
+      metrics: () => metrics,
     );
   }
 
@@ -977,11 +1078,12 @@ base class OnnxWebSession extends InferenceModelSession {
   /// close the consumer did not ask for [TurnEnd.closed] (the chat keeps the
   /// partial reply, then raises: decision H).
   ///
-  /// A turn that runs to its end reports [TurnEnd.endOfSequence]: a
-  /// placeholder. Transformers.js resolves the same way at the end of
-  /// sequence and at `max_new_tokens` (512 when `maxOutputTokens` is unset),
-  /// so the two are not told apart; nothing reads it in core 2.6.0's plain
-  /// turns, and this engine keeps `StructuredOutputSupport.none`.
+  /// Transformers.js resolves the same way at the end of sequence and at
+  /// `max_new_tokens` (512 when `maxOutputTokens` is unset); the tokens it
+  /// reports to the streamer tell them apart. `exactEnd` is null only when
+  /// the cap was reached and the repo's generation_config.json names no end
+  /// token. The metrics count the same tokens; Transformers.js does not
+  /// report the prompt's, so `inputTokens` is null.
   @override
   EngineTurn startTurn() {
     final turn = _turn();
@@ -989,8 +1091,31 @@ base class OnnxWebSession extends InferenceModelSession {
       turn.text,
       stopped: turn.stopped,
       closed: () => isClosing,
-      completed: TurnEnd.endOfSequence,
+      completed: turn.completed,
+      metrics: turn.metrics,
     );
+  }
+
+  /// A session with this one's options and a copy of its history, messages
+  /// not sent yet included: the pipeline is stateless, so the history is the
+  /// whole context. A stopped turn that still settles does so first.
+  @override
+  Future<InferenceModelSession> cloneSession() async {
+    final clone = onClone;
+    if (clone == null) return super.cloneSession();
+    await Future.wait([
+      for (final settlement in _turnSettlements.toList()) settlement.future,
+    ]);
+    _assertNotClosed();
+    return clone(this);
+  }
+
+  void _copyHistoryOf(OnnxWebSession source) {
+    _history
+      ..clear()
+      ..addAll(source._history);
+    _sawToolCall = source._sawToolCall;
+    _flatNoted = source._flatNoted;
   }
 
   /// Interrupts this session's generation at the next token boundary (not

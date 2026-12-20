@@ -125,7 +125,7 @@ profile, not of the output's name, and should move there.
 
 ## Inference — `OnnxEngine`
 
-Text-only (v1): no vision, no audio. LoRA adapters: see
+Text-only (v1): no vision, no audio, no video. LoRA adapters: see
 [LoRA adapters](#lora-adapters) below. `openSession` / `openChat` open
 independent sessions on the same loaded model (on web, see below). Each holds its own ORT-GenAI
 generator, so its context
@@ -206,6 +206,32 @@ Measured on Phi-3.5-mini (macOS, greedy):
 A model ORT-GenAI cannot rewind (phi3v, whisper, LFM2, decoder pipelines) gets
 its context rebuilt from the session's own conversation text instead, at the
 cost of a full prefill, with one printed warning per model.
+
+### What a turn reports
+
+After a turn, `chat.lastTurnEnd` and `chat.lastTurnMetrics` hold how it ended
+and its numbers, and `contextTokens()` the length of the context. For a chat
+that calls tools they describe the last round.
+
+| | Native (ORT-GenAI) | Web (Transformers.js) |
+|---|---|---|
+| `lastTurnEnd` | exact | exact; null for a turn cut at its cap when the repo's `generation_config.json` names no end token |
+| `inputTokens` | the turn's rendered prompt; a first turn and a replay count the instruction and the history | null |
+| `outputTokens` | every token generated, the end token included | the same |
+| `timeToFirstToken` | from the send to the first text, a wait for another session's turn included | the same, to the first token |
+| `tokensPerSecond` | the tokens after the first over the time they took; null for one token | the same |
+| `contextTokens()` | what the session's generator holds; 0 before the first turn; null when a model ORT-GenAI cannot rewind has to rebuild it | null: nothing is kept between calls |
+
+A failed turn has neither; a stopped one has the numbers up to the stop; a
+prompt that does not fit ends `contextLimit`, without numbers.
+
+`repetitionPenalty` on `openSession` / `openChat` is the runtime's own
+`repetition_penalty`, applied to every token already in the sequence, the
+prompt included; unset keeps the model's config value. `chat.clone()` works on
+the web, where a session is its history. Refused with `UnsupportedError`:
+`chat.clone()` natively (ORT-GenAI copies no generator), and on both
+`thinkingTokenBudget`, `visualTokenBudget`, video, and `toolChoice` or
+`allowedTools` for one message.
 
 ### Backends: CPU and WebGPU
 
@@ -474,12 +500,11 @@ same base model:
   `AdapterFormat`.
 
 This package does not make these files. [litetune](https://litetune.dev)'s
-`convert onnx` exports ORT-GenAI folders, but its releases up to 0.11.1 write
+`convert onnx` exports ORT-GenAI folders from whole checkpoints: it writes
 neither LoRA inputs nor `.onnx_adapter` files. Microsoft's route is Olive
 (`olive convert-adapters`, `olive generate-adapter`); its `ExtractAdapters`
 pass writes zero defaults of rank 0 for float LoRA inputs, not for DoRA
-magnitude or quantized scale and zero-point inputs (olive-ai 0.13.0 source);
-no Olive base was run here. The model builder's `adapter_path`
+magnitude or quantized scale and zero-point inputs. The model builder's `adapter_path`
 only bakes a LoRA into the weights.
 
 ```dart
@@ -597,7 +622,7 @@ are native-only. See [Web setup](#web-setup).
 
 ## What v1 does not do
 
-- No vision, no audio, no multimodal input on the inference arm — text only.
+- No vision, no audio, no video, no multimodal input on the inference arm — text only.
 - No LoRA on the web.
 - `openSession` / `openChat` sessions are independent and must be closed by
   their caller (see Inference above).

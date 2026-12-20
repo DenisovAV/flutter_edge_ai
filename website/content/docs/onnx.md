@@ -54,7 +54,7 @@ Add the package and register whichever arm(s) you use at startup:
 ```
 dependencies:
   flutter_edge_ai: ^2.9.4
-  flutter_edge_ai_onnx: ^0.10.3         # ONNX Runtime engines
+  flutter_edge_ai_onnx: ^0.11.0         # ONNX Runtime engines
   flutter_edge_ai_embeddings: ^2.3.3   # tokenizers, for embeddings
 ```
 
@@ -138,7 +138,7 @@ await session.close();
 
 ## Generation — `OnnxEngine`
 
-Text-only: no vision, no audio. LoRA adapters: see [below](#lora-adapters). `openSession` / `openChat` open independent sessions on the
+Text-only: no vision, no audio, no video. LoRA adapters: see [below](#lora-adapters). `openSession` / `openChat` open independent sessions on the
 same loaded model, natively and on Web. On Web each
 keeps its own history on the one Transformers.js pipeline, holds no KV cache
 and is not capped unless you set `maxConcurrentSessions`.
@@ -198,6 +198,32 @@ but cannot run there fails at its first turn and does not fall back; pin
 `cpu` for it. `activationDataType` has no effect on ONNX models anywhere: a model
 runs in the precision it was exported in, and setting it prints one warning
 the first time.
+
+### What a turn reports
+
+After a turn, `chat.lastTurnEnd` and `chat.lastTurnMetrics` hold how it ended
+and its numbers, and `contextTokens()` the length of the context. For a chat
+that calls tools they describe the last round.
+
+| | Native (ORT-GenAI) | Web (Transformers.js) |
+|---|---|---|
+| `lastTurnEnd` | exact | exact; null for a turn cut at its cap when the repo's `generation_config.json` names no end token |
+| `inputTokens` | the turn's rendered prompt; a first turn and a replay count the instruction and the history | null |
+| `outputTokens` | every token generated, the end token included | the same |
+| `timeToFirstToken` | from the send to the first text, a wait for another session's turn included | the same, to the first token |
+| `tokensPerSecond` | the tokens after the first over the time they took; null for one token | the same |
+| `contextTokens()` | what the session's generator holds; 0 before the first turn; null when a model ORT-GenAI cannot rewind has to rebuild it | null: nothing is kept between calls |
+
+A failed turn has neither; a stopped one has the numbers up to the stop; a
+prompt that does not fit ends `contextLimit`, without numbers.
+
+`repetitionPenalty` on `openSession` / `openChat` is the runtime's own
+`repetition_penalty`, applied to every token already in the sequence, the
+prompt included; unset keeps the model's config value. `chat.clone()` works on
+the web, where a session is its history. Refused with `UnsupportedError`:
+`chat.clone()` natively (ORT-GenAI copies no generator), and on both
+`thinkingTokenBudget`, `visualTokenBudget`, video, and `toolChoice` or
+`allowedTools` for one message.
 
 ## LoRA adapters
 

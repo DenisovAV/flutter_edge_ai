@@ -33,9 +33,12 @@ import 'package:flutter_test/flutter_test.dart';
 /// test resolves it, as a real generation does a moment after the interrupt.
 const _fakeTransformers = r'''
 (() => {
-  const tf = { calls: [], gate: Promise.resolve(), pipelines: 0, failures: 0, disposes: 0, devices: [] };
+  const tf = { calls: [], gate: Promise.resolve(), pipelines: 0, failures: 0, disposes: 0, devices: [], eos: [106, 107] };
   class TextStreamer {
-    constructor(tokenizer, options) { this.cb = options.callback_function; }
+    constructor(tokenizer, options) {
+      this.cb = options.callback_function;
+      this.tokenCb = options.token_callback_function;
+    }
   }
   class InterruptableStoppingCriteria {
     constructor() { this.interrupted = false; this.onInterrupt = null; }
@@ -59,6 +62,7 @@ const _fakeTransformers = r'''
         tf.calls.push(call);
       });
     };
+    pipe.model = { generation_config: { eos_token_id: tf.eos } };
     pipe.tokenizer = { encode: (text) => Array.from(text) };
     pipe.dispose = async () => {
       tf.disposes++;
@@ -112,6 +116,13 @@ JSObject _options(JSObject call) => call['options']! as JSObject;
 
 void _emit(JSObject call, String text) =>
     (_options(call)['streamer']! as JSObject).callMethod('cb'.toJS, text.toJS);
+
+@JS('BigInt')
+external JSAny _bigInt(JSNumber value);
+
+/// The runtime generated token [id], as the streamer gets it.
+void _token(JSObject call, int id) => (_options(call)['streamer']! as JSObject)
+    .callMethod('tokenCb'.toJS, [_bigInt(id.toJS)].toJS);
 
 void _finish(JSObject call) => call.callMethod('resolve'.toJS);
 
@@ -1264,6 +1275,276 @@ void main() {
     expect(model.session, isNull);
     // Refused before any pipeline loads.
     expect((_tf['pipelines']! as JSNumber).toDartInt, 0);
+    await model.close();
+  });
+
+  group('a turn reports', () {
+    /// One turn generating tokens [ids], under a cap of [cap].
+    Future<EngineTurn> run(List<int> ids, {int? cap}) async {
+      final model = _model();
+      addTearDown(model.close);
+      final session = await model.openSession(maxOutputTokens: cap);
+      final next = _calls.length + 1;
+      final asked = await _ask(session, 'q');
+      final call = await _call(next);
+      for (final id in ids) {
+        _token(call, id);
+      }
+      _finish(call);
+      await asked.done;
+      return asked.turn;
+    }
+
+    test('an end of sequence below the cap', () async {
+      final turn = await run([1, 106], cap: 3);
+      expect(await turn.end, TurnEnd.endOfSequence);
+      expect(await turn.exactEnd, TurnEnd.endOfSequence);
+    });
+
+    test('the output limit at the cap', () async {
+      final turn = await run([1, 2, 3], cap: 3);
+      expect(await turn.end, TurnEnd.outputLimit);
+      expect(await turn.exactEnd, TurnEnd.outputLimit);
+    });
+
+    test(
+      'an end token that is the cap\'s last, from a list or one id',
+      () async {
+        expect(
+          await (await run([1, 2, 107], cap: 3)).exactEnd,
+          TurnEnd.endOfSequence,
+        );
+        _tf['eos'] = 5.toJS;
+        expect(
+          await (await run([1, 5], cap: 2)).exactEnd,
+          TurnEnd.endOfSequence,
+        );
+      },
+    );
+
+    test('no exact end at the cap when the end tokens are unknown', () async {
+      _tf['eos'] = null;
+      final turn = await run([1, 2], cap: 2);
+      expect(await turn.exactEnd, isNull);
+      expect(await turn.end, TurnEnd.endOfSequence);
+    });
+
+    test('the tokens generated, the first one\'s time from the send — a wait '
+        'for another session included — and the decode speed', () async {
+      final model = _model();
+      addTearDown(model.close);
+      final a = await _ask(await model.openSession(), 'a');
+      final running = await _call(1);
+      final second = await model.openSession();
+      final sinceSend = Stopwatch()..start();
+      final b = await _ask(second, 'b');
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      _token(running, 106);
+      _finish(running);
+      await a.done;
+      final call = await _call(2);
+      _token(call, 1);
+      final first = sinceSend.elapsedMilliseconds;
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      _token(call, 2);
+      _token(call, 106);
+      final last = sinceSend.elapsedMilliseconds;
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      _finish(call);
+      await b.done;
+      final metrics = (await b.turn.metrics)!;
+      expect(metrics.inputTokens, isNull);
+      expect(metrics.outputTokens, 3);
+      expect(
+        metrics.timeToFirstToken!.inMilliseconds,
+        inInclusiveRange(118, first),
+      );
+      // Two tokens after the first, in the time between it and the last.
+      final speed = 2000 / (last - first);
+      expect(metrics.tokensPerSecond, closeTo(speed, speed / 10));
+      final one = (await a.turn.metrics)!;
+      expect(one.outputTokens, 1);
+      expect(one.tokensPerSecond, isNull);
+    });
+
+    test('nothing for a failed turn, a stop exactly', () async {
+      final model = _model();
+      addTearDown(model.close);
+      final session = await model.openSession();
+      await session.addQueryChunk(const Message(text: 'q', isUser: true));
+      final failed = _turn(session);
+      final text = expectLater(failed.text.join(), throwsA(anything));
+      final call = await _call(1);
+      _token(call, 1);
+      _fail(call);
+      await text;
+      expect(await failed.exactEnd, isNull);
+      expect(await failed.metrics, isNull);
+
+      final stopped = await _ask(session, 'q');
+      final second = await _call(2);
+      _token(second, 1);
+      _emit(second, 'x');
+      await pumpEventQueue();
+      await session.stopGeneration();
+      await stopped.done;
+      expect(await stopped.turn.exactEnd, TurnEnd.stopped);
+      expect((await stopped.turn.metrics)!.outputTokens, 1);
+    });
+  });
+
+  test(
+    'repetitionPenalty goes with every generation; unset sends none',
+    () async {
+      final model = _model();
+      final session = await model.openSession(repetitionPenalty: 1.3);
+      for (var n = 1; n <= 2; n++) {
+        final turn = await _ask(session, 'q');
+        final call = await _call(n);
+        expect(
+          (_options(call)['repetition_penalty'] as JSNumber).toDartDouble,
+          1.3,
+        );
+        _finish(call);
+        await turn.done;
+      }
+      final plain = await _ask(await model.openSession(), 'q');
+      final call = await _call(3);
+      expect(_options(call).has('repetition_penalty'), isFalse);
+      _finish(call);
+      await plain.done;
+      await model.close();
+    },
+  );
+
+  group('a clone', () {
+    test('has the history, the options and the messages not sent yet, and '
+        'goes its own way', () async {
+      final model = _model();
+      final chat = await model.openSession(
+        systemInstruction: 'S',
+        maxOutputTokens: 7,
+        repetitionPenalty: 1.3,
+      );
+      final first = await _ask(chat, 'q1');
+      final call1 = await _call(1);
+      _emit(call1, 'r1');
+      _finish(call1);
+      await first.done;
+      await chat.addQueryChunk(const Message(text: 'staged', isUser: true));
+
+      // ignore: invalid_use_of_protected_member
+      final copy = await chat.cloneSession();
+      expect(model.sessions, [chat, copy]);
+      final asked = await _ask(copy, 'copy');
+      final call2 = await _call(2);
+      expect(_contents(call2), [
+        'system:S',
+        'user:q1',
+        'assistant:r1',
+        'user:staged\n\ncopy',
+      ]);
+      expect((_options(call2)['max_new_tokens'] as JSNumber).toDartInt, 7);
+      expect(
+        (_options(call2)['repetition_penalty'] as JSNumber).toDartDouble,
+        1.3,
+      );
+      _emit(call2, 'rc');
+      _finish(call2);
+      await asked.done;
+
+      final original = await _ask(chat, 'own');
+      final call3 = await _call(3);
+      expect(_contents(call3), [
+        'system:S',
+        'user:q1',
+        'assistant:r1',
+        'user:staged\n\nown',
+      ]);
+      _finish(call3);
+      await original.done;
+      await model.close();
+    });
+
+    test('counts toward maxConcurrentSessions, and is refused once the '
+        'session is closed', () async {
+      final model = _model(cap: 2);
+      final session = await model.openSession();
+      // ignore: invalid_use_of_protected_member
+      final copy = await session.cloneSession();
+      // ignore: invalid_use_of_protected_member
+      await expectLater(session.cloneSession(), throwsStateError);
+      await copy.close();
+      await session.close();
+      // ignore: invalid_use_of_protected_member
+      await expectLater(session.cloneSession(), throwsStateError);
+      expect(model.sessions, isEmpty);
+      await model.close();
+    });
+
+    test('waits for a stopped turn to settle', () async {
+      _tf['holdOnInterrupt'] = true.toJS;
+      final model = _model();
+      final session = await model.openSession();
+      final asked = await _ask(session, 'q');
+      final call = await _call(1);
+      _emit(call, 'par');
+      await pumpEventQueue();
+      await session.stopGeneration();
+      // ignore: invalid_use_of_protected_member
+      final cloning = session.cloneSession();
+      await pumpEventQueue();
+      _finish(call);
+      await asked.done;
+      final next = await _ask(await cloning, 'n');
+      final call2 = await _call(2);
+      expect(_contents(call2), ['user:q', 'assistant:par', 'user:n']);
+      _finish(call2);
+      await next.done;
+      await model.close();
+    });
+
+    test('through the app\'s chat', () async {
+      final model = _model();
+      final chat = await model.openChat();
+      final copy = await chat.clone();
+      expect(model.sessions, hasLength(2));
+      await copy.close();
+      await model.close();
+    });
+  });
+
+  test('what Transformers.js has no way to do is refused; video before the '
+      'message is recorded', () async {
+    final model = _model();
+    await expectLater(
+      model.openSession(enableThinking: true, thinkingTokenBudget: 10),
+      throwsUnsupportedError,
+    );
+    await expectLater(
+      model.openSession(visualTokenBudget: 70),
+      throwsUnsupportedError,
+    );
+    final session = await model.openSession();
+    expect(
+      // ignore: invalid_use_of_protected_member
+      () => session.startTurnWith(
+        const TurnOptions(toolChoice: ToolChoice.required),
+      ),
+      throwsUnsupportedError,
+    );
+    expect(await session.contextTokens(), isNull);
+    await expectLater(
+      session.addQueryChunk(
+        Message.withVideo(text: 'v', frames: [Uint8List(1)], isUser: true),
+      ),
+      throwsUnsupportedError,
+    );
+    final turn = await _ask(session, 'q');
+    final call = await _call(1);
+    expect(_contents(call), ['user:q']);
+    _finish(call);
+    await turn.done;
     await model.close();
   });
 }

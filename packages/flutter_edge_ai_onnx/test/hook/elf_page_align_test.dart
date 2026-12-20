@@ -47,6 +47,19 @@ void main() {
     expect(() => smallestLoadAlign(elf32), throwsFormatException);
   });
 
+  test('a program header offset outside the file is refused, also one that '
+      'reads negative or whose sum wraps', () {
+    for (final phoff in [0x1000, -0x8000000000000000, 0x7fffffffffffffff]) {
+      final elf = _elf([0x4000]);
+      ByteData.sublistView(elf).setInt64(0x20, phoff, Endian.little);
+      expect(
+        () => smallestLoadAlign(elf),
+        throwsFormatException,
+        reason: '$phoff',
+      );
+    }
+  });
+
   group('requireAndroidPageAlign', () {
     late Directory dir;
     setUp(() => dir = Directory.systemTemp.createTempSync('elf_align'));

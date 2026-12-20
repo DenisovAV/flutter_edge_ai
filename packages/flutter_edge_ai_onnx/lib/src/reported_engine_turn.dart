@@ -14,35 +14,42 @@ import 'package:flutter_edge_ai/engine.dart';
 /// ends there, cleanly, with what was generated — whether or not the source
 /// ever ends (iOS sends no end after a cancelled generation) — and `end`
 /// says why, so core's chat keeps the partial reply (and raises for a close,
-/// decision H). Any other error stays on the text; `end` is then not read. A
-/// turn that runs to its end reports [completed]. `end` completes after the
-/// text has closed.
+/// decision H). Any other error stays on the text; `end` is then not read.
+///
+/// [completed] is read once a turn was neither stopped nor closed: how it
+/// ended, null when the engine cannot tell or the turn failed. `exactEnd` is
+/// then null, and `end` says [TurnEnd.endOfSequence]. [metrics] is read when
+/// the turn is over. All complete after the text has closed.
 EngineTurn reportedEngineTurn(
   Stream<String> text, {
   required bool Function() stopped,
   required bool Function() closed,
   bool Function(Object error)? isCloseError,
-  required TurnEnd completed,
+  required TurnEnd? Function() completed,
+  TurnMetrics? Function()? metrics,
 }) {
-  final end = Completer<TurnEnd>();
+  final end = Completer<TurnEnd?>();
 
   // A session already closed when the turn starts fails it with its own
   // error; that is not a close during the turn.
   final closedAtStart = closed();
   bool closedNow() => !closedAtStart && closed();
   var closeSeen = false;
-  TurnEnd how() => stopped()
+  var failed = false;
+  TurnEnd? how() => failed
+      ? null
+      : stopped()
       ? TurnEnd.stopped
       : closeSeen || closedNow()
       ? TurnEnd.closed
-      : completed;
+      : completed();
 
   StreamSubscription<String>? source;
   late final StreamController<String> out;
   var ending = false;
 
   /// Closes the text, then completes `end` with [how].
-  Future<void> endAs(TurnEnd how) async {
+  Future<void> endAs(TurnEnd? how) async {
     if (ending) return;
     ending = true;
     try {
@@ -60,6 +67,7 @@ EngineTurn reportedEngineTurn(
           if (isCloseError?.call(error) ?? false) {
             closeSeen = true;
           } else if (!stopped() && !closedNow()) {
+            failed = true;
             out.addError(error, stack);
             return;
           }
@@ -79,9 +87,17 @@ EngineTurn reportedEngineTurn(
       try {
         await source?.cancel();
       } finally {
-        if (stop && !end.isCompleted) end.complete(TurnEnd.stopped);
+        if (stop && !end.isCompleted) {
+          // A consumer that leaves because of the error did not stop it.
+          end.complete(failed ? null : TurnEnd.stopped);
+        }
       }
     },
   );
-  return EngineTurn(text: out.stream, end: end.future);
+  return EngineTurn(
+    text: out.stream,
+    end: end.future.then((how) => how ?? TurnEnd.endOfSequence),
+    exactEnd: end.future,
+    metrics: end.future.then((_) => metrics?.call()),
+  );
 }

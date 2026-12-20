@@ -89,7 +89,9 @@ abstract base class EmbeddingModel {
   /// `EmbedderClosedException`, `EmbeddingModalityNotLoadedException`,
   /// `UnsupportedEmbeddingCombinationException`,
   /// `EmbeddingFormatNotSupportedException`,
-  /// `EmbeddingInputTooLongException`, `EmbeddingEngineException`.
+  /// `EmbeddingInputTooLongException`, `EmbeddingEngineException`, and for
+  /// [EmbeddingInput.visionTokensPerImage] [ArgumentError] and
+  /// [UnsupportedError].
   Future<List<double>> embed(
     EmbeddingInput input, {
     required TaskType taskType,

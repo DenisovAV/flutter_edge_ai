@@ -52,6 +52,22 @@ void main() {
   });
 
   group('EmbeddingInput', () {
+    test('an image budget needs an image', () {
+      final image = Uint8List.fromList([1]);
+      final input = EmbeddingInput(
+        text: 'x',
+        images: [image],
+        visionTokensPerImage: 70,
+      );
+      expect(input.visionTokensPerImage, 70);
+      expect('$input', contains('visionTokensPerImage: 70'));
+      expect(EmbeddingInput.image(image).visionTokensPerImage, isNull);
+      expect(
+        () => EmbeddingInput(text: 'x', visionTokensPerImage: 70),
+        throwsArgumentError,
+      );
+    });
+
     test('text carries only text; empty text is valid', () {
       final input = EmbeddingInput.text('');
       expect(input.text, '');

@@ -1,10 +1,83 @@
 ---
 title: Migration
-description: Upgrade to Flutter Edge AI 2.9.3 (decision models take Score levels and Noul no/yes as options), 2.9.2 (Message.narration, transcript format v2), 2.9.1 (Flutter 3.47, Android downloads resume past the 9-minute limit, NoActiveModelError for every role), 2.9 (engines on ^2.9.0, flutter_edge_ai_agent 0.5.0 widgets on material_ui, genkit_flutter_edge_ai 0.13.0 one action per role, core owns close, custom/decision/image-generation models, installations by id, a folder per native model, the chat's context window), flutter_edge_ai_litertlm 1.23.0 (re-copy litert_embeddings.js), Flutter Edge AI 2.8 (streaming speech members), flutter_edge_ai_litertlm 1.22.0 (litertlm_dart 0.20.0, the web module line), Flutter Edge AI 2.7 (Hugging Face resolvers per role, the litertlm_dart runtime and its user_defines key), 2.6 (engine session/chat/turn SPI, decider SPI on InferenceModel, typed responses and failed-turn rollback), 2.5 (openModel and embedding providers), and earlier releases.
+description: Upgrade to Flutter Edge AI 2.9.4 (turn reports, per-message tool choice, video messages, chat copies, new session options), 2.9.3 (decision models take Score levels and Noul no/yes as options), 2.9.2 (Message.narration, transcript format v2), 2.9.1 (Flutter 3.47, Android downloads resume past the 9-minute limit, NoActiveModelError for every role), 2.9 (engines on ^2.9.0, flutter_edge_ai_agent 0.5.0 widgets on material_ui, genkit_flutter_edge_ai 0.13.0 one action per role, core owns close, custom/decision/image-generation models, installations by id, a folder per native model, the chat's context window), flutter_edge_ai_litertlm 1.23.0 (re-copy litert_embeddings.js), Flutter Edge AI 2.8 (streaming speech members), flutter_edge_ai_litertlm 1.22.0 (litertlm_dart 0.20.0, the web module line), Flutter Edge AI 2.7 (Hugging Face resolvers per role, the litertlm_dart runtime and its user_defines key), 2.6 (engine session/chat/turn SPI, decider SPI on InferenceModel, typed responses and failed-turn rollback), 2.5 (openModel and embedding providers), and earlier releases.
 meta:
   - property: og:image
     content: https://flutteredge.ai/images/og-image.png
 ---
+
+## flutter_edge_ai 2.9.4
+
+Everything below is optional: code that does not use it behaves as before. A
+session, chat, message or request option needs an engine that supports it;
+another throws `UnsupportedError`, and `lastTurnMetrics` and `contextTokens()`
+are null there.
+
+### For apps
+
+- `openSession` and `openChat` take three more options:
+  - `visualTokenBudget`: vision tokens per image. A smaller budget can speed up
+    image processing at the cost of detail. The model file decides which values
+    it takes; another value, or a budget on a session without images, throws
+    `ArgumentError`.
+  - `thinkingTokenBudget`: thinking tokens per turn, 1 or more, with
+    `enableThinking: true`.
+  - `repetitionPenalty`: finite and above 0; 1.0 is no penalty.
+- `generateChatResponse`, `generateChatResponseAsync` and
+  `generateChatResponseWithTools` take `toolChoice` and `allowedTools` for one
+  message.
+- `InferenceChat` has `lastTurnEnd`, `lastTurnMetrics`, `contextTokens()` and
+  `clone()`; a session has `contextTokens()`.
+- `Message.withVideo` carries a video as image frames. `MessageTranscriptCodec`
+  writes a transcript with a video as `formatVersion` 3, which core before 2.9.4
+  refuses with a `FormatException`. Other transcripts keep version 1 or 2, and
+  all three are read.
+- `EmbeddingInput(visionTokensPerImage:)` sets the image budget of one request.
+
+Some code needs a change to compile:
+
+- A class that implements `Message` needs `videoFrames` and `videoFps`. One that
+  overrides `copyWith` needs both as parameters.
+- A class that implements `InferenceChat` needs `lastTurnEnd`,
+  `lastTurnMetrics`, `contextTokens()`, `clone()`, `cloning`, and the
+  `toolChoice` and `allowedTools` parameters of the three methods above. An
+  override of one of those methods needs the parameters too. A test fake does
+  not have to do either: pass `turnHooks:` with your own `ChatTurnHooks` to
+  `InferenceChat`.
+
+### For engine authors
+
+Every new member has a default, so an engine compiles unchanged. Override a
+member only where the engine applies the option.
+
+- **Session options.** `SessionRequest` carries `visualTokenBudget`,
+  `thinkingTokenBudget` and `repetitionPenalty`. Core checks the values and
+  refuses an option before `openEngineSession` unless the model overrides
+  `supportsVisualTokenBudget`, `supportsThinkingTokenBudget` or
+  `supportsRepetitionPenalty`.
+- **Turn reports.** `EngineTurn` takes `exactEnd` and `metrics`. `exactEnd` is
+  how the turn ended when the engine knows it, and null when `end` is a guess.
+  Both complete with the text and never with an error. A value missing in
+  `TurnMetrics` is null, not 0.
+- **Video.** A session that passes `Message.videoFrames` and `videoFps` to the
+  model overrides `supportsVideoFrames`. Any other session refuses a message
+  with `videoFrames` in its `addQueryChunk` with `UnsupportedError`: core checks
+  chats and structured sessions, not a message sent to the engine's own session.
+- **One message's tools.** `startTurnWith(TurnOptions)` runs a turn with its own
+  `toolChoice` and `allowedTools`. Throw `UnsupportedError` for an option the
+  engine cannot apply, before anything is sent.
+- **Copy and count.** `cloneSession()` returns an independent session with the
+  same context, options and queued messages; it counts toward
+  `maxConcurrentSessions`. `contextTokens()` returns null when the engine cannot
+  say.
+- **Engines that run the chat's turns.** `ChatTurnHooks` has `responsesWith`
+  (called instead of `responses` when the app set an option for the message),
+  `lastTurnEnd` and `lastTurnMetrics`. `createChatTurnHooks` also runs once per
+  `InferenceChat.clone()`.
+- **Embeddings.** `EmbeddingPassInfo.requestVisionTokensPerImage` lists the
+  budgets one request may ask for; null means none. Core refuses any other
+  before `EmbeddingPass.embed`, which reads the value from
+  `input.visionTokensPerImage`.
 
 ## flutter_edge_ai 2.9.3
 
@@ -1796,7 +1869,7 @@ dependencies:
 
 ```
 dependencies:
-  flutter_edge_ai: ^2.9.3                 # core — always required
+  flutter_edge_ai: ^2.9.4                 # core — always required
   flutter_edge_ai_litertlm: ^1.24.1       # add if you run .litertlm models (also provides LiteRtEmbeddingBackend)
   flutter_edge_ai_mediapipe: ^1.3.4       # add if you run .task / .bin models
   flutter_edge_ai_embeddings: ^2.3.3      # add if you compute embeddings with a tokenizer file (needs a backend, see above)

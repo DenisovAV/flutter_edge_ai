@@ -133,28 +133,20 @@ replaced the model before it ran (`EmbedderClosedException`) is retried once.
 Queries over text documents use `TaskType.retrievalQuery`; pass `queryTask:`
 for another task, e.g. `TaskType.questionAnswering`.
 
-## GGUF embeddings (`flutter_edge_ai_llama` 0.0.3+)
+## GGUF embeddings (`flutter_edge_ai_llama`)
 
-`LlamaEmbeddingBackend` in `flutter_edge_ai_llama` 0.0.3 (core 2.5.0, llamadart
-0.15.1) runs EmbeddingGemma 2 GGUF text embeddings natively, and from 0.4.0 in the browser (see the package's `doc/embeddings.md`). 0.0.6 moved to
-llamadart 0.17.5, 0.2.0 (core 2.6.0) to llamadart `^0.20.1`, 0.3.0 to `^0.29.0` and 0.4.0 to `^0.30.0`: macOS CPU/Metal
-was measured on 0.17.5 (#764), 0.20.1, 0.29.0 and 0.30.0; Linux/Windows CPU on 0.15.1 and in CI on 0.30.0 (min cosine to Sentence Transformers fp32 0.99966 / 0.99968);
-Android has a CPU gate on an arm64 emulator (0.20.1), an x86_64 emulator CI gate on 0.30.0 (min 0.99970) and no physical-phone
-qualification; iOS is not qualified, and only the Q8_0 file below is
-numerically qualified. An explicit GPU request on
-Android, iOS simulators and, from 0.0.6, macOS x64 loads on the CPU, or fails
-with `backendFallback: false`. A `.gguf` carries its own
+`LlamaEmbeddingBackend` in `flutter_edge_ai_llama` runs EmbeddingGemma 2 GGUF
+text embeddings natively and in the browser (see the package's
+`doc/embeddings.md`). Use the Q8_0 file below. A `.gguf` carries its own
 tokenizer: a `tokenizerFrom…()` makes `install()` throw `ArgumentError`.
 
 App setup (that package's README, *Add it to your app*, and `doc/platforms.md`):
 `hooks: user_defines: llamadart: llamadart_native_runtimes: [llama_cpp]` in the
 app's pubspec, or the workspace root's; on iOS/macOS also
-`llamadart_llama_cpp_flutter: 0.30.0` (0.29.0 with 0.3.0, 0.20.1 with 0.2.x, 0.17.3 with 0.0.6 and 0.1.0, 0.15.0 before 0.0.6) in the app's own dependencies,
+`llamadart_llama_cpp_flutter: 0.30.0` in the app's own dependencies,
 `flutter config --enable-swift-package-manager`, and iOS 16.4 / macOS 14
-deployment targets; on Android arm64-v8a and x86_64 only. From
-`flutter_edge_ai_litertlm` 1.19.0 LiteRT-LM keeps Swift Package Manager on too,
-and both native libraries load in one macOS app; running both engines' models
-in one app is not qualified.
+deployment targets; on Android arm64-v8a and x86_64 only. LiteRT-LM and
+llama.cpp load in one app.
 
 ```dart
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
@@ -173,8 +165,8 @@ final embedder = await FlutterEdgeAi.getActiveEmbedder();
 ```
 
 - Text only: `supportImage`, `supportAudio` and `PreferredBackend.npu` throw
-  `EmbeddingLoadException`. On Android (every device), iOS simulators and, from
-  0.0.6, macOS x64/Rosetta an explicit `gpu` falls back to CPU with a warning, or throws with
+  `EmbeddingLoadException`. On Android, iOS simulators and macOS x64/Rosetta
+  an explicit `gpu` falls back to CPU with a warning, or throws with
   `LlamaEmbeddingBackend(backendFallback: false)`; `activeBackend` reports what
   loaded.
 - Only a mean-pooled `gemma-embedding2` GGUF loads; any other architecture or
@@ -184,15 +176,17 @@ final embedder = await FlutterEdgeAi.getActiveEmbedder();
 - A URL that does not end in `.gguf` needs
   `modelFromNetwork(url, filename: '<name>.gguf')`; without it `install()`
   throws `StateError` asking for a tokenizer.
-- On Web it claims no file: with it the only backend registered, installing a
-  `.gguf` throws `UnsupportedError` before anything is downloaded.
+- On Web it runs in the browser (WebAssembly CPU or WebGPU) and needs
+  llamadart's bridge assets and cross-origin isolation: see that package's
+  README. Initialize with `WebStorageMode.cacheApi` or `none`; a model stored
+  with `streaming` throws `EmbeddingLoadException`.
 - Keep GGUF and LiteRT under separate profile ids, even at 768 dimensions.
   `FlutterEdgeAiActiveEmbedder.forActiveModel(namespace:)` does it by itself,
   because the file names differ; with an explicit `profileId`, name the format
   and quantization (e.g. `embeddinggemma2-gguf-q8_0`). A store bound to the
   LiteRT id refuses to open with the GGUF embedder.
 
-## Custom embedding providers (core 2.5.0)
+## Custom embedding providers
 
 Engine authors import the SPI:
 
@@ -260,65 +254,45 @@ final eg2Index = await rag.open(
 );
 ```
 
-- Android, iOS, macOS, Linux, Windows (`flutter_edge_ai_litertlm` 1.13.0 for
-  text, 1.13.1 for images and audio), and Web on WebGPU through
-  `@litert-lm/core`'s EmbeddingEngine (1.13.1 for text and images, 1.13.2 for
-  audio and combined inputs). The Web page's `@litert-lm/core` module script
+- Android, iOS, macOS, Linux, Windows, and Web on WebGPU through
+  `@litert-lm/core`'s EmbeddingEngine. The Web page's `@litert-lm/core` module script
   hands over the whole module with `window.litertLm = m;`; without it the load
-  fails with an `EmbeddingLoadException` quoting that line. The browser needs WebGPU:
-  the CPU (WebAssembly) path of `@litert-lm/core` 0.20.0 loads these
-  bundles but takes minutes to load and seconds per text, so there is no CPU
-  fallback, and a browser
-  without WebGPU (no `navigator.gpu`, or no adapter) fails the load with an
-  `EmbeddingLoadException` that says so.
+  fails with an `EmbeddingLoadException` quoting that line. There is
+  no CPU path on Web: a browser without WebGPU (no `navigator.gpu`, or no
+  adapter) fails the load with an `EmbeddingLoadException` that says so.
 - The 270m is text only: `getActiveEmbedder(supportImage: true)` throws
-  `EmbeddingLoadException` naming the 440m bundle — natively before any engine
-  or cache is made (below); on Web only after the bundle was read, when the
-  runtime refuses to create the engine. `supportAudio: true` needs the 740m
+  `EmbeddingLoadException` naming the 440m bundle. `supportAudio: true` needs
+  the 740m
   bundle (below): on the 270m and the 440m it throws `EmbeddingLoadException`
-  naming the 740m, read from the bundle's container header before any engine
-  exists — on Web too.
+  naming the 740m.
 - `maxInputTokens` is 1024 — task prefix, BOS and EOS included. Keep chunks at
   512 tokens or fewer: memory grows with the input length. A longer text throws
-  `EmbeddingInputTooLongException` with the exact `actualTokens` (natively
-  from `flutter_edge_ai_litertlm` 1.13.1, from a truncated run; on Web read
-  after the engine ran the whole input in 1024-token windows). Either way an
-  over-long chunk still costs a full embedding before it is refused: split
-  before embedding.
+  `EmbeddingInputTooLongException` with the exact `actualTokens`. An over-long
+  chunk still costs a full embedding before it is refused: split before
+  embedding.
 - It runs on CPU natively (`activeBackend` is `PreferredBackend.cpu`) and on
   WebGPU on Web (`PreferredBackend.gpu`), and refuses `PreferredBackend.npu`:
-  the NPU runs the per-SoC bundles (next section). Native GPU support is
-  enabled in code (`native_hosts.dart`) per host and bundle: Linux x64 for the
-  270m, 440m and 740m; Windows x64 for the 270m; macOS arm64 for the 270m and
-  740m. Other bundle combinations on those GPU hosts throw
-  `EmbeddingLoadException` as unmeasured. The Linux rows were measured on an
-  NVIDIA L4, 2026-10-26 (text 13–14 ms on the GPU vs 84–91 ms on the CPU, min
-  cosine 0.99709) and on a Tesla T4 (32–64 ms vs 232–308 ms, cosine 0.99691),
-  both in [PR #714](https://github.com/DenisovAV/flutter_edge_ai/pull/714);
-  the Windows 270m passed on Panther Lake Arc B390 and Lunar Lake Arc 140V,
-  2026-11-04
-  ([0.19 paid-run report](https://github.com/DenisovAV/flutter_edge_ai/blob/main/doc/research/litertlm-0.19-l1-paid-runs.md));
-  the macOS rows were measured on an M5 Pro, 2026-11-04, at 24 ms
-  ([0.19 phase-1 report](https://github.com/DenisovAV/flutter_edge_ai/blob/main/doc/research/litertlm-0.19-phase1.md)).
-  Only the text tower runs on GPU; 440m/740m vision and audio towers run on CPU
-  beside it. On iOS, Android and Linux arm64, `gpu` is not applied and the
-  embedder runs on CPU with core's notice. Web vectors therefore
-  differ slightly from native ones — measured min cos about 0.995 for text and
-  0.998 for images against the native CPU vectors — and retrieval across
-  platforms holds: web queries find natively embedded images and native
-  queries find web-embedded images, top-1 10/10 on the example's ten scenes.
-  Natively it keeps a weight cache of about 71 MB, on top of the 165 MB
-  bundle, in the app's cache directory: never backed up, and rebuilt at the
-  next load if the OS clears it. A load whose cache file cannot be created (a
-  path past Windows MAX_PATH, a directory the app cannot write to, possibly no
-  free space at all) still runs, slower and larger, with a printed warning;
-  `LiteRtEmbeddingBackend(requireWeightCache: true)`
-  (`flutter_edge_ai_litertlm` 1.14.0) refuses it with `EmbeddingLoadException`
-  instead — on CPU, and on the NPU with declared audio. A disk that fills
-  while the cache is being written aborts the process in native code
-  (XNNPack); no flag catches that. Web keeps no weight cache and ignores the
-  flag, and so does a `.tflite` embedder (EmbeddingGemma 1, Gecko); each says
-  so once, in a debug-build log line.
+  the NPU runs the per-SoC bundles (below).
+- `preferredBackend: PreferredBackend.gpu` runs the text tower on the GPU: on
+  Linux x64 with the 270m, 440m and 740m, on macOS arm64 with the 270m and
+  740m, on Windows x64 with the 270m. Another bundle on these hosts throws
+  `EmbeddingLoadException`; so does a GPU that cannot run it (no fallback to
+  the CPU). The vision and audio towers stay on the CPU. On iOS, Android and
+  Linux arm64 `gpu` is not applied: the embedder runs on the CPU with core's
+  notice.
+- GPU and Web vectors are close to the native CPU ones, not identical: give a
+  GPU index its own profile id. Retrieval between Web and native CPU vectors
+  works.
+- Natively the engine keeps weight caches (71 MB for the 270m, beside its
+  165 MB bundle) in the app's cache directory: never backed up, rebuilt at the
+  next load if the OS clears them. A load whose cache file cannot be created (a
+  path past Windows MAX_PATH, a directory the app cannot write to) still runs,
+  slower and with more memory, and prints a warning;
+  `LiteRtEmbeddingBackend(requireWeightCache: true)` refuses it with
+  `EmbeddingLoadException` instead. A disk that fills while the cache is being
+  written aborts the process in native code; no flag catches that. The flag
+  does nothing on Web and for a `.tflite` embedder, and on the NPU it covers
+  only an audio tower that runs on the CPU.
 - EmbeddingGemma 1, 2 and Gecko all produce 768-d vectors but are different
   spaces: give each its own location and profile ID — the dimension check alone
   cannot tell them apart. `FlutterEdgeAiActiveEmbedder.forActiveModel` already
@@ -330,13 +304,8 @@ final eg2Index = await rag.open(
 EmbeddingGemma 2 is trained with Matryoshka representation learning: the first
 128, 256 or 512 values of its 768-d text vector, L2-normalized again, are an
 embedding of their own. There is no API for it, and none is needed: take the
-first N values of the vector the embedder returns and normalize them.
-Measured 2026-10-22 on the 270m bundle (CPU, the ten golden texts): this is
-the same vector LiteRT-LM's own `output_size` option returns (cos 1.000000 at
-128, 256 and 512), each query still ranks its document first (5/5), and the
-minimum cosine to Sentence Transformers fp32 cut to the same size is 0.976
-(512) to 0.986 (128), against 0.977 at the full 768.
-Images and audio were not measured; keep truncation to text.
+first N values of the vector the embedder returns and normalize them. Use it
+for text vectors only, not for images or audio.
 
 ```dart
 import 'dart:math' as math;
@@ -410,11 +379,10 @@ final index = await rag.open(
 );
 ```
 
-Only Matryoshka-trained models keep their quality this way. EmbeddingGemma 1,
-Gecko, MiniLM and the GGUF EmbeddingGemma 2 were not measured here; do not
-truncate a model without measuring it.
+Only Matryoshka-trained models keep their quality this way: do not truncate the
+vectors of EmbeddingGemma 1, Gecko or MiniLM.
 
-### EmbeddingGemma 2 on a Qualcomm NPU (`flutter_edge_ai_litertlm` 1.13.1)
+### EmbeddingGemma 2 on a Qualcomm NPU
 
 The same repos hold each bundle compiled for one SoC's NPU
 (`embeddinggemma-2-text-270m_Qualcomm_SM8850.litertlm`,
@@ -422,7 +390,7 @@ The same repos hold each bundle compiled for one SoC's NPU
 Qualcomm Android (arm64) and Qualcomm Linux arm64, in an app whose pubspec (the
 workspace root's, for a workspace member) sets
 `hooks: user_defines: litertlm_dart: qualcomm_npu: true` (the flag
-the LLM NPU path uses; `flutter_edge_ai_litertlm:` before 1.21.0), loaded with `preferredBackend: PreferredBackend.npu`:
+the LLM NPU path uses), loaded with `preferredBackend: PreferredBackend.npu`:
 
 ```dart
 const eg2Revision = '9be6e8b90982095dc05c2bd162e4b954ee4dbac7';
@@ -460,17 +428,15 @@ final npuIndex = await rag.open(
 );
 ```
 
-- Run on device: SM8850, SM8650 and QCS8275. Google also publishes SM8550,
-  SM8750 (accepted by the loader, not run by us), Intel PTL (Windows, below),
-  Tensor G5/G6 (below; G6 run, G5 not) and MediaTek MT6991/MT6993 (below).
-  Per build: https://flutteredge.ai/docs/registry. What a bundle targets is
-  read from the bundle.
-- Its vectors are close to the CPU bundle's, not equal (SM8650: cosine
-  0.79–0.86 for a few words, 0.99 from about 200 words; images 0.86–0.88), so
-  never compare NPU vectors with CPU ones; within the NPU space retrieval
-  holds (text → image 10/10).
+- Qualcomm bundles exist for SM8550, SM8650, SM8750, SM8850 and QCS8275.
+  Intel, Google Tensor and MediaTek ones are below. Each build:
+  https://flutteredge.ai/docs/registry. What a bundle targets is read from the
+  bundle, not from its name.
+- Its vectors are close to the CPU bundle's, not equal, so never compare NPU
+  vectors with CPU ones; within the NPU space retrieval works, text to image
+  included.
 - Nothing falls back: a per-SoC bundle without `npu`, the generic bundle with
-  `npu`, `npu` on iOS/macOS/Linux x64/Web, a Qualcomm bundle on Windows, a
+  `npu`, `npu` on iOS, macOS, Linux x64 and Web, a Qualcomm bundle on Windows, a
   Tensor or MediaTek bundle off Android, a build without the bundle vendor's flag
   (`qualcomm_npu`, `google_tensor_npu`, `mediatek_npu`), a device without a
   reachable NPU of
@@ -483,38 +449,27 @@ final npuIndex = await rag.open(
 - Give an NPU index its own profile id (above); never open a CPU index with an
   NPU embedder or the reverse. `FlutterEdgeAiActiveEmbedder.forActiveModel`
   keys on the file name, so it separates them by itself.
-- **Intel Panther Lake (Windows x64, `flutter_edge_ai_litertlm` 1.13.2).** `…_Intel_PTL.litertlm` (270m, 440m, 740m) loads the
-  same way with `preferredBackend: PreferredBackend.npu`, with no opt-in flag:
-  every Windows x64 build carries the Intel stack (LiteRtDispatch.dll,
-  OpenVINO, TBB) beside the executable, and its absence is refused by name.
-  Profile id: the CPU text id plus `-npu-ptl`, shared by the 270m, the 440m and
-  the 740m.
-  An Intel bundle on Android or Linux is refused. The 270m was measured on a
-  Panther Lake PC (2026-10-21, OpenVINO 2026.4.1, the stack of
-  `flutter_edge_ai_litertlm` 1.17.0; from 1.23.0 the stack is OpenVINO
-  2026.5.0 rc1): 768-dimensional vectors, load about 0.9 s; the 440m is not
-  measured. Each 270m load writes a 74.5 MB weight bank
-  to `%TEMP%` (the 440m's is not measured), deleted when the embedder closes.
-- **Google Tensor G5/G6 (Android arm64, `flutter_edge_ai_litertlm` 1.15.0).**
-  `…_Google_Tensor_G5.litertlm` / `…_Google_Tensor_G6.litertlm` (270m, 440m)
-  load the same way with `preferredBackend: PreferredBackend.npu`, in an app
-  whose pubspec (the workspace root's, for a workspace member) sets
-  `hooks: user_defines: litertlm_dart: google_tensor_npu: true` (the
-  flag the LLM path uses), on
-  a Pixel with that Tensor generation and Android 16 or later, not a BP2A
-  build. Profile id: the CPU text id plus the SoC, e.g. `-npu-tensor_g6`,
-  shared by the 270m and the 440m. Run on a Pixel 11 (Tensor G6) with a debug
-  build; a Tensor G5 and a release-signed build are not run yet.
-- **MediaTek MT6991/MT6993 (Android arm64, `flutter_edge_ai_litertlm` 1.17.0).**
-  `…_MediaTek_MT6991.litertlm` / `…_MediaTek_MT6993.litertlm` are accepted the
-  same way with `preferredBackend: PreferredBackend.npu`, in an app whose pubspec
-  (the workspace root's, for a workspace member) sets
-  `hooks: user_defines: litertlm_dart: mediatek_npu: true`, on a phone with that SoC, Android 12 or later, whose
-  vendor exposes NeuroPilot to apps. Profile id: the CPU text id plus the SoC,
-  e.g. `-npu-mt6991`. Not run on an MT6991/MT6993 phone yet; the LLM path
-  runs on an MT6989.
+- **Intel Panther Lake (Windows x64).** `…_Intel_PTL.litertlm` (270m, 440m,
+  740m) loads the same way with `preferredBackend: PreferredBackend.npu`, with
+  no opt-in flag: every Windows x64 build carries the Intel stack. Profile id:
+  the CPU text id plus `-npu-ptl`, shared by the three bundles. Each load
+  writes a copy of the weights to `%TEMP%` (75 MB for the 270m), deleted when
+  the embedder closes.
+- **Google Tensor G5/G6 (Android arm64).** `…_Google_Tensor_G5.litertlm` /
+  `…_Google_Tensor_G6.litertlm` (270m, 440m) load the same way, in an app whose
+  pubspec (the workspace root's, for a workspace member) sets
+  `hooks: user_defines: litertlm_dart: google_tensor_npu: true`, on a Pixel
+  with that Tensor generation and Android 16 or later, not a BP2A build.
+  Profile id: the CPU text id plus the SoC, e.g. `-npu-tensor_g6`, shared by
+  the 270m and the 440m.
+- **MediaTek MT6991/MT6993 (Android arm64).** `…_MediaTek_MT6991.litertlm` /
+  `…_MediaTek_MT6993.litertlm` load the same way, in an app whose pubspec (the
+  workspace root's, for a workspace member) sets
+  `hooks: user_defines: litertlm_dart: mediatek_npu: true`, on a phone with that
+  SoC and Android 12 or later whose vendor exposes NeuroPilot to apps. Profile
+  id: the CPU text id plus the SoC, e.g. `-npu-mt6991`.
 
-### EmbeddingGemma 2 images (440m; `flutter_edge_ai_litertlm` 1.13.1 native, 1.13.1 Web)
+### EmbeddingGemma 2 images (440m)
 
 The 440m bundle adds a vision encoder to the same text tower, so one model
 embeds both and a text finds photos. Install it like the 270m (ungated):
@@ -566,12 +521,10 @@ await photos.add(
 final hits = await photos.search(query: EmbeddingInput.text('a red bicycle'));
 ```
 
-Pass upright, downscaled images. The engine decodes the file itself, ignores
-EXIF orientation — a portrait phone photo, stored sideways with an orientation
-tag, is embedded lying on its side (measured cos 0.89 against the upright
-picture) — and decodes at full size, which a 12 MP photo pays for. Decode with
-Flutter first: it applies the orientation and decodes straight to the target
-size:
+Pass upright, downscaled images. The engine ignores EXIF orientation, so a
+portrait phone photo stored sideways is embedded lying on its side, and it
+decodes the photo at full size, which costs time and memory. Decode with Flutter
+first: it applies the orientation and downscales straight to the target size:
 
 ```dart
 import 'dart:math' as math;
@@ -603,39 +556,34 @@ page itself: there are no isolates there.
   truncated file of an accepted type reaches the model and fails with
   `EmbeddingEngineException` (`nativeCode` 3 on native; on Web the message
   carries the runtime's reason); the model keeps working.
-- Vision budget: 140 tokens per image by default (closest to the reference
-  model, min cos 0.985 on our test images);
-  `LiteRtEmbeddingBackend(visionTokensPerImage: 70)` — what the model card and
-  Google AI Edge Gallery use — is about twice as fast with slightly lower
-  fidelity (min cos 0.970); give its image indexes their own id (`…-vis70`). Any other value throws `EmbeddingLoadException`. Text vectors
-  do not depend on it. `forActiveModel` ids follow file names only, so an app
-  that changes the budget puts it in the namespace (`'photos-vis70'`).
+- Vision budget: 140 tokens per image by default;
+  `LiteRtEmbeddingBackend(visionTokensPerImage: 70)` is about twice as fast with
+  slightly lower fidelity; give its image indexes their own id (`…-vis70`). Any
+  other value throws `EmbeddingLoadException`. Text vectors do not depend on
+  it. `forActiveModel` ids follow file names only, so an app that changes the
+  budget puts it in the namespace (`'photos-vis70'`).
+- `EmbeddingInput(images: [bytes], visionTokensPerImage: 70)` sets the budget of
+  one request on an engine that supports it; another throws `UnsupportedError`,
+  and a budget the model does not take, or one without an image, throws
+  `ArgumentError`. Vectors of two budgets do not belong in one index.
 - On Web the page's `@litert-lm/core` module has 4 GB of WebAssembly memory,
-  shared with a loaded `.litertlm` LLM. On 0.19.0 the 440m's vision engine
-  loads next to Gemma 4 E2B's GPU export and embeds while a reply streams
-  (measured 2026-11-23). Should a load not fit, the `EmbeddingLoadException`
-  says to close the LLM first.
-- Cost (CPU, measured): 388 MB on disk plus a 218 MB vision weight cache
-  written every time the model loads — also when it only embeds text. The
-  first image adds RAM: about 385 MB on an M4 Pro Mac, about 500 MB on a
-  Pixel 8. Per image at 140 tokens: about 0.35 s on an Apple-silicon Mac,
-  about 2 s on an Android flagship (Pixel 8 Pro 1.8 s, Pixel 8a 2.3 s), more
-  on mid-range phones and rising under sustained load as the phone heats up;
-  70 tokens takes about half. A 440m loaded for text alone still loads its
-  vision tower: apps that embed only text use the 270m. LiteRT-LM's thread
-  setting reaches the text tower only. Close the embedder after a large photo
-  ingest on low-RAM devices.
-- A text query over an image index is sent raw (`TaskType.none`): measured,
-  the retrieval-query prefix found the same photos with a smaller margin. Do
-  not set `queryTask` for it: that applies to text documents only.
+  shared with a loaded `.litertlm` LLM. When a load does not fit, the
+  `EmbeddingLoadException` says to close the LLM first.
+- Cost on the CPU: 388 MB on disk plus a 218 MB vision weight cache, written
+  also when the model only embeds text: apps that embed only text use the 270m.
+  The first image adds 400 to 500 MB of RAM. An image takes about 0.35 s on an
+  Apple-silicon Mac and about 2 s on a flagship phone, more on mid-range phones
+  and as a phone heats up. Close the embedder after a large photo ingest on
+  low-RAM devices.
+- A text query over an image index is sent raw (`TaskType.none`). Do not set `queryTask` for it: that applies to text documents only.
 
-### EmbeddingGemma 2 audio and combined inputs (740m; `flutter_edge_ai_litertlm` 1.13.1 native, 1.13.2 Web)
+### EmbeddingGemma 2 audio and combined inputs (740m)
 
 The 740m bundle (`litert-community/embeddinggemma-2-740m-litert-lm`, revision
 `24d962e906c7d332c6428e71c9676855024569e2`, ungated, 485 MB) has the 440m's
 text and vision towers — the same text and image vectors, so the same profile
 ids — plus an audio encoder. On Web audio and combined inputs run on WebGPU
-(from 1.13.2) with the same formats, limits and errors.
+with the same formats, limits and errors.
 
 ```dart
 import 'package:flutter_edge_ai_rag/flutter_edge_ai_rag.dart';
@@ -664,7 +612,7 @@ final hits = await clips.search(
   query: EmbeddingInput.text('turn off the kitchen lights'),
 );
 
-// Several parts in one vector (flutter_edge_ai 2.3.1), outside an index:
+// Several parts in one vector, outside an index:
 final embedder = await FlutterEdgeAi.getActiveEmbedder(
   supportImage: true,
   supportAudio: true,
@@ -689,22 +637,18 @@ final vector = await embedder.embed(
   order the arguments are written in. Declare every medium it carries. Any
   input with more than one part — several modalities, or several images — is
   a combined input: an engine that embeds one part per vector (every other one
-  here, and EmbeddingGemma 2 on Web before `flutter_edge_ai_litertlm` 1.13.2)
-  refuses it with
+  here) refuses it with
   `UnsupportedEmbeddingCombinationException` before anything is sent.
 - An audio index keeps the text profile id: audio vectors do not depend on the
   vision budget, and the store's `documents` modality keeps it apart from a
   text store. A text query over it is sent raw (`TaskType.none`).
-- Audio vectors are not bit-portable: the audio encoder quantizes activations
-  to 8 bits, so another CPU kernel can move a clip's vector by up to cos 0.05
-  (text and image vectors do not move that way); Web (WebGPU) audio vectors
-  are within cos 0.97 of the native ones. Retrieval holds: every test
-  sentence was found by its text query on every build measured, Web included.
-- Cost (CPU, M4 Pro Mac): 385 MB of weight caches written at every load (text
-  71 MB, vision 218 MB, audio 95 MB), also for text-only use; about 0.2–0.3 s
-  per 3-second clip. On Web (WebGPU, Tesla T4) about 0.3 s per clip after a
-  first one of about 4 s, and no weight cache. Use the 270m for text, the 440m
-  for text and images.
+- Audio vectors vary between builds and platforms more than text and image
+  vectors do (by up to 0.05 in cosine); retrieval still works across them. Do
+  not compare them for equality.
+- Cost on the CPU: 385 MB of weight caches, also for text-only use, and about
+  0.2–0.3 s per 3-second clip on an Apple-silicon Mac. On Web the first clip
+  takes a few seconds while WebGPU compiles, and there is no weight cache. Use
+  the 270m for text, the 440m for text and images.
 
 ## Index and search
 
@@ -763,7 +707,7 @@ batch: it is required for qdrant durability, a Web SQLite durability fence,
 and a no-op on native SQLite. Every field a `Filter` names must be declared in
 `filterSchema`; an undeclared one throws `ArgumentError`.
 
-`removeWhere(filter)` (rag 1.3.0, sqlite 2.3.0, qdrant 2.3.0) removes every
+`removeWhere(filter)` removes every
 document the filter matches and returns the count; it also drops them from the
 text index. To re-index a file, declare a field such as `source`, set it on
 every chunk, and remove by it before adding the new chunks. An empty filter,
@@ -780,7 +724,7 @@ chunk or query is never truncated: `add` and `search` throw
 say by how much. A null `maxInputTokens` means the loaded pass cannot establish
 an effective limit, not that input is unlimited.
 
-## Text and hybrid search (`flutter_edge_ai_rag` 1.2.0, `flutter_edge_ai_sqlite` 2.2.0)
+## Text and hybrid search
 
 ```dart
 import 'package:flutter_edge_ai_rag/flutter_edge_ai_rag.dart';
@@ -802,8 +746,7 @@ final hybrid = await index.searchHybrid(text: 'unpaid invoice'); // RRF, k 60
 ```
 
 - Only stores whose `supportsTextSearch` is true can open with the flag:
-  SQLite (FTS5, all six platforms) and qdrant (its own BM25 index, from
-  `flutter_edge_ai_qdrant` 2.2.0) can; any other store fails the open with
+  SQLite (FTS5, all six platforms) and qdrant (its own BM25 index) can; any other store fails the open with
   `VectorStoreException`. Never fall back to vector-only search silently.
 - `text` is plain user text. `TextSearchResult.relevanceScore` (SQLite:
   `-bm25()`) is higher-is-better and comparable within one call only; never
@@ -859,7 +802,7 @@ final matches = await photos.search(query: EmbeddingInput.text('a red bicycle'))
 ```
 
 The active embedder embeds images with the EmbeddingGemma 2 440m or 740m
-bundle (above; on Web from `flutter_edge_ai_litertlm` 1.13.1). With any other
+bundle (above). With any other
 model — the 270m, EmbeddingGemma 1, Gecko, ONNX, a GGUF —
 `getActiveEmbedder(supportImage: true)`, and therefore `open()` of an image
 index with the active embedder, fails with `EmbeddingLoadException`. A
@@ -868,10 +811,7 @@ index can share one installed model: each adapter declares what it needs, and
 core reloads the embedder once with both.
 
 Cross-modal scores are not on one scale, so mixed corpora use one index per
-modality and the app merges results. Text locations open in both directions
-between this release and flutter_edge_ai_rag 1.0 with the 2.0.x stores. On an
-image or audio location those older releases refuse every open that names a
-profile, legacy adoption, every text operation and a rebind.
+modality and the app merges results.
 
 ## Vector-only and custom embedders
 
@@ -1133,13 +1073,11 @@ location.
 - Copy `web/rag/sqlite3.wasm` from `flutter_edge_ai_sqlite` to the same path in
   the app. Copy the four matching LiteRT embedding files from
   `flutter_edge_ai_litertlm/web/` when that runtime is used, and re-copy all
-  four after every upgrade of it, 1.23.0 included. A copy older than 1.13.0
-  fails `getActiveEmbedder()` with an `EmbeddingLoadException` that names
-  `litert_embeddings.js`. A 1.20.0 to 1.22.2 copy loads without error but lets
-  `@litertjs/core` 2.6.0 run WebGPU at half precision, where EmbeddingGemma
-  300M and Gecko return NaN or zero vectors. Rebuild any web index those
-  embedders built on WebGPU with 1.20.0 to 1.22.2: NaN vectors were refused,
-  zero vectors could be stored.
+  four after every upgrade of it. An outdated copy can fail
+  `getActiveEmbedder()` with an `EmbeddingLoadException` that names
+  `litert_embeddings.js`. A copy from 1.20.0 to 1.22.2 loads, but returns NaN
+  or zero vectors on WebGPU for EmbeddingGemma 300M and Gecko: replace it and
+  rebuild the web indexes it built.
   EmbeddingGemma 2 (`.litertlm`) needs none of those files, only
   `window.litertLm = m;` in the `@litert-lm/core` module script of
   `web/index.html`, and a browser with WebGPU.
@@ -1155,9 +1093,8 @@ location.
 - Vector-only indexes need `openVectors(profile:)`: raw numbers cannot
   identify their embedding space.
 - `EmbeddingInputTooLongException` from `add` or `search`: the text is longer
-  than the embedder's `maxInputTokens`. Split it into smaller chunks; older
-  releases truncated it silently. With EmbeddingGemma 2 its `actualTokens` is
-  the exact count (natively from `flutter_edge_ai_litertlm` 1.13.1).
+  than the embedder's `maxInputTokens`. Split it into smaller chunks. With
+  EmbeddingGemma 2 its `actualTokens` is the exact count.
 - `EmbeddingLoadException` from `open()` of an image index: the installed
   model has no vision encoder — "has no vision encoder; install
   embeddinggemma-2-text-vision-440m" on the 270m — or is not an EmbeddingGemma

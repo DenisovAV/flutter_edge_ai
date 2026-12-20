@@ -80,7 +80,7 @@ ONNX is `x86_64` only. Details, GPU backends and per-feature limits:
 
 ```yaml
 dependencies:
-  flutter_edge_ai: ^2.9.3
+  flutter_edge_ai: ^2.9.4
   flutter_edge_ai_litertlm: ^1.24.1   # or any other engine from the table
 ```
 
@@ -419,6 +419,21 @@ Engines that can report an end use `TurnEnd.endOfSequence`, `outputLimit`,
 that cannot distinguish them. A structured session reports every
 non-`endOfSequence` end as `IncompleteStructuredOutputException`.
 
+After a turn, `chat.lastTurnEnd` says how it ended, `chat.lastTurnMetrics` has
+its tokens, time to first token and decode speed, and `chat.contextTokens()` is
+the number of tokens in the context. Each is null where the engine does not
+report it. `chat.clone()` copies a chat with its history and context on an engine
+that supports it; another throws `UnsupportedError`:
+
+```dart
+await chat.generateChatResponse();
+if (chat.lastTurnEnd == TurnEnd.outputLimit) print('cut at maxOutputTokens');
+print('${chat.lastTurnMetrics?.tokensPerSecond} tokens/s');
+print('${await chat.contextTokens()} of ${chat.maxTokens} tokens');
+
+final branch = await chat.clone(); // independent; close both
+```
+
 `getActiveModel` returns the same model while the active model and its
 arguments stay the same. Another model, or other arguments, builds a new one
 and closes the previous handle. A model whose `close()` has started is not
@@ -476,9 +491,10 @@ type and the field's path, such as `messages[3].images[0]`; the path changes
 when a message is deleted, so build the reference from a content hash of the
 bytes such as SHA-256 (not `bytes.hashCode`, which hashes the object), or the
 path plus an id new for each save. Decoding is strict: an unknown format
-version, a missing or an extra key is a `FormatException`. A transcript with a
-`Message.narration` is format version 2 (2.9.2), which older builds refuse;
-without one it stays version 1.
+version, a missing or an extra key is a `FormatException`. The codec writes the
+lowest version that holds the messages: 3 with a video (2.9.4), 2 with a
+`Message.narration` (2.9.2), else 1. It reads all three; an older build refuses
+a version it does not know.
 
 A tool call's `Message.narration` (2.9.2) is what the model wrote before the
 call in the same turn. It reaches the model on replay through core's prompt

@@ -21,6 +21,7 @@ export 'src/interface.dart'
         SpeechRecognizer,
         SpeechSynthesizer,
         TurnEnd,
+        TurnMetrics,
         supportedLoraRanks;
 export 'src/model_file_manager_interface.dart'
     show ModelFileManager, ModelReplacePolicy;

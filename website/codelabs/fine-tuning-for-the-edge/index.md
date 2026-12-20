@@ -16,8 +16,7 @@ You will fine-tune a small language model on your own laptop, on the CPU, and
 then run it in a Flutter app on an iPhone or a Mac. Your fine-tuned model never
 leaves your machines.
 
-The pipeline has four commands, all from [LiteTune](https://litetune.dev)
-0.12.0:
+The pipeline has four commands, all from [LiteTune](https://litetune.dev):
 
 1. **prepare** splits your rows into a training set and a held-out set, and
    checks that every row fits the context window.
@@ -109,11 +108,11 @@ versions:
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install litetune==0.12.0 pyarrow huggingface_hub
+pip install litetune==0.12.4 pyarrow huggingface_hub
 litetune --version
 ```
 
-The last line must print `litetune 0.12.0`. If your `python3` is older, as the
+The last line must print `litetune 0.12.4`. If your `python3` is older, as the
 one that ships with macOS is, create the environment with
 [uv](https://docs.astral.sh/uv/getting-started/installation/) instead
 (`brew install uv` on a Mac with Homebrew), then run the same `pip install`:
@@ -368,10 +367,7 @@ What each one does:
 
 * **prepare** holds out a fifth of the rows, 120 of 600, and measures every row
   with the base model's tokenizer. A row longer than the 512-token context is
-  named, not cut. **Exit code 4 here is expected**: in LiteTune 0.12.0,
-  `prepare` on these text and JSON rows ends with exit code 4,
-  `could_not_check`, although the split it writes is complete. `run.sh` goes on
-  when `data/train.jsonl` and `data/heldout.jsonl` are there.
+  named, not cut. It writes `data/train.jsonl` and `data/heldout.jsonl`.
 * **tune** trains a LoRA adapter for two epochs at LiteTune's default LoRA
   learning rate, 2e-4, and writes the merged model to `tuned/model`.
   `--prompt-mode runtime_rendered` means the prompts are plain text and the

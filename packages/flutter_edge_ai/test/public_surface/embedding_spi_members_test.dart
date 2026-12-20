@@ -122,9 +122,19 @@ const _speechTypes = [
 
 final _speechGolden = File('test/public_surface/speech_spi_members.golden.txt');
 
-/// What an engine's session implements (engine.dart): core's chat calls
-/// these members, so a change to them is reviewed.
-const _sessionTypes = ['InferenceModelSession'];
+/// What an engine's model, session and hooks implement, and the values they
+/// exchange with core's chat (engine.dart): a change to them is reviewed.
+const _sessionTypes = [
+  'InferenceModel',
+  'InferenceModelSession',
+  'InferenceChat',
+  'ChatTurnHooks',
+  'EngineTurn',
+  'SessionRequest',
+  'ChatRequest',
+  'TurnOptions',
+  'TurnMetrics',
+];
 
 final _sessionGolden = File(
   'test/public_surface/session_spi_members.golden.txt',

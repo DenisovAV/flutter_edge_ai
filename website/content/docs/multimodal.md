@@ -1,6 +1,6 @@
 ---
 title: Multimodal
-description: Send image and audio input to models with a vision or audio encoder, e.g. Gemma 4 and Gemma 3n.
+description: Send image, audio and video input to models with a vision or audio encoder, e.g. Gemma 4 and Gemma 3n.
 meta:
   - property: og:image
     content: https://flutteredge.ai/images/og-image.png
@@ -80,6 +80,21 @@ if (message.hasImage) {
   print('This message contains an image');
 }
 ```
+
+### Vision tokens per image
+
+`visualTokenBudget` on `openChat` or `openSession` sets how many vision tokens
+an image may take. A smaller budget can speed up image processing at the cost of
+detail. The model file decides which values it takes (Gemma 4 E2B: 70, 140 and
+280); left unset, it uses its own default:
+
+```dart
+final chat = await model.openChat(supportImage: true, visualTokenBudget: 140);
+```
+
+A value the model file does not have, or a budget on a chat without images,
+throws `ArgumentError`. This option and [video](#video) need an engine that
+supports them; another throws `UnsupportedError`.
 
 <Info>
 
@@ -186,6 +201,30 @@ every order.
 
 Only the native `.litertlm` engine reads it. The measurements are in the
 [`flutter_edge_ai_litertlm` README](https://pub.dev/packages/flutter_edge_ai_litertlm#multimodal-order).
+
+## Video
+
+`Message.withVideo` sends a video as frames: encoded images in order, like the
+images of `Message.withImages`. `fps` is how many frames per second they stand
+for; left out, the engine uses its default.
+
+```dart
+// frames: List<Uint8List>, one JPEG or PNG per frame
+await chat.addQueryChunk(Message.withVideo(
+  text: 'What happens in this clip?',
+  frames: frames,
+  fps: 1,
+  isUser: true,
+));
+final response = await chat.generateChatResponse();
+```
+
+flutter_edge_ai does not decode video files: extract the frames first. A chat
+refuses the message before it changes anything when its session takes no video.
+An empty `frames`, or an `fps` that is not finite and above 0, throws
+`ArgumentError`. The message's `type` stays `MessageType.text`, so check
+`message.videoFrames.isNotEmpty`. The chat counts each frame as one image when it
+estimates the context, so send few frames and a large `maxTokens`.
 
 ## Vision and audio with the text model on the NPU
 

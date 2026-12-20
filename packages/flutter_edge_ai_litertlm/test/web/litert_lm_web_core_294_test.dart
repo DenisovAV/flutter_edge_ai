@@ -35,12 +35,18 @@ class _Resolver implements WebModelSourceResolver {
 /// A page whose conversations answer "ok" and end their stream with [ending]
 /// (none when null).
 class _Page {
-  _Page({this.ending, this.beforeReply});
+  _Page({this.ending, this.beforeReply, this.callFirst = false});
 
   final Map<String, Object?>? ending;
 
   /// What the model takes before its first chunk.
   final Duration? beforeReply;
+
+  /// A tool call before the answer.
+  final bool callFirst;
+
+  /// What opening a conversation takes.
+  Duration opening = Duration.zero;
 
   /// Engines created.
   int engines = 0;
@@ -58,6 +64,19 @@ class _Page {
       ..['sendMessageStream'] = ((JSAny? message, [JSAny? options]) {
         texts.add('${message.dartify()}');
         final chunks = [
+          if (callFirst)
+            {
+              'role': 'assistant',
+              'tool_calls': [
+                {
+                  'type': 'function',
+                  'function': {
+                    'name': 'get_weather',
+                    'arguments': <String, Object?>{},
+                  },
+                },
+              ],
+            },
           {
             'role': 'assistant',
             'content': [
@@ -96,7 +115,7 @@ class _Page {
       ..['settings'] = {'backend': 2, 'maxNumTokens': 4096}.jsify()
       ..['createConversation'] = ((JSAny? options) {
         created.add(options.dartify()! as Map<Object?, Object?>);
-        return Future<JSObject>.value(_conversation()).toJS;
+        return Future<JSObject>.delayed(opening, _conversation).toJS;
       }).toJS
       ..['close'] = (() => Future<void>.value().toJS).toJS;
     final constructor = globalContext.callMethod<JSObject>(
@@ -201,7 +220,7 @@ void main() {
   });
 
   test('a message that waits for another session\'s reply counts its time to '
-      'the first token from its own send', () async {
+      'the first token with the wait, as natively', () async {
     final page = _Page(
       beforeReply: const Duration(milliseconds: 300),
       ending: _ending('stop'),
@@ -216,8 +235,46 @@ void main() {
     // The first reply takes three reads of 300 ms.
     expect(
       (await replies.last.metrics)!.timeToFirstToken!.inMilliseconds,
-      inInclusiveRange(290, 800),
+      inInclusiveRange(1150, 5000),
     );
+  });
+
+  test('opening the conversation again for a replayed history is not in the '
+      'time to the first token, as natively', () async {
+    final page = _Page(ending: _ending('stop'));
+    final session = await page.model().openSession();
+    await session.addQueryChunk(_hi);
+    await session.addQueryChunk(const Message(text: 'Hello.'));
+    await session.addQueryChunk(_hi);
+    page.opening = const Duration(milliseconds: 600);
+    final turn = session.startTurn();
+    await turn.text.drain<void>();
+    expect(page.created, hasLength(2));
+    expect(
+      (await turn.metrics)!.timeToFirstToken!.inMilliseconds,
+      lessThan(500),
+    );
+  });
+
+  test('a reply that starts with a tool call, which comes whole, has no time '
+      'to the first token', () async {
+    final page = _Page(
+      callFirst: true,
+      ending: _ending('stop', {
+        'module_name': 'LLM',
+        'metrics': {'plain_steps': 12},
+        'latencies_us': {'plain_step_time': 400000},
+      }),
+    );
+    final session = await page.model().openEngineSession(
+      SessionRequest(tools: _tools),
+    );
+    await session.addQueryChunk(_hi);
+    final turn = session.startTurn();
+    await turn.text.drain<void>();
+    final metrics = (await turn.metrics)!;
+    expect(metrics.timeToFirstToken, isNull);
+    expect(metrics.outputTokens, 12);
   });
 
   group('the thinking budget', () {
@@ -401,5 +458,56 @@ void main() {
     expect(await session.contextTokens(), 10);
     await session.close();
     await expectLater(session.contextTokens(), throwsStateError);
+  });
+
+  test('the tokens in the context are unknown from a stop until a reply '
+      'reaches its end, in a copy too', () async {
+    final page = _Page(
+      beforeReply: const Duration(milliseconds: 20),
+      ending: _ending('stop'),
+    );
+    final session = await page.model().openSession();
+    Future<void> reply() async {
+      await session.addQueryChunk(_hi);
+      await session.getResponse();
+    }
+
+    await reply();
+    expect(await session.contextTokens(), isNotNull);
+
+    for (final cancel in [true, false]) {
+      await session.addQueryChunk(_hi);
+      if (cancel) {
+        await session.startTurn().text.first;
+      } else {
+        final turn = session.startTurn();
+        final text = turn.text.drain<void>();
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        await session.stopGeneration();
+        await text;
+        expect(await turn.end, TurnEnd.stopped);
+      }
+      expect(await session.contextTokens(), isNull, reason: 'cancel $cancel');
+      final copy = await session.cloneSession();
+      expect(await copy.contextTokens(), isNull);
+
+      await reply();
+      expect(await session.contextTokens(), isNotNull);
+      // Nothing left to stop.
+      await session.stopGeneration();
+      expect(await session.contextTokens(), isNotNull);
+    }
+  });
+
+  test('the tokens in the context are unknown after a stop that the runtime '
+      'answers with the end of the stream alone', () async {
+    final session = await _Page(
+      beforeReply: const Duration(milliseconds: 50),
+    ).model().openSession();
+    await session.addQueryChunk(_hi);
+    await for (final _ in session.startTurn().text) {
+      await session.stopGeneration();
+    }
+    expect(await session.contextTokens(), isNull);
   });
 }

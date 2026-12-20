@@ -215,7 +215,7 @@ own tools prompt carries it. On Gemma 4 and FunctionGemma:
 | `Message.withVideo` | Qwen4 exported with temporal vision inputs, loaded with image support | refused |
 | `chat.clone()` | yes | yes |
 | `chat.lastTurnEnd` | yes; null for a finished GPU_ARTISAN turn with `maxOutputTokens` | a full context, a stop, or a reply without `maxOutputTokens`; else null |
-| `chat.lastTurnMetrics` | all four numbers; no input tokens after a thought | no input tokens |
+| `chat.lastTurnMetrics` | all four numbers; no input tokens after a thought in a chat without tools | no input tokens |
 | `chat.contextTokens()` | null on sessions that replay | yes |
 | `EmbeddingInput(visionTokensPerImage:)` | EmbeddingGemma 2 440m and 740m | the same |
 
@@ -232,11 +232,12 @@ Refused means `UnsupportedError`, before anything is sent.
 - A copy counts towards `maxConcurrentSessions`.
 - A video's frames have one size; without `fps` they count as 2 per second.
 - `lastTurnMetrics` is null after a stopped or failed turn. `timeToFirstToken`
-  runs from the send to the first chunk, image and audio encoding included.
-  `inputTokens` is what the turn read: a first turn and a replayed history
+  runs from the send to the first chunk, image and audio encoding and a wait for
+  another chat's reply included; it is null for a reply that starts with a tool
+  call. `inputTokens` is what the turn read: a first turn and a replayed history
   count the system instruction, the tools and the history too.
-- Natively `contextTokens()` can also be null after a stop, until the next
-  message: LiteRT-LM then reads the history again with it.
+- After a stop `contextTokens()` can be null until the next reply: LiteRT-LM
+  reads the history again with the next message.
 - One embedding request takes 70 or 140 vision tokens per image, up to the
   embedder's own budget. On an NPU it takes the embedder's own only.
 

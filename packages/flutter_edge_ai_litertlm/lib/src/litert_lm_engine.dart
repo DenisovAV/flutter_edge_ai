@@ -90,10 +90,11 @@ class LiteRtLmEngine
   /// The minimum severity of LiteRT-LM's own native log, set before every
   /// engine this one creates, on Android, iOS, macOS, Linux and Windows. The
   /// level is process-wide: engines with different values override each other,
-  /// and null leaves whatever level the process has, LiteRT-LM's default until an engine sets one. Other native
-  /// loggers in the process (LiteRT's, the GPU and NPU drivers') are not
-  /// covered. Above `info`, debug builds lose the INFO lines from which a
-  /// failed create names the backend a model requires.
+  /// and null leaves whatever level the process has, LiteRT-LM's default until
+  /// an engine sets one. Other native loggers in the process (LiteRT's, the
+  /// GPU and NPU drivers') are not covered. Above `info`, debug builds lose
+  /// the INFO lines from which a failed create names the backend a model
+  /// requires.
   final LiteRtLmLogLevel? nativeLogLevel;
 
   /// The most tokens one generation may spend thinking, in every model this

@@ -20,6 +20,7 @@ class _Handle implements ConversationHandle, ConversationStateAccess {
     this.end,
     this.benchmark,
     this.thought,
+    this.callFirst = false,
     this.beforeReply,
   });
 
@@ -29,6 +30,9 @@ class _Handle implements ConversationHandle, ConversationStateAccess {
 
   /// A thought streamed before the answer.
   final String? thought;
+
+  /// A tool call before the answer.
+  final bool callFirst;
 
   /// What the model takes before its first chunk.
   final Duration? beforeReply;
@@ -51,6 +55,10 @@ class _Handle implements ConversationHandle, ConversationStateAccess {
     if (beforeReply case final wait?) await Future<void>.delayed(wait);
     if (thought case final thought?) {
       yield '{"role":"assistant","channels":{"thought":"$thought"}}';
+    }
+    if (callFirst) {
+      yield '{"role":"assistant","tool_calls":[{"type":"function",'
+          '"function":{"name":"get_weather","arguments":{}}}]}';
     }
     yield '{"role":"assistant","content":[{"type":"text","text":"ok"}]}';
     if (finishReason case final reason?) {
@@ -95,6 +103,7 @@ FfiInferenceModelSession _session(
   _Handle handle, {
   ModelType modelType = ModelType.gemma4,
   int? maxOutputTokens,
+  bool filtersThoughts = false,
   bool enableThinking = false,
   int? thinkingTokenBudget,
   lm.RepetitionPenaltyConfig? repetitionPenalty,
@@ -111,6 +120,7 @@ FfiInferenceModelSession _session(
     supportAudio: false,
     supportVideo: supportVideo,
     maxOutputTokens: maxOutputTokens,
+    filtersThoughts: filtersThoughts,
     enableThinking: enableThinking,
     thinkingTokenBudget: thinkingTokenBudget,
     repetitionPenalty: repetitionPenalty,
@@ -128,6 +138,7 @@ FfiInferenceModel _model({
   int? thinkingTokenBudget,
   int? maxConcurrentSessions,
   bool supportVideo = false,
+  bool? linearAttentionState = false,
 }) {
   final model = ffiModelForClient(
     ffiClient: LiteRtLmFfiClient(),
@@ -138,6 +149,7 @@ FfiInferenceModel _model({
     supportVideo: supportVideo,
     thinkingTokenBudget: thinkingTokenBudget,
     maxConcurrentSessions: maxConcurrentSessions,
+    linearAttentionState: linearAttentionState,
     onClose: () {},
   );
   addTearDown(model.close);
@@ -192,8 +204,11 @@ void main() {
       maxNumTokens: 1024,
     );
 
-    Future<TurnMetrics?> metricsOf(_Handle handle) async {
-      final session = _session(handle);
+    Future<TurnMetrics?> metricsOf(
+      _Handle handle, {
+      bool filtersThoughts = false,
+    }) async {
+      final session = _session(handle, filtersThoughts: filtersThoughts);
       await session.addQueryChunk(_hi);
       final turn = session.startTurn();
       await turn.text.drain<void>();
@@ -222,14 +237,30 @@ void main() {
       );
     });
 
-    test('leave the input out after a thought: LiteRT-LM\'s last prefill may '
-        'be the answer it put back without the thought', () async {
+    test('leave the input out after a thought LiteRT-LM takes out of the '
+        'context: its last prefill may be the answer it put back', () async {
+      for (final (thought, filters, input) in [
+        ('Hm.', true, null),
+        ('Hm.', false, 20),
+        (null, true, 20),
+      ]) {
+        final metrics = (await metricsOf(
+          _Handle(benchmark: benchmark(), thought: thought),
+          filtersThoughts: filters,
+        ))!;
+        expect(metrics.inputTokens, input, reason: '$thought, $filters');
+        expect(metrics.outputTokens, 8);
+        expect(metrics.timeToFirstToken, isNotNull);
+      }
+    });
+
+    test('have no time to the first token when the reply starts with a tool '
+        'call, which comes whole', () async {
       final metrics = (await metricsOf(
-        _Handle(benchmark: benchmark(), thought: 'Hm.'),
+        _Handle(benchmark: benchmark(), callFirst: true),
       ))!;
-      expect(metrics.inputTokens, isNull);
+      expect(metrics.timeToFirstToken, isNull);
       expect(metrics.outputTokens, 8);
-      expect(metrics.timeToFirstToken, isNotNull);
     });
 
     test('LiteRT-LM did not measure are null, not 0', () async {
@@ -254,6 +285,32 @@ void main() {
         isNull,
       );
     });
+  });
+
+  test('LiteRT-LM takes thoughts out of the context of a session without '
+      'tools, its copy included, where the engine does', () async {
+    Future<bool> filters({
+      bool? linearAttentionState = false,
+      List<Tool> tools = const [],
+      bool copy = false,
+    }) async {
+      final session = await _model(
+        linearAttentionState: linearAttentionState,
+      ).openSession(tools: tools);
+      return ((copy ? await session.cloneSession() : session)
+              as FfiInferenceModelSession)
+          .filtersThoughts;
+    }
+
+    const tool = Tool(
+      name: 'get_weather',
+      description: 'The weather',
+      parameters: {'type': 'object', 'properties': <String, Object?>{}},
+    );
+    expect(await filters(), isTrue);
+    expect(await filters(copy: true), isTrue);
+    expect(await filters(tools: [tool]), isFalse);
+    expect(await filters(linearAttentionState: true), isFalse);
   });
 
   group('the thinking budget', () {

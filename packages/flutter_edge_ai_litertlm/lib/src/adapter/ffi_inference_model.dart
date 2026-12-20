@@ -145,7 +145,6 @@ base class FfiInferenceModel extends InferenceModel {
   /// Whether LiteRT-LM may strip a finished reply's thought from the KV
   /// cache of a conversation without tools ([lm.Engine.filtersChannelContent]);
   /// one with tools keeps its thoughts.
-  @visibleForTesting
   bool get filterChannelContent => engineFiltersChannelContent(engine);
   final ModelType modelType;
 
@@ -556,6 +555,7 @@ base class FfiInferenceModel extends InferenceModel {
         conversation: conversation,
         reopenWith: open,
         declaresTools: sessionTools.isNotEmpty,
+        filtersThoughts: filterChannelContent && sessionTools.isEmpty,
         userTurnToolChoice: userTurnToolChoice,
         multimodalOrder: multimodalOrder,
         thinkingTokenBudget: thinkingTokenBudget,
@@ -686,6 +686,7 @@ base class FfiInferenceModel extends InferenceModel {
       reopenWith: open,
       cloneWith: _cloneSession,
       declaresTools: sessionTools.isNotEmpty,
+      filtersThoughts: filterChannelContent && sessionTools.isEmpty,
       multimodalOrder: multimodalOrder,
       thinkingTokenBudget: request.thinkingTokenBudget ?? thinkingTokenBudget,
       repetitionPenalty: repetitionPenalty,
@@ -973,6 +974,7 @@ base class FfiInferenceModelSession extends InferenceModelSession
     this.reopenWith,
     this.cloneWith,
     required this.declaresTools,
+    required this.filtersThoughts,
     required this.modelType,
     required this.fileType,
     required this.supportImage,
@@ -1000,6 +1002,7 @@ base class FfiInferenceModelSession extends InferenceModelSession
           reopenWith: reopenWith,
           cloneWith: cloneWith,
           declaresTools: declaresTools,
+          filtersThoughts: filtersThoughts,
           modelType: modelType,
           fileType: fileType,
           supportImage: supportImage,
@@ -1052,6 +1055,10 @@ base class FfiInferenceModelSession extends InferenceModelSession
   /// LiteRT-LM refuses a tool message on a conversation that declares no
   /// tools.
   final bool declaresTools;
+
+  /// LiteRT-LM takes a finished reply's thought out of the context: it
+  /// rewinds to the end of the message and prefills the answer alone.
+  final bool filtersThoughts;
 
   final ModelType modelType;
   final ModelFileType fileType;
@@ -1557,7 +1564,8 @@ base class FfiInferenceModelSession extends InferenceModelSession
       }
       if (chunk.channels.isNotEmpty) stop.carriedThought = true;
       if (firstChunkMs == null) {
-        stop.timeToFirstToken = genSw.elapsed;
+        // A tool call comes whole, long after the first token.
+        if (chunk.toolCalls.isEmpty) stop.timeToFirstToken = genSw.elapsed;
         firstChunkMs = genSw.elapsedMilliseconds;
         runtimeLog(
           '[FfiInferenceModelSession/perf] time-to-first-chunk (prefill): ${firstChunkMs}ms',
@@ -1742,7 +1750,7 @@ base class FfiInferenceModelSession extends InferenceModelSession
             : liteRtLmTurnMetrics(
                 conversationNativeBenchmark(conversation),
                 timeToFirstToken: stop.timeToFirstToken,
-                carriedThought: stop.carriedThought,
+                thoughtFiltered: filtersThoughts && stop.carriedThought,
               ),
       ),
     );

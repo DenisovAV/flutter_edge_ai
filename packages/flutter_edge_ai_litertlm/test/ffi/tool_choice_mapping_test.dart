@@ -326,6 +326,16 @@ void main() {
     );
   });
 
+  test('a legacy session keeps its thoughts in the context with tools, as an '
+      'open one', () async {
+    final model = _model(ModelType.gemma4);
+    for (final (tools, filters) in [(_tools, false), (<Tool>[], true)]) {
+      final legacy = await model.createSession(tools: tools);
+      expect((legacy as FfiInferenceModelSession).filtersThoughts, filters);
+      await legacy.close();
+    }
+  });
+
   test('a legacy session takes video where an open one does', () async {
     for (final takesVideo in [true, false]) {
       final model = ffiModelForClient(

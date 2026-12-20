@@ -173,13 +173,13 @@ TurnReport liteRtLmTurnReport(
 
 /// The last turn's numbers: [timeToFirstToken] as the session measured it,
 /// the rest from [benchmark], LiteRT-LM's record of a conversation turn by
-/// turn. No input tokens for a reply that [carriedThought]: LiteRT-LM then
-/// prefills the answer again without the thought, in the background, and
-/// records that as the last prefill.
+/// turn. No input tokens for a reply whose thought was [thoughtFiltered] out
+/// of the context: LiteRT-LM then prefills the answer again without it, in
+/// the background, and records that as the last prefill.
 TurnMetrics? liteRtLmTurnMetrics(
   NativeBenchmark? benchmark, {
   required Duration? timeToFirstToken,
-  required bool carriedThought,
+  required bool thoughtFiltered,
 }) {
   final prefill = benchmark?.prefill.lastOrNull;
   final decode = benchmark?.decode.lastOrNull;
@@ -187,7 +187,7 @@ TurnMetrics? liteRtLmTurnMetrics(
     return null;
   }
   return TurnMetrics(
-    inputTokens: carriedThought ? null : prefill?.tokens,
+    inputTokens: thoughtFiltered ? null : prefill?.tokens,
     outputTokens: decode?.tokens,
     timeToFirstToken: timeToFirstToken,
     tokensPerSecond: _speed(decode?.tokensPerSecond),

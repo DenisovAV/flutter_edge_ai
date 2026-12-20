@@ -91,6 +91,7 @@ FfiInferenceModelSession ffiSessionForHandle({
   int? thinkingTokenBudget,
   lm.RepetitionPenaltyConfig? repetitionPenalty,
   int? maxOutputTokens,
+  bool filtersThoughts = false,
   List<lm.Tool> tools = const [],
   lm.ToolChoice? userTurnToolChoice,
   String? toolChoiceRefusal,
@@ -99,6 +100,7 @@ FfiInferenceModelSession ffiSessionForHandle({
   required VoidCallback onClose,
 }) => FfiInferenceModelSession(
   declaresTools: tools.isNotEmpty,
+  filtersThoughts: filtersThoughts,
   reopenWith: reopenWith,
   conversation: conversationForTest(
     handle,

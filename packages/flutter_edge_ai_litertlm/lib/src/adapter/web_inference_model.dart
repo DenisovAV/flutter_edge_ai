@@ -710,6 +710,7 @@ base class LiteRtLmWebSession extends InferenceModelSession
         .._queryBuffer.write(_queryBuffer)
         .._stagedMessages.addAll(_stagedMessages)
         .._tookTurn = _tookTurn
+        .._lastReplyStopped = _lastReplyStopped
         .._pendingImages.addAll(_pendingImages)
         .._pendingAudio = _pendingAudio
         .._pendingToolResponses.addAll(_pendingToolResponses)
@@ -773,6 +774,9 @@ base class LiteRtLmWebSession extends InferenceModelSession
 
   /// [stopGeneration] was called during the current turn.
   bool _stopAsked = false;
+
+  /// The last reply was stopped before its end.
+  bool _lastReplyStopped = false;
 
   final StringBuffer _queryBuffer = StringBuffer();
   bool _isCancelled = false;
@@ -947,6 +951,7 @@ base class LiteRtLmWebSession extends InferenceModelSession
     _isCancelled = false;
 
     final controller = StreamController<String>();
+    // Runs through the wait for another session's reply, as natively.
     final genSw = Stopwatch();
     int? firstChunkMs;
     var chunkCount = 0;
@@ -982,11 +987,15 @@ base class LiteRtLmWebSession extends InferenceModelSession
       if (!controller.isClosed) controller.close();
       final sub = turn;
       turn = null;
-      // The conversation winds the turn down on its own.
-      if (sub != null) unawaited(sub.cancel());
+      if (sub != null) {
+        _lastReplyStopped = true;
+        // The conversation winds the turn down on its own.
+        unawaited(sub.cancel());
+      }
     }
 
     controller.onListen = () async {
+      genSw.start();
       try {
         await generationMutex.acquire();
         mutexHeld = true;
@@ -1018,12 +1027,12 @@ base class LiteRtLmWebSession extends InferenceModelSession
             );
           }
           _conversation = reopened;
+          genSw.reset();
           if (_isCancelled || controller.isClosed) {
             letGo();
             return;
           }
         }
-        genSw.start();
         turn = conversation
             .sendMessageStream(message)
             .listen(
@@ -1038,7 +1047,10 @@ base class LiteRtLmWebSession extends InferenceModelSession
                   return;
                 }
                 if (firstChunkMs == null) {
-                  marker.timeToFirstToken = genSw.elapsed;
+                  // A tool call comes whole, long after the first token.
+                  if (piece.toolCalls.isEmpty) {
+                    marker.timeToFirstToken = genSw.elapsed;
+                  }
                   firstChunkMs = genSw.elapsedMilliseconds;
                   if (kDebugMode) {
                     edgeAiLog(
@@ -1073,6 +1085,7 @@ base class LiteRtLmWebSession extends InferenceModelSession
               },
               onDone: () {
                 turn = null;
+                _lastReplyStopped = _isCancelled;
                 if (!_isCancelled) {
                   if (accumulateRaw) {
                     _lastRawResponse = rawBuffer!.toString();
@@ -1170,13 +1183,16 @@ base class LiteRtLmWebSession extends InferenceModelSession
     );
   }
 
+  /// The runtime's count; null after a stop until a reply reaches its end, as
+  /// natively: the runtime counts no stopped conversation.
   @override
   Future<int?> contextTokens() async {
     _assertNotClosed();
     if (_reopenFailure case final failed?) {
       Error.throwWithStackTrace(failed.error, failed.stack);
     }
-    return conversation.getTokenCount();
+    final count = await conversation.getTokenCount();
+    return _lastReplyStopped ? null : count;
   }
 
   @override

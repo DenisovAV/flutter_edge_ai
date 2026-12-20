@@ -19,6 +19,7 @@
 //
 // No setUp (Rule 6b): each body loads what it needs first.
 
+import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -280,6 +281,127 @@ void main() {
       model.openChat(repetitionPenalty: 0, modelType: ModelType.gemma4),
       throwsArgumentError,
     );
+  }, timeout: _timeout);
+
+  testWidgets('a repetition penalty works with a thinking budget that is '
+      'reached, a schema and a tool choice', (tester) async {
+    final model = await _ensureGemma();
+    // A host LiteRT-LM constrains no decoding on refuses the schema and the
+    // choice, whatever the penalty; the penalty itself works on every one.
+    final constrains = model.structuredOutputSupport.isSupported;
+    Future<InferenceChat> open(
+      double? penalty, {
+      bool thinking = false,
+      ResponseFormat? format,
+      List<Tool> tools = const [],
+    }) => model.openChat(
+      topK: 1,
+      repetitionPenalty: penalty,
+      enableThinking: thinking,
+      thinkingTokenBudget: thinking ? 32 : null,
+      responseFormat: format,
+      tools: tools,
+      supportsFunctionCalls: tools.isNotEmpty,
+      maxOutputTokens: 160,
+      modelType: ModelType.gemma4,
+    );
+    final city = ResponseFormat.jsonSchema(const {
+      'type': 'object',
+      'properties': {
+        'city': {'type': 'string'},
+        'country': {'type': 'string'},
+        'founded': {'type': 'integer'},
+      },
+      'required': ['city', 'country', 'founded'],
+      'additionalProperties': false,
+    });
+
+    for (final penalty in [null, 1.0, 1.5]) {
+      final thinker = await open(penalty, thinking: true);
+      final thought = await _say(thinker, _puzzle);
+      _log(
+        'penalty $penalty, budget 32: thinking ${thought.thinking.length} '
+        'chars, "${thought.text.trim()}" ${thinker.lastTurnEnd} '
+        '${thinker.lastTurnMetrics}',
+      );
+      await thinker.close();
+      expect(thought.thinking.trim(), isNotEmpty);
+      expect(thought.thinking.length, lessThan(300));
+      expect(thought.text.trim(), isNotEmpty);
+
+      if (!constrains) {
+        await expectLater(
+          open(penalty, format: city),
+          throwsA(isA<ResponseFormatUnsupportedException>()),
+        );
+        final chat = await open(penalty, tools: const [_weather]);
+        await chat.addQuery(const Message(text: 'Hi', isUser: true));
+        await expectLater(
+          chat.generateChatResponseAsync(toolChoice: ToolChoice.required),
+          emitsError(isA<UnsupportedError>()),
+        );
+        await chat.close();
+        continue;
+      }
+
+      final json = await open(penalty, format: city);
+      final reply = await _say(json, 'Describe the capital of France.');
+      _log('penalty $penalty, schema: ${reply.text.trim()}');
+      await json.close();
+      expect((jsonDecode(reply.text) as Map).keys.toSet(), {
+        'city',
+        'country',
+        'founded',
+      });
+
+      final chat = await open(penalty, tools: const [_weather]);
+      final call = (await _say(
+        chat,
+        'What is the weather in Paris?',
+        toolChoice: ToolChoice.required,
+      )).calls.single;
+      final asked = chat.lastTurnMetrics;
+      await chat.addQuery(
+        Message.toolResponse(
+          toolName: call.name,
+          response: const {'sky': 'clear', 'temperature_c': 21},
+        ),
+      );
+      final answer = await _reply(chat);
+      _log(
+        'penalty $penalty, required: ${call.name}${call.args} $asked, then '
+        '"${answer.text.trim()}" ${chat.lastTurnEnd} '
+        '${chat.lastTurnMetrics}',
+      );
+      await chat.close();
+      expect(call.name, 'get_weather');
+      expect('${call.args['city']}', contains('Paris'));
+      // A call comes whole, so nothing timed its first token.
+      expect(asked!.timeToFirstToken, isNull);
+      expect(answer.calls, isEmpty);
+      expect(answer.text, contains('21'));
+    }
+  }, timeout: _timeout);
+
+  testWidgets('a thinking turn with tools counts its input', (tester) async {
+    final model = await _ensureGemma();
+    final chat = await model.openChat(
+      topK: 1,
+      enableThinking: true,
+      thinkingTokenBudget: 32,
+      tools: const [_weather],
+      supportsFunctionCalls: true,
+      maxOutputTokens: 120,
+      modelType: ModelType.gemma4,
+    );
+    addTearDown(chat.close);
+    final turn = await _say(chat, _puzzle);
+    _log(
+      'tools and thinking: ${turn.thinking.length} chars, '
+      '${chat.lastTurnMetrics}',
+    );
+    expect(turn.thinking.trim(), isNotEmpty);
+    expect(chat.lastTurnMetrics!.inputTokens, inInclusiveRange(80, 400));
   }, timeout: _timeout);
 
   // LiteRT-LM constrains no decoding on an NPU, so a choice is refused there.

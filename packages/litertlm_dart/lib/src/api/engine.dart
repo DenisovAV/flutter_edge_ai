@@ -1325,8 +1325,7 @@ final class Engine {
     );
   }
 
-  /// A low-level session of this engine: Kotlin's and Swift's
-  /// `Engine.createSession`, over
+  /// A low-level session of this engine, over
   /// `litert_lm_engine_create_session`. See [Session]. [SessionConfig.loraConfig]
   /// is checked as a conversation's is, and a speculative mode on or
   /// adaptive needs an engine created speculating. On the web

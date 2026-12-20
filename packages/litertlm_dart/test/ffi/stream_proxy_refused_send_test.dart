@@ -61,5 +61,9 @@ void main() {
       },
       {...streamProxyV1Entries, 'stream_proxy_free_string'},
     );
+    expect(
+      streamProxyV1Entries,
+      containsAll(['stream_proxy_create_v2', 'stream_proxy_destroy_v2']),
+    );
   });
 }

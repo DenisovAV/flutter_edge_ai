@@ -2055,7 +2055,8 @@ class LiteRtLmFfiClient {
   final Set<Pointer<LiteRtLmConversation>> _sentConvs = {};
   _ProxyFreeStringDart? _proxyFreeString;
 
-  /// `stream_proxy_destroy_v1`: frees the proxy of a send LiteRT-LM refused
+  /// `stream_proxy_destroy_v1`, for the proxies of both create entries: frees
+  /// the proxy of a send LiteRT-LM refused
   /// (no callback ever comes for it).
   void Function(Pointer<Void> proxy)? _proxyDestroy;
   Pointer<LiteRtLmEngine>? _engine;
@@ -2302,8 +2303,8 @@ class LiteRtLmFfiClient {
   /// client drives, for the stream proxies. A name the library does not
   /// export is kept, so the first send can say which one (#453).
   ///
-  /// Throws [StateError] for a StreamProxy without `stream_proxy_create_v1`:
-  /// its older entries typed the accessors the pre-1.0 way, and through them
+  /// Throws [StateError] for a StreamProxy without one of
+  /// [streamProxyV1Entries]: the entries before them typed the accessors the pre-1.0 way, and through them
   /// a C API 1.0 status would read as a NULL text and `is_final` as false.
   void _resolveChunkAccessors(DynamicLibrary proxyLib, DynamicLibrary lib) {
     final missingEntry = streamProxyV1Entries.where(

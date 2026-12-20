@@ -246,6 +246,20 @@ void main() {
       }
     });
 
+    test('a body that stalls ends at the timeout', () async {
+      final url = await _serve((req) async {
+        req.response
+          ..contentLength = payload.length
+          ..add(payload.sublist(0, 4));
+        await req.response.flush();
+        await Future<void>.delayed(const Duration(seconds: 2));
+      });
+      await expectLater(
+        fetch(url, 0, 64, timeout: const Duration(milliseconds: 300)),
+        throwsA(isA<TimeoutException>()),
+      );
+    });
+
     test('credentials stay on their origin through redirects', () async {
       final seen = <String, HttpHeaders>{};
       Future<void> answer(HttpRequest req) async {
@@ -279,11 +293,32 @@ void main() {
       Future<Uint8List> get(String path) =>
           fetch(url.resolve(path), 2, 4, headers: secrets);
 
-      expect(await get('/cross'), payload.sublist(2, 6));
-      final crossed = seen.remove(seen.keys.single)!;
-      for (final name in secrets.keys) {
-        expect(crossed.value(name), isNull, reason: name);
+      // Twice with one fetcher: the first redirect must not take the
+      // credentials from its next request.
+      final origin = <String?>[];
+      final crossing = await _serve((req) async {
+        origin.add(req.headers.value('authorization'));
+        req.response
+          ..statusCode = HttpStatus.found
+          ..headers.set('location', '$other/target');
+      });
+      final fetcher = ModelSync.createHttpRangeFetcher(
+        crossing,
+        headers: secrets,
+      );
+      for (var i = 0; i < 2; i++) {
+        final writer = _RecordingWriter();
+        await fetcher(2, 4, writer);
+        expect(writer.bytes, payload.sublist(2, 6));
+        final crossed = seen.remove(seen.keys.single)!;
+        for (final name in secrets.keys) {
+          expect(crossed.value(name), isNull, reason: name);
+        }
       }
+      expect(origin, ['Bearer secret', 'Bearer secret']);
+
+      expect(await get('/cross'), payload.sublist(2, 6));
+      seen.clear();
       expect(await get('/same'), payload.sublist(2, 6));
       expect(seen['own']!.value('authorization'), 'Bearer secret');
       for (final path in ['/file', '/loop', '/no-location']) {
@@ -437,13 +472,20 @@ void main() {
         req.response.add(newer);
       });
       final local = write('m.litertlm', older);
-      await ModelSync.updateModel(
-        local,
-        local,
-        ModelSync.createHttpRangeFetcher(url),
+      final printed = <String>[];
+      await runZoned(
+        () => ModelSync.updateModel(
+          local,
+          local,
+          ModelSync.createHttpRangeFetcher(url),
+        ),
+        zoneSpecification: ZoneSpecification(
+          print: (_, _, _, line) => printed.add(line),
+        ),
       );
       expect(File(local).readAsBytesSync(), newer);
       expect(whole, 2, reason: 'the header probe and the download');
+      expect(printed, isEmpty, reason: 'nothing failed');
     });
 
     test('a truncated source without sha256 values fails', () async {

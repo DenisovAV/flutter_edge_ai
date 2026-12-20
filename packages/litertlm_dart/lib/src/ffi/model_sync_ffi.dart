@@ -8,6 +8,7 @@
 import 'dart:async';
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:math' show min;
 import 'dart:isolate';
 import 'dart:typed_data';
 
@@ -124,6 +125,9 @@ final class ModelSync {
   /// Updates [localModelPath] from [remoteFetcher] and writes the result to
   /// [outputModelPath], which may be the same path: the file is replaced only
   /// once the new one is complete.
+  ///
+  /// Do not run two updates of one output file at once: both write
+  /// `<output>.tmp_updating`, without a lock.
   static Future<void> updateModel(
     String? localModelPath,
     String outputModelPath,
@@ -155,6 +159,9 @@ final class ModelSync {
   /// When the remote cannot be reached (a [SocketException], [HttpException]
   /// or [TimeoutException], HTTP 408 or 5xx) and a valid cached file exists,
   /// returns that file and prints a warning. A failed TLS handshake is thrown.
+  ///
+  /// Do not run two syncs of one [modelId] in one [cacheDir] at once, as for
+  /// [updateModel].
   static Future<String> cacheSync(
     String cacheDir,
     String modelId,
@@ -429,19 +436,23 @@ final class _NativeRangeWriter implements RangeWriter {
       throw StateError('A RangeWriter is valid only until its fetcher returns');
     }
     if (data.isEmpty) return;
-    final buffer = malloc<Uint8>(data.length);
+    final size = min(data.length, _fileChunkSize);
+    final buffer = malloc<Uint8>(size);
     try {
-      buffer.asTypedList(data.length).setAll(0, data);
-      checkLiteRtLmStatus(
-        'litert_lm_model_sync_range_writer_write',
-        _b.litert_lm_model_sync_range_writer_write(
-          _writer,
-          buffer.cast(),
-          data.length,
-        ),
-        _b.lastError,
-      );
-      written += data.length;
+      for (var at = 0; at < data.length; at += size) {
+        final length = min(size, data.length - at);
+        buffer.asTypedList(size).setRange(0, length, data, at);
+        checkLiteRtLmStatus(
+          'litert_lm_model_sync_range_writer_write',
+          _b.litert_lm_model_sync_range_writer_write(
+            _writer,
+            buffer.cast(),
+            length,
+          ),
+          _b.lastError,
+        );
+        written += length;
+      }
     } on LiteRtLmCallException catch (e, st) {
       Error.throwWithStackTrace(LiteRtLmNativeException('$e'), st);
     } finally {

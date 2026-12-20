@@ -148,7 +148,7 @@ void main() {
   });
 
   group('ExecutorStats and end-of-turn messages', () {
-    test('fromJson parses leniently and preserves equality/hashCode', () {
+    test('the stats JSON is read leniently, with equality and hashCode', () {
       final a = statsOf({
         'module_name': 'llm',
         'metrics': {

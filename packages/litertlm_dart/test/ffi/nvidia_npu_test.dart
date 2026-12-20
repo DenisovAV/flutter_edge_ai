@@ -193,6 +193,9 @@ void main() {
       File('$stage/libLiteRtDispatch_Planted.so').writeAsStringSync('x');
       File('$stage/libLiteRtCompilerPlugin_Planted.so').writeAsStringSync('x');
       File('$stage/libLiteRtDispatch_Nvidia.dll.1.2.tmp').writeAsStringSync('');
+      // Another load's copy, under way.
+      final copying = 'a.dll.1.${DateTime.now().microsecondsSinceEpoch}.tmp';
+      File('$stage/$copying').writeAsStringSync('');
       prepareNvidiaDispatchDir(
         lib.path,
         operatingSystem: 'linux',
@@ -207,6 +210,7 @@ void main() {
         {
           'lib$nvidiaStagedDispatchName.so',
           'lib$nvidiaStagedCompilerPluginName.so',
+          copying,
         },
       );
     });
@@ -501,6 +505,23 @@ void main() {
       );
     }, testOn: 'linux || windows');
 
+    test("the app's own host refuses it too, before it prepares a "
+        'directory', () async {
+      debugNpuDispatchLoaded = (_) => true;
+      await expectLater(
+        const LiteRtLmPlatformNpuHost(
+          _Platform(),
+        ).prepareDispatchDir(NpuStack.intel),
+        throwsA(
+          isA<NpuDispatchUnavailableException>().having(
+            (e) => e.message,
+            'message',
+            contains('already loaded'),
+          ),
+        ),
+      );
+    }, testOn: 'linux || windows');
+
     test('/proc/self/maps: a mapping of a file of that name', () {
       const maps =
           '7f00-7f10 r-xp 00000000 08:01 42 /opt/app/lib/libLiteRtNvidiaDispatch.so\n'
@@ -554,6 +575,38 @@ void main() {
         ),
         throwsA(isA<FileSystemException>()),
       );
+    });
+
+    test('windows: a staged file another load replaced meanwhile is success, '
+        'one that stays an older build is not', () {
+      final source = File('${root.path}/dispatch.dll')
+        ..writeAsStringSync('new');
+      final stage = Directory('${root.path}/stage')..createSync();
+      final dest = File('${stage.path}/libLiteRtDispatch_Nvidia.dll')
+        ..writeAsStringSync('an older build');
+      // A directory without write permission stands for Windows refusing to
+      // delete a loaded DLL.
+      void stageLocked({void Function()? beforeReplace}) {
+        Process.runSync('chmod', ['500', stage.path]);
+        try {
+          stageNvidiaFile(
+            source.path,
+            dest.path,
+            'windows',
+            beforeCreate: beforeReplace,
+          );
+        } finally {
+          Process.runSync('chmod', ['700', stage.path]);
+        }
+      }
+
+      expect(stageLocked, throwsA(isA<FileSystemException>()));
+      stageLocked(
+        beforeReplace: () => dest
+          ..writeAsStringSync('new')
+          ..setLastModifiedSync(source.lastModifiedSync()),
+      );
+      expect(dest.readAsStringSync(), 'new');
     });
   }, testOn: '!windows');
 

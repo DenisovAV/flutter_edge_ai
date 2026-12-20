@@ -69,12 +69,11 @@ import 'package:litertlm_dart/litertlm_dart.dart';
 final engine = await Engine.create(
   EngineConfig(
     modelPath: modelPath,
-    backend: const Backend.gpu(), // or Backend.cpu(), Backend.npu()
+    // Or Backend.cpu(), the default but on the web (the GPU), Backend.npu().
+    backend: const Backend.gpu(),
     maxNumTokens: 4096, // the context window, not the reply length
     cacheDir: cacheDir, // optional: compiled programs, weight caches
   ),
-  // On the web pass Backend.gpu(): the default Backend.cpu() fails Gemma 4's
-  // GPU export there (see On the web).
 );
 // ... create conversations ...
 await engine.close();

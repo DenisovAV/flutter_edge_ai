@@ -42,6 +42,7 @@ void main() {
 
   Future<BundleInfo> bundle({
     (String, String)? stamp,
+    (String, String)? visionStamp,
     bool truncated = false,
   }) async {
     final file = File('${root.path}/m.litertlm')
@@ -54,6 +55,14 @@ void main() {
               if (stamp != null) 'LiteRtStamp': liteRtStamp(stamp.$1, stamp.$2),
             }),
           ),
+          if (visionStamp != null)
+            (
+              type: sectionTfliteModel,
+              modelType: 'tf_lite_vision_encoder',
+              bytes: tfliteModel({
+                'LiteRtStamp': liteRtStamp(visionStamp.$1, visionStamp.$2),
+              }),
+            ),
         ]),
       );
     if (truncated) {
@@ -169,5 +178,21 @@ void main() {
       isNull,
     );
     expect(none.asked, isEmpty);
+
+    // Its vision encoder is compiled for another vendor, which decides.
+    final stamped = await bundle(visionStamp: ('IntelOpenVINO', 'PTL'));
+    final vision = _Host('windows_x64');
+    expect(
+      await liteRtLmOnDeviceNpuCompile(
+        path: '${root.path}/m.litertlm',
+        bundle: stamped,
+        backend: BackendKind.npu,
+        supportImage: true,
+        supportAudio: false,
+        host: vision,
+      ),
+      isNull,
+    );
+    expect(vision.asked, isEmpty);
   });
 }

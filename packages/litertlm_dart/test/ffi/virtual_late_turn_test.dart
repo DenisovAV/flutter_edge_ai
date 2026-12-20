@@ -227,4 +227,58 @@ void main() {
     await reply;
     expect((await rewound.future).visualTokenBudget, 70);
   });
+
+  test(
+    "a stopped turn is rewound with its own budget, not the next turn's",
+    () async {
+      final client = LiteRtLmFfiClient()..hasTurnRewindForTest = true;
+      final conv = Pointer<LiteRtLmConversation>.fromAddress(0x9900);
+      late NativeTurnStream<Pointer<LiteRtLmConversation>> send;
+      final events = <String>[];
+      client
+        ..virtualCreateForTest = (_) async {
+          client.registerLiveForTest(conv);
+          return conv;
+        }
+        ..virtualSendForTest = ((c) {
+          events.add('send');
+          return send = client.newTurnForTest(c);
+        })
+        ..virtualRewindForTest = (_, exchange) async {
+          events.add('rewind ${exchange.visualTokenBudget}');
+          return StoppedTurnRewind.rewound;
+        };
+      final handle = VirtualConversationHandle(
+        client: client,
+        systemMessage: null,
+        toolsJson: null,
+        sampling: const Sampler(
+          temperature: 1,
+          topK: 40,
+          topP: 0.95,
+          randomSeed: 1,
+        ),
+        samplingExplicit: false,
+        multimodalOrder: MediaOrder.imagesAudioText,
+        filterChannelContent: false,
+        toolCallsOf: nativeToolCalls,
+      );
+      Future<void> chat(int budget) => handle
+          .chatRawMessage(
+            '{"role":"user"}',
+            options: SendOptions(visualTokenBudget: budget),
+          )
+          .drain<void>();
+      final first = chat(70);
+      await pumpEventQueue();
+      handle.cancelGeneration();
+      send.cancelled();
+      await first;
+      final second = chat(140);
+      await pumpEventQueue();
+      send.finished();
+      await second;
+      expect(events, ['send', 'rewind 70', 'send']);
+    },
+  );
 }

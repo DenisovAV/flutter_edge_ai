@@ -11,7 +11,9 @@
 //   alone, which enables no cache.
 //
 // Variables the app set before its first NVIDIA load are the app's and stay.
-// [_ownerVariable] says whose they are, for every isolate of the process.
+// [_ownerVariable] says whose they are, for every isolate of the process. A
+// child process inherits it with the variables, so an app that sets them for a
+// child that loads on the NPU takes it out of the child's environment.
 // NVIDIA loads in several isolates at once are not serialised: the last one
 // sets the locations.
 //
@@ -93,6 +95,15 @@ void setNvidiaCacheLocationsIn(
   required void Function(String message) warn,
   required void Function(String message) log,
 }) {
+  void write(String name, String? value) {
+    if (env.write(name, value) case final error?) {
+      warn(
+        '[litertlm_dart] WARNING: NVIDIA TensorRT-RTX: could not change '
+        '$name: $error',
+      );
+    }
+  }
+
   final apps = [
     for (final name in [...nvidiaCacheVariables, ...nvidiaOlderCacheVariables])
       if (env[name]?.isNotEmpty ?? false) name,
@@ -100,7 +111,7 @@ void setNvidiaCacheLocationsIn(
   // Read after the variables: another isolate sets it before them.
   final owner = env[_ownerVariable];
   if (owner != 'package') {
-    env.write(_ownerVariable, apps.isEmpty ? 'package' : 'app');
+    write(_ownerVariable, apps.isEmpty ? 'package' : 'app');
     if (apps.isNotEmpty) {
       if (owner == null) {
         warn(
@@ -123,6 +134,12 @@ void setNvidiaCacheLocationsIn(
     return short.isNotEmpty && ascii(short) ? short : null;
   }
 
+  void warnNoCache(Object why) => warn(
+    '[litertlm_dart] WARNING: NVIDIA TensorRT-RTX keeps no engine cache, '
+    'so its engines are rebuilt at every load: $why',
+  );
+
+  final model = usable(modelPath);
   String? aot, runtime;
   if (cacheDir != ':nocache' && cacheDir != ':memory') {
     final (aotDir, runtimeDir) = cacheDir == null
@@ -147,27 +164,20 @@ void setNvidiaCacheLocationsIn(
       }
     } on FileSystemException catch (e) {
       aot = runtime = null;
-      warn(
-        '[litertlm_dart] WARNING: NVIDIA TensorRT-RTX keeps no engine cache, '
-        'so its engines are rebuilt at every load: $e',
-      );
+      warnNoCache(e);
     }
   }
+  if (model == null && aot != null) {
+    aot = runtime = null;
+    warnNoCache('the model path $modelPath has no ASCII form (8.3 short name)');
+  }
 
-  final model = usable(modelPath);
   final values = {
     nvidiaAotModelPathVariable: model,
-    nvidiaAotCacheDirVariable: model == null ? null : aot,
-    nvidiaRuntimeCacheDirVariable: model == null ? null : runtime,
+    nvidiaAotCacheDirVariable: aot,
+    nvidiaRuntimeCacheDirVariable: runtime,
   };
-  values.forEach((name, value) {
-    if (env.write(name, value) case final error?) {
-      warn(
-        '[litertlm_dart] WARNING: NVIDIA TensorRT-RTX: could not change '
-        '$name: $error',
-      );
-    }
-  });
+  values.forEach(write);
   log('[litertlm_dart] NVIDIA TensorRT-RTX engine caches: $values');
 }
 
@@ -199,7 +209,9 @@ final class _PosixEnvironment implements NvidiaProcessEnvironment {
     final result = value == null
         ? _unsetenv(key)
         : _setenv(key, value.toNativeUtf8(allocator: arena), 1);
-    return result == 0 ? null : 'setenv failed';
+    return result == 0
+        ? null
+        : '${value == null ? 'unsetenv' : 'setenv'} failed';
   });
 }
 

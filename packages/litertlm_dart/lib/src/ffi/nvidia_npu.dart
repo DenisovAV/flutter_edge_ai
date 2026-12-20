@@ -492,7 +492,7 @@ String prepareNvidiaDispatchDir(
     final separators = RegExp(windows ? r'[\\/]' : '/');
     for (final entry in directory.listSync(followLinks: false)) {
       final name = entry.path.split(separators).last;
-      if (sources.containsKey(name)) continue;
+      if (sources.containsKey(name) || _isCopyInFlight(name)) continue;
       try {
         entry.deleteSync(recursive: true);
       } on FileSystemException {
@@ -579,6 +579,15 @@ int _ansiCodePage() {
 String _stagedFileName(String name, String operatingSystem) =>
     operatingSystem == 'windows' ? 'lib$name.dll' : 'lib$name.so';
 
+/// Whether [name] is a copy [stageNvidiaFile] started within the last hour,
+/// by the time in its name: a copy on Windows has its source's file time.
+bool _isCopyInFlight(String name) {
+  final started = RegExp(r'\.(\d{1,18})\.tmp$').firstMatch(name)?.group(1);
+  if (started == null) return false;
+  final now = DateTime.now().microsecondsSinceEpoch;
+  return now - int.parse(started) < Duration.microsecondsPerHour;
+}
+
 /// Puts [source] at [dest]: a symlink on Linux; on Windows a hard link, or a
 /// copy renamed into place. A staged file of [source]'s size and modification
 /// time is kept, so a copy is made once per build of the app.
@@ -612,12 +621,13 @@ void stageNvidiaFile(
   }
 
   if (current()) return;
-  if (File(dest).existsSync()) File(dest).deleteSync();
-  if (_createHardLink(dest, source)) return;
+  beforeCreate?.call();
   final partial = File(
     '$dest.$pid.${DateTime.now().microsecondsSinceEpoch}.tmp',
   );
   try {
+    if (File(dest).existsSync()) File(dest).deleteSync();
+    if (_createHardLink(dest, source)) return;
     File(source).copySync(partial.path);
     partial
       ..setLastModifiedSync(want.modified)

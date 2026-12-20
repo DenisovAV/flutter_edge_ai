@@ -66,7 +66,8 @@ const _stub = r'''
       p.sendOptions.push(options === undefined ? null : options);
       // As 0.20.0 for a send `sendMessageAsync` refuses synchronously: the
       // message stays in the history, nothing is generated, the stream
-      // closes empty.
+      // closes empty. 0.21.0 takes the message out of the history again
+      // (`refusedBeforeHistory`).
       if (p.refuseNextSend) {
         p.refuseNextSend = false;
         if (!p.refusedBeforeHistory) c.history.push(asHistory(message));

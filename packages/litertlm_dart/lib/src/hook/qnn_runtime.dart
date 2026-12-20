@@ -25,8 +25,8 @@ import 'package:litertlm_dart/src/runtime/npu_stacks.dart';
 /// runtime older than the dispatch fails only on real hardware (`Qnn System
 /// library version … is mismatched`).
 ///
-/// It is LiteRT's own pin (`third_party/qairt/workspace.bzl`). Not yet run on
-/// a device.
+/// It is LiteRT's own pin (`third_party/qairt/workspace.bzl`). Run on an
+/// SM8750 (2026-12-19).
 const qnnRuntimeVersion = '2.53.0';
 
 /// SHA256 of `qnn-runtime-2.53.0.aar` as published on Maven Central (its SHA1
@@ -528,15 +528,18 @@ const qnnStaleTempAge = Duration(days: 1);
 String qnnCacheEntryName() =>
     '$qnnRuntimeVersion-${qnnRuntimeSha256.substring(0, 8)}-p$qnnCacheFormat';
 
-/// Modification time of every library in a cache entry.
+/// Modification time of a cached library whose content has the hash
+/// [sha256Hex]: between 1980 and 2014.
 ///
-/// The hook records these files as dependencies, and hooks_runner reports a
-/// dependency modified after the build started as "File modified during
-/// build. Build must be rerun." — which every file an entry's first build
-/// writes would be. The main native bundle escapes it because `tar` restores
-/// the archive's times; this does the same with one fixed instant, the zip
-/// format's epoch. The dependency hash itself compares content, not time.
-final qnnCacheFileTime = DateTime.utc(1980);
+/// In the past, because the hook records these files as dependencies, and
+/// hooks_runner reports a dependency modified after the build started as "File
+/// modified during build. Build must be rerun." From the content, because
+/// CMake's install step and `stageNvidiaFile` take a file of the same size and
+/// time for the same file, and an update can keep the size.
+DateTime qnnCacheFileTime(String sha256Hex) => DateTime.utc(1980).add(
+  // Two seconds: what a zip or FAT time can hold.
+  Duration(seconds: 2 * (int.parse(sha256Hex.substring(0, 8), radix: 16) >> 3)),
+);
 
 /// File names of the libraries a complete cache entry holds.
 List<String> get qnnLibFileNames => [
@@ -633,11 +636,9 @@ Directory writeQnnCacheEntry(
         } finally {
           out.closeSync();
         }
-        File('${tmp.path}/$f').setLastModifiedSync(qnnCacheFileTime);
-        recorded[f] = {
-          'size': bytes.length,
-          'sha256': sha256.convert(bytes).toString(),
-        };
+        final digest = sha256.convert(bytes).toString();
+        File('${tmp.path}/$f').setLastModifiedSync(qnnCacheFileTime(digest));
+        recorded[f] = {'size': bytes.length, 'sha256': digest};
       }
       for (final e in notices().entries) {
         // A notice may sit in a directory of the archive (`licenses/…`).

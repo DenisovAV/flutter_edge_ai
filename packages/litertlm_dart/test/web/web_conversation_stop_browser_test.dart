@@ -804,8 +804,8 @@ void main() {
         'the conversation at the first refusal that counts it', () async {
       setOnPage('tokenCount', 4090);
       await exchange(conversation, 'One', 'Uno');
-      // The history overflows: refused without counts, so nothing is learnt
-      // and the conversation is rebuilt.
+      // The history overflows: refused without counts, so the
+      // conversation is rebuilt.
       expect(
         await refused('Hi', '__contextFull'),
         errorWith<ContextFullException>('Send a shorter message'),
@@ -827,8 +827,8 @@ void main() {
       expect(list('sent'), ['One', 'Hi', 'Hi']);
     });
 
-    test('room one token above the overhead learnt is final too: a message\'s '
-        'text takes a token', () async {
+    test('room one token above a message\'s overhead is final too: its text '
+        'takes a token', () async {
       setOnPage('tokenCount', 4088);
       await exchange(conversation, 'One', 'Uno');
       await refused('Hi', '__contextFull');
@@ -840,7 +840,7 @@ void main() {
     });
 
     test(
-      'room larger than the overhead learnt keeps the conversation going',
+      'room larger than a message\'s overhead keeps the conversation going',
       () async {
         setOnPage('tokenCount', 4000);
         await exchange(conversation, 'One', 'Uno');
@@ -936,9 +936,18 @@ void main() {
 
     test('a refused message with a part that is not text does not end the '
         'conversation: its tokens are not bounded by its text', () async {
+      setOnPage('resolvedVisionBackend', backendId('GPU'));
+      final engine = await web.createWebEngine(
+        EngineConfig(
+          modelPath: 'blob:https://example.com/model',
+          backend: const Backend.gpu(),
+          visionBackend: const Backend.gpu(),
+        ),
+        pageLock: web.LiteRtLmPageLock(),
+      );
+      final conversation = await engine.createConversation();
       setOnPage('tokenCount', 4090);
       await exchange(conversation, 'One', 'Uno');
-      await refused('Hi', '__contextFull');
       final reply = web
           .conversationHandle(conversation)
           .chatRawMessage(
@@ -946,7 +955,7 @@ void main() {
               'role': 'user',
               'content': [
                 {'type': 'text', 'text': 'Hi'},
-                {'type': 'tool_response', 'name': 'f', 'response': 1},
+                {'type': 'image', 'blob': 'AA=='},
               ],
             }),
           )

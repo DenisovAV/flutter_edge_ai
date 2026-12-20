@@ -219,7 +219,7 @@ final _versioned = RegExp(
 /// than [liteRtLmWebRuntimeVersion]: one that has every member this release
 /// calls still runs, but its behaviour is not the one measured (0.18.0
 /// refuses the GPU export, "Unsupported backend: 2"; that each conversation
-/// gets its own sampler is measured on 0.20.0 only).
+/// gets its own sampler is measured on 0.20.0 and 0.21.0 only).
 void noteOtherWebRuntimeVersion() {
   if (_versionNoted) return;
   final others = liteRtLmWebFetchedVersions()

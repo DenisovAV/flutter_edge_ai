@@ -463,7 +463,7 @@ Future<void> _processBundle({
   required String dirName,
 }) async {
   // Skip the bundle entirely if it has no checksum for this platform.
-  // Both bundles use this as the "is this target supported" gate. The skip is
+  // The skip is
   // non-fatal on purpose, so an app that uses another engine still builds; only
   // Windows ARM64 says so (see `missingArchiveNotice`, #326).
   final archiveName = bundle.archiveName(dirName);

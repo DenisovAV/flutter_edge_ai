@@ -214,8 +214,10 @@ List<String> npuForeignDispatchNames(NpuStack vendor, String operatingSystem) =>
 /// LiteRT's dispatch is process-wide and is never unloaded: a later load of
 /// another vendor's only logs "ignoring different requested library" and runs
 /// on the first. The process is asked, not this isolate, so a load whose
-/// engine failed before LiteRT loaded a dispatch rules nothing out. Two loads
-/// of different vendors started at the same moment can both pass.
+/// engine failed before LiteRT loaded a dispatch rules nothing out. Loads of
+/// different vendors at the same moment can both pass: `Engine.create` runs one
+/// at a time, but not beside an `EmbeddingEngine` or another isolate's load.
+/// Only Windows x64 has two vendors (Intel and NVIDIA).
 @visibleForTesting
 String? npuForeignDispatchRefusal(
   NpuStack vendor,

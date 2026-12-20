@@ -217,6 +217,14 @@ void main() {
     expect(ok.cache, under('${root.path}/next'));
   });
 
+  test('a marker of whose the values are that cannot be set is a warning: the '
+      "next load takes them for the app's", () {
+    const marker = 'LITERTLM_DART_NVIDIA_CACHE_OWNER';
+    final warnings = <String>[];
+    load(_Env(null, {marker}), cacheDir: cacheDir, warnings: warnings);
+    expect(warnings.single, contains(marker));
+  });
+
   group('windows', () {
     test('a path outside ASCII goes as its 8.3 short form', () {
       final env = _Env();
@@ -252,8 +260,23 @@ void main() {
         "model's: LiteRT-LM then keeps no cache itself", () {
       final env = _Env();
       load(env, os: 'windows', cacheDir: cacheDir, path: r'C:\models\a');
-      load(env, os: 'windows', cacheDir: cacheDir, path: r'C:\José\b');
+      final warnings = <String>[];
+      void loadB(String dir) => load(
+        env,
+        os: 'windows',
+        cacheDir: dir,
+        path: r'C:\José\b',
+        warnings: warnings,
+      );
+      loadB(cacheDir);
       expect(env.cache, isEmpty);
+      expect(
+        warnings.single,
+        allOf(contains(r'C:\José\b'), contains('rebuilt at every load')),
+      );
+      warnings.clear();
+      loadB(':nocache');
+      expect(warnings, isEmpty, reason: 'no cache was asked for');
     });
   });
 

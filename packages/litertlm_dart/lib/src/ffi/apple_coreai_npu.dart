@@ -107,12 +107,10 @@ NpuStackCheck checkAppleCoreAiStack(String binary) => File(binary).existsSync()
 
 /// The `dispatch_lib_dir` for Core AI: the code assets' directory in a plain
 /// Dart program (it holds [appleCoreAiDispatchFileName] and no other
-/// dispatch), else [stageDir] (by default [appleCoreAiStageDir]) holding one
-/// symlink, [appleCoreAiDispatchFileName], to the app's framework binary.
-/// Throws
-/// [NpuDispatchUnavailableException] when the binary is missing or the link
+/// dispatch), else [appleCoreAiStageDir] holding one symlink, [appleCoreAiDispatchFileName], to the app's framework binary.
+/// Throws [NpuDispatchUnavailableException] when the binary is missing or the link
 /// cannot be made.
-String prepareAppleCoreAiDispatchDir(NpuPlatform platform, {String? stageDir}) {
+String prepareAppleCoreAiDispatchDir(NpuPlatform platform) {
   final binary = appleCoreAiDispatchBinary(platform);
   if (!File(binary).existsSync()) {
     throw NpuDispatchUnavailableException(
@@ -121,7 +119,7 @@ String prepareAppleCoreAiDispatchDir(NpuPlatform platform, {String? stageDir}) {
   }
   if (liteRtLmOutsideFlutter) return File(binary).parent.path;
   return stageDispatchLink(
-    stageDir ?? appleCoreAiStageDir(Directory.systemTemp.path, binary),
+    appleCoreAiStageDir(Directory.systemTemp.path, binary),
     linkName: appleCoreAiDispatchFileName,
     target: binary,
   );

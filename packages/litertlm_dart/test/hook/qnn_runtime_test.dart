@@ -414,6 +414,24 @@ void main() {
       expect(File('${second.path}/libQnnHtp.so').lastModifiedSync(), stamp);
     });
 
+    test('the time of a cached file follows its content: an update of the '
+        'same size is seen by an install step that compares times', () {
+      DateTime timeOf(String entry, List<int> bytes) {
+        final dir = writeQnnCacheEntry(
+          Directory('${root.path}/cache'),
+          entry,
+          ['a.dll'],
+          () => {'a.dll': Uint8List.fromList(bytes)},
+          () => {},
+        );
+        return File('${dir.path}/a.dll').lastModifiedSync();
+      }
+
+      final first = timeOf('1', [1, 2, 3]);
+      expect(timeOf('2', [1, 2, 4]), isNot(first));
+      expect(timeOf('3', [1, 2, 3]), first);
+    });
+
     test('an incomplete entry (a crash mid-write) is replaced', () {
       final cacheRoot = Directory('${root.path}/cache');
       final stale = Directory('${cacheRoot.path}/${qnnCacheEntryName()}')

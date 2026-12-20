@@ -1571,6 +1571,11 @@ base class FfiInferenceModelSession extends InferenceModelSession
       }
       if (chunk.channels.isNotEmpty) stop.carriedThought = true;
       if (firstChunkMs == null) {
+        if (filtersThoughts) {
+          stop.prefillsAtFirstChunk = conversationNativeBenchmark(
+            conversation,
+          )?.prefill;
+        }
         // A tool call comes whole, long after the first token.
         if (chunk.toolCalls.isEmpty) stop.timeToFirstToken = genSw.elapsed;
         firstChunkMs = genSw.elapsedMilliseconds;
@@ -1600,9 +1605,9 @@ base class FfiInferenceModelSession extends InferenceModelSession
     try {
       final count = await conversation.getTokenCount();
       if (_lastTurn?.stop
-          case _TurnStop(carriedThought: true, :final prefillsBefore?)
-          when liteRtLmAddedOnePrefill(
-            prefillsBefore,
+          case _TurnStop(carriedThought: true, :final prefillsAtFirstChunk?)
+          when listEquals(
+            prefillsAtFirstChunk,
             conversationNativeBenchmark(conversation)?.prefill,
           )) {
         return null;
@@ -1944,6 +1949,11 @@ final class _TurnStop {
   /// The prefills on record before the send, where LiteRT-LM filters thoughts
   /// ([FfiInferenceModelSession.filtersThoughts]); null elsewhere.
   List<NativeBenchmarkTurn>? prefillsBefore;
+
+  /// The prefills on record at the reply's first chunk, the turn's own among
+  /// them: until the record grows, LiteRT-LM has not put the answer back
+  /// without its thought. Null where it filters none.
+  List<NativeBenchmarkTurn>? prefillsAtFirstChunk;
 
   final _asked = Completer<void>();
 

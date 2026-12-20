@@ -20,6 +20,7 @@ class _Handle implements ConversationHandle, ConversationStateAccess {
     this.end,
     this.benchmark,
     this.earlier,
+    this.streaming,
     this.thought,
     this.callFirst = false,
     this.beforeReply,
@@ -31,6 +32,10 @@ class _Handle implements ConversationHandle, ConversationStateAccess {
 
   /// The record before the first send.
   final NativeBenchmark? earlier;
+
+  /// The record while the reply streams; [benchmark] where not given.
+  final NativeBenchmark? streaming;
+  bool _replied = false;
 
   /// A thought streamed before the answer.
   final String? thought;
@@ -68,6 +73,7 @@ class _Handle implements ConversationHandle, ConversationStateAccess {
     if (finishReason case final reason?) {
       yield '{"role":"assistant","finish_reason":"$reason"}';
     }
+    _replied = true;
   }
 
   @override
@@ -80,7 +86,11 @@ class _Handle implements ConversationHandle, ConversationStateAccess {
   Future<int?> tokenCount(String text) async => text.length;
 
   @override
-  NativeBenchmark? getNativeBenchmark() => sends.isEmpty ? earlier : benchmark;
+  NativeBenchmark? getNativeBenchmark() => sends.isEmpty
+      ? earlier
+      : _replied
+      ? benchmark
+      : streaming ?? benchmark;
 
   @override
   NativeLastTurnEnd? get lastTurnEnd => end;
@@ -807,11 +817,15 @@ void main() {
       const old = (tokens: 20, tokensPerSecond: 90.0);
       const own = (tokens: 22, tokensPerSecond: 100.0);
       const refill = (tokens: 192, tokensPerSecond: 500.0);
-      for (final (filters, thought, after, count) in [
-        (true, 'Hm.', [old, own], null),
-        (true, 'Hm.', [old, own, refill], 40),
-        (true, null, [old, own], 40),
-        (false, 'Hm.', [old, own], 40),
+      // The answer before, or a stopped exchange, put back by the next send.
+      const putBack = (tokens: 60, tokensPerSecond: 400.0);
+      for (final (filters, thought, streaming, after, count) in [
+        (true, 'Hm.', [old, own], [old, own], null),
+        (true, 'Hm.', [old, own], [old, own, refill], 40),
+        (true, 'Hm.', [old, putBack, own], [old, putBack, own], null),
+        (true, 'Hm.', [old, putBack, own], [old, putBack, own, refill], 40),
+        (true, null, [old, own], [old, own], 40),
+        (false, 'Hm.', [old, own], [old, own], 40),
       ]) {
         NativeBenchmark record(List<NativeBenchmarkTurn> prefill) => (
           initSeconds: 0,
@@ -824,6 +838,7 @@ void main() {
         final session = _session(
           _Handle(
             earlier: record(const [old]),
+            streaming: record(streaming),
             benchmark: record(after),
             thought: thought,
           ),

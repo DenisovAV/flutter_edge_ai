@@ -5,7 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:litertlm_dart/src/hook/gpu_artisan_runtime.dart';
 import 'package:litertlm_dart/src/hook/macho_weak_privatize.dart';
 import 'package:litertlm_dart/src/hook/qnn_runtime.dart'
-    show extractZipEntriesFromFile;
+    show extractZipEntriesFromFile, zipEntryNamesFromFile;
 import 'package:litertlm_dart/src/runtime/gpu_artisan.dart';
 import 'package:test/test.dart';
 

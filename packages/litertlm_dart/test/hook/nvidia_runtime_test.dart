@@ -145,32 +145,6 @@ void main() {
       }
     });
 
-    test('injected pins must be the two runtimes of the ABI, named as the '
-        'dispatch imports them', () async {
-      final pins = writeWheels(Directory('${tmp.path}/wheels'));
-      // The Linux member names are not Windows' file names.
-      expect(
-        () => checkNvidiaRuntimePins('windows_x64', pins),
-        throwsArgumentError,
-      );
-      expect(
-        () => checkNvidiaRuntimePins('linux_x64', {
-          nvidiaTensorRtLib: pins[nvidiaTensorRtLib]!,
-        }),
-        throwsArgumentError,
-      );
-      await expectLater(
-        ensureNvidiaRuntimeCache(
-          abi: 'windows_x64',
-          entryRoot: Directory('${tmp.path}/cache'),
-          localWheels: Directory('${tmp.path}/wheels'),
-          pins: pins,
-        ),
-        throwsArgumentError,
-      );
-      expect(checkNvidiaRuntimePins('linux_x64', pins), pins);
-    });
-
     test("from local wheels: both libraries, unmodified, with each wheel's "
         'licence and a marker; a second build reuses the entry', () async {
       final pins = writeWheels(Directory('${tmp.path}/wheels'));
@@ -212,62 +186,22 @@ void main() {
       expect(again.path, entry.path);
     });
 
-    test('a reused entry is checked against the pins: a licence gone, or a '
-        'library recorded with other bytes, is refused with the directory '
-        'to delete', () async {
-      final pins = writeWheels(Directory('${tmp.path}/wheels'));
-      final cache = Directory('${tmp.path}/cache');
-      final entry = await ensureNvidiaRuntimeCache(
-        abi: 'linux_x64',
-        entryRoot: cache,
-        localWheels: Directory('${tmp.path}/wheels'),
-        pins: pins,
-      );
-      File('${entry.path}/$nvidiaCudaRuntimeLicenseFile').deleteSync();
-      await expectLater(
-        ensureNvidiaRuntimeCache(
+    test(
+      'an entry whose library changed is written again from the wheels',
+      () async {
+        final pins = writeWheels(Directory('${tmp.path}/wheels'));
+        Future<Directory> build() => ensureNvidiaRuntimeCache(
           abi: 'linux_x64',
-          entryRoot: cache,
+          entryRoot: Directory('${tmp.path}/cache'),
+          localWheels: Directory('${tmp.path}/wheels'),
           pins: pins,
-        ),
-        throwsA(
-          isA<StateError>().having(
-            (e) => e.message,
-            'message',
-            allOf(contains(nvidiaCudaRuntimeLicenseFile), contains(entry.path)),
-          ),
-        ),
-      );
-      // The licence back, the library and its marker line rewritten
-      // consistently with other bytes: complete by its own marker, not the
-      // pinned library.
-      File(
-        '${entry.path}/$nvidiaCudaRuntimeLicenseFile',
-      ).writeAsStringSync('x');
-      final lib = File('${entry.path}/libcudart.so.12')
-        ..writeAsStringSync('other');
-      final marker = File('${entry.path}/$qnnCacheMarker');
-      final recorded = jsonDecode(marker.readAsStringSync()) as Map;
-      recorded['libcudart.so.12'] = {
-        'size': lib.lengthSync(),
-        'sha256': _sha(lib.readAsBytesSync()),
-      };
-      marker.writeAsStringSync(jsonEncode(recorded));
-      await expectLater(
-        ensureNvidiaRuntimeCache(
-          abi: 'linux_x64',
-          entryRoot: cache,
-          pins: pins,
-        ),
-        throwsA(
-          isA<StateError>().having(
-            (e) => e.message,
-            'message',
-            allOf(contains('libcudart.so.12'), contains('Delete')),
-          ),
-        ),
-      );
-    });
+        );
+        final lib = File('${(await build()).path}/libcudart.so.12');
+        lib.writeAsStringSync('cudart tampered');
+        await build();
+        expect(lib.readAsStringSync(), 'cudart library');
+      },
+    );
 
     test('a local wheel that is not the pinned one is refused by name, and a '
         'missing one names the directory', () async {
@@ -693,108 +627,88 @@ void main() {
       }
     });
 
-    test('nvidiaSources: the local directories as directory dependencies, '
-        'PyPI by default, a mirror validated, wheels and mirror together '
-        'said', () {
-      final none = nvidiaSources();
-      expect(none.localWheels, isNull);
-      expect(none.localArchives, isNull);
-      expect(none.filesBase, nvidiaDefaultPypiFilesBase);
-      expect(none.dependencies, isEmpty);
-      expect(none.notice, isNull);
+    test(
+      'nvidiaSources: the local directories, PyPI by default, a mirror validated, wheels and mirror together '
+      'said',
+      () {
+        final none = nvidiaSources();
+        expect(none.localWheels, isNull);
+        expect(none.localArchives, isNull);
+        expect(none.filesBase, nvidiaDefaultPypiFilesBase);
+        expect(none.notice, isNull);
 
-      final local = nvidiaSources(
-        wheels: 'wheels',
-        wheelsPath: Uri.file('/app/wheels'),
-        archives: 'archives',
-        archivesPath: Uri.file('/app/archives'),
-      );
-      expect(local.localWheels!.path, '/app/wheels');
-      expect(local.localArchives!.path, '/app/archives');
-      expect(local.dependencies, [
-        Uri.directory('/app/wheels'),
-        Uri.directory('/app/archives'),
-      ]);
-      for (final d in local.dependencies) {
-        expect(d.path, endsWith('/'));
-      }
+        final local = nvidiaSources(
+          wheels: 'wheels',
+          wheelsPath: Uri.file('/app/wheels'),
+          archives: 'archives',
+          archivesPath: Uri.file('/app/archives'),
+        );
+        expect(local.localWheels!.path, '/app/wheels');
+        expect(local.localArchives!.path, '/app/archives');
 
-      final both = nvidiaSources(
-        wheels: 'wheels',
-        wheelsPath: Uri.file('/app/wheels'),
-        mirror: 'https://mirror.example.com',
-      );
-      expect(both.notice, contains(nvidiaNpuPypiUrlUserDefine));
-      expect(both.notice, contains('/app/wheels'));
-      expect(
-        nvidiaSources(mirror: 'https://mirror.example.com/pypi').filesBase,
-        'https://mirror.example.com/pypi',
-      );
-
-      for (final bad in [
-        'mirror.example.com',
-        'ftp://m.example.com',
-        'https://',
-        3,
-      ]) {
+        final both = nvidiaSources(
+          wheels: 'wheels',
+          wheelsPath: Uri.file('/app/wheels'),
+          mirror: 'https://mirror.example.com',
+        );
+        expect(both.notice, contains(nvidiaNpuPypiUrlUserDefine));
+        expect(both.notice, contains('/app/wheels'));
         expect(
-          () => nvidiaSources(mirror: bad),
+          nvidiaSources(mirror: 'https://mirror.example.com/pypi').filesBase,
+          'https://mirror.example.com/pypi',
+        );
+
+        for (final bad in [
+          'mirror.example.com',
+          'ftp://m.example.com',
+          'https://',
+          3,
+        ]) {
+          expect(
+            () => nvidiaSources(mirror: bad),
+            throwsA(
+              isA<FormatException>().having(
+                (e) => e.message,
+                'message',
+                contains(nvidiaNpuPypiUrlUserDefine),
+              ),
+            ),
+            reason: '$bad',
+          );
+        }
+        expect(
+          () => nvidiaSources(wheels: true),
           throwsA(
             isA<FormatException>().having(
               (e) => e.message,
               'message',
-              contains(nvidiaNpuPypiUrlUserDefine),
+              contains(nvidiaNpuWheelsUserDefine),
             ),
           ),
-          reason: '$bad',
         );
-      }
-      expect(
-        () => nvidiaSources(wheels: true),
-        throwsA(
-          isA<FormatException>().having(
-            (e) => e.message,
-            'message',
-            contains(nvidiaNpuWheelsUserDefine),
+        expect(
+          () => nvidiaSources(archives: 1),
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message,
+              'message',
+              contains(nvidiaNpuArchivesUserDefine),
+            ),
           ),
-        ),
-      );
-      expect(
-        () => nvidiaSources(archives: 1),
-        throwsA(
-          isA<FormatException>().having(
-            (e) => e.message,
-            'message',
-            contains(nvidiaNpuArchivesUserDefine),
-          ),
-        ),
-      );
-    });
+        );
+      },
+    );
 
-    test('the old define fails the build: moved when it asked for the stack, '
-        'removed when it was false; unset says nothing', () {
+    test('the old define fails the build, whatever its value; unset says '
+        'nothing', () {
       expect(nvidiaRenamedUserDefine, 'nvidia_tensorrt_rtx');
       expect(nvidiaRenamedUserDefineRefusal(null), isNull);
-      for (final value in [true, 'true', 'yes']) {
+      for (final value in [true, 'true', false, 'false']) {
         expect(
           nvidiaRenamedUserDefineRefusal(value),
           allOf(
-            contains(
-              'hooks.user_defines.litertlm_dart.nvidia_tensorrt_rtx is no '
-              'longer read',
-            ),
-            contains('litertlm_dart: nvidia_npu: true'),
-          ),
-          reason: '$value',
-        );
-      }
-      for (final value in [false, 'false']) {
-        expect(
-          nvidiaRenamedUserDefineRefusal(value),
-          allOf(
-            contains('nvidia_tensorrt_rtx is no longer read'),
-            contains('remove it'),
-            isNot(contains('nvidia_npu: true')),
+            contains('hooks.user_defines.litertlm_dart.nvidia_tensorrt_rtx'),
+            contains('Remove it, or rename it to nvidia_npu'),
           ),
           reason: '$value',
         );

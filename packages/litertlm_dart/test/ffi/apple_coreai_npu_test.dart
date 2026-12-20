@@ -110,7 +110,7 @@ void main() {
       final other = File('${root.path}/other')..writeAsStringSync('other');
       final dir = '${root.path}/stage';
       final linkPath = '$dir/$appleCoreAiDispatchFileName';
-      // Codex P2: the link appears between the check and the create (EEXIST).
+      // The link appears between the check and the create (EEXIST).
       expect(
         stageDispatchLink(
           dir,

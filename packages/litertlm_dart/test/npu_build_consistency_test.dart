@@ -300,8 +300,9 @@ void main() {
     for (final abi in NpuStack.nvidiaTensorRtRtx.abis) {
       final os = _osOf(abi);
       final pins = nvidiaRuntimePins[abi]!;
-      // Throws for a missing library or a member under another name.
-      checkNvidiaRuntimePins(abi, pins);
+      for (final MapEntry(key: lib, value: pin) in pins.entries) {
+        expect(pin.member, endsWith('/${nvidiaRuntimeFileOf(abi, lib)}'));
+      }
       // The runtime libraries of the stack are exactly the pinned ones.
       expect(npuStackLibs(NpuStack.nvidiaTensorRtRtx, os).toSet(), {
         nvidiaDispatchLib,
@@ -357,17 +358,9 @@ void main() {
 
   test('the OpenVINO release the Windows workflows require is the one the '
       'LiteRT pin builds against', () {
-    // The LiteRT pin names the OpenVINO build in
-    // third_party/intel_openvino/openvino_version.bzl (OPENVINO_PEP440_VERSION
-    // and the windows archive's build number): 2026.4.1-22982 at LiteRT-LM
-    // v0.19.0 to v0.20.0, the 2026.5.0 pre-release (rc1) at v0.20.1 (LiteRT
-    // 28e1e805, e824c17401): openvino_version.bzl names only
-    // 2026.5.0.dev20261106; the build number 23816 is the one the windows
-    // archive's runtime/version.txt carries (2026.5.0-23816-92096e1c255),
-    // which is what the workflows compare; the 2026.5.0 release at the
-    // LiteRT-LM 0.21 pins (LiteRT a5d835ce and 5d111371: openvino_version.bzl
-    // names 2026.5.0.23836.73088206582, version.txt 2026.5.0-23836-73088206582-...).
-    // Re-read both when the pin moves.
+    // The pin is third_party/intel_openvino/openvino_version.bzl; the build
+    // number is the one in the Windows archive's runtime/version.txt, which the
+    // workflows compare. Re-read both when the LiteRT pin moves.
     const pinRelease = '2026.5.0-23836';
     for (final workflow in _windowsWorkflows) {
       expect(

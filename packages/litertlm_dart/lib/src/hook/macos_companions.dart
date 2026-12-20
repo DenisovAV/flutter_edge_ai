@@ -1,15 +1,7 @@
-// `hooks: user_defines: litertlm_dart: macos_companions:`, obsolete since
-// litertlm_dart 0.20.0.
-//
-// Up to 0.19.1+4 the define chose how Google's prebuilt Gemma constraint
-// provider reached a program on macOS: as a Flutter app's framework (unset) or
-// as a code asset of a plain Dart program (`code_assets`). From
-// native-v0.20.0 the tool-call constraints are built with LLGuidance and
-// LiteRtLm links no companion library, so
-// there is nothing left to choose: the hook bundles the same files for both,
-// and a plain Dart program on macOS needs no define. A pubspec that still sets
-// it builds as before, with one warning that names it: on a macOS target only
-// (the only one it ever applied to), once per hook run.
+// `hooks: user_defines: litertlm_dart: macos_companions:`, obsolete: LiteRtLm
+// links no companion library on macOS, so there is nothing to choose. A pubspec
+// that still sets it builds as usual, with one warning that names it, on a
+// macOS target only (the only one it ever applied to).
 
 /// The obsolete `user_defines` key.
 const macOSCompanionsDefine = 'macos_companions';

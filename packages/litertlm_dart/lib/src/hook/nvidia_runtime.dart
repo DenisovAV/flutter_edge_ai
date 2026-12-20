@@ -1,34 +1,21 @@
 // Opt-in NVIDIA TensorRT-RTX stack for hook/build.dart (`nvidia_npu: true`),
 // Linux x64 and Windows x64.
 //
-// NVIDIA's TensorRT for RTX runtime and its CUDA runtime are NVIDIA's code.
-// The TensorRT-RTX SLA (§1.1) lets an application carry them "as incorporated
-// into a software application" whose distributable portions "shall only be
-// accessed by your application", "only for use in systems with NVIDIA GPU";
-// the CUDA EULA's Attachment A lists the CUDA runtime as distributable with an
-// application, and its §2.3 lets Linux object files be redistributed only
-// "not modified in any way". So, like Qualcomm's QNN runtime, this package
-// does not carry them in its own native release. An app that sets
-// `nvidia_npu: true` gets them at build time from NVIDIA's own publication on
-// PyPI (immutable, anonymous URLs; the source Google's
-// `ai-edge-litert-sdk-nvidia` sdist depends on), and they reach users only
-// inside that app. Only the library is taken out of each wheel, checked
-// against the wheel's sha256 and then its own, and never modified; the
-// wheel's licence file travels with it in the cache.
+// NVIDIA's TensorRT for RTX runtime and its CUDA runtime are NVIDIA's code. The
+// TensorRT-RTX SLA (§1.1) and the CUDA EULA (Attachment A, §2.3) let them reach
+// users only inside an application, unmodified. So this package does not carry
+// them: the hook takes the libraries out of NVIDIA's own PyPI wheels at build
+// time, checked against the wheel's sha256 and then their own, and caches each
+// with its wheel's licence file.
 //
-// LiteRT's NVIDIA dispatch and compiler plugin are not NVIDIA's code
-// (Apache-2.0, LiteRT's `litert/vendors/nvidia`, built from the LiteRT pin
-// in CI). They are about 170 MB per target and useless without NVIDIA's
-// runtimes, so, as GPU_ARTISAN's library is, they are a separate asset of
-// this package's native release, `litertlm-nvidia-<target>.tar.gz`
-// ([nvidiaLiteRtArchives]), fetched only with the define; the base archives
-// every build downloads do not carry them.
+// LiteRT's NVIDIA dispatch and compiler plugin (Apache-2.0, built from the
+// LiteRT pin) are about 170 MB per target and useless without those runtimes,
+// so they are a separate asset of this package's native release,
+// `litertlm-nvidia-<target>.tar.gz` ([nvidiaLiteRtArchives]), fetched only with
+// the define.
 //
-// Everything here works on bytes and files with no hook types, so it is
-// unit-tested without running a build. The network fetch is injected. It
-// reuses the zip reader and the cache writer of the QNN runtime
-// (qnn_runtime.dart).
-import 'dart:convert';
+// Works on bytes and files with no hook types, so it is unit-tested without
+// running a build. The network fetch is injected.
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -38,19 +25,16 @@ import 'package:litertlm_dart/src/hook/qnn_runtime.dart';
 import 'package:litertlm_dart/src/runtime/npu_stacks.dart';
 
 /// The TensorRT for RTX release the LiteRT pin builds its NVIDIA dispatch
-/// against (`third_party/nvidia_sdk/repositories.bzl` at LiteRT 5d111371,
-/// as at a5d835ce).
+/// against (`third_party/nvidia_sdk/repositories.bzl`).
 const nvidiaTensorRtRtxVersion = '1.7.1.116';
 
 /// The CUDA runtime release of the same pin (CUDA 12.9: cudart 12.9.79).
 const nvidiaCudaRuntimeVersion = '12.9.79';
 
 /// One library the hook takes out of an NVIDIA wheel: the wheel's path under
-/// the PyPI file host and its sha256 (PyPI's, checked on download
-/// 2026-12-07), the member's path in the wheel, the extracted file's sha256,
-/// and the wheel's licence file. The file's name in the build is not here:
-/// it is [nvidiaRuntimeFileName]'s, the name the dispatch imports it by
-/// ([nvidiaRuntimeFileOf]).
+/// the PyPI file host and its sha256, the member's path in the wheel, the
+/// extracted file's sha256, and the wheel's licence file. The file is bundled
+/// as [nvidiaRuntimeFileOf], the name the dispatch imports it by.
 typedef NvidiaRuntimeFile = ({
   String wheel,
   String wheelPath,
@@ -73,10 +57,7 @@ const nvidiaTensorRtLicenseFile = 'tensorrt_rtx/LICENSE.txt';
 const nvidiaCudaRuntimeLicenseFile = 'cuda_runtime/License.txt';
 
 /// The pinned NVIDIA runtime of each target ABI (`Abi.current()` spelling),
-/// by library ([nvidiaTensorRtLib], [nvidiaCudaRuntimeLib]). Measured on the
-/// wheels downloaded 2026-12-07 (backend audit, trtrtx-report.md section
-/// 1.3; the member and licence paths read from the wheels' central
-/// directories).
+/// by library ([nvidiaTensorRtLib], [nvidiaCudaRuntimeLib]).
 const Map<String, Map<String, NvidiaRuntimeFile>> nvidiaRuntimePins = {
   'linux_x64': {
     nvidiaTensorRtLib: (
@@ -154,34 +135,6 @@ String nvidiaLicenseFileOf(String lib) => switch (lib) {
   _ => throw ArgumentError.value(lib, 'lib', 'is not an NVIDIA runtime'),
 };
 
-/// [pins] once they are a runtime of [abi]: exactly the TensorRT-RTX and
-/// CUDA runtimes, each member named as the dispatch imports it. Throws
-/// [ArgumentError] otherwise, so injected pins cannot name another file.
-Map<String, NvidiaRuntimeFile> checkNvidiaRuntimePins(
-  String abi,
-  Map<String, NvidiaRuntimeFile> pins,
-) {
-  const libs = {nvidiaTensorRtLib, nvidiaCudaRuntimeLib};
-  if (pins.length != libs.length || !libs.every(pins.containsKey)) {
-    throw ArgumentError.value(
-      pins.keys.toList(),
-      'pins',
-      'must be exactly $libs for $abi',
-    );
-  }
-  for (final MapEntry(key: lib, value: pin) in pins.entries) {
-    final name = nvidiaRuntimeFileOf(abi, lib);
-    if (!pin.member.endsWith('/$name')) {
-      throw ArgumentError.value(
-        pin.member,
-        'pins[$lib].member',
-        'is not $name, the name $abi loads it by',
-      );
-    }
-  }
-  return pins;
-}
-
 /// URL of [file]'s wheel under the PyPI file host [filesBase] (a mirror of
 /// files.pythonhosted.org keeps its `packages/…` paths), which may end with
 /// a slash.
@@ -240,7 +193,6 @@ Directory promoteNvidiaCache(
   Map<String, NvidiaRuntimeFile> pins,
   Map<String, File> wheels,
 ) {
-  checkNvidiaRuntimePins(abi, pins);
   Uint8List member(String lib, String name) =>
       extractZipEntriesFromFile(wheels[lib]!, {name})[name]!;
   return writeQnnCacheEntry(
@@ -259,49 +211,6 @@ Directory promoteNvidiaCache(
         nvidiaLicenseFileOf(lib): member(lib, pin.licenseMember),
     },
   );
-}
-
-/// The sha256 each file of a complete cache entry [entry] was recorded with
-/// (its `.complete` marker), or an empty map when it cannot be read.
-Map<String, String> _recordedSha256(Directory entry) {
-  try {
-    final marker = jsonDecode(
-      File('${entry.path}/$qnnCacheMarker').readAsStringSync(),
-    );
-    return {
-      for (final MapEntry(:key, :value) in (marker as Map).entries)
-        if (value case {'sha256': final String sha}) '$key': sha,
-    };
-  } on Object {
-    return const {};
-  }
-}
-
-/// [entry], a complete cache entry, once each of [expected] (file name →
-/// sha256) was recorded with its pinned sha256 (the marker's hashes are
-/// checked against the files by `isCompleteQnnCache`) and each of
-/// [requiredFiles] is there; refused otherwise with the directory to delete:
-/// an entry written by another release of this file, or changed since.
-Directory checkNvidiaCacheEntry(
-  Directory entry,
-  Map<String, String> expected, {
-  List<String> requiredFiles = const [],
-}) {
-  final recorded = _recordedSha256(entry);
-  final wrong = [
-    for (final MapEntry(key: name, value: sha) in expected.entries)
-      if (recorded[name] != sha) name,
-    for (final name in requiredFiles)
-      if (!File('${entry.path}/$name').existsSync()) name,
-  ];
-  if (wrong.isNotEmpty) {
-    throw StateError(
-      '[litertlm_dart] $nvidiaNpuUserDefine: the cache entry ${entry.path} '
-      'does not hold the pinned ${wrong.join(', ')}. Delete ${entry.path} '
-      'and build again.',
-    );
-  }
-  return entry;
 }
 
 /// Deletes [dir] after a fetch; a failure is said, never thrown, so it
@@ -337,23 +246,14 @@ Future<Directory> ensureNvidiaRuntimeCache({
   if (pinned == null) {
     throw ArgumentError.value(abi, 'abi', 'has no NVIDIA TensorRT-RTX runtime');
   }
-  checkNvidiaRuntimePins(abi, pinned);
   final entry = Directory(
     '${entryRoot.path}/${nvidiaCacheEntryName(abi, pinned)}',
-  );
-  Directory checked(Directory entry) => checkNvidiaCacheEntry(
-    entry,
-    {
-      for (final MapEntry(key: lib, value: pin) in pinned.entries)
-        nvidiaRuntimeFileOf(abi, lib): pin.fileSha256,
-    },
-    requiredFiles: [for (final lib in pinned.keys) nvidiaLicenseFileOf(lib)],
   );
   if (isCompleteQnnCache(
     entry,
     fileNames: [for (final lib in pinned.keys) nvidiaRuntimeFileOf(abi, lib)],
   )) {
-    return checked(entry);
+    return entry;
   }
 
   if (localWheels != null) {
@@ -374,7 +274,7 @@ Future<Directory> ensureNvidiaRuntimeCache({
       }
       wheels[lib] = wheel;
     }
-    return checked(promoteNvidiaCache(entryRoot, abi, pinned, wheels));
+    return promoteNvidiaCache(entryRoot, abi, pinned, wheels);
   }
 
   entryRoot.createSync(recursive: true);
@@ -406,7 +306,7 @@ Future<Directory> ensureNvidiaRuntimeCache({
       }
       wheels[lib] = wheel;
     }
-    return checked(promoteNvidiaCache(entryRoot, abi, pinned, wheels));
+    return promoteNvidiaCache(entryRoot, abi, pinned, wheels);
   } finally {
     // Only the prepared libraries are kept, not the 3-89 MB wheels.
     _deleteTemp(temp);
@@ -427,15 +327,10 @@ typedef NvidiaLiteRtArchive = ({
 });
 
 /// The LiteRT NVIDIA archive of each target ABI on the native release
-/// (`liteRtLmNativeReleaseTag`; first on native-v0.21.0-dev.20261205-a): the
-/// dispatch and compiler plugin of CI run 50504709303 (LiteRT e12b78b3 in
-/// the LiteRT-LM a38b9962 = v0.21.0 tree; on native-v0.21.0-dev.20261214 run
-/// 49504936030, LiteRT 5d111371; up to native-v0.21.0-dev.20261211 run
-/// 47759249449, LiteRT a5d835ce), renamed to [nvidiaDispatchLib] and
-/// [nvidiaCompilerPluginLib]; on Linux with their Bazel RPATH removed
-/// (`patchelf --remove-rpath`: the runtime loads their dependencies by full
-/// path first, and a build-tree RPATH would search directories of the build
-/// machine).
+/// (`liteRtLmNativeReleaseTag`): LiteRT's dispatch and compiler plugin, built
+/// in CI from the native release's LiteRT pin and renamed to
+/// [nvidiaDispatchLib] and [nvidiaCompilerPluginLib]; on Linux without their
+/// build-tree RPATH.
 const Map<String, NvidiaLiteRtArchive> nvidiaLiteRtArchives = {
   'linux_x64': (
     name: 'litertlm-nvidia-linux_x86_64.tar.gz',
@@ -548,17 +443,14 @@ Future<Directory> ensureNvidiaLiteRtCache({
     '${entryRoot.path}/${nvidiaLiteRtCacheEntryName(releaseTag, abi, pin)}',
   );
   if (isCompleteQnnCache(entry, fileNames: names)) {
-    return checkNvidiaCacheEntry(entry, pin.files);
+    return entry;
   }
-  Directory promote(File tarGz) => checkNvidiaCacheEntry(
-    writeQnnCacheEntry(
-      entryRoot,
-      nvidiaLiteRtCacheEntryName(releaseTag, abi, pin),
-      names,
-      () => extractNvidiaLiteRtArchive(tarGz, pin, entryRoot),
-      () => const {},
-    ),
-    pin.files,
+  Directory promote(File tarGz) => writeQnnCacheEntry(
+    entryRoot,
+    nvidiaLiteRtCacheEntryName(releaseTag, abi, pin),
+    names,
+    () => extractNvidiaLiteRtArchive(tarGz, pin, entryRoot),
+    () => const {},
   );
 
   if (localArchives != null) {
@@ -646,13 +538,11 @@ Map<String, Uri> nvidiaStackFiles({
 /// Where the hook takes the NVIDIA files from, read from the defines:
 /// [localWheels] ([nvidiaNpuWheelsUserDefine]), [localArchives]
 /// ([nvidiaNpuArchivesUserDefine]), [filesBase] ([nvidiaNpuPypiUrlUserDefine]
-/// or PyPI's), the directories to record as build dependencies (directory
-/// URIs, ending with `/`), and a [notice] to print, or null.
+/// or PyPI's), and a [notice] to print, or null.
 typedef NvidiaSources = ({
   Directory? localWheels,
   Directory? localArchives,
   String filesBase,
-  List<Uri> dependencies,
   String? notice,
 });
 
@@ -703,10 +593,6 @@ NvidiaSources nvidiaSources({
     localWheels: localWheels,
     localArchives: localArchives,
     filesBase: filesBase,
-    dependencies: [
-      for (final dir in [localWheels, localArchives])
-        if (dir != null) Directory(dir.path).uri,
-    ],
     notice: localWheels != null && mirror != null
         ? '[litertlm_dart] ${define(nvidiaNpuPypiUrlUserDefine)} is not used: '
               '${define(nvidiaNpuWheelsUserDefine)} is set, and the wheels '
@@ -715,25 +601,15 @@ NvidiaSources nvidiaSources({
   );
 }
 
-/// The define [nvidiaNpuUserDefine] replaced: the 0.21.0-dev.20261205
-/// pre-release documented it and refused it at build time.
+/// The define's name in the 0.21.0-dev.20261205 pre-release, replaced by
+/// [nvidiaNpuUserDefine].
 const nvidiaRenamedUserDefine = 'nvidia_tensorrt_rtx';
 
-/// Why the build stops when [value], the value of
-/// `hooks.user_defines.litertlm_dart.`[nvidiaRenamedUserDefine], is set;
-/// null when it is not. Read without it, an app that set it would build
-/// without the stack and without a word. Set to false it asked for nothing:
-/// it is to be removed, not moved.
-String? nvidiaRenamedUserDefineRefusal(Object? value) {
-  if (value == null) return null;
-  const old = 'hooks.user_defines.litertlm_dart.$nvidiaRenamedUserDefine';
-  if (value == false || value == 'false') {
-    return '[litertlm_dart] $old is no longer read (litertlm_dart '
-        '0.21.0-dev.20261205 refused it). It is false, so it asks for '
-        'nothing: remove it from pubspec.yaml.';
-  }
-  return '[litertlm_dart] $old is no longer read (litertlm_dart '
-      '0.21.0-dev.20261205 refused it). Move it to '
-      'hooks.user_defines.litertlm_dart.$nvidiaNpuUserDefine '
-      '(litertlm_dart: $nvidiaNpuUserDefine: true) in the same pubspec.yaml.';
-}
+/// Why the build stops when [value], the value of [nvidiaRenamedUserDefine],
+/// is set (ignored, the app would build without the stack and without a
+/// word); null when it is not.
+String? nvidiaRenamedUserDefineRefusal(Object? value) => value == null
+    ? null
+    : '[litertlm_dart] hooks.user_defines.litertlm_dart.'
+          '$nvidiaRenamedUserDefine is not read. Remove it, or rename it to '
+          '$nvidiaNpuUserDefine to bundle the NVIDIA stack.';

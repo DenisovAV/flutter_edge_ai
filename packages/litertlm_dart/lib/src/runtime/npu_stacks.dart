@@ -18,21 +18,14 @@ library;
 /// the LLM engine and the EmbeddingGemma 2 placement alike. LiteRT never checks
 /// the stamp against the dispatch it loads, so this choice is the only guard.
 ///
-/// The runtime answers that differ per vendor — the build's stack, the device
-/// probe (`npuUnreachable`, one member per probe on `NpuProbes`), the dispatch
-/// directory, the HW masking setting, the wording — are `switch`es over this
-/// enum with no default, so a vendor added here is a compile error at each of
-/// them. NOT forced by the compiler, and needed for a new vendor all the same:
-/// its native build (`native/litert_lm/build_*.sh`), its files in
-/// `verify_tarball_manifest.sh` REQUIRED, its system libraries as
-/// `<uses-native-library>` in the core plugin's AndroidManifest.xml (the
-/// probe's dlopen fails in the app's namespace without them), the core version
-/// floor in this package's pubspec when core's side changes, the docs, the
-/// example's catalog enum (`EmbeddingNpuVendor`), and core's `NpuVendor`
-/// when the adapter is to name it. A vendor whose stack ships a LiteRT
-/// compiler plugin makes a generic bundle's on-device compile real: it sets
-/// [compilesGenericBundles], and its plugin belongs in [npuStackLibs]
-/// (NVIDIA TensorRT-RTX; the load plan's `_textBackendsAllowed` asks it).
+/// The runtime answers that differ per vendor are `switch`es over this enum
+/// with no default, so a vendor added here is a compile error at each of them.
+/// Not forced by the compiler: its native build
+/// (`native/litert_lm/build_*.sh`), its files in `verify_tarball_manifest.sh`
+/// REQUIRED, its system libraries as `<uses-native-library>` in the Android
+/// plugin's manifest, the docs and the adapter. A vendor whose stack ships a
+/// LiteRT compiler plugin sets [compilesGenericBundles] and lists the plugin in
+/// [npuStackLibs].
 ///
 /// Declaration order is the order in which a load whose bundle could not be
 /// read tries the vendors of its ABI; a device is expected to reach at most
@@ -72,24 +65,18 @@ enum NpuStack {
   /// e301f74d, 24d962e9); a bare `Intel` is not LiteRT's stamp.
   intel('Intel', stampVendor: 'intelopenvino', abis: {'windows_x64'}),
 
-  /// Experimental: Apple's Neural Engine through Core AI (macOS 27 and later
-  /// on Apple silicon), in every macOS arm64 build. The dispatch
-  /// ([appleCoreAiDispatchLib]) is built from the LiteRT pin
-  /// (`litert/vendors/apple_coreai/dispatch`, LiteRT a5d835ce) and ships in
-  /// the macOS archive; Core AI itself is the system's framework. macOS only:
-  /// LiteRT-LM compiles its NPU backend out on iOS (`disable_npu_backend` in
-  /// `build_config/BUILD`).
+  /// Experimental: Apple's Neural Engine through Core AI (macOS 27 and later on
+  /// Apple silicon), in every macOS arm64 build. The dispatch
+  /// ([appleCoreAiDispatchLib]) ships in the macOS archive; Core AI itself is
+  /// the system's framework. macOS only: LiteRT-LM compiles its NPU backend out
+  /// on iOS.
   ///
-  /// Bundles are compiled ahead of time by LiteRT's Core AI compiler and are
-  /// stamped `Apple` / `APPLE_SILICON` (read from
-  /// `gemma-4-E2B-it_Apple_APPLE_SILICON.litertlm`, Google's
-  /// `gemma-4-E2B-it_NPU_Uncompiled.litertlm` compiled with coreai-core
-  /// 1.0.0, 2026-12-07). Measured on that bundle on an M5 Pro, macOS 27.0.1:
-  /// decode ~2 tokens/s against 10-14 on the CPU, one of two answers with a
-  /// wrong token, first load 50 s, 12 s cached; Apple's compiler runs parts of
-  /// the decode graph off the Neural Engine without saying so, and Core AI
-  /// writes about 1 GB or more per model to `~/Library/Caches/coreai-cache`
-  /// whatever cache directory the engine is given. No catalog model.
+  /// Bundles are compiled ahead of time by LiteRT's Core AI compiler and
+  /// stamped `Apple` / `APPLE_SILICON`. Measured with Gemma 4 E2B on an M5 Pro,
+  /// macOS 27.0.1: decode about 2 tokens/s against 10-14 on the CPU, one of two
+  /// answers with a wrong token, first load 50 s, 12 s cached. Core AI writes
+  /// about 1 GB or more per model to `~/Library/Caches/coreai-cache` whatever
+  /// cache directory the engine is given.
   appleCoreAi(
     'Apple Core AI',
     stampVendor: 'apple',
@@ -98,15 +85,11 @@ enum NpuStack {
   ),
 
   /// NVIDIA RTX GPUs through TensorRT for RTX, in apps that opt in with
-  /// [nvidiaNpuUserDefine]. LiteRT runs it as an NPU vendor
-  /// (`Backend.npu()`); the device is a GPU. Unlike every other vendor it
-  /// compiles a generic bundle on the device ([compilesGenericBundles]):
-  /// LiteRT's NVIDIA compiler plugin builds a TensorRT engine for each
-  /// selected signature at load, so it needs no bundle compiled for it. A
-  /// bundle compiled ahead of time by that plugin would be stamped `NVIDIA` /
-  /// `tensorrt-rtx` (`kPluginManufacturer`, `kPluginSocModel` in
-  /// `litert/vendors/nvidia/compiler/compiler_plugin.cc` at LiteRT a5d835ce);
-  /// none is published.
+  /// [nvidiaNpuUserDefine]. LiteRT runs it as an NPU vendor (`Backend.npu()`);
+  /// the device is a GPU. Its compiler plugin builds a TensorRT engine for each
+  /// selected signature of a generic bundle at load ([compilesGenericBundles]).
+  /// A bundle compiled ahead of time by that plugin is stamped `NVIDIA` /
+  /// `tensorrt-rtx`.
   nvidiaTensorRtRtx(
     'NVIDIA TensorRT-RTX',
     stampVendor: 'nvidia',
@@ -228,11 +211,10 @@ const mediatekNpuMavenUrlUserDefine = 'mediatek_npu_maven_url';
 const mediatekNpuAarUserDefine = 'mediatek_npu_aar';
 
 /// The MediaTek dispatch LiteRT loads: our adapter
-/// (`native/litert_lm/mediatek_dispatch_compat.c`, in the native tarball since
-/// native-v0.19.1-c). LiteRT `f59b79337`, in the LiteRT pin of LiteRT-LM
-/// 0.19, loads a dispatch only through `LiteRtDispatchQueryInterface`, which
-/// Google's AAR build (2.3.0, 2.3.2) does not export; the adapter exports it
-/// and answers with the tables of [mediatekLegacyDispatchLib].
+/// (`native/litert_lm/mediatek_dispatch_compat.c`, in the native tarball).
+/// LiteRT loads a dispatch only through `LiteRtDispatchQueryInterface`, which
+/// Google's AAR build does not export; the adapter exports it and answers with
+/// the tables of [mediatekLegacyDispatchLib].
 const mediatekDispatchLib = 'LiteRtDispatch_MediaTek';
 
 /// Google's MediaTek dispatch, from the AAR (Apache 2.0, built against
@@ -296,15 +278,11 @@ const mediatekAndroidSystemLibs = [
 /// Qualcomm's QNN runtime, taken from `com.qualcomm.qti:qnn-runtime` on Maven
 /// Central at build time — never shipped in this package's own release.
 ///
-/// The AAR carries 260 MB (2.53.0); this is the subset the dispatch needs for
-/// ahead-of-time compiled models on Hexagon V73/V75/V79/V81 (92.5 MiB as
-/// published, the Skels carrying non-loaded sections we leave alone). Left
-/// out on purpose: libQnnHtpPrepare (on-device compilation only), the GPU and
-/// DSP backends, and the V66/V68/V69 pairs no LiteRT-LM model targets. Also
-/// left out: the V85 pair that qnn-runtime 2.52.0 and 2.53.0 add — no SoC in
-/// LiteRT's table (`litert/vendors/qualcomm/supported_soc.csv` at `bf49eb62`
-/// and `5d111371`) has a v85 runtime library, so no per-SoC bundle can target
-/// it.
+/// The AAR carries 260 MB; this is the subset the dispatch needs for
+/// ahead-of-time compiled models on Hexagon V73/V75/V79/V81 (92.5 MiB). Left
+/// out: libQnnHtpPrepare (on-device compilation only), the GPU and DSP
+/// backends, the V66/V68/V69 pairs no LiteRT-LM model targets, and the V85
+/// pair, which no SoC in LiteRT's table uses.
 const qnnRuntimeLibs = [
   'QnnHtp',
   'QnnSystem',
@@ -368,23 +346,12 @@ const qualcommNpuLibsLinux = [
 ];
 
 /// Intel's NPU stack for Windows x64: our OpenVINO dispatch, the OpenVINO
-/// runtime and release TBB (~102 MB; it only enables `PreferredBackend.npu` on
-/// LunarLake/PantherLake — a model still loads on CPU/GPU without it). In every
-/// Windows x64 build: the hook lists it in `windowsExtraLibs`.
+/// runtime and release TBB (about 102 MB). In every Windows x64 build: the hook
+/// lists it in `windowsExtraLibs`.
 ///
-/// THIS LIST AND THE WINDOWS WORKFLOW'S `$ovWanted` ARE ONE SET IN TWO PLACES.
-/// The tarball is what CI assembles; this is what becomes a CodeAsset and
-/// lands next to the app binary. A name present there and absent here
-/// extracts to the cache and is never shipped — which is exactly how
-/// openvino_intel_npu_compiler(.dll/_loader.dll) went missing at v0.16.0:
-/// 78.8 MB of the stack, allow-listed and `throw`-guarded in CI, silently not
-/// bundled, so openvino_intel_npu_plugin could not resolve its compiler and
-/// backend=npu stayed broken in the release that set out to fix it. Change
-/// one, change the other; test/npu_build_consistency_test.dart fails when
-/// they differ. Release TBB only: the debug variants were once
-/// registered into user apps — 1.8 MB of parallel debug builds beside the
-/// release set, the mis-binding hazard the workflow's allow-list exists to
-/// avoid.
+/// This list and the Windows workflow's `$ovWanted` are one set in two places:
+/// a name only there is in the archive but never reaches the app.
+/// test/npu_build_consistency_test.dart fails when they differ.
 const intelNpuLibs = [
   intelDispatchLib,
   'openvino',
@@ -439,17 +406,13 @@ const nvidiaNpuWheelsUserDefine = 'nvidia_npu_wheels';
 /// offline builds. The pinned checksum is verified either way.
 const nvidiaNpuArchivesUserDefine = 'nvidia_npu_archives';
 
-/// LiteRT's NVIDIA dispatch, as a CodeAsset name. It is bundled under this
-/// name, which LiteRT's dispatch scan (a file name holding `LiteRtDispatch`)
-/// never matches, so that it never sits beside Intel's `LiteRtDispatch.dll`
-/// where LiteRT would load whichever sorts first. At load it is staged into
-/// a directory of its own as [nvidiaStagedDispatchName]
-/// (`prepareNvidiaDispatchDir`). Built from the LiteRT pin
-/// (`//litert/vendors/nvidia/dispatch:dispatch_api_so`), it ships with the
-/// compiler plugin in a separate asset of the native release,
+/// LiteRT's NVIDIA dispatch, as a CodeAsset name. LiteRT's dispatch scan (a
+/// file name holding `LiteRtDispatch`) never matches it, so it never competes
+/// with Intel's `LiteRtDispatch.dll` beside it. At load it is staged into a
+/// directory of its own as [nvidiaStagedDispatchName]
+/// (`prepareNvidiaDispatchDir`). It ships with the compiler plugin in
 /// `litertlm-nvidia-<target>.tar.gz`, fetched by the hook only with
-/// [nvidiaNpuUserDefine]: without NVIDIA's runtimes it cannot load, and the
-/// base archives every build downloads stay without its 170 MB.
+/// [nvidiaNpuUserDefine].
 const nvidiaDispatchLib = 'LiteRtNvidiaDispatch';
 
 /// LiteRT's NVIDIA compiler plugin, as a CodeAsset name, bundled and staged
@@ -526,22 +489,11 @@ String npuDispatchLib(NpuStack vendor) => switch (vendor) {
   NpuStack.nvidiaTensorRtRtx => nvidiaDispatchLib,
 };
 
-/// Whether [vendor]'s dispatch ([npuDispatchLib]) ships in this package's
-/// native tarball, rather than being fetched by the build hook from the
-/// vendor's own publication or another asset. Qualcomm's, Tensor's, Intel's
-/// and Apple Core AI's are built from the LiteRT pin, and MediaTek's is our
-/// adapter over Google's AAR build ([mediatekLegacyDispatchLib]), which the
-/// hook fetches because building it needs MediaTek's NeuroPilot SDK, which
-/// may not be redistributed on its own.
-///
-/// NVIDIA's is built from the LiteRT pin too (with its compiler plugin,
-/// against CUDA 12.9 and the TensorRT-RTX 1.7.1.116 SDK, used at link time
-/// only), but ships in a separate asset of the same release,
-/// `litertlm-nvidia-<target>.tar.gz`, which the hook fetches only with
-/// [nvidiaNpuUserDefine] (`nvidiaLiteRtArchives`): false here, and the
-/// release gate forbids it in the base tarballs and requires it in that
-/// asset. NVIDIA's runtimes are in neither: the hook fetches them from
-/// NVIDIA's PyPI wheels (`lib/src/hook/nvidia_runtime.dart`).
+/// Whether [vendor]'s dispatch ([npuDispatchLib]) ships in this package's base
+/// native tarball. MediaTek's there is our adapter over Google's AAR build
+/// ([mediatekLegacyDispatchLib]), which the hook fetches. NVIDIA's ships in a
+/// separate asset, `litertlm-nvidia-<target>.tar.gz`, fetched only with
+/// [nvidiaNpuUserDefine]; the release gate forbids it in the base tarballs.
 bool npuDispatchInNativeTarball(NpuStack vendor) => switch (vendor) {
   NpuStack.qualcomm => true,
   NpuStack.googleTensor => true,
@@ -635,13 +587,11 @@ String nativeAssetId(String name) => 'package:litertlm_dart/src/native/$name';
 String androidLibFileName(String name) => 'lib$name.so';
 
 /// Whether EmbeddingGemma 2 has run on [vendor]'s NPU. Apple Core AI: the
-/// litert-community `embeddinggemma-2-740m_coreai` bundle (text, vision and
-/// audio on the Neural Engine) on an M5 Pro, macOS 27.0.1, this release's
-/// native build, 2026-12-15: the first load 80.9 s (Core AI compiles), the next
-/// 1.5 s; an image 103-212 ms, an audio clip 38-102 ms; cos to the CPU 740m
-/// 0.9996 for text, 0.935-0.995 for images, 0.9975 for audio. NVIDIA TensorRT-RTX (LLMs only, litertlm_dart 0.21.0-dev)
-/// has no EmbeddingGemma 2 run and no published bundle, so it is refused as
-/// an unmeasured GPU host is.
+/// litert-community `embeddinggemma-2-740m_coreai` bundle on an M5 Pro, macOS
+/// 27.0.1, 2026-12-15: first load 80.9 s (Core AI compiles), the next 1.5 s;
+/// cos to the CPU 740m 0.9996 for text, 0.935-0.995 for images, 0.9975 for
+/// audio. NVIDIA TensorRT-RTX has no EmbeddingGemma 2 run and no published
+/// bundle, so it is refused.
 bool embeddingGemma2NpuMeasured(NpuStack vendor) => switch (vendor) {
   NpuStack.qualcomm ||
   NpuStack.googleTensor ||

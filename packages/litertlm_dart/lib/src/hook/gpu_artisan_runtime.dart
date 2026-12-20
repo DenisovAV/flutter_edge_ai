@@ -10,22 +10,18 @@
 // library again after unzipping), bundled beside this package's libraries
 // under the name `LiteRtLmArtisan`; it reaches users only inside that app.
 //
-// The zip carries one library per target: Android arm64 and x86_64, Linux
-// arm64 and x86_64, macOS arm64, Windows x86_64 (with its import library,
-// which is not bundled). The Windows library needs the DirectX shader
-// compiler (`dxil.dll`, `dxcompiler.dll`) beside it, which the zip lacks and
-// this package's Windows archive already bundles (byte-identical to the copy
-// in Google's Windows wheel). iOS comes from the release's
-// `CLiteRTLM.xcframework.zip` (device and Apple-silicon simulator slices),
-// relabelled to minos 13.0 as every iOS library this package bundles is
-// (Flutter writes MinimumOSVersion 13 or 15 into the framework plist it makes,
-// and a binary above it fails App Store validation, ITMS-90208); its real
-// floor is the plugins' iOS 15.
+// The zip carries one library per target: Android arm64 and x86_64, Linux arm64
+// and x86_64, macOS arm64, Windows x86_64. The Windows library needs `dxil.dll`
+// and `dxcompiler.dll` beside it, which this package's Windows archive already
+// bundles. iOS comes from the release's `CLiteRTLM.xcframework.zip` (device and
+// Apple-silicon simulator slices), relabelled to minos 13.0 as every iOS
+// library this package bundles is: Flutter writes MinimumOSVersion 13 or 15
+// into the framework plist it makes, and a binary above it fails App Store
+// validation (ITMS-90208). Its real floor is the plugins' iOS 15.
 //
 // Everything here works on bytes and files with no hook types, so it can be
 // unit-tested without running a build. It reuses the zip reader and the
 // cache writer of the QNN runtime (qnn_runtime.dart).
-import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -364,63 +360,4 @@ Directory _checkBundled(Directory entry, String abi) {
     );
   }
   return entry;
-}
-
-/// The names of every entry in the zip [file], in central-directory order
-/// (stored, under 4 GB, under 65535 entries, as [gpuArtisanZipName] is).
-List<String> zipEntryNamesFromFile(File file) {
-  final raf = file.openSync();
-  try {
-    final length = raf.lengthSync();
-    Uint8List readAt(int offset, int n) {
-      if (offset < 0 || offset + n > length) {
-        throw const FormatException('read past the end of the archive');
-      }
-      raf.setPositionSync(offset);
-      final bytes = raf.readSync(n);
-      if (bytes.length != n) {
-        throw const FormatException('short read from the archive');
-      }
-      return bytes;
-    }
-
-    final tailLength = length < 22 + 0xFFFF ? length : 22 + 0xFFFF;
-    final tail = readAt(length - tailLength, tailLength);
-    final t = ByteData.sublistView(tail);
-    var eocd = -1;
-    for (var i = tail.length - 22; i >= 0; i--) {
-      if (t.getUint32(i, Endian.little) == 0x06054b50) {
-        eocd = i;
-        break;
-      }
-    }
-    if (eocd < 0) throw const FormatException('not a zip archive (no EOCD)');
-    final count = t.getUint16(eocd + 10, Endian.little);
-    final size = t.getUint32(eocd + 12, Endian.little);
-    final offset = t.getUint32(eocd + 16, Endian.little);
-    if (count == 0xFFFF || offset == 0xFFFFFFFF || size == 0xFFFFFFFF) {
-      throw const FormatException('zip64 archives are not supported');
-    }
-    final cd = readAt(offset, size);
-    final c = ByteData.sublistView(cd);
-    final names = <String>[];
-    var p = 0;
-    for (var i = 0; i < count; i++) {
-      if (p + 46 > cd.length || c.getUint32(p, Endian.little) != 0x02014b50) {
-        throw FormatException('corrupt zip central directory entry $i');
-      }
-      final nameLength = c.getUint16(p + 28, Endian.little);
-      names.add(
-        utf8.decode(Uint8List.sublistView(cd, p + 46, p + 46 + nameLength)),
-      );
-      p +=
-          46 +
-          nameLength +
-          c.getUint16(p + 30, Endian.little) +
-          c.getUint16(p + 32, Endian.little);
-    }
-    return names;
-  } finally {
-    raf.closeSync();
-  }
 }

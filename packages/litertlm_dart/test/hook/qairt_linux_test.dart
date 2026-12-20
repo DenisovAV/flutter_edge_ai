@@ -79,7 +79,7 @@ void main() {
   test(
     'the Linux runtime is the release the Linux dispatch is built against',
     () {
-      // Per target since the D3 split: Android pairs its dispatch with the
+      // Per target: Android pairs its dispatch with the
       // Maven runtime (qnnRuntimeVersion), Linux with the QAIRT zip
       // (qairtBuild). The Linux dispatch compiles against
       // fetch_qairt_sdk_slim.py's slice, so that slice and the hook's

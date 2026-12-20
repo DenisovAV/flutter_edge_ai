@@ -25,21 +25,8 @@ import 'package:litertlm_dart/src/runtime/npu_stacks.dart';
 /// runtime older than the dispatch fails only on real hardware (`Qnn System
 /// library version … is mismatched`).
 ///
-/// LiteRT `e12b78b3` (the LiteRT-LM v0.21.0 `a38b9962` pin, native-v0.21.0)
-/// and `5d111371` (d5077e4e, native-v0.21.0-dev.20261214)
-/// pins QAIRT 2.53.0.261127 in `third_party/qairt/workspace.bzl`, the release
-/// of this runtime (on 9fb36391 and 20a7fbbf LiteRT `a5d835ce` pinned
-/// 2.52.1.261105, which Maven Central does not carry, and Android stayed on
-/// 2.52.0). LiteRT `28e1e805` (v2.4.1, the LiteRT-LM v0.20.1 pin) pinned
-/// 2.52.0.261104; on v0.20.0 LiteRT `bf49eb62` pinned 2.51.1.261002 and the
-/// dispatch was built against a local 2.52.0 SDK (`LITERT_QAIRT_SDK`). Run on
-/// the NPU on DDP phones with native-v0.20.0's dispatch, 2026-11-25: Gemma 4
-/// E2B on a Galaxy S25 Ultra (SM8750) and EmbeddingGemma 2 on a Galaxy S24
-/// (SM8650), S25 Ultra and S26+ (SM8850), each with the same outputs as
-/// native-v0.19.1-c on QNN 2.50.0. native-v0.20.1's dispatch (QAIRT
-/// 2.52.0.261104) ran Gemma 4 E2B `_qualcomm_sm8750` on the NPU of a DDP
-/// Galaxy S25 Ultra, 2026-12-04 and 2026-12-05 (UTC). 2.53.0 is not yet run
-/// on a device.
+/// It is LiteRT's own pin (`third_party/qairt/workspace.bzl`). Not yet run on
+/// a device.
 const qnnRuntimeVersion = '2.53.0';
 
 /// SHA256 of `qnn-runtime-2.53.0.aar` as published on Maven Central (its SHA1
@@ -101,7 +88,7 @@ typedef ReadAt = Uint8List Function(int offset, int length);
 /// by HTTP range requests.
 typedef ReadAtAsync = Future<Uint8List> Function(int offset, int length);
 
-/// One central-directory entry the caller asked for.
+/// One central-directory entry.
 class _ZipEntry {
   _ZipEntry(this.name, this.method, this.compressedSize, this.size, this.local);
 
@@ -145,36 +132,40 @@ int _zipTailLength(int archiveLength) =>
   return (count: count, offset: offset, size: size);
 }
 
-/// The entries of [cd] named in [wanted]. Throws when one is missing.
-List<_ZipEntry> _wantedEntries(Uint8List cd, int count, Set<String> wanted) {
+/// Every entry of the central directory [cd], in order.
+List<_ZipEntry> _centralDirectory(Uint8List cd, int count) {
   final c = ByteData.sublistView(cd);
-  final found = <_ZipEntry>[];
+  final entries = <_ZipEntry>[];
   var p = 0;
   for (var i = 0; i < count; i++) {
     if (p + 46 > cd.length || c.getUint32(p, Endian.little) != 0x02014b50) {
       throw FormatException('corrupt zip central directory entry $i');
     }
     final nameLen = c.getUint16(p + 28, Endian.little);
-    final name = utf8.decode(
-      Uint8List.sublistView(cd, p + 46, p + 46 + nameLen),
+    entries.add(
+      _ZipEntry(
+        utf8.decode(Uint8List.sublistView(cd, p + 46, p + 46 + nameLen)),
+        c.getUint16(p + 10, Endian.little),
+        c.getUint32(p + 20, Endian.little),
+        c.getUint32(p + 24, Endian.little),
+        c.getUint32(p + 42, Endian.little),
+      ),
     );
-    if (wanted.contains(name)) {
-      found.add(
-        _ZipEntry(
-          name,
-          c.getUint16(p + 10, Endian.little),
-          c.getUint32(p + 20, Endian.little),
-          c.getUint32(p + 24, Endian.little),
-          c.getUint32(p + 42, Endian.little),
-        ),
-      );
-    }
     p +=
         46 +
         nameLen +
         c.getUint16(p + 30, Endian.little) +
         c.getUint16(p + 32, Endian.little);
   }
+  return entries;
+}
+
+/// The entries of [cd] named in [wanted]. Throws when one is missing.
+List<_ZipEntry> _wantedEntries(Uint8List cd, int count, Set<String> wanted) {
+  final found = [
+    for (final e in _centralDirectory(cd, count))
+      if (wanted.contains(e.name)) e,
+  ];
   final missing = wanted.difference({for (final e in found) e.name});
   if (missing.isNotEmpty) {
     throw FormatException('missing from the archive: ${missing.join(', ')}');
@@ -309,25 +300,43 @@ Map<String, Uint8List> extractZipEntries(
 Map<String, Uint8List> extractZipEntriesFromFile(
   File file,
   Set<String> entryNames,
+) => _readFile(
+  file,
+  (readAt, length) => extractZipEntriesWith(readAt, length, entryNames),
+);
+
+/// The names of every entry in the zip [file], in central-directory order.
+List<String> zipEntryNamesFromFile(File file) => _readFile(file, (
+  readAt,
+  length,
 ) {
+  final tailLength = _zipTailLength(length);
+  final dir = _locateCentralDirectory(
+    readAt(length - tailLength, tailLength),
+    length,
+  );
+  return [
+    for (final e in _centralDirectory(readAt(dir.offset, dir.size), dir.count))
+      e.name,
+  ];
+});
+
+/// Runs [read] with a reader of [file] and its length.
+T _readFile<T>(File file, T Function(ReadAt readAt, int length) read) {
   final raf = file.openSync();
   try {
     final length = raf.lengthSync();
-    return extractZipEntriesWith(
-      (o, n) {
-        if (o < 0 || o + n > length) {
-          throw const FormatException('read past the end of the archive');
-        }
-        raf.setPositionSync(o);
-        final b = raf.readSync(n);
-        if (b.length != n) {
-          throw const FormatException('short read from the archive');
-        }
-        return b;
-      },
-      length,
-      entryNames,
-    );
+    return read((o, n) {
+      if (o < 0 || o + n > length) {
+        throw const FormatException('read past the end of the archive');
+      }
+      raf.setPositionSync(o);
+      final b = raf.readSync(n);
+      if (b.length != n) {
+        throw const FormatException('short read from the archive');
+      }
+      return b;
+    }, length);
   } finally {
     raf.closeSync();
   }

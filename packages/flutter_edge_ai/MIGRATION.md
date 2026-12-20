@@ -7,9 +7,8 @@
 code; these behaviours change:
 
 - **Web: import `@litert-lm/core@0.21.0`** in the `litertLmReady` module script
-  of `web/index.html`. A page set up for 1.22.0 or
-  later changes nothing else. A page that loads another version prints a
-  warning.
+  of `web/index.html`. A page set up for 1.22.0 or later changes nothing else.
+  A page that loads another version by its versioned URL prints a warning.
 - **Rotated photos embed differently.** The native engine now honours a JPEG's
   EXIF orientation, so a photo stored sideways is read upright. Its
   EmbeddingGemma 2 vector changes, and so can a model's answer about it. An

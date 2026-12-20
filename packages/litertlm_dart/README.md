@@ -798,6 +798,9 @@ print('${run.prefillTokensPerSecond} / ${run.decodeTokensPerSecond} tok/s, '
     'context ${run.maxNumTokens}');
 ```
 
+With `speculativeDecoding` `on` or `adaptive` pass `prefillTokens: 0,
+decodeTokens: 0`; other counts throw an `ArgumentError`.
+
 Each call loads the model again; the cache files decide whether a load is
 cold. Unset, `cacheDir` is the model's directory, and its caches outlive the
 process: pass a new empty directory, or `':nocache'`, for a cold run.
@@ -989,7 +992,8 @@ GPU. LiteRT's NPU dispatch is process-wide: one process uses one NPU vendor.
 compiled for Core AI, for example litert-community's
 `embeddinggemma-2-740m_coreai.litertlm` (text, images and audio; not in the
 catalog, install it by path). There is no Core AI on iOS. An LLM is slower
-there than on the CPU: Gemma 4 E2B decoded about 2 tokens/s against 10–14.
+there than on the CPU: Gemma 4 E2B decoded about 2 tokens/s against 10–14,
+and one of two answers had a wrong token.
 Core AI keeps its own cache, about 1 GB or more per model, in
 `~/Library/Caches/coreai-cache`, whatever `cacheDir` says.
 
@@ -998,9 +1002,9 @@ compiled on the device when it loads. An NVIDIA L4 on Linux x64 ran Gemma 4 E2B
 on a 0.21.0 pre-release; this release and Windows have not run on a GPU yet.
 
 - **Needs** CUDA 12.9 or later (driver 575.57.08 on Linux, 576.57 on Windows)
-  and an RTX 30, 40 or 50, L4 or L40; not a T4, A100 or H100. On Windows also the Visual
-  C++ 2015-2022 runtime, 14.40 or later. A load that lacks one of these is
-  refused and says which.
+  and an RTX 30, 40 or 50, L4 or L40; not a T4, A100 or H100. On Windows also
+  the Visual C++ 2015-2022 runtime, 14.40 or later. A load that lacks one of
+  these is refused and says which.
 - **Compare its speed with `Backend.cpu()`.** LiteRT-LM may run the model on the
   CPU and still report `npu` when the compiler fails.
 - **Size and licence.** `nvidia_npu: true` adds about 390 MB to the app. The
@@ -1008,11 +1012,13 @@ on a 0.21.0 pre-release; this release and Windows have not run on a GPU yet.
   accept NVIDIA's terms: the
   [TensorRT for RTX SLA](https://docs.nvidia.com/deeplearning/tensorrt-rtx/latest/reference/sla.html)
   and the [CUDA Toolkit EULA](https://docs.nvidia.com/cuda/eula/index.html).
-  Ship the libraries unmodified: exclude them from `strip` and `patchelf` in
+  The SLA also forbids publishing performance results without NVIDIA's
+  permission. Ship the libraries unmodified: exclude them from `strip` and `patchelf` in
   Flatpak, Debian and AppImage packages.
 - **Caches** go under `EngineConfig.cacheDir`, or next to the model file without
-  one; `':nocache'` keeps none of NVIDIA's engine caches. They have no size
-  limit. The last load's `cacheDir` holds for every NVIDIA engine of the
+  one; `':nocache'` keeps none of NVIDIA's engine caches. LiteRT-LM
+  also keeps each model it compiled, one file each in `cacheDir` itself, with no
+  size limit: delete old ones yourself. The last load's `cacheDir` holds for every NVIDIA engine of the
   process, so do not load NVIDIA models in several isolates at once. On Windows
   use an ASCII path.
 - On Windows one process runs either Intel's or NVIDIA's NPU stack, not both.

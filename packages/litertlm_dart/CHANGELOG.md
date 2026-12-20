@@ -1,11 +1,11 @@
 ## 0.21.0
 - LiteRT-LM 0.21.0 (`native-v0.21.0`) and `@litert-lm/core` 0.21.0; GPU caches rebuild once.
 - NVIDIA TensorRT-RTX (`nvidia_npu: true`) and Apple Core AI (macOS 27) NPUs; Qwen4 models.
-- `Message.finishReason` and `Message.executorStats`: why a reply ended and how long it took.
-- `ModelSync` downloads only the changed sections of a model.
+- `Message.finishReason` and `executorStats`; a stream ends with a message without text that carries them.
+- `ModelSync` downloads only the changed sections of a model (native only).
 - `Content.videoFrames`, `SessionConfig.maxOutputTokens` and `applyPromptTemplate`, `minVisionTokensPerImage` for embeddings.
 - `backend` is optional in `EngineConfig` and `EmbeddingEngineConfig` (CPU natively, GPU on the web).
-- Breaking: sealed `Content` gains `VideoFramesContent`; `benchmark()` with speculative decoding takes zero token counts.
+- Breaking: sealed `Content` gains `VideoFramesContent`; `benchmark()` with speculative decoding needs `prefillTokens: 0, decodeTokens: 0`.
 - JPEG EXIF orientation is honoured; FunctionGemma tool arguments come in alphabetical order.
 
 ## 0.21.0-dev.20261214

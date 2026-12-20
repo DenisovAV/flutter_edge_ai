@@ -1657,9 +1657,9 @@ because CPU vectors would land in another space.
 With `nvidia_npu: true` in the app's `pubspec.yaml` (under
 `hooks: user_defines: litertlm_dart:`), `PreferredBackend.npu` on Linux x64 and
 Windows x64 is an NVIDIA RTX GPU (compute capability 8.6–8.9 or 12.x: RTX 30,
-40, 50, L4, L40) through NVIDIA's TensorRT for RTX. It takes a **generic** `.litertlm`: the file is compiled for the
-GPU on the device at its first load. The build fetches NVIDIA's runtime at
-build time; `litertlm_dart`'s README has the requirements (driver, Visual C++
+40, 50, L4, L40) through NVIDIA's TensorRT for RTX. It takes a
+**generic** `.litertlm`, compiled for the GPU on the device at its first load.
+`litertlm_dart`'s README has the requirements (driver, Visual C++
 runtime on Windows) and NVIDIA's licence terms.
 
 ```dart
@@ -1679,8 +1679,9 @@ on the CPU and still report `npu`.
 
 On a Windows PC with both an Intel NPU and an RTX GPU, `npu` is the RTX for a
 generic bundle and the Intel NPU for an `…_Intel_PTL` one. One process uses one
-of them, whichever loads first: a later LLM load on the other falls back to the
-GPU with a warning, and a later EmbeddingGemma 2 load is refused.
+of them, whichever loads first. After Intel's, a generic bundle falls back to
+the GPU with a warning (refused with `backendFallback: false`); after NVIDIA's,
+an `…_Intel_PTL` bundle is refused.
 
 ## Troubleshooting
 

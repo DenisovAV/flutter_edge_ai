@@ -295,8 +295,8 @@ NPU build, 1280 for Gemma 3 1B and FastVLM, 4096 for Gemma 3 270M and
 Qwen3 0.6B, 2048 for Gemma 3n E2B (the
 catalog's `requiredMaxTokens`, and the context the
 [Model Registry](/docs/registry) gives each NPU build). `maxTokens` is **not**
-clamped up to 1024 on the NPU attempt (it is on CPU and GPU — see below); keep
-it at or below that length. A generic bundle
+clamped up to 1024 for a bundle compiled for an NPU (it is for a generic one —
+see below); keep it at or below that length. A generic bundle
 runs on the NPU only where NVIDIA TensorRT-RTX compiles it on the device
 (`nvidia_npu: true`, Linux x64 and Windows x64). Elsewhere `npu` falls back to
 GPU and then CPU for it. The 1024 floor applies to every attempt with a generic
@@ -551,6 +551,10 @@ of memory; on 0.19.0 the 440m with its vision encoder loads next to Gemma 4
 E2B's GPU export and embeds while a reply streams (measured 2026-11-23).
 Should a load not fit, the embedder's `EmbeddingLoadException` says to close
 the LLM first.
+
+In a browser without WebAssembly JSPI (Chrome before 137, Firefox before 153,
+Safari before 27) stopping a reply midway locks the engine until the page is
+reloaded.
 
 Native platforms need no web setup.
 

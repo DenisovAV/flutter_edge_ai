@@ -307,8 +307,8 @@ may ignore the question past one prefill chunk of 128 tokens: measured on MT6989
 with a `LiteRtLmBundleException`. Upstream:
 [LiteRT-LM#3508](https://github.com/google-ai-edge/LiteRT-LM/issues/3508).
 
-Note that `maxTokens` is **not** clamped up to 1024 on the NPU attempt the way
-it is on CPU and GPU — the context is baked into the compiled bundle (4096 for
+Note that `maxTokens` is **not** clamped up to 1024 for a bundle compiled for an
+NPU, unlike a generic one — the context is baked into the compiled bundle (4096 for
 the Gemma 4 E2B NPU builds, 1280 for Gemma 3 1B and FastVLM, 4096 for Gemma 3
 270M; the catalog's `requiredMaxTokens`), so keep `maxTokens` at or below it. A generic bundle is tried on
 the NPU only where NVIDIA TensorRT-RTX compiles it on the device

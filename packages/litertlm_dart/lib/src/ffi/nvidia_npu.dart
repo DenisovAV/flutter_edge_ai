@@ -496,7 +496,8 @@ String prepareNvidiaDispatchDir(
       try {
         entry.deleteSync(recursive: true);
       } on FileSystemException {
-        // Another process's copy in flight, which LiteRT's scan never matches.
+        // A stale copy another process deleted first, or still holds: LiteRT's
+        // scan never matches it.
         if (!name.endsWith('.tmp')) rethrow;
       }
     }

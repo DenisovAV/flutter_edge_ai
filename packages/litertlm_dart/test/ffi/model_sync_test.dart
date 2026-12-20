@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' show max, min;
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' show sha256;
@@ -444,6 +445,28 @@ void main() {
       expect(File(local).readAsBytesSync(), newer);
       expect(ranges, hasLength(2));
       expect((await ModelSync.planSync(local, fetch)).isUpToDate, isTrue);
+    });
+
+    test('a fetcher may write a whole section in one call', () async {
+      final bytes = [
+        for (var i = 0; i < 600000; i++) (i * 31 + i ~/ 256) & 255,
+      ];
+      final remote = litertlmContainer([
+        (type: sectionTfliteWeights, modelType: 'w', bytes: bytes),
+      ]);
+      final local = write('m.litertlm', older);
+      var largest = 0;
+      await ModelSync.updateModel(local, local, (offset, length, writer) async {
+        final data = Uint8List.sublistView(
+          remote,
+          offset,
+          min(offset + length, remote.length),
+        );
+        largest = max(largest, data.length);
+        writer.write(data);
+      });
+      expect(File(local).readAsBytesSync(), remote);
+      expect(largest, greaterThan(2 * 256 * 1024));
     });
 
     test('without sha256 values the whole file is downloaded', () async {

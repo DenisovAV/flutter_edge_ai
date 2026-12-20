@@ -2055,9 +2055,8 @@ class LiteRtLmFfiClient {
   final Set<Pointer<LiteRtLmConversation>> _sentConvs = {};
   _ProxyFreeStringDart? _proxyFreeString;
 
-  /// `stream_proxy_destroy_v1`, for the proxies of both create entries: frees
-  /// the proxy of a send LiteRT-LM refused
-  /// (no callback ever comes for it).
+  /// `stream_proxy_destroy_v2`, for the proxies of both create entries: frees
+  /// the proxy of a send LiteRT-LM refused (no callback ever comes for it).
   void Function(Pointer<Void> proxy)? _proxyDestroy;
   Pointer<LiteRtLmEngine>? _engine;
 

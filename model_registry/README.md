@@ -351,7 +351,7 @@ the workspace `litertlm_dart` is the pinned version (below).
 The site describes what an app gets when it resolves the catalog packages from
 pub.dev, not the workspace. An app resolves the newest `litertlm_dart` the
 published `flutter_edge_ai_litertlm` allows (one version up to 1.23.0,
-`^0.20.1+1` from 1.23.1, `^0.20.2+1` in 1.24.1, `^0.21.0` from 1.25.0), and that version's hook names one native release and
+`^0.20.1+1` from 1.23.1, `^0.20.2+1` from 1.24.0, `^0.21.0` from 1.25.0), and that version's hook names one native release and
 one archive per host, so the published adapter and the newest `litertlm_dart`
 it allows decide the native build.
 `pub_dev.yaml` records it:

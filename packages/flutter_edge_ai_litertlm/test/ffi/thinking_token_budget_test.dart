@@ -4,12 +4,10 @@
 // optional args only when the send thinks and a budget is set, and the config
 // must be deleted after the args have taken their copy.
 
-import 'dart:async';
 import 'dart:ffi';
 import 'dart:io';
 
 import 'package:ffi/ffi.dart';
-import 'package:flutter_edge_ai/engine.dart';
 import 'package:litertlm_dart/bindings.dart';
 import 'package:litertlm_dart/internal_io.dart' hide ActivationDataType;
 import 'package:flutter_edge_ai_litertlm/src/thinking_token_budget.dart';
@@ -177,49 +175,6 @@ void main() {
         reason: '$budget',
       );
     }
-  });
-
-  test('the web notice is said once per isolate', () async {
-    resetThinkingTokenBudgetNotice();
-    addTearDown(resetThinkingTokenBudgetNotice);
-    final printed = <String>[];
-    await runZoned(
-      () async {
-        noticeThinkingTokenBudgetIgnoredOnWeb();
-        noticeThinkingTokenBudgetIgnoredOnWeb();
-      },
-      zoneSpecification: ZoneSpecification(
-        print: (_, _, _, line) => printed.add(line),
-      ),
-    );
-    expect(
-      printed.where((l) => l.contains('thinkingTokenBudget')),
-      hasLength(1),
-    );
-  });
-
-  test('with logging off the web notice is not spent: raised later, the '
-      'line still comes', () async {
-    resetThinkingTokenBudgetNotice();
-    addTearDown(resetThinkingTokenBudgetNotice);
-    final level = edgeAiLogLevel;
-    addTearDown(() => edgeAiLogLevel = level);
-    final printed = <String>[];
-    await runZoned(
-      () async {
-        edgeAiLogLevel = EdgeAiLogLevel.none;
-        noticeThinkingTokenBudgetIgnoredOnWeb();
-        edgeAiLogLevel = EdgeAiLogLevel.info;
-        noticeThinkingTokenBudgetIgnoredOnWeb();
-      },
-      zoneSpecification: ZoneSpecification(
-        print: (_, _, _, line) => printed.add(line),
-      ),
-    );
-    expect(
-      printed.where((l) => l.contains('thinkingTokenBudget')),
-      hasLength(1),
-    );
   });
 
   group('a budget on a bundle that declares no channel', () {

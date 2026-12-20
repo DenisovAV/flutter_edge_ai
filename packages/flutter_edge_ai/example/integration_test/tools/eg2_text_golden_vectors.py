@@ -3,20 +3,21 @@
 
 The strings, prefixes and `vector_st_fp32` (Sentence Transformers) stay as the
 measurement run wrote them. `vector` is embedded again through our
-libLiteRtLm build and `vector_python_wheel` through Google's `litert-lm` wheel
-in this venv, both with eg2_audio_golden.py's Engine (the pass's settings, CPU,
-over the LiteRT-LM C API 1.0); each item's cosines, `measured_spread`,
+libLiteRtLm build, and compared with Google's `litert-lm` wheel in this venv,
+both with eg2_audio_golden.py's Engine (the pass's settings, CPU, over the
+LiteRT-LM C API); each item's cosines, `measured_spread`,
 `native_library` and `runtime` are rewritten to match. Then regenerate the
 Dart twin (UPDATE_GOLDENS=1 flutter test test/eg2_text_golden_test.dart) and
 the llama example's copy (flutter_edge_ai_llama/test/golden_copy_test.dart).
 
-usage: <venv with litert-lm==0.19.0 and numpy>/bin/python -I eg2_text_golden_vectors.py \\
+usage: <venv with litert-lm and numpy>/bin/python -I eg2_text_golden_vectors.py \\
            <path to embeddinggemma-2-text-270m.litertlm> <our libLiteRtLm> <its build> [<its tag>]
 """
 
 import json
 import os
 import platform
+import re
 import subprocess
 import sys
 import tempfile
@@ -50,6 +51,12 @@ def separate_run(model_path, library, inputs):
             return json.load(f)
 
 
+def dumps(golden):
+    # Indented, with each vector on one line.
+    return re.sub(r"\[[-+\d.e,\s]+\]", lambda m: " ".join(m[0].split()).replace("[ ", "[").replace(" ]", "]"),
+                  json.dumps(golden, indent=1, ensure_ascii=False))
+
+
 def main(model_path, dylib, build, tag=None):
     with open(PATH, encoding="utf-8") as f:
         golden = json.load(f)
@@ -61,7 +68,6 @@ def main(model_path, dylib, build, tag=None):
     wheel = separate_run(model_path, "wheel", inputs)
     for item, n, w in zip(items, native, wheel):
         item["vector"] = n
-        item["vector_python_wheel"] = w
         item["cos_native_vs_wheel"] = cos(n, w)
         item["cos_native_vs_st_fp32"] = cos(n, item["vector_st_fp32"])
         item["cos_wheel_vs_st_fp32"] = cos(w, item["vector_st_fp32"])
@@ -73,7 +79,7 @@ def main(model_path, dylib, build, tag=None):
     wheel_version = version("litert-lm")
     golden["description"] = (
         "EmbeddingGemma 2 text golden vectors for the flutter_edge_ai EG2 integration test. "
-        f"'vector' comes from {build} libLiteRtLm (CPU); 'vector_python_wheel' from litert-lm "
+        f"'vector' comes from {build} libLiteRtLm (CPU), compared with litert-lm "
         f"{wheel_version} (PyPI); 'vector_st_fp32' from sentence-transformers fp32. The native vectors "
         "are re-recorded by integration_test/tools/eg2_text_golden_vectors.py."
     )
@@ -91,7 +97,7 @@ def main(model_path, dylib, build, tag=None):
         "host": f"{platform.system()} {platform.machine()}",
     })
     with open(PATH, "w", encoding="utf-8") as f:
-        f.write(json.dumps(golden, indent=1, ensure_ascii=False))
+        f.write(dumps(golden))
     print(json.dumps(spread, indent=1))
 
 

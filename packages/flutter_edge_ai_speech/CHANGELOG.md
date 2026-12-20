@@ -1,3 +1,13 @@
+## 0.8.0
+- `litertlm_dart` 0.21.0 and `flutter_edge_ai_litertlm` 1.25.0; needs Flutter 3.47.
+
+## 0.8.0-dev.20261214
+- Pre-release on `litertlm_dart` 0.21.0-dev.20261214 and `flutter_edge_ai_litertlm` 1.25.0-dev.20261214.
+- Includes 0.7.4; needs flutter_edge_ai 2.9.3.
+
+## 0.8.0-dev.20261205
+- Pre-release on `litertlm_dart` 0.21.0-dev.20261205.1 (LiteRT-LM 0.21 nightly).
+
 ## 0.7.4
 - Core owns the close of recognizers and synthesizers: implements `closeModel`; needs core 2.9.0.
 - Needs `litertlm_dart` 0.20.2+1 (`native-v0.20.2-a`).

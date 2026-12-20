@@ -21,11 +21,17 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:litertlm_dart/internal.dart'
-    show conversationHandle, liteRtLmWebRuntime, messageJson, messageRawJson;
+    show
+        conversationHandle,
+        isEndOfTurn,
+        liteRtLmWebRuntime,
+        messageJson,
+        messageRawJson;
 import 'package:litertlm_dart/litertlm_dart.dart' as lm;
 import 'package:mutex/mutex.dart';
 
 import '../reported_engine_turn.dart';
+import '../thinking_token_budget.dart';
 import 'chat_request.dart';
 import 'core_hints.dart';
 import 'history_replay.dart';
@@ -78,6 +84,7 @@ base class LiteRtLmWebInferenceModel extends InferenceModel {
     this.maxConcurrentSessions,
     this.supportImage = false,
     this.supportAudio = false,
+    this.thinkingTokenBudget,
     MultimodalOrder? multimodalOrder,
     required this.onClose,
   }) : multimodalOrder =
@@ -87,6 +94,13 @@ base class LiteRtLmWebInferenceModel extends InferenceModel {
   /// `supportAudio`); a session sends images or audio only then.
   final bool supportImage;
   final bool supportAudio;
+
+  /// The thinking budget of a session that sets none
+  /// (`LiteRtLmEngine.thinkingTokenBudget`); null sets none.
+  final int? thinkingTokenBudget;
+
+  @override
+  bool get supportsThinkingTokenBudget => true;
 
   /// Where a message's images and audio go around its text.
   final MultimodalOrder multimodalOrder;
@@ -365,6 +379,7 @@ base class LiteRtLmWebInferenceModel extends InferenceModel {
         sampling: sampling,
         systemInstruction: systemInstruction,
         enableThinking: enableThinking,
+        thinkingTokenBudget: thinkingTokenBudget,
         tools: sessionTools,
         maxOutputTokens: maxOutputTokens,
         initialMessages: initialMessages,
@@ -447,13 +462,8 @@ base class LiteRtLmWebInferenceModel extends InferenceModel {
         'MediaPipe .task model.',
       );
     }
-    final cap = maxConcurrentSessions;
-    if (cap != null && _openSessions.length + _openingSessions >= cap) {
-      throw StateError(
-        'Max concurrent sessions ($cap) reached. Close an existing session '
-        'before opening a new one.',
-      );
-    }
+    checkThinkingTokenBudget(request.thinkingTokenBudget);
+    _checkSessionCap();
 
     // Resolved before anything loads: values it rejects must not load the
     // engine.
@@ -464,9 +474,6 @@ base class LiteRtLmWebInferenceModel extends InferenceModel {
       randomSeed: randomSeed,
     );
     final sampling = _resolveSampling(explicit, thinking: enableThinking);
-    // Counted from the cap check until the session is in [_openSessions]:
-    // the awaits below would otherwise let a second call pass the check.
-    _openingSessions++;
     Future<lm.Conversation> open([
       List<lm.Message> initialMessages = const [],
     ]) => _buildConversation(
@@ -474,13 +481,55 @@ base class LiteRtLmWebInferenceModel extends InferenceModel {
       sampling: sampling,
       systemInstruction: systemInstruction,
       enableThinking: enableThinking,
+      thinkingTokenBudget: request.thinkingTokenBudget ?? thinkingTokenBudget,
       tools: sessionTools,
       maxOutputTokens: maxOutputTokens,
       initialMessages: initialMessages,
     );
+    final conversation = await _openConversation(() async {
+      await _ensureEngine();
+      return open();
+    });
+    late final LiteRtLmWebSession session;
+    session = LiteRtLmWebSession(
+      conversation: conversation,
+      reopenWith: open,
+      cloneWith: _cloneSession,
+      declaresTools: sessionTools.isNotEmpty,
+      modelType: modelType,
+      fileType: fileType,
+      generationMutex: generationMutex,
+      maxOutputTokens: maxOutputTokens,
+      supportImage: _takesImage(enableVisionModality),
+      supportAudio: _takesAudio(enableAudioModality),
+      multimodalOrder: multimodalOrder,
+      onClose: () => _openSessions.remove(session),
+    );
+    _openSessions.add(session);
+    return session;
+  }
+
+  /// A [StateError] when [maxConcurrentSessions] sessions are open or being
+  /// opened.
+  void _checkSessionCap() {
+    final cap = maxConcurrentSessions;
+    if (cap != null && _openSessions.length + _openingSessions >= cap) {
+      throw StateError(
+        'Max concurrent sessions ($cap) reached. Close an existing session '
+        'before opening a new one.',
+      );
+    }
+  }
+
+  /// The conversation [open] makes for one more open session, counted against
+  /// the cap meanwhile: the awaits would otherwise let a second call pass the
+  /// check.
+  Future<lm.Conversation> _openConversation(
+    Future<lm.Conversation> Function() open,
+  ) async {
+    _openingSessions++;
     final lm.Conversation conversation;
     try {
-      await _ensureEngine();
       conversation = await open();
     } finally {
       _openingSessions--;
@@ -491,19 +540,17 @@ base class LiteRtLmWebInferenceModel extends InferenceModel {
       await conversation.close();
       throw StateError('Model was closed while opening a session');
     }
+    return conversation;
+  }
 
+  /// A copy of [source] over a clone of its conversation: one more open
+  /// session.
+  Future<InferenceModelSession> _cloneSession(LiteRtLmWebSession source) async {
+    _checkSessionCap();
+    final conversation = await _openConversation(source.conversation.clone);
     late final LiteRtLmWebSession session;
-    session = LiteRtLmWebSession(
-      conversation: conversation,
-      reopenWith: open,
-      declaresTools: sessionTools.isNotEmpty,
-      modelType: modelType,
-      fileType: fileType,
-      generationMutex: generationMutex,
-      maxOutputTokens: maxOutputTokens,
-      supportImage: _takesImage(enableVisionModality),
-      supportAudio: _takesAudio(enableAudioModality),
-      multimodalOrder: multimodalOrder,
+    session = source._copyOver(
+      conversation,
       onClose: () => _openSessions.remove(session),
     );
     _openSessions.add(session);
@@ -526,7 +573,7 @@ base class LiteRtLmWebInferenceModel extends InferenceModel {
   /// The tools a session's conversation gets for core's [toolChoice]:
   /// none for [ToolChoice.none], so the model never sees them, as natively.
   /// [ToolChoice.required] without tools is an [ArgumentError]. The page's
-  /// `@litert-lm/core` 0.20.0 takes no per-message tool choice, so on a model
+  /// `@litert-lm/core` 0.21.0 takes no per-message tool choice, so on a model
   /// whose tools the runtime renders (Gemma 4, FunctionGemma) required
   /// answers as auto; on the others core's tools prompt carries it.
   List<Tool> _toolChoiceTools(ToolChoice toolChoice, List<Tool> tools) {
@@ -552,6 +599,7 @@ base class LiteRtLmWebInferenceModel extends InferenceModel {
     required ResolvedSampling sampling,
     String? systemInstruction,
     required bool enableThinking,
+    required int? thinkingTokenBudget,
     required List<Tool> tools,
     int? maxOutputTokens,
     List<lm.Message> initialMessages = const [],
@@ -582,7 +630,10 @@ base class LiteRtLmWebInferenceModel extends InferenceModel {
         ],
         samplerConfig: explicit.isEmpty ? null : sampler,
         maxOutputTokens: maxOutputTokens,
-        thinkingConfig: lm.ThinkingConfig(enableThinking: enableThinking),
+        thinkingConfig: lm.ThinkingConfig(
+          enableThinking: enableThinking,
+          thinkingTokenBudget: thinkingTokenBudget,
+        ),
       ),
       explicit.isEmpty ? sampler : null,
     );
@@ -624,6 +675,7 @@ base class LiteRtLmWebSession extends InferenceModelSession
   LiteRtLmWebSession({
     required this._conversation,
     this.reopenWith,
+    this.cloneWith,
     required this.declaresTools,
     required this.modelType,
     required this.fileType,
@@ -634,6 +686,39 @@ base class LiteRtLmWebSession extends InferenceModelSession
     this.supportAudio = false,
     this.multimodalOrder = const MultimodalOrder(),
   });
+
+  /// This session over [conversation], a clone of its own, with the messages
+  /// staged for the next turn; [onClose] is the copy's.
+  LiteRtLmWebSession _copyOver(
+    lm.Conversation conversation, {
+    required VoidCallback onClose,
+  }) =>
+      LiteRtLmWebSession(
+          conversation: conversation,
+          reopenWith: reopenWith,
+          cloneWith: cloneWith,
+          declaresTools: declaresTools,
+          modelType: modelType,
+          fileType: fileType,
+          generationMutex: generationMutex,
+          maxOutputTokens: maxOutputTokens,
+          supportImage: supportImage,
+          supportAudio: supportAudio,
+          multimodalOrder: multimodalOrder,
+          onClose: onClose,
+        )
+        .._queryBuffer.write(_queryBuffer)
+        .._stagedMessages.addAll(_stagedMessages)
+        .._tookTurn = _tookTurn
+        .._lastReplyStopped = _lastReplyStopped
+        .._pendingImages.addAll(_pendingImages)
+        .._pendingAudio = _pendingAudio
+        .._pendingToolResponses.addAll(_pendingToolResponses)
+        .._stagedNonToolContent = _stagedNonToolContent;
+
+  /// Makes a copy of a session ([cloneSession]); null refuses one.
+  final Future<InferenceModelSession> Function(LiteRtLmWebSession source)?
+  cloneWith;
 
   /// This session sends images, audio: it was opened with them and its
   /// engine loaded that encoder.
@@ -690,6 +775,9 @@ base class LiteRtLmWebSession extends InferenceModelSession
   /// [stopGeneration] was called during the current turn.
   bool _stopAsked = false;
 
+  /// The last reply was stopped before its end.
+  bool _lastReplyStopped = false;
+
   final StringBuffer _queryBuffer = StringBuffer();
   bool _isCancelled = false;
 
@@ -724,7 +812,7 @@ base class LiteRtLmWebSession extends InferenceModelSession
   bool _sendsToolResult(Message message) =>
       _nativeTools && declaresTools && message.type == MessageType.toolResponse;
 
-  /// Refuses an image without [supportImage] or audio without
+  /// Refuses video, an image without [supportImage] and audio without
   /// [supportAudio] ([UnsupportedError]: dropping the bytes would let the
   /// model answer about media it never received), and a tool result without
   /// [Message.toolName] ([ArgumentError]).
@@ -734,6 +822,7 @@ base class LiteRtLmWebSession extends InferenceModelSession
           message,
           supportImage: supportImage,
           supportAudio: supportAudio,
+          supportVideo: false,
           web: true,
         )
         case final refusal?) {
@@ -848,7 +937,11 @@ base class LiteRtLmWebSession extends InferenceModelSession
   }
 
   @override
-  Stream<String> getResponseAsync() {
+  Stream<String> getResponseAsync() => _response(_TurnEndMarker());
+
+  /// The reply of the message staged now; [marker] takes what the runtime
+  /// says at its end.
+  Stream<String> _response(_TurnEndMarker marker) {
     _assertNotClosed();
     if (_reopenFailure case final failed?) {
       return Stream<String>.error(failed.error, failed.stack);
@@ -858,7 +951,8 @@ base class LiteRtLmWebSession extends InferenceModelSession
     _isCancelled = false;
 
     final controller = StreamController<String>();
-    final genSw = Stopwatch()..start();
+    // Runs through the wait for another session's reply, as natively.
+    final genSw = Stopwatch();
     int? firstChunkMs;
     var chunkCount = 0;
 
@@ -893,11 +987,15 @@ base class LiteRtLmWebSession extends InferenceModelSession
       if (!controller.isClosed) controller.close();
       final sub = turn;
       turn = null;
-      // The conversation winds the turn down on its own.
-      if (sub != null) unawaited(sub.cancel());
+      if (sub != null) {
+        _lastReplyStopped = true;
+        // The conversation winds the turn down on its own.
+        unawaited(sub.cancel());
+      }
     }
 
     controller.onListen = () async {
+      genSw.start();
       try {
         await generationMutex.acquire();
         mutexHeld = true;
@@ -929,6 +1027,7 @@ base class LiteRtLmWebSession extends InferenceModelSession
             );
           }
           _conversation = reopened;
+          genSw.reset();
           if (_isCancelled || controller.isClosed) {
             letGo();
             return;
@@ -943,7 +1042,15 @@ base class LiteRtLmWebSession extends InferenceModelSession
                   letGo();
                   return;
                 }
+                if (isEndOfTurn(piece)) {
+                  marker.last = piece;
+                  return;
+                }
                 if (firstChunkMs == null) {
+                  // A tool call comes whole, long after the first token.
+                  if (piece.toolCalls.isEmpty) {
+                    marker.timeToFirstToken = genSw.elapsed;
+                  }
                   firstChunkMs = genSw.elapsedMilliseconds;
                   if (kDebugMode) {
                     edgeAiLog(
@@ -978,6 +1085,7 @@ base class LiteRtLmWebSession extends InferenceModelSession
               },
               onDone: () {
                 turn = null;
+                _lastReplyStopped = _isCancelled;
                 if (!_isCancelled) {
                   if (accumulateRaw) {
                     _lastRawResponse = rawBuffer!.toString();
@@ -1022,23 +1130,79 @@ base class LiteRtLmWebSession extends InferenceModelSession
 
   /// How the turn ended, for core's chat: a stop is [TurnEnd.stopped], a
   /// close the consumer did not ask for [TurnEnd.closed] (the chat keeps the
-  /// partial reply, then raises: decision H). A completed turn reports
-  /// [liteRtLmPlaceholderCompletedEnd], a guess.
+  /// partial reply, then raises: decision H). A completed turn reports what
+  /// the runtime's finish reason says ([liteRtLmExactTurnEnd]).
   @override
   EngineTurn startTurn() {
     _stopAsked = false;
+    final marker = _TurnEndMarker();
     return reportedEngineTurn(
-      getResponseAsync(),
+      _response(marker),
       stopped: () => _stopAsked,
       closed: () => isClosing,
       isCloseError: (error) => error is LiteRtLmSessionClosedError,
       // As natively: a turn the runtime refused for a full context window
       // ends at the context limit.
-      completed: () => liteRtLmCompletedTurnEnd(
+      completed: () => liteRtLmTurnReport(
         conversationHandle(conversation).lastTurnEnd,
-        maxOutputTokens,
+        finishReason: marker.last?.finishReason,
+        maxOutputTokens: maxOutputTokens,
+        // As natively: only a reply that reached its end has numbers.
+        metrics: marker.last == null
+            ? null
+            : liteRtLmTurnMetricsOfStats(
+                marker.last!.executorStats,
+                timeToFirstToken: marker.timeToFirstToken,
+              ),
       ),
     );
+  }
+
+  /// [startTurn] for [ToolChoice.auto] over all the session's tools, which is
+  /// what a message gets anyway; the web runtime applies no other choice.
+  @override
+  EngineTurn startTurnWith(TurnOptions options) {
+    if (_nativeTools &&
+        declaresTools &&
+        options.toolChoice == ToolChoice.auto &&
+        options.allowedTools == null) {
+      return startTurn();
+    }
+    final refusal = !_nativeTools
+        ? 'this model reads its tools from a prompt, which the choice was '
+              'written into'
+        : !declaresTools
+        ? 'the session was opened without tools'
+        : options.allowedTools != null
+        ? '$liteRtLmWebRuntime has no allowedTools. Open a chat with those '
+              'tools'
+        : '$liteRtLmWebRuntime has no tool choice. Use ToolChoice.auto';
+    throw UnsupportedError(
+      'toolChoice and allowedTools cannot be set for one message on the web: '
+      '$refusal',
+    );
+  }
+
+  /// The runtime's count; null after a stop until a reply reaches its end: the
+  /// runtime counts no stopped conversation.
+  @override
+  Future<int?> contextTokens() async {
+    _assertNotClosed();
+    if (_reopenFailure case final failed?) {
+      Error.throwWithStackTrace(failed.error, failed.stack);
+    }
+    final count = await conversation.getTokenCount();
+    return _lastReplyStopped ? null : count;
+  }
+
+  @override
+  Future<InferenceModelSession> cloneSession() {
+    final clone = cloneWith;
+    if (clone == null) return super.cloneSession();
+    if (_reopenFailure case final failed?) {
+      return Future.error(failed.error, failed.stack);
+    }
+    return clone(this);
   }
 
   /// Stops the in-flight generation both locally (closes the Dart stream at
@@ -1075,4 +1239,13 @@ base class LiteRtLmWebSession extends InferenceModelSession
       onClose();
     }
   }
+}
+
+/// What one reply leaves for its report.
+final class _TurnEndMarker {
+  /// The end-of-turn marker; null until the runtime sent it.
+  lm.Message? last;
+
+  /// From the send to the reply's first chunk.
+  Duration? timeToFirstToken;
 }

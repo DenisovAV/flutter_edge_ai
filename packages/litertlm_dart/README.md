@@ -34,39 +34,44 @@ await engine.close();
 
 ```yaml
 dependencies:
-  litertlm_dart: ^0.20.1+1
+  litertlm_dart: ^0.21.0
 ```
 
 The version is the upstream LiteRT-LM version this package is built from:
-the first release on an upstream version carries it as is (`0.20.0`), and
-each later one adds its number (`0.20.0+1`, `0.20.0+2`). The 0.20.x line is
-one compatibility line: no 0.20.x release breaks the Dart API, so `^0.20.1+1`
-takes every later 0.20.x. A breaking Dart API change never ships in 0.20.x:
-it is made non-breaking or deferred to upstream 0.21 and this package's 0.21.0. Up to 0.20.0
-a new upstream version could change it (0.20.0: `SpeculativeDecodingConfig`
-replaces `SpeculativeDecodingMode`, and a web page hands over
-`@litert-lm/core` as `window.litertLm`).
+the first release on an upstream version carries it as is (`0.21.0`), and
+each later one adds its number (`0.21.0+1`, `0.21.0+2`). Within one released
+line (0.21.x) the Dart API does not break; a breaking change waits for the
+next upstream version.
 This release runs:
 
 | | |
 |---|---|
-| Native | LiteRT-LM 0.20.2, our build `native-v0.20.2-a` |
-| Web | `@litert-lm/core` 0.20.0 |
-
-`^0.20.1+1` or any later 0.20.x floor works; `dart pub add litertlm_dart`
-writes the newest. A later
-0.20.x may follow a newer LiteRT-LM patch release with a new native build;
-bound it at the next upstream patch (`'>=0.20.1+1 <0.20.2'`) to stay on
-LiteRT-LM 0.20.1 (later 0.20.1+N may still bring a rebuilt native build).
+| Native | LiteRT-LM `v0.21.0` (C API 1.2), our build `native-v0.21.0` |
+| Web | `@litert-lm/core` 0.21.0 |
 
 The build hook downloads our patched LiteRT-LM build (the `native-v*`
 releases of this repository, SHA256-verified) for Android arm64, iOS, macOS
-arm64, Linux x64/arm64 and Windows x64.
+arm64, Linux x64/arm64 and Windows x64. `ModelSync`, video frames and the NPUs
+are native only.
 
 `Message`, `Tool`, `ResponseFormat` and `ActivationDataType` have the names
 of LiteRT-LM's Kotlin and Swift types. In code that also imports a library
 with types of those names, import this package with a prefix:
 `import 'package:litertlm_dart/litertlm_dart.dart' as lm;`.
+
+**Upgrading to 0.21.0:**
+
+- The first GPU load of each model rebuilds its
+  [GPU caches](#where-it-runs-today) once.
+- The sealed `Content` has a new subtype, `VideoFramesContent`: an exhaustive
+  `switch` needs a case for it.
+- `benchmark()` with speculative decoding needs `prefillTokens: 0,
+  decodeTokens: 0`.
+- A stream ends with a message without text that carries `finishReason` and
+  `executorStats`.
+- JPEG EXIF orientation is honoured: answers and embeddings of rotated photos
+  change.
+- FunctionGemma's tool arguments come in alphabetical order.
 
 ## Initialize the Engine
 
@@ -79,40 +84,40 @@ import 'package:litertlm_dart/litertlm_dart.dart';
 final engine = await Engine.create(
   EngineConfig(
     modelPath: modelPath,
-    backend: const Backend.gpu(), // or Backend.cpu(), Backend.npu()
+    // Or Backend.cpu(), the default but on the web (the GPU), Backend.npu().
+    backend: const Backend.gpu(),
     maxNumTokens: 4096, // the context window, not the reply length
     cacheDir: cacheDir, // optional: compiled programs, weight caches
   ),
-  // On the web pass Backend.gpu(): the default Backend.cpu() fails Gemma 4's
-  // GPU export there (see On the web).
 );
 // ... create conversations ...
 await engine.close();
 ```
 
 - **`maxNumTokens`** is the context window: the prompt, the history and every
-  reply. The reply length is `ConversationConfig.maxOutputTokens`. On the CPU
-  and the GPU a value below 1024 is raised to 1024 (the cache length those
-  bundles bake). Unset, LiteRT-LM chooses, as in its Kotlin API: the bundle's
-  `max_num_tokens`, else 4096 (at most 4096 on a GPU other than Apple's).
+  reply. On the CPU and the GPU a value below 1024 is raised to 1024. Unset, it
+  is the bundle's `max_num_tokens`, else 4096 (at most 4096 on a GPU other than
+  Apple's).
+- **`ConversationConfig.maxOutputTokens`** caps the reply. It counts the
+  thinking too: a thinking turn with a small cap can end with no answer.
 - **`Backend.cpu(threadCount:)`**, **`Backend.gpu()`**, **`Backend.npu()`**.
-  The NPU vendor (Qualcomm, Google Tensor, MediaTek, Intel) is read from the
-  bundle, which must be compiled for that NPU; `Backend.npu(dispatchDir:)`
-  names a directory holding that vendor's dispatch libraries, and only that
-  vendor's (unset: where the build puts them on Linux and Windows, beside
-  an app's executable or among a plain Dart program's code assets). On Android see [Where it runs today](#where-it-runs-today).
-- **`activationDataType`** sets the GPU executor's activation type. Unset, the
-  engine keeps the bundle's, except that Gemma 4 above a 2,048-token context
-  and a FunctionGemma bundle that declares no type get float32 on the GPU,
-  Android included (float16 copied 1 of 8 records right from a 3,459-token
-  prompt on a Galaxy S25 Ultra, float32 8). `int16` and
-  `int8` are refused on the GPU for Gemma 4 and FunctionGemma bundles: the
-  engine loads, then decodes nonsense (measured on Metal).
+  The NPU vendor is read from the bundle, which must be compiled for that NPU;
+  NVIDIA TensorRT-RTX takes a generic bundle instead (see
+  [NPU vendors](#npu-vendors)).
+- **`Backend.npu(dispatchDir:)`** names a directory holding one vendor's
+  dispatch libraries and no other's. Android needs it (see
+  [Where it runs today](#where-it-runs-today)); elsewhere leave it unset.
+  NVIDIA does not accept one.
+- **`activationDataType`** sets the GPU's activation type. Unset, the engine
+  keeps the bundle's, except that Gemma 4 above a 2,048-token context and a
+  FunctionGemma bundle that declares no type get float32: at float16 Gemma 4
+  loses accuracy on long prompts. Float32 is slower and takes more memory.
+  `int16` and `int8` are an `ArgumentError` on the GPU for Gemma 4 and
+  FunctionGemma bundles.
 - `engine.bundleInfo` is what the file says about itself;
   `readBundleInfo(path)` reads it without loading the model.
 
-LiteRT-LM's native log level is set before the engine is created, as with
-Kotlin's `Engine.setNativeMinLogSeverity`:
+Set the log levels before the engine is created:
 
 ```dart
 import 'package:litertlm_dart/litertlm_dart.dart';
@@ -142,16 +147,30 @@ final conversation = await engine.createConversation(
 await conversation.close();
 ```
 
-An engine holds several conversations at once. On the backends where several
-native conversations were measured to work, each has its own; elsewhere they
-share one and replay their messages when they take it over.
+An engine holds several conversations at once, and generates for one of them at
+a time. Each has its own native conversation on:
+
+- the CPU of macOS, Linux and Windows;
+- the GPU of macOS, and Adreno and Mali GPUs on Android;
+- the Qualcomm and Google Tensor NPUs on Android, and the Intel NPU on Windows.
+
+On every other native backend they share one native conversation and replay
+their messages when they take it over; a conversation with a LoRA adapter
+always has its own.
 
 ## Send messages
 
-`sendMessage` returns the whole reply; `sendMessageStream` streams it as
-`Message` pieces (text, a thought in `channels['thought']`, tool calls in
-`toolCalls`; the calls of tools with `execute` are run for you, see
-[Function calling](#function-calling)).
+`sendMessage` returns the whole reply. `sendMessageStream` streams it as
+`Message` pieces: text, a thought in `channels['thought']`, tool calls in
+`toolCalls`.
+
+The last piece of a stream has no text. It carries, as `sendMessage`'s reply
+does:
+
+- `finishReason`: `'stop'` (the model finished, or the reply reached
+  `maxOutputTokens`) or `'max_tokens'` (the context window filled);
+- `executorStats`: the runtime's timings and metrics for the turn, or null when
+  it reports none.
 
 ```dart
 import 'dart:io';
@@ -204,21 +223,23 @@ await done.future;
 message on `sendMessage`/`sendMessageStream`, feeds the model's prompt
 template; per-message keys win.
 
-**Per message.** `maxOutputTokens` on `sendMessage`/`sendMessageStream` caps
-that message's reply in place of `ConversationConfig.maxOutputTokens`, as
-Kotlin's `maxOutputToken` and Swift's `maxOutputTokens` do.
+**Output cap per message.** `maxOutputTokens` on
+`sendMessage`/`sendMessageStream` caps that message's reply in place of
+`ConversationConfig.maxOutputTokens`.
 
-**A conversation's own state.** As Kotlin and Swift: `getTokenCount()` is
-what its KV cache holds, `renderMessageIntoString` and
-`renderPrefaceIntoString` show what its template makes of a message and of
-its preface, `clone()` copies it (history and KV cache) into a new
-conversation that goes its own way. `ConversationConfig.chatTemplate`
-replaces the model's Jinja template for one conversation;
-`enableToolCallStreaming` streams the tokens of a tool call as
-`channels['tool_call']` before the call itself arrives. Where conversations
-share one native conversation by replay (iOS, Android CPU and PowerVR, Linux
-and Windows GPUs) the count and the rendering are an `UnsupportedError`, and a
-clone replays the history when it first sends.
+**A conversation's own state.**
+
+- `getTokenCount()` is what its KV cache holds.
+- `renderMessageIntoString` and `renderPrefaceIntoString` show what its
+  template makes of a message and of its preface.
+- `clone()` copies it, history and KV cache, into a new conversation.
+- `ConversationConfig.chatTemplate` replaces the model's Jinja template.
+- `ConversationConfig.enableToolCallStreaming` streams the tokens of a tool
+  call as `channels['tool_call']` before the call itself arrives.
+
+Where conversations share one native conversation
+([Create a Conversation](#create-a-conversation)) the count and the rendering
+are an `UnsupportedError`, and a clone replays the history when it first sends.
 
 ```dart
 import 'package:litertlm_dart/litertlm_dart.dart';
@@ -234,41 +255,35 @@ print(await branch.getTokenCount());
 print(await branch.renderMessageIntoString(Message.user('Who am I?')));
 ```
 
-**A low-level session.** `Engine.createSession(SessionConfig)` is Kotlin's
-`Session`: `runPrefill` and `runDecode`, `generateContent` and
-`generateContentStream`, `cancelProcess` and `clone`, with no conversation's
-history or tool calls. It takes text only: LiteRT-LM refuses raw media in a
-session ("Image must be preprocessed before being used in
-SessionAdvanced", measured on macOS on LiteRT-LM 0.20.0), so an image or audio input is refused
-before native; send media through a conversation. `cancelProcess` ends the
-call in flight normally (a decode returns the text it had; the stream ends
-with what came) and ends the session: LiteRT-LM does not support reusing a
-cancelled session, so every later call but `close()` is a `StateError`.
-Closing the engine stops a call in flight, which then fails with a
-`StateError`.
+**A low-level session.** `Engine.createSession(SessionConfig)` is LiteRT-LM's
+low-level `Session`: `runPrefill` and `runDecode`, `generateContent` and
+`generateContentStream`, `cancelProcess` and `clone`, with no history or tool
+calls.
 
-A session is a native context beside the engine's others. Several were
-measured to work on the CPU of macOS arm64, Linux and Windows x86_64, on
-Metal, on Adreno and Mali GPUs, and on the Qualcomm and Google Tensor NPUs
-(Android) and the Intel NPU (Windows). It is refused, by name, on the PowerVR
-GPU (two greedy conversations diverged on a Pixel 11) and on the MediaTek NPU
-(a context answers its second message empty, LiteRT-LM #4256; a conversation
-there answers right only while its prompt fits one prefill chunk). Linux Vulkan,
-Windows D3D12, iOS and the Android CPU are unmeasured for a session beside a
-conversation.
-
-On the web (`@litert-lm/core` 0.20.0) a session takes text only ("inputs_array[0]
-must be a string"), decodes whole replies and does not stream;
-`generateContent` holds the page lock across its prefill and decode.
-`cancelProcess` ends a decode there as natively, with the text it had
-(measured 8-21 ms after the cancel on WebGPU).
+- LiteRT-LM puts the turn markers the bundle declares around the input, unless
+  `SessionConfig(applyPromptTemplate: false)`. A bundle with only a Jinja
+  template declares none, and the text must then hold them: Gemma 4 E2B answers
+  nothing without them.
+- It takes text only. An image or audio input is an `UnsupportedError`: send
+  media through a conversation.
+- `cancelProcess` ends the call in flight normally, with the text it had, and
+  ends the session: every later call but `close()` is a `StateError`.
+- Closing the engine stops a call in flight, which fails with a `StateError`.
+- Sessions are refused with an `UnsupportedError` on the PowerVR GPU and the
+  MediaTek NPU.
+- On the web there is no `generateContentStream`.
 
 ```dart
 import 'package:litertlm_dart/litertlm_dart.dart';
 
 final engine = await Engine.create(EngineConfig(modelPath: modelPath));
 final session = await engine.createSession();
-await session.runPrefill([const InputData.text('What is 2 + 2?')]);
+// Gemma 4 E2B's turn markers.
+await session.runPrefill([
+  const InputData.text(
+    '<|turn>user\nWhat is 2 + 2?<turn|>\n<|turn>model\n',
+  ),
+]);
 print(await session.runDecode());
 await session.close();
 ```
@@ -292,29 +307,26 @@ final engine = await Engine.create(
 );
 ```
 
-A conversation can override it with `ConversationConfig.speculativeDecoding`,
-and `benchmark()` takes one too. Each field left null inherits, as in Kotlin
-and Swift: on a conversation the engine's value, so
-`SpeculativeDecodingConfig(lenience: 0.5)` changes only the lenience; on the
-engine LiteRT-LM's default (off). A conversation cannot speculate when its
-engine's mode is off: the drafter is loaded at engine create only. The NPU
-executor ignores the lenience and stays exact.
+A conversation can override it with `ConversationConfig.speculativeDecoding`.
+A field left null inherits the engine's value, so
+`SpeculativeDecodingConfig(lenience: 0.5)` changes only the lenience. On the
+engine a null mode is off. The drafter is loaded with the engine only: turning
+speculation on in a conversation whose engine has it off is an `ArgumentError`.
+A lenience above 0 gives up exactness; the NPU ignores it.
 
 ## Selected signatures
 
 `EngineConfig.selectedSignatures` compiles and runs only the main model's
 signatures named, for example `['prefill_128', 'decode']` (keep a prefill
-signature and `decode`, and `verify` with speculative decoding). Each name is
-checked against the model before the engine is created; one it does not have
-is an `ArgumentError`. Refused on the web.
+signature and `decode`, and `verify` with speculative decoding). A name the
+model does not have is an `ArgumentError`. Refused on the web.
 
 ## LoRA
 
-A conversation takes LoRA adapters, as Kotlin's `LoraConfig`: `.tflite` LoRA
-weights for the text model and, on a bundle with an audio encoder, for the
-audio encoder. The model must be exported with LoRA input signatures
-(LiteRT-LM's LoRA Colab, step 3); a conversation without an adapter on such a
-model runs the base weights.
+A conversation takes LoRA adapters: `.tflite` LoRA weights for the text model
+and, on a bundle with an audio encoder, for the audio encoder. The model must
+be exported with LoRA input signatures; a conversation without an adapter on
+such a model runs the base weights.
 
 ```dart
 final engine = await Engine.create(
@@ -326,27 +338,19 @@ final tuned = await engine.createConversation(
 final base = await engine.createConversation(); // the same engine, no adapter
 ```
 
-Before the conversation is created, a file that is not there, a model whose
-`decode` signature has no LoRA inputs (LiteRT-LM would take the adapter and
-leave it without effect), an NPU engine and a GPU_ARTISAN engine (Google's
-library does not carry this package's text LoRA support, section 33) are
-refused; the web takes no
-adapter. A conversation with an adapter always has its own native
-conversation. `EngineConfig.loraRank` / `audioLoraRank` are Swift's: LoRA on
-the CPU and the GPU needs no rank, and a rank above 0 is passed with
-`set_supported_lora_ranks`, which LiteRT-LM keeps for GPU_ARTISAN only and
-reports with an ERROR log line elsewhere.
+Checked before the conversation is created:
 
-LiteRT-LM's public source refuses every text LoRA ("Lora is not supported.");
-the native libraries this package fetches carry a backport of LiteRT-LM PR
-#2508 that loads it (`native/litert_lm/patch_c_api.sh` section 33). A
-libLiteRtLm built without it is refused with an `UnsupportedError` that says
-so.
+- an adapter file that is not there, or a model without LoRA inputs, is an
+  `ArgumentError`;
+- an NPU engine, a GPU_ARTISAN engine and the web take no adapter
+  (`UnsupportedError`).
+
+LoRA on the CPU and the GPU needs no `EngineConfig.loraRank` or
+`audioLoraRank`. LiteRT-LM's own source refuses text LoRA; the native libraries
+this package fetches carry a backport of LiteRT-LM PR #2508 that loads it.
 
 [litetune](https://litetune.dev) fine-tunes a small model and writes both
 files: a `.litertlm` base with LoRA inputs and `.lora.tflite` adapters for it.
-Its LoRA files were measured through litertlm_dart 0.20.1 on a Mac's CPU and on
-a Galaxy S25 Ultra's CPU and GPU.
 
 ## Multimodality
 
@@ -379,34 +383,37 @@ final reply = await conversation.sendMessage(
 );
 ```
 
-`Content.imageBytes` and `Content.imageFile` take encoded images (JPEG,
-PNG, …); `Content.audioBytes` and `Content.audioFile` take encoded audio
-(WAV, MP3, FLAC, …). `EngineConfig.maxNumImages` is how many images one
-message may carry (1 when unset). The Gemma 4 and Gemma 3n audio encoders
-declare the CPU. An engine created without a `visionBackend` (or
-`audioBackend`) loads no such encoder, and a message or initial message with
-an image (or audio) is then refused with an `UnsupportedError` before it is
-sent.
+- `Content.imageBytes` and `Content.imageFile` take encoded images (JPEG,
+  PNG, …); `Content.audioBytes` and `Content.audioFile` take encoded audio
+  (WAV, MP3, FLAC, …).
+- `EngineConfig.maxNumImages` is how many images one message may carry (1 when
+  unset).
+- The Gemma 4 and Gemma 3n audio encoders declare the CPU.
+- An image on an engine created without a `visionBackend`, or audio without an
+  `audioBackend`, is an `UnsupportedError` before the message is sent.
+
+**Video.** `Content.videoFrames` takes frames your app decoded
+(`VideoFrame.imageBytes`, `.imageFile`, `.pixels`), native only. Only Qwen4
+bundles exported with temporal vision inputs take it; Gemma 4 answers "Video
+input is not supported by this model". All frames must have one size. Without
+timestamps or `fps` they count as 2 per second.
 
 **Visual token budget.** Gemma 4 looks at an image with 70, 140, 280, 560 or
-1120 tokens, as many of them as its vision encoder has signatures for (Gemma
-4 E2B: 70, 140, 280). `EngineConfig.visualTokenBudget` is the most the engine
-prepares (unset: the bundle's largest), `ConversationConfig.visualTokenBudget`
-what each image of a conversation's messages takes, as Swift's
-`ConversationConfig.visualTokenBudget` and Kotlin's and Swift's
-`ExperimentalFlags.visualTokenBudget`. Each is checked before anything native:
-it needs a vision encoder and one of the bundle's budgets, and a
-conversation's may not exceed the engine's. Measured on macOS (CPU and Metal)
-with Gemma 4 E2B and one image: 112-118 tokens in the conversation at 70, 316
-at 280. On the web the engine's is `@litert-lm/core`'s
-`maxVisionTokensPerImage`, and a conversation's own is refused.
+1120 tokens, as far as its vision encoder has signatures for them (Gemma 4
+E2B: 70, 140, 280).
+
+- `EngineConfig.visualTokenBudget` is the most the engine prepares (unset: the
+  bundle's largest).
+- `ConversationConfig.visualTokenBudget` is what each image of a conversation's
+  messages takes, at most the engine's. Refused on the web.
+- A budget without a vision encoder, or one the bundle does not have, is an
+  `ArgumentError`.
 
 ## Function calling
 
-Declare a tool with its parameters as a JSON Schema object (the shape of
-Kotlin's `OpenApiTool` description). Give it an `execute` function and the
-conversation runs the model's calls itself, as Kotlin's and Swift's do by
-default (`automaticToolCalling: true`): it runs every call of a reply in
+Declare a tool with its parameters as a JSON Schema object. Give it an
+`execute` function and the conversation runs the model's calls itself
+(`automaticToolCalling: true`, the default): it runs every call of a reply in
 order, sends the results back as one `Message.tool`, and streams the model's
 next reply as part of the same message, until a reply calls no tool.
 
@@ -437,22 +444,23 @@ final reply = await conversation.sendMessage(
 print(reply.text);
 ```
 
-`execute` may be `async` and returns any JSON value (a map, a list, a
-string, a number, a bool or null). If it throws, or returns something that is
-not JSON, the model gets the error as text (`Error: …`) and answers on; a
-call to a name no tool declares gets `Error: Tool not found: <name>` and does
-not stop the loop. Each of these is also printed as a warning. After 25
-rounds of calls in one message (Kotlin's and Swift's limit) the send fails
-with a `TurnFailedException`. `sendMessageStream` streams the text and thought
-of every round, not the calls it ran; `sendMessage` returns the last answer.
-A stop (`cancel()` or a cancelled subscription) also stops the loop. A stop
-while the tools run ends the reply with their calls: they have run, only their
-results were not sent to the model, so do not run them again blindly. A close
-while the tools run ends the reply at once with `ConversationClosedException`,
-and the calls after the one running are not run.
-Natively, with a `responseFormat`, a message goes without it while a tool has
-`execute`, so the model can call it; the replies to tool results keep it (the
-web refuses a `responseFormat`).
+- `execute` may be `async` and returns any JSON value.
+- If it throws, or returns something that is not JSON, the model gets the error
+  as text (`Error: …`) and answers on. A call to a name no tool declares gets
+  `Error: Tool not found: <name>`. Both are also printed as warnings.
+- After 25 rounds of calls in one message the send fails with a
+  `TurnFailedException`.
+- `sendMessageStream` streams the text and thought of every round, not the
+  calls it ran; `sendMessage` returns the last answer.
+- A stop (`cancel()` or a cancelled subscription) also stops the loop. A stop
+  while the tools run ends the reply with their calls: they have run, only
+  their results were not sent to the model, so do not run them again blindly.
+- A close while the tools run ends the reply with
+  `ConversationClosedException`; the calls after the one running are not run.
+- With a `responseFormat`, a message goes without it while a tool has
+  `execute`, so the model can call it; the replies to tool results keep it.
+- A tool response on a conversation that declares no tools is an
+  `ArgumentError`.
 
 To run the calls yourself, leave `execute` out (a reply calling such a tool is
 returned to you with nothing run, even beside calls that have it) or set
@@ -497,14 +505,18 @@ print(reply.text);
 
 ### Tool choice
 
-`sendMessage` and `sendMessageStream` take a `toolChoice` for one message, as
-Kotlin's and Swift's `ToolChoice`: `ToolChoice.auto` (text, calls or both),
-`ToolChoice.none`, `ToolChoice.required`, `ToolChoice.forcedFunction(name)` and
-`ToolChoice.allowedTools(names, required: ...)`. No choice leaves the model's
-default; `ToolChoice.auto` is sent as an explicit auto choice, as Kotlin and
-Swift send one. It applies to that message's first round only; the rounds that
-answer tool results go with no choice (the model's default), as in Kotlin and
-Swift, so `required` cannot loop.
+`sendMessage` and `sendMessageStream` take a `toolChoice` for one message:
+
+| Choice | Effect |
+|---|---|
+| `ToolChoice.auto` | text, calls or both |
+| `ToolChoice.none` | no call; the model may still write one as text |
+| `ToolChoice.required` | at least one call |
+| `ToolChoice.forcedFunction(name)` | a call of that tool |
+| `ToolChoice.allowedTools(names, required: ...)` | only those tools; with `required: true`, at least one call |
+
+It applies to the message's first round only. The rounds that answer tool
+results go with no choice, so `required` cannot loop.
 
 ```dart
 import 'package:litertlm_dart/litertlm_dart.dart';
@@ -516,51 +528,30 @@ Future<Message> askWeather(Conversation conversation) =>
     );
 ```
 
-A choice other than `auto` needs a conversation with tools, a send that does
-not carry the response format (with automatic tools pending the message's own
-send goes without it, as in Kotlin and Swift, and the choice applies there),
-and must name tools the conversation has; otherwise it is an `ArgumentError`.
-With `ToolChoice.none` the model cannot call a tool, but may still write what
-a call would look like as text. Only Gemma 3, Gemma 3n, Gemma 4 and
-FunctionGemma bundles apply a choice other than `auto` (measured on LiteRT-LM
-0.20.0);
-every other model family drops it, so there it is refused with an
-`UnsupportedError`, as is a bundle whose family cannot be read (measured: Qwen3
-0.6B refused, Gemma 4 E2B calls the tool under `required`). A tool response
-on a conversation that declares no tools is an `ArgumentError`. On the web `auto` is what its unconstrained
-decoding already does; any other choice is refused, as its runtime has no
-tool choice.
+- A choice needs [constrained decoding](#sampling-and-constrained-decoding).
+  Natively any choice, `auto` included, is a `ConstraintUnsupportedException`
+  where that is not enabled; send none there.
+- A choice other than `auto` needs a conversation with tools, names of tools it
+  has, and a send that does not carry the response format; otherwise it is an
+  `ArgumentError`.
+- Only Gemma 3, Gemma 3n, Gemma 4 and FunctionGemma bundles apply a choice other
+  than `auto`; on any other family it is an `UnsupportedError`.
+- On the web and on a GPU_ARTISAN bundle only `auto` is accepted.
 
-After an action tool's result (a `{'status': 'success'}`, say), Gemma 4 E2B
-can end its reply with no text. On Hugging Face's prompt with thinking off
-(a raw session, LiteRT-LM 0.20.0, CPU, 30 sampled runs each) it did so every time after a
-`show_alert` and in 24 of 30 after a background-colour change; a tool that
-returns data was answered every time. With thinking on it usually thinks first
-and then answers. Natively, two things bring that about on the Gemma 4 E2B and
-E4B `.litertlm` files on litert-community:
+### Gemma 4 and tool results
 
-- These files embed an older chat template. It starts no thought after a tool
-  result and puts `<|tool_response>` in the context twice, because decoding
-  stops on that token and keeps it (LiteRT-LM's `models/gemma4/README.md`).
-  The template was read from the generic, Google Tensor G5/G6, Qualcomm
-  QCS8275 and Intel LNL/PTL E2B files and the generic E4B file. Conversations
-  on them render LiteRT-LM's canonical Gemma 4 template instead; a
-  `chatTemplate` you set wins, and every other file keeps its own.
-- A conversation with tools keeps the model's thoughts in its context.
-  LiteRT-LM strips a reply's thought as soon as the reply ends, a reply that
-  only called a tool included, and without the thought behind the call the
-  model called the same tool again. The cost is context: with thinking on,
-  four tool turns of Gemma 4 E2B left 1,018 tokens in the KV cache instead of
-  695 (`getTokenCount()` shows what a conversation of its own holds). A conversation
-  rebuilt from its history (after a stop or a full context, or on a backend
-  whose conversations share one native conversation) replays no thoughts.
+After an action tool's result (a `{'status': 'success'}`, say) Gemma 4 E2B can
+end its reply with no text. Tools that return data, and thinking turned on,
+make that rare. Two things differ from the Kotlin and Swift APIs to the same
+end, natively:
 
-Measured with Gemma 4 E2B on the CPU and on Metal (macOS): with thinking on,
-replies to a tool result with no text fell from 18 of 54 to 2 (CPU) and from
-21 of 54 to 1 (Metal) with the file's sampler, and from 10 and 7 of 18 to none
-greedy. With `show_alert` as the only tool, the model still decided the
-request was done and answered nothing on either template. E4B and the NPU
-builds were not run. On the web the files keep their own template.
+- The Gemma 4 E2B and E4B files on litert-community embed an older chat
+  template. Conversations on them use LiteRT-LM's canonical Gemma 4 template
+  instead; a `chatTemplate` you set wins.
+- A conversation with tools keeps the model's thoughts in its context, so the
+  model sees the thought behind a call when it reads the result. The thoughts
+  take context: `getTokenCount()` shows how much. A conversation rebuilt from
+  its history replays no thoughts.
 
 ## Thinking
 
@@ -588,31 +579,24 @@ final quick = await conversation.sendMessage(
 ```
 
 `ThinkingConfig()` turns thinking on with no budget; `enableThinking: false`
-turns it off. A budget is 1 to 2,147,483,647 (upstream's -1 and 0 both mean no
-cap: 0 skips the budget constraint while thinking stays on in the template;
-both are an unset budget here), caps the first channel the bundle declares
-(`thought` on Gemma 4), and counts towards `maxOutputTokens`.
+turns it off. A budget is 1 to 2,147,483,647, caps the first channel the bundle
+declares (`thought` on Gemma 4), and counts towards `maxOutputTokens`.
 
 ## Sampling and constrained decoding
 
 - **`SamplerConfig(topK:, topP:, temperature:, seed:)`** (`seed` is 0 when
-  not given). With no `SamplerConfig`, a conversation uses the sampler the
-  model file carries, field by field, then 0.8 / 40 / 0.95 / seed 1.
-  Natively each conversation gets its own sampler on the CPU and the GPU
-  (LiteRT-LM 0.20 fixed #2080; measured on macOS arm64 CPU and Metal, Linux
-  x64 CPU and a Tesla T4, Windows x64 CPU and an Arc B390, and Android
-  Adreno 830 and Mali-G715, GPU and CPU; not measured on iOS, Linux arm64 or
-  PowerVR). On the web `@litert-lm/core` 0.20.0 gives each
-  conversation and each `Session` its own sampler too (measured on WebGPU in
-  Chrome 158 on macOS with Gemma 4 E2B's GPU export; the WebAssembly backend
-  not measured). On the NPU the executor decodes greedily
-  whatever is sent, and an explicit sampler there prints a warning.
+  not given). Without one, a conversation uses the sampler the model file
+  carries, field by field, then 0.8 / 40 / 0.95 / seed 1 (temperature, top-k,
+  top-p). The NPU decodes greedily whatever is sent, and an explicit sampler
+  there prints a warning.
 - **`ResponseFormat.json(schema)`** and **`ResponseFormat.regex(pattern)`**
-  constrain every reply while it is decoded. They run on the hosts and
-  backends where constrained decoding was qualified: elsewhere
-  `createConversation` throws `ConstraintUnsupportedException`. A send ends
-  with the same exception for a schema LLGuidance cannot compile, and for a
-  response format combined with a thinking budget.
+  constrain every reply while it is decoded.
+
+Constrained decoding is enabled on the CPU and the GPU of macOS, iOS, Linux x64
+and Windows x64, and on Android's CPU and its Adreno, Mali and PowerVR GPUs.
+Elsewhere (Linux arm64, the NPUs, the web) a response format is a
+`ConstraintUnsupportedException`, as is a schema that cannot be compiled and a
+response format combined with a thinking budget.
 
 ```dart
 import 'package:litertlm_dart/litertlm_dart.dart';
@@ -632,8 +616,8 @@ final conversation = await engine.createConversation(
 );
 ```
 
-Per message, `sendMessage` also takes `repetitionPenaltyConfig`,
-`noRepeatNgramConfig` and `suppressTokens`.
+Per message, `sendMessage` and `sendMessageStream` also take
+`repetitionPenaltyConfig`, `noRepeatNgramConfig` and `suppressTokens`.
 
 ## Embeddings
 
@@ -664,23 +648,29 @@ final vector = await embedder.computeEmbedding([
 await embedder.close();
 ```
 
-- `cacheDir` is a `String?` since 0.19.1+2 (it was a `String`): natively a
-  null one is refused with an `ArgumentError`, on the web a set one.
-- The text tower runs on the CPU, on the NPU for a per-SoC bundle (and only
-  there), and on the GPU on Linux x64, Windows x64 and macOS arm64 for the
-  bundles measured there; elsewhere the GPU is refused. Nothing moves to
-  another backend on its own: an NPU bundle's vectors and the generic
-  bundle's are in different spaces.
-- The vision tower runs on the CPU, or on the NPU beside an NPU text tower;
-  the audio tower on the CPU only.
+- **Input:** at most one text, any number of images (JPEG, PNG, GIF, BMP) and
+  at most one audio clip (WAV, MP3, FLAC), as bytes; a file part is an
+  `ArgumentError`. Every bundle takes text, the 440m and 740m images, the 740m
+  audio.
+- **`cacheDir`** is required natively (a null one is an `ArgumentError`) and
+  refused on the web.
+- **Text tower:** the CPU, or the NPU for a per-SoC bundle (and only there).
+  The GPU takes it on Linux x64 (270m, 440m, 740m), macOS arm64 (270m, 740m)
+  and Windows x64 (270m); elsewhere it is an `EmbedderLoadException`.
+- **Vision tower:** the CPU, the NPU beside an NPU text tower, or on macOS the
+  GPU beside a GPU text tower.
+- **Audio tower:** the CPU, except on the Apple Core AI 740m, which needs
+  `audioBackend: Backend.npu()`.
+- An NPU bundle's vectors and the generic bundle's are in different spaces:
+  keep one index per bundle.
 - An input over `info.maxInputTokens` is an `EmbedderInputTooLongException`;
   it is never truncated.
 - Unlike `Engine`, an `EmbeddingEngine` runs on the isolate that creates it:
   the load and every `computeEmbedding` block that isolate. In an app with a
   UI, create and use it on a worker isolate.
 
-Per request, `computeEmbedding` takes Kotlin's and Swift's
-`EmbeddingOptions`; unset fields keep the engine's defaults:
+Per request, `computeEmbedding` takes `EmbeddingOptions`; unset fields keep the
+engine's defaults:
 
 ```dart
 final embedder = await EmbeddingEngine.create(
@@ -697,33 +687,32 @@ final short = await embedder.computeEmbedding(
 );
 ```
 
-- `outputSize` (1 to the dimension) keeps the first values and normalises
-  them, as LiteRT-LM does; `normalize: false` returns the vector as the
-  model computed it (on the 270m: norm about 590, and the first 256 values
-  of the normalised vector renormalised match `outputSize: 256` within
-  6e-8).
+- `outputSize` (1 to the dimension) keeps the first values and normalises them
+  again; `normalize: false` returns the vector as the model computed it.
 - `insertSpecialTokens: false` leaves out BOS, EOS and the media boundary
-  tokens; the vector then differs (cos 0.90 on the 270m).
-- `visionTokensPerImage` per request: 70 or 140, at most the engine's own
-  (LiteRT-LM answers a larger one with INVALID_ARGUMENT; measured on the
-  440m), and on the web only the engine's own (the runtime prepares one
-  vision signature).
-- `EmbeddingEngineConfig.maxInputLength` (Kotlin's and Swift's) picks the
-  text signature: the engine takes inputs up to the smallest one at or above
-  it, and that is `info.maxInputTokens` (300 gives 512 on the 270m). Null is
-  1024. A length above the bundle's largest signature is refused at load.
-- `EmbeddingEngineConfig.activationDataType` (Kotlin's) sets the text and
-  vision towers' activation type; null keeps the bundle's. Only the GPU reads
-  it. On Metal the 270m's minimum cosine to the CPU over the ten golden texts
-  is 0.99937 at float32 and 0.99696 at float16; `int16` and `int8` ran as
-  float16 there (the same vectors), so they are refused on the GPU. Refused on
-  the web, whose `EmbeddingEngine` takes none.
+  tokens, which gives another vector: compare it only with vectors computed the
+  same way.
+- `visionTokensPerImage` is 70 or 140, at most the engine's own (140 when
+  unset). On the NPU and on the web it must be the engine's own, unless
+  `EmbeddingEngineConfig.minVisionTokensPerImage` prepares the smaller ones down
+  to it (0: all of them). A request below that minimum is refused.
+
+On the engine:
+
+- `EmbeddingEngineConfig.maxInputLength` picks the text signature: the engine
+  takes inputs up to the smallest one at or above it, and that is
+  `info.maxInputTokens` (300 gives 512 on the 270m). Null is 1024. A length
+  above the bundle's largest signature is refused at load.
+- `EmbeddingEngineConfig.activationDataType` sets the text and vision towers'
+  activation type on the GPU; null keeps the bundle's. `int16` and `int8` are
+  an `ArgumentError` there. Refused on the web.
 
 ## Errors and closing
 
 The exceptions below all extend `LiteRtLmException`, one type to catch.
-Programming errors stay `ArgumentError` and `StateError` (a send on a closed
-conversation, a second send while a reply streams).
+Programming errors stay `ArgumentError`, `StateError` (a send on a closed
+conversation, a second send while a reply streams) and `UnsupportedError`
+(something this backend or platform does not do).
 
 | Exception | When |
 |---|---|
@@ -733,8 +722,11 @@ conversation, a second send while a reply streams).
 | `LiteRtLmLibraryException` | libLiteRtLm did not load, or is not a build this release drives |
 | `ContextFullException` | a message did not fit what the context window had left |
 | `ConversationClosedException` | the conversation or its engine closed while a reply streamed |
+| `HttpRangeStatusException` | a server answered `ModelSync`'s range request with a status or a range it cannot use |
 | `TurnFailedException` | native failed the turn; or a reply chunk could not be read, and the stream goes on |
-| `ConstraintUnsupportedException` | a response format is not supported on this host and backend, its schema does not compile, or it is combined with a thinking budget |
+| `ConstraintUnsupportedException` | a response format or a tool choice is not supported on this host and backend, its schema does not compile, or it is combined with a thinking budget |
+| `LiteRtLmNativeException` | another native call failed |
+| `ScoringCancelledException` | `Engine.scoreTargets` was cancelled |
 | `EmbedderLoadException`, `EmbedderInputTooLongException`, `EmbedderEngineException` | the embedding engine's |
 
 A failed turn ends its stream with the exception; the next message recovers
@@ -760,13 +752,9 @@ try {
 
 ## Benchmark
 
-`benchmark()` is the Kotlin API's `benchmark()` (experimental): it loads the
-model in LiteRT-LM's benchmark mode, where the prompt is cut or padded to
-exactly `prefillTokens` and the reply runs exactly `decodeTokens` past its end,
-sends one message and closes the engine. The defaults (`'How are you'`, 256
-and 256) are Kotlin's; AI Edge Gallery's benchmark screen starts from the
-same (`BenchmarkScreen.kt` and `BenchmarkViewModel.kt` in
-google-ai-edge/gallery).
+`benchmark()` (experimental) loads the model in LiteRT-LM's benchmark mode,
+sends one message and closes the engine. The prompt is cut or padded to exactly
+`prefillTokens` and the reply runs exactly `decodeTokens` (256 each by default).
 
 ```dart
 final run = await benchmark(
@@ -779,18 +767,46 @@ print('${run.prefillTokensPerSecond} / ${run.decodeTokensPerSecond} tok/s, '
     'context ${run.maxNumTokens}');
 ```
 
-Each call loads the model again; the cache files decide whether a load is
-cold. Unset, `cacheDir` is the model's directory, and its caches outlive the
-process: pass a new empty directory, or `':nocache'`, for a cold run.
-`maxNumTokens` unset leaves the context to the bundle; it changes the speeds,
-so compare runs with the same `run.maxNumTokens`.
+- With `speculativeDecoding` `on` or `adaptive` pass `prefillTokens: 0,
+  decodeTokens: 0`; other counts are an `ArgumentError`.
+- Each call loads the model again, and the cache files decide whether a load is
+  cold. Unset, `cacheDir` is the model's directory, and its caches outlive the
+  process: pass a new empty directory, or `':nocache'`, for a cold run.
+- `maxNumTokens` changes the speeds: compare runs with the same
+  `run.maxNumTokens`.
+- It also takes `loraConfig` and `repetitionPenaltyConfig`.
 
-As Kotlin's, it takes `loraConfig` (the conversation runs with those LoRA
-weights) and `repetitionPenaltyConfig` (the penalties on every decode step of
-the message). Kotlin's `BenchmarkInfo.markDurationsInSecond` has no
-counterpart: LiteRT-LM's C API has no getter for the runtime's mark
-durations (Kotlin's JNI reads them from C++), so the result carries the C
-API's numbers, as Swift's `BenchmarkInfo`.
+## Updating a model
+
+`ModelSync` (native only) brings a `.litertlm` file up to date by downloading
+only the sections that changed, over HTTP `Range` requests:
+
+```dart
+final remote = ModelSync.createHttpRangeFetcher(
+  Uri.parse('https://example.com/model.litertlm'),
+);
+final plan = await ModelSync.planSync(modelPath, remote);
+print('${plan.bytesToDownload} of ${plan.totalRemoteSize} bytes to download');
+// The same path twice: replaced once the new file is complete.
+await ModelSync.updateModel(modelPath, modelPath, remote);
+```
+
+- A section is reused when both files state the same `sha256` for it in their
+  headers. A file whose sections have none is downloaded in full, and so is one
+  with 80% or more of its bytes changed (`SyncOptions.fullDownloadThreshold`).
+- `ModelSync.cacheSync(cacheDir, modelId, remote)` keeps one file per model
+  and returns its path. When the remote cannot be reached and the cached file
+  is valid, it returns that file and prints a warning; a failed TLS handshake
+  or a 4xx status other than 408 is thrown.
+- A server that ignores `Range` is asked once more for the whole file, once the
+  header has been read. A file whose header is longer than the first request
+  (16 KB) cannot be read from such a server: it fails with an
+  `UnsupportedError`.
+- Do not run two updates of the same output file at once: both write the same
+  temporary file (`<output>.tmp_updating`) without a lock, and the result can be
+  damaged.
+- On Windows the paths must be ASCII unless the process code page is UTF-8
+  (an `ArgumentError` otherwise).
 
 ## Differences from the Kotlin and Swift APIs
 
@@ -799,33 +815,31 @@ API's numbers, as Swift's `BenchmarkInfo`.
 | Load | `Engine(config)`, then `initialize()` | `await Engine.create(config)` |
 | Streaming | `sendMessageAsync` (Kotlin), `sendMessageStream` (Swift) | `sendMessageStream`, a `Stream<Message>` |
 | System prompt | `systemInstruction` (Kotlin), `systemMessage` (Swift) | `systemInstruction`, a `String` |
-| Tools | Kotlin functions or `OpenApiTool`, called automatically by default | `Tool` with a JSON Schema; with `execute` called automatically, as in Kotlin and Swift; limit 25 |
-| Speculative decoding | `SpeculativeDecodingConfig` on `EngineConfig`, `ConversationConfig` (and Kotlin's `SessionConfig`) and `benchmark()`; fields nullable (inherit) | the same (`speculativeDecoding`), fields nullable (inherit), also on `SessionConfig` |
-| Thinking budget | -1 and 0 both no cap (0 skips the budget constraint; thinking still reaches the template) | unset, or 1 to 2,147,483,647; `enableThinking: false` turns thinking off |
-| Several conversations per engine | yes, and `Conversation.clone()` | the same, `Conversation.clone()` included; each recovered after a stopped, refused or failed turn |
-| Reading a bundle without loading it | `ModelInfo` | `readBundleInfo`, `readBundleGenericData`, read in Dart: sections, NPU stamps, generic data |
-| Tokenizer | — | `Engine.tokenize`, `detokenize` |
-| Option scoring | — | `Engine.scoreTargets`: the exact log-probability of each target as a continuation |
-| Constrained decoding | `ResponseFormat` per message, after `ConversationConfig.enableResponseFormat` | `ConversationConfig.responseFormat`, for every message |
-| `benchmark()` | `BenchmarkInfo`, with mark durations in Kotlin's (Swift's has none); `loraConfig` and `repetitionPenaltyConfig` in Kotlin's | `LlmBenchmarkResult`, plus the whole create's time, the backend and the GPU activation type; `loraConfig` and `repetitionPenaltyConfig` as Kotlin's; no mark durations (no C API getter); no media contents |
-| EmbeddingGemma 2 | text, images, audio | the same, text with images and audio in one vector, per-SoC NPU bundles |
-| Embedding options | `EmbeddingOptions` per request: `normalize`, `insertSpecialTokens`, `outputSize`, `visionTokensPerImage` | the same; a request's vision budget is 70 or 140, at most the engine's, and on the web the engine's own |
-| `EmbeddingEngineConfig` | `maxInputLength` (Kotlin and Swift), `activationDataType` and `modelFd` (Kotlin) | `maxInputLength`; `activationDataType` natively; no `modelFd`: LiteRT-LM's C API creates embedding settings from a path only, and the bundle is read by path before the engine exists |
-| `computeEmbeddingBatch` | Kotlin and Swift | not bound: one `computeEmbedding` per input |
-| LoRA | `LoraConfig` on the conversation and the session (Kotlin), `loraPath` and `loraRank` (Swift) | `ConversationConfig.loraConfig`, `SessionConfig.loraConfig` and `benchmark(loraConfig:)` (`LoraConfig`), `EngineConfig.loraRank`; the native libraries carry a text LoRA backport (LiteRT-LM PR #2508) |
-| Tool choice | `ToolChoice` per message, first round only (Kotlin and Swift) | the same; `auto` sent as an explicit auto choice, as Kotlin and Swift send one; another choice refused for a model family that drops it (all but Gemma 3, 3n, 4 and FunctionGemma) |
-| Output cap per message | `maxOutputToken` (Kotlin), `maxOutputTokens` (Swift) on `sendMessage` | the same, `maxOutputTokens` |
-| Visual token budget | `ExperimentalFlags.visualTokenBudget` (both); `ConversationConfig.visualTokenBudget` (Swift) | `EngineConfig.visualTokenBudget`, `ConversationConfig.visualTokenBudget`, checked against the bundle's vision budgets |
-| Chat template | `ConversationConfig.chatTemplate` | the same |
+| Tools | Kotlin functions or `OpenApiTool`, called automatically by default | `Tool` with a JSON Schema; with `execute` called automatically |
+| Tool choice | `ToolChoice` per message, first round only | the same; refused for a model family that drops it |
 | Tool call streaming | `ConversationConfig.enableToolCallStreaming` (Swift) | the same, into `channels['tool_call']` |
-| Tool call ids | `ToolCall.id`, `Content.toolResponse(name:response:id:)` (Swift) | the same, `ToolCall.id`, `Content.toolResponse(name, response, id: ...)` |
-| Conversation state | `getTokenCount()`, `renderMessageIntoString`, `renderPrefaceIntoString` | the same names; where conversations share one native conversation by replay, an `UnsupportedError` |
-| Low-level session | `Engine.createSession(SessionConfig)`, `Session` (Kotlin) | the same, text only (raw media in a session refused, measured on LiteRT-LM 0.20.0); a cancelled session refuses later calls; refused on the PowerVR GPU and the MediaTek NPU; on the web no streaming |
-| Activation types | `FLOAT32`, `FLOAT16`, `INT16`, `INT8` | the same four; int16/int8 refused on the GPU for Gemma 4 and FunctionGemma (measured nonsense on Metal) and for EmbeddingGemma 2 (ran as float16) |
-| `Backend.GOOGLE_TENSOR` (Kotlin) | the `GOOGLE_TENSOR_ARTISAN` executor | refused: the open-source LiteRT-LM registers none; the Tensor NPU is `Backend.npu()` |
-| Custom `channels`, `prefillPrefaceOnInit` (Kotlin) | through Kotlin's JNI | not offered: LiteRT-LM's C API has no setter for either |
-| Prompt template | the bundle's | the bundle's; natively, LiteRT-LM's canonical one on litert-community's Gemma 4 E2B and E4B files unless `chatTemplate` is set |
-| Thoughts in a conversation with tools | stripped from the KV cache after each reply (LiteRT-LM's default; Kotlin's `ExperimentalFlags.filterChannelContentFromKvCache` changes it) | kept in a live native conversation, so the turn a tool result continues sees the thought behind the call; a conversation rebuilt from its history replays none |
+| Tool call ids | `ToolCall.id`, `Content.toolResponse(name:response:id:)` (Swift) | `ToolCall.id`, `Content.toolResponse(name, response, id: ...)` |
+| Speculative decoding | `SpeculativeDecodingConfig` on the engine, conversation, session and `benchmark()` | the same, as `speculativeDecoding` |
+| Thinking budget | -1 and 0 both mean no cap | unset, or 1 to 2,147,483,647 |
+| Thoughts in a conversation with tools | stripped from the KV cache after each reply; `ExperimentalFlags.filterChannelContentFromKvCache` (Kotlin) changes it | [kept](#gemma-4-and-tool-results) |
+| Prompt template | the bundle's, or `ConversationConfig.chatTemplate` | the same, except for [Gemma 4 E2B and E4B](#gemma-4-and-tool-results) |
+| Constrained decoding | `ResponseFormat` per message, after `ConversationConfig.enableResponseFormat` | `ConversationConfig.responseFormat`, for every message |
+| Output cap per message | `maxOutputToken` (Kotlin), `maxOutputTokens` (Swift) | `maxOutputTokens` |
+| Several conversations per engine | yes, and `Conversation.clone()` | the same |
+| Conversation state | `getTokenCount()`, `renderMessageIntoString`, `renderPrefaceIntoString` | the same names; an `UnsupportedError` where conversations share one native conversation |
+| Low-level session | `Session`; the stop is `cancelProcess()` (Kotlin), `cancel()` (Swift) | `Session` with `cancelProcess`, text only; no `runDecodeStream`, `runTextScoring`, `getBenchmarkInfo` or `isAlive` |
+| Option scoring | `Session.runTextScoring` | `Engine.scoreTargets`: the exact log-probability of each target as a continuation |
+| Tokenizer | — | `Engine.tokenize`, `detokenize` |
+| LoRA | `LoraConfig` (Kotlin); `loraPath`, `audioLoraPath` and `loraRank` (Swift) | `LoraConfig` on the conversation, the session and `benchmark()`; `EngineConfig.loraRank` |
+| Visual token budget | `ExperimentalFlags.visualTokenBudget`; `ConversationConfig.visualTokenBudget` (Swift) | `EngineConfig.visualTokenBudget`, `ConversationConfig.visualTokenBudget`, checked against the bundle |
+| Activation types | `FLOAT32`, `FLOAT16`, `INT16`, `INT8` | the same four; int16 and int8 refused on the GPU for Gemma 4, FunctionGemma and EmbeddingGemma 2 |
+| `Backend.GOOGLE_TENSOR` (Kotlin) | the `GOOGLE_TENSOR_ARTISAN` executor | refused: it is not in the open-source LiteRT-LM; the Tensor NPU is `Backend.npu()` |
+| Reading a bundle without loading it | `ModelInfo` | `readBundleInfo`, `readBundleGenericData` |
+| `benchmark()` | `BenchmarkInfo`, with mark durations in Kotlin's | `LlmBenchmarkResult`, plus the whole create's time, the backend and the GPU activation type; no mark durations |
+| `ModelSync` | the remote is a fetcher, a URL or a path; a fetcher takes an inclusive `startByte`-`endByte` | the remote is always a fetcher, from `createHttpRangeFetcher` or `createFileRangeFetcher`; a fetcher takes `offset` and `length` |
+| `EmbeddingEngineConfig` | `maxInputLength`; `activationDataType` and `modelFd` (Kotlin) | `maxInputLength`, `activationDataType`; no `modelFd` |
+| `computeEmbeddingBatch` | yes | no: one `computeEmbedding` per input |
+| Custom `channels`, `prefillPrefaceOnInit` | Kotlin | not offered |
 
 ## Where it runs today
 
@@ -837,87 +851,105 @@ Linux (x64 and arm64) and Windows, and on the web. What an app does itself:
   emulator has no build. The GPU and the NPU load vendor libraries Android
   hands out only when the app's manifest declares them, inside
   `<application>`, as `<uses-native-library android:required="false">`:
-  `libOpenCL.so`, `libOpenCL-car.so`, `libOpenCL-pixel.so` and
-  `libvndksupport.so` for the GPU, `libcdsprpc.so` for the Qualcomm NPU,
-  `libedgetpu_litert.so` and `libedgetpu_util.so` for Google Tensor, and
-  MediaTek's NeuroPilot libraries for MediaTek.
+  - GPU: `libOpenCL.so`, `libOpenCL-car.so`, `libOpenCL-pixel.so` and
+    `libvndksupport.so`;
+  - Qualcomm NPU: `libcdsprpc.so`;
+  - Google Tensor NPU: `libedgetpu_litert.so` and `libedgetpu_util.so`;
+  - MediaTek NPU: MediaTek's NeuroPilot libraries.
 - **Android NPU:** pass `Backend.npu(dispatchDir:)` with a directory holding
   one vendor's libraries only, which the app copies with its own platform
   code from `lib/arm64-v8a/` of its base APK or its ABI config split:
-  `libLiteRtDispatch_Qualcomm.so` and the QNN runtime (`libQnnHtp.so`,
-  `libQnnSystem.so` and the `libQnnHtpV73`/`V75`/`V79`/`V81` `Stub` and
-  `Skel` pairs) with `qualcomm_npu: true`;
-  `libLiteRtDispatch_GoogleTensor.so` with `google_tensor_npu: true`;
-  `libLiteRtDispatch_MediaTek.so` and `libmtk_litert_dispatch_legacy.so` with
-  `mediatek_npu: true`. The app's `nativeLibraryDir` holds them only with
+  - Qualcomm: `libLiteRtDispatch_Qualcomm.so`, `libQnnHtp.so`,
+    `libQnnSystem.so` and the `libQnnHtpV73`/`V75`/`V79`/`V81` `Stub` and
+    `Skel` pairs;
+  - Google Tensor: `libLiteRtDispatch_GoogleTensor.so`;
+  - MediaTek: `libLiteRtDispatch_MediaTek.so` and
+    `libmtk_litert_dispatch_legacy.so`.
+
+  The app's `nativeLibraryDir` holds them only with
   `extractNativeLibs="true"`, and then holds every vendor the app ships: pass
   it only when the build sets a single NPU option.
-- **Android GPU work-group limit:** on some Adreno GPUs a compiled GPU kernel
-  allows fewer work items per work group than the device (Galaxy S25 Ultra
-  at float32, Galaxy A05s). `Engine.create` then lowers an OpenCL
-  work-group limit and creates the engine again, which costs one extra load
-  on every cold start (8.3 s against 5.5–6.1 s cold at float16 on a Galaxy
-  S25 Ultra at 4096 tokens). The limit is
-  process-wide and stays lowered until the process ends: every GPU model
-  built afterwards in the process, speech included, is built with it. Only
-  the native log says so, one WARNING per retry
-  (`Creating the engine again … OpenCL work groups are now limited to N work
-  items`); no API reports it. A model loaded through the LiteRT C API
-  (`litert_bindings.dart`, speech) gets the same retry from 0.20.1+1
-  (`native-v0.20.1-a`), from `LiteRtCreateCompiledModel`, and kernels such as
-  `flash_sdpa` keep a lower limit of their own: on an Adreno 610 (Galaxy
-  A05s) a GPU speech model loads after one retry, with `flash_sdpa` at 32
-  work items (one WARNING, `Compiled model create failed … Creating it
-  again`). Up to 0.20.1 it was refused at load there.
-- **GPU caches after an upgrade:** the GPU program and weight caches are
-  keyed by a label of the native build, so the first GPU load of a model
-  after an upgrade to a build with other pins or GPU code (such as 0.20.0 →
-  0.20.1, or on Android 0.20.2 → 0.20.2+1) rebuilds them once; later loads
-  restore them.
-  The cache files keep the old build's entries: after such an upgrade
-  `<model>_<mtime>_<size>_mldrift_weight_cache.bin` and
-  `…_mldrift_program_cache.bin` in `cacheDir` hold both (Gemma 4 E2B on
-  macOS Metal, 0.20.1+1 → 0.20.2: weight cache 1.56 → 3.11 GB, program cache
-  60 → 120 MB; on a Linux Tesla T4: 778 → 1557 MB and 12.9 → 25.7 MB). To
-  reclaim the space, delete a model's `*_mldrift_*_cache.bin` files while
-  no engine has it loaded; the next GPU load writes them again once.
-- **Memory when switching conversations (CPU):** up to 0.20.1+1
-  (`native-v0.20.1-a`) each switch between conversations of one engine
-  copied the whole KV cache and state, and freed the live one. On Linux
-  glibc keeps the freed copies, so the process grows: Qwen3.5 0.8B at 4096
-  tokens, 100 switches between two of four conversations, +931 to +2217 MiB
-  of anonymous memory. From 0.20.2 (`native-v0.20.2`) a switch between
-  conversations that have run hands the state over instead: on the same
-  run +1.9 MiB on Linux x86_64 and +10.8 MiB on Linux arm64, and after the
-  engine closes the process holds less than before it was created (−369 and
-  −291 MiB; the unpublished `native-v0.20.1-b`, with the same change, kept
-  235 to 394 MiB), against 1243 to 2563 MiB more up to 0.20.1+1. An app
-  that also uses `flutter_edge_ai_speech` needs speech 0.7.3, which allows
-  0.20.2 (0.7.2 allows `<0.20.2` and keeps the app on 0.20.1+1). On an
-  earlier release, start the process with
-  `MALLOC_MMAP_THRESHOLD_=1048576` in its environment (glibc reads it at
-  startup; setting it from Dart is too late): +25 MiB on the same run, but
-  the extra copy still exists during each switch and a switch takes longer.
+- **Android GPU work-group limit:** on some Adreno GPUs (Galaxy S25 Ultra at
+  float32, Galaxy A05s) LiteRT-LM creates the engine again with smaller OpenCL
+  work groups, which costs one extra load on every cold start. The limit then
+  holds for every GPU model the process builds. Only the native log says so
+  (`OpenCL work groups are now limited to N work items`).
+- **GPU caches after an upgrade:** the first GPU load of a model after an
+  upgrade that changes the native GPU code (0.21.0 does) rebuilds its program
+  and weight caches once. The cache files keep the old build's entries, so they
+  grow: a weight cache can double, by gigabytes. To reclaim the space, delete a
+  model's `*_mldrift_*_cache.bin` files in `cacheDir` while no engine has it
+  loaded.
 - **iOS:** an app that loads an LLM declares the
   `com.apple.developer.kernel.increased-memory-limit` and
   `com.apple.developer.kernel.extended-virtual-addressing` entitlements
   (macOS has neither). The iOS Simulator's Metal caps one allocation at
   256 MB: a model that needs a larger one fails at create on
-  `Backend.gpu()` (Gemma 3 1B measured); use `Backend.cpu()` for it.
-- **macOS and iOS:** nothing else. The hook bundles `LiteRtLm` and
-  `StreamProxy` (plus `LiteRtLmArtisan` with `gpu_artisan: true`), and that
-  is all there is: the tool-call constraints are
-  built into `libLiteRtLm` (LLGuidance) and so is the Metal accelerator. A
-  macOS Podfile whose `[flutter_gemma] Setup LiteRT-LM macOS` block runs the
-  stager (`~/Library/Caches/flutter_gemma/native/macos_arm64/stage_macos_companions.sh`)
-  keeps building: the hook replaces that stager (only when it is one of
-  ours) with a no-op that says the block can be removed, and fails the build
-  if an old stager is there and cannot be replaced. The older inline block
-  of the same name, which copies `libGemmaModelConstraintProvider.dylib`
-  itself and exits 1 without it, fails: remove that build phase (from the
-  Podfile's `post_install` and the Runner target's build phases).
+  `Backend.gpu()`; use `Backend.cpu()` for it.
+- **macOS:** nothing. If your Podfile has a
+  `[flutter_gemma] Setup LiteRT-LM macOS` block from an earlier release,
+  remove it, and its build phase in the Runner target: no companion library is
+  needed any more.
 - **One `libLiteRtLm` per app:** another package that bundles its own
   `libLiteRtLm` through a build hook leaves which build runs undefined.
+
+### NPU vendors
+
+`Backend.npu()` runs on the vendor the bundle names. A vendor that cannot run
+is refused by name; nothing is moved to the CPU or the GPU. One process uses one
+NPU vendor.
+
+| Vendor | Where | Bundles | Build |
+|---|---|---|---|
+| Qualcomm | Android arm64, Linux arm64 | `…_qualcomm_<SoC>` | `qualcomm_npu: true` |
+| Google Tensor | Android arm64 (G5, G6) | `…_Google_Tensor_G5/G6` | `google_tensor_npu: true` |
+| MediaTek | Android arm64 | `…_MediaTek_<SoC>` | `mediatek_npu: true` |
+| Intel | Windows x64 (Lunar Lake, Panther Lake) | `…_Intel_PTL` | every build |
+| Apple Core AI (experimental) | macOS 27 and later on Apple silicon | compiled for Core AI (`Apple` / `APPLE_SILICON`) | every macOS arm64 build |
+| NVIDIA TensorRT-RTX (experimental) | Linux x64, Windows x64 | generic bundles, compiled on the device | `nvidia_npu: true` |
+
+**Qualcomm.** `qualcomm_npu: true` downloads Qualcomm's QNN runtime at build
+time, so you accept Qualcomm's licence for it, which allows redistribution only
+inside an application.
+
+**MediaTek.** Every turn runs in a fresh native conversation that replays the
+history, because a conversation there answers its second message empty
+([LiteRT-LM #4256](https://github.com/google-ai-edge/LiteRT-LM/issues/4256)).
+Keep the context short: once the prompt is longer than one prefill chunk (128
+tokens for Gemma 3 1B `…_mt6989`) the answer may ignore the question, and a
+WARNING is printed.
+
+**Apple Core AI** needs macOS 27 and a bundle compiled for Core AI, for example
+litert-community's `embeddinggemma-2-740m_coreai.litertlm` (text, images and
+audio). An LLM runs slower there than on the CPU and can get tokens wrong. There
+is no Core AI on iOS. Core AI keeps its own cache, about 1 GB or more per model,
+in `~/Library/Caches/coreai-cache`, whatever `cacheDir` says.
+
+**NVIDIA TensorRT-RTX** compiles a generic bundle on the GPU when it loads. LLMs
+only: it takes no embedding model.
+
+- **Needs** CUDA 12.9 or later (driver 575.57.08 on Linux, 576.57 on Windows)
+  and an RTX 30, 40 or 50, L4 or L40; not a T4, A100 or H100. On Windows also
+  the Visual C++ 2015-2022 runtime, 14.40 or later. A load that lacks one of
+  these is refused and says which.
+- **Compare its speed with `Backend.cpu()`.** LiteRT-LM may run the model on the
+  CPU and still report `npu` when the compiler fails.
+- **Size and licence.** `nvidia_npu: true` adds about 390 MB to the app. The
+  build downloads NVIDIA's TensorRT for RTX and CUDA runtime from PyPI, so you
+  accept NVIDIA's terms: the
+  [TensorRT for RTX SLA](https://docs.nvidia.com/deeplearning/tensorrt-rtx/latest/reference/sla.html)
+  and the [CUDA Toolkit EULA](https://docs.nvidia.com/cuda/eula/index.html).
+  The SLA also forbids publishing performance results without NVIDIA's
+  permission. Ship the libraries unmodified: exclude them from `strip` and
+  `patchelf` in Flatpak, Debian and AppImage packages.
+- **Caches** go under `EngineConfig.cacheDir`, or next to the model file without
+  one; `':nocache'` keeps none of NVIDIA's engine caches. LiteRT-LM also
+  keeps each model it compiled, one file each in `cacheDir` itself, with no
+  size limit: delete old ones yourself. The last load's `cacheDir` holds for
+  every NVIDIA engine of the process, so do not load NVIDIA models in several
+  isolates at once. On Windows use an ASCII path.
+- On Windows one process runs either Intel's or NVIDIA's NPU stack, not both.
+- After turning `nvidia_npu` off, run `flutter clean`.
 
 ### In a plain Dart program
 
@@ -937,32 +969,14 @@ The bundle's `lib/` holds the native libraries beside the program (on
 Linux the program itself is `lib/libdartaot*.so`, run by the executable in
 `bin/`); move the whole `bundle/` directory, not `bin/` alone.
 
-- **The backends of an app, under its rules:** the CPU, the GPU and the NPU,
-  for the engine, its encoders and EmbeddingGemma 2. A backend that cannot
-  run is refused by name, never moved to the CPU. `Backend.npu()` without a
-  `dispatchDir` loads the dispatch from the program's code assets: Intel's
-  on Windows x64, Qualcomm's on Linux arm64 with `qualcomm_npu: true` in the
-  program's pubspec.yaml (Build options below). The raw LiteRT bindings
-  (`litert_bindings.dart`) open the same libraries and reach the GPU
-  accelerator the same way as in an app.
-- **No define on any platform:** a plain Dart program on macOS needs no
-  `hooks: user_defines` entry. `macos_companions`, which litertlm_dart
-  0.19.1+4 needed there, is obsolete: the build hook ignores it and prints a
-  warning naming it.
-- **Copies:** each `dart run` and `dart test` copies the libraries into the
-  temporary directory (Dart 3.14 and later): about 40 MB on macOS; 96 MB on
-  Linux and 243 MB on Windows, whose libraries include the Intel NPU stack
-  (OpenVINO and TBB, 120 MB) and the DirectX shader compiler, measured with
-  native-v0.19.1-c, which also carried the constraint provider (22 MB on
-  Linux, 13 MB under each of two names on Windows) that no longer ships. A
+- The CPU, the GPU and the NPU run as in an app, for the engine, its encoders
+  and EmbeddingGemma 2. `Backend.npu()` needs no `dispatchDir`.
+- No platform needs a `hooks: user_defines` entry; the opt-in NPUs take theirs
+  in the program's pubspec.yaml ([Build options](#build-options)).
+- Each `dart run` and `dart test` copies the libraries into the temporary
+  directory (Dart 3.14 and later): about 48 MB on macOS, 80 MB on Linux x64 and
+  213 MB on Windows, whose libraries include the Intel NPU stack. A
   `dart build cli` bundle carries the same.
-- **Linux and Windows:** the GPU accelerator and Dawn (on Windows also the
-  DirectX shader compiler) load with LiteRT-LM whatever the backend; they
-  need no GPU to load, and nothing runs on them until a GPU engine does.
-- **Windows, Intel GPU:** prefill takes about twice as long as with 0.19
-  (Gemma 4 12B; E2B 1.1-1.4x), decode is unchanged. LiteRT-LM 0.20 dropped
-  the guard that keeps Intel GPUs off the int8 dot-product path, on which
-  Gemma 4 12B answers with empty text (LiteRT-LM #4083); this build restores it.
 - `dart compile exe` runs no build hooks, so it cannot bundle LiteRT-LM; use
   `dart build cli`.
 
@@ -979,227 +993,143 @@ hooks:
       google_tensor_npu: true  # Google Tensor G5/G6
       mediatek_npu: true       # MediaTek Dimensity
       gpu_artisan: true        # Google's prebuilt LiteRT-LM, for GPU_ARTISAN bundles
+      nvidia_npu: true         # NVIDIA TensorRT-RTX (Linux x64, Windows x64)
 ```
 
-`gpu_artisan` bundles Google's prebuilt LiteRT-LM 0.20.1 library from the
-LiteRT-LM release, sha256-pinned, Apache-2.0 with its third-party notices,
-which the hook keeps beside the cached library: from
-`litert_lm_c_api-1.1.0.zip` on Android arm64, Linux x64 and arm64, macOS
-arm64 and Windows x64, and from `CLiteRTLM.xcframework.zip` on iOS (device
-and Apple-silicon simulator, relabelled to minos 13.0 as this package's other
-iOS libraries are; the Swift runtime it links is the system's, and the
-hook binds the framework's own weak definitions, its Abseil among them, to
-itself, so it loads beside another Abseil in the app such as MediaPipe
-GenAI's). A bundle whose text model is a `tf_lite_artisan_text_decoder`
-(litert-community's `*-gpu.litertlm`, Gemma 4 26B A4B among them) runs only
-on LiteRT-LM's GPU artisan executor, which is not in LiteRT-LM's open source;
-such a bundle loads through that library, on `Backend.gpu()` only, and every
-other bundle stays on this package's build. Without the define it is refused
-with the line to add. On it a tool choice other than auto and a LoRA adapter
-are refused, a stopped turn is rebuilt from the history instead of rewound,
-and Gemma 4's float32 rule above 2,048 tokens is not applied. It keeps no
-turn-end record (a reply cut short by the context window cannot be told from a
-complete one), and its conversations share one native conversation by replay. `gpu_artisan_zip: <path>`
-and `gpu_artisan_ios_zip: <path>` build offline from local copies of the
-zips.
+**`qualcomm_npu`, `mediatek_npu`.** The runtimes come from Maven Central (on
+Linux arm64 from Qualcomm's own SDK download).
 
-Google's library ships in the app: its licence and the third-party notices it
-carries are in this package's `NOTICES` under "LiteRtLmArtisan (gpu_artisan
-only)", which Flutter puts on every app's licence page. On iOS its floor is iOS
-15 (its device slice links Swift Concurrency strongly), the plugins' own floor.
-On Android `libLiteRtLmArtisan.so` adds 17.6 MB (uncompressed) to each arm64
-APK. On Windows it is `LiteRtLmArtisan.dll` (Google names it `litert-lm.dll`)
-and uses the DirectX shader compiler this package's Windows archive bundles,
-Google's own copy. Measured on macOS (Metal), Windows (Arc B390, D3D12), the iOS
-simulator (Gemma 4 E2B and 26B A4B `-gpu` on its GPU), an iPhone 17 Pro on iOS
-26.5 beside MediaPipe GenAI, and Android (Galaxy S25 Ultra, Adreno 830, beside
-this package's own Gemma 4 E2B on the GPU in one process). Not run: Linux
-through this package, and iOS 27, where the framework takes another path (its
-device slice weak-links Core AI).
+- Mirror: `qualcomm_npu_maven_url: <url>`, `mediatek_npu_maven_url: <url>`.
+- Offline, from a downloaded file: `qualcomm_npu_aar: <path>`,
+  `qualcomm_npu_qairt_zip: <path>` (Linux arm64), `mediatek_npu_aar: <path>`.
 
-On macOS a host `flutter test` (unit and widget tests, no `-d`) of an app with
-the define fails at the native-assets build when the app's directory path is
-longer than 36 bytes (characters, for an ASCII path): Flutter rewrites each
-library's install name to its absolute path,
-`<app>/build/native_assets/macos/libLiteRtLmArtisan.dylib`, and Google's
-library has 64 bytes free in its header, which an install name longer than 87
-bytes does not fit ("install_name_tool: … larger updated load
-commands do not fit"). Flutter's fix, flutter/flutter#194802, keeps the install
-name when the new one does not fit; it is on Flutter's master since
-2026-11-16 and in no stable or beta release yet (stable 3.50.2, beta
-3.51.0-0.3.pre). Until it ships: keep the app's path short, run the tests with
-`dart test` where they need no Flutter, run them on Linux, or run them without
-the define (`gpu_artisan: false`). `flutter run`, `flutter build macos`,
-`flutter test integration_test/… -d macos` and plain Dart programs are not
-affected.
+**`nvidia_npu`.** LiteRT's NVIDIA libraries come from our release and NVIDIA's
+from PyPI (see [NPU vendors](#npu-vendors)).
 
-`macos_companions`, read up to litertlm_dart 0.19.1+4, is obsolete and
-ignored, with a warning. A define under the old key, which 0.19.x still read
-with a warning, now fails the build with the line to move: put it under
+- Mirror of files.pythonhosted.org: `nvidia_npu_pypi_url: <url>`.
+- Offline: `nvidia_npu_wheels: <directory>` and
+  `nvidia_npu_archives: <directory>`.
+- The pre-release name `nvidia_tensorrt_rtx` fails the build: rename it.
+
+**`gpu_artisan`.** Some bundles (litert-community's `*-gpu.litertlm`, Gemma 4
+26B A4B among them) run only on LiteRT-LM's GPU artisan executor, which is not
+in its open source. The define bundles Google's prebuilt LiteRT-LM 0.21.0 for
+them, on Android arm64, iOS, macOS arm64, Linux x64 and arm64 and Windows x64.
+Every other bundle stays on this package's build. Without the define such a
+bundle is refused with the line to add.
+
+- It runs on `Backend.gpu()` only.
+- A tool choice other than `auto` and a LoRA adapter are refused.
+- Its conversations share one native conversation by replay, and a stopped turn
+  is rebuilt from the history.
+- Gemma 4 keeps the bundle's activation type above 2,048 tokens.
+- It reports no turn end: a reply cut short by the context window cannot be told
+  from a complete one.
+- On Android it adds 20.2 MB (uncompressed) to each arm64 APK.
+- Google's library is Apache-2.0. Its licence and third-party notices are in
+  this package's `NOTICES`, which Flutter puts on every app's licence page.
+- Offline: `gpu_artisan_zip: <path>` (`litert_lm_c_api-1.2.0.zip`) and
+  `gpu_artisan_ios_zip: <path>` (`CLiteRTLM.xcframework.zip`).
+- On macOS a host `flutter test` (no `-d`) fails with "install_name_tool: …
+  larger updated load commands do not fit" when the app's directory path is
+  longer than 36 bytes. The fix, flutter/flutter#194802, is in Flutter's beta
+  channel and not yet in stable. Until then keep the path short, or run those
+  tests with `gpu_artisan: false`. Builds and `-d macos` runs are not affected.
+
+Every download is checked against a pinned sha256, a mirror's or a local file's
+too.
+
+**Old keys.** `macos_companions` is ignored with a warning: delete it. A define
+under the key `flutter_edge_ai_litertlm:` fails the build: move it under
 `litertlm_dart:`.
-
-On the MediaTek NPU every turn runs in a fresh native conversation that
-replays the history: there a conversation answers its second message empty
-(MT6989, LiteRT-LM #4256). The replay helps only while the whole prompt fits
-one prefill chunk (128 tokens for Gemma 3 1B `…_mt6989`): past it the answer
-may ignore the question, and a WARNING is printed after the first such turn.
-Keep the context short there, or use a generic (non-NPU) build of the model on
-the CPU or the GPU.
 
 The native libraries are cached per release under
 `~/Library/Caches/litertlm_dart/native/` (macOS), `~/.cache/litertlm_dart/native/`
-(Linux) or `%LOCALAPPDATA%\litertlm_dart\native\` (Windows). Patches over
-upstream include rewinding a stopped turn, NPU fixes and the thinking-budget
-fix (`native/litert_lm/patch_c_api.sh`).
+(Linux) or `%LOCALAPPDATA%\litertlm_dart\native\` (Windows). The patches over
+upstream are in `native/litert_lm/patch_c_api.sh`.
 
 ## On the web
 
 The same `Engine`, `Conversation` and `EmbeddingEngine` run in a browser over
-`@litert-lm/core` 0.20.0, which the page loads itself (the web stays on 0.20.0;
-the newer `@litert-lm/core` patch release is not measured). Add to
+`@litert-lm/core` 0.21.0, which the page loads itself. Add to
 `web/index.html`:
 
 ```html
 <script type="module">
 window.litertLmReady = (async () => {
-  const m = await import('https://cdn.jsdelivr.net/npm/@litert-lm/core@0.20.0/+esm');
+  const m = await import('https://cdn.jsdelivr.net/npm/@litert-lm/core@0.21.0/+esm');
   window.litertLm = m;
   return m;
 })();
 </script>
 ```
 
-`EngineConfig.modelPath` is then a URL the page can fetch (`blob:`, `https:`),
-with `backend: Backend.gpu()`. For Gemma 4 E2B use its GPU export
-`gemma-4-E2B-it-gpu.litertlm` of 2026-11-11 (2.34 GB: pass an `https:` URL the
-page can fetch, since a `blob:` URL of more than 2 GB fails in Chrome); the
-older `gemma-4-E2B-it-web.litertlm` of 2026-05-19 answers a tool result with an
-empty reply on 0.19.0. Import exactly the version above: this release is
-measured on it, and another is said once with `print`, before the engine is
-created, when the page fetched it by a versioned URL (0.18.0 refuses the GPU
-export: "Unsupported backend: 2", and the create failure names the page's
-version). `window.litertLm = m;` hands over the whole module, once: each member
-this release calls is read from it when it is called (`Engine` when an engine is
-created, `EmbeddingEngine` when an embedding engine is, `Backend` for both), so
-all of them come from the one module the page loaded, and a later release that
-calls more of it needs no new line. The backend ids sent and read back are the
-module's own `Backend` (0.20.0 renumbered them). A page that does not set
-`window.litertLm` is refused with a `StateError` quoting the line to add (on a
-page that still sets `window.Engine` or `window.EmbeddingEngine`, the lines it
-replaces); a module without a member this release calls, or with a `Backend` it
-cannot read, is refused naming the member and the version above (an
-`EmbedderLoadException` for an embedding engine). A self-hosted or bundled
-runtime (`import * as m from '@litert-lm/core';` in the app's own module) is
-handed over with the same lines. Another library that loads its own copy of
-`@litert-lm/core` (from another URL) puts a second runtime in the page: this
-release reads only `window.litertLm`, but two runtimes sharing the GPU and the
-page's memory is not tested.
+`EngineConfig.modelPath` is then a URL the page can fetch (`blob:`, `https:`).
+The backend defaults to `Backend.gpu()`.
 
-What differs on the web, measured with Gemma 4 E2B's GPU export on
-`@litert-lm/core` 0.20.0 in Chrome 158 (2026-11-25), and on 0.19.0 in
-Chrome 157 before it (2026-11-23):
+- **Model:** for Gemma 4 E2B use its GPU export, `gemma-4-E2B-it-gpu.litertlm`
+  (2.34 GB). Pass it as an `https:` URL: a `blob:` URL of more than 2 GB fails
+  in Chrome. It does not run on `Backend.cpu()`.
+- **Runtime version:** import exactly the version above. Another one is noted
+  once with `print` when the page fetched it by a versioned URL.
+- **Self-hosted runtime:** hand over a bundled copy (`import * as m from
+  '@litert-lm/core';` in the app's own module) with the same lines.
+- A page that does not set `window.litertLm`, or a module without a member this
+  release calls, is refused with a `StateError` naming what is missing (an
+  `EmbedderLoadException` for an embedding engine).
 
-- **Images and audio** run with a `visionBackend` (GPU or CPU) and an
-  `audioBackend` (CPU or GPU). A part goes as its bytes (`Content.imageBytes`,
-  `Content.audioBytes`); a file path is refused, since the page cannot read
-  it. `maxNumImages` counts the images of a whole conversation, not of a
-  message as natively: the model reserves their space up front, unset is 1
-  with a vision encoder, and an image past it is refused before it is sent
-  (0.19.0 failed it: "Image index 1 must be less than 1."; 0.20.0 answers
-  it).
-- **A stop mid-reply is a rebuild.** After `cancel()` (or a cancelled
-  subscription) stops a reply before its end, the runtime refuses every later
-  send on that conversation ("Task cancelled"), so the next message goes to a
-  new conversation built from the preface, the exchanges so far (images and
-  audio included) and the stopped one, kept as natively: its text without
-  thoughts, or the tool calls it made. A turn stopped before any output is
-  taken back, as natively. A stop with nothing in flight, or after the last
-  chunk, changes nothing. A turn the runtime fails
-  leaves the conversation refusing every later send too; the next message
-  goes to one rebuilt without the failed message. A rebuild that fails is
-  tried again by the next message, except where it cannot succeed: a
-  history holding a part it cannot replay ends the conversation with a
-  `TurnFailedException` that says to open a new one.
-- **A message that does not fit.** When the runtime refuses a message for
-  its size ("Input token ids are too long." or "Max number of tokens
-  reached, the context window is full.", 0.19.0 and 0.20.0), the turn fails with
-  `ContextFullException`, as natively, and the message is left out: the next
-  message goes to a conversation rebuilt without it, so a shorter one is
-  answered. When the history alone fills the window (the conversation held
-  `maxNumTokens` tokens), or leaves no room for the shortest message, no
-  rebuild can take it, and that turn and every later one fail with
-  `ContextFullException` without being sent, as natively a conversation with
-  no room left ends every turn at the context limit; nothing is truncated.
-  Natively the shortest input is read from the model file; the web cannot
-  read it, so it learns a lower bound from the runtime's refusals ("Input
-  token ids are too long… X >= Y" counts what that call would prefill: on a
-  rebuilt conversation's first call the replayed history and the message) —
-  that count less the history and the message's UTF-8 bytes, learnt only
-  when the history has a count (a conversation it replaced had prefilled) —
-  and takes a
-  room within that bound plus one token as none. The bound is low by the
-  bytes a token spans, so a conversation one or two tokens from that point
-  may be told to send a shorter message once more before it ends. A reply that fills the window ends normally (0.19.0
-  and 0.20.0 report nothing), so the turn after it is the one refused. A stopped generation that
-  does not end within 30 s, after a stop or a close, makes the page unusable
-  for LiteRT-LM (the module may still be suspended in it): the turn,
-  `close()` and every later call fail and say so.
-- **Tool results go as user text.** Each result of a turn's tool calls goes
-  as `Tool <name> returned: <JSON>` (with a call id,
-  `Tool <name> (call <id>) returned: <JSON>`), one per line, in one user
-  message (an image or audio part sent with them stays in it, in order),
-  never as a `role: 'tool'` message: with Gemma 4 E2B's GPU export
-  the tool message got no text on 5 of 8 sampler seeds and under greedy
-  decoding on 0.20.0 and 0.21.0-nightly.20261125 (the nightly ends that
-  turn with `finish_reason: "stop"`), and on 3 of 8 seeds on 0.19.0 (greedy
-  answered there), while the same results as text got a reply on all 8
-  seeds and under greedy decoding on all three (measured 2026-11-26, Chrome
-  158). A runtime older than 0.20.0, which might keep the tool message,
-  lacks members this release calls and is refused before anything is sent.
-  The runtime's history then holds the user message, and a rebuilt
-  conversation replays it. A tool response in `initialMessages` goes the
-  same way.
-- **Per conversation, not per message:** thinking and the template variables
-  (`extraContext`). Repetition penalties, no-repeat n-grams, suppressed
-  tokens, a thinking token budget, response formats and speculative decoding
-  are refused.
+What differs on the web:
+
+- **Images and audio** run with a `visionBackend` and an `audioBackend` (GPU or
+  CPU). Pass bytes (`Content.imageBytes`, `Content.audioBytes`); a file path is
+  refused. `maxNumImages` counts the images of a whole conversation, not of a
+  message: unset is 1, and an image past it is refused before it is sent.
+- **A stop mid-reply, or a failed turn,** makes the next message open a new
+  runtime conversation and replay the history, so that message takes longer.
+  What the conversation keeps is the same as natively. A history that cannot be
+  replayed ends the conversation with a `TurnFailedException` that says to open
+  a new one.
+- **A message that does not fit** fails with `ContextFullException` and is left
+  out; a shorter one is answered. When nothing fits beside the history any more,
+  every later turn fails the same way.
+- **A stuck stop.** In a browser without WebAssembly JSPI (Chrome before 137,
+  Firefox before 153, Safari before 27) a stop or close mid-reply never ends,
+  because of a bug in `@litert-lm/core`. After 30 s the turn, `close()` and
+  every later call fail and say so. Reload the page to go on.
+- **Tool results** go to the model as user text, `Tool <name> returned: <JSON>`
+  (with a call id, `Tool <name> (call <id>) returned: <JSON>`): Gemma 4's GPU
+  export often answers a `role: 'tool'` message with nothing.
+- **Per conversation, not per message:** the template variables
+  (`extraContext`) and `maxOutputTokens`. `thinkingConfig` works for both, but
+  on Gemma 4 thinking cannot be turned on in the middle of a conversation.
 - **The sampler** of the model file cannot be read: a conversation without a
   `samplerConfig` samples with 0.8 / 40 / 0.95 / seed 1, said once per engine.
 - **The context window** (`maxNumTokens`) is passed through as given (unset:
-  the bundle's, 8192 for the GPU export); the 1024-token floor of the native
-  CPU and GPU executors does not apply, nor does the native float32 rule for
-  Gemma 4 on the GPU above 2,048 tokens: the web takes no activation type
-  (below), and the runtime uses the bundle's (FP16 for the GPU export).
-- **Refused:** the NPU, `cacheDir`, `activationDataType` (0.20.0 takes it,
-  but its effect on the web export is measured on one prompt only),
-  speculative decoding (accepted by 0.20.0, but the web export has no
-  drafter and the runtime runs without one, silently), the tokenizer,
-  option scoring, `benchmark()`, `Conversation.getBenchmarkInfo()`,
-  `readBundleInfo`, `readBundleGenericData`. `Backend.cpu` (WebAssembly), the
-  default of `EngineConfig`, is handed to the runtime, but Gemma 4's GPU
-  export fails at the first send there ("Environment was not initialized
-  during streaming."): pass `Backend.gpu()`.
-- **EmbeddingGemma 2** runs on WebGPU only: the CPU (WebAssembly) path of
-  `@litert-lm/core` 0.20.0 loads the bundles but is too slow to use (load
-  110-225 s, then 9-12 s per short text on the page's main thread, about 80
-  times WebGPU; 0.19.0 could not load them at all), so `Backend.cpu` — the
-  default of `EmbeddingEngineConfig` — is refused; pass
-  `backend: Backend.gpu()`. `cacheDir` and
-  `requireWeightCache` are refused (the web keeps no weight cache). A page
-  without WebGPU is refused before anything loads. Images on the 270m and
-  audio on the 270m or the 440m are refused from the bundle's header: the
-  runtime creates those towers and fails only the first input. A
-  `maxInputLength` above the largest text signature (8192) is refused, as
-  natively.
-- **`EngineConfig.visualTokenBudget`** cannot be checked against the
-  bundle's budgets on the web: `@litert-lm/core` 0.20.0 takes any (70 and 100
-  were both read back and answered); unset, it is 280.
-- **One module per page.** An LLM and an embedder share the page's
-  WebAssembly module (4 GB) and WebGPU device: their calls take turns, and
-  their memory adds up. The 440m with images loads next to Gemma 4 E2B's GPU
-  export and embeds while a reply streams.
+  the bundle's, 8192 for the GPU export). The native 1024-token floor and the
+  float32 rule for Gemma 4 do not apply.
+- **`EngineConfig.visualTokenBudget`** is not checked against the bundle;
+  unset, it is 280.
+- **One module per page.** An LLM and an embedder share the page's WebAssembly
+  module (4 GB) and WebGPU device: their calls take turns, and their memory
+  adds up.
 
-Run the browser suites with `dart test -p chrome` (and `-c dart2wasm`).
+Refused on the web:
+
+- on the engine: the NPU, `cacheDir` (except `':nocache'`),
+  `activationDataType`, `speculativeDecoding`, `selectedSignatures` and the LoRA
+  ranks;
+- on a conversation: `responseFormat`, `chatTemplate`, `loraConfig`,
+  `visualTokenBudget`, `enableToolCallStreaming`, the rendering calls and
+  `getBenchmarkInfo()`;
+- on a message: repetition penalties, no-repeat n-grams, suppressed tokens,
+  a tool choice other than `auto` and `Content.videoFrames`;
+- `Engine.tokenize`, `detokenize` and `scoreTargets`, `benchmark()`,
+  `readBundleInfo`, `readBundleGenericData` and `ModelSync`.
+
+**EmbeddingGemma 2** runs on WebGPU only. `Backend.cpu()` is refused: it takes
+minutes to load, then about 10 s per short text. A page without WebGPU is
+refused before anything loads, as are `cacheDir` and `requireWeightCache`. The
+vision tower runs on the GPU; the audio tower on the GPU or the CPU.
 
 ## Teach your AI assistant this package
 
@@ -1220,5 +1150,4 @@ dart run skills@ get --all
 - `package:litertlm_dart/internal.dart` (no `dart:io`, `dart:ffi` or
   `dart:js_interop`), `internal_io.dart` (native) and `internal_web.dart`
   (web): internals for the packages of this repository built on this one,
-  not for apps. They promise nothing to anyone else, but no 0.20.x release
-  breaks what a published package of this repository uses from them.
+  not for apps. They promise nothing to anyone else.

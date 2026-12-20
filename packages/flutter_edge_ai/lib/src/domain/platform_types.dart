@@ -16,7 +16,7 @@ library;
 ///   OpenCL on Android)
 /// - [npu]: With LiteRT-LM (.litertlm models) and a bundle compiled for the
 ///   device's NPU — Android (Qualcomm, Google Tensor G5/G6 and MediaTek, each
-///   opt-in through a `flutter_edge_ai_litertlm` user_define), Linux arm64
+///   opt-in through a `litertlm_dart` user_define), Linux arm64
 ///   (Qualcomm) and Windows (Intel LunarLake/PantherLake). Asking for it
 ///   with a generic bundle falls back where the NPU cannot run it; a bundle
 ///   compiled for an NPU runs there or is refused. Read
@@ -25,6 +25,19 @@ library;
 ///   NPU is still offered npu, and has been measured reporting
 ///   `activeBackend == npu` while running elsewhere. There, npu is a request,
 ///   not a proof.
+///   On Linux x64 and Windows x64 with `nvidia_npu: true` (a `litertlm_dart`
+///   user_define), npu is an NVIDIA RTX GPU (compute capability 8.6-8.9 or
+///   12.x) through TensorRT for RTX: a generic `.litertlm` is compiled for it
+///   on the device at its first load, and LiteRT drives it as an NPU vendor.
+///   Without the define, or on another GPU, npu falls back to the GPU as
+///   above (with `LiteRtLmEngine(backendFallback: false)` the load is
+///   refused instead, saying why).
+///   On a Windows x64 PC with both an Intel NPU and an RTX GPU, npu means the
+///   RTX for a generic bundle and the Intel NPU for an `…_Intel_PTL` one.
+///   LiteRT's NPU dispatch is process-wide: one process uses one NPU vendor,
+///   the first one loaded, so an `_Intel_PTL` EmbeddingGemma 2 and an LLM on
+///   NVIDIA cannot share a process; the later load falls back with a warning,
+///   or is refused where it does not fall back.
 ///   Which builds have run where: https://flutteredge.ai/docs/registry
 ///
 /// [gpu] falls back to the CPU when the GPU is unavailable; [npu] as above.
@@ -32,7 +45,8 @@ library;
 enum PreferredBackend {
   cpu,
   gpu,
-  npu, // Android (Qualcomm, Google Tensor, MediaTek), Linux arm64, Windows
+  npu, // Android (Qualcomm, Google Tensor, MediaTek), Linux arm64, Windows;
+  // NVIDIA RTX on Linux x64 and Windows x64 (nvidia_npu)
 }
 
 /// Numeric type of the model's activations, for native `.litertlm` models

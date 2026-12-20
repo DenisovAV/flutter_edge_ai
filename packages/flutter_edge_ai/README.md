@@ -28,7 +28,10 @@ runtimes and stores your app uses.
 - **Multimodal:** image and audio input on the models that support it.
 - **Function calling** and **thinking mode** on the models that support them.
 - **CPU, GPU and NPU** backends — Qualcomm on Android and Linux arm64, Google
-  Tensor and MediaTek on Android (all opt-in), and Intel on Windows.
+  Tensor and MediaTek on Android (all opt-in), and Intel on Windows; on Linux
+  x64 and Windows x64, opt-in `nvidia_npu`, an NVIDIA RTX GPU (compute
+  capability 8.6–8.9 or 12.x) through TensorRT-RTX, which compiles a generic
+  `.litertlm` on the device at its first load.
 - **Embeddings and on-device RAG:** text, image and audio embeddings (EmbeddingGemma 2 and 1, Gecko, ONNX models — [models](https://flutteredge.ai/docs/models)) with nine task types, stored in Qdrant Edge or SQLite + `sqlite-vec`, payload filters included.
 - **Speech:** on-device STT, TTS and a push-to-talk voice loop.
 - **Agent skills:** `SKILL.md` tools the model invokes through function calling.
@@ -63,7 +66,7 @@ Core registers no engine. Add `flutter_edge_ai` plus what your app needs:
 | llama.cpp (`.gguf`) ³ | ✅ | ✅ ⁴ | ✅ | ✅ ⁴ | ✅ | ✅ |
 | Built-in AI | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 
-¹ Web `.litertlm` runs on `@litert-lm/core` 0.20.0: text, function calling and thinking, and images and audio with Gemma 4 E2B's GPU export loaded with `supportImage`/`supportAudio` (without them an image or audio message throws `UnsupportedError`).
+¹ Web `.litertlm` runs on `@litert-lm/core` 0.21.0: text, function calling and thinking, and images and audio with Gemma 4 E2B's GPU export loaded with `supportImage`/`supportAudio` (without them an image or audio message throws `UnsupportedError`).
 
 ² CPU only: a GPU `.task` does not load on iOS; use a `.litertlm` for the iOS GPU.
 
@@ -81,7 +84,7 @@ ONNX is `x86_64` only. Details, GPU backends and per-feature limits:
 ```yaml
 dependencies:
   flutter_edge_ai: ^2.9.4
-  flutter_edge_ai_litertlm: ^1.24.1   # or any other engine from the table
+  flutter_edge_ai_litertlm: ^1.25.0   # or any other engine from the table
 ```
 
 Core 2.9.1 needs Flutter 3.47 (Dart 3.13); an app on Flutter 3.44 to 3.46

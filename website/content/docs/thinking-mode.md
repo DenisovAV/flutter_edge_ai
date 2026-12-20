@@ -26,10 +26,7 @@ flutter_edge_ai sends `enable_thinking: false` and appends ` /no_think` to each
 text message — the only off switch for a bundle whose template ignores the flag.
 Use `Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm` from
 [litert-community/Qwen3-0.6B](https://huggingface.co/litert-community/Qwen3-0.6B),
-the build the [Model Registry](/docs/registry#qwen3-0.6b) offers. `Qwen3-0.6B.litertlm`
-from the same repo, downloaded after the repo replaced its tokenizer (2026-10-13,
-15:53 UTC), loads on macOS (other platforms not run); a copy downloaded before
-that does not load ([#659](https://github.com/DenisovAV/flutter_edge_ai/issues/659)).
+the build the [Model Registry](/docs/registry#qwen3-0.6b) offers.
 
 Enable it with `enableThinking: true` and the matching `ModelType`. See
 [Models](/docs/models) for which models think.
@@ -61,7 +58,7 @@ Strip them yourself, or don't advertise a thinking UI for those models.
 
 ## Thinking budget
 
-`LiteRtLmEngine(thinkingTokenBudget: 512)` (`flutter_edge_ai_litertlm` 1.18.0)
+`LiteRtLmEngine(thinkingTokenBudget: 512)`
 caps how many tokens each generation with `enableThinking: true` spends
 thinking, in every model that engine builds, on the CPU, the GPU and the NPU.
 Null, the default, sets no budget. At the budget LiteRT-LM closes the thought
@@ -80,10 +77,7 @@ final chat = await model.openChat(
 ```
 
 Without a budget a model can think until `maxOutputTokens` and end the turn
-with an empty answer: Intel's Gemma 4 26B MoE for the Panther Lake NPU did
-(6144 tokens of thinking, no tool call, [#721](https://github.com/DenisovAV/flutter_edge_ai/pull/721)), and so did
-`Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm` on the CPU (4507 characters of
-thinking, no answer; with a budget of 32, 107 characters, then the answer).
+with an empty answer.
 
 - The thinking counts towards `maxOutputTokens`, and the reply, with the
   prompt and the history, towards the context (`maxTokens`, 1024 by default):
@@ -93,29 +87,24 @@ thinking, no answer; with a budget of 32, 107 characters, then the answer).
   `enableThinking: false` too, such as Qwen3 4B Thinking 2507, is not capped
   then.
 - It is per generation: every send with thinking on carries it, so in a tool
-  loop a generation after a tool result has its own budget. Gemma 4 E2B did not
-  think again after a tool result in the measured runs, so only the first
-  generation of such a turn was seen capped.
-- LiteRT-LM caps the first channel the bundle declares (measured on Gemma 4 E2B
-  and `Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm`). A bundle that declares none
-  is not capped, and loading one with a budget prints a warning.
-- It is fixed when the engine is registered. To change it, close the model,
+  loop a generation after a tool result has its own budget.
+- LiteRT-LM caps the first channel the bundle declares. A bundle that declares none
+  is not capped; natively the first message with thinking on prints a warning.
+- It is fixed when the engine is registered; a budget per session (below)
+  overrides it. To change it, close the model,
   call `FlutterEdgeAi.reset()` (it drops every registration, not only the
   engine), `initialize` again with every provider the app uses, then install
   and load the model again.
 - A value outside 1..0x7fffffff throws `ArgumentError` when a model loads.
 - On the GPU it slows decoding for the whole generation, after the budget is
-  reached too. Gemma 4 E2B with a budget it never reached, same output: 87–97
-  tokens per second instead of 117–118 on an M5 Pro, 68 instead of 111 on an
-  NVIDIA L4 (Linux). On the CPU no cost was measured (55 tokens per second
-  either way on the M5 Pro, 14.4 on the L4 machine).
-- The web engine accepts it and ignores it: `@litert-lm/core` has no such
-  setting.
+  reached too: by about a quarter on Apple GPUs, more on others. The CPU shows no
+  cost.
+- It works on the web too.
 
 ### A budget per session
 
-`openChat` and `openSession` take `thinkingTokenBudget`, the thinking tokens one
-turn may spend, on an engine that supports it; another throws
+`openChat` and `openSession` take `thinkingTokenBudget`, the thinking tokens each
+generation may spend, on an engine that supports it; another throws
 `UnsupportedError`:
 
 ```dart
@@ -159,12 +148,12 @@ final thinkingMessage = Message.thinking(text: "Let me analyze this problem...")
 | Android | ✅ Full with `.litertlm`; tag-based models only with `.task` |
 | iOS | ✅ Full with `.litertlm`; tag-based models only with `.task` |
 | Desktop (macOS/Windows/Linux) | ✅ Full |
-| Web | ✅ Full with `.litertlm` (Gemma 4 measured in Chrome); not on MediaPipe |
+| Web | ✅ Full with `.litertlm`; not on MediaPipe |
 
 <Warning>
 
 On Web, the <code>.litertlm</code> engine sends the same <code>enable_thinking</code> as native, and
-Gemma 4 E2B returns <code>ThinkingResponse</code> in Chrome; core also splits the
+Gemma 4 E2B returns <code>ThinkingResponse</code>; core also splits the
 <code>&lt;think&gt;...&lt;/think&gt;</code> tags a model emits there (e.g. through ONNX on web). MediaPipe Web has no
 thinking API, ONNX ignores <code>enableThinking</code> (on Web and native alike, though
 core still parses <code>&lt;think&gt;</code> tags a model emits), and the catalog's DeepSeek R1

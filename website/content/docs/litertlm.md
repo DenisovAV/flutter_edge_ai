@@ -1,58 +1,52 @@
 ---
 title: LiteRT-LM
-description: The primary .litertlm engine — on-device inference over dart:ffi (LiteRT-LM C API) on all five native platforms plus a web preview (text, images and audio with Gemma 4 E2B's GPU export), with CPU / GPU / NPU acceleration and a LiteRT embedding backend.
+description: The primary .litertlm engine — on-device inference over dart:ffi (LiteRT-LM C API) on Android, iOS, macOS, Windows and Linux plus a web preview, with CPU / GPU / NPU acceleration and a LiteRT embedding backend.
 meta:
   - property: og:image
     content: https://flutteredge.ai/images/og-image.png
 ---
 
-`flutter_edge_ai_litertlm` is the **primary `.litertlm` engine**. (Core registers
-no engine by default — you opt in by registering `LiteRtLmEngine()`.) It runs
-`.litertlm` models through `dart:ffi` straight onto the **LiteRT-LM C API** — no
-JVM, no gRPC — and it is the **primary desktop engine** (macOS, Windows, Linux);
-[ONNX Runtime](/docs/onnx) also runs on desktop, and macOS and Windows can additionally
-use [Built-in AI](/docs/builtin-ai). The native library is fetched at build time via
-**Native Assets** (SHA256-verified, from the `native-v0.20.2-a` GitHub release,
-containing LiteRT-LM 0.20.2), so there is no manual native setup.
+`flutter_edge_ai_litertlm` is the **primary `.litertlm` engine**. Core registers
+no engine by default: you opt in by registering `LiteRtLmEngine()`. It runs
+`.litertlm` models through `dart:ffi` on the LiteRT-LM C API, with no JVM and no
+gRPC, and it is the primary desktop engine (macOS, Windows, Linux).
+[ONNX Runtime](/docs/onnx) also runs on desktop, and macOS and Windows can use
+[Built-in AI](/docs/builtin-ai). The native library (LiteRT-LM 0.21.0) is
+downloaded at build time and checked against a pinned SHA-256, so there is no
+manual native setup. The runtime and the native build live in
+[litertlm_dart](https://pub.dev/packages/litertlm_dart).
 
-From 1.21.0 the runtime and the native build live in
-[litertlm_dart](https://pub.dev/packages/litertlm_dart), which this package
-builds on.
-
-The same package also ships **`LiteRtEmbeddingBackend`**: EmbeddingGemma 2 from
-one `.litertlm` bundle (native: text since 1.13.0, images from the 440m and
-740m bundles since 1.13.1, audio and combined inputs from the 740m bundle;
-Web, on WebGPU: text and images since 1.13.1, audio and combined inputs since 1.13.2) and
-EmbeddingGemma 1 / Gecko
-`.tflite` models through the LiteRT C API (and LiteRT.js on web) — see
+The same package ships **`LiteRtEmbeddingBackend`**: EmbeddingGemma 2 (text,
+images, audio) from one `.litertlm` bundle, and EmbeddingGemma 1 / Gecko
+`.tflite` models. See
 [Embeddings & RAG](/docs/embeddings-and-rag#embeddinggemma-2).
 
 ## Platforms
 
-| Platform | Support |
-|----------|---------|
-| Android | ✅ FFI (GPU via OpenCL; NPU on Qualcomm, Google Tensor G5/G6 or MediaTek — opt-in via `qualcomm_npu` / `google_tensor_npu` / `mediatek_npu`) |
-| iOS | ✅ FFI (GPU via Metal on device; CPU on simulator) |
-| macOS / Linux | ✅ FFI (GPU via Metal / Vulkan; NPU on Qualcomm Linux arm64 — opt-in via `qualcomm_npu`) |
-| Windows | ✅ FFI (CPU + GPU via DirectX 12 + Intel NPU) |
-| Web | ⚠️ early preview via `@litert-lm/core` 0.20.0 (images and audio with Gemma 4 E2B's GPU export) |
+| Platform | CPU | GPU | NPU |
+|----------|-----|-----|-----|
+| Android arm64 | yes | OpenCL | Qualcomm, Google Tensor G5/G6, MediaTek (each opt-in) |
+| iOS arm64 | yes | Metal, on a device | no |
+| macOS arm64 | yes | Metal | Apple Core AI (macOS 27, experimental) |
+| Linux x64 | yes | Vulkan | NVIDIA TensorRT-RTX (opt-in, experimental) |
+| Linux arm64 | yes | Vulkan | Qualcomm (opt-in) |
+| Windows x64 | yes | DirectX 12 | Intel; NVIDIA TensorRT-RTX (opt-in, experimental) |
+| Windows arm64 | no native library | | |
+| Web (early preview) | no | WebGPU | no |
 
-> **Web is a preview.** It runs through `@litert-lm/core` 0.20.0 (WebGPU) and
-> supports function calling and thinking; core parses `<think>` tags from any
-> model that emits them. Gemma 4 E2B runs from its GPU export
-> (`LiteRtLmModels.gemma4E2bIt.webGpu`, 2.34 GB, installed with
-> `WebStorageMode.streaming`), with images and audio when the model loads with
-> `supportImage`/`supportAudio`; `maxNumImages` counts a whole conversation's
-> images there. Gemma 4's older `-web.litertlm` exports are withheld (the E2B
-> one answers a tool result with an empty reply on 0.19.0). A native
-> `.litertlm` installs on web and then fails at the first generation. Natively
-> a session's `loraPath` applies a `.tflite` LoRA adapter to a `.litertlm`
-> exported with LoRA input signatures (LiteRT-LM's LoRA Colab, step 3); a
-> model without them is refused, and so are the NPU, GPU_ARTISAN bundles
-> (litert-community's native `*-gpu.litertlm`) and the web, where `loraPath`
-> throws `UnsupportedError`. An adapter installed with `withLora…` is not
-> applied by itself. On web you
-> also need the JS handshake in `web/index.html` (see [Web setup](#web-setup)).
+> **Web is a preview.** It runs through `@litert-lm/core` 0.21.0 (WebGPU) and
+> supports function calling and thinking. For Gemma 4 E2B install its GPU export,
+> `LiteRtLmModels.gemma4E2bIt.webGpu` (2.34 GB), with
+> `WebStorageMode.streaming`; it takes images and audio when the model loads with
+> `supportImage` / `supportAudio`, and `maxNumImages` counts a whole
+> conversation's images there. Gemma 4's older `-web.litertlm` exports are
+> withheld, and a native `.litertlm` does not run on the web. You also need the
+> script in `web/index.html` (see [Web setup](#web-setup)).
+
+**LoRA.** Natively a session's `loraPath` applies a `.tflite` LoRA adapter to a
+`.litertlm` exported with LoRA input signatures. A model without them is refused,
+and so are the NPU, GPU_ARTISAN bundles and the web. An adapter installed with
+`withLora…` is not applied by itself: pass its path.
 
 ## Setup
 
@@ -62,7 +56,7 @@ engines your app uses:
 ```
 dependencies:
   flutter_edge_ai: ^2.9.4
-  flutter_edge_ai_litertlm: ^1.24.1   # .litertlm inference engine
+  flutter_edge_ai_litertlm: ^1.25.0   # .litertlm inference engine
 ```
 
 ```dart
@@ -114,57 +108,51 @@ Pick the accelerator with `preferredBackend:` on `getActiveModel`:
 | Backend | Where |
 |---------|-------|
 | `cpu` | All native platforms |
-| `gpu` | OpenCL (Android), Metal (Apple), DirectX 12 / WebGPU (Windows), Vulkan / WebGPU (Linux); on web the engine always asks `@litert-lm/core` for WebGPU (images on WebGPU, audio encoder on the CPU) and `preferredBackend` is not applied |
-| `npu` | Qualcomm on Android and on Linux arm64, Google Tensor G5/G6 and MediaTek on Android (each opt-in, `.litertlm`), and Windows (Intel LunarLake / PantherLake) |
+| `gpu` | OpenCL (Android), Metal (Apple), DirectX 12 (Windows), Vulkan (Linux). On the web the engine always runs on WebGPU and `preferredBackend` is not applied |
+| `npu` | See [NPU](#npu) |
 
-GPU is the right default, but it is not uniformly faster: on Android the win is
-in **prefill**, and decode can be slower than CPU. One measured pair — Galaxy S26,
-the official int8 Qwen2.5-1.5B bundle — has GPU prefill at 2.8× CPU while GPU
-decode runs *below* it, 21.8 against 27.8 tok/s
+The GPU is the right default, but it is not faster in every part: on Android the
+win is in reading the prompt, and generation can be slower than on the CPU
 ([LiteRT-LM#1748](https://github.com/google-ai-edge/LiteRT-LM/issues/1748#issuecomment-5549035313)).
-That is one device and one bundle, not a rule — but if your app is dominated by
-long replies rather than long prompts, measure both before assuming.
+If your app writes long replies from short prompts, measure both.
 
-The GPU runs the model at half precision unless you ask otherwise, and the
-published Gemma 4 files ask for it. From about 2,000 prompt tokens, Gemma 4 then
-copies digits wrongly on some GPUs (seen on Adreno and Metal). `activationDataType: ActivationDataType.float32` on
-`getActiveModel` fixes it at the cost of a slower prefill; left unset, the model
-file decides, except that a FunctionGemma bundle declaring no
-`prefer_activation_type` gets `float32` on its GPU attempt (litertlm 1.14.0),
-because at half precision it answers with nothing, and so does a model installed
-as `ModelType.gemma4` and loaded with `maxTokens` above 2,048 (litertlm 1.20.1,
-[LiteRT-LM #4001](https://github.com/google-ai-edge/LiteRT-LM/issues/4001)); pass
-`ActivationDataType.float16` to keep half precision. Android is no exception
-since `flutter_edge_ai_litertlm` 1.22.2 (`litertlm_dart` 0.20.0+4): on a Galaxy S25 Ultra, Gemma 4 copied 1
-of 8 records right from a 3,459-token prompt at half precision and 8 of 8 at
-`float32`. On Android `float32` costs decode speed (about 2% on that phone, 25%
-on a Pixel 8a, 42% on a Galaxy A05s), first-token time (5.1–6.1 s against
-4.2–4.9 s on that 3,459-token prompt), a slower first load on an Adreno 830
-and memory: on a 4 GB Galaxy A05s the system killed the app during a 3,649-token
-prompt at `float32`, which completed at `float16` (with the wrong digits in both
-answers). Apps for low-RAM phones should
-pass `ActivationDataType.float16`; see
-[Troubleshooting](/docs/troubleshooting#wrong-numbers-on-gpu) for the numbers, and pass
-`ActivationDataType.float16` where they matter. It applies to the text decoder of `.litertlm` models on Android,
-iOS and desktop — not on web, and not to the vision or audio encoders, which
-keep what the model file asks for. `float32` also needs more GPU memory, and a
-GPU engine that cannot be created falls back to CPU with only a WARNING line in
-the log, so read `model.activeBackend` afterwards, or turn the fallback off with
-`LiteRtLmEngine(backendFallback: false)`. Every `flutter_edge_ai_litertlm` release
-applies it (it arrived in `flutter_gemma_litertlm` 1.8.3; older versions ignore it). See [Troubleshooting → Wrong numbers on
-GPU](/docs/troubleshooting#wrong-numbers-on-gpu).
+**Half precision on the GPU.** The GPU runs at half precision unless you or the
+model file ask otherwise. Two cases get `ActivationDataType.float32` by
+themselves on native platforms:
 
-Windows NPU ships the Intel dispatch stack — `LiteRtDispatch.dll` + the OpenVino
-runtime + TBB — inside the Windows native archive. LLMs load on it from
-`flutter_edge_ai_litertlm` 1.15.0; 1.7.0 through 1.14.0 failed the load or ended
-the process (`0xC0000409`, LiteRT-LM#4023). Intel's Gemma 4 12B for Panther Lake
-needs 1.17.0 (OpenVINO 2026.4.1); from 1.23.0 (`native-v0.20.1`) the stack is
-OpenVINO 2026.5.0 rc1. See [Desktop → Windows NPU](/docs/desktop).
+- a model installed as `ModelType.gemma4` and loaded with `maxTokens` above
+  2,048, because at half precision it copies numbers wrongly from long prompts
+  ([LiteRT-LM #4001](https://github.com/google-ai-edge/LiteRT-LM/issues/4001));
+- a FunctionGemma bundle that declares no activation type, because at half
+  precision it answers with nothing.
 
-**Android NPU is opt-in.** Qualcomm licenses its QNN runtime for redistribution
-inside an application only, so the package carries just LiteRT's dispatch
-library and your app asks for the rest in its `pubspec.yaml` (the workspace
-root's, if the app is a pub workspace member):
+`activationDataType` on `getActiveModel` overrides it. `float32` is slower and
+takes more memory: apps for low-RAM phones should pass
+`ActivationDataType.float16`. It applies to the text decoder only, not to the
+vision or audio encoders, and not on the web. A GPU engine that cannot be created
+falls back to the CPU with a WARNING in the log, so read `model.activeBackend`
+afterwards, or turn the fallback off with
+`LiteRtLmEngine(backendFallback: false)`. See
+[Troubleshooting → Wrong numbers on GPU](/docs/troubleshooting#wrong-numbers-on-gpu).
+
+### NPU
+
+A bundle compiled for an NPU runs only on that NPU. Anywhere else it is refused,
+never moved to another backend. Every build and its NPU:
+[Model Registry](/docs/registry).
+
+| NPU | Platform | Needs | Flag |
+|---|---|---|---|
+| Qualcomm | Android arm64, Linux arm64 | a device with that SoC | `qualcomm_npu` |
+| Google Tensor | Android arm64 | a Pixel with that Tensor generation (G5, G6), Android 16 or later, not a `BP2A` build | `google_tensor_npu` |
+| MediaTek | Android arm64 | a phone with that SoC, Android 12 or later, whose NeuroPilot libraries apps can open | `mediatek_npu` |
+| Intel | Windows x64 | Lunar Lake or Panther Lake | none |
+| Apple Core AI (experimental) | macOS 27 or later, Apple silicon | a bundle compiled for Core AI, such as EmbeddingGemma 2 740m `_coreai` | none |
+| NVIDIA TensorRT-RTX (experimental) | Linux x64, Windows x64 | an RTX 30, 40 or 50, L4 or L40; takes **generic** bundles and compiles them at the first load | `nvidia_npu` |
+
+Set a flag to `true` in the `pubspec.yaml` of the app you build (the workspace
+root's, if the app is a pub workspace member). An app can set several: the bundle
+picks the vendor.
 
 ```
 hooks:
@@ -173,157 +161,78 @@ hooks:
       qualcomm_npu: true
 ```
 
-The `litertlm_dart:` key is read from `flutter_edge_ai_litertlm` 1.21.0;
-earlier versions read the same flags under `flutter_edge_ai_litertlm:`.
-The build hook then fetches `com.qualcomm.qti:qnn-runtime:2.52.0` from Maven
-Central once, verifies its SHA-256, raises the Hexagon libraries to the 16 KB
-page alignment Google Play requires, and bundles them: about 23 MB more to
-download and 90 MB more installed, plus a copy of the same size made on the
-first NPU run, because the DSP loads them from files. Setting the flag accepts Qualcomm's AI
-Stack License; the hook prints where its `LICENSE.pdf` is. Offline or behind a
-mirror, add `qualcomm_npu_maven_url: <maven base URL>` or
-`qualcomm_npu_aar: <path to the same AAR>`. Without the flag, a bundle
-compiled for an NPU is refused with a `BackendInitException` that says how to
-enable it; a generic bundle never runs on the NPU, flag or not.
+**Qualcomm on Android.** Qualcomm licenses its QNN runtime for redistribution
+inside an application only, so the build downloads it for your app:
+`com.qualcomm.qti:qnn-runtime:2.53.0` from Maven Central, checked by SHA-256 and
+aligned to the 16 KB pages Google Play requires.
 
-**Google Tensor has its own flag.** A bundle compiled for a Tensor NPU
-(`…_Google_Tensor_G5.litertlm`, `…_Google_Tensor_G6.litertlm`) runs on a Pixel
-with that Tensor generation and Android 16 or later (not a `BP2A` build,
-which LiteRT does not run the NPU on) when the app sets
-`google_tensor_npu: true` in the same `user_defines` block. The build then
-bundles `libLiteRtDispatch_GoogleTensor.so`, which we build from the pinned
-LiteRT source; Google's Tensor SDK terms cover that directory too. The runtime
-it drives, `libedgetpu_litert.so`, is part of the Pixel system image. Run so
-far on Tensor G6 Pixels with debug builds (Gemma 4 E2B text, images and audio;
-EmbeddingGemma 2 270m and 440m); a Tensor G5 and a release-signed build are not
-run yet.
+- About 23 MB more to download and 90 MB more installed, plus a copy of the same
+  size made on the first NPU run.
+- Setting the flag accepts Qualcomm's AI Stack License; the build prints where
+  its `LICENSE.pdf` is.
+- Offline or behind a mirror, add `qualcomm_npu_maven_url: <maven base URL>` or
+  `qualcomm_npu_aar: <path to the same AAR>`.
 
-**MediaTek has its own flag too.** A bundle compiled ahead of time for a
-MediaTek SoC (Google publishes Gemma 3 1B for MT6989/MT6991/MT6993, Gemma 3
-270M for MT6991/MT6993, Gemma 3n E2B and Qwen3 0.6B for MT6993 and
-EmbeddingGemma 2 for MT6991/MT6993; nothing for Gemma 4) runs on a phone with that SoC and Android
-12 or later when the app sets `mediatek_npu: true` in the same `user_defines`
-block (from flutter_edge_ai_litertlm 1.17.0). The build then fetches Google's
-`litert-npu-runtime-mediatek` 2.3.0 AAR from Google Maven, checks its pinned
-checksum and bundles its `libLiteRtDispatch_MediaTek.so` (Apache 2.0, about
-330 KB) as `libmtk_litert_dispatch_legacy.so`. It is not in our release
-because building it needs MediaTek's NeuroPilot SDK, whose licence lets it
-reach users only inside an app. In front of it sits our own
-`libLiteRtDispatch_MediaTek.so` (8 KB, since native-v0.19.1-c): the LiteRT of
-LiteRT-LM 0.19 loads a dispatch only through `LiteRtDispatchQueryInterface`,
-which Google's build does not export, so ours exports it and hands LiteRT
-Google's tables. The
-NeuroPilot runtime it drives is part of the phone; a phone whose vendor does
-not expose it to apps is refused with that reason. Offline, download the AAR
-and add `mediatek_npu_aar: <path>`; `mediatek_npu_maven_url` names a mirror.
-Run on a Galaxy Tab S10+ (Dimensity 9300+, MT6989, Android 16) with a debug
-build: Gemma 3 1B (`…_mt6989`) generates on the NPU (load 6.6 s, about 5 s of
-it waiting for NeuroPilot's `INeuronService`, absent on that tablet; first token
-115 ms); Gemma 3 1B `…_mt6991` and
-EmbeddingGemma 2 `…_MT6991`/`…_MT6993` bundles are refused when the engine is
-created. The Qwen3 0.6B MT6993 bundle fails on its tokenizer
-([LiteRT-LM#3865](https://github.com/google-ai-edge/LiteRT-LM/issues/3865))
-before the NPU. Not run on an MT6991/MT6993 phone yet. On that tablet a
-conversation answers its second message empty (LiteRT-LM #4256), so on the
-MediaTek NPU every chat turn runs in a fresh conversation that replays the
-history: each turn pays the history's prefill again. That helps only while
-the whole prompt fits one prefill chunk (128 tokens for Gemma 3 1B
-`…_mt6989`): past it the answer may ignore the question, and a WARNING is
-printed after the first such turn; keep the context short, or use a generic
-(non-NPU) build of the model on the CPU or the GPU.
+**Qualcomm on Linux arm64.** The same flag bundles the stack for boards with a
+Hexagon V68 to V81 DSP. The build reads the libraries it needs from Qualcomm's
+public QAIRT 2.53 SDK zip (about 35 MB of 3.1 GB, 92 MB installed). Offline,
+download the zip yourself and add `qualcomm_npu_qairt_zip: <path>`. On the board,
+install Qualcomm's FastRPC library (`qcom-fastrpc1` on Ubuntu; Qualcomm's images
+ship it) and add the user to group `fastrpc`
+(`sudo usermod -aG fastrpc $USER`, then log in again). When either is missing the
+load is refused and names it. Use the model compiled for your SoC, such as
+`LiteRtLmModels.gemma4E2bIt.npuQcs8275` from the catalog.
 
-**Linux arm64 NPU takes the same flag.** On a Qualcomm Linux board with a
-Hexagon V68–V81 compute DSP (Dragonwing QCS6490, QCS8275 — the Arduino
-VENTUNO Q — QCS9075, …), `qualcomm_npu: true` bundles the stack into the
-Linux arm64 build. Qualcomm publishes no Maven artifact for Linux, so the hook
-reads the 14 libraries it needs out of Qualcomm's public QAIRT 2.52 SDK zip with
-HTTP range requests — about 35 MB of the 3.0 GB archive — checks each one
-against a pinned SHA-256, and caches them; about 92 MB more installed. Offline,
-download the zip yourself and add `qualcomm_npu_qairt_zip: <path>`. On the
-board, Qualcomm's FastRPC library has to be present (`qcom-fastrpc1` on Ubuntu;
-Qualcomm's images ship it) and the user has to be in group `fastrpc`
-(`sudo usermod -aG fastrpc $USER`, then log in again). Without either, a bundle
-compiled for an NPU is refused with a `BackendInitException` that names what is
-missing. Use the bundle compiled for your SoC. Google publishes Linux-board bundles for the QCS8275 only (Gemma 4 E2B, EmbeddingGemma 2; see the [Model Registry](/docs/registry)): install `LiteRtLmModels.gemma4E2bIt.npuQcs8275` from the catalog, since the file is no longer on the repository's `main`. The QCS6490 and QCS9075 have the stack but no bundle to run. A Linux
-x64 build ignores the flag.
+**Google Tensor.** The runtime is part of the Pixel's system image, so the app
+adds nothing else. Google's Tensor SDK terms cover the dispatch library the build
+adds.
+
+**MediaTek.** The build downloads Google's `litert-npu-runtime-mediatek` 2.3.0
+from Google Maven; `mediatek_npu_maven_url` names a mirror, `mediatek_npu_aar` a
+downloaded copy. Keep the context short: every turn replays the history in a
+fresh conversation
+([LiteRT-LM #4256](https://github.com/google-ai-edge/LiteRT-LM/issues/4256)), and
+once the prompt is longer than one prefill chunk (128 tokens for Gemma 3 1B
+`…_mt6989`) the answer may ignore the question, with a WARNING. For longer
+prompts use a generic build on the GPU or the CPU. There is no Gemma 4 build for
+MediaTek.
+
+**Intel.** Every Windows x64 build carries the stack. See
+[Desktop → Windows NPU](/docs/desktop#windows-npu).
+
+**NVIDIA TensorRT-RTX.** The driver and runtime requirements, the size and
+NVIDIA's licence terms are in
+[litertlm_dart's README](https://pub.dev/packages/litertlm_dart#npu-vendors).
+Compare its speed with the CPU: if NVIDIA's compiler fails, LiteRT-LM may run the
+model on the CPU and still report `npu`.
 
 <Warning>
 
-**EmbeddingGemma 2 on the NPU** uses the same flag on Qualcomm Android and
-Linux arm64, with the per-SoC bundles, and never falls back: see
-[Embeddings & RAG](/docs/embeddings-and-rag#embeddinggemma-2-on-a-qualcomm-npu).
-Google Tensor G5/G6 bundles (270m, 440m, 740m) take `google_tensor_npu: true` instead
-(from 1.15.0): see
-[EmbeddingGemma 2 on a Google Tensor NPU](/docs/embeddings-and-rag#embeddinggemma-2-on-a-google-tensor-npu).
-MediaTek MT6991/MT6993 bundles take `mediatek_npu: true` (from 1.17.0; not run
-on such a phone yet).
-On Windows x64 the Intel Panther Lake bundles need no flag (from 1.13.2): see
-[EmbeddingGemma 2 on an Intel NPU](/docs/embeddings-and-rag#embeddinggemma-2-on-an-intel-npu).
-
-**For LLMs, NPU is a Gemma 4 story today.** Our NPU verification runs Gemma 4 bundles, and
-those work on Qualcomm, Intel and Google Tensor G6 (per build: the
-[Model Registry](/docs/registry#gemma-4-e2b-it)). Google publishes no Gemma 4
-bundle for MediaTek: Gemma 3 1B `…_mt6989` generates on a Dimensity 9300+, and past
-one prefill chunk of 128 tokens its answer may ignore the question (measured on
-MT6989 2026-12-11, LiteRT-LM #4256). Most **Gemma 3** bundles
-do not on Qualcomm or Intel (Tensor not measured), and they fail
-silently — the model answers from the first prefill chunk alone, fluently,
-with no error and nothing in the log:
-
-- **Qualcomm.** The published 270M bundles for SM8750 and SM8850 lose every
-  chunk after the first, and so do the 1B `…_ekv1280_sm8750` and `…_sm8550`;
-  the 1B `…_sm8850` kept its chunks on a Galaxy S26. In a bundle built with
-  litert-torch's `npu_export`, the loss follows the prefill mask the compiled
-  graph carries,
-  `2 B × (attention heads ÷ KV heads) × prefill × (cache_length + prefill)`:
-  above ~1 MiB every chunk after the first is dropped. For Gemma 3 (4 attention
-  heads per KV head) that makes **896** the largest working `cache_length` at
-  prefill 128. Such a build also needs calibration prompts as long as the
-  prompts it will get: with the default calibration a Gemma 3 1B build lost
-  everything past ~450 tokens
-  ([litert-torch#1344](https://github.com/google-ai-edge/litert-torch/issues/1344)).
-  Garbled Qwen3 output on the NPU is a different bug
-  ([LiteRT-LM#3846](https://github.com/google-ai-edge/LiteRT-LM/issues/3846)).
-- **Intel.** The second chunk is lost regardless of mask size — a different
-  defect on the OpenVINO path, which Gemma 4 bundles do not hit (measured on a
-  Gemma 3 270M built for Lunar Lake; no Gemma 3 Intel bundle is published).
-
-Both are tracked upstream in
-[LiteRT-LM#3508](https://github.com/google-ai-edge/LiteRT-LM/issues/3508).
-An NPU bundle is compiled for one KV-cache length: 4096 for every Gemma 4 E2B
-NPU build, 1280 for Gemma 3 1B and FastVLM, 4096 for Gemma 3 270M and
-Qwen3 0.6B, 2048 for Gemma 3n E2B (the
-catalog's `requiredMaxTokens`, and the context the
-[Model Registry](/docs/registry) gives each NPU build). `maxTokens` is **not**
-clamped up to 1024 on the NPU attempt (it is on CPU and GPU — see below); keep
-it at or below that length. Only a bundle compiled
-for an NPU runs on one. A generic bundle is never tried there: it has no NPU
-graph, and LiteRT would try to compile it on the device with a compiler
-plugin, which no NPU stack here ships, and run it on the CPU while reporting
-`npu` (measured on a Galaxy
-S24), so `npu` falls back to GPU and then CPU for it, and the floor applies to
-those attempts. A bundle compiled for an NPU runs only on Windows, on Android
-phones with Qualcomm FastRPC, on Qualcomm Linux arm64 boards that pass the
-FastRPC checks above, on Google Tensor G5/G6 Pixels with Android 16 or
-later, not a `BP2A` build, and on MediaTek phones with Android 12 or later whose
-NeuroPilot adapters open in the app — the last four only when the app sets
-`qualcomm_npu`, `google_tensor_npu` or `mediatek_npu`;
-anywhere else it is refused, because nothing there can run it (on macOS the
-native runtime was measured accepting `npu` anyway, which made `activeBackend`
-report an NPU that does not exist on the machine). On Windows the check is per
-OS, so a PC without an Intel NPU still attempts it.
+**On the NPU prefer a Gemma 4 bundle.** Most Gemma 3 bundles for Qualcomm read
+only the start of a long prompt (the first prefill chunk), and answer fluently
+with no error ([LiteRT-LM#3508](https://github.com/google-ai-edge/LiteRT-LM/issues/3508)).
+Of the published 1B files only `…_sm8850` reads all of it. If you build your own
+with litert-torch's `npu_export`, keep `cache_length` at 896 or less at prefill
+128, and calibrate with prompts as long as the ones it will get
+([litert-torch#1344](https://github.com/google-ai-edge/litert-torch/issues/1344)).
 
 </Warning>
 
+**Context size.** An NPU bundle is compiled for one context length: the catalog's
+`requiredMaxTokens`, also shown in the [Model Registry](/docs/registry). Pass it
+as `maxTokens`. It is not raised to 1024 as on the CPU and the GPU.
+
+**Embeddings.** EmbeddingGemma 2 has per-SoC bundles of its own, with the same
+flags: see
+[Embeddings & RAG](/docs/embeddings-and-rag#embeddinggemma-2-on-a-qualcomm-npu).
+
 ### GPU_ARTISAN bundles (`*-gpu.litertlm`, opt-in)
 
-litert-community's `*-gpu.litertlm` builds (Gemma 4 E2B, E4B and 26B A4B:
-`LiteRtLmModels.gemma4E2bIt.gpu`, `gemma4E4bIt.gpu`, `gemma4_26bA4bIt.gpu`)
-carry a `tf_lite_artisan_text_decoder`, which only LiteRT-LM's GPU artisan
-executor runs. That executor is not in LiteRT-LM's open source; Google ships it
-in the prebuilt LiteRT-LM library of each release. An app opts in to bundling
-that library in its own `pubspec.yaml` (the workspace root's if the app is a
-workspace member):
+litert-community's `*-gpu.litertlm` builds (`LiteRtLmModels.gemma4E2bIt.gpu`,
+`gemma4E4bIt.gpu`, `gemma4_26bA4bIt.gpu`) run only on a GPU executor that is not
+in LiteRT-LM's open source. Google ships it in its prebuilt LiteRT-LM library. An
+app opts in to bundling that library in its own `pubspec.yaml` (the workspace
+root's, if the app is a workspace member):
 
 ```
 hooks:
@@ -332,78 +241,68 @@ hooks:
       gpu_artisan: true
 ```
 
-Such a bundle then loads through Google's library, on `PreferredBackend.gpu`
-only (CPU and NPU are refused by name), on Android arm64, iOS, macOS arm64,
-Linux x64/arm64 (not run on Linux yet) and Windows x64; every other bundle
-stays on this package's build, and both can be open in one process. Without the
-define the load is refused with the line to add. On it:
+Such a bundle then loads on `PreferredBackend.gpu` only, on Android arm64, iOS,
+macOS arm64, Linux x64 and arm64, and Windows x64. Every other bundle stays on
+this package's build, and both can be open in one process. Without the define the
+load is refused with the line to add.
 
-- a tool choice other than `auto` is refused;
-- response formats (structured output) are refused: Google's library reports
-  no turn end, so a reply cut short cannot be told from a complete one;
-- `createDecider` is refused (its option scoring is not checked there);
-- a LoRA adapter is refused;
-- a stopped turn is rebuilt from the history instead of rewound, and Gemma 4's
-  float32 rule above 2,048 tokens is not applied.
+- `ToolChoice.required` on Gemma 4, response formats, `createDecider` and
+  `loraPath` are refused.
+- A stopped turn is rebuilt from the history instead of rewound.
+- Gemma 4 keeps the file's half precision above 2,048 tokens.
+- The E2B and E4B `.gpu` files are text only. The 26B takes images and is
+  16.4 GB.
+- The web needs no define: `gemma4E2bIt.webGpu` runs on `@litert-lm/core`.
+- On macOS a host `flutter test` (no `-d`) of an app with the define fails with
+  an `install_name_tool` error when the app's directory path is longer than
+  36 bytes ([flutter/flutter#194802](https://github.com/flutter/flutter/pull/194802)).
+  Use a shorter path, or run host tests without the define.
 
-The native E2B and E4B `.gpu` files have no vision or audio encoder; the 26B is
-16.4 GB, a desktop model in practice. On the web none of this applies:
-`@litert-lm/core` runs Gemma 4's GPU exports itself, with no define, and the
-web E2B export (`gemma4E2bIt.webGpu`, 2.34 GB) has images and audio. On macOS a
-host `flutter test` (no `-d`) of an app with the define fails at the
-native-assets build (`install_name_tool`) when the app's directory path is
-longer than 36 bytes (characters, for an ASCII path), until a Flutter release carries
-[flutter/flutter#194802](https://github.com/flutter/flutter/pull/194802) (on
-master since 2026-11-16, in no stable or beta yet): use a shorter path, a Linux
-host, or run host tests without the define. Google's
-licence and notices ship in `litertlm_dart`'s `NOTICES`. Details:
-[`litertlm_dart`'s README](https://pub.dev/packages/litertlm_dart#build-options),
-"Build options".
+Google's licence and notices are in `litertlm_dart`'s `NOTICES`. Size and offline
+builds:
+[litertlm_dart's build options](https://pub.dev/packages/litertlm_dart#build-options).
 
 ### Where a model runs
 
 Before it creates an engine, the native engine reads the bundle's header and
-the compiler stamp of each compiled section — a few hundred bytes each, tens of
-milliseconds for a 3 GB file — and decides from them:
+decides from it:
 
 | The file | No `preferredBackend` | `preferredBackend` given |
 |---|---|---|
-| A generic bundle | GPU, then CPU | `gpu` / `cpu`: that backend, then the next; `npu`: not tried, since the bundle has no NPU graph (GPU, then CPU, with a notice; refused with `backendFallback: false`) |
-| A text model declaring `backend_constraint` | the first of GPU, CPU it allows | only the backends it declares, the NPU only when the bundle is compiled for one (a file that declares only the NPU and is not is refused) |
-| A bundle compiled for an NPU (`…_qualcomm_sm8750.litertlm`, …) | the NPU | `npu`: the NPU; `gpu` / `cpu`: refused |
-| A file shorter than its sections | refused: the download is incomplete | refused |
-| A `.litertlm` the reader cannot read (a newer container version, a malformed header) | GPU, then CPU | the request, then the fallback order, `npu` included: the rules from before the reader |
+| A generic bundle | GPU, then CPU | `gpu` / `cpu`: that backend, then the next. `npu`: the NPU, then GPU, then CPU where NVIDIA TensorRT-RTX compiles it; elsewhere GPU, then CPU, with a notice |
+| A text model declaring `backend_constraint` | the first of GPU, CPU it allows | only the backends it declares |
+| A bundle compiled for an NPU (e.g. `…_qualcomm_sm8750.litertlm`) | the NPU | `npu`: the NPU; `gpu` / `cpu`: refused |
+| A GPU_ARTISAN bundle | the GPU | `gpu`: the GPU; `cpu` / `npu`: refused |
+| An incomplete download | refused | refused |
+| A file the reader does not understand | GPU, then CPU | the request, then the fallback order |
 
-An encoder left unset (`preferredVisionBackend`, `preferredAudioBackend`) runs
-where the file says: its declared `backend_constraint` (CPU when that allows
-it), the NPU when its section is compiled for one, else CPU. The official
-`…_qualcomm_sm8750` and `…_qualcomm_qcs8275` bundles, whose encoders are not
-compiled for the NPU, run them on the CPU; a bundle with compiled encoders runs
-them on the NPU, and only with its text model on the NPU too: an NPU encoder
-next to a text model on the GPU or the CPU is refused when it is on
-(`unsupportedNpu`). Asking an encoder for a backend its `backend_constraint`
-excludes — the GPU for the published Gemma 4 and Gemma 3n audio encoders,
-which declare cpu — is refused. `model.activeVisionBackend` and
-`model.activeAudioBackend` report the choice (null for a bundle without that
-encoder). Which encoder backends to pick with the text model on the NPU, with
-measurements, is in
-[Multimodal](/docs/multimodal#vision-and-audio-with-the-text-model-on-the-npu). A refusal is a `LiteRtLmBundleException` whose `problem`
-says why (`incomplete`, `wrongBackend`, `unsupportedNpu` for a bundle of an NPU
-vendor this package does not know, a Qualcomm one on Windows or a Google Tensor
-or MediaTek one off Android), thrown before any engine exists. The device's SoC is not read up front: a bundle built for another
-Qualcomm SoC fails at engine create, and the error names the SoC it was built
-for.
+**Encoders.** An encoder you leave unset (`preferredVisionBackend`,
+`preferredAudioBackend`) runs where the file says: its `backend_constraint` (the
+CPU when that allows it), the NPU when it is compiled for one, else the CPU.
+
+- Asking for a backend the file excludes is refused: the GPU for the Gemma 4 and
+  Gemma 3n audio encoders, the CPU for the Gemma 3n vision encoder, the NPU for
+  an encoder not compiled for it.
+- An encoder compiled for the NPU runs only beside a text model on the NPU.
+- `model.activeVisionBackend` and `model.activeAudioBackend` report what was
+  chosen; null for a bundle without that encoder. Encoders never fall back.
+- Which backends to pick with the text model on the NPU:
+  [Multimodal](/docs/multimodal#vision-and-audio-with-the-text-model-on-the-npu).
+
+**Refusals.** A bundle that cannot run as asked is a `LiteRtLmBundleException`
+with a `problem` (`incomplete`, `wrongBackend`, `unsupportedNpu`) and a message
+that says what to do, before any engine is created. A bundle for another SoC of
+the same vendor fails when the engine is created, and the error names the SoC it
+was compiled for. Windows does not check for an Intel NPU before the load, so on
+a PC without one the error comes from the engine.
 
 ### One attempt, with the reason
 
 By default a load that fails on its backend tries the next one.
-`LiteRtLmEngine(backendFallback: false)` makes one attempt — on
-`preferredBackend`, or, when none is given, on the GPU (the NPU for a bundle
-compiled for one, the first backend a constrained text model allows) — and
-throws a
-`BackendInitException` (core's since 2.9.0, re-exported by this package)
-whose one attempt carries LiteRT-LM's own reason, read from its C API on every
-platform and in release builds:
+`LiteRtLmEngine(backendFallback: false)` makes one attempt: on
+`preferredBackend`, or without one on the GPU (the NPU for a bundle compiled for
+one, the first backend a constrained text model allows). It throws a
+`BackendInitException` whose one attempt carries LiteRT-LM's own reason:
 
 ```dart
 await FlutterEdgeAi.initialize(
@@ -418,33 +317,21 @@ try {
 }
 ```
 
-An NPU the device cannot reach is refused before any engine exists, and so is a
-bundle compiled for an NPU there, with or without the flag.
-
 ### Native log level
 
-`LiteRtLmEngine(nativeLogLevel: LiteRtLmLogLevel.verbose)` (1.16.0) sets the
-minimum severity of LiteRT-LM's own native log before each engine is created
-(`litert_lm_set_min_log_level`). The level is process-wide; null leaves the
-level the process has, LiteRT-LM's default until an engine sets one. `silent`
-silences LiteRT-LM's library, its absl, LiteRT and TFLite logging included
-(upstream `SetMinLogSeverity`); other native libraries keep their own logs (the
-GPU accelerator, the NPU dispatch, drivers, the separately loaded `LiteRt`
-library). Native platforms only: the web engine accepts it and ignores it.
-Above `info`, debug builds lose the INFO lines from which a failed create names
-the backend a model requires. On Windows,
-when the app's output is redirected (`app.exe 2> err.log`), the lines follow
-the redirect from 1.17.0; before that the Flutter runner's `AttachConsole` sent
-them to the parent's console.
+`LiteRtLmEngine(nativeLogLevel: LiteRtLmLogLevel.verbose)` sets the minimum
+severity of LiteRT-LM's own native log (`silent` turns it off). The level is
+process-wide; null leaves it as it is. The GPU accelerator, the NPU libraries and
+the drivers keep their own logs. Above `info`, debug builds lose the lines from
+which a failed load names the backend a model requires. The web ignores it.
 
 ### Thinking budget
 
-`LiteRtLmEngine(thinkingTokenBudget: 512)` (1.18.0) caps how many tokens each
-generation with thinking on spends thinking, in every model the engine builds;
-null, the default, sets none. Keep it below `maxOutputTokens` and below what
-the context (`maxTokens`) has left after the prompt and the history, or it is
-never reached. On the GPU it slows decoding; the web engine ignores it. See
-[Thinking mode → Thinking budget](/docs/thinking-mode#thinking-budget).
+`LiteRtLmEngine(thinkingTokenBudget: 512)` caps how many tokens each generation
+with thinking on spends thinking, in every model the engine builds; null, the
+default, sets none. Keep it below `maxOutputTokens` and below what the context
+has left, or it is never reached. `openChat(thinkingTokenBudget:)` sets it for
+one chat. Both work on the web too. On the GPU it slows decoding. See [Thinking mode → Thinking budget](/docs/thinking-mode#thinking-budget).
 
 ### Inspecting a model file
 
@@ -462,40 +349,65 @@ info.hasMtpDrafter;            // can decode speculatively
 
 ## Response formats
 
-`openSession(responseFormat:)` and `openChat(responseFormat:)` install
-LiteRT-LM's LLGuidance provider on that conversation and apply the JSON
-schema to every structured send. Decoding is constrained to core's full
-`ResponseFormat` dialect, and core validates the completed reply as a second
-check. Call `model.refusalFor(format)` before opening the session; an unsupported
-row returns a `ResponseFormatUnsupportedException`. If LLGuidance rejects an
-otherwise dialect-valid schema at the first send, that send throws the same
-exception. Formats cannot be combined with tools or thinking.
+`openSession(responseFormat:)` and `openChat(responseFormat:)` constrain decoding
+to your JSON schema, and core validates the finished reply too. Call
+`model.refusalFor(format)` before opening the session: where the format cannot be
+enforced it returns a `ResponseFormatUnsupportedException`. A schema LiteRT-LM
+rejects at the first send throws the same exception. A format cannot be combined
+with tools, with thinking, or with an engine that has a `thinkingTokenBudget`.
 
-| Native row | Structured output |
-|---|---|
-| macOS arm64 CPU / Metal | ✅ |
-| Linux x64 CPU / Vulkan | ✅ |
-| Windows x64 CPU / D3D12 | ✅ |
-| Android arm64 CPU | ✅ |
-| Android arm64 Adreno / Mali / PowerVR GPU | ✅ |
-| iOS arm64 CPU / Metal | ✅ |
-| NPU, Web, and every unlisted row | ❌ refused |
+| Platform | CPU | GPU |
+|---|---|---|
+| macOS arm64 | ✅ | ✅ |
+| iOS arm64 | ✅ | ✅ |
+| Linux x64 | ✅ | ✅ |
+| Windows x64 | ✅ | ✅ |
+| Android arm64 | ✅ | ✅ Adreno, Mali, PowerVR |
+| Linux arm64, web | ❌ | ❌ |
 
-The Web `.litertlm` runtime (`@litert-lm/core` 0.20.0) has no constraint
-API. NPU support is refused per vendor until that exact row passes a
-discriminating device run; support never silently falls back to unconstrained
-decoding.
+The NPU and GPU_ARTISAN bundles refuse it too. Nothing falls back to
+unconstrained decoding.
+
+## Options and reports per chat, message and request
+
+| Core API | Native | Web |
+|---|---|---|
+| `openChat(thinkingTokenBudget:)` | yes | yes |
+| `openChat(repetitionPenalty:)` | 1 or more; refused on GPU_ARTISAN | refused |
+| `openChat(visualTokenBudget:)` | Gemma 4 | refused |
+| `toolChoice:` / `allowedTools:` for one message | Gemma 4 and FunctionGemma | `ToolChoice.auto` on Gemma 4 and FunctionGemma |
+| `Message.withVideo` | Qwen4 exported with temporal vision inputs, loaded with image support | refused |
+| `chat.clone()` | yes | yes |
+| `chat.lastTurnEnd` | yes; null for a finished GPU_ARTISAN turn with `maxOutputTokens` | a full context, a stop, or a reply without `maxOutputTokens`; else null |
+| `chat.lastTurnMetrics` | all four numbers | no input tokens |
+| `chat.contextTokens()` | null on sessions that replay | yes |
+| `EmbeddingInput(visionTokensPerImage:)` | EmbeddingGemma 2 440m and 740m | the same |
+
+Refused means `UnsupportedError`, before anything is sent. A copy counts towards
+`maxConcurrentSessions`. One embedding request takes 70 or 140 vision tokens per
+image, up to the embedder's own budget; on an NPU only the embedder's own.
+
+A video's frames have one size; without `fps` they count as 2 per second.
+
+`lastTurnMetrics` is null after a stopped or failed turn. `timeToFirstToken` runs
+from the send to the first chunk, image and audio encoding and a wait for another
+chat's reply included; it is null for a reply that starts with a tool call.
+`inputTokens` is what the turn read: a first turn and a replayed history count the
+system instruction, the tools and the history too. It can be null after a reply
+that thinks or after a stop. After a stop
+`contextTokens()` can be null until the next reply: LiteRT-LM reads the history
+again with the next message. It can also be null right after a reply that thinks.
+
+After `ToolChoice.none` for one message the model calls no tool, but it still knows
+them and may write the call as text. Open the chat with `ToolChoice.none` to keep
+them from it.
 
 ## `maxTokens` is the CONTEXT window, not the reply length
 
-`maxTokens` (on `getActiveModel` / `createModel`) sizes the whole **context
-window** — system prompt + history + message **plus** the generated output (the
-KV-cache budget), not the response length. CPU/GPU `.litertlm` bundles bake a
-minimum `kv_cache_max_len` (1024 for the supported bundles), so this engine
-**clamps `maxTokens` up to 1024** (with
-a log warning) to avoid a native KV-cache crash — on every backend attempt except
-the NPU one, where the bundle's own compiled `cache_length` governs instead (see
-the NPU warning above).
+`maxTokens` (on `getActiveModel`) sizes the whole **context window**: system
+prompt, history, message **and** the generated reply. On the CPU and the GPU a
+value below 1024 is raised to 1024, with a warning in the log. On the NPU it is
+passed through: use the bundle's own context size.
 
 To cap **generation length**, use `maxOutputTokens` on the session:
 
@@ -507,52 +419,51 @@ final session = await model.openSession(maxOutputTokens: 100);  // reply cap
 ## Open sessions
 
 `openSession()` and `openChat()` share the loaded model but keep independent
-contexts. Each session has a native conversation and KV cache on macOS
-CPU/Metal, Linux and Windows CPU, Android Adreno/Mali, Qualcomm or Google Tensor
-NPUs on Android, and Intel NPUs on Windows. Linux Vulkan, Windows D3D12, iOS,
-Android CPU/PowerVR/MediaTek, and unverified Linux arm64 accelerators use virtual
-sessions that replay full messages, including image and audio parts, into one
-shared conversation. On the web each session has its own runtime
-conversation, rebuilt from its history after a stop mid-reply.
-Generation remains serialized on every backing.
+contexts. One of them generates at a time. Where LiteRT-LM supports it, each
+session is a native conversation of its own; elsewhere it keeps its history in
+Dart and replays it, images and audio included, when sessions take turns. The
+model decides this when it loads.
 
-Hybrid models such as LFM2 rebuild from full messages when recovery is needed
-and never rewind. Native sessions cost memory while idle: Gemma 4 E2B on an
-M5 Pro added 36.8 MiB of RSS per idle session at `maxTokens: 4096`, from the
-third session onward (the first two reused freed memory). Set
-`maxConcurrentSessions` on `getActiveModel` or `openModel` to bound the count.
+| Backend | Own conversation per session |
+|---|---|
+| CPU | macOS, Linux, Windows |
+| GPU | macOS, Android Adreno and Mali |
+| NPU | Qualcomm and Google Tensor on Android, Intel on Windows |
+
+On the web each session has its own runtime conversation, rebuilt from its
+history after a reply is stopped midway.
+
+Each idle native session keeps a copy of its KV cache: for Gemma 4 E2B about
+10 MB at `maxTokens: 1024` and 37 MB at 4096. Set `maxConcurrentSessions` on
+`getActiveModel` or `openModel` to bound the count.
 
 ## Web setup
 
-`.litertlm` web inference runs via `@litert-lm/core` 0.20.0 (0.18.0 refuses
-the GPU export: "Unsupported backend: 2"). The ESM doesn't assign
-window globals, so add this handshake to your `web/index.html` `<head>` — Dart
-awaits `window.litertLmReady` and reads the module from `window.litertLm`:
+`.litertlm` web inference runs via `@litert-lm/core` 0.21.0. Import exactly this
+version. Add this to your `web/index.html` `<head>`:
 
 ```
 <script type="module">
 window.litertLmReady = (async () => {
-  const m = await import('https://cdn.jsdelivr.net/npm/@litert-lm/core@0.20.0/+esm');
+  const m = await import('https://cdn.jsdelivr.net/npm/@litert-lm/core@0.21.0/+esm');
   window.litertLm = m;
   return m;
 })();
 </script>
 ```
 
-The module's `EmbeddingEngine` is what EmbeddingGemma 2 embedders run on in
-the browser, on WebGPU — text, images, audio and combined inputs. A page
-without `window.litertLm` fails the embedder's load with an
-`EmbeddingLoadException` naming the line, and so does a browser without
-WebGPU: there is no CPU fallback, because the CPU (WebAssembly) path of
-`@litert-lm/core` 0.20.0 takes 110–225 s to load these bundles and 9–12 s per
-short text.
-An LLM and an embedder on the same page share one WebAssembly module and one
-WebGPU device, and take turns: an embedding waits while a reply is being
-generated, and a reply waits for an embedding in progress. The module has 4 GB
-of memory; on 0.19.0 the 440m with its vision encoder loads next to Gemma 4
-E2B's GPU export and embeds while a reply streams (measured 2026-11-23).
-Should a load not fit, the embedder's `EmbeddingLoadException` says to close
-the LLM first.
+The same script serves EmbeddingGemma 2 embedders, on WebGPU. A page without
+`window.litertLm`, or a browser without WebGPU, fails the embedder's load with an
+`EmbeddingLoadException`: there is no CPU fallback.
+
+A language model and an embedder on one page share one WebAssembly module (4 GB
+of memory) and one WebGPU device, and take turns: an embedding waits while a
+reply is being generated, and the other way round. When the embedder does not
+fit, its `EmbeddingLoadException` says to close the language model first.
+
+In a browser without WebAssembly JSPI (Chrome before 137, Firefox before 153,
+Safari before 27) stopping a reply midway locks the engine until the page is
+reloaded.
 
 Native platforms need no web setup.
 

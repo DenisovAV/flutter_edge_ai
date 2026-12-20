@@ -1,0 +1,615 @@
+// Opt-in NVIDIA TensorRT-RTX stack for hook/build.dart (`nvidia_npu: true`),
+// Linux x64 and Windows x64.
+//
+// NVIDIA's TensorRT for RTX runtime and its CUDA runtime are NVIDIA's code. The
+// TensorRT-RTX SLA (§1.1) and the CUDA EULA (Attachment A, §2.3) let them reach
+// users only inside an application, unmodified. So this package does not carry
+// them: the hook takes the libraries out of NVIDIA's own PyPI wheels at build
+// time, checked against the wheel's sha256 and then their own, and caches each
+// with its wheel's licence file.
+//
+// LiteRT's NVIDIA dispatch and compiler plugin (Apache-2.0, built from the
+// LiteRT pin) are about 170 MB per target and useless without those runtimes,
+// so they are a separate asset of this package's native release,
+// `litertlm-nvidia-<target>.tar.gz` ([nvidiaLiteRtArchives]), fetched only with
+// the define.
+//
+// Works on bytes and files with no hook types, so it is unit-tested without
+// running a build. The network fetch is injected.
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+import 'package:litertlm_dart/src/hook/download.dart';
+import 'package:litertlm_dart/src/hook/qnn_runtime.dart';
+import 'package:litertlm_dart/src/runtime/npu_stacks.dart';
+
+/// The TensorRT for RTX release the LiteRT pin builds its NVIDIA dispatch
+/// against (`third_party/nvidia_sdk/repositories.bzl`).
+const nvidiaTensorRtRtxVersion = '1.7.1.116';
+
+/// The CUDA runtime release of the same pin (CUDA 12.9: cudart 12.9.79).
+const nvidiaCudaRuntimeVersion = '12.9.79';
+
+/// One library the hook takes out of an NVIDIA wheel: the wheel's path under
+/// the PyPI file host and its sha256, the member's path in the wheel, the
+/// extracted file's sha256, and the wheel's licence file. The file is bundled
+/// as [nvidiaRuntimeFileOf], the name the dispatch imports it by.
+typedef NvidiaRuntimeFile = ({
+  String wheel,
+  String wheelPath,
+  String wheelSha256,
+  String member,
+  String fileSha256,
+  String licenseMember,
+});
+
+/// The PyPI file host the wheels come from unless the app names a mirror
+/// ([nvidiaNpuPypiUrlUserDefine]).
+const nvidiaDefaultPypiFilesBase = 'https://files.pythonhosted.org';
+
+/// Where the TensorRT-RTX wheel's licence is written in a cache entry.
+const nvidiaTensorRtLicenseFile = 'tensorrt_rtx/LICENSE.txt';
+
+/// Where the CUDA runtime wheel's licence (the CUDA EULA) is written in a
+/// cache entry. In a directory of its own: `LICENSE.txt` and `License.txt`
+/// are one name on Windows and macOS.
+const nvidiaCudaRuntimeLicenseFile = 'cuda_runtime/License.txt';
+
+/// The pinned NVIDIA runtime of each target ABI (`Abi.current()` spelling),
+/// by library ([nvidiaTensorRtLib], [nvidiaCudaRuntimeLib]).
+const Map<String, Map<String, NvidiaRuntimeFile>> nvidiaRuntimePins = {
+  'linux_x64': {
+    nvidiaTensorRtLib: (
+      wheel:
+          'tensorrt_rtx_cu12_libs-1.7.1.116-py3-none-manylinux_2_28_x86_64.whl',
+      wheelPath:
+          'packages/1b/a3/6837578774740a487e1943066037ebffaf535cc04998004058648d1cbc72/'
+          'tensorrt_rtx_cu12_libs-1.7.1.116-py3-none-manylinux_2_28_x86_64.whl',
+      wheelSha256:
+          '68c2615fef1556e7721235682f460f3d78ab89df320a3f34a416367b144817a8',
+      member: 'tensorrt_rtx_libs/libtensorrt_rtx.so.1',
+      fileSha256:
+          'fa73b07d275bd89caee07110122c44702d7ab54a8c915c005e7732a66a6b776e',
+      licenseMember:
+          'tensorrt_rtx_cu12_libs-1.7.1.116.dist-info/licenses/LICENSE.txt',
+    ),
+    nvidiaCudaRuntimeLib: (
+      wheel:
+          'nvidia_cuda_runtime_cu12-12.9.79-py3-none-manylinux2014_x86_64.'
+          'manylinux_2_17_x86_64.whl',
+      wheelPath:
+          'packages/bc/46/a92db19b8309581092a3add7e6fceb4c301a3fd233969856a8cbf042cd3c/'
+          'nvidia_cuda_runtime_cu12-12.9.79-py3-none-manylinux2014_x86_64.'
+          'manylinux_2_17_x86_64.whl',
+      wheelSha256:
+          '25bba2dfb01d48a9b59ca474a1ac43c6ebf7011f1b0b8cc44f54eb6ac48a96c3',
+      member: 'nvidia/cuda_runtime/lib/libcudart.so.12',
+      fileSha256:
+          '256e6409e4f06f618e1fb53d4844a6b81cdded1013afa8ade40c22f99eb133b7',
+      licenseMember:
+          'nvidia_cuda_runtime_cu12-12.9.79.dist-info/licenses/License.txt',
+    ),
+  },
+  'windows_x64': {
+    nvidiaTensorRtLib: (
+      wheel: 'tensorrt_rtx_cu12_libs-1.7.1.116-py3-none-win_amd64.whl',
+      wheelPath:
+          'packages/84/29/9b841a9a244444b39ea93e6f7575c4f90a0035b8eb486ff92a0eca653efc/'
+          'tensorrt_rtx_cu12_libs-1.7.1.116-py3-none-win_amd64.whl',
+      wheelSha256:
+          '28defeb3aca647646308d00f9fe32e91da37920fb1b121f1c5adbd774cd52358',
+      member: 'tensorrt_rtx_libs/tensorrt_rtx_1_7.dll',
+      fileSha256:
+          '76fa47b594074bc5626244be1f4b6157f7d93474adb2192c7d4b91bd30b6e135',
+      // Not under licenses/ in this wheel.
+      licenseMember: 'tensorrt_rtx_cu12_libs-1.7.1.116.dist-info/LICENSE.txt',
+    ),
+    nvidiaCudaRuntimeLib: (
+      wheel: 'nvidia_cuda_runtime_cu12-12.9.79-py3-none-win_amd64.whl',
+      wheelPath:
+          'packages/59/df/e7c3a360be4f7b93cee39271b792669baeb3846c58a4df6dfcf187a7ffab/'
+          'nvidia_cuda_runtime_cu12-12.9.79-py3-none-win_amd64.whl',
+      wheelSha256:
+          '8e018af8fa02363876860388bd10ccb89eb9ab8fb0aa749aaf58430a9f7c4891',
+      member: 'nvidia/cuda_runtime/bin/cudart64_12.dll',
+      fileSha256:
+          '760c38928bbe5759f7b31ed6692599eb7ec83cedd5702e84c2b72028a89837e1',
+      licenseMember:
+          'nvidia_cuda_runtime_cu12-12.9.79.dist-info/licenses/License.txt',
+    ),
+  },
+};
+
+/// The operating system of [abi] (`linux_x64` → `linux`).
+String nvidiaOsOf(String abi) => abi.split('_').first;
+
+/// The name [lib] is bundled under for [abi]: [nvidiaRuntimeFileName]'s.
+String nvidiaRuntimeFileOf(String abi, String lib) =>
+    nvidiaRuntimeFileName(lib, nvidiaOsOf(abi));
+
+/// Where [lib]'s wheel licence is written in a cache entry.
+String nvidiaLicenseFileOf(String lib) => switch (lib) {
+  nvidiaTensorRtLib => nvidiaTensorRtLicenseFile,
+  nvidiaCudaRuntimeLib => nvidiaCudaRuntimeLicenseFile,
+  _ => throw ArgumentError.value(lib, 'lib', 'is not an NVIDIA runtime'),
+};
+
+/// URL of [file]'s wheel under the PyPI file host [filesBase] (a mirror of
+/// files.pythonhosted.org keeps its `packages/…` paths), which may end with
+/// a slash.
+Uri nvidiaWheelUrl(NvidiaRuntimeFile file, String filesBase) {
+  final base = filesBase.endsWith('/')
+      ? filesBase.substring(0, filesBase.length - 1)
+      : filesBase;
+  return Uri.parse('$base/${file.wheelPath}');
+}
+
+/// Bumped whenever what this file writes into the cache changes for the same
+/// wheels or archive, so an older cache is not reused.
+const nvidiaCacheFormat = 1;
+
+/// Directory name of one immutable runtime cache entry for [abi]: both
+/// runtime versions, a hash of the wheels' sha256s ([pins], by default
+/// [abi]'s) and the format.
+String nvidiaCacheEntryName(
+  String abi, [
+  Map<String, NvidiaRuntimeFile>? pins,
+]) {
+  final files = (pins ?? nvidiaRuntimePins[abi] ?? const {}).values;
+  final key = sha256
+      .convert([for (final f in files) ...f.wheelSha256.codeUnits])
+      .toString()
+      .substring(0, 8);
+  return '$nvidiaTensorRtRtxVersion-$nvidiaCudaRuntimeVersion-$abi-$key'
+      '-p$nvidiaCacheFormat';
+}
+
+/// [bytes], [file]'s member taken out of its wheel, once its sha256 is the
+/// pinned one. Never modified: the CUDA EULA (§2.3) lets Linux object files
+/// be redistributed only unmodified.
+Uint8List checkNvidiaRuntimeLibrary(NvidiaRuntimeFile file, Uint8List bytes) {
+  final actual = sha256.convert(bytes).toString();
+  if (actual != file.fileSha256) {
+    throw FormatException(
+      '${file.member} in ${file.wheel} has sha256 $actual, expected '
+      '${file.fileSha256}',
+    );
+  }
+  return bytes;
+}
+
+/// Whether [wheel] is [file]'s pinned wheel.
+Future<bool> isPinnedNvidiaWheel(File wheel, NvidiaRuntimeFile file) async =>
+    (await sha256.bind(wheel.openRead()).first).toString() == file.wheelSha256;
+
+/// Writes the library of each of [pins] from its verified wheel ([wheels],
+/// by library) into a new directory under [cacheRoot] and promotes it to
+/// the entry for [abi], returning that entry. Each wheel's licence travels
+/// with its library ([nvidiaLicenseFileOf]).
+Directory promoteNvidiaCache(
+  Directory cacheRoot,
+  String abi,
+  Map<String, NvidiaRuntimeFile> pins,
+  Map<String, File> wheels,
+) {
+  Uint8List member(String lib, String name) =>
+      extractZipEntriesFromFile(wheels[lib]!, {name})[name]!;
+  return writeQnnCacheEntry(
+    cacheRoot,
+    nvidiaCacheEntryName(abi, pins),
+    [for (final lib in pins.keys) nvidiaRuntimeFileOf(abi, lib)],
+    () => {
+      for (final MapEntry(key: lib, value: pin) in pins.entries)
+        nvidiaRuntimeFileOf(abi, lib): checkNvidiaRuntimeLibrary(
+          pin,
+          member(lib, pin.member),
+        ),
+    },
+    () => {
+      for (final MapEntry(key: lib, value: pin) in pins.entries)
+        nvidiaLicenseFileOf(lib): member(lib, pin.licenseMember),
+    },
+  );
+}
+
+/// Deletes [dir] after a fetch; a failure is said, never thrown, so it
+/// cannot replace the error the fetch itself ended with.
+void _deleteTemp(Directory dir) {
+  try {
+    if (dir.existsSync()) dir.deleteSync(recursive: true);
+  } on FileSystemException catch (e) {
+    stderr.writeln(
+      '[litertlm_dart] $nvidiaNpuUserDefine: could not delete ${dir.path} '
+      '($e); delete it yourself.',
+    );
+  }
+}
+
+/// The cache entry holding [abi]'s NVIDIA runtime under [entryRoot], written
+/// when missing from the pinned wheels ([pins], by default [abi]'s): from
+/// [localWheels] (a directory holding them under their PyPI names,
+/// [nvidiaNpuWheelsUserDefine]; each refused unless it is the pinned one),
+/// else downloaded from [filesBase] (files.pythonhosted.org or the app's
+/// mirror) into a temporary directory deleted afterwards: only the libraries
+/// and the licences are kept.
+Future<Directory> ensureNvidiaRuntimeCache({
+  required String abi,
+  required Directory entryRoot,
+  Directory? localWheels,
+  String filesBase = nvidiaDefaultPypiFilesBase,
+  Future<void> Function(Uri url, File dest, String sha256) download =
+      downloadVerified,
+  Map<String, NvidiaRuntimeFile>? pins,
+}) async {
+  final pinned = pins ?? nvidiaRuntimePins[abi];
+  if (pinned == null) {
+    throw ArgumentError.value(abi, 'abi', 'has no NVIDIA TensorRT-RTX runtime');
+  }
+  final entry = Directory(
+    '${entryRoot.path}/${nvidiaCacheEntryName(abi, pinned)}',
+  );
+  if (isCompleteQnnCache(
+    entry,
+    fileNames: [for (final lib in pinned.keys) nvidiaRuntimeFileOf(abi, lib)],
+  )) {
+    return entry;
+  }
+
+  if (localWheels != null) {
+    final wheels = <String, File>{};
+    for (final MapEntry(key: lib, value: f) in pinned.entries) {
+      final wheel = File('${localWheels.path}/${f.wheel}');
+      if (!wheel.existsSync()) {
+        throw StateError(
+          '[litertlm_dart] $nvidiaNpuWheelsUserDefine points at '
+          '${localWheels.path}, which does not hold ${f.wheel}.',
+        );
+      }
+      if (!await isPinnedNvidiaWheel(wheel, f)) {
+        throw StateError(
+          "[litertlm_dart] ${wheel.path} is not NVIDIA's ${f.wheel} "
+          '(expected sha256 ${f.wheelSha256}).',
+        );
+      }
+      wheels[lib] = wheel;
+    }
+    return promoteNvidiaCache(entryRoot, abi, pinned, wheels);
+  }
+
+  entryRoot.createSync(recursive: true);
+  // A fresh directory per download, not a pid-named file: two CI containers
+  // sharing a mounted cache can have the same pid.
+  final temp = entryRoot.createTempSync(qnnDownloadTempPrefix);
+  try {
+    final wheels = <String, File>{};
+    for (final MapEntry(key: lib, value: f) in pinned.entries) {
+      final url = nvidiaWheelUrl(f, filesBase);
+      final wheel = File('${temp.path}/${f.wheel}');
+      try {
+        await download(url, wheel, f.wheelSha256);
+      } on Object catch (e) {
+        final shown = redactUserInfo(url);
+        final error = redactUserInfoIn('$e', url);
+        throw StateError(
+          error.contains('checksum mismatch')
+              ? '[litertlm_dart] $nvidiaNpuUserDefine: $shown did not serve '
+                    "NVIDIA's ${f.wheel} (a mirror or proxy serving other "
+                    'bytes): $error'
+              : '[litertlm_dart] $nvidiaNpuUserDefine is set, but '
+                    '${f.wheel} could not be fetched: $error\nWithout network '
+                    'access, download ${pinned.values.map((p) => redactUserInfo(nvidiaWheelUrl(p, filesBase))).join(' and ')} '
+                    'yourself into one directory and set '
+                    'hooks.user_defines.litertlm_dart.'
+                    '$nvidiaNpuWheelsUserDefine to its path.',
+        );
+      }
+      wheels[lib] = wheel;
+    }
+    return promoteNvidiaCache(entryRoot, abi, pinned, wheels);
+  } finally {
+    // Only the prepared libraries are kept, not the 3-89 MB wheels.
+    _deleteTemp(temp);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// LiteRT's NVIDIA dispatch and compiler plugin: a separate release asset
+// ---------------------------------------------------------------------------
+
+/// One `litertlm-nvidia-<target>.tar.gz` of the native release: its name,
+/// its sha256 and the sha256 of each file in it (the archive holds exactly
+/// these, under the names the hook bundles them by).
+typedef NvidiaLiteRtArchive = ({
+  String name,
+  String sha256,
+  Map<String, String> files,
+});
+
+/// The LiteRT NVIDIA archive of each target ABI on the native release
+/// (`liteRtLmNativeReleaseTag`): LiteRT's dispatch and compiler plugin, built
+/// in CI from the native release's LiteRT pin and renamed to
+/// [nvidiaDispatchLib] and [nvidiaCompilerPluginLib]; on Linux without their
+/// build-tree RPATH.
+const Map<String, NvidiaLiteRtArchive> nvidiaLiteRtArchives = {
+  'linux_x64': (
+    name: 'litertlm-nvidia-linux_x86_64.tar.gz',
+    sha256: '9a154ac9c954ee18f5ad756780e083caf1cf1d9b80ccbad86bba76ccd2f09a1c',
+    files: {
+      'libLiteRtNvidiaDispatch.so':
+          'bb62952506cb71b2e2aa6b5f7ca09c77498c1314fdbd934cb9aaebc118e0b347',
+      'libLiteRtNvidiaCompiler.so':
+          '85f67830d28ff043c6c0a88f8e91ae0cb660e7ee7e4f40f8b45cbe38e60f234e',
+    },
+  ),
+  'windows_x64': (
+    name: 'litertlm-nvidia-windows_x86_64.tar.gz',
+    sha256: '35241926edaf285b5226f1912ac6431d4c43e5d6156e4df0f4e13716ffe2ffd4',
+    files: {
+      'LiteRtNvidiaDispatch.dll':
+          '7ea64c776498922239b8ef7f6574765b91913e4d60348b193b3846525b6c55a3',
+      'LiteRtNvidiaCompiler.dll':
+          'bff55d36f6f60a1261b06103a41f77176adace90b6bfbbd6004fdf5505b36ce2',
+    },
+  ),
+};
+
+/// Directory name of the cache entry holding [archive] of [releaseTag] for
+/// [abi].
+String nvidiaLiteRtCacheEntryName(
+  String releaseTag,
+  String abi,
+  NvidiaLiteRtArchive archive,
+) => '$releaseTag-$abi-${archive.sha256.substring(0, 8)}-p$nvidiaCacheFormat';
+
+/// The files of the verified [archive] file [tarGz], extracted with `tar`
+/// into a temporary directory under [scratch]: exactly [pin]'s files, each
+/// with its pinned sha256, or a [FormatException] naming what differs.
+Map<String, Uint8List> extractNvidiaLiteRtArchive(
+  File tarGz,
+  NvidiaLiteRtArchive pin,
+  Directory scratch,
+) {
+  scratch.createSync(recursive: true);
+  final dir = scratch.createTempSync(qnnPrepareTempPrefix);
+  try {
+    final result = Process.runSync('tar', ['-xzf', tarGz.path, '-C', dir.path]);
+    if (result.exitCode != 0) {
+      throw FormatException(
+        '${pin.name} did not extract (tar exited ${result.exitCode}): '
+        '${result.stderr}',
+      );
+    }
+    final found = {
+      for (final f in dir.listSync(recursive: true).whereType<File>())
+        f.path.substring(dir.path.length + 1).replaceAll(r'\', '/'): f,
+    };
+    final extra = found.keys.toSet().difference(pin.files.keys.toSet());
+    final missing = pin.files.keys.toSet().difference(found.keys.toSet());
+    if (extra.isNotEmpty || missing.isNotEmpty) {
+      throw FormatException(
+        '${pin.name} holds ${found.keys.join(', ')}, expected exactly '
+        '${pin.files.keys.join(', ')}',
+      );
+    }
+    return {
+      for (final MapEntry(key: name, value: sha) in pin.files.entries)
+        name: () {
+          final bytes = found[name]!.readAsBytesSync();
+          final actual = sha256.convert(bytes).toString();
+          if (actual != sha) {
+            throw FormatException(
+              '$name in ${pin.name} has sha256 $actual, expected $sha',
+            );
+          }
+          return bytes;
+        }(),
+    };
+  } finally {
+    _deleteTemp(dir);
+  }
+}
+
+/// Whether [file] is [archive].
+Future<bool> isPinnedNvidiaLiteRtArchive(
+  File file,
+  NvidiaLiteRtArchive archive,
+) async =>
+    (await sha256.bind(file.openRead()).first).toString() == archive.sha256;
+
+/// The cache entry holding LiteRT's NVIDIA dispatch and compiler plugin for
+/// [abi] under [entryRoot], written when missing from the pinned archive
+/// ([archive], by default [abi]'s [nvidiaLiteRtArchives]): from
+/// [localArchives] (a directory holding it under its release name,
+/// [nvidiaNpuArchivesUserDefine]; refused unless it is the pinned one), else
+/// downloaded from [releaseBase] (this package's native release) into a
+/// temporary directory deleted afterwards.
+Future<Directory> ensureNvidiaLiteRtCache({
+  required String abi,
+  required Directory entryRoot,
+  required String releaseBase,
+  required String releaseTag,
+  Directory? localArchives,
+  Future<void> Function(Uri url, File dest, String sha256) download =
+      downloadVerified,
+  NvidiaLiteRtArchive? archive,
+}) async {
+  final pin = archive ?? nvidiaLiteRtArchives[abi];
+  if (pin == null) {
+    throw ArgumentError.value(abi, 'abi', 'has no NVIDIA LiteRT archive');
+  }
+  final names = pin.files.keys.toList();
+  final entry = Directory(
+    '${entryRoot.path}/${nvidiaLiteRtCacheEntryName(releaseTag, abi, pin)}',
+  );
+  if (isCompleteQnnCache(entry, fileNames: names)) {
+    return entry;
+  }
+  Directory promote(File tarGz) => writeQnnCacheEntry(
+    entryRoot,
+    nvidiaLiteRtCacheEntryName(releaseTag, abi, pin),
+    names,
+    () => extractNvidiaLiteRtArchive(tarGz, pin, entryRoot),
+    () => const {},
+  );
+
+  if (localArchives != null) {
+    final local = File('${localArchives.path}/${pin.name}');
+    if (!local.existsSync()) {
+      throw StateError(
+        '[litertlm_dart] $nvidiaNpuArchivesUserDefine points at '
+        '${localArchives.path}, which does not hold ${pin.name}.',
+      );
+    }
+    if (!await isPinnedNvidiaLiteRtArchive(local, pin)) {
+      throw StateError(
+        '[litertlm_dart] ${local.path} is not $releaseTag\'s ${pin.name} '
+        '(expected sha256 ${pin.sha256}).',
+      );
+    }
+    return promote(local);
+  }
+
+  entryRoot.createSync(recursive: true);
+  final temp = entryRoot.createTempSync(qnnDownloadTempPrefix);
+  try {
+    final base = releaseBase.endsWith('/')
+        ? releaseBase.substring(0, releaseBase.length - 1)
+        : releaseBase;
+    final url = Uri.parse('$base/${pin.name}');
+    final tarGz = File('${temp.path}/${pin.name}');
+    try {
+      await download(url, tarGz, pin.sha256);
+    } on Object catch (e) {
+      throw StateError(
+        '$e'.contains('checksum mismatch')
+            ? '[litertlm_dart] $nvidiaNpuUserDefine: $url did not serve '
+                  "$releaseTag's ${pin.name}: $e"
+            : '[litertlm_dart] $nvidiaNpuUserDefine is set, but ${pin.name} '
+                  'could not be fetched: $e\nWithout network access, '
+                  'download $url yourself into a directory and set '
+                  'hooks.user_defines.litertlm_dart.'
+                  '$nvidiaNpuArchivesUserDefine to its path.',
+      );
+    }
+    return promote(tarGz);
+  } finally {
+    _deleteTemp(temp);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// What the hook registers, and the defines it reads
+// ---------------------------------------------------------------------------
+
+/// The four files of the NVIDIA stack for [abi], by CodeAsset name
+/// ([npuStackLibs]): LiteRT's two from [liteRtDir], NVIDIA's two from
+/// [runtimeDir], each under the name the runtime loads it by. Throws
+/// [StateError] when one is missing, so the build never registers part of
+/// the stack.
+Map<String, Uri> nvidiaStackFiles({
+  required String abi,
+  required Directory liteRtDir,
+  required Directory runtimeDir,
+}) {
+  final os = nvidiaOsOf(abi);
+  final files = {
+    for (final lib in npuStackLibs(NpuStack.nvidiaTensorRtRtx, os))
+      lib:
+          (lib == nvidiaDispatchLib || lib == nvidiaCompilerPluginLib
+                  ? liteRtDir
+                  : runtimeDir)
+              .uri
+              .resolve(nvidiaRuntimeFileName(lib, os)),
+  };
+  final missing = [
+    for (final file in files.values)
+      if (!File.fromUri(file).existsSync()) file.toFilePath(),
+  ];
+  if (missing.isNotEmpty) {
+    throw StateError(
+      '[litertlm_dart] $nvidiaNpuUserDefine: ${missing.join(', ')} '
+      'missing from the cache; delete the directory and build again.',
+    );
+  }
+  return files;
+}
+
+/// Where the hook takes the NVIDIA files from, read from the defines:
+/// [localWheels] ([nvidiaNpuWheelsUserDefine]), [localArchives]
+/// ([nvidiaNpuArchivesUserDefine]), [filesBase] ([nvidiaNpuPypiUrlUserDefine]
+/// or PyPI's), and a [notice] to print, or null.
+typedef NvidiaSources = ({
+  Directory? localWheels,
+  Directory? localArchives,
+  String filesBase,
+  String? notice,
+});
+
+/// [NvidiaSources] from the raw define values ([wheels], [archives],
+/// [mirror]) and the paths the hook resolved for the two directories
+/// ([wheelsPath], [archivesPath]). A value of the wrong type, or a mirror
+/// that is not an http(s) URL with a host, is a [FormatException] naming
+/// its define.
+NvidiaSources nvidiaSources({
+  Object? wheels,
+  Uri? wheelsPath,
+  Object? archives,
+  Uri? archivesPath,
+  Object? mirror,
+}) {
+  String define(String key) => 'hooks.user_defines.litertlm_dart.$key';
+  if (wheels != null && wheels is! String) {
+    throw FormatException(
+      '${define(nvidiaNpuWheelsUserDefine)} must be a path string',
+    );
+  }
+  if (archives != null && archives is! String) {
+    throw FormatException(
+      '${define(nvidiaNpuArchivesUserDefine)} must be a path string',
+    );
+  }
+  var filesBase = nvidiaDefaultPypiFilesBase;
+  if (mirror != null) {
+    final uri = mirror is String ? Uri.tryParse(mirror) : null;
+    if (uri == null ||
+        (uri.scheme != 'https' && uri.scheme != 'http') ||
+        uri.host.isEmpty) {
+      throw FormatException(
+        '${define(nvidiaNpuPypiUrlUserDefine)} must be an http(s) URL of a '
+        'mirror of files.pythonhosted.org, got ${mirror.runtimeType} '
+        '"$mirror"',
+      );
+    }
+    filesBase = mirror as String;
+  }
+  final localWheels = wheels == null || wheelsPath == null
+      ? null
+      : Directory.fromUri(wheelsPath);
+  final localArchives = archives == null || archivesPath == null
+      ? null
+      : Directory.fromUri(archivesPath);
+  return (
+    localWheels: localWheels,
+    localArchives: localArchives,
+    filesBase: filesBase,
+    notice: localWheels != null && mirror != null
+        ? '[litertlm_dart] ${define(nvidiaNpuPypiUrlUserDefine)} is not used: '
+              '${define(nvidiaNpuWheelsUserDefine)} is set, and the wheels '
+              'are taken from ${localWheels.path}.'
+        : null,
+  );
+}
+
+/// The define's name in the 0.21.0-dev.20261205 pre-release, replaced by
+/// [nvidiaNpuUserDefine].
+const nvidiaRenamedUserDefine = 'nvidia_tensorrt_rtx';
+
+/// Why the build stops when [value], the value of [nvidiaRenamedUserDefine],
+/// is set (ignored, the app would build without the stack and without a
+/// word); null when it is not.
+String? nvidiaRenamedUserDefineRefusal(Object? value) => value == null
+    ? null
+    : '[litertlm_dart] hooks.user_defines.litertlm_dart.'
+          '$nvidiaRenamedUserDefine is not read. Remove it, or rename it to '
+          '$nvidiaNpuUserDefine to bundle the NVIDIA stack.';

@@ -115,11 +115,7 @@ import 'package:test/test.dart';
     keep.forEach(malloc.free);
   });
   final client = LiteRtLmFfiClient()
-    ..streamForTest(
-      createProxy: (_, _, _, _, _, _) => nullptr,
-      freeString: (_) {},
-      destroyProxy: (_) {},
-    )
+    ..streamForTest(freeString: (_) {}, destroyProxy: (_) {})
     ..bindingsForTest = LiteRtLmBindings.fromLookup(
       <T extends NativeType>(String name) => symbols[name]!.cast<T>(),
     );

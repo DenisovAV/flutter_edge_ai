@@ -13,8 +13,8 @@ no streaming a mic to a server.
 You choose the model with `SttModelType` / `TtsModelType` and a profile-driven,
 model-agnostic pipeline resolves the matching runtime, so it isn't tied to one
 model. **moonshine**, **Whisper**, and **Parakeet** STT and **Matcha**,
-**Qwen3-TTS** (multilingual) and **Inflect-Nano-v2** (fast) TTS work end-to-end
-today. `TtsModelType.kokoro` and `TtsModelType.supertonic` have no pipeline:
+**Qwen3-TTS** (multilingual) and **Inflect-Nano-v2** (fast) TTS work end-to-end.
+`TtsModelType.kokoro` and `TtsModelType.supertonic` have no pipeline:
 using either throws `UnimplementedError`.
 
 <Info>
@@ -39,7 +39,7 @@ constrain the version they need.
 ```
 dependencies:
   flutter_edge_ai: ^2.9.4
-  flutter_edge_ai_speech: ^0.7.4
+  flutter_edge_ai_speech: ^0.8.0
 ```
 
 ## Register the backend
@@ -85,7 +85,7 @@ await recognizer.close();
 ```
 
 A catalog build installs the model and its tokenizer pinned to a Hugging Face
-commit (`LiteRtSpeechModels`, from `flutter_edge_ai_speech` 0.5.13):
+commit (`LiteRtSpeechModels`):
 
 ```dart
 await FlutterEdgeAi.installStt()
@@ -97,7 +97,7 @@ await FlutterEdgeAi.installStt()
 for a voice. Every build, and where it has run: [Model Registry](/docs/registry).
 
 `installStt().fromHuggingFace(repo)` and `installTts().fromHuggingFace(repo)`
-(with `flutter_edge_ai` 2.9.0) take a catalog repo's id instead: they install
+take a catalog repo's id instead: they install
 the variant `CatalogModel.variantFor` picks for this platform, as
 `fromCatalog` of it does, and print which one. A build compiled for an NPU, or
 a repo outside the catalog, goes through `fromCatalog` or the files' own URLs
@@ -159,90 +159,32 @@ long recordings yourself.
 
 ### Models on phones
 
-Measured on a Galaxy S23 (Snapdragon 8 Gen 2, Adreno 740, 8 GB), one 5 s
-window, steady state over repeated transcriptions
+Typical cost on a flagship phone, for one 5 s window
 ([#747](https://github.com/DenisovAV/flutter_edge_ai/issues/747)):
 
-| File | Backend | Per window | Anonymous memory |
+| File | Backend | Per window | Memory |
 |------|---------|------------|------------------|
 | `moonshine_tiny_5s_f32.tflite` | GPU | ~0.25 s | ~0.44–0.68 GB |
 | `moonshine_tiny_5s_f32.tflite` | CPU | ~0.8 s | ~0.36 GB |
 | `parakeet_ctc_0.6b_5s_i8.tflite` | CPU | ~1.5 s | ~0.83 GB |
 | `parakeet_ctc_0.6b_5s_f32.tflite` | CPU | ~2.4 s | ~2.4 GB |
-| `parakeet_ctc_0.6b_5s_f32.tflite` | GPU | does not load | — |
 
-- Parakeet f32 does not load on the GPU of that phone: the system kills the
-  app during `getActiveStt`, before the first transcription. Use the int8 file
-  from the same repository, `parakeet_ctc_0.6b_5s_i8.tflite`, on the CPU: it
-  transcribed the same text as the f32 file.
-- On the GPU, speech-to-text, Matcha and Inflect ask LiteRT for fp32; Qwen3
-  keeps LiteRT's defaults. At LiteRT's default (fp16), moonshine f32 returned NaN
-  logits at its first decode step on Adreno 740; with the fp32 request it
-  transcribes the same text as on the CPU, about three times faster. Whisper
-  tiny gave the same text in both modes, with no NaN: 4.6–5.0 s per 30 s window
-  with the request over two runs, ~4.7 s without it in one run on an
-  experimental build. For speech-to-text measured on Adreno 740 only, not on
-  Mali, Metal or WebGPU.
-- The int8 (`_i8`) files compile on the GPU from `litertlm_dart` 0.20.1+1
-  (`native-v0.20.1-a`, which `flutter_edge_ai_litertlm` 1.23.1 allows:
-  `flutter pub upgrade`); before it they failed there (LiteRT status 3).
-  Measured on macOS Metal (an M-series Mac): moonshine, whisper and parakeet
-  int8 transcribe word for word as on the CPU. On a Galaxy A05s (Adreno 610),
-  a Galaxy S25 Ultra (Adreno 830) and a Pixel 8a (Mali-G715), with this
-  package's next release: moonshine int8 gives the f32 model's transcript,
-  whisper tiny int8 is one split word and one substitution away from the
-  CPU's; parakeet int8 matched the CPU on the S25 Ultra and the Pixel 8a. On
-  an earlier build of `native-v0.20.1-a` Android's low-memory killer stopped
-  parakeet int8 on a Galaxy A05s (4 GB) and on the GPU of a Galaxy S23
-  (8 GB): on such a phone run it on the CPU. Not run on an iPhone.
-- Matcha TTS on the GPU needs `flutter_edge_ai_speech` 0.7.2 with
-  `litertlm_dart` 0.20.1+1 (`native-v0.20.1-a`): up to `native-v0.20.1` its
-  decoder gave wrong values on the GPU, without an error. It runs its text
-  encoder, decoder and vocoder there with the fp32 request, and its neural
-  G2P (`dp_g2p_matcha_fp16.tflite`, the fallback for words missing from its
-  dictionary) always on the CPU: the Metal and Adreno 740 GPU delegates
-  refuse ops of that graph, INT64 casts and reshapes among them (LiteRT
-  status 504, which failed every GPU load of Matcha before). Measured on
-  `native-v0.20.1-a`: on macOS Metal the same audio as the CPU (corr
-  1.00000), five sentences in 0.17–0.34 s against 1.9–3.8 s, while at
-  LiteRT's default (fp16) the decoder gave NaN there; on the GPU of a Galaxy
-  A05s (Adreno 610), a Galaxy S25 Ultra (Adreno 830) and a Pixel 8a
-  (Mali-G715), with an earlier build of this release that did not yet have
-  the checks below, the CPU's audio (correlation 1.0000). Not run on an
-  iPhone or the iOS simulator. On any backend, a NaN or an infinity in
-  Matcha's graph outputs fails the synthesis with a `StateError` naming the
-  graph, instead of reaching the audio; wrong finite values are not
-  detected, so on a GPU family not listed here compare the audio with
-  `PreferredBackend.cpu`. With an older version run Matcha on the CPU:
-  6.9–8.0 s for a sentence of 3.4 s over three runs on a Galaxy S23's CPU.
-- Inflect-Nano-v2 runs on the GPU only from its fixed-length graphs (#923): a
-  GPU delegate refuses the pair that takes any length. The catalog's
-  `LiteRtSpeechModels.inflectNanoV2.bundle` installs both sets (about 50 MB:
-  the any-length pair the CPU runs and the fixed-length set the GPU runs),
-  with `flutter_edge_ai` 2.9.0 or later. An install without them (`fromNetwork`
-  and the other sources install the type's manifest) is refused on the GPU,
-  naming the files; on the CPU it runs as before. Measured with the catalog
-  bundle on macOS Metal (Mac mini M5 Pro, 2026-12-11): five sentences, each
-  correlating 0.9994-0.9999 with the CPU's audio, at the same length.
-  On the GPU its neural G2P (Matcha's) still runs on the CPU, and a clause
-  longer than the GPU text encoder takes (512 token ids, about 40 words
-  without punctuation) is spoken in parts split at word boundaries, each part
-  normalized on its own. On the GPU a NaN or an infinity in its graph
-  outputs, a phoneme of more than 1024 frames or of none, a part of more
-  than 8192 frames, or a scale or mean that would overflow the float32
-  latent fails the synthesis with a `StateError` naming the graph. On the
-  CPU, as before, a NaN sample becomes silence, a phoneme's duration is
-  clamped to 1024 frames (one that overflows is 1 frame, one that underflows
-  is dropped) and a clause is cut at 8192 frames (about 87 s). Wrong finite
-  values are not detected. Inflect's catalog bundle on the Android GPU, measured
-  2026-12-12: each of five sentences correlates 0.9994-0.9999 with the CPU's
-  audio on a Mali-G715 (Pixel 8a) and an Adreno 610 (Galaxy A05s); on the
-  Adreno 610 the GPU is 2-4 times slower than the CPU.
-- On an Adreno 610 (Galaxy A05s) a GPU speech model loads from
-  `litertlm_dart` 0.20.1+1 after one retry with a lower OpenCL work-group
-  limit (its `flash_sdpa` kernel at 32 work items), with one WARNING in the
-  native log. Before it the load failed with a `StateError`
-  (`LiteRtCreateCompiledModel … failed on the gpu`).
+- **Parakeet on a phone:** use the int8 file on the CPU. It gives the same text as
+  the f32 file. On the GPU, the f32 file and, on phones with 8 GB of memory or
+  less, the int8 file take so much memory that the system ends the app during
+  `getActiveStt`.
+- **Matcha on the GPU** is several times faster than on the CPU. Its neural G2P
+  always runs on the CPU.
+- **Inflect-Nano-v2 on the GPU** needs the catalog's
+  `LiteRtSpeechModels.inflectNanoV2.bundle` (about 50 MB), which adds the
+  fixed-length graphs the GPU runs. Another install is refused on the GPU, naming
+  the missing files. A clause of more than about 40 words without punctuation is
+  spoken in parts. On a low-end GPU the CPU is faster.
+- **A bad number on the GPU** (a NaN or an infinity in a Matcha or Inflect graph)
+  fails the synthesis with a `StateError` that names the graph. Use
+  `PreferredBackend.cpu` then.
+- On low-end Adreno GPUs the first load is tried twice, with a WARNING in the
+  native log.
 
 ## Streaming speech-to-text (Parakeet)
 
@@ -263,12 +205,9 @@ await for (final update in recognizer.transcribeStream(microphonePcm16kMono)) {
 
 The batch model reads overlapping 5 s windows (`StreamingLatency.lowLatency`:
 a window every 1.25 s, the default; `balanced`: every 2.5 s) and their words
-are merged by time. On LibriSpeech test-clean (int8, Mac CPU) that is 2.65%
-WER at `lowLatency` and 2.63% at `balanced`, against 5.33% for plain 5 s
-chunks; 2.52% and 2.31% on audio held out from tuning the merge. At
-microphone pace one 5 s window takes 235 ms on a Galaxy S24 and 661 ms on a
-Galaxy A34 (CPU, int8), so both presets keep up; on the Mac's Metal GPU the
-f32 build streams 8.8 s in 0.66 s.
+are merged by time. On English read speech that is about 2.6% word errors, against
+5.3% for plain 5 s chunks. The int8 build keeps up with a microphone on a phone's
+CPU; on a slow or hot phone use `balanced`, which does half the work.
 
 - Audio must already be 16 kHz mono 16-bit PCM: record at 16 kHz, or
   resample. The recognizer copies what it keeps of a chunk, so a recorder
@@ -305,11 +244,8 @@ A start is reported once the speech has lasted `VadOptions.minSpeech`
 the defaults: keep that much audio, plus `speechPad` and one chunk, to hand
 the whole utterance to speech-to-text. An utterance ends after `minSilence`
 (600 ms) of silence, at `maxUtterance` (30 s), or when the input ends.
-`probabilities(pcm)` returns the raw probability of every 32 ms frame. On
-LibriSpeech with known pauses it missed no utterance and started on no noise
-down to 10 dB SNR, and ended an utterance a median 0.62-0.68 s after the
-speech; measured on a Mac, a Galaxy S24 and a Galaxy A34 (0.2-0.8 ms per
-frame). Silero hears any voice: barge-in needs the microphone's echo
+`probabilities(pcm)` returns the raw probability of every 32 ms frame. A frame
+takes under 1 ms. Silero hears any voice: barge-in needs the microphone's echo
 cancellation, or the microphone off while the reply plays.
 
 ## Text-to-speech (Matcha)
@@ -337,9 +273,8 @@ final pcm = await synth.synthesize('Hello world.'); // Uint8List, 16-bit PCM
 await synth.close();
 ```
 
-The Matcha repo is public, so no HuggingFace token is required. Synthesis is
-deterministic on a given arch — byte-identical on arm64, with imperceptible
-low-float-bit divergence on x86_64.
+The Matcha repo is public, so no HuggingFace token is required. The same text gives
+the same audio every time on one device.
 
 ### Qwen3-TTS (multilingual)
 
@@ -467,7 +402,7 @@ await for (final event in session.runTurn(pcm16kMono)) {
 
 A failed stage — transcribe, generate or synthesize — arrives as a stream
 error, so the `await for` throws: wrap it in `try`/`catch`. `VoiceErrorEvent`
-is reserved in this release and never emitted; its `case` is there because the
+is reserved and never emitted; its `case` is there because the
 switch must be exhaustive.
 
 `VoiceSession` owns no microphone or player — the app captures and plays PCM
@@ -518,7 +453,7 @@ halt the agent loop before the next tool.
 
 ### Audio turns: the model hears the recording
 
-A model with an audio encoder (Gemma 4 E2B/E4B) can take the recording itself,
+A model with an audio encoder (Gemma 4 or Gemma 3n E2B/E4B, as `.litertlm`) can take the recording itself,
 not a transcript of it. `runAudioTurn` skips speech-to-text: the PCM goes to the
 chat as audio, and the reply streams and is spoken exactly as in `runTurn`.
 
@@ -544,12 +479,8 @@ await for (final event in session.runAudioTurn(pcm16kMono)) {
   empty `VoiceTurnCompleteEvent` without asking the model, as an empty
   transcript does. The recognizer is still required, and `runTurn` still uses
   it.
-- **Barge-in keeps the recordings (`flutter_edge_ai_litertlm` 1.15.0).**
-  After an interrupted reply, a `.litertlm` chat is rewound to before the
-  stopped turn and keeps what was said in earlier audio turns. With 1.14.0 and
-  earlier, and on the NPU, it rebuilds its conversation from the turns' text,
-  and an audio turn has none: the model keeps its own replies but loses what
-  was said.
+- **Barge-in keeps the recordings.** After an interrupted reply, a `.litertlm`
+  chat keeps the interrupted turn and what was said in earlier audio turns.
 - **The format.** `runAudioTurn` takes the same 16 kHz mono 16-bit PCM as
   `runTurn`. `runAudioTurn` adds the WAV header, because a `.litertlm` model
   decodes an audio file, not bare samples.
@@ -557,7 +488,7 @@ await for (final event in session.runAudioTurn(pcm16kMono)) {
   audio encoder. `openChat` takes it from the model unless you pass it, and
   the chat's flag is what `fromChat` checks: on a chat whose `supportAudio` is
   false, `runAudioTurn` throws a `StateError`.
-- **Native only.** No web engine takes audio input.
+- **Native only**, like the rest of this package.
 - **A custom responder.** `VoiceResponder` takes an optional `respondToAudio`
   next to `respond`. It gets the recording as that WAV, ready for a `.litertlm`
   chat: an `AgentSession` takes it as is, with
@@ -575,21 +506,12 @@ await for (final event in session.runAudioTurn(pcm16kMono)) {
 | Linux | ✅ FFI |
 | Web | ❌ (the web arm is a stub that throws `UnsupportedError`) |
 
-On macOS the app needs the same setup as every LiteRT-LM feature, see
-[Desktop → macOS](/docs/desktop#macos): a macOS 14.0 deployment target, and
-with Swift Package Manager off the `post_install` block in `macos/Podfile` (with
-it on, from `flutter_edge_ai_litertlm` 1.19.0, nothing more). Without the
-companion libraries STT and TTS fail to load, and the error says so
-([#689](https://github.com/DenisovAV/flutter_edge_ai/issues/689)).
+On macOS the app needs a macOS 14.0 deployment target, see
+[Desktop → macOS](/docs/desktop#macos).
 
 On Android, speech (STT + TTS), like everything backed by `libLiteRtLm`, is **arm64-only** and
 requires **minSdk 30** — see
 [Installation → Android architecture](/docs/installation#android-architecture-support).
-
-On Windows, speech needs the litertlm fix from `flutter_gemma_litertlm` 1.7.0, which
-every `flutter_edge_ai_litertlm` release has — earlier versions fail with
-`CreateTensorBufferFromHostMemory` status 3. See
-[Troubleshooting](/docs/troubleshooting#windows-embeddings-and-speech-fail-with-status-3).
 
 ## Model support
 

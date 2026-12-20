@@ -66,12 +66,14 @@ Future<Uint8List?> _readLlmMetadata(String modelPath) async {
 
 /// The model families whose `LlmModelType` the runtime acts on (the GPU
 /// activation rules of `Engine.create`, and which apply a tool choice other
-/// than auto); every other family is [other].
-enum LlmModelFamily { gemma3, gemma3n, gemma4, functionGemma, other }
+/// than auto); every other family is [other]. [qwen4] (LiteRT-LM 0.21) is named
+/// so its refusal of a tool choice other than auto can say why.
+enum LlmModelFamily { gemma3, gemma3n, gemma4, functionGemma, qwen4, other }
 
 /// The family `LlmMetadata.llm_model_type` (field 6) names: its oneof
 /// `gemma3 = 4`, `gemma3n = 2`, `gemma4 = 8`, `function_gemma = 3` (LiteRT-LM
-/// v0.20.0 `runtime/proto/llm_model_type.proto`), [LlmModelFamily.other] for
+/// v0.20.0 `runtime/proto/llm_model_type.proto`), `qwen4 = 14` (LiteRT-LM
+/// 3c272308, the 0.21 line), [LlmModelFamily.other] for
 /// any other case, and null when the bundle has no `LlmMetadata` or no model type.
 LlmModelFamily? llmModelFamilyFrom(Uint8List llmMetadata) {
   try {
@@ -84,6 +86,7 @@ LlmModelFamily? llmModelFamilyFrom(Uint8List llmMetadata) {
           2 => LlmModelFamily.gemma3n,
           8 => LlmModelFamily.gemma4,
           3 => LlmModelFamily.functionGemma,
+          14 => LlmModelFamily.qwen4,
           _ => LlmModelFamily.other,
         };
       }

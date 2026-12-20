@@ -1784,7 +1784,7 @@ static int CmdDeterminism(P engine) {
 
 // A tool call through the model's own tool-call constraint (Gemma): Google's
 // prebuilt provider up to native-v0.19.1, LLGuidance from native-v0.20.0
-// (patch_c_api.sh section 29).
+// (LLGuidance: patch_c_api.sh section 29 up to native-v0.21.0-dev.20261211, upstream's only provider since).
 static int CmdTools(P engine) {
   const char* tools =
       "[{\"type\":\"function\",\"function\":{\"name\":\"get_weather\","
@@ -1808,7 +1808,7 @@ static int CmdTools(P engine) {
   return called ? 0 : 1;
 }
 
-// A tool call with thinking on (patch_c_api.sh section 26): the Gemma tool
+// A tool call with thinking on (formerly patch_c_api.sh section 26): the tool
 // constraint wrapped in ThinkingBudgetConstraint, whose first decode step used
 // to copy the provider's mask inline. On Windows that aborted the process
 // (libc++ provider, MSVC runtime). PROBE_THINK_BUDGET sets the budget (512).

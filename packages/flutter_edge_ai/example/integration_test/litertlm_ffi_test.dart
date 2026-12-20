@@ -105,13 +105,20 @@ Future<void> _gemma4Evidence(String check) async {
     fail('$check passed, but the model reports no backend for it');
   }
   final path = _gemma4Path;
+  final npuVendor = npuVendorOf(model);
   if (path != null) {
-    await recordEvidence(path: path, backend: backend, check: check);
+    await recordEvidence(
+      path: path,
+      backend: backend,
+      check: check,
+      npuVendor: npuVendor,
+    );
   } else {
     await recordCatalogEvidence(
       LiteRtLmModels.gemma4E2bIt.generic,
       backend: backend,
       check: check,
+      npuVendor: npuVendor,
     );
   }
 }

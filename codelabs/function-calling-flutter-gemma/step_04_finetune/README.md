@@ -10,7 +10,8 @@ raw.jsonl     90 prompt -> tool-call rows to train and score on
 ```
 
 The commands below were run end to end on 2026-12-16 with litetune 0.12.0 from
-PyPI, on an Apple M5 Pro, on CPU. Do not use 0.11.2: on this codelab its
+PyPI, on an Apple M5 Pro, on CPU; the install below is 0.12.4, which takes the
+same commands. Do not use 0.11.2: on this codelab its
 `verify --scorer tool-call` stops with `failed_harness` (exit 4), because
 LiteRT-LM 0.20 no longer logs the line it used to tell a malformed
 FunctionGemma call from a runtime failure. 0.12.0 is the first release with
@@ -62,11 +63,11 @@ Install inside that environment, not with pipx or `uv tool`: a litetune they
 put on the `PATH` can shadow this one.
 
 ```bash
-pip install litetune==0.12.0
+pip install litetune==0.12.4
 litetune --version
 ```
 
-The last line must print `litetune 0.12.0`. An earlier litetune in the same
+The last line must print `litetune 0.12.4`. An earlier litetune in the same
 environment, 0.11.2 or a GitHub commit, is replaced by that `pip install`
 without uninstalling it first. After that, each stage builds its own
 environment the first time it runs.

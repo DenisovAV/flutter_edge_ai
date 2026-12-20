@@ -3,7 +3,7 @@
 // adapter's resolved sampler, the conversation handle's close, and the page's
 // `@litert-lm/core` embedding runtime. dart:js_interop: web only. For this
 // repository's packages only: no compatibility promise to anyone else, but
-// no 0.20.x release breaks what a published package of this repository uses
+// no 0.21.x release breaks what a published package of this repository uses
 // from it. Apps use `package:litertlm_dart/litertlm_dart.dart`.
 library;
 

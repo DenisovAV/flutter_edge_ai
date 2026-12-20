@@ -180,6 +180,7 @@ typedef NativeBenchmarkTurn = ({int tokens, double tokensPerSecond});
 typedef NativeBenchmark = ({
   double initSeconds,
   double timeToFirstTokenSeconds,
+  double initToFirstTokenSeconds,
   List<NativeBenchmarkTurn> prefill,
   List<NativeBenchmarkTurn> decode,
   int maxNumTokens,

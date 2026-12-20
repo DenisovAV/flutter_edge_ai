@@ -139,6 +139,9 @@ class _ChoiceRecordingHandle implements ConversationHandle {
   Future<void> close() async {}
 }
 
+// startTurnWith and supportsVideoFrames are core's to call.
+// ignore_for_file: invalid_use_of_protected_member
+
 void main() {
   test('auto: the tools, no choice on the turns', () async {
     final session = await _open(ModelType.gemma4, ToolChoice.auto);
@@ -297,6 +300,66 @@ void main() {
         SessionRequest(tools: _tools, toolChoice: choice),
       );
       await s.close();
+    }
+  });
+
+  test('one message\'s choice is refused in a legacy session as in an open '
+      'one, with the reason', () async {
+    final model = _model(
+      ModelType.gemma4,
+      toolChoiceRefusal: 'refused on linux_arm64 CPU',
+    );
+    // ignore: deprecated_member_use
+    final session = await model.createSession(tools: _tools);
+    await session.addQueryChunk(const Message(text: 'Hi', isUser: true));
+    expect(
+      () => session.startTurnWith(
+        const TurnOptions(toolChoice: ToolChoice.required),
+      ),
+      throwsA(
+        isA<UnsupportedError>().having(
+          (e) => e.message,
+          'message',
+          contains('linux_arm64'),
+        ),
+      ),
+    );
+  });
+
+  test('a legacy session keeps its thoughts in the context with tools given '
+      'to LiteRT-LM, as an open one', () async {
+    for (final (type, tools, filters) in [
+      (ModelType.gemma4, _tools, false),
+      (ModelType.gemma4, <Tool>[], true),
+      (ModelType.qwen3, _tools, true),
+    ]) {
+      final legacy = await _model(type).createSession(tools: tools);
+      expect((legacy as FfiInferenceModelSession).filtersThoughts, filters);
+      await legacy.close();
+    }
+  });
+
+  test('a legacy session takes video where an open one does', () async {
+    for (final takesVideo in [true, false]) {
+      final model = ffiModelForClient(
+        ffiClient: _Client(),
+        maxTokens: 1024,
+        modelType: ModelType.qwen3,
+        activeBackend: PreferredBackend.cpu,
+        openSessionBacking: OpenSessionBacking.native,
+        supportImage: true,
+        supportVideo: takesVideo,
+        onClose: () {},
+      );
+      addTearDown(model.close);
+      final open = await model.openSession();
+      // ignore: deprecated_member_use
+      final legacy = await model.createSession();
+      expect(open.supportsVideoFrames, takesVideo);
+      expect(legacy.supportsVideoFrames, takesVideo);
+      // ignore: deprecated_member_use
+      final blind = await model.createSession(enableVisionModality: false);
+      expect(blind.supportsVideoFrames, isFalse);
     }
   });
 

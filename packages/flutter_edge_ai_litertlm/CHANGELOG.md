@@ -1,5 +1,25 @@
-## Unreleased
-- Native Gemma 4 sessions and chats support `visualTokenBudget` with matching core.
+## 1.25.0
+- `litertlm_dart` 0.21.0 (LiteRT-LM 0.21.0, `@litert-lm/core` 0.21.0); needs `flutter_edge_ai` 2.9.4.
+- `visualTokenBudget` on sessions and chats of native Gemma 4 models (#1038).
+- `thinkingTokenBudget` per session, natively and on the web; `repetitionPenalty` natively.
+- `lastTurnEnd`, `lastTurnMetrics` and `contextTokens()` on chats, natively and on the web.
+- `toolChoice` and `allowedTools` for one message on native Gemma 4 and FunctionGemma.
+- `chat.clone()`, natively and on the web.
+- `Message.withVideo` on native Qwen4 models.
+- `EmbeddingInput(visionTokensPerImage:)` on EmbeddingGemma 2, natively and on the web.
+- Web: `LiteRtLmEngine(thinkingTokenBudget:)` applies.
+- NVIDIA TensorRT-RTX (`nvidia_npu: true`) and Apple Core AI (macOS 27) NPUs; Qwen4 models.
+- JPEG EXIF orientation is honoured natively, so embeddings of rotated photos change.
+- FunctionGemma tool arguments come in alphabetical order; GPU caches rebuild once.
+
+## 1.25.0-dev.20261214
+- Pre-release on `litertlm_dart` 0.21.0-dev.20261214 (LiteRT-LM main `d5077e4e`).
+- Includes 1.24.1 (replayed histories by role, LFM2 models); needs flutter_edge_ai 2.9.3.
+- From litertlm_dart: JPEG EXIF orientation honoured, Qualcomm QAIRT 2.53, GPU caches rebuilt once.
+- EmbeddingGemma 2 Core AI bundles run on the Apple Core AI NPU with `preferredBackend: npu`.
+
+## 1.24.0-dev.20261205
+- Pre-release on `litertlm_dart` 0.21.0-dev.20261205.1: Apple Core AI and NVIDIA TensorRT-RTX (`nvidia_npu: true`) NPUs.
 
 ## 1.24.1
 - A replayed chat history is sent by role; needs core 2.9.2 and Flutter 3.47.

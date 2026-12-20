@@ -35,13 +35,16 @@ final class LiteRtLmNpuTarget extends NpuTarget {
   NpuStamp get stamp => NpuStamp(vendor: vendor, soc: soc);
 
   /// The vendor by core's name, through the one table of stamps
-  /// ([NpuStack]); null for a stamp this package has no stack for.
+  /// ([NpuStack]); null for a stamp this package has no stack for, and for
+  /// Apple Core AI and NVIDIA TensorRT-RTX, which core's [NpuVendor] does not
+  /// name yet.
   @override
   NpuVendor? get npuVendor => switch (NpuStack.forStamp(vendor)) {
     NpuStack.qualcomm => NpuVendor.qualcomm,
     NpuStack.googleTensor => NpuVendor.googleTensor,
     NpuStack.mediatek => NpuVendor.mediatek,
     NpuStack.intel => NpuVendor.intel,
+    NpuStack.appleCoreAi || NpuStack.nvidiaTensorRtRtx => null,
     null => null,
   };
 

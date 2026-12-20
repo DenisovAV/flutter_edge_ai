@@ -11,6 +11,7 @@ import 'package:test/test.dart';
 NativeBenchmark _record(List<int> prefill) => (
   initSeconds: 0,
   timeToFirstTokenSeconds: 0,
+  initToFirstTokenSeconds: 0,
   prefill: [for (final t in prefill) (tokens: t, tokensPerSecond: 0)],
   decode: [(tokens: 40, tokensPerSecond: 0)],
   maxNumTokens: 1280,

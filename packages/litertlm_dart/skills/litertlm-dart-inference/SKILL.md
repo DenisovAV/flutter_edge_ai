@@ -11,7 +11,7 @@ description: Use when running a .litertlm model (Gemma 4, Gemma 3n, FunctionGemm
 2. `maxNumTokens` is the context window: prompt, history and every reply. Cap a reply with `ConversationConfig.maxOutputTokens`, or natively `maxOutputTokens:` on one `sendMessage`/`sendMessageStream` (the web refuses a per-message cap).
 3. `Engine.create` makes one attempt on the backend you name. Nothing falls back to another backend; catch the exception and decide yourself.
 4. One message at a time per conversation: a send while another reply is still being listened to is a `StateError`.
-5. Close what you create: `conversation.close()`, then `engine.close()` (which also closes every conversation it still holds). An idle native conversation keeps its KV cache (Gemma 4 E2B at `maxNumTokens: 4096` on an M5 Pro: +36.8 MiB RSS per idle conversation from the third onward), so close the ones you no longer use.
+5. Close what you create: `conversation.close()`, then `engine.close()` (which also closes every conversation it still holds). An idle native conversation keeps its KV cache (about 37 MiB for Gemma 4 E2B at `maxNumTokens: 4096`), so close the ones you no longer use.
 6. In code that also imports a library with a `Message`, `Tool`, `ResponseFormat` or `ActivationDataType`, import this package with a prefix: `import 'package:litertlm_dart/litertlm_dart.dart' as lm;`.
 
 ## Load and chat
@@ -54,7 +54,7 @@ await engine.close();
 `Engine.create` loads the model on an isolate of its own.
 
 - `maxNumTokens` below 1024 is raised to 1024 on the CPU and the GPU (the cache length those bundles bake). Unset, LiteRT-LM chooses: the bundle's `max_num_tokens`, else 4096 (at most 4096 on a GPU other than Apple's).
-- `Backend.cpu(threadCount:)` takes a thread count. `Backend.npu()` reads the NPU vendor (Qualcomm, Google Tensor, MediaTek, Intel) from the bundle, which must be compiled for that NPU; `Backend.npu(dispatchDir:)` names a directory holding that vendor's dispatch libraries, and only that vendor's (LiteRT loads the first dispatch it finds there; on Android copy one vendor's libraries out of the APK into a directory of their own, never pass `nativeLibraryDir`). Platform rules are in litertlm-dart-setup.
+- `Backend.cpu(threadCount:)` takes a thread count. `Backend.npu()` reads the NPU vendor (Qualcomm, Google Tensor, MediaTek, Intel, Apple Core AI, NVIDIA TensorRT-RTX) from the bundle (per-SoC NPU bundles must match that NPU; NVIDIA TensorRT-RTX compiles generic bundles on device with `nvidia_npu: true`); `Backend.npu(dispatchDir:)` names a directory holding that vendor's dispatch libraries, and only that vendor's (LiteRT loads the first dispatch it finds there; on Android copy one vendor's libraries out of the APK into a directory of their own, never pass `nativeLibraryDir`). Platform rules are in litertlm-dart-setup.
 - `initialMessages` on `ConversationConfig` seeds a history: `Message.user(...)`, `Message.model(...)`.
 - `extraContext` on `ConversationConfig`, and per message on `sendMessage`/`sendMessageStream`, feeds the model's prompt template; per-message keys win.
 
@@ -114,7 +114,7 @@ final quick = await thinker.sendMessage(
 
 ## Sampling and constrained decoding
 
-- `SamplerConfig(topK:, topP:, temperature:, seed:)` — `topK`, `topP` and `temperature` are required, `seed` defaults to 0. With no `SamplerConfig`, a conversation uses the sampler the model file carries, field by field, then 0.8 / 40 / 0.95 / seed 1. Natively each conversation on the CPU and the GPU has its own sampler (not measured on iOS, Linux arm64 or the PowerVR GPU). On the NPU the executor decodes greedily whatever is sent, and an explicit sampler prints a warning.
+- `SamplerConfig(topK:, topP:, temperature:, seed:)` — `topK`, `topP` and `temperature` are required, `seed` defaults to 0. With no `SamplerConfig`, a conversation uses the sampler the model file carries, field by field, then 0.8 / 40 / 0.95 / seed 1. Natively each conversation on the CPU and the GPU has its own sampler. On the NPU the executor decodes greedily whatever is sent, and an explicit sampler prints a warning.
 - `ResponseFormat.json(schema)` and `ResponseFormat.regex(pattern)` constrain every reply of the conversation while it is decoded. Constrained decoding is qualified on the CPU and GPU of macOS arm64, iOS, Linux x64 and Windows x64, the Android CPU and the Adreno, Mali and PowerVR GPUs; elsewhere (every NPU, Linux arm64, an Android GPU that is none of those three or cannot be identified) `createConversation` throws `ConstraintUnsupportedException`; a send ends with the same exception for a schema LLGuidance cannot compile, or for a response format combined with a thinking budget.
 
 ```dart
@@ -169,12 +169,13 @@ final reply = await chat.sendMessage(
 
 - `Content.imageBytes` and `Content.imageFile` take encoded images (JPEG, PNG, …); `Content.audioBytes` and `Content.audioFile` take encoded audio (WAV, MP3, FLAC, …).
 - `EngineConfig.maxNumImages` is how many images one message may carry (1 when unset).
+- `Content.videoFrames` takes frames your app decoded (`VideoFrame.imageBytes`, `.imageFile`, `.pixels`), native only. Only Qwen4 bundles exported with temporal vision inputs take it (run on Qwen4-35B-A3B, macOS Metal); Gemma 4 E2B answers "Video input is not supported by this model". Frames must be of one size; without timestamps or `fps` they count as 2 per second.
 - An engine created without a `visionBackend` (or `audioBackend`) loads no such encoder: a message or initial message with an image (or audio) is then an `UnsupportedError` ("This engine loaded no vision encoder") before it is sent.
 - `EngineConfig.visualTokenBudget` is the most tokens per image the engine prepares (unset: the bundle's largest); `ConversationConfig.visualTokenBudget` is what each image of that conversation takes. Each needs a `visionBackend` and must be one of the bundle's vision budgets (Gemma 4 E2B: 70, 140, 280); a conversation's may not exceed the engine's. LiteRT-LM applies it to Gemma 4 only; on other models it has no effect.
 
 ## Several conversations, state, sessions
 
-An engine holds several conversations at once. Where several native conversations were measured to work, each has its own; elsewhere (iOS, the Android CPU and PowerVR GPU, Linux and Windows GPUs, the Linux arm64 Qualcomm NPU, the MediaTek NPU, GPU_ARTISAN engines) they share one and replay their messages when they take it over. Either way the conversations of one engine generate one at a time: a message waits while another conversation of the same engine generates.
+An engine holds several conversations at once. On most backends each has its own native conversation; on the others (iOS, the Android CPU and PowerVR GPU, Linux and Windows GPUs, the Linux arm64 Qualcomm NPU, the MediaTek NPU, GPU_ARTISAN engines) they share one and replay their messages when they take it over. Either way the conversations of one engine generate one at a time: a message waits while another conversation of the same engine generates.
 
 ```dart
 import 'package:litertlm_dart/litertlm_dart.dart';
@@ -190,13 +191,18 @@ print(await branch.renderMessageIntoString(Message.user('Who am I?')));
 
 - `getTokenCount()`, `renderMessageIntoString` and `renderPrefaceIntoString` are an `UnsupportedError` where conversations share one native conversation; there a clone replays the history when it first sends.
 - `ConversationConfig.chatTemplate` replaces the model's Jinja template for one conversation.
-- `Engine.createSession(SessionConfig)` is Kotlin's `Session`: `runPrefill`, `runDecode`, `generateContent`, `generateContentStream`, `cancelProcess`, `clone`. Text only, prefilled as it is: no chat template is applied, so the input must carry the model's own turn markers (the snippet below shows the calls, not a prompt). `cancelProcess` ends the session: every later call but `close()` is a `StateError`. Refused on the PowerVR GPU and the MediaTek NPU.
+- `Engine.createSession(SessionConfig)` is LiteRT-LM's low-level `Session`, under Kotlin's names: `runPrefill`, `runDecode`, `generateContent`, `generateContentStream`, `cancelProcess` (Swift's `cancel`), `clone`. Kotlin's and Swift's `runDecodeStream`, `runTextScoring`, `getBenchmarkInfo` and `isAlive` are not offered. Text only. LiteRT-LM puts the turn markers the bundle declares around the input, unless `SessionConfig(applyPromptTemplate: false)`. A bundle with only a Jinja template declares none, and the text must then hold them: Gemma 4 E2B answers nothing without them. `cancelProcess` ends the session: every later call but `close()` is a `StateError`. Refused on the PowerVR GPU and the MediaTek NPU.
 
 ```dart
 import 'package:litertlm_dart/litertlm_dart.dart';
 
 final session = await engine.createSession();
-await session.runPrefill([const InputData.text('What is 2 + 2?')]);
+// Gemma 4 E2B's turn markers.
+await session.runPrefill([
+  const InputData.text(
+    '<|turn>user\nWhat is 2 + 2?<turn|>\n<|turn>model\n',
+  ),
+]);
 print(await session.runDecode());
 await session.close();
 ```
@@ -238,6 +244,7 @@ final base = await tunable.createConversation();
 ## Reading a model, tokens, scores, benchmark
 
 - `readBundleInfo(path)` reads what a `.litertlm` says about itself (sections, NPU stamp, completeness) without loading it; `engine.bundleInfo` is the same for a loaded engine, and is null for a file the reader does not understand and always on the web. `readBundleGenericData` reads a generic data section.
+- `ModelSync.updateModel(localPath, outputPath, ModelSync.createHttpRangeFetcher(url))` (native only) downloads only the sections whose `sha256` in the header changed; a file without these values is downloaded in full. `planSync` says how much that is, `cacheSync(cacheDir, modelId, fetcher)` keeps one file per model and falls back to it offline, with a printed warning. Do not run two updates of the same output file at once.
 - `engine.tokenize(text)` and `engine.detokenize(ids)` use the model's tokenizer.
 - `engine.scoreTargets(prompt, targets)` scores each target as a continuation of the prompt: `ScoringRun.tokenScores` holds, for each target, the natural-log probability of each of its tokens; sum a target's list for its log-probability. Not on the NPU. Before trusting the scores, check once per model that two different targets score differently and that a repeated run is bit-identical.
 - `benchmark()` (experimental, Kotlin's) loads the model in LiteRT-LM's benchmark mode — exactly `prefillTokens` and `decodeTokens` (defaults 256 and 256) — sends one message and closes the engine.
@@ -271,6 +278,7 @@ Every exception below extends `LiteRtLmException`. Programming errors stay `Argu
 | `ConversationClosedException` | the conversation or its engine closed while a reply streamed |
 | `TurnFailedException` | native failed the turn; or a reply chunk could not be read, and the stream goes on without that chunk (an `await for` stops at it: use `listen(onError:)` to keep the rest) |
 | `ConstraintUnsupportedException` | a response format or an explicit `ToolChoice` is not supported here, a schema does not compile, or a response format is combined with a thinking budget |
+| `HttpRangeStatusException` | a server answered `ModelSync`'s range request with a status or a range it cannot use |
 | `LiteRtLmNativeException` | a LiteRT-LM call failed; the message names the call and native's status |
 | `ScoringCancelledException` | a `scoreTargets` run was cancelled |
 
@@ -308,7 +316,7 @@ LiteRtLmLog.level = LiteRtLmLogLevel.warning; // this package's own lines
 
 ## Traps
 
-- **Reply cut short.** `maxNumTokens` is the whole context; a small value starves the reply. Set `maxOutputTokens` for the reply length. The public API has no finish reason: a reply capped by `maxOutputTokens` or by the context window ends normally and looks complete.
+- **Reply cut short.** `maxNumTokens` is the whole context; a small value starves the reply. Set `maxOutputTokens` for the reply length. Check `Message.finishReason` on the last stream chunk or on `sendMessage`'s reply: `max_tokens` means the context window filled. `stop` also covers a reply cut by `maxOutputTokens`. `Message.executorStats` comes with it.
 - **GPU nonsense.** `activationDataType` unset keeps the bundle's, except Gemma 4 above a 2,048-token context and FunctionGemma bundles that declare no type get `ActivationDataType.float32` on the GPU. `int16` and `int8` are refused on the GPU for Gemma 4 and FunctionGemma: they decode nonsense.
 - **Tool choice, LoRA or rewinds on `*-gpu.litertlm`.** Those GPU_ARTISAN bundles run through Google's prebuilt library (`gpu_artisan: true`, see litertlm-dart-setup) and refuse a tool choice other than auto and LoRA.
 - **Kotlin/Swift ports.** The names mostly match; the differences are in [references/kotlin-swift-differences.md](references/kotlin-swift-differences.md).

@@ -13,6 +13,7 @@ import 'package:ffi/ffi.dart';
 import 'package:litertlm_dart/src/ffi/litert_lm_bindings.dart';
 import 'package:litertlm_dart/src/ffi/litert_lm_client.dart';
 import 'package:litertlm_dart/src/ffi/native_turns.dart';
+import 'package:litertlm_dart/src/runtime/send_options.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -132,8 +133,7 @@ void main() {
       rewindOffMainIsolate =
           ({
             required int conversationAddr,
-            required String? exchangeJson,
-            String? extraContext,
+            required StoppedExchange exchange,
             required library,
           }) async => (
             code: 0,
@@ -146,6 +146,56 @@ void main() {
       client.executorForTest.unknown();
       expect(await client.rewindForTest(conv), StoppedTurnRewind.rewound);
       expect(client.executorForTest.last, conv);
+    });
+
+    test("a stopped send's rewind gets its extra context and visual token "
+        'budget, so its image comes back at that budget', () async {
+      final saved = rewindOffMainIsolate;
+      addTearDown(() => rewindOffMainIsolate = saved);
+      StoppedExchange? rewound;
+      rewindOffMainIsolate =
+          ({
+            required int conversationAddr,
+            required StoppedExchange exchange,
+            required library,
+          }) async {
+            rewound = exchange;
+            return (
+              code: 0,
+              lastTurnEnd: NativeLastTurnEnd.cancelled.index,
+              message: null,
+            );
+          };
+      late NativeTurnStream<Pointer<LiteRtLmConversation>> send;
+      final client = LiteRtLmFfiClient();
+      client
+        ..registerLiveForTest(conv)
+        ..hasTurnRewindForTest = true
+        ..structuredSendForTest = (c, _) => send = client.newTurnForTest(c);
+      final handle = LiteRtLmConversationHandle.forTest(
+        client,
+        conversation: conv,
+      );
+      final reply = handle
+          .chatRawMessage(
+            '{"role":"user"}',
+            options: const SendOptions(
+              extraContext: {'k': 1},
+              visualTokenBudget: 70,
+            ),
+          )
+          .toList();
+      await pumpEventQueue();
+      handle.cancelGeneration();
+      send.cancelled();
+      await reply;
+      expect(
+        await handle.rewindStoppedTurn({'role': 'assistant'}),
+        StoppedTurnRewind.rewound,
+      );
+      expect(rewound!.json, '[{"role":"user"},{"role":"assistant"}]');
+      expect(rewound!.extraContext, contains('"k":1'));
+      expect(rewound!.visualTokenBudget, 70);
     });
 
     test('through the same-conversation send path: the final chunk arrives '
@@ -226,16 +276,11 @@ void main() {
               (symbols[name] ?? (throw ArgumentError('no fake for $name')))
                   .cast<T>(),
         );
-      Pointer<
-        NativeFunction<
-          Void Function(Pointer<Void>, Pointer<Char>, Uint8, Pointer<Char>)
-        >
-      >?
-      callback;
+      Pointer<NativeFunction<StreamCallbackV2Native>>? callback;
       client.streamForTest(
-        createProxy: (dartCallback, _, _, _, _, outProxyFn) {
+        createProxy: (dartCallback, _, _, _, _, _, _, outProxyFn) {
           callback = dartCallback;
-          outProxyFn.value = dartCallback;
+          outProxyFn.value = dartCallback.cast();
           return Pointer.fromAddress(0x20);
         },
         freeString: calloc.free,
@@ -253,8 +298,22 @@ void main() {
         // Native calls back with the whole reply before the call returns.
         callback!
             .asFunction<
-              void Function(Pointer<Void>, Pointer<Char>, int, Pointer<Char>)
-            >()(nullptr, 'Hi'.toNativeUtf8().cast(), 1, nullptr);
+              void Function(
+                Pointer<Void>,
+                Pointer<Char>,
+                int,
+                Pointer<Char>,
+                Pointer<Char>,
+                Pointer<Char>,
+              )
+            >()(
+          nullptr,
+          'Hi'.toNativeUtf8().cast(),
+          1,
+          nullptr,
+          nullptr,
+          nullptr,
+        );
         await callReturns.future;
         return (code: 0, message: null, micros: 0);
       };
@@ -452,6 +511,66 @@ void main() {
       },
     );
 
+    test('the final chunk\'s finish reason and executor stats arrive as one '
+        'message after the text, and every copied string is freed', () async {
+      final harness = _SpawnedSendHarness(
+        0x7100,
+        serializeCancelWithSend: false,
+      );
+      harness.client.spawnedSendPrefillDelayForTest = const Duration(
+        milliseconds: 1,
+      );
+      Future<List<String>> send(void Function() callbacks) async {
+        final chunks = harness.client.sendForTest(harness.conv, '{}').toList();
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        callbacks();
+        return chunks;
+      }
+
+      try {
+        final chunks = await send(
+          () => harness
+            ..emit(chunk: 'Hi')
+            ..emit(
+              chunk: '',
+              isFinal: true,
+              finishReason: 'stop',
+              executorStats: '{"module_name":"m"}',
+            ),
+        );
+        expect(chunks, [
+          'Hi',
+          '{"role":"assistant","finish_reason":"stop",'
+              '"executor_stats":{"module_name":"m"}}',
+        ]);
+        expect(
+          await send(
+            () => harness.emit(
+              chunk: 'end',
+              isFinal: true,
+              finishReason: 'stop',
+              executorStats: 'not json',
+            ),
+          ),
+          ['end', '{"role":"assistant","finish_reason":"stop"}'],
+        );
+        await expectLater(
+          send(
+            () => harness.emit(
+              chunk: 'x',
+              error: 'INTERNAL: boom',
+              finishReason: 'stop',
+              executorStats: '{}',
+            ),
+          ),
+          throwsA(predicate((e) => '$e'.contains('INTERNAL: boom'))),
+        );
+        expect(harness.copies, 0);
+      } finally {
+        await harness.dispose();
+      }
+    });
+
     test('a cancelled native turn that never ends fails loudly and queued '
         'sends fail instead of waiting forever', () async {
       final harness = _SpawnedSendHarness(
@@ -534,12 +653,15 @@ final class _SpawnedSendHarness {
                 .cast<T>(),
       );
     client.streamForTest(
-      createProxy: (dartCallback, _, _, _, _, outProxyFn) {
+      createProxy: (dartCallback, _, _, _, _, _, _, outProxyFn) {
         _callback = dartCallback;
-        outProxyFn.value = dartCallback;
+        outProxyFn.value = dartCallback.cast();
         return Pointer.fromAddress(0x20);
       },
-      freeString: calloc.free,
+      freeString: (p) {
+        copies--;
+        calloc.free(p);
+      },
       destroyProxy: (_) {},
     );
     client.registerLiveForTest(conv);
@@ -550,31 +672,54 @@ final class _SpawnedSendHarness {
   final List<NativeCallable<Function>> _callables = [];
   final Completer<void> cancelObserved = Completer<void>();
   late final LiteRtLmFfiClient client;
-  late Pointer<
-    NativeFunction<
-      Void Function(Pointer<Void>, Pointer<Char>, Uint8, Pointer<Char>)
-    >
-  >
-  _callback;
+  late Pointer<NativeFunction<StreamCallbackV2Native>> _callback;
   int nativeCancels = 0;
+
+  /// The strings handed to the client and not freed yet.
+  int copies = 0;
   Pointer<NativeFunction<T>> _keep<T extends Function>(NativeCallable<T> c) {
     _callables.add(c);
     return c.nativeFunction;
   }
 
-  void emitCancelled() {
+  /// Calls the client back as the v2 stream proxy does, with copies the
+  /// client frees.
+  void emit({
+    String? chunk,
+    bool isFinal = false,
+    String? error,
+    String? finishReason,
+    String? executorStats,
+  }) {
+    Pointer<Char> copy(String? text) {
+      if (text == null) return nullptr;
+      copies++;
+      return text.toNativeUtf8().cast();
+    }
+
     _callback
         .asFunction<
-          void Function(Pointer<Void>, Pointer<Char>, int, Pointer<Char>)
-        >()(nullptr, nullptr, 0, 'CANCELLED'.toNativeUtf8().cast());
+          void Function(
+            Pointer<Void>,
+            Pointer<Char>,
+            int,
+            Pointer<Char>,
+            Pointer<Char>,
+            Pointer<Char>,
+          )
+        >()(
+      nullptr,
+      copy(chunk),
+      isFinal ? 1 : 0,
+      copy(error),
+      copy(finishReason),
+      copy(executorStats),
+    );
   }
 
-  void emitFinal(String text) {
-    _callback
-        .asFunction<
-          void Function(Pointer<Void>, Pointer<Char>, int, Pointer<Char>)
-        >()(nullptr, text.toNativeUtf8().cast(), 1, nullptr);
-  }
+  void emitCancelled() => emit(error: 'CANCELLED');
+
+  void emitFinal(String text) => emit(chunk: text, isFinal: true);
 
   Future<void> dispose() async {
     await pumpEventQueue();

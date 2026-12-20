@@ -47,6 +47,8 @@ void main() {
     int? activationDataType,
     bool images = false,
     int visionTokensPerImage = 140,
+    int? minVisionTokensPerImage,
+    bool npu = false,
   }) async {
     final engine = await createEmbeddingEngineWith(
       LiteRtLmEmbeddingConfig(
@@ -54,8 +56,13 @@ void main() {
         cacheBase: '${root.path}/cache',
         declaredMedia: {if (images) EmbedderModality.image},
         visionTokensPerImage: visionTokensPerImage,
+        minVisionTokensPerImage: minVisionTokensPerImage,
         maxInputLength: maxInputLength,
         activationDataType: activationDataType,
+        npuTarget: npu
+            ? const NpuStamp(vendor: 'Qualcomm', soc: 'SM8850')
+            : null,
+        npuDispatchDir: npu ? '${root.path}/dispatch' : null,
       ),
       openBindings: () => native,
     );
@@ -154,6 +161,76 @@ void main() {
       );
     });
   });
+
+  group('per-request EmbeddingOptions on the NPU', () {
+    // LiteRT-LM 1d01bc3e (in 9fb36391): on the NPU the EmbeddingEngine loads
+    // the one vision signature of the engine's budget, so another budget is
+    // refused at the call, as on the web, not by the native compute.
+    test('visionTokensPerImage other than the engine\'s own is refused before '
+        'any native call; the engine\'s own is sent', () async {
+      native.visionSignatures = [70, 140];
+      final engine = await open(images: true, npu: true);
+      final computes = native.computes;
+      await expectLater(
+        engine.computeEmbedding([
+          Content.imageBytes(Uint8List.fromList([1, 2, 3])),
+        ], options: const EmbeddingOptions(visionTokensPerImage: 70)),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => '${e.message}',
+            'message',
+            contains('one vision signature'),
+          ),
+        ),
+      );
+      expect(native.computes, computes);
+      await engine.computeEmbedding([
+        Content.imageBytes(Uint8List.fromList([1, 2, 3])),
+      ], options: const EmbeddingOptions(visionTokensPerImage: 140));
+      expect(native.lastComputeOptions!.visionTokensPerImage, 140);
+    });
+
+    test('with minVisionTokensPerImage the engine loads the signatures from '
+        'it up, and a request may ask for one of them', () async {
+      native.visionSignatures = [70, 140];
+      final engine = await open(
+        images: true,
+        npu: true,
+        minVisionTokensPerImage: 70,
+      );
+      expect(native.minVisionTokensPerImage, 70);
+      await engine.computeEmbedding([
+        Content.imageBytes(Uint8List.fromList([1, 2, 3])),
+      ], options: const EmbeddingOptions(visionTokensPerImage: 70));
+      expect(native.lastComputeOptions!.visionTokensPerImage, 70);
+    });
+  });
+
+  for (final npu in [false, true]) {
+    test('a visionTokensPerImage below minVisionTokensPerImage is refused '
+        'before any native call (npu: $npu)', () async {
+      native.visionSignatures = [70, 140];
+      final engine = await open(
+        images: true,
+        npu: npu,
+        minVisionTokensPerImage: 140,
+      );
+      final computes = native.computes;
+      await expectLater(
+        engine.computeEmbedding([
+          Content.imageBytes(Uint8List.fromList([1, 2, 3])),
+        ], options: const EmbeddingOptions(visionTokensPerImage: 70)),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => '${e.message}',
+            'message',
+            contains('minVisionTokensPerImage, 140'),
+          ),
+        ),
+      );
+      expect(native.computes, computes);
+    });
+  }
 
   group('EmbeddingEngineConfig', () {
     test('maxInputLength is set, and its signature is the limit', () async {
@@ -360,6 +437,36 @@ final class _Fake extends LiteRtLmEmbeddingBindings {
     Pointer<Char> dir,
   ) => 0;
 
+  // The NPU's dispatch directory, set on every executor's settings.
+  final dispatchDirs = <String>[];
+
+  @override
+  int litert_lm_embedding_engine_settings_set_litert_dispatch_lib_dir(
+    Pointer<LiteRtLmEmbeddingEngineSettings> s,
+    Pointer<Char> dir,
+  ) {
+    dispatchDirs.add(dir.cast<Utf8>().toDartString());
+    return 0;
+  }
+
+  @override
+  int litert_lm_embedding_engine_settings_set_vision_litert_dispatch_lib_dir(
+    Pointer<LiteRtLmEmbeddingEngineSettings> s,
+    Pointer<Char> dir,
+  ) {
+    dispatchDirs.add(dir.cast<Utf8>().toDartString());
+    return 0;
+  }
+
+  @override
+  int litert_lm_embedding_engine_settings_set_audio_litert_dispatch_lib_dir(
+    Pointer<LiteRtLmEmbeddingEngineSettings> s,
+    Pointer<Char> dir,
+  ) {
+    dispatchDirs.add(dir.cast<Utf8>().toDartString());
+    return 0;
+  }
+
   @override
   int litert_lm_embedding_engine_settings_set_max_input_length(
     Pointer<LiteRtLmEmbeddingEngineSettings> s,
@@ -374,6 +481,18 @@ final class _Fake extends LiteRtLmEmbeddingBindings {
     Pointer<LiteRtLmEmbeddingEngineSettings> s,
     int budget,
   ) => 0;
+
+  /// The minimum budget the settings were given; null while none was.
+  int? minVisionTokensPerImage;
+
+  @override
+  int litert_lm_embedding_engine_settings_set_min_vision_tokens_per_image(
+    Pointer<LiteRtLmEmbeddingEngineSettings> s,
+    int budget,
+  ) {
+    minVisionTokensPerImage = budget;
+    return 0;
+  }
 
   @override
   int litert_lm_embedding_engine_settings_set_activation_data_type(

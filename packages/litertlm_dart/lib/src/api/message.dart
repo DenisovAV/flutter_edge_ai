@@ -28,10 +28,73 @@ enum Role {
   };
 }
 
+/// Executor stats reported on the end-of-turn [Message]: LiteRT-LM's
+/// `ExecutorStats` (Kotlin/Swift/JS 0.21.0).
+@immutable
+final class ExecutorStats {
+  ExecutorStats({
+    this.moduleName = '',
+    Map<String, double> metrics = const {},
+    Map<String, int> latenciesInMicroseconds = const {},
+    List<ExecutorStats> substats = const [],
+  }) : metrics = Map.unmodifiable(metrics),
+       latenciesInMicroseconds = Map.unmodifiable(latenciesInMicroseconds),
+       substats = List.unmodifiable(substats);
+
+  final String moduleName;
+  final Map<String, double> metrics;
+  final Map<String, int> latenciesInMicroseconds;
+  final List<ExecutorStats> substats;
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! ExecutorStats ||
+        other.moduleName != moduleName ||
+        other.metrics.length != metrics.length ||
+        other.latenciesInMicroseconds.length !=
+            latenciesInMicroseconds.length ||
+        other.substats.length != substats.length) {
+      return false;
+    }
+    for (final entry in metrics.entries) {
+      if (other.metrics[entry.key] != entry.value) return false;
+    }
+    for (final entry in latenciesInMicroseconds.entries) {
+      if (other.latenciesInMicroseconds[entry.key] != entry.value) return false;
+    }
+    for (var i = 0; i < substats.length; i++) {
+      if (other.substats[i] != substats[i]) return false;
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    moduleName,
+    Object.hashAllUnordered(
+      metrics.entries.map((e) => Object.hash(e.key, e.value)),
+    ),
+    Object.hashAllUnordered(
+      latenciesInMicroseconds.entries.map((e) => Object.hash(e.key, e.value)),
+    ),
+    Object.hashAll(substats),
+  );
+
+  @override
+  String toString() =>
+      'ExecutorStats(moduleName: $moduleName, metrics: $metrics, '
+      'latenciesInMicroseconds: $latenciesInMicroseconds, '
+      'substats: $substats)';
+}
+
 /// One message: its [role], its parts in order, the calls a model reply
-/// made, and its channel contents (a reply's thought is `channels['thought']`).
+/// made, its channel contents (a reply's thought is `channels['thought']`),
+/// and on an end-of-turn message [finishReason] and [executorStats].
 ///
-/// A streamed reply arrives as several messages, each a piece of it.
+/// A streamed reply arrives as several messages, each a piece of it, ending
+/// with a content-less message carrying [finishReason] (and optional
+/// [executorStats]) when reported by the runtime.
 @immutable
 final class Message {
   Message({
@@ -39,6 +102,8 @@ final class Message {
     List<Content> contents = const [],
     List<ToolCall> toolCalls = const [],
     Map<String, String> channels = const {},
+    this.finishReason,
+    this.executorStats,
   }) : contents = List.unmodifiable(contents),
        toolCalls = List.unmodifiable(toolCalls),
        channels = Map.unmodifiable(channels);
@@ -64,6 +129,16 @@ final class Message {
   final List<ToolCall> toolCalls;
   final Map<String, String> channels;
 
+  /// Why the turn ended, or null for messages that do not end one: `'stop'`
+  /// (the model finished, or the reply reached `maxOutputTokens`) or
+  /// `'max_tokens'` (the context window filled and cut the reply off).
+  /// LiteRT-LM may add values. Never sent back in [messageJson].
+  final String? finishReason;
+
+  /// Executor stats for the turn that this message ends, or null when none.
+  /// Never sent back in [messageJson].
+  final ExecutorStats? executorStats;
+
   /// The text parts, joined.
   String get text =>
       contents.whereType<TextContent>().map((c) => c.text).join();
@@ -72,7 +147,9 @@ final class Message {
   String toString() =>
       'Message(${role.name}, $contents'
       '${toolCalls.isEmpty ? '' : ', toolCalls: $toolCalls'}'
-      '${channels.isEmpty ? '' : ', channels: $channels'})';
+      '${channels.isEmpty ? '' : ', channels: $channels'}'
+      '${finishReason == null ? '' : ', finishReason: $finishReason'}'
+      '${executorStats == null ? '' : ', executorStats: $executorStats'})';
 }
 
 /// One part of a message. Built with the factories; matched on the
@@ -94,6 +171,17 @@ sealed class Content {
 
   /// An audio file LiteRT-LM reads itself.
   const factory Content.audioFile(String path) = AudioFileContent;
+
+  /// Video as frames the app decoded: Kotlin's `Content.VideoFrames`. All
+  /// must have one size. A frame is placed by its timestamp, else by [fps],
+  /// else at 2 frames per second.
+  ///
+  /// In LiteRT-LM 0.21.0 only Qwen4 bundles exported with temporal vision
+  /// inputs take video (run on Qwen4-35B-A3B, macOS Metal); Gemma 4 E2B fails
+  /// the turn with "Video input is not supported by this model". Refused on
+  /// the web and in `EmbeddingEngine`.
+  factory Content.videoFrames(List<VideoFrame> frames, {double? fps}) =
+      VideoFramesContent;
 
   /// The result of the tool call named [name]. A map is formatted as the
   /// call's fields; anything else goes in as it is. [id] is the call's
@@ -147,6 +235,164 @@ final class AudioFileContent extends Content {
   final String path;
   @override
   String toString() => 'audio($path)';
+}
+
+void _checkVideoTimestamp(double? timestamp) {
+  if (timestamp != null && (!timestamp.isFinite || timestamp < 0)) {
+    throw ArgumentError.value(
+      timestamp,
+      'timestamp',
+      'must be a non-negative finite number or null',
+    );
+  }
+}
+
+/// One pre-decoded frame of [VideoFramesContent]: LiteRT-LM's Kotlin
+/// `VideoFrame`.
+@immutable
+sealed class VideoFrame {
+  const VideoFrame._(this.timestamp);
+
+  /// Optional non-negative presentation time in seconds; null uses `index / fps`.
+  final double? timestamp;
+
+  Map<String, Object?> _toJson();
+
+  /// Encoded image bytes (JPEG, PNG, …).
+  factory VideoFrame.imageBytes(Uint8List bytes, {double? timestamp}) =
+      VideoFrameImageBytes;
+
+  /// Path to an encoded image file.
+  factory VideoFrame.imageFile(String absolutePath, {double? timestamp}) =
+      VideoFrameImageFile;
+
+  /// Raw RGB888 HWC uint8 pixels (`width * height * 3` bytes).
+  factory VideoFrame.pixels(
+    Uint8List bytes, {
+    required int width,
+    required int height,
+    double? timestamp,
+  }) = VideoFramePixels;
+}
+
+/// [VideoFrame.imageBytes].
+final class VideoFrameImageBytes extends VideoFrame {
+  VideoFrameImageBytes(Uint8List bytes, {double? timestamp})
+    : bytes = Uint8List.fromList(bytes),
+      super._(timestamp) {
+    _checkVideoTimestamp(timestamp);
+  }
+
+  final Uint8List bytes;
+
+  @override
+  Map<String, Object?> _toJson() => {
+    'blob': base64Encode(bytes),
+    if (timestamp != null) 'timestamp': timestamp,
+  };
+
+  @override
+  String toString() =>
+      'VideoFrame.imageBytes(${bytes.length} bytes'
+      '${timestamp == null ? '' : ', timestamp: $timestamp'})';
+}
+
+/// [VideoFrame.imageFile].
+final class VideoFrameImageFile extends VideoFrame {
+  VideoFrameImageFile(this.absolutePath, {double? timestamp})
+    : super._(timestamp) {
+    _checkVideoTimestamp(timestamp);
+  }
+
+  final String absolutePath;
+
+  @override
+  Map<String, Object?> _toJson() => {
+    'path': absolutePath,
+    if (timestamp != null) 'timestamp': timestamp,
+  };
+
+  @override
+  String toString() =>
+      'VideoFrame.imageFile($absolutePath'
+      '${timestamp == null ? '' : ', timestamp: $timestamp'})';
+}
+
+/// [VideoFrame.pixels].
+final class VideoFramePixels extends VideoFrame {
+  VideoFramePixels(
+    Uint8List bytes, {
+    required this.width,
+    required this.height,
+    double? timestamp,
+  }) : bytes = _checkedPixels(bytes, width, height),
+       super._(timestamp) {
+    _checkVideoTimestamp(timestamp);
+  }
+
+  static Uint8List _checkedPixels(Uint8List bytes, int width, int height) {
+    if (width <= 0 || height <= 0) {
+      throw ArgumentError(
+        'Video frame width and height must be positive, got ${width}x$height.',
+      );
+    }
+    if (bytes.length % 3 != 0 ||
+        (bytes.length ~/ 3) ~/ width != height ||
+        (bytes.length ~/ 3) % width != 0) {
+      throw ArgumentError(
+        'Video frame pixels must have width * height * 3 bytes '
+        '(for ${width}x$height), got ${bytes.length}.',
+      );
+    }
+    return Uint8List.fromList(bytes);
+  }
+
+  final Uint8List bytes;
+  final int width;
+  final int height;
+
+  @override
+  Map<String, Object?> _toJson() => {
+    'pixels': base64Encode(bytes),
+    'width': width,
+    'height': height,
+    if (timestamp != null) 'timestamp': timestamp,
+  };
+
+  @override
+  String toString() =>
+      'VideoFrame.pixels(${width}x$height, ${bytes.length} bytes'
+      '${timestamp == null ? '' : ', timestamp: $timestamp'})';
+}
+
+/// [Content.videoFrames].
+final class VideoFramesContent extends Content {
+  VideoFramesContent(List<VideoFrame> frames, {this.fps})
+    : frames = List.unmodifiable(frames),
+      super._() {
+    if (frames.isEmpty) {
+      throw ArgumentError.value(
+        frames,
+        'frames',
+        'A video must have at least one frame.',
+      );
+    }
+    final rate = fps;
+    if (rate != null && (!rate.isFinite || rate <= 0)) {
+      throw ArgumentError.value(
+        rate,
+        'fps',
+        'Video fps must be a positive finite number or null.',
+      );
+    }
+  }
+
+  final List<VideoFrame> frames;
+  final double? fps;
+
+  @override
+  String toString() =>
+      'video(${frames.length} frames${fps == null ? '' : ', fps: $fps'})';
 }
 
 final class ToolResponseContent extends Content {
@@ -243,6 +489,11 @@ Map<String, Object?> _contentJson(Content content) => switch (content) {
     'blob': base64Encode(bytes),
   },
   AudioFileContent(:final path) => {'type': 'audio', 'path': path},
+  VideoFramesContent(:final frames, :final fps) => {
+    'type': 'video',
+    'frames': [for (final f in frames) f._toJson()],
+    'fps': ?fps,
+  },
   ToolResponseContent(:final name, :final response, :final id) => {
     'type': 'tool_response',
     'name': name,
@@ -321,13 +572,73 @@ Message messageFromJson(Map<String, Object?> json) {
       if (value is String) channels[key] = value;
     }
   }
+  final rawFinishReason = json['finish_reason'];
+  final finishReason = rawFinishReason is String ? rawFinishReason : null;
+  final rawStats = json['executor_stats'];
+  final executorStats = rawStats is Map<String, Object?>
+      ? _executorStatsFromJson(rawStats)
+      : null;
   return Message(
     role: Role._fromWire(json['role']),
     contents: contents,
     toolCalls: calls,
     channels: channels,
+    finishReason: finishReason,
+    executorStats: executorStats,
   );
 }
+
+/// Parses an `executor_stats` JSON object leniently: missing fields become
+/// empty, non-finite doubles and wrong-typed entries are skipped.
+ExecutorStats _executorStatsFromJson(Map<String, Object?> json) {
+  final rawMetrics = json['metrics'];
+  final metrics = <String, double>{};
+  if (rawMetrics is Map<Object?, Object?>) {
+    for (final MapEntry(:key, :value) in rawMetrics.entries) {
+      if (key is String && value is num) {
+        final d = value.toDouble();
+        if (d.isFinite) metrics[key] = d;
+      }
+    }
+  }
+  final rawLatencies = json['latencies_us'];
+  final latencies = <String, int>{};
+  if (rawLatencies is Map<Object?, Object?>) {
+    for (final MapEntry(:key, :value) in rawLatencies.entries) {
+      if (key is String && value is int) {
+        latencies[key] = value;
+      }
+    }
+  }
+  final rawSubstats = json['substats'];
+  final substats = <ExecutorStats>[];
+  if (rawSubstats is List<Object?>) {
+    for (final item in rawSubstats) {
+      if (item is Map<Object?, Object?>) {
+        substats.add(
+          _executorStatsFromJson({
+            for (final MapEntry(:key, :value) in item.entries)
+              if (key is String) key: value,
+          }),
+        );
+      }
+    }
+  }
+  final moduleName = json['module_name'];
+  return ExecutorStats(
+    moduleName: moduleName is String ? moduleName : '',
+    metrics: metrics,
+    latenciesInMicroseconds: latencies,
+    substats: substats,
+  );
+}
+
+/// Whether [message] is the one that ends a turn and holds nothing else.
+bool isEndOfTurn(Message message) =>
+    (message.finishReason != null || message.executorStats != null) &&
+    message.contents.isEmpty &&
+    message.toolCalls.isEmpty &&
+    message.channels.isEmpty;
 
 /// Every call of [items], or none when one of them cannot be read, as core's
 /// parser reads a turn: a call with arguments that are not a JSON object

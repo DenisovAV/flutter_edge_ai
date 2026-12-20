@@ -93,8 +93,8 @@ await responses.cancel();
 
 - Text: every EmbeddingGemma 2 bundle. Images: the bundles with a vision encoder (440m, 740m). Audio: the bundle with an audio encoder (740m). Declaring a tower the bundle does not have is refused at load.
 - Image formats JPEG, PNG, GIF, BMP; audio WAV, MP3, FLAC.
-- The text tower runs on the CPU, on the NPU for a per-SoC bundle (and only there), and on the GPU (`EmbeddingEngineConfig(backend: Backend.gpu(), ...)`) on Linux x64, Windows x64 and macOS arm64 for the bundles measured there; elsewhere the GPU is refused. Nothing moves to another backend on its own.
-- The vision tower runs on the CPU, or on the NPU beside an NPU text tower; the audio tower on the CPU only.
+- The text tower runs on the CPU, on the NPU for a per-SoC bundle (and only there), and on the GPU (`EmbeddingEngineConfig(backend: Backend.gpu(), ...)`) on Linux x64, Windows x64 and macOS arm64 for the bundles supported there; elsewhere the GPU is refused. Nothing moves to another backend on its own.
+- The vision tower runs on the CPU, on the NPU beside an NPU text tower, or on the GPU beside a GPU text tower on macOS arm64; the audio tower runs on the CPU, or on the NPU for Apple Core AI 740m.
 - `embedder.info.modalities` (`EmbedderModality`) is what the loaded engine takes; `embedder.info.activeBackend` where the text tower runs.
 
 ## Options
@@ -118,7 +118,7 @@ final short = await embedder.computeEmbedding(
 
 - `EmbeddingOptions.outputSize` (1 to the dimension) keeps the first values and normalises them; `normalize: false` returns the vector as the model computed it.
 - `insertSpecialTokens: false` leaves out BOS, EOS and the media boundary tokens; the vector then differs.
-- `visionTokensPerImage` per request: 70 or 140, at most the engine's own (`EmbeddingEngineConfig.visionTokensPerImage`, 140 when null, or 70).
+- `visionTokensPerImage` per request: 70 or 140, at most the engine's own (`EmbeddingEngineConfig.visionTokensPerImage`, 140 when null, or 70). `EmbeddingEngineConfig.minVisionTokensPerImage` sets the smallest prepared vision signature (at most `visionTokensPerImage`; 0 prepares them all). On the NPU and on the web a request takes only the engine's own budget unless it is set.
 - `EmbeddingEngineConfig.maxInputLength` picks the text signature: the engine takes inputs up to the smallest signature at or above it, and that is `info.maxInputTokens` (300 gives 512 on the 270m). Null is 1024. Above the bundle's largest signature it is refused at load.
 - `EmbeddingEngineConfig.activationDataType` sets the text and vision towers' activation type on the GPU only; `int16` and `int8` are refused there.
 
@@ -138,4 +138,4 @@ All extend `LiteRtLmException`.
 
 ## Web
 
-On the web the engine runs on WebGPU only, needs `backend: Backend.gpu()` (the default `Backend.cpu()` is refused) and refuses `cacheDir`; see litertlm-dart-web.
+On the web the engine runs on WebGPU only (`backend` defaults to `Backend.gpu()`; passing `Backend.cpu()` is refused) and refuses `cacheDir`; see litertlm-dart-web.

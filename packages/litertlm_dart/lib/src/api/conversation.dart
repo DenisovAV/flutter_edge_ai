@@ -348,6 +348,9 @@ final class Conversation {
     // The current round's pieces that carry tool calls, held back until the
     // round ends shows whether they are run or returned to the caller.
     var held = <Message>[];
+    // The current round's content-less end-of-turn marker, emitted only if
+    // this round finishes the turn (withheld on intermediate tool rounds).
+    Message? pendingEndOfTurn;
     // The turn ended on its own (done, or the error the handle's stream ends
     // with): a done event, and a subscriber that cancels on the error, also
     // run onCancel, and there is nothing left to stop.
@@ -403,9 +406,14 @@ final class Conversation {
         void afterRound() {
           final pieces = held;
           held = [];
+          final endOfTurn = pendingEndOfTurn;
+          pendingEndOfTurn = null;
           final calls = [for (final piece in pieces) ...piece.toolCalls];
           final tools = automaticTools;
-          if (calls.isEmpty || tools == null) return finish();
+          if (calls.isEmpty || tools == null) {
+            if (endOfTurn != null) controller.add(endOfTurn);
+            return finish();
+          }
           // A stop (cancel()) let the turn go: no further round starts, and
           // the calls are returned unrun with what else was generated.
           final stopped = !identical(_sending, turn);
@@ -417,6 +425,7 @@ final class Conversation {
             for (final piece in pieces) {
               controller.add(piece);
             }
+            if (endOfTurn != null) controller.add(endOfTurn);
             return finish();
           }
           ConversationClosedException? closedNow(String when) =>
@@ -487,6 +496,7 @@ final class Conversation {
               // results are not sent; the reply ends with the calls.
               if (!identical(_sending, turn)) {
                 controller.add(Message(role: Role.model, toolCalls: calls));
+                if (endOfTurn != null) controller.add(endOfTurn);
                 return finish();
               }
               if (closedNow('while its tools ran') case final closed?) {
@@ -535,6 +545,19 @@ final class Conversation {
                     );
                     return;
                   }
+                  if (isEndOfTurn(piece)) {
+                    final prev = pendingEndOfTurn;
+                    pendingEndOfTurn = prev == null
+                        ? piece
+                        : Message(
+                            role: piece.role,
+                            finishReason:
+                                piece.finishReason ?? prev.finishReason,
+                            executorStats:
+                                piece.executorStats ?? prev.executorStats,
+                          );
+                    return;
+                  }
                   if (automaticTools != null && piece.toolCalls.isNotEmpty) {
                     // Only the calls wait for the round's end; the text and
                     // thought go out now, in native's order.
@@ -568,6 +591,7 @@ final class Conversation {
                     controller.add(piece);
                   }
                   held = [];
+                  pendingEndOfTurn = null;
                   controller.addError(_mapError(error), stack);
                 },
                 onDone: () {
@@ -739,6 +763,8 @@ final class Conversation {
     final text = StringBuffer();
     final thought = StringBuffer();
     final calls = <ToolCall>[];
+    String? finishReason;
+    ExecutorStats? executorStats;
     await for (final piece in _send(
       message,
       extraContext: extraContext,
@@ -752,17 +778,23 @@ final class Conversation {
         text.clear();
         thought.clear();
         calls.clear();
+        finishReason = null;
+        executorStats = null;
       },
     )) {
       text.write(piece.text);
       thought.write(piece.channels['thought'] ?? '');
       calls.addAll(piece.toolCalls);
+      if (piece.finishReason != null) finishReason = piece.finishReason;
+      if (piece.executorStats != null) executorStats = piece.executorStats;
     }
     return Message(
       role: Role.model,
       contents: [if (text.isNotEmpty) Content.text(text.toString())],
       toolCalls: calls,
       channels: {if (thought.isNotEmpty) 'thought': thought.toString()},
+      finishReason: finishReason,
+      executorStats: executorStats,
     );
   }
 
@@ -806,8 +838,10 @@ final class Conversation {
   /// replay (see `Engine.createConversation`) it is an [UnsupportedError]:
   /// there is no KV cache of this conversation's own. On the web it is
   /// `@litert-lm/core`'s `Conversation.getTokenCount()`, after the
-  /// conversation a stop left refusing sends is rebuilt; a rebuild that
-  /// fails is this call's error. A [StateError] while
+  /// conversation a stop left refusing sends is rebuilt; after a stop it is
+  /// the count before the stopped message until the next one is sent, and
+  /// stays that count once no rebuild can continue the conversation; a
+  /// rebuild that fails is this call's error. A [StateError] while
   /// a reply streams, or once the conversation or its engine is closed.
   Future<int> getTokenCount() => _state((s) => s.kvTokenCount());
 
@@ -876,7 +910,8 @@ final class Conversation {
 
   /// Ends the conversation. A reply still streaming ends with
   /// [ConversationClosedException]; a later send is a [StateError]. A second
-  /// call completes when the first does.
+  /// call completes when the first does. On the web it fails when a
+  /// generation on the page never ended: the page has to be reloaded.
   Future<void> close() {
     _closed = true;
     for (final end in _toolPhases.toList()) {
@@ -938,7 +973,12 @@ UnsupportedError? mediaRefusal(
   required bool audioLoaded,
 }) {
   if (!visionLoaded &&
-      contents.any((c) => c is ImageBytesContent || c is ImageFileContent)) {
+      contents.any(
+        (c) =>
+            c is ImageBytesContent ||
+            c is ImageFileContent ||
+            c is VideoFramesContent,
+      )) {
     return UnsupportedError(
       'This engine loaded no vision encoder: create it with a '
       'visionBackend to send images.',

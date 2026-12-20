@@ -51,6 +51,7 @@ REQUIRED = [
     "litert_lm_embedding_engine_settings_set_max_input_length",
     "litert_lm_embedding_engine_settings_set_num_threads",
     "litert_lm_embedding_engine_settings_set_vision_tokens_per_image",
+    "litert_lm_embedding_engine_settings_set_min_vision_tokens_per_image",
     "litert_lm_embedding_engine_settings_set_litert_dispatch_lib_dir",
     "litert_lm_embedding_engine_settings_set_vision_litert_dispatch_lib_dir",
     "litert_lm_embedding_engine_settings_set_audio_litert_dispatch_lib_dir",
@@ -229,6 +230,7 @@ LITERT_BINDINGS_SYMBOLS = [
 # every other export. Missing one, that feature fails on that target only, at
 # its first use.
 LLM_SYMBOLS = [
+    "litert_lm_benchmark_info_get_init_to_first_token_time_in_second",
     "litert_lm_benchmark_info_get_max_num_tokens",
     "litert_lm_conversation_config_set_constraint_provider",
     "litert_lm_conversation_get_last_turn_end",
@@ -244,8 +246,29 @@ LLM_SYMBOLS = [
     "litert_lm_engine_settings_set_use_hw_ple_for_npu",
     "litert_lm_get_api_version",
     "litert_lm_stream_chunk_get_error",
+    "litert_lm_stream_chunk_get_executor_stats_json",
+    "litert_lm_stream_chunk_get_finish_reason",
     "litert_lm_stream_chunk_get_text",
     "litert_lm_stream_chunk_is_final",
+]
+
+MODEL_SYNC_SYMBOLS = [
+    "litert_lm_model_sync_cache_sync",
+    "litert_lm_model_sync_options_create",
+    "litert_lm_model_sync_options_delete",
+    "litert_lm_model_sync_options_set_full_download_threshold",
+    "litert_lm_model_sync_plan_create_from_file",
+    "litert_lm_model_sync_plan_delete",
+    "litert_lm_model_sync_plan_format",
+    "litert_lm_model_sync_plan_get_bytes_to_download",
+    "litert_lm_model_sync_plan_get_bytes_to_reuse",
+    "litert_lm_model_sync_plan_get_total_remote_size",
+    "litert_lm_model_sync_plan_is_up_to_date",
+    "litert_lm_model_sync_range_writer_set_error",
+    "litert_lm_model_sync_range_writer_write",
+    "litert_lm_model_sync_result_delete",
+    "litert_lm_model_sync_result_get_cached_path",
+    "litert_lm_model_sync_update",
 ]
 
 # Every C function Kotlin's Session API calls in this package
@@ -270,8 +293,10 @@ SESSION_SYMBOLS = [
     "litert_lm_session_clone",
     "litert_lm_session_config_create",
     "litert_lm_session_config_delete",
+    "litert_lm_session_config_set_apply_prompt_template",
     "litert_lm_session_config_set_audio_lora_path",
     "litert_lm_session_config_set_lora_path",
+    "litert_lm_session_config_set_max_output_tokens",
     "litert_lm_session_config_set_sampler_params",
     "litert_lm_session_config_set_speculative_decoding_config",
     "litert_lm_session_delete",
@@ -289,8 +314,16 @@ SESSION_SYMBOLS = [
 # build.
 STREAM_PROXY_LIBRARY = ("libStreamProxy.dylib", "libStreamProxy.so",
                         "StreamProxy.dll")
-STREAM_PROXY_SYMBOLS = ["stream_proxy_create_v1", "stream_proxy_destroy_v1",
-                        "stream_proxy_free_string"]
+STREAM_PROXY_SYMBOLS = [
+    "stream_proxy_create_v1",
+    "stream_proxy_destroy_v1",
+    "stream_proxy_create_v2",
+    "stream_proxy_destroy_v2",
+    "stream_proxy_model_sync_bridge_create",
+    "stream_proxy_model_sync_bridge_complete",
+    "stream_proxy_model_sync_bridge_destroy",
+    "stream_proxy_free_string",
+]
 STREAM_PROXY_RETIRED = ["stream_proxy_create", "stream_proxy_create2"]
 
 MAIN_LIBRARY = ("libLiteRtLm.dylib", "libLiteRtLm.so", "LiteRtLm.dll")
@@ -530,6 +563,7 @@ def main(argv):
                           "recognise this package's build"),
                          (LLM_SYMBOLS, "LLM functions the Dart client "
                           "binds"),
+                         (MODEL_SYNC_SYMBOLS, "ModelSync functions"),
                          (SESSION_SYMBOLS, "functions the Session API "
                           "(Engine.createSession) calls")):
         missing = [s for s in wanted if s not in names]
@@ -572,7 +606,7 @@ def main(argv):
                   f"{', '.join(STREAM_PROXY_RETIRED)}")
     dispatches = sorted(
         path for path in find_libraries_containing(bundle, DISPATCH_NAME)
-        if path.endswith((".so", ".dll")))
+        if path.endswith((".so", ".dll", ".dylib")))
     for dispatch in dispatches:
         try:
             dispatch_names = exports(dispatch)

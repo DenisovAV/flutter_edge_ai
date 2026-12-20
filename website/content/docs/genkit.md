@@ -27,7 +27,7 @@ dependencies:
   genkit_flutter_edge_ai: ^0.13.0
   flutter_edge_ai: ^2.9.4
   # Add the inference engine(s) you need:
-  flutter_edge_ai_litertlm: ^1.24.1   # .litertlm models (mobile + desktop + web) + LiteRtEmbeddingBackend
+  flutter_edge_ai_litertlm: ^1.25.0   # .litertlm models (mobile + desktop + web) + LiteRtEmbeddingBackend
   flutter_edge_ai_mediapipe: ^1.3.4  # .task / .bin models (mobile + web)
   # Optional — tokenizers for .tflite / .onnx embedding models (an EmbeddingGemma 2
   # .litertlm needs none; the backend is flutter_edge_ai_litertlm above):
@@ -81,8 +81,7 @@ The actions are `flutter-edge-ai/model`, `flutter-edge-ai/embedder`,
 `flutter-edge-ai/image-generator`, `flutter-edge-ai/speech-to-text`,
 `flutter-edge-ai/text-to-speech` and `flutter-edge-ai/decider/<name>`, built by
 `flutterEdgeAi.model()`, `.embedder()`, `.imageGenerator()`, `.speechToText()`,
-`.textToSpeech()` and `.decider(name)`. 0.13.0 replaced 0.12's configured
-names and request-time load options; see [Migration](/docs/migration).
+`.textToSpeech()` and `.decider(name)`.
 
 ### Generate text
 
@@ -246,10 +245,8 @@ alone.
 
 Leave `temperature`, `topK` and `topP` unset to get the model's own sampler: the
 one a `.litertlm` file ships, else the defaults its family publishes. Native
-`.litertlm` takes each request's own values on the CPU and the GPU
-(`flutter_edge_ai_litertlm` 1.22.0, LiteRT-LM 0.20), web `.litertlm` does too
-(`@litert-lm/core` 0.20.0, measured on WebGPU with Gemma 4 E2B's GPU export),
-and the NPU decodes greedily.
+`.litertlm` takes each request's own values on the CPU and the GPU, web
+`.litertlm` does too, and the NPU decodes greedily.
 
 The tool choice is Genkit's own: `ai.generate(toolChoice: .none)`. Write
 `.none`, not `ToolChoice.none`: genkit 1.0 and `flutter_edge_ai` both export a
@@ -296,17 +293,15 @@ final response = await ai.generate(
 );
 ```
 
-Tool `ref`s travel as call ids both ways (`genkit_flutter_edge_ai` 0.10.0,
-which requires `flutter_edge_ai` ^2.4.0). A tool request's `ref` is the call's
+Tool `ref`s travel as call ids both ways. A tool request's `ref` is the call's
 `FunctionCallResponse.id`, or `call_0`, `call_1`, … when the engine gives none
-(of the published engines only `flutter_edge_ai_llama` does), and never repeats within a turn. In the history
+(only `flutter_edge_ai_llama` does), and never repeats within a turn. In the history
 the plugin sends back, a request's `ref` becomes its call's id
 (`Message.toolCall(calls:)`) and a tool response's `ref` its `toolCallId`.
 
 ### Structured (JSON) output
 
-Native constrained decoding requires core 2.6.0 and
-`genkit_flutter_edge_ai` 0.12.0. Eligible Genkit output schemas are sent both
+Eligible Genkit output schemas are sent both
 as prompt guidance and as the engine's `responseFormat`; schemas outside the
 dialect, or requests with tools, thinking, or an engine refusal, remain
 prompt-only.
@@ -330,15 +325,14 @@ first send, is not an error: the request runs prompt-only. Genkit's `$ref`s to
 a type's definitions are inlined first. A structured request opens a session
 of its own, which counts against `maxConcurrentSessions`.
 
-On the engine builds paired with those releases, this native path is available
-for LiteRT-LM on macOS and iOS arm64 CPU/Metal, Linux x64 CPU/Vulkan, Windows
-x64 CPU/D3D12, and Android arm64 CPU plus Adreno/Mali/PowerVR GPU; for a
-qualified GGUF model (macOS arm64 CPU/Metal, or Chrome on macOS with dart2wasm
-+ WebGPU); and for native ONNX on macOS arm64 and (from `flutter_edge_ai_onnx`
-0.10.0) Windows x64 when the model directory contains `tokenizer.json`. LiteRT-LM NPU, Web, and unlisted rows are refused. MediaPipe,
-ONNX Web, and every built-in-AI
-platform also refuse formats. On a refused row the `gemma-4-e2b` example below
-is prompt-only: its schema is added to the prompt and Genkit parses
+This native path is available for LiteRT-LM on macOS and iOS arm64 CPU/Metal,
+Linux x64 CPU/Vulkan, Windows x64 CPU/D3D12, and Android arm64 CPU plus
+Adreno/Mali/PowerVR GPU; for a GGUF model on macOS arm64 CPU/Metal, or in Chrome
+on macOS with dart2wasm + WebGPU; and for native ONNX on macOS arm64, Linux x64
+and Windows x64 when the model directory contains `tokenizer.json`. LiteRT-LM on
+the NPU and on the Web refuses formats, and so do MediaPipe,
+ONNX Web, and every built-in AI
+platform. There the example below is prompt-only: its schema is added to the prompt and Genkit parses
 `response.output`, but decoding is not constrained and core does not validate
 the reply. Always inspect the loaded model's `structuredOutputSupport` when the
 distinction matters; `refusalFor(format)` can still reject an individual schema.
@@ -537,8 +531,7 @@ without a `kOnDevice` target; false on a fallback target skips it.
 ### Decide on the device with a Decider
 
 `genkit_flutter_edge_ai`'s `DeciderRouteClassifier.load` turns an EmbeddingGemma 2
-decider (or a language model's, or a decision model's `DecisionModel.createDecider`
-from `genkit_flutter_edge_ai` 0.13.0) into the router's classifier; its options
+decider (or a language model's, or a decision model's) into the router's classifier; its options
 are the labels:
 
 ```dart
@@ -601,7 +594,7 @@ on-device ones included: in a hybrid app keep content capture off, or redact.
 ### Migrating from 0.3
 
 `hybridModel`, `hybridModelOnDeviceCloud`, `cascadeModel` and the
-`RoutingStrategy` family are deprecated in 0.4.0 and removed in 0.5.0. They
+`RoutingStrategy` family are removed. They
 routed per model call, so inside a tool loop a fallback or a network change
 could switch models between turns.
 

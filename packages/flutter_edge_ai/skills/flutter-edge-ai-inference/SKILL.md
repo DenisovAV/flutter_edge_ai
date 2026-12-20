@@ -112,7 +112,7 @@ Other sources on the same builder: `.fromAsset(path)` for a model bundled in the
 final model = await FlutterEdgeAi.getActiveModel(maxTokens: 100);
 ```
 
-- Symptom: replies are as long as ever. On native `.litertlm` CPU/GPU attempts the value is raised to 1024, the smallest context those models support, and only a debug-mode log says so. NPU attempts are not clamped: keep `maxTokens` at or below that catalog variant's `requiredMaxTokens` / compiled cache length, preferably by passing its `runtimeDefaults`. The web `.litertlm` engine does not take the value at all; on MediaPipe it is the real limit.
+- Symptom: replies are as long as ever. On native `.litertlm` CPU/GPU attempts the value is raised to 1024, the smallest context those models support, and only a debug-mode log says so. NPU attempts are not clamped: keep `maxTokens` at or below that catalog variant's `requiredMaxTokens` / compiled cache length, preferably by passing its `runtimeDefaults`. On web `.litertlm`, `maxTokens` is passed through as `maxNumTokens` with no 1024 floor; on MediaPipe it is the real limit.
 - Fix:
 
 ```dart
@@ -196,7 +196,8 @@ a format with tools or `enableThinking: true`.
 Current support: LiteRT-LM enforces the whole dialect on macOS and iOS arm64
 CPU/Metal, Linux x64 CPU/Vulkan, Windows x64 CPU/D3D12, and Android arm64 CPU
 plus Adreno/Mali/PowerVR GPU; not with
-`LiteRtLmEngine(thinkingTokenBudget:)` or on a GPU_ARTISAN bundle. Every NPU, Web, and unlisted row is refused.
+`LiteRtLmEngine(thinkingTokenBudget:)` or on a GPU_ARTISAN bundle. Every NPU,
+Web, and unlisted row is refused.
 MediaPipe refuses every format. ONNX accepts
 native macOS arm64, Linux x64 and Windows x64 with `tokenizer.json`; GGUF accepts
 macOS arm64 CPU/Metal and Chrome on macOS with dart2wasm + WebGPU, subject to
@@ -341,7 +342,7 @@ thinking API, ONNX Web ignores `enableThinking`, and DeepSeek R1 thinks on
 Android and iOS only — it ships as a mobile `.task` build.
 
 A model that thinks until `maxOutputTokens` ends the turn with an empty answer.
-On native `.litertlm` cap the thinking
+On `.litertlm`, native and web, cap the thinking
 with `LiteRtLmEngine(thinkingTokenBudget: 512)` in `initialize`: each
 generation with `enableThinking: true` then stops thinking at the budget and
 answers, and in a tool loop a generation after a tool result has its own
@@ -350,11 +351,10 @@ budget. Keep the budget below `maxOutputTokens` and below what the context
 is never reached. It does nothing with `enableThinking: false`, even on a model
 that reasons anyway (Qwen3 4B Thinking 2507). LiteRT-LM caps the bundle's first
 declared channel; a bundle that declares none is not
-capped, and loading one with a budget prints a warning. It is set per engine,
-not per chat, and fixed when the engine is registered; the web engine ignores
-it. The per-chat `thinkingTokenBudget` is another option (Options an engine may
-refuse). On the GPU it slows decoding for the whole generation, by about 20 to
-40%.
+capped (natively the first message with thinking on prints a warning). It is set
+per engine and fixed when the engine is registered; `thinkingTokenBudget` on
+`openChat` overrides it for one chat (Options an engine may refuse). On the GPU
+it slows decoding for the whole generation, by about 20 to 40%.
 
 ```dart
 final chat = await model.openChat(enableThinking: true, modelType: ModelType.qwen3);
@@ -390,7 +390,7 @@ try {
 
 `visualTokenBudget` on `openChat` or `openSession` sets the vision tokens per image; a smaller budget can speed up image processing at the cost of detail. The model file decides which values it takes (Gemma 4 E2B: 70, 140 and 280) and the default. Another value, or a budget without images, throws `ArgumentError`.
 
-On web, the `.litertlm` engine takes images and audio with Gemma 4 E2B's GPU export (`LiteRtLmModels.gemma4E2bIt.webGpu`, installed with `WebStorageMode.streaming`) when the model loads with `supportImage`/`supportAudio`; a conversation reserves one image unless `maxNumImages` says more. A MediaPipe `.task` build such as `gemma-4-E2B-it-web.task` (the flutter-edge-ai-mediapipe skill) also takes images, but on it Gemma 4 has no thinking, and its tools go through the chat's JSON prompt, not the runtime. No Gemma 4 mobile `.task` is published; `.litertlm` is the recommended path.
+On web, the `.litertlm` engine takes images and audio with Gemma 4 E2B's GPU export (`LiteRtLmModels.gemma4E2bIt.webGpu`, `@litert-lm/core` 0.21.0, installed with `WebStorageMode.streaming`) when the model loads with `supportImage`/`supportAudio`; a conversation reserves one image unless `maxNumImages` says more. A MediaPipe `.task` build such as `gemma-4-E2B-it-web.task` (the flutter-edge-ai-mediapipe skill) also takes images, but on it Gemma 4 has no thinking, and its tools go through the chat's JSON prompt, not the runtime. No Gemma 4 mobile `.task` is published; `.litertlm` is the recommended path.
 
 ## Video
 
@@ -453,7 +453,7 @@ print(model.activeBackend); // what actually loaded
 | `preferredBackend` | Tried in order |
 | --- | --- |
 | `null` or `gpu` | GPU, then CPU |
-| `npu` | GPU, then CPU: a generic bundle has no NPU graph, so the NPU is not tried (with `backendFallback: false`, a `LiteRtLmBundleException`) |
+| `npu` | NPU when the bundle is compiled for one or `nvidia_npu: true` compiles a generic bundle on device (Linux x64 / Windows x64); otherwise GPU, then CPU (with `backendFallback: false`, a `LiteRtLmBundleException`) |
 | `cpu` | CPU only |
 | any, for a bundle compiled for an NPU | the NPU only: `null` and `npu` run there, `gpu` and `cpu` are refused |
 
@@ -469,9 +469,11 @@ Read `activeBackend` rather than assuming the requested one loaded; the web `.li
 | Google Tensor G5/G6 | a Pixel with that Tensor, Android 16 or later, not a BP2A build | compiled for that Tensor | `google_tensor_npu: true` |
 | MediaTek | Android 12+ phone with that SoC whose NeuroPilot runtime opens in the app | compiled for that SoC (no Gemma 4) | `mediatek_npu: true` |
 | Intel Lunar/Panther Lake | Windows x64 | compiled for that processor | none |
+| Apple Core AI (experimental) | macOS 27+ on Apple silicon | Core AI | none |
+| NVIDIA TensorRT-RTX (experimental) | Linux x64, Windows x64 | generic, compiled on the device | `nvidia_npu: true` |
 
 - A bundle compiled for an NPU (`…_qualcomm_sm8750.litertlm`, read from the file before any engine exists) runs on that NPU only: it is the default when `preferredBackend` is unset, `gpu`/`cpu` throw `LiteRtLmBundleException`, and an unreachable NPU throws `BackendInitException` at once.
-- A generic bundle never runs on an NPU: `npu` falls back to GPU, then CPU, with a notice (refused with `backendFallback: false`).
+- A generic bundle runs on an NPU only with `nvidia_npu: true`; elsewhere `npu` falls back to GPU, then CPU, with a notice (refused with `backendFallback: false`).
 - An NPU bundle is compiled for one context (`requiredMaxTokens` on the catalog variant). `maxTokens` is not raised to 1024 there as on CPU and GPU: keep it at or below that value.
 - Prefer a **Gemma 4** bundle. Most Gemma 3 bundles for Qualcomm and Intel read only the start of a long prompt, with no error (LiteRT-LM#3508); of the published Qualcomm 1B files only `…_sm8850` reads all of it. On MediaTek keep the whole prompt within one prefill chunk (128 tokens for Gemma 3 1B `…_mt6989`): past it the answer may ignore the question (LiteRT-LM#4256).
 - A large Intel bundle may copy its weights to `%TEMP%` at every load (5.55 GB for Gemma 4 12B): keep that much free on the system drive and `close()` the model before the app exits. Windows does not check for the Intel NPU before the load, so on a PC without one the error comes from the engine.
@@ -508,7 +510,7 @@ hooks:
       gpu_artisan: true
 ```
 
-Such a bundle then loads through Google's library, on `PreferredBackend.gpu` only (CPU and NPU are refused by name), on Android arm64, iOS devices and Apple-silicon simulators, macOS arm64, Linux x64/arm64 and Windows x64; every other bundle stays on the package's own build, and both can be open in one process. Without the define the load is refused, with the line to add, only after the bundle has been downloaded: set the define before installing a `.gpu` variant. `gpu_artisan_zip: <path>` and `gpu_artisan_ios_zip: <path>` build offline from local copies of Google's zips. On it `ToolChoice.required`, response formats, `InferenceModel.createDecider` and a LoRA adapter are refused; its sessions share one native conversation by replay, a stopped turn is rebuilt from the history instead of rewound, and Gemma 4's `float32` rule above 2,048 tokens is not applied. The native E2B and E4B `.gpu` files have no vision or audio encoder; the 26B takes images, not audio, and is 16.4 GB, a desktop model in practice. On the web none of this applies: `@litert-lm/core` runs Gemma 4's GPU exports itself, with no define (`gemma4E2bIt.webGpu` has images and audio). On macOS a host `flutter test` (no `-d`) of an app with the define fails at the native-assets build (`install_name_tool`) when the app's directory path is longer than 36 bytes (characters, for an ASCII path) (flutter/flutter#194802): use a shorter path, a Linux host, or run host tests without the define. Google's licence and notices ship in `litertlm_dart`'s NOTICES file.
+Such a bundle then loads through Google's library, on `PreferredBackend.gpu` only (CPU and NPU are refused by name), on Android arm64, iOS devices and Apple-silicon simulators, macOS arm64, Linux x64/arm64 and Windows x64; every other bundle stays on the package's own build, and both can be open in one process. Without the define the load is refused, with the line to add, only after the bundle has been downloaded: set the define before installing a `.gpu` variant. `gpu_artisan_zip: <path>` and `gpu_artisan_ios_zip: <path>` build offline from local copies of Google's zips. On it `ToolChoice.required` on Gemma 4, response formats, `InferenceModel.createDecider` and a LoRA adapter are refused; its sessions share one native conversation by replay, a stopped turn is rebuilt from the history instead of rewound, and Gemma 4's `float32` rule above 2,048 tokens is not applied. The native E2B and E4B `.gpu` files have no vision or audio encoder; the 26B takes images, not audio, and is 16.4 GB, a desktop model in practice. On the web none of this applies: `@litert-lm/core` runs Gemma 4's GPU exports itself, with no define (`gemma4E2bIt.webGpu` has images and audio). On macOS a host `flutter test` (no `-d`) of an app with the define fails at the native-assets build (`install_name_tool`) when the app's directory path is longer than 36 bytes (characters, for an ASCII path) (flutter/flutter#194802): use a shorter path, a Linux host, or run host tests without the define. Google's licence and notices ship in `litertlm_dart`'s NOTICES file.
 
 ## Platform setup
 

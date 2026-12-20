@@ -44,11 +44,11 @@ JSObject _conversation() {
           .toJS;
     }).toJS;
   return (JSObject()
-    ..['sendMessageStreaming'] = ((JSAny? message) => iterator).toJS
+    ..['sendMessageStream'] = ((JSAny? message) => iterator).toJS
     ..['cancel'] = (() {
       if (!cancelled.isCompleted) cancelled.complete();
     }).toJS
-    ..['delete'] = (() => Future<void>.value().toJS).toJS);
+    ..['close'] = (() => Future<void>.value().toJS).toJS);
 }
 
 LiteRtLmWebSession _session() => webSessionOver(_conversation());
@@ -115,10 +115,10 @@ void main() {
         StateError('Task failed with state: 7'),
       ).toJS).toJS;
     final conversation = JSObject()
-      ..['sendMessageStreaming'] = ((JSAny? message) => iterator).toJS
+      ..['sendMessageStream'] = ((JSAny? message) => iterator).toJS
       ..['cancel'] = (() {}).toJS
       ..['getTokenCount'] = (() => Future<JSNumber>.value(1.toJS).toJS).toJS
-      ..['delete'] = (() => Future<void>.value().toJS).toJS;
+      ..['close'] = (() => Future<void>.value().toJS).toJS;
     final session = webSessionOver(conversation);
     await session.addQueryChunk(const Message(text: 'Hi', isUser: true));
 
@@ -146,14 +146,14 @@ void main() {
         StateError('Max number of tokens reached, the context window is full.'),
       ).toJS).toJS;
     final conversation = JSObject()
-      ..['sendMessageStreaming'] = ((JSAny? message) {
+      ..['sendMessageStream'] = ((JSAny? message) {
         sent++;
         return iterator;
       }).toJS
       ..['cancel'] = (() {}).toJS
       // The history holds the whole window.
       ..['getTokenCount'] = (() => Future<JSNumber>.value(4096.toJS).toJS).toJS
-      ..['delete'] = (() => Future<void>.value().toJS).toJS;
+      ..['close'] = (() => Future<void>.value().toJS).toJS;
     final session = webSessionOver(conversation, maxTokens: 4096);
 
     for (final text in ['A long message.', 'Short.']) {

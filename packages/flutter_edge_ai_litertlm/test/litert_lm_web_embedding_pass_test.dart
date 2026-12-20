@@ -211,6 +211,7 @@ LiteRtLmWebEmbedderConfig _config(
   String modelPath = 'blob:eg2',
   Set<EmbeddingModality> media = const {},
   int visionTokensPerImage = 140,
+  int? minVisionTokensPerImage,
   List<String>? resolved,
   List<String>? revoked,
   LiteRtLmWebBackend? backend,
@@ -228,6 +229,7 @@ LiteRtLmWebEmbedderConfig _config(
   revokeUrl: (url) => revoked?.add(url),
   declaredMedia: {for (final m in media) embedderModalityOf(m)},
   visionTokensPerImage: visionTokensPerImage,
+  minVisionTokensPerImage: minVisionTokensPerImage,
   backend: backend ?? LiteRtLmWebBackend.gpu,
 );
 
@@ -235,8 +237,14 @@ LiteRtLmWebEmbeddingPass _pass(
   _FakeRuntime runtime, {
   Set<EmbeddingModality> media = const {},
   int visionTokensPerImage = 140,
+  int? minVisionTokensPerImage,
 }) => LiteRtLmWebEmbeddingPass(
-  _config(runtime, media: media, visionTokensPerImage: visionTokensPerImage),
+  _config(
+    runtime,
+    media: media,
+    visionTokensPerImage: visionTokensPerImage,
+    minVisionTokensPerImage: minVisionTokensPerImage,
+  ),
 );
 
 /// A PNG header, enough for core's sniffer.
@@ -323,6 +331,41 @@ void main() {
       final runtime = _FakeRuntime()..neverTruncates = true;
       final pass = _pass(runtime);
       expect((await pass.load()).maxInputTokens, isNull);
+      await pass.close();
+    });
+
+    for (final (budget, smallest, allowed) in [
+      (140, 70, {70, 140}),
+      (140, null, {140}),
+      (70, 70, {70}),
+    ]) {
+      test('a load with $budget tokens per image that prepared from $smallest '
+          'takes $allowed for one request', () async {
+        final runtime = _FakeRuntime();
+        final pass = _pass(
+          runtime,
+          media: {EmbeddingModality.image},
+          visionTokensPerImage: budget,
+          minVisionTokensPerImage: smallest,
+        );
+        final info = await pass.load();
+        expect(runtime.engine.settings.minVisionTokensPerImage, smallest);
+        expect(info.requestVisionTokensPerImage, allowed);
+        for (final asked in [null, ...allowed]) {
+          runtime.engine.calls.clear();
+          await pass.embed(
+            EmbeddingInput(images: [_png], visionTokensPerImage: asked),
+            TaskType.none,
+          );
+          expect(runtime.engine.calls.single.$2.visionTokensPerImage, asked);
+        }
+        await pass.close();
+      });
+    }
+
+    test('without images no request takes a budget', () async {
+      final pass = _pass(_FakeRuntime());
+      expect((await pass.load()).requestVisionTokensPerImage, isNull);
       await pass.close();
     });
 

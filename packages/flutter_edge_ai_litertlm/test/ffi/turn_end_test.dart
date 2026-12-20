@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai_litertlm/src/adapter/ffi_inference_model.dart';
 import 'package:flutter_edge_ai_litertlm/src/reported_engine_turn.dart'
-    show liteRtLmCompletedTurnEnd;
+    show liteRtLmTurnReport;
 import 'package:litertlm_dart/internal_io.dart' hide ActivationDataType;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:litertlm_dart/internal.dart' hide ActivationDataType;
@@ -439,17 +439,34 @@ void main() {
     );
   });
 
-  test('liteRtLmCompletedTurnEnd: each record, and the guess without one', () {
+  test('liteRtLmTurnReport: the record first, then the finish reason where '
+      'it is certain, else a guess that is not exact', () {
     for (final end in [...NativeLastTurnEnd.values, null]) {
-      for (final cap in [null, 64]) {
-        final guess = cap == null ? TurnEnd.endOfSequence : TurnEnd.outputLimit;
-        expect(liteRtLmCompletedTurnEnd(end, cap), switch (end) {
-          NativeLastTurnEnd.completed => TurnEnd.endOfSequence,
-          NativeLastTurnEnd.outputLimit => TurnEnd.outputLimit,
-          NativeLastTurnEnd.contextLimit ||
-          NativeLastTurnEnd.contextFull => TurnEnd.contextLimit,
-          _ => guess,
-        }, reason: '$end, cap $cap');
+      for (final reason in ['stop', 'max_tokens', 'tool_calls', null]) {
+        for (final cap in [null, 64]) {
+          final exact = switch (end) {
+            NativeLastTurnEnd.completed => TurnEnd.endOfSequence,
+            NativeLastTurnEnd.outputLimit => TurnEnd.outputLimit,
+            NativeLastTurnEnd.contextLimit ||
+            NativeLastTurnEnd.contextFull => TurnEnd.contextLimit,
+            _ when reason == 'max_tokens' => TurnEnd.contextLimit,
+            _ when reason == 'stop' && cap == null => TurnEnd.endOfSequence,
+            _ => null,
+          };
+          final report = liteRtLmTurnReport(
+            end,
+            finishReason: reason,
+            maxOutputTokens: cap,
+          );
+          final why = '$end, $reason, cap $cap';
+          expect(report.exactEnd, exact, reason: why);
+          expect(
+            report.end,
+            exact ??
+                (cap == null ? TurnEnd.endOfSequence : TurnEnd.outputLimit),
+            reason: why,
+          );
+        }
       }
     }
   });

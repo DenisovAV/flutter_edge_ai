@@ -4,7 +4,7 @@
 // and the web runtime's pure-Dart half (the page lock, the session config,
 // the EmbeddingGemma 2 web embedder over an injected runtime). No dart:io, no
 // dart:ffi, no dart:js_interop: VM tests import it. For this repository's
-// packages only: no compatibility promise to anyone else, but no 0.20.x
+// packages only: no compatibility promise to anyone else, but no 0.21.x
 // release breaks what a published package of this repository uses from it.
 library;
 
@@ -45,6 +45,7 @@ export 'src/runtime/npu_stacks.dart'
     show
         NpuStack,
         androidLibFileName,
+        embeddingGemma2NpuMeasured,
         googleTensorNpuLibs,
         nativeAssetId,
         npuSentenceList,
@@ -86,6 +87,7 @@ export 'src/runtime/native_hosts.dart'
         liteRtLmEmbeddingGpuAbis,
         liteRtLmEmbeddingGpuMeasured,
         liteRtLmEmbeddingGpuRefusedAbis,
+        liteRtLmEmbeddingGpuVisionAbis,
         liteRtLmNativeAbis;
 export 'src/api/conversation.dart'
     show
@@ -95,7 +97,8 @@ export 'src/api/conversation.dart'
         turnFailureCause;
 export 'src/api/embedding_engine_config.dart'
     show checkEmbeddingRequest, embedderInputOfContents;
-export 'src/api/message.dart' show messageJson, messageRawJson, toolsJson;
+export 'src/api/message.dart'
+    show isEndOfTurn, messageJson, messageRawJson, toolsJson;
 export 'src/api/config.dart' show samplerFor;
 export 'src/ffi/native_turns.dart'
     show LiteRtLmTurnCancelledException, LiteRtLmTurnClosedException;

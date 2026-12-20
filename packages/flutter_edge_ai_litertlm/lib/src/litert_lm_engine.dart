@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show FileSystemException;
 
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:litertlm_dart/internal_io.dart'
@@ -14,8 +15,11 @@ import 'package:litertlm_dart/internal_io.dart'
         LlmModelFamily,
         gpuActivationFor,
         liteRtLmEncoderOnNpu,
+        liteRtLmOnDeviceNpuCompile,
         liteRtLmTextCandidates,
         readEngineBundle,
+        readLlmModelFamily,
+        runtimeLog,
         GpuActivationDecision,
         tryReadBundleActivationDeclaration;
 import 'package:litertlm_dart/litertlm_dart.dart' as lm;
@@ -39,7 +43,9 @@ import 'thinking_token_budget.dart';
 /// Minimum context window (`max_num_tokens`) of a CPU or GPU `.litertlm`
 /// load: litertlm_dart's [lm.minCpuGpuContextTokens], where the floor is
 /// applied (`Engine.create`). `maxTokens` is the CONTEXT WINDOW, not the
-/// reply length; cap a reply with `maxOutputTokens` on the session.
+/// reply length; cap a reply with `maxOutputTokens` on the session, which
+/// counts the thinking too: a thinking turn with a small cap can end with no
+/// answer.
 const int kMinLitertlmContextTokens = minCpuGpuContextTokens;
 
 /// LiteRT-LM (.litertlm) inference engine. Pure factory: builds and returns a
@@ -63,7 +69,9 @@ class LiteRtLmEngine
 
   /// Whether a model that fails to load on its backend is tried on the next
   /// one the model file allows: npu → gpu → cpu, gpu → cpu (the default). A
-  /// generic bundle is never tried on the NPU, so `npu` starts at the GPU.
+  /// generic bundle is tried on the NPU only where a vendor compiles it on the
+  /// device (NVIDIA TensorRT-RTX on Linux x64 and Windows x64, with
+  /// `nvidia_npu: true`); elsewhere `npu` starts at the GPU for it.
   ///
   /// With false, a load makes exactly one attempt — on `preferredBackend`, or
   /// on the GPU when none is given — and a failure throws a
@@ -80,12 +88,13 @@ class LiteRtLmEngine
   final bool backendFallback;
 
   /// The minimum severity of LiteRT-LM's own native log, set before every
-  /// engine this one creates, on Android, iOS, macOS, Linux and Windows. The level is process-wide: engines with
-  /// different values override each other, and null leaves whatever level the
-  /// process has, LiteRT-LM's default until an engine sets one. Other native
-  /// loggers in the process (LiteRT's, the GPU and NPU drivers') are not
-  /// covered. Above `info`, debug builds lose the INFO lines from which a
-  /// failed create names the backend a model requires.
+  /// engine this one creates, on Android, iOS, macOS, Linux and Windows. The
+  /// level is process-wide: engines with different values override each other,
+  /// and null leaves whatever level the process has, LiteRT-LM's default until
+  /// an engine sets one. Other native loggers in the process (LiteRT's, the
+  /// GPU and NPU drivers') are not covered. Above `info`, debug builds lose
+  /// the INFO lines from which a failed create names the backend a model
+  /// requires.
   final LiteRtLmLogLevel? nativeLogLevel;
 
   /// The most tokens one generation may spend thinking, in every model this
@@ -105,18 +114,15 @@ class LiteRtLmEngine
   /// default), so a budget that can act is below both, with room left for
   /// the answer. LiteRT-LM caps the first channel the bundle declares
   /// (`thought` on the Gemma 4 bundles); a bundle that declares none is not
-  /// capped, and loading one with a budget prints a warning. On the GPU it
-  /// slows the decoding of the whole generation (Gemma 4 E2B: about a fifth
-  /// on an M5 Pro, about 40% on an NVIDIA L4); on the CPU no cost was
-  /// measured.
+  /// capped, and the first message with thinking on prints a warning. On the
+  /// GPU it slows the decoding of the whole generation, by about 20 to 40%.
   ///
   /// It is fixed when the engine is registered: a second `LiteRtLmEngine`
   /// with another budget does not replace the first. To change it, close the
   /// model, call `FlutterEdgeAi.reset()`, which drops every registration, and
   /// `initialize` again with every provider the app uses. Between 1 and
   /// 0x7fffffff: a value outside throws [ArgumentError] when a model loads.
-  /// The web engine accepts it and ignores it: its runtime has no such
-  /// setting.
+  /// A session's own `thinkingTokenBudget` replaces it.
   final int? thinkingTokenBudget;
 
   @override
@@ -177,12 +183,29 @@ class LiteRtLmEngine
     // floor and the GPU activation rules.
     final read = await readEngineBundle(config.modelPath);
     final bundle = read.info;
+    // A generic bundle asked on the NPU: tried there only where a vendor
+    // compiles it on the device (NVIDIA TensorRT-RTX on Linux x64 and
+    // Windows x64, with nvidia_npu) and its stack and device answer; the
+    // same rule and answer as Engine.create's (litertlm_dart). This only
+    // decides whether npu is a candidate: Engine.create chooses the vendor
+    // again for the npu attempt and checks the bundle's claim there; the
+    // stack (manifest) and device probe answers are cached, so the second
+    // choice reads nothing again.
+    final onDeviceCompile = await liteRtLmOnDeviceNpuCompile(
+      path: config.modelPath,
+      bundle: bundle,
+      backend: config.preferredBackend?.toRuntime,
+      supportImage: config.supportImage,
+      supportAudio: config.supportAudio,
+      host: host.npuHost(),
+    );
     final candidates = liteRtLmTextCandidates(
       path: config.modelPath,
       bundle: bundle,
       preferredBackend: config.preferredBackend?.toRuntime,
       backendFallback: backendFallback,
       abi: host.abi,
+      onDeviceCompile: onDeviceCompile,
     );
 
     lm.Backend backendOf(PreferredBackend backend) => switch (backend) {
@@ -312,6 +335,7 @@ class LiteRtLmEngine
       fileType: spec.fileType,
       supportImage: config.supportImage,
       supportAudio: config.supportAudio,
+      supportVideo: bundle != null && await _takesVideo(config, engine),
       multimodalOrder: config.multimodalOrder,
       maxConcurrentSessions: config.maxConcurrentSessions,
       thinkingTokenBudget: thinkingTokenBudget,
@@ -331,14 +355,17 @@ class LiteRtLmEngine
               npuVendor: engineNpuVendor(engine),
               androidGpu: androidGpu,
             ),
-      toolChoiceRefusal: engineRunsGpuArtisan(engine)
-          ? engineToolChoiceRefusal(engine)
-          : liteRtLmToolChoiceRefusal(
-              abi: host.abi,
-              backend: activeBackend,
-              npuVendor: engineNpuVendor(engine),
-              androidGpu: androidGpu,
-            ),
+      // The engine's own refusal first (GPU_ARTISAN, or a bundle of a family
+      // whose tool choice LiteRT-LM drops), so a session is refused when it
+      // opens, not at its first message.
+      toolChoiceRefusal:
+          engineToolChoiceRefusal(engine) ??
+          liteRtLmToolChoiceRefusal(
+            abi: host.abi,
+            backend: activeBackend,
+            npuVendor: engineNpuVendor(engine),
+            androidGpu: androidGpu,
+          ),
       onClose: () {}, // no-op: core resets its own state via addCloseListener
     );
   }
@@ -386,6 +413,26 @@ class LiteRtLmEngine
       declaresActivation: declares,
       maxNumTokens: config.maxTokens,
     );
+  }
+
+  /// Whether the engine takes video: LiteRT-LM reads video frames with the
+  /// image encoder, on Qwen4 bundles only.
+  static Future<bool> _takesVideo(
+    RuntimeConfig config,
+    lm.Engine engine,
+  ) async {
+    if (!config.supportImage || engine.visionBackend == null) return false;
+    try {
+      return await readLlmModelFamily(config.modelPath) == LlmModelFamily.qwen4;
+    } on Object catch (e) {
+      if (e is! FileSystemException &&
+          e is! FormatException &&
+          e is! RangeError) {
+        rethrow;
+      }
+      runtimeLog('[LiteRtLmEngine] video is off, the model type is unread: $e');
+      return false;
+    }
   }
 }
 

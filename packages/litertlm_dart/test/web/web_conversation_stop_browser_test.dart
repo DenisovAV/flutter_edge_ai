@@ -433,7 +433,7 @@ void main() {
 
       await exchange(conversation, 'Two', 'Dos');
 
-      expect(prefaceMessages(1), [
+      expect(prefaceMessages(2), [
         {'role': 'user', 'content': 'One'},
         assistantPart('Uno'),
       ]);
@@ -627,26 +627,33 @@ void main() {
       expect(list('sent'), ['One']);
     });
 
-    test('after the last chunk: the reply ends, and the next message goes '
-        'to the same conversation with no exchange added twice', () async {
-      final pieces = <Message>[];
-      final reply = conversation
-          .sendMessageStream(Message.user('One'))
-          .forEach(pieces.add);
-      await settle();
-      js('__step', 'Uno');
-      js('__generated');
-      await settle();
-      conversation.cancel();
-      await reply;
+    test(
+      'after the last chunk: on 0.21.0 the reply ends, and the next '
+      'message goes to a rebuilt conversation with that exchange once',
+      () async {
+        final pieces = <Message>[];
+        final reply = conversation
+            .sendMessageStream(Message.user('One'))
+            .forEach(pieces.add);
+        await settle();
+        js('__step', 'Uno');
+        js('__generated');
+        await settle();
+        conversation.cancel();
+        await reply;
 
-      await exchange(conversation, 'Two', 'Dos');
+        await exchange(conversation, 'Two', 'Dos');
 
-      expect(pieces.single.text, 'Uno');
-      expect(count('cancels'), 1);
-      expect(list('conversationOptions'), hasLength(1));
-      expect(list('sent'), ['One', 'Two']);
-    });
+        expect(pieces.single.text, 'Uno');
+        expect(count('cancels'), 1);
+        expect(list('conversationOptions'), hasLength(2));
+        expect(prefaceMessages(1), [
+          {'role': 'user', 'content': 'One'},
+          assistantPart('Uno'),
+        ]);
+        expect(list('sent'), ['One', 'Two']);
+      },
+    );
   });
 
   group('a stream that rejects', () {
@@ -797,8 +804,8 @@ void main() {
         'the conversation at the first refusal that counts it', () async {
       setOnPage('tokenCount', 4090);
       await exchange(conversation, 'One', 'Uno');
-      // The history overflows: refused without counts, so nothing is learnt
-      // and the conversation is rebuilt.
+      // The history overflows: refused without counts, so the
+      // conversation is rebuilt.
       expect(
         await refused('Hi', '__contextFull'),
         errorWith<ContextFullException>('Send a shorter message'),
@@ -820,8 +827,8 @@ void main() {
       expect(list('sent'), ['One', 'Hi', 'Hi']);
     });
 
-    test('room one token above the overhead learnt is final too: a message\'s '
-        'text takes a token', () async {
+    test('room one token above a message\'s overhead is final too: its text '
+        'takes a token', () async {
       setOnPage('tokenCount', 4088);
       await exchange(conversation, 'One', 'Uno');
       await refused('Hi', '__contextFull');
@@ -833,7 +840,7 @@ void main() {
     });
 
     test(
-      'room larger than the overhead learnt keeps the conversation going',
+      'room larger than a message\'s overhead keeps the conversation going',
       () async {
         setOnPage('tokenCount', 4000);
         await exchange(conversation, 'One', 'Uno');
@@ -867,50 +874,8 @@ void main() {
       );
     });
 
-    test('the largest overhead learnt holds', () async {
-      setOnPage('tokenCount', 4000);
-      await exchange(conversation, 'One', 'Uno');
-      await refused('Hi', '__contextFull');
-      // At least 11 tokens of template (30 tokens, 19 bytes), then a refusal
-      // that alone bounds it at 7.
-      await refused('Hello there, friend', '__tooLong', '4030,4096');
-      await refused('Hi', '__tooLong', '4009,4096');
-      setOnPage('tokenCount', 4084);
-      await exchange(conversation, 'Two', 'Dos');
-
-      // 12 tokens of room are within the 11 learnt, plus one.
-      expect(
-        await refused('Hi', '__contextFull'),
-        errorWith<ContextFullException>('of this conversation is full'),
-      );
-    });
-
-    test('a rebuilt conversation refused before it prefilled still counts '
-        'the history it replays', () async {
-      setOnPage('tokenCount', 4000);
-      await exchange(conversation, 'One', 'Uno');
-      await refused('Hi', '__contextFull');
-      // Refused on the rebuilt conversation before anything was prefilled:
-      // it counts 0, and teaches nothing (no count).
-      await refused('Hi', '__contextFull');
-
-      // The next rebuild still replays 4000 tokens, so this count is 9 for
-      // 'Hi': 96 tokens of room take a message.
-      expect(
-        await refused('Hi', '__tooLong', '4009,4096'),
-        errorWith<ContextFullException>('Send a shorter message'),
-      );
-      // Had the count been read as 0, the overhead learnt would be 4007, and
-      // this conversation, back to counting 4000, would end here.
-      await exchange(conversation, 'Two', 'Dos');
-      expect(
-        await refused('Hi', '__contextFull'),
-        errorWith<ContextFullException>('Send a shorter message'),
-      );
-    });
-
-    test('a new conversation\'s first refusal, which counts its preface too, '
-        'teaches nothing', () async {
+    test('a new conversation whose preface leaves no room ends at its first '
+        'refusal', () async {
       final prefaced = await engine.createConversation(
         ConversationConfig(initialMessages: [Message.user('Remember this.')]),
       );
@@ -923,69 +888,87 @@ void main() {
 
       expect(
         await reply,
-        errorWith<ContextFullException>('Send a shorter message'),
+        errorWith<ContextFullException>('of this conversation is full'),
       );
     });
 
-    test('a rebuild of a conversation that never prefilled teaches nothing: '
-        'what it replays has no count', () async {
-      setOnPage('tokenCount', 4000);
-      final prefaced = await engine.createConversation(
-        ConversationConfig(initialMessages: [Message.user('Remember this.')]),
-      );
-      Future<Object?> refusedOn(String text, String how, [String? counts]) {
-        final reply = prefaced
-            .sendMessageStream(Message.user(text))
-            .drain<void>()
-            .then<Object?>((_) => null, onError: (Object e) => e);
-        return settle().then((_) {
-          js(how, counts);
-          return reply;
-        });
-      }
+    /// 0.21.0's refusal of a message behind what the conversation holds.
+    String noSpace(int held, int input) =>
+        'Not enough space left in the context window for the input: $held '
+        'tokens in the context + $input input tokens >= 4096 max number of '
+        'tokens.';
 
-      // Refused before anything was prefilled, then refused again on the
-      // rebuild, whose count holds the preface (4000 tokens) too.
-      await refusedOn('Long', '__contextFull');
-      await refusedOn('Hi', '__tooLong', '4009,4096');
-      // A shorter turn is answered, and the history counts 4000.
-      await exchange(prefaced, 'Short', 'Ok');
-
-      // 96 tokens of room take a message.
+    test('a message refused for the space the history leaves is too long, and '
+        'a shorter one is answered', () async {
+      await exchange(conversation, 'One', 'Uno');
       expect(
-        await refusedOn('Hi', '__contextFull'),
+        await refused('word ' * 20, '__fail', noSpace(4020, 90)),
         errorWith<ContextFullException>('Send a shorter message'),
+      );
+      expect(lastEnd(), web.NativeLastTurnEnd.contextFull);
+
+      await exchange(conversation, 'Short', 'Ok');
+    });
+
+    test('a message refused for the space the history leaves ends the '
+        'conversation when no message would fit it', () async {
+      await exchange(conversation, 'One', 'Uno');
+      expect(
+        await refused('Hi', '__fail', noSpace(4090, 9)),
+        errorWith<ContextFullException>('of this conversation is full'),
       );
     });
 
-    test(
-      'a refused message with a part that is not text teaches nothing',
-      () async {
-        setOnPage('tokenCount', 4090);
-        await exchange(conversation, 'One', 'Uno');
-        await refused('Hi', '__contextFull');
-        final reply = web
-            .conversationHandle(conversation)
-            .chatRawMessage(
-              jsonEncode({
-                'role': 'user',
-                'content': [
-                  {'type': 'text', 'text': 'Hi'},
-                  {'type': 'tool_response', 'name': 'f', 'response': 1},
-                ],
-              }),
-            )
-            .drain<void>()
-            .then<Object?>((_) => null, onError: (Object e) => e);
-        await settle();
-        js('__tooLong', '4099,4096');
+    test('a history that no longer fits after a stop ends the conversation at '
+        'the next refusal', () async {
+      setOnPage('cancelBlocksHistory', true);
+      addTearDown(() => setOnPage('cancelBlocksHistory', false));
+      setOnPage('tokenCount', 4000);
+      await exchange(conversation, 'One', 'Uno');
+      // The stopped reply filled the window; nothing counts it.
+      await stoppedExchange(conversation, 'Two', 'Do');
 
-        expect(
-          await reply,
-          errorWith<ContextFullException>('Send a shorter message'),
-        );
-      },
-    );
+      expect(
+        await refused('Three', '__tooLong', '4110,4096'),
+        errorWith<ContextFullException>('of this conversation is full'),
+      );
+    });
+
+    test('a refused message with a part that is not text does not end the '
+        'conversation: its tokens are not bounded by its text', () async {
+      setOnPage('resolvedVisionBackend', backendId('GPU'));
+      final engine = await web.createWebEngine(
+        EngineConfig(
+          modelPath: 'blob:https://example.com/model',
+          backend: const Backend.gpu(),
+          visionBackend: const Backend.gpu(),
+        ),
+        pageLock: web.LiteRtLmPageLock(),
+      );
+      final conversation = await engine.createConversation();
+      setOnPage('tokenCount', 4090);
+      await exchange(conversation, 'One', 'Uno');
+      final reply = web
+          .conversationHandle(conversation)
+          .chatRawMessage(
+            jsonEncode({
+              'role': 'user',
+              'content': [
+                {'type': 'text', 'text': 'Hi'},
+                {'type': 'image', 'blob': 'AA=='},
+              ],
+            }),
+          )
+          .drain<void>()
+          .then<Object?>((_) => null, onError: (Object e) => e);
+      await settle();
+      js('__tooLong', '4099,4096');
+
+      expect(
+        await reply,
+        errorWith<ContextFullException>('Send a shorter message'),
+      );
+    });
 
     test('a rebuild the runtime refuses for it is a ContextFullException, '
         'and so is every later message', () async {
@@ -1070,7 +1053,16 @@ void main() {
 
       await expectLater(
         conversation.sendMessageStream(Message.user('Two')),
-        failsRebuild('History unavailable'),
+        emitsError(
+          isA<TurnFailedException>().having(
+            (e) => '${web.turnFailureCause(e)}',
+            'cause',
+            allOf(
+              contains('History unavailable'),
+              contains('cannot be used until a rebuild succeeds'),
+            ),
+          ),
+        ),
       );
 
       expect(
@@ -1174,6 +1166,89 @@ void main() {
     await engine.close();
   });
 
+  // getTokenCount() and clone() enter the module, and a stop before them makes
+  // them rebuild the conversation there: a close must not pull the
+  // conversation, and the engine behind it, from under either.
+  group('a close while a call that is no reply is in the module', () {
+    late web.Engine engine;
+    late Conversation conversation;
+    setUp(() async {
+      engine = await webEngine();
+      conversation = await engine.createConversation();
+    });
+
+    Future<Object?> outcome(Future<Object?> call) =>
+        call.then<Object?>((v) => v, onError: (Object e) => e);
+
+    // The stopped conversation, the rebuilt one, and a clone's own.
+    for (final (name, call, deletes) in [
+      ('getTokenCount', () => conversation.getTokenCount(), 2),
+      ('clone', () => conversation.clone(), 3),
+    ]) {
+      test('$name rebuilding: the engine is deleted after the rebuild, and '
+          'each conversation once', () async {
+        await stoppedExchange(conversation, 'One', 'Un');
+        setOnPage('holdConversation', true);
+        final ended = outcome(call());
+        await settle();
+
+        final closing = engine.close();
+        await settle();
+        expect(count('engineDeletes'), 0);
+        expect(count('conversationDeletes'), 0);
+        js('__releaseConversations');
+        await closing;
+        await ended;
+
+        expect(count('engineDeletes'), 1);
+        expect(count('conversationDeletes'), deletes);
+      });
+    }
+
+    test('getTokenCount waiting on the runtime: the conversation is deleted '
+        'after it', () async {
+      await exchange(conversation, 'One', 'Uno');
+      setOnPage('holdFence', true);
+      final counted = outcome(conversation.getTokenCount());
+      await settle();
+
+      final closing = conversation.close();
+      await settle();
+      expect(count('conversationDeletes'), 0);
+      js('__releaseFences');
+      await closing;
+
+      expect(await counted, 7);
+      expect(count('conversationDeletes'), 1);
+      await engine.close();
+    });
+
+    test('a call that never returns poisons the page, and both the close and '
+        'the call fail with it', () async {
+      web.WebConversationHandle.drainTimeout = const Duration(milliseconds: 50);
+      addTearDown(
+        () => web.WebConversationHandle.drainTimeout = const Duration(
+          seconds: 30,
+        ),
+      );
+      await exchange(conversation, 'One', 'Uno');
+      setOnPage('holdFence', true);
+      final counted = outcome(conversation.getTokenCount());
+      await settle();
+
+      await printsOf(
+        () => expectLater(
+          conversation.close(),
+          throwsA(errorWith<web.LiteRtLmPagePoisonedError>('Reload the page')),
+        ),
+      );
+      expect(
+        await counted,
+        errorWith<web.LiteRtLmPagePoisonedError>('Reload the page'),
+      );
+    });
+  });
+
   test('a stop while a rebuild fails ends the turn as stopped and logs the '
       'rebuild\'s failure', () async {
     final logged = <String>[];
@@ -1242,6 +1317,45 @@ void main() {
       );
     });
 
+    test('an engine close beside an idle conversation, whose own close waits '
+        'for that generation, fails with the poison', () async {
+      setOnPage('closeOnExecutor', true);
+      final engine = await webEngine();
+      final idle = await engine.createConversation();
+      await exchange(idle, 'One', 'Uno');
+      final conversation = await engine.createConversation();
+      final reply = conversation
+          .sendMessageStream(Message.user('Hello'))
+          .drain<void>()
+          .then<Object?>((_) => null, onError: (Object e) => e);
+      await settle();
+
+      await printsOf(
+        () => expectLater(
+          engine.close().timeout(const Duration(seconds: 5)),
+          throwsA(errorWith<web.LiteRtLmPagePoisonedError>('Reload the page')),
+        ),
+      );
+      await reply;
+      expect(count('engineDeletes'), 0);
+    });
+
+    test('a close after the page was poisoned does not call the runtime, and '
+        'fails with the poison', () async {
+      final lock = web.LiteRtLmPageLock();
+      final engine = await webEngine(lock: lock);
+      final idle = await engine.createConversation();
+      await exchange(idle, 'One', 'Uno');
+      final stuck = await lock.acquire();
+      await printsOf(() async => lock.poisonFor(stuck, 'A test held it.'));
+
+      await expectLater(
+        idle.close(),
+        throwsA(errorWith<web.LiteRtLmPagePoisonedError>('Reload the page')),
+      );
+      expect(count('conversationDeletes'), 0);
+    });
+
     test('a stream that failed and never leaves the module poisons the page '
         'too', () async {
       final lock = web.LiteRtLmPageLock();
@@ -1288,7 +1402,7 @@ void main() {
             isA<web.LiteRtLmPagePoisonedError>().having(
               (e) => e.message,
               'message',
-              contains('during a rebuild'),
+              contains('before its message was sent'),
             ),
           ),
         ),
@@ -1299,6 +1413,39 @@ void main() {
         errorWith<web.LiteRtLmPagePoisonedError>('Reload the page'),
       );
     });
+
+    for (final (name, hold, rebuilding) in [
+      ('a rebuild', 'holdHistory', true),
+      ('the count before the send', 'holdFence', false),
+    ]) {
+      test('a stop during $name that never ends poisons the page', () async {
+        setOnPage('stuckOnCancel', false);
+        final lock = web.LiteRtLmPageLock();
+        final engine = await webEngine(lock: lock);
+        final conversation = await engine.createConversation();
+        await exchange(conversation, 'One', 'Uno');
+        if (rebuilding) await stoppedExchange(conversation, 'Two', 'Do');
+        setOnPage(hold, true);
+        addTearDown(() => setOnPage(hold, false));
+        final reply = conversation
+            .sendMessageStream(Message.user('Three'))
+            .drain<void>()
+            .then<Object?>((_) => null, onError: (Object e) => e);
+        await settle();
+
+        late Object? error;
+        await printsOf(() async {
+          conversation.cancel();
+          error = await reply.timeout(const Duration(seconds: 5));
+        });
+
+        expect(lock.poison?.message, contains('before its message was sent'));
+        expect(
+          error,
+          errorWith<web.LiteRtLmPagePoisonedError>('Reload the page'),
+        );
+      });
+    }
 
     test(
       'ends the reply a caller awaits with the poisoned page, on close',
@@ -1482,5 +1629,425 @@ void main() {
     await second;
     await reply;
     await engine.close();
+  });
+
+  group('on @litert-lm/core 0.21.0, cancel rejects getHistory and '
+      'getTokenCount', () {
+    late web.Engine engine;
+    setUp(() async {
+      setOnPage('cancelBlocksHistory', true);
+      engine = await webEngine();
+    });
+    tearDown(() => engine.close());
+
+    test('stop mid-reply rebuilds cleanly from recorded exchanges across two '
+        'stops without losing or duplicating exchanges', () async {
+      final conversation = await engine.createConversation(
+        ConversationConfig(systemInstruction: 'Be brief.'),
+      );
+      await exchange(conversation, 'One', 'Uno');
+      await stoppedExchange(conversation, 'Two', 'Do');
+      await exchange(conversation, 'Three', 'Tres');
+      await stoppedExchange(conversation, 'Four', 'Cua');
+
+      await exchange(conversation, 'Five', 'Cinco');
+
+      expect(list('conversationOptions'), hasLength(3));
+      expect(prefaceMessages(2), [
+        {'role': 'system', 'content': 'Be brief.'},
+        userPart('One'),
+        assistantPart('Uno'),
+        userPart('Two'),
+        assistantPart('Do'),
+        userPart('Three'),
+        assistantPart('Tres'),
+        userPart('Four'),
+        assistantPart('Cua'),
+      ]);
+    });
+
+    test('stop after the last chunk rebuilds cleanly with that exchange '
+        'once', () async {
+      final conversation = await engine.createConversation();
+      final reply = conversation
+          .sendMessageStream(Message.user('One'))
+          .drain<void>();
+      await settle();
+      js('__step', 'Uno');
+      js('__generated');
+      await settle();
+      conversation.cancel();
+      await reply;
+
+      await exchange(conversation, 'Two', 'Dos');
+
+      expect(list('conversationOptions'), hasLength(2));
+      expect(prefaceMessages(1), [userPart('One'), assistantPart('Uno')]);
+    });
+
+    test(
+      'clone followed by stop on the clone keeps pre-clone exchanges',
+      () async {
+        final original = await engine.createConversation(
+          ConversationConfig(systemInstruction: 'Be brief.'),
+        );
+        await exchange(original, 'One', 'Uno');
+        final cloned = await original.clone();
+        await stoppedExchange(cloned, 'Two', 'Do');
+
+        await exchange(cloned, 'Three', 'Tres');
+
+        expect(prefaceMessages(1), [
+          {'role': 'system', 'content': 'Be brief.'},
+          userPart('One'),
+          assistantPart('Uno'),
+          userPart('Two'),
+          assistantPart('Do'),
+        ]);
+      },
+    );
+
+    test(
+      'non-cancel historyError still surfaces LiteRtLmNativeException',
+      () async {
+        final conversation = await engine.createConversation();
+        await stoppedExchange(conversation, 'One', 'Un');
+        setOnPage('historyError', 'History unavailable');
+
+        await expectLater(
+          conversation.sendMessageStream(Message.user('Two')),
+          emitsError(
+            isA<TurnFailedException>().having(
+              (e) => '${web.turnFailureCause(e)}',
+              'cause',
+              allOf(
+                contains('History unavailable'),
+                contains('cannot be used until a rebuild succeeds'),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+
+    test(
+      'getTokenCount is preserved across a 0.21.0 cancel and rebuild',
+      () async {
+        setOnPage('tokenCount', 42);
+        final conversation = await engine.createConversation();
+        await exchange(conversation, 'One', 'Uno');
+        expect(await conversation.getTokenCount(), 42);
+
+        await stoppedExchange(conversation, 'Two', 'Do');
+        // Fail the rebuilt turn before any prefill so next.getTokenCount()
+        // returns 0 and only the count before the stop is left.
+        final failed = conversation
+            .sendMessageStream(Message.user('Three'))
+            .drain<void>()
+            .then<Object?>((_) => null, onError: (Object e) => e);
+        await settle();
+        js('__fail', 'boom');
+        expect(await failed, isA<TurnFailedException>());
+
+        expect(list('conversationOptions'), hasLength(2));
+        expect(await conversation.getTokenCount(), 42);
+      },
+    );
+
+    test('getTokenCount after a stop counts the exchanges before it, with no '
+        'count read in between', () async {
+      setOnPage('tokenCount', 42);
+      final conversation = await engine.createConversation();
+      await exchange(conversation, 'One', 'Uno');
+
+      await stoppedExchange(conversation, 'Two', 'Do');
+
+      expect(await conversation.getTokenCount(), 42);
+    });
+
+    test('getTokenCount after a rebuilt conversation answered is its own '
+        'count, also when it is the smaller one', () async {
+      setOnPage('tokenCount', 42);
+      final conversation = await engine.createConversation();
+      await exchange(conversation, 'One', 'Uno');
+      await stoppedExchange(conversation, 'Two', 'Do');
+      setOnPage('tokenCount', 20);
+      await exchange(conversation, 'Three', 'Tres');
+      expect(await conversation.getTokenCount(), 20);
+
+      // And that count is what a second stop falls back to.
+      await stoppedExchange(conversation, 'Four', 'Cua');
+      expect(await conversation.getTokenCount(), 20);
+    });
+
+    test('a second stop falls back to the count read before its own message, '
+        'without the app asking for one', () async {
+      setOnPage('tokenCount', 42);
+      final conversation = await engine.createConversation();
+      await exchange(conversation, 'One', 'Uno');
+      // The count is read before a send: 42 is known from here.
+      await exchange(conversation, 'Two', 'Dos');
+      await stoppedExchange(conversation, 'Three', 'Tr');
+      setOnPage('tokenCount', 20);
+      await exchange(conversation, 'Four', 'Cuatro');
+      await stoppedExchange(conversation, 'Five', 'Cin');
+      expect(await conversation.getTokenCount(), 20);
+    });
+
+    test('getTokenCount of a stopped conversation no rebuild can continue is '
+        'the count before the stop', () async {
+      setOnPage('tokenCount', 42);
+      final conversation = await engine.createConversation();
+      await exchange(conversation, 'One', 'Uno');
+      await stoppedExchange(conversation, 'Two', 'Do');
+      setOnPage(
+        'conversationError',
+        'Max number of tokens reached, the context window is full.',
+      );
+      await expectLater(
+        conversation.getTokenCount(),
+        throwsA(isA<ContextFullException>()),
+      );
+      setOnPage('conversationError', null);
+
+      expect(await conversation.getTokenCount(), 42);
+    });
+
+    test('a count the app read replaces a larger earlier one', () async {
+      setOnPage('tokenCount', 42);
+      final conversation = await engine.createConversation();
+      await exchange(conversation, 'One', 'Uno');
+      expect(await conversation.getTokenCount(), 42);
+      setOnPage('tokenCount', 20);
+      expect(await conversation.getTokenCount(), 20);
+      // The stopped message's own read gives nothing, so only the app's is
+      // left to go by.
+      setOnPage('tokenCount', 0);
+      await stoppedExchange(conversation, 'Two', 'Do');
+      expect(await conversation.getTokenCount(), 20);
+    });
+
+    test(
+      'a message too long for a rebuilt conversation that answered is '
+      'judged by its own count, not the larger one before the stop',
+      () async {
+        setOnPage('maxNumTokens', 100);
+        addTearDown(() => setOnPage('maxNumTokens', 4096));
+        final smallEngine = await web.createWebEngine(
+          webConfig(tokens: 100),
+          pageLock: web.LiteRtLmPageLock(),
+        );
+        addTearDown(smallEngine.close);
+        setOnPage('tokenCount', 100);
+        final conversation = await smallEngine.createConversation();
+        await exchange(conversation, 'One', 'Uno');
+        await stoppedExchange(conversation, 'Two', 'Do');
+        setOnPage('tokenCount', 20);
+        await exchange(conversation, 'Three', 'Tres');
+
+        final tooLong = conversation
+            .sendMessageStream(Message.user('a' * 105))
+            .drain<void>()
+            .then<Object?>((_) => null, onError: (Object e) => e);
+        await settle();
+        js('__tooLong', '110,100');
+        expect(await tooLong, isA<ContextFullException>());
+
+        await exchange(conversation, 'Four', 'Cuatro');
+      },
+    );
+
+    test('a stop while the conversation is counted before a send does not '
+        'send the message', () async {
+      final conversation = await engine.createConversation();
+      await exchange(conversation, 'One', 'Uno');
+      setOnPage('holdFence', true);
+      final stopped = conversation
+          .sendMessageStream(Message.user('Two'))
+          .drain<void>();
+      await settle();
+      conversation.cancel();
+      setOnPage('holdFence', false);
+      js('__releaseFences');
+      await stopped;
+      expect(list('sent'), hasLength(1));
+
+      await exchange(conversation, 'Three', 'Tres');
+      expect(list('sent'), hasLength(2));
+    });
+
+    test('cancel during _settleEmptyTurn forces a rebuild on the next '
+        'turn', () async {
+      final conversation = await engine.createConversation();
+      setOnPage('holdHistory', true);
+      final first = conversation
+          .sendMessageStream(Message.user('One'))
+          .drain<void>();
+      await settle();
+      // Close stream with no content chunks -> enters _settleEmptyTurn.
+      js('__end');
+      await settle();
+      expect(count('historyReads'), 1);
+
+      conversation.cancel();
+      // Release history showing an empty reply to 'One'.
+      js('__releaseHistories');
+      await first;
+
+      // Next send must rebuild instead of hitting the cancelled conversation.
+      setOnPage('holdHistory', false);
+      await exchange(conversation, 'Two', 'Dos');
+      expect(list('conversationOptions'), hasLength(2));
+      expect(prefaceMessages(1), [userPart('One'), assistantPart('')]);
+    });
+
+    test('content-less end-of-turn chunk without content still runs '
+        '_settleEmptyTurn', () async {
+      final conversation = await engine.createConversation();
+      final reply = conversation
+          .sendMessageStream(Message.user('One'))
+          .drain<void>();
+      await settle();
+      js('__chunk', '{"role":"assistant","finish_reason":"stop"}');
+      js('__endRefused');
+
+      await expectLater(
+        reply,
+        throwsA(
+          isA<TurnFailedException>().having(
+            (e) => '${web.turnFailureCause(e)}',
+            'cause',
+            contains('refused the message without a reason'),
+          ),
+        ),
+      );
+      expect(count('historyReads'), 1);
+    });
+
+    test('local chunk fault followed by cancel does not record partial reply '
+        'into _completed', () async {
+      final conversation = await engine.createConversation();
+      await exchange(conversation, 'One', 'Uno');
+
+      setOnPage('stuckOnCancel', true);
+      final sub = conversation.sendMessageStream(Message.user('Two'));
+      final done = expectLater(
+        sub,
+        emitsThrough(
+          emitsError(
+            isA<TurnFailedException>().having(
+              (e) => '${web.turnFailureCause(e)}',
+              'cause',
+              contains('could not read a chunk'),
+            ),
+          ),
+        ),
+      );
+      await settle();
+      js('__step', 'partial');
+      await settle();
+      js('__unwritable');
+      await settle();
+      conversation.cancel();
+      js('__end');
+      await done;
+      setOnPage('stuckOnCancel', false);
+
+      await exchange(conversation, 'Three', 'Tres');
+      expect(list('conversationOptions'), hasLength(2));
+      expect(prefaceMessages(1), [userPart('One'), assistantPart('Uno')]);
+    });
+
+    test('local chunk fault followed by cancel rejecting via onError does not '
+        'record partial reply or clobber rebuild cause', () async {
+      final conversation = await engine.createConversation();
+      await exchange(conversation, 'One', 'Uno');
+
+      setOnPage('stuckOnCancel', true);
+      final sub = conversation.sendMessageStream(Message.user('Two'));
+      final done = expectLater(
+        sub,
+        emitsThrough(
+          emitsError(
+            isA<TurnFailedException>().having(
+              (e) => '${web.turnFailureCause(e)}',
+              'cause',
+              contains('could not read a chunk'),
+            ),
+          ),
+        ),
+      );
+      await settle();
+      js('__step', 'partial');
+      await settle();
+      js('__unwritable');
+      await settle();
+      conversation.cancel();
+      js('__fail', 'Task cancelled');
+      await done;
+      setOnPage('stuckOnCancel', false);
+
+      await exchange(conversation, 'Three', 'Tres');
+      expect(list('conversationOptions'), hasLength(2));
+      expect(prefaceMessages(1), [userPart('One'), assistantPart('Uno')]);
+
+      // Companion check: _rebuildCause is not clobbered to 'a stopped reply'.
+      final conversation2 = await engine.createConversation();
+      await exchange(conversation2, 'One', 'Uno');
+      setOnPage('stuckOnCancel', true);
+      final faulted = conversation2
+          .sendMessageStream(Message.user('Two'))
+          .drain<void>()
+          .catchError((Object _) {});
+      await settle();
+      js('__step', 'partial');
+      await settle();
+      js('__unwritable');
+      await settle();
+      conversation2.cancel();
+      js('__fail', 'Task cancelled');
+      await faulted;
+      setOnPage('stuckOnCancel', false);
+      setOnPage('conversationErrorAfter', 3);
+
+      await expectLater(
+        conversation2.sendMessageStream(Message.user('Three')),
+        emitsError(
+          isA<TurnFailedException>().having(
+            (e) => '${web.turnFailureCause(e)}',
+            'cause',
+            contains('after a reply litertlm_dart could not read'),
+          ),
+        ),
+      );
+    });
+
+    test('per-message ThinkingConfig without budget overrides conversation '
+        'thinkingTokenBudget', () async {
+      final conversation = await engine.createConversation(
+        ConversationConfig(
+          thinkingConfig: ThinkingConfig(
+            enableThinking: true,
+            thinkingTokenBudget: 64,
+          ),
+        ),
+      );
+      final done = conversation
+          .sendMessageStream(
+            Message.user('Think freely'),
+            thinkingConfig: ThinkingConfig(enableThinking: true),
+          )
+          .drain<void>();
+      await settle();
+      js('__step', 'ok');
+      js('__end');
+      await done;
+
+      final opts = list('sendOptions');
+      expect(opts, hasLength(1));
+      expect(opts.single, {
+        'thinkingConfig': {'enableThinking': true},
+      });
+    });
   });
 }

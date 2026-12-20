@@ -73,16 +73,11 @@ void main() {
         return (symbols[name] ?? (throw ArgumentError('no export $name')))
             .cast<T>();
       });
-    Pointer<
-      NativeFunction<
-        Void Function(Pointer<Void>, Pointer<Char>, Uint8, Pointer<Char>)
-      >
-    >?
-    callback;
+    Pointer<NativeFunction<StreamCallbackV2Native>>? callback;
     client.streamForTest(
-      createProxy: (dartCallback, _, _, _, _, outProxyFn) {
+      createProxy: (dartCallback, _, _, _, _, _, _, outProxyFn) {
         callback = dartCallback;
-        outProxyFn.value = dartCallback;
+        outProxyFn.value = dartCallback.cast();
         return Pointer.fromAddress(0x20);
       },
       freeString: calloc.free,
@@ -99,8 +94,22 @@ void main() {
     sendOffMainIsolate = (_) async {
       callback!
           .asFunction<
-            void Function(Pointer<Void>, Pointer<Char>, int, Pointer<Char>)
-          >()(nullptr, 'Paris'.toNativeUtf8().cast(), 1, nullptr);
+            void Function(
+              Pointer<Void>,
+              Pointer<Char>,
+              int,
+              Pointer<Char>,
+              Pointer<Char>,
+              Pointer<Char>,
+            )
+          >()(
+        nullptr,
+        'Paris'.toNativeUtf8().cast(),
+        1,
+        nullptr,
+        nullptr,
+        nullptr,
+      );
       return (code: 0, message: null, micros: 0);
     };
 

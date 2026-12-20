@@ -35,14 +35,14 @@ const gpuArtisanIosZipUserDefine = 'gpu_artisan_ios_zip';
 const gpuArtisanIosZipName = 'CLiteRTLM.xcframework.zip';
 
 /// The LiteRT-LM release Google's library comes from.
-const gpuArtisanLiteRtLmVersion = '0.20.1';
+const gpuArtisanLiteRtLmVersion = '0.21.0';
 
 /// The release asset holding the C API library of every platform.
-const gpuArtisanZipName = 'litert_lm_c_api-1.1.0.zip';
+const gpuArtisanZipName = 'litert_lm_c_api-1.2.0.zip';
 
 /// Google's library of each target the hook bundles: the release asset it is
-/// in, its SHA256 once unzipped as published ([sha256], read from the v0.20.1
-/// assets on 2026-12-04), and the SHA256 of the file the hook bundles
+/// in, its SHA256 once unzipped as published ([sha256], read from the v0.21.0
+/// assets on 2026-12-19), and the SHA256 of the file the hook bundles
 /// ([bundledSha256]: the same, except an iOS slice, which the hook relabels
 /// to minos 13.0 and edits to keep its weak definitions private). Keyed by
 /// the `Abi.current()` spelling, the iOS simulator as `ios_sim_arm64`. The one
@@ -51,45 +51,45 @@ const Map<String, ({String asset, String sha256, String bundledSha256})>
 gpuArtisanPublishedLibraries = {
   'android_arm64': (
     asset: gpuArtisanZipName,
-    sha256: '82d1dca88a2564247e9808b6e564223b2a2b2985482660ef1b036d62fb7e8b81',
+    sha256: 'd2b3a55166ccb14c81ce8042b713abf4f53d471fc6eb7e95fa71a919dda6a11b',
     bundledSha256:
-        '82d1dca88a2564247e9808b6e564223b2a2b2985482660ef1b036d62fb7e8b81',
+        'd2b3a55166ccb14c81ce8042b713abf4f53d471fc6eb7e95fa71a919dda6a11b',
   ),
   'ios_arm64': (
     asset: gpuArtisanIosZipName,
-    sha256: '1cc41c1db0fce887f3d3b7efb4cd32bf8bbf773aa1c052e3ee7b98f9f3dcfa6c',
+    sha256: '5f8f57d763ce1ecbff5470a467739f498a00f16bdc305b3383bd646cd59282f0',
     bundledSha256:
-        'fae56e286f9c2993adbc35d680bdc3f3f7abb9b129b0b9fc214cc9ef68a243da',
+        '6d6de9be1acb490357fc22ba2e699681bb3c766d90971cd63d43a02e7ebe16ef',
   ),
   'ios_sim_arm64': (
     asset: gpuArtisanIosZipName,
-    sha256: '8bf2f839c929e7a68c51258c36b34f8f15e6fd3276ca67c1e9fe95b29e8bced4',
+    sha256: 'c652a72b4e8e6f21ea35e4dc8d06570169d84329de03d500b67103ebe9608b15',
     bundledSha256:
-        'd8e1e34393cb50c06a99cb651895c459dae40278262d10f2a5fb3dd6ea19ccba',
+        'a759c56a65d40a996388f947835e83b3f33dc1cea94a049138abb55a1d812eb2',
   ),
   'linux_arm64': (
     asset: gpuArtisanZipName,
-    sha256: '57f2c9b38f081a033fc89c6f957c6f87bbc20d7939e39680667e295d6bb68b94',
+    sha256: 'b1d50f2adce0ea6fce51ab1b83ca368a1d24f3c97e02d3e81f5cbff3e337d7fa',
     bundledSha256:
-        '57f2c9b38f081a033fc89c6f957c6f87bbc20d7939e39680667e295d6bb68b94',
+        'b1d50f2adce0ea6fce51ab1b83ca368a1d24f3c97e02d3e81f5cbff3e337d7fa',
   ),
   'linux_x64': (
     asset: gpuArtisanZipName,
-    sha256: '1eaa28dce3cb2c7df6d6c779382a7bd82c6ab7d10a7290b1ee674479bdc65268',
+    sha256: 'eac2c95f99e3df8314a21bd77de9c1fa32712636f75f8b93149f22e2feb4fa2f',
     bundledSha256:
-        '1eaa28dce3cb2c7df6d6c779382a7bd82c6ab7d10a7290b1ee674479bdc65268',
+        'eac2c95f99e3df8314a21bd77de9c1fa32712636f75f8b93149f22e2feb4fa2f',
   ),
   'macos_arm64': (
     asset: gpuArtisanZipName,
-    sha256: '46607735b1f0f4955515cb2b73a2dec3e8476e7fa2d9418fa588292209d7ae81',
+    sha256: 'c4c329e95cd43fc9e2cc9efa44e25d754079871ca60587bd16975dba98e5f0c5',
     bundledSha256:
-        '46607735b1f0f4955515cb2b73a2dec3e8476e7fa2d9418fa588292209d7ae81',
+        'c4c329e95cd43fc9e2cc9efa44e25d754079871ca60587bd16975dba98e5f0c5',
   ),
   'windows_x64': (
     asset: gpuArtisanZipName,
-    sha256: '1b4ae1fd12da5389e5781090d21e808764987f6ac773b6daf4d4997ba2efced1',
+    sha256: 'e5afec834fdc71f57fa14bea29db90725aa0b0b8ad80bed74a2d74402c507f18',
     bundledSha256:
-        '1b4ae1fd12da5389e5781090d21e808764987f6ac773b6daf4d4997ba2efced1',
+        'e5afec834fdc71f57fa14bea29db90725aa0b0b8ad80bed74a2d74402c507f18',
   ),
 };
 
@@ -196,9 +196,8 @@ String gpuArtisanUnreadBundle(String modelPath) =>
 
 /// Whether [message], a failed turn's error, is LiteRT-LM saying the context
 /// window is full: a decode that filled it (`RESOURCE_EXHAUSTED`) or an input
-/// that does not fit what is left (`INVALID_ARGUMENT`). Read only when the
-/// library keeps no turn-end record (Google's GPU_ARTISAN library), the
-/// texts measured with it on LiteRT-LM 0.20.1 (2026-12-04).
+/// that does not fit what is left (`INVALID_ARGUMENT`). Read where LiteRT-LM
+/// keeps no turn-end record: Google's GPU_ARTISAN library and the web runtime.
 bool isLiteRtLmContextFullMessage(String message) =>
     message.contains(
       'Max number of tokens reached, the context window is '
@@ -207,6 +206,10 @@ bool isLiteRtLmContextFullMessage(String message) =>
     message.contains(
       'Input token ids are too long. Exceeding the maximum '
       'number of tokens allowed',
+    ) ||
+    message.contains(
+      'Not enough space left in the context window for the '
+      'input',
     );
 
 var _gpuArtisanLimitsNoted = false;

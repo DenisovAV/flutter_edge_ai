@@ -63,11 +63,7 @@ void main() {
     addTearDown(() => sessionCloneOff = previous);
 
     final client = LiteRtLmFfiClient()
-      ..streamForTest(
-        createProxy: (_, _, _, _, _, _) => nullptr,
-        freeString: (_) {},
-        destroyProxy: (_) {},
-      )
+      ..streamForTest(freeString: (_) {}, destroyProxy: (_) {})
       ..bindingsForTest = LiteRtLmBindings.fromLookup(
         <T extends NativeType>(String name) => symbols[name]!.cast<T>(),
       )
@@ -130,7 +126,7 @@ void main() {
 
     final client = LiteRtLmFfiClient()
       ..streamForTest(
-        createProxy: (callback, _, _, _, _, outProxyFn) {
+        createSessionProxy: (callback, _, _, _, _, outProxyFn) {
           outProxyFn.value = callback;
           return Pointer.fromAddress(0x99);
         },

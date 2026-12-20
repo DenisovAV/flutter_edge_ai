@@ -5,6 +5,8 @@ import 'package:meta/meta.dart' show visibleForTesting;
 import '../runtime/types.dart';
 
 import '../runtime/npu_stacks.dart';
+import 'apple_coreai_npu.dart' show appleCoreAiHostRefusal;
+import 'nvidia_npu.dart' show nvidiaHostRefusal;
 
 /// Why this device cannot run [vendor]'s NPU stack on [operatingSystem], or
 /// null when it can — the vendor's device probe, through [probes], worded for
@@ -81,6 +83,24 @@ String? npuUnreachable(
       'NpuStack.intel has no device probe for $operatingSystem',
     ),
   },
+  NpuStack.appleCoreAi => switch (operatingSystem) {
+    'macos' => switch (probes.macosAppleCoreAi()) {
+      null => null,
+      final error => 'Apple Core AI cannot run here: $error',
+    },
+    _ => throw StateError(
+      'NpuStack.appleCoreAi has no device probe for $operatingSystem',
+    ),
+  },
+  NpuStack.nvidiaTensorRtRtx => switch (operatingSystem) {
+    'linux' || 'windows' => switch (probes.nvidiaTensorRtRtx()) {
+      null => null,
+      final error => 'NVIDIA TensorRT-RTX cannot run here: $error',
+    },
+    _ => throw StateError(
+      'NpuStack.nvidiaTensorRtRtx has no device probe for $operatingSystem',
+    ),
+  },
 };
 
 /// Why no NPU is on offer on [abi]: no vendor this package dispatches to runs
@@ -107,6 +127,16 @@ abstract interface class NpuProbes {
   /// Whether this Linux machine can run the Qualcomm NPU stack: null when it
   /// can, else why not.
   String? linuxQualcommNpu();
+
+  /// Whether this Mac can run Apple Core AI: null on Apple silicon with
+  /// macOS 27 or later and Core AI's framework, else why not
+  /// (`appleCoreAiDeviceRefusal`).
+  String? macosAppleCoreAi();
+
+  /// Whether this machine can run NVIDIA TensorRT-RTX: null when the CUDA
+  /// driver loads, reports CUDA 12.9 or later and its device 0 has compute
+  /// capability 8.6-8.9 or 12.x, else why not (`nvidiaDeviceRefusal`).
+  String? nvidiaTensorRtRtx();
 }
 
 /// The probes of this process, each run once per isolate: the answer cannot
@@ -127,7 +157,21 @@ final class _PlatformNpuProbes implements NpuProbes {
 
   @override
   String? linuxQualcommNpu() => _linuxQualcommNpuError;
+
+  @override
+  String? macosAppleCoreAi() =>
+      (_appleCoreAiProbe ??= (appleCoreAiHostRefusal(),)).$1;
+
+  @override
+  String? nvidiaTensorRtRtx() =>
+      (_nvidiaProbe ??= (nvidiaHostRefusal(Platform.operatingSystem),)).$1;
 }
+
+/// The Apple Core AI probe's answer: null when it passed, else why not.
+(String?,)? _appleCoreAiProbe;
+
+/// The NVIDIA probe's answer: null when it passed, else why not.
+(String?,)? _nvidiaProbe;
 
 /// Whether the FastRPC probe has run in this isolate. Lets a test prove it did
 /// not run on a host where its answer is irrelevant.
@@ -363,6 +407,13 @@ String whereNpuRuns(NpuStack vendor) => switch (vendor) {
         'hooks.user_defines.litertlm_dart.$mediatekNpuUserDefine: '
         'true)',
   NpuStack.intel => 'on Windows (Intel LunarLake/PantherLake)',
+  NpuStack.appleCoreAi =>
+    'on Apple silicon Macs with macOS 27 or later (experimental), with a '
+        'bundle compiled for Apple Core AI',
+  NpuStack.nvidiaTensorRtRtx =>
+    'NVIDIA RTX GPUs (compute capability 8.6-8.9 or 12.x) on Linux x64 and '
+        'Windows x64 (in apps built with '
+        'hooks.user_defines.litertlm_dart.$nvidiaNpuUserDefine: true)',
 };
 
 /// The backends to try, in order, for a [preferredBackend] request, the NPU

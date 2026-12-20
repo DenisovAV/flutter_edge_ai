@@ -101,6 +101,7 @@ LiteRtLmWebEmbedder fakeEmbedder(
   Set<EmbedderModality> media = const {},
   String file = 'embeddinggemma-2-740m.litertlm',
   int maxInputLength = 1024,
+  int? minVisionTokensPerImage,
 }) => LiteRtLmWebEmbedder(
   LiteRtLmWebEmbedderConfig(
     modelPath: 'blob:eg2',
@@ -110,5 +111,6 @@ LiteRtLmWebEmbedder fakeEmbedder(
     revokeUrl: (_) {},
     declaredMedia: media,
     maxInputLength: maxInputLength,
+    minVisionTokensPerImage: minVisionTokensPerImage,
   ),
 );

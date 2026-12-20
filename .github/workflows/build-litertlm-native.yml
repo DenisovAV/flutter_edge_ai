@@ -28,7 +28,7 @@ jobs:
     name: Linux x86_64
     if: ${{ !inputs.qualcomm_dispatch_linux_only }}
     # Pin to ubuntu-22.04 (glibc 2.35, GCC 12 libstdc++) for broader
-    # compatibility. Everything built here is clang-17 against this runner's
+    # compatibility. Everything built here is clang-18 against this runner's
     # libstdc++: libLiteRtLm.so, and from LiteRT-LM v0.20.0 also libLiteRt.so
     # and libLiteRtWebGpuAccelerator.so, which upstream no longer ships
     # prebuilt (c57b9ae0). Each may need up to GLIBC_2.35, GLIBCXX_3.4.30 and
@@ -47,11 +47,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install clang-17 (XNNPACK AVX-VNNI requires >=15)
+      - name: Install clang-18
+        # clang-18, as upstream's ubuntu:24.04 CI: from LiteRT-LM 0.21 ML Drift
+        # asks __builtin_cpu_supports("f16c") (x86_64) and YNNPACK's SME2 dot
+        # kernels include arm_sme.h (arm64); clang-17 has neither.
         run: |
-          wget -qO- https://apt.llvm.org/llvm.sh | sudo bash -s -- 17
-          sudo ln -sf /usr/bin/clang-17 /usr/bin/clang
-          sudo ln -sf /usr/bin/clang++-17 /usr/bin/clang++
+          wget -qO- https://apt.llvm.org/llvm.sh | sudo bash -s -- 18
+          sudo ln -sf /usr/bin/clang-18 /usr/bin/clang
+          sudo ln -sf /usr/bin/clang++-18 /usr/bin/clang++
           clang --version
 
       - name: Clone LiteRT-LM
@@ -63,7 +66,7 @@ jobs:
           # Only Dawn comes from upstream's prebuilt/. Up to native-v0.19.1
           # Google's prebuilt libGemmaModelConstraintProvider.so did too; from
           # native-v0.20.0 the tool-call constraints are built with
-          # LLGuidance (patch_c_api.sh section 29) and no provider ships.
+          # LLGuidance (upstream's only provider since d5077e4e; patch_c_api.sh section 29 before) and no provider ships.
           git lfs pull --include="prebuilt/linux_x86_64/*"
 
       - name: Patch C API
@@ -100,7 +103,7 @@ jobs:
 
       - name: Build libStreamProxy.so
         run: |
-          gcc -shared -fPIC -o /tmp/libStreamProxy.so \
+          gcc -shared -fPIC -pthread -o /tmp/libStreamProxy.so \
             packages/litertlm_dart/native/litert_lm/stream_proxy.c
 
       - name: Collect artifacts
@@ -116,6 +119,14 @@ jobs:
           # that links it, stripped or not.)
           if grep -a -q '17TopKWebGpuSampler' artifacts/libLiteRtLm.so; then
             echo "::error::libLiteRtLm.so links the TopK WebGPU sampler (section 20 did not apply)"; exit 1
+          fi
+          # From LiteRT-LM f7ebb646 (in 9fb36391) a sampler or tensor-buffer copy
+          # that uses Dawn loads it through LiteRT's webgpu_dawn_loader. With
+          # section 20 nothing in libLiteRtLm uses Dawn (the accelerator, a
+          # library of its own, links it), so the loader must not be linked
+          # in: its log line is in every build that links it.
+          if grep -a -q -e 'Loaded WebGPU Dawn runtime from' -e 'libwebgpu_dawn.so' artifacts/libLiteRtLm.so; then
+            echo "::error::libLiteRtLm.so links LiteRT's webgpu_dawn_loader"; exit 1
           fi
           # litert_runtime_link_mode=dynamic keeps the LiteRt C API OUT of
           # libLiteRtLm, so libLiteRt.so and the accelerator are hard runtime
@@ -150,9 +161,8 @@ jobs:
           }
           pick_built libLiteRt.so c
           pick_built libLiteRtWebGpuAccelerator.so runtime/accelerators/gpu
-          # Only Dawn comes from upstream's prebuilt/ now (the constraint
-          # provider it also holds is linked by nothing: patch_c_api.sh
-          # section 29). A LiteRT runtime or accelerator back in there means
+          # Only Dawn comes from upstream's prebuilt/ now (it has held no
+          # constraint provider since upstream 644308d7). A LiteRT runtime or accelerator back in there means
           # upstream ships one again: decide which copy ships rather than
           # letting a glob pick.
           shopt -s nullglob
@@ -181,7 +191,7 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq patchelf
           chmod u+w artifacts/*.so   # Bazel outputs and git-lfs files are read-only; patchelf edits in place
           # No constraint provider: libLiteRtLm.so must neither NEED nor name
-          # one (LLGuidance constraints, patch_c_api.sh section 29).
+          # one (LLGuidance constraints).
           # `strings … || true` passes on a missing or empty file.
           if [ ! -s artifacts/libLiteRtLm.so ]; then
             echo "::error::artifacts/libLiteRtLm.so is missing or empty"
@@ -248,11 +258,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install clang-17 (XNNPACK compatibility)
+      - name: Install clang-18
+        # clang-18, as upstream's ubuntu:24.04 CI: from LiteRT-LM 0.21 ML Drift
+        # asks __builtin_cpu_supports("f16c") (x86_64) and YNNPACK's SME2 dot
+        # kernels include arm_sme.h (arm64); clang-17 has neither.
         run: |
-          wget -qO- https://apt.llvm.org/llvm.sh | sudo bash -s -- 17
-          sudo ln -sf /usr/bin/clang-17 /usr/bin/clang
-          sudo ln -sf /usr/bin/clang++-17 /usr/bin/clang++
+          wget -qO- https://apt.llvm.org/llvm.sh | sudo bash -s -- 18
+          sudo ln -sf /usr/bin/clang-18 /usr/bin/clang
+          sudo ln -sf /usr/bin/clang++-18 /usr/bin/clang++
           clang --version
 
       - name: Clone LiteRT-LM
@@ -262,7 +275,7 @@ jobs:
           # Only Dawn comes from upstream's prebuilt/. Up to native-v0.19.1
           # Google's prebuilt libGemmaModelConstraintProvider.so did too; from
           # native-v0.20.0 the tool-call constraints are built with
-          # LLGuidance (patch_c_api.sh section 29) and no provider ships.
+          # LLGuidance (upstream's only provider since d5077e4e; patch_c_api.sh section 29 before) and no provider ships.
           git lfs pull --include="prebuilt/linux_arm64/*"
 
       - name: Patch C API
@@ -297,35 +310,6 @@ jobs:
             '@litert//litert/c:litert_runtime_c_api_so' \
             '@litert//litert/runtime/accelerators/gpu:ml_drift_webgpu_accelerator_so'
 
-      - name: Test SentencePiece NUL pieces (patch_c_api.sh section 17)
-        # A byte-level BPE vocabulary carries NUL-byte pieces (Qwen3-0.6B,
-        # FastVLM-0.5B: "\0"; Phi-4-mini-instruct also "\0\0"). LiteRT-LM
-        # v0.19.0's own patch accepts only the one-byte piece; section 17
-        # restores ours on top. Run here because nothing else exercises it:
-        # section 17 was dropped once on the strength of FastVLM alone.
-        run: |
-          cd /tmp/LiteRT-LM
-          bazelisk test -c opt --strip=always \
-            --define=litert_runtime_link_mode=dynamic \
-            --test_output=errors \
-            '//support/tokenizer:sentencepiece_nul_piece_test'
-
-      - name: Test the thinking constraint's user bitmap copy (patch_c_api.sh section 26)
-        # With thinking on, the first decode step of a turn with tools copies
-        # the tool constraint's bitmap. Up to native-v0.19.1 that bitmap came
-        # from Google's prebuilt provider (libc++), and on Windows reading its
-        # vector's end() aborted the process. From native-v0.20.0 the
-        # constraint is LLGuidance's, built here (section 29); section 26
-        # still copies the words the vocabulary needs from data(), which is
-        # right for either. Upstream's test plus a bitmap holding more words
-        # than its vocabulary needs.
-        run: |
-          cd /tmp/LiteRT-LM
-          bazelisk test -c opt --strip=always \
-            --define=litert_runtime_link_mode=dynamic \
-            --test_output=errors \
-            '//runtime/components/constrained_decoding:thinking_budget_constraint_test'
-
       - name: Test the CPU conversation switch (patch_c_api.sh section 42)
         # Section 42 hands the live host-memory KV cache / state to the
         # outgoing conversation instead of deep-copying it (#920), and puts
@@ -335,7 +319,9 @@ jobs:
         # ours. The executor target also holds two
         # PrefillExceeds*StateEntriesErrorTest cases that fail with or
         # without section 42 (section 23 reports RESOURCE_EXHAUSTED), so the
-        # filter keeps them out; resource_manager_test runs whole.
+        # filter keeps them out; resource_manager_test runs whole, and so does
+        # upstream's resource_manager_checksum_fake_lm_test (f2cd25b1: a clone
+        # keeps its context when its origin switches, clears or replaces its own).
         run: |
           cd /tmp/LiteRT-LM
           bazelisk test -c opt --strip=always \
@@ -346,11 +332,13 @@ jobs:
           bazelisk test -c opt --strip=always \
             --define=litert_runtime_link_mode=dynamic \
             --test_output=errors \
-            '//runtime/framework/resource_management:resource_manager_test'
+            '//runtime/framework/resource_management:resource_manager_test' \
+            '//runtime/framework/resource_management:resource_manager_checksum_fake_lm_test'
           # A gtest filter that selects nothing still passes, so the step
           # prints each target's cases and fails on a target that ran none.
           for t in runtime/executor/llm_litert_compiled_model_executor_test \
-                   runtime/framework/resource_management/resource_manager_test; do
+                   runtime/framework/resource_management/resource_manager_test \
+                   runtime/framework/resource_management/resource_manager_checksum_fake_lm_test; do
             log="bazel-testlogs/$t/test.log"
             echo "== $t"
             grep -E '^\[       OK \]' "$log"
@@ -359,7 +347,7 @@ jobs:
 
       - name: Build libStreamProxy.so
         run: |
-          gcc -shared -fPIC -o /tmp/libStreamProxy.so \
+          gcc -shared -fPIC -pthread -o /tmp/libStreamProxy.so \
             packages/litertlm_dart/native/litert_lm/stream_proxy.c
 
       - name: Collect artifacts
@@ -375,6 +363,14 @@ jobs:
           # that links it, stripped or not.)
           if grep -a -q '17TopKWebGpuSampler' artifacts/libLiteRtLm.so; then
             echo "::error::libLiteRtLm.so links the TopK WebGPU sampler (section 20 did not apply)"; exit 1
+          fi
+          # From LiteRT-LM f7ebb646 (in 9fb36391) a sampler or tensor-buffer copy
+          # that uses Dawn loads it through LiteRT's webgpu_dawn_loader. With
+          # section 20 nothing in libLiteRtLm uses Dawn (the accelerator, a
+          # library of its own, links it), so the loader must not be linked
+          # in: its log line is in every build that links it.
+          if grep -a -q -e 'Loaded WebGPU Dawn runtime from' -e 'libwebgpu_dawn.so' artifacts/libLiteRtLm.so; then
+            echo "::error::libLiteRtLm.so links LiteRT's webgpu_dawn_loader"; exit 1
           fi
           # litert_runtime_link_mode=dynamic keeps the LiteRt C API OUT of
           # libLiteRtLm, so libLiteRt.so and the accelerator are hard runtime
@@ -409,9 +405,8 @@ jobs:
           }
           pick_built libLiteRt.so c
           pick_built libLiteRtWebGpuAccelerator.so runtime/accelerators/gpu
-          # Only Dawn comes from upstream's prebuilt/ now (the constraint
-          # provider it also holds is linked by nothing: patch_c_api.sh
-          # section 29). A LiteRT runtime or accelerator back in there means
+          # Only Dawn comes from upstream's prebuilt/ now (it has held no
+          # constraint provider since upstream 644308d7). A LiteRT runtime or accelerator back in there means
           # upstream ships one again: decide which copy ships rather than
           # letting a glob pick.
           shopt -s nullglob
@@ -440,7 +435,7 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq patchelf
           chmod u+w artifacts/*.so   # Bazel outputs and git-lfs files are read-only; patchelf edits in place
           # No constraint provider: libLiteRtLm.so must neither NEED nor name
-          # one (LLGuidance constraints, patch_c_api.sh section 29).
+          # one (LLGuidance constraints).
           # `strings … || true` passes on a missing or empty file.
           if [ ! -s artifacts/libLiteRtLm.so ]; then
             echo "::error::artifacts/libLiteRtLm.so is missing or empty"
@@ -547,7 +542,7 @@ jobs:
           # Only Dawn comes from upstream's prebuilt/. Up to native-v0.19.1
           # Google's prebuilt libGemmaModelConstraintProvider.dll did too; from
           # native-v0.20.0 the tool-call constraints are built with
-          # LLGuidance (patch_c_api.sh section 29) and no provider ships.
+          # LLGuidance (upstream's only provider since d5077e4e; patch_c_api.sh section 29 before) and no provider ships.
           git lfs pull --include="prebuilt/windows_x86_64/*"
 
       - name: Patch C API
@@ -601,8 +596,15 @@ jobs:
           $env:PATH = "C:\Program Files\Git\usr\bin;$env:PATH"
           $env:BAZEL_SH = "C:\Program Files\Git\usr\bin\bash.exe"
           cd C:\LiteRT-LM
+          # --config=windows_x86_64: from LiteRT-LM fbcf97da (in the 0.21 pin)
+          # /arch:AVX2 lives in build:windows_x86_64, no longer in build:windows,
+          # and the Git Bash --shell_executable is gone from .bazelrc (BAZEL_SH
+          # above provides the genrule shell). Without the config the x64 build
+          # silently loses AVX2. Every Bazel invocation here passes it, so the
+          # dispatch build reuses the runtime's configuration.
           bazel --output_base="$env:BAZEL_OUTPUT_BASE" `
             build -c opt `
+            --config=windows_x86_64 `
             --linkopt=/OPT:REF --linkopt=/OPT:ICF `
             --build_tag_filters='-nowindows' `
             --features=compiler_param_file `
@@ -637,8 +639,15 @@ jobs:
           $env:PATH = "C:\Program Files\Git\usr\bin;$env:PATH"
           $env:BAZEL_SH = "C:\Program Files\Git\usr\bin\bash.exe"
           cd C:\LiteRT-LM
+          # --config=windows_x86_64: from LiteRT-LM fbcf97da (in the 0.21 pin)
+          # /arch:AVX2 lives in build:windows_x86_64, no longer in build:windows,
+          # and the Git Bash --shell_executable is gone from .bazelrc (BAZEL_SH
+          # above provides the genrule shell). Without the config the x64 build
+          # silently loses AVX2. Every Bazel invocation here passes it, so the
+          # dispatch build reuses the runtime's configuration.
           bazel --output_base="$env:BAZEL_OUTPUT_BASE" `
             build -c opt `
+            --config=windows_x86_64 `
             --linkopt=/OPT:REF --linkopt=/OPT:ICF `
             --build_tag_filters='-nowindows' `
             --features=compiler_param_file `
@@ -653,6 +662,7 @@ jobs:
             Write-Host "First pass exited $LASTEXITCODE — retrying against the warm cache"
             bazel --output_base="$env:BAZEL_OUTPUT_BASE" `
               build -c opt `
+              --config=windows_x86_64 `
               --linkopt=/OPT:REF --linkopt=/OPT:ICF `
               --build_tag_filters='-nowindows' `
               --features=compiler_param_file `
@@ -719,9 +729,9 @@ jobs:
           # and our MSVC build of it crashed the first GPU decode
           # (0xC0000409). Section 20 leaves it out and no sampler DLL ships, so
           # GPU decoding samples on the CPU.
-          # From v0.20.0 upstream's prebuilt/ holds only the constraint provider,
-          # which no longer ships (LLGuidance constraints, section 29), and
-          # webgpu_dawn.dll (c57b9ae0; cea62fa2 deleted libwebgpu_dawn.dll).
+          # Upstream's prebuilt/ holds only webgpu_dawn.dll (c57b9ae0;
+          # cea62fa2 deleted libwebgpu_dawn.dll, 644308d7 the constraint
+          # provider).
           # libLiteRt.dll and the WebGPU accelerator are ours, built above from
           # LiteRT at the tag's pin. A LiteRT runtime or accelerator back in
           # prebuilt/ means upstream ships one again: decide which copy ships
@@ -790,7 +800,7 @@ jobs:
             throw "artifacts\webgpu_dawn.dll is not upstream's prebuilt Dawn"
           }
           # No constraint provider: LiteRtLm.dll must neither import nor name
-          # one (LLGuidance constraints, patch_c_api.sh section 29).
+          # one (LLGuidance constraints).
           if (-not (Test-Path artifacts\LiteRtLm.dll) -or (Get-Item artifacts\LiteRtLm.dll).Length -eq 0) {
             throw 'artifacts\LiteRtLm.dll is missing or empty'
           }
@@ -967,7 +977,7 @@ jobs:
           # The checks above prove the SDK agrees with itself; this is the release
           # LiteRT pin's openvino_version.bzl names (npu_build_consistency_test.dart
           # holds the two equal).
-          $ovRelease = '2026.5.0-23816'
+          $ovRelease = '2026.5.0-23836'
           if ($sdkRelease -ne $ovRelease) {
             throw "the OpenVino SDK Bazel fetched is $sdkRelease; the LiteRT pin names $ovRelease"
           }
@@ -990,16 +1000,16 @@ jobs:
           # app); npu_build_consistency_test.dart holds them to intelNpuLibs.
           # Update both with $ovRelease.
           $ovSha256 = @{
-            'openvino.dll' = '1c4027f38b8d152a367fcba9be4237d2ee4b414c69a8a5876deb13d3b62557f3'
-            'openvino_intel_npu_compiler.dll' = '626bd5864f505d6d4250468c0d13508e8d0b720e053bc511bd2ace81e9f086c5'
-            'openvino_intel_npu_compiler_loader.dll' = 'a9a8d45fc0fc6655ba6ff25c829c1297c00bb01cb229602c87c198f3c1056988'
-            'openvino_intel_npu_plugin.dll' = '0720161a3929a4029ad6b90be681c0331ced1fbc5c0071ba9f4d688edaaa5e45'
-            'openvino_intel_npu_vm_runtime.dll' = '3f85a1572f803465c920ac4b5a09f8cd902b0a4baa5aebef9a8d2eb24786a609'
-            'openvino_tensorflow_lite_frontend.dll' = '21675b003e1e224c8e4a4fa037cbad4bc8244ba20dec4cba69eba89aa03dccf5'
-            'tbb12.dll' = '411d4bf7f30db5cdae57d8243735c5d15a461dd6965208afce20dcb8c0d6c67c'
-            'tbbbind_2_5.dll' = 'b19638acd76775910a9d347d27cef3c733a080fc98e7e65a409cd32de15fb9e2'
-            'tbbmalloc.dll' = 'd059279b79637b1ea27fee5f9349f8f0e9ef8fc0f1f9360b6088c80cca9e1f95'
-            'tbbmalloc_proxy.dll' = '24e362d1be6807df5c5abe894b81a451ca7d882e02f2322deadcb7458a3df31d'
+            'openvino.dll' = '42d47ad41020dab7cff4193693087ecc1dcd5e3f59e31cf2628223d87e275f35'
+            'openvino_intel_npu_compiler.dll' = '37c07a47e877c74fdf6b6f173e989fefb6b49b0bd1ca66eaacd2efad17041268'
+            'openvino_intel_npu_compiler_loader.dll' = '854df3d1ba8fcf1bd5d2f04298b93f8ef6d62545d127c3eab49e7451d2c7aa59'
+            'openvino_intel_npu_plugin.dll' = '947de71398b9e4216a4e95b87a45cc65f4a90a452e0bd46dc2fea43aedc0e3fd'
+            'openvino_intel_npu_vm_runtime.dll' = 'a79b794c73d66311ce7888c8ac7da63720f5e3978d647c04ecbfbd3893acb9bf'
+            'openvino_tensorflow_lite_frontend.dll' = '449e848a297e56d28d83d4394601fe225ae7a7e02e73a45333629b5811b2a9bb'
+            'tbb12.dll' = '6f3bfbd21b5893310c9221cca65cd4aad531f0d20b44f406300f4b9b1b2239a1'
+            'tbbbind_2_5.dll' = '46c18251e2bf22da017cbecc66eb6b08ccf57fb8a9379772079bae54ef340d23'
+            'tbbmalloc.dll' = '22bc723ed825056e9d1584c2eaadcf32e5b62ca6869a6a56318080f6f627b0be'
+            'tbbmalloc_proxy.dll' = 'ed9103b32a62b50173b9ab5c97759e5370827f065f225789a2ae72f6cb031245'
           }
           $staged = (@($ovDlls.Name | Sort-Object -Unique) -join ', ')
           $pinned = (@($ovSha256.Keys | Sort-Object) -join ', ')

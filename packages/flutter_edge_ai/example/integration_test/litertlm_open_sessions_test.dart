@@ -99,12 +99,21 @@ final _log = <String>[];
 void _result(String line) =>
     debugPrint('RESULT open_sessions/$_backendName $line');
 
+/// A reply is the model's words only: the chunk that ends a turn (its finish
+/// reason and statistics), shown or replayed as text, is copied by the model
+/// into every later reply.
+void _expectNoEndOfTurnChunk(String reply) {
+  expect(reply, isNot(contains('finish_reason')));
+  expect(reply, isNot(contains('executor_stats')));
+}
+
 Future<String> _ask(InferenceModelSession s, String text) async {
   await s.addQueryChunk(Message(text: text, isUser: true));
   final reply = await s.getResponse();
   debugPrint(
     '[open/$_backendName] "$text" -> "${reply.replaceAll('\n', ' ')}"',
   );
+  _expectNoEndOfTurnChunk(reply);
   return reply;
 }
 
@@ -130,6 +139,7 @@ Future<(String, TurnEnd, Object?)> _turn(
     '${error == null ? '' : '(${error.runtimeType}) '}'
     '"${reply.length > 60 ? '${'$reply'.substring(0, 60)}…' : reply}"',
   );
+  _expectNoEndOfTurnChunk('$reply');
   return ('$reply', end, error);
 }
 

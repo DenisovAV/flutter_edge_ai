@@ -8,15 +8,14 @@ meta:
 
 flutter_edge_ai runs any model a registered engine runs: `.litertlm`
 (LiteRT-LM), `.task`/`.bin` (MediaPipe), ONNX (ORT-GenAI natively,
-Transformers.js on web), GGUF (llama.cpp), or the OS model (built-in AI). The tables below list the
-models we have run. On desktop (macOS, Windows, Linux) LiteRT-LM models must be
-`.litertlm` — there is no MediaPipe engine there; ONNX models and the OS
-built-in model also run on desktop.
+Transformers.js on web), GGUF (llama.cpp), or the OS model (built-in AI). On
+desktop (macOS, Windows, Linux) there is no MediaPipe engine: use `.litertlm`,
+ONNX, GGUF or the OS model.
 
-For a small custom model, [LiteTune](https://litetune.dev) provides the easier
-end-to-end path from Hugging Face data/checkpoints through fine-tuning,
-`.litertlm` conversion, verification, and bundling. It is alpha software, so
-verify the converted model on the devices and backends you plan to ship.
+For a small custom model, [LiteTune](https://litetune.dev) goes from Hugging Face
+data and checkpoints through fine-tuning, `.litertlm` conversion, verification and
+bundling. It is alpha software: verify the converted model on the devices and
+backends you plan to ship.
 
 ## Model file types
 
@@ -57,8 +56,7 @@ weights. Add [`flutter_edge_ai_builtin_ai`](/docs/packages), register
 `BuiltInAiEngine()`, and use `ModelFileType.builtIn`. Availability is
 device-gated — Gemini Nano needs a phone on [Google's Prompt API device list](https://developers.google.com/ml-kit/genai#prompt-device), Apple FM needs Apple
 Intelligence enabled on iPhone 15 Pro+/M-series, and Windows needs Windows 11
-25H2+ on Copilot+-class hardware and a packaged app (nothing to configure to
-build — `flutter_local_ai` resolves the Windows App SDK projection itself). On Android
+25H2+ on Copilot+-class hardware and a packaged app. On Android
 the package requires **`minSdk 26`** and Kotlin 2.3.21.
 
 👉 See **[Built-in AI](/docs/builtin-ai)** for the full setup, the availability
@@ -73,8 +71,7 @@ explicitly: `ModelFileType.litertlm` for `.litertlm` files (omitting it routes t
 model to MediaPipe, which cannot read that format), `ModelFileType.task` for
 `.task`, `ModelFileType.binary` for `.bin` and `.tflite`, `ModelFileType.onnx`
 for ONNX models ([`flutter_edge_ai_onnx`](/docs/onnx)), and
-`ModelFileType.builtIn` for OS-provided models. `ModelFileType.gguf` (core
-2.3.2) selects the optional [llama.cpp engine](/docs/llama),
+`ModelFileType.builtIn` for OS-provided models. `ModelFileType.gguf` selects the optional [llama.cpp engine](/docs/llama),
 `flutter_edge_ai_llama`.
 
 </Info>
@@ -83,9 +80,9 @@ for ONNX models ([`flutter_edge_ai_onnx`](/docs/onnx)), and
 
 | Format | Android | iOS | Web | Desktop | Use Case |
 |---|:---:|:---:|:---:|:---:|---|
-| `.gguf` | ✅ | ✅ | ✅ | ✅ | Optional llama.cpp engine; model-provided templates, [qualification limits](/docs/llama) |
+| `.gguf` | ✅ | ✅ | ✅ | ✅ | Optional llama.cpp engine; model-provided templates ([llama.cpp](/docs/llama)) |
 | `.task` | ✅ | ✅ ⁴ | ✅ | ❌ | Every model shipped as `.task` (see the tables below). MediaPipe is maintenance-only — new apps should use `.litertlm` |
-| `.litertlm` | ✅ | ✅ ¹ | ⚠️ ² | ✅ | Every model shipped as `.litertlm` (see the tables below); EmbeddingGemma 2 embeddings (every platform; web from litertlm 1.13.1) |
+| `.litertlm` | ✅ | ✅ ¹ | ⚠️ ² | ✅ | Every model shipped as `.litertlm` (see the tables below); EmbeddingGemma 2 embeddings (every platform) |
 | `-web.task` | ❌ | ❌ | ✅ | ❌ | Web-specific MediaPipe builds (Gemma 4, Gemma 3 1B and Gemma 3 270M in the current catalog) |
 | `.bin` | ✅ | ✅ | ✅ | ❌ | Core formats the prompt from the `ModelType` |
 | `.tflite` | ✅ | ✅ | ✅ | ✅ | LLM via `ModelFileType.binary` (MediaPipe, mobile and web), and LiteRT embedding models (EmbeddingGemma, Gecko) on every platform |
@@ -96,18 +93,13 @@ for ONNX models ([`flutter_edge_ai_onnx`](/docs/onnx)), and
 devices. The Simulator stays CPU-only because Metal sim has a 256 MB
 single-allocation cap.
 
-² Web `.litertlm` is an **early preview** via `@litert-lm/core` 0.20.0. A
-language model runs only from a build for the web — Gemma 4 E2B's GPU export
-(images and audio too) and Gemma 3n's web exports (documented on 0.18.0, not
-measured since); a native language-model
-`.litertlm` installs on web and then fails at the first generation. EmbeddingGemma 2 is
-the exception: its generic `.litertlm` bundles embed text and images on web
-through WebGPU, and the 740m audio from litertlm 1.13.2 (see
-[Embedding models](#embedding-models)). See the feature matrix in
-[Troubleshooting](/docs/troubleshooting). For image input to a chat model on
-web use Gemma 4 E2B's GPU export or a MediaPipe `-web.task` build. On the web
-LoRA works only on MediaPipe `.task`; natively also on a `.litertlm` exported
-with LoRA input signatures.
+² Web `.litertlm` is an **early preview** via `@litert-lm/core` 0.21.0. A
+language model runs only from a build for the web, such as Gemma 4 E2B's GPU
+export (`LiteRtLmModels.gemma4E2bIt.webGpu`: text, images and audio); a native
+`.litertlm` does not run there. EmbeddingGemma 2 is the exception: its generic
+`.litertlm` bundles run on the web through WebGPU (see
+[Embedding models](#embedding-models)). On the web LoRA works only on MediaPipe
+`.task`; natively also on a `.litertlm` exported with LoRA input signatures.
 
 ³ On desktop the OS model exists on **macOS** (Apple Foundation Models) and
 **Windows** (AI Foundry; Windows 11 25H2+ on Copilot+-class hardware, packaged
@@ -149,7 +141,7 @@ killed for memory while loading even Gemma 3 1B. See
 | **Phi Silica** (built-in) | The OS model on Windows | ✅ prompt-based | ❌ | ❌ | varies | system |
 
 ⁵ Gemma 4 **Thinking Mode** needs LiteRT-LM (`.litertlm`): Android, iOS, Desktop
-and Web (measured on Gemma 4 E2B in Chrome). MediaPipe Web cannot enable it and
+and Web. MediaPipe Web cannot enable it and
 ONNX Web ignores it.
 Qwen3 is different: core parses its emitted `<think>` tags on every platform,
 including Web.
@@ -157,10 +149,9 @@ including Web.
 ⁶ Gemma3n function calling: the downloadable catalog enables it only on the E4B
 `.litertlm` build.
 
-— not run. The ONNX engine is text-only and ignores `enableThinking`; see
+— The ONNX engine is text-only and ignores `enableThinking`; see
 [ONNX](/docs/onnx). Built-in AI calls functions through the prompt; Apple
-Foundation Models takes images only on OS 27 with an OS 27 SDK (not verified on
-a device yet), and the Chrome Prompt API and Phi Silica are text-only — see
+Foundation Models takes images only on OS 27 with an OS 27 SDK, and the Chrome Prompt API and Phi Silica are text-only — see
 [Built-in AI](/docs/builtin-ai), which also covers Phi-4-mini in Edge.
 
 ‡ SmolLM3 runs as `ModelType.general`, Phi-4 Mini Reasoning as
@@ -171,37 +162,12 @@ channel keeps its raw thinking text inside the answer. See
 
 <Warning>
 
-† **TranslateGemma is CPU-only for now.** Google hasn't released a
-mobile/desktop `.litertlm` bundle
-([HF discussion #5](https://huggingface.co/google/translategemma-4b-it/discussions/5)).
-The community-converted bundle from
-[`barakplasma/translategemma-4b-it-android-task-quantized`](https://huggingface.co/barakplasma/translategemma-4b-it-android-task-quantized)
-runs correctly on the **CPU** and returns only padding on the **GPU**.
-
-Measured here on an M4 Pro (macOS, Metal), both published artifacts, same
-prompt and the same session code, backend the only variable:
-
-| artifact | `PreferredBackend.cpu` | `PreferredBackend.gpu` |
-|---|---|---|
-| `int4-generic` (2.0 GB, INT4 blockwise) | `Guten Morgen` | 997 `<pad>` tokens, nothing else |
-| `dynamic_int8-generic` (3.9 GB, INT8 channelwise) | `Guten Morgen` | 997 `<pad>` tokens, nothing else |
-
-Nothing fails: the Metal engine is created, `activeBackend` reports `gpu` (so it
-is not a silent fallback), generation runs and emits padding until it reaches the
-context limit. A `gemma-4-E2B-it.litertlm` bundle on the same machine, the same code path and the same backend answers correctly with no padding, so this is not the Metal path in general. Earlier revisions of this page said the bundle crashed the LiteRT
-GPU partitioner because its `EMBEDDING_LOOKUP` weights stay float32. Nothing in
-the runs above crashes, so that description does not hold; the repository has
-published these `.litertlm` artifacts since 2026-03-31, so it did not describe a
-later change either. Reproducing across two different quantization recipes also
-rules the bit width out.
-
-Tracked at
-[LiteRT-LM#1748](https://github.com/google-ai-edge/LiteRT-LM/issues/1748).
-Use `PreferredBackend.cpu` for this model (≈90 s prefill on a 4 B int4 bundle on
-M-series Macs). If you are converting it yourself, **AI Edge Quantizer** is the
-supported route today — the `litert-lm` quantization CLI announced in that thread
-never shipped — with published recipes and Model Explorer for the layer regexes
-([maintainer's pointers](https://github.com/google-ai-edge/LiteRT-LM/issues/1748#issuecomment-4475268373)).
+† **TranslateGemma runs on the CPU only.** The community-converted bundles
+(`LiteRtLmModels.translategemma4bIt`, from
+[`barakplasma/translategemma-4b-it-android-task-quantized`](https://huggingface.co/barakplasma/translategemma-4b-it-android-task-quantized))
+answer correctly on `PreferredBackend.cpu`. On the GPU the engine loads without an
+error and then returns only `<pad>` tokens
+([LiteRT-LM#1748](https://github.com/google-ai-edge/LiteRT-LM/issues/1748)).
 
 </Warning>
 
@@ -250,13 +216,12 @@ await FlutterEdgeAi.installModel(modelType: ModelType.phi)
 
 ## Supported models & platforms
 
-The LiteRT-LM (`.litertlm`) language models come from the
-[Model Registry](/docs/registry), the same files the catalog installs
-installs. A cell shows, per backend, the best that any build of the model has
-on that platform: 📝 documented to work, ⚪ the package runs it but no run has
-been recorded, ❌ known broken (✅ verified once runs are recorded). The
-registry page lists every build with its pinned file and the source of each
-mark.
+The LiteRT-LM (`.litertlm`) language models, from the
+[Model Registry](/docs/registry). A cell shows, per backend, the best that any
+build of the model has on that platform: ✅ verified by a recorded run,
+📝 documented to work, ⚪ the package runs it but no run is recorded, ❌ known
+broken. The registry page lists every build with its pinned file and the source of
+each mark.
 
 <!-- registry:llm-platforms -->
 
@@ -264,42 +229,42 @@ mark.
 
 | Model | Size | Android | iOS | macOS | Windows x64 | Linux x64 | Linux arm64 | Web | HF token |
 |---|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| [DeepSeek R1 Distill Qwen 1.5B](/docs/registry#deepseek-r1-distill-qwen-1.5b) | 1.83&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
-| [FastVLM 0.5B](/docs/registry#fastvlm-0.5b) | 1.16&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;🕓 NPU&nbsp;⚪ | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;🕓 | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NPU&nbsp;⚪ |  | no |
-| [FunctionGemma 270M (Flutter demo fine-tune)](/docs/registry#functiongemma-270m-flutter-demo) | 284&nbsp;MB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
-| [FunctionGemma 270M](/docs/registry#functiongemma-270m-it) | 284&nbsp;MB | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
-| [Gemma 3 1B](/docs/registry#gemma-3-1b-it) | 584&nbsp;MB | GPU&nbsp;🕓 CPU&nbsp;🕓 NPU&nbsp;📝 | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;🕓 | GPU&nbsp;⚪ CPU&nbsp;⚪ NPU&nbsp;⚪ |  | yes |
-| [Gemma 3 270M](/docs/registry#gemma-3-270m-it) | 304&nbsp;MB | GPU&nbsp;⚪ CPU&nbsp;⚪ NPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | yes |
-| [Gemma 3n E2B](/docs/registry#gemma-3n-e2b-it) | 3.04–3.66&nbsp;GB | GPU&nbsp;🕓 CPU&nbsp;🕓 NPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;📝 | yes |
-| [Gemma 3n E4B](/docs/registry#gemma-3n-e4b-it) | 4.28–4.92&nbsp;GB | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;📝 | yes |
+| [DeepSeek R1 Distill Qwen 1.5B](/docs/registry#deepseek-r1-distill-qwen-1.5b) | 1.83&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
+| [FastVLM 0.5B](/docs/registry#fastvlm-0.5b) | 1.16&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;🕓 NPU&nbsp;⚪ | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;🕓 NVIDIA&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NPU&nbsp;⚪ |  | no |
+| [FunctionGemma 270M (Flutter demo fine-tune)](/docs/registry#functiongemma-270m-flutter-demo) | 284&nbsp;MB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
+| [FunctionGemma 270M](/docs/registry#functiongemma-270m-it) | 284&nbsp;MB | GPU&nbsp;🕓 CPU&nbsp;✅ | GPU&nbsp;🕓 CPU&nbsp;✅ | GPU&nbsp;🕓 CPU&nbsp;✅ | GPU&nbsp;🕓 CPU&nbsp;✅ NVIDIA&nbsp;⚪ | GPU&nbsp;🕓 CPU&nbsp;✅ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
+| [Gemma 3 1B](/docs/registry#gemma-3-1b-it) | 584&nbsp;MB | GPU&nbsp;🕓 CPU&nbsp;🕓 NPU&nbsp;📝 | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;📝 CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;🕓 NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NPU&nbsp;⚪ |  | yes |
+| [Gemma 3 270M](/docs/registry#gemma-3-270m-it) | 304&nbsp;MB | GPU&nbsp;⚪ CPU&nbsp;⚪ NPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | yes |
+| [Gemma 3n E2B](/docs/registry#gemma-3n-e2b-it) | 3.04–3.66&nbsp;GB | GPU&nbsp;🕓 CPU&nbsp;🕓 NPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;📝 CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;📝 | yes |
+| [Gemma 3n E4B](/docs/registry#gemma-3n-e4b-it) | 4.28–4.92&nbsp;GB | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;📝 | yes |
 | [Gemma 4 26B A4B](/docs/registry#gemma-4-26b-a4b-it) | 16.39&nbsp;GB | GPU&nbsp;⚪ | GPU&nbsp;⚪ | GPU&nbsp;⚪ | GPU&nbsp;⚪ | GPU&nbsp;⚪ | GPU&nbsp;⚪ |  | no |
-| [Gemma 4 E2B](/docs/registry#gemma-4-e2b-it) | 2.01–2.59&nbsp;GB | GPU&nbsp;✅ CPU&nbsp;✅ NPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ NPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;📝 CPU&nbsp;✅ NPU&nbsp;📝 | GPU&nbsp;📝 | no |
-| [Gemma 4 E4B](/docs/registry#gemma-4-e4b-it) | 2.97–3.66&nbsp;GB | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⏸️ | no |
-| [LFM2 700M](/docs/registry#lfm2-700m) | 482–810&nbsp;MB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
-| [LFM2.5 1.2B Instruct](/docs/registry#lfm2.5-1.2b-instruct) | 736–1.25&nbsp;GB | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
-| [LFM2.5 1.2B JP 202606](/docs/registry#lfm2.5-1.2b-jp-202606) | 1.21&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ NPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NPU&nbsp;⚪ |  | no |
-| [LFM2.5 1.2B JP](/docs/registry#lfm2.5-1.2b-jp) | 736–1.25&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
-| [LFM2.5 1.2B Thinking](/docs/registry#lfm2.5-1.2b-thinking) | 736–1.25&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
-| [LFM2.5 2.6B](/docs/registry#lfm2.5-2.6b) | 1.67–2.87&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
-| [LFM2.5 230M](/docs/registry#lfm2.5-230m) | 177–268&nbsp;MB | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;📝 | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
-| [LFM2.5 350M](/docs/registry#lfm2.5-350m) | 249–406&nbsp;MB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
-| [LFM2.5-Audio 1.5B JP](/docs/registry#lfm2.5-audio-1.5b-jp) | 1.47&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
-| [LFM2.5-Audio 1.5B](/docs/registry#lfm2.5-audio-1.5b) | 1.47&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ NPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NPU&nbsp;⚪ |  | no |
-| [LFM2.5-VL 1.6B Extract](/docs/registry#lfm2.5-vl-1.6b-extract) | 1.65&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
-| [LFM2.5-VL 1.6B](/docs/registry#lfm2.5-vl-1.6b) | 1.30–1.31&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
-| [LFM2.5-VL 3B](/docs/registry#lfm2.5-vl-3b) | 2.35–2.37&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
-| [LFM2.5-VL 450M Extract](/docs/registry#lfm2.5-vl-450m-extract) | 480&nbsp;MB | GPU&nbsp;⚪ CPU&nbsp;⚪ NPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NPU&nbsp;⚪ |  | no |
-| [LFM2.5-VL 450M](/docs/registry#lfm2.5-vl-450m) | 407–417&nbsp;MB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
-| [LLaVA-OneVision 0.5B](/docs/registry#llava-onevision-0.5b) | 829&nbsp;MB | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
-| [Phi-4 Mini Instruct](/docs/registry#phi-4-mini-instruct) | 3.91&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
-| [Phi-4 Mini Reasoning](/docs/registry#phi-4-mini-reasoning) | 2.78&nbsp;GB | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
-| [Qwen2-VL 2B](/docs/registry#qwen2-vl-2b) | 1.78&nbsp;GB | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
-| [Qwen 2.5 1.5B Instruct](/docs/registry#qwen2.5-1.5b-instruct) | 1.60–6.18&nbsp;GB | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
-| [Qwen3 0.6B](/docs/registry#qwen3-0.6b) | 345&nbsp;MB | GPU&nbsp;⚪ CPU&nbsp;📝 NPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
-| [Qwen3.5 0.8B](/docs/registry#qwen3.5-0.8b) | 487–1.30&nbsp;GB | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
-| [Qwen3.5 2B](/docs/registry#qwen3.5-2b) | 2.12–3.15&nbsp;GB | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
-| [SmolLM3 3B](/docs/registry#smollm3-3b) | 2.00–3.13&nbsp;GB | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
-| [SmolVLM2 500M](/docs/registry#smolvlm2-500m) | 361&nbsp;MB | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
+| [Gemma 4 E2B](/docs/registry#gemma-4-e2b-it) | 2.01–2.59&nbsp;GB | GPU&nbsp;✅ CPU&nbsp;✅ NPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ | GPU&nbsp;✅ CPU&nbsp;✅ NPU&nbsp;✅ NVIDIA&nbsp;⚪ | GPU&nbsp;✅ CPU&nbsp;✅ NVIDIA&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;🕓 NPU&nbsp;📝 | GPU&nbsp;📝 | no |
+| [Gemma 4 E4B](/docs/registry#gemma-4-e4b-it) | 2.97–3.66&nbsp;GB | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⏸️ | no |
+| [LFM2 700M](/docs/registry#lfm2-700m) | 482–810&nbsp;MB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
+| [LFM2.5 1.2B Instruct](/docs/registry#lfm2.5-1.2b-instruct) | 736–1.25&nbsp;GB | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
+| [LFM2.5 1.2B JP 202606](/docs/registry#lfm2.5-1.2b-jp-202606) | 1.21&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ NPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NPU&nbsp;⚪ |  | no |
+| [LFM2.5 1.2B JP](/docs/registry#lfm2.5-1.2b-jp) | 736–1.25&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
+| [LFM2.5 1.2B Thinking](/docs/registry#lfm2.5-1.2b-thinking) | 736–1.25&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
+| [LFM2.5 2.6B](/docs/registry#lfm2.5-2.6b) | 1.67–2.87&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
+| [LFM2.5 230M](/docs/registry#lfm2.5-230m) | 177–268&nbsp;MB | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;📝 | GPU&nbsp;📝 CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
+| [LFM2.5 350M](/docs/registry#lfm2.5-350m) | 249–406&nbsp;MB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
+| [LFM2.5-Audio 1.5B JP](/docs/registry#lfm2.5-audio-1.5b-jp) | 1.47&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
+| [LFM2.5-Audio 1.5B](/docs/registry#lfm2.5-audio-1.5b) | 1.47&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ NPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NPU&nbsp;⚪ |  | no |
+| [LFM2.5-VL 1.6B Extract](/docs/registry#lfm2.5-vl-1.6b-extract) | 1.65&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
+| [LFM2.5-VL 1.6B](/docs/registry#lfm2.5-vl-1.6b) | 1.30–1.31&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
+| [LFM2.5-VL 3B](/docs/registry#lfm2.5-vl-3b) | 2.35–2.37&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
+| [LFM2.5-VL 450M Extract](/docs/registry#lfm2.5-vl-450m-extract) | 480&nbsp;MB | GPU&nbsp;⚪ CPU&nbsp;⚪ NPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NPU&nbsp;⚪ |  | no |
+| [LFM2.5-VL 450M](/docs/registry#lfm2.5-vl-450m) | 407–417&nbsp;MB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
+| [LLaVA-OneVision 0.5B](/docs/registry#llava-onevision-0.5b) | 829&nbsp;MB | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
+| [Phi-4 Mini Instruct](/docs/registry#phi-4-mini-instruct) | 3.91&nbsp;GB | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
+| [Phi-4 Mini Reasoning](/docs/registry#phi-4-mini-reasoning) | 2.78&nbsp;GB | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;🕓 CPU&nbsp;🕓 NVIDIA&nbsp;⚪ | GPU&nbsp;🕓 CPU&nbsp;🕓 NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
+| [Qwen2-VL 2B](/docs/registry#qwen2-vl-2b) | 1.78&nbsp;GB | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
+| [Qwen 2.5 1.5B Instruct](/docs/registry#qwen2.5-1.5b-instruct) | 1.60–6.18&nbsp;GB | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;🕓 CPU&nbsp;🕓 NVIDIA&nbsp;⚪ | GPU&nbsp;🕓 CPU&nbsp;🕓 NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
+| [Qwen3 0.6B](/docs/registry#qwen3-0.6b) | 345&nbsp;MB | GPU&nbsp;⚪ CPU&nbsp;📝 NPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;📝 | GPU&nbsp;⚪ CPU&nbsp;📝 NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;📝 NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
+| [Qwen3.5 0.8B](/docs/registry#qwen3.5-0.8b) | 487–1.30&nbsp;GB | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;🕓 CPU&nbsp;🕓 NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
+| [Qwen3.5 2B](/docs/registry#qwen3.5-2b) | 2.12–3.15&nbsp;GB | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;🕓 CPU&nbsp;🕓 NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
+| [SmolLM3 3B](/docs/registry#smollm3-3b) | 2.00–3.13&nbsp;GB | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;🕓 CPU&nbsp;🕓 | GPU&nbsp;🕓 CPU&nbsp;🕓 NVIDIA&nbsp;⚪ | GPU&nbsp;🕓 CPU&nbsp;🕓 NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
+| [SmolVLM2 500M](/docs/registry#smolvlm2-500m) | 361&nbsp;MB | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;📝 CPU&nbsp;⚪ NVIDIA&nbsp;⚪ | GPU&nbsp;⚪ CPU&nbsp;⚪ |  | no |
 | [TranslateGemma 4B](/docs/registry#translategemma-4b-it) | 2.01–3.92&nbsp;GB | GPU&nbsp;❌ CPU&nbsp;📝 | GPU&nbsp;❌ CPU&nbsp;📝 | GPU&nbsp;❌ CPU&nbsp;🕓 | GPU&nbsp;❌ CPU&nbsp;📝 | GPU&nbsp;❌ CPU&nbsp;📝 | GPU&nbsp;❌ CPU&nbsp;⚪ |  | no |
 
 Builds that need a `litertlm_dart` user_define:
@@ -327,15 +292,14 @@ Builds that need a `litertlm_dart` user_define:
 - [LFM2.5-VL 450M Extract](/docs/registry#lfm2.5-vl-450m-extract) `npu-tensor-g6`: Needs `hooks: user_defines: litertlm_dart: google_tensor_npu: true`
 - [LFM2.5-VL 450M Extract](/docs/registry#lfm2.5-vl-450m-extract) `npu-sm8850`: Needs `hooks: user_defines: litertlm_dart: qualcomm_npu: true`
 - [Qwen3 0.6B](/docs/registry#qwen3-0.6b) `npu-mt6993`: Needs `hooks: user_defines: litertlm_dart: mediatek_npu: true`
+- Every generic build on the NVIDIA column (an NVIDIA RTX GPU through TensorRT-RTX, which compiles it on the device at its first load; Linux x64 and Windows x64): Needs `hooks: user_defines: litertlm_dart: nvidia_npu: true`
 <!-- /registry:llm-platforms -->
 
-The Qwen3 0.6B build the catalog installs is
-`Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm` (345 MB). `Qwen3-0.6B.litertlm`
-(614 MB) failed to load from `flutter_edge_ai_litertlm` 1.7.0 until the repo
-replaced its tokenizer on 2026-10-13 at 15:53 UTC
-([#659](https://github.com/DenisovAV/flutter_edge_ai/issues/659), upstream
-[LiteRT-LM #3865](https://github.com/google-ai-edge/LiteRT-LM/issues/3865)); a
-copy downloaded before that still fails — uninstall it and install it again.
+`Qwen3-0.6B.litertlm` (614 MB): the repository replaced the file's tokenizer, and
+a copy downloaded before that fails to load
+([#659](https://github.com/DenisovAV/flutter_edge_ai/issues/659)). Uninstall it and
+install it again, or install the catalog's build
+(`LiteRtLmModels.qwen3_0_6b.dynamicInt4`, 345 MB).
 
 ### Other formats
 
@@ -370,9 +334,9 @@ engine.
 Transformers.js ([`flutter_edge_ai_onnx`](/docs/onnx)). That build is web-only.
 
 ⁸ An ORT-GenAI model directory — `fromHuggingFace` installs its CPU folder,
-`cpu_and_mobile/cpu-int4-awq-block-128-acc-level-4` — run on macOS arm64,
-Linux x64, Windows x64, Android arm64 and iOS arm64. It peaks at about 3.7 GB
-of RAM, so plan for a 6 GB+ phone. — means not run.
+`cpu_and_mobile/cpu-int4-awq-block-128-acc-level-4` — for macOS arm64,
+Linux x64, Windows x64, Android arm64 and iOS arm64. It takes about 3.7 GB of
+RAM, so plan for a phone with 6 GB or more.
 
 ⁹ Speech recognition, not chat: install it as `ModelType.general` (the
 repo's `litertlm_manifest.json` sets `maxTokens: 2048` and audio — pass
@@ -383,12 +347,9 @@ encoder has to run on the CPU, and on a GPU delegate it returns an empty
 transcript; the language model may run on the GPU. `ModelType.general` sends
 the audio before the text, which this model needs
 ([multimodal order](/docs/multimodal#order-of-images-audio-and-text)).
-Measured with the language model on the GPU of a Galaxy S24, 80 synthesized
-clips of 0.8–3.9 s: word error rate 0.32 under 1.5 s, 0.18 at 1.5–2.5 s and
-0.07 from 2.5 s, with 9–11 s to the first token whatever the length, because
-the audio encoder always processes a 30 s window on the CPU. On macOS, with
-the language model on Metal, 8 of those clips were transcribed the same way.
-Web cannot send audio to an LLM.
+It is less accurate on clips shorter than about 2.5 s, and takes about 10 s to the
+first token on a phone whatever the length, because the audio encoder always
+processes a 30 s window on the CPU.
 
 The built-in models download nothing and need no token; availability is
 decided by the device at run time, and Edge runs Phi-4-mini through the same
@@ -398,9 +359,8 @@ Prompt API — see [Built-in AI](/docs/builtin-ai).
 
 ### From the model catalog
 
-`flutter_edge_ai` 2.5.5, with the `flutter_edge_ai_litertlm` and
-`flutter_edge_ai_speech` releases that ship the catalog, installs a
-[Model Registry](/docs/registry) build by name through the usual installers.
+A [Model Registry](/docs/registry) build installs by name through the usual
+installers.
 Each build carries its model type, file type, Hugging Face commit, file size
 and install file name, so there is no URL to copy and nothing to keep in step:
 
@@ -425,49 +385,48 @@ for (final model in FlutterEdgeAi.catalog.models) {
 }
 ```
 
-`variantFor` leaves out a build this runtime cannot run: a build compiled for
-an NPU whose vendor's dispatch the package does not ship for this processor
-architecture, a web export on a phone, any native build on a host the
-package's native libraries are not published for. A build compiled for an NPU
-is picked only for the SoC the app names (`variantFor(backend:
-PreferredBackend.npu, npu: …)`; without `npu:` it throws), because the
-package does not read the device's SoC. The app builds that target in the
-spelling the compiler stamps into the file, not the one Android reports:
-`LiteRtLmNpuTarget(vendor: 'Qualcomm', soc: 'SM8750')` (Android says `QTI`),
-`'Google'` with `'Tensor_G5'`, `'MediaTek'` with `'mt6993'` (any case),
-`'IntelOpenVINO'` with `'PTL'`. An install from the catalog refuses, before it
-downloads anything, a build whose `backendsHere` is empty here; whether this
-device has that NPU, and whether the app bundled the vendor's stack
-(`qualcomm_npu`, `google_tensor_npu`, `mediatek_npu`), is known only when the
-model loads. A
-build compiled for an NPU names the context it was compiled for
-(`requiredMaxTokens`); keep `maxTokens` at or below it. After the download,
-and before the model becomes active, each file's size is checked against the
-registry (not on the web): a file of another size is deleted with its record,
-unless an active model reads it, and `install()` throws
-`ModelValidationException`. An install that would
-write over a file an active model of any kind reads, from another source (a
-model installed earlier from a `/resolve/main/` URL under the same name, or
-an older pin), is refused with a `StateError` before it downloads (not on the
-web). Its message names that model's kind, its name and the call that
-uninstalls it (`uninstallModel`, `uninstallEmbedder`, `uninstallStt` or
-`uninstallTts`): uninstall it first, then install. On the web a file over
-2 GiB is refused before it downloads unless the app initializes with
-`webStorageMode: WebStorageMode.streaming`, the only mode that holds it.
-`withProgress` weights the files by their pinned sizes, and reports 100 once
-the model is active. A network install outside the catalog gets the same
-checks from `expectedSize:` (bytes) on `installModel().fromNetwork`,
-`installEmbedder().modelFromNetwork`/`tokenizerFromNetwork` and
-`installStt().modelFromNetwork`/`tokenizerFromNetwork` (core 2.5.5); a
-negative value throws `ArgumentError`. An LLM is installed under the registry's install name (for example
-`phi-4-mini-reasoning.litertlm`), which `isModelInstalled`, `getModelPath` and
-`uninstallModel` take. `install(activate: false)` installs an LLM without
-making it active. A LoRA is not installed through the catalog.
+**Picking a build.** `variantFor` leaves out a build this runtime cannot run, such
+as a web export on a phone or a build for an NPU this platform has no stack for. A
+build compiled for an NPU is picked only for the SoC the app names
+(`variantFor(backend: PreferredBackend.npu, npu: …)`; without `npu:` it throws),
+because the package does not read the device's SoC. Spell the target as the
+compiler stamps it into the file, not as Android reports it:
 
-The catalog pins every file to a Hugging Face commit. A model installed
-earlier from a `/resolve/main/` URL is a different source, so its first
-install from the catalog downloads the file again (once); later installs from
-the catalog find it installed.
+- `LiteRtLmNpuTarget(vendor: 'Qualcomm', soc: 'SM8750')` (Android says `QTI`);
+- `'Google'` with `'Tensor_G5'`;
+- `'MediaTek'` with `'mt6993'` (any case);
+- `'IntelOpenVINO'` with `'PTL'`.
+
+Whether this device has that NPU, and whether the app set the vendor's flag
+(`qualcomm_npu`, `google_tensor_npu`, `mediatek_npu`), is known only when the
+model loads. Such a build names the context it was compiled for
+(`requiredMaxTokens`); keep `maxTokens` at or below it.
+
+**What an install refuses:**
+
+- a build whose `backendsHere` is empty here, before anything is downloaded;
+- a file of another size than the registry's (not on the web): it is deleted and
+  `install()` throws `ModelValidationException`;
+- writing over a file an active model reads, when it comes from another source,
+  such as an earlier install from a `/resolve/main/` URL under the same name. It is
+  a `StateError` whose message names the call that uninstalls the old model
+  (`uninstallModel`, `uninstallEmbedder`, `uninstallStt` or `uninstallTts`);
+- on the web, a file over 2 GiB, unless the app initializes with
+  `webStorageMode: WebStorageMode.streaming`.
+
+A network install outside the catalog gets the same checks from `expectedSize:`
+(bytes) on `installModel().fromNetwork`,
+`installEmbedder().modelFromNetwork`/`tokenizerFromNetwork` and
+`installStt().modelFromNetwork`/`tokenizerFromNetwork`.
+
+A language model is installed under the registry's install name (for example
+`phi-4-mini-reasoning.litertlm`), which `isModelInstalled`, `getModelPath` and
+`uninstallModel` take. `install(activate: false)` installs it without making it
+active. A LoRA is not installed through the catalog.
+
+The catalog pins every file to a Hugging Face commit. A model installed earlier
+from a `/resolve/main/` URL is a different source, so its first install from the
+catalog downloads the file again, once.
 
 ### From a URL, an asset or a file
 
@@ -539,7 +498,7 @@ await session.close();
 
 `.onnx` repos install the whole ORT-GenAI **directory** — the ONNX resolver (carried by `OnnxEngine`) lists the repo, picks a CPU execution-provider folder, or with `preferredBackend: PreferredBackend.gpu` a WebGPU export on macOS (WebGPU is off on Android, which gets the CPU folder) and downloads every file in it; loaded without a `preferredBackend`, even a CPU export is tried on WebGPU first, as a generic `.litertlm` is; see [ONNX](/docs/onnx). `.builtIn` repos surface that OS models have no Hugging Face file.
 
-To ask for a backend's variant, pass `fromHuggingFace(repo, preferredBackend: PreferredBackend.gpu)`. It is a hint to the resolver. The `.litertlm` manifest resolver installs a variant that lists that backend, even one the manifest recommends for another platform; when none does, it keeps its own choice and says so in `install.notes`. The ONNX resolver (`flutter_edge_ai_onnx`, from its release on core 2.9.0) installs the folder built for that backend (a WebGPU or generic GPU export for `gpu` on macOS; on Android, where its WebGPU is off, the CPU/mobile folder with a note); when it cannot, it installs the CPU/mobile folder and says why in `install.notes`. `install.runtime?.preferredBackend` is the backend the resolver reports for what it installed (null when it reports none). The hint cannot be combined with `file`.
+To ask for a backend's variant, pass `fromHuggingFace(repo, preferredBackend: PreferredBackend.gpu)`. It is a hint to the resolver. The `.litertlm` manifest resolver installs a variant that lists that backend, even one the manifest recommends for another platform; when none does, it keeps its own choice and says so in `install.notes`. The ONNX resolver installs the folder built for that backend (a WebGPU or generic GPU export for `gpu` on macOS; on Android, where its WebGPU is off, the CPU/mobile folder with a note); when it cannot, it installs the CPU/mobile folder and says why in `install.notes`. `install.runtime?.preferredBackend` is the backend the resolver reports for what it installed (null when it reports none). The hint cannot be combined with `file`.
 
 **Explicit file** — pass `file`, and `fromHuggingFace(repo, file:)` resolves `…/resolve/<revision>/<file>` and installs it directly, for any `fileType` (no manifest needed; the HF token is applied to `huggingface.co` automatically):
 
@@ -575,7 +534,7 @@ The resolver lives in the engine package — `LitertlmManifestResolver` in `flut
 
 Each resolver serves one role — its `type`: `ModelManagementType.inference`, `embedding`, `stt` or `tts`. `resolveHuggingFace(repo, type: …, fileType: …)` asks only the resolvers of that role (inference by default), so an `.onnx` language model and an `.onnx` embedder each reach their own. A backend package carries its resolver the way an engine does: `initialize` registers the resolvers of `inferenceEngines`, `embeddingBackends`, `sttBackends` and `ttsBackends`, and refuses a provider whose resolver serves another role than its list. The explicit `huggingFaceResolvers:` list is registered first and wins a tie within its role.
 
-No published backend ships an embedding resolver yet (the LiteRT-LM, ONNX and built-in AI resolvers serve the inference role). With your own `HuggingFaceResolver` whose `type` is `ModelManagementType.embedding`, passed in `initialize(huggingFaceResolvers: [...])`, an embedder installs the same way:
+The LiteRT-LM, ONNX and built-in AI resolvers serve the inference role only; no package ships an embedding resolver. With your own `HuggingFaceResolver` whose `type` is `ModelManagementType.embedding`, passed in `initialize(huggingFaceResolvers: [...])`, an embedder installs the same way:
 
 ```dart
 final install = await FlutterEdgeAi.installEmbedder()
@@ -586,7 +545,7 @@ final embedder = await FlutterEdgeAi.getActiveEmbedder(
 );
 ```
 
-It installs the model file and, when the resolver names one (`r.tokenizerFile`), its tokenizer, and, on native platforms, checks the sizes the resolver gives before the model becomes active (on the web they only drive progress and the 2 GiB refusal outside streaming mode); a resolution that is a model directory is refused with `UnsupportedError` for now. `getActiveEmbedder`, `getActiveStt` and `getActiveTts` take `defaults:` like `getActiveModel` — an explicit argument wins over a default, which wins over the SDK's — and each reads only the fields of its role (`ModelRuntimeDefaults.language` for speech).
+It installs the model file and, when the resolver names one (`r.tokenizerFile`), its tokenizer, and, on native platforms, checks the sizes the resolver gives before the model becomes active (on the web they only drive progress and the 2 GiB refusal outside streaming mode); a resolution that is a model directory is refused with `UnsupportedError`. `getActiveEmbedder`, `getActiveStt` and `getActiveTts` take `defaults:` like `getActiveModel` — an explicit argument wins over a default, which wins over the SDK's — and each reads only the fields of its role (`ModelRuntimeDefaults.language` for speech).
 
 ### Source capabilities
 
@@ -600,17 +559,15 @@ It installs the model file and, when the resolver names one (`r.tokenizerFile`),
 <Info>
 
 Resume after interruption is server-dependent: it needs a strong ETag and range
-requests, which the Hugging Face CDN serves. Since 2.9.1 every download may
-resume from its partial data, Hugging Face included; where a server cannot
-resume, flutter_edge_ai retries with exponential backoff from the start. See [Troubleshooting](/docs/troubleshooting).
+requests, which the Hugging Face CDN serves. Where a server cannot resume,
+flutter_edge_ai retries with exponential backoff from the start. See [Troubleshooting](/docs/troubleshooting).
 
 </Info>
 
 ### Android foreground service (large downloads)
 
-Android ends a background download worker after 9 minutes. Since 2.9.1 the
-download is paused there and continues from its partial data (up to 2.9.0 it
-started again from byte 0). A foreground service shows a
+Android ends a background download worker after 9 minutes. The download is paused
+there and continues from its partial data. A foreground service shows a
 notification and exempts the download from battery-optimization kills, and you
 have to ask for it — the default configures no notification, and the platform
 will not start the service without one, so file size alone changes nothing:
@@ -664,27 +621,23 @@ On-device speech via the opt-in [`flutter_edge_ai_speech`](/docs/speech) package
 selectable, profile-driven pipelines (you pick the model with `SttModelType` /
 `TtsModelType`). **moonshine-tiny**, **Whisper**, and **Parakeet** (STT) and
 **Matcha**, **Qwen3-TTS** (multilingual), and **Inflect-Nano-v2** (fast) TTS work
-end-to-end today. `TtsModelType.kokoro` and `TtsModelType.supertonic` have no pipeline: using either throws `UnimplementedError`. Native only (no
+end-to-end. `TtsModelType.kokoro` and `TtsModelType.supertonic` have no pipeline: using either throws `UnimplementedError`. Native only (no
 Web). See [Speech](/docs/speech) for usage.
 A `VoiceSession` also chains STT → LLM → TTS into a push-to-talk voice loop —
 see [Speech](/docs/speech).
 
 **Speech-to-text**
 
-| Model | Input | Builds (size) | Documented on (CPU) | Auth |
-|---|---|---|---|---|
-| **[Moonshine Tiny](/docs/registry#moonshine-tiny)** | raw 16 kHz PCM | f32 109 MB, int8 52 MB | Android, iOS, macOS, Windows x64, Linux x64; f32 also Linux arm64 | ❌ |
-| **[Whisper Tiny](/docs/registry#whisper-tiny)** | log-mel | f32 151 MB, int8 41 MB | Android, iOS, macOS, Windows x64, Linux x64 | ❌ |
-| **[Whisper Base](/docs/registry#whisper-base)** | log-mel | int8 77 MB | Android, iOS, macOS, Windows x64, Linux x64 | ❌ |
-| **[Parakeet CTC 0.6B](/docs/registry#parakeet-ctc-0.6b)** | log-mel | f32 2.35 GB, int8 596 MB (phones, CPU) | f32: macOS, Windows x64, Linux x64, Android (Galaxy S23); int8: Android (Galaxy S23) | ❌ |
+| Model | Input | Builds (size) | Auth |
+|---|---|---|---|
+| **[Moonshine Tiny](/docs/registry#moonshine-tiny)** | raw 16 kHz PCM | f32 109 MB, int8 52 MB | ❌ |
+| **[Whisper Tiny](/docs/registry#whisper-tiny)** | log-mel | f32 151 MB, int8 41 MB | ❌ |
+| **[Whisper Base](/docs/registry#whisper-base)** | log-mel | f32 290 MB, int8 77 MB | ❌ |
+| **[Parakeet CTC 0.6B](/docs/registry#parakeet-ctc-0.6b)** | log-mel | f32 2.35 GB, int8 596 MB (phones) | ❌ |
 
-Sizes are the model file; the tokenizer adds 0.4–2.5 MB. The registry also
-lists Whisper Base f32 (290 MB), which has not been run, and per-SoC NPU
-builds, which `flutter_edge_ai_speech` refuses. On a phone use Parakeet int8
-on the CPU: on a Galaxy S23 (Adreno 740) the f32 file did not load on the GPU
-and the int8 file transcribed the same text on the CPU in a third of the
-memory; see [Speech](/docs/speech#models-on-phones)
-([#747](https://github.com/DenisovAV/flutter_edge_ai/issues/747)).
+Sizes are the model file; the tokenizer adds 0.4–2.5 MB. `flutter_edge_ai_speech`
+refuses the per-SoC NPU builds the registry also lists. On a phone use Parakeet
+int8 on the CPU; see [Speech](/docs/speech#models-on-phones).
 
 Whisper is **multilingual** — the shipped checkpoints are the multilingual ones
 (no `.en` suffix), so all 99 of Whisper's languages are available. Set a default
@@ -714,11 +667,11 @@ are English-only.
 
 **Text-to-speech**
 
-| Model | Output | Size | Documented on (CPU) | Auth |
-|---|---|---|---|---|
-| **[Matcha-TTS](/docs/registry#matcha-tts)** | 16-bit PCM @ 22050 Hz | 94 MB | Android, iOS, macOS, Windows x64, Linux x64, Linux arm64 | ❌ |
-| **[Qwen3-TTS 0.6B](/docs/registry#qwen3-tts-0.6b)** (10 languages + `auto`) | 16-bit PCM | 1.89 GB | macOS; not run elsewhere | ❌ |
-| **[Inflect-Nano-v2](/docs/registry#inflect-nano-v2)** (fast) | 16-bit PCM @ 24 kHz | 36 MB | Android, iOS, macOS, Windows x64, Linux x64 | ❌ |
+| Model | Output | Size | Auth |
+|---|---|---|---|
+| **[Matcha-TTS](/docs/registry#matcha-tts)** | 16-bit PCM @ 22050 Hz | 94 MB | ❌ |
+| **[Qwen3-TTS 0.6B](/docs/registry#qwen3-tts-0.6b)** (10 languages + `auto`) | 16-bit PCM @ 24 kHz | 1.89 GB | ❌ |
+| **[Inflect-Nano-v2](/docs/registry#inflect-nano-v2)** (fast) | 16-bit PCM @ 24 kHz | 36 MB | ❌ |
 
 ## Embedding models
 
@@ -731,9 +684,9 @@ the maximum is never truncated: it throws `EmbeddingInputTooLongException`.
 
 | Model | Parameters | Dimensions | Max Seq Length | Size | Auth Required |
 |---|---|---|---|---|---|
-| **[EmbeddingGemma 2 text](/docs/registry#embeddinggemma-2-text-270m)** (`.litertlm`; web from litertlm 1.13.1) | 270M | 768D | 1024 tokens | 165MB + 71MB weight cache (native) | ❌ |
-| **[EmbeddingGemma 2 text + vision](/docs/registry#embeddinggemma-2-text-vision-440m)** (`.litertlm`, text and images; web from litertlm 1.13.1) | 440M | 768D | 1024 tokens | 388MB + 71MB + 218MB weight caches (native) | ❌ |
-| **[EmbeddingGemma 2 text + vision + audio](/docs/registry#embeddinggemma-2-740m)** (`.litertlm`, text, images and audio, from litertlm 1.13.1; web audio from 1.13.2) | 740M | 768D | 1024 tokens | 485MB + 385MB weight caches (native) | ❌ |
+| **[EmbeddingGemma 2 text](/docs/registry#embeddinggemma-2-text-270m)** (`.litertlm`) | 270M | 768D | 1024 tokens | 165MB + 71MB weight cache (native) | ❌ |
+| **[EmbeddingGemma 2 text + vision](/docs/registry#embeddinggemma-2-text-vision-440m)** (`.litertlm`, text and images) | 440M | 768D | 1024 tokens | 388MB + 71MB + 218MB weight caches (native) | ❌ |
+| **[EmbeddingGemma 2 text + vision + audio](/docs/registry#embeddinggemma-2-740m)** (`.litertlm`, text, images and audio) | 740M | 768D | 1024 tokens | 485MB + 385MB weight caches (native) | ❌ |
 | **[Gecko 64](/docs/registry#gecko-110m-en)** | 110M | 768D | 64 tokens | 112MB | ❌ |
 | **[Gecko 256](/docs/registry#gecko-110m-en)** | 110M | 768D | 256 tokens | 114MB | ❌ |
 | **[Gecko 512](/docs/registry#gecko-110m-en)** | 110M | 768D | 512 tokens | 120MB | ❌ |
@@ -741,48 +694,27 @@ the maximum is never truncated: it throws `EmbeddingInputTooLongException`.
 | **[EmbeddingGemma 512](/docs/registry#embeddinggemma-300m)** | 300M | 768D | 512 tokens | 179MB | ✅ |
 | **[EmbeddingGemma 1024](/docs/registry#embeddinggemma-300m)** | 300M | 768D | 1024 tokens | 183MB | ✅ |
 | **[EmbeddingGemma 2048](/docs/registry#embeddinggemma-300m)** | 300M | 768D | 2048 tokens | 196MB | ✅ |
-| **[EmbeddingGemma 2 GGUF](https://huggingface.co/ggml-org/embeddinggemma-2-GGUF)** (`.gguf` Q8_0, text; native, through `flutter_edge_ai_llama`) | text tower of google/embeddinggemma-2 | 768D | 1024 tokens | 310MB | ❌ |
+| **[EmbeddingGemma 2 GGUF](https://huggingface.co/ggml-org/embeddinggemma-2-GGUF)** (`.gguf` Q8_0, text; through `flutter_edge_ai_llama`) | text tower of google/embeddinggemma-2 | 768D | 1024 tokens | 310MB | ❌ |
 | **[all-MiniLM-L6-v2](https://huggingface.co/Xenova/all-MiniLM-L6-v2)** (ONNX; native and web) | 22M | 384D | the graph's | 90MB (`onnx/model.onnx`) | ❌ |
 | **[EmbeddingGemma-300M ONNX](https://huggingface.co/onnx-community/embeddinggemma-300m-ONNX)** (ONNX; native only) | 300M | 768D | the graph's | 175MB–1.2GB by variant | ❌ |
 
 EmbeddingGemma 2 is one `.litertlm` file with its own tokenizer (no
-`tokenizerFrom…()`) and runs on CPU on Android, iOS, macOS, Linux and Windows,
-and in the browser on WebGPU since `flutter_edge_ai_litertlm` 1.13.1 (the
-browser needs WebGPU: the CPU path of `@litert-lm/core` cannot load
-these bundles).
-All three bundles embed text (`flutter_edge_ai_litertlm` 1.13.0, identical text
-vectors); the 440m and the 740m also embed JPEG, PNG, GIF and BMP images
-(1.13.1; per image about 0.35 s on an Apple-silicon Mac and about 2 s on an
-Android flagship, and about 400–500 MB more RAM from the first image); the 740m
-also embeds WAV, MP3 and FLAC audio of up to about 40 seconds, natively (1.13.1;
-about 0.2–0.3 s per 3-second clip on an Apple-silicon Mac) and on the web from
-1.13.2, and any of them together in one vector. Keep chunks at
-512 tokens or fewer, and use the 270m when you embed only text; see
-[Embeddings & RAG](/docs/embeddings-and-rag#embeddinggemma-2).
-The same repositories hold each bundle compiled for one SoC's NPU
-(`…_Qualcomm_SM8550/SM8650/SM8750/SM8850.litertlm`,
-`…_Qualcomm_QCS8275.litertlm`, 188–563 MB; run on SM8650, SM8850 and QCS8275),
-which `flutter_edge_ai_litertlm` 1.13.1 runs on Qualcomm Android and Qualcomm
-Linux arm64 with `preferredBackend: PreferredBackend.npu`; see
-[EmbeddingGemma 2 on a Qualcomm NPU](/docs/embeddings-and-rag#embeddinggemma-2-on-a-qualcomm-npu).
-From 1.13.2 the Intel Panther Lake bundles (`…_Intel_PTL.litertlm`, 317–856 MB)
-run on Windows x64 the same way; see
-[EmbeddingGemma 2 on an Intel NPU](/docs/embeddings-and-rag#embeddinggemma-2-on-an-intel-npu).
-From 1.15.0 the Google Tensor G5/G6 bundles (`…_Google_Tensor_G6.litertlm`,
-166–658 MB) run on matching Pixels with `google_tensor_npu: true`; see
-[EmbeddingGemma 2 on a Google Tensor NPU](/docs/embeddings-and-rag#embeddinggemma-2-on-a-google-tensor-npu).
-From 1.17.0 the MediaTek MT6991/MT6993 bundles (`…_MediaTek_MT6991.litertlm`)
-are accepted with `mediatek_npu: true` for phones with that SoC, but not run
-on such a phone yet; see [LiteRT-LM](/docs/litertlm).
+`tokenizerFrom…()`). It runs on Android, iOS, macOS, Linux and Windows, and in a
+browser with WebGPU. All three bundles embed text, with the same vectors; the 440m
+and the 740m also embed images, and the 740m audio of up to about 40 seconds. Keep
+chunks at 512 tokens or fewer, and use the 270m when you embed only text. See
+[Embeddings & RAG](/docs/embeddings-and-rag#embeddinggemma-2). The same
+repositories hold each bundle compiled for one SoC's NPU (Qualcomm, Google Tensor,
+MediaTek, Intel, Apple Core AI): see
+[EmbeddingGemma 2 on an NPU](/docs/embeddings-and-rag#embeddinggemma-2-on-a-qualcomm-npu).
+
 The Gecko and EmbeddingGemma 1 rows are a `.tflite` model plus a tokenizer
 file; the ONNX rows are an `.onnx` model plus its tokenizer file, run by
 `OnnxEmbeddingBackend` ([ONNX](/docs/onnx)). An ONNX model's input limit is its
 graph's static sequence length, or none for a dynamic-shape graph.
 
-**Performance (Android Pixel 8):**
-
-- **Gecko 64**: ~109 ms/doc embedding, 130 ms search (fastest — 2.6× faster than EmbeddingGemma).
-- **EmbeddingGemma 256**: ~286 ms/doc embedding, 342 ms search (more accurate — 300M vs 110M params).
+Gecko 64 is the fastest of them, about 2.6× faster than EmbeddingGemma 256, which
+is more accurate.
 
 ### SigLIP 2 text tower (ONNX, manual wiring)
 

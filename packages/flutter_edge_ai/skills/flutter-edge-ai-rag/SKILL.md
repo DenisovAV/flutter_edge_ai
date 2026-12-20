@@ -429,14 +429,14 @@ final npuIndex = await rag.open(
 ```
 
 - Qualcomm bundles exist for SM8550, SM8650, SM8750, SM8850 and QCS8275.
-  Intel, Google Tensor and MediaTek ones are below. Each build:
+  Intel, Google Tensor, MediaTek and Apple Core AI ones are below. Each build:
   https://flutteredge.ai/docs/registry. What a bundle targets is read from the
   bundle, not from its name.
 - Its vectors are close to the CPU bundle's, not equal, so never compare NPU
   vectors with CPU ones; within the NPU space retrieval works, text to image
   included.
 - Nothing falls back: a per-SoC bundle without `npu`, the generic bundle with
-  `npu`, `npu` on iOS, macOS, Linux x64 and Web, a Qualcomm bundle on Windows, a
+  `npu`, `npu` on iOS, Linux x64 and Web, a Qualcomm bundle on Windows, a
   Tensor or MediaTek bundle off Android, a build without the bundle vendor's flag
   (`qualcomm_npu`, `google_tensor_npu`, `mediatek_npu`), a device without a
   reachable NPU of
@@ -468,6 +468,9 @@ final npuIndex = await rag.open(
   `hooks: user_defines: litertlm_dart: mediatek_npu: true`, on a phone with that
   SoC and Android 12 or later whose vendor exposes NeuroPilot to apps. Profile
   id: the CPU text id plus the SoC, e.g. `-npu-mt6991`.
+- **Apple Core AI (macOS 27+ on Apple silicon, experimental).** The 740m's
+  `embeddinggemma-2-740m_coreai` bundle loads the same way, with no opt-in
+  flag, and runs text, images and audio on the NPU.
 
 ### EmbeddingGemma 2 images (440m)
 
@@ -521,10 +524,9 @@ await photos.add(
 final hits = await photos.search(query: EmbeddingInput.text('a red bicycle'));
 ```
 
-Pass upright, downscaled images. The engine ignores EXIF orientation, so a
-portrait phone photo stored sideways is embedded lying on its side, and it
-decodes the photo at full size, which costs time and memory. Decode with Flutter
-first: it applies the orientation and downscales straight to the target size:
+Pass downscaled images. The engine applies a JPEG's EXIF orientation, but it
+decodes the photo at full size, which costs time and memory. Flutter's codec
+downscales straight to the target size:
 
 ```dart
 import 'dart:math' as math;

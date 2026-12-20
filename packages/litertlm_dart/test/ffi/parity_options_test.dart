@@ -13,9 +13,12 @@ import 'package:ffi/ffi.dart';
 import 'package:litertlm_dart/bindings.dart'
     show
         LiteRtLmBindings,
+        LiteRtLmConversation,
         LiteRtLmConversationConfig,
         LiteRtLmConversationOptionalArgs,
         LiteRtLmSpeculativeDecodingConfig;
+import 'package:litertlm_dart/src/ffi/litert_lm_client.dart'
+    show rewindCancelledTurn;
 import 'package:litertlm_dart/src/ffi/send_options.dart';
 import 'package:test/test.dart';
 
@@ -44,6 +47,51 @@ import 'package:test/test.dart';
       UnsignedInt Function(Pointer<LiteRtLmConversationOptionalArgs>, Int)
     >.isolateLocal((Pointer<LiteRtLmConversationOptionalArgs> _, int v) {
       calls.add('visual_token_budget($v)');
+      return 0;
+    }, exceptionalReturn: 1),
+  );
+  add(
+    'litert_lm_conversation_optional_args_create',
+    NativeCallable<
+      UnsignedInt Function(Pointer<Pointer<LiteRtLmConversationOptionalArgs>>)
+    >.isolateLocal((Pointer<Pointer<LiteRtLmConversationOptionalArgs>> out) {
+      out.value = Pointer.fromAddress(0x40);
+      return 0;
+    }, exceptionalReturn: 1),
+  );
+  add(
+    'litert_lm_conversation_optional_args_delete',
+    NativeCallable<
+      Void Function(Pointer<LiteRtLmConversationOptionalArgs>)
+    >.isolateLocal((Pointer<LiteRtLmConversationOptionalArgs> _) {
+      calls.add('delete args');
+    }),
+  );
+  add(
+    'litert_lm_clear_last_error',
+    NativeCallable<Void Function()>.isolateLocal(() {}),
+  );
+  add(
+    'litert_lm_conversation_rewind_cancelled_turn',
+    NativeCallable<
+      UnsignedInt Function(
+        Pointer<LiteRtLmConversation>,
+        Pointer<Char>,
+        Pointer<Char>,
+        Pointer<LiteRtLmConversationOptionalArgs>,
+        Pointer<Int>,
+      )
+    >.isolateLocal((
+      Pointer<LiteRtLmConversation> _,
+      Pointer<Char> json,
+      Pointer<Char> extra,
+      Pointer<LiteRtLmConversationOptionalArgs> args,
+      Pointer<Int> outEnd,
+    ) {
+      String? text(Pointer<Char> p) =>
+          p == nullptr ? null : p.cast<Utf8>().toDartString();
+      calls.add('rewind(${text(json)}, ${text(extra)}, ${args.address})');
+      outEnd.value = 2;
       return 0;
     }, exceptionalReturn: 1),
   );
@@ -129,6 +177,32 @@ void main() {
     r.calls.clear();
     applySendOptions(r.bindings, args, SendOptions.none);
     expect(r.calls, isEmpty);
+  });
+
+  test("a rewind puts the stopped send's visual token budget on optional args "
+      'of its own; without a budget it passes none', () {
+    final r = _recording();
+    final conv = Pointer<LiteRtLmConversation>.fromAddress(0x50);
+    expect(
+      rewindCancelledTurn(r.bindings, conv, (
+        json: '[]',
+        extraContext: '{}',
+        visualTokenBudget: 70,
+      )),
+      (code: 0, lastTurnEnd: 2, message: null),
+    );
+    expect(r.calls, [
+      'visual_token_budget(70)',
+      'rewind([], {}, 64)',
+      'delete args',
+    ]);
+    r.calls.clear();
+    rewindCancelledTurn(r.bindings, conv, (
+      json: null,
+      extraContext: null,
+      visualTokenBudget: null,
+    ));
+    expect(r.calls, ['rewind(null, null, 0)']);
   });
 
   test("a conversation's chat template and tool call streaming reach its "

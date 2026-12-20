@@ -129,6 +129,7 @@ typedef struct {
   BASIC_FIELDS(DECLARE)
   Fn attach_edge_buffer;
   Fn detach_edge_buffer;
+  Fn device_context_set_expected_functions;
 } BasicV1;
 typedef struct {
   AbiHeader abi_header;
@@ -198,8 +199,9 @@ int main(int argc, char** argv) {
   ++i;
   BASIC_FIELDS(CHECK_SLOT)
 #undef CHECK_SLOT
-  CHECK(b->attach_edge_buffer == NULL && b->detach_edge_buffer == NULL,
-        "edge buffer slots are not NULL");
+  CHECK(b->attach_edge_buffer == NULL && b->detach_edge_buffer == NULL &&
+            b->device_context_set_expected_functions == NULL,
+        "optional basic slots are not NULL");
 
   const AsyncV1* a = Negotiate(q, 1, sizeof(AsyncV1));
   const GraphV1* g = Negotiate(q, 2, sizeof(GraphV1));

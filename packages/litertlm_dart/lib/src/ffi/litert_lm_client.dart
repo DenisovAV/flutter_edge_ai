@@ -282,6 +282,11 @@ String freshConversationChunkAssumedNote(int chunk, String why) =>
 const streamProxyV1Entries = [
   'stream_proxy_create_v1',
   'stream_proxy_destroy_v1',
+  'stream_proxy_create_v2',
+  'stream_proxy_destroy_v2',
+  'stream_proxy_model_sync_bridge_create',
+  'stream_proxy_model_sync_bridge_complete',
+  'stream_proxy_model_sync_bridge_destroy',
 ];
 
 /// Frees the proxy of a send `litert_lm_conversation_send_message_stream`
@@ -340,6 +345,32 @@ typedef _ProxyCreateNative =
       Pointer<Pointer<NativeFunction<StreamCallbackNative>>> outProxyFn,
     );
 typedef _ProxyCreateDart = _ProxyCreateNative;
+
+/// Callback typedef with Uint8 for bool (C _Bool = 1 byte), C API 1.2.0
+/// variant carrying optional final-chunk `finish_reason` and
+/// `executor_stats_json`.
+typedef StreamCallbackV2Native =
+    Void Function(
+      Pointer<Void> callbackData,
+      Pointer<Char> chunk,
+      Uint8 isFinal,
+      Pointer<Char> errorMsg,
+      Pointer<Char> finishReason,
+      Pointer<Char> executorStatsJson,
+    );
+
+typedef _ProxyCreateV2Native =
+    Pointer<Void> Function(
+      Pointer<NativeFunction<StreamCallbackV2Native>> dartCallback,
+      Pointer<Void> dartData,
+      Pointer<Void> getText,
+      Pointer<Void> getError,
+      Pointer<Void> isFinal,
+      Pointer<Void> getFinishReason,
+      Pointer<Void> getExecutorStatsJson,
+      Pointer<Pointer<NativeFunction<StreamCallbackNative>>> outProxyFn,
+    );
+typedef _ProxyCreateV2Dart = _ProxyCreateV2Native;
 
 /// Free a strdup'd string from the proxy callback.
 typedef _ProxyFreeStringNative = Void Function(Pointer<Char> str);
@@ -480,13 +511,14 @@ class LiteRtLmConversationHandle
     }
   }
 
-  /// The last message sent on this conversation and its `extra_context`, as
-  /// handed to native, so [rewindStoppedTurn] can put a stopped turn back. It
-  /// can hold megabytes of base64 media, so it is kept only while it may be
-  /// needed: dropped when native ends the send by itself, and by a rewind.
+  /// The last message sent on this conversation with its `extra_context` and
+  /// visual token budget, as handed to native, so [rewindStoppedTurn] can put
+  /// a stopped turn back. It can hold megabytes of base64 media, so it is
+  /// kept only while it may be needed: dropped when native ends the send by itself, and by a rewind.
   /// Null after a send that ended by itself, which needs no rewind; kept after
   /// a context_full one.
-  ({String messageJson, String? extraContext})? _lastSend;
+  ({String messageJson, String? extraContext, int? visualTokenBudget})?
+  _lastSend;
 
   Stream<String> _send(
     String messageJson,
@@ -494,7 +526,11 @@ class LiteRtLmConversationHandle
     required bool thinking,
     SendOptions options = SendOptions.none,
   }) {
-    final record = (messageJson: messageJson, extraContext: extraContext);
+    final record = (
+      messageJson: messageJson,
+      extraContext: extraContext,
+      visualTokenBudget: options.visualTokenBudget,
+    );
     _lastSend = _client._hasTurnRewind ? record : null;
     return _client._sendMessageStreamRawOn(
       _conversation!,
@@ -604,15 +640,15 @@ class LiteRtLmConversationHandle
     if (last == null) return StoppedTurnRewind.notCancelled;
     // The sent message is spliced in as text: it can carry megabytes of base64
     // media, and decoding it only to encode it again buys nothing.
-    final exchangeJson = partialReply == null
-        ? null
-        : '[${last.messageJson},${jsonEncode(partialReply)}]';
-    _lastSend = null;
-    return _client._rewindStoppedTurnOn(
-      _conversation!,
-      exchangeJson: exchangeJson,
+    final exchange = (
+      json: partialReply == null
+          ? null
+          : '[${last.messageJson},${jsonEncode(partialReply)}]',
       extraContext: last.extraContext,
+      visualTokenBudget: last.visualTokenBudget,
     );
+    _lastSend = null;
+    return _client._rewindStoppedTurnOn(_conversation!, exchange);
   }
 
   @override
@@ -745,41 +781,70 @@ _createConversationOffMainIsolate({
 Future<({int code, int lastTurnEnd, String? message})>
 _rewindCancelledTurnOffMainIsolate({
   required int conversationAddr,
-  required String? exchangeJson,
-  String? extraContext,
+  required StoppedExchange exchange,
   required LiteRtLmLibrary library,
 }) {
   final isolateLogLevel = currentRuntimeLogLevel();
   return libraryCallOffMainIsolate(() {
     runtimeLogLevel = isolateLogLevel;
     // Plain open, as above: only called on a client with a loaded engine.
-    final b = LiteRtLmBindings(openLiteRtLmLibrary(library));
-    // NULL: the stopped send is taken out, nothing is put back.
-    final exchange = exchangeJson?.toNativeUtf8() ?? nullptr;
-    final extra = extraContext?.toNativeUtf8() ?? nullptr;
-    // -1 until native writes it: a library that never does is not taken for
-    // one that reported "nothing was sent".
-    final lastTurnEnd = malloc<Int>()..value = -1;
-    try {
-      b.litert_lm_clear_last_error();
-      final code = b.litert_lm_conversation_rewind_cancelled_turn(
-        Pointer.fromAddress(conversationAddr),
-        exchange.cast(),
-        extra.cast(),
-        // No optional args: the rewind prefills without decoding, so the
-        // stopped send's thinking budget has nothing to cap.
-        nullptr,
-        lastTurnEnd,
-      );
-      final message = code == liteRtLmStatusOk ? null : b.lastError();
-      return (code: code, lastTurnEnd: lastTurnEnd.value, message: message);
-    } finally {
-      if (exchange != nullptr) malloc.free(exchange);
-      if (extra != nullptr) malloc.free(extra);
-      malloc.free(lastTurnEnd);
-    }
+    return rewindCancelledTurn(
+      LiteRtLmBindings(openLiteRtLmLibrary(library)),
+      Pointer.fromAddress(conversationAddr),
+      exchange,
+    );
   });
 }
+
+/// What a rewind puts back in place of a stopped send: [json], a JSON array of
+/// messages (null takes the send out and puts nothing back), rendered with the
+/// stopped send's extra context and its images encoded at its visual token
+/// budget.
+typedef StoppedExchange = ({
+  String? json,
+  String? extraContext,
+  int? visualTokenBudget,
+});
+
+/// The native call of [_rewindCancelledTurnOffMainIsolate].
+@visibleForTesting
+({int code, int lastTurnEnd, String? message}) rewindCancelledTurn(
+  LiteRtLmBindings b,
+  Pointer<LiteRtLmConversation> conversation,
+  StoppedExchange exchange,
+) => using((arena) {
+  // -1 until native writes it: a library that never does is not taken for
+  // one that reported "nothing was sent".
+  final lastTurnEnd = arena<Int>()..value = -1;
+  Pointer<LiteRtLmConversationOptionalArgs> args = nullptr;
+  try {
+    // The budget alone: the rewind prefills without decoding, so nothing else
+    // a send sets has an effect on it.
+    if (exchange.visualTokenBudget case final budget?) {
+      args = createLiteRtLm(
+        'litert_lm_conversation_optional_args_create',
+        b.litert_lm_conversation_optional_args_create,
+        b.lastError,
+      );
+      applySendOptions(b, args, SendOptions(visualTokenBudget: budget));
+    }
+    b.litert_lm_clear_last_error();
+    final code = b.litert_lm_conversation_rewind_cancelled_turn(
+      conversation,
+      exchange.json?.toNativeUtf8(allocator: arena).cast() ?? nullptr,
+      exchange.extraContext?.toNativeUtf8(allocator: arena).cast() ?? nullptr,
+      args,
+      lastTurnEnd,
+    );
+    return (
+      code: code,
+      lastTurnEnd: lastTurnEnd.value,
+      message: code == liteRtLmStatusOk ? null : b.lastError(),
+    );
+  } finally {
+    if (args != nullptr) b.litert_lm_conversation_optional_args_delete(args);
+  }
+});
 
 /// Which conversation's turn LiteRT-LM's executor ran last, as far as the
 /// client knows. A send to any other (or when it is not known) switches KV
@@ -971,8 +1036,7 @@ sessionStreamOff = sessionGenerateStreamOffMainIsolate;
 @visibleForTesting
 Future<({int code, int lastTurnEnd, String? message})> Function({
   required int conversationAddr,
-  required String? exchangeJson,
-  String? extraContext,
+  required StoppedExchange exchange,
   required LiteRtLmLibrary library,
 })
 rewindOffMainIsolate = _rewindCancelledTurnOffMainIsolate;
@@ -1228,8 +1292,9 @@ class EngineCreateRequest {
   /// leaves LiteRT-LM's resolution (bundle metadata, else off).
   final bool? useHwMaskingForNpu;
 
-  /// The other three NPU executor flags (`npuExecutorFlags` on an NPU load);
-  /// null off the NPU, which leaves LiteRT-LM's resolution.
+  /// The other three NPU executor flags (`npuExecutorFlagsFor` the vendor on
+  /// an NPU load); null off the NPU and for a vendor that leaves LiteRT-LM's
+  /// resolution.
   final ({bool neonGreedySampling, bool hwCacheUpdate, bool hwPle})?
   npuExecutorFlags;
 
@@ -1718,24 +1783,37 @@ class LiteRtLmFfiClient {
   final _executor = ExecutorConversation<Pointer<LiteRtLmConversation>>();
 
   /// Test seam: a client that sends with [bindingsForTest] and these
-  /// stream-proxy functions, with no native library loaded.
+  /// stream-proxy functions, with no native library loaded: [createProxy] for
+  /// a conversation's sends, [createSessionProxy] for a session's streams.
   @visibleForTesting
   void streamForTest({
-    required Pointer<Void> Function(
+    Pointer<Void> Function(
+      Pointer<NativeFunction<StreamCallbackV2Native>> dartCallback,
+      Pointer<Void> dartData,
+      Pointer<Void> getText,
+      Pointer<Void> getError,
+      Pointer<Void> isFinal,
+      Pointer<Void> getFinishReason,
+      Pointer<Void> getExecutorStatsJson,
+      Pointer<Pointer<NativeFunction<StreamCallbackNative>>> outProxyFn,
+    )?
+    createProxy,
+    Pointer<Void> Function(
       Pointer<NativeFunction<StreamCallbackNative>> dartCallback,
       Pointer<Void> dartData,
       Pointer<Void> getText,
       Pointer<Void> getError,
       Pointer<Void> isFinal,
       Pointer<Pointer<NativeFunction<StreamCallbackNative>>> outProxyFn,
-    )
-    createProxy,
+    )?
+    createSessionProxy,
     required void Function(Pointer<Char> str) freeString,
     required void Function(Pointer<Void> proxy) destroyProxy,
   }) {
     _isInitialized = true;
     _engine = Pointer.fromAddress(0x10);
-    _proxyCreate = createProxy;
+    _proxyCreateV2 = createProxy;
+    _proxyCreate = createSessionProxy;
     _proxyFreeString = freeString;
     _proxyDestroy = destroyProxy;
     _missingChunkAccessors = const [];
@@ -1893,7 +1971,11 @@ class LiteRtLmFfiClient {
   /// Test seam: [_rewindStoppedTurnOn] on [conv].
   @visibleForTesting
   Future<StoppedTurnRewind> rewindForTest(Pointer<LiteRtLmConversation> conv) =>
-      _rewindStoppedTurnOn(conv, exchangeJson: '[]');
+      _rewindStoppedTurnOn(conv, (
+        json: '[]',
+        extraContext: null,
+        visualTokenBudget: null,
+      ));
 
   /// Test seam: [_executor].
   @visibleForTesting
@@ -1937,11 +2019,15 @@ class LiteRtLmFfiClient {
   // ignore: unused_field
   DynamicLibrary? _proxyLib;
 
-  /// `stream_proxy_create_v1` and the accessors every stream is created with.
+  /// `stream_proxy_create_v1` (a session's streams), `stream_proxy_create_v2`
+  /// (a conversation's sends) and the accessors every stream is created with.
   _ProxyCreateDart? _proxyCreate;
+  _ProxyCreateV2Dart? _proxyCreateV2;
   Pointer<Void> _chunkGetText = nullptr;
   Pointer<Void> _chunkGetError = nullptr;
   Pointer<Void> _chunkIsFinal = nullptr;
+  Pointer<Void> _chunkGetFinishReason = nullptr;
+  Pointer<Void> _chunkGetExecutorStatsJson = nullptr;
   List<String> _missingChunkAccessors = const [];
 
   /// The loaded libLiteRtLm exports
@@ -1969,8 +2055,8 @@ class LiteRtLmFfiClient {
   final Set<Pointer<LiteRtLmConversation>> _sentConvs = {};
   _ProxyFreeStringDart? _proxyFreeString;
 
-  /// `stream_proxy_destroy_v1`: frees the proxy of a send LiteRT-LM refused
-  /// (no callback ever comes for it).
+  /// `stream_proxy_destroy_v2`, for the proxies of both create entries: frees
+  /// the proxy of a send LiteRT-LM refused (no callback ever comes for it).
   void Function(Pointer<Void> proxy)? _proxyDestroy;
   Pointer<LiteRtLmEngine>? _engine;
 
@@ -2212,12 +2298,12 @@ class LiteRtLmFfiClient {
   /// where redirection isn't wired (currently it works on macOS + iOS).
   String? get nativeLogPath => _nativeLogPath;
 
-  /// Resolves the three stream-chunk accessors on [lib], the libLiteRtLm this
-  /// client drives, for `stream_proxy_create_v1`. A name the library does not
+  /// Resolves the stream-chunk accessors on [lib], the libLiteRtLm this
+  /// client drives, for the stream proxies. A name the library does not
   /// export is kept, so the first send can say which one (#453).
   ///
-  /// Throws [StateError] for a StreamProxy without `stream_proxy_create_v1`:
-  /// its older entries typed the accessors the pre-1.0 way, and through them
+  /// Throws [StateError] for a StreamProxy without one of
+  /// [streamProxyV1Entries]: the entries before them typed the accessors the pre-1.0 way, and through them
   /// a C API 1.0 status would read as a NULL text and `is_final` as false.
   void _resolveChunkAccessors(DynamicLibrary proxyLib, DynamicLibrary lib) {
     final missingEntry = streamProxyV1Entries.where(
@@ -2226,7 +2312,7 @@ class LiteRtLmFfiClient {
     if (missingEntry.isNotEmpty) {
       throw StateError(
         'StreamProxy does not export ${missingEntry.join(', ')}: this native '
-        'bundle predates LiteRT-LM C API 1.0, which this '
+        'bundle predates LiteRT-LM C API 1.2, which this '
         'litertlm_dart release needs. A stale local prebuilt under '
         'native/litert_lm/prebuilt/ or in the native cache is the usual cause.',
       );
@@ -2243,10 +2329,22 @@ class LiteRtLmFfiClient {
     _chunkGetText = find('litert_lm_stream_chunk_get_text', missing);
     _chunkGetError = find('litert_lm_stream_chunk_get_error', missing);
     _chunkIsFinal = find('litert_lm_stream_chunk_is_final', missing);
+    _chunkGetFinishReason = find(
+      'litert_lm_stream_chunk_get_finish_reason',
+      missing,
+    );
+    _chunkGetExecutorStatsJson = find(
+      'litert_lm_stream_chunk_get_executor_stats_json',
+      missing,
+    );
     _missingChunkAccessors = missing;
     _proxyCreate = proxyLib
         .lookupFunction<_ProxyCreateNative, _ProxyCreateDart>(
           'stream_proxy_create_v1',
+        );
+    _proxyCreateV2 = proxyLib
+        .lookupFunction<_ProxyCreateV2Native, _ProxyCreateV2Dart>(
+          'stream_proxy_create_v2',
         );
   }
 
@@ -2282,6 +2380,27 @@ class LiteRtLmFfiClient {
       // What a failed load throws, marked so Engine.create reports it as a
       // LiteRtLmLibraryException; its type is unchanged for the adapter.
       Error.throwWithStackTrace(markLibraryLoadFailure(error), stack);
+    }
+  }
+
+  /// Opens this package's own `libLiteRtLm` and `StreamProxy` libraries using
+  /// the same loader and build check as engine initialization, for a caller
+  /// with no engine (`ModelSync`). A failed load is the public
+  /// [LiteRtLmLibraryException], as from `Engine.create`.
+  @internal
+  static ({DynamicLibrary lib, DynamicLibrary proxyLib})
+  openOwnNativeLibraries({
+    @visibleForTesting
+    ({DynamicLibrary lib, DynamicLibrary proxyLib}) Function() open =
+        _openNativeLibraries,
+  }) {
+    try {
+      return open();
+    } on LibraryLoadFailure catch (error, stack) {
+      Error.throwWithStackTrace(
+        LiteRtLmLibraryException(error.loadMessage),
+        stack,
+      );
     }
   }
 
@@ -2583,17 +2702,18 @@ class LiteRtLmFfiClient {
           rewind: _hasTurnRewind,
         );
       }
+      // Both stream_proxy_destroy_v1 and stream_proxy_destroy_v2 call proxy_free.
       _proxyDestroy = proxyLib
           .lookupFunction<
             Void Function(Pointer<Void>),
             void Function(Pointer<Void>)
-          >('stream_proxy_destroy_v1');
+          >('stream_proxy_destroy_v2');
       _proxyFreeString = proxyLib
           .lookupFunction<_ProxyFreeStringNative, _ProxyFreeStringDart>(
             'stream_proxy_free_string',
           );
     } catch (error, stack) {
-      // A StreamProxy without the C API 1.0 entry points is not a build this
+      // A StreamProxy without the entry points above is not a build this
       // release drives.
       _bindings = null;
       Error.throwWithStackTrace(markLibraryLoadFailure(error), stack);
@@ -2806,7 +2926,7 @@ class LiteRtLmFfiClient {
     // mask update path off, except for a bundle whose NPU-compiled mask graphs
     // are known to be wrong (Intel's public Gemma 4 26B for Panther Lake).
     final useHwMasking = backend == 'npu' ? npuDispatch!.useHwMasking : null;
-    final npuFlags = backend == 'npu' ? npuExecutorFlags : null;
+    final npuFlags = backend == 'npu' ? npuDispatch!.executorFlags : null;
     if (useHwMasking != null) {
       runtimeLog('[LiteRtLmFfi] NPU: use_hw_masking_for_npu=$useHwMasking');
     }
@@ -3761,11 +3881,9 @@ class LiteRtLmFfiClient {
   bool _virtualConvStopped = false;
 
   /// The exact exchange a stopped virtual turn asks native rewind to put back.
-  /// A null value means Rule A: take the user message back too.
-  final Map<Object, String?> _virtualStoppedExchanges = {};
-
-  /// The stopped turn's extra context, needed when rewind renders its exchange.
-  final Map<Object, String?> _virtualStoppedExtraContexts = {};
+  /// A null [StoppedExchange.json] means Rule A: take the user message back
+  /// too.
+  final Map<Object, StoppedExchange> _virtualStoppedExchanges = {};
 
   /// Completed by the virtual handle once it has assembled the partial reply.
   /// The native mutex stays held until then, so another session cannot replace
@@ -3861,20 +3979,16 @@ class LiteRtLmFfiClient {
             onTimeout: () {},
           );
         }
-        if (_virtualStoppedExchanges.containsKey(conversationToken)) {
-          final exchange = _virtualStoppedExchanges.remove(conversationToken);
-          final stoppedExtra = _virtualStoppedExtraContexts.remove(
-            conversationToken,
-          );
+        final exchange = _virtualStoppedExchanges.remove(conversationToken);
+        if (exchange != null) {
           try {
             final rewind = await _rewindStoppedTurnLocked(
               _virtualConv!,
-              exchangeJson: exchange,
-              extraContext: stoppedExtra,
+              exchange,
             );
             if (rewind == StoppedTurnRewind.rewound ||
                 (rewind == StoppedTurnRewind.notCancelled &&
-                    exchange != null)) {
+                    exchange.json != null)) {
               _virtualConvStopped = false;
               runtimeLog(
                 '[FfiInferenceModel] rewound the conversation after a '
@@ -3926,7 +4040,6 @@ class LiteRtLmFfiClient {
         _releasedVirtualTokens.remove(conversationToken);
         _pendingVirtualStops.remove(conversationToken);
         _virtualStoppedExchanges.remove(conversationToken);
-        _virtualStoppedExtraContexts.remove(conversationToken);
         _virtualStoppedExchangeReady.remove(conversationToken);
       } else {
         _virtualTurnCounts[conversationToken] = turnsLeft;
@@ -3972,7 +4085,6 @@ class LiteRtLmFfiClient {
           // one replaying this session's history as a preface.
           _virtualConvStopped = false;
           _virtualStoppedExchanges.remove(conversationToken);
-          _virtualStoppedExtraContexts.remove(conversationToken);
           _virtualStoppedExchangeReady.remove(conversationToken);
           final old = _virtualConv;
           if (old != null) {
@@ -4117,8 +4229,7 @@ class LiteRtLmFfiClient {
   @visibleForTesting
   Future<StoppedTurnRewind> Function(
     Pointer<LiteRtLmConversation> conv,
-    String? exchangeJson,
-    String? extraContext,
+    StoppedExchange exchange,
   )?
   virtualRewindForTest;
 
@@ -4184,6 +4295,7 @@ class LiteRtLmFfiClient {
     required String messageJson,
     required Map<String, Object?>? partialReply,
     String? extraContext,
+    int? visualTokenBudget,
     bool freshConversation = false,
   }) {
     // A fresh conversation is rebuilt for the next turn anyway, so a rewind
@@ -4191,10 +4303,13 @@ class LiteRtLmFfiClient {
     if (!freshConversation &&
         _virtualActiveToken == conversationToken &&
         _virtualConvStopped) {
-      _virtualStoppedExchanges[conversationToken] = partialReply == null
-          ? null
-          : '[$messageJson,${jsonEncode(partialReply)}]';
-      _virtualStoppedExtraContexts[conversationToken] = extraContext;
+      _virtualStoppedExchanges[conversationToken] = (
+        json: partialReply == null
+            ? null
+            : '[$messageJson,${jsonEncode(partialReply)}]',
+        extraContext: extraContext,
+        visualTokenBudget: visualTokenBudget,
+      );
     }
     // A consumer-cancel, error or close can end the Dart turn without
     // stopGeneration setting the handle's stop flag. Always release cleanup's
@@ -4293,8 +4408,7 @@ class LiteRtLmFfiClient {
         ? extraContext.toNativeUtf8()
         : nullptr;
 
-    late final NativeCallable<StreamCallbackNative> callable;
-
+    late final NativeCallable<StreamCallbackV2Native> callable;
     var nativeReleased = false;
     final gate = SendCallGate(
       freeStrings: () {
@@ -4310,12 +4424,20 @@ class LiteRtLmFfiClient {
       gate.release();
     }
 
-    void onChunk(Pointer<Char> chunk, int isFinal, Pointer<Char> errorMsg) {
+    void onChunk(
+      Pointer<Char> chunk,
+      int isFinal,
+      Pointer<Char> errorMsg,
+      Pointer<Char> finishReason,
+      Pointer<Char> executorStatsJson,
+    ) {
       if (errorMsg != nullptr && errorMsg.address != 0) {
         final error = decodeNativeString(errorMsg, maxBytes: _maxErrorBytes);
         _proxyFreeString!(errorMsg); // free strdup'd string
         // The proxy copies the chunk's text too, error or not.
         if (chunk != nullptr) _proxyFreeString!(chunk);
+        if (finishReason != nullptr) _proxyFreeString!(finishReason);
+        if (executorStatsJson != nullptr) _proxyFreeString!(executorStatsJson);
         // stopGeneration() (and any other caller-initiated cancel) surfaces
         // here as a CANCELLED error from native. That's not an error from
         // the API consumer's perspective — the stream just stops cleanly
@@ -4337,13 +4459,46 @@ class LiteRtLmFfiClient {
         return;
       }
 
+      String? finish;
+      if (finishReason != nullptr && finishReason.address != 0) {
+        finish = decodeNativeString(finishReason);
+        _proxyFreeString!(finishReason);
+      }
+      String? statsRaw;
+      if (executorStatsJson != nullptr && executorStatsJson.address != 0) {
+        statsRaw = decodeNativeString(executorStatsJson);
+        _proxyFreeString!(executorStatsJson);
+      }
+
       if (chunk != nullptr && chunk.address != 0) {
         final text = decodeNativeString(chunk);
         _proxyFreeString!(chunk); // free strdup'd string
-        send.chunk(text);
+        if (text.isNotEmpty || (finish == null && statsRaw == null)) {
+          send.chunk(text);
+        }
       }
 
       if (isFinal != 0) {
+        if (finish != null || statsRaw != null) {
+          Object? statsDecoded;
+          if (statsRaw != null) {
+            try {
+              statsDecoded = jsonDecode(statsRaw);
+            } on FormatException {
+              statsDecoded = null;
+            }
+          }
+          if (finish != null || statsDecoded is Map<String, Object?>) {
+            send.chunk(
+              jsonEncode(<String, Object?>{
+                'role': 'assistant',
+                'finish_reason': ?finish,
+                if (statsDecoded is Map<String, Object?>)
+                  'executor_stats': statsDecoded,
+              }),
+            );
+          }
+        }
         gate.end(() {
           // See the error path above: native getters cannot overlap the
           // spawned send call on this conversation.
@@ -4358,17 +4513,18 @@ class LiteRtLmFfiClient {
     // NativeCallable.listener is thread-safe — the callback can be
     // invoked from the native background thread that LiteRT-LM uses
     // for streaming, and Dart will marshal it to the right isolate.
-    // Dart callback — receives heap-copied strings from proxy
-    callable = NativeCallable<StreamCallbackNative>.listener((
+    callable = NativeCallable<StreamCallbackV2Native>.listener((
       Pointer<Void> data,
       Pointer<Char> chunk,
       int isFinal,
       Pointer<Char> errorMsg,
+      Pointer<Char> finishReason,
+      Pointer<Char> executorStatsJson,
     ) {
       // A throw here would leave the turn — and the engine lock — running
       // forever; end it as failed instead.
       try {
-        onChunk(chunk, isFinal, errorMsg);
+        onChunk(chunk, isFinal, errorMsg, finishReason, executorStatsJson);
       } catch (e) {
         if (!send.turn.hasEnded) {
           gate.end(() => send.failed(e));
@@ -4377,8 +4533,6 @@ class LiteRtLmFfiClient {
       }
     });
 
-    // Create proxy that strdup's strings before forwarding to Dart callback
-    final createProxy = _proxyCreate!;
     if (_missingChunkAccessors.isNotEmpty) {
       releaseNative();
       send.failed(StateError('no stream-chunk accessors'));
@@ -4410,12 +4564,14 @@ class LiteRtLmFfiClient {
     }
 
     final outProxyFn = calloc<Pointer<NativeFunction<StreamCallbackNative>>>();
-    final proxyData = createProxy(
+    final proxyData = _proxyCreateV2!(
       callable.nativeFunction,
       nullptr,
       _chunkGetText,
       _chunkGetError,
       _chunkIsFinal,
+      _chunkGetFinishReason,
+      _chunkGetExecutorStatsJson,
       outProxyFn,
     );
     final proxyFn = outProxyFn.value;
@@ -4429,7 +4585,7 @@ class LiteRtLmFfiClient {
       releaseNative();
       send.failed(StateError('no stream proxy'));
       throw StateError(
-        'stream_proxy_create_v1 returned null, so no generation was started '
+        'stream_proxy_create_v2 returned null, so no generation was started '
         '(an allocation failure in StreamProxy). See #453.',
       );
     }
@@ -4659,25 +4815,20 @@ class LiteRtLmFfiClient {
 
   /// Makes [conv] usable after a stopped send (`patch_c_api.sh` section 16):
   /// native waits until that send has ended, then rewinds it and prefills
-  /// [exchangeJson], a JSON array of messages, in its place — or changes
+  /// [exchange] in its place — or changes
   /// nothing when the send had ended by itself. Holds [_nativeMutex] like a
   /// send and holds [shutdown] off like a create, and registers as the
   /// conversation's running operation, so a close meanwhile waits for it.
   /// Throws [StoppedTurnRewindException] when the conversation must be rebuilt.
   Future<StoppedTurnRewind> _rewindStoppedTurnOn(
-    Pointer<LiteRtLmConversation> conv, {
-    required String? exchangeJson,
-    String? extraContext,
-  }) async {
+    Pointer<LiteRtLmConversation> conv,
+    StoppedExchange exchange,
+  ) async {
     if (!_hasTurnRewind) return StoppedTurnRewind.unsupported;
     return _guardCreate(() async {
       await _acquireNativeMutex();
       try {
-        return await _rewindStoppedTurnLocked(
-          conv,
-          exchangeJson: exchangeJson,
-          extraContext: extraContext,
-        );
+        return await _rewindStoppedTurnLocked(conv, exchange);
       } finally {
         _nativeMutex.release();
       }
@@ -4686,10 +4837,9 @@ class LiteRtLmFfiClient {
 
   /// Rewinds with [_nativeMutex] already held by the virtual multiplexer.
   Future<StoppedTurnRewind> _rewindStoppedTurnLocked(
-    Pointer<LiteRtLmConversation> conv, {
-    required String? exchangeJson,
-    String? extraContext,
-  }) async {
+    Pointer<LiteRtLmConversation> conv,
+    StoppedExchange exchange,
+  ) async {
     if (!_hasTurnRewind && virtualRewindForTest == null) {
       return StoppedTurnRewind.unsupported;
     }
@@ -4701,7 +4851,7 @@ class LiteRtLmFfiClient {
     try {
       final testRewind = virtualRewindForTest;
       if (testRewind != null) {
-        final outcome = await testRewind(conv, exchangeJson, extraContext);
+        final outcome = await testRewind(conv, exchange);
         how = NativeTurnEnd.completed;
         return outcome;
       }
@@ -4709,8 +4859,7 @@ class LiteRtLmFfiClient {
       try {
         result = await rewindOffMainIsolate(
           conversationAddr: conv.address,
-          exchangeJson: exchangeJson,
-          extraContext: extraContext,
+          exchange: exchange,
           library: _library,
         );
       } on Exception catch (e, st) {
@@ -5161,7 +5310,6 @@ class LiteRtLmFfiClient {
     _releasedVirtualTokens.clear();
     _virtualTurnCounts.clear();
     _virtualStoppedExchanges.clear();
-    _virtualStoppedExtraContexts.clear();
     _virtualStoppedExchangeReady.clear();
     // A conversation released while an operation ran on it is deleted when
     // that operation ends; the engine must outlive both. Said out loud when it
@@ -6147,6 +6295,14 @@ class LiteRtLmFfiClient {
       } finally {
         calloc.free(window);
       }
+      final initToFirstTokenSeconds = number(
+        'litert_lm_benchmark_info_get_init_to_first_token_time_in_second',
+        (o) =>
+            b.litert_lm_benchmark_info_get_init_to_first_token_time_in_second(
+              info,
+              o,
+            ),
+      );
       return (
         initSeconds: number(
           'litert_lm_benchmark_info_get_total_init_time_in_second',
@@ -6157,6 +6313,7 @@ class LiteRtLmFfiClient {
           'litert_lm_benchmark_info_get_time_to_first_token',
           (o) => b.litert_lm_benchmark_info_get_time_to_first_token(info, o),
         ),
+        initToFirstTokenSeconds: initToFirstTokenSeconds,
         prefill: prefill,
         decode: decode,
         maxNumTokens: maxNumTokens,

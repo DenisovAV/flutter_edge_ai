@@ -1,8 +1,10 @@
-// Kotlin's low-level Session API (Engine.createSession, Session.kt): input
-// prefilled and decoded directly, without a conversation's template, history
-// or tool calls. No dart:ffi, no dart:io: the same class on every platform,
-// over a SessionHandle (natively the C API's session, on the web
-// `@litert-lm/core`'s).
+// LiteRT-LM's low-level Session API (Engine.createSession, Session.kt,
+// Session.swift) under Kotlin's names: input prefilled and decoded directly,
+// without a conversation's history or tool calls. Not offered: runDecodeStream,
+// runTextScoring (Engine.scoreTargets scores targets), getBenchmarkInfo and
+// isAlive. No dart:ffi, no dart:io: the same
+// class on every platform, over a SessionHandle (natively the C API's
+// session, on the web `@litert-lm/core`'s).
 
 import 'dart:async';
 import 'dart:typed_data';
@@ -12,15 +14,21 @@ import 'package:meta/meta.dart' show immutable;
 import 'backend.dart' show SpeculativeDecodingConfig;
 import 'config.dart' show LoraConfig, SamplerConfig;
 
-/// A session's setup: Kotlin's `SessionConfig(samplerConfig, loraConfig,
-/// speculativeDecodingConfig)` (Config.kt). Swift has no session API.
+/// A session's setup: Kotlin's `SessionConfig` (Config.kt). Swift's has flat
+/// `loraPath` and `audioLoraPath` fields instead of [loraConfig].
 @immutable
 final class SessionConfig {
   SessionConfig({
     this.samplerConfig,
     this.loraConfig,
     this.speculativeDecoding,
-  });
+    this.maxOutputTokens,
+    this.applyPromptTemplate,
+  }) {
+    if (maxOutputTokens case final max? when max < 1) {
+      throw ArgumentError.value(max, 'maxOutputTokens', 'must be 1 or more');
+    }
+  }
 
   /// The sampler; null takes the model file's, field by field, then 0.8 /
   /// 40 / 0.95 / seed 1, as a conversation's does.
@@ -33,6 +41,14 @@ final class SessionConfig {
   /// Speculative decoding for this session; a field left null inherits the
   /// engine's. Refused on the web.
   final SpeculativeDecodingConfig? speculativeDecoding;
+
+  /// Maximum output tokens per decode response; null uses the model/engine
+  /// default. Must be 1 or more.
+  final int? maxOutputTokens;
+
+  /// Whether the session puts the turn markers the bundle declares around its
+  /// input ([InputData.text]); null uses the runtime default, true.
+  final bool? applyPromptTemplate;
 }
 
 /// One input of a session's prefill: Kotlin's `InputData` (Session.kt).
@@ -40,8 +56,11 @@ final class SessionConfig {
 sealed class InputData {
   const InputData._();
 
-  /// Text, prefilled as it is: a session applies no chat template of the
-  /// conversation's kind, so the caller writes the model's turn markers.
+  /// Text. LiteRT-LM puts the turn markers the bundle declares
+  /// (`LlmMetadata.prompt_templates`) around a turn's input, unless
+  /// [SessionConfig.applyPromptTemplate] is false. A bundle with only a Jinja
+  /// template, which a session never renders, declares none: write the markers
+  /// into the text (Gemma 4 E2B answers nothing without them).
   const factory InputData.text(String text) = TextInputData;
 
   /// An encoded image (PNG, JPEG). LiteRT-LM 0.20.0 refuses it in a session
@@ -88,8 +107,9 @@ abstract interface class SessionHandle {
   Future<void> close();
 }
 
-/// A low-level session of an engine: Kotlin's `Session` (Session.kt), made by
-/// `Engine.createSession`. Input goes in with [runPrefill], the model's
+/// A low-level session of an engine, made by `Engine.createSession`: Kotlin's
+/// `Session` without `runDecodeStream`, `runTextScoring`, `getBenchmarkInfo`
+/// and `isAlive`. Input goes in with [runPrefill], the model's
 /// continuation comes out of [runDecode]; [generateContent] does both. Each
 /// session has its own context; calls of every session and conversation of
 /// the engine run one at a time.
@@ -224,10 +244,10 @@ final class Session {
   }
 
   /// Asks the prefill or decode in flight, or the next call queued behind
-  /// another session's, to stop: Kotlin's `cancelProcess`. The session is
-  /// done after it, whether a call ran or not: every later call but [close]
-  /// is a [StateError] (see [Session]). Reaches native while the engine
-  /// closes too.
+  /// another session's, to stop: Kotlin's `cancelProcess`, Swift's `cancel`.
+  /// The session is done after it, whether a call ran or not: every later call
+  /// but [close] is a [StateError] (see [Session]). Reaches native while the
+  /// engine closes too.
   void cancelProcess() {
     if (_closed) return;
     _cancelled = true;

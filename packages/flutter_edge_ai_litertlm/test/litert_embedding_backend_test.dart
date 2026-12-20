@@ -57,6 +57,8 @@ RuntimeConfig _config(
 const _header270m = 'test/ffi/fixtures/embeddinggemma2_270m_header.litertlm';
 const _header440m = 'test/ffi/fixtures/embeddinggemma2_440m_header.litertlm';
 const _header740m = 'test/ffi/fixtures/embeddinggemma2_740m_header.litertlm';
+const _header740mCoreAi =
+    'test/ffi/fixtures/embeddinggemma2_740m_coreai_header.litertlm';
 
 Matcher _loadRefusal(String engine, Object message) => throwsA(
   isA<EmbeddingLoadException>()
@@ -94,6 +96,19 @@ void main() {
     File(
       '$bundles/eg2_ptl.litertlm',
     ).writeAsBytesSync(eg2Container(textStamp: ('IntelOpenVINO', 'PTL')));
+    // litert-community's Core AI 740m: every encoder compiled for the
+    // Neural Engine, the vision and audio ones declared for the NPU alone.
+    File('$bundles/eg2_coreai.litertlm').writeAsBytesSync(
+      eg2Container(
+        textStamp: ('Apple', 'APPLE_SILICON'),
+        vision: true,
+        visionStamp: ('Apple', 'APPLE_SILICON'),
+        visionConstraint: 'npu',
+        audio: true,
+        audioStamp: ('Apple', 'APPLE_SILICON'),
+        audioConstraint: 'npu',
+      ),
+    );
     File('$bundles/eg2_npu_audio.litertlm').writeAsBytesSync(
       eg2Container(
         textStamp: ('Qualcomm', 'SM8850'),
@@ -418,6 +433,25 @@ void main() {
       ]);
     });
 
+    test('the Apple Core AI 740m with declared audio under the flag is said: '
+        'every tower runs on the NPU, so nothing is checked', () async {
+      liteRtLmNpuHost = _CoreAiMac();
+      addTearDown(() => liteRtLmNpuHost = flutterNpuHost);
+      await describeNpu(
+        strict,
+        model: 'eg2_coreai.litertlm',
+        supportAudio: true,
+      );
+      expect(notices(), [
+        allOf(
+          contains('does not apply to this load'),
+          contains('eg2_coreai.litertlm'),
+          contains('no audio tower on the CPU'),
+          contains('the Apple Core AI 740m runs all of them there'),
+        ),
+      ]);
+    });
+
     test('with logging off the one shot is not spent: raised later, the line '
         'still comes', () async {
       edgeAiLogLevel = EdgeAiLogLevel.none;
@@ -511,13 +545,17 @@ void main() {
           _loadRefusal(
             'LiteRT-LM',
             allOf(
-              contains(
-                Abi.current() == Abi.windowsX64
-                    ? 'runs Intel NPU bundles only'
-                    : 'Qualcomm Android and Qualcomm Linux arm64, and on Google '
-                          'Tensor G5/G6 Android devices, and on MediaTek Dimensity Android devices, and on Intel NPUs with '
-                          'Windows x64, only',
-              ),
+              contains(switch (Abi.current()) {
+                // A host with an NPU vendor of its own names it; the others
+                // name where EmbeddingGemma 2 runs on an NPU at all.
+                Abi.windowsX64 => 'runs Intel NPU bundles only',
+                Abi.macosArm64 => 'runs Apple Core AI NPU bundles only',
+                _ =>
+                  'Qualcomm Android and Qualcomm Linux arm64, and on Google '
+                      'Tensor G5/G6 Android devices, and on MediaTek Dimensity '
+                      'Android devices, and on Intel NPUs with Windows x64, '
+                      'and on Apple Core AI on macOS arm64, only',
+              }),
               contains('${Abi.current()}'),
             ),
           ),
@@ -571,6 +609,44 @@ void main() {
       );
       expect(config.npuDispatchDir, r'C:\Apps\demo');
       expect(config.backend, BackendKind.npu);
+    });
+
+    test('the Apple Core AI 740m with npu on macOS arm64: its vision and audio '
+        'towers, declared for the NPU alone, run on the NPU (never named '
+        'cpu)', () async {
+      liteRtLmNpuHost = _CoreAiMac();
+      addTearDown(() => liteRtLmNpuHost = flutterNpuHost);
+      final descriptor = await backend.describe(
+        _bundle(model: 'eg2_coreai.litertlm'),
+        _config(
+          '$bundles/eg2_coreai.litertlm',
+          preferredBackend: PreferredBackend.npu,
+          supportImage: true,
+          supportAudio: true,
+        ),
+      );
+      expect(descriptor.activeBackend, PreferredBackend.npu);
+      final config = descriptor.config as LiteRtLmEmbeddingConfig;
+      expect(
+        config.npuTarget,
+        const NpuStamp(vendor: 'Apple', soc: 'APPLE_SILICON'),
+      );
+      expect(config.audioTowerOnCpu, isFalse);
+      expect(config.audioTowerOnNpu, isTrue);
+      expect(config.visionTowerOnCpu, isFalse);
+      // The per-SoC Qualcomm 740m keeps its audio tower on the CPU.
+      liteRtLmNpuHost = _QualcommAndroid();
+      final qualcomm = await backend.describe(
+        _bundle(model: 'eg2_npu_audio.litertlm'),
+        _config(
+          '$bundles/eg2_npu_audio.litertlm',
+          preferredBackend: PreferredBackend.npu,
+          supportAudio: true,
+        ),
+      );
+      final q = qualcomm.config as LiteRtLmEmbeddingConfig;
+      expect(q.audioTowerOnCpu, isTrue);
+      expect(q.audioTowerOnNpu, isFalse);
     });
 
     test('an Intel per-SoC bundle with npu on Qualcomm Android is refused '
@@ -957,20 +1033,40 @@ void main() {
         'on the real headers: the 270m has no media tower, the 440m a vision '
         'tower, the 740m vision and audio',
         () {
-          expect(readLiteRtLmMediaTowers(_header270m), (
-            vision: false,
-            audio: false,
-          ));
+          expect(readLiteRtLmMediaTowers(_header270m), liteRtLmNoMediaTowers);
           expect(readLiteRtLmMediaTowers(_header440m), (
             vision: true,
             audio: false,
+            audioOnNpuOnly: false,
           ));
           expect(readLiteRtLmMediaTowers(_header740m), (
             vision: true,
             audio: true,
+            audioOnNpuOnly: false,
+          ));
+          // litert-community's Core AI 740m: its audio encoder declares
+          // `backend_constraint: npu`, so it stays on the NPU.
+          expect(readLiteRtLmMediaTowers(_header740mCoreAi), (
+            vision: true,
+            audio: true,
+            audioOnNpuOnly: true,
           ));
         },
       );
+
+      test('audioOnNpuOnly reads the audio tower\'s constraint, not the '
+          'vision tower\'s', () {
+        final audioNpu = '$bundles/eg2_audio_npu_only.litertlm';
+        File(audioNpu).writeAsBytesSync(
+          eg2Container(vision: true, audio: true, audioConstraint: 'npu'),
+        );
+        final visionNpu = '$bundles/eg2_vision_npu_only.litertlm';
+        File(visionNpu).writeAsBytesSync(
+          eg2Container(vision: true, audio: true, visionConstraint: 'npu'),
+        );
+        expect(readLiteRtLmMediaTowers(audioNpu).audioOnNpuOnly, isTrue);
+        expect(readLiteRtLmMediaTowers(visionNpu).audioOnNpuOnly, isFalse);
+      });
 
       test('an unreadable container on the GPU is a load failure naming the '
           'towers it looked for', () async {
@@ -1051,6 +1147,23 @@ final class _LinuxX64 implements LiteRtLmNpuHost {
 /// Counts every time an engine asks for a tokenizer.
 /// macOS on Apple silicon: an EmbeddingGemma 2 GPU host since
 /// native-v0.19.0-a, with no NPU vendor.
+/// An Apple-silicon Mac whose build carries the Apple Core AI dispatch.
+final class _CoreAiMac implements LiteRtLmNpuHost {
+  @override
+  String get operatingSystem => 'macos';
+  @override
+  String get abi => 'macos_arm64';
+  @override
+  Future<NpuStackCheck> stack(NpuStack vendor) async => switch (vendor) {
+    NpuStack.appleCoreAi => const NpuStackCheck.bundled(),
+    _ => throw StateError('a Mac has no ${vendor.label} stack to ask about'),
+  };
+  @override
+  String? unreachable(NpuStack vendor) => null;
+  @override
+  Future<String> prepareDispatchDir(NpuStack vendor) async => '/Apps/demo';
+}
+
 final class _AppleMac implements LiteRtLmNpuHost {
   @override
   String get operatingSystem => 'macos';
@@ -1105,6 +1218,9 @@ final class _QualcommAndroid implements LiteRtLmNpuHost {
     NpuStack.intel => throw StateError(
       'an Android host has no Intel stack to ask about',
     ),
+    NpuStack.appleCoreAi || NpuStack.nvidiaTensorRtRtx => throw StateError(
+      'an Android host has no ${vendor.label} stack to ask about',
+    ),
   };
   @override
   String? unreachable(NpuStack vendor) => null;
@@ -1132,6 +1248,9 @@ final class _IntelWindows implements LiteRtLmNpuHost {
     ),
     NpuStack.mediatek => throw StateError(
       'a Windows host has no MediaTek stack to ask about',
+    ),
+    NpuStack.appleCoreAi || NpuStack.nvidiaTensorRtRtx => throw StateError(
+      'this fake is specifically an Intel Windows PC',
     ),
   };
   @override

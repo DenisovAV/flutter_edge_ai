@@ -1,8 +1,10 @@
+Ported to LiteRT a5d835ce (8f4773cec BlockwiseQuantizationV2).
+
 diff --git a/ml_drift_delegate/tflite/model_builder.cc b/ml_drift_delegate/tflite/model_builder.cc
-index 7584d71..d0fe355 100644
+index 44453ca2a..b66488b7d 100644
 --- a/ml_drift_delegate/tflite/model_builder.cc
 +++ b/ml_drift_delegate/tflite/model_builder.cc
-@@ -310,10 +310,10 @@ bool IsFullyConnectedOutputReshapeNeeded(const TfLiteTensor* src_tensor,
+@@ -460,10 +460,10 @@ bool IsFullyConnectedOutputReshapeNeeded(const TfLiteTensor* src_tensor,
    return output_shape != expected_output_shape;
  }
  
@@ -17,7 +19,7 @@ index 7584d71..d0fe355 100644
    ::ml_drift::BHWC output_shape;
    ::ml_drift::BHWC expected_output_shape;
    SetFullyConnectedOutputShape(src_tensor, weights_tensor, reader, output_shape,
-@@ -330,6 +330,32 @@ void ReshapeFullyConnectedOutput(const TfLiteTensor* src_tensor,
+@@ -480,6 +480,32 @@ void ReshapeFullyConnectedOutput(const TfLiteTensor* src_tensor,
    graph->SetProducer(node->id, copy_value->id);
    graph->AddConsumer(node_reshape->id, copy_value->id);
    reader->AddOutputs(node_reshape);
@@ -50,7 +52,7 @@ index 7584d71..d0fe355 100644
  }
  
  void ConfigSharedWeightFullyConnectedNode(
-@@ -1687,15 +1713,10 @@ class Conv2DOperationParser : public TFLiteOperationParser {
+@@ -1879,15 +1905,10 @@ class Conv2DOperationParser : public TFLiteOperationParser {
                                  /*dequant_forced=*/false,
                                  ::ml_drift::Layout::kLinear);
        }
@@ -70,20 +72,24 @@ index 7584d71..d0fe355 100644
        return;
      }
  
-@@ -3647,15 +3668,24 @@ class FullyConnectedOperationParser : public TFLiteOperationParser {
+@@ -3895,17 +3916,25 @@ class FullyConnectedOperationParser : public TFLiteOperationParser {
          reader->GetSharingInfoByNodeInputIndex(kInputWeightsId);
      const ObjectReader::ConstantInputSharingInfo bias_share =
          reader->GetSharingInfoByNodeInputIndex(kInputBiasId);
 -    const TfLiteTensor* src_tensor = reader->GetInputTensor(kInputSrcId);
-     const TfLiteTensor* weights_tensor =
-         reader->GetInputTensor(kInputWeightsId);
 +    // Read once, before the graph changes.
 +    const TfLiteQuantizationType weights_quantization =
 +        weights_tensor->quantization.type;
 +    const TfLiteType weights_type = weights_tensor->type;
-+    const bool quantized_weights =
-+        weights_quantization == kTfLiteAffineQuantization ||
-+        weights_quantization == kTfLiteBlockwiseQuantization;
+     // Shared quantized weights are consumed by a quantized FullyConnected node,
+     // which gets its scales and zero points from the shared memory manager.
+     const bool shared_quantized_weights =
+         weights_share.IsShared() &&
+-        (weights_tensor->quantization.type == kTfLiteAffineQuantization ||
+-         weights_tensor->quantization.type == kTfLiteBlockwiseQuantization ||
++        (weights_quantization == kTfLiteAffineQuantization ||
++         weights_quantization == kTfLiteBlockwiseQuantization ||
+          blockwise_v2_weights);
 +
 +    // Each branch picks the operation and its attributes; the output (with a
 +    // RESHAPE when the TFLite output has another shape) and the fused
@@ -93,15 +99,11 @@ index 7584d71..d0fe355 100644
      if (reader->GetNumberOfRuntimeInputs() == 2 || weights_share.IsShared()) {
 -      ::ml_drift::Node* node = graph->NewNode();
 -      reader->AddInput(node, 0);
--      if (weights_share.IsShared() &&
--          (weights_tensor->quantization.type == kTfLiteAffineQuantization ||
--           weights_tensor->quantization.type == kTfLiteBlockwiseQuantization)) {
 +      // Runtime or shared weights.
-+      if (weights_share.IsShared() && quantized_weights) {
+       if (shared_quantized_weights) {
          ConfigSharedWeightFullyConnectedNode(
              tflite_node->inputs->data[kInputWeightsId], weights_tensor, reader,
-             graph, node);
-@@ -3663,6 +3693,7 @@ class FullyConnectedOperationParser : public TFLiteOperationParser {
+@@ -3914,6 +3943,7 @@ class FullyConnectedOperationParser : public TFLiteOperationParser {
          node->operation.type =
              ToString(::ml_drift::OperationType::kFullyConnected);
          reader->AddInput(node, 1);
@@ -109,7 +111,7 @@ index 7584d71..d0fe355 100644
        }
  
        ConfigSharedBiasFullyConnectedNode(bias_share.IsShared(),
-@@ -3681,102 +3712,57 @@ class FullyConnectedOperationParser : public TFLiteOperationParser {
+@@ -3932,103 +3962,61 @@ class FullyConnectedOperationParser : public TFLiteOperationParser {
                                    ::ml_drift::Layout::kLinear);
          }
        }
@@ -130,9 +132,7 @@ index 7584d71..d0fe355 100644
 -      // ReshapeFullyConnectedOutput().
 -      weights_tensor = reader->GetInputTensor(kInputWeightsId);
 -
--      if (weights_share.IsShared() &&
--          (weights_tensor->quantization.type == kTfLiteAffineQuantization ||
--           weights_tensor->quantization.type == kTfLiteBlockwiseQuantization)) {
+-      if (shared_quantized_weights) {
 -        HandleFusedActivation(params->activation, graph, node);
 -      } else {
 -        ::ml_drift::FullyConnectedAttributes attr;
@@ -169,9 +169,13 @@ index 7584d71..d0fe355 100644
 +      node->operation.type =
 +          ToString(::ml_drift::OperationType::kFullyConnectedInt4);
 +    } else {
-+      // Floating point weights.
++      // Floating point weights, or N-D blockwise quantized weights dequantized
++      // on the host.
 +      ::ml_drift::FullyConnectedAttributes attr =
-+          GetFullyConnectedAttributes(kInputWeightsId, kInputBiasId, reader);
++          blockwise_v2_weights
++              ? GetFullyConnectedBlockwiseV2Attributes(kInputWeightsId, reader)
++              : GetFullyConnectedAttributes(kInputWeightsId, kInputBiasId,
++                                            reader);
 +      auto input = graph->FindInputs(node->id)[0];
 +      if (input->tensor.shape.h != 1 || input->tensor.shape.w != 1) {
 +        // In Gpu delegates assume that height and width = 1 for FullyConnected
@@ -220,7 +224,10 @@ index 7584d71..d0fe355 100644
 -    reader->AddInput(node, 0);
 -
 -    ::ml_drift::FullyConnectedAttributes attr =
--        GetFullyConnectedAttributes(kInputWeightsId, kInputBiasId, reader);
+-        blockwise_v2_weights
+-            ? GetFullyConnectedBlockwiseV2Attributes(kInputWeightsId, reader)
+-            : GetFullyConnectedAttributes(kInputWeightsId, kInputBiasId,
+-                                          reader);
 -
 -    auto input = graph->FindInputs(node->id)[0];
 -    ::ml_drift::Node* conv = node;

@@ -32,9 +32,8 @@ class LiteRtLmEngine
   /// Read by the native engine only: the web runtime has no such setting.
   final LiteRtLmLogLevel? nativeLogLevel;
 
-  /// Checked as natively, then ignored: the web runtime takes no thinking
-  /// budget (litertlm_dart refuses one there). A load with one set says so
-  /// once per isolate, in debug.
+  /// The most tokens one generation may spend thinking, as natively: for every
+  /// session opened without a `thinkingTokenBudget` of its own. Null sets none.
   final int? thinkingTokenBudget;
 
   @override
@@ -67,7 +66,6 @@ class LiteRtLmEngine
     RuntimeConfig config,
   ) async {
     checkThinkingTokenBudget(thinkingTokenBudget);
-    if (thinkingTokenBudget != null) noticeThinkingTokenBudgetIgnoredOnWeb();
     bindRuntimeLogToCore();
     final sourceResolver = activeWebModelSource();
     return LiteRtLmWebInferenceModel(
@@ -83,6 +81,7 @@ class LiteRtLmEngine
       maxConcurrentSessions: config.maxConcurrentSessions,
       supportImage: config.supportImage,
       supportAudio: config.supportAudio,
+      thinkingTokenBudget: thinkingTokenBudget,
       multimodalOrder: config.multimodalOrder,
       onClose: () {}, // core resets its state via addCloseListener
     );

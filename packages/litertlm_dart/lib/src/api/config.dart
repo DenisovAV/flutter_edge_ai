@@ -345,7 +345,7 @@ final class ToolChoiceAllowedTools extends ToolChoice {
 final class EngineConfig {
   EngineConfig({
     required this.modelPath,
-    Backend? backend,
+    this.backend,
     this.visionBackend,
     this.audioBackend,
     this.maxNumTokens,
@@ -357,8 +357,7 @@ final class EngineConfig {
     this.loraRank,
     this.audioLoraRank,
     this.visualTokenBudget,
-  }) : backend = backend ?? const Backend.cpu(),
-       selectedSignatures = selectedSignatures == null
+  }) : selectedSignatures = selectedSignatures == null
            ? null
            : List.unmodifiable(selectedSignatures) {
     final selected = this.selectedSignatures;
@@ -386,10 +385,9 @@ final class EngineConfig {
   /// export.
   final String modelPath;
 
-  /// Where the text model runs; [Backend.cpu] when unset. On the web pass
-  /// [Backend.gpu]: on the WebAssembly CPU path Gemma 4's GPU export fails
-  /// its first send (see the README, "On the web").
-  final Backend backend;
+  /// Where the text model runs; null leaves the platform default
+  /// ([Backend.cpu] natively, [Backend.gpu] on the web).
+  final Backend? backend;
 
   /// Where the vision encoder runs; null loads none, as in Kotlin and Swift.
   /// `BundleInfo.declaredVisionBackend` is what the file asks for. On the
@@ -413,7 +411,16 @@ final class EngineConfig {
   final int? maxNumImages;
 
   /// Where LiteRT-LM keeps its caches (compiled programs, weight caches).
-  /// Refused on the web, which keeps none.
+  /// On the web, `':nocache'` disables runtime model caching (`modelCache:
+  /// false`); any other value is refused.
+  ///
+  /// On the NVIDIA TensorRT-RTX NPU it also holds NVIDIA's engine caches, in
+  /// `nvidia/tensorrt_aot` and `nvidia/dispatch_runtime`: they are named
+  /// through process environment variables, so the last NVIDIA load's
+  /// cacheDir holds for every NVIDIA engine of the process, and NVIDIA loads
+  /// in several isolates at once must be serialised by the app. An app that
+  /// sets those variables itself keeps its own. Null leaves the choice to
+  /// LiteRT-LM, which writes them next to the model file.
   final String? cacheDir;
 
   /// The GPU executor's activation type; null lets the engine choose (the
@@ -574,12 +581,15 @@ final class ConversationConfig {
   /// macOS arm64 CPU and Metal, Linux x64 CPU and a Tesla T4, Windows x64 CPU
   /// and an Arc B390, Android Adreno 830 and Mali-G715; not measured on iOS,
   /// Linux arm64 or PowerVR); the NPU decodes greedily. On the web
-  /// (`@litert-lm/core` 0.20.0; measured on WebGPU, not on WebAssembly) each
-  /// conversation's sampler is its own too; the file's sampler cannot be read
-  /// there, so null is 0.8 / 40 / 0.95 / seed 1.
+  /// (`@litert-lm/core` 0.20.0 and 0.21.0; measured on WebGPU, not on
+  /// WebAssembly) each conversation's sampler is its own too; the file's
+  /// sampler cannot be read there, so null is 0.8 / 40 / 0.95 / seed 1.
   final SamplerConfig? samplerConfig;
 
-  /// The most tokens a reply may have, thinking included.
+  /// The most tokens a reply may have, thinking included: a turn with
+  /// thinking on and a small cap can spend it all thinking and end with no
+  /// answer (a [ThinkingConfig.thinkingTokenBudget] below the cap leaves room
+  /// for one).
   final int? maxOutputTokens;
 
   /// Thinking for every message; `sendMessage` can override it per message.

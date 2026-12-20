@@ -1,10 +1,7 @@
 // The hook's defines: `hooks.user_defines.litertlm_dart`, what the hooks
-// framework hands this hook. Up to litertlm_dart 0.19.1+4 the hook also read,
-// with a warning, the key apps used before it moved here,
-// `hooks.user_defines.flutter_edge_ai_litertlm`, until the next upstream
-// LiteRT-LM version. From 0.20.0 a define still under the old key fails the
-// build and names the new key: dropping it silently would turn an app's NPU
-// opt-ins off without a word.
+// framework hands this hook. A define still under the old key,
+// `hooks.user_defines.flutter_edge_ai_litertlm`, fails the build and names the
+// new key: dropping it silently would turn an app's NPU opt-ins off.
 //
 // The framework hands a hook only its own package's defines, so the old key is
 // read from the pubspec the framework read them from: the workspace root, the

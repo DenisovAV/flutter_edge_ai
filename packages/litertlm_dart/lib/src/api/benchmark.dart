@@ -50,7 +50,9 @@ export 'benchmark_result.dart';
 /// API's numbers only, as Swift's `BenchmarkInfo`.
 ///
 /// Throws what [Engine.create] throws, an [ArgumentError] for a count below
-/// 1, and a [StateError] when LiteRT-LM reports no prefill or no decode.
+/// 1 (or non-zero [prefillTokens]/[decodeTokens] when [speculativeDecoding]
+/// is `on` or `adaptive`), and a [StateError] when LiteRT-LM reports no
+/// prefill or no decode.
 @experimental
 Future<LlmBenchmarkResult> benchmark({
   required String modelPath,
@@ -67,11 +69,24 @@ Future<LlmBenchmarkResult> benchmark({
   LoraConfig? loraConfig,
   RepetitionPenaltyConfig? repetitionPenaltyConfig,
 }) async {
-  if (prefillTokens < 1) {
-    throw ArgumentError.value(prefillTokens, 'prefillTokens', 'must be 1+');
-  }
-  if (decodeTokens < 1) {
-    throw ArgumentError.value(decodeTokens, 'decodeTokens', 'must be 1+');
+  final speculativeMode = speculativeDecoding?.mode;
+  final usesSpeculative =
+      speculativeMode == SpeculativeDecodingMode.on ||
+      speculativeMode == SpeculativeDecodingMode.adaptive;
+  if (usesSpeculative) {
+    if (prefillTokens != 0 || decodeTokens != 0) {
+      throw ArgumentError(
+        'Speculative decoding modes on/adaptive in benchmark() require '
+        'prefillTokens == 0 and decodeTokens == 0.',
+      );
+    }
+  } else {
+    if (prefillTokens < 1) {
+      throw ArgumentError.value(prefillTokens, 'prefillTokens', 'must be 1+');
+    }
+    if (decodeTokens < 1) {
+      throw ArgumentError.value(decodeTokens, 'decodeTokens', 'must be 1+');
+    }
   }
   if (maxNumTokens != null && maxNumTokens < 1) {
     throw ArgumentError.value(maxNumTokens, 'maxNumTokens', 'must be 1+');
@@ -135,6 +150,7 @@ LlmBenchmarkResult llmBenchmarkResultOf(
     initTime: seconds(turns.initSeconds),
     createTime: createTime,
     timeToFirstToken: seconds(turns.timeToFirstTokenSeconds),
+    initToFirstTokenTime: seconds(turns.initToFirstTokenSeconds),
     prefillTokenCount: prefill.tokens,
     decodeTokenCount: decode.tokens,
     prefillTokensPerSecond: prefill.tokensPerSecond,

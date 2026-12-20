@@ -1,10 +1,30 @@
 ---
 title: Migration
-description: Upgrade to Flutter Edge AI 2.9.3 (decision models take Score levels and Noul no/yes as options), 2.9.2 (Message.narration, transcript format v2), 2.9.1 (Flutter 3.47, Android downloads resume past the 9-minute limit, NoActiveModelError for every role), 2.9 (engines on ^2.9.0, flutter_edge_ai_agent 0.5.0 widgets on material_ui, genkit_flutter_edge_ai 0.13.0 one action per role, core owns close, custom/decision/image-generation models, installations by id, a folder per native model, the chat's context window), flutter_edge_ai_litertlm 1.23.0 (re-copy litert_embeddings.js), Flutter Edge AI 2.8 (streaming speech members), flutter_edge_ai_litertlm 1.22.0 (litertlm_dart 0.20.0, the web module line), Flutter Edge AI 2.7 (Hugging Face resolvers per role, the litertlm_dart runtime and its user_defines key), 2.6 (engine session/chat/turn SPI, decider SPI on InferenceModel, typed responses and failed-turn rollback), 2.5 (openModel and embedding providers), and earlier releases.
+description: Upgrade to Flutter Edge AI 2.9.4 (visualTokenBudget per image), 2.9.3 (decision models take Score levels and Noul no/yes as options), 2.9.2 (Message.narration, transcript format v2), 2.9.1 (Flutter 3.47, Android downloads resume past the 9-minute limit, NoActiveModelError for every role), 2.9 (engines on ^2.9.0, flutter_edge_ai_agent 0.5.0 widgets on material_ui, genkit_flutter_edge_ai 0.13.0 one action per role, core owns close, custom/decision/image-generation models, installations by id, a folder per native model, the chat's context window), flutter_edge_ai_litertlm 1.23.0 (re-copy litert_embeddings.js), Flutter Edge AI 2.8 (streaming speech members), flutter_edge_ai_litertlm 1.22.0 (litertlm_dart 0.20.0, the web module line), Flutter Edge AI 2.7 (Hugging Face resolvers per role, the litertlm_dart runtime and its user_defines key), 2.6 (engine session/chat/turn SPI, decider SPI on InferenceModel, typed responses and failed-turn rollback), 2.5 (openModel and embedding providers), and earlier releases.
 meta:
   - property: og:image
     content: https://flutteredge.ai/images/og-image.png
 ---
+
+## flutter_edge_ai 2.9.4
+
+### `visualTokenBudget`: vision tokens per image on a session or a chat
+
+`openSession` and `openChat` take an optional `visualTokenBudget`. A smaller
+budget can speed up image processing at the cost of detail, a larger one keeps
+more; omit it for the model's default. Nothing changes for code that does not
+pass it.
+
+It needs an engine that applies it: native `.litertlm` with Gemma 4, from
+`flutter_edge_ai_litertlm` 1.25.0, with the budgets of the model file's vision
+encoder (70, 140 and 280 for Gemma 4 E2B). Another value, or a budget on a
+session without images, throws `ArgumentError`. Every other model and engine,
+and `flutter_edge_ai_litertlm` up to 1.24.1, throws `UnsupportedError`.
+
+For engines: `SessionRequest.visualTokenBudget` carries the value. Core refuses
+it before `openEngineSession` unless the model overrides
+`supportsVisualTokenBudget`; return `true` only where the session applies the
+budget.
 
 ## flutter_edge_ai 2.9.3
 

@@ -361,6 +361,8 @@ try {
 }
 ```
 
+`openChat` and `openSession` take `visualTokenBudget`, the vision tokens per image: 70, 140 or 280 on Gemma 4 E2B, the model's default when unset (core 2.9.4 with `flutter_edge_ai_litertlm` 1.25.0, native `.litertlm` Gemma 4 only). A smaller budget can speed up image processing at the cost of detail. A value the model file does not have, or a budget without images, throws `ArgumentError`; any other model or engine throws `UnsupportedError`.
+
 On web, the `.litertlm` engine takes images and audio with Gemma 4 E2B's GPU export (`LiteRtLmModels.gemma4E2bIt.webGpu`, `@litert-lm/core` 0.20.0, installed with `WebStorageMode.streaming`) when the model loads with `supportImage`/`supportAudio`; a conversation reserves one image unless `maxNumImages` says more. A MediaPipe `.task` build such as `gemma-4-E2B-it-web.task` (the flutter-edge-ai-mediapipe skill) also takes images, but on it Gemma 4 has no thinking, and its tools go through the chat's JSON prompt, not the runtime: measured on Gemma 4 E2B `-web.task` in Chrome (WebGPU) with the example app's three tools: three prompts that each need one tool, sync and streamed, greedy (topK 1) and the example entry's sampling (temperature 1.0, topK 64, seed 1, three runs each) on separate model loads — every call had the right name and arguments, the turn after the tool result was a text answer, and a question that needs no tool called none; an earlier run with other tools once wrote a sentence after the call claiming the outcome before the tool ran. No Gemma 4 mobile `.task` is published; E4B web and ONNX are not measured; `.litertlm` stays the recommended path.
 
 ## Audio

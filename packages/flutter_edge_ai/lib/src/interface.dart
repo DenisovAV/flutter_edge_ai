@@ -488,9 +488,9 @@ abstract base class InferenceModel {
   ///
   /// [visualTokenBudget] caps vision tokens per image for this session.
   /// A smaller budget can speed up image processing at the cost of detail.
-  /// Omit it for the model default. Native LiteRT-LM with Gemma 4 takes the
-  /// budgets of the model file's vision encoder (70, 140 and 280 for Gemma 4
-  /// E2B). Another value, or a budget on a session without images, throws
+  /// Omit it for the model default. Native LiteRT-LM with Gemma 4, from
+  /// `flutter_edge_ai_litertlm` 1.25.0, takes the budgets of the model file's
+  /// vision encoder (70, 140 and 280 for Gemma 4 E2B). Another value, or a budget on a session without images, throws
   /// [ArgumentError]; a model or engine without budgets throws
   /// [UnsupportedError].
   ///

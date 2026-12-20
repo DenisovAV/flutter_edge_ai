@@ -98,7 +98,7 @@ No Java/JVM/JRE required.
 ```yaml
 # pubspec.yaml
 dependencies:
-  flutter_edge_ai: ^2.9.1            # core
+  flutter_edge_ai: ^2.9.4            # core
   flutter_edge_ai_litertlm: ^1.24.0  # .litertlm engine
 ```
 

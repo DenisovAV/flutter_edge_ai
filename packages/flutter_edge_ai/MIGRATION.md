@@ -1,5 +1,25 @@
 # Migration guide
 
+## flutter_edge_ai 2.9.4
+
+### `visualTokenBudget`: vision tokens per image on a session or a chat
+
+`openSession` and `openChat` take an optional `visualTokenBudget`. A smaller
+budget can speed up image processing at the cost of detail, a larger one keeps
+more; omit it for the model's default. Nothing changes for code that does not
+pass it.
+
+It needs an engine that applies it: native `.litertlm` with Gemma 4, from
+`flutter_edge_ai_litertlm` 1.25.0, with the budgets of the model file's vision
+encoder (70, 140 and 280 for Gemma 4 E2B). Another value, or a budget on a
+session without images, throws `ArgumentError`. Every other model and engine,
+and `flutter_edge_ai_litertlm` up to 1.24.1, throws `UnsupportedError`.
+
+For engines: `SessionRequest.visualTokenBudget` carries the value. Core refuses
+it before `openEngineSession` unless the model overrides
+`supportsVisualTokenBudget`; return `true` only where the session applies the
+budget.
+
 ## flutter_edge_ai 2.9.3
 
 ### Decision models: the answer space is `options` for every question type

@@ -81,6 +81,21 @@ if (message.hasImage) {
 }
 ```
 
+### Vision tokens per image
+
+`visualTokenBudget` on `openChat` or `openSession` sets how many vision tokens
+an image may take (core 2.9.4 with `flutter_edge_ai_litertlm` 1.25.0, native
+Gemma 4). A smaller budget can speed up image processing at the cost of detail.
+Gemma 4 E2B takes 70, 140 or 280; left unset, the model decides:
+
+```dart
+final chat = await model.openChat(supportImage: true, visualTokenBudget: 140);
+```
+
+A value the model file does not have, or a budget on a chat without images,
+throws `ArgumentError`; a model or engine without budgets throws
+`UnsupportedError`.
+
 <Info>
 
 flutter_edge_ai automatically handles common image formats (JPEG, PNG, etc.) when

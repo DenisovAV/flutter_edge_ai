@@ -212,7 +212,13 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
       List.unmodifiable([..._transcript, ..._pendingTranscript]);
 
   /// Preflight the active template before replacing a usable legacy session.
-  Future<void> validateTools() async {
+  ///
+  /// A `none` session opens as that choice renders; [choice] and [declared] are
+  /// those of a message that asks for another one.
+  Future<void> validateTools({
+    llama.ToolChoice? choice,
+    List<SchemaToolDefinition>? declared,
+  }) async {
     final messages = [
       ..._history,
       llama.LlamaChatMessage.fromText(
@@ -223,16 +229,12 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
     // The declared tools, not the ones the first turn sends: under
     // `ToolChoice.none` they are withheld only until a tool turn appears, and
     // a refusal then would come mid-conversation.
-    final tools = _tools;
+    final tools = declared ?? _tools;
     if (tools.isEmpty && params.thinkingBudget == null) return;
     final rendered = await engine.chatTemplate(
       messages,
       tools: tools,
-      // Some templates render another format under `none`, and one message may
-      // ask for another choice than the session's.
-      toolChoice: toolChoice == llama.ToolChoice.none
-          ? llama.ToolChoice.auto
-          : toolChoice,
+      toolChoice: choice ?? toolChoice,
       parallelToolCalls: true,
       enableThinking: enableThinking,
       includeTokenCount: false,
@@ -815,6 +817,9 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
     // Set when the context cannot hold the input: the turn's error then ends
     // with contextLimit instead of closed.
     var inputRefused = false;
+    // Set while this message's own tool choice is checked: refused there, its
+    // input stays staged.
+    var checkingChoice = false;
     try {
       await _queue.run<void>(() async {
         if (_stopped || isClosing) return;
@@ -845,6 +850,12 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
             throw StateError(
               'Every tool call must have a result before generation.',
             );
+          }
+          if (toolChoice == llama.ToolChoice.none && choice != toolChoice) {
+            checkingChoice = true;
+            await validateTools(choice: choice, declared: turnTools);
+            checkingChoice = false;
+            if (_stopped || isClosing) return;
           }
           _commitAnsweredResults();
           if (adapter != null) {
@@ -1217,9 +1228,10 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
         );
       }
     } finally {
+      final choiceRefused = reportedError && checkingChoice;
       // A waiter can be stopped before acquiring the runtime queue.
       try {
-        _commitAnsweredResults();
+        if (!choiceRefused) _commitAnsweredResults();
       } catch (error, stack) {
         if (!reportedError) {
           reportedError = true;
@@ -1228,9 +1240,11 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
           edgeAiLog('GGUF history cleanup failed: $error\n$stack');
         }
       } finally {
-        _pending.clear();
-        _pendingTranscript.clear();
-        _replayAliases.clear();
+        if (!choiceRefused) {
+          _pending.clear();
+          _pendingTranscript.clear();
+          _replayAliases.clear();
+        }
         _done = null;
         _abort = null;
         // A turn that finished its commit keeps its own end, even if a stop

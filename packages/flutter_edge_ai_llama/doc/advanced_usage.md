@@ -82,7 +82,10 @@ single-response API: it returns a call group when present, otherwise joined text
 
 `toolChoice` and `allowedTools` on `generateChatResponse` and its siblings
 replace the chat's for one message. The model is sent only the allowed tools,
-and a call to another one fails the turn.
+and a call to another one fails the turn. In a chat opened with
+`ToolChoice.none`, a message that asks for another choice is refused with
+`UnsupportedError` when the model's grammar cannot hold the schemas of its
+tools. Nothing is sent, and the message stays queued.
 
 `thinkingTokenBudget` on `openChat`/`openSession` caps each reasoning block with
 llama.cpp's reasoning-budget sampler: at the cap the closing tag is forced and

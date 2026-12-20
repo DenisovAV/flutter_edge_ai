@@ -4308,9 +4308,88 @@ void main() {
       expect(await ask(chat, 'auto'), isNotEmpty);
     });
 
-    test('a chat without tool calls still checks its tools', () async {
-      await model.openChat(tools: tools, toolChoice: edge.ToolChoice.none);
-      expect(engine.lastTemplateToolChoice, llama.ToolChoice.auto);
+    test(
+      'a turn that fails after its choice was accepted rolls back',
+      () async {
+        final chat = await model.openChat(
+          tools: tools,
+          toolChoice: edge.ToolChoice.none,
+        );
+        engine.generationError = StateError('broken');
+        await expectLater(
+          ask(chat, 'fail', toolChoice: edge.ToolChoice.auto),
+          throwsStateError,
+        );
+        expect(chat.fullHistory, isEmpty);
+      },
+    );
+
+    group('tools this model grammar cannot hold', () {
+      const strict = edge.Tool(
+        name: 'strict',
+        description: 'strict',
+        parameters: {
+          'type': 'object',
+          'properties': {
+            'level': {'type': 'integer', 'minimum': 1},
+          },
+        },
+      );
+      late edge.InferenceChat chat;
+      setUp(() async {
+        engine.templateFormat = llama.ChatFormat.glm45.index;
+        await expectLater(
+          model.openChat(tools: [strict]),
+          throwsUnsupportedError,
+        );
+        // The format such a template has under `none` is the opening's check.
+        engine.noneTemplateFormat = llama.ChatFormat.contentOnly.index;
+        chat = await model.openChat(
+          tools: [strict, ...tools],
+          toolChoice: edge.ToolChoice.none,
+        );
+        expect(engine.lastTemplateToolChoice, llama.ToolChoice.none);
+        engine.script = [_chunk('Hi'), end('stop')];
+        await ask(chat, 'hello');
+      });
+
+      test('refuse the message that asks for them, unsent', () async {
+        final sent = engine.requests.length;
+        await chat.addQuery(user('call'));
+        final history = chat.fullHistory;
+        for (final choice in [edge.ToolChoice.auto, edge.ToolChoice.required]) {
+          await expectLater(
+            chat.generateChatResponseAsync(toolChoice: choice).toList(),
+            throwsUnsupportedError,
+          );
+          expect(engine.requests, hasLength(sent));
+          expect(chat.fullHistory, history);
+          expect(chat.lastTurnEnd, isNull);
+        }
+        // The queued message is still there for the chat's own choice.
+        await chat.generateChatResponseAsync().drain<void>();
+        expect(engine.requests, hasLength(sent + 1));
+        expect(chat.fullHistory.map((m) => m.text), [
+          'hello',
+          'Hi',
+          'call',
+          'Hi',
+        ]);
+      });
+
+      test('do not refuse a message allowed only the others', () async {
+        engine.script = [
+          _toolChunk(0, 'door', '{}', id: 'abcdefghi'),
+          end('tool_calls'),
+        ];
+        final responses = await ask(
+          chat,
+          'open',
+          toolChoice: edge.ToolChoice.auto,
+          allowedTools: {'door'},
+        );
+        expect(responses.single, isA<edge.FunctionCallResponse>());
+      });
     });
 
     test(
@@ -5562,6 +5641,7 @@ class _FakeEngine extends llama.LlamaEngine {
   Object? templateError;
   int contextSize = 2048;
   int templateFormat = 0;
+  int? noneTemplateFormat;
   String templatePrompt = 'rendered';
   bool templateThinkingForcedOpen = false;
   String firstText = 'Hello';
@@ -5683,7 +5763,9 @@ class _FakeEngine extends llama.LlamaEngine {
     lastTemplateResponseFormat = responseFormat;
     return llama.LlamaChatTemplateResult(
       prompt: templatePrompt,
-      format: templateFormat,
+      format: toolChoice == llama.ToolChoice.none
+          ? noneTemplateFormat ?? templateFormat
+          : templateFormat,
       thinkingForcedOpen: templateThinkingForcedOpen,
       tokenCount: promptCounter?.call(messages) ?? promptTokens,
     );

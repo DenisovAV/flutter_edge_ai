@@ -6,6 +6,7 @@ requests. It does not modify Flutter, browser settings, or upstream assets.
 """
 
 import argparse
+import contextlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
@@ -101,7 +102,8 @@ class HeadersProxy(BaseHTTPRequestHandler):
 def run_streaming(command, env, chrome_log):
     """Run [command], printing its output as it comes; return (exit code, output)."""
     process = subprocess.Popen(command, cwd=PACKAGE, env=env, stdout=subprocess.PIPE,
-                               stderr=subprocess.STDOUT, text=True, start_new_session=True)
+                               stderr=subprocess.STDOUT, text=True, errors="replace",
+                               start_new_session=True)
     lines = []
 
     def read():
@@ -111,19 +113,22 @@ def run_streaming(command, env, chrome_log):
 
     reader = Thread(target=read, daemon=True)
     reader.start()
+    code = 1
     try:
-        process.wait(timeout=TIMEOUT_SECONDS)
+        code = process.wait(timeout=TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired:
         print(f"WEB_SMOKE: no result after {TIMEOUT_SECONDS} s. Requests through the proxy:", flush=True)
         print("\n".join(REQUESTS[-60:]) or "none", flush=True)
         if chrome_log.is_file():
             print("Chrome's log:\n" + chrome_log.read_text(errors="replace")[-8000:], flush=True)
-        os.killpg(process.pid, signal.SIGKILL)
+    finally:
+        # Ctrl-C does not reach the new session, and a browser can outlive Flutter.
+        # macOS answers EPERM for a group whose processes have all ended.
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(process.pid, signal.SIGKILL)
         process.wait()
-        return 1, "".join(lines)
-    # A browser that outlives the run keeps the pipe open: do not wait for its end.
-    reader.join(timeout=10)
-    return process.returncode, "".join(lines)
+        reader.join(timeout=10)
+    return code, "".join(lines)
 
 
 def main():

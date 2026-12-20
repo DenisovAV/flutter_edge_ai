@@ -89,7 +89,7 @@ void main() {
           ),
           'rewind': () => rewindOffMainIsolate(
             conversationAddr: 0x10,
-            exchangeJson: null,
+            exchange: (json: null, extraContext: null, visualTokenBudget: null),
             library: library,
           ),
           'session create': () => createSessionOffMainIsolate(

@@ -13,6 +13,7 @@ import 'package:ffi/ffi.dart';
 import 'package:litertlm_dart/src/ffi/litert_lm_bindings.dart';
 import 'package:litertlm_dart/src/ffi/litert_lm_client.dart';
 import 'package:litertlm_dart/src/ffi/native_turns.dart';
+import 'package:litertlm_dart/src/runtime/send_options.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -132,8 +133,7 @@ void main() {
       rewindOffMainIsolate =
           ({
             required int conversationAddr,
-            required String? exchangeJson,
-            String? extraContext,
+            required StoppedExchange exchange,
             required library,
           }) async => (
             code: 0,
@@ -146,6 +146,56 @@ void main() {
       client.executorForTest.unknown();
       expect(await client.rewindForTest(conv), StoppedTurnRewind.rewound);
       expect(client.executorForTest.last, conv);
+    });
+
+    test("a stopped send's rewind gets its extra context and visual token "
+        'budget, so its image comes back at that budget', () async {
+      final saved = rewindOffMainIsolate;
+      addTearDown(() => rewindOffMainIsolate = saved);
+      StoppedExchange? rewound;
+      rewindOffMainIsolate =
+          ({
+            required int conversationAddr,
+            required StoppedExchange exchange,
+            required library,
+          }) async {
+            rewound = exchange;
+            return (
+              code: 0,
+              lastTurnEnd: NativeLastTurnEnd.cancelled.index,
+              message: null,
+            );
+          };
+      late NativeTurnStream<Pointer<LiteRtLmConversation>> send;
+      final client = LiteRtLmFfiClient();
+      client
+        ..registerLiveForTest(conv)
+        ..hasTurnRewindForTest = true
+        ..structuredSendForTest = (c, _) => send = client.newTurnForTest(c);
+      final handle = LiteRtLmConversationHandle.forTest(
+        client,
+        conversation: conv,
+      );
+      final reply = handle
+          .chatRawMessage(
+            '{"role":"user"}',
+            options: const SendOptions(
+              extraContext: {'k': 1},
+              visualTokenBudget: 70,
+            ),
+          )
+          .toList();
+      await pumpEventQueue();
+      handle.cancelGeneration();
+      send.cancelled();
+      await reply;
+      expect(
+        await handle.rewindStoppedTurn({'role': 'assistant'}),
+        StoppedTurnRewind.rewound,
+      );
+      expect(rewound!.json, '[{"role":"user"},{"role":"assistant"}]');
+      expect(rewound!.extraContext, contains('"k":1'));
+      expect(rewound!.visualTokenBudget, 70);
     });
 
     test('through the same-conversation send path: the final chunk arrives '

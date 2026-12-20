@@ -511,13 +511,14 @@ class LiteRtLmConversationHandle
     }
   }
 
-  /// The last message sent on this conversation and its `extra_context`, as
-  /// handed to native, so [rewindStoppedTurn] can put a stopped turn back. It
+  /// The last message sent on this conversation with its `extra_context` and
+  /// visual token budget, as handed to native, so [rewindStoppedTurn] can put a stopped turn back. It
   /// can hold megabytes of base64 media, so it is kept only while it may be
   /// needed: dropped when native ends the send by itself, and by a rewind.
   /// Null after a send that ended by itself, which needs no rewind; kept after
   /// a context_full one.
-  ({String messageJson, String? extraContext})? _lastSend;
+  ({String messageJson, String? extraContext, int? visualTokenBudget})?
+  _lastSend;
 
   Stream<String> _send(
     String messageJson,
@@ -525,7 +526,11 @@ class LiteRtLmConversationHandle
     required bool thinking,
     SendOptions options = SendOptions.none,
   }) {
-    final record = (messageJson: messageJson, extraContext: extraContext);
+    final record = (
+      messageJson: messageJson,
+      extraContext: extraContext,
+      visualTokenBudget: options.visualTokenBudget,
+    );
     _lastSend = _client._hasTurnRewind ? record : null;
     return _client._sendMessageStreamRawOn(
       _conversation!,
@@ -635,15 +640,15 @@ class LiteRtLmConversationHandle
     if (last == null) return StoppedTurnRewind.notCancelled;
     // The sent message is spliced in as text: it can carry megabytes of base64
     // media, and decoding it only to encode it again buys nothing.
-    final exchangeJson = partialReply == null
-        ? null
-        : '[${last.messageJson},${jsonEncode(partialReply)}]';
-    _lastSend = null;
-    return _client._rewindStoppedTurnOn(
-      _conversation!,
-      exchangeJson: exchangeJson,
+    final exchange = (
+      json: partialReply == null
+          ? null
+          : '[${last.messageJson},${jsonEncode(partialReply)}]',
       extraContext: last.extraContext,
+      visualTokenBudget: last.visualTokenBudget,
     );
+    _lastSend = null;
+    return _client._rewindStoppedTurnOn(_conversation!, exchange);
   }
 
   @override
@@ -776,41 +781,70 @@ _createConversationOffMainIsolate({
 Future<({int code, int lastTurnEnd, String? message})>
 _rewindCancelledTurnOffMainIsolate({
   required int conversationAddr,
-  required String? exchangeJson,
-  String? extraContext,
+  required StoppedExchange exchange,
   required LiteRtLmLibrary library,
 }) {
   final isolateLogLevel = currentRuntimeLogLevel();
   return libraryCallOffMainIsolate(() {
     runtimeLogLevel = isolateLogLevel;
     // Plain open, as above: only called on a client with a loaded engine.
-    final b = LiteRtLmBindings(openLiteRtLmLibrary(library));
-    // NULL: the stopped send is taken out, nothing is put back.
-    final exchange = exchangeJson?.toNativeUtf8() ?? nullptr;
-    final extra = extraContext?.toNativeUtf8() ?? nullptr;
-    // -1 until native writes it: a library that never does is not taken for
-    // one that reported "nothing was sent".
-    final lastTurnEnd = malloc<Int>()..value = -1;
-    try {
-      b.litert_lm_clear_last_error();
-      final code = b.litert_lm_conversation_rewind_cancelled_turn(
-        Pointer.fromAddress(conversationAddr),
-        exchange.cast(),
-        extra.cast(),
-        // No optional args: the rewind prefills without decoding, so the
-        // stopped send's thinking budget has nothing to cap.
-        nullptr,
-        lastTurnEnd,
-      );
-      final message = code == liteRtLmStatusOk ? null : b.lastError();
-      return (code: code, lastTurnEnd: lastTurnEnd.value, message: message);
-    } finally {
-      if (exchange != nullptr) malloc.free(exchange);
-      if (extra != nullptr) malloc.free(extra);
-      malloc.free(lastTurnEnd);
-    }
+    return rewindCancelledTurn(
+      LiteRtLmBindings(openLiteRtLmLibrary(library)),
+      Pointer.fromAddress(conversationAddr),
+      exchange,
+    );
   });
 }
+
+/// What a rewind puts back in place of a stopped send: [json], a JSON array of
+/// messages (null takes the send out and puts nothing back), rendered with the
+/// stopped send's extra context and its images encoded at its visual token
+/// budget.
+typedef StoppedExchange = ({
+  String? json,
+  String? extraContext,
+  int? visualTokenBudget,
+});
+
+/// The native call of [_rewindCancelledTurnOffMainIsolate].
+@visibleForTesting
+({int code, int lastTurnEnd, String? message}) rewindCancelledTurn(
+  LiteRtLmBindings b,
+  Pointer<LiteRtLmConversation> conversation,
+  StoppedExchange exchange,
+) => using((arena) {
+  // -1 until native writes it: a library that never does is not taken for
+  // one that reported "nothing was sent".
+  final lastTurnEnd = arena<Int>()..value = -1;
+  Pointer<LiteRtLmConversationOptionalArgs> args = nullptr;
+  try {
+    // The budget alone: the rewind prefills without decoding, so nothing else
+    // a send sets has an effect on it.
+    if (exchange.visualTokenBudget case final budget?) {
+      args = createLiteRtLm(
+        'litert_lm_conversation_optional_args_create',
+        b.litert_lm_conversation_optional_args_create,
+        b.lastError,
+      );
+      applySendOptions(b, args, SendOptions(visualTokenBudget: budget));
+    }
+    b.litert_lm_clear_last_error();
+    final code = b.litert_lm_conversation_rewind_cancelled_turn(
+      conversation,
+      exchange.json?.toNativeUtf8(allocator: arena).cast() ?? nullptr,
+      exchange.extraContext?.toNativeUtf8(allocator: arena).cast() ?? nullptr,
+      args,
+      lastTurnEnd,
+    );
+    return (
+      code: code,
+      lastTurnEnd: lastTurnEnd.value,
+      message: code == liteRtLmStatusOk ? null : b.lastError(),
+    );
+  } finally {
+    if (args != nullptr) b.litert_lm_conversation_optional_args_delete(args);
+  }
+});
 
 /// Which conversation's turn LiteRT-LM's executor ran last, as far as the
 /// client knows. A send to any other (or when it is not known) switches KV
@@ -1002,8 +1036,7 @@ sessionStreamOff = sessionGenerateStreamOffMainIsolate;
 @visibleForTesting
 Future<({int code, int lastTurnEnd, String? message})> Function({
   required int conversationAddr,
-  required String? exchangeJson,
-  String? extraContext,
+  required StoppedExchange exchange,
   required LiteRtLmLibrary library,
 })
 rewindOffMainIsolate = _rewindCancelledTurnOffMainIsolate;
@@ -1925,7 +1958,11 @@ class LiteRtLmFfiClient {
   /// Test seam: [_rewindStoppedTurnOn] on [conv].
   @visibleForTesting
   Future<StoppedTurnRewind> rewindForTest(Pointer<LiteRtLmConversation> conv) =>
-      _rewindStoppedTurnOn(conv, exchangeJson: '[]');
+      _rewindStoppedTurnOn(conv, (
+        json: '[]',
+        extraContext: null,
+        visualTokenBudget: null,
+      ));
 
   /// Test seam: [_executor].
   @visibleForTesting
@@ -3831,11 +3868,9 @@ class LiteRtLmFfiClient {
   bool _virtualConvStopped = false;
 
   /// The exact exchange a stopped virtual turn asks native rewind to put back.
-  /// A null value means Rule A: take the user message back too.
-  final Map<Object, String?> _virtualStoppedExchanges = {};
-
-  /// The stopped turn's extra context, needed when rewind renders its exchange.
-  final Map<Object, String?> _virtualStoppedExtraContexts = {};
+  /// A null [StoppedExchange.json] means Rule A: take the user message back
+  /// too.
+  final Map<Object, StoppedExchange> _virtualStoppedExchanges = {};
 
   /// Completed by the virtual handle once it has assembled the partial reply.
   /// The native mutex stays held until then, so another session cannot replace
@@ -3931,20 +3966,16 @@ class LiteRtLmFfiClient {
             onTimeout: () {},
           );
         }
-        if (_virtualStoppedExchanges.containsKey(conversationToken)) {
-          final exchange = _virtualStoppedExchanges.remove(conversationToken);
-          final stoppedExtra = _virtualStoppedExtraContexts.remove(
-            conversationToken,
-          );
+        final exchange = _virtualStoppedExchanges.remove(conversationToken);
+        if (exchange != null) {
           try {
             final rewind = await _rewindStoppedTurnLocked(
               _virtualConv!,
-              exchangeJson: exchange,
-              extraContext: stoppedExtra,
+              exchange,
             );
             if (rewind == StoppedTurnRewind.rewound ||
                 (rewind == StoppedTurnRewind.notCancelled &&
-                    exchange != null)) {
+                    exchange.json != null)) {
               _virtualConvStopped = false;
               runtimeLog(
                 '[FfiInferenceModel] rewound the conversation after a '
@@ -3996,7 +4027,6 @@ class LiteRtLmFfiClient {
         _releasedVirtualTokens.remove(conversationToken);
         _pendingVirtualStops.remove(conversationToken);
         _virtualStoppedExchanges.remove(conversationToken);
-        _virtualStoppedExtraContexts.remove(conversationToken);
         _virtualStoppedExchangeReady.remove(conversationToken);
       } else {
         _virtualTurnCounts[conversationToken] = turnsLeft;
@@ -4042,7 +4072,6 @@ class LiteRtLmFfiClient {
           // one replaying this session's history as a preface.
           _virtualConvStopped = false;
           _virtualStoppedExchanges.remove(conversationToken);
-          _virtualStoppedExtraContexts.remove(conversationToken);
           _virtualStoppedExchangeReady.remove(conversationToken);
           final old = _virtualConv;
           if (old != null) {
@@ -4187,8 +4216,7 @@ class LiteRtLmFfiClient {
   @visibleForTesting
   Future<StoppedTurnRewind> Function(
     Pointer<LiteRtLmConversation> conv,
-    String? exchangeJson,
-    String? extraContext,
+    StoppedExchange exchange,
   )?
   virtualRewindForTest;
 
@@ -4254,6 +4282,7 @@ class LiteRtLmFfiClient {
     required String messageJson,
     required Map<String, Object?>? partialReply,
     String? extraContext,
+    int? visualTokenBudget,
     bool freshConversation = false,
   }) {
     // A fresh conversation is rebuilt for the next turn anyway, so a rewind
@@ -4261,10 +4290,13 @@ class LiteRtLmFfiClient {
     if (!freshConversation &&
         _virtualActiveToken == conversationToken &&
         _virtualConvStopped) {
-      _virtualStoppedExchanges[conversationToken] = partialReply == null
-          ? null
-          : '[$messageJson,${jsonEncode(partialReply)}]';
-      _virtualStoppedExtraContexts[conversationToken] = extraContext;
+      _virtualStoppedExchanges[conversationToken] = (
+        json: partialReply == null
+            ? null
+            : '[$messageJson,${jsonEncode(partialReply)}]',
+        extraContext: extraContext,
+        visualTokenBudget: visualTokenBudget,
+      );
     }
     // A consumer-cancel, error or close can end the Dart turn without
     // stopGeneration setting the handle's stop flag. Always release cleanup's
@@ -4809,25 +4841,20 @@ class LiteRtLmFfiClient {
 
   /// Makes [conv] usable after a stopped send (`patch_c_api.sh` section 16):
   /// native waits until that send has ended, then rewinds it and prefills
-  /// [exchangeJson], a JSON array of messages, in its place — or changes
+  /// [exchange] in its place — or changes
   /// nothing when the send had ended by itself. Holds [_nativeMutex] like a
   /// send and holds [shutdown] off like a create, and registers as the
   /// conversation's running operation, so a close meanwhile waits for it.
   /// Throws [StoppedTurnRewindException] when the conversation must be rebuilt.
   Future<StoppedTurnRewind> _rewindStoppedTurnOn(
-    Pointer<LiteRtLmConversation> conv, {
-    required String? exchangeJson,
-    String? extraContext,
-  }) async {
+    Pointer<LiteRtLmConversation> conv,
+    StoppedExchange exchange,
+  ) async {
     if (!_hasTurnRewind) return StoppedTurnRewind.unsupported;
     return _guardCreate(() async {
       await _acquireNativeMutex();
       try {
-        return await _rewindStoppedTurnLocked(
-          conv,
-          exchangeJson: exchangeJson,
-          extraContext: extraContext,
-        );
+        return await _rewindStoppedTurnLocked(conv, exchange);
       } finally {
         _nativeMutex.release();
       }
@@ -4836,10 +4863,9 @@ class LiteRtLmFfiClient {
 
   /// Rewinds with [_nativeMutex] already held by the virtual multiplexer.
   Future<StoppedTurnRewind> _rewindStoppedTurnLocked(
-    Pointer<LiteRtLmConversation> conv, {
-    required String? exchangeJson,
-    String? extraContext,
-  }) async {
+    Pointer<LiteRtLmConversation> conv,
+    StoppedExchange exchange,
+  ) async {
     if (!_hasTurnRewind && virtualRewindForTest == null) {
       return StoppedTurnRewind.unsupported;
     }
@@ -4851,7 +4877,7 @@ class LiteRtLmFfiClient {
     try {
       final testRewind = virtualRewindForTest;
       if (testRewind != null) {
-        final outcome = await testRewind(conv, exchangeJson, extraContext);
+        final outcome = await testRewind(conv, exchange);
         how = NativeTurnEnd.completed;
         return outcome;
       }
@@ -4859,8 +4885,7 @@ class LiteRtLmFfiClient {
       try {
         result = await rewindOffMainIsolate(
           conversationAddr: conv.address,
-          exchangeJson: exchangeJson,
-          extraContext: extraContext,
+          exchange: exchange,
           library: _library,
         );
       } on Exception catch (e, st) {
@@ -5311,7 +5336,6 @@ class LiteRtLmFfiClient {
     _releasedVirtualTokens.clear();
     _virtualTurnCounts.clear();
     _virtualStoppedExchanges.clear();
-    _virtualStoppedExtraContexts.clear();
     _virtualStoppedExchangeReady.clear();
     // A conversation released while an operation ran on it is deleted when
     // that operation ends; the engine must outlive both. Said out loud when it

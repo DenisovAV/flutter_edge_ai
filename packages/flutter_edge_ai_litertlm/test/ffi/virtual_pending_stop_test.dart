@@ -8,6 +8,7 @@ import 'package:litertlm_dart/bindings.dart';
 import 'package:litertlm_dart/internal_io.dart' hide ActivationDataType;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:litertlm_dart/internal.dart' hide ActivationDataType;
+
 import 'ffi_test_support.dart';
 
 void main() {
@@ -86,8 +87,7 @@ void main() {
         client.registerLiveForTest(conv);
         return conv;
       }
-      ..virtualRewindForTest = ((_, _, _) async =>
-          StoppedTurnRewind.unsupported)
+      ..virtualRewindForTest = ((_, _) async => StoppedTurnRewind.unsupported)
       ..metricsForTest = ((_) => BenchmarkInfo())
       ..spawnedSendPrefillDelayForTest = const Duration(milliseconds: 600);
     client.streamForTest(

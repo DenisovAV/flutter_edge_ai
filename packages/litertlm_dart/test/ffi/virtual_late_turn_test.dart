@@ -2,11 +2,14 @@
 // the next turn took the conversation over (past the 5 s wind-down bound).
 // That late end owns nothing any more: not the busy flag a stop of the newer
 // turn reads, nor the history a rebuild replays.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';
 
 import 'package:litertlm_dart/internal_io.dart';
 import 'package:litertlm_dart/src/ffi/litert_lm_bindings.dart';
+import 'package:litertlm_dart/src/ffi/litert_lm_client.dart'
+    show StoppedExchange;
 import 'package:test/test.dart';
 
 void main() {
@@ -125,8 +128,8 @@ void main() {
         sends.add(send);
         return send;
       }
-      ..virtualRewindForTest = (conv, exchange, extra) async {
-        rewound.add(exchange);
+      ..virtualRewindForTest = (conv, exchange) async {
+        rewound.add(exchange.json);
         return StoppedTurnRewind.rewound;
       };
     final handle = VirtualConversationHandle(
@@ -181,4 +184,47 @@ void main() {
     );
     await a.cancel();
   }, timeout: const Timeout(Duration(seconds: 60)));
+
+  test("a stopped turn's rewind gets its visual token budget", () async {
+    final client = LiteRtLmFfiClient()..hasTurnRewindForTest = true;
+    final conv = Pointer<LiteRtLmConversation>.fromAddress(0x9900);
+    late NativeTurnStream<Pointer<LiteRtLmConversation>> send;
+    final rewound = Completer<StoppedExchange>();
+    client
+      ..virtualCreateForTest = (_) async {
+        client.registerLiveForTest(conv);
+        return conv;
+      }
+      ..virtualSendForTest = ((c) => send = client.newTurnForTest(c))
+      ..virtualRewindForTest = (_, exchange) async {
+        rewound.complete(exchange);
+        return StoppedTurnRewind.rewound;
+      };
+    final handle = VirtualConversationHandle(
+      client: client,
+      systemMessage: null,
+      toolsJson: null,
+      sampling: const Sampler(
+        temperature: 1,
+        topK: 40,
+        topP: 0.95,
+        randomSeed: 1,
+      ),
+      samplingExplicit: false,
+      multimodalOrder: MediaOrder.imagesAudioText,
+      filterChannelContent: false,
+      toolCallsOf: nativeToolCalls,
+    );
+    final reply = handle
+        .chatRawMessage(
+          '{"role":"user"}',
+          options: const SendOptions(visualTokenBudget: 70),
+        )
+        .toList();
+    await pumpEventQueue();
+    handle.cancelGeneration();
+    send.cancelled();
+    await reply;
+    expect((await rewound.future).visualTokenBudget, 70);
+  });
 }

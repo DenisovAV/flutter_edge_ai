@@ -1,13 +1,12 @@
 ## 0.21.0
-- LiteRT-LM `v0.21.0` (`native-v0.21.0`, C API 1.2) and `@litert-lm/core` 0.21.0.
-- `Message.{finishReason,executorStats}`, `ExecutorStats`, and final end-of-turn stream chunk.
-- `ModelSync` downloads only a model's changed sections, as in Kotlin and Swift (native only).
-- `VideoFrame`/`Content.videoFrames` (adds `VideoFramesContent` to sealed `Content`), `SessionConfig.{maxOutputTokens,applyPromptTemplate}`, and `initToFirstTokenTime`.
-- `benchmark()` now requires `prefillTokens: 0, decodeTokens: 0` with `speculativeDecoding` `on`/`adaptive`.
-- Nullable `EngineConfig.backend` and `EmbeddingEngineConfig.backend` (CPU native, GPU web).
-- `EmbeddingEngineConfig.minVisionTokensPerImage`; GPU_ARTISAN updated to `0.21.0` (`litert_lm_c_api-1.2.0.zip`).
-- From the 0.21.0-dev releases: NVIDIA and Apple Core AI NPUs, Qwen4, JPEG EXIF orientation.
-- GPU caches are rebuilt once; FunctionGemma tool-call arguments come in alphabetical order.
+- LiteRT-LM 0.21.0 (`native-v0.21.0`) and `@litert-lm/core` 0.21.0; GPU caches rebuild once.
+- NVIDIA TensorRT-RTX (`nvidia_npu: true`) and Apple Core AI (macOS 27) NPUs; Qwen4 models.
+- `Message.finishReason` and `Message.executorStats`: why a reply ended and how long it took.
+- `ModelSync` downloads only the changed sections of a model.
+- `Content.videoFrames`, `SessionConfig.maxOutputTokens` and `applyPromptTemplate`, `minVisionTokensPerImage` for embeddings.
+- `backend` is optional in `EngineConfig` and `EmbeddingEngineConfig` (CPU natively, GPU on the web).
+- Breaking: sealed `Content` gains `VideoFramesContent`; `benchmark()` with speculative decoding takes zero token counts.
+- JPEG EXIF orientation is honoured; FunctionGemma tool arguments come in alphabetical order.
 
 ## 0.21.0-dev.20261214
 - Pre-release on LiteRT-LM main `d5077e4e` (`native-v0.21.0-dev.20261214`, LiteRT `5d111371`).

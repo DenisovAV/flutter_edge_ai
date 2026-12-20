@@ -31,8 +31,7 @@ runtimes and stores your app uses.
   Tensor and MediaTek on Android (all opt-in), and Intel on Windows; on Linux
   x64 and Windows x64, opt-in `nvidia_npu`, an NVIDIA RTX GPU (compute
   capability 8.6–8.9 or 12.x) through TensorRT-RTX, which compiles a generic
-  `.litertlm` on the device at its first load (LiteRT drives it as an NPU
-  vendor).
+  `.litertlm` on the device at its first load.
 - **Embeddings and on-device RAG:** text, image and audio embeddings (EmbeddingGemma 2 and 1, Gecko, ONNX models — [models](https://flutteredge.ai/docs/models)) with nine task types, stored in Qdrant Edge or SQLite + `sqlite-vec`, payload filters included.
 - **Speech:** on-device STT, TTS and a push-to-talk voice loop.
 - **Agent skills:** `SKILL.md` tools the model invokes through function calling.

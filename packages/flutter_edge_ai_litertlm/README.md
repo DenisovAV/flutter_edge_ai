@@ -130,10 +130,7 @@ field by field. `topK: 1` or `temperature: 0` decodes greedily. Before core
   #2080](https://github.com/google-ai-edge/LiteRT-LM/issues/2080)).
 - On web the file's sampler is not read, so unset values come from the family
   defaults. The values you pass are applied; before 1.12.0 web dropped them.
-  Each session gets its own sampler there too (measured
-  on WebGPU with Gemma 4 E2B's GPU export on macOS: the 0.20.0 runtime in
-  Chrome 158, the 0.21.0 one in Chrome 159;
-  the WebAssembly backend not measured).
+  Each session gets its own sampler there too (measured on WebGPU only).
 - On the NPU decoding is greedy whatever you pass; a one-time warning says so
   when you set any value.
 
@@ -1660,8 +1657,7 @@ because CPU vectors would land in another space.
 With `nvidia_npu: true` in the app's `pubspec.yaml` (under
 `hooks: user_defines: litertlm_dart:`), `PreferredBackend.npu` on Linux x64 and
 Windows x64 is an NVIDIA RTX GPU (compute capability 8.6–8.9 or 12.x: RTX 30,
-40, 50, L4, L40) through NVIDIA's TensorRT for RTX. LiteRT drives it as an NPU
-vendor, and it takes a **generic** `.litertlm`: the file is compiled for the
+40, 50, L4, L40) through NVIDIA's TensorRT for RTX. It takes a **generic** `.litertlm`: the file is compiled for the
 GPU on the device at its first load. The build fetches NVIDIA's runtime at
 build time; `litertlm_dart`'s README has the requirements (driver, Visual C++
 runtime on Windows) and NVIDIA's licence terms.
@@ -1673,26 +1669,18 @@ final model = await FlutterEdgeAi.getActiveModel(
 );
 ```
 
-The fallback is the other vendors': without the define, without an NVIDIA
-driver or on another GPU, `npu` is dropped with a warning naming why and the
-load tries the GPU, then the CPU (`LiteRtLmEngine(backendFallback: false)`
-refuses instead, with the same reason). The 1024-token CPU/GPU context floor
-applies to a generic bundle. EmbeddingGemma 2 is not run there (a generic embedding bundle on `npu`
-is refused). What has run: Gemma 4 E2B on an NVIDIA L4 on Linux x64, with the
-native libraries of `litertlm_dart` 0.21.0-dev.20261205.1; this release's
-libraries and Windows have not run on a GPU yet. If NVIDIA's compiler plugin
-fails, LiteRT-LM can run the model on the CPU and still report `npu`. NVIDIA's
-engine caches go under the app's support directory (the engine's cache
-directory), never next to the model file; see `litertlm_dart`'s README.
+Without the define, without an NVIDIA driver or on another GPU, the load prints
+why and tries the GPU, then the CPU (`LiteRtLmEngine(backendFallback: false)`
+refuses instead). EmbeddingGemma 2 is not run there. An NVIDIA L4 on Linux x64
+ran Gemma 4 E2B on a 0.21.0 pre-release of `litertlm_dart`; this release and
+Windows have not run on a GPU yet. Compare the speed with
+`PreferredBackend.cpu`: if NVIDIA's compiler fails, LiteRT-LM may run the model
+on the CPU and still report `npu`.
 
-On a Windows x64 PC with both an Intel NPU (Lunar Lake, Panther Lake) and an
-RTX GPU, `npu` means the RTX for a generic bundle and the Intel NPU for an
-`…_Intel_PTL` one. LiteRT's NPU dispatch is process-wide: one process uses one
-NPU vendor, whichever loads first. So an `_Intel_PTL` EmbeddingGemma 2 on the
-Intel NPU and an LLM on NVIDIA cannot share a process: the later LLM load
-falls back to the GPU with a warning (or is refused with
-`backendFallback: false`), and a later EmbeddingGemma 2 load on the NPU is
-refused.
+On a Windows PC with both an Intel NPU and an RTX GPU, `npu` is the RTX for a
+generic bundle and the Intel NPU for an `…_Intel_PTL` one. One process uses one
+of them, whichever loads first: a later LLM load on the other falls back to the
+GPU with a warning, and a later EmbeddingGemma 2 load is refused.
 
 ## Troubleshooting
 

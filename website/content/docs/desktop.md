@@ -59,7 +59,7 @@ library loading sequence differs per platform.
 
 **Model format (LiteRT-LM engine):** the LiteRT-LM engine on desktop accepts only
 `.litertlm` files. MediaPipe `.bin` / `.task` models used on web won't load on
-desktop. A generic `.litertlm` build runs on every desktop. A build compiled for an NPU runs only on its vendor's platform: Intel on Windows x64, Qualcomm on Linux arm64 with `qualcomm_npu`. With `nvidia_npu: true`, `PreferredBackend.npu` on Linux x64 and Windows x64 is an NVIDIA RTX GPU (compute capability 8.6–8.9, 12.x) through TensorRT-RTX, which compiles a generic build on the device at its first load (LiteRT drives it as an NPU vendor). On a Windows PC with both an Intel NPU and an RTX GPU, `npu` means the RTX for a generic build and the Intel NPU for an `_Intel_PTL` one; LiteRT's NPU dispatch is process-wide, so one process uses one NPU vendor, the first one loaded (an `_Intel_PTL` EmbeddingGemma 2 and an LLM on NVIDIA cannot share a process: the later load falls back with a warning or is refused). MediaTek builds are refused on every desktop (they run on the Android NPU only), and the `-web.litertlm` exports are for the web. The [Model Registry](/docs/registry) shows where each build runs. (The
+desktop. A generic `.litertlm` build runs on every desktop. A build compiled for an NPU runs only on its vendor's platform: Intel on Windows x64, Qualcomm on Linux arm64 with `qualcomm_npu`. With `nvidia_npu: true`, `PreferredBackend.npu` on Linux x64 and Windows x64 is an NVIDIA RTX GPU (compute capability 8.6–8.9, 12.x) through TensorRT-RTX, which compiles a generic build on the device at its first load. On a Windows PC with both an Intel NPU and an RTX GPU, `npu` means the RTX for a generic build and the Intel NPU for an `_Intel_PTL` one; one process uses one of them, the first one loaded. MediaTek builds are refused on every desktop (they run on the Android NPU only), and the `-web.litertlm` exports are for the web. The [Model Registry](/docs/registry) shows where each build runs. (The
 [ONNX engine](/docs/onnx) uses its own `.onnx` model directories instead.)
 
 </Warning>
@@ -535,9 +535,7 @@ generation on an engine set the sampler, random state included, for every later
 session: closing and reloading the model was the way to change it, and from
 1.12.0 a warning said so once per loaded model when a later session asked for
 other values and either set was the caller's. Web `.litertlm` gives each
-conversation its own sampler too (`@litert-lm/core`, measured the same
-way on WebGPU with Gemma 4 E2B's GPU export on macOS: 0.20.0 in Chrome 158,
-0.21.0 in Chrome 159; the WebAssembly backend not measured), and no longer warns.
+conversation its own sampler too (measured on WebGPU), and no longer warns.
 
 The retest is
 `packages/flutter_edge_ai/example/integration_test/sampler_baking_2080_test.dart`

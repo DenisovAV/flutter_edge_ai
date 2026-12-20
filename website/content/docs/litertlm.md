@@ -115,7 +115,7 @@ Pick the accelerator with `preferredBackend:` on `getActiveModel`:
 |---------|-------|
 | `cpu` | All native platforms |
 | `gpu` | OpenCL (Android), Metal (Apple), DirectX 12 / WebGPU (Windows), Vulkan / WebGPU (Linux); on web the engine always asks `@litert-lm/core` for WebGPU (images on WebGPU, audio encoder on the CPU) and `preferredBackend` is not applied |
-| `npu` | Qualcomm on Android and on Linux arm64, Google Tensor G5/G6 and MediaTek on Android (each opt-in, `.litertlm`), and Windows (Intel LunarLake / PantherLake); on Linux x64 and Windows x64 with `nvidia_npu: true`, an NVIDIA RTX GPU (compute capability 8.6–8.9, 12.x) through TensorRT-RTX: a generic `.litertlm` is compiled on the device at its first load, and LiteRT drives it as an NPU vendor; on macOS 27 and later on Apple silicon, Apple Core AI (experimental): EmbeddingGemma 2's `_coreai` 740m |
+| `npu` | Qualcomm on Android and on Linux arm64, Google Tensor G5/G6 and MediaTek on Android (each opt-in, `.litertlm`), and Windows (Intel LunarLake / PantherLake); on Linux x64 and Windows x64 with `nvidia_npu: true`, an NVIDIA RTX GPU (compute capability 8.6–8.9, 12.x) through TensorRT-RTX: a generic `.litertlm` is compiled on the device at its first load; on macOS 27 and later on Apple silicon, Apple Core AI (experimental): EmbeddingGemma 2's `_coreai` 740m |
 
 GPU is the right default, but it is not uniformly faster: on Android the win is
 in **prefill**, and decode can be slower than CPU. One measured pair — Galaxy S26,
@@ -298,12 +298,9 @@ catalog's `requiredMaxTokens`, and the context the
 clamped up to 1024 on the NPU attempt (it is on CPU and GPU — see below); keep
 it at or below that length. A generic bundle
 runs on the NPU only where NVIDIA TensorRT-RTX compiles it on the device
-(`nvidia_npu: true`, Linux x64 and Windows x64), and the 1024 floor applies to
-it there too. Elsewhere it is never tried on the NPU: it has no NPU graph, and
-without a compiler plugin LiteRT would run it on the CPU while reporting `npu`
-(measured on a Galaxy S24), so `npu` falls back to GPU and then CPU for it, and
-the floor applies to
-those attempts. A bundle compiled for an NPU runs only on Windows, on macOS 27
+(`nvidia_npu: true`, Linux x64 and Windows x64). Elsewhere `npu` falls back to
+GPU and then CPU for it. The 1024 floor applies to every attempt with a generic
+bundle. A bundle compiled for an NPU runs only on Windows, on macOS 27
 and later on Apple silicon when it is compiled for Apple Core AI
 (experimental), on Android
 phones with Qualcomm FastRPC, on Qualcomm Linux arm64 boards that pass the

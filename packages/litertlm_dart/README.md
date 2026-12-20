@@ -617,9 +617,8 @@ both are an unset budget here), caps the first channel the bundle declares
   x64 CPU and a Tesla T4, Windows x64 CPU and an Arc B390, and Android
   Adreno 830 and Mali-G715, GPU and CPU; not measured on iOS, Linux arm64 or
   PowerVR). On the web `@litert-lm/core` gives each
-  conversation and each `Session` its own sampler too (on WebGPU on
-  macOS with Gemma 4 E2B's GPU export: 0.20.0 in Chrome 158, 0.21.0 in
-  Chrome 159; the WebAssembly backend not measured). On the NPU the executor decodes greedily
+  conversation and each `Session` its own sampler too (measured on WebGPU
+  only). On the NPU the executor decodes greedily
   whatever is sent, and an explicit sampler there prints a warning.
 - **`ResponseFormat.json(schema)`** and **`ResponseFormat.regex(pattern)`**
   constrain every reply while it is decoded. They run on the hosts and
@@ -986,127 +985,38 @@ GPU. LiteRT's NPU dispatch is process-wide: one process uses one NPU vendor.
 | Apple Core AI (experimental) | macOS 27 and later on Apple silicon | compiled for Core AI (`Apple` / `APPLE_SILICON`) | every macOS arm64 build |
 | NVIDIA TensorRT-RTX | Linux x64, Windows x64 | generic bundles, compiled on the device | `nvidia_npu: true` |
 
-**Apple Core AI is experimental.** The dispatch
-(`libLiteRtDispatch_AppleCoreAI.dylib`, built from LiteRT's source) ships in
-every macOS arm64 build; LiteRT-LM compiles its NPU backend out on iOS, so
-there is no Core AI on iOS. It runs only bundles compiled for Core AI by
-LiteRT's ahead-of-time compiler; no catalog model is one (litert-community's
-`embeddinggemma-2-740m_coreai.litertlm` runs, installed by path: text, images
-and audio on the Neural Engine, measured 2026-12-15), and a file the bundle
-reader cannot read is never tried on it. The probe refuses macOS
-before 27, Intel Macs and a macOS without `CoreAI.framework`. Measured
-2026-12-07 on an M5 Pro (macOS 27.0.1) with Gemma 4 E2B compiled for Core
-AI from Google's `NPU_Uncompiled` export: decode about 2 tokens/s, against
-10–14 on the CPU; one of two answers had a wrong token; the first load took
-50 s, a cached one 12 s. Apple's compiler runs parts of the decode graph off
-the Neural Engine without saying so, and Core AI writes about 1 GB or more
-per model to `~/Library/Caches/coreai-cache`, whatever cache directory the
-engine is given.
+**Apple Core AI is experimental.** It needs macOS 27 and runs only bundles
+compiled for Core AI, for example litert-community's
+`embeddinggemma-2-740m_coreai.litertlm` (text, images and audio; not in the
+catalog, install it by path). There is no Core AI on iOS. An LLM is slower
+there than on the CPU: Gemma 4 E2B decoded about 2 tokens/s against 10–14.
+Core AI keeps its own cache, about 1 GB or more per model, in
+`~/Library/Caches/coreai-cache`, whatever `cacheDir` says.
 
-**NVIDIA TensorRT-RTX** runs as an NPU vendor on an NVIDIA GPU. It is the one
-vendor that takes a generic bundle: LiteRT's NVIDIA compiler plugin builds a
-TensorRT engine for the model when it loads. So with its stack in the build
-and its probe passed, `Backend.npu()` on a generic bundle runs there; without
-them a generic bundle is refused on `npu` as everywhere else, with the
-reason. The probe asks the CUDA driver (`libcuda.so.1`, `nvcuda.dll`): CUDA
-12.9 or later (driver 575.57.08 on Linux, 576.57 on Windows) and a GPU of
-compute capability 8.6–8.9 or 12.x (RTX 30, 40, 50, L4, L40; not a T4, A100
-or H100: LiteRT's NVIDIA kernels are built for sm_86 and sm_120 only). On
-Windows x64, NVIDIA's dispatch is kept apart from Intel's in a directory of
-its own, and a process that already loaded Intel's dispatch (in any isolate)
-refuses NVIDIA's, and the other way round; on Linux the two never meet
-(NVIDIA is x64 only, Qualcomm arm64 only).
-What has run: Gemma 4 E2B on an NVIDIA L4 on Linux x64, with the native
-libraries of `0.21.0-dev.20261205.1`. The libraries of this release, the cache
-placement below and Windows have not run on a GPU yet. LiteRT-LM allows the
-CPU beside the NPU and does not report a compiler plugin that failed, so a
-load can run on the CPU and still say `npu`: compare its speed with
-`Backend.cpu()`.
+**NVIDIA TensorRT-RTX** runs generic bundles on an NVIDIA GPU: the model is
+compiled on the device when it loads. An NVIDIA L4 on Linux x64 ran Gemma 4 E2B
+on a 0.21.0 pre-release; this release and Windows have not run on a GPU yet.
 
-NVIDIA's engine caches go under `EngineConfig.cacheDir`, in
-`nvidia/tensorrt_aot` and `nvidia/dispatch_runtime`; without a cacheDir they go
-next to the model file, and `':nocache'` keeps none. They are named through
-process environment variables (`LITERT_NVIDIA_TENSORRT_AOT_MODEL_PATH`,
-`LITERT_NVIDIA_TENSORRT_AOT_CACHE_DIR`,
-`LITERT_NVIDIA_DISPATCH_RUNTIME_CACHE_DIR`), which every NVIDIA load sets: the
-last load's cacheDir holds for every NVIDIA engine of the process, and the app
-must not load NVIDIA models in several isolates at once. An app that sets any
-of them (or the older `G4MODEL`, `LITERT_NVIDIA_TENSORRT_RUNTIME_CACHE_DIR`)
-before its first NVIDIA load keeps its own. On Windows the paths must be ASCII:
-one that is not goes as its 8.3 short form, and a cacheDir with none keeps no
-engine cache, with a warning.
-LiteRT-LM also keeps the model it compiled on the device: one new file per
-entry in `EngineConfig.cacheDir` itself, or without a cacheDir in the model's
-folder, with no size limit; delete old entries yourself.
-
-With `nvidia_npu: true` the build bundles four libraries into a Linux x64 or
-Windows x64 app, about 390 MB: LiteRT's NVIDIA dispatch and compiler plugin
-(Apache-2.0, built from LiteRT's source, `LiteRtNvidiaDispatch` and
-`LiteRtNvidiaCompiler`), and NVIDIA's
-TensorRT for RTX 1.7.1.116 (`libtensorrt_rtx.so.1`, `tensorrt_rtx_1_7.dll`)
-and CUDA runtime 12.9.79 (`libcudart.so.12`, `cudart64_12.dll`). LiteRT's two
-are a separate asset of the native release, `litertlm-nvidia-<target>.tar.gz`
-(sha256-pinned, cached per release), which the build downloads only with the
-define, as `gpu_artisan` does Google's library: the base archives every build
-downloads stay without them. NVIDIA's two are in no asset of this package. The
-app's own build downloads them
-from NVIDIA's publication on PyPI (the `tensorrt-rtx-cu12-libs` and
-`nvidia-cuda-runtime-cu12` wheels on files.pythonhosted.org), checks each
-wheel's sha256 and then each library's, and bundles the libraries unmodified
-under NVIDIA's file names, which the dispatch imports them by; they are loaded
-by full path, before the dispatch. Each wheel's licence is kept beside the
-cached library (`tensorrt_rtx/LICENSE.txt`, `cuda_runtime/License.txt`), and
-the build prints where.
-
-Setting the define means the app's developer accepts NVIDIA's terms: the
-NVIDIA TensorRT for RTX SLA
-(https://docs.nvidia.com/deeplearning/tensorrt-rtx/latest/reference/sla.html)
-and the CUDA Toolkit EULA (https://docs.nvidia.com/cuda/eula/index.html). The
-SLA (§1.1) lets a developer "distribute the Software as incorporated into a
-software application", provided "The distributable portions of the Software
-shall only be accessed by your application", and licenses it "only for use in
-systems with NVIDIA GPU". The EULA's Attachment A lists the CUDA Runtime
-(`cudart.dll` on Windows, `libcudart.so` on Linux, "including certain
-variations of these files that have version number or architecture specific
-information embedded in the file name") among the files that "may be
-distributed with applications developed by you", and its §2.3 allows Linux
-files only if "the object code files are not modified in any way". Read
-together: the runtimes are incorporated into the software application that
-sets `nvidia_npu`, accessed only by that application, and for use in systems
-with NVIDIA GPUs, which the probe enforces; they are downloaded by that
-application's build from NVIDIA's own publication, not redistributed by this
-package. The `tensorrt-rtx-cu12-libs` 1.7.1.116 wheel ships an older licence
-text, the "Software License Agreement (SLA) for NVIDIA TensorRT", whose
-distribution supplement names the `libnvinfer` libraries only; the TensorRT
-for RTX SLA above is the product's own. NVIDIA's terms also say that the
-app's own terms must be consistent with them, and the TensorRT for RTX SLA
-(§2.13) forbids disclosing to third parties output that reveals performance
-or benchmarking data relating to the Software or NVIDIA GPUs without NVIDIA's
-prior written permission.
-
-On Windows, LiteRT's NVIDIA libraries are a /MD build (the CUDA archives they
-link are): they need the Visual C++ 2015-2022 runtime (`MSVCP140.dll`,
-`VCRUNTIME140.dll`, `VCRUNTIME140_1.dll`), as the Intel NPU stack does,
-installed or shipped beside the executable, and as they are linked with MSVC
-14.44, an `MSVCP140.dll` of version 14.40 or later (older ones crash in
-`_Mtx_lock` under code built with Visual Studio 17.10 and later). A load is
-refused naming the DLL that is missing, or the loaded `MSVCP140.dll`'s path
-and version when it is older than 14.40; an old copy shipped beside the
-executable, which Windows loads before the system's, is the likely cause. `tensorrt_rtx_1_7.dll` does not load without the
-NVIDIA driver's `nvcuda.dll`. LiteRT opens the dispatch through the ANSI code
-page, so the staging directory under `%LOCALAPPDATA%` is passed in its 8.3
-short form when its path is not ASCII, and refused when it has none and the
-code page is not UTF-8.
-
-Packaging: ship NVIDIA's libraries as the build put them. Do not strip them
-or rewrite them with `patchelf` (the CUDA EULA allows Linux files only
-unmodified, and the TensorRT-RTX library is signed on Windows): in Flatpak set
-`strip: false` (or `no-debuginfo: true`) for the app's module, in a Debian
-package exclude them from `dh_strip` (`dh_strip -X libtensorrt_rtx -X
-libcudart -X libLiteRtNvidia`), and with linuxdeploy or an AppImage tool keep
-them out of its dependency rewriting. After turning `nvidia_npu` off, run
-`flutter clean`, so that no library of an earlier build is left in the
-build directory or the bundle.
+- **Needs** CUDA 12.9 or later (driver 575.57.08 on Linux, 576.57 on Windows)
+  and an RTX 30, 40 or 50, L4 or L40; not a T4, A100 or H100. On Windows also the Visual
+  C++ 2015-2022 runtime, 14.40 or later. A load that lacks one of these is
+  refused and says which.
+- **Compare its speed with `Backend.cpu()`.** LiteRT-LM may run the model on the
+  CPU and still report `npu` when the compiler fails.
+- **Size and licence.** `nvidia_npu: true` adds about 390 MB to the app. The
+  build downloads NVIDIA's TensorRT for RTX and CUDA runtime from PyPI, so you
+  accept NVIDIA's terms: the
+  [TensorRT for RTX SLA](https://docs.nvidia.com/deeplearning/tensorrt-rtx/latest/reference/sla.html)
+  and the [CUDA Toolkit EULA](https://docs.nvidia.com/cuda/eula/index.html).
+  Ship the libraries unmodified: exclude them from `strip` and `patchelf` in
+  Flatpak, Debian and AppImage packages.
+- **Caches** go under `EngineConfig.cacheDir`, or next to the model file without
+  one; `':nocache'` keeps none of NVIDIA's engine caches. They have no size
+  limit. The last load's `cacheDir` holds for every NVIDIA engine of the
+  process, so do not load NVIDIA models in several isolates at once. On Windows
+  use an ASCII path.
+- On Windows one process runs either Intel's or NVIDIA's NPU stack, not both.
+- After turning `nvidia_npu` off, run `flutter clean`.
 
 ### In a plain Dart program
 
@@ -1223,19 +1133,12 @@ the define (`gpu_artisan: false`). `flutter run`, `flutter build macos`,
 `flutter test integration_test/… -d macos` and plain Dart programs are not
 affected.
 
-`nvidia_npu` fetches the release's `litertlm-nvidia-<target>.tar.gz` and
-NVIDIA's two wheels for the target from files.pythonhosted.org (see
-[NPU vendors](#npu-vendors)) on Linux x64 and Windows x64; on Linux arm64 it
-says there is nothing to bundle, and on the other targets it is not read.
-`nvidia_npu_pypi_url: <url>` fetches the wheels from an http(s) mirror of
-files.pythonhosted.org that keeps its `packages/…` paths;
-`nvidia_npu_wheels: <directory>` builds offline from a directory holding the
-two wheels under their PyPI names (the mirror is then not used, and the build
-says so), and `nvidia_npu_archives: <directory>` from one holding the
-release's `litertlm-nvidia-<target>.tar.gz`; the pinned sha256s are checked
-either way. `nvidia_tensorrt_rtx`, the define's name in
-`0.21.0-dev.20261205`, fails the build: rename it to `nvidia_npu`, or remove
-it.
+`nvidia_npu` downloads LiteRT's NVIDIA libraries from our release and NVIDIA's
+from PyPI (see [NPU vendors](#npu-vendors)), on Linux x64 and Windows x64 only.
+`nvidia_npu_pypi_url: <url>` names a mirror of files.pythonhosted.org;
+`nvidia_npu_wheels: <directory>` and `nvidia_npu_archives: <directory>` build
+offline from downloaded files. The sha256s are checked either way. The
+pre-release name `nvidia_tensorrt_rtx` fails the build: rename it.
 
 `macos_companions`, read up to litertlm_dart 0.19.1+4, is obsolete and
 ignored, with a warning. A define under the old key, which 0.19.x still read
@@ -1337,11 +1240,9 @@ What differs on the web, measured with Gemma 4 E2B's GPU export on the
   a stop or a close, makes the page unusable for LiteRT-LM (the module may
   still be suspended in it): the turn, `close()` and every later call fail
   and say so.
-  This is what every stop or close mid-reply does in a browser without
-  WebAssembly JSPI (Chrome before 137, Firefox before 153, Safari before 27):
-  there `@litert-lm/core` 0.20.0 and 0.21.0 run an Asyncify build whose
-  `cancel()` leaves the generation suspended for good. Reload the page to go
-  on (measured in Chrome 159 with JSPI turned off).
+  In a browser without WebAssembly JSPI (Chrome before 137, Firefox before 153,
+  Safari before 27) every stop or close mid-reply does this, because of a bug in
+  `@litert-lm/core`. Reload the page to go on.
 - **Tool results go as user text.** Each result of a turn's tool calls goes
   as `Tool <name> returned: <JSON>` (with a call id,
   `Tool <name> (call <id>) returned: <JSON>`), one per line, in one user

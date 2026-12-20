@@ -4,7 +4,7 @@
 - Web: `chat.clone()` copies a chat with its conversation.
 - A video message is refused before the session changes.
 - Android: a token count while another session generates waits instead of failing.
-- A cancelled reply stops the native generation before the next turn starts.
+- Android and iOS: a cancelled reply stops the native generation before the next turn starts.
 
 ## 1.3.4
 - Android: a context limit after a failed turn no longer drops the session's history.

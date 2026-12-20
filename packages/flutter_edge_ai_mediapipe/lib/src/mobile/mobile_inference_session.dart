@@ -31,9 +31,6 @@ Object _turnError(Object error) =>
       )
     : error;
 
-/// A refused turn whose native session could not be rebuilt: the context the
-/// refusal promised to keep is gone and the session is unusable, so the turn
-/// ends as [TurnEnd.closed] instead of a context limit.
 /// How long a cancelled turn waits for native to end the generation it
 /// stopped, before the next turn may start anyway.
 const _nativeStopWait = Duration(seconds: 5);
@@ -65,6 +62,9 @@ Future<void> _stopNative(
   );
 }
 
+/// A refused turn whose native session could not be rebuilt: the context the
+/// refusal promised to keep is gone and the session is unusable, so the turn
+/// ends as [TurnEnd.closed] instead of a context limit.
 final class _SessionLostError extends StateError {
   _SessionLostError(Object cause)
     : super(
@@ -108,6 +108,9 @@ base class MobileInferenceModelSession extends InferenceModelSession {
   Completer<void>? _responseCompleter;
   StreamController<String>? _asyncResponseController;
   StreamSubscription? _eventSubscription;
+
+  /// Ends a cancelled turn's wait for native; see [closeSession].
+  void Function()? _endNativeWait;
 
   final String? systemInstruction;
   bool _systemInstructionSent = false;
@@ -330,6 +333,10 @@ base class MobileInferenceModelSession extends InferenceModelSession {
         if (!nativeEnded.isCompleted) nativeEnded.complete();
       }
 
+      // A close cancels the event subscription, so native's end never
+      // arrives: the close ends a cancel's wait instead.
+      _endNativeWait = nativeEnd;
+
       // Store subscription for proper cleanup
       _eventSubscription = eventChannel.receiveBroadcastStream().listen(
         (event) {
@@ -483,6 +490,10 @@ base class MobileInferenceModelSession extends InferenceModelSession {
     // would tear down the *current* native session (closeSession is
     // argument-less and closes whatever session is active). See the
     // createSession comment and issue #308.
+
+    // A cancel waiting for native's end gets none once the subscription goes.
+    _endNativeWait?.call();
+    _endNativeWait = null;
 
     // Cancel event subscription first to stop receiving events
     await _eventSubscription?.cancel();
@@ -727,7 +738,7 @@ base class MultiSessionMobileInferenceModelSession
     final text = StringBuffer();
     // The generation was asked for, and native has ended it (its done, its
     // error or a failed start); a cancel in between stops it first.
-    var generationAsked = false;
+    Future<void>? started;
     var cancelling = false;
     final nativeEnded = Completer<void>();
     void nativeEnd() {
@@ -855,19 +866,19 @@ base class MultiSessionMobileInferenceModelSession
             if (!cancelling) unawaited(endTurn(error: (error, st)));
           },
         );
-        generationAsked = true;
+        final asked = started = platformService.generateResponseAsyncForSession(
+          sessionId,
+        );
         unawaited(
-          platformService
-              .generateResponseAsyncForSession(sessionId)
-              .then<void>(
-                (_) {},
-                // A synchronous native failure (before any event) must surface
-                // and release the mutex, not hang the controller.
-                onError: (Object e, StackTrace st) {
-                  nativeEnd();
-                  if (!cancelling) unawaited(endTurn(error: (e, st)));
-                },
-              ),
+          asked.then<void>(
+            (_) {},
+            // A synchronous native failure (before any event) must surface
+            // and release the mutex, not hang the controller.
+            onError: (Object e, StackTrace st) {
+              nativeEnd();
+              if (!cancelling) unawaited(endTurn(error: (e, st)));
+            },
+          ),
         );
       } catch (e, st) {
         // Before the generation was asked for: an input the platform
@@ -879,13 +890,20 @@ base class MultiSessionMobileInferenceModelSession
     // Consumer cancelled / abandoned the stream: a stop. Native is stopped
     // and has ended before the mutex goes, so another session never meets it.
     controller.onCancel = () async {
-      if (!finished && generationAsked && !nativeEnded.isCompleted) {
+      final asked = started;
+      if (!finished && asked != null && !nativeEnded.isCompleted) {
         cancelling = true;
         _stopAsked = true;
-        await _stopNative(
-          () => platformService.stopGenerationForSession(sessionId),
-          nativeEnded.future,
-        );
+        // A stop sent before native has taken the start stops nothing: Android
+        // runs both calls at once, iOS runs the stop first. A refused start
+        // has ended the generation itself.
+        await asked.then<void>((_) {}, onError: (Object _) {});
+        if (!nativeEnded.isCompleted) {
+          await _stopNative(
+            () => platformService.stopGenerationForSession(sessionId),
+            nativeEnded.future,
+          );
+        }
       }
       await endTurn(cancelled: true);
     };

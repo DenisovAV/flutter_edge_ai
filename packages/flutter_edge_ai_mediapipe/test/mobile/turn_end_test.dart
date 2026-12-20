@@ -357,6 +357,104 @@ void main() {
       if (open) expect(mutex.isLocked, isFalse);
     });
 
+    if (lane == 'open') {
+      test('open session: a cancel waits for native to take the start before '
+          'it sends the stop, which would otherwise reach native first and '
+          'stop nothing', () async {
+        final order = <String>[];
+        final events = _events();
+        final start = Completer<void>();
+        const codec = PlatformService.pigeonChannelCodec;
+        _messenger.setMockMessageHandler(
+          '${_prefix}generateResponseAsyncForSession',
+          (message) async {
+            order.add('start asked');
+            await start.future;
+            order.add('start taken');
+            return codec.encodeMessage(<Object?>[null]);
+          },
+        );
+        addTearDown(
+          () => _messenger.setMockMessageHandler(
+            '${_prefix}generateResponseAsyncForSession',
+            null,
+          ),
+        );
+        _answer('stopGenerationForSession', then: () => order.add('stop'));
+        final turn = _turn(build());
+        final sub = turn.text.listen((_) {});
+        final sink = await events;
+        await pumpEventQueue();
+        expect(order, ['start asked']);
+
+        unawaited(sub.cancel());
+        await pumpEventQueue();
+        expect(order, [
+          'start asked',
+        ], reason: 'the stop went before the start');
+        start.complete();
+        await pumpEventQueue();
+        expect(order, ['start asked', 'start taken', 'stop']);
+        sink.success({'sessionId': 9, 'partialResult': '', 'done': true});
+        expect(await turn.end, TurnEnd.stopped);
+      });
+
+      test('open session: a start native refuses after the cancel is not '
+          'stopped', () async {
+        final stops = <String>[];
+        unawaited(_events());
+        final start = Completer<void>();
+        const codec = PlatformService.pigeonChannelCodec;
+        _messenger.setMockMessageHandler(
+          '${_prefix}generateResponseAsyncForSession',
+          (message) async {
+            await start.future;
+            return codec.encodeMessage(<Object?>['busy', 'refused', null]);
+          },
+        );
+        addTearDown(
+          () => _messenger.setMockMessageHandler(
+            '${_prefix}generateResponseAsyncForSession',
+            null,
+          ),
+        );
+        _answer('stopGenerationForSession', then: () => stops.add('stop'));
+        final turn = _turn(build());
+        final sub = turn.text.listen((_) {}, onError: (Object _) {});
+        await pumpEventQueue();
+        final cancel = sub.cancel();
+        await pumpEventQueue();
+        start.complete();
+        await cancel.timeout(const Duration(seconds: 2));
+        expect(stops, isEmpty);
+      });
+    }
+
+    test('legacy session: a close while a cancel waits for native ends the '
+        'wait', () async {
+      if (lane != 'legacy') return;
+      final events = _events();
+      _answer(_generate);
+      _answer('stopGeneration');
+      _answer('closeSession');
+      final session = build();
+      final turn = _turn(session);
+      final first = Completer<void>();
+      final sub = turn.text.listen((_) {
+        if (!first.isCompleted) first.complete();
+      });
+      final sink = await events;
+      sink.success({'partialResult': 'Par'});
+      await first.future;
+      final cancel = sub.cancel();
+      sink.success({'partialResult': 'is'});
+      await pumpEventQueue();
+      final clock = Stopwatch()..start();
+      await session.close();
+      await cancel.timeout(const Duration(seconds: 10));
+      expect(clock.elapsed, lessThan(const Duration(seconds: 2)));
+    });
+
     test('$lane session: a turn that ran to its end asks native for no '
         'stop', () async {
       final open = lane == 'open';

@@ -1,13 +1,14 @@
-name: TensorRT-RTX dispatch trial
+name: Build NVIDIA dispatch
 
-# A trial, not a release input: builds LiteRT's NVIDIA TensorRT-RTX dispatch
-# (libLiteRtDispatch_Nvidia) and compiler plugin (libLiteRtCompilerPlugin_Nvidia)
-# from the LiteRT pin of a LiteRT-LM ref, on Linux x64 and Windows x64, and
-# uploads them as artifacts to compare with Google's nightly prebuilts. Nothing
-# here runs on a GPU, nothing is published, and nothing NVIDIA-licensed is
-# uploaded: the CUDA toolkit and the TensorRT-RTX SDK that Bazel downloads
-# (@litert//third_party/nvidia_sdk, sha256-pinned there) are used at build
-# time only.
+# Builds LiteRT's NVIDIA TensorRT-RTX dispatch (libLiteRtDispatch_Nvidia) and
+# compiler plugin (libLiteRtCompilerPlugin_Nvidia) on Linux x64 and Windows x64
+# from the LiteRT pin of a LiteRT-LM ref, and uploads them as artifacts. The
+# release assets litertlm-nvidia-<target>.tar.gz are packed from these
+# artifacts by hand (renames, patchelf, checks: the build-native skill).
+# Nothing here runs on a GPU, and nothing NVIDIA-licensed is uploaded: the CUDA
+# toolkit and the TensorRT-RTX SDK that Bazel downloads
+# (@litert//third_party/nvidia_sdk, sha256-pinned there) are used at build time
+# only.
 #
 # Built inside the LiteRT-LM tree (as @litert targets, after patch_c_api.sh),
 # so the toolchain, flags and patches are the ones our runtime is built with.
@@ -19,7 +20,7 @@ on:
   # file lives on a native branch alone, a push that changes it runs it.
   push:
     branches: [native/v0.21.0, native/v0.21.0-dev.20261214, release/litertlm-0.21.0]
-    paths: [.github/workflows/trt-rtx-dispatch-trial.yml]
+    paths: [.github/workflows/build-nvidia-dispatch.yml]
   workflow_dispatch:
     inputs:
       litertlm_version:
@@ -57,7 +58,7 @@ jobs:
         run: |
           cat >> /tmp/LiteRT-LM/WORKSPACE <<'EOF'
 
-          # trt-rtx-dispatch-trial.yml: LiteRT's NVIDIA SDK repositories.
+          # build-nvidia-dispatch.yml: LiteRT's NVIDIA SDK repositories.
           load(
               "@litert//third_party/nvidia_sdk:repositories.bzl",
               "local_cuda_repository",
@@ -155,7 +156,7 @@ jobs:
         run: |
           cat >> C:/LiteRT-LM/WORKSPACE <<'EOF'
 
-          # trt-rtx-dispatch-trial.yml: LiteRT's NVIDIA SDK repositories.
+          # build-nvidia-dispatch.yml: LiteRT's NVIDIA SDK repositories.
           load(
               "@litert//third_party/nvidia_sdk:repositories.bzl",
               "local_cuda_repository",

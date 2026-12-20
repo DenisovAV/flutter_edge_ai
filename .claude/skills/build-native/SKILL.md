@@ -352,6 +352,28 @@ Expect ~3 minutes warm and a 707-724 KB stripped `ELF 64-bit aarch64` exporting 
 
 `bazelisk clean --expunge` between attempts only if you changed WORKSPACE-level wiring — Bazel caches toolchain resolution, and a cached failure re-prints the previous error without recompiling, which reads as "the fix didn't work".
 
+#### NVIDIA dispatch: a CI build, then packed by hand
+
+LiteRT's NVIDIA dispatch and compiler plugin ship in their own assets, `litertlm-nvidia-linux_x86_64.tar.gz` and `litertlm-nvidia-windows_x86_64.tar.gz`, which the hook fetches only with `nvidia_npu`. Build them from the same LiteRT-LM ref as the rest of the release: `gh workflow run build-nvidia-dispatch.yml -f litertlm_version=<SHA>`, then download the artifacts `trt-rtx-linux_x86_64` and `trt-rtx-windows_x86_64` and check them against their `SHA256SUMS`.
+
+LiteRT's own names must not ship (beside Intel's `LiteRtDispatch.dll` LiteRT would load the wrong dispatch), and Bazel names the Windows DLLs `.so`. `$L` and `$W` are the two artifact directories, `$N` a new empty directory, `$DIST` the release's archives:
+
+```bash
+mkdir -p "$N/linux" "$N/windows"
+cp "$L/libLiteRtDispatch_Nvidia.so"       "$N/linux/libLiteRtNvidiaDispatch.so"
+cp "$L/libLiteRtCompilerPlugin_Nvidia.so" "$N/linux/libLiteRtNvidiaCompiler.so"
+chmod u+w "$N"/linux/*
+# Bazel leaves a RUNPATH into the build machine's _solib directories.
+patchelf --remove-rpath "$N/linux/libLiteRtNvidiaDispatch.so" "$N/linux/libLiteRtNvidiaCompiler.so"
+# Windows: renamed only, the bytes stay CI's.
+cp "$W/libLiteRtDispatch_Nvidia.so"       "$N/windows/LiteRtNvidiaDispatch.dll"
+cp "$W/libLiteRtCompilerPlugin_Nvidia.so" "$N/windows/LiteRtNvidiaCompiler.dll"
+tar -C "$N/linux"   -czf "$DIST/litertlm-nvidia-linux_x86_64.tar.gz"   libLiteRtNvidiaDispatch.so libLiteRtNvidiaCompiler.so
+tar -C "$N/windows" -czf "$DIST/litertlm-nvidia-windows_x86_64.tar.gz" LiteRtNvidiaDispatch.dll LiteRtNvidiaCompiler.dll
+```
+
+`patchelf` is for LiteRT's two Linux libraries only. NVIDIA's own (`libcudart`, `libtensorrt_rtx`) are never modified and never in an asset: the hook fetches them from NVIDIA's PyPI wheels. `verify_tarball_manifest.sh` runs `check_nvidia_archive.py` on both archives (the exports libLiteRtLm looks up, no RPATH or RUNPATH); then put each archive's and each library's sha256 into `nvidiaLiteRtArchives` (`lib/src/hook/nvidia_runtime.dart`). Neither check runs the libraries: only a run on an NVIDIA GPU does.
+
 ---
 
 ## Build commands

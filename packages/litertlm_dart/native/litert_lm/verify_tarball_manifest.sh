@@ -364,7 +364,7 @@ FORBIDDEN=(
   # Intel's LiteRtDispatch.dll: LiteRT loads the first dispatch it finds, and
   # the runtime stages NVIDIA's into a directory of its own
   # (prepareNvidiaDispatchDir). CI builds them under those names
-  # (trt-rtx-dispatch-trial.yml); the asset renames them.
+  # (build-nvidia-dispatch.yml); the asset renames them.
   "linux_x86_64:libLiteRtNvidiaDispatch.so"
   "linux_x86_64:libLiteRtNvidiaCompiler.so"
   "windows_x86_64:LiteRtNvidiaDispatch.dll"

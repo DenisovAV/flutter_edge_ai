@@ -190,8 +190,11 @@ void main() {
         // ignore: avoid_print
         print('[replay-refusal] first="$first"');
 
-        // A turn stopped before its first token: a long enough prompt that
-        // the stop lands in the prefill.
+        // A turn stopped before its first token, so it is taken back and the
+        // native session is rebuilt by replaying the history. The stop is the
+        // consumer's cancel, made before the generation is asked for, so no
+        // device is fast enough to write a token first (a timed stop raced
+        // the first token: a fast emulator answered within 100 ms).
         await session.addQueryChunk(
           Message(
             text: 'Summarize this. ${'A short note. ' * 40}',
@@ -199,23 +202,11 @@ void main() {
           ),
         );
         final stopped = StringBuffer();
-        final done = session
-            .getResponseAsync()
-            .listen(stopped.write)
-            .asFuture<void>()
-            .catchError((Object _) {});
-        await Future<void>.delayed(const Duration(milliseconds: 100));
-        await session.stopGeneration();
-        await done.timeout(const Duration(minutes: 3));
+        final subscription = session.getResponseAsync().listen(stopped.write);
+        await subscription.cancel();
         // ignore: avoid_print
         print('[replay-refusal] stopped="${stopped.length} chars"');
-        expect(
-          stopped.toString(),
-          isEmpty,
-          reason:
-              'the stop has to land before the first token, or there is no '
-              'replay to test; run again',
-        );
+        expect(stopped.toString(), isEmpty);
 
         Object? refusal;
         try {

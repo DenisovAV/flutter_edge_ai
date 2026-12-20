@@ -1205,15 +1205,18 @@ block from an earlier release keeps building and can be removed
 ([Desktop → macOS](https://flutteredge.ai/docs/desktop#macos)). See
 [platform setup](https://flutteredge.ai/docs/installation#3-platform-specific-setup).
 
-`PreferredBackend.npu` is attempted only for a bundle compiled for an NPU, and
+A generic bundle is attempted on `PreferredBackend.npu` only where
+[NVIDIA TensorRT-RTX](#nvidia-tensorrt-rtx-on-linux-x64-and-windows-x64-opt-in)
+compiles it on the device. A bundle compiled for an NPU is attempted
 only on Windows, on Google Tensor G5/G6 Pixels with Android 16 or later (not a
 `BP2A` build), on MediaTek Android devices (Android 12 or later) whose
 NeuroPilot adapters open in the app, on
 Android devices with Qualcomm FastRPC (`libcdsprpc.so`), and on Qualcomm Linux
 arm64 boards; the Tensor, MediaTek and Qualcomm paths only in apps that opted
-in (below). A
-generic bundle falls back to GPU, then CPU, and prints why; a bundle compiled
-for an NPU is refused elsewhere ([Where a model runs](#where-a-model-runs)).
+in (below), and on macOS 27 and later on Apple silicon for one compiled for
+Apple Core AI (experimental). Elsewhere a
+generic bundle falls back to GPU, then CPU, and prints why, and a bundle compiled
+for an NPU is refused ([Where a model runs](#where-a-model-runs)).
 Windows has no device probe: a bundle compiled for the Intel NPU is not refused
 on a PC without one, and what LiteRT does then is not measured.
 
@@ -1250,8 +1253,8 @@ milliseconds for a 3 GB file) and decides from them:
 
 | The file | No `preferredBackend` | `preferredBackend` given |
 |---|---|---|
-| A generic bundle | GPU, then CPU | `gpu` / `cpu`: that backend, then the next; `npu`: not tried, since the bundle has no NPU graph (GPU, then CPU, with a notice; refused with `backendFallback: false`) |
-| A text model declaring `backend_constraint` | the first of GPU, CPU it allows | only the backends it declares are tried, the NPU only when the bundle is compiled for one (a file that declares only the NPU and is not is refused) |
+| A generic bundle | GPU, then CPU | `gpu` / `cpu`: that backend, then the next; `npu`: where NVIDIA TensorRT-RTX (`nvidia_npu: true`, Linux x64 and Windows x64) compiles it on the device, the NPU, then GPU, then CPU; elsewhere not tried, since the bundle has no NPU graph (GPU, then CPU, with a notice; refused with `backendFallback: false`) |
+| A text model declaring `backend_constraint` | the first of GPU, CPU it allows | only the backends it declares are tried; the NPU only when the bundle is compiled for one, or where NVIDIA TensorRT-RTX compiles it and the file declares the GPU or the NPU (elsewhere a file that declares only the NPU is refused) |
 | A bundle compiled for an NPU (a `tf_lite_aux` section or a text model with a `LiteRtStamp`, e.g. `…_qualcomm_sm8750.litertlm`) | the NPU | `npu`: the NPU; `gpu`/`cpu`: refused, they cannot run it |
 | A file shorter than its sections | refused: the download is incomplete | refused |
 | A `.litertlm` the reader cannot read (a newer container version, a malformed header) | GPU, then CPU | the request, then the fallback order, `npu` included: the rules from before the reader |
@@ -1378,7 +1381,7 @@ try {
 - On the GPU it slows decoding for the whole generation, after the budget is
   reached too, by about a fifth on an M5 Pro and about 40% on an NVIDIA L4; on
   the CPU no cost was measured.
-- The web engine accepts it and ignores it.
+- The web engine accepts it and ignores it: the adapter does not forward it yet.
 
 Measured on macOS (M5 Pro), Gemma 4 E2B, greedy, `maxTokens` 2048,
 `maxOutputTokens` 1536:
@@ -1608,11 +1611,11 @@ hooks:
 the same file as Maven's (same SHA-256). Without the flag, a bundle compiled for
 an NPU is refused with a `BackendInitException` whose one attempt says how to
 enable it ([Where a model runs](#where-a-model-runs)). A generic bundle never
-runs on the NPU, with or without the flag: it has no NPU graph, and LiteRT
-would try to compile it on the device with a compiler plugin, which no NPU stack
-here ships, and run it on the CPU while reporting `npu` (measured on a Galaxy
-S24). So `npu` falls back to
-GPU, then CPU, for it, and the log says why.
+runs on a Qualcomm NPU, with or without the flag: it has no NPU graph, and
+without a compiler plugin LiteRT would run it on the CPU while reporting `npu`
+(measured on a Galaxy S24). So `npu` falls back to GPU, then CPU, for it, and
+the log says why. Only the NVIDIA stack ships such a plugin
+([below](#nvidia-tensorrt-rtx-on-linux-x64-and-windows-x64-opt-in)).
 
 **Linux arm64.** The same flag bundles the stack into Linux arm64 builds, for
 Qualcomm Linux boards with a Hexagon V68–V81 compute DSP. That is the stack,

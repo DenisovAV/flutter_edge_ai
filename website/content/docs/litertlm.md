@@ -115,7 +115,7 @@ Pick the accelerator with `preferredBackend:` on `getActiveModel`:
 |---------|-------|
 | `cpu` | All native platforms |
 | `gpu` | OpenCL (Android), Metal (Apple), DirectX 12 / WebGPU (Windows), Vulkan / WebGPU (Linux); on web the engine always asks `@litert-lm/core` for WebGPU (images on WebGPU, audio encoder on the CPU) and `preferredBackend` is not applied |
-| `npu` | Qualcomm on Android and on Linux arm64, Google Tensor G5/G6 and MediaTek on Android (each opt-in, `.litertlm`), and Windows (Intel LunarLake / PantherLake); on Linux x64 and Windows x64 with `nvidia_npu: true`, an NVIDIA RTX GPU (compute capability 8.6–8.9, 12.x) through TensorRT-RTX: a generic `.litertlm` is compiled on the device at its first load, and LiteRT drives it as an NPU vendor |
+| `npu` | Qualcomm on Android and on Linux arm64, Google Tensor G5/G6 and MediaTek on Android (each opt-in, `.litertlm`), and Windows (Intel LunarLake / PantherLake); on Linux x64 and Windows x64 with `nvidia_npu: true`, an NVIDIA RTX GPU (compute capability 8.6–8.9, 12.x) through TensorRT-RTX: a generic `.litertlm` is compiled on the device at its first load, and LiteRT drives it as an NPU vendor; on macOS 27 and later on Apple silicon, Apple Core AI (experimental): EmbeddingGemma 2's `_coreai` 740m |
 
 GPU is the right default, but it is not uniformly faster: on Android the win is
 in **prefill**, and decode can be slower than CPU. One measured pair — Galaxy S26,
@@ -184,7 +184,7 @@ Stack License; the hook prints where its `LICENSE.pdf` is. Offline or behind a
 mirror, add `qualcomm_npu_maven_url: <maven base URL>` or
 `qualcomm_npu_aar: <path to the same AAR>`. Without the flag, a bundle
 compiled for an NPU is refused with a `BackendInitException` that says how to
-enable it; a generic bundle never runs on the NPU, flag or not.
+enable it; a generic bundle never runs on a Qualcomm NPU, flag or not.
 
 **Google Tensor has its own flag.** A bundle compiled for a Tensor NPU
 (`…_Google_Tensor_G5.litertlm`, `…_Google_Tensor_G6.litertlm`) runs on a Pixel
@@ -296,21 +296,22 @@ Qwen3 0.6B, 2048 for Gemma 3n E2B (the
 catalog's `requiredMaxTokens`, and the context the
 [Model Registry](/docs/registry) gives each NPU build). `maxTokens` is **not**
 clamped up to 1024 on the NPU attempt (it is on CPU and GPU — see below); keep
-it at or below that length. Only a bundle compiled
-for an NPU runs on one. A generic bundle is never tried there: it has no NPU
-graph, and LiteRT would try to compile it on the device with a compiler
-plugin, which no NPU stack here ships, and run it on the CPU while reporting
-`npu` (measured on a Galaxy
-S24), so `npu` falls back to GPU and then CPU for it, and the floor applies to
-those attempts. A bundle compiled for an NPU runs only on Windows, on Android
+it at or below that length. A generic bundle
+runs on the NPU only where NVIDIA TensorRT-RTX compiles it on the device
+(`nvidia_npu: true`, Linux x64 and Windows x64), and the 1024 floor applies to
+it there too. Elsewhere it is never tried on the NPU: it has no NPU graph, and
+without a compiler plugin LiteRT would run it on the CPU while reporting `npu`
+(measured on a Galaxy S24), so `npu` falls back to GPU and then CPU for it, and
+the floor applies to
+those attempts. A bundle compiled for an NPU runs only on Windows, on macOS 27
+and later on Apple silicon when it is compiled for Apple Core AI
+(experimental), on Android
 phones with Qualcomm FastRPC, on Qualcomm Linux arm64 boards that pass the
 FastRPC checks above, on Google Tensor G5/G6 Pixels with Android 16 or
 later, not a `BP2A` build, and on MediaTek phones with Android 12 or later whose
-NeuroPilot adapters open in the app — the last four only when the app sets
+NeuroPilot adapters open in the app — the Qualcomm, Tensor and MediaTek ones only when the app sets
 `qualcomm_npu`, `google_tensor_npu` or `mediatek_npu`;
-anywhere else it is refused, because nothing there can run it (on macOS the
-native runtime was measured accepting `npu` anyway, which made `activeBackend`
-report an NPU that does not exist on the machine). On Windows the check is per
+anywhere else it is refused, because nothing there can run it. On Windows the check is per
 OS, so a PC without an Intel NPU still attempts it.
 
 </Warning>
@@ -368,8 +369,8 @@ milliseconds for a 3 GB file — and decides from them:
 
 | The file | No `preferredBackend` | `preferredBackend` given |
 |---|---|---|
-| A generic bundle | GPU, then CPU | `gpu` / `cpu`: that backend, then the next; `npu`: not tried, since the bundle has no NPU graph (GPU, then CPU, with a notice; refused with `backendFallback: false`) |
-| A text model declaring `backend_constraint` | the first of GPU, CPU it allows | only the backends it declares, the NPU only when the bundle is compiled for one (a file that declares only the NPU and is not is refused) |
+| A generic bundle | GPU, then CPU | `gpu` / `cpu`: that backend, then the next; `npu`: where NVIDIA TensorRT-RTX (`nvidia_npu: true`, Linux x64 and Windows x64) compiles it on the device, the NPU, then GPU, then CPU; elsewhere not tried, since the bundle has no NPU graph (GPU, then CPU, with a notice; refused with `backendFallback: false`) |
+| A text model declaring `backend_constraint` | the first of GPU, CPU it allows | only the backends it declares; the NPU only when the bundle is compiled for one, or where NVIDIA TensorRT-RTX compiles it and the file declares the GPU or the NPU (elsewhere a file that declares only the NPU is refused) |
 | A bundle compiled for an NPU (`…_qualcomm_sm8750.litertlm`, …) | the NPU | `npu`: the NPU; `gpu` / `cpu`: refused |
 | A file shorter than its sections | refused: the download is incomplete | refused |
 | A `.litertlm` the reader cannot read (a newer container version, a malformed header) | GPU, then CPU | the request, then the fallback order, `npu` included: the rules from before the reader |

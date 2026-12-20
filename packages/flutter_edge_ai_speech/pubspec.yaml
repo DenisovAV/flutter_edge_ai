@@ -36,7 +36,8 @@ dependencies:
   # (`SpeechRecognizer.streaming`, `transcribeStream`, `flush`) and their
   # value types (`TranscriptUpdate` and the rest). 2.9.0 owns the close of
   # every role (`closeModel`) and installs a catalog variant's own files.
-  # Built and tested on core 2.9.3.
+  # Built and tested on core 2.9.4, which flutter_edge_ai_litertlm ^1.25.0
+  # below needs, so an app gets 2.9.4 or later.
   flutter_edge_ai: '>=2.9.3 <2.10.0'
   # The LiteRT C API bindings (litert_bindings.dart) and the native bundle
   # that carries libLiteRt / libLiteRtLm.

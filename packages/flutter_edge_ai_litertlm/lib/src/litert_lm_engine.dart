@@ -66,7 +66,9 @@ class LiteRtLmEngine
 
   /// Whether a model that fails to load on its backend is tried on the next
   /// one the model file allows: npu → gpu → cpu, gpu → cpu (the default). A
-  /// generic bundle is never tried on the NPU, so `npu` starts at the GPU.
+  /// generic bundle is tried on the NPU only where a vendor compiles it on the
+  /// device (NVIDIA TensorRT-RTX on Linux x64 and Windows x64, with
+  /// `nvidia_npu: true`); elsewhere `npu` starts at the GPU for it.
   ///
   /// With false, a load makes exactly one attempt — on `preferredBackend`, or
   /// on the GPU when none is given — and a failure throws a
@@ -118,8 +120,8 @@ class LiteRtLmEngine
   /// model, call `FlutterEdgeAi.reset()`, which drops every registration, and
   /// `initialize` again with every provider the app uses. Between 1 and
   /// 0x7fffffff: a value outside throws [ArgumentError] when a model loads.
-  /// The web engine accepts it and ignores it: its runtime has no such
-  /// setting.
+  /// The web engine accepts it and ignores it: the adapter does not
+  /// forward it yet.
   final int? thinkingTokenBudget;
 
   @override

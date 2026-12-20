@@ -1,5 +1,28 @@
 # Migration guide
 
+## flutter_edge_ai_litertlm 1.25.0 (litertlm_dart 0.21.0)
+
+`flutter_edge_ai_litertlm` 1.25.0 runs on `litertlm_dart` 0.21.0 (LiteRT-LM
+0.21.0) and needs `flutter_edge_ai` 2.9.4. Its Dart API takes no changes in your
+code; these behaviours change:
+
+- **Web: import `@litert-lm/core@0.21.0`** in the `litertLmReady` module script
+  of `web/index.html`. A page set up for 1.22.0 or later changes nothing else. This release is measured on that
+  version only, and a page that fetches another one by its versioned URL prints
+  a warning.
+- **Rotated photos embed differently.** The native engine now honours a JPEG's
+  EXIF orientation, so a photo stored sideways is read upright. Its
+  EmbeddingGemma 2 vector changes, and so can a model's answer about it. An
+  image index built with an earlier release then mixes old and new vectors:
+  embed such photos again. Photos your app already turned upright before
+  embedding are not affected. On the web this was not checked.
+- **FunctionGemma tool arguments come in alphabetical order**, not in the order
+  the tool declares them. Read them by name.
+- **GPU caches are rebuilt once**, so the first GPU load of each model after the
+  upgrade takes longer. The cache files keep the old build's entries; to reclaim
+  the space, delete the model's `*_mldrift_*_cache.bin` files while no engine
+  has it loaded.
+
 ## flutter_edge_ai 2.9.3
 
 ### Decision models: the answer space is `options` for every question type

@@ -144,7 +144,11 @@ share one and replay their messages when they take it over.
 `sendMessage` returns the whole reply; `sendMessageStream` streams it as
 `Message` pieces (text, a thought in `channels['thought']`, tool calls in
 `toolCalls`; the calls of tools with `execute` are run for you, see
-[Function calling](#function-calling)).
+[Function calling](#function-calling)). `Message.finishReason`, on the last piece
+of a stream and on `sendMessage`'s reply, says why the turn ended: `'stop'` (the
+model finished, or the reply reached `maxOutputTokens`) or `'max_tokens'` (the
+context window filled). `Message.executorStats` holds the runtime's timings and
+metrics for the turn, or null when it reports none.
 
 ```dart
 import 'dart:io';
@@ -227,10 +231,12 @@ print(await branch.getTokenCount());
 print(await branch.renderMessageIntoString(Message.user('Who am I?')));
 ```
 
-**A low-level session.** `Engine.createSession(SessionConfig)` is Kotlin's and
-Swift's `Session`: `runPrefill` and `runDecode`, `generateContent` and
-`generateContentStream`, `cancelProcess` and `clone`, with no conversation's
-history or tool calls. LiteRT-LM puts the turn markers the bundle
+**A low-level session.** `Engine.createSession(SessionConfig)` is LiteRT-LM's
+low-level `Session`, under Kotlin's names: `runPrefill` and `runDecode`,
+`generateContent` and `generateContentStream`, `cancelProcess` (Swift's
+`cancel`) and `clone`, with no conversation's history or tool calls. Kotlin's
+and Swift's `runDecodeStream`, `runTextScoring`, `getBenchmarkInfo` and
+`isAlive` are not offered; `Engine.scoreTargets` scores targets. LiteRT-LM puts the turn markers the bundle
 declares around the input, unless `SessionConfig(applyPromptTemplate: false)`.
 A bundle with only a Jinja template declares none, and the text must then hold
 them: Gemma 4 E2B answers nothing without them. It takes text only: LiteRT-LM refuses raw media in a
@@ -828,7 +834,13 @@ await ModelSync.updateModel(modelPath, modelPath, remote);
   and returns its path. When the remote cannot be reached and the cached file
   is valid, it returns that file and prints a warning; a failed TLS handshake
   or a 4xx status other than 408 is thrown.
-- A server that ignores `Range` is asked once more for the whole file.
+- A server that ignores `Range` is asked once more for the whole file, once the
+  header has been read. A file whose header is longer than the first request
+  (16 KB) cannot be read from such a server: it fails with an
+  `UnsupportedError`.
+- Do not run two updates of the same output file at once: both write the same
+  temporary file (`<output>.tmp_updating`) without a lock, and the result can be
+  damaged.
 - On Windows the paths must be ASCII unless the process code page is UTF-8
   (an `ArgumentError` otherwise).
 
@@ -840,20 +852,20 @@ await ModelSync.updateModel(modelPath, modelPath, remote);
 | Streaming | `sendMessageAsync` (Kotlin), `sendMessageStream` (Swift) | `sendMessageStream`, a `Stream<Message>` |
 | System prompt | `systemInstruction` (Kotlin), `systemMessage` (Swift) | `systemInstruction`, a `String` |
 | Tools | Kotlin functions or `OpenApiTool`, called automatically by default | `Tool` with a JSON Schema; with `execute` called automatically, as in Kotlin and Swift; limit 25 |
-| Speculative decoding | `SpeculativeDecodingConfig` on `EngineConfig`, `ConversationConfig` (and Kotlin's `SessionConfig`) and `benchmark()`; fields nullable (inherit) | the same (`speculativeDecoding`), fields nullable (inherit), also on `SessionConfig` |
+| Speculative decoding | `SpeculativeDecodingConfig` on `EngineConfig`, `ConversationConfig`, `SessionConfig` and `benchmark()`; fields nullable (inherit) | the same (`speculativeDecoding`), fields nullable (inherit), also on `SessionConfig` |
 | Thinking budget | -1 and 0 both no cap (0 skips the budget constraint; thinking still reaches the template) | unset, or 1 to 2,147,483,647; `enableThinking: false` turns thinking off |
 | Several conversations per engine | yes, and `Conversation.clone()` | the same, `Conversation.clone()` included; each recovered after a stopped, refused or failed turn |
 | Reading a bundle without loading it | `ModelInfo` | `readBundleInfo`, `readBundleGenericData`, read in Dart: sections, NPU stamps, generic data |
 | Tokenizer | — | `Engine.tokenize`, `detokenize` |
-| Option scoring | — | `Engine.scoreTargets`: the exact log-probability of each target as a continuation |
+| Option scoring | `Session.runTextScoring` | `Engine.scoreTargets`: the exact log-probability of each target as a continuation |
 | Constrained decoding | `ResponseFormat` per message, after `ConversationConfig.enableResponseFormat` | `ConversationConfig.responseFormat`, for every message |
-| `ModelSync` | `planSync`, `updateModel`, `cacheSync`; a fetcher takes an inclusive `startByte`-`endByte` | the same names; a fetcher takes `offset` and `length` |
+| `ModelSync` | `planSync`, `updateModel`, `cacheSync`, the remote a fetcher or a URL or path string; `createRangeFetcher(source)`; a fetcher takes an inclusive `startByte`-`endByte` | the same three, the remote always a fetcher, from `createHttpRangeFetcher` or `createFileRangeFetcher`: no `createRangeFetcher`, no URL or path overloads; a fetcher takes `offset` and `length` |
 | `benchmark()` | `BenchmarkInfo`, with mark durations in Kotlin's (Swift's has none); `loraConfig` and `repetitionPenaltyConfig` in Kotlin's | `LlmBenchmarkResult`, plus the whole create's time, the backend and the GPU activation type; `loraConfig` and `repetitionPenaltyConfig` as Kotlin's; no mark durations (no C API getter); no media contents |
 | EmbeddingGemma 2 | text, images, audio | the same, text with images and audio in one vector, per-SoC NPU bundles |
 | Embedding options | `EmbeddingOptions` per request: `normalize`, `insertSpecialTokens`, `outputSize`, `visionTokensPerImage` | the same; a request's vision budget is 70 or 140, at most the engine's, and on the web and the NPU the engine's own unless `minVisionTokensPerImage` is set |
 | `EmbeddingEngineConfig` | `maxInputLength` (Kotlin and Swift), `activationDataType` and `modelFd` (Kotlin) | `maxInputLength`; `activationDataType` natively; no `modelFd`: LiteRT-LM's C API creates embedding settings from a path only, and the bundle is read by path before the engine exists |
 | `computeEmbeddingBatch` | Kotlin and Swift | not bound: one `computeEmbedding` per input |
-| LoRA | `LoraConfig` on the conversation and the session (Kotlin), `loraPath` and `loraRank` (Swift) | `ConversationConfig.loraConfig`, `SessionConfig.loraConfig` and `benchmark(loraConfig:)` (`LoraConfig`), `EngineConfig.loraRank`; the native libraries carry a text LoRA backport (LiteRT-LM PR #2508) |
+| LoRA | `LoraConfig` on the conversation and the session (Kotlin); `loraPath`, `audioLoraPath` and `loraRank` (Swift) | `ConversationConfig.loraConfig`, `SessionConfig.loraConfig` and `benchmark(loraConfig:)` (`LoraConfig`), `EngineConfig.loraRank`; the native libraries carry a text LoRA backport (LiteRT-LM PR #2508) |
 | Tool choice | `ToolChoice` per message, first round only (Kotlin and Swift) | the same; `auto` sent as an explicit auto choice, as Kotlin and Swift send one; another choice refused for a model family that drops it (all but Gemma 3, 3n, 4 and FunctionGemma) |
 | Output cap per message | `maxOutputToken` (Kotlin), `maxOutputTokens` (Swift) on `sendMessage` | the same, `maxOutputTokens` |
 | Visual token budget | `ExperimentalFlags.visualTokenBudget` (both); `ConversationConfig.visualTokenBudget` (Swift) | `EngineConfig.visualTokenBudget`, `ConversationConfig.visualTokenBudget`, checked against the bundle's vision budgets |
@@ -861,7 +873,7 @@ await ModelSync.updateModel(modelPath, modelPath, remote);
 | Tool call streaming | `ConversationConfig.enableToolCallStreaming` (Swift) | the same, into `channels['tool_call']` |
 | Tool call ids | `ToolCall.id`, `Content.toolResponse(name:response:id:)` (Swift) | the same, `ToolCall.id`, `Content.toolResponse(name, response, id: ...)` |
 | Conversation state | `getTokenCount()`, `renderMessageIntoString`, `renderPrefaceIntoString` | the same names; where conversations share one native conversation by replay, an `UnsupportedError` |
-| Low-level session | `Engine.createSession(SessionConfig)`, `Session` | the same, text only (raw media in a session refused, measured on LiteRT-LM 0.20.0); a cancelled session refuses later calls; refused on the PowerVR GPU and the MediaTek NPU; on the web no streaming |
+| Low-level session | `Engine.createSession(SessionConfig)`, `Session`; the stop is `cancelProcess()` (Kotlin), `cancel()` (Swift); also `runDecodeStream`, `runTextScoring`, `getBenchmarkInfo`, `isAlive` | `runPrefill`, `runDecode`, `generateContent`, `generateContentStream`, `clone`, `close`, and Kotlin's `cancelProcess`; no `runDecodeStream`, `runTextScoring` (see Option scoring), `getBenchmarkInfo` or `isAlive`; text only (raw media in a session refused, measured on LiteRT-LM 0.20.0); a cancelled session refuses later calls; refused on the PowerVR GPU and the MediaTek NPU; on the web no streaming |
 | Activation types | `FLOAT32`, `FLOAT16`, `INT16`, `INT8` | the same four; int16/int8 refused on the GPU for Gemma 4 and FunctionGemma (measured nonsense on Metal) and for EmbeddingGemma 2 (ran as float16) |
 | `Backend.GOOGLE_TENSOR` (Kotlin) | the `GOOGLE_TENSOR_ARTISAN` executor | refused: the open-source LiteRT-LM registers none; the Tensor NPU is `Backend.npu()` |
 | Custom `channels`, `prefillPrefaceOnInit` (Kotlin) | through Kotlin's JNI | not offered: LiteRT-LM's C API has no setter for either |
@@ -932,9 +944,7 @@ Linux (x64 and arm64) and Windows, and on the web. What an app does itself:
   run +1.9 MiB on Linux x86_64 and +10.8 MiB on Linux arm64, and after the
   engine closes the process holds less than before it was created (−369 and
   −291 MiB; the unpublished `native-v0.20.1-b`, with the same change, kept
-  235 to 394 MiB), against 1243 to 2563 MiB more up to 0.20.1+1. An app
-  that also uses `flutter_edge_ai_speech` needs speech 0.7.3, which allows
-  0.20.2 (0.7.2 allows `<0.20.2` and keeps the app on 0.20.1+1). On an
+  235 to 394 MiB), against 1243 to 2563 MiB more up to 0.20.1+1. On an
   earlier release, start the process with
   `MALLOC_MMAP_THRESHOLD_=1048576` in its environment (glibc reads it at
   startup; setting it from Dart is too late): +25 MiB on the same run, but

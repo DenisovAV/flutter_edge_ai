@@ -109,8 +109,8 @@ thinking, no answer; with a budget of 32, 107 characters, then the answer).
   tokens per second instead of 117–118 on an M5 Pro, 68 instead of 111 on an
   NVIDIA L4 (Linux). On the CPU no cost was measured (55 tokens per second
   either way on the M5 Pro, 14.4 on the L4 machine).
-- The web engine accepts it and ignores it: `@litert-lm/core` has no such
-  setting.
+- The web engine accepts it and ignores it: `@litert-lm/core` has
+  `thinkingTokenBudget` since 0.21.0, but the adapter does not forward it yet.
 
 ## Handling thinking responses
 

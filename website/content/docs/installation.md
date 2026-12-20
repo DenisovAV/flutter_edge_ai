@@ -338,7 +338,7 @@ earlier versions read the same flags under `flutter_edge_ai_litertlm:`.
 The build hook then fetches the runtime — from Maven Central for Android, from
 Qualcomm's QAIRT SDK for Linux arm64 boards. Without the flag a bundle
 compiled for an NPU is refused with a `BackendInitException` that says why; a
-generic bundle never runs on the NPU, flag or not. See
+generic bundle never runs on a Qualcomm NPU, flag or not. See
 [LiteRT-LM](/docs/litertlm).
 
 **Google Tensor NPU (opt-in).** A bundle compiled for a Tensor NPU
@@ -506,8 +506,9 @@ the module needs no new line. A page without `window.litertLm` fails the
 model's or the embedder's load with an error that quotes the line; a page
 that still sets the old `window.Engine` global is told what to replace (see
 [Migration](/docs/migration)). Both need a browser with WebGPU: the
-CPU (WebAssembly) path of `@litert-lm/core` cannot read the EmbeddingGemma
-2 bundles' external weights, so without WebGPU the embedder's load fails with an
+CPU (WebAssembly) path of `@litert-lm/core` takes 110–225 s to load the
+EmbeddingGemma 2 bundles and 9–12 s per short text (measured on 0.20.0), so
+without WebGPU the embedder's load fails with an
 `EmbeddingLoadException` that says so — there is no CPU fallback.
 
 **`flutter_edge_ai_onnx`** (ONNX models on Web): generation runs on

@@ -81,7 +81,7 @@ libraries out of the APK once more, so a phone that uses the NPU holds about
 an NPU (`…_qualcomm_sm8750.litertlm`) runs on the NPU only and is refused with
 the reason: a `BackendInitException` whose one attempt is an
 `NpuDispatchUnavailableException` naming the flag. A generic bundle never runs
-on the NPU, flag or not: `npu` falls back to GPU, then CPU, for it.
+on a Qualcomm NPU, flag or not: `npu` falls back to GPU, then CPU, for it.
 
 Google Tensor takes its own flag in the same block, `google_tensor_npu: true`:
 the build then bundles the Tensor dispatch (built from LiteRT; the runtime,

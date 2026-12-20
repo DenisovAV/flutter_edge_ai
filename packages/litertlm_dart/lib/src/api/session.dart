@@ -1,6 +1,8 @@
-// Kotlin's and Swift's low-level Session API (Engine.createSession,
-// Session.kt, Session.swift): input prefilled and decoded directly, without a
-// conversation's history or tool calls. No dart:ffi, no dart:io: the same
+// LiteRT-LM's low-level Session API (Engine.createSession, Session.kt,
+// Session.swift) under Kotlin's names: input prefilled and decoded directly,
+// without a conversation's history or tool calls. Not offered: runDecodeStream,
+// runTextScoring (Engine.scoreTargets scores targets), getBenchmarkInfo and
+// isAlive. No dart:ffi, no dart:io: the same
 // class on every platform, over a SessionHandle (natively the C API's
 // session, on the web `@litert-lm/core`'s).
 
@@ -12,8 +14,8 @@ import 'package:meta/meta.dart' show immutable;
 import 'backend.dart' show SpeculativeDecodingConfig;
 import 'config.dart' show LoraConfig, SamplerConfig;
 
-/// A session's setup: Kotlin's and Swift's `SessionConfig` (Config.kt,
-/// Config.swift).
+/// A session's setup: Kotlin's `SessionConfig` (Config.kt). Swift's has flat
+/// `loraPath` and `audioLoraPath` fields instead of [loraConfig].
 @immutable
 final class SessionConfig {
   SessionConfig({
@@ -105,8 +107,9 @@ abstract interface class SessionHandle {
   Future<void> close();
 }
 
-/// A low-level session of an engine: Kotlin's and Swift's `Session`, made by
-/// `Engine.createSession`. Input goes in with [runPrefill], the model's
+/// A low-level session of an engine, made by `Engine.createSession`: Kotlin's
+/// `Session` without `runDecodeStream`, `runTextScoring`, `getBenchmarkInfo`
+/// and `isAlive`. Input goes in with [runPrefill], the model's
 /// continuation comes out of [runDecode]; [generateContent] does both. Each
 /// session has its own context; calls of every session and conversation of
 /// the engine run one at a time.
@@ -241,10 +244,10 @@ final class Session {
   }
 
   /// Asks the prefill or decode in flight, or the next call queued behind
-  /// another session's, to stop: Kotlin's `cancelProcess`. The session is
-  /// done after it, whether a call ran or not: every later call but [close]
-  /// is a [StateError] (see [Session]). Reaches native while the engine
-  /// closes too.
+  /// another session's, to stop: Kotlin's `cancelProcess`, Swift's `cancel`.
+  /// The session is done after it, whether a call ran or not: every later call
+  /// but [close] is a [StateError] (see [Session]). Reaches native while the
+  /// engine closes too.
   void cancelProcess() {
     if (_closed) return;
     _cancelled = true;

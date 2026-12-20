@@ -310,10 +310,12 @@ with a `LiteRtLmBundleException`. Upstream:
 Note that `maxTokens` is **not** clamped up to 1024 on the NPU attempt the way
 it is on CPU and GPU — the context is baked into the compiled bundle (4096 for
 the Gemma 4 E2B NPU builds, 1280 for Gemma 3 1B and FastVLM, 4096 for Gemma 3
-270M; the catalog's `requiredMaxTokens`), so keep `maxTokens` at or below it. A generic bundle is never tried on
-the NPU (it has no NPU graph: LiteRT-LM would run it on the CPU and report
-`npu`), and a bundle compiled for an NPU never runs on the GPU or CPU, so the
-floor applies only to the GPU and CPU attempts of a generic bundle.
+270M; the catalog's `requiredMaxTokens`), so keep `maxTokens` at or below it. A generic bundle is tried on
+the NPU only where NVIDIA TensorRT-RTX compiles it on the device
+(`nvidia_npu: true`, Linux x64 and Windows x64); elsewhere it has no NPU graph,
+and LiteRT-LM would run it on the CPU and report `npu`. A bundle compiled for an
+NPU never runs on the GPU or CPU, so the floor applies only to a generic
+bundle, its NVIDIA attempt included.
 
 **`PreferredBackend.npu` on Android falls back to GPU, or an NPU bundle fails
 to load, after an upgrade.** From `flutter_edge_ai_litertlm` 1.10.0 the
@@ -322,8 +324,8 @@ Qualcomm QNN runtime is not part of the package; the app opts in with
 its pubspec (`flutter_edge_ai_litertlm:` before `flutter_edge_ai_litertlm`
 1.21.0) — see [LiteRT-LM](/docs/litertlm). Without it a bundle compiled for
 an NPU is refused with a `BackendInitException` whose
-`NpuDispatchUnavailableException` names it. A generic bundle never runs on the
-NPU, with or without the flag: it has no NPU graph, so `npu` falls back to GPU,
+`NpuDispatchUnavailableException` names it. A generic bundle never runs on a
+Qualcomm NPU, with or without the flag: it has no NPU graph, so `npu` falls back to GPU,
 then CPU, for it, and the log says so. If it says the stack is not enabled although the flag is
 set, the flag is in the wrong pubspec: in a pub workspace only the workspace
 root's `user_defines` count. If the build fails fetching `qnn-runtime`, the

@@ -1,10 +1,33 @@
 ---
 title: Migration
-description: Upgrade to Flutter Edge AI 2.9.3 (decision models take Score levels and Noul no/yes as options), 2.9.2 (Message.narration, transcript format v2), 2.9.1 (Flutter 3.47, Android downloads resume past the 9-minute limit, NoActiveModelError for every role), 2.9 (engines on ^2.9.0, flutter_edge_ai_agent 0.5.0 widgets on material_ui, genkit_flutter_edge_ai 0.13.0 one action per role, core owns close, custom/decision/image-generation models, installations by id, a folder per native model, the chat's context window), flutter_edge_ai_litertlm 1.23.0 (re-copy litert_embeddings.js), Flutter Edge AI 2.8 (streaming speech members), flutter_edge_ai_litertlm 1.22.0 (litertlm_dart 0.20.0, the web module line), Flutter Edge AI 2.7 (Hugging Face resolvers per role, the litertlm_dart runtime and its user_defines key), 2.6 (engine session/chat/turn SPI, decider SPI on InferenceModel, typed responses and failed-turn rollback), 2.5 (openModel and embedding providers), and earlier releases.
+description: Upgrade to flutter_edge_ai_litertlm 1.25.0 (litertlm_dart 0.21.0, the web page on @litert-lm/core 0.21.0, EXIF orientation, GPU caches rebuilt once), Flutter Edge AI 2.9.3 (decision models take Score levels and Noul no/yes as options), 2.9.2 (Message.narration, transcript format v2), 2.9.1 (Flutter 3.47, Android downloads resume past the 9-minute limit, NoActiveModelError for every role), 2.9 (engines on ^2.9.0, flutter_edge_ai_agent 0.5.0 widgets on material_ui, genkit_flutter_edge_ai 0.13.0 one action per role, core owns close, custom/decision/image-generation models, installations by id, a folder per native model, the chat's context window), flutter_edge_ai_litertlm 1.23.0 (re-copy litert_embeddings.js), Flutter Edge AI 2.8 (streaming speech members), flutter_edge_ai_litertlm 1.22.0 (litertlm_dart 0.20.0, the web module line), Flutter Edge AI 2.7 (Hugging Face resolvers per role, the litertlm_dart runtime and its user_defines key), 2.6 (engine session/chat/turn SPI, decider SPI on InferenceModel, typed responses and failed-turn rollback), 2.5 (openModel and embedding providers), and earlier releases.
 meta:
   - property: og:image
     content: https://flutteredge.ai/images/og-image.png
 ---
+
+## flutter_edge_ai_litertlm 1.25.0 (litertlm_dart 0.21.0)
+
+`flutter_edge_ai_litertlm` 1.25.0 runs on `litertlm_dart` 0.21.0 (LiteRT-LM
+0.21.0) and needs `flutter_edge_ai` 2.9.4. Its Dart API takes no changes in your
+code; these behaviours change:
+
+- **Web: import `@litert-lm/core@0.21.0`** in the `litertLmReady` module script
+  of `web/index.html`. A page set up for 1.22.0 or later changes nothing else. This release is measured on that
+  version only, and a page that fetches another one by its versioned URL prints
+  a warning.
+- **Rotated photos embed differently.** The native engine now honours a JPEG's
+  EXIF orientation, so a photo stored sideways is read upright. Its
+  EmbeddingGemma 2 vector changes, and so can a model's answer about it. An
+  image index built with an earlier release then mixes old and new vectors:
+  embed such photos again. Photos your app already turned upright before
+  embedding are not affected. On the web this was not checked.
+- **FunctionGemma tool arguments come in alphabetical order**, not in the order
+  the tool declares them. Read them by name.
+- **GPU caches are rebuilt once**, so the first GPU load of each model after the
+  upgrade takes longer. The cache files keep the old build's entries; to reclaim
+  the space, delete the model's `*_mldrift_*_cache.bin` files while no engine
+  has it loaded.
 
 ## flutter_edge_ai 2.9.3
 
@@ -936,7 +959,7 @@ with
 window.litertLm = m;
 return m;
 ```
-and import `@litert-lm/core@0.21.0`. A 0.19.0 page with the new line still runs, with a one-time version note. A page without the line is refused at create, quoting the line to add: a language model with a `StateError`, an EmbeddingGemma 2 embedder with an `EmbeddingLoadException`. Later releases that use more of the module need no further page edit.
+and import `@litert-lm/core@0.20.0`. A 0.19.0 page with the new line still runs, with a one-time version note. A page without the line is refused at create, quoting the line to add: a language model with a `StateError`, an EmbeddingGemma 2 embedder with an `EmbeddingLoadException`. Later releases that use more of the module need no further page edit.
 
 **macOS: no companion libraries.** `libLiteRtLm` now carries the tool-call constraints (LLGuidance) and the Metal accelerator itself, so nothing is staged next to it. A `macos/Podfile` with the `[flutter_gemma] Setup LiteRT-LM macOS` block that runs the stager keeps building: the stager is now a no-op that says the block can be removed. An older inline block of the same name, which copies `libGemmaModelConstraintProvider.dylib` itself, fails the build: delete that build phase from the Podfile's `post_install` and from the Runner target. Apps still target macOS 14.0.
 

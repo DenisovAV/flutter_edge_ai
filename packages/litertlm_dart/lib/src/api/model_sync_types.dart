@@ -118,7 +118,9 @@ abstract interface class RangeWriter {
 ///
 /// Only the first request of an operation, for the file's header, may be
 /// answered with fewer bytes (a file shorter than the request). A fetcher that
-/// cannot serve a range throws [UnsupportedError], and the whole file is then
-/// asked for from offset 0.
+/// cannot serve a range throws [UnsupportedError]. Once the header has been
+/// read, the whole file is then asked for from offset 0; while the rest of a
+/// header longer than the first request (16 KB) is being read, the operation
+/// fails with that error.
 typedef RangeFetcher =
     Future<void> Function(int offset, int length, RangeWriter writer);

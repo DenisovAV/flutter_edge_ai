@@ -351,8 +351,8 @@ web E2B export (`gemma4E2bIt.webGpu`, 2.34 GB) has images and audio. On macOS a
 host `flutter test` (no `-d`) of an app with the define fails at the
 native-assets build (`install_name_tool`) when the app's directory path is
 longer than 36 bytes (characters, for an ASCII path), until a Flutter release carries
-[flutter/flutter#194802](https://github.com/flutter/flutter/pull/194802) (on
-master since 2026-11-16, in no stable or beta yet): use a shorter path, a Linux
+[flutter/flutter#194802](https://github.com/flutter/flutter/pull/194802) (in the
+beta channel, not yet in stable): use a shorter path, a Linux
 host, or run host tests without the define. Google's
 licence and notices ship in `litertlm_dart`'s `NOTICES`. Details:
 [`litertlm_dart`'s README](https://pub.dev/packages/litertlm_dart#build-options),
@@ -542,8 +542,7 @@ the browser, on WebGPU — text, images, audio and combined inputs. A page
 without `window.litertLm` fails the embedder's load with an
 `EmbeddingLoadException` naming the line, and so does a browser without
 WebGPU: there is no CPU fallback, because the CPU (WebAssembly) path takes
-110–225 s to load these bundles and 9–12 s per short text (measured on
-`@litert-lm/core` 0.20.0).
+minutes to load these bundles and about 10 s per short text.
 An LLM and an embedder on the same page share one WebAssembly module and one
 WebGPU device, and take turns: an embedding waits while a reply is being
 generated, and a reply waits for an embedding in progress. The module has 4 GB

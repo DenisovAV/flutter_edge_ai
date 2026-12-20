@@ -13,7 +13,7 @@ The same `Engine`, `Conversation` and `EmbeddingEngine` run in a browser over `@
 2. Load exactly `@litert-lm/core` 0.21.0 in `web/index.html` and hand the whole module over once as `window.litertLm`.
 3. Leave `backend` unset (defaults to `Backend.gpu()` on the web) or pass `backend: Backend.gpu()` to `EngineConfig` and `EmbeddingEngineConfig`. Passing `Backend.cpu()` fails Gemma 4's GPU export at the first send, and is refused outright for embeddings.
 4. `modelPath` is a URL the page can fetch (`blob:`, `https:`), never a file path.
-5. For Gemma 4 E2B use its GPU export `gemma-4-E2B-it-gpu.litertlm` of 2026-11-11 (2.34 GB). Pass an `https:` URL the page can fetch: a `blob:` URL of more than 2 GB fails in Chrome.
+5. For Gemma 4 E2B use its GPU export `gemma-4-E2B-it-gpu.litertlm` (2.34 GB). Pass an `https:` URL the page can fetch: a `blob:` URL of more than 2 GB fails in Chrome.
 6. Media goes as bytes (`Content.imageBytes`, `Content.audioBytes`); a file path is refused.
 
 ## The page
@@ -48,12 +48,12 @@ print(reply.text);
 - **A stuck stop.** A stopped generation that does not end within 30 s makes the page unusable for LiteRT-LM: that turn, `close()` and every later call fail and say so. Reload the page.
 - **Tool results go as user text**: `Tool <name> returned: <JSON>`, one per line, in one user message. `Tool.execute` and the manual loop work as natively; `ToolChoice` other than `ToolChoice.auto` is refused.
 - **Per conversation only:** `extraContext`. A per-message `maxOutputTokens` is refused; use `ConversationConfig.maxOutputTokens`. `@litert-lm/core` 0.21.0 accepts `thinkingConfig` (`enableThinking` and `thinkingTokenBudget`) on both `ConversationConfig` and per-message `sendMessage`/`sendMessageStream`, though on Gemma 4 enabling thinking mid-conversation after Turn 0 prefilled without `<|think|>` does not turn thinking on (matching native).
-- **The sampler** of the model file cannot be read: without a `samplerConfig` a conversation samples with 0.8 / 40 / 0.95 / seed 1. Each conversation and each `Session` gets its own sampler, as natively (measured on WebGPU only).
+- **The sampler** of the model file cannot be read: without a `samplerConfig` a conversation samples with 0.8 / 40 / 0.95 / seed 1. Each conversation and each `Session` gets its own sampler, as natively.
 - **Images and audio** need a `visionBackend` and an `audioBackend`. `maxNumImages` counts the images of the whole conversation (unset: 1 with a vision encoder); an image past it is refused before it is sent. `EngineConfig.visualTokenBudget` needs a `visionBackend` (else an `ArgumentError`) and is not checked against the bundle (unset: 280); `ConversationConfig.visualTokenBudget` is refused.
 - **The context window** (`maxNumTokens`) is passed as given (unset: the bundle's, 8192 for the GPU export). No 1024 floor, no float32 rule.
 - **Sessions** (`Engine.createSession`) take text only, decode whole replies and do not stream.
 - **Response formats** are a `ConstraintUnsupportedException` at `createConversation`.
-- **Refused** (`UnsupportedError` or `ArgumentError`): the NPU, `cacheDir`, `activationDataType`, speculative decoding, `chatTemplate`, `enableToolCallStreaming`, `renderMessageIntoString`, `renderPrefaceIntoString`, `loraRank`, `audioLoraRank`, repetition penalties, no-repeat n-grams, suppressed tokens, LoRA, `selectedSignatures`, `tokenize`/`detokenize`, `scoreTargets`, `benchmark()`, `Conversation.getBenchmarkInfo()`, `readBundleInfo`, `readBundleGenericData`, `ModelSync`, `Content.videoFrames`.
+- **Refused** (`UnsupportedError` or `ArgumentError`): the NPU, `cacheDir` (except `':nocache'`), `activationDataType`, speculative decoding, `chatTemplate`, `enableToolCallStreaming`, `renderMessageIntoString`, `renderPrefaceIntoString`, `loraRank`, `audioLoraRank`, repetition penalties, no-repeat n-grams, suppressed tokens, LoRA, `selectedSignatures`, `tokenize`/`detokenize`, `scoreTargets`, `benchmark()`, `Conversation.getBenchmarkInfo()`, `readBundleInfo`, `readBundleGenericData`, `ModelSync`, `Content.videoFrames`.
 
 ## Embeddings on the web
 
@@ -74,7 +74,7 @@ await embedder.close();
 ```
 
 - The worker-isolate rule of litertlm-dart-embeddings does not apply: on the web the engine runs in the page's `@litert-lm/core` module.
-- WebGPU only: a page without WebGPU is refused before anything loads. `Backend.cpu` loads the bundles but too slowly to use (110–225 s, then 9–12 s per short text, measured on 0.20.0), so it is refused.
+- WebGPU only: a page without WebGPU is refused before anything loads. `Backend.cpu` loads the bundles but too slowly to use (minutes to load, then about 10 s per short text), so it is refused.
 - `cacheDir` and `requireWeightCache` are refused (the web keeps no weight cache), and so is `activationDataType`.
 - Images on the 270m and audio on the 270m or the 440m are refused from the bundle's header. The vision tower runs on the text tower's backend; the audio tower on `Backend.gpu()` or `Backend.cpu()`.
 - A request's `visionTokensPerImage` can only be the engine's own, unless `EmbeddingEngineConfig.minVisionTokensPerImage` is set.

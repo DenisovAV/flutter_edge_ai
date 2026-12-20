@@ -750,7 +750,7 @@ EmbeddingGemma 2 is one `.litertlm` file with its own tokenizer (no
 `tokenizerFrom…()`) and runs on CPU on Android, iOS, macOS, Linux and Windows,
 and in the browser on WebGPU since `flutter_edge_ai_litertlm` 1.13.1 (the
 browser needs WebGPU: the CPU (WebAssembly) path of `@litert-lm/core` takes
-110–225 s to load these bundles and 9–12 s per short text, measured on 0.20.0).
+minutes to load these bundles and about 10 s per short text).
 All three bundles embed text (`flutter_edge_ai_litertlm` 1.13.0, identical text
 vectors); the 440m and the 740m also embed JPEG, PNG, GIF and BMP images
 (1.13.1; per image about 0.35 s on an Apple-silicon Mac and about 2 s on an

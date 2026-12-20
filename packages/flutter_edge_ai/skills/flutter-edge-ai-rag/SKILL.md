@@ -267,8 +267,7 @@ final eg2Index = await rag.open(
   hands over the whole module with `window.litertLm = m;`; without it the load
   fails with an `EmbeddingLoadException` quoting that line. The browser needs WebGPU:
   the CPU (WebAssembly) path of `@litert-lm/core` loads these
-  bundles but takes 110-225 s to load and 9-12 s per short text (measured on
-  0.20.0), so there is no CPU fallback, and a browser
+  bundles but takes minutes to load and about 10 s per short text, so there is no CPU fallback, and a browser
   without WebGPU (no `navigator.gpu`, or no adapter) fails the load with an
   `EmbeddingLoadException` that says so.
 - The 270m is text only: `getActiveEmbedder(supportImage: true)` throws

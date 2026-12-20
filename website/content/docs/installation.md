@@ -506,8 +506,8 @@ the module needs no new line. A page without `window.litertLm` fails the
 model's or the embedder's load with an error that quotes the line; a page
 that still sets the old `window.Engine` global is told what to replace (see
 [Migration](/docs/migration)). Both need a browser with WebGPU: the
-CPU (WebAssembly) path of `@litert-lm/core` takes 110–225 s to load the
-EmbeddingGemma 2 bundles and 9–12 s per short text (measured on 0.20.0), so
+CPU (WebAssembly) path of `@litert-lm/core` takes minutes to load the
+EmbeddingGemma 2 bundles and about 10 s per short text, so
 without WebGPU the embedder's load fails with an
 `EmbeddingLoadException` that says so — there is no CPU fallback.
 

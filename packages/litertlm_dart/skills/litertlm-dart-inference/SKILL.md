@@ -11,7 +11,7 @@ description: Use when running a .litertlm model (Gemma 4, Gemma 3n, FunctionGemm
 2. `maxNumTokens` is the context window: prompt, history and every reply. Cap a reply with `ConversationConfig.maxOutputTokens`, or natively `maxOutputTokens:` on one `sendMessage`/`sendMessageStream` (the web refuses a per-message cap).
 3. `Engine.create` makes one attempt on the backend you name. Nothing falls back to another backend; catch the exception and decide yourself.
 4. One message at a time per conversation: a send while another reply is still being listened to is a `StateError`.
-5. Close what you create: `conversation.close()`, then `engine.close()` (which also closes every conversation it still holds). An idle native conversation keeps its KV cache (Gemma 4 E2B at `maxNumTokens: 4096` on an M5 Pro: +36.8 MiB RSS per idle conversation from the third onward), so close the ones you no longer use.
+5. Close what you create: `conversation.close()`, then `engine.close()` (which also closes every conversation it still holds). An idle native conversation keeps its KV cache (about 37 MiB for Gemma 4 E2B at `maxNumTokens: 4096`), so close the ones you no longer use.
 6. In code that also imports a library with a `Message`, `Tool`, `ResponseFormat` or `ActivationDataType`, import this package with a prefix: `import 'package:litertlm_dart/litertlm_dart.dart' as lm;`.
 
 ## Load and chat
@@ -114,7 +114,7 @@ final quick = await thinker.sendMessage(
 
 ## Sampling and constrained decoding
 
-- `SamplerConfig(topK:, topP:, temperature:, seed:)` — `topK`, `topP` and `temperature` are required, `seed` defaults to 0. With no `SamplerConfig`, a conversation uses the sampler the model file carries, field by field, then 0.8 / 40 / 0.95 / seed 1. Natively each conversation on the CPU and the GPU has its own sampler (not measured on iOS, Linux arm64 or the PowerVR GPU). On the NPU the executor decodes greedily whatever is sent, and an explicit sampler prints a warning.
+- `SamplerConfig(topK:, topP:, temperature:, seed:)` — `topK`, `topP` and `temperature` are required, `seed` defaults to 0. With no `SamplerConfig`, a conversation uses the sampler the model file carries, field by field, then 0.8 / 40 / 0.95 / seed 1. Natively each conversation on the CPU and the GPU has its own sampler. On the NPU the executor decodes greedily whatever is sent, and an explicit sampler prints a warning.
 - `ResponseFormat.json(schema)` and `ResponseFormat.regex(pattern)` constrain every reply of the conversation while it is decoded. Constrained decoding is qualified on the CPU and GPU of macOS arm64, iOS, Linux x64 and Windows x64, the Android CPU and the Adreno, Mali and PowerVR GPUs; elsewhere (every NPU, Linux arm64, an Android GPU that is none of those three or cannot be identified) `createConversation` throws `ConstraintUnsupportedException`; a send ends with the same exception for a schema LLGuidance cannot compile, or for a response format combined with a thinking budget.
 
 ```dart
@@ -175,7 +175,7 @@ final reply = await chat.sendMessage(
 
 ## Several conversations, state, sessions
 
-An engine holds several conversations at once. Where several native conversations were measured to work, each has its own; elsewhere (iOS, the Android CPU and PowerVR GPU, Linux and Windows GPUs, the Linux arm64 Qualcomm NPU, the MediaTek NPU, GPU_ARTISAN engines) they share one and replay their messages when they take it over. Either way the conversations of one engine generate one at a time: a message waits while another conversation of the same engine generates.
+An engine holds several conversations at once. On most backends each has its own native conversation; on the others (iOS, the Android CPU and PowerVR GPU, Linux and Windows GPUs, the Linux arm64 Qualcomm NPU, the MediaTek NPU, GPU_ARTISAN engines) they share one and replay their messages when they take it over. Either way the conversations of one engine generate one at a time: a message waits while another conversation of the same engine generates.
 
 ```dart
 import 'package:litertlm_dart/litertlm_dart.dart';

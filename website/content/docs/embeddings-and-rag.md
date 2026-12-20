@@ -200,7 +200,7 @@ final vector = await embedder.embed(
   ([below](#embeddinggemma-2-on-a-qualcomm-npu)); this bundle refuses
   **PreferredBackend.npu**. The Web has no CPU path for these bundles — the
   CPU (WebAssembly) backend of `@litert-lm/core` loads them but takes
-  110–225 s to load and 9–12 s per short text (measured on 0.20.0) — so a browser without WebGPU
+  minutes to load and about 10 s per short text — so a browser without WebGPU
   (no **navigator.gpu**, or no GPU adapter) throws **EmbeddingLoadException**
   saying so before anything loads. Web vectors come from WebGPU and differ
   slightly from the native CPU ones (on `@litert-lm/core` 0.20.0, Chrome 158 on

@@ -1161,8 +1161,8 @@ the model's or the embedder's load with an error that quotes the line (on a
 page that still sets the old `window.Engine` and `window.EmbeddingEngine`
 globals, the lines it replaces; see MIGRATION.md). A browser without WebGPU
 fails the embedder's load too, with no fallback here (the CPU path
-loads these bundles but takes 110-225 s to load and 9-12 s per short text,
-measured on the 0.20.0 runtime). A page whose `@litert-lm/core` lacks a member or call
+loads these bundles but takes minutes to load and about 10 s per short text). A page whose
+`@litert-lm/core` lacks a member or call
 litertlm_dart makes is refused, naming it and 0.21.0. Another library that
 loads its own copy of `@litert-lm/core` from another URL (llamadart's
 LiteRT-LM loader, for one) puts a second runtime in the page: only
@@ -1469,8 +1469,8 @@ web E2B export (`gemma4E2bIt.webGpu`, 2.34 GB) has images and audio. On macOS a
 host `flutter test` (no `-d`) of an app with the define fails at the
 native-assets build (`install_name_tool`) when the app's directory path is
 longer than 36 bytes (characters, for an ASCII path), until a Flutter release carries
-[flutter/flutter#194802](https://github.com/flutter/flutter/pull/194802) (on
-master since 2026-11-16, in no stable or beta yet): use a shorter path, a Linux
+[flutter/flutter#194802](https://github.com/flutter/flutter/pull/194802) (in the
+beta channel, not yet in stable): use a shorter path, a Linux
 host, or run host tests without the define. Google's
 licence and notices ship in `litertlm_dart`'s `NOTICES`. Details:
 [`litertlm_dart`'s README](https://pub.dev/packages/litertlm_dart#build-options),

@@ -93,7 +93,7 @@ await responses.cancel();
 
 - Text: every EmbeddingGemma 2 bundle. Images: the bundles with a vision encoder (440m, 740m). Audio: the bundle with an audio encoder (740m). Declaring a tower the bundle does not have is refused at load.
 - Image formats JPEG, PNG, GIF, BMP; audio WAV, MP3, FLAC.
-- The text tower runs on the CPU, on the NPU for a per-SoC bundle (and only there), and on the GPU (`EmbeddingEngineConfig(backend: Backend.gpu(), ...)`) on Linux x64, Windows x64 and macOS arm64 for the bundles measured there; elsewhere the GPU is refused. Nothing moves to another backend on its own.
+- The text tower runs on the CPU, on the NPU for a per-SoC bundle (and only there), and on the GPU (`EmbeddingEngineConfig(backend: Backend.gpu(), ...)`) on Linux x64, Windows x64 and macOS arm64 for the bundles supported there; elsewhere the GPU is refused. Nothing moves to another backend on its own.
 - The vision tower runs on the CPU, on the NPU beside an NPU text tower, or on the GPU beside a GPU text tower on macOS arm64; the audio tower runs on the CPU, or on the NPU for Apple Core AI 740m.
 - `embedder.info.modalities` (`EmbedderModality`) is what the loaded engine takes; `embedder.info.activeBackend` where the text tower runs.
 

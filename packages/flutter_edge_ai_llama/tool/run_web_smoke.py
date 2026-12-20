@@ -147,7 +147,9 @@ def main():
             wrapper = Path(temporary) / "chrome"
             chrome_log = Path(temporary) / "chrome.log"
             setting = f"http=127.0.0.1:{proxy.server_port};https=direct://"
-            wrapper.write_text(f"#!/bin/sh\nexec {shlex.quote(args.chrome)} --proxy-server={shlex.quote(setting)} --proxy-bypass-list='<-loopback>' --enable-logging --log-file={shlex.quote(str(chrome_log))} \"$@\"\n")
+            # Flutter's Wasm test page needs WebGL; Chrome on a host without a GPU has
+            # it only with software rendering allowed.
+            wrapper.write_text(f"#!/bin/sh\nexec {shlex.quote(args.chrome)} --proxy-server={shlex.quote(setting)} --proxy-bypass-list='<-loopback>' --enable-unsafe-swiftshader --enable-logging --log-file={shlex.quote(str(chrome_log))} \"$@\"\n")
             wrapper.chmod(0o700)
             command = [args.flutter, "test", "test/web_smoke_test.dart", "--platform", "chrome",
                        "--wasm", "--cross-origin-isolation", "--reporter", "json",

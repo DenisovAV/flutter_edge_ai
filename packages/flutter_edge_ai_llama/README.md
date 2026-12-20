@@ -12,10 +12,10 @@ compatible models and runtimes. See [advanced usage](doc/advanced_usage.md) and 
 Version 0.0.2 is published with llamadart 0.15.0 (0.0.1 used 0.13.1).
 Version 0.0.3 adds native text embeddings with llamadart 0.15.1.
 Version 0.0.6 moved to llamadart 0.17.5; 0.1.0 kept that runtime pair with core 2.6 sessions and response formats.
-Version 0.5.0 keeps that pair and adds experimental text-to-image ([image generation](doc/image_generation.md)). Version 0.4.0 targets llamadart `^0.30.0` with exact Apple companion `0.30.0` and Web bridge `v0.1.103`, and adds EmbeddingGemma 2 text embeddings in the browser (0.3.0 used `^0.29.0`, companion `0.29.0`, the same bridge; 0.2.0 to 0.2.2 used `^0.20.1`, companion `0.20.1`, bridge `v0.1.86`).
+Version 0.6.0 adds turn reports, chat copies, per-message tool choice, a thinking budget and a repetition penalty ([advanced usage](doc/advanced_usage.md#turn-reports)) on the same runtime pair. Version 0.5.0 keeps that pair and adds experimental text-to-image ([image generation](doc/image_generation.md)). Version 0.4.0 targets llamadart `^0.30.0` with exact Apple companion `0.30.0` and Web bridge `v0.1.103`, and adds EmbeddingGemma 2 text embeddings in the browser (0.3.0 used `^0.29.0`, companion `0.29.0`, the same bridge; 0.2.0 to 0.2.2 used `^0.20.1`, companion `0.20.1`, bridge `v0.1.86`).
 
-The minimum is Flutter **3.47**, with core **2.9.2+**, which needs it (0.2.1 ran on Flutter 3.44 / Dart 3.12 with core 2.9.0).
-Version 0.4.0 moved the SDK constraint to **^0.30.0**, which 0.5.0 keeps (tested on SDK
+The minimum is Flutter **3.47**, with core **2.9.4+**, which needs it (0.2.1 ran on Flutter 3.44 / Dart 3.12 with core 2.9.0).
+Version 0.4.0 moved the SDK constraint to **^0.30.0**, which 0.5.0 and 0.6.0 keep (tested on SDK
 **0.30.0**, Apple companion **0.30.0**, native llama.cpp **v1.1.1-5**, and Web bridge **v0.1.103**; 0.3.0 used
 **0.29.0** / **0.29.0** / **v0.1.103**, 0.2.0 to 0.2.2
 used **0.20.1** / **0.20.1** / **v0.1.86**, 0.1.0 shipped
@@ -112,9 +112,11 @@ connector, even if the download completes. Choose the storage mode before instal
 
 ## Add it to your app
 
-Version 0.5.0, like 0.4.0, requires llamadart `^0.30.0` (0.3.0: `^0.29.0`; 0.2.2 and earlier: `^0.20.1`).
+Version 0.6.0, like 0.4.0 and 0.5.0, requires llamadart `^0.30.0` (0.3.0: `^0.29.0`; 0.2.2 and earlier: `^0.20.1`).
 
-**Migrating from 0.4.x:** nothing changes; image generation is opt-in (`LlamaImageGeneratorProvider` and the `stable_diffusion` runtime, see [image generation](doc/image_generation.md)).
+**Migrating from 0.5.x:** move core to `^2.9.4`.
+
+**Migrating from 0.4.x:** image generation is opt-in (`LlamaImageGeneratorProvider` and the `stable_diffusion` runtime, see [image generation](doc/image_generation.md)).
 
 **Migrating from 0.3.x:** move the Apple companion `llamadart_llama_cpp_flutter` from `0.29.0` to `0.30.0` and llamadart to `^0.30.0`; tool-call grammars follow llamadart 0.30.0 (see [platforms](doc/platforms.md#llamadart-030-behaviour-changes)).
 
@@ -125,8 +127,8 @@ Use these hosted dependencies:
 dependencies:
   flutter:
     sdk: flutter
-  flutter_edge_ai: ^2.9.2
-  flutter_edge_ai_llama: ^0.5.0
+  flutter_edge_ai: ^2.9.4
+  flutter_edge_ai_llama: ^0.6.0
   # Add directly for iOS/macOS SwiftPM linkage:
   llamadart_llama_cpp_flutter: 0.30.0
 
@@ -142,7 +144,7 @@ when this connector or Flutter Edge AI LiteRT-LM is in the dependency graph.
 Keep the explicit setting as defence in depth. Explicitly selecting llamadart's
 LiteRT-LM beside `flutter_edge_ai_litertlm` fails the native build with an
 actionable collision error. On Apple the llama.cpp companion is required too.
-Version 0.5.0, like 0.4.0, bounds llamadart to `^0.30.0` and selects exact Apple companion `0.30.0`
+Version 0.6.0, like 0.4.0 and 0.5.0, bounds llamadart to `^0.30.0` and selects exact Apple companion `0.30.0`
 (tested with SDK `0.30.0`, companion `0.30.0`, native artifacts `v1.1.1-5` (llama.cpp v1.1.1), and
 Web bridge `v0.1.103`). Full platform qualification of this pair is pending (see the
 [platform matrix](doc/platforms.md)). The companion requires SDK `>=0.30.0 <0.31.0`.

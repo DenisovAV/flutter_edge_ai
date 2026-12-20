@@ -198,12 +198,17 @@ final class LlamaEngineProvider implements InferenceEngineProvider {
         backendName,
         config.preferredBackend,
       );
+      final (:structuredOutput, :thinkingBudget) = await _generationSupport(
+        engine,
+        activeBackend,
+      );
       return LlamaInferenceModel(
         engine: engine,
         modelType: spec.modelType,
         maxTokens: contextSize,
         activeBackend: activeBackend,
-        structuredOutput: await _structuredOutputSupport(engine, activeBackend),
+        structuredOutput: structuredOutput,
+        supportsThinkingTokenBudget: thinkingBudget,
         supportImage: config.supportImage,
         supportAudio: config.supportAudio,
         maxNumImages: config.maxNumImages,
@@ -223,12 +228,11 @@ final class LlamaEngineProvider implements InferenceEngineProvider {
   }
 }
 
-/// What a response format may ask of [engine] loaded on [backend]: the
-/// whole dialect where llamadart applies its grammar constraint and the
-/// host and backend have run, nothing elsewhere. The schemas inside the
-/// dialect that llamadart's converter refuses are refused per format
-/// (`LlamaInferenceModel.engineRefusalFor`).
-Future<edge.StructuredOutputSupport> _structuredOutputSupport(
+/// What the runtime of [engine] applies beyond plain sampling: a thinking
+/// budget, and what a response format may ask of it on [backend] (see
+/// [_structuredOutputSupport]). Nothing when its capabilities cannot be read.
+Future<({edge.StructuredOutputSupport structuredOutput, bool thinkingBudget})>
+_generationSupport(
   llama.LlamaEngine engine,
   edge.PreferredBackend? backend,
 ) async {
@@ -236,11 +240,29 @@ Future<edge.StructuredOutputSupport> _structuredOutputSupport(
   try {
     capabilities = await engine.capabilities;
   } catch (error) {
-    return edge.StructuredOutputSupport.none(
-      'Reading the GGUF runtime capabilities failed ($error), so no response '
-      'format is enforced on this model.',
+    return (
+      structuredOutput: edge.StructuredOutputSupport.none(
+        'Reading the GGUF runtime capabilities failed ($error), so no response '
+        'format is enforced on this model.',
+      ),
+      thinkingBudget: false,
     );
   }
+  return (
+    structuredOutput: _structuredOutputSupport(capabilities, backend),
+    thinkingBudget: capabilities.supportsThinkingBudget,
+  );
+}
+
+/// What a response format may ask of a runtime with [capabilities] loaded on
+/// [backend]: the whole dialect where llamadart applies its grammar constraint
+/// and the host and backend have run, nothing elsewhere. The schemas inside
+/// the dialect that llamadart's converter refuses are refused per format
+/// (`LlamaInferenceModel.engineRefusalFor`).
+edge.StructuredOutputSupport _structuredOutputSupport(
+  llama.LlamaEngineCapabilities capabilities,
+  edge.PreferredBackend? backend,
+) {
   if (!capabilities.supportsStructuredOutput || !capabilities.supportsGrammar) {
     return const edge.StructuredOutputSupport.none(
       'This GGUF runtime does not report grammar-constrained decoding.',

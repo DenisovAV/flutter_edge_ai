@@ -2,8 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_edge_ai/engine.dart'
-    show EngineTurn, edgeAiLog, toolCallsOf;
+    show EngineTurn, TurnOptions, edgeAiLog, toolCallsOf;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart' as edge;
 import 'package:llamadart/llamadart.dart' as llama;
 
@@ -11,6 +12,20 @@ import 'engine_queue.dart';
 import 'llama_tool.dart';
 import 'lora_path.dart' if (dart.library.io) 'lora_path_native.dart';
 import 'structured_output_schema.dart';
+
+/// How a turn ended, and what the engine reported about it.
+typedef _TurnReport = ({
+  edge.TurnEnd end,
+  edge.TurnEnd? exactEnd,
+  edge.TurnMetrics? metrics,
+});
+
+/// Core's tool choice as llamadart's.
+llama.ToolChoice llamaToolChoice(edge.ToolChoice choice) => switch (choice) {
+  edge.ToolChoice.auto => llama.ToolChoice.auto,
+  edge.ToolChoice.required => llama.ToolChoice.required,
+  edge.ToolChoice.none => llama.ToolChoice.none,
+};
 
 /// An independent dialogue replayed through a model-owned runtime context.
 ///
@@ -37,6 +52,7 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
     required this.contextSize,
     required this.params,
     required this.onClose,
+    required this.onClone,
     EngineQueue? queue,
     String? systemInstruction,
     this.enableThinking = false,
@@ -67,6 +83,38 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
     }
   }
 
+  /// A copy of [source] as it is now: its options, history and staged input.
+  /// The context is replayed from the history each turn, so there is no
+  /// runtime state to copy.
+  LlamaInferenceSession.copyOf(LlamaInferenceSession source)
+    : engine = source.engine,
+      contextSize = source.contextSize,
+      params = source.params,
+      onClose = source.onClose,
+      onClone = source.onClone,
+      enableThinking = source.enableThinking,
+      enableVision = source.enableVision,
+      enableAudio = source.enableAudio,
+      maxImages = source.maxImages,
+      loraPath = source.loraPath,
+      defaultLoraPath = source.defaultLoraPath,
+      outputLimit = source.outputLimit,
+      toolChoice = source.toolChoice,
+      responseFormat = source.responseFormat,
+      chatTokenBuffer = source.chatTokenBuffer,
+      _queue = source._queue,
+      _tools = source._tools,
+      _retainedTokens = source._retainedTokens,
+      _contextTokens = source._contextTokens,
+      _metrics = source._metrics {
+    _replayAliases.addAll(source._replayAliases);
+    _history.addAll(source._history);
+    _pending.addAll(source._pending);
+    _transcript.addAll(source._transcript);
+    _pendingTranscript.addAll(source._pendingTranscript);
+    _committedCallIds.addAll(source._committedCallIds);
+  }
+
   /// Shared engine, disposed only when its owning model closes.
   final llama.LlamaEngine engine;
 
@@ -77,7 +125,10 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
   final llama.GenerationParams params;
 
   /// Removes this session from the model's live session collection.
-  final void Function() onClose;
+  final void Function(LlamaInferenceSession) onClose;
+
+  /// Opens a copy of this session on the model, for [cloneSession].
+  final Future<LlamaInferenceSession> Function(LlamaInferenceSession) onClone;
 
   /// Whether to expose typed reasoning deltas.
   final bool enableThinking;
@@ -145,6 +196,16 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
   bool _userStopped = false;
   int _callSequence = 0;
   edge.SessionMetrics _metrics = edge.SessionMetrics();
+  _TurnReport? _lastTurn;
+  int? _contextTokens;
+
+  /// How the last turn ended, or null while one runs and when llamadart does
+  /// not say.
+  edge.TurnEnd? get lastTurnEnd => _lastTurn?.exactEnd;
+
+  /// The last turn's numbers; null while one runs and for a turn that was
+  /// stopped, closed or failed.
+  edge.TurnMetrics? get lastTurnMetrics => _lastTurn?.metrics;
 
   /// Current visible transcript, including staged input.
   List<edge.Message> get messages =>
@@ -163,15 +224,34 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
     // `ToolChoice.none` they are withheld only until a tool turn appears, and
     // a refusal then would come mid-conversation.
     final tools = _tools;
-    if (tools.isEmpty) return;
+    if (tools.isEmpty && params.thinkingBudget == null) return;
     final rendered = await engine.chatTemplate(
       messages,
       tools: tools,
-      toolChoice: toolChoice,
+      // Some templates render another format under `none`, and one message may
+      // ask for another choice than the session's.
+      toolChoice: toolChoice == llama.ToolChoice.none
+          ? llama.ToolChoice.auto
+          : toolChoice,
       parallelToolCalls: true,
       enableThinking: enableThinking,
       includeTokenCount: false,
     );
+    // llamadart gives these formats the default `<think>` tag, while their
+    // models reason in channels, so the budget would never start counting.
+    final channelThinkingFormats = {
+      llama.ChatFormat.gptOss.index,
+      llama.ChatFormat.harmonyXml.index,
+      llama.ChatFormat.llmJpHarmony.index,
+      llama.ChatFormat.museSpark.index,
+      llama.ChatFormat.museGlimmer.index,
+    };
+    if (params.thinkingBudget != null &&
+        channelThinkingFormats.contains(rendered.format)) {
+      throw UnsupportedError(
+        'thinkingTokenBudget is not supported by this model: it reasons in channels, which the pinned llamadart version does not count.',
+      );
+    }
     final parameterFormats = {
       llama.ChatFormat.glm45.index,
       llama.ChatFormat.laguna.index,
@@ -204,14 +284,18 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
     }
   }
 
-  /// The tools a render or generation sends. Under [llama.ToolChoice.none]
+  /// The tools a render or generation sends, out of [tools] (the session's
+  /// unless a message allows fewer) under [choice]. Under [llama.ToolChoice.none]
   /// they are withheld while no message carries a tool call or result, so the
   /// model never sees them (as the LiteRT-LM adapter does); once the history
   /// holds tool turns they stay declared so the replay renders correctly.
-  List<SchemaToolDefinition> _toolsFor(List<llama.LlamaChatMessage> messages) =>
-      toolChoice == llama.ToolChoice.none && !_hasToolTurns(messages)
+  static List<SchemaToolDefinition> _toolsFor(
+    List<llama.LlamaChatMessage> messages,
+    llama.ToolChoice choice,
+    List<SchemaToolDefinition> tools,
+  ) => choice == llama.ToolChoice.none && !_hasToolTurns(messages)
       ? const []
-      : _tools;
+      : tools;
 
   static bool _hasToolTurns(List<llama.LlamaChatMessage> messages) =>
       messages.any(
@@ -261,6 +345,15 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
     _ensureOpen();
     if (_done != null) {
       throw StateError('Wait for generation before adding input.');
+    }
+    if (message.videoFrames.isNotEmpty) {
+      throw UnsupportedError('llamadart takes no video (videoFrames).');
+    }
+    if (params.thinkingBudget != null &&
+        (message.hasImage || message.hasAudio)) {
+      throw UnsupportedError(
+        'llamadart applies a thinking budget to text input only: open the session without thinkingTokenBudget to send images or audio.',
+      );
     }
     final parts = <llama.LlamaContentPart>[];
     var role = message.isUser
@@ -454,7 +547,12 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
   @override
   EngineTurn startTurn() {
     final turn = _startTurn(responseFormat == null ? null : chatTokenBuffer);
-    return EngineTurn(text: turn.responses.map(_responseText), end: turn.end);
+    return EngineTurn(
+      text: turn.responses.map(_responseText),
+      end: turn.report.then((report) => report.end),
+      exactEnd: turn.report.then((report) => report.exactEnd),
+      metrics: turn.report.then((report) => report.metrics),
+    );
   }
 
   static String _responseText(edge.ModelResponse response) =>
@@ -473,22 +571,26 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
         }),
       };
 
-  /// Typed output used by the connector chat, without model-family text parsing.
-  Stream<edge.ModelResponse> getResponses({int? tokenBuffer}) =>
-      _startTurn(tokenBuffer).responses;
-
-  ({Stream<edge.ModelResponse> responses, Future<edge.TurnEnd> end}) _startTurn(
+  /// Typed output used by the connector chat, without model-family text
+  /// parsing. [options] replace the session's tool choice and tools for this
+  /// turn.
+  Stream<edge.ModelResponse> getResponses({
     int? tokenBuffer,
-  ) {
+    TurnOptions? options,
+  }) => _startTurn(tokenBuffer, options).responses;
+
+  ({Stream<edge.ModelResponse> responses, Future<_TurnReport> report})
+  _startTurn(int? tokenBuffer, [TurnOptions? options]) {
+    _lastTurn = null;
     _ensureOpen();
     late final StreamController<edge.ModelResponse> controller;
     Completer<void>? ownedGeneration;
-    final end = Completer<edge.TurnEnd>();
-    // The end follows the text: it completes once the text's done event is
+    final ended = Completer<_TurnReport>();
+    // The report follows the text: it completes once the text's done event is
     // delivered, or once the consumer has cancelled.
-    void finish(edge.TurnEnd how) => unawaited(
+    void finish(_TurnReport report) => unawaited(
       controller.close().whenComplete(() {
-        if (!end.isCompleted) end.complete(how);
+        if (!ended.isCompleted) ended.complete(report);
       }),
     );
     controller = StreamController<edge.ModelResponse>(
@@ -503,7 +605,7 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
               'The session must be open, idle, and have staged input.',
             ),
           );
-          finish(edge.TurnEnd.closed);
+          finish((end: edge.TurnEnd.closed, exactEnd: null, metrics: null));
           return;
         }
         _done = ownedGeneration = Completer<void>();
@@ -512,8 +614,10 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
         _userStopped = false;
         hiddenThinkingCharacters = 0;
         _metrics = edge.SessionMetrics();
+        _lastTurn = null;
+        _contextTokens = null;
 
-        unawaited(_generate(controller, tokenBuffer, finish));
+        unawaited(_generate(controller, tokenBuffer, options, finish));
       },
       onCancel: () async {
         if (ownedGeneration != null && identical(_done, ownedGeneration)) {
@@ -521,7 +625,7 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
         }
       },
     );
-    return (responses: controller.stream, end: end.future);
+    return (responses: controller.stream, report: ended.future);
   }
 
   /// Commits completed replay turns; a trailing user input remains staged.
@@ -535,6 +639,7 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
         .takeWhile((m) => m.role == llama.LlamaChatRole.user)
         .length;
     final count = _pending.length - trailingUsers;
+    if (count > 0) _contextTokens = null;
     _history.addAll(_pending.take(count));
     _rememberCallIds(_pending.take(count));
     final trailingMessages = trailingUsers > 0
@@ -681,8 +786,22 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
   Future<void> _generate(
     StreamController<edge.ModelResponse> controller,
     int? tokenBuffer,
-    void Function(edge.TurnEnd) finish,
+    TurnOptions? options,
+    void Function(_TurnReport) finish,
   ) async {
+    // From the send, so a wait for another session's turn counts.
+    final sinceSend = Stopwatch()..start();
+    final choice = switch (options?.toolChoice) {
+      final own? => llamaToolChoice(own),
+      null => toolChoice,
+    };
+    final allowed = options?.allowedTools;
+    final turnTools = allowed == null
+        ? _tools
+        : [
+            for (final tool in _tools)
+              if (allowed.contains(tool.name)) tool,
+          ];
     final done = _done!;
     final format = responseFormat;
     final structured = format != null;
@@ -690,6 +809,9 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
     // How the turn ended, once the generation has decided it; a stop or a
     // close that cut it short leaves it null.
     edge.TurnEnd? reached;
+    edge.TurnEnd? reachedExactly;
+    edge.TurnMetrics? turnMetrics;
+    var closedDuringTurn = false;
     // Set when the context cannot hold the input: the turn's error then ends
     // with contextLimit instead of closed.
     var inputRefused = false;
@@ -751,8 +873,8 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
               messages,
               enableThinking: thinking,
               includeTokenCount: true,
-              tools: _toolsFor(messages),
-              toolChoice: toolChoice,
+              tools: _toolsFor(messages, choice, turnTools),
+              toolChoice: choice,
               parallelToolCalls: true,
               responseFormat: llamaFormat,
             );
@@ -785,6 +907,8 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
           if (_stopped || isClosing) return;
           final stopwatch = Stopwatch()..start();
           double? firstTokenMs;
+          Duration? firstText;
+          var replyStarted = false;
           final contentFilter = _LeadingThoughtFilter(
             enabled: !thinking && _hasClosedThinkingPrompt(rendered),
           );
@@ -801,8 +925,8 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
                 messages,
                 params: params.copyWith(maxTokens: generationLimit),
                 enableThinking: thinking,
-                tools: _toolsFor(messages),
-                toolChoice: toolChoice,
+                tools: _toolsFor(messages, choice, turnTools),
+                toolChoice: choice,
                 parallelToolCalls: true,
                 responseFormat: llamaFormat,
               )
@@ -811,6 +935,15 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
                 final delta = chunk.choices.firstOrNull?.delta;
                 final content = delta?.content;
                 final reasoning = delta?.thinking;
+                final hasText =
+                    (content?.isNotEmpty ?? false) ||
+                    (reasoning?.isNotEmpty ?? false);
+                if (!replyStarted &&
+                    (hasText || (delta?.toolCalls?.isNotEmpty ?? false))) {
+                  replyStarted = true;
+                  // A tool call arrives parsed, after its first token.
+                  if (hasText) firstText = sinceSend.elapsed;
+                }
                 if (content != null && content.isNotEmpty) {
                   final hiddenBefore = contentFilter.hiddenCharacters;
                   emitVisible(contentFilter.add(content));
@@ -869,21 +1002,45 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
               contentFilter.hiddenCharacters - hiddenBefore;
           final visibleText = visibleTextBuffer.toString();
           final atLimit = completion.finishReason?.wireValue == 'length';
+          final usage = completion.usage;
+          final hasMedia = messages.any(
+            (m) => m.parts.any(
+              (p) =>
+                  p is llama.LlamaImageContent || p is llama.LlamaAudioContent,
+            ),
+          );
+          void complete({bool historyTrimmed = false}) {
+            reached = atLimit ? lengthEnd : edge.TurnEnd.endOfSequence;
+            reachedExactly = _exactEndOf(
+              usage,
+              atLimit: atLimit,
+              generationLimit: generationLimit,
+              lengthEnd: lengthEnd,
+              hasMedia: hasMedia,
+            );
+            _metrics = _metricsOf(completion!, promptTokens, firstTokenMs);
+            turnMetrics = _turnMetricsOf(usage, firstText, hasMedia: hasMedia);
+            // The bridge counts media as context positions, not tokens.
+            if (usage != null && !historyTrimmed && !(kIsWeb && hasMedia)) {
+              _contextTokens = usage.promptTokens + usage.completionTokens;
+            }
+          }
+
           if (structured) {
             // Core checks the reply against the format and reports a cut
             // one; there are no tools to run.
             await restoreAdapters();
-            await _recordStructuredTurn(
+            final trimmed = await _recordStructuredTurn(
               retainedHistory,
               visibleText,
               llamaFormat,
             );
-            reached = atLimit ? lengthEnd : edge.TurnEnd.endOfSequence;
-            _metrics = _metricsOf(completion, promptTokens, firstTokenMs);
+            complete(historyTrimmed: trimmed);
             return;
           }
           if (atLimit &&
-              (_toolsFor(messages).isNotEmpty || visibleText.trim().isEmpty)) {
+              (_toolsFor(messages, choice, turnTools).isNotEmpty ||
+                  visibleText.trim().isEmpty)) {
             throw StateError(
               'Generation reached its token limit before completing a tool or visible answer. Increase maxOutputTokens/context size and retry.',
             );
@@ -897,8 +1054,8 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
           final usedIds = _usedCallIds();
           final emittedIds = <String>{};
           for (final call in completion.toolCalls) {
-            if (toolChoice == llama.ToolChoice.none ||
-                !_tools.any((t) => t.name == call.name)) {
+            if (choice == llama.ToolChoice.none ||
+                !turnTools.any((t) => t.name == call.name)) {
               throw StateError(
                 'The model returned an undeclared or disabled tool call.',
               );
@@ -944,7 +1101,7 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
               'The model returned duplicate tool-call identifiers.',
             );
           }
-          if (toolChoice == llama.ToolChoice.required && calls.isEmpty) {
+          if (choice == llama.ToolChoice.required && calls.isEmpty) {
             throw StateError(
               'ToolChoice.required completed without a tool call.',
             );
@@ -982,8 +1139,7 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
           if (calls.isNotEmpty) {
             _transcript.add(_toolCallMessage(calls));
           }
-          _metrics = _metricsOf(completion, promptTokens, firstTokenMs);
-          reached = atLimit ? lengthEnd : edge.TurnEnd.endOfSequence;
+          complete();
           final responses = <edge.FunctionCallResponse>[
             for (final call in calls)
               edge.FunctionCallResponse(
@@ -1044,6 +1200,7 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
       // A structured turn cut by a close ends cleanly: core reports it as
       // incomplete, with what streamed.
       if (isClosing && !_userStopped && !structured) {
+        closedDuringTurn = true;
         throw StateError('The model/session closed during generation.');
       }
     } catch (error, stack) {
@@ -1076,17 +1233,30 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
         _replayAliases.clear();
         _done = null;
         _abort = null;
-        done.complete();
         // A turn that finished its commit keeps its own end, even if a stop
         // or a close arrived after it.
-        finish(
-          reportedError
-              ? (inputRefused ? edge.TurnEnd.contextLimit : edge.TurnEnd.closed)
-              : reached ??
-                    (!_userStopped && isClosing
-                        ? edge.TurnEnd.closed
-                        : edge.TurnEnd.stopped),
-        );
+        final cut = !_userStopped && isClosing
+            ? edge.TurnEnd.closed
+            : edge.TurnEnd.stopped;
+        final _TurnReport report = reportedError
+            ? (
+                end: inputRefused
+                    ? edge.TurnEnd.contextLimit
+                    : edge.TurnEnd.closed,
+                exactEnd: inputRefused
+                    ? edge.TurnEnd.contextLimit
+                    : closedDuringTurn
+                    ? edge.TurnEnd.closed
+                    : null,
+                metrics: null,
+              )
+            : reached == null
+            ? (end: cut, exactEnd: cut, metrics: null)
+            : (end: reached!, exactEnd: reachedExactly, metrics: turnMetrics);
+        // Before the turn is over for a waiting stop.
+        _lastTurn = report;
+        done.complete();
+        finish(report);
       }
     }
   }
@@ -1116,13 +1286,15 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
   /// the kept history until it is under the chat's rebuild threshold, so
   /// core's chat does not rebuild the session after every turn once the
   /// context is full; [retainedTokens] is the count. A failure there fails
-  /// the turn with nothing recorded.
-  Future<void> _recordStructuredTurn(
+  /// the turn with nothing recorded. True when the history is not the turn's
+  /// prompt and reply: older turns were dropped, or the reply was empty.
+  Future<bool> _recordStructuredTurn(
     List<llama.LlamaChatMessage> retainedHistory,
     String visibleText,
     Map<String, dynamic>? llamaFormat,
   ) async {
-    if (visibleText.isEmpty) return;
+    if (visibleText.isEmpty) return true;
+    var dropped = false;
     final kept = [
       ...retainedHistory,
       ..._pending,
@@ -1139,7 +1311,7 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
           kept,
           enableThinking: false,
           includeTokenCount: true,
-          tools: _toolsFor(kept),
+          tools: _toolsFor(kept, toolChoice, _tools),
           toolChoice: toolChoice,
           parallelToolCalls: true,
           responseFormat: llamaFormat,
@@ -1147,6 +1319,7 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
         keptTokens =
             rendered.tokenCount ?? await engine.getTokenCount(rendered.prompt);
         if (keptTokens < contextSize - buffer || !_dropFirstTurn(kept)) break;
+        dropped = true;
       }
     }
     _history
@@ -1158,6 +1331,7 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
     _pending.clear();
     _pendingTranscript.clear();
     _retainedTokens = keptTokens;
+    return dropped;
   }
 
   /// Drops the first complete turn of [history] (from its first user input
@@ -1172,6 +1346,54 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
     if (next < 0) return false;
     history.removeRange(first, next);
     return true;
+  }
+
+  /// How a finished turn ended, or null when llamadart does not say.
+  ///
+  /// Natively `length` covers the request's limit and the context, told apart
+  /// by the tokens generated. The bridge also reports `stop` when it gives no
+  /// reason, and its `length` covers a limit of its own for media.
+  static edge.TurnEnd? _exactEndOf(
+    llama.LlamaGenerationUsage? usage, {
+    required bool atLimit,
+    required int generationLimit,
+    required edge.TurnEnd lengthEnd,
+    required bool hasMedia,
+  }) {
+    if (!kIsWeb && !atLimit) return edge.TurnEnd.endOfSequence;
+    if (usage == null) return null;
+    final limitReached = usage.completionTokens >= generationLimit;
+    if (!kIsWeb) return limitReached ? lengthEnd : edge.TurnEnd.contextLimit;
+    if (atLimit) return limitReached ? lengthEnd : null;
+    return limitReached || hasMedia ? null : edge.TurnEnd.endOfSequence;
+  }
+
+  static edge.TurnMetrics _turnMetricsOf(
+    llama.LlamaGenerationUsage? usage,
+    Duration? firstText, {
+    required bool hasMedia,
+  }) {
+    final cached = usage?.cachedPromptTokens;
+    final outputTokens = usage?.completionTokens;
+    final duration = usage?.duration;
+    final firstToken = usage?.timeToFirstToken;
+    // llamadart's own decode timer stops before a GPU has finished, so the
+    // speed is the tokens after the first over the time after the first.
+    final decode = duration == null || firstToken == null
+        ? Duration.zero
+        : duration - firstToken;
+    return edge.TurnMetrics(
+      // What this turn evaluated; the rest was cached.
+      inputTokens: cached == null || (kIsWeb && hasMedia)
+          ? null
+          : usage!.promptTokens - cached,
+      outputTokens: outputTokens,
+      timeToFirstToken: firstText,
+      tokensPerSecond:
+          outputTokens == null || outputTokens < 2 || decode <= Duration.zero
+          ? null
+          : (outputTokens - 1) * 1000000 / decode.inMicroseconds,
+    );
   }
 
   static edge.SessionMetrics _metricsOf(
@@ -1192,6 +1414,23 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
           ? null
           : usage!.completionTokens * 1000000 / duration.inMicroseconds,
     );
+  }
+
+  /// The last completed turn's prompt and reply; null before one, while a turn
+  /// runs, after a stopped or failed one, and when llamadart counted none.
+  @override
+  Future<int?> contextTokens() async {
+    _ensureOpen();
+    return _contextTokens;
+  }
+
+  @override
+  Future<LlamaInferenceSession> cloneSession() async {
+    _ensureOpen();
+    // A cancelled turn may still be rolling back.
+    await _done?.future;
+    _ensureOpen();
+    return onClone(this);
   }
 
   @override
@@ -1232,7 +1471,7 @@ base class LlamaInferenceSession extends edge.InferenceModelSession {
       _history.clear();
       _pendingTranscript.clear();
       _replayAliases.clear();
-      onClose();
+      onClose(this);
     }
   }
 }

@@ -26,6 +26,11 @@ a greedy family default, so a request for sampling remains sampling. Non-finite
 or negative temperatures, top-k below 1, and top-p outside `(0, 1]` throw
 `ArgumentError` before a usable legacy session is replaced.
 
+`repetitionPenalty` on `openChat`/`openSession` is llama.cpp's repeat penalty,
+from 0.001 to 100 (natively over the last 64 tokens); another value throws
+`ArgumentError`.
+Unset, llamadart's own 1.1 applies; pass 1.0 for none.
+
 ## Tools and thinking
 
 Pass tools with object JSON Schemas and `ToolChoice.auto`, `required`, or `none`.
@@ -74,6 +79,45 @@ the model can ignore the switch; hidden reasoning still consumes runtime/output
 budget. Thinking off therefore does not guarantee reasoning-free content.
 The synchronous chat response follows Edge AI's
 single-response API: it returns a call group when present, otherwise joined text.
+
+`toolChoice` and `allowedTools` on `generateChatResponse` and its siblings
+replace the chat's for one message. The model is sent only the allowed tools,
+and a call to another one fails the turn.
+
+`thinkingTokenBudget` on `openChat`/`openSession` caps each reasoning block with
+llama.cpp's reasoning-budget sampler: at the cap the closing tag is forced and
+the answer follows. It needs `enableThinking: true`, and is refused with
+`UnsupportedError` where the runtime does not report the sampler, for models
+that reason in channels (GPT-OSS, Harmony and Muse templates), and for a message
+with an image or audio on that chat.
+
+## Turn reports
+
+After a turn, `chat.lastTurnEnd`, `chat.lastTurnMetrics` and
+`chat.contextTokens()` carry llamadart's numbers; a value it does not give is
+null.
+
+| Value | What it is |
+| --- | --- |
+| `inputTokens` | Prompt tokens this turn evaluated. A conversation is replayed through one shared context, so this includes history that was not cached, for example after another chat's turn |
+| `outputTokens` | Tokens generated, thinking included |
+| `timeToFirstToken` | From the send to the first text or thinking, the wait for another chat's turn included; null when a tool call came first |
+| `tokensPerSecond` | Tokens after the first over the time after the first |
+| `contextTokens()` | The last turn's prompt and reply; null while a turn runs and after a stopped or failed one |
+
+A stopped or failed turn has no metrics. On the web the bridge does not say why
+every reply ended, so `lastTurnEnd` is null when a limit cannot be ruled out,
+and after a turn with images or audio `inputTokens` and `contextTokens()` are
+null.
+
+`session.getSessionMetrics()` keeps its meaning: its speed includes prefill.
+
+## Copying a chat
+
+`chat.clone()` copies the history, the options and messages not sent yet. The
+copy counts toward `maxConcurrentSessions`. Both replay their own
+history through the shared context, so a turn after the other chat's may read
+more of it again.
 
 ## Response formats
 
@@ -143,7 +187,9 @@ Set `supportImage`/`supportAudio` on `getActiveModel` and enable the correspondi
 chat/session modality. Encoded image/audio bytes map directly to llamadart
 content parts; `maxNumImages` is enforced per input message. The text-template
 budget preflight does not estimate media embeddings; the runtime enforces its
-actual multimodal context requirements. Separate encoder backend overrides
+actual multimodal context requirements. `visualTokenBudget` is refused:
+llamadart sets image tokens when the projector loads, not per session. Video
+(`Message.withVideo`) is refused too. Separate encoder backend overrides
 are unavailable in llamadart and fail explicitly.
 
 Installed native adapters load once with the model. Sessions may override them

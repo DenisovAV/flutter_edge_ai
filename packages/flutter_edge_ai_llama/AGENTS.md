@@ -1,12 +1,12 @@
 # llama.cpp adapter maintenance
 
 Version 0.2.0 requires core 2.6.0+ through public engine libraries; 0.3.0 targets
-llamadart `^0.29.0` and 0.4.0 and 0.5.0 `^0.30.0` (0.2.0 to 0.2.2 shipped on 0.20.1; 0.1.0 shipped on 0.17.5; 0.0.3 to 0.0.5 used SDK
+llamadart `^0.29.0` and 0.4.0 to 0.6.0 `^0.30.0` (0.2.0 to 0.2.2 shipped on 0.20.1; 0.1.0 shipped on 0.17.5; 0.0.3 to 0.0.5 used SDK
 0.15.1 / companion 0.15.0). Keep source qualification
 separate from hosted consumer qualification. Inference routes by declared type.
 LlamaEmbeddingBackend registers self-contained GGUF through core's embedding SPI; see doc/embeddings.md.
 
-- Minimum Flutter follows core (3.47 from 0.2.2, core 2.9.2; the Dart floor stays 3.12, so the formatter's language version is unchanged). Connector CI pins Flutter 3.47.1
+- Minimum Flutter follows core (3.47 from 0.2.2; core 2.9.4 from 0.6.0; the Dart floor stays 3.12, so the formatter's language version is unchanged). Connector CI pins Flutter 3.47.1
   for reproducible checks; verify.py also reads the workspace SDK from `.fvmrc`. Do not raise the whole workspace floor for this adapter.
 - Run `python3 tool/verify.py contracts` and `python3 tool/verify.py package`.
   The latter validates hosted consumers without workspace resolution or overrides.

@@ -13,7 +13,7 @@ core's existing provider APIs; core does not depend on it or bundle llama.cpp.
 
 ## Try the example
 
-The package needs Flutter **3.47 / Dart 3.12**, core **2.9.2+** and llamadart
+The package needs Flutter **3.47 / Dart 3.12**, core **2.9.4+** and llamadart
 **^0.30.0** (Apple companion **0.30.0**). From the repository root:
 
 ```
@@ -121,7 +121,7 @@ if its adapter is missing. LoRA is not supported on the Web.
 ```
 dependencies:
   flutter_edge_ai: ^2.9.4
-  flutter_edge_ai_llama: ^0.5.0
+  flutter_edge_ai_llama: ^0.6.0
 ```
 
 The [package setup guide](https://github.com/DenisovAV/flutter_edge_ai/blob/main/packages/flutter_edge_ai_llama/README.md#add-it-to-your-app)
@@ -256,6 +256,25 @@ iOS and macOS need a companion package the provider does not set up.
 
 Setup, backends, limits and licences in full:
 [image generation](https://github.com/DenisovAV/flutter_edge_ai/blob/main/packages/flutter_edge_ai_llama/doc/image_generation.md).
+
+## Chat options and turn reports
+
+From 0.6.0 a GGUF chat supports:
+
+- [Turn reports](/docs/getting-started#turn-outcomes-and-chat-history):
+  `lastTurnEnd`, `lastTurnMetrics` and `contextTokens()`. All chats of a model
+  share one context and replay their history, so `inputTokens` includes history
+  that was not cached. On the web a value is null where the bridge does not say.
+- [`clone()`](/docs/getting-started#copying-a-chat).
+- [`toolChoice` and `allowedTools`](/docs/function-calling#tool-choice-for-one-message)
+  for one message.
+- [`thinkingTokenBudget`](/docs/thinking-mode#a-budget-per-session) for text
+  input, when the runtime reports llama.cpp's reasoning-budget sampler. Models
+  that reason in channels, such as GPT-OSS, refuse it.
+- [`repetitionPenalty`](/docs/getting-started#sampling) from 0.001 to 100,
+  natively over the last 64 tokens. Unset, llamadart's own 1.1 applies.
+
+`visualTokenBudget` and `Message.withVideo` throw `UnsupportedError`.
 
 ## Capabilities
 

@@ -8,35 +8,54 @@ import java.util.concurrent.Executors
  * process (`llm_litert_executor.cc` "Check failed:
  * !rolled_back_token_id.empty()", at the next decode on the engine) when a
  * cancel reaches a generation within milliseconds of its start. So a cancel
- * asked for while a generation runs but has reported nothing yet is held, and
- * sent when the first partial result arrives; a generation that ends first
- * needs none. A prefill cannot be interrupted anyway, so the stop still takes
- * effect at the first decode step. A cancel after the first partial result,
- * or with no generation running, is sent at once.
+ * asked for while a generation runs but has reported no text yet is held, and
+ * sent when its first text arrives; a generation that ends first needs none.
+ * A prefill cannot be interrupted anyway, so the stop still takes effect at
+ * the first decode step. A cancel after the first text, or with no generation
+ * running, is sent at once.
  *
- * [runLater] sends a held cancel: off MediaPipe's callback thread, which is
- * the one reporting the partial result.
+ * Each generation keeps its own state ([Generation]): a held cancel is sent
+ * only while the generation it was held for still runs, and a start MediaPipe
+ * refuses gives the previous generation back. [cancel] is never called under
+ * this object's lock, which MediaPipe's callback thread takes.
+ *
+ * [runLater] sends a held cancel off MediaPipe's callback thread, the one
+ * reporting the text.
  */
 internal class HeldCancel(
     private val cancel: () -> Unit,
     private val runLater: Executor = CANCEL_THREAD,
 ) {
-    private var running = false
-    private var reported = false
-    private var held = false
-
-    /** A generation is about to start. */
-    fun started() = synchronized(this) {
-        running = true
-        reported = false
-        held = false
+    /** One generation. Its fields are read and written under the lock. */
+    inner class Generation internal constructor(internal var previous: Generation?) {
+        internal var running = true
+        internal var reported = false
+        internal var held = false
     }
 
-    /** The session's cancel: sent now, or held until the first partial result. */
+    private var current: Generation? = null
+
+    /** A generation is about to start; it is the one a cancel applies to. */
+    fun started(): Generation = synchronized(this) { Generation(current).also { current = it } }
+
+    /** MediaPipe took [g]: nothing will give the previous one back. */
+    fun confirmed(g: Generation) = synchronized(this) { g.previous = null }
+
+    /** MediaPipe refused [g]: the generation before it is current again, its
+     *  held cancel kept. */
+    fun refused(g: Generation) = synchronized(this) {
+        g.running = false
+        g.held = false
+        if (current === g) current = g.previous
+        g.previous = null
+    }
+
+    /** The session's cancel: sent now, or held until the first text. */
     fun request() {
         val now = synchronized(this) {
-            if (running && !reported) {
-                held = true
+            val g = current
+            if (g != null && g.running && !g.reported) {
+                g.held = true
                 false
             } else {
                 true
@@ -45,21 +64,26 @@ internal class HeldCancel(
         if (now) cancel()
     }
 
-    /** A partial result arrived: a held cancel goes now. */
-    fun reported() {
+    /** [g] reported text: its held cancel goes now. */
+    fun reported(g: Generation) {
         val send = synchronized(this) {
-            val send = running && held
-            reported = true
-            held = false
+            if (!g.running) return
+            val send = g.held
+            g.reported = true
+            g.held = false
             send
         }
-        if (send) runLater.execute { cancel() }
+        if (!send) return
+        runLater.execute {
+            val still = synchronized(this) { g.running && current === g }
+            if (still) cancel()
+        }
     }
 
-    /** The generation ended: a held cancel is dropped. */
-    fun ended() = synchronized(this) {
-        running = false
-        held = false
+    /** [g] ended: its held cancel is dropped. */
+    fun ended(g: Generation) = synchronized(this) {
+        g.running = false
+        g.held = false
     }
 
     private companion object {

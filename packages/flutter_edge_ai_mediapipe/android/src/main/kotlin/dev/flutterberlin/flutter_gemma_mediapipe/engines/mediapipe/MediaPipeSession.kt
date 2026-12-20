@@ -282,9 +282,13 @@ class MediaPipeSession internal constructor(
         val wroteText = AtomicBoolean(false)
         val doneForwarded = AtomicBoolean(false)
         val doneArrived = CountDownLatch(1)
+        val generation = heldCancel.started()
         val recording = object : ProgressListener<String> {
             override fun run(result: String?, done: Boolean) {
-                if (done) heldCancel.ended() else heldCancel.reported()
+                when {
+                    done -> heldCancel.ended(generation)
+                    !result.isNullOrEmpty() -> heldCancel.reported(generation)
+                }
                 if (!result.isNullOrEmpty()) {
                     wroteText.set(true)
                     if (done) doneForwarded.set(true)
@@ -299,7 +303,6 @@ class MediaPipeSession internal constructor(
         }
 
         gate.begin()
-        heldCancel.started()
         val future = try {
             // The snapshot a turn restores to is the one taken before its first
             // input, so the next turn has to take a fresh one. Marking it here,
@@ -314,7 +317,7 @@ class MediaPipeSession internal constructor(
         } catch (t: Throwable) {
             // Anything thrown here skipped the future, so nothing else will end
             // the generation for the gate.
-            heldCancel.ended()
+            heldCancel.refused(generation)
             gate.end()
             if (t is Exception && isOverflow(t) && restoreAfterRefusal()) {
                 onSettled()
@@ -324,6 +327,8 @@ class MediaPipeSession internal constructor(
             onSettled()
             throw t
         }
+
+        heldCancel.confirmed(generation)
 
         val failure = AtomicReference<Throwable?>(null)
         future.addListener({
@@ -339,7 +344,7 @@ class MediaPipeSession internal constructor(
             } catch (t: Throwable) {
                 failure.set(t)
             }
-            heldCancel.ended()
+            heldCancel.ended(generation)
             gate.end()
             try {
                 gate.worker.execute {

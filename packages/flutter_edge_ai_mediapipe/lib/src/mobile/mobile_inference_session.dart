@@ -575,6 +575,7 @@ base class MultiSessionMobileInferenceModelSession
   Future<void>? _runningStart;
 
   /// The running turn's cancel has sent native its stop, after the start.
+  /// Reset by each turn when it starts.
   bool _turnStopSent = false;
 
   /// What the native session holds, so a turn can be taken back (rule A).
@@ -725,6 +726,11 @@ base class MultiSessionMobileInferenceModelSession
     // Serialize generation across sessions (mobile can't afford parallel
     // generations; also keeps the shared event channel unambiguous).
     return generationMutex.protect(() async {
+      // This turn's own: a stop sent by an earlier turn's cancel stops
+      // nothing here, and a blocking call's start cannot be told from its end,
+      // so a close does not wait for it.
+      _turnStopSent = false;
+      _runningStart = null;
       final String reply;
       try {
         reply = await platformService.generateResponseForSession(sessionId);

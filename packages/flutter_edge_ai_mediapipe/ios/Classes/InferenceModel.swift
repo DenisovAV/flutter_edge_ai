@@ -126,46 +126,81 @@ final class InferenceSession {
     // !rolled_back_token_id.empty()", at the next decode) when a cancel reaches
     // a generation within milliseconds of its start, as measured on Android,
     // whose executor is the same C++. So a cancel asked for while a generation
-    // runs but has reported nothing yet is held and sent with its first
-    // partial result; a generation that ends first needs none. A prefill
-    // cannot be interrupted anyway, so the stop still takes effect at the
-    // first decode step. Any other cancel is sent at once.
+    // runs but has reported no text yet is held and sent with its first text;
+    // a generation that ends first needs none. A prefill cannot be interrupted
+    // anyway, so the stop still takes effect at the first decode step. Any
+    // other cancel is sent at once. Each generation keeps its own state: a
+    // held cancel goes only to the generation it was held for, and a start
+    // that fails gives the previous generation back. MediaPipe's cancel is
+    // never called under the lock.
+    final class Generation {
+        fileprivate var running = true
+        fileprivate var reported = false
+        fileprivate var held = false
+        fileprivate var previous: Generation?
+
+        fileprivate init(previous: Generation?) {
+            self.previous = previous
+        }
+    }
+
     private let cancelLock = NSLock()
-    private var generating = false
-    private var reported = false
-    private var cancelHeld = false
+    private var currentGeneration: Generation?
+
+    /// Marks a generation as starting, before any stop can reach it: called on
+    /// the main thread, where the stops arrive, before the start leaves it.
+    func beginGeneration() -> Generation {
+        cancelLock.lock()
+        defer { cancelLock.unlock() }
+        let g = Generation(previous: currentGeneration)
+        currentGeneration = g
+        return g
+    }
+
+    /// The start of [g] failed: the generation before it is current again.
+    func generationRefused(_ g: Generation) {
+        cancelLock.lock()
+        defer { cancelLock.unlock() }
+        g.running = false
+        g.held = false
+        if currentGeneration === g { currentGeneration = g.previous }
+        g.previous = nil
+    }
 
     func cancelGeneration() throws {
         cancelLock.lock()
-        let hold = generating && !reported
-        if hold { cancelHeld = true }
+        var hold = false
+        if let g = currentGeneration, g.running, !g.reported {
+            g.held = true
+            hold = true
+        }
         cancelLock.unlock()
         if !hold { try session.cancelGenerateResponseAsync() }
     }
 
-    private func generationStarted() {
-        cancelLock.lock()
-        generating = true
-        reported = false
-        cancelHeld = false
-        cancelLock.unlock()
-    }
-
-    /// A partial result arrived; true when a held cancel is to be sent now.
-    private func generationReported() -> Bool {
+    /// [g] reported text; true when its held cancel is to be sent now.
+    private func generationReported(_ g: Generation) -> Bool {
         cancelLock.lock()
         defer { cancelLock.unlock() }
-        let send = generating && cancelHeld
-        reported = true
-        cancelHeld = false
+        guard g.running else { return false }
+        let send = g.held
+        g.reported = true
+        g.held = false
         return send
     }
 
-    private func generationEnded() {
+    private func isCurrent(_ g: Generation) -> Bool {
         cancelLock.lock()
-        generating = false
-        cancelHeld = false
-        cancelLock.unlock()
+        defer { cancelLock.unlock() }
+        return g.running && currentGeneration === g
+    }
+
+    private func generationEnded(_ g: Generation) {
+        cancelLock.lock()
+        defer { cancelLock.unlock() }
+        g.running = false
+        g.held = false
+        g.previous = nil
     }
 
     // Clone session (GPU models only)
@@ -188,7 +223,10 @@ final class InferenceSession {
     }
 
     @available(iOS 13.0.0, *)
-    func generateResponseAsync(prompt: String? = nil) throws -> AsyncThrowingStream<String, any Error> {
+    func generateResponseAsync(
+        generation g: Generation,
+        prompt: String? = nil
+    ) throws -> AsyncThrowingStream<String, any Error> {
         if let prompt = prompt {
             try session.addQueryChunk(inputText: prompt)
         }
@@ -197,21 +235,24 @@ final class InferenceSession {
         // generation has started when this returns: the platform call is
         // answered only then. The outer stream sees each partial result, for
         // the held cancel above.
-        generationStarted()
         let inner = session.generateResponseAsync()
         return AsyncThrowingStream { continuation in
             Task {
                 do {
                     for try await partialResult in inner {
-                        if self.generationReported() {
-                            try? self.session.cancelGenerateResponseAsync()
+                        if !partialResult.isEmpty, self.generationReported(g), self.isCurrent(g) {
+                            do {
+                                try self.session.cancelGenerateResponseAsync()
+                            } catch {
+                                print("[flutter_edge_ai_mediapipe] WARNING: a held cancel failed: \(error)")
+                            }
                         }
                         continuation.yield(partialResult)
                     }
-                    self.generationEnded()
+                    self.generationEnded(g)
                     continuation.finish()
                 } catch {
-                    self.generationEnded()
+                    self.generationEnded(g)
                     continuation.finish(throwing: error)
                 }
             }

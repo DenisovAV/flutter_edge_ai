@@ -542,6 +542,52 @@ void main() {
         expect(order, ['started', 'stop', 'close']);
       });
 
+      test('open session: a close during a blocking turn after a cancelled '
+          'one still stops native', () async {
+        final order = <String>[];
+        final events = _events();
+        _answer('generateResponseAsyncForSession');
+        _answer('stopGenerationForSession', then: () => order.add('stop'));
+        _answer('closeSessionId', then: () => order.add('close'));
+        final session = build();
+        // A cancelled streamed turn: its cancel sends the stop.
+        final first = Completer<void>();
+        final sub = _turn(session).text.listen((_) {
+          if (!first.isCompleted) first.complete();
+        }, onError: (Object _) {});
+        final sink = await events;
+        sink.success({'sessionId': 9, 'partialResult': 'Par'});
+        await first.future;
+        final cancel = sub.cancel();
+        await pumpEventQueue();
+        sink.success({'sessionId': 9, 'partialResult': '', 'done': true});
+        await cancel;
+        expect(order, ['stop']);
+        order.clear();
+
+        // A blocking turn that native is still generating when the close comes.
+        final reply = Completer<void>();
+        const codec = PlatformService.pigeonChannelCodec;
+        _messenger.setMockMessageHandler(
+          '${_prefix}generateResponseForSession',
+          (message) async {
+            await reply.future;
+            return codec.encodeMessage(<Object?>['ok']);
+          },
+        );
+        addTearDown(
+          () => _messenger.setMockMessageHandler(
+            '${_prefix}generateResponseForSession',
+            null,
+          ),
+        );
+        unawaited(session.getResponse().then<void>((_) {}, onError: (_) {}));
+        await pumpEventQueue();
+        await session.close().timeout(const Duration(seconds: 2));
+        reply.complete();
+        expect(order, ['stop', 'close']);
+      });
+
       test('open session: a close during a running turn stops native before '
           'it closes the session', () async {
         final order = <String>[];

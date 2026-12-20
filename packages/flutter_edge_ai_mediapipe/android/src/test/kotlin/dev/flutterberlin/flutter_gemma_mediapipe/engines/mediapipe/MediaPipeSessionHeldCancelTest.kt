@@ -24,11 +24,14 @@ class MediaPipeSessionHeldCancelTest {
     /** A MediaPipe session that logs its calls; a clone shares the log. */
     private class Fake(val calls: CopyOnWriteArrayList<String> = CopyOnWriteArrayList()) {
         var listener: ProgressListener<String>? = null
+        /** What the next start throws: MediaPipe refusing an overlapping one. */
+        var generateThrows: Throwable? = null
         val future: SettableFuture<String> = SettableFuture.create()
         val clones = CopyOnWriteArrayList<Fake>()
         val mock: LlmInferenceSession = mock(LlmInferenceSession::class.java, Answer { inv ->
             when (inv.method.name) {
                 "generateResponseAsync" -> {
+                    generateThrows?.let { generateThrows = null; throw it }
                     @Suppress("UNCHECKED_CAST")
                     listener = inv.arguments[0] as ProgressListener<String>
                     calls.add("generate"); future
@@ -86,6 +89,49 @@ class MediaPipeSessionHeldCancelTest {
         on.listener!!.run("Hel", false)
         s.cancelGeneration()
         assertEquals(1, on.cancels())
+    }
+
+    @Test(timeout = 30_000)
+    fun anEmptyPartialResultDoesNotReleaseAHeldCancel() {
+        val (s, on) = start()
+        s.cancelGeneration()
+        on.listener!!.run("", false)
+        on.listener!!.run(null, false)
+        assertEquals(0, on.cancels())
+        on.listener!!.run("Hel", false)
+        assertEquals(1, on.cancels())
+    }
+
+    @Test(timeout = 30_000)
+    fun aRefusedOverlappingStartKeepsTheRunningGenerationsHeldCancel() {
+        val (s, on) = start()
+        s.cancelGeneration()
+        on.generateThrows = IllegalStateException(
+            "Previous invocation still processing. Wait for done=true.",
+        )
+        try {
+            s.generateResponseAsyncTagged({ _, _ -> }, {}, {})
+        } catch (_: IllegalStateException) {
+        }
+        on.listener!!.run("Hel", false)
+        assertEquals("the first generation's held cancel was lost", 1, on.cancels())
+    }
+
+    @Test(timeout = 30_000)
+    fun aHeldCancelQueuedForAGenerationThatEndsIsNotSentToTheNextOne() {
+        val queued = CopyOnWriteArrayList<Runnable>()
+        var cancels = 0
+        val held = HeldCancel({ cancels++ }, Executor { queued.add(it) })
+        val first = held.started()
+        held.confirmed(first)
+        held.request()
+        held.reported(first)
+        assertEquals(1, queued.size)
+        held.ended(first)
+        val second = held.started()
+        held.confirmed(second)
+        queued.forEach { it.run() }
+        assertEquals("a cancel meant for the first generation stopped the next", 0, cancels)
     }
 
     @Test(timeout = 30_000)

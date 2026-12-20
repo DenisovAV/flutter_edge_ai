@@ -224,10 +224,12 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
         }
 
         print("[PLUGIN LOG] Session and eventSink available, starting generation")
+        // Marked on main, where the stops arrive, before the start leaves it.
+        let generation = session.beginGeneration()
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 print("[PLUGIN LOG] Getting async stream from session")
-                let stream = try session.generateResponseAsync()
+                let stream = try session.generateResponseAsync(generation: generation)
                 print("[PLUGIN LOG] Got stream, starting Task")
                 Task.detached { [weak self] in
                     guard let self = self else {
@@ -269,6 +271,7 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
                 }
             } catch {
                 print("[PLUGIN LOG] Error creating stream: \(error)")
+                session.generationRefused(generation)
                 DispatchQueue.main.async {
                     completion(.failure(error))
                 }
@@ -430,9 +433,11 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
             completion(.failure(PigeonError(code: "Session \(sessionId) or eventSink not available", message: nil, details: nil)))
             return
         }
+        // Marked on main, where the stops arrive, before the start leaves it.
+        let generation = session.beginGeneration()
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                let stream = try session.generateResponseAsync()
+                let stream = try session.generateResponseAsync(generation: generation)
                 Task.detached {
                     do {
                         for try await token in stream {
@@ -458,6 +463,7 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
                 }
                 DispatchQueue.main.async { completion(.success(())) }
             } catch {
+                session.generationRefused(generation)
                 DispatchQueue.main.async { completion(.failure(error)) }
             }
         }

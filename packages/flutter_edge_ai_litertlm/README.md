@@ -510,7 +510,7 @@ on every install, because the variant's filename is only known after the fetch.
 
 | Model file | Platforms | Tokenizer | Longest input |
 |---|---|---|---|
-| EmbeddingGemma 2 text, images and audio, one `.litertlm` | Android, iOS, macOS, Linux, Windows; Web via `@litert-lm/core` (WebGPU); per-SoC bundles on Qualcomm NPUs (Android, Linux arm64), Google Tensor G5/G6 (Android, opt-in; G5 not run), Intel Panther Lake NPUs (Windows x64) and Apple Core AI (macOS 27 on Apple silicon, the `_coreai` 740m, experimental); MediaTek MT6991/MT6993 refused in this release | inside the bundle | 1024 tokens |
+| EmbeddingGemma 2 text, images and audio, one `.litertlm` | Android, iOS, macOS, Linux, Windows; Web via `@litert-lm/core` (WebGPU); per-SoC bundles on Qualcomm NPUs (Android, Linux arm64), Google Tensor G5/G6 (Android, opt-in), Intel Panther Lake NPUs (Windows x64) and Apple Core AI (macOS 27 on Apple silicon, the `_coreai` 740m, experimental); MediaTek MT6991/MT6993 refused in this release | inside the bundle | 1024 tokens |
 | EmbeddingGemma 1, Gecko: `.tflite` + a tokenizer file | Android, iOS, macOS, Linux, Windows; Web via LiteRT.js | `flutter_edge_ai_embeddings` | the model's sequence length (256 for a `seq256` file) |
 
 ```dart
@@ -1671,9 +1671,8 @@ final model = await FlutterEdgeAi.getActiveModel(
 
 Without the define, without an NVIDIA driver or on another GPU, the load prints
 why and tries the GPU, then the CPU (`LiteRtLmEngine(backendFallback: false)`
-refuses instead). EmbeddingGemma 2 is not run there. An NVIDIA L4 on Linux x64
-ran Gemma 4 E2B on a 0.21.0 pre-release of `litertlm_dart`; this release and
-Windows have not run on a GPU yet. Compare the speed with
+refuses instead). EmbeddingGemma 2 is refused there. This backend is
+experimental: compare the speed with
 `PreferredBackend.cpu`: if NVIDIA's compiler fails, LiteRT-LM may run the model
 on the CPU and still report `npu`.
 

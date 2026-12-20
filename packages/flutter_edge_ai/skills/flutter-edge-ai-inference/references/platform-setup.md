@@ -306,8 +306,7 @@ shader compiler and NPU runtime — are bundled at build time.
   `qualcomm_npu: true` as Android; the build hook reads the QNN runtime out of
   Qualcomm's public QAIRT 2.53 SDK zip (`v2.53.0.261127.zip`) by range
   request, about 35 MB of the 3.1 GB archive; offline, download it and set
-  `qualcomm_npu_qairt_zip: <path>`. QAIRT 2.53 (`flutter_edge_ai_litertlm`
-  1.25.0) is not run on a board yet. On the board the
+  `qualcomm_npu_qairt_zip: <path>`. On the board the
   user must be in group `fastrpc` and `qcom-fastrpc1` must be installed, or
   the bundle compiled for the SoC (`LiteRtLmModels.gemma4E2bIt.npuQcs8275`,
   installed from the catalog: the file left the repository's `main`), the one

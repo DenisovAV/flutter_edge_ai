@@ -997,9 +997,8 @@ and one of two answers had a wrong token.
 Core AI keeps its own cache, about 1 GB or more per model, in
 `~/Library/Caches/coreai-cache`, whatever `cacheDir` says.
 
-**NVIDIA TensorRT-RTX** runs generic bundles on an NVIDIA GPU: the model is
-compiled on the device when it loads. An NVIDIA L4 on Linux x64 ran Gemma 4 E2B
-on a 0.21.0 pre-release; this release and Windows have not run on a GPU yet.
+**NVIDIA TensorRT-RTX is experimental.** It runs generic bundles on an NVIDIA
+GPU: the model is compiled on the device when it loads.
 
 - **Needs** CUDA 12.9 or later (driver 575.57.08 on Linux, 576.57 on Windows)
   and an RTX 30, 40 or 50, L4 or L40; not a T4, A100 or H100. On Windows also

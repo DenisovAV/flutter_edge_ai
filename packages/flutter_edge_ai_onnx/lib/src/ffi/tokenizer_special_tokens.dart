@@ -1,7 +1,8 @@
 // The ids a Hugging Face `tokenizer.json` marks special (`added_tokens[]`
 // with `special: true`), read from the file's top-level `added_tokens` array
-// only: the file is read in chunks up to that array's end, so the vocabulary
-// and merges after it (most of a 33 MB Gemma file) are never read.
+// only: the file is read in chunks up to that array's end, so in the order
+// Hugging Face writes (added_tokens before model) the vocabulary and merges
+// (most of a 33 MB Gemma file) are never read.
 // src-only, not barrel-exported.
 import 'dart:convert';
 import 'dart:io';

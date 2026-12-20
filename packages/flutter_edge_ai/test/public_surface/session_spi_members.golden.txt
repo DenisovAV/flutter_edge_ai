@@ -7,15 +7,19 @@ abstract base class InferenceModelSession
   constructor InferenceModelSession()
   getter bool isClosed @nonVirtual
   getter bool isClosing @nonVirtual @protected
+  getter bool supportsVideoFrames @protected
   method void addCloseListener(void Function() listener) @nonVirtual
   method Future<void> addQueryChunk(Message message) abstract
+  method Future<InferenceModelSession> cloneSession() @protected
   method Future<void> close() @nonVirtual
   method Future<void> closeSession() abstract @protected
+  method Future<int?> contextTokens()
   method Future<String> getResponse() abstract
   method Stream<String> getResponseAsync() abstract
   method SessionMetrics getSessionMetrics() abstract
   method Future<int> sizeInTokens(String text) abstract
   method EngineTurn startTurn() @protected
+  method EngineTurn startTurnWith(TurnOptions options) @protected
   method Future<void> stopGeneration() abstract
   method void validateMessage(Message message) @protected
 

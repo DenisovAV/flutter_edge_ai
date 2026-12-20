@@ -58,6 +58,11 @@ final class StructuredSession extends InferenceModelSession {
   /// stop (if it was cancelled) returned.
   Future<void> _lastTurn = Future<void>.value();
 
+  /// [EngineTurn.endIsExact] of the engine's running turn. The turns returned
+  /// by [startTurn] cannot carry it: the engine's turn starts only when their
+  /// text is listened to.
+  bool endIsExact = false;
+
   /// A turn whose [EngineTurn.end] is the engine's end. A turn that ends
   /// without one — cancelled before it reached the engine: [TurnEnd.stopped];
   /// the engine failed to start it, gave no end, or its end failed:
@@ -65,6 +70,7 @@ final class StructuredSession extends InferenceModelSession {
   @override
   EngineTurn startTurn() {
     final reported = Completer<TurnEnd>();
+    final metrics = Completer<TurnMetrics?>();
     final settled = Completer<void>();
     late final StreamController<String> controller;
     StreamSubscription<String>? subscription;
@@ -78,6 +84,8 @@ final class StructuredSession extends InferenceModelSession {
 
     void report(TurnEnd end) {
       if (!reported.isCompleted) reported.complete(end);
+      // Not yet given the engine's: the turn never reached it.
+      if (!metrics.isCompleted) metrics.complete(null);
     }
 
     void settle() {
@@ -140,6 +148,8 @@ final class StructuredSession extends InferenceModelSession {
           await fail(error, stack);
           return;
         }
+        endIsExact = turn.endIsExact;
+        metrics.complete(turn.metrics);
         final end = engineEnd = turn.end;
         if (end == null) {
           await fail(
@@ -222,7 +232,11 @@ final class StructuredSession extends InferenceModelSession {
         await letGo();
       },
     );
-    return EngineTurn(text: controller.stream, end: reported.future);
+    return EngineTurn(
+      text: controller.stream,
+      end: reported.future,
+      metrics: metrics.future,
+    );
   }
 
   @override
@@ -240,14 +254,21 @@ final class StructuredSession extends InferenceModelSession {
       validateMessageOf(engineSession, message);
 
   @override
-  Future<void> addQueryChunk(Message message) => inSessionEngine(
-    engineSession,
-    () => engineSession.addQueryChunk(message),
-  );
+  Future<void> addQueryChunk(Message message) async {
+    refuseUnsupportedVideo(engineSession, message);
+    await inSessionEngine(
+      engineSession,
+      () => engineSession.addQueryChunk(message),
+    );
+  }
 
   @override
   Future<void> stopGeneration() =>
       inSessionEngine(engineSession, engineSession.stopGeneration);
+
+  @override
+  Future<int?> contextTokens() =>
+      inSessionEngine(engineSession, engineSession.contextTokens);
 
   @override
   SessionMetrics getSessionMetrics() => engineSession.getSessionMetrics();

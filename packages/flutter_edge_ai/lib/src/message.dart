@@ -36,6 +36,8 @@ class Message {
     this.toolCalls = const [],
     this.toolCallId,
     this.narration,
+    this.videoFrames = const [],
+    this.videoFps,
   }) : assert(
          narration == null || type == MessageType.toolCall,
          'narration belongs to a MessageType.toolCall message',
@@ -83,6 +85,14 @@ class Message {
   /// without it. Up to 2.9.1 a blocking turn's narration was part of [text].
   final String? narration;
 
+  /// The frames of one video, in order, each an encoded image like [images];
+  /// empty = no video. [type] stays [MessageType.text]. A chat whose session
+  /// takes no video refuses the message.
+  final List<Uint8List> videoFrames;
+
+  /// Frames per second of [videoFrames]; null = the engine's default.
+  final double? videoFps;
+
   bool get hasImage => imageBytes != null || images.isNotEmpty;
   bool get hasAudio => audioBytes != null;
 
@@ -97,6 +107,8 @@ class Message {
     List<FunctionCallResponse>? toolCalls,
     String? toolCallId,
     String? narration,
+    List<Uint8List>? videoFrames,
+    double? videoFps,
   }) {
     return Message(
       text: text ?? this.text,
@@ -109,6 +121,8 @@ class Message {
       toolCalls: toolCalls ?? this.toolCalls,
       toolCallId: toolCallId ?? this.toolCallId,
       narration: narration ?? this.narration,
+      videoFrames: videoFrames ?? this.videoFrames,
+      videoFps: videoFps ?? this.videoFps,
     );
   }
 
@@ -182,6 +196,29 @@ class Message {
     String text = '',
   }) {
     return Message(text: text, audioBytes: audioBytes, isUser: isUser);
+  }
+
+  /// Text with one video: see [videoFrames] and [videoFps]. Throws
+  /// [ArgumentError] for no [frames], or an [fps] that is not finite and
+  /// above 0.
+  factory Message.withVideo({
+    required String text,
+    required List<Uint8List> frames,
+    double? fps,
+    bool isUser = false,
+  }) {
+    if (frames.isEmpty) {
+      throw ArgumentError.value(frames, 'frames', 'must not be empty');
+    }
+    if (fps != null && (!fps.isFinite || fps <= 0)) {
+      throw ArgumentError.value(fps, 'fps', 'must be finite and above 0');
+    }
+    return Message(
+      text: text,
+      videoFrames: List<Uint8List>.from(frames),
+      videoFps: fps,
+      isUser: isUser,
+    );
   }
 
   /// A tool result. [toolCallId] names the call it answers when that call had
@@ -259,7 +296,10 @@ class Message {
     final calls = toolCalls.isEmpty ? '' : ', toolCalls: $toolCalls';
     final callId = toolCallId == null ? '' : ', toolCallId: $toolCallId';
     final said = narration == null ? '' : ', narration: $narration';
-    return 'Message(text: $text, isUser: $isUser, imageCount: ${images.isNotEmpty ? images.length : (imageBytes == null ? 0 : 1)}, hasAudio: $hasAudio, type: $type, toolName: $toolName$calls$callId$said)';
+    final video = videoFrames.isEmpty && videoFps == null
+        ? ''
+        : ', videoFrameCount: ${videoFrames.length}, videoFps: $videoFps';
+    return 'Message(text: $text, isUser: $isUser, imageCount: ${images.isNotEmpty ? images.length : (imageBytes == null ? 0 : 1)}, hasAudio: $hasAudio, type: $type, toolName: $toolName$calls$callId$said$video)';
   }
 
   @override
@@ -275,7 +315,9 @@ class Message {
         other.toolName == toolName &&
         _listEquals(other.toolCalls, toolCalls) &&
         other.toolCallId == toolCallId &&
-        other.narration == narration;
+        other.narration == narration &&
+        _imagesEqual(other.videoFrames, videoFrames) &&
+        other.videoFps == videoFps;
   }
 
   /// Media is hashed by content, as `==` compares it: the same bytes in
@@ -293,6 +335,8 @@ class Message {
     Object.hashAll(toolCalls),
     toolCallId,
     narration,
+    Object.hashAll(videoFrames.map(_bytesHash)),
+    videoFps,
   );
 
   static bool _bytesEqual(Uint8List? a, Uint8List? b) {

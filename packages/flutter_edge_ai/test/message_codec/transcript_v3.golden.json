@@ -1,0 +1,27 @@
+{
+  "format": "flutter_edge_ai.transcript",
+  "version": 3,
+  "messages": [
+    {
+      "type": "text",
+      "isUser": true,
+      "text": "what happens?",
+      "imageBytes": null,
+      "images": [],
+      "audioBytes": null,
+      "toolName": null,
+      "toolCalls": [],
+      "toolCallId": null,
+      "narration": null,
+      "videoFrames": [
+        {
+          "base64": "AQI="
+        },
+        {
+          "base64": "Aw=="
+        }
+      ],
+      "videoFps": 1.5
+    }
+  ]
+}

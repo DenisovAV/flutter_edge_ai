@@ -17,7 +17,8 @@ import 'answer_space.dart';
 import 'decider_exceptions.dart';
 import 'decider_method.dart';
 import 'decider_option.dart';
-import 'embedding_decider.dart' show chooseAllWithSharedEmbeddings;
+import 'embedding_decider.dart'
+    show EmbeddingDecider, chooseAllWithSharedEmbeddings, refuseImageBudget;
 
 /// Picks one of its options for an input — or abstains when none fits.
 ///
@@ -260,6 +261,7 @@ DeciderRequest checkedDeciderRequest(
       );
     }
   }
+  if (decider is EmbeddingDecider) refuseImageBudget(input.input, 'The input');
   final ids = [for (final option in decider.options) option.id];
   final List<String> candidates;
   if (among == null) {

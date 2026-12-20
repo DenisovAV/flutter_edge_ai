@@ -244,6 +244,8 @@ TtsModelType enum
 TtsModelTypeManifest extension
 TtsVariant class abstract base
 TurnEnd enum
+TurnMetrics class final
+TurnOptions class final
 UnauthorizedError class final
 UnknownError class final
 UnsupportedEmbeddingCombinationException class final

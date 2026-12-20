@@ -91,6 +91,10 @@ class InferenceChat {
   /// Per-turn behaviour supplied by the engine (or a test); core's own when
   /// none was given.
   final ChatTurnHooks _hooks;
+
+  /// Makes the hooks of a [clone]; set by [InferenceModel.openChat].
+  @internal
+  ChatTurnHooks Function()? newTurnHooks;
   final List<Tool> _tools;
 
   /// Tools available to this chat, fixed for the chat's lifetime. A cached
@@ -245,6 +249,37 @@ class InferenceChat {
   /// [stopGeneration] was called during the current core turn.
   bool _stopAskedThisTurn = false;
 
+  /// How the last turn ended; null before the first turn and while one runs.
+  ///
+  /// Also null when the engine cannot say: it reports no end, or its
+  /// [TurnEnd.endOfSequence], [TurnEnd.outputLimit] and [TurnEnd.contextLimit]
+  /// may be a guess ([EngineTurn.endIsExact]); for a chat whose turns the
+  /// engine runs itself, when [ChatTurnHooks.lastTurnEnd] is null. A turn
+  /// refused with
+  /// [ContextLimitException] is [TurnEnd.contextLimit] on every engine; a turn
+  /// the engine failed otherwise is null. After [generateChatResponseWithTools]
+  /// it is the last round's.
+  TurnEnd? get lastTurnEnd => _lastTurnEnd;
+  TurnEnd? _lastTurnEnd;
+
+  /// The engine's numbers for the last turn; null before the first turn, while
+  /// one runs, and when the engine reports none.
+  TurnMetrics? get lastTurnMetrics => _lastTurnMetrics;
+  TurnMetrics? _lastTurnMetrics;
+
+  /// Identifies the turn [lastTurnEnd] and [lastTurnMetrics] describe, so that
+  /// a late report of an earlier one is dropped.
+  Object? _reportedTurn;
+
+  /// Turns running now, on every path: [clone] is refused meanwhile.
+  int _runningTurns = 0;
+
+  void _resetTurnReport([Object? turn]) {
+    _reportedTurn = turn;
+    _lastTurnEnd = null;
+    _lastTurnMetrics = null;
+  }
+
   /// The session was given the history again (a trim, a rebuild, a
   /// [clearHistory] replay) and no turn has reached the model since.
   /// LiteRT-LM, ONNX, MediaPipe and built-in AI stage what they are given
@@ -306,7 +341,8 @@ class InferenceChat {
 
   /// Tokens in use: the engine's count when its session keeps one
   /// ([ChatTurnHooks.tokenCount]), else this chat's estimate — each queued
-  /// message's text as the session counts it, 257 per image, and each reply;
+  /// message's text as the session counts it, 257 per image and per video
+  /// frame, and each reply;
   /// audio is not counted.
   ///
   /// When a message about to be queued takes the count to
@@ -635,23 +671,118 @@ class InferenceChat {
   /// [NonConformingStructuredOutputException]). Such a turn always runs
   /// core's path; [ChatTurnHooks.responses] is not called for it.
   ///
+  /// [toolChoice] and [allowedTools] (names of this chat's tools) replace the
+  /// chat's for this turn; null = the chat's choice, all its tools. To force
+  /// one tool, pass [ToolChoice.required] and its name. [ArgumentError] for
+  /// either on a chat without tools, for an empty or unknown [allowedTools],
+  /// and for [allowedTools] with [ToolChoice.none]; [UnsupportedError] from an
+  /// engine that cannot apply them. The queued message stays queued.
+  ///
   /// Core implements this once for every engine (`@nonVirtual`); an engine
   /// changes a chat's turns through [ChatTurnHooks].
   @nonVirtual
-  Future<ModelResponse> generateChatResponse() async {
-    _throwIfRebuildFailed();
-    // Before the hooks choose the turn: a hooked turn runs on the session.
-    await _runDeferredTrim();
-    if (responseFormat != null) {
-      return _collectResponses(_streamingTurn(_streamStructuredResponse));
+  Future<ModelResponse> generateChatResponse({
+    ToolChoice? toolChoice,
+    Set<String>? allowedTools,
+  }) async {
+    final options = _turnOptions(toolChoice, allowedTools);
+    _resetTurnReport();
+    _runningTurns++;
+    try {
+      _throwIfRebuildFailed();
+      // Before the hooks choose the turn: a hooked turn runs on the session.
+      await _runDeferredTrim();
+      if (responseFormat != null) {
+        return await _collectResponses(
+          _streamingTurn(_streamStructuredResponse),
+        );
+      }
+      final hooked = _hookedTurn(session, options);
+      if (hooked != null) {
+        _replayUnsent = false;
+        return await _collectResponses(hooked);
+      }
+      await _runDeferredTrim();
+      return await _generateCoreResponse(options);
+    } finally {
+      _runningTurns--;
     }
-    final hooked = _hooks.responses(_engine(session), tokenBuffer: tokenBuffer);
-    if (hooked != null) {
-      _replayUnsent = false;
-      return _collectResponses(hooked);
+  }
+
+  /// The options of one turn, checked; null when the app set none.
+  TurnOptions? _turnOptions(ToolChoice? choice, Set<String>? allowedTools) {
+    if (choice == null && allowedTools == null) return null;
+    if (tools.isEmpty) {
+      throw ArgumentError(
+        '${choice == null ? 'allowedTools' : 'toolChoice'} needs a chat with '
+        'tools',
+      );
     }
-    await _runDeferredTrim();
-    return _generateCoreResponse();
+    if (allowedTools == null) return TurnOptions(toolChoice: choice);
+    if ((choice ?? toolChoice) == ToolChoice.none) {
+      throw ArgumentError.value(
+        allowedTools,
+        'allowedTools',
+        'cannot be combined with ToolChoice.none',
+      );
+    }
+    final unknown = allowedTools.difference({for (final t in tools) t.name});
+    if (allowedTools.isEmpty || unknown.isNotEmpty) {
+      throw ArgumentError.value(
+        allowedTools,
+        'allowedTools',
+        unknown.isEmpty
+            ? 'must not be empty'
+            : 'not tools of this chat: ${unknown.join(', ')}',
+      );
+    }
+    return TurnOptions(
+      toolChoice: choice,
+      allowedTools: Set.unmodifiable(allowedTools),
+    );
+  }
+
+  /// The turn the engine's hooks run on [current], or null for core's.
+  Stream<ModelResponse>? _hookedTurn(
+    InferenceModelSession current,
+    TurnOptions? options,
+  ) {
+    final engine = _engine(current);
+    final plain = _hooks.responses(engine, tokenBuffer: tokenBuffer);
+    if (plain == null) return null;
+    final turn = options == null
+        ? plain
+        : _hooks.responsesWith(
+            engine,
+            tokenBuffer: tokenBuffer,
+            options: options,
+          );
+    return _reportHookedTurn(turn, engine);
+  }
+
+  /// [turn], whose end and metrics the hooks are asked for once it has ended:
+  /// done, failed or cancelled.
+  Stream<ModelResponse> _reportHookedTurn(
+    Stream<ModelResponse> turn,
+    InferenceModelSession engine,
+  ) async* {
+    _resetTurnReport(turn);
+    _runningTurns++;
+    var contextFull = false;
+    try {
+      yield* turn.handleError((Object error, StackTrace stack) {
+        contextFull = error is ContextLimitException;
+        Error.throwWithStackTrace(error, stack);
+      });
+    } finally {
+      _runningTurns--;
+      if (identical(_reportedTurn, turn)) {
+        _lastTurnEnd = contextFull
+            ? TurnEnd.contextLimit
+            : _hooks.lastTurnEnd(engine);
+        _lastTurnMetrics = _hooks.lastTurnMetrics(engine);
+      }
+    }
   }
 
   /// One whole turn from [ChatTurnHooks.responses], as
@@ -699,6 +830,23 @@ class InferenceChat {
     _stagedFrom = null;
     _lastTurnTakenBack = false;
     _stopAskedThisTurn = false;
+    _resetTurnReport(turn);
+    final turnSession = session;
+    var engineFailed = false;
+    // Recorded here, not where the turn is awaited: a cancelled turn, which
+    // awaits nothing, reports too. An end that fails is [_endOf]'s to throw.
+    turn.end?.then((end) {
+      if (engineFailed || !identical(_reportedTurn, turn)) return;
+      final exact =
+          turn.endIsExact ||
+          (turnSession is StructuredSession && turnSession.endIsExact);
+      if (exact || end == TurnEnd.stopped || end == TurnEnd.closed) {
+        _lastTurnEnd = end;
+      }
+    }, onError: (Object _) {});
+    turn.metrics?.then((metrics) {
+      if (identical(_reportedTurn, turn)) _lastTurnMetrics = metrics;
+    }, onError: (Object _) {});
     late final StreamController<String> out;
     StreamSubscription<String>? source;
     (Object, StackTrace)? failure;
@@ -769,6 +917,15 @@ class InferenceChat {
           onError: (Object error, StackTrace stack) {
             if (failure != null) return;
             failure = (error, stack);
+            // A reply that fails its format still ended as the engine says.
+            engineFailed =
+                error is! IncompleteStructuredOutputException &&
+                error is! NonConformingStructuredOutputException;
+            if (engineFailed && identical(_reportedTurn, turn)) {
+              _lastTurnEnd = error is ContextLimitException
+                  ? TurnEnd.contextLimit
+                  : null;
+            }
             bound = Timer(chatTurnErrorEndTimeout, () => unawaited(finish()));
           },
           onDone: () => unawaited(finish()),
@@ -793,14 +950,19 @@ class InferenceChat {
 
   /// How [turn] ended, once its text has: null when the engine does not say,
   /// or does not say within [chatTurnErrorEndTimeout] (an engine that keeps
-  /// the SPI contract completes it with the text).
+  /// the SPI contract completes it with the text). Waits for [turn]'s metrics
+  /// as well, within the same time, so [lastTurnMetrics] is set when the turn
+  /// is over.
   static Future<TurnEnd?> _endOf(EngineTurn turn) async {
-    final end = turn.end;
-    if (end == null) return null;
+    final metrics = turn.metrics
+        ?.then<void>((_) {}, onError: (Object _) {})
+        .timeout(chatTurnErrorEndTimeout, onTimeout: () {});
     try {
-      return await end.timeout(chatTurnErrorEndTimeout);
+      return await turn.end?.timeout(chatTurnErrorEndTimeout);
     } on TimeoutException {
       return null;
+    } finally {
+      await metrics;
     }
   }
 
@@ -974,9 +1136,10 @@ class InferenceChat {
     }
   }
 
-  Future<ModelResponse> _generateCoreResponse() async {
+  Future<ModelResponse> _generateCoreResponse(TurnOptions? options) async {
     edgeAiLog('InferenceChat: Getting response from native model...');
-    final turn = startEngineTurn(session);
+    final toolChoice = options?.toolChoice ?? this.toolChoice;
+    final turn = startEngineTurn(session, options);
     final response = await _takingBackOnError(turn).join();
     final end = await _endOf(turn);
     final cleanedResponse = ModelThinkingFilter.cleanResponse(
@@ -1153,10 +1316,27 @@ class InferenceChat {
   /// Such a turn always runs core's path; [ChatTurnHooks.responses] is not
   /// called for it. Cancelling the subscription stops the generation.
   ///
+  /// [toolChoice] and [allowedTools] (names of this chat's tools) replace the
+  /// chat's for this turn; null = the chat's choice, all its tools. To force
+  /// one tool, pass [ToolChoice.required] and its name. [ArgumentError] for
+  /// either on a chat without tools, for an empty or unknown [allowedTools],
+  /// and for [allowedTools] with [ToolChoice.none]; [UnsupportedError] from an
+  /// engine that cannot apply them. The queued message stays queued.
+  ///
   /// Core implements this once for every engine (`@nonVirtual`); an engine
   /// changes a chat's turns through [ChatTurnHooks].
   @nonVirtual
-  Stream<ModelResponse> generateChatResponseAsync() {
+  Stream<ModelResponse> generateChatResponseAsync({
+    ToolChoice? toolChoice,
+    Set<String>? allowedTools,
+  }) {
+    final TurnOptions? options;
+    try {
+      options = _turnOptions(toolChoice, allowedTools);
+    } catch (error, stack) {
+      return Stream.error(error, stack);
+    }
+    _resetTurnReport();
     // A rebuild that failed earlier is this turn's error, not the closed
     // session's.
     if (_failedRebuild case (:final error, :final stack)) {
@@ -1166,7 +1346,10 @@ class InferenceChat {
     if ((_rebuildPending || _trimDeferred) && !_closed) {
       return () async* {
         await _runDeferredTrim();
-        yield* generateChatResponseAsync();
+        yield* generateChatResponseAsync(
+          toolChoice: options?.toolChoice,
+          allowedTools: options?.allowedTools,
+        );
       }();
     }
     _lastTurnTakenBack = false;
@@ -1176,10 +1359,17 @@ class InferenceChat {
     if (current != null && responseFormatOf(current) != null) {
       return _streamingTurn(_streamStructuredResponse);
     }
-    final hooked = current == null
-        ? null
-        : _hooks.responses(_engine(current), tokenBuffer: tokenBuffer);
-    if (hooked == null) return _streamingTurn(_streamCoreResponse);
+    final Stream<ModelResponse>? hooked;
+    try {
+      hooked = current == null ? null : _hookedTurn(current, options);
+    } catch (error, stack) {
+      // Without options the hooks' own error is thrown, as before.
+      if (options == null) rethrow;
+      return Stream.error(error, stack);
+    }
+    if (hooked == null) {
+      return _streamingTurn(() => _streamCoreResponse(options));
+    }
     _replayUnsent = false;
     return hooked;
   }
@@ -1206,8 +1396,9 @@ class InferenceChat {
     _throwIfRebuildFailed();
     // The same take-back and the same bounded wait after an error as a
     // plain turn; the format's own failures are not the engine failing.
+    final turn = startEngineTurn(session);
     final text = _takingBackOnError(
-      EngineTurn(text: responseInEngine(session), end: null),
+      turn,
       takesBack: (error) => switch (error) {
         IncompleteStructuredOutputException(
           end: TurnEnd.stopped,
@@ -1234,6 +1425,7 @@ class InferenceChat {
       failure = error;
       failureStack = stack;
     }
+    await _endOf(turn);
     final response = buffer.toString();
     // A turn stopped before any text was taken back: nothing to keep.
     if (failure != null && _lastTurnTakenBack) {
@@ -1287,10 +1479,12 @@ class InferenceChat {
   ) async* {
     await _runDeferredTrim();
     _streaming = true;
+    _runningTurns++;
     try {
       yield* body();
     } finally {
       _streaming = false;
+      _runningTurns--;
     }
   }
 
@@ -1314,7 +1508,8 @@ class InferenceChat {
     }
   }
 
-  Stream<ModelResponse> _streamCoreResponse() async* {
+  Stream<ModelResponse> _streamCoreResponse(TurnOptions? options) async* {
+    final toolChoice = options?.toolChoice ?? this.toolChoice;
     edgeAiLog('InferenceChat: Starting async stream generation');
     final buffer = StringBuffer();
 
@@ -1374,7 +1569,7 @@ class InferenceChat {
     // session's own chunks: the thinking filter below may hold back the end of
     // a prose chunk and join it to the next one. It is kept in sdkSwallowed, so
     // a call that cannot be read at end-of-stream still reaches the caller.
-    final turn = startEngineTurn(session);
+    final turn = startEngineTurn(session, options);
     final originalStream = _takingBackOnError(turn)
         .where((token) {
           if (!sdkPassthrough || !isSdkToolCallChunk(token)) return true;
@@ -1849,6 +2044,9 @@ class InferenceChat {
   /// driving this loop can surface its own terminal signal (e.g. AgentLoop's
   /// MaxIterationsEvent).
   ///
+  /// [toolChoice] and [allowedTools], as on [generateChatResponse], apply to
+  /// the first round only.
+  ///
   /// Errors: an exception from [onToolCall], or a result [jsonEncode] cannot
   /// write, is answered to the model (the call's siblings in that turn as not
   /// run) and then rethrown on the stream; so is an error from the generation
@@ -1860,6 +2058,8 @@ class InferenceChat {
     int maxToolTurns = 8,
     bool Function()? isCancelled,
     void Function()? onMaxToolTurns,
+    ToolChoice? toolChoice,
+    Set<String>? allowedTools,
   }) async* {
     if (maxToolTurns < 1) {
       // A cap below 1 would exit before any generation — the already-staged
@@ -1871,7 +2071,10 @@ class InferenceChat {
       if (isCancelled?.call() ?? false) return;
       final pending = <FunctionCallResponse>[];
       try {
-        await for (final r in generateChatResponseAsync()) {
+        await for (final r in generateChatResponseAsync(
+          toolChoice: turn == 0 ? toolChoice : null,
+          allowedTools: turn == 0 ? allowedTools : null,
+        )) {
           // Exhaustive over the sealed ModelResponse: a future subtype fails to
           // compile here instead of silently passing through as text.
           switch (r) {
@@ -2070,12 +2273,13 @@ class InferenceChat {
       : (message.imageBytes != null ? 1 : 0);
 
   /// What [message] adds to [currentTokens]: its text (and a call's
-  /// narration) as the session counts it, plus [_tokensPerImage] per image.
+  /// narration) as the session counts it, plus [_tokensPerImage] per image
+  /// and per video frame.
   /// Audio is not counted.
   Future<int> _tokensOf(Message message) async =>
       await session.sizeInTokens(message.text) +
       await _narrationTokens(message) +
-      _imageCount(message) * _tokensPerImage;
+      (_imageCount(message) + message.videoFrames.length) * _tokensPerImage;
 
   /// A call's narration, which the model generated. Counted on every engine,
   /// also where it is not replayed (Gemma 4, Llama, an engine that does not
@@ -2354,6 +2558,71 @@ class InferenceChat {
   Future<void> stopGeneration() {
     _stopAskedThisTurn = true;
     return inSessionEngine(session, session.stopGeneration);
+  }
+
+  /// Tokens the model's context holds now, counted by the engine; null when it
+  /// cannot say. [currentTokens] is the chat's estimate.
+  Future<int?> contextTokens() async =>
+      inSessionEngine(session, session.contextTokens);
+
+  /// A second chat with this one's history, options and engine context,
+  /// messages queued for the next turn included; afterwards the two are
+  /// independent. Close both. Leave this chat alone until the copy is there.
+  /// The copy's [lastTurnEnd] and [lastTurnMetrics]
+  /// are null.
+  ///
+  /// [UnsupportedError] on an engine that cannot copy a session (the history is
+  /// not replayed instead) and for a chat that is not from
+  /// [InferenceModel.openChat]; [StateError] while a turn runs and after
+  /// [close].
+  Future<InferenceChat> clone() async {
+    void check() {
+      if (_closed) throw StateError('The chat is closed.');
+      if (_runningTurns > 0) {
+        throw StateError('A chat cannot be cloned while a turn runs.');
+      }
+      _throwIfRebuildFailed();
+    }
+
+    check();
+    // A rebuild left for the next call: the session is not yet what the
+    // history says.
+    await _runDeferredTrim();
+    check();
+    final hooks = newTurnHooks;
+    if (hooks == null && _hooks.runtimeType != ChatTurnHooks) {
+      throw UnsupportedError(
+        'Only a chat from InferenceModel.openChat() can be cloned '
+        '(${_hooks.runtimeType})',
+      );
+    }
+    final copy =
+        InferenceChat(
+            sessionCreator: sessionCreator,
+            maxTokens: maxTokens,
+            tokenBuffer: tokenBuffer,
+            supportImage: supportImage,
+            supportAudio: supportAudio,
+            supportsFunctionCalls: supportsFunctionCalls,
+            maxFunctionBufferLength: maxFunctionBufferLength,
+            tools: _tools,
+            modelType: modelType,
+            enableThinking: enableThinking,
+            fileType: fileType,
+            toolChoice: toolChoice,
+            runtimeInjectsToolDeclarations:
+                _runtimeInjectsToolDeclarationsOverride,
+            turnHooks: hooks?.call(),
+          )
+          ..newTurnHooks = hooks
+          .._fullHistory.addAll(_fullHistory)
+          .._prefixes.addAll(_prefixes)
+          .._modelHistory.addAll(_modelHistory)
+          .._currentTokens = _currentTokens
+          .._toolsInstructionSent = _toolsInstructionSent
+          .._stagedFrom = _stagedFrom
+          .._replayUnsent = _replayUnsent;
+    return copy..session = await cloneSessionOf(session);
   }
 
   /// Closes the session, then [contextWindowChanges]. It does not wait for
@@ -2682,6 +2951,27 @@ base class ChatTurnHooks {
     InferenceModelSession session, {
     required int tokenBuffer,
   }) => null;
+
+  /// [responses] with [options] for this turn only, called instead of it when
+  /// the app set one. Only for a chat whose [responses] returns a stream, which
+  /// core then drops without listening to it. Throw [UnsupportedError] for an
+  /// option the engine cannot apply. Default: [UnsupportedError].
+  Stream<ModelResponse> responsesWith(
+    InferenceModelSession session, {
+    required int tokenBuffer,
+    required TurnOptions options,
+  }) => throw UnsupportedError(
+    'toolChoice and allowedTools for one message are not supported by this '
+    'chat on this engine (${session.runtimeType})',
+  );
+
+  /// How the turn [responses] ran ended, exactly, or null when the engine
+  /// cannot say. Core asks once its stream has ended: done, failed or
+  /// cancelled.
+  TurnEnd? lastTurnEnd(InferenceModelSession session) => null;
+
+  /// That turn's numbers, or null when the engine has none.
+  TurnMetrics? lastTurnMetrics(InferenceModelSession session) => null;
 
   /// The transcript, when the session keeps it itself; null = the chat's.
   /// When non-null, core's rebuilds replay this list (through

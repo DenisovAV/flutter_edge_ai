@@ -17,6 +17,7 @@ final class EmbeddingInput {
     this.text,
     List<Uint8List> images = const [],
     Uint8List? audio,
+    this.visionTokensPerImage,
   }) : images = List.unmodifiable([for (final image in images) _copy(image)]),
        audio = audio == null ? null : _copy(audio),
        _modalities = Set.unmodifiable({
@@ -40,10 +41,18 @@ final class EmbeddingInput {
   /// `UnsupportedEmbeddingCombinationException`, before anything is sent.
   /// Which engines combine parts is engine-defined (EmbeddingGemma 2 through
   /// flutter_edge_ai_litertlm does, natively and, from 1.13.2, on the web).
+  ///
+  /// [visionTokensPerImage] is the image budget of this request; null = the
+  /// embedder's. It needs an image ([ArgumentError]). The model refuses it
+  /// before anything is sent: with [UnsupportedError] when its engine takes
+  /// none per request, with [ArgumentError] naming the allowed values
+  /// otherwise. Vectors of one image under different budgets differ: compare
+  /// and store together only vectors of one budget.
   factory EmbeddingInput({
     String? text,
     List<Uint8List> images = const [],
     Uint8List? audio,
+    int? visionTokensPerImage,
   }) {
     if (text == null && images.isEmpty && audio == null) {
       throw ArgumentError('An EmbeddingInput needs at least one part.');
@@ -52,7 +61,19 @@ final class EmbeddingInput {
       _requireBytes(image, 'images');
     }
     if (audio != null) _requireBytes(audio, 'audio');
-    return EmbeddingInput._(text: text, images: images, audio: audio);
+    if (visionTokensPerImage != null && images.isEmpty) {
+      throw ArgumentError.value(
+        visionTokensPerImage,
+        'visionTokensPerImage',
+        'needs at least one image',
+      );
+    }
+    return EmbeddingInput._(
+      text: text,
+      images: images,
+      audio: audio,
+      visionTokensPerImage: visionTokensPerImage,
+    );
   }
 
   /// Text to embed. Empty text is valid: it embeds the task prefix and the
@@ -82,6 +103,9 @@ final class EmbeddingInput {
   /// The encoded audio clip, or null.
   final Uint8List? audio;
 
+  /// Tokens per image for this request; null = the embedder's.
+  final int? visionTokensPerImage;
+
   final Set<EmbeddingModality> _modalities;
 
   /// The modalities this input carries. Unmodifiable, never empty.
@@ -103,6 +127,8 @@ final class EmbeddingInput {
       if (images.isNotEmpty)
         'images(${[for (final i in images) i.length].join(', ')} bytes)',
       if (audio != null) 'audio(${audio!.length} bytes)',
+      if (visionTokensPerImage != null)
+        'visionTokensPerImage: $visionTokensPerImage',
     ];
     return 'EmbeddingInput(${parts.join(', ')})';
   }

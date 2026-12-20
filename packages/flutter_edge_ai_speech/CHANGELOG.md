@@ -1,5 +1,6 @@
 ## 0.8.0
 - Requires `litertlm_dart` `^0.21.0` and `flutter_edge_ai_litertlm` `^1.25.0`.
+- Needs Flutter 3.47.
 - Includes 0.7.4 (`closeModel`, catalog installs, Inflect Nano v2 fixed-length graphs).
 
 ## 0.8.0-dev.20261214

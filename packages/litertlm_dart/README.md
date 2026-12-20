@@ -992,31 +992,28 @@ Windows x64, NVIDIA's dispatch is kept apart from Intel's in a directory of
 its own, and a process that already loaded Intel's dispatch (in any isolate)
 refuses NVIDIA's, and the other way round; on Linux the two never meet
 (NVIDIA is x64 only, Qualcomm arm64 only).
-Run on an NVIDIA L4 on Linux x64; not yet on Windows.
+What has run: Gemma 4 E2B on an NVIDIA L4 on Linux x64, with the native
+libraries of `0.21.0-dev.20261205.1`. The libraries of this release, the cache
+placement below and Windows have not run on a GPU yet. LiteRT-LM allows the
+CPU beside the NPU and does not report a compiler plugin that failed, so a
+load can run on the CPU and still say `npu`: compare its speed with
+`Backend.cpu()`.
 
-NVIDIA's engine caches (the TensorRT engines its compiler plugin builds at
-the first load, and the dispatch's runtime cache) go under
-`EngineConfig.cacheDir`, in `nvidia/tensorrt_aot` and
-`nvidia/dispatch_runtime`. They are named through process environment
-variables (`LITERT_NVIDIA_TENSORRT_AOT_MODEL_PATH`,
+NVIDIA's engine caches go under `EngineConfig.cacheDir`, in
+`nvidia/tensorrt_aot` and `nvidia/dispatch_runtime`; without a cacheDir they go
+next to the model file, and `':nocache'` keeps none. They are named through
+process environment variables (`LITERT_NVIDIA_TENSORRT_AOT_MODEL_PATH`,
 `LITERT_NVIDIA_TENSORRT_AOT_CACHE_DIR`,
-`LITERT_NVIDIA_DISPATCH_RUNTIME_CACHE_DIR`), which this package sets right
-before an NVIDIA engine is created: the last NVIDIA load's cacheDir holds for
-every NVIDIA engine of the process, so two models with different cacheDirs in
-one process share the later one's, and NVIDIA loads in several isolates at
-once must be serialised by the app (creates in one isolate already run one at
-a time). An app that sets any of them (or the older
-`G4MODEL`, `LITERT_NVIDIA_TENSORRT_RUNTIME_CACHE_DIR`) keeps its own. Without a
-cacheDir, LiteRT-LM writes the caches next to the model file. On Windows the
-paths must be ASCII (NVIDIA's libraries open them in the ANSI code page): one
-that is not goes as its 8.3 short form, and a cacheDir with none keeps no
-engine cache (the engines are rebuilt at every load, said as a warning) rather
-than writing anywhere else.
-From 0.21.0-dev.20261211 (LiteRT-LM 258f40e6) LiteRT-LM also keeps the
-model it compiled on the device for the NPU: LiteRT writes the whole
-compiled model as a new file per entry into `EngineConfig.cacheDir` itself
-(not under `nvidia/`), or without a cacheDir into the model's folder when
-it is writable, with no size limit; delete old entries yourself.
+`LITERT_NVIDIA_DISPATCH_RUNTIME_CACHE_DIR`), which every NVIDIA load sets: the
+last load's cacheDir holds for every NVIDIA engine of the process, and the app
+must not load NVIDIA models in several isolates at once. An app that sets any
+of them (or the older `G4MODEL`, `LITERT_NVIDIA_TENSORRT_RUNTIME_CACHE_DIR`)
+before its first NVIDIA load keeps its own. On Windows the paths must be ASCII:
+one that is not goes as its 8.3 short form, and a cacheDir with none keeps no
+engine cache, with a warning.
+LiteRT-LM also keeps the model it compiled on the device: one new file per
+entry in `EngineConfig.cacheDir` itself, or without a cacheDir in the model's
+folder, with no size limit; delete old entries yourself.
 
 With `nvidia_npu: true` the build bundles four libraries into a Linux x64 or
 Windows x64 app, about 390 MB: LiteRT's NVIDIA dispatch and compiler plugin
@@ -1212,9 +1209,9 @@ files.pythonhosted.org that keeps its `packages/…` paths;
 two wheels under their PyPI names (the mirror is then not used, and the build
 says so), and `nvidia_npu_archives: <directory>` from one holding the
 release's `litertlm-nvidia-<target>.tar.gz`; the pinned sha256s are checked
-either way. `nvidia_tensorrt_rtx`, the name documented in
-`0.21.0-dev.20261205` (which refused it), fails the build with the line to
-move it to `nvidia_npu`, or, when it is false, to remove it.
+either way. `nvidia_tensorrt_rtx`, the define's name in
+`0.21.0-dev.20261205`, fails the build: rename it to `nvidia_npu`, or remove
+it.
 
 `macos_companions`, read up to litertlm_dart 0.19.1+4, is obsolete and
 ignored, with a warning. A define under the old key, which 0.19.x still read

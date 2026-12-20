@@ -1,7 +1,8 @@
 ## 1.25.0
 - Requires `litertlm_dart` `^0.21.0` (`native-v0.21.0`, `@litert-lm/core` 0.21.0) and `flutter_edge_ai` 2.9.3.
 - Skips `litertlm_dart` 0.21.0 end-of-turn stream chunks in native and web adapters.
-- Includes 1.24.1 (replayed histories by role, LFM2 models) and EXIF/QAIRT 2.53.
+- NPU: NVIDIA TensorRT-RTX (`nvidia_npu: true`, Linux x64 and Windows x64) and Apple Core AI (macOS 27).
+- Includes 1.24.1 (replayed histories by role, LFM2 models).
 
 ## 1.25.0-dev.20261214
 - Pre-release on `litertlm_dart` 0.21.0-dev.20261214 (LiteRT-LM main `d5077e4e`).

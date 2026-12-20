@@ -25,7 +25,7 @@
 // Visual C++ 2015-2022 runtime, which is asked for first.
 //
 // Hardware runs: Gemma 4 E2B on an NVIDIA L4, Linux x64, with the native
-// libraries of 0.21.0-dev.20261205. Later native builds, this package's cache
+// libraries of 0.21.0-dev.20261205.1. Later native builds, this package's cache
 // locations (nvidia_cache_env.dart) and Windows have not run on a GPU.
 //
 // LiteRT-LM creates an NPU engine with the CPU allowed beside it, and LiteRT

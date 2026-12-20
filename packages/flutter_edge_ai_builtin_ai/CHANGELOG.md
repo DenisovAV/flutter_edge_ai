@@ -1,3 +1,10 @@
+## 0.6.0
+- Chats report a stopped or closed turn and the time to the first text; needs core 2.9.4.
+- Web: `chat.contextTokens()` is the browser's own count.
+- `chat.clone()` on Android, iOS and macOS.
+- A video message is refused before anything is sent.
+- Needs Flutter 3.47.
+
 ## 0.5.0
 - Require `flutter_local_ai` ^0.6.0 and recognize Android `topP` support.
 

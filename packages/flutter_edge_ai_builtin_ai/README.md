@@ -155,7 +155,7 @@ await session.close();
 |---------|------------------------|-------------------------|----------------------|--------------------------|
 | Streaming responses | ✅ incremental | ✅ incremental | ⚠️ one final chunk | ✅ incremental |
 | Vision (image input) | ✅ | ✅ OS 27 + OS 27 SDK (text-only on OS 26) | ❌ | ❌ |
-| Audio input | ❌ | ❌ | ❌ | ❌ |
+| Audio and video input | ❌ | ❌ | ❌ | ❌ |
 | Function calling | ✅ (prompt-based) | ✅ (prompt-based) | ✅ (prompt-based) | ✅ (prompt-based) |
 | Thinking mode | ❌ | ❌ | ❌ | ❌ |
 | `sizeInTokens` | ✅ native token count | ✅ on OS 26.4+, built with Xcode 26.4+ (estimate otherwise) | ❌ estimate | ✅ `measureContextUsage` |
@@ -174,7 +174,7 @@ Windows, which exposes none at all — the count is a `text.length / 4` estimate
 On Web, `sizeInTokens` needs an **open session** (the Prompt API measures usage against one) and
 uses `measureContextUsage`, falling back to the legacy `measureInputUsage` on older Chrome builds.
 
-Audio input, LoRA, and `loraPath` throw `UnsupportedError` — the OS models expose none of them.
+Audio and video input, LoRA, and `loraPath` throw `UnsupportedError` — the OS models expose none of them.
 `enableThinking` is accepted for API parity and ignored, with a one-time log warning.
 
 An unset `temperature` or `topK` is sent as `0.8` or `1`, `flutter_local_ai`'s own defaults, so
@@ -189,6 +189,32 @@ are deliberately **not** forwarded to the OS runner: handing the same tools to b
 competing tool loops for one turn. Pass `supportsFunctionCalls: true` to `openChat` along with
 the `tools`: it defaults to `false` here. Gemini Nano handles single-turn calls; multi-turn agent
 chaining is not supported on Web (see `flutter_edge_ai_agent`).
+
+### What a turn reports, and copying a chat
+
+| | Android (Gemini Nano) | iOS / macOS (Apple FM) | Windows (Phi Silica) | Web (Prompt API) |
+|---|---|---|---|---|
+| `lastTurnEnd` | `stopped` and `closed` only | `stopped` and `closed` only | `stopped` and `closed` only | `stopped` and `closed` only |
+| `lastTurnMetrics` | `timeToFirstToken` only | `timeToFirstToken` only | null: the reply comes whole | `timeToFirstToken` only |
+| `contextTokens()` | null | null | null | the browser's count |
+| `chat.clone()` | ✅ | ✅ | ❌ `UnsupportedError` | ❌ `UnsupportedError` |
+
+The OS models give no finish reason and no token counts for a turn. A turn that
+ran to its end therefore has a null `lastTurnEnd`, also when `maxOutputTokens`
+cut it, and the token counts and the speed in `lastTurnMetrics` are always null.
+`timeToFirstToken` runs from the send to the first text. A stopped, closed or
+failed turn has no metrics.
+
+`clone()` opens a second OS session with the same options and gives it a
+snapshot of the conversation. The platform takes none while messages are queued:
+clone a chat that has had a turn before you add the next message, or it throws
+`UnsupportedError`. A chat with no turn yet is copied with its queued messages.
+While the OS still runs a turn whose stream was cancelled, `clone()` throws
+`flutter_local_ai`'s `LocalAiSessionBusyException`.
+
+Refused with `UnsupportedError` on every platform: `thinkingTokenBudget`,
+`visualTokenBudget`, `repetitionPenalty`, `toolChoice` or `allowedTools` for one
+message, and `Message.withVideo`.
 
 ### Typed responses (`responseFormat`)
 

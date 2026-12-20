@@ -11,13 +11,15 @@ import 'package:flutter_edge_ai/engine.dart'
         ModelFileType,
         ModelType,
         SessionMetrics,
-        TurnEnd;
+        TurnEnd,
+        TurnMetrics;
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_local_ai/flutter_local_ai.dart'
     show LocalAiSession, LocalAiContextOverflowEvent;
 import 'package:meta/meta.dart' show experimental, internal, protected;
 
-import 'structured_output.dart' show builtInWireSchema;
+import 'structured_output.dart'
+    show BuiltInPlatform, builtInWireSchema, currentBuiltInPlatform;
 
 /// A generation session on an OS built-in model, adapting flutter_local_ai's
 /// [LocalAiSession] to flutter_edge_ai's [InferenceModelSession].
@@ -69,15 +71,38 @@ base class BuiltInAiSession extends InferenceModelSession {
   /// Experimental: this is a `flutter_local_ai` type, so it may change with
   /// that package's next major release independently of this one.
   @experimental
-  LocalAiSession get localAiSession => _session;
+  LocalAiSession get localAiSession {
+    // What it generates is not seen here, so a copy must not skip it.
+    _mayHoldHistory = true;
+    return _session;
+  }
 
-  /// Refuses audio and an image without [supportImage]
+  /// Opens a session with this one's options, for [cloneSession]; set by the
+  /// model on a session of its own `openSession`.
+  @internal
+  Future<BuiltInAiSession> Function()? openCopy;
+
+  /// Messages added since the last turn was sent.
+  final _queued = <Message>[];
+
+  /// Whether the OS session may hold more than its instruction and [_queued].
+  bool _mayHoldHistory = false;
+
+  void _turnSent() {
+    _queued.clear();
+    _mayHoldHistory = true;
+  }
+
+  /// Refuses audio, a video and an image without [supportImage]
   /// ([UnsupportedError]), and more images than [maxNumImages]
   /// ([ArgumentError]).
   @override
   void validateMessage(Message message) {
     if (message.hasAudio) {
       throw UnsupportedError('Audio is not supported by built-in OS models');
+    }
+    if (message.videoFrames.isNotEmpty) {
+      throw UnsupportedError('Video is not supported by built-in OS models');
     }
     if (message.hasImage && !supportImage) {
       throw UnsupportedError('Enable vision before adding an image.');
@@ -110,28 +135,157 @@ base class BuiltInAiSession extends InferenceModelSession {
       }
     }
     await _session.addQueryChunk(prompt);
+    _queued.add(message);
   }
 
   // flutter_local_ai checks that the session is open before it returns, so a
   // closed session throws synchronously; here the failure is the future's
   // and the stream's, as on every other engine (B82).
   @override
-  Future<String> getResponse() => Future.sync(_session.getResponse);
+  Future<String> getResponse() => Future.sync(() {
+    _turnSent();
+    return _session.getResponse();
+  });
 
   @override
-  Stream<String> getResponseAsync() {
-    try {
-      return _session.getResponseAsync();
-    } catch (error, stack) {
-      return Stream.error(error, stack);
+  Stream<String> getResponseAsync() => startTurn().text;
+
+  /// How often [stopGeneration] was asked; a turn compares it with its start.
+  int _stops = 0;
+
+  /// One turn. The OS models report no finish reason and no token counts
+  /// (flutter_local_ai's last event only says done), so the exact end is known
+  /// for a stopped and a closed turn alone, and the metrics of a completed one
+  /// hold the time to the first text. Windows sends the whole reply at once:
+  /// no metrics there.
+  @override
+  EngineTurn startTurn() {
+    final report = Completer<({TurnEnd? end, TurnMetrics? metrics})>();
+    final clock = Stopwatch();
+    Duration? firstText;
+    var failed = false;
+    var ending = false;
+    StreamSubscription<String>? source;
+    late final StreamController<String> text;
+
+    void listen() {
+      final stopsBefore = _stops;
+      final closedBefore = isClosing;
+      _turnSent();
+      clock.start();
+      Stream<String> reply;
+      try {
+        reply = _session.getResponseAsync();
+      } catch (error, stack) {
+        reply = Stream.error(error, stack);
+      }
+      source = reply.listen(
+        (chunk) {
+          firstText ??= clock.elapsed;
+          text.add(chunk);
+        },
+        onError: (Object error, StackTrace stack) {
+          failed = true;
+          text.addError(error, stack);
+        },
+        onDone: () {
+          ending = true;
+          final end = failed
+              ? null
+              : _stops > stopsBefore
+              ? TurnEnd.stopped
+              : isClosing && !closedBefore
+              ? TurnEnd.closed
+              : null;
+          final timed =
+              !failed &&
+              end == null &&
+              firstText != null &&
+              currentBuiltInPlatform() != BuiltInPlatform.windows;
+          final metrics = timed
+              ? TurnMetrics(timeToFirstToken: firstText)
+              : null;
+          unawaited(
+            text.close().whenComplete(
+              () => report.complete((end: end, metrics: metrics)),
+            ),
+          );
+        },
+      );
     }
+
+    text = StreamController<String>(
+      onListen: listen,
+      onPause: () => source?.pause(),
+      onResume: () => source?.resume(),
+      onCancel: () async {
+        // Also runs after the done; only a cancel before it is a stop.
+        if (!ending) {
+          report.complete((
+            end: failed ? null : TurnEnd.stopped,
+            metrics: null,
+          ));
+        }
+        await source?.cancel();
+      },
+    );
+    return EngineTurn(
+      text: text.stream,
+      end: null,
+      exactEnd: report.future.then((r) => r.end),
+      metrics: report.future.then((r) => r.metrics),
+    );
   }
 
   @override
   Future<int> sizeInTokens(String text) => _session.sizeInTokens(text);
 
+  /// What the browser's Prompt API says its session holds; null natively,
+  /// where flutter_local_ai has no such count.
   @override
-  Future<void> stopGeneration() => _session.stopGeneration();
+  Future<int?> contextTokens() => _session.contextUsage();
+
+  @override
+  Future<void> stopGeneration() {
+    _stops++;
+    return _session.stopGeneration();
+  }
+
+  /// A session opened with the same options, holding a snapshot of this one's
+  /// conversation (Android, iOS and macOS; flutter_local_ai has none on Windows
+  /// and the web). The platform takes no snapshot while input is queued: the
+  /// queued messages are sent again to the copy of a session that had no turn
+  /// yet, and refused after one.
+  @override
+  @protected
+  Future<InferenceModelSession> cloneSession() async {
+    final openCopy = this.openCopy;
+    if (openCopy == null || !(await _session.features()).supportsSnapshots) {
+      return super.cloneSession();
+    }
+    final queued = List.of(_queued);
+    if (queued.isNotEmpty && _mayHoldHistory) {
+      throw UnsupportedError(
+        'Built-in AI cannot copy a conversation with messages queued for its '
+        'next turn: clone it before adding them',
+      );
+    }
+    final snapshot = queued.isEmpty ? await _session.exportSnapshot() : null;
+    final copy = await openCopy();
+    try {
+      if (snapshot != null) {
+        await copy._session.restoreSnapshot(snapshot);
+        copy._mayHoldHistory = _mayHoldHistory;
+      }
+      for (final message in queued) {
+        await copy.addQueryChunk(message);
+      }
+    } catch (_) {
+      await copy.close();
+      rethrow;
+    }
+    return copy;
+  }
 
   /// Built-in OS models expose no benchmark counters, so there is nothing
   /// truthful to report here. Empty metrics beat invented ones; use
@@ -184,6 +338,7 @@ final class StructuredBuiltInAiSession extends BuiltInAiSession {
     turn.text.onListen = () {
       // Ended before anyone listened (a close, a stop): nothing to send.
       if (turn.ended) return;
+      _turnSent();
       Future<String> reply;
       try {
         reply = _session.getStructuredResponse(builtInWireSchema(format));

@@ -42,7 +42,7 @@ engines your app uses:
 ```
 dependencies:
   flutter_edge_ai: ^2.9.4
-  flutter_edge_ai_builtin_ai: ^0.5.0   # OS/browser built-in AI
+  flutter_edge_ai_builtin_ai: ^0.6.0   # OS/browser built-in AI
 ```
 
 ```dart
@@ -166,7 +166,7 @@ await session.close();
 | Streaming | ✅ | ✅ | ⚠️ one final chunk | ✅ |
 | Function calling | ✅ prompt-based | ✅ prompt-based | ✅ prompt-based | ✅ prompt-based |
 | Vision (image input) | ✅ | ⚠️ OS 27 + an OS 27 SDK only; text-only on OS 26 | ❌ | ❌ |
-| Audio · Thinking · LoRA | ❌ | ❌ | ❌ | ❌ |
+| Audio · Video · Thinking · LoRA | ❌ | ❌ | ❌ | ❌ |
 | `sizeInTokens` | ✅ native count | ✅ on OS 26.4+, built with Xcode 26.4+ (estimate otherwise) | ❌ estimate | ✅ `measureContextUsage` |
 | `maxOutputTokens` | ✅ | ✅ | ❌ ignored | ❌ ignored (warns once) |
 
@@ -194,6 +194,32 @@ await session.close();
   model is created, not when the first image is sent.
 - **Edge** runs Phi-4-mini with a context window of 9216 tokens; streaming,
   stopping and `measureContextUsage` work through the same calls.
+
+## What a turn reports, and copying a chat
+
+| | Android (Gemini Nano) | iOS / macOS (Apple FM) | Windows (Phi Silica) | Web (Prompt API) |
+|---|---|---|---|---|
+| `lastTurnEnd` | `stopped` and `closed` only | `stopped` and `closed` only | `stopped` and `closed` only | `stopped` and `closed` only |
+| `lastTurnMetrics` | `timeToFirstToken` only | `timeToFirstToken` only | null: the reply comes whole | `timeToFirstToken` only |
+| `contextTokens()` | null | null | null | the browser's count |
+| `chat.clone()` | ✅ | ✅ | ❌ `UnsupportedError` | ❌ `UnsupportedError` |
+
+The OS models give no finish reason and no token counts for a turn. A turn that
+ran to its end therefore has a null `lastTurnEnd`, also when `maxOutputTokens`
+cut it, and the token counts and the speed in `lastTurnMetrics` are always null.
+`timeToFirstToken` runs from the send to the first text. A stopped, closed or
+failed turn has no metrics.
+
+`clone()` opens a second OS session with the same options and gives it a
+snapshot of the conversation. The platform takes none while messages are queued:
+clone a chat that has had a turn before you add the next message, or it throws
+`UnsupportedError`. A chat with no turn yet is copied with its queued messages.
+While the OS still runs a turn whose stream was cancelled, `clone()` throws
+`flutter_local_ai`'s `LocalAiSessionBusyException`.
+
+Refused with `UnsupportedError` on every platform: `thinkingTokenBudget`,
+`visualTokenBudget`, `repetitionPenalty`, `toolChoice` or `allowedTools` for one
+message, and `Message.withVideo`.
 
 ## Web setup
 

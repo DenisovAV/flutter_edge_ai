@@ -385,6 +385,8 @@ base class BuiltInAiModel extends InferenceModel {
       onClose: _openSessions.remove,
       responseFormat: responseFormat,
     );
+    created.openCopy = () async =>
+        await openEngineSession(request) as BuiltInAiSession;
     _openSessions.add(created);
     return created;
   }

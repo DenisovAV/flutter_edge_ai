@@ -53,7 +53,7 @@ larger chunk just because the model file declares a larger context.
 
 ```
 dependencies:
-  flutter_edge_ai: ^2.9.3
+  flutter_edge_ai: ^2.9.4
   flutter_edge_ai_litertlm: ^1.24.1
   flutter_edge_ai_embeddings: ^2.3.3 # tokenizers for .tflite / .onnx models
   flutter_edge_ai_rag: ^1.3.0

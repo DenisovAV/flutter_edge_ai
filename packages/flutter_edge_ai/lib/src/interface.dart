@@ -488,9 +488,11 @@ abstract base class InferenceModel {
   ///
   /// [visualTokenBudget] caps vision tokens per image for this session.
   /// A smaller budget can speed up image processing at the cost of detail.
-  /// Omit it for the model default. Native LiteRT-LM with Gemma 4 accepts
-  /// budgets supported by the loaded vision encoder. Unsupported engines
-  /// throw [UnsupportedError]. Invalid budgets throw [ArgumentError].
+  /// Omit it for the model default. Native LiteRT-LM with Gemma 4 takes the
+  /// budgets of the model file's vision encoder (70, 140 and 280 for Gemma 4
+  /// E2B). Another value, or a budget on a session without images, throws
+  /// [ArgumentError]; a model or engine without budgets throws
+  /// [UnsupportedError].
   ///
   /// [responseFormat] — what every reply of the session must be. Core checks
   /// each reply: a turn that ends before the value is complete (the output
@@ -573,7 +575,8 @@ abstract base class InferenceModel {
       }
       if (!supportsVisualTokenBudget) {
         throw UnsupportedError(
-          '$runtimeType does not support visualTokenBudget',
+          'visualTokenBudget is not supported by this model on this engine '
+          '($runtimeType)',
         );
       }
     }

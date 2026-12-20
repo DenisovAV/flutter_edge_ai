@@ -137,7 +137,7 @@ text-to-image on the same llamadart:
 
 ```
 dependencies:
-  flutter_edge_ai: ^2.9.3
+  flutter_edge_ai: ^2.9.4
   flutter_edge_ai_llama: ^0.5.0
 ```
 

@@ -369,29 +369,25 @@ Future<OnDeviceNpuCompile?> liteRtLmOnDeviceNpuCompile({
   required LiteRtLmNpuHost host,
 }) async {
   final abi = host.abi;
-  if (backend != BackendKind.npu ||
-      bundle == null ||
+  if (bundle == null ||
       !bundle.isComplete ||
-      bundle.isCompiledForNpu ||
-      bundleIsGpuArtisan(bundle) ||
-      !NpuStack.forAbi(abi).any((v) => v.compilesGenericBundles)) {
+      !liteRtLmGenericBundleOnNpu(
+        backend: backend,
+        bundle: bundle,
+        loadNpuTarget: null,
+        abi: abi,
+      )) {
     return null;
   }
-  final loadNpuTarget = liteRtLmLoadNpuTarget(
+  // An encoder compiled for an NPU decides the vendor instead.
+  final encoderTarget = liteRtLmLoadNpuTarget(
     path: path,
     bundle: bundle,
     supportImage: supportImage,
     supportAudio: supportAudio,
     abi: abi,
   );
-  if (!liteRtLmGenericBundleOnNpu(
-    backend: backend,
-    bundle: bundle,
-    loadNpuTarget: loadNpuTarget,
-    abi: abi,
-  )) {
-    return null;
-  }
+  if (encoderTarget != null) return null;
   return onDeviceNpuCompileOf(
     await chooseNpuVendor(target: null, host: host, genericBundle: true),
   );
@@ -686,11 +682,12 @@ final class Engine {
       declaredRead: declared.read,
       backend: kind,
       abi: abi,
-      // A vendor that compiles the model on the device (NVIDIA) gets the
-      // CPU/GPU floor whether the bundle was read as generic or not read.
+      // A model the vendor compiles on the device (NVIDIA) gets the CPU/GPU
+      // floor, an unread file included; one compiled ahead of time does not.
       genericBundle:
-          genericOnNpu ||
-          (npu is NpuChosen && npu.vendor.compilesGenericBundles),
+          npu is NpuChosen &&
+          npu.vendor.compilesGenericBundles &&
+          !(bundle?.isCompiledForNpu ?? false),
     );
     final maxTokens = resolved.context;
 

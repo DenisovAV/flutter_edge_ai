@@ -433,6 +433,17 @@ void main() {
     },
   );
 
+  test('a bundle compiled for NVIDIA keeps the context it was asked for, as '
+      'on every other NPU', () async {
+    host = _Host(abiName: 'linux_x64', npuShips: true);
+    debugEngineHost = host;
+    final file = write('nv.litertlm', _bundle(npu: ('NVIDIA', 'tensorrt-rtx')));
+    final npu = await create(file, backend: Backend.npu(), maxNumTokens: 896);
+    expect(host.prepared, [NpuStack.nvidiaTensorRtRtx]);
+    expect(host.creates.single.maxTokens, 896);
+    await npu.close();
+  });
+
   test("NVIDIA's engine caches go under the engine's cacheDir: set for an "
       'NPU load on NVIDIA with a cacheDir, before the create; not without '
       'one, not on the GPU, not for another vendor', () async {

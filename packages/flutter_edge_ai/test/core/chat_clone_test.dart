@@ -683,6 +683,28 @@ void main() {
       }
     });
 
+    test('StateError in the same tick as a listen to '
+        'generateChatResponseWithTools', () async {
+      final m = model();
+      final chat = await m.openChat(
+        supportsFunctionCalls: true,
+        tools: const [Tool(name: 'get_time', description: 'Time.')],
+      );
+      await chat.addQueryChunk(_question);
+      final text = StreamController<String>();
+      (chat.session as _Session).nextText = text.stream;
+      final done = Completer<void>();
+      chat
+          .generateChatResponseWithTools(onToolCall: (_) async => const {})
+          .listen((_) {}, onDone: done.complete);
+      await expectLater(chat.clone(), _whileATurnRuns);
+      expect(m.engineOpened, hasLength(1));
+      text.add('Hi');
+      await text.close();
+      await done.future;
+      await chat.clone();
+    });
+
     test('works inside onToolCall: the round before it has ended', () async {
       final chat = await model().openChat(
         supportsFunctionCalls: true,

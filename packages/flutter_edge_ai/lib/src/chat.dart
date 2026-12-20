@@ -255,10 +255,10 @@ class InferenceChat {
 
   /// How the last turn ended; null before the first turn and while one runs.
   ///
-  /// Also null when the engine cannot say exactly ([EngineTurn.exactEnd]);
-  /// [TurnEnd.stopped] and [TurnEnd.closed] are always reported. A chat whose
-  /// turns the engine runs itself reports what [ChatTurnHooks.lastTurnEnd]
-  /// says. A turn refused with [ContextLimitException] is
+  /// Also null when the engine failed the turn, and when it cannot say exactly
+  /// ([EngineTurn.exactEnd]), except [TurnEnd.stopped] and [TurnEnd.closed].
+  /// A chat whose turns the engine runs itself reports what
+  /// [ChatTurnHooks.lastTurnEnd] says. A turn refused with [ContextLimitException] is
   /// [TurnEnd.contextLimit] on every engine. After
   /// [generateChatResponseWithTools] it is the last round's.
   TurnEnd? get lastTurnEnd => _report.end;
@@ -2596,11 +2596,12 @@ class InferenceChat {
   ///
   /// [UnsupportedError] on an engine that cannot copy a session (the history is
   /// not replayed instead) and for a chat that is not from
-  /// [InferenceModel.openChat]; [StateError] while a turn runs, after [close],
-  /// and when the model's `maxConcurrentSessions` are open.
+  /// [InferenceModel.openChat]; [StateError] while a turn runs (a cancelled
+  /// stream's runs until its `cancel()` completes), after [close], and when the
+  /// model's `maxConcurrentSessions` are open.
   Future<InferenceChat> clone() async {
     // A stream listened to in this same tick starts its turn first.
-    await null;
+    await Future<void>.delayed(Duration.zero);
     if (_closed) throw StateError('The chat is closed.');
     if (_runningTurns > 0) {
       throw StateError('A chat cannot be cloned while a turn runs.');

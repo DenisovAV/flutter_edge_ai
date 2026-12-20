@@ -543,9 +543,9 @@ The module's `EmbeddingEngine` is what EmbeddingGemma 2 embedders run on in
 the browser, on WebGPU — text, images, audio and combined inputs. A page
 without `window.litertLm` fails the embedder's load with an
 `EmbeddingLoadException` naming the line, and so does a browser without
-WebGPU: there is no CPU fallback, because the CPU (WebAssembly) path of
-`@litert-lm/core` 0.21.0 takes 110–225 s to load these bundles and 9–12 s per
-short text.
+WebGPU: there is no CPU fallback, because the CPU (WebAssembly) path takes
+110–225 s to load these bundles and 9–12 s per short text (measured on
+`@litert-lm/core` 0.20.0).
 An LLM and an embedder on the same page share one WebAssembly module and one
 WebGPU device, and take turns: an embedding waits while a reply is being
 generated, and a reply waits for an embedding in progress. The module has 4 GB

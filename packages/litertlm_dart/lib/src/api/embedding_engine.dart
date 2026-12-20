@@ -202,9 +202,8 @@ Future<LiteRtLmEmbeddingConfig> embedderConfigFor(
           'runs.',
         );
       }
-      // Apple Core AI and NVIDIA TensorRT-RTX have run LLMs only: an
-      // EmbeddingGemma 2 bundle there is refused until a run measures it, as
-      // an unmeasured GPU host is.
+      // An NPU where EmbeddingGemma 2 has not run is refused, as an
+      // unmeasured GPU host is.
       if (!embeddingGemma2NpuMeasured(vendor)) {
         refuse(
           '$file is compiled for the $target NPU. EmbeddingGemma 2 on the '

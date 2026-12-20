@@ -2312,7 +2312,7 @@ class LiteRtLmFfiClient {
     if (missingEntry.isNotEmpty) {
       throw StateError(
         'StreamProxy does not export ${missingEntry.join(', ')}: this native '
-        'bundle predates LiteRT-LM C API 1.0, which this '
+        'bundle predates LiteRT-LM C API 1.2, which this '
         'litertlm_dart release needs. A stale local prebuilt under '
         'native/litert_lm/prebuilt/ or in the native cache is the usual cause.',
       );
@@ -2713,7 +2713,7 @@ class LiteRtLmFfiClient {
             'stream_proxy_free_string',
           );
     } catch (error, stack) {
-      // A StreamProxy without the C API 1.0 entry points is not a build this
+      // A StreamProxy without the entry points above is not a build this
       // release drives.
       _bindings = null;
       Error.throwWithStackTrace(markLibraryLoadFailure(error), stack);

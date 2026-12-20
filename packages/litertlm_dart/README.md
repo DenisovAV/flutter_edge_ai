@@ -258,7 +258,7 @@ On the web (`@litert-lm/core` 0.21.0) a session takes text only ("inputs_array[0
 must be a string"), decodes whole replies and does not stream;
 `generateContent` holds the page lock across its prefill and decode.
 `cancelProcess` ends a decode there as natively, with the text it had
-(measured 8-21 ms after the cancel on WebGPU).
+(8-21 ms after the cancel on WebGPU, measured on 0.20.0).
 
 ```dart
 import 'package:litertlm_dart/litertlm_dart.dart';
@@ -611,8 +611,8 @@ both are an unset budget here), caps the first channel the bundle declares
   (LiteRT-LM 0.20 fixed #2080; measured on macOS arm64 CPU and Metal, Linux
   x64 CPU and a Tesla T4, Windows x64 CPU and an Arc B390, and Android
   Adreno 830 and Mali-G715, GPU and CPU; not measured on iOS, Linux arm64 or
-  PowerVR). On the web `@litert-lm/core` 0.21.0 gives each
-  conversation and each `Session` its own sampler too (measured on WebGPU in
+  PowerVR). On the web `@litert-lm/core` gives each
+  conversation and each `Session` its own sampler too (0.20.0 on WebGPU in
   Chrome 158 on macOS with Gemma 4 E2B's GPU export; the WebAssembly backend
   not measured). On the NPU the executor decodes greedily
   whatever is sent, and an explicit sampler there prints a warning.
@@ -1289,9 +1289,9 @@ handed over with the same lines. Another library that loads its own copy of
 release reads only `window.litertLm`, but two runtimes sharing the GPU and the
 page's memory is not tested.
 
-What differs on the web, measured with Gemma 4 E2B's GPU export on
-`@litert-lm/core` 0.21.0 in Chrome 158 (2026-11-25), and on 0.19.0 in
-Chrome 157 before it (2026-11-23):
+What differs on the web, measured with Gemma 4 E2B's GPU export on the
+0.20.0 runtime in Chrome 158 (2026-11-25), and on 0.19.0 in Chrome 157
+(2026-11-23), unless another version is named:
 
 - **Images and audio** run with a `visionBackend` (GPU or CPU) and an
   `audioBackend` (CPU or GPU). A part goes as its bytes (`Content.imageBytes`,
@@ -1315,29 +1315,19 @@ Chrome 157 before it (2026-11-23):
   history holding a part it cannot replay ends the conversation with a
   `TurnFailedException` that says to open a new one.
 - **A message that does not fit.** When the runtime refuses a message for
-  its size ("Input token ids are too long." or "Max number of tokens
-  reached, the context window is full.", 0.19.0 and 0.20.0), the turn fails with
-  `ContextFullException`, as natively, and the message is left out: the next
-  message goes to a conversation rebuilt without it, so a shorter one is
-  answered. When the history alone fills the window (the conversation held
-  `maxNumTokens` tokens), or leaves no room for the shortest message, no
-  rebuild can take it, and that turn and every later one fail with
-  `ContextFullException` without being sent, as natively a conversation with
-  no room left ends every turn at the context limit; nothing is truncated.
-  Natively the shortest input is read from the model file; the web cannot
-  read it, so it learns a lower bound from the runtime's refusals ("Input
-  token ids are too long… X >= Y" counts what that call would prefill: on a
-  rebuilt conversation's first call the replayed history and the message) —
-  that count less the history and the message's UTF-8 bytes, learnt only
-  when the history has a count (a conversation it replaced had prefilled) —
-  and takes a
-  room within that bound plus one token as none. The bound is low by the
-  bytes a token spans, so a conversation one or two tokens from that point
-  may be told to send a shorter message once more before it ends. A reply that fills the window ends normally (0.19.0
-  and 0.20.0 report nothing), so the turn after it is the one refused. A stopped generation that
-  does not end within 30 s, after a stop or a close, makes the page unusable
-  for LiteRT-LM (the module may still be suspended in it): the turn,
-  `close()` and every later call fail and say so.
+  its size, the turn fails with `ContextFullException`, as natively, and the
+  message is left out: the next message goes to a conversation rebuilt
+  without it, so a shorter one is answered. When the refusal's token counts
+  say that no message fits beside the history, that turn and every later one
+  fail with `ContextFullException` without being sent, as natively a
+  conversation with no room left ends every turn at the context limit;
+  nothing is truncated. A message with an image, audio or a tool result ends
+  the conversation only when the history fills the window. A reply that fills
+  the window ends normally, so the turn after it is the one refused.
+- **A stuck stop.** A stopped generation that does not end within 30 s, after
+  a stop or a close, makes the page unusable for LiteRT-LM (the module may
+  still be suspended in it): the turn, `close()` and every later call fail
+  and say so.
 - **Tool results go as user text.** Each result of a turn's tool calls goes
   as `Tool <name> returned: <JSON>` (with a call id,
   `Tool <name> (call <id>) returned: <JSON>`), one per line, in one user
@@ -1376,7 +1366,7 @@ Chrome 157 before it (2026-11-23):
   option scoring, `benchmark()`, `Conversation.getBenchmarkInfo()`,
   `readBundleInfo`, `readBundleGenericData`, `ModelSync` and `Content.videoFrames`. `EngineConfig.backend` defaults to `Backend.gpu()` on the web (passing `Backend.cpu()` fails Gemma 4's GPU export at the first send: "Environment was not initialized during streaming.").
 - **EmbeddingGemma 2** runs on WebGPU only: the CPU (WebAssembly) path of
-  `@litert-lm/core` 0.21.0 loads the bundles but is too slow to use (load
+  `@litert-lm/core` loads the bundles but is too slow to use (0.20.0: load
   110-225 s, then 9-12 s per short text on the page's main thread, about 80
   times WebGPU; 0.19.0 could not load them at all), so `Backend.cpu` is
   refused; `EmbeddingEngineConfig.backend` defaults to `Backend.gpu()` on the
@@ -1388,8 +1378,8 @@ Chrome 157 before it (2026-11-23):
   `maxInputLength` above the largest text signature (8192) is refused, as
   natively.
 - **`EngineConfig.visualTokenBudget`** cannot be checked against the
-  bundle's budgets on the web: `@litert-lm/core` 0.21.0 takes any (70 and 100
-  were both read back and answered); unset, it is 280.
+  bundle's budgets on the web: `@litert-lm/core` takes any (70 and 100
+  were both read back and answered on 0.20.0); unset, it is 280.
 - **One module per page.** An LLM and an embedder share the page's
   WebAssembly module (4 GB) and WebGPU device: their calls take turns, and
   their memory adds up. The 440m with images loads next to Gemma 4 E2B's GPU

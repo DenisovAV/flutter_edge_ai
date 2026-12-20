@@ -322,7 +322,7 @@ class EngineHost {
 /// bundle read and compiled for no NPU, not a GPU_ARTISAN build, no encoder
 /// compiled for an NPU deciding the vendor ([loadNpuTarget],
 /// `liteRtLmLoadNpuTarget`), and such a vendor serving [abi]. The one rule
-/// [Engine.create] and flutter_edge_ai_litertlm's candidate list share.
+/// [Engine.create] and the code that lists a load's backends share.
 bool liteRtLmGenericBundleOnNpu({
   required BackendKind? backend,
   required BundleInfo? bundle,

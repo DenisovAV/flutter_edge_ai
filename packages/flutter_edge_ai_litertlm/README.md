@@ -130,8 +130,8 @@ field by field. `topK: 1` or `temperature: 0` decodes greedily. Before core
   #2080](https://github.com/google-ai-edge/LiteRT-LM/issues/2080)).
 - On web the file's sampler is not read, so unset values come from the family
   defaults. The values you pass are applied; before 1.12.0 web dropped them.
-  Each session gets its own sampler there too (`@litert-lm/core` 0.21.0,
-  measured on WebGPU with Gemma 4 E2B's GPU export in Chrome 158 on macOS;
+  Each session gets its own sampler there too (measured
+  on the 0.20.0 runtime on WebGPU with Gemma 4 E2B's GPU export in Chrome 158 on macOS;
   the WebAssembly backend not measured).
 - On the NPU decoding is greedy whatever you pass; a one-time warning says so
   when you set any value.
@@ -656,7 +656,7 @@ final vector = await embedder.embed(
     Linux arm64 are not measured. `npu` is refused
     for this bundle: the NPU runs the per-SoC bundles
     ([below](#embeddinggemma-2-on-a-qualcomm-npu)). The web has no CPU path for
-  these bundles: the CPU (WebAssembly) backend of `@litert-lm/core` 0.21.0
+  these bundles: the CPU (WebAssembly) backend of `@litert-lm/core`
   loads them but is far too slow to use, so a browser without WebGPU (no
   `navigator.gpu`, or no GPU adapter) fails `getActiveEmbedder()` with an
   `EmbeddingLoadException` that says so, before any engine is created. Web
@@ -788,7 +788,7 @@ page.
   do, so give an image store an id that names the budget: the text profile id
   plus `-vis140` (or `-vis70`).
 - **Next to an LLM on the web** the vision encoder loads beside Gemma 4 E2B's
-  GPU export on `@litert-lm/core` 0.21.0: see
+  GPU export: see
   [Web setup](#web-setup-early-preview).
 - **Cost** (CPU, measured): a 388 MB bundle; at every load the engine writes a
   218 MB vision weight cache next to the 71 MB text cache in the app's cache
@@ -1160,9 +1160,9 @@ more of the module needs no new line. A page without `window.litertLm` fails
 the model's or the embedder's load with an error that quotes the line (on a
 page that still sets the old `window.Engine` and `window.EmbeddingEngine`
 globals, the lines it replaces; see MIGRATION.md). A browser without WebGPU
-fails the embedder's load too, with no fallback here (the CPU path of
-`@litert-lm/core` 0.21.0 loads these bundles but takes 110-225 s to load and
-9-12 s per short text). A page whose `@litert-lm/core` lacks a member or call
+fails the embedder's load too, with no fallback here (the CPU path
+loads these bundles but takes 110-225 s to load and 9-12 s per short text,
+measured on the 0.20.0 runtime). A page whose `@litert-lm/core` lacks a member or call
 litertlm_dart makes is refused, naming it and 0.21.0. Another library that
 loads its own copy of `@litert-lm/core` from another URL (llamadart's
 LiteRT-LM loader, for one) puts a second runtime in the page: only

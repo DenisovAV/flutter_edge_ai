@@ -15,7 +15,8 @@
 //
 // Run, one GPU workload at a time:
 //   flutter test integration_test/litertlm_core_294_test.dart -d macos
-// CPU by default; --dart-define=CORE294_BACKEND=gpu for the GPU backend.
+// CPU by default; --dart-define=CORE294_BACKEND=gpu for the GPU backend, npu
+// with the bundle of that NPU in --dart-define=LLM_MODEL_FILE=<path>.
 //
 // No setUp (Rule 6b): each body loads what it needs first.
 
@@ -34,6 +35,7 @@ import 'inference_test_helpers.dart' show registerTestEngines;
 import 'voice_test_helpers.dart' show stagedModelPath;
 
 const _modelFileName = 'gemma-4-E2B-it.litertlm';
+const _llmFile = String.fromEnvironment('LLM_MODEL_FILE');
 const _file440m = String.fromEnvironment('EG2_440M_MODEL_FILE');
 const _file740m = String.fromEnvironment('EG2_740M_MODEL_FILE');
 const _videoFile = String.fromEnvironment('VIDEO_MODEL_FILE');
@@ -101,7 +103,9 @@ Future<InferenceModel> _load(
 
 Future<InferenceModel> _ensureGemma() async {
   if (_gemma case final model?) return model;
-  final path = await stagedModelPath(_modelFileName);
+  final path = _llmFile.isNotEmpty
+      ? _llmFile
+      : await stagedModelPath(_modelFileName);
   expect(path, isNotNull, reason: 'stage $_modelFileName (see the header)');
   return _gemma = await _load(path!, ModelType.gemma4);
 }

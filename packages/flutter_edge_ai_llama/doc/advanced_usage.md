@@ -30,8 +30,9 @@ or negative temperatures, top-k below 1, and top-p outside `(0, 1]` throw
 from 0.001 to 100 (natively over the last 64 tokens); another value throws
 `ArgumentError`.
 Unset, llamadart's own 1.1 applies; pass 1.0 for none. It counts the prompt's
-tokens too, except when tools or a response format attach a grammar: then only
-the reply counts (LFM2's automatic tool calls still count the prompt).
+tokens too, except in a conversation with an image or audio, and when tools or a
+response format attach a grammar: then only the reply counts (LFM2's automatic
+tool calls still count the prompt).
 
 ## Tools and thinking
 
@@ -112,8 +113,8 @@ null.
 | `tokensPerSecond` | Tokens decoded after the first text over the time after it; prefill is not in it |
 | `contextTokens()` | The last turn's prompt and reply; null before the first turn, after a replayed history, while a turn runs and after a stopped or failed one |
 
-A stopped or failed turn has no metrics. `TurnEnd.endOfSequence` can also be a
-reply cut short: llamadart reports no error when llama.cpp fails to decode a
+A stopped or failed turn has no metrics. Natively `TurnEnd.endOfSequence` can
+also be a reply cut short: llamadart reports no error when llama.cpp fails to decode a
 token mid-reply. In a chat with tools, a reply cut at `maxOutputTokens` or by a
 full context throws `StateError`, because a tool call in it may be incomplete.
 On the web the bridge does not say why

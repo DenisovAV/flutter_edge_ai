@@ -274,7 +274,8 @@ From 0.6.0 a GGUF chat supports:
   Harmony and Muse templates refuse it.
 - [`repetitionPenalty`](/docs/getting-started#sampling) from 0.001 to 100,
   natively over the last 64 tokens. Unset, llamadart's own 1.1 applies. The
-  prompt does not count when tools or a response format attach a grammar.
+  prompt does not count in a conversation with an image or audio, or when tools
+  or a response format attach a grammar, LFM2's automatic tool calls excepted.
 
 `visualTokenBudget` and `Message.withVideo` throw `UnsupportedError`.
 

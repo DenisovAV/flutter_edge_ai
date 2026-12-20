@@ -732,6 +732,7 @@ conversation, a second send while a reply streams).
 | `LiteRtLmLibraryException` | libLiteRtLm did not load, or is not a build this release drives |
 | `ContextFullException` | a message did not fit what the context window had left |
 | `ConversationClosedException` | the conversation or its engine closed while a reply streamed |
+| `HttpRangeStatusException` | a server answered `ModelSync`'s range request with a status or a range it cannot use |
 | `TurnFailedException` | native failed the turn; or a reply chunk could not be read, and the stream goes on |
 | `ConstraintUnsupportedException` | a response format is not supported on this host and backend, its schema does not compile, or it is combined with a thinking budget |
 | `EmbedderLoadException`, `EmbedderInputTooLongException`, `EmbedderEngineException` | the embedding engine's |
@@ -791,6 +792,32 @@ counterpart: LiteRT-LM's C API has no getter for the runtime's mark
 durations (Kotlin's JNI reads them from C++), so the result carries the C
 API's numbers, as Swift's `BenchmarkInfo`.
 
+## Updating a model
+
+`ModelSync` (native only) brings a `.litertlm` file up to date by downloading
+only the sections that changed, over HTTP `Range` requests:
+
+```dart
+final remote = ModelSync.createHttpRangeFetcher(
+  Uri.parse('https://example.com/model.litertlm'),
+);
+final plan = await ModelSync.planSync(modelPath, remote);
+print('${plan.bytesToDownload} of ${plan.totalRemoteSize} bytes to download');
+// The same path twice: replaced once the new file is complete.
+await ModelSync.updateModel(modelPath, modelPath, remote);
+```
+
+- A section is reused when both files state the same `sha256` for it in their
+  headers. A file whose sections have none is downloaded in full, and so is one
+  with 80% or more of its bytes changed (`SyncOptions.fullDownloadThreshold`).
+- `ModelSync.cacheSync(cacheDir, modelId, remote)` keeps one file per model
+  and returns its path. When the remote cannot be reached and the cached file
+  is valid, it returns that file and prints a warning; a failed TLS handshake
+  or a 4xx status other than 408 is thrown.
+- A server that ignores `Range` is asked once more for the whole file.
+- On Windows the paths must be ASCII unless the process code page is UTF-8
+  (an `ArgumentError` otherwise).
+
 ## Differences from the Kotlin and Swift APIs
 
 | | Kotlin / Swift | litertlm_dart |
@@ -806,6 +833,7 @@ API's numbers, as Swift's `BenchmarkInfo`.
 | Tokenizer | — | `Engine.tokenize`, `detokenize` |
 | Option scoring | — | `Engine.scoreTargets`: the exact log-probability of each target as a continuation |
 | Constrained decoding | `ResponseFormat` per message, after `ConversationConfig.enableResponseFormat` | `ConversationConfig.responseFormat`, for every message |
+| `ModelSync` | `planSync`, `updateModel`, `cacheSync`; a fetcher takes an inclusive `startByte`-`endByte` | the same names; a fetcher takes `offset` and `length` |
 | `benchmark()` | `BenchmarkInfo`, with mark durations in Kotlin's (Swift's has none); `loraConfig` and `repetitionPenaltyConfig` in Kotlin's | `LlmBenchmarkResult`, plus the whole create's time, the backend and the GPU activation type; `loraConfig` and `repetitionPenaltyConfig` as Kotlin's; no mark durations (no C API getter); no media contents |
 | EmbeddingGemma 2 | text, images, audio | the same, text with images and audio in one vector, per-SoC NPU bundles |
 | Embedding options | `EmbeddingOptions` per request: `normalize`, `insertSpecialTokens`, `outputSize`, `visionTokensPerImage` | the same; a request's vision budget is 70 or 140, at most the engine's, and on the web and the NPU the engine's own unless `minVisionTokensPerImage` is set |

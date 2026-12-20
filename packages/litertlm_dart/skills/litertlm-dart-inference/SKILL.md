@@ -239,6 +239,7 @@ final base = await tunable.createConversation();
 ## Reading a model, tokens, scores, benchmark
 
 - `readBundleInfo(path)` reads what a `.litertlm` says about itself (sections, NPU stamp, completeness) without loading it; `engine.bundleInfo` is the same for a loaded engine, and is null for a file the reader does not understand and always on the web. `readBundleGenericData` reads a generic data section.
+- `ModelSync.updateModel(localPath, outputPath, ModelSync.createHttpRangeFetcher(url))` (native only) downloads only the sections whose `sha256` in the header changed; a file without these values is downloaded in full. `planSync` says how much that is, `cacheSync(cacheDir, modelId, fetcher)` keeps one file per model and falls back to it offline, with a printed warning.
 - `engine.tokenize(text)` and `engine.detokenize(ids)` use the model's tokenizer.
 - `engine.scoreTargets(prompt, targets)` scores each target as a continuation of the prompt: `ScoringRun.tokenScores` holds, for each target, the natural-log probability of each of its tokens; sum a target's list for its log-probability. Not on the NPU. Before trusting the scores, check once per model that two different targets score differently and that a repeated run is bit-identical.
 - `benchmark()` (experimental, Kotlin's) loads the model in LiteRT-LM's benchmark mode — exactly `prefillTokens` and `decodeTokens` (defaults 256 and 256) — sends one message and closes the engine.
@@ -272,6 +273,7 @@ Every exception below extends `LiteRtLmException`. Programming errors stay `Argu
 | `ConversationClosedException` | the conversation or its engine closed while a reply streamed |
 | `TurnFailedException` | native failed the turn; or a reply chunk could not be read, and the stream goes on without that chunk (an `await for` stops at it: use `listen(onError:)` to keep the rest) |
 | `ConstraintUnsupportedException` | a response format or an explicit `ToolChoice` is not supported here, a schema does not compile, or a response format is combined with a thinking budget |
+| `HttpRangeStatusException` | a server answered `ModelSync`'s range request with a status or a range it cannot use |
 | `LiteRtLmNativeException` | a LiteRT-LM call failed; the message names the call and native's status |
 | `ScoringCancelledException` | a `scoreTargets` run was cancelled |
 

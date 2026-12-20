@@ -1,7 +1,7 @@
 ## 0.21.0
 - LiteRT-LM `v0.21.0` (`native-v0.21.0`, C API 1.2) and `@litert-lm/core` 0.21.0.
 - `Message.{finishReason,executorStats,isEndOfTurn}`, `ExecutorStats`, and final end-of-turn stream chunk.
-- `ModelSync` for native model sync downloads; throws `UnsupportedError` on web.
+- `ModelSync` downloads only a model's changed sections, as in Kotlin and Swift (native only).
 - `VideoFrame`/`Content.videoFrames` (adds `VideoFramesContent` to sealed `Content`), `SessionConfig.{maxOutputTokens,applyPromptTemplate}`, and `initToFirstTokenTime`.
 - `benchmark()` now requires `prefillTokens: 0, decodeTokens: 0` with `speculativeDecoding` `on`/`adaptive`.
 - Nullable `EngineConfig.backend` and `EmbeddingEngineConfig.backend` (CPU native, GPU web).

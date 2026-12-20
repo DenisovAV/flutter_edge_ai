@@ -16,7 +16,8 @@
 // Run, one GPU workload at a time:
 //   flutter test integration_test/litertlm_core_294_test.dart -d macos
 // CPU by default; --dart-define=CORE294_BACKEND=gpu for the GPU backend, npu
-// with the bundle of that NPU in --dart-define=LLM_MODEL_FILE=<path>.
+// with the bundles of that NPU in --dart-define=LLM_MODEL_FILE=<path> and
+// EG2_440M_MODEL_FILE.
 //
 // No setUp (Rule 6b): each body loads what it needs first.
 
@@ -600,9 +601,18 @@ void main() {
     await _gemma?.close();
     _gemma = null;
     await _ensureEngines();
-    final (eg2, file) =
-        LiteRtEmbedders.embeddinggemma2TextVision440m.generic.backendsHere
-            .contains(_backend)
+    final on440m = _onNpu
+        ? _file440m.isNotEmpty
+        : LiteRtEmbedders.embeddinggemma2TextVision440m.generic.backendsHere
+              .contains(_backend);
+    if (!on440m &&
+        !LiteRtEmbedders.embeddinggemma2_740m.generic.backendsHere.contains(
+          _backend,
+        )) {
+      markTestSkipped('no image bundle for $_backendName here');
+      return;
+    }
+    final (eg2, file) = on440m
         ? (catalog.EmbeddingModel.embeddingGemma2TextVision440m, _file440m)
         : (
             catalog.EmbeddingModel.embeddingGemma2TextVisionAudio740m,

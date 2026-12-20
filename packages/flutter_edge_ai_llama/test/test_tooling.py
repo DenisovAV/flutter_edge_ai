@@ -8,12 +8,14 @@ import subprocess
 import struct
 import sys
 import tempfile
+import time
 import unittest
 import zipfile
 from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tool"))
 import fetch_test_model
+import run_web_smoke
 import validate_web_build
 import verify as package_verify
 from smoke_result import require_smoke_success
@@ -764,6 +766,44 @@ const data = JSON.parse(fs.readFileSync(0, 'utf8'));
             self.assertEqual(Path(build_commands[-1][1]).name, "validate_web_build.py")
             self.assertEqual(run.call_args_list[2].kwargs["cwd"], package / "example")
             self.assertIn("--app-dir", build_commands[-1])
+
+    def test_web_smoke_leaves_no_process_behind(self):
+        # The grandchild stands for a browser that outlives Flutter.
+        start = f"import subprocess; p = subprocess.Popen({['sleep', '60']!r}); print(p.pid, flush=True); "
+        cases = {
+            "exit": (start + "raise SystemExit(3)", None, 3),
+            "timeout": (start + "p.wait()", None, 1),
+            "interrupt": (start + "p.wait()", KeyboardInterrupt, None),
+        }
+        for name, (script, error, expected) in cases.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as temporary, \
+                    contextlib.redirect_stdout(io.StringIO()) as printed, \
+                    patch.object(run_web_smoke, "TIMEOUT_SECONDS", 2):
+                run = lambda: run_web_smoke.run_streaming(
+                    [sys.executable, "-c", script], dict(os.environ), Path(temporary) / "chrome.log")
+                if error:
+                    wait = subprocess.Popen.wait
+
+                    def interrupted(process, timeout=None):
+                        if timeout is None:
+                            return wait(process)
+                        time.sleep(1)
+                        raise error
+
+                    with patch.object(subprocess.Popen, "wait", interrupted), self.assertRaises(error):
+                        run()
+                else:
+                    code, _ = run()
+                    self.assertEqual(code, expected)
+                browser = int(printed.getvalue().split()[0])
+                for _ in range(50):
+                    state = subprocess.run(["ps", "-o", "stat=", "-p", str(browser)],
+                                           capture_output=True, text=True).stdout.strip()
+                    if not state or state.startswith("Z"):
+                        break
+                    time.sleep(0.1)
+                else:
+                    self.fail("the browser is still running")
 
 
 if __name__ == "__main__":

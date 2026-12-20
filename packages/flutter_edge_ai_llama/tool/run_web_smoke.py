@@ -6,6 +6,7 @@ requests. It does not modify Flutter, browser settings, or upstream assets.
 """
 
 import argparse
+import contextlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
@@ -13,6 +14,7 @@ import shlex
 import select
 import socket
 import shutil
+import signal
 import subprocess
 import tempfile
 from threading import Thread
@@ -24,9 +26,16 @@ from smoke_result import require_smoke_success
 
 PACKAGE = Path(__file__).resolve().parents[1]
 
+# The whole run takes under a minute on CI.
+TIMEOUT_SECONDS = 300
+
+# Every request the browser sent, printed when the run times out.
+REQUESTS = []
+
 
 class HeadersProxy(BaseHTTPRequestHandler):
     def do_GET(self):
+        REQUESTS.append(f"GET {self.path} upgrade={self.headers.get('Upgrade')}")
         target = urlparse(self.path)
         if (target.scheme not in {"http", "ws"} or target.hostname not in {"localhost", "127.0.0.1"}):
             self.send_error(403)
@@ -76,6 +85,7 @@ class HeadersProxy(BaseHTTPRequestHandler):
                 (upstream if source is self.connection else self.connection).sendall(data)
 
     def do_CONNECT(self):
+        REQUESTS.append(f"CONNECT {self.path}")
         host, _, port = self.path.rpartition(":")
         if host not in {"localhost", "127.0.0.1"}:
             self.send_error(403)
@@ -87,6 +97,38 @@ class HeadersProxy(BaseHTTPRequestHandler):
 
     def log_message(self, *_):
         pass
+
+
+def run_streaming(command, env, chrome_log):
+    """Run [command], printing its output as it comes; return (exit code, output)."""
+    process = subprocess.Popen(command, cwd=PACKAGE, env=env, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, text=True, errors="replace",
+                               start_new_session=True)
+    lines = []
+
+    def read():
+        for line in process.stdout:
+            lines.append(line)
+            print(line, end="", flush=True)
+
+    reader = Thread(target=read, daemon=True)
+    reader.start()
+    code = 1
+    try:
+        code = process.wait(timeout=TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        print(f"WEB_SMOKE: no result after {TIMEOUT_SECONDS} s. Requests through the proxy:", flush=True)
+        print("\n".join(REQUESTS[-60:]) or "none", flush=True)
+        if chrome_log.is_file():
+            print("Chrome's log:\n" + chrome_log.read_text(errors="replace")[-8000:], flush=True)
+    finally:
+        # Ctrl-C does not reach the new session, and a browser can outlive Flutter.
+        # macOS answers EPERM for a group whose processes have all ended.
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(process.pid, signal.SIGKILL)
+        process.wait()
+        reader.join(timeout=10)
+    return code, "".join(lines)
 
 
 def main():
@@ -108,8 +150,11 @@ def main():
     try:
         with tempfile.TemporaryDirectory(prefix="edge-llama-browser-") as temporary:
             wrapper = Path(temporary) / "chrome"
+            chrome_log = Path(temporary) / "chrome.log"
             setting = f"http=127.0.0.1:{proxy.server_port};https=direct://"
-            wrapper.write_text(f"#!/bin/sh\nexec {shlex.quote(args.chrome)} --proxy-server={shlex.quote(setting)} --proxy-bypass-list='<-loopback>' \"$@\"\n")
+            # Flutter's Wasm test page needs WebGL; Chrome on a host without a GPU has
+            # it only with software rendering allowed.
+            wrapper.write_text(f"#!/bin/sh\nexec {shlex.quote(args.chrome)} --proxy-server={shlex.quote(setting)} --proxy-bypass-list='<-loopback>' --enable-unsafe-swiftshader --enable-logging --log-file={shlex.quote(str(chrome_log))} \"$@\"\n")
             wrapper.chmod(0o700)
             command = [args.flutter, "test", "test/web_smoke_test.dart", "--platform", "chrome",
                        "--wasm", "--cross-origin-isolation", "--reporter", "json",
@@ -118,15 +163,13 @@ def main():
                 command.append(f"--dart-define=GGUF_WEB_STORAGE_HELPER_URL={args.storage_helper_url}")
             if args.structured_gpu:
                 command.append("--dart-define=GGUF_WEB_STRUCTURED_GPU=true")
-            result = subprocess.run(command, cwd=PACKAGE,
-                                    env={**os.environ, "CHROME_EXECUTABLE": str(wrapper)}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-            print(result.stdout, flush=True)
-            if result.returncode == 0:
-                require_smoke_success(result.stdout, "real browser facade installs a URL")
-                if args.structured_gpu and "WEB_SMOKE: structured output on WebGPU conforms" not in result.stdout:
+            code, output = run_streaming(command, {**os.environ, "CHROME_EXECUTABLE": str(wrapper)}, chrome_log)
+            if code == 0:
+                require_smoke_success(output, "real browser facade installs a URL")
+                if args.structured_gpu and "WEB_SMOKE: structured output on WebGPU conforms" not in output:
                     print("The structured WebGPU check did not run.", flush=True)
                     return 1
-            return result.returncode
+            return code
     finally:
         proxy.shutdown()
         proxy.server_close()

@@ -122,8 +122,50 @@ final class InferenceSession {
         try session.addAudio(audio: audio)
     }
 
+    // MediaPipe aborts the process ("Check failed:
+    // !rolled_back_token_id.empty()", at the next decode) when a cancel reaches
+    // a generation within milliseconds of its start, as measured on Android,
+    // whose executor is the same C++. So a cancel asked for while a generation
+    // runs but has reported nothing yet is held and sent with its first
+    // partial result; a generation that ends first needs none. A prefill
+    // cannot be interrupted anyway, so the stop still takes effect at the
+    // first decode step. Any other cancel is sent at once.
+    private let cancelLock = NSLock()
+    private var generating = false
+    private var reported = false
+    private var cancelHeld = false
+
     func cancelGeneration() throws {
-        try session.cancelGenerateResponseAsync()
+        cancelLock.lock()
+        let hold = generating && !reported
+        if hold { cancelHeld = true }
+        cancelLock.unlock()
+        if !hold { try session.cancelGenerateResponseAsync() }
+    }
+
+    private func generationStarted() {
+        cancelLock.lock()
+        generating = true
+        reported = false
+        cancelHeld = false
+        cancelLock.unlock()
+    }
+
+    /// A partial result arrived; true when a held cancel is to be sent now.
+    private func generationReported() -> Bool {
+        cancelLock.lock()
+        defer { cancelLock.unlock() }
+        let send = generating && cancelHeld
+        reported = true
+        cancelHeld = false
+        return send
+    }
+
+    private func generationEnded() {
+        cancelLock.lock()
+        generating = false
+        cancelHeld = false
+        cancelLock.unlock()
     }
 
     // Clone session (GPU models only)
@@ -153,8 +195,27 @@ final class InferenceSession {
 
         // MediaPipe's stream starts its predict as it is built, so the
         // generation has started when this returns: the platform call is
-        // answered only then, and a stop sent after it stops this one.
-        return session.generateResponseAsync()
+        // answered only then. The outer stream sees each partial result, for
+        // the held cancel above.
+        generationStarted()
+        let inner = session.generateResponseAsync()
+        return AsyncThrowingStream { continuation in
+            Task {
+                do {
+                    for try await partialResult in inner {
+                        if self.generationReported() {
+                            try? self.session.cancelGenerateResponseAsync()
+                        }
+                        continuation.yield(partialResult)
+                    }
+                    self.generationEnded()
+                    continuation.finish()
+                } catch {
+                    self.generationEnded()
+                    continuation.finish(throwing: error)
+                }
+            }
+        }
     }
 
     // Access to session metrics

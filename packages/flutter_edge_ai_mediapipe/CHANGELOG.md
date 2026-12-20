@@ -5,6 +5,7 @@
 - A video message is refused before the session changes.
 - Android: a token count while another session generates waits instead of failing.
 - Android and iOS: a cancelled reply waits for the native generation to end before the next turn starts.
+- Android: stopping a reply right after sending it no longer aborts the app.
 
 ## 1.3.4
 - Android: a context limit after a failed turn no longer drops the session's history.

@@ -55,7 +55,16 @@ class MediaPipeSession internal constructor(
     /** How long an input, or the check after a silent turn, waits for another
      *  session's generation. Only a test changes it. */
     private val snapshotWaitMs: Long = SNAPSHOT_WAIT_MS,
+    /** Sends a cancel held until the first partial result; only a test
+     *  changes it. */
+    cancelLater: java.util.concurrent.Executor? = null,
 ) : InferenceSession {
+
+    private val heldCancel = if (cancelLater == null) {
+        HeldCancel(::cancelNow)
+    } else {
+        HeldCancel(::cancelNow, cancelLater)
+    }
 
     /** The engine's session, built from the model and the options [config]
      *  describes. */
@@ -275,6 +284,7 @@ class MediaPipeSession internal constructor(
         val doneArrived = CountDownLatch(1)
         val recording = object : ProgressListener<String> {
             override fun run(result: String?, done: Boolean) {
+                if (done) heldCancel.ended() else heldCancel.reported()
                 if (!result.isNullOrEmpty()) {
                     wroteText.set(true)
                     if (done) doneForwarded.set(true)
@@ -289,6 +299,7 @@ class MediaPipeSession internal constructor(
         }
 
         gate.begin()
+        heldCancel.started()
         val future = try {
             // The snapshot a turn restores to is the one taken before its first
             // input, so the next turn has to take a fresh one. Marking it here,
@@ -303,6 +314,7 @@ class MediaPipeSession internal constructor(
         } catch (t: Throwable) {
             // Anything thrown here skipped the future, so nothing else will end
             // the generation for the gate.
+            heldCancel.ended()
             gate.end()
             if (t is Exception && isOverflow(t) && restoreAfterRefusal()) {
                 onSettled()
@@ -327,6 +339,7 @@ class MediaPipeSession internal constructor(
             } catch (t: Throwable) {
                 failure.set(t)
             }
+            heldCancel.ended()
             gate.end()
             try {
                 gate.worker.execute {
@@ -638,7 +651,9 @@ class MediaPipeSession internal constructor(
         }
     }
 
-    override fun cancelGeneration() {
+    override fun cancelGeneration() = heldCancel.request()
+
+    private fun cancelNow() {
         try {
             synchronized(sessionLock) { session }.cancelGenerateResponseAsync()
         } catch (e: Exception) {

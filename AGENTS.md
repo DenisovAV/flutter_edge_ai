@@ -166,7 +166,7 @@ Core has NO pigeon (dropped at the 1.0 cut; its value types are hand-written in 
   except the three engines whose releases need core 2.9.2: **`flutter_edge_ai_litertlm` 1.24.1,
   `flutter_edge_ai_onnx` 0.10.3 and `flutter_edge_ai_llama` 0.2.2 declare `>=3.47.0`**
   (apps on 3.44–3.46 stay on 1.24.0, 0.10.2 and 0.2.1), and `flutter_edge_ai_speech` 0.8.0, which
-  needs core 2.9.3 and litertlm 1.25.0 (those apps stay on 0.7.4).
+  needs core 2.9.4 and litertlm 1.25.0 (those apps stay on 0.7.4).
   **Exception: `flutter_edge_ai_sqlite` declares `>=3.47.0`** — sqlite3 3.6.0, the first
   release whose web `flush()` awaits an in-flight write batch, requires `hooks ^2.2.0` →
   `record_use` → `meta ^1.19.0`, and every Flutter 3.44.x pins `meta` to 1.18.0 exactly.

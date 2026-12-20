@@ -38,6 +38,13 @@ Object _turnError(Object error) =>
 @visibleForTesting
 Duration nativeStopWait = const Duration(seconds: 60);
 
+/// [d] in seconds as a person reads it: `60`, `0.3`, `1.25`.
+String _seconds(Duration d) {
+  final ms = d.inMilliseconds;
+  if (ms % 1000 == 0) return '${ms ~/ 1000}';
+  return (ms / 1000).toString();
+}
+
 void _warn(String message) {
   // Release builds too: a generation left running blocks the next turn.
   // ignore: avoid_print
@@ -66,7 +73,7 @@ Future<void> _stopNative(
           : 'and may meet the running generation';
       _warn(
         'the generation of a cancelled turn did not end within '
-        '${nativeStopWait.inSeconds} s; the next turn starts $next',
+        '${_seconds(nativeStopWait)} s; the next turn starts $next',
       );
     },
   );
@@ -952,6 +959,14 @@ base class MultiSessionMobileInferenceModelSession
   Future<void> closeSession() async {
     _endRunningTurn?.call();
     _endRunningTurn = null;
+    // Closing the native session stops nothing (Android retires it from the
+    // gate, iOS drops it): a running generation would run to its end and hold
+    // the engine, so it is stopped first. A session with none refuses the stop.
+    try {
+      await platformService.stopGenerationForSession(sessionId);
+    } catch (e) {
+      if (kDebugMode) edgeAiLog('A close could not stop the generation: $e');
+    }
     onClose();
     await platformService.closeSessionId(sessionId);
   }

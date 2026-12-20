@@ -416,7 +416,7 @@ void main() {
             expect(cancelled, isTrue);
             expect(printed.where((l) => l.contains('WARNING')), [
               '[flutter_edge_ai_mediapipe] WARNING: the generation of a '
-                  'cancelled turn did not end within 0 s; the next turn '
+                  'cancelled turn did not end within 0.3 s; the next turn '
                   'starts $consequence',
             ]);
             if (open) expect(mutex.isLocked, isFalse);
@@ -501,6 +501,65 @@ void main() {
         start.complete();
         await cancel.timeout(const Duration(seconds: 2));
         expect(stops, isEmpty);
+      });
+    }
+
+    if (lane == 'open') {
+      test('open session: a close while a cancel waits for the start stops '
+          'native before it closes the session, and ends the wait', () async {
+        final order = <String>[];
+        unawaited(_events());
+        final start = Completer<void>();
+        const codec = PlatformService.pigeonChannelCodec;
+        _messenger.setMockMessageHandler(
+          '${_prefix}generateResponseAsyncForSession',
+          (message) async {
+            await start.future;
+            return codec.encodeMessage(<Object?>[null]);
+          },
+        );
+        addTearDown(
+          () => _messenger.setMockMessageHandler(
+            '${_prefix}generateResponseAsyncForSession',
+            null,
+          ),
+        );
+        _answer('stopGenerationForSession', then: () => order.add('stop'));
+        _answer('closeSessionId', then: () => order.add('close'));
+        final session = build();
+        final turn = _turn(session);
+        final sub = turn.text.listen((_) {}, onError: (Object _) {});
+        await pumpEventQueue();
+        final cancel = sub.cancel();
+        await pumpEventQueue();
+        await session.close();
+        start.complete();
+        await cancel.timeout(const Duration(seconds: 2));
+        expect(order, ['stop', 'close']);
+      });
+
+      test('open session: a close during a running turn stops native before '
+          'it closes the session', () async {
+        final order = <String>[];
+        final events = _events();
+        _answer('generateResponseAsyncForSession');
+        _answer(
+          'stopGenerationForSession',
+          error: PlatformException(code: 'no_generation'),
+          then: () => order.add('stop'),
+        );
+        _answer('closeSessionId', then: () => order.add('close'));
+        final session = build();
+        final turn = _turn(session);
+        final first = Completer<void>();
+        turn.text.listen((_) {
+          if (!first.isCompleted) first.complete();
+        }, onError: (Object _) {});
+        final sink = await events;
+        sink.success({'sessionId': 9, 'partialResult': 'Par'});
+        await first.future;
+        await session.close();
+        expect(order, ['stop', 'close']);
       });
     }
 

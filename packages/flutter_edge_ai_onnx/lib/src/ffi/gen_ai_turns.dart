@@ -39,6 +39,45 @@ TurnEnd classifyTurnEnd({
   return length >= contextWindow ? TurnEnd.contextLimit : TurnEnd.endOfSequence;
 }
 
+/// The prompt of a later turn on a live generator, from two renders of the
+/// chat template: [past], the history the generator holds, rendered without
+/// a generation prompt, and [next], that history and the new user message,
+/// rendered with one.
+///
+/// It is the text after the last reply ([lastReply]), so nothing a template
+/// puts at the start of a conversation (Qwen2.5's default system prompt, a
+/// BOS) is fed again, and the reply's own end marker is in it: after an end of
+/// sequence the generator does not hold the end token (one it holds, a turn
+/// closed with it, is left out of the encoded prompt: [repeatsHeldEnd]). Null
+/// when the reply is not found, or the template
+/// renders the history up to it otherwise once a message follows (Qwen3 drops
+/// the reasoning of a reply that is not the last).
+String? continuationOf({
+  required String past,
+  required String next,
+  required String lastReply,
+}) {
+  for (final reply in {lastReply, lastReply.trim()}) {
+    if (reply.isEmpty) continue;
+    final at = past.lastIndexOf(reply);
+    if (at < 0) continue;
+    final end = at + reply.length;
+    if (!next.startsWith(past.substring(0, end))) return null;
+    return next.substring(end);
+  }
+  return null;
+}
+
+/// Whether a prompt starting with [promptFirst] would feed again the end token
+/// the generator already holds as its last token ([generatorLast]): a turn
+/// closed with [endOfTurn] ([SessionTurns.endOfTurnToken]).
+bool repeatsHeldEnd({
+  required int? generatorLast,
+  required int? promptFirst,
+  required int? endOfTurn,
+}) =>
+    endOfTurn != null && generatorLast == endOfTurn && promptFirst == endOfTurn;
+
 /// Each session's conversation as text, and its turn in flight.
 ///
 /// The history mirrors what the session's generator holds — its system

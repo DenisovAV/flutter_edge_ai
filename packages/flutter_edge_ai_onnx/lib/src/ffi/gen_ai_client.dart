@@ -1804,46 +1804,23 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
 
       // --- Chat template (SDK-owns-templates, Task 3) ----------------------
       // A generator created now for a session with history — dropped by a
-      // failed rewind — gets that history first, as text.
-      final messages = <Map<String, String>>[
-        if (created != null) ..._turns.history(session),
-        {'role': 'user', 'content': turn.userContent},
-      ];
-      final messagesJsonC = jsonEncode(messages).toNativeUtf8();
-      final templatedOut = pkg_ffi.calloc<ffi.Pointer<ffi.Char>>();
-      final String templated;
-      try {
-        _check(
-          oga.OgaTokenizerApplyChatTemplate(
-            tokenizer,
-            ffi.nullptr, // template_str: use the tokenizer's own built-in
-            messagesJsonC.cast(),
-            ffi.nullptr, // tools
-            true, // add_generation_prompt
-            templatedOut,
-          ),
-          'OgaTokenizerApplyChatTemplate',
-        );
-        templated = templatedOut.value.cast<pkg_ffi.Utf8>().toDartString();
-      } finally {
-        pkg_ffi.calloc.free(messagesJsonC);
-        if (templatedOut.value != ffi.nullptr) {
-          oga.OgaDestroyString(templatedOut.value);
-        }
-        pkg_ffi.calloc.free(templatedOut);
-      }
+      // failed rewind — gets that history first, as text. A live one holding
+      // a history gets only what follows it in the template's rendering.
+      final history = _turns.history(session);
+      final user = {'role': 'user', 'content': turn.userContent};
+      final templated =
+          (created == null && history.isNotEmpty
+              ? _continuation(oga, tokenizer, history, user)
+              : null) ??
+          _render(oga, tokenizer, [
+            if (created != null) ...history,
+            user,
+          ], addGenerationPrompt: true);
 
       // --- Encode + prefill (AppendTokenSequences) -------------------------
       // Prefill runs INSIDE AppendTokenSequences on this GenAI version, not
       // the first GenerateNextToken (verified spike gotcha).
-      final sequencesOut = pkg_ffi.calloc<ffi.Pointer<OgaSequences>>();
-      final ffi.Pointer<OgaSequences> sequences;
-      try {
-        _check(oga.OgaCreateSequences(sequencesOut), 'OgaCreateSequences');
-        sequences = sequencesOut.value;
-      } finally {
-        pkg_ffi.calloc.free(sequencesOut);
-      }
+      var sequences = _newSequences(oga);
       final promptC = templated.toNativeUtf8();
       final int promptTokens;
       try {
@@ -1851,7 +1828,36 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
           oga.OgaTokenizerEncode(tokenizer, promptC.cast(), sequences),
           'OgaTokenizerEncode',
         );
-        promptTokens = oga.OgaSequencesGetSequenceCount(sequences, 0);
+        var count = oga.OgaSequencesGetSequenceCount(sequences, 0);
+        // A later turn's prompt starts with the last reply's end marker; a
+        // turn closed with its end token already holds it.
+        final held = oga.OgaGenerator_GetSequenceCount(generator, 0);
+        final data = oga.OgaSequencesGetSequenceData(sequences, 0);
+        if (count > 1 &&
+            held > 0 &&
+            repeatsHeldEnd(
+              generatorLast: oga.OgaGenerator_GetSequenceData(
+                generator,
+                0,
+              )[held - 1],
+              promptFirst: data[0],
+              endOfTurn: _turns.endOfTurnToken,
+            )) {
+          final rest = _newSequences(oga);
+          try {
+            _check(
+              oga.OgaAppendTokenSequence(data + 1, count - 1, rest),
+              'OgaAppendTokenSequence',
+            );
+          } on Object {
+            oga.OgaDestroySequences(rest);
+            rethrow;
+          }
+          oga.OgaDestroySequences(sequences);
+          sequences = rest;
+          count--;
+        }
+        promptTokens = count;
         // Checked here, not left to ORT-GenAI's own throws, so the turn can
         // say it ended on the context window, and the conversation is left
         // as it was.
@@ -1999,6 +2005,85 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
       if (unused != null) oga.OgaDestroyGenerator(unused);
     }
   }
+
+  ffi.Pointer<OgaSequences> _newSequences(OrtGenAiBindings oga) {
+    final out = pkg_ffi.calloc<ffi.Pointer<OgaSequences>>();
+    try {
+      _check(oga.OgaCreateSequences(out), 'OgaCreateSequences');
+      return out.value;
+    } finally {
+      pkg_ffi.calloc.free(out);
+    }
+  }
+
+  /// [messages] through the tokenizer's own chat template.
+  String _render(
+    OrtGenAiBindings oga,
+    ffi.Pointer<OgaTokenizer> tokenizer,
+    List<Map<String, String>> messages, {
+    required bool addGenerationPrompt,
+  }) {
+    final messagesJsonC = jsonEncode(messages).toNativeUtf8();
+    final templatedOut = pkg_ffi.calloc<ffi.Pointer<ffi.Char>>();
+    try {
+      _check(
+        oga.OgaTokenizerApplyChatTemplate(
+          tokenizer,
+          ffi.nullptr, // template_str: use the tokenizer's own built-in
+          messagesJsonC.cast(),
+          ffi.nullptr, // tools
+          addGenerationPrompt,
+          templatedOut,
+        ),
+        'OgaTokenizerApplyChatTemplate',
+      );
+      return templatedOut.value.cast<pkg_ffi.Utf8>().toDartString();
+    } finally {
+      pkg_ffi.calloc.free(messagesJsonC);
+      if (templatedOut.value != ffi.nullptr) {
+        oga.OgaDestroyString(templatedOut.value);
+      }
+      pkg_ffi.calloc.free(templatedOut);
+    }
+  }
+
+  /// The prompt of a turn on [generator], which holds [history]: the text
+  /// the template renders after its last reply ([continuationOf]). Null, with
+  /// a warning once per model, when that cannot be told: the turn is then
+  /// rendered on its own, as ORT-GenAI's chat examples do.
+  String? _continuation(
+    OrtGenAiBindings oga,
+    ffi.Pointer<OgaTokenizer> tokenizer,
+    List<Map<String, String>> history,
+    Map<String, String> user,
+  ) {
+    final reply = history.last;
+    final text = reply['role'] != 'assistant'
+        ? null
+        : continuationOf(
+            past: _render(oga, tokenizer, history, addGenerationPrompt: false),
+            next: _render(oga, tokenizer, [
+              ...history,
+              user,
+            ], addGenerationPrompt: true),
+            lastReply: reply['content'] ?? '',
+          );
+    if (text == null && !_continuationNoted) {
+      _continuationNoted = true;
+      // `print`: edgeAiLog is silent in release.
+      // ignore: avoid_print
+      print(
+        '[flutter_edge_ai_onnx] WARNING: the chat template of this model '
+        'renders a conversation\'s earlier turns differently once another '
+        'message follows, so a later turn is rendered on its own, and what '
+        'the template puts at the start of a conversation reaches the context '
+        'again. Said once per model.',
+      );
+    }
+    return text;
+  }
+
+  bool _continuationNoted = false;
 
   /// A generator of [model] with [searchOptions] and [guidance], and with the
   /// LoRA adapter [adapter] active when it is set — on every generator a

@@ -321,4 +321,84 @@ void main() {
       );
     });
   });
+
+  group('a later turn\'s prompt', () {
+    // What the models' templates render (Qwen2.5 0.5B, Phi-3.5 mini).
+    const qwenPast =
+        '<|im_start|>system\nYou are Qwen, created by Alibaba Cloud. You are '
+        'a helpful assistant.<|im_end|>\n<|im_start|>user\nHi<|im_end|>\n'
+        '<|im_start|>assistant\nHello!<|im_end|>\n';
+    const qwenNext =
+        '$qwenPast<|im_start|>user\nName?<|im_end|>\n<|im_start|>assistant\n';
+    const phiPast =
+        '<|user|>\nHi<|end|>\n<|assistant|>\nHello!<|end|>\n<|endoftext|>';
+    const phiNext =
+        '<|user|>\nHi<|end|>\n<|assistant|>\nHello!<|end|>\n<|user|>\nName?'
+        '<|end|>\n<|assistant|>\n';
+
+    test('is the text after the last reply, its end marker included, without '
+        'what the template adds at the start', () {
+      expect(
+        continuationOf(past: qwenPast, next: qwenNext, lastReply: 'Hello!'),
+        '<|im_end|>\n<|im_start|>user\nName?<|im_end|>\n<|im_start|>assistant\n',
+      );
+      expect(
+        continuationOf(past: phiPast, next: phiNext, lastReply: 'Hello!'),
+        '<|end|>\n<|user|>\nName?<|end|>\n<|assistant|>\n',
+      );
+    });
+
+    test('leaves out the end token a closed turn already holds', () {
+      expect(
+        repeatsHeldEnd(generatorLast: 7, promptFirst: 7, endOfTurn: 7),
+        isTrue,
+      );
+      for (final (last, first, end) in [
+        (7, 7, null),
+        (null, null, null),
+        (6, 7, 7),
+        (7, 6, 7),
+      ]) {
+        expect(
+          repeatsHeldEnd(
+            generatorLast: last,
+            promptFirst: first,
+            endOfTurn: end,
+          ),
+          isFalse,
+        );
+      }
+    });
+
+    test('finds a reply the template trimmed', () {
+      expect(
+        continuationOf(past: qwenPast, next: qwenNext, lastReply: 'Hello!\n'),
+        startsWith('<|im_end|>\n<|im_start|>user'),
+      );
+    });
+
+    test('is null when the history renders otherwise once a message follows, '
+        'or the reply is not in it', () {
+      // Qwen3 drops the reasoning of a reply that is no longer the last.
+      const past =
+          '<|im_start|>user\nHi<|im_end|>\n<|im_start|>assistant\n<think>\n\n'
+          '</think>\n\nHello!<|im_end|>\n';
+      const next =
+          '<|im_start|>user\nHi<|im_end|>\n<|im_start|>assistant\nHello!'
+          '<|im_end|>\n<|im_start|>user\nName?<|im_end|>\n'
+          '<|im_start|>assistant\n';
+      expect(
+        continuationOf(past: past, next: next, lastReply: 'Hello!'),
+        isNull,
+      );
+      expect(
+        continuationOf(past: qwenPast, next: qwenNext, lastReply: 'Bye'),
+        isNull,
+      );
+      expect(
+        continuationOf(past: qwenPast, next: qwenNext, lastReply: ''),
+        isNull,
+      );
+    });
+  });
 }

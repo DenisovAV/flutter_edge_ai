@@ -571,6 +571,12 @@ base class MultiSessionMobileInferenceModelSession
   /// Ends the turn that is running, if any; [closeSession] calls it.
   void Function()? _endRunningTurn;
 
+  /// The platform call that started the last turn's generation.
+  Future<void>? _runningStart;
+
+  /// The running turn's cancel has sent native its stop, after the start.
+  bool _turnStopSent = false;
+
   /// What the native session holds, so a turn can be taken back (rule A).
   final NativeTurnLog _log = NativeTurnLog();
 
@@ -742,6 +748,7 @@ base class MultiSessionMobileInferenceModelSession
   Stream<String> getResponseAsync({Message? message}) {
     _assertNotClosed();
     _stopAsked = false;
+    _turnStopSent = false;
 
     // StreamController (not async*/yield*) so the mutex release is tied to the
     // controller lifecycle — it fires on done, error, AND consumer cancel /
@@ -883,9 +890,8 @@ base class MultiSessionMobileInferenceModelSession
             if (!cancelling) unawaited(endTurn(error: (error, st)));
           },
         );
-        final asked = started = platformService.generateResponseAsyncForSession(
-          sessionId,
-        );
+        final asked = started = _runningStart = platformService
+            .generateResponseAsyncForSession(sessionId);
         unawaited(
           asked.then<void>(
             (_) {},
@@ -916,6 +922,7 @@ base class MultiSessionMobileInferenceModelSession
         // has ended the generation itself.
         await asked.then<void>((_) {}, onError: (Object _) {});
         if (!nativeEnded.isCompleted) {
+          _turnStopSent = true;
           await _stopNative(
             () => platformService.stopGenerationForSession(sessionId),
             nativeEnded.future,
@@ -957,15 +964,21 @@ base class MultiSessionMobileInferenceModelSession
   @override
   @protected
   Future<void> closeSession() async {
+    // A stop sent before native has taken the start stops nothing (see the
+    // turn's cancel), so a close during a start waits for it first.
+    await _runningStart?.then<void>((_) {}, onError: (Object _) {});
     _endRunningTurn?.call();
     _endRunningTurn = null;
     // Closing the native session stops nothing (Android retires it from the
     // gate, iOS drops it): a running generation would run to its end and hold
-    // the engine, so it is stopped first. A session with none refuses the stop.
-    try {
-      await platformService.stopGenerationForSession(sessionId);
-    } catch (e) {
-      if (kDebugMode) edgeAiLog('A close could not stop the generation: $e');
+    // the engine, so it is stopped first, unless the turn's cancel has just
+    // stopped it. A session with none refuses the stop.
+    if (!_turnStopSent) {
+      try {
+        await platformService.stopGenerationForSession(sessionId);
+      } catch (e) {
+        if (kDebugMode) edgeAiLog('A close could not stop the generation: $e');
+      }
     }
     onClose();
     await platformService.closeSessionId(sessionId);

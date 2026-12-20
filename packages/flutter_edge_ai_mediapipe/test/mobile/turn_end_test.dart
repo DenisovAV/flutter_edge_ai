@@ -515,6 +515,7 @@ void main() {
           '${_prefix}generateResponseAsyncForSession',
           (message) async {
             await start.future;
+            order.add('started');
             return codec.encodeMessage(<Object?>[null]);
           },
         );
@@ -532,10 +533,13 @@ void main() {
         await pumpEventQueue();
         final cancel = sub.cancel();
         await pumpEventQueue();
-        await session.close();
+        final closing = session.close();
+        await pumpEventQueue();
+        expect(order, isEmpty, reason: 'the close went on before the start');
         start.complete();
+        await closing.timeout(const Duration(seconds: 2));
         await cancel.timeout(const Duration(seconds: 2));
-        expect(order, ['stop', 'close']);
+        expect(order, ['started', 'stop', 'close']);
       });
 
       test('open session: a close during a running turn stops native before '

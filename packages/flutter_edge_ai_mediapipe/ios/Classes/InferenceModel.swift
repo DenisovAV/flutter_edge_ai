@@ -151,24 +151,10 @@ final class InferenceSession {
             try session.addQueryChunk(inputText: prompt)
         }
 
-        // Started here, before this returns: MediaPipe's stream starts its
-        // predict as it is built, so the platform call is answered only once
-        // native has the generation, and a stop sent after it stops this one.
-        // Built inside the Task it started later, and a stop sent first
-        // stopped nothing.
-        let inner = session.generateResponseAsync()
-        return AsyncThrowingStream { continuation in
-            Task {
-                do {
-                    for try await partialResult in inner {
-                        continuation.yield(partialResult)
-                    }
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
-                }
-            }
-        }
+        // MediaPipe's stream starts its predict as it is built, so the
+        // generation has started when this returns: the platform call is
+        // answered only then, and a stop sent after it stops this one.
+        return session.generateResponseAsync()
     }
 
     // Access to session metrics

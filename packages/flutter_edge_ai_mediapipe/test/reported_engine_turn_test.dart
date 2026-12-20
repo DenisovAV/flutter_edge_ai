@@ -106,4 +106,113 @@ void main() {
     expect(order, ['text done', 'end']);
     expect(await t.end, TurnEnd.endOfSequence);
   });
+
+  group('metrics', () {
+    test('only the time to the first text, with the time the messages took; '
+        'the rest is null, and so is exactEnd', () async {
+      final t = reportedEngineTurn(
+        source.stream,
+        stopped: () => stopped,
+        closed: () => closed,
+        inputTime: const Duration(seconds: 10),
+        completed: () => completed,
+      );
+      final text = t.text.toList();
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      source
+        ..add('')
+        ..add('o');
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      source.add('k');
+      unawaited(source.close());
+      expect(await text, ['', 'o', 'k']);
+      final metrics = (await t.metrics)!;
+      final first = metrics.timeToFirstToken!;
+      expect(first, greaterThanOrEqualTo(const Duration(milliseconds: 10040)));
+      expect(first, lessThan(const Duration(milliseconds: 10400)));
+      expect(metrics.inputTokens, isNull);
+      expect(metrics.outputTokens, isNull);
+      expect(metrics.tokensPerSecond, isNull);
+      expect(t.exactEnd, isNull);
+    });
+
+    test('an empty chunk is not the first text', () async {
+      final t = turn();
+      final text = t.text.toList();
+      source.add('');
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      source.add('ok');
+      unawaited(source.close());
+      await text;
+      expect(
+        (await t.metrics)!.timeToFirstToken,
+        greaterThanOrEqualTo(const Duration(milliseconds: 60)),
+      );
+    });
+
+    test('null for a turn without text', () async {
+      final t = turn();
+      final text = t.text.toList();
+      await source.close();
+      await text;
+      expect(await t.metrics, isNull);
+    });
+
+    for (final (how, act) in <(String, void Function())>[
+      ('stopped', () => stopped = true),
+      ('closed', () => closed = true),
+    ]) {
+      test('null for a $how turn', () async {
+        final t = turn();
+        final text = t.text.toList();
+        source.add('Par');
+        await pumpEventQueue();
+        act();
+        await source.close();
+        await text;
+        expect(await t.metrics, isNull);
+      });
+    }
+
+    test('null for a cancelled subscription', () async {
+      final t = turn();
+      final sub = t.text.listen(null);
+      source.add('Par');
+      await pumpEventQueue();
+      await sub.cancel();
+      expect(await t.metrics, isNull);
+    });
+
+    test('null for a failed turn', () async {
+      final t = turn();
+      final errors = <Object>[];
+      // Stays subscribed after the error, as core's chat does.
+      t.text.listen(null, onError: errors.add);
+      source
+        ..add('Par')
+        ..addError(StateError('decode failed'));
+      unawaited(source.close());
+      expect(await t.metrics, isNull);
+      expect(errors, [isStateError]);
+    });
+
+    test('null for a context limit', () async {
+      final t = reportedEngineTurn(
+        source.stream,
+        stopped: () => stopped,
+        closed: () => closed,
+        isContextLimit: (e) => e is ContextLimitException,
+        completed: () => completed,
+      );
+      final failed = expectLater(
+        t.text.drain<void>(),
+        throwsA(isA<ContextLimitException>()),
+      );
+      source
+        ..add('Par')
+        ..addError(const ContextLimitException('full'));
+      await failed;
+      expect(await t.metrics, isNull);
+    });
+  });
 }

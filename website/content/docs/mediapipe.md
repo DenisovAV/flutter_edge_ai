@@ -46,7 +46,7 @@ engines your app uses:
 ```
 dependencies:
   flutter_edge_ai: ^2.9.4
-  flutter_edge_ai_mediapipe: ^1.3.4   # MediaPipe .task engine
+  flutter_edge_ai_mediapipe: ^1.4.0   # MediaPipe .task engine
 ```
 
 ```dart
@@ -125,6 +125,26 @@ share its sampling and LoRA: those of the session that loaded the model apply
 to every session, and a later session that asks for others gets a one-time
 warning. A stop, a close or a cancelled response stream ends only that
 session's turn.
+
+## What a turn reports
+
+Core's optional calls on MediaPipe, from `flutter_edge_ai_mediapipe` 1.4.0:
+
+| | Android and iOS | Web |
+|---|---|---|
+| `chat.lastTurnEnd` | `stopped`, `closed`, and on Android `contextLimit` for an input that did not fit; null for a reply that ran to its end | `stopped`, `closed`; null for a reply that ran to its end |
+| `chat.lastTurnMetrics` | `timeToFirstToken` only: from the send to the first text, with the time the turn's messages and images took to add and a wait for another session's turn | the same, with a wait for the calls of the other sessions |
+| `chat.contextTokens()` | null | null |
+| `chat.clone()` | `UnsupportedError` | copies the conversation; the copy counts toward `maxConcurrentSessions` |
+
+MediaPipe ends a reply the same way when the model finished it and when the
+context window cut it, and reports no token counts, so those values are null.
+A turn that failed, was stopped or closed, or wrote no text has no
+`lastTurnMetrics`. For a chat that calls tools both describe the last round.
+
+`repetitionPenalty`, `thinkingTokenBudget`, `visualTokenBudget`,
+`Message.withVideo`, and `toolChoice` or `allowedTools` for one message throw
+`UnsupportedError`: MediaPipe has none of them.
 
 ## Backends
 

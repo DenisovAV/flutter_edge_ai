@@ -46,13 +46,42 @@ Future<MockStreamHandlerEventSink> _events() {
   return sink.future;
 }
 
-MobileInferenceModelSession _legacy() => MobileInferenceModelSession(
-  modelType: ModelType.gemmaIt,
-  fileType: ModelFileType.task,
-  supportImage: false,
-  supportAudio: false,
-  onClose: () {},
-);
+MobileInferenceModelSession _legacy({String? system}) =>
+    MobileInferenceModelSession(
+      modelType: ModelType.gemmaIt,
+      fileType: ModelFileType.task,
+      supportImage: false,
+      supportAudio: false,
+      systemInstruction: system,
+      onClose: () {},
+    );
+
+MultiSessionMobileInferenceModelSession _open() =>
+    MultiSessionMobileInferenceModelSession(
+      sessionId: 9,
+      modelType: ModelType.gemmaIt,
+      fileType: ModelFileType.task,
+      supportImage: false,
+      supportAudio: false,
+      systemInstruction: 'Be brief',
+      generationMutex: Mutex(),
+      onClose: () {},
+    );
+
+const _generate = 'generateResponseAsync';
+
+/// Answers the pigeon call [method] after [takes]; returns the prompts sent.
+List<String> _prompts(String method, {Duration takes = Duration.zero}) {
+  const codec = PlatformService.pigeonChannelCodec;
+  final prompts = <String>[];
+  _messenger.setMockMessageHandler('$_prefix$method', (message) async {
+    prompts.add((codec.decodeMessage(message)! as List).last! as String);
+    await Future<void>.delayed(takes);
+    return codec.encodeMessage(<Object?>[null]);
+  });
+  addTearDown(() => _messenger.setMockMessageHandler('$_prefix$method', null));
+  return prompts;
+}
 
 // ignore: invalid_use_of_protected_member
 EngineTurn _turn(InferenceModelSession session) => session.startTurn();
@@ -216,4 +245,63 @@ void main() {
     expect(await text, ['ok']);
     expect(await turn.end, TurnEnd.endOfSequence);
   });
+
+  for (final (lane, build, suffix)
+      in <(String, InferenceModelSession Function(), String)>[
+        ('legacy', () => _legacy(system: 'Be brief'), ''),
+        ('open', _open, 'ToSession'),
+      ]) {
+    test('$lane session: a video is refused before anything changes, so the '
+        'next message still carries the system instruction', () async {
+      final sent = _prompts('addQueryChunk$suffix');
+      final session = build();
+      await expectLater(
+        session.addQueryChunk(
+          Message.withVideo(
+            text: 'What happens?',
+            frames: [
+              Uint8List.fromList([1, 2, 3]),
+            ],
+            isUser: true,
+          ),
+        ),
+        throwsUnsupportedError,
+      );
+      expect(sent, isEmpty);
+      await session.addQueryChunk(const Message(text: 'Hi', isUser: true));
+      expect(sent.single, contains('[System: Be brief]'));
+    });
+
+    test('$lane session: the time to the first text counts what adding this '
+        'turn\'s messages took, once', () async {
+      final open = lane == 'open';
+      _prompts('addQueryChunk$suffix', takes: const Duration(seconds: 1));
+      _answer(open ? 'generateResponseAsyncForSession' : _generate);
+      final session = build();
+      await session.addQueryChunk(const Message(text: 'Hi', isUser: true));
+
+      Future<Duration> firstText() async {
+        final events = _events();
+        final turn = _turn(session);
+        final text = turn.text.toList();
+        final sink = await events;
+        await pumpEventQueue();
+        sink.success({if (open) 'sessionId': 9, 'partialResult': 'ok'});
+        if (open) {
+          sink.success({'sessionId': 9, 'partialResult': '', 'done': true});
+        } else {
+          sink.endOfStream();
+        }
+        await text;
+        return (await turn.metrics)!.timeToFirstToken!;
+      }
+
+      expect(
+        await firstText(),
+        greaterThanOrEqualTo(const Duration(seconds: 1)),
+      );
+      // The next turn added nothing: the second is not counted again.
+      expect(await firstText(), lessThan(const Duration(seconds: 1)));
+    });
+  }
 }

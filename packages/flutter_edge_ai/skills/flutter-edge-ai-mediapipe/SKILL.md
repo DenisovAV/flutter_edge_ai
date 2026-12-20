@@ -44,6 +44,13 @@ or Web. `model.structuredOutputSupport` is `none`, `refusalFor(format)` returns 
 `openSession` / `openChat(responseFormat: format)` throw it before opening the
 MediaPipe session.
 
+Core's optional calls on MediaPipe (`flutter_edge_ai_mediapipe` 1.4.0):
+
+- `chat.lastTurnMetrics` has `timeToFirstToken` only, and is null after a stopped, closed or failed turn; `chat.contextTokens()` is null.
+- `chat.lastTurnEnd` is set for a stopped or closed turn and, on Android, for an input that did not fit (`contextLimit`); it is null for a reply that ran to its end.
+- `chat.clone()`: web only; on Android and iOS `UnsupportedError`.
+- `repetitionPenalty`, `thinkingTokenBudget`, `visualTokenBudget`, `Message.withVideo`, `toolChoice` / `allowedTools` for one message: `UnsupportedError`.
+
 ## iOS
 
 `ios/Podfile`, declared once:

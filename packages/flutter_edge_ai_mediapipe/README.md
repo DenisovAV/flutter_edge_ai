@@ -44,6 +44,26 @@ Use prompt-only JSON or an engine that supports `ResponseFormat`.
 
 A `.task` file ships no sampler, so an unset `temperature`, `topK` or `topP` comes from the model family's defaults (`SamplingParams.forModelType`), with an unset `topK` capped at 40, MediaPipe's own default; an unset `randomSeed` is 1. `topK: 1` or `temperature: 0` decodes greedily, as Phi and Hammer do by default; before 1.2.0 every family did. On Android and iOS each session starts from its seed, so vary `randomSeed` for a different answer to the same prompt. On web the loaded model keeps the sampling and LoRA of its first session, so those of a later `openSession` are not applied, and a one-time warning names them; web also has no top-p, and a `topP` you pass is ignored with a one-time warning.
 
+## What a turn reports
+
+Core's optional calls on MediaPipe, from `flutter_edge_ai_mediapipe` 1.4.0:
+
+| | Android and iOS | Web |
+|---|---|---|
+| `chat.lastTurnEnd` | `stopped`, `closed`, and on Android `contextLimit` for an input that did not fit; null for a reply that ran to its end | `stopped`, `closed`; null for a reply that ran to its end |
+| `chat.lastTurnMetrics` | `timeToFirstToken` only: from the send to the first text, with the time the turn's messages and images took to add and a wait for another session's turn | the same, with a wait for the calls of the other sessions |
+| `chat.contextTokens()` | null | null |
+| `chat.clone()` | `UnsupportedError` | copies the conversation; the copy counts toward `maxConcurrentSessions` |
+
+MediaPipe ends a reply the same way when the model finished it and when the
+context window cut it, and reports no token counts, so those values are null.
+A turn that failed, was stopped or closed, or wrote no text has no
+`lastTurnMetrics`. For a chat that calls tools both describe the last round.
+
+`repetitionPenalty`, `thinkingTokenBudget`, `visualTokenBudget`,
+`Message.withVideo`, and `toolChoice` or `allowedTools` for one message throw
+`UnsupportedError`: MediaPipe has none of them.
+
 ## Web setup
 
 On Web, the MediaPipe runtime is loaded from a CDN. Add this to your app's `web/index.html` (inside a `<script type="module">` before your Flutter bootstrap), exposing the symbols on `window`:

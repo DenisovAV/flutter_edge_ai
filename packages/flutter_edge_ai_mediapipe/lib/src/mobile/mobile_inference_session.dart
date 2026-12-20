@@ -49,6 +49,14 @@ Object _afterTakeBack(Object error, Object? rebuildFailure) =>
     ? _SessionLostError(rebuildFailure)
     : error;
 
+/// Refuses a video before the session changes: MediaPipe takes images and
+/// audio only.
+void _refuseVideo(Message message) {
+  if (message.videoFrames.isNotEmpty) {
+    throw UnsupportedError('MediaPipe does not support video input');
+  }
+}
+
 base class MobileInferenceModelSession extends InferenceModelSession {
   final ModelType modelType;
   final ModelFileType fileType;
@@ -58,6 +66,12 @@ base class MobileInferenceModelSession extends InferenceModelSession {
 
   /// [stopGeneration] was called during the current turn.
   bool _stopAsked = false;
+
+  /// How long the next turn's messages took to add. MediaPipe reads them, the
+  /// images included, as they are added, and on Android an add waits for the
+  /// generation of another session, so it is part of the turn's time to its
+  /// first text.
+  Duration _inputTime = Duration.zero;
 
   /// What the native session holds, so a turn can be taken back (rule A).
   final NativeTurnLog _log = NativeTurnLog();
@@ -121,6 +135,8 @@ base class MobileInferenceModelSession extends InferenceModelSession {
   @override
   Future<void> addQueryChunk(Message message) async {
     _assertRebuilt();
+    _refuseVideo(message);
+    final adding = Stopwatch()..start();
     var messageToSend = message;
     if (message.isUser &&
         !_systemInstructionSent &&
@@ -160,6 +176,7 @@ base class MobileInferenceModelSession extends InferenceModelSession {
     }
     await platformService.addQueryChunk(finalPrompt);
     _log.stage(NativeText(finalPrompt));
+    _inputTime += adding.elapsed;
   }
 
   /// The model's reply as a prompt chunk, for a replay.
@@ -378,12 +395,15 @@ base class MobileInferenceModelSession extends InferenceModelSession {
   @override
   EngineTurn startTurn() {
     _stopAsked = false;
+    final inputTime = _inputTime;
+    _inputTime = Duration.zero;
     return reportedEngineTurn(
       getResponseAsync(),
       stopped: () => _stopAsked,
       closed: () => isClosing,
       isCloseError: (e) => e is _SessionLostError,
       isContextLimit: (e) => e is ContextLimitException,
+      inputTime: inputTime,
       completed: () => TurnEnd.endOfSequence,
     );
   }
@@ -487,6 +507,9 @@ base class MultiSessionMobileInferenceModelSession
   /// Ends the turn that is running, if any; [closeSession] calls it.
   void Function()? _endRunningTurn;
 
+  /// See [MobileInferenceModelSession._inputTime].
+  Duration _inputTime = Duration.zero;
+
   /// What the native session holds, so a turn can be taken back (rule A).
   final NativeTurnLog _log = NativeTurnLog();
 
@@ -526,6 +549,8 @@ base class MultiSessionMobileInferenceModelSession
   @override
   Future<void> addQueryChunk(Message message) async {
     _assertNotClosed();
+    _refuseVideo(message);
+    final adding = Stopwatch()..start();
     var messageToSend = message;
     if (message.isUser &&
         !_systemInstructionSent &&
@@ -558,6 +583,7 @@ base class MultiSessionMobileInferenceModelSession
     }
     await platformService.addQueryChunkToSession(sessionId, finalPrompt);
     _log.stage(NativeText(finalPrompt));
+    _inputTime += adding.elapsed;
   }
 
   /// See [MobileInferenceModelSession._endTurn]. [generated] is false for a
@@ -806,12 +832,15 @@ base class MultiSessionMobileInferenceModelSession
   @override
   EngineTurn startTurn() {
     _stopAsked = false;
+    final inputTime = _inputTime;
+    _inputTime = Duration.zero;
     return reportedEngineTurn(
       getResponseAsync(),
       stopped: () => _stopAsked,
       closed: () => isClosing,
       isCloseError: (e) => e is _SessionLostError,
       isContextLimit: (e) => e is ContextLimitException,
+      inputTime: inputTime,
       completed: () => TurnEnd.endOfSequence,
     );
   }

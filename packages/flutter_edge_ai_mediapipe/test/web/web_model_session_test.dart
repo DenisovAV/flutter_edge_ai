@@ -1348,4 +1348,137 @@ void main() {
       expect(chat.fullHistory.last.text, 'Ban');
     });
   });
+
+  test('a video is refused before anything changes', () async {
+    final b = FakeBackend(['ok']);
+    final s = _session(b, image: true, system: 'Be brief');
+    await expectLater(
+      s.addQueryChunk(
+        Message.withVideo(
+          text: 'What happens?',
+          frames: [
+            Uint8List.fromList([1, 2, 3]),
+          ],
+          isUser: true,
+        ),
+      ),
+      throwsUnsupportedError,
+    );
+    await s.addQueryChunk(_user);
+    await s.getResponse();
+    final sent = _text(b.prompts.single);
+    expect(sent, contains('[System: Be brief]'));
+    expect(sent, isNot(contains('What happens?')));
+  });
+
+  test('a turn reports the time to its first text, waits included', () async {
+    final b = SharedBackend();
+    final running = _session(b);
+    final s = _session(b);
+    for (final session in [running, s]) {
+      await session.addQueryChunk(_user);
+    }
+    final other = running.getResponseAsync().toList();
+    await pumpEventQueue();
+    // ignore: invalid_use_of_protected_member
+    final t = s.startTurn();
+    final text = t.text.toList();
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    unawaited(b.live.single.close());
+    await other;
+    await pumpEventQueue();
+    b.live.last.add('ok');
+    unawaited(b.live.last.close());
+    expect(await text, ['ok']);
+    expect(
+      (await t.metrics)!.timeToFirstToken,
+      greaterThanOrEqualTo(const Duration(milliseconds: 60)),
+    );
+  });
+
+  group('cloneSession', () {
+    WebModelSession cloneable(WebLlmBackend b) => WebModelSession(
+      backend: b,
+      onClose: () {},
+      modelType: ModelType.gemma4,
+      systemInstruction: 'Be brief',
+      template: WebChatTemplate.gemma4,
+      onClone: (_) => cloneable(b),
+    );
+    Future<WebModelSession> clone(WebModelSession s) async =>
+        // ignore: invalid_use_of_protected_member
+        await s.cloneSession() as WebModelSession;
+
+    test('copies the conversation and the message not sent yet; afterwards '
+        'the two are independent', () async {
+      final b = FakeBackend(['Banana.', 'for the copy', 'for the source']);
+      final s = cloneable(b);
+      await s.addQueryChunk(_user);
+      await s.getResponse();
+      await s.addQueryChunk(const Message(text: 'Why?', isUser: true));
+      final copy = await clone(s);
+      await copy.addQueryChunk(const Message(text: 'Only copy', isUser: true));
+      await s.addQueryChunk(const Message(text: 'Only source', isUser: true));
+
+      await copy.getResponse();
+      await s.getResponse();
+      final ofCopy = _text(b.prompts[1]);
+      final ofSource = _text(b.prompts[2]);
+      for (final prompt in [ofCopy, ofSource]) {
+        expect(prompt, contains('yellow fruit'));
+        expect(prompt, contains('Banana.'));
+        expect(prompt, contains('Why?'));
+        expect('[System: Be brief]'.allMatches(prompt), hasLength(1));
+      }
+      expect(ofCopy, contains('Only copy'));
+      expect(ofCopy, isNot(contains('Only source')));
+      expect(ofSource, isNot(contains('Only copy')));
+      expect(ofSource, isNot(contains('for the copy')));
+    });
+
+    test('a copied message that is taken back gives the system instruction '
+        'back too', () async {
+      final b = FakeBackend(['ok']);
+      final s = cloneable(b);
+      await s.addQueryChunk(_user);
+      final copy = await clone(s);
+      b.failWith = StateError('decode failed');
+      await expectLater(copy.getResponse(), throwsStateError);
+      b.failWith = null;
+      await copy.addQueryChunk(const Message(text: 'next', isUser: true));
+      await copy.getResponse();
+      expect(_text(b.prompts.last), contains('[System: Be brief]'));
+      expect(_text(b.prompts.last), isNot(contains('yellow fruit')));
+    });
+
+    test('a call stopped before it started is taken back before the '
+        'copy', () async {
+      final b = FakeBackend([])..endOnCancel = false;
+      final s = cloneable(b);
+      await s.addQueryChunk(_user);
+      final first = s.getResponseAsync().toList();
+      await pumpEventQueue();
+      b.live!.add('Ban');
+      await pumpEventQueue();
+      await s.stopGeneration();
+      await first;
+      await s.addQueryChunk(const Message(text: 'Never sent', isUser: true));
+      unawaited(s.getResponseAsync().drain<void>());
+      // Not awaited: the copy is asked for at once.
+      unawaited(s.stopGeneration());
+      final copy = await clone(s);
+      b.replies.add('ok');
+      await copy.addQueryChunk(const Message(text: 'next', isUser: true));
+      await copy.getResponse();
+      expect(_text(b.prompts.last), contains('Ban'));
+      expect(_text(b.prompts.last), isNot(contains('Never sent')));
+    });
+
+    test('a session without a model keeps core\'s refusal', () async {
+      await expectLater(
+        clone(_session(FakeBackend([]))),
+        throwsUnsupportedError,
+      );
+    });
+  });
 }

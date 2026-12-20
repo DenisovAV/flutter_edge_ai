@@ -427,33 +427,35 @@ void main() {
     });
 
     test('the template\'s end marker is the continuation\'s first token when '
-        'it is an end token', () {
+        'decoding drops it, an end token of the model or not', () {
+      // Gemma 3: <end_of_turn> (106) is not in an export's eos_token_id [1].
+      String gemma(List<Map<String, String>> messages) => [
+        for (final m in messages)
+          '<start_of_turn>${m['role']}\n${m['content']}<end_of_turn>\n',
+        '<start_of_turn>model\n',
+      ].join();
       List<int> encode(String text) => [
-        if (text.startsWith('<|im_end|>')) 7,
+        if (text.startsWith('<end_of_turn>')) 106,
         if (text.startsWith('\n')) 10,
         5,
       ];
+      // ORT-GenAI skips special tokens: one decodes to nothing, or alone to
+      // U+FFFD; a text token decodes to its text.
+      for (final skipped in ['', '\u{FFFD}']) {
+        expect(
+          templateEndMarker(
+            render: gemma,
+            encode: encode,
+            decode: (t) => t == 106 ? skipped : '\n',
+          ),
+          106,
+        );
+      }
       expect(
         templateEndMarker(
-          render: qwen,
+          render: (m) => [for (final e in m) '\n${e['content']}'].join(),
           encode: encode,
-          isEndToken: (t) => t == 7,
-        ),
-        7,
-      );
-      expect(
-        templateEndMarker(
-          render: qwen,
-          encode: encode,
-          isEndToken: (t) => false,
-        ),
-        isNull,
-      );
-      expect(
-        templateEndMarker(
-          render: (m) => '\n${m.last['content']}',
-          encode: encode,
-          isEndToken: (t) => t == 7,
+          decode: (t) => t == 10 ? '\n' : 'x',
         ),
         isNull,
       );
@@ -461,7 +463,7 @@ void main() {
         templateEndMarker(
           render: (m) => throw StateError('jinja'),
           encode: encode,
-          isEndToken: (t) => true,
+          decode: (t) => '',
         ),
         isNull,
       );

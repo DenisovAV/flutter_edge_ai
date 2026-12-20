@@ -1572,7 +1572,6 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
 
   /// [templateEndMarker] of the loaded model; null when it cannot be read.
   int? _templateEndMarker(OrtGenAiBindings oga) {
-    final ends = _configEosTokens(_init.modelDir);
     try {
       return templateEndMarker(
         render: (messages) => _render(oga, _loadedTokenizer, messages),
@@ -1586,7 +1585,7 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
             oga.OgaDestroySequences(sequences);
           }
         },
-        isEndToken: ends.contains,
+        decode: (token) => _decode(oga, token),
       );
     } on Object {
       return null;
@@ -2069,6 +2068,23 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
     }
   }
 
+  /// [token] as text, special tokens skipped.
+  String _decode(OrtGenAiBindings oga, int token) {
+    final tokens = pkg_ffi.calloc<ffi.Int32>()..value = token;
+    final out = pkg_ffi.calloc<ffi.Pointer<ffi.Char>>();
+    try {
+      _check(
+        oga.OgaTokenizerDecode(_loadedTokenizer, tokens, 1, out),
+        'OgaTokenizerDecode',
+      );
+      return out.value.cast<pkg_ffi.Utf8>().toDartString();
+    } finally {
+      if (out.value != ffi.nullptr) oga.OgaDestroyString(out.value);
+      pkg_ffi.calloc.free(out);
+      pkg_ffi.calloc.free(tokens);
+    }
+  }
+
   /// Says once per model that a later turn was rendered on its own
   /// ([turnPrompt]'s fallback).
   void _noteContinuationFallback() {
@@ -2252,12 +2268,7 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
 
   /// The first `model.eos_token_id` in [modelDir]'s genai_config.json, or
   /// null when it has none or does not parse.
-  static int? _configEosToken(String modelDir) =>
-      _configEosTokens(modelDir).firstOrNull;
-
-  /// Every `model.eos_token_id` in [modelDir]'s genai_config.json; none when
-  /// it has none or does not parse.
-  static List<int> _configEosTokens(String modelDir) {
+  static int? _configEosToken(String modelDir) {
     try {
       final config = jsonDecode(
         File('$modelDir/genai_config.json').readAsStringSync(),
@@ -2266,12 +2277,12 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
           ? (config['model'] as Map)['eos_token_id']
           : null;
       return switch (eos) {
-        final int id => [id],
-        final List<Object?> ids => ids.whereType<int>().toList(),
-        _ => const [],
+        final int id => id,
+        [final int id, ...] => id,
+        _ => null,
       };
     } on Object {
-      return const [];
+      return null;
     }
   }
 

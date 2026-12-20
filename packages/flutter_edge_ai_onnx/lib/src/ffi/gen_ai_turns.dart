@@ -97,14 +97,17 @@ String? continuationOf(
   );
 }
 
-/// The token a later turn's prompt starts with when it is one of the model's
-/// end tokens ([isEndToken]): the template's own end-of-turn marker (Qwen's
-/// `<|im_end|>`, Gemma's `<end_of_turn>`), which a stopped turn is closed
-/// with. Null when the continuation cannot be told or starts otherwise.
+/// The token a later turn's prompt starts with when it is a special token:
+/// the template's own end-of-turn marker (Qwen's `<|im_end|>`, Gemma's
+/// `<end_of_turn>`), which a stopped turn is closed with, whether or not the
+/// export lists it as an end token. A special token is one whose [decode],
+/// which skips special tokens, is not the text it was encoded from (empty,
+/// or U+FFFD for one token alone in ORT-GenAI 0.20). Null when the
+/// continuation cannot be told or starts with plain text.
 int? templateEndMarker({
   required ChatRender render,
   required List<int> Function(String text) encode,
-  required bool Function(int token) isEndToken,
+  required String Function(int token) decode,
 }) {
   final continuation = continuationOf(
     const [
@@ -116,7 +119,9 @@ int? templateEndMarker({
   );
   if (continuation == null) return null;
   final tokens = encode(continuation);
-  return tokens.isNotEmpty && isEndToken(tokens.first) ? tokens.first : null;
+  if (tokens.isEmpty) return null;
+  final text = decode(tokens.first);
+  return text.isEmpty || !continuation.startsWith(text) ? tokens.first : null;
 }
 
 /// Whether a prompt starting with [promptFirst] would feed again the end token
@@ -152,7 +157,10 @@ final class SessionTurns {
 
   /// Whether [endOfTurnToken] is the template's end marker
   /// ([templateEndMarker]), which a later turn's prompt starts with: then it
-  /// stays, whatever end token a turn was sampled with.
+  /// stays, whatever end token a turn was sampled with, so a stopped turn is
+  /// closed as the template closes a reply and the next prompt's marker is
+  /// left out ([repeatsHeldEnd]). Otherwise it is genai_config.json's first
+  /// end token, then the one the model last ended a turn with.
   final bool endOfTurnFixed;
 
   /// Called when a rewind fails, with the error; the session is then rebuilt

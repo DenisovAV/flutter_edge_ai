@@ -128,6 +128,7 @@ void main() {
     expect(config.backend, LiteRtLmWebBackend.gpu);
     expect(config.declaredMedia, isEmpty);
     expect(config.visionTokensPerImage, 140);
+    expect(config.minVisionTokensPerImage, isNull);
     expect(descriptor.build(), isA<LiteRtLmWebEmbeddingPass>());
   });
 
@@ -137,6 +138,7 @@ void main() {
         (await backend.describe(_eg2, _bundleConfig(supportImage: true))).config
             as LiteRtLmWebEmbedderConfig;
     expect(images.declaredMedia, {EmbedderModality.image});
+    expect(images.minVisionTokensPerImage, 70);
 
     final seventy =
         (await const LiteRtEmbeddingBackend(

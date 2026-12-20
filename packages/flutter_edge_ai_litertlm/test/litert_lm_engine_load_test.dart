@@ -424,6 +424,22 @@ void main() {
     await plain.close();
   });
 
+  test('video: a Qwen4 bundle loaded with images takes it, nothing else '
+      'does', () async {
+    Future<bool> takesVideo(int? type, {required bool supportImage}) async {
+      final path = write('m$type.litertlm', _bundle(llmModelType: type));
+      final model =
+          await load(path, supportImage: supportImage) as FfiInferenceModel;
+      await model.close();
+      return model.supportVideo;
+    }
+
+    expect(await takesVideo(14, supportImage: true), isTrue);
+    expect(await takesVideo(14, supportImage: false), isFalse);
+    expect(await takesVideo(8, supportImage: true), isFalse);
+    expect(await takesVideo(null, supportImage: true), isFalse);
+  });
+
   test('thinkingTokenBudget reaches the model whatever backend loaded, a '
       'fallback included; unset stays null', () async {
     final path = write('gpu.litertlm', _bundle(text: 'gpu,cpu'));

@@ -342,7 +342,7 @@ thinking API, ONNX Web ignores `enableThinking`, and DeepSeek R1 thinks on
 Android and iOS only — it ships as a mobile `.task` build.
 
 A model that thinks until `maxOutputTokens` ends the turn with an empty answer.
-On native `.litertlm` cap the thinking
+On `.litertlm`, native and web, cap the thinking
 with `LiteRtLmEngine(thinkingTokenBudget: 512)` in `initialize`: each
 generation with `enableThinking: true` then stops thinking at the budget and
 answers, and in a tool loop a generation after a tool result has its own
@@ -351,10 +351,9 @@ budget. Keep the budget below `maxOutputTokens` and below what the context
 is never reached. It does nothing with `enableThinking: false`, even on a model
 that reasons anyway (Qwen3 4B Thinking 2507). LiteRT-LM caps the bundle's first
 declared channel; a bundle that declares none is not
-capped, and loading one with a budget prints a warning. It is set per engine,
-not per chat, and fixed when the engine is registered; the web engine ignores
-it. The per-chat `thinkingTokenBudget` is another option (Options an engine may
-refuse). On the GPU it slows decoding for the whole generation, by about 20 to
+capped, and loading one with a budget prints a warning. It is set per engine
+and fixed when the engine is registered; `thinkingTokenBudget` on `openChat`
+overrides it for one chat (Options an engine may refuse). On the GPU it slows decoding for the whole generation, by about 20 to
 40%.
 
 ```dart

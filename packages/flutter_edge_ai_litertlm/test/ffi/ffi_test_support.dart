@@ -27,6 +27,7 @@ FfiInferenceModel ffiModelForClient({
   ModelFileType fileType = ModelFileType.litertlm,
   bool supportImage = false,
   bool supportAudio = false,
+  bool supportVideo = false,
   // Whether the engine loaded each encoder; by default as asked, as a load
   // of a bundle that has it. A text-only bundle loads none either way.
   bool? visionLoaded,
@@ -68,6 +69,7 @@ FfiInferenceModel ffiModelForClient({
   fileType: fileType,
   supportImage: supportImage,
   supportAudio: supportAudio,
+  supportVideo: supportVideo,
   multimodalOrder: multimodalOrder,
   maxConcurrentSessions: maxConcurrentSessions,
   thinkingTokenBudget: thinkingTokenBudget,
@@ -83,12 +85,15 @@ FfiInferenceModelSession ffiSessionForHandle({
   required ModelFileType fileType,
   required bool supportImage,
   required bool supportAudio,
+  bool supportVideo = false,
   MultimodalOrder multimodalOrder = const MultimodalOrder(),
   bool enableThinking = false,
   int? thinkingTokenBudget,
+  lm.RepetitionPenaltyConfig? repetitionPenalty,
   int? maxOutputTokens,
   List<lm.Tool> tools = const [],
   lm.ToolChoice? userTurnToolChoice,
+  String? toolChoiceRefusal,
   Future<lm.Conversation> Function(List<lm.Message> initialMessages)?
   reopenWith,
   required VoidCallback onClose,
@@ -103,11 +108,14 @@ FfiInferenceModelSession ffiSessionForHandle({
   fileType: fileType,
   supportImage: supportImage,
   supportAudio: supportAudio,
+  supportVideo: supportVideo,
   multimodalOrder: multimodalOrder,
   enableThinking: enableThinking,
   thinkingTokenBudget: thinkingTokenBudget,
+  repetitionPenalty: repetitionPenalty,
   maxOutputTokens: maxOutputTokens,
   userTurnToolChoice: userTurnToolChoice,
+  toolChoiceRefusal: toolChoiceRefusal,
   onClose: onClose,
 );
 

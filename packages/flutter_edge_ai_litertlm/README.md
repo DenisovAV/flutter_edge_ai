@@ -128,8 +128,8 @@ and reply), not the reply length.
 - On the NPU it is passed through: use the context size the bundle was compiled
   for.
 - `openSession(maxOutputTokens:)` caps the reply. The cap counts the thinking
-  too, so a thinking turn with a small cap can end with no answer. Natively a
-  `thinkingTokenBudget` on `LiteRtLmEngine` below the cap leaves room for one.
+  too, so a thinking turn with a small cap can end with no answer. A
+  `thinkingTokenBudget` below the cap leaves room for one.
 
 ### The usable window
 
@@ -203,6 +203,34 @@ own tools prompt carries it. On Gemma 4 and FunctionGemma:
   is not available: every NPU, Linux arm64, an Android GPU that is not Adreno,
   Mali or PowerVR, and GPU_ARTISAN bundles.
 - On the web `none` works the same way, and `required` behaves as `auto`.
+
+## Options and reports per chat, message and request
+
+| Core API | Native | Web |
+|---|---|---|
+| `openChat(thinkingTokenBudget:)` | yes | yes |
+| `openChat(repetitionPenalty:)` | yes; 1 or more | refused |
+| `openChat(visualTokenBudget:)` | Gemma 4 | refused |
+| `toolChoice:` / `allowedTools:` for one message | Gemma 4 and FunctionGemma | `ToolChoice.auto` only |
+| `Message.withVideo` | Qwen4 loaded with image support | refused |
+| `chat.clone()` | yes | yes |
+| `chat.lastTurnEnd` | yes; null for a finished GPU_ARTISAN turn with `maxOutputTokens` | a full context, a stop, or a reply without `maxOutputTokens`; else null |
+| `chat.lastTurnMetrics` | all four numbers | output tokens and decode speed |
+| `chat.contextTokens()` | null on sessions that replay | yes |
+| `EmbeddingInput(visionTokensPerImage:)` | EmbeddingGemma 2 440m and 740m | the same |
+
+Refused means `UnsupportedError`, before anything is sent.
+
+- `thinkingTokenBudget` of a session wins over the one of `LiteRtLmEngine`.
+- With `ToolChoice.required`, one name in `allowedTools` forces that tool. The
+  choice for one message is refused where `required` is (see
+  [Tool choice](#tool-choice)) and on a chat opened with `ToolChoice.none`.
+- `ToolChoice.none` for one message keeps the model from calling a tool, but the
+  model still knows the tools and may write the call as text. For a reply
+  without them, open the chat with `ToolChoice.none`.
+- A copy counts towards `maxConcurrentSessions`.
+- One embedding request takes 70 or 140 vision tokens per image, up to the
+  embedder's own budget. On an NPU it takes the embedder's own only.
 
 ## LoRA
 
@@ -809,9 +837,9 @@ What differs on the web:
 - **Backend:** a language model always runs on the GPU, whatever
   `preferredBackend` says, and its `activeBackend` is null. An embedder refuses
   `PreferredBackend.npu`.
-- **Refused:** `loraPath`, `responseFormat` and `visualTokenBudget`.
-- **Ignored:** `backendFallback`, `nativeLogLevel` and `thinkingTokenBudget` on
-  `LiteRtLmEngine`.
+- **Refused:** `loraPath`, `responseFormat`, `visualTokenBudget`,
+  `repetitionPenalty` and video.
+- **Ignored:** `backendFallback` and `nativeLogLevel` on `LiteRtLmEngine`.
 
 More: "On the web" in
 [litertlm_dart's README](https://pub.dev/packages/litertlm_dart#on-the-web).
@@ -939,7 +967,8 @@ weights and KV cache, and the app closes it. Not on the web. See
 
 **Thinking budget.** `LiteRtLmEngine(thinkingTokenBudget: 512)` caps how many
 tokens each generation with `enableThinking: true` spends thinking, in every
-model the engine builds; null (the default) sets none. At the budget the model
+model the engine builds, natively and on the web; null (the default) sets none.
+`openChat(thinkingTokenBudget:)` sets it for one chat. At the budget the model
 goes on to the answer or the tool call. Without one, a model can think until
 `maxOutputTokens` and end the turn with an empty answer; Qwen3.5 needs one.
 

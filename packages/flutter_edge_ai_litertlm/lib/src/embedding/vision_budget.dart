@@ -11,12 +11,17 @@
 // the vectors — so anything but those two is refused in Dart, before any
 // engine exists.
 
+import 'dart:math' show min;
+
 import 'package:flutter_edge_ai/engine.dart';
 
 import 'package:litertlm_dart/internal.dart' hide ActivationDataType;
 
 export 'package:litertlm_dart/internal.dart'
     show liteRtLmDefaultVisionTokensPerImage, liteRtLmVisionTokenBudgets;
+
+/// The smallest budget EmbeddingGemma 2 has a vision signature for.
+final int smallestVisionTokenBudget = liteRtLmVisionTokenBudgets.reduce(min);
 
 /// Throws [EmbeddingLoadException] (as [engine]) unless [visionTokensPerImage]
 /// is one of [liteRtLmVisionTokenBudgets].
@@ -33,3 +38,16 @@ void checkVisionTokensPerImage(
     engine: engine,
   );
 }
+
+/// The budgets one request may ask an engine loaded with [engineBudget] for
+/// (`EmbeddingInput.visionTokensPerImage`): those from [smallestPrepared] up
+/// to its own. Null without images.
+Set<int>? requestVisionBudgets(
+  int? engineBudget, {
+  required int smallestPrepared,
+}) => engineBudget == null
+    ? null
+    : {
+        for (final budget in liteRtLmVisionTokenBudgets)
+          if (budget >= smallestPrepared && budget <= engineBudget) budget,
+      };

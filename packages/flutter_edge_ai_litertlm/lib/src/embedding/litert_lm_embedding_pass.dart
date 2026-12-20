@@ -17,6 +17,7 @@ import 'package:litertlm_dart/litertlm_dart.dart' as lm;
 import 'package:litertlm_dart/bindings.dart';
 import 'embedder_core_errors.dart';
 import 'litert_lm_embedding_common.dart';
+import 'vision_budget.dart';
 
 export 'embedder_core_errors.dart' show embedderInputOf, embedderModalityOf;
 
@@ -107,6 +108,13 @@ final class LiteRtLmEmbeddingPass extends EmbeddingPass {
       audioFormats: audio ? liteRtLmAudioFormats : const {},
       combinedInputs: true,
       visionTokensPerImage: info.visionTokensPerImage,
+      // On the NPU LiteRT-LM prepares the engine's own vision signature only.
+      requestVisionTokensPerImage: requestVisionBudgets(
+        info.visionTokensPerImage,
+        smallestPrepared: _config.npuTarget == null
+            ? smallestVisionTokenBudget
+            : _config.visionTokensPerImage,
+      ),
       activeBackend: info.activeBackend.toCore,
     );
   });
@@ -125,7 +133,7 @@ final class LiteRtLmEmbeddingPass extends EmbeddingPass {
             lm.Content.text('${taskType.prefix}$text'),
           for (final image in input.images) lm.Content.imageBytes(image),
           if (input.audio case final audio?) lm.Content.audioBytes(audio),
-        ]);
+        ], options: embeddingOptionsOf(input));
         return List<double>.of(vector);
       });
 

@@ -15,6 +15,7 @@ import 'package:litertlm_dart/internal_io.dart'
     show
         ScoringStoppedError,
         conversationHandle,
+        conversationNativeBenchmark,
         conversationTokenCount,
         createConversationWithDefault,
         createOwnConversation,
@@ -24,6 +25,7 @@ import 'package:litertlm_dart/internal_io.dart'
         engineNoRewindReason,
         engineRunsGpuArtisan,
         gpuArtisanLoraRefusal,
+        NativeLastTurnEnd,
         isEndOfTurn,
         isReleaseBuild,
         messageRawJson,
@@ -33,6 +35,7 @@ import 'package:litertlm_dart/litertlm_dart.dart' as lm;
 import '../litertlm_decision_section.dart';
 import '../option_scoring_self_check.dart';
 import '../reported_engine_turn.dart';
+import '../thinking_token_budget.dart';
 import 'chat_request.dart';
 import 'history_replay.dart';
 import 'runtime_log_binding.dart';
@@ -109,6 +112,7 @@ base class FfiInferenceModel extends InferenceModel {
     this.fileType = ModelFileType.litertlm,
     this.supportImage = false,
     this.supportAudio = false,
+    this.supportVideo = false,
     MultimodalOrder? multimodalOrder,
     this.maxConcurrentSessions,
     this.thinkingTokenBudget,
@@ -177,6 +181,9 @@ base class FfiInferenceModel extends InferenceModel {
   /// what its engine loaded.
   final bool supportImage;
   final bool supportAudio;
+
+  /// Whether the bundle takes video frames, through its vision encoder.
+  final bool supportVideo;
 
   /// Where a message's images and audio go around its text, in
   /// [createSession] sessions and all [openSession] sessions, including the
@@ -590,6 +597,16 @@ base class FfiInferenceModel extends InferenceModel {
   bool get supportsVisualTokenBudget => modelType == ModelType.gemma4;
 
   @override
+  bool get supportsThinkingTokenBudget => true;
+
+  @override
+  bool get supportsRepetitionPenalty => true;
+
+  @override
+  ChatTurnHooks createChatTurnHooks(ResolvedChatRequest request) =>
+      supportVideo ? _VideoTokenHooks() : super.createChatTurnHooks(request);
+
+  @override
   Future<InferenceModelSession> openEngineSession(
     SessionRequest request,
   ) async {
@@ -616,6 +633,11 @@ base class FfiInferenceModel extends InferenceModel {
         'requires a session with image support',
       );
     }
+    checkThinkingTokenBudget(request.thinkingTokenBudget);
+    final repetitionPenalty = switch (request.repetitionPenalty) {
+      final penalty? => lm.RepetitionPenaltyConfig(repetitionPenalty: penalty),
+      null => null,
+    };
     final jsonSchema = responseFormat?.schemaJson;
     if (isClosing) {
       throw StateError(
@@ -626,13 +648,7 @@ base class FfiInferenceModel extends InferenceModel {
       toolChoice,
       tools,
     );
-    final cap = maxConcurrentSessions;
-    if (cap != null && _openSessions.length + _openSessionsPending >= cap) {
-      throw StateError(
-        'Max concurrent sessions ($cap) reached. Close an existing session '
-        'before opening a new one.',
-      );
-    }
+    _checkSessionCap();
 
     final explicit = SamplingParams(
       temperature: temperature,
@@ -647,7 +663,6 @@ base class FfiInferenceModel extends InferenceModel {
     // engine's shared one (its messages replayed) elsewhere. Every idle
     // native conversation keeps a snapshot of its KV cache, so a session
     // costs memory while open (litertlm README, "Open sessions").
-    _openSessionsPending++;
     Future<lm.Conversation> open([
       List<lm.Message> initialMessages = const [],
     ]) => createConversationWithDefault(
@@ -665,6 +680,49 @@ base class FfiInferenceModel extends InferenceModel {
       ),
       _defaultSampler(explicit, sampling),
     );
+    final conversation = await _openConversation(open);
+    late final FfiInferenceModelSession session;
+    session = FfiInferenceModelSession(
+      conversation: conversation,
+      reopenWith: open,
+      cloneWith: _cloneSession,
+      declaresTools: sessionTools.isNotEmpty,
+      multimodalOrder: multimodalOrder,
+      thinkingTokenBudget: request.thinkingTokenBudget ?? thinkingTokenBudget,
+      repetitionPenalty: repetitionPenalty,
+      modelType: modelType,
+      fileType: fileType,
+      supportImage: _takesImage(enableVisionModality),
+      supportAudio: _takesAudio(enableAudioModality),
+      supportVideo: supportVideo && _takesImage(enableVisionModality),
+      enableThinking: enableThinking,
+      maxOutputTokens: maxOutputTokens,
+      userTurnToolChoice: userTurnToolChoice,
+      toolChoiceRefusal: toolChoiceRefusal,
+      onClose: () => _openSessions.remove(session),
+    );
+    _openSessions.add(session);
+    return session;
+  }
+
+  /// A [StateError] when [maxConcurrentSessions] sessions are open or being
+  /// opened.
+  void _checkSessionCap() {
+    final cap = maxConcurrentSessions;
+    if (cap != null && _openSessions.length + _openSessionsPending >= cap) {
+      throw StateError(
+        'Max concurrent sessions ($cap) reached. Close an existing session '
+        'before opening a new one.',
+      );
+    }
+  }
+
+  /// The conversation [open] makes for one more open session, counted against
+  /// the cap meanwhile.
+  Future<lm.Conversation> _openConversation(
+    Future<lm.Conversation> Function() open,
+  ) async {
+    _openSessionsPending++;
     final lm.Conversation conversation;
     try {
       conversation = await open();
@@ -685,21 +743,19 @@ base class FfiInferenceModel extends InferenceModel {
       await conversation.close();
       throw StateError('Model was closed while opening a session');
     }
+    return conversation;
+  }
 
+  /// A copy of [source] over a clone of its conversation: one more open
+  /// session.
+  Future<InferenceModelSession> _cloneSession(
+    FfiInferenceModelSession source,
+  ) async {
+    _checkSessionCap();
+    final conversation = await _openConversation(source.conversation.clone);
     late final FfiInferenceModelSession session;
-    session = FfiInferenceModelSession(
-      conversation: conversation,
-      reopenWith: open,
-      declaresTools: sessionTools.isNotEmpty,
-      multimodalOrder: multimodalOrder,
-      thinkingTokenBudget: thinkingTokenBudget,
-      modelType: modelType,
-      fileType: fileType,
-      supportImage: _takesImage(enableVisionModality),
-      supportAudio: _takesAudio(enableAudioModality),
-      enableThinking: enableThinking,
-      maxOutputTokens: maxOutputTokens,
-      userTurnToolChoice: userTurnToolChoice,
+    session = source.copyOver(
+      conversation,
       onClose: () => _openSessions.remove(session),
     );
     _openSessions.add(session);
@@ -916,23 +972,72 @@ base class FfiInferenceModelSession extends InferenceModelSession
   FfiInferenceModelSession({
     required this._conversation,
     this.reopenWith,
+    this.cloneWith,
     required this.declaresTools,
     required this.modelType,
     required this.fileType,
     required this.supportImage,
     required this.supportAudio,
+    this.supportVideo = false,
     this.multimodalOrder = const MultimodalOrder(),
     this.enableThinking = false,
     this.thinkingTokenBudget,
+    this.repetitionPenalty,
     this.maxOutputTokens,
     this.userTurnToolChoice,
+    this.toolChoiceRefusal,
     required this.onClose,
   });
+
+  /// This session over [conversation], a clone of its own, with the messages
+  /// staged for the next turn; [onClose] is the copy's.
+  @visibleForTesting
+  FfiInferenceModelSession copyOver(
+    lm.Conversation conversation, {
+    required VoidCallback onClose,
+  }) =>
+      FfiInferenceModelSession(
+          conversation: conversation,
+          reopenWith: reopenWith,
+          cloneWith: cloneWith,
+          declaresTools: declaresTools,
+          modelType: modelType,
+          fileType: fileType,
+          supportImage: supportImage,
+          supportAudio: supportAudio,
+          supportVideo: supportVideo,
+          multimodalOrder: multimodalOrder,
+          enableThinking: enableThinking,
+          thinkingTokenBudget: thinkingTokenBudget,
+          repetitionPenalty: repetitionPenalty,
+          maxOutputTokens: maxOutputTokens,
+          userTurnToolChoice: userTurnToolChoice,
+          toolChoiceRefusal: toolChoiceRefusal,
+          onClose: onClose,
+        )
+        .._queryBuffer.write(_queryBuffer)
+        .._stagedMessages.addAll(_stagedMessages)
+        .._tookTurn = _tookTurn
+        .._pendingImages.addAll(_pendingImages)
+        .._pendingVideos.addAll(_pendingVideos)
+        .._pendingAudio = _pendingAudio
+        .._pendingToolResponses.addAll(_pendingToolResponses)
+        .._stagedNonToolContent = _stagedNonToolContent
+        .._contextTokens = _contextTokens
+        .._stagedTokens = _stagedTokens;
 
   /// The tool choice each user turn is sent with (core's
   /// [ToolChoice.required] on a model whose tools LiteRT-LM renders); null
   /// sends none. A turn answering tool results never carries it.
   final lm.ToolChoice? userTurnToolChoice;
+
+  /// Why LiteRT-LM cannot apply a message's tool choice here; null where it
+  /// can.
+  final String? toolChoiceRefusal;
+
+  /// Makes a copy of a session ([cloneSession]); null refuses one.
+  final Future<InferenceModelSession> Function(FfiInferenceModelSession source)?
+  cloneWith;
 
   /// The session's conversation: the one it was opened with, until a first
   /// turn that replays a history opens it again from that history.
@@ -959,12 +1064,22 @@ base class FfiInferenceModelSession extends InferenceModelSession
   final bool supportImage;
   final bool supportAudio;
 
+  /// This session sends video frames: it takes images and the bundle takes
+  /// video.
+  final bool supportVideo;
+
+  @override
+  bool get supportsVideoFrames => supportVideo;
+
   /// Where a message's images and audio go around its text.
   final MultimodalOrder multimodalOrder;
   final bool enableThinking;
 
   /// The thinking budget of each generation with thinking on.
   final int? thinkingTokenBudget;
+
+  /// The penalty every message is sent with; null sends none.
+  final lm.RepetitionPenaltyConfig? repetitionPenalty;
 
   /// The cap on each reply, which decides what a completed turn reports.
   final int? maxOutputTokens;
@@ -986,6 +1101,7 @@ base class FfiInferenceModelSession extends InferenceModelSession
     _queryBuffer.clear();
     _stagedMessages.clear();
     _pendingImages.clear();
+    _pendingVideos.clear();
     _pendingAudio = null;
     _pendingToolResponses.clear();
     unawaited(Future<void>.delayed(Duration.zero, close));
@@ -1007,6 +1123,7 @@ base class FfiInferenceModelSession extends InferenceModelSession
   /// so to every turn after it.
   ({Object error, StackTrace stack})? _reopenFailure;
   final List<Uint8List> _pendingImages = [];
+  final List<lm.Content> _pendingVideos = [];
   Uint8List? _pendingAudio;
   bool _rejectFurtherSends = false;
 
@@ -1046,8 +1163,8 @@ base class FfiInferenceModelSession extends InferenceModelSession
   bool _sendsToolResult(Message message) =>
       _nativeTools && declaresTools && message.type == MessageType.toolResponse;
 
-  /// Refuses an image without [supportImage] or audio without
-  /// [supportAudio] ([UnsupportedError]: dropping the bytes would let the
+  /// Refuses an image without [supportImage], audio without [supportAudio]
+  /// or video without [supportVideo] ([UnsupportedError]: dropping the bytes would let the
   /// model answer about media it never received), and a tool result without
   /// [Message.toolName] ([ArgumentError]).
   @override
@@ -1056,6 +1173,7 @@ base class FfiInferenceModelSession extends InferenceModelSession
           message,
           supportImage: supportImage,
           supportAudio: supportAudio,
+          supportVideo: supportVideo,
           web: false,
         )
         case final refusal?) {
@@ -1078,6 +1196,7 @@ base class FfiInferenceModelSession extends InferenceModelSession
   Future<void> addQueryChunk(Message message) async {
     _assertNotClosed();
     validateMessage(message);
+    final video = liteRtLmVideoOf(message);
     final prompt = message.transformToReplayPrompt(
       type: modelType,
       fileType: fileType,
@@ -1090,7 +1209,10 @@ base class FfiInferenceModelSession extends InferenceModelSession
         name: message.toolName!,
         response: SdkResponseParser.toolResponsePayload(message.text),
       ));
-    } else if (prompt.isNotEmpty || message.hasImage || message.hasAudio) {
+    } else if (prompt.isNotEmpty ||
+        message.hasImage ||
+        video != null ||
+        message.hasAudio) {
       _stagedNonToolContent = true;
     }
 
@@ -1106,10 +1228,38 @@ base class FfiInferenceModelSession extends InferenceModelSession
         _pendingImages.add(image);
       }
     }
+    if (video != null) _pendingVideos.add(video);
     if (message.hasAudio && message.audioBytes != null && supportAudio) {
       _pendingAudio = message.audioBytes;
     }
+    if (supportVideo) {
+      final images = message.images.isNotEmpty
+          ? message.images.length
+          : message.imageBytes == null
+          ? 0
+          : 1;
+      final tokens =
+          await sizeInTokens(prompt) +
+          _tokensPerImage * (images + message.videoFrames.length);
+      _stagedTokens += tokens;
+    }
   }
+
+  /// What core's chat counts for an image or a video frame.
+  static const _tokensPerImage = 257;
+
+  /// In a session that takes video: the tokens the conversation held after
+  /// the last turn, and an estimate of what was staged since. LiteRT-LM alone
+  /// knows what a frame took (frames share tokens), so its count replaces the
+  /// estimate once they were sent.
+  int? _contextTokens;
+  int _stagedTokens = 0;
+
+  /// The chat's token count; null before the first counted turn.
+  int? get _videoTokenCount => switch (_contextTokens) {
+    final held? => held + _stagedTokens,
+    null => null,
+  };
 
   /// This turn's message: the staged tool results as one role-`tool` message
   /// when they are the whole turn — LiteRT-LM's template continues the
@@ -1146,9 +1296,11 @@ base class FfiInferenceModelSession extends InferenceModelSession
     final text = _queryBuffer.toString();
     _queryBuffer.clear();
     final images = List<Uint8List>.of(_pendingImages);
+    final videos = List<lm.Content>.of(_pendingVideos);
     final audio = _pendingAudio;
     _pendingAudio = null;
     _pendingImages.clear();
+    _pendingVideos.clear();
     final carriesToolResponse = _pendingToolResponses.isNotEmpty;
     final onlyTools = carriesToolResponse && !_stagedNonToolContent;
     final message = onlyTools
@@ -1159,6 +1311,7 @@ base class FfiInferenceModelSession extends InferenceModelSession
         : liteRtLmUserMessage(
             text,
             images: images,
+            videos: videos,
             audio: audio,
             order: multimodalOrder,
           );
@@ -1229,6 +1382,7 @@ base class FfiInferenceModelSession extends InferenceModelSession
               enableThinking: enableThinking,
               thinkingTokenBudget: thinkingTokenBudget,
             ),
+            repetitionPenaltyConfig: repetitionPenalty,
             toolChoice: toolChoice,
           )
           .handleError((Object error, StackTrace stack) {
@@ -1289,7 +1443,10 @@ base class FfiInferenceModelSession extends InferenceModelSession
   /// `async*` body ([_reply]), which would not see a cancel until the turn
   /// before it ended; the forwarding is synchronous, so the body's events
   /// reach the listener as they always have.
-  Stream<String> _response(_TurnStop stop) {
+  ///
+  /// [toolChoice] is the app's own for this message; null sends the
+  /// session's.
+  Stream<String> _response(_TurnStop stop, {lm.ToolChoice? toolChoice}) {
     StreamSubscription<String>? body;
     late final Completer<void> done;
     var listened = false;
@@ -1361,11 +1518,12 @@ base class FfiInferenceModelSession extends InferenceModelSession
               message.message,
               history: message.history,
               stop: stop,
-              // Never with a message that answers tool calls, whole or mixed
-              // with user text (a history replay after a context trim).
-              toolChoice: message.carriesToolResponse
-                  ? null
-                  : userTurnToolChoice,
+              // The session's choice never goes with a message that answers
+              // tool calls, whole or mixed with user text (a history replay
+              // after a context trim).
+              toolChoice:
+                  toolChoice ??
+                  (message.carriesToolResponse ? null : userTurnToolChoice),
             ).listen(
               out.add,
               // The body's error is its last event; its end follows once it has
@@ -1425,7 +1583,10 @@ base class FfiInferenceModelSession extends InferenceModelSession
     final raw = _nativeTools ? StringBuffer() : null;
     _lastRawResponse = null;
     await for (final chunk in _turn(message, toolChoice: toolChoice)) {
-      if (isEndOfTurn(chunk)) continue;
+      if (isEndOfTurn(chunk)) {
+        stop.finishReason = chunk.finishReason;
+        continue;
+      }
       if (firstChunkMs == null) {
         firstChunkMs = genSw.elapsedMilliseconds;
         runtimeLog(
@@ -1438,6 +1599,41 @@ base class FfiInferenceModelSession extends InferenceModelSession
     }
     if (raw != null) _lastRawResponse = raw.toString();
     _logGenerationStats(genSw, firstChunkMs, chunkCount);
+    if (supportVideo) {
+      try {
+        _contextTokens = await contextTokens();
+        _stagedTokens = 0;
+      } on Object catch (e) {
+        // The reply is complete: without a count the chat keeps its estimate.
+        _contextTokens = null;
+        runtimeLog('[FfiInferenceModelSession] no token count: $e');
+      }
+    }
+  }
+
+  @override
+  Future<int?> contextTokens() async {
+    _assertNotClosed();
+    if (_reopenFailure case final failed?) {
+      Error.throwWithStackTrace(failed.error, failed.stack);
+    }
+    try {
+      return await conversation.getTokenCount();
+    } on UnsupportedError {
+      // A conversation that shares the engine's by replay holds no context of
+      // its own to count.
+      return null;
+    }
+  }
+
+  @override
+  Future<InferenceModelSession> cloneSession() {
+    final clone = cloneWith;
+    if (clone == null) return super.cloneSession();
+    if (_reopenFailure case final failed?) {
+      return Future.error(failed.error, failed.stack);
+    }
+    return clone(this);
   }
 
   @override
@@ -1501,26 +1697,69 @@ base class FfiInferenceModelSession extends InferenceModelSession
   /// keeps the partial reply before it raises (decision H).
   ///
   /// A turn's end is what native's turn-end record says
-  /// ([liteRtLmCompletedTurnEnd]). A turn native ended `context_full` (the
+  /// ([liteRtLmExactTurnEnd]). A turn native ended `context_full` (the
   /// input did not fit what the window has left) fails its text with a
   /// [ContextLimitException], and its end is [TurnEnd.contextLimit]; core's
   /// chat then takes the refused message back out of its history. The
   /// conversation restores itself before the next turn (core 2.6.0 design
   /// §6.4b).
   @override
-  EngineTurn startTurn() {
+  EngineTurn startTurn() => _startTurn();
+
+  /// [startTurn] with the app's tool choice for this message, which LiteRT-LM
+  /// applies by constrained decoding. Refused before anything is taken from
+  /// the queue where it cannot.
+  @override
+  EngineTurn startTurnWith(TurnOptions options) {
+    final refusal = !_nativeTools
+        ? 'this model reads its tools from a prompt, which the choice was '
+              'written into'
+        : !declaresTools
+        ? 'the session was opened with ToolChoice.none, so the model does not '
+              'know the tools'
+        : toolChoiceRefusal;
+    if (refusal != null) {
+      throw UnsupportedError(
+        'toolChoice and allowedTools cannot be set for one message here: '
+        '$refusal',
+      );
+    }
+    final required = switch (options.toolChoice) {
+      null => userTurnToolChoice != null,
+      final choice => choice == ToolChoice.required,
+    };
+    final allowed = options.allowedTools?.toList();
+    return _startTurn(
+      toolChoice: switch (options.toolChoice) {
+        ToolChoice.none => lm.ToolChoice.none,
+        _ when allowed == null =>
+          required ? lm.ToolChoice.required : lm.ToolChoice.auto,
+        _ when required && allowed.length == 1 => lm.ToolChoice.forcedFunction(
+          allowed.single,
+        ),
+        _ => lm.ToolChoice.allowedTools(allowed, required: required),
+      },
+    );
+  }
+
+  EngineTurn _startTurn({lm.ToolChoice? toolChoice}) {
     final stop = _TurnStop();
     return reportedEngineTurn(
-      _response(stop),
+      _response(stop, toolChoice: toolChoice),
       stopped: () => stop.asked,
       closed: () => isClosing,
       isCloseError: (error) => error is LiteRtLmSessionClosedError,
-      completed: () => _lastTurnContextFull
-          ? TurnEnd.contextLimit
-          : liteRtLmCompletedTurnEnd(
-              conversationHandle(conversation).lastTurnEnd,
-              maxOutputTokens,
-            ),
+      completed: () => liteRtLmTurnReport(
+        _lastTurnContextFull
+            ? NativeLastTurnEnd.contextFull
+            : conversationHandle(conversation).lastTurnEnd,
+        finishReason: stop.finishReason,
+        maxOutputTokens: maxOutputTokens,
+        // Only a reply that reached its end added its numbers to the record.
+        metrics: stop.finishReason == null
+            ? null
+            : liteRtLmTurnMetrics(conversationNativeBenchmark(conversation)),
+      ),
     );
   }
 
@@ -1531,6 +1770,7 @@ base class FfiInferenceModelSession extends InferenceModelSession
     _queryBuffer.clear();
     _stagedMessages.clear();
     _pendingImages.clear();
+    _pendingVideos.clear();
     _pendingAudio = null;
     _pendingToolResponses.clear();
     try {
@@ -1676,9 +1916,20 @@ final class _AnyCancelSignal implements lm.CancelSignal {
       Future.any([for (final s in signals) s.whenCancelled]);
 }
 
+/// The chat's token count in a session that takes video: LiteRT-LM's own.
+final class _VideoTokenHooks extends ChatTurnHooks {
+  @override
+  int? tokenCount(InferenceModelSession session) =>
+      session is FfiInferenceModelSession ? session._videoTokenCount : null;
+}
+
 /// One turn's stop: asked by [FfiInferenceModelSession.stopGeneration] while
 /// the turn streams or waits for the one before it.
 final class _TurnStop {
+  /// LiteRT-LM's reason at the end of the reply; null until then, and for a
+  /// turn that was stopped or failed.
+  String? finishReason;
+
   final _asked = Completer<void>();
 
   bool get asked => _asked.isCompleted;

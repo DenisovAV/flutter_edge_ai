@@ -184,6 +184,11 @@ Future<EmbeddingPassDescriptor<LiteRtLmWebEmbedderConfig>> _describeBundle(
       if (config.supportAudio) EmbedderModality.audio,
     },
     visionTokensPerImage: visionTokensPerImage,
+    // Natively every smaller signature is prepared; the web runtime prepares
+    // only the engine's own unless asked.
+    minVisionTokensPerImage: config.supportImage
+        ? smallestVisionTokenBudget
+        : null,
   );
   if (config.supportAudio) {
     await withCoreEmbedderErrors(

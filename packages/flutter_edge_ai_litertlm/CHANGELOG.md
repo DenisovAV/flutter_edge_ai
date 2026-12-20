@@ -1,6 +1,13 @@
 ## 1.25.0
 - `litertlm_dart` 0.21.0 (LiteRT-LM 0.21.0, `@litert-lm/core` 0.21.0); needs `flutter_edge_ai` 2.9.4.
 - `visualTokenBudget` on sessions and chats of native Gemma 4 models (#1038).
+- `thinkingTokenBudget` per session, natively and on the web; `repetitionPenalty` natively.
+- `lastTurnEnd`, `lastTurnMetrics` and `contextTokens()` on chats, natively and on the web.
+- `toolChoice` and `allowedTools` for one message on native Gemma 4 and FunctionGemma.
+- `chat.clone()`, natively and on the web.
+- `Message.withVideo` on native Qwen4 models.
+- `EmbeddingInput(visionTokensPerImage:)` on EmbeddingGemma 2, natively and on the web.
+- Web: `LiteRtLmEngine(thinkingTokenBudget:)` applies.
 - NVIDIA TensorRT-RTX (`nvidia_npu: true`) and Apple Core AI (macOS 27) NPUs; Qwen4 models.
 - JPEG EXIF orientation is honoured natively, so embeddings of rotated photos change.
 - FunctionGemma tool arguments come in alphabetical order; GPU caches rebuild once.

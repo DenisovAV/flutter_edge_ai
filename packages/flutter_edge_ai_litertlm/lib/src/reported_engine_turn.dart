@@ -1,7 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter_edge_ai/engine.dart';
-import 'package:litertlm_dart/internal.dart' show NativeLastTurnEnd;
+import 'package:litertlm_dart/internal.dart'
+    show NativeBenchmark, NativeLastTurnEnd;
+import 'package:litertlm_dart/litertlm_dart.dart' as lm;
+
+/// What a finished turn reports: how it [end]ed, the same when it is known
+/// for certain ([exactEnd], null for a guess), and its [metrics].
+typedef TurnReport = ({TurnEnd end, TurnEnd? exactEnd, TurnMetrics? metrics});
 
 /// [text] as an [EngineTurn] whose `end` says how the turn ended, for a
 /// session that knows when it was stopped or closed.
@@ -17,10 +23,10 @@ import 'package:litertlm_dart/internal.dart' show NativeLastTurnEnd;
 /// says why, so core's chat keeps the partial reply (and raises for a close,
 /// decision H). Any other error stays on the text.
 ///
-/// As the session SPI requires (core 2.6.0 design §3), `end` never completes
-/// with an error and completes after the text is done, whether the text
+/// As the session SPI requires (core 2.6.0 design §3), `end`, `exactEnd` and
+/// `metrics` never complete with an error and complete after the text is done, whether the text
 /// ended normally or with an error, and also when the consumer cancels it.
-/// When neither a stop nor a close ended the turn, `end` is what [completed]
+/// When neither a stop nor a close ended the turn, they are what [completed]
 /// returns, called once the text has ended, so it can read a record the
 /// engine writes at the end of the turn: after an error too (LiteRT-LM: a
 /// turn native ended `context_full` fails with `ContextLimitException`, and
@@ -30,33 +36,34 @@ EngineTurn reportedEngineTurn(
   required bool Function() stopped,
   required bool Function() closed,
   bool Function(Object error)? isCloseError,
-  required TurnEnd Function() completed,
+  required TurnReport Function() completed,
 }) {
-  final end = Completer<TurnEnd>();
+  final report = Completer<TurnReport>();
+  TurnReport exactly(TurnEnd end) => (end: end, exactEnd: end, metrics: null);
 
   // A session already closed when the turn starts fails it with its own
   // error; that is not a close during the turn.
   final closedAtStart = closed();
   bool closedNow() => !closedAtStart && closed();
   var closeSeen = false;
-  TurnEnd how() => stopped()
-      ? TurnEnd.stopped
+  TurnReport how() => stopped()
+      ? exactly(TurnEnd.stopped)
       : closeSeen || closedNow()
-      ? TurnEnd.closed
+      ? exactly(TurnEnd.closed)
       : completed();
 
   StreamSubscription<String>? source;
   late final StreamController<String> out;
   var ending = false;
 
-  /// Closes the text, then completes `end` with [how].
-  Future<void> endAs(TurnEnd how) async {
+  /// Closes the text, then completes the report with [how].
+  Future<void> endAs(TurnReport how) async {
     if (ending) return;
     ending = true;
     try {
       await out.close();
     } finally {
-      if (!end.isCompleted) end.complete(how);
+      if (!report.isCompleted) report.complete(how);
     }
   }
 
@@ -87,11 +94,18 @@ EngineTurn reportedEngineTurn(
       try {
         await source?.cancel();
       } finally {
-        if (stop && !end.isCompleted) end.complete(TurnEnd.stopped);
+        if (stop && !report.isCompleted) {
+          report.complete(exactly(TurnEnd.stopped));
+        }
       }
     },
   );
-  return EngineTurn(text: out.stream, end: end.future);
+  return EngineTurn(
+    text: out.stream,
+    end: report.future.then((r) => r.end),
+    exactEnd: report.future.then((r) => r.exactEnd),
+    metrics: report.future.then((r) => r.metrics),
+  );
 }
 
 /// What a LiteRT-LM turn that ran to its end reports when no turn-end record
@@ -105,19 +119,21 @@ EngineTurn reportedEngineTurn(
 TurnEnd liteRtLmPlaceholderCompletedEnd(int? maxOutputTokens) =>
     maxOutputTokens == null ? TurnEnd.endOfSequence : TurnEnd.outputLimit;
 
-/// How a turn whose text ran to its end ended, from the conversation's
-/// turn-end record ([NativeLastTurnEnd]: native's §23, and on the web a full
-/// context window; litertlm_dart keeps it internal, as
-/// LiteRT-LM's Kotlin and Swift APIs report no end reason): the end of the
-/// reply is [TurnEnd.endOfSequence], `max_output_tokens`
-/// [TurnEnd.outputLimit], a decode that filled the context window (and an
-/// input that did not fit, should one ever end without an error)
-/// [TurnEnd.contextLimit]. Without a record, or with one no completed send
-/// leaves, it is [liteRtLmPlaceholderCompletedEnd]'s guess.
-TurnEnd liteRtLmCompletedTurnEnd(
-  NativeLastTurnEnd? end,
-  int? maxOutputTokens,
-) => switch (end) {
+/// How a turn whose text ran to its end ended, when LiteRT-LM says it for
+/// certain, else null. The conversation's turn-end record
+/// ([NativeLastTurnEnd]: native's §23, and on the web a full context window)
+/// decides: the end of the reply is [TurnEnd.endOfSequence],
+/// `max_output_tokens` [TurnEnd.outputLimit], a decode that filled the
+/// context window, or an input that did not fit, [TurnEnd.contextLimit].
+/// Without one (the web, GPU_ARTISAN) it is the reply's [finishReason]:
+/// `max_tokens` is the context window, and `stop` the end of the reply only
+/// in a session without a cap, since LiteRT-LM reports a reply cut at
+/// [maxOutputTokens] as `stop` too.
+TurnEnd? liteRtLmExactTurnEnd(
+  NativeLastTurnEnd? end, {
+  required String? finishReason,
+  required int? maxOutputTokens,
+}) => switch (end) {
   NativeLastTurnEnd.completed => TurnEnd.endOfSequence,
   NativeLastTurnEnd.outputLimit => TurnEnd.outputLimit,
   NativeLastTurnEnd.contextLimit ||
@@ -127,5 +143,68 @@ TurnEnd liteRtLmCompletedTurnEnd(
   NativeLastTurnEnd.failed ||
   NativeLastTurnEnd.running ||
   NativeLastTurnEnd.refused ||
-  null => liteRtLmPlaceholderCompletedEnd(maxOutputTokens),
+  null => switch (finishReason) {
+    'max_tokens' => TurnEnd.contextLimit,
+    'stop' when maxOutputTokens == null => TurnEnd.endOfSequence,
+    _ => null,
+  },
 };
+
+/// The report of a turn whose text ran to its end: [liteRtLmExactTurnEnd], or
+/// [liteRtLmPlaceholderCompletedEnd]'s guess, and [metrics].
+TurnReport liteRtLmTurnReport(
+  NativeLastTurnEnd? end, {
+  required String? finishReason,
+  required int? maxOutputTokens,
+  TurnMetrics? metrics,
+}) {
+  final exact = liteRtLmExactTurnEnd(
+    end,
+    finishReason: finishReason,
+    maxOutputTokens: maxOutputTokens,
+  );
+  return (
+    end: exact ?? liteRtLmPlaceholderCompletedEnd(maxOutputTokens),
+    exactEnd: exact,
+    metrics: metrics,
+  );
+}
+
+/// The last turn's numbers in [benchmark], LiteRT-LM's record of a
+/// conversation turn by turn; null without one. The time to the first token
+/// is counted as LiteRT-LM counts it: the prefill and one decode step.
+TurnMetrics? liteRtLmTurnMetrics(NativeBenchmark? benchmark) {
+  final prefill = benchmark?.prefill.lastOrNull;
+  final decode = benchmark?.decode.lastOrNull;
+  if (prefill == null && decode == null) return null;
+  final prefillSpeed = _speed(prefill?.tokensPerSecond);
+  final decodeSpeed = _speed(decode?.tokensPerSecond);
+  return TurnMetrics(
+    inputTokens: prefill?.tokens,
+    outputTokens: decode?.tokens,
+    timeToFirstToken: prefillSpeed == null || decodeSpeed == null
+        ? null
+        : Duration(
+            microseconds:
+                (1e6 * (prefill!.tokens / prefillSpeed + 1 / decodeSpeed))
+                    .round(),
+          ),
+    tokensPerSecond: decodeSpeed,
+  );
+}
+
+/// A turn's numbers in [stats], what the web runtime attaches to the end of a
+/// reply: the decode steps, one token each, and their time.
+TurnMetrics? liteRtLmTurnMetricsOfStats(lm.ExecutorStats? stats) {
+  final steps = stats?.metrics['plain_steps'];
+  if (steps == null) return null;
+  final micros = stats!.latenciesInMicroseconds['plain_step_time'];
+  return TurnMetrics(
+    outputTokens: steps.round(),
+    tokensPerSecond: micros == null ? null : _speed(steps * 1e6 / micros),
+  );
+}
+
+/// [value], or null for a speed nothing was measured for (0 or not finite).
+double? _speed(double? value) =>
+    value != null && value.isFinite && value > 0 ? value : null;

@@ -90,7 +90,8 @@ with an empty answer.
   loop a generation after a tool result has its own budget.
 - LiteRT-LM caps the first channel the bundle declares. A bundle that declares none
   is not capped, and loading one with a budget prints a warning.
-- It is fixed when the engine is registered. To change it, close the model,
+- It is fixed when the engine is registered; a budget per session (below)
+  overrides it. To change it, close the model,
   call `FlutterEdgeAi.reset()` (it drops every registration, not only the
   engine), `initialize` again with every provider the app uses, then install
   and load the model again.
@@ -98,7 +99,7 @@ with an empty answer.
 - On the GPU it slows decoding for the whole generation, after the budget is
   reached too: by about a quarter on Apple GPUs, more on others. The CPU shows no
   cost.
-- The web engine ignores it.
+- It works on the web too.
 
 ### A budget per session
 

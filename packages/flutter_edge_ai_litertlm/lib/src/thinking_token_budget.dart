@@ -1,8 +1,5 @@
-// `LiteRtLmEngine(thinkingTokenBudget:)`: the check both arms run, and the
-// web arm's one-time notice that the budget does not apply there. Web-safe.
-
-import 'package:flutter/foundation.dart' show kDebugMode, visibleForTesting;
-import 'package:flutter_edge_ai/engine.dart';
+// The check of a thinking budget, `LiteRtLmEngine(thinkingTokenBudget:)`'s and
+// a session's, that both arms run. Web-safe.
 
 /// The largest budget LiteRT-LM can take: its setter's parameter is a C
 /// `int`, 32 bits on every platform the plugin runs on.
@@ -21,28 +18,3 @@ void checkThinkingTokenBudget(int? budget) {
     );
   }
 }
-
-/// Said once per isolate: the budget is set at registration, so every load
-/// would repeat the same line.
-bool _noticed = false;
-
-/// Says, once per isolate and in debug builds only (`edgeAiLog`), that the
-/// web engine ignores `thinkingTokenBudget`: the web adapter does not forward
-/// it yet. The web engine accepts it so that one registration compiles on
-/// every platform. Nothing here changes what runs.
-void noticeThinkingTokenBudgetIgnoredOnWeb() {
-  if (_noticed) return;
-  // Spend the one shot only on a line that can appear: an app that starts
-  // silent and raises the level later still gets it.
-  if (!kDebugMode || edgeAiLogLevel == EdgeAiLogLevel.none) return;
-  _noticed = true;
-  edgeAiLog(
-    'ℹ️  LiteRtLmEngine(thinkingTokenBudget:) is ignored on the web: '
-    'the web adapter does not forward it yet. A web turn with thinking on can '
-    'still think until maxOutputTokens.',
-  );
-}
-
-/// Lets a test start from a known state.
-@visibleForTesting
-void resetThinkingTokenBudgetNotice() => _noticed = false;

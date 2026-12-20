@@ -403,6 +403,43 @@ void main() {
         expect(info.visionTokensPerImage, 70);
       });
 
+      test('one request may ask for the budgets up to the load\'s own; on '
+          'the NPU for its own alone; without images for none', () async {
+        native.visionSignatures = const [70, 140];
+        const image = {EmbeddingModality.image};
+        final full = await pass(declaredMedia: image).load();
+        expect(full.requestVisionTokensPerImage, {70, 140});
+        final small = await pass(
+          declaredMedia: image,
+          visionTokensPerImage: 70,
+        ).load();
+        expect(small.requestVisionTokensPerImage, {70});
+        expect((await pass().load()).requestVisionTokensPerImage, isNull);
+        native.textSignatures = _npuSignatures;
+        final npu = await pass(declaredMedia: image, npuTarget: _sm8850).load();
+        expect(npu.requestVisionTokensPerImage, {140});
+      });
+
+      test('a request\'s budget goes with that request only', () async {
+        native.visionSignatures = const [70, 140];
+        final p = pass(declaredMedia: {EmbeddingModality.image});
+        await p.load();
+        Future<List<int>> sent(int? budget) async {
+          native.requestVisionTokens.clear();
+          await p.embed(
+            EmbeddingInput(images: [_png], visionTokensPerImage: budget),
+            TaskType.none,
+          );
+          return List.of(native.requestVisionTokens);
+        }
+
+        expect(await sent(null), isEmpty);
+        expect(await sent(70), [70]);
+        expect(await sent(null), isEmpty);
+        await p.close();
+        expectNothingLeaked();
+      });
+
       test('a budget the bundle has no vision signature for is refused from '
           'ModelInfo, naming the ones it has', () async {
         native.visionSignatures = const [140];
@@ -3911,6 +3948,22 @@ final class _FakeLiteRtLm extends LiteRtLmEmbeddingBindings {
       'litert_lm_embedding_options_set_input_overflow_strategy',
     );
     overflowStrategy = strategy;
+    return 0;
+  }
+
+  /// Every budget set on a request's options.
+  final requestVisionTokens = <int>[];
+
+  @override
+  int litert_lm_embedding_options_set_vision_tokens_per_image(
+    Pointer<LiteRtLmEmbeddingOptions> options,
+    int vision_tokens_per_image,
+  ) {
+    _call(
+      'options_set_vision_tokens_per_image',
+      'litert_lm_embedding_options_set_vision_tokens_per_image',
+    );
+    requestVisionTokens.add(vision_tokens_per_image);
     return 0;
   }
 

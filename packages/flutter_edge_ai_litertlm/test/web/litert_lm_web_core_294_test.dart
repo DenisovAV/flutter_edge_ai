@@ -1,0 +1,350 @@
+// What core 2.9.4 asks of a web session: how a turn ended, its numbers, the
+// thinking budget, a tool choice for one message, a copy of the session and
+// the tokens in its context; video and a repetition penalty refused.
+//
+// tool/test_all.sh runs it in Chrome (dart2js and dart2wasm). By hand:
+//   flutter test --platform chrome test/web/litert_lm_web_core_294_test.dart
+// startTurn, startTurnWith and cloneSession are core's to call.
+// ignore_for_file: invalid_use_of_protected_member
+@TestOn('browser')
+library;
+
+import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
+import 'dart:typed_data';
+
+import 'package:flutter_edge_ai/engine.dart';
+import 'package:flutter_edge_ai/engine_web.dart';
+import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart';
+import 'package:flutter_edge_ai_litertlm/src/adapter/web_inference_model.dart';
+import 'package:flutter_edge_ai_litertlm/src/thinking_token_budget.dart';
+import 'package:flutter_edge_ai_litertlm/src/web/web_llm_engine.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// Resolves the active model to a blob URL; nothing is read from it.
+class _Resolver implements WebModelSourceResolver {
+  @override
+  Future<({WebModelSource model, String? loraPath})>
+  resolveActiveInferenceModel() async =>
+      (model: const BlobUrlModelSource('blob:fake'), loraPath: null);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// A page whose conversations answer "ok" and end their stream with [ending]
+/// (none when null).
+class _Page {
+  _Page({this.ending});
+
+  final Map<String, Object?>? ending;
+
+  /// Each conversation's create options, and the texts each was sent.
+  final created = <Map<Object?, Object?>>[];
+  final sent = <List<String>>[];
+  int closed = 0;
+  int clones = 0;
+
+  JSObject _conversation([List<String> history = const []]) {
+    final texts = [...history];
+    sent.add(texts);
+    return JSObject()
+      ..['sendMessageStream'] = ((JSAny? message, [JSAny? options]) {
+        texts.add('${message.dartify()}');
+        final chunks = [
+          {
+            'role': 'assistant',
+            'content': [
+              {'type': 'text', 'text': 'ok'},
+            ],
+          },
+          ?ending,
+        ];
+        return JSObject()
+          ..['next'] = (() {
+            final result = JSObject()..['done'] = chunks.isEmpty.toJS;
+            if (chunks.isNotEmpty) result['value'] = chunks.removeAt(0).jsify();
+            return Future<JSObject>.value(result).toJS;
+          }).toJS;
+      }).toJS
+      ..['cancel'] = (() {}).toJS
+      ..['getHistory'] = (() => Future.value(JSArray<JSObject>()).toJS).toJS
+      ..['getTokenCount'] = (() => Future.value(
+        (10 * texts.length).toJS,
+      ).toJS).toJS
+      ..['clone'] = (() {
+        clones++;
+        return Future.value(_conversation(texts)).toJS;
+      }).toJS
+      ..['close'] = (() {
+        closed++;
+        return Future<void>.value().toJS;
+      }).toJS;
+  }
+
+  void install() {
+    final engine = JSObject()
+      ..['settings'] = {'backend': 2, 'maxNumTokens': 4096}.jsify()
+      ..['createConversation'] = ((JSAny? options) {
+        created.add(options.dartify()! as Map<Object?, Object?>);
+        return Future<JSObject>.value(_conversation()).toJS;
+      }).toJS
+      ..['close'] = (() => Future<void>.value().toJS).toJS;
+    final constructor = globalContext.callMethod<JSObject>(
+      'eval'.toJS,
+      '''(() => {
+        function Engine() {}
+        Engine.prototype.createConversation = function () {};
+        Engine.prototype.createSession = function () {};
+        Engine.prototype.close = function () {};
+        return Engine;
+      })()'''
+          .toJS,
+    );
+    constructor['create'] = ((JSAny? options) => Future<JSObject>.value(
+      engine,
+    ).toJS).toJS;
+    globalContext['litertLmReady'] = Future<void>.value().toJS;
+    globalContext['litertLm'] = JSObject()
+      ..['Engine'] = constructor
+      ..['Backend'] = {'GPU_ARTISAN': 1, 'CPU': 2, 'GPU': 3}.jsify();
+  }
+
+  LiteRtLmWebInferenceModel model({
+    ModelType modelType = ModelType.gemma4,
+    int? thinkingTokenBudget,
+    int? maxConcurrentSessions,
+  }) {
+    install();
+    final model = LiteRtLmWebInferenceModel(
+      createEngine: () => createLiteRtLmWebEngine(_Resolver(), maxTokens: 4096),
+      maxTokens: 4096,
+      modelType: modelType,
+      thinkingTokenBudget: thinkingTokenBudget,
+      maxConcurrentSessions: maxConcurrentSessions,
+      onClose: () {},
+    );
+    addTearDown(model.close);
+    return model;
+  }
+}
+
+const _hi = Message(text: 'Hi', isUser: true);
+
+const _tools = [
+  Tool(
+    name: 'get_weather',
+    description: 'The weather',
+    parameters: {'type': 'object', 'properties': <String, Object?>{}},
+  ),
+];
+
+Map<String, Object?> _ending(String reason, [Map<String, Object?>? stats]) => {
+  'role': 'assistant',
+  'finish_reason': reason,
+  'executor_stats': ?stats,
+};
+
+void main() {
+  for (final (reason, cap, exact) in [
+    ('stop', null, TurnEnd.endOfSequence),
+    ('stop', 64, null),
+    ('max_tokens', 64, TurnEnd.contextLimit),
+    (null, null, null),
+  ]) {
+    test('finish reason $reason with maxOutputTokens $cap: the turn ended '
+        'exactly $exact', () async {
+      final page = _Page(ending: reason == null ? null : _ending(reason));
+      final session = await page.model().openSession(maxOutputTokens: cap);
+      await session.addQueryChunk(_hi);
+      final turn = session.startTurn();
+      expect(await turn.text.join(), 'ok');
+      expect(await turn.exactEnd, exact);
+      expect(await turn.metrics, isNull);
+    });
+  }
+
+  test('a turn\'s numbers are its decode steps and their speed', () async {
+    final page = _Page(
+      ending: _ending('stop', {
+        'module_name': 'LLM',
+        'metrics': {'plain_steps': 12},
+        'latencies_us': {'plain_step_time': 400000},
+      }),
+    );
+    final chat = await page.model().openChat();
+    await chat.addQueryChunk(_hi);
+    await chat.generateChatResponse();
+    expect(chat.lastTurnEnd, TurnEnd.endOfSequence);
+    final metrics = chat.lastTurnMetrics!;
+    expect(metrics.outputTokens, 12);
+    expect(metrics.tokensPerSecond, closeTo(30, 0.001));
+    expect(metrics.inputTokens, isNull);
+    expect(metrics.timeToFirstToken, isNull);
+  });
+
+  group('the thinking budget', () {
+    Object? budgetOf(Map<Object?, Object?> options) =>
+        (options['thinkingConfig'] as Map?)?['thinkingTokenBudget'];
+
+    test('of a session replaces the engine\'s', () async {
+      final page = _Page();
+      final model = page.model(thinkingTokenBudget: 512);
+      expect(model.supportsThinkingTokenBudget, isTrue);
+      await model.openSession(enableThinking: true, thinkingTokenBudget: 64);
+      await model.openSession(enableThinking: true);
+      await model.openSession();
+      expect(page.created.map(budgetOf), [64, 512, null]);
+    });
+
+    test('of LiteRtLmEngine reaches the page', () async {
+      final page = _Page()..install();
+      activeWebModelSource = _Resolver.new;
+      addTearDown(
+        () => activeWebModelSource = WebModelSourceResolver.forActiveModel,
+      );
+      final model = await const LiteRtLmEngine(thinkingTokenBudget: 256)
+          .createModel(
+            InferenceModelSpec(
+              name: 'm.litertlm',
+              modelSource: ModelSource.network('https://example.com/m'),
+              modelType: ModelType.gemma4,
+              fileType: ModelFileType.litertlm,
+            ),
+            const RuntimeConfig(maxTokens: 4096, modelPath: ''),
+          );
+      addTearDown(model.close);
+      await model.openSession(enableThinking: true);
+      expect(budgetOf(page.created.single), 256);
+    });
+
+    test('LiteRT-LM cannot take fails the open', () async {
+      await expectLater(
+        _Page().model().openEngineSession(
+          SessionRequest(
+            enableThinking: true,
+            thinkingTokenBudget: maxThinkingTokenBudget + 1,
+          ),
+        ),
+        throwsArgumentError,
+      );
+    });
+  });
+
+  test('a repetition penalty and video are refused, nothing is sent', () async {
+    final page = _Page();
+    final model = page.model();
+    expect(model.supportsRepetitionPenalty, isFalse);
+    await expectLater(
+      model.openSession(repetitionPenalty: 1.2),
+      throwsUnsupportedError,
+    );
+    expect(page.created, isEmpty);
+
+    final session = await model.openSession();
+    expect(session.supportsVideoFrames, isFalse);
+    await expectLater(
+      session.addQueryChunk(
+        Message.withVideo(text: 'clip', frames: [Uint8List(1)], isUser: true),
+      ),
+      throwsUnsupportedError,
+    );
+    await session.addQueryChunk(_hi);
+    await session.getResponse();
+    expect(page.sent.single.single, isNot(contains('clip')));
+  });
+
+  group('a tool choice for one message', () {
+    test('auto over all tools is an ordinary turn', () async {
+      final page = _Page();
+      final session = await page.model().openEngineSession(
+        SessionRequest(tools: _tools),
+      );
+      await session.addQueryChunk(_hi);
+      final turn = session.startTurnWith(
+        const TurnOptions(toolChoice: ToolChoice.auto),
+      );
+      expect(await turn.text.join(), 'ok');
+    });
+
+    for (final options in [
+      const TurnOptions(toolChoice: ToolChoice.required),
+      const TurnOptions(toolChoice: ToolChoice.none),
+      const TurnOptions(allowedTools: {'get_weather'}),
+      const TurnOptions(
+        toolChoice: ToolChoice.auto,
+        allowedTools: {'get_weather'},
+      ),
+    ]) {
+      test('${options.toolChoice} ${options.allowedTools} is refused at once '
+          'and the message stays queued', () async {
+        final page = _Page();
+        final session = await page.model().openEngineSession(
+          SessionRequest(tools: _tools),
+        );
+        await session.addQueryChunk(_hi);
+        expect(() => session.startTurnWith(options), throwsUnsupportedError);
+        expect(page.sent.single, isEmpty);
+        await session.getResponse();
+        expect(page.sent.single.single, contains('Hi'));
+      });
+    }
+
+    test('auto is refused where the session has no tools of its own', () async {
+      for (final (type, request) in [
+        (ModelType.gemmaIt, SessionRequest(tools: _tools)),
+        (
+          ModelType.gemma4,
+          SessionRequest(tools: _tools, toolChoice: ToolChoice.none),
+        ),
+      ]) {
+        final session = await _Page()
+            .model(modelType: type)
+            .openEngineSession(request);
+        expect(
+          () => session.startTurnWith(
+            const TurnOptions(toolChoice: ToolChoice.auto),
+          ),
+          throwsUnsupportedError,
+        );
+      }
+    });
+  });
+
+  group('a copy of a chat', () {
+    test('has the history and the queued message, and goes its own '
+        'way', () async {
+      final page = _Page();
+      final model = page.model(maxConcurrentSessions: 2);
+      final chat = await model.openChat();
+      await chat.addQueryChunk(_hi);
+      await chat.generateChatResponse();
+      await chat.addQueryChunk(const Message(text: 'queued', isUser: true));
+
+      final copy = await chat.clone();
+      expect(page.clones, 1);
+      expect(page.created, hasLength(1), reason: 'no conversation was opened');
+      expect(model.engineSessions, hasLength(2));
+      await expectLater(chat.clone(), throwsStateError);
+
+      await chat.close();
+      await copy.generateChatResponse();
+      expect(page.sent, hasLength(2));
+      expect(page.sent.first, hasLength(1));
+      expect(page.sent.last, [contains('Hi'), contains('queued')]);
+
+      await copy.close();
+      expect(model.engineSessions, isEmpty);
+      expect(page.closed, 2);
+    });
+  });
+
+  test('the tokens in the context are the runtime\'s count', () async {
+    final session = await _Page().model().openSession();
+    await session.addQueryChunk(_hi);
+    await session.getResponse();
+    expect(await session.contextTokens(), 10);
+    await session.close();
+    await expectLater(session.contextTokens(), throwsStateError);
+  });
+}

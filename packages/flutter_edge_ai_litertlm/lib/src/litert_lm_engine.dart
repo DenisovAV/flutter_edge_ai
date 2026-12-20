@@ -17,6 +17,8 @@ import 'package:litertlm_dart/internal_io.dart'
         liteRtLmOnDeviceNpuCompile,
         liteRtLmTextCandidates,
         readEngineBundle,
+        readLlmModelFamily,
+        runtimeLog,
         GpuActivationDecision,
         tryReadBundleActivationDeclaration;
 import 'package:litertlm_dart/litertlm_dart.dart' as lm;
@@ -120,8 +122,7 @@ class LiteRtLmEngine
   /// model, call `FlutterEdgeAi.reset()`, which drops every registration, and
   /// `initialize` again with every provider the app uses. Between 1 and
   /// 0x7fffffff: a value outside throws [ArgumentError] when a model loads.
-  /// The web engine accepts it and ignores it: the adapter does not
-  /// forward it yet.
+  /// A session's own `thinkingTokenBudget` replaces it.
   final int? thinkingTokenBudget;
 
   @override
@@ -334,6 +335,7 @@ class LiteRtLmEngine
       fileType: spec.fileType,
       supportImage: config.supportImage,
       supportAudio: config.supportAudio,
+      supportVideo: bundle != null && await _takesVideo(config, engine),
       multimodalOrder: config.multimodalOrder,
       maxConcurrentSessions: config.maxConcurrentSessions,
       thinkingTokenBudget: thinkingTokenBudget,
@@ -411,6 +413,21 @@ class LiteRtLmEngine
       declaresActivation: declares,
       maxNumTokens: config.maxTokens,
     );
+  }
+
+  /// Whether the engine takes video: LiteRT-LM reads video frames with the
+  /// image encoder, on Qwen4 bundles only.
+  static Future<bool> _takesVideo(
+    RuntimeConfig config,
+    lm.Engine engine,
+  ) async {
+    if (!config.supportImage || engine.visionBackend == null) return false;
+    try {
+      return await readLlmModelFamily(config.modelPath) == LlmModelFamily.qwen4;
+    } on FormatException catch (e) {
+      runtimeLog('[LiteRtLmEngine] video is off, the model type is unread: $e');
+      return false;
+    }
   }
 }
 

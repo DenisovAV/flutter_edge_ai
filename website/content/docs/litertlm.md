@@ -330,8 +330,8 @@ which a failed load names the backend a model requires. The web ignores it.
 `LiteRtLmEngine(thinkingTokenBudget: 512)` caps how many tokens each generation
 with thinking on spends thinking, in every model the engine builds; null, the
 default, sets none. Keep it below `maxOutputTokens` and below what the context
-has left, or it is never reached. On the GPU it slows decoding; the web ignores
-it. See [Thinking mode → Thinking budget](/docs/thinking-mode#thinking-budget).
+has left, or it is never reached. `openChat(thinkingTokenBudget:)` sets it for
+one chat. Both work on the web too. On the GPU it slows decoding. See [Thinking mode → Thinking budget](/docs/thinking-mode#thinking-budget).
 
 ### Inspecting a model file
 
@@ -367,6 +367,29 @@ with tools, with thinking, or with an engine that has a `thinkingTokenBudget`.
 
 The NPU and GPU_ARTISAN bundles refuse it too. Nothing falls back to
 unconstrained decoding.
+
+## Options and reports per chat, message and request
+
+| Core API | Native | Web |
+|---|---|---|
+| `openChat(thinkingTokenBudget:)` | yes | yes |
+| `openChat(repetitionPenalty:)` | yes; 1 or more | refused |
+| `openChat(visualTokenBudget:)` | Gemma 4 | refused |
+| `toolChoice:` / `allowedTools:` for one message | Gemma 4 and FunctionGemma | `ToolChoice.auto` only |
+| `Message.withVideo` | Qwen4 loaded with image support | refused |
+| `chat.clone()` | yes | yes |
+| `chat.lastTurnEnd` | yes; null for a finished GPU_ARTISAN turn with `maxOutputTokens` | a full context, a stop, or a reply without `maxOutputTokens`; else null |
+| `chat.lastTurnMetrics` | all four numbers | output tokens and decode speed |
+| `chat.contextTokens()` | null on sessions that replay | yes |
+| `EmbeddingInput(visionTokensPerImage:)` | EmbeddingGemma 2 440m and 740m | the same |
+
+Refused means `UnsupportedError`, before anything is sent. A copy counts towards
+`maxConcurrentSessions`. One embedding request takes 70 or 140 vision tokens per
+image, up to the embedder's own budget; on an NPU only the embedder's own.
+
+After `ToolChoice.none` for one message the model calls no tool, but it still knows
+them and may write the call as text. Open the chat with `ToolChoice.none` to keep
+them from it.
 
 ## `maxTokens` is the CONTEXT window, not the reply length
 

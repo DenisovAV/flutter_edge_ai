@@ -128,11 +128,13 @@ final class InferenceSession {
     // whose executor is the same C++. So a cancel asked for while a generation
     // runs but has reported no text yet is held and sent with its first text;
     // a generation that ends first needs none. A prefill cannot be interrupted
-    // anyway, so the stop still takes effect at the first decode step. Any
-    // other cancel is sent at once. Each generation keeps its own state: a
-    // held cancel goes only to the generation it was held for, and a start
-    // that fails gives the previous generation back. MediaPipe's cancel is
-    // never called under the lock.
+    // anyway, so the stop still takes effect at the first decode step. A
+    // cancel after the first text is sent at once; one with no generation
+    // running is dropped: it stops nothing, and MediaPipe would discard the
+    // input already added for the next turn. Each generation keeps its own
+    // state: a held cancel goes only to the generation it was held for, and a
+    // start that fails gives the previous generation back. MediaPipe's cancel
+    // is never called under the lock.
     final class Generation {
         fileprivate var running = true
         fileprivate var reported = false
@@ -169,13 +171,23 @@ final class InferenceSession {
 
     func cancelGeneration() throws {
         cancelLock.lock()
-        var hold = false
-        if let g = currentGeneration, g.running, !g.reported {
-            g.held = true
-            hold = true
+        var send = false
+        var idle = true
+        if let g = currentGeneration, g.running {
+            idle = false
+            if g.reported {
+                send = true
+            } else {
+                g.held = true
+            }
         }
         cancelLock.unlock()
-        if !hold { try session.cancelGenerateResponseAsync() }
+        if send { try session.cancelGenerateResponseAsync() }
+        #if DEBUG
+        if idle {
+            print("[flutter_edge_ai_mediapipe] A stop with no generation running stops nothing; not sent")
+        }
+        #endif
     }
 
     /// [g] reported text; true when its held cancel is to be sent now.

@@ -61,9 +61,15 @@ class MediaPipeSession internal constructor(
 ) : InferenceSession {
 
     private val heldCancel = if (cancelLater == null) {
-        HeldCancel(::cancelNow)
+        HeldCancel(::cancelNow, dropped = ::idleCancel)
     } else {
-        HeldCancel(::cancelNow, cancelLater)
+        HeldCancel(::cancelNow, cancelLater, ::idleCancel)
+    }
+
+    private fun idleCancel() {
+        if (Log.isLoggable(TAG, Log.DEBUG)) {
+            Log.d(TAG, "A stop with no generation running stops nothing; not sent")
+        }
     }
 
     /** The engine's session, built from the model and the options [config]

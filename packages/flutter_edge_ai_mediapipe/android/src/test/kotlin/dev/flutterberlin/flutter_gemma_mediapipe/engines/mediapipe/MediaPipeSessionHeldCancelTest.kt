@@ -134,14 +134,37 @@ class MediaPipeSessionHeldCancelTest {
         assertEquals("a cancel meant for the first generation stopped the next", 0, cancels)
     }
 
+    // MediaPipe's cancel on an idle session discards the input already added
+    // for the next turn, and stops nothing.
     @Test(timeout = 30_000)
-    fun aCancelWithNoGenerationRunningGoesAtOnce() {
+    fun aCancelWithNoGenerationRunningIsNotSent() {
         val root = Fake()
         val s = MediaPipeSession(
             SessionConfig(), FlowFactory.createSharedFlow(), FlowFactory.createSharedFlow(),
             root.mock, SessionGate(), 120_000L, inline,
         )
         s.cancelGeneration()
-        assertEquals(1, root.cancels())
+        assertEquals(0, root.cancels())
+    }
+
+    @Test(timeout = 30_000)
+    fun aCancelAfterTheGenerationEndedIsNotSent() {
+        val (s, on) = start()
+        on.listener!!.run("Hel", false)
+        on.future.set("r")
+        on.listener!!.run("lo", true)
+        s.cancelGeneration()
+        assertEquals(0, on.cancels())
+    }
+
+    @Test(timeout = 30_000)
+    fun aCancelBetweenTheStartAndMediaPipesPredictIsHeldNotDropped() {
+        var cancels = 0
+        val held = HeldCancel({ cancels++ }, Executor { it.run() })
+        val g = held.started()
+        held.request()
+        held.confirmed(g)
+        held.reported(g)
+        assertEquals(1, cancels)
     }
 }

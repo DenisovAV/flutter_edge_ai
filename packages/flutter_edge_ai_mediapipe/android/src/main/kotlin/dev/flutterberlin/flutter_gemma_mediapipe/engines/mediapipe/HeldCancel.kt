@@ -11,8 +11,9 @@ import java.util.concurrent.Executors
  * asked for while a generation runs but has reported no text yet is held, and
  * sent when its first text arrives; a generation that ends first needs none.
  * A prefill cannot be interrupted anyway, so the stop still takes effect at
- * the first decode step. A cancel after the first text, or with no generation
- * running, is sent at once.
+ * the first decode step. A cancel after the first text is sent at once. A
+ * cancel with no generation running is dropped ([dropped]): it stops nothing,
+ * and MediaPipe would discard the input already added for the next turn.
  *
  * Each generation keeps its own state ([Generation]): a held cancel is sent
  * only while the generation it was held for still runs, and a start MediaPipe
@@ -25,6 +26,7 @@ import java.util.concurrent.Executors
 internal class HeldCancel(
     private val cancel: () -> Unit,
     private val runLater: Executor = CANCEL_THREAD,
+    private val dropped: () -> Unit = {},
 ) {
     /** One generation. Its fields are read and written under the lock. */
     inner class Generation internal constructor(internal var previous: Generation?) {
@@ -50,18 +52,25 @@ internal class HeldCancel(
         g.previous = null
     }
 
-    /** The session's cancel: sent now, or held until the first text. */
+    /** The session's cancel: sent now, held until the first text, or dropped
+     *  when no generation runs. */
     fun request() {
         val now = synchronized(this) {
             val g = current
-            if (g != null && g.running && !g.reported) {
-                g.held = true
-                false
-            } else {
-                true
+            when {
+                g == null || !g.running -> null
+                !g.reported -> {
+                    g.held = true
+                    false
+                }
+                else -> true
             }
         }
-        if (now) cancel()
+        when (now) {
+            null -> dropped()
+            true -> cancel()
+            false -> {}
+        }
     }
 
     /** [g] reported text: its held cancel goes now. */

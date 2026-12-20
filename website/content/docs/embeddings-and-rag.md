@@ -56,7 +56,7 @@ dependencies:
   flutter_edge_ai: ^2.9.4
   flutter_edge_ai_litertlm: ^1.24.1
   flutter_edge_ai_embeddings: ^2.3.3 # tokenizers for .tflite / .onnx models
-  flutter_edge_ai_rag: ^1.3.0
+  flutter_edge_ai_rag: ^1.3.2
   flutter_edge_ai_sqlite: ^2.3.1 # all six platforms, including Web
   # flutter_edge_ai_qdrant: ^2.3.0 # native alternative
 ```
@@ -875,6 +875,9 @@ litertlm 1.13.1 for images, 1.13.2 for audio. With any other model the index
 fails to open with **EmbeddingLoadException**.
 A custom **RagEmbedder** can embed media with any model. Cross-modal scores are not on one scale:
 mixed corpora use one index per modality.
+**RagIndex.add** and **search** refuse an input that sets its own
+[image budget](#image-budget-for-one-request) with **ArgumentError**
+(flutter_edge_ai_rag 1.3.2).
 
 ## Profiles, locations, and migration
 

@@ -16,7 +16,7 @@ and `AnySyncAccount.open` throws `UnsupportedError`.
 
 ```yaml
 dependencies:
-  flutter_edge_ai_rag: ^1.3.0
+  flutter_edge_ai_rag: ^1.3.2
   flutter_edge_ai_any: ^0.2.1
 ```
 

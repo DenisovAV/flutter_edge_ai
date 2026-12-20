@@ -14,8 +14,8 @@ Add this package and at least one storage provider:
 
 ```yaml
 dependencies:
-  flutter_edge_ai: ^2.7.0
-  flutter_edge_ai_rag: ^1.3.0
+  flutter_edge_ai: ^2.9.4
+  flutter_edge_ai_rag: ^1.3.2
   flutter_edge_ai_sqlite: ^2.3.0   # all six platforms; needs Flutter 3.47
   # or flutter_edge_ai_qdrant: ^2.3.0 (native only)
 ```
@@ -299,7 +299,9 @@ embeds images with its 440m and 740m bundles and audio with the 740m; on a
 bundle without that encoder `open()` fails with `EmbeddingLoadException`. A
 custom `RagEmbedder` can embed media with any other model. Cross-modal scores
 are not on one scale: mixed corpora use one index per modality, and the app
-merges results.
+merges results. `add` and `search` refuse an input that sets its own
+`visionTokensPerImage` (`ArgumentError`): an index holds vectors of one image
+budget, the embedder's, so name it in the profile id.
 
 ## Existing stores
 

@@ -554,7 +554,7 @@ void main() {
                   'Qualcomm Android and Qualcomm Linux arm64, and on Google '
                       'Tensor G5/G6 Android devices, and on MediaTek Dimensity '
                       'Android devices, and on Intel NPUs with Windows x64, '
-                      'only',
+                      'and on Apple Core AI on macOS arm64, only',
               }),
               contains('${Abi.current()}'),
             ),

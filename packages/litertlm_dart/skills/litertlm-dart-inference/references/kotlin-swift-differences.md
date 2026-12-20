@@ -29,7 +29,7 @@ The names follow LiteRT-LM's Kotlin and Swift APIs. Where they differ:
 | Tool call streaming | `ConversationConfig.enableToolCallStreaming` (Swift) | the same, into `channels['tool_call']` |
 | Tool call ids | `ToolCall.id`, `Content.toolResponse(name:response:id:)` (Swift) | the same, `ToolCall.id`, `Content.toolResponse(name, response, id: ...)` |
 | Conversation state | `getTokenCount()`, `renderMessageIntoString`, `renderPrefaceIntoString` | the same names; where conversations share one native conversation by replay, an `UnsupportedError` |
-| Low-level session | `Engine.createSession(SessionConfig)`, `Session` (Kotlin) | the same, text only (raw media in a session refused, measured on LiteRT-LM 0.20.0); a cancelled session refuses later calls; refused on the PowerVR GPU and the MediaTek NPU; on the web no streaming |
+| Low-level session | `Engine.createSession(SessionConfig)`, `Session` | the same, text only (raw media in a session refused, measured on LiteRT-LM 0.20.0); a cancelled session refuses later calls; refused on the PowerVR GPU and the MediaTek NPU; on the web no streaming |
 | Activation types | `FLOAT32`, `FLOAT16`, `INT16`, `INT8` | the same four; int16/int8 refused on the GPU for Gemma 4 and FunctionGemma (measured nonsense on Metal) and for EmbeddingGemma 2 (ran as float16) |
 | `Backend.GOOGLE_TENSOR` (Kotlin) | the `GOOGLE_TENSOR_ARTISAN` executor | refused: the open-source LiteRT-LM registers none; the Tensor NPU is `Backend.npu()` |
 | Custom `channels`, `prefillPrefaceOnInit` (Kotlin) | through Kotlin's JNI | not offered: LiteRT-LM's C API has no setter for either |

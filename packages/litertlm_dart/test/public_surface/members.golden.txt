@@ -232,7 +232,6 @@ final class EngineConfig
 
 final class ExecutorStats
   constructor ExecutorStats({String moduleName = '', Map<String, double> metrics = const {}, Map<String, int> latenciesInMicroseconds = const {}, List<ExecutorStats> substats = const []})
-  constructor factory ExecutorStats.fromJson(Map<String, Object?> json)
   field final Map<String, int> latenciesInMicroseconds
   field final Map<String, double> metrics
   field final String moduleName
@@ -363,7 +362,6 @@ final class Message
   field final String? finishReason
   field final Role role
   field final List<ToolCall> toolCalls
-  getter bool isEndOfTurn
   getter String text
   method String toString()
 

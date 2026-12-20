@@ -21,7 +21,12 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:litertlm_dart/internal.dart'
-    show conversationHandle, liteRtLmWebRuntime, messageJson, messageRawJson;
+    show
+        conversationHandle,
+        isEndOfTurn,
+        liteRtLmWebRuntime,
+        messageJson,
+        messageRawJson;
 import 'package:litertlm_dart/litertlm_dart.dart' as lm;
 import 'package:mutex/mutex.dart';
 
@@ -943,7 +948,7 @@ base class LiteRtLmWebSession extends InferenceModelSession
                   letGo();
                   return;
                 }
-                if (piece.isEndOfTurn) return;
+                if (isEndOfTurn(piece)) return;
                 if (firstChunkMs == null) {
                   firstChunkMs = genSw.elapsedMilliseconds;
                   if (kDebugMode) {

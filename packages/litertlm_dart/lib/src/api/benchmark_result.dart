@@ -45,9 +45,9 @@ final class LlmBenchmarkResult {
   /// prompt template, tokenization and the Dart stream are not in it.
   final Duration timeToFirstToken;
 
-  /// Elapsed time from the start of engine initialization to completion of the
-  /// first decode step (`init_to_first_token_time_in_second`). [Duration.zero]
-  /// when not recorded.
+  /// From the start of the engine's creation to the end of the first decode
+  /// step (Kotlin's `initToFirstTokenTimeInSecond`); [Duration.zero] when
+  /// LiteRT-LM recorded none.
   final Duration initToFirstTokenTime;
 
   /// The tokens of the last prefill and the last decode: the counts asked

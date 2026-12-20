@@ -131,6 +131,10 @@ final class _ScriptedHandle implements ConversationHandle {
   Future<void> close() async {}
 }
 
+/// [stats] as a reply's `executor_stats` is read.
+ExecutorStats statsOf(Map<String, Object?> stats) =>
+    messageFromJson({'executor_stats': stats}).executorStats!;
+
 void main() {
   late Directory tmp;
 
@@ -145,7 +149,7 @@ void main() {
 
   group('ExecutorStats and end-of-turn messages', () {
     test('fromJson parses leniently and preserves equality/hashCode', () {
-      final a = ExecutorStats.fromJson({
+      final a = statsOf({
         'module_name': 'llm',
         'metrics': {
           'plain_steps': 5,
@@ -179,14 +183,14 @@ void main() {
       expect(a.substats.single.moduleName, 'sub');
     });
 
-    test('Message.isEndOfTurn and messageJson omits end-of-turn fields', () {
+    test('isEndOfTurn and messageJson omits end-of-turn fields', () {
       final stats = ExecutorStats(moduleName: 'm');
       final marker = Message(
         role: Role.model,
         finishReason: 'stop',
         executorStats: stats,
       );
-      expect(marker.isEndOfTurn, isTrue);
+      expect(isEndOfTurn(marker), isTrue);
 
       final withText = Message(
         role: Role.model,
@@ -194,12 +198,12 @@ void main() {
         finishReason: 'stop',
         executorStats: stats,
       );
-      expect(withText.isEndOfTurn, isFalse);
+      expect(isEndOfTurn(withText), isFalse);
 
       final statsOnly = Message(role: Role.model, executorStats: stats);
-      expect(statsOnly.isEndOfTurn, isTrue);
+      expect(isEndOfTurn(statsOnly), isTrue);
 
-      final withDynamicSubstat = ExecutorStats.fromJson({
+      final withDynamicSubstat = statsOf({
         'module_name': 'llm',
         'substats': [
           <Object?, Object?>{
@@ -224,7 +228,7 @@ void main() {
           },
         }),
       );
-      expect(parsed.isEndOfTurn, isTrue);
+      expect(isEndOfTurn(parsed), isTrue);
       expect(parsed.finishReason, 'max_tokens');
       expect(parsed.executorStats?.moduleName, 'decode');
       expect(parsed.executorStats?.metrics, {'steps': 4.0});
@@ -267,8 +271,8 @@ void main() {
         ),
       );
       final chunks = await conv.sendMessageStream(Message.user('go')).toList();
-      expect(chunks.where((m) => m.isEndOfTurn).length, 1);
-      expect(chunks.last.isEndOfTurn, isTrue);
+      expect(chunks.where(isEndOfTurn).length, 1);
+      expect(isEndOfTurn(chunks.last), isTrue);
       expect(chunks.last.executorStats?.moduleName, 'round2');
       expect(chunks.map((m) => m.text).join(), 'pong');
 
@@ -388,9 +392,16 @@ void main() {
       expect(
         () => EmbeddingEngineConfig(
           modelPath: '/m.litertlm',
-          minVisionTokensPerImage: 0,
+          minVisionTokensPerImage: -1,
         ),
         throwsArgumentError,
+      );
+      expect(
+        EmbeddingEngineConfig(
+          modelPath: '/m.litertlm',
+          minVisionTokensPerImage: 0,
+        ).minVisionTokensPerImage,
+        0,
       );
       expect(
         () => EmbeddingEngineConfig(

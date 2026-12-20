@@ -55,7 +55,6 @@ await engine.close();
 
 - `maxNumTokens` below 1024 is raised to 1024 on the CPU and the GPU (the cache length those bundles bake). Unset, LiteRT-LM chooses: the bundle's `max_num_tokens`, else 4096 (at most 4096 on a GPU other than Apple's).
 - `Backend.cpu(threadCount:)` takes a thread count. `Backend.npu()` reads the NPU vendor (Qualcomm, Google Tensor, MediaTek, Intel, Apple Core AI, NVIDIA TensorRT-RTX) from the bundle (per-SoC NPU bundles must match that NPU; NVIDIA TensorRT-RTX compiles generic bundles on device with `nvidia_npu: true`); `Backend.npu(dispatchDir:)` names a directory holding that vendor's dispatch libraries, and only that vendor's (LiteRT loads the first dispatch it finds there; on Android copy one vendor's libraries out of the APK into a directory of their own, never pass `nativeLibraryDir`). Platform rules are in litertlm-dart-setup.
-- `SessionConfig.{maxOutputTokens,applyPromptTemplate}`, and `Content.videoFrames` (`VideoFrame`) are supported natively from `0.21.0`.
 - `initialMessages` on `ConversationConfig` seeds a history: `Message.user(...)`, `Message.model(...)`.
 - `extraContext` on `ConversationConfig`, and per message on `sendMessage`/`sendMessageStream`, feeds the model's prompt template; per-message keys win.
 
@@ -170,6 +169,7 @@ final reply = await chat.sendMessage(
 
 - `Content.imageBytes` and `Content.imageFile` take encoded images (JPEG, PNG, …); `Content.audioBytes` and `Content.audioFile` take encoded audio (WAV, MP3, FLAC, …).
 - `EngineConfig.maxNumImages` is how many images one message may carry (1 when unset).
+- `Content.videoFrames` takes frames your app decoded (`VideoFrame.imageBytes`, `.imageFile`, `.pixels`), native only. Only Qwen4 bundles exported with temporal vision inputs take it (run on Qwen4-35B-A3B, macOS Metal); Gemma 4 E2B answers "Video input is not supported by this model". Frames must be of one size; without timestamps or `fps` they count as 2 per second.
 - An engine created without a `visionBackend` (or `audioBackend`) loads no such encoder: a message or initial message with an image (or audio) is then an `UnsupportedError` ("This engine loaded no vision encoder") before it is sent.
 - `EngineConfig.visualTokenBudget` is the most tokens per image the engine prepares (unset: the bundle's largest); `ConversationConfig.visualTokenBudget` is what each image of that conversation takes. Each needs a `visionBackend` and must be one of the bundle's vision budgets (Gemma 4 E2B: 70, 140, 280); a conversation's may not exceed the engine's. LiteRT-LM applies it to Gemma 4 only; on other models it has no effect.
 
@@ -191,13 +191,18 @@ print(await branch.renderMessageIntoString(Message.user('Who am I?')));
 
 - `getTokenCount()`, `renderMessageIntoString` and `renderPrefaceIntoString` are an `UnsupportedError` where conversations share one native conversation; there a clone replays the history when it first sends.
 - `ConversationConfig.chatTemplate` replaces the model's Jinja template for one conversation.
-- `Engine.createSession(SessionConfig)` is Kotlin's `Session`: `runPrefill`, `runDecode`, `generateContent`, `generateContentStream`, `cancelProcess`, `clone`. Text only, prefilled as it is: no chat template is applied, so the input must carry the model's own turn markers (the snippet below shows the calls, not a prompt). `cancelProcess` ends the session: every later call but `close()` is a `StateError`. Refused on the PowerVR GPU and the MediaTek NPU.
+- `Engine.createSession(SessionConfig)` is Kotlin's and Swift's `Session`: `runPrefill`, `runDecode`, `generateContent`, `generateContentStream`, `cancelProcess`, `clone`. Text only. LiteRT-LM puts the turn markers the bundle declares around the input, unless `SessionConfig(applyPromptTemplate: false)`. A bundle with only a Jinja template declares none, and the text must then hold them: Gemma 4 E2B answers nothing without them. `cancelProcess` ends the session: every later call but `close()` is a `StateError`. Refused on the PowerVR GPU and the MediaTek NPU.
 
 ```dart
 import 'package:litertlm_dart/litertlm_dart.dart';
 
 final session = await engine.createSession();
-await session.runPrefill([const InputData.text('What is 2 + 2?')]);
+// Gemma 4 E2B's turn markers.
+await session.runPrefill([
+  const InputData.text(
+    '<|turn>user\nWhat is 2 + 2?<turn|>\n<|turn>model\n',
+  ),
+]);
 print(await session.runDecode());
 await session.close();
 ```
@@ -311,7 +316,7 @@ LiteRtLmLog.level = LiteRtLmLogLevel.warning; // this package's own lines
 
 ## Traps
 
-- **Reply cut short.** `maxNumTokens` is the whole context; a small value starves the reply. Set `maxOutputTokens` for the reply length. Check `Message.finishReason` and `Message.executorStats` (emitted on the trailing `Message.isEndOfTurn` stream chunk and populated on `sendMessage`'s reply) to detect truncated turns.
+- **Reply cut short.** `maxNumTokens` is the whole context; a small value starves the reply. Set `maxOutputTokens` for the reply length. Check `Message.finishReason` on the last stream chunk or on `sendMessage`'s reply: `max_tokens` means the context window filled. `stop` also covers a reply cut by `maxOutputTokens`. `Message.executorStats` comes with it.
 - **GPU nonsense.** `activationDataType` unset keeps the bundle's, except Gemma 4 above a 2,048-token context and FunctionGemma bundles that declare no type get `ActivationDataType.float32` on the GPU. `int16` and `int8` are refused on the GPU for Gemma 4 and FunctionGemma: they decode nonsense.
 - **Tool choice, LoRA or rewinds on `*-gpu.litertlm`.** Those GPU_ARTISAN bundles run through Google's prebuilt library (`gpu_artisan: true`, see litertlm-dart-setup) and refuse a tool choice other than auto and LoRA.
 - **Kotlin/Swift ports.** The names mostly match; the differences are in [references/kotlin-swift-differences.md](references/kotlin-swift-differences.md).

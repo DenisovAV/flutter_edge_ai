@@ -24,6 +24,7 @@ import 'package:litertlm_dart/internal_io.dart'
         engineNoRewindReason,
         engineRunsGpuArtisan,
         gpuArtisanLoraRefusal,
+        isEndOfTurn,
         isReleaseBuild,
         messageRawJson,
         runtimeLog;
@@ -1424,7 +1425,7 @@ base class FfiInferenceModelSession extends InferenceModelSession
     final raw = _nativeTools ? StringBuffer() : null;
     _lastRawResponse = null;
     await for (final chunk in _turn(message, toolChoice: toolChoice)) {
-      if (chunk.isEndOfTurn) continue;
+      if (isEndOfTurn(chunk)) continue;
       if (firstChunkMs == null) {
         firstChunkMs = genSw.elapsedMilliseconds;
         runtimeLog(

@@ -545,7 +545,7 @@ final class Conversation {
                     );
                     return;
                   }
-                  if (piece.isEndOfTurn) {
+                  if (isEndOfTurn(piece)) {
                     final prev = pendingEndOfTurn;
                     pendingEndOfTurn = prev == null
                         ? piece

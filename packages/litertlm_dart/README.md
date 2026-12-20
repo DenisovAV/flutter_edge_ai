@@ -228,10 +228,13 @@ print(await branch.getTokenCount());
 print(await branch.renderMessageIntoString(Message.user('Who am I?')));
 ```
 
-**A low-level session.** `Engine.createSession(SessionConfig)` is Kotlin's
-`Session`: `runPrefill` and `runDecode`, `generateContent` and
+**A low-level session.** `Engine.createSession(SessionConfig)` is Kotlin's and
+Swift's `Session`: `runPrefill` and `runDecode`, `generateContent` and
 `generateContentStream`, `cancelProcess` and `clone`, with no conversation's
-history or tool calls. It takes text only: LiteRT-LM refuses raw media in a
+history or tool calls. LiteRT-LM puts the turn markers the bundle
+declares around the input, unless `SessionConfig(applyPromptTemplate: false)`.
+A bundle with only a Jinja template declares none, and the text must then hold
+them: Gemma 4 E2B answers nothing without them. It takes text only: LiteRT-LM refuses raw media in a
 session ("Image must be preprocessed before being used in
 SessionAdvanced", measured on macOS on LiteRT-LM 0.20.0), so an image or audio input is refused
 before native; send media through a conversation. `cancelProcess` ends the
@@ -262,7 +265,12 @@ import 'package:litertlm_dart/litertlm_dart.dart';
 
 final engine = await Engine.create(EngineConfig(modelPath: modelPath));
 final session = await engine.createSession();
-await session.runPrefill([const InputData.text('What is 2 + 2?')]);
+// Gemma 4 E2B's turn markers.
+await session.runPrefill([
+  const InputData.text(
+    '<|turn>user\nWhat is 2 + 2?<turn|>\n<|turn>model\n',
+  ),
+]);
 print(await session.runDecode());
 await session.close();
 ```
@@ -381,6 +389,13 @@ declare the CPU. An engine created without a `visionBackend` (or
 `audioBackend`) loads no such encoder, and a message or initial message with
 an image (or audio) is then refused with an `UnsupportedError` before it is
 sent.
+
+**Video.** `Content.videoFrames` takes frames your app decoded
+(`VideoFrame.imageBytes`, `.imageFile`, `.pixels`), native only. In LiteRT-LM
+0.21.0 only Qwen4 bundles exported with temporal vision inputs take it (run
+on Qwen4-35B-A3B, macOS Metal); Gemma 4 E2B answers "Video input is not
+supported by this model". All frames must have one size. Without timestamps
+or `fps` they count as 2 per second.
 
 **Visual token budget.** Gemma 4 looks at an image with 70, 140, 280, 560 or
 1120 tokens, as many of them as its vision encoder has signatures for (Gemma
@@ -705,7 +720,7 @@ final short = await embedder.computeEmbedding(
   (LiteRT-LM answers a larger one with INVALID_ARGUMENT; measured on the
   440m). On the NPU and on the web only the engine's own, unless
   `EmbeddingEngineConfig.minVisionTokensPerImage` has LiteRT-LM prepare the
-  smaller ones down to it; on every backend a request below that minimum is
+  smaller ones down to it (0: all of them); on every backend a request below that minimum is
   refused.
 - `EmbeddingEngineConfig.maxInputLength` (Kotlin's and Swift's) picks the
   text signature: the engine takes inputs up to the smallest one at or above
@@ -847,7 +862,7 @@ await ModelSync.updateModel(modelPath, modelPath, remote);
 | Tool call streaming | `ConversationConfig.enableToolCallStreaming` (Swift) | the same, into `channels['tool_call']` |
 | Tool call ids | `ToolCall.id`, `Content.toolResponse(name:response:id:)` (Swift) | the same, `ToolCall.id`, `Content.toolResponse(name, response, id: ...)` |
 | Conversation state | `getTokenCount()`, `renderMessageIntoString`, `renderPrefaceIntoString` | the same names; where conversations share one native conversation by replay, an `UnsupportedError` |
-| Low-level session | `Engine.createSession(SessionConfig)`, `Session` (Kotlin) | the same, text only (raw media in a session refused, measured on LiteRT-LM 0.20.0); a cancelled session refuses later calls; refused on the PowerVR GPU and the MediaTek NPU; on the web no streaming |
+| Low-level session | `Engine.createSession(SessionConfig)`, `Session` | the same, text only (raw media in a session refused, measured on LiteRT-LM 0.20.0); a cancelled session refuses later calls; refused on the PowerVR GPU and the MediaTek NPU; on the web no streaming |
 | Activation types | `FLOAT32`, `FLOAT16`, `INT16`, `INT8` | the same four; int16/int8 refused on the GPU for Gemma 4 and FunctionGemma (measured nonsense on Metal) and for EmbeddingGemma 2 (ran as float16) |
 | `Backend.GOOGLE_TENSOR` (Kotlin) | the `GOOGLE_TENSOR_ARTISAN` executor | refused: the open-source LiteRT-LM registers none; the Tensor NPU is `Backend.npu()` |
 | Custom `channels`, `prefillPrefaceOnInit` (Kotlin) | through Kotlin's JNI | not offered: LiteRT-LM's C API has no setter for either |

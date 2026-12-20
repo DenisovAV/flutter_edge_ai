@@ -247,6 +247,7 @@ export 'src/api/engine.dart'
         liteRtLmNativeLogLevel;
 export 'src/api/message.dart'
     show
+        isEndOfTurn,
         messageFromChunk,
         messageFromJson,
         messageJson,

@@ -4,6 +4,7 @@ library;
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
+import 'package:litertlm_dart/internal.dart' show isEndOfTurn;
 import 'package:litertlm_dart/litertlm_dart.dart';
 import 'package:test/test.dart';
 
@@ -102,7 +103,7 @@ void main() {
     js('__end');
     final chunks = await turn;
     expect(chunks.map((m) => m.text).join(), 'hello');
-    expect(chunks.last.isEndOfTurn, isTrue);
+    expect(isEndOfTurn(chunks.last), isTrue);
     expect(chunks.last.finishReason, 'stop');
     expect(chunks.last.executorStats?.moduleName, 'web');
 

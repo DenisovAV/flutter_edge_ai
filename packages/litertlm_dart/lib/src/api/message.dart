@@ -41,51 +41,6 @@ final class ExecutorStats {
        latenciesInMicroseconds = Map.unmodifiable(latenciesInMicroseconds),
        substats = List.unmodifiable(substats);
 
-  /// Parses an `executor_stats` JSON object leniently: missing fields become
-  /// empty, non-finite doubles and wrong-typed entries are skipped.
-  factory ExecutorStats.fromJson(Map<String, Object?> json) {
-    final rawMetrics = json['metrics'];
-    final metrics = <String, double>{};
-    if (rawMetrics is Map<Object?, Object?>) {
-      for (final MapEntry(:key, :value) in rawMetrics.entries) {
-        if (key is String && value is num) {
-          final d = value.toDouble();
-          if (d.isFinite) metrics[key] = d;
-        }
-      }
-    }
-    final rawLatencies = json['latencies_us'];
-    final latencies = <String, int>{};
-    if (rawLatencies is Map<Object?, Object?>) {
-      for (final MapEntry(:key, :value) in rawLatencies.entries) {
-        if (key is String && value is int) {
-          latencies[key] = value;
-        }
-      }
-    }
-    final rawSubstats = json['substats'];
-    final substats = <ExecutorStats>[];
-    if (rawSubstats is List<Object?>) {
-      for (final item in rawSubstats) {
-        if (item is Map<Object?, Object?>) {
-          substats.add(
-            ExecutorStats.fromJson({
-              for (final MapEntry(:key, :value) in item.entries)
-                if (key is String) key: value,
-            }),
-          );
-        }
-      }
-    }
-    final moduleName = json['module_name'];
-    return ExecutorStats(
-      moduleName: moduleName is String ? moduleName : '',
-      metrics: metrics,
-      latenciesInMicroseconds: latencies,
-      substats: substats,
-    );
-  }
-
   final String moduleName;
   final Map<String, double> metrics;
   final Map<String, int> latenciesInMicroseconds;
@@ -174,20 +129,15 @@ final class Message {
   final List<ToolCall> toolCalls;
   final Map<String, String> channels;
 
-  /// Why the turn ended (e.g. `'stop'`, `'max_tokens'`, `'appended'`), or null
-  /// for messages that do not end a turn. Never sent back in [messageJson].
+  /// Why the turn ended, or null for messages that do not end one: `'stop'`
+  /// (the model finished, or the reply reached `maxOutputTokens`) or
+  /// `'max_tokens'` (the context window filled and cut the reply off).
+  /// LiteRT-LM may add values. Never sent back in [messageJson].
   final String? finishReason;
 
   /// Executor stats for the turn that this message ends, or null when none.
   /// Never sent back in [messageJson].
   final ExecutorStats? executorStats;
-
-  /// True for a content-less end-of-turn marker message.
-  bool get isEndOfTurn =>
-      (finishReason != null || executorStats != null) &&
-      contents.isEmpty &&
-      toolCalls.isEmpty &&
-      channels.isEmpty;
 
   /// The text parts, joined.
   String get text =>
@@ -222,8 +172,14 @@ sealed class Content {
   /// An audio file LiteRT-LM reads itself.
   const factory Content.audioFile(String path) = AudioFileContent;
 
-  /// Pre-decoded video frames (`Content.VideoFrames` in Kotlin 0.21.0).
-  /// Refused on the web and in `EmbeddingEngine`.
+  /// Video as frames the app decoded: Kotlin's `Content.VideoFrames`. All
+  /// must have one size. A frame is placed by its timestamp, else by [fps],
+  /// else at 2 frames per second.
+  ///
+  /// In LiteRT-LM 0.21.0 only Qwen4 bundles exported with temporal vision
+  /// inputs take video (run on Qwen4-35B-A3B, macOS Metal); Gemma 4 E2B fails
+  /// the turn with "Video input is not supported by this model". Refused on
+  /// the web and in `EmbeddingEngine`.
   factory Content.videoFrames(List<VideoFrame> frames, {double? fps}) =
       VideoFramesContent;
 
@@ -620,7 +576,7 @@ Message messageFromJson(Map<String, Object?> json) {
   final finishReason = rawFinishReason is String ? rawFinishReason : null;
   final rawStats = json['executor_stats'];
   final executorStats = rawStats is Map<String, Object?>
-      ? ExecutorStats.fromJson(rawStats)
+      ? _executorStatsFromJson(rawStats)
       : null;
   return Message(
     role: Role._fromWire(json['role']),
@@ -631,6 +587,58 @@ Message messageFromJson(Map<String, Object?> json) {
     executorStats: executorStats,
   );
 }
+
+/// Parses an `executor_stats` JSON object leniently: missing fields become
+/// empty, non-finite doubles and wrong-typed entries are skipped.
+ExecutorStats _executorStatsFromJson(Map<String, Object?> json) {
+  final rawMetrics = json['metrics'];
+  final metrics = <String, double>{};
+  if (rawMetrics is Map<Object?, Object?>) {
+    for (final MapEntry(:key, :value) in rawMetrics.entries) {
+      if (key is String && value is num) {
+        final d = value.toDouble();
+        if (d.isFinite) metrics[key] = d;
+      }
+    }
+  }
+  final rawLatencies = json['latencies_us'];
+  final latencies = <String, int>{};
+  if (rawLatencies is Map<Object?, Object?>) {
+    for (final MapEntry(:key, :value) in rawLatencies.entries) {
+      if (key is String && value is int) {
+        latencies[key] = value;
+      }
+    }
+  }
+  final rawSubstats = json['substats'];
+  final substats = <ExecutorStats>[];
+  if (rawSubstats is List<Object?>) {
+    for (final item in rawSubstats) {
+      if (item is Map<Object?, Object?>) {
+        substats.add(
+          _executorStatsFromJson({
+            for (final MapEntry(:key, :value) in item.entries)
+              if (key is String) key: value,
+          }),
+        );
+      }
+    }
+  }
+  final moduleName = json['module_name'];
+  return ExecutorStats(
+    moduleName: moduleName is String ? moduleName : '',
+    metrics: metrics,
+    latenciesInMicroseconds: latencies,
+    substats: substats,
+  );
+}
+
+/// Whether [message] is the one that ends a turn and holds nothing else.
+bool isEndOfTurn(Message message) =>
+    (message.finishReason != null || message.executorStats != null) &&
+    message.contents.isEmpty &&
+    message.toolCalls.isEmpty &&
+    message.channels.isEmpty;
 
 /// Every call of [items], or none when one of them cannot be read, as core's
 /// parser reads a turn: a call with arguments that are not a JSON object

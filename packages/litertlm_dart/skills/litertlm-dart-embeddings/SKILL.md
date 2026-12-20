@@ -118,7 +118,7 @@ final short = await embedder.computeEmbedding(
 
 - `EmbeddingOptions.outputSize` (1 to the dimension) keeps the first values and normalises them; `normalize: false` returns the vector as the model computed it.
 - `insertSpecialTokens: false` leaves out BOS, EOS and the media boundary tokens; the vector then differs.
-- `visionTokensPerImage` per request: 70 or 140, at most the engine's own (`EmbeddingEngineConfig.visionTokensPerImage`, 140 when null, or 70). `EmbeddingEngineConfig.minVisionTokensPerImage` sets the smallest prepared vision signature (at least 1 and at most `visionTokensPerImage`). On the NPU and on the web a request takes only the engine's own budget unless it is set.
+- `visionTokensPerImage` per request: 70 or 140, at most the engine's own (`EmbeddingEngineConfig.visionTokensPerImage`, 140 when null, or 70). `EmbeddingEngineConfig.minVisionTokensPerImage` sets the smallest prepared vision signature (at most `visionTokensPerImage`; 0 prepares them all). On the NPU and on the web a request takes only the engine's own budget unless it is set.
 - `EmbeddingEngineConfig.maxInputLength` picks the text signature: the engine takes inputs up to the smallest signature at or above it, and that is `info.maxInputTokens` (300 gives 512 on the 270m). Null is 1024. Above the bundle's largest signature it is refused at load.
 - `EmbeddingEngineConfig.activationDataType` sets the text and vision towers' activation type on the GPU only; `int16` and `int8` are refused there.
 

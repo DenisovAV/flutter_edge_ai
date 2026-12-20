@@ -596,7 +596,7 @@ void main() {
     final pieces = await reply;
     expect(pieces, hasLength(2));
     expect(pieces.first.toolCalls.single.name, 'slow');
-    expect(pieces.last.isEndOfTurn, isTrue);
+    expect(isEndOfTurn(pieces.last), isTrue);
     expect(pieces.last.finishReason, 'stop');
     expect(pieces.last.executorStats?.moduleName, 'round1');
   });

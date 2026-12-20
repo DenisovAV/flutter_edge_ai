@@ -19,8 +19,8 @@ import 'message.dart';
 /// before the engine exists.
 @immutable
 final class EmbeddingEngineConfig {
-  /// Throws [ArgumentError] for a [maxInputLength] or
-  /// [minVisionTokensPerImage] below 1, or when [minVisionTokensPerImage]
+  /// Throws [ArgumentError] for a [maxInputLength] below 1, a negative
+  /// [minVisionTokensPerImage], or one that
   /// exceeds [visionTokensPerImage] (defaulting to 140 when unset).
   EmbeddingEngineConfig({
     required this.modelPath,
@@ -37,11 +37,11 @@ final class EmbeddingEngineConfig {
     if (maxInputLength case final length? when length < 1) {
       throw ArgumentError.value(length, 'maxInputLength', 'must be 1 or more');
     }
-    if (minVisionTokensPerImage case final minTokens? when minTokens < 1) {
+    if (minVisionTokensPerImage case final minTokens? when minTokens < 0) {
       throw ArgumentError.value(
         minTokens,
         'minVisionTokensPerImage',
-        'must be 1 or more',
+        'must be 0 or more',
       );
     }
     final effectiveMax = visionTokensPerImage ?? 140;
@@ -90,8 +90,8 @@ final class EmbeddingEngineConfig {
   final int? visionTokensPerImage;
 
   /// Smallest vision signature to prepare, in tokens per image: a request may
-  /// then ask for any budget from it up to [visionTokensPerImage]. Null
-  /// prepares all of them on the CPU and the GPU, and only the engine's own on
+  /// then ask for any budget from it up to [visionTokensPerImage]. 0 prepares
+  /// every signature up to [visionTokensPerImage]. Null prepares all of them on the CPU and the GPU, and only the engine's own on
   /// the NPU and on the web.
   final int? minVisionTokensPerImage;
 

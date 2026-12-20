@@ -72,7 +72,7 @@ import '../ffi/native_turns.dart' show LiteRtLmTurnClosedException;
 import 'package:meta/meta.dart' show visibleForTesting;
 
 import '../api/conversation.dart' show ContextFullException;
-import '../api/message.dart' show messageFromChunk;
+import '../api/message.dart' show isEndOfTurn, messageFromChunk;
 import '../runtime/conversation_handle.dart';
 import '../runtime/errors.dart' show LiteRtLmNativeException;
 import '../runtime/gpu_artisan.dart' show isLiteRtLmContextFullMessage;
@@ -558,7 +558,7 @@ final class WebConversationHandle
               // nothing, and the chunk still goes to the listener.
               try {
                 final piece = messageFromChunk(json);
-                if (!piece.isEndOfTurn) {
+                if (!isEndOfTurn(piece)) {
                   turn.chunked = true;
                   turn.raw.write(json);
                   // As natively: any chunk with text, a thought or a tool call

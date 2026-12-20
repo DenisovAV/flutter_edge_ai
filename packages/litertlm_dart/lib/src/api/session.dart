@@ -1,6 +1,6 @@
-// Kotlin's low-level Session API (Engine.createSession, Session.kt): input
-// prefilled and decoded directly, without a conversation's template, history
-// or tool calls. No dart:ffi, no dart:io: the same class on every platform,
+// Kotlin's and Swift's low-level Session API (Engine.createSession,
+// Session.kt, Session.swift): input prefilled and decoded directly, without a
+// conversation's history or tool calls. No dart:ffi, no dart:io: the same class on every platform,
 // over a SessionHandle (natively the C API's session, on the web
 // `@litert-lm/core`'s).
 
@@ -12,9 +12,8 @@ import 'package:meta/meta.dart' show immutable;
 import 'backend.dart' show SpeculativeDecodingConfig;
 import 'config.dart' show LoraConfig, SamplerConfig;
 
-/// A session's setup: Kotlin's `SessionConfig(samplerConfig, loraConfig,
-/// speculativeDecodingConfig, maxOutputTokens, applyPromptTemplate)`
-/// (Config.kt). Swift has no session API.
+/// A session's setup: Kotlin's and Swift's `SessionConfig` (Config.kt,
+/// Config.swift).
 @immutable
 final class SessionConfig {
   SessionConfig({
@@ -45,8 +44,8 @@ final class SessionConfig {
   /// default. Must be 1 or more.
   final int? maxOutputTokens;
 
-  /// Whether the session applies the model's prompt template; null uses the
-  /// runtime default.
+  /// Whether the session puts the turn markers the bundle declares around its
+  /// input ([InputData.text]); null uses the runtime default, true.
   final bool? applyPromptTemplate;
 }
 
@@ -55,8 +54,11 @@ final class SessionConfig {
 sealed class InputData {
   const InputData._();
 
-  /// Text, prefilled as it is: a session applies no chat template of the
-  /// conversation's kind, so the caller writes the model's turn markers.
+  /// Text. LiteRT-LM puts the turn markers the bundle declares
+  /// (`LlmMetadata.prompt_templates`) around a turn's input, unless
+  /// [SessionConfig.applyPromptTemplate] is false. A bundle with only a Jinja
+  /// template, which a session never renders, declares none: write the markers
+  /// into the text (Gemma 4 E2B answers nothing without them).
   const factory InputData.text(String text) = TextInputData;
 
   /// An encoded image (PNG, JPEG). LiteRT-LM 0.20.0 refuses it in a session
@@ -103,7 +105,7 @@ abstract interface class SessionHandle {
   Future<void> close();
 }
 
-/// A low-level session of an engine: Kotlin's `Session` (Session.kt), made by
+/// A low-level session of an engine: Kotlin's and Swift's `Session`, made by
 /// `Engine.createSession`. Input goes in with [runPrefill], the model's
 /// continuation comes out of [runDecode]; [generateContent] does both. Each
 /// session has its own context; calls of every session and conversation of

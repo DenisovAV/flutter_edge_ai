@@ -97,7 +97,8 @@ export 'src/api/conversation.dart'
         turnFailureCause;
 export 'src/api/embedding_engine_config.dart'
     show checkEmbeddingRequest, embedderInputOfContents;
-export 'src/api/message.dart' show messageJson, messageRawJson, toolsJson;
+export 'src/api/message.dart'
+    show isEndOfTurn, messageJson, messageRawJson, toolsJson;
 export 'src/api/config.dart' show samplerFor;
 export 'src/ffi/native_turns.dart'
     show LiteRtLmTurnCancelledException, LiteRtLmTurnClosedException;

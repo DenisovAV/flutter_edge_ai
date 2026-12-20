@@ -45,7 +45,7 @@ await FlutterEdgeAi.initialize(
 other engines (e.g. `MediaPipeEngine` from `flutter_edge_ai_mediapipe`) if your app
 uses both formats.
 
-Depend on both packages (`flutter_edge_ai: ^2.9.3`,
+Depend on both packages (`flutter_edge_ai: ^2.9.4`,
 `flutter_edge_ai_litertlm: ^1.25.0`) and install `.litertlm` files with
 `fileType: ModelFileType.litertlm`: `installModel` defaults to
 `ModelFileType.task`, which routes the file to MediaPipe.
@@ -204,7 +204,7 @@ was compiled for; when it differs from `maxTokens`, the first turn prints it.
 ## Vision tokens per image
 
 On a native Gemma 4 model loaded with image support, choose a budget for
-one session or chat. For example, on a bundle supporting 140 tokens per image,
+one session or chat: 70, 140 or 280 with Gemma 4 E2B.
 
 ```dart
 final session = await model.openSession(visualTokenBudget: 140);
@@ -221,8 +221,10 @@ try {
 A smaller budget can reduce latency and lose fine detail. Omit the option
 to keep the model default. `model.openChat(visualTokenBudget: 140)` keeps
 the same budget when rebuilding the chat. Each session has its own budget
-on the same engine. The native runtime checks the bundle's available
-budgets. Web and other model families reject an explicit budget.
+on the same engine. A budget the model file's vision encoder does not have,
+or one on a session without images, is an `ArgumentError` when the session
+opens. The web and other model families refuse a budget with
+`UnsupportedError`.
 
 ## Tool choice
 

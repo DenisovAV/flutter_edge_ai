@@ -52,8 +52,8 @@ dependencies:
   # `closeModel`/`closeSession` and re-exports core's `BackendInitException`.
   # 2.9.2 adds `Message.narration`, which a replayed history sends as the
   # model turn's text.
-  # Built and tested on core 2.9.3.
-  flutter_edge_ai: '>=2.9.3 <2.10.0'
+  # Built and tested on core 2.9.4.
+  flutter_edge_ai: '>=2.9.4 <2.10.0'
   # The LiteRT-LM runtime and its build hook (libLiteRtLm and the NPU
   # stacks). Any 0.21.x from 0.21.0 (not 0.22.0), so an app gets a
   # litertlm_dart fix without a new adapter.

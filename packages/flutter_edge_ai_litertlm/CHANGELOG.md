@@ -1,5 +1,6 @@
 ## 1.25.0
-- Requires `litertlm_dart` `^0.21.0` (`native-v0.21.0`, `@litert-lm/core` 0.21.0) and `flutter_edge_ai` 2.9.3.
+- Requires `litertlm_dart` `^0.21.0` (`native-v0.21.0`, `@litert-lm/core` 0.21.0) and `flutter_edge_ai` 2.9.4.
+- `visualTokenBudget` on sessions and chats of native Gemma 4 models (#1038).
 - Skips `litertlm_dart` 0.21.0 end-of-turn stream chunks in native and web adapters.
 - NPU: NVIDIA TensorRT-RTX (`nvidia_npu: true`, Linux x64 and Windows x64) and Apple Core AI (macOS 27).
 - Includes 1.24.1 (replayed histories by role, LFM2 models).

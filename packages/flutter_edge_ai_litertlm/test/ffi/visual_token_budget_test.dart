@@ -32,6 +32,23 @@ void main() {
     }
   });
 
+  test('a chat keeps its budget when it rebuilds its session', () async {
+    final chat = await _model().openChat(
+      visualTokenBudget: 70,
+      supportImage: true,
+    );
+    final first = chat.session as FfiInferenceModelSession;
+    await chat.clearHistory(
+      replayHistory: const [Message(text: 'Hi', isUser: true)],
+    );
+    final rebuilt = chat.session as FfiInferenceModelSession;
+
+    expect(rebuilt, isNot(same(first)));
+    for (final session in [first, rebuilt]) {
+      expect(conversationConfig(session.conversation).visualTokenBudget, 70);
+    }
+  });
+
   test('a session that disables images refuses a budget', () async {
     await expectLater(
       _model().openSession(enableVisionModality: false, visualTokenBudget: 140),

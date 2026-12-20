@@ -235,6 +235,40 @@ void main() {
       expect(chat.fullHistory.last.text, 'Hel');
     });
 
+    test('a turn stopped and then closed ends closed, as a structured one '
+        'does', () async {
+      final chat = await (await newModel()).openChat();
+      final id = lastId();
+      final turn = await send(chat, 'hi');
+      host.emitToken(id, 'Hel');
+      await pumpEventQueue();
+      await chat.session.stopGeneration();
+      final closing = chat.session.close();
+      host.emitDone(id);
+      await closing;
+
+      await expectLater(turn.done, throwsStateError);
+      expect(chat.lastTurnEnd, TurnEnd.closed);
+    });
+
+    test('a cancel after the last chunk does not stop the model', () async {
+      final chat = await (await newModel()).openChat();
+      final session = chat.session as BuiltInAiSession;
+      await session.addQueryChunk(user('hi'));
+      // ignore: invalid_use_of_protected_member
+      final turn = session.startTurn();
+      final done = Completer<void>();
+      final sub = turn.text.listen((_) {}, onDone: done.complete);
+      await pumpEventQueue();
+      host.emitToken(lastId(), 'Hello');
+      host.emitDone(lastId());
+      await done.future;
+      await sub.cancel();
+
+      expect(await turn.end, TurnEnd.endOfSequence);
+      expect(host.calls, isNot(contains('stopGeneration')));
+    });
+
     test('an error the close causes is the end, not a failure', () async {
       final chat = await (await newModel()).openChat();
       final id = lastId();

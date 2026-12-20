@@ -220,8 +220,11 @@ void main() {
             await first.future;
             await sub.cancel();
           } else {
+            var asked = false;
             await for (final part in chat.generateChatResponseAsync()) {
-              if (part is TextResponse) await chat.stopGeneration();
+              if (asked || part is! TextResponse) continue;
+              asked = true;
+              await chat.stopGeneration();
             }
           }
           final clock = Stopwatch()..start();
@@ -241,8 +244,8 @@ void main() {
     }
   }, timeout: const Timeout(Duration(minutes: 10)));
 
-  test('after a turn the OS keeps queued input in its own session and '
-      'exports no snapshot of it', () async {
+  test('after a turn the native host holds queued input and exports no '
+      'snapshot of it', () async {
     final m = await needModel();
     if (m == null) return;
     if (!snapshots) return markTestSkipped('no snapshots on this platform');
@@ -251,7 +254,7 @@ void main() {
       await ask(chat, 'Hello.');
       await chat.addQueryChunk(const Message(text: 'Queued.', isUser: true));
       await expectLater(chat.clone(), throwsUnsupportedError);
-      // The measured reason: the OS refuses the snapshot itself.
+      // The reason: the native host refuses the snapshot itself.
       // ignore: experimental_member_use
       final native = (chat.session as BuiltInAiSession).localAiSession;
       await expectLater(

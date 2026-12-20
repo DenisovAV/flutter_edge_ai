@@ -205,10 +205,11 @@ base class BuiltInAiSession extends InferenceModelSession {
     final closedAtStart = isClosing;
     bool stopped() => _stops > stopsAtStart;
     bool closed() => !closedAtStart && isClosing;
-    TurnEnd how() => stopped()
-        ? TurnEnd.stopped
-        : closed()
+    // A close before a stop, as a structured turn's askedEnd.
+    TurnEnd how() => closed()
         ? TurnEnd.closed
+        : stopped()
+        ? TurnEnd.stopped
         : TurnEnd.endOfSequence;
 
     final end = Completer<TurnEnd>();
@@ -343,11 +344,11 @@ base class BuiltInAiSession extends InferenceModelSession {
   /// conversation (Android, iOS and macOS; flutter_local_ai has none on Windows
   /// and the web). The queued messages of a session that had no turn yet are
   /// sent again to the copy; after a turn, queued messages are refused
-  /// ([UnsupportedError]): the OS keeps them in its own pending turn, exports
-  /// no snapshot while it holds one (`SESSION_HAS_PENDING_INPUT`), and
-  /// flutter_local_ai has no call that takes them back. A session the OS
-  /// still reports busy (Apple, while a stopped response unwinds) is retried
-  /// for up to [_cloneBusyWait].
+  /// ([UnsupportedError]): flutter_local_ai's native host holds them for the
+  /// next turn, exports no snapshot while it does
+  /// (`SESSION_HAS_PENDING_INPUT`), and has no call that takes them back. A
+  /// session the OS still reports busy (Apple, while a stopped response
+  /// unwinds) is retried for up to [_cloneBusyWait].
   @override
   @protected
   Future<InferenceModelSession> cloneSession() async {
@@ -357,17 +358,17 @@ base class BuiltInAiSession extends InferenceModelSession {
     }
     if (_partlyQueued) {
       throw StateError(
-        'Built-in AI cannot copy this conversation: a message reached the OS '
-        'in part (an image was added, the rest failed), and the OS keeps it '
-        'for the next turn. Send a turn or open a new chat first',
+        'Built-in AI cannot copy this conversation: a message reached the '
+        'native host in part (an image was added, the rest failed), and the '
+        'host keeps it for the next turn. Send a turn or open a new chat first',
       );
     }
     final queued = List.of(_queued);
     if (queued.isNotEmpty && _mayHoldHistory) {
       throw UnsupportedError(
         'Built-in AI cannot copy a conversation with messages queued for its '
-        'next turn: the OS holds them and takes no snapshot until they are '
-        'sent. Clone it before adding them',
+        'next turn: the native host holds them and takes no snapshot until '
+        'they are sent. Clone it before adding them',
       );
     }
     final snapshot = queued.isEmpty ? await _exportSettled() : null;
@@ -405,10 +406,10 @@ base class BuiltInAiSession extends InferenceModelSession {
       } on PlatformException catch (error) {
         if (error.code == 'SESSION_HAS_PENDING_INPUT') {
           throw StateError(
-            'Built-in AI cannot copy this conversation: the OS session still '
-            'holds input for its next turn that this chat did not queue (a '
-            'failed turn, or input added through localAiSession). Send a turn '
-            'or open a new chat first',
+            'Built-in AI cannot copy this conversation: the native session '
+            'still holds input for its next turn that this chat did not '
+            'queue (a failed turn, or input added through localAiSession). '
+            'Send a turn or open a new chat first',
           );
         }
         if (error.code != 'SESSION_BUSY' || waited.elapsed >= _cloneBusyWait) {

@@ -213,15 +213,15 @@ messages added before the turn. A stopped, closed or failed turn has no metrics.
 Cancelling a turn's stream stops the model too, as `stopGeneration()` does.
 
 `clone()` opens a second OS session with the same options and gives it a
-snapshot of the conversation. After a turn, the OS keeps the messages queued for
-the next one in its own session and exports no snapshot while it holds them
-(`SESSION_HAS_PENDING_INPUT` from `flutter_local_ai` 0.6's Android and Apple
-hosts), and `flutter_local_ai` has
-no call that takes them back: clone a chat before you add the next message, or it
-throws `UnsupportedError`. A chat with no turn yet is copied with its queued
-messages. A message that reached the OS only in part (its image was added, its
-text failed), or input the OS still holds after a failed turn, is a `StateError`
-until the next turn. While Apple's model still unwinds a stopped turn,
+snapshot of the conversation. After a turn, `flutter_local_ai`'s native host
+holds the messages queued for the next one (Android: its transcript past the
+turn's start; Apple: `pendingText` and `pendingImages`), exports no snapshot
+while it holds them (`SESSION_HAS_PENDING_INPUT`) and has no call that takes
+them back: clone a chat before you add the next message, or it throws
+`UnsupportedError`. A chat with no turn yet is copied with its queued
+messages. A message that reached the native host only in part (its image was
+added, its text failed), or input the host still holds after a failed turn, is a
+`StateError` until the next turn. While Apple's model still unwinds a stopped turn,
 `clone()` waits up to 5 seconds, then throws `flutter_local_ai`'s
 `LocalAiSessionBusyException`. `contextTokens()` throws `StateError` while a
 turn of the session runs.

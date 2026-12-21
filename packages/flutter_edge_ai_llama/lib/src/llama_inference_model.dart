@@ -35,6 +35,7 @@ base class LlamaInferenceModel extends edge.InferenceModel {
     this.structuredOutput = const edge.StructuredOutputSupport.none(
       'This GGUF model was not loaded through LlamaEngineProvider.',
     ),
+    this.supportsThinkingTokenBudget = false,
   }) {
     _queue = EngineQueue(
       onInvalidated: (_, _) {
@@ -85,6 +86,14 @@ base class LlamaInferenceModel extends edge.InferenceModel {
   /// grammar constraint, enabled per host and backend after its run
   /// (`LlamaEngineProvider` decides).
   final edge.StructuredOutputSupport structuredOutput;
+
+  /// Whether the loaded runtime reports llama.cpp's reasoning-budget sampler.
+  @override
+  final bool supportsThinkingTokenBudget;
+
+  @override
+  bool get supportsRepetitionPenalty => true;
+
   @override
   edge.ModelFileType get fileType => edge.ModelFileType.gguf;
 
@@ -210,7 +219,7 @@ base class LlamaInferenceModel extends edge.InferenceModel {
         modelType: resolved.modelType,
         tools: resolved.tools,
         maxOutputTokens: resolved.maxOutputTokens,
-        toolChoice: _llamaToolChoice(resolved.toolChoice),
+        toolChoice: llamaToolChoice(resolved.toolChoice),
       ),
       maxTokens: maxTokens,
       tokenBuffer: resolved.tokenBuffer,
@@ -275,16 +284,11 @@ base class LlamaInferenceModel extends edge.InferenceModel {
         modelType: request.modelType,
         tools: request.tools,
         maxOutputTokens: request.maxOutputTokens,
-        toolChoice: _llamaToolChoice(request.toolChoice),
+        toolChoice: llamaToolChoice(request.toolChoice),
+        thinkingTokenBudget: request.thinkingTokenBudget,
+        repetitionPenalty: request.repetitionPenalty,
         responseFormat: request.responseFormat,
       );
-
-  static llama.ToolChoice _llamaToolChoice(edge.ToolChoice choice) =>
-      switch (choice) {
-        edge.ToolChoice.auto => llama.ToolChoice.auto,
-        edge.ToolChoice.required => llama.ToolChoice.required,
-        edge.ToolChoice.none => llama.ToolChoice.none,
-      };
 
   Future<LlamaInferenceSession> _makeSession({
     required bool detached,
@@ -302,6 +306,8 @@ base class LlamaInferenceModel extends edge.InferenceModel {
     int? maxOutputTokens,
     llama.ToolChoice toolChoice = llama.ToolChoice.auto,
     edge.JsonSchemaResponseFormat? responseFormat,
+    int? thinkingTokenBudget,
+    double? repetitionPenalty,
   }) async {
     _queue.ensureValid();
     if (isClosing) throw StateError('The model is closed.');
@@ -318,6 +324,14 @@ base class LlamaInferenceModel extends edge.InferenceModel {
     if (limit != null && limit <= 0) {
       throw ArgumentError('Use a positive output limit.');
     }
+    if (repetitionPenalty != null &&
+        (repetitionPenalty < 0.001 || repetitionPenalty > 100)) {
+      throw ArgumentError.value(
+        repetitionPenalty,
+        'repetitionPenalty',
+        'llama.cpp takes 0.001 to 100',
+      );
+    }
     final sampling = edge.SamplingParams.resolve(
       edge.SamplingParams(
         temperature: temperature,
@@ -328,17 +342,8 @@ base class LlamaInferenceModel extends edge.InferenceModel {
       modelType: modelType ?? this.modelType,
       thinking: enableThinking,
     );
-    final operation = _lifecycle.then((_) async {
-      if (isClosing) throw StateError('The model is closed.');
-      if (detached &&
-          maxConcurrentSessions != null &&
-          _detached.length >= maxConcurrentSessions!) {
-        throw StateError(
-          'maxConcurrentSessions ($maxConcurrentSessions) reached; close a detached session first.',
-        );
-      }
-      late final LlamaInferenceSession next;
-      next = LlamaInferenceSession(
+    return _register(
+      LlamaInferenceSession(
         engine: engine,
         queue: _queue,
         contextSize: maxTokens,
@@ -348,7 +353,10 @@ base class LlamaInferenceModel extends edge.InferenceModel {
           topK: sampling.topK,
           topP: sampling.topP,
           maxTokens: limit ?? maxTokens - 1,
-        ),
+          thinkingBudget: thinkingTokenBudget == null
+              ? null
+              : llama.ThinkingBudget(maxTokens: thinkingTokenBudget),
+        ).copyWith(penalty: repetitionPenalty),
         outputLimit: limit,
         systemInstruction: systemInstruction,
         enableThinking: enableThinking,
@@ -360,15 +368,46 @@ base class LlamaInferenceModel extends edge.InferenceModel {
         tools: tools,
         toolChoice: toolChoice,
         responseFormat: responseFormat,
-        onClose: () {
-          _detached.remove(next);
-          if (identical(_session, next)) _session = null;
-        },
+        onClose: _forget,
+        onClone: _clone,
+      ),
+      detached: detached,
+      validate: true,
+    );
+  }
+
+  /// A copy is always its own session, whichever kind it was made from, and
+  /// its template passed when the original opened.
+  Future<LlamaInferenceSession> _clone(LlamaInferenceSession source) =>
+      _register(
+        LlamaInferenceSession.copyOf(source),
+        detached: true,
+        validate: false,
       );
+
+  void _forget(LlamaInferenceSession session) {
+    _detached.remove(session);
+    if (identical(_session, session)) _session = null;
+  }
+
+  Future<LlamaInferenceSession> _register(
+    LlamaInferenceSession next, {
+    required bool detached,
+    required bool validate,
+  }) {
+    final operation = _lifecycle.then((_) async {
+      if (isClosing) throw StateError('The model is closed.');
+      if (detached &&
+          maxConcurrentSessions != null &&
+          _detached.length >= maxConcurrentSessions!) {
+        throw StateError(
+          'maxConcurrentSessions ($maxConcurrentSessions) reached; close a detached session first.',
+        );
+      }
       // Rendering without token counting reads cached metadata, not runtime
       // context. Do not wait behind the turn this replacement must cancel.
       try {
-        await next.validateTools();
+        if (validate) await next.validateTools();
         _queue.ensureValid();
       } catch (error, stack) {
         if (error is llama.LlamaStateException) _queue.invalidate(error, stack);

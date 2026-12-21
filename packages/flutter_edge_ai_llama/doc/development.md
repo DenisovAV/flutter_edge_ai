@@ -2,7 +2,7 @@
 
 Use the connector CI SDK, Flutter 3.47.1 / Dart 3.13.1, for reproducible formatting.
 The runner also accepts the workspace SDK declared in the root `.fvmrc`. Other versions are
-rejected to keep formatting checks reproducible. The package minimum follows core: Flutter 3.47 (core 2.9.2); the Dart floor stays 3.12. The root workspace
+rejected to keep formatting checks reproducible. The package minimum follows core: Flutter 3.47 (core 2.9.4); the Dart floor stays 3.12. The root workspace
 SDK and shared workflow settings remain upstream-owned.
 
 From a repository checkout at the package directory (development tools are

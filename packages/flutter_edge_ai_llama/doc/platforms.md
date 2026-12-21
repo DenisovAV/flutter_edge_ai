@@ -1,8 +1,8 @@
 # Platform support
 
 The connector provides GGUF inference through llamadart on Android, iOS, macOS,
-Windows, Linux and Web. Version 0.5.0, like 0.4.0 and 0.3.0, requires Flutter 3.47+ (with its Dart 3.13),
-core 2.9.2+ (`flutter_edge_ai: >=2.9.2 <2.10.0`; 0.2.1 required core 2.9.0+, 0.2.0
+Windows, Linux and Web. Version 0.6.0, like 0.3.0 to 0.5.0, requires Flutter 3.47+ (with its Dart 3.13),
+core 2.9.4+ (`flutter_edge_ai: >=2.9.4 <2.10.0`; 0.2.2 to 0.5.0 required core 2.9.2+, 0.2.1 required core 2.9.0+, 0.2.0
 core 2.6.0+) and
 llamadart `^0.30.0` (0.3.0 used `^0.29.0`; 0.2.x used `^0.20.1`; 0.1.0 used
 llamadart 0.17.5 with Apple companion 0.17.3; the 0.0.x releases are the
@@ -20,10 +20,14 @@ pending. 0.0.3 to 0.0.5 paired SDK 0.15.1 with companion 0.15.0.
 | CPU | Supported | Supported through Wasm |
 | GPU | Depends on the selected backend and device | Depends on browser WebGPU and runtime capabilities |
 | Tools and thinking | Compatible model/template required | Compatible model/template/grammar required |
+| Turn reports (`lastTurnEnd`, `lastTurnMetrics`, `contextTokens()`) | Supported | Null where the bridge does not say |
+| Chat copies, per-message tool choice, `repetitionPenalty` | Supported | Supported |
+| `thinkingTokenBudget` | Text input, when the runtime reports the sampler | Text input, when the bridge reports the sampler |
+| `visualTokenBudget`, video | Unsupported | Unsupported |
 | Response formats (`responseFormat`) | macOS arm64 CPU and Metal; refused on other hosts until they have run | Chrome on macOS running a dart2wasm build on WebGPU; refused on llama.cpp's WebAssembly CPU runtime, in dart2js builds, in other browsers and on other operating systems |
 | Images and audio | Compatible app-owned projector required | Compatible projector and bridge capabilities required |
 | LoRA | Installed adapter loads with the model; temporary session overrides are serialized | This connector does not wire Web adapters; it rejects installed or session adapters |
-| GGUF embeddings | EmbeddingGemma 2 text; see per-platform status below | Unavailable |
+| GGUF embeddings | EmbeddingGemma 2 text; see per-platform status below | EmbeddingGemma 2 text, on WebAssembly CPU or WebGPU |
 | OPFS stream model handles | Not applicable | Unsupported; use cacheApi or network URLs |
 | NPU, separate encoder backends, LiteRT activation/MTP and MediaPipe LoRA ranks | Unsupported by this connector | Unsupported |
 

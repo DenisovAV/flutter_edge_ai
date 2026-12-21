@@ -119,6 +119,15 @@ There is no script to add: the Prompt API is part of the browser.
 
 No choice of weights, no LoRA, and capabilities that vary by OS version. The right pick when zero download and zero disk matter more than choosing the model.
 
+Core's optional calls (`flutter_edge_ai_builtin_ai` 0.6.0):
+
+- `chat.lastTurnEnd` is `stopped` or `closed`, and null for a turn that ran to its end: the OS gives no reason, not even for a reply cut at `maxOutputTokens`.
+- `chat.lastTurnMetrics` has `timeToFirstToken` only (from the start of the turn, waits for another session's turn included, messages added before it not), and is null on Windows and after a stopped, closed or failed turn.
+- Cancelling a turn's stream stops the model too.
+- `chat.contextTokens()` is the browser's count on web, null elsewhere.
+- `chat.clone()` works on Android, iOS and macOS. After the first turn, clone before adding the next message: `flutter_local_ai`'s native host holds a queued message and exports no snapshot then, so with one queued it throws `UnsupportedError`, as on Windows and web.
+- `thinkingTokenBudget`, `visualTokenBudget`, `repetitionPenalty`, `toolChoice` / `allowedTools` for one message and `Message.withVideo` throw `UnsupportedError`.
+
 Tool calls go through the prompt on every platform. `responseFormat` is not
 supported: `model.structuredOutputSupport.isSupported` is false and
 `openSession` / `openChat(responseFormat: ...)` throw

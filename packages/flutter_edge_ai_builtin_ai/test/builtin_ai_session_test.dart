@@ -299,6 +299,31 @@ void main() {
       );
     });
 
+    test('a video is refused before anything is sent', () async {
+      install(TurnOrderHost());
+      final session = await newSession(_visionConfig);
+
+      await expectLater(
+        session.addQueryChunk(
+          Message.withVideo(
+            text: 'What happens?',
+            frames: [
+              Uint8List.fromList([1]),
+            ],
+            isUser: true,
+          ),
+        ),
+        throwsA(
+          isA<UnsupportedError>().having(
+            (e) => e.message,
+            'message',
+            contains('Video'),
+          ),
+        ),
+      );
+      expect((host as TurnOrderHost).turnCalls, isEmpty);
+    });
+
     test('maxNumImages is enforced before any image is sent', () async {
       final session = await newSession(
         const RuntimeConfig(

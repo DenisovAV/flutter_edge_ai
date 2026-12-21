@@ -26,15 +26,11 @@
 // Run:
 //   cd example && flutter test integration_test/mediapipe_context_limit_test.dart -d <id>
 //
-// What differs on iOS: its native side has no refusal code and no snapshot, so
-// a refused turn is a plain error there, not a ContextLimitException, and the
-// history comes back by the Dart side's replay. The rest is asked of both.
-//
 // The blocking arm runs the async call and waits on our own thread, because
 // MediaPipe's blocking call takes the process down on a refused input before
-// any Kotlin catch runs (#882). It is opt-in only because it doubles the run:
+// any Kotlin catch runs (#882); iOS waits on the async call too. It is opt-in
+// only because it doubles the run:
 //   --dart-define=RUN_BLOCKING_REFUSAL_TEST=true
-import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -67,28 +63,10 @@ Future<void> _install() async {
   ).fromFile(local).install();
 }
 
-/// A turn the window refused, as this platform reports it: only Android's
-/// native side tells a refusal from another failure. A hang (a timeout), a
-/// session lost with its history (a StateError) and a start that met a running
-/// generation (Android: "Previous invocation still processing"; iOS: "Response
-/// generation is already in progress", or its case name) are not refusals.
-final Matcher _isRefusal = allOf(
-  Platform.isIOS
-      ? allOf(
-          isNotNull,
-          isNot(isA<TimeoutException>()),
-          isNot(isA<StateError>()),
-        )
-      : isA<ContextLimitException>(),
-  isNot(
-    predicate<Object?>(
-      (e) => RegExp(
-        'Previous invocation|already in progress|illegalMethodCall',
-      ).hasMatch('$e'),
-      'a start refused by a running generation',
-    ),
-  ),
-);
+/// A turn the window refused. A hang (a timeout), a session lost with its
+/// history (a StateError) and a start that met a running generation are other
+/// errors.
+final Matcher _isRefusal = isA<ContextLimitException>();
 
 /// About 800 tokens: comfortably more than the 512-token window has left after
 /// the first turn, and small enough that a slow prefill cannot be mistaken for

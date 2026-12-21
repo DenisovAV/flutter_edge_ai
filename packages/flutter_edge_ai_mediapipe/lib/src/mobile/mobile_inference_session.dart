@@ -277,9 +277,10 @@ base class MobileInferenceModelSession extends InferenceModelSession {
     _replayPending = _rebuildFailure == null && replay.isNotEmpty;
   }
 
-  /// The native session holds a replay no turn has run over yet. Its
-  /// snapshot (Android) was then taken before the replay, so a refused turn
-  /// puts back a session without the history: the history is replayed again.
+  /// The native session holds a replay no turn has run over yet. What a
+  /// refused turn goes back to is then from before the replay (Android's
+  /// snapshot; iOS keeps the replay with the turn's own inputs), without the
+  /// history: the history is replayed again.
   bool _replayPending = false;
 
   /// Why the native session could not be rebuilt after a take-back; the

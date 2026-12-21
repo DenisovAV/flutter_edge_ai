@@ -21,6 +21,19 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
     // backs the runtime path — Dart runs the embedder itself and never
     // calls these methods.
 
+    /// The code Dart turns into a `ContextLimitException`, or `ERROR`.
+    private static func code(of error: any Error) -> String {
+        if case SessionError.contextLimit = error { return "CONTEXT_LIMIT" }
+        return "ERROR"
+    }
+
+    /// [error] of a platform call: Pigeon passes only a [PigeonError] on with
+    /// its own code and message.
+    private static func asTurnError(_ error: any Error) -> any Error {
+        guard error is SessionError else { return error }
+        return PigeonError(code: code(of: error), message: error.localizedDescription, details: nil)
+    }
+
     func createModel(
         maxTokens: Int64,
         modelPath: String,
@@ -52,10 +65,19 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
     }
 
     func closeModel(completion: @escaping (Result<Void, any Error>) -> Void) {
+        var closing = model
         session = nil
         sessionMapQueue.sync { sessionMap.removeAll() }
         model = nil
-        completion(.success(()))
+        guard let lane = closing?.lane else {
+            completion(.success(()))
+            return
+        }
+        // The engine goes with its last session, and both off the main thread.
+        lane.afterRetired {
+            closing = nil
+            DispatchQueue.main.async { completion(.success(())) }
+        }
     }
 
     func createSession(
@@ -70,7 +92,7 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
         enableThinking: Bool?,
         completion: @escaping (Result<Void, any Error>) -> Void
     ) {
-        guard let inference = model?.inference else {
+        guard let model = model else {
             completion(.failure(PigeonError(code: "Inference model not created", message: nil, details: nil)))
             return
         }
@@ -83,7 +105,7 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 let newSession = try InferenceSession(
-                    inference: inference,
+                    model: model,
                     temperature: Float(temperature),
                     randomSeed: Int(randomSeed),
                     topk: Int(topK),
@@ -131,14 +153,8 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
             return
         }
 
-        DispatchQueue.global(qos: .userInitiated).async {
-            do {
-                try session.addQueryChunk(prompt: prompt)
-                DispatchQueue.main.async { completion(.success(())) }
-            } catch {
-                DispatchQueue.main.async { completion(.failure(error)) }
-            }
-        }
+        session.addQueryChunk(prompt: prompt)
+        completion(.success(()))
     }
 
     // Add method for adding image
@@ -149,30 +165,24 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
         }
 
         DispatchQueue.global(qos: .userInitiated).async {
-            do {
-                guard let uiImage = UIImage(data: imageBytes.data) else {
-                    DispatchQueue.main.async {
-                        completion(.failure(PigeonError(code: "Invalid image data", message: "Could not create UIImage from data", details: nil)))
-                    }
-                    return
-                }
-
-                guard let cgImage = uiImage.cgImage else {
-                    DispatchQueue.main.async {
-                        completion(.failure(PigeonError(code: "Invalid image format", message: "Could not get CGImage from UIImage", details: nil)))
-                    }
-                    return
-                }
-
-                try session.addImage(image: cgImage)
-
+            guard let uiImage = UIImage(data: imageBytes.data) else {
                 DispatchQueue.main.async {
-                    completion(.success(()))
+                    completion(.failure(PigeonError(code: "Invalid image data", message: "Could not create UIImage from data", details: nil)))
                 }
-            } catch {
+                return
+            }
+
+            guard let cgImage = uiImage.cgImage else {
                 DispatchQueue.main.async {
-                    completion(.failure(error))
+                    completion(.failure(PigeonError(code: "Invalid image format", message: "Could not get CGImage from UIImage", details: nil)))
                 }
+                return
+            }
+
+            session.addImage(image: cgImage)
+
+            DispatchQueue.main.async {
+                completion(.success(()))
             }
         }
     }
@@ -184,18 +194,8 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
             return
         }
 
-        DispatchQueue.global(qos: .userInitiated).async {
-            do {
-                try session.addAudio(audio: audioBytes.data)
-                DispatchQueue.main.async {
-                    completion(.success(()))
-                }
-            } catch {
-                DispatchQueue.main.async {
-                    completion(.failure(error))
-                }
-            }
-        }
+        session.addAudio(audio: audioBytes.data)
+        completion(.success(()))
     }
 
     func generateResponse(completion: @escaping (Result<String, any Error>) -> Void) {
@@ -211,7 +211,7 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
                 let response = try session.generateResponse(generation: generation)
                 DispatchQueue.main.async { completion(.success(response)) }
             } catch {
-                DispatchQueue.main.async { completion(.failure(error)) }
+                DispatchQueue.main.async { completion(.failure(Self.asTurnError(error))) }
             }
         }
     }
@@ -259,7 +259,7 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
                     } catch {
                         print("[PLUGIN LOG] Error in stream iteration: \(error)")
                         DispatchQueue.main.async {
-                            eventSink(FlutterError(code: "ERROR", message: error.localizedDescription, details: nil))
+                            eventSink(FlutterError(code: Self.code(of: error), message: error.localizedDescription, details: nil))
                             // The turn is over either way (a cancelled
                             // generation ends here too): without the end, the
                             // Dart stream waits for it forever.
@@ -275,7 +275,7 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
                 print("[PLUGIN LOG] Error creating stream: \(error)")
                 session.generationRefused(generation)
                 DispatchQueue.main.async {
-                    completion(.failure(error))
+                    completion(.failure(Self.asTurnError(error)))
                 }
             }
         }
@@ -316,14 +316,14 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
         enableThinking: Bool?,
         completion: @escaping (Result<Void, any Error>) -> Void
     ) {
-        guard let inference = model?.inference else {
+        guard let model = model else {
             completion(.failure(PigeonError(code: "Inference model not created", message: nil, details: nil)))
             return
         }
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 let newSession = try InferenceSession(
-                    inference: inference,
+                    model: model,
                     temperature: Float(temperature),
                     randomSeed: Int(randomSeed),
                     topk: Int(topK),
@@ -368,14 +368,8 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
             completion(.failure(PigeonError(code: "Session \(sessionId) not found", message: nil, details: nil)))
             return
         }
-        DispatchQueue.global(qos: .userInitiated).async {
-            do {
-                try session.addQueryChunk(prompt: prompt)
-                DispatchQueue.main.async { completion(.success(())) }
-            } catch {
-                DispatchQueue.main.async { completion(.failure(error)) }
-            }
-        }
+        session.addQueryChunk(prompt: prompt)
+        completion(.success(()))
     }
 
     func addImageToSession(sessionId: Int64, imageBytes: FlutterStandardTypedData, completion: @escaping (Result<Void, any Error>) -> Void) {
@@ -384,18 +378,14 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
             return
         }
         DispatchQueue.global(qos: .userInitiated).async {
-            do {
-                guard let uiImage = UIImage(data: imageBytes.data), let cgImage = uiImage.cgImage else {
-                    DispatchQueue.main.async {
-                        completion(.failure(PigeonError(code: "Invalid image data", message: nil, details: nil)))
-                    }
-                    return
+            guard let uiImage = UIImage(data: imageBytes.data), let cgImage = uiImage.cgImage else {
+                DispatchQueue.main.async {
+                    completion(.failure(PigeonError(code: "Invalid image data", message: nil, details: nil)))
                 }
-                try session.addImage(image: cgImage)
-                DispatchQueue.main.async { completion(.success(())) }
-            } catch {
-                DispatchQueue.main.async { completion(.failure(error)) }
+                return
             }
+            session.addImage(image: cgImage)
+            DispatchQueue.main.async { completion(.success(())) }
         }
     }
 
@@ -404,14 +394,8 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
             completion(.failure(PigeonError(code: "Session \(sessionId) not found", message: nil, details: nil)))
             return
         }
-        DispatchQueue.global(qos: .userInitiated).async {
-            do {
-                try session.addAudio(audio: audioBytes.data)
-                DispatchQueue.main.async { completion(.success(())) }
-            } catch {
-                DispatchQueue.main.async { completion(.failure(error)) }
-            }
-        }
+        session.addAudio(audio: audioBytes.data)
+        completion(.success(()))
     }
 
     func generateResponseForSession(sessionId: Int64, completion: @escaping (Result<String, any Error>) -> Void) {
@@ -426,7 +410,7 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
                 let response = try session.generateResponse(generation: generation)
                 DispatchQueue.main.async { completion(.success(response)) }
             } catch {
-                DispatchQueue.main.async { completion(.failure(error)) }
+                DispatchQueue.main.async { completion(.failure(Self.asTurnError(error))) }
             }
         }
     }
@@ -458,17 +442,17 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
                         // Surface as a TAGGED DATA event (not FlutterError,
                         // which the EventChannel broadcasts to every session's
                         // listener and from which Dart can't route by id). Dart
-                        // demuxes {code: ERROR, sessionId} and closes only this
+                        // demuxes {code, sessionId} and closes only this
                         // session, releasing its generation mutex.
                         DispatchQueue.main.async {
-                            eventSink(["code": "ERROR", "message": error.localizedDescription, "sessionId": sessionId])
+                            eventSink(["code": Self.code(of: error), "message": error.localizedDescription, "sessionId": sessionId])
                         }
                     }
                 }
                 DispatchQueue.main.async { completion(.success(())) }
             } catch {
                 session.generationRefused(generation)
-                DispatchQueue.main.async { completion(.failure(error)) }
+                DispatchQueue.main.async { completion(.failure(Self.asTurnError(error))) }
             }
         }
     }

@@ -275,11 +275,12 @@ class MediaPipeSessionHeldCancelTest {
         assertEquals("the stop was lost to the pending start", 1, cancels)
     }
 
+    // Two starts refused in the order they began: the stop held for the
+    // second goes to the running first, though a third began after it.
     @Test(timeout = 30_000)
     fun aRefusedStartThatIsNoLongerCurrentStillPassesItsHoldOn() {
         var cancels = 0
-        var dropped = 0
-        val held = HeldCancel({ cancels++ }, Executor { it.run() }, { dropped++ })
+        val held = HeldCancel({ cancels++ }, Executor { it.run() })
         val first = held.started()
         held.confirmed(first)
         val second = held.started()
@@ -287,11 +288,26 @@ class MediaPipeSessionHeldCancelTest {
         val third = held.started()
         held.refused(second)
         held.refused(third)
-        assertEquals(0, cancels)
+        assertEquals("sent before the running generation reported text", 0, cancels)
+        held.reported(first)
+        assertEquals("the hold was lost with the refused start", 1, cancels)
+    }
+
+    @Test(timeout = 30_000)
+    fun afterTwoRefusedStartsAStopReachesTheRunningGeneration() {
+        var cancels = 0
+        var dropped = 0
+        val held = HeldCancel({ cancels++ }, Executor { it.run() }, { dropped++ })
+        val first = held.started()
+        held.confirmed(first)
+        val second = held.started()
+        val third = held.started()
+        held.refused(second)
+        held.refused(third)
         held.request()
         assertEquals("the running generation is no longer current", 0, dropped)
         held.reported(first)
-        assertEquals("the hold was lost with the refused start", 1, cancels)
+        assertEquals("the stop did not reach the running generation", 1, cancels)
     }
 
     // closeModel, cleanup or a close between the platform's lookup and the

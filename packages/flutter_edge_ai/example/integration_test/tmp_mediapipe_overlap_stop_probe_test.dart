@@ -1,24 +1,28 @@
 // TEMPORARY probe for the flutter_edge_ai_mediapipe 1.4.0 review, not a
 // regression test: delete it once its numbers are recorded.
 //
-// A streamed turn with a long prefill is stopped; the plugin holds the stop
-// until the first text. The Dart side's wait for the native end is cut to
-// 200 ms here, so the next turn starts while the first is still in its
-// prefill (on a real device that wait is 60 s, and runs out the same way on a
-// long enough prefill). The first generation must still stop at its first
-// text: the session answers again about one prefill after the stop, not after
-// the whole 2000-word reply.
+// Two overlapping starts on ONE native session, through the raw platform
+// calls: the Dart session never lets them overlap and rebuilds the native
+// session after a stopped turn without text, so it cannot reach this code.
+// The first generation (G1) is in the prefill of a long prompt when the second
+// start arrives and MediaPipe refuses it. The stop must still end G1 at its
+// first text:
+//   A. start, stop, start: the stop is held for G1, and the refused start must
+//      not take it away;
+//   B. start, start, stop: the stop is held for the second start and must pass
+//      back to G1 when that start is refused. Five times: when the refusal
+//      comes before the stop, the stop is G1's from the start.
+// A run in which no start was refused proves nothing, and fails.
 //
 // Model staged as for mediapipe_stop_test.dart:
 //   flutter test integration_test/tmp_mediapipe_overlap_stop_probe_test.dart -d <id>
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter_edge_ai/flutter_edge_ai.dart';
+import 'package:flutter_edge_ai/engine.dart';
 // ignore: implementation_imports
 import 'package:flutter_edge_ai_mediapipe/src/mobile/mobile_inference_session.dart'
-    as mediapipe
-    show nativeStopWait;
+    show eventChannel, platformService;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'inference_test_helpers.dart';
@@ -29,23 +33,74 @@ const _task = String.fromEnvironment(
   defaultValue: 'Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.task',
 );
 
-/// About 2,500 tokens of input, for a prefill that takes seconds.
-final _longPrompt = Message(
-  text:
-      '${List.filled(60, 'The lighthouse keeper climbed the stairs every '
-      'evening, lit the lamp and wrote the weather into his log book. ').join()}'
-      '\nContinue this story in 2000 words.',
+/// How many times the filler sentence is repeated: 60 is about 1,400 tokens.
+const _repeats = int.fromEnvironment('REPEATS', defaultValue: 60);
+
+String _asPrompt(String text) => Message(
+  text: text,
   isUser: true,
+).transformToChatPrompt(type: ModelType.qwen, fileType: ModelFileType.task);
+
+final _longPrompt = _asPrompt(
+  '${List.filled(_repeats, 'The lighthouse keeper climbed the stairs every '
+  'evening, lit the lamp and wrote the weather into his log book. ').join()}'
+  '\nContinue this story in 2000 words.',
 );
 
-const _yes = Message(text: 'Say yes in one word.', isUser: true);
+/// What one overlapping pair of starts did.
+class _Run {
+  final clock = Stopwatch()..start();
+  final text = StringBuffer();
+  final refusals = <String>[];
+  Duration? firstText;
+  Duration? end;
+  final ended = Completer<void>();
+
+  void onEvent(Object? event) {
+    if (event is! Map) return;
+    if (event['code'] != null) {
+      refusals.add('${event['message']}');
+      print('[overlap] error event at ${clock.elapsed}: ${event['message']}');
+      return;
+    }
+    final part = event['partialResult'] as String? ?? '';
+    if (part.isNotEmpty) firstText ??= clock.elapsed;
+    text.write(part);
+    if (event['done'] == true && !ended.isCompleted) {
+      end = clock.elapsed;
+      ended.complete();
+    }
+  }
+
+  void start(int id, String name) {
+    platformService
+        .generateResponseAsyncForSession(id)
+        .then(
+          (_) => print('[overlap] $name returned at ${clock.elapsed}'),
+          onError: (Object e) {
+            refusals.add('$e');
+            print('[overlap] $name refused at ${clock.elapsed}: $e');
+          },
+        );
+  }
+
+  /// Returns once the platform has taken the stop.
+  Future<void> stop(int id) {
+    return platformService
+        .stopGenerationForSession(id)
+        .then(
+          (_) => print('[overlap] stop returned at ${clock.elapsed}'),
+          onError: (Object e) => print('[overlap] stop failed: $e'),
+        );
+  }
+}
 
 void main() {
   initIntegrationTest();
 
   testWidgets(
-    'a stopped generation still stops at its first text when the next turn '
-    'starts during its prefill',
+    'a stop ends the running generation when a second start on the same '
+    'native session is refused',
     skip: !(Platform.isAndroid || Platform.isIOS),
     timeout: const Timeout(Duration(minutes: 30)),
     (_) async {
@@ -57,75 +112,68 @@ void main() {
         fileType: ModelFileType.task,
       ).fromFile(path!).install();
       final model = await FlutterEdgeAi.getActiveModel(
-        maxTokens: 4096,
+        maxTokens: const int.fromEnvironment('MAX_TOKENS', defaultValue: 4096),
         preferredBackend: PreferredBackend.cpu,
       );
-      final saved = mediapipe.nativeStopWait;
+      final notExercised = <String>[];
       try {
-        // The prefill time here, from a turn that is not stopped early.
-        final probe = await model.openSession(temperature: 0, topK: 1);
-        await probe.addQueryChunk(_longPrompt);
-        final clock = Stopwatch()..start();
-        final firstText = Completer<Duration>();
-        final sub = probe.getResponseAsync().listen((c) {
-          if (c.isNotEmpty && !firstText.isCompleted) {
-            firstText.complete(clock.elapsed);
-          }
-        });
-        final prefill = await firstText.future.timeout(
-          const Duration(minutes: 10),
-        );
-        await sub.cancel();
-        await probe.close();
-        print('[overlap] first text of the long prompt after $prefill');
-
-        mediapipe.nativeStopWait = const Duration(milliseconds: 200);
-        final s = await model.openSession(temperature: 0, topK: 1);
-        try {
-          await s.addQueryChunk(_longPrompt);
-          final stoppedAt = Stopwatch()..start();
-          final first = s.getResponseAsync().listen((_) {}, onError: (_) {});
-          await Future<void>.delayed(const Duration(milliseconds: 50));
-          await first.cancel(); // the stop, held for the first text
-          print('[overlap] cancel returned after ${stoppedAt.elapsed}');
-
-          // The next turns start while the first may still prefill. Each one
-          // the engine refuses is retried until one answers.
-          var tries = 0;
-          String? answer;
-          Object? lastError;
-          while (answer == null &&
-              stoppedAt.elapsed < prefill * 3 + const Duration(minutes: 2)) {
-            tries++;
-            try {
-              await s.addQueryChunk(_yes);
-              final text = StringBuffer();
-              await s.getResponseAsync().forEach(text.write);
-              if (text.toString().trim().isNotEmpty) answer = text.toString();
-            } catch (e) {
-              lastError = e;
-              await Future<void>.delayed(const Duration(milliseconds: 500));
+        for (final (index, order) in [
+          'start, stop, start',
+          for (var i = 1; i <= 5; i++) 'start, start, stop #$i',
+        ].indexed) {
+          final id = 900001 + index;
+          await platformService.createSessionForId(
+            sessionId: id,
+            temperature: 0,
+            randomSeed: 1,
+            topK: 1,
+          );
+          await platformService.addQueryChunkToSession(id, _longPrompt);
+          final run = _Run();
+          final events = eventChannel.receiveBroadcastStream().listen((e) {
+            if (e is Map && e['sessionId'] == id) run.onEvent(e);
+          });
+          try {
+            run.start(id, 'start 1');
+            // Long enough for MediaPipe to have taken it, short of its text.
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+            if (index == 0) {
+              await run.stop(id); // or start 2 can overtake it on Android
+              run.start(id, 'start 2');
+            } else {
+              run.start(id, 'start 2');
+              await run.stop(id);
             }
+            await run.ended.future.timeout(const Duration(minutes: 10));
+            print(
+              '[overlap] $order: ${run.refusals.length} refused, first text '
+              '${run.firstText}, end ${run.end}, ${run.text.length} chars',
+            );
+            if (run.refusals.isEmpty) {
+              notExercised.add(order);
+              continue;
+            }
+            expect(run.text.toString(), isNotEmpty, reason: '$order: no text');
+            expect(
+              run.text.length,
+              lessThan(200),
+              reason: '$order: the stop was lost, the generation ran on',
+            );
+            expect(
+              run.end! - run.firstText!,
+              lessThan(const Duration(seconds: 10)),
+              reason: '$order: the generation ran on past its first text',
+            );
+          } finally {
+            await events.cancel();
+            await platformService.closeSessionId(id);
           }
-          final recovered = stoppedAt.elapsed;
-          print(
-            '[overlap] answered "${answer?.trim()}" after $recovered, '
-            '$tries tries, last error: $lastError',
-          );
-          expect(answer, isNotNull, reason: 'the session never answered again');
-          expect(
-            recovered,
-            lessThan(prefill + const Duration(seconds: 15)),
-            reason:
-                'the stopped generation ran on past its first text '
-                '(prefill $prefill)',
-          );
-        } finally {
-          await s.close();
         }
       } finally {
-        mediapipe.nativeStopWait = saved;
         await model.close();
+      }
+      if (notExercised.isNotEmpty) {
+        fail('overlap not exercised: $notExercised');
       }
     },
   );

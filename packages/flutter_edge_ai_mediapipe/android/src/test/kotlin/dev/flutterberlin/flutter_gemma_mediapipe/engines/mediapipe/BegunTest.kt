@@ -15,7 +15,12 @@ class BegunTest {
         var dropped = 0
         val held = HeldCancel({ cancels++ }, Executor { it.run() }, { dropped++ })
         var givenBack = 0
-        fun begin(): Begun = Begun.of(this, held.started()) { givenBack++; held.refused(it) }
+        /** The generation the last [begin] began. */
+        var begun: HeldCancel.Generation? = null
+        fun begin(): Begun {
+            val g = held.started().also { begun = it }
+            return Begun.of(this, g) { givenBack++; held.refused(it) }
+        }
     }
 
     @Test
@@ -24,8 +29,8 @@ class BegunTest {
         val begun = a.begin()
         a.held.request()
         val g = begun.takeFor(a)
-        assertSame("not the begun generation", g, g!!)
-        a.held.confirmed(g)
+        assertSame("not the begun generation", a.begun, g)
+        a.held.confirmed(g!!)
         begun.abandon()
         assertEquals("abandoned after it was taken", 0, a.givenBack)
         a.held.reported(g)

@@ -39,6 +39,106 @@ TurnEnd classifyTurnEnd({
   return length >= contextWindow ? TurnEnd.contextLimit : TurnEnd.endOfSequence;
 }
 
+/// Renders chat messages through the model's template, with the generation
+/// prompt.
+typedef ChatRender = String Function(List<Map<String, String>> messages);
+
+/// Stands for the last reply in [continuationOf]'s render: private-use
+/// characters, which no template adds and none trims.
+const _replySentinel = '\u{E000}\u{E001}\u{E002}';
+
+/// The prompt of a turn [user] on a live generator holding [history]: what
+/// the template renders after the last reply, found by rendering the history
+/// with that reply's content replaced by a sentinel. So nothing a template
+/// puts at the start of a conversation (Qwen2.5's default system prompt, a
+/// BOS) is fed again, and the reply's own end marker is in it: after an end
+/// of sequence the generator does not hold the end token. Null when the
+/// history does not end with a reply, the template throws, or the sentinel
+/// is not rendered exactly once.
+String? continuationOf(
+  List<Map<String, String>> history,
+  Map<String, String> user,
+  ChatRender render,
+) {
+  if (history.isEmpty || history.last['role'] != 'assistant') return null;
+  final String text;
+  try {
+    text = render([
+      ...history.sublist(0, history.length - 1),
+      {...history.last, 'content': _replySentinel},
+      user,
+    ]);
+  } on Object {
+    return null;
+  }
+  final at = text.indexOf(_replySentinel);
+  if (at < 0 || text.indexOf(_replySentinel, at + 1) >= 0) return null;
+  return text.substring(at + _replySentinel.length);
+}
+
+/// The prompt of a turn [user]: on a [freshGenerator], [history] and the
+/// message rendered whole; on a live one holding a history, its
+/// [continuationOf], else ([fellBack]) the message rendered on its own, as
+/// ORT-GenAI's chat examples render every turn.
+({String prompt, bool fellBack}) turnPrompt({
+  required List<Map<String, String>> history,
+  required Map<String, String> user,
+  required bool freshGenerator,
+  required ChatRender render,
+}) {
+  if (!freshGenerator && history.isNotEmpty) {
+    final continuation = continuationOf(history, user, render);
+    if (continuation != null) return (prompt: continuation, fellBack: false);
+    return (prompt: render([user]), fellBack: true);
+  }
+  return (
+    prompt: render([if (freshGenerator) ...history, user]),
+    fellBack: false,
+  );
+}
+
+/// The token a later turn's prompt starts with when it is a special token:
+/// the template's own end-of-turn marker (Qwen's `<|im_end|>`, Gemma's
+/// `<end_of_turn>`), which a stopped turn is closed with, whether or not the
+/// export lists it as an end token. Special means listed in [specialTokens]
+/// (`tokenizer.json`'s `added_tokens` marked `special`); decoding cannot
+/// tell, since a SentencePiece `▁` or byte-fallback token alone decodes to
+/// nothing too. The token [encode] puts before a plain text (a BOS) is never
+/// the marker. In a template that closes a reply with nothing, the
+/// continuation's first special token can be the next turn's start marker
+/// instead. Null when the continuation cannot be told, starts with plain
+/// text, or [specialTokens] is null (no readable `tokenizer.json`).
+int? templateEndMarker({
+  required ChatRender render,
+  required List<int> Function(String text) encode,
+  required Set<int>? specialTokens,
+}) {
+  if (specialTokens == null) return null;
+  final continuation = continuationOf(
+    const [
+      {'role': 'user', 'content': 'a'},
+      {'role': 'assistant', 'content': 'b'},
+    ],
+    const {'role': 'user', 'content': 'c'},
+    render,
+  );
+  if (continuation == null) return null;
+  final tokens = encode(continuation);
+  if (tokens.isEmpty || !specialTokens.contains(tokens.first)) return null;
+  final plain = encode('x');
+  return plain.isNotEmpty && plain.first == tokens.first ? null : tokens.first;
+}
+
+/// Whether a prompt starting with [promptFirst] would feed again the end token
+/// the generator already holds as its last token ([generatorLast]): a turn
+/// closed with [endOfTurn] ([SessionTurns.endOfTurnToken]).
+bool repeatsHeldEnd({
+  required int? generatorLast,
+  required int? promptFirst,
+  required int? endOfTurn,
+}) =>
+    endOfTurn != null && generatorLast == endOfTurn && promptFirst == endOfTurn;
+
 /// Each session's conversation as text, and its turn in flight.
 ///
 /// The history mirrors what the session's generator holds — its system
@@ -48,6 +148,7 @@ final class SessionTurns {
   SessionTurns({
     required this.contextWindow,
     this.endOfTurnToken,
+    this.endOfTurnFixed = false,
     required this.onRewindFailure,
   });
 
@@ -58,6 +159,14 @@ final class SessionTurns {
   /// what a stopped turn is closed with. Set from genai_config.json until the
   /// model has ended a turn ([finished]).
   int? endOfTurnToken;
+
+  /// Whether [endOfTurnToken] is the template's end marker
+  /// ([templateEndMarker]), which a later turn's prompt starts with: then it
+  /// stays, whatever end token a turn was sampled with, so a stopped turn is
+  /// closed as the template closes a reply and the next prompt's marker is
+  /// left out ([repeatsHeldEnd]). Otherwise it is genai_config.json's first
+  /// end token, then the one the model last ended a turn with.
+  final bool endOfTurnFixed;
 
   /// Called when a rewind fails, with the error; the session is then rebuilt
   /// from its history.
@@ -97,7 +206,9 @@ final class SessionTurns {
       _exchange[session]?.$2.write(piece);
 
   /// The turn ended on its own with [token].
-  void finished(int token) => endOfTurnToken = token;
+  void finished(int token) {
+    if (!endOfTurnFixed) endOfTurnToken = token;
+  }
 
   /// The session is gone (released, or reset for a first turn).
   void forget(int? session) {

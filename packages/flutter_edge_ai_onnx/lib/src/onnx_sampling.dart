@@ -22,16 +22,19 @@ SamplingParams withSamplingTopK(
   );
 }
 
-/// The generation search options for the sampling the caller set, named as
-/// ORT-GenAI and Transformers.js name them.
+/// The generation search options for the sampling and the repetition penalty
+/// the caller set, named as ORT-GenAI and Transformers.js name them.
 ///
 /// Empty when the caller set nothing, so the model's own `genai_config.json`
 /// (or `generation_config.json` on web) decides. A set temperature, top-k or
 /// top-p also switches sampling on, since both runtimes ignore them while
 /// `do_sample` is false, which is the ORT-GenAI default. `temperature: 0` and
 /// `topK: 1` mean greedy decoding: ORT-GenAI divides by the temperature when
-/// it samples, so 0 is never sent.
-Map<String, Object> onnxSearchOptions(SamplingParams sampling) {
+/// it samples, so 0 is never sent. The penalty applies to greedy decoding too.
+Map<String, Object> onnxSearchOptions(
+  SamplingParams sampling, {
+  double? repetitionPenalty,
+}) {
   final samples =
       sampling.temperature != null ||
       sampling.topK != null ||
@@ -45,6 +48,7 @@ Map<String, Object> onnxSearchOptions(SamplingParams sampling) {
       'top_p': ?sampling.topP,
     },
     'random_seed': ?sampling.randomSeed,
+    'repetition_penalty': ?repetitionPenalty,
   };
 }
 

@@ -534,7 +534,7 @@ void main() {
     final (model, _) = await loaded('refused');
     for (final guided in [false, true]) {
       final session = guided
-          ? openGuidedOnnxSession(
+          ? openOnnxSession(
               client: model.client,
               modelType: ModelType.general,
               fileType: ModelFileType.onnx,

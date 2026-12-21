@@ -91,6 +91,11 @@ abstract interface class GenAiWorkerEngine {
   /// Token count for [text] via the tokenizer's own encoder (no template).
   int countTokens(String text);
 
+  /// Tokens [sessionId]'s generator holds: 0 before the session's first
+  /// prompt, null when the generator was dropped and the next turn rebuilds
+  /// it from the conversation's text.
+  int? contextTokens({int? sessionId});
+
   /// The model's LoRA adapter calls. The loop decides, through
   /// [SessionAdapters], which session has which adapter and when one is
   /// loaded, checked and unloaded; it is created once, after [load].
@@ -282,6 +287,8 @@ Future<void> serveGenAiWorker(WorkerInit init, GenAiWorkerEngine engine) async {
         queued.add(msg);
       case CountTokensRequest():
         queued.add(msg);
+      case ContextTokensRequest():
+        queued.add(msg);
       case AcquireAdapterRequest():
         queued.add(msg);
       case ResetSessionRequest():
@@ -455,6 +462,13 @@ Future<void> _serve(
       } catch (e) {
         replyTo.send(CountTokensReply(id, null, '$e'));
       }
+    case ContextTokensRequest(:final id, :final sessionId):
+      try {
+        final count = engine.contextTokens(sessionId: sessionId);
+        replyTo.send(CountTokensReply(id, count, null));
+      } catch (e) {
+        replyTo.send(CountTokensReply(id, null, '$e'));
+      }
     case AcquireAdapterRequest(:final id, :final sessionId, :final path):
       try {
         adapters.acquire(sessionId, path);
@@ -498,7 +512,7 @@ void _failUnstarted(QueuedRequest request, SendPort replyTo) {
   switch (request) {
     case GenerateRequest(:final id):
       replyTo.send(GenerateError(id, closedBeforeRunMessage));
-    case CountTokensRequest(:final id):
+    case CountTokensRequest(:final id) || ContextTokensRequest(:final id):
       replyTo.send(CountTokensReply(id, null, closedBeforeRunMessage));
     case AcquireAdapterRequest(:final id):
       replyTo.send(AcquireAdapterReply(id, error: closedBeforeRunMessage));

@@ -70,7 +70,8 @@ extension type TransformersTokenizer._(JSObject _) implements JSObject {
 /// `new transformers.TextStreamer(tokenizer, options)` — invokes
 /// `options.callback_function` synchronously for every newly decoded chunk
 /// of text (`{ skip_prompt: true, skip_special_tokens: true,
-/// callback_function: (text) => ... }`). `tokenizer` is the pipeline's own
+/// callback_function: (text) => ... }`), and
+/// `options.token_callback_function` with the ids of every generated token. `tokenizer` is the pipeline's own
 /// `pipe.tokenizer` (a [TransformersTokenizer], passed here as its
 /// [JSObject] supertype).
 @JS('transformers.TextStreamer')
@@ -106,6 +107,29 @@ extension type TransformersPipeline._(JSObject _) implements JSObject {
   /// `pipe.tokenizer`.
   external TransformersTokenizer get tokenizer;
 
+  /// The token ids that end a generation, one id or a list; null when the
+  /// repo names none. Read as Transformers.js does
+  /// (`_prepare_generation_config`): `generation_config.json`, else the
+  /// model's config, where a nested one goes over the top level.
+  List<int>? get endOfSequenceIds {
+    final model = getProperty<JSObject?>('model'.toJS);
+    final config = model?.getProperty<JSObject?>('config'.toJS);
+    final source = [
+      model?.getProperty<JSObject?>('generation_config'.toJS),
+      for (final key in ['text_config', 'generator', 'decoder'])
+        config?.getProperty<JSObject?>(key.toJS),
+      config,
+    ].nonNulls.where((c) => c.has('eos_token_id')).firstOrNull;
+    final ids = source?.getProperty<JSAny?>('eos_token_id'.toJS).dartify();
+    return switch (ids) {
+      final num id => [id.toInt()],
+      final List<Object?> ids => [
+        for (final id in ids.whereType<num>()) id.toInt(),
+      ],
+      _ => null,
+    };
+  }
+
   /// `pipe.dispose()` — releases the model's ONNX sessions. Dropping the
   /// reference does not: the WASM runtime keeps them until the page goes.
   /// Present in `@huggingface/transformers` 4.3.1; see [disposeIfAvailable].
@@ -123,6 +147,10 @@ extension type TransformersPipeline._(JSObject _) implements JSObject {
   JSPromise<JSAny?> generate(JSAny? messages, JSObject options) =>
       _reflectApply(this, null, [messages, options].toJS) as JSPromise<JSAny?>;
 }
+
+/// `Number(value)`: a token id, which Transformers.js reports as a BigInt.
+@JS('Number')
+external JSNumber jsNumber(JSAny value);
 
 @JS('Reflect.apply')
 external JSAny? _reflectApply(

@@ -3,6 +3,16 @@ import 'package:flutter_edge_ai_onnx/src/onnx_sampling.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('a repetition penalty is sent beside sampling, greedy or not', () {
+    expect(onnxSearchOptions(const SamplingParams(), repetitionPenalty: 1.2), {
+      'repetition_penalty': 1.2,
+    });
+    expect(
+      onnxSearchOptions(const SamplingParams(topK: 1), repetitionPenalty: 0.9),
+      {'do_sample': false, 'repetition_penalty': 0.9},
+    );
+  });
+
   test('nothing set leaves the model config alone', () {
     expect(onnxSearchOptions(const SamplingParams()), isEmpty);
   });

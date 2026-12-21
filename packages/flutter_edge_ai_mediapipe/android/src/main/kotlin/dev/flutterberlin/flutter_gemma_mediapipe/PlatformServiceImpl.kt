@@ -18,6 +18,8 @@ internal class PlatformServiceImpl internal constructor(
   private val scope: CoroutineScope,
   /** Where events reach Flutter; only a test passes its own. */
   private val main: CoroutineDispatcher,
+  /** Makes a model's engine; only a test passes its own. */
+  private val createEngine: (String, Context) -> InferenceEngine = EngineFactory::createFromModelPath,
 ) : PlatformService, EventChannel.StreamHandler {
   constructor(context: Context) :
     this(context, CoroutineScope(Dispatchers.IO + SupervisorJob()), Dispatchers.Main)
@@ -38,7 +40,6 @@ internal class PlatformServiceImpl internal constructor(
   private var eventSink: EventChannel.EventSink? = null
   private val engineLock = Any()  // Lock for thread-safe engine access
 
-  // NEW: Use InferenceEngine abstraction instead of InferenceModel
   @Volatile private var engine: InferenceEngine? = null
   @Volatile private var session: InferenceSession? = null
 
@@ -99,11 +100,16 @@ internal class PlatformServiceImpl internal constructor(
 
         // Create and initialize new engine BEFORE clearing old state
         // This ensures we don't leave state inconsistent on failure
-        val newEngine = EngineFactory.createFromModelPath(modelPath, context)
+        val newEngine = createEngine(modelPath, context)
         newEngine.initialize(config)
 
         // Only now clear old state and swap in new engine (thread-safe)
         synchronized(engineLock) {
+          // cleanup() cancels the scope first: it ran, or it waits for this lock.
+          if (!isActive) {
+            gate.retire(engine = newEngine)
+            throw CancellationException("Detached while the model was loading")
+          }
           session?.cancelGeneration()
           gate.retire(session = session, engine = engine)
           session = null
@@ -119,25 +125,18 @@ internal class PlatformServiceImpl internal constructor(
 
   override fun closeModel(callback: (Result<Unit>) -> Unit) {
     synchronized(engineLock) {
-      try {
-        val sessions = synchronized(sessionMapLock) {
-          sessionMap.values.toList().also { sessionMap.clear() }
-        }
-        for (s in listOfNotNull(session) + sessions) {
-          s.cancelGeneration()
-          gate.retire(session = s)
-        }
-        gate.retire(engine = engine)
-        session = null
-        engine = null
-      } catch (e: Exception) {
-        callback(Result.failure(e))
-        return
+      val sessions = listOfNotNull(session) + synchronized(sessionMapLock) {
+        sessionMap.values.toList().also { sessionMap.clear() }
       }
+      sessions.forEach { it.cancelGeneration() }
+      // Replies only when the engine is gone: Dart builds the next model on
+      // this reply, and two models must not be in memory at once.
+      gate.retire(sessions, engine) { error ->
+        callback(if (error == null) Result.success(Unit) else Result.failure(error))
+      }
+      session = null
+      engine = null
     }
-    // Not before the engine is gone: Dart builds the next model on this reply,
-    // and two models must not be in memory at once.
-    gate.whenReleased { callback(Result.success(Unit)) }
   }
 
   override fun createSession(

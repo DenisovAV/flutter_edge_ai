@@ -6,21 +6,16 @@ import dev.flutterberlin.flutter_gemma_mediapipe.PreferredBackend
 import dev.flutterberlin.flutter_gemma_mediapipe.engines.*
 import java.io.File
 
-/**
- * Adapter wrapping existing MediaPipe LlmInference.
- *
- * This adapter wraps the existing MediaPipe implementation without
- * modifying the original InferenceModel logic.
- */
-class MediaPipeEngine(
-    private val context: Context
-) : InferenceEngine {
-
-    private var llmInference: LlmInference? = null
-
+/** The engine over MediaPipe's LlmInference. */
+class MediaPipeEngine internal constructor(
+    private val context: Context,
     /** Shared by every session of this engine: they clone on the same graph,
      *  and a clone fails while any of them generates (#882). */
-    private val gate = SessionGate()
+    private val gate: SessionGate,
+) : InferenceEngine {
+    constructor(context: Context) : this(context, SessionGate())
+
+    private var llmInference: LlmInference? = null
 
     override var isInitialized: Boolean = false
         private set
@@ -41,7 +36,7 @@ class MediaPipeEngine(
         }
 
         try {
-            // Build LlmInferenceOptions (same logic as existing InferenceModel.kt)
+            // Build LlmInferenceOptions
             val optionsBuilder = LlmInference.LlmInferenceOptions.builder()
                 .setModelPath(config.modelPath)
                 .setMaxTokens(config.maxTokens)
@@ -101,5 +96,10 @@ class MediaPipeEngine(
         }
         llmInference = null
         isInitialized = false
+    }
+
+    // MediaPipe frees the engine's memory only with its last session.
+    override fun awaitClosed() = check(gate.awaitOrphans()) {
+        "A session of the closed model is still busy; its memory stays in use"
     }
 }

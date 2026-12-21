@@ -1,5 +1,6 @@
 package dev.flutterberlin.flutter_gemma_mediapipe.engines.mediapipe
 
+import android.content.Context
 import com.google.mediapipe.tasks.genai.llminference.LlmInferenceSession
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -159,6 +160,41 @@ class SessionGateRetryTest {
         waitFor(10_000) { o.closes.get() >= all }
         Thread.sleep(1_500)
         assertEquals(all, o.closes.get())
+    }
+
+    @Test(timeout = 30_000)
+    fun aClosedEngineWaitsForItsLastSession() {
+        val gate = SessionGate()
+        val o = Orphan(busyCloses = 4)
+        gate.release(o.mock)
+        val engine = MediaPipeEngine(mock(Context::class.java), gate)
+        engine.close()
+        engine.awaitClosed()
+        assertEquals(1, o.closed.get())
+    }
+
+    // The pass holds the session then, and the queue is empty.
+    @Test(timeout = 30_000)
+    fun theWaitCountsASessionThatIsBeingClosed() {
+        val gate = SessionGate()
+        val inClose = CountDownLatch(1)
+        val go = CountDownLatch(1)
+        val o = Orphan(busyCloses = 0) { inClose.countDown(); go.await() }
+        orphaned(gate, o)
+        inClose.await()
+        assertEquals(false, gate.awaitOrphans(50))
+        go.countDown()
+        assertEquals(true, gate.awaitOrphans())
+        assertEquals(1, o.closed.get())
+    }
+
+    @Test(timeout = 30_000)
+    fun anEngineWhoseSessionStaysBusySaysSo() {
+        val gate = SessionGate()
+        gate.release(Orphan(busyCloses = Int.MAX_VALUE).mock)
+        val engine = MediaPipeEngine(mock(Context::class.java), gate)
+        engine.close()
+        assertEquals(true, runCatching { engine.awaitClosed() }.isFailure)
     }
 
     @Test(timeout = 30_000)

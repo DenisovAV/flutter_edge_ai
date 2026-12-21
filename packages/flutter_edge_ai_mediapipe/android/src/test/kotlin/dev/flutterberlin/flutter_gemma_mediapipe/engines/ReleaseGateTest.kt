@@ -17,9 +17,7 @@ class ReleaseGateTest {
   private val gate = ReleaseGate(executor) { warnings += it }
 
   private fun drain() {
-    val pending = queued.toList()
-    queued.clear()
-    pending.forEach(Runnable::run)
+    while (queued.isNotEmpty()) queued.removeAt(0).run()
   }
 
   @Test
@@ -84,14 +82,51 @@ class ReleaseGateTest {
 
   @Test
   fun `says when everything retired is released`() {
-    gate.whenReleased { closed += "idle" }
     gate.begin()
-    gate.retire(engine = FakeEngine("e", closed))
-    gate.whenReleased { closed += "released" }
+    gate.retire(listOf(FakeSession("s", closed)), FakeEngine("e", closed)) { closed += "released $it" }
     gate.end()
-    assertEquals(listOf("idle"), closed)
+    assertTrue(closed.isEmpty())
     drain()
-    assertEquals(listOf("idle", "e", "released"), closed)
+    assertEquals(listOf("s", "e", "e awaited", "released null"), closed)
+  }
+
+  @Test
+  fun `answers for nothing to release`() {
+    gate.retire(emptyList(), null) { closed += "released $it" }
+    drain()
+    gate.begin()
+    gate.retire(emptyList(), null) { closed += "after the generation" }
+    gate.end()
+    drain()
+    assertEquals(listOf("released null", "after the generation"), closed)
+  }
+
+  @Test
+  fun `waits for a closed engine off the thread that retired it`() {
+    gate.retire(emptyList(), FakeEngine("e", closed)) { closed += "released" }
+    assertEquals(listOf("e"), closed)
+    drain()
+    assertEquals(listOf("e", "e awaited", "released"), closed)
+  }
+
+  @Test
+  fun `reports the first failure, once, and still releases the rest`() {
+    var failure: Throwable? = null
+    gate.retire(listOf(FakeSession("s", closed, fail = true)), FakeEngine("e", closed)) { failure = it }
+    drain()
+    assertEquals("Previous invocation still processing.", failure?.message)
+    assertEquals(listOf("e", "e awaited"), closed)
+    gate.retire(emptyList(), FakeEngine("f", closed)) { failure = it }
+    drain()
+    assertEquals(null, failure)
+  }
+
+  @Test
+  fun `reports an engine that stays in memory after its close`() {
+    var failure: Throwable? = null
+    gate.retire(emptyList(), FakeEngine("e", closed, stays = true)) { failure = it }
+    drain()
+    assertEquals("stays", failure?.message)
   }
 
   private class FakeSession(
@@ -114,6 +149,7 @@ class ReleaseGateTest {
   private class FakeEngine(
     private val name: String,
     private val closed: MutableList<String>,
+    private val stays: Boolean = false,
   ) : InferenceEngine {
     override val isInitialized = true
     override val capabilities = EngineCapabilities()
@@ -122,6 +158,10 @@ class ReleaseGateTest {
       throw UnsupportedOperationException()
     override fun close() {
       closed += name
+    }
+    override fun awaitClosed() {
+      check(!stays) { "stays" }
+      closed += "$name awaited"
     }
   }
 }

@@ -29,6 +29,10 @@ interface InferenceEngine {
 
     /** Release all resources */
     fun close()
+
+    /** Blocks, after [close], until what it could not free at once is freed;
+     *  throws if that does not happen. */
+    fun awaitClosed() = Unit
 }
 
 /**

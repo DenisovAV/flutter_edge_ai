@@ -40,6 +40,9 @@ internal class SessionGate {
    *  dropped them and are closed at the next idle point. Guarded by [lock]. */
   private val orphans = ArrayList<LlmInferenceSession>()
 
+  /** [orphans] and those a pass is closing right now. Guarded by [lock]. */
+  private var open = 0
+
   /** [shutdown] was called. Guarded by [lock]. */
   private var shutDown = false
 
@@ -55,7 +58,10 @@ internal class SessionGate {
     lock.withLock {
       val busy = generating > 0
       afterBusyDecision?.invoke()
-      if (busy || !tryClose(old)) orphans.add(old)
+      if (busy || !tryClose(old)) {
+        orphans.add(old)
+        open++
+      }
     }
   }
 
@@ -99,6 +105,10 @@ internal class SessionGate {
       orphans.toList().also { orphans.clear() }
     }
     val kept = batch.filterNot { tryClose(it, reportBusy = attempt == 0) }
+    lock.withLock {
+      open -= batch.size - kept.size
+      idle.signalAll()
+    }
     if (kept.isEmpty()) return
     // Kept under the lock that end() takes: when the engine went idle while
     // these closes failed, that end() saw no orphans and scheduled nothing, so
@@ -145,6 +155,19 @@ internal class SessionGate {
     lock.withLock {
       shutDown = true
       if (orphans.isNotEmpty()) scheduleCloseOrphans()
+    }
+  }
+
+  /** Waits until every session [release] kept is closed. False if one is still
+   *  open after [timeoutMillis], which is longer than all retries take. */
+  fun awaitOrphans(timeoutMillis: Long = 5_000): Boolean {
+    var remaining = TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
+    lock.withLock {
+      while (open > 0) {
+        if (remaining <= 0) return false
+        remaining = idle.awaitNanos(remaining)
+      }
+      return true
     }
   }
 

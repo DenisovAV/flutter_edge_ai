@@ -4,7 +4,7 @@
 // Prerequisites: push model to device via adb:
 //   ./scripts/prepare_test_models.sh [device_id]
 //
-// Vision: all platforms
+// Vision: Android (MediaPipe takes no images on iOS)
 // Audio: LiteRT-LM only — skipped here (.task only in test models)
 
 import 'dart:typed_data';

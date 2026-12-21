@@ -68,6 +68,9 @@ your app uses both formats — the registry routes each model to the right one.
 > the `Podfile` **and** the Runner's iOS Deployment Target in Xcode, and use
 > `use_frameworks! :linkage => :static` (MediaPipe ships static xcframeworks).
 > Android needs no extra setup — the MediaPipe Gradle deps are bundled.
+>
+> **Images:** `.task` models take images on Android and Web. On iOS, opening a chat
+> with `supportImage: true` fails; use a `.litertlm` model there.
 
 ## Install a `.task` model
 

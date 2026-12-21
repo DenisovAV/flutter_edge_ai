@@ -31,7 +31,7 @@ await FlutterEdgeAi.initialize(
 
 `maxTokens` is the whole context (input plus output), and a small value is not raised as it is on `.litertlm`. `maxOutputTokens` is ignored (only a debug log says so); stop early with `session.stopGeneration()`.
 
-On Android and iOS, pass `supportImage: true` to `openChat` as well as to `getActiveModel`, or the image is dropped. The Gemma 3n `.task` files carry no audio encoder; use a `.litertlm` model for audio.
+Images work on Android and on the web. On Android, pass `supportImage: true` to `openChat` as well as to `getActiveModel`, or the image is dropped. On iOS MediaPipe has no image support: opening a chat with `supportImage: true` fails, so use a `.litertlm` model for images there. The Gemma 3n `.task` files carry no audio encoder; use a `.litertlm` model for audio.
 
 ## Structured output
 

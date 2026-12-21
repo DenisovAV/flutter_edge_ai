@@ -298,7 +298,8 @@ The directory keeps its `flutter_gemma` name across the rename, so installed mod
 ## Multimodal
 
 - Ensure the model has a vision (or audio) encoder — see [Multimodal](/docs/multimodal) and [Models](/docs/models).
-- Set `supportImage: true` (and `supportAudio: true` for audio) when creating the model. On MediaPipe (Android and iOS), pass `supportImage: true` to `openChat` as well, or the image is dropped.
+- Set `supportImage: true` (and `supportAudio: true` for audio) when creating the model. On MediaPipe (Android), pass `supportImage: true` to `openChat` as well, or the image is dropped.
+- `No registered object with name: LlmVisionInferenceCalculator` on iOS: MediaPipe `.task` models take no images there. Use a `.litertlm` model.
 - Check device memory — multimodal models require more RAM.
 - Use the GPU backend for faster text decoding. An unset encoder backend
   follows the bundle: the section's `backend_constraint`, else the NPU it is

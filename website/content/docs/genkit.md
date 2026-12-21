@@ -23,8 +23,8 @@ notes below).
 
 ```
 dependencies:
-  genkit: ^1.0.0                  # the framework itself — every snippet below uses it
-  genkit_flutter_edge_ai: ^0.13.0
+  genkit: ^1.0.1                  # the framework itself — every snippet below uses it
+  genkit_flutter_edge_ai: ^0.14.0
   flutter_edge_ai: ^2.9.4
   # Add the inference engine(s) you need:
   flutter_edge_ai_litertlm: ^1.25.0   # .litertlm models (mobile + desktop + web) + LiteRtEmbeddingBackend
@@ -107,6 +107,11 @@ forgot to register, an invalid option and a cancel all arrive this way, so check
 the result before you show its text: without the check a failure prints an
 empty line.
 
+A finished reply is `stop` when the model ended it, `length` when
+`maxOutputTokens` or a full context cut it, and `unknown` when the engine cannot
+say exactly. `response.usage` carries the turn's tokens, with time to first
+token and tokens/s under `usage.custom`.
+
 ### Stream text
 
 ```dart
@@ -158,6 +163,9 @@ supportImage: true)`): a modality it was loaded without is
 clip, or another media type is `INVALID_ARGUMENT`. The loader is asked on every
 request, so the embedder follows a model core replaced in between, and a
 request that finds it closed asks once more.
+`FlutterEdgeAiEmbedderOptions(visionTokensPerImage: 70)` sets the image budget
+of one request, on the documents with an image; store and compare only vectors
+of one budget.
 
 ### Image generation (experimental)
 
@@ -233,15 +241,22 @@ final response = await ai.generate(
     maxOutputTokens: 256,           // cap on the reply (not MediaPipe, nor built-in AI on Windows and web)
     temperature: 0.5,
     topK: 40,
-    enableThinking: true,           // reasoning arrives as a ReasoningPart
+    enableThinking: true,           // reasoning arrives as a ReasoningPart when streamed
+    thinkingTokenBudget: 512,       // needs enableThinking: true
+    repetitionPenalty: 1.1,         // 1.0 is none
+    visualTokenBudget: 70,          // sent only when the request has an image
   ),
 );
 ```
 
-With `enableThinking: true` the reasoning comes before the reply as a
-`ReasoningPart` (in `response.message?.content`, or each streamed
-`chunk.content`); read it with `part.reasoning`. `response.text` holds the reply
-alone.
+With `enableThinking: true` the reasoning reaches you only with
+`generateStream`: it comes before the reply as a `ReasoningPart` in each
+streamed `chunk.content`; read it with `part.reasoning`. A blocking `generate`
+returns the reply alone, and `response.text` holds the reply alone either way.
+
+An engine without `thinkingTokenBudget`, `repetitionPenalty` or
+`visualTokenBudget` refuses it with `UNIMPLEMENTED`; a value the model does not
+take is `INVALID_ARGUMENT`.
 
 Leave `temperature`, `topK` and `topP` unset to get the model's own sampler: the
 one a `.litertlm` file ships, else the defaults its family publishes. Native
@@ -298,6 +313,9 @@ Tool `ref`s travel as call ids both ways. A tool request's `ref` is the call's
 (only `flutter_edge_ai_llama` does), and never repeats within a turn. In the history
 the plugin sends back, a request's `ref` becomes its call's id
 (`Message.toolCall(calls:)`) and a tool response's `ref` its `toolCallId`.
+What the model writes before its calls comes back as a `TextPart` before the
+tool requests, where the engine's chat records it, and goes back to the model
+as the call's `narration`.
 
 ### Structured (JSON) output
 

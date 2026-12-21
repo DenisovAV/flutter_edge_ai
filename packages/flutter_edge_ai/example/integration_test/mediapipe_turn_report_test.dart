@@ -1,10 +1,15 @@
-// What a MediaPipe `.task` chat reports after a turn on Android (core 2.9.4):
+// What a MediaPipe `.task` chat reports after a turn on a phone (core 2.9.4):
 // the time to the first text, which holds the wait for another chat's turn
 // (two chats of one model, each counting its tokens while the other runs);
 // no exact end and no token counts, which MediaPipe does not report; and the
 // requests it refuses, after which the chat still answers.
 //
-// Model: any Qwen 2.5 `.task` in /data/local/tmp/flutter_gemma_test, by name:
+// On iOS a token count does not wait for the other chat's turn (Android's
+// does), so only its timing is not asked there.
+//
+// Model: any Qwen 2.5 `.task`, on the CPU, staged by name (`stagedModelPath`):
+// on Android in /data/local/tmp/flutter_gemma_test, on iOS in the app's
+// Documents:
 //   flutter test integration_test/mediapipe_turn_report_test.dart -d <id> \
 //     --dart-define=TASK=Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.task
 import 'dart:async';
@@ -15,6 +20,7 @@ import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'inference_test_helpers.dart';
+import 'voice_test_helpers.dart' show stagedModelPath;
 
 const _task = String.fromEnvironment(
   'TASK',
@@ -29,14 +35,17 @@ void main() {
   testWidgets(
     'a MediaPipe chat reports the time to the first text and refuses what '
     'the engine has not',
-    skip: !Platform.isAndroid,
+    // The `.task` engine has no desktop build.
+    skip: !(Platform.isAndroid || Platform.isIOS),
     timeout: const Timeout(Duration(minutes: 20)),
     (_) async {
       await registerTestEngines();
+      final path = await stagedModelPath(_task);
+      expect(path, isNotNull, reason: '$_task is not staged on this device');
       await FlutterEdgeAi.installModel(
         modelType: ModelType.qwen,
         fileType: ModelFileType.task,
-      ).fromFile('/data/local/tmp/flutter_gemma_test/$_task').install();
+      ).fromFile(path!).install();
       final model = await FlutterEdgeAi.getActiveModel(
         maxTokens: 1024,
         preferredBackend: PreferredBackend.cpu,
@@ -97,7 +106,8 @@ void main() {
         final sent = Stopwatch()..start();
         final waited = counted.future.then((_) => sent.elapsed);
         await other.addQueryChunk(_user('What is the capital of Italy?'));
-        // The chat counted the message's tokens, which waited for `chat`'s turn.
+        // The chat counted the message's tokens, which on Android waited for
+        // `chat`'s turn.
         final added = sent.elapsed;
         final second = await other.generateChatResponse();
         final wait = await waited;
@@ -106,7 +116,9 @@ void main() {
           '${other.lastTurnMetrics} ${chat.lastTurnMetrics}',
         );
         expect((second as TextResponse).token, contains('Rome'));
-        expect(added, greaterThan(wait - const Duration(milliseconds: 200)));
+        if (Platform.isAndroid) {
+          expect(added, greaterThan(wait - const Duration(milliseconds: 200)));
+        }
         expect(
           other.lastTurnMetrics!.timeToFirstToken,
           greaterThan(Duration.zero),

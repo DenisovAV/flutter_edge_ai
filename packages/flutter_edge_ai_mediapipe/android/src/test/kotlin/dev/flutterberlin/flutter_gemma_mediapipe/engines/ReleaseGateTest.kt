@@ -111,14 +111,17 @@ class ReleaseGateTest {
 
   @Test
   fun `reports the first failure, once, and still releases the rest`() {
-    var failure: Throwable? = null
-    gate.retire(listOf(FakeSession("s", closed, fail = true)), FakeEngine("e", closed)) { failure = it }
+    val replies = mutableListOf<String?>()
+    gate.retire(
+      listOf(FakeSession("s", closed, fail = true)),
+      FakeEngine("e", closed, stays = true),
+    ) { replies += it?.message }
     drain()
-    assertEquals("Previous invocation still processing.", failure?.message)
-    assertEquals(listOf("e", "e awaited"), closed)
-    gate.retire(emptyList(), FakeEngine("f", closed)) { failure = it }
+    assertEquals(listOf<String?>("Previous invocation still processing."), replies)
+    assertEquals("e", closed.first())
+    gate.retire(emptyList(), FakeEngine("f", closed)) { replies += it?.message }
     drain()
-    assertEquals(null, failure)
+    assertEquals(listOf("Previous invocation still processing.", null), replies)
   }
 
   @Test

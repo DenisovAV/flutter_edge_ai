@@ -146,11 +146,13 @@ void main() {
       final reply = chat.generateChatResponse();
       // Long enough for prefill and the first words on a phone's CPU.
       await Future<void>.delayed(const Duration(seconds: 10));
-      await chat.close();
-      await expectLater(
+      // Expected before the close: the error can come before the close returns.
+      final ended = expectLater(
         reply.timeout(const Duration(seconds: 60)),
         throwsA(isA<StateError>()),
       );
+      await chat.close();
+      await ended;
       final last = chat.fullHistory.last;
       expect(last.isUser, isFalse, reason: 'the partial reply is kept');
       expect(last.text, isNotEmpty);

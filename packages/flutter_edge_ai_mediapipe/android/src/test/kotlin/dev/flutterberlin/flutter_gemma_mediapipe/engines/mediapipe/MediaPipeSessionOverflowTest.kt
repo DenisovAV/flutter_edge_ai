@@ -3,7 +3,6 @@ package dev.flutterberlin.flutter_gemma_mediapipe.engines.mediapipe
 import com.google.common.util.concurrent.SettableFuture
 import com.google.mediapipe.tasks.genai.llminference.LlmInferenceSession
 import com.google.mediapipe.tasks.genai.llminference.ProgressListener
-import dev.flutterberlin.flutter_gemma_mediapipe.engines.FlowFactory
 import dev.flutterberlin.flutter_gemma_mediapipe.engines.SessionConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -101,8 +100,6 @@ class MediaPipeSessionOverflowTest {
 
     private fun session(first: LlmInferenceSession = snapshot) = MediaPipeSession(
         SessionConfig(),
-        FlowFactory.createSharedFlow(),
-        FlowFactory.createSharedFlow(),
         first,
         gate,
     )
@@ -114,7 +111,7 @@ class MediaPipeSessionOverflowTest {
         onRefusal: (Throwable) -> Unit = {},
     ) {
         val settled = CountDownLatch(1)
-        session.generateResponseAsyncTagged(
+        session.generateResponseAsync(
             onResult = onResult,
             onSettled = { settled.countDown() },
             onRefusal = onRefusal,
@@ -134,7 +131,7 @@ class MediaPipeSessionOverflowTest {
         val refusal = AtomicReference<Throwable?>(null)
         var emptyEnd = false
         val settled = CountDownLatch(1)
-        session.generateResponseAsyncTagged(
+        session.generateResponseAsync(
             onResult = { text, done -> if (text.isEmpty() && done) emptyEnd = true },
             onSettled = { settled.countDown() },
             onRefusal = { refusal.set(it) },
@@ -167,7 +164,7 @@ class MediaPipeSessionOverflowTest {
         val refusal = AtomicReference<Throwable?>(null)
         val ends = mutableListOf<String>()
         val settled = CountDownLatch(1)
-        session.generateResponseAsyncTagged(
+        session.generateResponseAsync(
             onResult = { text, done -> if (done) ends.add(text) },
             onSettled = { settled.countDown() },
             onRefusal = { refusal.set(it) },
@@ -195,7 +192,7 @@ class MediaPipeSessionOverflowTest {
         val refusal = AtomicReference<Throwable?>(null)
         val ends = mutableListOf<String>()
         val settled = CountDownLatch(1)
-        session.generateResponseAsyncTagged(
+        session.generateResponseAsync(
             onResult = { text, done -> if (done) ends.add(text) },
             onSettled = { settled.countDown() },
             onRefusal = { refusal.set(it) },
@@ -221,7 +218,7 @@ class MediaPipeSessionOverflowTest {
 
         val ends = mutableListOf<String>()
         val settled = CountDownLatch(1)
-        session.generateResponseAsyncTagged(
+        session.generateResponseAsync(
             onResult = { text, done -> if (done) ends.add(text) },
             onSettled = { settled.countDown() },
             onRefusal = { },
@@ -247,7 +244,7 @@ class MediaPipeSessionOverflowTest {
         val chunks = mutableListOf<String>()
         val ends = mutableListOf<String>()
         val settled = CountDownLatch(1)
-        session.generateResponseAsyncTagged(
+        session.generateResponseAsync(
             onResult = { text, done ->
                 chunks.add(text)
                 if (done) ends.add(text)
@@ -294,7 +291,7 @@ class MediaPipeSessionOverflowTest {
         // A failure that is not a refusal keeps its own error: it leaves
         // startAsync on the calling thread, which is where a caller sees it.
         val thrown = runCatching {
-            session.generateResponseAsyncTagged(
+            session.generateResponseAsync(
                 onResult = { _, _ -> },
                 onSettled = { settled.countDown() },
                 onRefusal = { refusal.set(it) },
@@ -335,7 +332,7 @@ class MediaPipeSessionOverflowTest {
         session.addQueryChunk("My name is Alice.")
         val firstRefusal = AtomicReference<Throwable?>(null)
         val first = CountDownLatch(1)
-        session.generateResponseAsyncTagged(
+        session.generateResponseAsync(
             onResult = { _, _ -> },
             onSettled = { first.countDown() },
             onRefusal = { firstRefusal.set(it) },
@@ -369,7 +366,7 @@ class MediaPipeSessionOverflowTest {
 
         val refusal = AtomicReference<Throwable?>(null)
         val settled = CountDownLatch(1)
-        session.generateResponseAsyncTagged(
+        session.generateResponseAsync(
             onResult = { _, _ -> },
             onSettled = { settled.countDown() },
             onRefusal = { refusal.set(it) },
@@ -419,7 +416,7 @@ class MediaPipeSessionOverflowTest {
         val hold = CountDownLatch(1)
         gate.worker.execute { hold.await() }
         val settled = CountDownLatch(1)
-        session.generateResponseAsyncTagged(
+        session.generateResponseAsync(
             onResult = { _, _ -> },
             onSettled = { settled.countDown() },
             onRefusal = {},
@@ -463,7 +460,7 @@ class MediaPipeSessionOverflowTest {
         val refusal = AtomicReference<Throwable?>(null)
         var emptyEnd = false
         val settled = CountDownLatch(1)
-        session.generateResponseAsyncTagged(
+        session.generateResponseAsync(
             onResult = { text, done -> if (text.isEmpty() && done) emptyEnd = true },
             onSettled = { settled.countDown() },
             onRefusal = { refusal.set(it) },
@@ -490,7 +487,7 @@ class MediaPipeSessionOverflowTest {
         val refusal = AtomicReference<Throwable?>(null)
         var emptyEnd = false
         val settled = CountDownLatch(1)
-        session.generateResponseAsyncTagged(
+        session.generateResponseAsync(
             onResult = { text, done -> if (text.isEmpty() && done) emptyEnd = true },
             onSettled = { settled.countDown() },
             onRefusal = { refusal.set(it) },
@@ -510,7 +507,7 @@ class MediaPipeSessionOverflowTest {
 
         val refusal = AtomicReference<Throwable?>(null)
         val settled = CountDownLatch(1)
-        session.generateResponseAsyncTagged(
+        session.generateResponseAsync(
             // The caller's own sink throws while the turn ends.
             onResult = { _, _ -> throw RuntimeException("sink failed") },
             onSettled = { settled.countDown() },

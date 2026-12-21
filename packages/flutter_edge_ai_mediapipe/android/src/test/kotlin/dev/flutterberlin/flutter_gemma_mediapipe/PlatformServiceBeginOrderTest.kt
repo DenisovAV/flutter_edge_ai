@@ -4,7 +4,6 @@ import android.content.Context
 import com.google.common.util.concurrent.SettableFuture
 import com.google.mediapipe.tasks.genai.llminference.LlmInferenceSession
 import com.google.mediapipe.tasks.genai.llminference.ProgressListener
-import dev.flutterberlin.flutter_gemma_mediapipe.engines.FlowFactory
 import dev.flutterberlin.flutter_gemma_mediapipe.engines.SessionConfig
 import dev.flutterberlin.flutter_gemma_mediapipe.engines.mediapipe.MediaPipeSession
 import dev.flutterberlin.flutter_gemma_mediapipe.engines.mediapipe.SessionGate
@@ -63,8 +62,7 @@ class PlatformServiceBeginOrderTest {
         )
         init {
             val s = MediaPipeSession(
-                SessionConfig(), FlowFactory.createSharedFlow(), FlowFactory.createSharedFlow(),
-                root.mock, SessionGate(), 120_000L, Executor { it.run() },
+                SessionConfig(), root.mock, SessionGate(), 120_000L, Executor { it.run() },
             )
             s.addQueryChunk("q")
             service.putSessionForTest(sessionId, s)
@@ -139,8 +137,7 @@ class PlatformServiceBeginOrderTest {
             mock(Context::class.java), CoroutineScope(t.queue + job), t.queue,
         )
         val s = MediaPipeSession(
-            SessionConfig(), FlowFactory.createSharedFlow(), FlowFactory.createSharedFlow(),
-            t.root.mock, SessionGate(), 120_000L, Executor { it.run() },
+            SessionConfig(), t.root.mock, SessionGate(), 120_000L, Executor { it.run() },
         )
         service.putSessionForTest(2L, s)
         service.generateResponseAsyncForSession(2L) {}
@@ -154,8 +151,7 @@ class PlatformServiceBeginOrderTest {
     fun aStartThatFailsBeforeTakingItLeavesNoGenerationBegun() {
         val t = Setup(1L)
         val s = MediaPipeSession(
-            SessionConfig(), FlowFactory.createSharedFlow(), FlowFactory.createSharedFlow(),
-            t.root.mock, SessionGate(), 120_000L, Executor { it.run() },
+            SessionConfig(), t.root.mock, SessionGate(), 120_000L, Executor { it.run() },
         )
         t.service.putSessionForTest(3L, s)
         t.service.generateResponseAsyncForSession(3L) {}

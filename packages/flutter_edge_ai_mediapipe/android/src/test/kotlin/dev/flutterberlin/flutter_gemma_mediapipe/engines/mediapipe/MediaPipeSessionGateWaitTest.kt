@@ -3,7 +3,6 @@ package dev.flutterberlin.flutter_gemma_mediapipe.engines.mediapipe
 import com.google.common.util.concurrent.SettableFuture
 import com.google.mediapipe.tasks.genai.llminference.LlmInferenceSession
 import com.google.mediapipe.tasks.genai.llminference.ProgressListener
-import dev.flutterberlin.flutter_gemma_mediapipe.engines.FlowFactory
 import dev.flutterberlin.flutter_gemma_mediapipe.engines.SessionConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -119,7 +118,7 @@ class MediaPipeSessionGateWaitTest {
     }
 
     private fun session(f: Fake, gate: SessionGate, waitMs: Long = 120_000L) = MediaPipeSession(
-        SessionConfig(), FlowFactory.createSharedFlow(), FlowFactory.createSharedFlow(), f.mock, gate,
+        SessionConfig(), f.mock, gate,
         waitMs,
     )
 
@@ -142,7 +141,7 @@ class MediaPipeSessionGateWaitTest {
         s.addQueryChunk(text)
         val on = live.clones.last()
         val settled = CountDownLatch(1)
-        s.generateResponseAsyncTagged({ _, _ -> }, { settled.countDown() }, {})
+        s.generateResponseAsync({ _, _ -> }, { settled.countDown() }, {})
         // 0.10.35's order: the lock goes, the future is set, then done.
         on.nextFuture.set("r")
         if (silent) on.listener!!.run(null, true) else on.listener!!.run("r", true)
@@ -171,7 +170,7 @@ class MediaPipeSessionGateWaitTest {
         val sb = session(b, gate)
 
         sa.addQueryChunk("A prompt")
-        sa.generateResponseAsyncTagged({ _, _ -> }, {}, {})   // A is generating; its future is open
+        sa.generateResponseAsync({ _, _ -> }, {}, {})   // A is generating; its future is open
 
         val added = CountDownLatch(1)
         val addFailure = AtomicReference<Throwable?>(null)
@@ -216,7 +215,7 @@ class MediaPipeSessionGateWaitTest {
 
         s.addQueryChunk("count to sixty")
         val firstSettled = CountDownLatch(1)
-        s.generateResponseAsyncTagged({ _, _ -> }, { firstSettled.countDown() }, {})
+        s.generateResponseAsync({ _, _ -> }, { firstSettled.countDown() }, {})
         // The session the turn ran on: a clone of [f] once turns run on clones.
         val turn1 = (listOf(f) + f.clones).first { it.listener != null }
         turn1.listener!!.run("1 2 3", false)
@@ -234,7 +233,7 @@ class MediaPipeSessionGateWaitTest {
             "Failed to predict async: %sOUT_OF_RANGE: Graph has errors: Input is too long " +
                 "for the model to process: current_step(512) + input_size(38) was not less than maxTokens(512)",
         )
-        s.generateResponseAsyncTagged({ _, _ -> }, { secondSettled.countDown() }, { refusal.set(it) })
+        s.generateResponseAsync({ _, _ -> }, { secondSettled.countDown() }, { refusal.set(it) })
 
         assertTrue(
             "the turn after a window-full turn never ended: it ran on the wedged session",
@@ -313,7 +312,7 @@ class MediaPipeSessionGateWaitTest {
         on.onClone = { gate.begin() }          // another session starts as the probe clones
         val ends = CopyOnWriteArrayList<String>()
         val settled = CountDownLatch(1)
-        s.generateResponseAsyncTagged({ t, d -> if (d) ends.add(t) }, { settled.countDown() }, {})
+        s.generateResponseAsync({ t, d -> if (d) ends.add(t) }, { settled.countDown() }, {})
         on.nextFuture.set("")
         on.listener!!.run(null, true)
         assertTrue(settled.await(10, TimeUnit.SECONDS))
@@ -390,7 +389,7 @@ class MediaPipeSessionGateWaitTest {
         gate.begin()                           // another session is generating
         val refusal = AtomicReference<Throwable?>(null)
         val settled = CountDownLatch(1)
-        s.generateResponseAsyncTagged({ _, _ -> }, { settled.countDown() }, { refusal.set(it) })
+        s.generateResponseAsync({ _, _ -> }, { settled.countDown() }, { refusal.set(it) })
         assertTrue(settled.await(10, TimeUnit.SECONDS))
         assertTrue("expected the overflow, got ${refusal.get()}", refusal.get() is ContextOverflowException)
         gate.end()
@@ -483,7 +482,7 @@ class MediaPipeSessionGateWaitTest {
         val refusal = AtomicReference<Throwable?>(null)
         val ends = CopyOnWriteArrayList<String>()
         val settled = CountDownLatch(1)
-        s.generateResponseAsyncTagged({ t, d -> if (d) ends.add(t) }, { settled.countDown() }, { refusal.set(it) })
+        s.generateResponseAsync({ t, d -> if (d) ends.add(t) }, { settled.countDown() }, { refusal.set(it) })
         gate.begin()                           // another session generates
         on.nextFuture.set("")
         on.listener!!.run(null, true)
@@ -507,7 +506,7 @@ class MediaPipeSessionGateWaitTest {
         val refusal = AtomicReference<Throwable?>(null)
         val ends = CopyOnWriteArrayList<String>()
         val settled = CountDownLatch(1)
-        s.generateResponseAsyncTagged({ t, d -> if (d) ends.add(t) }, { settled.countDown() }, { refusal.set(it) })
+        s.generateResponseAsync({ t, d -> if (d) ends.add(t) }, { settled.countDown() }, { refusal.set(it) })
         on.nextFuture.set("")
         on.listener!!.run(null, true)
         assertTrue(settled.await(10, TimeUnit.SECONDS))
@@ -542,7 +541,7 @@ class MediaPipeSessionGateWaitTest {
         val on = f.clones.last()
         val refusal = AtomicReference<Throwable?>(null)
         val settled = CountDownLatch(1)
-        s.generateResponseAsyncTagged({ _, _ -> }, { settled.countDown() }, { refusal.set(it) })
+        s.generateResponseAsync({ _, _ -> }, { settled.countDown() }, { refusal.set(it) })
         gate.shutdown()
         on.nextFuture.set("r")
         on.listener!!.run("r", true)
@@ -560,7 +559,7 @@ class MediaPipeSessionGateWaitTest {
     /** Starts a generation on [s] and returns the session it runs on. */
     private fun generating(s: MediaPipeSession, live: Fake): Fake {
         s.addQueryChunk("A prompt")
-        s.generateResponseAsyncTagged({ _, _ -> }, {}, {})
+        s.generateResponseAsync({ _, _ -> }, {}, {})
         return (listOf(live) + live.clones).first { it.listener != null }
     }
 

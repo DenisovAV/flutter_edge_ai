@@ -8,8 +8,6 @@ import com.google.mediapipe.tasks.genai.llminference.LlmInferenceSession
 import com.google.mediapipe.tasks.genai.llminference.ProgressListener
 import android.util.Log
 import dev.flutterberlin.flutter_gemma_mediapipe.engines.*
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.first
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.RejectedExecutionException
@@ -48,8 +46,6 @@ import java.util.concurrent.atomic.AtomicReference
  */
 class MediaPipeSession internal constructor(
     config: SessionConfig,
-    private val resultFlow: MutableSharedFlow<Pair<String, Boolean>>,
-    private val errorFlow: MutableSharedFlow<Throwable>,
     initialSession: LlmInferenceSession,
     private val gate: SessionGate,
     /** How long an input, or the check after a silent turn, waits for another
@@ -77,13 +73,9 @@ class MediaPipeSession internal constructor(
     internal constructor(
         llmInference: LlmInference,
         config: SessionConfig,
-        resultFlow: MutableSharedFlow<Pair<String, Boolean>>,
-        errorFlow: MutableSharedFlow<Throwable>,
         gate: SessionGate,
     ) : this(
         config,
-        resultFlow,
-        errorFlow,
         LlmInferenceSession.createFromOptions(llmInference, buildOptions(config)),
         gate,
     )
@@ -160,10 +152,6 @@ class MediaPipeSession internal constructor(
     @Volatile
     private var snapshotStale = true
 
-    /** A refusal that arrived before the legacy lane's error flow had a
-     *  collector, sent by [flushPendingError]. */
-    private val pendingLegacyError = AtomicReference<Throwable?>(null)
-
     init {
         if (config.enableThinking) {
             Log.w(TAG, "enableThinking=true is not supported by MediaPipe engine. " +
@@ -227,74 +215,24 @@ class MediaPipeSession internal constructor(
         return text.toString()
     }
 
-    override fun generateResponseAsync(onSettled: () -> Unit) =
-        generateResponseAsync(null, onSettled)
-
-    /** [generateResponseAsync] for a generation [beginGeneration] began. */
-    internal fun generateResponseAsync(
-        generation: HeldCancel.Generation?,
-        onSettled: () -> Unit,
-    ) {
-        // A refusal the previous turn left behind belongs to that turn: it is
-        // not this turn's to report.
-        pendingLegacyError.set(null)
-        startAsync(generation, onSettled, onRefusal = { emitLegacyError(it) }) { result, done ->
-            if (result != null) {
-                resultFlow.tryEmit(result to done)
-            } else if (done) {
-                resultFlow.tryEmit("" to true)
-            }
-        }
-    }
-
     /**
-     * The legacy lane's error flow has no replay, and a refusal can arrive
-     * before Dart has subscribed to it: the turn then ends with no event at
-     * all (#882, measured at 1 run in 7). It is kept until a collector is
-     * there, and [flushPendingError] sends it from the stream handler.
-     */
-    private fun emitLegacyError(error: Throwable) {
-        if (errorFlow.subscriptionCount.value > 0) {
-            errorFlow.tryEmit(error)
-        } else {
-            pendingLegacyError.set(error)
-        }
-    }
-
-    /** Sends a refusal that arrived before the legacy flow had a collector. */
-    internal fun flushPendingError() {
-        val error = pendingLegacyError.getAndSet(null) ?: return
-        errorFlow.tryEmit(error)
-    }
-
-    /**
-     * The same flush, once the legacy flow actually has a subscriber. The
-     * subscription count is the fact a fixed delay was guessing at, and the
-     * turn that follows a refusal can start before that delay is over.
-     */
-    suspend fun flushPendingErrorWhenCollected() {
-        errorFlow.subscriptionCount.first { it > 0 }
-        flushPendingError()
-    }
-
-    /**
-     * Multi-session streaming: drive the callback directly instead of the
-     * shared [resultFlow], so the plugin can tag each chunk with its
-     * sessionId and demux on the Dart side. Bypasses the SharedFlow entirely
-     * — the legacy singleton path ([generateResponseAsync]) is untouched.
+     * Streams the reply through callbacks, so the plugin can tell which session
+     * an event came from.
      *
      * [onRefusal] carries a turn the context window refused: the session has
      * already been put back to what it held before the turn by then, so the
      * platform layer only has to tell Dart which turn ended that way.
+     * [onSettled] runs exactly once when the generation is over (done,
+     * cancelled or failed), or at once if it could not start.
      */
-    fun generateResponseAsyncTagged(
+    fun generateResponseAsync(
         onResult: (String, Boolean) -> Unit,
         onSettled: () -> Unit = {},
         onRefusal: (Throwable) -> Unit = {},
-    ) = generateResponseAsyncTagged(null, onResult, onSettled, onRefusal)
+    ) = generateResponseAsync(null, onResult, onSettled, onRefusal)
 
-    /** [generateResponseAsyncTagged] for a generation [beginGeneration] began. */
-    internal fun generateResponseAsyncTagged(
+    /** [generateResponseAsync] for a generation [beginGeneration] began. */
+    internal fun generateResponseAsync(
         generation: HeldCancel.Generation?,
         onResult: (String, Boolean) -> Unit,
         onSettled: () -> Unit = {},
@@ -448,9 +386,9 @@ class MediaPipeSession internal constructor(
 
     /**
      * Ends a turn that has no text and no future: the error reaches the caller
-     * once, through the same channel a refusal uses, so the tagged lane reports
-     * an ERROR event and the legacy lane an error on its flow. The `done` that
-     * was held back is not sent as an empty success on top of it.
+     * once, through the same channel a refusal uses, so either lane
+     * reports an error event. The `done` that was held back is not sent as an
+     * empty success on top of it.
      */
     private fun deliverError(
         error: Throwable,

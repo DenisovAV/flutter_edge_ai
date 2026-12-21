@@ -82,6 +82,18 @@ class ReleaseGateTest {
     assertTrue(closed.isEmpty())
   }
 
+  @Test
+  fun `says when everything retired is released`() {
+    gate.whenReleased { closed += "idle" }
+    gate.begin()
+    gate.retire(engine = FakeEngine("e", closed))
+    gate.whenReleased { closed += "released" }
+    gate.end()
+    assertEquals(listOf("idle"), closed)
+    drain()
+    assertEquals(listOf("idle", "e", "released"), closed)
+  }
+
   private class FakeSession(
     private val name: String,
     private val closed: MutableList<String>,
@@ -91,7 +103,6 @@ class ReleaseGateTest {
     override fun addImage(imageBytes: ByteArray) = Unit
     override fun addAudio(audioBytes: ByteArray) = Unit
     override fun generateResponse(): String = ""
-    override fun generateResponseAsync(onSettled: () -> Unit) = Unit
     override fun sizeInTokens(prompt: String): Int = 0
     override fun cancelGeneration() = Unit
     override fun close() {
@@ -106,9 +117,6 @@ class ReleaseGateTest {
   ) : InferenceEngine {
     override val isInitialized = true
     override val capabilities = EngineCapabilities()
-    override val partialResults =
-      kotlinx.coroutines.flow.MutableSharedFlow<Pair<String, Boolean>>()
-    override val errors = kotlinx.coroutines.flow.MutableSharedFlow<Throwable>()
     override suspend fun initialize(config: EngineConfig) = Unit
     override fun createSession(config: SessionConfig): InferenceSession =
       throw UnsupportedOperationException()

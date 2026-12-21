@@ -3,7 +3,6 @@ package dev.flutterberlin.flutter_gemma_mediapipe.engines.mediapipe
 import com.google.common.util.concurrent.SettableFuture
 import com.google.mediapipe.tasks.genai.llminference.LlmInferenceSession
 import com.google.mediapipe.tasks.genai.llminference.ProgressListener
-import dev.flutterberlin.flutter_gemma_mediapipe.engines.FlowFactory
 import dev.flutterberlin.flutter_gemma_mediapipe.engines.SessionConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -51,11 +50,10 @@ class MediaPipeSessionHeldCancelTest {
     private fun start(): Pair<MediaPipeSession, Fake> {
         val root = Fake()
         val s = MediaPipeSession(
-            SessionConfig(), FlowFactory.createSharedFlow(), FlowFactory.createSharedFlow(),
-            root.mock, SessionGate(), 120_000L, inline,
+            SessionConfig(), root.mock, SessionGate(), 120_000L, inline,
         )
         s.addQueryChunk("q")
-        s.generateResponseAsyncTagged({ _, _ -> }, {}, {})
+        s.generateResponseAsync({ _, _ -> }, {}, {})
         val on = (listOf(root) + root.clones).first { it.listener != null }
         return s to on
     }
@@ -112,7 +110,7 @@ class MediaPipeSessionHeldCancelTest {
             "Previous invocation still processing. Wait for done=true.",
         )
         try {
-            s.generateResponseAsyncTagged({ _, _ -> }, {}, {})
+            s.generateResponseAsync({ _, _ -> }, {}, {})
         } catch (_: IllegalStateException) {
         }
         on.listener!!.run("Hel", false)
@@ -142,8 +140,7 @@ class MediaPipeSessionHeldCancelTest {
     fun aCancelWithNoGenerationRunningIsNotSent() {
         val root = Fake()
         val s = MediaPipeSession(
-            SessionConfig(), FlowFactory.createSharedFlow(), FlowFactory.createSharedFlow(),
-            root.mock, SessionGate(), 120_000L, inline,
+            SessionConfig(), root.mock, SessionGate(), 120_000L, inline,
         )
         s.cancelGeneration()
         assertEquals(0, root.cancels())
@@ -173,8 +170,7 @@ class MediaPipeSessionHeldCancelTest {
     private fun idleSession(): Pair<MediaPipeSession, Fake> {
         val root = Fake()
         val s = MediaPipeSession(
-            SessionConfig(), FlowFactory.createSharedFlow(), FlowFactory.createSharedFlow(),
-            root.mock, SessionGate(), 120_000L, inline,
+            SessionConfig(), root.mock, SessionGate(), 120_000L, inline,
         )
         s.addQueryChunk("q")
         return s to root
@@ -189,7 +185,7 @@ class MediaPipeSessionHeldCancelTest {
         val (s, root) = idleSession()
         val g = s.beginGeneration()
         s.cancelGeneration()
-        s.generateResponseAsyncTagged(g, { _, _ -> }, {}, {})
+        s.generateResponseAsync(g, { _, _ -> }, {}, {})
         val on = root.generating()
         assertEquals("sent before the first partial result", 0, on.cancels())
         on.listener!!.run("Hel", false)
@@ -319,7 +315,7 @@ class MediaPipeSessionHeldCancelTest {
         s.close()
         var refused = false
         try {
-            s.generateResponseAsyncTagged(g, { _, _ -> }, {}, {})
+            s.generateResponseAsync(g, { _, _ -> }, {}, {})
         } catch (_: IllegalStateException) {
             refused = true
         }

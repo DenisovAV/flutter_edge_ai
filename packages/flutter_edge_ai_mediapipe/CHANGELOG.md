@@ -7,6 +7,7 @@
 - Android and iOS: a cancelled reply waits for the native generation to end before the next turn starts.
 - Android: stopping a reply right after sending it no longer aborts the app.
 - Android: a stop while no reply runs no longer drops the next message.
+- Android: closing a model waits for its engine; a closed session's late events are dropped.
 - iOS: an over-long prompt ends as `ContextLimitException`, keeping the session usable (#882).
 
 ## 1.3.4

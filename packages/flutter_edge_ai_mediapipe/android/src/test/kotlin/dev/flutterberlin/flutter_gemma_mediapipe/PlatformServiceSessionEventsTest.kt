@@ -4,7 +4,6 @@ import android.content.Context
 import com.google.common.util.concurrent.SettableFuture
 import com.google.mediapipe.tasks.genai.llminference.LlmInferenceSession
 import com.google.mediapipe.tasks.genai.llminference.ProgressListener
-import dev.flutterberlin.flutter_gemma_mediapipe.engines.FlowFactory
 import dev.flutterberlin.flutter_gemma_mediapipe.engines.SessionConfig
 import dev.flutterberlin.flutter_gemma_mediapipe.engines.mediapipe.MediaPipeSession
 import dev.flutterberlin.flutter_gemma_mediapipe.engines.mediapipe.SessionGate
@@ -20,8 +19,9 @@ import org.mockito.Mockito.mock
 import org.mockito.stubbing.Answer
 
 /**
- * Dart rebuilds a session under the same id. The old session's turn ends after
- * that, and its events must not reach the turn of the session that took the id.
+ * Dart rebuilds a session in the same place (its id, or the single-session
+ * lane). The old session's turn ends after that, and its events must not reach
+ * the turn of the session that took the place.
  */
 class PlatformServiceSessionEventsTest {
 
@@ -42,6 +42,8 @@ class PlatformServiceSessionEventsTest {
     }
 
     private val events = CopyOnWriteArrayList<Map<*, *>>()
+    /** What the single-session lane sent besides data events. */
+    private val signals = CopyOnWriteArrayList<String>()
     private val gates = mutableListOf<SessionGate>()
     private val service = PlatformServiceImpl(
         mock(Context::class.java),
@@ -50,19 +52,20 @@ class PlatformServiceSessionEventsTest {
     ).also {
         it.onListen(null, object : EventChannel.EventSink {
             override fun success(event: Any?) { events.add(event as Map<*, *>) }
-            override fun error(code: String?, message: String?, details: Any?) {}
-            override fun endOfStream() {}
+            override fun error(code: String?, message: String?, details: Any?) {
+                signals.add("$code $message")
+            }
+            override fun endOfStream() { signals.add("end") }
         })
     }
 
-    private fun open(id: Long): Fake {
+    private fun open(id: Long?): Fake {
         val fake = Fake()
         val gate = SessionGate().also { gates.add(it) }
         service.putSessionForTest(
             id,
             MediaPipeSession(
-                SessionConfig(), FlowFactory.createSharedFlow(), FlowFactory.createSharedFlow(),
-                fake.mock, gate, 120_000L,
+                SessionConfig(), fake.mock, gate, 120_000L,
             ),
         )
         return fake
@@ -109,5 +112,43 @@ class PlatformServiceSessionEventsTest {
         settle()
         assertEquals(listOf("ERROR"), texts())
         assertEquals("new", events.single()["message"])
+    }
+
+    @Test(timeout = 30_000)
+    fun aReplacedSessionsTextAndEndAreDroppedOnTheSingleSessionLane() {
+        val old = open(null)
+        service.generateResponseAsync {}
+        old.listener!!.run("a", false)
+        service.closeSession {}
+        old.listener!!.run("b", false)
+        val new = open(null)
+        service.generateResponseAsync {}
+        old.listener!!.run("c", false)
+        old.future.set("abc")
+        old.listener!!.run("", true) // held back, sent by the worker
+        settle()
+        new.listener!!.run("n", false)
+        assertEquals(listOf("a", "n"), texts())
+        assertEquals(emptyList<String>(), signals)
+        new.future.set("n")
+        new.listener!!.run("", true)
+        settle()
+        assertEquals(listOf("a", "n", ""), texts())
+        assertEquals(listOf("end"), signals)
+    }
+
+    @Test(timeout = 30_000)
+    fun aReplacedSessionsErrorIsDroppedOnTheSingleSessionLane() {
+        val old = open(null)
+        service.generateResponseAsync {}
+        service.closeSession {}
+        val new = open(null)
+        service.generateResponseAsync {}
+        old.future.setException(IllegalStateException("old"))
+        settle()
+        assertEquals(emptyList<String>(), signals)
+        new.future.setException(IllegalStateException("new"))
+        settle()
+        assertEquals(listOf("ERROR new"), signals)
     }
 }

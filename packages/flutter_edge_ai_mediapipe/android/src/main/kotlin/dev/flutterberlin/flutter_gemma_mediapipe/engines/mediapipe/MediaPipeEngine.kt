@@ -4,9 +4,6 @@ import android.content.Context
 import com.google.mediapipe.tasks.genai.llminference.LlmInference
 import dev.flutterberlin.flutter_gemma_mediapipe.PreferredBackend
 import dev.flutterberlin.flutter_gemma_mediapipe.engines.*
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import java.io.File
 
 /**
@@ -36,13 +33,6 @@ class MediaPipeEngine(
         supportsTokenCounting = true, // MediaPipe has sizeInTokens()
         maxTokenLimit = 2048,
     )
-
-    // SharedFlow instances (same pattern as existing InferenceModel)
-    private val _partialResults = FlowFactory.createSharedFlow<Pair<String, Boolean>>()
-    override val partialResults: SharedFlow<Pair<String, Boolean>> = _partialResults.asSharedFlow()
-
-    private val _errors = FlowFactory.createSharedFlow<Throwable>()
-    override val errors: SharedFlow<Throwable> = _errors.asSharedFlow()
 
     override suspend fun initialize(config: EngineConfig) {
         // Validate model file exists
@@ -98,7 +88,7 @@ class MediaPipeEngine(
             )
         }
 
-        return MediaPipeSession(inference, config, _partialResults, _errors, gate)
+        return MediaPipeSession(inference, config, gate)
     }
 
     override fun close() {

@@ -167,4 +167,89 @@ class MediaPipeSessionHeldCancelTest {
         held.reported(g)
         assertEquals(1, cancels)
     }
+
+    private fun idleSession(): Pair<MediaPipeSession, Fake> {
+        val root = Fake()
+        val s = MediaPipeSession(
+            SessionConfig(), FlowFactory.createSharedFlow(), FlowFactory.createSharedFlow(),
+            root.mock, SessionGate(), 120_000L, inline,
+        )
+        s.addQueryChunk("q")
+        return s to root
+    }
+
+    private fun Fake.generating() = (listOf(this) + clones).first { it.listener != null }
+
+    // The platform channel begins the generation in its handler and queues the
+    // start; Dart's stop right after the start can run before the queued start.
+    @Test(timeout = 30_000)
+    fun aStopRightAfterAnAsyncStartIsHeldForItNotDropped() {
+        val (s, root) = idleSession()
+        val g = s.beginGeneration()
+        s.cancelGeneration()
+        s.generateResponseAsyncTagged(g, { _, _ -> }, {}, {})
+        val on = root.generating()
+        assertEquals("sent before the first partial result", 0, on.cancels())
+        on.listener!!.run("Hel", false)
+        assertEquals("the stop was dropped as idle", 1, on.cancels())
+    }
+
+    @Test(timeout = 30_000)
+    fun aStopRightAfterABlockingStartIsHeldForItNotDropped() {
+        val (s, root) = idleSession()
+        val g = s.beginGeneration()
+        s.cancelGeneration()
+        val reply = java.util.concurrent.atomic.AtomicReference<String>()
+        val t = Thread { reply.set(s.generateResponse(g)) }.apply { start() }
+        val end = System.nanoTime() + 10_000_000_000L
+        while ((listOf(root) + root.clones).none { it.listener != null } && System.nanoTime() < end) {
+            Thread.sleep(5)
+        }
+        val on = root.generating()
+        on.listener!!.run("Hel", false)
+        assertEquals("the stop was dropped as idle", 1, on.cancels())
+        on.future.set("Hel")
+        on.listener!!.run("", true)
+        t.join(10_000)
+        assertEquals("Hel", reply.get())
+    }
+
+    @Test(timeout = 30_000)
+    fun aBegunGenerationThatNeverStartsLeavesNothingHeld() {
+        val (s, root) = idleSession()
+        val g = s.beginGeneration()
+        s.cancelGeneration()
+        s.abandonGeneration(g)
+        s.cancelGeneration()
+        assertEquals(0, root.cancels())
+    }
+
+    // A stop held for a start MediaPipe then refuses was meant for what runs.
+    @Test(timeout = 30_000)
+    fun aStopHeldForARefusedStartPassesToTheRunningGeneration() {
+        var cancels = 0
+        val held = HeldCancel({ cancels++ }, Executor { it.run() })
+        val first = held.started()
+        held.confirmed(first)
+        val second = held.started()
+        held.request()
+        held.refused(second)
+        assertEquals("sent before the running generation reported text", 0, cancels)
+        held.reported(first)
+        assertEquals("the hold was lost with the refused start", 1, cancels)
+    }
+
+    @Test(timeout = 30_000)
+    fun aStopHeldForARefusedStartIsSentToAGenerationThatAlreadyReported() {
+        var cancels = 0
+        val held = HeldCancel({ cancels++ }, Executor { it.run() })
+        val first = held.started()
+        held.confirmed(first)
+        held.reported(first)
+        val second = held.started()
+        held.request()
+        assertEquals(0, cancels)
+        held.refused(second)
+        assertEquals(1, cancels)
+    }
 }

@@ -160,13 +160,37 @@ final class InferenceSession {
     }
 
     /// The start of [g] failed: the generation before it is current again.
+    /// A cancel held for [g] was meant for what runs, so it passes to that
+    /// generation: held while it has reported nothing, sent now once it has.
     func generationRefused(_ g: Generation) {
+        if refuse(g) { sendHeldCancel() }
+    }
+
+    /// Under no lock: true when a held cancel is to be sent now.
+    private func refuse(_ g: Generation) -> Bool {
         cancelLock.lock()
         defer { cancelLock.unlock() }
+        let wasHeld = g.held
         g.running = false
         g.held = false
-        if currentGeneration === g { currentGeneration = g.previous }
+        var back: Generation?
+        if currentGeneration === g {
+            back = g.previous
+            currentGeneration = back
+        }
         g.previous = nil
+        guard wasHeld, let back = back, back.running else { return false }
+        if back.reported { return true }
+        back.held = true
+        return false
+    }
+
+    private func sendHeldCancel() {
+        do {
+            try session.cancelGenerateResponseAsync()
+        } catch {
+            print("[flutter_edge_ai_mediapipe] WARNING: a held cancel failed: \(error)")
+        }
     }
 
     func cancelGeneration() throws {
@@ -207,6 +231,12 @@ final class InferenceSession {
         return g.running && currentGeneration === g
     }
 
+    private func failedBeforeText(_ g: Generation) -> Bool {
+        cancelLock.lock()
+        defer { cancelLock.unlock() }
+        return !g.reported
+    }
+
     private func generationEnded(_ g: Generation) {
         cancelLock.lock()
         defer { cancelLock.unlock() }
@@ -226,12 +256,36 @@ final class InferenceSession {
         self.session = session
     }
 
-    func generateResponse(prompt: String? = nil) throws -> String {
-        if let prompt = prompt {
-            try session.addQueryChunk(inputText: prompt)
+    /// A blocking turn. It runs on MediaPipe's async call, as on Android, so a
+    /// stop reaches it under the same hold rule as a streamed turn (the
+    /// synchronous call has no generation a stop could be held for). Called
+    /// off the main thread, after [beginGeneration] on it.
+    @available(iOS 13.0.0, *)
+    func generateResponse(generation g: Generation, prompt: String? = nil) throws -> String {
+        let stream: AsyncThrowingStream<String, any Error>
+        do {
+            stream = try generateResponseAsync(generation: g, prompt: prompt)
+        } catch {
+            generationRefused(g)
+            throw error
         }
-        let response = try session.generateResponse()
-        return response
+        final class Reply: @unchecked Sendable {
+            var text = ""
+            var failure: (any Error)?
+        }
+        let reply = Reply()
+        let done = DispatchSemaphore(value: 0)
+        Task {
+            do {
+                for try await part in stream { reply.text += part }
+            } catch {
+                reply.failure = error
+            }
+            done.signal()
+        }
+        done.wait()
+        if let failure = reply.failure { throw failure }
+        return reply.text
     }
 
     @available(iOS 13.0.0, *)
@@ -253,18 +307,22 @@ final class InferenceSession {
                 do {
                     for try await partialResult in inner {
                         if !partialResult.isEmpty, self.generationReported(g), self.isCurrent(g) {
-                            do {
-                                try self.session.cancelGenerateResponseAsync()
-                            } catch {
-                                print("[flutter_edge_ai_mediapipe] WARNING: a held cancel failed: \(error)")
-                            }
+                            self.sendHeldCancel()
                         }
                         continuation.yield(partialResult)
                     }
                     self.generationEnded(g)
                     continuation.finish()
                 } catch {
-                    self.generationEnded(g)
+                    // MediaPipe's builder does not throw: a start it refuses
+                    // ("Previous invocation still processing") arrives here,
+                    // before any text. Such a generation never ran, so it
+                    // gives the previous one back, as a refused start does.
+                    if self.failedBeforeText(g) {
+                        self.generationRefused(g)
+                    } else {
+                        self.generationEnded(g)
+                    }
                     continuation.finish(throwing: error)
                 }
             }

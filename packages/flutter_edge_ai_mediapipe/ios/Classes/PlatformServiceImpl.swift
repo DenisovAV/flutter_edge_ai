@@ -204,9 +204,11 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
             return
         }
 
+        // Marked on main, where the stops arrive, before the start leaves it.
+        let generation = session.beginGeneration()
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                let response = try session.generateResponse()
+                let response = try session.generateResponse(generation: generation)
                 DispatchQueue.main.async { completion(.success(response)) }
             } catch {
                 DispatchQueue.main.async { completion(.failure(error)) }
@@ -417,9 +419,11 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
             completion(.failure(PigeonError(code: "Session \(sessionId) not found", message: nil, details: nil)))
             return
         }
+        // Marked on main, where the stops arrive, before the start leaves it.
+        let generation = session.beginGeneration()
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                let response = try session.generateResponse()
+                let response = try session.generateResponse(generation: generation)
                 DispatchQueue.main.async { completion(.success(response)) }
             } catch {
                 DispatchQueue.main.async { completion(.failure(error)) }

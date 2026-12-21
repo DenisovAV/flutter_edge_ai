@@ -192,11 +192,28 @@ class MediaPipeSession internal constructor(
      * SIGABRT) before any of this code runs. The async call plus a wait on our
      * own thread reports the same refusal instead, so that is what this is.
      */
-    override fun generateResponse(): String {
+    override fun generateResponse(): String = generateResponse(null)
+
+    /**
+     * A generation is about to start. From here on a stop is held for it, not
+     * dropped as idle; call it where the start is asked for (the platform
+     * channel's handler), before the start is queued behind other work. The
+     * start that follows takes it; one that never comes hands it to
+     * [abandonGeneration].
+     */
+    internal fun beginGeneration(): HeldCancel.Generation = heldCancel.started()
+
+    /** A generation from [beginGeneration] that will never start. */
+    internal fun abandonGeneration(generation: HeldCancel.Generation) =
+        heldCancel.refused(generation)
+
+    /** [generateResponse] for a generation [beginGeneration] began, or null. */
+    internal fun generateResponse(generation: HeldCancel.Generation?): String {
         val text = StringBuilder()
         val refusal = AtomicReference<Throwable?>(null)
         val settled = CountDownLatch(1)
         startAsync(
+            begun = generation,
             onSettled = { settled.countDown() },
             onRefusal = { refusal.set(it) },
         ) { result, _ ->
@@ -207,11 +224,18 @@ class MediaPipeSession internal constructor(
         return text.toString()
     }
 
-    override fun generateResponseAsync(onSettled: () -> Unit) {
+    override fun generateResponseAsync(onSettled: () -> Unit) =
+        generateResponseAsync(null, onSettled)
+
+    /** [generateResponseAsync] for a generation [beginGeneration] began. */
+    internal fun generateResponseAsync(
+        generation: HeldCancel.Generation?,
+        onSettled: () -> Unit,
+    ) {
         // A refusal the previous turn left behind belongs to that turn: it is
         // not this turn's to report.
         pendingLegacyError.set(null)
-        startAsync(onSettled = onSettled, onRefusal = { emitLegacyError(it) }) { result, done ->
+        startAsync(generation, onSettled, onRefusal = { emitLegacyError(it) }) { result, done ->
             if (result != null) {
                 resultFlow.tryEmit(result to done)
             } else if (done) {
@@ -264,8 +288,16 @@ class MediaPipeSession internal constructor(
         onResult: (String, Boolean) -> Unit,
         onSettled: () -> Unit = {},
         onRefusal: (Throwable) -> Unit = {},
+    ) = generateResponseAsyncTagged(null, onResult, onSettled, onRefusal)
+
+    /** [generateResponseAsyncTagged] for a generation [beginGeneration] began. */
+    internal fun generateResponseAsyncTagged(
+        generation: HeldCancel.Generation?,
+        onResult: (String, Boolean) -> Unit,
+        onSettled: () -> Unit = {},
+        onRefusal: (Throwable) -> Unit = {},
     ) {
-        startAsync(onSettled = onSettled, onRefusal = onRefusal) { result, done ->
+        startAsync(generation, onSettled, onRefusal) { result, done ->
             if (result != null) {
                 onResult(result, done)
             } else if (done) {
@@ -281,6 +313,7 @@ class MediaPipeSession internal constructor(
     // about it, so the session is asked whether it is still usable — on our
     // worker, never on the thread the callback arrived on.
     private fun startAsync(
+        begun: HeldCancel.Generation?,
         onSettled: () -> Unit,
         onRefusal: (Throwable) -> Unit,
         listener: ProgressListener<String>,
@@ -288,7 +321,7 @@ class MediaPipeSession internal constructor(
         val wroteText = AtomicBoolean(false)
         val doneForwarded = AtomicBoolean(false)
         val doneArrived = CountDownLatch(1)
-        val generation = heldCancel.started()
+        val generation = begun ?: heldCancel.started()
         val recording = object : ProgressListener<String> {
             override fun run(result: String?, done: Boolean) {
                 when {

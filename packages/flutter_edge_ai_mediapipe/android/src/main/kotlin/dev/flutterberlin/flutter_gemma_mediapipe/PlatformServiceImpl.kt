@@ -9,6 +9,8 @@ import kotlinx.coroutines.*
 
 import dev.flutterberlin.flutter_gemma_mediapipe.engines.*
 import dev.flutterberlin.flutter_gemma_mediapipe.engines.mediapipe.ContextOverflowException
+import dev.flutterberlin.flutter_gemma_mediapipe.engines.mediapipe.HeldCancel
+import dev.flutterberlin.flutter_gemma_mediapipe.engines.mediapipe.MediaPipeSession
 
 internal class PlatformServiceImpl(
   val context: Context
@@ -238,32 +240,46 @@ internal class PlatformServiceImpl(
   }
 
   override fun generateResponse(callback: (Result<String>) -> Unit) {
+    val begun = Begun.on(session)
     scope.launch {
       try {
         val currentSession = session
           ?: throw IllegalStateException("Session not created")
+        val generation = begun.takeFor(currentSession)
         gate.begin()
         val result = try {
-          currentSession.generateResponse()
+          if (currentSession is MediaPipeSession) {
+            currentSession.generateResponse(generation)
+          } else {
+            currentSession.generateResponse()
+          }
         } finally {
           gate.end()
         }
         callback(Result.success(result))
       } catch (e: Exception) {
+        begun.abandon()
         callback(Result.failure(asTurnError(e)))
       }
     }
   }
 
   override fun generateResponseAsync(callback: (Result<Unit>) -> Unit) {
+    val begun = Begun.on(session)
     scope.launch {
       try {
         val currentSession = session
           ?: throw IllegalStateException("Session not created")
+        val generation = begun.takeFor(currentSession)
         gate.begin()
-        currentSession.generateResponseAsync(onSettled = gate::end)
+        if (currentSession is MediaPipeSession) {
+          currentSession.generateResponseAsync(generation, onSettled = gate::end)
+        } else {
+          currentSession.generateResponseAsync(onSettled = gate::end)
+        }
         callback(Result.success(Unit))
       } catch (e: Exception) {
+        begun.abandon()
         callback(Result.failure(e))
       }
     }
@@ -285,6 +301,48 @@ internal class PlatformServiceImpl(
   // === Multi-session (.task) — session-scoped twins keyed by sessionId. ===
   // The legacy singleton methods above are untouched; these address one of N
   // concurrently-open sessions held in [sessionMap].
+
+  /** The session [sessionId] names now, or null; never throws. */
+  private fun findSession(sessionId: Long): InferenceSession? =
+    synchronized(sessionMapLock) { sessionMap[sessionId] }
+
+  /**
+   * A generation begun on the platform channel's thread, before its start is
+   * queued on [scope]: a stop that Dart sends right after the start reaches
+   * this handler after it, so it is held for the generation instead of being
+   * dropped as idle (the coroutines may run in either order).
+   */
+  private class Begun private constructor(
+    private val session: MediaPipeSession?,
+    private val generation: HeldCancel.Generation?,
+  ) {
+    @Volatile private var open = generation != null
+
+    /** The begun generation when [s] is the session it was begun on. A
+     *  different session (replaced meanwhile) starts its own. */
+    fun takeFor(s: InferenceSession): HeldCancel.Generation? {
+      if (s === session && open) {
+        open = false
+        return generation
+      }
+      abandon()
+      return null
+    }
+
+    /** The start will not come. Safe to call more than once. */
+    fun abandon() {
+      if (!open) return
+      open = false
+      session?.abandonGeneration(generation ?: return)
+    }
+
+    companion object {
+      fun on(s: InferenceSession?): Begun {
+        val mp = s as? MediaPipeSession
+        return Begun(mp, mp?.beginGeneration())
+      }
+    }
+  }
 
   private fun requireSession(sessionId: Long): InferenceSession =
     synchronized(sessionMapLock) {
@@ -408,17 +466,20 @@ internal class PlatformServiceImpl(
     sessionId: Long,
     callback: (Result<String>) -> Unit
   ) {
+    val begun = Begun.on(findSession(sessionId))
     scope.launch {
       try {
         val s = requireSession(sessionId)
+        val generation = begun.takeFor(s)
         gate.begin()
         val result = try {
-          s.generateResponse()
+          if (s is MediaPipeSession) s.generateResponse(generation) else s.generateResponse()
         } finally {
           gate.end()
         }
         callback(Result.success(result))
       } catch (e: Exception) {
+        begun.abandon()
         callback(Result.failure(asTurnError(e)))
       }
     }
@@ -428,18 +489,21 @@ internal class PlatformServiceImpl(
     sessionId: Long,
     callback: (Result<Unit>) -> Unit
   ) {
+    val begun = Begun.on(findSession(sessionId))
     scope.launch {
       try {
         val s = requireSession(sessionId)
-        val mpSession = s as? dev.flutterberlin.flutter_gemma_mediapipe.engines.mediapipe.MediaPipeSession
+        val mpSession = s as? MediaPipeSession
           ?: throw IllegalStateException(
             "Session $sessionId does not support tagged async streaming")
+        val generation = begun.takeFor(mpSession)
         // Tag every chunk with sessionId and push over the shared event
         // channel directly (NOT via endOfStream — that would close the channel
         // for other sessions). Dart demuxes by the sessionId key.
         try {
           gate.begin()
           mpSession.generateResponseAsyncTagged(
+            generation,
             onResult = { result, done ->
               val payload = mapOf(
                 "partialResult" to result,
@@ -456,6 +520,7 @@ internal class PlatformServiceImpl(
         }
         callback(Result.success(Unit))
       } catch (e: Exception) {
+        begun.abandon()
         callback(Result.failure(e))
       }
     }

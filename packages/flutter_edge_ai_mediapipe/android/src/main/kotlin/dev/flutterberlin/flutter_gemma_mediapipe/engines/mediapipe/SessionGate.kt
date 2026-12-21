@@ -79,7 +79,23 @@ internal class SessionGate {
   fun closeOrphans() {
     val batch = lock.withLock { orphans.toList().also { orphans.clear() } }
     val kept = batch.filterNot { tryClose(it) }
-    if (kept.isNotEmpty()) lock.withLock { orphans.addAll(kept) }
+    if (kept.isEmpty()) return
+    // Kept under the lock that end() takes: when the engine went idle while
+    // these closes failed, that end() saw no orphans and scheduled nothing, so
+    // another pass is scheduled here.
+    lock.withLock {
+      orphans.addAll(kept)
+      if (generating == 0) scheduleCloseOrphans()
+    }
+  }
+
+  /** Under [lock]. */
+  private fun scheduleCloseOrphans() {
+    try {
+      worker.execute { closeOrphans() }
+    } catch (_: RejectedExecutionException) {
+      // The engine is closing; it frees what is left.
+    }
   }
 
   /** Ends the worker thread; the engine is going away. */
@@ -98,13 +114,7 @@ internal class SessionGate {
       if (generating > 0) generating--
       if (generating == 0) {
         idle.signalAll()
-        if (orphans.isNotEmpty()) {
-          try {
-            worker.execute { closeOrphans() }
-          } catch (_: RejectedExecutionException) {
-            // The engine is closing; it frees what is left.
-          }
-        }
+        if (orphans.isNotEmpty()) scheduleCloseOrphans()
       }
     }
   }

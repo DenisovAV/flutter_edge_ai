@@ -44,12 +44,27 @@ internal class HeldCancel(
     fun confirmed(g: Generation) = synchronized(this) { g.previous = null }
 
     /** MediaPipe refused [g]: the generation before it is current again, its
-     *  held cancel kept. */
-    fun refused(g: Generation) = synchronized(this) {
-        g.running = false
-        g.held = false
-        if (current === g) current = g.previous
-        g.previous = null
+     *  held cancel kept. A cancel held for [g] was meant for what runs, so it
+     *  passes to that generation: held while it has reported nothing, sent now
+     *  once it has. */
+    fun refused(g: Generation) {
+        val send = synchronized(this) {
+            val wasHeld = g.held
+            g.running = false
+            g.held = false
+            val back = if (current === g) g.previous else null
+            if (current === g) current = back
+            g.previous = null
+            when {
+                !wasHeld || back == null || !back.running -> false
+                !back.reported -> {
+                    back.held = true
+                    false
+                }
+                else -> true
+            }
+        }
+        if (send) cancel()
     }
 
     /** The session's cancel: sent now, held until the first text, or dropped

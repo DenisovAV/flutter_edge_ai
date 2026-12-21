@@ -104,24 +104,49 @@ class SessionGateRetryTest {
         assertEquals("left open, so the engine is never freed", 1, o.closed.get())
     }
 
-    @Test(timeout = 30_000)
-    fun aShutdownDuringTheLastRetryStillClosesItsSessions() {
-        val gate = SessionGate()
-        val last = 1 + SessionGate.MAX_RETRIES
-        val inLast = CountDownLatch(1)
+    /** Shuts [gate] down while the close number [during] of [busyCloses] busy
+     *  ones is running, so the pass holds the session. */
+    private fun shutDownDuring(gate: SessionGate, during: Int, busyCloses: Int): Orphan {
+        val inClose = CountDownLatch(1)
         val shutDown = CountDownLatch(1)
-        val o = Orphan(busyCloses = last) { n ->
-            if (n == last) {
-                inLast.countDown()
+        val o = Orphan(busyCloses) { n ->
+            if (n == during) {
+                inClose.countDown()
                 shutDown.await(10, TimeUnit.SECONDS)
             }
         }
         orphaned(gate, o)
-        assertTrue(inLast.await(15, TimeUnit.SECONDS))
+        assertTrue(inClose.await(15, TimeUnit.SECONDS))
         gate.shutdown()
         shutDown.countDown()
+        return o
+    }
+
+    @Test(timeout = 30_000)
+    fun aShutdownDuringTheLastRetryStillClosesItsSessions() {
+        val last = 1 + SessionGate.MAX_RETRIES
+        val o = shutDownDuring(SessionGate(), during = last, busyCloses = last)
         waitFor(10_000) { o.closed.get() == 1 }
         assertEquals("the last retry's session was forgotten", 1, o.closed.get())
+    }
+
+    // Close 8 is retry 7, with one retry left: five more busy closes need the
+    // retries to start again.
+    @Test(timeout = 30_000)
+    fun aShutdownDuringRetrySevenStartsTheRetriesAgain() {
+        val o = shutDownDuring(SessionGate(), during = 8, busyCloses = 13)
+        waitFor(10_000) { o.closed.get() == 1 }
+        assertEquals("only what was left of the old retries ran", 1, o.closed.get())
+        assertEquals(14, o.closes.get())
+    }
+
+    @Test(timeout = 30_000)
+    fun theFreshRetriesStopWhenTheSessionStaysBusy() {
+        val last = 1 + SessionGate.MAX_RETRIES
+        val o = shutDownDuring(SessionGate(), during = last, busyCloses = Int.MAX_VALUE)
+        waitFor(10_000) { o.closes.get() >= 2 * last }
+        Thread.sleep(1_500)
+        assertEquals("one fresh round, then no more", 2 * last, o.closes.get())
     }
 
     @Test(timeout = 30_000)

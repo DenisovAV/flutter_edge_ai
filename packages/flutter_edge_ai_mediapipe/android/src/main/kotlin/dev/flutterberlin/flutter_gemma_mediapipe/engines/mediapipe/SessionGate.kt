@@ -40,6 +40,9 @@ internal class SessionGate {
    *  dropped them and are closed at the next idle point. Guarded by [lock]. */
   private val orphans = ArrayList<LlmInferenceSession>()
 
+  /** [shutdown] was called. Guarded by [lock]. */
+  private var shutDown = false
+
   /**
    * Closes [old] now if the engine allows it. A close that fails because the
    * engine is generating keeps it for [closeOrphans]; any other failure is
@@ -86,12 +89,15 @@ internal class SessionGate {
    * close may fail as busy with no generation counted. Such a pass is retried
    * after a growing delay ([retryDelayMs]), at most [MAX_RETRIES] times, and
    * only while the engine stays idle; after the last, the sessions wait for the
-   * next [end], or for [shutdown], which has its own retries. [attempt] counts the retries; only the first pass logs a busy
-   * close.
+   * next [end] or for [shutdown], which starts the retries again. [attempt]
+   * counts the retries; only the first pass logs a busy close.
    */
   fun closeOrphans(attempt: Int = 0) {
-    val beforeShutdown = !worker.isShutdown
-    val batch = lock.withLock { orphans.toList().also { orphans.clear() } }
+    val wasShutDown: Boolean
+    val batch = lock.withLock {
+      wasShutDown = shutDown
+      orphans.toList().also { orphans.clear() }
+    }
     val kept = batch.filterNot { tryClose(it, reportBusy = attempt == 0) }
     if (kept.isEmpty()) return
     // Kept under the lock that end() takes: when the engine went idle while
@@ -99,12 +105,13 @@ internal class SessionGate {
     // the retry is scheduled here.
     lock.withLock {
       orphans.addAll(kept)
+      // shutdown() came while this pass held the sessions, so it did not see
+      // them: they get the retries it starts.
+      if (shutDown && !wasShutDown) return scheduleCloseOrphans()
       if (generating > 0) return // its end() schedules the next pass
       if (attempt >= MAX_RETRIES) {
-        // shutdown() came while this pass held the sessions, so it saw none.
-        if (beforeShutdown && worker.isShutdown) return scheduleCloseOrphans()
         Log.w(TAG, "${kept.size} session(s) still busy after $MAX_RETRIES retries; " +
-            if (worker.isShutdown) "the model's memory stays in use until the process ends"
+            if (shutDown) "the model's memory stays in use until the process ends"
             else "closed at the next idle point")
         return
       }
@@ -135,7 +142,10 @@ internal class SessionGate {
    *  orphans still open are closed now. */
   fun shutdown() {
     worker.shutdown()
-    lock.withLock { if (orphans.isNotEmpty()) scheduleCloseOrphans() }
+    lock.withLock {
+      shutDown = true
+      if (orphans.isNotEmpty()) scheduleCloseOrphans()
+    }
   }
 
   /** A generation is starting; [end] must follow exactly once. */

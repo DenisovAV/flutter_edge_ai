@@ -68,11 +68,24 @@ Future<void> _install() async {
 }
 
 /// A turn the window refused, as this platform reports it: only Android's
-/// native side tells a refusal from another failure. A hang (a timeout) and a
-/// session lost with its history (a StateError) are not refusals.
-final Matcher _isRefusal = Platform.isIOS
-    ? allOf(isNotNull, isNot(isA<TimeoutException>()), isNot(isA<StateError>()))
-    : isA<ContextLimitException>();
+/// native side tells a refusal from another failure. A hang (a timeout), a
+/// session lost with its history (a StateError) and a start that met a running
+/// generation ("Previous invocation still processing") are not refusals.
+final Matcher _isRefusal = allOf(
+  Platform.isIOS
+      ? allOf(
+          isNotNull,
+          isNot(isA<TimeoutException>()),
+          isNot(isA<StateError>()),
+        )
+      : isA<ContextLimitException>(),
+  isNot(
+    predicate<Object?>(
+      (e) => '$e'.contains('Previous invocation'),
+      'a start refused by a running generation',
+    ),
+  ),
+);
 
 /// About 800 tokens: comfortably more than the 512-token window has left after
 /// the first turn, and small enough that a slow prefill cannot be mistaken for
@@ -274,7 +287,11 @@ void main() {
                   : error.runtimeType.toString(),
             );
             // ignore: avoid_print
-            print('[context-limit fill $i] ${outcomes.last}');
+            print('[context-limit fill $i] ${outcomes.last} error=$error');
+            if (i == 1) {
+              expect(error, isNull, reason: 'the first turn fits the window');
+              expect(text.trim(), isNotEmpty, reason: 'turn 1 has no text');
+            }
             expect(
               error,
               anyOf(isNull, _isRefusal),

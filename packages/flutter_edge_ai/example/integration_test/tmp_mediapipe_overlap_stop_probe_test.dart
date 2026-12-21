@@ -12,7 +12,8 @@
 //   B. start, start, stop: the stop is held for the second start and must pass
 //      back to G1 when that start is refused. Five times: when the refusal
 //      comes before the stop, the stop is G1's from the start.
-// A run in which no start was refused proves nothing, and fails.
+// A run in which no start was refused, or whose first text came before the
+// stop returned, proves nothing, and fails.
 //
 // Model staged as for mediapipe_stop_test.dart:
 //   flutter test integration_test/tmp_mediapipe_overlap_stop_probe_test.dart -d <id>
@@ -54,6 +55,7 @@ class _Run {
   final refusals = <String>[];
   Duration? firstText;
   Duration? end;
+  Duration? stopReturned;
   final ended = Completer<void>();
 
   void onEvent(Object? event) {
@@ -86,12 +88,10 @@ class _Run {
 
   /// Returns once the platform has taken the stop.
   Future<void> stop(int id) {
-    return platformService
-        .stopGenerationForSession(id)
-        .then(
-          (_) => print('[overlap] stop returned at ${clock.elapsed}'),
-          onError: (Object e) => print('[overlap] stop failed: $e'),
-        );
+    return platformService.stopGenerationForSession(id).then((_) {
+      stopReturned = clock.elapsed;
+      print('[overlap] stop returned at $stopReturned');
+    }, onError: (Object e) => print('[overlap] stop failed: $e'));
   }
 }
 
@@ -150,10 +150,15 @@ void main() {
               '${run.firstText}, end ${run.end}, ${run.text.length} chars',
             );
             if (run.refusals.isEmpty) {
-              notExercised.add(order);
+              notExercised.add('$order: overlap not exercised');
               continue;
             }
             expect(run.text.toString(), isNotEmpty, reason: '$order: no text');
+            final stopped = run.stopReturned;
+            if (stopped == null || run.firstText! <= stopped) {
+              notExercised.add('$order: hold not exercised');
+              continue;
+            }
             expect(
               run.text.length,
               lessThan(200),
@@ -173,7 +178,7 @@ void main() {
         await model.close();
       }
       if (notExercised.isNotEmpty) {
-        fail('overlap not exercised: $notExercised');
+        fail('$notExercised');
       }
     },
   );

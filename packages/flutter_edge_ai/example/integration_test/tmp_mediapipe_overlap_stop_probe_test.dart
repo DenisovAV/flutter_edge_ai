@@ -21,7 +21,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_edge_ai/engine.dart';
-// ignore: implementation_imports
+// ignore: implementation_imports — drives the native session under the probe.
 import 'package:flutter_edge_ai_mediapipe/src/mobile/mobile_inference_session.dart'
     show eventChannel, platformService;
 import 'package:flutter_test/flutter_test.dart';

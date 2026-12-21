@@ -70,7 +70,8 @@ Future<void> _install() async {
 /// A turn the window refused, as this platform reports it: only Android's
 /// native side tells a refusal from another failure. A hang (a timeout), a
 /// session lost with its history (a StateError) and a start that met a running
-/// generation ("Previous invocation still processing") are not refusals.
+/// generation (Android: "Previous invocation still processing"; iOS: "Response
+/// generation is already in progress", or its case name) are not refusals.
 final Matcher _isRefusal = allOf(
   Platform.isIOS
       ? allOf(
@@ -81,7 +82,9 @@ final Matcher _isRefusal = allOf(
       : isA<ContextLimitException>(),
   isNot(
     predicate<Object?>(
-      (e) => '$e'.contains('Previous invocation'),
+      (e) => RegExp(
+        'Previous invocation|already in progress|illegalMethodCall',
+      ).hasMatch('$e'),
       'a start refused by a running generation',
     ),
   ),

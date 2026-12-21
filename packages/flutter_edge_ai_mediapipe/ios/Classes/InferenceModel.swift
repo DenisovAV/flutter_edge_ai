@@ -343,8 +343,8 @@ final class InferenceSession {
                     continuation.finish()
                 } catch {
                     // MediaPipe's builder does not throw: a start it refuses
-                    // ("Previous invocation still processing") arrives here,
-                    // before any text. Such a generation never ran, so it
+                    // (illegalMethodCall, "Response generation is already in
+                    // progress. ...") arrives here, before any text. Such a generation never ran, so it
                     // gives the previous one back, as a refused start does.
                     // A stop ends MediaPipe's stream with an error too; it ends
                     // the turn as on Android, with the text so far.

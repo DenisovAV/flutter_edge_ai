@@ -48,20 +48,38 @@ final _longPrompt = _asPrompt(
   '\nContinue this story in 2000 words.',
 );
 
+/// A start MediaPipe refused because a generation runs: Android's text, then
+/// iOS's and the name of its error case.
+final _refused = RegExp(
+  'Previous invocation|already in progress|illegalMethodCall',
+);
+
 /// What one overlapping pair of starts did.
 class _Run {
   final clock = Stopwatch()..start();
   final text = StringBuffer();
   final refusals = <String>[];
+
+  /// An error that is no refusal; it ends the run.
+  String? failure;
   Duration? firstText;
   Duration? end;
   Duration? stopReturned;
   final ended = Completer<void>();
 
+  void onError(String error) {
+    if (_refused.hasMatch(error)) {
+      refusals.add(error);
+    } else {
+      failure ??= error;
+      if (!ended.isCompleted) ended.complete();
+    }
+  }
+
   void onEvent(Object? event) {
     if (event is! Map) return;
     if (event['code'] != null) {
-      refusals.add('${event['message']}');
+      onError('${event['message']}');
       print('[overlap] error event at ${clock.elapsed}: ${event['message']}');
       return;
     }
@@ -80,7 +98,7 @@ class _Run {
         .then(
           (_) => print('[overlap] $name returned at ${clock.elapsed}'),
           onError: (Object e) {
-            refusals.add('$e');
+            onError('$e');
             print('[overlap] $name refused at ${clock.elapsed}: $e');
           },
         );
@@ -149,6 +167,7 @@ void main() {
               '[overlap] $order: ${run.refusals.length} refused, first text '
               '${run.firstText}, end ${run.end}, ${run.text.length} chars',
             );
+            expect(run.failure, isNull, reason: '$order: another error');
             if (run.refusals.isEmpty) {
               notExercised.add('$order: overlap not exercised');
               continue;

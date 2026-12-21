@@ -116,18 +116,22 @@ internal class SessionGate {
     }
   }
 
-  /** Queues a pass on [worker]. */
+  /** Queues a pass on [worker], or on the retry timer's thread once the engine
+   *  closed: MediaPipe frees an engine only with its last session, so an orphan
+   *  left open would keep the model in memory. */
   private fun scheduleCloseOrphans(attempt: Int = 0) {
     try {
       worker.execute { closeOrphans(attempt) }
     } catch (_: RejectedExecutionException) {
-      // The engine is closing; it frees what is left.
+      RETRY_TIMER.execute { closeOrphans(attempt) }
     }
   }
 
-  /** Ends the worker thread; the engine is going away. */
+  /** Ends the worker thread; the engine is going away. No [end] follows, so
+   *  the orphans still open are closed now. */
   fun shutdown() {
     worker.shutdown()
+    lock.withLock { if (orphans.isNotEmpty()) scheduleCloseOrphans() }
   }
 
   /** A generation is starting; [end] must follow exactly once. */
@@ -179,7 +183,8 @@ internal class SessionGate {
     /** 10 ms, doubling, at most 1 s: 2.27 s over all [MAX_RETRIES]. */
     fun retryDelayMs(attempt: Int): Long = minOf(10L shl minOf(attempt, 16), 1_000L)
 
-    /** Waits out a retry's delay; the pass itself runs on the engine's worker. */
+    /** Waits out a retry's delay; the pass itself runs on the engine's worker
+     *  while it has one. */
     private val RETRY_TIMER = Executors.newSingleThreadScheduledExecutor { r ->
       Thread(r, "mediapipe-session-retry").apply { isDaemon = true }
     }

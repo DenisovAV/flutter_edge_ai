@@ -76,6 +76,31 @@ class SessionGateRetryTest {
         assertTrue("the next end() did not try again", o.closes.get() > all)
     }
 
+    // MediaPipe frees an engine only with its last session, so one left open
+    // when the engine closes keeps the whole model in memory.
+    @Test(timeout = 30_000)
+    fun aSessionStillOpenAtShutdownIsClosedAfterIt() {
+        val gate = SessionGate()
+        // Refused as busy with no generation counted: no end() will come.
+        val o = Orphan(busyCloses = 1)
+        gate.release(o.mock)
+        assertEquals(1, o.closes.get())
+        gate.shutdown()
+        waitFor(10_000) { o.closed.get() == 1 }
+        assertEquals("left open, so the engine is never freed", 1, o.closed.get())
+    }
+
+    @Test(timeout = 30_000)
+    fun aRetryPendingAtShutdownStillCloses() {
+        val gate = SessionGate()
+        val o = Orphan(busyCloses = 4)
+        orphaned(gate, o)
+        waitFor(10_000) { o.closes.get() >= 2 }
+        gate.shutdown()
+        waitFor(10_000) { o.closed.get() == 1 }
+        assertEquals("left open, so the engine is never freed", 1, o.closed.get())
+    }
+
     @Test(timeout = 30_000)
     fun retryDelaysGrowFromTenMillisecondsToOneSecond() {
         assertEquals(10L, SessionGate.retryDelayMs(0))

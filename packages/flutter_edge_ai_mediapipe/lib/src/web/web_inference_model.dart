@@ -179,7 +179,7 @@ base class WebInferenceModel extends InferenceModel {
       }
       late final WebModelSession created;
       created = _newSession(
-        llm,
+        _backend ??= LlmInferenceBackend(llm),
         systemInstruction: systemInstruction,
         onClose: () {
           // A closed session leaves [sessions]; a later one is not touched.
@@ -271,11 +271,11 @@ base class WebInferenceModel extends InferenceModel {
   }
 
   WebModelSession _newSession(
-    LlmInference llm, {
+    WebLlmBackend backend, {
     required String? systemInstruction,
     required VoidCallback onClose,
   }) => WebModelSession(
-    backend: _backend ??= LlmInferenceBackend(llm),
+    backend: backend,
     modelType: modelType,
     fileType: fileType,
     supportImage: supportImage, // Enabling image support
@@ -283,8 +283,44 @@ base class WebInferenceModel extends InferenceModel {
     systemInstruction: systemInstruction,
     template: _template,
     maxImages: supportImage ? (maxNumImages ?? 1) : null,
+    onClone: _cloneOf,
     onClose: onClose,
   );
+
+  void _checkCap() {
+    final cap = maxConcurrentSessions;
+    if (cap != null && _openSessions.length + _openingSessions >= cap) {
+      throw StateError(
+        'Max concurrent sessions ($cap) reached. Close an existing session '
+        'before opening a new one.',
+      );
+    }
+  }
+
+  WebModelSession _addOpenSession(
+    WebLlmBackend backend, {
+    required String? systemInstruction,
+  }) {
+    late final WebModelSession session;
+    session = _newSession(
+      backend,
+      systemInstruction: systemInstruction,
+      onClose: () => _openSessions.remove(session),
+    );
+    _openSessions.add(session);
+    return session;
+  }
+
+  /// An open session with [source]'s options ([WebModelSession.cloneSession]).
+  WebModelSession _cloneOf(WebModelSession source) {
+    final backend = _backend;
+    if (_isClosed || backend == null) throw StateError('The model is closed.');
+    _checkCap();
+    return _addOpenSession(
+      backend,
+      systemInstruction: source.systemInstruction,
+    );
+  }
 
   /// A session of its own over the one loaded model: its conversation is its
   /// own, and each of its turns sends that whole conversation. The sessions
@@ -298,13 +334,7 @@ base class WebInferenceModel extends InferenceModel {
     SessionRequest request,
   ) async {
     _requireOpen();
-    final cap = maxConcurrentSessions;
-    if (cap != null && _openSessions.length + _openingSessions >= cap) {
-      throw StateError(
-        'Max concurrent sessions ($cap) reached. Close an existing session '
-        'before opening a new one.',
-      );
-    }
+    _checkCap();
     final sampling = _sessionSampling(
       temperature: request.temperature,
       randomSeed: request.randomSeed,
@@ -334,14 +364,10 @@ base class WebInferenceModel extends InferenceModel {
     if (_isClosed) {
       throw StateError('The model was closed while it was loading.');
     }
-    late final WebModelSession session;
-    session = _newSession(
-      llm,
+    return _addOpenSession(
+      _backend ??= LlmInferenceBackend(llm),
       systemInstruction: request.systemInstruction,
-      onClose: () => _openSessions.remove(session),
     );
-    _openSessions.add(session);
-    return session;
   }
 
   /// Ends when the [createSession] call before the current one has returned.

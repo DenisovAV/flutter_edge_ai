@@ -97,6 +97,10 @@ class _Turn {
       parts = [...parts],
       modelText = '';
   _Turn.model(this.modelText) : isUser = false, parts = const [];
+  _Turn.copy(_Turn other)
+    : isUser = other.isUser,
+      parts = [...other.parts],
+      modelText = other.modelText;
 
   final bool isUser;
   final List<PromptPart> parts;
@@ -230,6 +234,13 @@ final class WebConversation {
     if (!hasPendingUserTurn) return false;
     _turns.removeLast();
     return true;
+  }
+
+  /// Makes this conversation's turns a copy of [other]'s.
+  void copyTurnsOf(WebConversation other) {
+    _turns
+      ..clear()
+      ..addAll(other._turns.map(_Turn.copy));
   }
 
   /// Forgets the conversation.

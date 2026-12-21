@@ -57,7 +57,7 @@ generation has one, experimental: stable-diffusion.cpp through
 
 | | LiteRT-LM | MediaPipe | ONNX | Built-in AI |
 |---|---|---|---|---|
-| **Vision** | ✅ Native, Web | ✅ | — | ✅ Android |
+| **Vision** | ✅ Native, Web | ✅ Android, Web | — | ✅ Android |
 | **Audio** | ✅ Native, Web | — | — | — |
 | **Function calling** | ✅ Native/Prompt | ✅ Prompt | ✅ Prompt | ✅ Prompt |
 | **Thinking** | ✅ Full | ✅ Tags | ✅ Tags | — |
@@ -144,8 +144,8 @@ final canOpen = rag.canOpen(spec);
 
 **Model features are flags you set**: `supportImage` and `supportAudio` on
 `getActiveModel`, `supportsFunctionCalls` and `enableThinking` on `openChat`
-(a MediaPipe chat on Android or iOS also needs `supportImage: true` on
-`openChat`, or the image is dropped).
+(a MediaPipe chat on Android also needs `supportImage: true` on `openChat`, or
+the image is dropped; on iOS MediaPipe takes no images).
 ONNX and Built-in AI throw `UnsupportedError` for image or audio input they
 cannot take, and so does LiteRT-LM for a session without
 `supportImage`/`supportAudio`. LiteRT-LM on web takes images and audio with

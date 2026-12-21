@@ -8,8 +8,6 @@ import com.google.mediapipe.tasks.genai.llminference.LlmInferenceSession
 import com.google.mediapipe.tasks.genai.llminference.ProgressListener
 import android.util.Log
 import dev.flutterberlin.flutter_gemma_mediapipe.engines.*
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.first
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.RejectedExecutionException
@@ -48,27 +46,36 @@ import java.util.concurrent.atomic.AtomicReference
  */
 class MediaPipeSession internal constructor(
     config: SessionConfig,
-    private val resultFlow: MutableSharedFlow<Pair<String, Boolean>>,
-    private val errorFlow: MutableSharedFlow<Throwable>,
     initialSession: LlmInferenceSession,
     private val gate: SessionGate,
     /** How long an input, or the check after a silent turn, waits for another
      *  session's generation. Only a test changes it. */
     private val snapshotWaitMs: Long = SNAPSHOT_WAIT_MS,
+    /** Sends a cancel held until the first partial result; only a test
+     *  changes it. */
+    cancelLater: java.util.concurrent.Executor? = null,
 ) : InferenceSession {
+
+    private val heldCancel = if (cancelLater == null) {
+        HeldCancel(::cancelNow, dropped = ::idleCancel)
+    } else {
+        HeldCancel(::cancelNow, cancelLater, ::idleCancel)
+    }
+
+    private fun idleCancel() {
+        if (Log.isLoggable(TAG, Log.DEBUG)) {
+            Log.d(TAG, "A stop with no generation running stops nothing; not sent")
+        }
+    }
 
     /** The engine's session, built from the model and the options [config]
      *  describes. */
     internal constructor(
         llmInference: LlmInference,
         config: SessionConfig,
-        resultFlow: MutableSharedFlow<Pair<String, Boolean>>,
-        errorFlow: MutableSharedFlow<Throwable>,
         gate: SessionGate,
     ) : this(
         config,
-        resultFlow,
-        errorFlow,
         LlmInferenceSession.createFromOptions(llmInference, buildOptions(config)),
         gate,
     )
@@ -93,6 +100,10 @@ class MediaPipeSession internal constructor(
         /** How long the work after a turn waits for MediaPipe's done, which
          *  0.10.35 reports after it sets the future. */
         private const val DONE_WAIT_MS = 5_000L
+
+        /** A pause before a count that met a new generation waits again, so
+         *  the retry never spins if MediaPipe's lock and the gate disagree. */
+        private const val BUSY_RETRY_MS = 10L
 
         private fun buildOptions(
             config: SessionConfig
@@ -131,17 +142,15 @@ class MediaPipeSession internal constructor(
      *  clone could not be taken (a dead session from an earlier failure). */
     private var snapshot: LlmInferenceSession? = null
 
-    /** Set by [close]; no input is taken after it. Guarded by [sessionLock]. */
+    /** Set by [close]; no input is taken after it. Written under
+     *  [sessionLock]; read without it by a count's wait. */
+    @Volatile
     private var closed = false
 
     /** True when the next input is the first of a turn and the snapshot has to
      *  be taken before it. */
     @Volatile
     private var snapshotStale = true
-
-    /** A refusal that arrived before the legacy lane's error flow had a
-     *  collector, sent by [flushPendingError]. */
-    private val pendingLegacyError = AtomicReference<Throwable?>(null)
 
     init {
         if (config.enableThinking) {
@@ -171,11 +180,31 @@ class MediaPipeSession internal constructor(
      * SIGABRT) before any of this code runs. The async call plus a wait on our
      * own thread reports the same refusal instead, so that is what this is.
      */
-    override fun generateResponse(): String {
+    override fun generateResponse(): String = generateResponse(null)
+
+    /**
+     * A generation is about to start. From here on a stop is held for it, not
+     * dropped as idle; call it where the start is asked for (the platform
+     * channel's handler), before the start is queued behind other work. The
+     * start that follows takes it; one that never comes hands it to
+     * [abandonGeneration].
+     */
+    internal fun beginGeneration(): HeldCancel.Generation = heldCancel.started()
+
+    /** Whether a generation counts as running for a stop; for tests. */
+    internal fun generationRunning(): Boolean = heldCancel.anyRunning()
+
+    /** A generation from [beginGeneration] that will never start. */
+    internal fun abandonGeneration(generation: HeldCancel.Generation) =
+        heldCancel.refused(generation)
+
+    /** [generateResponse] for a generation [beginGeneration] began, or null. */
+    internal fun generateResponse(generation: HeldCancel.Generation?): String {
         val text = StringBuilder()
         val refusal = AtomicReference<Throwable?>(null)
         val settled = CountDownLatch(1)
         startAsync(
+            begun = generation,
             onSettled = { settled.countDown() },
             onRefusal = { refusal.set(it) },
         ) { result, _ ->
@@ -186,65 +215,30 @@ class MediaPipeSession internal constructor(
         return text.toString()
     }
 
-    override fun generateResponseAsync(onSettled: () -> Unit) {
-        // A refusal the previous turn left behind belongs to that turn: it is
-        // not this turn's to report.
-        pendingLegacyError.set(null)
-        startAsync(onSettled = onSettled, onRefusal = { emitLegacyError(it) }) { result, done ->
-            if (result != null) {
-                resultFlow.tryEmit(result to done)
-            } else if (done) {
-                resultFlow.tryEmit("" to true)
-            }
-        }
-    }
-
     /**
-     * The legacy lane's error flow has no replay, and a refusal can arrive
-     * before Dart has subscribed to it: the turn then ends with no event at
-     * all (#882, measured at 1 run in 7). It is kept until a collector is
-     * there, and [flushPendingError] sends it from the stream handler.
-     */
-    private fun emitLegacyError(error: Throwable) {
-        if (errorFlow.subscriptionCount.value > 0) {
-            errorFlow.tryEmit(error)
-        } else {
-            pendingLegacyError.set(error)
-        }
-    }
-
-    /** Sends a refusal that arrived before the legacy flow had a collector. */
-    internal fun flushPendingError() {
-        val error = pendingLegacyError.getAndSet(null) ?: return
-        errorFlow.tryEmit(error)
-    }
-
-    /**
-     * The same flush, once the legacy flow actually has a subscriber. The
-     * subscription count is the fact a fixed delay was guessing at, and the
-     * turn that follows a refusal can start before that delay is over.
-     */
-    suspend fun flushPendingErrorWhenCollected() {
-        errorFlow.subscriptionCount.first { it > 0 }
-        flushPendingError()
-    }
-
-    /**
-     * Multi-session streaming: drive the callback directly instead of the
-     * shared [resultFlow], so the plugin can tag each chunk with its
-     * sessionId and demux on the Dart side. Bypasses the SharedFlow entirely
-     * — the legacy singleton path ([generateResponseAsync]) is untouched.
+     * Streams the reply through callbacks, so the plugin can tell which session
+     * an event came from.
      *
      * [onRefusal] carries a turn the context window refused: the session has
      * already been put back to what it held before the turn by then, so the
      * platform layer only has to tell Dart which turn ended that way.
+     * [onSettled] runs exactly once when the generation is over (done,
+     * cancelled or failed), or at once if it could not start.
      */
-    fun generateResponseAsyncTagged(
+    fun generateResponseAsync(
+        onResult: (String, Boolean) -> Unit,
+        onSettled: () -> Unit = {},
+        onRefusal: (Throwable) -> Unit = {},
+    ) = generateResponseAsync(null, onResult, onSettled, onRefusal)
+
+    /** [generateResponseAsync] for a generation [beginGeneration] began. */
+    internal fun generateResponseAsync(
+        generation: HeldCancel.Generation?,
         onResult: (String, Boolean) -> Unit,
         onSettled: () -> Unit = {},
         onRefusal: (Throwable) -> Unit = {},
     ) {
-        startAsync(onSettled = onSettled, onRefusal = onRefusal) { result, done ->
+        startAsync(generation, onSettled, onRefusal) { result, done ->
             if (result != null) {
                 onResult(result, done)
             } else if (done) {
@@ -260,6 +254,7 @@ class MediaPipeSession internal constructor(
     // about it, so the session is asked whether it is still usable — on our
     // worker, never on the thread the callback arrived on.
     private fun startAsync(
+        begun: HeldCancel.Generation?,
         onSettled: () -> Unit,
         onRefusal: (Throwable) -> Unit,
         listener: ProgressListener<String>,
@@ -267,8 +262,13 @@ class MediaPipeSession internal constructor(
         val wroteText = AtomicBoolean(false)
         val doneForwarded = AtomicBoolean(false)
         val doneArrived = CountDownLatch(1)
+        val generation = begun ?: heldCancel.started()
         val recording = object : ProgressListener<String> {
             override fun run(result: String?, done: Boolean) {
+                when {
+                    done -> heldCancel.ended(generation)
+                    !result.isNullOrEmpty() -> heldCancel.reported(generation)
+                }
                 if (!result.isNullOrEmpty()) {
                     wroteText.set(true)
                     if (done) doneForwarded.set(true)
@@ -290,13 +290,18 @@ class MediaPipeSession internal constructor(
             // open: a next-turn chunk that arrives before the worker settles
             // this turn would otherwise keep the old snapshot, and a refusal
             // would restore the turn before.
+            // A close that came first (closeModel, cleanup, or the session
+            // closed between the platform's lookup and this start) leaves a
+            // native session that must not generate.
             synchronized(sessionLock) {
+                check(!closed) { "The session is closed" }
                 snapshotStale = true
                 session
             }.generateResponseAsync(recording)
         } catch (t: Throwable) {
             // Anything thrown here skipped the future, so nothing else will end
             // the generation for the gate.
+            heldCancel.refused(generation)
             gate.end()
             if (t is Exception && isOverflow(t) && restoreAfterRefusal()) {
                 onSettled()
@@ -306,6 +311,8 @@ class MediaPipeSession internal constructor(
             onSettled()
             throw t
         }
+
+        heldCancel.confirmed(generation)
 
         val failure = AtomicReference<Throwable?>(null)
         future.addListener({
@@ -321,6 +328,7 @@ class MediaPipeSession internal constructor(
             } catch (t: Throwable) {
                 failure.set(t)
             }
+            heldCancel.ended(generation)
             gate.end()
             try {
                 gate.worker.execute {
@@ -378,9 +386,9 @@ class MediaPipeSession internal constructor(
 
     /**
      * Ends a turn that has no text and no future: the error reaches the caller
-     * once, through the same channel a refusal uses, so the tagged lane reports
-     * an ERROR event and the legacy lane an error on its flow. The `done` that
-     * was held back is not sent as an empty success on top of it.
+     * once, through the same channel a refusal uses, so either lane
+     * reports an error event. The `done` that was held back is not sent as an
+     * empty success on top of it.
      */
     private fun deliverError(
         error: Throwable,
@@ -512,9 +520,9 @@ class MediaPipeSession internal constructor(
         gate.closeOrphans()
     }
 
-    private fun engineBusy(): String =
+    private fun engineBusy(what: String = "the input was not added"): String =
         "Another session of this engine was still generating after " +
-            "${"%.1f".format(java.util.Locale.ROOT, snapshotWaitMs / 1000.0)} s; the input was not added"
+            "${"%.1f".format(java.util.Locale.ROOT, snapshotWaitMs / 1000.0)} s; $what"
 
     /** What a clone taken after a turn that wrote no text says. */
     private enum class SessionState { ALIVE, REFUSED, FAILED, UNKNOWN }
@@ -599,11 +607,42 @@ class MediaPipeSession internal constructor(
             cause,
         )
 
+    /**
+     * MediaPipe refuses a count while any session of the engine generates
+     * ("Previous invocation still processing"), so the count waits for the
+     * engine to be idle, outside [sessionLock] as an input does. A generation
+     * that starts between the wait and the count makes it wait again. The
+     * count after a reply can arrive before its own turn's future: it waits
+     * for that turn's end, which MediaPipe's callback thread reports.
+     */
     override fun sizeInTokens(prompt: String): Int {
-        return synchronized(sessionLock) { session }.sizeInTokens(prompt)
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(snapshotWaitMs)
+        var warned = false
+        while (true) {
+            val left = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())
+            // A close wakes the wait (see [close]).
+            val idle = left > 0 && gate.awaitIdle(left) { closed }
+            check(!closed) { "The session is closed" }
+            if (!idle) throw IllegalStateException(engineBusy("the tokens were not counted"))
+            try {
+                return synchronized(sessionLock) {
+                    check(!closed) { "The session is closed" }
+                    session.sizeInTokens(prompt)
+                }
+            } catch (e: IllegalStateException) {
+                if (e.message?.contains(BUSY_MARKER) != true) throw e
+                if (!warned) {
+                    warned = true
+                    Log.w(TAG, "The engine started generating again; the count waits for it", e)
+                }
+                Thread.sleep(BUSY_RETRY_MS)
+            }
+        }
     }
 
-    override fun cancelGeneration() {
+    override fun cancelGeneration() = heldCancel.request()
+
+    private fun cancelNow() {
         try {
             synchronized(sessionLock) { session }.cancelGenerateResponseAsync()
         } catch (e: Exception) {
@@ -621,5 +660,7 @@ class MediaPipeSession internal constructor(
             snapshot = null
             all.forEach { gate.release(it) }
         }
+        // A count waiting for the engine fails now, not when it is idle.
+        gate.wake()
     }
 }

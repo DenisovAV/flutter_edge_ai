@@ -20,7 +20,8 @@ see [Built-in AI](/docs/builtin-ai)). **Gemma 4** vision runs on every platform:
 Android, iOS, desktop, and the Web with the `.litertlm` GPU build
 (`LiteRtLmModels.gemma4E2bIt.webGpu`) or the MediaPipe `-web.task` build, which
 has no thinking or native Gemma 4 function calling. **Gemma 3n** vision runs on
-Android, iOS and desktop; its web build is text-only. On the
+Android, iOS and desktop (on iOS as `.litertlm` only: MediaPipe `.task` takes no
+images there); its web build is text-only. On the
 `.litertlm` engine the
 text decoder runs on your chosen backend (on GPU: OpenCL on Android, Metal on
 Apple, Vulkan/WebGPU on Linux, DX12/WebGPU on Windows), while the **vision
@@ -54,9 +55,10 @@ declares, and a backend it excludes is refused before the model loads;
 
 The flag goes in **two** places: on `getActiveModel` it loads the vision encoder,
 on `openChat` the session declares it will send images. `.litertlm` inherits the
-model's flag, but MediaPipe `.task` does not — on Android and iOS a chat created
+model's flag, but MediaPipe `.task` does not — on Android a chat created
 without it **drops the image and answers about the text alone**, with no error and
-no log in a release build. On web the chat follows the model instead: an image sent
+no log in a release build. On iOS a `.task` chat opened with the flag fails: use a
+`.litertlm` model there. On web the chat follows the model instead: an image sent
 to a model loaded without `supportImage: true` throws `ArgumentError`. Set it in
 both places either way.
 

@@ -1,22 +1,29 @@
 name: flutter_edge_ai_mediapipe
 description: "MediaPipe (.task) on-device inference engine for flutter_edge_ai (Android/iOS/Web). Opt-in package; provides an InferenceEngineProvider. Bundles Google's MediaPipe Pod/Gradle deps."
-version: 1.3.4
+version: 1.4.0
 homepage: https://flutteredge.ai
 repository: https://github.com/DenisovAV/flutter_edge_ai/tree/main/packages/flutter_edge_ai_mediapipe
 topics: [gemma, llm, mediapipe, on-device, ai]
 
 resolution: workspace
 
+# The plugin block below lists native code only; the web engine is pure Dart.
+platforms:
+  android:
+  ios:
+  web:
+
 environment:
   sdk: '>=3.12.0 <4.0.0'
-  flutter: '>=3.44.0'
+  flutter: '>=3.47.0'
 
 dependencies:
   flutter:
     sdk: flutter
   # 2.6.0 supplies the engine-owned session and chat SPI this version uses;
-  # 2.9.0 owns the close of every role (`closeModel`/`closeSession`).
-  flutter_edge_ai: ^2.9.0
+  # 2.9.0 owns the close of every role (`closeModel`/`closeSession`);
+  # 2.9.4 added `EngineTurn.metrics`, `cloneSession` and a message's video.
+  flutter_edge_ai: '>=2.9.4 <2.10.0'
   mutex: ^3.1.0
   plugin_platform_interface: ^2.0.2
   # Direct import in the pigeon-generated lib/pigeon.g.dart (immutable, etc.).

@@ -1,3 +1,15 @@
+## 1.4.0
+- Needs Flutter 3.47.
+- `chat.lastTurnMetrics` has the time to the first text; needs core 2.9.4.
+- Web: `chat.clone()` copies a chat with its conversation.
+- A video message is refused before the session changes.
+- Android: a token count while another session generates waits instead of failing.
+- Android and iOS: a cancelled reply waits for the native generation to end before the next turn starts.
+- Android: stopping a reply right after sending it no longer aborts the app.
+- Android: a stop while no reply runs no longer drops the next message.
+- Android: closing a model waits for its engine; a closed session's late events are dropped.
+- iOS: an over-long prompt ends as `ContextLimitException`, keeping the session usable (#882).
+
 ## 1.3.4
 - Android: a context limit after a failed turn no longer drops the session's history.
 

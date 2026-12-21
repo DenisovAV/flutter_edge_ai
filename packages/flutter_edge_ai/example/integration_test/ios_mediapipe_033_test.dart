@@ -1,5 +1,5 @@
 // Integration test: iOS MediaPipe 0.10.33 features.
-// Tests: text inference, vision, cancel generation.
+// Tests: text inference, the refusal of images, cancel generation.
 // Model: Gemma 3n E2B .task (2.9GB)
 // Runs on CPU: on the GPU this .task fails the Metal delegate on iOS
 // (`ModifyGraphWithDelegate`, iPhone 17 Pro, measured 2026-10-11).
@@ -13,13 +13,13 @@
 //        --domain-identifier <bundle_id>
 
 import 'dart:io' show File, Platform;
-import 'dart:typed_data';
-import 'package:flutter/services.dart' show rootBundle, PlatformException;
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'inference_test_helpers.dart';
+import 'voice_test_helpers.dart' show awaitSimulatorSemantics;
 
 const _modelFilename = 'gemma-3n-E2B-it-int4.task';
 
@@ -66,15 +66,11 @@ Future<void> _waitForModel(String path) async {
   throw Exception('Model file not found after $timeout: $path');
 }
 
-Future<Uint8List> _loadTestImage() async {
-  final data = await rootBundle.load('assets/test/test_image.jpg');
-  return data.buffer.asUint8List();
-}
-
 void main() {
   initIntegrationTest();
+  setUpAll(awaitSimulatorSemantics);
 
-  testWidgets('iOS 0.10.33: text + vision + cancel', (tester) async {
+  testWidgets('iOS 0.10.33: text + images refused + cancel', (tester) async {
     await registerTestEngines();
 
     // Wait for model file to appear in Documents
@@ -113,10 +109,9 @@ void main() {
     }
 
     // --- 2. Vision ---
-    print('\n=== 2. VISION ===');
-    final imageBytes = await _loadTestImage();
-    print('[Vision] Image: ${imageBytes.length} bytes');
-
+    // MediaPipe's iOS build has no vision calculator. When this turns red,
+    // images work on iOS: update the docs and the example's catalog.
+    print('\n=== 2. VISION IS REFUSED ===');
     model = await FlutterEdgeAi.getActiveModel(
       maxTokens: 4096,
       preferredBackend: PreferredBackend.cpu,
@@ -124,25 +119,16 @@ void main() {
       maxNumImages: 1,
     );
     try {
-      final chat = await model.openChat(
-        modelType: ModelType.gemmaIt,
-        supportImage: true,
-      );
-      await chat.addQueryChunk(
-        Message.withImage(
-          text: 'Describe this image briefly.',
-          imageBytes: imageBytes,
-          isUser: true,
+      await expectLater(
+        model.openChat(modelType: ModelType.gemmaIt, supportImage: true),
+        throwsA(
+          isA<PlatformException>().having(
+            (e) => '$e',
+            'message',
+            contains('LlmVisionInferenceCalculator'),
+          ),
         ),
       );
-
-      final response = await chat.generateChatResponse();
-      expect(response, isA<TextResponse>());
-      final text = (response as TextResponse).token;
-      print(
-        '[Vision] Response: "${text.length > 150 ? text.substring(0, 150) : text}"',
-      );
-      expect(text, isNotEmpty);
       print('[Vision] PASSED');
     } finally {
       await model.close();

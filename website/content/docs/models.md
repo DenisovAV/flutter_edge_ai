@@ -116,7 +116,7 @@ killed for memory while loading even Gemma 3 1B. See
 |---|---|:---:|:---:|:---:|---|---|
 | **Gemma 4 E2B** | Next-gen multimodal chat — text, image, audio | ✅ | ✅ ⁵ | ✅ | Multilingual | 2.6GB |
 | **Gemma 4 E4B** | Next-gen multimodal chat — text, image, audio | ✅ | ✅ ⁵ | ✅ | Multilingual | 3.7GB |
-| **Gemma3n** | On-device multimodal chat and image analysis | ⚠️ ⁶ | ❌ | ✅ | Multilingual | 3.1-4.9GB |
+| **Gemma3n** | On-device multimodal chat and image analysis | ⚠️ ⁶ | ❌ | ✅ ⁶ | Multilingual | 3.1-4.9GB |
 | **FastVLM 0.5B** | Fast vision-language inference | ❌ | ❌ | ✅ | Multilingual | 1.2GB |
 | **Qwen2-VL 2B** | Vision-language chat (image + text) | ❌ | ❌ | ✅ | Multilingual | 1.8GB |
 | **SmolVLM2 500M** | Compact vision-language model | ❌ | ❌ | ✅ | Multilingual | 0.36GB |
@@ -147,7 +147,7 @@ Qwen3 is different: core parses its emitted `<think>` tags on every platform,
 including Web.
 
 ⁶ Gemma3n function calling: the downloadable catalog enables it only on the E4B
-`.litertlm` build.
+`.litertlm` build. On iOS its images need a `.litertlm` build too.
 
 — The ONNX engine is text-only and ignores `enableThinking`; see
 [ONNX](/docs/onnx). Built-in AI calls functions through the prompt; Apple

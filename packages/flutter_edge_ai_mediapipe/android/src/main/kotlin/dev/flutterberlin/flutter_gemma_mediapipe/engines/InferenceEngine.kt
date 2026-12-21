@@ -1,7 +1,5 @@
 package dev.flutterberlin.flutter_gemma_mediapipe.engines
 
-import kotlinx.coroutines.flow.SharedFlow
-
 /**
  * Abstraction for inference engines (MediaPipe, LiteRT-LM, future engines).
  *
@@ -17,10 +15,6 @@ interface InferenceEngine {
     /** Engine capabilities (vision, audio, function calls) */
     val capabilities: EngineCapabilities
 
-    /** Streaming outputs (partial results + errors) */
-    val partialResults: SharedFlow<Pair<String, Boolean>>
-    val errors: SharedFlow<Throwable>
-
     /**
      * Initialize engine with model file.
      * MUST be called on background thread (can take 10+ seconds).
@@ -35,6 +29,10 @@ interface InferenceEngine {
 
     /** Release all resources */
     fun close()
+
+    /** Blocks, after [close], until what it could not free at once is freed;
+     *  throws if that does not happen. */
+    fun awaitClosed() = Unit
 }
 
 /**

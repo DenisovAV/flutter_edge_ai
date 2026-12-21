@@ -31,7 +31,7 @@ await FlutterEdgeAi.initialize(
 
 `maxTokens` is the whole context (input plus output), and a small value is not raised as it is on `.litertlm`. `maxOutputTokens` is ignored (only a debug log says so); stop early with `session.stopGeneration()`.
 
-On Android and iOS, pass `supportImage: true` to `openChat` as well as to `getActiveModel`, or the image is dropped. The Gemma 3n `.task` files carry no audio encoder; use a `.litertlm` model for audio.
+Images work on Android and on the web. On Android, pass `supportImage: true` to `openChat` as well as to `getActiveModel`, or the image is dropped. On iOS MediaPipe has no image support: opening a chat with `supportImage: true` fails, so use a `.litertlm` model for images there. The Gemma 3n `.task` files carry no audio encoder; use a `.litertlm` model for audio.
 
 ## Structured output
 
@@ -43,6 +43,26 @@ Use prompt-only JSON or an engine that supports `ResponseFormat`.
 ## Sampling
 
 A `.task` file ships no sampler, so an unset `temperature`, `topK` or `topP` comes from the model family's defaults (`SamplingParams.forModelType`), with an unset `topK` capped at 40, MediaPipe's own default; an unset `randomSeed` is 1. `topK: 1` or `temperature: 0` decodes greedily, as Phi and Hammer do by default; before 1.2.0 every family did. On Android and iOS each session starts from its seed, so vary `randomSeed` for a different answer to the same prompt. On web the loaded model keeps the sampling and LoRA of its first session, so those of a later `openSession` are not applied, and a one-time warning names them; web also has no top-p, and a `topP` you pass is ignored with a one-time warning.
+
+## What a turn reports
+
+Core's optional calls on MediaPipe, from `flutter_edge_ai_mediapipe` 1.4.0:
+
+| | Android and iOS | Web |
+|---|---|---|
+| `chat.lastTurnEnd` | `stopped`, `closed`, and `contextLimit` for an input that did not fit; null for a reply that ran to its end | `stopped`, `closed`; null for a reply that ran to its end |
+| `chat.lastTurnMetrics` | `timeToFirstToken` only: from the start of the turn to its first text, with any wait for another session's turn on the same model and without the input added before the turn, except on iOS, which processes that input inside the turn; on Android a chat's token count before the turn is not in it | the same |
+| `chat.contextTokens()` | null | null |
+| `chat.clone()` | `UnsupportedError` | copies the conversation; the copy counts toward `maxConcurrentSessions` |
+
+MediaPipe ends a reply the same way when the model finished it and when the
+context window cut it, and reports no token counts, so those values are null.
+A turn that failed, was stopped or closed, or wrote no text has no
+`lastTurnMetrics`. For a chat that calls tools both describe the last round.
+
+`repetitionPenalty`, `thinkingTokenBudget`, `visualTokenBudget`,
+`Message.withVideo`, and `toolChoice` or `allowedTools` for one message throw
+`UnsupportedError`: MediaPipe has none of them.
 
 ## Web setup
 

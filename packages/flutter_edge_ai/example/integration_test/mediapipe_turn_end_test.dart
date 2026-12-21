@@ -33,6 +33,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'inference_test_helpers.dart';
+import 'voice_test_helpers.dart' show awaitSimulatorSemantics;
 
 const _modelFilename = 'gemma-3n-E2B-it-int4.task';
 
@@ -95,6 +96,7 @@ Future<InferenceModelSession> _sessionOn(String lane, InferenceModel model) =>
 
 void main() {
   initIntegrationTest();
+  setUpAll(awaitSimulatorSemantics);
 
   for (final (lane, open) in _lanes) {
     testWidgets('$lane: a cancelled stream, then a blocking turn, ends', (
@@ -144,11 +146,13 @@ void main() {
       final reply = chat.generateChatResponse();
       // Long enough for prefill and the first words on a phone's CPU.
       await Future<void>.delayed(const Duration(seconds: 10));
-      await chat.close();
-      await expectLater(
+      // Expected before the close: the error can come before the close returns.
+      final ended = expectLater(
         reply.timeout(const Duration(seconds: 60)),
         throwsA(isA<StateError>()),
       );
+      await chat.close();
+      await ended;
       final last = chat.fullHistory.last;
       expect(last.isUser, isFalse, reason: 'the partial reply is kept');
       expect(last.text, isNotEmpty);

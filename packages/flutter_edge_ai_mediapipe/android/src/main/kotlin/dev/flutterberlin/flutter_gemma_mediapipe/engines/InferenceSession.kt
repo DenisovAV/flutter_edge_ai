@@ -6,7 +6,7 @@ package dev.flutterberlin.flutter_gemma_mediapipe.engines
  * API Design:
  * - addQueryChunk() accumulates text (supports both chunk-based and message-based APIs)
  * - addImage() accumulates images for multimodal
- * - generateResponse() / generateResponseAsync() triggers inference
+ * - generateResponse() triggers inference
  */
 interface InferenceSession {
     /**
@@ -32,15 +32,6 @@ interface InferenceSession {
      * Consumes accumulated chunks/images.
      */
     fun generateResponse(): String
-
-    /**
-     * Generate response asynchronously (streaming).
-     * Consumes accumulated chunks/images.
-     * Results emitted via engine's partialResults SharedFlow.
-     * [onSettled] runs exactly once when the generation is over (done,
-     * cancelled or failed), or at once if it could not start.
-     */
-    fun generateResponseAsync(onSettled: () -> Unit = {})
 
     /**
      * Estimate token count for text.

@@ -304,7 +304,8 @@ Native sessions cost memory while idle: for Gemma 4 E2B about 10 MB each at
 
 `flutter_edge_ai_llama` and MediaPipe on the web take the installed type and
 media support. MediaPipe on Android and iOS takes the type and audio support,
-with images off unless you pass `supportImage: true`. Built-in AI takes the type
+with images off unless you pass `supportImage: true` on Android; on iOS a
+`.task` takes no images and that flag fails. Built-in AI takes the type
 and image support and refuses `supportAudio: true`. Native and web ONNX take the
 installed type but remain text-only. Detached sessions work on native/web
 `.litertlm`, MediaPipe Android/iOS/Web, `flutter_edge_ai_onnx` natively and

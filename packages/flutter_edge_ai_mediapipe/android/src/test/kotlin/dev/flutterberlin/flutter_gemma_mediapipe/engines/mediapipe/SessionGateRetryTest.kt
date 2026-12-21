@@ -6,6 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.mockito.Mockito.mock
 import org.mockito.stubbing.Answer
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -17,12 +18,14 @@ import java.util.concurrent.atomic.AtomicInteger
 class SessionGateRetryTest {
 
     /** A session whose first [busyCloses] closes fail as busy. */
-    private class Orphan(val busyCloses: Int) {
+    private class Orphan(val busyCloses: Int, val onClose: (Int) -> Unit = {}) {
         val closes = AtomicInteger()
         val closed = AtomicInteger()
         val mock: LlmInferenceSession = mock(LlmInferenceSession::class.java, Answer { inv ->
             if (inv.method.name == "close") {
-                if (closes.incrementAndGet() <= busyCloses) {
+                val n = closes.incrementAndGet()
+                onClose(n)
+                if (n <= busyCloses) {
                     throw IllegalStateException(
                         "Previous invocation still processing. Wait for done=true.",
                     )
@@ -99,6 +102,38 @@ class SessionGateRetryTest {
         gate.shutdown()
         waitFor(10_000) { o.closed.get() == 1 }
         assertEquals("left open, so the engine is never freed", 1, o.closed.get())
+    }
+
+    @Test(timeout = 30_000)
+    fun aShutdownDuringTheLastRetryStillClosesItsSessions() {
+        val gate = SessionGate()
+        val last = 1 + SessionGate.MAX_RETRIES
+        val inLast = CountDownLatch(1)
+        val shutDown = CountDownLatch(1)
+        val o = Orphan(busyCloses = last) { n ->
+            if (n == last) {
+                inLast.countDown()
+                shutDown.await(10, TimeUnit.SECONDS)
+            }
+        }
+        orphaned(gate, o)
+        assertTrue(inLast.await(15, TimeUnit.SECONDS))
+        gate.shutdown()
+        shutDown.countDown()
+        waitFor(10_000) { o.closed.get() == 1 }
+        assertEquals("the last retry's session was forgotten", 1, o.closed.get())
+    }
+
+    @Test(timeout = 30_000)
+    fun theRetriesAfterShutdownAreBounded() {
+        val gate = SessionGate()
+        val o = Orphan(busyCloses = Int.MAX_VALUE)
+        gate.release(o.mock)
+        gate.shutdown()
+        val all = 1 + 1 + SessionGate.MAX_RETRIES
+        waitFor(10_000) { o.closes.get() >= all }
+        Thread.sleep(1_500)
+        assertEquals(all, o.closes.get())
     }
 
     @Test(timeout = 30_000)

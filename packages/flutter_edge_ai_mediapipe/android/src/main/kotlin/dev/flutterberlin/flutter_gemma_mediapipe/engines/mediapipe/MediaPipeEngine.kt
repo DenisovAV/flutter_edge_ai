@@ -102,8 +102,13 @@ class MediaPipeEngine(
     }
 
     override fun close() {
-        gate.shutdown()
-        llmInference?.close()
+        // The gate last, also when the close throws: it closes the sessions
+        // still open, which MediaPipe keeps the engine's memory for.
+        try {
+            llmInference?.close()
+        } finally {
+            gate.shutdown()
+        }
         llmInference = null
         isInitialized = false
     }

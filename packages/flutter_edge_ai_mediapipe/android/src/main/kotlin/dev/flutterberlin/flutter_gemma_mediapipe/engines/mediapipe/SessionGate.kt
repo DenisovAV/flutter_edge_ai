@@ -86,10 +86,11 @@ internal class SessionGate {
    * close may fail as busy with no generation counted. Such a pass is retried
    * after a growing delay ([retryDelayMs]), at most [MAX_RETRIES] times, and
    * only while the engine stays idle; after the last, the sessions wait for the
-   * next [end]. [attempt] counts the retries; only the first pass logs a busy
+   * next [end], or for [shutdown], which has its own retries. [attempt] counts the retries; only the first pass logs a busy
    * close.
    */
   fun closeOrphans(attempt: Int = 0) {
+    val beforeShutdown = !worker.isShutdown
     val batch = lock.withLock { orphans.toList().also { orphans.clear() } }
     val kept = batch.filterNot { tryClose(it, reportBusy = attempt == 0) }
     if (kept.isEmpty()) return
@@ -100,8 +101,11 @@ internal class SessionGate {
       orphans.addAll(kept)
       if (generating > 0) return // its end() schedules the next pass
       if (attempt >= MAX_RETRIES) {
+        // shutdown() came while this pass held the sessions, so it saw none.
+        if (beforeShutdown && worker.isShutdown) return scheduleCloseOrphans()
         Log.w(TAG, "${kept.size} session(s) still busy after $MAX_RETRIES retries; " +
-            "closed at the next idle point")
+            if (worker.isShutdown) "the model's memory stays in use until the process ends"
+            else "closed at the next idle point")
         return
       }
       try {
@@ -127,8 +131,8 @@ internal class SessionGate {
     }
   }
 
-  /** Ends the worker thread; the engine is going away. No [end] follows, so
-   *  the orphans still open are closed now. */
+  /** Ends the worker thread; the engine has closed. No [end] follows, so the
+   *  orphans still open are closed now. */
   fun shutdown() {
     worker.shutdown()
     lock.withLock { if (orphans.isNotEmpty()) scheduleCloseOrphans() }

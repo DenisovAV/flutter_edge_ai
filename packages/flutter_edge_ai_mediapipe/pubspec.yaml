@@ -7,6 +7,12 @@ topics: [gemma, llm, mediapipe, on-device, ai]
 
 resolution: workspace
 
+# The plugin block below lists native code only; the web engine is pure Dart.
+platforms:
+  android:
+  ios:
+  web:
+
 environment:
   sdk: '>=3.12.0 <4.0.0'
   flutter: '>=3.47.0'

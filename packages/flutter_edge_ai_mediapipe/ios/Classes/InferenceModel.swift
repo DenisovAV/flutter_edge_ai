@@ -139,9 +139,9 @@ final class InferenceSession {
         fileprivate var running = true
         fileprivate var reported = false
         fileprivate var held = false
-        /// A cancel was sent while it ran: the error MediaPipe then ends its
-        /// stream with is the stop, not a failure.
-        fileprivate var cancelSent = false
+        /// The cancels sent while it ran, less those that failed: with one,
+        /// the error MediaPipe ends its stream with is the stop, not a failure.
+        fileprivate var cancelsSent = 0
         fileprivate var previous: Generation?
 
         fileprivate init(previous: Generation?) {
@@ -166,11 +166,11 @@ final class InferenceSession {
     /// A cancel held for [g] was meant for what runs, so it passes to that
     /// generation: held while it has reported nothing, sent now once it has.
     func generationRefused(_ g: Generation) {
-        if refuse(g) { sendHeldCancel() }
+        if let back = refuse(g) { sendHeldCancel(for: back) }
     }
 
-    /// Under no lock: true when a held cancel is to be sent now.
-    private func refuse(_ g: Generation) -> Bool {
+    /// The generation a held cancel is to be sent to now, or nil.
+    private func refuse(_ g: Generation) -> Generation? {
         cancelLock.lock()
         defer { cancelLock.unlock() }
         let wasHeld = g.held
@@ -187,18 +187,30 @@ final class InferenceSession {
             n?.previous = back
         }
         g.previous = nil
-        guard wasHeld, let back = back, back.running else { return false }
+        guard wasHeld, let back = back, back.running else { return nil }
         if back.reported {
-            back.cancelSent = true
-            return true
+            back.cancelsSent += 1
+            return back
         }
         back.held = true
-        return false
+        return nil
     }
 
-    private func sendHeldCancel() {
+    /// [g]'s cancel, already counted in it.
+    private func sendCancel(for g: Generation) throws {
         do {
             try session.cancelGenerateResponseAsync()
+        } catch {
+            cancelLock.lock()
+            g.cancelsSent -= 1
+            cancelLock.unlock()
+            throw error
+        }
+    }
+
+    private func sendHeldCancel(for g: Generation) {
+        do {
+            try sendCancel(for: g)
         } catch {
             print("[flutter_edge_ai_mediapipe] WARNING: a held cancel failed: \(error)")
         }
@@ -206,19 +218,19 @@ final class InferenceSession {
 
     func cancelGeneration() throws {
         cancelLock.lock()
-        var send = false
+        var target: Generation?
         var idle = true
         if let g = currentGeneration, g.running {
             idle = false
             if g.reported {
-                send = true
-                g.cancelSent = true
+                target = g
+                g.cancelsSent += 1
             } else {
                 g.held = true
             }
         }
         cancelLock.unlock()
-        if send { try session.cancelGenerateResponseAsync() }
+        if let target = target { try sendCancel(for: target) }
         #if DEBUG
         if idle {
             print("[flutter_edge_ai_mediapipe] A stop with no generation running stops nothing; not sent")
@@ -236,7 +248,7 @@ final class InferenceSession {
         let send = g.held
         g.reported = true
         g.held = false
-        if send { g.cancelSent = true }
+        if send { g.cancelsSent += 1 }
         return send
     }
 
@@ -248,7 +260,7 @@ final class InferenceSession {
         cancelLock.lock()
         defer { cancelLock.unlock() }
         if !g.reported { return .refused }
-        return g.cancelSent ? .stopped : .failed
+        return g.cancelsSent > 0 ? .stopped : .failed
     }
 
     private func generationEnded(_ g: Generation) {
@@ -323,7 +335,7 @@ final class InferenceSession {
                 do {
                     for try await partialResult in inner {
                         if !partialResult.isEmpty, self.generationReported(g) {
-                            self.sendHeldCancel()
+                            self.sendHeldCancel(for: g)
                         }
                         continuation.yield(partialResult)
                     }
@@ -341,6 +353,9 @@ final class InferenceSession {
                         self.generationRefused(g)
                         continuation.finish(throwing: error)
                     case .stopped:
+                        #if DEBUG
+                        print("[flutter_edge_ai_mediapipe] A stopped generation ended with: \(error)")
+                        #endif
                         self.generationEnded(g)
                         continuation.finish()
                     case .failed:

@@ -10,9 +10,8 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
     // The singleton `session` above stays the legacy path; these are the
     // openSession() sessions. Generation is serialized in Dart (a Mutex), so
     // at most one streams at a time — the shared event channel stays
-    // unambiguous. Guarded by `sessionMapQueue` for thread-safe access.
+    // unambiguous. Only the main thread touches it, as `session`.
     private var sessionMap: [Int64: InferenceSession] = [:]
-    private let sessionMapQueue = DispatchQueue(label: "flutter_edge_ai.sessionMap")
 
     // 0.15.2: embedding migrated to the shared Dart-FFI + LiteRT path
     // (today: core's `CommonEmbeddingModel` over flutter_edge_ai_litertlm's
@@ -68,10 +67,8 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
         var closing = model
         session?.close()
         session = nil
-        sessionMapQueue.sync {
-            sessionMap.values.forEach { $0.close() }
-            sessionMap.removeAll()
-        }
+        sessionMap.values.forEach { $0.close() }
+        sessionMap.removeAll()
         model = nil
         guard let lane = closing?.lane else {
             completion(.success(()))
@@ -85,14 +82,26 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
         }
     }
 
-    /// A session made while its model was closed is dropped: kept, it would
-    /// hold the engine, and [closeModel] waits for the last session.
-    private func isOpen(_ model: InferenceModel) -> Bool {
-        self.model?.lane === model.lane
+    /// Makes a session of [model] and gives it to [keep], on the main thread.
+    /// One whose model was closed meanwhile is dropped: kept, it would hold the
+    /// engine [closeModel] waits for.
+    private func makeSession(
+        of model: InferenceModel,
+        _ make: @escaping () throws -> InferenceSession,
+        completion: @escaping (Result<Void, any Error>) -> Void,
+        keep: @escaping (InferenceSession) -> Void
+    ) {
+        let lane = model.lane
+        lane.create(make) { result in
+            completion(Result {
+                let made = try result.get()
+                guard self.model?.lane === lane else {
+                    throw PigeonError(code: "Inference model closed", message: nil, details: nil)
+                }
+                keep(made)
+            })
+        }
     }
-
-    private static let modelClosed = PigeonError(
-        code: "Inference model closed", message: nil, details: nil)
 
     func createSession(
         temperature: Double,
@@ -116,32 +125,20 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
                   "Use Android or Desktop with .litertlm models for Gemma 4 thinking mode.")
         }
 
-        DispatchQueue.global(qos: .userInitiated).async {
-            do {
-                let newSession = try InferenceSession(
-                    model: model,
-                    temperature: Float(temperature),
-                    randomSeed: Int(randomSeed),
-                    topk: Int(topK),
-                    topP: topP,
-                    loraPath: loraPath,
-                    enableVisionModality: enableVisionModality ?? false,
-                    enableAudioModality: enableAudioModality ?? false
-                )
-                DispatchQueue.main.async {
-                    guard self.isOpen(model) else {
-                        completion(.failure(Self.modelClosed))
-                        return
-                    }
-                    self.session?.close()
-                    self.session = newSession
-                    completion(.success(()))
-                }
-            } catch {
-                DispatchQueue.main.async {
-                    completion(.failure(error))
-                }
-            }
+        makeSession(of: model, {
+            try InferenceSession(
+                model: model,
+                temperature: Float(temperature),
+                randomSeed: Int(randomSeed),
+                topk: Int(topK),
+                topP: topP,
+                loraPath: loraPath,
+                enableVisionModality: enableVisionModality ?? false,
+                enableAudioModality: enableAudioModality ?? false
+            )
+        }, completion: completion) { made in
+            self.session?.close()
+            self.session = made
         }
     }
 
@@ -236,12 +233,6 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
         }
     }
 
-    /// The single-session lane's events carry no session id: a closed session's
-    /// late text or end would land in the turn of the session after it.
-    private func isCurrent(_ session: InferenceSession) -> Bool {
-        self.session === session
-    }
-
     @available(iOS 13.0, *)
     func generateResponseAsync(completion: @escaping (Result<Void, any Error>) -> Void) {
         print("[PLUGIN LOG] generateResponseAsync called")
@@ -270,24 +261,21 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
                         for try await token in stream {
                             tokenCount += 1
                             print("[PLUGIN LOG] Got token #\(tokenCount): '\(token)'")
-                            DispatchQueue.main.async {
-                                guard self.isCurrent(session) else { return }
+                            session.report {
                                 print("[PLUGIN LOG] Sending token to Flutter via eventSink")
                                 eventSink(["partialResult": token, "done": false])
                                 print("[PLUGIN LOG] Token sent to Flutter")
                             }
                         }
                         print("[PLUGIN LOG] Stream finished after \(tokenCount) tokens")
-                        DispatchQueue.main.async {
-                            guard self.isCurrent(session) else { return }
+                        session.report {
                             print("[PLUGIN LOG] Sending FlutterEndOfEventStream")
                             eventSink(FlutterEndOfEventStream)
                             print("[PLUGIN LOG] FlutterEndOfEventStream sent")
                         }
                     } catch {
                         print("[PLUGIN LOG] Error in stream iteration: \(error)")
-                        DispatchQueue.main.async {
-                            guard self.isCurrent(session) else { return }
+                        session.report {
                             eventSink(FlutterError(code: Self.code(of: error), message: error.localizedDescription, details: nil))
                             // The turn is over either way (a cancelled
                             // generation ends here too): without the end, the
@@ -329,7 +317,7 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
     // concurrently-open sessions held in `sessionMap`.
 
     private func requireSession(_ sessionId: Int64) -> InferenceSession? {
-        sessionMapQueue.sync { sessionMap[sessionId] }
+        sessionMap[sessionId]
     }
 
     func createSessionForId(
@@ -349,38 +337,26 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
             completion(.failure(PigeonError(code: "Inference model not created", message: nil, details: nil)))
             return
         }
-        DispatchQueue.global(qos: .userInitiated).async {
-            do {
-                let newSession = try InferenceSession(
-                    model: model,
-                    temperature: Float(temperature),
-                    randomSeed: Int(randomSeed),
-                    topk: Int(topK),
-                    topP: topP,
-                    loraPath: loraPath,
-                    enableVisionModality: enableVisionModality ?? false,
-                    enableAudioModality: enableAudioModality ?? false
-                )
-                DispatchQueue.main.async {
-                    guard self.isOpen(model) else {
-                        completion(.failure(Self.modelClosed))
-                        return
-                    }
-                    self.sessionMapQueue.sync {
-                        try? self.sessionMap[sessionId]?.cancelGeneration()
-                        self.sessionMap[sessionId]?.close()
-                        self.sessionMap[sessionId] = newSession
-                    }
-                    completion(.success(()))
-                }
-            } catch {
-                DispatchQueue.main.async { completion(.failure(error)) }
-            }
+        makeSession(of: model, {
+            try InferenceSession(
+                model: model,
+                temperature: Float(temperature),
+                randomSeed: Int(randomSeed),
+                topk: Int(topK),
+                topP: topP,
+                loraPath: loraPath,
+                enableVisionModality: enableVisionModality ?? false,
+                enableAudioModality: enableAudioModality ?? false
+            )
+        }, completion: completion) { made in
+            let replaced = self.sessionMap.updateValue(made, forKey: sessionId)
+            try? replaced?.cancelGeneration()
+            replaced?.close()
         }
     }
 
     func closeSessionId(sessionId: Int64, completion: @escaping (Result<Void, any Error>) -> Void) {
-        sessionMapQueue.sync { sessionMap.removeValue(forKey: sessionId)?.close() }
+        sessionMap.removeValue(forKey: sessionId)?.close()
         completion(.success(()))
     }
 
@@ -465,13 +441,13 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
                 Task.detached {
                     do {
                         for try await token in stream {
-                            DispatchQueue.main.async {
+                            session.report {
                                 eventSink(["partialResult": token, "done": false, "sessionId": sessionId])
                             }
                         }
                         // Tagged completion — NOT FlutterEndOfEventStream (which
                         // would close the channel for every other session).
-                        DispatchQueue.main.async {
+                        session.report {
                             eventSink(["partialResult": "", "done": true, "sessionId": sessionId])
                         }
                     } catch {
@@ -480,7 +456,7 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
                         // listener and from which Dart can't route by id). Dart
                         // demuxes {code, sessionId} and closes only this
                         // session, releasing its generation mutex.
-                        DispatchQueue.main.async {
+                        session.report {
                             eventSink(["code": Self.code(of: error), "message": error.localizedDescription, "sessionId": sessionId])
                         }
                     }

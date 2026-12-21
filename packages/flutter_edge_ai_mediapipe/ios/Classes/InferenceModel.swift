@@ -81,31 +81,9 @@ extension InferenceSession {
         options.enableVisionModality = enableVisionModality
         options.enableAudioModality = enableAudioModality
 
-        let session: LlmInference.Session
-        // Initialize session with proper error handling for Gemma 3n
-        do {
-            let newSession = try LlmInference.Session(llmInference: model.inference, options: options)
-            // Force initial token processing to ensure input*pos is properly set
-            _ = try newSession.sizeInTokens(text: " ")
-            session = newSession
-        } catch {
-            // Fallback: retry with minimal configuration for Gemma 3n compatibility
-            let fallbackOptions = LlmInference.Session.Options()
-            fallbackOptions.temperature = temperature
-            fallbackOptions.randomSeed = randomSeed
-            fallbackOptions.topk = topk
-            fallbackOptions.enableVisionModality = enableVisionModality
-            fallbackOptions.enableAudioModality = enableAudioModality
-
-            if let topP = topP {
-                fallbackOptions.topp = Float(topP)
-            }
-            if let loraPath = loraPath {
-                fallbackOptions.loraPath = loraPath
-            }
-            session = try LlmInference.Session(llmInference: model.inference, options: fallbackOptions)
+        try self.init(lane: model.lane) {
+            try LlmInference.Session(llmInference: model.inference, options: options)
         }
-        self.init(native: session, lane: model.lane)
     }
 }
 

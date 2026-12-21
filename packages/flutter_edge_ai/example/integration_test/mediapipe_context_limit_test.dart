@@ -37,7 +37,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'inference_test_helpers.dart' show registerTestEngines;
-import 'voice_test_helpers.dart' show stagedModelPath;
+import 'voice_test_helpers.dart' show awaitSimulatorSemantics, stagedModelPath;
 
 /// The blocking arm is opt-in because it doubles the run (see the header).
 const _runBlockingArm = bool.fromEnvironment('RUN_BLOCKING_REFUSAL_TEST');
@@ -77,6 +77,7 @@ String _tooLong() => 'The archive index follows. ' * 120;
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(awaitSimulatorSemantics);
 
   if (!Platform.isAndroid && !Platform.isIOS) {
     testWidgets(

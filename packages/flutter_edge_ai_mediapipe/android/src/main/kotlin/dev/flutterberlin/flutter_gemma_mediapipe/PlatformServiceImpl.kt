@@ -494,13 +494,13 @@ internal class PlatformServiceImpl internal constructor(
                 "done" to done,
                 "sessionId" to sessionId,
               )
-              scope.launch(main) { eventSink?.success(payload) }
+              emitSessionEvent(sessionId, mpSession, payload)
             },
             onSettled = gate::end,
-            onRefusal = { refusal -> emitSessionError(sessionId, refusal) },
+            onRefusal = { refusal -> emitSessionError(sessionId, mpSession, refusal) },
           )
         } catch (e: Exception) {
-          emitSessionError(sessionId, e)
+          emitSessionError(sessionId, mpSession, e)
         }
         callback(Result.success(Unit))
       } catch (e: Exception) {
@@ -529,13 +529,28 @@ internal class PlatformServiceImpl internal constructor(
    * lose the sessionId. A refused input carries its own code, so Dart can end
    * the turn as a context limit instead of as a plain failure.
    */
-  private fun emitSessionError(sessionId: Long, error: Throwable) {
+  private fun emitSessionError(sessionId: Long, from: InferenceSession, error: Throwable) {
     val payload = mapOf(
       "code" to if (error is ContextOverflowException) "CONTEXT_LIMIT" else "ERROR",
       "message" to (error.message ?: "generation failed"),
       "sessionId" to sessionId,
     )
-    scope.launch(main) { eventSink?.success(payload) }
+    emitSessionEvent(sessionId, from, payload)
+  }
+
+  /**
+   * Sends an event of [from]'s turn unless [sessionId] names another session by
+   * then: Dart rebuilds a session under the same id, and the end of the old
+   * one's turn is sent after the engine is idle, when the next turn may listen.
+   */
+  private fun emitSessionEvent(
+    sessionId: Long,
+    from: InferenceSession,
+    payload: Map<String, Any?>,
+  ) {
+    scope.launch(main) {
+      if (findSession(sessionId) === from) eventSink?.success(payload)
+    }
   }
 
   override fun stopGenerationForSession(

@@ -33,6 +33,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'inference_test_helpers.dart';
+import 'voice_test_helpers.dart' show awaitSimulatorSemantics;
 
 const _modelFilename = 'gemma-3n-E2B-it-int4.task';
 
@@ -95,6 +96,7 @@ Future<InferenceModelSession> _sessionOn(String lane, InferenceModel model) =>
 
 void main() {
   initIntegrationTest();
+  setUpAll(awaitSimulatorSemantics);
 
   for (final (lane, open) in _lanes) {
     testWidgets('$lane: a cancelled stream, then a blocking turn, ends', (

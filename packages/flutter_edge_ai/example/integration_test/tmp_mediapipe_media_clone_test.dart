@@ -10,9 +10,11 @@
 //           Any text model:
 //             --dart-define=TASK=Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.task
 //   [media] a clone with an image or audio queued: an image turn, a text
-//           follow-up about the image, and an audio turn if the bundle has an
-//           audio encoder:
+//           follow-up about the image, an over-long input after it (a context
+//           limit that must keep the image), the follow-up again, and an audio
+//           turn if the bundle has an audio encoder:
 //             --dart-define=MEDIA_TASK=gemma-3n-E2B-it-int4.task
+//           On the CPU, or with --dart-define=MEDIA_BACKEND=gpu.
 //
 // Both files are staged in the app's Documents (iOS) or
 // /data/local/tmp/flutter_gemma_test/ (Android). A part whose file is not
@@ -25,7 +27,7 @@ import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'inference_test_helpers.dart';
-import 'voice_test_helpers.dart' show stagedModelPath;
+import 'voice_test_helpers.dart' show awaitSimulatorSemantics, stagedModelPath;
 
 const _task = String.fromEnvironment(
   'TASK',
@@ -34,6 +36,12 @@ const _task = String.fromEnvironment(
 const _mediaTask = String.fromEnvironment(
   'MEDIA_TASK',
   defaultValue: 'gemma-3n-E2B-it-int4.task',
+);
+
+/// `cpu` or `gpu`, for the `[media]` part.
+const _mediaBackend = String.fromEnvironment(
+  'MEDIA_BACKEND',
+  defaultValue: 'cpu',
 );
 const _maxTokens = int.fromEnvironment('MAX_TOKENS', defaultValue: 4096);
 
@@ -101,6 +109,7 @@ Future<bool> _install(String file, ModelType type, String tag) async {
 
 void main() {
   initIntegrationTest();
+  setUpAll(awaitSimulatorSemantics);
 
   testWidgets(
     'a session or a model closed in its prefill does not fail the next turn',
@@ -161,7 +170,7 @@ void main() {
   );
 
   testWidgets(
-    'an image turn, a follow-up about the image and an audio turn',
+    'an image turn, turns about the image, a refused one and an audio turn',
     skip: _skipped,
     timeout: const Timeout(Duration(minutes: 30)),
     (_) async {
@@ -169,7 +178,7 @@ void main() {
       Future<InferenceModel> load({required bool audio}) =>
           FlutterEdgeAi.getActiveModel(
             maxTokens: _maxTokens,
-            preferredBackend: PreferredBackend.cpu,
+            preferredBackend: PreferredBackend.values.byName(_mediaBackend),
             supportImage: true,
             maxNumImages: 1,
             supportAudio: audio,
@@ -179,7 +188,13 @@ void main() {
       final model = await load(audio: false);
       try {
         final image = await rootBundle.load('assets/eg2_vision/stop_sign.png');
-        final s = await model.openSession(topK: 1, enableVisionModality: true);
+        final InferenceModelSession s;
+        try {
+          s = await model.openSession(topK: 1, enableVisionModality: true);
+        } catch (e) {
+          print('[media] image: $_mediaBackend refuses an image session: $e');
+          rethrow;
+        }
         for (final (tag, message) in [
           (
             'image',
@@ -200,6 +215,29 @@ void main() {
           final text = await _turn(s, message, '[media] $tag');
           if (text == null || text.isEmpty) failed.add(tag);
         }
+        final clock = Stopwatch()..start();
+        try {
+          await s.addQueryChunk(
+            Message(
+              text: 'The keeper lit the lamp. ' * _maxTokens,
+              isUser: true,
+            ),
+          );
+          final text = await s.getResponseAsync().join();
+          failed.add('over-long');
+          print('[media] over-long: not refused: "$text"');
+        } on ContextLimitException catch (e) {
+          print('[media] over-long: refused after ${clock.elapsed}: $e');
+        }
+        final text = await _turn(
+          s,
+          const Message(
+            text: 'What word is written on the sign in the picture? One word.',
+            isUser: true,
+          ),
+          '[media] after the refusal',
+        );
+        if (text == null || text.isEmpty) failed.add('after the refusal');
         await s.close();
       } finally {
         await model.close();

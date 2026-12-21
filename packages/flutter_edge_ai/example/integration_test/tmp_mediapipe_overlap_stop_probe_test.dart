@@ -27,7 +27,7 @@ import 'package:flutter_edge_ai_mediapipe/src/mobile/mobile_inference_session.da
 import 'package:flutter_test/flutter_test.dart';
 
 import 'inference_test_helpers.dart';
-import 'voice_test_helpers.dart' show stagedModelPath;
+import 'voice_test_helpers.dart' show awaitSimulatorSemantics, stagedModelPath;
 
 const _task = String.fromEnvironment(
   'TASK',
@@ -115,6 +115,7 @@ class _Run {
 
 void main() {
   initIntegrationTest();
+  setUpAll(awaitSimulatorSemantics);
 
   testWidgets(
     'a stop ends the running generation when a second start on the same '

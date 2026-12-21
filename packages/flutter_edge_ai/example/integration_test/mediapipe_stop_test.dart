@@ -19,7 +19,7 @@ import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'inference_test_helpers.dart';
-import 'voice_test_helpers.dart' show stagedModelPath;
+import 'voice_test_helpers.dart' show awaitSimulatorSemantics, stagedModelPath;
 
 const _task = String.fromEnvironment(
   'TASK',
@@ -82,6 +82,7 @@ Future<void> _answers(InferenceModelSession s, String tag) async {
 
 void main() {
   initIntegrationTest();
+  setUpAll(awaitSimulatorSemantics);
 
   final mobile = Platform.isAndroid || Platform.isIOS;
 

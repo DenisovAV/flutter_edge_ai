@@ -40,7 +40,7 @@ final class Fake: NativeSession {
     var history: [String]
     var reply: Reply = .text(["ok"])
     /// Errors by call.
-    var addError: String?, cloneError: String?, cancelError: String?
+    var addError: String?, cloneError: String?, cancelError: String?, sizeError: String?
     /// Set on the session a clone gives.
     var onClone: ((Fake) -> Void)?
     /// The clone fails like this once the session has generated.
@@ -109,7 +109,10 @@ final class Fake: NativeSession {
         if let cancelError { throw Failure(cancelError) }
     }
 
-    func sizeInTokens(text: String) throws -> Int { history.count }
+    func sizeInTokens(text: String) throws -> Int {
+        if let sizeError { throw Failure(sizeError) }
+        return history.count
+    }
 
     func cloned() throws -> any NativeSession {
         if let cloneGate {
@@ -121,6 +124,13 @@ final class Fake: NativeSession {
         copy.onClone = onClone
         onClone?(copy)
         return copy
+    }
+}
+
+extension InferenceSession {
+    convenience init(native: Fake, lane: EngineLane) {
+        // A fake counts tokens, so it is taken at once.
+        try! self.init(lane: lane) { native }
     }
 }
 
@@ -192,6 +202,17 @@ func eventually(_ body: () -> Bool) -> Bool {
         Thread.sleep(forTimeInterval: 0.01)
     }
     return false
+}
+
+/// Runs what is queued on the main thread, where the tests run too, until
+/// [body] is true.
+func onMain(until body: () -> Bool) -> Bool {
+    let end = Date() + 5
+    while !body() {
+        if Date() > end { return false }
+        RunLoop.main.run(until: Date() + 0.005)
+    }
+    return true
 }
 
 /// A streamed turn, driven by hand.
@@ -544,6 +565,110 @@ let tests: [(String, () throws -> Void)] = [
         try r.session.cancelGeneration()
         check(eventually { running == nil }, "deleted")
         check(r.engine.sync { r.engine.deletedOnMain } == 0, "on main")
+    }),
+    ("events of a closed session are dropped, those of an open one are not", {
+        let old = Rig(), new = Rig(engine: old.engine, lane: old.lane)
+        var events: [String] = []
+        old.session.report { events.append("open") }
+        check(onMain { !events.isEmpty }, "the event of an open session")
+        old.session.report { events.append("late") } // queued, then the close
+        old.session.close()
+        old.session.report { events.append("later") }
+        new.session.report { events.append("new") }
+        check(onMain { events.last == "new" }, "the next session's event")
+        check(events == ["open", "new"], "got \(events)")
+    }),
+    ("events are reported on the main thread", {
+        let r = Rig()
+        let session = r.session!
+        var main: Bool?
+        DispatchQueue.global().async { session.report { main = Thread.isMainThread } }
+        check(onMain { main != nil } && main == true, "off main")
+    }),
+    ("the engine goes after a session that is still being made", {
+        let engine = Engine(), lane = EngineLane()
+        let gate = DispatchSemaphore(value: 0)
+        var made = false, kept: InferenceSession?
+        final class Model {}
+        var model: Model? = Model()
+        weak var held = model
+        lane.create({ [model] in
+            gate.wait()
+            return withExtendedLifetime(model) {
+                InferenceSession(native: Fake(engine), lane: lane)
+            }
+        }, then: { result in
+            made = true
+            kept = try? result.get()
+        })
+        model = nil
+        var gone = false, deleted = 0, modelLeft = true
+        lane.afterLastSession {
+            let left = held != nil
+            engine.sync { gone = true; deleted = engine.deleted; modelLeft = left }
+        }
+        Thread.sleep(forTimeInterval: 0.05)
+        check(!engine.sync { gone }, "gone while a session is made")
+        gate.signal()
+        check(onMain { made }, "made")
+        check(kept != nil, "the session")
+        Thread.sleep(forTimeInterval: 0.05)
+        check(!engine.sync { gone }, "gone beside the late session")
+        kept = nil
+        check(eventually { engine.sync { gone } }, "never gone")
+        check(deleted == 1, "gone after \(deleted) deletes")
+        check(!modelLeft, "the creation still held the model")
+    }),
+    ("the engine goes after a session that could not be made", {
+        let lane = EngineLane()
+        let gate = DispatchSemaphore(value: 0)
+        final class Model {}
+        var model: Model? = Model()
+        weak var held = model
+        var failure: String?
+        lane.create({ [model] in
+            gate.wait()
+            return try withExtendedLifetime(model) { throw Failure("no memory") }
+        }, then: { result in
+            if case .failure(let e) = result { failure = e.localizedDescription }
+        })
+        model = nil
+        let lock = NSLock()
+        var gone = false, modelLeft = true
+        lane.afterLastSession {
+            let left = held != nil
+            lock.lock(); gone = true; modelLeft = left; lock.unlock()
+        }
+        func isGone() -> Bool { lock.lock(); defer { lock.unlock() }; return gone }
+        Thread.sleep(forTimeInterval: 0.05)
+        check(!isGone(), "gone while a session is made")
+        gate.signal()
+        check(onMain { failure != nil } && failure == "no memory", "its own error")
+        check(eventually(isGone), "never gone")
+        check(!modelLeft, "the creation still held the model")
+    }),
+    ("a new session that cannot count is replaced, and deleted by the lane", {
+        let a = Rig(), engine = a.engine
+        a.keep = true
+        a.prepare = { $0.reply = .open }
+        let one = Streamed(a.session)
+        check(eventually { engine.sync { engine.generating } == 1 }, "a runs")
+        var made = 0
+        let b = try InferenceSession(lane: a.lane) {
+            made += 1
+            let fake = Fake(engine)
+            if made == 1 { fake.sizeError = "busy" }
+            return fake
+        }
+        check(made == 2, "made \(made)")
+        Thread.sleep(forTimeInterval: 0.02)
+        check(engine.sync { engine.deletedWhileGenerating } == 0, "deleted while generating")
+        check(try b.sizeInTokens(prompt: "") == 0, "the second counts")
+        let before = engine.sync { engine.deleted }
+        a.clones[0].finish()
+        check(one.wait(), "a ends")
+        check(eventually { engine.sync { engine.deleted } > before }, "never deleted")
+        check(engine.sync { engine.deletedOnMain } == 0, "on main")
     }),
 ]
 

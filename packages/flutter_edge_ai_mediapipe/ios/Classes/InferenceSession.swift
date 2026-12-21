@@ -82,7 +82,8 @@ final class EngineLane {
     // Everything below, and `Owner.closed`, is touched on [queue] only.
     /// The first has the engine, the others wait for it.
     private var turns: [Turn] = []
-    /// The native sessions that exist, the retired ones included.
+    /// The native sessions that exist or are being made, the retired ones
+    /// included.
     private var sessions = 0
     private var retired: [AnyObject] = []
     private var whenEmpty: [() -> Void] = []
@@ -131,6 +132,27 @@ final class EngineLane {
 
     fileprivate func created() {
         queue.async { self.sessions += 1 }
+    }
+
+    /// Runs [make] off the main thread and [then] with its session on it.
+    /// The session counts from this call, so [afterLastSession] waits for one
+    /// that is still being made. [make] can hold the engine: it is let go
+    /// before the count is.
+    func create(
+        _ make: @escaping () throws -> InferenceSession,
+        then: @escaping (Result<InferenceSession, any Error>) -> Void
+    ) {
+        created()
+        var making: (() throws -> InferenceSession)? = make
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = Result { try making.unsafelyUnwrapped() }
+            making = nil
+            self.queue.async {
+                self.sessions -= 1
+                self.runWhenEmpty()
+            }
+            DispatchQueue.main.async { then(result) }
+        }
     }
 
     /// Deletes a session no one uses any more. It arrives as the one reference
@@ -219,9 +241,21 @@ final class InferenceSession {
     /// The next turn's inputs, in order.
     private var inputs: [Input] = []
 
-    init(native: any NativeSession, lane: EngineLane) {
+    /// Only the main thread touches it.
+    private var closed = false
+
+    /// [make]'s session once it has counted a token, which sets its input
+    /// position (Gemma 3n), or a second one from [make]. The first is deleted
+    /// by the lane: another session can be generating.
+    init(lane: EngineLane, make: () throws -> any NativeSession) throws {
         self.lane = lane
-        self.session = HeldSession(native, lane: lane)
+        do {
+            let first = HeldSession(try make(), lane: lane)
+            _ = try first.use { try $0.sizeInTokens(text: " ") }
+            session = first
+        } catch {
+            session = HeldSession(try make(), lane: lane)
+        }
     }
 
     private func withState<T>(_ body: () throws -> T) rethrows -> T {
@@ -231,9 +265,19 @@ final class InferenceSession {
     }
 
     /// The app closed the session. Its turn, if one runs, goes on until it
-    /// ends, and other sessions' turns wait for it.
+    /// ends, and other sessions' turns wait for it. On the main thread.
     func close() {
+        closed = true
         lane.close(owner)
+    }
+
+    /// Runs [send], an event of a turn, on the main thread unless the session
+    /// is closed by then: the session after it has the same id, or none, and
+    /// would take the event for its own.
+    func report(_ send: @escaping () -> Void) {
+        DispatchQueue.main.async {
+            if !self.closed { send() }
+        }
     }
 
     func sizeInTokens(prompt: String) throws -> Int {

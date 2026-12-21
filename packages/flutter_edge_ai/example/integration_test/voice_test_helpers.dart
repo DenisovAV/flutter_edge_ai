@@ -10,9 +10,28 @@ import 'package:flutter_edge_ai/flutter_edge_ai.dart'
         StreamingSttInfo,
         TranscribeStreamOptions,
         TranscriptUpdate;
+import 'package:flutter/semantics.dart' show SemanticsBinding;
 import 'package:path_provider/path_provider.dart';
 
 import 'local_model_file_io.dart' show macosStagedFilePath;
+
+/// Waits until an iOS simulator has switched semantics on, at most 10 s; for
+/// `setUpAll`. Flutter always does it there when the app's view first appears
+/// (FlutterViewController's `onAccessibilityStatusChanged`), and a test that has
+/// begun by then fails with "A SemanticsHandle was active at the end of the
+/// test". Returns at once everywhere else.
+Future<void> awaitSimulatorSemantics() async {
+  // Dart has no environment on iOS; the app's path tells.
+  if (!Platform.isIOS ||
+      !Platform.resolvedExecutable.contains('/CoreSimulator/')) {
+    return;
+  }
+  final waited = Stopwatch()..start();
+  while (!SemanticsBinding.instance.platformDispatcher.semanticsEnabled &&
+      waited.elapsed < const Duration(seconds: 10)) {
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+  }
+}
 
 /// Resolve a device-local staged model file (no network, no token) — the same
 /// convention [voice_loop_test.dart]'s `_stagedLlmPath` uses, so these tests run

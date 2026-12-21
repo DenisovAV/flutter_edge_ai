@@ -44,7 +44,7 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
     ) {
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                self.model = try InferenceModel(
+                let made = try InferenceModel(
                     modelPath: modelPath,
                     maxTokens: Int(maxTokens),
                     supportedLoraRanks: loraRanks?.map(Int.init),
@@ -53,6 +53,7 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
                     supportAudio: supportAudio ?? false
                 )
                 DispatchQueue.main.async {
+                    self.model = made
                     completion(.success(()))
                 }
             } catch {
@@ -260,11 +261,8 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
                         var tokenCount = 0
                         for try await token in stream {
                             tokenCount += 1
-                            print("[PLUGIN LOG] Got token #\(tokenCount): '\(token)'")
                             session.report {
-                                print("[PLUGIN LOG] Sending token to Flutter via eventSink")
                                 eventSink(["partialResult": token, "done": false])
-                                print("[PLUGIN LOG] Token sent to Flutter")
                             }
                         }
                         print("[PLUGIN LOG] Stream finished after \(tokenCount) tokens")

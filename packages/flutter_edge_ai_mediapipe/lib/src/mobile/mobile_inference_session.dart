@@ -69,8 +69,8 @@ Future<void> _stopNative(
       final next = defaultTargetPlatform == TargetPlatform.android
           // Android's gate holds the next generation until the engine is idle.
           ? 'and its generation still waits for the engine'
-          // iOS has no gate.
-          : 'and may meet the running generation';
+          // iOS waits for a closed session's generation only.
+          : 'and is refused while it runs, or waits if its session is closed';
       _warn(
         'the generation of a cancelled turn did not end within '
         '${_seconds(nativeStopWait)} s; the next turn starts $next',

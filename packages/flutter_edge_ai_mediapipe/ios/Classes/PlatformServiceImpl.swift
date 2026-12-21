@@ -66,19 +66,33 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
 
     func closeModel(completion: @escaping (Result<Void, any Error>) -> Void) {
         var closing = model
+        session?.close()
         session = nil
-        sessionMapQueue.sync { sessionMap.removeAll() }
+        sessionMapQueue.sync {
+            sessionMap.values.forEach { $0.close() }
+            sessionMap.removeAll()
+        }
         model = nil
         guard let lane = closing?.lane else {
             completion(.success(()))
             return
         }
-        // The engine goes with its last session, and both off the main thread.
-        lane.afterRetired {
+        // The engine goes with its last session, after a turn that still runs,
+        // and both off the main thread: the next model is not loaded beside it.
+        lane.afterLastSession {
             closing = nil
             DispatchQueue.main.async { completion(.success(())) }
         }
     }
+
+    /// A session made while its model was closed is dropped: kept, it would
+    /// hold the engine, and [closeModel] waits for the last session.
+    private func isOpen(_ model: InferenceModel) -> Bool {
+        self.model?.lane === model.lane
+    }
+
+    private static let modelClosed = PigeonError(
+        code: "Inference model closed", message: nil, details: nil)
 
     func createSession(
         temperature: Double,
@@ -115,6 +129,11 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
                     enableAudioModality: enableAudioModality ?? false
                 )
                 DispatchQueue.main.async {
+                    guard self.isOpen(model) else {
+                        completion(.failure(Self.modelClosed))
+                        return
+                    }
+                    self.session?.close()
                     self.session = newSession
                     completion(.success(()))
                 }
@@ -127,6 +146,7 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
     }
 
     func closeSession(completion: @escaping (Result<Void, any Error>) -> Void) {
+        session?.close()
         session = nil
         completion(.success(()))
     }
@@ -216,6 +236,12 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
         }
     }
 
+    /// The single-session lane's events carry no session id: a closed session's
+    /// late text or end would land in the turn of the session after it.
+    private func isCurrent(_ session: InferenceSession) -> Bool {
+        self.session === session
+    }
+
     @available(iOS 13.0, *)
     func generateResponseAsync(completion: @escaping (Result<Void, any Error>) -> Void) {
         print("[PLUGIN LOG] generateResponseAsync called")
@@ -245,6 +271,7 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
                             tokenCount += 1
                             print("[PLUGIN LOG] Got token #\(tokenCount): '\(token)'")
                             DispatchQueue.main.async {
+                                guard self.isCurrent(session) else { return }
                                 print("[PLUGIN LOG] Sending token to Flutter via eventSink")
                                 eventSink(["partialResult": token, "done": false])
                                 print("[PLUGIN LOG] Token sent to Flutter")
@@ -252,6 +279,7 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
                         }
                         print("[PLUGIN LOG] Stream finished after \(tokenCount) tokens")
                         DispatchQueue.main.async {
+                            guard self.isCurrent(session) else { return }
                             print("[PLUGIN LOG] Sending FlutterEndOfEventStream")
                             eventSink(FlutterEndOfEventStream)
                             print("[PLUGIN LOG] FlutterEndOfEventStream sent")
@@ -259,6 +287,7 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
                     } catch {
                         print("[PLUGIN LOG] Error in stream iteration: \(error)")
                         DispatchQueue.main.async {
+                            guard self.isCurrent(session) else { return }
                             eventSink(FlutterError(code: Self.code(of: error), message: error.localizedDescription, details: nil))
                             // The turn is over either way (a cancelled
                             // generation ends here too): without the end, the
@@ -332,11 +361,18 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
                     enableVisionModality: enableVisionModality ?? false,
                     enableAudioModality: enableAudioModality ?? false
                 )
-                self.sessionMapQueue.sync {
-                    try? self.sessionMap[sessionId]?.cancelGeneration()
-                    self.sessionMap[sessionId] = newSession
+                DispatchQueue.main.async {
+                    guard self.isOpen(model) else {
+                        completion(.failure(Self.modelClosed))
+                        return
+                    }
+                    self.sessionMapQueue.sync {
+                        try? self.sessionMap[sessionId]?.cancelGeneration()
+                        self.sessionMap[sessionId]?.close()
+                        self.sessionMap[sessionId] = newSession
+                    }
+                    completion(.success(()))
                 }
-                DispatchQueue.main.async { completion(.success(())) }
             } catch {
                 DispatchQueue.main.async { completion(.failure(error)) }
             }
@@ -344,7 +380,7 @@ class PlatformServiceImpl : NSObject, PlatformService, FlutterStreamHandler {
     }
 
     func closeSessionId(sessionId: Int64, completion: @escaping (Result<Void, any Error>) -> Void) {
-        sessionMapQueue.sync { _ = sessionMap.removeValue(forKey: sessionId) }
+        sessionMapQueue.sync { sessionMap.removeValue(forKey: sessionId)?.close() }
         completion(.success(()))
     }
 

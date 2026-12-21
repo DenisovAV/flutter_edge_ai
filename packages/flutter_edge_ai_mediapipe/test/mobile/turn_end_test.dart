@@ -365,7 +365,10 @@ void main() {
 
     for (final (platform, consequence) in [
       (TargetPlatform.android, 'and its generation still waits for the engine'),
-      (TargetPlatform.iOS, 'and may meet the running generation'),
+      (
+        TargetPlatform.iOS,
+        'and is refused while it runs, or waits if its session is closed',
+      ),
     ]) {
       test('$lane session on ${platform.name}: a cancelled turn waits for '
           'native to end a generation it cannot stop (a running prefill) as '

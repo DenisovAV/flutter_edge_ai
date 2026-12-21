@@ -18,6 +18,8 @@ protocol NativeSession: AnyObject {
 enum SessionError: LocalizedError {
     /// A session of this engine is generating.
     case engineBusy
+    /// The session was closed before its turn could run.
+    case closed
     /// The input did not fit the context window; the session is as it was
     /// before the turn.
     case contextLimit(String)
@@ -26,6 +28,8 @@ enum SessionError: LocalizedError {
         switch self {
         case .engineBusy:
             return "Response generation is already in progress on a session of this model."
+        case .closed:
+            return "The session is closed."
         case .contextLimit(let message):
             return message
         }
@@ -52,42 +56,112 @@ enum SessionError: LocalizedError {
 /// thread native sessions are deleted on. MediaPipe deletes a session in its
 /// `deinit`, which waits for the graph, so it runs here, off the main thread,
 /// and not while a generation runs.
+///
+/// A turn beside an open session's turn is refused. A closed session's turn is
+/// waited for, as on Android: Dart lets the next turn start as soon as a
+/// session is closed, and a prefill cannot be interrupted.
 final class EngineLane {
-    private let queue = DispatchQueue(
-        label: "flutter_edge_ai_mediapipe.engine", qos: .userInitiated)
-    // Both are touched on [queue] only.
-    private var generating = false
-    private var retired: [AnyObject] = []
+    /// A session, as the lane knows it.
+    final class Owner {
+        fileprivate var closed = false
+    }
 
-    /// Takes the engine for one turn, or returns false while another has it.
-    /// Never waits for that turn. Not for the main thread.
-    func claim() -> Bool {
-        queue.sync {
-            if generating { return false }
-            generating = true
-            return true
+    /// A session's turn on the engine, or its place in the queue for it.
+    final class Turn {
+        fileprivate let owner: Owner
+        fileprivate let granted = DispatchSemaphore(value: 0)
+
+        fileprivate init(owner: Owner) {
+            self.owner = owner
         }
     }
 
-    func release() {
+    private let queue = DispatchQueue(
+        label: "flutter_edge_ai_mediapipe.engine", qos: .userInitiated)
+    private let waitLimit: TimeInterval
+    // Everything below, and `Owner.closed`, is touched on [queue] only.
+    /// The first has the engine, the others wait for it.
+    private var turns: [Turn] = []
+    /// The native sessions that exist, the retired ones included.
+    private var sessions = 0
+    private var retired: [AnyObject] = []
+    private var whenEmpty: [() -> Void] = []
+
+    /// [waitLimit] is how long a turn waits for closed sessions' turns, in
+    /// seconds; Android's is the same.
+    init(waitLimit: TimeInterval = 120) {
+        self.waitLimit = waitLimit
+    }
+
+    /// A turn for [owner], to be [wait]ed for and [release]d, or nil while an
+    /// open session has one. Never waits for a turn. Not for the main thread.
+    func claim(for owner: Owner) -> Turn? {
         queue.sync {
-            generating = false
-            retired.removeAll()
+            guard turns.allSatisfy({ $0.owner.closed }) else { return nil }
+            let turn = Turn(owner: owner)
+            if turns.isEmpty { turn.granted.signal() }
+            turns.append(turn)
+            return turn
         }
+    }
+
+    /// Waits until [turn] has the engine. When it throws, [turn] is still to
+    /// be released. Not for the main thread.
+    func wait(for turn: Turn) throws {
+        guard turn.granted.wait(timeout: .now() + waitLimit) == .success else {
+            throw SessionError.engineBusy
+        }
+        if queue.sync(execute: { turn.owner.closed }) { throw SessionError.closed }
+    }
+
+    func release(_ turn: Turn) {
+        queue.sync {
+            let hadEngine = turns.first === turn
+            turns.removeAll { $0 === turn }
+            guard hadEngine else { return }
+            deleteRetired()
+            turns.first?.granted.signal()
+        }
+    }
+
+    /// Later turns wait for [owner]'s instead of being refused.
+    func close(_ owner: Owner) {
+        queue.async { owner.closed = true }
+    }
+
+    fileprivate func created() {
+        queue.async { self.sessions += 1 }
     }
 
     /// Deletes a session no one uses any more. It arrives as the one reference
     /// left, so the delete cannot happen on the caller's thread.
     fileprivate func retire(_ last: Unmanaged<AnyObject>) {
         queue.async {
-            let session = last.takeRetainedValue()
-            if self.generating { self.retired.append(session) }
+            self.retired.append(last.takeRetainedValue())
+            if self.turns.isEmpty { self.deleteRetired() }
         }
     }
 
-    /// Runs [work] after the deletes asked for so far.
-    func afterRetired(_ work: @escaping () -> Void) {
-        queue.async(execute: work)
+    private func deleteRetired() {
+        sessions -= retired.count
+        retired.removeAll()
+        runWhenEmpty()
+    }
+
+    /// Runs [work] off the main thread once every session is deleted; a turn
+    /// that runs or waits keeps its session.
+    func afterLastSession(_ work: @escaping () -> Void) {
+        queue.async {
+            self.whenEmpty.append(work)
+            self.runWhenEmpty()
+        }
+    }
+
+    private func runWhenEmpty() {
+        guard sessions == 0 else { return }
+        let work = whenEmpty
+        whenEmpty = []
+        work.forEach { $0() }
     }
 }
 
@@ -99,12 +173,17 @@ private final class HeldSession {
     init(_ session: any NativeSession, lane: EngineLane) {
         self.session = session
         self.lane = lane
+        lane.created()
     }
 
-    var native: any NativeSession { session.unsafelyUnwrapped }
+    /// Calls the native session. It stays owned here until [body] returns, so
+    /// a caller never drops its last reference.
+    func use<T>(_ body: (any NativeSession) throws -> T) rethrows -> T {
+        try withExtendedLifetime(self) { try body(session.unsafelyUnwrapped) }
+    }
 
     deinit {
-        let last = Unmanaged.passRetained(native as AnyObject)
+        let last = Unmanaged.passRetained(session.unsafelyUnwrapped as AnyObject)
         session = nil
         lane.retire(last)
     }
@@ -133,6 +212,7 @@ final class InferenceSession {
     }
 
     private let lane: EngineLane
+    private let owner = EngineLane.Owner()
     /// Guards [session] and [inputs].
     private let stateLock = NSLock()
     private var session: HeldSession
@@ -150,9 +230,14 @@ final class InferenceSession {
         return try body()
     }
 
+    /// The app closed the session. Its turn, if one runs, goes on until it
+    /// ends, and other sessions' turns wait for it.
+    func close() {
+        lane.close(owner)
+    }
+
     func sizeInTokens(prompt: String) throws -> Int {
-        let current = withState { session }
-        return try current.native.sizeInTokens(text: prompt)
+        try withState { session }.use { try $0.sizeInTokens(text: prompt) }
     }
 
     func addQueryChunk(prompt: String) {
@@ -249,7 +334,7 @@ final class InferenceSession {
         let running = g.session
         cancelLock.unlock()
         do {
-            try running?.native.cancelGenerateResponseAsync()
+            try running?.use { try $0.cancelGenerateResponseAsync() }
         } catch {
             cancelLock.lock()
             g.cancelsSent -= 1
@@ -367,61 +452,74 @@ final class InferenceSession {
         return reply.text
     }
 
-    /// Starts a turn on the inputs added so far. Throws while another
-    /// generation of the engine runs, or when the session cannot be cloned;
-    /// the inputs are then still here for the next start. Everything later,
-    /// a refused input included, ends the stream. Not for the main thread.
+    /// Starts a turn on the inputs added so far. Throws while an open
+    /// session of the engine has a turn; the inputs are then still here for
+    /// the next start. Everything later, a refused input included, ends the
+    /// stream. Not for the main thread.
     func generateResponseAsync(
         generation g: Generation
     ) throws -> AsyncThrowingStream<String, any Error> {
-        guard lane.claim() else { throw SessionError.engineBusy }
-        let turn: HeldSession
-        do {
-            let current = withState { session }
-            turn = HeldSession(try current.native.cloned(), lane: lane)
-        } catch {
-            lane.release()
-            Self.warn("the session could not be cloned for a turn: \(error)")
-            throw error
-        }
-        let taken = withState { () -> [Input] in
-            defer { inputs = [] }
-            return inputs
-        }
+        guard let place = lane.claim(for: owner) else { throw SessionError.engineBusy }
         return AsyncThrowingStream { continuation in
             Task {
-                let failure = await self.run(g, on: turn, inputs: taken) {
-                    continuation.yield($0)
-                }
+                let failure = await self.run(g, at: place) { continuation.yield($0) }
                 // The engine is free before the end is reported: the next
                 // turn can start on it.
-                self.lane.release()
+                self.lane.release(place)
                 continuation.finish(throwing: failure)
             }
         }
     }
 
-    /// Runs [g] on [turn] and returns how it failed, or nil. Keeps [turn] as
-    /// the session unless the turn failed before any text.
+    /// The clone a turn runs on, with the turn's inputs processed. They stay
+    /// here for the next start when there is no engine or no clone.
+    private func prepare(_ place: EngineLane.Turn) throws -> HeldSession {
+        try lane.wait(for: place)
+        let turn = HeldSession(try withState { session }.use { try $0.cloned() }, lane: lane)
+        let taken = withState { () -> [Input] in
+            defer { inputs = [] }
+            return inputs
+        }
+        try turn.use { native in
+            for input in taken {
+                switch input {
+                case .text(let text): try native.add(text: text)
+                case .image(let image): try native.add(image: image)
+                case .audio(let audio): try native.add(audio: audio)
+                }
+            }
+            _ = try native.cloned()
+        }
+        return turn
+    }
+
+    /// [g] failed before any text. Such a generation never ran, so it gives
+    /// the previous one back, as a refused start does.
+    private func refused(_ g: Generation, _ error: any Error) -> any Error {
+        generationRefused(g)
+        let failure = SessionError.ofTurn(error)
+        if !(failure is SessionError) {
+            Self.warn("a turn failed before any text: \(error)")
+        }
+        return failure
+    }
+
+    /// Runs [g] once [place] has the engine and returns how it failed, or nil.
+    /// Its clone becomes the session unless the turn failed before any text.
     private func run(
         _ g: Generation,
-        on turn: HeldSession,
-        inputs: [Input],
+        at place: EngineLane.Turn,
         onText: (String) -> Void
     ) async -> (any Error)? {
+        let turn: HeldSession
         do {
-            try await Self.offPool {
-                for input in inputs {
-                    switch input {
-                    case .text(let text): try turn.native.add(text: text)
-                    case .image(let image): try turn.native.add(image: image)
-                    case .audio(let audio): try turn.native.add(audio: audio)
-                    }
-                }
-                _ = try turn.native.cloned()
-            }
+            turn = try await Self.offPool { try self.prepare(place) }
+        } catch {
+            return refused(g, error)
+        }
+        do {
             generationStarts(g, on: turn)
-            for try await part in turn.native.generateResponseAsync() {
+            for try await part in turn.use({ $0.generateResponseAsync() }) {
                 if !part.isEmpty, generationReported(g) {
                     sendHeldCancel(for: g)
                 }
@@ -429,7 +527,7 @@ final class InferenceSession {
             }
             if !hasReported(g) {
                 // MediaPipe ends a dead session's turn without an error too.
-                try await Self.offPool { _ = try turn.native.cloned() }
+                try await Self.offPool { _ = try turn.use { try $0.cloned() } }
             }
             generationEnded(g)
             withState { session = turn }
@@ -437,14 +535,7 @@ final class InferenceSession {
         } catch {
             switch streamFailed(g) {
             case .refused:
-                // Such a generation never ran, so it gives the previous one
-                // back, as a refused start does.
-                generationRefused(g)
-                let failure = SessionError.ofTurn(error)
-                if !(failure is SessionError) {
-                    Self.warn("a turn failed before any text: \(error)")
-                }
-                return failure
+                return refused(g, error)
             case .stopped:
                 // A stop ends MediaPipe's stream with an error too; it ends
                 // the turn as on Android, with the text so far.
@@ -462,10 +553,10 @@ final class InferenceSession {
         }
     }
 
-    /// Runs [work], which can wait for a whole prefill, off Swift's own
+    /// Runs [work], which can wait for a whole turn, off Swift's own
     /// threads.
-    private static func offPool(_ work: @escaping () throws -> Void) async throws {
-        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, any Error>) in
+    private static func offPool<T>(_ work: @escaping () throws -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { (c: CheckedContinuation<T, any Error>) in
             DispatchQueue.global(qos: .userInitiated).async {
                 c.resume(with: Result(catching: work))
             }

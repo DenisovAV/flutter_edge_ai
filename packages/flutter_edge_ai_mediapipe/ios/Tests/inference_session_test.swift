@@ -45,6 +45,10 @@ final class Fake: NativeSession {
     var onClone: ((Fake) -> Void)?
     /// The clone fails like this once the session has generated.
     var deadAfterReply: String?
+    /// The clone waits for this, as MediaPipe's does for the prefill.
+    var cloneGate: DispatchSemaphore?
+    var cloning = false
+    var onCancel: (() -> Void)?
     var cancels = 0
     var continuation: AsyncThrowingStream<String, any Error>.Continuation?
 
@@ -101,12 +105,17 @@ final class Fake: NativeSession {
 
     func cancelGenerateResponseAsync() throws {
         cancels += 1
+        onCancel?()
         if let cancelError { throw Failure(cancelError) }
     }
 
     func sizeInTokens(text: String) throws -> Int { history.count }
 
     func cloned() throws -> any NativeSession {
+        if let cloneGate {
+            cloning = true
+            cloneGate.wait()
+        }
         if let cloneError { throw Failure(cloneError) }
         let copy = Fake(engine, history: history)
         copy.onClone = onClone
@@ -373,6 +382,168 @@ let tests: [(String, () throws -> Void)] = [
         check(eventually { engine.sync { engine.deleted } == before + 3 }, "deleted after it")
         check(engine.deletedOnMain == 0, "\(engine.deletedOnMain) on main")
         check(engine.deletedWhileGenerating == 0, "\(engine.deletedWhileGenerating) while generating")
+    }),
+    ("a stop during the prefill waits for the first text", {
+        let r = Rig()
+        r.keep = true
+        let prefill = DispatchSemaphore(value: 0)
+        r.prepare = { $0.reply = .open; if r.clones.isEmpty { $0.cloneGate = prefill } }
+        let turn = Streamed(r.session)
+        check(eventually { r.clones.first?.cloning == true }, "prefills")
+        try r.session.cancelGeneration()
+        check(r.engine.sync { r.engine.starts } == 0, "started before the prefill ended")
+        check(r.clones[0].cancels == 0, "sent during the prefill")
+        r.clones[0].cloneGate = nil
+        prefill.signal()
+        check(eventually { r.engine.sync { r.engine.generating } == 1 }, "runs")
+        check(r.clones[0].cancels == 0, "sent before the first text")
+        r.clones[0].say("hi")
+        check(eventually { r.clones[0].cancels == 1 }, "sent with the first text")
+        r.clones[0].finish(Failure("cancelled"))
+        check(turn.wait() && turn.error == nil && turn.text == "hi", "a stop is no error")
+        check(r.clones.map(\.cancels).reduce(0, +) == 1, "one cancel, to the turn's clone")
+    }),
+    ("a stop during a prefill that is then refused stops nothing", {
+        let r = Rig()
+        r.keep = true
+        let prefill = DispatchSemaphore(value: 0)
+        r.prepare = { $0.cloneError = overflowText; $0.cloneGate = prefill }
+        let turn = Streamed(r.session)
+        check(eventually { r.clones.first?.cloning == true }, "prefills")
+        try r.session.cancelGeneration()
+        prefill.signal()
+        check(turn.wait(), "ends")
+        check({ if case SessionError.contextLimit? = turn.error { return true }; return false }(),
+              "context limit")
+        check(r.engine.sync { r.engine.starts } == 0, "started")
+        r.prepare = { _ in }
+        check(text(r.turn("q2")) == "ok", "the next turn runs")
+        check(r.clones.allSatisfy { $0.cancels == 0 }, "the stop reached a later turn")
+    }),
+    ("a turn waits for a closed session's turn", {
+        let a = Rig(), b = Rig(engine: a.engine, lane: a.lane), c = Rig(engine: a.engine, lane: a.lane)
+        a.keep = true
+        let prefill = DispatchSemaphore(value: 0)
+        a.prepare = { if a.clones.isEmpty { $0.reply = .open; $0.cloneGate = prefill } }
+        let one = Streamed(a.session)
+        check(eventually { a.clones.first?.cloning == true }, "a prefills")
+        a.session.close()
+        b.session.addQueryChunk(prompt: "b1")
+        let two = Streamed(b.session)
+        check(two.error == nil, "refused beside a closed session's turn")
+        check({ if case .failure(let e) = c.turn() { return isBusy(e) }; return false }(),
+              "a turn waited behind an open session's")
+        a.clones[0].cloneGate = nil
+        prefill.signal()
+        check(eventually { a.engine.sync { a.engine.generating } == 1 }, "a runs")
+        Thread.sleep(forTimeInterval: 0.02)
+        check(a.engine.sync { a.engine.starts } == 1, "b did not wait")
+        a.clones[0].finish()
+        check(one.wait() && two.wait() && two.text == "ok", "b runs after a")
+        check(b.held() == ["b1", "=ok"], "b's input")
+        check(!a.engine.overlapped, "generations overlapped")
+    }),
+    ("the wait for a closed session's turn is bounded", {
+        let a = Rig(lane: EngineLane(waitLimit: 0.05))
+        let b = Rig(engine: a.engine, lane: a.lane)
+        a.keep = true
+        a.prepare = { $0.reply = .open }
+        let one = Streamed(a.session)
+        check(eventually { a.engine.sync { a.engine.generating } == 1 }, "a runs")
+        a.session.close()
+        _ = Rig(engine: a.engine, lane: a.lane) // to delete after a's turn
+        let asked = Date()
+        check({ if case .failure(let e) = b.turn("b1") { return isBusy(e) }; return false }(), "busy")
+        check(Date().timeIntervalSince(asked) < 2, "waited past the limit")
+        check(a.engine.sync { a.engine.deletedWhileGenerating } == 0, "deleted during a's turn")
+        a.clones[0].finish()
+        check(one.wait(), "a ends")
+        check(text(b.turn()) == "ok", "the engine is free")
+        check(b.held() == ["b1", "=ok"], "b's input was kept")
+    }),
+    ("a session closed while its turn waits does not run it", {
+        let a = Rig(), b = Rig(engine: a.engine, lane: a.lane), c = Rig(engine: a.engine, lane: a.lane)
+        a.keep = true
+        a.prepare = { $0.reply = .open }
+        let one = Streamed(a.session)
+        check(eventually { a.engine.sync { a.engine.generating } == 1 }, "a runs")
+        a.session.close()
+        let two = Streamed(b.session)
+        b.session.close()
+        let three = Streamed(c.session)
+        a.clones[0].finish()
+        check(one.wait() && two.wait() && three.wait(), "all end")
+        check({ if case SessionError.closed? = two.error { return true }; return false }(), "b is closed")
+        check(three.text == "ok", "c runs")
+        check(a.engine.sync { a.engine.starts } == 2, "b's turn ran")
+        check(!a.engine.overlapped, "generations overlapped")
+    }),
+    ("the engine goes after the turn that runs and the last session", {
+        let engine = Engine(), lane = EngineLane()
+        var a: Rig? = Rig(engine: engine, lane: lane)
+        var b: Rig? = Rig(engine: engine, lane: lane)
+        weak var running: Fake?
+        let prefill = DispatchSemaphore(value: 0)
+        a!.prepare = {
+            guard running == nil else { return }
+            $0.reply = .open
+            $0.cloneGate = prefill
+            running = $0
+        }
+        let one = Streamed(a!.session)
+        check(eventually { running?.cloning == true }, "a prefills")
+        a!.session.close()
+        let two = Streamed(b!.session)
+        b!.session.close()
+        a = nil
+        b = nil
+        var gone = false, onMain = false, deleted = 0
+        lane.afterLastSession {
+            let main = Thread.isMainThread
+            engine.sync { gone = true; onMain = main; deleted = engine.deleted }
+        }
+        Thread.sleep(forTimeInterval: 0.05)
+        check(!engine.sync { gone }, "gone during the prefill")
+        running?.cloneGate = nil
+        prefill.signal()
+        check(eventually { engine.sync { engine.generating } == 1 }, "a runs")
+        Thread.sleep(forTimeInterval: 0.02)
+        check(!engine.sync { gone }, "gone during the generation")
+        running?.finish()
+        check(one.wait() && two.wait(), "both end")
+        check(eventually { engine.sync { gone } }, "never gone")
+        // a's session, its turn's clone and two checks, b's session.
+        check(engine.sync { deleted } == 5, "gone after \(deleted) deletes")
+        check(!onMain, "on main")
+    }),
+    ("the engine goes at once when its sessions are gone", {
+        let lane = EngineLane()
+        var r: Rig? = Rig(lane: lane)
+        _ = r!.turn("q1")
+        r = nil
+        let gone = DispatchSemaphore(value: 0)
+        lane.afterLastSession { gone.signal() }
+        check(gone.wait(timeout: .now() + 5) == .success, "never gone")
+    }),
+    ("a stop does not delete the session it stops", {
+        let r = Rig()
+        weak var running: Fake?
+        r.prepare = { if running == nil { $0.reply = .open; running = $0 } }
+        let turn = Streamed(r.session)
+        check(eventually { r.engine.sync { r.engine.generating } == 1 }, "runs")
+        running?.say("hi")
+        check(eventually { turn.text == "hi" }, "text")
+        running?.onCancel = {
+            // While the cancel is sent, the turn ends and the next one takes
+            // its session's place.
+            running?.finish()
+            check(turn.wait(), "ends")
+            r.prepare = { _ in }
+            check(text(r.turn("q2")) == "ok", "the next turn")
+        }
+        try r.session.cancelGeneration()
+        check(eventually { running == nil }, "deleted")
+        check(r.engine.sync { r.engine.deletedOnMain } == 0, "on main")
     }),
 ]
 

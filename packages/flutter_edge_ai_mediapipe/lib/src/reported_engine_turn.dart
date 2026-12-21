@@ -25,7 +25,7 @@ import 'package:flutter_edge_ai/engine.dart';
 /// `metrics` completes with it: MediaPipe reports no numbers of a turn, so it
 /// holds only the time to the first text, clocked from this call, the turn's
 /// start: a wait for another session's turn is in it, input added before the
-/// turn is not.
+/// turn is not, except on iOS, which processes that input inside the turn.
 /// It is null for a turn that failed, was stopped or closed, or wrote no text.
 /// `exactEnd` is left out: MediaPipe ends a reply the same way when the model
 /// finished it and when the context window cut it.

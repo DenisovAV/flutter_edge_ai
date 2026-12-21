@@ -63,10 +63,10 @@ void _checkParts(Message message, bool Function(Part) allowed, String rule) {
 /// Key mapping rules:
 /// - `Role.system` → Skipped (handled via [extractSystemInstruction] + `openChat(systemInstruction:)`)
 /// - `Role.user` → `Message(text: ..., isUser: true, images: ..., audioBytes: ...)`
-/// - `Role.model` → `Message(text: ..., isUser: false)`, or one
-///   `Message.toolCall` when it has tool requests, its text the call's
-///   `narration`; its reasoning is left out, as models do not read their own
-///   back
+/// - `Role.model` → `Message(text: ..., isUser: false)`, or a
+///   `Message.toolCall` per run of tool requests when it has any, the text
+///   before a run its `narration` (text after the last run joins the last
+///   one's); its reasoning is left out, as models do not read their own back
 /// - `Role.tool` → one `Message.toolResponse(toolName: ..., response: ...)`
 ///   per tool response: Genkit puts every response of a turn in one message.
 ///
@@ -117,15 +117,18 @@ Future<List<gemma.Message>> convertMessages(
           (part) => part.isText || part.isToolRequest || part.isReasoning,
           'Model messages take text and tool requests.',
         );
-        final text = _extractText(message.content);
-        // One tool-call turn, its text the narration, as core records a
-        // call turn: the text as a message of its own would give the
-        // template two model turns in a row.
-        final toolCall = _toolCallMessage(message.content, narration: text);
-        if (toolCall != null) {
-          result.add(toolCall);
+        // Tool calls, each run of calls with the text before it as its
+        // narration, as core records a call turn: the text as a message of
+        // its own would give the template two model turns in a row.
+        final runs = _toolCallRuns(message.content);
+        if (runs.isEmpty) {
+          result.add(
+            gemma.Message(text: _extractText(message.content), isUser: false),
+          );
         } else {
-          result.add(gemma.Message(text: text, isUser: false));
+          for (final run in runs) {
+            result.add(_toolCallMessage(run, narration: _extractText(run))!);
+          }
         }
       } else if (role == Role.tool) {
         _checkParts(
@@ -597,6 +600,30 @@ Object _transferError(Object error, String host) => switch (error) {
   ),
   _ => error,
 };
+
+/// [parts] split into runs of text followed by tool requests: text after a
+/// tool request starts the next run. Text after the last tool request stays
+/// in the last run. Empty when [parts] has no tool request.
+List<List<Part>> _toolCallRuns(List<Part> parts) {
+  final runs = <List<Part>>[];
+  var run = <Part>[];
+  var called = false;
+  for (final part in parts) {
+    if (part.isText && called) {
+      runs.add(run);
+      run = [];
+      called = false;
+    }
+    if (part.isToolRequest) called = true;
+    run.add(part);
+  }
+  if (called) {
+    runs.add(run);
+  } else if (runs.isNotEmpty) {
+    runs.last.addAll(run);
+  }
+  return runs;
+}
 
 /// The tool requests (function calls) of a model message as one
 /// `Message.toolCall`, or null when it has none. [narration], trimmed, is

@@ -1,9 +1,8 @@
 ## 0.14.0
-- `finishReason` says how the turn ended: `length` for a capped reply, `unknown` when the engine cannot say.
+- **Breaking:** `finishReason` follows the turn's end; engines without an exact end say `unknown`, not `stop`.
 - Usage carries the turn's own tokens, time to first token and speed.
-- A call turn's narration comes back as text before the tool requests, and goes in as `narration`.
-- Request options `thinkingTokenBudget`, `repetitionPenalty` and `visualTokenBudget`.
-- Embedder option `visionTokensPerImage`.
+- A call turn's narration comes back as text before its tool requests, and goes in as `narration`.
+- Options `thinkingTokenBudget`, `repetitionPenalty`, `visualTokenBudget` and embedder `visionTokensPerImage`.
 - Requires `flutter_edge_ai` ^2.9.4.
 
 ## 0.13.0

@@ -32,8 +32,8 @@ active (or the one your loader returns):
 - Structured JSON output: the schema goes into the prompt, and to flutter_edge_ai's `responseFormat` when the loaded model enforces it
 - Context-window trimmer middleware (`trimContext`)
 - On-device routing decisions for `genkit_hybrid`: `DeciderRouteClassifier.load` and `deciderRouteClassifier`
-- `finishReason` from how the engine says the turn ended: `stop`, `length` (the `maxOutputTokens` cap or a full context), or `unknown` when the engine cannot say exactly
-- `latencyMs`, and the turn's token usage in `response.usage` where the engine counts tokens, with time to first token and tokens/s under `usage.custom`
+- `finishReason` from how the engine says the turn ended: `stop`, `length` (the `maxOutputTokens` cap or a full context), `aborted` (a stopped turn), or `unknown` when the engine cannot say exactly, as for every MediaPipe and built-in AI reply (always `stop` in 0.13)
+- `latencyMs`, and token usage in `response.usage`: the turn's counts, a count the turn lacks taken from the request's session, with time to first token and tokens/s under `usage.custom`
 - One error table for every role, with statuses a `genkit_hybrid` router can act on ([Errors](#errors))
 
 ## Supported Models
@@ -194,13 +194,15 @@ final response = await ai.generate(
 | `randomSeed` | `int?` | 1 (ONNX, or a `.litertlm` that ships one: the model's own) | Random seed for sampling |
 | `enableThinking` | `bool?` | false | Thinking mode on models that support it; the reasoning reaches you only with `generateStream` (a `ReasoningPart` per chunk): a blocking `generate` returns the reply alone, as core's blocking chat drops it |
 | `maxFunctionBufferLength` | `int?` | null | Max token buffer for streaming tool-call arguments |
-| `thinkingTokenBudget` | `int?` | engine's | Cap on the tokens spent thinking in one reply; needs `enableThinking: true` |
-| `repetitionPenalty` | `double?` | engine's | Penalty on tokens already in the context: above 0, `1.0` is none |
-| `visualTokenBudget` | `int?` | model's | Vision tokens per image, sent only when the request carries an image; the model decides which values it takes (Gemma 4 E2B: 70, 140, 280) |
+| `thinkingTokenBudget` | `int?` | engine's | Cap on the tokens spent thinking in one reply; needs `enableThinking: true`. `.litertlm` (native and web), llama |
+| `repetitionPenalty` | `double?` | engine's | Penalty on tokens already in the context: finite and above 0, `1.0` is none. Native `.litertlm` (1.0 or more), native ONNX, llama |
+| `visualTokenBudget` | `int?` | model's | Vision tokens per image, sent only when the request carries an image; the model decides which values it takes (Gemma 4 E2B: 70, 140, 280). Native `.litertlm` Gemma 4 |
 
-An engine without `thinkingTokenBudget`, `repetitionPenalty` or
-`visualTokenBudget` refuses it with `UNIMPLEMENTED`, which `genkit_hybrid`
-moves to the cloud; a value the model does not take is `INVALID_ARGUMENT`.
+A model or engine without `thinkingTokenBudget`, `repetitionPenalty` or
+`visualTokenBudget` refuses it with `UNIMPLEMENTED`; a value the model does not
+take is `INVALID_ARGUMENT`. Under `genkit_hybrid` an `UNIMPLEMENTED` request
+moves to the cloud target, so set these options only where the local model
+takes them.
 
 The tool choice is Genkit's own `toolChoice:`, the system instruction Genkit's
 `system:` or a system message. Every option is checked before a model loads: a
@@ -254,9 +256,9 @@ and never repeats within a turn; in the history the plugin sends back, a
 request's `ref` becomes its call's id (`Message.toolCall(calls:)`) and a tool
 response's `ref` its `toolCallId`. What the model writes before its calls
 ("Let me check the weather.") comes back as a `TextPart` before the tool
-requests, where the engine's chat records it; a model message in the history
-with text and tool requests becomes one tool-call turn with that text as its
-`narration`.
+requests it precedes, where the engine's chat records it; in the history a
+model message's text before each run of tool requests becomes that run's
+tool-call `narration`.
 
 The model is offered the request's tools whatever it is: a model whose engine
 has no tool path takes them with a warning from core, not an error. Route
@@ -399,7 +401,9 @@ final documentVectors = await ai.embed(
 ```
 
 `visionTokensPerImage` sets the image budget of one request, on the documents
-that carry an image; unset, the embedder's. Vectors of one image under
+that carry an image; unset, the embedder's. An embedder without per-request
+budgets is `UNIMPLEMENTED`; EmbeddingGemma 2 takes values up to the budget it
+was loaded with. Vectors of one image under
 different budgets differ: store and compare only vectors of one budget.
 
 Each document becomes one `EmbeddingInput` and one vector: its text parts

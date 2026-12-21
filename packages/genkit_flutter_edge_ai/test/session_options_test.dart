@@ -174,19 +174,39 @@ void main() {
       },
     );
 
-    test('a repetitionPenalty core refuses is INVALID_ARGUMENT', () async {
-      await expectLater(
-        buildModel()(
-          ModelRequest(
-            messages: request(FlutterEdgeAiModelOptions()).messages,
-            config: {'repetitionPenalty': double.infinity},
+    for (final penalty in [double.infinity, double.nan]) {
+      test('a repetitionPenalty of $penalty is INVALID_ARGUMENT before the '
+          'model loads', () async {
+        await expectLater(
+          buildModel()(
+            ModelRequest(
+              messages: request(FlutterEdgeAiModelOptions()).messages,
+              config: {'repetitionPenalty': penalty},
+            ),
           ),
-        ),
-        status(StatusCode.invalidArgument),
-      );
-      // Past the schema: core's openChat refused it.
-      expect(runtime.getActiveModelCallCount, 1);
-    });
+          status(StatusCode.invalidArgument),
+        );
+        expect(runtime.getActiveModelCallCount, 0);
+      });
+    }
+
+    test(
+      'visualTokenBudget does not hide that the model takes no images',
+      () async {
+        fakeModel
+          ..loadedWithImage = false
+          ..takesVisualTokenBudget = false;
+        await expectLater(
+          buildModel()(
+            request(
+              FlutterEdgeAiModelOptions(visualTokenBudget: 70),
+              withImage: true,
+            ),
+          ),
+          status(StatusCode.failedPrecondition),
+        );
+      },
+    );
   });
 
   group('embedder visionTokensPerImage', () {

@@ -224,7 +224,8 @@ final class FakeInferenceModel extends gemma.InferenceModel {
   SessionRequest? lastSessionRequest;
 
   /// Whether the model takes each 2.9.4 session option; without one core
-  /// refuses the option with `UnsupportedError`.
+  /// refuses the option with `UnsupportedError`. True by default, unlike
+  /// core's `supports…` getters, so a test opts out of an option.
   bool takesVisualTokenBudget = true;
   bool takesThinkingTokenBudget = true;
   bool takesRepetitionPenalty = true;
@@ -342,6 +343,13 @@ class FakeInferenceChat extends gemma.InferenceChat {
   /// The numbers the engine reports for each turn; null = none.
   gemma.TurnMetrics? turnMetrics;
 
+  /// When set, the transcript the engine keeps itself
+  /// (`ChatTurnHooks.history`), so [fullHistory] reads it; a turn scripted
+  /// with [blockingResponse] or [streamingResponses] appends [turnCommits]
+  /// to it before its first response, as an engine commits its calls.
+  List<gemma.Message>? transcript;
+  List<gemma.Message> turnCommits = const [];
+
   /// Messages received via [addQueryChunk].
   final List<gemma.Message> receivedMessages = [];
 
@@ -394,6 +402,7 @@ class FakeInferenceChat extends gemma.InferenceChat {
   void Function()? onGenerate;
 
   Stream<gemma.ModelResponse> _turn() async* {
+    transcript?.addAll(turnCommits);
     if (_streamed) {
       for (final (index, response) in streamingResponses.indexed) {
         yield response;
@@ -468,7 +477,7 @@ final class _FakeChatSession extends gemma.InferenceModelSession {
     }
     return EngineTurn(
       text: Stream.fromIterable(tokens),
-      end: Future.value(gemma.TurnEnd.endOfSequence),
+      end: Future.value(chat.turnEnd ?? gemma.TurnEnd.endOfSequence),
       exactEnd: Future.value(chat.turnEnd),
       metrics: Future.value(chat.turnMetrics),
     );
@@ -611,6 +620,10 @@ final class _FakeTurns extends ChatTurnHooks {
   @override
   gemma.TurnMetrics? lastTurnMetrics(gemma.InferenceModelSession session) =>
       chat.turnMetrics;
+
+  @override
+  List<gemma.Message>? history(gemma.InferenceModelSession session) =>
+      chat.transcript;
 
   @override
   Future<void>? addQueryChunk(

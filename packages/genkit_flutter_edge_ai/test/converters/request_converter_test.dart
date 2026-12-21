@@ -251,6 +251,57 @@ void main() {
       expect(result.single.toolCalls.single.name, 'get_weather');
     });
 
+    test('text between tool requests starts another tool call, each with its '
+        'own narration', () async {
+      ToolRequestPart call(String city) => ToolRequestPart(
+        toolRequest: ToolRequest(name: 'get_weather', input: {'city': city}),
+      );
+      final result = await convertMessages([
+        Message(
+          role: Role.model,
+          content: [
+            TextPart(text: 'First Paris.'),
+            call('Paris'),
+            TextPart(text: 'Then Rome.'),
+            call('Rome'),
+          ],
+        ),
+      ]);
+      expect(result.map((m) => m.type), [
+        gemma.MessageType.toolCall,
+        gemma.MessageType.toolCall,
+      ]);
+      expect(result.map((m) => m.narration), ['First Paris.', 'Then Rome.']);
+      expect(result.map((m) => m.toolCalls.single.args['city']), [
+        'Paris',
+        'Rome',
+      ]);
+    });
+
+    test('text then several tool requests is one tool call', () async {
+      final result = await convertMessages([
+        Message(
+          role: Role.model,
+          content: [
+            TextPart(text: 'Both cities.'),
+            ToolRequestPart(
+              toolRequest: ToolRequest(name: 'get_weather', input: {}),
+            ),
+            ToolRequestPart(
+              toolRequest: ToolRequest(name: 'get_time', input: {}),
+            ),
+            TextPart(text: 'Done.'),
+          ],
+        ),
+      ]);
+      expect(result, hasLength(1));
+      expect(result.single.narration, 'Both cities.\nDone.');
+      expect(result.single.toolCalls.map((c) => c.name), [
+        'get_weather',
+        'get_time',
+      ]);
+    });
+
     test('a tool call without text has no narration', () async {
       final result = await convertMessages([
         Message(

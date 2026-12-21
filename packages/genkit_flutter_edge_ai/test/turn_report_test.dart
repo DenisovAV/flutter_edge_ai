@@ -133,6 +133,45 @@ void main() {
       expect(usage.inputTokens, 100);
       expect(usage.totalTokens, 150);
     });
+
+    test(
+      'a count the turn lacks comes from the session, a turn 0 stays',
+      () async {
+        fakeChat
+          ..sessionMetrics = gemma.SessionMetrics(
+            inputTokens: 100,
+            outputTokens: 50,
+          )
+          ..turnMetrics = const gemma.TurnMetrics(outputTokens: 0);
+        final usage = (await buildModel()(request())).usage!;
+        expect(usage.inputTokens, 100);
+        expect(usage.outputTokens, 0);
+        expect(usage.totalTokens, 100);
+      },
+    );
+
+    test('a speed or first-token time that is not finite and positive is '
+        'left out', () async {
+      fakeChat.turnMetrics = const gemma.TurnMetrics(
+        inputTokens: 3,
+        timeToFirstToken: Duration.zero,
+        tokensPerSecond: double.nan,
+      );
+      final usage = (await buildModel()(request())).usage!;
+      expect(usage.inputTokens, 3);
+      expect(usage.custom, isNull);
+    });
+
+    test('a NaN session speed is left out', () {
+      final usage = convertUsage(
+        gemma.SessionMetrics(
+          inputTokens: 3,
+          tokensPerSecond: double.nan,
+          timeToFirstTokenMs: double.infinity,
+        ),
+      )!;
+      expect(usage.custom, isNull);
+    });
   });
 
   group('narration', () {
@@ -165,6 +204,72 @@ void main() {
         expect(content[0].text, 'Let me check.');
         expect(content[1].toolRequest?.name, 'get_weather');
         expect(content[1].toolRequest?.input, {'city': 'Paris'});
+      });
+    }
+
+    for (final streaming in [false, true]) {
+      final how = streaming ? 'streamed' : 'blocking';
+      const paris = gemma.FunctionCallResponse(
+        name: 'get_weather',
+        args: {'city': 'Paris'},
+      );
+      const rome = gemma.FunctionCallResponse(
+        name: 'get_weather',
+        args: {'city': 'Rome'},
+      );
+
+      test('a $how turn of two call messages keeps each narration before its '
+          'own calls', () async {
+        fakeChat
+          ..transcript = []
+          ..turnCommits = [
+            gemma.Message.toolCall(calls: [paris], narration: 'First Paris.'),
+            gemma.Message.toolCall(calls: [rome], narration: 'Then Rome.'),
+          ];
+        if (streaming) {
+          fakeChat.streamingResponses = [paris, rome];
+        } else {
+          fakeChat.blockingResponse = const gemma.ParallelFunctionCallResponse(
+            calls: [paris, rome],
+          );
+        }
+        final response = await buildModel()(
+          request(tools: [weather]),
+          onChunk: streaming ? (_) {} : null,
+        );
+        final content = response.message!.content;
+        expect(content.map((p) => p.text ?? p.toolRequest?.input), [
+          'First Paris.',
+          {'city': 'Paris'},
+          'Then Rome.',
+          {'city': 'Rome'},
+        ]);
+      });
+
+      test('a $how call without narration takes the model text committed '
+          'before it', () async {
+        fakeChat
+          ..transcript = []
+          ..turnCommits = [
+            gemma.Message.text(text: 'Weather in Paris?', isUser: true),
+            gemma.Message.thinking(text: 'The user wants weather.'),
+            gemma.Message.text(text: 'Let me check.'),
+            gemma.Message.toolCall(calls: [paris]),
+          ];
+        if (streaming) {
+          fakeChat.streamingResponses = [paris];
+        } else {
+          fakeChat.blockingResponse = paris;
+        }
+        final response = await buildModel()(
+          request(tools: [weather]),
+          onChunk: streaming ? (_) {} : null,
+        );
+        final content = response.message!.content;
+        expect(content.map((p) => p.text ?? p.toolRequest?.input), [
+          'Let me check.',
+          {'city': 'Paris'},
+        ]);
       });
     }
 

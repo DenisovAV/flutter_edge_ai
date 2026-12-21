@@ -41,12 +41,13 @@ List<String> toolCallRefs(List<gemma.FunctionCallResponse> calls) {
 ///   call's id, or a numbered ref when it has none ([toolCallRefs])
 /// - Reasoning → prepended [ReasoningPart] before text/tool content
 /// - Narration (what the model wrote before its calls,
-///   `gemma.Message.narration`) → a [TextPart] each, before the
-///   [ToolRequestPart]s
+///   `gemma.Message.narration`) → a [TextPart] each, before the call it
+///   precedes: [narrations] maps the index of a call in [functionCalls] to
+///   the texts written right before it
 ModelResponse convertFinalResponse(
   String fullText, {
   List<gemma.FunctionCallResponse>? functionCalls,
-  List<String> narrations = const [],
+  Map<int, List<String>> narrations = const {},
   String? reasoningText,
   double? latencyMs,
   FinishReason finishReason = FinishReason.stop,
@@ -58,11 +59,11 @@ ModelResponse convertFinalResponse(
   }
 
   if (functionCalls != null && functionCalls.isNotEmpty) {
-    for (final narration in narrations) {
-      content.add(TextPart(text: narration));
-    }
     final refs = toolCallRefs(functionCalls);
     for (final (index, call) in functionCalls.indexed) {
+      for (final narration in narrations[index] ?? const <String>[]) {
+        content.add(TextPart(text: narration));
+      }
       content.add(
         ToolRequestPart(
           toolRequest: ToolRequest(
@@ -133,10 +134,11 @@ FinishReason finishReasonOf(gemma.TurnEnd? end) => switch (end) {
 /// reports them, the media the request carried, and the time to first token
 /// and decode speed under `custom`. Null when there is nothing to report.
 ///
-/// [turn] is the turn's own numbers (`InferenceChat.lastTurnMetrics`); when
-/// the engine reports none, [metrics], its session's, are used instead.
-/// A zero is treated as "not reported": an engine that cannot count tokens
-/// returns 0 rather than null.
+/// [turn] is the turn's own numbers (`InferenceChat.lastTurnMetrics`); a
+/// count or time the turn lacks is taken from [metrics], its session's. A
+/// turn's count is kept as reported, 0 included; a session's 0 means "not
+/// reported", as an engine that cannot count tokens returns 0 rather than
+/// null. A speed or time is kept only when finite and above 0.
 GenerationUsage? convertUsage(
   gemma.SessionMetrics? metrics, {
   gemma.TurnMetrics? turn,
@@ -144,29 +146,20 @@ GenerationUsage? convertUsage(
   int inputAudioFiles = 0,
 }) {
   int? positive(int? value) => (value != null && value > 0) ? value : null;
-  final int? inputTokens;
-  final int? outputTokens;
-  final int? totalTokens;
-  final double? timeToFirstTokenMs;
-  final double? tokensPerSecond;
-  if (turn != null) {
-    inputTokens = positive(turn.inputTokens);
-    outputTokens = positive(turn.outputTokens);
-    totalTokens = inputTokens != null && outputTokens != null
-        ? inputTokens + outputTokens
-        : null;
-    timeToFirstTokenMs = switch (turn.timeToFirstToken) {
-      final time? => time.inMicroseconds / 1000,
-      null => null,
-    };
-    tokensPerSecond = turn.tokensPerSecond;
-  } else {
-    inputTokens = positive(metrics?.inputTokens);
-    outputTokens = positive(metrics?.outputTokens);
-    totalTokens = positive(metrics?.totalTokens);
-    timeToFirstTokenMs = metrics?.timeToFirstTokenMs;
-    tokensPerSecond = metrics?.tokensPerSecond;
-  }
+  double? measured(double? value) =>
+      (value != null && value.isFinite && value > 0) ? value : null;
+  final inputTokens = turn?.inputTokens ?? positive(metrics?.inputTokens);
+  final outputTokens = turn?.outputTokens ?? positive(metrics?.outputTokens);
+  final totalTokens = inputTokens != null && outputTokens != null
+      ? inputTokens + outputTokens
+      : (turn == null ? positive(metrics?.totalTokens) : null);
+  final timeToFirstTokenMs = measured(switch (turn?.timeToFirstToken) {
+    final time? => time.inMicroseconds / 1000,
+    null => metrics?.timeToFirstTokenMs,
+  });
+  final tokensPerSecond = measured(
+    turn?.tokensPerSecond ?? metrics?.tokensPerSecond,
+  );
   final custom = <String, dynamic>{
     'timeToFirstTokenMs': ?timeToFirstTokenMs,
     'tokensPerSecond': ?tokensPerSecond,

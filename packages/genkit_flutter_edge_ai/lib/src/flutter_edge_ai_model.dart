@@ -257,6 +257,39 @@ Future<ModelResponse> _generate(
     cancel: cancel,
   );
 
+  /// Opens a chat with [open] and the request's image budget. A chat the
+  /// budget could not open on, when the request carries an image, is opened
+  /// once more without it: on a model that takes no images [_checkMedia]'s
+  /// FAILED_PRECONDITION is the error, not the budget's refusal. Otherwise
+  /// the refusal is.
+  Future<gemma.InferenceChat> openWithBudget(
+    Future<gemma.InferenceChat> Function(
+      gemma.InferenceModel model,
+      int? visualTokenBudget,
+    )
+    open,
+  ) async {
+    final budget = prepared.visualTokenBudget;
+    try {
+      return await openOn((model) => open(model, budget));
+    } catch (error, stack) {
+      if (budget == null || error is CancelledException) rethrow;
+      final gemma.InferenceChat plain;
+      try {
+        plain = await openOn((model) => open(model, null));
+      } catch (_) {
+        Error.throwWithStackTrace(error, stack);
+      }
+      await _checkMedia(plain, prepared);
+      try {
+        await plain.close();
+      } catch (closeError, closeStack) {
+        _reportFailedClose(closeError, closeStack);
+      }
+      Error.throwWithStackTrace(error, stack);
+    }
+  }
+
   // The format goes to the model only when it can enforce it. A refusal
   // (most engines enforce none yet) is not an error: the schema is already
   // in the prompt, as it was before any engine could enforce one.
@@ -270,8 +303,8 @@ Future<ModelResponse> _generate(
     try {
       // A format is taken by openChat only. Tools and thinking are off:
       // _prepare dropped the format for a request with either.
-      structured = await openOn(
-        (model) => model.openChat(
+      structured = await openWithBudget(
+        (model, visualTokenBudget) => model.openChat(
           temperature: config?.temperature,
           randomSeed: config?.randomSeed,
           topK: config?.topK,
@@ -284,7 +317,7 @@ Future<ModelResponse> _generate(
           systemInstruction: prepared.systemInstruction,
           maxFunctionBufferLength: config?.maxFunctionBufferLength,
           maxOutputTokens: config?.maxOutputTokens,
-          visualTokenBudget: prepared.visualTokenBudget,
+          visualTokenBudget: visualTokenBudget,
           repetitionPenalty: config?.repetitionPenalty,
           responseFormat: format,
         ),
@@ -319,8 +352,8 @@ Future<ModelResponse> _generate(
 
   // Unset sampling stays unset: flutter_edge_ai fills it from the model's own
   // sampler or its family's defaults. The model type is the loaded model's.
-  final chat = await openOn(
-    (model) => model.openChat(
+  final chat = await openWithBudget(
+    (model, visualTokenBudget) => model.openChat(
       temperature: config?.temperature,
       randomSeed: config?.randomSeed,
       topK: config?.topK,
@@ -334,7 +367,7 @@ Future<ModelResponse> _generate(
       systemInstruction: prepared.systemInstruction,
       maxFunctionBufferLength: config?.maxFunctionBufferLength,
       maxOutputTokens: config?.maxOutputTokens,
-      visualTokenBudget: prepared.visualTokenBudget,
+      visualTokenBudget: visualTokenBudget,
       thinkingTokenBudget: config?.thinkingTokenBudget,
       repetitionPenalty: config?.repetitionPenalty,
     ),
@@ -596,14 +629,37 @@ gemma.SessionMetrics? _sessionMetrics(gemma.InferenceModelSession? session) {
 }
 
 /// The narrations of the tool calls [chat] committed from [historyStart] on,
-/// in order: what the model wrote before them. Empty on an engine whose chat
-/// does not record its own turns.
-List<String> _narrationsSince(gemma.InferenceChat chat, int historyStart) {
-  final history = chat.fullHistory;
-  return [
-    for (final message in history.skip(historyStart))
-      if (message.type == gemma.MessageType.toolCall) ?message.narration,
-  ];
+/// keyed by the index of the turn's call each precedes. A toolCall
+/// message's narration is its `narration`, else the model text messages
+/// committed right before it (an engine that keeps its own transcript, as
+/// llama does, records the text apart from the call). Empty on an engine
+/// whose chat does not record its own turns.
+Map<int, List<String>> _narrationsSince(
+  gemma.InferenceChat chat,
+  int historyStart,
+) {
+  final narrations = <int, List<String>>{};
+  var calls = 0;
+  var texts = <String>[];
+  for (final message in chat.fullHistory.skip(historyStart)) {
+    switch (message.type) {
+      case gemma.MessageType.toolCall:
+        final said = switch (message.narration) {
+          final narration? => [narration],
+          null => texts,
+        };
+        if (said.isNotEmpty) (narrations[calls] ??= []).addAll(said);
+        calls += message.toolCalls.length;
+        texts = [];
+      case gemma.MessageType.text when !message.isUser:
+        if (message.text.trim().isNotEmpty) texts.add(message.text.trim());
+      case gemma.MessageType.thinking || gemma.MessageType.systemInfo:
+        break;
+      case gemma.MessageType.text || gemma.MessageType.toolResponse:
+        texts = [];
+    }
+  }
+  return narrations;
 }
 
 /// Generates a blocking (non-streaming) response.
@@ -693,7 +749,7 @@ Future<ModelResponse> _generateStreaming(
     functionCalls: functionCalls.isNotEmpty ? functionCalls : null,
     narrations: functionCalls.isNotEmpty
         ? _narrationsSince(chat, historyStart)
-        : const [],
+        : const {},
     reasoningText: reasoningText.isNotEmpty ? reasoningText.toString() : null,
     latencyMs: stopwatch.elapsedMilliseconds.toDouble(),
     finishReason: finishReasonOf(chat.lastTurnEnd),

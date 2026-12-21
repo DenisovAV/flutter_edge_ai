@@ -61,13 +61,16 @@ internal class SessionGate {
   @Volatile
   internal var afterBusyDecision: (() -> Unit)? = null
 
-  /** Returns false only when the close failed because the engine is busy. */
-  private fun tryClose(old: LlmInferenceSession): Boolean {
+  /** Returns false only when the close failed because the engine is busy;
+   *  that is logged when [reportBusy]. */
+  private fun tryClose(old: LlmInferenceSession, reportBusy: Boolean = true): Boolean {
     try {
       old.close()
     } catch (e: Exception) {
       if (e.message?.contains(BUSY_MARKER) == true) {
-        Log.w(TAG, "The engine is busy; a session stays open until it is idle", e)
+        if (reportBusy) {
+          Log.w(TAG, "The engine is busy; a session stays open until it is idle", e)
+        }
         return false
       }
       Log.w(TAG, "Could not close a session", e)
@@ -75,24 +78,48 @@ internal class SessionGate {
     return true
   }
 
-  /** Closes what [release] had to keep. Never on a MediaPipe thread. */
-  fun closeOrphans() {
+  /**
+   * Closes what [release] had to keep. Never on a MediaPipe thread.
+   *
+   * MediaPipe can still hold its invocation lock for a moment after the last
+   * [end] (the callback that ended the generation is still returning), so a
+   * close may fail as busy with no generation counted. Such a pass is retried
+   * after a growing delay ([retryDelayMs]), at most [MAX_RETRIES] times, and
+   * only while the engine stays idle; after the last, the sessions wait for the
+   * next [end]. [attempt] counts the retries; only the first pass logs a busy
+   * close.
+   */
+  fun closeOrphans(attempt: Int = 0) {
     val batch = lock.withLock { orphans.toList().also { orphans.clear() } }
-    val kept = batch.filterNot { tryClose(it) }
+    val kept = batch.filterNot { tryClose(it, reportBusy = attempt == 0) }
     if (kept.isEmpty()) return
     // Kept under the lock that end() takes: when the engine went idle while
     // these closes failed, that end() saw no orphans and scheduled nothing, so
-    // another pass is scheduled here.
+    // the retry is scheduled here.
     lock.withLock {
       orphans.addAll(kept)
-      if (generating == 0) scheduleCloseOrphans()
+      if (generating > 0) return // its end() schedules the next pass
+      if (attempt >= MAX_RETRIES) {
+        Log.w(TAG, "${kept.size} session(s) still busy after $MAX_RETRIES retries; " +
+            "closed at the next idle point")
+        return
+      }
+      try {
+        RETRY_TIMER.schedule(
+          { scheduleCloseOrphans(attempt + 1) },
+          retryDelayMs(attempt),
+          TimeUnit.MILLISECONDS,
+        )
+      } catch (_: RejectedExecutionException) {
+        // The process is going away.
+      }
     }
   }
 
-  /** Under [lock]. */
-  private fun scheduleCloseOrphans() {
+  /** Queues a pass on [worker]. */
+  private fun scheduleCloseOrphans(attempt: Int = 0) {
     try {
-      worker.execute { closeOrphans() }
+      worker.execute { closeOrphans(attempt) }
     } catch (_: RejectedExecutionException) {
       // The engine is closing; it frees what is left.
     }
@@ -142,8 +169,19 @@ internal class SessionGate {
     lock.withLock { idle.signalAll() }
   }
 
-  private companion object {
-    const val TAG = "SessionGate"
-    const val BUSY_MARKER = "Previous invocation still processing"
+  internal companion object {
+    private const val TAG = "SessionGate"
+    private const val BUSY_MARKER = "Previous invocation still processing"
+
+    /** Retries of a pass whose closes failed as busy with the engine idle. */
+    const val MAX_RETRIES = 8
+
+    /** 10 ms, doubling, at most 1 s: 2.27 s over all [MAX_RETRIES]. */
+    fun retryDelayMs(attempt: Int): Long = minOf(10L shl minOf(attempt, 16), 1_000L)
+
+    /** Waits out a retry's delay; the pass itself runs on the engine's worker. */
+    private val RETRY_TIMER = Executors.newSingleThreadScheduledExecutor { r ->
+      Thread(r, "mediapipe-session-retry").apply { isDaemon = true }
+    }
   }
 }

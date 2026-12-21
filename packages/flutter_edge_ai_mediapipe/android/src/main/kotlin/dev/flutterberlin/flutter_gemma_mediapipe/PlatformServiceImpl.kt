@@ -9,12 +9,19 @@ import kotlinx.coroutines.*
 
 import dev.flutterberlin.flutter_gemma_mediapipe.engines.*
 import dev.flutterberlin.flutter_gemma_mediapipe.engines.mediapipe.ContextOverflowException
-import dev.flutterberlin.flutter_gemma_mediapipe.engines.mediapipe.HeldCancel
+import dev.flutterberlin.flutter_gemma_mediapipe.engines.mediapipe.Begun
 import dev.flutterberlin.flutter_gemma_mediapipe.engines.mediapipe.MediaPipeSession
 
-internal class PlatformServiceImpl(
-  val context: Context
+internal class PlatformServiceImpl internal constructor(
+  val context: Context,
+  /** Runs every call's work; only a test passes its own. */
+  private val scope: CoroutineScope,
+  /** Where events reach Flutter; only a test passes its own. */
+  private val main: CoroutineDispatcher,
 ) : PlatformService, EventChannel.StreamHandler {
+  constructor(context: Context) :
+    this(context, CoroutineScope(Dispatchers.IO + SupervisorJob()), Dispatchers.Main)
+
   companion object {
     private const val TAG = "FlutterEdgeAiMediaPipePlugin"
 
@@ -28,7 +35,6 @@ internal class PlatformServiceImpl(
   // Every session and engine is released through this, never closed directly:
   // MediaPipe throws or crashes when one is released mid-generation (#590).
   private val gate = ReleaseGate(RELEASES) { Log.w(TAG, it) }
-  private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
   private var eventSink: EventChannel.EventSink? = null
   private var streamJob: kotlinx.coroutines.Job? = null  // Track stream collection job
   private val engineLock = Any()  // Lock for thread-safe engine access
@@ -241,7 +247,7 @@ internal class PlatformServiceImpl(
 
   override fun generateResponse(callback: (Result<String>) -> Unit) {
     val begun = Begun.on(session)
-    scope.launch {
+    launchOwning(begun) {
       try {
         val currentSession = session
           ?: throw IllegalStateException("Session not created")
@@ -258,7 +264,6 @@ internal class PlatformServiceImpl(
         }
         callback(Result.success(result))
       } catch (e: Exception) {
-        begun.abandon()
         callback(Result.failure(asTurnError(e)))
       }
     }
@@ -266,7 +271,7 @@ internal class PlatformServiceImpl(
 
   override fun generateResponseAsync(callback: (Result<Unit>) -> Unit) {
     val begun = Begun.on(session)
-    scope.launch {
+    launchOwning(begun) {
       try {
         val currentSession = session
           ?: throw IllegalStateException("Session not created")
@@ -279,7 +284,6 @@ internal class PlatformServiceImpl(
         }
         callback(Result.success(Unit))
       } catch (e: Exception) {
-        begun.abandon()
         callback(Result.failure(e))
       }
     }
@@ -302,47 +306,28 @@ internal class PlatformServiceImpl(
   // The legacy singleton methods above are untouched; these address one of N
   // concurrently-open sessions held in [sessionMap].
 
+  /**
+   * Runs [block] on [scope] with [begun] in its care: a job that ends without
+   * taking it (it failed, or never ran because [scope] was cancelled) gives
+   * the generation back.
+   */
+  private fun launchOwning(begun: Begun, block: suspend CoroutineScope.() -> Unit) {
+    scope.launch(block = block).invokeOnCompletion { begun.abandon() }
+  }
+
+  /** Puts [s] where [sessionId] (null: the single-session lane) finds it.
+   *  Only a test calls this. */
+  internal fun putSessionForTest(sessionId: Long?, s: InferenceSession) {
+    if (sessionId == null) {
+      session = s
+    } else {
+      synchronized(sessionMapLock) { sessionMap[sessionId] = s }
+    }
+  }
+
   /** The session [sessionId] names now, or null; never throws. */
   private fun findSession(sessionId: Long): InferenceSession? =
     synchronized(sessionMapLock) { sessionMap[sessionId] }
-
-  /**
-   * A generation begun on the platform channel's thread, before its start is
-   * queued on [scope]: a stop that Dart sends right after the start reaches
-   * this handler after it, so it is held for the generation instead of being
-   * dropped as idle (the coroutines may run in either order).
-   */
-  private class Begun private constructor(
-    private val session: MediaPipeSession?,
-    private val generation: HeldCancel.Generation?,
-  ) {
-    @Volatile private var open = generation != null
-
-    /** The begun generation when [s] is the session it was begun on. A
-     *  different session (replaced meanwhile) starts its own. */
-    fun takeFor(s: InferenceSession): HeldCancel.Generation? {
-      if (s === session && open) {
-        open = false
-        return generation
-      }
-      abandon()
-      return null
-    }
-
-    /** The start will not come. Safe to call more than once. */
-    fun abandon() {
-      if (!open) return
-      open = false
-      session?.abandonGeneration(generation ?: return)
-    }
-
-    companion object {
-      fun on(s: InferenceSession?): Begun {
-        val mp = s as? MediaPipeSession
-        return Begun(mp, mp?.beginGeneration())
-      }
-    }
-  }
 
   private fun requireSession(sessionId: Long): InferenceSession =
     synchronized(sessionMapLock) {
@@ -467,7 +452,7 @@ internal class PlatformServiceImpl(
     callback: (Result<String>) -> Unit
   ) {
     val begun = Begun.on(findSession(sessionId))
-    scope.launch {
+    launchOwning(begun) {
       try {
         val s = requireSession(sessionId)
         val generation = begun.takeFor(s)
@@ -479,7 +464,6 @@ internal class PlatformServiceImpl(
         }
         callback(Result.success(result))
       } catch (e: Exception) {
-        begun.abandon()
         callback(Result.failure(asTurnError(e)))
       }
     }
@@ -490,7 +474,7 @@ internal class PlatformServiceImpl(
     callback: (Result<Unit>) -> Unit
   ) {
     val begun = Begun.on(findSession(sessionId))
-    scope.launch {
+    launchOwning(begun) {
       try {
         val s = requireSession(sessionId)
         val mpSession = s as? MediaPipeSession
@@ -510,7 +494,7 @@ internal class PlatformServiceImpl(
                 "done" to done,
                 "sessionId" to sessionId,
               )
-              scope.launch(Dispatchers.Main) { eventSink?.success(payload) }
+              scope.launch(main) { eventSink?.success(payload) }
             },
             onSettled = gate::end,
             onRefusal = { refusal -> emitSessionError(sessionId, refusal) },
@@ -520,7 +504,6 @@ internal class PlatformServiceImpl(
         }
         callback(Result.success(Unit))
       } catch (e: Exception) {
-        begun.abandon()
         callback(Result.failure(e))
       }
     }
@@ -552,7 +535,7 @@ internal class PlatformServiceImpl(
       "message" to (error.message ?: "generation failed"),
       "sessionId" to sessionId,
     )
-    scope.launch(Dispatchers.Main) { eventSink?.success(payload) }
+    scope.launch(main) { eventSink?.success(payload) }
   }
 
   override fun stopGenerationForSession(
@@ -581,7 +564,7 @@ internal class PlatformServiceImpl(
         launch {
           currentEngine.partialResults.collect { (text, done) ->
             val payload = mapOf("partialResult" to text, "done" to done)
-            withContext(Dispatchers.Main) {
+            withContext(main) {
               events?.success(payload)
               if (done) {
                 events?.endOfStream()
@@ -592,7 +575,7 @@ internal class PlatformServiceImpl(
 
         launch {
           currentEngine.errors.collect { error ->
-            withContext(Dispatchers.Main) {
+            withContext(main) {
               events?.error(
                 if (error is ContextOverflowException) "CONTEXT_LIMIT" else "ERROR",
                 error.message,

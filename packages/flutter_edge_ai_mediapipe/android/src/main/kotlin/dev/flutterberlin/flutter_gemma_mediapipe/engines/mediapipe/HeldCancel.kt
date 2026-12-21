@@ -52,8 +52,16 @@ internal class HeldCancel(
             val wasHeld = g.held
             g.running = false
             g.held = false
-            val back = if (current === g) g.previous else null
-            if (current === g) current = back
+            val back = g.previous
+            if (current === g) {
+                current = back
+            } else {
+                // A later generation began meanwhile: it now follows the one
+                // before [g].
+                var n = current
+                while (n != null && n.previous !== g) n = n.previous
+                n?.previous = back
+            }
             g.previous = null
             when {
                 !wasHeld || back == null || !back.running -> false
@@ -88,7 +96,9 @@ internal class HeldCancel(
         }
     }
 
-    /** [g] reported text: its held cancel goes now. */
+    /** [g] reported text: its held cancel goes now. A generation reporting
+     *  text is the one MediaPipe runs, even when a later one has begun and not
+     *  started yet; only its end stops the send. */
     fun reported(g: Generation) {
         val send = synchronized(this) {
             if (!g.running) return
@@ -99,10 +109,13 @@ internal class HeldCancel(
         }
         if (!send) return
         runLater.execute {
-            val still = synchronized(this) { g.running && current === g }
+            val still = synchronized(this) { g.running }
             if (still) cancel()
         }
     }
+
+    /** Whether a generation is running now; for tests. */
+    internal fun anyRunning(): Boolean = synchronized(this) { current?.running == true }
 
     /** [g] ended: its held cancel is dropped. */
     fun ended(g: Generation) = synchronized(this) {

@@ -203,6 +203,9 @@ class MediaPipeSession internal constructor(
      */
     internal fun beginGeneration(): HeldCancel.Generation = heldCancel.started()
 
+    /** Whether a generation counts as running for a stop; for tests. */
+    internal fun generationRunning(): Boolean = heldCancel.anyRunning()
+
     /** A generation from [beginGeneration] that will never start. */
     internal fun abandonGeneration(generation: HeldCancel.Generation) =
         heldCancel.refused(generation)
@@ -349,7 +352,11 @@ class MediaPipeSession internal constructor(
             // open: a next-turn chunk that arrives before the worker settles
             // this turn would otherwise keep the old snapshot, and a refusal
             // would restore the turn before.
+            // A close that came first (closeModel, cleanup, or the session
+            // closed between the platform's lookup and this start) leaves a
+            // native session that must not generate.
             synchronized(sessionLock) {
+                check(!closed) { "The session is closed" }
                 snapshotStale = true
                 session
             }.generateResponseAsync(recording)

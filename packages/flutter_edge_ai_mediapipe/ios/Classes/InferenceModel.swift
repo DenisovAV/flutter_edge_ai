@@ -139,6 +139,9 @@ final class InferenceSession {
         fileprivate var running = true
         fileprivate var reported = false
         fileprivate var held = false
+        /// A cancel was sent while it ran: the error MediaPipe then ends its
+        /// stream with is the stop, not a failure.
+        fileprivate var cancelSent = false
         fileprivate var previous: Generation?
 
         fileprivate init(previous: Generation?) {
@@ -173,14 +176,22 @@ final class InferenceSession {
         let wasHeld = g.held
         g.running = false
         g.held = false
-        var back: Generation?
+        let back = g.previous
         if currentGeneration === g {
-            back = g.previous
             currentGeneration = back
+        } else {
+            // A later generation began meanwhile: it now follows the one
+            // before [g].
+            var n = currentGeneration
+            while let m = n, m.previous !== g { n = m.previous }
+            n?.previous = back
         }
         g.previous = nil
         guard wasHeld, let back = back, back.running else { return false }
-        if back.reported { return true }
+        if back.reported {
+            back.cancelSent = true
+            return true
+        }
         back.held = true
         return false
     }
@@ -201,6 +212,7 @@ final class InferenceSession {
             idle = false
             if g.reported {
                 send = true
+                g.cancelSent = true
             } else {
                 g.held = true
             }
@@ -214,7 +226,9 @@ final class InferenceSession {
         #endif
     }
 
-    /// [g] reported text; true when its held cancel is to be sent now.
+    /// [g] reported text; true when its held cancel is to be sent now. A
+    /// generation reporting text is the one MediaPipe runs, even when a later
+    /// one has begun and not started yet.
     private func generationReported(_ g: Generation) -> Bool {
         cancelLock.lock()
         defer { cancelLock.unlock() }
@@ -222,19 +236,19 @@ final class InferenceSession {
         let send = g.held
         g.reported = true
         g.held = false
+        if send { g.cancelSent = true }
         return send
     }
 
-    private func isCurrent(_ g: Generation) -> Bool {
-        cancelLock.lock()
-        defer { cancelLock.unlock() }
-        return g.running && currentGeneration === g
-    }
+    /// How [g]'s stream failed: before any text (a start MediaPipe refused),
+    /// after a cancel sent for it (the stop), or otherwise.
+    private enum StreamEnd { case refused, stopped, failed }
 
-    private func failedBeforeText(_ g: Generation) -> Bool {
+    private func streamFailed(_ g: Generation) -> StreamEnd {
         cancelLock.lock()
         defer { cancelLock.unlock() }
-        return !g.reported
+        if !g.reported { return .refused }
+        return g.cancelSent ? .stopped : .failed
     }
 
     private func generationEnded(_ g: Generation) {
@@ -259,7 +273,9 @@ final class InferenceSession {
     /// A blocking turn. It runs on MediaPipe's async call, as on Android, so a
     /// stop reaches it under the same hold rule as a streamed turn (the
     /// synchronous call has no generation a stop could be held for). Called
-    /// off the main thread, after [beginGeneration] on it.
+    /// off the main thread, after [beginGeneration] on it. The reply is the
+    /// streamed chunks joined, as the streamed path delivers them; a stopped
+    /// turn returns its text so far.
     @available(iOS 13.0.0, *)
     func generateResponse(generation g: Generation, prompt: String? = nil) throws -> String {
         let stream: AsyncThrowingStream<String, any Error>
@@ -306,7 +322,7 @@ final class InferenceSession {
             Task {
                 do {
                     for try await partialResult in inner {
-                        if !partialResult.isEmpty, self.generationReported(g), self.isCurrent(g) {
+                        if !partialResult.isEmpty, self.generationReported(g) {
                             self.sendHeldCancel()
                         }
                         continuation.yield(partialResult)
@@ -318,12 +334,19 @@ final class InferenceSession {
                     // ("Previous invocation still processing") arrives here,
                     // before any text. Such a generation never ran, so it
                     // gives the previous one back, as a refused start does.
-                    if self.failedBeforeText(g) {
+                    // A stop ends MediaPipe's stream with an error too; it ends
+                    // the turn as on Android, with the text so far.
+                    switch self.streamFailed(g) {
+                    case .refused:
                         self.generationRefused(g)
-                    } else {
+                        continuation.finish(throwing: error)
+                    case .stopped:
                         self.generationEnded(g)
+                        continuation.finish()
+                    case .failed:
+                        self.generationEnded(g)
+                        continuation.finish(throwing: error)
                     }
-                    continuation.finish(throwing: error)
                 }
             }
         }

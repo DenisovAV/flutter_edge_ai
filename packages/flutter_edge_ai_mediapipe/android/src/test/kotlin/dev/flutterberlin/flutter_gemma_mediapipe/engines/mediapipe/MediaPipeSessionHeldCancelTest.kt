@@ -6,6 +6,8 @@ import com.google.mediapipe.tasks.genai.llminference.ProgressListener
 import dev.flutterberlin.flutter_gemma_mediapipe.engines.FlowFactory
 import dev.flutterberlin.flutter_gemma_mediapipe.engines.SessionConfig
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.mockito.Mockito.mock
 import org.mockito.stubbing.Answer
@@ -216,12 +218,17 @@ class MediaPipeSessionHeldCancelTest {
 
     @Test(timeout = 30_000)
     fun aBegunGenerationThatNeverStartsLeavesNothingHeld() {
-        val (s, root) = idleSession()
-        val g = s.beginGeneration()
-        s.cancelGeneration()
-        s.abandonGeneration(g)
-        s.cancelGeneration()
-        assertEquals(0, root.cancels())
+        var cancels = 0
+        var dropped = 0
+        val held = HeldCancel({ cancels++ }, Executor { it.run() }, { dropped++ })
+        val g = held.started()
+        held.request()
+        assertEquals("a stop for a begun generation was dropped", 0, dropped)
+        held.refused(g)
+        held.request()
+        assertEquals("a stop after the abandoned start was held, not dropped", 1, dropped)
+        held.reported(g)
+        assertEquals(0, cancels)
     }
 
     // A stop held for a start MediaPipe then refuses was meant for what runs.
@@ -251,5 +258,57 @@ class MediaPipeSessionHeldCancelTest {
         assertEquals(0, cancels)
         held.refused(second)
         assertEquals(1, cancels)
+    }
+
+    // A generation that reports text is the one MediaPipe runs, even when a
+    // later start has begun and not been refused yet.
+    @Test(timeout = 30_000)
+    fun aHeldStopGoesToTheRunningGenerationWhileALaterStartIsPending() {
+        var cancels = 0
+        val held = HeldCancel({ cancels++ }, Executor { it.run() })
+        val first = held.started()
+        held.confirmed(first)
+        held.request()
+        val second = held.started()
+        held.reported(first)
+        held.refused(second)
+        assertEquals("the stop was lost to the pending start", 1, cancels)
+    }
+
+    @Test(timeout = 30_000)
+    fun aRefusedStartThatIsNoLongerCurrentStillPassesItsHoldOn() {
+        var cancels = 0
+        var dropped = 0
+        val held = HeldCancel({ cancels++ }, Executor { it.run() }, { dropped++ })
+        val first = held.started()
+        held.confirmed(first)
+        val second = held.started()
+        held.request()
+        val third = held.started()
+        held.refused(second)
+        held.refused(third)
+        assertEquals(0, cancels)
+        held.request()
+        assertEquals("the running generation is no longer current", 0, dropped)
+        held.reported(first)
+        assertEquals("the hold was lost with the refused start", 1, cancels)
+    }
+
+    // closeModel, cleanup or a close between the platform's lookup and the
+    // start: a closed native session must not generate.
+    @Test(timeout = 30_000)
+    fun aClosedSessionDoesNotStart() {
+        val (s, root) = idleSession()
+        val g = s.beginGeneration()
+        s.close()
+        var refused = false
+        try {
+            s.generateResponseAsyncTagged(g, { _, _ -> }, {}, {})
+        } catch (_: IllegalStateException) {
+            refused = true
+        }
+        assertTrue("a closed session started", refused)
+        assertEquals("generated on a closed session", 0, root.calls.count { it == "generate" })
+        assertFalse("its generation stays begun", s.generationRunning())
     }
 }

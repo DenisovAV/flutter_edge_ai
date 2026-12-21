@@ -278,6 +278,27 @@ void main() {
       ]);
     });
 
+    test('blank text between tool requests keeps one tool call', () async {
+      ToolRequestPart call(String city) => ToolRequestPart(
+        toolRequest: ToolRequest(name: 'get_weather', input: {'city': city}),
+      );
+      final result = await convertMessages([
+        Message(
+          role: Role.model,
+          content: [
+            call('Paris'),
+            TextPart(text: ' \n'),
+            call('Rome'),
+          ],
+        ),
+      ]);
+      expect(result.single.type, gemma.MessageType.toolCall);
+      expect(result.single.toolCalls.map((c) => c.args['city']), [
+        'Paris',
+        'Rome',
+      ]);
+    });
+
     test('text then several tool requests is one tool call', () async {
       final result = await convertMessages([
         Message(

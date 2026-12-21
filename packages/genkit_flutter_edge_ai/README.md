@@ -195,7 +195,7 @@ final response = await ai.generate(
 | `enableThinking` | `bool?` | false | Thinking mode on models that support it; the reasoning reaches you only with `generateStream` (a `ReasoningPart` per chunk): a blocking `generate` returns the reply alone, as core's blocking chat drops it |
 | `maxFunctionBufferLength` | `int?` | null | Max token buffer for streaming tool-call arguments |
 | `thinkingTokenBudget` | `int?` | engine's | Cap on the tokens spent thinking in one reply; needs `enableThinking: true`. `.litertlm` (native and web), llama |
-| `repetitionPenalty` | `double?` | engine's | Penalty on tokens already in the context: finite and above 0, `1.0` is none. Native `.litertlm` (1.0 or more), native ONNX, llama |
+| `repetitionPenalty` | `double?` | engine's | Penalty on tokens already in the context: finite and above 0, `1.0` is none. Native `.litertlm` (1.0 or more), ONNX, llama |
 | `visualTokenBudget` | `int?` | model's | Vision tokens per image, sent only when the request carries an image; the model decides which values it takes (Gemma 4 E2B: 70, 140, 280). Native `.litertlm` Gemma 4 |
 
 A model or engine without `thinkingTokenBudget`, `repetitionPenalty` or

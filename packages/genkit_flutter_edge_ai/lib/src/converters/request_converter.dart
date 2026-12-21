@@ -609,7 +609,7 @@ List<List<Part>> _toolCallRuns(List<Part> parts) {
   var run = <Part>[];
   var called = false;
   for (final part in parts) {
-    if (part.isText && called) {
+    if (part.isText && called && part.text!.trim().isNotEmpty) {
       runs.add(run);
       run = [];
       called = false;

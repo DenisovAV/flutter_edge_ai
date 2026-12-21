@@ -55,7 +55,7 @@ abstract class $FlutterEdgeAiModelOptions {
 
   /// Penalty on tokens already in the context, passed to
   /// `openChat(repetitionPenalty:)`: finite and above 0, 1.0 is none. Unset,
-  /// the engine's default. Works on native `.litertlm` (1.0 or more), native
+  /// the engine's default. Works on native `.litertlm` (1.0 or more),
   /// ONNX and llama; a model or engine without it is UNIMPLEMENTED.
   @DoubleField(exclusiveMinimum: 0)
   double? get repetitionPenalty;

@@ -262,7 +262,7 @@ returns the reply alone, and `response.text` holds the reply alone either way.
 Where each option works:
 
 - `thinkingTokenBudget`: `.litertlm` (native and web), llama.
-- `repetitionPenalty`: native `.litertlm` (1.0 or more), native ONNX, llama.
+- `repetitionPenalty`: native `.litertlm` (1.0 or more), ONNX, llama.
 - `visualTokenBudget`: native `.litertlm` Gemma 4.
 
 A model or engine without `thinkingTokenBudget`, `repetitionPenalty` or

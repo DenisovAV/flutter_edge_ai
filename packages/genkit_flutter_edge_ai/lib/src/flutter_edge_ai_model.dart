@@ -154,6 +154,11 @@ class _PreparedRequest {
   /// request asks for none, or has tools or thinking, which flutter_edge_ai
   /// refuses beside a format.
   final gemma.JsonSchemaResponseFormat? responseFormat;
+
+  /// The config's `visualTokenBudget` when the request carries an image, else
+  /// null: an engine refuses a budget on a chat without images.
+  int? get visualTokenBudget =>
+      inputImages > 0 ? config?.visualTokenBudget : null;
 }
 
 /// Validates and converts [request] without touching the model: a request
@@ -279,6 +284,8 @@ Future<ModelResponse> _generate(
           systemInstruction: prepared.systemInstruction,
           maxFunctionBufferLength: config?.maxFunctionBufferLength,
           maxOutputTokens: config?.maxOutputTokens,
+          visualTokenBudget: prepared.visualTokenBudget,
+          repetitionPenalty: config?.repetitionPenalty,
           responseFormat: format,
         ),
       );
@@ -327,6 +334,9 @@ Future<ModelResponse> _generate(
       systemInstruction: prepared.systemInstruction,
       maxFunctionBufferLength: config?.maxFunctionBufferLength,
       maxOutputTokens: config?.maxOutputTokens,
+      visualTokenBudget: prepared.visualTokenBudget,
+      thinkingTokenBudget: config?.thinkingTokenBudget,
+      repetitionPenalty: config?.repetitionPenalty,
     ),
   );
   await _checkMedia(chat, prepared);
@@ -425,8 +435,9 @@ void _reportFailedClose(Object error, StackTrace stack) {
   );
 }
 
-/// Sends [prepared] to [chat] and returns the model's answer, with the usage
-/// its session reports. The caller closes [chat].
+/// Sends [prepared] to [chat] and returns the model's answer, with how the
+/// turn ended and its usage: the turn's numbers, else its session's. The
+/// caller closes [chat].
 Future<ModelResponse> _respond(
   gemma.InferenceChat chat,
   _PreparedRequest prepared,
@@ -462,6 +473,8 @@ Future<ModelResponse> _respond(
   ModelResponse? response;
   Object? failure;
   StackTrace? failureStack;
+  // The messages the turn commits (its calls, with their narration) follow.
+  final historyStart = chat.fullHistory.length;
   try {
     final stopwatch = Stopwatch()..start();
     response = context.streamingRequested
@@ -478,10 +491,11 @@ Future<ModelResponse> _respond(
               }
             },
             stopwatch,
+            historyStart: historyStart,
             cancel: cancel,
             onSendChunkFailure: stop,
           )
-        : await _generateBlocking(chat, stopwatch);
+        : await _generateBlocking(chat, stopwatch, historyStart: historyStart);
   } catch (error, stack) {
     failure = error;
     failureStack = stack;
@@ -544,6 +558,7 @@ Future<ModelResponse> _respond(
   final result = response!;
   final usage = convertUsage(
     _sessionMetrics(_sessionOf(chat)),
+    turn: chat.lastTurnMetrics,
     inputImages: prepared.inputImages,
     inputAudioFiles: prepared.inputAudioFiles,
   );
@@ -580,34 +595,56 @@ gemma.SessionMetrics? _sessionMetrics(gemma.InferenceModelSession? session) {
   }
 }
 
+/// The narrations of the tool calls [chat] committed from [historyStart] on,
+/// in order: what the model wrote before them. Empty on an engine whose chat
+/// does not record its own turns.
+List<String> _narrationsSince(gemma.InferenceChat chat, int historyStart) {
+  final history = chat.fullHistory;
+  return [
+    for (final message in history.skip(historyStart))
+      if (message.type == gemma.MessageType.toolCall) ?message.narration,
+  ];
+}
+
 /// Generates a blocking (non-streaming) response.
 Future<ModelResponse> _generateBlocking(
   gemma.InferenceChat chat,
-  Stopwatch stopwatch,
-) async {
+  Stopwatch stopwatch, {
+  required int historyStart,
+}) async {
   final response = await chat.generateChatResponse();
   final latencyMs = stopwatch.elapsedMilliseconds.toDouble();
+  final finishReason = finishReasonOf(chat.lastTurnEnd);
 
   switch (response) {
     case gemma.TextResponse(:final token):
-      return convertFinalResponse(token, latencyMs: latencyMs);
+      return convertFinalResponse(
+        token,
+        latencyMs: latencyMs,
+        finishReason: finishReason,
+      );
     case final gemma.FunctionCallResponse call:
       return convertFinalResponse(
         '',
         functionCalls: [call],
+        narrations: _narrationsSince(chat, historyStart),
         latencyMs: latencyMs,
+        finishReason: finishReason,
       );
     case gemma.ParallelFunctionCallResponse(:final calls):
       return convertFinalResponse(
         '',
         functionCalls: calls,
+        narrations: _narrationsSince(chat, historyStart),
         latencyMs: latencyMs,
+        finishReason: finishReason,
       );
     case gemma.ThinkingResponse(:final content):
       return convertFinalResponse(
         '',
         reasoningText: content,
         latencyMs: latencyMs,
+        finishReason: finishReason,
       );
   }
 }
@@ -622,6 +659,7 @@ Future<ModelResponse> _generateStreaming(
   gemma.InferenceChat chat,
   void Function(ModelResponseChunk) sendChunk,
   Stopwatch stopwatch, {
+  required int historyStart,
   required CancellationToken? cancel,
   required void Function() onSendChunkFailure,
 }) async {
@@ -653,7 +691,11 @@ Future<ModelResponse> _generateStreaming(
   return convertFinalResponse(
     fullText.toString(),
     functionCalls: functionCalls.isNotEmpty ? functionCalls : null,
+    narrations: functionCalls.isNotEmpty
+        ? _narrationsSince(chat, historyStart)
+        : const [],
     reasoningText: reasoningText.isNotEmpty ? reasoningText.toString() : null,
     latencyMs: stopwatch.elapsedMilliseconds.toDouble(),
+    finishReason: finishReasonOf(chat.lastTurnEnd),
   );
 }

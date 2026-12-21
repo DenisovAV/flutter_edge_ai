@@ -40,11 +40,16 @@ List<String> toolCallRefs(List<gemma.FunctionCallResponse> calls) {
 /// - Function call → [ModelResponse] with [ToolRequestPart], its `ref` the
 ///   call's id, or a numbered ref when it has none ([toolCallRefs])
 /// - Reasoning → prepended [ReasoningPart] before text/tool content
+/// - Narration (what the model wrote before its calls,
+///   `gemma.Message.narration`) → a [TextPart] each, before the
+///   [ToolRequestPart]s
 ModelResponse convertFinalResponse(
   String fullText, {
   List<gemma.FunctionCallResponse>? functionCalls,
+  List<String> narrations = const [],
   String? reasoningText,
   double? latencyMs,
+  FinishReason finishReason = FinishReason.stop,
 }) {
   final content = <Part>[];
 
@@ -53,6 +58,9 @@ ModelResponse convertFinalResponse(
   }
 
   if (functionCalls != null && functionCalls.isNotEmpty) {
+    for (final narration in narrations) {
+      content.add(TextPart(text: narration));
+    }
     final refs = toolCallRefs(functionCalls);
     for (final (index, call) in functionCalls.indexed) {
       content.add(
@@ -70,7 +78,7 @@ ModelResponse convertFinalResponse(
   }
 
   return ModelResponse(
-    finishReason: FinishReason.stop,
+    finishReason: finishReason,
     message: Message(role: Role.model, content: content),
     latencyMs: latencyMs,
   );
@@ -110,26 +118,63 @@ ModelResponseChunk convertStreamChunk(
   return ModelResponseChunk(role: Role.model, content: content);
 }
 
+/// Genkit's finish reason for how core says a turn ended
+/// (`InferenceChat.lastTurnEnd`); null, when the engine cannot say exactly,
+/// is [FinishReason.unknown].
+FinishReason finishReasonOf(gemma.TurnEnd? end) => switch (end) {
+  gemma.TurnEnd.endOfSequence => FinishReason.stop,
+  gemma.TurnEnd.outputLimit ||
+  gemma.TurnEnd.contextLimit => FinishReason.length,
+  gemma.TurnEnd.stopped || gemma.TurnEnd.closed => FinishReason.aborted,
+  null => FinishReason.unknown,
+};
+
 /// Genkit usage for one generation: the engine's token counts where it
 /// reports them, the media the request carried, and the time to first token
 /// and decode speed under `custom`. Null when there is nothing to report.
 ///
+/// [turn] is the turn's own numbers (`InferenceChat.lastTurnMetrics`); when
+/// the engine reports none, [metrics], its session's, are used instead.
 /// A zero is treated as "not reported": an engine that cannot count tokens
 /// returns 0 rather than null.
 GenerationUsage? convertUsage(
   gemma.SessionMetrics? metrics, {
+  gemma.TurnMetrics? turn,
   int inputImages = 0,
   int inputAudioFiles = 0,
 }) {
   int? positive(int? value) => (value != null && value > 0) ? value : null;
+  final int? inputTokens;
+  final int? outputTokens;
+  final int? totalTokens;
+  final double? timeToFirstTokenMs;
+  final double? tokensPerSecond;
+  if (turn != null) {
+    inputTokens = positive(turn.inputTokens);
+    outputTokens = positive(turn.outputTokens);
+    totalTokens = inputTokens != null && outputTokens != null
+        ? inputTokens + outputTokens
+        : null;
+    timeToFirstTokenMs = switch (turn.timeToFirstToken) {
+      final time? => time.inMicroseconds / 1000,
+      null => null,
+    };
+    tokensPerSecond = turn.tokensPerSecond;
+  } else {
+    inputTokens = positive(metrics?.inputTokens);
+    outputTokens = positive(metrics?.outputTokens);
+    totalTokens = positive(metrics?.totalTokens);
+    timeToFirstTokenMs = metrics?.timeToFirstTokenMs;
+    tokensPerSecond = metrics?.tokensPerSecond;
+  }
   final custom = <String, dynamic>{
-    'timeToFirstTokenMs': ?metrics?.timeToFirstTokenMs,
-    'tokensPerSecond': ?metrics?.tokensPerSecond,
+    'timeToFirstTokenMs': ?timeToFirstTokenMs,
+    'tokensPerSecond': ?tokensPerSecond,
   };
   final usage = GenerationUsage(
-    inputTokens: positive(metrics?.inputTokens),
-    outputTokens: positive(metrics?.outputTokens),
-    totalTokens: positive(metrics?.totalTokens),
+    inputTokens: inputTokens,
+    outputTokens: outputTokens,
+    totalTokens: totalTokens,
     inputImages: positive(inputImages),
     inputAudioFiles: positive(inputAudioFiles),
     custom: custom.isEmpty ? null : custom,

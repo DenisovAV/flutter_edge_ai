@@ -45,6 +45,25 @@ abstract class $FlutterEdgeAiModelOptions {
   /// arguments before parsing. When null, flutter_edge_ai uses its default.
   @IntegerField(minimum: 1)
   int? get maxFunctionBufferLength;
+
+  /// Cap on the tokens the model may spend thinking in one reply, passed to
+  /// `openChat(thinkingTokenBudget:)`; needs `enableThinking: true`. Unset,
+  /// the engine's default. An engine without it is UNIMPLEMENTED.
+  @IntegerField(minimum: 1)
+  int? get thinkingTokenBudget;
+
+  /// Penalty on tokens already in the context, passed to
+  /// `openChat(repetitionPenalty:)`: finite and above 0, 1.0 is none. Unset,
+  /// the engine's default. An engine without it is UNIMPLEMENTED.
+  @DoubleField(exclusiveMinimum: 0)
+  double? get repetitionPenalty;
+
+  /// Vision tokens per image, passed to `openChat(visualTokenBudget:)` only
+  /// when the request carries an image; the model decides which values it
+  /// takes (Gemma 4 E2B: 70, 140, 280). An engine without budgets is
+  /// UNIMPLEMENTED.
+  @IntegerField(minimum: 1)
+  int? get visualTokenBudget;
 }
 
 /// The per-request options of `flutterEdgeAi.embedder()`.
@@ -70,6 +89,13 @@ abstract class $FlutterEdgeAiEmbedderOptions {
     ],
   )
   String? get taskType;
+
+  /// Vision tokens per image for this request, set on the documents that
+  /// carry an image (`EmbeddingInput(visionTokensPerImage:)`); unset, the
+  /// embedder's. Vectors made under different budgets differ: store and
+  /// compare only vectors of one budget.
+  @IntegerField(minimum: 1)
+  int? get visionTokensPerImage;
 }
 
 /// The per-request options of `flutterEdgeAi.imageGenerator()`.

@@ -220,6 +220,24 @@ final class FakeInferenceModel extends gemma.InferenceModel {
   /// What core's `openChat` asked the engine for, one per session it opened.
   final List<SessionRequest> sessionRequests = [];
 
+  /// What the last session core opened was asked for, plain or structured.
+  SessionRequest? lastSessionRequest;
+
+  /// Whether the model takes each 2.9.4 session option; without one core
+  /// refuses the option with `UnsupportedError`.
+  bool takesVisualTokenBudget = true;
+  bool takesThinkingTokenBudget = true;
+  bool takesRepetitionPenalty = true;
+
+  @override
+  bool get supportsVisualTokenBudget => takesVisualTokenBudget;
+
+  @override
+  bool get supportsThinkingTokenBudget => takesThinkingTokenBudget;
+
+  @override
+  bool get supportsRepetitionPenalty => takesRepetitionPenalty;
+
   /// The sessions core's `openChat` opened, in order.
   final List<FakeStructuredSession> openedSessions = [];
 
@@ -231,6 +249,7 @@ final class FakeInferenceModel extends gemma.InferenceModel {
   Future<gemma.InferenceModelSession> openEngineSession(
     SessionRequest request,
   ) async {
+    lastSessionRequest = request;
     if (request.responseFormat == null && _pendingPlainChats.isNotEmpty) {
       return _FakeChatSession(_pendingPlainChats.removeAt(0));
     }
@@ -310,6 +329,18 @@ class FakeInferenceChat extends gemma.InferenceChat {
 
   /// Which script was assigned last; the defaults read the same either way.
   bool _streamed = false;
+
+  /// When set, a turn is core's own on the session, which streams these
+  /// tokens as an engine's text, and core parses the calls in it, as on an
+  /// engine without turn hooks (`.litertlm`, MediaPipe, ONNX).
+  List<String>? coreTurnTokens;
+
+  /// How the engine says each turn ended (`ChatTurnHooks.lastTurnEnd`, or
+  /// the exact end of a core turn); null = it cannot say.
+  gemma.TurnEnd? turnEnd = gemma.TurnEnd.endOfSequence;
+
+  /// The numbers the engine reports for each turn; null = none.
+  gemma.TurnMetrics? turnMetrics;
 
   /// Messages received via [addQueryChunk].
   final List<gemma.Message> receivedMessages = [];
@@ -430,8 +461,18 @@ final class _FakeChatSession extends gemma.InferenceModelSession {
   final FakeInferenceChat chat;
 
   @override
-  EngineTurn startTurn() =>
+  EngineTurn startTurn() {
+    final tokens = chat.coreTurnTokens;
+    if (tokens == null) {
       throw StateError('The fake chat supplies responses');
+    }
+    return EngineTurn(
+      text: Stream.fromIterable(tokens),
+      end: Future.value(gemma.TurnEnd.endOfSequence),
+      exactEnd: Future.value(chat.turnEnd),
+      metrics: Future.value(chat.turnMetrics),
+    );
+  }
 
   @override
   Stream<String> getResponseAsync() =>
@@ -522,7 +563,7 @@ final class FakeStructuredSession extends gemma.InferenceModelSession {
       }
     }
 
-    return EngineTurn(text: text(), end: ended.future);
+    return EngineTurn(text: text(), end: ended.future, exactEnd: ended.future);
   }
 
   @override
@@ -558,10 +599,18 @@ final class _FakeTurns extends ChatTurnHooks {
   late final FakeInferenceChat chat;
 
   @override
-  Stream<gemma.ModelResponse> responses(
+  Stream<gemma.ModelResponse>? responses(
     gemma.InferenceModelSession session, {
     required int tokenBuffer,
-  }) => chat._turn();
+  }) => chat.coreTurnTokens == null ? chat._turn() : null;
+
+  @override
+  gemma.TurnEnd? lastTurnEnd(gemma.InferenceModelSession session) =>
+      chat.turnEnd;
+
+  @override
+  gemma.TurnMetrics? lastTurnMetrics(gemma.InferenceModelSession session) =>
+      chat.turnMetrics;
 
   @override
   Future<void>? addQueryChunk(

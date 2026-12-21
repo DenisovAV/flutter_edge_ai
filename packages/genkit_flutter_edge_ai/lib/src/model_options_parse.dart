@@ -5,8 +5,9 @@ import 'flutter_edge_ai_options.dart';
 import 'options_parse.dart';
 
 /// Reads a request's model options, or throws INVALID_ARGUMENT
-/// ([parseOptions]); sampling values no engine can sample with are rejected
-/// as well. That `maxOutputTokens` fits the loaded model's context window is
+/// ([parseOptions]); sampling values no engine can sample with, and a
+/// `thinkingTokenBudget` without `enableThinking: true`, are rejected as
+/// well. That `maxOutputTokens` fits the loaded model's context window is
 /// checked once it is loaded ([checkMaxOutputTokens]).
 Future<FlutterEdgeAiModelOptions?> parseModelOptions(
   Map<String, dynamic>? config,
@@ -29,6 +30,13 @@ Future<FlutterEdgeAiModelOptions?> parseModelOptions(
     // `$e`, not e.message: the message alone does not name the option.
     throw GenkitException(
       'Invalid model config: $e',
+      status: StatusCode.invalidArgument,
+    );
+  }
+  // As core's openChat checks it, before anything loads.
+  if (options.thinkingTokenBudget != null && options.enableThinking != true) {
+    throw GenkitException(
+      'Invalid model config: thinkingTokenBudget needs enableThinking: true.',
       status: StatusCode.invalidArgument,
     );
   }

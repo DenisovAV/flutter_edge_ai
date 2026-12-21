@@ -58,35 +58,15 @@ void _checkParts(Message message, bool Function(Part) allowed, String rule) {
   }
 }
 
-/// Whether the narration-drop notice was printed in this process.
-bool _narrationDropNoticed = false;
-
-/// Says once per process, in release builds too (`print`), that the text of
-/// a model message with tool requests was left out.
-void _noticeNarrationDropped() {
-  if (_narrationDropNoticed) return;
-  _narrationDropNoticed = true;
-  // ignore: avoid_print
-  print(
-    '[genkit_flutter_edge_ai] NOTE: a model message with tool requests also '
-    'had text; the text was dropped from the history sent to the on-device '
-    'model, which keeps a tool-call turn as the calls alone. Said once.',
-  );
-}
-
-/// Lets a test see the once-per-process notice again.
-@visibleForTesting
-void resetNarrationDropNotice() => _narrationDropNoticed = false;
-
 /// Converts Genkit [ModelRequest] messages to flutter_edge_ai [gemma.Message] list.
 ///
 /// Key mapping rules:
 /// - `Role.system` → Skipped (handled via [extractSystemInstruction] + `openChat(systemInstruction:)`)
 /// - `Role.user` → `Message(text: ..., isUser: true, images: ..., audioBytes: ...)`
 /// - `Role.model` → `Message(text: ..., isUser: false)`, or one
-///   `Message.toolCall` when it has tool requests: its text is then dropped
-///   (said once per process), since the model's tool-call turn is the calls
-///   alone; its reasoning is left out, as models do not read their own back
+///   `Message.toolCall` when it has tool requests, its text the call's
+///   `narration`; its reasoning is left out, as models do not read their own
+///   back
 /// - `Role.tool` → one `Message.toolResponse(toolName: ..., response: ...)`
 ///   per tool response: Genkit puts every response of a turn in one message.
 ///
@@ -138,14 +118,11 @@ Future<List<gemma.Message>> convertMessages(
           'Model messages take text and tool requests.',
         );
         final text = _extractText(message.content);
-        final toolCall = _toolCallMessage(message.content);
+        // One tool-call turn, its text the narration, as core records a
+        // call turn: the text as a message of its own would give the
+        // template two model turns in a row.
+        final toolCall = _toolCallMessage(message.content, narration: text);
         if (toolCall != null) {
-          // One tool-call turn, its text dropped (as 0.12, core and LiteRT-LM
-          // record their own calls): flutter_edge_ai renders every model
-          // message as a closed turn, so the text as a message of its own
-          // would give the template two model turns in a row, and a tool-call
-          // message's text is the calls' own rendering.
-          if (text.trim().isNotEmpty) _noticeNarrationDropped();
           result.add(toolCall);
         } else {
           result.add(gemma.Message(text: text, isUser: false));
@@ -622,13 +599,14 @@ Object _transferError(Object error, String host) => switch (error) {
 };
 
 /// The tool requests (function calls) of a model message as one
-/// `Message.toolCall`, or null when it has none.
+/// `Message.toolCall`, or null when it has none. [narration], trimmed, is
+/// its `narration`; null when nothing is left.
 ///
 /// Its text is a JSON object `{"name": ..., "parameters": ...}` for one call
 /// and a JSON array of them for parallel calls. Its calls carry each request's
 /// `ref` as their id, so `ToolResponse.ref` pairs a result with its call; they
 /// are left out when an input is not a JSON object, and the text stands alone.
-gemma.Message? _toolCallMessage(List<Part> parts) {
+gemma.Message? _toolCallMessage(List<Part> parts, {required String narration}) {
   final requests = [
     for (final part in parts)
       if (part.isToolRequest) part.toolRequest!,
@@ -653,9 +631,11 @@ gemma.Message? _toolCallMessage(List<Part> parts) {
       ),
     );
   }
+  final said = narration.trim();
   return gemma.Message.toolCall(
     text: jsonEncode(json.length == 1 ? json.single : json),
     calls: calls,
+    narration: said.isEmpty ? null : said,
   );
 }
 

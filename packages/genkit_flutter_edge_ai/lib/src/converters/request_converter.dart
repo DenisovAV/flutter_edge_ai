@@ -58,35 +58,15 @@ void _checkParts(Message message, bool Function(Part) allowed, String rule) {
   }
 }
 
-/// Whether the narration-drop notice was printed in this process.
-bool _narrationDropNoticed = false;
-
-/// Says once per process, in release builds too (`print`), that the text of
-/// a model message with tool requests was left out.
-void _noticeNarrationDropped() {
-  if (_narrationDropNoticed) return;
-  _narrationDropNoticed = true;
-  // ignore: avoid_print
-  print(
-    '[genkit_flutter_edge_ai] NOTE: a model message with tool requests also '
-    'had text; the text was dropped from the history sent to the on-device '
-    'model, which keeps a tool-call turn as the calls alone. Said once.',
-  );
-}
-
-/// Lets a test see the once-per-process notice again.
-@visibleForTesting
-void resetNarrationDropNotice() => _narrationDropNoticed = false;
-
 /// Converts Genkit [ModelRequest] messages to flutter_edge_ai [gemma.Message] list.
 ///
 /// Key mapping rules:
 /// - `Role.system` → Skipped (handled via [extractSystemInstruction] + `openChat(systemInstruction:)`)
 /// - `Role.user` → `Message(text: ..., isUser: true, images: ..., audioBytes: ...)`
-/// - `Role.model` → `Message(text: ..., isUser: false)`, or one
-///   `Message.toolCall` when it has tool requests: its text is then dropped
-///   (said once per process), since the model's tool-call turn is the calls
-///   alone; its reasoning is left out, as models do not read their own back
+/// - `Role.model` → `Message(text: ..., isUser: false)`, or a
+///   `Message.toolCall` per run of tool requests when it has any, the text
+///   before a run its `narration` (text after the last run joins the last
+///   one's); its reasoning is left out, as models do not read their own back
 /// - `Role.tool` → one `Message.toolResponse(toolName: ..., response: ...)`
 ///   per tool response: Genkit puts every response of a turn in one message.
 ///
@@ -137,18 +117,18 @@ Future<List<gemma.Message>> convertMessages(
           (part) => part.isText || part.isToolRequest || part.isReasoning,
           'Model messages take text and tool requests.',
         );
-        final text = _extractText(message.content);
-        final toolCall = _toolCallMessage(message.content);
-        if (toolCall != null) {
-          // One tool-call turn, its text dropped (as 0.12, core and LiteRT-LM
-          // record their own calls): flutter_edge_ai renders every model
-          // message as a closed turn, so the text as a message of its own
-          // would give the template two model turns in a row, and a tool-call
-          // message's text is the calls' own rendering.
-          if (text.trim().isNotEmpty) _noticeNarrationDropped();
-          result.add(toolCall);
+        // Tool calls, each run of calls with the text before it as its
+        // narration, as core records a call turn: the text as a message of
+        // its own would give the template two model turns in a row.
+        final runs = _toolCallRuns(message.content);
+        if (runs.isEmpty) {
+          result.add(
+            gemma.Message(text: _extractText(message.content), isUser: false),
+          );
         } else {
-          result.add(gemma.Message(text: text, isUser: false));
+          for (final run in runs) {
+            result.add(_toolCallMessage(run, narration: _extractText(run))!);
+          }
         }
       } else if (role == Role.tool) {
         _checkParts(
@@ -621,14 +601,39 @@ Object _transferError(Object error, String host) => switch (error) {
   _ => error,
 };
 
+/// [parts] split into runs of text followed by tool requests: text after a
+/// tool request starts the next run. Text after the last tool request stays
+/// in the last run. Empty when [parts] has no tool request.
+List<List<Part>> _toolCallRuns(List<Part> parts) {
+  final runs = <List<Part>>[];
+  var run = <Part>[];
+  var called = false;
+  for (final part in parts) {
+    if (part.isText && called && part.text!.trim().isNotEmpty) {
+      runs.add(run);
+      run = [];
+      called = false;
+    }
+    if (part.isToolRequest) called = true;
+    run.add(part);
+  }
+  if (called) {
+    runs.add(run);
+  } else if (runs.isNotEmpty) {
+    runs.last.addAll(run);
+  }
+  return runs;
+}
+
 /// The tool requests (function calls) of a model message as one
-/// `Message.toolCall`, or null when it has none.
+/// `Message.toolCall`, or null when it has none. [narration], trimmed, is
+/// its `narration`; null when nothing is left.
 ///
 /// Its text is a JSON object `{"name": ..., "parameters": ...}` for one call
 /// and a JSON array of them for parallel calls. Its calls carry each request's
 /// `ref` as their id, so `ToolResponse.ref` pairs a result with its call; they
 /// are left out when an input is not a JSON object, and the text stands alone.
-gemma.Message? _toolCallMessage(List<Part> parts) {
+gemma.Message? _toolCallMessage(List<Part> parts, {required String narration}) {
   final requests = [
     for (final part in parts)
       if (part.isToolRequest) part.toolRequest!,
@@ -653,9 +658,11 @@ gemma.Message? _toolCallMessage(List<Part> parts) {
       ),
     );
   }
+  final said = narration.trim();
   return gemma.Message.toolCall(
     text: jsonEncode(json.length == 1 ? json.single : json),
     calls: calls,
+    narration: said.isEmpty ? null : said,
   );
 }
 

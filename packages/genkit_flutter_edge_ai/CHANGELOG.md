@@ -1,3 +1,10 @@
+## 0.14.0
+- **Breaking:** `finishReason` follows the turn's end; engines without an exact end say `unknown`, not `stop`.
+- Usage carries the turn's own tokens, time to first token and speed.
+- A call turn's narration comes back as text before its tool requests, and goes in as `narration`.
+- Options `thinkingTokenBudget`, `repetitionPenalty`, `visualTokenBudget` and embedder `visionTokensPerImage`.
+- Requires `flutter_edge_ai` ^2.9.4.
+
 ## 0.13.0
 - **Breaking:** one action per role, each with a loader; load settings left the request options; `trimContext` requires `maxInputTokens` (see MIGRATION).
 - Embeddings with images and audio, image generation, speech-to-text, text-to-speech and deciders.

@@ -13,14 +13,18 @@ import 'request_converter.dart';
 /// an image or audio, a second audio clip, a media part nothing types, and a
 /// document with no text and no media are INVALID_ARGUMENT. Whether the
 /// loaded embedder takes images, audio or a combination is core's answer.
+/// [visionTokensPerImage] goes on the inputs that carry an image.
 Future<List<gemma.EmbeddingInput>> convertDocuments(
   List<DocumentData> documents,
-  MediaDownloads downloads,
-) async {
+  MediaDownloads downloads, {
+  int? visionTokensPerImage,
+}) async {
   final inputs = <gemma.EmbeddingInput>[];
   for (final (index, document) in documents.indexed) {
     downloads.cancel?.throwIfCancelled();
-    inputs.add(await _convert(document, index, downloads));
+    inputs.add(
+      await _convert(document, index, downloads, visionTokensPerImage),
+    );
   }
   return inputs;
 }
@@ -29,6 +33,7 @@ Future<gemma.EmbeddingInput> _convert(
   DocumentData document,
   int index,
   MediaDownloads downloads,
+  int? visionTokensPerImage,
 ) async {
   final text = StringBuffer();
   final images = <Uint8List>[];
@@ -89,5 +94,6 @@ Future<gemma.EmbeddingInput> _convert(
     text: text.isEmpty ? null : text.toString(),
     images: images,
     audio: audio,
+    visionTokensPerImage: images.isEmpty ? null : visionTokensPerImage,
   );
 }

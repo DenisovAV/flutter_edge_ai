@@ -62,13 +62,17 @@ void main() {
       'https://apps.microsoft.com/detail/9wzdncrfj3tj?hl=en-US&gl=US',
       'https://apps.microsoft.com/store/detail/netflix/9WZDNCRFJ3TJ',
     ]) {
-      final s = Submission.parse(_valid({'googlePlayUrl': null, 'microsoftStoreUrl': url}));
+      final s = Submission.parse(_valid({'googlePlayUrl': null, 'microsoftStoreUrl': url, 'appName': 'Netflix'}));
       expect(s.microsoftStoreId, '9WZDNCRFJ3TJ', reason: url);
       expect(s.documentId, 'microsoft:9WZDNCRFJ3TJ');
     }
     expect(
       Submission.parse(
-        _valid({'googlePlayUrl': null, 'microsoftStoreUrl': 'https://apps.microsoft.com/detail/XPDC2RH70K22MN'}),
+        _valid({
+          'googlePlayUrl': null,
+          'microsoftStoreUrl': 'https://apps.microsoft.com/detail/XPDC2RH70K22MN',
+          'appName': 'Example',
+        }),
       ).microsoftStoreId,
       'XPDC2RH70K22MN',
     );
@@ -140,13 +144,14 @@ void main() {
     }
   });
 
-  test('the document id follows the form: a store wins over a download page and a web app', () {
+  test('the document id follows the form: a store, then the web app, then the download page', () {
     final s = Submission.parse(
       _valid({
         'googlePlayUrl': null,
         'microsoftStoreUrl': 'https://apps.microsoft.com/detail/9WZDNCRFJ3TJ',
         'downloadUrl': 'https://github.com/bixat/bixAI-Releases/releases',
         'webAppUrl': 'https://app.example.com',
+        'appName': 'Example',
       }),
     );
     expect(s.documentId, 'microsoft:9WZDNCRFJ3TJ');
@@ -159,7 +164,7 @@ void main() {
           'appName': 'Example',
         }),
       ).documentId,
-      startsWith('download:'),
+      'web:app.example.com',
     );
   });
 
@@ -206,5 +211,117 @@ void main() {
     expect(() => Submission.parse(_valid({'onDevice': 'x' * 501})), _refused('longer than 500'));
     expect(() => Submission.parse(_valid({'appName': 42})), _refused('appName should be text'));
     expect(() => Submission.parse('not a map'), _refused('no fields'));
+  });
+
+  group('control characters', () {
+    test('are refused in every text field', () {
+      for (final field in ['appName', 'email', 'onDevice', 'googlePlayUrl', 'webAppUrl', 'sourceUrl']) {
+        for (final character in ['\u001b', '\u0085', '\u202e']) {
+          final value = switch (field) {
+            'email' => 'dev${character}x@example.com',
+            'googlePlayUrl' => 'https://play.google.com/store/apps/details?id=rw.fl${character}ipper',
+            'webAppUrl' || 'sourceUrl' => 'https://example.com/a${character}b',
+            _ => 'A${character}B',
+          };
+          expect(
+            () => Submission.parse(_valid({field: value})),
+            _refused('$field has control characters'),
+            reason: '$field ${character.codeUnitAt(0).toRadixString(16)}',
+          );
+        }
+      }
+    });
+
+    test('a line break is refused in a one-line field and kept in the description', () {
+      expect(() => Submission.parse(_valid({'appName': 'A\nstatus: approved'})), _refused('appName has control'));
+      expect(
+        Submission.parse(_valid({'onDevice': 'Gemma 3 1B.\nOffline\ttoo.'})).onDevice,
+        'Gemma 3 1B.\nOffline\ttoo.',
+      );
+      expect(() => Submission.parse(_valid({'onDevice': 'Gemma\u001b[2J'})), _refused('onDevice has control'));
+    });
+  });
+
+  test('the same site typed differently is one document', () {
+    String id(String url) =>
+        Submission.parse(_valid({'googlePlayUrl': null, 'webAppUrl': url, 'appName': 'A'})).documentId;
+    final expected = 'web:${Uri.encodeComponent('example.com/app')}';
+    for (final url in [
+      'https://example.com/app',
+      'https://Example.COM/app/',
+      'https://www.example.com/app',
+      'https://example.com/app?utm_source=x',
+      'https://example.com/app#top',
+      'https://example.com:443/app',
+    ]) {
+      expect(id(url), expected, reason: url);
+    }
+    expect(id('https://example.com:8443/app'), isNot(expected));
+    expect(id('https://example.com/App'), isNot(expected));
+  });
+
+  test('a web app wins over a download page on another site, as in the form', () {
+    final s = Submission.parse(
+      _valid({
+        'googlePlayUrl': null,
+        'downloadUrl': 'https://github.com/o/r/releases',
+        'webAppUrl': 'https://app.example.com',
+        'appName': 'A',
+      }),
+    );
+    expect(s.documentId, 'web:app.example.com');
+  });
+
+  test('a store or GitHub link in the web app or download field names the right field', () {
+    final cases = {
+      'https://play.google.com/store/apps/details?id=a.b':
+          'that is a Google Play link: put it in the Google Play field',
+      'https://apps.apple.com/us/app/x/id1': 'that is a App Store link: put it in the App Store field',
+      'https://apps.microsoft.com/detail/9WZDNCRFJ3TJ':
+          'that is a Microsoft Store link: put it in the Microsoft Store field',
+    };
+    for (final MapEntry(key: url, value: message) in cases.entries) {
+      for (final (field, prefix) in [('webAppUrl', 'Web app'), ('downloadUrl', 'Download page')]) {
+        expect(
+          () => Submission.parse(_valid({'googlePlayUrl': null, field: url, 'appName': 'A'})),
+          _refused('$prefix: $message'),
+          reason: '$field $url',
+        );
+      }
+    }
+    expect(
+      () => Submission.parse(_valid({'webAppUrl': 'https://github.com/o/r'})),
+      _refused('Web app: a GitHub link goes in the download page field'),
+    );
+    expect(Submission.parse(_valid({'webAppUrl': 'https://o.github.io/app/'})).webAppUrl?.host, 'o.github.io');
+  });
+
+  test('a GitHub download link to a .git name is refused', () {
+    expect(
+      () => Submission.parse(_valid({'downloadUrl': 'https://github.com/o/r.git/releases'})),
+      _refused('Download page: a GitHub link should look like'),
+    );
+  });
+
+  test('the Microsoft Store does not give a name, so one is needed with it', () {
+    expect(
+      () => Submission.parse(
+        _valid({'googlePlayUrl': null, 'microsoftStoreUrl': 'https://apps.microsoft.com/detail/9WZDNCRFJ3TJ'}),
+      ),
+      _refused("Give the app's name"),
+    );
+  });
+
+  test("the app's name is needed with only a GitHub Releases page or only a site", () {
+    for (final url in ['https://github.com/o/r/releases', 'https://example.com/get']) {
+      expect(
+        () => Submission.parse(_valid({'googlePlayUrl': null, 'downloadUrl': url})),
+        _refused("Give the app's name"),
+      );
+      expect(
+        Submission.parse(_valid({'googlePlayUrl': null, 'downloadUrl': url, 'appName': 'A'})).appName,
+        'A',
+      );
+    }
   });
 }

@@ -53,14 +53,16 @@ class Submission {
     if (packages is! List || packages.isEmpty || !packages.every(showcasePackages.contains)) {
       throw SubmissionException('Choose flutter_edge_ai, flutter_gemma or both.');
     }
-    final onDevice = _optionalString(data, 'onDevice', maxLength: 500);
+    final onDevice = _optionalString(data, 'onDevice', maxLength: 500, multiline: true);
     if (onDevice == null) throw SubmissionException('Say what the app runs on the device.');
     final email = _optionalString(data, 'email', maxLength: 254);
     if (email == null || !_email.hasMatch(email)) throw SubmissionException('Give an email address to reach you at.');
     if (data['isDeveloper'] != true) throw SubmissionException('Only the app\'s developer or publisher can submit it.');
     if (data['consent'] != true) throw SubmissionException('Agree to show the app on the showcase.');
     final appName = _optionalString(data, 'appName', maxLength: 100);
-    if (appName == null && googlePlayUrl == null && appStoreUrl == null && microsoftStoreUrl == null) {
+    // Google Play and the App Store pages name the app; the Microsoft Store
+    // page is only checked for a 200, so it names nothing, as a site does.
+    if (appName == null && googlePlayUrl == null && appStoreUrl == null) {
       throw SubmissionException('Give the app\'s name: without a store link there is no name to show.');
     }
     return Submission._(
@@ -68,7 +70,7 @@ class Submission {
       appStoreId: appStore?.id,
       appStoreCountry: appStore?.country,
       microsoftStoreId: microsoftStoreUrl == null ? null : parseMicrosoftStoreUrl(microsoftStoreUrl),
-      webAppUrl: webAppUrl == null ? null : parseHttpsUrl(webAppUrl, 'web app'),
+      webAppUrl: webAppUrl == null ? null : parseWebAppUrl(webAppUrl),
       download: downloadUrl == null ? null : parseDownloadUrl(downloadUrl),
       appName: appName,
       packages: {for (final p in packages) p as String},
@@ -113,31 +115,30 @@ class Submission {
 
   /// One document per app, so a second submission of the same app is
   /// refused instead of stored twice. The first link in the form's order
-  /// names it: Google Play, the App Store, the Microsoft Store, the download
-  /// page, the web app. A site's link is encoded, since a document id has no
+  /// names it: Google Play, the App Store, the Microsoft Store, the web app,
+  /// the download page. A site's link is encoded, since a document id has no
   /// `/`.
   String get documentId {
     if (googlePlayId case final id?) return 'play:$id';
     if (appStoreId case final id?) return 'appstore:$id';
     if (microsoftStoreId case final id?) return 'microsoft:$id';
-    switch (download) {
-      case GitHubReleases(:final owner, :final repo):
-        return 'github:${owner.toLowerCase()}:${repo.toLowerCase()}';
-      case DownloadSite(:final url):
-        return 'download:${Uri.encodeComponent(_siteKey(url))}';
-      case null:
-    }
-    return 'web:${Uri.encodeComponent(_siteKey(webAppUrl!))}';
-  }
-
-  /// A site's link without its scheme, with its host in lower case and
-  /// without a final `/`, so the same page typed twice is one document.
-  static String _siteKey(Uri url) {
-    final rest = url.replace(scheme: 'https', host: url.host.toLowerCase()).toString().substring('https://'.length);
-    return rest.endsWith('/') ? rest.substring(0, rest.length - 1) : rest;
+    if (webAppUrl case final url?) return 'web:${Uri.encodeComponent(siteKey(url))}';
+    return switch (download!) {
+      GitHubReleases(:final owner, :final repo) => 'github:${owner.toLowerCase()}:${repo.toLowerCase()}',
+      DownloadSite(:final url) => 'download:${Uri.encodeComponent(siteKey(url))}',
+    };
   }
 
   static final _email = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+}
+
+/// A site's link as one key for the same page however it is typed: the host
+/// in lower case and without `www.`, the path without a final `/`, and no
+/// scheme, query or fragment.
+String siteKey(Uri url) {
+  final host = url.host.toLowerCase();
+  final path = url.path.endsWith('/') ? url.path.substring(0, url.path.length - 1) : url.path;
+  return '${host.startsWith('www.') ? host.substring(4) : host}${url.hasPort ? ':${url.port}' : ''}$path';
 }
 
 /// The application id from a Google Play details link, or
@@ -186,8 +187,11 @@ GitHubSource parseGitHubUrl(String url) {
       uri.host != 'github.com' ||
       segments.length < 2 ||
       !_owner.hasMatch(segments[0]) ||
-      !_repo.hasMatch(segments[1]) ||
-      (segments.length > 2 && (segments[2] != 'tree' || segments.length < 4))) {
+      !_isRepo(segments[1]) ||
+      (segments.length > 2 && (segments[2] != 'tree' || segments.length < 4)) ||
+      // The ref and the folder go into raw.githubusercontent.com's path, so
+      // a `..` or an encoded `/` in them would read another repository.
+      !segments.skip(3).every(_isPathSegment)) {
     throw SubmissionException('The GitHub link should look like https://github.com/<owner>/<repo>');
   }
   final repo = segments[1].endsWith('.git') ? segments[1].substring(0, segments[1].length - 4) : segments[1];
@@ -222,6 +226,33 @@ String parseMicrosoftStoreUrl(String url) {
   }
   return id;
 }
+
+/// The web app's link, or [SubmissionException]: an https site that is not
+/// a store's or GitHub's.
+Uri parseWebAppUrl(String url) {
+  final uri = parseHttpsUrl(url, 'web app');
+  _refuseStoreHost(uri, 'Web app');
+  if (_isGitHub(uri)) {
+    throw SubmissionException(
+      'Web app: a GitHub link goes in the download page field (its releases) or the source code field.',
+    );
+  }
+  return uri;
+}
+
+/// A link to a store in a field for a site: [SubmissionException] naming the
+/// store's own field.
+void _refuseStoreHost(Uri uri, String field) {
+  final store = switch (uri.host.toLowerCase()) {
+    'play.google.com' => 'Google Play',
+    'apps.apple.com' || 'itunes.apple.com' => 'App Store',
+    'apps.microsoft.com' => 'Microsoft Store',
+    _ => null,
+  };
+  if (store != null) throw SubmissionException('$field: that is a $store link: put it in the $store field.');
+}
+
+bool _isGitHub(Uri uri) => const {'github.com', 'www.github.com'}.contains(uri.host.toLowerCase());
 
 /// An https link to a site, or [SubmissionException] naming [what].
 Uri parseHttpsUrl(String url, String what) {
@@ -259,13 +290,17 @@ class DownloadSite extends DownloadPage {
 /// is not a download page.
 DownloadPage parseDownloadUrl(String url) {
   final uri = parseHttpsUrl(url, 'download page');
-  if (uri.host != 'github.com' && uri.host != 'www.github.com') return DownloadSite(uri);
+  _refuseStoreHost(uri, 'Download page');
+  if (!_isGitHub(uri)) return DownloadSite(uri);
   final segments = [...uri.pathSegments.where((s) => s.isNotEmpty)];
   if (segments.length < 3 ||
       segments[2] != 'releases' ||
       !_owner.hasMatch(segments[0]) ||
-      !_repo.hasMatch(segments[1])) {
-    throw SubmissionException('A GitHub download link should look like https://github.com/<owner>/<repo>/releases');
+      !_isRepo(segments[1]) ||
+      segments[1].endsWith('.git')) {
+    throw SubmissionException(
+      'Download page: a GitHub link should look like https://github.com/<owner>/<repo>/releases',
+    );
   }
   return GitHubReleases(segments[0], segments[1]);
 }
@@ -283,12 +318,31 @@ final _appStoreId = RegExp(r'^id(\d{1,12})$');
 final _owner = RegExp(r'^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$');
 final _repo = RegExp(r'^[A-Za-z0-9._-]{1,100}$');
 
-String? _optionalString(Map<Object?, Object?> data, String field, {required int maxLength}) {
+bool _isRepo(String name) => _repo.hasMatch(name) && name != '.' && name != '..';
+
+/// A segment of a ref or a folder: no `.` or `..`, and nothing a URL path
+/// treats as structure (`/`, `%`, `?`, `#`).
+bool _isPathSegment(String segment) => _pathSegment.hasMatch(segment) && segment != '.' && segment != '..';
+
+final _pathSegment = RegExp(r'^[A-Za-z0-9._-]+$');
+
+/// C0 and C1 control characters, line and paragraph separators, and the
+/// bidirectional overrides: none belongs in a field, and in the review
+/// script's terminal they could rewrite what is shown.
+final controlCharacters = RegExp(r'[\x00-\x1F\x7F-\x9F\u2028\u2029\u202A-\u202E\u2066-\u2069]');
+
+/// [controlCharacters] without tab and line breaks, for a text area.
+final _multilineControl = RegExp(r'[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\u2028\u2029\u202A-\u202E\u2066-\u2069]');
+
+String? _optionalString(Map<Object?, Object?> data, String field, {required int maxLength, bool multiline = false}) {
   final value = data[field];
   if (value == null) return null;
   if (value is! String) throw SubmissionException('$field should be text.');
   final trimmed = value.trim();
   if (trimmed.isEmpty) return null;
   if (trimmed.length > maxLength) throw SubmissionException('$field is longer than $maxLength characters.');
+  if ((multiline ? _multilineControl : controlCharacters).hasMatch(trimmed)) {
+    throw SubmissionException('$field has control characters.');
+  }
   return trimmed;
 }

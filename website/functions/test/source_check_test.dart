@@ -82,6 +82,12 @@ void main() {
         'https://github.com/owner/repo/blob/main/pubspec.yaml',
         'https://github.com/owner/repo/tree',
         'https://github.com/-owner/repo',
+        // An encoded `/` or `..` in the ref or the folder would read another
+        // repository's pubspec through raw.githubusercontent.com.
+        'https://github.com/o/r/tree/..%2F..%2Fevil%2Fr/HEAD',
+        'https://github.com/o/r/tree/main/a%2F..%2F..%2F..%2Fevil%2Fr%2FHEAD',
+        'https://github.com/o/r/tree/main/x%3Fa',
+        'https://github.com/o/r/tree/main/x%2523y',
       ]) {
         expect(() => parseGitHubUrl(url), _refused('GitHub link'), reason: url);
       }
@@ -134,19 +140,46 @@ void main() {
     test('refuses a repository whose pubspecs do not depend on the packages', () async {
       await expectLater(
         _check({'o/r/HEAD/pubspec.yaml': _other}, tree: ['pubspec.yaml', 'tool/pubspec.yaml']).find(repo),
-        _refused('No pubspec.yaml in o/r depends on'),
+        _refused('Source code: no pubspec.yaml in o/r depends on'),
       );
     });
 
     test('refuses a repository that is not public', () async {
-      await expectLater(_check({}, treeStatus: 404).find(repo), _refused('GitHub has no public repository o/r'));
+      await expectLater(
+        _check({}, treeStatus: 404).find(repo),
+        _refused('Source code: GitHub has no public repository o/r'),
+      );
     });
 
     test('a rate-limited API is GitHub being unavailable, not a refusal', () async {
       await expectLater(
         _check({'o/r/HEAD/pubspec.yaml': _other}, treeStatus: 403).find(repo),
-        throwsA(isA<StoreUnavailableException>().having((e) => e.service, 'service', 'GitHub')),
+        throwsA(isA<StoreUnavailableException>().having((e) => e.service, 'service', Service.gitHubSource)),
       );
+    });
+
+    test('refuses a pubspec over 256 KB without reading the rest', () async {
+      final big = '$_app\n${'#' * (300 * 1024)}';
+      await expectLater(
+        _check({'o/r/HEAD/pubspec.yaml': big}).find(repo),
+        _refused('Source code: pubspec.yaml in o/r is larger than 256 KB'),
+      );
+    });
+
+    test('refuses a pubspec over 256 KB sent without a length', () async {
+      final check = SourceCheck(
+        MockClient.streaming((request, _) async {
+          Stream<List<int>> body() async* {
+            yield utf8.encode(_app);
+            for (var i = 0; i < 5; i++) {
+              yield List.filled(64 * 1024, 0x23);
+            }
+          }
+
+          return http.StreamedResponse(body(), 200);
+        }),
+      );
+      await expectLater(check.find(repo), _refused('Source code: pubspec.yaml in o/r is larger than 256 KB'));
     });
   });
 }

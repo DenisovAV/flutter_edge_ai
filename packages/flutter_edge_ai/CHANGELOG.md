@@ -1,5 +1,6 @@
 ## Unreleased
 - `ImageTokenizer.validateImageTokens` counts one image once (#1047).
+- A DeepSeek image is matched by the close tag its prompt writes (#1050).
 
 ## 2.9.4
 - `openSession` and `openChat` take an optional `visualTokenBudget` per image, on engines that support it (#1038).

@@ -34,4 +34,21 @@ void main() {
       expect(ImageTokenizer.validateImageTokens('just words', 1), isFalse);
     });
   });
+
+  group('ImageTokenizer.validateImageTokens, DeepSeek prompt', () {
+    // What _createDeepSeekImagePrompt writes: the close tag is <｜/image｜>,
+    // and the image here is short enough that its Base64 cannot stand in for
+    // the tag.
+    test('a DeepSeek tagged image counts, short Base64 or not', () {
+      const prompt = '<｜User｜>look<｜image｜>abc<｜/image｜><｜Assistant｜>';
+      expect(ImageTokenizer.validateImageTokens(prompt, 1), isTrue);
+    });
+
+    test('two DeepSeek tagged images satisfy two', () {
+      const prompt =
+          '<｜User｜>a<｜image｜>abc<｜/image｜>'
+          'b<｜image｜>def<｜/image｜><｜Assistant｜>';
+      expect(ImageTokenizer.validateImageTokens(prompt, 2), isTrue);
+    });
+  });
 }

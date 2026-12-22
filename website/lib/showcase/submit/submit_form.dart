@@ -6,6 +6,12 @@ import 'submit_api.dart';
 
 enum _Phase { editing, sending, sent }
 
+/// The function's own refusals, word for word (`website/functions`; a test
+/// keeps them equal), so the form and the function say the same.
+const missingLinkMessage =
+    'Give at least one link: Google Play, the App Store, the Microsoft Store, a web app or a download page.';
+const missingNameMessage = "Give the app's name: only a Google Play or App Store link gives one.";
+
 /// The form on `/showcase/submit`. It sends the fields to the
 /// `submitShowcaseApp` function, which checks them again, finds the app in
 /// its stores and on GitHub Releases and stores the submission for review.
@@ -51,10 +57,12 @@ class ShowcaseSubmitFormState extends State<ShowcaseSubmitForm> {
       _webAppUrl,
       _downloadUrl,
     ].every((typed) => typed.trim().isEmpty)) {
-      setState(
-        () => _error =
-            'Give at least one link: Google Play, the App Store, the Microsoft Store, a web app or a download page.',
-      );
+      setState(() => _error = missingLinkMessage);
+      return;
+    }
+    // Google Play and the App Store name the app; the other links do not.
+    if (_appName.trim().isEmpty && _googlePlayUrl.trim().isEmpty && _appStoreUrl.trim().isEmpty) {
+      setState(() => _error = missingNameMessage);
       return;
     }
     if (_packages.isEmpty) {
@@ -166,10 +174,10 @@ class ShowcaseSubmitFormState extends State<ShowcaseSubmitForm> {
         ),
         _text(
           id: 'ss-name',
-          caption: 'App name (optional)',
+          caption: 'App name',
           value: _appName,
           maxLength: 100,
-          hint: 'Leave it empty to use the name in the store. Needed without a store link.',
+          hint: 'Needed unless you give a Google Play or App Store link, whose name is used when this is empty.',
           onInput: (v) => _appName = v,
         ),
         _text(

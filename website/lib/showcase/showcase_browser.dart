@@ -91,6 +91,15 @@ class ShowcaseBrowserState extends State<ShowcaseBrowser> {
         ),
         _control('sc-sort-caption', 'Sort by', ShowcaseSort.values, _sort, (value) => _sort = value),
       ]),
+      // Read out when a filter changes the grid, which a screen reader does
+      // not otherwise notice.
+      p(
+        classes: 'sc-count',
+        attributes: {'aria-live': 'polite'},
+        [
+          Component.text('${apps.length} ${apps.length == 1 ? 'app' : 'apps'}'),
+        ],
+      ),
       div(classes: 'sc-grid', [
         for (var i = 0; i < apps.length; i++) _appCard(apps[i], 'sc-app-$i'),
         _yourAppCard(),
@@ -127,9 +136,12 @@ class ShowcaseBrowserState extends State<ShowcaseBrowser> {
   /// glow behind it is the same icon, blurred, so it takes the icon's colours.
   /// Every badge link describes itself with the app's name: their own names
   /// repeat from card to card.
+  ///
+  /// Keyed by the app's name, so a new filter or order moves a card instead
+  /// of reusing it for another app (and reloading its icon).
   static Component _appCard(ShowcaseApp app, String nameId) {
     final describedByName = {..._external, 'aria-describedby': nameId};
-    return article(classes: 'sc-card', [
+    return article(key: ValueKey(app.name), classes: 'sc-card', [
       div(
         classes: 'sc-icon-wrap',
         styles: Styles(raw: {'--sc-icon': 'url("${app.icon}")'}),
@@ -199,11 +211,16 @@ class ShowcaseBrowserState extends State<ShowcaseBrowser> {
         146,
       ),
       WebAppListing() => a(href: listing.url, classes: 'sc-button', attributes: attributes, [Component.text('Open')]),
-      DownloadListing(:final gitHubDownloads) => div(classes: 'sc-badge-group', [
+      GitHubReleasesListing(:final downloads) => div(classes: 'sc-badge-group', [
         a(href: listing.url, classes: 'sc-button', attributes: attributes, [Component.text('Download')]),
-        if (gitHubDownloads != null)
-          span(classes: 'sc-downloads', [Component.text('${_count(gitHubDownloads)} GitHub downloads')]),
+        span(classes: 'sc-downloads', [Component.text('${_count(downloads)} GitHub downloads')]),
       ]),
+      DownloadSiteListing() => a(
+        href: listing.url,
+        classes: 'sc-button',
+        attributes: attributes,
+        [Component.text('Download')],
+      ),
     };
   }
 
@@ -306,6 +323,12 @@ class ShowcaseBrowserState extends State<ShowcaseBrowser> {
     ),
     css('.sc-control-caption').styles(
       margin: Margin.only(right: 0.25.rem),
+      color: Brand.white50,
+      fontFamily: Brand.fontSans,
+      fontSize: 0.85.rem,
+    ),
+    css('.sc-count').styles(
+      margin: Margin.only(top: 1.rem),
       color: Brand.white50,
       fontFamily: Brand.fontSans,
       fontSize: 0.85.rem,

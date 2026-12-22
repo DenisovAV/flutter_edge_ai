@@ -1,7 +1,8 @@
 /// The apps on the `/showcase` page and the two orders it shows them in.
 ///
-/// Plain Dart, no Jaspr, like `maintainers.dart`. The page sorts the apps
-/// while it is pre-rendered, so sorting on the deployed page needs no script.
+/// Plain Dart, no Jaspr, like `maintainers.dart`, so `dart test` checks the
+/// list. The page is pre-rendered in the downloads order; its platform
+/// filter and name order run in the browser (`ShowcaseBrowser`).
 library;
 
 /// A platform an app runs on, in the order the page shows them.
@@ -50,12 +51,7 @@ class ShowcaseApp {
   AppStoreListing? get appStore => _first<AppStoreListing>();
 
   /// The first GitHub Releases page among [listings], if any.
-  DownloadListing? get gitHubReleases {
-    for (final l in listings) {
-      if (l is DownloadListing && l.gitHubDownloads != null) return l;
-    }
-    return null;
-  }
+  GitHubReleasesListing? get gitHubReleases => _first<GitHubReleasesListing>();
 
   T? _first<T extends ShowcaseListing>() {
     for (final l in listings) {
@@ -147,29 +143,36 @@ class WebAppListing extends ShowcaseListing {
 }
 
 /// A page to download the app from: GitHub Releases or the author's site.
-class DownloadListing extends ShowcaseListing {
-  /// `https://github.com/<repository>/releases`. [downloads] is the sum of
-  /// `download_count` over every asset of every release, from the GitHub
-  /// API, read on the date in [showcaseApps]'s comment.
-  const DownloadListing.gitHubReleases(
-    String repository, {
-    required this.platforms,
-    required int downloads,
-  }) : url = 'https://github.com/$repository/releases',
-       gitHubDownloads = downloads;
-
-  /// A download page on the author's own site, which publishes no count.
-  const DownloadListing.site(this.url, {required this.platforms}) : gitHubDownloads = null;
-
-  @override
-  final String url;
+sealed class DownloadListing extends ShowcaseListing {
+  const DownloadListing({required this.platforms});
 
   /// The platforms the downloads are built for.
   @override
   final Set<ShowcasePlatform> platforms;
+}
 
-  /// Set for GitHub Releases only.
-  final int? gitHubDownloads;
+/// `https://github.com/<owner>/<repo>/releases`.
+class GitHubReleasesListing extends DownloadListing {
+  const GitHubReleasesListing(this.owner, this.repo, {required super.platforms, required this.downloads});
+
+  final String owner;
+
+  final String repo;
+
+  /// The sum of `download_count` over every asset of every release, from the
+  /// GitHub API, read on the date in [showcaseApps]'s comment.
+  final int downloads;
+
+  @override
+  String get url => 'https://github.com/$owner/$repo/releases';
+}
+
+/// A download page on the author's own site, which publishes no count.
+class DownloadSiteListing extends DownloadListing {
+  const DownloadSiteListing(this.url, {required super.platforms});
+
+  @override
+  final String url;
 }
 
 /// Store figures as of 2026-11-07; Shots Studio, Fluwix, Focusara, uniun and
@@ -280,18 +283,12 @@ const showcaseApps = <ShowcaseApp>[
     name: 'bixAI',
     icon: '/images/showcase/bixat.bixai-1.png',
     listings: [
-      DownloadListing.gitHubReleases(
-        'bixat/BixAI',
+      GitHubReleasesListing(
+        'bixat',
+        'BixAI',
         platforms: {ShowcasePlatform.macos, ShowcasePlatform.windows, ShowcasePlatform.linux},
         downloads: 18,
       ),
-    ],
-  ),
-  ShowcaseApp(
-    name: 'Gemma-San',
-    icon: '/images/showcase/thecodedaniel.gemma_san-1.png',
-    listings: [
-      DownloadListing.gitHubReleases('TheCodeDaniel/gemma_san', platforms: {ShowcasePlatform.android}, downloads: 7),
     ],
   ),
   ShowcaseApp(
@@ -299,8 +296,9 @@ const showcaseApps = <ShowcaseApp>[
     icon: '/images/showcase/9PJ4NR9XL3ZQ-1.png',
     listings: [
       MicrosoftStoreListing('9PJ4NR9XL3ZQ'),
-      DownloadListing.gitHubReleases(
-        'invented-pro/octodo',
+      GitHubReleasesListing(
+        'invented-pro',
+        'octodo',
         platforms: {ShowcasePlatform.macos, ShowcasePlatform.windows, ShowcasePlatform.linux},
         downloads: 1171,
       ),
@@ -311,9 +309,16 @@ const showcaseApps = <ShowcaseApp>[
     icon: '/images/showcase/spendrix.web.app-1.png',
     listings: [
       WebAppListing('https://spendrix.web.app/app/'),
-      DownloadListing.gitHubReleases(
-        'kafle1/spendrix',
-        platforms: {ShowcasePlatform.android, ShowcasePlatform.macos, ShowcasePlatform.windows, ShowcasePlatform.linux},
+      GitHubReleasesListing(
+        'kafle1',
+        'spendrix',
+        platforms: {
+          ShowcasePlatform.android,
+          ShowcasePlatform.ios,
+          ShowcasePlatform.macos,
+          ShowcasePlatform.windows,
+          ShowcasePlatform.linux,
+        },
         downloads: 324,
       ),
     ],
@@ -322,22 +327,23 @@ const showcaseApps = <ShowcaseApp>[
     name: 'PokiTavern',
     icon: '/images/showcase/poki.omate.net-1.png',
     listings: [
-      DownloadListing.site('https://poki.omate.net/#download', platforms: {ShowcasePlatform.android}),
+      DownloadSiteListing('https://poki.omate.net/#download', platforms: {ShowcasePlatform.android}),
     ],
   ),
   ShowcaseApp(
     name: 'GemMate',
     icon: '/images/showcase/linyeping.gemmate-1.png',
     listings: [
-      DownloadListing.gitHubReleases('linyeping/GemMate', platforms: {ShowcasePlatform.android}, downloads: 1965),
+      GitHubReleasesListing('linyeping', 'GemMate', platforms: {ShowcasePlatform.android}, downloads: 1965),
     ],
   ),
   ShowcaseApp(
     name: 'KapyNotes',
     icon: '/images/showcase/kapybara-org.kapynotes-app-1.png',
     listings: [
-      DownloadListing.gitHubReleases(
-        'kapybara-org/kapynotes-app',
+      GitHubReleasesListing(
+        'kapybara-org',
+        'kapynotes-app',
         platforms: {ShowcasePlatform.macos, ShowcasePlatform.windows, ShowcasePlatform.linux},
         downloads: 1544,
       ),
@@ -347,21 +353,21 @@ const showcaseApps = <ShowcaseApp>[
     name: 'pckt',
     icon: '/images/showcase/pritam-ravani.pckt-1.png',
     listings: [
-      DownloadListing.gitHubReleases('pritam-ravani/pckt', platforms: {ShowcasePlatform.android}, downloads: 377),
+      GitHubReleasesListing('pritam-ravani', 'pckt', platforms: {ShowcasePlatform.android}, downloads: 377),
     ],
   ),
   ShowcaseApp(
     name: 'Holt',
     icon: '/images/showcase/cedar-panda.holt-1.png',
     listings: [
-      DownloadListing.gitHubReleases('cedar-panda/Holt', platforms: {ShowcasePlatform.android}, downloads: 330),
+      GitHubReleasesListing('cedar-panda', 'Holt', platforms: {ShowcasePlatform.android}, downloads: 330),
     ],
   ),
   ShowcaseApp(
     name: 'wakaranai',
     icon: '/images/showcase/sayuri128.wakaranai-1.png',
     listings: [
-      DownloadListing.gitHubReleases('Sayuri128/wakaranai', platforms: {ShowcasePlatform.android}, downloads: 249),
+      GitHubReleasesListing('Sayuri128', 'wakaranai', platforms: {ShowcasePlatform.android}, downloads: 249),
     ],
   ),
   ShowcaseApp(
@@ -369,14 +375,14 @@ const showcaseApps = <ShowcaseApp>[
     icon: '/images/showcase/finestcrtn.kotobashu-1.png',
     // Its desktop builds run no model on the device; only Android's does.
     listings: [
-      DownloadListing.gitHubReleases('finestcrtn/kotobashu', platforms: {ShowcasePlatform.android}, downloads: 131),
+      GitHubReleasesListing('finestcrtn', 'kotobashu', platforms: {ShowcasePlatform.android}, downloads: 131),
     ],
   ),
   ShowcaseApp(
     name: 'Nova Assistant',
     icon: '/images/showcase/involvex.nova-assistant-1.png',
     listings: [
-      DownloadListing.gitHubReleases('involvex/nova-assistant', platforms: {ShowcasePlatform.android}, downloads: 103),
+      GitHubReleasesListing('involvex', 'nova-assistant', platforms: {ShowcasePlatform.android}, downloads: 103),
     ],
   ),
 ];
@@ -402,7 +408,7 @@ int compareByName(ShowcaseApp a, ShowcaseApp b) => a.name.toLowerCase().compareT
           )),
     );
   }
-  if (app.gitHubReleases?.gitHubDownloads case final downloads?) return (tier: 2, count: downloads);
+  if (app.gitHubReleases case final releases?) return (tier: 2, count: releases.downloads);
   return (tier: 3, count: 0);
 }
 
@@ -416,8 +422,11 @@ int compareByDownloads(ShowcaseApp a, ShowcaseApp b) {
 }
 
 /// Throws [StateError], which fails the build, for an app without a listing,
-/// an App Store listing on another platform than iOS or macOS, or an app
-/// that lacks the figure it is ordered by.
+/// a listing without a platform or an https link, an App Store listing on
+/// another platform than iOS or macOS, a GitHub repository that cannot be
+/// one, a download site on GitHub (its releases are a
+/// [GitHubReleasesListing], counted), or an app that lacks the figure it is
+/// ordered by.
 ///
 /// The comparison reads an app's figure only when it meets another app, so
 /// a single app without it would otherwise pass.
@@ -426,6 +435,18 @@ void checkShowcaseApps(List<ShowcaseApp> apps) {
     if (app.listings.isEmpty) throw StateError('${app.name} has no listing');
     for (final listing in app.listings) {
       if (listing.platforms.isEmpty) throw StateError('${app.name}: ${listing.url} names no platform');
+      final url = Uri.tryParse(listing.url);
+      if (url == null || url.scheme != 'https' || url.host.isEmpty) {
+        throw StateError('${app.name}: ${listing.url} is not an https link');
+      }
+      switch (listing) {
+        case GitHubReleasesListing(:final owner, :final repo)
+            when !_gitHubOwner.hasMatch(owner) || !_gitHubRepo.hasMatch(repo) || repo == '.' || repo == '..':
+          throw StateError('${app.name}: $owner/$repo is not a GitHub repository');
+        case DownloadSiteListing() when url.host == 'github.com' || url.host == 'www.github.com':
+          throw StateError('${app.name}: ${listing.url} is on GitHub: list its releases as a GitHubReleasesListing');
+        default:
+      }
       if (listing is AppStoreListing &&
           !listing.platforms.every(
             (p) => p == ShowcasePlatform.ios || p == ShowcasePlatform.macos,
@@ -445,3 +466,6 @@ List<ShowcaseApp> byDownloads(List<ShowcaseApp> apps) {
 
 /// [apps] in the order of [compareByName].
 List<ShowcaseApp> byName(List<ShowcaseApp> apps) => [...apps]..sort(compareByName);
+
+final _gitHubOwner = RegExp(r'^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$');
+final _gitHubRepo = RegExp(r'^[A-Za-z0-9._-]{1,100}$');

@@ -38,6 +38,17 @@ void main() {
       expect(ImageTokenizer.validateImageTokens(prompt, 2), isFalse);
     });
 
+    test('image_data without a data value carries no image', () {
+      expect(
+        ImageTokenizer.validateImageTokens('{"image_data":{}}', 1),
+        isFalse,
+      );
+      expect(
+        ImageTokenizer.validateImageTokens('the image_data field', 1),
+        isFalse,
+      );
+    });
+
     test('a DeepSeek image counts once, two count two', () {
       final one = '<｜User｜>look<｜image｜>$base64<｜/image｜><｜Assistant｜>';
       expect(ImageTokenizer.validateImageTokens(one, 1), isTrue);

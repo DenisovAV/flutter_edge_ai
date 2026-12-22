@@ -142,7 +142,8 @@ What changes on `.litertlm`:
 - `maxTokens` is raised to 1024 on the CPU and the GPU;
   `maxOutputTokens` caps the reply.
 - Unset sampling comes from the model file.
-- LoRA is a `.litertlm` adapter, not `.task` ranks.
+- LoRA is a `.tflite` LoRA adapter for a `.litertlm` exported with LoRA input
+  signatures, passed as the session's `loraPath`, not `.task` ranks.
 - Response formats and tool choice work.
 - The iOS GPU runs it (a `.task` on the iOS GPU did not load).
 

@@ -1,8 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
-import 'package:flutter_edge_ai/src/interface.dart' show InferenceModel;
 import 'package:flutter_edge_ai/src/registry/engine_registry.dart';
-import 'package:flutter_edge_ai/src/registry/inference_engine_provider.dart';
 import 'package:flutter_edge_ai/src/registry/multi_model_engine.dart';
 import 'package:flutter_edge_ai/src/registry/runtime_config.dart';
 import 'package:flutter_test/flutter_test.dart';

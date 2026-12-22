@@ -57,7 +57,8 @@ class AppStoreListing {
   final int? ratings;
 }
 
-/// Store figures as of 2026-11-07.
+/// Store figures as of 2026-11-07; Shots Studio, Fluwix, Focusara, uniun and
+/// 토모토모 as of 2026-12-22.
 const showcaseApps = <ShowcaseApp>[
   ShowcaseApp(
     name: 'LocalMind: Ollama & LM Studio',
@@ -117,6 +118,32 @@ const showcaseApps = <ShowcaseApp>[
     icon: '/images/showcase/com.odibillz.offroad-1.png',
     googlePlay: GooglePlayListing('com.odibillz.offroad', installs: 5),
     appStore: AppStoreListing('https://apps.apple.com/us/app/offroad-offline-ai/id6778114511'),
+  ),
+  ShowcaseApp(
+    name: 'Shots Studio',
+    icon: '/images/showcase/com.ansah.shots_studio-1.png',
+    googlePlay: GooglePlayListing('com.ansah.shots_studio', installs: 5000),
+  ),
+  ShowcaseApp(
+    name: 'Fluwix: Flutter Showcases',
+    icon: '/images/showcase/com.fluwix-1.png',
+    googlePlay: GooglePlayListing('com.fluwix', installs: 100),
+  ),
+  ShowcaseApp(
+    name: 'Focusara: Focus Timer & Habits',
+    icon: '/images/showcase/com.techoship.focusara-1.png',
+    googlePlay: GooglePlayListing('com.techoship.focusara', installs: 50),
+  ),
+  ShowcaseApp(
+    name: 'uniun',
+    icon: '/images/showcase/in.uniun.app-1.png',
+    googlePlay: GooglePlayListing('in.uniun.app', installs: 10),
+    appStore: AppStoreListing('https://apps.apple.com/us/app/uniun/id6778077321'),
+  ),
+  ShowcaseApp(
+    name: '토모토모 - AI 친구와 외국어 회화',
+    icon: '/images/showcase/id6744299492-1.png',
+    appStore: AppStoreListing('https://apps.apple.com/kr/app/id6744299492', ratings: 2),
   ),
 ];
 

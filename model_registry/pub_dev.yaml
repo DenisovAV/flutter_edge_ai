@@ -8,7 +8,7 @@
 # hand. `dart run bin/registry.dart pub-check` compares it with
 # pub.dev. See README.md, "What pub.dev ships".
 packages:
-  flutter_edge_ai_litertlm: 1.25.0
+  flutter_edge_ai_litertlm: 1.25.1
   flutter_edge_ai_speech: 0.8.0
 # A catalog package listed here has a catalog pub.dev does not ship yet: it has
 # no pin and its models stay off the site. `pin <package>` removes it.

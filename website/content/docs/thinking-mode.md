@@ -145,19 +145,18 @@ final thinkingMessage = Message.thinking(text: "Let me analyze this problem...")
 
 | Platform | Thinking Mode |
 |---|---|
-| Android | ✅ Full with `.litertlm`; tag-based models only with `.task` |
-| iOS | ✅ Full with `.litertlm`; tag-based models only with `.task` |
+| Android | ✅ Full with `.litertlm` |
+| iOS | ✅ Full with `.litertlm` |
 | Desktop (macOS/Windows/Linux) | ✅ Full |
-| Web | ✅ Full with `.litertlm`; not on MediaPipe |
+| Web | ✅ Full with `.litertlm` |
 
 <Warning>
 
 On Web, the <code>.litertlm</code> engine sends the same <code>enable_thinking</code> as native, and
 Gemma 4 E2B returns <code>ThinkingResponse</code>; core also splits the
-<code>&lt;think&gt;...&lt;/think&gt;</code> tags a model emits there (e.g. through ONNX on web). MediaPipe Web has no
-thinking API, ONNX ignores <code>enableThinking</code> (on Web and native alike, though
-core still parses <code>&lt;think&gt;</code> tags a model emits), and the catalog's DeepSeek R1
-<code>.task</code> model has no Web entry.
+<code>&lt;think&gt;...&lt;/think&gt;</code> tags a model emits there (e.g. through ONNX on web). ONNX ignores <code>enableThinking</code> (on Web and native alike, though
+core still parses <code>&lt;think&gt;</code> tags a model emits), and DeepSeek R1 has no
+web build.
 
 </Warning>
 
@@ -174,7 +173,7 @@ String cleanedResponse = ModelThinkingFilter.cleanResponse(
   rawResponse,
   enableThinking: true,
   modelType: ModelType.deepSeek,
-  fileType: ModelFileType.task,
+  fileType: ModelFileType.litertlm,
 );
 
 // It removes the reasoning blocks (even when enableThinking is false):
@@ -182,6 +181,6 @@ String cleanedResponse = ModelThinkingFilter.cleanResponse(
 // - <think>...</think> (DeepSeek and the Qwen types); for DeepSeek, which
 //   starts inside its reasoning, everything up to the first </think>
 // and trims whitespace. Turn markers (<end_of_turn>, <|im_end|>) are stripped
-// only for .bin / .tflite and .gguf files — on .task and .litertlm the runtime
+// only for .bin / .tflite and .gguf files — on .litertlm (and .task) the runtime
 // already ends the turn.
 ```

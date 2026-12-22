@@ -55,7 +55,7 @@ engines your app uses:
 
 ```
 dependencies:
-  flutter_edge_ai: ^2.9.4
+  flutter_edge_ai: ^2.9.5
   flutter_edge_ai_litertlm: ^1.25.0   # .litertlm inference engine
 ```
 
@@ -69,15 +69,15 @@ await FlutterEdgeAi.initialize(
 ```
 
 `LiteRtLmEngine` claims models whose declared `ModelFileType` is `litertlm`; pass
-it alongside `MediaPipeEngine` (from `flutter_edge_ai_mediapipe`) if your app also
-uses `.task` models.
+it alongside other engines (ONNX, GGUF, built-in AI) if your app also uses their
+models.
 
 ## Install a `.litertlm` model
 
 > **Declare the file type.** `installModel` defaults `fileType` to
 > `ModelFileType.task`, so a `.litertlm` model **must** set
-> `fileType: ModelFileType.litertlm` explicitly — otherwise it is routed to
-> MediaPipe instead of this engine.
+> `fileType: ModelFileType.litertlm` explicitly — otherwise no engine claims it
+> (none runs `ModelFileType.task` since `flutter_edge_ai_mediapipe` 2.0.0).
 
 ```dart
 await FlutterEdgeAi.installModel(

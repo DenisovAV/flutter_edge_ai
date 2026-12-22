@@ -87,7 +87,7 @@ on its own; there is no command to remember.
 | `flutter-edge-ai-rag` | embedding models, `flutter_edge_ai_rag` (`RagIndex`, embedding profiles), SQLite/Qdrant providers, filters and their schema, ownership |
 | `flutter-edge-ai-decisions` | the experimental `Decider` API: picking one of N options or abstaining, calibration, tool routing for function calling, storing a fitted decider, Jev Choice JSON |
 | `flutter-edge-ai-speech` | Whisper, moonshine and Parakeet STT; Matcha, Qwen3 and Inflect TTS; 16 kHz PCM; `VoiceSession` |
-| `flutter-edge-ai-mediapipe` | `.task` and `.bin` models on Android, iOS and web |
+| `flutter-edge-ai-mediapipe` | image embeddings with Google's MediaPipe Image Embedder, and the upgrade from `.task` models (removed in `flutter_edge_ai_mediapipe` 2.0.0) |
 | `flutter-edge-ai-onnx` | ORT-GenAI generation and ONNX embeddings, native and through Transformers.js |
 | `flutter-edge-ai-builtin-ai` | Gemini Nano on Android and in desktop Chrome, Phi-4-mini in Edge, Apple Foundation Models on iPhone, iPad and Mac, Phi Silica on Windows; availability, falling back to a downloaded model |
 | `flutter-edge-ai-diagnostics` | measuring what a model costs in memory with `flutter_edge_ai_diagnostics`: what the OS kills on per platform, null versus `MemoryReadException` |
@@ -98,7 +98,7 @@ The skills spell out the defaults that fail quietly, each with its fix:
 
 - `maxTokens` is the context window, not the reply length — cap a reply with `maxOutputTokens`.
 - `Message.isUser` defaults to `false`; a prompt without it gets an empty reply.
-- The declared `fileType`, not the file name, picks the engine, and it defaults to `.task`.
+- The declared `fileType`, not the file name, picks the engine, and it defaults to `.task`, which no engine runs since `flutter_edge_ai_mediapipe` 2.0.0.
 - Speech-to-text takes raw 16 kHz mono PCM. A WAV file or 48 kHz audio is not rejected — it is transcribed wrong.
 - The engine packages do not re-export core: import `package:flutter_edge_ai/flutter_edge_ai.dart` as well.
 

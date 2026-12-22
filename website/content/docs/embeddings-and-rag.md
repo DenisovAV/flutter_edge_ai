@@ -43,7 +43,7 @@ including task prefixes and special tokens; null means unknown, not unlimited.
 
 ```
 dependencies:
-  flutter_edge_ai: ^2.9.4
+  flutter_edge_ai: ^2.9.5
   flutter_edge_ai_litertlm: ^1.25.0
   flutter_edge_ai_embeddings: ^2.3.3 # tokenizers for .tflite / .onnx models
   flutter_edge_ai_rag: ^1.3.2

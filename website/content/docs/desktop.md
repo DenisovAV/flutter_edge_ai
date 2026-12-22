@@ -20,8 +20,7 @@ engine, so register `LiteRtLmEngine()`). These also run on desktop:
   model on macOS (Apple Foundation Models) and Windows (Phi Silica, which needs
   Windows 11 25H2 or later on Copilot+-class hardware and a packaged app).
 
-**There is no MediaPipe engine on desktop.** See
-[Installation](/docs/installation) and [Packages](/docs/packages).
+See [Installation](/docs/installation) and [Packages](/docs/packages).
 
 **Native libraries** are downloaded at build time by the package's build hook,
 checked against a pinned SHA-256, and bundled by Flutter
@@ -31,8 +30,7 @@ into the application.
 <Warning>
 
 **Model format:** the LiteRT-LM engine on desktop accepts only `.litertlm` files.
-MediaPipe `.bin` / `.task` models and the `-web.litertlm` exports do not load
-there. A generic `.litertlm` build runs on every desktop. A build compiled for an
+`.bin` / `.task` models and the `-web.litertlm` exports do not load there. A generic `.litertlm` build runs on every desktop. A build compiled for an
 NPU runs only on that NPU: Intel on Windows x64, Qualcomm on Linux arm64, Apple
 Core AI on macOS 27 (see [NPU](/docs/litertlm#npu)). The
 [Model Registry](/docs/registry) shows where each build runs. (The

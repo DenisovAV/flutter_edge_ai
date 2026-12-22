@@ -91,11 +91,6 @@ const _models = [
     size: '284 MB',
     fc: true,
   ),
-  _ModelData(
-    name: 'SmolLM 135M',
-    bestFor: 'Ultra-compact for edge devices',
-    size: '167 MB',
-  ),
 ];
 
 /// Responsive gallery of supported models with capability badges.

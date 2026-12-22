@@ -1,10 +1,34 @@
 ---
 title: Migration
-description: Upgrade to flutter_edge_ai_litertlm 1.25.0 (litertlm_dart 0.21.0, the web page on @litert-lm/core 0.21.0, EXIF orientation, GPU caches rebuilt once), Flutter Edge AI 2.9.4 (turn reports, per-message tool choice, video messages, chat copies, new session options), 2.9.3 (decision models take Score levels and Noul no/yes as options), 2.9.2 (Message.narration, transcript format v2), 2.9.1 (Flutter 3.47, Android downloads resume past the 9-minute limit, NoActiveModelError for every role), 2.9 (engines on ^2.9.0, flutter_edge_ai_agent 0.5.0 widgets on material_ui, genkit_flutter_edge_ai 0.13.0 one action per role, core owns close, custom/decision/image-generation models, installations by id, a folder per native model, the chat's context window), flutter_edge_ai_litertlm 1.23.0 (re-copy litert_embeddings.js), Flutter Edge AI 2.8 (streaming speech members), flutter_edge_ai_litertlm 1.22.0 (litertlm_dart 0.20.0, the web module line), Flutter Edge AI 2.7 (Hugging Face resolvers per role, the litertlm_dart runtime and its user_defines key), 2.6 (engine session/chat/turn SPI, decider SPI on InferenceModel, typed responses and failed-turn rollback), 2.5 (openModel and embedding providers), and earlier releases.
+description: Upgrade to Flutter Edge AI 2.9.5 and flutter_edge_ai_mediapipe 2.0.0 (the .task engine removed; move to .litertlm), flutter_edge_ai_litertlm 1.25.0 (litertlm_dart 0.21.0, the web page on @litert-lm/core 0.21.0, EXIF orientation, GPU caches rebuilt once), Flutter Edge AI 2.9.4 (turn reports, per-message tool choice, video messages, chat copies, new session options), 2.9.3 (decision models take Score levels and Noul no/yes as options), 2.9.2 (Message.narration, transcript format v2), 2.9.1 (Flutter 3.47, Android downloads resume past the 9-minute limit, NoActiveModelError for every role), 2.9 (engines on ^2.9.0, flutter_edge_ai_agent 0.5.0 widgets on material_ui, genkit_flutter_edge_ai 0.13.0 one action per role, core owns close, custom/decision/image-generation models, installations by id, a folder per native model, the chat's context window), flutter_edge_ai_litertlm 1.23.0 (re-copy litert_embeddings.js), Flutter Edge AI 2.8 (streaming speech members), flutter_edge_ai_litertlm 1.22.0 (litertlm_dart 0.20.0, the web module line), Flutter Edge AI 2.7 (Hugging Face resolvers per role, the litertlm_dart runtime and its user_defines key), 2.6 (engine session/chat/turn SPI, decider SPI on InferenceModel, typed responses and failed-turn rollback), 2.5 (openModel and embedding providers), and earlier releases.
 meta:
   - property: og:image
     content: https://flutteredge.ai/images/og-image.png
 ---
+
+## flutter_edge_ai 2.9.5 and flutter_edge_ai_mediapipe 2.0.0: no `.task` engine
+
+`flutter_edge_ai_mediapipe` 2.0.0 is the MediaPipe Tasks connector: Google's
+Image Embedder (`MediaPipeEmbeddingBackend`, `MediaPipeEmbedders`). Its `.task`
+LLM engine, `MediaPipeEngine`, was removed, so no engine of this repository
+runs `ModelFileType.task` or `ModelFileType.binary` models any more. Core
+2.9.5 changes no API: `installModel` still defaults to `ModelFileType.task`,
+and a `.task` or `.bin` model with no engine fails at `getActiveModel` with
+"No inference engine can handle this model", which now names the removal.
+
+Move each model to its `.litertlm` build with `flutter_edge_ai_litertlm`:
+
+```dart
+await FlutterEdgeAi.initialize(inferenceEngines: [LiteRtLmEngine()]);
+await FlutterEdgeAi.installModelFromCatalog(
+  LiteRtLmModels.gemma4E2bIt.generic,
+).install();
+```
+
+The model-by-model table, what changes on `.litertlm` and how to stay on
+1.4.x: [MediaPipe → Removed in 2.0.0](/docs/mediapipe#removed-in-200). An app
+that must keep `.task` stays on `flutter_edge_ai_mediapipe: ^1.4.0`, which keeps
+resolving against core 2.9.x and is frozen: no new features.
 
 ## flutter_edge_ai 2.9.4
 
@@ -1890,9 +1914,8 @@ dependencies:
 
 ```
 dependencies:
-  flutter_edge_ai: ^2.9.4                 # core — always required
+  flutter_edge_ai: ^2.9.5                 # core — always required
   flutter_edge_ai_litertlm: ^1.25.0       # add if you run .litertlm models (also provides LiteRtEmbeddingBackend)
-  flutter_edge_ai_mediapipe: ^1.4.0       # add if you run .task / .bin models
   flutter_edge_ai_embeddings: ^2.3.3      # add if you compute embeddings with a tokenizer file (needs a backend, see above)
   flutter_edge_ai_rag: ^1.3.2             # add for on-device RAG (RagIndex) + one store below — needs Flutter 3.47
   flutter_edge_ai_qdrant: ^2.3.0          # native on-device RAG store (qdrant)
@@ -1904,7 +1927,7 @@ Pick by what you actually used in 0.16.x:
 | In 0.16.x you used… | Add |
 |---|---|
 | `.litertlm` models (any desktop model included) | `flutter_edge_ai_litertlm` |
-| `.task` / `.bin` models | `flutter_edge_ai_mediapipe` |
+| `.task` / `.bin` models | their `.litertlm` builds with `flutter_edge_ai_litertlm` ([MediaPipe → Removed in 2.0.0](/docs/mediapipe#removed-in-200)), or `flutter_edge_ai_mediapipe: ^1.4.0`, the frozen line that keeps the `.task` engine |
 | `generateEmbedding()` / `installEmbedder()` | `flutter_edge_ai_embeddings` + `flutter_edge_ai_litertlm` (`LiteRtEmbeddingBackend`). `generateEmbedding` is `embed` since 2.3.0 |
 | RAG (`addDocument` / `searchSimilar`), fastest on native | `flutter_edge_ai_rag` + `flutter_edge_ai_qdrant` |
 | RAG on web (or a portable store on any platform) | `flutter_edge_ai_rag` + `flutter_edge_ai_sqlite` |
@@ -2190,7 +2213,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_embeddings/flutter_edge_ai_embeddings.dart';
 import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart';
-import 'package:flutter_edge_ai_mediapipe/flutter_edge_ai_mediapipe.dart';
 import 'package:flutter_edge_ai_qdrant/flutter_edge_ai_qdrant.dart';
 import 'package:flutter_edge_ai_rag/flutter_edge_ai_rag.dart';
 
@@ -2198,7 +2220,7 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   await FlutterEdgeAi.initialize(
-    inferenceEngines: const [LiteRtLmEngine(), MediaPipeEngine()],
+    inferenceEngines: const [LiteRtLmEngine()],
     embeddingBackends: const [LiteRtEmbeddingBackend()], // flutter_edge_ai_litertlm
     embeddingTokenizers: const [GemmaEmbeddingTokenizers()], // flutter_edge_ai_embeddings
     // '' when the define is absent — an empty token still sends a bare

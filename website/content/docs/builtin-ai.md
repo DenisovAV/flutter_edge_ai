@@ -41,7 +41,7 @@ engines your app uses:
 
 ```
 dependencies:
-  flutter_edge_ai: ^2.9.4
+  flutter_edge_ai: ^2.9.5
   flutter_edge_ai_builtin_ai: ^0.6.0   # OS/browser built-in AI
 ```
 
@@ -116,8 +116,7 @@ supports it (zero download, private, fast); otherwise fall back to a downloaded
 open model** — through the same API, without rewriting the app.
 
 The fallback below registers a second engine, so add its package too — e.g.
-`flutter_edge_ai_litertlm` (for `LiteRtLmEngine`), or `flutter_edge_ai_mediapipe` /
-`flutter_edge_ai_onnx`:
+`flutter_edge_ai_litertlm` (for `LiteRtLmEngine`), or `flutter_edge_ai_onnx`:
 
 ```dart
 import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart';

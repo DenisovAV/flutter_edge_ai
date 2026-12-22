@@ -18,10 +18,8 @@ E2B/E4B** and **FastVLM 0.5B** (every native platform, see the [Model Registry](
 models take images. The OS built-in model takes images on Android (Gemini Nano —
 see [Built-in AI](/docs/builtin-ai)). **Gemma 4** vision runs on every platform:
 Android, iOS, desktop, and the Web with the `.litertlm` GPU build
-(`LiteRtLmModels.gemma4E2bIt.webGpu`) or the MediaPipe `-web.task` build, which
-has no thinking or native Gemma 4 function calling. **Gemma 3n** vision runs on
-Android, iOS and desktop (on iOS as `.litertlm` only: MediaPipe `.task` takes no
-images there); its web build is text-only. On the
+(`LiteRtLmModels.gemma4E2bIt.webGpu`). **Gemma 3n** vision runs on Android,
+iOS and desktop; its web build is text-only. On the
 `.litertlm` engine the
 text decoder runs on your chosen backend (on GPU: OpenCL on Android, Metal on
 Apple, Vulkan/WebGPU on Linux, DX12/WebGPU on Windows), while the **vision
@@ -55,12 +53,7 @@ declares, and a backend it excludes is refused before the model loads;
 
 The flag goes in **two** places: on `getActiveModel` it loads the vision encoder,
 on `openChat` the session declares it will send images. `.litertlm` inherits the
-model's flag, but MediaPipe `.task` does not — on Android a chat created
-without it **drops the image and answers about the text alone**, with no error and
-no log in a release build. On iOS a `.task` chat opened with the flag fails: use a
-`.litertlm` model there. On web the chat follows the model instead: an image sent
-to a model loaded without `supportImage: true` throws `ArgumentError`. Set it in
-both places either way.
+model's flag; set it in both places anyway.
 
 ```dart
 // Text + Image
@@ -150,9 +143,7 @@ final response = await chat.generateChatResponse();
 <Warning>
 
 Audio input needs a model that includes the audio encoder: `.litertlm` on
-Android, iOS and desktop, and on the web Gemma 4 E2B's GPU export. The Gemma
-3n MediaPipe `.task` files carry none (`TF_LITE_AUDIO_ENCODER`), and MediaPipe
-on the web takes no audio. Leave
+Android, iOS and desktop, and on the web Gemma 4 E2B's GPU export. Leave
 `preferredAudioBackend` unset: the encoder follows the bundle, and the
 published Gemma 4 and Gemma 3n audio encoders declare `backend_constraint`
 cpu, so `PreferredBackend.gpu` is refused for them
@@ -269,8 +260,7 @@ installed with `WebStorageMode.streaming`): load it with `supportImage` and
 CPU. Without them an image or audio message throws `UnsupportedError`. On the
 web `maxNumImages` is the number of images a whole conversation holds (unset:
 1), not a message's; an image past it is refused before it is sent.
-**MediaPipe `.task` web** models take images too (MediaPipe LLM Inference is
-maintenance-only — see [MediaPipe](/docs/mediapipe)). See
+See
 [Troubleshooting](/docs/troubleshooting#litert-lm-on-web-early-preview) for the
 full web `.litertlm` feature matrix.
 

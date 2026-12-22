@@ -25,10 +25,9 @@ notes below).
 dependencies:
   genkit: ^1.0.1                  # the framework itself — every snippet below uses it
   genkit_flutter_edge_ai: ^0.14.0
-  flutter_edge_ai: ^2.9.4
+  flutter_edge_ai: ^2.9.5
   # Add the inference engine(s) you need:
   flutter_edge_ai_litertlm: ^1.25.0   # .litertlm models (mobile + desktop + web) + LiteRtEmbeddingBackend
-  flutter_edge_ai_mediapipe: ^1.4.0  # .task / .bin models (mobile + web)
   # Optional — tokenizers for .tflite / .onnx embedding models (an EmbeddingGemma 2
   # .litertlm needs none; the backend is flutter_edge_ai_litertlm above):
   flutter_edge_ai_embeddings: ^2.3.3
@@ -43,13 +42,12 @@ model, then create a `Genkit` instance with the plugin:
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_embeddings/flutter_edge_ai_embeddings.dart';
 import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart';
-import 'package:flutter_edge_ai_mediapipe/flutter_edge_ai_mediapipe.dart';
 import 'package:genkit/genkit.dart';
 import 'package:genkit_flutter_edge_ai/genkit_flutter_edge_ai.dart';
 
 // 1. Register providers (call once in main).
 await FlutterEdgeAi.initialize(
-  inferenceEngines: const [LiteRtLmEngine(), MediaPipeEngine()],
+  inferenceEngines: const [LiteRtLmEngine()],
   embeddingBackends: const [LiteRtEmbeddingBackend()], // flutter_edge_ai_litertlm
   embeddingTokenizers: const [GemmaEmbeddingTokenizers()], // flutter_edge_ai_embeddings
 );
@@ -57,7 +55,7 @@ await FlutterEdgeAi.initialize(
 // 2. Install the model (host app responsibility).
 await FlutterEdgeAi.installModel(
   modelType: ModelType.gemma4,
-  fileType: ModelFileType.litertlm, // the default, .task, routes to MediaPipe
+  fileType: ModelFileType.litertlm, // the default, .task, has no engine
 ).fromNetwork(
   // On web, install gemma-4-E2B-it-gpu.litertlm from the same repository
   // (LiteRtLmModels.gemma4E2bIt.webGpu), with WebStorageMode.streaming.
@@ -72,10 +70,6 @@ final edge = flutterEdgeAi(
 );
 final ai = Genkit(plugins: [edge]);
 ```
-
-New apps should prefer `.litertlm`: Google's MediaPipe LLM Inference API is
-maintenance-only, its `.task` models do not load on the iOS GPU, and it has no
-desktop.
 
 The actions are `flutter-edge-ai/model`, `flutter-edge-ai/embedder`,
 `flutter-edge-ai/image-generator`, `flutter-edge-ai/speech-to-text`,
@@ -110,7 +104,7 @@ empty line.
 A finished reply is `stop` when the model ended it, `length` when
 `maxOutputTokens` or a full context cut it, `aborted` when the turn was
 stopped, and `unknown` when the engine cannot say exactly, as for every
-MediaPipe and built-in AI reply (always `stop` in 0.13). `response.usage`
+built-in AI reply (always `stop` in 0.13). `response.usage`
 carries the turn's token counts, a count the turn lacks taken from the
 request's session, with time to first token and tokens/s under
 `usage.custom`.
@@ -242,7 +236,7 @@ final response = await ai.generate(
   model: flutterEdgeAi.model(),
   prompt: 'Hello!',
   config: FlutterEdgeAiModelOptions(
-    maxOutputTokens: 256,           // cap on the reply (not MediaPipe, nor built-in AI on Windows and web)
+    maxOutputTokens: 256,           // cap on the reply (not built-in AI on Windows and web)
     temperature: 0.5,
     topK: 40,
     enableThinking: true,           // reasoning arrives as a ReasoningPart when streamed
@@ -361,7 +355,7 @@ Linux x64 CPU/Vulkan, Windows x64 CPU/D3D12, and Android arm64 CPU plus
 Adreno/Mali/PowerVR GPU; for a GGUF model on macOS arm64 CPU/Metal, or in Chrome
 on macOS with dart2wasm + WebGPU; and for native ONNX on macOS arm64, Linux x64
 and Windows x64 when the model directory contains `tokenizer.json`. LiteRT-LM on
-the NPU and on the Web refuses formats, and so do MediaPipe,
+the NPU and on the Web refuses formats, and so do
 ONNX Web, and every built-in AI
 platform. There the example below is prompt-only: its schema is added to the prompt and Genkit parses
 `response.output`, but decoding is not constrained and core does not validate

@@ -51,10 +51,20 @@ Auth errors (401/403/404) fail fast after one attempt — they are not retried. 
 
 </Info>
 
+## "No inference engine can handle this model (ModelFileType.task)"
+
+No registered engine claims the model's file type. For `.task` and `.bin`
+models that is every engine of this repository since
+`flutter_edge_ai_mediapipe` 2.0.0, and from core 2.9.5 the error says so.
+Install the model's `.litertlm` build with `flutter_edge_ai_litertlm`, or keep
+`flutter_edge_ai_mediapipe: ^1.4.0`; see
+[MediaPipe → Removed in 2.0.0](/docs/mediapipe#removed-in-200). A `.litertlm`
+model installed without `fileType: ModelFileType.litertlm` ends here too:
+`installModel` defaults the file type to `ModelFileType.task`.
+
 ## Memory
 
-- **iOS:** ensure `Runner.entitlements` contains the memory entitlements and the deployment target is at least 15.0 (16.0 with `flutter_edge_ai_mediapipe`, 16.4 with `flutter_edge_ai_llama`) — in Xcode on the Runner target under SPM, or in the `Podfile` when one exists. See [Installation → iOS](/docs/installation#ios).
-- **iOS, MediaPipe `.task` on GPU:** the app is terminated while the model loads, with the entitlements present and no crash report. Run `.task` models on `PreferredBackend.cpu` on iOS, or use the `.litertlm` build. See [MediaPipe → Backends](/docs/mediapipe#backends).
+- **iOS:** ensure `Runner.entitlements` contains the memory entitlements and the deployment target is at least 15.0 (16.4 with `flutter_edge_ai_llama`) — in Xcode on the Runner target under SPM, or in the `Podfile` when one exists. See [Installation → iOS](/docs/installation#ios).
 - Reduce `maxTokens` if you hit memory pressure — but **keep it at 1024 or higher for `.litertlm` models** (see "maxTokens vs maxOutputTokens" below). To shorten replies, use `maxOutputTokens`, not a smaller `maxTokens`.
 - Use smaller models (1B-2B parameters) for devices with <6GB RAM. Gemma 4 E2B loads on the GPU of a 4 GB phone, but there set `activationDataType: ActivationDataType.float16`: at `float32` a long prompt can get the app killed (see [Wrong numbers on GPU](#wrong-numbers-on-gpu)).
 - Close sessions and models when not needed; monitor usage with `sizeInTokens()`.
@@ -73,11 +83,11 @@ final model = await FlutterEdgeAi.getActiveModel(maxTokens: 1024); // context wi
 final chat = await model.openChat(maxOutputTokens: 100);        // reply cap
 ```
 
-(`maxOutputTokens` is honored on `.litertlm`, ONNX, `.gguf` and built-in AI on Android, iOS and macOS; the MediaPipe `.task` path has no session-level output cap and ignores it, and so does built-in AI on Windows and the Web.)
+(`maxOutputTokens` is honored on `.litertlm`, ONNX, `.gguf` and built-in AI on Android, iOS and macOS; built-in AI on Windows and the Web ignores it.)
 
 ## iOS
 
-- **Build issues:** ensure the minimum iOS version is at least 15.0 (16.0 with `flutter_edge_ai_mediapipe`, 16.4 with `flutter_edge_ai_llama`). If the app has a `Podfile` (any app using `flutter_edge_ai_mediapipe` does — it ships no `Package.swift`), also use static linking (`use_frameworks! :linkage => :static`) and reinstall with `cd ios && pod install --repo-update`. An SPM-only app has no `Podfile`; there the deployment target lives on the Runner target in Xcode.
+- **Build issues:** ensure the minimum iOS version is at least 15.0 (16.4 with `flutter_edge_ai_llama`). If the app has a `Podfile` (any app using `flutter_edge_ai_mediapipe` does — it ships no `Package.swift`), reinstall with `cd ios && pod install --repo-update`. An SPM-only app has no `Podfile`; there the deployment target lives on the Runner target in Xcode.
 - **Simulator GPU disabled:** iOS Simulator's Metal has a 256 MB single-allocation cap that LLM weight tensors exceed (e.g. Gemma 3 1B's KV cache alone is 288 MB). Use CPU on the simulator, or test GPU on a physical iPhone. This is a simulator limit, not a plugin bug.
 
 ## macOS
@@ -89,16 +99,15 @@ final chat = await model.openChat(maxOutputTokens: 100);        // reply cap
 
 ## Android
 
-- **`.litertlm` models require minSdk 30.** `libLiteRtLm.so` depends on API 30+ Bionic syscalls (`pthread_cond_clockwait`, `sem_clockwait`) that can't be shimmed on older devices. `flutter_edge_ai_mediapipe` 2.0.0 needs minSdk 28 (Google's vision libraries); 1.x `.task` models work on lower API levels.
-- **`.litertlm` / embeddings / vision are `arm64-v8a` only.** MediaPipe text inference (`.task` / `.bin`) also runs on `x86_64` and `armeabi-v7a`. If you only use arm64-only features, add `ndk { abiFilters 'arm64-v8a' }` (in `build.gradle.kts`: `ndk { abiFilters += listOf("arm64-v8a") }`) so the Play Store doesn't offer broken APKs. See [Installation → Android architecture](/docs/installation#android-architecture-support).
+- **`.litertlm` models require minSdk 30.** `libLiteRtLm.so` depends on API 30+ Bionic syscalls (`pthread_cond_clockwait`, `sem_clockwait`) that can't be shimmed on older devices. `flutter_edge_ai_mediapipe` 2.0.0 needs minSdk 28 (Google's vision libraries).
+- **`.litertlm` / embeddings / vision are `arm64-v8a` only.** If you only use arm64-only features, add `ndk { abiFilters 'arm64-v8a' }` (in `build.gradle.kts`: `ndk { abiFilters += listOf("arm64-v8a") }`) so the Play Store doesn't offer broken APKs. See [Installation → Android architecture](/docs/installation#android-architecture-support).
 - **GPU:** nothing to add — the OpenCL `<uses-native-library>` entries come from the core plugin's own manifest through the manifest merger. If the GPU backend still falls back, check that the merged manifest contains `libvndksupport.so` and `libOpenCL.so`. See [Installation → Android](/docs/installation#android).
 - **Google Play rejects the release: "Your app does not support 16 KB memory page sizes".** The native libraries this package ships are aligned to 16 KB, the Qualcomm NPU ones included. Run Google's `check_elf_alignment.sh` against your APK to find which library it is.
 - **A `StateError` about `libLiteRtLm` when a model loads.** The app, or another package, loaded `libLiteRtLm` itself first, without `RTLD_GLOBAL` (as `System.loadLibrary` does). Load it with `RTLD_GLOBAL`, or leave the loading to this package. See [#447](https://github.com/DenisovAV/flutter_edge_ai/issues/447).
 
 ## Web
 
-- **MediaPipe is GPU-only on web.** The web engine ignores `preferredBackend` and always runs on the browser's GPU (WebGPU). ONNX on web is the exception: `PreferredBackend.cpu` pins WASM there.
-- **Mobile `.task` models often don't work on web** — use the `-web.task` (MediaPipe) export, or for LiteRT-LM a build made for the web: Gemma 4 E2B's GPU export (`LiteRtLmModels.gemma4E2bIt.webGpu`), or Gemma 3n's text-only web builds (`gemma3nE2bIt.web`, `gemma3nE4bIt.web`). A native `.litertlm` does not run on the web.
+- **Native `.litertlm` models don't run on the web** — use a build made for the web: Gemma 4 E2B's GPU export (`LiteRtLmModels.gemma4E2bIt.webGpu`), or Gemma 3n's text-only web builds (`gemma3nE2bIt.web`, `gemma3nE4bIt.web`).
 - **Memory / cache limits:**
 
 | Browser | Max Model Size | Notes |
@@ -119,8 +128,7 @@ final chat = await model.openChat(maxOutputTokens: 100);        // reply cap
 Web `.litertlm` inference runs `.litertlm` models in the browser via the
 upstream [`@litert-lm/core`](https://www.npmjs.com/package/@litert-lm/core)
 package (WebGPU + WASM). It is an **early preview** and a subset of the native
-path. MediaPipe `.task` on web is not subject to these limits, though MediaPipe
-LLM Inference is maintenance-only — see [MediaPipe](/docs/mediapipe).
+path.
 
 **Works on web `.litertlm`:** text generation (sync + streaming), multi-turn chat
 with history, system instruction, **function calling / tool calls** (Gemma 4),
@@ -133,15 +141,13 @@ models via OPFS streaming.
 
 - ❌ **Images or audio without `supportImage`/`supportAudio`** — such a
   message throws `UnsupportedError` instead of being dropped.
-- ❌ **LoRA weights** — `loraPath` throws `UnsupportedError` on the web; there
-  LoRA works only with MediaPipe `.task` models (natively `.litertlm` takes
-  one, see [LiteRT-LM](/docs/litertlm)).
+- ❌ **LoRA weights** — `loraPath` throws `UnsupportedError` on the web
+  (natively `.litertlm` takes one, see [LiteRT-LM](/docs/litertlm)).
 
 <Info>
 
 On Web, `.litertlm` images and audio need Gemma 4 E2B's GPU export on
-`@litert-lm/core` 0.21.0, loaded with `supportImage`/`supportAudio`; a
-compatible MediaPipe `.task` build also takes images.
+`@litert-lm/core` 0.21.0, loaded with `supportImage`/`supportAudio`.
 
 </Info>
 
@@ -171,7 +177,7 @@ app killed. An app for low-RAM phones should set
 `activationDataType: ActivationDataType.float16`.
 
 **Not on web.** The web engine ignores `activationDataType` — it has no such
-setting — and so do MediaPipe, ONNX and built-in AI. On the engines that read
+setting — and so do ONNX and built-in AI. On the engines that read
 it, it reaches the text decoder only: the vision and audio encoders keep the
 type the model file asks for.
 
@@ -298,8 +304,7 @@ The directory keeps its `flutter_gemma` name across the rename, so installed mod
 ## Multimodal
 
 - Ensure the model has a vision (or audio) encoder — see [Multimodal](/docs/multimodal) and [Models](/docs/models).
-- Set `supportImage: true` (and `supportAudio: true` for audio) when creating the model. On MediaPipe (Android), pass `supportImage: true` to `openChat` as well, or the image is dropped.
-- `No registered object with name: LlmVisionInferenceCalculator` on iOS: MediaPipe `.task` models take no images there. Use a `.litertlm` model.
+- Set `supportImage: true` (and `supportAudio: true` for audio) when creating the model.
 - Check device memory — multimodal models require more RAM.
 - Use the GPU backend for faster text decoding. An unset encoder backend
   follows the bundle: the section's `backend_constraint`, else the NPU it is

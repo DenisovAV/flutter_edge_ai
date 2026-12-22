@@ -1,0 +1,15 @@
+{
+  "package": "flutter_edge_ai_mediapipe",
+  "version": "2.0.0",
+  "variants": {
+    "mobilenet-v3-small/generic": {
+      "install_filename": "mobilenet-v3-small__rev-45a8f4237a31.tflite",
+      "sha256": "bbbb4c51a55a53905af1daec995ca1aae355046f8839bb8c9f5ce9271394bc40",
+      "url": null,
+      "tokenizer_install_filename": null,
+      "tokenizer_sha256": null,
+      "rag_profile_id": "mobilenet-v3-small-rev-45a8f4237a31-image-l2-v1",
+      "image_rag_profile_id": "mobilenet-v3-small-rev-45a8f4237a31-image-l2-v1"
+    }
+  }
+}

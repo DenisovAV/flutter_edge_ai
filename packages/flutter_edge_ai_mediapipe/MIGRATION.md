@@ -55,7 +55,7 @@ A model already stored on the device as `.task` is not converted: uninstall it a
 |---|---|---|
 | Flutter | >=3.47.0 | **>=3.47.5** |
 | Android `minSdk` | 24 | **28** (Google's libraries are built for Android 9; `mediapipe_vision`'s build hook refuses a lower one) |
-| `flutter_edge_ai` | >=2.9.4 <2.10.0 | ^2.9.4 |
+| `flutter_edge_ai` | >=2.9.4 <2.10.0 | >=2.9.5 <2.10.0 |
 | iOS | 16.0 (MediaPipe GenAI) | **15.0** (Google's `MediaPipeTasksVisionC` is built for 15.0), arm64 only for the simulator |
 | macOS (image embedder) | not supported | **15.0**, Apple silicon only (Google's vision dylib is built for macOS 15.0) |
 

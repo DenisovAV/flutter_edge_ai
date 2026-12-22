@@ -12,7 +12,7 @@ which the flutter_edge_ai_mediapipe connector ships through Native Assets
 (mediapipe_vision). The pod has no source code.
                        DESC
   s.homepage         = 'https://github.com/DenisovAV/flutter_edge_ai'
-  s.license          = { :file => '../../flutter_edge_ai/LICENSE' }
+  s.license          = { :file => '../LICENSE' }
   s.author           = { 'Flutter Berlin' => 'flutter@flutterberlin.dev' }
   s.source           = { :path => '.' }
   # Google's iOS libraries (mediapipe_vision, through Native Assets) call APIs

@@ -21,8 +21,9 @@
 // (a suite that never reached them would otherwise read as green under
 // `flutter drive` on the web).
 //   flutter test integration_test/mediapipe_image_embedder_test.dart -d macos
-//   (also -d <android emulator>, -d <iOS simulator>; the model, 4 MB, is
-//   downloaded from Hugging Face on first run)
+//   (also -d <Android arm64 emulator or device> (not x86_64, which is not a
+//   host), -d <iOS simulator>; the model, 4 MB, is downloaded from Hugging
+//   Face on first run)
 
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -198,7 +199,15 @@ void main() {
     }
     // ignore: avoid_print
     print('[mp-img] broken image: ${error.runtimeType}: $error');
-    expect(error, isA<EmbeddingException>());
+    // Google's failure, as the pass reports it, reaches the caller as it is.
+    expect(
+      error,
+      isA<EmbeddingEngineException>().having(
+        (e) => e.engine,
+        'engine',
+        'MediaPipe',
+      ),
+    );
     final after = await model.embed(
       EmbeddingInput.image(good),
       taskType: TaskType.sentenceSimilarity,

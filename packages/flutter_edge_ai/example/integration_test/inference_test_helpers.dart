@@ -111,7 +111,7 @@ Future<void> forceInstallModel(TestModelConfig config) async {
 }
 
 /// Create a test model with conservative settings.
-Future<InferenceModel> createTestModel({int maxTokens = 512}) async {
+Future<InferenceModel> createTestModel({int maxTokens = 1024}) async {
   return await FlutterEdgeAi.getActiveModel(
     maxTokens: maxTokens,
     preferredBackend: PreferredBackend.cpu,

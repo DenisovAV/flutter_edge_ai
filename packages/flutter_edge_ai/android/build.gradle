@@ -103,9 +103,9 @@ android {
 // anywhere: setting JVM_17 here against VERSION_11 above makes compileDebugKotlin
 // report JVM_17 — the block is read, not ignored.
 //
-// Keep this block byte-identical in flutter_edge_ai and flutter_edge_ai_mediapipe
-// (builtin_ai has no Android code since it moved onto flutter_local_ai). #360
-// is what a half-fix looks like: the .kt stops
+// This is the only Kotlin plugin in the repository now (flutter_edge_ai_mediapipe
+// 2.0.0 and builtin_ai have no Android code). A package that adds Kotlin copies
+// this block byte for byte. #360 is what a half-fix looks like: the .kt stops
 // compiling, the plugin class is never emitted, the build stays GREEN, and the app
 // fails at runtime in GeneratedPluginRegistrant.
 kotlin {

@@ -94,10 +94,12 @@ String? _embeddingNpuHosts(NpuStack vendor) => switch (vendor) {
   NpuStack.nvidiaTensorRtRtx => null,
 };
 
-/// Whether [spec] is one of the MediaPipe connector's own installs, which
-/// it names with the reserved `mediapipe-` prefix (its EG2 files): this
-/// package's embedding backend never claims one, on either arm. The pin to
-/// the connector's catalog is the first barrier; this is the second, for an
-/// install with no installation (core 2.9.0, design 12.4).
+/// Whether [spec] is one of the MediaPipe connector's EG2-style installs,
+/// which it names with the reserved `mediapipe-` prefix. The prefix is for
+/// those files only, not for every install of the connector (MobileNetV3-small
+/// has none). This package's embedding backend never claims a prefixed one,
+/// on either arm. The pin to the connector's catalog is the
+/// first barrier; this is the second, for an install with no installation
+/// (core 2.9.0, design 12.4).
 bool isMediaPipeConnectorInstall(EmbeddingModelSpec spec) =>
     spec.files.first.filename.startsWith('mediapipe-');

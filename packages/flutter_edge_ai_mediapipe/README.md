@@ -1,8 +1,8 @@
 # flutter_edge_ai_mediapipe
 
-> **Renamed from [`flutter_gemma_mediapipe`](https://pub.dev/packages/flutter_gemma_mediapipe).** Same package, new name:
-> swap the dependency and the `package:flutter_gemma_mediapipe/` imports; nothing on the device
-> changes. See the [migration guide](https://flutteredge.ai/docs/migration).
+> **Renamed from [`flutter_gemma_mediapipe`](https://pub.dev/packages/flutter_gemma_mediapipe)** in 1.x, the
+> `.task` engine: same package, new name (see the [migration guide](https://flutteredge.ai/docs/migration)).
+> 2.0.0 is a different package under that name, the image-embedder connector.
 
 MediaPipe Tasks connector for [`flutter_edge_ai`](https://pub.dev/packages/flutter_edge_ai): Google's MediaPipe Image Embedder, for image-to-image search and RAG indexes. Opt-in package. It runs on Android arm64, iOS arm64, macOS 15+ on Apple silicon and the web; Linux and Windows are not run and not supported.
 
@@ -47,14 +47,15 @@ final vector = await embedder.embed(
 - **Android:** `minSdk` 28 (Google's libraries are built for Android 9). Ship an AAB or `abiFilters 'arm64-v8a'` to keep the download small; the vision runtime adds about 19 MB to an arm64 APK.
 - **iOS:** arm64 only. The build hook refuses the Intel simulator (`mediapipe_core`'s family table has no runtime for it); not run here.
 - **macOS:** **15.0 or newer, Apple silicon only** (Google's vision dylib is built for macOS 15.0). The build hook refuses Intel macOS (`mediapipe_core`'s family table has no runtime for it), so the app must exclude x86_64: add `ARCHS = arm64` and `EXCLUDED_ARCHS = x86_64` to `macos/Runner/Configs/AppInfo.xcconfig`, or the release build (`flutter build macos`, universal by default) fails in `mediapipe_vision`'s build hook, which refuses macos/x64. The app needs the `com.apple.security.network.client` entitlement for the model download.
-- **Web:** nothing to add to `index.html` for the embedder. Its runtime, `@mediapipe/tasks-vision`, is pinned by `mediapipe_core` and loaded from jsDelivr; to self-host it, set `MediaPipeWebRuntime.baseUrl` (exported by `package:mediapipe_vision/mediapipe_vision.dart`) before the first task; `dart run mediapipe_core:web_runtime web/mediapipe` fills a folder with the verified runtime. A Content Security Policy must allow the script, the WASM and `odml.pa.googleapis.com`, or the self-hosted origin.
+- **Web:** nothing to add to `index.html` for the embedder. Its runtime, `@mediapipe/tasks-vision`, is pinned by `mediapipe_core` and loaded from jsDelivr; to self-host it, add `mediapipe_vision` as a direct dependency of the app and set `MediaPipeWebRuntime.baseUrl` (exported by `package:mediapipe_vision/mediapipe_vision.dart`) before the first task; `dart run mediapipe_core:web_runtime web/mediapipe` fills a folder with the verified runtime. A Content Security Policy must allow the script, the WASM and `odml.pa.googleapis.com`, or the self-hosted origin, and needs `worker-src 'self' blob:`.
+- **Linux and Windows:** `mediapipe_vision`'s hook still bundles Google's vision runtime into a Linux or Windows build of an app that depends on this package, although the connector refuses those hosts.
 - **Build hook:** `mediapipe_vision`'s `hooks: user_defines: mediapipe_vision: tasks:` list only checks task names against the target (default `face_detector`, `face_landmarker`); `image_embedder` works with the default, so no define is needed.
 
 ### Google's usage logging
 
 Google's task code may send usage logs (the task, latencies and input counts, never the image; on mobile also the app's id and version) once a Google task exists, and this package cannot turn that off. `usageLogging: GoogleUsageLogging.acknowledged` is your acknowledgement. Describe it in your App Store privacy answers and Play Data safety form, and on the web allow `odml.pa.googleapis.com` and `cdn.jsdelivr.net` or self-host the runtime. Details: [Google's privacy notes](https://github.com/google/flutter-mediapipe/blob/main/doc/privacy_and_licenses.md).
 
-The iOS pod carries a `PrivacyInfo.xcprivacy` for the two required-reason APIs Google's libraries call (file timestamps, user defaults); the reasons are Google's reading of its own code, which it has not confirmed.
+The iOS pod carries a `PrivacyInfo.xcprivacy` for the two required-reason APIs Google's libraries call (file timestamps, user defaults); the reasons are Google's reading of its own code, which it has not confirmed. For the usage logs it also declares performance data and other diagnostic data as collected for analytics, not linked to the user and not used for tracking.
 
 ## Platforms
 

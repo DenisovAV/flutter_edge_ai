@@ -33,8 +33,8 @@ await FlutterEdgeAi.installModelFromCatalog(
 
 On `.litertlm`, `maxTokens` is raised to 1024 on the CPU and the GPU,
 `maxOutputTokens` caps the reply, unset sampling comes from the model file,
-LoRA is a `.litertlm` adapter (not `.task` ranks), and response formats and
-tool choice work; the iOS GPU runs it. A web app without a `.litertlm` web
+LoRA is a `.tflite` LoRA adapter for a `.litertlm` exported with LoRA input
+signatures (not `.task` ranks), and response formats and tool choice work; the iOS GPU runs it. A web app without a `.litertlm` web
 build can use `flutter_edge_ai_onnx`, built-in AI or Gemma 4 E2B's web build.
 
 An app that must keep `.task` stays on `flutter_edge_ai_mediapipe: ^1.4.0`,

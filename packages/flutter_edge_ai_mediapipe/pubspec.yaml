@@ -14,7 +14,10 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  flutter_edge_ai: ^2.9.4
+  # 2.9.5 carries the "no inference engine" hint that names this release's
+  # removal of the `.task` engine. Capped below 2.10.0 like the other SPI
+  # implementers: a core minor may add SPI members this version does not know.
+  flutter_edge_ai: '>=2.9.5 <2.10.0'
   # The whole Google family moves together: mediapipe_core 0.6 refuses any
   # family below 0.6.0.
   mediapipe_vision: ^0.6.0

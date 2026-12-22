@@ -2,8 +2,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart' as edge;
 import 'package:llamadart/llamadart.dart' as llama;
+import 'package:meta/meta.dart' show experimental;
 
 import 'backend_config.dart';
+import 'hexagon_host.dart';
 import 'llama_inference_model.dart';
 import 'runtime_error.dart';
 import 'structured_output_platform.dart';
@@ -24,12 +26,69 @@ typedef LlamaProjectorResolver =
       RuntimeConfig config,
     );
 
+/// Returns the app-private directory holding llamadart's extracted Hexagon
+/// DSP skeletons (`libggml-htp-v*.so`) and their `hexagon-assets.json`.
+///
+/// The connector calls it only for a load with [edge.PreferredBackend.npu],
+/// at most once per process: llamadart registers one skeleton directory per
+/// process and refuses another, so once this callback has returned a
+/// directory every later NPU load, whichever provider asks, uses it, even
+/// after a load on it failed (llamadart may already have registered it).
+/// The callback must therefore return the same directory for the life of the
+/// process. Only a failure of the callback itself is not kept: it reaches the
+/// caller unchanged and the next NPU load calls it again. A blank directory is
+/// refused with an [ArgumentError] the same way. Packaging the
+/// skeletons into the APK and extracting them is the app's job; see the
+/// package's `doc/platforms.md`.
+@experimental
+typedef LlamaHexagonAssetsDir = Future<String> Function();
+
+/// The skeleton directory of this process (see [LlamaHexagonAssetsDir]),
+/// kept once the callback has returned one.
+Future<String>? _hexagonAssetsDir;
+
+Future<String> _hexagonAssetsDirOnce(LlamaHexagonAssetsDir resolve) =>
+    _hexagonAssetsDir ??= Future<String>.sync(resolve)
+        .then((dir) {
+          // A blank directory would otherwise be kept and fail every NPU
+          // load of the process in llamadart's validation.
+          if (dir.trim().isEmpty) {
+            throw ArgumentError.value(
+              dir,
+              'hexagonAssetsDir',
+              'must return the skeleton directory',
+            );
+          }
+          return dir;
+        })
+        .then(
+          (dir) => dir,
+          onError: (Object error, StackTrace stack) {
+            _hexagonAssetsDir = null;
+            Error.throwWithStackTrace(error, stack);
+          },
+        );
+
+/// The skeleton directory's process memo is cleared for the next test.
+@visibleForTesting
+void resetHexagonAssetsDirForTest() {
+  _hexagonAssetsDir = null;
+}
+
 /// Registers GGUF inference with Flutter Edge AI on native and Web runtimes.
 ///
 /// Models are selected by the declared [edge.ModelFileType.gguf] type.
 final class LlamaEngineProvider implements InferenceEngineProvider {
   /// Creates a provider, optionally resolving model-specific projectors.
-  const LlamaEngineProvider({this.projectorResolver}) : _loader = null;
+  ///
+  /// [hexagonAssetsDir] enables [edge.PreferredBackend.npu] on Android arm64
+  /// (llama.cpp on Qualcomm Hexagon HTP0, experimental); without it an NPU
+  /// load is refused.
+  const LlamaEngineProvider({
+    this.projectorResolver,
+    @experimental this.hexagonAssetsDir,
+  }) : _loader = null,
+       _isHexagonHost = null;
 
   /// Test-only injection; applications use the default constructor.
   // ignore: prefer_initializing_formals — keeps the test callback parameter readable.
@@ -37,13 +96,32 @@ final class LlamaEngineProvider implements InferenceEngineProvider {
     required Future<llama.LlamaEngine> Function(String, llama.ModelParams)
     loader,
     this.projectorResolver,
-  }) : _loader = loader; // ignore: prefer_initializing_formals
+    this.hexagonAssetsDir,
+    bool Function()? isHexagonHost,
+  }) : _loader = loader, // ignore: prefer_initializing_formals
+       _isHexagonHost = isHexagonHost; // ignore: prefer_initializing_formals
 
   /// Optional engine factory for tests.
   final _LlamaEngineLoader? _loader;
 
   /// Application-owned projector installation and pairing policy.
   final LlamaProjectorResolver? projectorResolver;
+
+  /// Where the app extracted the Hexagon DSP skeletons, for
+  /// [edge.PreferredBackend.npu] on Android arm64 (see
+  /// [LlamaHexagonAssetsDir]).
+  ///
+  /// An NPU load has no backend fallback, unlike LiteRT-LM's and ONNX's: it
+  /// is refused when llamadart cannot take the HTP0 route, and is never
+  /// retried on the CPU or GPU. `activeBackend` npu names that route, not
+  /// where each tensor runs: tensors HTP0 cannot take are placed on the CPU,
+  /// and llama.cpp only logs a warning. It takes text only (no image or
+  /// audio input, no LoRA adapter).
+  @experimental
+  final LlamaHexagonAssetsDir? hexagonAssetsDir;
+
+  /// Host seam for tests; null asks the platform.
+  final bool Function()? _isHexagonHost;
 
   @override
   String get name => 'llamadart GGUF';
@@ -72,10 +150,29 @@ final class LlamaEngineProvider implements InferenceEngineProvider {
         'LiteRT activation/MTP and MediaPipe LoRA-rank controls do not map to this GGUF connector.',
       );
     }
-    if (config.preferredBackend == edge.PreferredBackend.npu) {
-      throw UnsupportedError(
-        'The llama.cpp GGUF runtime supports CPU/GPU, not NPU.',
-      );
+    final npu = config.preferredBackend == edge.PreferredBackend.npu;
+    if (npu) {
+      if (kIsWeb || !(_isHexagonHost ?? isHexagonHost)()) {
+        throw UnsupportedError(
+          'The GGUF runtime runs on an NPU only on Android arm64 (Qualcomm '
+          'Hexagon); select CPU or GPU here.',
+        );
+      }
+      if (hexagonAssetsDir == null) {
+        throw UnsupportedError(
+          'A Hexagon NPU load needs the extracted DSP skeletons: pass '
+          'hexagonAssetsDir to LlamaEngineProvider (see the package\'s '
+          'doc/platforms.md, "Hexagon NPU").',
+        );
+      }
+      if (config.supportImage ||
+          config.supportAudio ||
+          spec.loraSource != null) {
+        throw UnsupportedError(
+          'The Hexagon NPU path takes text only: no image or audio input and '
+          'no LoRA adapter. Load this model on the CPU or GPU.',
+        );
+      }
     }
     if ((config.maxConcurrentSessions ?? 1) < 1 ||
         (config.supportImage && (config.maxNumImages ?? 1) < 1)) {
@@ -104,10 +201,14 @@ final class LlamaEngineProvider implements InferenceEngineProvider {
         'A resolved local path or installed Web model URL is required.',
       );
     }
+    final hexagonDir = npu
+        ? await _hexagonAssetsDirOnce(hexagonAssetsDir!)
+        : null;
     final device = switch (config.preferredBackend) {
       edge.PreferredBackend.cpu => llama.ComputeDevice.cpu,
       edge.PreferredBackend.gpu => llama.ComputeDevice.gpu,
-      _ => llama.ComputeDevice.auto,
+      edge.PreferredBackend.npu => llama.ComputeDevice.npu,
+      null => llama.ComputeDevice.auto,
     };
     String? defaultLoraPath;
     if (spec.loraSource != null) {
@@ -134,6 +235,7 @@ final class LlamaEngineProvider implements InferenceEngineProvider {
       gpuLayers: device == llama.ComputeDevice.cpu
           ? 0
           : llama.ModelParams.maxGpuLayers,
+      hexagonAssetsDir: hexagonDir,
     );
     final llama.LlamaEngine engine;
     try {
@@ -197,6 +299,7 @@ final class LlamaEngineProvider implements InferenceEngineProvider {
       final activeBackend = resolveBackend(
         backendName,
         config.preferredBackend,
+        loadReport: npu ? await engine.getLoadReport() : null,
       );
       final (:structuredOutput, :thinkingBudget) = await _generationSupport(
         engine,
@@ -219,8 +322,12 @@ final class LlamaEngineProvider implements InferenceEngineProvider {
       try {
         await engine.dispose();
       } catch (cleanup, cleanupStack) {
-        edgeAiLog(
-          'GGUF load cleanup failed after $error: $cleanup\n$cleanupStack',
+        // Printed in release too: a runtime left loaded holds its memory and,
+        // on the NPU, its HTP0 session.
+        // ignore: avoid_print
+        print(
+          '[flutter_edge_ai] WARNING: disposing the GGUF runtime after a '
+          'failed load ($error) failed: $cleanup\n$cleanupStack',
         );
       }
       Error.throwWithStackTrace(runtimeError(error), stack);
@@ -297,7 +404,11 @@ Future<llama.LlamaEngine> _loadGgufEngine(
 LlamaEngineProvider createLlamaProviderForTest({
   required Future<llama.LlamaEngine> Function(String, llama.ModelParams) loader,
   LlamaProjectorResolver? projectorResolver,
+  LlamaHexagonAssetsDir? hexagonAssetsDir,
+  bool Function()? isHexagonHost,
 }) => LlamaEngineProvider._withLoader(
   loader: loader,
   projectorResolver: projectorResolver,
+  hexagonAssetsDir: hexagonAssetsDir,
+  isHexagonHost: isHexagonHost,
 );

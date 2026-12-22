@@ -122,7 +122,8 @@ final class LlamaEmbeddingBackend extends EmbeddingBackendProvider {
     }
     if (config.preferredBackend == PreferredBackend.npu) {
       throw const EmbeddingLoadException(
-        'The llama.cpp embedding runtime supports CPU/GPU, not NPU.',
+        'The llama.cpp embedding runtime supports CPU/GPU, not NPU; '
+        'the Hexagon NPU path serves chat models only.',
         engine: _engineTag,
       );
     }

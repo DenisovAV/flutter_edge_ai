@@ -320,6 +320,12 @@ base class LlamaInferenceModel extends edge.InferenceModel {
     if (kIsWeb && loraPath != null) {
       throw UnsupportedError('This connector does not wire Web LoRA adapters.');
     }
+    if (activeBackend == edge.PreferredBackend.npu && loraPath != null) {
+      throw UnsupportedError(
+        'The Hexagon NPU path takes no LoRA adapter; load the model on the '
+        'CPU or GPU for one.',
+      );
+    }
     final limit = maxOutputTokens;
     if (limit != null && limit <= 0) {
       throw ArgumentError('Use a positive output limit.');

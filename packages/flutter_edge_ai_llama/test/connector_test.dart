@@ -14,7 +14,7 @@ import 'package:flutter_edge_ai_llama/src/llama_inference_model.dart';
 import 'package:flutter_edge_ai_llama/src/llama_inference_session.dart';
 import 'package:flutter_edge_ai_llama/src/runtime_error.dart';
 import 'package:flutter_edge_ai_llama/src/llama_engine_provider.dart'
-    show createLlamaProviderForTest;
+    show createLlamaProviderForTest, resetHexagonAssetsDirForTest;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:llamadart/llamadart.dart' as llama;
 
@@ -286,6 +286,343 @@ void main() {
       );
     }
   });
+
+  group(
+    'Hexagon NPU',
+    () {
+      const npuConfig = RuntimeConfig(
+        modelPath: 'test.gguf',
+        maxTokens: 2048,
+        preferredBackend: edge.PreferredBackend.npu,
+      );
+      llama.LlamaLoadReport report({
+        llama.ComputeDevice device = llama.ComputeDevice.npu,
+        int gpuLayers = 99,
+        String backendName = 'Hexagon (HTP0)',
+        llama.LlamaRuntime runtime = llama.LlamaRuntime.llamaCpp,
+      }) => llama.LlamaLoadReport(
+        runtime: runtime,
+        requestedDevice: llama.ComputeDevice.npu,
+        device: device,
+        backendName: backendName,
+        gpuLayers: gpuLayers,
+        contextSize: 2048,
+        threads: null,
+        threadsBatch: null,
+      );
+      late int dirCalls;
+      Future<String> dir() async {
+        dirCalls++;
+        return '/data/app/no_backup/llamadart_hexagon/abc';
+      }
+
+      setUp(() {
+        dirCalls = 0;
+        resetHexagonAssetsDirForTest();
+        engine.backendName = 'Hexagon (HTP0)';
+        engine.loadReport = report();
+      });
+
+      test('is refused off Android arm64 before the callback', () async {
+        final provider = createLlamaProviderForTest(
+          loader: (_, _) async => fail('An unsupported host must not load'),
+          hexagonAssetsDir: dir,
+          isHexagonHost: () => false,
+        );
+        await expectLater(
+          provider.createModel(_spec('test.gguf'), npuConfig),
+          throwsA(
+            isA<UnsupportedError>().having(
+              (e) => e.message,
+              'message',
+              contains('Android arm64'),
+            ),
+          ),
+        );
+        expect(dirCalls, 0);
+      });
+
+      test('is refused without hexagonAssetsDir', () async {
+        final provider = createLlamaProviderForTest(
+          loader: (_, _) async => fail('An NPU load needs the skeletons'),
+          isHexagonHost: () => true,
+        );
+        await expectLater(
+          provider.createModel(_spec('test.gguf'), npuConfig),
+          throwsA(
+            isA<UnsupportedError>().having(
+              (e) => e.message,
+              'message',
+              contains('hexagonAssetsDir'),
+            ),
+          ),
+        );
+      });
+
+      test('refuses media and LoRA before the callback', () async {
+        final provider = createLlamaProviderForTest(
+          loader: (_, _) async => fail('Text only on the NPU'),
+          hexagonAssetsDir: dir,
+          isHexagonHost: () => true,
+          projectorResolver: (_, _) async => '/models/mmproj.gguf',
+        );
+        for (final config in [
+          const RuntimeConfig(
+            modelPath: 'test.gguf',
+            maxTokens: 2048,
+            preferredBackend: edge.PreferredBackend.npu,
+            supportImage: true,
+          ),
+          const RuntimeConfig(
+            modelPath: 'test.gguf',
+            maxTokens: 2048,
+            preferredBackend: edge.PreferredBackend.npu,
+            supportAudio: true,
+          ),
+        ]) {
+          await expectLater(
+            provider.createModel(_spec('test.gguf'), config),
+            throwsA(isA<UnsupportedError>()),
+          );
+        }
+        final withLora = edge.InferenceModelSpec(
+          name: 'model',
+          modelSource: _source('/models/model.gguf'),
+          loraSource: _source('/models/adapter.gguf'),
+          modelType: edge.ModelType.general,
+          fileType: edge.ModelFileType.gguf,
+        );
+        await expectLater(
+          provider.createModel(withLora, npuConfig),
+          throwsA(isA<UnsupportedError>()),
+        );
+        expect(dirCalls, 0);
+      });
+
+      test(
+        'loads on HTP0 with the directory, called once per process',
+        () async {
+          final seen = <llama.ModelParams>[];
+          final provider = createLlamaProviderForTest(
+            loader: (_, params) async {
+              seen.add(params);
+              return engine;
+            },
+            hexagonAssetsDir: dir,
+            isHexagonHost: () => true,
+          );
+          final loaded = await provider.createModel(
+            _spec('test.gguf'),
+            npuConfig,
+          );
+          expect(loaded.activeBackend, edge.PreferredBackend.npu);
+          await loaded.close();
+          final other = createLlamaProviderForTest(
+            loader: (_, params) async {
+              seen.add(params);
+              return _FakeEngine()
+                ..backendName = 'Hexagon (HTP0)'
+                ..loadReport = report();
+            },
+            hexagonAssetsDir: () async => fail('The directory is kept'),
+            isHexagonHost: () => true,
+          );
+          await (await other.createModel(
+            _spec('test.gguf'),
+            npuConfig,
+          )).close();
+          expect(dirCalls, 1);
+          for (final params in seen) {
+            expect(params.device, llama.ComputeDevice.npu);
+            expect(
+              params.hexagonAssetsDir,
+              '/data/app/no_backup/llamadart_hexagon/abc',
+            );
+            expect(params.gpuLayers, llama.ModelParams.maxGpuLayers);
+            expect(params.loras, isEmpty);
+            params.validate();
+          }
+        },
+      );
+
+      test(
+        'a failed callback reaches the caller unchanged and is not kept',
+        () async {
+          final failure = StateError('extraction failed');
+          var calls = 0;
+          final provider = createLlamaProviderForTest(
+            loader: (_, _) async => engine,
+            hexagonAssetsDir: () async {
+              calls++;
+              if (calls == 1) throw failure;
+              return '/data/hex';
+            },
+            isHexagonHost: () => true,
+          );
+          await expectLater(
+            provider.createModel(_spec('test.gguf'), npuConfig),
+            throwsA(same(failure)),
+          );
+          final loaded = await provider.createModel(
+            _spec('test.gguf'),
+            npuConfig,
+          );
+          expect(calls, 2);
+          await loaded.close();
+        },
+      );
+
+      test('a blank directory is refused and not kept', () async {
+        var calls = 0;
+        final provider = createLlamaProviderForTest(
+          loader: (_, _) async => engine,
+          hexagonAssetsDir: () async => ++calls == 1 ? '  ' : '/data/hex',
+          isHexagonHost: () => true,
+        );
+        await expectLater(
+          provider.createModel(_spec('test.gguf'), npuConfig),
+          throwsA(isA<ArgumentError>()),
+        );
+        await (await provider.createModel(
+          _spec('test.gguf'),
+          npuConfig,
+        )).close();
+        expect(calls, 2);
+      });
+
+      test('a failed load keeps the directory the callback returned', () async {
+        var loads = 0;
+        final provider = createLlamaProviderForTest(
+          loader: (_, _) async {
+            loads++;
+            if (loads == 1) {
+              throw llama.LlamaUnsupportedException('manifestMismatch');
+            }
+            return _FakeEngine()
+              ..backendName = 'Hexagon (HTP0)'
+              ..loadReport = report();
+          },
+          hexagonAssetsDir: dir,
+          isHexagonHost: () => true,
+        );
+        await expectLater(
+          provider.createModel(_spec('test.gguf'), npuConfig),
+          throwsA(isA<UnsupportedError>()),
+        );
+        // llamadart may have registered it before refusing: never another.
+        final other = createLlamaProviderForTest(
+          loader: (_, _) async => _FakeEngine()
+            ..backendName = 'Hexagon (HTP0)'
+            ..loadReport = report(),
+          hexagonAssetsDir: () async => fail('The directory is kept'),
+          isHexagonHost: () => true,
+        );
+        await (await other.createModel(_spec('test.gguf'), npuConfig)).close();
+        expect(dirCalls, 1);
+      });
+
+      test("the runtime's own refusal stays an UnsupportedError", () async {
+        final provider = createLlamaProviderForTest(
+          loader: (_, _) async => throw llama.LlamaUnsupportedException(
+            'missingHostModule: libggml-hexagon.so is not packaged',
+          ),
+          hexagonAssetsDir: dir,
+          isHexagonHost: () => true,
+        );
+        await expectLater(
+          provider.createModel(_spec('test.gguf'), npuConfig),
+          throwsA(
+            isA<UnsupportedError>().having(
+              (e) => e.message,
+              'message',
+              contains('missingHostModule'),
+            ),
+          ),
+        );
+      });
+
+      for (final (label, bad) in [
+        ('no load report', null),
+        ('the CPU', report(device: llama.ComputeDevice.cpu)),
+        ('no offloaded layers', report(gpuLayers: 0)),
+        ('another backend', report(backendName: 'OpenVINO (NPU)')),
+        ('another runtime', report(runtime: llama.LlamaRuntime.liteRtLm)),
+      ]) {
+        test('a load reporting $label is disposed and refused', () async {
+          engine.loadReport = bad;
+          final provider = createLlamaProviderForTest(
+            loader: (_, _) async => engine,
+            hexagonAssetsDir: dir,
+            isHexagonHost: () => true,
+          );
+          await expectLater(
+            provider.createModel(_spec('test.gguf'), npuConfig),
+            throwsA(isA<UnsupportedError>()),
+          );
+          expect(engine.disposals, 1);
+          expect(dirCalls, 1);
+        });
+      }
+
+      test(
+        'the real host check refuses this VM before the callback',
+        () async {
+          // ignore: experimental_member_use
+          final provider = LlamaEngineProvider(hexagonAssetsDir: dir);
+          await expectLater(
+            provider.createModel(_spec('test.gguf'), npuConfig),
+            throwsA(
+              isA<UnsupportedError>().having(
+                (e) => e.message,
+                'message',
+                contains('Android arm64'),
+              ),
+            ),
+          );
+          expect(dirCalls, 0);
+        },
+        skip: hostAbi() == 'android_arm64' ? 'Runs off Android arm64.' : false,
+      );
+
+      test('a session on the NPU takes no LoRA adapter', () async {
+        final npuModel = LlamaInferenceModel(
+          engine: _FakeEngine(),
+          maxTokens: 2048,
+          activeBackend: edge.PreferredBackend.npu,
+        );
+        addTearDown(npuModel.close);
+        await expectLater(
+          npuModel.openSession(loraPath: adapterPath),
+          throwsA(isA<UnsupportedError>()),
+        );
+      });
+    },
+    skip: kIsWeb ? 'The browser refuses the NPU before the host seam.' : false,
+  );
+
+  test('the web refuses the NPU before the Hexagon callback', () async {
+    var calls = 0;
+    final provider = createLlamaProviderForTest(
+      loader: (_, _) async => fail('The web has no NPU'),
+      hexagonAssetsDir: () async {
+        calls++;
+        return '/data/hex';
+      },
+      isHexagonHost: () => true,
+    );
+    await expectLater(
+      provider.createModel(
+        _spec('test.gguf'),
+        const RuntimeConfig(
+          modelPath: 'test.gguf',
+          maxTokens: 2048,
+          preferredBackend: edge.PreferredBackend.npu,
+        ),
+      ),
+      throwsA(isA<UnsupportedError>()),
+    );
+    expect(calls, 0);
+  }, skip: kIsWeb ? false : 'Browser-only refusal.');
 
   test('load cleanup disposes an unexpected runtime', () async {
     engine.fakeRuntime = llama.LlamaRuntime.liteRtLm;
@@ -3092,6 +3429,34 @@ void main() {
     },
   );
 
+  test('a session turn cut by the model\'s close names the close', () async {
+    // hexagon_smoke_checks.dart in the example matches this exact message.
+    engine.blockGeneration = true;
+    final session = await model.openSession();
+    await session.addQueryChunk(edge.Message.text(text: 'close', isUser: true));
+    final first = Completer<void>();
+    final errors = <Object>[];
+    final done = Completer<void>();
+    session.getResponseAsync().listen(
+      (_) {
+        if (!first.isCompleted) first.complete();
+      },
+      onError: errors.add,
+      onDone: done.complete,
+    );
+    await first.future;
+    await model.close().timeout(const Duration(seconds: 2));
+    await done.future.timeout(const Duration(seconds: 2));
+    expect(
+      errors.single,
+      isA<StateError>().having(
+        (e) => e.message,
+        'message',
+        'The model/session closed during generation.',
+      ),
+    );
+  });
+
   test('round4 load errors survive failing disposal', () async {
     engine.disposalError = StateError('secondary dispose');
     final provider = createLlamaProviderForTest(
@@ -5722,6 +6087,9 @@ class _FakeEngine extends llama.LlamaEngine {
   int Function(List<llama.LlamaChatMessage>)? promptCounter;
   int? gpuLayers = 0;
   String? backendName;
+  llama.LlamaLoadReport? loadReport;
+  @override
+  Future<llama.LlamaLoadReport?> getLoadReport() async => loadReport;
   @override
   Future<String> getBackendName() async =>
       backendName ??

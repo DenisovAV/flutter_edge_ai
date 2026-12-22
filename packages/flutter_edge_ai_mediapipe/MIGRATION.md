@@ -15,7 +15,9 @@ With 2.0.0 no engine claims `ModelFileType.task` or `.binary`: `getActiveModel` 
 Add [`flutter_edge_ai_litertlm`](https://pub.dev/packages/flutter_edge_ai_litertlm), register `LiteRtLmEngine()` in `FlutterEdgeAi.initialize(inferenceEngines: …)`, and install the model's `.litertlm` build from the catalog:
 
 ```dart
-await FlutterEdgeAi.installModelFromCatalog(LiteRtLmModels.gemma3_1bIt.q4Ekv4096);
+await FlutterEdgeAi.installModelFromCatalog(
+  LiteRtLmModels.gemma3_1bIt.q4Ekv4096,
+).install();
 ```
 
 | `.task` model | `.litertlm` build (`LiteRtLmModels`) | Web |
@@ -27,7 +29,7 @@ await FlutterEdgeAi.installModelFromCatalog(LiteRtLmModels.gemma3_1bIt.q4Ekv4096
 | DeepSeek R1 Distill Qwen 1.5B | `deepseekR1DistillQwen1_5b.q8Ekv4096` | none |
 | Qwen 2.5 1.5B Instruct | `qwen2_5_1_5bInstruct.q8Ekv4096` | none |
 | Phi-4 Mini Instruct | `phi4MiniInstruct.q8Ekv4096` | none |
-| FunctionGemma 270M | `functiongemma270mIt.generic`, `functiongemma270mFlutterDemo` | none |
+| FunctionGemma 270M | `functiongemma270mIt.generic`, `functiongemma270mFlutterDemo.q8Ekv1024` | none |
 | Qwen 2.5 0.5B, SmolLM 135M | none | none |
 
 A model with no web build has three other ways onto the web: ONNX (`flutter_edge_ai_onnx`, Transformers.js), the browser's own model (`flutter_edge_ai_builtin_ai`, Chrome Prompt API), or a Gemma 4 E2B web export. Which builds run where: <https://flutteredge.ai/docs/registry>.

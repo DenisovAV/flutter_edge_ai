@@ -54,7 +54,10 @@ await FlutterEdgeAi.installEmbedder()
     .fromCatalog(MediaPipeEmbedders.mobilenetV3Small.generic)
     .install();
 final embedder = await FlutterEdgeAi.getActiveEmbedder(supportImage: true);
-final vector = await embedder.embed(EmbeddingInput.image(jpegOrPngBytes));
+final vector = await embedder.embed(
+  EmbeddingInput.image(jpegOrPngBytes),
+  taskType: TaskType.sentenceSimilarity,
+);
 ```
 
 - It claims only the catalog's install names (`MediaPipeEmbedders`), never an

@@ -3,20 +3,21 @@
 /// Example showing how to use genkit_flutter_edge_ai plugin.
 ///
 /// **Prerequisites**: The host Flutter app must:
-/// 1. Call `FlutterEdgeAi.initialize()` at startup
+/// 1. Call `FlutterEdgeAi.initialize()` at startup with its engine registered
 /// 2. Install a model via `FlutterEdgeAi.installModel()`
 /// 3. Only then create the Genkit instance with this plugin
 library;
 
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
+import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart';
 import 'package:genkit/genkit.dart';
 import 'package:genkit_flutter_edge_ai/genkit_flutter_edge_ai.dart';
 
 Future<void> main() async {
   // 1. Initialize flutter_edge_ai (done once in the app), registering the
-  //    engine package the app uses, e.g. `inferenceEngines: [LiteRtLmEngine()]`
-  //    from flutter_edge_ai_litertlm.
-  await FlutterEdgeAi.initialize();
+  //    engine that runs the model: LiteRtLmEngine from flutter_edge_ai_litertlm
+  //    for a `.litertlm` file.
+  await FlutterEdgeAi.initialize(inferenceEngines: const [LiteRtLmEngine()]);
 
   // 2. Install a model (if not already installed).
   final isInstalled = await FlutterEdgeAi.isModelInstalled(

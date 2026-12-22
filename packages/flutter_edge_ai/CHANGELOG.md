@@ -1,6 +1,6 @@
 ## 2.9.5
 - Skills and README describe `flutter_edge_ai_mediapipe` 2.0.0, the image-embedder connector.
-- A `.task` or `.bin` model with no engine: the error names the MediaPipe engine's removal.
+- A `.task` or `.bin` model with no engine: the error names MediaPipe's removal, or `fileType` for a `.litertlm` file.
 - `ImageTokenizer.validateImageTokens` counts one image once (#1047).
 - A DeepSeek image is matched by the close tag its prompt writes (#1050).
 

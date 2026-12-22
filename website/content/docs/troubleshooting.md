@@ -56,11 +56,13 @@ Auth errors (401/403/404) fail fast after one attempt — they are not retried. 
 No registered engine claims the model's file type. For `.task` and `.bin`
 models that is every engine of this repository since
 `flutter_edge_ai_mediapipe` 2.0.0, and from core 2.9.5 the error says so.
-Install the model's `.litertlm` build with `flutter_edge_ai_litertlm`, or keep
-`flutter_edge_ai_mediapipe: ^1.4.0`; see
-[MediaPipe → Removed in 2.0.0](/docs/mediapipe#removed-in-200). A `.litertlm`
-model installed without `fileType: ModelFileType.litertlm` ends here too:
-`installModel` defaults the file type to `ModelFileType.task`.
+Install the model's `.litertlm` build with `flutter_edge_ai_litertlm`, or, on
+Android, iOS and the web, keep `flutter_edge_ai_mediapipe: ^1.4.0` with core
+2.9.x; see [MediaPipe → Removed in 2.0.0](/docs/mediapipe#removed-in-200).
+A `.litertlm` model installed without `fileType: ModelFileType.litertlm` ends
+here too, because `installModel` defaults the file type to
+`ModelFileType.task`; from core 2.9.5 the error names the file and the
+`fileType` to install it with.
 
 ## Memory
 

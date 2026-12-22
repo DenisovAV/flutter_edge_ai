@@ -27,7 +27,10 @@ Future<List<double>> embedImage(Uint8List jpegOrPngBytes) async {
       .install();
 
   final embedder = await FlutterEdgeAi.getActiveEmbedder(supportImage: true);
-  return embedder.embed(EmbeddingInput.image(jpegOrPngBytes));
+  return embedder.embed(
+    EmbeddingInput.image(jpegOrPngBytes),
+    taskType: TaskType.sentenceSimilarity,
+  );
 }
 ```
 

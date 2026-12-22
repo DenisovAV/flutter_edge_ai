@@ -145,6 +145,16 @@ class ImageTokenizer {
     return result;
   }
 
+  /// One match per image: a tagged image first, so the Base64 inside it is
+  /// consumed with it, then a bare Base64 run long enough to be image data.
+  static final RegExp _imageCarriers = RegExp(
+    r'<image>.*?</image>'
+    r'|<｜image｜>.*?</｜image｜>'
+    r'|\[IMAGE\].*?\[/IMAGE\]'
+    r'|[A-Za-z0-9+/]{100,}={0,2}',
+    dotAll: true,
+  );
+
   /// Validates that a message contains proper image tokens
   static bool validateImageTokens(String prompt, int expectedImageCount) {
     try {
@@ -152,29 +162,12 @@ class ImageTokenizer {
         'ImageTokenizer: Validating image tokens - expected: $expectedImageCount',
       );
 
-      // Count image tokens using various patterns
-      int imageTokenCount = 0;
-
-      // Check for common image token patterns
-      final patterns = [
-        RegExp(r'<image>.*?</image>', dotAll: true),
-        RegExp(r'<｜image｜>.*?</｜image｜>', dotAll: true),
-        RegExp(r'\[IMAGE\].*\[/IMAGE\]', dotAll: true),
-        RegExp(r'image_data', caseSensitive: false),
-      ];
-
-      for (final pattern in patterns) {
-        final matches = pattern.allMatches(prompt);
-        imageTokenCount += matches.length;
-      }
-
-      // Also check for Base64 image data patterns
-      final base64Pattern = RegExp(r'[A-Za-z0-9+/]{100,}={0,2}');
-      final base64Matches = base64Pattern.allMatches(prompt);
-      if (base64Matches.isNotEmpty) {
-        // Estimate that large Base64 strings are likely images
-        imageTokenCount += base64Matches.length;
-      }
+      // One image is written in one of these shapes, and the shapes nest: a
+      // tagged image holds its Base64, and a structured message holds the key
+      // beside it. Scanning left to right with the tagged shapes first counts
+      // each image once, where adding the patterns up counted a single image
+      // twice and let one image satisfy an expected two.
+      final imageTokenCount = _imageCarriers.allMatches(prompt).length;
 
       edgeAiLog(
         'ImageTokenizer: Found $imageTokenCount image tokens in prompt',

@@ -1,6 +1,6 @@
 name: flutter_edge_ai_llama
 description: GGUF inference, EmbeddingGemma 2 text embeddings (native and web) and experimental text-to-image for Flutter Edge AI, powered by llamadart.
-version: 0.6.0
+version: 0.7.0
 homepage: https://flutteredge.ai
 repository: https://github.com/DenisovAV/flutter_edge_ai/tree/main/packages/flutter_edge_ai_llama
 
@@ -27,7 +27,7 @@ dependencies:
   # `cloneSession`, `startTurnWith` and the thinking budget and repetition
   # penalty of a session request.
   flutter_edge_ai: '>=2.9.4 <2.10.0'
-  llamadart: ^0.30.0
+  llamadart: ^0.35.0
 
 dev_dependencies:
   shared_preferences: ^2.5.2

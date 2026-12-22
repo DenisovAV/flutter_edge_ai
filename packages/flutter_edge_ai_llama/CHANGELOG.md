@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.0
+
+- Update llamadart to ^0.35.0 (Apple companion 0.35.0, native llama.cpp v1.2.0-2).
+
 ## 0.6.0
 
 - Chats report `lastTurnEnd`, `lastTurnMetrics` and `contextTokens()`; needs core 2.9.4.

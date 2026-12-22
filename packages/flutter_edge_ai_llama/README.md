@@ -12,14 +12,15 @@ compatible models and runtimes. See [advanced usage](doc/advanced_usage.md) and 
 Version 0.0.2 is published with llamadart 0.15.0 (0.0.1 used 0.13.1).
 Version 0.0.3 adds native text embeddings with llamadart 0.15.1.
 Version 0.0.6 moved to llamadart 0.17.5; 0.1.0 kept that runtime pair with core 2.6 sessions and response formats.
-Version 0.6.0 adds turn reports, chat copies, per-message tool choice, a thinking budget and a repetition penalty ([advanced usage](doc/advanced_usage.md#turn-reports)) on the same runtime pair. Version 0.5.0 keeps that pair and adds experimental text-to-image ([image generation](doc/image_generation.md)). Version 0.4.0 targets llamadart `^0.30.0` with exact Apple companion `0.30.0` and Web bridge `v0.1.103`, and adds EmbeddingGemma 2 text embeddings in the browser (0.3.0 used `^0.29.0`, companion `0.29.0`, the same bridge; 0.2.0 to 0.2.2 used `^0.20.1`, companion `0.20.1`, bridge `v0.1.86`).
+Version 0.7.0 targets llamadart `^0.35.0` with exact Apple companion `0.35.0` and Web bridge `v0.1.114`. Version 0.6.0 adds turn reports, chat copies, per-message tool choice, a thinking budget and a repetition penalty ([advanced usage](doc/advanced_usage.md#turn-reports)) on the same runtime pair. Version 0.5.0 keeps that pair and adds experimental text-to-image ([image generation](doc/image_generation.md)). Version 0.4.0 targets llamadart `^0.30.0` with exact Apple companion `0.30.0` and Web bridge `v0.1.103`, and adds EmbeddingGemma 2 text embeddings in the browser (0.3.0 used `^0.29.0`, companion `0.29.0`, the same bridge; 0.2.0 to 0.2.2 used `^0.20.1`, companion `0.20.1`, bridge `v0.1.86`).
 
 The minimum is Flutter **3.47**, with core **2.9.4+**, which needs it (0.2.1 ran on Flutter 3.44 / Dart 3.12 with core 2.9.0).
-Version 0.4.0 moved the SDK constraint to **^0.30.0**, which 0.5.0 and 0.6.0 keep (tested on SDK
-**0.30.0**, Apple companion **0.30.0**, native llama.cpp **v1.1.1-5**, and Web bridge **v0.1.103**; 0.3.0 used
+Version 0.7.0 moves the SDK constraint to **^0.35.0** (tested on SDK **0.35.0**, Apple companion
+**0.35.0**, native llama.cpp **v1.2.0-2**, and Web bridge **v0.1.114**; 0.4.0 to 0.6.0 used
+**0.30.0** / **0.30.0** / **v1.1.1-5** / **v0.1.103**, 0.3.0 used
 **0.29.0** / **0.29.0** / **v0.1.103**, 0.2.0 to 0.2.2
 used **0.20.1** / **0.20.1** / **v0.1.86**, 0.1.0 shipped
-on **0.17.5** / **0.17.3**, and 0.0.3 to 0.0.5 used **0.15.1** / **0.15.0**). The 0.30.0 runs covered macOS (CPU chat, explicit Metal loads, embeddings and native structured output on CPU and Metal) and, on the web, EmbeddingGemma 2 text embeddings in Chrome 159 on macOS, on WebAssembly CPU and WebGPU, under DDC, dart2js and dart2wasm builds. Connector CI ran the CPU chat lifecycle on the Android emulator, the iOS simulator, Linux, Windows and in Chrome on Linux, and CPU embeddings on Linux, Windows and the Android emulator (min cosine to Sentence Transformers fp32 0.99966, 0.99968 and 0.99970; floors 0.999, 0.999 and 0.998); the WebGPU structured-output check was not repeated on 0.30.0, so web response formats rest on the 0.29.0 run
+on **0.17.5** / **0.17.3**, and 0.0.3 to 0.0.5 used **0.15.1** / **0.15.0**). The 0.35.0 runs covered macOS (CPU chat, explicit Metal loads, native structured output on CPU and Metal, and embeddings on CPU and Metal) and Chrome 159 on macOS (WebAssembly CPU chat, the WebGPU structured-output check, and EmbeddingGemma 2 on WebAssembly CPU and WebGPU in a DDC build). The 0.30.0 runs covered macOS (CPU chat, explicit Metal loads, embeddings and native structured output on CPU and Metal) and, on the web, EmbeddingGemma 2 text embeddings in Chrome 159 on macOS, on WebAssembly CPU and WebGPU, under DDC, dart2js and dart2wasm builds. Connector CI ran the CPU chat lifecycle on the Android emulator, the iOS simulator, Linux, Windows and in Chrome on Linux, and CPU embeddings on Linux, Windows and the Android emulator (min cosine to Sentence Transformers fp32 0.99966, 0.99968 and 0.99970; floors 0.999, 0.999 and 0.998); the WebGPU structured-output check was not repeated on 0.30.0, so web response formats rest on the 0.29.0 run
 (see [platforms](doc/platforms.md)). Connector CI uses Flutter
 3.47.1 / Dart 3.13.1 for reproducible checks. Native EmbeddingGemma 2 text embeddings are described in
 [the embedding guide](doc/embeddings.md). macOS CPU/Metal (llamadart 0.15.1,
@@ -112,7 +113,9 @@ connector, even if the download completes. Choose the storage mode before instal
 
 ## Add it to your app
 
-Version 0.6.0, like 0.4.0 and 0.5.0, requires llamadart `^0.30.0` (0.3.0: `^0.29.0`; 0.2.2 and earlier: `^0.20.1`).
+Version 0.7.0 requires llamadart `^0.35.0` (0.4.0 to 0.6.0: `^0.30.0`; 0.3.0: `^0.29.0`; 0.2.2 and earlier: `^0.20.1`).
+
+**Migrating from 0.6.x:** move the Apple companion `llamadart_llama_cpp_flutter` from `0.30.0` to `0.35.0` and llamadart to `^0.35.0` (see [platforms](doc/platforms.md#llamadart-035-behaviour-changes)).
 
 **Migrating from 0.5.x:** move core to `^2.9.4`.
 
@@ -128,9 +131,9 @@ dependencies:
   flutter:
     sdk: flutter
   flutter_edge_ai: ^2.9.4
-  flutter_edge_ai_llama: ^0.6.0
+  flutter_edge_ai_llama: ^0.7.0
   # Add directly for iOS/macOS SwiftPM linkage:
-  llamadart_llama_cpp_flutter: 0.30.0
+  llamadart_llama_cpp_flutter: 0.35.0
 
 hooks:
   user_defines:
@@ -139,15 +142,15 @@ hooks:
 ```
 
 Merge the hook settings into your **application's** pubspec, or its workspace
-root. Dependency settings do not propagate. llamadart `^0.30.0` omits its LiteRT-LM
+root. Dependency settings do not propagate. llamadart `^0.35.0` omits its LiteRT-LM
 when this connector or Flutter Edge AI LiteRT-LM is in the dependency graph.
 Keep the explicit setting as defence in depth. Explicitly selecting llamadart's
 LiteRT-LM beside `flutter_edge_ai_litertlm` fails the native build with an
 actionable collision error. On Apple the llama.cpp companion is required too.
-Version 0.6.0, like 0.4.0 and 0.5.0, bounds llamadart to `^0.30.0` and selects exact Apple companion `0.30.0`
-(tested with SDK `0.30.0`, companion `0.30.0`, native artifacts `v1.1.1-5` (llama.cpp v1.1.1), and
-Web bridge `v0.1.103`). Full platform qualification of this pair is pending (see the
-[platform matrix](doc/platforms.md)). The companion requires SDK `>=0.30.0 <0.31.0`.
+Version 0.7.0 bounds llamadart to `^0.35.0` and selects exact Apple companion `0.35.0`
+(tested with SDK `0.35.0`, companion `0.35.0`, native artifacts `v1.2.0-2` (llama.cpp v1.2.0), and
+Web bridge `v0.1.114`). Full platform qualification of this pair is pending (see the
+[platform matrix](doc/platforms.md)). The companion requires SDK `>=0.35.0 <0.36.0`.
 The Apple build hook validates its SwiftPM package. For Web, stage and check your
 app's bridge assets against its resolved SDK using `dart run llamadart:web_setup --no-index-html`
 and `tool/validate_web_build.py`.
@@ -173,10 +176,10 @@ is not qualified.
 The Apple metadata fix from
 [llamadart-native #110](https://github.com/leehack/llamadart-native/issues/110)
 is carried forward from 0.17.3 (`v0.8.0-1`) into `0.20.1` (`v1.0.0-2`); `0.29.0`
-(`v1.1.1-4`) and `0.30.0` (`v1.1.1-5`) have not been rechecked for it. App Store submission remains **unvalidated**.
+(`v1.1.1-4`), `0.30.0` (`v1.1.1-5`) and `0.35.0` (`v1.2.0-2`) have not been rechecked for it. App Store submission remains **unvalidated**.
 
 In an Apple workspace, declare
-`llamadart_llama_cpp_flutter: 0.30.0` directly in the **app member's** dependencies
+`llamadart_llama_cpp_flutter: 0.35.0` directly in the **app member's** dependencies
 and put the `hooks` selection in the **workspace root**. Run `flutter pub get`
 from the root, then build from the app directory. The SDK discovers the member
 and uses its SwiftPM companion instead of bundling a second runtime.
@@ -185,7 +188,7 @@ If the hook warns that it cannot choose a consistent setup, fix those declaratio
 separate workspaces. See the [tested workspace scope](doc/platforms.md#apple-workspaces).
 For the historical 0.0.6 release, the verified native `v0.8.0-1` Windows x64
 archive included app-local Visual C++ runtime DLLs; this evidence does not cover
-`v1.0.0-2`, `v1.1.1-4`, `v1.1.1-5` or Windows arm64. Older/custom bundles follow the SDK's
+`v1.0.0-2`, `v1.1.1-4`, `v1.1.1-5`, `v1.2.0-2` or Windows arm64. Older/custom bundles follow the SDK's
 redistributable diagnostics. See the [archive evidence and combined-app limitation](doc/platforms.md#consumer-setup).
 See [platform setup](doc/platforms.md#consumer-setup) for backend selection.
 

@@ -87,7 +87,7 @@ dependencies:
 ```
 
 Core 2.9.1 needs Flutter 3.47 (Dart 3.13); an app on Flutter 3.44 to 3.46
-resolves core 2.9.0.
+resolves core 2.9.0. `flutter_edge_ai_mediapipe` 2.0.0 needs Flutter 3.47.5.
 
 > **Upgrade every flutter_edge_ai package together.** Minimum versions with
 > core 2.3.0: `flutter_edge_ai_litertlm` 1.13.0 · `flutter_edge_ai_embeddings`
@@ -105,6 +105,9 @@ resolves core 2.9.0.
 > `flutter_edge_ai_mediapipe` 1.3.2 · `flutter_edge_ai_onnx` 0.10.2 ·
 > `flutter_edge_ai_builtin_ai` 0.4.4 · `flutter_edge_ai_llama` 0.2.1 ·
 > `flutter_edge_ai_speech` 0.7.4; an older one fails to compile against 2.9.0.
+> `flutter_edge_ai_mediapipe` 2.0.0 needs core 2.9.5 and Flutter 3.47.5, and is
+> a major release: `flutter pub upgrade` keeps an app on 1.4.x, and 2.0.0
+> removes the `.task` engine (see its [MIGRATION.md](https://github.com/DenisovAV/flutter_edge_ai/blob/main/packages/flutter_edge_ai_mediapipe/MIGRATION.md)).
 > Run `flutter pub upgrade`, not only `flutter pub upgrade flutter_edge_ai`.
 
 Then complete the platform setup below.
@@ -254,6 +257,11 @@ Up to 1.21.3, with Swift Package Manager off, also add
 `com.apple.security.cs.disable-library-validation`: the Podfile block signed the
 companion libraries ad hoc, which Hardened Runtime refuses without it.
 
+`flutter_edge_ai_mediapipe` 2.0.0 needs macOS 15.0 on Apple silicon: set the
+deployment target to 15.0 and add `ARCHS = arm64` and `EXCLUDED_ARCHS = x86_64`
+to `macos/Runner/Configs/AppInfo.xcconfig` (see its
+[README](https://pub.dev/packages/flutter_edge_ai_mediapipe)).
+
 ### Windows and Linux
 
 Nothing to add: the native libraries are downloaded and bundled at build time.
@@ -393,8 +401,9 @@ CPU/Metal, Linux and Windows CPU, Android Adreno/Mali, Qualcomm or Google
 Tensor NPUs on Android, and Intel NPUs on Windows. Linux Vulkan, Windows D3D12,
 iOS, Android CPU/PowerVR/MediaTek, and unverified Linux arm64 accelerators use
 virtual sessions that replay full messages, including image and audio parts,
-into one shared conversation. The web runtime is also virtual but remains
-text-only. Hybrid models such as LFM2 rebuild from full messages when recovery
+into one shared conversation. On the web each session has its own
+`@litert-lm/core` conversation, which takes images and audio with Gemma 4
+E2B's GPU export (¹). Hybrid models such as LFM2 rebuild from full messages when recovery
 is needed and never rewind.
 
 Native-backed sessions cost memory while idle. Gemma 4 E2B on an M5 Pro added
@@ -496,8 +505,9 @@ a version it does not know.
 
 A tool call's `Message.narration` (2.9.2) is what the model wrote before the
 call in the same turn. It reaches the model on replay through core's prompt
-formatting (`.bin`, `.tflite` and `.task` files, built-in AI; not for Gemma 4
-and Llama) and through the engine releases core 2.9.2 ships with:
+formatting (built-in AI, and the `.bin`, `.tflite` and `.task` files that run
+only on the frozen `flutter_edge_ai_mediapipe` 1.4.x; not for Gemma 4 and
+Llama) and through the engine releases core 2.9.2 ships with:
 `flutter_edge_ai_litertlm` 1.24.1, `flutter_edge_ai_onnx` 0.10.3 and
 `flutter_edge_ai_llama` 0.2.2. An older engine replays the call without it.
 
@@ -575,8 +585,8 @@ scored as the model's reply, natively, on the CPU (`flutter_edge_ai_litertlm`
 - **`Message.isUser` defaults to `false`.** A user message without
   `isUser: true` gets an empty answer.
 - **`fileType` picks the engine**, not the file name. `installModel` defaults
-  to `ModelFileType.task`, which no engine of this repository runs since
-  `flutter_edge_ai_mediapipe` 2.0.0, so a `.litertlm` must say
+  to `ModelFileType.task`, which runs only on the frozen
+  `flutter_edge_ai_mediapipe` 1.4.x, so a `.litertlm` must say
   `ModelFileType.litertlm`.
 
 ## Supported models
@@ -591,7 +601,8 @@ every platform) and EmbeddingGemma 2 (one `.litertlm` file: text, images on
 the 440m and 740m bundles, audio on the 740m, and several parts in one vector
 with `EmbeddingInput(text:, images:, audio:)`, natively and on the Web), all
 through `flutter_edge_ai_litertlm`; MiniLM-class
-`.onnx` models through `flutter_edge_ai_onnx`. Download links, sizes, formats
+`.onnx` models through `flutter_edge_ai_onnx`; and Google's MediaPipe Image
+Embedder (images only, CPU) through `flutter_edge_ai_mediapipe` 2.0.0. Download links, sizes, formats
 per platform, embedding and speech models:
 [models](https://flutteredge.ai/docs/models).
 

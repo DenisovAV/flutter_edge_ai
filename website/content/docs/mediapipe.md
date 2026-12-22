@@ -75,8 +75,8 @@ final vector = await embedder.embed(
 ## Platform setup
 
 - **Android:** `minSdk` 28 (Google's libraries are built for Android 9). The
-  vision runtime adds about 19 MB to an arm64 APK; ship an AAB or
-  `abiFilters 'arm64-v8a'`.
+  vision runtime adds 19.1 MB to an arm64 APK (`libmediapipe_tasks_vision.so`,
+  stored uncompressed); ship an AAB or `abiFilters 'arm64-v8a'`.
 - **iOS:** arm64, 15.0 or newer. Bare `use_frameworks!` and
   `use_frameworks! :linkage => :static` both work. The pod carries a
   `PrivacyInfo.xcprivacy` for the required-reason APIs Google's libraries call
@@ -88,10 +88,11 @@ final vector = await embedder.embed(
   refuses macos/x64. The app needs the `com.apple.security.network.client`
   entitlement for the model download.
 - **Web:** nothing to add to `index.html`. `@mediapipe/tasks-vision` is pinned
-  by `mediapipe_core` and loaded from jsDelivr. To self-host it, set
-  `MediaPipeWebRuntime.baseUrl` (from `mediapipe_vision`) before the first task;
-  `dart run mediapipe_core:web_runtime web/mediapipe` fills a folder with the
-  verified runtime. A Content Security Policy must allow the runtime's origin
+  by `mediapipe_core` and loaded from jsDelivr. To self-host it, run
+  `dart run mediapipe_core:web_runtime web/mediapipe`, which fills
+  `web/mediapipe/` with the verified runtime (it runs with `mediapipe_core` as a
+  transitive dependency), add `mediapipe_vision` as a direct dependency and set
+  `MediaPipeWebRuntime.baseUrl = 'mediapipe/'` before the first task. A Content Security Policy must allow the runtime's origin
   and `odml.pa.googleapis.com`.
 - **Build hook:** `mediapipe_vision`'s `tasks` user define only checks names;
   `image_embedder` works with its default, so no define is needed.

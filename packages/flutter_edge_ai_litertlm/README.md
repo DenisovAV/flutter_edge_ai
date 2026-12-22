@@ -36,7 +36,7 @@ a model from Hugging Face, sessions, streaming, and the platform setup.
 
 ```yaml
 dependencies:
-  flutter_edge_ai: ^2.9.4
+  flutter_edge_ai: ^2.9.5
   flutter_edge_ai_litertlm: ^1.25.1
 ```
 
@@ -912,7 +912,7 @@ On Windows a large Intel NPU bundle may copy its weights to
 `%TEMP%\litert_ov_bank_<hex>.bin` at every load (5.55 GB for Gemma 4 12B), so
 keep that much disk free. The close deletes the copy, and the next Intel NPU
 load deletes what an app left behind
-([Desktop → Windows NPU](https://flutteredge.ai/docs/desktop)).
+([Desktop → Windows NPU](https://flutteredge.ai/docs/desktop#windows-npu)).
 
 On macOS, App Nap makes an app in the background generate and embed several
 times slower. To work in the background, hold an activity for the duration:

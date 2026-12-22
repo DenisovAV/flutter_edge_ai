@@ -101,7 +101,7 @@ await FlutterEdgeAi.initialize(
 );
 await FlutterEdgeAi.installModel(
   modelType: ModelType.gemma4,
-  fileType: ModelFileType.litertlm, // the default, .task, has no engine
+  fileType: ModelFileType.litertlm, // the default, .task, runs only on flutter_edge_ai_mediapipe 1.4.x
 ).fromNetwork(
   // On web, install gemma-4-E2B-it-gpu.litertlm from the same repository
   // (LiteRtLmModels.gemma4E2bIt.webGpu), with WebStorageMode.streaming.
@@ -184,7 +184,7 @@ final response = await ai.generate(
 
 | Option | Type | Default | Description |
 |---|---|---|---|
-| `maxOutputTokens` | `int?` | null | Cap on the tokens generated for one reply (`openChat(maxOutputTokens:)`), at most the loaded context window. `.litertlm` honours it. |
+| `maxOutputTokens` | `int?` | null | Cap on the tokens generated for one reply (`openChat(maxOutputTokens:)`), at most the loaded context window. `.litertlm`, ONNX and GGUF honour it, and built-in AI on Android and Apple (Windows and the web ignore it). |
 | `temperature` | `double?` | model's own | Sampling temperature |
 | `topK` | `int?` | model's own | Top-K sampling; `1` is greedy |
 | `topP` | `double?` | model's own | Top-P (nucleus) sampling |
@@ -672,5 +672,5 @@ await router.warmUp(); // the decider and the on-device model, before the first 
 - **One model per role**: each role runs one model at a time, the one its loader returns; its requests share one queue and run in the order they arrive. Several models of one role at once (two LLMs) are out of scope: return the one you want from the loader. Running a chat model and an image generator side by side on a phone is a memory decision for the app.
 - **Speech**: batch only; streaming speech-to-text and text streams into text-to-speech need Genkit's experimental bidi models.
 - **System role**: System messages are passed natively via `openChat(systemInstruction:)`. Only text content is supported in system messages. The capability first shipped under the old package name in `flutter_gemma` 0.13.0.
-- **Web**: media from `file://` URIs and paths is `UNIMPLEMENTED`, a `blob:` URL is refused, and `http(s)` media needs CORS headers on its server. The web engines report no token counts, so `response.usage` carries the media counts only.
-- **Thinking mode**: the reasoning arrives only when streamed (`generateStream`); a blocking `generate` returns the reply without it. Gemma 4 exposes it through `.litertlm` engines, native and Web. Qwen3's emitted `<think>` tags are parsed by core platform-independently, including Web. ONNX Web ignores `enableThinking`, and the catalog has no DeepSeek Web entry.
+- **Web**: media from `file://` URIs and paths is `UNIMPLEMENTED`, a `blob:` URL is refused, and `http(s)` media needs CORS headers on its server. On the web no `.litertlm` or ONNX turn counts the prompt's tokens, so `response.usage` has no `inputTokens` there: both count the reply's tokens with time to first token and tokens/s, and built-in AI reports only the time to first token.
+- **Thinking mode**: the reasoning arrives only when streamed (`generateStream`); a blocking `generate` returns the reply without it. Gemma 4 exposes it through `.litertlm` engines, native and Web. Qwen3's emitted `<think>` tags are parsed by core platform-independently, including Web. ONNX Web ignores `enableThinking`.

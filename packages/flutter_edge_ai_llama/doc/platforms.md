@@ -101,8 +101,9 @@ CUDA sidecar only when `cuda` is selected. A CPU-only SDK download is about
 
 Experimental from 0.7.0. `preferredBackend: PreferredBackend.npu` runs a GGUF
 chat model through llama.cpp on the Qualcomm Hexagon NPU (HTP0) of an Android
-arm64 phone, through llamadart's `ComputeDevice.npu`. It has not run on a phone
-yet; treat it as unqualified until it has.
+arm64 phone, through llamadart's `ComputeDevice.npu`. It has run on three
+phones with one model ([measured](#hexagon-npu-on-phones)); anything else is
+unqualified.
 
 ```dart
 await FlutterEdgeAi.initialize(
@@ -136,13 +137,17 @@ final model = await FlutterEdgeAi.getActiveModel(
   process, failed loads included, and the callback must return the same
   directory for the life of the process. A failure of the callback itself
   reaches the caller unchanged and is not kept.
-- **GPU loads after an NPU load** in one process have not been run. llamadart
-  leaves HTP0 out of a CPU or GPU load.
-- **One NPU stack per process** only: llamadart overwrites
+- **GPU loads after an NPU load** in one process have not been run: on the
+  three phones measured llamadart refuses llama.cpp's GPU (Vulkan) on Adreno's
+  proprietary driver before any NPU question arises. llamadart leaves HTP0 out
+  of a CPU or GPU load.
+- **LiteRT-LM's Qualcomm NPU in the same process**: llamadart overwrites
   `ADSP_LIBRARY_PATH` with the skeleton directory for the whole process, and
   LiteRT-LM's Qualcomm dispatch (`flutter_edge_ai_litertlm`) puts its own
-  directory on the same variable for its Skels. The two have not been run
-  together in one app.
+  directory on the same variable for its Skels. Run together on one phone
+  only (SM8750, below), with an EmbeddingGemma 2 embedder on LiteRT-LM's NPU,
+  in both orders; elsewhere and with a LiteRT-LM chat model on the NPU, not
+  run.
 - **Process exit.** llamadart's Android NPU guide lists Hexagon's forced-exit
   limitations; await `close()` before the app exits.
 
@@ -196,6 +201,41 @@ native v1.2.0-2) carry the five skeletons and both libraries byte for byte as
 the manifest lists them, `libggml-hexagon.so` 16 KB aligned. The check on a
 phone is `example/integration_test/hexagon_npu_smoke_test.dart`
 (`GGUF_MODEL_PATH`).
+
+### Hexagon NPU on phones
+
+Run on DDP 2026-12-22 (Samsung user builds, llamadart 0.35.0, native v1.2.0-2,
+debug APKs of the example at #1055's `80b12c9a4`, through `am instrument`),
+Qwen3-0.6B from `unsloth/Qwen3-0.6B-GGUF` at `50968a44`:
+
+| Phone | SoC, HTP | Q4_K_M: prefill / decode tok/s, NPU vs CPU | PSS after load, NPU vs CPU |
+|---|---|---|---|
+| Galaxy S24 | SM8650, v75 | 871 / 69.5 vs 217-236 / 61-65 | 567 vs 1497 MB |
+| Galaxy S25 Ultra | SM8750, v79 | 1598 / 89 vs 296-327 / 77-87 | 576 vs 1500 MB |
+| Galaxy S26+ | SM8850, v81 | 1584 / 112 vs 270-314 / 64-76 | 586 vs 1676 MB |
+
+Prefill is the first of three 366-token runs (the repeats of the same prompt
+read 4,300-7,600 tok/s); decode is 128 tokens.
+
+- **Qwen3-0.6B Q4_K_M passes on all three**: the smoke test (every layer on
+  HTP0: 406.58 MiB on HTP0, 121.71 MiB of token embeddings on the CPU, no
+  tensor moved to the CPU, in two load cycles; a multi-turn chat that recalls
+  an earlier turn, two sessions, a stop then a continued turn, a close in the
+  middle of a reply, a reload) and a tool call answered in text.
+- **Q4_0 is not claimed**: it also runs every layer on HTP0 and answers tool
+  calls, but answers "OK." instead of recalling an earlier turn, 3 of 3 times
+  on each phone, on the CPU as on the NPU (the model, not the NPU).
+- **Refusals** on all three, none running on the CPU: a tampered skeleton
+  (SHA-256 check against `hexagon-assets.json`), a second skeleton directory in
+  one process, and an APK built without `hexagon`.
+- **Process exit**: after a close mid-reply and after a force-stop during a
+  generation, no fatal signal in logcat and no new tombstone in dropbox.
+- **With LiteRT-LM's Qualcomm NPU** (Galaxy S25 Ultra, EmbeddingGemma 2 270m
+  `_Qualcomm_SM8750`): both orders work, each stack also when created again
+  after the other. LiteRT-LM first sets `ADSP_LIBRARY_PATH` to the app's
+  `lib/arm64`, Hexagon then replaces it with its skeleton directory and the
+  embedder still loads; Hexagon first, LiteRT-LM puts `lib/arm64` in front of
+  the skeleton directory.
 
 ## llamadart 0.35 behaviour changes
 

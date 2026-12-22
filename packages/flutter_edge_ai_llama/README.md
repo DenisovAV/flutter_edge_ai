@@ -42,7 +42,7 @@ Version 0.7.0 adds an experimental NPU path for chat on Android arm64, with no
 backend fallback:
 llama.cpp on the Qualcomm Hexagon NPU, with DSP skeletons the app packages
 (`LlamaEngineProvider(hexagonAssetsDir:)`; see [Hexagon NPU](doc/platforms.md#hexagon-npu)).
-It has not run on a phone yet.
+Qwen3-0.6B Q4_K_M has run on a Galaxy S24, S25 Ultra and S26+; nothing else is qualified.
 
 ## Try a chat in a few minutes
 

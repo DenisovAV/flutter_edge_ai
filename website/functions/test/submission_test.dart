@@ -53,8 +53,114 @@ void main() {
     expect(s.email, 'dev@example.com');
   });
 
-  test('refuses a request without either link', () {
-    expect(() => Submission.parse(_valid({'googlePlayUrl': ' '})), _refused('Google Play or an App Store link'));
+  test('refuses a request without any link', () {
+    expect(() => Submission.parse(_valid({'googlePlayUrl': ' '})), _refused('at least one link'));
+  });
+
+  test('a Microsoft Store submission takes the product id, upper case', () {
+    for (final url in [
+      'https://apps.microsoft.com/detail/9wzdncrfj3tj?hl=en-US&gl=US',
+      'https://apps.microsoft.com/store/detail/netflix/9WZDNCRFJ3TJ',
+    ]) {
+      final s = Submission.parse(_valid({'googlePlayUrl': null, 'microsoftStoreUrl': url}));
+      expect(s.microsoftStoreId, '9WZDNCRFJ3TJ', reason: url);
+      expect(s.documentId, 'microsoft:9WZDNCRFJ3TJ');
+    }
+    expect(
+      Submission.parse(
+        _valid({'googlePlayUrl': null, 'microsoftStoreUrl': 'https://apps.microsoft.com/detail/XPDC2RH70K22MN'}),
+      ).microsoftStoreId,
+      'XPDC2RH70K22MN',
+    );
+  });
+
+  test('refuses links that are not Microsoft Store details pages', () {
+    for (final url in [
+      'http://apps.microsoft.com/detail/9WZDNCRFJ3TJ',
+      'https://apps.microsoft.com.evil.example/detail/9WZDNCRFJ3TJ',
+      'https://www.microsoft.com/store/apps/9WZDNCRFJ3TJ',
+      'https://apps.microsoft.com/search?query=netflix',
+      'https://apps.microsoft.com/detail/netflix',
+      'https://apps.microsoft.com/detail/9WZDNCRFJ3T',
+    ]) {
+      expect(() => Submission.parse(_valid({'microsoftStoreUrl': url})), _refused('Microsoft Store link'), reason: url);
+    }
+  });
+
+  test('a GitHub Releases download page', () {
+    for (final url in [
+      'https://github.com/bixat/bixAI-Releases/releases',
+      'https://github.com/bixat/bixAI-Releases/releases/tag/v1.0.3',
+    ]) {
+      final s = Submission.parse(_valid({'googlePlayUrl': null, 'downloadUrl': url, 'appName': 'bixAI'}));
+      final download = s.download as GitHubReleases;
+      expect((download.owner, download.repo), ('bixat', 'bixAI-Releases'), reason: url);
+      expect('${download.url}', 'https://github.com/bixat/bixAI-Releases/releases');
+      expect(s.documentId, 'github:bixat:bixai-releases');
+    }
+  });
+
+  test('a GitHub link that is not a releases page is refused as a download page', () {
+    for (final url in [
+      'https://github.com/bixat/BixAI',
+      'https://github.com/bixat/BixAI/blob/main/README.md',
+      'https://github.com/bixat',
+    ]) {
+      expect(() => Submission.parse(_valid({'downloadUrl': url})), _refused('/releases'), reason: url);
+    }
+  });
+
+  test('another https download page or a web app is taken as it is, for review by hand', () {
+    final download = Submission.parse(
+      _valid({'googlePlayUrl': null, 'downloadUrl': 'https://Example.com/get/', 'appName': 'Example'}),
+    );
+    expect(download.download, isA<DownloadSite>());
+    expect(download.documentId, 'download:${Uri.encodeComponent('example.com/get')}');
+    expect(download.documentId, isNot(contains('/')));
+
+    final web = Submission.parse(
+      _valid({'googlePlayUrl': null, 'webAppUrl': 'https://app.example.com', 'appName': 'X'}),
+    );
+    expect('${web.webAppUrl}', 'https://app.example.com');
+    expect(web.documentId, 'web:app.example.com');
+  });
+
+  test("without a store link the app's name is needed", () {
+    final noStore = {'googlePlayUrl': null, 'webAppUrl': 'https://app.example.com'};
+    expect(() => Submission.parse(_valid(noStore)), _refused("the app's name"));
+    expect(Submission.parse(_valid({...noStore, 'appName': 'Example'})).appName, 'Example');
+    // A store has the name.
+    expect(Submission.parse(_valid()).appName, isNull);
+  });
+
+  test('refuses a web app or download page that is not https', () {
+    for (final url in ['http://example.com', 'ftp://example.com/app', 'example.com', 'https://user:pw@example.com']) {
+      expect(() => Submission.parse(_valid({'webAppUrl': url})), _refused('web app link'), reason: url);
+      expect(() => Submission.parse(_valid({'downloadUrl': url})), _refused('download page link'), reason: url);
+    }
+  });
+
+  test('the document id follows the form: a store wins over a download page and a web app', () {
+    final s = Submission.parse(
+      _valid({
+        'googlePlayUrl': null,
+        'microsoftStoreUrl': 'https://apps.microsoft.com/detail/9WZDNCRFJ3TJ',
+        'downloadUrl': 'https://github.com/bixat/bixAI-Releases/releases',
+        'webAppUrl': 'https://app.example.com',
+      }),
+    );
+    expect(s.documentId, 'microsoft:9WZDNCRFJ3TJ');
+    expect(
+      Submission.parse(
+        _valid({
+          'googlePlayUrl': null,
+          'downloadUrl': 'https://example.com/get',
+          'webAppUrl': 'https://app.example.com',
+          'appName': 'Example',
+        }),
+      ).documentId,
+      startsWith('download:'),
+    );
   });
 
   test('refuses links that are not store details pages', () {

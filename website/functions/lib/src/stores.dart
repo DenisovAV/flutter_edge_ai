@@ -58,4 +58,42 @@ class StoreCheck {
     }
     throw SubmissionException('The App Store has no app id$id${country == null ? '' : ' in the $country storefront'}.');
   }
+
+  /// The store's page answers 404 or 410 (after a redirect to its "not
+  /// found" page) for an id it does not list.
+  Future<void> microsoftStore(String productId) async {
+    final uri = Uri.https('apps.microsoft.com', '/detail/$productId', {'hl': 'en-US', 'gl': 'US'});
+    final response = await _client.get(uri).timeout(_timeout);
+    if (response.statusCode == 404 || response.statusCode == 410) {
+      throw SubmissionException('The Microsoft Store has no app $productId.');
+    }
+    if (response.statusCode != 200) {
+      throw StoreUnavailableException('The Microsoft Store', 'answered ${response.statusCode} for $productId');
+    }
+  }
+
+  /// The sum of `download_count` over the assets of the repository's latest
+  /// 100 releases, from the GitHub API. A repository without a release is
+  /// not a download page.
+  Future<int> gitHubReleases(String owner, String repo) async {
+    final uri = Uri.https('api.github.com', '/repos/$owner/$repo/releases', {'per_page': '100'});
+    final response = await _client
+        .get(uri, headers: {'accept': 'application/vnd.github+json', 'user-agent': 'flutteredge.ai-showcase'})
+        .timeout(_timeout);
+    if (response.statusCode == 404) throw SubmissionException('GitHub has no public repository $owner/$repo.');
+    if (response.statusCode != 200) {
+      throw StoreUnavailableException('GitHub Releases', 'the releases API answered ${response.statusCode}');
+    }
+    final releases = jsonDecode(response.body);
+    if (releases is! List || releases.isEmpty) throw SubmissionException('$owner/$repo has no releases on GitHub.');
+    var downloads = 0;
+    for (final release in releases) {
+      if (release case {'assets': final List<Object?> assets}) {
+        for (final asset in assets) {
+          if (asset case {'download_count': final num count}) downloads += count.toInt();
+        }
+      }
+    }
+    return downloads;
+  }
 }

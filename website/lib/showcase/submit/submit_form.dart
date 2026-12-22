@@ -8,10 +8,11 @@ enum _Phase { editing, sending, sent }
 
 /// The form on `/showcase/submit`. It sends the fields to the
 /// `submitShowcaseApp` function, which checks them again, finds the app in
-/// its store and stores the submission for review.
+/// its stores and on GitHub Releases and stores the submission for review.
+/// A web app and a download page on another site are reviewed by hand.
 ///
 /// The browser checks what it can first: the required fields, the URL and
-/// email formats and the lengths. At least one store link is checked here.
+/// email formats and the lengths. At least one link is checked here.
 @client
 class ShowcaseSubmitForm extends StatefulComponent {
   const ShowcaseSubmitForm({super.key});
@@ -27,6 +28,9 @@ class ShowcaseSubmitFormState extends State<ShowcaseSubmitForm> {
   // field renders these values back.
   String _googlePlayUrl = '';
   String _appStoreUrl = '';
+  String _microsoftStoreUrl = '';
+  String _webAppUrl = '';
+  String _downloadUrl = '';
   String _appName = '';
   String _sourceUrl = '';
   String _onDevice = '';
@@ -40,8 +44,17 @@ class ShowcaseSubmitFormState extends State<ShowcaseSubmitForm> {
 
   Future<void> _submit() async {
     if (_phase != _Phase.editing) return;
-    if (_googlePlayUrl.trim().isEmpty && _appStoreUrl.trim().isEmpty) {
-      setState(() => _error = 'Give a Google Play or an App Store link.');
+    if ([
+      _googlePlayUrl,
+      _appStoreUrl,
+      _microsoftStoreUrl,
+      _webAppUrl,
+      _downloadUrl,
+    ].every((typed) => typed.trim().isEmpty)) {
+      setState(
+        () => _error =
+            'Give at least one link: Google Play, the App Store, the Microsoft Store, a web app or a download page.',
+      );
       return;
     }
     if (_packages.isEmpty) {
@@ -56,6 +69,9 @@ class ShowcaseSubmitFormState extends State<ShowcaseSubmitForm> {
       await _api.submit({
         'googlePlayUrl': _googlePlayUrl,
         'appStoreUrl': _appStoreUrl,
+        'microsoftStoreUrl': _microsoftStoreUrl,
+        'webAppUrl': _webAppUrl,
+        'downloadUrl': _downloadUrl,
         'appName': _appName,
         'sourceUrl': _sourceUrl,
         'packages': _packages.toList(),
@@ -119,15 +135,41 @@ class ShowcaseSubmitFormState extends State<ShowcaseSubmitForm> {
           type: InputType.url,
           value: _appStoreUrl,
           placeholder: 'https://apps.apple.com/…/app/…/id…',
-          hint: 'At least one of the two.',
+          hint: 'For iPhone, iPad or the Mac.',
           onInput: (v) => _appStoreUrl = v,
+        ),
+        _text(
+          id: 'ss-microsoft',
+          caption: 'Microsoft Store link',
+          type: InputType.url,
+          value: _microsoftStoreUrl,
+          placeholder: 'https://apps.microsoft.com/detail/…',
+          onInput: (v) => _microsoftStoreUrl = v,
+        ),
+        _text(
+          id: 'ss-web',
+          caption: 'Web app link',
+          type: InputType.url,
+          value: _webAppUrl,
+          placeholder: 'https://…',
+          hint: 'Where the app runs in the browser.',
+          onInput: (v) => _webAppUrl = v,
+        ),
+        _text(
+          id: 'ss-download',
+          caption: 'Download page',
+          type: InputType.url,
+          value: _downloadUrl,
+          placeholder: 'https://github.com/…/…/releases',
+          hint: 'GitHub Releases or your own site. At least one of these five links.',
+          onInput: (v) => _downloadUrl = v,
         ),
         _text(
           id: 'ss-name',
           caption: 'App name (optional)',
           value: _appName,
           maxLength: 100,
-          hint: 'Leave it empty to use the name in the store.',
+          hint: 'Leave it empty to use the name in the store. Needed without a store link.',
           onInput: (v) => _appName = v,
         ),
         _text(
@@ -189,7 +231,7 @@ class ShowcaseSubmitFormState extends State<ShowcaseSubmitForm> {
           onChange: (v) => setState(() => _consent = v),
           [
             Component.text(
-              'The app\'s name, icon and store links may be shown on flutteredge.ai/showcase. '
+              'The app\'s name, icon and links may be shown on flutteredge.ai/showcase. '
               'I can ask for it to be removed at any time.',
             ),
           ],

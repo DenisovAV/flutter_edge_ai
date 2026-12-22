@@ -25,6 +25,7 @@ void main(List<String> args) async {
       (request, response) async {
         final Submission submission;
         final AppStoreApp? appStore;
+        final int? gitHubDownloads;
         final SourceFinding? source;
         try {
           submission = Submission.parse(request.data);
@@ -32,6 +33,11 @@ void main(List<String> args) async {
           appStore = switch (submission.appStoreId) {
             final id? => await stores.appStore(id, country: submission.appStoreCountry),
             null => null,
+          };
+          if (submission.microsoftStoreId case final id?) await stores.microsoftStore(id);
+          gitHubDownloads = switch (submission.download) {
+            GitHubReleases(:final owner, :final repo) => await stores.gitHubReleases(owner, repo),
+            _ => null,
           };
           source = switch (submission.source) {
             final repository? => await sources.find(repository),
@@ -75,6 +81,24 @@ void main(List<String> args) async {
                 'artworkUrl': app.artworkUrl,
               },
               _ => null,
+            },
+            'microsoftStore': switch (submission.microsoftStoreId) {
+              final id? => {'productId': id},
+              null => null,
+            },
+            // A web app and a download page on the author's own site are not
+            // checked here; the review opens them by hand.
+            'webApp': switch (submission.webAppUrl) {
+              final url? => {'url': '$url'},
+              null => null,
+            },
+            'download': switch (submission.download) {
+              GitHubReleases(:final url, :final owner, :final repo) => {
+                'url': '$url',
+                'gitHub': {'repository': '$owner/$repo', 'downloads': gitHubDownloads},
+              },
+              DownloadSite(:final url) => {'url': '$url', 'gitHub': null},
+              null => null,
             },
             // Set only when the app's own pubspec was found to depend on a
             // showcase package; a closed-source app is checked by hand.

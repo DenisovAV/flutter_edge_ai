@@ -21,6 +21,9 @@ class Submission {
     required this.googlePlayId,
     required this.appStoreId,
     required this.appStoreCountry,
+    required this.microsoftStoreId,
+    required this.webAppUrl,
+    required this.download,
     required this.appName,
     required this.packages,
     required this.onDevice,
@@ -34,8 +37,15 @@ class Submission {
     if (data is! Map) throw SubmissionException('The request has no fields.');
     final googlePlayUrl = _optionalString(data, 'googlePlayUrl', maxLength: 300);
     final appStoreUrl = _optionalString(data, 'appStoreUrl', maxLength: 300);
-    if (googlePlayUrl == null && appStoreUrl == null) {
-      throw SubmissionException('Give a Google Play or an App Store link.');
+    final microsoftStoreUrl = _optionalString(data, 'microsoftStoreUrl', maxLength: 300);
+    final webAppUrl = _optionalString(data, 'webAppUrl', maxLength: 300);
+    final downloadUrl = _optionalString(data, 'downloadUrl', maxLength: 300);
+    if (googlePlayUrl == null &&
+        appStoreUrl == null &&
+        microsoftStoreUrl == null &&
+        webAppUrl == null &&
+        downloadUrl == null) {
+      throw SubmissionException(missingLinkMessage);
     }
     final appStore = appStoreUrl == null ? null : parseAppStoreUrl(appStoreUrl);
     final sourceUrl = _optionalString(data, 'sourceUrl', maxLength: 300);
@@ -49,11 +59,18 @@ class Submission {
     if (email == null || !_email.hasMatch(email)) throw SubmissionException('Give an email address to reach you at.');
     if (data['isDeveloper'] != true) throw SubmissionException('Only the app\'s developer or publisher can submit it.');
     if (data['consent'] != true) throw SubmissionException('Agree to show the app on the showcase.');
+    final appName = _optionalString(data, 'appName', maxLength: 100);
+    if (appName == null && googlePlayUrl == null && appStoreUrl == null && microsoftStoreUrl == null) {
+      throw SubmissionException('Give the app\'s name: without a store link there is no name to show.');
+    }
     return Submission._(
       googlePlayId: googlePlayUrl == null ? null : parseGooglePlayUrl(googlePlayUrl),
       appStoreId: appStore?.id,
       appStoreCountry: appStore?.country,
-      appName: _optionalString(data, 'appName', maxLength: 100),
+      microsoftStoreId: microsoftStoreUrl == null ? null : parseMicrosoftStoreUrl(microsoftStoreUrl),
+      webAppUrl: webAppUrl == null ? null : parseHttpsUrl(webAppUrl, 'web app'),
+      download: downloadUrl == null ? null : parseDownloadUrl(downloadUrl),
+      appName: appName,
       packages: {for (final p in packages) p as String},
       onDevice: onDevice,
       email: email,
@@ -70,6 +87,17 @@ class Submission {
   /// The storefront from the App Store link (`/us/app/…`), if it names one.
   final String? appStoreCountry;
 
+  /// The product id from the Microsoft Store link, upper case, e.g.
+  /// `9WZDNCRFJ3TJ`.
+  final String? microsoftStoreId;
+
+  /// Where the app runs in the browser. Not checked: reviewed by hand.
+  final Uri? webAppUrl;
+
+  /// The download page: GitHub Releases, which are checked, or another site,
+  /// which is reviewed by hand.
+  final DownloadPage? download;
+
   /// The name to show instead of the store's, if any.
   final String? appName;
 
@@ -84,9 +112,30 @@ class Submission {
   final GitHubSource? source;
 
   /// One document per app, so a second submission of the same app is
-  /// refused instead of stored twice. The Google Play id wins when both
-  /// links are given.
-  String get documentId => googlePlayId != null ? 'play:$googlePlayId' : 'appstore:$appStoreId';
+  /// refused instead of stored twice. The first link in the form's order
+  /// names it: Google Play, the App Store, the Microsoft Store, the download
+  /// page, the web app. A site's link is encoded, since a document id has no
+  /// `/`.
+  String get documentId {
+    if (googlePlayId case final id?) return 'play:$id';
+    if (appStoreId case final id?) return 'appstore:$id';
+    if (microsoftStoreId case final id?) return 'microsoft:$id';
+    switch (download) {
+      case GitHubReleases(:final owner, :final repo):
+        return 'github:${owner.toLowerCase()}:${repo.toLowerCase()}';
+      case DownloadSite(:final url):
+        return 'download:${Uri.encodeComponent(_siteKey(url))}';
+      case null:
+    }
+    return 'web:${Uri.encodeComponent(_siteKey(webAppUrl!))}';
+  }
+
+  /// A site's link without its scheme, with its host in lower case and
+  /// without a final `/`, so the same page typed twice is one document.
+  static String _siteKey(Uri url) {
+    final rest = url.replace(scheme: 'https', host: url.host.toLowerCase()).toString().substring('https://'.length);
+    return rest.endsWith('/') ? rest.substring(0, rest.length - 1) : rest;
+  }
 
   static final _email = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
 }
@@ -149,6 +198,81 @@ GitHubSource parseGitHubUrl(String url) {
     path: segments.length > 4 ? segments.sublist(4).join('/') : null,
   );
 }
+
+/// The message for a submission without any link.
+const missingLinkMessage =
+    'Give at least one link: Google Play, the App Store, the Microsoft Store, a web app or a download page.';
+
+/// The product id from a Microsoft Store link
+/// (`https://apps.microsoft.com/detail/<id>`, or the older
+/// `…/store/detail/<name>/<id>`), upper case, or [SubmissionException].
+String parseMicrosoftStoreUrl(String url) {
+  final uri = Uri.tryParse(url);
+  final segments = [...?uri?.pathSegments.where((s) => s.isNotEmpty)];
+  final id = segments.isEmpty ? null : segments.last.toUpperCase();
+  final detail =
+      (segments.length == 2 && segments[0] == 'detail') ||
+      (segments.length == 4 && segments[0] == 'store' && segments[1] == 'detail');
+  if (uri == null ||
+      uri.scheme != 'https' ||
+      uri.host != 'apps.microsoft.com' ||
+      !detail ||
+      !_microsoftId.hasMatch(id!)) {
+    throw SubmissionException('The Microsoft Store link should look like https://apps.microsoft.com/detail/…');
+  }
+  return id;
+}
+
+/// An https link to a site, or [SubmissionException] naming [what].
+Uri parseHttpsUrl(String url, String what) {
+  final uri = Uri.tryParse(url);
+  if (uri == null || uri.scheme != 'https' || uri.host.isEmpty || uri.userInfo.isNotEmpty) {
+    throw SubmissionException('The $what link should be an https:// address.');
+  }
+  return uri;
+}
+
+/// Where the app can be downloaded.
+sealed class DownloadPage {
+  const DownloadPage(this.url);
+
+  final Uri url;
+}
+
+/// `https://github.com/<owner>/<repo>/releases`: checked through the GitHub
+/// API.
+class GitHubReleases extends DownloadPage {
+  GitHubReleases(this.owner, this.repo) : super(Uri.https('github.com', '/$owner/$repo/releases'));
+
+  final String owner;
+
+  final String repo;
+}
+
+/// Any other https site: reviewed by hand.
+class DownloadSite extends DownloadPage {
+  DownloadSite(super.url);
+}
+
+/// The download page, or [SubmissionException]. A GitHub link must be the
+/// repository's releases page (or a release on it), since the rest of GitHub
+/// is not a download page.
+DownloadPage parseDownloadUrl(String url) {
+  final uri = parseHttpsUrl(url, 'download page');
+  if (uri.host != 'github.com' && uri.host != 'www.github.com') return DownloadSite(uri);
+  final segments = [...uri.pathSegments.where((s) => s.isNotEmpty)];
+  if (segments.length < 3 ||
+      segments[2] != 'releases' ||
+      !_owner.hasMatch(segments[0]) ||
+      !_repo.hasMatch(segments[1])) {
+    throw SubmissionException('A GitHub download link should look like https://github.com/<owner>/<repo>/releases');
+  }
+  return GitHubReleases(segments[0], segments[1]);
+}
+
+/// A Microsoft Store product id: `9` and eleven more, or `XP` and twelve
+/// more, letters and digits.
+final _microsoftId = RegExp(r'^(9[0-9A-Z]{11}|XP[0-9A-Z]{12})$');
 
 /// Android's rules for an application id: two or more segments, each
 /// starting with a letter.

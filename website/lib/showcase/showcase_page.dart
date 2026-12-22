@@ -6,8 +6,8 @@ import '../landing/sections/site_footer.dart';
 import '../theme/brand.dart';
 import 'showcase_browser.dart';
 
-/// `/showcase` — apps in the stores that use flutter_edge_ai or flutter_gemma,
-/// with a store filter and two sort orders ([ShowcaseBrowser]).
+/// `/showcase` — apps that use flutter_edge_ai or flutter_gemma, with a
+/// platform filter and two sort orders ([ShowcaseBrowser]).
 class ShowcasePage extends StatelessComponent {
   const ShowcasePage({super.key});
 
@@ -22,7 +22,7 @@ class ShowcasePage extends StatelessComponent {
           p(classes: 'sc-eyebrow', [Component.text('Showcase')]),
           h1(classes: 'sc-title', [Component.text('Built with Flutter Edge AI')]),
           p(classes: 'sc-standfirst', [
-            Component.text('Apps on Google Play and the App Store that run AI on-device with '),
+            Component.text('Apps for phones, the web and the desktop that run AI on-device with '),
             code([Component.text('flutter_edge_ai')]),
             Component.text(' or '),
             code([Component.text('flutter_gemma')]),
@@ -37,7 +37,8 @@ class ShowcasePage extends StatelessComponent {
             Component.text(
               'Apple and the Apple logo are trademarks of Apple Inc., registered in the U.S. and other '
               'countries. App Store is a service mark of Apple Inc. Google Play and the Google Play logo '
-              'are trademarks of Google LLC.',
+              'are trademarks of Google LLC. Microsoft and the Microsoft Store logo are trademarks of the '
+              'Microsoft group of companies.',
             ),
           ]),
         ]),

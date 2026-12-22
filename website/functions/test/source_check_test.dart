@@ -88,6 +88,10 @@ void main() {
         'https://github.com/o/r/tree/main/a%2F..%2F..%2F..%2Fevil%2Fr%2FHEAD',
         'https://github.com/o/r/tree/main/x%3Fa',
         'https://github.com/o/r/tree/main/x%2523y',
+        // `.git` is cut before the name is checked.
+        'https://github.com/o/...git/tree/evil/r/HEAD',
+        'https://github.com/o/..git',
+        'https://github.com/o/.git',
       ]) {
         expect(() => parseGitHubUrl(url), _refused('GitHub link'), reason: url);
       }

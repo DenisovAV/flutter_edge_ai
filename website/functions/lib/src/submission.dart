@@ -63,7 +63,7 @@ class Submission {
     // Google Play and the App Store pages name the app; the Microsoft Store
     // page is only checked for a 200, so it names nothing, as a site does.
     if (appName == null && googlePlayUrl == null && appStoreUrl == null) {
-      throw SubmissionException('Give the app\'s name: without a store link there is no name to show.');
+      throw SubmissionException(missingNameMessage);
     }
     return Submission._(
       googlePlayId: googlePlayUrl == null ? null : parseGooglePlayUrl(googlePlayUrl),
@@ -182,19 +182,24 @@ typedef GitHubSource = ({String owner, String repo, String? ref, String? path});
 GitHubSource parseGitHubUrl(String url) {
   final uri = Uri.tryParse(url);
   final segments = [...?uri?.pathSegments.where((s) => s.isNotEmpty)];
+  // The name is checked after `.git` is cut, which could leave `..`.
+  final repo = switch (segments) {
+    [_, final name, ...] when name.endsWith('.git') => name.substring(0, name.length - 4),
+    [_, final name, ...] => name,
+    _ => '',
+  };
   if (uri == null ||
       uri.scheme != 'https' ||
       uri.host != 'github.com' ||
       segments.length < 2 ||
       !_owner.hasMatch(segments[0]) ||
-      !_isRepo(segments[1]) ||
+      !_isRepo(repo) ||
       (segments.length > 2 && (segments[2] != 'tree' || segments.length < 4)) ||
       // The ref and the folder go into raw.githubusercontent.com's path, so
       // a `..` or an encoded `/` in them would read another repository.
       !segments.skip(3).every(_isPathSegment)) {
     throw SubmissionException('The GitHub link should look like https://github.com/<owner>/<repo>');
   }
-  final repo = segments[1].endsWith('.git') ? segments[1].substring(0, segments[1].length - 4) : segments[1];
   return (
     owner: segments[0],
     repo: repo,
@@ -202,6 +207,10 @@ GitHubSource parseGitHubUrl(String url) {
     path: segments.length > 4 ? segments.sublist(4).join('/') : null,
   );
 }
+
+/// The message for a submission without a name and without a link that
+/// gives one.
+const missingNameMessage = "Give the app's name: only a Google Play or App Store link gives one.";
 
 /// The message for a submission without any link.
 const missingLinkMessage =

@@ -10,7 +10,6 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_embeddings/flutter_edge_ai_embeddings.dart';
 import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart';
-import 'package:flutter_edge_ai_mediapipe/flutter_edge_ai_mediapipe.dart';
 import 'package:flutter_edge_ai_speech/flutter_edge_ai_speech.dart';
 import 'package:integration_test/integration_test.dart';
 
@@ -40,7 +39,7 @@ Future<void> registerTestEngines({int maxDownloadRetries = 3}) {
     // The web suites' Gemma 4 E2B GPU export is 2.34 GB, past the 2 GiB a
     // cacheApi install takes; ignored natively.
     webStorageMode: WebStorageMode.streaming,
-    inferenceEngines: const [LiteRtLmEngine(), MediaPipeEngine()],
+    inferenceEngines: const [LiteRtLmEngine()],
     embeddingBackends: const [LiteRtEmbeddingBackend()],
     embeddingTokenizers: const [GemmaEmbeddingTokenizers()],
     sttBackends: const [LiteRtSttBackend()],
@@ -70,14 +69,14 @@ class TestModelConfig {
 
   /// Default config for current platform.
   static TestModelConfig forCurrentPlatform() {
-    return mediapipeConfig;
+    return litertlmConfig;
   }
 
-  /// MediaPipe engine (.task)
-  static const mediapipeConfig = TestModelConfig(
-    filePath: '$_deviceModelDir/functiongemma-270M-it.task',
-    filename: 'functiongemma-270M-it.task',
-    fileType: ModelFileType.task,
+  /// LiteRT-LM engine (.litertlm)
+  static const litertlmConfig = TestModelConfig(
+    filePath: '$_deviceModelDir/functiongemma-270M-it.litertlm',
+    filename: 'functiongemma-270M-it.litertlm',
+    fileType: ModelFileType.litertlm,
   );
 
   /// All engine configs to test on current platform.

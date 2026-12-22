@@ -105,19 +105,19 @@ lightest; a per-SoC NPU bundle runs on the NPU).
 
 ### 3. Local Models Setup (Optional)
 
-If you want to test local models like `Gemma 3 1B IT (Local)`:
+If you want to test local models like `FunctionGemma 270M IT (Local)`:
 
 1. Download the model file from HuggingFace
 2. Place it in the appropriate location:
-   - `assets/models/gemma3-1b-it-int4.task` in the example app — one Flutter
-     asset for Android, iOS and Web (on Web, production builds only)
+   - `assets/models/functiongemma-270M-it.litertlm` in the example app — one
+     Flutter asset for every native platform (this native export does not run
+     on the web)
 3. Ensure the file is listed in `pubspec.yaml` under `flutter: assets:`
 
 ```yaml
 flutter:
   assets:
-    - assets/models/gemma3-1b-it-int4.task
-    - assets/models/gemma-3n-E2B-it-int4.task
+    - assets/models/functiongemma-270M-it.litertlm
 ```
 
 ### 4. Build for Production

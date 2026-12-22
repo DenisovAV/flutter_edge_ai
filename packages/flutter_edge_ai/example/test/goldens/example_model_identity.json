@@ -195,235 +195,79 @@
         "linux": "npu"
       }
     },
-    "gemma4_E2B_web": {
-      "baseUrl": "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it-web.task",
-      "webUrl": "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it-web.task",
-      "desktopUrl": null,
-      "hfRepo": null,
-      "filename": "gemma-4-E2B-it-web.task",
-      "localModel": false,
-      "needsAuth": false,
-      "modelType": "gemma4",
-      "fileType": {
-        "android": "task",
-        "iOS": "task",
-        "macOS": "task",
-        "windows": "task",
-        "linux": "task"
-      },
-      "maxTokens": 4096,
-      "url": {
-        "android": "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it-web.task",
-        "iOS": "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it-web.task",
-        "macOS": "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it-web.task",
-        "windows": "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it-web.task",
-        "linux": "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it-web.task"
-      },
-      "installedId": {
-        "android": "gemma-4-E2B-it-web.task",
-        "iOS": "gemma-4-E2B-it-web.task",
-        "macOS": "gemma-4-E2B-it-web.task",
-        "windows": "gemma-4-E2B-it-web.task",
-        "linux": "gemma-4-E2B-it-web.task"
-      },
-      "preferredBackend": {
-        "android": "gpu",
-        "iOS": "cpu",
-        "macOS": "gpu",
-        "windows": "gpu",
-        "linux": "gpu"
-      }
-    },
-    "gemma4_E4B_web": {
-      "baseUrl": "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it-web.task",
-      "webUrl": "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it-web.task",
-      "desktopUrl": null,
-      "hfRepo": null,
-      "filename": "gemma-4-E4B-it-web.task",
-      "localModel": false,
-      "needsAuth": false,
-      "modelType": "gemma4",
-      "fileType": {
-        "android": "task",
-        "iOS": "task",
-        "macOS": "task",
-        "windows": "task",
-        "linux": "task"
-      },
-      "maxTokens": 4096,
-      "url": {
-        "android": "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it-web.task",
-        "iOS": "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it-web.task",
-        "macOS": "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it-web.task",
-        "windows": "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it-web.task",
-        "linux": "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it-web.task"
-      },
-      "installedId": {
-        "android": "gemma-4-E4B-it-web.task",
-        "iOS": "gemma-4-E4B-it-web.task",
-        "macOS": "gemma-4-E4B-it-web.task",
-        "windows": "gemma-4-E4B-it-web.task",
-        "linux": "gemma-4-E4B-it-web.task"
-      },
-      "preferredBackend": {
-        "android": "gpu",
-        "iOS": "cpu",
-        "macOS": "gpu",
-        "windows": "gpu",
-        "linux": "gpu"
-      }
-    },
-    "gemma3n_2B": {
-      "baseUrl": "https://huggingface.co/google/gemma-3n-E2B-it-litert-preview/resolve/main/gemma-3n-E2B-it-int4.task",
-      "webUrl": null,
-      "desktopUrl": null,
-      "hfRepo": null,
-      "filename": "gemma-3n-E2B-it-int4.task",
-      "localModel": false,
-      "needsAuth": true,
-      "modelType": "gemmaIt",
-      "fileType": {
-        "android": "task",
-        "iOS": "task",
-        "macOS": "task",
-        "windows": "task",
-        "linux": "task"
-      },
-      "maxTokens": 4096,
-      "url": {
-        "android": "https://huggingface.co/google/gemma-3n-E2B-it-litert-preview/resolve/main/gemma-3n-E2B-it-int4.task",
-        "iOS": "https://huggingface.co/google/gemma-3n-E2B-it-litert-preview/resolve/main/gemma-3n-E2B-it-int4.task",
-        "macOS": "https://huggingface.co/google/gemma-3n-E2B-it-litert-preview/resolve/main/gemma-3n-E2B-it-int4.task",
-        "windows": "https://huggingface.co/google/gemma-3n-E2B-it-litert-preview/resolve/main/gemma-3n-E2B-it-int4.task",
-        "linux": "https://huggingface.co/google/gemma-3n-E2B-it-litert-preview/resolve/main/gemma-3n-E2B-it-int4.task"
-      },
-      "installedId": {
-        "android": "gemma-3n-E2B-it-int4.task",
-        "iOS": "gemma-3n-E2B-it-int4.task",
-        "macOS": "gemma-3n-E2B-it-int4.task",
-        "windows": "gemma-3n-E2B-it-int4.task",
-        "linux": "gemma-3n-E2B-it-int4.task"
-      },
-      "preferredBackend": {
-        "android": "gpu",
-        "iOS": "cpu",
-        "macOS": "gpu",
-        "windows": "gpu",
-        "linux": "gpu"
-      }
-    },
-    "gemma3n_4B": {
-      "baseUrl": "https://huggingface.co/google/gemma-3n-E4B-it-litert-preview/resolve/main/gemma-3n-E4B-it-int4.task",
-      "webUrl": null,
-      "desktopUrl": null,
-      "hfRepo": null,
-      "filename": "gemma-3n-E4B-it-int4.task",
-      "localModel": false,
-      "needsAuth": true,
-      "modelType": "gemmaIt",
-      "fileType": {
-        "android": "task",
-        "iOS": "task",
-        "macOS": "task",
-        "windows": "task",
-        "linux": "task"
-      },
-      "maxTokens": 4096,
-      "url": {
-        "android": "https://huggingface.co/google/gemma-3n-E4B-it-litert-preview/resolve/main/gemma-3n-E4B-it-int4.task",
-        "iOS": "https://huggingface.co/google/gemma-3n-E4B-it-litert-preview/resolve/main/gemma-3n-E4B-it-int4.task",
-        "macOS": "https://huggingface.co/google/gemma-3n-E4B-it-litert-preview/resolve/main/gemma-3n-E4B-it-int4.task",
-        "windows": "https://huggingface.co/google/gemma-3n-E4B-it-litert-preview/resolve/main/gemma-3n-E4B-it-int4.task",
-        "linux": "https://huggingface.co/google/gemma-3n-E4B-it-litert-preview/resolve/main/gemma-3n-E4B-it-int4.task"
-      },
-      "installedId": {
-        "android": "gemma-3n-E4B-it-int4.task",
-        "iOS": "gemma-3n-E4B-it-int4.task",
-        "macOS": "gemma-3n-E4B-it-int4.task",
-        "windows": "gemma-3n-E4B-it-int4.task",
-        "linux": "gemma-3n-E4B-it-int4.task"
-      },
-      "preferredBackend": {
-        "android": "gpu",
-        "iOS": "cpu",
-        "macOS": "gpu",
-        "windows": "gpu",
-        "linux": "gpu"
-      }
-    },
     "gemma3_1B": {
-      "baseUrl": "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/main/gemma3-1b-it-int4.task",
-      "webUrl": "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/main/gemma3-1b-it-int4-web.task",
+      "baseUrl": "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/d448835d84411a08f577e25f3afebe528402d73b/Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm",
+      "webUrl": null,
       "desktopUrl": "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/d448835d84411a08f577e25f3afebe528402d73b/Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm",
       "hfRepo": null,
-      "filename": "gemma3-1b-it-int4.task",
+      "filename": "Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm",
       "localModel": false,
       "needsAuth": true,
       "modelType": "gemmaIt",
       "fileType": {
-        "android": "task",
-        "iOS": "task",
+        "android": "litertlm",
+        "iOS": "litertlm",
         "macOS": "litertlm",
         "windows": "litertlm",
         "linux": "litertlm"
       },
       "maxTokens": 1024,
       "url": {
-        "android": "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/main/gemma3-1b-it-int4.task",
-        "iOS": "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/main/gemma3-1b-it-int4.task",
+        "android": "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/d448835d84411a08f577e25f3afebe528402d73b/Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm",
+        "iOS": "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/d448835d84411a08f577e25f3afebe528402d73b/Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm",
         "macOS": "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/d448835d84411a08f577e25f3afebe528402d73b/Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm",
         "windows": "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/d448835d84411a08f577e25f3afebe528402d73b/Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm",
         "linux": "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/d448835d84411a08f577e25f3afebe528402d73b/Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm"
       },
       "installedId": {
-        "android": "gemma3-1b-it-int4.task",
-        "iOS": "gemma3-1b-it-int4.task",
+        "android": "Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm",
+        "iOS": "Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm",
         "macOS": "Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm",
         "windows": "Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm",
         "linux": "Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm"
       },
       "preferredBackend": {
         "android": "gpu",
-        "iOS": "cpu",
+        "iOS": "gpu",
         "macOS": "gpu",
         "windows": "gpu",
         "linux": "gpu"
       }
     },
     "gemma3_270M": {
-      "baseUrl": "https://huggingface.co/litert-community/gemma-3-270m-it/resolve/main/gemma3-270m-it-q8.task",
-      "webUrl": "https://huggingface.co/litert-community/gemma-3-270m-it/resolve/main/gemma3-270m-it-q8-web.task",
+      "baseUrl": "https://huggingface.co/litert-community/gemma-3-270m-it/resolve/9d2093270fb5aa49a986b49b5779d763dde7b630/gemma3-270m-it-q8.litertlm",
+      "webUrl": null,
       "desktopUrl": "https://huggingface.co/litert-community/gemma-3-270m-it/resolve/9d2093270fb5aa49a986b49b5779d763dde7b630/gemma3-270m-it-q8.litertlm",
       "hfRepo": null,
-      "filename": "gemma3-270m-it-q8.task",
+      "filename": "gemma3-270m-it-q8.litertlm",
       "localModel": false,
       "needsAuth": true,
       "modelType": "gemmaIt",
       "fileType": {
-        "android": "task",
-        "iOS": "task",
+        "android": "litertlm",
+        "iOS": "litertlm",
         "macOS": "litertlm",
         "windows": "litertlm",
         "linux": "litertlm"
       },
       "maxTokens": 1024,
       "url": {
-        "android": "https://huggingface.co/litert-community/gemma-3-270m-it/resolve/main/gemma3-270m-it-q8.task",
-        "iOS": "https://huggingface.co/litert-community/gemma-3-270m-it/resolve/main/gemma3-270m-it-q8.task",
+        "android": "https://huggingface.co/litert-community/gemma-3-270m-it/resolve/9d2093270fb5aa49a986b49b5779d763dde7b630/gemma3-270m-it-q8.litertlm",
+        "iOS": "https://huggingface.co/litert-community/gemma-3-270m-it/resolve/9d2093270fb5aa49a986b49b5779d763dde7b630/gemma3-270m-it-q8.litertlm",
         "macOS": "https://huggingface.co/litert-community/gemma-3-270m-it/resolve/9d2093270fb5aa49a986b49b5779d763dde7b630/gemma3-270m-it-q8.litertlm",
         "windows": "https://huggingface.co/litert-community/gemma-3-270m-it/resolve/9d2093270fb5aa49a986b49b5779d763dde7b630/gemma3-270m-it-q8.litertlm",
         "linux": "https://huggingface.co/litert-community/gemma-3-270m-it/resolve/9d2093270fb5aa49a986b49b5779d763dde7b630/gemma3-270m-it-q8.litertlm"
       },
       "installedId": {
-        "android": "gemma3-270m-it-q8.task",
-        "iOS": "gemma3-270m-it-q8.task",
+        "android": "gemma3-270m-it-q8.litertlm",
+        "iOS": "gemma3-270m-it-q8.litertlm",
         "macOS": "gemma3-270m-it-q8.litertlm",
         "windows": "gemma3-270m-it-q8.litertlm",
         "linux": "gemma3-270m-it-q8.litertlm"
       },
       "preferredBackend": {
         "android": "gpu",
-        "iOS": "cpu",
+        "iOS": "gpu",
         "macOS": "gpu",
         "windows": "gpu",
         "linux": "gpu"
@@ -546,90 +390,12 @@
         "linux": "gpu"
       }
     },
-    "gemma3LocalAsset": {
-      "baseUrl": "assets/models/gemma3-1b-it-int4-web.task",
-      "webUrl": null,
-      "desktopUrl": null,
-      "hfRepo": null,
-      "filename": "gemma3-1b-it-int4-web.task",
-      "localModel": true,
-      "needsAuth": false,
-      "modelType": "gemmaIt",
-      "fileType": {
-        "android": "task",
-        "iOS": "task",
-        "macOS": "task",
-        "windows": "task",
-        "linux": "task"
-      },
-      "maxTokens": 1024,
-      "url": {
-        "android": "assets/models/gemma3-1b-it-int4-web.task",
-        "iOS": "assets/models/gemma3-1b-it-int4-web.task",
-        "macOS": "assets/models/gemma3-1b-it-int4-web.task",
-        "windows": "assets/models/gemma3-1b-it-int4-web.task",
-        "linux": "assets/models/gemma3-1b-it-int4-web.task"
-      },
-      "installedId": {
-        "android": "gemma3-1b-it-int4-web.task",
-        "iOS": "gemma3-1b-it-int4-web.task",
-        "macOS": "gemma3-1b-it-int4-web.task",
-        "windows": "gemma3-1b-it-int4-web.task",
-        "linux": "gemma3-1b-it-int4-web.task"
-      },
-      "preferredBackend": {
-        "android": "gpu",
-        "iOS": "cpu",
-        "macOS": "gpu",
-        "windows": "gpu",
-        "linux": "gpu"
-      }
-    },
-    "gemma3nLocalAsset": {
-      "baseUrl": "assets/gemma-3n-E2B-it-int4.task",
-      "webUrl": null,
-      "desktopUrl": null,
-      "hfRepo": null,
-      "filename": "gemma-3n-E2B-it-int4.task",
-      "localModel": true,
-      "needsAuth": false,
-      "modelType": "gemmaIt",
-      "fileType": {
-        "android": "task",
-        "iOS": "task",
-        "macOS": "task",
-        "windows": "task",
-        "linux": "task"
-      },
-      "maxTokens": 1024,
-      "url": {
-        "android": "assets/gemma-3n-E2B-it-int4.task",
-        "iOS": "assets/gemma-3n-E2B-it-int4.task",
-        "macOS": "assets/gemma-3n-E2B-it-int4.task",
-        "windows": "assets/gemma-3n-E2B-it-int4.task",
-        "linux": "assets/gemma-3n-E2B-it-int4.task"
-      },
-      "installedId": {
-        "android": "gemma-3n-E2B-it-int4.task",
-        "iOS": "gemma-3n-E2B-it-int4.task",
-        "macOS": "gemma-3n-E2B-it-int4.task",
-        "windows": "gemma-3n-E2B-it-int4.task",
-        "linux": "gemma-3n-E2B-it-int4.task"
-      },
-      "preferredBackend": {
-        "android": "gpu",
-        "iOS": "cpu",
-        "macOS": "gpu",
-        "windows": "gpu",
-        "linux": "gpu"
-      }
-    },
     "gemma3nWebLocalAsset": {
       "baseUrl": "assets/gemma-3n-E4B-it-int4-Web.litertlm",
       "webUrl": null,
       "desktopUrl": null,
       "hfRepo": null,
-      "filename": "gemma-3n-E2B-it-int4.task",
+      "filename": "gemma-3n-E4B-it-int4-Web.litertlm",
       "localModel": true,
       "needsAuth": false,
       "modelType": "gemmaIt",
@@ -702,114 +468,36 @@
         "linux": "cpu"
       }
     },
-    "deepseek": {
-      "baseUrl": "https://huggingface.co/litert-community/DeepSeek-R1-Distill-Qwen-1.5B/resolve/main/deepseek_q8_ekv1280.task",
-      "webUrl": null,
-      "desktopUrl": null,
-      "hfRepo": null,
-      "filename": "deepseek_q8_ekv1280.task",
-      "localModel": false,
-      "needsAuth": false,
-      "modelType": "deepSeek",
-      "fileType": {
-        "android": "task",
-        "iOS": "task",
-        "macOS": "task",
-        "windows": "task",
-        "linux": "task"
-      },
-      "maxTokens": 1024,
-      "url": {
-        "android": "https://huggingface.co/litert-community/DeepSeek-R1-Distill-Qwen-1.5B/resolve/main/deepseek_q8_ekv1280.task",
-        "iOS": "https://huggingface.co/litert-community/DeepSeek-R1-Distill-Qwen-1.5B/resolve/main/deepseek_q8_ekv1280.task",
-        "macOS": "https://huggingface.co/litert-community/DeepSeek-R1-Distill-Qwen-1.5B/resolve/main/deepseek_q8_ekv1280.task",
-        "windows": "https://huggingface.co/litert-community/DeepSeek-R1-Distill-Qwen-1.5B/resolve/main/deepseek_q8_ekv1280.task",
-        "linux": "https://huggingface.co/litert-community/DeepSeek-R1-Distill-Qwen-1.5B/resolve/main/deepseek_q8_ekv1280.task"
-      },
-      "installedId": {
-        "android": "deepseek_q8_ekv1280.task",
-        "iOS": "deepseek_q8_ekv1280.task",
-        "macOS": "deepseek_q8_ekv1280.task",
-        "windows": "deepseek_q8_ekv1280.task",
-        "linux": "deepseek_q8_ekv1280.task"
-      },
-      "preferredBackend": {
-        "android": "cpu",
-        "iOS": "cpu",
-        "macOS": "cpu",
-        "windows": "cpu",
-        "linux": "cpu"
-      }
-    },
     "qwen25_1_5B_Instruct": {
-      "baseUrl": "https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/main/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
+      "baseUrl": "https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/5068b3fd9788a4ed5633dc868687f778143b73f3/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm",
       "webUrl": null,
       "desktopUrl": "https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/5068b3fd9788a4ed5633dc868687f778143b73f3/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm",
       "hfRepo": null,
-      "filename": "Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
+      "filename": "Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm",
       "localModel": false,
       "needsAuth": false,
       "modelType": "qwen",
       "fileType": {
-        "android": "task",
-        "iOS": "task",
+        "android": "litertlm",
+        "iOS": "litertlm",
         "macOS": "litertlm",
         "windows": "litertlm",
         "linux": "litertlm"
       },
       "maxTokens": 1024,
       "url": {
-        "android": "https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/main/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
-        "iOS": "https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/main/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
+        "android": "https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/5068b3fd9788a4ed5633dc868687f778143b73f3/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm",
+        "iOS": "https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/5068b3fd9788a4ed5633dc868687f778143b73f3/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm",
         "macOS": "https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/5068b3fd9788a4ed5633dc868687f778143b73f3/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm",
         "windows": "https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/5068b3fd9788a4ed5633dc868687f778143b73f3/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm",
         "linux": "https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/5068b3fd9788a4ed5633dc868687f778143b73f3/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm"
       },
       "installedId": {
-        "android": "Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
-        "iOS": "Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
+        "android": "Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm",
+        "iOS": "Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm",
         "macOS": "Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm",
         "windows": "Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm",
         "linux": "Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm"
-      },
-      "preferredBackend": {
-        "android": "cpu",
-        "iOS": "cpu",
-        "macOS": "cpu",
-        "windows": "cpu",
-        "linux": "cpu"
-      }
-    },
-    "qwen25_0_5B_Instruct": {
-      "baseUrl": "https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct/resolve/main/Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
-      "webUrl": null,
-      "desktopUrl": null,
-      "hfRepo": null,
-      "filename": "Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
-      "localModel": false,
-      "needsAuth": false,
-      "modelType": "qwen",
-      "fileType": {
-        "android": "task",
-        "iOS": "task",
-        "macOS": "task",
-        "windows": "task",
-        "linux": "task"
-      },
-      "maxTokens": 1024,
-      "url": {
-        "android": "https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct/resolve/main/Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
-        "iOS": "https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct/resolve/main/Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
-        "macOS": "https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct/resolve/main/Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
-        "windows": "https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct/resolve/main/Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
-        "linux": "https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct/resolve/main/Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task"
-      },
-      "installedId": {
-        "android": "Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
-        "iOS": "Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
-        "macOS": "Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
-        "windows": "Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
-        "linux": "Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task"
       },
       "preferredBackend": {
         "android": "cpu",
@@ -856,45 +544,6 @@
         "macOS": "gpu",
         "windows": "gpu",
         "linux": "gpu"
-      }
-    },
-    "smolLM_135M": {
-      "baseUrl": "https://huggingface.co/litert-community/SmolLM-135M-Instruct/resolve/main/SmolLM-135M-Instruct_multi-prefill-seq_q8_ekv1280.task",
-      "webUrl": null,
-      "desktopUrl": null,
-      "hfRepo": null,
-      "filename": "SmolLM-135M-Instruct_multi-prefill-seq_q8_ekv1280.task",
-      "localModel": false,
-      "needsAuth": false,
-      "modelType": "general",
-      "fileType": {
-        "android": "task",
-        "iOS": "task",
-        "macOS": "task",
-        "windows": "task",
-        "linux": "task"
-      },
-      "maxTokens": 1024,
-      "url": {
-        "android": "https://huggingface.co/litert-community/SmolLM-135M-Instruct/resolve/main/SmolLM-135M-Instruct_multi-prefill-seq_q8_ekv1280.task",
-        "iOS": "https://huggingface.co/litert-community/SmolLM-135M-Instruct/resolve/main/SmolLM-135M-Instruct_multi-prefill-seq_q8_ekv1280.task",
-        "macOS": "https://huggingface.co/litert-community/SmolLM-135M-Instruct/resolve/main/SmolLM-135M-Instruct_multi-prefill-seq_q8_ekv1280.task",
-        "windows": "https://huggingface.co/litert-community/SmolLM-135M-Instruct/resolve/main/SmolLM-135M-Instruct_multi-prefill-seq_q8_ekv1280.task",
-        "linux": "https://huggingface.co/litert-community/SmolLM-135M-Instruct/resolve/main/SmolLM-135M-Instruct_multi-prefill-seq_q8_ekv1280.task"
-      },
-      "installedId": {
-        "android": "SmolLM-135M-Instruct_multi-prefill-seq_q8_ekv1280.task",
-        "iOS": "SmolLM-135M-Instruct_multi-prefill-seq_q8_ekv1280.task",
-        "macOS": "SmolLM-135M-Instruct_multi-prefill-seq_q8_ekv1280.task",
-        "windows": "SmolLM-135M-Instruct_multi-prefill-seq_q8_ekv1280.task",
-        "linux": "SmolLM-135M-Instruct_multi-prefill-seq_q8_ekv1280.task"
-      },
-      "preferredBackend": {
-        "android": "cpu",
-        "iOS": "cpu",
-        "macOS": "cpu",
-        "windows": "cpu",
-        "linux": "cpu"
       }
     },
     "fastVLM_0_5B": {
@@ -1132,39 +781,39 @@
       }
     },
     "phi4_mini": {
-      "baseUrl": "https://huggingface.co/litert-community/Phi-4-mini-instruct/resolve/main/Phi-4-mini-instruct_multi-prefill-seq_q8_ekv4096.task",
+      "baseUrl": "https://huggingface.co/litert-community/Phi-4-mini-instruct/resolve/edafb1440931b748aeb7d0ae767109903d3d6d8d/Phi-4-mini-instruct_multi-prefill-seq_q8_ekv4096.litertlm",
       "webUrl": null,
       "desktopUrl": "https://huggingface.co/litert-community/Phi-4-mini-instruct/resolve/edafb1440931b748aeb7d0ae767109903d3d6d8d/Phi-4-mini-instruct_multi-prefill-seq_q8_ekv4096.litertlm",
       "hfRepo": null,
-      "filename": "Phi-4-mini-instruct_multi-prefill-seq_q8_ekv4096.task",
+      "filename": "Phi-4-mini-instruct_multi-prefill-seq_q8_ekv4096.litertlm",
       "localModel": false,
       "needsAuth": false,
       "modelType": "phi",
       "fileType": {
-        "android": "task",
-        "iOS": "task",
+        "android": "litertlm",
+        "iOS": "litertlm",
         "macOS": "litertlm",
         "windows": "litertlm",
         "linux": "litertlm"
       },
       "maxTokens": 4096,
       "url": {
-        "android": "https://huggingface.co/litert-community/Phi-4-mini-instruct/resolve/main/Phi-4-mini-instruct_multi-prefill-seq_q8_ekv4096.task",
-        "iOS": "https://huggingface.co/litert-community/Phi-4-mini-instruct/resolve/main/Phi-4-mini-instruct_multi-prefill-seq_q8_ekv4096.task",
+        "android": "https://huggingface.co/litert-community/Phi-4-mini-instruct/resolve/edafb1440931b748aeb7d0ae767109903d3d6d8d/Phi-4-mini-instruct_multi-prefill-seq_q8_ekv4096.litertlm",
+        "iOS": "https://huggingface.co/litert-community/Phi-4-mini-instruct/resolve/edafb1440931b748aeb7d0ae767109903d3d6d8d/Phi-4-mini-instruct_multi-prefill-seq_q8_ekv4096.litertlm",
         "macOS": "https://huggingface.co/litert-community/Phi-4-mini-instruct/resolve/edafb1440931b748aeb7d0ae767109903d3d6d8d/Phi-4-mini-instruct_multi-prefill-seq_q8_ekv4096.litertlm",
         "windows": "https://huggingface.co/litert-community/Phi-4-mini-instruct/resolve/edafb1440931b748aeb7d0ae767109903d3d6d8d/Phi-4-mini-instruct_multi-prefill-seq_q8_ekv4096.litertlm",
         "linux": "https://huggingface.co/litert-community/Phi-4-mini-instruct/resolve/edafb1440931b748aeb7d0ae767109903d3d6d8d/Phi-4-mini-instruct_multi-prefill-seq_q8_ekv4096.litertlm"
       },
       "installedId": {
-        "android": "Phi-4-mini-instruct_multi-prefill-seq_q8_ekv4096.task",
-        "iOS": "Phi-4-mini-instruct_multi-prefill-seq_q8_ekv4096.task",
+        "android": "Phi-4-mini-instruct_multi-prefill-seq_q8_ekv4096.litertlm",
+        "iOS": "Phi-4-mini-instruct_multi-prefill-seq_q8_ekv4096.litertlm",
         "macOS": "Phi-4-mini-instruct_multi-prefill-seq_q8_ekv4096.litertlm",
         "windows": "Phi-4-mini-instruct_multi-prefill-seq_q8_ekv4096.litertlm",
         "linux": "Phi-4-mini-instruct_multi-prefill-seq_q8_ekv4096.litertlm"
       },
       "preferredBackend": {
         "android": "gpu",
-        "iOS": "cpu",
+        "iOS": "gpu",
         "macOS": "gpu",
         "windows": "gpu",
         "linux": "gpu"
@@ -1209,45 +858,6 @@
         "linux": "gpu"
       }
     },
-    "functionGemma_270M": {
-      "baseUrl": "https://huggingface.co/sasha-denisov/function-gemma-270M-it/resolve/main/functiongemma-270M-it.task",
-      "webUrl": null,
-      "desktopUrl": null,
-      "hfRepo": null,
-      "filename": "functiongemma-270M-it.task",
-      "localModel": false,
-      "needsAuth": false,
-      "modelType": "functionGemma",
-      "fileType": {
-        "android": "task",
-        "iOS": "task",
-        "macOS": "task",
-        "windows": "task",
-        "linux": "task"
-      },
-      "maxTokens": 1024,
-      "url": {
-        "android": "https://huggingface.co/sasha-denisov/function-gemma-270M-it/resolve/main/functiongemma-270M-it.task",
-        "iOS": "https://huggingface.co/sasha-denisov/function-gemma-270M-it/resolve/main/functiongemma-270M-it.task",
-        "macOS": "https://huggingface.co/sasha-denisov/function-gemma-270M-it/resolve/main/functiongemma-270M-it.task",
-        "windows": "https://huggingface.co/sasha-denisov/function-gemma-270M-it/resolve/main/functiongemma-270M-it.task",
-        "linux": "https://huggingface.co/sasha-denisov/function-gemma-270M-it/resolve/main/functiongemma-270M-it.task"
-      },
-      "installedId": {
-        "android": "functiongemma-270M-it.task",
-        "iOS": "functiongemma-270M-it.task",
-        "macOS": "functiongemma-270M-it.task",
-        "windows": "functiongemma-270M-it.task",
-        "linux": "functiongemma-270M-it.task"
-      },
-      "preferredBackend": {
-        "android": "gpu",
-        "iOS": "cpu",
-        "macOS": "gpu",
-        "windows": "gpu",
-        "linux": "gpu"
-      }
-    },
     "functionGemma_270M_local": {
       "baseUrl": "assets/models/functiongemma-270M-it.litertlm",
       "webUrl": null,
@@ -1282,45 +892,6 @@
       "preferredBackend": {
         "android": "gpu",
         "iOS": "gpu",
-        "macOS": "gpu",
-        "windows": "gpu",
-        "linux": "gpu"
-      }
-    },
-    "functionGemma_demo": {
-      "baseUrl": "https://huggingface.co/sasha-denisov/functiongemma-flutter-gemma-demo/resolve/main/functiongemma-flutter_q8_ekv1024.task",
-      "webUrl": null,
-      "desktopUrl": null,
-      "hfRepo": null,
-      "filename": "functiongemma-flutter_q8_ekv1024.task",
-      "localModel": false,
-      "needsAuth": false,
-      "modelType": "functionGemma",
-      "fileType": {
-        "android": "task",
-        "iOS": "task",
-        "macOS": "task",
-        "windows": "task",
-        "linux": "task"
-      },
-      "maxTokens": 1024,
-      "url": {
-        "android": "https://huggingface.co/sasha-denisov/functiongemma-flutter-gemma-demo/resolve/main/functiongemma-flutter_q8_ekv1024.task",
-        "iOS": "https://huggingface.co/sasha-denisov/functiongemma-flutter-gemma-demo/resolve/main/functiongemma-flutter_q8_ekv1024.task",
-        "macOS": "https://huggingface.co/sasha-denisov/functiongemma-flutter-gemma-demo/resolve/main/functiongemma-flutter_q8_ekv1024.task",
-        "windows": "https://huggingface.co/sasha-denisov/functiongemma-flutter-gemma-demo/resolve/main/functiongemma-flutter_q8_ekv1024.task",
-        "linux": "https://huggingface.co/sasha-denisov/functiongemma-flutter-gemma-demo/resolve/main/functiongemma-flutter_q8_ekv1024.task"
-      },
-      "installedId": {
-        "android": "functiongemma-flutter_q8_ekv1024.task",
-        "iOS": "functiongemma-flutter_q8_ekv1024.task",
-        "macOS": "functiongemma-flutter_q8_ekv1024.task",
-        "windows": "functiongemma-flutter_q8_ekv1024.task",
-        "linux": "functiongemma-flutter_q8_ekv1024.task"
-      },
-      "preferredBackend": {
-        "android": "gpu",
-        "iOS": "cpu",
         "macOS": "gpu",
         "windows": "gpu",
         "linux": "gpu"

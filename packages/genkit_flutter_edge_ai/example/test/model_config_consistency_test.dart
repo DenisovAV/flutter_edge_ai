@@ -5,17 +5,17 @@ import '../integration_test/test_helpers.dart';
 
 /// Guards against the class of bug Google flagged: a model whose URL/filename
 /// is `.litertlm` but whose declared `ModelFileType` is `.task` (or vice
-/// versa). Engine routing is driven by the declared `fileType` (`.task` →
-/// MediaPipe, `.litertlm` → LiteRT-LM), so a fileType that disagrees with the
-/// actual file extension routes the model to the wrong engine — a `.litertlm`
-/// file sent to MediaPipe won't load.
+/// versa). Engine routing is driven by the declared `fileType` (`.litertlm` →
+/// LiteRT-LM; no engine here runs `.task`), so a fileType that disagrees with
+/// the actual file extension routes the model to the wrong engine or to
+/// none.
 ///
 /// This is a PURE test (no network, no device) — it validates the static
 /// `TestModelConfig` values, so it runs under `flutter test` without a target.
 void main() {
   /// The fileType every model file with [extension] must declare, per
   /// flutter_edge_ai's `ModelFileType` doc comments (core/model.dart):
-  ///   .task            → ModelFileType.task     (MediaPipe)
+  ///   .task            → ModelFileType.task     (no engine here)
   ///   .bin / .tflite   → ModelFileType.binary   (manual templates)
   ///   .litertlm        → ModelFileType.litertlm (LiteRT-LM)
   ModelFileType expectedFileType(String path) {
@@ -49,15 +49,15 @@ void main() {
     );
   }
 
-  test('mediapipeConfig fileType matches its .task file', () {
-    checkConsistent('mediapipeConfig', TestModelConfig.mediapipeConfig);
-    expect(TestModelConfig.mediapipeConfig.fileType, ModelFileType.task);
+  test('webConfig fileType matches its .litertlm file', () {
+    checkConsistent('webConfig', TestModelConfig.webConfig);
+    expect(TestModelConfig.webConfig.fileType, ModelFileType.litertlm);
   });
 
   test('litertlmConfig fileType matches its .litertlm file', () {
     checkConsistent('litertlmConfig', TestModelConfig.litertlmConfig);
     // The regression: this was ModelFileType.task, routing the .litertlm model
-    // to MediaPipe. It must be ModelFileType.litertlm.
+    // away from LiteRT-LM. It must be ModelFileType.litertlm.
     expect(TestModelConfig.litertlmConfig.fileType, ModelFileType.litertlm);
   });
 

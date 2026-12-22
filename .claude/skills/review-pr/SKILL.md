@@ -46,7 +46,7 @@ From the diff, detect which package(s)/area(s) are affected:
 - `litertlm_dart/` — pure-Dart LiteRT-LM runtime, native and web: `lib/src/ffi/` (FFI client, bindings), `lib/src/web/` (the `@litert-lm/core` runtime: web `Engine`, conversation handle, page lock, EmbeddingGemma 2 embedder), `hook/build.dart` (the sole libLiteRtLm hook), `native/litert_lm/` build scripts
 - `flutter_edge_ai_litertlm/` — `.litertlm` engine adapter over `litertlm_dart` (`lib/src/adapter/`, `lib/src/embedding/`; on the web thin files over litertlm_dart's web runtime, plus the LiteRT.js `.tflite` embedding bundle)
 - `flutter_edge_ai_embeddings/` — embedding tokenizers (pure Dart; the app registers them)
-- `flutter_edge_ai_mediapipe/` — `.task` MediaPipe; owns pigeon (`lib/pigeon.g.dart`) + Kotlin/Swift + web JS
+- `flutter_edge_ai_mediapipe/` — MediaPipe Tasks connector: Google's Image Embedder through `mediapipe_vision` (Dart only; an iOS pod for the privacy manifest; the `.task` LLM engine was removed in 2.0.0)
 - `flutter_edge_ai_rag/` — instance-scoped RAG orchestration and contracts.
   It may depend on core for the default active-embedder adapter; it must not
   depend on either storage provider.
@@ -184,32 +184,28 @@ an agent pointed at a missing directory returns a clean report.
 ```
 You are reviewing the Android native layer of flutter_edge_ai, a Dart pub workspace
 monorepo. Inference itself is NOT in Kotlin — `.litertlm` runs through Dart FFI.
-Kotlin exists in exactly three packages; confirm with
+Kotlin exists in core only; confirm with
 `find packages -path '*/android/src/main/kotlin' -name '*.kt'` before you start.
 
 - packages/flutter_edge_ai/android/.../FlutterEdgeAiPlugin.kt — SLIM. Hosts only the
   `flutter_gemma_bundled` channel: file ops plus the litertlm NPU
   `getNativeLibraryDir`. If a change adds inference logic here, that is the
   finding.
-- packages/flutter_edge_ai_mediapipe/android/ — the only real engine layer:
-  own pigeon (PigeonInterface.g.kt), PlatformServiceImpl, InferenceModel, and
-  engines/{InferenceEngine,EngineFactory,InferenceSession,EngineConfig}.kt plus
-  engines/mediapipe/. EngineFactory handles `.task`/`.bin`/`.tflite` ONLY — it
-  throws on `.litertlm` with a message pointing at the Dart FFI client. That
-  throw is correct behaviour, not a bug.
+  (`flutter_edge_ai_mediapipe` has no android/ since 2.0.0: Google's vision
+  libraries come from `mediapipe_vision`'s build hook.)
   (`flutter_edge_ai_builtin_ai` has no android/ since 0.3.0. The `minSdk 26` floor
   still reaches an app that depends on it, but through `flutter_local_ai`.)
 
 CHECKLIST
-1. NO KGP IN THE PLUGINS: since #440 none of the THREE android/build.gradle
-   files applies `kotlin-android`, declares `ext.kotlin_version`, or carries the
+1. NO KGP IN THE PLUGINS: since #440 no plugin android/build.gradle
+   applies `kotlin-android`, declares `ext.kotlin_version`, or carries the
    KGP classpath. Flutter's own Gradle plugin applies KGP to any plugin
    subproject that does not (FlutterPluginUtils `detectApplyingKotlinGradlePlugin`),
    which is why `flutter: '>=3.44.0'` is load-bearing. Re-adding a guard like the
    old `agpMajor < 9 || !builtInKotlinOn` is a REGRESSION, not a fix. What still
    matters is the #360 lesson: the `kotlin { compilerOptions { jvmTarget } }` block
-   and its comment must be byte-identical in all three — a fix in one is a half-fix
-   that ships under its own version number.
+   and its comment must be copied byte for byte into any package that adds Kotlin —
+   a fix in one copy is a half-fix that ships under its own version number.
 2. MANIFEST: the `<uses-native-library>` entries (libOpenCL.so, -car, -pixel,
    libvndksupport.so, libcdsprpc.so) live in the CORE plugin manifest and merge
    into consumer apps. libvndksupport is load-bearing for the OpenCL ICD on
@@ -218,11 +214,8 @@ CHECKLIST
 3. minSdk: `.litertlm` needs 30 (API-30-only Bionic symbols, #265); builtin_ai
    needs 26; core declares 24. A change to any floor must be consistent with what
    the code actually dlopens.
-4. PIGEON: *.g.kt files are generated — never hand-edited. Regenerated from the
-   package's own pigeon.dart.
-5. NATIVE LIBS: arm64-v8a only for .litertlm/embeddings/vision. A change that
+4. NATIVE LIBS: arm64-v8a only for .litertlm/embeddings/vision. A change that
    implies other ABIs ship broken APKs.
-6. Coroutine scope, cancellation and prompt accumulation in the MediaPipe session.
 
 Report CRITICAL / IMPORTANT / MINOR with file:line. Skip style nits.
 ```
@@ -238,18 +231,21 @@ rather than assuming a single convention:
 
 - packages/flutter_edge_ai/{ios,macos}/flutter_edge_ai/Sources/flutter_edge_ai/ —
   SwiftPM layout (NOT ios/Classes/). Slim plugin: bundled channel only.
-- packages/flutter_edge_ai_mediapipe/ios/Classes/ — classic layout, real engine:
-  FlutterEdgeAiMediaPipePlugin, PlatformServiceImpl, InferenceModel, pigeon .g.swift
+- packages/flutter_edge_ai_mediapipe/ios/ — a source-less pod (`ffiPlugin: true`)
+  that ships only `PrivacyInfo.xcprivacy` for Google's vision libraries; no Swift
+  since 2.0.0.
   (`flutter_edge_ai_builtin_ai` has no darwin/ since 0.3.0. Apple Foundation Models
   reach it through `flutter_local_ai`, whose floor is iOS 13.0 / macOS 12.0.)
 
 CHECKLIST
 1. Swift 6 concurrency: Sendable conformance, actor isolation, and no
-   captured-mutable-state across the pigeon boundary.
-2. Podspec versions: three first-party podspecs exist and drift independently —
-   core ios, core macos, mediapipe ios. Each must match its OWN package version.
-3. iOS floor since #441: core declares 15.0; only flutter_edge_ai_mediapipe
-   declares 16.0. A litertlm-only app is NOT held to 16 — that was the bug. Both
+   captured-mutable-state across a platform-channel boundary.
+2. Podspec versions: four first-party podspecs exist and drift independently —
+   core ios, core macos, litertlm macos, mediapipe ios. Each must match its OWN
+   package version.
+3. iOS floor since #441: core declares 15.0, and so does flutter_edge_ai_mediapipe
+   from 2.0.0 (Google's MediaPipeTasksVisionC has minos 15.0; 1.4.x's GenAI pods
+   needed 16.0). A litertlm-only app is NOT held to 16 — that was the bug. Both
    the podspec and the Package.swift must carry the same number for a package
    that has both (mediapipe has no Package.swift). An app using
    flutter_edge_ai_builtin_ai is additionally held to flutter_local_ai's
@@ -269,7 +265,6 @@ CHECKLIST
 5. No `Podfile post_install` symlink step should be reintroduced: those lib*.dylib
    symlinks caused App Store rejection ITMS-90432 (#245). Any bundled dylib needs
    `vtool` minos 13.0 or the upload is rejected (ITMS-90208).
-6. Generated pigeon .g.swift is never hand-edited.
 
 Report CRITICAL / IMPORTANT / MINOR with file:line.
 ```
@@ -282,7 +277,6 @@ Report CRITICAL / IMPORTANT / MINOR with file:line.
 You are reviewing the web layer of flutter_edge_ai. Two independent engines have
 web arms, plus embeddings and RAG:
 
-- packages/flutter_edge_ai_mediapipe/lib/src/web/ — `.task` via @mediapipe/tasks-genai
 - packages/litertlm_dart/lib/src/web/ — the `.litertlm` web RUNTIME over
   @litert-lm/core: engine_web.dart, web_conversation_handle.dart (stops,
   rebuilds, drain timer, page poisoning), litert_lm_js.dart (interop, member
@@ -301,6 +295,9 @@ web arms, plus embeddings and RAG:
 - packages/flutter_edge_ai_litertlm/ web embedding arm — LiteRT.js bundle in its own web/
 - packages/flutter_edge_ai_sqlite/ — package:sqlite3/wasm.dart + a custom
   sqlite3.wasm with vec0 linked in, which the APP copies into its own web/ dir
+- packages/flutter_edge_ai_mediapipe/lib/src/ (`embedding/platform_web.dart`,
+  `catalog/catalog_host_web.dart`) — the Image Embedder over `@mediapipe/tasks-vision`,
+  pinned and loaded by `mediapipe_core`
 - packages/flutter_edge_ai/lib/src/web/ — the shared web shells and model source
 
 CHECKLIST
@@ -316,9 +313,9 @@ CHECKLIST
    its three vendor chunks). A change that needs a new global must
    document the script tag.
 4. Storage modes: cacheApi (default, <2GB), streaming (OPFS, large models),
-   none. MediaPipe and LiteRT-LM are GPU-first web paths; ONNX Runtime Web also
+   none. LiteRT-LM is a GPU-first web path; ONNX Runtime Web also
    has a WASM CPU fallback. Do not describe the whole Web platform as GPU-only.
-5. CDN pins: @mediapipe/tasks-genai, @litert-lm/core and @litertjs/core must
+5. CDN pins: @litert-lm/core and @litertjs/core must
    agree between the code and any documented script tag. @litert-lm/core's
    one source is `liteRtLmWebRuntimeVersion`
    (packages/litertlm_dart/lib/src/web/web_runtime_version.dart): every
@@ -446,12 +443,12 @@ Key project context:
   FlutterEdgeAi.initialize().
 - .litertlm inference is Dart FFI into the LiteRT-LM C API on every native
   platform, desktop included. There is NO JVM, NO gRPC, no separate server
-  process and no proto layer — removed at 0.14.0. Kotlin exists only in the
-  MediaPipe and builtin_ai packages plus a slim core plugin; MediaPipe never
-  handles .litertlm.
+  process and no proto layer — removed at 0.14.0. Kotlin exists only in a
+  slim core plugin.
 - Engine selection is by the DECLARED ModelFileType via canHandle(spec), NOT by
   sniffing the file name. installModel defaults fileType to .task, so a
-  .litertlm model must declare it explicitly or it is routed to MediaPipe.
+  .litertlm model must declare it explicitly; since mediapipe 2.0.0 no engine
+  claims `.task`, so an undeclared one fails with core's no-engine error.
 - ModelSource sealed class: NetworkSource, AssetSource, BundledSource, FileSource.
 - Installation stores identity (modelType, fileType); runtime accepts config
   (maxTokens, preferredBackend).

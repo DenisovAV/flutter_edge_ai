@@ -1,15 +1,11 @@
 // Integration test for systemInstruction support
 //
 // Run on Android (models must be in /data/local/tmp/flutter_gemma_test/):
-//   chmod 666 /data/local/tmp/flutter_gemma_test/*.task
 //   chmod 666 /data/local/tmp/flutter_gemma_test/*.litertlm
 //   flutter test integration_test/system_instruction_test.dart -d <device_id>
 //
-// Tests both engines:
-//   .task     → gemma-3n-E2B-it-int4.task   (MediaPipe, Dart-level prepend)
-//   .litertlm → gemma-4-E2B-it.litertlm     (LiteRT-LM, native systemInstruction)
-//
-// For each engine, tests both openChat() and openSession() paths.
+// Tests gemma-4-E2B-it.litertlm (LiteRT-LM, native systemInstruction),
+// through both openChat() and openSession().
 
 import 'dart:io';
 
@@ -29,11 +25,6 @@ List<({String path, ModelFileType fileType, String label})> _testConfigs() {
   switch (defaultTargetPlatform) {
     case TargetPlatform.android:
       return [
-        (
-          path: '$_androidModelDir/gemma-3n-E2B-it-int4.task',
-          fileType: ModelFileType.task,
-          label: 'MediaPipe (.task)',
-        ),
         (
           path: '$_androidModelDir/gemma-4-E2B-it.litertlm',
           fileType: ModelFileType.litertlm,
@@ -78,7 +69,7 @@ Future<InferenceModel> _createModel(String path, ModelFileType fileType) async {
 }
 
 /// Registry evidence that [check] passed on the file at [path]; the registry
-/// has `.litertlm` builds only, so a MediaPipe `.task` records nothing.
+/// has `.litertlm` builds only, so another file type records nothing.
 Future<void> _evidence(
   String path,
   ModelFileType fileType,

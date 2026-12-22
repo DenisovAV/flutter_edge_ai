@@ -1,10 +1,6 @@
-// Android device check for #572: the sampled defaults on the two Android
-// engines that had only ever decoded greedily by default.
+// Android device check for #572: the sampled defaults on an Android engine
+// that had only ever decoded greedily by default.
 //
-// - MediaPipe `.task` (Gemma 3 1B, CPU and GPU): unset sampling sends
-//   temperature 1.0, topK 40 (capped), topP 0.95; temperature 0 must decode
-//   like topK 1; and what GPU does when the first session asked for topK 1
-//   and a later one for the default 40.
 // - LiteRT-LM `.litertlm` (Gemma 4 E2B, GPU = OpenCL): the GPU sampler with
 //   k 64 / p 0.95 gives readable text, temperature 0 decodes like topK 1,
 //   topP is honoured (p 0.05 stays near greedy), and the decode speed against
@@ -17,7 +13,7 @@
 // that every reply is non-empty, readable text.
 //
 // Stage in /data/local/tmp/flutter_gemma_test/:
-//   gemma3-1b-it-int4.task, gemma-4-E2B-it.litertlm
+//   gemma-4-E2B-it.litertlm
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -25,7 +21,6 @@ import 'package:integration_test/integration_test.dart';
 import 'inference_test_helpers.dart' show registerTestEngines;
 import 'voice_test_helpers.dart' show stagedModelPath;
 
-const _task = 'gemma3-1b-it-int4.task';
 const _litertlm = 'gemma-4-E2B-it.litertlm';
 const _prompt = 'Write one sentence about the sea.';
 
@@ -122,61 +117,6 @@ Future<(String, int)> _freshReply(
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-
-  for (final backend in [PreferredBackend.cpu, PreferredBackend.gpu]) {
-    testWidgets('MediaPipe .task on ${backend.name}', (tester) async {
-      await _install(_task, ModelType.gemmaIt, ModelFileType.task);
-      final model = await FlutterEdgeAi.getActiveModel(
-        maxTokens: 1024,
-        preferredBackend: backend,
-      );
-      try {
-        final greedy = (await _reply(model, topK: 1)).$1;
-        final temp0 = (await _reply(model, temperature: 0)).$1;
-        final defaults = (await _reply(model)).$1;
-        final seeded = <String>[
-          for (final seed in [2, 3, 4]) (await _reply(model, seed: seed)).$1,
-        ];
-        _log('mediapipe ${backend.name} greedy="${_flat(greedy)}"');
-        _log('mediapipe ${backend.name} temp0="${_flat(temp0)}"');
-        _log('mediapipe ${backend.name} defaults="${_flat(defaults)}"');
-        for (final s in seeded) {
-          _log('mediapipe ${backend.name} seeded="${_flat(s)}"');
-        }
-        _log(
-          'mediapipe ${backend.name} SUMMARY temp0==greedy ${temp0 == greedy} '
-          'defaults==greedy ${defaults == greedy} '
-          'distinctSeeded ${seeded.toSet().length}/3',
-        );
-        for (final r in [greedy, temp0, defaults, ...seeded]) {
-          _expectReadable(r, 'mediapipe ${backend.name}');
-        }
-      } finally {
-        await model.close();
-      }
-    }, timeout: const Timeout(Duration(minutes: 10)));
-  }
-
-  testWidgets('MediaPipe .task GPU: topK 1 first, then the default', (
-    tester,
-  ) async {
-    await _install(_task, ModelType.gemmaIt, ModelFileType.task);
-    final model = await FlutterEdgeAi.getActiveModel(
-      maxTokens: 1024,
-      preferredBackend: PreferredBackend.gpu,
-    );
-    try {
-      await _reply(model, topK: 1);
-      try {
-        final r = (await _reply(model)).$1;
-        _log('mediapipe gpu: default after topK 1 OK "${_flat(r)}"');
-      } on Object catch (e) {
-        _log('mediapipe gpu: default after topK 1 THREW $e');
-      }
-    } finally {
-      await model.close();
-    }
-  }, timeout: const Timeout(Duration(minutes: 10)));
 
   testWidgets('LiteRT-LM .litertlm GPU sampler', (tester) async {
     await _install(_litertlm, ModelType.gemma4, ModelFileType.litertlm);

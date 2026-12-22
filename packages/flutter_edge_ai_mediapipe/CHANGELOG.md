@@ -1,7 +1,8 @@
 ## Next major (2.0.0, unreleased)
+- **Breaking:** `MediaPipeEngine` and the `.task` LLM engine removed; use `flutter_edge_ai_litertlm` with `.litertlm` models.
 - `MediaPipeEmbeddingBackend`: image embeddings through Google's Image Embedder, installed from `MediaPipeEmbedders`.
 - `GoogleUsageLogging.acknowledged`: required acknowledgement that Google's code may send usage logs.
-- Breaking: Flutter >=3.47.5, Android minSdk 28, macOS 15.0 (Apple silicon) for the embedder, `flutter_edge_ai` ^2.9.4; adds `mediapipe_vision` ^0.6.0 (see MIGRATION.md).
+- Breaking: Flutter >=3.47.5, Android minSdk 28, macOS 15.0 for the embedder; iOS 15.0 (see MIGRATION.md).
 
 ## 1.4.0
 - Needs Flutter 3.47.

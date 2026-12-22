@@ -14,12 +14,10 @@ import 'models/embedding_model.dart' show kExampleVisionTokensPerImage;
 
 /// The opt-in inference engines the example registers. Single source of truth —
 /// used by [bootstrapGemma] and by the diagnostics screen so the two never
-/// drift. The example ships both formats (`.litertlm` + `.task`). The element
-/// type (`InferenceEngineProvider`) is inferred from the concrete engines, so
-/// the example needn't import the internal provider interface.
-const kExampleInferenceEngines = [
+/// drift. The element type is spelled out: the three engines also share
+/// `HuggingFaceResolverSource`, so inference alone would give `Object`.
+const kExampleInferenceEngines = <InferenceEngineProvider>[
   LiteRtLmEngine(),
-  MediaPipeEngine(),
   BuiltInAiEngine(),
   OnnxEngine(),
 ];
@@ -61,8 +59,8 @@ const kExampleTtsBackends = [LiteRtTtsBackend()];
 // `FlutterEdgeAi.initialize(inferenceEngines: …)` auto-registers them — no
 // parallel `huggingFaceResolvers:` list to keep in sync. So
 // `FlutterEdgeAi.resolveHuggingFace(repo, fileType:)` gives a clear result for
-// `.litertlm` / `.onnx` / `.builtIn` (MediaPipe `.task`/`.bin` has no resolver,
-// so `fileType: task` still throws the generic "no resolver registered").
+// `.litertlm` / `.onnx` / `.builtIn` (`fileType: task` has no resolver and
+// throws the generic "no resolver registered").
 // Pass `huggingFaceResolvers:` to `initialize` only to OVERRIDE an engine's
 // default — e.g. `LitertlmManifestResolver(revision: 'abc123')` to pin a commit.
 
@@ -121,7 +119,6 @@ enum RagBackend {
 /// web models since flutter_edge_ai 0.16.2 — the @litert-lm/core engine consumes a
 /// ReadableStream from OPFS, avoiding Chrome's ~2 GB blob-fetch limit
 /// that bites the cacheApi path on Gemma 4 E2B/E4B web variants.
-/// MediaPipe `.task` models also work fine under streaming mode.
 Future<void> bootstrapGemma() {
   return FlutterEdgeAi.initialize(
     webStorageMode: WebStorageMode.streaming,

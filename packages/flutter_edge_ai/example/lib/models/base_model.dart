@@ -52,7 +52,7 @@ abstract class InferenceModelInterface extends BaseModel {
   /// Preferred backend (CPU/GPU)
   PreferredBackend get preferredBackend;
 
-  /// Model type for MediaPipe
+  /// Model type (the chat format family)
   ModelType get modelType;
 
   /// Whether model is stored locally (in assets)

@@ -2,7 +2,6 @@
 // build must agree with what the registry records for that build.
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_example/models/model.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -47,20 +46,6 @@ void main() {
         lessThanOrEqualTo(compiled),
         reason: '${model.name}: ${variant!.id} is compiled for $compiled',
       );
-    }
-  });
-
-  test('on iOS no MediaPipe .task entry offers images', () {
-    final withImages = Model.values
-        .where((m) => m.fileType == ModelFileType.task && m.supportImage)
-        .toList();
-    expect(withImages, contains(Model.gemma3n_2B));
-    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-    try {
-      expect(withImages.where((m) => m.supportImage), isEmpty);
-      expect(Model.gemma3n_2B_litertlm.supportImage, isTrue);
-    } finally {
-      debugDefaultTargetPlatformOverride = null;
     }
   });
 }

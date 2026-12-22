@@ -1,5 +1,4 @@
-// Integration test: .litertlm format on iOS via MediaPipe.
-// Tests whether MediaPipe 0.10.33 can load .litertlm models on iOS.
+// Integration test: .litertlm format on iOS (LiteRT-LM through dart:ffi).
 // Model: Gemma 3n E2B .litertlm (3.1GB, requires HF token)
 // Run: flutter test integration_test/ios_litertlm_test.dart -d <device_or_sim> --dart-define=HF_TOKEN=...
 

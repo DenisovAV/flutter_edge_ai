@@ -87,7 +87,7 @@ class BenchmarkResult {
   final DateTime timestamp;
   final BenchmarkMemory memory;
 
-  /// Null when the engine reports no token counters (MediaPipe).
+  /// Null when the engine reports no token counters.
   final TokenStats? tokens;
 
   BenchmarkResult({

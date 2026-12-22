@@ -35,8 +35,8 @@ import 'inference_test_helpers.dart' show registerTestEngines;
 
 // Small public model — 284 MB, no auth token required.
 const _smallModelUrl =
-    'https://huggingface.co/sasha-denisov/function-gemma-270M-it/resolve/main/functiongemma-270M-it.task';
-const _smallModelFilename = 'functiongemma-270M-it.task';
+    'https://huggingface.co/sasha-denisov/function-gemma-270M-it/resolve/main/functiongemma-270M-it.litertlm';
+const _smallModelFilename = 'functiongemma-270M-it.litertlm';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -166,7 +166,7 @@ void main() {
 
       await FlutterEdgeAi.installModel(
         modelType: ModelType.functionGemma,
-        fileType: ModelFileType.task,
+        fileType: ModelFileType.litertlm,
       ).fromNetwork(_smallModelUrl).withProgress((p) {
         debugPrint('[Download] Progress: $p%');
         progressValues.add(p);
@@ -222,7 +222,7 @@ void main() {
         final progressValues = <int>[];
         await FlutterEdgeAi.installModel(
               modelType: ModelType.functionGemma,
-              fileType: ModelFileType.task,
+              fileType: ModelFileType.litertlm,
             )
             .fromNetwork(_smallModelUrl)
             .withProgress(progressValues.add)
@@ -283,7 +283,7 @@ void main() {
 
       await FlutterEdgeAi.installModel(
         modelType: ModelType.functionGemma,
-        fileType: ModelFileType.task,
+        fileType: ModelFileType.litertlm,
       ).fromNetwork(_smallModelUrl).withProgress((p) {
         // Allow small backwards movement (±2%) for rounding, but not a full reset.
         if (p > 0 && p < maxProgress - 5) {
@@ -313,7 +313,7 @@ void main() {
     testWidgets('uninstalled model is removed from disk', (tester) async {
       await FlutterEdgeAi.installModel(
         modelType: ModelType.functionGemma,
-        fileType: ModelFileType.task,
+        fileType: ModelFileType.litertlm,
       ).fromNetwork(_smallModelUrl).install();
 
       expect(await FlutterEdgeAi.isModelInstalled(_smallModelFilename), isTrue);
@@ -355,7 +355,7 @@ void main() {
       (tester) async {
         await FlutterEdgeAi.installModel(
               modelType: ModelType.functionGemma,
-              fileType: ModelFileType.task,
+              fileType: ModelFileType.litertlm,
             )
             .fromNetwork(_smallModelUrl, foreground: true)
             .withProgress((p) => debugPrint('[Foreground] Progress: $p%'))

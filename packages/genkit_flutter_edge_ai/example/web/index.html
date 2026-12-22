@@ -32,18 +32,11 @@
   <title>genkit_flutter_edge_ai_example</title>
   <link rel="manifest" href="manifest.json">
 
-  <!-- This app registers LiteRtLmEngine, MediaPipeEngine and
-       LiteRtEmbeddingBackend (lib/main.dart), and each of the three needs its
+  <!-- This app registers LiteRtLmEngine and LiteRtEmbeddingBackend
+       (lib/main.dart), and each of the two needs its
        own JS in the page before Dart touches it. ONNX and sqlite-vec are NOT
        registered here, so their shims are deliberately absent — see
        packages/flutter_edge_ai/example/web/index.html for the full set. -->
-
-  <!-- MediaPipe GenAI for inference (.task models) -->
-  <script type="module">
-  import { FilesetResolver, LlmInference } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-genai@0.10.30';
-  window.FilesetResolver = FilesetResolver;
-  window.LlmInference = LlmInference;
-  </script>
 
   <!-- LiteRT-LM web inference (.litertlm, early preview). The `@litert-lm/core`
        ESM does not assign window globals and module scripts are deferred, so

@@ -893,14 +893,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "7.0.2"
-  pigeon:
-    dependency: transitive
-    description:
-      name: pigeon
-      sha256: d7850c5b3edfc6ed16075f09433efc50aaaf21af52978e325a7dd73364852cc9
-      url: "https://pub.dev"
-    source: hosted
-    version: "27.3.2"
   platform:
     dependency: transitive
     description:

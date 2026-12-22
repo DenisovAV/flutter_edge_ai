@@ -327,7 +327,6 @@ jobs:
       - name: Build example iOS (no signing)
         working-directory: packages/flutter_edge_ai/example
         run: flutter build ios --release --no-codesign
-        continue-on-error: true
 
   build-example-macos:
     runs-on: macos-latest

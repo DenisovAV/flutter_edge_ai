@@ -47,10 +47,10 @@ void main() {
       );
     });
 
-    test('the arm64 refusal names the MediaPipe model that still runs', () {
+    test('the arm64 refusal gets no hint', () {
       expect(
         coreHintFor('LiteRT-LM requires an arm64-v8a Android device (got x).'),
-        contains('MediaPipe `.task` model'),
+        isNull,
       );
     });
 
@@ -165,16 +165,22 @@ void main() {
       );
     });
 
-    test('an arm64 UnsupportedError', () {
+    test('an UnsupportedError', () {
       final hinted =
           withCoreHintError(
-                UnsupportedError(
-                  'LiteRT-LM requires an arm64-v8a Android device (got x).',
-                ),
+                UnsupportedError('Load it on the CPU (Backend.cpu()).'),
               )
               as UnsupportedError;
 
-      expect(hinted.message, contains('MediaPipe `.task` model'));
+      expect(hinted.message, contains('PreferredBackend.cpu'));
+    });
+
+    test('an arm64 UnsupportedError is handed on as it is', () {
+      final error = UnsupportedError(
+        'LiteRT-LM requires an arm64-v8a Android device (got x).',
+      );
+
+      expect(withCoreHintError(error), same(error));
     });
 
     test('a message-only ArgumentError keeps its form', () {

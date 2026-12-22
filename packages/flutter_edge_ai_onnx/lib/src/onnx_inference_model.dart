@@ -276,7 +276,7 @@ base class OnnxInferenceModel extends InferenceModel {
     if (enableVisionModality == true || enableAudioModality == true) {
       throw UnsupportedError(
         'Vision/audio modalities are not supported on the ONNX GenAI '
-        'session (v1, text-only). Use a MediaPipe .task or .litertlm model.',
+        'session (v1, text-only). Use a .litertlm model.',
       );
     }
   }

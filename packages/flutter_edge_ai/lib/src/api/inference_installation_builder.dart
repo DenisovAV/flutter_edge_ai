@@ -21,8 +21,9 @@ import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 /// ```dart
 /// await FlutterEdgeAi.installModel(
 ///   modelType: ModelType.gemmaIt,
+///   fileType: ModelFileType.litertlm,
 /// )
-///   .fromNetwork('https://example.com/model.task', token: 'hf_...')
+///   .fromNetwork('https://example.com/model.litertlm', token: 'hf_...')
 ///   .withProgress((progress) => print('$progress%'))
 ///   .install();
 /// ```

@@ -450,16 +450,18 @@ class FlutterEdgeAi {
   /// // Install Gemma model
   /// await FlutterEdgeAi.installModel(
   ///   modelType: ModelType.gemmaIt,
+  ///   fileType: ModelFileType.litertlm,
   /// )
-  ///   .fromNetwork('https://example.com/model.task', token: 'hf_...')
+  ///   .fromNetwork('https://example.com/model.litertlm', token: 'hf_...')
   ///   .withProgress((p) => print('$p%'))
   ///   .install();
   ///
   /// // Install DeepSeek with LoRA weights
   /// await FlutterEdgeAi.installModel(
   ///   modelType: ModelType.deepSeek,
+  ///   fileType: ModelFileType.litertlm,
   /// )
-  ///   .fromNetwork('https://example.com/model.task')
+  ///   .fromNetwork('https://example.com/model.litertlm')
   ///   .withLoraFromNetwork('https://example.com/lora.bin')
   ///   .install();
   /// ```
@@ -804,7 +806,8 @@ class FlutterEdgeAi {
   /// // Install model first
   /// await FlutterEdgeAi.installModel(
   ///   modelType: ModelType.gemmaIt,
-  /// ).fromNetwork('https://example.com/model.task').install();
+  ///   fileType: ModelFileType.litertlm,
+  /// ).fromNetwork('https://example.com/model.litertlm').install();
   ///
   /// // Create with short context
   /// final shortModel = await FlutterEdgeAi.getActiveModel(

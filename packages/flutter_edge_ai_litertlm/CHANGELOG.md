@@ -1,3 +1,6 @@
+## 1.25.1
+- Errors and docs no longer suggest MediaPipe `.task` inference, removed in flutter_edge_ai_mediapipe 2.0.0.
+
 ## 1.25.0
 - `litertlm_dart` 0.21.0 (LiteRT-LM 0.21.0, `@litert-lm/core` 0.21.0); needs `flutter_edge_ai` 2.9.4.
 - `visualTokenBudget` on sessions and chats of native Gemma 4 models (#1038).

@@ -13,16 +13,21 @@ import 'package:genkit/genkit.dart';
 import 'package:genkit_flutter_edge_ai/genkit_flutter_edge_ai.dart';
 
 Future<void> main() async {
-  // 1. Initialize flutter_edge_ai (done once in the app).
+  // 1. Initialize flutter_edge_ai (done once in the app), registering the
+  //    engine package the app uses, e.g. `inferenceEngines: [LiteRtLmEngine()]`
+  //    from flutter_edge_ai_litertlm.
   await FlutterEdgeAi.initialize();
 
   // 2. Install a model (if not already installed).
   final isInstalled = await FlutterEdgeAi.isModelInstalled(
-    'gemma-3-1b-it-int4.task',
+    'Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm',
   );
   if (!isInstalled) {
-    await FlutterEdgeAi.installModel(modelType: ModelType.gemmaIt)
-        .fromAsset('assets/gemma-3-1b-it-int4.task')
+    await FlutterEdgeAi.installModel(
+          modelType: ModelType.gemmaIt,
+          fileType: ModelFileType.litertlm,
+        )
+        .fromAsset('assets/Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm')
         .install();
   }
 

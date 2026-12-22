@@ -1,3 +1,6 @@
+## 0.11.1
+- Errors and docs no longer suggest MediaPipe `.task` inference, removed in flutter_edge_ai_mediapipe 2.0.0.
+
 ## 0.11.0
 - Chats report their exact turn end, metrics and context tokens; needs core 2.9.4.
 - `repetitionPenalty` on `openSession`/`openChat`, native and web.

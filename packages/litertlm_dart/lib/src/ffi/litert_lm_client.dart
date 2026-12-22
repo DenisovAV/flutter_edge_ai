@@ -2583,9 +2583,7 @@ class LiteRtLmFfiClient {
     } else if (Platform.isAndroid) {
       // LiteRT-LM ships native libs only for android_arm64 — bail with a
       // typed message before dlopen surfaces a generic ENOENT on x86_64
-      // emulators / armeabi-v7a devices (#250). MediaPipe `.task` text
-      // inference still works on those ABIs through the Kotlin path; only
-      // `.litertlm` (FFI) requires arm64.
+      // emulators / armeabi-v7a devices (#250).
       if (Abi.current() != Abi.androidArm64) {
         throw UnsupportedError(
           'LiteRT-LM requires an arm64-v8a Android device (got '

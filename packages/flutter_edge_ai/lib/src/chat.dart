@@ -207,8 +207,8 @@ class InferenceChat {
       'no tool path: ${modelType.name} on a ${fileType.name} file leaves the '
       'tools to the runtime, and this session '
       '(${session.runtimeType}) has no tool support, so the model never sees '
-      'them and no call is parsed. Use a .litertlm (or, for Gemma 4, a .task) '
-      'model for function calling. Shown once per chat.',
+      'them and no call is parsed. Use a .litertlm model for function '
+      'calling. Shown once per chat.',
     );
   }
 

@@ -131,7 +131,7 @@ base class OnnxSession extends InferenceModelSession {
         message.videoFrames.isNotEmpty) {
       throw UnsupportedError(
         'Image/audio/video input is not supported on the ONNX GenAI session (v1, '
-        'text-only). Use a MediaPipe .task or .litertlm model for '
+        'text-only). Use a .litertlm model for '
         'multimodal input.',
       );
     }

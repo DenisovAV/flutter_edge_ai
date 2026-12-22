@@ -32,7 +32,7 @@ active (or the one your loader returns):
 - Structured JSON output: the schema goes into the prompt, and to flutter_edge_ai's `responseFormat` when the loaded model enforces it
 - Context-window trimmer middleware (`trimContext`)
 - On-device routing decisions for `genkit_hybrid`: `DeciderRouteClassifier.load` and `deciderRouteClassifier`
-- `finishReason` from how the engine says the turn ended: `stop`, `length` (the `maxOutputTokens` cap or a full context), `aborted` (a stopped turn), or `unknown` when the engine cannot say exactly, as for every MediaPipe and built-in AI reply (always `stop` in 0.13)
+- `finishReason` from how the engine says the turn ended: `stop`, `length` (the `maxOutputTokens` cap or a full context), `aborted` (a stopped turn), or `unknown` when the engine cannot say exactly, as for every built-in AI reply (always `stop` in 0.13)
 - `latencyMs`, and token usage in `response.usage`: the turn's counts, a count the turn lacks taken from the request's session, with time to first token and tokens/s under `usage.custom`
 - One error table for every role, with statuses a `genkit_hybrid` router can act on ([Errors](#errors))
 
@@ -54,7 +54,6 @@ register their providers in `await FlutterEdgeAi.initialize()`.
 | Package | Provider | Add it when you use… |
 |---|---|---|
 | `flutter_edge_ai_litertlm` | `LiteRtLmEngine()`, `LiteRtEmbeddingBackend()` | `.litertlm` models (every platform, incl. desktop) and LiteRT embeddings (EmbeddingGemma 1 and 2, Gecko) |
-| `flutter_edge_ai_mediapipe` | `MediaPipeEngine()` | `.task` / `.bin` models (Android, iOS, web; MediaPipe is maintenance-only upstream) |
 | `flutter_edge_ai_onnx` | `OnnxEngine()`, `OnnxEmbeddingBackend()` | ONNX models and embeddings |
 | `flutter_edge_ai_llama` | `LlamaEngineProvider()` | `.gguf` models through llama.cpp |
 | `flutter_edge_ai_builtin_ai` | `BuiltInAiEngine()` | the OS's own model (Gemini Nano, Apple Foundation Models, Phi Silica) or the browser's Prompt API (Chrome, Edge) |
@@ -64,17 +63,16 @@ register their providers in `await FlutterEdgeAi.initialize()`.
 # pubspec.yaml (your app)
 dependencies:
   genkit: ^1.0.1
-  genkit_flutter_edge_ai: ^0.14.0
+  genkit_flutter_edge_ai: ^0.14.1
   flutter_edge_ai: ^2.9.4
-  flutter_edge_ai_litertlm: ^1.25.0  # only the engines/backends you actually use
+  flutter_edge_ai_litertlm: ^1.25.1  # only the engines/backends you actually use
   flutter_edge_ai_embeddings: ^2.3.3  # the tokenizers an embedding backend needs
-  flutter_edge_ai_mediapipe: ^1.4.0
 ```
 
 ```dart
 // main() — register the providers from the packages you added above.
 await FlutterEdgeAi.initialize(
-  inferenceEngines: const [LiteRtLmEngine(), MediaPipeEngine()],
+  inferenceEngines: const [LiteRtLmEngine()],
   embeddingBackends: const [LiteRtEmbeddingBackend()],
   embeddingTokenizers: const [GemmaEmbeddingTokenizers()],
 );
@@ -92,19 +90,18 @@ import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_embeddings/flutter_edge_ai_embeddings.dart';
 // Engines/backends are opt-in (see Setup) — register the ones you need.
 import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart';
-import 'package:flutter_edge_ai_mediapipe/flutter_edge_ai_mediapipe.dart';
 import 'package:genkit/genkit.dart';
 import 'package:genkit_flutter_edge_ai/genkit_flutter_edge_ai.dart';
 
 // Initialize and install model (host app responsibility)
 await FlutterEdgeAi.initialize(
-  inferenceEngines: const [LiteRtLmEngine(), MediaPipeEngine()],
+  inferenceEngines: const [LiteRtLmEngine()],
   embeddingBackends: const [LiteRtEmbeddingBackend()],
   embeddingTokenizers: const [GemmaEmbeddingTokenizers()],
 );
 await FlutterEdgeAi.installModel(
   modelType: ModelType.gemma4,
-  fileType: ModelFileType.litertlm, // the default, .task, routes to MediaPipe
+  fileType: ModelFileType.litertlm, // the default, .task, has no engine
 ).fromNetwork(
   // On web, install gemma-4-E2B-it-gpu.litertlm from the same repository
   // (LiteRtLmModels.gemma4E2bIt.webGpu), with WebStorageMode.streaming.
@@ -187,7 +184,7 @@ final response = await ai.generate(
 
 | Option | Type | Default | Description |
 |---|---|---|---|
-| `maxOutputTokens` | `int?` | null | Cap on the tokens generated for one reply (`openChat(maxOutputTokens:)`), at most the loaded context window. `.litertlm` honours it; MediaPipe ignores it. |
+| `maxOutputTokens` | `int?` | null | Cap on the tokens generated for one reply (`openChat(maxOutputTokens:)`), at most the loaded context window. `.litertlm` honours it. |
 | `temperature` | `double?` | model's own | Sampling temperature |
 | `topK` | `int?` | model's own | Top-K sampling; `1` is greedy |
 | `topP` | `double?` | model's own | Top-P (nucleus) sampling |
@@ -670,10 +667,10 @@ await router.warmUp(); // the decider and the on-device model, before the first 
 ## Known Limitations
 
 - **Abandoned streams**: Genkit 1.0 does not tell a model action when a stream consumer goes away. Cancel through a `CancellationToken`, or cap the reply with `maxOutputTokens`; otherwise the generation finishes on its own and then closes its chat.
-- **Engine registration**: In the current `flutter_edge_ai` architecture, inference engines and embedding backends are opt-in. The host app must add the relevant packages (`flutter_edge_ai_litertlm` for `.litertlm`, `flutter_edge_ai_mediapipe` for `.task`/`.bin`, `flutter_edge_ai_onnx` for ONNX, `flutter_edge_ai_llama` for `.gguf`, `flutter_edge_ai_builtin_ai` for the OS's own model, `flutter_edge_ai_embeddings` plus a backend such as `flutter_edge_ai_litertlm`'s `LiteRtEmbeddingBackend` for embeddings) and register their providers in `await FlutterEdgeAi.initialize()` before using the plugin. This split first shipped as `flutter_gemma` 1.0.0.
+- **Engine registration**: In the current `flutter_edge_ai` architecture, inference engines and embedding backends are opt-in. The host app must add the relevant packages (`flutter_edge_ai_litertlm` for `.litertlm`, `flutter_edge_ai_onnx` for ONNX, `flutter_edge_ai_llama` for `.gguf`, `flutter_edge_ai_builtin_ai` for the OS's own model, `flutter_edge_ai_embeddings` plus a backend such as `flutter_edge_ai_litertlm`'s `LiteRtEmbeddingBackend` for embeddings) and register their providers in `await FlutterEdgeAi.initialize()` before using the plugin. This split first shipped as `flutter_gemma` 1.0.0.
 - **Model installation**: The plugin does NOT manage model installation. The host app installs and activates models (`FlutterEdgeAi.installModel()`, `installEmbedder()`, `installImageGenerator()`, `installStt()`, `installTts()`, after `FlutterEdgeAi.initialize()`). Without an active model, a request of that role fails with `UNAVAILABLE`.
 - **One model per role**: each role runs one model at a time, the one its loader returns; its requests share one queue and run in the order they arrive. Several models of one role at once (two LLMs) are out of scope: return the one you want from the loader. Running a chat model and an image generator side by side on a phone is a memory decision for the app.
 - **Speech**: batch only; streaming speech-to-text and text streams into text-to-speech need Genkit's experimental bidi models.
 - **System role**: System messages are passed natively via `openChat(systemInstruction:)`. Only text content is supported in system messages. The capability first shipped under the old package name in `flutter_gemma` 0.13.0.
 - **Web**: media from `file://` URIs and paths is `UNIMPLEMENTED`, a `blob:` URL is refused, and `http(s)` media needs CORS headers on its server. The web engines report no token counts, so `response.usage` carries the media counts only.
-- **Thinking mode**: the reasoning arrives only when streamed (`generateStream`); a blocking `generate` returns the reply without it. DeepSeek `.task` exposes thinking on Android/iOS; Gemma 4 exposes it through `.litertlm` engines, native and Web. Qwen3's emitted `<think>` tags are parsed by core platform-independently, including Web. MediaPipe Web has no thinking API, ONNX Web ignores `enableThinking`, and the catalog has no DeepSeek Web entry.
+- **Thinking mode**: the reasoning arrives only when streamed (`generateStream`); a blocking `generate` returns the reply without it. Gemma 4 exposes it through `.litertlm` engines, native and Web. Qwen3's emitted `<think>` tags are parsed by core platform-independently, including Web. ONNX Web ignores `enableThinking`, and the catalog has no DeepSeek Web entry.

@@ -24,10 +24,10 @@ notes below).
 ```
 dependencies:
   genkit: ^1.0.1                  # the framework itself — every snippet below uses it
-  genkit_flutter_edge_ai: ^0.14.0
+  genkit_flutter_edge_ai: ^0.14.1
   flutter_edge_ai: ^2.9.5
   # Add the inference engine(s) you need:
-  flutter_edge_ai_litertlm: ^1.25.0   # .litertlm models (mobile + desktop + web) + LiteRtEmbeddingBackend
+  flutter_edge_ai_litertlm: ^1.25.1   # .litertlm models (mobile + desktop + web) + LiteRtEmbeddingBackend
   # Optional — tokenizers for .tflite / .onnx embedding models (an EmbeddingGemma 2
   # .litertlm needs none; the backend is flutter_edge_ai_litertlm above):
   flutter_edge_ai_embeddings: ^2.3.3

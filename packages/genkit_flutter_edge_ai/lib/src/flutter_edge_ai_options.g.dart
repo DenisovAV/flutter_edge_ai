@@ -57,14 +57,14 @@ base class FlutterEdgeAiModelOptions {
 
   /// Cap on the tokens generated for one reply, passed to
   /// `openChat(maxOutputTokens:)`; at most the loaded model's context window.
-  /// `.litertlm` models honour it; MediaPipe ignores it.
+  /// `.litertlm` models honour it.
   int? get maxOutputTokens {
     return (_json['maxOutputTokens'] as num?)?.toInt();
   }
 
   /// Cap on the tokens generated for one reply, passed to
   /// `openChat(maxOutputTokens:)`; at most the loaded model's context window.
-  /// `.litertlm` models honour it; MediaPipe ignores it.
+  /// `.litertlm` models honour it.
   set maxOutputTokens(int? value) {
     if (value == null) {
       _json.remove('maxOutputTokens');

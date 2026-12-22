@@ -1,5 +1,4 @@
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
-import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/registry/multi_model_engine.dart';
 import 'package:flutter_test/flutter_test.dart';
 

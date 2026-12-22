@@ -273,7 +273,7 @@ packages:
       path: ".."
       relative: true
     source: path
-    version: "2.9.4"
+    version: "2.9.5"
   flutter_edge_ai_agent:
     dependency: "direct main"
     description:
@@ -315,21 +315,21 @@ packages:
       path: "../../flutter_edge_ai_litertlm"
       relative: true
     source: path
-    version: "1.25.0"
+    version: "1.25.1"
   flutter_edge_ai_mediapipe:
     dependency: "direct main"
     description:
       path: "../../flutter_edge_ai_mediapipe"
       relative: true
     source: path
-    version: "1.4.0"
+    version: "2.0.0"
   flutter_edge_ai_onnx:
     dependency: "direct main"
     description:
       path: "../../flutter_edge_ai_onnx"
       relative: true
     source: path
-    version: "0.11.0"
+    version: "0.11.1"
   flutter_edge_ai_qdrant:
     dependency: "direct main"
     description:

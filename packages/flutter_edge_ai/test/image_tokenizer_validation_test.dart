@@ -30,6 +30,28 @@ void main() {
       expect(ImageTokenizer.validateImageTokens(prompt, 2), isFalse);
     });
 
+    test('a structured message image with short data counts once', () {
+      const prompt =
+          '{"role":"user","content":[{"type":"image","image_data":'
+          '{"data":"iVBORw0KGgo=","format":"png"}}]}';
+      expect(ImageTokenizer.validateImageTokens(prompt, 1), isTrue);
+      expect(ImageTokenizer.validateImageTokens(prompt, 2), isFalse);
+    });
+
+    test('a DeepSeek image counts once, two count two', () {
+      final one = '<｜User｜>look<｜image｜>$base64<｜/image｜><｜Assistant｜>';
+      expect(ImageTokenizer.validateImageTokens(one, 1), isTrue);
+      expect(ImageTokenizer.validateImageTokens(one, 2), isFalse);
+      expect(ImageTokenizer.validateImageTokens('$one$one', 2), isTrue);
+    });
+
+    test('an [IMAGE] image counts once, two on separate lines count two', () {
+      final one = 'look\n[IMAGE]$base64[/IMAGE]\n';
+      expect(ImageTokenizer.validateImageTokens(one, 1), isTrue);
+      expect(ImageTokenizer.validateImageTokens(one, 2), isFalse);
+      expect(ImageTokenizer.validateImageTokens('$one$one', 2), isTrue);
+    });
+
     test('a prompt with no image carries none', () {
       expect(ImageTokenizer.validateImageTokens('just words', 1), isFalse);
     });

@@ -1,4 +1,8 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
+import 'package:flutter_edge_ai/src/image_tokenizer.dart' as tokenizer;
 import 'package:flutter_test/flutter_test.dart';
 
 /// The validator answers "does this prompt carry the images it should", so one
@@ -96,4 +100,52 @@ void main() {
       expect(ImageTokenizer.validateImageTokens(prompt, 2), isTrue);
     });
   });
+
+  group(
+    'ImageTokenizer.validateImageTokens accepts what ImageTokenizer writes',
+    () {
+      // Short Base64, so the bare-Base64 rule cannot stand in for a tag the
+      // validator no longer matches (#1050).
+      final image = ProcessedImage(
+        originalBytes: Uint8List(0),
+        processedBytes: Uint8List(0),
+        base64String: 'iVBORw0KGgo=',
+        width: 1,
+        height: 1,
+        format: 'png',
+      );
+
+      for (final modelType in tokenizer.ModelType.values) {
+        test('createImagePrompt for ${modelType.name}', () {
+          final prompt = ImageTokenizer.createImagePrompt(
+            text: 'look',
+            processedImage: image,
+            modelType: modelType,
+          );
+          expect(ImageTokenizer.validateImageTokens(prompt, 1), isTrue);
+          expect(ImageTokenizer.validateImageTokens(prompt, 2), isFalse);
+        });
+      }
+
+      test('createImageMessage, as JSON and as a map', () {
+        final message = ImageTokenizer.createImageMessage(
+          text: 'look',
+          processedImage: image,
+          role: 'user',
+        );
+        for (final prompt in [jsonEncode(message), message.toString()]) {
+          expect(
+            ImageTokenizer.validateImageTokens(prompt, 1),
+            isTrue,
+            reason: prompt,
+          );
+          expect(
+            ImageTokenizer.validateImageTokens(prompt, 2),
+            isFalse,
+            reason: prompt,
+          );
+        }
+      });
+    },
+  );
 }

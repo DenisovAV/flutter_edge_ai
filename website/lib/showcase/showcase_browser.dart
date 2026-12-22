@@ -202,7 +202,7 @@ class ShowcaseBrowserState extends State<ShowcaseBrowser> {
       DownloadListing(:final gitHubDownloads) => div(classes: 'sc-badge-group', [
         a(href: listing.url, classes: 'sc-button', attributes: attributes, [Component.text('Download')]),
         if (gitHubDownloads != null)
-          span(classes: 'sc-downloads', [Component.text('${_count(gitHubDownloads)} downloads')]),
+          span(classes: 'sc-downloads', [Component.text('${_count(gitHubDownloads)} GitHub downloads')]),
       ]),
     };
   }
@@ -250,7 +250,8 @@ class ShowcaseBrowserState extends State<ShowcaseBrowser> {
     ShowcasePlatform.android ||
     ShowcasePlatform.ios => 'M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2',
     // A globe.
-    ShowcasePlatform.web => 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9s1.3-6.4 3.8-9z',
+    ShowcasePlatform.web =>
+      'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9s1.3-6.4 3.8-9z',
     // A laptop.
     ShowcasePlatform.macos => 'M5 5h14v10H5zM3 18h18',
     // A monitor on a stand.

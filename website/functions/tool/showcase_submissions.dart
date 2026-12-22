@@ -64,6 +64,14 @@ String _describe(String id, Map<String, Object?> data, DateTime createdAt) {
     if (appStore != null)
       '  app store:  https://apps.apple.com/app/id${appStore['id']} (${appStore['ratings']} ratings)',
     if (appStore?['artworkUrl'] case final String url) '  icon:       $url',
+    if (data['microsoftStore'] case {'productId': final id}) '  microsoft:  https://apps.microsoft.com/detail/$id',
+    // The function checks the stores and GitHub Releases; it only stores a
+    // web app and a download page on another site, so they are opened here.
+    if (data['webApp'] case {'url': final url}) '  web app:    $url  (NOT CHECKED: open by hand)',
+    if (data['download'] case {'url': final url, 'gitHub': {'repository': final repository, 'downloads': final n}})
+      '  download:   $url  (GitHub Releases of $repository, $n downloads)'
+    else if (data['download'] case {'url': final url})
+      '  download:   $url  (NOT CHECKED: open by hand)',
     '  packages:   ${(data['packages'] as List?)?.join(', ')}',
     if (data['source'] case {'repository': final repository, 'pubspecPath': final path, 'packages': final List found})
       '  source:     $repository ($path: ${found.join(', ')})',

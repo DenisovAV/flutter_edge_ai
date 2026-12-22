@@ -153,7 +153,8 @@ class ImageTokenizer {
     r'<image>.*?</image>'
     r'|<｜image｜>.*?<｜/image｜>'
     r'|\[IMAGE\].*?\[/IMAGE\]'
-    r'|image_data[^A-Za-z0-9+/]*data[^A-Za-z0-9+/]*[A-Za-z0-9+/]+={0,2}'
+    r'|image_data"?\s*:\s*\{\s*"?data"?\s*:\s*'
+    r'(?:"[A-Za-z0-9+/]+={0,2}"|(?!null\b)[A-Za-z0-9+/]+={0,2})'
     r'|[A-Za-z0-9+/]{100,}={0,2}',
     dotAll: true,
   );

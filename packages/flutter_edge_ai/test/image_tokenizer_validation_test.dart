@@ -47,6 +47,18 @@ void main() {
         ImageTokenizer.validateImageTokens('the image_data field', 1),
         isFalse,
       );
+      for (final empty in [
+        '{"image_data":{"data":null}}',
+        '{"image_data":{"data":"","format":"png"}}',
+        '{image_data: {data: null, format: png}}',
+        '{image_data: {data: , format: png}}',
+      ]) {
+        expect(
+          ImageTokenizer.validateImageTokens(empty, 1),
+          isFalse,
+          reason: empty,
+        );
+      }
     });
 
     test('a DeepSeek image counts once, two count two', () {

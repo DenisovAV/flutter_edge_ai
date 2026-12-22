@@ -18,7 +18,7 @@ Future<String> resolveModelLocation(
   return switch (resolved.model) {
     BlobUrlModelSource(:final url) => _urlLocation(url),
     OpfsStreamModelSource() => throw UnsupportedError(
-      'llamadart accepts model URLs, not Edge AI OPFS streams. '
+      'This connector loads model URLs, not Edge AI OPFS streams. '
       'Initialize Flutter Edge AI with WebStorageMode.cacheApi or none.',
     ),
   };
@@ -27,7 +27,7 @@ Future<String> resolveModelLocation(
 String _urlLocation(String primary) {
   if (primary.startsWith('opfs://')) {
     throw UnsupportedError(
-      'llamadart accepts model URLs, not Edge AI OPFS streams. '
+      'This connector loads model URLs, not Edge AI OPFS streams. '
       'Initialize Flutter Edge AI with WebStorageMode.cacheApi or none.',
     );
   }

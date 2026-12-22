@@ -14,7 +14,7 @@ core's existing provider APIs; core does not depend on it or bundle llama.cpp.
 ## Try the example
 
 The package needs Flutter **3.47 / Dart 3.12**, core **2.9.4+** and llamadart
-**^0.30.0** (Apple companion **0.30.0**). From the repository root:
+**^0.35.0** (Apple companion **0.35.0**). From the repository root:
 
 ```
 cd packages/flutter_edge_ai_llama/example
@@ -120,12 +120,12 @@ if its adapter is missing. LoRA is not supported on the Web.
 ```
 dependencies:
   flutter_edge_ai: ^2.9.5
-  flutter_edge_ai_llama: ^0.6.0
+  flutter_edge_ai_llama: ^0.7.0
 ```
 
 The [package setup guide](https://github.com/DenisovAV/flutter_edge_ai/blob/main/packages/flutter_edge_ai_llama/README.md#add-it-to-your-app)
 shows the dependency YAML. Apple apps use iOS 16.4+ / macOS 14+ and the direct
-`llamadart_llama_cpp_flutter: 0.30.0` SwiftPM companion.
+`llamadart_llama_cpp_flutter: 0.35.0` SwiftPM companion.
 
 ## Select llama.cpp only
 
@@ -138,11 +138,11 @@ hooks:
       llamadart_native_runtimes: [llama_cpp]
 ```
 
-Dependency settings do not propagate. llamadart `^0.30.0` omits its LiteRT-LM
+Dependency settings do not propagate. llamadart `^0.35.0` omits its LiteRT-LM
 when this connector or Flutter Edge AI LiteRT-LM is in the app graph. Keep the
 explicit selection as defence in depth; selecting both LiteRT-LM owners is rejected. The monorepo configures llama.cpp for its own workspace tests; that
 does not suppress another engine package's independently owned runtime.
-Apple Flutter apps add `llamadart_llama_cpp_flutter: 0.30.0` directly and enable
+Apple Flutter apps add `llamadart_llama_cpp_flutter: 0.35.0` directly and enable
 SwiftPM. To keep an app
 llama.cpp only, omit the separate LiteRT-LM engine and companion dependencies.
 
@@ -290,7 +290,7 @@ Web installation buffers a byte array; use models below about 2 GB and avoid str
 [support matrix](https://github.com/DenisovAV/flutter_edge_ai/blob/main/packages/flutter_edge_ai_llama/doc/platforms.md)
 for setup and capability limits.
 
-With llamadart `^0.30.0`, adding `flutter_edge_ai_litertlm` keeps the SDK on
+With llamadart `^0.35.0`, adding `flutter_edge_ai_litertlm` keeps the SDK on
 llama.cpp automatically. Retain the root `[llama_cpp]` selection as defence in
 depth; explicitly selecting both LiteRT-LM owners fails with an actionable error.
 On Apple the direct `llamadart_llama_cpp_flutter` companion dependency is required too.

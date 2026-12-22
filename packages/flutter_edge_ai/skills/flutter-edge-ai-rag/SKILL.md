@@ -143,7 +143,8 @@ tokenizer: a `tokenizerFrom…()` makes `install()` throw `ArgumentError`.
 App setup (that package's README, *Add it to your app*, and `doc/platforms.md`):
 `hooks: user_defines: llamadart: llamadart_native_runtimes: [llama_cpp]` in the
 app's pubspec, or the workspace root's; on iOS/macOS also
-`llamadart_llama_cpp_flutter: 0.30.0` in the app's own dependencies,
+`llamadart_llama_cpp_flutter` at the exact version the llama README names
+(0.35.0 for `flutter_edge_ai_llama` 0.7.0) in the app's own dependencies,
 `flutter config --enable-swift-package-manager`, and iOS 16.4 / macOS 14
 deployment targets; on Android arm64-v8a and x86_64 only. LiteRT-LM and
 llama.cpp load in one app.

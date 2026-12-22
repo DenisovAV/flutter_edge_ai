@@ -234,7 +234,8 @@ The connector selects the supplied spec directly; unrelated binary formats
 are rejected. Core reuses the loaded model for unchanged requests, and waits
 for a closing model to finish teardown before loading its replacement.
 Web resolves core's installed blob/network URLs. Use `WebStorageMode.cacheApi`
-or `none`; OPFS stream handles are not accepted by llamadart's URL loader.
+or `none`; this connector passes llamadart a URL and does not accept OPFS stream
+handles (llamadart 0.32 added file-handle sources, which it does not wire).
 Missing bridge assets, unavailable GPU, unsupported projector/template grammar
 combinations and runtime capability skew fail with actionable errors. NPU,
 LiteRT activation/MTP controls and MediaPipe LoRA ranks remain unsupported for

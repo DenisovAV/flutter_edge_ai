@@ -116,6 +116,13 @@ changelogs for 0.31.0 to 0.35.0, these reach apps through this connector:
   refused and an automatic one reports `cpu`. Not run.
 - **Native:** decode is faster where automatic flash attention resolves to
   disabled (such as Adreno OpenCL).
+- **Android CPU on Tensor G6:** native `v1.2.0-2` disables KleidiAI SME by
+  default on Android arm64 Tensor G6, "for faster Q4_K CPU decode and lower
+  memory use". Not run.
+- **Web worker recovery (0.33.0):** a failed recovery that unloads the model
+  surfaces `LlamaModelUnloadedException`, a `LlamaStateException`: this
+  connector reports it as a `StateError` and closes the model, so load it
+  again. Not run.
 
 ## llamadart 0.30 behaviour changes
 
@@ -253,8 +260,9 @@ App Sandbox off in `DebugProfile.entitlements`, reverted after:
 - macOS EmbeddingGemma 2 Q8_0: CPU passed 3 cycles (dim 768, fp32 golden cosines **0.999744-0.999940**, min **0.99974**) and Metal passed 3 cycles (CPU/Metal cosine **0.999939**), the values of 0.30.0.
 - Native structured output (SmolLM2 135M): CPU passed (504.2 tok/s unconstrained, 358.0 constrained) and Metal passed (321.7 / 291.8); the explicit-GPU load capability passed.
 - Web (Chrome 159, dart2wasm; `verify.py web`, then `run_web_smoke.py --structured-gpu`): CPU load, reply, cancellation rollback and retry passed, and the discriminating WebGPU structured-output check passed (it did not complete on 0.30.0).
-- Web EmbeddingGemma 2 Q8_0 (`flutter drive`, Chrome 159, DDC debug build): WebAssembly CPU min cos **0.99979** and WebGPU **0.99990** to Sentence Transformers fp32, CPU/WebGPU **0.99985**, exact overflow 1024 / 1025 at the boundary, as on 0.30.0. The dart2js and dart2wasm builds were not repeated.
-- Not run on 0.35.0: Android (emulator or phone), iOS (simulator or device), Linux, Windows, image generation (SD-Turbo) on any platform, the dart2js and dart2wasm EmbeddingGemma 2 builds, pana, and a browser without WebGPU.
+- Web EmbeddingGemma 2 Q8_0 (`flutter drive`, Chrome 159, DDC debug build): WebAssembly CPU min cos **0.99979** and WebGPU **0.99990** to Sentence Transformers fp32, CPU/WebGPU **0.99985**, exact overflow 1024 / 1025 at the boundary, as on 0.30.0. The dart2js `--release` and dart2wasm `--wasm --release` builds (`flutter drive`, same day, with `EMBEDDING_WEB_REPORT`) gave the same: min cos **0.99979** (CPU) and **0.99990** (WebGPU), CPU/WebGPU **0.99985**, overflow 1024 / 1025; loads 4.5-5.6 s, embeds 90-488 ms on the CPU and 34-61 ms on WebGPU. `validate_web_build.py` passed on the `--wasm --release` build (it needs `main.dart.wasm`, so a dart2js-only build is refused by design).
+- Connector CI on 0.35.0 (run 51159003656, 2026-12-22): the CPU chat lifecycle (3 cycles, SmolLM2 135M) on Linux x64, Windows x64 and the x86_64 Android emulator, and EmbeddingGemma 2 CPU embeddings on the emulator (min cosine to Sentence Transformers fp32 **0.99970**); release builds for Android, Linux, Windows and the web.
+- Not run on 0.35.0: an Android phone, iOS (simulator or device), embeddings on Linux and Windows, image generation (SD-Turbo) on any platform, pana, and a browser without WebGPU.
 
 Earlier, on **2026-12-15**, for 0.4.0,
 local checks on the same **Mac mini (Apple M5 Pro, 64 GB, macOS 27.0.1)** used SDK **0.30.0**,
@@ -339,7 +347,7 @@ hosted-consumer checks remain separate gates.
 | Windows | **SDK 0.30.0 (CI, 2026-12-15, run [49548388695](https://github.com/DenisovAV/flutter_edge_ai/actions/runs/49548388695)):** packaged CPU embeddings, 3 cycles, dim 768, min cos **0.99968** to Sentence Transformers fp32 (floor 0.999). Historical (SDK 0.15.1): packaged CPU embeddings measured; GGUF source CI runs Windows CPU embeddings against workspace core and resolved SDK | GPU and other hardware |
 | Android | **SDK 0.30.0 (CI, 2026-12-15, x86_64 emulator, job [152561898478](https://github.com/DenisovAV/flutter_edge_ai/actions/runs/49548388690/job/152561898478)):** automatic placement on CPU, 3 cycles, dim 768, min cos **0.99970** to Sentence Transformers fp32 (floor 0.998); explicit GPU refused (`unavailable on Android`). **SDK 0.20.1 (2026-11-19, Android 16 API 36 `arm64-v8a` `Pixel_9_Pro` emulator):** packaged CPU embeddings (3 cycles, dim 768, min cos **0.99887** to Sentence Transformers fp32), automatic placement on CPU, explicit GPU refused (`unavailable on Android`). Historical (0.15.1): maintainer Pixel 8a diagnostic below; CI runs the same gates on the x86_64 emulator | CPU qualification on physical devices; explicit GPU embeddings are refused |
 | iOS | Unqualified; simulator GPU embeddings are refused | Physical-device CPU/Metal and simulator CPU embedding execution |
-| Web | **SDK 0.35.0, bridge v0.1.114 (2026-12-22, Mac mini M5 Pro, Chrome 159, `flutter drive`, DDC debug):** WebAssembly CPU min cos **0.99979** and WebGPU **0.99990** to Sentence Transformers fp32, CPU/WebGPU **0.99985**, exact overflow 1024 / 1025; dart2js and dart2wasm not repeated. **SDK 0.30.0, bridge v0.1.103 (2026-12-15, Mac mini M5 Pro, Chrome 159, `flutter drive`; DDC debug, dart2js `--release` and dart2wasm `--release`):** EmbeddingGemma 2 Q8_0 on WebAssembly CPU (min cos **0.99979** to Sentence Transformers fp32, **0.99978** to native CPU) and WebGPU on the Apple GPU (**0.99990**, **0.99985**) in all three builds, as on SDK 0.29.0 (Chrome 158, 2026-12-14/15); exact overflow (1024 / 1025) at the boundary; a page without cross-origin isolation refused by name (DDC and dart2js; not under wasm, where Flutter adds COEP). Per-build numbers in [embeddings.md](embeddings.md#web) | Safari, Firefox, non-Apple WebGPU, `cacheApi` installs |
+| Web | **SDK 0.35.0, bridge v0.1.114 (2026-12-22, Mac mini M5 Pro, Chrome 159, `flutter drive`; DDC debug, dart2js `--release` and dart2wasm `--release`):** WebAssembly CPU min cos **0.99979** and WebGPU **0.99990** to Sentence Transformers fp32, CPU/WebGPU **0.99985**, exact overflow 1024 / 1025; the same in dart2js `--release` and dart2wasm `--wasm --release` builds. **SDK 0.30.0, bridge v0.1.103 (2026-12-15, Mac mini M5 Pro, Chrome 159, `flutter drive`; DDC debug, dart2js `--release` and dart2wasm `--release`):** EmbeddingGemma 2 Q8_0 on WebAssembly CPU (min cos **0.99979** to Sentence Transformers fp32, **0.99978** to native CPU) and WebGPU on the Apple GPU (**0.99990**, **0.99985**) in all three builds, as on SDK 0.29.0 (Chrome 158, 2026-12-14/15); exact overflow (1024 / 1025) at the boundary; a page without cross-origin isolation refused by name (DDC and dart2js; not under wasm, where Flutter adds COEP). Per-build numbers in [embeddings.md](embeddings.md#web) | Safari, Firefox, non-Apple WebGPU, `cacheApi` installs |
 
 Sasha Denisov [reported on 2026-10-21](https://github.com/DenisovAV/flutter_edge_ai/pull/691#pullrequestreview-5597154060)
 that macOS CPU and Metal passed the embedding runner. On the core EG2 golden

@@ -6,11 +6,13 @@
 //
 // activeBackend npu is the HTP0 route llamadart took, not where each tensor
 // runs: llama.cpp puts what HTP0 cannot take on the CPU and only warns. So
-// this test turns llamadart's native logging on before the first load, prints
+// this test turns llamadart's native logging on and captures the process's
+// stderr (where llama.cpp prints it on Android) before the first load, prints
 // every model buffer llama.cpp reports, and fails on any tensor moved off HTP0
 // and on a CPU model buffer larger than the token embedding (which llama.cpp
 // keeps on the CPU), measured per model with gguf-dump into TOKEN_EMBD_MIB.
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart' as edge;
@@ -22,6 +24,7 @@ import 'package:llamadart/llamadart.dart' as llama;
 import 'package:material_ui/material_ui.dart';
 
 import 'hexagon_smoke_checks.dart';
+import 'native_stderr_capture.dart';
 
 const _modelPath = String.fromEnvironment('GGUF_MODEL_PATH');
 const _tokenEmbdMib = String.fromEnvironment('TOKEN_EMBD_MIB');
@@ -56,6 +59,9 @@ void main() {
       void log(String stage) =>
           debugPrint('HEXAGON_SMOKE: ms=${clock.elapsedMilliseconds} $stage');
 
+      // llama.cpp prints its load log to stderr, which Android drops and
+      // llamadart does not hand to the logging handler: capture fd 2.
+      final stderrLog = NativeStderrCapture.start(Directory.systemTemp);
       final nativeLog = <String>[];
       await llama.LlamaLogging.configure(
         level: llama.LlamaLogLevel.info,
@@ -81,7 +87,12 @@ void main() {
           maxConcurrentSessions: 2,
         );
         expect(model.activeBackend, edge.PreferredBackend.npu);
-        _checkPlacement(nativeLog, tokenEmbdMib!, log, cycle);
+        _checkPlacement(
+          [...nativeLog, ...stderrLog.takeLines()],
+          tokenEmbdMib!,
+          log,
+          cycle,
+        );
         nativeLog.clear();
         await expectLater(
           model.openSession(loraPath: '/data/local/tmp/none.gguf'),

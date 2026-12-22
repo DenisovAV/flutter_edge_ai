@@ -149,7 +149,7 @@ class ImageTokenizer {
   /// consumed with it, then a bare Base64 run long enough to be image data.
   static final RegExp _imageCarriers = RegExp(
     r'<image>.*?</image>'
-    r'|<｜image｜>.*?</｜image｜>'
+    r'|<｜image｜>.*?<｜/image｜>'
     r'|\[IMAGE\].*?\[/IMAGE\]'
     r'|[A-Za-z0-9+/]{100,}={0,2}',
     dotAll: true,

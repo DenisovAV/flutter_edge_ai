@@ -12,7 +12,7 @@ class ModelDownloadService {
     required this.modelFilename,
     required this.licenseUrl,
     required this.modelType,
-    this.fileType = ModelFileType.task,
+    this.fileType = ModelFileType.litertlm,
     this.foreground,
     this.catalogVariant,
   });

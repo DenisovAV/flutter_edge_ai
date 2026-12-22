@@ -17,7 +17,7 @@ depend on it. Apps ship only the runtimes and vector stores they use.
 |---|---|---|
 | **`flutter_edge_ai`** | Core — registry, contracts, model management, sessions, chat. No engine on its own. **Required by every package except `flutter_edge_ai_diagnostics`, `genkit_hybrid` and `litertlm_dart`.** | All |
 | **`flutter_edge_ai_litertlm`** | `.litertlm` inference via `dart:ffi` (LiteRT-LM C API), plus `LiteRtEmbeddingBackend` for `.tflite` and EmbeddingGemma 2 embeddings. Built on `litertlm_dart`, which owns the shared native library. | Mobile + Desktop + Web |
-| **`flutter_edge_ai_mediapipe`** | `.task` / `.bin` inference via MediaPipe. Google's LLM Inference API is maintenance-only — new apps should use `.litertlm`. | Mobile + Web |
+| **`flutter_edge_ai_mediapipe`** | [MediaPipe Tasks connector](/docs/mediapipe): image embeddings through Google's Image Embedder (`MediaPipeEmbeddingBackend`). Its `.task` LLM engine was removed in 2.0.0; 1.4.x is frozen. | Android arm64, iOS arm64, macOS 15+ (Apple silicon), Web |
 | **`flutter_edge_ai_builtin_ai`** | System OS models — Gemini Nano (Android / AICore), Apple Foundation Models (iOS 26+/macOS 26+), Windows AI Foundry (Phi Silica), and the browser Prompt API (Web — Gemini Nano in Chrome, Phi-4-mini in Edge). No model file to bundle or download. A thin adapter over [`flutter_local_ai`](https://pub.dev/packages/flutter_local_ai), which owns the native layer — not a plugin itself. | Android + iOS + macOS + Windows + Web |
 | **`flutter_edge_ai_llama`** | [GGUF inference](/docs/llama), EmbeddingGemma 2 text embeddings (`LlamaEmbeddingBackend`) and experimental text-to-image (`LlamaImageGeneratorProvider`, native only) through llamadart. Native artifacts and the Web bridge remain owned by llamadart. | Android, iOS, macOS, Windows, Linux + Web; see [llama.cpp](/docs/llama) |
 | **`flutter_edge_ai_onnx`** | Text generation (`OnnxEngine`) + embeddings (`OnnxEmbeddingBackend`) — ORT-GenAI/ORT via `dart:ffi` on native, Transformers.js/onnxruntime-web on Web. | macOS arm64, Linux x64, Windows x64, Windows ARM64, Android arm64, iOS arm64 + Web |
@@ -42,12 +42,13 @@ is on the [Capabilities](/docs/capabilities) page.
   See [Embeddings & RAG](/docs/embeddings-and-rag).
 - **Probe-chain registry.** Engines and backends are pure factories that declare
   `canHandle(spec)` + a priority. The registry selects a provider per model by
-  declared `ModelFileType` — `task` / `binary` → MediaPipe, `litertlm` → LiteRT-LM,
-  `onnx` → Onnx, `builtIn` → BuiltInAi, `gguf` → the opt-in llama.cpp engine
-  (`flutter_edge_ai_llama`; see [setup](/docs/llama)).
-- **One app can run both formats.** Register both `LiteRtLmEngine()` and
-  `MediaPipeEngine()`, and the registry routes each model to the engine that
-  handles its declared `ModelFileType` — not its file extension.
+  declared `ModelFileType` — `litertlm` → LiteRT-LM, `onnx` → Onnx, `builtIn` → BuiltInAi, `gguf` → the opt-in llama.cpp engine
+  (`flutter_edge_ai_llama`; see [setup](/docs/llama)); `task` / `binary` have
+  no engine since `flutter_edge_ai_mediapipe` 2.0.0.
+- **One app can run several formats.** Register several engines, such as
+  `LiteRtLmEngine()` and `OnnxEngine()`, and the registry routes each model to
+  the engine that handles its declared `ModelFileType` — not its file
+  extension.
 - **Shared native library.** [`litertlm_dart`](https://pub.dev/packages/litertlm_dart),
   the pure-Dart LiteRT-LM runtime under `flutter_edge_ai_litertlm`, owns the native LiteRT library
   (fetched at build time via its Native-Assets hook);
@@ -62,7 +63,6 @@ is on the [Capabilities](/docs/capabilities) page.
 | You want to… | Add |
 |---|---|
 | Run `.litertlm` models on any platform, desktop included (see [Models](/docs/models)) | `flutter_edge_ai_litertlm` |
-| Run `.task` / `.bin` models on mobile and web (see [Models](/docs/models)); MediaPipe is maintenance-only, so prefer `.litertlm` in new apps | `flutter_edge_ai_mediapipe` |
 | Run the OS system model with no download (Gemini Nano / Apple FM / Windows AI Foundry / the browser Prompt API) | `flutter_edge_ai_builtin_ai` |
 | Run `.gguf` inference models | `flutter_edge_ai_llama` (see [setup](/docs/llama)) |
 | Run ONNX models — ORT-GenAI (native) or Transformers.js (Web) | `flutter_edge_ai_onnx` |
@@ -73,6 +73,7 @@ is on the [Capabilities](/docs/capabilities) page.
 | Generate images from text on the device (experimental) | `flutter_edge_ai_llama` (`LlamaImageGeneratorProvider`) with llamadart's `stable_diffusion` runtime; see [llama.cpp](/docs/llama#image-generation) |
 | Generate text embeddings with EmbeddingGemma 1 / Gecko (`.tflite`) | `flutter_edge_ai_embeddings` + `flutter_edge_ai_litertlm` (`LiteRtEmbeddingBackend`) |
 | Generate text embeddings from ONNX/ORT models | `flutter_edge_ai_embeddings` + `flutter_edge_ai_onnx` (`OnnxEmbeddingBackend`) |
+| Embed images with Google's MediaPipe Image Embedder (Android, iOS, macOS 15+, Web) | `flutter_edge_ai_mediapipe` (`MediaPipeEmbeddingBackend`, see [MediaPipe](/docs/mediapipe)) |
 | On-device RAG on native, fastest (Android/iOS/desktop) | `flutter_edge_ai_rag` + `flutter_edge_ai_qdrant` |
 | On-device RAG on web, or a portable/exact store on any platform | `flutter_edge_ai_rag` + `flutter_edge_ai_sqlite` |
 | A RAG location that syncs between one user's devices (experimental, native, over the LAN) | `flutter_edge_ai_rag` + `flutter_edge_ai_any` |
@@ -90,8 +91,7 @@ available via [`flutter_edge_ai_builtin_ai`](/docs/builtin-ai) on **macOS** (App
 Foundation Models) and on **Windows** (AI Foundry — nothing to configure to
 build: `flutter_local_ai` resolves the Windows App SDK projection itself; running
 needs Windows 11 25H2+ on Copilot+-class hardware and a packaged app); not on
-Linux. There is no MediaPipe engine on
-desktop. See [Desktop Support](/docs/desktop).
+Linux. See [Desktop Support](/docs/desktop).
 
 </Info>
 
@@ -101,7 +101,7 @@ from core.
 ## ONNX Runtime engine
 
 `flutter_edge_ai_onnx` adds a second inference/embedding stack alongside
-LiteRT-LM and MediaPipe: **ONNX Runtime** — `dart:ffi` on native (no JVM, no
+LiteRT-LM: **ONNX Runtime** — `dart:ffi` on native (no JVM, no
 gRPC), Transformers.js / onnxruntime-web on Web. Two independent arms, either
 can be registered on its own:
 

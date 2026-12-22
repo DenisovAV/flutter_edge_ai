@@ -7,10 +7,10 @@ meta:
 ---
 
 flutter_edge_ai runs any model a registered engine runs: `.litertlm`
-(LiteRT-LM), `.task`/`.bin` (MediaPipe), ONNX (ORT-GenAI natively,
-Transformers.js on web), GGUF (llama.cpp), or the OS model (built-in AI). On
-desktop (macOS, Windows, Linux) there is no MediaPipe engine: use `.litertlm`,
-ONNX, GGUF or the OS model.
+(LiteRT-LM), ONNX (ORT-GenAI natively, Transformers.js on web), GGUF
+(llama.cpp), or the OS model (built-in AI). No engine runs MediaPipe `.task` or
+`.bin` models since `flutter_edge_ai_mediapipe` 2.0.0: install their `.litertlm`
+builds ([MediaPipe → Removed in 2.0.0](/docs/mediapipe#removed-in-200)).
 
 For a small custom model, [LiteTune](https://litetune.dev) goes from Hugging Face
 data and checkpoints through fine-tuning, `.litertlm` conversion, verification and
@@ -26,15 +26,13 @@ based on how chat templates are handled.
 
 - **`.gguf` files:** llama.cpp through the optional [llama engine](/docs/llama);
   the GGUF supplies its own chat template.
-- **`.task` files:** MediaPipe-optimized format for mobile (Android/iOS) and web.
 - **`.litertlm` files:** LiteRT-LM format for Android, iOS, Desktop, and web
-  (early preview). Never handled by MediaPipe — the two formats go to different
-  engines.
+  (early preview).
 - **ONNX models (`ModelFileType.onnx`):** an ORT-GenAI model directory on
   native platforms, a Hugging Face repo through Transformers.js on web.
 
-Chat templates are applied by the runtime rather than by your code — MediaPipe
-for `.task`, LiteRT-LM for `.litertlm`, ORT-GenAI or Transformers.js for ONNX —
+Chat templates are applied by the runtime rather than by your code — LiteRT-LM
+for `.litertlm`, llama.cpp for `.gguf`, ORT-GenAI or Transformers.js for ONNX —
 on every platform, iOS included.
 
 ### Type 2: Template from the model type
@@ -44,7 +42,9 @@ on every platform, iOS included.
 
 The runtime applies no template to these. Core wraps each message in the turn
 markers of the `ModelType` you install with, so declare the right one (see the
-[ModelType reference](#modeltype-reference)).
+[ModelType reference](#modeltype-reference)). No engine of this repository runs
+a `.bin` or `.tflite` LLM since `flutter_edge_ai_mediapipe` 2.0.0; a third-party
+engine for them gets this formatting.
 
 ### Type 3: System OS models (no file)
 
@@ -67,9 +67,9 @@ guidance.
 
 `ModelFileType` is what selects the engine — it is **not** inferred from the file
 name. `installModel` defaults it to `ModelFileType.task`, so declare it
-explicitly: `ModelFileType.litertlm` for `.litertlm` files (omitting it routes the
-model to MediaPipe, which cannot read that format), `ModelFileType.task` for
-`.task`, `ModelFileType.binary` for `.bin` and `.tflite`, `ModelFileType.onnx`
+explicitly: `ModelFileType.litertlm` for `.litertlm` files (omitting it leaves
+the model with no engine: none of this repository runs `ModelFileType.task`
+since `flutter_edge_ai_mediapipe` 2.0.0), `ModelFileType.onnx`
 for ONNX models ([`flutter_edge_ai_onnx`](/docs/onnx)), and
 `ModelFileType.builtIn` for OS-provided models. `ModelFileType.gguf` selects the optional [llama.cpp engine](/docs/llama),
 `flutter_edge_ai_llama`.
@@ -81,11 +81,8 @@ for ONNX models ([`flutter_edge_ai_onnx`](/docs/onnx)), and
 | Format | Android | iOS | Web | Desktop | Use Case |
 |---|:---:|:---:|:---:|:---:|---|
 | `.gguf` | ✅ | ✅ | ✅ | ✅ | Optional llama.cpp engine; model-provided templates ([llama.cpp](/docs/llama)) |
-| `.task` | ✅ | ✅ ⁴ | ✅ | ❌ | Every model shipped as `.task` (see the tables below). MediaPipe is maintenance-only — new apps should use `.litertlm` |
 | `.litertlm` | ✅ | ✅ ¹ | ⚠️ ² | ✅ | Every model shipped as `.litertlm` (see the tables below); EmbeddingGemma 2 embeddings (every platform) |
-| `-web.task` | ❌ | ❌ | ✅ | ❌ | Web-specific MediaPipe builds (Gemma 4, Gemma 3 1B and Gemma 3 270M in the current catalog) |
-| `.bin` | ✅ | ✅ | ✅ | ❌ | Core formats the prompt from the `ModelType` |
-| `.tflite` | ✅ | ✅ | ✅ | ✅ | LLM via `ModelFileType.binary` (MediaPipe, mobile and web), and LiteRT embedding models (EmbeddingGemma, Gecko) on every platform |
+| `.tflite` | ✅ | ✅ | ✅ | ✅ | LiteRT embedding models (EmbeddingGemma, Gecko) on every platform |
 | `onnx` | ✅ | ✅ | ✅ | ✅ | ONNX models — an ORT-GenAI model directory on native, a Hugging Face repo via Transformers.js on Web — [ONNX](/docs/onnx) |
 | `builtIn` (no file) | ✅ | ✅ | ✅ | ⚠️ ³ | OS/browser model — [Built-in AI](/docs/builtin-ai) |
 
@@ -98,17 +95,13 @@ language model runs only from a build for the web, such as Gemma 4 E2B's GPU
 export (`LiteRtLmModels.gemma4E2bIt.webGpu`: text, images and audio); a native
 `.litertlm` does not run there. EmbeddingGemma 2 is the exception: its generic
 `.litertlm` bundles run on the web through WebGPU (see
-[Embedding models](#embedding-models)). On the web LoRA works only on MediaPipe
-`.task`; natively also on a `.litertlm` exported with LoRA input signatures.
+[Embedding models](#embedding-models)). LoRA works natively on a `.litertlm`
+exported with LoRA input signatures, not on the web.
 
 ³ On desktop the OS model exists on **macOS** (Apple Foundation Models) and
 **Windows** (AI Foundry; Windows 11 25H2+ on Copilot+-class hardware, packaged
 app) — not on Linux. Every platform still gates it at
 runtime: probe with `BuiltInAi.availability()`.
-
-⁴ On iOS run `.task` models on `PreferredBackend.cpu`: on the GPU, MediaPipe is
-killed for memory while loading even Gemma 3 1B. See
-[MediaPipe → Backends](/docs/mediapipe#backends).
 
 ## Model capabilities
 
@@ -128,9 +121,8 @@ killed for memory while loading even Gemma 3 1B. See
 | **Qwen3 0.6B** | Compact multilingual chat with function calling | ✅ | ✅ | ❌ | Multilingual | 345MB |
 | **Qwen 2.5** | Strong multilingual chat and instruction following | ✅ | ❌ | ❌ | Multilingual | 0.5-1.6GB |
 | **Gemma 3 1B** | Balanced and efficient text generation | ❌ | ❌ | ❌ | Multilingual | 0.6GB |
-| **Gemma 3 270M** | Ideal for fine-tuning (LoRA on the `.task` build) for specific tasks | ❌ | ❌ | ❌ | Multilingual | 0.3GB |
+| **Gemma 3 270M** | Ideal for fine-tuning for specific tasks | ❌ | ❌ | ❌ | Multilingual | 0.3GB |
 | **FunctionGemma 270M** | Specialized for function calling on-device | ✅ | ❌ | ❌ | Multilingual | 284MB |
-| **SmolLM 135M** | Ultra-compact, resource-constrained devices | ❌ | ❌ | ❌ | English | 167MB |
 | **LFM2.5 230M (Liquid AI)** | Smallest desktop entry; no HF token needed | ❌ | ❌ | ❌ | Multilingual | 177MB |
 | **SmolLM3 3B** | Multilingual small LLM with reasoning mode | ❌ | ⚠️ ‡ | ❌ | Multilingual | 2.0GB |
 | **TranslateGemma 4B** † | Single-shot 55-language translation | ❌ | ❌ | ❌ | 55 languages | 2.0–3.9GB |
@@ -141,8 +133,7 @@ killed for memory while loading even Gemma 3 1B. See
 | **Phi Silica** (built-in) | The OS model on Windows | ✅ prompt-based | ❌ | ❌ | varies | system |
 
 ⁵ Gemma 4 **Thinking Mode** needs LiteRT-LM (`.litertlm`): Android, iOS, Desktop
-and Web. MediaPipe Web cannot enable it and
-ONNX Web ignores it.
+and Web. ONNX Web ignores it.
 Qwen3 is different: core parses its emitted `<think>` tags on every platform,
 including Web.
 
@@ -187,14 +178,13 @@ When installing models, specify the correct `ModelType`:
 | **Llama** | `ModelType.llama` | Llama 3.2 Instruct (its sampling defaults; not in the tables above) |
 | **Hammer** | `ModelType.hammer` | Hammer 2.1 (its sampling defaults; not in the tables above) |
 | **FunctionGemma** | `ModelType.functionGemma` | FunctionGemma 270M IT |
-| **General** | `ModelType.general` | FastVLM 0.5B, SmolLM 135M, LFM2.5 230M (Liquid AI), SmolLM3 3B, Qwen2-VL 2B, SmolVLM2 500M, LLaVA-OneVision 0.5B, VibeVoice-ASR, Phi-3.5 Mini (ONNX), the built-in OS models |
+| **General** | `ModelType.general` | FastVLM 0.5B, LFM2.5 230M (Liquid AI), SmolLM3 3B, Qwen2-VL 2B, SmolVLM2 500M, LLaVA-OneVision 0.5B, VibeVoice-ASR, Phi-3.5 Mini (ONNX), the built-in OS models |
 
 <Info>
 
 Gemma 4 (`ModelType.gemma4`) and FunctionGemma on a `.litertlm` route their native
 tool-call tokens through the LiteRT-LM SDK's chat-template path. For Gemma 3 and
-earlier, keep `ModelType.gemmaIt`; a `.task` FunctionGemma keeps the text format
-flutter_edge_ai renders itself.
+earlier, keep `ModelType.gemmaIt`.
 
 </Info>
 
@@ -303,32 +293,19 @@ install it again, or install the catalog's build
 
 ### Other formats
 
-Not in the registry: MediaPipe `.task` files, ONNX models, the OS models, and
-VibeVoice.
+Not in the registry: ONNX models, the OS models, and VibeVoice. MediaPipe
+`.task` builds ran through `flutter_edge_ai_mediapipe` 1.4.x; 2.0.0 removed that
+engine, and [MediaPipe → Removed in 2.0.0](/docs/mediapipe#removed-in-200) maps
+each to its `.litertlm` build.
 
 | Model | Format | Size | Desktop | Mobile | Web | HF token |
 |---|---|---|:---:|:---:|:---:|:---:|
-| [Gemma 4 E2B](https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm) | `.task` | 2.0GB | ❌ | ❌ | ✅ | no |
-| [Gemma 4 E4B](https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm) | `.task` | 3.0GB | ❌ | ❌ | ✅ | no |
-| [Gemma3n E2B](https://huggingface.co/google/gemma-3n-E2B-it-litert-preview) | `.task` | 3.1GB | ❌ | ✅ | ❌ | yes |
-| [Gemma3n E4B](https://huggingface.co/google/gemma-3n-E4B-it-litert-preview) | `.task` | 4.4GB | ❌ | ✅ | ❌ | yes |
-| [Gemma 3 1B](https://huggingface.co/litert-community/Gemma3-1B-IT) | `.task` | 0.5GB | ❌ | ✅ | ✅ | yes |
-| [Gemma 3 270M](https://huggingface.co/litert-community/gemma-3-270m-it) | `.task` | 0.3GB | ❌ | ✅ | ✅ | yes |
-| [DeepSeek R1 Distill Qwen 1.5B](https://huggingface.co/litert-community/DeepSeek-R1-Distill-Qwen-1.5B) | `.task` | 1.86GB | ❌ | ✅ | ❌ | no |
-| [Qwen 2.5 1.5B](https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct) | `.task` | 1.6GB | ❌ | ✅ | ❌ | no |
-| [Qwen 2.5 0.5B](https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct) | `.task` | 0.5GB | ❌ | ✅ | ❌ | no |
-| [SmolLM 135M](https://huggingface.co/litert-community/SmolLM-135M-Instruct) | `.task` | 167MB | ❌ | ✅ | ❌ | no |
-| [Phi-4 Mini](https://huggingface.co/litert-community/Phi-4-mini-instruct) | `.task` | 3.9GB | ❌ | ✅ | ❌ | no |
-| [FunctionGemma 270M](https://huggingface.co/sasha-denisov/function-gemma-270M-it) | `.task` | 284MB | ❌ | ✅ | ❌ | no |
 | [VibeVoice-ASR-BitNet](https://huggingface.co/litert-community/VibeVoice-ASR-BitNet) ⁹ | `.litertlm` | 2.0GB | ✅ macOS | ✅ Android | ❌ | no |
 | [Phi-3.5 Mini](https://huggingface.co/microsoft/Phi-3.5-mini-instruct-onnx) ⁸ | ONNX | 2.8GB | ✅ | ✅ | — | no |
 | [Qwen 2.5 0.5B](https://huggingface.co/onnx-community/Qwen2.5-0.5B-Instruct) ⁷ | ONNX | 0.5GB | ❌ | ❌ | ✅ | no |
 | [Gemini Nano](/docs/builtin-ai) | built-in | system | ❌ | ✅ Android | ✅ Chrome | — |
 | [Apple Foundation Models](/docs/builtin-ai) | built-in | system | ✅ macOS | ✅ iOS | ❌ | — |
 | [Phi Silica](/docs/builtin-ai) | built-in | system | ✅ Windows | ❌ | ❌ | — |
-
-`.task` files run through [MediaPipe](/docs/mediapipe), which has no desktop
-engine.
 
 ⁷ On web, Qwen 2.5 0.5B runs as the ONNX build from `onnx-community`, through
 Transformers.js ([`flutter_edge_ai_onnx`](/docs/onnx)). That build is web-only.
@@ -431,10 +408,7 @@ catalog downloads the file again, once.
 ### From a URL, an asset or a file
 
 ```dart
-// Network — .litertlm is the cross-platform default (Android/iOS/Desktop).
-// For mobile-only or web-only apps you can substitute a .task URL — and drop
-// the fileType, which defaults to ModelFileType.task. On iOS, run a .task
-// model on PreferredBackend.cpu.
+// Network — .litertlm runs on Android, iOS and desktop (web needs a web build).
 await FlutterEdgeAi.installModel(
   modelType: ModelType.gemmaIt,
   fileType: ModelFileType.litertlm,

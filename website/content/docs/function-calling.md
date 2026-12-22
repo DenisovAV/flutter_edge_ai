@@ -23,15 +23,13 @@ A call takes one of two paths, chosen from `modelType` and the file type:
   through [llama.cpp](/docs/llama) takes this path too, when the model's chat
   template supports tools.
 - **Prompt-based** — every other model, in a chat created with
-  `supportsFunctionCalls: true` (Gemma 4 on a MediaPipe `.task` too; a Gemma 4
-  `.bin` has no function calling — see [Platform support](#platform-support)):
+  `supportsFunctionCalls: true` (Gemma 4 on ONNX too — see
+  [Platform support](#platform-support)):
   the chat writes the tools into the
   prompt and parses the calls back out of the text. For example:
-  - **Gemma 3n E4B** — on the downloadable E4B `.litertlm` build; not on E2B or
-    the MediaPipe `.task` builds.
-  - **FunctionGemma 270M** as a MediaPipe `.task`.
+  - **Gemma 3n E4B** — on the downloadable E4B `.litertlm` build; not on E2B.
   - **DeepSeek R1** — function calling + thinking mode.
-  - **Qwen 2.5 0.5B / 1.5B** (`.task`) and **Qwen3 0.6B** (`.litertlm` — use
+  - **Qwen 2.5 1.5B** (`.litertlm`) and **Qwen3 0.6B** (`.litertlm` — use
     `Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm`).
   - **Phi-4 Mini**.
   - The [Built-in AI](#built-in-ai-os-models) OS models.
@@ -42,7 +40,6 @@ See [Models](/docs/models) for which models declare function calling.
 
 - **Gemma 3 270M** — text generation only.
 - **Gemma 3 1B** — text generation only.
-- **SmolLM 135M** — text generation only.
 - **LFM2.5 230M (Liquid AI)** — text generation only.
 - **SmolLM3 3B** — text generation with reasoning, no function calling.
 - **Phi-4 Mini Reasoning** — reasoning model, no function calling.
@@ -134,8 +131,7 @@ tool choice, sent with each user message (not with the one answering tool calls)
 On the web `required` behaves as `auto`. `required` without tools is an
 `ArgumentError`, and it is refused at open with an `UnsupportedError` on every
 NPU, on Linux arm64, on an Android GPU that is neither Adreno, Mali nor PowerVR,
-and on a GPU_ARTISAN bundle. A `.task`
-FunctionGemma gets a "not supported" warning, and the JSON-format
+and on a GPU_ARTISAN bundle. The JSON-format
 families (Qwen, DeepSeek, Phi-4 Mini) get a "you must call a function"
 instruction written into their prompt.
 
@@ -181,9 +177,6 @@ Two consequences worth knowing:
   and the loop stay the same; the wire format is chosen from `modelType` and the
   file type together.
 - `ToolChoice.none` opens the runtime's conversation without the declarations.
-
-On `.task` models through MediaPipe there is no native tool path, so
-FunctionGemma keeps the text wire format the SDK renders itself.
 
 FunctionGemma is also an action model, and that shows in the turn after the
 result: `google/mobile-actions`, the corpus it is tuned on, does not contain a
@@ -244,7 +237,7 @@ final followUp = await chat.generateChatResponse();
 
 Only `flutter_edge_ai_llama` gives calls ids and reads `toolCallId`: pass it
 there when two calls share a name and their results go back out of order. The
-`.litertlm`, MediaPipe, ONNX and built-in AI engines give none and pair a
+`.litertlm`, ONNX and built-in AI engines give none and pair a
 result with its call by `toolName`, in order. genai `callId`s and Genkit
 `ref`s carry theirs, and they stay in the history.
 
@@ -296,7 +289,7 @@ runs function calls inside a spoken turn through it (see
 `chat.fullHistory` records each call as a `Message.toolCall` whose `toolCalls`
 hold the calls and whose `text` is what text engines replay: the model's call
 as the engine returned it — for a LiteRT-LM call, its `tool_calls` objects.
-What the model wrote before the call in the same turn is its `narration`. Core's prompt formatting (`.bin`/`.tflite`, MediaPipe `.task`,
+What the model wrote before the call in the same turn is its `narration`. Core's prompt formatting (`.bin`, `.tflite` and `.task` files,
 built-in AI) puts it before the call in that turn, except for Gemma 4 and Llama,
 whose templates have no place for it; `.litertlm`, ONNX and GGUF replay it
 too. To restore a conversation with
@@ -323,10 +316,9 @@ JSON; see
 
 Function calling is supported on **Android, iOS, Web, and Desktop**. For Gemma 4,
 the native function-call tokens are routed through the LiteRT-LM SDK chat-template
-path (use `ModelType.gemma4`) on a `.litertlm` model only. With a MediaPipe
-`.task` (including the web `-web.task` builds) and with ONNX, a Gemma 4 chat gets
-the JSON tools prompt and parser of the prompt-based models. `.litertlm` is the
-recommended path. A Gemma 4 `.bin` has no function calling. See [Capabilities](/docs/capabilities).
+path (use `ModelType.gemma4`) on a `.litertlm` model only. With ONNX, a Gemma 4
+chat gets the JSON tools prompt and parser of the prompt-based models.
+`.litertlm` is the recommended path. See [Capabilities](/docs/capabilities).
 
 With the [Built-in AI](/docs/builtin-ai) engine (`flutter_edge_ai_builtin_ai`)
 function calling is prompt-based rather than a native tool API — Gemini Nano

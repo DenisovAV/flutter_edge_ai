@@ -23,6 +23,12 @@ Installs the agent skills `flutter_edge_ai` bundles — this package depends on 
 
 ## Register
 
+```yaml
+dependencies:
+  flutter_edge_ai: ^2.9.4
+  flutter_edge_ai_onnx: ^0.11.1
+```
+
 Embeddings also need `flutter_edge_ai_embeddings`, which supplies the tokenizers
 this package asks core for:
 
@@ -44,15 +50,7 @@ await FlutterEdgeAi.initialize(
 
 Either arm can be registered on its own — they don't depend on each other.
 
-> **Since 0.5.8 this package needs `flutter_edge_ai` 2.3.0, and 2.3.0 needs every
-> flutter_edge_ai package upgraded together:** `flutter_edge_ai_litertlm`
-> 1.13.0 · `flutter_edge_ai_embeddings` 2.3.0 · `flutter_edge_ai_mediapipe`
-> 1.2.2 · `flutter_edge_ai_builtin_ai` 0.3.5 · `flutter_edge_ai_speech` 0.5.6 ·
-> `flutter_edge_ai_agent` 0.2.9 · `flutter_edge_ai_rag` 1.1.0 ·
-> `flutter_edge_ai_sqlite` 2.1.0 · `flutter_edge_ai_qdrant` 2.1.0 ·
-> `genkit_flutter_edge_ai` 0.9.1. Run `flutter pub upgrade`; the
-> [migration guide](https://flutteredge.ai/docs/migration) lists the API
-> changes.
+This release needs `flutter_edge_ai` 2.9.4 or a later 2.9.x (`>=2.9.4 <2.10.0`) and Flutter 3.47 or newer.
 
 ## Platform matrix
 
@@ -349,8 +347,9 @@ WebGPU over Metal): Qwen2.5-0.5B-Instruct int4 runs on WebGPU both as a
 gemma-3-270m-it int4 `-e cpu` export does not load there (its
 GroupQueryAttention uses a sliding-window cache the WebGPU kernel does not
 implement) and falls back to the CPU. A small model is not necessarily faster
-on the GPU: that Qwen 0.5B decoded at 363–381 tok/s on the CPU and 296–348
-on WebGPU. On Android WebGPU is off (above).
+on the GPU: in one run that Qwen 0.5B decoded at 363–381 tok/s on the CPU and
+296–348 on WebGPU; a separate run of its CPU export gave the 392 against
+286–348 above. On Android WebGPU is off (above).
 
 On web `activeBackend` is `null` until the first `openSession` loads the
 Transformers.js pipeline, then `gpu` (WebGPU) or `cpu` (WASM). The native

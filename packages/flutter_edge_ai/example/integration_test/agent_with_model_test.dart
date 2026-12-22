@@ -1,7 +1,6 @@
 // Level 3 — full end-to-end agent test WITH A MODEL (release gate).
 //
-// Drives a real AgentSession.fromModel over Gemma 4 E2B (.litertlm ONLY — the
-// .task MediaPipe path is deprecated and never used here) through the whole
+// Drives a real AgentSession.fromModel over Gemma 4 E2B (.litertlm) through the whole
 // agentic loop: model -> tool-call -> skill executor -> result -> final answer.
 // Follows the litertlm_ffi_test.dart model-loading pattern and the
 // tool_calling_test.dart function-calling shape.

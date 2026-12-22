@@ -128,8 +128,8 @@ abstract class FlutterEdgeAiPlugin extends PlatformInterface {
   /// GPU by default). [ActivationDataType.float32] fixes GPUs that write wrong
   /// digits (LiteRT-LM#2814, #3012) at more GPU memory, and a GPU engine that
   /// cannot be created falls back to CPU without an error. The vision and
-  /// audio encoders keep the model's own type, and MediaPipe, ONNX, built-in
-  /// AI and the web engines ignore the setting.
+  /// audio encoders keep the model's own type, and ONNX, built-in AI and the
+  /// web engines ignore the setting.
   /// [maxConcurrentSessions] — as on `FlutterEdgeAi.getActiveModel`.
   @Deprecated('Use FlutterEdgeAi.getActiveModel(). Removed in 3.0.0.')
   Future<InferenceModel> createModel({
@@ -372,8 +372,7 @@ abstract base class InferenceModel {
   /// `temperature: 0.8, topK: 1`, and `.litertlm` on the NPU decodes greedily.
   /// Pass `topK: 1` or `temperature: 0` for greedy decoding. `.litertlm`
   /// takes each session's own values on the CPU and the GPU, natively and on
-  /// the web's WebGPU; MediaPipe on the web keeps the first session's, so a
-  /// later session with different values needs the model reloaded there.
+  /// the web's WebGPU.
   /// [loraPath] — optional path to LoRA model.
   /// [enableVisionModality] — enable vision modality for multimodal models.
   /// [enableAudioModality] — enable audio modality (e.g. Gemma 4 or Gemma 3n
@@ -386,9 +385,7 @@ abstract base class InferenceModel {
   /// short reply, set `maxOutputTokens` (e.g. 100) and leave `maxTokens` at
   /// the default; do NOT lower `maxTokens` to 100 — `.litertlm` models require
   /// a context window of at least 1024 and will fail to allocate tensors
-  /// below it (#318). Currently honored on the `.litertlm` (FFI) path; the
-  /// MediaPipe `.task` path has no session-level output cap and ignores it
-  /// (a log line is emitted).
+  /// below it (#318). Currently honored on the `.litertlm` (FFI) path.
   @Deprecated(
     'Use openSession(). It does not close the previous session: '
     'close each session yourself. Removed in 3.0.0.',
@@ -443,16 +440,8 @@ abstract base class InferenceModel {
   ///   messages are replayed into one shared conversation on a switch.
   /// - `.litertlm` (web, `@litert-lm/core`): virtual sessions replay full
   ///   messages into the shared conversation; generation is serialized.
-  /// - `.task` (MediaPipe, Android/iOS): N real `LlmInferenceSession` live
-  ///   at once (each with its own KV cache), generation serialized by a
-  ///   mutex.
   ///
   /// **Memory caveat** — what an open session costs depends on the engine:
-  /// - `.task` (MediaPipe, Android/iOS): its own KV cache (~100-500 MB
-  ///   depending on model + maxTokens). On mobile with large models
-  ///   (Gemma 4 E2B+), several concurrent sessions can OOM the process; for
-  ///   them the safer pattern is still close+recreate with
-  ///   [InferenceChat]'s built-in history replay.
   /// - `.litertlm` (FFI): a native-backed session keeps its own KV cache.
   ///   Gemma 4 E2B on an M5 Pro added 36.8 MiB of RSS per idle session at
   ///   `maxTokens: 4096`, from the third session onward (the first two reused
@@ -466,11 +455,6 @@ abstract base class InferenceModel {
   ///   generator, whose KV cache (`maxTokens` x the per-token cache size) is
   ///   allocated at its first turn; capped at 2 on Android and iOS when
   ///   `maxConcurrentSessions` is unset.
-  /// - `.task` (MediaPipe web): only its history, kept in Dart. The sessions
-  ///   share the model's one `LlmInference`, its sampling and its LoRA, so
-  ///   their calls run one at a time: a turn waits for the other sessions'
-  ///   turns, as long as they run, unless they are stopped. Each turn
-  ///   resends the session's whole conversation.
   /// - ONNX (web): only its history, resent in full on every turn.
   /// - `.litertlm` web and built-in AI: not measured.
   ///
@@ -1329,8 +1313,8 @@ abstract base class InferenceModelSession {
   ///
   /// To stop generating early, prefer [stopGeneration] — it reaches the native
   /// engine and stops it decoding on every engine. `cancel()`ing the
-  /// [StreamSubscription] also stops decoding on the `.litertlm` FFI engine
-  /// and on MediaPipe web, but on other engines it only detaches the Dart
+  /// [StreamSubscription] also stops decoding on the `.litertlm` FFI engine,
+  /// but on other engines it only detaches the Dart
   /// side while native keeps decoding, so [stopGeneration] is the portable
   /// choice.
   ///
@@ -1342,7 +1326,7 @@ abstract base class InferenceModelSession {
   /// Closing the session or its model during a turn ends the stream: with a
   /// [StateError] on the `.litertlm` FFI engine (the reply is incomplete),
   /// with what was generated so far elsewhere. An [InferenceChat] over a
-  /// LiteRT-LM or MediaPipe session keeps that partial reply and then throws
+  /// LiteRT-LM session keeps that partial reply and then throws
   /// [StateError] either way.
   Stream<String> getResponseAsync();
 
@@ -1383,7 +1367,6 @@ abstract base class InferenceModelSession {
   /// Get session metrics including token usage and performance stats.
   ///
   /// **FFI (LiteRT-LM)**: Returns accurate token counts from benchmark info.
-  /// **MediaPipe (Mobile)**: Returns estimated counts (uses internal metrics if available).
   ///
   /// Call this after [getResponse] or [getResponseAsync] completes for accurate results.
   SessionMetrics getSessionMetrics();

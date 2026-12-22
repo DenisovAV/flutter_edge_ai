@@ -4,7 +4,7 @@ import 'package:jaspr/jaspr.dart';
 import '../../theme/brand.dart';
 
 const _code = '''await FlutterEdgeAi.initialize(
-  inferenceEngines: [LiteRtLmEngine(), MediaPipeEngine()],
+  inferenceEngines: [LiteRtLmEngine()],
   embeddingBackends: [LiteRtEmbeddingBackend()],
   embeddingTokenizers: [GemmaEmbeddingTokenizers()],
 );

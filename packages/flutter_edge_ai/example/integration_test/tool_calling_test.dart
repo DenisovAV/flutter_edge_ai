@@ -39,7 +39,7 @@ class ToolCallingTestModel {
     required this.filePath,
     required this.filename,
     required this.modelType,
-    this.fileType = ModelFileType.task,
+    this.fileType = ModelFileType.litertlm,
     this.isThinking = false,
     this.temperature = 1.0,
     this.topK = 64,
@@ -48,31 +48,34 @@ class ToolCallingTestModel {
   });
 }
 
-/// Test models — .task format, loaded from device filesystem.
+/// Test models — .litertlm format, loaded from device filesystem.
 const _testModels = [
   ToolCallingTestModel(
     name: 'FunctionGemma 270M',
-    filePath: '$_deviceModelDir/functiongemma-270M-it.task',
-    filename: 'functiongemma-270M-it.task',
+    filePath: '$_deviceModelDir/functiongemma-270M-it.litertlm',
+    filename: 'functiongemma-270M-it.litertlm',
     modelType: ModelType.functionGemma,
   ),
   ToolCallingTestModel(
     name: 'Gemma 3 1B',
-    filePath: '$_deviceModelDir/gemma3-1b-it-int4.task',
-    filename: 'gemma3-1b-it-int4.task',
+    filePath:
+        '$_deviceModelDir/Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm',
+    filename: 'Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm',
     modelType: ModelType.gemmaIt,
   ),
   ToolCallingTestModel(
-    name: 'Qwen 2.5 0.5B',
+    name: 'Qwen 2.5 1.5B',
     filePath:
-        '$_deviceModelDir/Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task',
-    filename: 'Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task',
+        '$_deviceModelDir/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm',
+    filename: 'Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096.litertlm',
     modelType: ModelType.qwen,
   ),
   ToolCallingTestModel(
     name: 'DeepSeek R1 1.5B',
-    filePath: '$_deviceModelDir/deepseek_q8_ekv1280.task',
-    filename: 'deepseek_q8_ekv1280.task',
+    filePath:
+        '$_deviceModelDir/DeepSeek-R1-Distill-Qwen-1.5B_multi-prefill-seq_q8_ekv4096.litertlm',
+    filename:
+        'DeepSeek-R1-Distill-Qwen-1.5B_multi-prefill-seq_q8_ekv4096.litertlm',
     modelType: ModelType.deepSeek,
     isThinking: true,
     temperature: 0.6,
@@ -81,8 +84,8 @@ const _testModels = [
   ),
   ToolCallingTestModel(
     name: 'Gemma 3n E2B',
-    filePath: '$_deviceModelDir/gemma-3n-E2B-it-int4.task',
-    filename: 'gemma-3n-E2B-it-int4.task',
+    filePath: '$_deviceModelDir/gemma-3n-E2B-it-int4.litertlm',
+    filename: 'gemma-3n-E2B-it-int4.litertlm',
     modelType: ModelType.gemmaIt,
     maxTokens: 4096,
   ),

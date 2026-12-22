@@ -1,44 +1,42 @@
 # flutter_edge_ai_mediapipe example
 
-`flutter_edge_ai_mediapipe` is an opt-in inference engine for
-[`flutter_edge_ai`](https://pub.dev/packages/flutter_edge_ai). It runs MediaPipe
-`.task` / `.bin` models on Android, iOS, and Web. Register the engine once at
-startup, then use the unchanged inference API.
+`flutter_edge_ai_mediapipe` is the opt-in MediaPipe Tasks connector for
+[`flutter_edge_ai`](https://pub.dev/packages/flutter_edge_ai): Google's MediaPipe
+Image Embedder through core's embedding API, on Android arm64, iOS arm64, macOS 15+
+on Apple silicon and the web.
 
 ```dart
+import 'dart:typed_data';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_mediapipe/flutter_edge_ai_mediapipe.dart';
 
-Future<void> main() async {
+Future<List<double>> embedImage(Uint8List jpegOrPngBytes) async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Opt into the MediaPipe engine (handles ModelFileType.task / .bin).
+  // Google's task code may send usage logs; read the README before acknowledging.
   await FlutterEdgeAi.initialize(
-    inferenceEngines: [MediaPipeEngine()],
+    embeddingBackends: [
+      MediaPipeEmbeddingBackend(usageLogging: GoogleUsageLogging.acknowledged),
+    ],
   );
 
-  // Install a .task model (downloads + sets it active).
-  await FlutterEdgeAi.installModel(
-    modelType: ModelType.gemmaIt,
-    fileType: ModelFileType.task,
-  ).fromNetwork('https://example.com/gemma3-1b-it.task').install();
+  await FlutterEdgeAi.installEmbedder()
+      .fromCatalog(MediaPipeEmbedders.mobilenetV3Small.generic)
+      .install();
 
-  // Create a model + session and generate.
-  final model = await FlutterEdgeAi.getActiveModel(maxTokens: 1024);
-  final session = await model.openSession();
-  await session.addQueryChunk(const Message(text: 'Hello!', isUser: true));
-  final reply = await session.getResponse();
-  print(reply);
-
-  await session.close();
-  await model.close();
+  final embedder = await FlutterEdgeAi.getActiveEmbedder(supportImage: true);
+  return embedder.embed(
+    EmbeddingInput.image(jpegOrPngBytes),
+    taskType: TaskType.sentenceSimilarity,
+  );
 }
 ```
 
-Pass `MediaPipeEngine()` alongside other engines (e.g. `LiteRtLmEngine` from
-`flutter_edge_ai_litertlm`) if your app uses both `.task` and `.litertlm` models.
-On web the MediaPipe runtime loads from a CDN — see the
-[package README](https://pub.dev/packages/flutter_edge_ai_mediapipe) for the
-`web/index.html` setup. A full runnable app lives in the
+The `.task` LLM engine (`MediaPipeEngine`) was removed in 2.0.0: run `.litertlm`
+models with [`flutter_edge_ai_litertlm`](https://pub.dev/packages/flutter_edge_ai_litertlm),
+or stay on `flutter_edge_ai_mediapipe: ^1.4.0` (see
+[MIGRATION.md](https://github.com/DenisovAV/flutter_edge_ai/blob/main/packages/flutter_edge_ai_mediapipe/MIGRATION.md)).
+A full runnable app, image search included, lives in the
 [`flutter_edge_ai` example](https://github.com/DenisovAV/flutter_edge_ai/tree/main/packages/flutter_edge_ai/example).

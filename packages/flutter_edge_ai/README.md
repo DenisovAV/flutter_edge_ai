@@ -24,7 +24,7 @@ runtimes and stores your app uses.
 
 ## Features
 
-- **Pluggable engines:** LiteRT-LM (`.litertlm`), MediaPipe (`.task`), ONNX Runtime, llama.cpp (`.gguf`), and the OS's own models (Gemini Nano, Apple Foundation Models, Windows AI Foundry, Chrome Prompt API).
+- **Pluggable engines:** LiteRT-LM (`.litertlm`), ONNX Runtime, llama.cpp (`.gguf`), and the OS's own models (Gemini Nano, Apple Foundation Models, Windows AI Foundry, Chrome Prompt API).
 - **Multimodal:** image and audio input on the models that support it.
 - **Function calling** and **thinking mode** on the models that support them.
 - **CPU, GPU and NPU** backends — Qualcomm on Android and Linux arm64, Google
@@ -32,10 +32,10 @@ runtimes and stores your app uses.
   x64 and Windows x64, opt-in `nvidia_npu`, an NVIDIA RTX GPU (compute
   capability 8.6–8.9 or 12.x) through TensorRT-RTX, which compiles a generic
   `.litertlm` on the device at its first load.
-- **Embeddings and on-device RAG:** text, image and audio embeddings (EmbeddingGemma 2 and 1, Gecko, ONNX models — [models](https://flutteredge.ai/docs/models)) with nine task types, stored in Qdrant Edge or SQLite + `sqlite-vec`, payload filters included.
+- **Embeddings and on-device RAG:** text, image and audio embeddings (EmbeddingGemma 2 and 1, Gecko, ONNX models, Google's MediaPipe Image Embedder — [models](https://flutteredge.ai/docs/models)) with nine task types, stored in Qdrant Edge or SQLite + `sqlite-vec`, payload filters included.
 - **Speech:** on-device STT, TTS and a push-to-talk voice loop.
 - **Agent skills:** `SKILL.md` tools the model invokes through function calling.
-- **Model management:** installs from the network, assets, bundled files or local paths; Hugging Face installs in one call; retries, typed download errors, LoRA weights (MediaPipe `.task` models; natively also `.litertlm` models exported with LoRA inputs, and GGUF models through llama.cpp).
+- **Model management:** installs from the network, assets, bundled files or local paths; Hugging Face installs in one call; retries, typed download errors, LoRA weights (natively, on `.litertlm` models exported with LoRA inputs and on GGUF models through llama.cpp).
 - **Genkit** integration for on-device and hybrid cloud flows.
 
 ## Packages
@@ -45,12 +45,12 @@ Core registers no engine. Add `flutter_edge_ai` plus what your app needs:
 | You want to… | Add |
 |---|---|
 | Run any `.litertlm` model, and LiteRT embeddings | [`flutter_edge_ai_litertlm`](https://pub.dev/packages/flutter_edge_ai_litertlm) |
-| Run `.task` / `.bin` models (MediaPipe; mobile and web; maintenance-only upstream, prefer `.litertlm`) | [`flutter_edge_ai_mediapipe`](https://pub.dev/packages/flutter_edge_ai_mediapipe) |
 | Run GGUF chat and EmbeddingGemma 2 text embeddings (native; web from 0.4.0) through llama.cpp | [`flutter_edge_ai_llama`](https://pub.dev/packages/flutter_edge_ai_llama) |
 | Run ONNX models — text generation and embeddings | [`flutter_edge_ai_onnx`](https://pub.dev/packages/flutter_edge_ai_onnx) |
 | Use the model built into the OS or browser | [`flutter_edge_ai_builtin_ai`](https://pub.dev/packages/flutter_edge_ai_builtin_ai) |
+| Image embeddings with Google's MediaPipe Image Embedder | [`flutter_edge_ai_mediapipe`](https://pub.dev/packages/flutter_edge_ai_mediapipe) |
 | Tokenizers for text embeddings (needed for `.tflite` / `.onnx` embedders; an EmbeddingGemma 2 `.litertlm` carries its own) | [`flutter_edge_ai_embeddings`](https://pub.dev/packages/flutter_edge_ai_embeddings) |
-| On-device RAG | [`flutter_edge_ai_rag`](https://pub.dev/packages/flutter_edge_ai_rag) + [`flutter_edge_ai_qdrant`](https://pub.dev/packages/flutter_edge_ai_qdrant) (native) or [`flutter_edge_ai_sqlite`](https://pub.dev/packages/flutter_edge_ai_sqlite) (all six platforms) |
+| On-device RAG | [`flutter_edge_ai_rag`](https://pub.dev/packages/flutter_edge_ai_rag) + [`flutter_edge_ai_qdrant`](https://pub.dev/packages/flutter_edge_ai_qdrant) (native) or [`flutter_edge_ai_sqlite`](https://pub.dev/packages/flutter_edge_ai_sqlite) (all six platforms), or [`flutter_edge_ai_any`](https://pub.dev/packages/flutter_edge_ai_any) (experimental, native: syncs one user's documents between their devices) |
 | Speech-to-text, text-to-speech, voice loop | [`flutter_edge_ai_speech`](https://pub.dev/packages/flutter_edge_ai_speech) |
 | Agent skills over function calling | [`flutter_edge_ai_agent`](https://pub.dev/packages/flutter_edge_ai_agent) |
 | Memory a model costs, read from the OS | [`flutter_edge_ai_diagnostics`](https://pub.dev/packages/flutter_edge_ai_diagnostics) |
@@ -61,34 +61,33 @@ Core registers no engine. Add `flutter_edge_ai` plus what your app needs:
 | Engine | Android | iOS | Web | macOS | Windows | Linux |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|
 | LiteRT-LM (`.litertlm`) | ✅ | ✅ | ⚠️ preview ¹ | ✅ | ✅ | ✅ |
-| MediaPipe (`.task`) | ✅ | ✅ ² | ✅ | — | — | — |
+| MediaPipe image embedder ² | ✅ | ✅ | ✅ | ✅ | — | — |
 | ONNX Runtime | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | llama.cpp (`.gguf`) ³ | ✅ | ✅ ⁴ | ✅ | ✅ ⁴ | ✅ | ✅ |
 | Built-in AI | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 
 ¹ Web `.litertlm` runs on `@litert-lm/core` 0.21.0: text, function calling and thinking, and images and audio with Gemma 4 E2B's GPU export loaded with `supportImage`/`supportAudio` (without them an image or audio message throws `UnsupportedError`).
 
-² CPU only: a GPU `.task` does not load on iOS; use a `.litertlm` for the iOS GPU.
+² `flutter_edge_ai_mediapipe` 2.0.0: image embeddings (Google's Image Embedder) on Android arm64, iOS arm64, macOS 15.0+ on Apple silicon and the web; Linux and Windows are not run. Its `.task` LLM engine was removed in 2.0.0: run `.litertlm` models with `flutter_edge_ai_litertlm`. The frozen 1.4.x line keeps the `.task` engine.
 
 ³ Through llamadart; CI covers the CPU lifecycle — see its [qualification matrix](https://github.com/DenisovAV/flutter_edge_ai/blob/main/packages/flutter_edge_ai_llama/doc/platforms.md).
 
 ⁴ iOS 16.4+ and macOS 14+, with Flutter's Swift Package Manager on and the `llamadart_llama_cpp_flutter` companion. From `flutter_edge_ai_litertlm` 1.19.0 LiteRT-LM needs no Podfile on macOS either, and both libraries load in one Swift Package Manager app; running both engines' models in one app is not qualified. See the [`flutter_edge_ai_llama` README](https://pub.dev/packages/flutter_edge_ai_llama).
 
 LiteRT-LM ships `arm64` on Android, iOS and macOS, `x86_64` on Windows and `x86_64` / `arm64`
-on Linux; on Android, MediaPipe `.task` also runs on `x86_64` / `armeabi-v7a`, and on Linux
-ONNX is `x86_64` only. Details, GPU backends and per-feature limits:
+on Linux; on Linux ONNX is `x86_64` only. Details, GPU backends and per-feature limits:
 [installation](https://flutteredge.ai/docs/installation#platform--architecture-support).
 
 ## Installation
 
 ```yaml
 dependencies:
-  flutter_edge_ai: ^2.9.4
-  flutter_edge_ai_litertlm: ^1.25.0   # or any other engine from the table
+  flutter_edge_ai: ^2.9.5
+  flutter_edge_ai_litertlm: ^1.25.1   # or any other engine from the table
 ```
 
 Core 2.9.1 needs Flutter 3.47 (Dart 3.13); an app on Flutter 3.44 to 3.46
-resolves core 2.9.0.
+resolves core 2.9.0. `flutter_edge_ai_mediapipe` 2.0.0 needs Flutter 3.47.5.
 
 > **Upgrade every flutter_edge_ai package together.** Minimum versions with
 > core 2.3.0: `flutter_edge_ai_litertlm` 1.13.0 · `flutter_edge_ai_embeddings`
@@ -106,6 +105,9 @@ resolves core 2.9.0.
 > `flutter_edge_ai_mediapipe` 1.3.2 · `flutter_edge_ai_onnx` 0.10.2 ·
 > `flutter_edge_ai_builtin_ai` 0.4.4 · `flutter_edge_ai_llama` 0.2.1 ·
 > `flutter_edge_ai_speech` 0.7.4; an older one fails to compile against 2.9.0.
+> `flutter_edge_ai_mediapipe` 2.0.0 needs core 2.9.5 and Flutter 3.47.5, and is
+> a major release: `flutter pub upgrade` keeps an app on 1.4.x, and 2.0.0
+> removes the `.task` engine (see its [MIGRATION.md](https://github.com/DenisovAV/flutter_edge_ai/blob/main/packages/flutter_edge_ai_mediapipe/MIGRATION.md)).
 > Run `flutter pub upgrade`, not only `flutter pub upgrade flutter_edge_ai`.
 
 Then complete the platform setup below.
@@ -114,8 +116,7 @@ Then complete the platform setup below.
 
 ### iOS
 
-Set the deployment target to **15.0** (**16.0** if you use
-`flutter_edge_ai_mediapipe`, **16.4** with `flutter_edge_ai_llama` ⁴) and link
+Set the deployment target to **15.0** (**16.4** with `flutter_edge_ai_llama` ⁴) and link
 pods statically in `ios/Podfile`:
 
 ```ruby
@@ -134,7 +135,8 @@ Release builds need `<uses-permission android:name="android.permission.INTERNET"
 in `android/app/src/main/AndroidManifest.xml` to download models (Flutter's
 template adds it only to the debug and profile manifests). Anything backed by
 LiteRT — `.litertlm`, LiteRT embeddings, speech — needs `minSdk 30` and is
-`arm64-v8a` only. `flutter_edge_ai_builtin_ai` needs `minSdk 26` (and macOS
+`arm64-v8a` only. `flutter_edge_ai_mediapipe` 2.0.0 needs `minSdk 28`
+(Google's vision libraries). `flutter_edge_ai_builtin_ai` needs `minSdk 26` (and macOS
 12.0). The GPU and NPU `uses-native-library` entries still merge in from the
 plugin manifest automatically.
 
@@ -142,21 +144,17 @@ plugin manifest automatically.
 
 Copy `cache_api.js` and `opfs_helper.js` from this package's `web/` folder into
 your app's `web/` and load them inside the `<head>` of `index.html`, then add
-the script for each engine you use. For MediaPipe:
+the script for each engine you use:
 
 ```html
 <script src="cache_api.js"></script>
 <script src="opfs_helper.js"></script>
-<script type="module">
-import { FilesetResolver, LlmInference } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-genai@0.10.30';
-window.FilesetResolver = FilesetResolver;
-window.LlmInference = LlmInference;
-</script>
 ```
 
 The LiteRT-LM, ONNX, web embeddings and SQLite snippets are in the
-[web setup guide](https://flutteredge.ai/docs/installation#web). MediaPipe and
-LiteRT-LM run on WebGPU; ONNX also runs on CPU (WASM).
+[web setup guide](https://flutteredge.ai/docs/installation#web). LiteRT-LM
+runs on WebGPU; ONNX also runs on CPU (WASM). The MediaPipe image embedder
+needs no script.
 
 ### macOS
 
@@ -258,6 +256,11 @@ Add to `macos/Runner/DebugProfile.entitlements` and `Release.entitlements`:
 Up to 1.21.3, with Swift Package Manager off, also add
 `com.apple.security.cs.disable-library-validation`: the Podfile block signed the
 companion libraries ad hoc, which Hardened Runtime refuses without it.
+
+`flutter_edge_ai_mediapipe` 2.0.0 needs macOS 15.0 on Apple silicon: set the
+deployment target to 15.0 and add `ARCHS = arm64` and `EXCLUDED_ARCHS = x86_64`
+to `macos/Runner/Configs/AppInfo.xcconfig` (see its
+[README](https://pub.dev/packages/flutter_edge_ai_mediapipe)).
 
 ### Windows and Linux
 
@@ -398,15 +401,16 @@ CPU/Metal, Linux and Windows CPU, Android Adreno/Mali, Qualcomm or Google
 Tensor NPUs on Android, and Intel NPUs on Windows. Linux Vulkan, Windows D3D12,
 iOS, Android CPU/PowerVR/MediaTek, and unverified Linux arm64 accelerators use
 virtual sessions that replay full messages, including image and audio parts,
-into one shared conversation. The web runtime is also virtual but remains
-text-only. Hybrid models such as LFM2 rebuild from full messages when recovery
+into one shared conversation. On the web each session has its own
+`@litert-lm/core` conversation, which takes images and audio with Gemma 4
+E2B's GPU export (¹). Hybrid models such as LFM2 rebuild from full messages when recovery
 is needed and never rewind.
 
 Native-backed sessions cost memory while idle. Gemma 4 E2B on an M5 Pro added
 36.8 MiB of RSS per idle session at `maxTokens: 4096`, from the third session
 onward; the first two reused freed memory. Set `maxConcurrentSessions` on
-`getActiveModel` or `openModel` to bound the count. MediaPipe Web and ONNX Web
-keep independent replayable histories over their shared browser model.
+`getActiveModel` or `openModel` to bound the count. ONNX Web keeps independent
+replayable histories over its shared browser model.
 
 For a core-managed chat turn, any engine error removes the staged turn before
 the error reaches the app. `ContextLimitException` specifically means the input
@@ -501,8 +505,9 @@ a version it does not know.
 
 A tool call's `Message.narration` (2.9.2) is what the model wrote before the
 call in the same turn. It reaches the model on replay through core's prompt
-formatting (`.bin`/`.tflite`, MediaPipe `.task`, built-in AI; not for Gemma 4
-and Llama) and through the engine releases core 2.9.2 ships with:
+formatting (built-in AI, and the `.bin`, `.tflite` and `.task` files that run
+only on the frozen `flutter_edge_ai_mediapipe` 1.4.x; not for Gemma 4 and
+Llama) and through the engine releases core 2.9.2 ships with:
 `flutter_edge_ai_litertlm` 1.24.1, `flutter_edge_ai_onnx` 0.10.3 and
 `flutter_edge_ai_llama` 0.2.2. An older engine replays the call without it.
 
@@ -576,11 +581,13 @@ scored as the model's reply, natively, on the CPU (`flutter_edge_ai_litertlm`
 
 - **`maxTokens` is the context window**, not the reply length: prompt, history
   and answer together. `.litertlm` needs at least 1024. Cap the reply with
-  `openChat(maxOutputTokens: …)` (`.litertlm`; MediaPipe ignores it).
+  `openChat(maxOutputTokens: …)` (`.litertlm`).
 - **`Message.isUser` defaults to `false`.** A user message without
   `isUser: true` gets an empty answer.
 - **`fileType` picks the engine**, not the file name. `installModel` defaults
-  to `ModelFileType.task`, so a `.litertlm` must say `ModelFileType.litertlm`.
+  to `ModelFileType.task`, which runs only on the frozen
+  `flutter_edge_ai_mediapipe` 1.4.x, so a `.litertlm` must say
+  `ModelFileType.litertlm`.
 
 ## Supported models
 
@@ -594,7 +601,8 @@ every platform) and EmbeddingGemma 2 (one `.litertlm` file: text, images on
 the 440m and 740m bundles, audio on the 740m, and several parts in one vector
 with `EmbeddingInput(text:, images:, audio:)`, natively and on the Web), all
 through `flutter_edge_ai_litertlm`; MiniLM-class
-`.onnx` models through `flutter_edge_ai_onnx`. Download links, sizes, formats
+`.onnx` models through `flutter_edge_ai_onnx`; and Google's MediaPipe Image
+Embedder (images only, CPU) through `flutter_edge_ai_mediapipe` 2.0.0. Download links, sizes, formats
 per platform, embedding and speech models:
 [models](https://flutteredge.ai/docs/models).
 

@@ -1,5 +1,5 @@
-# MediaPipe (.task) + protobuf proguard rules moved to the
-# flutter_edge_ai_mediapipe package (android/consumer-proguard-rules.pro).
+# MediaPipe (.task) + protobuf proguard rules left core at the 1.0 split; the
+# .task engine itself was removed in flutter_edge_ai_mediapipe 2.0.0.
 
 # Kotlinx coroutines — deliberately NOT kept wholesale here.
 #
@@ -19,8 +19,7 @@
 # (META-INF/com.android.tools/r8/coroutines.pro), which R8 applies on its own:
 # the volatile fields updated through AtomicFieldUpdater, SafeContinuation, and
 # the Job GC anchors in ReadonlySharedFlow/ReadonlyStateFlow. That is the
-# complete set upstream declares necessary. flutter_edge_ai_mediapipe DOES use
-# coroutines heavily and keeps none of them either, for the same reason.
+# complete set upstream declares necessary.
 #
 # The -dontwarn stays: it costs nothing at shrink time and only silences
 # references, never preserves classes.

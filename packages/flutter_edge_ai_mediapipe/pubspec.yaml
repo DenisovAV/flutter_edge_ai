@@ -1,47 +1,51 @@
 name: flutter_edge_ai_mediapipe
-description: "MediaPipe (.task) on-device inference engine for flutter_edge_ai (Android/iOS/Web). Opt-in package; provides an InferenceEngineProvider. Bundles Google's MediaPipe Pod/Gradle deps."
-version: 1.4.0
+description: "MediaPipe Tasks connector for flutter_edge_ai: Google's Image Embedder for image embeddings and RAG. Opt-in package."
+version: 2.0.0
 homepage: https://flutteredge.ai
 repository: https://github.com/DenisovAV/flutter_edge_ai/tree/main/packages/flutter_edge_ai_mediapipe
-topics: [gemma, llm, mediapipe, on-device, ai]
+topics: [mediapipe, embeddings, on-device, vision, ai]
 
 resolution: workspace
 
-# The plugin block below lists native code only; the web engine is pure Dart.
-platforms:
-  android:
-  ios:
-  web:
-
 environment:
   sdk: '>=3.12.0 <4.0.0'
-  flutter: '>=3.47.0'
+  flutter: '>=3.47.5'
 
 dependencies:
   flutter:
     sdk: flutter
-  # 2.6.0 supplies the engine-owned session and chat SPI this version uses;
-  # 2.9.0 owns the close of every role (`closeModel`/`closeSession`);
-  # 2.9.4 added `EngineTurn.metrics`, `cloneSession` and a message's video.
-  flutter_edge_ai: '>=2.9.4 <2.10.0'
-  mutex: ^3.1.0
-  plugin_platform_interface: ^2.0.2
-  # Direct import in the pigeon-generated lib/pigeon.g.dart (immutable, etc.).
-  meta: ^1.15.0
+  # 2.9.5 carries the "no inference engine" hint that names this release's
+  # removal of the `.task` engine. Capped below 2.10.0 like the other SPI
+  # implementers: a core minor may add SPI members this version does not know.
+  flutter_edge_ai: '>=2.9.5 <2.10.0'
+  # The whole Google family moves together: mediapipe_core 0.6 refuses any
+  # family below 0.6.0.
+  mediapipe_vision: ^0.6.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
-  # 27.3.1 is the first pigeon on analyzer 13, which core's dev dependency
-  # needs. lib/pigeon.g.dart is still the v26.3.4 output.
-  pigeon: ^27.3.1
 
+# What the package supports, not what its plugin block registers (that block
+# is iOS only, for the privacy manifest's pod). The image embedder runs on all
+# four; macOS needs 15.0 on Apple silicon (Google's vision dylib has minos
+# 15.0), run through `flutter test
+# integration_test/mediapipe_image_embedder_test.dart -d macos` (5 of 5).
+# Windows and Linux are NOT declared: Google's runtime has them, but this
+# backend has no run there yet.
+platforms:
+  android:
+  ios:
+  macos:
+  web:
+
+# No Dart or native plugin code: Google's libraries come from mediapipe_vision's
+# build hook. The iOS pod exists only to ship PrivacyInfo.xcprivacy, which
+# Native Assets cannot carry; `ffiPlugin: true` makes Flutter add the pod
+# without a plugin class to register.
 flutter:
   plugin:
     platforms:
-      android:
-        package: dev.flutterberlin.flutter_gemma_mediapipe
-        pluginClass: FlutterEdgeAiMediaPipePlugin
       ios:
-        pluginClass: FlutterEdgeAiMediaPipePlugin
+        ffiPlugin: true

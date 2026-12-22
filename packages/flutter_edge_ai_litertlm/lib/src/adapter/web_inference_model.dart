@@ -335,7 +335,7 @@ base class LiteRtLmWebInferenceModel extends InferenceModel {
         '.litertlm LoRA runs natively on the CPU and the GPU on a model '
         'exported with LoRA inputs (not on the NPU or GPU_ARTISAN bundles, '
         "litert-community's native *-gpu.litertlm); on the web, remove "
-        'loraPath or use a MediaPipe .task model.',
+        'loraPath.',
       );
     }
     final sessionTools = _toolChoiceTools(toolChoice, tools);
@@ -458,8 +458,7 @@ base class LiteRtLmWebInferenceModel extends InferenceModel {
         '$liteRtLmWebRuntime takes no adapter file. .litertlm LoRA runs '
         'natively on the CPU and the GPU on a model exported with LoRA '
         'inputs (not on the NPU or GPU_ARTISAN bundles, litert-community\'s '
-        'native *-gpu.litertlm); on the web, remove loraPath or use a '
-        'MediaPipe .task model.',
+        'native *-gpu.litertlm); on the web, remove loraPath.',
       );
     }
     checkThinkingTokenBudget(request.thinkingTokenBudget);

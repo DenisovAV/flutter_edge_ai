@@ -1,0 +1,22 @@
+{
+  "package": "flutter_edge_ai_mediapipe",
+  "backends_here": {
+    "mobilenet-v3-small/generic": {
+      "android_arm64": [
+        "cpu"
+      ],
+      "ios_arm64": [
+        "cpu"
+      ],
+      "macos_arm64": [
+        "cpu"
+      ],
+      "linux_x64": [],
+      "linux_arm64": [],
+      "windows_x64": [],
+      "web": [
+        "cpu"
+      ]
+    }
+  }
+}

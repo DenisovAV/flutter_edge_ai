@@ -137,10 +137,17 @@ final class PubDevPin {
     required this.litertlmDart,
     required this.nativeRelease,
     required this.archives,
+    this.unreleasedCatalogs = const {},
   });
 
   /// Catalog package → its version on pub.dev.
   final Map<String, String> packages;
+
+  /// Catalog packages whose catalog pub.dev does not ship yet: they have no
+  /// pin and their models stay off the site. Declared by hand when a package
+  /// first gets a catalog; `pin <package>` removes the package at its
+  /// release.
+  final Set<String> unreleasedCatalogs;
 
   /// The litertlm_dart version an app resolves with the published adapter:
   /// the newest on pub.dev its constraint allows.
@@ -180,6 +187,21 @@ final class PubDevPin {
     for (final k in packages.keys.toList()..sort()) {
       out.writeln('  $k: ${packages[k]}');
     }
+    if (unreleasedCatalogs.isNotEmpty) {
+      out
+        ..writeln(
+          '# A catalog package listed here has a catalog pub.dev does '
+          'not ship yet: it has',
+        )
+        ..writeln(
+          '# no pin and its models stay off the site. `pin <package>` '
+          'removes it.',
+        )
+        ..writeln('unreleased_catalogs:');
+      for (final k in unreleasedCatalogs.toList()..sort()) {
+        out.writeln('  - $k');
+      }
+    }
     out
       ..writeln('litertlm_dart: $litertlmDart')
       ..writeln('native_release: $nativeRelease')
@@ -218,6 +240,7 @@ PubDevPin? readPin(Directory registryDir, List<Problem> problems) {
       'litertlm_dart',
       'native_release',
       'archives',
+      'unreleased_catalogs',
     }.contains(k)) {
       error('$k', 'unknown key');
     }
@@ -239,6 +262,17 @@ PubDevPin? readPin(Directory registryDir, List<Problem> problems) {
   }
 
   final packages = strings('packages');
+  final unreleasedRaw = doc['unreleased_catalogs'];
+  final unreleased = <String>{};
+  if (unreleasedRaw != null) {
+    if (unreleasedRaw is! YamlList) {
+      error('unreleased_catalogs', 'a list of package names');
+    } else {
+      for (final v in unreleasedRaw) {
+        unreleased.add('$v');
+      }
+    }
+  }
   final archives = strings('archives', values: _sha256);
   final litertlmDart = doc['litertlm_dart'];
   final tag = doc['native_release'];
@@ -274,6 +308,7 @@ PubDevPin? readPin(Directory registryDir, List<Problem> problems) {
     litertlmDart: litertlmDart,
     nativeRelease: tag,
     archives: archives,
+    unreleasedCatalogs: unreleased,
   );
 }
 
@@ -323,8 +358,21 @@ void checkPin(
     }
   }
   for (final package in catalogPackages) {
-    if (!pin.packages.containsKey(package)) {
+    final pinned = pin.packages.containsKey(package);
+    final unreleased = pin.unreleasedCatalogs.contains(package);
+    if (!pinned && !unreleased) {
       error('packages', '$package ships a catalog and has no version here');
+    }
+    if (pinned && unreleased) {
+      error(
+        'unreleased_catalogs',
+        '$package is pinned, so its catalog is released: remove it here',
+      );
+    }
+  }
+  for (final package in pin.unreleasedCatalogs) {
+    if (!catalogPackages.contains(package)) {
+      error('unreleased_catalogs', '$package has no catalog');
     }
   }
   final ws = workspaceLitertlmDart(repoRoot);
@@ -368,10 +416,16 @@ PubDevPin movePin(PubDevPin? pin, String repoRoot, String package) {
         "published one's. Release and pin the adapter instead",
       );
     }
-    return _withWorkspaceRuntime(pin.packages, repoRoot);
+    return _withWorkspaceRuntime(
+      pin.packages,
+      repoRoot,
+      pin.unreleasedCatalogs,
+    );
   }
   final yaml = _pubspec(repoRoot, package);
   final packages = {...?pin?.packages, package: '${yaml['version']}'};
+  // Pinning a package is its release: its catalog is no longer unreleased.
+  final unreleased = {...?pin?.unreleasedCatalogs}..remove(package);
   if (package != adapterPackage) {
     if (pin == null) {
       throw StateError('no $pinFile yet: pin $adapterPackage first');
@@ -382,9 +436,10 @@ PubDevPin movePin(PubDevPin? pin, String repoRoot, String package) {
       litertlmDart: pin.litertlmDart,
       nativeRelease: pin.nativeRelease,
       archives: pin.archives,
+      unreleasedCatalogs: unreleased,
     );
   }
-  return _withWorkspaceRuntime(packages, repoRoot);
+  return _withWorkspaceRuntime(packages, repoRoot, unreleased);
 }
 
 YamlMap _pubspec(String repoRoot, String package) {
@@ -426,7 +481,11 @@ void _checkRuntimeAllowed(
 
 /// [packages] with the workspace's litertlm_dart and its native build, which
 /// every pinned package depending on litertlm_dart must allow.
-PubDevPin _withWorkspaceRuntime(Map<String, String> packages, String repoRoot) {
+PubDevPin _withWorkspaceRuntime(
+  Map<String, String> packages,
+  String repoRoot,
+  Set<String> unreleased,
+) {
   final ws = workspaceLitertlmDart(repoRoot);
   if (ws == null || ws.tag == null) {
     throw StateError(
@@ -453,6 +512,7 @@ PubDevPin _withWorkspaceRuntime(Map<String, String> packages, String repoRoot) {
     litertlmDart: ws.version,
     nativeRelease: ws.tag!,
     archives: ws.archives,
+    unreleasedCatalogs: unreleased,
   );
 }
 

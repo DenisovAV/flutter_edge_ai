@@ -36,8 +36,8 @@ Future<void> main() async {
 }
 ```
 
-Pass `LiteRtLmEngine()` alongside other engines (e.g. `MediaPipeEngine` from
-`flutter_edge_ai_mediapipe`) if your app uses both `.litertlm` and `.task` models.
+Pass `LiteRtLmEngine()` alongside other engines (e.g. `OnnxEngine` from
+`flutter_edge_ai_onnx`) if your app uses other model formats too.
 Web inference is an early preview — see the
 [package README](https://pub.dev/packages/flutter_edge_ai_litertlm) for the
 `web/index.html` handshake. A full runnable app lives in the

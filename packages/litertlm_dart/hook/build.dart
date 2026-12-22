@@ -1382,7 +1382,7 @@ void main(List<String> args) async {
     if (obsolete != null) stderr.writeln(obsolete);
 
     // Supported platforms: desktop + iOS + Android.
-    // Web uses MediaPipe JS + wa-sqlite (dart:ffi blocked in WASM).
+    // The web has no native assets (dart:ffi does not exist there).
     if (os != OS.macOS &&
         os != OS.linux &&
         os != OS.windows &&

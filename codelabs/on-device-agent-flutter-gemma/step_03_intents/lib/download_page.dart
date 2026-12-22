@@ -41,7 +41,7 @@ class _DownloadPageState extends State<DownloadPage> {
         // What the model IS — used to pick the right chat template.
         modelType: widget.model.modelType,
         // Which runtime reads it. `.litertlm` routes to LiteRtLmEngine;
-        // the default is `task` (MediaPipe), so this line is load-bearing.
+        // the default, `task`, has no engine: this line is load-bearing.
         fileType: ModelFileType.litertlm,
       ).fromNetwork(widget.model.url).withProgress((percent) {
         if (mounted) setState(() => _percent = percent);

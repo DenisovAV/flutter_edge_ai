@@ -13,23 +13,25 @@ add brings its own capabilities. This page shows what you can swap for what.
 
 | | LiteRT | ONNX Runtime | MediaPipe | Built-in AI |
 |---|---|---|---|---|
-| **Text generation** | ✅ All | ✅ All | ✅ Mobile + Web | ✅ All but Linux |
-| **Embeddings** | ✅ All | ✅ All | — | — |
+| **Text generation** | ✅ All | ✅ All | — (removed in 2.0.0) | ✅ All but Linux |
+| **Embeddings** | ✅ All | ✅ All | ✅ Images: Mobile, macOS, Web | — |
 | **Speech-to-text** | ✅ Native | — | — | — |
 | **Text-to-speech** | ✅ Native | — | — | — |
 
 All means Android, iOS, macOS, Windows, Linux and Web; Native means all of
 them except Web; Mobile means Android and iOS. On the Web, LiteRT-LM text
 generation runs the builds made for it: Gemma 4 E2B's GPU export and the
-Gemma 3n `-web.litertlm` exports. MediaPipe's LLM Inference API is maintenance-only upstream, so new apps
-should use LiteRT-LM (`.litertlm`). The packages are
+Gemma 3n `-web.litertlm` exports. The MediaPipe column is Google's Image Embedder (on macOS
+15+ on Apple silicon); its `.task` LLM engine was removed in
+`flutter_edge_ai_mediapipe` 2.0.0 ([MediaPipe](/docs/mediapipe#removed-in-200)).
+The packages are
 `flutter_edge_ai_litertlm` (plus `flutter_edge_ai_speech` for speech),
 `flutter_edge_ai_onnx`, `flutter_edge_ai_mediapipe` and
 `flutter_edge_ai_builtin_ai`.
 
-So text generation has five interchangeable runtimes (the fifth is llama.cpp through `flutter_edge_ai_llama`, for GGUF models, with image and audio input through a compatible GGUF projector; see [llama.cpp](/docs/llama)), embeddings have three
-(LiteRT and ONNX on every platform, and llama.cpp for EmbeddingGemma 2 GGUF text,
-native and web), speech has one (LiteRT, on native platforms), and image
+So text generation has four interchangeable runtimes (the fourth is llama.cpp through `flutter_edge_ai_llama`, for GGUF models, with image and audio input through a compatible GGUF projector; see [llama.cpp](/docs/llama)), embeddings have four
+(LiteRT and ONNX on every platform, llama.cpp for EmbeddingGemma 2 GGUF text,
+native and web, and MediaPipe for images), speech has one (LiteRT, on native platforms), and image
 generation has one, experimental: stable-diffusion.cpp through
 `flutter_edge_ai_llama` (see [llama.cpp](/docs/llama#image-generation)).
 
@@ -41,7 +43,9 @@ generation has one, experimental: stable-diffusion.cpp through
   models (MiniLM, EmbeddingGemma). The `.tflite` and `.onnx` models take their
   tokenizer from `flutter_edge_ai_embeddings`; an EmbeddingGemma 2 bundle
   carries its own. On the Web, ONNX embeddings accept WordPiece (BERT-style)
-  models only. Every embedding model takes all nine `TaskType`s.
+  models only. MediaPipe runs Google's Image Embedder (MobileNetV3-small, JPEG
+  and PNG, CPU) on Android, iOS, macOS 15+ and the Web. Every embedding model
+  takes all nine `TaskType`s.
 - **Speech**: speech-to-text runs moonshine, Whisper and Parakeet on a finished
   recording, and Parakeet on a live stream too; text-to-speech runs Matcha, Qwen3-TTS and
   Inflect. `VoiceSession` combines the two into a voice loop.
@@ -55,13 +59,13 @@ generation has one, experimental: stable-diffusion.cpp through
 
 ## What each engine supports for text generation
 
-| | LiteRT-LM | MediaPipe | ONNX | Built-in AI |
-|---|---|---|---|---|
-| **Vision** | ✅ Native, Web | ✅ Android, Web | — | ✅ Android |
-| **Audio** | ✅ Native, Web | — | — | — |
-| **Function calling** | ✅ Native/Prompt | ✅ Prompt | ✅ Prompt | ✅ Prompt |
-| **Thinking** | ✅ Full | ✅ Tags | ✅ Tags | — |
-| **Structured output (`responseFormat`)** | ✅ native CPU and GPU, see below | ❌ refused | ✅ native macOS arm64, Linux x64 and Windows x64 | ❌ refused |
+| | LiteRT-LM | ONNX | Built-in AI |
+|---|---|---|---|
+| **Vision** | ✅ Native, Web | — | ✅ Android |
+| **Audio** | ✅ Native, Web | — | — |
+| **Function calling** | ✅ Native/Prompt | ✅ Prompt | ✅ Prompt |
+| **Thinking** | ✅ Full | ✅ Tags | — |
+| **Structured output (`responseFormat`)** | ✅ native CPU and GPU, see below | ✅ native macOS arm64, Linux x64 and Windows x64 | ❌ refused |
 
 `flutter_edge_ai_llama` also supports response formats on macOS arm64 CPU/Metal
 and in Chrome on macOS with dart2wasm + WebGPU, and refuses them elsewhere. ONNX
@@ -77,12 +81,9 @@ GPU; the NPU, the Web and every unlisted row are refused.
   the prompt path. *Prompt*: `InferenceChat` describes the tools in the prompt
   and parses the call out of the reply, so it works with any model that follows
   the format.
-- **Gemma 4 function calling** is native on LiteRT-LM (`.litertlm`) only. On a
-  MediaPipe `.task` and on ONNX a Gemma 4 chat takes the prompt path; `.litertlm`
-  is the recommended path. A Gemma 4 `.bin` has no function calling.
-- **Audio on MediaPipe**: the engine passes audio on Android and iOS, but the
-  `.task` files carry no audio encoder (Gemma 3n included); use a `.litertlm`
-  model for audio.
+- **Gemma 4 function calling** is native on LiteRT-LM (`.litertlm`) only. On
+  ONNX a Gemma 4 chat takes the prompt path; `.litertlm` is the recommended
+  path.
 - **Thinking.** *Tags*: models that write their reasoning between `<think>`
   tags (Qwen3, DeepSeek R1). Core parses the tags, so this works on any engine.
   *Full* adds Gemma 4's separate thinking channel, which needs LiteRT-LM
@@ -143,9 +144,7 @@ final canOpen = rag.canOpen(spec);
 `flutter_edge_ai`'s own per-platform check.
 
 **Model features are flags you set**: `supportImage` and `supportAudio` on
-`getActiveModel`, `supportsFunctionCalls` and `enableThinking` on `openChat`
-(a MediaPipe chat on Android also needs `supportImage: true` on `openChat`, or
-the image is dropped; on iOS MediaPipe takes no images).
+`getActiveModel`, `supportsFunctionCalls` and `enableThinking` on `openChat`.
 ONNX and Built-in AI throw `UnsupportedError` for image or audio input they
 cannot take, and so does LiteRT-LM for a session without
 `supportImage`/`supportAudio`. LiteRT-LM on web takes images and audio with

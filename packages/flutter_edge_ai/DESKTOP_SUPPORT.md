@@ -55,8 +55,9 @@ loading sequence differs per platform (handled in `litert_lm_client.dart`).
 
 > **⚠️ Model format**
 >
-> The LiteRT-LM engine accepts only `.litertlm` files; MediaPipe `.bin` / `.task`
-> models used on web won't load on desktop. ONNX Runtime (`flutter_edge_ai_onnx`)
+> The LiteRT-LM engine accepts only `.litertlm` files; `.bin` / `.task` models
+> load nowhere (no engine of this repository runs them since
+> `flutter_edge_ai_mediapipe` 2.0.0). ONNX Runtime (`flutter_edge_ai_onnx`)
 > and llama.cpp (`flutter_edge_ai_llama`, `.gguf`) also run on all three
 > desktops, and built-in AI on macOS and Windows. See
 > [litert-community on Hugging Face](https://huggingface.co/litert-community) for compatible `.litertlm` models.
@@ -98,7 +99,7 @@ No Java/JVM/JRE required.
 ```yaml
 # pubspec.yaml
 dependencies:
-  flutter_edge_ai: ^2.9.4            # core
+  flutter_edge_ai: ^2.9.5            # core
   flutter_edge_ai_litertlm: ^1.25.0  # .litertlm engine
 ```
 
@@ -422,8 +423,7 @@ The retest is `example/integration_test/sampler_baking_2080_test.dart`
 Audio input works with `.litertlm` models that include the audio adapter
 (Gemma 3n E2B/E4B, Gemma 4 E2B/E4B), and natively with a GGUF model through
 `flutter_edge_ai_llama` when the app supplies a compatible audio projector
-(`LlamaEngineProvider(projectorResolver:)`). MediaPipe `.task` models on web
-don't support audio.
+(`LlamaEngineProvider(projectorResolver:)`).
 
 ### iOS Simulator: GPU disabled
 

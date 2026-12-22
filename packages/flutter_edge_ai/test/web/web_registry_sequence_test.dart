@@ -1,7 +1,7 @@
-// Verifies the web engine-registration probe (host VM, no browser): with both
-// opt-in web engines registered (as the example does via
-// inferenceEngines: [LiteRtLmEngine(), MediaPipeEngine()]), the registry routes
-// .litertlm → the litertlm engine and .task → MediaPipe, neither throwing.
+// Verifies the web engine-registration probe (host VM, no browser): with two
+// opt-in web engines registered (LiteRtLmEngine() and a third-party engine
+// that claims .task), the registry routes .litertlm → the litertlm engine and
+// .task → the .task engine, neither throwing.
 //
 // NOTE: core registers NO default engine (fully opt-in as of 1.0). There is no
 // "suppress the core default" one-shot flag anymore — both engines are
@@ -37,10 +37,10 @@ class _RealLiteRtLmWebEngine implements InferenceEngineProvider {
 
 class _LiteRtLmReached implements Exception {}
 
-class _CoreMediaPipe implements InferenceEngineProvider {
-  const _CoreMediaPipe();
+class _TaskEngine implements InferenceEngineProvider {
+  const _TaskEngine();
   @override
-  String get name => 'MediaPipe';
+  String get name => 'TaskEngine';
   @override
   int get priority => 0;
   @override
@@ -51,10 +51,10 @@ class _CoreMediaPipe implements InferenceEngineProvider {
   Future<InferenceModel> createModel(
     InferenceModelSpec spec,
     RuntimeConfig config,
-  ) async => throw _MediaPipeReached();
+  ) async => throw _TaskEngineReached();
 }
 
-class _MediaPipeReached implements Exception {}
+class _TaskEngineReached implements Exception {}
 
 InferenceModelSpec _spec(ModelFileType ft) => InferenceModelSpec(
   name: 'web',
@@ -66,30 +66,30 @@ InferenceModelSpec _spec(ModelFileType ft) => InferenceModelSpec(
 void main() {
   setUp(() => EngineRegistry.instance.reset());
 
-  test('with both web engines registered, .task resolves to MediaPipe '
+  test('with both web engines registered, .task resolves to the .task engine '
       '(and the litertlm engine does not capture it)', () async {
-    // The example registers both opt-in web engines:
-    //   initialize(inferenceEngines: [LiteRtLmEngine(), MediaPipeEngine()]).
+    // An app registers both opt-in web engines in
+    // initialize(inferenceEngines: [...]).
     EngineRegistry.instance.registerAll(const [
       _RealLiteRtLmWebEngine(),
-      _CoreMediaPipe(),
+      _TaskEngine(),
     ]);
-    // .task probe → MediaPipe (the litertlm engine only handles .litertlm).
+    // .task probe → the .task engine (the litertlm engine only handles .litertlm).
     final taskEngine = EngineRegistry.instance.findFor(
       _spec(ModelFileType.task),
     );
     expect(
       taskEngine,
       isNotNull,
-      reason: 'MediaPipe must be selected for .task',
+      reason: 'the .task engine must be selected for .task',
     );
     await expectLater(
       () => taskEngine!.createModel(
         _spec(ModelFileType.task),
         const RuntimeConfig(maxTokens: 1, modelPath: ''),
       ),
-      throwsA(isA<_MediaPipeReached>()),
-      reason: '.task routes to MediaPipe',
+      throwsA(isA<_TaskEngineReached>()),
+      reason: '.task routes to the .task engine',
     );
   });
 

@@ -8,9 +8,9 @@ import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'inference_test_helpers.dart';
 
 /// FunctionGemma 270M IT — 284MB, no auth required.
-const _taskUrl =
-    'https://huggingface.co/sasha-denisov/function-gemma-270M-it/resolve/main/functiongemma-270M-it.task';
-const _taskFilename = 'functiongemma-270M-it.task';
+const _modelUrl =
+    'https://huggingface.co/sasha-denisov/function-gemma-270M-it/resolve/main/functiongemma-270M-it.litertlm';
+const _modelFilename = 'functiongemma-270M-it.litertlm';
 
 void main() {
   initIntegrationTest();
@@ -22,9 +22,9 @@ void main() {
     // 2. Download model from network
     await FlutterEdgeAi.installModel(
           modelType: ModelType.functionGemma,
-          fileType: ModelFileType.task,
+          fileType: ModelFileType.litertlm,
         )
-        .fromNetwork(_taskUrl)
+        .fromNetwork(_modelUrl)
         .withProgress((progress) => print('[Download] Progress: $progress%'))
         .install();
 
@@ -36,15 +36,15 @@ void main() {
     );
 
     // 4. Verify model installed on disk
-    final isInstalled = await FlutterEdgeAi.isModelInstalled(_taskFilename);
+    final isInstalled = await FlutterEdgeAi.isModelInstalled(_modelFilename);
     expect(isInstalled, isTrue, reason: 'Model file should exist on disk');
 
     // 5. Cache check — second install should be instant (no re-download)
     final stopwatch = Stopwatch()..start();
     await FlutterEdgeAi.installModel(
       modelType: ModelType.functionGemma,
-      fileType: ModelFileType.task,
-    ).fromNetwork(_taskUrl).install();
+      fileType: ModelFileType.litertlm,
+    ).fromNetwork(_modelUrl).install();
     stopwatch.stop();
     print('[Cache] Second install took ${stopwatch.elapsedMilliseconds}ms');
     expect(

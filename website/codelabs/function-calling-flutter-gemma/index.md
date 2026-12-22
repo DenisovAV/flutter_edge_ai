@@ -1100,9 +1100,7 @@ it applies the choice too:
         // the runtime renders the declarations for both families: from
         // flutter_edge_ai_litertlm 1.22.0 `none` opens the session without
         // them, and `required` reaches the runtime with each of your messages
-        // (natively; the web runtime takes no per-message tool choice). On a
-        // `.task` FunctionGemma the SDK writes the declarations into the
-        // prompt itself, and `none` leaves them out there too.
+        // (natively; the web runtime takes no per-message tool choice).
         toolChoice: _toolChoice,
 ```
 
@@ -1111,11 +1109,6 @@ opened without the declarations, so the model does not know the tools exist
 and answers in prose. Before 1.22.0 `none` could not take them back out, and a
 call made under it arrived as raw `{"role":"assistant","tool_calls":[…]}` in
 the reply bubble.
-
-A `.task` Gemma 4 is the combination to know about: a passthrough model on a
-runtime that has no tool path, and MediaPipe never forwards `tools` to the
-session — so its declarations are written by nobody, whatever `toolChoice`
-says.
 
 Switch to `required` and the model calls a tool even for a message no tool
 answers: measured on macOS (CPU and Metal), Gemma 4 E2B answered "Tell me a

@@ -22,7 +22,7 @@ only the engines, stores and features your app uses — see
 - **Platform Support:** Compatible with iOS, Android, Web, macOS, Windows, and Linux.
 - **Desktop Support:** Native desktop apps with GPU acceleration via LiteRT-LM, called directly from Dart through `dart:ffi` — no JVM/JRE bundling. See [Desktop Support](/docs/desktop).
 - **Built-in / System AI:** Use the OS's own on-device model, no download — Gemini Nano (Android + Chrome), Apple Foundation Models (iOS/macOS) and Windows AI Foundry. See [Built-in AI](/docs/builtin-ai).
-- **Pluggable Engines:** Opt-in engine packages — LiteRT-LM, MediaPipe, ONNX Runtime, llama.cpp (GGUF), built-in OS AI — registered via `FlutterEdgeAi.initialize(...)`. See [Packages](/docs/packages).
+- **Pluggable Engines:** Opt-in engine packages — LiteRT-LM, ONNX Runtime, llama.cpp (GGUF), built-in OS AI — registered via `FlutterEdgeAi.initialize(...)`. See [Packages](/docs/packages).
 - **Multimodal Support:** Text + image input with vision models (the Vision column on [Models](/docs/models)), including Gemini Nano on Android through built-in AI. See [Multimodal](/docs/multimodal).
 - **Audio Input:** Record and send audio messages with Gemma 4 and Gemma 3n models on Android, iOS and desktop, and on the Web with Gemma 4 E2B's GPU build.
 - **Function Calling:** Let models call external functions and integrate with other services. See [Function Calling](/docs/function-calling).
@@ -31,7 +31,7 @@ only the engines, stores and features your app uses — see
 - **Thinking Mode:** View the reasoning process of thinking models — see [Thinking Mode](/docs/thinking-mode).
 - **Stop Generation:** Cancel text generation mid-process on Android, iOS, Web, and Desktop.
 - **Backend Switching:** Choose CPU, GPU or NPU where the model and the device support it. NPUs: Qualcomm, Google Tensor and MediaTek on Android, Qualcomm on Linux arm64, Intel on Windows; see [LiteRT-LM → NPU](/docs/litertlm#npu). Which builds run where: the [Model Registry](/docs/registry).
-- **LoRA:** Load a LoRA adapter per session, natively with `.litertlm` and ONNX models and with MediaPipe `.task`.
+- **LoRA:** Load a LoRA adapter per session, natively with `.litertlm`, ONNX and GGUF models.
 - **Downloads:** Smart retry with exponential backoff; an interrupted download continues from its partial data when the server allows it.
 - **Android Foreground Service:** opt in with `foreground: true` for large downloads, so they keep running while the app is in the background.
 - **Embeddings (text, images, audio) & RAG:** Generate vectors with pluggable embedding runtimes,
@@ -81,15 +81,12 @@ await FlutterEdgeAi.installModel(
 
 <Info>
 
-**MediaPipe alternative:** Google's LLM Inference API is maintenance-only, so
-new apps should prefer `.litertlm`. On mobile you can install the `.task` build of the
-same model instead — drop `fileType` (it defaults to `ModelFileType.task`) and
-register `MediaPipeEngine()` from `flutter_edge_ai_mediapipe`. On iOS, run the
-`.task` build on `PreferredBackend.cpu`: on the GPU it is killed for memory
-while loading ([details](/docs/mediapipe#backends)). On Web, use the
-`-web.task` build (`gemma3-1b-it-int4-web.task`) with `MediaPipeEngine()`.
-Desktop targets need the `.litertlm` build — `.task` and `.bin` are
-MediaPipe-only.
+**Web:** a native `.litertlm` such as this one does not run in the browser.
+On the web install a web build, such as Gemma 4 E2B's
+(`LiteRtLmModels.gemma4E2bIt.webGpu`, 2.34 GB, with
+`WebStorageMode.streaming`); see [Installation → Web](/docs/installation#web).
+`.task` and `.bin` models have no engine since `flutter_edge_ai_mediapipe`
+2.0.0 ([MediaPipe → Removed in 2.0.0](/docs/mediapipe#removed-in-200)).
 
 </Info>
 
@@ -131,18 +128,16 @@ topP: 0.95`), else `temperature: 0.8, topK: 40, topP: 0.95`. A value you pass
 wins, field by field. Pass `topK: 1` or `temperature: 0` for greedy decoding.
 
 - **Where the model file's sampler is read:** a `.litertlm` bundle on native
-  platforms, and an ONNX model's `genai_config.json`. Web `.litertlm` and
-  MediaPipe `.task` use the family defaults, and MediaPipe holds an unset
-  top-k to 40, its own default.
+  platforms, and an ONNX model's `genai_config.json`. Web `.litertlm` uses the
+  family defaults.
 - **A temperature or top-p without a top-k** asks for sampling, so a greedy
   family (Phi, Hammer) or model config contributes no `topK: 1`: the session
   gets the next layer's top-k instead. Built-in AI is the exception: it keeps
   `topK: 1`, and says so once.
 - **Each `.litertlm` session has its own sampler**, natively on the CPU and the
-  GPU and on the web. MediaPipe web keeps the sampling of the first session that
-  loads the model: to change it there, close the model and load it again.
+  GPU and on the web.
 - **What an engine ignores** is printed once: built-in AI takes no seed and
-  applies top-p only on Android and Windows, MediaPipe web takes no top-p, ONNX web
+  applies top-p only on Android and Windows, ONNX web
   applies neither the seed nor top-p, and the NPU decodes greedily whatever
   you set. `randomSeed` is 1 when unset, unless a `.litertlm` bundle ships
   one; ONNX leaves it to the model config. Built-in AI sends
@@ -168,7 +163,6 @@ final chat = await model.openChat(
 - **`.litertlm` on every platform, native and web**: passed as a real system turn.
 - **ONNX (native and web)**: passed as a `system` message.
 - **Built-in AI**: handed to the OS model as its instructions.
-- **MediaPipe `.task` (Android, iOS, web)**: prepended to the first user message as a fallback.
 
 ### Changing a runtime parameter reloads the model
 
@@ -265,9 +259,7 @@ A single loaded model can serve several **independent** dialogues at once.
 `openSession()` returns a session with its own conversation history;
 `openChat()` is the same for the higher-level chat API. Native ONNX has one ORT-GenAI generator per session,
 capped by `maxConcurrentSessions`; on the web each ONNX session keeps its own
-history on the one Transformers.js pipeline. MediaPipe on the web supports it
-too: its sessions share the one loaded model, take turns on it, and share the
-sampling and LoRA of the session that loaded it.
+history on the one Transformers.js pipeline.
 
 The model weights (the big, expensive part — hundreds of MB to several GB) are
 loaded **once** and shared across every session, but a session is not always
@@ -308,18 +300,14 @@ parallel on-device inference would contend for the accelerator and risk OOM.
 `.litertlm` session holds its own KV cache: for Gemma 4 E2B about 10 MB at
 `maxTokens: 1024` and 37 MB at 4096. Where LiteRT-LM has no conversation per
 session, the session keeps full message history instead and pays replay time when it becomes
-active. A MediaPipe `.task` session on Android or iOS holds its own KV cache (~100–500 MB depending
-on model + `maxTokens`), so on phones with large models (Gemma 4 E2B+) several
-concurrent sessions can OOM. GGUF sessions share one runtime with no separate
+active. GGUF sessions share one runtime with no separate
 native KV cache.
 An ONNX session on the web keeps only its history, resent on every turn.
 Cap the count with
 `maxConcurrentSessions:` on `getActiveModel(...)` — `openSession()` throws
-`StateError` past the cap. A MediaPipe web session keeps only its history, in
-Dart, and resends it every turn; one session's turn waits for the other
-sessions' turns, however long they run, unless they are stopped.
+`StateError` past the cap.
 
-For LiteRT-LM, MediaPipe, ONNX and llama.cpp, the legacy `createSession()` /
+For LiteRT-LM, ONNX and llama.cpp, the legacy `createSession()` /
 `createChat()` lane does not consume the detached-session cap. Built-in AI
 instead applies the cap to every live underlying `flutter_local_ai` session,
 including its legacy singleton lane.

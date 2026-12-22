@@ -2088,7 +2088,8 @@ class MobileModelManager extends ModelFileManager
   /// Example:
   /// ```dart
   /// final spec = MobileModelManager.createBundledInferenceSpec(
-  ///   resourceName: 'gemma3-270m-it-q8.task',
+  ///   resourceName: 'gemma3-270m-it-q8.litertlm',
+  ///   fileType: ModelFileType.litertlm,
   /// );
   /// await manager.ensureModelReadyFromSpec(spec);
   /// ```

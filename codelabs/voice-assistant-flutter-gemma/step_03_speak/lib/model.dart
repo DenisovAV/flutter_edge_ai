@@ -32,8 +32,8 @@ class ModelChoice {
 /// (`@litert-lm/core`) only runs a `.litertlm` file exported for it. [gemma3]
 /// and [gemma4] are native builds: they install fine on web and then fail when
 /// the engine starts. [gemma4Web] is this app's one web-exported model, and
-/// `main.dart` picks it there instead. (`.task` files are MediaPipe-only — a
-/// different engine package, and no desktop support.)
+/// `main.dart` picks it there instead. (MediaPipe `.task` files have no engine
+/// here: flutter_edge_ai_mediapipe 2.0.0 removed its LLM engine.)
 abstract final class Models {
   /// The plugin's namesake. `ekv4096` in the file name is the KV-cache the
   /// weights were built for, so this model can carry a 4096-token context.

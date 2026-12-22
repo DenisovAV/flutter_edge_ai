@@ -44,7 +44,7 @@ class _DownloadPageState extends State<DownloadPage> {
             // modelType instead drives thinking-tag stripping & tool parsing.
             modelType: widget.model.modelType,
             // Which runtime reads it. `.litertlm` routes to LiteRtLmEngine;
-            // the default is `task` (MediaPipe), so this line is load-bearing.
+            // the default, `task`, has no engine: this line is load-bearing.
             fileType: ModelFileType.litertlm,
           )
           // No `token:` here — the Hugging Face token passed to

@@ -1,13 +1,10 @@
 // Shared helpers for genkit_flutter_edge_ai integration tests.
 // Not a test file — imported by *_test.dart files.
 
-import 'dart:io' show Platform;
-
 import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_embeddings/flutter_edge_ai_embeddings.dart';
 import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart';
-import 'package:flutter_edge_ai_mediapipe/flutter_edge_ai_mediapipe.dart';
 import 'package:genkit/genkit.dart';
 import 'package:genkit_flutter_edge_ai/genkit_flutter_edge_ai.dart';
 import 'package:integration_test/integration_test.dart';
@@ -24,15 +21,22 @@ void initIntegrationTest() {
 /// providers explicitly before installing or running any model.
 Future<void> initializeGemmaForTest() async {
   await FlutterEdgeAi.initialize(
-    inferenceEngines: const [LiteRtLmEngine(), MediaPipeEngine()],
+    // The web model is 2.34 GB, past the 2 GiB a cacheApi install takes;
+    // ignored natively.
+    webStorageMode: WebStorageMode.streaming,
+    inferenceEngines: const [LiteRtLmEngine()],
     embeddingBackends: const [LiteRtEmbeddingBackend()],
     embeddingTokenizers: const [GemmaEmbeddingTokenizers()],
   );
 }
 
-/// Model URLs for FunctionGemma 270M IT (284MB, no auth required).
-const _taskUrl =
-    'https://huggingface.co/sasha-denisov/function-gemma-270M-it/resolve/main/functiongemma-270M-it.task';
+/// Gemma 4 E2B's GPU export, the web build the registry pins
+/// (`gemma-4-e2b-it/web-gpu`): FunctionGemma's native export does not run on
+/// the web.
+const _webUrl =
+    'https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/cccc664ea93091c52eeb7867ad4e5466357e14f3/gemma-4-E2B-it-gpu.litertlm';
+
+/// Model URL for FunctionGemma 270M IT (284MB, no auth required).
 const _litertlmUrl =
     'https://huggingface.co/sasha-denisov/function-gemma-270M-it/resolve/main/functiongemma-270M-it.litertlm';
 
@@ -42,37 +46,35 @@ const kTestModelName = 'function-gemma-270m-it';
 /// Timeout for a single inference call.
 const kInferenceTimeout = Duration(minutes: 5);
 
-/// Timeout for model download + install.
-const kInstallTimeout = Duration(minutes: 10);
+/// Timeout for model download + install: the web model is Gemma 4 E2B's
+/// GPU export (2.34 GB).
+const kInstallTimeout = Duration(minutes: 20);
 
 /// Platform-aware model configuration for integration tests.
 class TestModelConfig {
   final String url;
   final String filename;
   final ModelFileType fileType;
+  final ModelType modelType;
 
   const TestModelConfig({
     required this.url,
     required this.filename,
     required this.fileType,
+    this.modelType = ModelType.functionGemma,
   });
 
-  /// Default config for current platform:
-  /// - Web/iOS/Android -> .task (MediaPipe)
-  /// - Desktop (macOS/Windows/Linux) -> .litertlm (LiteRT-LM)
-  static TestModelConfig forCurrentPlatform() {
-    if (kIsWeb) return mediapipeConfig;
-    if (Platform.isMacOS || Platform.isWindows || Platform.isLinux) {
-      return litertlmConfig;
-    }
-    return mediapipeConfig; // Android, iOS
-  }
+  /// Default config for current platform: FunctionGemma's .litertlm
+  /// natively, Gemma 4 E2B's GPU export on the web.
+  static TestModelConfig forCurrentPlatform() =>
+      kIsWeb ? webConfig : litertlmConfig;
 
-  /// MediaPipe engine (.task)
-  static const mediapipeConfig = TestModelConfig(
-    url: _taskUrl,
-    filename: 'functiongemma-270M-it.task',
-    fileType: ModelFileType.task,
+  /// LiteRT-LM on the web (.litertlm, GPU export)
+  static const webConfig = TestModelConfig(
+    url: _webUrl,
+    filename: 'gemma-4-E2B-it-gpu.litertlm',
+    fileType: ModelFileType.litertlm,
+    modelType: ModelType.gemma4,
   );
 
   /// LiteRT-LM engine (.litertlm)
@@ -83,15 +85,10 @@ class TestModelConfig {
   );
 
   /// All engine configs to test on current platform.
-  /// Android gets both engines, others get one.
   static List<({TestModelConfig config, String label})>
-  allForCurrentPlatform() {
-    final configs = [(config: forCurrentPlatform(), label: 'default engine')];
-    if (!kIsWeb && Platform.isAndroid) {
-      configs.add((config: litertlmConfig, label: 'LiteRT-LM'));
-    }
-    return configs;
-  }
+  allForCurrentPlatform() => [
+    (config: forCurrentPlatform(), label: 'default engine'),
+  ];
 }
 
 /// Idempotent model installation — skips download if already active.
@@ -111,7 +108,7 @@ Future<void> forceInstallModel(TestModelConfig config) async {
   debugPrint('[Test] Installing model: ${config.filename} from ${config.url}');
 
   await FlutterEdgeAi.installModel(
-        modelType: ModelType.functionGemma,
+        modelType: config.modelType,
         fileType: config.fileType,
       )
       .fromNetwork(config.url)

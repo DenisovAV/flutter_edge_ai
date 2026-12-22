@@ -44,8 +44,7 @@ class InferenceChat {
   /// (`openChat`, `createChat`) reports what the engine resolves for it
   /// ([InferenceModel.resolveChatRequest]), which can differ from what was
   /// asked: a `.litertlm` model loaded without its vision encoder takes none
-  /// whatever was asked, and a MediaPipe web session follows the model's own
-  /// flags. A chat constructed directly reports what it was given.
+  /// whatever was asked. A chat constructed directly reports what it was given.
   final bool supportImage;
 
   /// Whether this chat's session takes audio, as [supportImage] for images.
@@ -208,8 +207,8 @@ class InferenceChat {
       'no tool path: ${modelType.name} on a ${fileType.name} file leaves the '
       'tools to the runtime, and this session '
       '(${session.runtimeType}) has no tool support, so the model never sees '
-      'them and no call is parsed. Use a .litertlm (or, for Gemma 4, a .task) '
-      'model for function calling. Shown once per chat.',
+      'them and no call is parsed. Use a .litertlm model for function '
+      'calling. Shown once per chat.',
     );
   }
 
@@ -280,7 +279,7 @@ class InferenceChat {
 
   /// The session was given the history again (a trim, a rebuild, a
   /// [clearHistory] replay) and no turn has reached the model since.
-  /// LiteRT-LM, ONNX, MediaPipe and built-in AI stage what they are given
+  /// LiteRT-LM, ONNX and built-in AI stage what they are given
   /// until the next turn sends it, so a turn taken back takes the replay
   /// with it, and the session has to be given the history again
   /// ([_rebuildPending]).
@@ -654,7 +653,7 @@ class InferenceChat {
   /// chat replayed its history into a new session (a trim,
   /// `clearHistory(replayHistory:)`), the replay went out with it on engines
   /// that stage what they are given until a turn sends it (LiteRT-LM, ONNX,
-  /// MediaPipe, built-in AI), so the next [addQueryChunk],
+  /// built-in AI), so the next [addQueryChunk],
   /// [generateChatResponse] or [generateChatResponseAsync] first replays the
   /// history into a new session. A rebuild that fails is
   /// that call's error and every later call's, until [clearHistory]; a
@@ -1326,7 +1325,7 @@ class InferenceChat {
   /// chat replayed its history into a new session (a trim,
   /// `clearHistory(replayHistory:)`), the replay went out with it on engines
   /// that stage what they are given until a turn sends it (LiteRT-LM, ONNX,
-  /// MediaPipe, built-in AI), so the next [addQueryChunk],
+  /// built-in AI), so the next [addQueryChunk],
   /// [generateChatResponse] or [generateChatResponseAsync] first replays the
   /// history into a new session. A rebuild that fails is
   /// that call's error and every later call's, until [clearHistory]; a

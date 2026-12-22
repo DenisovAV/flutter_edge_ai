@@ -20,8 +20,7 @@ engine, so register `LiteRtLmEngine()`). These also run on desktop:
   model on macOS (Apple Foundation Models) and Windows (Phi Silica, which needs
   Windows 11 25H2 or later on Copilot+-class hardware and a packaged app).
 
-**There is no MediaPipe engine on desktop.** See
-[Installation](/docs/installation) and [Packages](/docs/packages).
+See [Installation](/docs/installation) and [Packages](/docs/packages).
 
 **Native libraries** are downloaded at build time by the package's build hook,
 checked against a pinned SHA-256, and bundled by Flutter
@@ -31,8 +30,7 @@ into the application.
 <Warning>
 
 **Model format:** the LiteRT-LM engine on desktop accepts only `.litertlm` files.
-MediaPipe `.bin` / `.task` models and the `-web.litertlm` exports do not load
-there. A generic `.litertlm` build runs on every desktop. A build compiled for an
+`.bin` / `.task` models and the `-web.litertlm` exports do not load there. A generic `.litertlm` build runs on every desktop. A build compiled for an
 NPU runs only on that NPU: Intel on Windows x64, Qualcomm on Linux arm64, Apple
 Core AI on macOS 27 (see [NPU](/docs/litertlm#npu)). The
 [Model Registry](/docs/registry) shows where each build runs. (The
@@ -56,7 +54,7 @@ What the LiteRT-LM engine supports:
 ## Requirements
 
 - **Flutter** ≥ 3.47.0
-- **macOS**: Apple Silicon (arm64); 14.0 with `flutter_edge_ai_litertlm` (and so `flutter_edge_ai_speech`) or `flutter_edge_ai_llama`, 12.0 with `flutter_edge_ai_builtin_ai`
+- **macOS**: Apple Silicon (arm64); 14.0 with `flutter_edge_ai_litertlm` (and so `flutter_edge_ai_speech`) or `flutter_edge_ai_llama`, 15.0 with `flutter_edge_ai_mediapipe`, 12.0 with `flutter_edge_ai_builtin_ai`
 - **Windows**: 10/11 64-bit. LiteRT-LM needs no Visual C++ Redistributable
 - **Linux**: glibc ≥ 2.34, libstdc++ ≥ 6.0.30 (Ubuntu 22.04+, Debian 12+, Fedora 36+, RHEL 10+; RHEL 9's libstdc++ is too old)
 - **GPU drivers**: any vendor driver with Vulkan/Metal/DX12 support; without one the engine falls back to the CPU (`LiteRtLmEngine(backendFallback: false)` turns the fallback off)
@@ -119,6 +117,13 @@ product 'flutter-edge-ai-litertlm-product' requires minimum platform version
 
 Native Assets bundles everything the engine needs, with Swift Package Manager on
 or off: there are no companion libraries to stage.
+
+**With `flutter_edge_ai_mediapipe`** (image embeddings) the deployment target is
+**15.0** (Google's vision dylib is built for macOS 15.0; below it the embedder
+refuses to load), and the app must exclude x86_64: add `ARCHS = arm64` and
+`EXCLUDED_ARCHS = x86_64` to `macos/Runner/Configs/AppInfo.xcconfig`, or the
+release build (`flutter build macos`, universal by default) fails in
+`mediapipe_vision`'s build hook, which refuses macos/x64.
 
 **An old Podfile block.** `flutter_edge_ai_litertlm` up to 1.21.3 needed the
 `post_install` block below in `macos/Podfile` when Swift Package Manager was off.

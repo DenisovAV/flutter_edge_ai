@@ -4,8 +4,8 @@
 // Prerequisites: push model to device via adb:
 //   ./scripts/prepare_test_models.sh [device_id]
 //
-// Vision: Android (MediaPipe takes no images on iOS)
-// Audio: LiteRT-LM only — skipped here (.task only in test models)
+// Vision: the .litertlm build on any native platform
+// Audio: not written yet (skipped)
 
 import 'dart:typed_data';
 
@@ -16,7 +16,7 @@ import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'inference_test_helpers.dart';
 
 const _deviceModelDir = '/data/local/tmp/flutter_gemma_test';
-const _gemma3nPath = '$_deviceModelDir/gemma-3n-E2B-it-int4.task';
+const _gemma3nPath = '$_deviceModelDir/gemma-3n-E2B-it-int4.litertlm';
 
 /// Load test image from bundled assets.
 Future<Uint8List> _loadTestImage() async {
@@ -30,7 +30,7 @@ Future<void> _installMultimodalModel() async {
 
   await FlutterEdgeAi.installModel(
     modelType: ModelType.gemmaIt,
-    fileType: ModelFileType.task,
+    fileType: ModelFileType.litertlm,
   ).fromFile(_gemma3nPath).install();
 
   print('[Multimodal] Model installed');
@@ -80,8 +80,8 @@ void main() {
   }, timeout: const Timeout(Duration(minutes: 15)));
 
   testWidgets(
-    'Multimodal: audio (requires LiteRT-LM)',
-    skip: true, // .litertlm not in test models; enable when available
+    'Multimodal: audio',
+    skip: true, // not written yet
     (tester) async {},
     timeout: const Timeout(Duration(minutes: 15)),
   );

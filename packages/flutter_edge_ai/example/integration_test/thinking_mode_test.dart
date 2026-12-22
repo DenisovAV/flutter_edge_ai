@@ -3,7 +3,7 @@
 //
 // Prerequisites:
 //   Push models to device:
-//     adb push deepseek_q8_ekv1280.task /data/local/tmp/flutter_gemma_test/
+//     adb push DeepSeek-R1-Distill-Qwen-1.5B_multi-prefill-seq_q8_ekv4096.litertlm /data/local/tmp/flutter_gemma_test/
 //     adb push gemma-4-E2B-it.litertlm /data/local/tmp/flutter_gemma_test/
 //
 // Tests per model:
@@ -22,7 +22,7 @@ import 'registry_evidence.dart';
 const _deviceModelDir = '/data/local/tmp/flutter_gemma_test';
 
 /// Registry evidence that [check] passed on [model], run on [ran]; the
-/// registry has `.litertlm` builds only, so a MediaPipe `.task` records
+/// registry has `.litertlm` builds only, so another file type records
 /// nothing.
 Future<void> _evidence(
   ThinkingTestModel model,
@@ -48,7 +48,7 @@ class ThinkingTestModel {
     required this.name,
     required this.filePath,
     required this.modelType,
-    this.fileType = ModelFileType.task,
+    this.fileType = ModelFileType.litertlm,
     this.temperature = 1.0,
     this.topK = 64,
     this.topP = 0.95,
@@ -59,7 +59,8 @@ class ThinkingTestModel {
 const _testModels = [
   ThinkingTestModel(
     name: 'DeepSeek R1 1.5B',
-    filePath: '$_deviceModelDir/deepseek_q8_ekv1280.task',
+    filePath:
+        '$_deviceModelDir/DeepSeek-R1-Distill-Qwen-1.5B_multi-prefill-seq_q8_ekv4096.litertlm',
     modelType: ModelType.deepSeek,
     temperature: 0.6,
     topK: 40,
@@ -69,7 +70,6 @@ const _testModels = [
     name: 'Gemma 4 E2B',
     filePath: '$_deviceModelDir/gemma-4-E2B-it.litertlm',
     modelType: ModelType.gemmaIt,
-    fileType: ModelFileType.litertlm,
     maxTokens: 2048,
   ),
 ];
@@ -88,7 +88,7 @@ void main() {
     group(model.name, () {
       setUpAll(() {
         if (!Platform.isAndroid) {
-          fail('Test requires Android with .litertlm/.task models');
+          fail('Test requires Android with .litertlm models');
         }
         if (!File(model.filePath).existsSync()) {
           fail(

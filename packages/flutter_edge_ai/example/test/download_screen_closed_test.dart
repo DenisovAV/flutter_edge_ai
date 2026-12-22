@@ -20,8 +20,8 @@ import 'package:material_ui/material_ui.dart';
 class _BlockedService extends ModelDownloadService {
   _BlockedService({this.askFirst = false})
     : super(
-        modelUrl: 'https://example.com/m.task',
-        modelFilename: 'm.task',
+        modelUrl: 'https://example.com/m.litertlm',
+        modelFilename: 'm.litertlm',
         licenseUrl: '',
         modelType: ModelType.gemma4,
       );
@@ -86,11 +86,11 @@ void main() {
   /// The two download screens, each with the service the test drives.
   final screens = <String, Widget Function(_BlockedService)>{
     'ModelDownloadScreen': (service) => ModelDownloadScreen(
-      model: Model.gemma4_E2B_web,
+      model: Model.gemma4_E2B_litertlm,
       downloadService: service,
     ),
     'UniversalDownloadScreen': (service) => UniversalDownloadScreen(
-      model: Model.gemma4_E2B_web,
+      model: Model.gemma4_E2B_litertlm,
       inferenceDownloadService: service,
     ),
   };

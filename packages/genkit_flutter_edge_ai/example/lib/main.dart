@@ -1,7 +1,6 @@
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_embeddings/flutter_edge_ai_embeddings.dart';
 import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart';
-import 'package:flutter_edge_ai_mediapipe/flutter_edge_ai_mediapipe.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_state.dart';
@@ -13,11 +12,12 @@ import 'screens/tools_screen.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // flutter_gemma 1.0.0: engines and embedding backends are opt-in. Register
-  // the providers from the packages this example depends on — MediaPipe for
-  // .task/.bin models, LiteRT-LM for .litertlm models, and the LiteRT
-  // embedding backend for the embeddings demo.
+  // the providers from the packages this example depends on — LiteRT-LM for
+  // .litertlm models, and the LiteRT embedding backend for the embeddings
+  // demo. The web model is 2.34 GB, past the 2 GiB a cacheApi install takes.
   await FlutterEdgeAi.initialize(
-    inferenceEngines: const [LiteRtLmEngine(), MediaPipeEngine()],
+    webStorageMode: WebStorageMode.streaming,
+    inferenceEngines: const [LiteRtLmEngine()],
     embeddingBackends: const [LiteRtEmbeddingBackend()],
     embeddingTokenizers: const [GemmaEmbeddingTokenizers()],
   );

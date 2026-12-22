@@ -574,8 +574,8 @@ works for each:
 * **use the model the OS already has** — `flutter-edge-ai-builtin-ai`
 * **pick one of N options, or say "none of these"** — `flutter-edge-ai-decisions`
 * **measure process memory on Android, iOS, macOS, Linux and Windows** — `flutter-edge-ai-diagnostics`
-* **run `.task` or ONNX models** — `flutter-edge-ai-mediapipe`,
-  `flutter-edge-ai-onnx`
+* **embed images with MediaPipe, or run ONNX models** —
+  `flutter-edge-ai-mediapipe`, `flutter-edge-ai-onnx`
 
 ### Reference
 

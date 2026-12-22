@@ -36,8 +36,8 @@ a model from Hugging Face, sessions, streaming, and the platform setup.
 
 ```yaml
 dependencies:
-  flutter_edge_ai: ^2.9.4
-  flutter_edge_ai_litertlm: ^1.25.0
+  flutter_edge_ai: ^2.9.5
+  flutter_edge_ai_litertlm: ^1.25.1
 ```
 
 ```dart
@@ -50,12 +50,13 @@ await FlutterEdgeAi.initialize(
 ```
 
 `LiteRtLmEngine` handles `ModelFileType.litertlm` models. Pass it alongside
-other engines (e.g. `MediaPipeEngine` from `flutter_edge_ai_mediapipe`) if your
-app uses both formats. Flutter 3.47 or later.
+other engines (e.g. `OnnxEngine` from `flutter_edge_ai_onnx`) if your app uses
+other formats too. Flutter 3.47 or later.
 
 Install `.litertlm` files with `fileType: ModelFileType.litertlm`:
-`installModel` defaults to `ModelFileType.task`, which routes the file to
-MediaPipe.
+`installModel` defaults to `ModelFileType.task`, which no engine opens since
+`flutter_edge_ai_mediapipe` 2.0.0 removed its `.task` engine (its 1.4.x line
+keeps it).
 
 **The model catalog.** `LiteRtLmModels` (language models) and `LiteRtEmbedders`
 list every LiteRT build this package offers, each pinned to a Hugging Face
@@ -911,7 +912,7 @@ On Windows a large Intel NPU bundle may copy its weights to
 `%TEMP%\litert_ov_bank_<hex>.bin` at every load (5.55 GB for Gemma 4 12B), so
 keep that much disk free. The close deletes the copy, and the next Intel NPU
 load deletes what an app left behind
-([Desktop → Windows NPU](https://flutteredge.ai/docs/desktop)).
+([Desktop → Windows NPU](https://flutteredge.ai/docs/desktop#windows-npu)).
 
 On macOS, App Nap makes an app in the background generate and embed several
 times slower. To work in the background, hold an activity for the duration:

@@ -425,15 +425,13 @@ base class OnnxWebInferenceModel extends InferenceModel {
       throw UnsupportedError(
         'LoRA weights are not supported on the ONNX web (Transformers.js) '
         'path (loraPath=$loraPath): Transformers.js loads no adapter. Native '
-        'ORT-GenAI takes an .onnx_adapter; on the web, use a MediaPipe '
-        '.task model with LoRA weights.',
+        'ORT-GenAI takes an .onnx_adapter; on the web, remove loraPath.',
       );
     }
     if (enableVisionModality == true || enableAudioModality == true) {
       throw UnsupportedError(
         'Vision/audio modalities are not supported on the ONNX web '
-        '(Transformers.js) session (v1, text-only). Use a MediaPipe .task '
-        'or .litertlm model.',
+        '(Transformers.js) session (v1, text-only). Use a .litertlm model.',
       );
     }
     if (enableThinking && kDebugMode) {
@@ -674,8 +672,7 @@ base class OnnxWebSession extends InferenceModelSession {
         message.videoFrames.isNotEmpty) {
       throw UnsupportedError(
         'Image/audio/video input is not supported on the ONNX web '
-        '(Transformers.js) session (v1, text-only). Use a MediaPipe .task '
-        'or .litertlm model.',
+        '(Transformers.js) session (v1, text-only). Use a .litertlm model.',
       );
     }
   }

@@ -351,7 +351,8 @@ version number.
 > missed. mediapipe `1.0.3` shipped to pub.dev still broken, so every `.task`
 > user on AGP 9 kept hitting the crash the core fix was supposed to close.
 > (#440 later deleted the guard entirely — the plugins no longer apply KGP at
-> all. The duplication lesson stands; the pattern to grep has changed.)
+> all — and mediapipe 2.0.0 deleted its `android/`. The duplication lesson
+> stands; the pattern to grep has changed.)
 
 **Before finalizing, grep the pattern you changed across ALL packages** and
 confirm every copy is patched (or provably N/A):
@@ -362,18 +363,19 @@ grep -rnE "^\s*(apply plugin: .kotlin-android|ext\.kotlin_version|classpath .*ko
   packages/*/android/build.gradle   # post-#440 this must return NOTHING
 ```
 Shared-code hotspots to sweep, per fix type:
-- **Android Gradle** — `packages/*/android/build.gradle`. THREE packages have
-  one: `flutter_edge_ai`, `flutter_edge_ai_mediapipe`, `flutter_edge_ai_builtin_ai`.
-  Sweep `compileSdk`, `minSdkVersion`, the AGP classpath, and the
-  `kotlin { compilerOptions { jvmTarget } }` block — which must stay
-  byte-identical across all three (#360, #440).
+- **Android Gradle** — `packages/*/android/build.gradle`: `flutter_edge_ai` and
+  `flutter_edge_ai_any` (mediapipe has none since 2.0.0, builtin_ai since 0.3.0).
+  Sweep `compileSdk`, `minSdkVersion`, the AGP classpath, and core's
+  `kotlin { compilerOptions { jvmTarget } }` block; a package that adds Kotlin
+  copies that block byte for byte (#360, #440).
 - **Native hook** — `packages/litertlm_dart/hook/build.dart` (the only
   hook that owns the LiteRT-LM bundle — `flutter_edge_ai_onnx` owns the ORT one and
   `flutter_edge_ai_sqlite` the sqlite-vec one): the `_litertlmBundle` `version:` and `checksums:`
   fields, `_cacheBaseDir()` cache-busting, `stage()` Apple-only guard.
 - **Apple manifests** — `find packages -name '*.podspec' -not -path '*/example/*'`
-  finds all THREE (core ios, core macos, mediapipe ios — builtin_ai has none
-  since it moved onto flutter_local_ai); the `packages/*/ios/*.podspec` glob
+  finds all FOUR (core ios, core macos, litertlm macos, and mediapipe ios, which
+  since 2.0.0 carries only the privacy manifest — builtin_ai has none since it
+  moved onto flutter_local_ai); the `packages/*/ios/*.podspec` glob
   silently misses `macos/`. Sweep `s.version`, min-iOS/osx, dep pins, `vtool`
   minos on any bundled dylib — and the two `Package.swift` (core ios, core
   macos), whose platform floors must match their podspec.
@@ -472,7 +474,7 @@ Always:
 | File | Field | Note |
 |------|-------|------|
 | `pubspec.yaml` | `version:` | the plugin version (e.g. `0.14.1`) |
-| podspecs — **all three**, they drift independently | `s.version` | match the owning package's version. `packages/flutter_edge_ai/ios/flutter_edge_ai.podspec`, `packages/flutter_edge_ai/macos/flutter_edge_ai.podspec`, `packages/flutter_edge_ai_mediapipe/ios/flutter_edge_ai_mediapipe.podspec`. Verify with the loop below rather than by eye — core's iOS and macOS podspecs were four and five releases behind when this was last checked. |
+| podspecs — **all four**, they drift independently | `s.version` | match the owning package's version. `packages/flutter_edge_ai/ios/flutter_edge_ai.podspec`, `packages/flutter_edge_ai/macos/flutter_edge_ai.podspec`, `packages/flutter_edge_ai_litertlm/macos/flutter_edge_ai_litertlm.podspec`, `packages/flutter_edge_ai_mediapipe/ios/flutter_edge_ai_mediapipe.podspec`. Verify with the loop below rather than by eye — core's iOS and macOS podspecs were four and five releases behind when this was last checked. |
 
 ```bash
 for ps in packages/*/{ios,macos,darwin}/*.podspec; do
@@ -1046,7 +1048,7 @@ Map the change to the skill that covers it:
 |------|-------|
 | registry, install, `ModelFileType`, `maxTokens`, sessions, chat, the `.litertlm` engine, backends, platform setup | `flutter-edge-ai-inference` (+ `references/platform-setup.md`) |
 | function calling | `flutter-edge-ai-function-calling` |
-| `.task`/`.bin`, MediaPipe web | `flutter-edge-ai-mediapipe` |
+| MediaPipe Tasks connector (image embedder) | `flutter-edge-ai-mediapipe` |
 | ONNX / ORT-GenAI | `flutter-edge-ai-onnx` |
 | the OS built-in model | `flutter-edge-ai-builtin-ai` |
 | STT, TTS, `VoiceSession` | `flutter-edge-ai-speech` |

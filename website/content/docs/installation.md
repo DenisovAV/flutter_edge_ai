@@ -14,17 +14,19 @@ formats and features you need.
 
 ```
 dependencies:
-  flutter_edge_ai: ^2.9.4                      # Core — always required (no engine on its own); needs Flutter 3.47
+  flutter_edge_ai: ^2.9.5                      # Core — always required (no engine on its own); needs Flutter 3.47
 
   # Inference engines — add at least one:
-  flutter_edge_ai_litertlm: ^1.25.0            # .litertlm models (FFI; mobile + desktop + web) + LiteRtEmbeddingBackend
-  flutter_edge_ai_mediapipe: ^1.4.0            # .task / .bin models (MediaPipe; mobile + web) — needs Flutter 3.47
+  flutter_edge_ai_litertlm: ^1.25.1            # .litertlm models (FFI; mobile + desktop + web) + LiteRtEmbeddingBackend
   flutter_edge_ai_builtin_ai: ^0.6.0           # OS system models — Gemini Nano (Android) / Apple FM (iOS 26+/macOS 26+) / Windows AI Foundry / Chrome Prompt API (Web) — needs Flutter 3.47
-  flutter_edge_ai_onnx: ^0.11.0                 # ONNX models — ORT-GenAI (FFI, native) / Transformers.js (web) + OnnxEmbeddingBackend
+  flutter_edge_ai_onnx: ^0.11.1                 # ONNX models — ORT-GenAI (FFI, native) / Transformers.js (web) + OnnxEmbeddingBackend
   flutter_edge_ai_llama: ^0.6.0                # .gguf models — llama.cpp through llamadart, + LlamaEmbeddingBackend (EmbeddingGemma 2 text, native and web) (see /docs/llama)
 
   # Optional — text-embedding tokenizer implementations (.tflite / .onnx models; an EmbeddingGemma 2 .litertlm needs none):
   flutter_edge_ai_embeddings: ^2.3.3           # embedding tokenizer implementations (Gemma SentencePiece, BERT WordPiece), registered via embeddingTokenizers: (needs a backend, e.g. LiteRtEmbeddingBackend above)
+
+  # Optional — image embeddings with Google's MediaPipe Image Embedder:
+  flutter_edge_ai_mediapipe: ^2.0.0            # MediaPipeEmbeddingBackend (Android, iOS, macOS 15+, web) — needs Flutter 3.47.5
 
   # Optional — independent RAG orchestration plus one storage provider:
   flutter_edge_ai_rag: ^1.3.2               # RagIndex, profiles, filters — needs Flutter 3.47
@@ -47,7 +49,6 @@ dependencies:
 | You want to… | Add |
 |---|---|
 | Run `.litertlm` models on any platform, desktop included (see [Models](/docs/models)) | `flutter_edge_ai_litertlm` |
-| Run `.task` / `.bin` models on mobile and web (see [Models](/docs/models)); MediaPipe is maintenance-only, so prefer `.litertlm` in new apps | `flutter_edge_ai_mediapipe` |
 | Run the OS system model with no download (Gemini Nano / Apple FM / Windows AI Foundry / the browser Prompt API) | `flutter_edge_ai_builtin_ai` |
 | Run ONNX models — ORT-GenAI (native) or Transformers.js (Web) | `flutter_edge_ai_onnx` |
 | Run `.gguf` models (llama.cpp) | `flutter_edge_ai_llama` (see [setup](/docs/llama)) |
@@ -57,6 +58,7 @@ dependencies:
 | Generate text embeddings with EmbeddingGemma 2 (`.gguf`) | `flutter_edge_ai_llama` (`LlamaEmbeddingBackend`), no tokenizer package; on iOS/macOS also `llamadart_llama_cpp_flutter`; see [llama.cpp](/docs/llama) |
 | Generate text embeddings with EmbeddingGemma 1 / Gecko (`.tflite`) | `flutter_edge_ai_embeddings` + `flutter_edge_ai_litertlm` (`LiteRtEmbeddingBackend`) |
 | Generate text embeddings from ONNX/ORT models | `flutter_edge_ai_embeddings` + `flutter_edge_ai_onnx` (`OnnxEmbeddingBackend`) |
+| Embed images with Google's MediaPipe Image Embedder | `flutter_edge_ai_mediapipe` (`MediaPipeEmbeddingBackend`, see [MediaPipe](/docs/mediapipe)) |
 | On-device RAG on native, fastest (Android/iOS/desktop) | `flutter_edge_ai_rag` + `flutter_edge_ai_qdrant` |
 | On-device RAG on web, or a portable/exact store on any platform | `flutter_edge_ai_rag` + `flutter_edge_ai_sqlite` (Flutter 3.47+) |
 | A RAG store that syncs between one user's devices (experimental, native, LAN only for now) | `flutter_edge_ai_rag` + `flutter_edge_ai_any` (Flutter 3.47+) |
@@ -89,7 +91,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_embeddings/flutter_edge_ai_embeddings.dart';
 import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart';
-import 'package:flutter_edge_ai_mediapipe/flutter_edge_ai_mediapipe.dart';
 import 'package:flutter_edge_ai_builtin_ai/flutter_edge_ai_builtin_ai.dart';
 import 'package:flutter_edge_ai_speech/flutter_edge_ai_speech.dart';
 
@@ -100,7 +101,6 @@ void main() async {
     // Inference engines — add the ones whose packages you depend on:
     inferenceEngines: const [
       LiteRtLmEngine(),     // flutter_edge_ai_litertlm  — .litertlm models
-      MediaPipeEngine(),    // flutter_edge_ai_mediapipe — .task / .bin models
       BuiltInAiEngine(),    // flutter_edge_ai_builtin_ai — Gemini Nano / Apple FM
     ],
     // Optional — embeddings (also usable by an independent RAG index):
@@ -139,20 +139,21 @@ void main() async {
 | Parameter | Provided by | Notes |
 |---|---|---|
 | `inferenceEngines: [LiteRtLmEngine()]` | `flutter_edge_ai_litertlm` | `.litertlm` (mobile + desktop + web) |
-| `inferenceEngines: [MediaPipeEngine()]` | `flutter_edge_ai_mediapipe` | `.task` / `.bin` (mobile + web) |
 | `inferenceEngines: [OnnxEngine()]` | `flutter_edge_ai_onnx` | ONNX models — ORT-GenAI (FFI: macOS arm64, Linux x64, Windows x64, Windows ARM64, Android arm64, iOS arm64) or Transformers.js (Web) |
 | `inferenceEngines: [BuiltInAiEngine()]` | `flutter_edge_ai_builtin_ai` | the OS model, `ModelFileType.builtIn` (Android, iOS, macOS, Windows, Web) |
 | `inferenceEngines: [LlamaEngineProvider()]` | `flutter_edge_ai_llama` | `.gguf` models via llama.cpp, `ModelFileType.gguf` (mobile + desktop + web) — [llama.cpp](/docs/llama) |
 | `embeddingBackends: [LiteRtEmbeddingBackend()]` | `flutter_edge_ai_litertlm` | embeddings: EmbeddingGemma 2 `.litertlm` (text, images, audio; native and WebGPU) and `.tflite` models |
 | `embeddingBackends: [OnnxEmbeddingBackend()]` | `flutter_edge_ai_onnx` | text embeddings from ONNX/ORT models |
+| `embeddingBackends: [MediaPipeEmbeddingBackend(usageLogging: GoogleUsageLogging.acknowledged)]` | `flutter_edge_ai_mediapipe` | image embeddings (Google's Image Embedder; Android, iOS, macOS 15+, web) |
 | `embeddingBackends: [LlamaEmbeddingBackend()]` | `flutter_edge_ai_llama` | EmbeddingGemma 2 `.gguf` text embeddings, native and web (automatic placement: GPU on Apple silicon and iOS devices; CPU on Android, iOS simulators and macOS x64; Linux and Windows the SDK's own choice, Vulkan where available); the GGUF carries its own tokenizer — see [llama.cpp](/docs/llama) |
 | `embeddingTokenizers: [GemmaEmbeddingTokenizers()]` | `flutter_edge_ai_embeddings` | required by `LiteRtEmbeddingBackend` and `OnnxEmbeddingBackend` for `.tflite` and `.onnx` models — on the web for `.onnx` only, since LiteRT.js tokenizes `.tflite` in the browser; an EmbeddingGemma 2 `.litertlm` carries its own tokenizer |
 | `sttBackends: [LiteRtSttBackend()]` | `flutter_edge_ai_speech` | speech-to-text (native only) |
 | `ttsBackends: [LiteRtTtsBackend()]` | `flutter_edge_ai_speech` | text-to-speech (native only) |
 
-Add only the runtimes you ship. Passing both `LiteRtLmEngine()` and
-`MediaPipeEngine()` lets one app run both formats — the registry routes each
-model to the engine that handles its file type. For RAG, register
+Add only the runtimes you ship. Passing several engines lets one app run
+several formats — the registry routes each model to the engine that handles
+its file type. No engine runs `.task` / `.bin` models since
+`flutter_edge_ai_mediapipe` 2.0.0 (see [MediaPipe](/docs/mediapipe#removed-in-200)). For RAG, register
 `SqliteVectorStoreProvider()` or `QdrantVectorStoreProvider()` on a separate
 `FlutterEdgeAiRag` instance; see [Embeddings & RAG](/docs/embeddings-and-rag).
 
@@ -187,18 +188,23 @@ Complete platform-specific setup before running a model.
 
 ### iOS
 
-Required by any engine package: `flutter_edge_ai_litertlm`, `flutter_edge_ai_mediapipe`,
+Required by any of these packages: `flutter_edge_ai_litertlm`, `flutter_edge_ai_mediapipe`,
 `flutter_edge_ai_onnx`, `flutter_edge_ai_llama`, `flutter_edge_ai_builtin_ai` and/or
 `flutter_edge_ai_speech`.
 
-**Set the minimum iOS version to 15.0** — or **16.0** if your app depends on
-`flutter_edge_ai_mediapipe`, which needs MediaPipe GenAI, **16.4** with
+**Set the minimum iOS version to 15.0** — or **16.4** with
 `flutter_edge_ai_llama`, whose llama.cpp companion needs it, and **15.1** with
 `flutter_edge_ai_onnx`, whose iOS ONNX Runtime is built for it. Core,
-`flutter_edge_ai_litertlm` and embeddings build from 15.0.
+`flutter_edge_ai_litertlm`, `flutter_edge_ai_mediapipe` and embeddings build
+from 15.0.
 
 On **macOS** the minimum is **14.0** with `flutter_edge_ai_litertlm` (and so
-speech) or `flutter_edge_ai_llama`, and **12.0** with `flutter_edge_ai_builtin_ai`.
+speech) or `flutter_edge_ai_llama`, **15.0** with `flutter_edge_ai_mediapipe`,
+and **12.0** with `flutter_edge_ai_builtin_ai`. A macOS app with
+`flutter_edge_ai_mediapipe` must also exclude x86_64: add `ARCHS = arm64` and
+`EXCLUDED_ARCHS = x86_64` to `macos/Runner/Configs/AppInfo.xcconfig`, or the
+release build (universal by default) fails in `mediapipe_vision`'s build hook,
+which refuses macos/x64.
 
 **Where you set it depends on the dependency manager.** Swift Package Manager is the
 default, and an SPM-only app has no `Podfile` at all: set the **iOS Deployment
@@ -208,7 +214,7 @@ Target** on the Runner target in Xcode. Neither iOS nor macOS needs a Podfile st
 `Podfile`; set the platform there as well:
 
 ```
-platform :ios, '16.0'   # 15.0 if the app does not use flutter_edge_ai_mediapipe
+platform :ios, '15.0'
 ```
 
 Declare `platform` only once — CocoaPods rejects a second one with
@@ -303,23 +309,9 @@ The build then downloads the vendor's libraries and bundles them. Without the fl
 the bundle is refused with a message that says how to enable it. Devices, licences,
 sizes and offline builds: [LiteRT-LM → NPU](/docs/litertlm#npu).
 
-**ProGuard/R8 (only if you use `flutter_edge_ai_mediapipe`):** the package ships
-its own consumer ProGuard rules, so a release build needs no rules in your app.
-If a release build fails at run time with `UnsatisfiedLinkError` or a
-missing MediaPipe class, add to your `proguard-rules.pro`:
-
-```
-# MediaPipe
--keep class com.google.mediapipe.** { *; }
-
-# Protocol Buffers
--keep class com.google.protobuf.** { *; }
--dontwarn com.google.protobuf.**
-```
-
 <Info>
 
-`flutter_edge_ai_litertlm` is delivered as a Native-Assets dylib (no MediaPipe Java
+`flutter_edge_ai_litertlm` is delivered as a Native-Assets dylib (no Java
 classes), so it needs no ProGuard rules.
 
 </Info>
@@ -338,14 +330,12 @@ the Kotlin Gradle plugin itself.
 
 #### Android architecture support
 
-MediaPipe text inference (`.task` / `.bin`) works on `arm64-v8a`, `x86_64`, and
-`armeabi-v7a`. Everything backed by `libLiteRtLm` (`.litertlm` inference,
+Everything backed by `libLiteRtLm` (`.litertlm` inference,
 including its vision and audio input, embedding via LiteRT FFI, speech) is
 **`arm64-v8a` only**:
 
 | Android feature | arm64-v8a | x86_64 | armeabi-v7a |
 |---|:---:|:---:|:---:|
-| Text inference (`.task` / `.bin`) | ✅ | ✅ | ✅ |
 | `.litertlm` (FFI) | ✅ | ❌ | ❌ |
 | Embedding (LiteRT FFI) | ✅ | ❌ | ❌ |
 | Speech STT + TTS (LiteRT FFI) | ✅ | ❌ | ❌ |
@@ -376,14 +366,16 @@ android {
 Anything backed by `libLiteRtLm.so` on Android — `.litertlm` inference,
 embeddings, and speech (STT + TTS) — requires **minSdk 30**: the library depends on
 API 30+ Bionic syscalls (`pthread_cond_clockwait`, `sem_clockwait`) that cannot
-be shimmed on older devices. MediaPipe `.task` models work on lower API levels.
+be shimmed on older devices. `flutter_edge_ai_mediapipe` 2.0.0 needs **minSdk 28**
+(Google's vision libraries are built for Android 9) and runs on `arm64-v8a`
+only.
 
 </Warning>
 
 ### Web
 
-On web, MediaPipe ignores `preferredBackend` and always runs on the GPU
-(WebGPU); ONNX honours `PreferredBackend.cpu` by pinning WASM.
+On web, LiteRT-LM runs on the GPU (WebGPU); ONNX honours
+`PreferredBackend.cpu` by pinning WASM.
 
 **Every web app** needs flutter_edge_ai's model storage helpers. Copy `cache_api.js`
 and `opfs_helper.js` from the `flutter_edge_ai` package's `web/` directory into
@@ -398,15 +390,8 @@ them in `web/index.html` by adding the following within the `<head>` section:
 
 Then add the CDN script(s) for the **engine package(s) you use**.
 
-**`flutter_edge_ai_mediapipe`** (`.task` / `-web.task` models):
-
-```
-<script type="module">
-import { FilesetResolver, LlmInference } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-genai@0.10.30';
-window.FilesetResolver = FilesetResolver;
-window.LlmInference = LlmInference;
-</script>
-```
+**`flutter_edge_ai_mediapipe`** (image embeddings) needs no script: its
+runtime is loaded by `mediapipe_core` (see [MediaPipe](/docs/mediapipe#platform-setup)).
 
 **`flutter_edge_ai_litertlm`** (`.litertlm` language models and EmbeddingGemma 2
 embedders; early preview, on `@litert-lm/core` 0.21.0). Import exactly this
@@ -491,9 +476,8 @@ Cross-Origin-Embedder-Policy: require-corp
 
 <Info>
 
-**Model compatibility:** mobile `.task` models often don't work on web, and
-native `.litertlm` models never do — use the `-web.task` (MediaPipe) build, or
-for LiteRT-LM a build made for the web: `LiteRtLmModels.gemma4E2bIt.webGpu`
+**Model compatibility:** native `.litertlm` models never work on web — use a
+build made for the web: `LiteRtLmModels.gemma4E2bIt.webGpu`
 for Gemma 4 E2B. The older `-web.litertlm` exports of Gemma 4 E2B and E4B are
 withheld (see [Migration](/docs/migration)).
 
@@ -508,10 +492,11 @@ package's Native-Assets hook (no manual download/bundling). **`flutter_edge_ai_o
 ([llama.cpp](/docs/llama), `.gguf`) also run on all three desktop OSes
 (macOS/Windows/Linux), and the OS built-in model is available via
 **`flutter_edge_ai_builtin_ai`** on **macOS** and **Windows**
-([Built-in AI](/docs/builtin-ai)), not on Linux. There is no MediaPipe engine on desktop: `.task` /
-`.bin` models are **NOT compatible** with desktop.
+([Built-in AI](/docs/builtin-ai)), not on Linux.
 
-**macOS:** a deployment target of 14.0, with Swift Package Manager on or off.
+**macOS:** a deployment target of 14.0 (15.0 with `flutter_edge_ai_mediapipe`,
+which also needs `ARCHS = arm64` and `EXCLUDED_ARCHS = x86_64`), with Swift
+Package Manager on or off.
 
 See [Desktop Support](/docs/desktop) for the full per-platform reference (macOS
 deployment target, entitlements, Windows DLL loading — no VC++
@@ -525,15 +510,12 @@ with a typed error.
 
 | Platform | Supported architecture | Not supported |
 |---|---|---|
-| Android | `arm64-v8a` (full) | `armeabi-v7a`, `x86_64` ¹ |
+| Android | `arm64-v8a` (full) | `armeabi-v7a`, `x86_64` |
 | iOS device | `arm64` | — |
 | iOS Simulator | `arm64` (Apple Silicon Mac) | `x86_64` (Intel Mac) |
 | macOS | `arm64` (Apple Silicon) | `x86_64` (Intel Mac) |
 | Linux | `x86_64`, `arm64` | — |
 | Windows | `x86_64` | `arm64` |
-
-¹ MediaPipe text inference also works on Android `x86_64` / `armeabi-v7a` (see
-the Android section above).
 
 `flutter_edge_ai_onnx` also runs on Windows ARM64 (and has no Linux arm64
 build), and `flutter_edge_ai_llama` follows llamadart's targets (its Android

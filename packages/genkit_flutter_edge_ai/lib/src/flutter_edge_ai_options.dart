@@ -14,7 +14,7 @@ part 'flutter_edge_ai_options.g.dart';
 abstract class $FlutterEdgeAiModelOptions {
   /// Cap on the tokens generated for one reply, passed to
   /// `openChat(maxOutputTokens:)`; at most the loaded model's context window.
-  /// `.litertlm` models honour it; MediaPipe ignores it.
+  /// `.litertlm` models honour it.
   @IntegerField(minimum: 1)
   int? get maxOutputTokens;
 

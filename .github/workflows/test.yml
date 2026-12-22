@@ -285,14 +285,6 @@ jobs:
         working-directory: packages/flutter_edge_ai/example
         run: flutter build apk --release
 
-      # The connector's JVM unit tests (EngineFactoryTest, FlowFactoryTest,
-      # ReleaseGateTest). They run here because the APK build above generates
-      # the Gradle wrapper and local.properties; a failing test fails the job.
-      # Core's android module has no unit tests.
-      - name: Test flutter_edge_ai_mediapipe Android unit tests
-        working-directory: packages/flutter_edge_ai/example/android
-        run: ./gradlew :flutter_edge_ai_mediapipe:testDebugUnitTest --no-daemon
-
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -335,7 +327,6 @@ jobs:
       - name: Build example iOS (no signing)
         working-directory: packages/flutter_edge_ai/example
         run: flutter build ios --release --no-codesign
-        continue-on-error: true
 
   build-example-macos:
     runs-on: macos-latest
@@ -369,14 +360,6 @@ jobs:
       - name: Test flutter_edge_ai_litertlm (macOS-only suites included)
         working-directory: packages/flutter_edge_ai_litertlm
         run: flutter test
-
-      # The turn rules of the iOS plugin, against a fake of MediaPipe.
-      - name: Test flutter_edge_ai_mediapipe iOS session rules
-        working-directory: packages/flutter_edge_ai_mediapipe/ios
-        run: |
-          swiftc -swift-version 5 -parse-as-library Classes/InferenceSession.swift \
-            Tests/inference_session_test.swift -o "$RUNNER_TEMP/inference_session_test"
-          "$RUNNER_TEMP/inference_session_test"
 
       - name: Test litertlm_dart (macOS-only suites included)
         working-directory: packages/litertlm_dart
@@ -441,6 +424,17 @@ jobs:
             exit 1
           fi
           echo "OK: LiteRtLm links no companion."
+
+      # A release build is universal unless the app excludes x86_64, and
+      # mediapipe_vision's hook refuses macos/x64: the example's
+      # AppInfo.xcconfig sets ARCHS = arm64. This step keeps that true.
+      - name: Build example macOS (release)
+        working-directory: packages/flutter_edge_ai/example
+        run: flutter build macos --release
+        env:
+          FLUTTER_XCODE_CODE_SIGNING_ALLOWED: 'NO'
+          FLUTTER_XCODE_CODE_SIGNING_REQUIRED: 'NO'
+          FLUTTER_XCODE_CODE_SIGN_IDENTITY: ''
 
   # The Windows reader calls kernel32 through dart:ffi; the host group of
   # test/windows_memory_test.dart is skipped everywhere else, so this job is

@@ -30,9 +30,8 @@ import io.flutter.plugin.common.MethodChannel
  * Hosts the shared "flutter_gemma_bundled" MethodChannel used by core
  * file-ops (copyAssetToFile) and litertlm NPU dispatch
  * (prepareNpuDispatchDir; the legacy getNativeLibraryDir →
- * extractNpuLibsIfNeeded stays for older litertlm versions). MediaPipe (.task)
- * inference lives in the flutter_edge_ai_mediapipe package
- * (FlutterEdgeAiMediaPipePlugin + its PlatformService HostApi).
+ * extractNpuLibsIfNeeded stays for older litertlm versions). No inference
+ * engine runs here: every engine is an opt-in package.
  */
 class FlutterEdgeAiPlugin: FlutterPlugin {
   private lateinit var bundledChannel: MethodChannel

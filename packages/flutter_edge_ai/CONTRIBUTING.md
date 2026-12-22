@@ -2,7 +2,7 @@
 
 First off, **thank you** for considering contributing to `flutter_edge_ai`! 🎉
 
-This project brings on-device AI to Flutter on Android, iOS, Web, macOS, Windows and Linux — LLM inference with any model a registered engine runs, through pluggable engines (LiteRT-LM, MediaPipe, ONNX Runtime, llama.cpp, the OS's own models), plus embeddings, RAG, speech and agent skills. Your contributions help make AI more accessible and privacy-preserving for everyone.
+This project brings on-device AI to Flutter on Android, iOS, Web, macOS, Windows and Linux — LLM inference with any model a registered engine runs, through pluggable engines (LiteRT-LM, ONNX Runtime, llama.cpp, the OS's own models), plus embeddings, RAG, speech and agent skills. Your contributions help make AI more accessible and privacy-preserving for everyone.
 
 ---
 
@@ -259,7 +259,7 @@ If you're working on desktop support:
 If you're working on web support:
 
 1. **Understand web limitations:**
-   - MediaPipe and LiteRT-LM run on the GPU (WebGPU); ONNX also runs on CPU (WASM)
+   - LiteRT-LM runs on the GPU (WebGPU); ONNX also runs on CPU (WASM)
    - Models stored in the Cache API (default) or OPFS (`WebStorageMode.streaming`)
    - No local file system access
 
@@ -274,7 +274,7 @@ If you're working on mobile:
 
 1. **Test on both platforms:**
    - Android (various API levels)
-   - iOS (15.0+; 16.0+ when `flutter_edge_ai_mediapipe` is in the app)
+   - iOS (15.0+)
 
 2. **Consider memory constraints:**
    - Large models may not work on low-end devices

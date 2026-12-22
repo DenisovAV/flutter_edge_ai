@@ -11,6 +11,8 @@ import 'package:flutter_edge_ai/src/lifecycle/core_closer.dart'
 import 'package:flutter/foundation.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/registry/engine_registry.dart';
+import 'package:flutter_edge_ai/src/registry/multi_model_engine.dart'
+    show noInferenceEngineError;
 import 'package:flutter_edge_ai/src/registry/stt_registry.dart';
 import 'package:flutter_edge_ai/src/registry/runtime_config.dart';
 import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
@@ -193,22 +195,15 @@ class FlutterEdgeAiWeb extends FlutterEdgeAiPlugin {
         params: requestedParams,
         build: () async {
           // Engine selection routes through [EngineRegistry] (probe-chain), as on
-          // mobile and desktop: .task → MediaPipe, .litertlm → LiteRT-LM, from
-          // their own packages via FlutterEdgeAi.initialize(inferenceEngines: ...).
+          // mobile and desktop: each engine claims its own file types, from
+          // its own package via FlutterEdgeAi.initialize(inferenceEngines: ...).
           // Web registers no default; each engine builds its own
           // WebModelSourceResolver. Web has no resolved file path, so the
           // RuntimeConfig's modelPath is empty.
           final spec = requestedSpec;
           final config = runtimeConfigFor(requestedParams, modelPath: '');
           final engine = EngineRegistry.instance.findFor(spec);
-          if (engine == null) {
-            throw StateError(
-              'No inference engine can handle this model (ModelFileType.${spec.fileType.name}). '
-              'Add the engine package to pubspec.yaml and pass it in inferenceEngines: '
-              'of FlutterEdgeAi.initialize(...). Registered engines: '
-              '${EngineRegistry.instance.registered.map((e) => e.name).join(", ")}.',
-            );
-          }
+          if (engine == null) throw noInferenceEngineError(spec);
           if (activationDataType != null) {
             edgeAiLog(
               '[FlutterEdgeAiWeb] activationDataType (${activationDataType.name}) is '

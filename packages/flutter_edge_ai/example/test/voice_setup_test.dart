@@ -32,7 +32,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(
-        find.text('Gemma 3 1B IT (Local)'),
+        find.text('FunctionGemma 270M IT (Local)'),
         findsOneWidget,
         reason: 'the local-asset LLM exists in the catalog',
       );
@@ -48,7 +48,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(
-        find.text('Gemma 3 1B IT (Local)'),
+        find.text('FunctionGemma 270M IT (Local)'),
         findsNothing,
         reason:
             'the Voice Loop LLM picker must not offer non-network-installable '

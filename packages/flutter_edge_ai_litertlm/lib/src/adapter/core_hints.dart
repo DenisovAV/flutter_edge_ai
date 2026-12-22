@@ -40,9 +40,6 @@ String? coreHintFor(String message) {
     if (message.contains('audioBackend: null')) 'supportAudio',
   ];
   if (encoders.isNotEmpty) hints.add('without ${encoders.join(' or ')}');
-  if (message.contains('arm64-v8a Android device')) {
-    hints.add('a MediaPipe `.task` model still runs text on this ABI');
-  }
   if (message.contains('LiteRtLmLog.nativeLevel')) {
     hints.add('LiteRtLmEngine(nativeLogLevel: LiteRtLmLogLevel.verbose)');
   }

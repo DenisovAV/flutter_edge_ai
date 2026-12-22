@@ -7,13 +7,6 @@ import 'package:flutter_edge_ai/flutter_edge_ai.dart' as gemma show ModelType;
 import 'package:genkit/genkit.dart';
 import 'package:genkit_flutter_edge_ai/genkit_flutter_edge_ai.dart';
 
-bool get _isDesktop {
-  if (kIsWeb) return false;
-  return defaultTargetPlatform == TargetPlatform.macOS ||
-      defaultTargetPlatform == TargetPlatform.windows ||
-      defaultTargetPlatform == TargetPlatform.linux;
-}
-
 class ChatMessage {
   final String text;
   final bool isUser;
@@ -45,9 +38,12 @@ class AppState extends ChangeNotifier {
   String hfToken = const String.fromEnvironment('HF_TOKEN');
 
   // Model config
-  String inferenceUrl = _isDesktop
-      ? 'https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/main/Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm'
-      : 'https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/main/gemma3-1b-it-int4.task';
+  // Natively Gemma 3 1B's .litertlm. On the web Gemma 4 E2B's GPU export, the
+  // .litertlm build @litert-lm/core runs (2.34 GB, so main.dart installs in
+  // WebStorageMode.streaming).
+  String inferenceUrl = kIsWeb
+      ? 'https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/cccc664ea93091c52eeb7867ad4e5466357e14f3/gemma-4-E2B-it-gpu.litertlm'
+      : 'https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/main/Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm';
 
   String embedderModelUrl =
       'https://huggingface.co/litert-community/embeddinggemma-300m/resolve/main/embeddinggemma-300M_seq256_mixed-precision.tflite';
@@ -149,12 +145,13 @@ class AppState extends ChangeNotifier {
     notifyListeners();
 
     try {
-      // Desktop downloads the .litertlm model (see inferenceUrl above) and so
-      // MUST declare ModelFileType.litertlm: otherwise the engine registry
-      // routes it to the MediaPipe (.task) engine, which can't load it.
+      // A .litertlm model MUST declare ModelFileType.litertlm: installModel's
+      // default is ModelFileType.task, which no registered engine runs.
       await FlutterEdgeAi.installModel(
-            modelType: gemma.ModelType.gemmaIt,
-            fileType: _isDesktop ? ModelFileType.litertlm : ModelFileType.task,
+            modelType: kIsWeb
+                ? gemma.ModelType.gemma4
+                : gemma.ModelType.gemmaIt,
+            fileType: ModelFileType.litertlm,
           )
           .fromNetwork(inferenceUrl, token: hfToken.isNotEmpty ? hfToken : null)
           .withProgress((progress) {

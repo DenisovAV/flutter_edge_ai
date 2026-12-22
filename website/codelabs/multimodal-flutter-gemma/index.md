@@ -984,15 +984,16 @@ rows flip to *no*. Two independent facts, visibly independent.
 
 Two of those columns deserve a sentence each.
 
-**The web** is a `no` for both modalities, and it is not a bug in your setup.
-The `.litertlm` browser runtime is an early preview of `@litert-lm/core` and it
-is text-only. What a learner should expect there: the app loads, the model
-downloads, text chat works, and both attachment buttons are disabled with a
-line naming the runtime that refused. That is the app working correctly. (Full
-vision on the web today means MediaPipe `.task` models and the
-`flutter_edge_ai_mediapipe` package — a different engine, documented in
-[MediaPipe](/docs/mediapipe); the Inference Engines codelab pairs LiteRT-LM with
-built-in AI instead, so it is not the place to look for this one.)
+**The web** is a `no` for both modalities in this app, and it is not a bug in
+your setup: its `PlatformSupport` keeps both off in the browser. What a learner
+should expect there: the app loads, the model downloads, text chat works, and
+both attachment buttons are disabled with a line naming the runtime that
+refused. That is the app working as written. The web's vision path in
+`flutter_edge_ai` is Gemma 4 E2B's GPU export
+(`LiteRtLmModels.gemma4E2bIt.webGpu`, the 2.34 GB file this app downloads in the
+browser). MediaPipe `.task` models, the other way it used to be done, went with
+`flutter_edge_ai_mediapipe` 2.0.0, whose 1.4.x line keeps them only for apps
+that still ship `.task` files.
 
 That "the model downloads" is not automatic, and it is worth naming what makes
 it true, because none of it is specific to this codelab. Every step's
@@ -1062,8 +1063,6 @@ where it can use them.
   microphone: transcribe first, then send text — which works on models with no
   audio encoder at all, Step 2's SmolVLM2 among them, and is often the cheaper
   design
-* **MediaPipe** (`flutter_edge_ai_mediapipe`) opens `.task` models and is the
-  engine to reach for when vision on the **web** is a requirement
 
 ### Reference
 

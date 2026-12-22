@@ -1,9 +1,7 @@
 PODS:
   - Flutter (1.0.0)
-  - flutter_edge_ai_mediapipe (1.3.1):
+  - flutter_edge_ai_mediapipe (2.0.0):
     - Flutter
-    - MediaPipeTasksGenAI (= 0.10.35)
-    - MediaPipeTasksGenAIC (= 0.10.35)
   - flutter_inappwebview_ios (0.0.1):
     - Flutter
     - flutter_inappwebview_ios/Core (= 0.0.1)
@@ -11,9 +9,6 @@ PODS:
   - flutter_inappwebview_ios/Core (0.0.1):
     - Flutter
     - OrderedSet (~> 6.0.3)
-  - MediaPipeTasksGenAI (0.10.35):
-    - MediaPipeTasksGenAIC (= 0.10.35)
-  - MediaPipeTasksGenAIC (0.10.35)
   - OrderedSet (6.0.3)
 
 DEPENDENCIES:
@@ -23,8 +18,6 @@ DEPENDENCIES:
 
 SPEC REPOS:
   trunk:
-    - MediaPipeTasksGenAI
-    - MediaPipeTasksGenAIC
     - OrderedSet
 
 EXTERNAL SOURCES:
@@ -37,10 +30,8 @@ EXTERNAL SOURCES:
 
 SPEC CHECKSUMS:
   Flutter: 71a624a5bc0c04062bf19101d501e466baf2fb47
-  flutter_edge_ai_mediapipe: a6c58e1ad8b50882ed8d3b3258f93751c3f1b467
+  flutter_edge_ai_mediapipe: 6483247b060a3c168b6b975b2c20f9b2128d37a5
   flutter_inappwebview_ios: b89ba3482b96fb25e00c967aae065701b66e9b99
-  MediaPipeTasksGenAI: e311d919ab79b2e615e381b65ad271b2c2617312
-  MediaPipeTasksGenAIC: fee4ffd93e57fd2022287bcce0340b3c68b537be
   OrderedSet: e539b66b644ff081c73a262d24ad552a69be3a94
 
 PODFILE CHECKSUM: b9a8b2ef627faec4d104ff6fe16fc69c3bd87359

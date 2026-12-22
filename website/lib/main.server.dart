@@ -185,7 +185,6 @@ void main() {
                   title: 'Engines',
                   links: [
                     SidebarLink(text: 'LiteRT-LM', href: '/docs/litertlm'),
-                    SidebarLink(text: 'MediaPipe', href: '/docs/mediapipe'),
                     SidebarLink(text: 'llama.cpp', href: '/docs/llama'),
                     SidebarLink(text: 'ONNX Runtime', href: '/docs/onnx'),
                     SidebarLink(text: 'Built-in AI', href: '/docs/builtin-ai'),
@@ -200,6 +199,7 @@ void main() {
                     SidebarLink(text: 'Agent Skills', href: '/docs/agent'),
                     SidebarLink(text: 'Speech', href: '/docs/speech'),
                     SidebarLink(text: 'Embeddings & RAG', href: '/docs/embeddings-and-rag'),
+                    SidebarLink(text: 'MediaPipe Image Embedder', href: '/docs/mediapipe'),
                     SidebarLink(text: 'Decisions', href: '/docs/decisions'),
                     SidebarLink(text: 'Memory Diagnostics', href: '/docs/diagnostics'),
                     SidebarLink(text: 'Package Skills', href: '/docs/package-skills'),

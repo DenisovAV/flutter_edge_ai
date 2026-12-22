@@ -567,7 +567,10 @@ page itself: there are no isolates there.
 - `EmbeddingInput(images: [bytes], visionTokensPerImage: 70)` sets the budget of
   one request on an engine that supports it; another throws `UnsupportedError`,
   and a budget the model does not take, or one without an image, throws
-  `ArgumentError`. Vectors of two budgets do not belong in one index.
+  `ArgumentError`. Vectors of two budgets do not belong in one index: a
+  `RagIndex` refuses a document or query that sets its own
+  `visionTokensPerImage` with `ArgumentError` (`flutter_edge_ai_rag` 1.3.2), so
+  set the budget on the embedder and name it in the profile id.
 - On Web the page's `@litert-lm/core` module has 4 GB of WebAssembly memory,
   shared with a loaded `.litertlm` LLM. When a load does not fit, the
   `EmbeddingLoadException` says to close the LLM first.

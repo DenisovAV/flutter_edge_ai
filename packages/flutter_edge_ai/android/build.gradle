@@ -103,9 +103,9 @@ android {
 // anywhere: setting JVM_17 here against VERSION_11 above makes compileDebugKotlin
 // report JVM_17 — the block is read, not ignored.
 //
-// Keep this block byte-identical in flutter_edge_ai and flutter_edge_ai_mediapipe
-// (builtin_ai has no Android code since it moved onto flutter_local_ai). #360
-// is what a half-fix looks like: the .kt stops
+// This is the only Kotlin plugin in the repository now (flutter_edge_ai_mediapipe
+// 2.0.0 and builtin_ai have no Android code). A package that adds Kotlin copies
+// this block byte for byte. #360 is what a half-fix looks like: the .kt stops
 // compiling, the plugin class is never emitted, the build stays GREEN, and the app
 // fails at runtime in GeneratedPluginRegistrant.
 kotlin {
@@ -115,10 +115,9 @@ kotlin {
 }
 
 dependencies {
-    // MediaPipe (.task) inference moved to the flutter_edge_ai_mediapipe package
-    // (com.google.mediapipe:tasks-genai + tasks-core live in
-    // its android/build.gradle). Core only hosts the bundled file-ops +
-    // litertlm NPU dispatch channel.
+    // No inference engine here: MediaPipe (.task) left core at the 1.0 split
+    // and was removed from flutter_edge_ai_mediapipe in 2.0.0. Core only hosts
+    // the bundled file-ops + litertlm NPU dispatch channel.
 
     // 0.15.2: localagents-rag dropped — embedding is now Dart-FFI + LiteRT
     // (flutter_edge_ai_litertlm's lib/src/embedding/litert_embedding_pass.dart). Guava +

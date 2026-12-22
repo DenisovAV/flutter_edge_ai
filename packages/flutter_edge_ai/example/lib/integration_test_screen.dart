@@ -58,7 +58,7 @@ class _IntegrationTestScreenState extends State<IntegrationTestScreen> {
   // Model URLs
   // Note: Gemma models require accepting license at https://huggingface.co/litert-community/gemma-3-270m-it
   static const inferenceModelUrl =
-      'https://huggingface.co/litert-community/gemma-3-270m-it/resolve/main/gemma3-270m-it-q8.task';
+      'https://huggingface.co/litert-community/gemma-3-270m-it/resolve/main/gemma3-270m-it-q8.litertlm';
 
   static const embeddingModelUrl =
       'https://huggingface.co/litert-community/embeddinggemma-300m/resolve/main/embeddinggemma-300M_seq1024_mixed-precision.tflite';
@@ -67,14 +67,14 @@ class _IntegrationTestScreenState extends State<IntegrationTestScreen> {
       'https://huggingface.co/litert-community/embeddinggemma-300m/resolve/main/sentencepiece.model';
 
   // Asset paths (real files in example/assets/models/)
-  static const inferenceAssetPath = 'assets/models/gemma3-270m-it-q8.task';
+  static const inferenceAssetPath = 'assets/models/gemma3-270m-it-q8.litertlm';
   static const embeddingModelAssetPath =
       'assets/models/embeddinggemma-300M_seq1024_mixed-precision.tflite';
   static const embeddingTokenizerAssetPath =
       'assets/models/sentencepiece.model';
 
   // Bundled resource names (android/src/main/assets/models/, Xcode resources)
-  static const bundledInferenceResource = 'gemma3-270m-it-q8.task';
+  static const bundledInferenceResource = 'gemma3-270m-it-q8.litertlm';
   static const bundledEmbeddingModelResource =
       'embeddinggemma-300M_seq1024_mixed-precision.tflite';
   static const bundledEmbeddingTokenizerResource = 'sentencepiece.model';
@@ -86,6 +86,7 @@ class _IntegrationTestScreenState extends State<IntegrationTestScreen> {
         name: name,
         modelSource: ModelSource.network(inferenceModelUrl),
         modelType: ModelType.general,
+        fileType: ModelFileType.litertlm,
       );
 
   static InferenceModelSpec _assetInferenceSpec(String name) =>
@@ -94,6 +95,7 @@ class _IntegrationTestScreenState extends State<IntegrationTestScreen> {
         modelSource: ModelSource.asset(inferenceAssetPath),
         replacePolicy: ModelReplacePolicy.replace,
         modelType: ModelType.general,
+        fileType: ModelFileType.litertlm,
       );
 
   static InferenceModelSpec _bundledInferenceSpec() => InferenceModelSpec(
@@ -101,6 +103,7 @@ class _IntegrationTestScreenState extends State<IntegrationTestScreen> {
     modelSource: ModelSource.bundled(bundledInferenceResource),
     replacePolicy: ModelReplacePolicy.replace,
     modelType: ModelType.general,
+    fileType: ModelFileType.litertlm,
   );
 
   static EmbeddingModelSpec _networkEmbeddingSpec(String name) =>
@@ -138,7 +141,7 @@ class _IntegrationTestScreenState extends State<IntegrationTestScreen> {
     if (Platform.isAndroid) {
       // Android: Use app's private storage (accessible via run-as in debug mode)
       _customInferencePathController.text =
-          '/data/data/dev.flutterberlin.flutter_gemma_example/app_flutter/gemma3-270m-it-q8.task';
+          '/data/data/dev.flutterberlin.flutter_gemma_example/app_flutter/gemma3-270m-it-q8.litertlm';
       _customEmbeddingModelPathController.text =
           '/data/data/dev.flutterberlin.flutter_gemma_example/app_flutter/embeddinggemma-300M_seq1024_mixed-precision.tflite';
       _customEmbeddingTokenizerPathController.text =
@@ -148,7 +151,7 @@ class _IntegrationTestScreenState extends State<IntegrationTestScreen> {
       try {
         final documentsDir = await getApplicationDocumentsDirectory();
         _customInferencePathController.text =
-            '${documentsDir.path}/gemma3-270m-it-q8.task';
+            '${documentsDir.path}/gemma3-270m-it-q8.litertlm';
         _customEmbeddingModelPathController.text =
             '${documentsDir.path}/embeddinggemma-300M_seq1024_mixed-precision.tflite';
         _customEmbeddingTokenizerPathController.text =
@@ -180,9 +183,9 @@ class _IntegrationTestScreenState extends State<IntegrationTestScreen> {
         _log('  • $modelId');
       }
 
-      // Check for inference models (typically end with .task or .bin)
+      // Check for inference models (.litertlm)
       final inferenceModels = installedModels
-          .where((id) => id.endsWith('.task') || id.endsWith('.bin'))
+          .where((id) => id.endsWith('.litertlm'))
           .toList();
 
       if (inferenceModels.isNotEmpty) {
@@ -423,6 +426,7 @@ class _IntegrationTestScreenState extends State<IntegrationTestScreen> {
       // Modern API: Install bundled model
       await FlutterEdgeAi.installModel(
         modelType: legacy.ModelType.gemmaIt,
+        fileType: legacy.ModelFileType.litertlm,
       ).fromBundled(resourceName).withProgress((progress) {
         _log('📊 Installation progress: $progress%');
       }).install();
@@ -591,7 +595,7 @@ class _IntegrationTestScreenState extends State<IntegrationTestScreen> {
       _log('✅ Using HuggingFace token: ${token.substring(0, 10)}...');
     }
 
-    final spec = _networkInferenceSpec('gemma3-270m-it-q8.task');
+    final spec = _networkInferenceSpec('gemma3-270m-it-q8.litertlm');
 
     // Cleanup: Delete model if already installed (for honest testing)
     if (await manager.isModelInstalled(spec)) {
@@ -642,7 +646,7 @@ class _IntegrationTestScreenState extends State<IntegrationTestScreen> {
     }
 
     // Cleanup: Delete model if already installed (for honest testing)
-    const filename = 'gemma3-270m-it-q8.task';
+    const filename = 'gemma3-270m-it-q8.litertlm';
     if (await FlutterEdgeAi.isModelInstalled(filename)) {
       _log('🧹 Cleaning up existing model before test...');
       final manager = legacy.FlutterEdgeAiPlugin.instance.modelManager;
@@ -650,7 +654,10 @@ class _IntegrationTestScreenState extends State<IntegrationTestScreen> {
     }
 
     // Modern API: Install model from network
-    await FlutterEdgeAi.installModel(modelType: legacy.ModelType.gemmaIt)
+    await FlutterEdgeAi.installModel(
+          modelType: legacy.ModelType.gemmaIt,
+          fileType: legacy.ModelFileType.litertlm,
+        )
         .fromNetwork(inferenceModelUrl, token: token.isEmpty ? null : token)
         .withProgress((progress) {
           setState(() => _progress['inference_download_modern'] = progress);
@@ -722,6 +729,7 @@ class _IntegrationTestScreenState extends State<IntegrationTestScreen> {
     // Modern API: Install model from asset
     await FlutterEdgeAi.installModel(
       modelType: legacy.ModelType.gemmaIt,
+      fileType: legacy.ModelFileType.litertlm,
     ).fromAsset(inferenceAssetPath).withProgress((progress) {
       setState(() => _progress['inference_asset_modern'] = progress);
       _log('📊 Asset copy progress: $progress%');
@@ -758,6 +766,7 @@ class _IntegrationTestScreenState extends State<IntegrationTestScreen> {
       // Modern API: Install model from file path
       await FlutterEdgeAi.installModel(
         modelType: legacy.ModelType.gemmaIt,
+        fileType: legacy.ModelFileType.litertlm,
       ).fromFile(path).install();
 
       _log('✅ [MODERN] Custom inference path set successfully');
@@ -1255,7 +1264,10 @@ class _IntegrationTestScreenState extends State<IntegrationTestScreen> {
       );
 
       _log('  📥 Downloading with Modern API...');
-      await FlutterEdgeAi.installModel(modelType: legacy.ModelType.gemmaIt)
+      await FlutterEdgeAi.installModel(
+            modelType: legacy.ModelType.gemmaIt,
+            fileType: legacy.ModelFileType.litertlm,
+          )
           .fromNetwork(inferenceModelUrl, token: token.isEmpty ? null : token)
           .withProgress((progress) {
             setState(() => _progress['inference_download_modern'] = progress);
@@ -1478,6 +1490,7 @@ class _IntegrationTestScreenState extends State<IntegrationTestScreen> {
         _log('  📦 Installing with Modern API...');
         await FlutterEdgeAi.installModel(
           modelType: legacy.ModelType.gemmaIt,
+          fileType: legacy.ModelFileType.litertlm,
         ).fromAsset(inferenceAssetPath).install();
         _log('✅ [$_currentTestIndex/$_totalTests] Install complete');
         setState(() => _inferenceModelReady = true);
@@ -1645,7 +1658,8 @@ class _IntegrationTestScreenState extends State<IntegrationTestScreen> {
       _log('  📲 Installing with Modern API...');
       await FlutterEdgeAi.installModel(
         modelType: legacy.ModelType.gemmaIt,
-      ).fromBundled('gemma3-270m-it-q8.task').install();
+        fileType: legacy.ModelFileType.litertlm,
+      ).fromBundled('gemma3-270m-it-q8.litertlm').install();
       _log('✅ [$_currentTestIndex/$_totalTests] Install complete');
       setState(() => _inferenceModelReady = true);
       await Future.delayed(const Duration(milliseconds: 500));
@@ -1786,6 +1800,7 @@ class _IntegrationTestScreenState extends State<IntegrationTestScreen> {
         _log('  📁 [MODERN] Installing from file...');
         await FlutterEdgeAi.installModel(
           modelType: legacy.ModelType.gemmaIt,
+          fileType: legacy.ModelFileType.litertlm,
         ).fromFile(inferenceFilePath).install();
         _log('✅ [$_currentTestIndex/$_totalTests] Install complete');
         setState(() => _inferenceModelReady = true);
@@ -2347,7 +2362,7 @@ class _IntegrationTestScreenState extends State<IntegrationTestScreen> {
                       TextField(
                         controller: _customInferencePathController,
                         decoration: const InputDecoration(
-                          hintText: '/path/to/model.task',
+                          hintText: '/path/to/model.litertlm',
                           border: OutlineInputBorder(),
                           isDense: true,
                         ),

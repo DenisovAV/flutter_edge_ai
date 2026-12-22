@@ -111,8 +111,7 @@ Core restores installed models during initialization; conversation history
 starts fresh. On Web, use `.fromNetwork(modelUrl)` with the assets and headers
 described in the package guide.
 
-The connector selects `ModelFileType.gguf` by its declared type. MediaPipe does not
-claim that type. Engine imports and Web URL resolution use core's public engine
+The connector selects `ModelFileType.gguf` by its declared type. Engine imports and Web URL resolution use core's public engine
 libraries. Core restores the paired LoRA after restart and refuses restoration
 if its adapter is missing. LoRA is not supported on the Web.
 
@@ -120,7 +119,7 @@ if its adapter is missing. LoRA is not supported on the Web.
 
 ```
 dependencies:
-  flutter_edge_ai: ^2.9.4
+  flutter_edge_ai: ^2.9.5
   flutter_edge_ai_llama: ^0.6.0
 ```
 

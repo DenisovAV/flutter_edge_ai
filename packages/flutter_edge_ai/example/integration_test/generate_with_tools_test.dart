@@ -11,8 +11,8 @@ import 'inference_test_helpers.dart' show registerTestEngines;
 import 'registry_evidence.dart';
 import 'voice_test_helpers.dart' show stagedModelPath;
 
-// .litertlm (not .task): desktop/iOS run the litertlm FFI engine; MediaPipe has
-// no desktop backend. Staged device-locally (no network/token) — resolved per
+// .litertlm: every native platform runs the litertlm FFI engine. Staged
+// device-locally (no network/token) — resolved per
 // platform by stagedModelPath.
 const _modelFile = 'gemma3-1b-it-int4.litertlm';
 const _tools = [

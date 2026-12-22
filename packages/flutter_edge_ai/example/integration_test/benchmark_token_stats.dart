@@ -52,8 +52,7 @@ class TokenStats {
 }
 
 /// The stats of the prompt that ran between [before] and [after], or null when
-/// the engine reports no counters at all (MediaPipe returns an empty
-/// [SessionMetrics]). Null is "this engine does not say", not zero tokens.
+/// the engine reports no counters at all (an empty [SessionMetrics]). Null is "this engine does not say", not zero tokens.
 /// [firstTokenMs] and [lastTokenMs] are when the first and the last token
 /// arrived, in milliseconds from the start of the prompt, or -1 when none did.
 ///

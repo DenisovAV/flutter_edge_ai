@@ -710,7 +710,7 @@ Future<ModelResponse> _generateBlocking(
 /// A cancel stops forwarding at once: leaving the loop also cancels the stream,
 /// which stops native decoding on the engines that observe it. If [sendChunk]
 /// itself throws, [onSendChunkFailure] stops the generation first, since an
-/// engine such as MediaPipe keeps decoding after its stream is cancelled.
+/// engine may keep decoding after its stream is cancelled.
 Future<ModelResponse> _generateStreaming(
   gemma.InferenceChat chat,
   void Function(ModelResponseChunk) sendChunk,

@@ -14,9 +14,10 @@
 -keep class com.google.android.play.core.** { *; }
 -dontwarn com.google.android.play.core.**
 
-# MediaPipe and protobuf: nothing here, on purpose. flutter_edge_ai_mediapipe's
-# consumer rules cover them, and this app's release build is what proves those
-# rules are enough — an app-side copy would hide a gap in them (#514).
+# MediaPipe and protobuf: nothing here, on purpose. The image embedder loads
+# Google's native libraries through mediapipe_vision's build hook, and this
+# app's release build is what proves the plugins' own consumer rules are
+# enough — an app-side copy would hide a gap in them (#514).
 
 # Kotlinx coroutines — no wholesale keep, on purpose. The artifact ships its own
 # R8 rules (META-INF/com.android.tools/r8/coroutines.pro) and they are complete.

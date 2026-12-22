@@ -56,9 +56,8 @@ LiteRtLmVariant _smolvlm2_500mGeneric() => LiteRtLmModels.smolvlm2_500m.generic;
 enum Model implements InferenceModelInterface {
   // === GEMMA MODELS (Top Priority) ===
 
-  // Gemma 4 (Next-gen multimodal: text + image + audio) — LiteRT-LM builds are
-  // the primary entries (on the web E2B's GPU export, -gpu.litertlm). The
-  // web-only MediaPipe (.task) twins live further down as *_web.
+  // Gemma 4 (Next-gen multimodal: text + image + audio) — LiteRT-LM builds
+  // (on the web E2B's GPU export, -gpu.litertlm).
 
   // Gemma 4 E2B LiteRT-LM. On web, the GPU export (`-gpu.litertlm` of
   // 2026-11-11) via @litert-lm/core 0.20.0, with images and audio; 2.34 GB,
@@ -84,7 +83,7 @@ enum Model implements InferenceModelInterface {
   ),
 
   // Gemma 4 E4B LiteRT-LM. Not on web: its web export is withheld (not
-  // measured on @litert-lm/core 0.19.0); gemma4_E4B_web (.task) runs there.
+  // measured on @litert-lm/core 0.19.0).
   gemma4_E4B_litertlm(
     catalog: _gemma4E4bItGeneric,
     displayName: 'Gemma 4 E4B IT',
@@ -158,134 +157,12 @@ enum Model implements InferenceModelInterface {
     maxTokens: 1024,
   ),
 
-  // Gemma 4 E2B/E4B — WEB-ONLY MediaPipe (.task) builds, right below their
-  // LiteRT-LM twins. HuggingFace only ships a `-web.task` for Gemma 4 (no
-  // mobile/desktop .task — those are .litertlm only, see the *_litertlm
-  // entries above). So these run on web only, through the MediaPipe
-  // `@mediapipe/tasks-genai` path. fileType is `task` to match the file —
-  // mixing it with `litertlm` routed the .task blob into the LiteRT-LM engine
-  // and failed with "Invalid magic number".
-  gemma4_E2B_web(
-    baseUrl:
-        'https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it-web.task',
-    webUrl:
-        'https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it-web.task',
-    filename: 'gemma-4-E2B-it-web.task',
-    displayName: 'Gemma 4 E2B IT (Web/MediaPipe)',
-    size: '2.0GB',
-    licenseUrl: '',
-    needsAuth: false,
-    preferredBackend: PreferredBackend.gpu,
-    modelType: ModelType.gemma4,
-    fileType: ModelFileType.task,
-    temperature: 1.0,
-    topK: 64,
-    topP: 0.95,
-    supportImage: true,
-    supportAudio: false, // .task has no audio encoder
-    maxTokens: 4096,
-    maxNumImages: 4,
-    isThinking: false, // MediaPipe web has no thinking API
-    // MediaPipe has no native tools: the chat's JSON tools prompt and parser.
-    // Measured on this file in Chrome (WebGPU) with chat_screen's tools,
-    // greedy and this entry's sampling (temperature 1.0, topK 64; seed 1, three
-    // runs) on separate loads: every call named and filled right, sync and
-    // streamed, a text answer after the tool result, no call on a question
-    // (web_mediapipe_gemma4_tools_test.dart). An earlier run with other tools
-    // once wrote a sentence claiming the outcome before the tool ran. On the
-    // web only: no Gemma 4 mobile .task is published.
-    supportsFunctionCalls: true,
-    functionCallsOnWebOnly: true,
-  ),
-  gemma4_E4B_web(
-    baseUrl:
-        'https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it-web.task',
-    webUrl:
-        'https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it-web.task',
-    filename: 'gemma-4-E4B-it-web.task',
-    displayName: 'Gemma 4 E4B IT (Web/MediaPipe)',
-    size: '3.0GB',
-    licenseUrl: '',
-    needsAuth: false,
-    preferredBackend: PreferredBackend.gpu,
-    modelType: ModelType.gemma4,
-    fileType: ModelFileType.task,
-    temperature: 1.0,
-    topK: 64,
-    topP: 0.95,
-    supportImage: true,
-    supportAudio: false, // .task has no audio encoder
-    maxTokens: 4096,
-    maxNumImages: 4,
-    isThinking: false, // MediaPipe web has no thinking API
-    // MediaPipe has no native tools, and Gemma 4 E4B's calls on this build
-    // are not measured, so it stays off.
-    supportsFunctionCalls: false,
-  ),
-
-  // Gemma 3 Nano models (Multimodal + Function Calls).
-  // These are the MOBILE MediaPipe (.task) builds — HuggingFace only ships a
-  // mobile .task for Gemma 3n (no -web.task; web/desktop are .litertlm only).
-  // So keep them mobile-only with fileType task; web/desktop users take the
-  // *_litertlm entries below (litertlm everywhere). Mixing a .litertlm web/
-  // desktop URL under fileType task routed the blob into the wrong engine.
-  gemma3n_2B(
-    baseUrl:
-        'https://huggingface.co/google/gemma-3n-E2B-it-litert-preview/resolve/main/gemma-3n-E2B-it-int4.task',
-    filename: 'gemma-3n-E2B-it-int4.task',
-    displayName: 'Gemma 3 Nano E2B IT (MediaPipe)',
-    size: '3.1GB',
-    licenseUrl: 'https://huggingface.co/google/gemma-3n-E2B-it-litert-preview',
-    needsAuth: true,
-    preferredBackend: PreferredBackend.gpu,
-    modelType: ModelType.gemmaIt,
-    fileType: ModelFileType.task,
-    temperature: 1.0,
-    topK: 64,
-    topP: 0.95,
-    supportImage: true,
-    supportAudio:
-        false, // .task files don't have TF_LITE_AUDIO_ENCODER - audio only in .litertlm
-    maxTokens: 4096,
-    maxNumImages: 4,
-    supportsFunctionCalls: false, // Disabled - causes issues with multimodal
-    foregroundDownload: true, // Large model - use foreground service on Android
-  ),
-  gemma3n_4B(
-    baseUrl:
-        'https://huggingface.co/google/gemma-3n-E4B-it-litert-preview/resolve/main/gemma-3n-E4B-it-int4.task',
-    filename: 'gemma-3n-E4B-it-int4.task',
-    displayName: 'Gemma 3 Nano E4B IT (MediaPipe)',
-    size: '4.4GB',
-    licenseUrl: 'https://huggingface.co/google/gemma-3n-E4B-it-litert-preview',
-    needsAuth: true,
-    preferredBackend: PreferredBackend.gpu,
-    modelType: ModelType.gemmaIt,
-    fileType: ModelFileType.task,
-    temperature: 1.0,
-    topK: 64,
-    topP: 0.95,
-    supportImage: true,
-    supportAudio:
-        false, // .task files don't have TF_LITE_AUDIO_ENCODER - need .litertlm
-    maxTokens: 4096,
-    maxNumImages: 4,
-    supportsFunctionCalls: false, // Disabled - causes issues with multimodal
-    foregroundDownload: true, // Large model - use foreground service on Android
-  ),
-
   // Gemma 3 1B model
   gemma3_1B(
-    catalogDesktop: _gemma3_1bItQ4Ekv4096,
-    baseUrl:
-        'https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/main/gemma3-1b-it-int4.task',
-    webUrl:
-        'https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/main/gemma3-1b-it-int4-web.task',
-    filename: 'gemma3-1b-it-int4.task',
+    catalog: _gemma3_1bItQ4Ekv4096,
     displayName: 'Gemma 3 1B IT',
     size: '0.5GB',
     licenseUrl: 'https://huggingface.co/litert-community/Gemma3-1B-IT',
-    needsAuth: true,
     preferredBackend: PreferredBackend.gpu,
     modelType: ModelType.gemmaIt,
     temperature: 1.0,
@@ -296,16 +173,10 @@ enum Model implements InferenceModelInterface {
 
   // Gemma 3 270M (Ultra-compact text-only model)
   gemma3_270M(
-    catalogDesktop: _gemma3_270mItQ8,
-    baseUrl:
-        'https://huggingface.co/litert-community/gemma-3-270m-it/resolve/main/gemma3-270m-it-q8.task',
-    webUrl:
-        'https://huggingface.co/litert-community/gemma-3-270m-it/resolve/main/gemma3-270m-it-q8-web.task',
-    filename: 'gemma3-270m-it-q8.task',
+    catalog: _gemma3_270mItQ8,
     displayName: 'Gemma 3 270M IT',
     size: '0.3GB',
     licenseUrl: 'https://huggingface.co/litert-community/gemma-3-270m-it',
-    needsAuth: true,
     preferredBackend: PreferredBackend.gpu,
     modelType: ModelType.gemmaIt,
     temperature: 1.0,
@@ -348,12 +219,8 @@ enum Model implements InferenceModelInterface {
     supportsFunctionCalls: false,
   ),
 
-  // === LiteRT-LM ENGINE MODELS (for testing parity with MediaPipe) ===
-
-  // Gemma 3 Nano E2B LiteRT-LM (same model, different engine).
-  // Web uses the `-Web.litertlm` build that `gemma3n_2B` already pointed at
-  // via `webUrl` (was loaded through MediaPipe before flutter_gemma 0.16.2; now LiteRT-LM
-  // via @litert-lm/core).
+  // Gemma 3 Nano E2B LiteRT-LM. Web uses the `-Web.litertlm` build, via
+  // @litert-lm/core.
   gemma3n_2B_litertlm(
     catalog: _gemma3nE2bItGeneric,
     catalogWeb: _gemma3nE2bItWeb,
@@ -372,8 +239,7 @@ enum Model implements InferenceModelInterface {
     maxTokens: 4096,
   ),
 
-  // Gemma 3 Nano E4B LiteRT-LM (same model, different engine).
-  // Web variant, added in flutter_gemma 0.16.2, via @litert-lm/core.
+  // Gemma 3 Nano E4B LiteRT-LM. Web variant via @litert-lm/core.
   gemma3n_4B_litertlm(
     catalog: _gemma3nE4bItGeneric,
     catalogWeb: _gemma3nE4bItWeb,
@@ -392,44 +258,10 @@ enum Model implements InferenceModelInterface {
     supportsFunctionCalls: true,
   ),
 
-  // Local Gemma models (for testing)
-  gemma3LocalAsset(
-    // model file should be pre-downloaded and placed in the assets folder
-    baseUrl: 'assets/models/gemma3-1b-it-int4-web.task',
-    filename: 'gemma3-1b-it-int4-web.task',
-    displayName: 'Gemma 3 1B IT (Local)',
-    size: '0.5GB',
-    licenseUrl: '',
-    needsAuth: false,
-    localModel: true,
-    preferredBackend: PreferredBackend.gpu,
-    modelType: ModelType.gemmaIt,
-    temperature: 0.1,
-    topK: 40,
-    topP: 0.95,
-  ),
-  gemma3nLocalAsset(
-    // model file should be pre-downloaded and placed in the assets folder
-    baseUrl: 'assets/gemma-3n-E2B-it-int4.task',
-    filename: 'gemma-3n-E2B-it-int4.task',
-    displayName: 'Gemma 3 Nano E2B IT (Local)',
-    size: '3.1GB',
-    licenseUrl: '',
-    needsAuth: false,
-    localModel: true,
-    preferredBackend: PreferredBackend.gpu,
-    modelType: ModelType.gemmaIt,
-    temperature: 0.1,
-    topK: 5,
-    topP: 0.95,
-    supportsFunctionCalls: true,
-    supportImage: true,
-    supportAudio: false,
-  ), // .task files don't have audio encoder
   gemma3nWebLocalAsset(
     // model file should be pre-downloaded and placed in the assets folder
     baseUrl: 'assets/gemma-3n-E4B-it-int4-Web.litertlm',
-    filename: 'gemma-3n-E2B-it-int4.task',
+    filename: 'gemma-3n-E4B-it-int4-Web.litertlm',
     displayName: 'Gemma 3 Nano E4B IT Web (Local)',
     size: '4.27GB',
     licenseUrl: '',
@@ -467,51 +299,12 @@ enum Model implements InferenceModelInterface {
     isThinking: true,
   ),
 
-  deepseek(
-    baseUrl:
-        'https://huggingface.co/litert-community/DeepSeek-R1-Distill-Qwen-1.5B/resolve/main/deepseek_q8_ekv1280.task',
-    filename: 'deepseek_q8_ekv1280.task',
-    displayName: 'DeepSeek R1 Distill Qwen 1.5B',
-    size: '1.7GB',
-    licenseUrl: '',
-    needsAuth: false,
-    preferredBackend: PreferredBackend.cpu,
-    modelType: ModelType.deepSeek,
-    temperature: 0.6,
-    topK: 40,
-    topP: 0.7,
-    supportsFunctionCalls: true,
-    isThinking: true,
-  ),
-
   // Qwen2.5 1.5B Instruct
   qwen25_1_5B_Instruct(
-    catalogDesktop: _qwen2_5_1_5bInstructQ8Ekv4096,
-    baseUrl:
-        'https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/main/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv1280.task',
-    filename: 'Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv1280.task',
+    catalog: _qwen2_5_1_5bInstructQ8Ekv4096,
     displayName: 'Qwen 2.5 1.5B Instruct',
     size: '1.6GB',
     licenseUrl: 'https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct',
-    needsAuth: false,
-    preferredBackend: PreferredBackend.cpu,
-    modelType: ModelType.qwen,
-    temperature: 1.0,
-    topK: 40,
-    topP: 0.95,
-    maxTokens: 1024,
-    supportsFunctionCalls: true,
-  ),
-
-  // Qwen2.5 0.5B Instruct (mobile only - no litertlm)
-  qwen25_0_5B_Instruct(
-    baseUrl:
-        'https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct/resolve/main/Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task',
-    filename: 'Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task',
-    displayName: 'Qwen 2.5 0.5B Instruct',
-    size: '0.5GB',
-    licenseUrl: 'https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct',
-    needsAuth: false,
     preferredBackend: PreferredBackend.cpu,
     modelType: ModelType.qwen,
     temperature: 1.0,
@@ -547,24 +340,6 @@ enum Model implements InferenceModelInterface {
     temperature: 1.0,
     topK: 40,
     topP: 0.95,
-    maxTokens: 1024,
-    supportsFunctionCalls: false,
-  ),
-
-  // SmolLM 135M Instruct (Ultra-small, mobile only)
-  smolLM_135M(
-    baseUrl:
-        'https://huggingface.co/litert-community/SmolLM-135M-Instruct/resolve/main/SmolLM-135M-Instruct_multi-prefill-seq_q8_ekv1280.task',
-    filename: 'SmolLM-135M-Instruct_multi-prefill-seq_q8_ekv1280.task',
-    displayName: 'SmolLM 135M Instruct',
-    size: '167MB',
-    licenseUrl: 'https://huggingface.co/litert-community/SmolLM-135M-Instruct',
-    needsAuth: false,
-    preferredBackend: PreferredBackend.cpu,
-    modelType: ModelType.general,
-    temperature: 0.7,
-    topK: 40,
-    topP: 0.9,
     maxTokens: 1024,
     supportsFunctionCalls: false,
   ),
@@ -669,14 +444,10 @@ enum Model implements InferenceModelInterface {
 
   // Phi-4 Mini Instruct
   phi4_mini(
-    catalogDesktop: _phi4MiniInstructQ8Ekv4096,
-    baseUrl:
-        'https://huggingface.co/litert-community/Phi-4-mini-instruct/resolve/main/Phi-4-mini-instruct_multi-prefill-seq_q8_ekv4096.task',
-    filename: 'Phi-4-mini-instruct_multi-prefill-seq_q8_ekv4096.task',
+    catalog: _phi4MiniInstructQ8Ekv4096,
     displayName: 'Phi-4 Mini Instruct',
     size: '3.9GB',
     licenseUrl: 'https://huggingface.co/litert-community/Phi-4-mini-instruct',
-    needsAuth: false,
     preferredBackend: PreferredBackend.gpu,
     modelType: ModelType.phi,
     temperature: 0.7,
@@ -705,28 +476,6 @@ enum Model implements InferenceModelInterface {
     supportsFunctionCalls: true,
   ),
 
-  // FunctionGemma 270M IT — MOBILE MediaPipe (.task) build. The litertlm build
-  // is the functionGemma_270M_litertlm entry above (litertlm everywhere). Keep
-  // this .task entry mobile-only: a .litertlm desktopUrl under fileType task
-  // routed the blob into the wrong engine.
-  functionGemma_270M(
-    baseUrl:
-        'https://huggingface.co/sasha-denisov/function-gemma-270M-it/resolve/main/functiongemma-270M-it.task',
-    filename: 'functiongemma-270M-it.task',
-    displayName: 'FunctionGemma 270M IT (MediaPipe)',
-    size: '284MB',
-    licenseUrl: 'https://huggingface.co/google/functiongemma-270m-it',
-    needsAuth: false,
-    preferredBackend: PreferredBackend.gpu,
-    modelType: ModelType.functionGemma,
-    fileType: ModelFileType.task,
-    temperature: 1.0,
-    topK: 64,
-    topP: 0.95,
-    maxTokens: 1024,
-    supportsFunctionCalls: true,
-  ),
-
   // FunctionGemma 270M IT (Local asset)
   functionGemma_270M_local(
     baseUrl: 'assets/models/functiongemma-270M-it.litertlm',
@@ -739,25 +488,6 @@ enum Model implements InferenceModelInterface {
     preferredBackend: PreferredBackend.gpu,
     modelType: ModelType.functionGemma,
     fileType: ModelFileType.litertlm,
-    temperature: 1.0,
-    topK: 64,
-    topP: 0.95,
-    maxTokens: 1024,
-    supportsFunctionCalls: true,
-  ),
-
-  // FunctionGemma Flutter Demo (Fine-tuned for example app)
-  functionGemma_demo(
-    baseUrl:
-        'https://huggingface.co/sasha-denisov/functiongemma-flutter-gemma-demo/resolve/main/functiongemma-flutter_q8_ekv1024.task',
-    filename: 'functiongemma-flutter_q8_ekv1024.task',
-    displayName: 'FunctionGemma Demo (Fine-tuned)',
-    size: '284MB',
-    licenseUrl:
-        'https://huggingface.co/sasha-denisov/functiongemma-flutter-gemma-demo',
-    needsAuth: false,
-    preferredBackend: PreferredBackend.gpu,
-    modelType: ModelType.functionGemma,
     temperature: 1.0,
     topK: 64,
     topP: 0.95,
@@ -811,23 +541,16 @@ enum Model implements InferenceModelInterface {
   );
 
   // The registry builds an entry installs: [_catalog] natively, [_catalogWeb]
-  // on the web, [_catalogDesktop] on desktop when it differs from the native
-  // one (an entry whose phones run a MediaPipe `.task`). Where one is set, the
-  // URL, file name, file type and token fields below come from it.
+  // on the web. Where one is set, the URL, file name, file type and token
+  // fields below come from it.
   final _Variant? _catalog;
   final _Variant? _catalogWeb;
-  final _Variant? _catalogDesktop;
 
   /// The registry build this entry installs on this platform, or null when
-  /// it installs a file the registry does not list (a `.task`, ONNX, a
-  /// built-in model, a bundled asset).
+  /// it installs a file the registry does not list (ONNX, a built-in model,
+  /// a bundled asset).
   LiteRtLmVariant? get catalogVariant =>
-      (kIsWeb
-              ? _catalogWeb
-              : _isDesktop
-              ? (_catalogDesktop ?? _catalog)
-              : _catalog)
-          ?.call();
+      (kIsWeb ? _catalogWeb : _catalog)?.call();
 
   final String? _baseUrl;
   final String? _webUrl;
@@ -835,8 +558,7 @@ enum Model implements InferenceModelInterface {
 
   String get baseUrl => _catalog?.call().file.url ?? _baseUrl!;
   String? get webUrl => _catalogWeb?.call().file.url ?? _webUrl;
-  String? get desktopUrl =>
-      (_catalogDesktop ?? _catalog)?.call().file.url ?? _desktopUrl;
+  String? get desktopUrl => _catalog?.call().file.url ?? _desktopUrl;
 
   /// Hugging Face repo for the one-call `installModel(...).fromHuggingFace(repo)`
   /// path: the resolver fetches the repo's `litertlm_manifest.json`, picks the
@@ -877,23 +599,8 @@ enum Model implements InferenceModelInterface {
   bool get needsAuth => catalogVariant?.file.gated ?? _needsAuth ?? false;
   @override
   final bool localModel;
-  // Raw backend from the enum literal. The public [preferredBackend] getter
-  // runs a MediaPipe `.task` on CPU on iOS: on the GPU an iPhone 17 Pro killed
-  // the app for memory while loading Gemma 3 1B (jetsam per-process limit),
-  // and the Gemma 3n `.task` failed the Metal delegate (/docs/mediapipe#backends).
-  final PreferredBackend _preferredBackendRaw;
-
   @override
-  PreferredBackend get preferredBackend =>
-      _iosTaskGpuBlocked ? PreferredBackend.cpu : _preferredBackendRaw;
-
-  bool get _iosTaskGpuBlocked =>
-      _isIosTask && _preferredBackendRaw == PreferredBackend.gpu;
-
-  bool get _isIosTask =>
-      !kIsWeb &&
-      defaultTargetPlatform == TargetPlatform.iOS &&
-      fileType == ModelFileType.task;
+  final PreferredBackend preferredBackend;
   @override
   final ModelType modelType;
   @override
@@ -906,16 +613,14 @@ enum Model implements InferenceModelInterface {
   // takes images or audio only when its web build does (the registry's
   // capabilities: Gemma 4 E2B's GPU export does on @litert-lm/core 0.20.0;
   // a text-only web build does not), so the public [supportImage] /
-  // [supportAudio] getters below follow the web variant there. Native and
-  // web MediaPipe (.task) keep the declared value, except on iOS, where
-  // MediaPipe has no image support and refuses the session.
+  // [supportAudio] getters below follow the web variant there.
   final bool _supportImageRaw;
   final bool _supportAudioRaw;
 
   @override
   bool get supportImage => _onWebLitertlm
       ? _supportImageRaw && (catalogVariant?.supportsImage ?? false)
-      : _supportImageRaw && !_isIosTask;
+      : _supportImageRaw;
 
   bool get supportAudio => _onWebLitertlm
       ? _supportAudioRaw && (catalogVariant?.supportsAudio ?? false)
@@ -926,15 +631,8 @@ enum Model implements InferenceModelInterface {
   final int maxTokens;
   @override
   final int? maxNumImages;
-  final bool _supportsFunctionCallsRaw;
-
-  /// Function calling measured on the web only: the entry's file is a
-  /// `-web.task`, and no phone has run it with tools.
-  final bool _functionCallsOnWebOnly;
-
   @override
-  bool get supportsFunctionCalls =>
-      _supportsFunctionCallsRaw && (!_functionCallsOnWebOnly || kIsWeb);
+  final bool supportsFunctionCalls;
   final bool isThinking;
 
   /// Whether this model is a good fit for the Agent Skills demo — it must do
@@ -945,8 +643,7 @@ enum Model implements InferenceModelInterface {
 
   final ModelFileType _fileType;
 
-  /// `.litertlm` wherever a registry build is installed, so an entry whose
-  /// phones run a `.task` installs its desktop `.litertlm` as one.
+  /// `.litertlm` wherever a registry build is installed.
   ModelFileType get fileType =>
       catalogVariant != null ? ModelFileType.litertlm : _fileType;
 
@@ -982,7 +679,6 @@ enum Model implements InferenceModelInterface {
   const Model({
     _Variant? catalog,
     _Variant? catalogWeb,
-    _Variant? catalogDesktop,
     String? baseUrl,
     String? webUrl,
     String? desktopUrl,
@@ -992,7 +688,7 @@ enum Model implements InferenceModelInterface {
     required this.licenseUrl,
     bool? needsAuth,
     this.localModel = false,
-    required PreferredBackend preferredBackend,
+    required this.preferredBackend,
     required this.modelType,
     required this.temperature,
     required this.topK,
@@ -1001,28 +697,23 @@ enum Model implements InferenceModelInterface {
     bool supportAudio = false,
     this.maxTokens = 1024,
     this.maxNumImages,
-    bool supportsFunctionCalls = false,
-    bool functionCallsOnWebOnly = false,
+    this.supportsFunctionCalls = false,
     this.isThinking = false,
     this.agentic = false,
-    ModelFileType fileType = ModelFileType.task,
+    ModelFileType fileType = ModelFileType.litertlm,
     this.foregroundDownload,
     this.hfRepo,
   }) : assert(catalog != null || (baseUrl != null && filename != null)),
        _catalog = catalog,
        _catalogWeb = catalogWeb,
-       _catalogDesktop = catalogDesktop,
        _baseUrl = baseUrl,
        _webUrl = webUrl,
        _desktopUrl = desktopUrl,
        _filename = filename,
        _needsAuth = needsAuth,
        _fileType = fileType,
-       _preferredBackendRaw = preferredBackend,
        _supportImageRaw = supportImage,
-       _supportAudioRaw = supportAudio,
-       _supportsFunctionCallsRaw = supportsFunctionCalls,
-       _functionCallsOnWebOnly = functionCallsOnWebOnly;
+       _supportAudioRaw = supportAudio;
 
   // BaseModel interface implementation
   @override

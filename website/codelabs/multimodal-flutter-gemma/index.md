@@ -988,11 +988,10 @@ Two of those columns deserve a sentence each.
 The `.litertlm` browser runtime is an early preview of `@litert-lm/core` and it
 is text-only. What a learner should expect there: the app loads, the model
 downloads, text chat works, and both attachment buttons are disabled with a
-line naming the runtime that refused. That is the app working correctly. (Full
-vision on the web today means MediaPipe `.task` models and the
-`flutter_edge_ai_mediapipe` package — a different engine, documented in
-[MediaPipe](/docs/mediapipe); the Inference Engines codelab pairs LiteRT-LM with
-built-in AI instead, so it is not the place to look for this one.)
+line naming the runtime that refused. That is the app working correctly.
+(MediaPipe `.task` models used to be the other way to get vision on the web:
+`flutter_edge_ai_mediapipe` 2.0.0 removed that engine, and its 1.4.x line keeps
+it only for apps that still ship `.task` files.)
 
 That "the model downloads" is not automatic, and it is worth naming what makes
 it true, because none of it is specific to this codelab. Every step's
@@ -1062,8 +1061,6 @@ where it can use them.
   microphone: transcribe first, then send text — which works on models with no
   audio encoder at all, Step 2's SmolVLM2 among them, and is often the cheaper
   design
-* **MediaPipe** (`flutter_edge_ai_mediapipe`) opens `.task` models and is the
-  engine to reach for when vision on the **web** is a requirement
 
 ### Reference
 

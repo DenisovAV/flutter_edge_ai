@@ -147,9 +147,7 @@ class _ChatPageState extends State<ChatPage> {
       // the runtime renders the declarations for both families: from
       // flutter_edge_ai_litertlm 1.22.0 `none` opens the session without
       // them, and `required` reaches the runtime with each of your messages
-      // (natively; the web runtime takes no per-message tool choice). On a
-      // `.task` FunctionGemma the SDK writes the declarations into the
-      // prompt itself, and `none` leaves them out there too.
+      // (natively; the web runtime takes no per-message tool choice).
       toolChoice: toolChoice ?? _toolChoice,
       // Reason first, then answer. On weights with no thinking training this
       // buys nothing, which is why the switch is disabled for those.

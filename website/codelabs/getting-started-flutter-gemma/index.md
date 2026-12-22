@@ -115,10 +115,9 @@ Two packages, not one, and the reason matters.
 `flutter_edge_ai` is the **core**: the install and runtime API, the chat loop,
 the registry. It ships no inference runtime at all. `flutter_edge_ai_litertlm`
 is one such runtime — the LiteRT-LM engine, which reads `.litertlm` files on
-Android, iOS, desktop and the web. There are others (MediaPipe for `.task`, ONNX
-Runtime, llama.cpp for `.gguf`, the OS built-in models), and you take only the
-one you need, because each drags in native binaries you would otherwise ship for
-nothing.
+Android, iOS, desktop and the web. There are others (ONNX Runtime, llama.cpp
+for `.gguf`, the OS built-in models), and you take only the one you need,
+because each drags in native binaries you would otherwise ship for nothing.
 
 On the web, "reads `.litertlm` files" comes with a catch this codelab's model
 choice is built around: the browser engine (`@litert-lm/core`) only runs a
@@ -436,9 +435,10 @@ await FlutterEdgeAi.installModel(
 
 The two arguments to `installModel` answer different questions. `fileType`
 says **which runtime reads the file**, and it is the line people forget: it
-defaults to `task`, which routes to MediaPipe. `modelType` says **what the
-model is** — but for a `.litertlm` file it does *not* choose the chat
-template: the LiteRT-LM engine applies the file's own baked-in template on
+defaults to `task`, which no engine opens any more (MediaPipe's `.task`
+engine was removed in `flutter_edge_ai_mediapipe` 2.0.0). `modelType` says
+**what the model is** — but for a `.litertlm` file it does *not* choose the
+chat template: the LiteRT-LM engine applies the file's own baked-in template on
 every platform, so your message goes in raw either way. What `modelType`
 drives instead is model-specific handling downstream — which format the
 plugin parses a model's tool calls with, and per-model quirks such as
@@ -448,11 +448,10 @@ It is not about where the bytes land — they land in the same place either way.
 `fileType` is what the registry matches engines against: it asks each
 registered engine's `canHandle` about the file type the model was *declared*
 with, and `LiteRtLmEngine` answers yes only to `.litertlm`. So a `.litertlm`
-model installed under the `task` default would be offered to MediaPipe — which
-this app never registered, so nothing claims the type at all. The download
-still succeeds, and the failure arrives later, out of `getActiveModel()`, as
-the same `StateError` you get for a missing engine package: *No inference
-engine can handle this model (ModelFileType.task).*
+model installed under the `task` default is claimed by no engine at all. The
+download still succeeds, and the failure arrives later, out of
+`getActiveModel()`, as the same `StateError` you get for a missing engine
+package: *No inference engine can handle this model (ModelFileType.task).*
 
 `withProgress` reports whole percent, 0 to 100.
 
@@ -524,8 +523,7 @@ reply and you do not get a short reply: on Android, iOS and desktop the
 LiteRT-LM engine raises the value back to 1024 — the smallest context a
 `.litertlm` model's baked KV cache can be built for — and logs that it did.
 LiteRT-LM's *web* arm does not use `maxTokens` at all, so there is no
-correction and no log there. (MediaPipe's web engine does pass it on, for what
-that is worth here: this app never registers MediaPipe.) Either way it is not a
+correction and no log there. Either way it is not a
 length cap, so use `maxOutputTokens` on the chat, as above, and leave
 `maxTokens` big enough for prompt + history + reply.
 

@@ -671,8 +671,6 @@ Duration: 2
 You now have an app that adapts to the device it lands on. The registry idea
 extends further than these two engines:
 
-* **MediaPipe** (`flutter_edge_ai_mediapipe`) opens `.task` files on Android,
-  iOS and the web
 * **ONNX Runtime** (`flutter_edge_ai_onnx`) opens ONNX model directories on
   macOS, Linux, Windows, Android and iOS, and runs on the web through
   Transformers.js; on iOS it needs a 15.1 deployment target

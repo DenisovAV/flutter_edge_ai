@@ -220,7 +220,7 @@ qualify every device, model or accelerator.
 | Linux | Release build, VM and packaged CPU lifecycle | Real hardware, Vulkan/CUDA and advanced combinations |
 | Web | Wasm build and real worker/Wasm generation | Hardware WebGPU, advanced model/browser combinations |
 
-CI uses pinned Flutter 3.47.5 for reproducible checks; that is a test SDK, not the
+CI uses pinned Flutter 3.47.1 for reproducible checks; that is a test SDK, not the
 package minimum. Version 0.4.0 constrains `llamadart: ^0.30.0`. On **2026-12-15**,
 local checks on the same **Mac mini (Apple M5 Pro, 64 GB, macOS 27.0.1)** used SDK **0.30.0**,
 Apple companion **0.30.0** (native **v1.1.1-5**, llama.cpp v1.1.1), and Web bridge

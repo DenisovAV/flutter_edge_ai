@@ -21,7 +21,7 @@ Version 0.4.0 moved the SDK constraint to **^0.30.0**, which 0.5.0 and 0.6.0 kee
 used **0.20.1** / **0.20.1** / **v0.1.86**, 0.1.0 shipped
 on **0.17.5** / **0.17.3**, and 0.0.3 to 0.0.5 used **0.15.1** / **0.15.0**). The 0.30.0 runs covered macOS (CPU chat, explicit Metal loads, embeddings and native structured output on CPU and Metal) and, on the web, EmbeddingGemma 2 text embeddings in Chrome 159 on macOS, on WebAssembly CPU and WebGPU, under DDC, dart2js and dart2wasm builds. Connector CI ran the CPU chat lifecycle on the Android emulator, the iOS simulator, Linux, Windows and in Chrome on Linux, and CPU embeddings on Linux, Windows and the Android emulator (min cosine to Sentence Transformers fp32 0.99966, 0.99968 and 0.99970; floors 0.999, 0.999 and 0.998); the WebGPU structured-output check was not repeated on 0.30.0, so web response formats rest on the 0.29.0 run
 (see [platforms](doc/platforms.md)). Connector CI uses Flutter
-3.47.5 / Dart 3.13.4 for reproducible checks. Native EmbeddingGemma 2 text embeddings are described in
+3.47.1 / Dart 3.13.1 for reproducible checks. Native EmbeddingGemma 2 text embeddings are described in
 [the embedding guide](doc/embeddings.md). macOS CPU/Metal (llamadart 0.15.1,
 0.17.5 (#764), 0.20.1, 0.29.0 and 0.30.0) and Linux/Windows CPU (0.15.1, and in CI on 0.30.0) have been measured; Android has an
 ARM64 emulator gate (0.20.1), an x86_64 emulator CI gate (0.30.0) plus a maintainer Pixel 8a diagnostic (0.15.1) and iOS remains unqualified. See the [per-platform evidence](doc/platforms.md#embedding-qualification-by-platform).

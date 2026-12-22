@@ -12,7 +12,7 @@ description: Use when embedding images with flutter_edge_ai_mediapipe — Google
 3. Pass `usageLogging: GoogleUsageLogging.acknowledged` to `MediaPipeEmbeddingBackend`: Google's task code may send usage logs, and this package cannot turn that off.
 4. Install the embedder from the catalog (`MediaPipeEmbedders`). The backend claims only the catalog's install names, never an app's own `.tflite`.
 5. The embedder takes images only (JPEG, PNG) and runs on the CPU only. `preferredBackend: gpu` or `npu` throws `EmbeddingLoadException`; nothing falls back to the CPU.
-6. Hosts: Android arm64 with `minSdk` 28, iOS arm64 from 15.0, macOS 15.0 or newer on Apple silicon, and the web. Linux and Windows are not supported. The build hook refuses Intel macOS and the Intel iOS simulator; the Android x86_64 emulator is not a host.
+6. Hosts: Android arm64 with `minSdk` 28, iOS arm64 from 15.0, macOS 15.0 or newer on Apple silicon (an older macOS is refused at load with `EmbeddingLoadException`), and the web; the load needs `supportImage: true`. Linux and Windows are not supported. The build hook refuses Intel macOS and the Intel iOS simulator; the Android x86_64 emulator is not a host.
 7. An app with this package needs Flutter 3.47.5.
 
 ## Setup
@@ -48,7 +48,7 @@ For an image search index, hand this embedder to `flutter_edge_ai_rag` as in the
 
 - **Android:** `minSdk` 28 (Google's libraries are built for Android 9). The vision runtime adds about 19 MB to an arm64 APK; ship an AAB or `abiFilters 'arm64-v8a'`.
 - **iOS:** arm64, 15.0 or newer. Bare `use_frameworks!` and `use_frameworks! :linkage => :static` both work. The pod carries a privacy manifest (PrivacyInfo.xcprivacy) for the required-reason APIs Google's libraries call.
-- **macOS:** 15.0 or newer, Apple silicon only. The app needs the `com.apple.security.network.client` entitlement for the model download.
+- **macOS:** 15.0 or newer, Apple silicon only. The app must exclude x86_64: add `ARCHS = arm64` and `EXCLUDED_ARCHS = x86_64` to `macos/Runner/Configs/AppInfo.xcconfig`, or the release build (`flutter build macos`, universal by default) fails in `mediapipe_vision`'s build hook, which refuses macos/x64. The app needs the `com.apple.security.network.client` entitlement for the model download.
 - **Web:** no `<script>` to add. `@mediapipe/tasks-vision` is pinned by `mediapipe_core` and loaded from jsDelivr; to self-host, set MediaPipeWebRuntime.baseUrl (exported by `package:mediapipe_vision/mediapipe_vision.dart`) before the first task. A Content Security Policy must allow its origin and `odml.pa.googleapis.com`.
 - **Build hook:** the `mediapipe_vision` `tasks` user define needs no change for `image_embedder`.
 

@@ -69,5 +69,6 @@ New dependency: `mediapipe_vision` ^0.6.0 (Google's family; `mediapipe_core` 0.6
 - iOS: the floor drops to 15.0, and the Flutter template's bare `use_frameworks!` works again (the GenAI pods needed `:linkage => :static`).
 - **Intel builds are refused.** `mediapipe_vision`'s build hook has no library for Intel macOS or the Intel iOS simulator (`mediapipe_core`'s family table has no `macos/x64` or `ios-simulator/x64` runtime), so an app that depends on this package and builds for either slice fails with the hook's own error, which names the setting to change. Not run here.
 - On macOS the embedder needs macOS 15.0 or newer; set the app's deployment target to 15.0.
+- macOS apps must exclude x86_64: add `ARCHS = arm64` and `EXCLUDED_ARCHS = x86_64` to `macos/Runner/Configs/AppInfo.xcconfig`, or the release build (`flutter build macos`, universal by default) fails in `mediapipe_vision`'s build hook, which refuses macos/x64.
 - To keep the Android download small, ship an AAB or set `abiFilters 'arm64-v8a'`: the family adds libraries for armeabi-v7a and x86_64 too.
 - Using `MediaPipeEmbeddingBackend` requires `usageLogging: GoogleUsageLogging.acknowledged`; read "Google's usage logging" in the README first.

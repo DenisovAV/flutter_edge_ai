@@ -27,6 +27,18 @@ String? Function()? debugMediaPipeCatalogHost;
 String? get mediaPipeCatalogHost =>
     (debugMediaPipeCatalogHost ?? () => host.catalogHostAbi)();
 
+/// The macOS version Google's vision dylib is built for (its `minos`).
+const mediaPipeMinMacOsMajor = 15;
+
+/// Replaces the macOS major version the backend's check sees; null = not
+/// macOS.
+@visibleForTesting
+int? Function()? debugMediaPipeMacOsMajor;
+
+/// This process's macOS major version; null off macOS (the web included).
+int? get mediaPipeMacOsMajor =>
+    (debugMediaPipeMacOsMajor ?? () => host.catalogHostMacOsMajor)();
+
 /// Whether the image embedder has run on this host.
 bool get mediaPipeEmbedderRunsHere {
   final abi = mediaPipeCatalogHost;

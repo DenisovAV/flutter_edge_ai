@@ -199,7 +199,12 @@ Required by any of these packages: `flutter_edge_ai_litertlm`, `flutter_edge_ai_
 from 15.0.
 
 On **macOS** the minimum is **14.0** with `flutter_edge_ai_litertlm` (and so
-speech) or `flutter_edge_ai_llama`, and **12.0** with `flutter_edge_ai_builtin_ai`.
+speech) or `flutter_edge_ai_llama`, **15.0** with `flutter_edge_ai_mediapipe`,
+and **12.0** with `flutter_edge_ai_builtin_ai`. A macOS app with
+`flutter_edge_ai_mediapipe` must also exclude x86_64: add `ARCHS = arm64` and
+`EXCLUDED_ARCHS = x86_64` to `macos/Runner/Configs/AppInfo.xcconfig`, or the
+release build (universal by default) fails in `mediapipe_vision`'s build hook,
+which refuses macos/x64.
 
 **Where you set it depends on the dependency manager.** Swift Package Manager is the
 default, and an SPM-only app has no `Podfile` at all: set the **iOS Deployment
@@ -489,7 +494,9 @@ package's Native-Assets hook (no manual download/bundling). **`flutter_edge_ai_o
 **`flutter_edge_ai_builtin_ai`** on **macOS** and **Windows**
 ([Built-in AI](/docs/builtin-ai)), not on Linux.
 
-**macOS:** a deployment target of 14.0, with Swift Package Manager on or off.
+**macOS:** a deployment target of 14.0 (15.0 with `flutter_edge_ai_mediapipe`,
+which also needs `ARCHS = arm64` and `EXCLUDED_ARCHS = x86_64`), with Swift
+Package Manager on or off.
 
 See [Desktop Support](/docs/desktop) for the full per-platform reference (macOS
 deployment target, entitlements, Windows DLL loading — no VC++

@@ -12,3 +12,9 @@ PRODUCT_BUNDLE_IDENTIFIER = dev.flutterberlin.flutterGemmaExample
 
 // The copyright displayed in application information
 PRODUCT_COPYRIGHT = Copyright © 2025 dev.flutterberlin. All rights reserved.
+
+// Apple silicon only: flutter_edge_ai_mediapipe's runtime (mediapipe_vision's
+// build hook) has no Intel macOS build and refuses macos/x64, so a universal
+// release build fails without these two lines.
+ARCHS = arm64
+EXCLUDED_ARCHS = x86_64

@@ -7,7 +7,7 @@ import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
     show embeddingSpecWithoutTokenizerFile;
 import 'package:flutter_edge_ai_mediapipe/flutter_edge_ai_mediapipe.dart';
 import 'package:flutter_edge_ai_mediapipe/src/catalog/mediapipe_catalog.dart'
-    show debugMediaPipeCatalogHost;
+    show debugMediaPipeCatalogHost, debugMediaPipeMacOsMajor;
 import 'package:flutter_edge_ai_mediapipe/src/embedding/mediapipe_embedding_pass.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -32,11 +32,12 @@ EmbeddingModelSpec _spec(String file, {bool withTokenizer = false}) =>
 
 RuntimeConfig _config({
   PreferredBackend? preferredBackend,
+  bool supportImage = true,
   bool supportAudio = false,
 }) => RuntimeConfig(
   maxTokens: 0,
   modelPath: '/models/$_name',
-  supportImage: true,
+  supportImage: supportImage,
   supportAudio: supportAudio,
   preferredBackend: preferredBackend,
 );
@@ -106,8 +107,45 @@ void main() {
   group('describe', () {
     // describe() checks the host; the unit tests run on every CI host, so
     // they pin one the embedder has run on.
-    setUp(() => debugMediaPipeCatalogHost = () => 'macos_arm64');
-    tearDown(() => debugMediaPipeCatalogHost = null);
+    // The macOS version is pinned too, to one the dylib loads on.
+    setUp(() {
+      debugMediaPipeCatalogHost = () => 'macos_arm64';
+      debugMediaPipeMacOsMajor = () => 15;
+    });
+    tearDown(() {
+      debugMediaPipeCatalogHost = null;
+      debugMediaPipeMacOsMajor = null;
+    });
+
+    test('a macOS older than 15 is refused, naming 15.0', () async {
+      for (final major in [12, 13, 14]) {
+        debugMediaPipeMacOsMajor = () => major;
+        await expectLater(
+          backend.describe(_spec(_name), _config()),
+          throwsA(
+            isA<EmbeddingLoadException>()
+                .having((e) => e.engine, 'engine', 'MediaPipe')
+                .having(
+                  (e) => e.message,
+                  'message',
+                  allOf(
+                    contains(_name),
+                    contains('macOS 15.0'),
+                    contains('macOS $major'),
+                  ),
+                ),
+          ),
+        );
+      }
+    });
+
+    test('macOS 15 and newer, and a host that is not macOS, load', () async {
+      for (final major in [15, 26, null]) {
+        debugMediaPipeMacOsMajor = () => major;
+        final d = await backend.describe(_spec(_name), _config());
+        expect(d.activeBackend, PreferredBackend.cpu, reason: '$major');
+      }
+    });
 
     test('a host the embedder has not run on is refused by name', () async {
       for (final host in [
@@ -184,6 +222,21 @@ void main() {
           _config(preferredBackend: PreferredBackend.npu),
         ),
         throwsA(isA<EmbeddingLoadException>()),
+      );
+    });
+
+    test('a load without supportImage is refused by name', () {
+      expect(
+        backend.describe(_spec(_name), _config(supportImage: false)),
+        throwsA(
+          isA<EmbeddingLoadException>()
+              .having((e) => e.engine, 'engine', 'MediaPipe')
+              .having(
+                (e) => e.message,
+                'message',
+                allOf(contains(_name), contains('supportImage: true')),
+              ),
+        ),
       );
     });
 

@@ -426,6 +426,17 @@ jobs:
           fi
           echo "OK: LiteRtLm links no companion."
 
+      # A release build is universal unless the app excludes x86_64, and
+      # mediapipe_vision's hook refuses macos/x64: the example's
+      # AppInfo.xcconfig sets ARCHS = arm64. This step keeps that true.
+      - name: Build example macOS (release)
+        working-directory: packages/flutter_edge_ai/example
+        run: flutter build macos --release
+        env:
+          FLUTTER_XCODE_CODE_SIGNING_ALLOWED: 'NO'
+          FLUTTER_XCODE_CODE_SIGNING_REQUIRED: 'NO'
+          FLUTTER_XCODE_CODE_SIGN_IDENTITY: ''
+
   # The Windows reader calls kernel32 through dart:ffi; the host group of
   # test/windows_memory_test.dart is skipped everywhere else, so this job is
   # the only place in CI where it runs.

@@ -38,7 +38,7 @@ final vector = await embedder.embed(
 
 - It claims only the catalog's install names (`MediaPipeEmbedders`), never an app's own `.tflite`.
 - It runs on the CPU. `preferredBackend: gpu` and `npu` are refused with `EmbeddingLoadException`, never run on the CPU instead.
-- It needs Android arm64 with `minSdk` 28, iOS arm64 (15.0), macOS 15.0 or newer on Apple silicon, or the web; `describe()` refuses any other host with `EmbeddingLoadException`. Linux and Windows are not run.
+- It needs Android arm64 with `minSdk` 28, iOS arm64 (15.0), macOS 15.0 or newer on Apple silicon, or the web; `describe()` refuses any other host, and a macOS older than 15.0, with `EmbeddingLoadException`. Linux and Windows are not run.
 - JPEG and PNG; Google's own loader decodes the image, EXIF orientation included.
 - A vector that is all zeros or not finite is an `EmbeddingEngineException`, and after a failure Google's runtime reports, the task is closed and created again before the next call.
 
@@ -46,7 +46,7 @@ final vector = await embedder.embed(
 
 - **Android:** `minSdk` 28 (Google's libraries are built for Android 9). Ship an AAB or `abiFilters 'arm64-v8a'` to keep the download small; the vision runtime adds about 19 MB to an arm64 APK.
 - **iOS:** arm64 only. The build hook refuses the Intel simulator (`mediapipe_core`'s family table has no runtime for it); not run here.
-- **macOS:** **15.0 or newer, Apple silicon only** (Google's vision dylib is built for macOS 15.0). The build hook refuses Intel macOS (`mediapipe_core`'s family table has no runtime for it); not run here. The app needs the `com.apple.security.network.client` entitlement for the model download.
+- **macOS:** **15.0 or newer, Apple silicon only** (Google's vision dylib is built for macOS 15.0). The build hook refuses Intel macOS (`mediapipe_core`'s family table has no runtime for it), so the app must exclude x86_64: add `ARCHS = arm64` and `EXCLUDED_ARCHS = x86_64` to `macos/Runner/Configs/AppInfo.xcconfig`, or the release build (`flutter build macos`, universal by default) fails in `mediapipe_vision`'s build hook, which refuses macos/x64. The app needs the `com.apple.security.network.client` entitlement for the model download.
 - **Web:** nothing to add to `index.html` for the embedder. Its runtime, `@mediapipe/tasks-vision`, is pinned by `mediapipe_core` and loaded from jsDelivr; to self-host it, set `MediaPipeWebRuntime.baseUrl` (exported by `package:mediapipe_vision/mediapipe_vision.dart`) before the first task; `dart run mediapipe_core:web_runtime web/mediapipe` fills a folder with the verified runtime. A Content Security Policy must allow the script, the WASM and `odml.pa.googleapis.com`, or the self-hosted origin.
 - **Build hook:** `mediapipe_vision`'s `hooks: user_defines: mediapipe_vision: tasks:` list only checks task names against the target (default `face_detector`, `face_landmarker`); `image_embedder` works with the default, so no define is needed.
 

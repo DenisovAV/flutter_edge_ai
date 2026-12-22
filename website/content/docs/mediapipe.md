@@ -81,8 +81,12 @@ final vector = await embedder.embed(
   `use_frameworks! :linkage => :static` both work. The pod carries a
   `PrivacyInfo.xcprivacy` for the required-reason APIs Google's libraries call
   (file timestamps, user defaults).
-- **macOS:** 15.0 or newer on Apple silicon (`ARCHS = arm64`). The app needs
-  the `com.apple.security.network.client` entitlement for the model download.
+- **macOS:** 15.0 or newer on Apple silicon. The app must exclude x86_64:
+  add `ARCHS = arm64` and `EXCLUDED_ARCHS = x86_64` to
+  `macos/Runner/Configs/AppInfo.xcconfig`, or the release build (`flutter build
+  macos`, universal by default) fails in `mediapipe_vision`'s build hook, which
+  refuses macos/x64. The app needs the `com.apple.security.network.client`
+  entitlement for the model download.
 - **Web:** nothing to add to `index.html`. `@mediapipe/tasks-vision` is pinned
   by `mediapipe_core` and loaded from jsDelivr. To self-host it, set
   `MediaPipeWebRuntime.baseUrl` (from `mediapipe_vision`) before the first task;

@@ -9,11 +9,26 @@ import 'dart:io';
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai_mediapipe/flutter_edge_ai_mediapipe.dart';
 import 'package:flutter_edge_ai_mediapipe/src/catalog/mediapipe_catalog.dart'
-    show debugMediaPipeCatalogHost;
+    show debugMediaPipeCatalogHost, mediaPipeMacOsMajor;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   final variant = MediaPipeEmbedders.mobilenetV3Small.generic;
+
+  test('the macOS major version is read on macOS only', () {
+    if (Platform.isMacOS) {
+      final major = mediaPipeMacOsMajor;
+      expect(major, isNotNull, reason: Platform.operatingSystemVersion);
+      // "Version 27.0.1 (Build 26A434)": the major is the first number.
+      expect(
+        Platform.operatingSystemVersion,
+        matches(RegExp('^\\D*$major\\.')),
+        reason: 'the major is the first number of the version',
+      );
+    } else {
+      expect(mediaPipeMacOsMajor, isNull);
+    }
+  });
 
   test('MobileNetV3-small is an image-only embedder with no tokenizer', () {
     expect(variant.id, 'mobilenet-v3-small/generic');

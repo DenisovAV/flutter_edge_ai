@@ -5,7 +5,12 @@
 import 'package:flutter_edge_ai/engine.dart';
 
 import '../catalog/mediapipe_catalog.dart'
-    show MediaPipeEmbedders, mediaPipeCatalogHost, mediaPipeEmbedderRunsHere;
+    show
+        MediaPipeEmbedders,
+        mediaPipeCatalogHost,
+        mediaPipeEmbedderRunsHere,
+        mediaPipeMacOsMajor,
+        mediaPipeMinMacOsMajor;
 import 'google_usage_logging.dart';
 import 'mediapipe_embedding_pass.dart';
 
@@ -70,6 +75,15 @@ final class MediaPipeEmbeddingBackend extends EmbeddingBackendProvider
         engine: mediaPipeEngineTag,
       );
     }
+    final macOs = mediaPipeMacOsMajor;
+    if (macOs != null && macOs < mediaPipeMinMacOsMajor) {
+      throw EmbeddingLoadException(
+        '$file needs macOS $mediaPipeMinMacOsMajor.0 or newer with the '
+        'MediaPipe connector (Google\'s vision library is built for macOS '
+        '$mediaPipeMinMacOsMajor.0); this Mac runs macOS $macOs',
+        engine: mediaPipeEngineTag,
+      );
+    }
     switch (config.preferredBackend) {
       case PreferredBackend.gpu:
         throw EmbeddingLoadException(
@@ -85,6 +99,13 @@ final class MediaPipeEmbeddingBackend extends EmbeddingBackendProvider
           engine: mediaPipeEngineTag,
         );
       case PreferredBackend.cpu || null:
+    }
+    if (!config.supportImage) {
+      throw EmbeddingLoadException(
+        '$file is an image embedder: load it with '
+        'getActiveEmbedder(supportImage: true)',
+        engine: mediaPipeEngineTag,
+      );
     }
     if (config.supportAudio) {
       throw EmbeddingLoadException(

@@ -13,8 +13,9 @@ import 'submission.dart';
 abstract interface class SubmissionStore {
   Future<bool> exists(String id);
 
-  /// Submissions still waiting for the review.
-  Future<int> pendingCount();
+  /// Submissions still waiting for the review whose app no store or GitHub
+  /// Releases confirmed (`verified` false).
+  Future<int> pendingUnverifiedCount();
 
   /// Stores [document] as [id], or throws [AlreadySubmittedException] when
   /// that id exists already.
@@ -27,15 +28,21 @@ class AlreadySubmittedException implements Exception {
   String toString() => 'AlreadySubmittedException';
 }
 
-/// [maxPending] submissions wait for the review already, so a new one is
-/// turned away until some are reviewed: the links of a web app or a site are
-/// not checked, and nothing else bounds what one person can store.
+/// [maxPending] unverified submissions wait for the review already, so a
+/// new unverified one is turned away until some are reviewed: the links of a
+/// web app or a site are not checked, and nothing else bounds what one
+/// person can store. An app a store or GitHub Releases confirmed is still
+/// taken, so such links cannot crowd it out.
 class QueueFullException implements Exception {
   @override
   String toString() => 'QueueFullException';
 }
 
-/// Submissions that may wait for the review at once.
+/// Unverified submissions that may wait for the review at once.
+///
+/// Approximate: the count is read before the document is created, outside a
+/// transaction, so requests handled at the same time (the function runs up
+/// to two instances) can each find room and overshoot it by one or two.
 const maxPending = 100;
 
 /// How long the checks of one submission may take together: Firebase
@@ -63,7 +70,18 @@ Future<String> handleSubmission(
   final submission = Submission.parse(data);
   final id = submission.documentId;
   if (await store.exists(id)) throw AlreadySubmittedException();
-  if (await store.pendingCount() >= maxPending) throw QueueFullException();
+  Future<void> checkRoom() async {
+    if (await store.pendingUnverifiedCount() >= maxPending) throw QueueFullException();
+  }
+
+  // Only a store or GitHub Releases can confirm the app; without one of
+  // their links the room is checked before any request.
+  final verifiable =
+      submission.googlePlayId != null ||
+      submission.appStoreId != null ||
+      submission.microsoftStoreId != null ||
+      submission.download is GitHubReleases;
+  if (!verifiable) await checkRoom();
 
   final pending = <Service>{};
   Future<T> check<T>(Service service, Future<T> Function() run) async {
@@ -109,6 +127,9 @@ Future<String> handleSubmission(
     final repository? => () => sources.find(repository),
     null => null,
   });
+  // The first failure answers the person at once; the other checks are left
+  // to finish on their own, bounded by their per-request timeouts (10 s) and
+  // the release pages (10), and their results are dropped.
   await Future.wait([play, appStore, microsoft, releases, source], eagerError: true).timeout(
     deadline,
     onTimeout: () => throw StoreUnavailableException(
@@ -117,18 +138,31 @@ Future<String> handleSubmission(
     ),
   );
 
+  final gitHubDownloads = await releases;
+  // GitHub's spent rate limit leaves a releases page unconfirmed.
+  if (verifiable && !isVerified(submission, gitHubDownloads: gitHubDownloads)) await checkRoom();
+
   await store.create(
     id,
     submissionDocument(
       submission,
       appStore: await appStore,
-      gitHubDownloads: await releases,
+      gitHubDownloads: gitHubDownloads,
       source: await source,
       createdAt: createdAt,
     ),
   );
   return id;
 }
+
+/// Whether a store or GitHub Releases confirmed [submission]'s app: the
+/// stores' checks refuse an app they do not list, and [gitHubDownloads] is
+/// null on a releases page GitHub's rate limit kept from being checked.
+bool isVerified(Submission submission, {required int? gitHubDownloads}) =>
+    submission.googlePlayId != null ||
+    submission.appStoreId != null ||
+    submission.microsoftStoreId != null ||
+    gitHubDownloads != null;
 
 /// The document stored for [submission], as the review script reads it.
 /// [gitHubDownloads] null on a GitHub Releases page means GitHub's rate
@@ -141,6 +175,9 @@ Map<String, Object?> submissionDocument(
   required Object createdAt,
 }) => {
   'status': 'pending',
+  // A store or GitHub Releases confirmed the app; [maxPending] counts the
+  // others.
+  'verified': isVerified(submission, gitHubDownloads: gitHubDownloads),
   'createdAt': createdAt,
   'email': submission.email,
   'appName': submission.appName,

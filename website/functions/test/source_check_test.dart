@@ -88,6 +88,11 @@ void main() {
         'https://github.com/o/r/tree/main/a%2F..%2F..%2F..%2Fevil%2Fr%2FHEAD',
         'https://github.com/o/r/tree/main/x%3Fa',
         'https://github.com/o/r/tree/main/x%2523y',
+        // GitHub's owner rules: no `-` at either end.
+        'https://github.com/-o/r',
+        'https://github.com/o-/r',
+        // A name ending in `.git` after the cut.
+        'https://github.com/o/r.git.git',
         // `.git` is cut before the name is checked.
         'https://github.com/o/...git/tree/evil/r/HEAD',
         'https://github.com/o/..git',

@@ -68,8 +68,14 @@ class _FirestoreSubmissions implements SubmissionStore {
   Future<bool> exists(String id) async => (await _collection.doc(id).get()).exists;
 
   @override
-  Future<int> pendingCount() async =>
-      (await _collection.where('status', WhereFilter.equal, 'pending').count().get()).count ?? 0;
+  Future<int> pendingUnverifiedCount() async =>
+      (await _collection
+              .where('status', WhereFilter.equal, 'pending')
+              .where('verified', WhereFilter.equal, false)
+              .count()
+              .get())
+          .count ??
+      0;
 
   @override
   Future<void> create(String id, Map<String, Object?> document) async {

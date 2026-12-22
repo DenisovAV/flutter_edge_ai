@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -208,6 +209,18 @@ void main() {
     });
   });
 
+  test('a chunk past the limit is refused before it is kept', () async {
+    // Reading any byte of this chunk fails: only a check before the copy
+    // refuses it as too large.
+    final stores = StoreCheck(
+      MockClient.streaming((_, _) async => http.StreamedResponse(Stream.value(_Unreadable(9 * 1024 * 1024)), 200)),
+    );
+    await expectLater(
+      stores.gitHubReleases('o', 'r'),
+      throwsA(isA<StoreUnavailableException>().having((e) => e.detail, 'detail', contains('more than'))),
+    );
+  });
+
   test('a declared length over the limit is refused before the body is read', () async {
     final body = StreamController<List<int>>();
     addTearDown(body.close);
@@ -251,4 +264,18 @@ void main() {
     expect(Service.gitHubReleases.unavailableMessage, isNot(contains('leave')));
     expect(Service.microsoftStore.unavailableMessage, 'The Microsoft Store could not be reached. Try again later.');
   });
+}
+
+/// A chunk of [length] bytes that cannot be read.
+class _Unreadable extends ListBase<int> {
+  _Unreadable(this.length);
+
+  @override
+  int length;
+
+  @override
+  int operator [](int index) => throw StateError('the chunk was read');
+
+  @override
+  void operator []=(int index, int value) => throw UnsupportedError('read-only');
 }

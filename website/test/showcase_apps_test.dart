@@ -153,6 +153,9 @@ void main() {
       GitHubReleasesListing('o', '..', platforms: {ShowcasePlatform.linux}, downloads: 1),
       GitHubReleasesListing('-o', 'r', platforms: {ShowcasePlatform.linux}, downloads: 1),
       GitHubReleasesListing('o', 'r/x', platforms: {ShowcasePlatform.linux}, downloads: 1),
+      GitHubReleasesListing('o', '.', platforms: {ShowcasePlatform.linux}, downloads: 1),
+      GitHubReleasesListing('o', 'r.git', platforms: {ShowcasePlatform.linux}, downloads: 1),
+      GitHubReleasesListing('o-', 'r', platforms: {ShowcasePlatform.linux}, downloads: 1),
       DownloadSiteListing('https://github.com/o/r/releases', platforms: {ShowcasePlatform.linux}),
       DownloadSiteListing('https://www.github.com/o/r', platforms: {ShowcasePlatform.linux}),
     ]) {

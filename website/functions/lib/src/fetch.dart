@@ -50,11 +50,12 @@ Future<Fetched> fetch(
     throw BodyTooLargeException(uri, maxBytes);
   }
   final body = BytesBuilder(copy: false);
-  // Throwing inside the loop cancels the subscription, so the rest of the
+  // Checked before a chunk is kept, so one large chunk is never buffered;
+  // throwing inside the loop cancels the subscription, so the rest of the
   // body is never read.
   await for (final chunk in response.stream) {
+    if (body.length + chunk.length > maxBytes) throw BodyTooLargeException(uri, maxBytes);
     body.add(chunk);
-    if (body.length > maxBytes) throw BodyTooLargeException(uri, maxBytes);
   }
   return Fetched(response.statusCode, response.headers, body.takeBytes());
 }

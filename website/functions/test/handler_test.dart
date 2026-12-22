@@ -31,7 +31,7 @@ class _Store implements SubmissionStore {
   Future<bool> exists(String id) async => documents.containsKey(id);
 
   @override
-  Future<int> pendingCount() async => pending;
+  Future<int> pendingUnverifiedCount() async => pending;
 
   @override
   Future<void> create(String id, Map<String, Object?> document) async {
@@ -80,19 +80,72 @@ void main() {
     expect(requests, isEmpty);
   });
 
-  test('a full review queue turns new submissions away before any request', () async {
-    final requests = <Uri>[];
-    await expectLater(
-      _handle(
-        _valid(),
-        client: _client(requests),
-        store: _Store(pending: maxPending),
-      ),
-      throwsA(isA<QueueFullException>()),
-    );
-    expect(requests, isEmpty);
-    final store = _Store(pending: maxPending - 1);
-    expect(await _handle(_valid(), client: _client(requests), store: store), 'play:rw.flipper');
+  group('the review queue', () {
+    final webOnly = _valid({'googlePlayUrl': null, 'webAppUrl': 'https://app.example.com', 'appName': 'A'});
+    final releasesOnly = _valid({
+      'googlePlayUrl': null,
+      'downloadUrl': 'https://github.com/o/r/releases',
+      'appName': 'A',
+    });
+
+    test('full of unverified submissions turns an unverified one away before any request', () async {
+      final requests = <Uri>[];
+      await expectLater(
+        _handle(
+          webOnly,
+          client: _client(requests),
+          store: _Store(pending: maxPending),
+        ),
+        throwsA(isA<QueueFullException>()),
+      );
+      expect(requests, isEmpty);
+      final store = _Store(pending: maxPending - 1);
+      expect(await _handle(webOnly, client: _client(requests), store: store), 'web:app.example.com');
+      expect(store.documents.values.single['verified'], isFalse);
+    });
+
+    test('still takes an app a store or GitHub Releases confirms', () async {
+      final releases = {
+        'api.github.com': (Uri _) => http.Response(
+          jsonEncode([
+            {
+              'assets': [
+                {'download_count': 3},
+              ],
+            },
+          ]),
+          200,
+        ),
+      };
+      for (final data in [_valid(), releasesOnly]) {
+        final store = _Store(pending: maxPending);
+        await _handle(
+          data,
+          client: _client([], answers: releases),
+          store: store,
+        );
+        expect(store.documents.values.single['verified'], isTrue);
+      }
+    });
+
+    test('counts a releases page the rate limit left unchecked as unverified', () async {
+      final limited = {'api.github.com': (Uri _) => http.Response('{}', 429)};
+      await expectLater(
+        _handle(
+          releasesOnly,
+          client: _client([], answers: limited),
+          store: _Store(pending: maxPending),
+        ),
+        throwsA(isA<QueueFullException>()),
+      );
+      final store = _Store(pending: maxPending - 1);
+      await _handle(
+        releasesOnly,
+        client: _client([], answers: limited),
+        store: store,
+      );
+      expect(store.documents.values.single['verified'], isFalse);
+    });
   });
 
   test('the checks run at once', () async {

@@ -441,7 +441,7 @@ void checkShowcaseApps(List<ShowcaseApp> apps) {
       }
       switch (listing) {
         case GitHubReleasesListing(:final owner, :final repo)
-            when !_gitHubOwner.hasMatch(owner) || !_gitHubRepo.hasMatch(repo) || repo == '.' || repo == '..':
+            when !_gitHubOwner.hasMatch(owner) || !_isGitHubRepo(repo):
           throw StateError('${app.name}: $owner/$repo is not a GitHub repository');
         case DownloadSiteListing() when url.host == 'github.com' || url.host == 'www.github.com':
           throw StateError('${app.name}: ${listing.url} is on GitHub: list its releases as a GitHubReleasesListing');
@@ -467,5 +467,12 @@ List<ShowcaseApp> byDownloads(List<ShowcaseApp> apps) {
 /// [apps] in the order of [compareByName].
 List<ShowcaseApp> byName(List<ShowcaseApp> apps) => [...apps]..sort(compareByName);
 
-final _gitHubOwner = RegExp(r'^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$');
+/// The submission function's rules for a GitHub owner and repository
+/// (`website/functions/lib/src/submission.dart`, its `_owner`, `_repo` and
+/// `_isRepo`; `test/github_rules_test.dart` keeps the expressions equal):
+/// an owner does not start or end with `-`, and a repository is not `.` or
+/// `..` and does not end in `.git`.
+final _gitHubOwner = RegExp(r'^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$');
 final _gitHubRepo = RegExp(r'^[A-Za-z0-9._-]{1,100}$');
+
+bool _isGitHubRepo(String name) => _gitHubRepo.hasMatch(name) && name != '.' && name != '..' && !name.endsWith('.git');

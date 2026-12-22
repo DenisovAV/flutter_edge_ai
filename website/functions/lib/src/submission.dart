@@ -302,11 +302,7 @@ DownloadPage parseDownloadUrl(String url) {
   _refuseStoreHost(uri, 'Download page');
   if (!_isGitHub(uri)) return DownloadSite(uri);
   final segments = [...uri.pathSegments.where((s) => s.isNotEmpty)];
-  if (segments.length < 3 ||
-      segments[2] != 'releases' ||
-      !_owner.hasMatch(segments[0]) ||
-      !_isRepo(segments[1]) ||
-      segments[1].endsWith('.git')) {
+  if (segments.length < 3 || segments[2] != 'releases' || !_owner.hasMatch(segments[0]) || !_isRepo(segments[1])) {
     throw SubmissionException(
       'Download page: a GitHub link should look like https://github.com/<owner>/<repo>/releases',
     );
@@ -324,10 +320,16 @@ final _applicationId = RegExp(r'^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+
 
 final _appStoreId = RegExp(r'^id(\d{1,12})$');
 
-final _owner = RegExp(r'^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$');
+/// GitHub's rules for an owner: up to 39 letters, digits and `-`, not
+/// starting or ending with `-`. The site checks its listings with the same
+/// expression (`website/lib/showcase/showcase_apps.dart`; a test there keeps
+/// the two equal).
+final _owner = RegExp(r'^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$');
 final _repo = RegExp(r'^[A-Za-z0-9._-]{1,100}$');
 
-bool _isRepo(String name) => _repo.hasMatch(name) && name != '.' && name != '..';
+/// A repository name: [_repo], but not `.` or `..`, and not ending in
+/// `.git`, which GitHub cuts from a name.
+bool _isRepo(String name) => _repo.hasMatch(name) && name != '.' && name != '..' && !name.endsWith('.git');
 
 /// A segment of a ref or a folder: no `.` or `..`, and nothing a URL path
 /// treats as structure (`/`, `%`, `?`, `#`).

@@ -1,7 +1,22 @@
 ## Next major (2.0.0, unreleased)
 - `MediaPipeEmbeddingBackend`: image embeddings through Google's Image Embedder, installed from `MediaPipeEmbedders`.
 - `GoogleUsageLogging.acknowledged`: required acknowledgement that Google's code may send usage logs.
-- Breaking: Flutter >=3.47.5, Android minSdk 28, macOS 15.0 (Apple silicon) for the embedder, `flutter_edge_ai` ^2.9.3; adds `mediapipe_vision` ^0.6.0 (see MIGRATION.md).
+- Breaking: Flutter >=3.47.5, Android minSdk 28, macOS 15.0 (Apple silicon) for the embedder, `flutter_edge_ai` ^2.9.4; adds `mediapipe_vision` ^0.6.0 (see MIGRATION.md).
+
+## 1.4.0
+- Needs Flutter 3.47.
+- `chat.lastTurnMetrics` has the time to the first text; needs core 2.9.4.
+- Web: `chat.clone()` copies a chat with its conversation.
+- A video message is refused before the session changes.
+- Android: a token count while another session generates waits instead of failing.
+- Android and iOS: a cancelled reply waits for the native generation to end before the next turn starts.
+- Android: stopping a reply right after sending it no longer aborts the app.
+- Android: a stop while no reply runs no longer drops the next message.
+- Android: closing a model waits for its engine; a closed session's late events are dropped.
+- iOS: an over-long prompt ends as `ContextLimitException`, keeping the session usable (#882).
+
+## 1.3.4
+- Android: a context limit after a failed turn no longer drops the session's history.
 
 ## 1.3.3
 - Android: an over-long prompt ends as `ContextLimitException`, keeping the session usable (#882).

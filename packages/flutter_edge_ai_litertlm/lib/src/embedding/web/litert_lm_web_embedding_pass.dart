@@ -18,6 +18,7 @@ import 'package:litertlm_dart/internal.dart'
 import '../../adapter/runtime_log_binding.dart';
 import '../embedder_core_errors.dart';
 import '../litert_lm_embedding_common.dart';
+import '../vision_budget.dart';
 
 /// The descriptor factory.
 EmbeddingPass buildLiteRtLmWebEmbeddingPass(LiteRtLmWebEmbedderConfig config) =>
@@ -27,9 +28,10 @@ EmbeddingPass buildLiteRtLmWebEmbeddingPass(LiteRtLmWebEmbedderConfig config) =>
 /// bundle with a vision encoder, audio when declared on a bundle with an
 /// audio encoder, and any combination of them in one vector.
 final class LiteRtLmWebEmbeddingPass extends EmbeddingPass {
-  LiteRtLmWebEmbeddingPass(LiteRtLmWebEmbedderConfig config)
-    : _embedder = LiteRtLmWebEmbedder(config);
+  LiteRtLmWebEmbeddingPass(this._config)
+    : _embedder = LiteRtLmWebEmbedder(_config);
 
+  final LiteRtLmWebEmbedderConfig _config;
   final LiteRtLmWebEmbedder _embedder;
 
   Set<EmbedderModality> _modalities = const {};
@@ -63,6 +65,11 @@ final class LiteRtLmWebEmbeddingPass extends EmbeddingPass {
       audioFormats: audio ? liteRtLmAudioFormats : const {},
       combinedInputs: true,
       visionTokensPerImage: info.visionTokensPerImage,
+      requestVisionTokensPerImage: requestVisionBudgets(
+        info.visionTokensPerImage,
+        smallestPrepared:
+            _config.minVisionTokensPerImage ?? _config.visionTokensPerImage,
+      ),
     );
   }
 
@@ -91,7 +98,10 @@ final class LiteRtLmWebEmbeddingPass extends EmbeddingPass {
     // The task prefix in front of the text (the one prefix function); the
     // runtime sends the text, then the images, then the audio.
     return withCoreEmbedderErrors(
-      () => _embedder.embed(embedderInputOf(input, taskType)),
+      () => _embedder.embed(
+        embedderInputOf(input, taskType),
+        options: embeddingOptionsOf(input),
+      ),
     );
   }
 

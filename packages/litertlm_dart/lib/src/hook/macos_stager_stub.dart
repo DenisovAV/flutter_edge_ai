@@ -1,15 +1,13 @@
-// The no-op that replaces the macOS companion stager (litertlm_dart 0.20.0).
+// The no-op that replaces the macOS companion stager.
 //
-// Up to 0.19.1+4 the hook put `stage_macos_companions.sh` in
-// `~/Library/Caches/flutter_gemma/native/macos_arm64/`, and the Podfile block
-// apps pasted ("[flutter_gemma] Setup LiteRT-LM macOS") runs it from there,
-// failing the build when the file is missing. From native-v0.20.0 there is
-// no macOS companion to stage, and an old stager left on a machine would copy
-// an older release's companions into the app and rewrite its LiteRtLm. So the
-// hook writes this stub at that path: it accepts the same arguments, says the
-// block can go, and exits 0. It replaces only a stager of ours (any release's)
-// or an earlier stub, never another file, and fails the build when a stager
-// of ours is there and cannot be replaced.
+// The Podfile block apps pasted ("[flutter_gemma] Setup LiteRT-LM macOS") runs
+// `stage_macos_companions.sh` from
+// `~/Library/Caches/flutter_gemma/native/macos_arm64/` and fails the build when
+// the file is missing; an old stager left there would copy an older release's
+// companions into the app and rewrite its LiteRtLm. So the hook writes this
+// stub at that path: it accepts the same arguments, says the block can go, and
+// exits 0. It replaces only a stager of ours or an earlier stub, never another
+// file, and fails the build when a stager of ours cannot be replaced.
 
 import 'dart:io';
 

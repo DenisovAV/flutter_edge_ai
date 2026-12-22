@@ -7,37 +7,36 @@ meta:
 ---
 
 Flutter Edge AI is a small **core** package plus **opt-in** packages for each
-engine / backend (split since 1.0, then `flutter_gemma`), so your app only pulls
-the native weight it actually uses. Add the core package, then the packages for the model
+engine / backend, so your app only pulls the native weight it actually uses. Add the core package, then the packages for the model
 formats and features you need.
 
 ## 1. Add packages to `pubspec.yaml`
 
 ```
 dependencies:
-  flutter_edge_ai: ^2.9.3                      # Core — always required (no engine on its own); needs Flutter 3.47
+  flutter_edge_ai: ^2.9.4                      # Core — always required (no engine on its own); needs Flutter 3.47
 
   # Inference engines — add at least one:
-  flutter_edge_ai_litertlm: ^1.24.1            # .litertlm models (FFI; mobile + desktop + web) + LiteRtEmbeddingBackend
-  flutter_edge_ai_mediapipe: ^1.3.3            # .task / .bin models (MediaPipe; mobile + web)
-  flutter_edge_ai_builtin_ai: ^0.4.4           # OS system models — Gemini Nano (Android) / Apple FM (iOS 26+/macOS 26+) / Windows AI Foundry / Chrome Prompt API (Web)
-  flutter_edge_ai_onnx: ^0.10.3                 # ONNX models — ORT-GenAI (FFI, native) / Transformers.js (web) + OnnxEmbeddingBackend
-  flutter_edge_ai_llama: ^0.3.0                # .gguf models — llama.cpp through llamadart, + LlamaEmbeddingBackend (EmbeddingGemma 2 text, native) (see /docs/llama)
+  flutter_edge_ai_litertlm: ^1.25.0            # .litertlm models (FFI; mobile + desktop + web) + LiteRtEmbeddingBackend
+  flutter_edge_ai_mediapipe: ^1.4.0            # .task / .bin models (MediaPipe; mobile + web) — needs Flutter 3.47
+  flutter_edge_ai_builtin_ai: ^0.6.0           # OS system models — Gemini Nano (Android) / Apple FM (iOS 26+/macOS 26+) / Windows AI Foundry / Chrome Prompt API (Web) — needs Flutter 3.47
+  flutter_edge_ai_onnx: ^0.11.0                 # ONNX models — ORT-GenAI (FFI, native) / Transformers.js (web) + OnnxEmbeddingBackend
+  flutter_edge_ai_llama: ^0.6.0                # .gguf models — llama.cpp through llamadart, + LlamaEmbeddingBackend (EmbeddingGemma 2 text, native and web) (see /docs/llama)
 
   # Optional — text-embedding tokenizer implementations (.tflite / .onnx models; an EmbeddingGemma 2 .litertlm needs none):
   flutter_edge_ai_embeddings: ^2.3.3           # embedding tokenizer implementations (Gemma SentencePiece, BERT WordPiece), registered via embeddingTokenizers: (needs a backend, e.g. LiteRtEmbeddingBackend above)
 
   # Optional — independent RAG orchestration plus one storage provider:
-  flutter_edge_ai_rag: ^1.3.0               # RagIndex, profiles, filters
+  flutter_edge_ai_rag: ^1.3.2               # RagIndex, profiles, filters — needs Flutter 3.47
   flutter_edge_ai_qdrant: ^2.3.0            # qdrant-edge; fastest on native
   flutter_edge_ai_sqlite: ^2.3.1            # sqlite-vec / vec0; all platforms incl. web — needs Flutter 3.47
-  # flutter_edge_ai_any: ^0.2.1             # experimental: any-sync store synced between a user's devices; native only, LAN for now
+  # flutter_edge_ai_any: ^0.2.2             # experimental: any-sync store synced between a user's devices; native only, LAN for now; needs Flutter 3.47
 
   # Optional — on-device speech (STT + TTS):
-  flutter_edge_ai_speech: ^0.7.4               # transcribe audio + synthesize speech (on-device STT + TTS; native only) + voice loop
+  flutter_edge_ai_speech: ^0.8.0               # transcribe audio + synthesize speech (on-device STT + TTS; native only) + voice loop
 
   # Optional — on-device agent skills:
-  flutter_edge_ai_agent: ^0.5.0                # agent skills the model runs itself (text / JS / native-intent / MCP) — needs Flutter 3.47
+  flutter_edge_ai_agent: ^0.5.0                # agent skills the model runs itself (text / JS / native-intent / MCP)
 
   # Optional — memory diagnostics (Android + iOS + macOS + Linux + Windows):
   flutter_edge_ai_diagnostics: ^0.6.1          # what a model costs in memory the OS cannot reclaim, read from the OS
@@ -52,14 +51,15 @@ dependencies:
 | Run the OS system model with no download (Gemini Nano / Apple FM / Windows AI Foundry / the browser Prompt API) | `flutter_edge_ai_builtin_ai` |
 | Run ONNX models — ORT-GenAI (native) or Transformers.js (Web) | `flutter_edge_ai_onnx` |
 | Run `.gguf` models (llama.cpp) | `flutter_edge_ai_llama` (see [setup](/docs/llama)) |
-| Generate text embeddings with EmbeddingGemma 2 (`.litertlm`) | `flutter_edge_ai_litertlm` (`LiteRtEmbeddingBackend`) alone; 1.13.1 on Web |
-| Embed images with EmbeddingGemma 2 (the 440m or 740m `.litertlm`) | `flutter_edge_ai_litertlm` 1.13.1 (`LiteRtEmbeddingBackend`) alone; 1.13.1 on Web |
-| Embed audio, or several parts in one vector, with EmbeddingGemma 2 (the 740m `.litertlm`) | `flutter_edge_ai_litertlm` 1.13.1 (`LiteRtEmbeddingBackend`) with `flutter_edge_ai` 2.3.1; 1.13.2 on Web |
-| Generate text embeddings with EmbeddingGemma 2 (`.gguf`, native) | `flutter_edge_ai_llama` 0.0.3 (`LlamaEmbeddingBackend`), no tokenizer package; on iOS/macOS also `llamadart_llama_cpp_flutter`; see [llama.cpp](/docs/llama) |
+| Generate text embeddings with EmbeddingGemma 2 (`.litertlm`) | `flutter_edge_ai_litertlm` (`LiteRtEmbeddingBackend`) alone |
+| Embed images with EmbeddingGemma 2 (the 440m or 740m `.litertlm`) | `flutter_edge_ai_litertlm` (`LiteRtEmbeddingBackend`) alone |
+| Embed audio, or several parts in one vector, with EmbeddingGemma 2 (the 740m `.litertlm`) | `flutter_edge_ai_litertlm` (`LiteRtEmbeddingBackend`) alone |
+| Generate text embeddings with EmbeddingGemma 2 (`.gguf`) | `flutter_edge_ai_llama` (`LlamaEmbeddingBackend`), no tokenizer package; on iOS/macOS also `llamadart_llama_cpp_flutter`; see [llama.cpp](/docs/llama) |
 | Generate text embeddings with EmbeddingGemma 1 / Gecko (`.tflite`) | `flutter_edge_ai_embeddings` + `flutter_edge_ai_litertlm` (`LiteRtEmbeddingBackend`) |
 | Generate text embeddings from ONNX/ORT models | `flutter_edge_ai_embeddings` + `flutter_edge_ai_onnx` (`OnnxEmbeddingBackend`) |
 | On-device RAG on native, fastest (Android/iOS/desktop) | `flutter_edge_ai_rag` + `flutter_edge_ai_qdrant` |
 | On-device RAG on web, or a portable/exact store on any platform | `flutter_edge_ai_rag` + `flutter_edge_ai_sqlite` (Flutter 3.47+) |
+| A RAG store that syncs between one user's devices (experimental, native, LAN only for now) | `flutter_edge_ai_rag` + `flutter_edge_ai_any` (Flutter 3.47+) |
 | Transcribe audio, synthesize speech, or run a voice loop on-device (STT + TTS + voice) | `flutter_edge_ai_speech` |
 | Run on-device agent skills the model executes itself (text / JS / native-intent / MCP) | `flutter_edge_ai_agent` |
 | Measure what a model costs in memory the OS cannot reclaim (Android + iOS + macOS + Linux + Windows) | [`flutter_edge_ai_diagnostics`](/docs/diagnostics) |
@@ -145,7 +145,7 @@ void main() async {
 | `inferenceEngines: [LlamaEngineProvider()]` | `flutter_edge_ai_llama` | `.gguf` models via llama.cpp, `ModelFileType.gguf` (mobile + desktop + web) — [llama.cpp](/docs/llama) |
 | `embeddingBackends: [LiteRtEmbeddingBackend()]` | `flutter_edge_ai_litertlm` | embeddings: EmbeddingGemma 2 `.litertlm` (text, images, audio; native and WebGPU) and `.tflite` models |
 | `embeddingBackends: [OnnxEmbeddingBackend()]` | `flutter_edge_ai_onnx` | text embeddings from ONNX/ORT models |
-| `embeddingBackends: [LlamaEmbeddingBackend()]` | `flutter_edge_ai_llama` | EmbeddingGemma 2 `.gguf` text embeddings, native only (automatic placement: GPU on Apple silicon and iOS devices; CPU on Android, iOS simulators and macOS x64; Linux and Windows the SDK's own choice, Vulkan where available); the GGUF carries its own tokenizer — see [llama.cpp](/docs/llama) |
+| `embeddingBackends: [LlamaEmbeddingBackend()]` | `flutter_edge_ai_llama` | EmbeddingGemma 2 `.gguf` text embeddings, native and web (automatic placement: GPU on Apple silicon and iOS devices; CPU on Android, iOS simulators and macOS x64; Linux and Windows the SDK's own choice, Vulkan where available); the GGUF carries its own tokenizer — see [llama.cpp](/docs/llama) |
 | `embeddingTokenizers: [GemmaEmbeddingTokenizers()]` | `flutter_edge_ai_embeddings` | required by `LiteRtEmbeddingBackend` and `OnnxEmbeddingBackend` for `.tflite` and `.onnx` models — on the web for `.onnx` only, since LiteRT.js tokenizes `.tflite` in the browser; an EmbeddingGemma 2 `.litertlm` carries its own tokenizer |
 | `sttBackends: [LiteRtSttBackend()]` | `flutter_edge_ai_speech` | speech-to-text (native only) |
 | `ttsBackends: [LiteRtTtsBackend()]` | `flutter_edge_ai_speech` | text-to-speech (native only) |
@@ -161,13 +161,9 @@ model to the engine that handles its file type. For RAG, register
 - `huggingFaceToken`: authentication token for gated models (Gemma3n, Gemma 3 1B / 270M, EmbeddingGemma 1).
 - `maxDownloadRetries`: number of retry attempts for failed downloads (default: 10).
 - `webStorageMode` **(Web only)**: storage strategy for model files (default: `cacheApi`).
-  - `WebStorageMode.cacheApi`: Cache API with Blob URLs (for models <2GB). Since
-    core 2.7.0 a download streams into the Cache API without a Dart copy, so
-    a `--wasm` build installs files over 1 GiB too.
+  - `WebStorageMode.cacheApi`: Cache API with Blob URLs (for models <2GB).
   - `WebStorageMode.streaming`: OPFS streaming (for large models >2GB like E4B, 7B).
-  - `WebStorageMode.none`: no caching (ephemeral mode for testing). Restore
-    notices about model files that are gone stay in the debug log in this
-    mode.
+  - `WebStorageMode.none`: no caching (ephemeral mode for testing).
 
   On the web, install and uninstall models from one tab of the app at a time:
   install records are not kept consistent between tabs (see
@@ -176,9 +172,8 @@ model to the engine that handles its file type. For RAG, register
 
 <Info>
 
-Use `WebStorageMode.streaming` when shipping `.litertlm` web models — the
-`@litert-lm/core` engine consumes an OPFS ReadableStream and avoids Chrome's
-~2 GB blob-fetch limit on Gemma 4 E2B/E4B web builds.
+Use `WebStorageMode.streaming` when shipping `.litertlm` web models: Gemma 4
+E2B's web build is over the 2 GB limit of `cacheApi`.
 
 </Info>
 
@@ -200,26 +195,15 @@ Required by any engine package: `flutter_edge_ai_litertlm`, `flutter_edge_ai_med
 `flutter_edge_ai_mediapipe`, which needs MediaPipe GenAI, **16.4** with
 `flutter_edge_ai_llama`, whose llama.cpp companion needs it, and **15.1** with
 `flutter_edge_ai_onnx`, whose iOS ONNX Runtime is built for it. Core,
-`flutter_edge_ai_litertlm` and embeddings build from 15.0. (`flutter_gemma` before 1.6.4 declared
-16.0.)
+`flutter_edge_ai_litertlm` and embeddings build from 15.0.
 
-`flutter_edge_ai_builtin_ai` no longer sets an Apple floor of its own — since 0.3.0
-its native layer is `flutter_local_ai`, which builds from **iOS 13.0 / macOS
-12.0**. On iOS that changes nothing (core's 15.0 still wins); on **macOS it
-raises the floor from 10.15 to 12.0**, and a lower deployment target fails
-resolution with a message naming the `flutter_local_ai` pod rather than the
-package you added. `flutter_edge_ai_litertlm` (and so speech) needs **macOS
-14.0**, from 1.19.0 by declaration.
+On **macOS** the minimum is **14.0** with `flutter_edge_ai_litertlm` (and so
+speech) or `flutter_edge_ai_llama`, and **12.0** with `flutter_edge_ai_builtin_ai`.
 
 **Where you set it depends on the dependency manager.** Swift Package Manager is the
-default since Flutter 3.44 (opt-in before that), and an SPM-only app has no `Podfile` at all.
-Flutter 3.47+ creates (and migrates) apps at iOS 15.0; on 3.44.x the template is 13.0 — set **iOS
-Deployment Target** on the Runner target in Xcode, or the build fails with `requires
-minimum platform version 15.0 … but this target supports 13.0`. Neither iOS nor
-macOS needs a Podfile step, with Swift Package Manager on or off; a macOS
-Podfile that still carries the old `[flutter_gemma] Setup LiteRT-LM macOS`
-block keeps building and the block can be removed (an older inline variant
-fails; see [Desktop → macOS](/docs/desktop#macos)).
+default, and an SPM-only app has no `Podfile` at all: set the **iOS Deployment
+Target** on the Runner target in Xcode. Neither iOS nor macOS needs a Podfile step
+(an old macOS block can be removed, see [Desktop → macOS](/docs/desktop#macos)).
 `flutter_edge_ai_mediapipe` ships no `Package.swift`, so an app using it also gets a
 `Podfile`; set the platform there as well:
 
@@ -274,18 +258,6 @@ use_frameworks! :linkage => :static
 </plist>
 ```
 
-<Info>
-
-No host-side `Podfile` `post_install` is required on iOS. Since
-`native-v0.20.0` the Metal accelerator is linked into `libLiteRtLm`, and the
-iOS archive ships only `libLiteRtLm` and `libStreamProxy`, as frameworks
-bundled by Native Assets; no accelerator is opened by name. With
-`gpu_artisan: true`, Google's library is bundled as one more framework,
-`LiteRtLmArtisan`, opened by its full `@executable_path/Frameworks/…` path.
-`Runner.app/Frameworks/` holds no dylib symlinks (ITMS-90432).
-
-</Info>
-
 ### Android
 
 Release builds need `<uses-permission android:name="android.permission.INTERNET"/>`
@@ -299,12 +271,9 @@ host fails with `Could not find method kotlin()`. Add KGP to the host's root
 Gradle plugin carries KGP.
 
 **GPU and NPU (any engine): nothing to add to the manifest.** `flutter_edge_ai`'s
-own manifest declares the OpenCL, FastRPC, Google Tensor and (from core 2.5.1) MediaTek NeuroPilot runtime namespace entries and the manifest
-merger folds them into your app. These
-are what your merged manifest must contain if you pin or audit it — note
-`libvndksupport.so`: without it the OpenCL ICD load is denied on Android 12+, and
-OpenCL is the only GPU path on Android (no WebGPU libraries ship there since
-native-v0.18.0).
+own manifest declares the libraries, and the manifest merger folds them into your
+app. If you pin or audit the merged manifest, it must contain these. Without
+`libvndksupport.so` the GPU does not work on Android 12 and later.
 
 ```
 <uses-native-library android:name="libvndksupport.so" android:required="false"/>
@@ -316,15 +285,12 @@ native-v0.18.0).
 <uses-native-library android:name="libedgetpu_util.so" android:required="false"/>
 ```
 
-From core 2.5.1 it also declares 25 MediaTek NeuroPilot libraries
-(`libneuron_adapter_mgvi.so`, `libneuronusdk_adapter*.mtk.so`,
-`libapuware*.mtk.so`, `libmvpu*.mtk.so`, …), all `required="false"`; the full
-list is in `flutter_edge_ai`'s `android/src/main/AndroidManifest.xml`.
+It also declares the MediaTek NeuroPilot libraries; the full list is in `flutter_edge_ai`'s `android/src/main/AndroidManifest.xml`.
 
-**Qualcomm NPU (opt-in).** `PreferredBackend.npu` needs Qualcomm's QNN runtime,
-which Qualcomm licenses for redistribution only inside an application, so the
-app asks for it in its `pubspec.yaml` (the workspace root's, if the app is a pub
-workspace member):
+**NPU (opt-in).** A bundle compiled for a Qualcomm, Google Tensor or MediaTek NPU
+needs that vendor's flag in the app's `pubspec.yaml` (the workspace root's, if the
+app is a pub workspace member): `qualcomm_npu`, `google_tensor_npu` or
+`mediatek_npu`.
 
 ```
 hooks:
@@ -333,47 +299,14 @@ hooks:
       qualcomm_npu: true
 ```
 
-The `litertlm_dart:` key is read from `flutter_edge_ai_litertlm` 1.21.0;
-earlier versions read the same flags under `flutter_edge_ai_litertlm:`.
-The build hook then fetches the runtime — from Maven Central for Android, from
-Qualcomm's QAIRT SDK for Linux arm64 boards. Without the flag a bundle
-compiled for an NPU is refused with a `BackendInitException` that says why; a
-generic bundle never runs on the NPU, flag or not. See
-[LiteRT-LM](/docs/litertlm).
-
-**Google Tensor NPU (opt-in).** A bundle compiled for a Tensor NPU
-(`…_Google_Tensor_G5.litertlm`, `…_Google_Tensor_G6.litertlm`) needs
-`google_tensor_npu: true` in the same `user_defines` block
-(`flutter_edge_ai_litertlm` 1.15.0). The build then bundles the Tensor
-dispatch, built from LiteRT and covered by Google's Tensor SDK terms; the
-runtime it drives is part of the Pixel system image. It runs on a Pixel with
-that Tensor generation and Android 16 or later, except on a build whose ID
-starts with `BP2A`, which LiteRT does not run the NPU on. Run so far on Tensor G6 only, with debug builds. See [LiteRT-LM](/docs/litertlm).
-
-**MediaTek NPU (opt-in).** A bundle compiled for a MediaTek SoC
-(`…_MediaTek_MT6991.litertlm`, `…_mt6991.litertlm`) needs `mediatek_npu: true`
-in the same `user_defines` block (`flutter_edge_ai_litertlm` 1.17.0). The build
-then fetches Google's `litert-npu-runtime-mediatek` AAR from Google Maven and
-bundles its dispatch behind this package's adapter (needed by LiteRT-LM 0.19);
-the NeuroPilot runtime it drives is part of the phone.
-It runs on a phone with that SoC and Android 12 or later whose vendor exposes
-NeuroPilot to apps. Offline, download the AAR and set
-`mediatek_npu_aar: <path>`. See [LiteRT-LM](/docs/litertlm).
+The build then downloads the vendor's libraries and bundles them. Without the flag
+the bundle is refused with a message that says how to enable it. Devices, licences,
+sizes and offline builds: [LiteRT-LM → NPU](/docs/litertlm#npu).
 
 **ProGuard/R8 (only if you use `flutter_edge_ai_mediapipe`):** the package ships
-its own consumer ProGuard rules, so a release build needs no rules in your app
-(built on AGP 9.1). The old `flutter_gemma_mediapipe` 1.0.5 and earlier failed
-R8 with `Missing class` (seen on AGP 9); if you are still on it, move to
-`flutter_edge_ai_mediapipe`, or add to your `proguard-rules.pro`:
-
-```
--dontwarn com.google.auto.value.**
--dontwarn com.google.mediapipe.proto.CalculatorProfileProto$CalculatorProfile
--dontwarn com.google.mediapipe.proto.GraphTemplateProto$CalculatorGraphTemplate
-```
-
-If a release build then fails at run time with `UnsatisfiedLinkError` or a
-missing MediaPipe class, also add:
+its own consumer ProGuard rules, so a release build needs no rules in your app.
+If a release build fails at run time with `UnsatisfiedLinkError` or a
+missing MediaPipe class, add to your `proguard-rules.pro`:
 
 ```
 # MediaPipe
@@ -393,15 +326,13 @@ classes), so it needs no ProGuard rules.
 
 <Info>
 
-**`flutter_edge_ai_builtin_ai`** brings in `flutter_local_ai`, which declares
-`minSdk 26` (the ML Kit GenAI / AICore floor) — raise your app's `minSdk` to 26
-or the manifest merger fails. The ML Kit Prompt API `beta4` artifact carries
-Kotlin 2.3 metadata, so the app also needs **Kotlin 2.3.21**. Since 0.2.0
-`flutter_local_ai` no longer applies KGP itself (Flutter 3.44+ does), but it
-still puts KGP 2.3.21 on its buildscript classpath. On AGP 9,
-`android.builtInKotlin=true` fails for any app with a plugin that still applies
-KGP itself, which is nearly every app today: keep
-`android.builtInKotlin=false`, which is what Flutter's migrator writes.
+**`flutter_edge_ai_builtin_ai`** needs **`minSdk 26`** and **Kotlin 2.3.21** in
+your app; below 26 the manifest merger fails. It brings `firebase-ai` and
+`firebase-ai-ondevice` into the Android build through `flutter_local_ai`, which add
+network permissions and Firebase's initialization provider to the app manifest;
+this package uses neither. On AGP 9 keep `android.builtInKotlin=false`, which is
+what Flutter's migrator writes: `true` fails for any app with a plugin that applies
+the Kotlin Gradle plugin itself.
 
 </Info>
 
@@ -478,36 +409,25 @@ window.LlmInference = LlmInference;
 </script>
 ```
 
-**`flutter_edge_ai_litertlm`** (`.litertlm` web models — early preview, on
-`@litert-lm/core` 0.20.0). Only builds made for the web load: Gemma 4 E2B's GPU
-export (`LiteRtLmModels.gemma4E2bIt.webGpu`, text, images and audio; 2.34 GB,
-so install it with `WebStorageMode.streaming`) and Gemma 3n's `-web.litertlm`
-exports (documented on 0.18.0, not measured since); a native `.litertlm`
-installs on web and then fails at the first generation. The
-`@litert-lm/core` ESM doesn't assign window globals and module scripts are
-deferred, so Dart must await `window.litertLmReady` before any static interop:
+**`flutter_edge_ai_litertlm`** (`.litertlm` language models and EmbeddingGemma 2
+embedders; early preview, on `@litert-lm/core` 0.21.0). Import exactly this
+version:
 
 ```
 <script type="module">
 window.litertLmReady = (async () => {
-  const m = await import('https://cdn.jsdelivr.net/npm/@litert-lm/core@0.20.0/+esm');
+  const m = await import('https://cdn.jsdelivr.net/npm/@litert-lm/core@0.21.0/+esm');
   window.litertLm = m;
   return m;
 })();
 </script>
 ```
 
-`window.litertLm` is the whole module: its `Engine` runs `.litertlm` LLMs, its
-`EmbeddingEngine` runs EmbeddingGemma 2 `.litertlm` embedders on WebGPU (text,
-images, audio and combined inputs), and its `Backend` enum gives the backend
-ids sent. Each is read when it is used, so a later release that uses more of
-the module needs no new line. A page without `window.litertLm` fails the
-model's or the embedder's load with an error that quotes the line; a page
-that still sets the old `window.Engine` global is told what to replace (see
-[Migration](/docs/migration)). Both need a browser with WebGPU: the
-CPU (WebAssembly) path of `@litert-lm/core` cannot read the EmbeddingGemma
-2 bundles' external weights, so without WebGPU the embedder's load fails with an
-`EmbeddingLoadException` that says so — there is no CPU fallback.
+A language model must be a build made for the web: Gemma 4 E2B's GPU export
+(`LiteRtLmModels.gemma4E2bIt.webGpu`: text, images and audio; 2.34 GB, so install
+it with `WebStorageMode.streaming`). EmbeddingGemma 2 uses its generic bundles.
+Both need a browser with WebGPU; there is no CPU fallback. A page without
+`window.litertLm` fails the load with an error that quotes the line to add.
 
 **`flutter_edge_ai_onnx`** (ONNX models on Web): generation runs on
 [Transformers.js](https://huggingface.co/docs/transformers.js) v4, embeddings
@@ -547,15 +467,12 @@ module is loaded locally:
 <script type="module" src="litert_embeddings.js"></script>
 ```
 
-Copy the four files again after every `flutter_edge_ai_litertlm` upgrade: 1.13.0
-changed the bundle's API, and a copy from an earlier version fails
-`getActiveEmbedder()` with an `EmbeddingLoadException` that names
-`litert_embeddings.js`. 1.23.0 changed it again (WebGPU at fp32): a copy from
-1.20.0 to 1.22.2 loads without an error and returns NaN or zero vectors on
-WebGPU. These four files serve `.tflite` embedding models;
-EmbeddingGemma 2 `.litertlm` embedders (flutter_edge_ai_litertlm 1.13.1+) need
-none of them, only the `@litert-lm/core` module script above
-(`window.litertLm = m;`).
+Copy the four files again after every `flutter_edge_ai_litertlm` upgrade. A copy
+too old for this version fails `getActiveEmbedder()` with an
+`EmbeddingLoadException` that names `litert_embeddings.js`. Copies from 1.20.0 to
+1.22.2 load but return NaN or zero vectors on WebGPU: replace them, and rebuild any
+index made with them. These four files serve `.tflite` embedding models;
+EmbeddingGemma 2 needs only the module script above.
 
 The WASM runtime underneath comes from a pinned CDN copy by default
 (`flutter_edge_ai_litertlm`) — nothing else to install. To serve it
@@ -591,18 +508,11 @@ package's Native-Assets hook (no manual download/bundling). **`flutter_edge_ai_o
 ([ONNX Runtime](/docs/onnx)) and **`flutter_edge_ai_llama`**
 ([llama.cpp](/docs/llama), `.gguf`) also run on all three desktop OSes
 (macOS/Windows/Linux), and the OS built-in model is available via
-**`flutter_edge_ai_builtin_ai`** on **macOS** ([Apple Foundation
-Models](/docs/builtin-ai)) and on **Windows** ([AI Foundry](/docs/builtin-ai) —
-nothing to configure to build: `flutter_local_ai` resolves the Windows App SDK
-projection itself; running needs Windows 11 25H2+ on Copilot+-class hardware and
-a packaged app); not on Linux. What
-holds across all of desktop: there is no MediaPipe engine on desktop — `.task` /
+**`flutter_edge_ai_builtin_ai`** on **macOS** and **Windows**
+([Built-in AI](/docs/builtin-ai)), not on Linux. There is no MediaPipe engine on desktop: `.task` /
 `.bin` models are **NOT compatible** with desktop.
 
-**macOS:** a deployment target of 14.0. From `flutter_edge_ai_litertlm` 1.22.0
-that is all, with Swift Package Manager on or off; a `macos/Podfile` block
-from an earlier release keeps building and can be removed — see
-[Desktop → macOS](/docs/desktop#macos).
+**macOS:** a deployment target of 14.0, with Swift Package Manager on or off.
 
 See [Desktop Support](/docs/desktop) for the full per-platform reference (macOS
 deployment target, entitlements, Windows DLL loading — no VC++

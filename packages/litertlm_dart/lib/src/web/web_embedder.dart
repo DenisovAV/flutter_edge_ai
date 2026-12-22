@@ -65,13 +65,15 @@
 //   the fp16 failure — refuses the load instead of serving wrong vectors. The
 //   input limit the engine really enforces (prefix, BOS and EOS included)
 //   comes from what it did with the probe: on the CPU path it truncates and
-//   reports `truncatedLength`; on WebGPU `@litert-lm/core` (0.18.0, and 0.19.0
-//   on 2026-11-23) ignores the
-//   overflow strategy (TRUNCATE and ERROR alike) and always splits an
-//   over-long input into windows of its text signature and averages them
-//   (`numChunks` > 1, no `truncatedLength`; measured on Chrome 155: 1024
-//   tokens are one window, 1025 are two). There the limit is the window,
-//   pinned by embedding exactly 1024 tokens (one window) and 1025 (two).
+//   reports `truncatedLength`; on WebGPU `@litert-lm/core` 0.21.0 also
+//   truncates under TRUNCATE and reports `truncatedLength` (`numChunks`: 1,
+//   matching native), whereas 0.18.0-0.20.0 ignored the overflow strategy
+//   (TRUNCATE and ERROR alike) and split an over-long input into windows of
+//   its text signature and averaged them (`numChunks` > 1, no
+//   `truncatedLength`; measured on Chrome 155: 1024 tokens are one window,
+//   1025 are two), which this code still handles. There the limit is the
+//   window, pinned by embedding exactly 1024 tokens (one window) and 1025
+//   (two).
 // - Every request runs under TRUNCATE. An input the engine had to cut
 //   (`truncatedLength`) or split (`numChunks` > 1) is thrown as
 //   EmbedderInputTooLongException with the engine's exact count
@@ -124,6 +126,7 @@ final class LiteRtLmWebEngineSettings {
     this.audioBackend,
     this.minInputLength,
     this.visionTokensPerImage,
+    this.minVisionTokensPerImage,
   });
 
   /// A URL the runtime's `fetch()` can read: `blob:` or `https:`.
@@ -135,6 +138,7 @@ final class LiteRtLmWebEngineSettings {
   final int maxInputLength;
   final int? minInputLength;
   final int? visionTokensPerImage;
+  final int? minVisionTokensPerImage;
 
   @override
   String toString() =>
@@ -309,6 +313,7 @@ final class LiteRtLmWebEmbedderConfig {
     required this.revokeUrl,
     this.declaredMedia = const {},
     this.visionTokensPerImage = liteRtLmDefaultVisionTokensPerImage,
+    this.minVisionTokensPerImage,
     this.backend = LiteRtLmWebBackend.gpu,
     this.audioBackend = liteRtLmWebAudioBackend,
     this.maxInputLength = liteRtLmMaxInputLength,
@@ -339,6 +344,10 @@ final class LiteRtLmWebEmbedderConfig {
 
   /// Vision tokens per image (D25): 140 or 70, checked by `describe()`.
   final int visionTokensPerImage;
+
+  /// Smallest vision signature in tokens per image to prepare; null leaves the
+  /// runtime default.
+  final int? minVisionTokensPerImage;
 
   /// The backend of the text tower, and of the vision tower when images are
   /// declared: WebGPU. CPU is left selectable for the drive suite, which
@@ -469,9 +478,9 @@ String _the(int count) => List.filled(count, 'the').join(' ');
 final _probeText = _the(_probeWords);
 
 /// Every request: L2-normalised, BOS and EOS added (D26), and TRUNCATE for an
-/// over-long input, so the response carries the engine's exact counts (on
-/// WebGPU the engine ignores the strategy and splits the input instead; the
-/// counts are there either way).
+/// over-long input, so the response carries the engine's exact counts (0.21.0
+/// WebGPU truncates and reports `truncatedLength`; 0.18.0-0.20.0 split into
+/// windows and reported `numChunks`).
 const _options = LiteRtLmWebEmbeddingOptions(
   normalize: true,
   insertSpecialTokens: true,
@@ -640,9 +649,9 @@ final class LiteRtLmWebEmbedder {
   /// The input limit the engine enforces — the text signature it prepared,
   /// the smallest of the bundle's at or above `maxInputLength` (D21) — read
   /// from what it did with the [probe], which is longer than any signature:
-  /// - cut it (the CPU path): `truncatedLength` is the limit;
-  /// - split it into windows and averaged them (WebGPU, which ignores the
-  ///   overflow strategy): the window is the limit. It is pinned, not
+  /// - cut it (CPU, and WebGPU on 0.21.0): `truncatedLength` is the limit;
+  /// - split it into windows and averaged them (WebGPU on 0.18.0-0.20.0, which
+  ///   ignored the overflow strategy): the window is the limit. It is pinned, not
   ///   guessed: the window must be the signature the engine was asked to
   ///   prepare — the smallest EmbeddingGemma 2 text signature at or above
   ///   the configured `maxInputLength` ([liteRtLmEg2TextSignatures]) — so
@@ -784,6 +793,7 @@ final class LiteRtLmWebEmbedder {
       maxInputLength: _config.maxInputLength,
       minInputLength: _config.minInputLength,
       visionTokensPerImage: images ? _config.visionTokensPerImage : null,
+      minVisionTokensPerImage: images ? _config.minVisionTokensPerImage : null,
     );
     try {
       _engine = await _config.runtime.create(settings);
@@ -834,8 +844,10 @@ final class LiteRtLmWebEmbedder {
   /// any other failure.
   ///
   /// [options] are Kotlin's and Swift's per-request `EmbeddingOptions`
-  /// ([checkEmbeddingOptions]; a vision budget other than the engine's own is
-  /// refused here: the web runtime prepares that one vision signature).
+  /// ([checkEmbeddingOptions]; without a
+  /// [LiteRtLmWebEmbedderConfig.minVisionTokensPerImage] the web runtime
+  /// prepares one vision signature, the engine's, and another vision budget is
+  /// refused here; with one, budgets from it to the engine's are taken).
   Future<List<double>> embed(
     EmbedderInput input, {
     EmbeddingOptions options = const EmbeddingOptions(),
@@ -851,9 +863,11 @@ final class LiteRtLmWebEmbedder {
       dimension: _dimension,
       engineVisionTokensPerImage: _images ? _config.visionTokensPerImage : null,
       budgets: liteRtLmVisionTokenBudgets,
-      onlyEngineBudget:
-          'on the web $liteRtLmWebRuntime prepares one vision signature, the '
-          "engine's",
+      onlyEngineBudget: _config.minVisionTokensPerImage == null
+          ? 'on the web $liteRtLmWebRuntime prepares one vision signature, '
+                "the engine's, unless minVisionTokensPerImage is set"
+          : null,
+      minEngineBudget: _config.minVisionTokensPerImage,
     );
     final requestOptions = options.isDefault
         ? _options

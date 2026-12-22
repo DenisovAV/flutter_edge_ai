@@ -154,6 +154,11 @@ class _PreparedRequest {
   /// request asks for none, or has tools or thinking, which flutter_edge_ai
   /// refuses beside a format.
   final gemma.JsonSchemaResponseFormat? responseFormat;
+
+  /// The config's `visualTokenBudget` when the request carries an image, else
+  /// null: an engine refuses a budget on a chat without images.
+  int? get visualTokenBudget =>
+      inputImages > 0 ? config?.visualTokenBudget : null;
 }
 
 /// Validates and converts [request] without touching the model: a request
@@ -252,6 +257,39 @@ Future<ModelResponse> _generate(
     cancel: cancel,
   );
 
+  /// Opens a chat with [open] and the request's image budget. A chat the
+  /// budget could not open on, when the request carries an image, is opened
+  /// once more without it: on a model that takes no images [_checkMedia]'s
+  /// FAILED_PRECONDITION is the error, not the budget's refusal. Otherwise
+  /// the refusal is.
+  Future<gemma.InferenceChat> openWithBudget(
+    Future<gemma.InferenceChat> Function(
+      gemma.InferenceModel model,
+      int? visualTokenBudget,
+    )
+    open,
+  ) async {
+    final budget = prepared.visualTokenBudget;
+    try {
+      return await openOn((model) => open(model, budget));
+    } catch (error, stack) {
+      if (budget == null || error is CancelledException) rethrow;
+      final gemma.InferenceChat plain;
+      try {
+        plain = await openOn((model) => open(model, null));
+      } catch (_) {
+        Error.throwWithStackTrace(error, stack);
+      }
+      await _checkMedia(plain, prepared);
+      try {
+        await plain.close();
+      } catch (closeError, closeStack) {
+        _reportFailedClose(closeError, closeStack);
+      }
+      Error.throwWithStackTrace(error, stack);
+    }
+  }
+
   // The format goes to the model only when it can enforce it. A refusal
   // (most engines enforce none yet) is not an error: the schema is already
   // in the prompt, as it was before any engine could enforce one.
@@ -265,8 +303,8 @@ Future<ModelResponse> _generate(
     try {
       // A format is taken by openChat only. Tools and thinking are off:
       // _prepare dropped the format for a request with either.
-      structured = await openOn(
-        (model) => model.openChat(
+      structured = await openWithBudget(
+        (model, visualTokenBudget) => model.openChat(
           temperature: config?.temperature,
           randomSeed: config?.randomSeed,
           topK: config?.topK,
@@ -279,6 +317,8 @@ Future<ModelResponse> _generate(
           systemInstruction: prepared.systemInstruction,
           maxFunctionBufferLength: config?.maxFunctionBufferLength,
           maxOutputTokens: config?.maxOutputTokens,
+          visualTokenBudget: visualTokenBudget,
+          repetitionPenalty: config?.repetitionPenalty,
           responseFormat: format,
         ),
       );
@@ -312,8 +352,8 @@ Future<ModelResponse> _generate(
 
   // Unset sampling stays unset: flutter_edge_ai fills it from the model's own
   // sampler or its family's defaults. The model type is the loaded model's.
-  final chat = await openOn(
-    (model) => model.openChat(
+  final chat = await openWithBudget(
+    (model, visualTokenBudget) => model.openChat(
       temperature: config?.temperature,
       randomSeed: config?.randomSeed,
       topK: config?.topK,
@@ -327,6 +367,9 @@ Future<ModelResponse> _generate(
       systemInstruction: prepared.systemInstruction,
       maxFunctionBufferLength: config?.maxFunctionBufferLength,
       maxOutputTokens: config?.maxOutputTokens,
+      visualTokenBudget: visualTokenBudget,
+      thinkingTokenBudget: config?.thinkingTokenBudget,
+      repetitionPenalty: config?.repetitionPenalty,
     ),
   );
   await _checkMedia(chat, prepared);
@@ -425,8 +468,9 @@ void _reportFailedClose(Object error, StackTrace stack) {
   );
 }
 
-/// Sends [prepared] to [chat] and returns the model's answer, with the usage
-/// its session reports. The caller closes [chat].
+/// Sends [prepared] to [chat] and returns the model's answer, with how the
+/// turn ended and its usage: the turn's numbers, else its session's. The
+/// caller closes [chat].
 Future<ModelResponse> _respond(
   gemma.InferenceChat chat,
   _PreparedRequest prepared,
@@ -462,6 +506,8 @@ Future<ModelResponse> _respond(
   ModelResponse? response;
   Object? failure;
   StackTrace? failureStack;
+  // The messages the turn commits (its calls, with their narration) follow.
+  final historyStart = chat.fullHistory.length;
   try {
     final stopwatch = Stopwatch()..start();
     response = context.streamingRequested
@@ -478,10 +524,11 @@ Future<ModelResponse> _respond(
               }
             },
             stopwatch,
+            historyStart: historyStart,
             cancel: cancel,
             onSendChunkFailure: stop,
           )
-        : await _generateBlocking(chat, stopwatch);
+        : await _generateBlocking(chat, stopwatch, historyStart: historyStart);
   } catch (error, stack) {
     failure = error;
     failureStack = stack;
@@ -544,6 +591,7 @@ Future<ModelResponse> _respond(
   final result = response!;
   final usage = convertUsage(
     _sessionMetrics(_sessionOf(chat)),
+    turn: chat.lastTurnMetrics,
     inputImages: prepared.inputImages,
     inputAudioFiles: prepared.inputAudioFiles,
   );
@@ -580,34 +628,79 @@ gemma.SessionMetrics? _sessionMetrics(gemma.InferenceModelSession? session) {
   }
 }
 
+/// The narrations of the tool calls [chat] committed from [historyStart] on,
+/// keyed by the index of the turn's call each precedes. A toolCall
+/// message's narration is its `narration`, else the model text messages
+/// committed right before it (an engine that keeps its own transcript, as
+/// llama does, records the text apart from the call). Empty on an engine
+/// whose chat does not record its own turns.
+Map<int, List<String>> _narrationsSince(
+  gemma.InferenceChat chat,
+  int historyStart,
+) {
+  final narrations = <int, List<String>>{};
+  var calls = 0;
+  var texts = <String>[];
+  for (final message in chat.fullHistory.skip(historyStart)) {
+    switch (message.type) {
+      case gemma.MessageType.toolCall:
+        final said = switch (message.narration) {
+          final narration? => [narration],
+          null => texts,
+        };
+        if (said.isNotEmpty) (narrations[calls] ??= []).addAll(said);
+        calls += message.toolCalls.length;
+        texts = [];
+      case gemma.MessageType.text when !message.isUser:
+        if (message.text.trim().isNotEmpty) texts.add(message.text.trim());
+      case gemma.MessageType.thinking || gemma.MessageType.systemInfo:
+        break;
+      case gemma.MessageType.text || gemma.MessageType.toolResponse:
+        texts = [];
+    }
+  }
+  return narrations;
+}
+
 /// Generates a blocking (non-streaming) response.
 Future<ModelResponse> _generateBlocking(
   gemma.InferenceChat chat,
-  Stopwatch stopwatch,
-) async {
+  Stopwatch stopwatch, {
+  required int historyStart,
+}) async {
   final response = await chat.generateChatResponse();
   final latencyMs = stopwatch.elapsedMilliseconds.toDouble();
+  final finishReason = finishReasonOf(chat.lastTurnEnd);
 
   switch (response) {
     case gemma.TextResponse(:final token):
-      return convertFinalResponse(token, latencyMs: latencyMs);
+      return convertFinalResponse(
+        token,
+        latencyMs: latencyMs,
+        finishReason: finishReason,
+      );
     case final gemma.FunctionCallResponse call:
       return convertFinalResponse(
         '',
         functionCalls: [call],
+        narrations: _narrationsSince(chat, historyStart),
         latencyMs: latencyMs,
+        finishReason: finishReason,
       );
     case gemma.ParallelFunctionCallResponse(:final calls):
       return convertFinalResponse(
         '',
         functionCalls: calls,
+        narrations: _narrationsSince(chat, historyStart),
         latencyMs: latencyMs,
+        finishReason: finishReason,
       );
     case gemma.ThinkingResponse(:final content):
       return convertFinalResponse(
         '',
         reasoningText: content,
         latencyMs: latencyMs,
+        finishReason: finishReason,
       );
   }
 }
@@ -622,6 +715,7 @@ Future<ModelResponse> _generateStreaming(
   gemma.InferenceChat chat,
   void Function(ModelResponseChunk) sendChunk,
   Stopwatch stopwatch, {
+  required int historyStart,
   required CancellationToken? cancel,
   required void Function() onSendChunkFailure,
 }) async {
@@ -653,7 +747,11 @@ Future<ModelResponse> _generateStreaming(
   return convertFinalResponse(
     fullText.toString(),
     functionCalls: functionCalls.isNotEmpty ? functionCalls : null,
+    narrations: functionCalls.isNotEmpty
+        ? _narrationsSince(chat, historyStart)
+        : const {},
     reasoningText: reasoningText.isNotEmpty ? reasoningText.toString() : null,
     latencyMs: stopwatch.elapsedMilliseconds.toDouble(),
+    finishReason: finishReasonOf(chat.lastTurnEnd),
   );
 }

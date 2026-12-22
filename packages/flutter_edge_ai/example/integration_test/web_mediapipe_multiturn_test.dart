@@ -427,6 +427,55 @@ void main() {
     );
   }
 
+  for (final task in _models) {
+    testWidgets(
+      '${task.name}: a copied chat answers from the history it was copied '
+      'with, and a turn reports the time to its first text',
+      skip: task.url == null || !task.name.contains(_only),
+      timeout: const Timeout(Duration(minutes: 20)),
+      (tester) async {
+        final model = await _load(task);
+        final chat = await model.openChat(
+          modelType: task.type,
+          temperature: 0,
+          topK: 1,
+        );
+        try {
+          final watch = Stopwatch()..start();
+          final n = await _ask(chat, 'Say the number 4821 and nothing else.');
+          final metrics = chat.lastTurnMetrics;
+          // ignore: avoid_print
+          print('[${task.name}] ${_quoted(n)} in ${watch.elapsed}: $metrics');
+          expect(metrics!.timeToFirstToken, greaterThan(Duration.zero));
+          expect(metrics.timeToFirstToken, lessThan(watch.elapsed));
+          expect(chat.lastTurnEnd, isNull);
+
+          final copy = await chat.clone();
+          try {
+            // Sent to the original only: the copy must not see it.
+            final other = await _ask(chat, 'Say the number 7305.');
+            final ofCopy = await _ask(copy, _number2);
+            // ignore: avoid_print
+            print(
+              '[${task.name}] clone: ${_quoted(ofCopy)}, '
+              'original: ${_quoted(other)}',
+            );
+            replies['${task.name}#clone'] = {
+              'copy': ofCopy,
+              'original': other,
+              'metrics': '$metrics',
+            };
+            expect(ofCopy, contains('4822'));
+          } finally {
+            await copy.close();
+          }
+        } finally {
+          await chat.close();
+        }
+      },
+    );
+  }
+
   tearDownAll(FlutterEdgeAi.reset);
 }
 

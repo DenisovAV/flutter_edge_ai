@@ -42,6 +42,11 @@ jobs:
         working-directory: packages/flutter_edge_ai/example
         run: flutter pub get
 
+      # No cache for the ONNX Runtime download here, so this job fetches the
+      # Android arm64 archives. It runs only on a v* tag, after the tag is
+      # out. On every push, test.yml's analyze-and-test runs the onnx hook for
+      # Linux x64 uncached. The iOS and macOS mirrors and the Android Maven
+      # AAR are not fetched again while their test.yml cache entry lives.
       - name: Build example APK (release)
         working-directory: packages/flutter_edge_ai/example
         run: flutter build apk --release

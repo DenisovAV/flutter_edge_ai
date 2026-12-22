@@ -9,10 +9,21 @@ import kotlinx.coroutines.*
 
 import dev.flutterberlin.flutter_gemma_mediapipe.engines.*
 import dev.flutterberlin.flutter_gemma_mediapipe.engines.mediapipe.ContextOverflowException
+import dev.flutterberlin.flutter_gemma_mediapipe.engines.mediapipe.Begun
+import dev.flutterberlin.flutter_gemma_mediapipe.engines.mediapipe.MediaPipeSession
 
-internal class PlatformServiceImpl(
-  val context: Context
+internal class PlatformServiceImpl internal constructor(
+  val context: Context,
+  /** Runs every call's work; only a test passes its own. */
+  private val scope: CoroutineScope,
+  /** Where events reach Flutter; only a test passes its own. */
+  private val main: CoroutineDispatcher,
+  /** Makes a model's engine; only a test passes its own. */
+  private val createEngine: (String, Context) -> InferenceEngine = EngineFactory::createFromModelPath,
 ) : PlatformService, EventChannel.StreamHandler {
+  constructor(context: Context) :
+    this(context, CoroutineScope(Dispatchers.IO + SupervisorJob()), Dispatchers.Main)
+
   companion object {
     private const val TAG = "FlutterEdgeAiMediaPipePlugin"
 
@@ -26,12 +37,9 @@ internal class PlatformServiceImpl(
   // Every session and engine is released through this, never closed directly:
   // MediaPipe throws or crashes when one is released mid-generation (#590).
   private val gate = ReleaseGate(RELEASES) { Log.w(TAG, it) }
-  private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
   private var eventSink: EventChannel.EventSink? = null
-  private var streamJob: kotlinx.coroutines.Job? = null  // Track stream collection job
   private val engineLock = Any()  // Lock for thread-safe engine access
 
-  // NEW: Use InferenceEngine abstraction instead of InferenceModel
   @Volatile private var engine: InferenceEngine? = null
   @Volatile private var session: InferenceSession? = null
 
@@ -54,8 +62,6 @@ internal class PlatformServiceImpl(
   // the gate releases the sessions and the engine once it has stopped.
   fun cleanup() {
     scope.cancel()
-    streamJob?.cancel()
-    streamJob = null
     synchronized(engineLock) {
       val sessions = synchronized(sessionMapLock) {
         sessionMap.values.toList().also { sessionMap.clear() }
@@ -94,14 +100,16 @@ internal class PlatformServiceImpl(
 
         // Create and initialize new engine BEFORE clearing old state
         // This ensures we don't leave state inconsistent on failure
-        val newEngine = EngineFactory.createFromModelPath(modelPath, context)
+        val newEngine = createEngine(modelPath, context)
         newEngine.initialize(config)
 
         // Only now clear old state and swap in new engine (thread-safe)
         synchronized(engineLock) {
-          // Cancel stale stream collector before replacing engine
-          streamJob?.cancel()
-          streamJob = null
+          // cleanup() cancels the scope first: it ran, or it waits for this lock.
+          if (!isActive) {
+            gate.retire(engine = newEngine)
+            throw CancellationException("Detached while the model was loading")
+          }
           session?.cancelGeneration()
           gate.retire(session = session, engine = engine)
           session = null
@@ -117,21 +125,17 @@ internal class PlatformServiceImpl(
 
   override fun closeModel(callback: (Result<Unit>) -> Unit) {
     synchronized(engineLock) {
-      try {
-        val sessions = synchronized(sessionMapLock) {
-          sessionMap.values.toList().also { sessionMap.clear() }
-        }
-        for (s in listOfNotNull(session) + sessions) {
-          s.cancelGeneration()
-          gate.retire(session = s)
-        }
-        gate.retire(engine = engine)
-        session = null
-        engine = null
-        callback(Result.success(Unit))
-      } catch (e: Exception) {
-        callback(Result.failure(e))
+      val sessions = listOfNotNull(session) + synchronized(sessionMapLock) {
+        sessionMap.values.toList().also { sessionMap.clear() }
       }
+      sessions.forEach { it.cancelGeneration() }
+      // Replies only when the engine is gone: Dart builds the next model on
+      // this reply, and two models must not be in memory at once.
+      gate.retire(sessions, engine) { error ->
+        callback(if (error == null) Result.success(Unit) else Result.failure(error))
+      }
+      session = null
+      engine = null
     }
   }
 
@@ -238,13 +242,19 @@ internal class PlatformServiceImpl(
   }
 
   override fun generateResponse(callback: (Result<String>) -> Unit) {
-    scope.launch {
+    val begun = Begun.on(session)
+    launchOwning(begun) {
       try {
         val currentSession = session
           ?: throw IllegalStateException("Session not created")
+        val generation = begun.takeFor(currentSession)
         gate.begin()
         val result = try {
-          currentSession.generateResponse()
+          if (currentSession is MediaPipeSession) {
+            currentSession.generateResponse(generation)
+          } else {
+            currentSession.generateResponse()
+          }
         } finally {
           gate.end()
         }
@@ -256,12 +266,24 @@ internal class PlatformServiceImpl(
   }
 
   override fun generateResponseAsync(callback: (Result<Unit>) -> Unit) {
-    scope.launch {
+    val begun = Begun.on(session)
+    launchOwning(begun) {
       try {
-        val currentSession = session
+        val s = session as? MediaPipeSession
           ?: throw IllegalStateException("Session not created")
+        val generation = begun.takeFor(s)
         gate.begin()
-        currentSession.generateResponseAsync(onSettled = gate::end)
+        s.generateResponseAsync(
+          generation,
+          onResult = { result, done ->
+            emit(null, s) {
+              it.success(mapOf("partialResult" to result, "done" to done))
+              if (done) it.endOfStream()
+            }
+          },
+          onSettled = gate::end,
+          onRefusal = { error -> emit(null, s) { it.error(codeOf(error), error.message, null) } },
+        )
         callback(Result.success(Unit))
       } catch (e: Exception) {
         callback(Result.failure(e))
@@ -285,6 +307,34 @@ internal class PlatformServiceImpl(
   // === Multi-session (.task) — session-scoped twins keyed by sessionId. ===
   // The legacy singleton methods above are untouched; these address one of N
   // concurrently-open sessions held in [sessionMap].
+
+  /**
+   * Runs [block] on [scope] with [begun] in its care: a job that ends without
+   * taking it (it failed, or never ran because [scope] was cancelled) gives
+   * the generation back.
+   */
+  private fun launchOwning(begun: Begun, block: suspend CoroutineScope.() -> Unit) {
+    scope.launch(block = block).invokeOnCompletion { begun.abandon() }
+  }
+
+  /** Puts [s] where [sessionId] (null: the single-session lane) finds it.
+   *  Only a test calls this. */
+  internal fun putSessionForTest(sessionId: Long?, s: InferenceSession) {
+    if (sessionId == null) {
+      session = s
+    } else {
+      synchronized(sessionMapLock) { sessionMap[sessionId] = s }
+    }
+  }
+
+  /** Makes [e] the open model's engine. Only a test calls this. */
+  internal fun putEngineForTest(e: InferenceEngine) {
+    engine = e
+  }
+
+  /** The session [sessionId] names now, or null; never throws. */
+  private fun findSession(sessionId: Long): InferenceSession? =
+    synchronized(sessionMapLock) { sessionMap[sessionId] }
 
   private fun requireSession(sessionId: Long): InferenceSession =
     synchronized(sessionMapLock) {
@@ -318,14 +368,27 @@ internal class PlatformServiceImpl(
           systemInstruction = systemInstruction,
           enableThinking = enableThinking ?: false,
         )
-        // Build the session OUTSIDE the map lock — createSession can be slow.
+        // Built OUTSIDE the locks, as createSession can be slow; the gate keeps
+        // the engine until it has returned, also when the model closes meanwhile.
         val currentEngine = synchronized(engineLock) {
-          engine ?: throw IllegalStateException("Inference model is not created")
+          val open = engine ?: throw IllegalStateException("Inference model is not created")
+          gate.begin()
+          open
         }
-        val newSession = currentEngine.createSession(config)
-        synchronized(sessionMapLock) {
-          sessionMap[sessionId]?.let { gate.retire(session = it) }
-          sessionMap[sessionId] = newSession
+        try {
+          val newSession = currentEngine.createSession(config)
+          synchronized(engineLock) {
+            if (engine !== currentEngine) {
+              gate.retire(session = newSession)
+              throw IllegalStateException("The model was closed while its session was created")
+            }
+            synchronized(sessionMapLock) {
+              sessionMap[sessionId]?.let { gate.retire(session = it) }
+              sessionMap[sessionId] = newSession
+            }
+          }
+        } finally {
+          gate.end()
         }
         callback(Result.success(Unit))
       } catch (e: Exception) {
@@ -408,12 +471,14 @@ internal class PlatformServiceImpl(
     sessionId: Long,
     callback: (Result<String>) -> Unit
   ) {
-    scope.launch {
+    val begun = Begun.on(findSession(sessionId))
+    launchOwning(begun) {
       try {
         val s = requireSession(sessionId)
+        val generation = begun.takeFor(s)
         gate.begin()
         val result = try {
-          s.generateResponse()
+          if (s is MediaPipeSession) s.generateResponse(generation) else s.generateResponse()
         } finally {
           gate.end()
         }
@@ -428,31 +493,34 @@ internal class PlatformServiceImpl(
     sessionId: Long,
     callback: (Result<Unit>) -> Unit
   ) {
-    scope.launch {
+    val begun = Begun.on(findSession(sessionId))
+    launchOwning(begun) {
       try {
         val s = requireSession(sessionId)
-        val mpSession = s as? dev.flutterberlin.flutter_gemma_mediapipe.engines.mediapipe.MediaPipeSession
+        val mpSession = s as? MediaPipeSession
           ?: throw IllegalStateException(
             "Session $sessionId does not support tagged async streaming")
+        val generation = begun.takeFor(mpSession)
         // Tag every chunk with sessionId and push over the shared event
         // channel directly (NOT via endOfStream — that would close the channel
         // for other sessions). Dart demuxes by the sessionId key.
         try {
           gate.begin()
-          mpSession.generateResponseAsyncTagged(
+          mpSession.generateResponseAsync(
+            generation,
             onResult = { result, done ->
               val payload = mapOf(
                 "partialResult" to result,
                 "done" to done,
                 "sessionId" to sessionId,
               )
-              scope.launch(Dispatchers.Main) { eventSink?.success(payload) }
+              emit(sessionId, mpSession) { it.success(payload) }
             },
             onSettled = gate::end,
-            onRefusal = { refusal -> emitSessionError(sessionId, refusal) },
+            onRefusal = { refusal -> emitSessionError(sessionId, mpSession, refusal) },
           )
         } catch (e: Exception) {
-          emitSessionError(sessionId, e)
+          emitSessionError(sessionId, mpSession, e)
         }
         callback(Result.success(Unit))
       } catch (e: Exception) {
@@ -460,6 +528,10 @@ internal class PlatformServiceImpl(
       }
     }
   }
+
+  /** The code Dart turns into a ContextLimitException, or ERROR. */
+  private fun codeOf(error: Throwable): String =
+    if (error is ContextOverflowException) "CONTEXT_LIMIT" else "ERROR"
 
   /**
    * A turn the context window refused reaches Dart as the one code the Dart
@@ -481,13 +553,30 @@ internal class PlatformServiceImpl(
    * lose the sessionId. A refused input carries its own code, so Dart can end
    * the turn as a context limit instead of as a plain failure.
    */
-  private fun emitSessionError(sessionId: Long, error: Throwable) {
+  private fun emitSessionError(sessionId: Long, from: InferenceSession, error: Throwable) {
     val payload = mapOf(
-      "code" to if (error is ContextOverflowException) "CONTEXT_LIMIT" else "ERROR",
+      "code" to codeOf(error),
       "message" to (error.message ?: "generation failed"),
       "sessionId" to sessionId,
     )
-    scope.launch(Dispatchers.Main) { eventSink?.success(payload) }
+    emit(sessionId, from) { it.success(payload) }
+  }
+
+  /**
+   * Runs [send] on the main thread for an event of [from]'s turn, unless
+   * [sessionId] (null: the single-session lane) names another session by then:
+   * Dart rebuilds a session in the same place, and the end of the old one's turn
+   * is sent after the engine is idle, when the next turn may listen.
+   */
+  private fun emit(
+    sessionId: Long?,
+    from: InferenceSession,
+    send: (EventChannel.EventSink) -> Unit,
+  ) {
+    scope.launch(main) {
+      val current = if (sessionId == null) session else findSession(sessionId)
+      if (current === from) eventSink?.let(send)
+    }
   }
 
   override fun stopGenerationForSession(
@@ -505,52 +594,10 @@ internal class PlatformServiceImpl(
   }
 
   override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
-    // Cancel previous stream collection to prevent orphaned coroutines
-    streamJob?.cancel()
     eventSink = events
-
-    synchronized(engineLock) {
-      val currentEngine = engine ?: return
-
-      streamJob = scope.launch {
-        launch {
-          currentEngine.partialResults.collect { (text, done) ->
-            val payload = mapOf("partialResult" to text, "done" to done)
-            withContext(Dispatchers.Main) {
-              events?.success(payload)
-              if (done) {
-                events?.endOfStream()
-              }
-            }
-          }
-        }
-
-        launch {
-          currentEngine.errors.collect { error ->
-            withContext(Dispatchers.Main) {
-              events?.error(
-                if (error is ContextOverflowException) "CONTEXT_LIMIT" else "ERROR",
-                error.message,
-                null,
-              )
-            }
-          }
-        }
-
-        // A turn refused before this listener existed left its error in the
-        // session: the flow has no replay, so it is sent once the collectors
-        // above are running (#882, measured at 1 run in 7).
-        launch {
-          (session as? dev.flutterberlin.flutter_gemma_mediapipe.engines.mediapipe.MediaPipeSession)
-            ?.flushPendingErrorWhenCollected()
-        }
-      }
-    }
   }
 
   override fun onCancel(arguments: Any?) {
-    streamJob?.cancel()
-    streamJob = null
     eventSink = null
   }
 

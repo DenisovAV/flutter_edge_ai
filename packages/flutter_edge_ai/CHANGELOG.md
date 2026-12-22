@@ -1,3 +1,16 @@
+## 2.9.4
+- `openSession` and `openChat` take an optional `visualTokenBudget` per image, on engines that support it (#1038).
+- `InferenceChat.lastTurnEnd` says how the last turn ended, when the engine knows it exactly.
+- `InferenceChat.lastTurnMetrics` gives the last turn's tokens, time to first token and speed.
+- `openSession` and `openChat` take `thinkingTokenBudget` (needs `enableThinking: true`) on engines that support it.
+- `openSession` and `openChat` take an optional `repetitionPenalty` on engines that support it.
+- `Message.withVideo(frames:, fps:)` carries a video; a chat whose session takes none refuses it.
+- `MessageTranscriptCodec` writes transcripts with a video as format 3 and reads 1 to 3.
+- `generateChatResponse*` take `toolChoice` and `allowedTools` for one message, on engines that support it.
+- `InferenceChat.clone()` copies a chat with its context on engines that can.
+- `contextTokens()` on chats and sessions gives the engine's count of tokens in the context.
+- `EmbeddingInput(visionTokensPerImage:)` sets one request's image budget, on engines that support it.
+
 ## 2.9.3
 - Decision models take a Score's levels and a Noul's `no`/`yes` as `options`; `maxLevels` added (#1016).
 

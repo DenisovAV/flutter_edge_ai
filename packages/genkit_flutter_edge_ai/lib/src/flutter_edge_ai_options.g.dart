@@ -31,6 +31,9 @@ base class FlutterEdgeAiModelOptions {
     int? randomSeed,
     bool? enableThinking,
     int? maxFunctionBufferLength,
+    int? thinkingTokenBudget,
+    double? repetitionPenalty,
+    int? visualTokenBudget,
   }) {
     _json = {
       'maxOutputTokens': ?maxOutputTokens,
@@ -40,6 +43,9 @@ base class FlutterEdgeAiModelOptions {
       'randomSeed': ?randomSeed,
       'enableThinking': ?enableThinking,
       'maxFunctionBufferLength': ?maxFunctionBufferLength,
+      'thinkingTokenBudget': ?thinkingTokenBudget,
+      'repetitionPenalty': ?repetitionPenalty,
+      'visualTokenBudget': ?visualTokenBudget,
     };
   }
 
@@ -163,6 +169,66 @@ base class FlutterEdgeAiModelOptions {
     }
   }
 
+  /// Cap on the tokens the model may spend thinking in one reply, passed to
+  /// `openChat(thinkingTokenBudget:)`; needs `enableThinking: true`. Unset,
+  /// the engine's default. Works on `.litertlm` (native and web) and llama;
+  /// a model or engine without it is UNIMPLEMENTED.
+  int? get thinkingTokenBudget {
+    return (_json['thinkingTokenBudget'] as num?)?.toInt();
+  }
+
+  /// Cap on the tokens the model may spend thinking in one reply, passed to
+  /// `openChat(thinkingTokenBudget:)`; needs `enableThinking: true`. Unset,
+  /// the engine's default. Works on `.litertlm` (native and web) and llama;
+  /// a model or engine without it is UNIMPLEMENTED.
+  set thinkingTokenBudget(int? value) {
+    if (value == null) {
+      _json.remove('thinkingTokenBudget');
+    } else {
+      _json['thinkingTokenBudget'] = value;
+    }
+  }
+
+  /// Penalty on tokens already in the context, passed to
+  /// `openChat(repetitionPenalty:)`: finite and above 0, 1.0 is none. Unset,
+  /// the engine's default. Works on native `.litertlm` (1.0 or more),
+  /// ONNX and llama; a model or engine without it is UNIMPLEMENTED.
+  double? get repetitionPenalty {
+    return (_json['repetitionPenalty'] as num?)?.toDouble();
+  }
+
+  /// Penalty on tokens already in the context, passed to
+  /// `openChat(repetitionPenalty:)`: finite and above 0, 1.0 is none. Unset,
+  /// the engine's default. Works on native `.litertlm` (1.0 or more),
+  /// ONNX and llama; a model or engine without it is UNIMPLEMENTED.
+  set repetitionPenalty(double? value) {
+    if (value == null) {
+      _json.remove('repetitionPenalty');
+    } else {
+      _json['repetitionPenalty'] = value;
+    }
+  }
+
+  /// Vision tokens per image, passed to `openChat(visualTokenBudget:)` only
+  /// when the request carries an image; the model decides which values it
+  /// takes (Gemma 4 E2B: 70, 140, 280). Works on native `.litertlm` Gemma 4;
+  /// a model or engine without budgets is UNIMPLEMENTED.
+  int? get visualTokenBudget {
+    return (_json['visualTokenBudget'] as num?)?.toInt();
+  }
+
+  /// Vision tokens per image, passed to `openChat(visualTokenBudget:)` only
+  /// when the request carries an image; the model decides which values it
+  /// takes (Gemma 4 E2B: 70, 140, 280). Works on native `.litertlm` Gemma 4;
+  /// a model or engine without budgets is UNIMPLEMENTED.
+  set visualTokenBudget(int? value) {
+    if (value == null) {
+      _json.remove('visualTokenBudget');
+    } else {
+      _json['visualTokenBudget'] = value;
+    }
+  }
+
   @override
   String toString() {
     return _json.toString();
@@ -204,6 +270,15 @@ base class _FlutterEdgeAiModelOptionsTypeFactory
           'type': 'integer',
           'minimum': 1,
         },
+        'thinkingTokenBudget': <String, Object?>{
+          'type': 'integer',
+          'minimum': 1,
+        },
+        'repetitionPenalty': <String, Object?>{
+          'type': 'number',
+          'exclusiveMinimum': 0,
+        },
+        'visualTokenBudget': <String, Object?>{'type': 'integer', 'minimum': 1},
       },
     },
     dependencies: [],
@@ -221,8 +296,11 @@ base class FlutterEdgeAiEmbedderOptions {
 
   FlutterEdgeAiEmbedderOptions._(this._json);
 
-  FlutterEdgeAiEmbedderOptions({String? taskType}) {
-    _json = {'taskType': ?taskType};
+  FlutterEdgeAiEmbedderOptions({String? taskType, int? visionTokensPerImage}) {
+    _json = {
+      'taskType': ?taskType,
+      'visionTokensPerImage': ?visionTokensPerImage,
+    };
   }
 
   late final Map<String, dynamic> _json;
@@ -246,6 +324,30 @@ base class FlutterEdgeAiEmbedderOptions {
       _json.remove('taskType');
     } else {
       _json['taskType'] = value;
+    }
+  }
+
+  /// Vision tokens per image for this request, set on the documents that
+  /// carry an image (`EmbeddingInput(visionTokensPerImage:)`); unset, the
+  /// embedder's. An embedder without per-request budgets is UNIMPLEMENTED;
+  /// EmbeddingGemma 2 takes values up to the budget it was loaded with.
+  /// Vectors made under different budgets differ: store and compare only
+  /// vectors of one budget.
+  int? get visionTokensPerImage {
+    return (_json['visionTokensPerImage'] as num?)?.toInt();
+  }
+
+  /// Vision tokens per image for this request, set on the documents that
+  /// carry an image (`EmbeddingInput(visionTokensPerImage:)`); unset, the
+  /// embedder's. An embedder without per-request budgets is UNIMPLEMENTED;
+  /// EmbeddingGemma 2 takes values up to the budget it was loaded with.
+  /// Vectors made under different budgets differ: store and compare only
+  /// vectors of one budget.
+  set visionTokensPerImage(int? value) {
+    if (value == null) {
+      _json.remove('visionTokensPerImage');
+    } else {
+      _json['visionTokensPerImage'] = value;
     }
   }
 
@@ -289,6 +391,10 @@ base class _FlutterEdgeAiEmbedderOptionsTypeFactory
             'clustering',
             'sentenceSimilarity',
           ],
+        },
+        'visionTokensPerImage': <String, Object?>{
+          'type': 'integer',
+          'minimum': 1,
         },
       },
     },

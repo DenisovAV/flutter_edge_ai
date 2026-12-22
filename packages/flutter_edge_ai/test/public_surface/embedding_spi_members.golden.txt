@@ -9,7 +9,7 @@ abstract base class EmbeddingPass
   method Future<EmbeddingPassInfo> load() abstract
 
 final class EmbeddingPassInfo
-  constructor const EmbeddingPassInfo({required int dimension, Set<EmbeddingModality> modalities = const {EmbeddingModality.text}, int? maxInputTokens, Set<EncodedMediaFormat> imageFormats = const {}, Set<EncodedMediaFormat> audioFormats = const {}, bool combinedInputs = false, int? visionTokensPerImage, PreferredBackend? activeBackend})
+  constructor const EmbeddingPassInfo({required int dimension, Set<EmbeddingModality> modalities = const {EmbeddingModality.text}, int? maxInputTokens, Set<EncodedMediaFormat> imageFormats = const {}, Set<EncodedMediaFormat> audioFormats = const {}, bool combinedInputs = false, int? visionTokensPerImage, Set<int>? requestVisionTokensPerImage, PreferredBackend? activeBackend})
   field final PreferredBackend? activeBackend
   field final Set<EncodedMediaFormat> audioFormats
   field final bool combinedInputs
@@ -17,6 +17,7 @@ final class EmbeddingPassInfo
   field final Set<EncodedMediaFormat> imageFormats
   field final int? maxInputTokens
   field final Set<EmbeddingModality> modalities
+  field final Set<int>? requestVisionTokensPerImage
   field final int? visionTokensPerImage
   method String toString()
 

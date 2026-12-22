@@ -23,12 +23,12 @@ notes below).
 
 ```
 dependencies:
-  genkit: ^1.0.0                  # the framework itself — every snippet below uses it
-  genkit_flutter_edge_ai: ^0.13.0
-  flutter_edge_ai: ^2.9.3
+  genkit: ^1.0.1                  # the framework itself — every snippet below uses it
+  genkit_flutter_edge_ai: ^0.14.0
+  flutter_edge_ai: ^2.9.4
   # Add the inference engine(s) you need:
-  flutter_edge_ai_litertlm: ^1.24.1   # .litertlm models (mobile + desktop + web) + LiteRtEmbeddingBackend
-  flutter_edge_ai_mediapipe: ^1.3.3  # .task / .bin models (mobile + web)
+  flutter_edge_ai_litertlm: ^1.25.0   # .litertlm models (mobile + desktop + web) + LiteRtEmbeddingBackend
+  flutter_edge_ai_mediapipe: ^1.4.0  # .task / .bin models (mobile + web)
   # Optional — tokenizers for .tflite / .onnx embedding models (an EmbeddingGemma 2
   # .litertlm needs none; the backend is flutter_edge_ai_litertlm above):
   flutter_edge_ai_embeddings: ^2.3.3
@@ -81,8 +81,7 @@ The actions are `flutter-edge-ai/model`, `flutter-edge-ai/embedder`,
 `flutter-edge-ai/image-generator`, `flutter-edge-ai/speech-to-text`,
 `flutter-edge-ai/text-to-speech` and `flutter-edge-ai/decider/<name>`, built by
 `flutterEdgeAi.model()`, `.embedder()`, `.imageGenerator()`, `.speechToText()`,
-`.textToSpeech()` and `.decider(name)`. 0.13.0 replaced 0.12's configured
-names and request-time load options; see [Migration](/docs/migration).
+`.textToSpeech()` and `.decider(name)`.
 
 ### Generate text
 
@@ -107,6 +106,14 @@ with the error in `error` and the original exception in `cause`. An engine you
 forgot to register, an invalid option and a cancel all arrive this way, so check
 the result before you show its text: without the check a failure prints an
 empty line.
+
+A finished reply is `stop` when the model ended it, `length` when
+`maxOutputTokens` or a full context cut it, `aborted` when the turn was
+stopped, and `unknown` when the engine cannot say exactly, as for every
+MediaPipe and built-in AI reply (always `stop` in 0.13). `response.usage`
+carries the turn's token counts, a count the turn lacks taken from the
+request's session, with time to first token and tokens/s under
+`usage.custom`.
 
 ### Stream text
 
@@ -159,6 +166,10 @@ supportImage: true)`): a modality it was loaded without is
 clip, or another media type is `INVALID_ARGUMENT`. The loader is asked on every
 request, so the embedder follows a model core replaced in between, and a
 request that finds it closed asks once more.
+`FlutterEdgeAiEmbedderOptions(visionTokensPerImage: 70)` sets the image budget
+of one request, on the documents with an image; store and compare only vectors
+of one budget. An embedder without per-request budgets is `UNIMPLEMENTED`;
+EmbeddingGemma 2 takes values up to the budget it was loaded with.
 
 ### Image generation (experimental)
 
@@ -234,22 +245,36 @@ final response = await ai.generate(
     maxOutputTokens: 256,           // cap on the reply (not MediaPipe, nor built-in AI on Windows and web)
     temperature: 0.5,
     topK: 40,
-    enableThinking: true,           // reasoning arrives as a ReasoningPart
+    enableThinking: true,           // reasoning arrives as a ReasoningPart when streamed
+    // Engine-specific: set them only where the loaded model takes them.
+    thinkingTokenBudget: 512,       // needs enableThinking: true
+    repetitionPenalty: 1.1,         // 1.0 is none
+    visualTokenBudget: 70,          // sent only when the request has an image
   ),
 );
 ```
 
-With `enableThinking: true` the reasoning comes before the reply as a
-`ReasoningPart` (in `response.message?.content`, or each streamed
-`chunk.content`); read it with `part.reasoning`. `response.text` holds the reply
-alone.
+With `enableThinking: true` the reasoning reaches you only with
+`generateStream`: it comes before the reply as a `ReasoningPart` in each
+streamed `chunk.content`; read it with `part.reasoning`. A blocking `generate`
+returns the reply alone, and `response.text` holds the reply alone either way.
+
+Where each option works:
+
+- `thinkingTokenBudget`: `.litertlm` (native and web), llama.
+- `repetitionPenalty`: native `.litertlm` (1.0 or more), ONNX, llama.
+- `visualTokenBudget`: native `.litertlm` Gemma 4.
+
+A model or engine without `thinkingTokenBudget`, `repetitionPenalty` or
+`visualTokenBudget` refuses it with `UNIMPLEMENTED`; a value the model does not
+take is `INVALID_ARGUMENT`. Under `genkit_hybrid` an `UNIMPLEMENTED` request
+moves to the cloud target, so set these options only where the local model
+takes them.
 
 Leave `temperature`, `topK` and `topP` unset to get the model's own sampler: the
 one a `.litertlm` file ships, else the defaults its family publishes. Native
-`.litertlm` takes each request's own values on the CPU and the GPU
-(`flutter_edge_ai_litertlm` 1.22.0, LiteRT-LM 0.20), web `.litertlm` does too
-(`@litert-lm/core` 0.20.0, measured on WebGPU with Gemma 4 E2B's GPU export),
-and the NPU decodes greedily.
+`.litertlm` takes each request's own values on the CPU and the GPU, web
+`.litertlm` does too, and the NPU decodes greedily.
 
 The tool choice is Genkit's own: `ai.generate(toolChoice: .none)`. Write
 `.none`, not `ToolChoice.none`: genkit 1.0 and `flutter_edge_ai` both export a
@@ -296,17 +321,18 @@ final response = await ai.generate(
 );
 ```
 
-Tool `ref`s travel as call ids both ways (`genkit_flutter_edge_ai` 0.10.0,
-which requires `flutter_edge_ai` ^2.4.0). A tool request's `ref` is the call's
+Tool `ref`s travel as call ids both ways. A tool request's `ref` is the call's
 `FunctionCallResponse.id`, or `call_0`, `call_1`, … when the engine gives none
-(of the published engines only `flutter_edge_ai_llama` does), and never repeats within a turn. In the history
+(only `flutter_edge_ai_llama` does), and never repeats within a turn. In the history
 the plugin sends back, a request's `ref` becomes its call's id
 (`Message.toolCall(calls:)`) and a tool response's `ref` its `toolCallId`.
+What the model writes before its calls comes back as a `TextPart` before the
+tool requests it precedes, where the engine's chat records it, and goes back to
+the model as those calls' `narration`.
 
 ### Structured (JSON) output
 
-Native constrained decoding requires core 2.6.0 and
-`genkit_flutter_edge_ai` 0.12.0. Eligible Genkit output schemas are sent both
+Eligible Genkit output schemas are sent both
 as prompt guidance and as the engine's `responseFormat`; schemas outside the
 dialect, or requests with tools, thinking, or an engine refusal, remain
 prompt-only.
@@ -330,15 +356,14 @@ first send, is not an error: the request runs prompt-only. Genkit's `$ref`s to
 a type's definitions are inlined first. A structured request opens a session
 of its own, which counts against `maxConcurrentSessions`.
 
-On the engine builds paired with those releases, this native path is available
-for LiteRT-LM on macOS and iOS arm64 CPU/Metal, Linux x64 CPU/Vulkan, Windows
-x64 CPU/D3D12, and Android arm64 CPU plus Adreno/Mali/PowerVR GPU; for a
-qualified GGUF model (macOS arm64 CPU/Metal, or Chrome on macOS with dart2wasm
-+ WebGPU); and for native ONNX on macOS arm64 and (from `flutter_edge_ai_onnx`
-0.10.0) Windows x64 when the model directory contains `tokenizer.json`. LiteRT-LM NPU, Web, and unlisted rows are refused. MediaPipe,
-ONNX Web, and every built-in-AI
-platform also refuse formats. On a refused row the `gemma-4-e2b` example below
-is prompt-only: its schema is added to the prompt and Genkit parses
+This native path is available for LiteRT-LM on macOS and iOS arm64 CPU/Metal,
+Linux x64 CPU/Vulkan, Windows x64 CPU/D3D12, and Android arm64 CPU plus
+Adreno/Mali/PowerVR GPU; for a GGUF model on macOS arm64 CPU/Metal, or in Chrome
+on macOS with dart2wasm + WebGPU; and for native ONNX on macOS arm64, Linux x64
+and Windows x64 when the model directory contains `tokenizer.json`. LiteRT-LM on
+the NPU and on the Web refuses formats, and so do MediaPipe,
+ONNX Web, and every built-in AI
+platform. There the example below is prompt-only: its schema is added to the prompt and Genkit parses
 `response.output`, but decoding is not constrained and core does not validate
 the reply. Always inspect the loaded model's `structuredOutputSupport` when the
 distinction matters; `refusalFor(format)` can still reject an individual schema.
@@ -537,8 +562,7 @@ without a `kOnDevice` target; false on a fallback target skips it.
 ### Decide on the device with a Decider
 
 `genkit_flutter_edge_ai`'s `DeciderRouteClassifier.load` turns an EmbeddingGemma 2
-decider (or a language model's, or a decision model's `DecisionModel.createDecider`
-from `genkit_flutter_edge_ai` 0.13.0) into the router's classifier; its options
+decider (or a language model's, or a decision model's) into the router's classifier; its options
 are the labels:
 
 ```dart
@@ -601,7 +625,7 @@ on-device ones included: in a hybrid app keep content capture off, or redact.
 ### Migrating from 0.3
 
 `hybridModel`, `hybridModelOnDeviceCloud`, `cascadeModel` and the
-`RoutingStrategy` family are deprecated in 0.4.0 and removed in 0.5.0. They
+`RoutingStrategy` family are removed. They
 routed per model call, so inside a tool loop a fallback or a network change
 could switch models between turns.
 

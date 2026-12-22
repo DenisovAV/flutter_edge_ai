@@ -49,9 +49,12 @@ typedef _EngineLoader =
 ///
 /// Automatic requests reuse the current non-NPU embedder for the same model.
 /// Repeated explicit CPU/GPU requests reuse their originating model, including
-/// a fallback, until a rebuild is needed or it is closed. NPU, media and Web
-/// embeddings are unavailable in this profile. Give GGUF its own RAG
-/// profile ID; equal dimensions do not make it interchangeable with LiteRT.
+/// a fallback, until a rebuild is needed or it is closed. NPU and media
+/// embeddings are unavailable in this profile. On the web the model loads from
+/// an installed URL (`WebStorageMode.cacheApi` or `none`) through llamadart's
+/// bridge assets, which the page must stage and serve cross-origin isolated.
+/// Give GGUF its own RAG profile ID; equal dimensions do not make it
+/// interchangeable with LiteRT.
 final class LlamaEmbeddingBackend extends EmbeddingBackendProvider {
   /// Creates the qualified native text embedding provider.
   /// With [backendFallback] true, an explicit GPU request may retry once on
@@ -89,26 +92,20 @@ final class LlamaEmbeddingBackend extends EmbeddingBackendProvider {
 
   @override
   bool canHandle(EmbeddingModelSpec spec) =>
-      !kIsWeb &&
       spec.isSelfContained &&
       spec.files.first.filename.toLowerCase().endsWith('.gguf');
 
   @override
-  Set<PreferredBackend> honouredBackends(EmbeddingModelSpec spec) =>
-      kIsWeb ? const {} : const {PreferredBackend.cpu, PreferredBackend.gpu};
+  Set<PreferredBackend> honouredBackends(EmbeddingModelSpec spec) => const {
+    PreferredBackend.cpu,
+    PreferredBackend.gpu,
+  };
 
   @override
   Future<EmbeddingPassDescriptor<Object>> describe(
     EmbeddingModelSpec spec,
     RuntimeConfig config,
   ) async {
-    if (kIsWeb) {
-      throw const EmbeddingLoadException(
-        'GGUF text embeddings are qualified on native runtimes only. '
-        'Web needs structured overflow reporting and its own qualification.',
-        engine: _engineTag,
-      );
-    }
     if (!canHandle(spec) ||
         !spec.isSelfContained ||
         config.tokenizerPath != null) {
@@ -130,8 +127,12 @@ final class LlamaEmbeddingBackend extends EmbeddingBackendProvider {
       );
     }
     if (config.modelPath.isEmpty || config.modelPath.startsWith('opfs://')) {
-      throw const EmbeddingLoadException(
-        'An installed local GGUF model path is required.',
+      throw EmbeddingLoadException(
+        kIsWeb
+            ? 'llamadart loads a model URL, not an Edge AI OPFS stream. '
+                  'Initialize Flutter Edge AI with WebStorageMode.cacheApi '
+                  'or none.'
+            : 'An installed local GGUF model path is required.',
         engine: _engineTag,
       );
     }
@@ -150,6 +151,12 @@ final class LlamaEmbeddingBackend extends EmbeddingBackendProvider {
     );
   }
 }
+
+/// Test seam: run the web placement rules on the VM.
+@visibleForTesting
+bool? llamaEmbeddingWebForTest;
+
+bool get _isWeb => llamaEmbeddingWebForTest ?? kIsWeb;
 
 final class _PassConfig {
   const _PassConfig(
@@ -203,7 +210,12 @@ final class _LlamaEmbeddingPass extends EmbeddingPass {
       if (error is EmbeddingLoadException) rethrow;
       Error.throwWithStackTrace(
         EmbeddingLoadException(
-          'Could not load the GGUF embedding runtime.',
+          // On the web the load fails for page reasons (no bridge assets, no
+          // cross-origin isolation, no WebGPU); llamadart's message names it.
+          kIsWeb
+              ? 'Could not load the GGUF embedding runtime in the browser: '
+                    '$error'
+              : 'Could not load the GGUF embedding runtime.',
           engine: _engineTag,
           cause: error,
         ),
@@ -241,7 +253,10 @@ final class _LlamaEmbeddingPass extends EmbeddingPass {
         engine: _engineTag,
       );
     }
-    final activeBackend = resolveBackend(await engine.getBackendName(), null);
+    final backendName = await engine.getBackendName();
+    final activeBackend = _isWeb
+        ? await _webPlacement(engine, metadata)
+        : resolveBackend(backendName, null);
     if (activeBackend == null ||
         (_config.backend == PreferredBackend.cpu &&
             activeBackend != PreferredBackend.cpu) ||
@@ -251,7 +266,8 @@ final class _LlamaEmbeddingPass extends EmbeddingPass {
       throw EmbeddingLoadException(
         'Could not verify the requested GGUF embedding placement: '
         'requested ${_config.backend?.name ?? "automatic"}, '
-        'loaded ${activeBackend?.name ?? "unknown"}.',
+        'loaded ${activeBackend?.name ?? "unknown"} '
+        '(the runtime reported "$backendName").',
         engine: _engineTag,
       );
     }
@@ -289,6 +305,26 @@ final class _LlamaEmbeddingPass extends EmbeddingPass {
       maxInputTokens: _contextTokens,
       activeBackend: activeBackend,
     );
+  }
+
+  /// The bridge names every device it can see ("WebGPU, CPU") or a fixed
+  /// fallback ("WebGPU (Web)"), never the one that holds the model, so the web
+  /// never reads the name. llamadart itself decides placement from the
+  /// `llamadart.webgpu.n_gpu_layers` the bridge reports for the loaded model
+  /// (an active adapter does not mean the layers are on it); only a bridge
+  /// without that key falls back to the GPU-active probe. llamadart folds an
+  /// unreported probe into false, so a false there is unknown, not cpu.
+  Future<PreferredBackend?> _webPlacement(
+    llama.LlamaEngine engine,
+    Map<String, String> metadata,
+  ) async {
+    final layers = int.tryParse(
+      metadata['llamadart.webgpu.n_gpu_layers'] ?? '',
+    );
+    if (layers != null) {
+      return layers == 0 ? PreferredBackend.cpu : PreferredBackend.gpu;
+    }
+    return await engine.isGpuSupported() ? PreferredBackend.gpu : null;
   }
 
   Future<llama.LlamaEngine> _load(llama.ModelParams params) async {

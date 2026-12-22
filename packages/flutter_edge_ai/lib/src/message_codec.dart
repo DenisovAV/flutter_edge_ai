@@ -4,8 +4,9 @@ import 'dart:typed_data';
 import 'message.dart';
 import 'model_response.dart';
 
-/// Which media field a buffer belongs to: [Message.imageBytes] and
-/// [Message.images] are [image], [Message.audioBytes] is [audio].
+/// Which media field a buffer belongs to: [Message.imageBytes],
+/// [Message.images] and [Message.videoFrames] are [image],
+/// [Message.audioBytes] is [audio].
 ///
 /// A new media type comes with a new format version and a major release, since
 /// it breaks an exhaustive `switch` over this enum.
@@ -88,26 +89,30 @@ typedef MessageMediaReader = Future<Uint8List> Function(
 /// The format is versioned: [decode] reads versions 1 to [formatVersion], so
 /// a file written by a newer build is a [FormatException]. An app that wants to
 /// say "saved by a newer version" checks `json['version'] > formatVersion`
-/// first; an older version is still read. Version 2 adds each message's [Message.narration];
-/// [encode] writes it only when some message has one, and version 1 otherwise,
-/// so a transcript without narration still reads on a build that knows
-/// version 1 only.
+/// first; an older version is still read. Version 2 adds each message's
+/// [Message.narration], version 3 its [Message.videoFrames] and
+/// [Message.videoFps]. [encode] writes the lowest version that holds the
+/// messages, so a transcript without a video still reads on a build that knows
+/// version 2 only, and one without a narration either on version 1.
 final class MessageTranscriptCodec {
   const MessageTranscriptCodec({this.writeMedia, this.readMedia});
 
   /// The newest format version: what [encode] writes when a message has a
-  /// [Message.narration] (version 1 otherwise), and the highest [decode]
-  /// reads. Version 1 is the format without `narration`.
-  static const int formatVersion = 2;
+  /// video, and the highest [decode] reads.
+  static const int formatVersion = 3;
 
-  /// Version 1: every key but `narration`.
+  /// Version 1: every key but `narration` and the video's.
   static const int _v1 = 1;
+
+  /// Version 2: every key but the video's.
+  static const int _v2 = 2;
 
   /// The value of the `format` key.
   static const String formatName = 'flutter_edge_ai.transcript';
 
   /// Called by [encode] in message order and, within a message,
-  /// [Message.imageBytes], then [Message.images], then [Message.audioBytes];
+  /// [Message.imageBytes], then [Message.images], then [Message.audioBytes],
+  /// then [Message.videoFrames];
   /// once per buffer: a buffer `identical` to one already written in the
   /// same call reuses its reference. Null = inline base64.
   ///
@@ -137,13 +142,20 @@ final class MessageTranscriptCodec {
             _encodeCall(messages[i].toolCalls[c], 'messages[$i].toolCalls[$c]'),
         ],
     ];
+    for (final (i, Message(:videoFps, :videoFrames)) in messages.indexed) {
+      final problem = videoFpsProblem(videoFps, videoFrames);
+      if (problem != null) {
+        throw ArgumentError.value(videoFps, 'messages[$i].videoFps', problem);
+      }
+    }
     final media = _MediaWriter(writeMedia);
-    // Version 1 unless a message needs the version 2 key.
-    final version =
-        messages.any(
-          (m) => m.type == MessageType.toolCall && m.narration != null,
-        )
+    // The lowest version with a key for everything the messages hold.
+    final version = messages.any((m) => m.videoFrames.isNotEmpty)
         ? formatVersion
+        : messages.any(
+            (m) => m.type == MessageType.toolCall && m.narration != null,
+          )
+        ? _v2
         : _v1;
     final encoded = <Object?>[];
     for (var i = 0; i < messages.length; i++) {
@@ -182,10 +194,21 @@ final class MessageTranscriptCodec {
         'toolCallId': message.toolCallId,
         // Only a toolCall's: the constructor's assert is gone in a release
         // build, and decode refuses a narration on any other type.
-        if (version >= 2)
+        if (version >= _v2)
           'narration': message.type == MessageType.toolCall
               ? message.narration
               : null,
+        if (version >= formatVersion) ...{
+          'videoFrames': [
+            for (var m = 0; m < message.videoFrames.length; m++)
+              await media.write(
+                message.videoFrames[m],
+                MessageMediaType.image,
+                '$path.videoFrames[$m]',
+              ),
+          ],
+          'videoFps': message.videoFps,
+        },
       });
     }
     return {'format': formatName, 'version': version, 'messages': encoded};
@@ -194,9 +217,10 @@ final class MessageTranscriptCodec {
   /// The messages [json] holds, as [encode] wrote them.
   ///
   /// Strict: [json] must be an object, its `format` [formatName] and its
-  /// `version` 1 or 2, an integer; every key of that version must be present
-  /// (`narration` only in version 2), none may be added, each value must have its JSON type, and base64 must be the
-  /// standard alphabet with padding. Anything else is a [FormatException]
+  /// `version` 1, 2 or 3, an integer; every key of that version must be present
+  /// (`narration` from version 2 on, `videoFrames` and `videoFps` from version
+  /// 3 on), none may be added, each value must have its JSON type, and base64
+  /// must be the standard alphabet with padding. Anything else is a [FormatException]
   /// naming the path; nothing is defaulted. A media reference without a
   /// [readMedia] is a [FormatException] too. The whole transcript is checked
   /// before [readMedia] is first called; an error from it is passed through.
@@ -262,6 +286,10 @@ final class MessageTranscriptCodec {
           toolCalls: message.toolCalls,
           toolCallId: message.toolCallId,
           narration: message.narration,
+          videoFrames: [
+            for (final frame in message.videoFrames) await resolve(frame),
+          ],
+          videoFps: message.videoFps,
         ),
       );
     }
@@ -284,7 +312,11 @@ final class MessageTranscriptCodec {
         '$path: expected an object, found ${_describe(json)}',
       );
     }
-    _expectKeys(json, version == _v1 ? _v1Keys : _v2Keys, path);
+    _expectKeys(json, switch (version) {
+      _v1 => _v1Keys,
+      _v2 => _v2Keys,
+      _ => _v3Keys,
+    }, path);
     final typeName = _value<String>(json, 'type', path);
     final type = MessageType.values.asNameMap()[typeName];
     if (type == null) {
@@ -300,6 +332,14 @@ final class MessageTranscriptCodec {
     final audioBytes = json['audioBytes'];
     final images = _list(json, 'images', path);
     final toolCalls = _list(json, 'toolCalls', path);
+    final videoFrames = version >= formatVersion
+        ? _list(json, 'videoFrames', path)
+        : const <Object?>[];
+    final videoFps = _nullable<num>(json, 'videoFps', path)?.toDouble();
+    final fpsProblem = videoFpsProblem(videoFps, videoFrames);
+    if (fpsProblem != null) {
+      throw FormatException('$path.videoFps: $fpsProblem, found $videoFps');
+    }
     return _ParsedMessage(
       type: type,
       isUser: _value<bool>(json, 'isUser', path),
@@ -321,6 +361,11 @@ final class MessageTranscriptCodec {
       ]),
       toolCallId: _nullable<String>(json, 'toolCallId', path),
       narration: narration,
+      videoFrames: [
+        for (var i = 0; i < videoFrames.length; i++)
+          _parseMedia(videoFrames[i], '$path.videoFrames[$i]'),
+      ],
+      videoFps: videoFps,
     );
   }
 
@@ -336,6 +381,7 @@ final class MessageTranscriptCodec {
     'toolCallId',
   };
   static const _v2Keys = {..._v1Keys, 'narration'};
+  static const _v3Keys = {..._v2Keys, 'videoFrames', 'videoFps'};
 
   _Media _parseMedia(Object? json, String path) {
     if (json is! Map) {
@@ -442,6 +488,8 @@ final class _ParsedMessage {
     required this.toolCalls,
     required this.toolCallId,
     required this.narration,
+    required this.videoFrames,
+    required this.videoFps,
   });
 
   final MessageType type;
@@ -454,6 +502,8 @@ final class _ParsedMessage {
   final List<FunctionCallResponse> toolCalls;
   final String? toolCallId;
   final String? narration;
+  final List<_Media> videoFrames;
+  final double? videoFps;
 }
 
 sealed class _Media {}

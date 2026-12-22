@@ -1,3 +1,13 @@
+## 0.11.0
+- Chats report their exact turn end, metrics and context tokens; needs core 2.9.4.
+- `repetitionPenalty` on `openSession`/`openChat`, native and web.
+- Web: `chat.clone()`, and a turn cut at `maxOutputTokens` ends `outputLimit`.
+- `tokensPerSecond` no longer counts the first token, which its time excludes.
+- Native: later turns keep the previous reply's end marker and no longer repeat the template's opening.
+- A video message is refused before it is queued.
+- An Android library with an invalid program header offset fails the build by name.
+- Build hook retries downloads on HTTP 429, 5xx and network errors.
+
 ## 0.10.3
 - A replayed chat history is sent by role, with the call's narration; needs core 2.9.2 and Flutter 3.47.
 - Web: Gemma 3 no longer throws on a replayed reply.

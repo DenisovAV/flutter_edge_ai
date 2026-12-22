@@ -10,12 +10,11 @@
 // it reaches users only inside that app. The NeuroPilot runtime itself is
 // never bundled: the dispatch opens it from the device.
 //
-// That build exports only the legacy `LiteRtDispatchGetApi`, and the LiteRT of
-// LiteRT-LM 0.19 loads a dispatch only through `LiteRtDispatchQueryInterface`.
-// So it is stored as `libmtk_litert_dispatch_legacy.so`, a name LiteRT's
-// dispatch scan never matches, and LiteRT loads our adapter
-// (`libLiteRtDispatch_MediaTek.so`, from the native archive), which opens it
-// from its own directory and answers with its tables.
+// That build exports only the legacy `LiteRtDispatchGetApi`, and LiteRT loads a
+// dispatch only through `LiteRtDispatchQueryInterface`. So it is stored as
+// `libmtk_litert_dispatch_legacy.so`, a name LiteRT's dispatch scan never
+// matches, and LiteRT loads our adapter (`libLiteRtDispatch_MediaTek.so`, from
+// the native archive), which opens it from its own directory.
 //
 // The AAR also carries LiteRT's MediaTek compiler plugin (on-device
 // compilation); it is left out — only bundles compiled ahead of time for a
@@ -32,12 +31,10 @@ import 'package:litertlm_dart/src/runtime/npu_stacks.dart';
 
 /// The `litert-npu-runtime-mediatek` release fetched for `mediatek_npu: true`.
 ///
-/// Built by Google from LiteRT 2.3.0. This package's LiteRT pin (26895c9f)
-/// is 16 commits before v2.3.0 on the same branch, and the dispatch ABI —
-/// `litert/vendors/c/litert_dispatch.h`, `litert_dispatch_api.h`,
-/// `litert/c/options/litert_mediatek_options.h`, `litert_common.h`,
-/// `litert_any.h` — is byte-identical at both. Re-check those files when the
-/// pin or this version moves.
+/// Built by Google from LiteRT 2.3.0, whose dispatch interface is older than
+/// the one this package's LiteRT loads: our adapter in the native archive
+/// (`mediatek_dispatch_compat.c`) stands between them. Check it against
+/// `litert/vendors/c/litert_dispatch_api.h` when the pin or this version moves.
 const mediatekRuntimeVersion = '2.3.0';
 
 /// SHA256 of `litert-npu-runtime-mediatek-2.3.0.aar` as published on Google

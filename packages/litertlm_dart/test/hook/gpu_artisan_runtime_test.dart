@@ -5,7 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:litertlm_dart/src/hook/gpu_artisan_runtime.dart';
 import 'package:litertlm_dart/src/hook/macho_weak_privatize.dart';
 import 'package:litertlm_dart/src/hook/qnn_runtime.dart'
-    show extractZipEntriesFromFile;
+    show extractZipEntriesFromFile, zipEntryNamesFromFile;
 import 'package:litertlm_dart/src/runtime/gpu_artisan.dart';
 import 'package:test/test.dart';
 
@@ -68,7 +68,7 @@ void main() {
       }
       expect(
         gpuArtisanZipUrlOf(gpuArtisanCApiZip).toString(),
-        endsWith('/v0.20.1/$gpuArtisanZipName'),
+        endsWith('/v0.21.0/$gpuArtisanZipName'),
       );
     },
   );
@@ -201,7 +201,7 @@ void main() {
         );
         expect(
           Directory('${entry.path}/licenses').listSync().length,
-          greaterThan(200),
+          greaterThan(150),
         );
       }
       expect(downloads, 1, reason: 'the second target reuses the kept zip');
@@ -283,17 +283,18 @@ void main() {
       });
       final device = entries[gpuArtisanLibraries['ios_arm64']!.entry]!;
       final sim = entries[gpuArtisanLibraries['ios_sim_arm64']!.entry]!;
-      // Chained fixups: 2155 of the 2175 weak lookups are the image's own.
+      // Chained fixups (v0.21.0): 1906 of the 1927 weak lookups are the
+      // image's own.
       final d = privatizeWeakDefinitions(device);
       expect(
         (d.importsBoundToSelf, d.weakLookupsLeft, d.weakBindEntriesDropped),
-        (2155, 20, 0),
+        (1906, 21, 0),
       );
-      // Opcode fixups: 2131 of the 2151 weak-bind names are its own.
+      // Opcode fixups (v0.21.0): 1847 of the 1868 weak-bind names are its own.
       final s = privatizeWeakDefinitions(sim);
       expect(
         (s.importsBoundToSelf, s.weakLookupsLeft, s.weakBindEntriesDropped),
-        (0, 20, 2131),
+        (0, 21, 1847),
       );
       expect(
         sha256.convert(privatizeWeakDefinitions(device).bytes),
@@ -304,7 +305,7 @@ void main() {
       for (var i = 0; i < device.length; i++) {
         if (device[i] != d.bytes[i]) changed++;
       }
-      expect(changed, 2156);
+      expect(changed, 1907);
       expect(
         () => privatizeWeakDefinitions(d.bytes),
         throwsA(isA<FormatException>()),

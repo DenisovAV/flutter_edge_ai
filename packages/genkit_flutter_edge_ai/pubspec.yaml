@@ -1,6 +1,6 @@
 name: genkit_flutter_edge_ai
 description: "Genkit Dart plugin for flutter_edge_ai: on-device chat with tools and JSON output, embeddings, image generation, speech and decisions as Genkit models and embedders."
-version: 0.13.0
+version: 0.14.0
 homepage: https://github.com/DenisovAV/flutter_edge_ai/tree/main/packages/genkit_flutter_edge_ai
 repository: https://github.com/DenisovAV/flutter_edge_ai
 issue_tracker: https://github.com/DenisovAV/flutter_edge_ai/issues
@@ -27,8 +27,10 @@ dependencies:
   # installs need `initialize()`; deciderRouteClassifier takes a decision
   # model's decider. Tool refs travel as `FunctionCallResponse.id` and
   # `Message.toolCall(calls:)` / `toolCallId` (2.4.0). 2.9.1: every role
-  # throws `NoActiveModelError` when none is active.
-  flutter_edge_ai: ^2.9.1
+  # throws `NoActiveModelError` when none is active. 2.9.2: `Message.narration`.
+  # 2.9.4: `lastTurnEnd`, `lastTurnMetrics`, the session options and
+  # `EmbeddingInput(visionTokensPerImage:)`.
+  flutter_edge_ai: ^2.9.4
   genkit_hybrid: ^0.5.0
   http: ^1.6.0
   # @experimental on the image generation and decider refs.

@@ -82,8 +82,8 @@ For mobile platforms see the main [README](README.md).
 
 ## Requirements
 
-- **Flutter** ≥ 3.44.0
-- **Dart SDK** ≥ 3.12.0
+- **Flutter** ≥ 3.47.0
+- **Dart SDK** ≥ 3.13.0
 - **macOS**: 14.0+ (Apple Silicon, arm64) with `flutter_edge_ai_litertlm` or `flutter_edge_ai_llama`; 12.0 with `flutter_edge_ai_builtin_ai` alone
 - **Windows**: 10/11 64-bit. LiteRT-LM needs no Visual C++ Redistributable since `flutter_gemma_litertlm` 1.7.1 (see below); `flutter_edge_ai_llama` does — llamadart needs the matching Visual C++ runtime.
 - **Linux**: glibc ≥ 2.34, libstdc++ ≥ 6.0.30 (Ubuntu 22.04+, Debian 12+, Fedora 36+, RHEL 10+)
@@ -98,8 +98,8 @@ No Java/JVM/JRE required.
 ```yaml
 # pubspec.yaml
 dependencies:
-  flutter_edge_ai: ^2.9.1            # core
-  flutter_edge_ai_litertlm: ^1.24.0  # .litertlm engine
+  flutter_edge_ai: ^2.9.4            # core
+  flutter_edge_ai_litertlm: ^1.25.0  # .litertlm engine
 ```
 
 ```dart

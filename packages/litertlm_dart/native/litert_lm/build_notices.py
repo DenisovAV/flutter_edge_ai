@@ -30,13 +30,10 @@ import urllib.request
 import zipfile
 
 # LiteRT-LM tag the native bundles are built from (build_*.sh DEFAULT_REF).
-LITERTLM_REF = "5a1cfa11ddc9c46c81a9641224ab4204c1ae8f83"  # v0.20.2
-# Google's Android library closest to LITERTLM_REF: its THIRD_PARTY_NOTICE.txt
-# is Google's own list for the code the runtime links. Google published no
-# 0.20.2 AAR, and v0.20.2 changes no dependency of v0.20.1 (same LiteRT, ML
-# Drift, TensorFlow and XNNPACK pins), so the 0.20.1 list stands. Move it with
-# LITERTLM_REF when Google publishes the matching AAR.
-LITERTLM_AAR_VERSION = "0.20.1"
+LITERTLM_REF = "a38b9962f8f24a65b23d2d870770e43d7da2c8f6"  # v0.21.0
+# Google's Android library for the latest published LiteRT-LM release: its
+# THIRD_PARTY_NOTICE.txt is Google's own list for the code the runtime links.
+LITERTLM_AAR_VERSION = "0.21.0"
 LITERTLM_AAR = (
     "https://dl.google.com/android/maven2/com/google/ai/edge/litertlm/"
     f"litertlm-android/{LITERTLM_AAR_VERSION}/"
@@ -45,7 +42,7 @@ LITERTLM_AAR = (
 # Linux and Windows bundles: Dawn. libwebgpu_dawn.so / webgpu_dawn.dll are
 # Google's prebuilt from LiteRT-LM's prebuilt/ at LITERTLM_REF; our WebGPU
 # accelerator is compiled against Dawn's headers at the release LiteRT's
-# third_party/dawn/workspace.bzl pins (LiteRT 28e1e805, the LITERT_REF of
+# third_party/dawn/workspace.bzl pins (LiteRT e12b78b3, the LITERT_REF of
 # LITERTLM_REF's WORKSPACE). Google's AAR does not list Dawn (Android
 # ships none), so its licence is read from Dawn itself.
 DAWN_TAG = "v20260720.160313"
@@ -56,21 +53,22 @@ DXC_ZIP = (
 )
 # Windows bundle: OpenVINO + oneTBB, the build LiteRT's
 # third_party/intel_openvino/openvino_version.bzl names at the LiteRT ref (the
-# workflows' $ovRelease): the 2026.5.0 pre-release at LiteRT 28e1e805.
-OPENVINO_VERSION = "2026.5.0.dev20261106"
-OPENVINO_ROOT = "openvino_toolkit_windows_2026.5.0.dev20261106_x86_64/"
+# workflows' $ovRelease): the 2026.5.0 release at LiteRT a5d835ce and 5d111371 (the
+# 2026.5.0 rc1 pre-release up to native-v0.20.1-a).
+OPENVINO_VERSION = "2026.5.0.23836.73088206582"
+OPENVINO_ROOT = "openvino_toolkit_windows_2026.5.0.23836.73088206582_x86_64/"
 OPENVINO_ZIP = (
     "https://storage.openvinotoolkit.org/repositories/openvino/packages/"
-    f"pre-release/2026.5.0rc1/{OPENVINO_ROOT[:-1]}.zip"
+    f"2026.5/windows/{OPENVINO_ROOT[:-1]}.zip"
 )
 # Android opt-in: what the hook fetches (lib/src/hook/qnn_runtime.dart).
 QNN_AAR = (
-    "https://repo1.maven.org/maven2/com/qualcomm/qti/qnn-runtime/2.52.0/"
-    "qnn-runtime-2.52.0.aar"
+    "https://repo1.maven.org/maven2/com/qualcomm/qti/qnn-runtime/2.53.0/"
+    "qnn-runtime-2.53.0.aar"
 )
 # Linux arm64 opt-in: the QAIRT SDK zip the hook reads the QNN libraries out of
 # (lib/src/hook/qairt_linux.dart qairtBuild / qairtZipUrl).
-QAIRT_LINUX_BUILD = "2.52.0.261104"
+QAIRT_LINUX_BUILD = "2.53.0.261127"
 QAIRT_LINUX_ZIP = (
     "https://softwarecenter.qualcomm.com/api/download/software/sdks/"
     f"Qualcomm_AI_Runtime_Community/All/{QAIRT_LINUX_BUILD}/"
@@ -83,11 +81,11 @@ QAIRT_LINUX_ZIP = (
 # GPU_ARTISAN_ZIP / GPU_ARTISAN_IOS_ZIP to local copies to skip the download;
 # a local copy must have the pinned sha256.
 GPU_ARTISAN_RELEASE = (
-    "https://github.com/google-ai-edge/LiteRT-LM/releases/download/v0.20.1/")
-GPU_ARTISAN_CAPI_ZIP = ("litert_lm_c_api-1.1.0.zip",
-    "0868ebc7862bd75dba0199458b03f6cf8daeffb64024ecaef29c763ab1a5157d")
+    "https://github.com/google-ai-edge/LiteRT-LM/releases/download/v0.21.0/")
+GPU_ARTISAN_CAPI_ZIP = ("litert_lm_c_api-1.2.0.zip",
+    "798d425d570e70a2d505e64e22658cd7791cbc449259e2b40b15c0268faf03b7")
 GPU_ARTISAN_IOS_ZIP = ("CLiteRTLM.xcframework.zip",
-    "f7f688d9e76d3648a947f1fa750b4435798fedb6aa15d02df617ead4ef5c9d28")
+    "1bc82b9f478bd4dff4435adf8c23ebf499aa1891c44240a79476b916c7fa5ec5")
 GPU_ARTISAN_IOS_LICENSES = (
     "CLiteRTLM.xcframework/ios-arm64/CLiteRTLM.framework/"
     "third_party_licenses.bundle/oss_licenses.zip")
@@ -261,19 +259,18 @@ def main():
             ["LiteRT-LM third-party components"],
             "The native LiteRT-LM runtime this package bundles statically "
             "links third-party code. The notices below are the ones Google "
-            "publishes for its Android library (THIRD_PARTY_NOTICE.txt in "
+            "publishes for the same release (THIRD_PARTY_NOTICE.txt in "
             "com.google.ai.edge.litertlm:litertlm-android:"
-            f"{LITERTLM_AAR_VERSION}); the runtime here is LiteRT-LM v0.20.2, "
-            "which has the same dependencies as v0.20.1. They may name "
-            "components that a given platform's build does not contain.",
+            f"{LITERTLM_AAR_VERSION}, built from LiteRT-LM v0.21.0). "
+            "They may name components that "
+            "a given platform's build does not contain.",
             _text(google["THIRD_PARTY_NOTICE.txt"]),
         ),
         _entry(
             ["Dawn"],
             "libwebgpu_dawn.so in the Linux bundles and webgpu_dawn.dll in the "
-            "Windows bundle are Google's prebuilt Dawn from LiteRT-LM v0.20.2 "
-            "(the same files as v0.20.1), unmodified, and the WebGPU "
-            "accelerator in those bundles is "
+            "Windows bundle are Google's prebuilt Dawn from LiteRT-LM v0.21.0, "
+            "unmodified, and the WebGPU accelerator in those bundles is "
             f"compiled against Dawn's headers at {DAWN_TAG}. Dawn's licence "
             "at that release follows.",
             _text(dawn),
@@ -310,7 +307,7 @@ def main():
             "`qualcomm_npu: true` in their pubspec's hooks: user_defines. The "
             "build hook of such an app fetches the QNN libraries and bundles "
             "them into the app: on Android from "
-            "com.qualcomm.qti:qnn-runtime:2.52.0 on Maven Central, on Linux "
+            "com.qualcomm.qti:qnn-runtime:2.53.0 on Maven Central, on Linux "
             f"arm64 from Qualcomm's public QAIRT SDK {QAIRT_LINUX_BUILD} zip. "
             "Those libraries are licensed by Qualcomm Technologies, Inc. under "
             "the AI Stack License, LICENSE.pdf in each artifact, which the "
@@ -321,7 +318,7 @@ def main():
                if qnn["NOTICE.txt"] == qairt[qairt_notice] else ")."),
             *([_text(qnn["NOTICE.txt"])]
               if qnn["NOTICE.txt"] == qairt[qairt_notice] else [
-                  _section("qnn-runtime-2.52.0.aar NOTICE.txt",
+                  _section("qnn-runtime-2.53.0.aar NOTICE.txt",
                            qnn["NOTICE.txt"]),
                   _section(f"QAIRT {QAIRT_LINUX_BUILD} QNN_NOTICE.txt",
                            qairt[qairt_notice]),
@@ -341,8 +338,8 @@ def main():
     artisan_parts = [
         "Applies only to apps built with `gpu_artisan: true` in their "
         "pubspec's hooks: user_defines. The build hook of such an app fetches "
-        "Google's prebuilt LiteRT-LM v0.20.1 library (litert_lm_c_api-1.1.0.zip "
-        "and, on iOS, CLiteRTLM.xcframework.zip from the LiteRT-LM v0.20.1 "
+        "Google's prebuilt LiteRT-LM v0.21.0 library (litert_lm_c_api-1.2.0.zip "
+        "and, on iOS, CLiteRTLM.xcframework.zip from the LiteRT-LM v0.21.0 "
         "GitHub release) and bundles it into the app as LiteRtLmArtisan. Its "
         "licence and the notices Google ships for its "
         f"{len(artisan_components)} third-party components are in those zips; "
@@ -357,6 +354,17 @@ def main():
         artisan_parts.append(_section("LICENSE", artisan_licence))
     artisan_parts += [
         _section(k, artisan_components[k].encode()) for k in added]
+    # LiteRT's NVIDIA dispatch and compiler plugin (the litertlm-nvidia-*
+    # assets, bundled only with nvidia_npu) carry an MIT notice of their own
+    # (int2_gemv.cu, LiteRT a5d835ce); the entry is kept verbatim in a file so
+    # that regenerating NOTICES never drops it.
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                           "notices", "nvidia_litert_entry.txt"),
+              encoding="utf-8") as f:
+        nvidia_entry = f.read().strip("\n")
+    assert nvidia_entry.startswith(
+        "LiteRtNvidiaDispatch, LiteRtNvidiaCompiler (nvidia_npu only)\n\n")
+    entries.append(nvidia_entry)
     entries.append(_entry(["LiteRtLmArtisan (gpu_artisan only)"], *artisan_parts))
 
     joined = ("\n" + SEPARATOR + "\n").join(entries) + "\n"

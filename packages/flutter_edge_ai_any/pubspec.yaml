@@ -1,6 +1,6 @@
 name: flutter_edge_ai_any
 description: "A flutter_edge_ai_rag vector-store provider over any-sync: documents sync end-to-end encrypted between a user's devices, each device keeps a local vector + BM25 index."
-version: 0.2.1
+version: 0.2.2
 homepage: https://flutteredge.ai
 repository: https://github.com/DenisovAV/flutter_edge_ai/tree/main/packages/flutter_edge_ai_any
 
@@ -17,7 +17,7 @@ resolution: workspace
 
 environment:
   sdk: '>=3.12.0 <4.0.0'
-  flutter: '>=3.44.0'
+  flutter: '>=3.47.0'
 
 # lib/lifecycle.dart is the only library of this package that imports
 # Flutter, and the barrel never exports it. lib/src/ffi imports nothing but
@@ -26,10 +26,10 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  # ^1.2.0: the store implements text search (`searchText`,
-  # `supportsTextSearch`, `VectorStoreSpec.enableTextSearch`), which rag 1.2.0
-  # adds. It does not implement removeWhere (rag 1.3.0), so 1.2.0 is enough.
-  flutter_edge_ai_rag: ^1.2.0
+  # ^1.3.2: it needs core 2.9.4, whose `EmbeddingInput.visionTokensPerImage`
+  # `backfillVectors` refuses as `RagIndex.add` does. Core 2.9.4 is also why
+  # Flutter is 3.47 here.
+  flutter_edge_ai_rag: ^1.3.2
   # @experimental on every public type, @visibleForTesting seams.
   meta: ^1.15.0
   ffi: ^2.1.0

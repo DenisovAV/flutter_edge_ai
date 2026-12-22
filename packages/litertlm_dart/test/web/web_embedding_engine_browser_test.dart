@@ -24,7 +24,7 @@ const _stub = r'''
                            pinnable: true};
   const EmbeddingEngine = function EmbeddingEngine() {};
   EmbeddingEngine.prototype.computeEmbedding = function () {};
-  EmbeddingEngine.prototype.delete = function () {};
+  EmbeddingEngine.prototype.close = function () {};
   EmbeddingEngine.create = async (settings) => {
     p.settings.push(settings);
     return {
@@ -46,7 +46,7 @@ const _stub = r'''
                     vector.slice(0, options.outputSize) : vector,
                 inputLength: tokens, numChunks: chunks};
       },
-      delete: async () => { p.deletes++; },
+      close: async () => { p.deletes++; },
     };
   };
   window.litertLm = {EmbeddingEngine};
@@ -261,6 +261,28 @@ void main() {
     },
   );
 
+  test('minVisionTokensPerImage reaches create, and a request may then ask '
+      'for the smaller budget', () async {
+    final engine = await EmbeddingEngine.create(
+      EmbeddingEngineConfig(
+        modelPath:
+            'blob:https://example.com/0f9a/embeddinggemma-2-740m.litertlm',
+        visionBackend: const Backend.gpu(),
+        minVisionTokensPerImage: 70,
+      ),
+    );
+    final settings = (_list('settings').single! as Map).cast<String, Object?>();
+    expect(settings['backend'], _backends020['GPU']);
+    expect(settings['minVisionTokensPerImage'], 70);
+    expect(settings['visionTokensPerImage'], 140);
+    await engine.computeEmbedding([
+      Content.imageBytes(Uint8List.fromList([1, 2, 3])),
+    ], options: const EmbeddingOptions(visionTokensPerImage: 70));
+    final sent = (_list('options').last! as Map).cast<String, Object?>();
+    expect(sent['visionTokensPerImage'], 70);
+    await engine.close();
+  });
+
   test("Kotlin's and Swift's EmbeddingOptions reach the runtime's "
       'computeEmbedding, and outputSize is the vector length; maxInputLength '
       'reaches create', () async {
@@ -320,7 +342,7 @@ void main() {
 
   group('an EmbeddingEngine lacking a member the release calls is refused '
       'naming it and the pinned version', () {
-    for (final member in ['computeEmbedding', 'delete']) {
+    for (final member in ['computeEmbedding', 'close']) {
       test(member, () async {
         ((_module['EmbeddingEngine']! as JSObject)['prototype']! as JSObject)
             .delete(member.toJS);

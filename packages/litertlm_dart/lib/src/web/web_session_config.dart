@@ -21,6 +21,7 @@ const samplerTypeTopP = 2;
 Map<String, Object> webSessionConfig(
   Sampler sampling, {
   int? maxOutputTokens,
+  bool? applyPromptTemplate,
 }) => {
   'samplerParams': <String, Object>{
     'type': samplerTypeTopP,
@@ -30,4 +31,5 @@ Map<String, Object> webSessionConfig(
     'seed': sampling.randomSeed,
   },
   'maxOutputTokens': ?maxOutputTokens,
+  'applyPromptTemplateInSession': ?applyPromptTemplate,
 };

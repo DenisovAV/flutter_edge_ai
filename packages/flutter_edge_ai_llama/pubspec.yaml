@@ -1,6 +1,6 @@
 name: flutter_edge_ai_llama
-description: Cross-platform GGUF inference and native EmbeddingGemma 2 text embeddings for Flutter Edge AI, powered by llamadart.
-version: 0.3.0
+description: GGUF inference, EmbeddingGemma 2 text embeddings (native and web) and experimental text-to-image for Flutter Edge AI, powered by llamadart.
+version: 0.6.0
 homepage: https://flutteredge.ai
 repository: https://github.com/DenisovAV/flutter_edge_ai/tree/main/packages/flutter_edge_ai_llama
 
@@ -23,10 +23,11 @@ dependencies:
   ffi: ^2.1.4
   flutter:
     sdk: flutter
-  # 2.6.0 supplies the engine-owned session and chat SPI this version uses;
-  # 2.9.0 owns the close of every role (`closeModel`/`closeSession`).
-  flutter_edge_ai: '>=2.9.2 <2.10.0'
-  llamadart: ^0.29.0
+  # 2.9.4 supplies the turn reports (`exactEnd`, `metrics`, `contextTokens`),
+  # `cloneSession`, `startTurnWith` and the thinking budget and repetition
+  # penalty of a session request.
+  flutter_edge_ai: '>=2.9.4 <2.10.0'
+  llamadart: ^0.30.0
 
 dev_dependencies:
   shared_preferences: ^2.5.2

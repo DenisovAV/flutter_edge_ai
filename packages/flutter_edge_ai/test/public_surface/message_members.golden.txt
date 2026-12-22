@@ -4,7 +4,7 @@
 # then one line per public member it declares, sorted by kind and name.
 
 class Message
-  constructor const Message({required String text, bool isUser = false, Uint8List? imageBytes, List<Uint8List> images = const [], Uint8List? audioBytes, MessageType type = MessageType.text, String? toolName, List<FunctionCallResponse> toolCalls = const [], String? toolCallId, String? narration})
+  constructor const Message({required String text, bool isUser = false, Uint8List? imageBytes, List<Uint8List> images = const [], Uint8List? audioBytes, MessageType type = MessageType.text, String? toolName, List<FunctionCallResponse> toolCalls = const [], String? toolCallId, String? narration, List<Uint8List> videoFrames = const [], double? videoFps})
   constructor factory Message.audioOnly({required Uint8List audioBytes, bool isUser = false, String text = ''})
   constructor factory Message.imageOnly({required Uint8List imageBytes, bool isUser = false, String text = ''})
   constructor factory Message.imagesOnly({required List<Uint8List> imageBytes, bool isUser = false, String text = ''})
@@ -16,6 +16,7 @@ class Message
   constructor factory Message.withAudio({required String text, required Uint8List audioBytes, bool isUser = false})
   constructor factory Message.withImage({required String text, required Uint8List imageBytes, bool isUser = false})
   constructor factory Message.withImages({required String text, required List<Uint8List> imageBytes, bool isUser = false})
+  constructor factory Message.withVideo({required String text, required List<Uint8List> frames, double? fps, bool isUser = false})
   field final Uint8List? audioBytes
   field final Uint8List? imageBytes
   field final List<Uint8List> images
@@ -26,10 +27,12 @@ class Message
   field final List<FunctionCallResponse> toolCalls
   field final String? toolName
   field final MessageType type
+  field final double? videoFps
+  field final List<Uint8List> videoFrames
   getter bool hasAudio
   getter bool hasImage
   getter int hashCode
   method bool ==(Object other)
-  method Message copyWith({String? text, bool? isUser, Uint8List? imageBytes, List<Uint8List>? images, Uint8List? audioBytes, MessageType? type, String? toolName, List<FunctionCallResponse>? toolCalls, String? toolCallId, String? narration})
+  method Message copyWith({String? text, bool? isUser, Uint8List? imageBytes, List<Uint8List>? images, Uint8List? audioBytes, MessageType? type, String? toolName, List<FunctionCallResponse>? toolCalls, String? toolCallId, String? narration, List<Uint8List>? videoFrames, double? videoFps})
   method String toString()
 

@@ -102,6 +102,31 @@ void main() {
       },
     );
 
+    test('a generic bundle compiled on the device for the NPU (NVIDIA '
+        'TensorRT-RTX) bakes the CPU/GPU cache and gets the floor', () {
+      expect(contextTokensFor(512, BackendKind.npu, genericBundle: true), 1024);
+      expect(
+        engineContextFor(
+          asked: 512,
+          declared: null,
+          backend: BackendKind.npu,
+          abi: 'linux_x64',
+          genericBundle: true,
+        ),
+        (context: 1024, sent: 1024),
+      );
+      expect(
+        engineContextFor(
+          asked: null,
+          declared: 512,
+          backend: BackendKind.npu,
+          abi: 'linux_x64',
+          genericBundle: true,
+        ),
+        (context: 1024, sent: 1024),
+      );
+    });
+
     test('values at or above the floor are unchanged on NPU too', () {
       expect(contextTokensFor(1024, BackendKind.npu), 1024);
       expect(contextTokensFor(4096, BackendKind.npu), 4096);

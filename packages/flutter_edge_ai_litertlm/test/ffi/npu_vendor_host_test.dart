@@ -79,7 +79,7 @@ void main() {
   test(
     'a host no vendor runs on is refused by its ABI, nothing asked',
     () async {
-      for (final abi in ['macos_arm64', 'linux_x64', 'ios_arm64']) {
+      for (final abi in ['ios_arm64', 'macos_x64', 'windows_arm64']) {
         final host = _FakeHost(abi);
         final choice = await chooseNpuVendor(target: null, host: host);
         expect(
@@ -95,6 +95,34 @@ void main() {
       }
     },
   );
+
+  test(
+    'an unread file on a host whose only vendor runs just bundles compiled '
+    'for it (Apple Core AI) is refused naming that vendor, nothing asked',
+    () async {
+      final host = _FakeHost('macos_arm64');
+      final choice = await chooseNpuVendor(target: null, host: host);
+      expect(
+        choice,
+        isA<NpuRefused>().having(
+          (r) => r.reason,
+          'reason',
+          'the NPU of macos_arm64 (Apple Core AI) runs only bundles compiled for '
+              'it, and this file could not be read to tell',
+        ),
+      );
+      expect(host.asked, isEmpty);
+    },
+  );
+
+  test('an unread file on Linux x64 asks NVIDIA TensorRT-RTX, the one vendor '
+      'there', () async {
+    final host = _FakeHost('linux_x64');
+    final choice = await chooseNpuVendor(target: null, host: host);
+    expect(choice, isA<NpuChosen>());
+    expect((choice as NpuChosen).vendor, NpuStack.nvidiaTensorRtRtx);
+    expect(host.asked, ['stack:nvidiaTensorRtRtx', 'probe:nvidiaTensorRtRtx']);
+  });
 
   test('a stack the build does not carry is the reason, and the device is '
       'not probed', () async {
@@ -131,7 +159,7 @@ void main() {
         'windows_x64',
         unreachableReason: 'no Intel NPU here',
       );
-      final choice = await chooseNpuVendor(target: null, host: host);
+      final choice = await chooseNpuVendor(target: _ptl, host: host);
       expect(
         choice,
         isA<NpuRefused>().having(
@@ -143,6 +171,22 @@ void main() {
       expect(host.asked, ['stack:intel', 'probe:intel']);
     },
   );
+
+  test('an unread file on Windows x64 asks Intel, then NVIDIA TensorRT-RTX, '
+      'and a refusal names what each device said', () async {
+    final host = _FakeHost('windows_x64', unreachableReason: 'not here');
+    final choice = await chooseNpuVendor(target: null, host: host);
+    expect(
+      choice,
+      isA<NpuRefused>().having((r) => r.reason, 'reason', 'not here; not here'),
+    );
+    expect(host.asked, [
+      'stack:intel',
+      'probe:intel',
+      'stack:nvidiaTensorRtRtx',
+      'probe:nvidiaTensorRtRtx',
+    ]);
+  });
 
   test('a channel this isolate cannot reach is a stack that could not be '
       'prepared, not a raw Error', () async {

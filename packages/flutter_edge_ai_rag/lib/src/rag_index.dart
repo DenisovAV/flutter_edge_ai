@@ -55,7 +55,9 @@ final class RagIndex {
   /// text. Image or audio index: [document] carries that medium (optionally
   /// with text), and [content] is required — a reference to the medium (a
   /// URI, file path or asset id), never its bytes; search results return it.
-  /// Fails with [ArgumentError] otherwise.
+  /// Fails with [ArgumentError] otherwise, and for a [document] that sets its
+  /// own [EmbeddingInput.visionTokensPerImage]: every vector of an index uses
+  /// the embedder's image budget.
   ///
   /// Like every method of this class that returns a future, it reports every
   /// error — argument errors included — as a failed future, never as a
@@ -70,6 +72,7 @@ final class RagIndex {
     _validateId(id);
     final embedder = _requireEmbedder('add');
     final storedContent = _contentFor(document, content);
+    _refuseImageBudget(document, 'The document');
     return _accept(
       () => _gate.runShared(() async {
         final embedding = await embedder.embedDocument(document);
@@ -117,7 +120,8 @@ final class RagIndex {
   /// Embeds [query] with the embedder's query role for this index's
   /// [documents] and searches. The query may be any modality the embedder
   /// has: a text query over an image index is text → image search; any other
-  /// modality fails with [ArgumentError].
+  /// modality fails with [ArgumentError], and so does a query that sets its
+  /// own [EmbeddingInput.visionTokensPerImage].
   ///
   /// Every [filter] field must be declared in the spec's `filterSchema`
   /// ([ArgumentError] otherwise).
@@ -140,6 +144,7 @@ final class RagIndex {
             'not embed (it embeds ${_names(embedder.modalities)})',
       );
     }
+    _refuseImageBudget(query, 'The query');
     return _accept(
       () => _gate.runShared(() async {
         final embedding = await embedder.embedQuery(
@@ -433,6 +438,20 @@ final class RagIndex {
           );
         }
         return content;
+    }
+  }
+
+  /// An index's vectors all use the embedder's own image budget, which the
+  /// profile id names: vectors of two budgets are not comparable.
+  static void _refuseImageBudget(EmbeddingInput input, String what) {
+    if (input.visionTokensPerImage case final budget?) {
+      throw ArgumentError.value(
+        budget,
+        'visionTokensPerImage',
+        '$what sets its own image budget; a RagIndex compares vectors of one '
+            'budget, the embedder\'s. Set the budget on the embedder and name '
+            'it in the profile id',
+      );
     }
   }
 

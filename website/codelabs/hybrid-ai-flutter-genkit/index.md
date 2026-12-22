@@ -432,7 +432,7 @@ Dart awaits it. Every step app from this one on carries it in `<head>`:
 ```html
 <script type="module">
 window.litertLmReady = (async () => {
-  const m = await import('https://cdn.jsdelivr.net/npm/@litert-lm/core@0.20.0/+esm');
+  const m = await import('https://cdn.jsdelivr.net/npm/@litert-lm/core@0.21.0/+esm');
   window.litertLm = m;
   return m;
 })();
@@ -495,11 +495,11 @@ tokenizers:
 
 ```yaml
   # Step 3: On-device AI (LiteRT-LM engine)
-  genkit_flutter_edge_ai: ^0.13.0
-  flutter_edge_ai: ^2.9.1
+  genkit_flutter_edge_ai: ^0.14.0
+  flutter_edge_ai: ^2.9.4
   # flutter_edge_ai registers no engine by default — opt into LiteRT-LM
   # (.litertlm inference) here.
-  flutter_edge_ai_litertlm: ^1.24.0
+  flutter_edge_ai_litertlm: ^1.25.0
   # Step 5 embeds your documents. The engine above runs the forward pass;
   # this package supplies the tokenizers it needs.
   flutter_edge_ai_embeddings: ^2.3.3

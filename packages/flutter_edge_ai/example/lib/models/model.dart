@@ -888,10 +888,12 @@ enum Model implements InferenceModelInterface {
       _iosTaskGpuBlocked ? PreferredBackend.cpu : _preferredBackendRaw;
 
   bool get _iosTaskGpuBlocked =>
+      _isIosTask && _preferredBackendRaw == PreferredBackend.gpu;
+
+  bool get _isIosTask =>
       !kIsWeb &&
       defaultTargetPlatform == TargetPlatform.iOS &&
-      fileType == ModelFileType.task &&
-      _preferredBackendRaw == PreferredBackend.gpu;
+      fileType == ModelFileType.task;
   @override
   final ModelType modelType;
   @override
@@ -905,14 +907,15 @@ enum Model implements InferenceModelInterface {
   // capabilities: Gemma 4 E2B's GPU export does on @litert-lm/core 0.20.0;
   // a text-only web build does not), so the public [supportImage] /
   // [supportAudio] getters below follow the web variant there. Native and
-  // web MediaPipe (.task) keep the declared value.
+  // web MediaPipe (.task) keep the declared value, except on iOS, where
+  // MediaPipe has no image support and refuses the session.
   final bool _supportImageRaw;
   final bool _supportAudioRaw;
 
   @override
   bool get supportImage => _onWebLitertlm
       ? _supportImageRaw && (catalogVariant?.supportsImage ?? false)
-      : _supportImageRaw;
+      : _supportImageRaw && !_isIosTask;
 
   bool get supportAudio => _onWebLitertlm
       ? _supportAudioRaw && (catalogVariant?.supportsAudio ?? false)

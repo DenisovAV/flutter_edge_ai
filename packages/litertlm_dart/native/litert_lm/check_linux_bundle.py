@@ -6,7 +6,7 @@ From LiteRT-LM v0.20.0 upstream's prebuilt/ carries no libLiteRt.so and no
 GPU accelerator, so both are built here from LiteRT's source beside
 libLiteRtLm.so; only Dawn stays Google's (from native-v0.20.0 no Gemma
 constraint provider ships: the tool-call constraints are LLGuidance's,
-patch_c_api.sh section 29). The Dart
+upstream since d5077e4e, patch_c_api.sh section 29 before). The Dart
 client opens the bundle with dlopen(RTLD_LAZY | RTLD_GLOBAL) in the order of
 `linuxGlobalLibraries` (lib/src/ffi/litert_lm_client.dart). Under lazy binding
 an unresolved FUNCTION symbol does not fail the load: it surfaces at the first
@@ -55,7 +55,7 @@ EXPECTED = [
 
 # What the bundle must not hold: Google's prebuilt Gemma constraint provider,
 # shipped up to native-v0.19.1. libLiteRtLm builds its tool-call constraints
-# with LLGuidance (patch_c_api.sh section 29) and links none.
+# with LLGuidance (upstream since d5077e4e, patch_c_api.sh section 29 before) and links none.
 FORBIDDEN = [
     "libGemmaModelConstraintProvider.so",
 ]
@@ -172,7 +172,7 @@ def main(argv):
             bad(f"{want} is not in the bundle")
     for unwanted in FORBIDDEN:
         if unwanted in files:
-            bad(f"{unwanted} must not ship (LLGuidance constraints, section 29)")
+            bad(f"{unwanted} must not ship (LLGuidance constraints)")
     for f in files:
         with open(os.path.join(root, f), "rb") as fh:
             if fh.read(4) != b"\x7fELF":

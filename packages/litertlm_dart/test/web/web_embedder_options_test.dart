@@ -86,6 +86,51 @@ void main() {
     expect(runtime.options.last.visionTokensPerImage, 140);
   });
 
+  test('with a minVisionTokensPerImage a request may ask for any budget from '
+      "it to the engine's, and for none below it", () async {
+    EmbedderInput image() => EmbedderInput(
+      images: [
+        Uint8List.fromList([1]),
+      ],
+    );
+    final runtime = FakeWebRuntime();
+    final embedder = fakeEmbedder(
+      runtime,
+      media: {EmbedderModality.image},
+      minVisionTokensPerImage: 70,
+    );
+    await embedder.load();
+    expect(runtime.settings.single.visionTokensPerImage, 140);
+    expect(runtime.settings.single.minVisionTokensPerImage, 70);
+    await embedder.embed(
+      image(),
+      options: const EmbeddingOptions(visionTokensPerImage: 70),
+    );
+    expect(runtime.options.last.visionTokensPerImage, 70);
+
+    final high = fakeEmbedder(
+      runtime,
+      media: {EmbedderModality.image},
+      minVisionTokensPerImage: 140,
+    );
+    await high.load();
+    final before = runtime.options.length;
+    await expectLater(
+      high.embed(
+        image(),
+        options: const EmbeddingOptions(visionTokensPerImage: 70),
+      ),
+      throwsArgumentError,
+    );
+    expect(runtime.options, hasLength(before));
+  });
+
+  test('a minVisionTokensPerImage is not sent for a text engine', () async {
+    final runtime = FakeWebRuntime();
+    await fakeEmbedder(runtime, minVisionTokensPerImage: 70).load();
+    expect(runtime.settings.single.minVisionTokensPerImage, isNull);
+  });
+
   test('maxInputLength 300: sent to create, and the 512-token window is '
       'pinned as the limit', () async {
     final runtime = FakeWebRuntime()..window = 512;

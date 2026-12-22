@@ -43,8 +43,9 @@
 //   no EmbedderClosedException;
 // - the Image Search screen: samples, text → image, image → image;
 // - a camera JPEG stored sideways with EXIF Orientation 6: raw bytes (the
-//   engine ignores EXIF) vs the example's flow (Flutter decodes it upright,
-//   at most 1024 px) against its upright twin; a 12 MP JPEG raw vs prepared;
+//   engine applies EXIF from native-v0.21.0-dev.20261214) vs the example's
+//   flow (Flutter decodes it upright, at most 1024 px) against its upright
+//   twin; a 12 MP JPEG raw vs prepared;
 //   the ten scenes at 70 vision tokens per image.
 // It prints load and per-embed timings, and the cosines.
 //
@@ -1247,10 +1248,8 @@ void main() {
       }
     }, timeout: const Timeout(Duration(minutes: 20)));
 
-    testWidgets('EXIF: a camera JPEG stored sideways is embedded sideways '
-        'from its raw bytes, and upright through the example\'s flow', (
-      tester,
-    ) async {
+    testWidgets('EXIF: a camera JPEG stored sideways is embedded upright, '
+        'from its raw bytes and through the example\'s flow', (tester) async {
       await _ensureEg2Vision();
       final model = await FlutterEdgeAi.getActiveEmbedder(supportImage: true);
       Future<List<double>> embed(Uint8List bytes) =>
@@ -1273,7 +1272,12 @@ void main() {
       // Flutter applies the EXIF orientation on this platform.
       expect((preparedRotated.width, preparedRotated.height), (480, 640));
       expect(after, greaterThan(0.99), reason: 'the same picture, upright');
-      expect(after, greaterThan(before), reason: 'the raw bytes lie sideways');
+      // From LiteRT-LM d5077e4e (native-v0.21.0-dev.20261214) the image
+      // preprocessor applies the JPEG EXIF orientation itself (upstream
+      // 3f161885): the raw bytes are embedded upright too (macOS, cos
+      // 0.9987; up to native-v0.21.0-dev.20261211 they were embedded
+      // sideways, below the prepared cos).
+      expect(before, greaterThan(0.99), reason: 'the raw bytes, upright');
     }, timeout: const Timeout(Duration(minutes: 20)));
 
     testWidgets('a 12 MP photo: raw bytes vs prepared to 1024 px', (

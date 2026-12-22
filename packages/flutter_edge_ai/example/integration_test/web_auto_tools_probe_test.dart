@@ -44,6 +44,11 @@ const _modelUrl = String.fromEnvironment(
 // conversation litertlm_dart creates and the options it created it with.
 const _capture = r'''
 window.__autoToolsInstall = async () => {
+  // The page's module script is deferred and can run after this: until it
+  // does there is no promise to await, and no module to read.
+  for (let i = 0; !window.litertLmReady && i < 600; i++) {
+    await new Promise((done) => setTimeout(done, 100));
+  }
   await window.litertLmReady;
   const p = window.__autoTools = {conversations: [], options: []};
   const Engine = window.litertLm.Engine;

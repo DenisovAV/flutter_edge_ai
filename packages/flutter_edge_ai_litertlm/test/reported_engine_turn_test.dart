@@ -22,7 +22,7 @@ void main() {
     stopped: () => stopped,
     closed: () => closed,
     isCloseError: isCloseError,
-    completed: () => completed,
+    completed: () => (end: completed, exactEnd: null, metrics: null),
   );
 
   test('a stop\'s own error ends the text cleanly although the source never '
@@ -35,6 +35,8 @@ void main() {
     source.addError(StateError('cancelled'));
     expect(await text.timeout(const Duration(seconds: 5)), ['Par']);
     expect(await t.end, TurnEnd.stopped);
+    expect(await t.exactEnd, TurnEnd.stopped);
+    expect(await t.metrics, isNull);
     expect(source.hasListener, isFalse, reason: 'the source is let go');
   });
 
@@ -46,6 +48,7 @@ void main() {
       ..addError(UnsupportedError('closed'));
     expect(await text, ['Par']);
     expect(await t.end, TurnEnd.closed);
+    expect(await t.exactEnd, TurnEnd.closed);
   });
 
   test('any other error is the turn\'s', () async {
@@ -73,6 +76,58 @@ void main() {
     await pumpEventQueue();
     await sub.cancel();
     expect(await t.end, TurnEnd.stopped);
+    expect(await t.exactEnd, TurnEnd.stopped);
+  });
+
+  test('a failed turn reports what the engine says, whether its consumer '
+      'leaves on the error or stops it after', () async {
+    const refused = ContextLimitException('full');
+    for (final (name, consume)
+        in <(String, Future<Object?> Function(EngineTurn))>[
+          ('join', (t) => t.text.join()),
+          ('toList', (t) => t.text.toList()),
+          (
+            'await for',
+            (t) async {
+              await for (final _ in t.text) {}
+              return null;
+            },
+          ),
+          (
+            'a stop after the error',
+            (t) async {
+              final failed = Completer<Object?>();
+              t.text.listen(
+                null,
+                onError: (Object e, StackTrace s) {
+                  stopped = true;
+                  closed = true;
+                  unawaited(source.close());
+                  failed.completeError(e, s);
+                },
+              );
+              return failed.future;
+            },
+          ),
+        ]) {
+      source = StreamController<String>();
+      stopped = closed = false;
+      final t = reportedEngineTurn(
+        source.stream,
+        stopped: () => stopped,
+        closed: () => closed,
+        completed: () => (
+          end: TurnEnd.contextLimit,
+          exactEnd: TurnEnd.contextLimit,
+          metrics: null,
+        ),
+      );
+      final text = consume(t);
+      source.addError(refused);
+      await expectLater(text, throwsA(same(refused)), reason: name);
+      expect(await t.exactEnd, TurnEnd.contextLimit, reason: name);
+      expect(await t.end, TurnEnd.contextLimit, reason: name);
+    }
   });
 
   test('what a completed turn reports is read when its text ends, not when '
@@ -85,6 +140,7 @@ void main() {
     await source.close();
     expect(await text, ['ok']);
     expect(await t.end, TurnEnd.outputLimit);
+    expect(await t.exactEnd, isNull, reason: 'a guess is not exact');
   });
 
   test('end completes after the text has closed', () async {

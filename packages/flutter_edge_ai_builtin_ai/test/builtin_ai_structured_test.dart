@@ -728,14 +728,20 @@ void main() {
       await expectLater(askStructured(model), throwsA(same(overflow)));
     });
 
-    // A plain session reports no turn end (EngineTurn.end null), so it can
-    // never signal a refused input either.
-    test('a plain session reports no end', () async {
+    // A plain session's completed turn ends endOfSequence, as the platform
+    // gives no reason; it never signals a refused input.
+    test('a plain session never reports a refused input', () async {
       final model = await macModel();
       final plain = await model.openSession();
       addTearDown(plain.close);
       // ignore: invalid_use_of_protected_member
-      expect(plain.startTurn().end, isNull);
+      final turn = plain.startTurn();
+      final text = turn.text.join();
+      await pumpEventQueue();
+      host.emitDone(host.sessions.last.id);
+      await text;
+      expect(await turn.end, TurnEnd.endOfSequence);
+      expect(await turn.exactEnd, isNull);
     });
 
     test(

@@ -87,23 +87,29 @@ Uint8List buildFlatBuffer(FbTable root) {
     pad();
     switch (object) {
       case FbTable(:final fields):
-        final indices = fields.keys.toList()..sort();
-        final count = indices.isEmpty ? 0 : indices.last + 1;
+        // Widest first, so every field is aligned, as flatbuffers' verifier
+        // requires; the table then starts 4 past a multiple of 8.
+        int width(int i) => switch (fields[i]!) {
+          FbU8() => 1,
+          FbU64() => 8,
+          _ => 4,
+        };
+        final indices = fields.keys.toList()
+          ..sort((a, b) => width(b).compareTo(width(a)));
+        final count = fields.keys.fold(0, (n, i) => i < n ? n : i + 1);
         final offsets = List<int>.filled(count, 0);
         var inline = 4;
         for (final i in indices) {
           offsets[i] = inline;
-          inline += switch (fields[i]!) {
-            FbU8() => 1,
-            FbU64() => 8,
-            _ => 4,
-          };
+          inline += width(i);
         }
         final vtable = out.length;
         u16(4 + 2 * count);
         u16(inline);
         offsets.forEach(u16);
-        pad();
+        while (out.length % 8 != 4) {
+          out.addByte(0);
+        }
         final table = out.length;
         i32(table - vtable);
         for (final i in indices) {
@@ -340,48 +346,64 @@ Uint8List eg2Container({
   bool vision = false,
   (String, String)? visionStamp,
   bool audio = false,
+  (String, String)? audioStamp,
   bool appendedStamp = false,
+  String? visionConstraint,
+  String? audioConstraint,
 }) {
   Uint8List model((String, String)? stamp) => tfliteModel({
     'min_runtime_version': ascii.encode('2.17.0'),
     if (stamp != null) 'LiteRtStamp': liteRtStamp(stamp.$1, stamp.$2),
     'CONVERSION_METADATA': List.filled(96, 1),
   }, appended: appendedStamp);
-  return litertlmContainer([
-    (type: sectionEmbeddingMetadata, modelType: null, bytes: [1, 2, 3]),
-    (type: sectionSpTokenizer, modelType: null, bytes: List.filled(64, 7)),
-    (
-      type: sectionTfliteModel,
-      modelType: 'tf_lite_embedder',
-      bytes: model(null),
-    ),
-    (
-      type: sectionTfliteModel,
-      modelType: 'tf_lite_text_encoder',
-      bytes: model(textStamp),
-    ),
-    if (vision)
+  // The vision encoder follows the four fixed sections, the audio encoder
+  // the vision one when there is one; a constraint is the section's
+  // `backend_constraint` item (litert-community's Core AI bundle: `npu`).
+  final visionIndex = 4;
+  final audioIndex = vision ? 5 : 4;
+  return litertlmContainer(
+    items: {
+      if (vision && visionConstraint != null)
+        visionIndex: {'backend_constraint': visionConstraint},
+      if (audio && audioConstraint != null)
+        audioIndex: {'backend_constraint': audioConstraint},
+    },
+    [
+      (type: sectionEmbeddingMetadata, modelType: null, bytes: [1, 2, 3]),
+      (type: sectionSpTokenizer, modelType: null, bytes: List.filled(64, 7)),
       (
         type: sectionTfliteModel,
-        modelType: 'tf_lite_vision_encoder',
-        bytes: model(visionStamp),
-      ),
-    if (audio) ...[
-      (
-        type: sectionTfliteModel,
-        modelType: 'tf_lite_audio_encoder_hw',
+        modelType: 'tf_lite_embedder',
         bytes: model(null),
       ),
       (
         type: sectionTfliteModel,
-        modelType: 'tf_lite_audio_adapter',
-        bytes: model(null),
+        modelType: 'tf_lite_text_encoder',
+        bytes: model(textStamp),
+      ),
+      if (vision)
+        (
+          type: sectionTfliteModel,
+          modelType: 'tf_lite_vision_encoder',
+          bytes: model(visionStamp),
+        ),
+      if (audio) ...[
+        (
+          type: sectionTfliteModel,
+          modelType: 'tf_lite_audio_encoder_hw',
+          bytes: model(audioStamp),
+        ),
+        (
+          type: sectionTfliteModel,
+          modelType: 'tf_lite_audio_adapter',
+          bytes: model(null),
+        ),
+      ],
+      (
+        type: sectionTfliteWeights,
+        modelType: 'tf_lite_embedder',
+        bytes: List.filled(128, 9),
       ),
     ],
-    (
-      type: sectionTfliteWeights,
-      modelType: 'tf_lite_embedder',
-      bytes: List.filled(128, 9),
-    ),
-  ]);
+  );
 }

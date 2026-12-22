@@ -35,10 +35,16 @@
 //   empty assistant entry after the message is an empty reply; anything else
 //   is a refused send, which fails the turn with a [LiteRtLmNativeException]
 //   and is left out of the conversation by the rebuild the next turn runs.
-// - A generation stopped before its end leaves the runtime conversation
-//   refusing every later send ("Task cancelled"); the next turn replaces it
-//   by one built from the preface, the exchanges kept so far and
-//   `getHistory()` (which holds no preface), the stopped exchange put back.
+// - A generation stopped by `conversation.cancel()` leaves the runtime
+//   conversation refusing every later send ("Task cancelled") — on 0.21.0
+//   even an idle cancel or one after the last chunk sets `isCancelled`, and
+//   `getHistory()` / `getTokenCount()` reject with "Task cancelled" too.
+//   So the next turn replaces it by one built from the preface, the exchanges
+//   replayed so far and either `getHistory()` (which holds no preface) or,
+//   when `getHistory()` rejects with "Task cancelled" after a cancel we sent,
+//   the exchanges recorded locally (`_completed`), plus any stopped exchange.
+//   With nothing in flight, `cancelGeneration()` does not call
+//   `conversation.cancel()`.
 // - The web runtime takes thinking and the template variables per
 //   conversation (its `preface.extra_context`), not per message, and has no
 //   per-message decoding options: a send that asks for either differently is
@@ -60,16 +66,16 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
-import 'dart:math' show max;
 import 'dart:typed_data';
 
 import '../ffi/native_turns.dart' show LiteRtLmTurnClosedException;
 import 'package:meta/meta.dart' show visibleForTesting;
 
 import '../api/conversation.dart' show ContextFullException;
-import '../api/message.dart' show messageFromChunk;
+import '../api/message.dart' show isEndOfTurn, messageFromChunk;
 import '../runtime/conversation_handle.dart';
 import '../runtime/errors.dart' show LiteRtLmNativeException;
+import '../runtime/gpu_artisan.dart' show isLiteRtLmContextFullMessage;
 import '../runtime/response_text.dart';
 import '../runtime/runtime_log.dart';
 import '../runtime/send_options.dart';
@@ -87,6 +93,7 @@ final class WebConversationHandle
   WebConversationHandle(
     this._conversation, {
     required this._enableThinking,
+    this._thinkingTokenBudget,
     required this._extraContext,
     required this._rebuild,
     this._preface = const [],
@@ -133,10 +140,11 @@ final class WebConversationHandle
   /// makes no conversation final for its size.
   final int _maxTokens;
 
-  /// The tokens the conversation this one was rebuilt from held, read when
-  /// it was replaced: the runtime prefills a preface only at the first send,
-  /// so a new conversation counts 0 until then (N5, 0.19.0 and 0.20.0).
-  int _replayedTokens = 0;
+  /// The last token count above 0 that `getTokenCount()` gave for this
+  /// conversation or the ones it was rebuilt from: what [kvTokenCount] gives
+  /// while the runtime has no count (a stopped conversation refuses the call,
+  /// a rebuilt one counts 0 until its first send prefills its preface).
+  int _knownTokens = 0;
 
   /// The entries of the runtime conversation's history (`getHistory()`),
   /// kept here instead of read before every send: two per exchange it
@@ -145,25 +153,6 @@ final class WebConversationHandle
   /// replayed exchanges are its preface, which the history leaves out (P1).
   /// Set from the history itself when a reply with no chunk reads it.
   int _historyLength = 0;
-
-  /// Whether the runtime conversation was rebuilt here: until something is
-  /// prefilled on it (it counts 0 until then, N5), its first send prefills
-  /// the replayed history with the message, and a refusal's count holds both
-  /// (N7, 0.19.0 and 0.20.0).
-  bool _rebuilt = false;
-
-  /// Whether [_replayedTokens] is a count the runtime gave: set once a
-  /// conversation this one replaced had prefilled (a count above 0, which
-  /// holds the preface and the BOS token). Until then the size of what a
-  /// rebuild replays is unknown, and a refusal teaches nothing.
-  bool _replayedKnown = false;
-
-  /// A lower bound on the tokens the chat template adds to a message, learnt
-  /// from refusals (N7: "Input token ids are too long… X >= Y" counts what
-  /// that call would prefill). The web cannot read the template, as natively
-  /// the bundle's prefill lengths are read: the count less the message's
-  /// UTF-8 bytes is at most the overhead, as no token spans less than a byte.
-  int _overheadAtLeast = 0;
 
   /// The images the current runtime conversation holds: its preface's, its
   /// replayed exchanges' and every message sent on it since. A turn that
@@ -180,16 +169,12 @@ final class WebConversationHandle
   /// Why the conversation must be rebuilt, for the errors of a rebuild.
   String _rebuildCause = 'a stopped reply';
 
-  /// Set once the history alone fills the context window: the runtime
-  /// refused a message for its size ("Max number of tokens reached, the
-  /// context window is full." or "Input token ids are too long.", 0.19.0
-  /// and 0.20.0)
-  /// while the conversation already held [_maxTokens] tokens (N6: 128 of
-  /// 128), so a rebuild replaying that history is refused too. Every later
-  /// turn fails with [ContextFullException] without being sent, as natively
-  /// a session with no room left ends every turn at the context limit;
-  /// nothing is truncated. A message refused with room left is only left
-  /// out (N5).
+  /// Set once the history alone fills the context window
+  /// ([_historyLeavesNoRoom]), so a rebuild replaying it is refused too.
+  /// Every later turn fails with [ContextFullException] without being sent,
+  /// as natively a session with no room left ends every turn at the context
+  /// limit; nothing is truncated. A message refused with room left is only
+  /// left out.
   String? _contextFull;
 
   /// Why the conversation cannot continue (a history no rebuild can
@@ -210,42 +195,34 @@ final class WebConversationHandle
     return null;
   }
 
-  /// Whether, after the runtime refused [message] for its size, the history
-  /// alone leaves no room for any message, as natively a conversation whose
-  /// room is below its shortest prefill is (`liteRtLmPrefillFits`). [count]
-  /// is what the conversation holds (`getTokenCount()`; the runtime does not
-  /// count a refused message, N5). Final when the history fills the window,
-  /// or when the room left is at most the template's overhead learnt from
-  /// refusals plus one token, the least a message's text takes.
+  /// Whether, after the runtime refused [message] for its size, no message
+  /// fits beside the history: it fills the window by [count]
+  /// (`getTokenCount()`), or [error] says so. A refusal counts the tokens of
+  /// the message, with everything before it that is in the same prefill or
+  /// in the context already; no token spans less than a byte of text, so
+  /// what is left without the message's bytes is there for any message.
   bool _historyLeavesNoRoom(
     int? count,
     Map<String, Object?> message,
     Object error,
   ) {
-    if (_maxTokens <= 0) return false;
-    final held = max(count ?? 0, _rebuilt ? _replayedTokens : 0);
-    // Learnt only where what precedes the message is a known count: a
-    // rebuilt conversation's first call prefills the replayed history (the
-    // preface and the BOS token included, as the count it was rebuilt from
-    // has them), then the message. A conversation that never prefilled has
-    // no such count, so neither its first call (its preface, the BOS token)
-    // nor a rebuild of it teaches anything. Once a conversation has
-    // prefilled, a count is the message alone, refused for being longer than
-    // the window: with the replay taken off it bounds nothing (a token is at
-    // least a byte), which is harmless.
-    final counts = RegExp(r'(\d+) >= \d+').firstMatch('$error');
-    if (counts != null && _rebuilt && _replayedKnown) {
-      if (_textBytes(message) case final bytes?) {
-        final turnTokens = int.parse(counts.group(1)!) - _replayedTokens;
-        _overheadAtLeast = max(_overheadAtLeast, turnTokens - bytes);
-      }
-    }
-    final room = _maxTokens - held;
-    return room <= 0 || (_overheadAtLeast > 0 && room <= _overheadAtLeast + 1);
+    if (_maxTokens > 0 && (count ?? 0) >= _maxTokens) return true;
+    final bytes = _textBytes(message);
+    final counts = _refusedCounts.firstMatch('$error');
+    if (bytes == null || counts == null) return false;
+    final held = int.parse(counts.group(1) ?? '0');
+    final tokens = held + int.parse(counts.group(2)!);
+    return tokens - bytes + 1 >= int.parse(counts.group(3)!);
   }
 
+  /// The counts of a refusal: "X >= limit", or "S tokens in the context + N
+  /// input tokens >= limit".
+  static final _refusedCounts = RegExp(
+    r'(?:(\d+) tokens in the context \+ )?(\d+)(?: input tokens)? >= (\d+)',
+  );
+
   /// The UTF-8 bytes of [message]'s text, or null when it holds anything
-  /// else (media, a tool response), whose tokens cannot be bounded here.
+  /// else (media), whose tokens cannot be bounded here.
   static int? _textBytes(Map<String, Object?> message) {
     switch (message['content']) {
       case final String text:
@@ -265,9 +242,24 @@ final class WebConversationHandle
     }
   }
 
-  static bool _isContextFull(Object error) =>
-      '$error'.contains('Max number of tokens reached') ||
-      '$error'.contains('Input token ids are too long');
+  static bool _isWebGpuDeviceLost(Object error) {
+    if (error.isA<JSObject>()) {
+      final js = error as JSObject;
+      final code = js['code'];
+      if (code.isA<JSString>() &&
+          (code as JSString).toDart == 'WEBGPU_DEVICE_LOST') {
+        return true;
+      }
+      final name = js['name'];
+      if (name.isA<JSString>() &&
+          (name as JSString).toDart == 'WebGpuDeviceLostError') {
+        return true;
+      }
+    }
+    final text = '$error';
+    return text.contains('WEBGPU_DEVICE_LOST') ||
+        text.contains('WebGpuDeviceLostError');
+  }
 
   static String _tooLongMessage(Object error) =>
       'The message did not fit the room the context window has left: '
@@ -282,11 +274,16 @@ final class WebConversationHandle
   final bool _audio;
 
   final bool _enableThinking;
+  final int? _thinkingTokenBudget;
   final Map<String, Object?> _extraContext;
   final void Function()? _onClose;
   final LiteRtLmPageLock _pageLock;
 
   bool _closed = false;
+
+  /// The token count or clone in the module now. One at a time: each holds
+  /// the page lock.
+  _SideCall? _call;
 
   /// The turns asked for and not ended yet, oldest first: the one streaming
   /// and those queued behind it on the page lock. A stop marks every one of
@@ -297,11 +294,34 @@ final class WebConversationHandle
   /// The turn holding the page, and the lease it holds; null between turns.
   _Turn? _streaming;
 
-  /// A generation on this conversation ended by rejection (a stop before its
-  /// end, a runtime error, or a local fault that cancelled it): the runtime
-  /// then fails every later send on it, so the next turn first replaces it
+  /// A generation on this conversation ended by rejection, or
+  /// `conversation.cancel()` was called on 0.21.0 (which sets `isCancelled`
+  /// permanently even when idle or after the last chunk): the runtime then
+  /// fails every later send on it, so the next turn first replaces it
   /// ([_rebuildConversation]).
   bool _mustRebuild = false;
+
+  /// Whether `_conversation.cancel()` was sent on the current runtime
+  /// conversation: on 0.21.0 that makes `getHistory()` and `getTokenCount()`
+  /// reject with `Task cancelled` as well as `sendMessageStream()`.
+  bool _jsCancelled = false;
+
+  /// Completed `[message, reply]` exchanges sent on the current runtime
+  /// conversation since creation or the last rebuild, used when
+  /// `getHistory()` rejects with `Task cancelled` after [_jsCancelled].
+  final List<Object?> _completed = [];
+
+  void _recordCompleted(_Turn turn) {
+    _completed
+      ..add(turn.message)
+      ..add(
+        assistantTurnMessage(
+          toolCallsOf,
+          turn.reply.toString(),
+          turn.raw.toString(),
+        ),
+      );
+  }
 
   /// The exchange a stop cut short, kept as natively: its message and what
   /// was generated before the stop ([assistantTurnMessage]: the tool calls
@@ -439,7 +459,18 @@ final class WebConversationHandle
     }
 
     void start() {
-      final stream = _conversation.sendMessageStreaming(message);
+      final JSObject? sendOptions =
+          enableThinking != _enableThinking ||
+              options.thinkingTokenBudget != _thinkingTokenBudget
+          ? (JSObject()
+              ..['thinkingConfig'] = <String, Object>{
+                'enableThinking': enableThinking,
+                'thinkingTokenBudget': ?options.thinkingTokenBudget,
+              }.jsify())
+          : null;
+      final stream = sendOptions == null
+          ? _conversation.sendMessageStream(message)
+          : _conversation.sendMessageStream(message, sendOptions);
       turn.sent = true;
       _images += _imagesIn([turn.message]);
       final JsAsyncIterator iterator;
@@ -494,18 +525,26 @@ final class WebConversationHandle
             return;
           }
           if ((done as JSBoolean).toDart) {
-            // Ended on its own: the runtime conversation keeps working (also
-            // after a stop that came after the last chunk).
             if (turn.asked || turn.fault != null) {
-              // The stream ended `done`: the runtime completed the exchange
-              // (a stop after its last chunk changes nothing).
-              _historyLength += 2;
+              // On 0.21.0, calling `conversation.cancel()` sets `isCancelled`
+              // permanently even when the stream still ends `done`.
+              if (!_jsCancelled && turn.fault == null && turn.chunked) {
+                _historyLength += 2;
+              }
+              if (_jsCancelled) {
+                _mustRebuild = true;
+                if (turn.fault == null) {
+                  if (turn.stopAsked) _rebuildCause = 'a stopped reply';
+                  if (turn.stopAsked && turn.streamed) _recordCompleted(turn);
+                }
+              }
               finishAsked(StackTrace.current);
             } else if (!turn.chunked) {
               // An empty reply, or a send the runtime refused: its history
               // says which.
               _settleEmptyTurn(turn, finish, finishAsked);
             } else {
+              _recordCompleted(turn);
               _historyLength += 2;
               finish();
             }
@@ -513,18 +552,24 @@ final class WebConversationHandle
           }
           try {
             final value = step.getProperty<JSAny?>('value'.toJS);
-            if (value != null) turn.chunked = true;
             if (value != null && turn.fault == null) {
               final json = _stringify(value);
               // Bookkeeping for a stop only: a chunk it cannot read keeps
               // nothing, and the chunk still goes to the listener.
-              turn.raw.write(json);
               try {
-                // As natively: any chunk with text, a thought or a tool call
-                // counts, and the kept reply is the text without thoughts.
-                if (extractResponseText(json).isNotEmpty) turn.streamed = true;
-                turn.reply.write(messageFromChunk(json).text);
+                final piece = messageFromChunk(json);
+                if (!isEndOfTurn(piece)) {
+                  turn.chunked = true;
+                  turn.raw.write(json);
+                  // As natively: any chunk with text, a thought or a tool call
+                  // counts, and the kept reply is the text without thoughts.
+                  if (extractResponseText(json).isNotEmpty) {
+                    turn.streamed = true;
+                  }
+                  turn.reply.write(piece.text);
+                }
               } catch (e) {
+                turn.chunked = true;
                 runtimeLog('[WebConversationHandle] unreadable chunk: $e');
               }
               if (!listenerGone && !controller.isClosed) controller.add(json);
@@ -554,26 +599,30 @@ final class WebConversationHandle
           // send ("Task cancelled" after a stop, measured on 0.18.0, 0.19.0
           // and 0.20.0).
           _mustRebuild = true;
-          if (turn.stopAsked) _rebuildCause = 'a stopped reply';
-          if (turn.stopAsked && turn.streamed) {
-            _stopped = (
-              message: turn.message,
-              reply: assistantTurnMessage(
-                toolCallsOf,
-                turn.reply.toString(),
-                turn.raw.toString(),
-              ),
-            );
-          } else if (!turn.asked && turn.fault == null) {
-            // The runtime keeps a refused message at the end of its history
-            // (M1, N5): the rebuild leaves it out.
-            _failed = turn.message;
-            _historyLength += 1;
-            if (_isContextFull(error)) {
-              _rebuildCause = 'a message too long for the context window';
-              _lastTurnEnd = NativeLastTurnEnd.contextFull;
-            } else {
-              _rebuildCause = 'a failed turn';
+          if (turn.fault == null) {
+            if (turn.stopAsked) _rebuildCause = 'a stopped reply';
+            if (turn.stopAsked && turn.streamed) {
+              _stopped = (
+                message: turn.message,
+                reply: assistantTurnMessage(
+                  toolCallsOf,
+                  turn.reply.toString(),
+                  turn.raw.toString(),
+                ),
+              );
+            } else if (!turn.asked) {
+              // The runtime keeps a refused message at the end of its history
+              // (M1, N5): the rebuild leaves it out.
+              _failed = turn.message;
+              _historyLength += 1;
+              if (_isWebGpuDeviceLost(error)) {
+                _rebuildCause = 'a lost WebGPU device';
+              } else if (isLiteRtLmContextFullMessage('$error')) {
+                _rebuildCause = 'a message too long for the context window';
+                _lastTurnEnd = NativeLastTurnEnd.contextFull;
+              } else {
+                _rebuildCause = 'a failed turn';
+              }
             }
           }
           // 0.19.0 rejects from inside the generation's chunk callback:
@@ -670,6 +719,17 @@ final class WebConversationHandle
       // is the model's empty reply only if the history then grew by exactly
       // the message and an empty answer ([_settleEmptyTurn]).
       turn.historyBefore = _historyLength;
+      // What the conversation holds, while it still says so: a stop of this
+      // turn makes it refuse getTokenCount() for good (0.21.0), and the
+      // rebuilt one counts 0 until its next message.
+      if (_historyLength > 0) {
+        final held = await _fence();
+        if (held != null && held > 0) _knownTokens = held;
+        if (turn.asked) {
+          finishAsked(StackTrace.current);
+          return;
+        }
+      }
       try {
         start();
       } catch (e, st) {
@@ -709,6 +769,18 @@ final class WebConversationHandle
         // What the runtime holds, read anyway: the count kept here follows it.
         _historyLength = history.length;
         if (_isEmptyReply(history, turn.message, before: turn.historyBefore)) {
+          _completed
+            ..add(turn.message)
+            ..add({
+              'role': 'assistant',
+              'content': [
+                {'type': 'text', 'text': ''},
+              ],
+            });
+          if (_jsCancelled) {
+            _mustRebuild = true;
+            if (turn.stopAsked) _rebuildCause = 'a stopped reply';
+          }
           if (turn.asked) {
             finishAsked(StackTrace.current);
           } else {
@@ -797,10 +869,18 @@ final class WebConversationHandle
 
   /// A runtime error as the typed exception the shared `Conversation` maps;
   /// errors already typed pass as they are.
-  static Object _typed(Object error) =>
-      error is Error || error is LiteRtLmNativeException
-      ? error
-      : LiteRtLmNativeException('$liteRtLmWebRuntime failed the turn: $error');
+  static Object _typed(Object error) {
+    if (error is Error || error is LiteRtLmNativeException) return error;
+    if (_isWebGpuDeviceLost(error)) {
+      return LiteRtLmNativeException(
+        'WebGPU device was lost ($error). Close the engine and recreate it '
+        'to recover.',
+      );
+    }
+    return LiteRtLmNativeException(
+      '$liteRtLmWebRuntime failed the turn: $error',
+    );
+  }
 
   static String _stringifySafe(JSAny value) {
     try {
@@ -832,14 +912,6 @@ final class WebConversationHandle
     bool enableThinking,
     SendOptions options,
   ) {
-    if (enableThinking != _enableThinking) {
-      return UnsupportedError(
-        'On the web ($liteRtLmWebRuntime) thinking is set per conversation, '
-        'in its ConversationConfig.thinkingConfig; this conversation has it '
-        '${_enableThinking ? 'on' : 'off'}, so a message cannot turn it '
-        '${enableThinking ? 'on' : 'off'}.',
-      );
-    }
     if (!_jsonEquals(options.extraContext, _extraContext)) {
       return UnsupportedError(
         'On the web ($liteRtLmWebRuntime) template variables are set per '
@@ -851,7 +923,6 @@ final class WebConversationHandle
       if (options.repetitionPenalty != null) 'repetitionPenaltyConfig',
       if (options.noRepeatNgram != null) 'noRepeatNgramConfig',
       if (options.suppressTokens != null) 'suppressTokens',
-      if (options.thinkingTokenBudget != null) 'a thinking token budget',
       // Its SessionConfig.maxOutputTokens is fixed when the conversation is
       // created.
       if (options.maxOutputTokens != null) 'maxOutputTokens',
@@ -878,6 +949,11 @@ final class WebConversationHandle
     }
     if (json case {'content': final List<Object?> parts}) {
       for (final part in parts) {
+        if (part case {'type': 'video'}) {
+          return UnsupportedError(
+            'Video frames are not supported on the web ($liteRtLmWebRuntime).',
+          );
+        }
         if (part case {'type': 'image' || 'audio', 'path': _}) {
           return UnsupportedError(webMediaPathMessage);
         }
@@ -936,22 +1012,28 @@ final class WebConversationHandle
   static bool _toolTextNoted = false;
 
   /// Marks every live turn stopped and stops the one streaming, if it was
-  /// sent. With nothing in flight the runtime is not asked: a cancel there
-  /// changes nothing (0.18.0, 0.19.0 and 0.20.0, measured).
+  /// sent. With nothing in flight the runtime is not asked, so idle stops do
+  /// not set `@litert-lm/core 0.21.0`'s permanent `isCancelled` flag.
   @override
   void cancelGeneration() {
     for (final turn in _liveTurns) {
       turn.stopAsked = true;
     }
-    if (_streaming case final turn? when turn.sent) {
-      _stopJs(turn, 'it was stopped');
-    }
+    if (_streaming case final turn?) _end(turn, 'it was stopped');
   }
+
+  /// Ends [turn], which holds the page: its generation is cancelled, or, when
+  /// its message is not sent yet, the call it waits for (a rebuild, a count)
+  /// gets [drainTimeout] to end.
+  void _end(_Turn turn, String why) => turn.sent
+      ? _stopJs(turn, why)
+      : _armDrain(turn, '$why before its message was sent');
 
   /// `conversation.cancel()` for [turn], whose stream is running, with the
   /// drain timer armed: a generation that does not end within
   /// [drainTimeout] poisons the page lock, and [turn] fails with that error.
   void _stopJs(_Turn turn, String why) {
+    _jsCancelled = true;
     try {
       _conversation.cancel();
     } catch (e) {
@@ -985,7 +1067,7 @@ final class WebConversationHandle
   /// the conversation, and a new conversation the runtime refuses because
   /// the history fills its context window is [ContextFullException].
   Future<void> _rebuildConversation() async {
-    final List<Object?> history;
+    List<Object?> history;
     try {
       history = [
         for (final message in (await _conversation.getHistory().toDart).toDart)
@@ -1000,10 +1082,14 @@ final class WebConversationHandle
             'new conversation.',
       );
     } catch (e) {
-      throw LiteRtLmNativeException(
-        'Could not read the history of the conversation after '
-        '$_rebuildCause ($e). $_untilRebuilt',
-      );
+      if (_jsCancelled && '$e'.contains('Task cancelled')) {
+        history = List<Object?>.of(_completed);
+      } else {
+        throw LiteRtLmNativeException(
+          'Could not read the history of the conversation after '
+          '$_rebuildCause ($e). $_untilRebuilt',
+        );
+      }
     }
     // The runtime's history holds no preface (P1, 0.18.0, 0.19.0 and 0.20.0
     // measured): it is the exchanges since this conversation was created. A
@@ -1028,7 +1114,7 @@ final class WebConversationHandle
     try {
       next = await _rebuild(replay);
     } catch (e) {
-      if (_isContextFull(e)) {
+      if (isLiteRtLmContextFullMessage('$e')) {
         _lastTurnEnd = NativeLastTurnEnd.contextFull;
         throw ContextFullException(_contextFull = _contextFullMessage(e));
       }
@@ -1038,17 +1124,11 @@ final class WebConversationHandle
       );
     }
     final old = _conversation;
-    // A conversation refused before anything was prefilled on it counts 0
-    // (N5) but still holds the history it was rebuilt with: the count it was
-    // rebuilt from stays. One that prefilled counts all of it (the history
-    // only grows; a refused message is neither counted nor replayed).
-    final replaced = await _fence() ?? 0;
-    if (replaced > 0) {
-      _replayedTokens = replaced;
-      _replayedKnown = true;
-    }
-    _rebuilt = true;
+    final held = await _fence();
+    if (held != null && held > 0) _knownTokens = held;
     _conversation = next;
+    _completed.clear();
+    _jsCancelled = false;
     // The replayed exchanges are its preface, which its history leaves out.
     _historyLength = 0;
     _replayed = replay;
@@ -1061,7 +1141,7 @@ final class WebConversationHandle
       '(${_preface.length + replay.length} messages replayed)',
     );
     try {
-      await awaitIfThenable(old.delete());
+      await awaitIfThenable(old.close());
     } catch (e) {
       noteWebDeleteFailure('A stopped conversation', e);
     }
@@ -1100,21 +1180,24 @@ final class WebConversationHandle
   /// that does not end within [drainTimeout] poisons the page lock
   /// ([LiteRtLmPageLock.poisonFor]): the module may still be suspended in
   /// it, so nothing else may enter, and the returned future fails with that
-  /// error. The conversation is then left to the page.
+  /// error. The conversation is then left to the page, as it is when the page
+  /// is already poisoned.
   @override
   Future<void> close() => _closedFuture ??= _close();
 
   /// `@litert-lm/core`'s `Conversation.getTokenCount()`, holding the page
   /// lock, after the conversation is rebuilt from a stop or failure that left
-  /// it refusing sends (as [cloneHandle] does). A rebuilt conversation counts
-  /// 0 until its next message, which prefills the replayed history with it
-  /// (N5): until then its count is the one of the conversation it replaced,
-  /// which holds that history. A rebuild that fails fails this call with the
-  /// rebuild's error, as it fails [cloneHandle] and the next send.
+  /// it refusing sends (as [cloneHandle] does). A rebuild that fails fails
+  /// this call with the rebuild's error, as it fails [cloneHandle] and the
+  /// next send. While the runtime has no count, after a stop until the next
+  /// message and once no rebuild can continue the conversation, it is the
+  /// last one ([_knownTokens]).
   @override
-  Future<int> kvTokenCount() => _pageLock.run(() async {
-    if (_closed) throw StateError('Conversation handle is closed');
+  Future<int> kvTokenCount() => _sideCall(() async {
     if (_mustRebuild && _deadEnd() == null) await _rebuildConversation();
+    // Still the stopped one: no rebuild can continue it, and on 0.21.0 it
+    // refuses to count.
+    if (_jsCancelled) return _knownTokens;
     final count = await _conversation.getTokenCount().toDart;
     // A JS number is a double under dart2wasm.
     if (!count.isA<JSNumber>()) {
@@ -1123,7 +1206,7 @@ final class WebConversationHandle
       );
     }
     final held = count.toDartDouble.toInt();
-    return _rebuilt ? max(held, _replayedTokens) : held;
+    return held == 0 ? _knownTokens : _knownTokens = held;
   });
 
   @override
@@ -1148,8 +1231,7 @@ final class WebConversationHandle
     if (cloneWith == null) {
       throw UnsupportedError('This conversation cannot be cloned.');
     }
-    return _pageLock.run(() async {
-      if (_closed) throw StateError('Conversation handle is closed');
+    return _sideCall(() async {
       if (_deadEnd() case final error?) throw error;
       if (_mustRebuild) await _rebuildConversation();
       // clone() is checked when the conversation is created
@@ -1162,16 +1244,64 @@ final class WebConversationHandle
           '$liteRtLmWebRuntime could not clone the conversation: $e',
         );
       }
-      final handle = cloneWith(cloned as JsLiteRtLmConversation)
+      final js = cloned as JsLiteRtLmConversation;
+      final WebConversationHandle handle;
+      try {
+        handle = cloneWith(js);
+      } catch (_) {
+        // The engine closed meanwhile: nobody else will delete the clone, and
+        // the engine's close waits for this call.
+        try {
+          await awaitIfThenable(js.close());
+        } catch (e) {
+          noteWebDeleteFailure('A clone', e);
+        }
+        rethrow;
+      }
+      handle
         .._replayed = _replayed
-        .._replayedTokens = _replayedTokens
-        .._replayedKnown = _replayedKnown
-        .._rebuilt = _rebuilt
+        .._knownTokens = _knownTokens
         .._historyLength = _historyLength
-        .._overheadAtLeast = _overheadAtLeast
-        .._images = _images;
+        .._images = _images
+        .._completed.addAll(_completed);
       return handle;
     });
+  }
+
+  /// Runs [body], a call into the module that is no turn, holding the page
+  /// lock, as a turn holds it: [close] waits for its end before it deletes
+  /// the conversation, and one that does not end within [drainTimeout] of a
+  /// close poisons the page lock and fails with that error.
+  Future<T> _sideCall<T>(Future<T> Function() body) async {
+    final lease = await _pageLock.acquire();
+    if (_closed) {
+      lease.release();
+      throw StateError('Conversation handle is closed');
+    }
+    final call = _call = _SideCall(lease);
+    try {
+      return await Future.any([body(), call.aborted.future]);
+    } finally {
+      _call = null;
+      call.ended.complete();
+      lease.release();
+    }
+  }
+
+  /// Waits for [call] to leave the module; after [drainTimeout] the page lock
+  /// is poisoned and [call] fails with that error, which this throws.
+  Future<void> _drainCall(_SideCall call) async {
+    final drain = Timer(drainTimeout, () {
+      _pageLock.poisonFor(
+        call.lease,
+        'A $liteRtLmWebRuntime token count or clone did not end within '
+        '${drainTimeout.inSeconds} s after its conversation closed.',
+      );
+      call.aborted.completeError(_pageLock.poison!, StackTrace.current);
+    });
+    await call.ended.future;
+    drain.cancel();
+    if (_pageLock.poison case final poison?) throw poison;
   }
 
   Future<void> _close() async {
@@ -1185,17 +1315,21 @@ final class WebConversationHandle
         // Abort the JS generation before the engine is torn down: deleting
         // the engine while an iterator's next() still resolves against this
         // conversation would free what it reads.
-        if (streaming.sent) {
-          _stopJs(streaming, 'its conversation closed');
-        } else {
-          // Still rebuilding the conversation inside the module.
-          _armDrain(streaming, 'its conversation closed during a rebuild');
-        }
+        _end(streaming, 'its conversation closed');
         await streaming.ended.future;
         if (_pageLock.poison case final poison?) throw poison;
       }
+      if (_call case final call?) await _drainCall(call);
+      // Nothing enters the module once the page is poisoned, this
+      // conversation's own close included.
+      if (_pageLock.poison case final poison?) throw poison;
       try {
-        await awaitIfThenable(_conversation.delete());
+        // The runtime's close() waits for the engine's executor mutex
+        // (0.21.0), which another conversation's generation that never ends
+        // holds for good: a poisoned page ends this wait.
+        await _pageLock.orPoisoned(awaitIfThenable(_conversation.close()));
+      } on LiteRtLmPagePoisonedError {
+        rethrow;
       } catch (e) {
         noteWebDeleteFailure('A conversation', e);
       }
@@ -1203,6 +1337,19 @@ final class WebConversationHandle
       _onClose?.call();
     }
   }
+}
+
+/// A call into the module that is no turn ([WebConversationHandle._sideCall]).
+final class _SideCall {
+  _SideCall(this.lease);
+
+  final LiteRtLmPageLease lease;
+
+  /// Completes when the call is over, however it ended.
+  final Completer<void> ended = Completer<void>();
+
+  /// Fails the call when a close gave up on it.
+  final Completer<Never> aborted = Completer<Never>();
 }
 
 /// The image parts of [messages], conversation API JSON.

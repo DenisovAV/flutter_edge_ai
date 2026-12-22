@@ -47,19 +47,19 @@ used below).
 
 ```
 dependencies:
-  flutter_edge_ai: ^2.9.3
+  flutter_edge_ai: ^2.9.4
   flutter_edge_ai_agent: ^0.5.0
-  flutter_edge_ai_litertlm: ^1.24.1   # an inference engine (LiteRtLmEngine)
+  flutter_edge_ai_litertlm: ^1.25.0   # an inference engine (LiteRtLmEngine)
 ```
 
-The agent is **not supported on Web** — never verified end-to-end, and the example app disables it. See the note below.
+The agent is **not supported on Web**.
 
 ## The four skill mechanisms
 
 A skill is a Markdown file (`SKILL.md`) with YAML frontmatter and one of four
 execution mechanisms:
 
-| Skill type | What it does | Android | iOS | macOS | Windows | Web | Linux⁵ |
+| Skill type | What it does | Android | iOS | macOS | Windows | Web | Linux |
 |---|---|:-:|:-:|:-:|:-:|:-:|:-:|
 | **text-only** | A persona / instruction the model follows directly | ✅ | ✅ | ✅ | ✅ | ❌³ | ✅ |
 | **MCP** | Calls remote MCP tools over Streamable HTTP | ✅ | ✅ | ✅ | ✅ | ❌³ | ✅ |
@@ -70,25 +70,15 @@ execution mechanisms:
 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)
 (pre-installed on Windows 11). ² Linux has no embeddable webview, so JS skills
 return an `ErrorResult`; text / native-intent / MCP skills work on Linux.
-³ Not supported on Web — never verified end-to-end, and the example app
-disables it (see the note below). ⁴ Only Android and iOS open the OS calendar
+³ Not supported on Web. ⁴ Only Android and iOS open the OS calendar
 editor; macOS, Windows and Linux open a Google Calendar event page in the
-browser, and Linux cannot schedule a notification. ⁵ Not verified end-to-end
-on Linux (see the note below).
+browser, and Linux cannot schedule a notification.
 
 JS skills run in a headless, sandboxed webview. To grant a secure context (so
 skills using `crypto.subtle` and other secure-context Web APIs work), the package
 serves each skill's assets over a loopback HTTP server (`http://127.0.0.1`, a W3C
 "potentially trustworthy" origin) — one mechanism that works identically across
-WebView2 / WKWebView / Android WebView, verified on hardware. On the web the skill
-runs in a sandboxed `<iframe>`.
-
-> **Not supported on Web** — never verified end-to-end, and the example app
-> disables it. The web `.litertlm` path emits well-formed tool calls and
-> survives the call → result → continue round-trip, but the agent loop itself
-> has never run in a browser, and its context balancing leans on
-> `sizeInTokens`, which is approximate on web. The agent is verified on
-> **Android, iOS, macOS, and Windows**.
+WebView2 / WKWebView / Android WebView.
 
 ## Quick start
 
@@ -134,8 +124,7 @@ final session = await AgentSession.fromModel(
 a deployment that does not serve `assets/packages/flutter_edge_ai_agent/` causes it.
 
 The package also ships an adaptive UI: `AgentChatView`, `SkillManagerView`,
-`McpManagerView`, `SecretEditorDialog`, and `SkillTesterView`. From
-`flutter_edge_ai_agent` 0.5.0 it is built on `package:material_ui` (Flutter 3.47+)
+`McpManagerView`, `SecretEditorDialog`, and `SkillTesterView`. It is built on `package:material_ui` (Flutter 3.47+)
 and needs no `MaterialUiCompatibilityBridge`. In an app built on
 `package:flutter/material.dart` the widgets work too, but take material_ui's
 default theme (light or dark by the platform brightness) and English Material
@@ -204,12 +193,8 @@ await for (final event in session.ask('', audioBytes: wav)) {
   its responder a ready WAV.
 - **Text and image.** The text may be empty or add to the recording, and an
   image can go in the same `ask`. Tool results later in the turn carry no media.
-- **Native only.** No web engine takes audio input.
-- **A stopped turn keeps the recordings (`flutter_edge_ai_litertlm`
-  1.15.0).** After a cancelled subscription, a `.litertlm` chat is rewound to
-  before the stopped turn and keeps the recordings of earlier turns. With
-  1.14.0 and earlier, and on the NPU, it rebuilds its conversation from the
-  turns' text, and they are gone from its context.
+- **A stopped turn keeps the recordings.** After a cancelled subscription a
+  `.litertlm` chat still has the recordings of earlier turns in its context.
 
 ## When the model answers nothing
 
@@ -242,15 +227,15 @@ await for (final event in session.ask(question)) {
 }
 ```
 
-- **Upgrading to 0.3.0.** `EmptyAnswerRetryEvent` is a new `AgentEvent`: an
-  exhaustive `switch` over `AgentEvent` with no `default` needs a case for it.
+- **The events.** An exhaustive `switch` over `AgentEvent` with no `default`
+  needs a case for `EmptyAnswerRetryEvent`.
   `EmptyAnswerEvent` extends `DoneEvent` with an empty `text`, so a `DoneEvent`
   case still matches it; put its case first to tell the two apart.
 - **The retry counts against `maxIterations`.** When no generation is left,
   there is none.
 - **Only after a skill load.** An empty answer right after a `loadSkill` that
   found its skill is retried; one after an intent, JS or MCP result ends with a
-  plain `DoneEvent('')`, as before. With 0 retries such a turn still ends with
+  plain `DoneEvent('')`. With 0 retries such a turn still ends with
   an `EmptyAnswerEvent`.
 - **Stopping a turn.** Flip `ask`'s `isCancelled` or cancel the subscription
   before `chat.stopGeneration()`; a stopped empty generation is otherwise
@@ -281,8 +266,7 @@ final session = await AgentSession.fromModel(
 );
 ```
 
-Neither template is benchmarked here: try both on your model and your
-requests. Any template of your own works as long as it keeps `__SKILLS__`.
+Try both on your model and your requests. Any template of your own works as long as it keeps `__SKILLS__`.
 
 ## Bundled starter skills
 
@@ -383,8 +367,7 @@ same with `toolName`).
 An app with skills and a knowledge base can decide before `ask()` whether a
 question is for a skill or for the documents, so a device question does not
 arrive with documentation excerpts the model then answers from. The
-experimental [`Decider`](/docs/decisions) (`flutter_edge_ai` 2.4.0,
-`EmbeddingModel.createDecider`) picks one of several options for an input:
+experimental [`Decider`](/docs/decisions) (`EmbeddingModel.createDecider`) picks one of several options for an input:
 one option per skill (its description, plus a few example requests), one for
 the documents. The agent package does not depend on it.
 
@@ -448,7 +431,7 @@ need declarations in the app:
   <key>NSContactsUsageDescription</key>
   <string>Suggest locations for calendar events.</string>
   ```
-- **Notifications** — since 0.4.0 `schedule_notification` is off until the
+- **Notifications** — `schedule_notification` is off until the
   app turns it on. The app sets up `flutter_local_notifications` itself and
   passes `NotificationIntentSettings`; without them the intent returns an error
   that says so and makes no plugin call. The agent never calls `initialize`: a
@@ -523,8 +506,7 @@ need declarations in the app:
   This is unconditional: an app that never uses the `schedule_notification`
   intent still fails to build without it. Kotlin DSL below; in Groovy the lines
   are `coreLibraryDesugaringEnabled true` and
-  `coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'`. From
-  `flutter_edge_ai_agent` 0.5.0 (`flutter_local_notifications` 23) the app also
+  `coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'`. The app also
   compiles against Android 37 (Flutter's default is 36) with Android Gradle
   plugin 9.1.0 or later.
   ```
@@ -534,8 +516,7 @@ need declarations in the app:
   }
   dependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4") }
   ```
-- **Android, AGP 9** — `flutter_inappwebview_android` 1.1.3, the latest stable
-  release, still calls `getDefaultProguardFile('proguard-android.txt')`, which AGP 9
+- **Android, AGP 9** — `flutter_inappwebview_android` 1.1.3 calls `getDefaultProguardFile('proguard-android.txt')`, which AGP 9
   rejects while configuring the project, so the app fails to build. Until a stable
   release fixes it, add to `android/gradle.properties`:
   ```

@@ -549,4 +549,81 @@ void main() {
     expect(model.sessions, isEmpty);
     await model.close();
   });
+
+  test('chat.clone() copies the conversation into a session of its own, '
+      'which counts toward the cap and closes with the model', () async {
+    final fake = busyMediaPipe();
+    final model = testModel(
+      supportImage: false,
+      resolver: BlobResolver(),
+      maxConcurrentSessions: 2,
+    );
+    final chat = await model.openChat(systemInstruction: 'Be brief');
+    await chat.addQueryChunk(const Message(text: 'QA', isUser: true));
+    await chat.generateChatResponse();
+
+    final copy = await chat.clone();
+    expect(model.sessions, hasLength(2));
+    await expectLater(chat.clone(), throwsStateError);
+
+    await copy.addQueryChunk(const Message(text: 'QB', isUser: true));
+    await copy.generateChatResponse();
+    await chat.addQueryChunk(const Message(text: 'QC', isUser: true));
+    await chat.generateChatResponse();
+    expect(fake.errors, isEmpty);
+    final ofCopy = _prompt(fake.prompts[1]);
+    final ofSource = _prompt(fake.prompts[2]);
+    expect(ofCopy, allOf(contains('QA'), contains('ok'), contains('QB')));
+    expect('[System: Be brief]'.allMatches(ofCopy), hasLength(1));
+    expect(ofSource, allOf(contains('QA'), isNot(contains('QB'))));
+
+    await copy.close();
+    expect(model.sessions, hasLength(1));
+    await (await chat.clone()).generateChatResponse();
+    await model.close();
+    expect(model.sessions, isEmpty);
+  });
+
+  test('a copy made before any message carries the system instruction '
+      'itself', () async {
+    final fake = busyMediaPipe();
+    final model = testModel(supportImage: false, resolver: BlobResolver());
+    final chat = await model.openChat(systemInstruction: 'Be brief');
+    final copy = await chat.clone();
+    await copy.addQueryChunk(_hi);
+    await copy.generateChatResponse();
+    expect(_prompt(fake.prompts.single), contains('[System: Be brief]'));
+    await model.close();
+  });
+
+  test('a chat reports the time to the first text, and neither an exact end '
+      'nor a token count', () async {
+    busyMediaPipe();
+    final model = testModel(supportImage: false, resolver: BlobResolver());
+    final chat = await model.openChat();
+    await chat.addQueryChunk(_hi);
+    await chat.generateChatResponse();
+    expect(chat.lastTurnEnd, isNull);
+    expect(
+      chat.lastTurnMetrics!.timeToFirstToken,
+      greaterThanOrEqualTo(const Duration(milliseconds: 4)),
+    );
+    expect(chat.lastTurnMetrics!.outputTokens, isNull);
+    expect(await chat.contextTokens(), isNull);
+    await model.close();
+  });
+
+  test('options MediaPipe has not are refused by name', () async {
+    fakeMediaPipe();
+    final model = testModel(supportImage: true, resolver: BlobResolver());
+    for (final open in [
+      () => model.openSession(repetitionPenalty: 1.2),
+      () => model.openSession(enableThinking: true, thinkingTokenBudget: 8),
+      () =>
+          model.openSession(enableVisionModality: true, visualTokenBudget: 70),
+    ]) {
+      await expectLater(open(), throwsUnsupportedError);
+    }
+    await model.close();
+  });
 }

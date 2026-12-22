@@ -154,6 +154,33 @@ void main() {
         expect(thirdGot, isTrue);
       },
     );
+
+    test('orPoisoned ends with its call, whatever that ends with', () async {
+      final lock = LiteRtLmPageLock();
+      await lock.orPoisoned(Future<void>.value());
+      await expectLater(
+        lock.orPoisoned(Future<void>.error(StateError('close'))),
+        throwsStateError,
+      );
+      // A poisoning afterwards reaches nobody who already got an answer.
+      lock.poisonFor(await lock.acquire(), 'a generation never ended');
+      await _settle();
+    });
+
+    test('orPoisoned stops waiting for a call that never ends once the lock '
+        'is poisoned, and does not start waiting on a poisoned one', () async {
+      final lock = LiteRtLmPageLock();
+      final waits = expectLater(
+        lock.orPoisoned(Completer<void>().future),
+        throwsA(isA<LiteRtLmPagePoisonedError>()),
+      );
+      lock.poisonFor(await lock.acquire(), 'a generation never ended');
+      await waits;
+      await expectLater(
+        lock.orPoisoned(Completer<void>().future),
+        throwsA(isA<LiteRtLmPagePoisonedError>()),
+      );
+    });
   });
 
   group('the EmbeddingGemma 2 web embedder takes the page lock', () {

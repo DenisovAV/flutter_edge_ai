@@ -191,6 +191,32 @@ void main() {
       Set<EmbeddingModality> declared,
     ) => checkLoadedPass(info, declared, engine: 'Fake', label: 'm.bin');
 
+    test('image budgets for one request must be positive, some, and an '
+        'image model\'s', () {
+      EmbeddingPassInfo info(Set<int> budgets, {bool image = true}) =>
+          EmbeddingPassInfo(
+            dimension: 4,
+            modalities: {
+              EmbeddingModality.text,
+              if (image) EmbeddingModality.image,
+            },
+            imageFormats: {if (image) EncodedMediaFormat.jpeg},
+            requestVisionTokensPerImage: budgets,
+          );
+      expect(check(info(const {70, 140}), const {}), {EmbeddingModality.text});
+      for (final bad in [
+        info(const {}),
+        info(const {70, 0}),
+        info(const {70}, image: false),
+      ]) {
+        expect(
+          () => check(bad, const {}),
+          throwsA(isA<EmbeddingLoadException>()),
+          reason: '$bad',
+        );
+      }
+    });
+
     test('text tower + nothing declared = text', () {
       expect(check(const EmbeddingPassInfo(dimension: 4), const {}), {
         EmbeddingModality.text,

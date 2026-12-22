@@ -271,6 +271,16 @@ jobs:
           path: ~/.cache/litertlm_dart/native/qnn
           key: qnn-runtime-${{ hashFiles('packages/litertlm_dart/lib/src/hook/qnn_runtime.dart') }}
 
+      # The onnx hook caches the verified, extracted libraries here (it
+      # deletes the archives after extraction). The key is the file that pins
+      # their versions and sha256 plus the job, so a changed pin is a new
+      # entry and each job saves its own (entries are immutable).
+      - name: Cache ONNX Runtime download
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/flutter_gemma/native/onnx_genai
+          key: onnx-genai-android-${{ hashFiles('packages/flutter_edge_ai_onnx/hook/build.dart') }}
+
       - name: Build example APK
         working-directory: packages/flutter_edge_ai/example
         run: flutter build apk --release
@@ -312,6 +322,16 @@ jobs:
         working-directory: packages/flutter_edge_ai/example
         run: flutter pub get
 
+      # The onnx hook caches the verified, extracted libraries here (it
+      # deletes the archives after extraction). The key is the file that pins
+      # their versions and sha256 plus the job, so a changed pin is a new
+      # entry and each job saves its own (entries are immutable).
+      - name: Cache ONNX Runtime download
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/flutter_gemma/native/onnx_genai
+          key: onnx-genai-ios-${{ hashFiles('packages/flutter_edge_ai_onnx/hook/build.dart') }}
+
       - name: Build example iOS (no signing)
         working-directory: packages/flutter_edge_ai/example
         run: flutter build ios --release --no-codesign
@@ -350,6 +370,14 @@ jobs:
         working-directory: packages/flutter_edge_ai_litertlm
         run: flutter test
 
+      # The turn rules of the iOS plugin, against a fake of MediaPipe.
+      - name: Test flutter_edge_ai_mediapipe iOS session rules
+        working-directory: packages/flutter_edge_ai_mediapipe/ios
+        run: |
+          swiftc -swift-version 5 -parse-as-library Classes/InferenceSession.swift \
+            Tests/inference_session_test.swift -o "$RUNNER_TEMP/inference_session_test"
+          "$RUNNER_TEMP/inference_session_test"
+
       - name: Test litertlm_dart (macOS-only suites included)
         working-directory: packages/litertlm_dart
         run: dart test
@@ -365,6 +393,16 @@ jobs:
           dart build cli -o "$RUNNER_TEMP/plain_dart_check_build"
           mv "$RUNNER_TEMP/plain_dart_check_build/bundle" "$RUNNER_TEMP/plain_dart_check_moved"
           cd / && "$RUNNER_TEMP/plain_dart_check_moved/bin/plain_dart_check"
+
+      # The onnx hook caches the verified, extracted libraries here (it
+      # deletes the archives after extraction). The key is the file that pins
+      # their versions and sha256 plus the job, so a changed pin is a new
+      # entry and each job saves its own (entries are immutable).
+      - name: Cache ONNX Runtime download
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/flutter_gemma/native/onnx_genai
+          key: onnx-genai-macos-${{ hashFiles('packages/flutter_edge_ai_onnx/hook/build.dart') }}
 
       # Build twice: the incremental build is where a stale build phase (the
       # old companion stager, #368) used to ship a different LiteRtLm than the

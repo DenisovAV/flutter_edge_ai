@@ -25,24 +25,15 @@ import 'package:litertlm_dart/src/runtime/npu_stacks.dart';
 /// runtime older than the dispatch fails only on real hardware (`Qnn System
 /// library version … is mismatched`).
 ///
-/// LiteRT `28e1e805` (v2.4.1, the LiteRT-LM v0.20.1 pin) pins QAIRT
-/// 2.52.0.261104 in `third_party/qairt/workspace.bzl`, the release of this
-/// runtime. On v0.20.0 LiteRT `bf49eb62` pinned 2.51.1.261002, which Maven
-/// Central does not carry, and the dispatch was built against a local 2.52.0
-/// SDK (`LITERT_QAIRT_SDK`), the pair Google publishes in LiteRT v2.4.0. Run
-/// on the NPU on DDP phones with native-v0.20.0's dispatch, 2026-11-25: Gemma 4
-/// E2B on a Galaxy S25 Ultra (SM8750) and EmbeddingGemma 2 on a Galaxy S24
-/// (SM8650), S25 Ultra and S26+ (SM8850), each with the same outputs as
-/// native-v0.19.1-c on QNN 2.50.0. native-v0.20.1's dispatch (built against
-/// LiteRT's own QAIRT 2.52.0.261104) ran Gemma 4 E2B `_qualcomm_sm8750` on
-/// the NPU of a DDP Galaxy S25 Ultra, 2026-12-04 and 2026-12-05 (UTC).
-const qnnRuntimeVersion = '2.52.0';
+/// It is LiteRT's own pin (`third_party/qairt/workspace.bzl`). Run on an
+/// SM8750 (2026-12-19).
+const qnnRuntimeVersion = '2.53.0';
 
-/// SHA256 of `qnn-runtime-2.52.0.aar` as published on Maven Central (its SHA1
-/// fb08db09c9adeca9a5ad6fdbaf18547928b9a942 matches Maven's own `.sha1`;
-/// 82,248,067 bytes, downloaded 2026-11-25).
+/// SHA256 of `qnn-runtime-2.53.0.aar` as published on Maven Central (its SHA1
+/// 523173b2dc69017bcc02cbb2d65743ad789e1ad6 matches Maven's own `.sha1`;
+/// 84,395,958 bytes, downloaded 2026-12-15).
 const qnnRuntimeSha256 =
-    '02fb79bc70368e86a27c4d26f54cb030f51575f18ee1cc9bd5f2fdf195b30f6c';
+    '19145be81c2a0d9d067a8b9570dbda29686946757f482337cff25fd8126bccb7';
 
 /// Maven repository the AAR comes from unless the app names a mirror.
 const qnnDefaultMavenBase = 'https://repo1.maven.org/maven2';
@@ -97,7 +88,7 @@ typedef ReadAt = Uint8List Function(int offset, int length);
 /// by HTTP range requests.
 typedef ReadAtAsync = Future<Uint8List> Function(int offset, int length);
 
-/// One central-directory entry the caller asked for.
+/// One central-directory entry.
 class _ZipEntry {
   _ZipEntry(this.name, this.method, this.compressedSize, this.size, this.local);
 
@@ -141,36 +132,40 @@ int _zipTailLength(int archiveLength) =>
   return (count: count, offset: offset, size: size);
 }
 
-/// The entries of [cd] named in [wanted]. Throws when one is missing.
-List<_ZipEntry> _wantedEntries(Uint8List cd, int count, Set<String> wanted) {
+/// Every entry of the central directory [cd], in order.
+List<_ZipEntry> _centralDirectory(Uint8List cd, int count) {
   final c = ByteData.sublistView(cd);
-  final found = <_ZipEntry>[];
+  final entries = <_ZipEntry>[];
   var p = 0;
   for (var i = 0; i < count; i++) {
     if (p + 46 > cd.length || c.getUint32(p, Endian.little) != 0x02014b50) {
       throw FormatException('corrupt zip central directory entry $i');
     }
     final nameLen = c.getUint16(p + 28, Endian.little);
-    final name = utf8.decode(
-      Uint8List.sublistView(cd, p + 46, p + 46 + nameLen),
+    entries.add(
+      _ZipEntry(
+        utf8.decode(Uint8List.sublistView(cd, p + 46, p + 46 + nameLen)),
+        c.getUint16(p + 10, Endian.little),
+        c.getUint32(p + 20, Endian.little),
+        c.getUint32(p + 24, Endian.little),
+        c.getUint32(p + 42, Endian.little),
+      ),
     );
-    if (wanted.contains(name)) {
-      found.add(
-        _ZipEntry(
-          name,
-          c.getUint16(p + 10, Endian.little),
-          c.getUint32(p + 20, Endian.little),
-          c.getUint32(p + 24, Endian.little),
-          c.getUint32(p + 42, Endian.little),
-        ),
-      );
-    }
     p +=
         46 +
         nameLen +
         c.getUint16(p + 30, Endian.little) +
         c.getUint16(p + 32, Endian.little);
   }
+  return entries;
+}
+
+/// The entries of [cd] named in [wanted]. Throws when one is missing.
+List<_ZipEntry> _wantedEntries(Uint8List cd, int count, Set<String> wanted) {
+  final found = [
+    for (final e in _centralDirectory(cd, count))
+      if (wanted.contains(e.name)) e,
+  ];
   final missing = wanted.difference({for (final e in found) e.name});
   if (missing.isNotEmpty) {
     throw FormatException('missing from the archive: ${missing.join(', ')}');
@@ -305,25 +300,43 @@ Map<String, Uint8List> extractZipEntries(
 Map<String, Uint8List> extractZipEntriesFromFile(
   File file,
   Set<String> entryNames,
+) => _readFile(
+  file,
+  (readAt, length) => extractZipEntriesWith(readAt, length, entryNames),
+);
+
+/// The names of every entry in the zip [file], in central-directory order.
+List<String> zipEntryNamesFromFile(File file) => _readFile(file, (
+  readAt,
+  length,
 ) {
+  final tailLength = _zipTailLength(length);
+  final dir = _locateCentralDirectory(
+    readAt(length - tailLength, tailLength),
+    length,
+  );
+  return [
+    for (final e in _centralDirectory(readAt(dir.offset, dir.size), dir.count))
+      e.name,
+  ];
+});
+
+/// Runs [read] with a reader of [file] and its length.
+T _readFile<T>(File file, T Function(ReadAt readAt, int length) read) {
   final raf = file.openSync();
   try {
     final length = raf.lengthSync();
-    return extractZipEntriesWith(
-      (o, n) {
-        if (o < 0 || o + n > length) {
-          throw const FormatException('read past the end of the archive');
-        }
-        raf.setPositionSync(o);
-        final b = raf.readSync(n);
-        if (b.length != n) {
-          throw const FormatException('short read from the archive');
-        }
-        return b;
-      },
-      length,
-      entryNames,
-    );
+    return read((o, n) {
+      if (o < 0 || o + n > length) {
+        throw const FormatException('read past the end of the archive');
+      }
+      raf.setPositionSync(o);
+      final b = raf.readSync(n);
+      if (b.length != n) {
+        throw const FormatException('short read from the archive');
+      }
+      return b;
+    }, length);
   } finally {
     raf.closeSync();
   }
@@ -475,7 +488,7 @@ bool hasLoadAlignment16K(
 /// Makes one QNN library from the AAR ready to bundle.
 ///
 /// Only the four Hexagon Skels are patched; every other library is arm64 and
-/// must already be 16 KB-aligned (all are at 2.50.0 and 2.52.0) — if a future AAR is
+/// must already be 16 KB-aligned (all are at 2.50.0, 2.52.0 and 2.53.0) — if a future AAR is
 /// not, the build fails instead of shipping an APK Play rejects (#529).
 Uint8List prepareQnnLibrary(String fileName, Uint8List bytes) {
   final out = Uint8List.fromList(bytes);
@@ -515,15 +528,18 @@ const qnnStaleTempAge = Duration(days: 1);
 String qnnCacheEntryName() =>
     '$qnnRuntimeVersion-${qnnRuntimeSha256.substring(0, 8)}-p$qnnCacheFormat';
 
-/// Modification time of every library in a cache entry.
+/// Modification time of a cached library whose content has the hash
+/// [sha256Hex]: between 1980 and 2014.
 ///
-/// The hook records these files as dependencies, and hooks_runner reports a
-/// dependency modified after the build started as "File modified during
-/// build. Build must be rerun." — which every file an entry's first build
-/// writes would be. The main native bundle escapes it because `tar` restores
-/// the archive's times; this does the same with one fixed instant, the zip
-/// format's epoch. The dependency hash itself compares content, not time.
-final qnnCacheFileTime = DateTime.utc(1980);
+/// In the past, because the hook records these files as dependencies, and
+/// hooks_runner reports a dependency modified after the build started as "File
+/// modified during build. Build must be rerun." From the content, because
+/// CMake's install step and `stageNvidiaFile` take a file of the same size and
+/// time for the same file, and an update can keep the size.
+DateTime qnnCacheFileTime(String sha256Hex) => DateTime.utc(1980).add(
+  // Two seconds: what a zip or FAT time can hold.
+  Duration(seconds: 2 * (int.parse(sha256Hex.substring(0, 8), radix: 16) >> 3)),
+);
 
 /// File names of the libraries a complete cache entry holds.
 List<String> get qnnLibFileNames => [
@@ -620,11 +636,9 @@ Directory writeQnnCacheEntry(
         } finally {
           out.closeSync();
         }
-        File('${tmp.path}/$f').setLastModifiedSync(qnnCacheFileTime);
-        recorded[f] = {
-          'size': bytes.length,
-          'sha256': sha256.convert(bytes).toString(),
-        };
+        final digest = sha256.convert(bytes).toString();
+        File('${tmp.path}/$f').setLastModifiedSync(qnnCacheFileTime(digest));
+        recorded[f] = {'size': bytes.length, 'sha256': digest};
       }
       for (final e in notices().entries) {
         // A notice may sit in a directory of the archive (`licenses/…`).

@@ -94,6 +94,11 @@ const _eg2VisionUrl = String.fromEnvironment('EG2_440M_MODEL_URL');
 
 const _parityProbe = r'''
 window.__litertlmParityProbe = async (url, eg2Url, eg2VisionUrl, image) => {
+  // The page's module script is deferred and can run after this: until it
+  // does there is no promise to await, and no module to read.
+  for (let i = 0; !window.litertLmReady && i < 600; i++) {
+    await new Promise((done) => setTimeout(done, 100));
+  }
   await window.litertLmReady;
   const m = window.litertLm;
   const Engine = m.Engine;
@@ -103,10 +108,10 @@ window.__litertlmParityProbe = async (url, eg2Url, eg2VisionUrl, image) => {
     try { r[name] = {ok: true, value: await fn()}; }
     catch (e) { r[name] = {ok: false, error: String((e && e.message) || e)}; }
   };
-  const text = async (c, message) => {
+  const text = async (c, message, opts) => {
     let t = '';
-    for await (const chunk of c.sendMessageStreaming(message)) {
-      t += JSON.stringify(chunk.content);
+    for await (const chunk of c.sendMessageStream(message, opts)) {
+      if (chunk.content !== undefined) t += JSON.stringify(chunk.content);
     }
     return t.slice(0, 400);
   };
@@ -116,9 +121,9 @@ window.__litertlmParityProbe = async (url, eg2Url, eg2VisionUrl, image) => {
   const turn = (t) => '<|turn>user\n' + t + '<turn|>\n<|turn>model\n';
   const decoded = async (s) => {
     const responses = await s.runDecode();
-    const out = {members: members(responses, ['getTexts', 'delete']),
+    const out = {members: members(responses, ['getTexts', 'close']),
                  texts: responses.getTexts().map((x) => x.slice(0, 300))};
-    responses.delete();
+    responses.close();
     return out;
   };
   const stream = async () => (await fetch(url)).body;
@@ -127,19 +132,19 @@ window.__litertlmParityProbe = async (url, eg2Url, eg2VisionUrl, image) => {
   let e;
   await attempt('create_parity_engine', async () => {
     e = await Engine.create({model: await stream(), visionBackend: B.GPU,
-      mainExecutorSettings: {maxNumImages: 1}});
+      maxNumImages: 1});
     return {engineMembers: members(Engine.prototype,
-      ['createConversation', 'createSession', 'delete'])};
+      ['createConversation', 'createSession', 'close'])};
   });
   if (e) {
     await attempt('session_prefill_decode', async () => {
       const s = await e.createSession(greedy);
       try {
         const sessionMembers = members(s,
-          ['runPrefill', 'runDecode', 'cancel', 'clone', 'delete']);
+          ['runPrefill', 'runDecode', 'cancel', 'clone', 'close']);
         await s.runPrefill([turn('Say hello in five words.')]);
         return {sessionMembers, decoded: await decoded(s)};
-      } finally { await s.delete(); }
+      } finally { await s.close(); }
     });
     await attempt('session_clone', async () => {
       const s = await e.createSession(greedy);
@@ -153,8 +158,8 @@ window.__litertlmParityProbe = async (url, eg2Url, eg2VisionUrl, image) => {
           await s.runPrefill([turn('Say blue.')]);
           const original = await decoded(s);
           return {first, clone, original};
-        } finally { await k.delete(); }
-      } finally { await s.delete(); }
+        } finally { await k.close(); }
+      } finally { await s.close(); }
     });
     await attempt('session_idle_cancel_then_decode', async () => {
       const s = await e.createSession(greedy);
@@ -162,7 +167,7 @@ window.__litertlmParityProbe = async (url, eg2Url, eg2VisionUrl, image) => {
         s.cancel();
         await s.runPrefill([turn('Say yes.')]);
         return await decoded(s);
-      } finally { await s.delete(); }
+      } finally { await s.close(); }
     });
     // A cancel during a session's work, as Session.cancelProcess sends it:
     // 200 ms into a prefill + decode of a long reply, and 200 ms into the
@@ -194,21 +199,21 @@ window.__litertlmParityProbe = async (url, eg2Url, eg2VisionUrl, image) => {
           const prefilledAt = performance.now();
           return {prefilledAt: Math.round(prefilledAt), decoded: await decoded(s)};
         });
-      } finally { await s.delete(); }
+      } finally { await s.close(); }
     });
     await attempt('session_cancel_during_decode', async () => {
       const s = await e.createSession(greedy);
       try {
         await s.runPrefill([long]);
         return await cancelled(s, () => decoded(s));
-      } finally { await s.delete(); }
+      } finally { await s.close(); }
     });
     await attempt('session_image_input', async () => {
       const s = await e.createSession(greedy);
       try {
         await s.runPrefill([{type: 'image', data: image}]);
         return 'accepted';
-      } finally { await s.delete(); }
+      } finally { await s.close(); }
     });
     await attempt('conversation_clone', async () => {
       const c = await e.createConversation({sessionConfig: greedy});
@@ -222,8 +227,8 @@ window.__litertlmParityProbe = async (url, eg2Url, eg2VisionUrl, image) => {
                   tokens: {original: await c.getTokenCount(),
                            clone: await k.getTokenCount()},
                   cloneHistoryRoles: (await k.getHistory()).map((x) => x.role)};
-        } finally { await k.delete(); }
-      } finally { await c.delete(); }
+        } finally { await k.close(); }
+      } finally { await c.close(); }
     });
     await attempt('vision_budget_unset', async () => {
       const c = await e.createConversation({sessionConfig: greedy});
@@ -233,14 +238,14 @@ window.__litertlmParityProbe = async (url, eg2Url, eg2VisionUrl, image) => {
           {type: 'text', text: 'Which shape? One word.'}]});
         return {settings: e.settings.maxVisionTokensPerImage,
                 answer, tokens: await c.getTokenCount()};
-      } finally { await c.delete(); }
+      } finally { await c.close(); }
     });
-    await e.delete();
+    await e.close();
   }
   for (const budget of [70, 100]) {
     await attempt('vision_budget_' + budget, async () => {
       const x = await Engine.create({model: await stream(), visionBackend: B.GPU,
-        maxVisionTokensPerImage: budget, mainExecutorSettings: {maxNumImages: 1}});
+        maxVisionTokensPerImage: budget, maxNumImages: 1});
       try {
         const c = await x.createConversation({sessionConfig: greedy});
         try {
@@ -252,8 +257,8 @@ window.__litertlmParityProbe = async (url, eg2Url, eg2VisionUrl, image) => {
           } catch (err) { answer = 'rejected: ' + ((err && err.message) || err); }
           return {readBack: x.settings.maxVisionTokensPerImage,
                   answer, tokens: await c.getTokenCount()};
-        } finally { await c.delete(); }
-      } finally { await x.delete(); }
+        } finally { await c.close(); }
+      } finally { await x.close(); }
     });
   }
 
@@ -278,7 +283,7 @@ window.__litertlmParityProbe = async (url, eg2Url, eg2VisionUrl, image) => {
         await attempt('eg2_output_size_' + size, async () =>
           summary(await t.computeEmbedding('A cat on a mat.', opts({outputSize: size}))));
       }
-      await t.delete();
+      await t.close();
     }
     for (const length of [512, 2048, 9000]) {
       await attempt('eg2_max_input_length_' + length, async () => {
@@ -286,7 +291,7 @@ window.__litertlmParityProbe = async (url, eg2Url, eg2VisionUrl, image) => {
         try {
           return {overLong: summary(await x.computeEmbedding(long, opts({}))),
                   short: summary(await x.computeEmbedding('A cat.', opts({})))};
-        } finally { await x.delete(); }
+        } finally { await x.close(); }
       });
     }
   }
@@ -307,7 +312,7 @@ window.__litertlmParityProbe = async (url, eg2Url, eg2VisionUrl, image) => {
           return summary(res);
         });
       }
-      await v.delete();
+      await v.close();
       // The per-call 70 of an engine created with 140, against an engine
       // created with 70.
       await attempt('eg2_image_engine_70_vs_call_70', async () => {
@@ -319,7 +324,21 @@ window.__litertlmParityProbe = async (url, eg2Url, eg2VisionUrl, image) => {
           const cos = (x, y) => x.reduce((s, xi, i) => s + xi * y[i], 0);
           return {engine70: summary(res), cosToCall70: b ? cos(a, b) : null,
                   cosToCall140: c ? cos(a, c) : null};
-        } finally { await w.delete(); }
+        } finally { await w.close(); }
+      });
+      // An engine asked for the 70 signature beside its 140.
+      await attempt('eg2_image_engine_min_70_call_70', async () => {
+        const w = await E.create({model: eg2VisionUrl, backend: B.GPU, visionBackend: B.GPU,
+          maxInputLength: 1024, visionTokensPerImage: 140, minVisionTokensPerImage: 70});
+        try {
+          const call = (extra) => w.computeEmbedding(
+            {type: 'image', data: image.slice().buffer}, opts(extra));
+          const at70 = await call({visionTokensPerImage: 70});
+          const at140 = await call({visionTokensPerImage: 140});
+          const cos = (x, y) => x.reduce((s, xi, i) => s + xi * y[i], 0);
+          return {call70: summary(at70), call140: summary(at140),
+                  cosTo140: vectors[140] ? cos(at140.embedding, vectors[140]) : null};
+        } finally { await w.close(); }
       });
     }
   }
@@ -331,6 +350,11 @@ window.__litertlmParityProbe = async (url, eg2Url, eg2VisionUrl, image) => {
 // explicit forms are probed on their own.
 const _probe = r'''
 window.__litertlmProbe = async (url, image, audio, shapes) => {
+  // The page's module script is deferred and can run after this: until it
+  // does there is no promise to await, and no module to read.
+  for (let i = 0; !window.litertLmReady && i < 600; i++) {
+    await new Promise((done) => setTimeout(done, 100));
+  }
   await window.litertLmReady;
   const m = window.litertLm;
   if (!m) {
@@ -350,12 +374,39 @@ window.__litertlmProbe = async (url, image, audio, shapes) => {
     try { r[name] = {ok: true, value: await fn()}; }
     catch (e) { r[name] = {ok: false, error: String((e && e.message) || e)}; }
   };
-  const text = async (c, message) => {
+  const text = async (c, message, opts) => {
     let t = '';
-    for await (const chunk of c.sendMessageStreaming(message)) {
-      t += JSON.stringify(chunk.content);
+    for await (const chunk of c.sendMessageStream(message, opts)) {
+      if (chunk.content !== undefined) t += JSON.stringify(chunk.content);
     }
     return t.slice(0, 400);
+  };
+  const collectStream = async (c, message, opts) => {
+    let textOut = '';
+    let thoughtOut = '';
+    let lastChunk = null;
+    let chunks = 0;
+    for await (const chunk of c.sendMessageStream(message, opts)) {
+      chunks++;
+      lastChunk = chunk;
+      for (const part of chunk.content || []) {
+        if (part.type === 'text') textOut += part.text;
+      }
+      if (chunk.channels && chunk.channels.thought) {
+        thoughtOut += chunk.channels.thought;
+      }
+    }
+    return {
+      chunks,
+      hasThought: thoughtOut.length > 0,
+      thought: thoughtOut.slice(0, 200),
+      text: textOut.slice(0, 200),
+      finish_reason: lastChunk ? lastChunk.finish_reason : undefined,
+      executor_stats: lastChunk && lastChunk.executor_stats !== undefined
+        ? JSON.parse(JSON.stringify(lastChunk.executor_stats))
+        : undefined,
+      lastKeys: lastChunk ? Object.keys(lastChunk) : [],
+    };
   };
   // A history's media bytes ({bytes: [...]}) as the base64 `blob` a preface
   // takes, as WebConversationHandle._replayable does.
@@ -373,16 +424,40 @@ window.__litertlmProbe = async (url, image, audio, shapes) => {
   await attempt('create_text_benchmark', async () => {
     e = await Engine.create({model: await stream(), benchmarkEnabled: true});
     return {backend: e.settings.backend,
-            maxNumTokens: e.settings.mainExecutorSettings.maxNumTokens,
-            deleteIsPromise: typeof Engine.prototype.delete === 'function'};
+            maxNumTokens: e.settings.maxNumTokens,
+            closeIsPromise: typeof Engine.prototype.close === 'function'};
   });
   if (e) {
     const c = await e.createConversation(greedy);
     await attempt('send_text', () => text(c, 'Say hello in five words.'));
     await attempt('token_count', () => c.getTokenCount());
     await attempt('benchmark_info', async () => JSON.parse(JSON.stringify(await c.getBenchmarkInfo())));
+    await attempt('stream_end_metadata', async () => {
+      const s = await e.createConversation(greedy);
+      try { return await collectStream(s, 'Say hello in five words.'); }
+      finally { await s.close(); }
+    });
+    await attempt('thinking_config_vs_extra_context', async () => {
+      const prompt = 'What is 17 * 23? Answer with the number.';
+      const out = {};
+      const a = await e.createConversation({...greedy, preface: {extra_context: {enable_thinking: false}}});
+      try { out.extraContextFalse = await collectStream(a, prompt); }
+      finally { await a.close(); }
+      const b = await e.createConversation({...greedy, thinkingConfig: {enableThinking: false}});
+      try {
+        out.thinkingConfigFalse = await collectStream(b, prompt);
+        out.perTurnOverride = await collectStream(b, prompt,
+          {thinkingConfig: {enableThinking: true, thinkingTokenBudget: 64}});
+      } finally { await b.close(); }
+      const tc = await e.createConversation({...greedy,
+        thinkingConfig: {enableThinking: true, thinkingTokenBudget: 64}});
+      try { out.thinkingConfigTrueBudget64 = await collectStream(tc, prompt); }
+      finally { await tc.close(); }
+      return out;
+    });
+    const historyBeforeCancel = await c.getHistory();
     await attempt('cancel_after_first_chunk', async () => {
-      const it = c.sendMessageStreaming('Count from 1 to 300, one number per line.')[Symbol.asyncIterator]();
+      const it = c.sendMessageStream('Count from 1 to 300, one number per line.')[Symbol.asyncIterator]();
       await it.next();
       c.cancel();
       let n = 0;
@@ -391,18 +466,18 @@ window.__litertlmProbe = async (url, image, audio, shapes) => {
     });
     await attempt('send_after_cancel', () => text(c, 'Say yes.'));
     await attempt('second_send_after_cancel', () => text(c, 'Say no.'));
-    // The way back: the cancelled conversation's history, replayed as the
-    // preface of a new one.
-    let history;
+    // On 0.21.0, cancel() sets isCancelled permanently so getHistory() rejects
+    // with Task cancelled too; rebuilt_from_history replays the snapshot taken
+    // before cancel.
     await attempt('history_after_cancel', async () => {
-      history = await c.getHistory();
-      return JSON.stringify(history).slice(0, 1500);
+      const h = await c.getHistory();
+      return JSON.stringify(h).slice(0, 1500);
     });
     await attempt('rebuilt_from_history', async () => {
-      const r2 = await e.createConversation({...greedy, preface: {messages: history}});
+      const r2 = await e.createConversation({...greedy, preface: {messages: historyBeforeCancel}});
       const answer = await text(r2, 'What was the first thing I asked you? Answer in a few words.');
       const count = await r2.getTokenCount();
-      await r2.delete();
+      await r2.close();
       return {answer, tokenCount: count};
     });
     await attempt('token_count_after', () => c.getTokenCount());
@@ -410,17 +485,17 @@ window.__litertlmProbe = async (url, image, audio, shapes) => {
     // in a fresh conversation, then the next send.
     const d = await e.createConversation(greedy);
     await attempt('reader_cancel_then_send', async () => {
-      const reader = d.sendMessageStreaming('Count from 1 to 300, one number per line.').getReader();
+      const reader = d.sendMessageStream('Count from 1 to 300, one number per line.').getReader();
       await reader.read();
       await reader.cancel();
       await new Promise((r) => setTimeout(r, 500));
       return text(d, 'Say yes.');
     });
-    await d.delete();
+    await d.close();
     // A fresh conversation on the same engine after the cancelled one.
     const f = await e.createConversation(greedy);
     await attempt('fresh_conversation_after_cancel', () => text(f, 'Say yes.'));
-    await f.delete();
+    await f.close();
     // P1: a preface and getHistory().
     await attempt('history_with_preface', async () => {
       const p = await e.createConversation({...greedy, preface: {messages: [
@@ -429,7 +504,7 @@ window.__litertlmProbe = async (url, image, audio, shapes) => {
         {role: 'assistant', content: [{type: 'text', text: 'Red.'}]}]}});
       await text(p, 'Say blue.');
       const h = await p.getHistory();
-      await p.delete();
+      await p.close();
       return {length: h.length, roles: h.map((m) => m.role), history: JSON.stringify(h).slice(0, 1500)};
     });
     // P2: cancel with nothing in flight, then a send.
@@ -438,7 +513,7 @@ window.__litertlmProbe = async (url, image, audio, shapes) => {
       q.cancel();
       try { return 'answered: ' + await text(q, 'Say yes.'); }
       catch (err) { return 'rejected: ' + ((err && err.message) || err); }
-      finally { await q.delete(); }
+      finally { await q.close(); }
     });
     // P3: a stop after the last chunk, before the stream's end is read. The
     // reply is greedy, so a first run counts its chunks.
@@ -446,10 +521,10 @@ window.__litertlmProbe = async (url, image, audio, shapes) => {
       const prompt = 'Say hello.';
       const g = await e.createConversation(greedy);
       let n = 0;
-      for await (const _ of g.sendMessageStreaming(prompt)) n++;
-      await g.delete();
+      for await (const _ of g.sendMessageStream(prompt)) n++;
+      await g.close();
       const h = await e.createConversation(greedy);
-      const it = h.sendMessageStreaming(prompt)[Symbol.asyncIterator]();
+      const it = h.sendMessageStream(prompt)[Symbol.asyncIterator]();
       for (let i = 0; i < n; i++) await it.next();
       h.cancel();
       let end;
@@ -461,7 +536,7 @@ window.__litertlmProbe = async (url, image, audio, shapes) => {
       let next;
       try { next = 'answered: ' + await text(h, 'Say yes.'); }
       catch (err) { next = 'rejected: ' + ((err && err.message) || err); }
-      await h.delete();
+      await h.close();
       return {chunks: n, end, history, next};
     });
     // N2: tool calls in a preface. A stop mid tool call keeps the call
@@ -472,17 +547,17 @@ window.__litertlmProbe = async (url, image, audio, shapes) => {
     const answered = {role: 'tool', content: [{type: 'tool_response', name: 'get_weather', response: {temperature: 21, sky: 'clear'}}]};
     const withPreface = async (messages, next) => {
       const k = await e.createConversation({...greedy, preface: {tools, messages}});
-      try { return await text(k, next); } finally { await k.delete(); }
+      try { return await text(k, next); } finally { await k.close(); }
     };
     await attempt('preface_dangling_tool_call', () => withPreface([asked, call], 'Say yes.'));
     await attempt('preface_tool_call_and_response', () => withPreface([asked, call, answered], 'Thanks. Is that warm? One word.'));
     await attempt('preface_from_tool_round_trip_history', async () => {
       const k = await e.createConversation({...greedy, preface: {tools}});
       const first = [];
-      for await (const chunk of k.sendMessageStreaming(asked)) first.push(chunk);
+      for await (const chunk of k.sendMessageStream(asked)) first.push(chunk);
       const second = await text(k, answered);
       const h = await k.getHistory();
-      await k.delete();
+      await k.close();
       const answer = await withPreface(h, 'Thanks. Is that warm? One word.');
       return {first: JSON.stringify(first).slice(0, 300), second,
               roles: h.map((m) => m.role), history: JSON.stringify(h).slice(0, 1200), answer};
@@ -506,7 +581,7 @@ window.__litertlmProbe = async (url, image, audio, shapes) => {
         try {
           let chunks = 0, end;
           try {
-            for await (const _ of k.sendMessageStreaming(message)) chunks++;
+            for await (const _ of k.sendMessageStream(message)) chunks++;
             end = 'done';
           } catch (err) { end = 'rejected: ' + ((err && err.message) || err); }
           let history;
@@ -516,7 +591,7 @@ window.__litertlmProbe = async (url, image, audio, shapes) => {
           try { next = 'answered: ' + await text(k, 'Say yes.'); }
           catch (err) { next = 'rejected: ' + ((err && err.message) || err); }
           return {chunks, end, history, next};
-        } finally { await k.delete(); }
+        } finally { await k.close(); }
       });
     }
     await attempt('history_after_empty_reply', async () => {
@@ -525,24 +600,24 @@ window.__litertlmProbe = async (url, image, audio, shapes) => {
       try { reply = 'answered: ' + await text(k, 'Say yes.'); }
       catch (err) { reply = 'rejected: ' + ((err && err.message) || err); }
       const h = await k.getHistory();
-      await k.delete();
+      await k.close();
       return {reply, roles: h.map((m) => m.role), history: JSON.stringify(h).slice(0, 600)};
     });
-    await c.delete();
-    const deleted = e.delete();
-    r.engineDeleteReturnsThenable = !!(deleted && typeof deleted.then === 'function');
-    await deleted;
+    await c.close();
+    const closed = e.close();
+    r.engineCloseReturnsThenable = !!(closed && typeof closed.then === 'function');
+    await closed;
   }
 
   // N3: a reply that fails mid-decode (the context fills): what the history
   // keeps of it, and whether the conversation answers again.
   await attempt('history_after_failure_mid_decode', async () => {
-    const x = await Engine.create({model: await stream(), mainExecutorSettings: {maxNumTokens: 128}});
+    const x = await Engine.create({model: await stream(), maxNumTokens: 128});
     try {
       const k = await x.createConversation(greedy);
       let chunks = 0, end;
       try {
-        for await (const _ of k.sendMessageStreaming('Count from 1 to 300, one number per line.')) chunks++;
+        for await (const _ of k.sendMessageStream('Count from 1 to 300, one number per line.')) chunks++;
         end = 'done';
       } catch (err) { end = 'rejected: ' + ((err && err.message) || err); }
       const h = await k.getHistory();
@@ -552,7 +627,7 @@ window.__litertlmProbe = async (url, image, audio, shapes) => {
       catch (err) { next = 'rejected: ' + ((err && err.message) || err); }
       const tokensAfter = await k.getTokenCount();
       const after = await k.getHistory();
-      await k.delete();
+      await k.close();
       // N6: that history, its unanswered tail dropped, as a new
       // conversation's preface: is it refused, and does a send answer?
       const kept = [...after];
@@ -563,18 +638,18 @@ window.__litertlmProbe = async (url, image, audio, shapes) => {
         rebuiltTokens = await r.getTokenCount();
         try { rebuilt = 'answered: ' + await text(r, 'Say yes.'); }
         catch (err) { rebuilt = 'send rejected: ' + ((err && err.message) || err); }
-        await r.delete();
+        await r.close();
       } catch (err) { rebuilt = 'create rejected: ' + ((err && err.message) || err); }
       return {chunks, end, roles: h.map((m) => m.role), history: JSON.stringify(h).slice(0, 800), next,
               tokensFull, tokensAfter, rolesAfter: after.map((m) => m.role), rebuilt, rebuiltTokens};
-    } finally { await x.delete(); }
+    } finally { await x.close(); }
   });
 
   // N5: a message longer than the window, after an exchange: is it refused,
   // what does the history keep, and does the conversation rebuilt without it
   // answer a shorter one?
   await attempt('oversized_prompt_then_shorter', async () => {
-    const x = await Engine.create({model: await stream(), mainExecutorSettings: {maxNumTokens: 256}});
+    const x = await Engine.create({model: await stream(), maxNumTokens: 256});
     try {
       const k = await x.createConversation(greedy);
       const first = await text(k, 'Say yes.');
@@ -587,7 +662,7 @@ window.__litertlmProbe = async (url, image, audio, shapes) => {
       try { same = 'answered: ' + await text(k, 'Say no.'); }
       catch (err) { same = 'rejected: ' + ((err && err.message) || err); }
       const h = await k.getHistory();
-      await k.delete();
+      await k.close();
       const kept = [...h];
       while (kept.length && kept[kept.length - 1].role !== 'assistant') kept.pop();
       let rebuilt, rebuiltTokens, rebuiltTokensAfter;
@@ -597,30 +672,30 @@ window.__litertlmProbe = async (url, image, audio, shapes) => {
         try { rebuilt = 'answered: ' + await text(r, 'Say no.'); }
         catch (err) { rebuilt = 'send rejected: ' + ((err && err.message) || err); }
         rebuiltTokensAfter = await r.getTokenCount();
-        await r.delete();
+        await r.close();
       } catch (err) { rebuilt = 'create rejected: ' + ((err && err.message) || err); }
       return {first, tokensBefore, oversized, tokensAfter, same, roles: h.map((m) => m.role),
               kept: kept.length, rebuilt, rebuiltTokens, rebuiltTokensAfter};
-    } finally { await x.delete(); }
+    } finally { await x.close(); }
   });
 
   // N7: what the count in "Input token ids are too long… X >= Y" holds, and
   // where a one-word message stops fitting behind a long history.
   await attempt('refusal_count_and_room', async () => {
-    const x = await Engine.create({model: await stream(), mainExecutorSettings: {maxNumTokens: 128}});
+    const x = await Engine.create({model: await stream(), maxNumTokens: 128});
     const counted = (e) => { const m = /(\d+) >= (\d+)/.exec(String((e && e.message) || e)); return m ? [Number(m[1]), Number(m[2])] : String((e && e.message) || e); };
     try {
       const big = 'word '.repeat(200);
       const out = {};
       const a = await x.createConversation(greedy);
       try { await text(a, big); out.fresh = 'answered'; } catch (e) { out.fresh = counted(e); }
-      await a.delete();
+      await a.close();
       const b = await x.createConversation(greedy);
       await text(b, 'Say yes.');
       out.held = await b.getTokenCount();
       try { await text(b, big); out.afterExchange = 'answered'; } catch (e) { out.afterExchange = counted(e); }
       out.heldAfterRefusal = await b.getTokenCount();
-      await b.delete();
+      await b.close();
       // A preface of k words, then 'Hi': accepted or the counts of its refusal.
       out.scan = [];
       for (let k = 90; k <= 130; k += 2) {
@@ -631,24 +706,24 @@ window.__litertlmProbe = async (url, image, audio, shapes) => {
         try { await text(c, 'Hi'); r = {k, ok: true, tokens: await c.getTokenCount()}; }
         catch (e) { r = {k, refused: counted(e), tokens: await c.getTokenCount()}; }
         out.scan.push(r);
-        await c.delete();
+        await c.close();
       }
       return out;
-    } finally { await x.delete(); }
+    } finally { await x.close(); }
   });
 
   // P4: the GPU named explicitly.
   await attempt('explicit_gpu_backend', async () => {
     const x = await Engine.create({model: await stream(), backend: B.GPU});
     const s = {backend: x.settings.backend};
-    await x.delete();
+    await x.close();
     return s;
   });
 
   await attempt('explicit_gpu_artisan_backend', async () => {
     const x = await Engine.create({model: await stream(), backend: B.GPU_ARTISAN});
     const s = {backend: x.settings.backend};
-    await x.delete();
+    await x.close();
     return s;
   });
 
@@ -661,15 +736,15 @@ window.__litertlmProbe = async (url, image, audio, shapes) => {
       preface: {tools: [{type: 'function', function: {name: 'get_weather', description: 'The weather in a city', parameters: {type: 'object', properties: {city: {type: 'string'}}, required: ['city']}}}]},
     });
     const first = [];
-    for await (const chunk of c.sendMessageStreaming('What is the weather in Paris? Use the tool.')) first.push(chunk);
+    for await (const chunk of c.sendMessageStream('What is the weather in Paris? Use the tool.')) first.push(chunk);
     const second = await text(c, {role: 'tool', content: [{type: 'tool_response', name: 'get_weather', response: {temperature: 21, sky: 'clear'}}]});
     let third = '';
-    for await (const chunk of c.sendMessageStreaming('Thanks. And in one word, is that warm?')) third += JSON.stringify(chunk);
+    for await (const chunk of c.sendMessageStream('Thanks. And in one word, is that warm?')) third += JSON.stringify(chunk);
     third = third.slice(0, 400);
-    await c.delete();
+    await c.close();
     return {first: JSON.stringify(first).slice(0, 400), second, third};
   });
-  if (t) await t.delete();
+  if (t) await t.close();
 
   // 0.20.0: the text model's activation type (unset, FP16, FP32) read back,
   // and a prompt past 2,048 tokens at each: natively Gemma 4 at FP16 loses
@@ -692,7 +767,7 @@ window.__litertlmProbe = async (url, image, audio, shapes) => {
     ['activation_fp32', AD && AD.FLOAT32],
   ]) {
     await attempt(name, async () => {
-      const settings = {model: await stream(), mainExecutorSettings: {maxNumTokens: 4096}};
+      const settings = {model: await stream(), maxNumTokens: 4096};
       if (adt !== undefined) settings.activationDataType = adt;
       const x = await Engine.create(settings);
       try {
@@ -701,13 +776,13 @@ window.__litertlmProbe = async (url, image, audio, shapes) => {
                      backend: x.settings.backend};
         const c = await x.createConversation(greedy);
         out.short = await text(c, 'Say hello in five words.');
-        await c.delete();
+        await c.close();
         const l = await x.createConversation(greedy);
         const t0 = performance.now();
         // The reply's text itself: numbers stream digit by digit.
         try {
           let t = '';
-          for await (const chunk of l.sendMessageStreaming(longPrompt)) {
+          for await (const chunk of l.sendMessageStream(longPrompt)) {
             for (const part of chunk.content || []) if (part.type === 'text') t += part.text;
           }
           out.long = t.slice(0, 200);
@@ -716,9 +791,9 @@ window.__litertlmProbe = async (url, image, audio, shapes) => {
         out.longTokens = await l.getTokenCount();
         out.longCorrect = expected.filter((v) => out.long.includes(v)).length;
         out.expected = expected;
-        await l.delete();
+        await l.close();
         return out;
-      } finally { await x.delete(); }
+      } finally { await x.close(); }
     });
   }
 
@@ -734,17 +809,17 @@ window.__litertlmProbe = async (url, image, audio, shapes) => {
         const c = await x.createConversation(greedy);
         out.reply = await text(c, 'Count from 1 to 20, separated by commas.');
         out.benchmark = JSON.parse(JSON.stringify(await c.getBenchmarkInfo()));
-        await c.delete();
+        await c.close();
         return out;
-      } finally { await x.delete(); }
+      } finally { await x.close(); }
     });
   }
 
   // Vision: GPU_ARTISAN models reserve image space up front (maxNumImages).
   for (const [name, settings] of [
-    ['vision_gpu', {visionBackend: B.GPU, mainExecutorSettings: {maxNumImages: 1}}],
+    ['vision_gpu', {visionBackend: B.GPU, maxNumImages: 1}],
     ['vision_gpu_no_max_images', {visionBackend: B.GPU}],
-    ['vision_cpu', {visionBackend: B.CPU, mainExecutorSettings: {maxNumImages: 1}}],
+    ['vision_cpu', {visionBackend: B.CPU, maxNumImages: 1}],
   ]) {
     let v;
     await attempt('create_' + name, async () => {
@@ -767,7 +842,7 @@ window.__litertlmProbe = async (url, image, audio, shapes) => {
           const answer = await text(c2, {role: 'user', content: [
             {type: 'image', blob: b64},
             {type: 'text', text: 'Which shape? One word.'}]});
-          await c2.delete();
+          await c2.close();
           return answer;
         });
         await attempt('preface_with_image_blob', async () => {
@@ -776,7 +851,7 @@ window.__litertlmProbe = async (url, image, audio, shapes) => {
               {type: 'text', text: 'Remember this image.'}]},
             {role: 'assistant', content: [{type: 'text', text: 'Done.'}]}]}});
           const answer = await text(r3, 'What shape was in the image? One word.');
-          await r3.delete();
+          await r3.close();
           return answer;
         });
         let history;
@@ -795,7 +870,7 @@ window.__litertlmProbe = async (url, image, audio, shapes) => {
           });
           const r2 = await v.createConversation({...greedy, preface: {messages: converted}});
           const answer = await text(r2, 'What shape was in the image? One word.');
-          await r2.delete();
+          await r2.close();
           return answer;
         });
         // maxNumImages counts the images of a conversation, not of a message.
@@ -819,18 +894,18 @@ window.__litertlmProbe = async (url, image, audio, shapes) => {
           while (trimmed.length && trimmed[trimmed.length - 1].role !== 'assistant') trimmed.pop();
           const r6 = await v.createConversation({...greedy, preface: {messages: toBase64(trimmed)}});
           const answer = await text(r6, 'Say yes.');
-          await r6.delete();
+          await r6.close();
           return {messages: trimmed.length, answer};
         });
         await attempt('rebuilt_after_failed_turn', async () => {
           const r4 = await v.createConversation({...greedy, preface: {messages: toBase64(failedHistory)}});
           const answer = await text(r4, 'Say yes.');
-          await r4.delete();
+          await r4.close();
           return answer;
         });
       }
-      await c.delete();
-      await v.delete();
+      await c.close();
+      await v.close();
     }
   }
 
@@ -840,7 +915,7 @@ window.__litertlmProbe = async (url, image, audio, shapes) => {
   // each asked for, then the history replayed as a preface.
   await attempt('images_past_max_num_images', async () => {
     const x = await Engine.create({model: await stream(), visionBackend: B.GPU,
-      mainExecutorSettings: {maxNumImages: 1}});
+      maxNumImages: 1});
     try {
       const k = await x.createConversation(greedy);
       const answers = [];
@@ -855,15 +930,15 @@ window.__litertlmProbe = async (url, image, audio, shapes) => {
       try { recall = await text(k, 'List the shapes of the images I showed you, in order. Words only.'); }
       catch (err) { recall = 'rejected: ' + ((err && err.message) || err); }
       const h = await k.getHistory();
-      await k.delete();
+      await k.close();
       let rebuilt;
       try {
         const r7 = await x.createConversation({...greedy, preface: {messages: toBase64(h)}});
         rebuilt = await text(r7, 'Which shape was in the second image? One word.');
-        await r7.delete();
+        await r7.close();
       } catch (err) { rebuilt = 'rejected: ' + ((err && err.message) || err); }
       return {answers, recall, roles: h.map((m) => m.role), rebuilt};
-    } finally { await x.delete(); }
+    } finally { await x.close(); }
   });
 
   for (const [name, settings] of [
@@ -891,12 +966,12 @@ window.__litertlmProbe = async (url, image, audio, shapes) => {
         await attempt('rebuilt_from_history_with_audio_as_base64', async () => {
           const r5 = await a.createConversation({...greedy, preface: {messages: toBase64(audioHistory)}});
           const answer = await text(r5, 'What did the audio ask for? A few words.');
-          await r5.delete();
+          await r5.close();
           return answer;
         });
       }
-      await c.delete();
-      await a.delete();
+      await c.close();
+      await a.close();
     }
   }
 
@@ -904,7 +979,7 @@ window.__litertlmProbe = async (url, image, audio, shapes) => {
   let va;
   await attempt('create_vision_and_audio', async () => {
     va = await Engine.create({model: await stream(), visionBackend: B.GPU,
-      audioBackend: B.CPU, mainExecutorSettings: {maxNumImages: 1}});
+      audioBackend: B.CPU, maxNumImages: 1});
     return JSON.parse(JSON.stringify(va.settings));
   });
   if (va) {
@@ -912,27 +987,27 @@ window.__litertlmProbe = async (url, image, audio, shapes) => {
     await attempt('vision_and_audio_both', () => text(c, {role: 'user', content: [
       {type: 'image', data: image}, {type: 'audio', data: audio},
       {type: 'text', text: 'Describe the image and transcribe the audio.'}]}));
-    await c.delete();
-    await va.delete();
+    await c.close();
+    await va.close();
   }
 
   await attempt('cpu_default', async () => {
     const x = await Engine.create({model: await stream(), backend: B.CPU});
     const c = await x.createConversation(greedy);
     const s = {backend: x.settings.backend, reply: await text(c, 'Say hi.')};
-    await c.delete();
-    await x.delete();
+    await c.close();
+    await x.close();
     return s;
   });
   await attempt('cpu_number_of_threads', async () => {
     const x = await Engine.create({model: await stream(), backend: B.CPU,
-      mainExecutorSettings: {backendConfig: {number_of_threads: 2}}});
+      backendConfig: {number_of_threads: 2}});
     const s = {backend: x.settings.backend,
-               backendConfig: JSON.parse(JSON.stringify(x.settings.mainExecutorSettings.backendConfig))};
+               backendConfig: JSON.parse(JSON.stringify(x.settings.backendConfig))};
     const c = await x.createConversation(greedy);
     s.reply = await text(c, 'Say hi.');
-    await c.delete();
-    await x.delete();
+    await c.close();
+    await x.close();
     return s;
   });
   // N4: the model as a `blob:` URL of more than 2 GiB, as a cacheApi install
@@ -942,7 +1017,7 @@ window.__litertlmProbe = async (url, image, audio, shapes) => {
     const blobUrl = URL.createObjectURL(blob);
     try {
       const x = await Engine.create({model: blobUrl});
-      await x.delete();
+      await x.close();
       return {bytes: blob.size, created: true};
     } finally { URL.revokeObjectURL(blobUrl); }
   });
@@ -992,6 +1067,8 @@ void main() {
       print('PROBE ${jsonEncode(record)}');
       for (final probe in [
         'create_text_benchmark',
+        'stream_end_metadata',
+        'thinking_config_vs_extra_context',
         'cancel_after_first_chunk',
         'send_after_cancel',
         'history_after_cancel',
@@ -1104,7 +1181,40 @@ void main() {
           (record['history_after_empty_reply']! as Map)['value'] as Map;
       expect(emptyReply['reply'], startsWith('answered:'));
       expect(emptyReply['roles'], ['user', 'assistant']);
-      // What 0.20.0 does with a message its template cannot take. Each probe
+      // On @litert-lm/core 0.21.0, cancel() sets isCancelled permanently even
+      // when idle or after the last chunk; getHistory() rejects too.
+      expect(
+        (record['idle_cancel_then_send']! as Map)['value'],
+        'rejected: Task cancelled',
+      );
+      final cancelAtEnd = (record['cancel_at_end']! as Map)['value'] as Map;
+      expect(
+        cancelAtEnd['history'],
+        startsWith('getHistory rejected: Task cancelled'),
+      );
+      expect(cancelAtEnd['next'], 'rejected: Task cancelled');
+      expect((record['history_after_cancel']! as Map)['ok'], isFalse);
+      expect(
+        (record['history_after_cancel']! as Map)['error'],
+        'Task cancelled',
+      );
+      // 0.21.0 stream end metadata and thinkingConfig probes.
+      final endMeta = (record['stream_end_metadata']! as Map)['value'] as Map;
+      expect(endMeta['finish_reason'], 'stop');
+      expect(endMeta['executor_stats'], isNotNull);
+      final think =
+          (record['thinking_config_vs_extra_context']! as Map)['value'] as Map;
+      expect((think['extraContextFalse']! as Map)['hasThought'], isFalse);
+      expect((think['thinkingConfigFalse']! as Map)['hasThought'], isFalse);
+      expect(
+        (think['thinkingConfigTrueBudget64']! as Map)['hasThought'],
+        isTrue,
+      );
+      // A message cannot turn thinking on in a conversation without it.
+      expect((think['perTurnOverride']! as Map)['hasThought'], isFalse);
+      // 0.21.0 rejects speculativeDecodingConfig mode ON when model lacks MTP.
+      expect((record['speculative_decoding_on']! as Map)['ok'], isFalse);
+      // What 0.21.0 does with a message its template cannot take. Each probe
       // conversation answers a plain message afterwards.
       Map malformed(String name) =>
           (record['malformed_$name']! as Map)['value'] as Map;
@@ -1118,18 +1228,21 @@ void main() {
       expect(unknownRole['chunks'], greaterThan(0));
       expect(rolesOf(unknownRole), ['narrator', 'assistant']);
       expect(unknownRole['next'], startsWith('answered:'));
-      // An unknown part: the stream closes with no chunk and no error, and the
-      // message stays in the history with no reply (a refused send).
+      // An unknown part: 0.21.0 rejects the stream (0.20.0 closed it empty),
+      // and the message stays in the history with no reply.
       final unknownPart = malformed('unknown_part');
-      expect(unknownPart['end'], 'done');
+      expect(
+        unknownPart['end'],
+        startsWith('rejected: Unsupported item type: no_such_part'),
+      );
       expect(unknownPart['chunks'], 0);
       expect(rolesOf(unknownPart), ['user']);
       expect(unknownPart['next'], startsWith('answered:'));
-      // A tool response without tools: no chunk, and an empty assistant entry
-      // after it (what the web arm reads as an empty reply).
+      // A tool response without tools: 0.21.0 emits 1 end-of-turn metadata
+      // chunk, and leaves an empty assistant entry after it.
       final toolResponse = malformed('tool_response_without_tools');
       expect(toolResponse['end'], 'done');
-      expect(toolResponse['chunks'], 0);
+      expect(toolResponse['chunks'], 1);
       final toolHistory = jsonDecode(toolResponse['history'] as String) as List;
       expect(
         [for (final e in toolHistory) (e as Map)['role']],
@@ -1255,15 +1368,15 @@ void main() {
       if (_eg2Url != '') {
         expect((value('eg2_output_size_256')! as Map)['dimension'], 256);
         expect((value('eg2_output_size_100')! as Map)['dimension'], 100);
-        // Under TRUNCATE the GPU path splits an over-long text into windows
-        // of the signature prepared for maxInputLength.
+        // On 0.21.0, TRUNCATE truncates on WebGPU (0.20.0 chunked it).
         final at512 =
             (value('eg2_max_input_length_512')! as Map)['overLong'] as Map;
-        expect(at512['truncatedLength'], isNull);
-        expect(at512['numChunks'], 6);
+        expect(at512['truncatedLength'], 512);
+        expect(at512['numChunks'], 1);
         final at2048 =
             (value('eg2_max_input_length_2048')! as Map)['overLong'] as Map;
-        expect(at2048['numChunks'], 2);
+        expect(at2048['truncatedLength'], 2048);
+        expect(at2048['numChunks'], 1);
         // Above the longest signature the runtime refuses the create, as
         // litertlm_dart now does before it.
         expect(
@@ -1279,6 +1392,12 @@ void main() {
         expect(tokens('70'), lessThan(tokens('140')));
         final against = value('eg2_image_engine_70_vs_call_70')! as Map;
         expect((against['cosToCall70'] as num).isFinite, isTrue);
+        // With minVisionTokensPerImage both signatures are prepared, and the
+        // 140 vector is the one of an engine without it.
+        final both = value('eg2_image_engine_min_70_call_70')! as Map;
+        expect((both['call70']! as Map)['inputLength'], tokens('70'));
+        expect((both['call140']! as Map)['inputLength'], tokens('140'));
+        expect(both['cosTo140'] as num, greaterThan(0.999));
       }
     },
     timeout: const Timeout(Duration(minutes: 60)),
@@ -1312,5 +1431,6 @@ const _parityProbes = [
     'eg2_image_vision_tokens_140',
     'eg2_image_vision_tokens_70',
     'eg2_image_engine_70_vs_call_70',
+    'eg2_image_engine_min_70_call_70',
   ],
 ];

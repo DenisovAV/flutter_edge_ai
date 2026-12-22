@@ -30,6 +30,8 @@ const _settings = (
   audioLoraPath: null,
   speculativeMode: null,
   speculativeLenience: null,
+  maxOutputTokens: null,
+  applyPromptTemplate: null,
 );
 
 Future<LiteRtLmLibrary> _openedBy(Future<Object?> Function() call) async {
@@ -87,7 +89,7 @@ void main() {
           ),
           'rewind': () => rewindOffMainIsolate(
             conversationAddr: 0x10,
-            exchangeJson: null,
+            exchange: (json: null, extraContext: null, visualTokenBudget: null),
             library: library,
           ),
           'session create': () => createSessionOffMainIsolate(
@@ -182,8 +184,8 @@ void main() {
     final conv = Pointer<LiteRtLmConversation>.fromAddress(0x40);
     client
       ..streamForTest(
-        createProxy: (dartCallback, _, _, _, _, outProxyFn) {
-          outProxyFn.value = dartCallback;
+        createProxy: (dartCallback, _, _, _, _, _, _, outProxyFn) {
+          outProxyFn.value = dartCallback.cast();
           return Pointer.fromAddress(0x20);
         },
         freeString: calloc.free,

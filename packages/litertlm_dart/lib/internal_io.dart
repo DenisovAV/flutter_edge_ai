@@ -2,7 +2,7 @@
 // tests drive: the bundle reader and load plan, the NPU stacks and the vendor
 // choice, the LLM client and its conversation handles, the EmbeddingGemma 2
 // embedder. For this repository's packages only: no compatibility promise to
-// anyone else, but no 0.20.x release breaks what a published package of this
+// anyone else, but no 0.21.x release breaks what a published package of this
 // repository uses from it. Apps use
 // `package:litertlm_dart/litertlm_dart.dart`.
 // Native only (dart:ffi, dart:io); the web arm's are internal_web.dart.
@@ -26,6 +26,7 @@ export 'src/bundle/litertlm_flatbuffer.dart'
 export 'src/bundle/litertlm_load_plan.dart'
     show
         LiteRtLmLoadPlan,
+        OnDeviceNpuCompile,
         bundleIsGpuArtisan,
         liteRtLmEncoderOnNpu,
         liteRtLmLoadNpuTarget,
@@ -54,6 +55,8 @@ export 'src/embedder/litert_lm_embedder.dart'
         liteRtLmPathOutsideAscii,
         liteRtLmWrittenGpuCaches,
         liteRtLmWrittenWeightCaches,
+        LiteRtLmMediaTowers,
+        liteRtLmNoMediaTowers,
         readLiteRtLmMediaTowers,
         requireLiteRtLmAudioEncoder;
 export 'src/embedder/litertlm_container_io.dart' show readLitertlmModelTypes;
@@ -155,6 +158,8 @@ export 'src/ffi/npu_vendor_host.dart'
         debugIntelBrokenNpuMaskAux,
         executableDirOf,
         intelBrokenNpuMaskAux,
+        npuExecutorFlags,
+        npuExecutorFlagsFor,
         npuHwMasking,
         npuStackOf,
         npuStagesWeightBanks,
@@ -224,6 +229,7 @@ export 'src/api/engine.dart'
         contextTokensFor,
         engineContextFor,
         liteRtLmDefaultContextTokens,
+        liteRtLmOnDeviceNpuCompile,
         EngineBundle,
         createBenchmarkEngine,
         createEngineWithBundle,
@@ -241,6 +247,7 @@ export 'src/api/engine.dart'
         liteRtLmNativeLogLevel;
 export 'src/api/message.dart'
     show
+        isEndOfTurn,
         messageFromChunk,
         messageFromJson,
         messageJson,

@@ -8,6 +8,8 @@ import 'dart:typed_data';
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:litertlm_dart/litertlm_dart.dart' as lm;
 
+import 'user_message.dart';
+
 /// [staged], the messages of a session's first turn, as a history and the
 /// message that is the turn: every message but the last turn goes to the
 /// conversation as its `initialMessages`, by role, and the last turn (a user
@@ -116,6 +118,7 @@ import 'package:litertlm_dart/litertlm_dart.dart' as lm;
         turn.images.add(image);
       }
     }
+    if (liteRtLmVideoOf(message) case final video?) turn.videos.add(video);
     if (message.audioBytes case final audio? when message.hasAudio) {
       turn.audio.add(audio);
     }
@@ -174,6 +177,7 @@ final class _Turn {
   final lm.Role role;
   String? text;
   final images = <Uint8List>[];
+  final videos = <lm.Content>[];
   final audio = <Uint8List>[];
   final calls = <lm.ToolCall>[];
   final results = <lm.Content>[];
@@ -203,6 +207,7 @@ final class _Turn {
         for (final image in images) {
           side(order.images).add(lm.Content.imageBytes(image));
         }
+        side(order.images).addAll(videos);
         for (final clip in audio) {
           side(order.audio).add(lm.Content.audioBytes(clip));
         }

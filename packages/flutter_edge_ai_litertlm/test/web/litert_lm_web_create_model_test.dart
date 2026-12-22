@@ -47,7 +47,7 @@ List<Map<String, Object?>> _installEngine() {
             function Engine() {}
             Engine.prototype.createConversation = function () {};
             Engine.prototype.createSession = function () {};
-            Engine.prototype.delete = function () {};
+            Engine.prototype.close = function () {};
             return Engine;
           })()'''
               .toJS,
@@ -61,12 +61,12 @@ List<Map<String, Object?>> _installEngine() {
                 'backend': 2,
                 'visionBackend': ?asked['visionBackend'],
                 'audioBackend': ?asked['audioBackend'],
-                'mainExecutorSettings': {'maxNumTokens': 2048},
+                'maxNumTokens': 2048,
               }.jsify()
               ..['createConversation'] = ((JSAny? _) => Future<JSObject>.value(
                 conversation(),
               ).toJS).toJS
-              ..['delete'] = (() => Future<void>.value().toJS).toJS,
+              ..['close'] = (() => Future<void>.value().toJS).toJS,
           ).toJS;
         }).toJS;
   globalContext['litertLmReady'] = Future<void>.value().toJS;
@@ -94,8 +94,7 @@ Future<Map<String, Object?>> _created(RuntimeConfig config) async {
   return settings.single;
 }
 
-Map<String, Object?> _executor(Map<String, Object?> settings) =>
-    (settings['mainExecutorSettings']! as Map).cast<String, Object?>();
+Map<String, Object?> _executor(Map<String, Object?> settings) => settings;
 
 void main() {
   setUp(() => activeWebModelSource = _Resolver.new);

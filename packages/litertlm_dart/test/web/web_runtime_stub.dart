@@ -43,6 +43,13 @@ const _stub = r'''
     resolvedVisionBackend: null, resolvedAudioBackend: null,
     // What getTokenCount() answers: the tokens a conversation holds.
     tokenCount: 7,
+    // When true (as @litert-lm/core 0.21.0), cancel() sets dead permanently
+    // even when idle or after the last chunk, and getHistory()/getTokenCount()
+    // reject with "Task cancelled" once dead.
+    cancelBlocksHistory: false,
+    // When true (as 0.21.0), a conversation's close() waits while any
+    // generation is in the module.
+    closeOnExecutor: false,
   };
   const open = () => p.streams.find((s) => !s.closed);
   const contextFull = 'Max number of tokens reached, the context window is full.';
@@ -53,11 +60,14 @@ const _stub = r'''
     const preface = (options && options.preface && options.preface.messages) || [];
     const c = {dead: false, failed: false, history: [],
                images: preface.reduce((n, m) => n + images(m), 0)};
-    c.sendMessageStreaming = (message) => {
+    c.sendMessageStream = (message, options) => {
       p.sent.push(message);
+      p.sendOptions = p.sendOptions || [];
+      p.sendOptions.push(options === undefined ? null : options);
       // As 0.20.0 for a send `sendMessageAsync` refuses synchronously: the
       // message stays in the history, nothing is generated, the stream
-      // closes empty.
+      // closes empty. 0.21.0 takes the message out of the history again
+      // (`refusedBeforeHistory`).
       if (p.refuseNextSend) {
         p.refuseNextSend = false;
         if (!p.refusedBeforeHistory) c.history.push(asHistory(message));
@@ -100,6 +110,7 @@ const _stub = r'''
     };
     c.cancel = () => {
       p.cancels++;
+      if (p.cancelBlocksHistory) c.dead = true;
       const s = p.streams.find((s) => s.conversation === c && !s.closed);
       if (!s) return; // nothing in flight: nothing changes
       if (s.generated) {
@@ -123,6 +134,9 @@ const _stub = r'''
       if (p.holdHistory) {
         return new Promise((resolve) => p.histories.push(() => resolve(c.history)));
       }
+      if (c.dead && p.cancelBlocksHistory) {
+        return Promise.reject(new Error('Task cancelled'));
+      }
       return Promise.resolve([...c.history, ...(p.historyTail || [])]);
     };
     c.getTokenCount = () => {
@@ -131,17 +145,27 @@ const _stub = r'''
       // prefilled on it; a refused message is not counted.
       const n = c.prefilled ? p.tokenCount : 0;
       if (p.holdFence) return new Promise((resolve) => p.fences.push(() => resolve(n)));
+      if (c.dead && p.cancelBlocksHistory) {
+        return Promise.reject(new Error('Task cancelled'));
+      }
       return Promise.resolve(n);
     };
-    c.delete = () => {
+    c.close = () => {
+      // As 0.21.0: close() waits for the engine's executor mutex, which a
+      // generation of any of its conversations holds until it has ended.
+      if (p.closeOnExecutor && open()) return new Promise(() => {});
       p.conversationDeletes++;
       if (p.deleteError) throw new Error(p.deleteError);
     };
     // 0.20.0's Conversation.clone(): a copy with the history and state.
     c.clone = async () => {
       p.clones = (p.clones || 0) + 1;
+      if (c.dead && p.cancelBlocksHistory) {
+        throw new Error('Task cancelled');
+      }
       const copy = conversation(options, maxImages);
       copy.history = [...c.history];
+      copy.images = c.images;
       copy.prefilled = c.prefilled;
       return copy;
     };
@@ -177,7 +201,7 @@ const _stub = r'''
       }
       const r = {
         getTexts: () => ['decoded ' + s.prefills.length],
-        delete: () => { p.responsesDeletes = (p.responsesDeletes || 0) + 1; },
+        close: () => { p.responsesDeletes = (p.responsesDeletes || 0) + 1; },
       };
       if (p.missingResponsesMember) delete r[p.missingResponsesMember];
       return r;
@@ -194,7 +218,7 @@ const _stub = r'''
       copy.prefills = [...s.prefills];
       return copy;
     };
-    s.delete = async () => { p.sessionDeletes = (p.sessionDeletes || 0) + 1; };
+    s.close = async () => { p.sessionDeletes = (p.sessionDeletes || 0) + 1; };
     if (p.missingSessionMember) delete s[p.missingSessionMember];
     return s;
   };
@@ -249,6 +273,13 @@ const _stub = r'''
     s.closed = true;
     s.controller.close();
   };
+  // Closes the stream leaving only the user message in history (a refused send).
+  window.__endRefused = () => {
+    const s = open();
+    s.closed = true;
+    s.conversation.history.push(asHistory(s.message));
+    s.controller.close();
+  };
   window.__fail = (message) => {
     const s = open();
     s.closed = true;
@@ -286,13 +317,13 @@ const _stub = r'''
   const Engine = function Engine() {};
   Engine.prototype.createConversation = function () {};
   Engine.prototype.createSession = function () {};
-  Engine.prototype.delete = function () {};
+  Engine.prototype.close = function () {};
   Engine.create = async (settings) => {
     p.createSettings.push(settings);
     if (p.createError) throw new Error(p.createError);
-    const settingsOut = {mainExecutorSettings: {}};
+    const settingsOut = {};
     if (!p.noSettingsBackend) settingsOut.backend = p.resolvedBackend;
-    if (!p.noSettingsTokens) settingsOut.mainExecutorSettings.maxNumTokens = p.maxNumTokens;
+    if (!p.noSettingsTokens) settingsOut.maxNumTokens = p.maxNumTokens;
     if (p.resolvedVisionBackend !== null) settingsOut.visionBackend = p.resolvedVisionBackend;
     if (p.resolvedAudioBackend !== null) settingsOut.audioBackend = p.resolvedAudioBackend;
     return {
@@ -307,8 +338,7 @@ const _stub = r'''
             p.conversationOptions.length > p.conversationErrorAfter) {
           throw new Error('Rebuild refused');
         }
-        return conversation(options,
-          (settings.mainExecutorSettings && settings.mainExecutorSettings.maxNumImages) || 0);
+        return conversation(options, settings.maxNumImages || 0);
       },
       createSession: async (config) => {
         p.sessionConfigs = p.sessionConfigs || [];
@@ -316,7 +346,7 @@ const _stub = r'''
         if (p.holdSession) { p.holdSession = false; await hold(); }
         return session(config);
       },
-      delete: async () => {
+      close: async () => {
         p.engineDeletes++;
         if (p.deleteError) throw new Error(p.deleteError);
       },

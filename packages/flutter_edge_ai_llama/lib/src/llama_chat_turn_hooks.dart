@@ -34,10 +34,34 @@ final class LlamaChatTurnHooks extends ChatTurnHooks {
   Stream<edge.ModelResponse> responses(
     edge.InferenceModelSession session, {
     required int tokenBuffer,
-  }) async* {
+  }) => _responses(session, tokenBuffer);
+
+  @override
+  Stream<edge.ModelResponse> responsesWith(
+    edge.InferenceModelSession session, {
+    required int tokenBuffer,
+    required TurnOptions options,
+  }) => _responses(session, tokenBuffer, options);
+
+  @override
+  edge.TurnEnd? lastTurnEnd(edge.InferenceModelSession session) =>
+      _bind(session).lastTurnEnd;
+
+  @override
+  edge.TurnMetrics? lastTurnMetrics(edge.InferenceModelSession session) =>
+      _bind(session).lastTurnMetrics;
+
+  Stream<edge.ModelResponse> _responses(
+    edge.InferenceModelSession session,
+    int tokenBuffer, [
+    TurnOptions? options,
+  ]) async* {
     final llamaSession = _bind(session);
     try {
-      yield* llamaSession.getResponses(tokenBuffer: tokenBuffer);
+      yield* llamaSession.getResponses(
+        tokenBuffer: tokenBuffer,
+        options: options,
+      );
     } finally {
       final hidden = llamaSession.hiddenThinkingCharacters;
       if (!enableThinking && hidden > 0 && !_reportedHiddenThinking) {

@@ -842,6 +842,7 @@ class VirtualConversationHandle
                   assistantRaw.toString(),
                 ),
           extraContext: extraContext,
+          visualTokenBudget: options.visualTokenBudget,
           freshConversation: freshConversationEachTurn,
         );
       }

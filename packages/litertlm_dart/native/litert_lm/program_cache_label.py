@@ -12,15 +12,13 @@ requires it in every archive's delegate binaries. Nobody writes it by hand.
 What it covers, and why each input is there:
   - the ML Drift, LiteRT and LiteRT-LM refs of the build (the pins below,
     which patch_c_api.sh holds equal to the tree it patches); the LiteRT-LM
-    ref also stands for upstream's own litert and ml_drift patches
-    (third_party/litert/litert.patch, the WGSL `active` rename;
-    third_party/ml_drift/metal_buffer_limits.patch, v0.20.2, Metal binding
-    limits and Split's fan-out on every API) and the ml_drift patch_cmds;
+    ref also stands for upstream's own litert patch
+    (third_party/litert/litert.patch, the WGSL `active` rename);
   - a hash over our patches that change generated GPU code or converted
     weights: every ML Drift patch of that build, and the LiteRT ones that
-    reach the delegate's code generation (Adreno flash-decode keys, the Intel
-    no-dp4a guard, sections 39 and 40's graph building) — on Android also
-    section 34's two delegate patches and section 43's ML Drift backport;
+    reach the delegate's code generation (the Intel no-dp4a guard, section
+    39's graph building) — on Android also section 34's two delegate
+    patches;
   - nothing else: patches that change loading, registration, the CRT or the
     C API (gpu_registry_apple, libLiteRt_static_crt,
     compiled_model_work_group_retry, the LiteRT-LM patches)
@@ -35,24 +33,21 @@ import os
 import sys
 
 # The pins of the build. patch_c_api.sh fails when the tree it patches differs.
-ML_DRIFT_COMMIT = "1b18771f44c0be3d972847b31a80f6dc3d6964b5"
-LITERT_REF = "28e1e805d5abc7ecd1951f8cf0fbde739cd6f709"
-LITERTLM_REF = "5a1cfa11ddc9c46c81a9641224ab4204c1ae8f83"
+ML_DRIFT_COMMIT = "22c0ba79714537e735efaa5cbb79589f066d5c95"
+LITERT_REF = "e12b78b3e474e4e6f35cb9d15258d3f4b6d9c765"
+LITERTLM_REF = "a38b9962f8f24a65b23d2d870770e43d7da2c8f6"
 
 # Our patches that change generated code or converted weights.
 CODEGEN_PATCHES = [
-    "ml_drift_backports_e9229fa8.patch",
     "ml_drift_verifier_table_limit.patch",
-    "litert_adreno_flash_decode_keys.patch",
+    "ml_drift_weights_description_init.patch",
     "litert_intel_webgpu_no_dp4a.patch",
     "litert_fully_connected_output_reshape.patch",
-    "litert_elementwise_constant_rank_reshape.patch",
 ]
-# Android only: section 34's two patches and section 43's.
+# Android only: section 34's two patches.
 ANDROID_CODEGEN_PATCHES = [
     "ml_drift_kernel_work_group_limit.patch",
     "litert_kernel_work_group_cap.patch",
-    "ml_drift_adreno_wave_memory_937dc5f.patch",
 ]
 
 

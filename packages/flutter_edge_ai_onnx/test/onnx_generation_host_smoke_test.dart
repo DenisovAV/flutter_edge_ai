@@ -16,6 +16,7 @@ import 'dart:io';
 
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_client.dart';
+import 'package:flutter_edge_ai_onnx/src/onnx_inference_model.dart';
 import 'package:flutter_edge_ai_onnx/src/onnx_session.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -202,6 +203,152 @@ void main() {
         ? false
         : 'FLUTTER_GEMMA_ORT_GENAI_LIBS / ONNX_SMOKE_GENAI_MODEL_DIR not '
               'set or the files are absent locally — see this file\'s header.',
+    timeout: const Timeout(Duration(minutes: 5)),
+  );
+
+  test(
+    'what a session reports about a turn, against the real generator: exact '
+    'end, metrics, contextTokens, and a repetition penalty that changes a '
+    'greedy reply',
+    () async {
+      final client = GenAiFfiClient();
+      await client.load(modelDir!, contextWindow: 1024);
+      final model = OnnxInferenceModel(
+        client: client,
+        maxTokens: 1024,
+        modelType: ModelType.general,
+        activeBackend: null,
+        onClose: () {},
+      );
+      const prompt = 'Repeat the word "apple" forty times.';
+      Future<(String, EngineTurn)> ask(
+        InferenceModelSession session,
+        String text,
+      ) async {
+        await session.addQueryChunk(Message(text: text, isUser: true));
+        // ignore: invalid_use_of_protected_member
+        final turn = session.startTurn();
+        return (await turn.text.join(), turn);
+      }
+
+      final replies = <double?, String>{};
+      for (final penalty in [null, 1.0, 1.5]) {
+        final session = await model.openSession(
+          topK: 1,
+          maxOutputTokens: 48,
+          repetitionPenalty: penalty,
+        );
+        expect(await session.contextTokens(), 0);
+        final clock = Stopwatch()..start();
+        final (text, turn) = await ask(session, prompt);
+        final metrics = (await turn.metrics)!;
+        final context = await session.contextTokens();
+        // ignore: avoid_print
+        print(
+          '[onnx smoke] ${client.deviceType} penalty=$penalty ${await turn.exactEnd} $metrics '
+          'context=$context in ${clock.elapsedMilliseconds} ms: $text',
+        );
+        replies[penalty] = text;
+        // ORT-GenAI does not keep the end-of-sequence token in the sequence.
+        int added(TurnMetrics m, TurnEnd? end) =>
+            m.inputTokens! +
+            m.outputTokens! -
+            (end == TurnEnd.endOfSequence ? 1 : 0);
+        expect(context, added(metrics, await turn.exactEnd));
+        expect(metrics.timeToFirstToken!, lessThan(clock.elapsed));
+        expect(metrics.tokensPerSecond, greaterThan(0));
+        expect(
+          await turn.exactEnd,
+          metrics.outputTokens == 48
+              ? TurnEnd.outputLimit
+              : TurnEnd.endOfSequence,
+        );
+
+        final (_, second) = await ask(session, 'Now say only: done');
+        final next = (await second.metrics)!;
+        expect(
+          await session.contextTokens(),
+          context! + added(next, await second.exactEnd),
+        );
+        await session.close();
+      }
+      expect(replies[1.5], isNot(replies[1.0]));
+
+      final short = await model.openSession(topK: 1, maxOutputTokens: 200);
+      final (_, turn) = await ask(short, 'What is 2+2? One number only.');
+      expect(await turn.exactEnd, TurnEnd.endOfSequence);
+      await model.close();
+    },
+    skip: available
+        ? false
+        : 'FLUTTER_GEMMA_ORT_GENAI_LIBS / ONNX_SMOKE_GENAI_MODEL_DIR not '
+              'set or the files are absent locally — see this file\'s header.',
+    timeout: const Timeout(Duration(minutes: 5)),
+  );
+
+  // A Qwen2.5 export (its template adds a default system prompt to a
+  // conversation without one), loaded on the CPU:
+  //   ONNX_SMOKE_QWEN25_MODEL_DIR=/dir/with/genai_config.json+tokenizer.json
+  final qwenDir = Platform.environment['ONNX_SMOKE_QWEN25_MODEL_DIR'];
+  test(
+    'Qwen2.5: a later turn feeds only what follows the last reply, and a '
+    'stopped turn\'s end marker once',
+    () async {
+      final client = GenAiFfiClient();
+      await client.loadWithProviders(
+        qwenDir!,
+        providers: const [],
+        contextWindow: 2048,
+      );
+      final model = OnnxInferenceModel(
+        client: client,
+        maxTokens: 2048,
+        modelType: ModelType.general,
+        activeBackend: null,
+        onClose: () {},
+      );
+      addTearDown(model.close);
+      final chat = await model.openChat(topK: 1);
+      Future<int> continuation(String message) => client.countTokens(
+        '<|im_end|>\n<|im_start|>user\n$message<|im_end|>\n'
+        '<|im_start|>assistant\n',
+      );
+
+      await chat.addQueryChunk(
+        const Message(text: 'Hi, my name is Sasha.', isUser: true),
+      );
+      await chat.generateChatResponse();
+      final first = (await chat.contextTokens())!;
+      const second = 'What is the capital of France? One word.';
+      await chat.addQueryChunk(const Message(text: second, isUser: true));
+      await chat.generateChatResponse();
+      final metrics = chat.lastTurnMetrics!;
+      expect(metrics.inputTokens, await continuation(second));
+      // The end token of a reply that ended on its own is not held.
+      expect(
+        await chat.contextTokens(),
+        first + metrics.inputTokens! + metrics.outputTokens! - 1,
+      );
+
+      await chat.addQueryChunk(
+        const Message(text: 'Count from 1 to 50.', isUser: true),
+      );
+      await chat.generateChatResponseAsync().first;
+      final stopped = (await chat.contextTokens())!;
+      const after = 'Say OK.';
+      await chat.addQueryChunk(const Message(text: after, isUser: true));
+      await chat.generateChatResponse();
+      final next = chat.lastTurnMetrics!;
+      // The stopped turn holds its <|im_end|>: the prompt's is left out.
+      expect(next.inputTokens, await continuation(after) - 1);
+      expect(
+        await chat.contextTokens(),
+        stopped + next.inputTokens! + next.outputTokens! - 1,
+      );
+    },
+    skip: libsDir != null && qwenDir != null && Directory(qwenDir).existsSync()
+        ? false
+        : 'FLUTTER_GEMMA_ORT_GENAI_LIBS / ONNX_SMOKE_QWEN25_MODEL_DIR not set.',
     timeout: const Timeout(Duration(minutes: 5)),
   );
 }

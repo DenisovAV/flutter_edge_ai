@@ -62,6 +62,14 @@ void main() {
   String write(String name, Uint8List bytes) =>
       (File('${dir.path}/$name')..writeAsBytesSync(bytes)).path;
 
+  // A dispatch directory that holds Apple's Core AI dispatch, as a prepared
+  // one must (the placement checks the file is there).
+  String coreAiDispatchDir() {
+    final d = Directory('${dir.path}/coreai')..createSync(recursive: true);
+    File('${d.path}/libLiteRtDispatch_AppleCoreAI.dylib').writeAsBytesSync([0]);
+    return d.path;
+  }
+
   EmbeddingEngineConfig config(
     String path, {
     Backend? backend,
@@ -230,6 +238,175 @@ void main() {
       throwsA(isA<EmbedderLoadException>()),
     );
   });
+
+  test('an NVIDIA TensorRT-RTX EmbeddingGemma 2 bundle is refused as '
+      'unmeasured on the host that runs that vendor; an Apple Core AI one is '
+      'not', () async {
+    final nvidia = write(
+      'NVIDIA.litertlm',
+      eg2Container(textStamp: ('NVIDIA', 'tensorrt-rtx')),
+    );
+    debugEngineHost = const _Host('windows_x64');
+    await expectLater(
+      embedderConfigFor(
+        config(nvidia, backend: Backend.npu(dispatchDir: '/ready')),
+      ),
+      throwsA(
+        isA<EmbedderLoadException>().having(
+          (e) => '$e',
+          'message',
+          contains(
+            'EmbeddingGemma 2 on the NVIDIA TensorRT-RTX NPU has not been run',
+          ),
+        ),
+      ),
+    );
+    final apple = write(
+      'Apple.litertlm',
+      eg2Container(textStamp: ('Apple', 'APPLE_SILICON')),
+    );
+    debugEngineHost = const _Host('macos_arm64');
+    final placed = await embedderConfigFor(
+      config(apple, backend: Backend.npu(dispatchDir: coreAiDispatchDir())),
+    );
+    expect(placed.npuTarget, isNotNull);
+  });
+
+  test('the Apple Core AI 740m: its vision and audio towers, declared for the '
+      'NPU alone, run on the NPU with the text tower (never named cpu); a CPU '
+      'tower is refused', () async {
+    debugEngineHost = const _Host('macos_arm64');
+    final path = write(
+      'coreai.litertlm',
+      eg2Container(
+        textStamp: ('Apple', 'APPLE_SILICON'),
+        vision: true,
+        visionStamp: ('Apple', 'APPLE_SILICON'),
+        visionConstraint: 'npu',
+        audio: true,
+        audioStamp: ('Apple', 'APPLE_SILICON'),
+        audioConstraint: 'npu',
+      ),
+    );
+    final placed = await embedderConfigFor(
+      config(
+        path,
+        backend: Backend.npu(dispatchDir: coreAiDispatchDir()),
+        vision: Backend.npu(),
+        audio: Backend.npu(),
+      ),
+    );
+    expect(placed.audioTowerOnCpu, isFalse);
+    expect(placed.audioTowerOnNpu, isTrue);
+    expect(placed.visionTowerOnCpu, isFalse);
+    expect(placed.declaredMedia, {
+      EmbedderModality.image,
+      EmbedderModality.audio,
+    });
+    // Undeclared audio stays on the NPU too: a cpu name fails create.
+    final textOnly = await embedderConfigFor(
+      config(path, backend: Backend.npu(dispatchDir: coreAiDispatchDir())),
+    );
+    expect(textOnly.audioTowerOnNpu, isTrue);
+    expect(textOnly.audioTowerOnCpu, isFalse);
+    await expectLater(
+      embedderConfigFor(
+        config(
+          path,
+          backend: Backend.npu(dispatchDir: coreAiDispatchDir()),
+          audio: const Backend.cpu(),
+        ),
+      ),
+      throwsA(
+        isA<EmbedderLoadException>().having(
+          (e) => e.message,
+          'message',
+          contains('audio tower runs on the NPU only'),
+        ),
+      ),
+    );
+  });
+
+  test('an audio tower that allows the CPU stays on the CPU beside an NPU '
+      'text tower, whatever its stamp: only a declared npu-alone constraint '
+      'keeps it on the NPU', () async {
+    debugEngineHost = const _Host('macos_arm64');
+    for (final constraint in [null, 'cpu', 'cpu,npu', 'cpu,gpu']) {
+      final path = write(
+        'a$constraint.litertlm',
+        eg2Container(
+          textStamp: ('Apple', 'APPLE_SILICON'),
+          audio: true,
+          audioConstraint: constraint,
+        ),
+      );
+      final placed = await embedderConfigFor(
+        config(path, backend: Backend.npu(dispatchDir: coreAiDispatchDir())),
+      );
+      expect(placed.audioTowerOnCpu, isTrue, reason: '$constraint');
+      expect(placed.audioTowerOnNpu, isFalse, reason: '$constraint');
+      await expectLater(
+        embedderConfigFor(
+          config(
+            path,
+            backend: Backend.npu(dispatchDir: coreAiDispatchDir()),
+            audio: Backend.npu(),
+          ),
+        ),
+        throwsA(
+          isA<EmbedderLoadException>().having(
+            (e) => e.message,
+            'message',
+            contains('audio tower runs on the CPU only'),
+          ),
+        ),
+        reason: '$constraint',
+      );
+    }
+  });
+
+  test(
+    'the vision tower on the GPU beside a GPU text tower: taken on macOS '
+    'arm64, where it ran; refused on the other GPU hosts, naming them',
+    () async {
+      final path = write(
+        '740m.litertlm',
+        eg2Container(vision: true, audio: true),
+      );
+      debugEngineHost = const _Host('macos_arm64');
+      final placed = await embedderConfigFor(
+        config(path, backend: const Backend.gpu(), vision: const Backend.gpu()),
+      );
+      expect(placed.gpu, isTrue);
+      expect(placed.visionTowerOnCpu, isFalse);
+      expect(placed.audioTowerOnCpu, isTrue);
+      // Asked on the CPU, it stays there.
+      final onCpu = await embedderConfigFor(
+        config(path, backend: const Backend.gpu(), vision: const Backend.cpu()),
+      );
+      expect(onCpu.visionTowerOnCpu, isTrue);
+      debugEngineHost = const _Host('linux_x64');
+      await expectLater(
+        embedderConfigFor(
+          config(
+            path,
+            backend: const Backend.gpu(),
+            vision: const Backend.gpu(),
+          ),
+        ),
+        throwsA(
+          isA<EmbedderLoadException>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains('vision tower runs on the CPU beside a GPU text tower'),
+              contains('macos_arm64 only, and this is linux_x64'),
+            ),
+          ),
+        ),
+      );
+    },
+  );
 
   test(
     'a prepared directory does not skip the stack and device checks',

@@ -3,8 +3,8 @@ package dev.flutterberlin.flutter_gemma_mediapipe.engines
 import java.util.concurrent.Executor
 
 /**
- * Holds back releasing sessions and engines while a generation runs, and
- * releases them once none does.
+ * Holds back releasing sessions and engines while a generation runs or a
+ * session is being created, and releases them once neither does.
  *
  * MediaPipe (tasks-genai 0.10.33) cannot release anything mid-generation:
  * - a session's `close()` throws "Previous invocation still processing" while
@@ -27,49 +27,74 @@ internal class ReleaseGate(
   private var running = 0
   private val sessions = mutableListOf<InferenceSession>()
   private val engines = mutableListOf<InferenceEngine>()
+  private val waiting = mutableListOf<(Throwable?) -> Unit>()
 
-  /** A generation is starting; [end] must follow exactly once. */
+  /** A generation or a session's creation is starting; [end] must follow
+   *  exactly once. */
   fun begin() {
     synchronized(lock) { running++ }
   }
 
   /**
-   * A generation is over. MediaPipe reports that on its callback thread, so a
+   * What [begin] announced is over. MediaPipe reports that on its callback thread, so a
    * release this allows runs on [releaseExecutor], never inside the callback
    * of the session it deletes.
    */
   fun end() {
     val pending = synchronized(lock) {
       if (running > 0) running--
-      running == 0 && (sessions.isNotEmpty() || engines.isNotEmpty())
+      running == 0 && (sessions.isNotEmpty() || engines.isNotEmpty() || waiting.isNotEmpty())
     }
     if (pending) releaseExecutor.execute { releaseIfIdle() }
   }
 
   /** Releases [session] and [engine] now if nothing is generating, else later. */
-  fun retire(session: InferenceSession? = null, engine: InferenceEngine? = null) {
+  fun retire(session: InferenceSession? = null, engine: InferenceEngine? = null) =
+    retire(listOfNotNull(session), engine, null)
+
+  /**
+   * The same for several sessions. [onReleased] runs once, on
+   * [releaseExecutor], when they are released and the engine has freed what its
+   * close left behind; it gets the first failure, or null.
+   */
+  fun retire(
+    sessions: List<InferenceSession>,
+    engine: InferenceEngine?,
+    onReleased: ((Throwable?) -> Unit)?,
+  ) {
     synchronized(lock) {
-      session?.let(sessions::add)
+      this.sessions += sessions
       engine?.let(engines::add)
+      onReleased?.let(waiting::add)
     }
     releaseIfIdle()
   }
 
-  // Runs under the lock, so no generation can begin in the middle of it.
   private fun releaseIfIdle() {
+    // Under the lock, so no generation can begin in the middle of it.
     synchronized(lock) {
       if (running > 0) return
+      var failure: Throwable? = null
+      fun attempt(what: String, release: () -> Unit) {
+        runCatching(release).onFailure {
+          warn("$what close failed: ${it.message}")
+          failure = failure ?: it
+        }
+      }
       // Sessions before the engines they belong to.
-      for (session in sessions) {
-        runCatching { session.close() }
-          .onFailure { warn("Session close failed: ${it.message}") }
-      }
+      sessions.forEach { attempt("Session", it::close) }
       sessions.clear()
-      for (engine in engines) {
-        runCatching { engine.close() }
-          .onFailure { warn("Engine close failed: ${it.message}") }
-      }
+      engines.forEach { attempt("Engine", it::close) }
+      val closed = engines.toList()
       engines.clear()
+      if (waiting.isEmpty()) return
+      val waiters = waiting.toList()
+      waiting.clear()
+      // Not here: this can be the main thread, and awaitClosed blocks.
+      releaseExecutor.execute {
+        closed.forEach { attempt("Engine", it::awaitClosed) }
+        waiters.forEach { it(failure) }
+      }
     }
   }
 }

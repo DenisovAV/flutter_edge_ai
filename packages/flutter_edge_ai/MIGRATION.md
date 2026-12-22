@@ -1,5 +1,100 @@
 # Migration guide
 
+## flutter_edge_ai 2.9.4
+
+Everything below is optional: code that does not use it behaves as before. A
+session, chat, message or request option needs an engine that supports it;
+another throws `UnsupportedError`, and `lastTurnMetrics` and `contextTokens()`
+are null there.
+
+### For apps
+
+- `openSession` and `openChat` take three more options:
+  - `visualTokenBudget`: vision tokens per image. A smaller budget can speed up
+    image processing at the cost of detail. The model file decides which values
+    it takes; another value, or a budget on a session without images, throws
+    `ArgumentError`.
+  - `thinkingTokenBudget`: thinking tokens per turn, 1 or more, with
+    `enableThinking: true`.
+  - `repetitionPenalty`: finite and above 0; 1.0 is no penalty.
+- `generateChatResponse`, `generateChatResponseAsync` and
+  `generateChatResponseWithTools` take `toolChoice` and `allowedTools` for one
+  message.
+- `InferenceChat` has `lastTurnEnd`, `lastTurnMetrics`, `contextTokens()` and
+  `clone()`; a session has `contextTokens()`.
+- `Message.withVideo` carries a video as image frames. `MessageTranscriptCodec`
+  writes a transcript with a video as `formatVersion` 3, which core before 2.9.4
+  refuses with a `FormatException`. Other transcripts keep version 1 or 2, and
+  all three are read.
+- `EmbeddingInput(visionTokensPerImage:)` sets the image budget of one request.
+
+Some code needs a change to compile:
+
+- A class that implements `Message` needs `videoFrames` and `videoFps`. One that
+  overrides `copyWith` needs both as parameters.
+- A class that implements `InferenceChat` needs `lastTurnEnd`,
+  `lastTurnMetrics`, `contextTokens()`, `clone()`, `cloning`, and the
+  `toolChoice` and `allowedTools` parameters of the three methods above. An
+  override of one of those methods needs the parameters too. A test fake does
+  not have to do either: pass `turnHooks:` with your own `ChatTurnHooks` to
+  `InferenceChat`.
+
+### For engine authors
+
+Every new member has a default, so an engine compiles unchanged. Override a
+member only where the engine applies the option.
+
+- **Session options.** `SessionRequest` carries `visualTokenBudget`,
+  `thinkingTokenBudget` and `repetitionPenalty`. Core checks the values and
+  refuses an option before `openEngineSession` unless the model overrides
+  `supportsVisualTokenBudget`, `supportsThinkingTokenBudget` or
+  `supportsRepetitionPenalty`.
+- **Turn reports.** `EngineTurn` takes `exactEnd` and `metrics`. `exactEnd` is
+  how the turn ended when the engine knows it, and null when `end` is a guess.
+  Both complete with the text and never with an error. A value missing in
+  `TurnMetrics` is null, not 0.
+- **Video.** A session that passes `Message.videoFrames` and `videoFps` to the
+  model overrides `supportsVideoFrames`. Any other session refuses a message
+  with `videoFrames` in its `addQueryChunk` with `UnsupportedError`: core checks
+  chats and structured sessions, not a message sent to the engine's own session.
+- **One message's tools.** `startTurnWith(TurnOptions)` runs a turn with its own
+  `toolChoice` and `allowedTools`. Throw `UnsupportedError` for an option the
+  engine cannot apply, before anything is sent.
+- **Copy and count.** `cloneSession()` returns an independent session with the
+  same context, options and queued messages; it counts toward
+  `maxConcurrentSessions`. `contextTokens()` returns null when the engine cannot
+  say.
+- **Engines that run the chat's turns.** `ChatTurnHooks` has `responsesWith`
+  (called instead of `responses` when the app set an option for the message),
+  `lastTurnEnd` and `lastTurnMetrics`. `createChatTurnHooks` also runs once per
+  `InferenceChat.clone()`.
+- **Embeddings.** `EmbeddingPassInfo.requestVisionTokensPerImage` lists the
+  budgets one request may ask for; null means none. Core refuses any other
+  before `EmbeddingPass.embed`, which reads the value from
+  `input.visionTokensPerImage`.
+
+## flutter_edge_ai_litertlm 1.25.0 (litertlm_dart 0.21.0)
+
+`flutter_edge_ai_litertlm` 1.25.0 runs on `litertlm_dart` 0.21.0 (LiteRT-LM
+0.21.0) and needs `flutter_edge_ai` 2.9.4. Its Dart API takes no changes in your
+code; these behaviours change:
+
+- **Web: import `@litert-lm/core@0.21.0`** in the `litertLmReady` module script
+  of `web/index.html`. A page set up for 1.22.0 or later changes nothing else.
+  A page that loads another version by its versioned URL prints a warning.
+- **Rotated photos embed differently.** The native engine now honours a JPEG's
+  EXIF orientation, so a photo stored sideways is read upright. Its
+  EmbeddingGemma 2 vector changes, and so can a model's answer about it. An
+  image index built with an earlier release then mixes old and new vectors:
+  embed such photos again. Photos your app already turned upright before
+  embedding are not affected.
+- **FunctionGemma tool arguments come in alphabetical order**, not in the order
+  the tool declares them. Read them by name.
+- **GPU caches are rebuilt once**, so the first GPU load of each model after the
+  upgrade takes longer. The cache files keep the old build's entries; to reclaim
+  the space, delete the model's `*_mldrift_*_cache.bin` files while no engine
+  has it loaded.
+
 ## flutter_edge_ai 2.9.3
 
 ### Decision models: the answer space is `options` for every question type

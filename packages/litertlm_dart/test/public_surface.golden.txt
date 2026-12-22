@@ -26,7 +26,9 @@ EmbeddingEngineConfig
 EmbeddingOptions
 Engine
 EngineConfig
+ExecutorStats
 GpuBackend
+HttpRangeStatusException
 ImageBytesContent
 ImageFileContent
 ImageInputData
@@ -43,10 +45,13 @@ LiteRtLmNativeException
 LlmBenchmarkResult
 LoraConfig
 Message
+ModelSync
 NoRepeatNgramConfig
 NpuBackend
 NpuDispatchUnavailableException
 NpuStamp
+RangeFetcher
+RangeWriter
 RegexResponseFormat
 RepetitionPenaltyConfig
 ResponseFormat
@@ -59,6 +64,8 @@ Session
 SessionConfig
 SpeculativeDecodingConfig
 SpeculativeDecodingMode
+SyncOptions
+SyncPlan
 TextContent
 TextInputData
 ThinkingConfig
@@ -72,6 +79,11 @@ ToolChoiceNone
 ToolChoiceRequired
 ToolResponseContent
 TurnFailedException
+VideoFrame
+VideoFrameImageBytes
+VideoFrameImageFile
+VideoFramePixels
+VideoFramesContent
 benchmark
 maxThinkingTokenBudget
 readBundleGenericData

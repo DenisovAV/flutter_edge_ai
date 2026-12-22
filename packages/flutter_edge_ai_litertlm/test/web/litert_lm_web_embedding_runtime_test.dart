@@ -98,8 +98,8 @@ void _installEngine() => _js('''
   const EmbeddingEngine = function () {};
   // The members the release calls, which the runtime check looks for.
   EmbeddingEngine.prototype.computeEmbedding = function () {};
-  EmbeddingEngine.prototype.delete = function () {};
-  // The module's Backend enum, as @litert-lm/core 0.20.0 numbers it.
+  EmbeddingEngine.prototype.close = function () {};
+  // The module's Backend enum, as @litert-lm/core 0.21.0 numbers it.
   window.litertLm = {EmbeddingEngine, Backend: {GPU_ARTISAN: 1, CPU: 2, GPU: 3}};
   EmbeddingEngine.create = async function (settings) {
     const s = window.__eg2;
@@ -123,7 +123,7 @@ void _installEngine() => _js('''
         }
         return response;
       },
-      delete: async function () { s.deletes++; },
+      close: async function () { s.deletes++; },
     };
   };
 ''');
@@ -301,7 +301,7 @@ void main() {
           const EmbeddingEngine = function () {};
           EmbeddingEngine.create = async function () {};
           EmbeddingEngine.prototype.computeEmbedding = function () {};
-          EmbeddingEngine.prototype.delete = function () {};
+          EmbeddingEngine.prototype.close = function () {};
           window.litertLm = {EmbeddingEngine,
                              Backend: {GPU_ARTISAN: 1, CPU: 2, GPU: 3}};
           resolve(window.litertLm);
@@ -316,7 +316,7 @@ void main() {
       _js('''
         const EmbeddingEngine = function () {};
         EmbeddingEngine.create = async function () {};
-        EmbeddingEngine.prototype.delete = function () {};
+        EmbeddingEngine.prototype.close = function () {};
         window.litertLm = {EmbeddingEngine,
                            Backend: {GPU_ARTISAN: 1, CPU: 2, GPU: 3}};
         window.litertLmReady = Promise.resolve(window.litertLm);

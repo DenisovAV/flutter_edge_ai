@@ -1,10 +1,105 @@
 ---
 title: Migration
-description: Upgrade to Flutter Edge AI 2.9.3 (decision models take Score levels and Noul no/yes as options), 2.9.2 (Message.narration, transcript format v2), 2.9.1 (Flutter 3.47, Android downloads resume past the 9-minute limit, NoActiveModelError for every role), 2.9 (engines on ^2.9.0, flutter_edge_ai_agent 0.5.0 widgets on material_ui, genkit_flutter_edge_ai 0.13.0 one action per role, core owns close, custom/decision/image-generation models, installations by id, a folder per native model, the chat's context window), flutter_edge_ai_litertlm 1.23.0 (re-copy litert_embeddings.js), Flutter Edge AI 2.8 (streaming speech members), flutter_edge_ai_litertlm 1.22.0 (litertlm_dart 0.20.0, the web module line), Flutter Edge AI 2.7 (Hugging Face resolvers per role, the litertlm_dart runtime and its user_defines key), 2.6 (engine session/chat/turn SPI, decider SPI on InferenceModel, typed responses and failed-turn rollback), 2.5 (openModel and embedding providers), and earlier releases.
+description: Upgrade to flutter_edge_ai_litertlm 1.25.0 (litertlm_dart 0.21.0, the web page on @litert-lm/core 0.21.0, EXIF orientation, GPU caches rebuilt once), Flutter Edge AI 2.9.4 (turn reports, per-message tool choice, video messages, chat copies, new session options), 2.9.3 (decision models take Score levels and Noul no/yes as options), 2.9.2 (Message.narration, transcript format v2), 2.9.1 (Flutter 3.47, Android downloads resume past the 9-minute limit, NoActiveModelError for every role), 2.9 (engines on ^2.9.0, flutter_edge_ai_agent 0.5.0 widgets on material_ui, genkit_flutter_edge_ai 0.13.0 one action per role, core owns close, custom/decision/image-generation models, installations by id, a folder per native model, the chat's context window), flutter_edge_ai_litertlm 1.23.0 (re-copy litert_embeddings.js), Flutter Edge AI 2.8 (streaming speech members), flutter_edge_ai_litertlm 1.22.0 (litertlm_dart 0.20.0, the web module line), Flutter Edge AI 2.7 (Hugging Face resolvers per role, the litertlm_dart runtime and its user_defines key), 2.6 (engine session/chat/turn SPI, decider SPI on InferenceModel, typed responses and failed-turn rollback), 2.5 (openModel and embedding providers), and earlier releases.
 meta:
   - property: og:image
     content: https://flutteredge.ai/images/og-image.png
 ---
+
+## flutter_edge_ai 2.9.4
+
+Everything below is optional: code that does not use it behaves as before. A
+session, chat, message or request option needs an engine that supports it;
+another throws `UnsupportedError`, and `lastTurnMetrics` and `contextTokens()`
+are null there.
+
+### For apps
+
+- `openSession` and `openChat` take three more options:
+  - `visualTokenBudget`: vision tokens per image. A smaller budget can speed up
+    image processing at the cost of detail. The model file decides which values
+    it takes; another value, or a budget on a session without images, throws
+    `ArgumentError`.
+  - `thinkingTokenBudget`: thinking tokens per turn, 1 or more, with
+    `enableThinking: true`.
+  - `repetitionPenalty`: finite and above 0; 1.0 is no penalty.
+- `generateChatResponse`, `generateChatResponseAsync` and
+  `generateChatResponseWithTools` take `toolChoice` and `allowedTools` for one
+  message.
+- `InferenceChat` has `lastTurnEnd`, `lastTurnMetrics`, `contextTokens()` and
+  `clone()`; a session has `contextTokens()`.
+- `Message.withVideo` carries a video as image frames. `MessageTranscriptCodec`
+  writes a transcript with a video as `formatVersion` 3, which core before 2.9.4
+  refuses with a `FormatException`. Other transcripts keep version 1 or 2, and
+  all three are read.
+- `EmbeddingInput(visionTokensPerImage:)` sets the image budget of one request.
+
+Some code needs a change to compile:
+
+- A class that implements `Message` needs `videoFrames` and `videoFps`. One that
+  overrides `copyWith` needs both as parameters.
+- A class that implements `InferenceChat` needs `lastTurnEnd`,
+  `lastTurnMetrics`, `contextTokens()`, `clone()`, `cloning`, and the
+  `toolChoice` and `allowedTools` parameters of the three methods above. An
+  override of one of those methods needs the parameters too. A test fake does
+  not have to do either: pass `turnHooks:` with your own `ChatTurnHooks` to
+  `InferenceChat`.
+
+### For engine authors
+
+Every new member has a default, so an engine compiles unchanged. Override a
+member only where the engine applies the option.
+
+- **Session options.** `SessionRequest` carries `visualTokenBudget`,
+  `thinkingTokenBudget` and `repetitionPenalty`. Core checks the values and
+  refuses an option before `openEngineSession` unless the model overrides
+  `supportsVisualTokenBudget`, `supportsThinkingTokenBudget` or
+  `supportsRepetitionPenalty`.
+- **Turn reports.** `EngineTurn` takes `exactEnd` and `metrics`. `exactEnd` is
+  how the turn ended when the engine knows it, and null when `end` is a guess.
+  Both complete with the text and never with an error. A value missing in
+  `TurnMetrics` is null, not 0.
+- **Video.** A session that passes `Message.videoFrames` and `videoFps` to the
+  model overrides `supportsVideoFrames`. Any other session refuses a message
+  with `videoFrames` in its `addQueryChunk` with `UnsupportedError`: core checks
+  chats and structured sessions, not a message sent to the engine's own session.
+- **One message's tools.** `startTurnWith(TurnOptions)` runs a turn with its own
+  `toolChoice` and `allowedTools`. Throw `UnsupportedError` for an option the
+  engine cannot apply, before anything is sent.
+- **Copy and count.** `cloneSession()` returns an independent session with the
+  same context, options and queued messages; it counts toward
+  `maxConcurrentSessions`. `contextTokens()` returns null when the engine cannot
+  say.
+- **Engines that run the chat's turns.** `ChatTurnHooks` has `responsesWith`
+  (called instead of `responses` when the app set an option for the message),
+  `lastTurnEnd` and `lastTurnMetrics`. `createChatTurnHooks` also runs once per
+  `InferenceChat.clone()`.
+- **Embeddings.** `EmbeddingPassInfo.requestVisionTokensPerImage` lists the
+  budgets one request may ask for; null means none. Core refuses any other
+  before `EmbeddingPass.embed`, which reads the value from
+  `input.visionTokensPerImage`.
+
+## flutter_edge_ai_litertlm 1.25.0 (litertlm_dart 0.21.0)
+
+`flutter_edge_ai_litertlm` 1.25.0 runs on `litertlm_dart` 0.21.0 (LiteRT-LM
+0.21.0) and needs `flutter_edge_ai` 2.9.4. Its Dart API takes no changes in your
+code; these behaviours change:
+
+- **Web: import `@litert-lm/core@0.21.0`** in the `litertLmReady` module script
+  of `web/index.html`. A page set up for 1.22.0 or later changes nothing else.
+  A page that loads another version by its versioned URL prints a warning.
+- **Rotated photos embed differently.** The native engine now honours a JPEG's
+  EXIF orientation, so a photo stored sideways is read upright. Its
+  EmbeddingGemma 2 vector changes, and so can a model's answer about it. An
+  image index built with an earlier release then mixes old and new vectors:
+  embed such photos again. Photos your app already turned upright before
+  embedding are not affected.
+- **FunctionGemma tool arguments come in alphabetical order**, not in the order
+  the tool declares them. Read them by name.
+- **GPU caches are rebuilt once**, so the first GPU load of each model after the
+  upgrade takes longer. The cache files keep the old build's entries; to reclaim
+  the space, delete the model's `*_mldrift_*_cache.bin` files while no engine
+  has it loaded.
 
 ## flutter_edge_ai 2.9.3
 
@@ -959,8 +1054,8 @@ apps change nothing.
 - **Gemma 4 E2B on the web is `LiteRtLmModels.gemma4E2bIt.webGpu`.** The
   catalog no longer offers `gemma4E2bIt.web` or `gemma4E4bIt.web` (the
   `-web.litertlm` exports) on the web. An app that installed one of them
-  keeps loading it. On 0.19.0 the E2B one answers a tool result with an
-  empty reply; the E4B one is not measured there. The new E2B build is
+  keeps loading it, but the E2B one can answer a tool result with an empty
+  reply. The new E2B build is
   2.34 GB, more than the 2 GiB a `WebStorageMode.cacheApi` install holds.
   The storage mode is read once per page load (a second `initialize` with
   another mode only logs a warning), so the move takes two runs:
@@ -972,8 +1067,7 @@ apps change nothing.
      // or 'gemma-4-E4B-it-web.litertlm'
      ```
 
-     What an uninstall under `streaming` removes of a file installed under
-     `cacheApi` is not measured: uninstall first.
+     Uninstall it before you change the storage mode.
   2. In the next run (after a reload), initialize with
      `webStorageMode: WebStorageMode.streaming`.
   3. Install the new build:
@@ -1796,11 +1890,11 @@ dependencies:
 
 ```
 dependencies:
-  flutter_edge_ai: ^2.9.3                 # core — always required
-  flutter_edge_ai_litertlm: ^1.24.1       # add if you run .litertlm models (also provides LiteRtEmbeddingBackend)
-  flutter_edge_ai_mediapipe: ^1.3.3       # add if you run .task / .bin models
+  flutter_edge_ai: ^2.9.4                 # core — always required
+  flutter_edge_ai_litertlm: ^1.25.0       # add if you run .litertlm models (also provides LiteRtEmbeddingBackend)
+  flutter_edge_ai_mediapipe: ^1.4.0       # add if you run .task / .bin models
   flutter_edge_ai_embeddings: ^2.3.3      # add if you compute embeddings with a tokenizer file (needs a backend, see above)
-  flutter_edge_ai_rag: ^1.3.0             # add for on-device RAG (RagIndex) + one store below
+  flutter_edge_ai_rag: ^1.3.2             # add for on-device RAG (RagIndex) + one store below — needs Flutter 3.47
   flutter_edge_ai_qdrant: ^2.3.0          # native on-device RAG store (qdrant)
   flutter_edge_ai_sqlite: ^2.3.1          # RAG store (sqlite-vec; all platforms incl. web) — needs Flutter 3.47
 ```

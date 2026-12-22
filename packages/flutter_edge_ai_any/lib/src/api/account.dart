@@ -791,7 +791,9 @@ final class AnySyncAccount {
   /// Pages [missingVectors] from [after], embeds `inputFor(item)` with
   /// [embedder] (outside every lock) and writes the vectors. [embedder]'s
   /// profile must be the location's ([ArgumentError] otherwise). An embedder
-  /// failure ends the call with the partial result.
+  /// failure ends the call with the partial result. An input that sets its own
+  /// [EmbeddingInput.visionTokensPerImage] is an [ArgumentError], as in
+  /// [RagIndex.add]; the vectors of earlier items stay written.
   Future<AnySyncBackfill> backfillVectors(
     AnySyncLocation location,
     RagEmbedder embedder, {
@@ -823,6 +825,17 @@ final class AnySyncAccount {
         // The app's own mistake in inputFor is its error, not the
         // embedder's (D18).
         final input = inputFor(item);
+        // So is an image budget of its own: the location's vectors all use the
+        // embedder's, and vectors of two budgets are not comparable.
+        if (input.visionTokensPerImage case final budget?) {
+          throw ArgumentError.value(
+            budget,
+            'visionTokensPerImage',
+            'The input for "${item.key}" sets its own image budget; a location '
+                'compares vectors of one budget, the embedder\'s. Set the '
+                'budget on the embedder and name it in the profile id',
+          );
+        }
         final List<double> vector;
         try {
           vector = await embedder.embedDocument(input);

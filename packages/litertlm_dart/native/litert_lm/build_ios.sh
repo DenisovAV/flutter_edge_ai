@@ -8,7 +8,7 @@
 #
 # Usage:
 #   ./build_ios.sh [ref]
-#   ./build_ios.sh 5a1cfa11       # v0.20.2 (the default)
+#   ./build_ios.sh a38b9962       # v0.21.0 (the default)
 
 set -euo pipefail
 
@@ -38,10 +38,10 @@ else
 fi
 
 # 2. Checkout version
-# v0.20.0. Build from an exact release commit. Since v0.20.0 the Metal
+# LiteRT-LM v0.21.0 (a38b9962). Since v0.20.0 the Metal
 # accelerator is compiled from the same tree and linked into libLiteRtLm, so
 # the old source/prebuilt accelerator mismatch cannot happen any more.
-DEFAULT_REF="5a1cfa11ddc9c46c81a9641224ab4204c1ae8f83"   # v0.20.2
+DEFAULT_REF="a38b9962f8f24a65b23d2d870770e43d7da2c8f6"   # v0.21.0
 TARGET_REF="${VERSION:-$DEFAULT_REF}"
 echo "Checking out $TARGET_REF..."
 git checkout -f "$TARGET_REF"
@@ -75,17 +75,13 @@ LITERTLM_KERNEL_WG_PATCH=0 bash "$SCRIPT_DIR/patch_c_api.sh" "$LITERT_LM_DIR"
 # 4. No prebuilt companion. Up to native-v0.19.1 this fetched Google's prebuilt
 # libGemmaModelConstraintProvider (FST tool-call constraints) for both slices and
 # checked its Constraint ABI against the source. From native-v0.20.0 the
-# tool-call constraints are built with LLGuidance from source (patch_c_api.sh
-# section 29), so libLiteRtLm links no provider and none ships; the checks after
-# the build refuse a libLiteRtLm that still names one. The LFS pull stays for
-# upstream's other prebuilt files a target of the tree may name; the provider it
-# also pulls is linked by nothing.
+# tool-call constraints are built with LLGuidance from source (upstream's only
+# provider from d5077e4e), so libLiteRtLm links no provider and none ships; the
+# checks after the build refuse a libLiteRtLm that still names one. From
+# d5077e4e upstream's prebuilt/ has no iOS directory at all; the LFS pull
+# stays harmless for a tree that has one.
 echo "Pulling LFS files..."
 git lfs pull --include="prebuilt/ios_arm64/*,prebuilt/ios_sim_arm64/*"
-grep -q 'enable_fst_constraints=false' .bazelrc || {
-  echo "ERROR: .bazelrc does not turn FST constraints off (patch_c_api.sh section 29); the build would link Google's prebuilt constraint provider." >&2
-  exit 1
-}
 
 verify_flutter_ios_strip() {
   local dylib="$1"
@@ -107,7 +103,8 @@ verify_flutter_ios_strip() {
 # 5. Build for iOS device (arm64)
 echo ""
 echo "=== Building for iOS device (arm64) ==="
-bazelisk build -c opt --strip=always --config=ios_arm64 '//c:libLiteRtLm.dylib'
+bazelisk build -c opt --strip=always --config=ios_arm64 \
+  --linkopt=-Wl,-headerpad_max_install_names '//c:libLiteRtLm.dylib'
 DEVICE_DIR="$SCRIPT_DIR/prebuilt/ios_arm64"
 mkdir -p "$DEVICE_DIR"
 cp bazel-bin/c/libLiteRtLm.dylib "$DEVICE_DIR/"
@@ -118,7 +115,8 @@ install_name_tool -add_rpath '@loader_path/../../..' "$DEVICE_DIR/libLiteRtLm.dy
 # 6. Build for iOS simulator (arm64)
 echo ""
 echo "=== Building for iOS simulator (arm64) ==="
-bazelisk build --config=ios_sim_arm64 '//c:libLiteRtLm.dylib'
+bazelisk build --config=ios_sim_arm64 \
+  --linkopt=-Wl,-headerpad_max_install_names '//c:libLiteRtLm.dylib'
 SIM_DIR="$SCRIPT_DIR/prebuilt/ios_sim_arm64"
 mkdir -p "$SIM_DIR"
 cp bazel-bin/c/libLiteRtLm.dylib "$SIM_DIR/"
@@ -147,7 +145,7 @@ echo "StreamProxy (simulator): OK"
 
 # 8. No companion libs. Up to native-v0.19.1 Google's prebuilt Gemma constraint
 # provider and Metal accelerator were copied here. From native-v0.20.0 the
-# tool-call constraints come from LLGuidance (patch_c_api.sh section 29), and
+# tool-call constraints come from LLGuidance (upstream since d5077e4e, patch_c_api.sh section 29 before), and
 # libLiteRtLm links the Metal accelerator in
 # (runtime/executor:default_static_gpu_accelerator), which LiteRT's
 # gpu_registry registers before it dlopens anything (0.20 migration decision
@@ -285,7 +283,7 @@ check_dlopened_frameworks() {
 }
 
 # No constraint provider, linked or named: the tool-call constraints are
-# LLGuidance's (patch_c_api.sh section 29). No `grep -q` (pipefail, see above).
+# LLGuidance's (upstream since d5077e4e, patch_c_api.sh section 29 before). No `grep -q` (pipefail, see above).
 check_no_constraint_provider() {
   local dir="$1" named
   require_library "$dir/libLiteRtLm.dylib"
@@ -301,12 +299,42 @@ check_no_constraint_provider() {
 # 9. Verify
 echo ""
 echo "=== Verification ==="
+# The Mach-O header must leave room for the install names and rpaths Native
+# Assets and `flutter test` write (upstream aec2e807 for its own //c:litert-lm,
+# LiteRT-LM #4965): a 64-byte pad fails install_name_tool on a long path. The
+# libLiteRtLm target here is this script's (or section 1's), not upstream's,
+# so it gets the flag through --linkopt and this check proves it took.
+check_header_room() {
+  # -headerpad_max_install_names reserves MAXPATHLEN (1024) bytes per dylib
+  # path command (LC_ID_DYLIB, LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB,
+  # LC_REEXPORT_DYLIB) and nothing for LC_RPATH (measured on the shipped
+  # dylibs). An LC_RPATH this script adds after the link
+  # (install_name_tool -add_rpath) takes its room from that padding, so the
+  # rpath commands' sizes are allowed for. A trial install_name_tool with a
+  # short name passes on the natural slack ld64 often leaves (the iOS device
+  # __text sits on a 16 KiB boundary), so the free space is measured instead.
+  local lib="$1" sizeofcmds text_offset slack required
+  sizeofcmds="$(otool -h "$lib" | awk 'NR == 4 { print $7 }')"
+  text_offset="$(otool -l "$lib" | awk '/sectname __text/ { f = 1 } f && $1 == "offset" { print $2; exit }')"
+  required="$(otool -l "$lib" | awk '
+    $1 == "cmd" { cmd = $2 }
+    $1 == "cmdsize" && (cmd == "LC_ID_DYLIB" || cmd == "LC_LOAD_DYLIB" || cmd == "LC_LOAD_WEAK_DYLIB" || cmd == "LC_REEXPORT_DYLIB") { n++ }
+    $1 == "cmdsize" && cmd == "LC_RPATH" { rp += $2 }
+    END { print n * 1024 - rp }')"
+  slack=$((text_offset - sizeofcmds - 32))
+  if [ -z "$sizeofcmds" ] || [ -z "$text_offset" ] || [ "$slack" -lt "$required" ]; then
+    echo "ERROR: $lib leaves $slack bytes after its load commands; -headerpad_max_install_names would leave at least $required (did the flag reach the link?)" >&2
+    exit 1
+  fi
+  echo "  $(basename "$lib"): header room $slack bytes (at least $required with -headerpad_max_install_names)"
+}
 echo "Device (ios_arm64):"
 ls -lh "$DEVICE_DIR/"
 nm -gU "$DEVICE_DIR/libLiteRtLm.dylib" | grep "litert_lm_engine_create" | head -1
 check_static_gpu_accelerator "$DEVICE_DIR"
 check_dlopened_frameworks "$DEVICE_DIR"
 check_no_constraint_provider "$DEVICE_DIR"
+check_header_room "$DEVICE_DIR/libLiteRtLm.dylib"
 for dylib in "$DEVICE_DIR"/*.dylib; do
   verify_flutter_ios_strip "$dylib"
 done
@@ -317,6 +345,7 @@ nm -gU "$SIM_DIR/libLiteRtLm.dylib" | grep "litert_lm_engine_create" | head -1
 check_static_gpu_accelerator "$SIM_DIR"
 check_dlopened_frameworks "$SIM_DIR"
 check_no_constraint_provider "$SIM_DIR"
+check_header_room "$SIM_DIR/libLiteRtLm.dylib"
 for dylib in "$SIM_DIR"/*.dylib; do
   verify_flutter_ios_strip "$dylib"
 done

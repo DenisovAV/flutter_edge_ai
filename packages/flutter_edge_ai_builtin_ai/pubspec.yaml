@@ -1,6 +1,6 @@
 name: flutter_edge_ai_builtin_ai
 description: "Opt-in flutter_edge_ai engine for the OS built-in model: Gemini Nano (Android), Apple Foundation Models (iOS/macOS), Windows AI Foundry, Chrome's Prompt API on Web."
-version: 0.4.4
+version: 0.6.0
 homepage: https://flutteredge.ai
 repository: https://github.com/DenisovAV/flutter_edge_ai/tree/main/packages/flutter_edge_ai_builtin_ai
 topics: [gemma, llm, gemini-nano, on-device, prompt-api]
@@ -21,7 +21,7 @@ resolution: workspace
 
 environment:
   sdk: '>=3.12.0 <4.0.0'
-  flutter: '>=3.44.0'
+  flutter: '>=3.47.0'
 
 dependencies:
   flutter:
@@ -33,10 +33,11 @@ dependencies:
   # 2.7.0 brought `HuggingFaceResolver.type`, which
   # `BuiltInAiHuggingFaceResolver` declares; 2.6.0 the engine-owned session
   # and chat SPI this version uses. 2.9.0 owns the close of every role
-  # (`closeModel`/`closeSession`).
-  flutter_edge_ai: ^2.9.0
+  # (`closeModel`/`closeSession`). 2.9.4 added a turn's exact end and metrics,
+  # `contextTokens`, `cloneSession` and `Message.videoFrames`.
+  flutter_edge_ai: '>=2.9.4 <2.10.0'
   # Supplies the whole native/web layer this package used to ship itself.
-  flutter_local_ai: ^0.4.1
+  flutter_local_ai: ^0.6.0
   meta: ^1.15.0
 
 dev_dependencies:

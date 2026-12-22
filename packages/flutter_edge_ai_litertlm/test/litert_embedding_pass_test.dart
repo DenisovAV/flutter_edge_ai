@@ -62,6 +62,7 @@ void main() {
     expect(info.dimension, 4);
     expect(info.maxInputTokens, 8);
     expect(info.modalities, {EmbeddingModality.text});
+    expect(info.requestVisionTokensPerImage, isNull);
   });
 
   test('an input exactly at the limit runs; one token more is refused with '

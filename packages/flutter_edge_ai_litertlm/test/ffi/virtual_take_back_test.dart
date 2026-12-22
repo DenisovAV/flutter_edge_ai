@@ -12,6 +12,7 @@ import 'package:flutter_edge_ai_litertlm/src/adapter/ffi_inference_model.dart';
 import 'package:litertlm_dart/bindings.dart';
 import 'package:litertlm_dart/internal_io.dart' hide ActivationDataType;
 import 'package:flutter_test/flutter_test.dart';
+
 import 'ffi_test_support.dart';
 
 void main() {
@@ -159,8 +160,8 @@ void main() {
   test('a stopped virtual audio turn is rewound with its exact exchange '
       'instead of rebuilt through the media preface', () async {
     final rewinds = <String?>[];
-    client.virtualRewindForTest = (conv, exchange, extraContext) async {
-      rewinds.add(exchange);
+    client.virtualRewindForTest = (conv, exchange) async {
+      rewinds.add(exchange.json);
       return StoppedTurnRewind.rewound;
     };
 
@@ -207,7 +208,7 @@ void main() {
       'ends', () async {
     final rewindStarted = Completer<void>();
     final finishRewind = Completer<void>();
-    client.virtualRewindForTest = (conv, exchange, extraContext) async {
+    client.virtualRewindForTest = (conv, exchange) async {
       rewindStarted.complete();
       await finishRewind.future;
       return StoppedTurnRewind.rewound;
@@ -240,7 +241,7 @@ void main() {
 
   test('cancelling the response subscription releases the next virtual send '
       'without the stopped-exchange timeout', () async {
-    client.virtualRewindForTest = (conv, exchange, extraContext) async =>
+    client.virtualRewindForTest = (conv, exchange) async =>
         StoppedTurnRewind.rewound;
 
     final handle = conversationHandle(

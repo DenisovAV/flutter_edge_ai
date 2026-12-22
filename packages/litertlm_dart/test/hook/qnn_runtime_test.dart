@@ -315,7 +315,7 @@ void main() {
         // dispatch is byte-identical.
         '0.19.1-c': '2.50.0',
         // LiteRT-LM v0.20.0 (LiteRT bf49eb62): the Qualcomm dispatch is built
-        // against QAIRT 2.52.0, the QNN runtime the hook fetches (decision D3).
+        // against QAIRT 2.52.0.
         '0.20.0': '2.52.0',
         // The Android archive changes in libLiteRtLm.so alone; its Qualcomm
         // dispatch is 0.20.0's file, carried over unchanged (QAIRT 2.52.0).
@@ -336,6 +336,22 @@ void main() {
         // The Android archive changes in libLiteRtLm.so alone (section 43);
         // its Qualcomm dispatch is 0.20.2's file, carried over unchanged.
         '0.20.2-a': '2.52.0',
+        // LiteRT-LM main 20a7fbbf (LiteRT a5d835ce pins QAIRT 2.52.1.261105,
+        // which Maven does not publish as qnn-runtime): the Qualcomm dispatch
+        // is built against the QAIRT 2.52.0.261104 SDK (LITERT_QAIRT_SDK), the
+        // release of the Maven 2.52.0 runtime the hook fetches.
+        '0.21.0-dev.20261205': '2.52.0',
+        '0.21.0-dev.20261205-a': '2.52.0',
+        // LiteRT-LM 9fb36391 keeps LiteRT a5d835ce: the Qualcomm dispatch is
+        // built against the same QAIRT 2.52.0.261104 SDK as 20261205's.
+        '0.21.0-dev.20261211': '2.52.0',
+        // LiteRT-LM d5077e4e moves LiteRT to 5d111371, which pins QAIRT
+        // 2.53.0.261127; Maven publishes qnn-runtime 2.53.0, so the hook
+        // fetches it and the dispatch is built against that release.
+        '0.21.0-dev.20261214': '2.53.0',
+        // LiteRT-LM v0.21.0 (a38b9962) pins LiteRT e12b78b3, which keeps
+        // QAIRT 2.53.0.261127.
+        '0.21.0': '2.53.0',
       };
       const bundle = liteRtLmNativeVersion;
       expect(
@@ -396,6 +412,24 @@ void main() {
       final second = promoteQnnCache(cacheRoot, aar);
       expect(second.path, first.path);
       expect(File('${second.path}/libQnnHtp.so').lastModifiedSync(), stamp);
+    });
+
+    test('the time of a cached file follows its content: an update of the '
+        'same size is seen by an install step that compares times', () {
+      DateTime timeOf(String entry, List<int> bytes) {
+        final dir = writeQnnCacheEntry(
+          Directory('${root.path}/cache'),
+          entry,
+          ['a.dll'],
+          () => {'a.dll': Uint8List.fromList(bytes)},
+          () => {},
+        );
+        return File('${dir.path}/a.dll').lastModifiedSync();
+      }
+
+      final first = timeOf('1', [1, 2, 3]);
+      expect(timeOf('2', [1, 2, 4]), isNot(first));
+      expect(timeOf('3', [1, 2, 3]), first);
     });
 
     test('an incomplete entry (a crash mid-write) is replaced', () {

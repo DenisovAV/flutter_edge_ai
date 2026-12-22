@@ -61,46 +61,30 @@ final class LiteRtEmbeddingBackend extends EmbeddingBackendProvider
   /// refused with `EmbeddingLoadException` when a model loads. Text vectors
   /// do not depend on it.
   ///
-  /// [requireWeightCache] (flutter_edge_ai_litertlm 1.14.0) concerns
-  /// EmbeddingGemma 2: with `true`, a load that would be cold on every start
-  /// is refused. Its engine writes weight caches into the app's cache
-  /// directory when it loads: on CPU XNNPack's `.xnnpack_cache`, one file per
-  /// tower (71 MB for the 270m, 385 MB for the 740m); on the GPU (Linux x64
-  /// since 1.19.0; Windows x64 and macOS arm64 on native-v0.19.0-a) ML
-  /// Drift's `…_mldrift_weight_cache.bin` and
-  /// `…_mldrift_program_cache.bin` for the text tower (68 MB and 9 MB for the
-  /// 270m), and XNNPack's for the 440m/740m vision and audio towers, which
-  /// run on CPU beside it. A cache the engine cannot create — a path too long
-  /// for the platform (Windows' 260-character MAX_PATH, which the GPU caches
-  /// cannot exceed either; a file name past 255 characters, UTF-8 bytes off
-  /// Windows), a directory this process cannot write to, or possibly no free
-  /// space at all — leaves the load working but cold: slower to load every
-  /// time and, on CPU, measured on the 270m, about 290 MB more memory. A
-  /// cache directory with characters outside ASCII on Windows (unless the
-  /// process's ANSI code page is UTF-8) is not measured: the GPU accelerator
-  /// cannot open its caches there, and from LiteRT-LM's source the engine
-  /// create likely fails too, on every backend, since it checks the cache
-  /// directory through the ANSI code page. By default no cache at all is a
-  /// printed warning. With `true` the load fails instead:
-  /// `getActiveEmbedder()` throws an `EmbeddingLoadException` naming the
-  /// cache directory, the length of the cache file path and the likely
-  /// causes, and no engine is left running. On the GPU a path the GPU caches
-  /// cannot be created at is refused before the engine is created. A disk that
-  /// fills while the CPU cache is being built is not covered: the engine
-  /// (XNNPack) then aborts the process in native code, and no flag can catch
-  /// that.
+  /// [requireWeightCache] concerns EmbeddingGemma 2. Its engine writes weight
+  /// caches into the app's cache directory when it loads: one
+  /// `.xnnpack_cache` file per tower on the CPU (71 MB for the 270m, 385 MB
+  /// for the 740m), and a `…_mldrift_weight_cache.bin` and a
+  /// `…_mldrift_program_cache.bin` for the text tower on the GPU (68 MB and
+  /// 9 MB for the 270m), beside the CPU caches of the vision and audio
+  /// towers. A cache the engine cannot create (a path past Windows'
+  /// 260 characters, a file name past 255, a directory the process cannot
+  /// write to, possibly a full disk) leaves the load working but slower
+  /// every time and, on the CPU, with about 290 MB more memory. On Windows
+  /// keep characters outside ASCII out of the cache directory's path.
   ///
-  /// The refusal needs no real cache file at all (on the GPU: neither ML
-  /// Drift file, or no XNNPack file for the CPU towers beside it); one
-  /// tower's file missing beside the others, or one of the two GPU files, is
-  /// a printed warning either way. It applies on CPU and
-  /// on the GPU, and on the NPU only to a load with declared audio, whose
-  /// tower runs on CPU (the NPU's text and vision towers write no cache). It
-  /// does not apply to `.tflite` embedders nor on the web, which keeps no
-  /// weight cache; a debug build says once when it does not apply. It takes
-  /// effect when an embedder is loaded: one already loaded is kept as it is
-  /// (for example after `FlutterEdgeAi.reset()` and `initialize` with the
-  /// other value).
+  /// By default a load that wrote no cache is a printed warning. With `true`
+  /// it fails: `getActiveEmbedder()` throws an `EmbeddingLoadException`
+  /// naming the cache directory, the length of the cache file path and the
+  /// likely causes, and no engine is left running. One file missing beside
+  /// the others is a warning either way. A disk that fills while a CPU cache
+  /// is being written ends the process in native code; no flag catches that.
+  ///
+  /// It applies on the CPU and the GPU, and on the NPU only to an audio
+  /// tower that runs on the CPU. It does not apply to `.tflite` embedders or
+  /// on the web, which keeps no weight cache; a debug build says so once. It
+  /// takes effect when an embedder is loaded: one already loaded is kept as
+  /// it is.
   const LiteRtEmbeddingBackend({
     this._visionTokensPerImage = 140,
     this._requireWeightCache = false,
@@ -241,13 +225,17 @@ Future<EmbeddingPassDescriptor<LiteRtLmEmbeddingConfig>> _describeBundle(
   final onGpu = placement.backend == PreferredBackend.gpu;
   // On the GPU only the text tower runs there: the pass names every tower the
   // container has cpu, and must not name one it lacks (create fails).
-  // On the NPU the 740m's audio tower, compiled for cpu/gpu only, must be
-  // named cpu whether or not audio is declared: with its backend NULL it runs
-  // on the NPU and engine create fails (L1, Galaxy S25 Ultra, 2026-11-04).
+  // On the NPU the per-SoC 740m's audio tower, compiled for cpu/gpu only,
+  // must be named cpu whether or not audio is declared: with its backend NULL
+  // it runs on the NPU and engine create fails (L1, Galaxy S25 Ultra,
+  // 2026-11-04). The Apple Core AI 740m declares its audio and vision
+  // encoders for the NPU alone (backend_constraint npu), where a cpu name
+  // fails create the same way: both stay NULL and run on the NPU.
   final onNpu = placement.target != null;
   final towers = onGpu || onNpu
       ? readLiteRtLmMediaTowersForCore(config.modelPath)
-      : (vision: false, audio: false);
+      : liteRtLmNoMediaTowers;
+  final audioOnCpu = towers.audio && !(onNpu && towers.audioOnNpuOnly);
   if (onGpu) {
     final bundle = LiteRtLmEg2Bundle.of(
       vision: towers.vision,
@@ -275,11 +263,10 @@ Future<EmbeddingPassDescriptor<LiteRtLmEmbeddingConfig>> _describeBundle(
       engine: _liteRtLm,
     );
   }
-  if (requireWeightCache && onNpu && !towers.audio) {
+  if (requireWeightCache && onNpu && !audioOnCpu) {
     noticeRequireWeightCacheNotApplied(
-      '$file runs on the ${placement.target} NPU, whose text and vision '
-      'towers write no weight cache, and it has no audio tower (which runs '
-      'on CPU)',
+      '$file runs on the ${placement.target} NPU, whose towers write no '
+      'weight cache, and it has no audio tower on the CPU',
     );
   }
   // The platform CACHE directory, not application support: iOS backs that up
@@ -303,18 +290,19 @@ Future<EmbeddingPassDescriptor<LiteRtLmEmbeddingConfig>> _describeBundle(
       },
       visionTokensPerImage: visionTokensPerImage,
       // The pass checks the cache on CPU and on the GPU, and on the NPU for
-      // declared audio only (see LiteRtLmEmbeddingConfig).
+      // an audio tower on the CPU only (see LiteRtLmEmbeddingConfig).
       requireWeightCache: requireWeightCache,
       npuTarget: placement.target,
       npuDispatchDir: placement.dispatchDir,
       gpu: onGpu,
       visionTowerOnCpu: onGpu && towers.vision,
-      audioTowerOnCpu: towers.audio,
+      audioTowerOnCpu: audioOnCpu,
+      audioTowerOnNpu: onNpu && towers.audio && towers.audioOnNpuOnly,
     ),
     // `settings_create(path, "cpu" | "gpu" | "npu", vision, audio)`: the text
     // tower on that backend. The vision and audio towers run with it (NULL,
     // D26), except on the GPU, where each present one is named cpu, and the
-    // 740m's audio on the NPU (cpu). The pass refuses to load rather than
+    // per-SoC 740m's audio on the NPU (cpu; the Core AI 740m's stays NULL). The pass refuses to load rather than
     // fall back, so this is what runs; the core API reports the text tower's.
     activeBackend: placement.backend,
   );

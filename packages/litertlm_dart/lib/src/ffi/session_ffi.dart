@@ -33,6 +33,8 @@ typedef SessionSettings = ({
   String? audioLoraPath,
   int? speculativeMode,
   double? speculativeLenience,
+  int? maxOutputTokens,
+  bool? applyPromptTemplate,
 });
 
 /// The outcome of a session call on the spawned isolate: [code] 0 and the
@@ -114,6 +116,18 @@ Future<SessionCallResult> createSessionOffMainIsolate({
       } finally {
         malloc.free(p);
       }
+    }
+    if (settings.maxOutputTokens case final maxTokens?) {
+      check(
+        'litert_lm_session_config_set_max_output_tokens',
+        b.litert_lm_session_config_set_max_output_tokens(config, maxTokens),
+      );
+    }
+    if (settings.applyPromptTemplate case final apply?) {
+      check(
+        'litert_lm_session_config_set_apply_prompt_template',
+        b.litert_lm_session_config_set_apply_prompt_template(config, apply),
+      );
     }
     if (settings.speculativeMode != null ||
         settings.speculativeLenience != null) {

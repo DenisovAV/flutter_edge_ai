@@ -19,20 +19,38 @@ import 'message.dart';
 /// before the engine exists.
 @immutable
 final class EmbeddingEngineConfig {
-  /// Throws [ArgumentError] for a [maxInputLength] below 1.
+  /// Throws [ArgumentError] for a [maxInputLength] below 1, a negative
+  /// [minVisionTokensPerImage], or one that
+  /// exceeds [visionTokensPerImage] (defaulting to 140 when unset).
   EmbeddingEngineConfig({
     required this.modelPath,
     this.cacheDir,
-    Backend? backend,
+    this.backend,
     this.visionBackend,
     this.audioBackend,
     this.visionTokensPerImage,
+    this.minVisionTokensPerImage,
     this.requireWeightCache = false,
     this.maxInputLength,
     this.activationDataType,
-  }) : backend = backend ?? const Backend.cpu() {
+  }) {
     if (maxInputLength case final length? when length < 1) {
       throw ArgumentError.value(length, 'maxInputLength', 'must be 1 or more');
+    }
+    if (minVisionTokensPerImage case final minTokens? when minTokens < 0) {
+      throw ArgumentError.value(
+        minTokens,
+        'minVisionTokensPerImage',
+        'must be 0 or more',
+      );
+    }
+    final effectiveMax = visionTokensPerImage ?? 140;
+    if (minVisionTokensPerImage != null &&
+        minVisionTokensPerImage! > effectiveMax) {
+      throw ArgumentError(
+        'minVisionTokensPerImage ($minVisionTokensPerImage) must be <= '
+        'visionTokensPerImage ($effectiveMax).',
+      );
     }
   }
 
@@ -47,24 +65,23 @@ final class EmbeddingEngineConfig {
   /// cache, and a given one is refused, as `EngineConfig.cacheDir` is.
   final String? cacheDir;
 
-  /// The text tower's backend. Natively: a per-SoC bundle runs on the NPU
-  /// only, a generic one never there; the GPU is taken where it was measured,
-  /// for the bundles measured there, and refused elsewhere (never moved to
-  /// the CPU). On the web: [Backend.gpu] (WebGPU) only — the CPU
-  /// (WebAssembly) path of the pinned `@litert-lm/core` 0.20.0 loads these
-  /// bundles but takes 110-225 s to load and 9-12 s per short text, so
-  /// `Backend.cpu`, the default, is refused there for speed, as is the
-  /// NPU.
-  final Backend backend;
+  /// The text tower's backend; null uses the platform default ([Backend.cpu]
+  /// natively, [Backend.gpu] on the web).
+  final Backend? backend;
 
   /// Null: images are not taken. Set: they are, and a bundle without a vision
   /// tower is refused. Natively the vision tower runs on the NPU beside an
-  /// NPU text tower and on the CPU otherwise; any other backend is refused.
-  /// On the web it runs on the text tower's backend, and another is refused.
+  /// NPU text tower, on the CPU or (macOS arm64, where it was measured) the
+  /// GPU beside a GPU text tower, and on the CPU otherwise; any other backend
+  /// is refused. On the web it runs on the text tower's backend, and another
+  /// is refused.
   final Backend? visionBackend;
 
   /// Null: audio is not taken. Set: it is, and a bundle without an audio
-  /// tower is refused. Natively the audio tower runs on the CPU only; on the
+  /// tower is refused. Natively the audio tower runs on the CPU, except on a
+  /// bundle that compiles it for the NPU alone (the Apple Core AI 740m),
+  /// where it runs on the NPU with the text tower; another backend is
+  /// refused. On the
   /// web on [Backend.gpu] (measured some 65 times faster than its WebAssembly
   /// CPU path) or [Backend.cpu].
   final Backend? audioBackend;
@@ -72,9 +89,23 @@ final class EmbeddingEngineConfig {
   /// Vision tokens per image: 140 (null) or 70.
   final int? visionTokensPerImage;
 
+  /// Smallest vision signature to prepare, in tokens per image: a request may
+  /// then ask for any budget from it up to [visionTokensPerImage]. 0 prepares
+  /// every signature up to [visionTokensPerImage]. Null prepares all of them
+  /// on the CPU and the GPU, and only the engine's own on the NPU and on the
+  /// web.
+  final int? minVisionTokensPerImage;
+
   /// Refuse a load that leaves no real weight cache behind, instead of
   /// warning. Native only: the web keeps no weight cache, and `true` is
-  /// refused there.
+  /// refused there. Checked on the CPU (XNNPack's caches); on the GPU (ML
+  /// Drift's caches of the text tower, and of the vision tower when it runs
+  /// there, `visionBackend: gpu`; a tower beside them on the CPU as on the
+  /// CPU); on the NPU only for an audio tower that runs on the CPU (a
+  /// per-SoC 740m). A tower on the NPU writes no cache this can check, so
+  /// the Apple Core AI 740m, whose towers all run on the NPU, is loaded
+  /// under the flag with nothing checked, as an NPU load without an audio
+  /// tower is.
   final bool requireWeightCache;
 
   /// The longest text input the engine must take, in tokens (Kotlin's and
@@ -124,7 +155,10 @@ EmbedderInput embedderInputOfContents(
           throw ArgumentError.value(contents, 'contents', 'has two audios');
         }
         audio = bytes;
-      case ImageFileContent() || AudioFileContent() || ToolResponseContent():
+      case ImageFileContent() ||
+          AudioFileContent() ||
+          VideoFramesContent() ||
+          ToolResponseContent():
         throw ArgumentError.value(
           part,
           'contents',

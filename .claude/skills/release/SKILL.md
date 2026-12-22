@@ -163,10 +163,10 @@ silently do the other thing.
         a rebuild changes: the release PR's review lists which of those cells
         were re-run on the shipped bytes and why the rest carry over
         (AGENTS.md Rule 8)
-        litertlm_dart released ALONE (from adapter 1.23.1, `^0.20.1+1`, it
+        litertlm_dart released ALONE (from adapter 1.25.0, `^0.21.0`, it
         reaches every app on a published adapter without an adapter release):
         the critical cells verified on its compatibility line (major.minor;
-        a run on any 0.20.x release not newer than the one published holds, rebuilds and upstream patches on
+        a run on any release of the line not newer than the one published holds, rebuilds and upstream patches on
         the line included; registry README "What pub.dev ships"), then
         `pin litertlm_dart` (refused unless the workspace adapter is the
         pinned one) and `generate`, then
@@ -202,9 +202,10 @@ silently do the other thing.
         updated where the prose drifted, `dart tool/check_skills.dart` green and
         `dart run skills_lint@0.5.3` green — backstop: rule 4 means the PRs in
         this release already did it
-[ ] 12e LiteTune version in authored docs matches the latest PyPI release; if it
-        moved, the documented prepare/tune/convert/verify/bundle commands were
-        checked against that release before updating the version
+[ ] 12e LiteTune in authored docs: a pinned commit still resolves and is not yet
+        in a release (else switch to the release), or the named version is
+        PyPI's latest; a moved version or a pin switch had the documented
+        prepare/tune/convert/verify/bundle commands checked against it first
 [ ] 12c after merge: firebase-hosting-merge run == success (not just triggered)
 ```
 
@@ -292,7 +293,7 @@ and verify each prerequisite on pub.dev before its dependants; workspace
 resolution and dry-run do not prove the declared hosted floor exists.
 
 The same holds for LiteRT-LM: publish `litertlm_dart` → `flutter_edge_ai_litertlm`
-(`litertlm_dart: ^0.20.1+1` from 1.23.1) → `flutter_edge_ai_speech` (depends on both), each verified on
+(`litertlm_dart: ^0.21.0` from 1.25.0) → `flutter_edge_ai_speech` (depends on both), each verified on
 pub.dev before the next.
 
 If yes → bump pub plugin version, publish to pub.dev. Always true for a release.
@@ -491,8 +492,8 @@ later ones on it, not the native build):
 | File | Field |
 |------|-------|
 | `packages/litertlm_dart/pubspec.yaml` | the build number (`0.20.0` → `0.20.0+1` → `0.20.0+2`; a new upstream LiteRT-LM version starts bare: `0.20.1`). |
-| `packages/flutter_edge_ai_litertlm/pubspec.yaml` | the `litertlm_dart` constraint: `^0.20.1+1` from adapter 1.23.1 (exact pins up to 1.23.0). The adapter imports litertlm_dart's internal libraries (`internal.dart`, `internal_io.dart`, `internal_web.dart`) and re-exports some of their names, so no litertlm_dart 0.20.x may break an adapter on pub.dev that allows it: those libraries, the public API it calls, the names it re-exports, the error texts its hints match, and what litertlm_dart needs from core's Android plugin (manifest entries, the NPU dispatch directory). A published adapter keeps resolving every later 0.20.x, so a new adapter with a raised floor does not repair a break; a change that cannot keep this must not be published as 0.20.x. Raise the floor when the adapter starts using something a newer litertlm_dart adds or lists a change only a newer one has (one built on `0.19.1+2` did not compile against `0.19.1+1`, which had no `internal_web.dart`). Before publishing a litertlm_dart, build every published adapter that allows it against it (a scratch app with a `dependency_overrides` path to the new litertlm_dart, `flutter analyze`). |
-| `packages/litertlm_dart/README.md` and `skills/litertlm-dart-setup/SKILL.md` | the caret floor in the install line (`^0.20.1+1`) and the `'>=… <next upstream patch'` stay-on-one-build line. |
+| `packages/flutter_edge_ai_litertlm/pubspec.yaml` | the `litertlm_dart` constraint: `^0.21.0` from adapter 1.25.0 (`^0.20.2+1` from 1.24.0, `^0.20.1+1` from 1.23.1, exact pins up to 1.23.0). The adapter imports litertlm_dart's internal libraries (`internal.dart`, `internal_io.dart`, `internal_web.dart`) and re-exports some of their names, so no litertlm_dart 0.21.x may break an adapter on pub.dev that allows it (the same held for 0.20.x): those libraries, the public API it calls, the names it re-exports, the error texts its hints match, and what litertlm_dart needs from core's Android plugin (manifest entries, the NPU dispatch directory). A published adapter keeps resolving every later 0.21.x, so a new adapter with a raised floor does not repair a break; a change that cannot keep this must not be published as 0.21.x. Raise the floor when the adapter starts using something a newer litertlm_dart adds or lists a change only a newer one has (one built on `0.19.1+2` did not compile against `0.19.1+1`, which had no `internal_web.dart`). Before publishing a litertlm_dart, build every published adapter that allows it against it (a scratch app with a `dependency_overrides` path to the new litertlm_dart, `flutter analyze`). |
+| `packages/litertlm_dart/README.md` and `skills/litertlm-dart-setup/SKILL.md` | the caret floor in the install line (`^0.21.0`). |
 
 Publish order: `litertlm_dart` → `flutter_edge_ai_litertlm` → `flutter_edge_ai`
 (its package skills name the adapter's catalog and web setup) →
@@ -845,7 +846,7 @@ flutter test integration_test/litertlm_native_tools_test.dart -d macos   # and e
 
 Host tests cannot see this, and neither can the litertlm smoke suite: it never
 passes a tool, so it never builds a tool-call constraint. From native-v0.20.0
-those are LLGuidance's, compiled into libLiteRtLm (`patch_c_api.sh` §29, §31);
+those are LLGuidance's, compiled into libLiteRtLm (`patch_c_api.sh` §29 up to native-v0.21.0-dev.20261211; from native-v0.21.0-dev.20261214 upstream's only provider);
 up to native-v0.19.1 they came from Google's prebuilt
 `libGemmaModelConstraintProvider`, and a mismatch between it and the runtime we
 build segfaulted on the first tool call — `CompositeLogitMask::Apply`, no Dart
@@ -1114,29 +1115,52 @@ change in front of your eyes; only reading closes it.
 Skills live only in `flutter_edge_ai`, so a fix to any of them is one publish of
 core. That is why they are all there rather than in the packages they describe.
 
-### 12e. Verify the documented LiteTune version
+### 12e. Verify the documented LiteTune version or pin
 
-The fine-tuning codelab pins a LiteTune version in prose, while `pip install
-litetune` resolves from PyPI. Check PyPI on every release so the instructions do
-not silently remain on an obsolete CLI:
+The fine-tuning codelab (step 4 README and the site's Step 4) installs
+LiteTune either from PyPI (`pip install litetune==X.Y.Z`) or
+from a pinned GitHub commit (`litetune @ git+https://github.com/DenisovAV/litetune@<sha>`)
+while the fix it needs is in no release yet. From 2026-12-15 it pinned
+`67309eb6`, the merge commit of litetune #189, because 0.11.2's
+`verify --scorer tool-call` stops with `failed_harness` on LiteRT-LM 0.20;
+since 2026-12-16 it installs `litetune==0.12.0`, the first release with that
+fix, and pins nothing. Check both on every release:
 
 ```bash
 curl -fsSIL https://litetune.dev | grep -E '^HTTP/.* 200'
-LITETUNE_LATEST=$(curl -fsSL https://pypi.org/pypi/litetune/json | \
-  python3 -c 'import json,sys; print(json.load(sys.stdin)["info"]["version"])')
+LITETUNE_LATEST=$(curl -fsSL https://pypi.org/pypi/litetune/json | python3 -c 'import json,sys; print(json.load(sys.stdin)["info"]["version"])')
 printf 'PyPI LiteTune: %s\n' "$LITETUNE_LATEST"
-grep -rnEi --include='*.md' --exclude-dir=build \
-  'litetune +v?[0-9]+\.[0-9]+\.[0-9]+' codelabs website packages docs
-grep -rnF --include='*.md' --exclude-dir=build \
-  'https://litetune.dev' packages website codelabs docs
+grep -rnEiI --exclude-dir=build --exclude-dir=node_modules --exclude-dir=.dart_tool --exclude-dir=.git --exclude-dir=.gradle 'litetune( +v?|==)[0-9]+\.[0-9]+\.[0-9]+' .
+grep -rnFI --exclude-dir=build --exclude-dir=node_modules --exclude-dir=.dart_tool --exclude-dir=.git --exclude-dir=.gradle 'https://litetune.dev' .
+LITETUNE_PINS=$(grep -rhoEI --exclude-dir=build --exclude-dir=node_modules --exclude-dir=.dart_tool --exclude-dir=.git --exclude-dir=.gradle 'DenisovAV/litetune@[0-9a-f]{40}' . | sort -u | cut -d@ -f2)
+[ -n "$LITETUNE_PINS" ] || echo 'pins: none'
+printf '%s\n' "$LITETUNE_PINS" | while read -r pin; do [ -n "$pin" ] || continue; printf 'pin %s vs v%s: ' "$pin" "$LITETUNE_LATEST"; curl -fsSL "https://api.github.com/repos/DenisovAV/litetune/compare/v$LITETUNE_LATEST...$pin" | python3 -c 'import json,sys; print(json.load(sys.stdin)["status"])' 2>/dev/null || echo 'MISSING: the pinned commit or the tag does not resolve'; done
 ```
 
-Every current-version claim must equal `$LITETUNE_LATEST`; historical release
-notes may retain the version they describe. If the PyPI version moved, do not
-only replace the number: verify the documented `prepare`, `tune`, `convert`,
-`verify`, and `bundle` commands and their options against that exact release.
-The HTTP check must succeed, every current version claim must match PyPI, and at
-least one current README/docs fine-tuning entry must link directly to
+The greps search every file of the repository, not only Markdown (code
+comments that name an old version are historical). The last two commands
+print `pins: none` when the docs pin no commit, else one line per pinned commit:
+
+- `ahead` (or `diverged`): the pin has commits the latest release lacks. Keep
+  the pin; the docs must say why PyPI is not used, and the version they name
+  is the one to avoid, not a current claim.
+- `behind` or `identical`: the latest release contains the pin. Replace the
+  pin with that release (`pip install litetune==$LITETUNE_LATEST`), after
+  checking the documented `prepare`, `tune`, `convert`, `verify` and `bundle`
+  commands against it and re-running the step's verify (the pin exists because
+  of a verify failure).
+- `MISSING`: read curl's error line above it first. A GitHub 403 (rate
+  limit), no network or an empty `PyPI LiteTune:` line is not a verdict: fix
+  that and run the block again. Only a 404 for the pin means the commit is gone
+  (force-push) or the tag name changed, and that is a blocker: the codelab's
+  install line no longer works.
+
+Without a pin (`pins: none`), every current-version claim, the
+`pip install litetune==` line included, must equal `$LITETUNE_LATEST`;
+historical notes may keep the version they describe. If the PyPI version moved,
+do not only replace the number: check the documented commands and their
+options against that exact release. The HTTP check must succeed, and at least
+one current README/docs fine-tuning entry must link directly to
 [litetune.dev](https://litetune.dev) as the easy fine-tuning source. The GitHub
 repository may be a secondary source link.
 

@@ -27,8 +27,7 @@ want, and the platform owns the weights.
 > Microsoft's own model, Phi-4-mini: the same calls, a different model. **Linux
 > has no OS built-in model** — there `availability()` reports
 > `unavailableDeviceUnsupported` and you fall back to a downloaded model
-> (see [the fallback pattern](#the-fallback-pattern)). Windows runs Phi Silica
-> since 0.3.0; a Windows build that could not resolve the Windows App SDK
+> (see [the fallback pattern](#the-fallback-pattern)). A Windows build that could not resolve the Windows App SDK
 > reports `unavailableDeviceUnsupported` too.
 
 Availability is a runtime property of the device/OS/browser — never assume it at
@@ -42,8 +41,8 @@ engines your app uses:
 
 ```
 dependencies:
-  flutter_edge_ai: ^2.9.3
-  flutter_edge_ai_builtin_ai: ^0.4.4   # OS/browser built-in AI
+  flutter_edge_ai: ^2.9.4
+  flutter_edge_ai_builtin_ai: ^0.6.0   # OS/browser built-in AI
 ```
 
 ```dart
@@ -58,18 +57,12 @@ await FlutterEdgeAi.initialize(
 > **Android:** the package's native layer, `flutter_local_ai`, declares
 > `minSdk 26` (the ML Kit GenAI / AICore floor) — raise your app's
 > `android/app/build.gradle(.kts)` `minSdk` to 26 or the manifest merger fails.
-> It needs Kotlin 2.3.21 (for ML Kit's metadata). Since 0.2.0 it no longer
-> applies the Kotlin Gradle Plugin itself (Flutter's Gradle plugin applies
-> `kotlin-android` to a plugin that does not), but it still puts KGP 2.3.21 on
-> its buildscript classpath. On AGP 9, `android.builtInKotlin=true` fails for
-> any app with a plugin that still applies KGP itself, which is nearly every
-> app today (`shared_preferences`, `background_downloader`): keep
-> `android.builtInKotlin=false`, which is what Flutter's migrator writes.
+> It needs Kotlin 2.3.21. On AGP 9 keep `android.builtInKotlin=false`, which is
+> what Flutter's migrator writes: `true` fails for any app with a plugin that
+> applies the Kotlin Gradle Plugin itself, which is nearly every app.
 >
-> **Apple:** since 0.3.0 this package is no longer a Flutter plugin; its native
-> layer is `flutter_local_ai`, which builds from iOS 13.0 / macOS 12.0. A macOS
-> app below 12.0 fails at `pod install`, and CI that runs a frozen
-> `pod install --deployment` has to re-lock `Podfile.lock` once.
+> **Apple:** iOS 13.0 / macOS 12.0 or later. A macOS app below 12.0 fails at
+> `pod install`.
 >
 > **Windows:** nothing to configure to build — see the package README's
 > Windows setup for the environment switches and runtime requirements.
@@ -168,47 +161,29 @@ await session.close();
 
 ## Capabilities & limits
 
-The structured-output behavior below requires core 2.6.0 and
-`flutter_edge_ai_builtin_ai` 0.4.0. Response formats are wired, but every
-built-in platform remains refused until its qualification run passes, as
-listed below.
-
 | Feature | Android (Gemini Nano) | iOS / macOS (Apple FM) | Windows (Phi Silica) | Web (Chrome Prompt API) |
 |---------|------------------------|-------------------------|----------------------|--------------------------|
 | Streaming | ✅ | ✅ | ⚠️ one final chunk | ✅ |
 | Function calling | ✅ prompt-based | ✅ prompt-based | ✅ prompt-based | ✅ prompt-based |
-| Vision (image input) | ✅ | ⚠️ OS 27 + an OS 27 SDK only (not device-verified); text-only on OS 26 | ❌ | ❌ |
-| Audio · Thinking · LoRA | ❌ | ❌ | ❌ | ❌ |
+| Vision (image input) | ✅ | ⚠️ OS 27 + an OS 27 SDK only; text-only on OS 26 | ❌ | ❌ |
+| Audio · Video · Thinking · LoRA | ❌ | ❌ | ❌ | ❌ |
 | `sizeInTokens` | ✅ native count | ✅ on OS 26.4+, built with Xcode 26.4+ (estimate otherwise) | ❌ estimate | ✅ `measureContextUsage` |
 | `maxOutputTokens` | ✅ | ✅ | ❌ ignored | ❌ ignored (warns once) |
 
 - **Function calling is prompt-based** — tool definitions are woven into the
-  prompt by core `InferenceChat` on every platform. Apple's native tool calling
+  prompt by core `InferenceChat` on every platform. Native tool calling (Apple Foundation
+  Models, and experimentally Gemini Nano 4 on compatible Android devices in
+  on-device-only sessions)
   remains available through the experimental `BuiltInAiModel.localAiModel` /
   `BuiltInAiSession.localAiSession` escape hatch. On Web, Chrome's native
   Prompt-API tool use is still experimental, so it also uses the prompt path.
   Gemini Nano handles single-turn calls; multi-turn agent chaining is not
   supported on Web (see [Agent Skills](/docs/agent)).
-- **Response formats are wired but not enabled on any built-in platform.** Read
-  `model.structuredOutputSupport` or call
-  `model.refusalFor(format)` before opening a session. Apple Foundation Models,
-  Chrome's Prompt API and Phi Silica all return
-  `StructuredOutputSupport.none(...)` until their own qualification run passes.
-  Android always refuses because ML Kit GenAI exposes schemas only as
-  compile-time types. Consequently `openSession` /
-  `openChat(responseFormat: ...)` currently throw
-  `ResponseFormatUnsupportedException` on every built-in platform. Structured
-  APIs exposed directly by `flutter_local_ai` remain reachable through the
-  experimental escape hatch.
-
-Where a platform is eventually enabled, replies use
-`StructuredDelivery.buffered` (one complete chunk) and enforce `type`,
-`properties`, `required`, `items`, `minItems`, `maxItems` and string `enum`
-values. `model.refusalFor(format)` can still reject a non-string enum, `null`, an
-array without `items`, or (on Apple) an object with no properties. Apple also
-refuses `responseFormat` together with `maxOutputTokens`;
-`refusalFor(format)` cannot report that pair because it does not receive the
-output cap.
+- **Response formats are refused on every built-in platform.** `openSession` and
+  `openChat` with `responseFormat:` throw `ResponseFormatUnsupportedException`;
+  `model.structuredOutputSupport` and `model.refusalFor(format)` say so before you
+  open a session. The structured APIs of `flutter_local_ai` itself are reachable
+  through the experimental escape hatch.
 - **`sizeInTokens` on Apple needs two things at once.**
   `SystemLanguageModel.tokenCount` is `@available(iOS 26.4, macOS 26.4)`, so the
   declaration is missing from earlier SDKs entirely — a build on Xcode 26.1
@@ -217,9 +192,43 @@ output cap.
 
 - **Windows and web are text-only.** `supportImage: true` there fails when the
   model is created, not when the first image is sent.
-- **Edge:** measured on Edge 151 (macOS) with Phi-4-mini — streaming, stopping
-  and `measureContextUsage` work through the same calls, and the context window
-  is 9216 tokens. Function calling on Phi-4-mini has not been tested.
+- **Edge** runs Phi-4-mini with a context window of 9216 tokens; streaming,
+  stopping and `measureContextUsage` work through the same calls.
+
+## What a turn reports, and copying a chat
+
+| | Android (Gemini Nano) | iOS / macOS (Apple FM) | Windows (Phi Silica) | Web (Prompt API) |
+|---|---|---|---|---|
+| `lastTurnEnd` | `stopped` and `closed` only | `stopped` and `closed` only | `stopped` and `closed` only | `stopped` and `closed` only |
+| `lastTurnMetrics` | `timeToFirstToken` only | `timeToFirstToken` only | null: the reply comes whole | `timeToFirstToken` only |
+| `contextTokens()` | null | null | null | the browser's count |
+| `chat.clone()` | ✅ | ✅ | ❌ `UnsupportedError` | ❌ `UnsupportedError` |
+
+The OS models give no finish reason and no token counts for a turn. A turn that
+ran to its end therefore has a null `lastTurnEnd`, also when `maxOutputTokens`
+cut it, and the token counts and the speed in `lastTurnMetrics` are always null.
+`timeToFirstToken` runs from the start of the turn to the first text, including
+any wait for another session's turn on the same model and leaving out the
+messages added before the turn. A stopped, closed or failed turn has no metrics.
+Cancelling a turn's stream stops the model too, as `stopGeneration()` does.
+
+`clone()` opens a second OS session with the same options and gives it a
+snapshot of the conversation. After a turn, `flutter_local_ai`'s native host
+holds the messages queued for the next one (Android: its transcript past the
+turn's start; Apple: `pendingText` and `pendingImages`), exports no snapshot
+while it holds them (`SESSION_HAS_PENDING_INPUT`) and has no call that takes
+them back: clone a chat before you add the next message, or it throws
+`UnsupportedError`. A chat with no turn yet is copied with its queued
+messages. A message that reached the native host only in part (its image was
+added, its text failed), or input the host still holds after a failed turn, is a
+`StateError` until the next turn. While Apple's model still unwinds a stopped turn,
+`clone()` waits up to 5 seconds, then throws `flutter_local_ai`'s
+`LocalAiSessionBusyException`. `contextTokens()` throws `StateError` while a
+turn of the session runs.
+
+Refused with `UnsupportedError` on every platform: `thinkingTokenBudget`,
+`visualTokenBudget`, `repetitionPenalty`, `toolChoice` or `allowedTools` for one
+message, and `Message.withVideo`.
 
 ## Web setup
 
@@ -237,8 +246,7 @@ There is **no CDN `<script>` tag** — the Chrome Prompt API is a browser global
 - **Microsoft Edge:** open `edge://flags`, enable **Prompt API for on-device
   language model** and restart. The model is Phi-4-mini, not Gemini Nano, and
   needs Windows 10/11 or macOS 13.3+, 20 GB free disk and 5.5 GB VRAM; it
-  downloads on first use (about 5 minutes on a fast connection). Verified on
-  stable Edge 151 on macOS. Edge Dev 154–155 exposes the API but cannot run the
+  downloads on first use. Some Edge Dev builds expose the API but cannot run the
   model ([MSEdgeExplainers#1392](https://github.com/MicrosoftEdge/MSEdgeExplainers/issues/1392)).
 
 `BuiltInAi.availability()` reports `unavailableDeviceUnsupported` on any

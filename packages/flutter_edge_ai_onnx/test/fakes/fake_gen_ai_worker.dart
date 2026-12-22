@@ -111,6 +111,7 @@
 // - `adapterUnloadFailure`: every unload throws a [StateError] with this
 //   message, as ORT-GenAI refuses an adapter still in use.
 // Turn script:
+// - `echoOptions`: the turn's search options come first, as JSON;
 // - `dropGenerator`: the session's "generator" is dropped when the turn is
 //   settled, as a failed rewind drops it; the next turn creates it again.
 // - `throwMessage`: the turn throws a [StateError] with this message.
@@ -389,6 +390,11 @@ class _ScriptedEngine implements GenAiWorkerEngine {
       generated++;
     }
 
+    if (script?['echoOptions'] == true) {
+      emit(jsonEncode(turn.searchOptions));
+      generated++;
+    }
+
     var stopped = false;
     for (final chunk in chunks) {
       if (delayMs > 0) {
@@ -472,6 +478,14 @@ class _ScriptedEngine implements GenAiWorkerEngine {
     // Deterministic zero-native token count — good enough for lifecycle
     // assertions, which only care about the reply round-tripping.
     return (text.length / 4).ceil();
+  }
+
+  /// Ten tokens a turn.
+  @override
+  int? contextTokens({int? sessionId}) {
+    final turns = _turns[sessionId] ?? 0;
+    if (_generators.contains(sessionId)) return turns * 10;
+    return turns == 0 ? 0 : null;
   }
 
   @override

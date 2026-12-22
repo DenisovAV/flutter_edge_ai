@@ -15,7 +15,7 @@ language model trained on the decision can decide too
 
 <Warning>
 
-Experimental since `flutter_edge_ai` 2.4.0. Every type and member is
+Experimental. Every type and member is
 `@experimental`: names and behaviour may change in a minor release, and code
 that uses them gets the analyzer warning `experimental_member_use`. Add
 `// ignore_for_file: experimental_member_use` to the files that use it.
@@ -38,7 +38,7 @@ What works today, by engine package:
 |---|---|---|---|
 | `flutter_edge_ai_litertlm` | Yes: EmbeddingGemma 2 (`.litertlm`) and EmbeddingGemma 1 or Gecko (`.tflite`), native and web | Yes, native on the CPU and the GPU. Refused on the NPU (its executor rolls back one token only), on GPU_ARTISAN and on the web (no scoring in `@litert-lm/core`) | No provider |
 | `flutter_edge_ai_onnx` | Yes: a `.onnx` embedder with its tokenizer, natively on the hosts `flutter_edge_ai_onnx` supports (macOS arm64, Linux x64, Windows x64 and arm64, Android arm64, iOS arm64), and on the web for WordPiece (MiniLM-family) models only | No: the engine has no option scoring | No provider |
-| `flutter_edge_ai_llama` | Yes: a GGUF embedder, native only (the web is refused) | No: the engine has no option scoring | No provider |
+| `flutter_edge_ai_llama` | Yes: a GGUF embedder, native and web (WebAssembly CPU and WebGPU) | No: the engine has no option scoring | No provider |
 | `flutter_edge_ai_mediapipe` | No: no embedding backend | No: no scoring call in the package | No provider |
 | `flutter_edge_ai_builtin_ai` | No: no embedding API | No: the built-in AI APIs return no logits | No provider |
 
@@ -59,15 +59,14 @@ What works today, by engine package:
 
 ```
 dependencies:
-  flutter_edge_ai: ^2.9.3
-  flutter_edge_ai_litertlm: ^1.24.1 # EmbeddingGemma 2 (.litertlm) and 1 (.tflite); option scoring
+  flutter_edge_ai: ^2.9.4
+  flutter_edge_ai_litertlm: ^1.25.0 # EmbeddingGemma 2 (.litertlm) and 1 (.tflite); option scoring
   # flutter_edge_ai_embeddings: ^2.3.3 # for a .tflite or ONNX embedder (EmbeddingGemma 1,
   #   Gecko, ...): its tokenizer, registered with embeddingTokenizers: [GemmaEmbeddingTokenizers()]
 ```
 
 Any embedding model works: `EmbeddingModel.createDecider` is implemented once in
-core over `embed`, so every embedding backend has it. The numbers on this page
-are EmbeddingGemma 2 text 270m (`embeddinggemma-2-text-270m.litertlm`).
+core over `embed`, so every embedding backend has it.
 
 ## Quick start
 
@@ -217,11 +216,9 @@ decider over the same options for spoken requests, with
 
 ## Measured accuracy
 
-All numbers: Google's int4 `embeddinggemma-2-text-270m.litertlm` through
-LiteRT-LM 0.18.0's EmbeddingEngine on a CPU (Apple M4 Pro), the decider's
-sentence similarity prompt, CLINC150 (its own out-of-scope rows as "none of
-these"). The measurement code is the one this API reproduces numerically;
-English, one-sentence requests.
+All numbers: `embeddinggemma-2-text-270m.litertlm` on the CPU, English
+one-sentence requests from CLINC150, with its own out-of-scope rows as "none of
+these". Measure your own options before you rely on a threshold.
 
 | Setting | Result |
 |---|---|
@@ -232,7 +229,7 @@ English, one-sentence requests.
 | 2–20 options, linear, cross-fit, 10 examples | 90–94 % of in-scope answered, ≤ 0.6 % error on them, 92–99 % of out-of-subset and 98–99.8 % of CLINC out-of-scope refused |
 | 150 options, linear, cross-fit, 5 / 10 / 30 examples | out-of-scope refused 89 / 90 / 94 %; error on answered 6.0 / 3.8 / 3.1 % |
 | Linear, fixed cosine 0.875, 2–20 options, 5–10 examples | about as good as the cross-fit for this file and prompt |
-| Tiny Island (the example app): 184 actions, centroid, a description and 4 examples each; 144 held-out paraphrases (141 English, 3 German) and 30 out-of-scope requests; EmbeddingGemma 2 text 270m, macOS CPU | cross-fit: 93.8 % answered, 3.0 % error on them, 30 of 30 out-of-scope refused. `fromLabelled(maxError: 0.05)`, two folds: 98.6 / 100 % answered, 4.2 / 4.2 % error (6 of 143 answers wrong over both), 30 of 30 refused; `linear` gave the same answers and adds 15 s to the fit |
+| Tiny Island (the example app): 184 actions, centroid, a description and 4 examples each; 144 held-out paraphrases (141 English, 3 German) and 30 out-of-scope requests; EmbeddingGemma 2 text 270m | cross-fit: 93.8 % answered, 3.0 % error on them, 30 of 30 out-of-scope refused. `fromLabelled(maxError: 0.05)`, two folds: 98.6 / 100 % answered, 4.2 / 4.2 % error (6 of 143 answers wrong over both), 30 of 30 refused |
 
 Which inputs are answered and refused depends only on the abstain signal and
 its threshold, the same for both methods; the error on the answered ones was
@@ -255,66 +252,31 @@ options and Google Decision Maker's `title: <option> | text:` candidates:
 | Tiny Island (740m), typed requests: right / answered at a 5 % error budget | 0.896 / 74 % | 0.958 / 93 % |
 | Tiny Island (740m), spoken requests (audio): right / answered | 0.592 / 18 % | 0.772 / 54 % |
 
-On HWU64 classification was ahead with every method, and so it is not best
-everywhere. Not measured yet: requests longer than a sentence, a large set in
-languages other than English, and accuracy on a phone or an NPU.
+Sentence similarity is not best everywhere: on HWU64 classification was ahead
+with every method.
 
 ## Speed
 
-`choose` costs one embedding plus one dot product per candidate.
+`choose` costs one embedding plus one dot product per candidate. The embedding
+dominates: on a desktop CPU with EmbeddingGemma 2 text 270m it takes 30–50 ms,
+and the scoring stays under 2 ms with 2000 options. `createDecider` embeds one
+input per option description and example, one after another, so 150 options take a
+few seconds. Store the fitted decider
+([Store and restore](#store-and-restore)) instead of creating it at every start.
 
-Measured on an Apple M4 Pro (macOS 26.5.1), EmbeddingGemma 2 text 270m on the
-CPU, the example app's `integration_test/decider_benchmark_test.dart` (debug
-build), zero-shot options from descriptions, two runs of 60 `choose` calls per
-N; medians:
+`centroid` fits nothing more. `linear` adds a fit, on an isolate of its own:
 
-| Options | `createDecider` | `choose`: embedding | `choose`: scoring, debug | scoring loop, release (AOT) |
-|---|---|---|---|---|
-| 10 | 0.35–0.41 s | 37–43 ms | 0.03 ms | 0.005 ms |
-| 150 | 5.2–5.8 s | 42–44 ms | 0.12–0.14 ms | 0.09 ms |
-| 500 | 22–27 s | 73–76 ms | 0.64–0.72 ms | 0.29 ms |
-| 2000 | 96–119 s | 33–53 ms | 1.4–1.6 ms | 1.2 ms |
-
-The embedding of the input dominates, and it does not depend on N: the fastest
-single query took 30–31 ms at every N. The N = 500 rows were slower in both runs
-(fastest query 47–62 ms), which this run does not explain. `createDecider` embeds
-one input per option, one after another (35–60 ms each). Phones and NPUs are not
-measured yet.
-
-Fitting `linear` (softmax regression, float64 L-BFGS on an isolate of its
-own) on an Apple M4 Pro, release (AOT) build:
-
-| Options × examples | Fit |
+| Options × examples | Fit on a desktop |
 |---|---|
-| 2 × 10 | 4 ms |
 | 10 × 10 | 0.1 s |
-| 20 × 10 | 0.3 s |
-| 50 × 10 | 1.9 s |
-| 150 × 5 / 10 / 30 | 7.2 / 16.4 / 50 s |
+| 50 × 10 | 2 s |
+| 150 × 5 / 10 / 30 | 7 / 16 / 50 s |
 
-`centroid` fits nothing; its default cross-fit took 0.2 s at 150 × 30. The
-optimiser keeps a history of 20 pairs of parameter-sized vectors: about
-2 · 20 · (768 · C + C) · 8 bytes — 37 MB at 150 options, ~0.5 GB at 2000 —
-on top of the inputs.
+It also needs memory: about 37 MB at 150 options and 0.5 GB at 2000, on top of
+the inputs.
 
-On web there is no isolate to spare: the fit runs on the page's thread in
-slices of 4 ms and yields to the event loop between them (and checks the
-cancel token there), so the page keeps drawing and taking input while it
-fits. Measured on an Apple M4 Pro in Chrome 155 (headless), release builds
-(`flutter build web`, dart2js and `--wasm`), synthetic unit rows (768
-dimensions, 10 per option), cross-fit calibration; two runs:
-
-| Options × 10 | `centroid` fit, dart2js / wasm | `linear` fit, dart2js / wasm | Longest gap between ticks of a 16 ms timer, `linear` (`centroid`) |
-|---|---|---|---|
-| 10 | 5–16 / 8 ms | 46–48 / 60–63 ms | 20–22 ms (fit shorter than a tick) |
-| 50 | 15–17 / 17–18 ms | 0.89–0.91 / 1.04–1.05 s | 20–24 ms (15–18 ms) |
-| 150 | 113–114 / 121–129 ms | 10.2–10.8 / 11.4–11.8 s | 20–23 ms (21–23 ms) |
-
-Run without yielding, the same fits held the page for their whole length —
-10.1–11.0 s (dart2js) and 11.4–11.7 s (wasm) at 150 `linear`; the yields
-cost less than the run-to-run spread (±2 %). The web fit computes the same
-numbers as the VM: `test/web/decider_web_test.dart` holds it to the VM's
-results in the browser.
+On the web the fit runs on the page's thread in slices of 4 ms and yields to the
+event loop between them, so the page keeps drawing while it fits.
 
 ## Many decisions over one input
 
@@ -422,15 +384,16 @@ their install names and, natively, their sizes in bytes — file names and
 sizes, not the bytes themselves, so install new weights under a new name (on
 web, where core does not read sizes, the names alone). A decider fitted on the
 CPU file is refused on a per-SoC NPU bundle with
-`DeciderSpaceMismatchException`: EmbeddingGemma 2's NPU vectors against its
-CPU file's measured cosine 0.83 on average for short texts, rising to 0.995 at
-400 words, and 0.86–0.88 for images. A decider fitted on at least one image
+`DeciderSpaceMismatchException`: EmbeddingGemma 2's NPU vectors are not its CPU
+file's. A decider fitted on at least one image
 (an option example or a labelled request) also carries the embedder's image
 budget — EmbeddingGemma 2 encodes an image into 140 tokens, or 70 with
 `LiteRtEmbeddingBackend(visionTokensPerImage: 70)`, and the same photo gives
 another vector under the other budget — so it is refused at the other budget
 too; a decider fitted on text alone is not, and an embedder widened to images
-does not move its space. A malformed or newer artifact, or one
+does not move its space. All images of a decider use the embedder's budget: an
+option example, a labelled request or an input with its own
+`EmbeddingInput.visionTokensPerImage` throws `ArgumentError`. A malformed or newer artifact, or one
 that contradicts itself, is a `FormatException`. Media examples are not stored
 (their count is); a restored option lists its text examples.
 
@@ -494,14 +457,13 @@ option `choose` gains in a later release reaches `decide` as a new field of
 `InferenceModel.createDecider(question:, options:, calibration:)` is the other
 kind of decider: a small LLM trained on one question and its options lists
 them in a prompt and scores each option's id as its reply
-(`DeciderMethod.optionScoring`). `flutter_edge_ai_litertlm` 1.16.0 implements
-it for `.litertlm` models on the CPU backend, on native platforms, and 1.19.1
-on the GPU too; on the NPU and on the web `createDecider` throws
-`DeciderUnsupportedException`.
+(`DeciderMethod.optionScoring`). `flutter_edge_ai_litertlm` implements it for
+`.litertlm` models on native platforms, on the CPU and the GPU; on the NPU and on
+the web `createDecider` throws `DeciderUnsupportedException`.
 
 The model is an ordinary generative `.litertlm`, tuned for the decision by
-[LiteTune](https://pypi.org/project/litetune/) 0.5.0 or later. When its verify
-passes, `litetune bundle` writes a `litetune.decision` section into the file:
+[LiteTune](https://pypi.org/project/litetune/). After a `litetune verify` that
+passed or was inconclusive, `litetune bundle --verify-manifest` writes a `litetune.decision` section into the file:
 the question, the options, the softmax temperature and the abstain threshold
 fitted for it. Pass the question and the trained options, and take the rest
 from the file with `InferenceDeciderCalibration.fromModel()`:
@@ -527,14 +489,13 @@ final answer = await decider.choose(
 );
 ```
 
-LiteTune's `bundle` (0.5.0 through 0.9.1) prints only the `options:` part of that call
-(`model.createDecider(options: [...])`); add the `question:`, which its
-`contract.json` and the section carry, and the `fromModel()` calibration.
+`litetune bundle` prints only the `options:` part of that call; add the
+`question:`, which its `contract.json` and the section carry, and the
+`fromModel()` calibration.
 
-LiteTune 0.6.0 also records in the section how the runtime scored the options
-(`method`). A file from it needs `flutter_edge_ai` 2.5.2: `rewind`, one session
-rewound after each option, is what this release does; `fresh_engine`, an
-Engine per option (LiteTune's rule for Qwen 3.5), is refused by name.
+The section also records how LiteTune scored the options (`method`). `rewind` is
+what `createDecider` does; a file with `fresh_engine`, LiteTune's method for
+Qwen 3.5, is refused by name.
 
 The call must match the decision, because the temperature and the threshold
 mean nothing for another question or another option list:
@@ -555,12 +516,7 @@ mean nothing for another question or another option list:
 
 Each decision renders the prompt with the model's own chat template, prefills
 it once, and scores every option on its shortest unique prefix, rewinding to
-the prompt between options. Before the first decision on a loaded model, a
-debug or profile build checks that this LiteRT-LM scores right after a prefill
-with the whole prompt (LiteRT-LM 0.18.0 dropped the prompt's second-to-last
-token, #3561; the 0.19 native build carries the fix). An engine that still
-scores the 0.18 way, or whose scores are not repeatable, is refused rather
-than guessed. An input whose prompt does not fit the model's `maxTokens` is
+the prompt between options. An input whose prompt does not fit the model's `maxTokens` is
 refused with `DeciderInputTooLongException`, never truncated, and a decision
 that cannot fit even with a
 one-character input is refused when the decider is created. A cancel stops a
@@ -601,60 +557,24 @@ that contains a chat template's control text (`<start_of_turn>`,
 `<end_of_turn>`, `<bos>`, …) is refused with `ArgumentError`: the model was
 never trained on such a prompt.
 
-**Measured.** On an Apple M4 Pro CPU, with LiteTune's golden packs (24
-held-out rows each, google/gemma-3-270m-it tuned by LiteTune, int8): emotion
-(Choice, 6 options), SST-2 (Noul) and SST-5 (Score, 5 levels). The prompt's
-tokens equal LiteTune's on every row; the top option is the PyTorch
-reference's on 24, 23 and 21 rows, the others near-ties on which LiteTune's
-own run disagrees with the reference too; a decision takes 120–190 ms
-(median). LiteTune measured the same
-method on a server CPU at 0.38 s for 6 options, 5.0 s for 55 and 7.2 s for 151:
-one scoring pass per option, against one embedding whatever the number of
-options for an embedding decider. So a language-model decider is for a few
-options that are a property of the text (a tone, an emotion, yes or no, a
-level), and an embedding decider for many options by topic.
+**When to use which.** A language-model decider makes one scoring pass per
+option, an embedding decider one embedding whatever the number of options. With
+Gemma 3 270M a decision over two to six options takes 120–190 ms on a desktop CPU;
+over 55 options, seconds. So use a language-model decider for a few options that
+are a property of the text (a tone, an emotion, yes or no, a level), and an
+embedding decider for many options by topic.
 
 **The scoring self-check.** In a debug or profile build, the first
-`createDecider` on a model runs LiteRT-LM's scoring self-check: it checks
-that this LiteRT-LM scores right after a prefill with the whole prompt
-(LiteRT-LM #3561, fixed in 0.19) and refuses an engine whose scores do not
-repeat bit for bit or change after a rewind. A release build does not run it;
-the pinned native build passed the self-check on every engine it ran on
-(LiteRT-LM 0.19 on the CPU, Apple Metal, Adreno 830, a Tesla T4 and an Arc
-B390; the decision measurements below do not cover the last two), so the first
-decision does not pay for it. Run the decider once
-in debug on the hardware you ship to, above all on a GPU nobody measured: a
-refusal there is one a release build would not report.
+`createDecider` on a model checks that the engine's scores repeat exactly and do
+not change after a rewind, and refuses an engine where they do not. A release
+build skips the check. Run the decider once in debug on the hardware you ship to:
+a refusal there is one a release build would not report.
 
-**On the GPU.** Load the model with `preferredBackend: PreferredBackend.gpu`
-and the decider scores there. The GPU does not compute the CPU's scores
-exactly, and the temperature and threshold in the file were fitted by LiteTune
-on CPU probabilities. In a debug build the self-check runs on the GPU as on
-the CPU, and it passed on every GPU below. Measured on a
-long-dialogue Noul decision (is the customer back about the same problem?),
-the bundles tuned by LiteTune, `InferenceDeciderCalibration.fromModel()`:
-Gemma 3 270M on 300 rows, Qwen3 1.7B and Gemma 4 E2B on 60 rows each.
-
-| GPU | Gemma 3 270M | Qwen3 1.7B | Gemma 4 E2B |
-|---|---|---|---|
-| iPhone 17 Pro (Metal) | top option = CPU 291/300; 0.840 → 0.857 | 59/60; 0.917 → 0.900 | 59/60; 0.933 → 0.917 |
-| Galaxy S25 Ultra (Adreno 830) | 292/300; 0.840 → 0.840 | 59/60; 0.917 → 0.900 | 59/60; 0.933 → 0.917 |
-| Mac mini M5 Pro (Metal) | 293/300; 0.840 → 0.850 | 59/60; 0.917 → 0.900 | 60/60; 0.933 → 0.933 |
-
-"Top option = CPU" counts the rows on which the GPU's top option is the same
-device's CPU one; the balanced accuracy is the CPU's, then the GPU's. On the
-CPU both phones chose what the Mac chose on every row. Every row is a Noul
-question, which never abstains: a threshold fitted on the CPU (a Choice
-decider's `abstainBelow`) is not checked against GPU probabilities.
-
-Not measured as decisions: Mali GPUs (Android's other GPU path), Linux GPUs (Vulkan),
-Windows GPUs (DirectX 12), Linux and Windows CPUs, the NPU (refused), memory
-and battery. The GPU is not limited to the GPUs above: a decider scores on
-any GPU the model loaded on, and a model loaded without `preferredBackend`
-tries the GPU first, so on those devices it scores on a GPU nobody measured.
-The self-check catches scores that do not repeat or rewinds that change
-them; it cannot tell repeatable but wrong scores from right ones. For the
-calibration as LiteTune fitted it, load the model with
+**On the GPU.** Load the model with `preferredBackend: PreferredBackend.gpu` and
+the decider scores there. A model loaded without `preferredBackend` tries the GPU
+first. The GPU's scores differ a little from the CPU's, so a near-tie can come out
+differently, and the temperature and threshold in the file were fitted on CPU
+probabilities. For the calibration as LiteTune fitted it, load the model with
 `preferredBackend: PreferredBackend.cpu`.
 
 ## Decision model files
@@ -740,10 +660,10 @@ questions only: `noul` and `score` throw `ArgumentError`.
 
 | Failure | Thrown |
 |---|---|
-| `InferenceModel.createDecider`: a blank question, an option with examples, a calibration value out of range or a `noneOption` that is not an option, or any of them other than the model was trained with; no options, duplicate ids, an option with nothing to embed, a calibration the options or labelled rows cannot support, an unknown `among` id, a model without installed files or a backend and no `embedderId` | `ArgumentError` |
+| `InferenceModel.createDecider`: a blank question, an option with examples, a calibration value out of range or a `noneOption` that is not an option, or any of them other than the model was trained with; no options, duplicate ids, an option with nothing to embed, a calibration the options or labelled rows cannot support, an unknown `among` id, a model without installed files or a backend and no `embedderId`; an embedding decider's example, labelled row or input with its own `visionTokensPerImage` | `ArgumentError` |
 | A language-model decider's input that is empty or contains a chat template's control text | `ArgumentError` |
 | A decider's input longer than its model's window (a language-model decider: a prompt longer than `maxTokens`), never truncated | `DeciderInputTooLongException` |
-| `DeciderInput.context` to a decider without `supportsContext` (none in this release); `among` to one without `supportsAmong`; an input modality not in `capabilities.modalities` | `DeciderUnsupportedException` |
+| `DeciderInput.context` to a decider without `supportsContext` (no decider has it yet); `among` to one without `supportsAmong`; an input modality not in `capabilities.modalities` | `DeciderUnsupportedException` |
 | `InferenceModel.createDecider` on a model whose engine does not score options (every model on the web), a file without a `litetune.decision` section or with one this release does not read, the NPU or a model that reports no backend, a tokenizer that splits the options otherwise than the calibration saw, a decision that cannot fit the model's `maxTokens`, an engine whose scoring self-check gives no answer; a language-model decider's engine returning scores that are not log-probabilities; `toArtifact()` on a decider with nothing to store | `DeciderUnsupportedException` |
 | `DeciderMethod.optionScoring` given to `EmbeddingModel.createDecider` | `ArgumentError` |
 | `DecisionModel.createDecider`: a Choice without options, a Noul whose options are not empty or `no`, `yes`, a Score whose options, when given, are not its levels with texts, more than `maxOptions` options or `maxLevels` levels | `ArgumentError` |

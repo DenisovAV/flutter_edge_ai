@@ -8,18 +8,18 @@
 # hand. `dart run bin/registry.dart pub-check` compares it with
 # pub.dev. See README.md, "What pub.dev ships".
 packages:
-  flutter_edge_ai_litertlm: 1.24.1
-  flutter_edge_ai_speech: 0.7.4
+  flutter_edge_ai_litertlm: 1.25.0
+  flutter_edge_ai_speech: 0.8.0
 # A catalog package listed here has a catalog pub.dev does not ship yet: it has
 # no pin and its models stay off the site. `pin <package>` removes it.
 unreleased_catalogs:
   - flutter_edge_ai_mediapipe
-litertlm_dart: 0.20.2+1
-native_release: native-v0.20.2-a
+litertlm_dart: 0.21.0
+native_release: native-v0.21.0
 archives:
-  android_arm64: 2c6135d8c54244ef760d7d30e46d5176baf348343a2896a99af70d2f51bfbf83
-  ios_arm64: 90a42ad65687e2dfae26865f371848ea5eb1c89675e2d78c598323dddccd1f6b
-  linux_arm64: 3a3315fbe9e549fadc644642fec46271ac33ec7a3c96c9f3e316de948ddd7201
-  linux_x64: 6ed62f668096b59f8cf11c7dccf207f2d7b98d88368e09bcc219ec282df87e27
-  macos_arm64: 0cb3448eb74600b42eba921605f01cdc0279cc431e67afdaf1b520f0ab7cbf32
-  windows_x64: fcfe630ee9b89bac26139a5f54141b8b9b825fc75f020317f83d1cd5cec00143
+  android_arm64: f18931335a7ccb45f4e4a39de1e9b49f8b8c4c5ecea06244a61bfb395d9256eb
+  ios_arm64: 7946657e140cc07496c36320e9442b9d764abf3b8bcfdec78063fa80c3ca58ae
+  linux_arm64: 51cd2060b536adec744a04e33b52fdbead09806db9699a9521308f2b0beb0e19
+  linux_x64: 91680ad7c7f795b4315ba974fe1143f7784364559ea7ca64599e882281f5135d
+  macos_arm64: 82450363fb74b90a059e26d5c55057cbcad08699ddc9a1d7a946369dbd50e1fb
+  windows_x64: 9c43703f0a2c6d85717c70488ba69917aa1c11eacea476fb438d779554e0e30b

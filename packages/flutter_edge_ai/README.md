@@ -28,7 +28,10 @@ runtimes and stores your app uses.
 - **Multimodal:** image and audio input on the models that support it.
 - **Function calling** and **thinking mode** on the models that support them.
 - **CPU, GPU and NPU** backends — Qualcomm on Android and Linux arm64, Google
-  Tensor and MediaTek on Android (all opt-in), and Intel on Windows.
+  Tensor and MediaTek on Android (all opt-in), and Intel on Windows; on Linux
+  x64 and Windows x64, opt-in `nvidia_npu`, an NVIDIA RTX GPU (compute
+  capability 8.6–8.9 or 12.x) through TensorRT-RTX, which compiles a generic
+  `.litertlm` on the device at its first load.
 - **Embeddings and on-device RAG:** text, image and audio embeddings (EmbeddingGemma 2 and 1, Gecko, ONNX models — [models](https://flutteredge.ai/docs/models)) with nine task types, stored in Qdrant Edge or SQLite + `sqlite-vec`, payload filters included.
 - **Speech:** on-device STT, TTS and a push-to-talk voice loop.
 - **Agent skills:** `SKILL.md` tools the model invokes through function calling.
@@ -43,7 +46,7 @@ Core registers no engine. Add `flutter_edge_ai` plus what your app needs:
 |---|---|
 | Run any `.litertlm` model, and LiteRT embeddings | [`flutter_edge_ai_litertlm`](https://pub.dev/packages/flutter_edge_ai_litertlm) |
 | Run `.task` / `.bin` models (MediaPipe; mobile and web; maintenance-only upstream, prefer `.litertlm`) | [`flutter_edge_ai_mediapipe`](https://pub.dev/packages/flutter_edge_ai_mediapipe) |
-| Run GGUF chat and native EmbeddingGemma 2 text embeddings through llama.cpp | [`flutter_edge_ai_llama`](https://pub.dev/packages/flutter_edge_ai_llama) |
+| Run GGUF chat and EmbeddingGemma 2 text embeddings (native; web from 0.4.0) through llama.cpp | [`flutter_edge_ai_llama`](https://pub.dev/packages/flutter_edge_ai_llama) |
 | Run ONNX models — text generation and embeddings | [`flutter_edge_ai_onnx`](https://pub.dev/packages/flutter_edge_ai_onnx) |
 | Use the model built into the OS or browser | [`flutter_edge_ai_builtin_ai`](https://pub.dev/packages/flutter_edge_ai_builtin_ai) |
 | Tokenizers for text embeddings (needed for `.tflite` / `.onnx` embedders; an EmbeddingGemma 2 `.litertlm` carries its own) | [`flutter_edge_ai_embeddings`](https://pub.dev/packages/flutter_edge_ai_embeddings) |
@@ -63,7 +66,7 @@ Core registers no engine. Add `flutter_edge_ai` plus what your app needs:
 | llama.cpp (`.gguf`) ³ | ✅ | ✅ ⁴ | ✅ | ✅ ⁴ | ✅ | ✅ |
 | Built-in AI | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 
-¹ Web `.litertlm` runs on `@litert-lm/core` 0.20.0: text, function calling and thinking, and images and audio with Gemma 4 E2B's GPU export loaded with `supportImage`/`supportAudio` (without them an image or audio message throws `UnsupportedError`).
+¹ Web `.litertlm` runs on `@litert-lm/core` 0.21.0: text, function calling and thinking, and images and audio with Gemma 4 E2B's GPU export loaded with `supportImage`/`supportAudio` (without them an image or audio message throws `UnsupportedError`).
 
 ² CPU only: a GPU `.task` does not load on iOS; use a `.litertlm` for the iOS GPU.
 
@@ -82,8 +85,8 @@ ONNX is `x86_64` only. Details, GPU backends and per-feature limits:
 
 ```yaml
 dependencies:
-  flutter_edge_ai: ^2.9.3
-  flutter_edge_ai_litertlm: ^1.24.1   # or any other engine from the table
+  flutter_edge_ai: ^2.9.4
+  flutter_edge_ai_litertlm: ^1.25.0   # or any other engine from the table
 ```
 
 Core 2.9.1 needs Flutter 3.47 (Dart 3.13); an app on Flutter 3.44 to 3.46
@@ -422,6 +425,21 @@ Engines that can report an end use `TurnEnd.endOfSequence`, `outputLimit`,
 that cannot distinguish them. A structured session reports every
 non-`endOfSequence` end as `IncompleteStructuredOutputException`.
 
+After a turn, `chat.lastTurnEnd` says how it ended, `chat.lastTurnMetrics` has
+its tokens, time to first token and decode speed, and `chat.contextTokens()` is
+the number of tokens in the context. Each is null where the engine does not
+report it. `chat.clone()` copies a chat with its history and context on an engine
+that supports it; another throws `UnsupportedError`:
+
+```dart
+await chat.generateChatResponse();
+if (chat.lastTurnEnd == TurnEnd.outputLimit) print('cut at maxOutputTokens');
+print('${chat.lastTurnMetrics?.tokensPerSecond} tokens/s');
+print('${await chat.contextTokens()} of ${chat.maxTokens} tokens');
+
+final branch = await chat.clone(); // independent; close both
+```
+
 `getActiveModel` returns the same model while the active model and its
 arguments stay the same. Another model, or other arguments, builds a new one
 and closes the previous handle. A model whose `close()` has started is not
@@ -479,9 +497,10 @@ type and the field's path, such as `messages[3].images[0]`; the path changes
 when a message is deleted, so build the reference from a content hash of the
 bytes such as SHA-256 (not `bytes.hashCode`, which hashes the object), or the
 path plus an id new for each save. Decoding is strict: an unknown format
-version, a missing or an extra key is a `FormatException`. A transcript with a
-`Message.narration` is format version 2 (2.9.2), which older builds refuse;
-without one it stays version 1.
+version, a missing or an extra key is a `FormatException`. The codec writes the
+lowest version that holds the messages: 3 with a video (2.9.4), 2 with a
+`Message.narration` (2.9.2), else 1. It reads all three; an older build refuses
+a version it does not know.
 
 A tool call's `Message.narration` (2.9.2) is what the model wrote before the
 call in the same turn. It reaches the model on replay through core's prompt
@@ -585,7 +604,7 @@ per platform, embedding and speech models:
 Core 2.5.0 lets embedding providers accept self-contained `.gguf` files without
 a separate tokenizer. The opt-in `LlamaEmbeddingBackend` in
 `flutter_edge_ai_llama` 0.0.3 runs native EmbeddingGemma 2
-text embeddings through llamadart. Give GGUF its own RAG vector profile;
+text embeddings through llamadart (in the browser too from 0.4.0). Give GGUF its own RAG vector profile;
 equal dimensions do not make GGUF and LiteRT vectors interchangeable.
 `flutter_edge_ai_embeddings` supplies tokenizers only and owns no runtime.
 Providers declare capabilities with

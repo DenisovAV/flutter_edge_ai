@@ -82,6 +82,7 @@ base class WebModelSession extends InferenceModelSession {
     WebChatTemplate? template,
     int? maxImages,
     Duration previousCallWait = const Duration(seconds: 30),
+    WebModelSession Function(WebModelSession source)? onClone,
   }) : this._(
          backend: backend,
          onClose: onClose,
@@ -94,6 +95,7 @@ base class WebModelSession extends InferenceModelSession {
          maxImages: maxImages,
          preformatted: _formatsByHand(modelType, fileType),
          previousCallWait: previousCallWait,
+         onClone: onClone,
        );
 
   WebModelSession._({
@@ -108,6 +110,7 @@ base class WebModelSession extends InferenceModelSession {
     required int? maxImages,
     required bool preformatted,
     required this.previousCallWait,
+    required this.onClone,
   }) : _preformatted = preformatted,
        _conversation = WebConversation(
          // A message core wrote the markers into carries them already, so the
@@ -158,6 +161,10 @@ base class WebModelSession extends InferenceModelSession {
   final ModelType modelType;
   final ModelFileType fileType;
   final VoidCallback onClose;
+
+  /// How the owning model opens another session with this one's options; null
+  /// without a model.
+  final WebModelSession Function(WebModelSession source)? onClone;
   final bool supportImage; // Enabling image support
   final bool supportAudio; // Enabling audio support (Gemma 3n E4B)
   StreamController<String>? _controller;
@@ -201,9 +208,13 @@ base class WebModelSession extends InferenceModelSession {
 
   /// Refuses a user message with an image without [supportImage] or audio
   /// without [supportAudio] ([ArgumentError]). A reply of the model that the
-  /// chat replays is taken as text.
+  /// chat replays is taken as text. A video is refused ([UnsupportedError]):
+  /// MediaPipe takes images and audio only.
   @override
   void validateMessage(Message message) {
+    if (message.videoFrames.isNotEmpty) {
+      throw UnsupportedError('MediaPipe does not support video input');
+    }
     if (!message.isUser) return;
     if (message.hasImage && !supportImage) {
       throw ArgumentError('This model does not support images');
@@ -524,9 +535,9 @@ base class WebModelSession extends InferenceModelSession {
       try {
         _backend.cancel(run.call);
       } catch (e) {
-        if (kDebugMode) {
-          edgeAiLog('[WebModelSession] cancel error: $e');
-        }
+        // Release builds too: a generation the cancel missed keeps running.
+        // ignore: avoid_print
+        print('[flutter_edge_ai_mediapipe] WARNING: a cancel failed: $e');
       }
     }
   }
@@ -549,6 +560,26 @@ base class WebModelSession extends InferenceModelSession {
       closed: () => isClosing,
       completed: () => TurnEnd.endOfSequence,
     );
+  }
+
+  /// A session with this one's options and a copy of its conversation, a
+  /// message not sent yet included: MediaPipe keeps nothing between calls, so
+  /// the conversation is the whole context.
+  @override
+  Future<InferenceModelSession> cloneSession() async {
+    final clone = onClone;
+    if (clone == null) return super.cloneSession();
+    // A call stopped before it started takes its user turn back as it ends.
+    await Future.wait([
+      for (final run in _runs)
+        if (run.done && !run.started) run.ended.future,
+    ]);
+    _requireOpen();
+    final copy = clone(this);
+    copy._conversation.copyTurnsOf(_conversation);
+    copy._systemInstructionSent = _systemInstructionSent;
+    copy._systemInstructionPending = _systemInstructionPending;
+    return copy;
   }
 
   @override

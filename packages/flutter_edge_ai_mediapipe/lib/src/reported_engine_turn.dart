@@ -21,6 +21,14 @@ import 'package:flutter_edge_ai/engine.dart';
 /// turn that runs to its end reports what [completed] returns, called once
 /// the text has ended, so it can read a record the engine writes at the end
 /// of the turn. `end` completes after the text has closed.
+///
+/// `metrics` completes with it: MediaPipe reports no numbers of a turn, so it
+/// holds only the time to the first text, clocked from this call, the turn's
+/// start: a wait for another session's turn is in it, input added before the
+/// turn is not, except on iOS, which processes that input inside the turn.
+/// It is null for a turn that failed, was stopped or closed, or wrote no text.
+/// `exactEnd` is left out: MediaPipe ends a reply the same way when the model
+/// finished it and when the context window cut it.
 EngineTurn reportedEngineTurn(
   Stream<String> text, {
   required bool Function() stopped,
@@ -30,6 +38,9 @@ EngineTurn reportedEngineTurn(
   required TurnEnd Function() completed,
 }) {
   final end = Completer<TurnEnd>();
+  final clock = Stopwatch()..start();
+  Duration? firstText;
+  var failed = false;
 
   // A session already closed when the turn starts fails it with its own
   // error; that is not a close during the turn.
@@ -60,9 +71,13 @@ EngineTurn reportedEngineTurn(
   out = StreamController<String>(
     onListen: () {
       source = text.listen(
-        out.add,
+        (chunk) {
+          if (chunk.isNotEmpty) firstText ??= clock.elapsed;
+          out.add(chunk);
+        },
         onError: (Object error, StackTrace stack) {
           if (isContextLimit?.call(error) ?? false) {
+            failed = true;
             out.addError(error, stack);
             unawaited(endAs(TurnEnd.contextLimit));
             return;
@@ -70,6 +85,7 @@ EngineTurn reportedEngineTurn(
           if (isCloseError?.call(error) ?? false) {
             closeSeen = true;
           } else if (!stopped() && !closedNow()) {
+            failed = true;
             out.addError(error, stack);
             return;
           }
@@ -93,5 +109,17 @@ EngineTurn reportedEngineTurn(
       }
     },
   );
-  return EngineTurn(text: out.stream, end: end.future);
+  return EngineTurn(
+    text: out.stream,
+    end: end.future,
+    metrics: end.future.then(
+      (how) =>
+          failed ||
+              firstText == null ||
+              how == TurnEnd.stopped ||
+              how == TurnEnd.closed
+          ? null
+          : TurnMetrics(timeToFirstToken: firstText),
+    ),
+  );
 }

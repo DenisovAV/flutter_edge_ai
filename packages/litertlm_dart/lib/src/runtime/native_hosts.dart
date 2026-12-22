@@ -99,6 +99,16 @@ const liteRtLmEmbeddingGpuMeasured = <String, Set<LiteRtLmEg2Bundle>>{
   },
 };
 
+/// The [liteRtLmEmbeddingGpuAbis] hosts where an EmbeddingGemma 2 vision tower
+/// has run on the GPU beside a GPU text tower (`visionBackend: gpu`; LiteRT-LM
+/// leaves the tower's own backend unset and runs it on the main one). macOS
+/// arm64: the 740m on an M5 Pro (Metal, macOS 27.0.1, this release's native
+/// build, 2026-12-15): four sample images in 51-65 ms each against
+/// 606-797 ms with the vision tower on the CPU beside it, image cos 0.9974-
+/// 0.9989 to the all-CPU 740m. Elsewhere the vision tower runs on the CPU beside a GPU text
+/// tower and a GPU one is refused until it is measured there.
+const liteRtLmEmbeddingGpuVisionAbis = {'macos_arm64'};
+
 /// The hosts where `preferredBackend: gpu` for a generic EmbeddingGemma 2
 /// bundle is refused with an `EmbeddingLoadException`
 /// (`liteRtLmEmbeddingGpuRefusal`) instead of running anywhere: a host whose

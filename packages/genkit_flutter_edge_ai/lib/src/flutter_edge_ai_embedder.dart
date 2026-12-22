@@ -48,7 +48,11 @@ Embedder<FlutterEdgeAiEmbedderOptions> createFlutterEdgeAiEmbedder({
       final downloads = MediaDownloads(client: httpClient, cancel: cancel);
       final List<gemma.EmbeddingInput> inputs;
       try {
-        inputs = await convertDocuments(request.input, downloads);
+        inputs = await convertDocuments(
+          request.input,
+          downloads,
+          visionTokensPerImage: options?.visionTokensPerImage,
+        );
       } finally {
         downloads.close();
       }

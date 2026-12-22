@@ -52,8 +52,8 @@ engines your app uses:
 
 ```
 dependencies:
-  flutter_edge_ai: ^2.9.3
-  flutter_edge_ai_mediapipe: ^1.3.3   # MediaPipe .task engine
+  flutter_edge_ai: ^2.9.4
+  flutter_edge_ai_mediapipe: ^1.4.0   # MediaPipe .task engine
 ```
 
 ```dart
@@ -75,6 +75,9 @@ your app uses both formats — the registry routes each model to the right one.
 > the `Podfile` **and** the Runner's iOS Deployment Target in Xcode, and use
 > `use_frameworks! :linkage => :static` (MediaPipe ships static xcframeworks).
 > Android needs no extra setup — the MediaPipe Gradle deps are bundled.
+>
+> **Images:** `.task` models take images on Android and Web. On iOS, opening a chat
+> with `supportImage: true` fails; use a `.litertlm` model there.
 
 ## Install a `.task` model
 
@@ -133,6 +136,26 @@ to every session, and a later session that asks for others gets a one-time
 warning. A stop, a close or a cancelled response stream ends only that
 session's turn.
 
+## What a turn reports
+
+Core's optional calls on MediaPipe, from `flutter_edge_ai_mediapipe` 1.4.0:
+
+| | Android and iOS | Web |
+|---|---|---|
+| `chat.lastTurnEnd` | `stopped`, `closed`, and `contextLimit` for an input that did not fit; null for a reply that ran to its end | `stopped`, `closed`; null for a reply that ran to its end |
+| `chat.lastTurnMetrics` | `timeToFirstToken` only: from the start of the turn to its first text, with any wait for another session's turn on the same model and without the input added before the turn, except on iOS, which processes that input inside the turn; on Android a chat's token count before the turn is not in it | the same |
+| `chat.contextTokens()` | null | null |
+| `chat.clone()` | `UnsupportedError` | copies the conversation; the copy counts toward `maxConcurrentSessions` |
+
+MediaPipe ends a reply the same way when the model finished it and when the
+context window cut it, and reports no token counts, so those values are null.
+A turn that failed, was stopped or closed, or wrote no text has no
+`lastTurnMetrics`. For a chat that calls tools both describe the last round.
+
+`repetitionPenalty`, `thinkingTokenBudget`, `visualTokenBudget`,
+`Message.withVideo`, and `toolChoice` or `allowedTools` for one message throw
+`UnsupportedError`: MediaPipe has none of them.
+
 ## Image embeddings
 
 `MediaPipeEmbeddingBackend` runs Google's Image Embedder (MobileNetV3-small, one
@@ -178,15 +201,13 @@ final vector = await embedder.embed(EmbeddingInput.image(jpegOrPngBytes));
 | `gpu` | ✅ | ⚠️ see below | ✅ (always) |
 
 > **iOS GPU: use `.litertlm`.** Google lists Gemma 3 1B and Gemma 3n for
-> Android and Web only. On an iPhone 17 Pro (iOS 26.5.2, MediaPipe 0.10.33 and
-> 0.10.35), `gemma3-1b-it-int4.task` on `PreferredBackend.gpu` reached that
-> iPhone's 6655 MB per-process memory limit while loading (memory entitlements
-> present), and iOS terminated the app without a crash report;
-> `gemma-3n-E2B-it-int4.task` failed to initialize the GPU delegate. The same
-> Gemma 3 1B `.task` runs on CPU, and the same model as `.litertlm` runs on the
-> iPhone GPU through LiteRT-LM in under 1 GB (measured with
-> `gemma3-1b-it-int4.litertlm`, byte-identical to the registry's
-> [`Gemma3-1B-IT_multi-prefill-seq_q4_ekv4096.litertlm`](/docs/registry#gemma-3-1b-it)).
+> Android and Web only. On an iPhone a `.task` on `PreferredBackend.gpu` either
+> fails to initialize the GPU delegate or uses up the app's memory limit while
+> loading, and iOS terminates the app without a crash report, with the memory
+> entitlements present. The same Gemma 3 1B `.task` runs on the CPU, and the same
+> model as `.litertlm`
+> ([registry](/docs/registry#gemma-3-1b-it)) runs on the iPhone GPU through
+> LiteRT-LM in under 1 GB.
 
 Pass the backend when you open the model:
 

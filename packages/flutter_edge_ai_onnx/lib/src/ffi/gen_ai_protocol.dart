@@ -200,10 +200,22 @@ class CountTokensRequest extends QueuedRequest {
   final String text;
 }
 
-/// Worker → main: reply to a [CountTokensRequest].
+/// Main → worker: how many tokens [sessionId]'s context holds (null = the
+/// legacy session), answered with a [CountTokensReply].
+class ContextTokensRequest extends QueuedRequest {
+  ContextTokensRequest(this.id, this.sessionId);
+  final int id;
+  final int? sessionId;
+}
+
+/// Worker → main: reply to a [CountTokensRequest] or a
+/// [ContextTokensRequest].
 class CountTokensReply {
   CountTokensReply(this.id, this.count, this.error);
   final int id;
+
+  /// Null with no [error]: the context's length is not known
+  /// (`GenAiWorkerEngine.contextTokens`).
   final int? count;
   final String? error;
 }

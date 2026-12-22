@@ -3427,7 +3427,27 @@ void main() {
     expect(qwenGrammar, contains('<parameter=q>'));
     expect(qwenGrammar, contains('<parameter=date>'));
     final sharedXmlGrammar = MinimaxM2Handler().buildGrammar(definitions)!;
-    expect(sharedXmlGrammar, contains('param-name ::= identifier'));
+    // llamadart 0.30.0 holds each MiniMax M2 tool to its own parameter
+    // names; the untyped values stay free.
+    expect(
+      sharedXmlGrammar,
+      contains(
+        'tool-call-0 ::= "<invoke name=\\"" "search" "\\">\\n" arguments-0 '
+        '"</invoke>\\n"\n'
+        'arguments-0 ::= (param-0 "</parameter>\\n")*\n'
+        'param-0 ::= "<parameter name=\\"" "q" "\\">" argument-value\n',
+      ),
+    );
+    expect(
+      sharedXmlGrammar,
+      contains(
+        'tool-call-1 ::= "<invoke name=\\"" "book_table" "\\">\\n" '
+        'arguments-1 "</invoke>\\n"\n'
+        'arguments-1 ::= (param-1 "</parameter>\\n")*\n'
+        'param-1 ::= "<parameter name=\\"" "date" "\\">" argument-value\n',
+      ),
+    );
+    expect(sharedXmlGrammar, isNot(contains('param-name')));
     expect(definitions.last.toJsonSchema(), nullableTool.parameters);
     // A fully typed set still retains its optimized argument names.
     await model.openChat(tools: [tool]);
@@ -3896,6 +3916,834 @@ void main() {
       await restored.generateChatResponse();
     },
   );
+  group('core 2.9.4', () {
+    edge.Message user(String text) =>
+        edge.Message.text(text: text, isUser: true);
+    llama.LlamaCompletionChunk end(
+      String reason, {
+      int prompt = 10,
+      int? cached,
+      int completion = 2,
+      Duration? ttft,
+      Duration? duration,
+    }) => _chunk(
+      null,
+      finishReason: reason,
+      usage: llama.LlamaGenerationUsage(
+        promptTokens: prompt,
+        cachedPromptTokens: cached,
+        completionTokens: completion,
+        timeToFirstToken: ttft,
+        duration: duration,
+      ),
+    );
+    // The clock of the runtime's loop at its first text and at its end, for
+    // a 100 ms prompt and 50 ms a decode. Natively a token's text leaves before
+    // the token is decoded; the bridge decodes it first.
+    ({Duration firstText, Duration end}) loopOf(int tokens) {
+      var clock = const Duration(milliseconds: 100);
+      Duration? firstText;
+      for (var token = 0; token < tokens; token++) {
+        if (!kIsWeb) firstText ??= clock;
+        clock += const Duration(milliseconds: 50);
+        firstText ??= clock;
+      }
+      return (firstText: firstText!, end: clock);
+    }
+
+    final tools = [
+      for (final name in ['light', 'door'])
+        edge.Tool(name: name, description: name, parameters: const {}),
+    ];
+    Future<List<edge.ModelResponse>> ask(
+      edge.InferenceChat chat,
+      String text, {
+      edge.ToolChoice? toolChoice,
+      Set<String>? allowedTools,
+    }) async {
+      await chat.addQuery(user(text));
+      return chat
+          .generateChatResponseAsync(
+            toolChoice: toolChoice,
+            allowedTools: allowedTools,
+          )
+          .toList();
+    }
+
+    test('a finished turn reports its end and the engine\'s numbers', () async {
+      final loop = loopOf(5);
+      engine.script = [
+        _chunk('Hi'),
+        end(
+          'stop',
+          prompt: 30,
+          cached: 12,
+          completion: 5,
+          ttft: loop.firstText,
+          duration: loop.end,
+        ),
+      ];
+      final chat = await model.openChat();
+      expect(await chat.contextTokens(), isNull);
+      await ask(chat, 'hello');
+      expect(chat.lastTurnEnd, edge.TurnEnd.endOfSequence);
+      final metrics = chat.lastTurnMetrics!;
+      expect(metrics.inputTokens, 18);
+      expect(metrics.outputTokens, 5);
+      expect(metrics.tokensPerSecond, closeTo(20, 1e-9));
+      expect(metrics.timeToFirstToken, isNotNull);
+      expect(await chat.contextTokens(), 35);
+    });
+
+    test('numbers llamadart did not give are null, not 0', () async {
+      final chat = await model.openChat();
+      engine.script = [_chunk('Hi'), end('stop')];
+      await ask(chat, 'no cache count, no times');
+      var metrics = chat.lastTurnMetrics!;
+      expect(metrics.inputTokens, isNull);
+      expect(metrics.outputTokens, 2);
+      expect(metrics.tokensPerSecond, isNull);
+
+      final loop = loopOf(1);
+      engine.script = [
+        _chunk('Hi'),
+        end('stop', completion: 1, ttft: loop.firstText, duration: loop.end),
+      ];
+      await ask(chat, 'one token');
+      // The bridge decoded it before its text: nothing was timed after.
+      expect(
+        chat.lastTurnMetrics!.tokensPerSecond,
+        kIsWeb ? isNull : closeTo(20, 1e-9),
+      );
+
+      engine.script = [_chunk('Hi'), _chunk(null, finishReason: 'stop')];
+      await ask(chat, 'no usage');
+      metrics = chat.lastTurnMetrics!;
+      expect(metrics.inputTokens, isNull);
+      expect(metrics.outputTokens, isNull);
+      expect(metrics.tokensPerSecond, isNull);
+      expect(await chat.contextTokens(), isNull);
+      // Without counts the bridge's `stop` may hide a limit.
+      expect(chat.lastTurnEnd, kIsWeb ? isNull : edge.TurnEnd.endOfSequence);
+    });
+
+    test(
+      'a length finish is the output limit, the context or unknown',
+      () async {
+        final capped = await model.openChat(maxOutputTokens: 4);
+        engine.script = [_chunk('Hi'), end('length', completion: 4)];
+        await ask(capped, 'cap');
+        expect(capped.lastTurnEnd, edge.TurnEnd.outputLimit);
+        engine.script = [_chunk('Hi'), end('length', completion: 3)];
+        await ask(capped, 'stopped before the cap');
+        expect(capped.lastTurnEnd, kIsWeb ? isNull : edge.TurnEnd.contextLimit);
+        engine.script = [_chunk('Hi'), _chunk(null, finishReason: 'length')];
+        await ask(capped, 'no counts');
+        expect(capped.lastTurnEnd, isNull);
+        engine.script = [_chunk('Hi'), end('stop', completion: 4)];
+        await ask(capped, 'stop at the cap');
+        expect(
+          capped.lastTurnEnd,
+          kIsWeb ? isNull : edge.TurnEnd.endOfSequence,
+        );
+
+        final open = await model.openChat();
+        engine.script = [_chunk('Hi'), end('length', completion: 2038)];
+        await ask(open, 'fills the context');
+        expect(open.lastTurnEnd, edge.TurnEnd.contextLimit);
+      },
+    );
+
+    test('a refused input ends at the context limit', () async {
+      final chat = await model.openChat();
+      engine.promptTokens = 2048;
+      await chat.addQuery(user('too long'));
+      await expectLater(
+        chat.generateChatResponseAsync().toList(),
+        throwsA(isA<edge.ContextLimitException>()),
+      );
+      expect(chat.lastTurnEnd, edge.TurnEnd.contextLimit);
+      expect(chat.lastTurnMetrics, isNull);
+    });
+
+    test('a stopped or failed turn has no numbers', () async {
+      final chat = await model.openChat();
+      await ask(chat, 'a turn with numbers');
+      expect(chat.lastTurnMetrics, isNotNull);
+      expect(await chat.contextTokens(), 12);
+
+      engine.blockGeneration = true;
+      await chat.addQuery(user('stop me'));
+      final first = Completer<void>();
+      final done = Completer<void>();
+      chat.generateChatResponseAsync().listen((_) {
+        if (!first.isCompleted) first.complete();
+      }, onDone: done.complete);
+      await first.future;
+      expect(await chat.contextTokens(), isNull);
+      await chat.stopGeneration();
+      await done.future;
+      expect(chat.lastTurnEnd, edge.TurnEnd.stopped);
+      expect(chat.lastTurnMetrics, isNull);
+      expect(await chat.contextTokens(), isNull);
+
+      engine.blockGeneration = false;
+      await ask(chat, 'again');
+      engine.generationError = StateError('broken');
+      await chat.addQuery(user('fail'));
+      await expectLater(
+        chat.generateChatResponseAsync().toList(),
+        throwsStateError,
+      );
+      expect(chat.lastTurnEnd, isNull);
+      expect(chat.lastTurnMetrics, isNull);
+      expect(await chat.contextTokens(), isNull);
+    });
+
+    test('a session forgets its last turn and its count in time', () async {
+      final session = await model.openSession() as LlamaInferenceSession;
+      await session.addQueryChunk(user('hello'));
+      await session.getResponse();
+      expect(session.lastTurnEnd, edge.TurnEnd.endOfSequence);
+      expect(await session.contextTokens(), 12);
+
+      await session.addQueryChunk(user('replayed'));
+      await session.addQueryChunk(edge.Message.text(text: 'answer'));
+      session.commitReplay();
+      expect(await session.contextTokens(), isNull);
+
+      engine.promptTokens = 2048;
+      await session.addQueryChunk(user('too long'));
+      await expectLater(
+        session.getResponse(),
+        throwsA(isA<edge.ContextLimitException>()),
+      );
+      expect(session.lastTurnEnd, edge.TurnEnd.contextLimit);
+
+      await session.close();
+      expect(session.getResponses, throwsStateError);
+      expect(session.lastTurnEnd, isNull);
+      await expectLater(session.contextTokens(), throwsStateError);
+    });
+
+    test('a close during the turn is reported as closed', () async {
+      engine.blockGeneration = true;
+      final session = await model.openSession() as LlamaInferenceSession;
+      await session.addQueryChunk(user('hello'));
+      final first = Completer<void>();
+      final done = Completer<void>();
+      session.getResponses().listen(
+        (_) {
+          if (!first.isCompleted) first.complete();
+        },
+        onError: (Object _) {},
+        onDone: done.complete,
+      );
+      await first.future;
+      await session.close();
+      await done.future;
+      expect(session.lastTurnEnd, edge.TurnEnd.closed);
+    });
+
+    test(
+      'the time to the first token counts the wait for the engine',
+      () async {
+        engine.blockGeneration = true;
+        final running = await model.openSession();
+        await running.addQueryChunk(user('first'));
+        final first = Completer<void>();
+        final done = Completer<void>();
+        running.getResponseAsync().listen((_) {
+          if (!first.isCompleted) first.complete();
+        }, onDone: done.complete);
+        await first.future;
+        engine.blockGeneration = false;
+
+        final chat = await model.openChat();
+        final waiting = ask(chat, 'second');
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+        await running.stopGeneration();
+        await done.future;
+        await waiting;
+        expect(
+          chat.lastTurnMetrics!.timeToFirstToken,
+          greaterThanOrEqualTo(const Duration(milliseconds: 50)),
+        );
+      },
+    );
+
+    test('hidden thinking is a first token, a tool call is none', () async {
+      engine.script = [
+        _thinking('reason'),
+        _toolChunk(0, 'light', '{}', id: 'abcdefghi'),
+        end('tool_calls'),
+      ];
+      final chat = await model.openChat(tools: tools);
+      await ask(chat, 'think');
+      expect(chat.lastTurnMetrics!.timeToFirstToken, isNotNull);
+      await chat.addQuery(
+        edge.Message.toolResponse(toolName: 'light', response: {'ok': true}),
+      );
+
+      engine.script = [
+        _toolChunk(0, 'light', '{}', id: 'abcdefghi'),
+        end('tool_calls'),
+      ];
+      await chat.generateChatResponseAsync().drain<void>();
+      expect(chat.lastTurnMetrics!.timeToFirstToken, isNull);
+      expect(chat.lastTurnMetrics!.outputTokens, 2);
+      expect(chat.lastTurnEnd, edge.TurnEnd.endOfSequence);
+    });
+
+    test('a turn with an image counts media only natively', () async {
+      final seeing = LlamaInferenceModel(
+        engine: engine,
+        maxTokens: 2048,
+        activeBackend: edge.PreferredBackend.cpu,
+        supportImage: true,
+      );
+      addTearDown(seeing.close);
+      engine.script = [_chunk('Hi'), end('stop', prompt: 30, cached: 5)];
+      final chat = await seeing.openChat(supportImage: true);
+      await chat.addQuery(
+        edge.Message.withImage(
+          text: 'look',
+          imageBytes: Uint8List.fromList([1]),
+          isUser: true,
+        ),
+      );
+      await chat.generateChatResponseAsync().drain<void>();
+      expect(chat.lastTurnMetrics!.inputTokens, kIsWeb ? isNull : 25);
+      expect(chat.lastTurnMetrics!.outputTokens, 2);
+      expect(await chat.contextTokens(), kIsWeb ? isNull : 32);
+      expect(chat.lastTurnEnd, kIsWeb ? isNull : edge.TurnEnd.endOfSequence);
+    });
+
+    test('a structured turn reports through the session', () async {
+      final structured = LlamaInferenceModel(
+        engine: engine,
+        maxTokens: 2048,
+        activeBackend: edge.PreferredBackend.cpu,
+        structuredOutput: const edge.StructuredOutputSupport(
+          keywords: edge.ResponseFormat.dialect,
+        ),
+      );
+      addTearDown(structured.close);
+      engine.script = [_chunk('{"a":1}'), end('stop', cached: 4)];
+      final chat = await structured.openChat(
+        tokenBuffer: 256,
+        responseFormat: edge.ResponseFormat.jsonSchema({
+          'type': 'object',
+          'properties': {
+            'a': {'type': 'integer'},
+          },
+          'required': ['a'],
+        }),
+      );
+      await ask(chat, 'one');
+      expect(chat.lastTurnEnd, edge.TurnEnd.endOfSequence);
+      expect(chat.lastTurnMetrics!.inputTokens, 6);
+      expect(await chat.contextTokens(), 12);
+
+      final session =
+          // ignore: invalid_use_of_protected_member
+          structured.engineSessions.single as LlamaInferenceSession;
+      expect(session.retainedTokens, 10);
+      final copy = await session.cloneSession();
+      expect(copy.retainedTokens, 10);
+
+      // An empty reply keeps nothing of the turn.
+      engine.script = [end('stop')];
+      await expectLater(ask(chat, 'empty'), throwsA(anything));
+      expect(await session.contextTokens(), isNull);
+
+      // Dropping the oldest turn after the reply leaves the count unknown.
+      engine.script = [_chunk('{"a":1}'), end('stop', cached: 4)];
+      engine.promptCounter = (messages) => messages.length > 3 ? 1900 : 10;
+      await ask(chat, 'two');
+      expect(await chat.contextTokens(), isNull);
+      expect(chat.lastTurnMetrics!.outputTokens, 2);
+    });
+
+    test('a structured turn with an image that filled the context', () async {
+      final structured = LlamaInferenceModel(
+        engine: engine,
+        maxTokens: 2048,
+        activeBackend: edge.PreferredBackend.cpu,
+        supportImage: true,
+        structuredOutput: const edge.StructuredOutputSupport(
+          keywords: edge.ResponseFormat.dialect,
+        ),
+      );
+      addTearDown(structured.close);
+      final chat = await structured.openChat(
+        supportImage: true,
+        maxOutputTokens: 100,
+        responseFormat: edge.ResponseFormat.jsonObject(),
+      );
+      // The image's tokens are not in the count the budget is made from.
+      engine.script = [_chunk('{"a":'), end('length', completion: 40)];
+      await chat.addQuery(
+        edge.Message.withImage(
+          text: 'look',
+          imageBytes: Uint8List.fromList([1]),
+          isUser: true,
+        ),
+      );
+      await expectLater(
+        chat.generateChatResponseAsync().toList(),
+        throwsA(
+          isA<edge.IncompleteStructuredOutputException>().having(
+            (e) => e.end,
+            'end',
+            // The bridge does not tell its own media limit from the context.
+            kIsWeb ? edge.TurnEnd.outputLimit : edge.TurnEnd.contextLimit,
+          ),
+        ),
+      );
+      expect(chat.lastTurnEnd, kIsWeb ? isNull : edge.TurnEnd.contextLimit);
+    });
+
+    test('one message replaces the tool choice and the tools', () async {
+      final chat = await model.openChat(
+        tools: tools,
+        toolChoice: edge.ToolChoice.none,
+      );
+      engine.script = [_chunk('Hi'), end('stop')];
+      await ask(chat, 'no tools');
+      expect(engine.lastTools, isEmpty);
+
+      engine.script = [
+        _toolChunk(0, 'door', '{}', id: 'abcdefghi'),
+        end('tool_calls'),
+      ];
+      final responses = await ask(
+        chat,
+        'open',
+        toolChoice: edge.ToolChoice.required,
+        allowedTools: {'door'},
+      );
+      expect(responses.whereType<edge.FunctionCallResponse>(), hasLength(1));
+      for (final sent in [engine.lastTools, engine.lastTemplateTools]) {
+        expect(sent.map((t) => t.name), ['door']);
+      }
+      expect(engine.lastToolChoice, llama.ToolChoice.required);
+      expect(engine.lastTemplateToolChoice, llama.ToolChoice.required);
+
+      await chat.addQuery(
+        edge.Message.toolResponse(toolName: 'door', response: {'ok': true}),
+      );
+      engine.script = [_chunk('Done'), end('stop')];
+      await chat.generateChatResponseAsync().drain<void>();
+      expect(engine.lastToolChoice, llama.ToolChoice.none);
+      expect(engine.lastTools.map((t) => t.name), ['light', 'door']);
+    });
+
+    test('a call outside this message\'s tools or choice is refused', () async {
+      final chat = await model.openChat(tools: tools);
+      engine.script = [
+        _toolChunk(0, 'light', '{}', id: 'abcdefghi'),
+        end('tool_calls'),
+      ];
+      await expectLater(
+        ask(chat, 'door only', allowedTools: {'door'}),
+        throwsStateError,
+      );
+      await expectLater(
+        ask(chat, 'none', toolChoice: edge.ToolChoice.none),
+        throwsStateError,
+      );
+      engine.script = [_chunk('Hi'), end('stop')];
+      await expectLater(
+        ask(chat, 'must call', toolChoice: edge.ToolChoice.required),
+        throwsStateError,
+      );
+      // The chat's own choice again.
+      expect(await ask(chat, 'auto'), isNotEmpty);
+    });
+
+    test(
+      'a turn that fails after its choice was accepted rolls back',
+      () async {
+        final chat = await model.openChat(
+          tools: tools,
+          toolChoice: edge.ToolChoice.none,
+        );
+        engine.generationError = StateError('broken');
+        await expectLater(
+          ask(chat, 'fail', toolChoice: edge.ToolChoice.auto),
+          throwsStateError,
+        );
+        expect(chat.fullHistory, isEmpty);
+      },
+    );
+
+    group('tools this model grammar cannot hold', () {
+      const strict = edge.Tool(
+        name: 'strict',
+        description: 'strict',
+        parameters: {
+          'type': 'object',
+          'properties': {
+            'level': {'type': 'integer', 'minimum': 1},
+          },
+        },
+      );
+      late edge.InferenceChat chat;
+      setUp(() async {
+        engine.templateFormat = llama.ChatFormat.glm45.index;
+        await expectLater(
+          model.openChat(tools: [strict]),
+          throwsUnsupportedError,
+        );
+        // The format such a template has under `none` is the opening's check.
+        engine.noneTemplateFormat = llama.ChatFormat.contentOnly.index;
+        chat = await model.openChat(
+          tools: [strict, ...tools],
+          toolChoice: edge.ToolChoice.none,
+        );
+        expect(engine.lastTemplateToolChoice, llama.ToolChoice.none);
+        engine.script = [_chunk('Hi'), end('stop')];
+        await ask(chat, 'hello');
+      });
+
+      test('refuse the message that asks for them, unsent', () async {
+        final sent = engine.requests.length;
+        await chat.addQuery(user('call'));
+        final history = chat.fullHistory;
+        for (final choice in [edge.ToolChoice.auto, edge.ToolChoice.required]) {
+          await expectLater(
+            chat.generateChatResponseAsync(toolChoice: choice).toList(),
+            throwsUnsupportedError,
+          );
+          expect(engine.requests, hasLength(sent));
+          expect(chat.fullHistory, history);
+          expect(chat.lastTurnEnd, isNull);
+        }
+        // The queued message is still there for the chat's own choice.
+        await chat.generateChatResponseAsync().drain<void>();
+        expect(engine.requests, hasLength(sent + 1));
+        expect(chat.fullHistory.map((m) => m.text), [
+          'hello',
+          'Hi',
+          'call',
+          'Hi',
+        ]);
+      });
+
+      test('do not refuse a message allowed only the others', () async {
+        engine.script = [
+          _toolChunk(0, 'door', '{}', id: 'abcdefghi'),
+          end('tool_calls'),
+        ];
+        final responses = await ask(
+          chat,
+          'open',
+          toolChoice: edge.ToolChoice.auto,
+          allowedTools: {'door'},
+        );
+        expect(responses.single, isA<edge.FunctionCallResponse>());
+      });
+    });
+
+    test(
+      'the repetition penalty reaches llama.cpp, unset keeps its own',
+      () async {
+        engine.script = [_chunk('Hi'), end('stop')];
+        await ask(await model.openChat(), 'unset');
+        expect(
+          engine.lastParams!.penalty,
+          const llama.GenerationParams().penalty,
+        );
+        await ask(await model.openChat(repetitionPenalty: 1.5), 'set');
+        expect(engine.lastParams!.penalty, 1.5);
+        for (final penalty in [0.0001, 100.5]) {
+          await expectLater(
+            model.openChat(repetitionPenalty: penalty),
+            throwsArgumentError,
+          );
+        }
+      },
+    );
+
+    test('the thinking budget needs a runtime that applies it', () async {
+      for (final supported in [false, true]) {
+        final runtime = _FakeEngine()..thinkingBudgetSupport = supported;
+        final provider = createLlamaProviderForTest(
+          loader: (_, _) async => runtime,
+        );
+        final loaded = await provider.createModel(
+          _spec('model.gguf'),
+          const RuntimeConfig(modelPath: 'model.gguf', maxTokens: 2048),
+        );
+        addTearDown(loaded.close);
+        final opened = loaded.openChat(
+          enableThinking: true,
+          thinkingTokenBudget: 32,
+        );
+        if (!supported) {
+          await expectLater(opened, throwsUnsupportedError);
+          continue;
+        }
+        runtime.script = [_chunk('Hi'), end('stop')];
+        await ask(await opened, 'think');
+        expect(runtime.lastParams!.thinkingBudget!.maxTokens, 32);
+        await ask(await loaded.openChat(enableThinking: true), 'unset');
+        expect(runtime.lastParams!.thinkingBudget, isNull);
+      }
+    });
+
+    group('with a thinking budget', () {
+      late LlamaInferenceModel thinking;
+      setUp(() {
+        thinking = LlamaInferenceModel(
+          engine: engine,
+          maxTokens: 2048,
+          activeBackend: edge.PreferredBackend.cpu,
+          supportImage: true,
+          supportAudio: true,
+          supportsThinkingTokenBudget: true,
+        );
+        addTearDown(thinking.close);
+      });
+
+      test('media is refused before it is staged', () async {
+        final session =
+            await thinking.openSession(
+                  enableThinking: true,
+                  thinkingTokenBudget: 32,
+                )
+                as LlamaInferenceSession;
+        for (final message in [
+          edge.Message.withImage(
+            text: 'look',
+            imageBytes: Uint8List.fromList([1]),
+            isUser: true,
+          ),
+          edge.Message.withAudio(
+            text: 'listen',
+            audioBytes: Uint8List.fromList([1]),
+            isUser: true,
+          ),
+        ]) {
+          // ignore: invalid_use_of_protected_member
+          expect(
+            () => session.validateMessage(message),
+            throwsUnsupportedError,
+          );
+          await expectLater(
+            session.addQueryChunk(message),
+            throwsUnsupportedError,
+          );
+        }
+        expect(session.messages, isEmpty);
+      });
+
+      test('the templates the budget does not count are refused', () async {
+        for (final format in [
+          llama.ChatFormat.gptOss,
+          llama.ChatFormat.harmonyXml,
+          llama.ChatFormat.llmJpHarmony,
+          llama.ChatFormat.museSpark,
+          llama.ChatFormat.museGlimmer,
+        ]) {
+          engine.templateFormat = format.index;
+          await expectLater(
+            thinking.openSession(enableThinking: true, thinkingTokenBudget: 32),
+            throwsA(
+              isA<UnsupportedError>().having(
+                (e) => e.message,
+                'message',
+                contains('GPT-OSS, Harmony and Muse'),
+              ),
+            ),
+            reason: format.name,
+          );
+          await (await thinking.openSession(enableThinking: true)).close();
+        }
+      });
+    });
+
+    test('video, media not enabled and an image budget are refused', () async {
+      final session = await model.openSession() as LlamaInferenceSession;
+      final bytes = Uint8List.fromList([1]);
+      for (final message in [
+        edge.Message.withVideo(text: 'watch', frames: [bytes], isUser: true),
+        edge.Message.withImage(text: 'look', imageBytes: bytes, isUser: true),
+        edge.Message.withAudio(text: 'hear', audioBytes: bytes, isUser: true),
+      ]) {
+        // ignore: invalid_use_of_protected_member
+        expect(() => session.validateMessage(message), throwsUnsupportedError);
+        await expectLater(
+          session.addQueryChunk(message),
+          throwsUnsupportedError,
+        );
+      }
+      expect(session.messages, isEmpty);
+      await expectLater(
+        model.openSession(enableVisionModality: true, visualTokenBudget: 70),
+        throwsUnsupportedError,
+      );
+    });
+
+    test('a cloned chat continues alone from the same history', () async {
+      final chat = await model.openChat(
+        tools: tools,
+        repetitionPenalty: 1.5,
+        systemInstruction: 'Be brief.',
+        maxOutputTokens: 64,
+      );
+      engine.script = [_chunk('Hi'), end('stop', prompt: 30)];
+      await ask(chat, 'first');
+      final copy = await chat.clone();
+      expect(await copy.contextTokens(), 32);
+      expect(copy.lastTurnMetrics, isNull);
+      expect(copy.fullHistory.map((m) => m.text), ['first', 'Hi']);
+
+      await ask(copy, 'in the copy');
+      final copied = engine.requests.last;
+      expect(copied, hasLength(4));
+      expect(copied.first.role, llama.LlamaChatRole.system);
+      expect(engine.lastParams!.penalty, 1.5);
+      expect(engine.lastParams!.maxTokens, 64);
+      expect(engine.lastTools, hasLength(2));
+      expect(chat.fullHistory, hasLength(2));
+
+      await chat.session.close();
+      await ask(copy, 'still works');
+      expect(engine.requests.last, hasLength(6));
+    });
+
+    test('a clone keeps staged input and open tool calls', () async {
+      engine.script = [
+        _toolChunk(0, 'door', '{}', id: 'abcdefghi'),
+        end('tool_calls'),
+      ];
+      final session =
+          await model.openSession(tools: tools) as LlamaInferenceSession;
+      await session.addQueryChunk(user('open'));
+      await session.getResponse();
+      await session.addQueryChunk(
+        edge.Message.toolResponse(
+          toolName: 'door',
+          response: {'ok': true},
+          toolCallId: 'abcdefghi',
+        ),
+      );
+      final copy = await session.cloneSession();
+      expect(copy.messages, session.messages);
+      engine.script = [_chunk('Done'), end('stop')];
+      expect(await copy.getResponse(), 'Done');
+      expect(await session.getResponse(), 'Done');
+    });
+
+    test('a clone keeps call ids, counts and the chat\'s buffer', () async {
+      engine.script = [
+        _toolChunk(0, 'door', '{}', id: 'abcdefghi'),
+        end('tool_calls'),
+      ];
+      final session =
+          await model.openSession(tools: tools) as LlamaInferenceSession;
+      await session.addQueryChunk(user('open'));
+      await session.getResponse();
+      await session.addQueryChunk(
+        edge.Message.toolResponse(toolName: 'door', response: {'ok': true}),
+      );
+      engine.script = [_chunk('Done'), end('stop')];
+      await session.getResponse();
+      // The turn with the call is dropped from the context, not its id.
+      engine.promptCounter = (messages) => messages.length > 3 ? 2000 : 10;
+      await session.addQueryChunk(user('next'));
+      await session.getResponses(tokenBuffer: 256).drain<void>();
+      session.chatTokenBuffer = 64;
+
+      final copy = await session.cloneSession();
+      expect(copy.chatTokenBuffer, 64);
+      expect(copy.getSessionMetrics().totalTokens, 12);
+      engine.script = [
+        _toolChunk(0, 'door', '{}', id: 'abcdefghi'),
+        end('tool_calls'),
+      ];
+      await copy.addQueryChunk(user('open again'));
+      final call = await copy.getResponses().single;
+      expect((call as edge.FunctionCallResponse).id, isNot('abcdefghi'));
+    });
+
+    test('a clone answers a replayed call by its original id', () async {
+      final session =
+          await model.openSession(tools: tools) as LlamaInferenceSession;
+      await session.addQueryChunk(user('open'));
+      await session.addQueryChunk(
+        edge.Message.toolCall(
+          calls: const [
+            edge.FunctionCallResponse(id: 'call_1', name: 'door', args: {}),
+          ],
+        ),
+      );
+      final copy = await session.cloneSession();
+      await copy.addQueryChunk(
+        edge.Message.toolResponse(
+          toolName: 'door',
+          response: {'ok': true},
+          toolCallId: 'call_1',
+        ),
+      );
+    });
+
+    test('a clone counts toward maxConcurrentSessions', () async {
+      final limited = LlamaInferenceModel(
+        engine: engine,
+        maxTokens: 2048,
+        activeBackend: edge.PreferredBackend.cpu,
+        maxConcurrentSessions: 2,
+      );
+      addTearDown(limited.close);
+      final chat = await limited.openChat();
+      final copy = await chat.clone();
+      await expectLater(chat.clone(), throwsStateError);
+      await copy.session.close();
+      await chat.clone();
+    });
+
+    test('a clone waits for a cancelled turn to roll back', () async {
+      engine.blockGeneration = true;
+      final session = await model.openSession() as LlamaInferenceSession;
+      await session.addQueryChunk(user('stop me'));
+      final first = Completer<void>();
+      session.getResponses().listen((_) {
+        if (!first.isCompleted) first.complete();
+      });
+      await first.future;
+      final stopped = session.stopGeneration();
+      final copy = await session.cloneSession();
+      expect(copy.messages, isEmpty);
+      await stopped;
+    });
+
+    test('a clone waits for a turn started as the last one ended', () async {
+      engine.blockGeneration = true;
+      final session = await model.openSession() as LlamaInferenceSession;
+      await session.addQueryChunk(user('stop me'));
+      final first = Completer<void>();
+      session.getResponses().listen((_) {
+        if (!first.isCompleted) first.complete();
+      });
+      await first.future;
+      final restarted = session.stopGeneration().then((_) {
+        engine.blockGeneration = false;
+        session.addQueryChunk(user('again'));
+        return session.getResponses().drain<void>();
+      });
+      final copy = await session.cloneSession();
+      // dart2wasm copies before the second turn starts; never in the middle.
+      expect(
+        copy.messages.map((m) => m.text),
+        anyOf(isEmpty, ['again', 'Hello world']),
+      );
+      await restarted;
+    });
+  });
+
   group('structured output', () {
     const schema = <String, Object?>{
       'type': 'object',
@@ -3991,7 +4839,8 @@ void main() {
           engine: engine,
           contextSize: 2048,
           params: llama.GenerationParams(),
-          onClose: () {},
+          onClose: (_) {},
+          onClone: (_) => throw UnimplementedError(),
           enableThinking: true,
           responseFormat: object as edge.JsonSchemaResponseFormat,
         );
@@ -4207,7 +5056,8 @@ void main() {
         engine: engine,
         contextSize: 2048,
         params: llama.GenerationParams(),
-        onClose: () {},
+        onClose: (_) {},
+        onClone: (_) => throw UnimplementedError(),
         responseFormat: object as edge.JsonSchemaResponseFormat,
       );
       addTearDown(session.close);
@@ -4732,8 +5582,22 @@ void main() {
         ..structuredSupport = true
         ..grammarSupport = true
         ..capabilityError = StateError('probe failed');
-      loaded = await load();
+      final printed = <String>[];
+      loaded = await runZoned(
+        load,
+        zoneSpecification: ZoneSpecification(
+          print: (_, _, _, line) => printed.add(line),
+        ),
+      );
       expect(loaded.structuredOutputSupport.reason, contains('probe failed'));
+      expect(
+        printed.single,
+        allOf(
+          startsWith('[flutter_edge_ai] WARNING'),
+          contains('probe failed'),
+          contains('thinkingTokenBudget'),
+        ),
+      );
       await loaded.close();
 
       // Each half of the capability check refuses on its own.
@@ -4880,6 +5744,7 @@ class _FakeEngine extends llama.LlamaEngine {
   Object? templateError;
   int contextSize = 2048;
   int templateFormat = 0;
+  int? noneTemplateFormat;
   String templatePrompt = 'rendered';
   bool templateThinkingForcedOpen = false;
   String firstText = 'Hello';
@@ -4891,6 +5756,7 @@ class _FakeEngine extends llama.LlamaEngine {
   String? failLoraSetPath;
   bool toolSupport = true;
   bool visionSupport = true;
+  bool thinkingBudgetSupport = false;
   Object? cancelError;
   bool structuredSupport = false;
   bool grammarSupport = false;
@@ -4915,6 +5781,7 @@ class _FakeEngine extends llama.LlamaEngine {
       supportsAudio: true,
       supportsStructuredOutput: structuredSupport,
       supportsGrammar: grammarSupport,
+      supportsThinkingBudget: thinkingBudgetSupport,
     );
   }
 
@@ -4959,6 +5826,7 @@ class _FakeEngine extends llama.LlamaEngine {
   llama.GenerationParams? lastParams;
   bool? lastThinking;
   llama.ToolChoice? lastToolChoice;
+  llama.ToolChoice? lastTemplateToolChoice;
 
   @override
   llama.LlamaRuntime? get runtime => fakeRuntime;
@@ -4994,10 +5862,13 @@ class _FakeEngine extends llama.LlamaEngine {
   }) async {
     if (templateError != null) throw templateError!;
     lastTemplateTools = tools ?? [];
+    lastTemplateToolChoice = toolChoice;
     lastTemplateResponseFormat = responseFormat;
     return llama.LlamaChatTemplateResult(
       prompt: templatePrompt,
-      format: templateFormat,
+      format: toolChoice == llama.ToolChoice.none
+          ? noneTemplateFormat ?? templateFormat
+          : templateFormat,
       thinkingForcedOpen: templateThinkingForcedOpen,
       tokenCount: promptCounter?.call(messages) ?? promptTokens,
     );

@@ -8,6 +8,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:llamadart/llamadart.dart' as llama;
 
 const _toolModel = String.fromEnvironment('GGUF_TOOL_MODEL_PATH');
+const _toolBackend = String.fromEnvironment(
+  'GGUF_TOOL_BACKEND',
+  defaultValue: 'cpu',
+);
 const _audioModel = String.fromEnvironment('GGUF_AUDIO_MODEL_PATH');
 const _audioProjector = String.fromEnvironment('GGUF_AUDIO_PROJECTOR_PATH');
 const _audioFile = String.fromEnvironment('GGUF_AUDIO_FILE_PATH');
@@ -100,6 +104,142 @@ void main() {
     },
     skip: _toolModel.isEmpty,
     timeout: const Timeout(Duration(minutes: 4)),
+  );
+
+  test(
+    'turn reports, clones and per-turn options on a Qwen GGUF',
+    () async {
+      final backend = edge.PreferredBackend.values.byName(_toolBackend);
+      final model = await const LlamaEngineProvider().createModel(
+        _spec(_toolModel),
+        RuntimeConfig(
+          modelPath: _toolModel,
+          maxTokens: 4096,
+          preferredBackend: backend,
+        ),
+      );
+      addTearDown(model.close);
+      expect(model.activeBackend, backend);
+      Future<List<edge.ModelResponse>> ask(
+        edge.InferenceChat chat,
+        String text, {
+        edge.ToolChoice? toolChoice,
+        Set<String>? allowedTools,
+      }) async {
+        await chat.addQuery(edge.Message.text(text: text, isUser: true));
+        return chat
+            .generateChatResponseAsync(
+              toolChoice: toolChoice,
+              allowedTools: allowedTools,
+            )
+            .toList();
+      }
+
+      String textOf(List<edge.ModelResponse> responses) =>
+          responses.whereType<edge.TextResponse>().map((r) => r.token).join();
+
+      final chat = await model.openChat(temperature: 0, maxOutputTokens: 64);
+      await ask(chat, 'The capital of Zorbia is Mako. Repeat that.');
+      expect(chat.lastTurnEnd, edge.TurnEnd.endOfSequence);
+      final first = chat.lastTurnMetrics!;
+      final held = (await chat.contextTokens())!;
+      expect(first.inputTokens, greaterThan(0));
+      expect(first.outputTokens, greaterThan(0));
+      expect(first.timeToFirstToken, greaterThan(Duration.zero));
+      expect(held, greaterThanOrEqualTo(first.outputTokens!));
+
+      final copy = await chat.clone();
+      expect(await copy.contextTokens(), held);
+      final recalled = textOf(
+        await ask(copy, 'What is the capital of Zorbia?'),
+      );
+      expect(recalled, contains('Mako'));
+      expect(await copy.contextTokens(), greaterThan(held));
+      expect(await chat.contextTokens(), held);
+      expect(chat.fullHistory, hasLength(2));
+      final second = copy.lastTurnMetrics!;
+      // Greedy, from the same context: the original answers the same.
+      expect(
+        textOf(await ask(chat, 'What is the capital of Zorbia?')),
+        recalled,
+      );
+
+      const long = 'Count from 1 to 200, one number per line.';
+      final capped = await model.openChat(temperature: 0, maxOutputTokens: 60);
+      final plain = textOf(await ask(capped, long));
+      expect(capped.lastTurnEnd, edge.TurnEnd.outputLimit);
+      expect(capped.lastTurnMetrics!.outputTokens, 60);
+      expect(capped.lastTurnMetrics!.tokensPerSecond, greaterThan(0));
+      final penalized = await model.openChat(
+        temperature: 0,
+        maxOutputTokens: 60,
+        repetitionPenalty: 2,
+      );
+      expect(textOf(await ask(penalized, long)), isNot(plain));
+
+      Future<int> thought(int? budget) async {
+        final thinking = await model.openChat(
+          temperature: 0,
+          maxOutputTokens: 3000,
+          enableThinking: true,
+          thinkingTokenBudget: budget,
+        );
+        final responses = await ask(thinking, 'What is 12 + 30?');
+        await thinking.close();
+        return responses
+            .whereType<edge.ThinkingResponse>()
+            .map((r) => r.content.length)
+            .fold<int>(0, (sum, length) => sum + length);
+      }
+
+      final budgeted = await thought(16);
+      final free = await thought(null);
+      expect(budgeted, greaterThan(0));
+      expect(budgeted, lessThan(free));
+
+      const parameters = {
+        'type': 'object',
+        'properties': {
+          'city': {'type': 'string'},
+        },
+        'required': ['city'],
+      };
+      final tools = await model.openChat(
+        temperature: 0,
+        maxOutputTokens: 256,
+        tools: const [
+          edge.Tool(
+            name: 'get_weather',
+            description: 'Get current weather for a city',
+            parameters: parameters,
+          ),
+          edge.Tool(
+            name: 'get_time',
+            description: 'Get the local time in a city',
+            parameters: parameters,
+          ),
+        ],
+      );
+      final calls = await ask(
+        tools,
+        'What is the weather in Montreal?',
+        toolChoice: edge.ToolChoice.required,
+        allowedTools: {'get_time'},
+      );
+      expect(
+        calls.whereType<edge.FunctionCallResponse>().single.name,
+        'get_time',
+      );
+      expect(tools.lastTurnEnd, edge.TurnEnd.endOfSequence);
+      // ignore: avoid_print
+      print(
+        'NATIVE_REPORTS: backend=${backend.name} first=$first second=$second '
+        'capped=${capped.lastTurnMetrics} context=$held '
+        'thinking=$budgeted/$free characters',
+      );
+    },
+    skip: _toolModel.isEmpty,
+    timeout: const Timeout(Duration(minutes: 6)),
   );
 
   test(

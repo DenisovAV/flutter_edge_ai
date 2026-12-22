@@ -321,4 +321,213 @@ void main() {
       );
     });
   });
+
+  group('a later turn\'s prompt', () {
+    // Qwen2.5's template: a default system prompt when the conversation has
+    // none, `<|im_end|>\n` after every message.
+    String qwen(List<Map<String, String>> messages) => [
+      if (messages.first['role'] != 'system')
+        '<|im_start|>system\nYou are Qwen.<|im_end|>\n',
+      for (final m in messages)
+        '<|im_start|>${m['role']}\n${m['content']}<|im_end|>\n',
+      '<|im_start|>assistant\n',
+    ].join();
+    const user = {'role': 'user', 'content': 'Name?'};
+    List<Map<String, String>> history(String reply) => [
+      {'role': 'user', 'content': 'Hi'},
+      {'role': 'assistant', 'content': reply},
+    ];
+    const next =
+        '<|im_end|>\n<|im_start|>user\nName?<|im_end|>\n<|im_start|>assistant\n';
+
+    test('is the text after the last reply, its end marker included, '
+        'whatever the reply holds', () {
+      for (final reply in ['Hello!', 'end', 'im_end', '\n', '', ' ', 'user']) {
+        expect(continuationOf(history(reply), user, qwen), next, reason: reply);
+      }
+    });
+
+    test('is null when the reply is not rendered exactly once, or the '
+        'template throws', () {
+      expect(continuationOf(history('x'), user, (m) => 'nothing'), isNull);
+      expect(
+        continuationOf(history('x'), user, (m) => qwen(m) + qwen(m)),
+        isNull,
+      );
+      expect(
+        continuationOf(
+          history('x'),
+          user,
+          (m) => throw StateError('jinja: no assistant last'),
+        ),
+        isNull,
+      );
+      expect(
+        continuationOf(
+          [
+            {'role': 'system', 'content': 'S'},
+          ],
+          user,
+          qwen,
+        ),
+        isNull,
+      );
+    });
+
+    test('a live generator with a history gets the continuation; a fresh one, '
+        'or one with no history, the whole render', () {
+      expect(
+        turnPrompt(
+          history: history('Hello!'),
+          user: user,
+          freshGenerator: false,
+          render: qwen,
+        ),
+        (prompt: next, fellBack: false),
+      );
+      expect(
+        turnPrompt(
+          history: history('Hello!'),
+          user: user,
+          freshGenerator: true,
+          render: qwen,
+        ).prompt,
+        qwen([...history('Hello!'), user]),
+      );
+      expect(
+        turnPrompt(
+          history: const [],
+          user: user,
+          freshGenerator: false,
+          render: qwen,
+        ),
+        (prompt: qwen([user]), fellBack: false),
+      );
+    });
+
+    test('falls back to the new message alone when the continuation cannot '
+        'be told', () {
+      var calls = 0;
+      String throwsOnHistory(List<Map<String, String>> m) {
+        calls++;
+        if (m.length > 1) throw StateError('jinja');
+        return qwen(m);
+      }
+
+      expect(
+        turnPrompt(
+          history: history('Hello!'),
+          user: user,
+          freshGenerator: false,
+          render: throwsOnHistory,
+        ),
+        (prompt: qwen([user]), fellBack: true),
+      );
+      expect(calls, 2);
+    });
+
+    test('the template\'s end marker is the continuation\'s first token only '
+        'when tokenizer.json marks it special and it is not the BOS', () {
+      // Gemma 3: <end_of_turn> (106) is not in an export's eos_token_id [1].
+      String gemma(List<Map<String, String>> messages) => [
+        for (final m in messages)
+          '<start_of_turn>${m['role']}\n${m['content']}<end_of_turn>\n',
+        '<start_of_turn>model\n',
+      ].join();
+      List<int> encode(String text) => [
+        if (text.startsWith('<end_of_turn>')) 106,
+        if (text.startsWith('\n')) 10,
+        5,
+      ];
+      expect(
+        templateEndMarker(
+          render: gemma,
+          encode: encode,
+          specialTokens: const {1, 2, 105, 106},
+        ),
+        106,
+      );
+      // Llama 2: the continuation starts with a space, encoded as the bare
+      // SentencePiece `▁` (29871), which decodes alone to nothing but is not
+      // special.
+      String llama2(List<Map<String, String>> messages) => [
+        for (final m in messages) '[INST] ${m['content']} [/INST] </s><s>',
+      ].join();
+      List<int> spm(String text) => [
+        if (text.startsWith(' ')) 29871,
+        if (text.startsWith('x')) 921,
+        5,
+      ];
+      expect(
+        templateEndMarker(
+          render: llama2,
+          encode: spm,
+          specialTokens: const {0, 1, 2},
+        ),
+        isNull,
+      );
+      // An encode that puts a BOS (2) first: the BOS is no marker.
+      List<int> withBos(String text) => [2, ...encode(text)];
+      expect(
+        templateEndMarker(
+          render: gemma,
+          encode: withBos,
+          specialTokens: const {1, 2, 105, 106},
+        ),
+        isNull,
+      );
+      // No readable tokenizer.json, or a template that cannot be told.
+      expect(
+        templateEndMarker(render: gemma, encode: encode, specialTokens: null),
+        isNull,
+      );
+      expect(
+        templateEndMarker(
+          render: (m) => throw StateError('jinja'),
+          encode: encode,
+          specialTokens: const {106},
+        ),
+        isNull,
+      );
+    });
+
+    test('leaves out the end token a closed turn already holds', () {
+      expect(
+        repeatsHeldEnd(generatorLast: 7, promptFirst: 7, endOfTurn: 7),
+        isTrue,
+      );
+      for (final (last, first, end) in [
+        (7, 7, null),
+        (null, null, null),
+        (6, 7, 7),
+        (7, 6, 7),
+      ]) {
+        expect(
+          repeatsHeldEnd(
+            generatorLast: last,
+            promptFirst: first,
+            endOfTurn: end,
+          ),
+          isFalse,
+        );
+      }
+    });
+
+    test('a template\'s end marker is not replaced by the end token a turn '
+        'was sampled with', () {
+      final fixed = SessionTurns(
+        contextWindow: 20,
+        endOfTurnToken: 7,
+        endOfTurnFixed: true,
+        onRewindFailure: (_) {},
+      )..finished(8);
+      expect(fixed.endOfTurnToken, 7);
+      final sampled = SessionTurns(
+        contextWindow: 20,
+        endOfTurnToken: 7,
+        onRewindFailure: (_) {},
+      )..finished(8);
+      expect(sampled.endOfTurnToken, 8);
+    });
+  });
 }

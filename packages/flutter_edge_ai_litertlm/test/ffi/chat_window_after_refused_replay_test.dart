@@ -153,6 +153,7 @@ void main() {
       throwsA(isA<ContextLimitException>()),
     );
     expect(chat.contextWindow.start, 1);
+    expect(chat.lastTurnEnd, TurnEnd.contextLimit);
 
     await _turn(chat, 'dd');
     expect(chat.contextWindow.start, 1);

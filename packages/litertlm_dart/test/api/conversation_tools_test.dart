@@ -571,6 +571,36 @@ void main() {
     expect((await next).map((m) => m.text), ['ok']);
   });
 
+  test('cancel() while the tools run keeps how the round with the calls '
+      'ended', () async {
+    final handle = _Handle();
+    final gate = Completer<Object?>();
+    final conversation = _conversation(handle, [
+      Tool(name: 'slow', execute: (_) => gate.future),
+    ]);
+    final reply = conversation.sendMessageStream(Message.user('x')).toList();
+    await pumpEventQueue();
+    handle.sends.single
+      ..chunk(_call('slow'))
+      ..chunk(
+        jsonEncode({
+          'role': 'assistant',
+          'finish_reason': 'stop',
+          'executor_stats': {'module_name': 'round1'},
+        }),
+      )
+      ..finished();
+    await pumpEventQueue();
+    conversation.cancel();
+    gate.complete('late');
+    final pieces = await reply;
+    expect(pieces, hasLength(2));
+    expect(pieces.first.toolCalls.single.name, 'slow');
+    expect(isEndOfTurn(pieces.last), isTrue);
+    expect(pieces.last.finishReason, 'stop');
+    expect(pieces.last.executorStats?.moduleName, 'round1');
+  });
+
   test('cancelling the subscription while the tools run sends nothing more '
       'and frees the conversation', () async {
     final handle = _Handle();

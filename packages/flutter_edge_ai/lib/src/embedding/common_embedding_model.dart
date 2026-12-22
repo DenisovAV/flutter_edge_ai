@@ -224,8 +224,10 @@ final class CommonEmbeddingModel extends EmbeddingModel {
     return _embedWindowed(batch, taskType, cancelToken);
   }
 
-  /// §4.3 steps 1-4, in that order. Null when [input] may be sent.
-  EmbeddingException? _validate(EmbeddingInput input) {
+  /// §4.3 steps 1-4, in that order. Null when [input] may be sent, else an
+  /// [EmbeddingException], or for its image budget an [UnsupportedError] or
+  /// [ArgumentError].
+  Object? _validate(EmbeddingInput input) {
     if (isClosing) return _closedError();
     final loaded = modalities;
     for (final modality in input.modalities) {
@@ -266,6 +268,23 @@ final class CommonEmbeddingModel extends EmbeddingModel {
         requested: input.modalities,
       );
     }
+    if (input.visionTokensPerImage case final budget?) {
+      final allowed = info.requestVisionTokensPerImage;
+      if (allowed == null) {
+        return UnsupportedError(
+          'visionTokensPerImage for one request is not supported by this model '
+          'on this engine ($_engine)',
+        );
+      }
+      if (!allowed.contains(budget)) {
+        return ArgumentError.value(
+          budget,
+          'visionTokensPerImage',
+          '$_engine allows ${(allowed.toList()..sort()).join(', ')} for '
+              '$_label',
+        );
+      }
+    }
     for (final image in input.images) {
       final refused = _checkFormat(
         image,
@@ -287,12 +306,14 @@ final class CommonEmbeddingModel extends EmbeddingModel {
   }
 
   /// [refused] with "Input [index] of [count]: " in front of its message.
-  static EmbeddingException _naming(
-    EmbeddingException refused,
-    int index,
-    int count,
-  ) {
-    final message = 'Input $index of $count: ${refused.message}';
+  static Object _naming(Object refused, int index, int count) {
+    final detail = switch (refused) {
+      EmbeddingException(:final message) => message,
+      UnsupportedError(:final message) => message,
+      ArgumentError(:final message) => message,
+      _ => refused,
+    };
+    final message = 'Input $index of $count: $detail';
     return switch (refused) {
       EmbeddingModalityNotLoadedException(:final modality, :final loaded) =>
         EmbeddingModalityNotLoadedException(
@@ -313,6 +334,12 @@ final class CommonEmbeddingModel extends EmbeddingModel {
           detected: detected,
           accepted: accepted,
         ),
+      UnsupportedError() => UnsupportedError(message),
+      ArgumentError(:final invalidValue, :final name) => ArgumentError.value(
+        invalidValue,
+        name,
+        message,
+      ),
       // _validate returns nothing else per input (closed is checked first).
       _ => refused,
     };

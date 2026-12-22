@@ -4,6 +4,8 @@ import MediaPipeTasksGenAIC
 
 struct InferenceModel {
     private(set) var inference: LlmInference
+    /// Shared by the sessions of this engine.
+    let lane = EngineLane()
 
     init(modelPath: String,
          maxTokens: Int,
@@ -53,17 +55,15 @@ struct InferenceModel {
     }
 }
 
-final class InferenceSession {
-    private let session: LlmInference.Session
-
-    init(inference: LlmInference,
-         temperature: Float,
-         randomSeed: Int,
-         topk: Int,
-         topP: Double? = nil,
-         loraPath: String? = nil,
-         enableVisionModality: Bool = false,
-         enableAudioModality: Bool = false) throws {
+extension InferenceSession {
+    convenience init(model: InferenceModel,
+                     temperature: Float,
+                     randomSeed: Int,
+                     topk: Int,
+                     topP: Double? = nil,
+                     loraPath: String? = nil,
+                     enableVisionModality: Bool = false,
+                     enableAudioModality: Bool = false) throws {
 
         let options = LlmInference.Session.Options()
         options.temperature = temperature
@@ -81,96 +81,27 @@ final class InferenceSession {
         options.enableVisionModality = enableVisionModality
         options.enableAudioModality = enableAudioModality
 
-        // Initialize session with proper error handling for Gemma 3n
+        try self.init(lane: model.lane) {
+            try LlmInference.Session(llmInference: model.inference, options: options)
+        }
+    }
+}
+
+extension LlmInference.Session: NativeSession {
+    func add(text: String) throws {
         do {
-            let newSession = try LlmInference.Session(llmInference: inference, options: options)
-            // Force initial token processing to ensure input*pos is properly set
-            _ = try newSession.sizeInTokens(text: " ")
-            self.session = newSession
-        } catch {
-            // Fallback: retry with minimal configuration for Gemma 3n compatibility
-            let fallbackOptions = LlmInference.Session.Options()
-            fallbackOptions.temperature = temperature
-            fallbackOptions.randomSeed = randomSeed
-            fallbackOptions.topk = topk
-            fallbackOptions.enableVisionModality = enableVisionModality
-            fallbackOptions.enableAudioModality = enableAudioModality
-
-            if let topP = topP {
-                fallbackOptions.topp = Float(topP)
-            }
-            if let loraPath = loraPath {
-                fallbackOptions.loraPath = loraPath
-            }
-            self.session = try LlmInference.Session(llmInference: inference, options: fallbackOptions)
+            try addQueryChunk(inputText: text)
+        } catch GenAiInferenceError.failedToAddQueryToSession(_, let message) {
+            // The error carries the whole prompt, whose words must not decide
+            // what the error is.
+            throw GenAiInferenceError.failedToAddQueryToSession(
+                "\(text.count) characters", message)
         }
     }
 
-    func sizeInTokens(prompt: String) throws -> Int {
-        return try session.sizeInTokens(text: prompt)
-    }
+    func add(image: CGImage) throws { try addImage(image: image) }
 
-    func addQueryChunk(prompt: String) throws {
-        try session.addQueryChunk(inputText: prompt)
-    }
+    func add(audio: Data) throws { try addAudio(audio: audio) }
 
-    func addImage(image: CGImage) throws {
-        try session.addImage(image: image)
-    }
-
-    func addAudio(audio: Data) throws {
-        try session.addAudio(audio: audio)
-    }
-
-    func cancelGeneration() throws {
-        try session.cancelGenerateResponseAsync()
-    }
-
-    // Clone session (GPU models only)
-    func clone() throws -> InferenceSession {
-        let clonedSession = try session.clone()
-        return InferenceSession(wrapping: clonedSession)
-    }
-
-    // Private initializer for wrapping existing session (used by clone)
-    private init(wrapping session: LlmInference.Session) {
-        self.session = session
-    }
-
-    func generateResponse(prompt: String? = nil) throws -> String {
-        if let prompt = prompt {
-            try session.addQueryChunk(inputText: prompt)
-        }
-        let response = try session.generateResponse()
-        return response
-    }
-
-    @available(iOS 13.0.0, *)
-    func generateResponseAsync(prompt: String? = nil) throws -> AsyncThrowingStream<String, any Error> {
-        if let prompt = prompt {
-            try session.addQueryChunk(inputText: prompt)
-        }
-
-        return AsyncThrowingStream { continuation in
-            Task {
-                do {
-                    var tokenCount = 0
-                    var fullResponse = ""
-                    for try await partialResult in session.generateResponseAsync() {
-                        tokenCount += 1
-                        fullResponse += partialResult
-                        continuation.yield(partialResult)
-                    }
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
-                }
-            }
-        }
-    }
-
-    // Access to session metrics
-    var metrics: LlmInference.Session.Metrics {
-        return session.metrics
-    }
+    func cloned() throws -> any NativeSession { try clone() }
 }

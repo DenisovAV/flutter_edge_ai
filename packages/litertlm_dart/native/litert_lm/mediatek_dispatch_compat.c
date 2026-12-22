@@ -83,12 +83,14 @@ typedef struct {
 _Static_assert(sizeof(LegacyApi) == 56, "LiteRtDispatchApi is 56 bytes");
 _Static_assert(offsetof(LegacyApi, interface) == 24, "interface at 24");
 
-// V1 tables (LiteRT dcb657e8): the header, the legacy slots, then the slots
-// that were behind the fabric flag.
+// V1 tables (LiteRT dcb657e8, plus e12b78b3's optional trailing hint): the
+// header, the legacy slots, the slots that were behind the fabric flag, and
+// device_context_set_expected_functions (stays NULL).
 typedef struct {
   AbiHeader h;
   Fn f[BASIC_SLOTS];
   Fn attach_edge_buffer, detach_edge_buffer;
+  Fn device_context_set_expected_functions;
 } BasicV1;
 typedef struct {
   AbiHeader h;

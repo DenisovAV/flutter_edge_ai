@@ -5,14 +5,12 @@
 // load probe, each `computeEmbedding`). Internal (internal.dart), for the
 // flutter_edge_ai_litertlm tests that order their own calls against it.
 //
-// Why a page-wide lock, read from @litert-lm/core 0.18.0 and again from
-// 0.19.0, which adds a per-module creation mutex (`runExclusiveEngineCreation`)
-// that orders the two engines' creates, but not a generation against an
-// embedding:
+// Why a page-wide lock, read from @litert-lm/core 0.21.0:
 // - Both engines run in ONE Emscripten module per page
 //   (`getOrLoadGlobalLiteRtLm()`), but the runtime's own `Mutex` is per engine
-//   object (`Engine.mutexes.executor`, `EmbeddingEngine.mutex`): nothing
-//   orders a call of one engine against a call of the other. Both run on
+//   object (`Engine.mutexes.executor`, `EmbeddingEngine.mutex`), and its
+//   per-module one (`runExclusiveEngineCreation`) orders creates only: nothing
+//   orders a generation against an embedding. Both run on
 //   WebGPU, on the module's one device (`preinitializedWebGPUDevice`, set up
 //   by whichever engine is created first), so their GPU memory adds up too.
 // - In the Asyncify builds (`litertlm_wasm_*asyncify_internal.js`, loaded where
@@ -29,8 +27,9 @@
 //   runtime's own comment warns that re-entering C++ while a paused stack holds
 //   a mutex deadlocks.
 // So every call that can suspend inside the module takes this lock, in call
-// order. Calls that never suspend (`delete()`, `cancel()`) do not: `cancel()`
-// must be able to stop a generation that holds the lock.
+// order. Calls that never suspend in it do not: `cancel()`, which must be able
+// to stop a generation that holds the lock, and `close()`, which waits for its
+// own engine's mutex first ([LiteRtLmPageLock.orPoisoned]).
 //
 // Pure Dart (no `dart:js_interop`), so the ordering is tested on the VM.
 
@@ -50,6 +49,26 @@ final class LiteRtLmPageLock {
 
   /// Why the lock is poisoned; null while it is not.
   LiteRtLmPagePoisonedError? get poison => _poison;
+
+  /// The calls [orPoisoned] waits for, each failed when the lock is poisoned.
+  final _waiting = <Completer<void>>{};
+
+  /// Waits for [call], a call into the module that does not hold the lock
+  /// but may wait for one that does, or fails with [poison] when the lock is
+  /// poisoned first: [call] may then never end.
+  Future<void> orPoisoned(Future<void> call) async {
+    if (_poison case final poison?) {
+      call.ignore();
+      throw poison;
+    }
+    final waiting = Completer<void>();
+    _waiting.add(waiting);
+    try {
+      await Future.any([call, waiting.future]);
+    } finally {
+      _waiting.remove(waiting);
+    }
+  }
 
   /// Waits for every earlier lease to be released, then returns this
   /// caller's. The place in the queue is taken when this is CALLED, not when
@@ -90,6 +109,9 @@ final class LiteRtLmPageLock {
       final poison = _poison = LiteRtLmPagePoisonedError(why);
       // ignore: avoid_print
       print('[litertlm_dart] ERROR: ${poison.message}');
+      for (final waiting in _waiting) {
+        waiting.completeError(poison, StackTrace.current);
+      }
     }
     holder.release();
   }

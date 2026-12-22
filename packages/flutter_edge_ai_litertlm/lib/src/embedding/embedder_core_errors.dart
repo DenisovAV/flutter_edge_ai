@@ -11,6 +11,7 @@ import 'package:litertlm_dart/internal.dart'
         EmbedderInputTooLongException,
         EmbedderLoadException,
         EmbedderModality;
+import 'package:litertlm_dart/litertlm_dart.dart' show EmbeddingOptions;
 
 import '../adapter/core_hints.dart';
 import 'litert_lm_embedding_common.dart' show liteRtLmEngineTag;
@@ -26,6 +27,10 @@ EmbedderInput embedderInputOf(EmbeddingInput input, TaskType taskType) =>
       images: input.images,
       audio: input.audio,
     );
+
+/// What core's request sets for itself: the vision budget of its images.
+EmbeddingOptions embeddingOptionsOf(EmbeddingInput input) =>
+    EmbeddingOptions(visionTokensPerImage: input.visionTokensPerImage);
 
 /// Core's [EmbeddingModality] as the runtime's.
 EmbedderModality embedderModalityOf(EmbeddingModality modality) =>

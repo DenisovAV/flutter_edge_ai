@@ -152,6 +152,80 @@ void main() {
       expect(fake.calls, isEmpty);
     });
 
+    group('an image budget for one request', () {
+      EmbeddingInput budget(int tokens) =>
+          EmbeddingInput(images: [_jpeg], visionTokensPerImage: tokens);
+
+      _FakeHost host(Set<int>? allowed) => _FakeHost(
+        info: EmbeddingPassInfo(
+          dimension: 2,
+          modalities: const {EmbeddingModality.text, EmbeddingModality.image},
+          imageFormats: {EncodedMediaFormat.jpeg},
+          requestVisionTokensPerImage: allowed,
+        ),
+        modalities: const {EmbeddingModality.text, EmbeddingModality.image},
+      );
+
+      test('reaches the pass when its engine allows it', () async {
+        final fake = host(const {70, 140});
+        final model = CommonEmbeddingModel.withHost(fake);
+        await model.embed(budget(70), taskType: TaskType.none);
+        await model.embed(EmbeddingInput.image(_jpeg), taskType: TaskType.none);
+        expect(fake.calls.map((c) => c.input.visionTokensPerImage), [70, null]);
+      });
+
+      test('is refused by an engine that takes none', () async {
+        final fake = host(null);
+        final model = CommonEmbeddingModel.withHost(fake);
+        await expectLater(
+          model.embed(budget(140), taskType: TaskType.none),
+          throwsA(
+            isA<UnsupportedError>().having(
+              (e) => e.message,
+              'message',
+              contains('visionTokensPerImage'),
+            ),
+          ),
+        );
+        expect(fake.calls, isEmpty);
+      });
+
+      test('another value is refused, naming the allowed ones', () async {
+        final fake = host(const {140, 70});
+        final model = CommonEmbeddingModel.withHost(fake);
+        await expectLater(
+          model.embed(budget(100), taskType: TaskType.none),
+          throwsA(
+            isA<ArgumentError>()
+                .having((e) => e.invalidValue, 'invalidValue', 100)
+                .having((e) => e.name, 'name', 'visionTokensPerImage')
+                .having((e) => '${e.message}', 'message', contains('70, 140')),
+          ),
+        );
+        expect(fake.calls, isEmpty);
+      });
+
+      test('embedAll names the refused input', () async {
+        for (final (allowed, type) in [
+          (null, isA<UnsupportedError>()),
+          (const {70}, isA<ArgumentError>()),
+        ]) {
+          final fake = host(allowed);
+          final model = CommonEmbeddingModel.withHost(fake);
+          await expectLater(
+            model.embedAll([
+              EmbeddingInput.text('a'),
+              budget(140),
+            ], taskType: TaskType.none),
+            throwsA(
+              type.having((e) => '$e', 'message', contains('Input 1 of 2: ')),
+            ),
+          );
+          expect(fake.calls, isEmpty);
+        }
+      });
+    });
+
     test('2. a modality the model was not loaded with', () async {
       final fake = _FakeHost();
       final model = CommonEmbeddingModel.withHost(fake);

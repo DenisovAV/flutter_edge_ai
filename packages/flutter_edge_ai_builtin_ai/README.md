@@ -53,7 +53,7 @@ their names, members and signatures; only the import moves with the rename, from
 
 ## Generation errors since 0.3.7
 
-Since 0.3.7 (`flutter_local_ai` ^0.3.0; 0.4.1 requires ^0.4.0), on Android, generation
+Since 0.3.7 (`flutter_local_ai` ^0.3.0; 0.4.1 requires ^0.4.0, 0.5.0 ^0.6.0), on Android, generation
 failures can be caught as `LocalAiGenerationException` from `package:flutter_local_ai`; its `errorCode` and
 `retryDelay` expose the metadata supplied by ML Kit GenAI. On Apple, recognized FoundationModels
 generation failures use the same type and expose the native case through `errorCode`; other Apple
@@ -68,7 +68,7 @@ Every row is a property of the running device, OS and build — not of the packa
 
 | Platform | Built-in model | Runtime API | Devices & requirements |
 |----------|----------------|-------------|------------------------|
-| Android | Gemini Nano | ML Kit GenAI / AICore (`genai-prompt` 1.0.0-beta4) | Devices on [Google's Prompt API device list](https://developers.google.com/ml-kit/genai#prompt-device). **`minSdk 26`** and **Kotlin 2.3.21** in your app (see [Android setup](#android-setup)). |
+| Android | Gemini Nano | ML Kit GenAI / AICore (`genai-prompt` 1.0.0) | Devices on [Google's Prompt API device list](https://developers.google.com/ml-kit/genai#prompt-device). **`minSdk 26`** and **Kotlin 2.3.21** in your app (see [Android setup](#android-setup)). |
 | iOS / macOS | Apple Foundation Models | FoundationModels framework | iPhone 15 Pro+, Apple Silicon Macs, Apple Intelligence enabled in **Settings → Apple Intelligence & Siri**. Inference needs **OS 26+** at runtime — below that the plugin reports `unavailableOsTooOld`, so you can still ship a fallback. The plugin itself builds from **iOS 13.0 / macOS 12.0**, so it links and runs on older OSes. |
 | Windows | Phi Silica | Windows AI Foundry (Windows App SDK 2.0+) | Windows 11 25H2+ on Copilot+ class hardware (or a supported GPU), in a packaged app. The build resolves the App SDK projection itself; a build that could not reports `unavailableDeviceUnsupported`. See [Windows setup](#windows-setup). |
 | Web | Gemini Nano (Chrome), Phi-4-mini (Edge) | **Prompt API** (`self.LanguageModel`) | Desktop Chrome / Chromium-Edge only (on ChromeOS, Chromebook Plus only) — **not** Chrome-Android/iOS, **not** Firefox/Safari. ~22 GB free disk + a GPU with >4 GB VRAM (or a CPU-only path with 16 GB RAM and 4+ cores). See [Web setup](#web-setup). |
@@ -155,12 +155,12 @@ await session.close();
 |---------|------------------------|-------------------------|----------------------|--------------------------|
 | Streaming responses | ✅ incremental | ✅ incremental | ⚠️ one final chunk | ✅ incremental |
 | Vision (image input) | ✅ | ✅ OS 27 + OS 27 SDK (text-only on OS 26) | ❌ | ❌ |
-| Audio input | ❌ | ❌ | ❌ | ❌ |
+| Audio and video input | ❌ | ❌ | ❌ | ❌ |
 | Function calling | ✅ (prompt-based) | ✅ (prompt-based) | ✅ (prompt-based) | ✅ (prompt-based) |
 | Thinking mode | ❌ | ❌ | ❌ | ❌ |
 | `sizeInTokens` | ✅ native token count | ✅ on OS 26.4+, built with Xcode 26.4+ (estimate otherwise) | ❌ estimate | ✅ `measureContextUsage` |
 | `maxOutputTokens` | ✅ | ✅ | ❌ ignored | ❌ ignored (warns once) |
-| `topP` | ❌ ignored | ❌ ignored (top-k wins) | ✅ | ❌ ignored |
+| `topP` | ✅ (sampling mode) | ❌ ignored (top-k wins) | ✅ | ❌ ignored |
 | `randomSeed` | ❌ ignored | ❌ ignored | ❌ ignored | ❌ ignored |
 | LoRA weights | ❌ | ❌ | ❌ | ❌ |
 | Concurrent sessions (`openSession`) | ✅ | ✅ | ✅ | ✅ |
@@ -174,13 +174,13 @@ Windows, which exposes none at all — the count is a `text.length / 4` estimate
 On Web, `sizeInTokens` needs an **open session** (the Prompt API measures usage against one) and
 uses `measureContextUsage`, falling back to the legacy `measureInputUsage` on older Chrome builds.
 
-Audio input, LoRA, and `loraPath` throw `UnsupportedError` — the OS models expose none of them.
+Audio and video input, LoRA, and `loraPath` throw `UnsupportedError` — the OS models expose none of them.
 `enableThinking` is accepted for API parity and ignored, with a one-time log warning.
 
 An unset `temperature` or `topK` is sent as `0.8` or `1`, `flutter_local_ai`'s own defaults, so
 the OS model decodes greedily unless you pass a `topK` above 1 — on Android, Apple and Windows; a
-Chrome web page ignores both and samples with Chrome's own settings. Windows applies `topP` only
-alongside one. `temperature: 0` is greedy whatever `topK` comes with it. A `temperature` or `topP` without
+Chrome web page ignores both and samples with Chrome's own settings. Android and Windows
+apply `topP` in sampling mode. `temperature: 0` is greedy whatever `topK` comes with it. A `temperature` or `topP` without
 `topK`, an ignored `topP`, and any `randomSeed` are each reported once, in release builds too.
 
 "Prompt-based" function calling means tool definitions are woven into the prompt (by core
@@ -189,6 +189,41 @@ are deliberately **not** forwarded to the OS runner: handing the same tools to b
 competing tool loops for one turn. Pass `supportsFunctionCalls: true` to `openChat` along with
 the `tools`: it defaults to `false` here. Gemini Nano handles single-turn calls; multi-turn agent
 chaining is not supported on Web (see `flutter_edge_ai_agent`).
+
+### What a turn reports, and copying a chat
+
+| | Android (Gemini Nano) | iOS / macOS (Apple FM) | Windows (Phi Silica) | Web (Prompt API) |
+|---|---|---|---|---|
+| `lastTurnEnd` | `stopped` and `closed` only | `stopped` and `closed` only | `stopped` and `closed` only | `stopped` and `closed` only |
+| `lastTurnMetrics` | `timeToFirstToken` only | `timeToFirstToken` only | null: the reply comes whole | `timeToFirstToken` only |
+| `contextTokens()` | null | null | null | the browser's count |
+| `chat.clone()` | ✅ | ✅ | ❌ `UnsupportedError` | ❌ `UnsupportedError` |
+
+The OS models give no finish reason and no token counts for a turn. A turn that
+ran to its end therefore has a null `lastTurnEnd`, also when `maxOutputTokens`
+cut it, and the token counts and the speed in `lastTurnMetrics` are always null.
+`timeToFirstToken` runs from the start of the turn to the first text, including
+any wait for another session's turn on the same model and leaving out the
+messages added before the turn. A stopped, closed or failed turn has no metrics.
+Cancelling a turn's stream stops the model too, as `stopGeneration()` does.
+
+`clone()` opens a second OS session with the same options and gives it a
+snapshot of the conversation. After a turn, `flutter_local_ai`'s native host
+holds the messages queued for the next one (Android: its transcript past the
+turn's start; Apple: `pendingText` and `pendingImages`), exports no snapshot
+while it holds them (`SESSION_HAS_PENDING_INPUT`) and has no call that takes
+them back: clone a chat before you add the next message, or it throws
+`UnsupportedError`. A chat with no turn yet is copied with its queued
+messages. A message that reached the native host only in part (its image was
+added, its text failed), or input the host still holds after a failed turn, is a
+`StateError` until the next turn. While Apple's model still unwinds a stopped turn,
+`clone()` waits up to 5 seconds, then throws `flutter_local_ai`'s
+`LocalAiSessionBusyException`. `contextTokens()` throws `StateError` while a
+turn of the session runs.
+
+Refused with `UnsupportedError` on every platform: `thinkingTokenBudget`,
+`visualTokenBudget`, `repetitionPenalty`, `toolChoice` or `allowedTools` for one
+message, and `Message.withVideo`.
 
 ### Typed responses (`responseFormat`)
 
@@ -231,35 +266,32 @@ Where it is enabled:
 
 ### Reaching what flutter_edge_ai's interface has no slot for
 
-Native tool calling (Apple, OS 26+) is a `flutter_local_ai` feature with no equivalent in
-flutter_edge_ai's `InferenceModelSession`, and so is schema-constrained output on a platform that
-does not take a `responseFormat` yet. They stay available through
-`flutter_local_ai`'s own API — `LocalAi`, `LocalAiModel.create()`, `LocalAiSession` — which you can
-use alongside this engine, since it is the same package driving the same native host:
+Native tool calling from `flutter_local_ai` is available on Apple Foundation Models and
+experimental on compatible Android Gemini Nano 4 devices in on-device-only sessions. It is
+separate from `InferenceChat`'s prompt-based tool loop: the adapter never passes tools to the
+native session, so a native tool session is a separate conversation with its own history.
 
-```dart
-import 'package:flutter_local_ai/flutter_local_ai.dart';
+Gate on `LocalAi.capabilities()`, not `Platform.isX`, and check `supportsToolCalling` and
+`supportsStructuredOutput` independently. Android can support native tool calls without
+supporting schema-constrained output. Open a native session with tool declarations through
+`BuiltInAiModel.localAiModel` when tool calling is available. App-owned native sessions count
+toward the model's `maxConcurrentSessions` and close when core closes the model.
 
-final caps = await LocalAi.capabilities();
-if (caps.supportsToolCalling && caps.supportsStructuredOutput) {
-  // Apple Foundation Models today. Open a LocalAiSession with tools/schema.
-}
-```
+For a session your app opens via `localAiModel.openSession(...)`, `session.features()` reports
+whether prewarming, snapshot export/restore, and summary-based compaction are available. Do not
+restore or compact a session managed by `InferenceChat`: the native transcript changes without
+updating the chat's history or `contextWindow`. The adapter always creates on-device-only models.
 
-Gate on `LocalAi.capabilities()` rather than on `Platform.isX`: the same binary answers differently
-across OS versions.
-
-To reach the exact native model or session this engine is driving, cast to `BuiltInAiModel` /
-`BuiltInAiSession` and read `localAiModel` / `localAiSession`. Both are **`@experimental`**: they
-return `flutter_local_ai` types, which may change with that package's next major release without a
-breaking release of this one.
+Both native accessors are **`@experimental`** and return `flutter_local_ai` types that may change
+with a future breaking release of that package.
 
 ## Android setup
 
 `flutter_local_ai` declares **`minSdk 26`** (the ML Kit GenAI / AICore floor) — raise your app's
 `android/app/build.gradle(.kts)` `minSdk` to 26 or the manifest merger fails with a
-`uses-sdk:minSdkVersion` conflict. The ML Kit Prompt API `beta4` artifact carries Kotlin 2.3
-metadata, so the app needs **Kotlin 2.3.21** and the current `compilerOptions` DSL:
+`uses-sdk:minSdkVersion` conflict. Use **Kotlin 2.3.21**, the Kotlin Gradle Plugin that
+`flutter_local_ai` puts on its buildscript classpath (the ML Kit Prompt API 1.0.0 artifact itself
+carries Kotlin 2.0 metadata), and the current `compilerOptions` DSL:
 
 ```kotlin
 kotlin {
@@ -268,6 +300,10 @@ kotlin {
     }
 }
 ```
+
+`flutter_local_ai` 0.5.0 and later bring in `firebase-ai` and `firebase-ai-ondevice` on Android.
+They add network permissions and Firebase's initialization provider to the app manifest. The
+adapter does not use either Firebase inference route.
 
 Let the Prompt API resolve its own common and coroutine dependencies rather than pinning older
 versions. Since 0.2.0, `flutter_local_ai` no longer applies the Kotlin Gradle Plugin itself (Flutter

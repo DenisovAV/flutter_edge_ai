@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.0
+
+- Chats report `lastTurnEnd`, `lastTurnMetrics` and `contextTokens()`; needs core 2.9.4.
+- `chat.clone()` copies a GGUF chat.
+- `toolChoice` and `allowedTools` for one message.
+- `thinkingTokenBudget` and `repetitionPenalty` per chat or session.
+
+## 0.5.0
+
+- Experimental text-to-image through llamadart's image runtime: `LlamaImageGeneratorProvider` (#866).
+
+## 0.4.0
+
+- EmbeddingGemma 2 GGUF text embeddings on the web, on CPU and WebGPU, with exact overflow counts.
+- Update llamadart to ^0.30.0 (Apple companion 0.30.0, native llama.cpp v1.1.1-5).
+
 ## 0.3.0
 
 - Update llamadart to ^0.29.0 (Apple companion 0.29.0, Web bridge v0.1.103); tool-call and chat-template behaviour follows it.

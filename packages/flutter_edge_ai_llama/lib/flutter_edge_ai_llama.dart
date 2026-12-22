@@ -7,3 +7,6 @@ export 'src/llama_engine_provider.dart'
     show LlamaEngineProvider, LlamaProjectorResolver;
 
 export 'src/llama_embedding_backend.dart' show LlamaEmbeddingBackend;
+
+export 'src/image/llama_image_generator_provider.dart'
+    show LlamaImageGeneratorProvider;

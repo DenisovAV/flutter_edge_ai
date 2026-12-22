@@ -85,7 +85,7 @@ extension type _EmbeddingEngine._(JSObject _) implements JSObject {
     JSObject options,
   );
 
-  external JSAny? delete();
+  external JSAny? close();
 }
 
 /// `EmbeddingResponse`. `truncatedLength` is undefined unless the engine cut
@@ -171,7 +171,7 @@ final class WindowLiteRtLmWebRuntime implements LiteRtLmWebRuntime {
   static List<String> _missing(LiteRtLmWebModule module) =>
       liteRtLmWebRuntimeMissing(_class(module), const [
         'computeEmbedding',
-        'delete',
+        'close',
       ]);
 
   @override
@@ -232,6 +232,9 @@ final class WindowLiteRtLmWebRuntime implements LiteRtLmWebRuntime {
     }
     if (settings.visionTokensPerImage case final budget?) {
       js['visionTokensPerImage'] = budget.toJS;
+    }
+    if (settings.minVisionTokensPerImage case final minBudget?) {
+      js['minVisionTokensPerImage'] = minBudget.toJS;
     }
     final _EmbeddingEngine engine;
     try {
@@ -354,7 +357,7 @@ final class _WindowEngine implements LiteRtLmWebEngine {
   @override
   Future<void> delete() async {
     try {
-      await awaitIfThenable(_engine.delete());
+      await awaitIfThenable(_engine.close());
     } catch (e) {
       noteWebDeleteFailure('An embedding engine', e);
       rethrow;

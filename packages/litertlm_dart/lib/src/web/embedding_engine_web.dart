@@ -79,7 +79,10 @@ final class EmbeddingEngine {
         'thread, about 80 times WebGPU). Pass backend: Backend.gpu().',
       );
     }
-    final backend = _webBackend(config.backend, 'backend');
+    final backend = _webBackend(
+      config.backend ?? const Backend.gpu(),
+      'backend',
+    );
     final audio = config.audioBackend;
     final budget =
         config.visionTokensPerImage ?? liteRtLmDefaultVisionTokensPerImage;
@@ -110,6 +113,7 @@ final class EmbeddingEngine {
           if (audio != null) EmbedderModality.audio,
         },
         visionTokensPerImage: budget,
+        minVisionTokensPerImage: config.minVisionTokensPerImage,
         maxInputLength: config.maxInputLength ?? liteRtLmMaxInputLength,
         backend: backend,
         audioBackend: audio == null
@@ -159,8 +163,9 @@ final class EmbeddingEngine {
   /// `EmbeddingOptions`, as Kotlin's and Swift's). Throws
   /// [EmbedderInputTooLongException] for an input over the limit (never
   /// truncated), [ArgumentError] for contents it does not take or [options]
-  /// it cannot apply (a vision budget other than the engine's: the runtime
-  /// prepares that one vision signature) and [StateError] after [close].
+  /// it cannot apply (a vision budget other than the engine's, unless
+  /// [EmbeddingEngineConfig.minVisionTokensPerImage] had the runtime prepare
+  /// the smaller ones down to it) and [StateError] after [close].
   Future<Float32List> computeEmbedding(
     List<Content> contents, {
     EmbeddingOptions options = const EmbeddingOptions(),

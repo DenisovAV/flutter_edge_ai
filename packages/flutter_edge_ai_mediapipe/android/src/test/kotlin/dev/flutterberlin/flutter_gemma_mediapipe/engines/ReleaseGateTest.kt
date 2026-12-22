@@ -17,9 +17,7 @@ class ReleaseGateTest {
   private val gate = ReleaseGate(executor) { warnings += it }
 
   private fun drain() {
-    val pending = queued.toList()
-    queued.clear()
-    pending.forEach(Runnable::run)
+    while (queued.isNotEmpty()) queued.removeAt(0).run()
   }
 
   @Test
@@ -82,6 +80,58 @@ class ReleaseGateTest {
     assertTrue(closed.isEmpty())
   }
 
+  @Test
+  fun `says when everything retired is released`() {
+    gate.begin()
+    gate.retire(listOf(FakeSession("s", closed)), FakeEngine("e", closed)) { closed += "released $it" }
+    gate.end()
+    assertTrue(closed.isEmpty())
+    drain()
+    assertEquals(listOf("s", "e", "e awaited", "released null"), closed)
+  }
+
+  @Test
+  fun `answers for nothing to release`() {
+    gate.retire(emptyList(), null) { closed += "released $it" }
+    drain()
+    gate.begin()
+    gate.retire(emptyList(), null) { closed += "after the generation" }
+    gate.end()
+    drain()
+    assertEquals(listOf("released null", "after the generation"), closed)
+  }
+
+  @Test
+  fun `waits for a closed engine off the thread that retired it`() {
+    gate.retire(emptyList(), FakeEngine("e", closed)) { closed += "released" }
+    assertEquals(listOf("e"), closed)
+    drain()
+    assertEquals(listOf("e", "e awaited", "released"), closed)
+  }
+
+  @Test
+  fun `reports the first failure, once, and still releases the rest`() {
+    val replies = mutableListOf<String?>()
+    gate.retire(
+      listOf(FakeSession("s", closed, fail = true)),
+      FakeEngine("e", closed, stays = true),
+    ) { replies += it?.message }
+    drain()
+    assertEquals(listOf<String?>("Previous invocation still processing."), replies)
+    assertEquals("e", closed.first())
+    gate.retire(emptyList(), FakeEngine("f", closed)) { replies += it?.message }
+    drain()
+    assertEquals(listOf("Previous invocation still processing.", null), replies)
+  }
+
+  @Test
+  fun `reports an engine that stays in memory after its close`() {
+    var failure: Throwable? = null
+    gate.retire(emptyList(), FakeEngine("e", closed, stays = true)) { failure = it }
+    drain()
+    assertEquals("stays", failure?.message)
+  }
+
   private class FakeSession(
     private val name: String,
     private val closed: MutableList<String>,
@@ -91,7 +141,6 @@ class ReleaseGateTest {
     override fun addImage(imageBytes: ByteArray) = Unit
     override fun addAudio(audioBytes: ByteArray) = Unit
     override fun generateResponse(): String = ""
-    override fun generateResponseAsync(onSettled: () -> Unit) = Unit
     override fun sizeInTokens(prompt: String): Int = 0
     override fun cancelGeneration() = Unit
     override fun close() {
@@ -103,17 +152,19 @@ class ReleaseGateTest {
   private class FakeEngine(
     private val name: String,
     private val closed: MutableList<String>,
+    private val stays: Boolean = false,
   ) : InferenceEngine {
     override val isInitialized = true
     override val capabilities = EngineCapabilities()
-    override val partialResults =
-      kotlinx.coroutines.flow.MutableSharedFlow<Pair<String, Boolean>>()
-    override val errors = kotlinx.coroutines.flow.MutableSharedFlow<Throwable>()
     override suspend fun initialize(config: EngineConfig) = Unit
     override fun createSession(config: SessionConfig): InferenceSession =
       throw UnsupportedOperationException()
     override fun close() {
       closed += name
+    }
+    override fun awaitClosed() {
+      check(!stays) { "stays" }
+      closed += "$name awaited"
     }
   }
 }

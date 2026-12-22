@@ -66,8 +66,9 @@ final class EmbeddingOptions {
   /// Vision tokens per image for this request's images (null: the engine's
   /// own). Only on an engine loaded with images: natively 70 or 140, at most
   /// the engine's `visionTokensPerImage` (LiteRT-LM prepares the vision
-  /// signatures up to the engine's budget); on the web only the engine's own
-  /// (the web runtime prepares that one signature).
+  /// signatures up to the engine's budget); on the web and the NPU only the
+  /// engine's own (the web runtime prepares that one signature, and LiteRT-LM
+  /// loads one on the NPU).
   final int? visionTokensPerImage;
 
   @override
@@ -107,13 +108,15 @@ extension EmbeddingOptionsDefaults on EmbeddingOptions {
 /// apply: an [EmbeddingOptions.outputSize] outside 1..[dimension], or an
 /// [EmbeddingOptions.visionTokensPerImage] on an engine loaded without images
 /// ([engineVisionTokensPerImage] null), not one of [budgets], above the
-/// engine's own, or — with [onlyEngineBudget], the reason — other than it.
+/// engine's own, below [minEngineBudget] (the smallest the engine prepared),
+/// or — with [onlyEngineBudget], the reason — other than the engine's.
 void checkEmbeddingOptions(
   EmbeddingOptions options, {
   required int dimension,
   required int? engineVisionTokensPerImage,
   required List<int> budgets,
   String? onlyEngineBudget,
+  int? minEngineBudget,
 }) {
   if (options.outputSize case final size? when size < 1 || size > dimension) {
     throw ArgumentError.value(
@@ -144,6 +147,14 @@ void checkEmbeddingOptions(
       'visionTokensPerImage',
       "must be the engine's own, $engineVisionTokensPerImage: "
           '$onlyEngineBudget',
+    );
+  }
+  if (minEngineBudget != null && budget < minEngineBudget) {
+    throw ArgumentError.value(
+      budget,
+      'visionTokensPerImage',
+      'must be at least minVisionTokensPerImage, $minEngineBudget: the engine '
+          'prepared no smaller vision signature',
     );
   }
   if (budget > engineVisionTokensPerImage) {

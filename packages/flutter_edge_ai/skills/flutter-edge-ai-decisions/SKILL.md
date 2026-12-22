@@ -5,7 +5,7 @@ description: Use when an on-device app must pick one of N options for an input �
 
 # Deciders: pick one of N options on device
 
-Experimental since `flutter_edge_ai` 2.4.0: names may change in a minor release.
+Experimental: names may change in a minor release.
 Every type and member is `@experimental`, so code using them gets the analyzer
 warning `experimental_member_use`; add
 `// ignore_for_file: experimental_member_use` to those files rather than let a
@@ -27,7 +27,7 @@ What works today, by engine package:
 |---|---|---|---|
 | `flutter_edge_ai_litertlm` | Yes: EmbeddingGemma 2 (`.litertlm`) and EmbeddingGemma 1 or Gecko (`.tflite`), native and web | Yes, native on the CPU and the GPU. Refused on the NPU (its executor rolls back one token only), on GPU_ARTISAN and on the web (no scoring in `@litert-lm/core`) | No provider |
 | `flutter_edge_ai_onnx` | Yes: a `.onnx` embedder with its tokenizer, natively on the hosts `flutter_edge_ai_onnx` supports (macOS arm64, Linux x64, Windows x64 and arm64, Android arm64, iOS arm64), and on the web for WordPiece (MiniLM-family) models only | No: the engine has no option scoring | No provider |
-| `flutter_edge_ai_llama` | Yes: a GGUF embedder, native only (the web is refused) | No: the engine has no option scoring | No provider |
+| `flutter_edge_ai_llama` | Yes: a GGUF embedder, native and web (WebAssembly CPU and WebGPU) | No: the engine has no option scoring | No provider |
 | `flutter_edge_ai_mediapipe` | No: no embedding backend | No: no scoring call in the package | No provider |
 | `flutter_edge_ai_builtin_ai` | No: no embedding API | No: the built-in AI APIs return no logits | No provider |
 
@@ -50,21 +50,20 @@ What works today, by engine package:
    embedding backend. `InferenceModel.createDecider(question:, options:,
    calibration:)` needs a small LLM TRAINED on that one decision (a `.litertlm`
    tuned by LiteTune, which writes the decision into the file), natively, on
-   the CPU (`flutter_edge_ai_litertlm` 1.16.0) or the GPU (1.19.1); the NPU,
+   the CPU or the GPU; the NPU,
    any other model, and every model on the web throw
    `DeciderUnsupportedException`. The file's calibration is fitted on the
    CPU: load with `preferredBackend: PreferredBackend.cpu` to use it as
    fitted (a load without it tries the GPU first). Its scoring self-check runs
-   in debug and profile builds only (litertlm 1.19.1; release scores in a
-   fixed mode): run the decider once in debug on the target hardware. Both return a `Decider` whose `DeciderAnswer` reads the same, so code
+   in debug and profile builds only: run the decider once in debug on the target hardware. Both return a `Decider` whose `DeciderAnswer` reads the same, so code
    that reads answers (choice, ranked, abstainReason, provenance) needs no
    change when one replaces the other; check `decider.capabilities`
    (`supportsAmong`, `storable`, `calibratedProbabilities`, `modalities`, `questionType`)
    before using what only one kind has.
 2. Options and requests are embedded with `TaskType.sentenceSimilarity`. Give
    each option 5–30 example requests (`examples:`); a `description` alone is
-   zero-shot and much weaker (CLINC150, 150 options: 0.75 accuracy from label
-   names alone, 0.92–0.94 from 5–10 examples per option, centroid).
+   zero-shot and much weaker: on 150 options, 0.75 accuracy
+   from label names alone and 0.92–0.94 from 5–10 examples per option.
 3. Abstaining is the hard part, and a softmax cannot do it: with two options any
    request looks confident. The abstain signal is the request's highest cosine
    to an option centroid (`answer.provenance.abstainSignal`, of the kind
@@ -76,14 +75,11 @@ What works today, by engine package:
    `EmbeddingDeciderCalibration.minSimilarity(t)` with a `t` you MEASURED for
    your model file and prompt — never a guessed value.
    With ~5 examples per option among many options the cross-fit's error on
-   answered requests can exceed a 5 % budget (CLINC150, 150 options: 6.0 %
-   with `DeciderMethod.linear`; not measured, and possibly higher, with the
-   default centroid);
+   answered requests can exceed a 5 % budget;
    there, calibrate with `fromLabelled` on held-out requests. It sees only
    requests that belong to an option, so check that its threshold still
    refuses the ones that fit none. An audio request against text options
-   scores lower than the same request typed (EmbeddingGemma 2 740m: 0.745
-   against 0.866 for about the same error), so give spoken requests a decider
+   scores lower than the same request typed, so give spoken requests a decider
    of their own, calibrated on spoken requests. Always handle
    `answer.choice == null`.
 4. A raw score is not a probability. `RankedOption.probability`,
@@ -109,7 +105,8 @@ What works today, by engine package:
 6. An artifact is pinned to an embedding space: the installed files (names and,
    natively, sizes — not the bytes), dimension, backend, task prefix, and —
    for a decider fitted on an image — the image budget (EG2: 140 or 70
-   tokens). A decider fitted on the CPU file is refused on an NPU bundle
+   tokens). An example, labelled row or input with its own
+   `EmbeddingInput.visionTokensPerImage` is an `ArgumentError`. A decider fitted on the CPU file is refused on an NPU bundle
    (`DeciderSpaceMismatchException`); fit it again there. A model that reports
    no backend (LiteRT.js and ONNX on web) and any custom `EmbeddingModel` need
    `embedderId:`, which then names the space instead of the files.
@@ -264,13 +261,11 @@ print('${answers[0].choice} / ${answers[1].choice}');
 - `DeciderMethod.linear`: softmax regression on the frozen embeddings, weight
   decay 1e-5, fitted when the decider is created. The most accurate with 5–30
   examples per option. Fit time grows with options × inputs: about 0.3 s at
-  20 options × 10 examples and 50 s at 150 × 30 on an Apple M4 Pro, release
-  (AOT) build; memory about 2 · 20 · (dimension · options + options) · 8 bytes
+  20 options × 10 examples and 50 s at 150 × 30 on an Apple-silicon Mac; memory about 2 · 20 · (dimension · options + options) · 8 bytes
   (37 MB at 768 × 150, ~0.5 GB at 2000 options). Natively the fit runs on an
   isolate of its own; on web it runs on the page's thread in 4 ms slices,
   yielding to the event loop between them, so the page keeps drawing while it
-  fits (Chrome 155, M4 Pro, release build, 150 × 10 synthetic rows:
-  10.2–10.8 s dart2js / 11.4–11.8 s wasm, longest 16 ms-timer gap 20–23 ms).
+  fits (about 11 s at 150 × 10).
   Scores are log-probabilities (`ScoreKind.logprob`).
 - `EmbeddingDeciderCalibration.crossFit({keep: 0.95})` (default),
   `.minSimilarity(t)`, `.none()`, and `.fromLabelled(rows, maxError: 0.05)`,
@@ -337,8 +332,7 @@ final jevOptions = DeciderOption.fromJevChoice({
 });
 // Criteria are descriptions only, so the default cross-fit does not apply.
 // PLACEHOLDER — measure the threshold for your model file and prompt; this
-// value is not one (0.875 was measured for EmbeddingGemma 2 int4 text 270m
-// with 5–10 examples per option, not for descriptions alone). Without a
+// value is not one. Without a
 // measured value, use EmbeddingDeciderCalibration.none() and never abstain.
 const measuredThreshold = 0.87;
 final jevDecider = await embedder.createDecider(
@@ -364,14 +358,15 @@ trained on a Noul or Score question returns `{"type": "noul", "noul": p}` or
 For a few options that are a property of the text — a tone, an emotion, yes or
 no, a level — a small LLM tuned on exactly that question can decide by scoring
 each option's id as its reply. The model is an ordinary `.litertlm`; LiteTune
-(0.5.0 or later) writes the decision into it (a `litetune.decision` section:
+writes the decision into it (a `litetune.decision` section:
 question, options, temperature, threshold). Pass the question and the trained
 options; take the rest from the file with
-`InferenceDeciderCalibration.fromModel()`. LiteTune 0.5.0's `bundle` prints
-only the `options:` part of the call; the question is in its `contract.json`.
-A file from LiteTune 0.6.0 records its scoring `method` and needs
-`flutter_edge_ai` 2.5.2; a `fresh_engine` one (LiteTune's Qwen 3.5 rule) is
-refused by name.
+`InferenceDeciderCalibration.fromModel()`. LiteTune's `bundle` prints only the
+`options:` part of the call; the question is in its `contract.json`. A file
+whose scoring `method` is `fresh_engine` (LiteTune's rule for Qwen 3.5 and
+LFM2) is refused by name. The decider reads the section from the
+`.litertlm` the model loaded, so a decision LiteTune writes into a LoRA file
+(`bundle --lora-file`) is not read.
 
 ```dart
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
@@ -383,10 +378,8 @@ await FlutterEdgeAi.installModel(
   fileType: ModelFileType.litertlm,
 ).fromFile(path).install();
 // CPU or GPU; the NPU is refused. The file's temperature and threshold are
-// fitted on CPU probabilities: on the GPU the top option matched the CPU's
-// on 97-100 % of rows measured (Metal, Adreno 830, yes/no questions only);
-// Mali, Linux and Windows GPUs and the abstain threshold on the GPU are not
-// measured. The CPU keeps the calibration as fitted.
+// fitted on CPU probabilities, and the GPU's scores differ a little, so a
+// near-tie can come out differently: use the CPU for the calibration as fitted.
 final llm = await FlutterEdgeAi.getActiveModel(
   preferredBackend: PreferredBackend.cpu,
 );
@@ -432,9 +425,8 @@ switch (answer.questionType) {
   `ArgumentError`; input whose prompt does not fit `maxTokens` throws
   `DeciderInputTooLongException` (`maxInputTokens`, `actualTokens`) — never
   truncated.
-- One decision costs one scoring pass per option (176 ms for 6 options on an
-  Apple M4 Pro CPU; LiteTune measured 5.0 s for 55 and 7.2 s for 151 on a server
-  CPU). Many options by topic belong to an embedding decider.
+- One decision costs one scoring pass per option (about 0.2 s for
+  6 options on an Apple-silicon Mac's CPU, several seconds for 50 or more). Many options by topic belong to an embedding decider.
 
 ## A decision model file (experimental)
 

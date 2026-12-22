@@ -12,7 +12,7 @@ description: Use when running .task or .bin models (MediaPipe GenAI, ModelFileTy
 3. An app that includes this package needs iOS 16.0, Android `minSdk` 28 and Flutter 3.47.5 (2.0.0).
 4. The `.task` LLM engine has no desktop support. The image embedder runs on macOS 15.0+ on Apple silicon only; Linux and Windows are not run. The build hook refuses Intel macOS and the Intel iOS simulator, and the Android x86_64 emulator is not a host of the embedder.
 5. `maxTokens` is the real context limit — small values are not raised as they are on `.litertlm`. `maxOutputTokens` is ignored; stop generation with `session.stopGeneration()`.
-6. On Android and iOS, `openChat` inherits the model's audio support but **not** its image support — pass `supportImage: true` to the chat as well, or the image is dropped.
+6. On Android and iOS, `openChat` inherits the model's audio support but **not** its image support — on Android pass `supportImage: true` to the chat as well, or the image is dropped. On iOS a `.task` model takes no images: opening a chat or session with `supportImage: true` fails, so use a `.litertlm` model (flutter-edge-ai-inference).
 7. Upstream MediaPipe LLM Inference is maintenance-only; prefer a `.litertlm` model (flutter-edge-ai-inference) for new work.
 8. On iOS, do not load a `.task` model with `PreferredBackend.gpu`: Gemma 3 1B reaches the app's memory limit while loading and iOS kills the app with no crash report. Use `.litertlm`, or `PreferredBackend.cpu`.
 
@@ -43,6 +43,13 @@ or Web. `model.structuredOutputSupport` is `none`, `refusalFor(format)` returns 
 `ResponseFormatUnsupportedException`, and
 `openSession` / `openChat(responseFormat: format)` throw it before opening the
 MediaPipe session.
+
+Core's optional calls on MediaPipe (`flutter_edge_ai_mediapipe` 1.4.0):
+
+- `chat.lastTurnMetrics` has `timeToFirstToken` only: from the start of the turn to its first text, with any wait for another session's turn on the same model and without the input added before the turn, except on iOS, which processes that input inside the turn; on Android a chat's token count before the turn is not in it. It is null after a stopped, closed or failed turn; `chat.contextTokens()` is null.
+- `chat.lastTurnEnd` is set for a stopped or closed turn and, on Android and iOS, for an input that did not fit (`contextLimit`); it is null for a reply that ran to its end.
+- `chat.clone()`: web only; on Android and iOS `UnsupportedError`.
+- `repetitionPenalty`, `thinkingTokenBudget`, `visualTokenBudget`, `Message.withVideo`, `toolChoice` / `allowedTools` for one message: `UnsupportedError`.
 
 ## iOS
 
@@ -76,7 +83,7 @@ try {
 }
 ```
 
-On Android and iOS, a chat without `supportImage: true` drops the image and the model answers the text alone. On web the chat follows the model: an image sent to a model loaded without `supportImage: true` throws `ArgumentError`.
+Images work on Android and web. On iOS opening the chat with `supportImage: true` fails with `No registered object with name: LlmVisionInferenceCalculator`; use a `.litertlm` model there. On Android a chat without `supportImage: true` drops the image and the model answers the text alone. On web the chat follows the model: an image sent to a model loaded without `supportImage: true` throws `ArgumentError`.
 
 Audio input works on Android and iOS only with a `.task` that carries an audio encoder. The Gemma 3n `.task` files do not, so for audio use a `.litertlm` model (flutter-edge-ai-inference).
 

@@ -8,11 +8,17 @@ void main() {
   late StreamController<String> source;
   late bool stopped;
   late bool closed;
+  late TurnReport completed;
 
   setUp(() {
     source = StreamController<String>();
     stopped = false;
     closed = false;
+    completed = (
+      end: TurnEnd.endOfSequence,
+      exactEnd: TurnEnd.endOfSequence,
+      metrics: const TurnMetrics(outputTokens: 3),
+    );
   });
 
   EngineTurn turn({bool Function(Object)? isCloseError}) => reportedEngineTurn(
@@ -20,7 +26,7 @@ void main() {
     stopped: () => stopped,
     closed: () => closed,
     isCloseError: isCloseError,
-    completed: TurnEnd.endOfSequence,
+    completed: () => completed,
   );
 
   test('a stop\'s own error ends the text cleanly although the source never '
@@ -51,6 +57,9 @@ void main() {
     final text = t.text.toList();
     source.addError(StateError('decode failed'));
     await expectLater(text, throwsStateError);
+    // toList cancels on the error: not a stop.
+    expect(await t.exactEnd, completed.exactEnd);
+    expect(await t.metrics, same(completed.metrics));
   });
 
   test(
@@ -91,5 +100,63 @@ void main() {
     await pumpEventQueue();
     expect(order, ['text done', 'end']);
     expect(await t.end, TurnEnd.endOfSequence);
+  });
+
+  test('the report is read when the text is over', () async {
+    final t = turn();
+    final text = t.text.toList();
+    const metrics = TurnMetrics(outputTokens: 4);
+    completed = (end: TurnEnd.outputLimit, exactEnd: null, metrics: metrics);
+    await source.close();
+    await text;
+    expect(await t.end, TurnEnd.outputLimit);
+    expect(await t.exactEnd, isNull);
+    expect(await t.metrics, same(metrics));
+  });
+
+  test(
+    'a failed turn is not a stop or a close for a consumer that stays',
+    () async {
+      final t = turn();
+      final done = Completer<void>();
+      t.text.listen(null, onError: (_) {}, onDone: done.complete);
+      source.addError(StateError('decode failed'));
+      await pumpEventQueue();
+      stopped = closed = true;
+      await source.close();
+      await done.future;
+      expect(await t.exactEnd, completed.exactEnd);
+    },
+  );
+
+  test('a stop, a cancelled subscription and a close are exact and have no '
+      'metrics', () async {
+    final stop = turn();
+    final text = stop.text.toList();
+    stopped = true;
+    await source.close();
+    await text;
+
+    stopped = false;
+    source = StreamController<String>();
+    final cancel = turn();
+    await cancel.text.listen(null).cancel();
+
+    source = StreamController<String>();
+    final close = turn();
+    final closing = close.text.toList();
+    closed = true;
+    await source.close();
+    await closing;
+
+    for (final (t, end) in [
+      (stop, TurnEnd.stopped),
+      (cancel, TurnEnd.stopped),
+      (close, TurnEnd.closed),
+    ]) {
+      expect(await t.end, end);
+      expect(await t.exactEnd, end);
+      expect(await t.metrics, isNull);
+    }
   });
 }

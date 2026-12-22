@@ -209,7 +209,7 @@ void main() {
       expect(host.sessions.single.topK, 1);
     });
 
-    test('says once that topP is ignored off Windows', () async {
+    test('warns once when topP is unsupported', () async {
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
       final model = await newModel();
       final lines = <String>[];
@@ -230,6 +230,10 @@ void main() {
         hasLength(kIsWeb ? 1 : 0),
       );
       await open(TargetPlatform.android);
+      expect(
+        lines.where((l) => l.contains('topP is ignored')),
+        hasLength(kIsWeb ? 1 : 0),
+      );
       await open(TargetPlatform.iOS);
       expect(lines.where((l) => l.contains('topP is ignored')), hasLength(1));
     });

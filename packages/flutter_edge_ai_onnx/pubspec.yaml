@@ -1,6 +1,6 @@
 name: flutter_edge_ai_onnx
 description: "ONNX Runtime engine for flutter_edge_ai: GenAI inference and embeddings on 5 native platforms; web via Transformers.js and onnxruntime-web."
-version: 0.10.3
+version: 0.11.0
 homepage: https://flutteredge.ai
 repository: https://github.com/DenisovAV/flutter_edge_ai/tree/main/packages/flutter_edge_ai_onnx
 topics: [gemma, llm, onnx, onnxruntime, on-device]
@@ -36,7 +36,9 @@ dependencies:
   # declares; 2.6.0 the engine-owned session and chat SPI this version uses.
   # 2.9.0 owns the close of every role (`closeModel`/`closeSession`) and
   # carries the backend fallback loop (`BackendInitException`).
-  flutter_edge_ai: '>=2.9.2 <2.10.0'
+  # 2.9.4 added a turn's exact end and metrics, `contextTokens`, `cloneSession`
+  # and the session options this version answers.
+  flutter_edge_ai: '>=2.9.4 <2.10.0'
   ffi: ^2.1.0
   mutex: ^3.1.0
   hooks: ^2.0.0

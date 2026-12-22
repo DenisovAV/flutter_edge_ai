@@ -7,7 +7,7 @@ import 'package:flutter_edge_ai/src/registry/embedding_registry.dart';
 import 'package:flutter_edge_ai_llama/flutter_edge_ai_llama.dart';
 import 'package:flutter_edge_ai_llama/src/embedding_platform.dart';
 import 'package:flutter_edge_ai_llama/src/llama_embedding_backend.dart'
-    show createLlamaEmbeddingBackendForTest;
+    show createLlamaEmbeddingBackendForTest, llamaEmbeddingWebForTest;
 // ignore: implementation_imports — builds the tokenizer-less spec only core builds
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
     show embeddingSpecWithoutTokenizerFile;
@@ -38,7 +38,7 @@ void main() {
     'claims self-contained GGUF and declares native CPU/GPU capabilities',
     () {
       const backend = LlamaEmbeddingBackend();
-      expect(backend.canHandle(_spec('eg2.GGUF')), !kIsWeb);
+      expect(backend.canHandle(_spec('eg2.GGUF')), isTrue);
       expect(backend.canHandle(_spec('eg2.litertlm')), isFalse);
       expect(
         backend.canHandle(
@@ -59,7 +59,7 @@ void main() {
             modelFilename: 'eg2.GGUF',
           ),
         ),
-        !kIsWeb,
+        isTrue,
       );
       expect(
         backend.canHandle(
@@ -73,10 +73,10 @@ void main() {
         ),
         isFalse,
       );
-      expect(
-        backend.honouredBackends(_spec('eg2.gguf')),
-        kIsWeb ? isEmpty : {PreferredBackend.cpu, PreferredBackend.gpu},
-      );
+      expect(backend.honouredBackends(_spec('eg2.gguf')), {
+        PreferredBackend.cpu,
+        PreferredBackend.gpu,
+      });
       expect(backend.backendFallback, isTrue);
     },
   );
@@ -96,7 +96,7 @@ void main() {
       expect(registry.findFor(_spec('eg2.GGUF')), same(llamaBackend));
       expect(registry.findFor(_spec('eg2.litertlm')), same(fallback));
     }
-  }, skip: kIsWeb);
+  });
 
   test('refuses unsupported configuration without loading a runtime', () async {
     final backend = createLlamaEmbeddingBackendForTest(
@@ -119,18 +119,21 @@ void main() {
     }
   });
 
-  test('Web is explicitly refused before constructing a pass', () async {
+  test('an OPFS stream is refused by name on the web', () async {
     await expectLater(
-      const LlamaEmbeddingBackend().describe(_spec('eg2.gguf'), _config()),
+      const LlamaEmbeddingBackend().describe(
+        _spec('eg2.gguf'),
+        _config(modelPath: 'opfs://eg2.gguf'),
+      ),
       throwsA(
         isA<EmbeddingLoadException>().having(
           (e) => e.message,
           'reason',
-          contains('native'),
+          contains(kIsWeb ? 'cacheApi' : 'local GGUF model path'),
         ),
       ),
     );
-  }, skip: !kIsWeb);
+  });
 
   group('native embedding pass', () {
     late _Engine engine;
@@ -191,7 +194,127 @@ void main() {
           throwsA(isA<EmbeddingLoadException>()),
         );
       },
+      // The web never reads the name; see 'web placement'.
+      skip: kIsWeb,
     );
+
+    // Web placement: the bridge's own n_gpu_layers decides, never the device
+    // name; an unreported probe is unknown, never cpu.
+    group('web placement', () {
+      setUp(() => llamaEmbeddingWebForTest = true);
+      tearDown(() => llamaEmbeddingWebForTest = null);
+
+      Future<PreferredBackend?> place({
+        String name = 'WebGPU, CPU',
+        String? layers,
+        bool probe = false,
+        PreferredBackend? request,
+      }) async {
+        engine
+          ..backendName = name
+          ..gpuActive = probe
+          ..deriveLayers = false;
+        if (layers == null) {
+          engine.metadata.remove('llamadart.webgpu.n_gpu_layers');
+        } else {
+          engine.metadata['llamadart.webgpu.n_gpu_layers'] = layers;
+        }
+        return (await (await pass(request: request)).load()).activeBackend;
+      }
+
+      for (final name in ['WebGPU, CPU', 'WebGPU (Web)', 'CPU', 'wasm']) {
+        test('"$name" with 0 GPU layers is cpu, with 33 is gpu', () async {
+          expect(
+            await place(name: name, layers: '0', probe: true),
+            PreferredBackend.cpu,
+          );
+          expect(
+            await place(name: name, layers: '33', probe: false),
+            PreferredBackend.gpu,
+          );
+        });
+      }
+
+      test('an auto load whose GPU attempt fell back to 0 layers is cpu and '
+          'warns', () async {
+        final messages = <String>[];
+        await runZoned(
+          () async => expect(
+            await place(name: 'WebGPU (Web)', layers: '0', probe: true),
+            PreferredBackend.cpu,
+          ),
+          zoneSpecification: ZoneSpecification(
+            print: (_, _, _, m) => messages.add(m),
+          ),
+        );
+        expect(
+          messages.single,
+          contains('requested GPU layers but selected CPU'),
+        );
+      });
+
+      test('without the layer count the probe says gpu, never cpu', () async {
+        expect(
+          await place(name: 'WebGPU (Web)', probe: true),
+          PreferredBackend.gpu,
+        );
+      });
+
+      test('without the layer count and an unreported probe the load is '
+          'refused, even for a bare name', () async {
+        for (final name in ['WebGPU (Web)', 'WebGPU, CPU']) {
+          await expectLater(
+            place(name: name, probe: false),
+            throwsA(
+              isA<EmbeddingLoadException>().having(
+                (e) => e.message,
+                'unknown',
+                contains('unknown'),
+              ),
+            ),
+          );
+        }
+      });
+
+      test('a cpu request that the bridge put on the GPU is refused', () async {
+        await expectLater(
+          place(layers: '33', request: PreferredBackend.cpu),
+          throwsA(isA<EmbeddingLoadException>()),
+        );
+      });
+
+      test('explicit gpu that llamadart refuses retries on cpu with a '
+          'warning', () async {
+        final attempts = <llama.ComputeDevice>[];
+        final candidate = createLlamaEmbeddingBackendForTest(
+          autoUsesCpu: () => false,
+          loader: (path, params) async {
+            attempts.add(params.device);
+            if (params.device == llama.ComputeDevice.gpu) {
+              throw llama.LlamaUnsupportedException('no WebGPU here');
+            }
+            engine.metadata['llamadart.webgpu.n_gpu_layers'] = '0';
+            return engine;
+          },
+        );
+        final p = (await candidate.describe(
+          _spec('eg2.gguf'),
+          _config(backend: PreferredBackend.gpu),
+        )).build();
+        addTearDown(p.close);
+        final messages = <String>[];
+        await runZoned(
+          () async =>
+              expect((await p.load()).activeBackend, PreferredBackend.cpu),
+          zoneSpecification: ZoneSpecification(
+            print: (_, _, _, m) => messages.add(m),
+          ),
+        );
+        expect(attempts, [llama.ComputeDevice.gpu, llama.ComputeDevice.cpu]);
+        expect(messages.single, contains('GPU embedding load unavailable'));
+        expect(messages.single, contains('retrying on CPU'));
+      });
+    });
 
     test('default GPU fallback reports the loaded CPU', () async {
       expect(
@@ -466,6 +589,8 @@ void main() {
           expect(guards, 1);
           expect(paramsSeen, hasLength(fallback ? 1 : 0));
         },
+        // The web stub of the platform seam has no host guard to exercise.
+        skip: kIsWeb,
       );
     }
 
@@ -814,7 +939,7 @@ void main() {
         expect(loadAttempts, 1);
       });
     }
-  }, skip: kIsWeb);
+  });
 }
 
 final class _Engine extends llama.LlamaEngine {
@@ -837,7 +962,14 @@ final class _Engine extends llama.LlamaEngine {
   @override
   llama.LlamaRuntime? get runtime => loadedRuntime;
   @override
-  Future<Map<String, String>> getMetadata() async => metadata;
+  Future<Map<String, String>> getMetadata() async => deriveLayers
+      ? {
+          ...metadata,
+          // What the web bridge reports; native ignores it.
+          'llamadart.webgpu.n_gpu_layers': backendName == 'CPU' ? '0' : '33',
+        }
+      : metadata;
+  bool deriveLayers = true;
   @override
   Future<llama.LlamaEmbeddingCapabilities> get embeddingCapabilities async =>
       llama.LlamaEmbeddingCapabilities(text: supported);
@@ -845,6 +977,9 @@ final class _Engine extends llama.LlamaEngine {
   Future<int> getContextSize() async => context;
   @override
   Future<String> getBackendName() async => backendName;
+  bool gpuActive = false;
+  @override
+  Future<bool> isGpuSupported() async => gpuActive;
   @override
   Future<List<double>> embed(String text, {bool normalize = true}) async {
     expect(normalize, isTrue);

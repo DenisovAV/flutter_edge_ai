@@ -52,6 +52,7 @@ import '../onnx_execution_providers.dart' show onnxDeclaredBackend;
 import 'load_probe_steps.dart';
 import 'ort_genai_bindings.g.dart';
 import 'ort_telemetry.dart';
+import 'tokenizer_special_tokens.dart';
 
 /// Env var override for host tests / macOS dev: a directory containing both
 /// `libonnxruntime` and `libonnxruntime-genai` (platform-specific names) —
@@ -101,8 +102,8 @@ class GenAiTurn {
   /// created (see [GenAiClient.load]'s `contextWindow`).
   final int? maxOutputTokens;
 
-  /// Sampling search options (`do_sample`, `temperature`, `top_k`, `top_p`,
-  /// `random_seed`) the caller set, from `onnxSearchOptions`. Applied when a
+  /// Search options (`do_sample`, `temperature`, `top_k`, `top_p`,
+  /// `random_seed`, `repetition_penalty`) the caller set, from `onnxSearchOptions`. Applied when a
   /// fresh generator is created, so a session's first turn decides them; an
   /// option left out keeps the model's `genai_config.json` value.
   final Map<String, Object> searchOptions;
@@ -121,11 +122,15 @@ class GenAiGenerationStats {
   final int promptTokens;
   final int generatedTokens;
 
-  /// Wall time of the decode loop only (excludes model load and prefill).
+  /// Wall time of the decode loop only: from the first generated token to the
+  /// last (excludes model load and prefill).
   final int decodeMs;
 
-  double? get tokensPerSecond =>
-      decodeMs > 0 ? generatedTokens * 1000.0 / decodeMs : null;
+  /// Decode speed: the tokens after the first over [decodeMs], which starts
+  /// at the first. Null with fewer than two tokens.
+  double? get tokensPerSecond => decodeMs > 0 && generatedTokens > 1
+      ? (generatedTokens - 1) * 1000.0 / decodeMs
+      : null;
 }
 
 /// The `dart:ffi` seam for ORT-GenAI text generation. [GenAiFfiClient] is the
@@ -302,7 +307,7 @@ class GenAiFfiClient implements GenAiClient {
   int _nextId = 0;
   final Map<int, StreamController<String>> _activeStreams = {};
   final Map<int, Completer<void>> _streamDone = {};
-  final Map<int, Completer<int>> _countPending = {};
+  final Map<int, Completer<int?>> _countPending = {};
 
   /// [AcquireAdapterRequest]s sent and not answered yet, by id, with the path
   /// each one names.
@@ -313,7 +318,7 @@ class GenAiFfiClient implements GenAiClient {
 
   /// How each turn in flight ended, by request id; completed before its text
   /// closes.
-  final Map<int, Completer<TurnEnd>> _turnEnds = {};
+  final Map<int, _TurnReport> _turnReports = {};
 
   /// One completer per reset sent and not yet acknowledged; the worker serves
   /// requests in order, so its acks come back in the same order.
@@ -499,24 +504,27 @@ class GenAiFfiClient implements GenAiClient {
 
   void _dispatch(dynamic msg) {
     if (msg is Chunk) {
+      final report = _turnReports[msg.id];
+      report?.firstText ??= report.sinceSend.elapsed;
       _activeStreams[msg.id]?.add(msg.text);
     } else if (msg is GenerateDone) {
+      final stats = GenAiGenerationStats(
+        promptTokens: msg.promptTokens,
+        generatedTokens: msg.generatedTokens,
+        decodeMs: msg.decodeMs,
+      );
       if (_streamSession.containsKey(msg.id)) {
-        _stats[_streamSession[msg.id]] = GenAiGenerationStats(
-          promptTokens: msg.promptTokens,
-          generatedTokens: msg.generatedTokens,
-          decodeMs: msg.decodeMs,
-        );
+        _stats[_streamSession[msg.id]] = stats;
       }
       _streamSession.remove(msg.id);
       // The end first: a consumer reading it after the text's done finds it.
-      _turnEnds.remove(msg.id)?.complete(msg.end);
+      _turnReports.remove(msg.id)?.complete(msg.end, stats);
       final controller = _activeStreams.remove(msg.id);
       unawaited(controller?.close());
       _streamDone.remove(msg.id)?.complete();
     } else if (msg is GenerateError) {
       _streamSession.remove(msg.id);
-      _turnEnds.remove(msg.id)?.complete(msg.end ?? TurnEnd.closed);
+      _turnReports.remove(msg.id)?.complete(msg.end ?? TurnEnd.closed);
       final controller = _activeStreams.remove(msg.id);
       // A refused input — a prompt that did not fit, nothing of it kept — is
       // core's ContextLimitException, with end contextLimit; any other
@@ -534,7 +542,7 @@ class GenAiFfiClient implements GenAiClient {
       if (msg.error != null) {
         completer.completeError(StateError(msg.error!));
       } else {
-        completer.complete(msg.count!);
+        completer.complete(msg.count);
       }
     } else if (msg is AcquireAdapterReply) {
       final pending = _adapterPending.remove(msg.id);
@@ -681,10 +689,10 @@ class GenAiFfiClient implements GenAiClient {
   }
 
   void _failAllPending(StateError error) {
-    for (final end in _turnEnds.values) {
-      end.complete(TurnEnd.closed);
+    for (final report in _turnReports.values) {
+      report.complete(TurnEnd.closed);
     }
-    _turnEnds.clear();
+    _turnReports.clear();
     for (final id in _activeStreams.keys.toList()) {
       final controller = _activeStreams.remove(id);
       controller?.addError(error);
@@ -719,13 +727,15 @@ class GenAiFfiClient implements GenAiClient {
   /// after a cancelled subscription too — and never with an error: a failed
   /// turn puts its error on the text — [ContextLimitException] with end
   /// [TurnEnd.contextLimit] when the prompt did not fit, a [StateError] with
-  /// end [TurnEnd.closed] otherwise.
-  ({Stream<String> text, Future<TurnEnd> end}) _startTurn(
+  /// end [TurnEnd.closed] otherwise. The metrics complete with the end: null
+  /// for a turn that failed, was stopped or never ran.
+  ({Stream<String> text, Future<TurnEnd> end, Future<TurnMetrics?> metrics})
+  _startTurn(
     GenAiTurn turn, {
     String? guidance,
     List<Map<String, String>>? seedHistory,
   }) {
-    final end = Completer<TurnEnd>();
+    final report = _TurnReport();
     // If the consumer cancels its subscription (a plain `break` out of
     // `await for`, or a voice-loop barge-in) WITHOUT calling
     // [stopGeneration] itself, nothing would otherwise tell the worker to
@@ -756,13 +766,17 @@ class GenAiFfiClient implements GenAiClient {
         controller,
         turn,
         () => cancelled,
-        end,
+        report,
         guidance: guidance,
         seedHistory: seedHistory,
         onSent: (id) => requestId = id,
       ),
     );
-    return (text: controller.stream, end: end.future);
+    return (
+      text: controller.stream,
+      end: report.end.future,
+      metrics: report.metrics.future,
+    );
   }
 
   /// Sessions released by [resetSession]. Ids are never reused, so a turn of a
@@ -780,17 +794,13 @@ class GenAiFfiClient implements GenAiClient {
     StreamController<String> controller,
     GenAiTurn turn,
     bool Function() cancelled,
-    Completer<TurnEnd> end, {
+    _TurnReport report, {
     String? guidance,
     List<Map<String, String>>? seedHistory,
     required void Function(int id) onSent,
   }) async {
-    void endAs(TurnEnd how) {
-      if (!end.isCompleted) end.complete(how);
-    }
-
     if (_closed || !_loaded) {
-      endAs(TurnEnd.closed);
+      report.complete(TurnEnd.closed);
       controller.addError(_unusable('GenAiFfiClient is not loaded'));
       await controller.close();
       return;
@@ -808,7 +818,7 @@ class GenAiFfiClient implements GenAiClient {
     if (cancelled()) {
       // The consumer is gone: nobody is left to tell.
       _mutex.release();
-      endAs(TurnEnd.stopped);
+      report.complete(TurnEnd.stopped);
       await controller.close();
       return;
     }
@@ -818,14 +828,14 @@ class GenAiFfiClient implements GenAiClient {
     // success.
     if (_closed) {
       _mutex.release();
-      endAs(TurnEnd.closed);
+      report.complete(TurnEnd.closed);
       controller.addError(_unusable('GenAiFfiClient shut down'));
       await controller.close();
       return;
     }
     if (session != null && _released.contains(session)) {
       _mutex.release();
-      endAs(TurnEnd.closed);
+      report.complete(TurnEnd.closed);
       controller.addError(StateError('ONNX session $session was closed'));
       await controller.close();
       return;
@@ -833,7 +843,7 @@ class GenAiFfiClient implements GenAiClient {
     if (stopped) {
       // A stop was filed while this turn waited behind another session's.
       _mutex.release();
-      endAs(TurnEnd.stopped);
+      report.complete(TurnEnd.stopped);
       await controller.close();
       return;
     }
@@ -848,7 +858,7 @@ class GenAiFfiClient implements GenAiClient {
     final commandPort = _commandPort;
     if (_closed || commandPort == null) {
       _mutex.release();
-      endAs(TurnEnd.closed);
+      report.complete(TurnEnd.closed);
       controller.addError(_unusable('GenAiFfiClient shut down'));
       await controller.close();
       return;
@@ -857,7 +867,7 @@ class GenAiFfiClient implements GenAiClient {
     final done = _streamDone[id] = Completer<void>();
     _activeStreams[id] = controller;
     _streamSession[id] = turn.sessionId;
-    _turnEnds[id] = end;
+    _turnReports[id] = report;
     try {
       commandPort.send(
         GenerateRequest(id, turn, guidance: guidance, seedHistory: seedHistory),
@@ -873,8 +883,8 @@ class GenAiFfiClient implements GenAiClient {
     } finally {
       _streamSession.remove(id);
       _streamDone.remove(id);
-      _turnEnds.remove(id);
-      endAs(TurnEnd.closed);
+      _turnReports.remove(id);
+      report.complete(TurnEnd.closed);
       _mutex.release();
     }
   }
@@ -884,7 +894,12 @@ class GenAiFfiClient implements GenAiClient {
   // `_mutex.protect`, so the mutex is still requested during the call, in
   // call order.
   @override
-  Future<int> countTokens(String text) async {
+  Future<int> countTokens(String text) async =>
+      (await _count((id) => CountTokensRequest(id, text)))!;
+
+  /// Sends the [request] made for a new id and completes with its
+  /// [CountTokensReply].
+  Future<int?> _count(QueuedRequest Function(int id) request) async {
     if (_closed || !_loaded) {
       throw _unusable('GenAiFfiClient is not loaded');
     }
@@ -898,9 +913,9 @@ class GenAiFfiClient implements GenAiClient {
         throw _unusable('GenAiFfiClient shut down');
       }
       final id = _nextId++;
-      final completer = Completer<int>();
+      final completer = Completer<int?>();
       _countPending[id] = completer;
-      commandPort.send(CountTokensRequest(id, text));
+      commandPort.send(request(id));
       return completer.future;
     });
   }
@@ -1079,9 +1094,18 @@ Future<void> acquireGenAiAdapter(
   );
 }
 
+/// Tokens [sessionId]'s generator on [client] holds (null = the legacy
+/// session): 0 before its first turn; null when it has to be rebuilt first, or
+/// when [client] is not a [GenAiFfiClient]. Waits for any turn running on
+/// [client]. Not exported, like [unexpectedExitOf].
+Future<int?> genAiContextTokens(GenAiClient client, {int? sessionId}) async =>
+    client is GenAiFfiClient
+    ? client._count((id) => ContextTokensRequest(id, sessionId))
+    : null;
+
 /// One turn on [client], guided by [guidance] (a JSON schema) when it is set,
-/// with how it ended. A [GenAiFfiClient] reports the end; any other client
-/// gives `end: null` and cannot take [guidance] ([StateError]): only the
+/// with how it ended and its numbers. A [GenAiFfiClient] reports both; any
+/// other client gives null for them and cannot take [guidance] ([StateError]): only the
 /// worker of a [GenAiFfiClient] sets it on a generator. Not exported, like
 /// [unexpectedExitOf].
 ///
@@ -1090,19 +1114,19 @@ Future<void> acquireGenAiAdapter(
 /// session replays (`OnnxSession`), and what a session rebuilt from its
 /// history holds. A client other than [GenAiFfiClient] takes none
 /// ([StateError]).
-({Stream<String> text, Future<TurnEnd>? end}) startGenAiTurn(
+({Stream<String> text, Future<TurnEnd>? end, Future<TurnMetrics?>? metrics})
+startGenAiTurn(
   GenAiClient client,
   GenAiTurn turn, {
   String? guidance,
   List<Map<String, String>>? seedHistory,
 }) {
   if (client is GenAiFfiClient) {
-    final started = client._startTurn(
+    return client._startTurn(
       turn,
       guidance: guidance,
       seedHistory: seedHistory,
     );
-    return (text: started.text, end: started.end);
   }
   if (guidance != null) {
     throw StateError(
@@ -1116,7 +1140,38 @@ Future<void> acquireGenAiAdapter(
       'GenAiFfiClient seeds a generator.',
     );
   }
-  return (text: client.generate(turn), end: null);
+  return (text: client.generate(turn), end: null, metrics: null);
+}
+
+/// What a [GenAiFfiClient] reports about one turn: how it ended, and its
+/// numbers.
+final class _TurnReport {
+  /// Started when the turn was asked for, so the first token's time includes
+  /// a wait for another session's turn.
+  final Stopwatch sinceSend = Stopwatch()..start();
+
+  /// When the turn's first text arrived.
+  Duration? firstText;
+
+  final Completer<TurnEnd> end = Completer();
+  final Completer<TurnMetrics?> metrics = Completer();
+
+  /// Completes both, once; [stats] is null for a turn that failed or never
+  /// ran, and not reported for one that was stopped.
+  void complete(TurnEnd how, [GenAiGenerationStats? stats]) {
+    if (end.isCompleted) return;
+    end.complete(how);
+    metrics.complete(
+      stats == null || how == TurnEnd.stopped
+          ? null
+          : TurnMetrics(
+              inputTokens: stats.promptTokens,
+              outputTokens: stats.generatedTokens,
+              timeToFirstToken: firstText,
+              tokensPerSecond: stats.tokensPerSecond,
+            ),
+    );
+  }
 }
 
 /// Whether a prompt of [promptTokens] fits a generator that holds [used] of
@@ -1496,12 +1551,6 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
     }
     _deviceType = _readDeviceType(oga, _loadedModel);
 
-    _turns = SessionTurns(
-      contextWindow: _init.contextWindow,
-      endOfTurnToken: _configEosToken(_init.modelDir),
-      onRewindFailure: _reportRewindFailure,
-    );
-
     final tokenizerOut = pkg_ffi.calloc<ffi.Pointer<OgaTokenizer>>();
     try {
       _check(
@@ -1511,6 +1560,36 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
       _tokenizer = tokenizerOut.value;
     } finally {
       pkg_ffi.calloc.free(tokenizerOut);
+    }
+
+    final marker = _templateEndMarker(oga);
+    _turns = SessionTurns(
+      contextWindow: _init.contextWindow,
+      endOfTurnToken: marker ?? _configEosToken(_init.modelDir),
+      endOfTurnFixed: marker != null,
+      onRewindFailure: _reportRewindFailure,
+    );
+  }
+
+  /// [templateEndMarker] of the loaded model; null when it cannot be read.
+  int? _templateEndMarker(OrtGenAiBindings oga) {
+    try {
+      return templateEndMarker(
+        render: (messages) => _render(oga, _loadedTokenizer, messages),
+        encode: (text) {
+          final sequences = _encodeProbe(oga, text);
+          try {
+            final data = oga.OgaSequencesGetSequenceData(sequences, 0);
+            final count = oga.OgaSequencesGetSequenceCount(sequences, 0);
+            return [for (var i = 0; i < count; i++) data[i]];
+          } finally {
+            oga.OgaDestroySequences(sequences);
+          }
+        },
+        specialTokens: readSpecialTokenIds('${_init.modelDir}/tokenizer.json'),
+      );
+    } on Object {
+      return null;
     }
   }
 
@@ -1750,46 +1829,20 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
 
       // --- Chat template (SDK-owns-templates, Task 3) ----------------------
       // A generator created now for a session with history — dropped by a
-      // failed rewind — gets that history first, as text.
-      final messages = <Map<String, String>>[
-        if (created != null) ..._turns.history(session),
-        {'role': 'user', 'content': turn.userContent},
-      ];
-      final messagesJsonC = jsonEncode(messages).toNativeUtf8();
-      final templatedOut = pkg_ffi.calloc<ffi.Pointer<ffi.Char>>();
-      final String templated;
-      try {
-        _check(
-          oga.OgaTokenizerApplyChatTemplate(
-            tokenizer,
-            ffi.nullptr, // template_str: use the tokenizer's own built-in
-            messagesJsonC.cast(),
-            ffi.nullptr, // tools
-            true, // add_generation_prompt
-            templatedOut,
-          ),
-          'OgaTokenizerApplyChatTemplate',
-        );
-        templated = templatedOut.value.cast<pkg_ffi.Utf8>().toDartString();
-      } finally {
-        pkg_ffi.calloc.free(messagesJsonC);
-        if (templatedOut.value != ffi.nullptr) {
-          oga.OgaDestroyString(templatedOut.value);
-        }
-        pkg_ffi.calloc.free(templatedOut);
-      }
+      // failed rewind — gets that history first, as text. A live one holding
+      // a history gets only what follows it in the template's rendering.
+      final (prompt: templated, :fellBack) = turnPrompt(
+        history: _turns.history(session),
+        user: {'role': 'user', 'content': turn.userContent},
+        freshGenerator: created != null,
+        render: (messages) => _render(oga, tokenizer, messages),
+      );
+      if (fellBack) _noteContinuationFallback();
 
       // --- Encode + prefill (AppendTokenSequences) -------------------------
       // Prefill runs INSIDE AppendTokenSequences on this GenAI version, not
       // the first GenerateNextToken (verified spike gotcha).
-      final sequencesOut = pkg_ffi.calloc<ffi.Pointer<OgaSequences>>();
-      final ffi.Pointer<OgaSequences> sequences;
-      try {
-        _check(oga.OgaCreateSequences(sequencesOut), 'OgaCreateSequences');
-        sequences = sequencesOut.value;
-      } finally {
-        pkg_ffi.calloc.free(sequencesOut);
-      }
+      var sequences = _newSequences(oga);
       final promptC = templated.toNativeUtf8();
       final int promptTokens;
       try {
@@ -1797,7 +1850,36 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
           oga.OgaTokenizerEncode(tokenizer, promptC.cast(), sequences),
           'OgaTokenizerEncode',
         );
-        promptTokens = oga.OgaSequencesGetSequenceCount(sequences, 0);
+        var count = oga.OgaSequencesGetSequenceCount(sequences, 0);
+        // A later turn's prompt starts with the last reply's end marker; a
+        // turn closed with its end token already holds it.
+        final held = oga.OgaGenerator_GetSequenceCount(generator, 0);
+        final data = oga.OgaSequencesGetSequenceData(sequences, 0);
+        if (count > 1 &&
+            held > 0 &&
+            repeatsHeldEnd(
+              generatorLast: oga.OgaGenerator_GetSequenceData(
+                generator,
+                0,
+              )[held - 1],
+              promptFirst: data[0],
+              endOfTurn: _turns.endOfTurnToken,
+            )) {
+          final rest = _newSequences(oga);
+          try {
+            _check(
+              oga.OgaAppendTokenSequence(data + 1, count - 1, rest),
+              'OgaAppendTokenSequence',
+            );
+          } on Object {
+            oga.OgaDestroySequences(rest);
+            rethrow;
+          }
+          oga.OgaDestroySequences(sequences);
+          sequences = rest;
+          count--;
+        }
+        promptTokens = count;
         // Checked here, not left to ORT-GenAI's own throws, so the turn can
         // say it ended on the context window, and the conversation is left
         // as it was.
@@ -1946,6 +2028,65 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
     }
   }
 
+  ffi.Pointer<OgaSequences> _newSequences(OrtGenAiBindings oga) {
+    final out = pkg_ffi.calloc<ffi.Pointer<OgaSequences>>();
+    try {
+      _check(oga.OgaCreateSequences(out), 'OgaCreateSequences');
+      return out.value;
+    } finally {
+      pkg_ffi.calloc.free(out);
+    }
+  }
+
+  /// [messages] through the tokenizer's own chat template, with the
+  /// generation prompt.
+  String _render(
+    OrtGenAiBindings oga,
+    ffi.Pointer<OgaTokenizer> tokenizer,
+    List<Map<String, String>> messages,
+  ) {
+    final messagesJsonC = jsonEncode(messages).toNativeUtf8();
+    final templatedOut = pkg_ffi.calloc<ffi.Pointer<ffi.Char>>();
+    try {
+      _check(
+        oga.OgaTokenizerApplyChatTemplate(
+          tokenizer,
+          ffi.nullptr, // template_str: use the tokenizer's own built-in
+          messagesJsonC.cast(),
+          ffi.nullptr, // tools
+          true, // add_generation_prompt
+          templatedOut,
+        ),
+        'OgaTokenizerApplyChatTemplate',
+      );
+      return templatedOut.value.cast<pkg_ffi.Utf8>().toDartString();
+    } finally {
+      pkg_ffi.calloc.free(messagesJsonC);
+      if (templatedOut.value != ffi.nullptr) {
+        oga.OgaDestroyString(templatedOut.value);
+      }
+      pkg_ffi.calloc.free(templatedOut);
+    }
+  }
+
+  /// Says once per model that a later turn was rendered on its own
+  /// ([turnPrompt]'s fallback).
+  void _noteContinuationFallback() {
+    if (_continuationNoted) return;
+    _continuationNoted = true;
+    // `print`: edgeAiLog is silent in release.
+    // ignore: avoid_print
+    print(
+      '[flutter_edge_ai_onnx] WARNING: the chat template of this model '
+      "could not render a conversation's next turn after its last reply, so "
+      'a later turn is rendered on its own, and what the template puts at '
+      'the start of a conversation reaches the context again. Said once per '
+      'model.',
+    );
+  }
+
+  bool _continuationNoted = false;
+
   /// A generator of [model] with [searchOptions] and [guidance], and with the
   /// LoRA adapter [adapter] active when it is set — on every generator a
   /// session creates, its first and each one after a dropped generator.
@@ -2076,6 +2217,15 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
       pkg_ffi.calloc.free(textC);
       oga.OgaDestroySequences(sequences);
     }
+  }
+
+  @override
+  int? contextTokens({int? sessionId}) {
+    final generator = _generators[sessionId];
+    if (generator != null) {
+      return _bindings.OgaGenerator_GetSequenceCount(generator, 0);
+    }
+    return _turns.history(sessionId).isEmpty ? 0 : null;
   }
 
   ffi.Pointer<OgaAdapters> get _loadedAdapters =>

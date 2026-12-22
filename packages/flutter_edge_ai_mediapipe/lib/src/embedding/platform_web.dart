@@ -34,7 +34,9 @@ final class PlatformImageStaging implements ImageStaging {
     Future<T> Function(String location) use,
   ) async {
     final blob = _Blob(
-      [bytes.toJS].toJS,
+      // A copy: core hands over an unmodifiable view, which DDC's `toJS`
+      // refuses (it needs a NativeUint8List).
+      [Uint8List.fromList(bytes).toJS].toJS,
       _BlobOptions(type: 'image/$extension'),
     );
     final url = _createObjectUrl(blob);

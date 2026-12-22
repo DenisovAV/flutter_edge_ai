@@ -46,8 +46,9 @@ const kTestModelName = 'function-gemma-270m-it';
 /// Timeout for a single inference call.
 const kInferenceTimeout = Duration(minutes: 5);
 
-/// Timeout for model download + install.
-const kInstallTimeout = Duration(minutes: 10);
+/// Timeout for model download + install: the web model is Gemma 4 E2B's
+/// GPU export (2.34 GB).
+const kInstallTimeout = Duration(minutes: 20);
 
 /// Platform-aware model configuration for integration tests.
 class TestModelConfig {

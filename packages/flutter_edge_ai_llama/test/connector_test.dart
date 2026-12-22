@@ -3427,8 +3427,8 @@ void main() {
     expect(qwenGrammar, contains('<parameter=q>'));
     expect(qwenGrammar, contains('<parameter=date>'));
     final sharedXmlGrammar = MinimaxM2Handler().buildGrammar(definitions)!;
-    // llamadart 0.30.0 holds each MiniMax M2 tool to its own parameter
-    // names; the untyped values stay free.
+    // llamadart 0.30.0 and 0.35.0 hold each MiniMax M2 tool to its own
+    // parameter names; the untyped values stay free.
     expect(
       sharedXmlGrammar,
       contains(

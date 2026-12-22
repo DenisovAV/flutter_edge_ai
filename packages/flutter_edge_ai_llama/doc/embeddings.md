@@ -7,8 +7,9 @@ That release requires core 2.5.0 and llamadart
 the typed SDK error is [llamadart #1201](https://github.com/leehack/llamadart/pull/1201).
 Version 0.0.6 bounded the SDK to `>=0.17.5 <0.17.6` (kept in 0.1.0); 0.2.0 to 0.2.2 target
 `^0.20.1` (tested with `0.20.1` / Apple companion `0.20.1`); 0.3.0 targets
-`^0.29.0` (tested with `0.29.0` / Apple companion `0.29.0`) and 0.4.0 `^0.30.0`
-(tested with `0.30.0` / Apple companion `0.30.0`).
+`^0.29.0` (tested with `0.29.0` / Apple companion `0.29.0`) 0.4.0 to 0.6.0 `^0.30.0`
+(tested with `0.30.0` / Apple companion `0.30.0`) and 0.7.0 `^0.35.0` (tested with
+`0.35.0` / Apple companion `0.35.0`).
 Full platform qualification of that update is pending.
 Source qualification does not replace standalone hosted qualification. Do not
 use a dependency override in production.
@@ -95,7 +96,7 @@ as GPU availability failures. Other model architectures and pooling conventions,
 NPU and image/audio input are refused. Inference remains independently available on the package's existing platforms.
 
 Qualification uses the pinned fixture in `tool/embedding_model.json`. macOS CPU/Metal
-have been measured on `llamadart 0.30.0` (2026-12-15) and `0.29.0` (2026-12-14), and with the Android 16 arm64
+have been measured on `llamadart 0.35.0` (2026-12-22), `0.30.0` (2026-12-15) and `0.29.0` (2026-12-14), and with the Android 16 arm64
 emulator on `llamadart 0.20.1` (2026-11-19); Linux/Windows CPU and the Pixel 8a diagnostic are historical
 `0.15.1` measurements, and iOS embeddings remain unqualified. See the
 [per-platform results](platforms.md#embedding-qualification-by-platform).

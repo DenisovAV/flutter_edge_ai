@@ -108,11 +108,14 @@ changelogs for 0.31.0 to 0.35.0, these reach apps through this connector:
 - **Native runtime overrides** must be built from llama.cpp `v1.2.0`; earlier
   builds throw `LlamaUnsupportedException`.
 - **Web:** subgroup shaders are enabled only when Chromium reports the WGSL
-  `subgroup_id` feature (WebGPU generation on Chromium 134-143), and saved Web
-  state files from an automatic flash-attention fallback must be regenerated.
+  `subgroup_id` feature (WebGPU generation on Chromium 134-143).
+- **Web without a WebGPU device (0.31.0):** "a Web load that finds no WebGPU
+  device now counts no effective GPU layers". This connector reads placement
+  from the bridge's `llamadart.webgpu.n_gpu_layers`, so in a browser without a
+  WebGPU adapter a strict `gpu` embedding load (`backendFallback: false`) is
+  refused and an automatic one reports `cpu`. Not run.
 - **Native:** decode is faster where automatic flash attention resolves to
-  disabled (such as Adreno OpenCL); saved native state files from that fallback
-  must be regenerated.
+  disabled (such as Adreno OpenCL).
 
 ## llamadart 0.30 behaviour changes
 
@@ -169,7 +172,7 @@ through this connector; the API of this package is unchanged.
 - **Threads.** An unset thread count (0) uses at most `Platform.numberOfProcessors`
   threads and at most four (llamadart 0.17.1, already in 0.20.1). From 0.23.1
   llama.cpp CPU loads, including the Android Vulkan fallback, keep a persistent
-  CPU thread pool, which needs the Apple companion 0.23.1 or later (0.30.0 here).
+  CPU thread pool, which needs the Apple companion 0.23.1 or later (0.35.0 here).
 - **Tool calls and templates.** Chat-template detection, tool-call parsing and
   grammars follow llamadart 0.29.0. Under `ToolChoice.none`, llamadart 0.26 renders
   the declared tools in Qwen XML templates (Qwen3-Coder, Qwen3.5, LFM3) with no
@@ -251,7 +254,7 @@ App Sandbox off in `DebugProfile.entitlements`, reverted after:
 - Native structured output (SmolLM2 135M): CPU passed (504.2 tok/s unconstrained, 358.0 constrained) and Metal passed (321.7 / 291.8); the explicit-GPU load capability passed.
 - Web (Chrome 159, dart2wasm; `verify.py web`, then `run_web_smoke.py --structured-gpu`): CPU load, reply, cancellation rollback and retry passed, and the discriminating WebGPU structured-output check passed (it did not complete on 0.30.0).
 - Web EmbeddingGemma 2 Q8_0 (`flutter drive`, Chrome 159, DDC debug build): WebAssembly CPU min cos **0.99979** and WebGPU **0.99990** to Sentence Transformers fp32, CPU/WebGPU **0.99985**, exact overflow 1024 / 1025 at the boundary, as on 0.30.0. The dart2js and dart2wasm builds were not repeated.
-- Not run on 0.35.0: Android (emulator or phone), iOS (simulator or device), Linux, Windows; connector CI runs them on the pull request.
+- Not run on 0.35.0: Android (emulator or phone), iOS (simulator or device), Linux, Windows, image generation (SD-Turbo) on any platform, the dart2js and dart2wasm EmbeddingGemma 2 builds, pana, and a browser without WebGPU.
 
 Earlier, on **2026-12-15**, for 0.4.0,
 local checks on the same **Mac mini (Apple M5 Pro, 64 GB, macOS 27.0.1)** used SDK **0.30.0**,
@@ -379,9 +382,10 @@ reproducible checks.
 ## Image generation (0.5.0)
 
 `LlamaImageGeneratorProvider` (experimental) runs text-to-image through
-llamadart 0.30.0's `stable_diffusion` runtime; setup, limits and licences are in
+llamadart's `stable_diffusion` runtime (stable-diffusion-native v0.5.0 in 0.30.0
+and 0.35.0); setup, limits and licences are in
 [image generation](image_generation.md). SD-Turbo f16-q8_0 + TAESD, 512 × 512,
-one step:
+one step, on llamadart 0.30.0 (image generation has not been run on 0.35.0):
 
 | Platform | Backend | Status |
 | --- | --- | --- |

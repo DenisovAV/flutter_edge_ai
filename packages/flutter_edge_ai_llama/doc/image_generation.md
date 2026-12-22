@@ -2,7 +2,7 @@
 
 `LlamaImageGeneratorProvider` runs text-to-image through llamadart's image
 runtime (stable-diffusion.cpp, stable-diffusion-native v0.5.0 in llamadart
-0.30.0) for core's experimental image generation role. Core installs the files,
+0.30.0 and 0.35.0) for core's experimental image generation role. Core installs the files,
 queues the generations, applies the defaults, owns `close()` and encodes PNGs
 (`GeneratedImage.toPng()`); the provider loads the model and runs it.
 
@@ -151,6 +151,9 @@ Copyright © Stability AI Ltd. All Rights Reserved") and shows "Powered by
 Stability AI". TAESD is MIT. SDXS-512 is OpenRAIL++.
 
 ## Measured (llamadart 0.30.0, 2026-12-16 and 2026-12-17)
+
+These runs used llamadart 0.30.0. Image generation has not been run on
+llamadart 0.35.0, which pins the same stable-diffusion-native v0.5.0.
 
 `example/integration_test/image_generation_smoke_test.dart`, SD-Turbo F16/Q8_0 +
 TAESD, 512 × 512, guidance 1; one step, and four for the cancelled and the

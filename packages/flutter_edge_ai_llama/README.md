@@ -38,6 +38,12 @@ and install the `.gguf` alone with
 file.
 Media embeddings are deferred; the browser runs the same text profile from 0.4.0.
 
+Version 0.7.0 adds an experimental NPU path for chat on Android arm64, with no
+backend fallback:
+llama.cpp on the Qualcomm Hexagon NPU, with DSP skeletons the app packages
+(`LlamaEngineProvider(hexagonAssetsDir:)`; see [Hexagon NPU](doc/platforms.md#hexagon-npu)).
+It has not run on a phone yet.
+
 ## Try a chat in a few minutes
 
 From a source checkout at `packages/flutter_edge_ai_llama/`:

@@ -29,7 +29,8 @@ pending. 0.0.3 to 0.0.5 paired SDK 0.15.1 with companion 0.15.0.
 | LoRA | Installed adapter loads with the model; temporary session overrides are serialized | This connector does not wire Web adapters; it rejects installed or session adapters |
 | GGUF embeddings | EmbeddingGemma 2 text; see per-platform status below | EmbeddingGemma 2 text, on WebAssembly CPU or WebGPU |
 | OPFS stream model handles | Not applicable | Unsupported; use cacheApi or network URLs |
-| NPU, separate encoder backends, LiteRT activation/MTP and MediaPipe LoRA ranks | Unsupported by this connector | Unsupported |
+| NPU | Experimental on Android arm64 (Qualcomm Hexagon HTP0), text only, with app-packaged DSP skeletons ([Hexagon NPU](#hexagon-npu)); refused elsewhere | Refused |
+| Separate encoder backends, LiteRT activation/MTP and MediaPipe LoRA ranks | Unsupported by this connector | Unsupported |
 
 Core restores the paired native adapter after restart. A missing adapter prevents
 restoration of the entire pair. Unsupported connector configurations throw
@@ -95,6 +96,106 @@ Since llamadart 0.17.5, the SDK reads native hook contract 2 and downloads the W
 CUDA sidecar only when `cuda` is selected. A CPU-only SDK download is about
 15 MiB; it no longer includes the large CUDA DLL payload
 ([#812](https://github.com/leehack/llamadart/issues/812)).
+
+## Hexagon NPU
+
+Experimental from 0.7.0. `preferredBackend: PreferredBackend.npu` runs a GGUF
+chat model through llama.cpp on the Qualcomm Hexagon NPU (HTP0) of an Android
+arm64 phone, through llamadart's `ComputeDevice.npu`. It has not run on a phone
+yet; treat it as unqualified until it has.
+
+```dart
+await FlutterEdgeAi.initialize(
+  inferenceEngines: [
+    // ignore: experimental_member_use
+    LlamaEngineProvider(hexagonAssetsDir: prepareHexagonAssets),
+  ],
+);
+final model = await FlutterEdgeAi.getActiveModel(
+  maxTokens: 2048,
+  preferredBackend: PreferredBackend.npu,
+);
+```
+
+- **No backend fallback.** An NPU load is never retried on the CPU or a GPU,
+  unlike the LiteRT-LM and ONNX engines' backend fallback. It is refused on
+  the web and on any host but Android arm64, without `hexagonAssetsDir`, with
+  image or audio input, and with a LoRA adapter (installed with the model or
+  passed to a session). llamadart refuses a phone it cannot use (no Hexagon
+  host module in the APK, no FastRPC, missing or mismatched skeletons) with
+  the reason of its probe, as an `UnsupportedError`. A load whose report does
+  not say llama.cpp on `Hexagon (HTP0)` with a non-zero GPU-layer setting is
+  closed and refused. GGUF embeddings and image generation refuse the NPU.
+- **`activeBackend` npu** is the HTP0 route llamadart took, not where each
+  tensor runs: llama.cpp puts the tensors HTP0 cannot take on the CPU and only
+  logs a warning ("cannot be used with preferred buffer type HTP0, using CPU
+  instead"). The device smoke test reads that log and fails on it.
+- **One skeleton directory per process.** llamadart registers one directory
+  and refuses another, and may register it before a load fails. So once
+  `hexagonAssetsDir` has returned a directory, the connector keeps it for the
+  process, failed loads included, and the callback must return the same
+  directory for the life of the process. A failure of the callback itself
+  reaches the caller unchanged and is not kept.
+- **GPU loads after an NPU load** in one process have not been run. llamadart
+  leaves HTP0 out of a CPU or GPU load.
+- **One NPU stack per process** only: llamadart overwrites
+  `ADSP_LIBRARY_PATH` with the skeleton directory for the whole process, and
+  LiteRT-LM's Qualcomm dispatch (`flutter_edge_ai_litertlm`) puts its own
+  directory on the same variable for its Skels. The two have not been run
+  together in one app.
+- **Process exit.** llamadart's Android NPU guide lists Hexagon's forced-exit
+  limitations; await `close()` before the app exits.
+
+### Packaging
+
+llamadart's build hook packages the Hexagon host module (`libggml-hexagon.so`)
+only when the app selects it:
+
+```yaml
+hooks:
+  user_defines:
+    llamadart:
+      llamadart_native_backends:
+        platforms:
+          android-arm64: [cpu, hexagon]
+          android: [cpu]
+```
+
+The DSP skeletons (`libggml-htp-v73.so` to `-v85.so`) are Hexagon ELF32 files,
+not Android libraries, so the app packages them itself and extracts them into
+an app-private directory at run time; `hexagonAssetsDir` returns that
+directory. The example app does both:
+
+- `example/android/app/build.gradle.kts`: `stageHexagonAssets<Variant>` copies
+  the skeletons, `hexagon-assets.json` and `HEXAGON-NOTICES.txt` from the
+  hook's sidecar whose manifest matches the packaged `libllamadart.so` into the
+  APK's assets (`hexagon/*.so.bin`), checking every SHA-256 and failing the
+  build when no sidecar matches. It decides from what the build targets and
+  packs, not from `pubspec.yaml`: a build without android-arm64 among
+  Flutter's target platforms stages nothing; an arm64 build must pack
+  `libllamadart.so` (else it fails: the native assets are not where Flutter
+  3.50 writes them); and the hook packs `libggml-hexagon.so` only when
+  `hexagon` is selected, so an arm64 build without it stages nothing and one
+  with it must stage the skeletons.
+  The packaged libraries and the sidecars are its declared inputs, so a new
+  llamadart reruns it. It also sets
+  `packaging.jniLibs.useLegacyPackaging = true` and keeps the debug symbols of
+  `libllamadart.so` and `libggml-hexagon.so`: llamadart checks both against the
+  manifest, and AGP's strip would change them.
+- `HexagonAssets.kt` and `lib/hexagon_assets.dart`: extract them, off the
+  platform thread, to `noBackupFilesDir/llamadart_hexagon/<sha256 of the
+  manifest>/` (outside Auto Backup) and return that path.
+
+Core's Android manifest already declares `libcdsprpc.so` (FastRPC), so the app
+adds no manifest entry. llamadart's
+[Android NPU guide](https://llamadart.leehack.com/docs/next/guides/android-npu)
+covers the devices, firmware and release-APK packaging it has measured.
+
+The example's arm64 debug and release APKs (2026-12-22, llamadart 0.35.0,
+native v1.2.0-2) carry the five skeletons and both libraries byte for byte as
+the manifest lists them, `libggml-hexagon.so` 16 KB aligned. The check on a
+phone is `example/integration_test/hexagon_npu_smoke_test.dart`
+(`GGUF_MODEL_PATH`).
 
 ## llamadart 0.35 behaviour changes
 

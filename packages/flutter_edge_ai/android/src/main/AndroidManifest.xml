@@ -12,7 +12,9 @@
 
         <!-- Required for Qualcomm HTP (NPU) dispatch: lets Bionic resolve
              libcdsprpc.so from the vendor partition when
-             libLiteRtDispatch_Qualcomm.so is loaded. -->
+             libLiteRtDispatch_Qualcomm.so is loaded, and when
+             flutter_edge_ai_llama's Hexagon path (llamadart's
+             libggml-hexagon.so) opens FastRPC. -->
         <uses-native-library android:name="libcdsprpc.so" android:required="false"/>
         <!-- Google Tensor dispatch late-binds the Pixel system runtime. Optional
              so non-Tensor devices install normally. -->

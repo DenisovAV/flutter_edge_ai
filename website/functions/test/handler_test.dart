@@ -21,9 +21,16 @@ Map<String, Object?> _valid([Map<String, Object?> changes = const {}]) => {
 };
 
 class _Store implements SubmissionStore {
-  _Store({this.pending = 0});
+  _Store({this.pending = 0, this.pendingAll = 0});
 
+  /// Unverified submissions waiting.
   final int pending;
+
+  /// Submissions of any kind waiting.
+  final int pendingAll;
+
+  @override
+  Future<int> pendingCount() async => pendingAll;
 
   final documents = <String, Map<String, Object?>>{};
 
@@ -126,6 +133,21 @@ void main() {
         );
         expect(store.documents.values.single['verified'], isTrue);
       }
+    });
+
+    test('full of submissions of any kind turns every one away before any request', () async {
+      final requests = <Uri>[];
+      await expectLater(
+        _handle(
+          _valid(),
+          client: _client(requests),
+          store: _Store(pendingAll: maxPendingAll),
+        ),
+        throwsA(isA<QueueFullException>()),
+      );
+      expect(requests, isEmpty);
+      final store = _Store(pendingAll: maxPendingAll - 1);
+      expect(await _handle(_valid(), client: _client(requests), store: store), 'play:rw.flipper');
     });
 
     test('counts a releases page the rate limit left unchecked as unverified', () async {

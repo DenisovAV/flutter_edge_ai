@@ -40,7 +40,7 @@ void main(List<String> args) async {
         } on AlreadySubmittedException {
           throw HttpResponseException.conflict(message: 'This app has already been submitted.');
         } on QueueFullException {
-          logger.error('The showcase review queue is full', {'pending': maxPending});
+          logger.error('The showcase review queue is full', {'maxPending': maxPending, 'maxPendingAll': maxPendingAll});
           throw HttpResponseException.serviceUnavailable(
             message: 'Too many submissions are waiting for review. Try again in a few days.',
           );
@@ -66,6 +66,10 @@ class _FirestoreSubmissions implements SubmissionStore {
 
   @override
   Future<bool> exists(String id) async => (await _collection.doc(id).get()).exists;
+
+  @override
+  Future<int> pendingCount() async =>
+      (await _collection.where('status', WhereFilter.equal, 'pending').count().get()).count ?? 0;
 
   @override
   Future<int> pendingUnverifiedCount() async =>

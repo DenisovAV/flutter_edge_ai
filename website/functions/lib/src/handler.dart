@@ -13,6 +13,9 @@ import 'submission.dart';
 abstract interface class SubmissionStore {
   Future<bool> exists(String id);
 
+  /// Submissions still waiting for the review, of any kind.
+  Future<int> pendingCount();
+
   /// Submissions still waiting for the review whose app no store or GitHub
   /// Releases confirmed (`verified` false).
   Future<int> pendingUnverifiedCount();
@@ -37,6 +40,12 @@ class QueueFullException implements Exception {
   @override
   String toString() => 'QueueFullException';
 }
+
+/// Submissions of any kind that may wait for the review at once: past it
+/// every submission is turned away, so many confirmed apps (a GitHub
+/// repository with a release is cheap to make) are bounded too.
+/// Approximate, as [maxPending] is.
+const maxPendingAll = 500;
 
 /// Unverified submissions that may wait for the review at once.
 ///
@@ -70,6 +79,7 @@ Future<String> handleSubmission(
   final submission = Submission.parse(data);
   final id = submission.documentId;
   if (await store.exists(id)) throw AlreadySubmittedException();
+  if (await store.pendingCount() >= maxPendingAll) throw QueueFullException();
   Future<void> checkRoom() async {
     if (await store.pendingUnverifiedCount() >= maxPending) throw QueueFullException();
   }

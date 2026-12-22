@@ -146,11 +146,15 @@ class ImageTokenizer {
   }
 
   /// One match per image: a tagged image first, so the Base64 inside it is
-  /// consumed with it, then a bare Base64 run long enough to be image data.
+  /// consumed with it, then a structured message's `image_data` with a
+  /// non-empty `data` value, whatever its length, then a bare Base64 run long
+  /// enough to be image data.
   static final RegExp _imageCarriers = RegExp(
     r'<image>.*?</image>'
     r'|<｜image｜>.*?<｜/image｜>'
     r'|\[IMAGE\].*?\[/IMAGE\]'
+    r'|image_data"?\s*:\s*\{\s*"?data"?\s*:\s*'
+    r'(?:"[A-Za-z0-9+/]+={0,2}"|(?!null\b)[A-Za-z0-9+/]+={0,2})'
     r'|[A-Za-z0-9+/]{100,}={0,2}',
     dotAll: true,
   );

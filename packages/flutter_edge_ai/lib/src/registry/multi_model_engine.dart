@@ -1,3 +1,4 @@
+import 'package:flutter_edge_ai/src/model.dart' show ModelFileType;
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
     show InferenceModelSpec;
 import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
@@ -27,15 +28,29 @@ import 'package:meta/meta.dart' show internal;
 /// provider with `extends DecisionModelProvider implements MultiModelEngine`.
 abstract interface class MultiModelEngine {}
 
-/// The error both native shells throw when no registered engine can run
-/// [spec].
+/// The error every shell throws when no registered engine can run [spec].
+///
+/// For a `.task` or `.bin` model it also names the removal of MediaPipe's
+/// LLM engine: no engine of this repository runs those files since
+/// `flutter_edge_ai_mediapipe` 2.0.0.
 @internal
 StateError noInferenceEngineError(InferenceModelSpec spec) => StateError(
   'No inference engine can handle this model (ModelFileType.${spec.fileType.name}). '
   'Add the engine package to pubspec.yaml and pass it in inferenceEngines: '
   'of FlutterEdgeAi.initialize(...). Registered engines: '
-  '${EngineRegistry.instance.registered.map((e) => e.name).join(", ")}.',
+  '${EngineRegistry.instance.registered.map((e) => e.name).join(", ")}.'
+  '${switch (spec.fileType) {
+    ModelFileType.task || ModelFileType.binary => ' $mediaPipeRemovalHint',
+    _ => '',
+  }}',
 );
+
+/// What [noInferenceEngineError] adds for a `.task` or `.bin` model.
+@internal
+const mediaPipeRemovalHint =
+    'MediaPipe `.task` inference was removed in flutter_edge_ai_mediapipe '
+    '2.0.0. Install a `.litertlm` build (installModelFromCatalog) or keep '
+    'flutter_edge_ai_mediapipe ^1.4.0.';
 
 /// The engine `FlutterEdgeAi.openModel` builds [spec] with: the one its
 /// installation's catalog pin selects (design 13). Throws before any

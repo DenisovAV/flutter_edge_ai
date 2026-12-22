@@ -1,3 +1,7 @@
+## 2.9.5
+- Skills and README describe `flutter_edge_ai_mediapipe` 2.0.0, the image-embedder connector.
+- A `.task` or `.bin` model with no engine: the error names the MediaPipe engine's removal.
+
 ## 2.9.4
 - `openSession` and `openChat` take an optional `visualTokenBudget` per image, on engines that support it (#1038).
 - `InferenceChat.lastTurnEnd` says how the last turn ended, when the engine knows it exactly.

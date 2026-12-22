@@ -1,5 +1,47 @@
 # Migration guide
 
+## flutter_edge_ai 2.9.5 and flutter_edge_ai_mediapipe 2.0.0: no `.task` engine
+
+`flutter_edge_ai_mediapipe` 2.0.0 is the MediaPipe Tasks connector: Google's
+Image Embedder (`MediaPipeEmbeddingBackend`, `MediaPipeEmbedders`). Its `.task`
+LLM engine, `MediaPipeEngine`, was removed, so no engine of this repository
+runs `ModelFileType.task` or `ModelFileType.binary` models any more. Core
+2.9.5 changes no API: `installModel` still defaults to `ModelFileType.task`,
+and a `.task` or `.bin` model with no engine fails at `getActiveModel` with
+"No inference engine can handle this model", which now names the removal.
+
+Move each model to its `.litertlm` build with `flutter_edge_ai_litertlm`:
+
+```dart
+await FlutterEdgeAi.initialize(inferenceEngines: [LiteRtLmEngine()]);
+await FlutterEdgeAi.installModelFromCatalog(
+  LiteRtLmModels.gemma4E2bIt.generic,
+).install();
+```
+
+| `.task` model | `.litertlm` build (`LiteRtLmModels`) | Web |
+|---|---|---|
+| Gemma 4 E2B / E4B (web `.task`) | `gemma4E2bIt`, `gemma4E4bIt` (`generic`, `gpu`) | `gemma4E2bIt.webGpu` |
+| Gemma 3n E2B / E4B | `gemma3nE2bIt`, `gemma3nE4bIt` (`generic`; adds audio) | `web` variants; see the [registry](https://flutteredge.ai/docs/registry) |
+| Gemma 3 1B | `gemma3_1bIt.q4Ekv4096` | none |
+| Gemma 3 270M | `gemma3_270mIt.q8` | none |
+| DeepSeek R1 Distill Qwen 1.5B | `deepseekR1DistillQwen1_5b.q8Ekv4096` | none |
+| Qwen 2.5 1.5B | `qwen2_5_1_5bInstruct.q8Ekv4096` | none |
+| Phi-4 Mini | `phi4MiniInstruct.q8Ekv4096` | none |
+| FunctionGemma 270M | `functiongemma270mIt.generic`, `functiongemma270mFlutterDemo.q8Ekv1024` | none |
+| Qwen 2.5 0.5B, SmolLM 135M | none | none |
+
+On `.litertlm`, `maxTokens` is raised to 1024 on the CPU and the GPU,
+`maxOutputTokens` caps the reply, unset sampling comes from the model file,
+LoRA is a `.litertlm` adapter (not `.task` ranks), and response formats and
+tool choice work; the iOS GPU runs it. A web app without a `.litertlm` web
+build can use `flutter_edge_ai_onnx`, built-in AI or Gemma 4 E2B's web build.
+
+An app that must keep `.task` stays on `flutter_edge_ai_mediapipe: ^1.4.0`,
+which keeps resolving against core 2.9.x. The 1.4.x line is frozen: no new
+features. A model installed as `.task` stays on disk after the upgrade: uninstall
+it and install the `.litertlm` build.
+
 ## flutter_edge_ai 2.9.4
 
 Everything below is optional: code that does not use it behaves as before. A
@@ -1990,7 +2032,7 @@ Pick by what you actually used in 0.16.x:
 | In 0.16.x you used… | Add now |
 |---|---|
 | `.litertlm` models (Gemma 4, Qwen3, FastVLM, any desktop) | `flutter_edge_ai_litertlm` |
-| `.task` / `.bin` models (Gemma3n, Gemma 3, DeepSeek, Qwen 2.5, Phi-4, …) | `flutter_edge_ai_mediapipe` |
+| `.task` / `.bin` models (Gemma3n, Gemma 3, DeepSeek, Qwen 2.5, Phi-4, …) | `flutter_edge_ai_mediapipe` ^1.4.0, or their `.litertlm` builds: 2.0.0 removed the `.task` engine ([above](#flutter_edge_ai-295-and-flutter_edge_ai_mediapipe-200-no-task-engine)) |
 | `generateEmbedding()` / `installEmbedder()` | `flutter_edge_ai_litertlm` + `flutter_edge_ai_embeddings` (tokenizers, required since 1.9; see [Embedder decoupling](#embedder-decoupling-litertlm-150) below). `generateEmbedding` is `embed` since 2.3.0 |
 | RAG on native | `flutter_edge_ai_rag` + `flutter_edge_ai_qdrant` |
 | RAG on web | `flutter_edge_ai_rag` + `flutter_edge_ai_sqlite` |

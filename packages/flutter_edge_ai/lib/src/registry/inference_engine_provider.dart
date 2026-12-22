@@ -3,16 +3,16 @@ import 'package:flutter_edge_ai/src/interface.dart' show InferenceModel;
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
     show InferenceModelSpec;
 
-/// A pluggable inference engine (MediaPipe `.task`, LiteRT-LM `.litertlm`, or a
-/// third-party `.onnx`/`.gguf` engine).
+/// A pluggable inference engine (LiteRT-LM `.litertlm`, ONNX, GGUF, the OS's
+/// built-in models, or a third-party engine).
 ///
-/// Implemented in an engine package (e.g. flutter_edge_ai_mediapipe) and passed
+/// Implemented in an engine package (e.g. flutter_edge_ai_litertlm) and passed
 /// to `FlutterEdgeAi.initialize` via `inferenceEngines:`. Core selects an engine
 /// by probing: the first registered engine (highest [priority]) whose
 /// [canHandle] returns true for the active model spec wins. There is NO central
 /// file-type map — a third-party engine self-selects with zero core changes.
 abstract class InferenceEngineProvider {
-  /// Human-readable name for diagnostics / error messages (e.g. 'MediaPipe').
+  /// Human-readable name for diagnostics / error messages (e.g. 'LiteRT-LM').
   String get name;
 
   /// Selection precedence on overlap. Core engines use 0; a third party raises

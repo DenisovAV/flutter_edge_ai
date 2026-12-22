@@ -76,7 +76,7 @@ class Message {
   /// field: build a message without it to clear it.
   ///
   /// `InferenceChat` records it on every path, streamed or not. Core's chat
-  /// prompt formatting (`.bin`/`.tflite`, MediaPipe `.task` and built-in AI)
+  /// prompt formatting (`.bin`, `.tflite` and `.task` files, and built-in AI)
   /// renders it before the call in the same model turn for the families whose
   /// template has text before a call, and leaves it out for Gemma 4 and Llama,
   /// whose templates have no place for it. On `.litertlm`, ONNX and GGUF core

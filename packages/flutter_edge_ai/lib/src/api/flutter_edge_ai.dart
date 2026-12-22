@@ -245,8 +245,7 @@ class FlutterEdgeAi {
     WebStorageMode webStorageMode = WebStorageMode.cacheApi,
     // Opt-in registration. Engines/backends are FULLY opt-in: core registers
     // NONE by default. Pass the providers from the packages you use, e.g.
-    // `LiteRtLmEngine()` (flutter_edge_ai_litertlm), `MediaPipeEngine()`
-    // (flutter_edge_ai_mediapipe), `LiteRtEmbeddingBackend()`
+    // `LiteRtLmEngine()` (flutter_edge_ai_litertlm), `LiteRtEmbeddingBackend()`
     // (flutter_edge_ai_litertlm), `GemmaEmbeddingTokenizers()`
     // (flutter_edge_ai_embeddings). If the lists are empty, the first
     // createModel / createEmbeddingModel throws a clear "add the engine
@@ -773,8 +772,8 @@ class FlutterEdgeAi {
   ///   default). Pass
   ///   [ActivationDataType.float32] if the GPU writes wrong digits — it needs
   ///   more GPU memory, and a GPU engine that cannot be created falls back to
-  ///   CPU silently, so check `activeBackend` afterwards. MediaPipe, ONNX,
-  ///   built-in AI and the web engines ignore it (optional)
+  ///   CPU silently, so check `activeBackend` afterwards. ONNX, built-in AI
+  ///   and the web engines ignore it (optional)
   /// - [maxConcurrentSessions]: cap on the sessions open at once through
   ///   `InferenceModel.openSession`. Null (the default) sets no cap, except on
   ///   native ONNX, which caps at 2 on Android and iOS. When

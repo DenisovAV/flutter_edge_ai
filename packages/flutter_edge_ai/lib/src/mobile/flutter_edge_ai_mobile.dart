@@ -307,9 +307,9 @@ class FlutterEdgeAiMobile extends FlutterEdgeAiPlugin {
     }
 
     // Engine selection routes ENTIRELY through [EngineRegistry] (probe-chain).
-    // Core registers NO default engine: both MediaPipe (.task/.bin, from
-    // flutter_edge_ai_mediapipe) and LiteRT-LM (.litertlm, from
-    // flutter_edge_ai_litertlm) are fully opt-in via
+    // Core registers NO default engine: every engine (LiteRT-LM .litertlm
+    // from flutter_edge_ai_litertlm, ONNX, GGUF, built-in AI) is fully opt-in
+    // via
     // FlutterEdgeAi.initialize(inferenceEngines: [...]). Core only resolves the
     // model path (preamble above) + owns the singleton lifecycle centrally
     // (track + reset on close); the selected engine builds the model.

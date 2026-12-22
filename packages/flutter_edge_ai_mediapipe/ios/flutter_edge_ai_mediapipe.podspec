@@ -4,7 +4,7 @@
 #
 Pod::Spec.new do |s|
   s.name             = 'flutter_edge_ai_mediapipe'
-  s.version          = '1.4.0'
+  s.version          = '2.0.0'
   s.summary          = 'Privacy manifest for the flutter_edge_ai MediaPipe connector on iOS.'
   s.description      = <<-DESC
 Carries the PrivacyInfo.xcprivacy for Google's MediaPipe vision libraries,

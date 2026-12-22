@@ -38,7 +38,7 @@ android {
 
 `minSdk 30` covers everything built on `.litertlm`: inference, embeddings and
 speech. On API 29 the native library fails to load at runtime — the build does
-not catch it. MediaPipe `.task` models run on lower API levels.
+not catch it.
 
 `android/app/src/main/AndroidManifest.xml` needs the internet permission to
 download a model. Flutter's template declares it only for debug and profile
@@ -102,13 +102,13 @@ printed after the first such turn; keep the context short, or use a generic
 ## iOS
 
 Minimum iOS 15.0 — 15.1 if the app includes `flutter_edge_ai_onnx`
-(Microsoft compiles ONNX Runtime for iOS 15.1), 16.0 with
-`flutter_edge_ai_mediapipe`, 16.4 with `flutter_edge_ai_llama`.
+(Microsoft compiles ONNX Runtime for iOS 15.1), 16.4 with
+`flutter_edge_ai_llama`.
 
 With CocoaPods, in `ios/Podfile`, declared once:
 
 ```ruby
-platform :ios, '15.0'   # '15.1' with flutter_edge_ai_onnx, '16.0' with flutter_edge_ai_mediapipe
+platform :ios, '15.0'   # '15.1' with flutter_edge_ai_onnx
 use_frameworks! :linkage => :static
 ```
 
@@ -116,7 +116,7 @@ With Swift Package Manager — the default since Flutter 3.44 — there is no
 Podfile. Set **iOS Deployment Target** on the Runner target in Xcode instead, or
 the build fails with `requires minimum platform version 15.0`.
 `flutter_edge_ai_mediapipe` has no `Package.swift`, so an app using it gets a
-Podfile as well; set the platform there too.
+Podfile as well; set the platform there too (15.0 is enough for it).
 
 In Xcode, under **Signing & Capabilities**, add **Extended Virtual Addressing**,
 **Increased Memory Limit** and **Increased Debugging Memory Limit**. That writes
@@ -327,9 +327,8 @@ On the web a `.litertlm` session's `loraPath` throws `UnsupportedError`.
 Natively it applies a `.tflite` LoRA adapter to a `.litertlm` exported with
 LoRA input signatures; a missing file, a model without them, the NPU and
 GPU_ARTISAN bundles (the catalog's native `.gpu` variants) are refused. An adapter installed with `withLora…` is
-downloaded but not applied by itself. LoRA also runs on a MediaPipe `.task`
-model (flutter-edge-ai-mediapipe) and, natively, on a `.gguf` model through
-`flutter_edge_ai_llama`. Gemma 4 thinking works.
+downloaded but not applied by itself. LoRA also runs, natively, on a `.gguf`
+model through `flutter_edge_ai_llama`. Gemma 4 thinking works.
 
 A `--dart-define` token is compiled into `main.dart.js`, where every visitor can
 read it. Serve web users a model from a repo that needs no token.

@@ -115,10 +115,9 @@ kotlin {
 }
 
 dependencies {
-    // MediaPipe (.task) inference moved to the flutter_edge_ai_mediapipe package
-    // (com.google.mediapipe:tasks-genai + tasks-core live in
-    // its android/build.gradle). Core only hosts the bundled file-ops +
-    // litertlm NPU dispatch channel.
+    // No inference engine here: MediaPipe (.task) left core at the 1.0 split
+    // and was removed from flutter_edge_ai_mediapipe in 2.0.0. Core only hosts
+    // the bundled file-ops + litertlm NPU dispatch channel.
 
     // 0.15.2: localagents-rag dropped — embedding is now Dart-FFI + LiteRT
     // (flutter_edge_ai_litertlm's lib/src/embedding/litert_embedding_pass.dart). Guava +

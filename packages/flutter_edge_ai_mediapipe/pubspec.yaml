@@ -1,6 +1,6 @@
 name: flutter_edge_ai_mediapipe
 description: "MediaPipe Tasks connector for flutter_edge_ai: Google's Image Embedder for image embeddings and RAG. Opt-in package."
-version: 1.4.0
+version: 2.0.0
 homepage: https://flutteredge.ai
 repository: https://github.com/DenisovAV/flutter_edge_ai/tree/main/packages/flutter_edge_ai_mediapipe
 topics: [mediapipe, embeddings, on-device, vision, ai]

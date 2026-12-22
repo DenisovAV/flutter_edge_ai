@@ -4,13 +4,13 @@
 #
 Pod::Spec.new do |s|
   s.name             = 'flutter_edge_ai'
-  s.version          = '2.9.4'
+  s.version          = '2.9.5'
   s.summary          = 'Flutter Edge AI core — on-device AI for Flutter on iOS.'
   s.description      = <<-DESC
 Core of Flutter Edge AI: model installation and the engine registries.
 Inference engines are opt-in packages — `flutter_edge_ai_litertlm`
-(`.litertlm`), `flutter_edge_ai_mediapipe` (`.task`), `flutter_edge_ai_onnx`
-and `flutter_edge_ai_builtin_ai` (Apple Foundation Models); embeddings,
+(`.litertlm`), `flutter_edge_ai_onnx`, `flutter_edge_ai_llama` and
+`flutter_edge_ai_builtin_ai` (Apple Foundation Models); embeddings,
 RAG and speech come in their own packages too.
                        DESC
   s.homepage         = 'https://github.com/DenisovAV/flutter_edge_ai'
@@ -21,9 +21,9 @@ RAG and speech come in their own packages too.
   # the companion Package.swift gives SPM consumers the same sources.
   s.source_files = 'flutter_edge_ai/Sources/flutter_edge_ai/**/*.swift'
   s.dependency 'Flutter'
-  # iOS 15.0 (#441). The 16.0 this replaces was MediaPipe GenAI's, and MediaPipe
-  # has lived in flutter_edge_ai_mediapipe since the 1.0 split — that package still
-  # declares 16.0 in its own podspec.
+  # iOS 15.0 (#441). The 16.0 this replaces was MediaPipe GenAI's, which left
+  # core at the 1.0 split (flutter_edge_ai_mediapipe 2.0.0 dropped it and
+  # declares 15.0).
   # Nothing in this package requires 15: its Swift is plain Foundation. Measured at
   # #441 — the highest floor in the transitive native graph was background_downloader's
   # 14.0, and Flutter 3.44's own template floor was 13.0. 15.0 is a deliberate choice:

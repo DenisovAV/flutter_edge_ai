@@ -69,8 +69,8 @@ class RuntimeConfig {
   /// only where the section allows it
   /// (`(await readLiteRtLmBundleInfo(path)).visionEncoder`
   /// in `flutter_edge_ai_litertlm` shows its `backend_constraint`); a backend
-  /// it excludes is refused before the model loads. Ignored by the MediaPipe
-  /// engine (whole-model backend, no per-encoder split).
+  /// it excludes is refused before the model loads. Engines without a
+  /// per-encoder split ignore it.
   final PreferredBackend? preferredVisionBackend;
 
   /// Backend for the AUDIO encoder, independent of [preferredBackend]. Null
@@ -80,7 +80,7 @@ class RuntimeConfig {
   /// audio encoders declare `backend_constraint` cpu, so
   /// `PreferredBackend.gpu` is refused for them
   /// (`(await readLiteRtLmBundleInfo(path)).audioEncoder?.backendConstraint`
-  /// shows it). Ignored by MediaPipe.
+  /// shows it). Engines without a per-encoder split ignore it.
   final PreferredBackend? preferredAudioBackend;
 
   /// Inference: whether the model is created with vision. Embedders: the
@@ -97,7 +97,7 @@ class RuntimeConfig {
   /// it: `getActiveModel` resolves an omitted one with
   /// [MultimodalOrder.forModelType], and a null in a config built by hand
   /// means the same. Honored by the native LiteRT-LM engine; the other
-  /// engines ignore it (MediaPipe sends images, audio, then text).
+  /// engines ignore it.
   final MultimodalOrder? multimodalOrder;
   final bool? enableSpeculativeDecoding;
 
@@ -108,11 +108,12 @@ class RuntimeConfig {
   /// choice (float16 on GPU by default). Set [ActivationDataType.float32]
   /// when a GPU writes wrong digits
   /// (LiteRT-LM#2814, #3012). The vision and audio encoders keep the model's
-  /// own type; MediaPipe, ONNX, built-in AI and the web engines ignore it.
+  /// own type; ONNX, built-in AI and the web engines ignore it.
   final ActivationDataType? activationDataType;
   final int? maxConcurrentSessions;
 
-  /// LoRA ranks for the MediaPipe path; null falls back to the platform's
+  /// LoRA ranks for a MediaPipe `.task` engine (`flutter_edge_ai_mediapipe`
+  /// 1.4.x; 2.0.0 has none); null falls back to the platform's
   /// `supportedLoraRanks`. Carried in the config so the (cached) default-engine
   /// build closure reads it per call instead of capturing a stale local.
   final List<int>? loraRanks;
@@ -188,7 +189,8 @@ class ActiveModelParams {
   final ActivationDataType? activationDataType;
   final int? maxConcurrentSessions;
 
-  /// MediaPipe LoRA ranks. Forwarded to the engine by `createModel`, so a
+  /// MediaPipe `.task` LoRA ranks (`flutter_edge_ai_mediapipe` 1.4.x).
+  /// Forwarded to the engine by `createModel`, so a
   /// change must rebuild — it was the tenth knob and the comparison had nine.
   final List<int>? loraRanks;
 
@@ -209,7 +211,7 @@ class ActiveModelParams {
   /// not the same request as an explicit CPU.
   ///
   /// `maxTokens` is NOT normalised here: the `.litertlm` engine clamps it up to
-  /// 1024 but MediaPipe does not, so the effective value depends on which
+  /// 1024 but other engines do not, so the effective value depends on which
   /// engine `canHandle` picks and core cannot know it. A caller who asks for
   /// 512 and then for the default 1024 still rebuilds on the litertlm path
   /// even though both engines end up at 1024. Fixing that means moving the

@@ -1,6 +1,6 @@
 ---
 name: flutter-edge-ai-inference
-description: Use when adding on-device LLM inference with flutter_edge_ai — offline chat, local models, Hugging Face installs, streaming, system prompts, thinking, structured JSON output, ResponseFormat or a schema-constrained reply, image/audio prompts, CPU/GPU/NPU selection, stopping generation, saving and restoring a chat history, a trimmed chat's contextWindow, or setting up the recommended .litertlm engine on Android, iOS, macOS, Windows, Linux or web. Also use when a reply is empty or deterministic, maxTokens does not shorten replies, FlutterEdgeAi is undefined, getActiveModel reports no engine, a session is closed, GPU numbers are wrong, .litertlm fails on Android, or a *-gpu.litertlm (GPU_ARTISAN) build is refused. For .task or .bin models, use flutter-edge-ai-mediapipe.
+description: Use when adding on-device LLM inference with flutter_edge_ai — offline chat, local models, Hugging Face installs, streaming, system prompts, thinking, structured JSON output, ResponseFormat or a schema-constrained reply, image/audio prompts, CPU/GPU/NPU selection, stopping generation, saving and restoring a chat history, a trimmed chat's contextWindow, or setting up the recommended .litertlm engine on Android, iOS, macOS, Windows, Linux or web. Also use when a reply is empty or deterministic, maxTokens does not shorten replies, FlutterEdgeAi is undefined, getActiveModel reports no engine, a session is closed, GPU numbers are wrong, .litertlm fails on Android, or a *-gpu.litertlm (GPU_ARTISAN) build is refused, or a .task or .bin model reports no engine (no engine of this repository runs them since flutter_edge_ai_mediapipe 2.0.0).
 ---
 
 # Running a model with flutter_edge_ai
@@ -9,7 +9,7 @@ description: Use when adding on-device LLM inference with flutter_edge_ai — of
 
 1. Depend on `flutter_edge_ai` and an engine package, and import both. Engine packages do not re-export core.
 2. Register the engine in `FlutterEdgeAi.initialize(inferenceEngines: [...])`. Core ships none.
-3. Declare `fileType` on `installModel`. It defaults to `ModelFileType.task`, and the declaration — never the file name — picks the engine.
+3. Declare `fileType` on `installModel`. It defaults to `ModelFileType.task`, which no engine of this repository runs since `flutter_edge_ai_mediapipe` 2.0.0, and the declaration — never the file name — picks the engine.
 4. `maxTokens` is the context window. Cap the reply with `maxOutputTokens` on the session or chat.
 5. Pass `isUser: true` on every user `Message`.
 6. Use `openSession` / `openChat`; `createSession`, `createChat`, `model.session` and `model.chat` are deprecated and will be removed in 3.0.0. Close each returned session or chat when its conversation ends, keep the model while the feature is in use, and close it when the app no longer needs it.
@@ -112,7 +112,7 @@ Other sources on the same builder: `.fromAsset(path)` for a model bundled in the
 final model = await FlutterEdgeAi.getActiveModel(maxTokens: 100);
 ```
 
-- Symptom: replies are as long as ever. On native `.litertlm` CPU/GPU attempts the value is raised to 1024, the smallest context those models support, and only a debug-mode log says so. NPU attempts are not clamped: keep `maxTokens` at or below that catalog variant's `requiredMaxTokens` / compiled cache length, preferably by passing its `runtimeDefaults`. On web `.litertlm`, `maxTokens` is passed through as `maxNumTokens` with no 1024 floor; on MediaPipe it is the real limit.
+- Symptom: replies are as long as ever. On native `.litertlm` CPU/GPU attempts the value is raised to 1024, the smallest context those models support, and only a debug-mode log says so. NPU attempts are not clamped: keep `maxTokens` at or below that catalog variant's `requiredMaxTokens` / compiled cache length, preferably by passing its `runtimeDefaults`. On web `.litertlm`, `maxTokens` is passed through as `maxNumTokens` with no 1024 floor.
 - Fix:
 
 ```dart
@@ -136,7 +136,7 @@ Use 4096 or more with images or audio — one image costs hundreds of tokens.
 **Same reply every time**
 - Symptom: identical output for identical input.
 - Causes: `topK: 1` is passed somewhere (greedy); the model's family decodes greedily by default (`ModelType.phi`, `ModelType.hammer`); or the seed is fixed — an unset `randomSeed` is 1 (or the `.litertlm` bundle's own), so a freshly loaded model repeats its first sampled answer.
-- Fix: leave `temperature`, `topK` and `topP` unset to get the model's own sampler or its family's defaults (`SamplingParams.forModelType`), or pass a `temperature` — with no `topK`, a greedy family or bundle then contributes no `topK: 1`. `.litertlm` on the CPU and the GPU, natively and on the web's WebGPU, and MediaPipe on Android and iOS build each session's sampler from its own values and seed: vary `randomSeed` for a different answer to the same prompt. On MediaPipe web the sampling of the first session stays in effect for later sessions, so set it on the first session after `getActiveModel`.
+- Fix: leave `temperature`, `topK` and `topP` unset to get the model's own sampler or its family's defaults (`SamplingParams.forModelType`), or pass a `temperature` — with no `topK`, a greedy family or bundle then contributes no `topK: 1`. `.litertlm` on the CPU and the GPU, natively and on the web's WebGPU, builds each session's sampler from its own values and seed: vary `randomSeed` for a different answer to the same prompt.
 - Exception: decoding stays greedy whatever you pass on `.litertlm` running on the NPU (`activeBackend == PreferredBackend.npu`); a one-time warning says so when you set any of them. ONNX follows the model's `genai_config.json`, which is greedy unless it sets `do_sample`; values you pass override it.
 
 **Too many open sessions**
@@ -198,7 +198,7 @@ CPU/Metal, Linux x64 CPU/Vulkan, Windows x64 CPU/D3D12, and Android arm64 CPU
 plus Adreno/Mali/PowerVR GPU; not with
 `LiteRtLmEngine(thinkingTokenBudget:)` or on a GPU_ARTISAN bundle. Every NPU,
 Web, and unlisted row is refused.
-MediaPipe refuses every format. ONNX accepts
+ONNX accepts
 native macOS arm64, Linux x64 and Windows x64 with `tokenizer.json`; GGUF accepts
 macOS arm64 CPU/Metal and Chrome on macOS with dart2wasm + WebGPU, subject to
 `refusalFor`; built-in AI refuses every format.
@@ -302,13 +302,10 @@ Native sessions cost memory while idle: for Gemma 4 E2B about 10 MB each at
 `maxTokens: 1024` and 37 MB at 4096. Set
 `maxConcurrentSessions` on `getActiveModel` or `openModel` to bound the count.
 
-`flutter_edge_ai_llama` and MediaPipe on the web take the installed type and
-media support. MediaPipe on Android and iOS takes the type and audio support,
-with images off unless you pass `supportImage: true` on Android; on iOS a
-`.task` takes no images and that flag fails. Built-in AI takes the type
+`flutter_edge_ai_llama` takes the installed type and media support. Built-in AI takes the type
 and image support and refuses `supportAudio: true`. Native and web ONNX take the
 installed type but remain text-only. Detached sessions work on native/web
-`.litertlm`, MediaPipe Android/iOS/Web, `flutter_edge_ai_onnx` natively and
+`.litertlm`, `flutter_edge_ai_onnx` natively and
 on Web, built-in AI and llama.cpp; close every detached
 session yourself.
 
@@ -338,9 +335,8 @@ template — a Qwen3 template that reads the flag thinks when it is missing. Wit
 switch for a bundle whose template ignores the flag; Qwen3.5 and later take
 `ModelType.qwen35` and no suffix. On Web, the `.litertlm` engine sends the
 same `enable_thinking`, and Gemma 4 E2B returns `ThinkingResponse` in Chrome;
-core also parses Qwen3's emitted `<think>` tags there. MediaPipe Web has no
-thinking API, ONNX Web ignores `enableThinking`, and DeepSeek R1 thinks on
-Android and iOS only — it ships as a mobile `.task` build.
+core also parses Qwen3's emitted `<think>` tags there. ONNX Web ignores
+`enableThinking`, and DeepSeek R1 has no web build.
 
 A model that thinks until `maxOutputTokens` ends the turn with an empty answer.
 On `.litertlm`, native and web, cap the thinking
@@ -391,7 +387,7 @@ try {
 
 `visualTokenBudget` on `openChat` or `openSession` sets the vision tokens per image; a smaller budget can speed up image processing at the cost of detail. The model file decides which values it takes (Gemma 4 E2B: 70, 140 and 280) and the default. Another value, or a budget without images, throws `ArgumentError`.
 
-On web, the `.litertlm` engine takes images and audio with Gemma 4 E2B's GPU export (`LiteRtLmModels.gemma4E2bIt.webGpu`, `@litert-lm/core` 0.21.0, installed with `WebStorageMode.streaming`) when the model loads with `supportImage`/`supportAudio`; a conversation reserves one image unless `maxNumImages` says more. A MediaPipe `.task` build such as `gemma-4-E2B-it-web.task` (the flutter-edge-ai-mediapipe skill) also takes images, but on it Gemma 4 has no thinking, and its tools go through the chat's JSON prompt, not the runtime. No Gemma 4 mobile `.task` is published; `.litertlm` is the recommended path.
+On web, the `.litertlm` engine takes images and audio with Gemma 4 E2B's GPU export (`LiteRtLmModels.gemma4E2bIt.webGpu`, `@litert-lm/core` 0.21.0, installed with `WebStorageMode.streaming`) when the model loads with `supportImage`/`supportAudio`; a conversation reserves one image unless `maxNumImages` says more.
 
 ## Video
 
@@ -460,7 +456,7 @@ print(model.activeBackend); // what actually loaded
 
 The rows are for a generic bundle. A text model that declares `backend_constraint` is tried only on the backends it allows (with `null`, GPU then CPU, each only if it allows it). With `LiteRtLmEngine(backendFallback: false)` only the first backend of a row is tried, and a failure throws `BackendInitException` with LiteRT-LM's own reason.
 
-Read `activeBackend` rather than assuming the requested one loaded; the web `.litertlm` engine reports `null`. `PreferredBackend.cpu` never falls back. The iOS Simulator is CPU-only. On an iOS device a MediaPipe `.task` on the GPU is killed for memory while loading, before any fallback can run: pass `PreferredBackend.cpu` for it (flutter-edge-ai-mediapipe). On web, MediaPipe is GPU-only.
+Read `activeBackend` rather than assuming the requested one loaded; the web `.litertlm` engine reports `null`. `PreferredBackend.cpu` never falls back. The iOS Simulator is CPU-only.
 
 `PreferredBackend.npu` runs on:
 
@@ -492,7 +488,7 @@ final model = await FlutterEdgeAi.getActiveModel(
 );
 ```
 
-Left unset, the model file decides, with two exceptions: a model installed as `ModelType.gemma4` with `maxTokens` above 2048, and a FunctionGemma bundle that declares no `prefer_activation_type`, get `float32` on their GPU attempt. A plain Gemma 3 270M (`ModelType.gemmaIt`) answers with `<pad>` on the GPU (LiteRT-LM#3280) but is not covered: pass `float32` for it. A value you pass always wins. It applies to the text decoder of `.litertlm` models on Android, iOS and desktop, not to the vision or audio encoders; MediaPipe, ONNX, built-in AI and the web engines ignore it.
+Left unset, the model file decides, with two exceptions: a model installed as `ModelType.gemma4` with `maxTokens` above 2048, and a FunctionGemma bundle that declares no `prefer_activation_type`, get `float32` on their GPU attempt. A plain Gemma 3 270M (`ModelType.gemmaIt`) answers with `<pad>` on the GPU (LiteRT-LM#3280) but is not covered: pass `float32` for it. A value you pass always wins. It applies to the text decoder of `.litertlm` models on Android, iOS and desktop, not to the vision or audio encoders; ONNX, built-in AI and the web engines ignore it.
 
 What `float32` costs:
 

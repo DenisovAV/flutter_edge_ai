@@ -1,4 +1,4 @@
-## Next major (2.0.0, unreleased)
+## 2.0.0
 - **Breaking:** `MediaPipeEngine` and the `.task` LLM engine removed; use `flutter_edge_ai_litertlm` with `.litertlm` models.
 - `MediaPipeEmbeddingBackend`: image embeddings through Google's Image Embedder, installed from `MediaPipeEmbedders`.
 - `GoogleUsageLogging.acknowledged`: required acknowledgement that Google's code may send usage logs.

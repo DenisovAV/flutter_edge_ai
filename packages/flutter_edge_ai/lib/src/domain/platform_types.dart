@@ -76,8 +76,8 @@ enum PreferredBackend {
 /// than an error. They belong here once someone has run them on a device.
 ///
 /// The CPU and NPU executors do not read the setting, and it reaches the text
-/// decoder only — the vision and audio encoders keep the model's own. MediaPipe,
-/// ONNX, built-in AI and the web engines ignore it, and so does any
+/// decoder only — the vision and audio encoders keep the model's own. ONNX,
+/// built-in AI and the web engines ignore it, and so does any
 /// `flutter_gemma_litertlm` before 1.8.3.
 ///
 /// On Android the GPU shares system memory, so on a 4–6 GB phone running out

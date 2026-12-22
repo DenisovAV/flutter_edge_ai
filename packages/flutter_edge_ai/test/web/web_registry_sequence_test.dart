@@ -1,7 +1,7 @@
-// Verifies the web engine-registration probe (host VM, no browser): with both
-// opt-in web engines registered (as the example does via
-// inferenceEngines: [LiteRtLmEngine(), MediaPipeEngine()]), the registry routes
-// .litertlm → the litertlm engine and .task → MediaPipe, neither throwing.
+// Verifies the web engine-registration probe (host VM, no browser): with two
+// opt-in web engines registered (LiteRtLmEngine() and a .task engine such as
+// flutter_edge_ai_mediapipe 1.4.x's), the registry routes .litertlm → the
+// litertlm engine and .task → the .task engine, neither throwing.
 //
 // NOTE: core registers NO default engine (fully opt-in as of 1.0). There is no
 // "suppress the core default" one-shot flag anymore — both engines are
@@ -68,8 +68,8 @@ void main() {
 
   test('with both web engines registered, .task resolves to MediaPipe '
       '(and the litertlm engine does not capture it)', () async {
-    // The example registers both opt-in web engines:
-    //   initialize(inferenceEngines: [LiteRtLmEngine(), MediaPipeEngine()]).
+    // An app registers both opt-in web engines in
+    // initialize(inferenceEngines: [...]).
     EngineRegistry.instance.registerAll(const [
       _RealLiteRtLmWebEngine(),
       _CoreMediaPipe(),

@@ -12,8 +12,10 @@
 //   BENCHMARK_BACKEND     gpu (default), cpu, npu
 //   BENCHMARK_MAX_TOKENS  the context window, 4096 by default
 //   BENCHMARK_MAX_OUTPUT_TOKENS  the cap on every reply, 256 by default
-//   BENCHMARK_PHASES      of text, multi_turn, vision, audio; the first two by
-//                         default for BENCHMARK_MODEL
+//   BENCHMARK_PHASES      of text, multi_turn, vision, audio, long; the first
+//                         two by default for BENCHMARK_MODEL
+//   BENCHMARK_PROMPT_FILE device path of the prompt the long phase asks
+//   BENCHMARK_REPEATS     how often the long phase asks it, 5 by default
 //   PEAK_INTERVAL_MS      see [_peakIntervalMs]
 //
 // On macOS a path outside the app's container needs the App Sandbox off in
@@ -49,6 +51,14 @@ const _maxOutputTokens = int.fromEnvironment(
 
 /// Greedy decoding, so every run of a model decodes the same tokens.
 const _benchmarkTopK = 1;
+
+/// A device path to a long prompt for the `long` phase (about 1024 tokens,
+/// as in SADAIR's 1024-in / 256-out method).
+const _promptFile = String.fromEnvironment('BENCHMARK_PROMPT_FILE');
+
+/// How many times the `long` phase asks its prompt, each on a fresh chat,
+/// after one warm-up (recorded as `warmup`, so it can be left out).
+const _repeats = int.fromEnvironment('BENCHMARK_REPEATS', defaultValue: 5);
 
 /// How often the sampled peak reads memory while a load or a prompt runs, in
 /// milliseconds; 0 switches the sampler off (`interval_ms: null` in the JSON).
@@ -677,6 +687,19 @@ Future<void> _runPhase(
             ),
           );
         }
+      case 'long':
+        final prompt = await File(_promptFile).readAsString();
+        for (var i = 0; i <= _repeats; i++) {
+          await _withChat(
+            model,
+            config.modelType,
+            (chat) => ask(
+              chat,
+              i == 0 ? 'warmup' : 'long_$i',
+              Message.text(text: prompt, isUser: true),
+            ),
+          );
+        }
       default:
         throw ArgumentError.value(phase, 'BENCHMARK_PHASES');
     }
@@ -685,7 +708,7 @@ Future<void> _runPhase(
   }
 }
 
-const _knownPhases = {'text', 'multi_turn', 'vision', 'audio'};
+const _knownPhases = {'text', 'multi_turn', 'vision', 'audio', 'long'};
 
 /// The phases of [value], a comma-separated list, checked before any model
 /// loads: an unknown or empty phase is refused here, not after the others ran.
@@ -700,6 +723,14 @@ List<String> _parsePhases(String value) {
       );
     }
   }
+  if (phases.contains('long')) {
+    if (_promptFile.isEmpty) {
+      throw ArgumentError('The long phase needs BENCHMARK_PROMPT_FILE');
+    }
+    if (_repeats < 1) {
+      throw ArgumentError.value(_repeats, 'BENCHMARK_REPEATS', 'must be >= 1');
+    }
+  }
   return phases;
 }
 
@@ -711,9 +742,8 @@ Future<void> _saveResults() async {
       '$directory/benchmark_results_'
       '${DateTime.now().millisecondsSinceEpoch}.json';
   await File(path).writeAsString(
-    const JsonEncoder.withIndent(
-      '  ',
-    ).convert(_allResults.map((r) => r.toJson()).toList()),
+    const JsonEncoder.withIndent('  ')
+        .convert(_allResults.map((r) => r.toJson()).toList()),
   );
   print('[Benchmark] ${_allResults.length} results saved to $path');
 }

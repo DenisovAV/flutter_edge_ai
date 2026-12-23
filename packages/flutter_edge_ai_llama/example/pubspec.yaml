@@ -35,8 +35,12 @@ hooks:
         platforms:
           linux: [vulkan]
           windows: [vulkan]
+      # hexagon: llama.cpp on the Qualcomm Hexagon NPU (experimental), for
+      # integration_test/hexagon_npu_smoke_test.dart; android/app/build.gradle.kts
+      # packages its DSP skeletons.
       llamadart_native_backends:
         platforms:
+          android-arm64: [cpu, hexagon]
           android: [cpu]
           linux: [cpu]
           windows: [cpu]

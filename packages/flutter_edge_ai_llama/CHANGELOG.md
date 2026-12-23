@@ -3,6 +3,7 @@
 ## 0.7.0
 
 - Update llamadart to ^0.35.0 (companion 0.35.0, llama.cpp v1.2.0-2, Web bridge v0.1.114).
+- Experimental Hexagon NPU chat on Android arm64 (`hexagonAssetsDir`).
 
 ## 0.6.0
 

@@ -284,7 +284,10 @@ The adapter implements tools, thinking, independent histories, native LoRA,
 and projector-backed image/audio input. Each requires a
 compatible model, template and runtime; unsupported combinations fail clearly.
 Projector installation and
-pairing remain application-owned. NPU and Web LoRA are unsupported.
+pairing remain application-owned. Web LoRA is unsupported. Chat on the
+Qualcomm Hexagon NPU of an Android arm64 phone is experimental from 0.7.0, has
+no backend fallback, and needs the app to package llamadart's DSP skeletons; see
+[Hexagon NPU](https://github.com/DenisovAV/flutter_edge_ai/blob/main/packages/flutter_edge_ai_llama/doc/platforms.md#hexagon-npu).
 
 Web installation buffers a byte array; use models below about 2 GB and avoid streaming OPFS mode. See the
 [support matrix](https://github.com/DenisovAV/flutter_edge_ai/blob/main/packages/flutter_edge_ai_llama/doc/platforms.md)

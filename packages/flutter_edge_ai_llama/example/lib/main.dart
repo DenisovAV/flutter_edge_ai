@@ -7,6 +7,7 @@ import 'package:flutter_edge_ai_llama/flutter_edge_ai_llama.dart';
 import 'package:llamadart/llamadart.dart' as llama;
 import 'package:material_ui/material_ui.dart';
 
+import 'hexagon_assets.dart';
 import 'model_import.dart';
 
 Future<void> main() async {
@@ -14,7 +15,11 @@ Future<void> main() async {
   edge.FlutterEdgeAi.logLevel = edge.EdgeAiLogLevel.none;
   llama.LlamaLogging.configure(level: llama.LlamaLogLevel.error);
   await edge.FlutterEdgeAi.initialize(
-    inferenceEngines: const [LlamaEngineProvider()],
+    inferenceEngines: const [
+      // The Hexagon NPU path is experimental in flutter_edge_ai_llama.
+      // ignore: experimental_member_use
+      LlamaEngineProvider(hexagonAssetsDir: prepareHexagonAssets),
+    ],
   );
   runApp(
     MaterialApp(

@@ -237,7 +237,8 @@ Web resolves core's installed blob/network URLs. Use `WebStorageMode.cacheApi`
 or `none`; this connector passes llamadart a URL and does not accept OPFS stream
 handles (llamadart 0.32 added file-handle sources, which it does not wire).
 Missing bridge assets, unavailable GPU, unsupported projector/template grammar
-combinations and runtime capability skew fail with actionable errors. NPU,
+combinations and runtime capability skew fail with actionable errors. The NPU
+is experimental on Android arm64 only ([Hexagon NPU](platforms.md#hexagon-npu)).
 LiteRT activation/MTP controls and MediaPipe LoRA ranks remain unsupported for
 this GGUF adapter. They describe other engines and cannot be meaningfully
 forwarded to llama.cpp through this contract.

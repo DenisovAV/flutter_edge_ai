@@ -9,22 +9,29 @@ abstract interface class ShowcaseOption {
   String get label;
 }
 
-/// Which store's apps the grid shows.
-enum ShowcaseStore implements ShowcaseOption {
-  all('All'),
-  googlePlay('Google Play'),
-  appStore('App Store');
+/// Which platform's apps the grid shows.
+class ShowcasePlatformFilter implements ShowcaseOption {
+  const ShowcasePlatformFilter._(this.platform);
 
-  const ShowcaseStore(this.label);
+  /// Every app.
+  static const all = ShowcasePlatformFilter._(null);
+
+  /// [all], then one per [ShowcasePlatform].
+  static final values = [all, for (final p in ShowcasePlatform.values) ShowcasePlatformFilter._(p)];
+
+  /// Null for [all].
+  final ShowcasePlatform? platform;
 
   @override
-  final String label;
+  String get label => platform?.label ?? 'All';
 
-  bool shows(ShowcaseApp app) => switch (this) {
-    all => true,
-    googlePlay => app.googlePlay != null,
-    appStore => app.appStore != null,
-  };
+  bool shows(ShowcaseApp app) => platform == null || app.platforms.contains(platform);
+
+  @override
+  bool operator ==(Object other) => other is ShowcasePlatformFilter && other.platform == platform;
+
+  @override
+  int get hashCode => platform.hashCode;
 }
 
 /// The order of the grid.
@@ -43,7 +50,7 @@ enum ShowcaseSort implements ShowcaseOption {
   };
 }
 
-/// The store filter, the sort order and the grid of [showcaseApps].
+/// The platform filter, the sort order and the grid of [showcaseApps].
 ///
 /// A `@client` component: the page is prerendered with every app by
 /// downloads, and the controls re-render the grid in the browser. There is
@@ -51,9 +58,11 @@ enum ShowcaseSort implements ShowcaseOption {
 /// reader.
 ///
 /// The store badges are the stores' own artwork, unmodified, under their
-/// guidelines: 40px high (Apple's onscreen minimum; Google's badge is the
-/// same height, as its guidelines ask), a quarter of that as clear space and
-/// Apple's black badge first. The trademark lines are on the page, below.
+/// guidelines: 40px high (Apple's onscreen minimum; Google's and
+/// Microsoft's badges are the same height, as Google's guidelines ask), a
+/// quarter of that as clear space and Apple's black badges first. A web app
+/// and a download page have no store and get a plain button. The trademark
+/// lines are on the page, below.
 @client
 class ShowcaseBrowser extends StatefulComponent {
   const ShowcaseBrowser({super.key});
@@ -63,19 +72,34 @@ class ShowcaseBrowser extends StatefulComponent {
 }
 
 class ShowcaseBrowserState extends State<ShowcaseBrowser> {
-  ShowcaseStore _store = ShowcaseStore.all;
+  ShowcasePlatformFilter _platform = ShowcasePlatformFilter.all;
   ShowcaseSort _sort = ShowcaseSort.downloads;
 
   static const _external = {'target': '_blank', 'rel': 'noopener'};
 
   @override
   Component build(BuildContext context) {
-    final apps = _sort.apply(showcaseApps).where(_store.shows).toList();
+    final apps = _sort.apply(showcaseApps).where(_platform.shows).toList();
     return div(classes: 'sc-browser', [
       div(classes: 'sc-controls', [
-        _control('sc-store-caption', 'Store', ShowcaseStore.values, _store, (value) => _store = value),
+        _control(
+          'sc-platform-caption',
+          'Platform',
+          ShowcasePlatformFilter.values,
+          _platform,
+          (value) => _platform = value,
+        ),
         _control('sc-sort-caption', 'Sort by', ShowcaseSort.values, _sort, (value) => _sort = value),
       ]),
+      // Read out when a filter changes the grid, which a screen reader does
+      // not otherwise notice.
+      p(
+        classes: 'sc-count',
+        attributes: {'aria-live': 'polite'},
+        [
+          Component.text('${apps.length} ${apps.length == 1 ? 'app' : 'apps'}'),
+        ],
+      ),
       div(classes: 'sc-grid', [
         for (var i = 0; i < apps.length; i++) _appCard(apps[i], 'sc-app-$i'),
         _yourAppCard(),
@@ -112,9 +136,12 @@ class ShowcaseBrowserState extends State<ShowcaseBrowser> {
   /// glow behind it is the same icon, blurred, so it takes the icon's colours.
   /// Every badge link describes itself with the app's name: their own names
   /// repeat from card to card.
+  ///
+  /// Keyed by the app's name, so a new filter or order moves a card instead
+  /// of reusing it for another app (and reloading its icon).
   static Component _appCard(ShowcaseApp app, String nameId) {
     final describedByName = {..._external, 'aria-describedby': nameId};
-    return article(classes: 'sc-card', [
+    return article(key: ValueKey(app.name), classes: 'sc-card', [
       div(
         classes: 'sc-icon-wrap',
         styles: Styles(raw: {'--sc-icon': 'url("${app.icon}")'}),
@@ -127,33 +154,126 @@ class ShowcaseBrowserState extends State<ShowcaseBrowser> {
           ),
         ],
       ),
-      h2(id: nameId, classes: 'sc-name', [Component.text(app.name)]),
+      div(classes: 'sc-head-row', [
+        h2(id: nameId, classes: 'sc-name', [Component.text(app.name)]),
+        _platforms(app.platforms),
+      ]),
       div(classes: 'sc-badges', [
-        // Apple's guidelines put the App Store badge first in a lineup.
-        if (app.appStore case final store?)
-          a(href: store.url, classes: 'sc-badge', attributes: describedByName, [
-            img(
-              src: '/images/showcase/badges/app-store-black.svg',
-              alt: 'Download on the App Store',
-              classes: 'sc-badge-apple',
-              attributes: const {'width': '120', 'height': '40'},
-            ),
-          ]),
-        if (app.googlePlay case final play?)
-          div(classes: 'sc-badge-play-group', [
-            a(href: play.url, classes: 'sc-badge', attributes: describedByName, [
-              img(
-                src: '/images/showcase/badges/google-play.png',
-                alt: 'Get it on Google Play',
-                classes: 'sc-badge-play',
-                attributes: const {'width': '134', 'height': '40'},
-              ),
-            ]),
-            span(classes: 'sc-downloads', [Component.text('${play.installsLabel} downloads')]),
-          ]),
+        for (final listing in _inBadgeOrder(app.listings)) _listing(listing, describedByName),
       ]),
     ]);
   }
+
+  /// Apple's guidelines put the App Store badge first in a lineup; the other
+  /// stores follow, then the plain buttons.
+  static List<ShowcaseListing> _inBadgeOrder(List<ShowcaseListing> listings) {
+    int rank(ShowcaseListing l) => switch (l) {
+      AppStoreListing(macOnly: false) => 0,
+      AppStoreListing() => 1,
+      GooglePlayListing() => 2,
+      MicrosoftStoreListing() => 3,
+      WebAppListing() => 4,
+      DownloadListing() => 5,
+    };
+    return [...listings]..sort((x, y) => rank(x).compareTo(rank(y)));
+  }
+
+  static Component _listing(ShowcaseListing listing, Map<String, String> attributes) {
+    Component badge(String src, String alt, String cls, int width) => a(
+      href: listing.url,
+      classes: 'sc-badge',
+      attributes: attributes,
+      [
+        img(src: src, alt: alt, classes: cls, attributes: {'width': '$width', 'height': '40'}),
+      ],
+    );
+    return switch (listing) {
+      AppStoreListing(macOnly: false) => badge(
+        '/images/showcase/badges/app-store-black.svg',
+        'Download on the App Store',
+        'sc-badge-apple',
+        120,
+      ),
+      AppStoreListing() => badge(
+        '/images/showcase/badges/mac-app-store-black.svg',
+        'Download on the Mac App Store',
+        'sc-badge-mac',
+        156,
+      ),
+      GooglePlayListing(:final installsLabel) => div(classes: 'sc-badge-group', [
+        badge('/images/showcase/badges/google-play.png', 'Get it on Google Play', 'sc-badge-play', 134),
+        span(classes: 'sc-downloads', [Component.text('$installsLabel downloads')]),
+      ]),
+      MicrosoftStoreListing() => badge(
+        '/images/showcase/badges/microsoft-store-dark.svg',
+        'Get it from Microsoft',
+        'sc-badge-microsoft',
+        146,
+      ),
+      WebAppListing() => a(href: listing.url, classes: 'sc-button', attributes: attributes, [Component.text('Open')]),
+      GitHubReleasesListing(:final downloads) => div(classes: 'sc-badge-group', [
+        a(href: listing.url, classes: 'sc-button', attributes: attributes, [Component.text('Download')]),
+        span(classes: 'sc-downloads', [Component.text('${_count(downloads)} GitHub downloads')]),
+      ]),
+      DownloadSiteListing() => a(
+        href: listing.url,
+        classes: 'sc-button',
+        attributes: attributes,
+        [Component.text('Download')],
+      ),
+    };
+  }
+
+  /// `1234` as `1,234`.
+  static String _count(int n) => n.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+$)'), (_) => ',');
+
+  /// The app's platforms as small icons, each named for a screen reader and
+  /// on hover. The icons are plain device shapes, not the platforms' logos,
+  /// whose owners restrict their use; the name tells Android from iOS.
+  static Component _platforms(List<ShowcasePlatform> platforms) {
+    return ul(
+      classes: 'sc-platforms',
+      attributes: {'aria-label': 'Platforms'},
+      [
+        for (final platform in platforms)
+          li(
+            classes: 'sc-platform',
+            attributes: {'title': platform.label},
+            [
+              svg(
+                viewBox: '0 0 24 24',
+                width: 14.px,
+                height: 14.px,
+                attributes: const {'aria-hidden': 'true'},
+                [
+                  path(
+                    d: _glyph(platform),
+                    stroke: Brand.white70,
+                    strokeWidth: '1.8',
+                    attributes: const {'fill': 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round'},
+                    [],
+                  ),
+                ],
+              ),
+              span(classes: 'sc-platform-name', [Component.text(platform.label)]),
+            ],
+          ),
+      ],
+    );
+  }
+
+  static String _glyph(ShowcasePlatform platform) => switch (platform) {
+    // A phone.
+    ShowcasePlatform.android ||
+    ShowcasePlatform.ios => 'M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2',
+    // A globe.
+    ShowcasePlatform.web =>
+      'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9s1.3-6.4 3.8-9z',
+    // A laptop.
+    ShowcasePlatform.macos => 'M5 5h14v10H5zM3 18h18',
+    // A monitor on a stand.
+    ShowcasePlatform.windows || ShowcasePlatform.linux => 'M3 4h18v12H3zM9 20h6M12 16v4',
+  };
 
   /// Last under every filter and order; it leads to the submission form.
   static Component _yourAppCard() {
@@ -203,6 +323,12 @@ class ShowcaseBrowserState extends State<ShowcaseBrowser> {
     ),
     css('.sc-control-caption').styles(
       margin: Margin.only(right: 0.25.rem),
+      color: Brand.white50,
+      fontFamily: Brand.fontSans,
+      fontSize: 0.85.rem,
+    ),
+    css('.sc-count').styles(
+      margin: Margin.only(top: 1.rem),
       color: Brand.white50,
       fontFamily: Brand.fontSans,
       fontSize: 0.85.rem,
@@ -292,7 +418,6 @@ class ShowcaseBrowserState extends State<ShowcaseBrowser> {
       fontSize: 1.rem,
       fontWeight: FontWeight.w600,
       lineHeight: 1.35.em,
-      raw: {'align-self': 'end'},
     ),
     // The gaps are the badges' clear space: a quarter of their 40px height.
     css('.sc-badges').styles(
@@ -305,8 +430,57 @@ class ShowcaseBrowserState extends State<ShowcaseBrowser> {
     ),
     css('.sc-badge').styles(display: Display.block, raw: {'line-height': '0'}),
     css('.landing-root .sc-badge-apple').styles(display: Display.block, width: 120.px, height: 40.px),
+    css('.landing-root .sc-badge-mac').styles(display: Display.block, width: 156.px, height: 40.px),
     css('.landing-root .sc-badge-play').styles(display: Display.block, width: 134.px, height: 40.px),
-    css('.sc-badge-play-group').styles(
+    css('.landing-root .sc-badge-microsoft').styles(display: Display.block, width: 146.px, height: 40.px),
+    // As high as a badge, so a row of badges and buttons lines up.
+    css('.sc-button').styles(
+      display: Display.inlineFlex,
+      height: 40.px,
+      padding: Padding.symmetric(horizontal: 1.1.rem),
+      border: Border.all(color: Color('rgba(255,255,255,0.35)'), width: 1.px),
+      radius: BorderRadius.circular(8.px),
+      boxSizing: BoxSizing.borderBox,
+      alignItems: AlignItems.center,
+      color: Brand.white,
+      textDecoration: TextDecoration.none,
+      fontFamily: Brand.fontSans,
+      fontSize: 0.95.rem,
+      fontWeight: FontWeight.w600,
+      backgroundColor: Color('#000'),
+    ),
+    css('.sc-button:hover').styles(
+      border: Border.all(color: Brand.blueLight, width: 1.px),
+    ),
+    css('.sc-button:focus-visible').styles(
+      raw: {'outline': '2px solid ${Brand.blueLight.value}', 'outline-offset': '2px'},
+    ),
+    css('.sc-head-row').styles(
+      display: Display.flex,
+      flexDirection: FlexDirection.column,
+      gap: Gap.all(0.35.rem),
+      raw: {'align-self': 'end'},
+    ),
+    // Scoped under `.landing-root` for its `ul`/`li` resets.
+    css('.landing-root .sc-platforms').styles(
+      display: Display.flex,
+      padding: Padding.zero,
+      margin: Margin.zero,
+      flexDirection: FlexDirection.row,
+      flexWrap: FlexWrap.wrap,
+      gap: Gap(row: 0.3.rem, column: 0.7.rem),
+      raw: {'list-style': 'none'},
+    ),
+    css('.landing-root .sc-platform').styles(
+      display: Display.inlineFlex,
+      alignItems: AlignItems.center,
+      gap: Gap.all(0.25.rem),
+      color: Brand.white50,
+      fontFamily: Brand.fontSans,
+      fontSize: 0.75.rem,
+      lineHeight: 1.em,
+    ),
+    css('.sc-badge-group').styles(
       display: Display.flex,
       flexDirection: FlexDirection.row,
       alignItems: AlignItems.center,
@@ -362,9 +536,9 @@ class ShowcaseBrowserState extends State<ShowcaseBrowser> {
         ),
         css('.sc-icon-wrap').styles(width: 48.px, height: 48.px, raw: {'grid-row': 'auto'}),
         css('.landing-root .sc-icon').styles(radius: BorderRadius.circular(11.px)),
-        css('.landing-root .sc-name').styles(raw: {'align-self': 'center'}),
+        css('.sc-head-row').styles(raw: {'align-self': 'center'}),
         css('.sc-badges').styles(alignItems: AlignItems.start, raw: {'grid-column': '1 / -1'}),
-        css('.sc-badge-play-group').styles(flexDirection: FlexDirection.column),
+        css('.sc-badge-group').styles(flexDirection: FlexDirection.column, alignItems: AlignItems.start),
         css('.sc-yours-plus').styles(width: 48.px, height: 48.px),
       ],
     ),

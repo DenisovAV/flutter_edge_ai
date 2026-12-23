@@ -18,6 +18,7 @@ import 'dart:io';
 
 import 'package:firebase_admin_sdk/firebase_admin_sdk.dart';
 import 'package:google_cloud_firestore/google_cloud_firestore.dart' hide Credential;
+import 'package:showcase_functions/src/review.dart';
 
 /// The site's project; `GOOGLE_CLOUD_PROJECT` overrides it, e.g. for the
 /// emulator together with `FIRESTORE_EMULATOR_HOST`.
@@ -38,12 +39,12 @@ Future<void> main(List<String> args) async {
       ]..sort((a, b) => _createdAt(a).compareTo(_createdAt(b)));
       if (docs.isEmpty) stdout.writeln('No ${args.isEmpty ? 'pending ' : ''}submissions.');
       for (final doc in docs) {
-        stdout.writeln(_describe(doc.id, doc.data(), _createdAt(doc)));
+        stdout.writeln(describeSubmission(doc.id, doc.data(), _createdAt(doc)));
       }
     case [final verb && ('approve' || 'reject'), final id]:
       final status = verb == 'approve' ? 'approved' : 'rejected';
       await submissions.doc(id).update({'status': status, 'reviewedAt': FieldValue.serverTimestamp});
-      stdout.writeln('$id: $status');
+      stdout.writeln('${clean(id)}: $status');
     default:
       stderr.writeln('Usage: showcase_submissions.dart [--all] | approve <id> | reject <id>');
       exitCode = 64;
@@ -53,22 +54,3 @@ Future<void> main(List<String> args) async {
 
 DateTime _createdAt(QueryDocumentSnapshot<DocumentData> doc) =>
     (doc.data()['createdAt'] as Timestamp?)?.toDate() ?? DateTime.fromMillisecondsSinceEpoch(0);
-
-String _describe(String id, Map<String, Object?> data, DateTime createdAt) {
-  final play = data['googlePlay'] as Map<String, Object?>?;
-  final appStore = data['appStore'] as Map<String, Object?>?;
-  return [
-    '$id  [${data['status']}]  ${createdAt.toUtc().toIso8601String()}',
-    '  name:       ${data['appName'] ?? appStore?['name'] ?? '-'}',
-    if (play != null) '  play:       https://play.google.com/store/apps/details?id=${play['applicationId']}',
-    if (appStore != null)
-      '  app store:  https://apps.apple.com/app/id${appStore['id']} (${appStore['ratings']} ratings)',
-    if (appStore?['artworkUrl'] case final String url) '  icon:       $url',
-    '  packages:   ${(data['packages'] as List?)?.join(', ')}',
-    if (data['source'] case {'repository': final repository, 'pubspecPath': final path, 'packages': final List found})
-      '  source:     $repository ($path: ${found.join(', ')})',
-    '  on device:  ${data['onDevice']}',
-    '  contact:    ${data['email']}',
-    '',
-  ].join('\n');
-}

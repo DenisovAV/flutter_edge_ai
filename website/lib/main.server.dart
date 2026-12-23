@@ -74,7 +74,7 @@ const Map<String, Object?> _contributorsPageSchema = {
 };
 
 const String _showcaseDescription =
-    'Apps on Google Play and the App Store that run AI on-device with '
+    'Apps for phones, the web and the desktop that run AI on-device with '
     'flutter_edge_ai or flutter_gemma.';
 
 /// JSON-LD for `/showcase`, for the same reason as

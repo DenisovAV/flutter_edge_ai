@@ -19,7 +19,7 @@ class ShowcaseSubmitPage extends StatelessComponent {
           a(href: '/showcase', classes: 'ss-eyebrow', [Component.text('Showcase')]),
           h1(classes: 'ss-title', [Component.text('Add your app')]),
           p(classes: 'ss-standfirst', [
-            Component.text('An app on Google Play or the App Store that runs AI on-device with '),
+            Component.text('An app for phones, the web or the desktop that runs AI on-device with '),
             code([Component.text('flutter_edge_ai')]),
             Component.text(' or '),
             code([Component.text('flutter_gemma')]),

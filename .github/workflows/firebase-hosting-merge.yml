@@ -35,6 +35,14 @@ jobs:
         # Bump deliberately.
         run: dart pub global activate jaspr_cli 0.24.0-beta.1
 
+      - name: Test the site (the showcase's listings and order)
+        # checkShowcaseApps refuses an app the page cannot show (no figure
+        # to order it by, a bad link); the build would render it anyway.
+        working-directory: website
+        run: |
+          dart pub get
+          dart test
+
       - name: Build Jaspr site (SSG)
         working-directory: website
         run: |

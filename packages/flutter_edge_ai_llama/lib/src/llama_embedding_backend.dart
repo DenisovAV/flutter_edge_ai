@@ -122,14 +122,15 @@ final class LlamaEmbeddingBackend extends EmbeddingBackendProvider {
     }
     if (config.preferredBackend == PreferredBackend.npu) {
       throw const EmbeddingLoadException(
-        'The llama.cpp embedding runtime supports CPU/GPU, not NPU.',
+        'The llama.cpp embedding runtime supports CPU/GPU, not NPU; '
+        'the Hexagon NPU path serves chat models only.',
         engine: _engineTag,
       );
     }
     if (config.modelPath.isEmpty || config.modelPath.startsWith('opfs://')) {
       throw EmbeddingLoadException(
         kIsWeb
-            ? 'llamadart loads a model URL, not an Edge AI OPFS stream. '
+            ? 'This connector loads a model URL, not an Edge AI OPFS stream. '
                   'Initialize Flutter Edge AI with WebStorageMode.cacheApi '
                   'or none.'
             : 'An installed local GGUF model path is required.',

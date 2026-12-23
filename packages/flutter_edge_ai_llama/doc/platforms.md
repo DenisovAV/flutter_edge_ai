@@ -1,10 +1,10 @@
 # Platform support
 
 The connector provides GGUF inference through llamadart on Android, iOS, macOS,
-Windows, Linux and Web. Version 0.6.0, like 0.3.0 to 0.5.0, requires Flutter 3.47+ (with its Dart 3.13),
+Windows, Linux and Web. Version 0.7.0, like 0.3.0 to 0.6.0, requires Flutter 3.47+ (with its Dart 3.13),
 core 2.9.4+ (`flutter_edge_ai: >=2.9.4 <2.10.0`; 0.2.2 to 0.5.0 required core 2.9.2+, 0.2.1 required core 2.9.0+, 0.2.0
 core 2.6.0+) and
-llamadart `^0.30.0` (0.3.0 used `^0.29.0`; 0.2.x used `^0.20.1`; 0.1.0 used
+llamadart `^0.35.0` (0.4.0 to 0.6.0 used `^0.30.0`; 0.3.0 used `^0.29.0`; 0.2.x used `^0.20.1`; 0.1.0 used
 llamadart 0.17.5 with Apple companion 0.17.3; the 0.0.x releases are the
 historical core 2.5.x line).
 A passing build does not qualify every device, model or accelerator.
@@ -29,7 +29,8 @@ pending. 0.0.3 to 0.0.5 paired SDK 0.15.1 with companion 0.15.0.
 | LoRA | Installed adapter loads with the model; temporary session overrides are serialized | This connector does not wire Web adapters; it rejects installed or session adapters |
 | GGUF embeddings | EmbeddingGemma 2 text; see per-platform status below | EmbeddingGemma 2 text, on WebAssembly CPU or WebGPU |
 | OPFS stream model handles | Not applicable | Unsupported; use cacheApi or network URLs |
-| NPU, separate encoder backends, LiteRT activation/MTP and MediaPipe LoRA ranks | Unsupported by this connector | Unsupported |
+| NPU | Experimental on Android arm64 (Qualcomm Hexagon HTP0), text only, with app-packaged DSP skeletons ([Hexagon NPU](#hexagon-npu)); refused elsewhere | Refused |
+| Separate encoder backends, LiteRT activation/MTP and MediaPipe LoRA ranks | Unsupported by this connector | Unsupported |
 
 Core restores the paired native adapter after restart. A missing adapter prevents
 restoration of the entire pair. Unsupported connector configurations throw
@@ -61,7 +62,7 @@ Linux and Windows targets. Android auto selection uses CPU; Linux/Windows use
 Vulkan where available. The demo explicitly selects CPU-only bundles on those
 platforms; apps choose backend packaging in their own hook settings.
 
-Apple applications add `llamadart_llama_cpp_flutter: 0.30.0` directly and enable
+Apple applications add `llamadart_llama_cpp_flutter: 0.35.0` directly and enable
 Flutter SwiftPM. Use iOS 16.4+ and macOS 14+. iOS applications enable the
 extended-virtual-addressing and increased-memory-limit entitlements; the example
 includes both. Do not apply those kernel entitlements on macOS. From
@@ -87,7 +88,7 @@ Oldest-device compatibility still requires device testing.
 
 The Apple metadata fix in [native #110](https://github.com/leehack/llamadart-native/issues/110)
 was included in companion 0.17.3 (native v0.8.0-1) and carried forward into
-0.20.1 (native v1.0.0-2); 0.29.0 (native v1.1.1-4) and 0.30.0 (native v1.1.1-5) have not been rechecked for it.
+0.20.1 (native v1.0.0-2); 0.29.0 (native v1.1.1-4), 0.30.0 (native v1.1.1-5) and 0.35.0 (native v1.2.0-2) have not been rechecked for it.
 App Store submission remains unvalidated. Apple
 workspace setup is covered below.
 
@@ -95,6 +96,203 @@ Since llamadart 0.17.5, the SDK reads native hook contract 2 and downloads the W
 CUDA sidecar only when `cuda` is selected. A CPU-only SDK download is about
 15 MiB; it no longer includes the large CUDA DLL payload
 ([#812](https://github.com/leehack/llamadart/issues/812)).
+
+## Hexagon NPU
+
+Experimental from 0.7.0. `preferredBackend: PreferredBackend.npu` runs a GGUF
+chat model through llama.cpp on the Qualcomm Hexagon NPU (HTP0) of an Android
+arm64 phone, through llamadart's `ComputeDevice.npu`. It has run on three
+phones with one model ([measured](#hexagon-npu-on-phones)); anything else is
+unqualified.
+
+```dart
+await FlutterEdgeAi.initialize(
+  inferenceEngines: [
+    // ignore: experimental_member_use
+    LlamaEngineProvider(hexagonAssetsDir: prepareHexagonAssets),
+  ],
+);
+final model = await FlutterEdgeAi.getActiveModel(
+  maxTokens: 2048,
+  preferredBackend: PreferredBackend.npu,
+);
+```
+
+- **No backend fallback.** An NPU load is never retried on the CPU or a GPU,
+  unlike the LiteRT-LM and ONNX engines' backend fallback. It is refused on
+  the web and on any host but Android arm64, without `hexagonAssetsDir`, with
+  image or audio input, and with a LoRA adapter (installed with the model or
+  passed to a session). llamadart refuses a phone it cannot use (no Hexagon
+  host module in the APK, no FastRPC, missing or mismatched skeletons) with
+  the reason of its probe, as an `UnsupportedError`. A load whose report does
+  not say llama.cpp on `Hexagon (HTP0)` with a non-zero GPU-layer setting is
+  closed and refused. GGUF embeddings and image generation refuse the NPU.
+- **`activeBackend` npu** is the HTP0 route llamadart took, not where each
+  tensor runs: llama.cpp puts the tensors HTP0 cannot take on the CPU and only
+  logs a warning ("cannot be used with preferred buffer type HTP0, using CPU
+  instead"). The device smoke test reads that log and fails on it. Those
+  model-buffer lines show where the weights are, not where every operation
+  runs: an operation HTP0 does not support can still run on the CPU with every
+  weight on HTP0. That the DSP runs the operations is shown by llama.cpp's
+  `profile-op` lines under `GGML_HEXAGON_PROFILE=1` (the smoke test's
+  `HEXAGON_OP_PROFILE` define); run on the Galaxy S24 only (below).
+- **One skeleton directory per process.** llamadart registers one directory
+  and refuses another, and may register it before a load fails. So once
+  `hexagonAssetsDir` has returned a directory, the connector keeps it for the
+  process, failed loads included, and the callback must return the same
+  directory for the life of the process. A failure of the callback itself
+  reaches the caller unchanged and is not kept.
+- **GPU loads after an NPU load** in one process have not been run: on the
+  three phones measured llamadart refuses llama.cpp's GPU (Vulkan) on Adreno's
+  proprietary driver before any NPU question arises. llamadart leaves HTP0 out
+  of a CPU or GPU load.
+- **LiteRT-LM's Qualcomm NPU in the same process**: llamadart overwrites
+  `ADSP_LIBRARY_PATH` with the skeleton directory when HTP0 registers, but
+  llama.cpp opens its skeleton by absolute path from
+  `GGML_HEXAGON_LIBHTP_DIR`, and LiteRT-LM's Qualcomm dispatch
+  (`flutter_edge_ai_litertlm`) puts its own directory in front of the variable
+  each time it creates its Qualcomm manager, so a LiteRT-LM engine created
+  after Hexagon finds its Skels. The case left is a LiteRT-LM engine already
+  running when Hexagon registers that then loads another DSP library;
+  llamadart tracks it in
+  [llamadart#3345](https://github.com/leehack/llamadart/issues/3345). Run
+  together on one phone
+  only (SM8750, below), with an EmbeddingGemma 2 embedder on LiteRT-LM's NPU,
+  in both orders; elsewhere and with a LiteRT-LM chat model on the NPU, not
+  run.
+- **Process exit.** Await `close()` before the app exits: in llamadart's runs a
+  C `exit()` during HTP generation crashed on the Galaxy S24 and S25 Ultra
+  ([llamadart#2553](https://github.com/leehack/llamadart/issues/2553)), and
+  its Android NPU guide lists Hexagon's forced-exit limitations.
+
+### Packaging
+
+llamadart's build hook packages the Hexagon host module (`libggml-hexagon.so`)
+only when the app selects it:
+
+```yaml
+hooks:
+  user_defines:
+    llamadart:
+      llamadart_native_backends:
+        platforms:
+          android-arm64: [cpu, hexagon]
+          android: [cpu]
+```
+
+The DSP skeletons (`libggml-htp-v73.so` to `-v85.so`) are Hexagon ELF32 files,
+not Android libraries, so the app packages them itself and extracts them into
+an app-private directory at run time; `hexagonAssetsDir` returns that
+directory. The example app does both:
+
+- `example/android/app/build.gradle.kts`: `stageHexagonAssets<Variant>` copies
+  the skeletons, `hexagon-assets.json` and `HEXAGON-NOTICES.txt` from the
+  hook's sidecar whose manifest matches the packaged `libllamadart.so` into the
+  APK's assets (`hexagon/*.so.bin`), checking every SHA-256 and failing the
+  build when no sidecar matches. It decides from what the build targets and
+  packs, not from `pubspec.yaml`: a build without android-arm64 among
+  Flutter's target platforms stages nothing; an arm64 build must pack
+  `libllamadart.so` (else it fails: the native assets are not where Flutter
+  3.50 writes them); and the hook packs `libggml-hexagon.so` only when
+  `hexagon` is selected, so an arm64 build without it stages nothing and one
+  with it must stage the skeletons.
+  The packaged libraries and the sidecars are its declared inputs, so a new
+  llamadart reruns it. It also sets
+  `packaging.jniLibs.useLegacyPackaging = true` and keeps the debug symbols of
+  `libllamadart.so` and `libggml-hexagon.so`: llamadart checks both against the
+  manifest, and AGP's strip would change them.
+- `HexagonAssets.kt` and `lib/hexagon_assets.dart`: extract them, off the
+  platform thread, to `noBackupFilesDir/llamadart_hexagon/<sha256 of the
+  manifest>/` (outside Auto Backup) and return that path.
+
+Core's Android manifest already declares `libcdsprpc.so` (FastRPC), so the app
+adds no manifest entry. llamadart's
+[Android NPU guide](https://llamadart.leehack.com/docs/next/guides/android-npu)
+covers the devices, firmware and release-APK packaging it has measured.
+
+The example's arm64 debug and release APKs (2026-12-22, llamadart 0.35.0,
+native v1.2.0-2) carry the five skeletons and both libraries byte for byte as
+the manifest lists them, `libggml-hexagon.so` 16 KB aligned. The check on a
+phone is `example/integration_test/hexagon_npu_smoke_test.dart`
+(`GGUF_MODEL_PATH`).
+
+### Hexagon NPU on phones
+
+Run on DDP 2026-12-22 (Samsung user builds, llamadart 0.35.0, native v1.2.0-2,
+debug APKs of the example at #1055's `80b12c9a4`, through `am instrument`),
+Qwen3-0.6B from `unsloth/Qwen3-0.6B-GGUF` at `50968a44`:
+
+| Phone | SoC, HTP | Q4_K_M: prefill / decode tok/s, NPU vs CPU | PSS after load, NPU vs CPU |
+|---|---|---|---|
+| Galaxy S24 | SM8650, v75 | 871 / 69.5 vs 217-236 / 61-65 | 567 vs 1497 MB |
+| Galaxy S25 Ultra | SM8750, v79 | 1598 / 89 vs 296-327 / 77-87 | 576 vs 1500 MB |
+| Galaxy S26+ | SM8850, v81 | 1584 / 112 vs 270-314 / 64-76 | 586 vs 1676 MB |
+
+Prefill is the first of three 366-token runs (the repeats of the same prompt
+read 4,300-7,600 tok/s); decode is 128 tokens.
+
+- **Qwen3-0.6B Q4_K_M passes on all three**: the smoke test (every layer's
+  weights on HTP0: 406.58 MiB on HTP0, 121.71 MiB of token embeddings on the
+  CPU, no tensor moved to the CPU, in two load cycles; the operations HTP0 ran
+  were profiled on the S24 only, below; a multi-turn chat that recalls
+  an earlier turn, two sessions, a stop then a continued turn, a close in the
+  middle of a reply, a reload) and a tool call answered in text.
+- **Operations on the DSP** (Galaxy S24, Q4_K_M, the smoke test with
+  `HEXAGON_OP_PROFILE=true`, 2026-12-23): the first reply (a 37-token prompt,
+  2 tokens out) printed 1,083 `profile-op` lines with cycles above zero on
+  HTP0, among them an `OPBATCH` line of 314 operations and `MUL_MAT_NX`,
+  `RMS_NORM+MUL` and `ROPE` (the test logs the count and the first five
+  lines). The profile lists only what HTP0 ran, so whether any operation ran
+  on the CPU was not measured. Not run on the S25 Ultra or the S26+.
+- **Q4_0 is not claimed**: it also puts every layer's weights on HTP0 and answers tool
+  calls, but answers "OK." instead of recalling an earlier turn, 3 of 3 times
+  on each phone, on the CPU as on the NPU (the model, not the NPU).
+- **Refusals** on all three, none running on the CPU: a tampered skeleton
+  (SHA-256 check against `hexagon-assets.json`), a second skeleton directory in
+  one process, and an APK built without `hexagon`.
+- **Close mid-reply**: no fatal signal in logcat and no new tombstone in
+  dropbox. (A force-stop is SIGKILL, so it shows nothing about teardown.)
+- **With LiteRT-LM's Qualcomm NPU** (Galaxy S25 Ultra, EmbeddingGemma 2 270m
+  `_Qualcomm_SM8750`): both orders work, each stack also when created again
+  after the other. LiteRT-LM first sets `ADSP_LIBRARY_PATH` to the app's
+  `lib/arm64`, Hexagon then replaces it with its skeleton directory and the
+  embedder still loads; Hexagon first, LiteRT-LM puts `lib/arm64` in front of
+  the skeleton directory.
+
+## llamadart 0.35 behaviour changes
+
+Version 0.7.0 moves from llamadart 0.30.0 to 0.35.0 (native llama.cpp `v1.2.0-2`,
+Web bridge `v0.1.114`). The API of this package is unchanged. From llamadart's
+changelogs for 0.31.0 to 0.35.0, these reach apps through this connector:
+
+- **Image decoding.** The llama.cpp image decoder "no longer decodes PSD, Radiance
+  HDR or Softimage PIC. BMP, GIF, JPEG, PNM, PNG and TGA remain supported."
+  Video data sent as image or audio content now fails with a decode error.
+- **Native runtime overrides** must be built from llama.cpp `v1.2.0`; earlier
+  builds throw `LlamaUnsupportedException`.
+- **Web:** subgroup shaders are enabled only when Chromium reports the WGSL
+  `subgroup_id` feature (WebGPU generation on Chromium 134-143).
+- **Web without a WebGPU device (0.31.0):** "a Web load that finds no WebGPU
+  device now counts no effective GPU layers". The bridge used to report the
+  requested layer count, so an automatic embedding load through this connector,
+  which reads placement from the bridge's `llamadart.webgpu.n_gpu_layers`, said
+  `gpu` while it ran on the CPU; it now says `cpu` and prints the connector's
+  warning. A strict `gpu` load in such a browser was already refused before
+  loading on 0.30.0 (`LlamaUnsupportedException`), and chat is unaffected (it
+  reads `isGpuActive`). Not run.
+- **Native:** decode is faster where automatic flash attention resolves to
+  disabled (such as Adreno OpenCL).
+- **Android CPU on Tensor G6:** native `v1.2.0-2` disables KleidiAI SME by
+  default on Android arm64 Tensor G6, "for faster Q4_K CPU decode and lower
+  memory use". Not run.
+- **Web worker recovery (0.34.0, bridge `v0.1.113`):** a failed recovery that
+  unloads the model surfaces `LlamaModelUnloadedException` (a
+  `LlamaStateException`, already in 0.30.0): this connector reports it as a
+  `StateError` and closes the model, so load it again. Not run.
+- **Known limit, not new in 0.35:** when the first decode fails on WebGPU with
+  the wasm64 core, the bridge can reload the model on the CPU and retry, while
+  `activeBackend` and the response-format check, set at load, still say `gpu`.
+  Not run.
 
 ## llamadart 0.30 behaviour changes
 
@@ -151,7 +349,7 @@ through this connector; the API of this package is unchanged.
 - **Threads.** An unset thread count (0) uses at most `Platform.numberOfProcessors`
   threads and at most four (llamadart 0.17.1, already in 0.20.1). From 0.23.1
   llama.cpp CPU loads, including the Android Vulkan fallback, keep a persistent
-  CPU thread pool, which needs the Apple companion 0.23.1 or later (0.30.0 here).
+  CPU thread pool, which needs the Apple companion 0.23.1 or later (0.35.0 here).
 - **Tool calls and templates.** Chat-template detection, tool-call parsing and
   grammars follow llamadart 0.29.0. Under `ToolChoice.none`, llamadart 0.26 renders
   the declared tools in Qwen XML templates (Qwen3-Coder, Qwen3.5, LFM3) with no
@@ -174,7 +372,7 @@ With llamadart 0.20.1 and later, the hook discovers the Flutter app member and v
 Apple companion. The old workspace-root discovery problem is fixed; the hook
 uses the SwiftPM runtime rather than embedding another llama.cpp framework.
 
-1. Add `llamadart_llama_cpp_flutter: 0.30.0` directly to the app member's
+1. Add `llamadart_llama_cpp_flutter: 0.35.0` directly to the app member's
    `dependencies`, alongside this connector.
 2. Set `llamadart_native_runtimes: [llama_cpp]` under `hooks.user_defines.llamadart`
    in the workspace root. Enable Flutter SwiftPM and keep the deployment targets
@@ -190,8 +388,8 @@ configuration consistent or split the workspaces.
 Qualification uses a workspace containing core, this connector and one app
 member, with root hook settings and a companion declared only in the app.
 The historically tested SDK/companion pair is **0.15.1 / 0.15.0**.
-The current **0.30.0 / 0.30.0** pair awaits qualification of this workspace-member
-setup beyond this repository's own example, which built and ran on macOS in it (2026-12-15; 0.29.0 / 0.29.0 on 2026-12-14). Source qualification and hosted consumer qualification remain independent gates.
+The current **0.35.0 / 0.35.0** pair awaits qualification of this workspace-member
+setup beyond this repository's own example, which built and ran on macOS in it (2026-12-22; 0.30.0 / 0.30.0 on 2026-12-15, 0.29.0 / 0.29.0 on 2026-12-14). Source qualification and hosted consumer qualification remain independent gates.
 This does not qualify App Store submission, physical iOS devices, oldest OS
 versions or mixed LiteRT-LM/CocoaPods packaging.
 
@@ -221,7 +419,22 @@ qualify every device, model or accelerator.
 | Web | Wasm build and real worker/Wasm generation | Hardware WebGPU, advanced model/browser combinations |
 
 CI uses pinned Flutter 3.47.1 for reproducible checks; that is a test SDK, not the
-package minimum. Version 0.4.0 constrains `llamadart: ^0.30.0`. On **2026-12-15**,
+package minimum. Version 0.7.0 constrains `llamadart: ^0.35.0`. On **2026-12-22**,
+local checks on the **Mac mini (Apple M5 Pro, 64 GB, macOS 27.0.1)** used SDK **0.35.0**,
+Apple companion **0.35.0** (native **v1.2.0-2**, llama.cpp v1.2.0), and Web bridge
+**v0.1.114**. The machine was shared (load average 14-22). The macOS app ran with the
+App Sandbox off in `DebugProfile.entitlements`, reverted after:
+- Contracts lane (`verify.py contracts`, Flutter 3.50.0): format, analyze, tooling, VM (390), Chrome (344) and example (14) tests passed.
+- Hosted package gate (`verify.py package`) passed with 0 warnings.
+- Packaged macOS CPU chat smoke (`verify.py native`, SmolLM2 135M Q8_0): 3 lifecycle cycles passed in **10,941 ms**.
+- macOS EmbeddingGemma 2 Q8_0: CPU passed 3 cycles (dim 768, fp32 golden cosines **0.999744-0.999940**, min **0.99974**) and Metal passed 3 cycles (CPU/Metal cosine **0.999939**), the values of 0.30.0.
+- Native structured output (SmolLM2 135M): CPU passed (504.2 tok/s unconstrained, 358.0 constrained) and Metal passed (321.7 / 291.8); the explicit-GPU load capability passed.
+- Web (Chrome 159, dart2wasm; `verify.py web`, then `run_web_smoke.py --structured-gpu`): CPU load, reply, cancellation rollback and retry passed, and the discriminating WebGPU structured-output check passed (it did not complete on 0.30.0).
+- Web EmbeddingGemma 2 Q8_0 (`flutter drive`, Chrome 159, DDC debug build): WebAssembly CPU min cos **0.99979** and WebGPU **0.99990** to Sentence Transformers fp32, CPU/WebGPU **0.99985**, exact overflow 1024 / 1025 at the boundary, as on 0.30.0. The dart2js `--release` and dart2wasm `--wasm --release` builds (`flutter drive`, same day, with `EMBEDDING_WEB_REPORT`) gave the same: min cos **0.99979** (CPU) and **0.99990** (WebGPU), CPU/WebGPU **0.99985**, overflow 1024 / 1025; loads 4.5-5.6 s, embeds 90-488 ms on the CPU and 34-61 ms on WebGPU. `validate_web_build.py` passed on the `--wasm --release` build (it needs `main.dart.wasm`, so a dart2js-only build is refused by design).
+- Connector CI on 0.35.0 (run 51159003656, 2026-12-22): the CPU chat lifecycle (3 cycles, SmolLM2 135M) on Linux x64, Windows x64 and the x86_64 Android emulator, and EmbeddingGemma 2 CPU embeddings on the emulator (min cosine to Sentence Transformers fp32 **0.99970**); release builds for Android, Linux, Windows and the web.
+- Not run on 0.35.0: an Android phone, iOS (simulator or device), embeddings on Linux and Windows, image generation (SD-Turbo) on any platform, pana, and a browser without WebGPU.
+
+Earlier, on **2026-12-15**, for 0.4.0,
 local checks on the same **Mac mini (Apple M5 Pro, 64 GB, macOS 27.0.1)** used SDK **0.30.0**,
 Apple companion **0.30.0** (native **v1.1.1-5**, llama.cpp v1.1.1), and Web bridge
 **v0.1.103**. The machine was shared (load average 16-25), so times and speeds are
@@ -261,7 +474,7 @@ macOS 26.7.1)** used SDK **0.20.1**, Apple companion **0.20.1** (native
 - Hosted package gate (`verify.py package`) passed with 0 warnings; maintainer also reported the contracts lane green on Flutter 3.50 against 0.20.1 and Linux/Windows/minimum-SDK source jobs green on CI ([PR #855](https://github.com/DenisovAV/flutter_edge_ai/pull/855#issuecomment-7010382093)).
 
 The example pins the Apple companion exactly. Its published dependency permits
-`>=0.30.0 <0.31.0`; the SDK build hook checks the selected SwiftPM runtime.
+`>=0.35.0 <0.36.0`; the SDK build hook checks the selected SwiftPM runtime.
 For Web, consuming apps stage bridge assets with
 `dart run llamadart:web_setup --no-index-html`, verify staged files with
 `dart run llamadart:web_setup --no-index-html --check`, and validate release
@@ -289,7 +502,7 @@ or absent model execution fails. Optional capability fixtures have their own
 ### Embedding qualification by platform
 
 All results below use the pinned EmbeddingGemma 2 Q8_0 fixture. **macOS**
-CPU/Metal were measured on **llamadart 0.30.0** (2026-12-15), **0.29.0** (2026-12-14) and, with the
+CPU/Metal were measured on **llamadart 0.35.0** (2026-12-22), **0.30.0** (2026-12-15), **0.29.0** (2026-12-14) and, with the
 **Android 16 arm64 emulator**, on **llamadart 0.20.1** (2026-11-19); **Linux**, **Windows**, and the **Pixel 8a** diagnostic
 are historical **0.15.1** measurements that predate 0.20.1 (Linux and Windows
 CPU embeddings also run in GGUF source CI; on **0.30.0** connector CI ran Linux,
@@ -299,12 +512,12 @@ hosted-consumer checks remain separate gates.
 
 | Platform | Embedding evidence | Remaining scope |
 | --- | --- | --- |
-| macOS | **SDK 0.30.0 (2026-12-15, Mac mini Apple M5 Pro, 64 GB, macOS 27.0.1):** packaged CPU (3 cycles, dim 768, min cos **0.99974** to Sentence Transformers fp32) and Metal (3 cycles, CPU/Metal cos **0.99994** [`0.999939`]), the same values as on 0.29.0. **SDK 0.29.0 (2026-12-14, Mac Apple M5 Pro, 64 GB, macOS 27.0.1):** packaged CPU (3 cycles, dim 768, min cos **0.99974** to Sentence Transformers fp32) and Metal (3 cycles, CPU/Metal cos **0.99994** [`0.999939`]). Earlier, **SDK 0.20.1 (2026-11-19, MacBook Pro Apple M4 Max, 64 GB, macOS 26.7.1):** packaged CPU (3 cycles, dim 768, min cos **0.99974** to Sentence Transformers fp32) and Metal (3 cycles, CPU/Metal cos **0.99994** [`0.999939`]) | Other devices, models and quantizations |
+| macOS | **SDK 0.35.0 (2026-12-22, Mac mini Apple M5 Pro, 64 GB, macOS 27.0.1):** packaged CPU (3 cycles, dim 768, min cos **0.99974** to Sentence Transformers fp32) and Metal (3 cycles, CPU/Metal cos **0.99994** [`0.999939`]), the same values as on 0.30.0. **SDK 0.30.0 (2026-12-15, Mac mini Apple M5 Pro, 64 GB, macOS 27.0.1):** packaged CPU (3 cycles, dim 768, min cos **0.99974** to Sentence Transformers fp32) and Metal (3 cycles, CPU/Metal cos **0.99994** [`0.999939`]), the same values as on 0.29.0. **SDK 0.29.0 (2026-12-14, Mac Apple M5 Pro, 64 GB, macOS 27.0.1):** packaged CPU (3 cycles, dim 768, min cos **0.99974** to Sentence Transformers fp32) and Metal (3 cycles, CPU/Metal cos **0.99994** [`0.999939`]). Earlier, **SDK 0.20.1 (2026-11-19, MacBook Pro Apple M4 Max, 64 GB, macOS 26.7.1):** packaged CPU (3 cycles, dim 768, min cos **0.99974** to Sentence Transformers fp32) and Metal (3 cycles, CPU/Metal cos **0.99994** [`0.999939`]) | Other devices, models and quantizations |
 | Linux | **SDK 0.30.0 (CI, 2026-12-15, run [49548388695](https://github.com/DenisovAV/flutter_edge_ai/actions/runs/49548388695)):** packaged CPU embeddings, 3 cycles, dim 768, min cos **0.99966** to Sentence Transformers fp32 (floor 0.999). Historical (SDK 0.15.1): packaged CPU embeddings measured; GGUF source CI runs Linux CPU embeddings against workspace core and resolved SDK | GPU and other hardware |
 | Windows | **SDK 0.30.0 (CI, 2026-12-15, run [49548388695](https://github.com/DenisovAV/flutter_edge_ai/actions/runs/49548388695)):** packaged CPU embeddings, 3 cycles, dim 768, min cos **0.99968** to Sentence Transformers fp32 (floor 0.999). Historical (SDK 0.15.1): packaged CPU embeddings measured; GGUF source CI runs Windows CPU embeddings against workspace core and resolved SDK | GPU and other hardware |
 | Android | **SDK 0.30.0 (CI, 2026-12-15, x86_64 emulator, job [152561898478](https://github.com/DenisovAV/flutter_edge_ai/actions/runs/49548388690/job/152561898478)):** automatic placement on CPU, 3 cycles, dim 768, min cos **0.99970** to Sentence Transformers fp32 (floor 0.998); explicit GPU refused (`unavailable on Android`). **SDK 0.20.1 (2026-11-19, Android 16 API 36 `arm64-v8a` `Pixel_9_Pro` emulator):** packaged CPU embeddings (3 cycles, dim 768, min cos **0.99887** to Sentence Transformers fp32), automatic placement on CPU, explicit GPU refused (`unavailable on Android`). Historical (0.15.1): maintainer Pixel 8a diagnostic below; CI runs the same gates on the x86_64 emulator | CPU qualification on physical devices; explicit GPU embeddings are refused |
 | iOS | Unqualified; simulator GPU embeddings are refused | Physical-device CPU/Metal and simulator CPU embedding execution |
-| Web | **SDK 0.30.0, bridge v0.1.103 (2026-12-15, Mac mini M5 Pro, Chrome 159, `flutter drive`; DDC debug, dart2js `--release` and dart2wasm `--release`):** EmbeddingGemma 2 Q8_0 on WebAssembly CPU (min cos **0.99979** to Sentence Transformers fp32, **0.99978** to native CPU) and WebGPU on the Apple GPU (**0.99990**, **0.99985**) in all three builds, as on SDK 0.29.0 (Chrome 158, 2026-12-14/15); exact overflow (1024 / 1025) at the boundary; a page without cross-origin isolation refused by name (DDC and dart2js; not under wasm, where Flutter adds COEP). Per-build numbers in [embeddings.md](embeddings.md#web) | Safari, Firefox, non-Apple WebGPU, `cacheApi` installs |
+| Web | **SDK 0.35.0, bridge v0.1.114 (2026-12-22, Mac mini M5 Pro, Chrome 159, `flutter drive`; DDC debug, dart2js `--release` and dart2wasm `--release`):** WebAssembly CPU min cos **0.99979** and WebGPU **0.99990** to Sentence Transformers fp32, CPU/WebGPU **0.99985**, exact overflow 1024 / 1025; the same in dart2js `--release` and dart2wasm `--wasm --release` builds. **SDK 0.30.0, bridge v0.1.103 (2026-12-15, Mac mini M5 Pro, Chrome 159, `flutter drive`; DDC debug, dart2js `--release` and dart2wasm `--release`):** EmbeddingGemma 2 Q8_0 on WebAssembly CPU (min cos **0.99979** to Sentence Transformers fp32, **0.99978** to native CPU) and WebGPU on the Apple GPU (**0.99990**, **0.99985**) in all three builds, as on SDK 0.29.0 (Chrome 158, 2026-12-14/15); exact overflow (1024 / 1025) at the boundary; a page without cross-origin isolation refused by name (DDC and dart2js; not under wasm, where Flutter adds COEP). Per-build numbers in [embeddings.md](embeddings.md#web) | Safari, Firefox, non-Apple WebGPU, `cacheApi` installs |
 
 Sasha Denisov [reported on 2026-10-21](https://github.com/DenisovAV/flutter_edge_ai/pull/691#pullrequestreview-5597154060)
 that macOS CPU and Metal passed the embedding runner. On the core EG2 golden
@@ -347,9 +560,10 @@ reproducible checks.
 ## Image generation (0.5.0)
 
 `LlamaImageGeneratorProvider` (experimental) runs text-to-image through
-llamadart 0.30.0's `stable_diffusion` runtime; setup, limits and licences are in
+llamadart's `stable_diffusion` runtime (stable-diffusion-native v0.5.0 in 0.30.0
+and 0.35.0); setup, limits and licences are in
 [image generation](image_generation.md). SD-Turbo f16-q8_0 + TAESD, 512 × 512,
-one step:
+one step, on llamadart 0.30.0 (image generation has not been run on 0.35.0):
 
 | Platform | Backend | Status |
 | --- | --- | --- |

@@ -689,10 +689,10 @@ packages:
     dependency: transitive
     description:
       name: llamadart
-      sha256: e0d52903622d5429ff1145cc5910c563828595c20b8bc0a4466a5fe7e7f726d0
+      sha256: da8414d030805bd3419c5df5848c0975650d45f0ae8b2dfb8505899505eb5e8b
       url: "https://pub.dev"
     source: hosted
-    version: "0.30.0"
+    version: "0.35.0"
   logging:
     dependency: transitive
     description:

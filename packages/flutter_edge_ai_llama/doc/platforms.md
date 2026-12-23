@@ -130,7 +130,12 @@ final model = await FlutterEdgeAi.getActiveModel(
 - **`activeBackend` npu** is the HTP0 route llamadart took, not where each
   tensor runs: llama.cpp puts the tensors HTP0 cannot take on the CPU and only
   logs a warning ("cannot be used with preferred buffer type HTP0, using CPU
-  instead"). The device smoke test reads that log and fails on it.
+  instead"). The device smoke test reads that log and fails on it. Those
+  model-buffer lines show where the weights are, not where every operation
+  runs: an operation HTP0 does not support can still run on the CPU with every
+  weight on HTP0. That the DSP runs the operations is shown by llama.cpp's
+  `profile-op` lines under `GGML_HEXAGON_PROFILE=1` (the smoke test's
+  `HEXAGON_OP_PROFILE` define); not run yet.
 - **One skeleton directory per process.** llamadart registers one directory
   and refuses another, and may register it before a load fails. So once
   `hexagonAssetsDir` has returned a directory, the connector keeps it for the
@@ -142,14 +147,23 @@ final model = await FlutterEdgeAi.getActiveModel(
   proprietary driver before any NPU question arises. llamadart leaves HTP0 out
   of a CPU or GPU load.
 - **LiteRT-LM's Qualcomm NPU in the same process**: llamadart overwrites
-  `ADSP_LIBRARY_PATH` with the skeleton directory for the whole process, and
-  LiteRT-LM's Qualcomm dispatch (`flutter_edge_ai_litertlm`) puts its own
-  directory on the same variable for its Skels. Run together on one phone
+  `ADSP_LIBRARY_PATH` with the skeleton directory when HTP0 registers, but
+  llama.cpp opens its skeleton by absolute path from
+  `GGML_HEXAGON_LIBHTP_DIR`, and LiteRT-LM's Qualcomm dispatch
+  (`flutter_edge_ai_litertlm`) puts its own directory in front of the variable
+  each time it creates its Qualcomm manager, so a LiteRT-LM engine created
+  after Hexagon finds its Skels. The case left is a LiteRT-LM engine already
+  running when Hexagon registers that then loads another DSP library;
+  llamadart tracks it in
+  [llamadart#3345](https://github.com/leehack/llamadart/issues/3345). Run
+  together on one phone
   only (SM8750, below), with an EmbeddingGemma 2 embedder on LiteRT-LM's NPU,
   in both orders; elsewhere and with a LiteRT-LM chat model on the NPU, not
   run.
-- **Process exit.** llamadart's Android NPU guide lists Hexagon's forced-exit
-  limitations; await `close()` before the app exits.
+- **Process exit.** Await `close()` before the app exits: in llamadart's runs a
+  C `exit()` during HTP generation crashed on the Galaxy S24 and S25 Ultra
+  ([llamadart#2553](https://github.com/leehack/llamadart/issues/2553)), and
+  its Android NPU guide lists Hexagon's forced-exit limitations.
 
 ### Packaging
 
@@ -217,19 +231,20 @@ Qwen3-0.6B from `unsloth/Qwen3-0.6B-GGUF` at `50968a44`:
 Prefill is the first of three 366-token runs (the repeats of the same prompt
 read 4,300-7,600 tok/s); decode is 128 tokens.
 
-- **Qwen3-0.6B Q4_K_M passes on all three**: the smoke test (every layer on
-  HTP0: 406.58 MiB on HTP0, 121.71 MiB of token embeddings on the CPU, no
-  tensor moved to the CPU, in two load cycles; a multi-turn chat that recalls
+- **Qwen3-0.6B Q4_K_M passes on all three**: the smoke test (every layer's
+  weights on HTP0: 406.58 MiB on HTP0, 121.71 MiB of token embeddings on the
+  CPU, no tensor moved to the CPU, in two load cycles; where each operation
+  runs was not profiled; a multi-turn chat that recalls
   an earlier turn, two sessions, a stop then a continued turn, a close in the
   middle of a reply, a reload) and a tool call answered in text.
-- **Q4_0 is not claimed**: it also runs every layer on HTP0 and answers tool
+- **Q4_0 is not claimed**: it also puts every layer's weights on HTP0 and answers tool
   calls, but answers "OK." instead of recalling an earlier turn, 3 of 3 times
   on each phone, on the CPU as on the NPU (the model, not the NPU).
 - **Refusals** on all three, none running on the CPU: a tampered skeleton
   (SHA-256 check against `hexagon-assets.json`), a second skeleton directory in
   one process, and an APK built without `hexagon`.
-- **Process exit**: after a close mid-reply and after a force-stop during a
-  generation, no fatal signal in logcat and no new tombstone in dropbox.
+- **Close mid-reply**: no fatal signal in logcat and no new tombstone in
+  dropbox. (A force-stop is SIGKILL, so it shows nothing about teardown.)
 - **With LiteRT-LM's Qualcomm NPU** (Galaxy S25 Ultra, EmbeddingGemma 2 270m
   `_Qualcomm_SM8750`): both orders work, each stack also when created again
   after the other. LiteRT-LM first sets `ADSP_LIBRARY_PATH` to the app's

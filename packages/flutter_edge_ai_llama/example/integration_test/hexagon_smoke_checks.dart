@@ -3,6 +3,10 @@
 
 final _modelBuffer = RegExp(r'(\S+) model buffer size\s*=\s*([\d.]+) MiB');
 
+// HTP0 itself, not HTP0-HOST: at debug level llama.cpp also reports the token
+// embedding leaving the HTP0-HOST buffer type, which is expected on the CPU.
+final _movedOffHtp0 = RegExp(r'preferred buffer type HTP0(?![-\w])');
+
 /// What llama.cpp's log says about one load: the model buffers per backend
 /// (MiB) and the lines of tensors it moved off HTP0.
 final class HexagonPlacement {
@@ -20,8 +24,7 @@ final class HexagonPlacement {
     }
     return HexagonPlacement._(buffers, [
       for (final line in lines)
-        if (line.contains('cannot be used with preferred buffer type HTP0'))
-          line,
+        if (_movedOffHtp0.hasMatch(line)) line,
     ]);
   }
 

@@ -23,6 +23,16 @@ void main() {
     expect(placementProblems(placement, 83.5), hasLength(1));
   });
 
+  test('the token embedding leaving HTP0-HOST (debug level) is not a move', () {
+    final placement = HexagonPlacement.read([
+      ...htp,
+      "done_getting_tensors: tensor 'token_embd.weight' (q6_K) (and 0 others) "
+          'cannot be used with preferred buffer type HTP0-HOST, using CPU instead',
+    ]);
+    expect(placement.moved, isEmpty);
+    expect(placementProblems(placement, 83.5), isEmpty);
+  });
+
   test('a CPU model buffer beyond the token embedding fails', () {
     expect(placementProblems(HexagonPlacement.read(htp), 40), hasLength(1));
   });

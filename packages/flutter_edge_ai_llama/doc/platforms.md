@@ -135,7 +135,7 @@ final model = await FlutterEdgeAi.getActiveModel(
   runs: an operation HTP0 does not support can still run on the CPU with every
   weight on HTP0. That the DSP runs the operations is shown by llama.cpp's
   `profile-op` lines under `GGML_HEXAGON_PROFILE=1` (the smoke test's
-  `HEXAGON_OP_PROFILE` define); not run yet.
+  `HEXAGON_OP_PROFILE` define); run on the Galaxy S24 only (below).
 - **One skeleton directory per process.** llamadart registers one directory
   and refuses another, and may register it before a load fails. So once
   `hexagonAssetsDir` has returned a directory, the connector keeps it for the
@@ -234,9 +234,16 @@ read 4,300-7,600 tok/s); decode is 128 tokens.
 - **Qwen3-0.6B Q4_K_M passes on all three**: the smoke test (every layer's
   weights on HTP0: 406.58 MiB on HTP0, 121.71 MiB of token embeddings on the
   CPU, no tensor moved to the CPU, in two load cycles; where each operation
-  runs was not profiled; a multi-turn chat that recalls
+  runs was profiled on the S24 only, below; a multi-turn chat that recalls
   an earlier turn, two sessions, a stop then a continued turn, a close in the
   middle of a reply, a reload) and a tool call answered in text.
+- **Operations on the DSP** (Galaxy S24, Q4_K_M, the smoke test with
+  `HEXAGON_OP_PROFILE=true`, 2026-12-23): the first reply (a 37-token prompt,
+  2 tokens out) printed 1,083 `profile-op` lines with cycles above zero on
+  HTP0, among them `OPBATCH` lines of 314 operations and `MUL_MAT_NX`,
+  `RMS_NORM+MUL` and `ROPE` (the test logs the count and the first five
+  lines). The profile lists only what HTP0 ran, so whether any operation ran
+  on the CPU was not measured. Not run on the S25 Ultra or the S26+.
 - **Q4_0 is not claimed**: it also puts every layer's weights on HTP0 and answers tool
   calls, but answers "OK." instead of recalling an earlier turn, 3 of 3 times
   on each phone, on the CPU as on the NPU (the model, not the NPU).

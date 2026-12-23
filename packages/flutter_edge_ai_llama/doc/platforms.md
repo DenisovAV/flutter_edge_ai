@@ -110,19 +110,26 @@ changelogs for 0.31.0 to 0.35.0, these reach apps through this connector:
 - **Web:** subgroup shaders are enabled only when Chromium reports the WGSL
   `subgroup_id` feature (WebGPU generation on Chromium 134-143).
 - **Web without a WebGPU device (0.31.0):** "a Web load that finds no WebGPU
-  device now counts no effective GPU layers". This connector reads placement
-  from the bridge's `llamadart.webgpu.n_gpu_layers`, so in a browser without a
-  WebGPU adapter a strict `gpu` embedding load (`backendFallback: false`) is
-  refused and an automatic one reports `cpu`. Not run.
+  device now counts no effective GPU layers". The bridge used to report the
+  requested layer count, so an automatic embedding load through this connector,
+  which reads placement from the bridge's `llamadart.webgpu.n_gpu_layers`, said
+  `gpu` while it ran on the CPU; it now says `cpu` and prints the connector's
+  warning. A strict `gpu` load in such a browser was already refused before
+  loading on 0.30.0 (`LlamaUnsupportedException`), and chat is unaffected (it
+  reads `isGpuActive`). Not run.
 - **Native:** decode is faster where automatic flash attention resolves to
   disabled (such as Adreno OpenCL).
 - **Android CPU on Tensor G6:** native `v1.2.0-2` disables KleidiAI SME by
   default on Android arm64 Tensor G6, "for faster Q4_K CPU decode and lower
   memory use". Not run.
-- **Web worker recovery (0.33.0):** a failed recovery that unloads the model
-  surfaces `LlamaModelUnloadedException`, a `LlamaStateException`: this
-  connector reports it as a `StateError` and closes the model, so load it
-  again. Not run.
+- **Web worker recovery (0.34.0, bridge `v0.1.113`):** a failed recovery that
+  unloads the model surfaces `LlamaModelUnloadedException` (a
+  `LlamaStateException`, already in 0.30.0): this connector reports it as a
+  `StateError` and closes the model, so load it again. Not run.
+- **Known limit, not new in 0.35:** when the first decode fails on WebGPU with
+  the wasm64 core, the bridge can reload the model on the CPU and retry, while
+  `activeBackend` and the response-format check, set at load, still say `gpu`.
+  Not run.
 
 ## llamadart 0.30 behaviour changes
 

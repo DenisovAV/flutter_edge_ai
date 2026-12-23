@@ -233,14 +233,14 @@ read 4,300-7,600 tok/s); decode is 128 tokens.
 
 - **Qwen3-0.6B Q4_K_M passes on all three**: the smoke test (every layer's
   weights on HTP0: 406.58 MiB on HTP0, 121.71 MiB of token embeddings on the
-  CPU, no tensor moved to the CPU, in two load cycles; where each operation
-  runs was profiled on the S24 only, below; a multi-turn chat that recalls
+  CPU, no tensor moved to the CPU, in two load cycles; the operations HTP0 ran
+  were profiled on the S24 only, below; a multi-turn chat that recalls
   an earlier turn, two sessions, a stop then a continued turn, a close in the
   middle of a reply, a reload) and a tool call answered in text.
 - **Operations on the DSP** (Galaxy S24, Q4_K_M, the smoke test with
   `HEXAGON_OP_PROFILE=true`, 2026-12-23): the first reply (a 37-token prompt,
   2 tokens out) printed 1,083 `profile-op` lines with cycles above zero on
-  HTP0, among them `OPBATCH` lines of 314 operations and `MUL_MAT_NX`,
+  HTP0, among them an `OPBATCH` line of 314 operations and `MUL_MAT_NX`,
   `RMS_NORM+MUL` and `ROPE` (the test logs the count and the first five
   lines). The profile lists only what HTP0 ran, so whether any operation ran
   on the CPU was not measured. Not run on the S25 Ultra or the S26+.

@@ -102,10 +102,12 @@ class BenchmarkModel {
           defaultValue: 'gemmaIt',
         ),
       ),
-      phases: const String.fromEnvironment(
-        'BENCHMARK_PHASES',
-        defaultValue: 'text,multi_turn',
-      ).split(','),
+      phases: _parsePhases(
+        const String.fromEnvironment(
+          'BENCHMARK_PHASES',
+          defaultValue: 'text,multi_turn',
+        ),
+      ),
     );
   }
 }
@@ -683,10 +685,28 @@ Future<void> _runPhase(
   }
 }
 
+const _knownPhases = {'text', 'multi_turn', 'vision', 'audio'};
+
+/// The phases of [value], a comma-separated list, checked before any model
+/// loads: an unknown or empty phase is refused here, not after the others ran.
+List<String> _parsePhases(String value) {
+  final phases = [for (final phase in value.split(',')) phase.trim()];
+  for (final phase in phases) {
+    if (!_knownPhases.contains(phase)) {
+      throw ArgumentError.value(
+        value,
+        'BENCHMARK_PHASES',
+        'each phase must be one of ${_knownPhases.join(', ')}',
+      );
+    }
+  }
+  return phases;
+}
+
 Future<void> _saveResults() async {
-  final directory = Platform.isAndroid
-      ? '/sdcard/Download'
-      : Directory.systemTemp.path;
+  // The app's own temporary directory, writable on every platform (on
+  // Android read it with `adb shell run-as <package> cat <path>`).
+  final directory = Directory.systemTemp.path;
   final path =
       '$directory/benchmark_results_'
       '${DateTime.now().millisecondsSinceEpoch}.json';

@@ -15,7 +15,7 @@
 //   BENCHMARK_PHASES      of text, multi_turn, vision, audio, long; the first
 //                         two by default for BENCHMARK_MODEL
 //   BENCHMARK_PROMPT_FILE device path of the prompt the long phase asks
-//   BENCHMARK_REPEATS     how often the long phase asks it, 5 by default
+//   BENCHMARK_REPEATS     measured asks of it after one warm-up, 5 by default
 //   PEAK_INTERVAL_MS      see [_peakIntervalMs]
 //
 // On macOS a path outside the app's container needs the App Sandbox off in
@@ -688,7 +688,7 @@ Future<void> _runPhase(
           );
         }
       case 'long':
-        final prompt = await File(_promptFile).readAsString();
+        final prompt = _longPrompt!;
         for (var i = 0; i <= _repeats; i++) {
           await _withChat(
             model,
@@ -723,15 +723,35 @@ List<String> _parsePhases(String value) {
       );
     }
   }
-  if (phases.contains('long')) {
-    if (_promptFile.isEmpty) {
-      throw ArgumentError('The long phase needs BENCHMARK_PROMPT_FILE');
-    }
-    if (_repeats < 1) {
-      throw ArgumentError.value(_repeats, 'BENCHMARK_REPEATS', 'must be >= 1');
+  return phases;
+}
+
+/// The prompt of the `long` phase, read by [_checkPhases] before any model
+/// loads.
+String? _longPrompt;
+
+/// Checks the phases of every model before the first install, the default
+/// models' too, and reads the `long` phase's prompt, so a bad phase, a
+/// missing or unreadable prompt file or a repeat count below 1 costs no load.
+Future<void> _checkPhases(List<BenchmarkModel> models) async {
+  final phases = {for (final model in models) ...model.phases};
+  for (final phase in phases) {
+    if (!_knownPhases.contains(phase)) {
+      throw ArgumentError.value(
+        phase,
+        'phases',
+        'must be one of ${_knownPhases.join(', ')}',
+      );
     }
   }
-  return phases;
+  if (!phases.contains('long')) return;
+  if (_promptFile.isEmpty) {
+    throw ArgumentError('The long phase needs BENCHMARK_PROMPT_FILE');
+  }
+  if (_repeats < 1) {
+    throw ArgumentError.value(_repeats, 'BENCHMARK_REPEATS', 'must be >= 1');
+  }
+  _longPrompt = await File(_promptFile).readAsString();
 }
 
 Future<void> _saveResults() async {
@@ -742,8 +762,9 @@ Future<void> _saveResults() async {
       '$directory/benchmark_results_'
       '${DateTime.now().millisecondsSinceEpoch}.json';
   await File(path).writeAsString(
-    const JsonEncoder.withIndent('  ')
-        .convert(_allResults.map((r) => r.toJson()).toList()),
+    const JsonEncoder.withIndent(
+      '  ',
+    ).convert(_allResults.map((r) => r.toJson()).toList()),
   );
   print('[Benchmark] ${_allResults.length} results saved to $path');
 }
@@ -760,6 +781,7 @@ Future<void> runBenchmark({
     markTestSkipped('Pass --dart-define=BENCHMARK_MODEL=<path>');
     return;
   }
+  await _checkPhases(models);
   await FlutterEdgeAi.initialize(inferenceEngines: engines);
   try {
     for (final model in models) {

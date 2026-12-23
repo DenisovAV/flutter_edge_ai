@@ -61,3 +61,13 @@ List<String> placementProblems(
 bool isClosedDuringGeneration(Object error) =>
     error is StateError &&
     error.message == 'The model/session closed during generation.';
+
+final _profileOp = RegExp(r'profile-op .*\|usec \d+ cycles (\d+)');
+
+/// The `profile-op` lines llama.cpp's Hexagon backend prints under
+/// `GGML_HEXAGON_PROFILE=1` whose cycle count is above zero: operations the
+/// DSP ran. Empty when profiling is off or the DSP ran nothing.
+List<String> profiledDspOps(List<String> lines) => [
+  for (final line in lines)
+    if ((int.tryParse(_profileOp.firstMatch(line)?[1] ?? '') ?? 0) > 0) line,
+];

@@ -11,6 +11,13 @@
 // every model buffer llama.cpp reports, and fails on any tensor moved off HTP0
 // and on a CPU model buffer larger than the token embedding (which llama.cpp
 // keeps on the CPU), measured per model with gguf-dump into TOKEN_EMBD_MIB.
+//
+// Those model buffers show where the weights are, not where each operation
+// runs. With --dart-define=HEXAGON_OP_PROFILE=true (off by default) the test
+// also sets GGML_HEXAGON_PROFILE=1 before the first NPU load (llama.cpp reads
+// it once, when the Hexagon backend registers), logs at debug level, and fails
+// unless the first reply printed profile-op lines with cycles above zero.
+// Profiling slows the DSP: keep such a run apart from speed measurements.
 import 'dart:async';
 import 'dart:io';
 
@@ -28,6 +35,7 @@ import 'native_stderr_capture.dart';
 
 const _modelPath = String.fromEnvironment('GGUF_MODEL_PATH');
 const _tokenEmbdMib = String.fromEnvironment('TOKEN_EMBD_MIB');
+const _opProfile = bool.fromEnvironment('HEXAGON_OP_PROFILE');
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -62,9 +70,12 @@ void main() {
       // llama.cpp prints its load log to stderr, which Android drops and
       // llamadart does not hand to the logging handler: capture fd 2.
       final stderrLog = NativeStderrCapture.start(Directory.systemTemp);
+      if (_opProfile) setNativeEnvironment('GGML_HEXAGON_PROFILE', '1');
       final nativeLog = <String>[];
       await llama.LlamaLogging.configure(
-        level: llama.LlamaLogLevel.info,
+        level: _opProfile
+            ? llama.LlamaLogLevel.debug
+            : llama.LlamaLogLevel.info,
         handler: (record) => nativeLog.addAll(record.message.split('\n')),
       );
 
@@ -119,6 +130,18 @@ void main() {
           'out=${metrics?.outputTokens}',
         );
         expect(ack.token.trim(), isNotEmpty);
+        if (_opProfile && cycle == 0) {
+          final ops = profiledDspOps([...nativeLog, ...stderrLog.takeLines()]);
+          log('cycle=$cycle profiled-dsp-ops=${ops.length}');
+          for (final line in ops.take(5)) {
+            log('cycle=$cycle $line');
+          }
+          expect(
+            ops,
+            isNotEmpty,
+            reason: 'No profile-op line with cycles > 0.',
+          );
+        }
         await chat.addQuery(
           edge.Message.text(
             text: 'What is the secret word? Answer with only that word.',

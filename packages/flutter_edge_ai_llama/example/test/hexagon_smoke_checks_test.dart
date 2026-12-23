@@ -32,6 +32,19 @@ void main() {
     expect(placementProblems(placement, 83.5), hasLength(1));
   });
 
+  test('profile-op lines count only with cycles above zero', () {
+    expect(
+      profiledDspOps([
+        'ggml-hex: HTP0 profile-op MUL_MAT: q4_K x f32 -> f32|usec 41 cycles 32718 start 0 mhz 798.0',
+        'ggml-hex: HTP0 profile-op ADD: f32 x f32 -> f32|usec 0 cycles 0 start 0 mhz 798.0',
+        'ggml-hex: HTP0 profile-op OPBATCH|----|n-ops 12|HTP0|----|----|usec 120 cycles 95000 start 1 mhz 798.0',
+        'load_tensors: HTP0 model buffer size = 301.25 MiB',
+      ]),
+      hasLength(2),
+    );
+    expect(profiledDspOps(['other']), isEmpty);
+  });
+
   test('a log without model buffers fails', () {
     expect(placementProblems(HexagonPlacement.read(['other']), 83.5), [
       'llama.cpp reported no model buffer: native logging is off.',

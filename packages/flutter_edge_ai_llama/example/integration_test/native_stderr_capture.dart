@@ -54,3 +54,34 @@ final class NativeStderrCapture {
     return fresh.split('\n');
   }
 }
+
+typedef _SetenvC = Int32 Function(Pointer<Uint8>, Pointer<Uint8>, Int32);
+typedef _Setenv = int Function(Pointer<Uint8>, Pointer<Uint8>, int);
+
+/// Sets [name] to [value] in the C environment (`setenv`, overwriting), for
+/// variables native code reads, such as `GGML_HEXAGON_PROFILE`, which
+/// llama.cpp reads once when the Hexagon backend registers.
+void setNativeEnvironment(String name, String value) {
+  final libc = DynamicLibrary.open('libc.so');
+  final setenv = libc.lookupFunction<_SetenvC, _Setenv>('setenv');
+  final malloc = libc.lookupFunction<_MallocC, _Malloc>('malloc');
+  final free = libc.lookupFunction<_FreeC, _Free>('free');
+  Pointer<Uint8> cString(String s) {
+    final bytes = s.codeUnits;
+    final p = malloc(bytes.length + 1);
+    for (var i = 0; i < bytes.length; i++) {
+      p[i] = bytes[i];
+    }
+    p[bytes.length] = 0;
+    return p;
+  }
+
+  final n = cString(name);
+  final v = cString(value);
+  try {
+    if (setenv(n, v, 1) != 0) throw StateError('setenv($name) failed');
+  } finally {
+    free(n);
+    free(v);
+  }
+}

@@ -4925,7 +4925,9 @@ class LiteRtLmFfiClient {
   /// means any input is refused as `context_full`, however short, so a
   /// conversation there needs a new one, not a rewind (core 2.6.0 design
   /// §6.4b). Null when it cannot be told: no prefill signature read (an NPU
-  /// bundle, an unreadable file), or a count native did not give.
+  /// bundle, an unreadable file), or a count native did not give. Throws
+  /// [LiteRtLmNativeException] when the wait for the conversation's last
+  /// reply ([_settleBeforeRead]) fails.
   Future<bool?> _prefillRoomOn(Pointer<LiteRtLmConversation> conv) async {
     final path = _modelPath;
     final generation = _engineGeneration;
@@ -4960,6 +4962,7 @@ class LiteRtLmFfiClient {
     Pointer<LiteRtLmConversation> conv,
     List<int> lengths,
   ) {
+    _settleBeforeRead(b, conv);
     final count = calloc<Size>();
     try {
       if (b.litert_lm_conversation_get_token_count(conv, count) !=
@@ -4976,6 +4979,39 @@ class LiteRtLmFfiClient {
     } finally {
       calloc.free(count);
     }
+  }
+
+  /// Waits until native has ended every task it still runs on [conv]
+  /// (`litert_lm_conversation_wait_until_done`). Since LiteRT-LM v0.20.0 a
+  /// reply with channel content (a thought) is put back into the KV cache
+  /// without it by a prefill that runs in the background after the reply's
+  /// final chunk, so until it ends the token count and the benchmark record
+  /// move (upstream's comment on `Conversation::GetTokenCount` asks callers
+  /// to wait first). Called on this isolate after a turn's end has been
+  /// delivered, never from a native stream callback, whose own task it would
+  /// wait for. Throws [LiteRtLmNativeException] when the wait fails.
+  void _waitUntilDone(LiteRtLmBindings b, Pointer<LiteRtLmConversation> conv) {
+    b.litert_lm_clear_last_error();
+    final code = b.litert_lm_conversation_wait_until_done(conv);
+    if (code == liteRtLmStatusOk) return;
+    final message = b.lastError();
+    throw LiteRtLmNativeException(
+      'litert_lm_conversation_wait_until_done returned '
+      '${liteRtLmStatusName(code)}${message == null ? '' : ': $message'}',
+    );
+  }
+
+  /// [_waitUntilDone] before a read of [conv]'s token count or benchmark
+  /// record between operations. Nothing while a send or a rewind of ours runs
+  /// on [conv]: a read then is of that operation's moving state by design
+  /// (the adapter reads the record at a reply's first chunk), and the wait
+  /// would hold this isolate until the generation ends.
+  void _settleBeforeRead(
+    LiteRtLmBindings b,
+    Pointer<LiteRtLmConversation> conv,
+  ) {
+    if (_turns.runningOn(conv) != null) return;
+    _waitUntilDone(b, conv);
   }
 
   /// The context window LiteRT-LM's executor runs [conv] with
@@ -5033,11 +5069,25 @@ class LiteRtLmFfiClient {
 
   /// The advisory notes read after each streamed turn, [completed] or ended
   /// by an error or a cancel. They never fail the turn: a note that throws is
-  /// printed and dropped, as [_recordTurnEnd] never throws.
+  /// printed and dropped, as [_recordTurnEnd] never throws. The turn is still
+  /// ours here, so the records they read are waited for first
+  /// ([_waitUntilDone]); a wait that fails is printed instead of the notes.
   void _noteAfterTurn(
     Pointer<LiteRtLmConversation> conv, {
     required bool completed,
   }) {
+    final b = _bindings;
+    final reads =
+        (_backend == 'npu' && !_npuWindowRead) ||
+        (_freshConversationChunk != null && !_warnedFreshPrompt);
+    if (b == null || !reads || !_liveConvs.contains(conv)) return;
+    try {
+      _waitUntilDone(b, conv);
+    } on LiteRtLmNativeException catch (e) {
+      // ignore: avoid_print
+      print('[litertlm_dart] the records of a turn could not be read: $e');
+      return;
+    }
     try {
       _noteNpuWindow(conv);
     } on Object catch (e) {
@@ -5170,7 +5220,19 @@ class LiteRtLmFfiClient {
         _virtualTurnEnds[token] = record;
         // One native read for both snapshots; the test seam replaces both.
         final testMetrics = metricsForTest;
-        final turns = testMetrics == null ? _readBenchmarkOn(conv) : null;
+        NativeBenchmark? turns;
+        if (testMetrics == null) {
+          try {
+            turns = _readBenchmarkOn(conv);
+          } on LiteRtLmNativeException catch (e) {
+            // Release builds too: the session's metrics stay empty for it.
+            // ignore: avoid_print
+            print(
+              '[litertlm_dart] the benchmark record of a turn could not be '
+              'read: $e',
+            );
+          }
+        }
         _virtualMetrics[token] =
             testMetrics?.call(conv) ??
             (turns == null ? const BenchmarkInfo() : benchmarkInfoOf(turns));
@@ -5480,11 +5542,14 @@ class LiteRtLmFfiClient {
 
   /// The tokens in [conv]'s KV cache (`litert_lm_conversation_get_token_count`),
   /// read under [_nativeMutex]: a turn on any conversation of the engine ends
-  /// before it. Throws [StateError] when the conversation or the engine is
-  /// gone, [LiteRtLmNativeException] when native fails.
+  /// before it, and what native still runs on [conv] after its last reply
+  /// before the count is read ([_settleBeforeRead]). Throws [StateError] when
+  /// the conversation or the engine is gone, [LiteRtLmNativeException] when
+  /// native fails.
   Future<int> _kvTokenCountOn(Pointer<LiteRtLmConversation> conv) =>
       _protectNativeMutex(() async {
         final b = _liveBindingsFor(conv);
+        _settleBeforeRead(b, conv);
         try {
           return readLiteRtLmSize(
             'litert_lm_conversation_get_token_count',
@@ -6211,10 +6276,13 @@ class LiteRtLmFfiClient {
 
   /// LiteRT-LM's benchmark record of [conv], turn by turn; null when native
   /// gives none (no bindings, no record, or a getter that failed, which is
-  /// logged).
+  /// logged). Between operations it is read once native has ended what it
+  /// still runs on [conv] ([_settleBeforeRead]); throws
+  /// [LiteRtLmNativeException] when that wait fails.
   NativeBenchmark? _readBenchmarkOn(Pointer<LiteRtLmConversation> conv) {
     final b = _bindings;
     if (b == null) return null;
+    _settleBeforeRead(b, conv);
 
     final out = calloc<Pointer<LiteRtLmBenchmarkInfo>>();
     final Pointer<LiteRtLmBenchmarkInfo> info;

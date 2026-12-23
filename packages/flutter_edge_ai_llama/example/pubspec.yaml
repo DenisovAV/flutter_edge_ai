@@ -47,6 +47,9 @@ hooks:
 
 dev_dependencies:
   file_selector_platform_interface: ^2.6.0
+  # integration_test/benchmark_test.dart. Hosted, because CI resolves this
+  # example without the rest of the checkout.
+  flutter_edge_ai_diagnostics: ^0.6.1
   integration_test:
     sdk: flutter
   flutter_test:

@@ -1,0 +1,27 @@
+{
+  "schema_version": 2,
+  "date": "2026-12-24",
+  "host": "android_arm64",
+  "device": "Pixel 9 Pro caiman-35 (Mali-G715)",
+  "commit": "3e9b36e4a6ad0fde1e01a3e7962e6b53af462331",
+  "packages": {
+    "flutter_edge_ai": "2.9.5",
+    "flutter_edge_ai_litertlm": "1.25.1",
+    "flutter_edge_ai_mediapipe": "2.0.0",
+    "flutter_edge_ai_speech": "0.8.0",
+    "litertlm_dart": "0.21.0"
+  },
+  "native": "f18931335a7ccb45f4e4a39de1e9b49f8b8c4c5ecea06244a61bfb395d9256eb",
+  "log_sha256": "dfcf9c457b7b1f6279e7eb70b2ce1274ca846757acfcfe6ac780d2d6b268de9f",
+  "log_url": null,
+  "cells": {
+    "qwen3.5-2b/int8-gpu-composite": {
+      "gpu": [
+        "text"
+      ],
+      "cpu": [
+        "text"
+      ]
+    }
+  }
+}

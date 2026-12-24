@@ -1977,6 +1977,35 @@
       ],
       "web": []
     },
+    "qwen3.5-2b/int8-gpu-composite": {
+      "android_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "ios_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "macos_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "linux_x64": [
+        "cpu",
+        "gpu",
+        "npu"
+      ],
+      "linux_arm64": [
+        "cpu",
+        "gpu"
+      ],
+      "windows_x64": [
+        "cpu",
+        "gpu",
+        "npu"
+      ],
+      "web": []
+    },
     "qwen3.5-2b/vl-int8": {
       "android_arm64": [
         "cpu",

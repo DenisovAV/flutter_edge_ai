@@ -1,3 +1,6 @@
+## Unreleased
+- `LiteRtLmModels.qwen3_5_2b.int8GpuComposite`: Qwen3.5 2B for the GPU (#1059).
+
 ## 1.25.1
 - Errors and docs no longer suggest MediaPipe `.task` inference, removed in flutter_edge_ai_mediapipe 2.0.0.
 

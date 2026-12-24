@@ -1,0 +1,27 @@
+{
+  "schema_version": 2,
+  "date": "2026-12-24",
+  "host": "ios_arm64",
+  "device": "iPhone 17 Pro (iPhone18,1), iOS 27.2.1",
+  "commit": "f7e6d85e868da86e04837f2a92bae3d7d1de28c6",
+  "packages": {
+    "flutter_edge_ai": "2.9.5",
+    "flutter_edge_ai_litertlm": "1.25.1",
+    "flutter_edge_ai_mediapipe": "2.0.0",
+    "flutter_edge_ai_speech": "0.8.0",
+    "litertlm_dart": "0.21.0"
+  },
+  "native": "7946657e140cc07496c36320e9442b9d764abf3b8bcfdec78063fa80c3ca58ae",
+  "log_sha256": "0039528c69306f6a05d8584189fd82798c4f348e4cb14565d09ebebb6b2154cb",
+  "log_url": null,
+  "cells": {
+    "qwen3.5-2b/int8-gpu-composite": {
+      "gpu": [
+        "text"
+      ],
+      "cpu": [
+        "text"
+      ]
+    }
+  }
+}

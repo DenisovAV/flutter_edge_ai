@@ -1,0 +1,27 @@
+{
+  "schema_version": 2,
+  "date": "2026-12-24",
+  "host": "macos_arm64",
+  "device": "Mac mini M5 Pro",
+  "commit": "0e46e51bacd0b9a022b863364740c81ab6348d3a",
+  "packages": {
+    "flutter_edge_ai": "2.9.5",
+    "flutter_edge_ai_litertlm": "1.25.1",
+    "flutter_edge_ai_mediapipe": "2.0.0",
+    "flutter_edge_ai_speech": "0.8.0",
+    "litertlm_dart": "0.21.0"
+  },
+  "native": "82450363fb74b90a059e26d5c55057cbcad08699ddc9a1d7a946369dbd50e1fb",
+  "log_sha256": "a0b990805fac91f26b20cbc9b991729360747b75eb654ce5b3189751fa9864b8",
+  "log_url": null,
+  "cells": {
+    "qwen3.5-2b/int8-gpu-composite": {
+      "cpu": [
+        "text"
+      ],
+      "gpu": [
+        "text"
+      ]
+    }
+  }
+}

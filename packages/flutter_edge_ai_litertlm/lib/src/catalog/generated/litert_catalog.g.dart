@@ -3468,11 +3468,18 @@ final class LiteRtLmQwen3_5_2b extends LiteRtLmModel {
         archClass: 'linear-attention-hybrid',
         license: 'apache-2.0',
         licenseUrl: 'https://huggingface.co/Qwen/Qwen3.5-2B/blob/main/LICENSE',
-        variants: const [_qwen3_5_2b$int8, _qwen3_5_2b$vlInt8],
+        variants: const [
+          _qwen3_5_2b$int8,
+          _qwen3_5_2b$int8GpuComposite,
+          _qwen3_5_2b$vlInt8,
+        ],
       );
 
   /// `Qwen3.5-2B_int8.litertlm`, 2.12 GB.
   LiteRtLmVariant get int8 => _qwen3_5_2b$int8;
+
+  /// `Qwen3.5-2B_int8_fp16_gpu_composite_v0200.litertlm`, 2.04 GB.
+  LiteRtLmVariant get int8GpuComposite => _qwen3_5_2b$int8GpuComposite;
 
   /// `Qwen3.5-2B-VL_int8.litertlm`, 3.15 GB.
   LiteRtLmVariant get vlInt8 => _qwen3_5_2b$vlInt8;
@@ -3503,6 +3510,32 @@ const _qwen3_5_2b$int8 = LiteRtLmVariant._(
   isWebBundle: false,
   textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
   withheld: {PreferredBackend.gpu},
+);
+
+const _qwen3_5_2b$int8GpuComposite = LiteRtLmVariant._(
+  id: 'qwen3.5-2b/int8-gpu-composite',
+  modelId: 'qwen3.5-2b',
+  file: ModelArtifact(
+    repo: 'litert-community/Qwen3.5-2B',
+    revision: '580a1c652e495a83b765e2331503d8effd267cd2',
+    path: 'Qwen3.5-2B_int8_fp16_gpu_composite_v0200.litertlm',
+    sha256: 'b3cb155924a5b60e82063bcfc1e3cdd14914ea58da6667b28ab633121f102e1b',
+    sizeBytes: 2043740160,
+    installFilename: 'Qwen3.5-2B_int8_fp16_gpu_composite_v0200.litertlm',
+  ),
+  modelType: ModelType.qwen35,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.gpu,
+    supportImage: false,
+    supportAudio: false,
+  ),
+  supportsImage: false,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: false,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
 );
 
 const _qwen3_5_2b$vlInt8 = LiteRtLmVariant._(

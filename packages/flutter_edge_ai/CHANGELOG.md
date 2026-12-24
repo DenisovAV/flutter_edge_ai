@@ -1,4 +1,5 @@
 ## Unreleased
+- A Llama tool call keeps a `)` inside a quoted argument; text between calls refuses the list (#1063).
 - DeepSeek tool calls with arguments in a code fence run the function the model called (#1066).
 
 ## 2.9.5

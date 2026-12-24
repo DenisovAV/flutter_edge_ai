@@ -12009,10 +12009,14 @@
      "cells": {
       "android_arm64": {
        "gpu": {
-        "status": "untested"
+        "status": "verified",
+        "source": "evidence/2026-12-24_android_arm64_pixel-9-pro-caiman-35-mali-g715.json",
+        "note": "Pixel 9 Pro caiman-35 (Mali-G715), 2026-12-24, litertlm_dart 0.21.0, native-v0.21.0"
        },
        "cpu": {
-        "status": "untested"
+        "status": "verified",
+        "source": "evidence/2026-12-24_android_arm64_pixel-9-pro-caiman-35-mali-g715.json",
+        "note": "Pixel 9 Pro caiman-35 (Mali-G715), 2026-12-24, litertlm_dart 0.21.0, native-v0.21.0"
        }
       },
       "ios_arm64": {

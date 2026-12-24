@@ -1,3 +1,6 @@
+## Unreleased
+- macOS: apps build again with code signing on; ONNX Runtime's signature is replaced (#1062).
+
 ## 0.11.1
 - Errors and docs no longer suggest MediaPipe `.task` inference, removed in flutter_edge_ai_mediapipe 2.0.0.
 

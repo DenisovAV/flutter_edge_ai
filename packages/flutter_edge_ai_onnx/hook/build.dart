@@ -53,6 +53,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:code_assets/code_assets.dart';
+import 'package:flutter_edge_ai_onnx/src/hook/adhoc_signature.dart';
 import 'package:flutter_edge_ai_onnx/src/hook/archive_sources.dart';
 import 'package:flutter_edge_ai_onnx/src/hook/elf_page_align.dart';
 import 'package:flutter_edge_ai_onnx/src/hook/local_prebuilt.dart';
@@ -789,6 +790,24 @@ void main(List<String> args) async {
       if (os != OS.macOS && os != OS.iOS && os != OS.linux) return src.uri;
       final destUri = input.outputDirectory.resolve(destFileName);
       final dest = File.fromUri(destUri);
+      if (os == OS.macOS) {
+        // Signed on a temporary copy, so that a build that changes nothing
+        // leaves dest alone and a failed codesign leaves no half-made dest.
+        final signed = File('${dest.path}.signing');
+        try {
+          src.copySync(signed.path);
+          replaceSignatureWithAdHoc(
+            signed,
+            identifier: destFileName.replaceFirst('.dylib', ''),
+          );
+          if (!dest.existsSync() || !_sameBytes(signed, dest)) {
+            signed.renameSync(dest.path);
+          }
+        } finally {
+          if (signed.existsSync()) signed.deleteSync();
+        }
+        return destUri;
+      }
       if (!dest.existsSync() || !_sameBytes(src, dest)) {
         dest.parent.createSync(recursive: true);
         src.copySync(destUri.toFilePath());

@@ -47,7 +47,8 @@ const _kMediaPartTokenEstimate = 256;
 /// worse) and a warning is logged — it does not claim to have fit.
 ///
 /// Token counts are a rough `chars / 4` estimate (plus a flat cost per media
-/// part). This undercounts CJK/dense-code text (often ≥ 1 token/char), so leave
+/// part); a tool call or result counts the JSON the model reads, and reasoning
+/// nothing, as it is not sent. This undercounts CJK/dense-code text (often ≥ 1 token/char), so leave
 /// headroom in [maxInputTokens] rather than treating the budget as exact.
 class ContextWindowMiddleware extends GenerateMiddleware {
   /// [maxInputTokens] must be greater than 0 ([ArgumentError] otherwise).
@@ -175,24 +176,50 @@ class ContextWindowMiddleware extends GenerateMiddleware {
     return result;
   }
 
-  /// Rough token estimate: total text characters / 4, plus a flat cost per
-  /// non-text (media) part.
-  ///
-  /// Uses [PartExtension.isText] / [PartExtension.text] rather than an
-  /// `is TextPart` check: `Message.content` reconstructs every element as a
-  /// base [Part] (via `Part.fromJson`), so a subtype test never matches and
-  /// would miscount every text part as media.
+  /// Rough token estimate: total characters / 4, plus a flat cost per media
+  /// part.
   static int _estimateTokens(Message message) {
+    final (:chars, :mediaParts) = _measure(message.content);
+    return (chars / 4).ceil() + mediaParts * _kMediaPartTokenEstimate;
+  }
+
+  /// The characters the model reads for [parts], and the parts that have no
+  /// text to measure.
+  ///
+  /// Uses [PartExtension.isText] / [PartExtension.text] and the like rather
+  /// than an `is TextPart` check: `Message.content` reconstructs every element
+  /// as a base [Part] (via `Part.fromJson`), so a subtype test never matches
+  /// and would miscount every text part as media.
+  static ({int chars, int mediaParts}) _measure(Iterable<Part> parts) {
     var chars = 0;
     var mediaParts = 0;
-    for (final part in message.content) {
+    for (final part in parts) {
       if (part.isText) {
         chars += (part.text ?? '').length;
-      } else {
+      } else if (part.isToolRequest) {
+        final request = part.toolRequest!;
+        chars += jsonEncode({'name': request.name, 'parameters': request.input})
+            .length;
+      } else if (part.isToolResponse) {
+        final response = part.toolResponse!;
+        final content = _measure([
+          for (final item in response.content ?? const <dynamic>[])
+            if (item is Part)
+              item
+            else if (item is Map)
+              Part.fromJson(Map<String, dynamic>.from(item)),
+        ]);
+        chars +=
+            response.name.length +
+            jsonEncode(response.output).length +
+            content.chars;
+        mediaParts += content.mediaParts;
+      } else if (!part.isReasoning) {
+        // Reasoning is left out: models do not read their own back.
         mediaParts++;
       }
     }
-    return (chars / 4).ceil() + mediaParts * _kMediaPartTokenEstimate;
+    return (chars: chars, mediaParts: mediaParts);
   }
 }
 

@@ -320,22 +320,28 @@ void main() {
         final result = await client.callTool('get_weather', {});
         expect(result.text, 'ঢাকা 22°C 😀');
       });
-    }
 
-    test(
-      'a byte that is not UTF-8 is replaced, as in any SSE stream',
-      () async {
-        final client = clientFor('text/event-stream', (message) {
+      test('rejects malformed UTF-8 with $contentType', () async {
+        final client = clientFor(contentType, (message) {
           final bytes = sse(message);
           return [
             for (final b in bytes)
               if (b == 'C'.codeUnitAt(0)) 0xff else b,
           ];
         });
-        final result = await client.callTool('get_weather', {});
-        expect(result.text, 'ঢাকা 22°\u{fffd} 😀');
-      },
-    );
+
+        await expectLater(
+          client.callTool('get_weather', {}),
+          throwsA(
+            isA<McpException>().having(
+              (error) => error.message,
+              'message',
+              allOf(contains('tools/call'), contains('invalid UTF-8')),
+            ),
+          ),
+        );
+      });
+    }
   });
 
   group('McpClient.callTool', () {

@@ -15,10 +15,17 @@ import 'package:ffi/ffi.dart';
 import 'package:litertlm_dart/src/ffi/conversation_handles.dart';
 import 'package:litertlm_dart/src/ffi/litert_lm_bindings.dart';
 import 'package:litertlm_dart/src/ffi/litert_lm_client.dart';
+import 'package:litertlm_dart/src/ffi/litert_lm_library.dart';
 import 'package:litertlm_dart/src/runtime/types.dart';
 import 'package:test/test.dart';
 
 const _conv = 0x9000;
+
+/// Thrown by the opener this isolate installs: the call opened the library
+/// here, not on a spawned isolate.
+class _OpenedHere implements Exception {
+  const _OpenedHere();
+}
 
 typedef _Callback =
     void Function(
@@ -35,7 +42,7 @@ typedef _Settle = Future<({int code, String? message})> Function();
 /// A client over fake bindings whose sends run [_Fake.reply] and whose
 /// settle is [_Fake.settle]: every native call is in [calls].
 final class _Fake {
-  _Fake({bool serializeCancel = false}) {
+  _Fake({bool serializeCancel = false, bool benchmarkRecord = false}) {
     final optionalArgs = calloc<Int64>();
     addTearDown(() => calloc.free(optionalArgs));
     Pointer<NativeFunction<T>> keep<T extends Function>(NativeCallable<T> c) {
@@ -110,8 +117,10 @@ final class _Fake {
           Pointer<Pointer<LiteRtLmBenchmarkInfo>> out,
         ) {
           calls.add('benchmark');
-          out.value = nullptr;
-          return 1;
+          // A record whose getters (and its delete) the library lacks: each
+          // is an ArgumentError at its lazy lookup.
+          out.value = benchmarkRecord ? Pointer.fromAddress(0x30) : nullptr;
+          return benchmarkRecord ? 0 : 1;
         }, exceptionalReturn: 1),
       ),
       'litert_lm_engine_delete': keep(
@@ -432,6 +441,77 @@ void main() {
         everyElement(isNot(anyOf('wait', 'benchmark', 'count'))),
       );
     });
+  });
+
+  test('the settle runs on a spawned isolate by default', () async {
+    expect(waitUntilDoneOff, waitUntilDoneOffMainIsolate);
+    debugLiteRtLmLibraryOpener = (_) => throw const _OpenedHere();
+    addTearDown(() => debugLiteRtLmLibraryOpener = null);
+    // The spawned isolate has no test opener and this test no GPU_ARTISAN
+    // library, so the open fails there; a wait on this isolate would hit the
+    // opener above instead.
+    Object? error;
+    try {
+      await waitUntilDoneOff(
+        conversationAddr: _conv,
+        library: LiteRtLmLibrary.gpuArtisan,
+      );
+    } on Object catch (e) {
+      error = e;
+    }
+    expect(error, isNotNull);
+    expect(error, isNot(isA<_OpenedHere>()));
+  });
+
+  test('a stop that reached native just before the end-of-turn chunk '
+      'rebuilds the conversation at its next turn', () async {
+    final f = _Fake();
+    final conv = f.conversation();
+    // Native reports the turn completed, as it does when the cancel landed
+    // on the refill: a rewind would keep the conversation as it is.
+    f.client.hasTurnRewindForTest = true;
+    f.client.virtualRewindForTest = (_, _) async {
+      f.calls.add('rewind');
+      return StoppedTurnRewind.notCancelled;
+    };
+    final reopened = <String?>[];
+    final handle = RecoveringConversationHandle(
+      LiteRtLmConversationHandle.forTest(f.client, conversation: conv),
+      reopen: (json) async {
+        reopened.add(json);
+        return LiteRtLmConversationHandle.forTest(f.client, conversation: conv);
+      },
+      toolCallsOf: nativeToolCalls,
+    );
+    f.reply = () async {
+      f.chunk('H');
+      await pumpEventQueue();
+      // Native may have scheduled the refill already: this cancel can
+      // cancel it, and the wait would still return OK.
+      handle.cancelGeneration();
+      f.chunk('i', isFinal: true);
+      await pumpEventQueue();
+    };
+    expect(await handle.chatRawMessage('{"role":"user"}').toList(), ['H', 'i']);
+    expect(f.cancels, greaterThan(0));
+    f.reply = () async => f.chunk('Hi', isFinal: true);
+    expect(await handle.chatRawMessage('{"role":"user"}').toList(), ['Hi']);
+    expect(reopened, hasLength(1), reason: 'rebuilt, not rewound');
+    expect(f.calls, isNot(contains('rewind')));
+  });
+
+  test('a benchmark read whose getters the library lacks is no record, '
+      'never a throw', () async {
+    final f = _Fake(benchmarkRecord: true);
+    final conv = f.conversation(filters: false);
+    expect(await f.client.sendForTest(conv, '{}').toList(), ['Hi']);
+    final handle = LiteRtLmConversationHandle.forTest(
+      f.client,
+      conversation: conv,
+    );
+    expect(handle.getNativeBenchmark(), isNull);
+    expect(handle.getSessionMetrics, returnsNormally);
+    expect(f.calls.where((c) => c == 'benchmark'), hasLength(2));
   });
 
   group('a settle that fails', () {

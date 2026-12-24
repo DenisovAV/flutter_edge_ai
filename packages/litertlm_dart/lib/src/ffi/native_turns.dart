@@ -43,6 +43,10 @@ class NativeTurn {
   Future<void> get cancellationIssued => _cancelIssued.future;
   bool get hasEnded => _ended.isCompleted;
 
+  /// A cancel of this turn has reached native ([NativeTurns.cancel],
+  /// [NativeTurns.cancelForClose], their retries).
+  bool get cancelIssued => _cancelIssued.isCompleted;
+
   /// A stop was asked for: stopGeneration(), close(), or the consumer
   /// cancelling its subscription.
   bool cancelRequested = false;

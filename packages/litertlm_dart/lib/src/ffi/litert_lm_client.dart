@@ -4591,6 +4591,15 @@ class LiteRtLmFfiClient {
           if (!_settlesAfterTurn(conv)) {
             finish();
           } else {
+            // A stop that reached native after it scheduled the refill but
+            // before the end-of-turn chunk was seen here (the turn was not
+            // settling yet) may have cancelled the refill: the wait then
+            // returns OK, native records the turn completed, and a rewind
+            // keeps a conversation whose next send fails CANCELLED. Rebuilt
+            // from the history instead. A close's cancel is the close's.
+            if (send.turn.cancelIssued && !send.turn.closedWhileSettling) {
+              _markUnsettled(conv);
+            }
             unawaited(
               _settleCompletedTurn(conv, send.turn).then((_) => finish()),
             );
@@ -5096,6 +5105,14 @@ class LiteRtLmFfiClient {
   /// is closing (a close cancelled the settle, the client shutting down, or
   /// FAILED_PRECONDITION: the engine's execution manager is gone) is the
   /// close's and says nothing.
+  ///
+  /// No Dart-side timeout bounds the wait: one that gave up would end the
+  /// turn and let a close delete, or a rebuild replace, the conversation
+  /// while the wait's isolate is still inside it. It is bounded by LiteRT-LM's
+  /// own stall timeout (`Engine::kDefaultTimeout` in v0.21.0, 10 minutes with
+  /// no task making progress), the same exposure as a generation that hangs;
+  /// [shutdown] already gives up on such a turn after 10 s without deleting
+  /// the engine.
   Future<void> _settleCompletedTurn(
     Pointer<LiteRtLmConversation> conv,
     NativeTurn turn,
@@ -5125,16 +5142,23 @@ class LiteRtLmFfiClient {
       runtimeLog('[LiteRtLmFfi] a closed turn did not settle: $failure');
       return;
     }
-    if (_virtualConv == conv) {
-      _virtualConvStopped = true;
-    } else if (_liveConvs.contains(conv)) {
-      _unsettledConvs.add(conv);
-    }
+    _markUnsettled(conv);
     // ignore: avoid_print
     print(
       '[litertlm_dart] WARNING: a completed reply did not settle ($failure). '
       'The conversation is rebuilt from its history before its next message.',
     );
+  }
+
+  /// Marks [conv] for a rebuild from history before its next turn: the shared
+  /// virtual conversation through [_virtualConvStopped], a native handle's
+  /// through [_unsettledConvs].
+  void _markUnsettled(Pointer<LiteRtLmConversation> conv) {
+    if (_virtualConv == conv) {
+      _virtualConvStopped = true;
+    } else if (_liveConvs.contains(conv)) {
+      _unsettledConvs.add(conv);
+    }
   }
 
   /// Whether [conv]'s last completed turn failed to settle
@@ -6401,7 +6425,23 @@ class LiteRtLmFfiClient {
   NativeBenchmark? _readBenchmarkOn(Pointer<LiteRtLmConversation> conv) {
     final b = _bindings;
     if (b == null || !_liveConvs.contains(conv)) return null;
+    // Reached from a turn's end (the virtual snapshot) and from the
+    // adapter's reads after a stream ends: whatever the read throws (a
+    // getter missing from the library is an ArgumentError at its lazy
+    // lookup, its cleanup included) is logged and read as no record, never
+    // let out into the turn's end.
+    try {
+      return _readBenchmarkWith(b, conv);
+    } on Object catch (e) {
+      runtimeLog('[LiteRtLmFfiClient] Error getting metrics: $e');
+      return null;
+    }
+  }
 
+  NativeBenchmark? _readBenchmarkWith(
+    LiteRtLmBindings b,
+    Pointer<LiteRtLmConversation> conv,
+  ) {
     final out = calloc<Pointer<LiteRtLmBenchmarkInfo>>();
     final Pointer<LiteRtLmBenchmarkInfo> info;
     try {

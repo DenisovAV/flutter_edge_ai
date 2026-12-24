@@ -684,6 +684,8 @@ void main() {
       '2027-02-20T25:00:00': 'time 25:00:00 does not exist',
       '2027-02-20T24:30:00': 'time 24:30:00 does not exist',
       '2027-02-20T24:00:01': 'time 24:00:01 does not exist',
+      '2027-02-20T24:00:00.1Z': 'time 24:00:00.1 does not exist',
+      '2027-02-20T24:00:00,0000001Z': 'time 24:00:00,0000001 does not exist',
       '2027-02-20T10:75:00': 'time 10:75:00 does not exist',
       '2027-02-20T10:00:75': 'time 10:00:75 does not exist',
     };
@@ -717,6 +719,8 @@ void main() {
       '2027-12-31T10:00:00Z',
       '2027-02-28T23:00:00-05:00', // March 1 in UTC
       '2027-02-20T24:00:00', // ISO-8601 for the end of the day
+      '2027-02-20T24:00:00.000Z',
+      '+275760-09-13T00:00:00Z', // Dart's latest representable instant
       '2027-02-20 10:00',
       '2027-02-20T10',
       '20270220T1000',

@@ -735,8 +735,9 @@ String? _explicitDateError(Map<String, dynamic> params) {
 
 /// A reason when [month] of [year] has no [day], else null.
 String? _dayError(int year, int month, int day) {
-  // Day 0 of the next month is the last day of this one.
-  final daysInMonth = DateTime.utc(year, month + 1, 0).day;
+  // Gregorian month lengths repeat every 400 years. Use an equivalent year
+  // so the last day of the month stays within DateTime's representable range.
+  final daysInMonth = DateTime.utc(2000 + year % 400, month + 1, 0).day;
   if (day < 1 || day > daysInMonth) {
     return 'day $day does not exist: month $month of $year has '
         '$daysInMonth days.';
@@ -747,12 +748,12 @@ String? _dayError(int year, int month, int day) {
 /// The date and time fields of a string [DateTime.parse] accepts.
 final _isoFields = RegExp(
   r'^([+-]?\d{4,6})-?(\d\d)-?(\d\d)'
-  r'(?:[ T](\d\d)(?::?(\d\d)(?::?(\d\d))?)?)?',
+  r'(?:[ T](\d\d)(?::?(\d\d)(?::?(\d\d)([.,]\d+)?)?)?)?',
 );
 
 /// A reason when [value], which [DateTime.parse] accepts, names a date or time
 /// that does not exist, else null: `DateTime` would roll February 29, 2027
-/// into March 1. 24:00 is the end of the day in ISO-8601, so it passes.
+/// into March 1. Exactly 24:00 is the end of the day in ISO-8601.
 String? _isoRangeError(String value) {
   final match = _isoFields.firstMatch(value)!;
   int field(int group) => int.parse(match[group] ?? '0');
@@ -761,10 +762,15 @@ String? _isoRangeError(String value) {
   final dayError = _dayError(field(1), month, field(3));
   if (dayError != null) return dayError;
   final (hour, minute, second) = (field(4), field(5), field(6));
-  final endOfDay = hour == 24 && minute == 0 && second == 0;
+  final fraction = match[7] ?? '';
+  final endOfDay =
+      hour == 24 &&
+      minute == 0 &&
+      second == 0 &&
+      !fraction.contains(RegExp(r'[1-9]'));
   if ((hour > 23 && !endOfDay) || minute > 59 || second > 59) {
     String p(int v) => v.toString().padLeft(2, '0');
-    return 'time ${p(hour)}:${p(minute)}:${p(second)} does not exist.';
+    return 'time ${p(hour)}:${p(minute)}:${p(second)}$fraction does not exist.';
   }
   return null;
 }

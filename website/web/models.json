@@ -11938,10 +11938,14 @@
       },
       "ios_arm64": {
        "gpu": {
-        "status": "untested"
+        "status": "verified",
+        "source": "evidence/2026-12-24_ios_arm64_iphone-17-pro-iphone18-1-ios-27-2-1.json",
+        "note": "iPhone 17 Pro (iPhone18,1), iOS 27.2.1, 2026-12-24, litertlm_dart 0.21.0, native-v0.21.0"
        },
        "cpu": {
-        "status": "untested"
+        "status": "verified",
+        "source": "evidence/2026-12-24_ios_arm64_iphone-17-pro-iphone18-1-ios-27-2-1.json",
+        "note": "iPhone 17 Pro (iPhone18,1), iOS 27.2.1, 2026-12-24, litertlm_dart 0.21.0, native-v0.21.0"
        }
       },
       "macos_arm64": {

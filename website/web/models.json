@@ -12025,10 +12025,14 @@
       },
       "macos_arm64": {
        "gpu": {
-        "status": "untested"
+        "status": "verified",
+        "source": "evidence/2026-12-24_macos_arm64_mac-mini-m5-pro.json",
+        "note": "Mac mini M5 Pro, 2026-12-24, litertlm_dart 0.21.0, native-v0.21.0"
        },
        "cpu": {
-        "status": "untested"
+        "status": "verified",
+        "source": "evidence/2026-12-24_macos_arm64_mac-mini-m5-pro.json",
+        "note": "Mac mini M5 Pro, 2026-12-24, litertlm_dart 0.21.0, native-v0.21.0"
        }
       },
       "windows_x64": {

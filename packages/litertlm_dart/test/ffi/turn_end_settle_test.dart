@@ -500,6 +500,46 @@ void main() {
     expect(f.calls, isNot(contains('rewind')));
   });
 
+  test('a stop that reached native just before the end-of-turn chunk '
+      'rebuilds the shared virtual conversation at the next virtual turn, '
+      'whatever a rewind would say', () async {
+    final f = _Fake();
+    f.client.hasTurnRewindForTest = true;
+    f.client.virtualRewindForTest = (_, _) async {
+      f.calls.add('rewind');
+      return StoppedTurnRewind.notCancelled;
+    };
+    var creates = 0;
+    f.client.virtualCreateForTest = (_) async {
+      creates++;
+      return f.conversation();
+    };
+    final token = Object();
+    f.reply = () async {
+      f.chunk('H');
+      await pumpEventQueue();
+      f.client.cancelVirtualTurn(token);
+      f.chunk('i', isFinal: true);
+      await pumpEventQueue();
+    };
+    expect(await _virtualTurn(f.client, token).toList(), ['H', 'i']);
+    expect(f.cancels, greaterThan(0));
+    // The handle records the stopped exchange once its stream has drained.
+    f.client.finishVirtualStoppedTurn(
+      token,
+      messageJson: '{"role":"user"}',
+      partialReply: const {'role': 'assistant', 'content': 'Hi'},
+    );
+    await pumpEventQueue();
+    expect(f.client.virtualConversationNeedsRebuildForTest, isTrue);
+
+    f.reply = () async => f.chunk('Hi', isFinal: true);
+    expect(await _virtualTurn(f.client, token).toList(), ['Hi']);
+    expect(creates, 2, reason: 'rebuilt, not reused');
+    expect(f.calls, isNot(contains('rewind')));
+    expect(f.client.virtualConversationNeedsRebuildForTest, isFalse);
+  });
+
   test('a benchmark read whose getters the library lacks is no record, '
       'never a throw', () async {
     final f = _Fake(benchmarkRecord: true);
@@ -565,12 +605,21 @@ void main() {
     test('marks the shared virtual conversation for a rebuild', () async {
       final f = _Fake();
       f.settle = () async => (code: 4, message: null);
-      f.client.virtualCreateForTest = (_) async => f.conversation();
+      var creates = 0;
+      f.client.virtualCreateForTest = (_) async {
+        creates++;
+        return f.conversation();
+      };
+      final token = Object();
       final printed = await _printsOf(
-        () => _virtualTurn(f.client, Object()).toList(),
+        () => _virtualTurn(f.client, token).toList(),
       );
       expect(printed.single, contains('WARNING'));
       expect(f.client.virtualConversationNeedsRebuildForTest, isTrue);
+      f.settle = () async => (code: 0, message: null);
+      expect(await _virtualTurn(f.client, token).toList(), ['Hi']);
+      expect(creates, 2, reason: 'rebuilt at the next turn, not reused');
+      expect(f.client.virtualConversationNeedsRebuildForTest, isFalse);
     });
 
     test('with FAILED_PRECONDITION (the engine closing) says nothing and '

@@ -3946,6 +3946,15 @@ class LiteRtLmFfiClient {
   /// rewind it before releasing the mutex, or leave it for a rebuild.
   bool _virtualConvStopped = false;
 
+  /// Set when a completed virtual turn may not have settled
+  /// ([_markUnsettled]: a stop that reached native before the end-of-turn
+  /// chunk, or a failed settle): the refill may have been cancelled while
+  /// native records the turn completed, so a rewind would report
+  /// [StoppedTurnRewind.notCancelled] and keep a conversation whose next send
+  /// fails. Unlike [_virtualConvStopped], no rewind clears it; only the
+  /// rebuild at the next turn does.
+  bool _virtualConvUnsettled = false;
+
   /// The exact exchange a stopped virtual turn asks native rewind to put back.
   /// A null [StoppedExchange.json] means Rule A: take the user message back
   /// too.
@@ -4035,7 +4044,10 @@ class LiteRtLmFfiClient {
       // Generation has ended. A rewind below registers its own operation in
       // [_turns], which releaseVirtualConversation also checks before delete.
       _virtualTurnInFlight = false;
+      // An unsettled conversation is rebuilt at the next turn whatever a
+      // rewind says ([_virtualConvUnsettled]): no rewind is worth its prefill.
       if (_virtualConvStopped &&
+          !_virtualConvUnsettled &&
           _virtualActiveToken == conversationToken &&
           !_releasedVirtualTokens.contains(conversationToken)) {
         final ready = _virtualStoppedExchangeReady[conversationToken];
@@ -4140,7 +4152,8 @@ class LiteRtLmFfiClient {
           if (!controller.isClosed) await controller.close();
           return;
         }
-        final rebuildingStoppedConversation = _virtualConvStopped;
+        final rebuildingStoppedConversation =
+            _virtualConvStopped || _virtualConvUnsettled;
         if (_virtualActiveToken != conversationToken ||
             _virtualConv == null ||
             rebuildingStoppedConversation ||
@@ -4150,6 +4163,7 @@ class LiteRtLmFfiClient {
           // [freshConversation]): drop the old live conversation and rebuild
           // one replaying this session's history as a preface.
           _virtualConvStopped = false;
+          _virtualConvUnsettled = false;
           _virtualStoppedExchanges.remove(conversationToken);
           _virtualStoppedExchangeReady.remove(conversationToken);
           final old = _virtualConv;
@@ -5151,11 +5165,11 @@ class LiteRtLmFfiClient {
   }
 
   /// Marks [conv] for a rebuild from history before its next turn: the shared
-  /// virtual conversation through [_virtualConvStopped], a native handle's
+  /// virtual conversation through [_virtualConvUnsettled], a native handle's
   /// through [_unsettledConvs].
   void _markUnsettled(Pointer<LiteRtLmConversation> conv) {
     if (_virtualConv == conv) {
-      _virtualConvStopped = true;
+      _virtualConvUnsettled = true;
     } else if (_liveConvs.contains(conv)) {
       _unsettledConvs.add(conv);
     }
@@ -5408,7 +5422,8 @@ class LiteRtLmFfiClient {
   /// Test seam: whether the next virtual turn rebuilds the shared
   /// conversation.
   @visibleForTesting
-  bool get virtualConversationNeedsRebuildForTest => _virtualConvStopped;
+  bool get virtualConversationNeedsRebuildForTest =>
+      _virtualConvStopped || _virtualConvUnsettled;
 
   /// Legacy: cancel on the implicit [_legacyHandle] conversation.
   void cancelGeneration() {

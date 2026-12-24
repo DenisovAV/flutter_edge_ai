@@ -3470,22 +3470,19 @@ final class LiteRtLmQwen3_5_2b extends LiteRtLmModel {
         licenseUrl: 'https://huggingface.co/Qwen/Qwen3.5-2B/blob/main/LICENSE',
         variants: const [
           _qwen3_5_2b$int8,
-          _qwen3_5_2b$vlInt8,
           _qwen3_5_2b$int8GpuComposite,
+          _qwen3_5_2b$vlInt8,
         ],
       );
 
   /// `Qwen3.5-2B_int8.litertlm`, 2.12 GB.
-  @Deprecated(
-    'Broken on the GPU (no composite ops; LiteRT-LM#4178). Use LiteRtLmModels.qwen3_5_2b.int8GpuComposite.',
-  )
   LiteRtLmVariant get int8 => _qwen3_5_2b$int8;
-
-  /// `Qwen3.5-2B-VL_int8.litertlm`, 3.15 GB.
-  LiteRtLmVariant get vlInt8 => _qwen3_5_2b$vlInt8;
 
   /// `Qwen3.5-2B_int8_fp16_gpu_composite_v0200.litertlm`, 2.04 GB.
   LiteRtLmVariant get int8GpuComposite => _qwen3_5_2b$int8GpuComposite;
+
+  /// `Qwen3.5-2B-VL_int8.litertlm`, 3.15 GB.
+  LiteRtLmVariant get vlInt8 => _qwen3_5_2b$vlInt8;
 }
 
 const _qwen3_5_2b$int8 = LiteRtLmVariant._(
@@ -3515,32 +3512,6 @@ const _qwen3_5_2b$int8 = LiteRtLmVariant._(
   withheld: {PreferredBackend.gpu},
 );
 
-const _qwen3_5_2b$vlInt8 = LiteRtLmVariant._(
-  id: 'qwen3.5-2b/vl-int8',
-  modelId: 'qwen3.5-2b',
-  file: ModelArtifact(
-    repo: 'litert-community/Qwen3.5-2B',
-    revision: 'ab919e9d348ec29deb9b5c3c9c559dd50a3a147d',
-    path: 'Qwen3.5-2B-VL_int8.litertlm',
-    sha256: '90ece8de37537b757ef21075a7d17c14bc11ac29793dada058a5be7c3fe03ccc',
-    sizeBytes: 3152429056,
-    installFilename: 'Qwen3.5-2B-VL_int8.litertlm',
-  ),
-  modelType: ModelType.qwen35,
-  runtimeDefaults: ModelRuntimeDefaults(
-    maxTokens: 4096,
-    preferredBackend: PreferredBackend.cpu,
-    supportImage: true,
-    supportAudio: false,
-  ),
-  supportsImage: true,
-  supportsAudio: false,
-  supportsFunctionCalls: false,
-  supportsThinking: false,
-  isWebBundle: false,
-  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
-);
-
 const _qwen3_5_2b$int8GpuComposite = LiteRtLmVariant._(
   id: 'qwen3.5-2b/int8-gpu-composite',
   modelId: 'qwen3.5-2b',
@@ -3560,6 +3531,32 @@ const _qwen3_5_2b$int8GpuComposite = LiteRtLmVariant._(
     supportAudio: false,
   ),
   supportsImage: false,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: false,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+);
+
+const _qwen3_5_2b$vlInt8 = LiteRtLmVariant._(
+  id: 'qwen3.5-2b/vl-int8',
+  modelId: 'qwen3.5-2b',
+  file: ModelArtifact(
+    repo: 'litert-community/Qwen3.5-2B',
+    revision: 'ab919e9d348ec29deb9b5c3c9c559dd50a3a147d',
+    path: 'Qwen3.5-2B-VL_int8.litertlm',
+    sha256: '90ece8de37537b757ef21075a7d17c14bc11ac29793dada058a5be7c3fe03ccc',
+    sizeBytes: 3152429056,
+    installFilename: 'Qwen3.5-2B-VL_int8.litertlm',
+  ),
+  modelType: ModelType.qwen35,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.cpu,
+    supportImage: true,
+    supportAudio: false,
+  ),
+  supportsImage: true,
   supportsAudio: false,
   supportsFunctionCalls: false,
   supportsThinking: false,

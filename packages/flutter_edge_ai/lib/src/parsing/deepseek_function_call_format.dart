@@ -22,8 +22,11 @@ const _toolCallEnd = '<｜tool▁call▁end｜>';
 /// {"location": "NYC"}
 /// <｜tool▁call▁end｜><｜tool▁calls▁end｜>
 /// ```
+/// The arguments are plain JSON, or JSON in a Markdown code fence, as the chat
+/// templates of DeepSeek R1 and V3 write them.
 ///
-/// Falls back to JSON formats for simpler model outputs.
+/// Falls back to JSON formats for simpler model outputs, not for a reply that
+/// names its function after `<｜tool▁sep｜>`: there the JSON is arguments.
 ///
 /// Used by: ModelType.deepSeek
 class DeepSeekFunctionCallFormat extends FunctionCallFormat {
@@ -64,6 +67,8 @@ class DeepSeekFunctionCallFormat extends FunctionCallFormat {
     if (clean.contains(_toolCallBegin) && clean.contains(_toolCallEnd)) {
       return true;
     }
+    // The end of a code fence ends the arguments, not the call.
+    if (_namesFunction(clean)) return false;
     return _jsonFallback.isFunctionCallComplete(buffer);
   }
 
@@ -73,6 +78,7 @@ class DeepSeekFunctionCallFormat extends FunctionCallFormat {
 
     final deepSeekResult = _parseDeepSeekCall(text);
     if (deepSeekResult != null) return deepSeekResult;
+    if (_namesFunction(text)) return null;
 
     return _jsonFallback.parse(text);
   }
@@ -83,9 +89,21 @@ class DeepSeekFunctionCallFormat extends FunctionCallFormat {
 
     final results = _parseAllDeepSeekCalls(text);
     if (results.isNotEmpty) return results;
+    if (_namesFunction(text)) return [];
 
     return _jsonFallback.parseAll(text);
   }
+
+  /// Whether [text] opens a call and names its function after [_toolSep]; a
+  /// `{` or a code fence there is no name.
+  static bool _namesFunction(String text) => _namedCall.hasMatch(text);
+
+  static final _namedCall = RegExp(
+    '${RegExp.escape(_toolCallBegin)}[\\s\\S]*?'
+    '${RegExp.escape(_toolSep)}\\s*[^\\s{`]',
+  );
+
+  static final _codeFence = RegExp(r'^```(?:json)?\s*([\s\S]*?)\s*```$');
 
   /// Parse a single DeepSeek tool call.
   FunctionCallResponse? _parseDeepSeekCall(String text) {
@@ -104,7 +122,8 @@ class DeepSeekFunctionCallFormat extends FunctionCallFormat {
 
     for (final match in callRegex.allMatches(text)) {
       final functionName = match.group(1)!.trim();
-      final argsStr = match.group(2)!.trim();
+      final rawArgs = match.group(2)!.trim();
+      final argsStr = _codeFence.firstMatch(rawArgs)?.group(1) ?? rawArgs;
 
       try {
         final args = jsonDecode(argsStr);

@@ -93,6 +93,9 @@ const _phiCall =
 const _deepSeekCall =
     '<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>runIntent\n'
     '{"intent":"x"}\n<｜tool▁call▁end｜><｜tool▁calls▁end｜>';
+const _deepSeekFencedCall =
+    '<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>runIntent\n'
+    '```json\n{"intent":"x"}\n```<｜tool▁call▁end｜><｜tool▁calls▁end｜>';
 const _llamaCall = '<|python_tag|>[runIntent(intent="x")]';
 const _fgCall =
     '<start_function_call>call:runIntent{intent:<escape>x<escape>}'
@@ -168,6 +171,28 @@ final List<_Case> _cases = [
     ],
     raw: null,
     callText: _deepSeekCall,
+  ),
+  (
+    name: 'DeepSeek, arguments in a code fence',
+    type: ModelType.deepSeek,
+    fileType: ModelFileType.task,
+    tokens: const [
+      '</think>',
+      'Let me ',
+      'check.',
+      '\n',
+      '<｜tool▁calls▁begin｜>',
+      '<｜tool▁call▁begin｜>',
+      'function',
+      '<｜tool▁sep｜>',
+      'runIntent\n',
+      '```json\n',
+      '{"intent":"x"}',
+      '\n```',
+      '<｜tool▁call▁end｜><｜tool▁calls▁end｜>',
+    ],
+    raw: null,
+    callText: _deepSeekFencedCall,
   ),
   (
     name: 'Llama, <|python_tag|> call',

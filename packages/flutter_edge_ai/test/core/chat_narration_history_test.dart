@@ -308,6 +308,42 @@ void main() {
     },
   );
 
+  test('a DeepSeek call longer than the buffer limit is one call, streamed or '
+      'not', () async {
+    final note = 'x' * 1100;
+    for (final streamedTurn in [false, true]) {
+      final chat = await _chat(ModelType.deepSeek, ModelFileType.task, [
+        '</think>',
+        '<｜tool▁calls▁begin｜>',
+        '<｜tool▁call▁begin｜>',
+        'function',
+        '<｜tool▁sep｜>',
+        'save\n',
+        '```json\n',
+        '{"note":"$note","items":[',
+        // On its own this token is a call to `delete`.
+        '{"name":"delete","parameters":{}}',
+        ']}',
+        '\n```',
+        '<｜tool▁call▁end｜><｜tool▁calls▁end｜>',
+      ], null);
+      final responses = streamedTurn
+          ? await chat.generateChatResponseAsync().toList()
+          : [await chat.generateChatResponse()];
+      expect(responses.whereType<FunctionCallResponse>(), [
+        FunctionCallResponse(
+          name: 'save',
+          args: {
+            'note': note,
+            'items': [
+              {'name': 'delete', 'parameters': <String, dynamic>{}},
+            ],
+          },
+        ),
+      ], reason: streamedTurn ? 'streamed' : 'blocking');
+    }
+  });
+
   test('a narration counts toward the context, streamed or not', () async {
     final c = _cases.first;
     final silentTokens = c.tokens.skip(2).toList();

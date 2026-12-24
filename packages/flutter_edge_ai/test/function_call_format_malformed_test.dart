@@ -211,6 +211,7 @@ void main() {
       for (final reply in [
         begin + call('create', '$args $args') + end,
         '$begin<｜tool▁call▁begin｜>function<｜tool▁sep｜>create\n${fenced(args)}',
+        '${begin}function<｜tool▁sep｜>create\n${fenced(args)}<｜tool▁call▁end｜>',
       ]) {
         expect(format.parseAll(reply), isEmpty, reason: reply);
         expect(format.parse(reply), isNull, reason: reply);
@@ -227,6 +228,29 @@ void main() {
         expect(format.isFunctionCallComplete(reply), isTrue);
       },
     );
+
+    test('the whole call repeated as its arguments is read as the call', () {
+      const whole = '{"name": "f", "parameters": {"a": 1}}';
+      for (final args in [whole, fenced(whole)]) {
+        expect(calls(begin + call('f', args) + end), [
+          [
+            'f',
+            {'a': 1},
+          ],
+        ]);
+      }
+      const more = '{"name": "f", "parameters": {"a": 1}, "b": 2}';
+      expect(calls(begin + call('f', fenced(more)) + end), [
+        [
+          'f',
+          {
+            'name': 'f',
+            'parameters': {'a': 1},
+            'b': 2,
+          },
+        ],
+      ]);
+    });
 
     test('a JSON call in the tags, with no function named, is still read', () {
       const json = '{"name": "f", "parameters": {"a": 1}}';

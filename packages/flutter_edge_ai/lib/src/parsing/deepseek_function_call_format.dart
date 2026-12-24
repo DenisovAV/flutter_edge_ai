@@ -68,9 +68,14 @@ class DeepSeekFunctionCallFormat extends FunctionCallFormat {
       return true;
     }
     // The end of a code fence ends the arguments, not the call.
-    if (_namesFunction(clean)) return false;
+    if (_namesFunction(clean)) return clean.contains(_toolCallEnd);
     return _jsonFallback.isFunctionCallComplete(buffer);
   }
+
+  /// Text flushed out of an open call would leave its arguments to be read as
+  /// a call of their own.
+  @override
+  bool holdsUntilEnd(String buffer) => buffer.contains(_toolCallBegin);
 
   @override
   FunctionCallResponse? parse(String text) {
@@ -94,16 +99,28 @@ class DeepSeekFunctionCallFormat extends FunctionCallFormat {
     return _jsonFallback.parseAll(text);
   }
 
-  /// Whether [text] opens a call and names its function after [_toolSep]; a
-  /// `{` or a code fence there is no name.
+  /// Whether [text] names a function after [_toolSep]; a `{` or a code fence
+  /// there is no name.
   static bool _namesFunction(String text) => _namedCall.hasMatch(text);
 
   static final _namedCall = RegExp(
-    '${RegExp.escape(_toolCallBegin)}[\\s\\S]*?'
-    '${RegExp.escape(_toolSep)}\\s*[^\\s{`]',
+    '${RegExp.escape(_toolSep)}\\s*(?!\\{|```)\\S',
   );
 
-  static final _codeFence = RegExp(r'^```(?:json)?\s*([\s\S]*?)\s*```$');
+  static final _codeFence = RegExp(r'^```(?:json)?([\s\S]*)```$');
+
+  /// The arguments in [json], the object after [functionName]. The chat's tools
+  /// prompt asks for `{"name": ..., "parameters": ...}`, so a model may repeat
+  /// the whole call there: then its parameters are the arguments.
+  static Map<String, dynamic> _argsOf(
+    String functionName,
+    Map<String, dynamic> json,
+  ) => switch (json) {
+    {'name': final name, 'parameters': final Map<String, dynamic> parameters}
+        when name == functionName && json.length == 2 =>
+      parameters,
+    _ => json,
+  };
 
   /// Parse a single DeepSeek tool call.
   FunctionCallResponse? _parseDeepSeekCall(String text) {
@@ -126,8 +143,9 @@ class DeepSeekFunctionCallFormat extends FunctionCallFormat {
       final argsStr = _codeFence.firstMatch(rawArgs)?.group(1) ?? rawArgs;
 
       try {
-        final args = jsonDecode(argsStr);
-        if (args is Map<String, dynamic>) {
+        final json = jsonDecode(argsStr);
+        if (json is Map<String, dynamic>) {
+          final args = _argsOf(functionName, json);
           edgeAiLog(
             'DeepSeekFormat: Parsed function: $functionName($args)',
             level: EdgeAiLogLevel.verbose,

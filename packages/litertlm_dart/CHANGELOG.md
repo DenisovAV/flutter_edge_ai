@@ -1,3 +1,8 @@
+## 0.21.0+1
+- `getTokenCount()` and `getBenchmarkInfo()` read settled numbers once a thinking reply ends.
+- A stop as a thinking reply ends no longer leaves the KV cache without it.
+- A QNN Skel whose ELF64 program-header offset is 2^63 or more is refused.
+
 ## 0.21.0
 - LiteRT-LM 0.21.0 (`native-v0.21.0`) and `@litert-lm/core` 0.21.0; GPU caches rebuild once.
 - NVIDIA TensorRT-RTX (`nvidia_npu: true`) and Apple Core AI (macOS 27) NPUs; Qwen4 models.

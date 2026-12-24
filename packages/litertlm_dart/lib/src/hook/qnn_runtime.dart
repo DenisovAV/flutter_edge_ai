@@ -418,8 +418,15 @@ _ElfLoads _parseElf(
   if (phentsize < minEntry) {
     throw FormatException('$name has program-header entries of $phentsize B');
   }
-  if (phoff + phentsize * phnum > elf.length) {
-    throw FormatException('$name program-header table runs past the file');
+  // A 64-bit offset of 2^63 or more reads negative here, and the sum could
+  // wrap: compare the table's size with what is left after its offset.
+  if (phoff < 0 ||
+      phoff > elf.length ||
+      phentsize * phnum > elf.length - phoff) {
+    throw FormatException(
+      '[litertlm_dart] $qualcommNpuUserDefine: $name program-header table '
+      'runs past the file',
+    );
   }
   final loads = <int>[];
   for (var i = 0; i < phnum; i++) {

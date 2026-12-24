@@ -9,15 +9,20 @@ import 'dart:async';
 import 'dart:ffi';
 
 import 'package:ffi/ffi.dart';
+import 'dart:io';
+
 import 'package:litertlm_dart/bindings.dart'
-    show LiteRtLmBindings, LiteRtLmConversation;
+    show LiteRtLmBenchmarkInfo, LiteRtLmBindings, LiteRtLmConversation;
 import 'package:litertlm_dart/internal_io.dart';
 import 'package:test/test.dart';
 
 /// A client with an engine and fake conversation calls: the token count is
-/// the conversation's address, rendering echoes what it was given, and a
-/// clone is the address plus 0x100.
-({LiteRtLmFfiClient client, List<String> calls}) _client() {
+/// the conversation's address, rendering echoes what it was given, a clone
+/// is the address plus 0x100, waiting for the conversation returns
+/// [waitStatus], and there is no benchmark record.
+({LiteRtLmFfiClient client, List<String> calls}) _client({
+  int Function() waitStatus = _ok,
+}) {
   final calls = <String>[];
   final keep = <Pointer<Utf8>>[];
   final callables = <NativeCallable<Function>>[];
@@ -41,6 +46,31 @@ import 'package:test/test.dart';
       calls.add('count(${c.address})');
       out.value = c.address;
       return 0;
+    }, exceptionalReturn: 1),
+  );
+  add(
+    'litert_lm_conversation_wait_until_done',
+    NativeCallable<
+      UnsignedInt Function(Pointer<LiteRtLmConversation>)
+    >.isolateLocal((Pointer<LiteRtLmConversation> c) {
+      calls.add('wait(${c.address})');
+      return waitStatus();
+    }, exceptionalReturn: 1),
+  );
+  add(
+    'litert_lm_conversation_get_benchmark_info',
+    NativeCallable<
+      UnsignedInt Function(
+        Pointer<LiteRtLmConversation>,
+        Pointer<Pointer<LiteRtLmBenchmarkInfo>>,
+      )
+    >.isolateLocal((
+      Pointer<LiteRtLmConversation> c,
+      Pointer<Pointer<LiteRtLmBenchmarkInfo>> out,
+    ) {
+      calls.add('benchmark(${c.address})');
+      out.value = nullptr;
+      return 1;
     }, exceptionalReturn: 1),
   );
   add(
@@ -122,6 +152,8 @@ import 'package:test/test.dart';
   return (client: client, calls: calls);
 }
 
+int _ok() => 0;
+
 /// A live conversation whose state calls answer at once, and whose turn the
 /// test ends.
 class _Live implements ConversationHandle, ConversationStateAccess {
@@ -202,6 +234,62 @@ void main() {
     client.deleteConversationForTest(conv);
     expect(handle.kvTokenCount(), throwsStateError);
   });
+
+  // A completed turn ends settled (turn_end_settle_test.dart): no read
+  // waits, before a turn, during one or after it, and none throws because a
+  // wait would fail (B155, B158).
+  test('the count and the benchmark record never wait, nor fail for a '
+      'wait', () async {
+    final (:client, :calls) = _client(waitStatus: () => 4);
+    final conv = Pointer<LiteRtLmConversation>.fromAddress(0x7000);
+    client.registerLiveForTest(conv, filtersChannelContent: true);
+    final handle = LiteRtLmConversationHandle.forTest(
+      client,
+      conversation: conv,
+    );
+    expect(await handle.kvTokenCount(), 0x7000);
+    expect(handle.getNativeBenchmark(), isNull);
+    expect(handle.getSessionMetrics().inputTokens, 0);
+    final turn = client.newTurnForTest(conv);
+    expect(handle.getNativeBenchmark(), isNull);
+    turn.finished();
+    expect(handle.getNativeBenchmark(), isNull);
+    expect(calls, [
+      'count(${0x7000})',
+      'benchmark(${0x7000})',
+      'benchmark(${0x7000})',
+      'benchmark(${0x7000})',
+      'benchmark(${0x7000})',
+    ]);
+
+    // A conversation no longer live is not read at all.
+    calls.clear();
+    client.deleteConversationForTest(conv);
+    expect(handle.getNativeBenchmark(), isNull);
+    expect(handle.getSessionMetrics().inputTokens, 0);
+    expect(calls, ['delete(${0x7000})']);
+  });
+
+  final gemma = Platform.environment['GEMMA4_E2B_LITERTLM'];
+  test(
+    'the prefill room is read without a wait',
+    skip: gemma == null || !File(gemma).existsSync()
+        ? 'GEMMA4_E2B_LITERTLM (its prefill signatures; no engine)'
+        : null,
+    () async {
+      final (:client, :calls) = _client();
+      client.loadedModelForTest(backend: 'cpu', modelPath: gemma);
+      final conv = Pointer<LiteRtLmConversation>.fromAddress(0x7000);
+      client.registerLiveForTest(conv);
+      final handle = LiteRtLmConversationHandle.forTest(
+        client,
+        conversation: conv,
+      );
+      // No window: neither the record nor a maxTokens gives one.
+      expect(await handle.hasPrefillRoom(), isNull);
+      expect(calls, ['count(${0x7000})', 'benchmark(${0x7000})']);
+    },
+  );
 
   test('a recovering handle reads its state after the turn in flight, and '
       'its clone records the same history over the native clone', () async {

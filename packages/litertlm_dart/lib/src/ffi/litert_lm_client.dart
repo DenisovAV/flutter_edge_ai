@@ -76,6 +76,11 @@ ConstraintUnsupportedException? liteRtLmConstraintFailure(
 const _virtualStoppedExchangeTimeout = Duration(seconds: 5);
 const _nativeCancelEndTimeout = Duration(seconds: 5);
 
+/// `kLiteRtLmStatusFailedPrecondition`: what
+/// `litert_lm_conversation_wait_until_done` returns once the engine's
+/// execution manager is gone (the engine closing).
+const _liteRtLmStatusFailedPrecondition = 9;
+
 /// LiteRT-LM's thread-local last error, read on the calling thread.
 extension LiteRtLmLastErrorRead on LiteRtLmBindings {
   String? lastError() => lastErrorFrom(litert_lm_get_last_error_message);
@@ -663,6 +668,14 @@ class LiteRtLmConversationHandle
     null => null,
   };
 
+  /// Whether this conversation's last completed turn did not settle (native
+  /// may still run on it, or its KV cache lack the reply), so it must be
+  /// rebuilt from history before its next message. Reading it clears it.
+  bool takeNeedsRebuild() => switch (_conversation) {
+    final conv? => _client._takeNeedsRebuild(conv),
+    null => false,
+  };
+
   @override
   NativeLastTurnEnd? get lastTurnEnd {
     final conv = _conversation;
@@ -1008,6 +1021,43 @@ const createConversationOffMainIsolateForTest =
     _createConversationOffMainIsolate;
 @visibleForTesting
 const sendMessageStreamOffMainIsolateForTest = _sendMessageStreamOffMainIsolate;
+
+/// `litert_lm_conversation_wait_until_done` on a spawned isolate: it returns
+/// once native has ended every task it still runs on the conversation, which
+/// after a reply with a thought is the prefill that puts the reply back into
+/// the KV cache without it (LiteRT-LM v0.20.0 and later), so on the calling
+/// isolate it would block the UI for as long as that prefill. The conversation
+/// is the caller's, kept alive until this returns. Returns the status and
+/// LiteRT-LM's last error on a failure (thread-local, so read here).
+Future<({int code, String? message})> waitUntilDoneOffMainIsolate({
+  required int conversationAddr,
+  required LiteRtLmLibrary library,
+}) {
+  final isolateLogLevel = currentRuntimeLogLevel();
+  return Isolate.run(() {
+    runtimeLogLevel = isolateLogLevel;
+    // Plain open, as for the send: the engine's library is already loaded.
+    final b = LiteRtLmBindings(openLiteRtLmLibrary(library));
+    b.litert_lm_clear_last_error();
+    final code = b.litert_lm_conversation_wait_until_done(
+      Pointer.fromAddress(conversationAddr),
+    );
+    return (
+      code: code,
+      message: code == liteRtLmStatusOk ? null : b.lastError(),
+    );
+  });
+}
+
+/// How a completed turn's settle reaches its spawned isolate:
+/// [waitUntilDoneOffMainIsolate], replaced by tests, which have no native
+/// library behind the call.
+@visibleForTesting
+Future<({int code, String? message})> Function({
+  required int conversationAddr,
+  required LiteRtLmLibrary library,
+})
+waitUntilDoneOff = waitUntilDoneOffMainIsolate;
 
 /// How a session clone reaches its spawned isolate:
 /// [sessionCloneOffMainIsolate], replaced by tests, which have no native
@@ -2172,11 +2222,28 @@ class LiteRtLmFfiClient {
   bool isConversationLiveForTest(Pointer<LiteRtLmConversation> conv) =>
       _liveConvs.contains(conv);
 
+  /// The live conversations created with LiteRT-LM's channel-content filter
+  /// on ([liteRtLmFiltersChannelContent]): only there does native put a
+  /// completed reply back into the KV cache after its last chunk, so only
+  /// their turns settle ([_settleCompletedTurn]).
+  final Set<Pointer<LiteRtLmConversation>> _filteringConvs = {};
+
+  /// Live conversations whose last settle failed: native may still run on
+  /// them, or their KV cache may lack the reply, so their handle rebuilds
+  /// them from history at the next turn ([needsRebuildAfterSettle]).
+  final Set<Pointer<LiteRtLmConversation>> _unsettledConvs = {};
+
   /// Test seam: seed a live conversation without a native engine — mirrors the
-  /// registration [_createRawConversation] performs.
+  /// registration [_createRawConversation] performs, the channel-content
+  /// filter on when [filtersChannelContent].
   @visibleForTesting
-  void registerLiveForTest(Pointer<LiteRtLmConversation> conv) =>
-      _liveConvs.add(conv);
+  void registerLiveForTest(
+    Pointer<LiteRtLmConversation> conv, {
+    bool filtersChannelContent = false,
+  }) {
+    _liveConvs.add(conv);
+    if (filtersChannelContent) _filteringConvs.add(conv);
+  }
 
   /// Test seam: drive the real [_deleteConversation] without a native binding.
   @visibleForTesting
@@ -3540,6 +3607,7 @@ class LiteRtLmFfiClient {
     // A create may prefill its seeded messages on the executor.
     _executor.unknown();
     _liveConvs.add(conv); // #379: track liveness so late cancels can't UAF
+    if (filterChannelContent) _filteringConvs.add(conv);
     return conv;
   }
 
@@ -3878,6 +3946,15 @@ class LiteRtLmFfiClient {
   /// rewind it before releasing the mutex, or leave it for a rebuild.
   bool _virtualConvStopped = false;
 
+  /// Set when a completed virtual turn may not have settled
+  /// ([_markUnsettled]: a stop that reached native before the end-of-turn
+  /// chunk, or a failed settle): the refill may have been cancelled while
+  /// native records the turn completed, so a rewind would report
+  /// [StoppedTurnRewind.notCancelled] and keep a conversation whose next send
+  /// fails. Unlike [_virtualConvStopped], no rewind clears it; only the
+  /// rebuild at the next turn does.
+  bool _virtualConvUnsettled = false;
+
   /// The exact exchange a stopped virtual turn asks native rewind to put back.
   /// A null [StoppedExchange.json] means Rule A: take the user message back
   /// too.
@@ -3967,7 +4044,10 @@ class LiteRtLmFfiClient {
       // Generation has ended. A rewind below registers its own operation in
       // [_turns], which releaseVirtualConversation also checks before delete.
       _virtualTurnInFlight = false;
+      // An unsettled conversation is rebuilt at the next turn whatever a
+      // rewind says ([_virtualConvUnsettled]): no rewind is worth its prefill.
       if (_virtualConvStopped &&
+          !_virtualConvUnsettled &&
           _virtualActiveToken == conversationToken &&
           !_releasedVirtualTokens.contains(conversationToken)) {
         final ready = _virtualStoppedExchangeReady[conversationToken];
@@ -4072,7 +4152,8 @@ class LiteRtLmFfiClient {
           if (!controller.isClosed) await controller.close();
           return;
         }
-        final rebuildingStoppedConversation = _virtualConvStopped;
+        final rebuildingStoppedConversation =
+            _virtualConvStopped || _virtualConvUnsettled;
         if (_virtualActiveToken != conversationToken ||
             _virtualConv == null ||
             rebuildingStoppedConversation ||
@@ -4082,6 +4163,7 @@ class LiteRtLmFfiClient {
           // [freshConversation]): drop the old live conversation and rebuild
           // one replaying this session's history as a preface.
           _virtualConvStopped = false;
+          _virtualConvUnsettled = false;
           _virtualStoppedExchanges.remove(conversationToken);
           _virtualStoppedExchangeReady.remove(conversationToken);
           final old = _virtualConv;
@@ -4163,7 +4245,7 @@ class LiteRtLmFfiClient {
         // Read when native ends the turn, in the same event as the release
         // below: a session queued on the lock resumes only after it, so the
         // shared conversation and its record still exist here.
-        watchVirtualTurnEnd(conversationToken, conv, send.turn.ended);
+        _snapshotVirtualTurnAtEnd(conversationToken, conv, send.turn);
         // The lock goes when native has ended the turn, not when the consumer
         // stops listening: until then the conversation is still in use.
         unawaited(send.turn.ended.whenComplete(releaseAndCleanup));
@@ -4268,12 +4350,16 @@ class LiteRtLmFfiClient {
     // operation. Until this token has reached its native send there is nothing
     // to cancel, so leave a marker for the queued turn to consume. Cleanup
     // removes it when this was instead a stop after an already-ended turn.
-    if (_turns.runningOn(conv) == null) {
+    final running = _turns.runningOn(conv);
+    if (running == null) {
       if ((_virtualTurnsBeforeSend[conversationToken] ?? 0) > 0) {
         _pendingVirtualStops.add(conversationToken);
       }
       return;
     }
+    // The reply is complete and settling: nothing to stop, and the shared
+    // conversation is not damaged (NativeTurn.settling).
+    if (running.settling) return;
     _pendingVirtualStops.remove(conversationToken);
     // Only a cancel that lands inside a turn damages the conversation.
     if (_virtualTurnInFlight) _virtualConvStopped = true;
@@ -4457,6 +4543,12 @@ class LiteRtLmFfiClient {
         return;
       }
 
+      // The end-of-turn callback: the reply is complete, and a stop from here
+      // on must not cancel what native still runs to put it back into the KV
+      // cache (NativeTurn.settling), the repeat-cancel of [send.chunk] below
+      // included.
+      if (isFinal != 0) send.settling();
+
       String? finish;
       if (finishReason != nullptr && finishReason.address != 0) {
         finish = decodeNativeString(finishReason);
@@ -4501,8 +4593,31 @@ class LiteRtLmFfiClient {
           // See the error path above: native getters cannot overlap the
           // spawned send call on this conversation.
           _recordTurnEnd(conv);
-          _noteAfterTurn(conv, completed: true);
-          send.finished();
+          void finish() {
+            _noteAfterTurn(conv, completed: true);
+            send.finished();
+          }
+
+          // The turn ends once native has put the reply back into the KV
+          // cache (a conversation with the channel filter on), still holding
+          // the lock: a read after the stream's end is of a settled
+          // conversation, and no read has to wait for it.
+          if (!_settlesAfterTurn(conv)) {
+            finish();
+          } else {
+            // A stop that reached native after it scheduled the refill but
+            // before the end-of-turn chunk was seen here (the turn was not
+            // settling yet) may have cancelled the refill: the wait then
+            // returns OK, native records the turn completed, and a rewind
+            // keeps a conversation whose next send fails CANCELLED. Rebuilt
+            // from the history instead. A close's cancel is the close's.
+            if (send.turn.cancelIssued && !send.turn.closedWhileSettling) {
+              _markUnsettled(conv);
+            }
+            unawaited(
+              _settleCompletedTurn(conv, send.turn).then((_) => finish()),
+            );
+          }
         });
         releaseNative();
       }
@@ -4978,6 +5093,94 @@ class LiteRtLmFfiClient {
     }
   }
 
+  /// Whether a completed turn on [conv] settles before it ends
+  /// ([_settleCompletedTurn]): only a live conversation with the channel
+  /// filter on, where native may still be putting the reply back into the
+  /// KV cache. Elsewhere nothing runs after the end-of-turn chunk, and the
+  /// turn ends with no isolate hop.
+  bool _settlesAfterTurn(Pointer<LiteRtLmConversation> conv) =>
+      _bindings != null &&
+      _filteringConvs.contains(conv) &&
+      _liveConvs.contains(conv);
+
+  /// Waits, on a spawned isolate, until native has ended every task it still
+  /// runs on [conv] after a completed turn [turn]
+  /// (`litert_lm_conversation_wait_until_done`, [waitUntilDoneOff]). Since
+  /// LiteRT-LM v0.20.0 a reply with channel content (a thought) is put back
+  /// into the KV cache without it by a prefill that runs in the background
+  /// after the reply's final chunk; until it ends the token count and the
+  /// benchmark record move, and the next send waits for it. Run before the
+  /// turn ends, the lock still held, so the turn's stream ends settled.
+  ///
+  /// Never throws. A wait that fails leaves the conversation in a state
+  /// nothing can tell (the refill may still run, or the KV cache lack the
+  /// reply): a release-visible warning, and the conversation is rebuilt from
+  /// its history at its next turn. One that fails because the conversation
+  /// is closing (a close cancelled the settle, the client shutting down, or
+  /// FAILED_PRECONDITION: the engine's execution manager is gone) is the
+  /// close's and says nothing.
+  ///
+  /// No Dart-side timeout bounds the wait: one that gave up would end the
+  /// turn and let a close delete, or a rebuild replace, the conversation
+  /// while the wait's isolate is still inside it. It is bounded by LiteRT-LM's
+  /// own stall timeout (`Engine::kDefaultTimeout` in v0.21.0, 10 minutes with
+  /// no task making progress), the same exposure as a generation that hangs;
+  /// [shutdown] already gives up on such a turn after 10 s without deleting
+  /// the engine.
+  Future<void> _settleCompletedTurn(
+    Pointer<LiteRtLmConversation> conv,
+    NativeTurn turn,
+  ) async {
+    String? failure;
+    try {
+      final r = await waitUntilDoneOff(
+        conversationAddr: conv.address,
+        library: _library,
+      );
+      if (r.code == liteRtLmStatusOk) return;
+      if (r.code == _liteRtLmStatusFailedPrecondition) {
+        runtimeLog(
+          '[LiteRtLmFfi] the turn did not settle: the engine is closing',
+        );
+        return;
+      }
+      failure =
+          'litert_lm_conversation_wait_until_done returned '
+          '${liteRtLmStatusName(r.code)}'
+          '${r.message == null ? '' : ': ${r.message}'}';
+    } on Object catch (e) {
+      // A spawn that failed, or a library without the export.
+      failure = 'the wait could not run: $e';
+    }
+    if (turn.closedWhileSettling || _isShuttingDown) {
+      runtimeLog('[LiteRtLmFfi] a closed turn did not settle: $failure');
+      return;
+    }
+    _markUnsettled(conv);
+    // ignore: avoid_print
+    print(
+      '[litertlm_dart] WARNING: a completed reply did not settle ($failure). '
+      'The conversation is rebuilt from its history before its next message.',
+    );
+  }
+
+  /// Marks [conv] for a rebuild from history before its next turn: the shared
+  /// virtual conversation through [_virtualConvUnsettled], a native handle's
+  /// through [_unsettledConvs].
+  void _markUnsettled(Pointer<LiteRtLmConversation> conv) {
+    if (_virtualConv == conv) {
+      _virtualConvUnsettled = true;
+    } else if (_liveConvs.contains(conv)) {
+      _unsettledConvs.add(conv);
+    }
+  }
+
+  /// Whether [conv]'s last completed turn failed to settle
+  /// ([_settleCompletedTurn]), so its next turn must rebuild it from history.
+  /// Reading it clears it.
+  bool _takeNeedsRebuild(Pointer<LiteRtLmConversation> conv) =>
+      _unsettledConvs.remove(conv);
+
   /// The context window LiteRT-LM's executor runs [conv] with
   /// (`benchmark_info_get_max_num_tokens`), or null before its first prefill
   /// (native reports 0 then) or when it cannot be read.
@@ -5158,39 +5361,54 @@ class LiteRtLmFfiClient {
   /// must listen to [ended] itself, not to the turn's text: a session queued
   /// on the lock may delete [conv], and its record, before the text's error
   /// reaches this session.
+  ///
+  /// The production path is [_snapshotVirtualTurnAtEnd], which takes the
+  /// snapshot inside the turn's end instead, before a release can delete
+  /// [conv]; this keeps the test seam's signature.
   @visibleForTesting
   void watchVirtualTurnEnd(
     Object token,
     Pointer<LiteRtLmConversation> conv,
     Future<NativeTurnEnd> ended,
   ) {
-    unawaited(
-      ended.then((how) {
-        final record = _lastTurnEnds[conv];
-        _virtualTurnEnds[token] = record;
-        // One native read for both snapshots; the test seam replaces both.
-        final testMetrics = metricsForTest;
-        final turns = testMetrics == null ? _readBenchmarkOn(conv) : null;
-        _virtualMetrics[token] =
-            testMetrics?.call(conv) ??
-            (turns == null ? const BenchmarkInfo() : benchmarkInfoOf(turns));
-        _virtualBenchmarks[token] = turns;
-        // A turn native ended context_full or failed (a decode error, a
-        // resource other than the window): it is taken out of the session
-        // (decision W), and the shared conversation, which still holds it or
-        // fails every later send, is rebuilt from the session's history.
-        // A library without the record (Google's GPU_ARTISAN library) only
-        // says the turn failed: rebuilt the same way.
-        if ((record != null &&
-                (record.end == NativeLastTurnEnd.contextFull ||
-                    record.end == NativeLastTurnEnd.failed)) ||
-            (record == null &&
-                !_hasTurnEndRecord &&
-                how == NativeTurnEnd.failed)) {
-          _virtualConvStopped = true;
-        }
-      }),
-    );
+    unawaited(ended.then((how) => _snapshotVirtualTurn(token, conv, how)));
+  }
+
+  /// [_snapshotVirtualTurn] for [turn], taken when it ends
+  /// ([NativeTurn.onEnding]): after a completed turn has settled, and before
+  /// a conversation released meanwhile (a close, [shutdown]) is deleted.
+  void _snapshotVirtualTurnAtEnd(
+    Object token,
+    Pointer<LiteRtLmConversation> conv,
+    NativeTurn turn,
+  ) => turn.onEnding = (how) => _snapshotVirtualTurn(token, conv, how);
+
+  void _snapshotVirtualTurn(
+    Object token,
+    Pointer<LiteRtLmConversation> conv,
+    NativeTurnEnd how,
+  ) {
+    final record = _lastTurnEnds[conv];
+    _virtualTurnEnds[token] = record;
+    // One native read for both snapshots; the test seam replaces both.
+    final testMetrics = metricsForTest;
+    final turns = testMetrics == null ? _readBenchmarkOn(conv) : null;
+    _virtualMetrics[token] =
+        testMetrics?.call(conv) ??
+        (turns == null ? const BenchmarkInfo() : benchmarkInfoOf(turns));
+    _virtualBenchmarks[token] = turns;
+    // A turn native ended context_full or failed (a decode error, a
+    // resource other than the window): it is taken out of the session
+    // (decision W), and the shared conversation, which still holds it or
+    // fails every later send, is rebuilt from the session's history.
+    // A library without the record (Google's GPU_ARTISAN library) only
+    // says the turn failed: rebuilt the same way.
+    if ((record != null &&
+            (record.end == NativeLastTurnEnd.contextFull ||
+                record.end == NativeLastTurnEnd.failed)) ||
+        (record == null && !_hasTurnEndRecord && how == NativeTurnEnd.failed)) {
+      _virtualConvStopped = true;
+    }
   }
 
   /// Test seam: native's record for [conv], as [_recordTurnEnd] keeps it.
@@ -5204,7 +5422,8 @@ class LiteRtLmFfiClient {
   /// Test seam: whether the next virtual turn rebuilds the shared
   /// conversation.
   @visibleForTesting
-  bool get virtualConversationNeedsRebuildForTest => _virtualConvStopped;
+  bool get virtualConversationNeedsRebuildForTest =>
+      _virtualConvStopped || _virtualConvUnsettled;
 
   /// Legacy: cancel on the implicit [_legacyHandle] conversation.
   void cancelGeneration() {
@@ -5236,6 +5455,8 @@ class LiteRtLmFfiClient {
     _executor.forget(conv);
     _sentConvs.remove(conv);
     _lastTurnEnds.remove(conv);
+    _filteringConvs.remove(conv);
+    _unsettledConvs.remove(conv);
     if (_bindings != null) {
       _bindings!.litert_lm_conversation_delete(conv);
       runtimeLog('[LiteRtLmFfi] Conversation closed');
@@ -5480,8 +5701,9 @@ class LiteRtLmFfiClient {
 
   /// The tokens in [conv]'s KV cache (`litert_lm_conversation_get_token_count`),
   /// read under [_nativeMutex]: a turn on any conversation of the engine ends
-  /// before it. Throws [StateError] when the conversation or the engine is
-  /// gone, [LiteRtLmNativeException] when native fails.
+  /// before it, and a completed turn ends settled ([_settleCompletedTurn]).
+  /// Throws [StateError] when the conversation or the engine is gone,
+  /// [LiteRtLmNativeException] when native fails.
   Future<int> _kvTokenCountOn(Pointer<LiteRtLmConversation> conv) =>
       _protectNativeMutex(() async {
         final b = _liveBindingsFor(conv);
@@ -5563,6 +5785,8 @@ class LiteRtLmFfiClient {
       // context.
       _executor.unknown();
       _liveConvs.add(cloned);
+      // A clone keeps its source's config, the channel filter included.
+      if (_filteringConvs.contains(conv)) _filteringConvs.add(cloned);
       final handle = LiteRtLmConversationHandle._(
         this,
         cloned,
@@ -6210,12 +6434,29 @@ class LiteRtLmFfiClient {
   }
 
   /// LiteRT-LM's benchmark record of [conv], turn by turn; null when native
-  /// gives none (no bindings, no record, or a getter that failed, which is
-  /// logged).
+  /// gives none (no bindings, a conversation no longer live, no record, or a
+  /// getter that failed, which is logged). Never waits: a completed turn ends
+  /// settled ([_settleCompletedTurn]).
   NativeBenchmark? _readBenchmarkOn(Pointer<LiteRtLmConversation> conv) {
     final b = _bindings;
-    if (b == null) return null;
+    if (b == null || !_liveConvs.contains(conv)) return null;
+    // Reached from a turn's end (the virtual snapshot) and from the
+    // adapter's reads after a stream ends: whatever the read throws (a
+    // getter missing from the library is an ArgumentError at its lazy
+    // lookup, its cleanup included) is logged and read as no record, never
+    // let out into the turn's end.
+    try {
+      return _readBenchmarkWith(b, conv);
+    } on Object catch (e) {
+      runtimeLog('[LiteRtLmFfiClient] Error getting metrics: $e');
+      return null;
+    }
+  }
 
+  NativeBenchmark? _readBenchmarkWith(
+    LiteRtLmBindings b,
+    Pointer<LiteRtLmConversation> conv,
+  ) {
     final out = calloc<Pointer<LiteRtLmBenchmarkInfo>>();
     final Pointer<LiteRtLmBenchmarkInfo> info;
     try {

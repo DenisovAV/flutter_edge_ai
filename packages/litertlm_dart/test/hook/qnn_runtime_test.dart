@@ -255,6 +255,42 @@ void main() {
       ByteData.sublistView(elf).setUint16(0x2C, 500, Endian.little);
       expect(() => raiseLoadAlignmentTo16K(elf), throwsFormatException);
     });
+
+    // An e_phoff of 2^63 or more reads as a negative int: added to the
+    // table's size it stays inside the file, and the walk would read before
+    // the file's start (B156).
+    // An ELF32 offset is read unsigned: past the file, refused the same way.
+    for (final (is64, phoff, hex) in [
+      (true, -0x38, 'ffffffffffffffc8'),
+      (true, -0x8000000000000000, '8000000000000000'),
+      (false, 0xffffffc8, 'ffffffc8'),
+    ]) {
+      test('an ELF${is64 ? 64 : 32} program-header offset of 0x$hex is '
+          'refused', () {
+        final elf = _elf(is64: is64, loads: [(0, 0, 0x1000)]);
+        final header = ByteData.sublistView(elf);
+        if (is64) {
+          header.setInt64(0x20, phoff, Endian.little);
+        } else {
+          header.setUint32(0x1C, phoff, Endian.little);
+        }
+        final before = Uint8List.fromList(elf);
+        expect(
+          () => raiseLoadAlignmentTo16K(elf),
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                startsWith('[litertlm_dart] qualcomm_npu: '),
+                contains('runs past the file'),
+              ),
+            ),
+          ),
+        );
+        expect(elf, before);
+      });
+    }
   });
 
   group('prepareQnnLibrary', () {

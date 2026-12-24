@@ -270,6 +270,80 @@ void main() {
     });
   });
 
+  // Replies as a server sends them, in UTF-8 bytes: `http.Response(String)`
+  // would encode the text the way the client then decodes it.
+  group('SSE replies are UTF-8', () {
+    McpClient clientFor(String contentType, List<int> Function(Map) encode) =>
+        McpClient(
+          config: config,
+          httpClient: MockClient((request) async {
+            final body = jsonDecode(request.body) as Map<String, dynamic>;
+            final result = switch (body['method']) {
+              'initialize' => {
+                'protocolVersion': body['params']['protocolVersion'],
+                'serverInfo': {'name': 'Café', 'version': '1'},
+              },
+              'tools/list' => {
+                'tools': [
+                  {'name': 'get_weather', 'description': 'Météo à 東京'},
+                ],
+              },
+              'tools/call' => {
+                'content': [
+                  {'type': 'text', 'text': 'ঢাকা 22°C 😀'},
+                ],
+              },
+              _ => null,
+            };
+            if (result == null) return http.Response('', 202);
+            return http.Response.bytes(
+              encode({'jsonrpc': '2.0', 'id': body['id'], 'result': result}),
+              200,
+              headers: {'content-type': contentType},
+            );
+          }),
+        );
+    List<int> sse(Map message) =>
+        utf8.encode('event: message\ndata: ${jsonEncode(message)}\n\n');
+
+    for (final contentType in [
+      'text/event-stream',
+      'text/event-stream; charset=utf-8',
+    ]) {
+      test('with the content type $contentType', () async {
+        final client = clientFor(contentType, sse);
+
+        final connected = await client.connect();
+        expect(connected.name, 'Café');
+        expect(connected.tools.single.description, 'Météo à 東京');
+
+        final result = await client.callTool('get_weather', {});
+        expect(result.text, 'ঢাকা 22°C 😀');
+      });
+
+      test('rejects malformed UTF-8 with $contentType', () async {
+        final client = clientFor(contentType, (message) {
+          final bytes = sse(message);
+          return [
+            for (final b in bytes)
+              if (b == 'C'.codeUnitAt(0)) 0xff else b,
+          ];
+        });
+
+        await expectLater(
+          client.callTool('get_weather', {}),
+          throwsA(
+            isA<McpException>().having(
+              (error) => error.message,
+              'message',
+              allOf(contains('tools/call'), contains('invalid UTF-8')),
+            ),
+          ),
+        );
+      });
+    }
+  });
+
   group('McpClient.callTool', () {
     test('extracts joined text content from the result', () async {
       final server = _FakeMcpServer();

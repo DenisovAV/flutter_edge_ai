@@ -39,7 +39,8 @@ const _withheld = <String, Set<PreferredBackend>>{
   // Not run on Metal or D3D12.
   'qwen3.5-0.8b/mixed48-h1024': {PreferredBackend.gpu},
   // No composite ops: its GPU programs never restore from the cache, and Mali
-  // fails engine create (LiteRT-LM #4178); vl-int8 is the 2B's GPU build.
+  // fails engine create (LiteRT-LM #4178); int8-gpu-composite and vl-int8 are
+  // the 2B's GPU builds.
   'qwen3.5-2b/int8': {PreferredBackend.gpu},
   'qwen3-0.6b/standard': {
     PreferredBackend.cpu,

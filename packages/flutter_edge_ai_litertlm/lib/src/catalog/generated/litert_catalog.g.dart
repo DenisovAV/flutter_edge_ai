@@ -3468,14 +3468,24 @@ final class LiteRtLmQwen3_5_2b extends LiteRtLmModel {
         archClass: 'linear-attention-hybrid',
         license: 'apache-2.0',
         licenseUrl: 'https://huggingface.co/Qwen/Qwen3.5-2B/blob/main/LICENSE',
-        variants: const [_qwen3_5_2b$int8, _qwen3_5_2b$vlInt8],
+        variants: const [
+          _qwen3_5_2b$int8,
+          _qwen3_5_2b$vlInt8,
+          _qwen3_5_2b$int8GpuComposite,
+        ],
       );
 
   /// `Qwen3.5-2B_int8.litertlm`, 2.12 GB.
+  @Deprecated(
+    'Broken on the GPU (no composite ops; LiteRT-LM#4178). Use LiteRtLmModels.qwen3_5_2b.int8GpuComposite.',
+  )
   LiteRtLmVariant get int8 => _qwen3_5_2b$int8;
 
   /// `Qwen3.5-2B-VL_int8.litertlm`, 3.15 GB.
   LiteRtLmVariant get vlInt8 => _qwen3_5_2b$vlInt8;
+
+  /// `Qwen3.5-2B_int8_gpu_composite_v0200.litertlm`, 2.04 GB.
+  LiteRtLmVariant get int8GpuComposite => _qwen3_5_2b$int8GpuComposite;
 }
 
 const _qwen3_5_2b$int8 = LiteRtLmVariant._(
@@ -3524,6 +3534,32 @@ const _qwen3_5_2b$vlInt8 = LiteRtLmVariant._(
     supportAudio: false,
   ),
   supportsImage: true,
+  supportsAudio: false,
+  supportsFunctionCalls: false,
+  supportsThinking: false,
+  isWebBundle: false,
+  textBackends: {PreferredBackend.gpu, PreferredBackend.cpu},
+);
+
+const _qwen3_5_2b$int8GpuComposite = LiteRtLmVariant._(
+  id: 'qwen3.5-2b/int8-gpu-composite',
+  modelId: 'qwen3.5-2b',
+  file: ModelArtifact(
+    repo: 'litert-community/Qwen3.5-2B',
+    revision: 'a19c7853677ea4c0fc9c24e6692d4ee9c811f758',
+    path: 'Qwen3.5-2B_int8_gpu_composite_v0200.litertlm',
+    sha256: '3310d2c2694c7a452e07100802d0e47bd19586be597ad2c3ff8af2cfcce17de7',
+    sizeBytes: 2042986496,
+    installFilename: 'Qwen3.5-2B_int8_gpu_composite_v0200.litertlm',
+  ),
+  modelType: ModelType.qwen35,
+  runtimeDefaults: ModelRuntimeDefaults(
+    maxTokens: 4096,
+    preferredBackend: PreferredBackend.gpu,
+    supportImage: false,
+    supportAudio: false,
+  ),
+  supportsImage: false,
   supportsAudio: false,
   supportsFunctionCalls: false,
   supportsThinking: false,

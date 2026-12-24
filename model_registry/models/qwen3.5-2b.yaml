@@ -1,14 +1,17 @@
 # Model registry entry. Schema and rules: model_registry/README.md.
-# Added 2026-11-29 (#865). Both builds are LiteRT-LM 0.19-era fp32 exports
-# (GPU peaks of 4.7-5.5 GB), so they default to the CPU, and their templates
-# hard-code an empty think block. Up to native-v0.20.0 the GPU programs of both
-# were compiled again at every engine creation (LiteRT-LM #4178); from
-# native-v0.20.1 `vl-int8`'s restore from the cache and `int8`'s still do not
-# (no composite ops), so `int8` is CPU-only (withheld on the GPU). On the
-# Android GPU it failed engine create on a Pixel 9 Pro (Mali-G715, "Out of
-# host memory", 3/3, https://gist.github.com/DenisovAV/4f7e10f5f0e7c566c2a6cb03b1480b69)
+# Added 2026-11-29 (#865). `int8` and `vl-int8` are LiteRT-LM 0.19-era fp32
+# exports (GPU peaks of 4.7-5.5 GB), so they default to the CPU, and their
+# templates hard-code an empty think block. Up to native-v0.20.0 the GPU
+# programs of both were compiled again at every engine creation (LiteRT-LM
+# #4178); from native-v0.20.1 `vl-int8`'s restore from the cache and `int8`'s
+# still do not (no composite ops), so `int8` is withheld on the GPU and
+# deprecated. On the Android GPU it failed engine create on a Pixel 9 Pro
+# (Mali-G715, "Out of host memory", 3/3, https://gist.github.com/DenisovAV/4f7e10f5f0e7c566c2a6cb03b1480b69)
 # and one load in two on the vivo's Adreno 616 (vivo_runs.log in
 # https://gist.github.com/samarthsinh2660/8446c6800d1420c536a5dbd5fb2cc32e).
+# `int8-gpu-composite` (added 2026-12-24) is the LiteRT-LM 0.20 export with
+# GPU composite ops (the card's 2026-12-15 file); it is listed last so that
+# `variantFor` still picks `int8` for the CPU and `vl-int8` for the GPU.
 # Function calls stay off: core sends Qwen3.5 a JSON tools prompt, not the
 # model's own `<function=...>` format.
 id: qwen3.5-2b
@@ -40,8 +43,11 @@ variants:
     install_filename: Qwen3.5-2B_int8.litertlm
   withhold_backends:
     gpu:
-      reason: The export has no composite ops; its GPU programs do not restore from the cache, so every engine creation recompiles them and the cache grows by 0.5-1 GB, and Mali fails engine create (Out of host memory). The vl-int8 build runs on the GPU.
+      reason: The export has no composite ops; its GPU programs do not restore from the cache, so every engine creation recompiles them and the cache grows by 0.5-1 GB, and Mali fails engine create (Out of host memory). The int8-gpu-composite and vl-int8 builds run on the GPU.
       issue: https://github.com/google-ai-edge/LiteRT-LM/issues/4178
+  deprecated:
+    reason: Broken on the GPU (no composite ops; LiteRT-LM#4178).
+    use: LiteRtLmModels.qwen3_5_2b.int8GpuComposite
 - slug: vl-int8
   file_type: litertlm
   file:
@@ -56,3 +62,14 @@ variants:
     audio: false
     function_calls: false
     thinking: false
+- slug: int8-gpu-composite
+  file_type: litertlm
+  file:
+    repo: litert-community/Qwen3.5-2B
+    revision: a19c7853677ea4c0fc9c24e6692d4ee9c811f758
+    path: Qwen3.5-2B_int8_gpu_composite_v0200.litertlm
+    sha256: 3310d2c2694c7a452e07100802d0e47bd19586be597ad2c3ff8af2cfcce17de7
+    size: 2042986496
+    install_filename: Qwen3.5-2B_int8_gpu_composite_v0200.litertlm
+  runtime:
+    preferred_backend: gpu

@@ -1,0 +1,25 @@
+{
+  "schema_version": 2,
+  "date": "2026-12-24",
+  "host": "web",
+  "device": "Chrome 159 on Mac mini (M5 Pro, Mac17,16)",
+  "commit": "63ef3c1f52b9b31c036537a07ff33482fe539c49",
+  "packages": {
+    "flutter_edge_ai": "2.9.5",
+    "flutter_edge_ai_litertlm": "1.25.1",
+    "flutter_edge_ai_mediapipe": "2.0.0",
+    "flutter_edge_ai_speech": "0.8.0",
+    "litertlm_dart": "0.21.0+1"
+  },
+  "native": "flutter_edge_ai_litertlm@1.25.1+litertlm_dart@0.21.0+1",
+  "log_sha256": "223b9aa4ff592dca06223bbeef7673fc9b58776ba37d18ddebd4d505bbe4687c",
+  "log_url": null,
+  "file_check": "catalog_url",
+  "cells": {
+    "embeddinggemma-300m/seq256": {
+      "gpu": [
+        "embeds"
+      ]
+    }
+  }
+}

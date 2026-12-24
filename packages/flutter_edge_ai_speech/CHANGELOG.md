@@ -1,3 +1,6 @@
+## Unreleased
+- TTS reads a comma-grouped 4-digit number (`1,234`) as a quantity, not as a year (#1060).
+
 ## 0.8.0
 - `litertlm_dart` 0.21.0 and `flutter_edge_ai_litertlm` 1.25.0; needs Flutter 3.47.
 

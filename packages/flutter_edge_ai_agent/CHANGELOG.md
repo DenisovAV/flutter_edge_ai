@@ -1,3 +1,6 @@
+## Unreleased
+- `create_calendar_event` and `read_calendar_events` refuse dates and times that do not exist (#1072).
+
 ## 0.5.0
 - **Breaking**: UI widgets are built on `package:material_ui`; needs Flutter 3.47.
 - **Breaking**: `flutter_local_notifications` 23; Android apps need `compileSdk` 37 and AGP 9.1.0.

@@ -1,3 +1,6 @@
+## Unreleased
+- Non-ASCII text in an MCP server's SSE replies is no longer garbled (#1068).
+
 ## 0.5.0
 - **Breaking**: UI widgets are built on `package:material_ui`; needs Flutter 3.47.
 - **Breaking**: `flutter_local_notifications` 23; Android apps need `compileSdk` 37 and AGP 9.1.0.

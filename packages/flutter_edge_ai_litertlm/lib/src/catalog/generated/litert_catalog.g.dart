@@ -3484,7 +3484,7 @@ final class LiteRtLmQwen3_5_2b extends LiteRtLmModel {
   /// `Qwen3.5-2B-VL_int8.litertlm`, 3.15 GB.
   LiteRtLmVariant get vlInt8 => _qwen3_5_2b$vlInt8;
 
-  /// `Qwen3.5-2B_int8_gpu_composite_v0200.litertlm`, 2.04 GB.
+  /// `Qwen3.5-2B_int8_fp16_gpu_composite_v0200.litertlm`, 2.04 GB.
   LiteRtLmVariant get int8GpuComposite => _qwen3_5_2b$int8GpuComposite;
 }
 
@@ -3546,11 +3546,11 @@ const _qwen3_5_2b$int8GpuComposite = LiteRtLmVariant._(
   modelId: 'qwen3.5-2b',
   file: ModelArtifact(
     repo: 'litert-community/Qwen3.5-2B',
-    revision: 'a19c7853677ea4c0fc9c24e6692d4ee9c811f758',
-    path: 'Qwen3.5-2B_int8_gpu_composite_v0200.litertlm',
-    sha256: '3310d2c2694c7a452e07100802d0e47bd19586be597ad2c3ff8af2cfcce17de7',
-    sizeBytes: 2042986496,
-    installFilename: 'Qwen3.5-2B_int8_gpu_composite_v0200.litertlm',
+    revision: '580a1c652e495a83b765e2331503d8effd267cd2',
+    path: 'Qwen3.5-2B_int8_fp16_gpu_composite_v0200.litertlm',
+    sha256: 'b3cb155924a5b60e82063bcfc1e3cdd14914ea58da6667b28ab633121f102e1b',
+    sizeBytes: 2043740160,
+    installFilename: 'Qwen3.5-2B_int8_fp16_gpu_composite_v0200.litertlm',
   ),
   modelType: ModelType.qwen35,
   runtimeDefaults: ModelRuntimeDefaults(

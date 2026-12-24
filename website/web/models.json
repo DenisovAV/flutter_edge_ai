@@ -11999,11 +11999,11 @@
      "slug": "int8-gpu-composite",
      "file": {
       "repo": "litert-community/Qwen3.5-2B",
-      "revision": "a19c7853677ea4c0fc9c24e6692d4ee9c811f758",
-      "path": "Qwen3.5-2B_int8_gpu_composite_v0200.litertlm",
-      "sha256": "3310d2c2694c7a452e07100802d0e47bd19586be597ad2c3ff8af2cfcce17de7",
-      "size": 2042986496,
-      "url": "https://huggingface.co/litert-community/Qwen3.5-2B/resolve/a19c7853677ea4c0fc9c24e6692d4ee9c811f758/Qwen3.5-2B_int8_gpu_composite_v0200.litertlm"
+      "revision": "580a1c652e495a83b765e2331503d8effd267cd2",
+      "path": "Qwen3.5-2B_int8_fp16_gpu_composite_v0200.litertlm",
+      "sha256": "b3cb155924a5b60e82063bcfc1e3cdd14914ea58da6667b28ab633121f102e1b",
+      "size": 2043740160,
+      "url": "https://huggingface.co/litert-community/Qwen3.5-2B/resolve/580a1c652e495a83b765e2331503d8effd267cd2/Qwen3.5-2B_int8_fp16_gpu_composite_v0200.litertlm"
      },
      "target": "generic",
      "cells": {
@@ -12025,14 +12025,10 @@
       },
       "macos_arm64": {
        "gpu": {
-        "status": "verified",
-        "source": "evidence/2026-12-24_macos_arm64_mac-mini-m5-pro.json",
-        "note": "Mac mini M5 Pro, 2026-12-24, litertlm_dart 0.21.0, native-v0.21.0"
+        "status": "untested"
        },
        "cpu": {
-        "status": "verified",
-        "source": "evidence/2026-12-24_macos_arm64_mac-mini-m5-pro.json",
-        "note": "Mac mini M5 Pro, 2026-12-24, litertlm_dart 0.21.0, native-v0.21.0"
+        "status": "untested"
        }
       },
       "windows_x64": {

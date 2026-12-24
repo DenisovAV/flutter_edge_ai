@@ -1,6 +1,6 @@
 {
   "container_version": "1.9.0",
-  "size": 2042986496,
+  "size": 2043740160,
   "npu_target": null,
   "llm_metadata_max_num_tokens": 4096,
   "kv_cache_length": null,
@@ -183,9 +183,9 @@
   "sections": [
     {
       "data_type": "LlmMetadataProto",
-      "length": 746,
+      "length": 754,
       "items": {
-        "sha256": "600a70d13d9e128587019f89631f0775886d0ab2e303e49e245edd88dfc59933"
+        "sha256": "795ca4981b432e21f408ac1d4a90f2631b27952c857ef861a4cc63a1eb626034"
       }
     },
     {
@@ -205,11 +205,11 @@
     {
       "data_type": "TFLiteModel",
       "model_type": "tf_lite_prefill_decode",
-      "length": 158033352,
+      "length": 158787264,
       "items": {
         "model_type": "tf_lite_prefill_decode",
-        "prefer_activation_type": "fp32",
-        "sha256": "78534cb29518544d86410a7431a58d8cb7ddaf5047570e48b3cbd6ecdb00680c"
+        "prefer_activation_type": "fp16",
+        "sha256": "cfae3491c3a8ddff2f3c1dd16a771c1c5ee083114ea571c1991a6d2239f110e0"
       }
     },
     {

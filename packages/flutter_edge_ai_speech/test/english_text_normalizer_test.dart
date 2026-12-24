@@ -63,6 +63,23 @@ void main() {
     }).normalize('2000').whereType<WordToken>().map((x) => x.word).join(' ');
     expect(w, 'two thousand');
   });
+  test('comma-grouped 4-digit numbers are quantities, not years', () {
+    String words(String text) => EnglishTextNormalizer({
+      ' ',
+    }).normalize(text).whereType<WordToken>().map((x) => x.word).join(' ');
+    expect(
+      words('We shipped 1,234 items'),
+      'we shipped one thousand two hundred thirty four items',
+    );
+    expect(words('2,005'), 'two thousand five');
+    expect(words('9,999'), 'nine thousand nine hundred ninety nine');
+  });
+  test('a comma that does not group thousands leaves the reading as is', () {
+    final w = EnglishTextNormalizer({
+      ' ',
+    }).normalize('12,34').whereType<WordToken>().map((x) => x.word).join(' ');
+    expect(w, 'twelve thirty four');
+  });
   test('acronym GPU spells out', () {
     final w = EnglishTextNormalizer({
       ' ',

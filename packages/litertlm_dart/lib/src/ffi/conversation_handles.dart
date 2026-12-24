@@ -454,6 +454,18 @@ class RecoveringConversationHandle
               ..add(reply);
           }
         }
+        // A completed reply that did not settle leaves the conversation in a
+        // state nothing can tell: rebuilt from the history, which holds it.
+        final live = _live;
+        if (latest &&
+            finished &&
+            live is LiteRtLmConversationHandle &&
+            live.takeNeedsRebuild()) {
+          _stopped = true;
+          _stoppedReply = null;
+          _takeBack = false;
+          _rebuildBecause = 'its last reply did not settle';
+        }
       }
       done.complete();
     }

@@ -1,6 +1,6 @@
 ## 0.21.0+1
-- `getTokenCount()` waits until a reply with a thought is back in the KV cache.
-- `getBenchmarkInfo()` waits for the same instead of reading a record still changing.
+- `getTokenCount()` and `getBenchmarkInfo()` read settled numbers once a thinking reply ends.
+- A stop as a thinking reply ends no longer leaves the KV cache without it.
 - A QNN Skel whose ELF64 program-header offset is 2^63 or more is refused.
 
 ## 0.21.0

@@ -71,6 +71,25 @@ class NativeTurn {
 
   /// The conversation was released while this ran; it is deleted at the end.
   bool deleteWhenEnded = false;
+
+  /// The streamed send's end-of-turn chunk has arrived: the reply is
+  /// complete, and what native still runs on the conversation (since
+  /// LiteRT-LM v0.20.0, a reply with a thought is put back into the KV cache
+  /// without it) is the turn settling. A stop now would cancel that refill
+  /// and leave the KV cache without the reply, so no stop reaches native and
+  /// none starts the stall timer; only [NativeTurns.cancelForClose] still
+  /// cancels.
+  bool settling = false;
+
+  /// [NativeTurns.cancelForClose] cancelled this turn while it was
+  /// [settling]: the conversation is going, so the settle's own failure is
+  /// the close's, not a stall.
+  bool closedWhileSettling = false;
+
+  /// Runs when the turn ends, before a conversation released meanwhile is
+  /// deleted and before [ended] completes: what reads the conversation for
+  /// the turn reads it here, while it still exists. A throw is printed.
+  void Function(NativeTurnEnd how)? onEnding;
 }
 
 /// The native operation running on each conversation. Nothing deletes a
@@ -133,6 +152,9 @@ class NativeTurns<C extends Object> {
 
   /// Asks native to stop [conversation]'s running operation, and marks it as
   /// asked so its cancelled end is not taken for a poisoned conversation.
+  /// Nothing reaches native once the turn is [NativeTurn.settling]
+  /// ([_issueCancel]): its reply is complete, and a cancel would only stop
+  /// native putting it back into the KV cache.
   void cancel(C conversation) {
     final turn = _running[conversation];
     if (turn != null) {
@@ -184,6 +206,10 @@ class NativeTurns<C extends Object> {
     NativeTurn? turn,
     void Function(C conversation) cancel,
   ) {
+    // A settling turn's reply is complete: a stop retained or retried from
+    // before its end-of-turn chunk must not reach native now and cancel the
+    // refill. Only a close still does.
+    if (turn != null && turn.settling && !turn.closedWhileSettling) return;
     cancel(conversation);
     if (turn != null && !turn._cancelIssued.isCompleted) {
       turn._cancelIssued.complete();
@@ -218,13 +244,28 @@ class NativeTurns<C extends Object> {
     }());
   }
 
-  /// Records that [turn] has ended natively. Deletes the conversation first
-  /// when it was released meanwhile, so whoever waits on [NativeTurn.ended] —
-  /// the lock that orders native calls among them — runs after the delete.
+  /// Marks [turn] as [NativeTurn.settling]: its end-of-turn chunk arrived.
+  void settle(NativeTurn turn) => turn.settling = true;
+
+  /// Records that [turn] has ended natively. Runs [NativeTurn.onEnding], then
+  /// deletes the conversation when it was released meanwhile, so whoever
+  /// waits on [NativeTurn.ended] — the lock that orders native calls among
+  /// them — runs after the delete.
   void end(C conversation, NativeTurn turn, NativeTurnEnd how) {
     if (turn.hasEnded) return;
     turn.nativeCallInFlight = false;
     if (identical(_running[conversation], turn)) _running.remove(conversation);
+    final onEnding = turn.onEnding;
+    turn.onEnding = null;
+    if (onEnding != null) {
+      try {
+        onEnding(how);
+      } on Object catch (e) {
+        // Release builds too: nothing else would show it.
+        // ignore: avoid_print
+        print('[litertlm_dart] a turn-end read failed: $e');
+      }
+    }
     try {
       if (turn.deleteWhenEnded) deleteNative(conversation);
     } finally {
@@ -251,8 +292,18 @@ class NativeTurns<C extends Object> {
   /// Stops [conversation]'s running operation because its session or model
   /// is closing. Unlike [cancel], an operation nobody had asked to stop then
   /// ends as closed under its consumer.
+  ///
+  /// A [NativeTurn.settling] turn is cancelled too, its reply complete: the
+  /// conversation is going, and its refill must not hold the close.
   void cancelForClose(C conversation) {
     final turn = _running[conversation];
+    if (turn != null && turn.settling) {
+      if (turn.closedWhileSettling) return;
+      turn.closedWhileSettling = true;
+      turn.cancelSent = true;
+      _issueCancel(conversation, turn, cancelNative);
+      return;
+    }
     if (turn != null && !turn.cancelRequested) turn.closedUnderConsumer = true;
     cancel(conversation);
   }
@@ -313,6 +364,9 @@ class NativeTurnStream<C extends Object> {
   /// See [NativeTurns.nativeReturned].
   void nativeReturned() => _turns.nativeReturned(_conversation, turn);
 
+  /// The end-of-turn chunk arrived; see [NativeTurn.settling].
+  void settling() => _turns.settle(turn);
+
   void chunk(String text) {
     // A consumer timeout poisons the engine but deliberately leaves this
     // native turn and its callback alive. Native may still post chunks before
@@ -359,6 +413,9 @@ class NativeTurnStream<C extends Object> {
       Future<void>.delayed(timeout),
     ]);
     if (turn.hasEnded || _consumerEnded) return;
+    // A turn that reached its end-of-turn chunk is settling, not stalled,
+    // unless a close cancelled that.
+    if (turn.settling && !turn.closedWhileSettling) return;
     final error = TimeoutException(
       'LiteRT-LM did not end a cancelled generation within '
       '${timeout.inMilliseconds} ms; the engine remains locked to keep the '
@@ -372,7 +429,9 @@ class NativeTurnStream<C extends Object> {
   }
 
   Future<void>? _onConsumerCancel() {
-    if (turn.hasEnded) return null;
+    // A settling turn is complete: nothing to stop, nothing to wait for here
+    // (the lock still waits for its end).
+    if (turn.hasEnded || turn.settling) return null;
     _turns.cancel(_conversation);
     return turn.ended
         .then<void>((_) {})

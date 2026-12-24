@@ -423,7 +423,10 @@ _ElfLoads _parseElf(
   if (phoff < 0 ||
       phoff > elf.length ||
       phentsize * phnum > elf.length - phoff) {
-    throw FormatException('$name program-header table runs past the file');
+    throw FormatException(
+      '[litertlm_dart] $qualcommNpuUserDefine: $name program-header table '
+      'runs past the file',
+    );
   }
   final loads = <int>[];
   for (var i = 0; i < phnum; i++) {

@@ -14,7 +14,6 @@ import 'dart:io';
 import 'package:litertlm_dart/bindings.dart'
     show LiteRtLmBenchmarkInfo, LiteRtLmBindings, LiteRtLmConversation;
 import 'package:litertlm_dart/internal_io.dart';
-import 'package:litertlm_dart/litertlm_dart.dart' show LiteRtLmNativeException;
 import 'package:test/test.dart';
 
 /// A client with an engine and fake conversation calls: the token count is
@@ -225,12 +224,10 @@ void main() {
     final clone = await handle.cloneHandle();
     expect(await clone.kvTokenCount(), 0x7100);
     expect(calls, [
-      'wait(${0x7000})',
       'count(${0x7000})',
       'preface(${0x7000})',
       'render(${0x7000}, {"role":"user"})',
       'clone(${0x7000})',
-      'wait(${0x7100})',
       'count(${0x7100})',
     ]);
     // A conversation the client no longer holds is refused before native.
@@ -238,65 +235,44 @@ void main() {
     expect(handle.kvTokenCount(), throwsStateError);
   });
 
-  // LiteRT-LM puts a reply with a thought back into the KV cache without it
-  // in the background, after the reply's final chunk: the count and the
-  // record are read once native has ended that (B158, B155).
-  test('the benchmark record is read after native has ended what runs on '
-      'the conversation, and while a turn of ours runs without waiting', () {
-    final (:client, :calls) = _client();
+  // A completed turn ends settled (turn_end_settle_test.dart): no read
+  // waits, before a turn, during one or after it, and none throws because a
+  // wait would fail (B155, B158).
+  test('the count and the benchmark record never wait, nor fail for a '
+      'wait', () async {
+    final (:client, :calls) = _client(waitStatus: () => 4);
     final conv = Pointer<LiteRtLmConversation>.fromAddress(0x7000);
-    client.registerLiveForTest(conv);
+    client.registerLiveForTest(conv, filtersChannelContent: true);
     final handle = LiteRtLmConversationHandle.forTest(
       client,
       conversation: conv,
     );
+    expect(await handle.kvTokenCount(), 0x7000);
     expect(handle.getNativeBenchmark(), isNull);
-    handle.getSessionMetrics();
-    expect(calls, [
-      'wait(${0x7000})',
-      'benchmark(${0x7000})',
-      'wait(${0x7000})',
-      'benchmark(${0x7000})',
-    ]);
-
-    // A read during a turn is of the turn's own state: a wait there would
-    // hold this isolate until the generation ends.
-    calls.clear();
+    expect(handle.getSessionMetrics().inputTokens, 0);
     final turn = client.newTurnForTest(conv);
-    handle.getNativeBenchmark();
+    expect(handle.getNativeBenchmark(), isNull);
     turn.finished();
-    handle.getNativeBenchmark();
+    expect(handle.getNativeBenchmark(), isNull);
     expect(calls, [
+      'count(${0x7000})',
       'benchmark(${0x7000})',
-      'wait(${0x7000})',
+      'benchmark(${0x7000})',
+      'benchmark(${0x7000})',
       'benchmark(${0x7000})',
     ]);
-  });
 
-  test('a failed wait fails the read instead of reading a moving state', () {
-    final (:client, :calls) = _client(waitStatus: () => 13);
-    final conv = Pointer<LiteRtLmConversation>.fromAddress(0x7000);
-    client.registerLiveForTest(conv);
-    final handle = LiteRtLmConversationHandle.forTest(
-      client,
-      conversation: conv,
-    );
-    final failed = throwsA(
-      isA<LiteRtLmNativeException>().having(
-        (e) => e.message,
-        'message',
-        contains('litert_lm_conversation_wait_until_done'),
-      ),
-    );
-    expect(handle.kvTokenCount(), failed);
-    expect(handle.getNativeBenchmark, failed);
-    expect(handle.getSessionMetrics, failed);
+    // A conversation no longer live is not read at all.
+    calls.clear();
+    client.deleteConversationForTest(conv);
+    expect(handle.getNativeBenchmark(), isNull);
+    expect(handle.getSessionMetrics().inputTokens, 0);
+    expect(calls, ['delete(${0x7000})']);
   });
 
   final gemma = Platform.environment['GEMMA4_E2B_LITERTLM'];
   test(
-    'the prefill room is read after native has ended what runs on the '
-    'conversation',
+    'the prefill room is read without a wait',
     skip: gemma == null || !File(gemma).existsSync()
         ? 'GEMMA4_E2B_LITERTLM (its prefill signatures; no engine)'
         : null,
@@ -311,11 +287,7 @@ void main() {
       );
       // No window: neither the record nor a maxTokens gives one.
       expect(await handle.hasPrefillRoom(), isNull);
-      expect(calls, [
-        'wait(${0x7000})',
-        'count(${0x7000})',
-        'benchmark(${0x7000})',
-      ]);
+      expect(calls, ['count(${0x7000})', 'benchmark(${0x7000})']);
     },
   );
 

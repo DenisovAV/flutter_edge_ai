@@ -822,13 +822,12 @@ final class Conversation {
     return TurnFailedException('$error', cause: error);
   }
 
-  /// What LiteRT-LM's benchmark reports about this conversation. Natively,
-  /// between replies it is read once LiteRT-LM has ended what it still runs
-  /// on the conversation (a reply with a thought is put back into the KV
-  /// cache without it after its last piece), so right after such a reply this
-  /// call can wait for that; a wait that fails is a [LiteRtLmNativeException].
-  /// Refused on the web with an [UnsupportedError]: the runtime reports it
-  /// only in its benchmark mode, which litertlm_dart does not turn on there.
+  /// What LiteRT-LM's benchmark reports about this conversation. Natively, once
+  /// a reply's stream has ended the numbers are settled: a reply with a thought
+  /// ends after LiteRT-LM has put it back into the KV cache without the
+  /// thought. Read during a reply, they are that reply's so far. Refused on the
+  /// web with an [UnsupportedError]: the runtime reports it only in its
+  /// benchmark mode, which litertlm_dart does not turn on there.
   BenchmarkInfo getBenchmarkInfo() => _handle.getSessionMetrics();
 
   /// The tokens in this conversation's KV cache, prefill and decode: Kotlin's
@@ -837,17 +836,18 @@ final class Conversation {
   /// preface (system instruction, tools, initial messages) is prefilled with
   /// the first message, so it counts from then on.
   ///
-  /// Natively it waits for the turn before it, for the recovery of a
-  /// stopped one, and for what LiteRT-LM still runs on the conversation after
-  /// a reply with a thought. Where conversations share one native
-  /// conversation by replay (see `Engine.createConversation`) it is an
-  /// [UnsupportedError]: there is no KV cache of this conversation's own. On
-  /// the web it is `@litert-lm/core`'s `Conversation.getTokenCount()`, after
-  /// the conversation a stop left refusing sends is rebuilt; after a stop it is
-  /// the count before the stopped message until the next one is sent, and
-  /// stays that count once no rebuild can continue the conversation; a
-  /// rebuild that fails is this call's error. A [StateError] while
-  /// a reply streams, or once the conversation or its engine is closed.
+  /// Natively it waits for the turn before it and for the recovery of a stopped
+  /// one; once a reply's stream has ended the count is settled (a reply with a
+  /// thought ends after it is back in the KV cache without the thought). Where
+  /// conversations share one native conversation by replay (see
+  /// `Engine.createConversation`) it is an [UnsupportedError]: there is no KV
+  /// cache of this conversation's own. On the web it is `@litert-lm/core`'s
+  /// `Conversation.getTokenCount()`, after the conversation a stop left
+  /// refusing sends is rebuilt; after a stop it is the count before the stopped
+  /// message until the next one is sent, and stays that count once no rebuild
+  /// can continue the conversation; a rebuild that fails is this call's error.
+  /// A [StateError] while a reply streams, or once the conversation or its
+  /// engine is closed.
   Future<int> getTokenCount() => _state((s) => s.kvTokenCount());
 
   /// [message] as this conversation's prompt template renders it, for tests

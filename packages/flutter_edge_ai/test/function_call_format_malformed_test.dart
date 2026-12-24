@@ -219,6 +219,12 @@ void main() {
           {'text': 'smile :)', 'times': 2},
         ],
       ]);
+      expect(calls('[say(times=2, text=":)")]'), [
+        [
+          'say',
+          {'times': 2, 'text': ':)'},
+        ],
+      ]);
       expect(calls(r'[say(text="a \") b")]'), [
         [
           'say',
@@ -241,7 +247,7 @@ void main() {
       ]);
     });
 
-    test('text that looks like a call inside a quoted value is not run', () {
+    test('a quoted value that looks like a call stays one value', () {
       expect(calls('[say(text="use) delete(id=1")]'), [
         [
           'say',
@@ -263,9 +269,36 @@ void main() {
       ]);
     });
 
-    test('other text between or after the calls makes the reply no call', () {
+    test('a quote later in an unquoted value opens no quote', () {
+      expect(calls("[f(a=b='); g(c=')]"), isEmpty);
+      expect(calls("[f(k0=b=', k1=)')]"), isEmpty);
+      expect(calls('[f(q=name="), g(id="5")]'), [
+        [
+          'f',
+          {'q': 'name="'},
+        ],
+        [
+          'g',
+          {'id': 5},
+        ],
+      ]);
+    });
+
+    test('quoted arguments with only a space between them are both read', () {
+      expect(calls('[f(a="x)" b=")")]'), [
+        [
+          'f',
+          {'a': 'x)', 'b': ')'},
+        ],
+      ]);
+    });
+
+    test('an unclosed call makes the reply no call', () {
       expect(calls('[f(a=1), g(b=")]'), isEmpty);
       expect(calls('[f(a=1), g(b=2]'), isEmpty);
+    });
+
+    test('other text around the calls makes the reply no call', () {
       expect(calls('[f(a=1) and then g(b=2)]'), isEmpty);
       expect(calls('[ns.delete(id=1)]'), isEmpty);
     });

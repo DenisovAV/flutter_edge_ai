@@ -210,19 +210,27 @@ class LlamaFunctionCallFormat extends FunctionCallFormat {
 
   static final _callOpen = RegExp(r'(\w+)\(');
 
-  /// A quoted value from its `=`, the quoted forms [_parsePythonArgs] reads.
-  static final _quotedValue = RegExp(
-    r"""=\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')""",
+  /// An argument with a closed quoted value: `key="value"`, `key='value'`.
+  static final _quotedArg = RegExp(
+    r"""\s*\w+\s*=\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')""",
   );
 
   /// The index of the `)` that closes the call whose arguments start at
-  /// [start], or -1 when there is none; a `)` inside a quoted value does not
-  /// count.
+  /// [start], or -1 when there is none. A `)` inside a [_quotedArg] does not
+  /// count. As in [_parsePythonArgs], a quote opens a value only right after
+  /// an argument's own `=`, not later inside an unquoted value.
   static int _callClose(String text, int start) {
     var i = start;
+    var atArgument = true;
     while (i < text.length) {
+      final quoted = atArgument ? _quotedArg.matchAsPrefix(text, i) : null;
+      if (quoted != null) {
+        i = quoted.end;
+        continue;
+      }
       if (text[i] == ')') return i;
-      i = _quotedValue.matchAsPrefix(text, i)?.end ?? i + 1;
+      atArgument = text[i] == ',';
+      i++;
     }
     return -1;
   }

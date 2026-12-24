@@ -183,16 +183,21 @@ class LlamaFunctionCallFormat extends FunctionCallFormat {
     final innerContent = listMatch.group(1)!;
     final results = <FunctionCallResponse>[];
 
-    // Match each function call: func_name(args)
-    final funcRegex = RegExp(r'(\w+)\(([^)]*)\)');
-    for (final match in funcRegex.allMatches(innerContent)) {
-      final name = match.group(1)!;
-      final argsStr = match.group(2)!;
+    // All or nothing: a call that does not parse in full, or other text
+    // between the calls, runs none of them, and the reply stays text.
+    var i = 0;
+    while (true) {
+      i = _skipSeparators(innerContent, i);
+      if (i == innerContent.length) break;
+      final open = _callOpen.matchAsPrefix(innerContent, i);
+      if (open == null) return [];
+      final close = _callClose(innerContent, open.end);
+      if (close < 0) return [];
 
-      final args = _parsePythonArgs(argsStr);
-      // All or nothing: a call that does not parse in full runs none of the
-      // turn's calls, and the reply stays text.
+      final name = open.group(1)!;
+      final args = _parsePythonArgs(innerContent.substring(open.end, close));
       if (args == null) return [];
+      i = close + 1;
       edgeAiLog(
         'LlamaFormat: Parsed function: $name($args)',
         level: EdgeAiLogLevel.verbose,
@@ -201,6 +206,25 @@ class LlamaFunctionCallFormat extends FunctionCallFormat {
     }
 
     return results;
+  }
+
+  static final _callOpen = RegExp(r'(\w+)\(');
+
+  /// A quoted value from its `=`, the quoted forms [_parsePythonArgs] reads.
+  static final _quotedValue = RegExp(
+    r"""=\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')""",
+  );
+
+  /// The index of the `)` that closes the call whose arguments start at
+  /// [start], or -1 when there is none; a `)` inside a quoted value does not
+  /// count.
+  static int _callClose(String text, int start) {
+    var i = start;
+    while (i < text.length) {
+      if (text[i] == ')') return i;
+      i = _quotedValue.matchAsPrefix(text, i)?.end ?? i + 1;
+    }
+    return -1;
   }
 
   /// Parse Python-style keyword arguments: param="value", param2='value2'.

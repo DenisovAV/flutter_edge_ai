@@ -198,6 +198,79 @@ void main() {
     });
   });
 
+  group('Llama: a pythonic call ends at its own closing parenthesis', () {
+    List<List<Object>> calls(String list) => [
+      for (final c in LlamaFunctionCallFormat().parseAll(
+        '<|python_tag|>$list<|eot_id|>',
+      ))
+        [c.name, c.args],
+    ];
+
+    test('a ) inside a quoted value belongs to the value', () {
+      expect(calls('[say(text="hi (there) you")]'), [
+        [
+          'say',
+          {'text': 'hi (there) you'},
+        ],
+      ]);
+      expect(calls("[say(text = 'smile :)', times=2)]"), [
+        [
+          'say',
+          {'text': 'smile :)', 'times': 2},
+        ],
+      ]);
+      expect(calls(r'[say(text="a \") b")]'), [
+        [
+          'say',
+          {'text': 'a ") b'},
+        ],
+      ]);
+    });
+
+    test('the calls before and after it are kept', () {
+      expect(calls('[f(a=1), g(b=")"), h()]'), [
+        [
+          'f',
+          {'a': 1},
+        ],
+        [
+          'g',
+          {'b': ')'},
+        ],
+        ['h', {}],
+      ]);
+    });
+
+    test('text that looks like a call inside a quoted value is not run', () {
+      expect(calls('[say(text="use) delete(id=1")]'), [
+        [
+          'say',
+          {'text': 'use) delete(id=1'},
+        ],
+      ]);
+    });
+
+    test('an apostrophe inside an unquoted value opens no quote', () {
+      expect(calls("[f(q=don't), g(q=can't)]"), [
+        [
+          'f',
+          {'q': "don't"},
+        ],
+        [
+          'g',
+          {'q': "can't"},
+        ],
+      ]);
+    });
+
+    test('other text between or after the calls makes the reply no call', () {
+      expect(calls('[f(a=1), g(b=")]'), isEmpty);
+      expect(calls('[f(a=1), g(b=2]'), isEmpty);
+      expect(calls('[f(a=1) and then g(b=2)]'), isEmpty);
+      expect(calls('[ns.delete(id=1)]'), isEmpty);
+    });
+  });
+
   group('Llama: with the tag, the text after it decides alone', () {
     // A call the Llama path refuses must not let JSON elsewhere in the same
     // reply run instead.

@@ -15,6 +15,9 @@ class EnglishTextNormalizer implements TtsTextNormalizer {
   static final _letter = RegExp(r'[A-Za-z]');
   static final _whitespace = RegExp(r'\s');
 
+  /// "1,234" or "1,234,567": commas between groups of three digits.
+  static final _groupedNumber = RegExp(r'^\d{1,3}(,\d{3})+$');
+
   static const _ones = [
     'zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight',
     'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen',
@@ -38,7 +41,7 @@ class EnglishTextNormalizer implements TtsTextNormalizer {
     s = s.replaceAll(RegExp(r'[*_#>~|]'), ' '); // markdown punctuation
     s = s.replaceAllMapped(
       RegExp(r'\b\d[\d,]*\b'), // numbers
-      (m) => ' ${_numberToWords(m[0]!.replaceAll(',', ''))} ',
+      (m) => ' ${_numberToWords(m[0]!)} ',
     );
     s = s.replaceAllMapped(
       RegExp(r'\b[A-Z]{2,}\b'), // ALL-CAPS acronyms
@@ -47,12 +50,15 @@ class EnglishTextNormalizer implements TtsTextNormalizer {
     return s;
   }
 
-  String _numberToWords(String digits) {
+  String _numberToWords(String number) {
+    final digits = number.replaceAll(',', '');
     final n = int.tryParse(digits);
     if (n == null) {
       return digits.split('').map((d) => _ones[int.parse(d)]).join(' ');
     }
-    if (digits.length == 4 && n >= 1100 && n <= 9999) {
+    // Years are not written with a thousands separator: "1,234" is a quantity.
+    final isGrouped = _groupedNumber.hasMatch(number);
+    if (!isGrouped && digits.length == 4 && n >= 1100 && n <= 9999) {
       // year: two pairs, e.g. 2023 -> "twenty twenty three". The last two
       // digits need special-casing: a round pair (2000) reads as a plain
       // number ("two thousand"), and 01-09 (2005) needs the "oh" that a

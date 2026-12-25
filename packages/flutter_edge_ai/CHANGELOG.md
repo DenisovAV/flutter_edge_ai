@@ -1,3 +1,6 @@
+## Unreleased
+- A Llama tool call keeps a `)` inside a quoted argument; text between calls refuses the list (#1063).
+
 ## 2.9.5
 - Skills and README describe `flutter_edge_ai_mediapipe` 2.0.0, the image-embedder connector.
 - A `.task` or `.bin` model with no engine: the error names MediaPipe's removal, or `fileType` for a `.litertlm` file.

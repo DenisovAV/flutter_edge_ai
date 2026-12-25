@@ -329,11 +329,23 @@ class McpClient {
 
   /// Parse a JSON-RPC response body that may be plain `application/json` or an
   /// SSE (`text/event-stream`) frame whose `data:` lines carry the JSON message.
+  ///
+  /// Decode SSE as UTF-8 regardless of the HTTP charset. Invalid UTF-8 is
+  /// reported as an [McpException].
   Map<String, dynamic> _parseRpcBody(http.Response response, String method) {
     final contentType = response.headers['content-type'] ?? '';
-    final raw = contentType.contains('text/event-stream')
-        ? _extractSseJson(response.body)
-        : response.body;
+    final String raw;
+    if (contentType.contains('text/event-stream')) {
+      try {
+        raw = _extractSseJson(utf8.decode(response.bodyBytes));
+      } on FormatException {
+        throw McpException(
+          'MCP "$method" returned an SSE body with invalid UTF-8.',
+        );
+      }
+    } else {
+      raw = response.body;
+    }
     if (raw.trim().isEmpty) {
       throw McpException('MCP "$method" returned an empty body.');
     }

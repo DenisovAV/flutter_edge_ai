@@ -183,16 +183,21 @@ class LlamaFunctionCallFormat extends FunctionCallFormat {
     final innerContent = listMatch.group(1)!;
     final results = <FunctionCallResponse>[];
 
-    // Match each function call: func_name(args)
-    final funcRegex = RegExp(r'(\w+)\(([^)]*)\)');
-    for (final match in funcRegex.allMatches(innerContent)) {
-      final name = match.group(1)!;
-      final argsStr = match.group(2)!;
+    // All or nothing: a call that does not parse in full, or other text
+    // between the calls, runs none of them, and the reply stays text.
+    var i = 0;
+    while (true) {
+      i = _skipSeparators(innerContent, i);
+      if (i == innerContent.length) break;
+      final open = _callOpen.matchAsPrefix(innerContent, i);
+      if (open == null) return [];
+      final close = _callClose(innerContent, open.end);
+      if (close < 0) return [];
 
-      final args = _parsePythonArgs(argsStr);
-      // All or nothing: a call that does not parse in full runs none of the
-      // turn's calls, and the reply stays text.
+      final name = open.group(1)!;
+      final args = _parsePythonArgs(innerContent.substring(open.end, close));
       if (args == null) return [];
+      i = close + 1;
       edgeAiLog(
         'LlamaFormat: Parsed function: $name($args)',
         level: EdgeAiLogLevel.verbose,
@@ -201,6 +206,33 @@ class LlamaFunctionCallFormat extends FunctionCallFormat {
     }
 
     return results;
+  }
+
+  static final _callOpen = RegExp(r'(\w+)\(');
+
+  /// An argument with a closed quoted value: `key="value"`, `key='value'`.
+  static final _quotedArg = RegExp(
+    r"""\s*\w+\s*=\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')""",
+  );
+
+  /// The index of the `)` that closes the call whose arguments start at
+  /// [start], or -1 when there is none. A `)` inside a [_quotedArg] does not
+  /// count. As in [_parsePythonArgs], a quote opens a value only right after
+  /// an argument's own `=`, not later inside an unquoted value.
+  static int _callClose(String text, int start) {
+    var i = start;
+    var atArgument = true;
+    while (i < text.length) {
+      final quoted = atArgument ? _quotedArg.matchAsPrefix(text, i) : null;
+      if (quoted != null) {
+        i = quoted.end;
+        continue;
+      }
+      if (text[i] == ')') return i;
+      atArgument = text[i] == ',';
+      i++;
+    }
+    return -1;
   }
 
   /// Parse Python-style keyword arguments: param="value", param2='value2'.

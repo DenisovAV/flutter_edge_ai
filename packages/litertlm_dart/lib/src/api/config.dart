@@ -605,7 +605,12 @@ final class ConversationConfig {
   /// `ConversationConfig.loraConfig`; null runs the base weights. Checked
   /// before the conversation is created: a file that does not exist, a model
   /// without LoRA inputs, an audio adapter without an audio encoder, an NPU
-  /// engine and the web are refused.
+  /// engine and the web are refused. Natively, the first conversation or
+  /// session of an engine with an adapter file activates it; an adapter
+  /// LiteRT-LM cannot activate (its tensors do not fit the model) is an
+  /// [ArgumentError] there and at every later conversation or session of
+  /// that engine with the file, because LiteRT-LM would crash on its second
+  /// use.
   ///
   /// Measured with a text adapter on macOS arm64 (CPU and Metal) and Android
   /// (Galaxy S24, Adreno; Pixel 8a, Mali; GPU and CPU), through this API and

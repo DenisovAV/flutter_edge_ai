@@ -785,6 +785,34 @@ _createConversationOffMainIsolate({
   });
 }
 
+/// Calls `litert_lm_conversation_get_token_count` on a spawned isolate and
+/// returns its failure, or null; see `LiteRtLmFfiClient.activateLora`.
+Future<String?> _tokenCountOffMainIsolate({
+  required int conversationAddr,
+  required LiteRtLmLibrary library,
+}) {
+  final isolateLogLevel = currentRuntimeLogLevel();
+  return libraryCallOffMainIsolate(() {
+    runtimeLogLevel = isolateLogLevel;
+    // Plain open: only called on a client whose engine is loaded.
+    final b = LiteRtLmBindings(openLiteRtLmLibrary(library));
+    b.litert_lm_clear_last_error();
+    try {
+      readLiteRtLmSize(
+        'litert_lm_conversation_get_token_count',
+        (out) => b.litert_lm_conversation_get_token_count(
+          Pointer.fromAddress(conversationAddr),
+          out,
+        ),
+        b.lastError,
+      );
+      return null;
+    } on LiteRtLmCallException catch (e) {
+      return '$e';
+    }
+  });
+}
+
 /// Calls `litert_lm_conversation_rewind_cancelled_turn` on a spawned isolate,
 /// for the reason given at [_createConversationOffMainIsolate]: it waits until
 /// the stopped send has ended and then prefills the stopped exchange. Returns
@@ -3231,6 +3259,54 @@ class LiteRtLmFfiClient {
     );
   }
 
+  /// Activates [loraPath] and [audioLoraPath] on this engine with a
+  /// throwaway conversation and deletes it: LiteRT-LM activates an audio
+  /// adapter when a conversation is created, and a text adapter at the
+  /// conversation's first use, which counting its tokens is. Throws what
+  /// LiteRT-LM reports when an adapter does not activate.
+  Future<void> activateLora({
+    String? loraPath,
+    String? audioLoraPath,
+    required Sampler sampling,
+  }) async {
+    final probe = await createConversationHandle(
+      sampling: sampling,
+      samplingExplicit: false,
+      multimodalOrder: MediaOrder.imagesAudioText,
+      filterChannelContent: false,
+      extras: ConversationExtras(
+        loraPath: loraPath,
+        audioLoraPath: audioLoraPath,
+      ),
+    );
+    try {
+      if (loraPath != null) {
+        probe._assertOpen();
+        await _activateTextLoraOn(probe._conversation!);
+      }
+    } finally {
+      await probe.close();
+    }
+  }
+
+  /// Counts [conv]'s tokens, which switches the executor to it and so
+  /// activates its text adapter, on a spawned isolate: a switch copies the
+  /// outgoing conversation's KV cache and the adapter's tensors are uploaded
+  /// in the same call. Under [_nativeMutex], as [_kvTokenCountOn], and with
+  /// [shutdown] held off until the spawned call returns, as [_sessionCall]:
+  /// the conversation and the engine must outlive it.
+  Future<void> _activateTextLoraOn(Pointer<LiteRtLmConversation> conv) =>
+      _guardCreate(
+        () => _protectNativeMutex(() async {
+          _liveBindingsFor(conv);
+          final failure = await _tokenCountOffMainIsolate(
+            conversationAddr: conv.address,
+            library: _library,
+          );
+          if (failure != null) throw LiteRtLmNativeException(failure);
+        }),
+      );
+
   /// Create a new conversation handle with optional system message and
   /// tools. Each call gives an independent native conversation; the caller
   /// owns the handle and must call [LiteRtLmConversationHandle.close].
@@ -5481,6 +5557,15 @@ class LiteRtLmFfiClient {
   /// is deliberate — the alternative is tearing down the engine underneath it —
   /// but it means [FfiInferenceModel.close] inherits the hang. There is no
   /// timeout escape hatch.
+  ///
+  /// So a native call on a live conversation or on the engine must go
+  /// through these guards, or shutdown can free what it uses:
+  /// [_protectNativeMutex] (it runs between turns, never beside another
+  /// native call), [_liveBindingsFor] right before the call (the conversation
+  /// and the engine are still alive), and, when the call awaits between that
+  /// check and its end (a spawned isolate), [_guardCreate] around it all,
+  /// which holds this shutdown off until it returns ([_sessionCall],
+  /// [_cloneOn], [_activateTextLoraOn]).
   Future<void> shutdown() async {
     _isShuttingDown = true;
     // A scoring run in flight stops at its next target instead of running all

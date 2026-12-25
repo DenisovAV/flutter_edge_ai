@@ -745,15 +745,16 @@ String? _dayError(int year, int month, int day) {
   return null;
 }
 
-/// The date and time fields of a string [DateTime.parse] accepts.
+/// The date, time and UTC offset fields of a string [DateTime.parse] accepts.
 final _isoFields = RegExp(
   r'^([+-]?\d{4,6})-?(\d\d)-?(\d\d)'
-  r'(?:[ T](\d\d)(?::?(\d\d)(?::?(\d\d)([.,]\d+)?)?)?)?',
+  r'(?:[ T](\d\d)(?::?(\d\d)(?::?(\d\d)([.,]\d+)?)?)?'
+  r'(?: ?([zZ]|[+-](\d\d)(?::?(\d\d))?))?)?$',
 );
 
-/// A reason when [value], which [DateTime.parse] accepts, names a date or time
-/// that does not exist, else null: `DateTime` would roll February 29, 2027
-/// into March 1. Exactly 24:00 is the end of the day in ISO-8601.
+/// A reason when [value] names an invalid date, time or UTC offset, else null.
+/// [DateTime.parse] normalizes out-of-range fields, so validate them as written.
+/// Exactly 24:00 is the end of the day in ISO-8601.
 String? _isoRangeError(String value) {
   final match = _isoFields.firstMatch(value)!;
   int field(int group) => int.parse(match[group] ?? '0');
@@ -771,6 +772,9 @@ String? _isoRangeError(String value) {
   if ((hour > 23 && !endOfDay) || minute > 59 || second > 59) {
     String p(int v) => v.toString().padLeft(2, '0');
     return 'time ${p(hour)}:${p(minute)}:${p(second)}$fraction does not exist.';
+  }
+  if (field(9) > 23 || field(10) > 59) {
+    return 'UTC offset ${match[8]} does not exist.';
   }
   return null;
 }

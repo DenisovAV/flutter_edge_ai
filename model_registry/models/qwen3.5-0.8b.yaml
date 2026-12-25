@@ -2,8 +2,9 @@
 # Added 2026-11-29 (#865). The default is the LiteRT-LM 0.20 export
 # (`_mixed48_h1024`, CPU only); `_int8_gpu_composite_v0190` is left out because the
 # LiteRT pin includes LiteRT #11565, with which the card reports the file is
-# refused on the GPU. Function calls stay off: core sends Qwen3.5 a JSON tools
-# prompt, not the model's own `<function=...>` format. Every build defaults to
+# refused on the GPU. Function calls are on for `mixed48-h1024` and `dynamic-wi8`,
+# whose tools LiteRT-LM renders and parses in the model's own `<function=...>`
+# format (B111, 2026-12-25); `vl-int8` keeps them off. Every build defaults to
 # the CPU. `vl-int8` is listed before `dynamic-wi8`, so a GPU request on
 # Android gets the build that runs there. Without `LiteRtLmEngine(
 # thinkingTokenBudget:)` a thought can run past 2048 tokens with no answer
@@ -37,6 +38,13 @@ variants:
     sha256: 61c65dbcaa86461184df1b60a82941c5d3e65fb535411d1b2192ccf222e98b35
     size: 486539264
     install_filename: Qwen3.5-0.8B_mixed48_h1024.litertlm
+  # Tool calls run by LiteRT-LM (bundle_native_tools.dart), measured on
+  # macOS CPU and Metal 2026-12-25 (B111).
+  capabilities:
+    image: false
+    audio: false
+    function_calls: true
+    thinking: true
   withhold_backends:
     gpu:
       reason: On native-v0.20.1-a both Linux GPUs answer in unrelated text (RTX 3050 in both probes; Intel ADL GT2 in one of two, 2026-12-07 and 12-08); on native-v0.20.0 the vivo Adreno 616 did too, and float32 was wrong on all three GPUs. Not run on Metal or D3D12.
@@ -65,3 +73,10 @@ variants:
     sha256: 63f10ec01fcc6b8fbe36612658593ae99c2b369cada6558f6e18b28ca01824c4
     size: 790659072
     install_filename: Qwen3.5-0.8B_dynamic_wi8_afp32.litertlm
+  # Tool calls run by LiteRT-LM (bundle_native_tools.dart), measured on
+  # macOS CPU and Metal 2026-12-25 (B111).
+  capabilities:
+    image: false
+    audio: false
+    function_calls: true
+    thinking: true

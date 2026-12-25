@@ -14,12 +14,16 @@ and then continue the conversation with the result.
 
 ### Models with function calling support
 
-A call takes one of two paths, chosen from `modelType` and the file type:
+A call takes one of two paths, chosen from `modelType`, the file type and, on
+native LiteRT-LM, the model file itself:
 
 - **The runtime's own tool path** — **Gemma 4** (E2B, E4B) and **FunctionGemma
-  270M** on a `.litertlm`: the declarations reach LiteRT-LM as structured data
-  and the calls come back parsed (see
-  [Who renders the declarations](#who-renders-the-declarations)). A `.gguf`
+  270M** on a `.litertlm`, and natively the `.litertlm` builds of **Qwen3.5
+  0.8B**, **Qwen2.5 1.5B**, **LFM2.5 1.2B** (Instruct, Thinking), **LFM2.5
+  350M**, **LFM2 700M** and **LFM2.5 2.6B** listed in
+  [Who renders the declarations](#who-renders-the-declarations): the
+  declarations reach LiteRT-LM as structured data and the calls come back
+  parsed. A `.gguf`
   through [llama.cpp](/docs/llama) takes this path too, when the model's chat
   template supports tools.
 - **Prompt-based** — every other model, in a chat created with
@@ -29,8 +33,9 @@ A call takes one of two paths, chosen from `modelType` and the file type:
   prompt and parses the calls back out of the text. For example:
   - **Gemma 3n E4B** — on the downloadable E4B `.litertlm` build; not on E2B.
   - **DeepSeek R1** — function calling + thinking mode.
-  - **Qwen 2.5 1.5B** (`.litertlm`) and **Qwen3 0.6B** (`.litertlm` — use
-    `Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm`).
+  - **Qwen3 0.6B** (`.litertlm` — use
+    `Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm`), and the bundles above on the
+    web.
   - **Phi-4 Mini**.
   - The [Built-in AI](#built-in-ai-os-models) OS models.
 
@@ -40,7 +45,8 @@ See [Models](/docs/models) for which models declare function calling.
 
 - **Gemma 3 270M** — text generation only.
 - **Gemma 3 1B** — text generation only.
-- **LFM2.5 230M (Liquid AI)** — text generation only.
+- **LFM2.5 230M (Liquid AI)** — text generation only; the other LFM2 and
+  LFM2.5 text models above call tools.
 - **SmolLM3 3B** — text generation with reasoning, no function calling.
 - **Phi-4 Mini Reasoning** — reasoning model, no function calling.
 - **FastVLM 0.5B** — vision model, no function calling.
@@ -53,9 +59,9 @@ See [Models](/docs/models) for which models declare function calling.
 If you pass `tools` with `supportsFunctionCalls: false`, the chat logs a warning
 (debug builds only), does not write them into the prompt and does not parse
 calls out of the reply — the model still works normally for text generation.
-Gemma 4 and FunctionGemma on a `.litertlm` are the exception: there the
-declarations still reach LiteRT-LM, though the chat still does not parse the
-calls. A `.gguf` model is the other: its tools are on unless
+Gemma 4 and FunctionGemma on a `.litertlm`, and natively the bundles LiteRT-LM
+runs tools for (see below), are the exception: there the declarations still
+reach LiteRT-LM, though the chat still does not parse the calls. A `.gguf` model is the other: its tools are on unless
 `supportsFunctionCalls` is `false`, and `false` drops them with no warning.
 Pass `supportsFunctionCalls: true` to `openChat` for models that
 support it.
@@ -77,8 +83,9 @@ agent chaining is **not** supported on Web.
 Describe each function as a `Tool` — a `name`, a `description`, and a
 JSON-Schema `parameters` map — then pass the list to `openChat` together
 with `supportsFunctionCalls: true`. `openSession` also
-takes `tools:`, and the two passthrough families read them there, through the
-runtime's own tool path: Gemma 4 and FunctionGemma on a `.litertlm`. For every
+takes `tools:`, and the models on the runtime's own tool path read them there:
+Gemma 4 and FunctionGemma on a `.litertlm`, and natively the bundles listed in
+[Who renders the declarations](#who-renders-the-declarations). For every
 other model it is the chat that puts the tools into the prompt and parses the
 calls back out, so use the chat API:
 
@@ -165,6 +172,17 @@ On a `.litertlm`, both Gemma 4 and FunctionGemma go through LiteRT-LM's own tool
 path: the declarations travel to the runtime as structured data, the call comes
 back parsed, and the result of a turn goes back as one role-`tool` message that
 continues the same model turn.
+
+Natively, so do the `.litertlm` builds whose model type and prompt template the
+engine has measured: Qwen3.5 0.8B (`mixed48-h1024`, `dynamic-wi8`), Qwen2.5 1.5B
+Instruct, and the `int4_v0200` builds of LFM2.5 1.2B Instruct and Thinking,
+LFM2.5 350M, LFM2 700M and LFM2.5 2.6B. The engine reads this from the file, so
+`modelType` does not change it. On those builds a call the runtime cannot parse
+fails the turn with an error (the chat goes on), arguments are not checked
+against the schema, a call written inside a thought is not parsed, and
+`ToolChoice.required` keeps the JSON tools prompt, because LiteRT-LM constrains
+decoding only for the Gemma families; a tool choice for one message is refused.
+On the web they keep the JSON tools prompt.
 
 Where a call comes back as text rather than structured `tool_calls` — the web
 SDK, or a `.litertlm` exported without the FunctionGemma model type, whose

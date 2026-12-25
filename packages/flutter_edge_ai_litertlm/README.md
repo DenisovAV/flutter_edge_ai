@@ -189,11 +189,35 @@ try {
   images, is an `ArgumentError` when the session opens.
 - The web and other model families refuse a budget with `UnsupportedError`.
 
+## Tool calls run by LiteRT-LM
+
+On these models LiteRT-LM renders the tools with the model's own template and
+parses the calls itself; the chat reads them from the runtime's reply:
+
+- Gemma 4 and FunctionGemma, by `modelType`.
+- Natively, these bundles, read from the file (its model type and prompt
+  template are on a measured list): Qwen3.5 0.8B (`mixed48-h1024`,
+  `dynamic-wi8`), Qwen2.5 1.5B Instruct, LFM2.5 1.2B Instruct and Thinking,
+  LFM2.5 350M, LFM2 700M and LFM2.5 2.6B (the `int4_v0200` builds).
+
+Every other model, Qwen3 0.6B included, and these bundles on the web get core's
+JSON tools prompt. On the bundles above:
+
+- A call the runtime cannot parse fails the turn (`Stream error:
+  INVALID_ARGUMENT: Failed to parse tool calls …`); the next message works.
+- The runtime does not check arguments against the tool's schema: a value of
+  another type can reach `onToolCall`.
+- A call the model writes inside its thought is not parsed.
+- `ToolChoice.required` on the chat keeps core's JSON tools prompt, because
+  LiteRT-LM constrains no other family; a tool choice for one message is
+  refused.
+
 ## Tool choice
 
 `openChat(toolChoice:)` (and the legacy `createChat`) reaches LiteRT-LM on the
-models whose tools it renders, Gemma 4 and FunctionGemma. For the others core's
-own tools prompt carries it. On Gemma 4 and FunctionGemma:
+models whose tools it renders: Gemma 4 and FunctionGemma, and `none` on the
+bundles above. For the others core's own tools prompt carries it. On Gemma 4
+and FunctionGemma:
 
 - **`ToolChoice.required`** goes with each user message, so the model calls a
   tool; the message that answers a tool call goes without it.

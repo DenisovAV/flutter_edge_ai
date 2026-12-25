@@ -237,6 +237,7 @@ void main() {
       },
     ),
     ('a missing definition', {r'$ref': r'#/$defs/Gone'}),
+    ('a definition reference with invalid UTF-8', {r'$ref': r'#/$defs/%FF'}),
     ('a reference outside the document', {r'$ref': 'other.json#/Recipe'}),
     (
       'a reference with a keyword beside it',

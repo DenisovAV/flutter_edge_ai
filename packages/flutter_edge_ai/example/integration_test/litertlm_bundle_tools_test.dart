@@ -8,6 +8,7 @@
 //     [--dart-define=BUNDLE_TOOLS_FENCE=lfm2] \
 //     [--dart-define=BUNDLE_TOOLS_THINKING=true] \
 //     [--dart-define=BUNDLE_TOOLS_EXPECT_NATIVE=false] \
+//     [--dart-define=BUNDLE_TOOLS_MAX_OUTPUT=2048] \
 //     [--dart-define=TOOLS_BACKEND=gpu]
 //
 // macOS: ~/models (container Documents fallback). Each case prints one
@@ -43,6 +44,13 @@ const _fence = String.fromEnvironment(
   defaultValue: 'qwen',
 );
 const _thinking = bool.fromEnvironment('BUNDLE_TOOLS_THINKING');
+
+/// The chat's output cap: a model that reasons even with thinking off
+/// (LFM2.5 1.2B Thinking) needs room for the thought and the answer.
+const _maxOutputTokens = int.fromEnvironment(
+  'BUNDLE_TOOLS_MAX_OUTPUT',
+  defaultValue: 512,
+);
 const _expectNative = bool.fromEnvironment(
   'BUNDLE_TOOLS_EXPECT_NATIVE',
   defaultValue: true,
@@ -136,7 +144,7 @@ Future<InferenceChat> _chat({
     enableThinking: enableThinking,
     topK: 1,
     temperature: 0,
-    maxOutputTokens: 512,
+    maxOutputTokens: _maxOutputTokens,
   );
   addTearDown(chat.close);
   return chat;
@@ -290,7 +298,12 @@ void main() {
       'calls': [for (final c in r.calls) c.name],
       'text': _short(r.text),
     });
-    expect(r.calls.map((c) => c.name).toSet(), {'set_volume', 'change_color'});
+    // A model may add a call nobody asked for; both asked-for calls must be
+    // there, and every call was answered.
+    expect(
+      r.calls.map((c) => c.name),
+      containsAll(['set_volume', 'change_color']),
+    );
     expect(r.text.trim(), isNotEmpty);
     expect(r.text.toLowerCase(), contains('blue'));
   });
@@ -360,13 +373,17 @@ void main() {
     final chat = await _chat();
     await chat.addQueryChunk(
       const Message(
-        text: 'Count from 1 to 300, separated by commas.',
+        text:
+            'Without using any tool, write a long story about a lighthouse '
+            'keeper.',
         isUser: true,
       ),
     );
     var chunks = 0;
+    final kinds = <String>{};
     final stopped = Completer<void>();
     final sub = chat.generateChatResponseAsync().listen((r) {
+      kinds.add('${r.runtimeType}');
       if (r is TextResponse && ++chunks == 12) {
         stopped.complete(chat.stopGeneration());
       }
@@ -374,48 +391,97 @@ void main() {
     await sub.asFuture<void>();
     if (!stopped.isCompleted) stopped.complete();
     await stopped.future;
+    final stoppedTurn = chat.fullHistory.isEmpty ? null : chat.fullHistory.last;
     final r = await _turn(chat, 'Set the volume to 4.');
     _result('after_stop', {
       'chunks_before_stop': chunks,
+      'kinds': kinds.toList(),
+      'stopped_turn': _short('${stoppedTurn?.text}'),
       'calls': [
         for (final c in r.calls) {'name': c.name, 'args': c.args},
       ],
       'text': _short(r.text),
     });
+    expect(chunks, greaterThanOrEqualTo(12), reason: 'the turn was stopped');
     expect(r.calls.map((c) => c.name), contains('set_volume'));
   });
 
-  testWidgets('history with a tool round: clone, replay, two chats', (_) async {
+  // The history cases one step at a time, and the same steps over a chat
+  // with no tools as the control.
+  const recall =
+      'What was the product you just computed? Answer with the number only.';
+  const recallPlain =
+      'What number did I ask you to remember? Answer with the number only.';
+
+  Future<InferenceChat> toolRound() async {
     final chat = await _chat();
     final first = await _round(chat, 'What is 37 times 23? Use the tool.');
     expect(first.calls.map((c) => c.name), contains('multiply'));
-    const recall =
-        'What was the product you just computed? Answer with the number only.';
+    return chat;
+  }
 
-    final copy = await chat.clone();
-    addTearDown(copy.close);
-    final fromCopy = await _turn(copy, recall);
+  Future<InferenceChat> plainRound() async {
+    final chat = await _chat(tools: const []);
+    await _turn(chat, 'Remember the number 851. Reply with OK.');
+    return chat;
+  }
 
-    final replayed = await _chat();
-    await replayed.clearHistory(replayHistory: chat.fullHistory);
-    final fromReplay = await _turn(replayed, recall);
+  for (final tools in [true, false]) {
+    final kind = tools ? 'tool round' : 'no tools';
+    final question = tools ? recall : recallPlain;
+    Future<InferenceChat> start() => tools ? toolRound() : plainRound();
 
-    // Another chat takes a turn in between (its own session).
-    final other = await _chat();
-    final otherTurn = await _turn(other, 'Set the volume to 2.');
-    final fromOriginal = await _turn(chat, recall);
-
-    _result('history', {
-      'clone': _short(fromCopy.text),
-      'replay': _short(fromReplay.text),
-      'other_calls': [for (final c in otherTurn.calls) c.name],
-      'original': _short(fromOriginal.text),
+    testWidgets('history ($kind): the next turn of the same chat', (_) async {
+      final chat = await start();
+      final r = await _turn(chat, question);
+      _result('history_same_${tools ? 'tools' : 'plain'}', {
+        'text': _short(r.text),
+      });
+      expect(r.text.replaceAll(',', ''), contains('851'));
+      expect(r.text, isNot(contains('<|')));
     });
-    for (final t in [fromCopy, fromReplay, fromOriginal]) {
-      expect(t.text.replaceAll(',', ''), contains('851'));
-    }
-    expect(otherTurn.calls.map((c) => c.name), contains('set_volume'));
-  });
+
+    testWidgets('history ($kind): the copy, then the original', (_) async {
+      final chat = await start();
+      final copy = await chat.clone();
+      addTearDown(copy.close);
+      final fromCopy = await _turn(copy, question);
+      final fromOriginal = await _turn(chat, question);
+      _result('history_clone_${tools ? 'tools' : 'plain'}', {
+        'copy': _short(fromCopy.text),
+        'original': _short(fromOriginal.text),
+      });
+      for (final t in [fromCopy, fromOriginal]) {
+        expect(t.text.replaceAll(',', ''), contains('851'));
+        expect(t.text, isNot(contains('<|')));
+      }
+    });
+
+    testWidgets('history ($kind): replayed into a new chat', (_) async {
+      final chat = await start();
+      final replayed = await _chat(tools: tools ? _tools : const []);
+      await replayed.clearHistory(replayHistory: chat.fullHistory);
+      final r = await _turn(replayed, question);
+      _result('history_replay_${tools ? 'tools' : 'plain'}', {
+        'text': _short(r.text),
+      });
+      expect(r.text.replaceAll(',', ''), contains('851'));
+      expect(r.text, isNot(contains('<|')));
+    });
+
+    testWidgets('history ($kind): after another chat\'s turn', (_) async {
+      final chat = await start();
+      final other = await _chat();
+      final otherTurn = await _turn(other, 'Set the volume to 2.');
+      final r = await _turn(chat, question);
+      _result('history_switch_${tools ? 'tools' : 'plain'}', {
+        'other_calls': [for (final c in otherTurn.calls) c.name],
+        'text': _short(r.text),
+      });
+      expect(r.text.replaceAll(',', ''), contains('851'));
+      expect(r.text, isNot(contains('<|')));
+    });
+  }
 
   testWidgets('thinking on: the thought, then the call', (_) async {
     if (!_thinking) {

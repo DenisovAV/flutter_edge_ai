@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'embedding_models_screen.dart';
 import 'memory_chat/memory_chat_app.dart';
 import 'memory_chat/memory_chat_controller.dart';
 import 'memory_chat/memory_chat_recall.dart';
 import 'memory_chat/memory_chat_transcripts.dart';
+import 'model_selection_screen.dart';
 
 /// Memory chat: a chat that remembers earlier conversations.
 ///
@@ -19,13 +21,23 @@ import 'memory_chat/memory_chat_transcripts.dart';
 ///
 /// Uses the active language model and the active embedding model.
 class MemoryChatScreen extends StatefulWidget {
-  const MemoryChatScreen({super.key, this.open, this.close});
+  const MemoryChatScreen({
+    super.key,
+    this.open,
+    this.close,
+    this.openModelList,
+  });
 
   /// Defaults to [openMemoryChat].
   final Future<MemoryChatController> Function()? open;
 
   /// Defaults to [closeMemoryChat].
   final Future<void> Function(MemoryChatController controller)? close;
+
+  /// Opens the model list that fixes [missing]. Defaults to pushing the
+  /// app's list screen.
+  final Future<void> Function(BuildContext context, MemoryChatMissing missing)?
+  openModelList;
 
   @override
   State<MemoryChatScreen> createState() => _MemoryChatScreenState();
@@ -48,24 +60,56 @@ class _MemoryChatScreenState extends State<MemoryChatScreen> {
   }
 
   Future<void> _open() async {
+    if (_error != null) setState(() => _error = null);
+    final MemoryChatController controller;
     try {
-      final controller = await (widget.open ?? openMemoryChat)();
-      if (!mounted) {
-        await (widget.close ?? closeMemoryChat)(controller);
-        return;
-      }
-      setState(() => _controller = controller);
+      controller = await (widget.open ?? openMemoryChat)();
     } catch (e) {
-      if (mounted) setState(() => _error = e);
+      if (mounted) {
+        setState(() => _error = e);
+      } else {
+        debugPrint('[Memory chat] open failed after the screen was left: $e');
+      }
+      return;
     }
+    if (!mounted) {
+      _closeInBackground(controller);
+      return;
+    }
+    setState(() => _controller = controller);
+  }
+
+  /// Closes [controller] without a screen to report to: its error is
+  /// printed, never dropped.
+  void _closeInBackground(MemoryChatController controller) {
+    unawaited(
+      (widget.close ?? closeMemoryChat)(
+        controller,
+      ).catchError((Object e) => debugPrint('[Memory chat] close failed: $e')),
+    );
+  }
+
+  Future<void> _chooseModel(MemoryChatMissing missing) async {
+    final open = widget.openModelList;
+    if (open != null) {
+      await open(context, missing);
+    } else {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => switch (missing) {
+            MemoryChatMissing.embedder => const EmbeddingModelsScreen(),
+            MemoryChatMissing.languageModel => const ModelSelectionScreen(),
+          },
+        ),
+      );
+    }
+    if (mounted) await _open();
   }
 
   @override
   void dispose() {
     final controller = _controller;
-    if (controller != null) {
-      unawaited((widget.close ?? closeMemoryChat)(controller));
-    }
+    if (controller != null) _closeInBackground(controller);
     _input.dispose();
     _scroll.dispose();
     super.dispose();
@@ -92,7 +136,11 @@ class _MemoryChatScreenState extends State<MemoryChatScreen> {
           if (mounted) setState(() => _partial = partial);
         },
       );
+    } on MemoryChatTurnNotKeptException catch (e) {
+      _snack('$e');
     } catch (e) {
+      // Nothing of the turn was kept: give the text back.
+      if (mounted && _input.text.isEmpty) _input.text = text;
       _snack('The reply failed: $e');
     } finally {
       if (mounted) {
@@ -125,11 +173,14 @@ class _MemoryChatScreenState extends State<MemoryChatScreen> {
     final controller = _controller;
     if (controller == null || _busy) return;
     final List<SavedConversation> saved;
+    setState(() => _busy = true);
     try {
       saved = await controller.transcripts.list();
     } catch (e) {
       _snack('Could not read the saved conversations: $e');
       return;
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
     if (!mounted) return;
     await showModalBottomSheet<void>(
@@ -157,7 +208,11 @@ class _MemoryChatScreenState extends State<MemoryChatScreen> {
                         unawaited(_run(() => controller.open(conversation.id)));
                       },
                       trailing: IconButton(
-                        tooltip: 'Delete and forget',
+                        // Memory is per embedding space: another embedding
+                        // model's index keeps what it remembered.
+                        tooltip:
+                            'Delete and forget (in the active embedding '
+                            "model's memory)",
                         icon: const Icon(Icons.delete_outline),
                         onPressed: () {
                           Navigator.of(sheet).pop();
@@ -204,12 +259,7 @@ class _MemoryChatScreenState extends State<MemoryChatScreen> {
         ],
       ),
       body: switch ((controller, _error)) {
-        (_, final Object error) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text('$error', textAlign: TextAlign.center),
-          ),
-        ),
+        (_, final Object error) => _setupError(error),
         (null, _) => const Center(child: CircularProgressIndicator()),
         (final MemoryChatController controller, _) => Column(
           children: [
@@ -220,6 +270,34 @@ class _MemoryChatScreenState extends State<MemoryChatScreen> {
       },
     );
   }
+
+  Widget _setupError(Object error) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('$error', textAlign: TextAlign.center),
+          const SizedBox(height: 16),
+          if (error case MemoryChatSetupException(:final missing))
+            FilledButton(
+              key: const Key('memory-chat-choose-model'),
+              onPressed: () => _chooseModel(missing),
+              child: Text(switch (missing) {
+                MemoryChatMissing.embedder => 'Open Embedding Models',
+                MemoryChatMissing.languageModel => 'Open Inference Models',
+              }),
+            )
+          else
+            FilledButton(
+              key: const Key('memory-chat-retry'),
+              onPressed: _open,
+              child: const Text('Try again'),
+            ),
+        ],
+      ),
+    ),
+  );
 
   Widget _transcript(MemoryChatController controller) {
     final turns = controller.turns;

@@ -1,8 +1,10 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_rag/flutter_edge_ai_rag.dart';
 import 'package:flutter_edge_ai_sqlite/flutter_edge_ai_sqlite.dart';
 
 import '../gemma_bootstrap.dart' show exampleRag;
+import '../models/embedding_model.dart' show embedderBackendForProfile;
 import '../multimodal_rag/multimodal_rag_platform.dart' show isIosSimulator;
 import '../rag_demo/rag_storage_location.dart';
 import '../utils/installed_model_lookup.dart';
@@ -12,28 +14,50 @@ import 'memory_chat_transcripts.dart';
 
 /// What the screen needs that is missing, said to the user.
 final class MemoryChatSetupException implements Exception {
-  const MemoryChatSetupException(this.message);
+  const MemoryChatSetupException(this.message, {required this.missing});
 
   final String message;
+
+  /// The model list that fixes it.
+  final MemoryChatMissing missing;
 
   @override
   String toString() => message;
 }
 
+enum MemoryChatMissing { languageModel, embedder }
+
+/// The longest reply, in tokens: recalled replies go back into prompts.
+const kMemoryChatMaxOutputTokens = 256;
+
+/// For a model outside the catalog, as the Knowledge screen's defines:
+/// `cpu`, `gpu` or `npu`, and the context window (else 4096).
+const _llmBackendDefine = String.fromEnvironment('MEMORY_CHAT_LLM_BACKEND');
+const _llmMaxTokensDefine = int.fromEnvironment('MEMORY_CHAT_LLM_MAX_TOKENS');
+
+/// The close of the screen that was left last, which the next open waits
+/// for: the web SQLite store refuses a location that is still open.
+Future<void>? _closing;
+
 /// The screen's chat, memory and saved transcripts, over the active language
-/// model and the active embedding model. [MemoryChatController.chat] and
-/// [MemoryChatController.memory]'s index belong to the caller, who closes
-/// them ([closeMemoryChat]).
+/// model and the active embedding model. The caller closes them with
+/// [closeMemoryChat].
 Future<MemoryChatController> openMemoryChat() async {
+  if (_closing case final closing?) {
+    // Its error was the closing screen's to report.
+    await closing.catchError((_) {});
+  }
   if (!FlutterEdgeAi.hasActiveModel()) {
     throw const MemoryChatSetupException(
       'No language model is active. Pick one under Inference Models.',
+      missing: MemoryChatMissing.languageModel,
     );
   }
   if (FlutterEdgeAi.activeEmbedderSpec == null) {
     throw const MemoryChatSetupException(
       'No embedding model is active. Install one under Embedding Models '
       '(EmbeddingGemma 2 Text 270M is enough).',
+      missing: MemoryChatMissing.embedder,
     );
   }
   final profileId = await activeEmbeddingProfileId();
@@ -41,6 +65,7 @@ Future<MemoryChatController> openMemoryChat() async {
     throw const MemoryChatSetupException(
       "The active embedding model is not one of the example's, so its "
       'embedding space has no name. Pick one under Embedding Models.',
+      missing: MemoryChatMissing.embedder,
     );
   }
 
@@ -53,28 +78,47 @@ Future<MemoryChatController> openMemoryChat() async {
       filterSchema: kMemoryChatFilterSchema,
       enableTextSearch: true,
     ),
-    embedder: FlutterEdgeAiActiveEmbedder(profileId: profileId),
+    embedder: FlutterEdgeAiActiveEmbedder(
+      profileId: profileId,
+      preferredBackend: embedderBackendForProfile(profileId),
+    ),
   );
   try {
     final chat = await _openChat();
     return MemoryChatController(
-      chat: chat,
+      chat: InferenceChatModel(chat),
       memory: MemoryChatRecall(index),
       transcripts: MemoryChatTranscripts(const PreferencesMemoryChatStore()),
     );
   } catch (_) {
-    await index.dispose();
+    await _disposeKeepingFirstError(index);
     rethrow;
   }
 }
 
-/// Closes what [openMemoryChat] opened. The language model stays loaded: it
-/// is the app's active model.
-Future<void> closeMemoryChat(MemoryChatController controller) async {
-  try {
-    await controller.chat.close();
-  } finally {
+/// Closes what [openMemoryChat] opened: the chat, then the index. The
+/// language model stays loaded, as the app's active model. Both are closed
+/// when the first fails, and the first error is the one thrown.
+Future<void> closeMemoryChat(MemoryChatController controller) {
+  Future<void> close() async {
+    try {
+      await controller.chat.close();
+    } catch (_) {
+      await _disposeKeepingFirstError(controller.memory.index);
+      rethrow;
+    }
     await controller.memory.index.dispose();
+  }
+
+  return _closing = close();
+}
+
+/// Disposes [index] after another failure, which stays the one thrown.
+Future<void> _disposeKeepingFirstError(RagIndex index) async {
+  try {
+    await index.dispose();
+  } catch (e) {
+    debugPrint('[Memory chat] the index did not close either: $e');
   }
 }
 
@@ -84,20 +128,46 @@ Future<InferenceChat> _openChat() async {
     InferenceMatch(:final model) => model,
     _ => null,
   };
+  if (kIsWeb) await _releaseVisionEncoder();
+  // The model list's parameters, so a model it loaded is reused, not
+  // rebuilt (a vision model too: this screen sends text only).
   final inference = await FlutterEdgeAi.getActiveModel(
-    maxTokens: model?.maxTokens ?? 4096,
+    maxTokens: _llmMaxTokensDefine > 0
+        ? _llmMaxTokensDefine
+        : model?.maxTokens ?? 4096,
     preferredBackend: await isIosSimulator()
         ? PreferredBackend.cpu
-        : model?.preferredBackend,
+        : switch (_llmBackendDefine) {
+            'cpu' => PreferredBackend.cpu,
+            'gpu' => PreferredBackend.gpu,
+            'npu' => PreferredBackend.npu,
+            _ => model?.preferredBackend,
+          },
+    supportImage: model?.supportImage ?? false,
+    supportAudio: model?.supportAudio ?? false,
+    maxNumImages: model?.maxNumImages,
   );
   return inference.openChat(
     temperature: model?.temperature,
     topK: model?.topK,
     topP: model?.topP,
     modelType: model?.modelType,
+    maxOutputTokens: kMemoryChatMaxOutputTokens,
     systemInstruction:
         'You are a helpful assistant. A message may start with notes from '
         'earlier conversations with the same user; use them when they '
         'answer the question, and do not mention them otherwise.',
   );
+}
+
+/// On the web, EmbeddingGemma 2's vision encoder and a `.litertlm` language
+/// model do not fit in the page's memory together: an embedder another
+/// screen loaded with images is closed, and recall loads it again for text
+/// alone (as the Knowledge screen does).
+Future<void> _releaseVisionEncoder() async {
+  final embedder = FlutterEdgeAiPlugin.instance.initializedEmbeddingModel;
+  if (embedder == null || embedder.isClosed) return;
+  if (!embedder.modalities.contains(EmbeddingModality.image)) return;
+  debugPrint('[Memory chat] web: releasing the vision encoder for the LLM');
+  await embedder.close();
 }

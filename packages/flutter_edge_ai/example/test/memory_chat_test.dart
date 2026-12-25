@@ -1,9 +1,12 @@
 // The Memory chat screen's logic: recall of earlier conversations through
 // hybrid search over the real SQLite store (package:sqlite3, FTS5 and the
-// vec0 loadable) with a fake embedder, and its saved transcripts.
+// vec0 loadable) with a fake embedder, the controller over a fake chat, the
+// saved transcripts, and the screen's setup error.
 //
 //   flutter test test/memory_chat_test.dart
 
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -13,30 +16,34 @@ import 'package:flutter_edge_ai/engine_io.dart'
         hostNativeDirName,
         hostNativeLibraryCandidates,
         hostNativeLibraryFileName;
-import 'package:flutter_edge_ai/flutter_edge_ai.dart' show Message;
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_edge_ai/flutter_edge_ai.dart'
+    show Message, MessageTranscriptCodec, ModelResponse, TextResponse;
+import 'package:flutter_edge_ai_example/memory_chat/memory_chat_app.dart'
+    show MemoryChatMissing, MemoryChatSetupException;
+import 'package:flutter_edge_ai_example/memory_chat/memory_chat_controller.dart';
 import 'package:flutter_edge_ai_example/memory_chat/memory_chat_recall.dart';
 import 'package:flutter_edge_ai_example/memory_chat/memory_chat_transcripts.dart';
+import 'package:flutter_edge_ai_example/memory_chat_screen.dart';
 import 'package:flutter_edge_ai_rag/flutter_edge_ai_rag.dart';
 import 'package:flutter_edge_ai_sqlite/flutter_edge_ai_sqlite.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// The vec0 loadable the SQLite package's hook fetched (`flutter test` does
-/// not bundle native assets), or null.
-String? get _vec0 {
+/// Where the vec0 loadable is looked for (`flutter test` does not bundle
+/// native assets): \$VEC0_DYLIB, a local prebuilt, the hook's cache.
+List<String> get _vec0Candidates {
   final host = hostNativeDirName();
   final name = hostNativeLibraryFileName('vec0');
-  return firstExistingPath(
-    hostNativeLibraryCandidates(
-      libFileName: name,
-      envOverride: Platform.environment['VEC0_DYLIB'],
-      cacheNamespace: 'sqlite_vec',
-      relativePaths: host == null
-          ? const []
-          : [
-              'packages/flutter_edge_ai_sqlite/native/sqlite_vec/prebuilt/'
-                  '$host/$name',
-            ],
-    ),
+  return hostNativeLibraryCandidates(
+    libFileName: name,
+    envOverride: Platform.environment['VEC0_DYLIB'],
+    cacheNamespace: 'sqlite_vec',
+    relativePaths: host == null
+        ? const []
+        : [
+            'packages/flutter_edge_ai_sqlite/native/sqlite_vec/prebuilt/'
+                '$host/$name',
+          ],
   );
 }
 
@@ -47,6 +54,9 @@ final class _WordEmbedder implements RagEmbedder {
   var documents = 0;
   var queries = 0;
 
+  /// Makes the next document embeddings fail, as a closed embedder does.
+  Object? failDocuments;
+
   @override
   Future<EmbeddingProfile> resolveProfile() async =>
       EmbeddingProfile(id: 'memory-chat-test-words-v1', dimension: _dimension);
@@ -56,6 +66,7 @@ final class _WordEmbedder implements RagEmbedder {
 
   @override
   Future<List<double>> embedDocument(EmbeddingInput document) async {
+    if (failDocuments case final error?) throw error;
     documents++;
     return _embed(document.text!);
   }
@@ -88,6 +99,44 @@ final class _WordEmbedder implements RagEmbedder {
   }
 }
 
+/// A chat that answers with [replies] in order, or throws [failWith], and
+/// records what the controller did to it.
+final class _FakeChat implements MemoryChatModel {
+  final replies = <String>[];
+  Object? failWith;
+  Object? failReplayWith;
+  final queries = <String>[];
+
+  /// Each clearHistory call's replay (null for none).
+  final replays = <List<Message>?>[];
+  var closed = false;
+
+  @override
+  Future<void> addQuery(Message message) async {
+    expect(message.isUser, isTrue);
+    queries.add(message.text);
+  }
+
+  @override
+  Stream<ModelResponse> generateChatResponseAsync() async* {
+    if (failWith case final error?) throw error;
+    for (final word in replies.removeAt(0).split(' ')) {
+      yield TextResponse('$word ');
+    }
+  }
+
+  @override
+  Future<void> clearHistory({List<Message>? replayHistory}) async {
+    replays.add(replayHistory);
+    if (failReplayWith case final error? when replayHistory != null) {
+      throw error;
+    }
+  }
+
+  @override
+  Future<void> close() async => closed = true;
+}
+
 final class _MemoryStore implements MemoryChatKeyValueStore {
   final values = <String, String>{};
 
@@ -102,11 +151,18 @@ final class _MemoryStore implements MemoryChatKeyValueStore {
 }
 
 void main() {
-  final vec0 = _vec0;
-  final skip = vec0 == null
-      ? 'vec0 loadable not found in the hook cache; run `flutter test` once '
-            'in packages/flutter_edge_ai_sqlite, or set VEC0_DYLIB'
-      : null;
+  final vec0 = firstExistingPath(_vec0Candidates);
+  final missing =
+      'vec0 loadable not found. Looked in: ${_vec0Candidates.join(', ')} '
+      '(cwd: ${Directory.current.path}). Run `flutter test` once in '
+      'packages/flutter_edge_ai_sqlite, or set VEC0_DYLIB.';
+  // On CI a missing library is a failure: a skipped group reads as green.
+  final onCi = Platform.environment.containsKey('CI');
+  final skip = vec0 == null && !onCi ? missing : null;
+
+  test('the vec0 loadable is found (required on CI)', () {
+    expect(vec0, isNotNull, reason: missing);
+  }, skip: onCi ? null : skip);
 
   group('recall over the SQLite store', () {
     late String path;
@@ -248,6 +304,293 @@ void main() {
       expect(await memory.recall('  ', currentConversationId: 'new'), isEmpty);
       expect(embedder.queries, queries);
     });
+    test('a hit whose metadata is not an exchange is an error, not a '
+        'smaller recall', () async {
+      final memory = await open();
+      await rememberTwoConversations(memory);
+      await memory.index.add(
+        id: 'foreign',
+        document: EmbeddingInput(text: 'My dog is called Rex.'),
+        content: 'My dog is called Rex.',
+        metadata: jsonEncode({'conversation': 'pets'}),
+      );
+      await expectLater(
+        memory.recall('dog called', currentConversationId: 'new'),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            contains('foreign'),
+          ),
+        ),
+      );
+    });
+
+    test('a limit below 1 is refused', () async {
+      final memory = await open();
+      await expectLater(
+        memory.recall('dog', currentConversationId: 'new', limit: 0),
+        throwsArgumentError,
+      );
+    });
+
+    group('the controller', () {
+      late _FakeChat chat;
+      late _MemoryStore store;
+      late MemoryChatTranscripts transcripts;
+      late MemoryChatRecall memory;
+      late MemoryChatController controller;
+
+      setUp(() async {
+        chat = _FakeChat();
+        store = _MemoryStore();
+        transcripts = MemoryChatTranscripts(store);
+        memory = await open();
+        final ids = ['pets', 'hobbies', 'today', 'later'].iterator;
+        controller = MemoryChatController(
+          chat: chat,
+          memory: memory,
+          transcripts: transcripts,
+          newConversationId: () => (ids..moveNext()).current,
+        );
+      });
+
+      Future<void> tell() async {
+        chat.replies.addAll([
+          'Biscuit is a lovely name.',
+          'Pune is a nice city.',
+          'Start with open chords.',
+        ]);
+        await controller.send('My dog is called Biscuit.');
+        await controller.send('I live in Pune.');
+        await controller.newConversation();
+        await controller.send('I am learning to play the guitar.');
+        await controller.newConversation();
+      }
+
+      test('a turn recalls the other conversations, saves what the user '
+          'saw and remembers it under its number', () async {
+        await tell();
+        chat.replies.add('Your dog is Biscuit.');
+        final recalled = <RecalledExchange>[];
+        final turn = await controller.send(
+          'What is my dog called?',
+          onRecalled: recalled.addAll,
+        );
+
+        expect(controller.conversationId, 'today');
+        expect(turn.recalled, recalled);
+        expect(
+          (recalled.first.conversationId, recalled.first.turn),
+          ('pets', 0),
+        );
+        // The model got the block; the transcript holds the plain text.
+        expect(chat.queries.last, startsWith('From earlier conversations'));
+        expect(chat.queries.last, endsWith('What is my dog called?'));
+        expect(await transcripts.load('today'), [
+          const Message(text: 'What is my dog called?', isUser: true),
+          const Message(text: 'Your dog is Biscuit.'),
+        ]);
+        expect(
+          (await memory.index.stats()).documentCount,
+          4,
+          reason: 'pets#0, pets#1, hobbies#0, today#0',
+        );
+      });
+
+      test('a failed reply keeps nothing and puts the chat back to the '
+          'transcript', () async {
+        chat.replies.add('Biscuit is a lovely name.');
+        await controller.send('My dog is called Biscuit.');
+        chat.failWith = StateError('engine failed');
+
+        await expectLater(
+          controller.send('I live in Pune.'),
+          throwsA(isA<StateError>()),
+        );
+
+        expect(controller.turns, hasLength(1));
+        expect(chat.replays.last, controller.transcript);
+        expect(await transcripts.load('pets'), hasLength(2));
+        expect((await memory.index.stats()).documentCount, 1);
+      });
+
+      test('an empty reply is a failure, not a remembered turn', () async {
+        chat.replies.add('   ');
+        await expectLater(
+          controller.send('Hello?'),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains('empty reply'),
+            ),
+          ),
+        );
+        expect(controller.turns, isEmpty);
+        expect(chat.replays.single, isEmpty);
+        expect(await transcripts.list(), isEmpty);
+        expect((await memory.index.stats()).documentCount, 0);
+      });
+
+      test('a failed restore is reported with the failure', () async {
+        chat
+          ..failWith = StateError('engine failed')
+          ..failReplayWith = StateError('chat closed');
+        await expectLater(
+          controller.send('Hello?'),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              allOf(contains('engine failed'), contains('chat closed')),
+            ),
+          ),
+        );
+      });
+
+      test(
+        'a turn that is saved but not remembered stays, and says so',
+        () async {
+          embedder.failDocuments = StateError('embedder closed');
+          chat.replies.add('Biscuit is a lovely name.');
+
+          await expectLater(
+            controller.send('My dog is called Biscuit.'),
+            throwsA(
+              isA<MemoryChatTurnNotKeptException>().having(
+                (e) => e.what,
+                'what',
+                'remembered',
+              ),
+            ),
+          );
+
+          expect(controller.turns, hasLength(1));
+          expect(await transcripts.load('pets'), hasLength(2));
+          expect(chat.replays, isEmpty, reason: 'the chat keeps the turn');
+          // The next turn keeps its own number.
+          embedder.failDocuments = null;
+          chat.replies.add('Pune is a nice city.');
+          await controller.send('I live in Pune.');
+          final hits = await memory.recall(
+            'Pune',
+            currentConversationId: 'new',
+          );
+          expect((hits.first.conversationId, hits.first.turn), ('pets', 1));
+        },
+      );
+
+      test(
+        'reopening replays the transcript and continues its numbering',
+        () async {
+          await tell();
+          await controller.open('pets');
+
+          expect(controller.conversationId, 'pets');
+          expect(controller.turns.map((t) => t.user), [
+            'My dog is called Biscuit.',
+            'I live in Pune.',
+          ]);
+          expect(chat.replays.last, await transcripts.load('pets'));
+          chat.replies.add('You live in Pune.');
+          await controller.send('Where do I live?');
+          expect(await transcripts.load('pets'), hasLength(6));
+          final hits = await memory.recall(
+            'Where do I live',
+            currentConversationId: 'other',
+          );
+          expect(
+            hits.map((h) => (h.conversationId, h.turn)),
+            contains(('pets', 2)),
+          );
+        },
+      );
+
+      test('a failed replay leaves a new, empty conversation', () async {
+        await tell();
+        chat.failReplayWith = StateError('replay failed');
+        await expectLater(controller.open('pets'), throwsStateError);
+        expect(controller.turns, isEmpty);
+        expect(controller.conversationId, 'later');
+      });
+
+      test('a transcript that is not exchanges changes nothing', () async {
+        await tell();
+        final key = store.values.keys.firstWhere((k) => k.endsWith('pets'));
+        store.values[key] = jsonEncode(
+          await const MessageTranscriptCodec().encode([
+            const Message(text: 'one', isUser: true),
+            const Message(text: 'two', isUser: true),
+          ]),
+        );
+        final replays = chat.replays.length;
+        await expectLater(controller.open('pets'), throwsFormatException);
+        expect(chat.replays, hasLength(replays));
+        expect(controller.conversationId, 'today');
+      });
+
+      test('delete forgets, then unlists; a failed forget keeps it '
+          'listed', () async {
+        await tell();
+        await controller.delete('pets');
+        expect((await transcripts.list()).map((c) => c.id), ['hobbies']);
+        final hits = await memory.recall(
+          'What is my dog called?',
+          currentConversationId: 'new',
+        );
+        expect(hits.map((h) => h.conversationId), everyElement('hobbies'));
+
+        await memory.index.dispose();
+        await expectLater(controller.delete('hobbies'), throwsStateError);
+        expect((await transcripts.list()).map((c) => c.id), ['hobbies']);
+      });
+
+      test('a transcript with an unanswered message changes nothing', () async {
+        await tell();
+        final key = store.values.keys.firstWhere((k) => k.endsWith('pets'));
+        store.values[key] = jsonEncode(
+          await const MessageTranscriptCodec().encode([
+            const Message(text: 'one', isUser: true),
+            const Message(text: 'two'),
+            const Message(text: 'three', isUser: true),
+          ]),
+        );
+        final replays = chat.replays.length;
+        await expectLater(
+          controller.open('pets'),
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message,
+              'message',
+              contains('3 messages'),
+            ),
+          ),
+        );
+        expect(chat.replays, hasLength(replays));
+      });
+
+      test('deleting the conversation on screen starts a new one', () async {
+        chat.replies.add('Biscuit is a lovely name.');
+        await controller.send('My dog is called Biscuit.');
+        await controller.delete('pets');
+        expect(controller.conversationId, 'hobbies');
+        expect(controller.turns, isEmpty);
+        expect(chat.replays.last, isNull);
+      });
+
+      test('a recall limit below 1 is refused', () {
+        expect(
+          () => MemoryChatController(
+            chat: chat,
+            memory: memory,
+            transcripts: transcripts,
+            recallLimit: 0,
+          ),
+          throwsArgumentError,
+        );
+      });
+    });
   }, skip: skip);
 
   group('the prompt', () {
@@ -270,6 +613,19 @@ void main() {
 
     test('is the message alone when nothing was recalled', () {
       expect(promptWithRecall('Hello', const []), 'Hello');
+    });
+
+    test('cuts a long exchange to the snippet length', () {
+      final prompt = promptWithRecall('Hi', [
+        RecalledExchange(
+          conversationId: 'c',
+          turn: 0,
+          text: 'x' * 1000,
+          score: 0.01,
+        ),
+      ]);
+      final line = prompt.split('\n')[1];
+      expect(line, '- ${'x' * (kMemoryChatSnippetLength - 3)}...');
     });
   });
 
@@ -352,6 +708,26 @@ void main() {
       },
     );
 
+    test('a corrupt list entry is a FormatException naming it', () async {
+      final store = _MemoryStore();
+      final transcripts = MemoryChatTranscripts(store);
+      await transcripts.save(id: 'pets', messages: messages);
+      final key = store.values.keys.firstWhere((k) => !k.endsWith('pets'));
+      store.values[key] = jsonEncode([
+        {'id': 'pets', 'title': 'x', 'updatedAt': '2026-12-01T00:00:00Z'},
+      ]);
+      await expectLater(
+        transcripts.list(),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            contains('saved conversation 0'),
+          ),
+        ),
+      );
+    });
+
     test('a title is the first user line, cut to 60 characters', () {
       expect(
         MemoryChatTranscripts.titleOf([
@@ -361,6 +737,60 @@ void main() {
         '${'a' * 57}...',
       );
       expect(MemoryChatTranscripts.titleOf(const []), 'Untitled conversation');
+      // Never half an emoji.
+      final emoji = MemoryChatTranscripts.titleOf([
+        Message(text: '${'a' * 56}🐶🐶🐶🐶🐶', isUser: true),
+      ]);
+      expect(emoji, '${'a' * 56}🐶...');
+    });
+  });
+
+  group('the screen', () {
+    testWidgets('a setup error opens the model list that fixes it, then '
+        'tries again', (tester) async {
+      var opens = 0;
+      final lists = <MemoryChatMissing>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MemoryChatScreen(
+            open: () async {
+              opens++;
+              throw const MemoryChatSetupException(
+                'No embedding model is active.',
+                missing: MemoryChatMissing.embedder,
+              );
+            },
+            openModelList: (_, missing) async => lists.add(missing),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('No embedding model is active.'), findsOneWidget);
+      expect(find.text('Open Embedding Models'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('memory-chat-choose-model')));
+      await tester.pump();
+      expect(lists, [MemoryChatMissing.embedder]);
+      expect(opens, 2);
+    });
+
+    testWidgets('another open failure offers to try again', (tester) async {
+      var opens = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MemoryChatScreen(
+            open: () async {
+              opens++;
+              throw StateError('location is already open');
+            },
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.textContaining('already open'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('memory-chat-retry')));
+      await tester.pump();
+      expect(opens, 2);
     });
   });
 }

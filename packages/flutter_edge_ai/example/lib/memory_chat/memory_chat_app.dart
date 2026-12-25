@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_rag/flutter_edge_ai_rag.dart';
@@ -35,18 +37,33 @@ const kMemoryChatMaxOutputTokens = 256;
 const _llmBackendDefine = String.fromEnvironment('MEMORY_CHAT_LLM_BACKEND');
 const _llmMaxTokensDefine = int.fromEnvironment('MEMORY_CHAT_LLM_MAX_TOKENS');
 
-/// The close of the screen that was left last, which the next open waits
-/// for: the web SQLite store refuses a location that is still open.
-Future<void>? _closing;
+/// Completes once the controller opened last is closed (or its open
+/// failed). The next open waits for it: the web SQLite store refuses a
+/// location that is still open, also one whose open is still running.
+Future<void> _released = Future.value();
+
+/// The completer [_released] waits on, per controller.
+final _releaseOf = Expando<Completer<void>>('memory chat release');
 
 /// The screen's chat, memory and saved transcripts, over the active language
 /// model and the active embedding model. The caller closes them with
 /// [closeMemoryChat].
 Future<MemoryChatController> openMemoryChat() async {
-  if (_closing case final closing?) {
-    // Its error was the closing screen's to report.
-    await closing.catchError((_) {});
+  final previous = _released;
+  final release = Completer<void>();
+  _released = release.future;
+  await previous;
+  try {
+    final controller = await _open();
+    _releaseOf[controller] = release;
+    return controller;
+  } catch (_) {
+    release.complete();
+    rethrow;
   }
+}
+
+Future<MemoryChatController> _open() async {
   if (!FlutterEdgeAi.hasActiveModel()) {
     throw const MemoryChatSetupException(
       'No language model is active. Pick one under Inference Models.',
@@ -99,18 +116,19 @@ Future<MemoryChatController> openMemoryChat() async {
 /// Closes what [openMemoryChat] opened: the chat, then the index. The
 /// language model stays loaded, as the app's active model. Both are closed
 /// when the first fails, and the first error is the one thrown.
-Future<void> closeMemoryChat(MemoryChatController controller) {
-  Future<void> close() async {
+Future<void> closeMemoryChat(MemoryChatController controller) async {
+  try {
     try {
-      await controller.chat.close();
+      await controller.close();
     } catch (_) {
       await _disposeKeepingFirstError(controller.memory.index);
       rethrow;
     }
     await controller.memory.index.dispose();
+  } finally {
+    final release = _releaseOf[controller];
+    if (release != null && !release.isCompleted) release.complete();
   }
-
-  return _closing = close();
 }
 
 /// Disposes [index] after another failure, which stays the one thrown.
@@ -130,7 +148,8 @@ Future<InferenceChat> _openChat() async {
   };
   if (kIsWeb) await _releaseVisionEncoder();
   // The model list's parameters, so a model it loaded is reused, not
-  // rebuilt (a vision model too: this screen sends text only).
+  // rebuilt (a vision model too: this screen sends text only). A backend
+  // picked in Chat's selector differs, and the model is loaded again.
   final inference = await FlutterEdgeAi.getActiveModel(
     maxTokens: _llmMaxTokensDefine > 0
         ? _llmMaxTokensDefine

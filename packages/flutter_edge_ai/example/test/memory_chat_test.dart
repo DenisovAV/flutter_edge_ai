@@ -105,11 +105,15 @@ final class _FakeChat implements MemoryChatModel {
   final replies = <String>[];
   Object? failWith;
   Object? failReplayWith;
+
+  /// When set, the reply waits for it, then fails with [failWith].
+  Completer<void>? hold;
   final queries = <String>[];
 
   /// Each clearHistory call's replay (null for none).
   final replays = <List<Message>?>[];
   var closed = false;
+  var clearedAfterClose = false;
 
   @override
   Future<void> addQuery(Message message) async {
@@ -119,6 +123,7 @@ final class _FakeChat implements MemoryChatModel {
 
   @override
   Stream<ModelResponse> generateChatResponseAsync() async* {
+    if (hold case final hold?) await hold.future;
     if (failWith case final error?) throw error;
     for (final word in replies.removeAt(0).split(' ')) {
       yield TextResponse('$word ');
@@ -127,6 +132,8 @@ final class _FakeChat implements MemoryChatModel {
 
   @override
   Future<void> clearHistory({List<Message>? replayHistory}) async {
+    // Core's clearHistory on a closed chat opens a session nobody closes.
+    if (closed) clearedAfterClose = true;
     replays.add(replayHistory);
     if (failReplayWith case final error? when replayHistory != null) {
       throw error;
@@ -135,6 +142,18 @@ final class _FakeChat implements MemoryChatModel {
 
   @override
   Future<void> close() async => closed = true;
+}
+
+final class _FailingStore implements MemoryChatKeyValueStore {
+  @override
+  Future<String?> read(String key) async => null;
+
+  @override
+  Future<void> write(String key, String value) async =>
+      throw StateError('disk full');
+
+  @override
+  Future<void> delete(String key) async => throw StateError('disk full');
 }
 
 final class _MemoryStore implements MemoryChatKeyValueStore {
@@ -436,17 +455,73 @@ void main() {
       test('a failed restore is reported with the failure', () async {
         chat
           ..failWith = StateError('engine failed')
-          ..failReplayWith = StateError('chat closed');
+          ..failReplayWith = StateError('out of memory');
         await expectLater(
           controller.send('Hello?'),
           throwsA(
             isA<StateError>().having(
               (e) => e.message,
               'message',
-              allOf(contains('engine failed'), contains('chat closed')),
+              allOf(contains('engine failed'), contains('out of memory')),
             ),
           ),
         );
+      });
+
+      test('closing during a turn fails it without replaying into the '
+          'closed chat', () async {
+        chat
+          ..hold = Completer<void>()
+          ..failWith = StateError('The chat was closed during the turn.');
+        final turn = controller.send('Hello?');
+        await pumpEventQueue();
+        await controller.close();
+        chat.hold!.complete();
+        await expectLater(
+          turn,
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              'The chat was closed during the turn.',
+            ),
+          ),
+        );
+        expect(chat.clearedAfterClose, isFalse);
+        expect(chat.replays, isEmpty);
+        expect(controller.isClosed, isTrue);
+        await expectLater(
+          controller.send('Again?'),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              'The memory chat is closed.',
+            ),
+          ),
+        );
+      });
+
+      test('a turn that is not saved stays, and says so', () async {
+        chat.replies.add('Biscuit is a lovely name.');
+        final failing = MemoryChatController(
+          chat: chat,
+          memory: memory,
+          transcripts: MemoryChatTranscripts(_FailingStore()),
+          newConversationId: () => 'pets',
+        );
+        await expectLater(
+          failing.send('My dog is called Biscuit.'),
+          throwsA(
+            isA<MemoryChatTurnNotKeptException>().having(
+              (e) => e.what,
+              'what',
+              'saved',
+            ),
+          ),
+        );
+        expect(failing.turns, hasLength(1));
+        expect(chat.replays, isEmpty);
       });
 
       test(

@@ -101,6 +101,10 @@ final class MemoryChatController {
 
   late String _conversationId;
   final _turns = <MemoryChatTurn>[];
+  var _closed = false;
+
+  /// Whether [close] was called.
+  bool get isClosed => _closed;
 
   String get conversationId => _conversationId;
   List<MemoryChatTurn> get turns => List.unmodifiable(_turns);
@@ -124,6 +128,7 @@ final class MemoryChatController {
     void Function(List<RecalledExchange> recalled)? onRecalled,
     void Function(String partial)? onPartial,
   }) async {
+    if (_closed) throw StateError('The memory chat is closed.');
     final user = text.trim();
     if (user.isEmpty) throw ArgumentError.value(text, 'text', 'is empty');
     final recalled = await memory.recall(
@@ -212,9 +217,21 @@ final class MemoryChatController {
     if (id == _conversationId) await newConversation();
   }
 
+  /// Closes the chat. A turn still running then fails without restoring
+  /// it: a closed chat has nothing to restore, and a replay would open a
+  /// session nobody closes.
+  Future<void> close() async {
+    _closed = true;
+    await chat.close();
+  }
+
   /// Puts the chat back to [transcript] after a failed turn, so the model
-  /// holds no exchange the user does not see.
+  /// holds no exchange the user does not see. This drops the recalled blocks
+  /// of the earlier turns from the model's context, as reopening does. (On
+  /// an engine failure core already took the message back; an empty reply it
+  /// keeps.)
   Future<void> _restoreChat(Object error, StackTrace stack) async {
+    if (_closed) return;
     try {
       await chat.clearHistory(replayHistory: transcript);
     } catch (restoreError) {

@@ -49,17 +49,20 @@ Pick one. Each track trains a different model for a different kind of output.
 
 ### What it takes
 
-These are the results and times of one run of this codelab with LiteTune
-0.12.0 on the CPU of a MacBook Pro with an Apple M4 Pro. Before and after are
+These are the results of one run of this codelab with LiteTune 0.13.1 on
+2026-12-25, on the CPU of a Mac mini with an Apple M5 Pro. Before and after are
 the base model and the fine-tuned one, both converted to int8 the same way and
 scored on the same held-out rows: exactly the right call, word or JSON. The
-time is the whole track, the base model included.
+time is the whole track, the base model included, from an earlier run with
+LiteTune 0.12.0 on the CPU of a MacBook Pro with an Apple M4 Pro: the 0.13.1
+run shared its CPU with other work and took longer (the answers track 97
+minutes).
 
 | Track | Held-out rows | Before | After | Time |
 |---|---|---|---|---|
 | Tool calls | 18 | 9 | 16 | about 4 minutes |
-| Answers | 120 | 49 | 91 | about 40 minutes |
-| JSON | 120 | 0 | 102 | about 20 minutes |
+| Answers | 120 | 56 | 91 | about 40 minutes |
+| JSON | 120 | 0 | 100 | about 20 minutes |
 
 For tool calls, the score is the model alone. `verify` also measures it with
 the runtime's tool-call grammar, which the native app turns on; Step 4 of the
@@ -67,17 +70,17 @@ the runtime's tool-call grammar, which the native app turns on; Step 4 of the
 both. Its base score differs from the 9 here because it measures the published
 FunctionGemma file, not the base converted in this codelab.
 
-In the app on an iPhone 17 Pro, measured on the same day, a reply took 0.4 to
-1.4 seconds.
+In the app on an iPhone 17 Pro, with the files of the 0.12.0 run, a reply took
+0.4 to 1.4 seconds.
 
 ### What you'll need
 
 * A Mac with Apple Silicon for the app. Training also runs on Linux x86_64:
   `convert` runs only on these two. On Linux, install `libvulkan1` first
   (`sudo apt-get install -y libvulkan1`), or every `litetune` command fails.
-* Python 3.10 to 3.12.
+* Python 3.12 to 3.14.
 * Disk space: LiteTune builds an environment for each stage the first time it
-  runs, about 0.7 GB for training and 1.7 GB for `convert`, plus the base model,
+  runs, about 0.9 GB for training and 1.6 GB for `convert`, plus the base model,
   the tuned checkpoint and the `.litertlm` files. `litetune env` shows what its
   environments take, and `litetune env --clean` removes them. The app downloads
   about 600 MB of speech models for the Forms screen the first time.
@@ -101,24 +104,24 @@ unless a step says otherwise.
 
 ### Python and LiteTune
 
-Create a virtual environment with Python 3.10 to 3.12 and install LiteTune and
+Create a virtual environment with Python 3.12 to 3.14 and install LiteTune and
 the two packages the data scripts use. If your `python3` is one of those
 versions:
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install litetune==0.12.4 pyarrow huggingface_hub
+pip install litetune==0.13.1 pyarrow huggingface_hub
 litetune --version
 ```
 
-The last line must print `litetune 0.12.4`. If your `python3` is older, as the
+The last line must print `litetune 0.13.1`. If your `python3` is older, as the
 one that ships with macOS is, create the environment with
 [uv](https://docs.astral.sh/uv/getting-started/installation/) instead
 (`brew install uv` on a Mac with Homebrew), then run the same `pip install`:
 
 ```bash
-uv venv --python 3.11 --seed .venv
+uv venv --python 3.12 --seed .venv
 source .venv/bin/activate
 ```
 

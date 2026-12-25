@@ -212,9 +212,27 @@ void main() {
         begin + call('create', '$args $args') + end,
         '$begin<｜tool▁call▁begin｜>function<｜tool▁sep｜>create\n${fenced(args)}',
         '${begin}function<｜tool▁sep｜>create\n${fenced(args)}<｜tool▁call▁end｜>',
+        'A note about {braces}. '
+            '$begin<｜tool▁call▁begin｜>function<｜tool▁sep｜>create\n${fenced(args)}',
       ]) {
         expect(format.parseAll(reply), isEmpty, reason: reply);
         expect(format.parse(reply), isNull, reason: reply);
+      }
+    });
+
+    test('the separator inside a JSON argument is literal text', () {
+      const json =
+          '{"name":"save","parameters":{"text":"show <｜tool▁sep｜> token"}}';
+      const args = {'text': 'show <｜tool▁sep｜> token'};
+      final format = DeepSeekFunctionCallFormat();
+
+      for (final reply in [json, fenced(json)]) {
+        expect(format.isFunctionCallComplete(reply), isTrue, reason: reply);
+        expect(format.parse(reply)?.name, 'save', reason: reply);
+        expect(format.parse(reply)?.args, args, reason: reply);
+        expect(calls(reply), [
+          ['save', args],
+        ], reason: reply);
       }
     });
 

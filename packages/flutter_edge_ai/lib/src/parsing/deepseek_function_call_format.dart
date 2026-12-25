@@ -99,9 +99,17 @@ class DeepSeekFunctionCallFormat extends FunctionCallFormat {
     return _jsonFallback.parseAll(text);
   }
 
-  /// Whether [text] names a function after [_toolSep]; a `{` or a code fence
-  /// there is no name.
-  static bool _namesFunction(String text) => _namedCall.hasMatch(text);
+  /// Whether a separator names a function before its argument object.
+  /// An opening brace after the nearest call-begin tag makes the separator
+  /// part of the JSON. Without a tag, check from the start of the reply.
+  static bool _namesFunction(String text) {
+    for (final separator in _namedCall.allMatches(text)) {
+      final begin = text.lastIndexOf(_toolCallBegin, separator.start);
+      final brace = text.lastIndexOf('{', separator.start);
+      if (brace <= begin) return true;
+    }
+    return false;
+  }
 
   static final _namedCall = RegExp(
     '${RegExp.escape(_toolSep)}\\s*(?!\\{|```)\\S',

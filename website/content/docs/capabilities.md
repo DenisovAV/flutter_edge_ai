@@ -77,8 +77,10 @@ GPU; the NPU, the Web and every unlisted row are refused.
 
 - **Function calling.** *Native*: the engine hands the tools to the runtime.
   LiteRT-LM does this for Gemma 4 and FunctionGemma, and on native platforms
-  also constrains decoding to the call format; other models on LiteRT-LM use
-  the prompt path. *Prompt*: `InferenceChat` describes the tools in the prompt
+  also constrains decoding to the call format; natively it also runs the tools
+  of the Qwen3.5 0.8B, Qwen2.5 1.5B and LFM2/LFM2.5 bundles listed in
+  [Function Calling](/docs/function-calling#who-renders-the-declarations),
+  without constraining them. Other models on LiteRT-LM use the prompt path. *Prompt*: `InferenceChat` describes the tools in the prompt
   and parses the call out of the reply, so it works with any model that follows
   the format.
 - **Gemma 4 function calling** is native on LiteRT-LM (`.litertlm`) only. On

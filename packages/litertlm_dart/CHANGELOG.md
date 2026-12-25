@@ -1,3 +1,6 @@
+## 0.21.0+2
+- `internal_io.dart` reads a bundle's model type, prompt template, tool-call config and function-calling flag.
+
 ## 0.21.0+1
 - `getTokenCount()` and `getBenchmarkInfo()` read settled numbers once a thinking reply ends.
 - A stop as a thinking reply ends no longer leaves the KV cache without it.

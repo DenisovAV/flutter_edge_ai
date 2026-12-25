@@ -1,0 +1,80 @@
+{
+  "schema_version": 2,
+  "date": "2026-12-25",
+  "host": "macos_arm64",
+  "device": "Mac mini M5 Pro",
+  "commit": "62c0a4d453e921a85e66d8316b13d89c3c7edd4f",
+  "packages": {
+    "flutter_edge_ai": "2.9.6",
+    "flutter_edge_ai_litertlm": "1.26.0",
+    "flutter_edge_ai_mediapipe": "2.0.0",
+    "flutter_edge_ai_speech": "0.8.0",
+    "litertlm_dart": "0.21.0+2"
+  },
+  "native": "82450363fb74b90a059e26d5c55057cbcad08699ddc9a1d7a946369dbd50e1fb",
+  "log_sha256": "27fbde1738c102ce816eb9bffee6f484075b4ca322be902aba90a5642b6fa42a",
+  "log_url": null,
+  "cells": {
+    "lfm2-700m/int4-v0200": {
+      "cpu": [
+        "tool call"
+      ],
+      "gpu": [
+        "tool call"
+      ]
+    },
+    "lfm2.5-1.2b-instruct/int4-v0200": {
+      "cpu": [
+        "tool call"
+      ],
+      "gpu": [
+        "tool call"
+      ]
+    },
+    "lfm2.5-1.2b-thinking/int4-v0200": {
+      "cpu": [
+        "tool call"
+      ],
+      "gpu": [
+        "tool call"
+      ]
+    },
+    "lfm2.5-2.6b/int4-v0200": {
+      "cpu": [
+        "tool call"
+      ],
+      "gpu": [
+        "tool call"
+      ]
+    },
+    "lfm2.5-350m/int4-v0200": {
+      "cpu": [
+        "tool call"
+      ],
+      "gpu": [
+        "tool call"
+      ]
+    },
+    "qwen2.5-1.5b-instruct/q8-ekv4096": {
+      "cpu": [
+        "tool call"
+      ],
+      "gpu": [
+        "tool call"
+      ]
+    },
+    "qwen3.5-0.8b/dynamic-wi8": {
+      "cpu": [
+        "tool call"
+      ],
+      "gpu": [
+        "tool call"
+      ]
+    },
+    "qwen3.5-0.8b/mixed48-h1024": {
+      "cpu": [
+        "tool call"
+      ]
+    }
+  }
+}

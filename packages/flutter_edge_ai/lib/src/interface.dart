@@ -1721,9 +1721,11 @@ final class ResolvedChatRequest {
   final int maxFunctionBufferLength;
 
   /// True when the runtime renders the tool declarations itself, so the chat
-  /// must not add its own tools prompt. False leaves it to the model's
-  /// function-call format (true for Gemma 4 and FunctionGemma on
-  /// `.litertlm`).
+  /// must not add its own tools prompt, and, on a session that reports calls
+  /// structurally ([RawSdkResponseSession]), reads calls from its
+  /// [RawSdkResponseSession.lastRawResponse] instead of parsing the reply's
+  /// text. False leaves both to the model's function-call format (true for
+  /// Gemma 4 and FunctionGemma on `.litertlm`).
   final bool runtimeInjectsToolDeclarations;
   final double? temperature;
   final int? randomSeed;

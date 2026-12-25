@@ -1,4 +1,5 @@
-## Unreleased
+## 2.9.6
+- A chat reads tool calls from a `RawSdkResponseSession` whenever the engine renders the tools.
 - A Llama tool call keeps a `)` inside a quoted argument; text between calls refuses the list (#1063).
 
 ## 2.9.5

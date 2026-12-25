@@ -1,4 +1,5 @@
-## Unreleased
+## 1.26.0
+- Native tool calls for the measured Qwen3.5 0.8B, Qwen2.5 1.5B and LFM2/LFM2.5 builds.
 - `LiteRtLmModels.qwen3_5_2b.int8GpuComposite`: Qwen3.5 2B for the GPU (#1059).
 
 ## 1.25.1

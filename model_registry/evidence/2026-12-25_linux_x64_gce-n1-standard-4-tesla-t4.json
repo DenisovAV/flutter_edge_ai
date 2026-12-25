@@ -1,0 +1,34 @@
+{
+  "schema_version": 2,
+  "date": "2026-12-25",
+  "host": "linux_x64",
+  "device": "GCE n1-standard-4 Tesla T4",
+  "commit": "8e07a2242340fd923c183b7eab930bad9f1b4db7",
+  "packages": {
+    "flutter_edge_ai": "2.9.6",
+    "flutter_edge_ai_litertlm": "1.26.0",
+    "flutter_edge_ai_mediapipe": "2.0.0",
+    "flutter_edge_ai_speech": "0.8.0",
+    "litertlm_dart": "0.21.0+2"
+  },
+  "native": "91680ad7c7f795b4315ba974fe1143f7784364559ea7ca64599e882281f5135d",
+  "log_sha256": "ac5b1fad6226a456b4797b546402a38f767d518aef8fbda4c6f629c8ea94fb72",
+  "log_url": null,
+  "cells": {
+    "lfm2.5-1.2b-instruct/int4-v0200": {
+      "cpu": [
+        "tool call"
+      ]
+    },
+    "qwen2.5-1.5b-instruct/q8-ekv4096": {
+      "cpu": [
+        "tool call"
+      ]
+    },
+    "qwen3.5-0.8b/dynamic-wi8": {
+      "cpu": [
+        "tool call"
+      ]
+    }
+  }
+}

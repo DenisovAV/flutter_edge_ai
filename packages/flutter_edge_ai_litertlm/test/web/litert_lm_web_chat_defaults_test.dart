@@ -63,6 +63,7 @@ JSObject _conversation() => JSObject()
 LiteRtLmWebInferenceModel _model({
   List<Object?>? options,
   bool encoders = true,
+  ModelType modelType = ModelType.gemma4,
 }) {
   final engine = JSObject()
     ..['settings'] = {
@@ -88,7 +89,7 @@ LiteRtLmWebInferenceModel _model({
       supportAudio: encoders,
     ),
     maxTokens: 1024,
-    modelType: ModelType.gemma4,
+    modelType: modelType,
     supportImage: encoders,
     supportAudio: encoders,
     onClose: () {},
@@ -157,6 +158,20 @@ void main() {
     expect(chat.runtimeInjectsToolDeclarations, isTrue);
     final preface = (options.single! as Map)['preface'] as Map;
     expect(preface['tools'], hasLength(1));
+  });
+
+  test('a Qwen3.5 openChat with tools keeps core\'s tools prompt on the '
+      'web: the runtime is not handed them', () async {
+    final options = <Object?>[];
+    final chat = await _model(options: options, modelType: ModelType.qwen35)
+        .openChat(
+          tools: const [Tool(name: 'get_weather', description: 'The weather')],
+          supportsFunctionCalls: true,
+        );
+    addTearDown(chat.close);
+    expect(chat.runtimeInjectsToolDeclarations, isFalse);
+    final preface = (options.single! as Map)['preface'] as Map?;
+    expect(preface?['tools'], isNull);
   });
 
   test('a model loaded without its encoders refuses their media in a chat '

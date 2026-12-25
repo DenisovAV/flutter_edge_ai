@@ -53,6 +53,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:code_assets/code_assets.dart';
+import 'package:flutter_edge_ai_onnx/src/hook/adhoc_signature.dart';
 import 'package:flutter_edge_ai_onnx/src/hook/archive_sources.dart';
 import 'package:flutter_edge_ai_onnx/src/hook/elf_page_align.dart';
 import 'package:flutter_edge_ai_onnx/src/hook/local_prebuilt.dart';
@@ -756,10 +757,10 @@ void main(List<String> args) async {
     // Flutter's iOS embedder also names the `.framework` after the staged
     // file. [destFileName] renames the staged copy to the CANONICAL bare
     // name (`libonnxruntime.dylib` / `libonnxruntime-genai.dylib`) so the
-    // derived framework is `<name>.framework/<name>` — verified end-to-end
-    // on macOS below; codesigning on iOS is Flutter's embed-phase re-sign of
-    // every Native-Assets framework with the app identity (same as
-    // litertlm's iOS dylibs) — nothing extra needed in this hook.
+    // derived framework is `<name>.framework/<name>`. On iOS Flutter signs the
+    // frameworks with the app identity during embedding. On macOS the hook
+    // replaces the vendor signature on the staged copy so that Flutter can
+    // re-sign the framework with `codesign --force`.
     //
     // LINUX gets the same treatment for a different reason: Microsoft's own
     // Linux tarballs ship the concrete versioned file
@@ -789,6 +790,24 @@ void main(List<String> args) async {
       if (os != OS.macOS && os != OS.iOS && os != OS.linux) return src.uri;
       final destUri = input.outputDirectory.resolve(destFileName);
       final dest = File.fromUri(destUri);
+      if (os == OS.macOS) {
+        // Signed on a temporary copy, so that a build that changes nothing
+        // leaves dest alone and a failed codesign leaves no half-made dest.
+        final signed = File('${dest.path}.signing');
+        try {
+          src.copySync(signed.path);
+          replaceSignatureWithAdHoc(
+            signed,
+            identifier: destFileName.replaceFirst('.dylib', ''),
+          );
+          if (!dest.existsSync() || !_sameBytes(signed, dest)) {
+            signed.renameSync(dest.path);
+          }
+        } finally {
+          if (signed.existsSync()) signed.deleteSync();
+        }
+        return destUri;
+      }
       if (!dest.existsSync() || !_sameBytes(src, dest)) {
         dest.parent.createSync(recursive: true);
         src.copySync(destUri.toFilePath());

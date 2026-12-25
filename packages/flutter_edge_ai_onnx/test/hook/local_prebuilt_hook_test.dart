@@ -3,7 +3,8 @@
 // cache seeded under a HOME of the test's own and every proxy pointed at a
 // closed port, so the hook cannot download: what the build watches decides
 // whether an override added later reaches the app, and an override that
-// exists without every library fails the build.
+// exists without every library fails the build. The macOS tests cover signing
+// for both an override and the release from the normal download cache.
 @TestOn('vm')
 // Above the 2-minute kill in _runHook, so the kill, not the test runner's
 // default 30 s, ends a hung hook.
@@ -141,6 +142,171 @@ void main() {
     expect(run.exitCode, isNot(0));
     expect(run.stderr, contains('127.0.0.1'));
   });
+
+  test('Flutter can re-sign the pinned macOS libraries', () async {
+    final result = await _runHook(
+      tmp,
+      home,
+      packageRoot,
+      os: OS.macOS,
+      usePinnedCache: true,
+    );
+    expect(result.exitCode, 0, reason: result.stderr);
+    expect(
+      result.assets.map((file) => file.uri.pathSegments.last),
+      unorderedEquals(['libonnxruntime.dylib', 'libonnxruntime-genai.dylib']),
+    );
+
+    final stagedDirectory = tmp.uri.resolve('shared/');
+    for (final library in result.assets) {
+      expect(library.uri.path, startsWith(stagedDirectory.path));
+      final stagedSignature = _signature(library);
+      _run('xcrun', ['codesign', '--force', '--sign', '-', library.path]);
+      _codesign(['--verify', '--strict', library.path]);
+      // Some macOS versions allow replacing the vendor signature directly.
+      expect(stagedSignature, contains('Signature=adhoc'));
+    }
+  }, skip: Platform.isMacOS ? false : 'needs codesign');
+
+  group('macOS build', skip: Platform.isMacOS ? false : 'needs codesign', () {
+    final libraries = targetLibraries(OS.macOS, Architecture.arm64)!;
+    late List<File> sources;
+    late Directory bin;
+
+    setUp(() {
+      sources = [
+        for (final name in libraries.files)
+          File(
+            '${packageRoot.path}/native/onnx_genai/prebuilt/${libraries.dirName}/$name',
+          )..createSync(recursive: true),
+      ];
+      for (final source in sources) {
+        _buildVendorSigned(source, returns: 1);
+      }
+      bin = Directory('${tmp.path}/bin')..createSync();
+    });
+
+    Future<_HookRun> run() => _runHook(
+      tmp,
+      home,
+      packageRoot,
+      os: OS.macOS,
+      environment: {'PATH': '${bin.path}:${Platform.environment['PATH']}'},
+    );
+
+    // Stands in for the refusal of a mismatched secure timestamp, which only
+    // a Developer ID signature can have: no signature may be replaced.
+    void refuseToReplaceSignatures() => _writeCodesign(bin, r'''
+for file; do :; done
+case " $* " in *" --sign "*)
+  if /usr/bin/codesign -d "$file" 2>/dev/null; then
+    echo "$file: timestamps differ by 181 seconds" >&2
+    exit 1
+  fi
+esac
+exec /usr/bin/codesign "$@"
+''');
+
+    test('the staged libraries are ad-hoc signed without replacing the '
+        'vendor signature, and the sources are untouched', () async {
+      refuseToReplaceSignatures();
+      final before = [for (final f in sources) f.readAsBytesSync()];
+      final result = await run();
+      expect(result.exitCode, 0, reason: result.stderr);
+      expect(
+        [for (final f in result.assets) f.uri.pathSegments.last],
+        ['libonnxruntime.dylib', 'libonnxruntime-genai.dylib'],
+      );
+      for (final staged in result.assets) {
+        final name = staged.uri.pathSegments.last.replaceFirst('.dylib', '');
+        final signature = _signature(staged);
+        expect(signature, contains('Signature=adhoc'));
+        expect(signature, contains('Identifier=$name\n'));
+        _codesign(['--verify', '--strict', staged.path]);
+      }
+      expect([for (final f in sources) f.readAsBytesSync()], before);
+      expect(
+        result.dependencies,
+        containsAll([for (final f in sources) f.uri]),
+      );
+    });
+
+    test('a second run rewrites only a library whose source changed', () async {
+      final first = await run();
+      expect(first.exitCode, 0, reason: first.stderr);
+      final [ort, genai] = first.assets;
+      final past = DateTime(2001);
+      for (final f in first.assets) {
+        f.setLastModifiedSync(past);
+      }
+      _buildVendorSigned(sources.last, returns: 2);
+      final second = await run();
+      expect(second.exitCode, 0, reason: second.stderr);
+      expect(ort.lastModifiedSync(), past);
+      expect(genai.lastModifiedSync(), isNot(past));
+      expect(
+        [for (final f in ort.parent.listSync()) f.uri.pathSegments.last],
+        unorderedEquals(['libonnxruntime.dylib', 'libonnxruntime-genai.dylib']),
+      );
+    });
+
+    test('a codesign failure fails the build', () async {
+      _writeCodesign(bin, 'echo "no luck" >&2\nexit 3\n');
+      final result = await run();
+      expect(result.exitCode, isNot(0));
+      expect(
+        result.stderr,
+        allOf(
+          contains('codesign --remove-signature'),
+          contains('exit code 3: no luck'),
+        ),
+      );
+      expect(
+        Directory.fromUri(tmp.uri.resolve('shared/'))
+            .listSync(recursive: true)
+            .where((file) => file.path.endsWith('.signing')),
+        isEmpty,
+      );
+    });
+  });
+}
+
+/// A `codesign` in [bin] that runs the shell script [body].
+void _writeCodesign(Directory bin, String body) {
+  final script = File('${bin.path}/codesign')
+    ..writeAsStringSync('#!/bin/sh\n$body');
+  _run('chmod', ['+x', script.path]);
+}
+
+/// Builds an arm64 library at [library], signed under an identifier that is
+/// not its name, like a vendor's.
+void _buildVendorSigned(File library, {required int returns}) {
+  final source = File('${library.path}.c')
+    ..writeAsStringSync('int f(void) { return $returns; }');
+  _run('clang', [
+    '-dynamiclib',
+    '-arch',
+    'arm64',
+    source.path,
+    '-o',
+    library.path,
+  ]);
+  source.deleteSync();
+  _codesign(['--force', '--sign', '-', '--identifier', 'vendor', library.path]);
+}
+
+/// What codesign says about the signature of [library].
+String _signature(File library) => _codesign(['-dvv', library.path]);
+
+String _codesign(List<String> arguments) =>
+    _run('/usr/bin/codesign', arguments);
+
+String _run(String executable, List<String> arguments) {
+  final result = Process.runSync(executable, arguments);
+  if (result.exitCode != 0) {
+    throw StateError('$executable $arguments: ${result.stderr}');
+  }
+  return '${result.stderr}';
 }
 
 /// The per-user cache directory the hook resolves under [home].
@@ -193,11 +359,21 @@ Future<String> _hookScript() async {
   return script.path;
 }
 
-Future<({int exitCode, List<Uri> dependencies, String stderr})> _runHook(
+typedef _HookRun = ({
+  int exitCode,
+  List<Uri> dependencies,
+  List<File> assets,
+  String stderr,
+});
+
+Future<_HookRun> _runHook(
   Directory tmp,
   Directory home,
-  Directory packageRoot,
-) async {
+  Directory packageRoot, {
+  OS os = OS.linux,
+  bool usePinnedCache = false,
+  Map<String, String> environment = const {},
+}) async {
   final work = Directory('${tmp.path}/run')..createSync();
   final input =
       (BuildInputBuilder()
@@ -205,24 +381,33 @@ Future<({int exitCode, List<Uri> dependencies, String stderr})> _runHook(
               packageRoot: packageRoot.uri,
               packageName: _package,
               outputFile: work.uri.resolve('output.json'),
-              outputDirectoryShared: work.uri.resolve('shared/'),
+              outputDirectoryShared: tmp.uri.resolve('shared/'),
             )
             ..setupBuildInput()
             ..config.setupBuild(linkingEnabled: false)
             ..addExtension(
               CodeAssetExtension(
-                targetOS: OS.linux,
-                targetArchitecture: Architecture.x64,
+                targetOS: os,
+                targetArchitecture: os == OS.macOS
+                    ? Architecture.arm64
+                    : Architecture.x64,
                 linkModePreference: LinkModePreference.dynamic,
+                macOS: os == OS.macOS
+                    ? MacOSCodeConfig(targetVersion: 13)
+                    : null,
               ),
             ))
           .build();
   final inputFile = File('${work.path}/input.json')
     ..writeAsStringSync(jsonEncode(input.json));
-  final process = await Process.start(_dart(), [
-    await _hookScript(),
-    '--config=${inputFile.path}',
-  ], environment: _hookEnvironment(home));
+  final process = await Process.start(
+    _dart(),
+    [await _hookScript(), '--config=${inputFile.path}'],
+    environment: {
+      if (!usePinnedCache) ..._hookEnvironment(home),
+      ...environment,
+    },
+  );
   // Killed when the test ends however it ends, before its files are deleted.
   addTearDown(() async {
     process.kill(ProcessSignal.sigkill);
@@ -240,11 +425,19 @@ Future<({int exitCode, List<Uri> dependencies, String stderr})> _runHook(
   await stdoutText;
   final stderr = await stderrText;
   final outputFile = File.fromUri(input.outputFile);
-  final dependencies = exitCode == 0 && outputFile.existsSync()
+  final output = exitCode == 0 && outputFile.existsSync()
       ? BuildOutput(
           jsonDecode(outputFile.readAsStringSync()) as Map<String, Object?>,
-        ).dependencies
-      : const <Uri>[];
+        )
+      : null;
   work.deleteSync(recursive: true);
-  return (exitCode: exitCode, dependencies: dependencies, stderr: stderr);
+  return (
+    exitCode: exitCode,
+    dependencies: output?.dependencies ?? const <Uri>[],
+    assets: [
+      for (final asset in output?.assets.code ?? const <CodeAsset>[])
+        File.fromUri(asset.file!),
+    ],
+    stderr: stderr,
+  );
 }

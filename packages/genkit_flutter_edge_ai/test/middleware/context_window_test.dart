@@ -1,6 +1,9 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:genkit/genkit.dart';
 import 'package:genkit_flutter_edge_ai/genkit_flutter_edge_ai.dart';
+import 'package:genkit_flutter_edge_ai/src/converters/request_converter.dart';
 
 import '../src/fake_runtime.dart';
 
@@ -173,6 +176,238 @@ void main() {
       },
     );
   });
+
+  group(
+    'tool calls, tool results and reasoning count what the model reads',
+    () {
+      Message call(Object? input) => Message(
+        role: Role.model,
+        content: [
+          ToolRequestPart(
+            toolRequest: ToolRequest(name: 'read', input: input),
+          ),
+        ],
+      );
+      Message result(Object? output, {List<dynamic>? content}) => Message(
+        role: Role.tool,
+        content: [
+          ToolResponsePart(
+            toolResponse: ToolResponse(
+              name: 'read',
+              output: output,
+              content: content,
+            ),
+          ),
+        ],
+      );
+      final long = 'x' * 4000; // ~1000 tokens
+
+      Future<List<Message>> trim(List<Message> messages, int budget) async {
+        late List<Message> kept;
+        await ContextWindowMiddleware(maxInputTokens: budget).model(
+          ModelRequest(messages: messages),
+          _ctx(),
+          (request, ctx) async {
+            kept = request.messages;
+            return ModelResponse(finishReason: FinishReason.stop);
+          },
+        );
+        return kept;
+      }
+
+      for (final (name, size) in [
+        ('result alone exceeds the budget', 4400),
+        ('call and result fit without the question', 3600),
+      ]) {
+        test('keeps the question and call when the $name', () async {
+          final messages = [
+            _msg(Role.user, 'q' * 400),
+            call({'page': 1}),
+            result('x' * size),
+          ];
+          await expectLater(() async {
+            final kept = await trim(messages, 1000);
+            expect(
+              kept.map((message) => message.toJson()),
+              messages.map((message) => message.toJson()),
+            );
+          }, prints(contains('[genkit_flutter_edge_ai] WARNING:')));
+        });
+      }
+
+      test(
+        'keeps fitting current rounds and drops older rounds whole',
+        () async {
+          final question = _msg(Role.user, 'Current question');
+          final middle = [
+            call({'page': 2}),
+            result('middle result'),
+          ];
+          final latest = [
+            call({'page': 3}),
+            result('latest result'),
+          ];
+          final kept = await trim([
+            _msg(Role.user, 'Previous question'),
+            _msg(Role.model, 'Previous answer'),
+            question,
+            call({'page': 1, 'query': long}),
+            result('oldest result'),
+            ...middle,
+            ...latest,
+          ], 100);
+          expect(
+            kept.map((message) => message.toJson()),
+            [question, ...middle, ...latest].map((message) => message.toJson()),
+          );
+        },
+      );
+
+      test(
+        'keeps the latest message when no user starts the history',
+        () async {
+          final latest = result('last');
+          final kept = await trim([call(null), result(long), latest], 100);
+          expect(kept.single.toJson(), latest.toJson());
+        },
+      );
+
+      test('only converts unsupported tool values when retained', () async {
+        final date = DateTime.utc(2026, 1, 1);
+        final question = _msg(Role.user, 'q' * 80);
+        for (final round in [
+          [
+            call({'date': date}),
+            result('ok'),
+          ],
+          [
+            call(null),
+            result({'date': date}),
+          ],
+        ]) {
+          final history = [_msg(Role.user, 'Previous question'), ...round];
+          final kept = await trim([...history, question], 20);
+          expect(kept.single.toJson(), question.toJson());
+
+          final retained = await trim(history, 1000);
+          await expectLater(
+            convertMessages(retained),
+            throwsA(isA<JsonUnsupportedObjectError>()),
+          );
+        }
+      });
+
+      final longTurns = {
+        'a tool result': [
+          call({'page': 1}),
+          result({'text': long}),
+        ],
+        'a tool result that is not a map': [
+          call({'page': 1}),
+          result(long),
+        ],
+        'the content of a tool result': [
+          call({'page': 1}),
+          result(null, content: [TextPart(text: long)]),
+        ],
+        'the content of a tool result, as JSON,': [
+          call({'page': 1}),
+          result(
+            null,
+            content: [
+              {'text': long},
+            ],
+          ),
+        ],
+        'the input of a tool call': [
+          call({'text': long}),
+          result('ok'),
+        ],
+      };
+      longTurns.forEach((name, turn) {
+        test('$name counts by its length', () async {
+          final messages = [
+            _msg(Role.user, 'Read it.'),
+            ...turn,
+            _msg(Role.model, 'Done.'),
+            _msg(Role.user, 'What is 2+2?'),
+          ];
+          expect((await trim(messages, 900)).map((m) => m.role), [
+            Role.user,
+          ], reason: 'about 1000 tokens do not fit 900');
+          expect(await trim(messages, 1100), hasLength(5));
+        });
+      });
+
+      test('small tool rounds are not dropped', () async {
+        final messages = [
+          for (var i = 0; i < 3; i++) ...[
+            _msg(Role.user, 'Weather in city $i?'),
+            call({'city': i}),
+            result({'temp': 20 + i}),
+            _msg(Role.model, 'It is ${20 + i}.'),
+          ],
+          _msg(Role.user, 'Which is warmest?'),
+        ];
+        expect(await trim(messages, 200), hasLength(messages.length));
+      });
+
+      test('reasoning costs nothing: it is not sent to the model', () async {
+        final messages = [
+          _msg(Role.user, 'hi'),
+          Message(
+            role: Role.model,
+            content: [
+              ReasoningPart(reasoning: long),
+              TextPart(text: 'hello'),
+            ],
+          ),
+          _msg(Role.user, 'bye'),
+        ];
+        expect(await trim(messages, 20), hasLength(3));
+        final sent = await convertMessages(messages);
+        expect(sent.map((m) => m.text), ['hi', 'hello', 'bye']);
+      });
+
+      test(
+        'content that is no part is left for the converter to refuse',
+        () async {
+          final messages = [
+            _msg(Role.user, 'Look.'),
+            result(null, content: ['text']),
+          ];
+          final kept = await trim(messages, 200);
+          expect(kept, hasLength(2));
+          await expectLater(
+            convertMessages(kept),
+            throwsA(
+              isA<GenkitException>().having(
+                (e) => e.status,
+                'status',
+                StatusCode.invalidArgument,
+              ),
+            ),
+          );
+        },
+      );
+
+      test('media in the content of a tool result counts as media', () async {
+        final messages = [
+          _msg(Role.user, 'Look.'),
+          call(null),
+          result(
+            null,
+            content: [
+              MediaPart(media: Media(url: 'data:image/png;base64,AAAA')),
+            ],
+          ),
+          _msg(Role.user, 'and now?'),
+        ];
+        expect(await trim(messages, 200), hasLength(1));
+        expect(await trim(messages, 300), hasLength(4));
+      });
+    },
+  );
 
   group('ContextWindowMiddleware construction validation', () {
     test('rejects a non-positive maxInputTokens', () {

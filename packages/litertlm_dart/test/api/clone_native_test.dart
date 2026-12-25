@@ -86,6 +86,7 @@ void main() {
     final control = await conversation();
     await say(control, _remember);
     final expected = await say(control, _recall);
+    await control.close();
 
     final original = await conversation();
     await say(original, _remember);
@@ -101,6 +102,7 @@ void main() {
     final control = await conversation();
     await say(control, _remember);
     final expected = await say(control, _recall);
+    await control.close();
 
     final original = await conversation();
     await say(original, _remember);

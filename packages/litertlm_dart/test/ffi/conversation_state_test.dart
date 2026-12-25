@@ -207,6 +207,16 @@ class _Live implements ConversationHandle, ConversationStateAccess {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+/// A live conversation that records its close.
+class _Closable extends _Live {
+  _Closable(super.id);
+
+  bool closed = false;
+
+  @override
+  Future<void> close() async => closed = true;
+}
+
 void main() {
   test('a native conversation counts, renders and clones through the C '
       'API; the clone is a conversation of the client', () async {
@@ -382,6 +392,28 @@ void main() {
     expect(reopens, 1, reason: 'the clone itself takes the first turn');
     await clone.chatRawMessage('{"role":"user","content":[]}').toList();
     expect(reopens, 2, reason: 'its second turn is fresh');
+  });
+
+  test('a clone by replay whose source closes during the reopen is closed '
+      'and refused', () async {
+    final live = _Live(1)..turnEnd.complete();
+    final reopening = Completer<void>();
+    final opened = _Closable(7);
+    final handle = RecoveringConversationHandle(
+      live,
+      reopen: (_) async {
+        await reopening.future;
+        return opened;
+      },
+      toolCallsOf: nativeToolCalls,
+      cloneByReplay: true,
+    );
+    final clone = handle.cloneHandle();
+    await pumpEventQueue();
+    await handle.close();
+    reopening.complete();
+    await expectLater(clone, throwsStateError);
+    expect(opened.closed, isTrue, reason: 'the new conversation is freed');
   });
 
   test(

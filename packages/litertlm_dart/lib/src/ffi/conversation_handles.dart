@@ -544,16 +544,18 @@ class RecoveringConversationHandle
       cloned = await reopen(
         history.isEmpty ? null : LiteRtLmFfiClient.buildHistoryJson(history),
       );
-      runtimeLog(
-        '[FfiInferenceModel] cloned the conversation by replay '
-        '(${history.length} messages replayed)',
-      );
     } else {
       cloned = await _access(live).cloneHandle();
     }
     if (_closed) {
       await cloned.close();
       throw StateError('Conversation handle is closed');
+    }
+    if (cloneByReplay) {
+      runtimeLog(
+        '[FfiInferenceModel] cloned the conversation by replay '
+        '(${history.length} messages replayed)',
+      );
     }
     return RecoveringConversationHandle(
       cloned,

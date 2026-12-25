@@ -341,12 +341,18 @@ including its vision and audio input, embedding via LiteRT FFI, speech) is
 | Speech STT + TTS (LiteRT FFI) | ✅ | ❌ | ❌ |
 
 If your app uses only the arm64-only features, restrict the build to arm64 so the
-Play Store does not offer broken APKs to incompatible devices:
+Play Store does not offer broken APKs to incompatible devices. Flutter's Gradle
+plugin already puts its own ABIs (`armeabi-v7a` among them) into
+`ndk.abiFilters`, so clear the set before adding arm64; adding alone keeps the
+32-bit slice:
 
 ```
 android {
     defaultConfig {
-        ndk { abiFilters 'arm64-v8a' }
+        ndk {
+            abiFilters.clear()
+            abiFilters 'arm64-v8a'
+        }
     }
 }
 ```
@@ -356,10 +362,17 @@ In a Kotlin build script (`build.gradle.kts`):
 ```
 android {
     defaultConfig {
-        ndk { abiFilters += listOf("arm64-v8a") }
+        ndk {
+            abiFilters.clear()
+            abiFilters += "arm64-v8a"
+        }
     }
 }
 ```
+
+With `--split-per-abi`, leave the filters to Flutter and pass
+`--target-platform android-arm64` instead: explicit NDK filters and ABI splits
+conflict in the Android Gradle Plugin.
 
 <Warning>
 

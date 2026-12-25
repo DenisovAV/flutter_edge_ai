@@ -407,9 +407,12 @@ when there is none.
 
 On-device models run with a fixed, small context window (the model loader's
 `maxTokens`, 1024 by default). A long multi-turn chat overflows it and the native
-runtime fails to allocate the KV cache mid-generation. `trimContext(maxInputTokens:)` is a
-middleware that drops the oldest **non-system** turns before each model call,
-always keeping every system message and the most recent message:
+runtime fails to allocate the KV cache mid-generation.
+`trimContext(maxInputTokens:)` keeps system messages, the latest user message
+and its newest model/tool round together. Older rounds are kept whole,
+newest first, while they fit. Older turns are considered only when the full
+current turn fits. If there is no user message, an over-budget request keeps
+the system messages and the latest non-system message.
 
 ```dart
 final response = await ai.generate(
@@ -424,7 +427,9 @@ final response = await ai.generate(
 needs, e.g. `getActiveModel(maxTokens: 4096)` with up to 512 reply tokens →
 `trimContext(maxInputTokens: 3584)`. The request's config is not read (it
 carries no window). A requested output schema is held back from the budget as
-well, since it is written into the prompt after the trimmer runs.
+well, since it is written into the prompt after the trimmer runs. If the
+required messages exceed the budget, they are forwarded and a warning is
+printed.
 
 ## genkit_hybrid
 

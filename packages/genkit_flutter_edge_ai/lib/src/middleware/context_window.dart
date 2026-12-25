@@ -29,27 +29,22 @@ const _kMediaPartTokenEstimate = 256;
 /// the `maxTokens = CONTEXT window` note in the repo's AGENTS.md). This
 /// middleware drops the oldest **non-system** messages before the model call.
 ///
-/// Guarantees:
-///   * every system message is kept (instructions must survive);
-///   * the most-recent message is kept (the current turn's query — trimming it
-///     away would make the generation meaningless), even if it alone exceeds
-///     the budget — so the kept total can exceed [maxInputTokens];
-///   * a kept suffix that would otherwise start on a model/tool turn whose
-///     partner was trimmed has that orphaned leading turn dropped, so the
-///     retained non-system history normally begins on a `Role.user` turn and a
-///     tool-call and its response are never split. The one exception is the
-///     always-kept most-recent message: if it is itself a lone non-user turn
-///     (e.g. a `tool` response mid tool-loop) it is retained, and a warning is
-///     logged.
+/// Keeps every system message, the latest user message and the newest round
+/// of that turn (a model message and the tool messages that follow it).
+/// Older rounds of the current turn are kept whole, newest first, until one
+/// exceeds the budget. Earlier turns are considered only when the full
+/// current turn fits. They are kept from newest to oldest, dropping any
+/// leading model or tool messages whose user message was trimmed. With no
+/// user message, an over-budget request keeps its most recent non-system
+/// message.
 ///
-/// When even the pinned messages (all system + the most-recent turn) exceed the
-/// budget, the request is forwarded over budget (dropping the query would be
-/// worse) and a warning is logged — it does not claim to have fit.
+/// When the required messages exceed [maxInputTokens], the middleware
+/// forwards them over budget and prints a warning.
 ///
-/// Token counts are a rough `chars / 4` estimate (plus a flat cost per media
-/// part); a tool call or result counts the JSON the model reads, and reasoning
-/// nothing, as it is not sent. This undercounts CJK/dense-code text (often ≥ 1 token/char), so leave
-/// headroom in [maxInputTokens] rather than treating the budget as exact.
+/// Token counts are a rough `chars / 4` estimate plus a flat cost per media
+/// part. The estimate includes tool calls and results and excludes reasoning,
+/// which is omitted from the prompt. CJK and dense code can use more tokens
+/// per character, so leave headroom in [maxInputTokens].
 class ContextWindowMiddleware extends GenerateMiddleware {
   /// [maxInputTokens] must be greater than 0 ([ArgumentError] otherwise).
   ContextWindowMiddleware({required this.maxInputTokens}) {
@@ -105,75 +100,86 @@ class ContextWindowMiddleware extends GenerateMiddleware {
     return next(request, ctx);
   }
 
-  /// Keeps all system messages and the most recent message; drops the oldest
-  /// non-system messages until the estimated total fits [budget].
   static List<Message> _trim(List<Message> messages, int budget) {
-    if (messages.isEmpty) return messages;
-
-    // Fast path: already fits → return the original list untouched.
-    final total = messages.fold<int>(0, (sum, m) => sum + _estimateTokens(m));
-    if (total <= budget) return messages;
-
     final system = <Message>[];
-    final rest = <Message>[]; // non-system, original order
-    for (final m in messages) {
-      (m.role == Role.system ? system : rest).add(m);
-    }
-    if (rest.isEmpty) return messages; // only system messages — nothing to trim
-
-    final systemCost = system.fold<int>(0, (s, m) => s + _estimateTokens(m));
-
-    // Walk newest→oldest, keeping a contiguous suffix that fits. The most recent
-    // message is always kept even if it alone blows the budget.
-    final keptReversed = <Message>[];
-    var used = systemCost;
-    for (var i = rest.length - 1; i >= 0; i--) {
-      final cost = _estimateTokens(rest[i]);
-      final isMostRecent = i == rest.length - 1;
-      if (isMostRecent || used + cost <= budget) {
-        keptReversed.add(rest[i]);
-        used += cost;
+    final rest = <({Message message, int tokens})>[];
+    var total = 0;
+    var systemCost = 0;
+    for (final message in messages) {
+      final tokens = _estimateTokens(message);
+      total += tokens;
+      if (message.role == Role.system) {
+        system.add(message);
+        systemCost += tokens;
       } else {
-        break; // first older message that overflows → drop it and all older
+        rest.add((message: message, tokens: tokens));
+      }
+    }
+    if (total <= budget) return messages;
+    if (rest.isEmpty) {
+      _warnOverBudget(total, budget);
+      return messages;
+    }
+
+    final lastUser = rest.lastIndexWhere(
+      (entry) => entry.message.role == Role.user,
+    );
+    final pinned = lastUser < 0 ? rest.length - 1 : lastUser;
+    var used = systemCost + rest[pinned].tokens;
+
+    // Walk the current turn backwards, consuming each model message with its
+    // trailing tool messages. The newest round is required even over budget.
+    var firstRound = rest.length;
+    while (firstRound > pinned + 1) {
+      var start = firstRound - 1;
+      var cost = rest[start].tokens;
+      while (start > pinned + 1 && rest[start].message.role == Role.tool) {
+        start--;
+        cost += rest[start].tokens;
+      }
+      if (firstRound < rest.length && used + cost > budget) break;
+      firstRound = start;
+      used += cost;
+    }
+
+    // Restore the original older-turn rule once the current turn fits.
+    // Count messages backwards, but keep only a suffix starting at a user.
+    var firstKept = pinned;
+    if (lastUser >= 0 && firstRound == lastUser + 1) {
+      var candidate = used;
+      for (var i = lastUser - 1; i >= 0; i--) {
+        candidate += rest[i].tokens;
+        if (candidate > budget) break;
+        if (rest[i].message.role == Role.user) {
+          firstKept = i;
+          used = candidate;
+        }
       }
     }
 
-    // Never split a turn pair: the kept suffix can start on a model/tool turn
-    // whose partner (the user turn it answered, or the model tool-call it
-    // responds to) was just trimmed. Drop such orphaned leading turns so the
-    // retained history begins on a user turn — but never drop the most-recent
-    // message.
-    final chronological = keptReversed.reversed.toList();
-    var start = 0;
-    while (start < chronological.length - 1 &&
-        chronological[start].role != Role.user) {
-      start++;
-    }
-    final kept = chronological.sublist(start);
-    final result = [...system, ...kept];
-
-    // Report honestly: the pinned messages (all system + the most-recent turn)
-    // can still exceed the budget, in which case the request is forwarded over
-    // budget. Never log "fit budget" when it didn't — a misleading success line
-    // sends a debugging engineer the wrong way.
-    final finalTotal = result.fold<int>(0, (s, m) => s + _estimateTokens(m));
-    const logName = 'genkit.flutter_edge_ai.context_window';
-    if (finalTotal > budget) {
-      developer.log(
-        'could not fit budget $budget: pinned system + most-recent messages '
-        'total ~$finalTotal tokens; forwarding over budget',
-        name: logName,
-        level: 900, // WARNING
-      );
+    final result = [
+      ...system,
+      for (var i = firstKept; i <= pinned; i++) rest[i].message,
+      for (var i = firstRound; i < rest.length; i++) rest[i].message,
+    ];
+    if (used > budget) {
+      _warnOverBudget(used, budget);
     } else if (result.length < messages.length) {
       developer.log(
         'trimmed ${messages.length - result.length} of ${messages.length} '
-        'messages to fit budget $budget (~$finalTotal tokens)',
-        name: logName,
+        'messages to fit budget $budget (~$used tokens)',
+        name: 'genkit.flutter_edge_ai.context_window',
       );
     }
-
     return result;
+  }
+
+  static void _warnOverBudget(int tokens, int budget) {
+    // ignore: avoid_print
+    print(
+      '[genkit_flutter_edge_ai] WARNING: required context is about '
+      '$tokens tokens for a budget of $budget; forwarding over budget.',
+    );
   }
 
   /// Rough token estimate: total characters / 4, plus a flat cost per media
@@ -198,8 +204,10 @@ class ContextWindowMiddleware extends GenerateMiddleware {
         chars += (part.text ?? '').length;
       } else if (part.isToolRequest) {
         final request = part.toolRequest!;
-        chars += jsonEncode({'name': request.name, 'parameters': request.input})
-            .length;
+        chars += _jsonLength({
+          'name': request.name,
+          'parameters': request.input,
+        });
       } else if (part.isToolResponse) {
         final response = part.toolResponse!;
         final content = _measure([
@@ -210,9 +218,7 @@ class ContextWindowMiddleware extends GenerateMiddleware {
               Part.fromJson(Map<String, dynamic>.from(item)),
         ]);
         chars +=
-            response.name.length +
-            jsonEncode(response.output).length +
-            content.chars;
+            response.name.length + _jsonLength(response.output) + content.chars;
         mediaParts += content.mediaParts;
       } else if (!part.isReasoning) {
         // Reasoning is left out: models do not read their own back.
@@ -220,6 +226,16 @@ class ContextWindowMiddleware extends GenerateMiddleware {
       }
     }
     return (chars: chars, mediaParts: mediaParts);
+  }
+
+  static int _jsonLength(Object? value) {
+    try {
+      return jsonEncode(value).length;
+    } on JsonUnsupportedObjectError {
+      // Estimation runs on history that may be trimmed. The converter still
+      // validates the actual payload of every retained tool call and result.
+      return value.toString().length;
+    }
   }
 }
 

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:genkit/genkit.dart';
 import 'package:genkit_flutter_edge_ai/genkit_flutter_edge_ai.dart';
@@ -212,6 +214,88 @@ void main() {
         );
         return kept;
       }
+
+      for (final (name, size) in [
+        ('result alone exceeds the budget', 4400),
+        ('call and result fit without the question', 3600),
+      ]) {
+        test('keeps the question and call when the $name', () async {
+          final messages = [
+            _msg(Role.user, 'q' * 400),
+            call({'page': 1}),
+            result('x' * size),
+          ];
+          await expectLater(() async {
+            final kept = await trim(messages, 1000);
+            expect(
+              kept.map((message) => message.toJson()),
+              messages.map((message) => message.toJson()),
+            );
+          }, prints(contains('[genkit_flutter_edge_ai] WARNING:')));
+        });
+      }
+
+      test(
+        'keeps fitting current rounds and drops older rounds whole',
+        () async {
+          final question = _msg(Role.user, 'Current question');
+          final middle = [
+            call({'page': 2}),
+            result('middle result'),
+          ];
+          final latest = [
+            call({'page': 3}),
+            result('latest result'),
+          ];
+          final kept = await trim([
+            _msg(Role.user, 'Previous question'),
+            _msg(Role.model, 'Previous answer'),
+            question,
+            call({'page': 1, 'query': long}),
+            result('oldest result'),
+            ...middle,
+            ...latest,
+          ], 100);
+          expect(
+            kept.map((message) => message.toJson()),
+            [question, ...middle, ...latest].map((message) => message.toJson()),
+          );
+        },
+      );
+
+      test(
+        'keeps the latest message when no user starts the history',
+        () async {
+          final latest = result('last');
+          final kept = await trim([call(null), result(long), latest], 100);
+          expect(kept.single.toJson(), latest.toJson());
+        },
+      );
+
+      test('only converts unsupported tool values when retained', () async {
+        final date = DateTime.utc(2026, 1, 1);
+        final question = _msg(Role.user, 'q' * 80);
+        for (final round in [
+          [
+            call({'date': date}),
+            result('ok'),
+          ],
+          [
+            call(null),
+            result({'date': date}),
+          ],
+        ]) {
+          final history = [_msg(Role.user, 'Previous question'), ...round];
+          final kept = await trim([...history, question], 20);
+          expect(kept.single.toJson(), question.toJson());
+
+          final retained = await trim(history, 1000);
+          await expectLater(
+            convertMessages(retained),
+            throwsA(isA<JsonUnsupportedObjectError>()),
+          );
+        }
+      });
 
       final longTurns = {
         'a tool result': [

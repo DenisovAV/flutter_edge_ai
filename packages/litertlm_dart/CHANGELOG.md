@@ -1,3 +1,6 @@
+## Unreleased
+- `Conversation.clone()` on Qwen3.5 and LFM2 no longer breaks the next reply of the copy or the original.
+
 ## 0.21.0+1
 - `getTokenCount()` and `getBenchmarkInfo()` read settled numbers once a thinking reply ends.
 - A stop as a thinking reply ends no longer leaves the KV cache without it.

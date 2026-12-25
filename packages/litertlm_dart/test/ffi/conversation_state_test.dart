@@ -6,6 +6,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:ffi';
 
 import 'package:ffi/ffi.dart';
@@ -317,6 +318,44 @@ void main() {
     expect(clone, isA<RecoveringConversationHandle>());
     expect(await (clone as ConversationStateAccess).kvTokenCount(), 2);
     expect(live.clones, hasLength(1));
+  });
+
+  // A model with linear attention state: after LiteRT-LM's native clone the
+  // second of the pair to send answered from the state the first one's turn
+  // left (Qwen3.5, LFM2.5; test/api/clone_native_test.dart).
+  test('a recovering handle that clones by replay opens a new conversation '
+      'with its history, never the native clone', () async {
+    final live = _Live(1);
+    final reopened = <String?>[];
+    final handle = RecoveringConversationHandle(
+      live,
+      reopen: (json) async {
+        reopened.add(json);
+        return _Live(50 + reopened.length);
+      },
+      toolCallsOf: nativeToolCalls,
+      noRewindReason: 'linear attention state',
+      cloneByReplay: true,
+    );
+    live.turnEnd.complete();
+    await handle
+        .chatRawMessage(
+          '{"role":"user","content":[{"type":"text","text":"hi"}]}',
+        )
+        .toList();
+    final clone = await handle.cloneHandle();
+    expect(live.clones, isEmpty, reason: 'no native clone');
+    expect(reopened, hasLength(1));
+    final replayed = jsonDecode(reopened.single!) as List<Object?>;
+    expect(replayed, hasLength(2), reason: 'the user turn and the reply');
+    expect(clone, isA<RecoveringConversationHandle>());
+    expect(await (clone as ConversationStateAccess).kvTokenCount(), 51);
+    // The source keeps its own conversation, and so does a clone of the
+    // clone.
+    expect(await handle.kvTokenCount(), 1);
+    final second = await (clone as ConversationStateAccess).cloneHandle();
+    expect(reopened, hasLength(2));
+    expect(await (second as ConversationStateAccess).kvTokenCount(), 52);
   });
 
   test('a virtual session clones as a new session with its history, and '

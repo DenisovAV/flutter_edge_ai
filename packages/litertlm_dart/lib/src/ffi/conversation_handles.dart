@@ -73,6 +73,7 @@ class RecoveringConversationHandle
     required this.reopen,
     required this.toolCallsOf,
     this.noRewindReason,
+    this.cloneByReplay = false,
     this.freshConversationEachTurn = false,
     this.windDownTimeout = _windDownTimeout,
     this.mediaOrder = MediaOrder.imagesAudioText,
@@ -97,6 +98,13 @@ class RecoveringConversationHandle
   /// (the NPU, a model with linear attention state), or null when a stopped
   /// turn and a full context are rewound before falling back to a rebuild.
   final String? noRewindReason;
+
+  /// A clone is a new conversation that replays this one's history, as a
+  /// rebuild does, instead of LiteRT-LM's native clone: set for a model with
+  /// linear attention state (or one whose state could not be read), where
+  /// after a native clone the second of the pair to send answered from the
+  /// state the first one's turn left (Qwen3.5, LFM2.5; macOS CPU and Metal).
+  final bool cloneByReplay;
 
   /// Whether a stopped turn or a full context is rewound before falling back
   /// to a rebuild.
@@ -519,22 +527,35 @@ class RecoveringConversationHandle
   Future<String> renderPreface() =>
       _betweenTurns((live) => _access(live).renderPreface());
 
-  /// A native clone of the live conversation, recovered first, in a handle
-  /// of its own that records the same history, so a rebuild of the clone
-  /// replays what the clone holds.
+  /// A clone of the live conversation, recovered first, in a handle of its
+  /// own that records the same history, so a rebuild of the clone replays
+  /// what the clone holds. A native clone, except under [cloneByReplay]: then
+  /// a new conversation that replays the history.
   @override
   Future<ConversationHandle> cloneHandle() => _betweenTurns((live) async {
-    final cloned = await _access(live).cloneHandle();
+    final ConversationHandle cloned;
+    if (cloneByReplay) {
+      cloned = await reopen(
+        _history.isEmpty ? null : LiteRtLmFfiClient.buildHistoryJson(_history),
+      );
+      runtimeLog(
+        '[FfiInferenceModel] cloned the conversation by replay '
+        '(${_history.length} messages replayed)',
+      );
+    } else {
+      cloned = await _access(live).cloneHandle();
+    }
     return RecoveringConversationHandle(
       cloned,
       reopen: reopen,
       toolCallsOf: toolCallsOf,
       noRewindReason: noRewindReason,
+      cloneByReplay: cloneByReplay,
       freshConversationEachTurn: freshConversationEachTurn,
       windDownTimeout: windDownTimeout,
       mediaOrder: mediaOrder,
       history: _history,
-    ).._liveSent = _liveSent;
+    ).._liveSent = !cloneByReplay && _liveSent;
   });
 
   /// The complete user message a rebuild replays, including media.

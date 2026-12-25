@@ -1274,6 +1274,7 @@ final class Engine {
           reopen: open,
           toolCallsOf: _toolCallsOf,
           noRewindReason: _noRewindReason,
+          cloneByReplay: _linearAttentionState != false,
           freshConversationEachTurn: _freshConversationEachTurn,
         );
       case false:

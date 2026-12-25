@@ -174,7 +174,7 @@ back parsed, and the result of a turn goes back as one role-`tool` message that
 continues the same model turn.
 
 Natively, so do the `.litertlm` builds the engine has measured (macOS CPU and
-Metal), recognised by their model type, prompt template and file size: Qwen3.5 0.8B (`mixed48-h1024`, `dynamic-wi8`), Qwen2.5 1.5B
+Metal), recognised by their model type, prompt template and container header: Qwen3.5 0.8B (`mixed48-h1024`, `dynamic-wi8`), Qwen2.5 1.5B
 Instruct, and the `int4_v0200` builds of LFM2.5 1.2B Instruct and Thinking,
 LFM2.5 350M, LFM2 700M and LFM2.5 2.6B. Another build of the same model keeps
 the JSON tools prompt until it is measured. The engine reads this from the file,

@@ -63,9 +63,10 @@ bool sessionTakesMedium({
 /// `FfiInferenceModel.bundleNativeTools`) hands its tools to LiteRT-LM under
 /// [toolChoice], which renders them and parses the calls: always, except
 /// under [ToolChoice.required], which these families cannot apply (only a
-/// constraint can, and LiteRT-LM builds one for Gemma alone) and core's
-/// prompt then asks for. The one rule for chats ([bundleRunsChatTools]) and
-/// sessions (`FfiInferenceModel.runsToolsNatively`).
+/// constraint can, and LiteRT-LM builds one for the Gemma families alone).
+/// Under it a chat writes core's tools prompt, which asks for the call; a
+/// session of its own declares no tools. The one rule for chats
+/// ([bundleRunsChatTools]) and sessions (`FfiInferenceModel.runsToolsNatively`).
 bool bundleRunsTools({
   required bool bundleNativeTools,
   required ToolChoice toolChoice,

@@ -140,10 +140,12 @@ base class FfiInferenceModel extends InferenceModel {
   final String? toolChoiceRefusal;
 
   /// Whether LiteRT-LM renders and parses this bundle's tool calls itself
-  /// although its [modelType] is not Gemma 4 or FunctionGemma: a bundle whose
-  /// template was run here ([liteRtLmNativeToolTemplates]). Its family builds
-  /// no constraint, so a chat or session with [ToolChoice.required] keeps
-  /// core's tools prompt instead ([runsToolsNatively]).
+  /// although its [modelType] is not Gemma 4 or FunctionGemma: a build that
+  /// was run here, matched by model type, template and container header
+  /// ([liteRtLmNativeToolTemplates]). Its family builds no constraint, so
+  /// under [ToolChoice.required] the tools are not handed to LiteRT-LM
+  /// ([runsToolsNatively]): a chat then writes core's tools prompt, and a
+  /// session of its own declares none, as before these bundles ran natively.
   final bool bundleNativeTools;
 
   /// Whether a chat or session opened with [toolChoice] hands its tools to

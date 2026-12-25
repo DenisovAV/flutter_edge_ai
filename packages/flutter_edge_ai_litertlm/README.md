@@ -196,8 +196,8 @@ parses the calls itself; the chat reads them from the runtime's reply:
 
 - Gemma 4 and FunctionGemma, by `modelType`.
 - Natively, these builds, recognised from the file (its model type, prompt
-  template and size are on a list of the builds measured on macOS CPU and
-  Metal): Qwen3.5 0.8B (`mixed48-h1024`, `dynamic-wi8`), Qwen2.5 1.5B
+  template and container header are on a list of the builds measured on
+  macOS CPU and Metal): Qwen3.5 0.8B (`mixed48-h1024`, `dynamic-wi8`), Qwen2.5 1.5B
   Instruct, LFM2.5 1.2B Instruct and Thinking, LFM2.5 350M, LFM2 700M and
   LFM2.5 2.6B (the `int4_v0200` builds). Another build of these models keeps
   core's prompt until it is measured.

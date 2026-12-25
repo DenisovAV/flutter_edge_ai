@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:crypto/crypto.dart' show sha256;
+
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_litertlm/src/adapter/bundle_native_tools.dart';
 import 'package:flutter_edge_ai_litertlm/src/adapter/chat_request.dart';
@@ -16,17 +18,23 @@ BundleToolCalling _fixture(String name) {
   return llmMetadataToolCalling(bytes);
 }
 
-/// The measured builds: fixture name, model type, the file's size (the
-/// registry's `size` of that variant).
+/// The container header of a published bundle (`<name>.header`: its bytes
+/// up to the header end, at the same revisions), hashed as the engine hashes
+/// it.
+String _header(String name) => sha256
+    .convert(File('test/fixtures/llm_metadata/$name.header').readAsBytesSync())
+    .toString();
+
+/// The measured builds: fixture name and model type.
 const _measured = [
-  ('Qwen3.5-0.8B_mixed48_h1024', 'generic_model', 486539264),
-  ('Qwen3.5-0.8B_dynamic_wi8_afp32', 'generic_model', 790659072),
-  ('Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096', 'qwen2p5', 1597922856),
-  ('LFM2.5-1.2B-Instruct_int4_v0200', 'lfm2', 737427456),
-  ('LFM2.5-1.2B-Thinking_int4_v0200', 'lfm2', 737427456),
-  ('LFM2.5-350M_int4_v0200', 'lfm2', 248922112),
-  ('LFM2-700M_int4_v0200', 'lfm2', 481968128),
-  ('LFM2.5-2.6B_int4_v0200', 'lfm2', 1670201344),
+  ('Qwen3.5-0.8B_mixed48_h1024', 'generic_model'),
+  ('Qwen3.5-0.8B_dynamic_wi8_afp32', 'generic_model'),
+  ('Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096', 'qwen2p5'),
+  ('LFM2.5-1.2B-Instruct_int4_v0200', 'lfm2'),
+  ('LFM2.5-1.2B-Thinking_int4_v0200', 'lfm2'),
+  ('LFM2.5-350M_int4_v0200', 'lfm2'),
+  ('LFM2-700M_int4_v0200', 'lfm2'),
+  ('LFM2.5-2.6B_int4_v0200', 'lfm2'),
 ];
 
 BundleToolCalling _with(
@@ -44,27 +52,27 @@ BundleToolCalling _with(
 
 void main() {
   group('bundles whose tools LiteRT-LM runs here', () {
-    for (final (name, type, size) in _measured) {
+    for (final (name, type) in _measured) {
       test(name, () {
         final calling = _fixture(name);
         expect(calling.modelType, type);
         expect(calling.supportsFunctionCalling, isNot(false));
-        expect(bundleRunsToolsNatively(calling, size), isTrue);
+        expect(bundleRunsToolsNatively(calling, _header(name)), isTrue);
       });
     }
 
     test('every entry is matched by a measured build, and is unique', () {
       for (final t in liteRtLmNativeToolTemplates) {
-        for (final size in t.fileSizes) {
+        for (final header in t.headerSha256s) {
           expect(
             _measured.any(
               (m) =>
-                  m.$3 == size &&
-                  bundleRunsToolsNatively(_fixture(m.$1), size) &&
+                  _header(m.$1) == header &&
+                  bundleRunsToolsNatively(_fixture(m.$1), header) &&
                   _fixture(m.$1).modelType == t.modelType,
             ),
             isTrue,
-            reason: '${t.exports}: $size',
+            reason: '${t.exports}: $header',
           );
         }
       }
@@ -79,13 +87,13 @@ void main() {
     test('Qwen3 0.6B dynamic_wi4b32: renders a tool result as nothing', () {
       final calling = _fixture('Qwen3-0.6B_dynamic_wi4b32_afp32');
       expect(calling.modelType, 'qwen3');
-      expect(bundleRunsToolsNatively(calling, 344671744), isFalse);
+      expect(bundleRunsToolsNatively(calling, ''), isFalse);
     });
 
     test('LFM2.5 230M: not on the list', () {
       final calling = _fixture('LFM2.5-230M_int4_v0200');
       expect(calling.modelType, 'lfm2');
-      expect(bundleRunsToolsNatively(calling, 176756720), isFalse);
+      expect(bundleRunsToolsNatively(calling, ''), isFalse);
     });
 
     test('a bundle without a template (FunctionGemma 270M: its model type '
@@ -93,13 +101,29 @@ void main() {
       final calling = _fixture('functiongemma-270M-it');
       expect(calling.modelType, 'function_gemma');
       expect(calling.jinjaTemplate, isNull);
-      expect(bundleRunsToolsNatively(calling, 0), isFalse);
+      expect(bundleRunsToolsNatively(calling, ''), isFalse);
     });
 
-    test('another build with a listed template (LFM2.5 1.2B Instruct '
-        'int8_v0200) is not run, so not native', () {
+    test('another build with the same template and size (LFM2.5 1.2B JP '
+        'int4_v0200) is not run, so not native', () {
+      // Its LlmMetadata is byte for byte the Instruct build's.
       final calling = _fixture('LFM2.5-1.2B-Instruct_int4_v0200');
-      expect(bundleRunsToolsNatively(calling, 1248985088), isFalse);
+      expect(
+        bundleRunsToolsNatively(calling, _header('LFM2.5-1.2B-JP_int4_v0200')),
+        isFalse,
+      );
+    });
+
+    test('the header hash is the one of the file on disk', () async {
+      final dir = Directory.systemTemp.createTempSync('b111_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      const name = 'LFM2.5-350M_int4_v0200';
+      final header = File(
+        'test/fixtures/llm_metadata/$name.header',
+      ).readAsBytesSync();
+      final f = File('${dir.path}/$name.litertlm')
+        ..writeAsBytesSync([...header, ...List.filled(64, 0)]);
+      expect(await bundleHeaderSha256(f.path), _header(name));
     });
 
     test('supports_function_calling: false vetoes a listed build', () {
@@ -107,14 +131,14 @@ void main() {
       expect(
         bundleRunsToolsNatively(
           _with(calling, supportsFunctionCalling: false),
-          248922112,
+          _header('LFM2.5-350M_int4_v0200'),
         ),
         isFalse,
       );
       expect(
         bundleRunsToolsNatively(
           _with(calling, supportsFunctionCalling: true),
-          248922112,
+          _header('LFM2.5-350M_int4_v0200'),
         ),
         isTrue,
       );
@@ -126,7 +150,7 @@ void main() {
       expect(
         bundleRunsToolsNatively(
           _with(calling, hasToolCallConfig: false),
-          486539264,
+          _header('Qwen3.5-0.8B_mixed48_h1024'),
         ),
         isFalse,
       );
@@ -137,7 +161,10 @@ void main() {
         'Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096',
       );
       expect(
-        bundleRunsToolsNatively(_with(calling, modelType: 'qwen3'), 1597922856),
+        bundleRunsToolsNatively(
+          _with(calling, modelType: 'qwen3'),
+          _header('Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv4096'),
+        ),
         isFalse,
       );
     });
@@ -147,7 +174,7 @@ void main() {
       expect(
         bundleRunsToolsNatively(
           _with(calling, jinjaTemplate: '${calling.jinjaTemplate} '),
-          1670201344,
+          _header('LFM2.5-2.6B_int4_v0200'),
         ),
         isFalse,
       );

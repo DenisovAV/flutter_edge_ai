@@ -293,7 +293,7 @@ void main() {
     }, reason: 'both calls in the first turn');
   });
 
-  testWidgets('two calls asked at once are answered in one round', (_) async {
+  testWidgets('two calls asked at once are both answered', (_) async {
     final chat = await _chat();
     final r = await _round(
       chat,

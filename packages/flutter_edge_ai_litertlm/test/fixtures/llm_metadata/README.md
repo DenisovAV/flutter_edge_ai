@@ -4,7 +4,11 @@ The `LlmMetadataProto` section of published `.litertlm` bundles, read by HTTP
 range at the revisions `model_registry/models/*.yaml` pins (2026-12-25), for
 `test/adapter/bundle_native_tools_test.dart`. Each file is the section's bytes
 as they are in the bundle; its Jinja template is what
-`liteRtLmNativeToolTemplates` matches by sha256.
+`liteRtLmNativeToolTemplates` matches by sha256. Each `.header` file is the
+bundle's container header (its bytes up to the header end), whose sha256 the
+list also matches; `LFM2.5-1.2B-JP_int4_v0200.header` (`litert-community/LFM2.5-1.2B-JP`
+@ `7b987002`) is a build with the Instruct build's size and `LlmMetadata`
+that was not run, so it must not match.
 
 | File | Repo, revision |
 |---|---|

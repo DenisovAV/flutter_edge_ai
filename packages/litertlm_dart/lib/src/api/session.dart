@@ -127,12 +127,15 @@ abstract interface class SessionHandle {
 /// [generateContentStream] subscription) is done: LiteRT-LM neither supports
 /// nor recommends reusing it (`engine.h`, `session_advanced.h`), so every
 /// later call but [close] is a [StateError]. Create a new session, or clone
-/// one before cancelling.
+/// one before cancelling where [clone] is supported.
 final class Session {
-  Session._(this._handle, this._engineClosed);
+  Session._(this._handle, this._engineClosed, this._cloneRefusal);
 
   final SessionHandle _handle;
   final bool Function() _engineClosed;
+
+  /// Why [clone] is refused on this session's engine; null where it is not.
+  final String? _cloneRefusal;
   bool _closed = false;
   bool _cancelled = false;
 
@@ -257,9 +260,18 @@ final class Session {
   /// A new session with this one's context and configuration, independent
   /// of it from then on: Kotlin's `Session.clone()`
   /// (`litert_lm_session_clone`; on the web `Session.clone()`).
+  ///
+  /// Natively refused with an [UnsupportedError] on a model with linear
+  /// attention state (for example Qwen3.5, LFM2), and on one whose file could
+  /// not be read to tell: there LiteRT-LM 0.21.0's clone shares that state
+  /// with the source, so whichever of the two runs second continues from the
+  /// other's. `Conversation.clone()` replays the messages on such a model
+  /// instead.
   Future<Session> clone() async {
     _check();
-    return Session._(await _handle.clone(), _engineClosed);
+    if (_cloneRefusal case final why?) throw UnsupportedError(why);
+    // Only an engine without a refusal reaches here, so its clones have none.
+    return Session._(await _handle.clone(), _engineClosed, null);
   }
 
   /// Deletes the session; a later call is a [StateError]. Its engine's close
@@ -271,6 +283,10 @@ final class Session {
   }
 }
 
-/// A session over [handle], as an engine makes one.
-Session newSession(SessionHandle handle, bool Function() engineClosed) =>
-    Session._(handle, engineClosed);
+/// A session over [handle], as an engine makes one; [cloneRefusal] is why
+/// [Session.clone] is refused on that engine, null where it is not.
+Session newSession(
+  SessionHandle handle,
+  bool Function() engineClosed, {
+  String? cloneRefusal,
+}) => Session._(handle, engineClosed, cloneRefusal);

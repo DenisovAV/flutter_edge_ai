@@ -1160,6 +1160,32 @@ final class Engine {
   /// native clone.
   bool get _cloneByReplay => _linearAttentionState != false;
 
+  /// Why [Session.clone] is refused on this engine; null where it is not. On
+  /// a model with linear attention state, or one whose state could not be
+  /// read (as for [_cloneByReplay]), LiteRT-LM 0.21.0's
+  /// `litert_lm_session_clone` gives the clone the source's processed
+  /// context: when the two diverge, only the step is moved back, the
+  /// recurrent state is not, so whichever runs second continues from the
+  /// other's (measured on Qwen3.5 0.8B and LFM2.5 1.2B, macOS CPU).
+  String? get _sessionCloneRefusal => switch (_linearAttentionState) {
+    false => null,
+    true => _sessionCloneRefused(
+      'it keeps linear attention state, which LiteRT-LM 0.21.0\'s session '
+      'clone shares with the source',
+    ),
+    null => _sessionCloneRefused(
+      'whether it keeps linear attention state could not be read from its '
+      'file, and on a model that does, LiteRT-LM 0.21.0\'s session clone '
+      'shares that state with the source',
+    ),
+  };
+
+  static String _sessionCloneRefused(String why) =>
+      'Session.clone() is not supported on this model: $why, so whichever of '
+      "the two runs second continues from the other's state. "
+      'Conversation.clone() copies a conversation by replaying its messages '
+      'on such a model.';
+
   /// Whether LiteRT-LM may strip a finished reply's thought from the KV
   /// cache, which it does by rewinding over the reply: only where every
   /// conversation is known to rewind (not on the NPU, not on a model with
@@ -1384,7 +1410,11 @@ final class Engine {
       await handle.close();
       throw StateError('The engine was closed while a session opened.');
     }
-    return newSession(handle, () => _closed);
+    return newSession(
+      handle,
+      () => _closed,
+      cloneRefusal: _sessionCloneRefusal,
+    );
   }
 
   /// Refuses [lora] before any native call: on an NPU (LiteRT-LM's NPU

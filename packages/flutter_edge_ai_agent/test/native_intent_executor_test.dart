@@ -113,6 +113,28 @@ void main() {
       expect(result, isA<TextResult>());
       expect((result as TextResult).text, 'read for 2026-06-26');
     });
+
+    test('a date that does not exist never reaches the handler', () async {
+      var ran = false;
+      final executor = NativeIntentExecutor(
+        handlers: {
+          'create_calendar_event': (_) async {
+            ran = true;
+            return const TextResult('created');
+          },
+        },
+      );
+      final result = await executor.handleIntent(
+        'create_calendar_event',
+        '{"title": "Rent", "begin_time": "2027-02-29T10:00:00"}',
+      );
+      expect(result, isA<ErrorResult>());
+      expect(
+        (result as ErrorResult).message,
+        contains('month 2 of 2027 has 28 days'),
+      );
+      expect(ran, isFalse);
+    });
   });
 
   group('NativeIntentExecutor — intents the app adds', () {
@@ -648,6 +670,80 @@ void main() {
         contains('ISO-8601'),
       );
     });
+  });
+
+  group('validateIntentParams — dates and times that do not exist', () {
+    // DateTime.parse rolls these over: February 29, 2027 becomes March 1.
+    const impossible = {
+      '2027-02-29T10:00:00': 'day 29 does not exist',
+      '20270229T100000': 'day 29 does not exist',
+      '2027-04-31T10:00:00+06:00': 'day 31 does not exist',
+      '2027-02-00T10:00:00': 'day 0 does not exist',
+      '2027-13-01T10:00:00': 'month 13 does not exist',
+      '2027-00-10T10:00:00': 'month 0 does not exist',
+      '2027-02-20T25:00:00': 'time 25:00:00 does not exist',
+      '2027-02-20T24:30:00': 'time 24:30:00 does not exist',
+      '2027-02-20T24:00:01': 'time 24:00:01 does not exist',
+      '2027-02-20T24:00:00.1Z': 'time 24:00:00.1 does not exist',
+      '2027-02-20T24:00:00,0000001Z': 'time 24:00:00,0000001 does not exist',
+      '2027-02-20T10:75:00': 'time 10:75:00 does not exist',
+      '2027-02-20T10:00:75': 'time 10:00:75 does not exist',
+      '2027-01-01T10:00:00+12:99': 'UTC offset +12:99 does not exist',
+      '2027-01-01T10:00:00+25:00': 'UTC offset +25:00 does not exist',
+    };
+    impossible.forEach((value, reason) {
+      test('$value is rejected', () {
+        expect(
+          validateIntentParams('create_calendar_event', {
+            'title': 'X',
+            'begin_time': value,
+          }),
+          allOf(contains('begin_time "$value"'), contains(reason)),
+        );
+        expect(
+          validateIntentParams('create_calendar_event', {
+            'title': 'X',
+            'begin_time': '2026-06-26T09:00:00',
+            'end_time': value,
+          }),
+          allOf(contains('end_time "$value"'), contains(reason)),
+        );
+        expect(
+          validateIntentParams('read_calendar_events', {'date': value}),
+          allOf(contains('date "$value"'), contains(reason)),
+        );
+      });
+    });
+
+    for (final value in [
+      '2028-02-29T10:00:00', // a leap year
+      '2027-02-28T23:59:59',
+      '2027-12-31T10:00:00Z',
+      '2027-02-28T23:00:00-05:00', // March 1 in UTC
+      '2027-02-20T10+23:59',
+      '2027-02-20T10:00:00 -2359',
+      '2027-02-20T24:00:00', // ISO-8601 for the end of the day
+      '2027-02-20T24:00:00.000Z',
+      '+275760-09-13T00:00:00Z', // Dart's latest representable instant
+      '2027-02-20 10:00',
+      '2027-02-20T10',
+      '20270220T1000',
+      '2027-02-20',
+    ]) {
+      test('$value passes', () {
+        expect(
+          validateIntentParams('create_calendar_event', {
+            'title': 'X',
+            'begin_time': value,
+          }),
+          isNull,
+        );
+        expect(
+          validateIntentParams('read_calendar_events', {'date': value}),
+          isNull,
+        );
+      });
+    }
   });
 
   group('validateIntentParams — schedule_notification', () {

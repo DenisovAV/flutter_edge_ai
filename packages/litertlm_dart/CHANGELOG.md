@@ -1,5 +1,6 @@
 ## Unreleased
 - `Conversation.clone()` on Qwen3.5 and LFM2 no longer breaks the next reply of the copy or the original.
+- `Session.clone()` is an `UnsupportedError` on Qwen3.5, LFM2 and models whose file cannot be read.
 
 ## 0.21.0+1
 - `getTokenCount()` and `getBenchmarkInfo()` read settled numbers once a thinking reply ends.

@@ -3,8 +3,8 @@
 // cache seeded under a HOME of the test's own and every proxy pointed at a
 // closed port, so the hook cannot download: what the build watches decides
 // whether an override added later reaches the app, and an override that
-// exists without every library fails the build. The macOS group builds for
-// macOS arm64 from an override and covers how the libraries are signed.
+// exists without every library fails the build. The macOS tests cover signing
+// for both an override and the release from the normal download cache.
 @TestOn('vm')
 // Above the 2-minute kill in _runHook, so the kill, not the test runner's
 // default 30 s, ends a hung hook.
@@ -143,6 +143,31 @@ void main() {
     expect(run.stderr, contains('127.0.0.1'));
   });
 
+  test('Flutter can re-sign the pinned macOS libraries', () async {
+    final result = await _runHook(
+      tmp,
+      home,
+      packageRoot,
+      os: OS.macOS,
+      usePinnedCache: true,
+    );
+    expect(result.exitCode, 0, reason: result.stderr);
+    expect(
+      result.assets.map((file) => file.uri.pathSegments.last),
+      unorderedEquals(['libonnxruntime.dylib', 'libonnxruntime-genai.dylib']),
+    );
+
+    final stagedDirectory = tmp.uri.resolve('shared/');
+    for (final library in result.assets) {
+      expect(library.uri.path, startsWith(stagedDirectory.path));
+      final stagedSignature = _signature(library);
+      _run('xcrun', ['codesign', '--force', '--sign', '-', library.path]);
+      _codesign(['--verify', '--strict', library.path]);
+      // Some macOS versions allow replacing the vendor signature directly.
+      expect(stagedSignature, contains('Signature=adhoc'));
+    }
+  }, skip: Platform.isMacOS ? false : 'needs codesign');
+
   group('macOS build', skip: Platform.isMacOS ? false : 'needs codesign', () {
     final libraries = targetLibraries(OS.macOS, Architecture.arm64)!;
     late List<File> sources;
@@ -235,6 +260,12 @@ exec /usr/bin/codesign "$@"
           contains('codesign --remove-signature'),
           contains('exit code 3: no luck'),
         ),
+      );
+      expect(
+        Directory.fromUri(tmp.uri.resolve('shared/'))
+            .listSync(recursive: true)
+            .where((file) => file.path.endsWith('.signing')),
+        isEmpty,
       );
     });
   });
@@ -340,6 +371,7 @@ Future<_HookRun> _runHook(
   Directory home,
   Directory packageRoot, {
   OS os = OS.linux,
+  bool usePinnedCache = false,
   Map<String, String> environment = const {},
 }) async {
   final work = Directory('${tmp.path}/run')..createSync();
@@ -371,7 +403,10 @@ Future<_HookRun> _runHook(
   final process = await Process.start(
     _dart(),
     [await _hookScript(), '--config=${inputFile.path}'],
-    environment: {..._hookEnvironment(home), ...environment},
+    environment: {
+      if (!usePinnedCache) ..._hookEnvironment(home),
+      ...environment,
+    },
   );
   // Killed when the test ends however it ends, before its files are deleted.
   addTearDown(() async {

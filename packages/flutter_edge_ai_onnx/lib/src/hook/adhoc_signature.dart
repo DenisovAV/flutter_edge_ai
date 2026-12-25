@@ -1,10 +1,7 @@
-// The code signature of a macOS library, replaced by an ad-hoc one. Flutter
-// signs every bundled library with `codesign --force`, which exits 1 when the
-// signature it replaces has a signing time and a secure timestamp too far
-// apart ("timestamps differ by 181 seconds"), as Microsoft's on ONNX Runtime
-// 1.32.0 does. Removing that signature first avoids the comparison. The
-// library is not left unsigned: arm64 macOS does not load an unsigned one, and
-// Flutter does not sign in every build.
+// Replace the vendor signature on a staged macOS library with an ad-hoc
+// signature so Flutter can re-sign the library with `codesign --force`. On some
+// macOS versions, replacing the ONNX Runtime 1.32.0 vendor signature directly
+// fails because its signing time and secure timestamp differ by 181 seconds.
 import 'dart:io';
 
 /// Replaces whatever signature [library] has, if any, by an ad-hoc one, in

@@ -387,6 +387,12 @@ jobs:
           path: ~/Library/Caches/flutter_gemma/native/onnx_genai
           key: onnx-genai-macos-${{ hashFiles('packages/flutter_edge_ai_onnx/hook/build.dart') }}
 
+      # The macOS hook test stages the pinned dylibs and checks that
+      # Flutter's forced re-sign succeeds (#1062).
+      - name: Test flutter_edge_ai_onnx (macOS signing included)
+        working-directory: packages/flutter_edge_ai_onnx
+        run: flutter test
+
       # Build twice: the incremental build is where a stale build phase (the
       # old companion stager, #368) used to ship a different LiteRtLm than the
       # clean one. From litertlm_dart 0.20.0 LiteRtLm links no companion and

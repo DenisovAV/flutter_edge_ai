@@ -757,10 +757,10 @@ void main(List<String> args) async {
     // Flutter's iOS embedder also names the `.framework` after the staged
     // file. [destFileName] renames the staged copy to the CANONICAL bare
     // name (`libonnxruntime.dylib` / `libonnxruntime-genai.dylib`) so the
-    // derived framework is `<name>.framework/<name>` — verified end-to-end
-    // on macOS below; codesigning on iOS is Flutter's embed-phase re-sign of
-    // every Native-Assets framework with the app identity (same as
-    // litertlm's iOS dylibs) — nothing extra needed in this hook.
+    // derived framework is `<name>.framework/<name>`. On iOS Flutter signs the
+    // frameworks with the app identity during embedding. On macOS the hook
+    // replaces the vendor signature on the staged copy so that Flutter can
+    // re-sign the framework with `codesign --force`.
     //
     // LINUX gets the same treatment for a different reason: Microsoft's own
     // Linux tarballs ship the concrete versioned file

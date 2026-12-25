@@ -56,11 +56,24 @@ Map<String, dynamic> _withoutRefs(String tool, Map<String, dynamic>? schema) {
   return flat;
 }
 
+const _namedSubschemaKeywords = {
+  'properties',
+  'patternProperties',
+  'dependentSchemas',
+};
+
 bool _hasRefs(Object? node) => switch (node) {
   final Map<String, dynamic> map =>
     map.containsKey(r'$ref') ||
         map.containsKey(r'$defs') ||
-        map.values.any(_hasRefs),
+        map.entries.any((entry) {
+          final value = entry.value;
+          if (value is Map<String, dynamic> &&
+              _namedSubschemaKeywords.contains(entry.key)) {
+            return value.values.any(_hasRefs);
+          }
+          return _hasRefs(value);
+        }),
   final List<dynamic> list => list.any(_hasRefs),
   _ => false,
 };

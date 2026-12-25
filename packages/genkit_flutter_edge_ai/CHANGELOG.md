@@ -1,5 +1,6 @@
 ## Unreleased
 - `trimContext` estimates tool token costs and keeps the latest question and tool round (#1070).
+- Tool schemas preserve literal `$ref` and `$defs` property names (#1082).
 
 ## 0.14.1
 - Docs no longer suggest MediaPipe `.task` inference, removed in flutter_edge_ai_mediapipe 2.0.0.

@@ -250,6 +250,8 @@ void main() {
                 'type': 'object',
                 'properties': {
                   'city': {'type': 'string'},
+                  r'$ref': {'type': 'string'},
+                  r'$defs': {'type': 'integer'},
                 },
               },
             },
@@ -260,6 +262,8 @@ void main() {
         'type': 'object',
         'properties': {
           'city': {'type': 'string'},
+          r'$ref': {'type': 'string'},
+          r'$defs': {'type': 'integer'},
         },
       });
 
@@ -279,7 +283,12 @@ void main() {
           ToolDefinition(
             name: 'remote',
             description: 'd',
-            inputSchema: {r'$ref': 'https://example.com/args.json'},
+            inputSchema: {
+              'type': 'object',
+              'properties': {
+                r'$ref': {r'$ref': 'https://example.com/args.json'},
+              },
+            },
           ),
         ]),
         genkitError(StatusCode.invalidArgument, contains('remote')),

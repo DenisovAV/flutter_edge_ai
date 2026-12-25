@@ -7,7 +7,7 @@ description: "LiteRT-LM in pure Dart for Flutter apps and plain Dart programs (C
 # 0.21.x is one compatibility line: no 0.21.x release breaks the Dart API or
 # what a published package of this repository uses from the internal libraries,
 # so a breaking change waits for 0.22.0.
-version: 0.21.0+1
+version: 0.21.0+2
 homepage: https://flutteredge.ai
 repository: https://github.com/DenisovAV/flutter_edge_ai/tree/main/packages/litertlm_dart
 topics: [litert, llm, ffi, on-device, gemma]

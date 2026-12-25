@@ -154,7 +154,10 @@ base class FfiInferenceModel extends InferenceModel {
   /// writes its tools prompt and parses the reply's text.
   bool runsToolsNatively(ToolChoice toolChoice) =>
       FunctionCallParser.usesSdkPassthrough(modelType, fileType: fileType) ||
-      (bundleNativeTools && toolChoice != ToolChoice.required);
+      bundleRunsTools(
+        bundleNativeTools: bundleNativeTools,
+        toolChoice: toolChoice,
+      );
 
   /// Why a conversation of this model is rebuilt from history instead of
   /// being rewound after a stopped turn or a full context; null when it
@@ -479,8 +482,10 @@ base class FfiInferenceModel extends InferenceModel {
         'Model is closed. Create a new instance to use it again',
       );
     }
-    final (:sessionTools, :declaredTools, :nativeTools, :userTurnToolChoice) =
-        _toolChoiceFor(toolChoice, tools);
+    final (:declaredTools, :nativeTools, :userTurnToolChoice) = _toolChoiceFor(
+      toolChoice,
+      tools,
+    );
 
     // Single-flight guard for genuinely *concurrent* callers only. The
     // completer is cleared in the `finally` below once creation settles,
@@ -572,7 +577,7 @@ base class FfiInferenceModel extends InferenceModel {
       session = FfiInferenceModelSession(
         conversation: conversation,
         reopenWith: open,
-        declaresTools: sessionTools.isNotEmpty,
+        declaresTools: declaredTools.isNotEmpty,
         filtersThoughts: filterChannelContent && declaredTools.isEmpty,
         nativeTools: nativeTools,
         userTurnToolChoice: userTurnToolChoice,
@@ -662,8 +667,10 @@ base class FfiInferenceModel extends InferenceModel {
         'Model is closed. Create a new instance to use it again',
       );
     }
-    final (:sessionTools, :declaredTools, :nativeTools, :userTurnToolChoice) =
-        _toolChoiceFor(toolChoice, tools);
+    final (:declaredTools, :nativeTools, :userTurnToolChoice) = _toolChoiceFor(
+      toolChoice,
+      tools,
+    );
     _checkSessionCap();
 
     final explicit = SamplingParams(
@@ -702,7 +709,7 @@ base class FfiInferenceModel extends InferenceModel {
       conversation: conversation,
       reopenWith: open,
       cloneWith: _cloneSession,
-      declaresTools: sessionTools.isNotEmpty,
+      declaresTools: declaredTools.isNotEmpty,
       filtersThoughts: filterChannelContent && declaredTools.isEmpty,
       nativeTools: nativeTools,
       multimodalOrder: multimodalOrder,
@@ -890,7 +897,6 @@ base class FfiInferenceModel extends InferenceModel {
   /// [ToolChoice.required] without tools is an [ArgumentError], and where
   /// LiteRT-LM cannot apply it ([toolChoiceRefusal]) an [UnsupportedError].
   ({
-    List<Tool> sessionTools,
     List<lm.Tool> declaredTools,
     bool nativeTools,
     lm.ToolChoice? userTurnToolChoice,
@@ -918,7 +924,6 @@ base class FfiInferenceModel extends InferenceModel {
       );
     }
     return (
-      sessionTools: sessionTools,
       declaredTools: declaredTools,
       nativeTools: nativeTools,
       userTurnToolChoice: native ? lm.ToolChoice.required : null,
@@ -1747,8 +1752,8 @@ base class FfiInferenceModelSession extends InferenceModelSession
         ? 'this model reads its tools from a prompt, which the choice was '
               'written into'
         : !declaresTools
-        ? 'the session was opened with ToolChoice.none, so the model does not '
-              'know the tools'
+        ? 'the session was opened without tools (ToolChoice.none or none '
+              'given), so the model does not know them'
         : toolChoiceRefusal;
     if (refusal != null) {
       throw UnsupportedError(

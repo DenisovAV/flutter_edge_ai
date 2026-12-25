@@ -184,6 +184,9 @@ class LiteRtLmEngine
     // floor and the GPU activation rules.
     final read = await readEngineBundle(config.modelPath);
     final bundle = read.info;
+    // Read before any engine exists, so a reader failure leaks none.
+    final bundleNativeTools =
+        bundle != null && await readBundleRunsToolsNatively(config.modelPath);
     // A generic bundle asked on the NPU: tried there only where a vendor
     // compiles it on the device (NVIDIA TensorRT-RTX on Linux x64 and
     // Windows x64, with nvidia_npu) and its stack and device answer; the
@@ -337,8 +340,7 @@ class LiteRtLmEngine
       supportImage: config.supportImage,
       supportAudio: config.supportAudio,
       supportVideo: bundle != null && await _takesVideo(config, engine),
-      bundleNativeTools:
-          bundle != null && await readBundleRunsToolsNatively(config.modelPath),
+      bundleNativeTools: bundleNativeTools,
       multimodalOrder: config.multimodalOrder,
       maxConcurrentSessions: config.maxConcurrentSessions,
       thinkingTokenBudget: thinkingTokenBudget,

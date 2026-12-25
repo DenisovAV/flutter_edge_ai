@@ -116,8 +116,9 @@ void main() {
       test(
         'stream: the call comes from lastRawResponse, no JSON leaks',
         () async {
+          // LiteRT-LM streams a call as one chunk of its own.
           final (chat, _) = await _chat(
-            const ['{"role":"assistant",', '"tool_calls":[]}'],
+            const [_rawCall],
             raw: _rawCall,
             runtimeInjects: true,
             modelType: modelType,
@@ -139,6 +140,22 @@ void main() {
         final response = await chat.generateChatResponse();
         expect(response, isA<TextResponse>());
       });
+
+      test(
+        'stream: an answer that starts with "{" streams and is kept',
+        () async {
+          final (chat, _) = await _chat(
+            const ['{"volume": ', '3}'],
+            raw: '{"role":"assistant","content":[]}',
+            runtimeInjects: true,
+            modelType: modelType,
+          );
+          final out = await chat.generateChatResponseAsync().toList();
+          expect(out.whereType<FunctionCallResponse>(), isEmpty);
+          expect(out.whereType<TextResponse>().length, 2);
+          expect(chat.fullHistory.last.text, '{"volume": 3}');
+        },
+      );
 
       test(
         'stream: call-like text with no structured call stays text',
@@ -170,4 +187,49 @@ void main() {
     expect(response, isA<FunctionCallResponse>());
     expect((response as FunctionCallResponse).args, {'level': 3});
   });
+
+  test('the flag on a session without a structured response still parses '
+      'the text (an engine that only renders the tools)', () async {
+    final session = _TextSession(const [_callLikeText]);
+    final chat = InferenceChat(
+      sessionCreator: () async => session,
+      maxTokens: 1024,
+      modelType: ModelType.qwen,
+      fileType: ModelFileType.gguf,
+      supportsFunctionCalls: true,
+      tools: const [_tool],
+      runtimeInjectsToolDeclarations: true,
+    );
+    await chat.initSession();
+    await chat.addQuery(const Message(text: 'louder', isUser: true));
+    final response = await chat.generateChatResponse();
+    expect(response, isA<FunctionCallResponse>());
+    expect((response as FunctionCallResponse).args, {'level': 3});
+  });
+}
+
+/// A session that reports no structured response (llama's).
+final class _TextSession extends InferenceModelSession {
+  _TextSession(this.tokens);
+
+  final List<String> tokens;
+
+  @override
+  EngineTurn startTurn() => EngineTurn(text: getResponseAsync(), end: null);
+  @override
+  void validateMessage(Message message) {}
+  @override
+  Future<void> addQueryChunk(Message message) async {}
+  @override
+  Future<String> getResponse() async => tokens.join();
+  @override
+  Stream<String> getResponseAsync() => Stream.fromIterable(tokens);
+  @override
+  Future<int> sizeInTokens(String text) async => text.length ~/ 4;
+  @override
+  Future<void> stopGeneration() async {}
+  @override
+  SessionMetrics getSessionMetrics() => SessionMetrics();
+  @override
+  Future<void> closeSession() async {}
 }

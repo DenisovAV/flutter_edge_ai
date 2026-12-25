@@ -12,12 +12,12 @@ Packages, engine and model install are in the flutter-edge-ai-inference skill. T
 1. `openChat` needs `tools` and `supportsFunctionCalls: true`. Without the flag no call is parsed and only a debug warning is logged — and on `.litertlm` with Gemma 4 or FunctionGemma (natively also the Qwen3.5 0.8B, Qwen2.5 1.5B and LFM2/LFM2.5 bundles whose tools LiteRT-LM runs) the declarations still reach the SDK, so the model calls tools nobody parses.
 2. `openChat` on native LiteRT-LM, built-in AI, native/web ONNX and llama.cpp takes the installed model's type when it is omitted. LiteRT-LM Web still uses core's Gemma default, so pass `modelType` there or another model's calls arrive as raw text. On `flutter_edge_ai_llama`, the GGUF chat template parses calls itself; `modelType` only selects sampling defaults, and tools are enabled unless `supportsFunctionCalls: false`.
    Gemma 4 calls tools natively on `.litertlm` only. A Gemma 4 chat on ONNX sends the JSON tools prompt and parses JSON calls.
-   Natively LiteRT-LM also runs the tools of the Qwen3.5 0.8B, Qwen2.5 1.5B and LFM2/LFM2.5 `.litertlm` builds it was measured on, decided from the file; there a call it cannot parse fails the turn, arguments are not schema-checked, and `ToolChoice.required` falls back to the JSON tools prompt. https://flutteredge.ai/docs/function-calling#who-renders-the-declarations
+   Natively LiteRT-LM also runs the tools of the Qwen3.5 0.8B, Qwen2.5 1.5B and LFM2/LFM2.5 `.litertlm` builds it was measured on (macOS CPU and Metal), decided from the file; there a call it cannot parse fails the turn, arguments are not schema-checked, and `ToolChoice.required` falls back to the JSON tools prompt. https://flutteredge.ai/docs/function-calling#who-renders-the-declarations
 3. Switch over all four `ModelResponse` subtypes. It is sealed — a switch that leaves out `ThinkingResponse` does not compile.
 4. Return tool results as data, errors included. Never throw from a tool.
 5. Prefer `generateChatResponseWithTools` to a hand-written loop.
 6. Use a model that can call tools (https://flutteredge.ai/docs/models):
-   Gemma 4, FunctionGemma, Phi-4 Mini, Qwen 2.5, Qwen3, Qwen3.5 0.8B, LFM2/LFM2.5 (`.litertlm`), DeepSeek R1,
+   Gemma 4, FunctionGemma, Phi-4 Mini, Qwen 2.5, Qwen3, Qwen3.5 0.8B, the LFM2/LFM2.5 `int4_v0200` text builds (native `.litertlm`), DeepSeek R1,
    Gemma 3n E4B `.litertlm`, or the OS built-in model. Gemma 3 1B, Gemma 3
    270M, SmolLM, SmolLM3, LFM2.5 230M, Phi-4 Mini Reasoning and the vision models
    (FastVLM, Qwen2-VL, SmolVLM2, LLaVA-OneVision) cannot — they describe the

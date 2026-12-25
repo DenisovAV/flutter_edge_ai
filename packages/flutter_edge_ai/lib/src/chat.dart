@@ -1188,11 +1188,11 @@ class InferenceChat {
       _throwIfClosed(end);
     }
 
-    // SDK-passthrough path (Gemma 4 and FunctionGemma on .litertlm): the SDK
-    // already parsed the model's call tokens into structured `tool_calls` JSON.
-    // Read it from session.lastRawResponse before falling back to the legacy
-    // regex parser on cleanedResponse. Keyed off the format (mirrors the
-    // streaming path below), not a hardcoded model type.
+    // Structured calls (_structuredCalls: Gemma 4 and FunctionGemma on
+    // .litertlm, and bundles whose template and parser the runtime runs): the
+    // runtime already parsed the model's call tokens into structured
+    // `tool_calls` JSON. Read it from session.lastRawResponse; the text is not
+    // parsed for a call on this path (mirrors the streaming path below).
     if (_structuredCalls &&
         tools.isNotEmpty &&
         supportsFunctionCalls &&
@@ -1569,10 +1569,12 @@ class InferenceChat {
     // TextChunkEvent / voice synthesis). We classify the turn on its first
     // non-whitespace char: a '{' means a tool-call JSON turn, which we swallow
     // (the structured call is surfaced from lastRawResponse at end-of-stream);
-    // anything else is plain text and streams normally. Other formats are
-    // excluded by the guard below, so this first-char probe only ever runs for
-    // the passthrough format — it never misfires on a text-stream format's
-    // JSON-ish output. A turn may also be prose and then a call: Gemma 4 often
+    // anything else is plain text and streams normally. This first-char probe
+    // only ever runs for the passthrough format (see below) — it never
+    // misfires on another format's JSON-ish output, nor on a JSON answer of a
+    // bundle whose tools the runtime runs ([runtimeInjectsToolDeclarations]
+    // on a [RawSdkResponseSession]), whose calls come as call chunks only.
+    // A turn may also be prose and then a call: Gemma 4 often
     // writes a sentence before it calls a tool. The call then arrives as a
     // chunk of its own, a `tool_calls` object with no content
     // (isSdkToolCallChunk), which is taken out of the stream before the
@@ -1633,7 +1635,7 @@ class InferenceChat {
           );
         }
 
-        // Gemma 4 SDK-passthrough classification (see `sdkPassthrough` above).
+        // Structured-call classification (see `sdkPassthrough` above).
         // Runs before the generic funcBuffer scanning, which is a no-op for the
         // passthrough format anyway (it never detects a call in the text stream).
         if (sdkPassthrough) {
@@ -1642,7 +1644,12 @@ class InferenceChat {
             sdkSwallowed.write(token);
             continue;
           }
-          if (!sdkClassified) {
+          // The first-char probe is the passthrough format's alone: Gemma 4
+          // and FunctionGemma write a call as JSON text. On a bundle whose
+          // template and parser the runtime runs (Qwen, LFM2), a call only
+          // ever arrives as a call chunk, taken out above, and a reply that
+          // starts with '{' is an answer.
+          if (!sdkClassified && _sdkPassthrough) {
             sdkProbe += token;
             final trimmed = sdkProbe.trimLeft();
             if (trimmed.isEmpty) continue; // whitespace only — keep probing

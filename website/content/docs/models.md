@@ -183,8 +183,10 @@ When installing models, specify the correct `ModelType`:
 <Info>
 
 Gemma 4 (`ModelType.gemma4`) and FunctionGemma on a `.litertlm` route their native
-tool-call tokens through the LiteRT-LM SDK's chat-template path. For Gemma 3 and
-earlier, keep `ModelType.gemmaIt`.
+tool-call tokens through the LiteRT-LM SDK's chat-template path, and natively so
+do the measured Qwen3.5 0.8B, Qwen2.5 1.5B and LFM2/LFM2.5 builds listed in
+[Function calling](/docs/function-calling#who-renders-the-declarations). For
+Gemma 3 and earlier, keep `ModelType.gemmaIt`.
 
 </Info>
 

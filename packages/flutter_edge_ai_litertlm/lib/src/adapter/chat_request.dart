@@ -59,16 +59,29 @@ bool sessionTakesMedium({
   required bool loaded,
 }) => loaded && (openedWith ?? modelDefault);
 
-/// Whether a chat of a [bundleNativeTools] model (Qwen3.5, Qwen2.5, LFM2: see
-/// `FfiInferenceModel.bundleNativeTools`) hands [tools] to LiteRT-LM, which
-/// renders them and parses the calls, so core writes no tools prompt and reads
-/// the calls from the session's structured response: whenever it has tools,
-/// except under [ToolChoice.required], which these families cannot apply and
-/// core's prompt then asks for. Gemma 4 and FunctionGemma get the same from
-/// their model type, so this is false for them.
+/// Whether a [bundleNativeTools] model (Qwen3.5, Qwen2.5, LFM2: see
+/// `FfiInferenceModel.bundleNativeTools`) hands its tools to LiteRT-LM under
+/// [toolChoice], which renders them and parses the calls: always, except
+/// under [ToolChoice.required], which these families cannot apply (only a
+/// constraint can, and LiteRT-LM builds one for Gemma alone) and core's
+/// prompt then asks for. The one rule for chats ([bundleRunsChatTools]) and
+/// sessions (`FfiInferenceModel.runsToolsNatively`).
+bool bundleRunsTools({
+  required bool bundleNativeTools,
+  required ToolChoice toolChoice,
+}) => bundleNativeTools && toolChoice != ToolChoice.required;
+
+/// Whether a chat of a [bundleNativeTools] model hands [tools] to LiteRT-LM
+/// ([bundleRunsTools]), so core writes no tools prompt and reads the calls
+/// from the session's structured response. Gemma 4 and FunctionGemma get the
+/// same from their model type, so this is false for them.
 bool bundleRunsChatTools({
   required bool bundleNativeTools,
   required List<Tool> tools,
   required ToolChoice toolChoice,
 }) =>
-    bundleNativeTools && tools.isNotEmpty && toolChoice != ToolChoice.required;
+    tools.isNotEmpty &&
+    bundleRunsTools(
+      bundleNativeTools: bundleNativeTools,
+      toolChoice: toolChoice,
+    );

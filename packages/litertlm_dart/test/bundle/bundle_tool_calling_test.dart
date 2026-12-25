@@ -22,6 +22,20 @@ void main() {
     expect(calling.modelType, 'lfm2');
     expect(calling.jinjaTemplate, '{{ tools }}');
     expect(calling.hasToolCallConfig, isTrue);
+    expect(calling.supportsFunctionCalling, isNull);
+  });
+
+  test('reads supports_function_calling (field 12)', () {
+    for (final (value, expected) in [(0, false), (1, true)]) {
+      final calling = llmMetadataToolCalling(
+        Uint8List.fromList([
+          ..._field(6, _field(11, const [])),
+          12 << 3, // varint
+          value,
+        ]),
+      );
+      expect(calling.supportsFunctionCalling, expected);
+    }
   });
 
   test('names a model type it does not know by its case', () {

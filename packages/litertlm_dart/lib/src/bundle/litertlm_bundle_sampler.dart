@@ -115,6 +115,7 @@ final class BundleToolCalling {
     this.modelType,
     this.jinjaTemplate,
     this.hasToolCallConfig = false,
+    this.supportsFunctionCalling,
   });
 
   /// The `LlmModelType` oneof case `llm_model_type` (field 6) sets, by its
@@ -128,6 +129,10 @@ final class BundleToolCalling {
 
   /// Whether `LlmMetadata.tool_call_config` (field 15) is set.
   final bool hasToolCallConfig;
+
+  /// `LlmMetadata.supports_function_calling` (field 12); null when the bundle
+  /// does not set it.
+  final bool? supportsFunctionCalling;
 }
 
 /// The proto names of the `LlmModelType` oneof cases (LiteRT-LM v0.21.0).
@@ -152,6 +157,7 @@ BundleToolCalling llmMetadataToolCalling(Uint8List llmMetadata) {
   try {
     String? modelType;
     var hasToolCallConfig = false;
+    bool? supportsFunctionCalling;
     for (final f in _ProtoReader(llmMetadata).fields()) {
       if (f.number == 6 && f.bytes != null) {
         for (final type in _ProtoReader(f.bytes!).fields()) {
@@ -161,12 +167,15 @@ BundleToolCalling llmMetadataToolCalling(Uint8List llmMetadata) {
         }
       } else if (f.number == 15 && f.bytes != null) {
         hasToolCallConfig = true;
+      } else if (f.number == 12 && f.varint != null) {
+        supportsFunctionCalling = f.varint != 0;
       }
     }
     return BundleToolCalling(
       modelType: modelType,
       jinjaTemplate: llmMetadataJinjaTemplate(llmMetadata),
       hasToolCallConfig: hasToolCallConfig,
+      supportsFunctionCalling: supportsFunctionCalling,
     );
   } on RangeError {
     throw const FormatException('LlmMetadata proto is truncated');

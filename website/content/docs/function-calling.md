@@ -45,8 +45,8 @@ See [Models](/docs/models) for which models declare function calling.
 
 - **Gemma 3 270M** — text generation only.
 - **Gemma 3 1B** — text generation only.
-- **LFM2.5 230M (Liquid AI)** — text generation only; the other LFM2 and
-  LFM2.5 text models above call tools.
+- **LFM2.5 230M (Liquid AI)** — text generation only; the LFM2 and LFM2.5
+  builds listed above call tools.
 - **SmolLM3 3B** — text generation with reasoning, no function calling.
 - **Phi-4 Mini Reasoning** — reasoning model, no function calling.
 - **FastVLM 0.5B** — vision model, no function calling.
@@ -173,11 +173,12 @@ path: the declarations travel to the runtime as structured data, the call comes
 back parsed, and the result of a turn goes back as one role-`tool` message that
 continues the same model turn.
 
-Natively, so do the `.litertlm` builds whose model type and prompt template the
-engine has measured: Qwen3.5 0.8B (`mixed48-h1024`, `dynamic-wi8`), Qwen2.5 1.5B
+Natively, so do the `.litertlm` builds the engine has measured (macOS CPU and
+Metal), recognised by their model type, prompt template and file size: Qwen3.5 0.8B (`mixed48-h1024`, `dynamic-wi8`), Qwen2.5 1.5B
 Instruct, and the `int4_v0200` builds of LFM2.5 1.2B Instruct and Thinking,
-LFM2.5 350M, LFM2 700M and LFM2.5 2.6B. The engine reads this from the file, so
-`modelType` does not change it. On those builds a call the runtime cannot parse
+LFM2.5 350M, LFM2 700M and LFM2.5 2.6B. Another build of the same model keeps
+the JSON tools prompt until it is measured. The engine reads this from the file,
+so `modelType` does not change it. On those builds a call the runtime cannot parse
 fails the turn with an error (the chat goes on), arguments are not checked
 against the schema, a call written inside a thought is not parsed, and
 `ToolChoice.required` keeps the JSON tools prompt, because LiteRT-LM constrains
@@ -192,8 +193,8 @@ your code still receives a `FunctionCallResponse`.
 Two consequences worth knowing:
 
 - Nothing in your code changes. `openChat(tools: ..., supportsFunctionCalls: true)`
-  and the loop stay the same; the wire format is chosen from `modelType` and the
-  file type together.
+  and the loop stay the same; the wire format is chosen from `modelType`, the
+  file type and, for the builds above, the file itself.
 - `ToolChoice.none` opens the runtime's conversation without the declarations.
 
 FunctionGemma is also an action model, and that shows in the turn after the

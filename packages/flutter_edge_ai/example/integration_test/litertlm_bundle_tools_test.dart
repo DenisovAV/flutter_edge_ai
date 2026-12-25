@@ -227,6 +227,12 @@ const _malformedPayloads = _fence == 'lfm2'
         ),
       ];
 
+/// Whether [text] names [number] as a number of its own (851, 8,51 or
+/// "851." — not 8510 or 1851).
+Matcher _number(String number) => matches(RegExp('(?<![0-9])$number(?![0-9])'));
+
+String _plain(String text) => text.replaceAll(',', '');
+
 String _short(String s) => s.length <= 300 ? s : '${s.substring(0, 300)}…';
 
 void main() {
@@ -266,7 +272,7 @@ void main() {
       'text': _short(r.text),
     });
     expect(r.calls.map((c) => c.name), contains('multiply'));
-    expect(r.text.replaceAll(',', ''), contains('851'));
+    expect(_plain(r.text), _number('851'));
   });
 
   testWidgets('two calls for one request', (_) async {
@@ -287,7 +293,7 @@ void main() {
     }, reason: 'both calls in the first turn');
   });
 
-  testWidgets('two results in one turn are answered', (_) async {
+  testWidgets('two calls asked at once are answered in one round', (_) async {
     final chat = await _chat();
     final r = await _round(
       chat,
@@ -324,11 +330,18 @@ void main() {
           ],
           'text': _short(r.text),
         });
+        // Text or a call the model wrote right; never the runtime's JSON.
+        expect(r.text, isNot(contains('"tool_calls"')));
+      } on TestFailure {
+        rethrow;
       } on Object catch (e) {
         _result('malformed_$name', {
           'outcome': 'error',
           'error': '${e.runtimeType}: ${_short('$e')}',
         });
+        // The one error allowed: the runtime's parser refused the call.
+        expect(_expectNative, isTrue, reason: '$e');
+        expect('$e', contains('Failed to parse tool calls'));
       }
       // Whatever that turn did, the next one answers.
       final next = await _turn(chat, 'Set the volume to 5.');
@@ -402,7 +415,10 @@ void main() {
       ],
       'text': _short(r.text),
     });
-    expect(chunks, greaterThanOrEqualTo(12), reason: 'the turn was stopped');
+    expect(chunks, greaterThanOrEqualTo(12));
+    expect(chunks, lessThan(60), reason: 'the stop ended the turn');
+    expect(stoppedTurn?.isUser, isFalse, reason: 'the stopped reply is kept');
+    expect(stoppedTurn?.text.trim(), isNotEmpty);
     expect(r.calls.map((c) => c.name), contains('set_volume'));
   });
 
@@ -437,7 +453,7 @@ void main() {
       _result('history_same_${tools ? 'tools' : 'plain'}', {
         'text': _short(r.text),
       });
-      expect(r.text.replaceAll(',', ''), contains('851'));
+      expect(_plain(r.text), _number('851'));
       expect(r.text, isNot(contains('<|')));
     });
 
@@ -452,7 +468,7 @@ void main() {
         'original': _short(fromOriginal.text),
       });
       for (final t in [fromCopy, fromOriginal]) {
-        expect(t.text.replaceAll(',', ''), contains('851'));
+        expect(_plain(t.text), _number('851'));
         expect(t.text, isNot(contains('<|')));
       }
     });
@@ -465,7 +481,7 @@ void main() {
       _result('history_replay_${tools ? 'tools' : 'plain'}', {
         'text': _short(r.text),
       });
-      expect(r.text.replaceAll(',', ''), contains('851'));
+      expect(_plain(r.text), _number('851'));
       expect(r.text, isNot(contains('<|')));
     });
 
@@ -478,7 +494,7 @@ void main() {
         'other_calls': [for (final c in otherTurn.calls) c.name],
         'text': _short(r.text),
       });
-      expect(r.text.replaceAll(',', ''), contains('851'));
+      expect(_plain(r.text), _number('851'));
       expect(r.text, isNot(contains('<|')));
     });
   }
@@ -496,7 +512,7 @@ void main() {
       'text': _short(r.text),
     });
     expect(r.calls.map((c) => c.name), contains('multiply'));
-    expect(r.text.replaceAll(',', ''), contains('851'));
+    expect(_plain(r.text), _number('851'));
     expect(r.text, isNot(contains('<think>')));
   });
 
@@ -509,7 +525,13 @@ void main() {
       'text': _short(r.text),
     });
     expect(r.calls.map((c) => c.name), contains('multiply'));
-    expect(r.text, contains('144'));
+    expect(_plain(r.text), _number('144'));
+    expect(r.text, isNot(contains('<think>')));
+  });
+
+  testWidgets('close the model', (_) async {
+    await _model?.close();
+    _model = null;
   });
 }
 

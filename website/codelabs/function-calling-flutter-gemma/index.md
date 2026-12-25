@@ -619,7 +619,7 @@ the fix ([litetune #189](https://github.com/DenisovAV/litetune/pull/189)).
 0.13.1's verifier runs Google's LiteRT-LM 0.21.0 Python wheel, and its converter
 litert-torch 0.11.1 with the 0.21.0 builder. The completed Flutter app declares
 `flutter_edge_ai_litertlm: ^1.23.0`, which on 2026-12-25, on Flutter 3.47,
-resolves to 1.25.1 and runs LiteRT-LM 0.21.0 through `litertlm_dart` 0.21.0+1;
+resolves to a 1.25.x and runs LiteRT-LM 0.21.0 through `litertlm_dart` 0.21.0+1;
 the verifier's wheel is not the app's library. The source is available on
 [GitHub](https://github.com/DenisovAV/litetune).
 
@@ -631,7 +631,7 @@ litetune says what it has measured: twenty-five language models end to end,
 `google/functiongemma-270m-it` with tool calls through the runtime among them,
 which is precisely the model and the task you have been running since Step 2,
 so this codelab sits inside the path the tool knows best. Its
-[README](https://github.com/DenisovAV/litetune#status) lists them.
+[measurements](https://github.com/DenisovAV/litetune/blob/main/MEASUREMENTS.md) list them.
 
 Install litetune into a virtual environment of its own, with Python 3.12 as
 on this run, created in `step_04_finetune/`. This run used
@@ -731,7 +731,9 @@ against 16 for the stock model this codelab downloads. With the grammar off,
 which is the model on its own as `litetune verify` also reports it, 16 and 15
 against 13. The verifier runs Google's LiteRT-LM 0.21.0
 wheel rather than the app's library, so the grammar-on number is the closest
-measurement of the app, not a run of it. Ninety rows are not enough to resolve
+measurement of the app, not a run of it; the tuned `weight_only` file, opened
+through `litertlm_dart` 0.21.0+1 and 0.20.2+1 in a plain Dart program on macOS
+CPU, wrote the right call on all 18 rows with each. Ninety rows are not enough to resolve
 much — the interval on 18 rows is wider than most differences worth having —
 and what training costs outside the four tools was not measured here.
 `step_04_finetune/README.md` has the tables.
@@ -864,7 +866,8 @@ error.
 native app runs — that already writes every held-out call right on
 `weight_only`, 18 of 18, as three epochs do. At 1e-4 one argument goes wrong on
 both recipes (*"quick, 33 times 3"* becomes 3 × 3: 17 of 18). `dynamic` swaps
-that call's arguments at one and three epochs (16 and 17 of 18), which is why
+that call's arguments at one and three epochs, and at one epoch also reads
+*"give me 19 times 21, exactly"* as 21 × 21 (16 and 17 of 18), which is why
 command 5 bundles `weight_only`. With the grammar off, three epochs also fix two
 `get_device_info` calls the runtime's parser refused (18 of 18 on
 `weight_only`); 18 rows cannot resolve that difference, and nothing here
@@ -886,7 +889,8 @@ answers new inputs. Re-running `prepare` puts the same rows on the same side.
 is what makes the difference between the two sides the *conversion cost*,
 rather than a mixture of that and whatever training did. (An earlier litetune
 reported both numbers as unavailable when pointed at an untuned base; 0.13.1
-reports both, as in the stock comparison above.)
+reports both, taking the base as the float twin, as in the stock comparison
+above, where the base in float scored 12 of 18.)
 
 **`--recipe` has no default**, and litetune's own line for why is the right one
 to keep: *"A sweep of one is not a comparison."*

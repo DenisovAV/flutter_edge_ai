@@ -18,7 +18,7 @@ the fix ([litetune #189](https://github.com/DenisovAV/litetune/pull/189)).
 0.13.1's verifier runs Google's LiteRT-LM 0.21.0 Python wheel, and its converter
 litert-torch 0.11.1 with the 0.21.0 builder. The completed Flutter app declares
 `flutter_edge_ai_litertlm: ^1.23.0`, which on 2026-12-25, on Flutter 3.47,
-resolves to 1.25.1 and runs LiteRT-LM 0.21.0 through `litertlm_dart` 0.21.0+1;
+resolves to a 1.25.x and runs LiteRT-LM 0.21.0 through `litertlm_dart` 0.21.0+1;
 the verifier's wheel is not the app's library. The project source is on
 [GitHub](https://github.com/DenisovAV/litetune).
 
@@ -87,7 +87,7 @@ on disk and `litetune env --clean` removes it.
 litetune states what it has measured: twenty-five language models end to
 end, `google/functiongemma-270m-it` with tool calls through the runtime among
 them, which is exactly the model and the task this codelab is on. Its
-[README](https://github.com/DenisovAV/litetune#status) lists them.
+[measurements](https://github.com/DenisovAV/litetune/blob/main/MEASUREMENTS.md) list them.
 
 **You can skip this step.** The app in `complete/` works on the stock
 FunctionGemma and on Gemma 4 without any of it.
@@ -306,6 +306,10 @@ The grammar-on column is the closest measurement of the app, not a run of it:
 both columns were measured by the verifier, which runs Google's LiteRT-LM
 0.21.0 Python wheel on macOS CPU with that wheel's tool-call grammar,
 while the app's native library builds its grammar with LLGuidance.
+The same `weight_only` file, opened through `litertlm_dart` 0.21.0+1 and
+0.20.2+1 (LiteRT-LM 0.20.2, which `flutter_edge_ai_litertlm` 1.24.x runs on
+Flutter 3.44 to 3.46) in a plain Dart program on macOS CPU, wrote the right call
+on all 18 held-out rows with each; the app itself was not run with it.
 
 The float checkpoint `tune` wrote scores 16 of 18 on the same rows, with no
 runtime and no grammar. litetune measures the conversion cost against it with
@@ -330,7 +334,7 @@ come out right. That is why command 5 bundles `weight_only_wi8_afp32`.
 ## How hard to train, and why gently is enough
 
 One epoch at 1e-5 is a twentieth of litetune's default, and on this task it
-already gets every call right with the grammar on. Two stronger settings, each
+already gets every call right with the grammar on `weight_only`. Two stronger settings, each
 through `tune`, `convert` and `verify` on the same split, scored the same way
 (name and every argument, of 18), all three on 2026-12-25 with 0.13.1.
 

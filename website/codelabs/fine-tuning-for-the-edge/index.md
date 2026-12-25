@@ -71,7 +71,12 @@ both. Its base score differs from the 9 here because it measures the published
 FunctionGemma file, not the base converted in this codelab.
 
 In the app on an iPhone 17 Pro, with the files of the 0.12.0 run, a reply took
-0.4 to 1.4 seconds.
+0.4 to 1.4 seconds. The 0.13.1 files were opened through `litertlm_dart`
+0.20.2+1, the LiteRT-LM 0.20.2 that the app's `flutter_edge_ai_litertlm` 1.24.1
+runs, in a plain Dart program on macOS CPU: the tool-call model wrote the right
+call on all 18 held-out rows, and on the first ten held-out rows of the other
+two tracks the answers and the JSON were word for word those `verify`
+recorded. The app itself was not run with them.
 
 ### What you'll need
 

@@ -62,8 +62,8 @@ const decisionControlText = [
 const _optionalSectionKeys = {'method'};
 
 /// litetune's `method` values: one session rewound after each option, and
-/// an Engine per option (its rule for Qwen 3.5). A section without one,
-/// litetune 0.5.x's, was scored by rewinding.
+/// an Engine per option (its rule for Qwen 3.5 and LFM2). A section without
+/// one, litetune 0.5.x's, was scored by rewinding.
 const _methodRewind = 'rewind';
 const _methodFreshEngine = 'fresh_engine';
 
@@ -209,9 +209,9 @@ final class DecisionSection {
     if (method == _methodFreshEngine) {
       throw const FormatException(
         'its options were scored with an Engine per option (method '
-        'fresh_engine, litetune\'s rule for Qwen 3.5); this release scores '
-        'them by rewinding one session, which its temperature and threshold '
-        'were not fitted on',
+        'fresh_engine, litetune\'s rule for Qwen 3.5 and LFM2); this release '
+        'scores them by rewinding one session, which its temperature and '
+        'threshold were not fitted on',
       );
     }
     if (method != _methodRewind) {

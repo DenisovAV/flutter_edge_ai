@@ -13,6 +13,7 @@ ResolvedChatRequest resolveLiteRtLmChatRequest(
   required bool supportAudio,
   required bool imageLoaded,
   required bool audioLoaded,
+  bool bundleNativeTools = false,
 }) => ResolvedChatRequest(
   modelType: request.modelType ?? modelType,
   supportImage: sessionTakesMedium(
@@ -27,6 +28,11 @@ ResolvedChatRequest resolveLiteRtLmChatRequest(
   ),
   supportsFunctionCalls: request.supportsFunctionCalls ?? false,
   tools: request.tools,
+  runtimeInjectsToolDeclarations: bundleRunsChatTools(
+    bundleNativeTools: bundleNativeTools,
+    tools: request.tools,
+    toolChoice: request.toolChoice,
+  ),
   maxFunctionBufferLength:
       request.maxFunctionBufferLength ?? defaultMaxFunctionBufferLength,
   temperature: request.temperature,
@@ -52,3 +58,17 @@ bool sessionTakesMedium({
   required bool modelDefault,
   required bool loaded,
 }) => loaded && (openedWith ?? modelDefault);
+
+/// Whether a chat of a [bundleNativeTools] model (Qwen3.5, Qwen2.5, LFM2: see
+/// `FfiInferenceModel.bundleNativeTools`) hands [tools] to LiteRT-LM, which
+/// renders them and parses the calls, so core writes no tools prompt and reads
+/// the calls from the session's structured response: whenever it has tools,
+/// except under [ToolChoice.required], which these families cannot apply and
+/// core's prompt then asks for. Gemma 4 and FunctionGemma get the same from
+/// their model type, so this is false for them.
+bool bundleRunsChatTools({
+  required bool bundleNativeTools,
+  required List<Tool> tools,
+  required ToolChoice toolChoice,
+}) =>
+    bundleNativeTools && tools.isNotEmpty && toolChoice != ToolChoice.required;

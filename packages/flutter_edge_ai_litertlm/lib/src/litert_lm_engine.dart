@@ -27,6 +27,7 @@ import 'package:litertlm_dart/litertlm_dart.dart'
     show LiteRtLmBundleException, LiteRtLmLogLevel;
 
 import 'adapter/backend_fallback.dart';
+import 'adapter/bundle_native_tools.dart';
 import 'adapter/core_hints.dart';
 import 'adapter/ffi_inference_model.dart';
 import 'adapter/runtime_log_binding.dart';
@@ -336,6 +337,8 @@ class LiteRtLmEngine
       supportImage: config.supportImage,
       supportAudio: config.supportAudio,
       supportVideo: bundle != null && await _takesVideo(config, engine),
+      bundleNativeTools:
+          bundle != null && await readBundleRunsToolsNatively(config.modelPath),
       multimodalOrder: config.multimodalOrder,
       maxConcurrentSessions: config.maxConcurrentSessions,
       thinkingTokenBudget: thinkingTokenBudget,

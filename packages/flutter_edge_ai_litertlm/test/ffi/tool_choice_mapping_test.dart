@@ -46,7 +46,11 @@ class _Client extends LiteRtLmFfiClient {
   }) async => LiteRtLmConversationHandle.forTest(this);
 }
 
-FfiInferenceModel _model(ModelType modelType, {String? toolChoiceRefusal}) {
+FfiInferenceModel _model(
+  ModelType modelType, {
+  String? toolChoiceRefusal,
+  bool bundleNativeTools = false,
+}) {
   final model = ffiModelForClient(
     ffiClient: _Client(),
     maxTokens: 1024,
@@ -54,6 +58,7 @@ FfiInferenceModel _model(ModelType modelType, {String? toolChoiceRefusal}) {
     activeBackend: PreferredBackend.cpu,
     openSessionBacking: OpenSessionBacking.native,
     toolChoiceRefusal: toolChoiceRefusal,
+    bundleNativeTools: bundleNativeTools,
     onClose: () {},
   );
   addTearDown(model.close);
@@ -394,5 +399,108 @@ void main() {
     expect(conversationConfig(session.conversation).tools, isEmpty);
     expect(session.declaresTools, isFalse);
     expect(session.userTurnToolChoice, isNull);
+  });
+
+  group('a bundle whose tools LiteRT-LM runs (Qwen3.5, Qwen2.5, LFM2)', () {
+    // Its family builds no constraint: LiteRT-LM drops a tool choice.
+    const familyRefusal = 'drops the choice';
+    FfiInferenceModel native() => _model(
+      ModelType.qwen35,
+      toolChoiceRefusal: familyRefusal,
+      bundleNativeTools: true,
+    );
+
+    test(
+      'auto: the tools go to the runtime, the chat skips its prompt',
+      () async {
+        final model = native();
+        final session =
+            await model.openEngineSession(SessionRequest(tools: _tools))
+                as FfiInferenceModelSession;
+        addTearDown(session.close);
+        expect(conversationConfig(session.conversation).tools, hasLength(1));
+        expect(session.nativeTools, isTrue);
+        expect(
+          model
+              .resolveChatRequest(ChatRequest(tools: _tools))
+              .runtimeInjectsToolDeclarations,
+          isTrue,
+        );
+      },
+    );
+
+    test('required: core\'s prompt, no native tools and no refusal', () async {
+      final model = native();
+      final session =
+          await model.openEngineSession(
+                SessionRequest(tools: _tools, toolChoice: ToolChoice.required),
+              )
+              as FfiInferenceModelSession;
+      addTearDown(session.close);
+      expect(conversationConfig(session.conversation).tools, isEmpty);
+      expect(session.nativeTools, isFalse);
+      expect(session.userTurnToolChoice, isNull);
+      expect(
+        model
+            .resolveChatRequest(
+              ChatRequest(tools: _tools, toolChoice: ToolChoice.required),
+            )
+            .runtimeInjectsToolDeclarations,
+        isFalse,
+      );
+    });
+
+    test('one message\'s required is refused by the family', () async {
+      final session =
+          await native().openEngineSession(SessionRequest(tools: _tools))
+              as FfiInferenceModelSession;
+      addTearDown(session.close);
+      expect(
+        () => session.startTurnWith(
+          const TurnOptions(toolChoice: ToolChoice.required),
+        ),
+        throwsA(
+          isA<UnsupportedError>().having(
+            (e) => e.message,
+            'message',
+            contains(familyRefusal),
+          ),
+        ),
+      );
+    });
+
+    test('the legacy createChat follows the bundle', () async {
+      final model = native();
+      // ignore: deprecated_member_use
+      final chat = await model.createChat(tools: _tools);
+      expect(chat.runtimeInjectsToolDeclarations, isTrue);
+      // ignore: deprecated_member_use
+      final session = model.session! as FfiInferenceModelSession;
+      expect(conversationConfig(session.conversation).tools, hasLength(1));
+      // ignore: deprecated_member_use
+      final required = await model.createChat(
+        tools: _tools,
+        toolChoice: ToolChoice.required,
+      );
+      expect(required.runtimeInjectsToolDeclarations, isFalse);
+    });
+
+    test(
+      'without the bundle flag the same model type keeps core\'s prompt',
+      () async {
+        final model = _model(ModelType.qwen35);
+        final session =
+            await model.openEngineSession(SessionRequest(tools: _tools))
+                as FfiInferenceModelSession;
+        addTearDown(session.close);
+        expect(conversationConfig(session.conversation).tools, isEmpty);
+        expect(
+          model
+              .resolveChatRequest(ChatRequest(tools: _tools))
+              .runtimeInjectsToolDeclarations,
+          isFalse,
+        );
+      },
+    );
   });
 }

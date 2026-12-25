@@ -104,6 +104,84 @@ Future<LlmModelFamily?> readLlmModelFamily(String modelPath) async {
   return metadata == null ? null : llmModelFamilyFrom(metadata);
 }
 
+/// What a bundle's `LlmMetadata` says about the tool calls LiteRT-LM renders
+/// and parses itself: which data processor reads them ([modelType]), the Jinja
+/// template that renders the tools ([jinjaTemplate]), and whether a
+/// `tool_call_config` is set ([hasToolCallConfig]; LiteRT-LM 0.21 takes one on
+/// `generic_model` and `qwen4` only, and fails every conversation of a bundle
+/// whose config does not compile).
+final class BundleToolCalling {
+  const BundleToolCalling({
+    this.modelType,
+    this.jinjaTemplate,
+    this.hasToolCallConfig = false,
+  });
+
+  /// The `LlmModelType` oneof case `llm_model_type` (field 6) sets, by its
+  /// proto name (`qwen3`, `qwen2p5`, `lfm2`, `generic_model`, …; LiteRT-LM
+  /// v0.21.0 `runtime/proto/llm_model_type.proto`), `case_<n>` for a case
+  /// this reader does not name, and null when the bundle sets none.
+  final String? modelType;
+
+  /// [llmMetadataJinjaTemplate].
+  final String? jinjaTemplate;
+
+  /// Whether `LlmMetadata.tool_call_config` (field 15) is set.
+  final bool hasToolCallConfig;
+}
+
+/// The proto names of the `LlmModelType` oneof cases (LiteRT-LM v0.21.0).
+const _llmModelTypeNames = {
+  1: 'generic_model',
+  2: 'gemma3n',
+  3: 'function_gemma',
+  4: 'gemma3',
+  5: 'qwen3',
+  7: 'qwen2p5',
+  8: 'gemma4',
+  9: 'fast_vlm',
+  11: 'lfm2',
+  12: 'minicpm5',
+  13: 'minicpmv4',
+  14: 'qwen4',
+};
+
+/// [BundleToolCalling] of a serialized `LlmMetadata`. Throws
+/// [FormatException] for a truncated proto.
+BundleToolCalling llmMetadataToolCalling(Uint8List llmMetadata) {
+  try {
+    String? modelType;
+    var hasToolCallConfig = false;
+    for (final f in _ProtoReader(llmMetadata).fields()) {
+      if (f.number == 6 && f.bytes != null) {
+        for (final type in _ProtoReader(f.bytes!).fields()) {
+          if (type.bytes == null) continue;
+          modelType = _llmModelTypeNames[type.number] ?? 'case_${type.number}';
+          break;
+        }
+      } else if (f.number == 15 && f.bytes != null) {
+        hasToolCallConfig = true;
+      }
+    }
+    return BundleToolCalling(
+      modelType: modelType,
+      jinjaTemplate: llmMetadataJinjaTemplate(llmMetadata),
+      hasToolCallConfig: hasToolCallConfig,
+    );
+  } on RangeError {
+    throw const FormatException('LlmMetadata proto is truncated');
+  }
+}
+
+/// [llmMetadataToolCalling] of the bundle at [modelPath]; an empty
+/// [BundleToolCalling] when it has no `LlmMetadata`.
+Future<BundleToolCalling> readBundleToolCalling(String modelPath) async {
+  final metadata = await _readLlmMetadata(modelPath);
+  return metadata == null
+      ? const BundleToolCalling()
+      : llmMetadataToolCalling(metadata);
+}
+
 /// The context window `LlmMetadata.max_num_tokens` (field 5) declares; null
 /// when the bundle has no `LlmMetadata`, or the field is absent or 0, which
 /// LiteRT-LM reads as "not set" (proto3 `int32`, LiteRT-LM v0.19.1

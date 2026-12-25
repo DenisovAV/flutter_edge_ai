@@ -120,12 +120,12 @@ class InferenceChat {
   /// check, so an engine that injects tools natively could opt in for any
   /// model type.
   ///
-  /// NOTE: this governs the INPUT side only (skipping declaration injection).
-  /// Reading tool calls BACK is keyed off the same format (see
-  /// [generateChatResponse] / [generateChatResponseAsync]) and is not per-chat
-  /// overridable — so an engine that sets this `true` on a non-passthrough
-  /// model gets calls parsed from the text stream, not from a structured SDK
-  /// response.
+  /// It also governs reading calls BACK: with it `true` on a session that
+  /// reports its calls structurally ([RawSdkResponseSession]), calls come from
+  /// [RawSdkResponseSession.lastRawResponse] and the reply's text is never
+  /// parsed for one, whatever the model type (LiteRT-LM bundles whose
+  /// template and parser it runs). On any other session calls are parsed from
+  /// the text stream in the model type's format.
   late final bool runtimeInjectsToolDeclarations =
       _runtimeInjectsToolDeclarationsOverride ??
       _callFormat.runtimeInjectsToolDeclarations;
@@ -140,8 +140,17 @@ class InferenceChat {
     fileType: fileType,
   );
 
-  /// Calls come from the session's structured response, not from the text.
+  /// The format leaves the tools to the runtime (Gemma 4 and FunctionGemma on
+  /// `.litertlm`).
   bool get _sdkPassthrough => _callFormat is SdkPassthroughFunctionCallFormat;
+
+  /// Calls come from the session's structured response, not from the text:
+  /// the passthrough format, or an engine that renders and parses the tools
+  /// itself ([runtimeInjectsToolDeclarations]), on a session that reports
+  /// calls structurally.
+  bool get _structuredCalls =>
+      (_sdkPassthrough || runtimeInjectsToolDeclarations) &&
+      session is RawSdkResponseSession;
 
   /// Calls are FunctionGemma's text wire format (`<start_function_call>`).
   bool get _functionGemmaText => _callFormat is FunctionGemmaCallFormat;
@@ -1184,11 +1193,10 @@ class InferenceChat {
     // Read it from session.lastRawResponse before falling back to the legacy
     // regex parser on cleanedResponse. Keyed off the format (mirrors the
     // streaming path below), not a hardcoded model type.
-    if (_sdkPassthrough &&
+    if (_structuredCalls &&
         tools.isNotEmpty &&
         supportsFunctionCalls &&
-        toolChoice != ToolChoice.none &&
-        session is RawSdkResponseSession) {
+        toolChoice != ToolChoice.none) {
       final raw = (session as RawSdkResponseSession).lastRawResponse;
       if (raw != null) {
         final allCalls = SdkResponseParser.extractToolCalls(raw);
@@ -1231,8 +1239,11 @@ class InferenceChat {
       level: EdgeAiLogLevel.verbose,
     );
 
-    // Try to parse as function call if tools are available and model supports function calls
-    if (tools.isNotEmpty &&
+    // Try to parse as function call if tools are available and model supports
+    // function calls; not where calls come structured (read above): there the
+    // text is the model's answer, even when it looks like a call.
+    if (!_structuredCalls &&
+        tools.isNotEmpty &&
         supportsFunctionCalls &&
         toolChoice != ToolChoice.none) {
       final allCalls = _parseCalls(cleanedResponse);
@@ -1572,11 +1583,10 @@ class InferenceChat {
     // is recorded as the call's Message.narration, not in its text (see
     // toolCallsRawForHistory and toolCallNarrationOf).
     final bool sdkPassthrough =
-        _sdkPassthrough &&
+        _structuredCalls &&
         tools.isNotEmpty &&
         supportsFunctionCalls &&
-        toolChoice != ToolChoice.none &&
-        session is RawSdkResponseSession;
+        toolChoice != ToolChoice.none;
     bool sdkClassified = false; // has this turn been classified yet?
     bool sdkSwallow = false; // swallowing a tool-call JSON stream?
     String sdkProbe = ''; // pre-classification token accumulator

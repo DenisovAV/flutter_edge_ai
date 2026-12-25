@@ -21,6 +21,11 @@ class FunctionCallFormatFactory {
   /// renders itself. A Gemma 4 `.bin` keeps the passthrough format: its
   /// hand-written turns would put the tools prompt in a user turn of its own.
   /// With no [fileType], Gemma 4 gets the JSON format.
+  ///
+  /// This is the model type's default. An engine that renders and parses a
+  /// model's tools itself reports it through
+  /// `ResolvedChatRequest.runtimeInjectsToolDeclarations`; the chat then reads
+  /// that model's calls structurally whatever format this returns.
   static FunctionCallFormat create(
     ModelType? modelType, {
     ModelFileType? fileType,

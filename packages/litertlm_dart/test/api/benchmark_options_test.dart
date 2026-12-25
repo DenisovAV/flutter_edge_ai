@@ -26,6 +26,14 @@ class _Client extends LiteRtLmFfiClient {
   @override
   BundleSampler get bundleSampler => const BundleSampler();
 
+  /// No native engine behind it, so nothing to activate.
+  @override
+  Future<void> activateLora({
+    String? loraPath,
+    String? audioLoraPath,
+    required Sampler sampling,
+  }) async {}
+
   @override
   Future<LiteRtLmConversationHandle> createConversationHandle({
     String? systemMessage,

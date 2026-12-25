@@ -39,7 +39,12 @@ export 'benchmark_result.dart';
 ///
 /// [loraConfig] (Kotlin's `benchmark(loraConfig:)`; Swift's has none) runs
 /// the conversation with those LoRA weights, as
-/// [ConversationConfig.loraConfig]; null runs the base weights.
+/// [ConversationConfig.loraConfig]; null runs the base weights. The adapter
+/// is activated before the measured conversation (the engine activates each
+/// adapter file once, before its first use), so its upload is in neither the
+/// prefill time nor the time to the first token, which Kotlin's
+/// `benchmark(loraConfig:)` counts in the first prefill: the numbers differ
+/// from Kotlin's for the same run.
 /// [repetitionPenaltyConfig] (Kotlin's; Swift's has none) applies the
 /// penalties to every decode step of the message, as `sendMessage`'s; null
 /// applies none.

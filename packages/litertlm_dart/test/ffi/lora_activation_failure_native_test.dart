@@ -1,0 +1,141 @@
+// A LoRA adapter that LiteRT-LM loads but cannot activate, on a real model
+// (opt-in):
+//
+//   LORA_BASE_LITERTLM   a model exported with LoRA input signatures
+//   LORA_BAD_ADAPTER     an adapter for it whose tensors do not fit the model's
+//                        LoRA inputs (LoRA::Init fails its size check)
+//   LORA_GOOD_ADAPTER    an adapter that fits
+//   LORA_BACKEND         optional: `gpu` runs the engine on the GPU, else CPU
+//
+// LiteRT-LM's LoraManager::UseLoRA moves the adapter's data into LoRA::Create
+// and leaves an empty entry behind when Init fails; the ResourceManager
+// already recorded the file under its id, so the next conversation or session
+// on the same file activates the empty entry and dereferences a null pointer.
+// The engine activates an adapter once before its first use and refuses a
+// file that failed. Each case runs on a fresh engine; a crash kills the test
+// process.
+@TestOn('vm')
+library;
+
+import 'dart:io';
+
+import 'package:litertlm_dart/litertlm_dart.dart';
+import 'package:test/test.dart';
+
+String? _env(String name) {
+  final value = Platform.environment[name];
+  return value != null && value.isNotEmpty && File(value).existsSync()
+      ? value
+      : null;
+}
+
+void main() {
+  final model = _env('LORA_BASE_LITERTLM');
+  final bad = _env('LORA_BAD_ADAPTER');
+  final good = _env('LORA_GOOD_ADAPTER');
+  final skip = model == null || bad == null || good == null
+      ? 'LORA_BASE_LITERTLM, LORA_BAD_ADAPTER and LORA_GOOD_ADAPTER are not '
+            'set'
+      : null;
+
+  Future<Engine> engine() async {
+    final e = await Engine.create(
+      EngineConfig(
+        modelPath: model!,
+        backend: Platform.environment['LORA_BACKEND'] == 'gpu'
+            ? const Backend.gpu()
+            : const Backend.cpu(),
+        maxNumTokens: 1024,
+      ),
+    );
+    addTearDown(e.close);
+    return e;
+  }
+
+  Future<Conversation> open(Engine e, String adapter) => e.createConversation(
+    ConversationConfig(
+      maxOutputTokens: 8,
+      loraConfig: LoraConfig(loraPath: adapter),
+    ),
+  );
+
+  Future<Session> session(Engine e, String adapter) => e.createSession(
+    SessionConfig(
+      maxOutputTokens: 8,
+      loraConfig: LoraConfig(loraPath: adapter),
+    ),
+  );
+
+  Future<String> ask(Conversation c) async =>
+      (await c.sendMessage(Message.user('Say hi'))).text;
+
+  /// The refusal of [path], naming LiteRT-LM's failure to activate the
+  /// adapter (LoRA::Init's size check, lora.cc).
+  Matcher refused(String path) => throwsA(
+    isA<ArgumentError>()
+        .having((e) => e.name, 'name', 'loraPath')
+        .having((e) => e.invalidValue, 'invalidValue', path)
+        .having(
+          (e) => '${e.message}',
+          'message',
+          allOf(contains('could not be activated'), contains('lora.cc')),
+        ),
+  );
+
+  test('a bad adapter is refused at the first conversation and at every '
+      'later one, not a crash', () async {
+    final e = await engine();
+    await expectLater(open(e, bad!), refused(bad));
+    await expectLater(open(e, bad), refused(bad));
+    await expectLater(session(e, bad), refused(bad));
+  }, skip: skip);
+
+  test(
+    'a bad adapter refused at a session is refused at a conversation',
+    () async {
+      final e = await engine();
+      await expectLater(session(e, bad!), refused(bad));
+      await expectLater(session(e, bad), refused(bad));
+      await expectLater(open(e, bad), refused(bad));
+    },
+    skip: skip,
+  );
+
+  test('concurrent first uses of a bad adapter are all refused', () async {
+    final e = await engine();
+    await Future.wait([
+      expectLater(open(e, bad!), refused(bad)),
+      expectLater(open(e, bad), refused(bad)),
+      expectLater(session(e, bad), refused(bad)),
+    ]);
+  }, skip: skip);
+
+  test(
+    'a bad adapter renamed is refused: LiteRT-LM tells it by its inode',
+    () async {
+      final e = await engine();
+      final dir = Directory.systemTemp.createTempSync('lora_alias');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final first = '${dir.path}/first.tflite';
+      File(bad!).copySync(first);
+      await expectLater(open(e, first), refused(first));
+      final renamed = File(first).renameSync('${dir.path}/renamed.tflite').path;
+      await expectLater(open(e, renamed), refused(renamed));
+    },
+    skip: skip,
+  );
+
+  test('a good adapter runs after a bad one failed, in conversations and '
+      'sessions', () async {
+    final e = await engine();
+    await expectLater(open(e, bad!), refused(bad));
+    for (var i = 0; i < 2; i++) {
+      final c = await open(e, good!);
+      expect(await ask(c), isNotEmpty);
+      await c.close();
+    }
+    final s = await session(e, good!);
+    expect(await s.generateContent([InputData.text('Say hi')]), isNotEmpty);
+    await s.close();
+  }, skip: skip);
+}

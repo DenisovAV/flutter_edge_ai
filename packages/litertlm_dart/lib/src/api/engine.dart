@@ -46,6 +46,7 @@ import '../runtime/types.dart';
 import 'backend.dart';
 import 'config.dart';
 import 'conversation.dart';
+import 'lora_activation_guard.dart';
 import 'message.dart';
 import 'session.dart';
 
@@ -459,6 +460,11 @@ final class Engine {
   /// How many LoRA inputs the model's `decode` signature has, read from the
   /// file once, on the first conversation with a [LoraConfig].
   Future<int>? _loraInputCount;
+
+  /// The adapters this engine activated, and those it refuses because
+  /// LiteRT-LM failed to activate them: using one again would crash the
+  /// process.
+  final _loraGuard = LoraActivationGuard();
 
   /// Why a response format is refused on this engine's host and backend
   /// ([liteRtLmConstrainedDecodingRefusal]), or null where it was qualified.
@@ -1280,22 +1286,26 @@ final class Engine {
     final ConversationHandle handle;
     switch (ownConversation) {
       case true:
-        Future<LiteRtLmConversationHandle> open(String? historyJson) =>
-            _withLoraRefusal(
-              lora,
-              () => _client.createConversationHandle(
-                systemMessage: c.systemInstruction,
-                toolsJson: tools,
-                messagesJson: _withInitial(initial, historyJson),
-                sampling: sampling,
-                samplingExplicit: explicit,
-                maxOutputTokens: c.maxOutputTokens,
-                multimodalOrder: MediaOrder.imagesAudioText,
-                constraint: constraint,
-                filterChannelContent: filter,
-                extras: extras,
-              ),
-            );
+        // A rebuild activates the adapter again when the file changed.
+        Future<LiteRtLmConversationHandle> open(String? historyJson) async {
+          if (lora != null) await _activateLora(lora);
+          return _withLoraRefusal(
+            lora,
+            () => _client.createConversationHandle(
+              systemMessage: c.systemInstruction,
+              toolsJson: tools,
+              messagesJson: _withInitial(initial, historyJson),
+              sampling: sampling,
+              samplingExplicit: explicit,
+              maxOutputTokens: c.maxOutputTokens,
+              multimodalOrder: MediaOrder.imagesAudioText,
+              constraint: constraint,
+              filterChannelContent: filter,
+              extras: extras,
+            ),
+          );
+        }
+
         final first = await open(null);
         if (_closed) {
           first.close();
@@ -1387,6 +1397,7 @@ final class Engine {
     final lora = c.loraConfig;
     if (lora != null) await _checkLora(lora);
     final sampler = samplerFor(c.samplerConfig, _client.bundleSampler);
+    if (lora != null) await _activateLora(lora);
     final address = await _withLoraRefusal(
       lora,
       () => _client.createSession((
@@ -1480,6 +1491,21 @@ final class Engine {
       );
     }
   }
+
+  /// Activates [lora]'s adapters on this engine before the first
+  /// conversation or session using them is created, refused when LiteRT-LM
+  /// failed to activate one ([LoraActivationGuard]).
+  Future<void> _activateLora(LoraConfig lora) => _loraGuard.activate(
+    lora,
+    ({loraPath, audioLoraPath}) => _withLoraRefusal(
+      lora,
+      () => _client.activateLora(
+        loraPath: loraPath,
+        audioLoraPath: audioLoraPath,
+        sampling: samplerFor(null, _client.bundleSampler),
+      ),
+    ),
+  );
 
   /// Runs [open], and turns the refusal of a libLiteRtLm built without text
   /// LoRA (LiteRT-LM's public source: "Lora is not supported.") into an

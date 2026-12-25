@@ -82,7 +82,7 @@ call. That is the rule the loop in Step 3 exists to keep.
   6 GB of RAM. A 4 GB phone is killed by the OS rather than told no
 * Step 4 is optional and costs CPU time instead of megabytes: **Linux x86_64
   or an Apple Silicon Mac** for the whole run (Windows runs every stage but
-  `convert`), Python 3.10–3.12, and about 2.9 GB of cached Python environments.
+  `convert`), Python 3.12–3.14, and about 2.6 GB of cached Python environments.
   It is the one part of this codelab that *does* need a Hugging Face token,
   because the base checkpoint it fine-tunes is gated and the approval is
   manual — **request access before you start it**, see that step's own
@@ -610,33 +610,30 @@ It takes a Hugging Face checkpoint through LoRA fine-tuning, merges, exports to
 `.litertlm`, and bundles the result with metadata — five commands, because each
 stage fails differently and a single `run` would hide which one you are in.
 
-The commands below were run end to end on 2026-12-16 with litetune 0.12.0 from
-PyPI, on an Apple M5 Pro, on CPU; Step 4 installs 0.12.4, which takes the same
-commands. Do not use 0.11.2: on this codelab its
+The commands below were run end to end on 2026-12-25 with litetune 0.13.1 from
+PyPI, on an Apple M5 Pro, on CPU. Do not use 0.11.2: on this codelab its
 `verify --scorer tool-call` stops with `failed_harness` (exit 4), because
 LiteRT-LM 0.20 no longer logs the line it used to tell a malformed
 FunctionGemma call from a runtime failure. 0.12.0 is the first release with
-the fix ([litetune #189](https://github.com/DenisovAV/litetune/pull/189)). Its
-verifier runs LiteRT-LM 0.20.0 and its converter the 0.18.0 builder. The completed Flutter
-app declares `flutter_edge_ai_litertlm: ^1.23.0`, which on 2026-12-15 resolves
-to a 1.24.x (which one depends on your Flutter version) and runs LiteRT-LM
-0.20.2 through `litertlm_dart` 0.20.2+1; the
-verifier version is not the app runtime. The source is available on
+the fix ([litetune #189](https://github.com/DenisovAV/litetune/pull/189)).
+0.13.1's verifier runs Google's LiteRT-LM 0.21.0 Python wheel, and its converter
+litert-torch 0.11.1 with the 0.21.0 builder. The completed Flutter app declares
+`flutter_edge_ai_litertlm: ^1.23.0`, which on 2026-12-25, on Flutter 3.47,
+resolves to 1.25.1 and runs LiteRT-LM 0.21.0 through `litertlm_dart` 0.21.0+1;
+the verifier's wheel is not the app's library. The source is available on
 [GitHub](https://github.com/DenisovAV/litetune).
 
 Converted with litetune 0.3.0 on Python 3.10 or 3.11? Convert again: with a
 relative `--output-dir`, as below, that version wrote a bundle without its GPU
 activation key, and on the GPU it answers wrong.
 
-**This is alpha software**, and it says what it has measured: six models end to
-end — `google/functiongemma-270m-it` with the tool-call scorer, plus
-`google/gemma-3-270m-it`, `google/gemma-3-1b-it`, `Qwen/Qwen3-0.6B`,
-`Qwen/Qwen2.5-0.5B-Instruct` and `google/gemma-4-E2B-it` with `exact-text` on a
-77-way intent task. The first of those is precisely the model and the task you
-have been running since Step 2, so this codelab sits inside the path the tool
-knows best.
+litetune says what it has measured: twenty-five language models end to end,
+`google/functiongemma-270m-it` with tool calls through the runtime among them,
+which is precisely the model and the task you have been running since Step 2,
+so this codelab sits inside the path the tool knows best. Its
+[README](https://github.com/DenisovAV/litetune#status) lists them.
 
-Install litetune into a virtual environment of its own, with Python 3.11 as
+Install litetune into a virtual environment of its own, with Python 3.12 as
 on this run, created in `step_04_finetune/`. This run used
 [uv](https://docs.astral.sh/uv/getting-started/installation/) (`brew install uv`
 on a Mac with Homebrew), seeding the environment with `pip`. Every command
@@ -650,11 +647,11 @@ cd step_04_finetune
 Then create and activate the environment:
 
 ```bash
-uv venv --python 3.11 --seed .venv
+uv venv --python 3.12 --seed .venv
 source .venv/bin/activate
 ```
 
-With a Python 3.11 already installed, `python3.11 -m venv .venv` does the same.
+With a Python 3.12 already installed, `python3.12 -m venv .venv` does the same.
 On Windows run every block of this step in Git Bash, because they are all
 bash; there the activation line is `source .venv/Scripts/activate`. This run
 did not use Windows.
@@ -662,19 +659,18 @@ Install inside that environment, not with pipx or `uv tool`: a litetune they
 put on the `PATH` can shadow this one.
 
 ```bash
-pip install litetune==0.12.4
+pip install litetune==0.13.1
 litetune --version
 ```
 
-The last line must print `litetune 0.12.4`. An earlier litetune in the same
-environment, 0.11.2 or a GitHub commit, is replaced by that `pip install`
+The last line must print `litetune 0.13.1`. An earlier litetune in the same
+environment, 0.12.4 or a GitHub commit, is replaced by that `pip install`
 without uninstalling it first. After that, each stage builds its own
 environment the first time it runs.
-**Linux, macOS or Windows**, Python 3.10–3.12. `convert` specifically needs
-Linux x86_64 or an Apple Silicon Mac; Windows runs `prepare`, `tune`, `verify`
-and `bundle`, but not `convert`. Python 3.13 runs `prepare`, `tune` and `bundle`
-but not `convert` or `verify`: the export toolchain pins `numpy==2.0.2`, and
-that stops publishing wheels after 3.12. On Linux you also need `libvulkan1` —
+**Linux, macOS or Windows**, Python 3.12–3.14: 0.13 needs 3.12 at least.
+`convert` specifically needs Linux x86_64 or an Apple Silicon Mac; Windows runs
+`prepare`, `tune`, `verify` and `bundle`, but not `convert`. On Linux you also
+need `libvulkan1` —
 `litert-lm` `dlopen()`s a Vulkan-linked library even for the CPU backend, and
 without it every invocation, `--help` included, dies in under a second:
 
@@ -689,7 +685,7 @@ Apple's Metal (`mps`), then CPU. The commands below set
 `LITETUNE_DEVICE=cpu` for a reproducible 270M run; CPU is workable at that
 size. `convert` always runs on CPU, while the converted side of `verify` has
 its own `--backend` flag. Each stage builds and caches its own environment,
-and they are not small: on that run `convert`'s alone took 1.7 GB.
+and they are not small: on this run `convert`'s took 1.6 GB and `tune`'s 0.9 GB.
 `litetune env` shows what is on disk, `litetune env --clean` removes it.
 
 ### Your data declares the task
@@ -730,10 +726,10 @@ Natively (Android, iOS and desktop) this app runs with it on, because
 (`packages/litertlm_dart/lib/src/web/engine_web.dart`); function calling in a
 browser was not run (see "Where this runs" below). With the grammar on, the
 tuned model writes the right call — tool name and every argument — on 18 of 18
-held-out rows with either recipe (`weight_only_wi8_afp32`,
-`dynamic_wi8_afp32`), against 14 for the stock model this codelab downloads.
-With the grammar off, which is the model on its own as `litetune verify` also
-reports it, 16 and 17 against 11. The verifier runs Google's LiteRT-LM 0.20.0
+held-out rows with `weight_only_wi8_afp32` and 16 with `dynamic_wi8_afp32`,
+against 16 for the stock model this codelab downloads. With the grammar off,
+which is the model on its own as `litetune verify` also reports it, 16 and 15
+against 13. The verifier runs Google's LiteRT-LM 0.21.0
 wheel rather than the app's library, so the grammar-on number is the closest
 measurement of the app, not a run of it. Ninety rows are not enough to resolve
 much — the interval on 18 rows is wider than most differences worth having —
@@ -760,7 +756,7 @@ export LITETUNE_DEVICE=cpu
 Set `BASE_SHA` to a 40-character commit of `google/functiongemma-270m-it`.
 The `sha` field of
 <https://huggingface.co/api/models/google/functiongemma-270m-it> is the
-commit `main` points to, readable without signing in; on 2026-12-15 it was
+commit `main` points to, readable without signing in; on 2026-12-25 it was
 `39eccb091651513a5dfb56892d3714c1b5b8276c`, the one this run trained on. The
 model page's commit history lists the others once you are signed in. Then add
 `--tokenizer-revision "$BASE_SHA"` to `prepare` and `--revision "$BASE_SHA"`
@@ -865,16 +861,15 @@ everywhere, and the wrong one produces a fluent wrong answer rather than an
 error.
 
 **`--learning-rate 1e-5`, one epoch**, because with the grammar on — what the
-native app runs — that already writes every held-out call right, 18 of 18 on both
-recipes, as three epochs do. At 1e-4 one argument goes wrong on both recipes
-(*"quick, 33 times 3"* becomes 3 × 3: 17 of 18). With the grammar off, three
-epochs also fix two `get_device_info` calls the runtime's parser refused
-(18 of 18 on `weight_only`); 18 rows cannot resolve that difference, and
-nothing here measured what more training costs outside the four tools.
-The three-epoch and 1e-4 runs were made on 2026-12-15 with GitHub commit
-`67309eb6`, which 0.12.0 contains, and were not repeated on 0.12.0; the
-one-epoch run was, with the same numbers.
-`step_04_finetune/README.md` has the table.
+native app runs — that already writes every held-out call right on
+`weight_only`, 18 of 18, as three epochs do. At 1e-4 one argument goes wrong on
+both recipes (*"quick, 33 times 3"* becomes 3 × 3: 17 of 18). `dynamic` swaps
+that call's arguments at one and three epochs (16 and 17 of 18), which is why
+command 5 bundles `weight_only`. With the grammar off, three epochs also fix two
+`get_device_info` calls the runtime's parser refused (18 of 18 on
+`weight_only`); 18 rows cannot resolve that difference, and nothing here
+measured what more training costs outside the four tools. All three settings
+were run on 2026-12-25 with 0.13.1. `step_04_finetune/README.md` has the table.
 
 FunctionGemma is an action model, `google/mobile-actions` has 9654 rows (8693
 of them training) and not one where the assistant writes a sentence after a
@@ -890,12 +885,12 @@ answers new inputs. Re-running `prepare` puts the same rows on the same side.
 **`--reference` is the float twin** — the same weights before conversion. That
 is what makes the difference between the two sides the *conversion cost*,
 rather than a mixture of that and whatever training did. (An earlier litetune
-reported both numbers as unavailable when pointed at an untuned base; that was
-not re-checked with 0.12.0.)
+reported both numbers as unavailable when pointed at an untuned base; 0.13.1
+reports both, as in the stock comparison above.)
 
 **`--recipe` has no default**, and litetune's own line for why is the right one
 to keep: *"A sweep of one is not a comparison."*
-The two artifacts this sweep produced are 0.04% apart in bytes; nothing in file
+The two artifacts this sweep produced are 0.05% apart in bytes; nothing in file
 size, exit code or logs separates them, and running both against held-out data
 is the only thing that does.
 

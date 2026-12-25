@@ -3,16 +3,16 @@
   "date": "2026-12-25",
   "host": "macos_arm64",
   "device": "Mac mini M5 Pro",
-  "commit": "abcfe0e2567e509914439bbfe53ea3569828c20a",
+  "commit": "62c0a4d453e921a85e66d8316b13d89c3c7edd4f",
   "packages": {
-    "flutter_edge_ai": "2.9.5",
-    "flutter_edge_ai_litertlm": "1.25.1",
+    "flutter_edge_ai": "2.9.6",
+    "flutter_edge_ai_litertlm": "1.26.0",
     "flutter_edge_ai_mediapipe": "2.0.0",
     "flutter_edge_ai_speech": "0.8.0",
-    "litertlm_dart": "0.21.0+1"
+    "litertlm_dart": "0.21.0+2"
   },
   "native": "82450363fb74b90a059e26d5c55057cbcad08699ddc9a1d7a946369dbd50e1fb",
-  "log_sha256": "5ccc56a78c0c8a5da5ce32ea4763b6875ad2c6321437d77bea5981cda95b8de1",
+  "log_sha256": "27fbde1738c102ce816eb9bffee6f484075b4ca322be902aba90a5642b6fa42a",
   "log_url": null,
   "cells": {
     "lfm2-700m/int4-v0200": {

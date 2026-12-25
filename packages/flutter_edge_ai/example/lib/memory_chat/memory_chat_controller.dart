@@ -103,6 +103,10 @@ final class MemoryChatController {
   final _turns = <MemoryChatTurn>[];
   var _closed = false;
 
+  /// The clearHistory running now: [close] waits for it, since core's
+  /// restart opens a new session even on a chat closed meanwhile.
+  Future<void>? _clearing;
+
   /// Whether [close] was called.
   bool get isClosed => _closed;
 
@@ -128,7 +132,7 @@ final class MemoryChatController {
     void Function(List<RecalledExchange> recalled)? onRecalled,
     void Function(String partial)? onPartial,
   }) async {
-    if (_closed) throw StateError('The memory chat is closed.');
+    _ensureOpen();
     final user = text.trim();
     if (user.isEmpty) throw ArgumentError.value(text, 'text', 'is empty');
     final recalled = await memory.recall(
@@ -150,6 +154,10 @@ final class MemoryChatController {
           onPartial?.call(buffer.toString());
         }
       }
+      // An engine that reports no turn end just ends the stream on a close.
+      if (_closed) {
+        throw StateError('The memory chat was closed during the reply.');
+      }
       reply = buffer.toString().trim();
       if (reply.isEmpty) throw StateError('The model gave an empty reply.');
     } catch (error, stack) {
@@ -160,10 +168,13 @@ final class MemoryChatController {
     final turn = MemoryChatTurn(user: user, reply: reply, recalled: recalled);
     final number = _turns.length;
     _turns.add(turn);
+    // Both are tried: a later save writes the whole transcript, but nothing
+    // remembers this turn later.
+    Object? notSaved;
     try {
       await transcripts.save(id: _conversationId, messages: transcript);
     } catch (e) {
-      throw MemoryChatTurnNotKeptException('saved', e);
+      notSaved = e;
     }
     try {
       await memory.remember(
@@ -173,15 +184,22 @@ final class MemoryChatController {
         reply: reply,
       );
     } catch (e) {
-      throw MemoryChatTurnNotKeptException('remembered', e);
+      throw MemoryChatTurnNotKeptException(
+        notSaved == null ? 'remembered' : 'saved or remembered',
+        notSaved == null ? e : '$notSaved; $e',
+      );
+    }
+    if (notSaved != null) {
+      throw MemoryChatTurnNotKeptException('saved', notSaved);
     }
     return turn;
   }
 
   /// Starts a new conversation; the saved ones stay remembered.
   Future<void> newConversation() async {
+    _ensureOpen();
     try {
-      await chat.clearHistory();
+      await _clearHistory();
     } finally {
       // clearHistory resets the history before anything that can fail.
       _turns.clear();
@@ -193,10 +211,11 @@ final class MemoryChatController {
   /// session, and later turns continue it. A transcript that does not read
   /// changes nothing; a replay that fails leaves a new, empty conversation.
   Future<void> open(String id) async {
+    _ensureOpen();
     final messages = await transcripts.load(id);
     final turns = _turnsOf(id, messages);
     try {
-      await chat.clearHistory(replayHistory: messages);
+      await _clearHistory(replayHistory: messages);
     } catch (_) {
       _turns.clear();
       _conversationId = _newId();
@@ -222,7 +241,22 @@ final class MemoryChatController {
   /// session nobody closes.
   Future<void> close() async {
     _closed = true;
+    try {
+      await _clearing;
+    } catch (_) {
+      // Its error is the call's that started it.
+    }
     await chat.close();
+  }
+
+  void _ensureOpen() {
+    if (_closed) throw StateError('The memory chat is closed.');
+  }
+
+  Future<void> _clearHistory({List<Message>? replayHistory}) {
+    final clearing = chat.clearHistory(replayHistory: replayHistory);
+    _clearing = clearing;
+    return clearing;
   }
 
   /// Puts the chat back to [transcript] after a failed turn, so the model
@@ -233,8 +267,11 @@ final class MemoryChatController {
   Future<void> _restoreChat(Object error, StackTrace stack) async {
     if (_closed) return;
     try {
-      await chat.clearHistory(replayHistory: transcript);
+      await _clearHistory(replayHistory: transcript);
     } catch (restoreError) {
+      // Core left the chat on a new, empty session: so is the screen.
+      _turns.clear();
+      _conversationId = _newId();
       Error.throwWithStackTrace(
         StateError(
           '$error; the conversation could not be restored afterwards: '

@@ -108,6 +108,13 @@ final class _FakeChat implements MemoryChatModel {
 
   /// When set, the reply waits for it, then fails with [failWith].
   Completer<void>? hold;
+
+  /// When set, the reply streams its first word, waits for it, then ends
+  /// normally (an engine that reports no turn end, closed meanwhile).
+  Completer<void>? pauseAfterFirstWord;
+
+  /// When set, a replay waits for it.
+  Completer<void>? replayHold;
   final queries = <String>[];
 
   /// Each clearHistory call's replay (null for none).
@@ -125,8 +132,9 @@ final class _FakeChat implements MemoryChatModel {
   Stream<ModelResponse> generateChatResponseAsync() async* {
     if (hold case final hold?) await hold.future;
     if (failWith case final error?) throw error;
-    for (final word in replies.removeAt(0).split(' ')) {
+    for (final (i, word) in replies.removeAt(0).split(' ').indexed) {
       yield TextResponse('$word ');
+      if (i == 0) await pauseAfterFirstWord?.future;
     }
   }
 
@@ -135,6 +143,8 @@ final class _FakeChat implements MemoryChatModel {
     // Core's clearHistory on a closed chat opens a session nobody closes.
     if (closed) clearedAfterClose = true;
     replays.add(replayHistory);
+    if (replayHistory != null) await replayHold?.future;
+    if (closed) clearedAfterClose = true;
     if (failReplayWith case final error? when replayHistory != null) {
       throw error;
     }
@@ -452,7 +462,10 @@ void main() {
         expect((await memory.index.stats()).documentCount, 0);
       });
 
-      test('a failed restore is reported with the failure', () async {
+      test('a failed restore is reported with the failure, and leaves a new, '
+          'empty conversation as core does', () async {
+        chat.replies.add('Biscuit is a lovely name.');
+        await controller.send('My dog is called Biscuit.');
         chat
           ..failWith = StateError('engine failed')
           ..failReplayWith = StateError('out of memory');
@@ -466,6 +479,40 @@ void main() {
             ),
           ),
         );
+        expect(controller.turns, isEmpty);
+        expect(controller.conversationId, 'hobbies');
+      });
+
+      test('a reply that just ends because the chat was closed is not a '
+          'turn', () async {
+        chat
+          ..replies.add('Biscuit is a lovely name.')
+          ..pauseAfterFirstWord = Completer<void>();
+        final turn = controller.send('My dog is called Biscuit.');
+        await pumpEventQueue();
+        await controller.close();
+        chat.pauseAfterFirstWord!.complete();
+        await expectLater(turn, throwsStateError);
+        expect(controller.turns, isEmpty);
+        expect(store.values, isEmpty);
+        expect((await memory.index.stats()).documentCount, 0);
+      });
+
+      test('close waits for a reopen in flight, so it never lands on the '
+          'replay\'s new session', () async {
+        await tell();
+        chat.replayHold = Completer<void>();
+        final opening = controller.open('pets');
+        await pumpEventQueue();
+        final closing = controller.close();
+        await pumpEventQueue();
+        expect(chat.closed, isFalse, reason: 'the replay still runs');
+        chat.replayHold!.complete();
+        await opening;
+        await closing;
+        expect(chat.closed, isTrue);
+        expect(chat.clearedAfterClose, isFalse);
+        await expectLater(controller.newConversation(), throwsStateError);
       });
 
       test('closing during a turn fails it without replaying into the '
@@ -522,6 +569,8 @@ void main() {
         );
         expect(failing.turns, hasLength(1));
         expect(chat.replays, isEmpty);
+        // Still remembered: nothing would remember it later.
+        expect((await memory.index.stats()).documentCount, 1);
       });
 
       test(

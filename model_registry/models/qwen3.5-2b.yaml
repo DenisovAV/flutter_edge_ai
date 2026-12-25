@@ -10,7 +10,7 @@
 # (Mali-G715, "Out of host memory", 3/3, https://gist.github.com/DenisovAV/4f7e10f5f0e7c566c2a6cb03b1480b69)
 # and one load in two on the vivo's Adreno 616 (vivo_runs.log in
 # https://gist.github.com/samarthsinh2660/8446c6800d1420c536a5dbd5fb2cc32e).
-# `int8-gpu-composite` (added 2026-12-24) is the LiteRT-LM 0.20 export with
+# `int8-composite-v0200` (added 2026-12-24) is the LiteRT-LM 0.20 export with
 # GPU composite ops and fp16 activations (the card's 2026-12-23 file, its
 # advice for the GPU of a PC or an Android phone at revision 580a1c65). It is
 # listed before `vl-int8`, so `variantFor` picks it for the GPU and `int8`
@@ -46,9 +46,9 @@ variants:
     install_filename: Qwen3.5-2B_int8.litertlm
   withhold_backends:
     gpu:
-      reason: The export has no composite ops; its GPU programs do not restore from the cache, so every engine creation recompiles them and the cache grows by 0.5-1 GB, and Mali fails engine create (Out of host memory). The int8-gpu-composite build runs on the GPU.
+      reason: The export has no composite ops; its GPU programs do not restore from the cache, so every engine creation recompiles them and the cache grows by 0.5-1 GB, and Mali fails engine create (Out of host memory). The int8-composite-v0200 build runs on the GPU.
       issue: https://github.com/google-ai-edge/LiteRT-LM/issues/4178
-- slug: int8-gpu-composite
+- slug: int8-composite-v0200
   file_type: litertlm
   file:
     repo: litert-community/Qwen3.5-2B

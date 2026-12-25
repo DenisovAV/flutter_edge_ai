@@ -1469,7 +1469,7 @@
       "rag_profile_id": null,
       "image_rag_profile_id": null
     },
-    "qwen3.5-2b/int8-gpu-composite": {
+    "qwen3.5-2b/int8-composite-v0200": {
       "install_filename": "Qwen3.5-2B_int8_fp16_gpu_composite_v0200.litertlm",
       "sha256": "b3cb155924a5b60e82063bcfc1e3cdd14914ea58da6667b28ab633121f102e1b",
       "url": null,

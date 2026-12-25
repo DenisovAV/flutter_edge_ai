@@ -11846,7 +11846,7 @@
       "android_arm64": {
        "gpu": {
         "status": "broken",
-        "note": "The export has no composite ops; its GPU programs do not restore from the cache, so every engine creation recompiles them and the cache grows by 0.5-1 GB, and Mali fails engine create (Out of host memory). The int8-gpu-composite build runs on the GPU.",
+        "note": "The export has no composite ops; its GPU programs do not restore from the cache, so every engine creation recompiles them and the cache grows by 0.5-1 GB, and Mali fails engine create (Out of host memory). The int8-composite-v0200 build runs on the GPU.",
         "issue": "https://github.com/google-ai-edge/LiteRT-LM/issues/4178"
        },
        "cpu": {
@@ -11859,7 +11859,7 @@
       "ios_arm64": {
        "gpu": {
         "status": "broken",
-        "note": "The export has no composite ops; its GPU programs do not restore from the cache, so every engine creation recompiles them and the cache grows by 0.5-1 GB, and Mali fails engine create (Out of host memory). The int8-gpu-composite build runs on the GPU.",
+        "note": "The export has no composite ops; its GPU programs do not restore from the cache, so every engine creation recompiles them and the cache grows by 0.5-1 GB, and Mali fails engine create (Out of host memory). The int8-composite-v0200 build runs on the GPU.",
         "issue": "https://github.com/google-ai-edge/LiteRT-LM/issues/4178"
        },
        "cpu": {
@@ -11869,7 +11869,7 @@
       "macos_arm64": {
        "gpu": {
         "status": "broken",
-        "note": "The export has no composite ops; its GPU programs do not restore from the cache, so every engine creation recompiles them and the cache grows by 0.5-1 GB, and Mali fails engine create (Out of host memory). The int8-gpu-composite build runs on the GPU.",
+        "note": "The export has no composite ops; its GPU programs do not restore from the cache, so every engine creation recompiles them and the cache grows by 0.5-1 GB, and Mali fails engine create (Out of host memory). The int8-composite-v0200 build runs on the GPU.",
         "issue": "https://github.com/google-ai-edge/LiteRT-LM/issues/4178"
        },
        "cpu": {
@@ -11879,7 +11879,7 @@
       "windows_x64": {
        "gpu": {
         "status": "broken",
-        "note": "The export has no composite ops; its GPU programs do not restore from the cache, so every engine creation recompiles them and the cache grows by 0.5-1 GB, and Mali fails engine create (Out of host memory). The int8-gpu-composite build runs on the GPU.",
+        "note": "The export has no composite ops; its GPU programs do not restore from the cache, so every engine creation recompiles them and the cache grows by 0.5-1 GB, and Mali fails engine create (Out of host memory). The int8-composite-v0200 build runs on the GPU.",
         "issue": "https://github.com/google-ai-edge/LiteRT-LM/issues/4178"
        },
        "cpu": {
@@ -11889,7 +11889,7 @@
       "linux_x64": {
        "gpu": {
         "status": "broken",
-        "note": "The export has no composite ops; its GPU programs do not restore from the cache, so every engine creation recompiles them and the cache grows by 0.5-1 GB, and Mali fails engine create (Out of host memory). The int8-gpu-composite build runs on the GPU.",
+        "note": "The export has no composite ops; its GPU programs do not restore from the cache, so every engine creation recompiles them and the cache grows by 0.5-1 GB, and Mali fails engine create (Out of host memory). The int8-composite-v0200 build runs on the GPU.",
         "issue": "https://github.com/google-ai-edge/LiteRT-LM/issues/4178"
        },
        "cpu": {
@@ -11902,7 +11902,7 @@
       "linux_arm64": {
        "gpu": {
         "status": "broken",
-        "note": "The export has no composite ops; its GPU programs do not restore from the cache, so every engine creation recompiles them and the cache grows by 0.5-1 GB, and Mali fails engine create (Out of host memory). The int8-gpu-composite build runs on the GPU.",
+        "note": "The export has no composite ops; its GPU programs do not restore from the cache, so every engine creation recompiles them and the cache grows by 0.5-1 GB, and Mali fails engine create (Out of host memory). The int8-composite-v0200 build runs on the GPU.",
         "issue": "https://github.com/google-ai-edge/LiteRT-LM/issues/4178"
        },
        "cpu": {
@@ -11912,8 +11912,8 @@
      }
     },
     {
-     "id": "qwen3.5-2b/int8-gpu-composite",
-     "slug": "int8-gpu-composite",
+     "id": "qwen3.5-2b/int8-composite-v0200",
+     "slug": "int8-composite-v0200",
      "file": {
       "repo": "litert-community/Qwen3.5-2B",
       "revision": "580a1c652e495a83b765e2331503d8effd267cd2",

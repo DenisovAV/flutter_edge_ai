@@ -39,10 +39,10 @@ void main() {
       '${model?.split(Platform.pathSeparator).last} ${gpu ? 'gpu' : 'cpu'}';
   final skip = model == null ? 'LITERTLM_CLONE_MODEL' : null;
 
-  late Engine engine;
+  Engine? opened;
   setUpAll(() async {
     if (model == null) return;
-    engine = await Engine.create(
+    opened = await Engine.create(
       EngineConfig(
         modelPath: model,
         backend: gpu ? const Backend.gpu() : const Backend.cpu(),
@@ -51,16 +51,24 @@ void main() {
       ),
     );
   });
-  tearDownAll(() async {
-    if (model != null) await engine.close();
-  });
+  tearDownAll(() async => opened?.close());
 
-  Future<Conversation> conversation() => engine.createConversation(
-    ConversationConfig(
-      samplerConfig: SamplerConfig(topK: 1, topP: 1, temperature: 0),
-      maxOutputTokens: 48,
-    ),
-  );
+  Future<Conversation> conversation() async {
+    final c = await opened!.createConversation(
+      ConversationConfig(
+        samplerConfig: SamplerConfig(topK: 1, topP: 1, temperature: 0),
+        maxOutputTokens: 48,
+      ),
+    );
+    addTearDown(c.close);
+    return c;
+  }
+
+  Future<Conversation> cloneOf(Conversation c) async {
+    final copy = await c.clone();
+    addTearDown(copy.close);
+    return copy;
+  }
 
   Future<String> say(Conversation c, String text) async =>
       (await c.sendMessage(Message.user(text))).text;
@@ -74,38 +82,32 @@ void main() {
   }
 
   test('the copy, then the original', skip: skip, () async {
-    print('[clone $tag] backing ${engineConversationBacking(engine).name}');
+    print('[clone $tag] backing ${engineConversationBacking(opened!).name}');
     final control = await conversation();
     await say(control, _remember);
     final expected = await say(control, _recall);
-    await control.close();
 
     final original = await conversation();
     await say(original, _remember);
-    final copy = await original.clone();
+    final copy = await cloneOf(original);
     final fromCopy = await say(copy, _recall);
     final fromOriginal = await say(original, _recall);
     check('copy', fromCopy, expected);
     check('original', fromOriginal, expected);
-    await copy.close();
-    await original.close();
   });
 
   test('the original, then the copy', skip: skip, () async {
-    print('[clone $tag] backing ${engineConversationBacking(engine).name}');
+    print('[clone $tag] backing ${engineConversationBacking(opened!).name}');
     final control = await conversation();
     await say(control, _remember);
     final expected = await say(control, _recall);
-    await control.close();
 
     final original = await conversation();
     await say(original, _remember);
-    final copy = await original.clone();
+    final copy = await cloneOf(original);
     final fromOriginal = await say(original, _recall);
     final fromCopy = await say(copy, _recall);
     check('original', fromOriginal, expected);
     check('copy', fromCopy, expected);
-    await copy.close();
-    await original.close();
   });
 }

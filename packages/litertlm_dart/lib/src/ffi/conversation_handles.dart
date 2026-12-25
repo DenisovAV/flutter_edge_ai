@@ -103,7 +103,11 @@ class RecoveringConversationHandle
   /// rebuild does, instead of LiteRT-LM's native clone: set for a model with
   /// linear attention state (or one whose state could not be read), where
   /// after a native clone the second of the pair to send answered from the
-  /// state the first one's turn left (Qwen3.5, LFM2.5; macOS CPU and Metal).
+  /// state the first one's turn left (Qwen3.5, LFM2.5; macOS CPU and Metal):
+  /// LiteRT-LM's clone shares the source's processed context, and a
+  /// diverging turn rewinds only its step, not the recurrent state. The
+  /// replay holds what a rebuild holds: the messages and visible replies, not
+  /// a reply's thought nor a message's own extra context.
   final bool cloneByReplay;
 
   /// Whether a stopped turn or a full context is rewound before falling back
@@ -533,17 +537,23 @@ class RecoveringConversationHandle
   /// a new conversation that replays the history.
   @override
   Future<ConversationHandle> cloneHandle() => _betweenTurns((live) async {
+    // Taken before the await: a close meanwhile clears the history.
+    final history = List.of(_history);
     final ConversationHandle cloned;
     if (cloneByReplay) {
       cloned = await reopen(
-        _history.isEmpty ? null : LiteRtLmFfiClient.buildHistoryJson(_history),
+        history.isEmpty ? null : LiteRtLmFfiClient.buildHistoryJson(history),
       );
       runtimeLog(
         '[FfiInferenceModel] cloned the conversation by replay '
-        '(${_history.length} messages replayed)',
+        '(${history.length} messages replayed)',
       );
     } else {
       cloned = await _access(live).cloneHandle();
+    }
+    if (_closed) {
+      await cloned.close();
+      throw StateError('Conversation handle is closed');
     }
     return RecoveringConversationHandle(
       cloned,
@@ -554,7 +564,8 @@ class RecoveringConversationHandle
       freshConversationEachTurn: freshConversationEachTurn,
       windDownTimeout: windDownTimeout,
       mediaOrder: mediaOrder,
-      history: _history,
+      history: history,
+      // A replayed clone has sent nothing yet, as after a rebuild.
     ).._liveSent = !cloneByReplay && _liveSent;
   });
 

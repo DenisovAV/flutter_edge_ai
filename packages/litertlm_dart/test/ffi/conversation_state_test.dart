@@ -15,6 +15,7 @@ import 'dart:io';
 import 'package:litertlm_dart/bindings.dart'
     show LiteRtLmBenchmarkInfo, LiteRtLmBindings, LiteRtLmConversation;
 import 'package:litertlm_dart/internal_io.dart';
+import 'package:litertlm_dart/litertlm_dart.dart' show Backend, Engine;
 import 'package:test/test.dart';
 
 /// A client with an engine and fake conversation calls: the token count is
@@ -348,6 +349,8 @@ void main() {
     expect(reopened, hasLength(1));
     final replayed = jsonDecode(reopened.single!) as List<Object?>;
     expect(replayed, hasLength(2), reason: 'the user turn and the reply');
+    expect(jsonEncode(replayed[0]), contains('"hi"'));
+    expect(jsonEncode(replayed[1]), contains('"ok"'));
     expect(clone, isA<RecoveringConversationHandle>());
     expect(await (clone as ConversationStateAccess).kvTokenCount(), 51);
     // The source keeps its own conversation, and so does a clone of the
@@ -356,6 +359,66 @@ void main() {
     final second = await (clone as ConversationStateAccess).cloneHandle();
     expect(reopened, hasLength(2));
     expect(await (second as ConversationStateAccess).kvTokenCount(), 52);
+  });
+
+  test('a clone by replay is a conversation that has sent nothing: with a '
+      'fresh conversation each turn its first turn runs on it', () async {
+    final live = _Live(1)..turnEnd.complete();
+    var reopens = 0;
+    final handle = RecoveringConversationHandle(
+      live,
+      reopen: (_) async {
+        reopens++;
+        return _Live(50 + reopens)..turnEnd.complete();
+      },
+      toolCallsOf: nativeToolCalls,
+      cloneByReplay: true,
+      freshConversationEachTurn: true,
+    );
+    await handle.chatRawMessage('{"role":"user","content":[]}').toList();
+    final clone = await handle.cloneHandle() as RecoveringConversationHandle;
+    expect(reopens, 1);
+    await clone.chatRawMessage('{"role":"user","content":[]}').toList();
+    expect(reopens, 1, reason: 'the clone itself takes the first turn');
+    await clone.chatRawMessage('{"role":"user","content":[]}').toList();
+    expect(reopens, 2, reason: 'its second turn is fresh');
+  });
+
+  test(
+    'a clone by replay whose reopen fails leaves the source as it was',
+    () async {
+      final live = _Live(1)..turnEnd.complete();
+      final handle = RecoveringConversationHandle(
+        live,
+        reopen: (_) async => throw StateError('no room'),
+        toolCallsOf: nativeToolCalls,
+        cloneByReplay: true,
+      );
+      await handle.chatRawMessage('{"role":"user","content":[]}').toList();
+      await expectLater(handle.cloneHandle(), throwsStateError);
+      expect(await handle.kvTokenCount(), 1);
+      expect(
+        await handle.chatRawMessage('{"role":"user","content":[]}').toList(),
+        isNotEmpty,
+      );
+    },
+  );
+
+  test('an engine clones by replay unless its model is known to keep no '
+      'linear attention state', () {
+    Engine engine(bool? state, {Backend backend = const Backend.cpu()}) =>
+        engineForTest(
+          LiteRtLmFfiClient(),
+          linearAttentionState: state,
+          backend: backend,
+        );
+    expect(engineCloneByReplay(engine(true)), isTrue);
+    expect(engineCloneByReplay(engine(null)), isTrue, reason: 'unread');
+    expect(engineCloneByReplay(engine(false)), isFalse);
+    // The NPU rebuilds instead of rewinding, but keeps the native clone.
+    final npu = engine(false, backend: const Backend.npu());
+    expect(engineNoRewindReason(npu), isNotNull);
+    expect(engineCloneByReplay(npu), isFalse);
   });
 
   test('a virtual session clones as a new session with its history, and '

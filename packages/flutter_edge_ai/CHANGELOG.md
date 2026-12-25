@@ -1,4 +1,4 @@
-## Unreleased
+## 2.9.6
 - A Llama tool call keeps a `)` inside a quoted argument; text between calls refuses the list (#1063).
 
 ## 2.9.5

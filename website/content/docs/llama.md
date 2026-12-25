@@ -119,7 +119,7 @@ if its adapter is missing. LoRA is not supported on the Web.
 
 ```
 dependencies:
-  flutter_edge_ai: ^2.9.5
+  flutter_edge_ai: ^2.9.6
   flutter_edge_ai_llama: ^0.7.0
 ```
 

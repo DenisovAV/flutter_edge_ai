@@ -36,8 +36,8 @@ a model from Hugging Face, sessions, streaming, and the platform setup.
 
 ```yaml
 dependencies:
-  flutter_edge_ai: ^2.9.5
-  flutter_edge_ai_litertlm: ^1.25.1
+  flutter_edge_ai: ^2.9.6
+  flutter_edge_ai_litertlm: ^1.25.2
 ```
 
 ```dart

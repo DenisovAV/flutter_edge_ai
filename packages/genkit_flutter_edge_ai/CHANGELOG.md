@@ -1,4 +1,4 @@
-## Unreleased
+## 0.14.2
 - `trimContext` estimates tool token costs and keeps the latest question and tool round (#1070).
 
 ## 0.14.1

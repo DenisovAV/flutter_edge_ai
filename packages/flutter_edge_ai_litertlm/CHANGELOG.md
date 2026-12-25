@@ -1,4 +1,4 @@
-## Unreleased
+## 1.25.2
 - `LiteRtLmModels.qwen3_5_2b.int8GpuComposite`: Qwen3.5 2B for the GPU (#1059).
 
 ## 1.25.1

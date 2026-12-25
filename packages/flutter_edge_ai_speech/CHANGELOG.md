@@ -1,4 +1,4 @@
-## Unreleased
+## 0.8.1
 - TTS reads a comma-grouped 4-digit number (`1,234`) as a quantity, not as a year (#1060).
 
 ## 0.8.0

@@ -873,10 +873,16 @@ final class Conversation {
   /// `Conversation.clone()` (Conversation.kt, Conversation.swift), over
   /// `litert_lm_conversation_clone`, which copies the native conversation and
   /// its KV cache. Natively it waits for the turn before it and for the
-  /// recovery of a stopped one. Where conversations share one native
+  /// recovery of a stopped one. Natively, on a model with linear attention
+  /// state (Qwen3.5, LFM2) or one whose file could not be read to tell, whose
+  /// native clone does not keep the two apart, it is instead a new native
+  /// conversation of the same configuration that replays this one's messages,
+  /// as a rebuild after a stop does: the clone prefills them again, and holds
+  /// the visible replies, not their thoughts nor a message's own
+  /// `extraContext`. Where conversations share one native
   /// conversation by replay, the clone is a new conversation of the same
   /// configuration whose history is replayed when it first sends. On the
-  /// web it is `@litert-lm/core`'s `Conversation.clone()`.
+  /// web it is `@litert-lm/core`'s `Conversation.clone()` on every model.
   ///
   /// A [StateError] while a reply streams, or once the conversation or its
   /// engine is closed.

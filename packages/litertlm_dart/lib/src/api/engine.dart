@@ -310,7 +310,8 @@ class EngineHost {
     print(
       '[litertlm_dart] could not read whether this model keeps linear '
       'attention state ($cause): its conversations are rebuilt from full '
-      'messages after a stop or a full context, never rewound.',
+      'messages after a stop or a full context, never rewound, and a clone '
+      'replays the messages.',
     );
     return null;
   }
@@ -1152,6 +1153,13 @@ final class Engine {
             'from its file'
       : null;
 
+  /// Whether a clone of a conversation of this engine is a new conversation
+  /// that replays the source's messages instead of LiteRT-LM's native clone:
+  /// on a model with linear attention state, or one whose state could not be
+  /// read, as for [_noRewindReason]. Not for the NPU alone: the NPU keeps the
+  /// native clone.
+  bool get _cloneByReplay => _linearAttentionState != false;
+
   /// Whether LiteRT-LM may strip a finished reply's thought from the KV
   /// cache, which it does by rewinding over the reply: only where every
   /// conversation is known to rewind (not on the NPU, not on a model with
@@ -1274,6 +1282,7 @@ final class Engine {
           reopen: open,
           toolCallsOf: _toolCallsOf,
           noRewindReason: _noRewindReason,
+          cloneByReplay: _cloneByReplay,
           freshConversationEachTurn: _freshConversationEachTurn,
         );
       case false:
@@ -1797,6 +1806,10 @@ OpenSessionBacking engineConversationBacking(Engine engine) => engine._backing;
 /// Why [engine]'s conversations are rebuilt instead of rewound after a stop
 /// or a full context; null when they rewind.
 String? engineNoRewindReason(Engine engine) => engine._noRewindReason;
+
+/// Whether a clone of [engine]'s conversations replays the source's messages
+/// instead of LiteRT-LM's native clone.
+bool engineCloneByReplay(Engine engine) => engine._cloneByReplay;
 
 /// Whether LiteRT-LM may strip a finished reply's thought from the KV cache
 /// of [engine]'s conversations without tools; one with tools keeps them.

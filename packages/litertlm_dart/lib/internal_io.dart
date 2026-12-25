@@ -226,6 +226,7 @@ export 'src/api/engine.dart'
         engineFiltersChannelContent,
         engineForTest,
         engineNoRewindReason,
+        engineCloneByReplay,
         contextTokensFor,
         engineContextFor,
         liteRtLmDefaultContextTokens,

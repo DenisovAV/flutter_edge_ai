@@ -15,7 +15,7 @@
   "log_sha256": "a0b990805fac91f26b20cbc9b991729360747b75eb654ce5b3189751fa9864b8",
   "log_url": null,
   "cells": {
-    "qwen3.5-2b/int8-gpu-composite": {
+    "qwen3.5-2b/int8-composite-v0200": {
       "cpu": [
         "text"
       ],

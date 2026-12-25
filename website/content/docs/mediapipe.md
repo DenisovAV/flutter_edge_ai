@@ -37,7 +37,7 @@ them), and the Android x86_64 emulator is not a host.
 
 ```
 dependencies:
-  flutter_edge_ai: ^2.9.5
+  flutter_edge_ai: ^2.9.6
   flutter_edge_ai_mediapipe: ^2.0.0
 ```
 

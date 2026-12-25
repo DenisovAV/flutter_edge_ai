@@ -25,8 +25,8 @@ Installs the agent skills `flutter_edge_ai` bundles — this package depends on 
 
 ```yaml
 dependencies:
-  flutter_edge_ai: ^2.9.4
-  flutter_edge_ai_onnx: ^0.11.1
+  flutter_edge_ai: ^2.9.6
+  flutter_edge_ai_onnx: ^0.11.2
 ```
 
 Embeddings also need `flutter_edge_ai_embeddings`, which supplies the tokenizers

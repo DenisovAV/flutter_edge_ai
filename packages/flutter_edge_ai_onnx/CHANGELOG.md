@@ -1,4 +1,4 @@
-## Unreleased
+## 0.11.2
 - macOS: apps build again with code signing on; ONNX Runtime's signature is replaced (#1062).
 
 ## 0.11.1

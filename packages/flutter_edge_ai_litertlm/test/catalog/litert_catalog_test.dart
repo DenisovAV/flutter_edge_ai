@@ -39,7 +39,7 @@ const _withheld = <String, Set<PreferredBackend>>{
   // Not run on Metal or D3D12.
   'qwen3.5-0.8b/mixed48-h1024': {PreferredBackend.gpu},
   // No composite ops: its GPU programs never restore from the cache, and Mali
-  // fails engine create (LiteRT-LM #4178); int8-gpu-composite is the 2B's GPU
+  // fails engine create (LiteRT-LM #4178); int8-composite-v0200 is the 2B's GPU
   // build.
   'qwen3.5-2b/int8': {PreferredBackend.gpu},
   'qwen3-0.6b/standard': {
@@ -358,7 +358,7 @@ void main() {
           reason: abi,
         );
         // int8 is withheld on the GPU and stays the 2B's CPU build;
-        // int8-gpu-composite is listed before vl-int8, so the GPU gets it.
+        // int8-composite-v0200 is listed before vl-int8, so the GPU gets it.
         expect(
           _on(abi, () => large.variantFor(backend: PreferredBackend.cpu)),
           same(large.int8),
@@ -371,7 +371,7 @@ void main() {
         );
         expect(
           _on(abi, () => large.variantFor(backend: PreferredBackend.gpu)),
-          same(large.int8GpuComposite),
+          same(large.int8CompositeV0200),
           reason: abi,
         );
       }

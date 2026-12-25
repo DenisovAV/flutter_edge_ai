@@ -47,9 +47,9 @@ used below).
 
 ```
 dependencies:
-  flutter_edge_ai: ^2.9.5
-  flutter_edge_ai_agent: ^0.5.0
-  flutter_edge_ai_litertlm: ^1.25.1   # an inference engine (LiteRtLmEngine)
+  flutter_edge_ai: ^2.9.6
+  flutter_edge_ai_agent: ^0.5.1
+  flutter_edge_ai_litertlm: ^1.25.2   # an inference engine (LiteRtLmEngine)
 ```
 
 The agent is **not supported on Web**.

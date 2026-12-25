@@ -1,5 +1,5 @@
-## Unreleased
-- `trimContext` estimates tool token costs and keeps the latest question and tool round (#1070).
+## 0.14.2
+- **Behaviour change:** `trimContext` estimates tool token costs and keeps the latest question and tool round (#1070).
 
 ## 0.14.1
 - Docs no longer suggest MediaPipe `.task` inference, removed in flutter_edge_ai_mediapipe 2.0.0.

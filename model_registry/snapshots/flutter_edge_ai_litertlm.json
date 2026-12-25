@@ -1977,7 +1977,7 @@
       ],
       "web": []
     },
-    "qwen3.5-2b/int8-gpu-composite": {
+    "qwen3.5-2b/int8-composite-v0200": {
       "android_arm64": [
         "cpu",
         "gpu"

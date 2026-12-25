@@ -1,4 +1,4 @@
-## Unreleased
+## 0.5.1
 - Non-ASCII text in an MCP server's SSE replies is no longer garbled (#1068).
 - `create_calendar_event` and `read_calendar_events` refuse dates and times that do not exist (#1072).
 

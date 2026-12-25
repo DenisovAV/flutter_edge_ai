@@ -26,13 +26,23 @@ final class SavedConversation {
     'messageCount': messageCount,
   };
 
-  static SavedConversation fromJson(Map<String, Object?> json) =>
-      SavedConversation(
-        id: json['id']! as String,
-        title: json['title']! as String,
-        updatedAt: DateTime.parse(json['updatedAt']! as String),
-        messageCount: (json['messageCount']! as num).toInt(),
+  /// A [FormatException] for anything [toJson] does not write.
+  static SavedConversation fromJson(Object? json) {
+    if (json case {
+      'id': final String id,
+      'title': final String title,
+      'updatedAt': final String updatedAt,
+      'messageCount': final int messageCount,
+    }) {
+      return SavedConversation(
+        id: id,
+        title: title,
+        updatedAt: DateTime.parse(updatedAt),
+        messageCount: messageCount,
       );
+    }
+    throw FormatException('not a saved conversation', json);
+  }
 }
 
 /// Where the screen keeps its saved transcripts: a string per key.
@@ -46,6 +56,10 @@ abstract interface class MemoryChatKeyValueStore {
 /// messages and the replies), written with [MessageTranscriptCodec]. It is
 /// not the model's context: the recalled snippets a turn was given are not
 /// in it, and reopening replays it into a new session.
+///
+/// The app keeps each transcript as one shared-preferences string, rewritten
+/// on every turn: enough for an example, while a real app would keep them
+/// in files.
 final class MemoryChatTranscripts {
   MemoryChatTranscripts(this._store);
 
@@ -62,10 +76,18 @@ final class MemoryChatTranscripts {
     if (saved is! List) {
       throw const FormatException('the saved conversation list is not a list');
     }
-    final conversations = [
-      for (final entry in saved)
-        SavedConversation.fromJson((entry as Map).cast<String, Object?>()),
-    ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    final conversations = <SavedConversation>[];
+    for (final (i, entry) in saved.indexed) {
+      try {
+        conversations.add(SavedConversation.fromJson(entry));
+      } on FormatException catch (e) {
+        throw FormatException(
+          'saved conversation $i of the list: ${e.message}',
+          e.source,
+        );
+      }
+    }
+    conversations.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     return conversations;
   }
 
@@ -110,12 +132,15 @@ final class MemoryChatTranscripts {
     ]);
   }
 
-  /// The first user message, cut to a line.
+  /// The first user message, cut to a line of 60 characters (never inside
+  /// a surrogate pair).
   static String titleOf(List<Message> messages) {
     final first = messages.where((m) => m.isUser).firstOrNull?.text.trim();
     if (first == null || first.isEmpty) return 'Untitled conversation';
-    final line = first.split('\n').first;
-    return line.length <= 60 ? line : '${line.substring(0, 57)}...';
+    final line = first.split('\n').first.runes;
+    return line.length <= 60
+        ? String.fromCharCodes(line)
+        : '${String.fromCharCodes(line.take(57))}...';
   }
 
   Future<void> _writeList(List<SavedConversation> conversations) =>
@@ -146,6 +171,8 @@ final class PreferencesMemoryChatStore implements MemoryChatKeyValueStore {
   }
 
   @override
-  Future<void> delete(String key) async =>
-      (await SharedPreferences.getInstance()).remove(key);
+  Future<void> delete(String key) async {
+    final removed = await (await SharedPreferences.getInstance()).remove(key);
+    if (!removed) throw StateError('Could not delete $key.');
+  }
 }

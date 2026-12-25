@@ -21,14 +21,60 @@ final class MemoryChatTurn {
   final List<RecalledExchange> recalled;
 }
 
-/// The Memory chat screen without its widgets: one [InferenceChat], the
-/// conversation's turns, long-term [memory] and saved [transcripts].
+/// The part of [InferenceChat] the controller drives; tests pass a fake.
+abstract interface class MemoryChatModel {
+  Future<void> addQuery(Message message);
+  Stream<ModelResponse> generateChatResponseAsync();
+  Future<void> clearHistory({List<Message>? replayHistory});
+  Future<void> close();
+}
+
+/// [MemoryChatModel] over a real chat.
+final class InferenceChatModel implements MemoryChatModel {
+  const InferenceChatModel(this.chat);
+
+  final InferenceChat chat;
+
+  @override
+  Future<void> addQuery(Message message) => chat.addQuery(message);
+
+  @override
+  Stream<ModelResponse> generateChatResponseAsync() =>
+      chat.generateChatResponseAsync();
+
+  @override
+  Future<void> clearHistory({List<Message>? replayHistory}) =>
+      chat.clearHistory(replayHistory: replayHistory);
+
+  @override
+  Future<void> close() => chat.close();
+}
+
+/// A turn the user saw that was not saved or not remembered: it stays on
+/// screen and in the model's context.
+final class MemoryChatTurnNotKeptException implements Exception {
+  const MemoryChatTurnNotKeptException(this.what, this.cause);
+
+  /// `saved` or `remembered`.
+  final String what;
+  final Object cause;
+
+  @override
+  String toString() => 'The reply was not $what: $cause';
+}
+
+/// The Memory chat screen without its widgets: one chat, the conversation's
+/// turns, long-term [memory] and saved [transcripts].
 ///
 /// A turn recalls exchanges of earlier conversations, gives the model the
-/// user's text after them ([promptWithRecall]), then remembers the exchange
-/// and saves the transcript. Reopening a conversation replays its transcript
-/// through [InferenceChat.clearHistory], so the model holds what the user saw
-/// and none of the old recalled blocks.
+/// user's text after them ([promptWithRecall]), then saves the transcript and
+/// remembers the exchange. Reopening a conversation replays its transcript
+/// through `clearHistory(replayHistory:)`, so the model holds what the user
+/// saw and none of the old recalled blocks.
+///
+/// The chat, the turns and the transcript agree after every call, also one
+/// that throws: a turn that fails before its reply is kept puts the chat back
+/// to the transcript.
 final class MemoryChatController {
   MemoryChatController({
     required this.chat,
@@ -36,16 +82,24 @@ final class MemoryChatController {
     required this.transcripts,
     String Function()? newConversationId,
     this.recallLimit = 3,
-  }) : _newId = newConversationId ?? _timeId,
-       _conversationId = (newConversationId ?? _timeId)();
+  }) : _newId = newConversationId ?? _timeId {
+    if (recallLimit <= 0) {
+      throw ArgumentError.value(
+        recallLimit,
+        'recallLimit',
+        'must be greater than 0',
+      );
+    }
+    _conversationId = _newId();
+  }
 
-  final InferenceChat chat;
+  final MemoryChatModel chat;
   final MemoryChatRecall memory;
   final MemoryChatTranscripts transcripts;
   final int recallLimit;
   final String Function() _newId;
 
-  String _conversationId;
+  late String _conversationId;
   final _turns = <MemoryChatTurn>[];
 
   String get conversationId => _conversationId;
@@ -61,6 +115,10 @@ final class MemoryChatController {
 
   /// Answers [text]; [onRecalled] hears what recall found before the model
   /// runs, [onPartial] the reply as it streams. Returns the finished turn.
+  ///
+  /// A failed recall or reply (an empty one included) leaves nothing
+  /// changed. A turn whose transcript save or memory write fails stays, and
+  /// [MemoryChatTurnNotKeptException] says which.
   Future<MemoryChatTurn> send(
     String text, {
     void Function(List<RecalledExchange> recalled)? onRecalled,
@@ -74,68 +132,119 @@ final class MemoryChatController {
       limit: recallLimit,
     );
     onRecalled?.call(recalled);
-    await chat.addQuery(
-      Message(text: promptWithRecall(user, recalled), isUser: true),
-    );
-    final reply = StringBuffer();
-    await for (final response in chat.generateChatResponseAsync()) {
-      if (response is TextResponse) {
-        reply.write(response.token);
-        onPartial?.call(reply.toString());
+
+    final String reply;
+    try {
+      await chat.addQuery(
+        Message(text: promptWithRecall(user, recalled), isUser: true),
+      );
+      final buffer = StringBuffer();
+      await for (final response in chat.generateChatResponseAsync()) {
+        if (response is TextResponse) {
+          buffer.write(response.token);
+          onPartial?.call(buffer.toString());
+        }
       }
+      reply = buffer.toString().trim();
+      if (reply.isEmpty) throw StateError('The model gave an empty reply.');
+    } catch (error, stack) {
+      await _restoreChat(error, stack);
+      rethrow;
     }
-    final turn = MemoryChatTurn(
-      user: user,
-      reply: reply.toString().trim(),
-      recalled: recalled,
-    );
-    await memory.remember(
-      conversationId: _conversationId,
-      turn: _turns.length,
-      user: turn.user,
-      reply: turn.reply,
-    );
+
+    final turn = MemoryChatTurn(user: user, reply: reply, recalled: recalled);
+    final number = _turns.length;
     _turns.add(turn);
-    await transcripts.save(id: _conversationId, messages: transcript);
+    try {
+      await transcripts.save(id: _conversationId, messages: transcript);
+    } catch (e) {
+      throw MemoryChatTurnNotKeptException('saved', e);
+    }
+    try {
+      await memory.remember(
+        conversationId: _conversationId,
+        turn: number,
+        user: user,
+        reply: reply,
+      );
+    } catch (e) {
+      throw MemoryChatTurnNotKeptException('remembered', e);
+    }
     return turn;
   }
 
   /// Starts a new conversation; the saved ones stay remembered.
   Future<void> newConversation() async {
-    await chat.clearHistory();
-    _turns.clear();
-    _conversationId = _newId();
+    try {
+      await chat.clearHistory();
+    } finally {
+      // clearHistory resets the history before anything that can fail.
+      _turns.clear();
+      _conversationId = _newId();
+    }
   }
 
   /// Reopens saved conversation [id]: its transcript is replayed into a new
-  /// session, and later turns continue it.
+  /// session, and later turns continue it. A transcript that does not read
+  /// changes nothing; a replay that fails leaves a new, empty conversation.
   Future<void> open(String id) async {
     final messages = await transcripts.load(id);
-    await chat.clearHistory(replayHistory: messages);
+    final turns = _turnsOf(id, messages);
+    try {
+      await chat.clearHistory(replayHistory: messages);
+    } catch (_) {
+      _turns.clear();
+      _conversationId = _newId();
+      rethrow;
+    }
     _turns
       ..clear()
-      ..addAll(_turnsOf(messages));
+      ..addAll(turns);
     _conversationId = id;
   }
 
-  /// Deletes saved conversation [id] and everything remembered from it. The
-  /// conversation on screen starts over when it is the one deleted.
+  /// Forgets saved conversation [id], then deletes its transcript, so a
+  /// failed forget leaves it listed and deletable again. The conversation on
+  /// screen starts over when it is the one deleted.
   Future<void> delete(String id) async {
-    await transcripts.delete(id);
     await memory.forget(id);
+    await transcripts.delete(id);
     if (id == _conversationId) await newConversation();
   }
 
-  static List<MemoryChatTurn> _turnsOf(List<Message> messages) {
-    final turns = <MemoryChatTurn>[];
-    for (var i = 0; i + 1 < messages.length; i += 2) {
-      if (messages[i].isUser && !messages[i + 1].isUser) {
-        turns.add(
-          MemoryChatTurn(user: messages[i].text, reply: messages[i + 1].text),
-        );
-      }
+  /// Puts the chat back to [transcript] after a failed turn, so the model
+  /// holds no exchange the user does not see.
+  Future<void> _restoreChat(Object error, StackTrace stack) async {
+    try {
+      await chat.clearHistory(replayHistory: transcript);
+    } catch (restoreError) {
+      Error.throwWithStackTrace(
+        StateError(
+          '$error; the conversation could not be restored afterwards: '
+          '$restoreError',
+        ),
+        stack,
+      );
     }
-    return turns;
+  }
+
+  /// [messages] as turns: user, reply, user, reply. Anything else is not a
+  /// transcript this controller saved.
+  static List<MemoryChatTurn> _turnsOf(String id, List<Message> messages) {
+    if (messages.length.isOdd) {
+      throw FormatException(
+        'conversation $id has ${messages.length} messages, not pairs',
+      );
+    }
+    return [
+      for (var i = 0; i < messages.length; i += 2)
+        if (messages[i].isUser && !messages[i + 1].isUser)
+          MemoryChatTurn(user: messages[i].text, reply: messages[i + 1].text)
+        else
+          throw FormatException(
+            'message ${i + 1} of conversation $id does not start an exchange',
+          ),
+    ];
   }
 
   static String _timeId() => 'c${DateTime.now().microsecondsSinceEpoch}';

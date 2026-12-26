@@ -69,6 +69,11 @@ void main() {
           (Pointer<LiteRtLmConversation> c) => deleted.add(c.address),
         ),
       ),
+      'litert_lm_engine_delete': keep(
+        NativeCallable<Void Function(Pointer<Void>)>.isolateLocal(
+          (Pointer<Void> _) {},
+        ),
+      ),
       'litert_lm_conversation_cancel_process': keep(
         NativeCallable<
           UnsignedInt Function(Pointer<LiteRtLmConversation>)
@@ -249,6 +254,38 @@ void main() {
       },
     );
   }
+
+  test('a client that never loaded libLiteRtLm has no engine: nothing is '
+      'activated and no conversation is created', () async {
+    final c = _CountingClient();
+    for (final (lora, audio) in [('/a.tflite', null), (null, '/b.tflite')]) {
+      expect(
+        await c.activateLora(
+          loraPath: lora,
+          audioLoraPath: audio,
+          sampling: _sampling,
+        ),
+        isNull,
+      );
+    }
+    expect(c.creates, 0);
+    // The one-adapter check still comes first.
+    expect(() => c.activateLora(sampling: _sampling), throwsArgumentError);
+  });
+
+  test('a client that loaded libLiteRtLm and was shut down still creates '
+      'the throwaway conversation, which throws', () async {
+    countFails(null);
+    final c = client(conversation);
+    await c.shutdown();
+    // The real create from here on: the seam above skips its engine check.
+    c.structuredCreateForTest = null;
+    await expectLater(
+      c.activateLora(loraPath: '/a.tflite', sampling: _sampling),
+      throwsStateError,
+    );
+    expect(counted, isEmpty);
+  });
 }
 
 extension<T> on T {
@@ -291,6 +328,28 @@ final class _RecordingClient extends LiteRtLmFfiClient {
       extras: extras,
       filterChannelContent: filterChannelContent,
     );
+  }
+}
+
+/// A client that never loaded libLiteRtLm, counting conversation creates.
+final class _CountingClient extends LiteRtLmFfiClient {
+  int creates = 0;
+
+  @override
+  Future<LiteRtLmConversationHandle> createConversationHandle({
+    String? systemMessage,
+    String? toolsJson,
+    String? messagesJson,
+    required Sampler sampling,
+    required bool samplingExplicit,
+    int? maxOutputTokens,
+    required MediaOrder multimodalOrder,
+    Constraint? constraint,
+    ConversationExtras extras = ConversationExtras.none,
+    required bool filterChannelContent,
+  }) async {
+    creates++;
+    throw StateError('no native engine');
   }
 }
 

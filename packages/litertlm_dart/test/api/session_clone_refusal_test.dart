@@ -1,9 +1,11 @@
-// Session.clone() on a model with linear attention state, or one whose state
-// could not be read, is refused: LiteRT-LM 0.21.0's litert_lm_session_clone
-// shares that state with the source.
+// Session.clone() on a model read as keeping linear attention state is
+// refused: LiteRT-LM 0.21.0's litert_lm_session_clone shares that state with
+// the source. A model whose state could not be read keeps the native clone,
+// as up to 0.21.0+1, and its load says so.
 @TestOn('vm')
 library;
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -118,44 +120,72 @@ void main() {
     return (engine, host.client);
   }
 
-  for (final (state, why) in [
-    (true, 'it keeps linear attention state'),
-    (null, 'could not be read from its file'),
-  ]) {
-    test('linear attention state $state: clone is refused before native, '
-        'naming why and Conversation.clone()', () async {
-      final (engine, client) = await engineWith(state);
-      final session = await engine.createSession();
-      await expectLater(
-        session.clone(),
-        throwsA(
-          isA<UnsupportedError>().having(
-            (e) => e.message,
-            'message',
-            allOf(
-              contains('Session.clone() is not supported on this model'),
-              contains(why),
-              contains("LiteRT-LM 0.21.0's session clone shares"),
-              contains('Conversation.clone()'),
-            ),
+  test('linear attention state true: clone is refused before native, '
+      'naming why and Conversation.clone()', () async {
+    final (engine, client) = await engineWith(true);
+    final session = await engine.createSession();
+    await expectLater(
+      session.clone(),
+      throwsA(
+        isA<UnsupportedError>().having(
+          (e) => e.message,
+          'message',
+          allOf(
+            contains('Session.clone() is not supported on this model'),
+            contains('it keeps linear attention state'),
+            contains("LiteRT-LM 0.21.0's session clone shares"),
+            contains('Conversation.clone()'),
           ),
         ),
-      );
-      expect(client.clones, isEmpty);
-      // The source session is untouched by the refusal.
-      expect(await session.runDecode(), 'decoded');
-      await session.close();
-      // A closed session is a StateError first, as before.
-      await expectLater(session.clone(), throwsStateError);
+      ),
+    );
+    expect(client.clones, isEmpty);
+    // The source session is untouched by the refusal.
+    expect(await session.runDecode(), 'decoded');
+    await session.close();
+    // A closed session is a StateError first, as before.
+    await expectLater(session.clone(), throwsStateError);
+  });
+
+  for (final (state, what) in [
+    (false, 'no linear attention state'),
+    (null, 'linear attention state unread'),
+  ]) {
+    test('$what: clone is the native clone, and a clone of the clone '
+        'too', () async {
+      final (engine, client) = await engineWith(state);
+      final session = await engine.createSession();
+      final copy = await session.clone();
+      await copy.clone();
+      expect(client.clones, [0x100, 0x200]);
     });
   }
 
-  test('no linear attention state: clone is the native clone, and a clone '
-      'of the clone too', () async {
-    final (engine, client) = await engineWith(false);
-    final session = await engine.createSession();
-    final copy = await session.clone();
-    await copy.clone();
-    expect(client.clones, [0x100, 0x200]);
+  test('a file that cannot be read for linear attention state is unread, '
+      'and the load prints what the clones do', () async {
+    final bad = '${tmp.path}/not_a_container.litertlm';
+    File(bad).writeAsBytesSync(Uint8List(64));
+    final printed = <String>[];
+    final state = await runZoned(
+      () => EngineHost().linearAttentionState(bad),
+      zoneSpecification: ZoneSpecification(
+        print: (_, _, _, line) => printed.add(line),
+      ),
+    );
+    expect(state, isNull);
+    expect(printed, [
+      allOf(
+        contains(
+          'could not read whether this model keeps linear attention '
+          'state',
+        ),
+        contains('a Conversation.clone() replays the messages'),
+        contains(
+          "A Session.clone() is LiteRT-LM's native clone, which on a "
+          'model with linear attention state shares that state with the '
+          'source.',
+        ),
+      ),
+    ]);
   });
 }

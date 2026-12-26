@@ -3281,6 +3281,11 @@ class LiteRtLmFfiClient {
   /// adapter's conversation, after which LiteRT-LM has not activated the
   /// adapter, so a retry is safe. A failure to close the throwaway
   /// conversation is printed, so it never hides the activation's outcome.
+  ///
+  /// Null, with no conversation created, on a client that never loaded
+  /// libLiteRtLm: it has no native engine, so there is nothing to activate.
+  /// A client that loaded it and was shut down still creates the throwaway
+  /// conversation, and that create throws.
   Future<({LiteRtLmNativeException error, StackTrace stack})?> activateLora({
     String? loraPath,
     String? audioLoraPath,
@@ -3289,6 +3294,10 @@ class LiteRtLmFfiClient {
     if ((loraPath == null) == (audioLoraPath == null)) {
       throw ArgumentError('activateLora activates one adapter at a time');
     }
+    // No libLiteRtLm loaded, so no native engine and nothing to activate.
+    // Not keyed on the engine: shutdown() keeps the bindings, so a shut-down
+    // client still reaches the create below and throws.
+    if (_bindings == null) return null;
     final LiteRtLmConversationHandle probe;
     try {
       // No messages, system message or tools: a create that prefills would

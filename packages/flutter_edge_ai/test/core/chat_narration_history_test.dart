@@ -93,6 +93,9 @@ const _phiCall =
 const _deepSeekCall =
     '<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>runIntent\n'
     '{"intent":"x"}\n<｜tool▁call▁end｜><｜tool▁calls▁end｜>';
+const _deepSeekFencedCall =
+    '<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>runIntent\n'
+    '```json\n{"intent":"x"}\n```<｜tool▁call▁end｜><｜tool▁calls▁end｜>';
 const _llamaCall = '<|python_tag|>[runIntent(intent="x")]';
 const _fgCall =
     '<start_function_call>call:runIntent{intent:<escape>x<escape>}'
@@ -168,6 +171,28 @@ final List<_Case> _cases = [
     ],
     raw: null,
     callText: _deepSeekCall,
+  ),
+  (
+    name: 'DeepSeek, arguments in a code fence',
+    type: ModelType.deepSeek,
+    fileType: ModelFileType.task,
+    tokens: const [
+      '</think>',
+      'Let me ',
+      'check.',
+      '\n',
+      '<｜tool▁calls▁begin｜>',
+      '<｜tool▁call▁begin｜>',
+      'function',
+      '<｜tool▁sep｜>',
+      'runIntent\n',
+      '```json\n',
+      '{"intent":"x"}',
+      '\n```',
+      '<｜tool▁call▁end｜><｜tool▁calls▁end｜>',
+    ],
+    raw: null,
+    callText: _deepSeekFencedCall,
   ),
   (
     name: 'Llama, <|python_tag|> call',
@@ -282,6 +307,42 @@ void main() {
       ]);
     },
   );
+
+  test('a DeepSeek call longer than the buffer limit is one call, streamed or '
+      'not', () async {
+    final note = 'x' * 1100;
+    for (final streamedTurn in [false, true]) {
+      final chat = await _chat(ModelType.deepSeek, ModelFileType.task, [
+        '</think>',
+        '<｜tool▁calls▁begin｜>',
+        '<｜tool▁call▁begin｜>',
+        'function',
+        '<｜tool▁sep｜>',
+        'save\n',
+        '```json\n',
+        '{"note":"$note","items":[',
+        // On its own this token is a call to `delete`.
+        '{"name":"delete","parameters":{}}',
+        ']}',
+        '\n```',
+        '<｜tool▁call▁end｜><｜tool▁calls▁end｜>',
+      ], null);
+      final responses = streamedTurn
+          ? await chat.generateChatResponseAsync().toList()
+          : [await chat.generateChatResponse()];
+      expect(responses.whereType<FunctionCallResponse>(), [
+        FunctionCallResponse(
+          name: 'save',
+          args: {
+            'note': note,
+            'items': [
+              {'name': 'delete', 'parameters': <String, dynamic>{}},
+            ],
+          },
+        ),
+      ], reason: streamedTurn ? 'streamed' : 'blocking');
+    }
+  });
 
   test('a narration counts toward the context, streamed or not', () async {
     final c = _cases.first;

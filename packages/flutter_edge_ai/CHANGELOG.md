@@ -1,5 +1,6 @@
 ## 2.9.6
 - A Llama tool call keeps a `)` inside a quoted argument; text between calls refuses the list (#1063).
+- DeepSeek tool calls with arguments in a code fence run the function the model called (#1066).
 
 ## 2.9.5
 - Skills and README describe `flutter_edge_ai_mediapipe` 2.0.0, the image-embedder connector.

@@ -22,8 +22,11 @@ const _toolCallEnd = '<｜tool▁call▁end｜>';
 /// {"location": "NYC"}
 /// <｜tool▁call▁end｜><｜tool▁calls▁end｜>
 /// ```
+/// The arguments are plain JSON, or JSON in a Markdown code fence, as the chat
+/// templates of DeepSeek R1 and V3 write them.
 ///
-/// Falls back to JSON formats for simpler model outputs.
+/// Falls back to JSON formats for simpler model outputs, not for a reply that
+/// names its function after `<｜tool▁sep｜>`: there the JSON is arguments.
 ///
 /// Used by: ModelType.deepSeek
 class DeepSeekFunctionCallFormat extends FunctionCallFormat {
@@ -64,8 +67,15 @@ class DeepSeekFunctionCallFormat extends FunctionCallFormat {
     if (clean.contains(_toolCallBegin) && clean.contains(_toolCallEnd)) {
       return true;
     }
+    // The end of a code fence ends the arguments, not the call.
+    if (_namesFunction(clean)) return clean.contains(_toolCallEnd);
     return _jsonFallback.isFunctionCallComplete(buffer);
   }
+
+  /// Text flushed out of an open call would leave its arguments to be read as
+  /// a call of their own.
+  @override
+  bool holdsUntilEnd(String buffer) => buffer.contains(_toolCallBegin);
 
   @override
   FunctionCallResponse? parse(String text) {
@@ -73,6 +83,7 @@ class DeepSeekFunctionCallFormat extends FunctionCallFormat {
 
     final deepSeekResult = _parseDeepSeekCall(text);
     if (deepSeekResult != null) return deepSeekResult;
+    if (_namesFunction(text)) return null;
 
     return _jsonFallback.parse(text);
   }
@@ -83,9 +94,41 @@ class DeepSeekFunctionCallFormat extends FunctionCallFormat {
 
     final results = _parseAllDeepSeekCalls(text);
     if (results.isNotEmpty) return results;
+    if (_namesFunction(text)) return [];
 
     return _jsonFallback.parseAll(text);
   }
+
+  /// Whether a separator names a function before its argument object.
+  /// An opening brace after the nearest call-begin tag makes the separator
+  /// part of the JSON. Without a tag, check from the start of the reply.
+  static bool _namesFunction(String text) {
+    for (final separator in _namedCall.allMatches(text)) {
+      final begin = text.lastIndexOf(_toolCallBegin, separator.start);
+      final brace = text.lastIndexOf('{', separator.start);
+      if (brace <= begin) return true;
+    }
+    return false;
+  }
+
+  static final _namedCall = RegExp(
+    '${RegExp.escape(_toolSep)}\\s*(?!\\{|```)\\S',
+  );
+
+  static final _codeFence = RegExp(r'^```(?:json)?([\s\S]*)```$');
+
+  /// The arguments in [json], the object after [functionName]. The chat's tools
+  /// prompt asks for `{"name": ..., "parameters": ...}`, so a model may repeat
+  /// the whole call there: then its parameters are the arguments.
+  static Map<String, dynamic> _argsOf(
+    String functionName,
+    Map<String, dynamic> json,
+  ) => switch (json) {
+    {'name': final name, 'parameters': final Map<String, dynamic> parameters}
+        when name == functionName && json.length == 2 =>
+      parameters,
+    _ => json,
+  };
 
   /// Parse a single DeepSeek tool call.
   FunctionCallResponse? _parseDeepSeekCall(String text) {
@@ -104,11 +147,13 @@ class DeepSeekFunctionCallFormat extends FunctionCallFormat {
 
     for (final match in callRegex.allMatches(text)) {
       final functionName = match.group(1)!.trim();
-      final argsStr = match.group(2)!.trim();
+      final rawArgs = match.group(2)!.trim();
+      final argsStr = _codeFence.firstMatch(rawArgs)?.group(1) ?? rawArgs;
 
       try {
-        final args = jsonDecode(argsStr);
-        if (args is Map<String, dynamic>) {
+        final json = jsonDecode(argsStr);
+        if (json is Map<String, dynamic>) {
+          final args = _argsOf(functionName, json);
           edgeAiLog(
             'DeepSeekFormat: Parsed function: $functionName($args)',
             level: EdgeAiLogLevel.verbose,

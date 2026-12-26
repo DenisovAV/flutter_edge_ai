@@ -157,6 +157,136 @@ void main() {
     });
   }
 
+  group('DeepSeek: arguments in a code fence', () {
+    const begin = '<｜tool▁calls▁begin｜>';
+    const end = '<｜tool▁calls▁end｜>';
+    String call(String name, String args) =>
+        '<｜tool▁call▁begin｜>function<｜tool▁sep｜>$name\n'
+        '$args<｜tool▁call▁end｜>';
+    String fenced(String json) => '```json\n$json\n```';
+    List<List<Object>> calls(String text) => [
+      for (final c in DeepSeekFunctionCallFormat().parseAll(text))
+        [c.name, c.args],
+    ];
+
+    test('are read, for one call and for several', () {
+      final nyc = call('get_weather', fenced('{"city": "NYC"}'));
+      final now = call('get_time', fenced('{}'));
+      const weather = [
+        'get_weather',
+        {'city': 'NYC'},
+      ];
+      expect(calls('$begin$nyc$end'), [weather]);
+      expect(calls('$begin$nyc\n$now$end'), [
+        weather,
+        ['get_time', {}],
+      ]);
+      expect(calls(begin + call('f', '```\n{"a": 1}\n```') + end), [
+        [
+          'f',
+          {'a': 1},
+        ],
+      ]);
+    });
+
+    test('a ``` inside a string does not end the arguments', () {
+      expect(calls(begin + call('f', fenced('{"a": "x ``` y"}')) + end), [
+        [
+          'f',
+          {'a': 'x ``` y'},
+        ],
+      ]);
+    });
+
+    test('a "name" argument is not the function to call', () {
+      const args = '{"name": "delete", "parameters": {}}';
+      expect(calls(begin + call('create', fenced(args)) + end), [
+        [
+          'create',
+          {'name': 'delete', 'parameters': {}},
+        ],
+      ]);
+      final format = DeepSeekFunctionCallFormat();
+      // Arguments that are not one object, and a call that never ends.
+      for (final reply in [
+        begin + call('create', '$args $args') + end,
+        '$begin<｜tool▁call▁begin｜>function<｜tool▁sep｜>create\n${fenced(args)}',
+        '${begin}function<｜tool▁sep｜>create\n${fenced(args)}<｜tool▁call▁end｜>',
+        'A note about {braces}. '
+            '$begin<｜tool▁call▁begin｜>function<｜tool▁sep｜>create\n${fenced(args)}',
+      ]) {
+        expect(format.parseAll(reply), isEmpty, reason: reply);
+        expect(format.parse(reply), isNull, reason: reply);
+      }
+    });
+
+    test('the separator inside a JSON argument is literal text', () {
+      const json =
+          '{"name":"save","parameters":{"text":"show <｜tool▁sep｜> token"}}';
+      const args = {'text': 'show <｜tool▁sep｜> token'};
+      final format = DeepSeekFunctionCallFormat();
+
+      for (final reply in [json, fenced(json)]) {
+        expect(format.isFunctionCallComplete(reply), isTrue, reason: reply);
+        expect(format.parse(reply)?.name, 'save', reason: reply);
+        expect(format.parse(reply)?.args, args, reason: reply);
+        expect(calls(reply), [
+          ['save', args],
+        ], reason: reply);
+      }
+    });
+
+    test(
+      'the call is complete at its end tag, not at the end of the fence',
+      () {
+        final format = DeepSeekFunctionCallFormat();
+        final reply = begin + call('f', fenced('{"a": 1}'));
+        final open = reply.substring(0, reply.indexOf('<｜tool▁call▁end｜>'));
+        expect(format.isFunctionCallComplete(open), isFalse);
+        expect(format.isFunctionCallComplete(reply), isTrue);
+      },
+    );
+
+    test('the whole call repeated as its arguments is read as the call', () {
+      const whole = '{"name": "f", "parameters": {"a": 1}}';
+      for (final args in [whole, fenced(whole)]) {
+        expect(calls(begin + call('f', args) + end), [
+          [
+            'f',
+            {'a': 1},
+          ],
+        ]);
+      }
+      const more = '{"name": "f", "parameters": {"a": 1}, "b": 2}';
+      expect(calls(begin + call('f', fenced(more)) + end), [
+        [
+          'f',
+          {
+            'name': 'f',
+            'parameters': {'a': 1},
+            'b': 2,
+          },
+        ],
+      ]);
+    });
+
+    test('a JSON call in the tags, with no function named, is still read', () {
+      const json = '{"name": "f", "parameters": {"a": 1}}';
+      for (final reply in [
+        '<｜tool▁call▁begin｜>${fenced(json)}',
+        '<｜tool▁call▁begin｜>function<｜tool▁sep｜>$json<｜tool▁call▁end｜>',
+        '<｜tool▁call▁begin｜>function<｜tool▁sep｜>\n${fenced(json)}',
+      ]) {
+        expect(calls(begin + reply), [
+          [
+            'f',
+            {'a': 1},
+          ],
+        ], reason: reply);
+      }
+    });
+  });
+
   group('Llama: arguments are read in full or not at all', () {
     test("an apostrophe that closes a quote early is no call", () {
       expect(

@@ -11,7 +11,9 @@ import 'dart:ffi';
 
 import 'package:litertlm_dart/bindings.dart'
     show LiteRtLmBindings, LiteRtLmConversation, LiteRtLmConversationConfig;
-import 'package:litertlm_dart/internal.dart' show Sampler;
+import 'package:litertlm_dart/internal.dart' show MediaOrder, Sampler;
+import 'package:litertlm_dart/internal_io.dart'
+    show Constraint, ConversationExtras;
 import 'package:litertlm_dart/litertlm_dart.dart' show LiteRtLmNativeException;
 import 'package:litertlm_dart/src/ffi/litert_lm_client.dart';
 import 'package:test/test.dart';
@@ -41,10 +43,12 @@ void main() {
     return callable.nativeFunction.cast();
   }
 
-  /// A client whose conversation create returns [create]'s conversation.
+  /// A client whose conversation create returns [create]'s conversation
+  /// (a null pointer: LiteRT-LM's refused create).
   LiteRtLmFfiClient client(
-    Future<Pointer<LiteRtLmConversation>> Function() create,
-  ) {
+    Future<Pointer<LiteRtLmConversation>> Function() create, {
+    LiteRtLmFfiClient Function()? make,
+  }) {
     final symbols = <String, Pointer<Void>>{
       'litert_lm_get_last_error_message': keep(
         NativeCallable<Pointer<Char> Function()>.isolateLocal(() => nullptr),
@@ -74,7 +78,7 @@ void main() {
         ),
       ),
     };
-    final c = LiteRtLmFfiClient()
+    final c = (make?.call() ?? LiteRtLmFfiClient())
       ..streamForTest(freeString: (_) {}, destroyProxy: (_) {})
       ..bindingsForTest = LiteRtLmBindings.fromLookup(
         <T extends NativeType>(String name) =>
@@ -82,7 +86,7 @@ void main() {
       );
     c.structuredCreateForTest = (_, _) async {
       final conv = await create();
-      c.registerLiveForTest(conv);
+      if (conv != nullptr) c.registerLiveForTest(conv);
       return conv;
     };
     return c;
@@ -151,7 +155,59 @@ void main() {
       () async => throw LiteRtLmNativeException('Failed to create'),
     ).activateLora(audioLoraPath: '/a.tflite', sampling: _sampling);
     expect(failure?.error, isA<LiteRtLmNativeException>());
+    expect('${failure?.stack}', isNotEmpty);
     expect(counted, isEmpty);
+    expect(deleted, isEmpty);
+  });
+
+  test('a create LiteRT-LM refuses (no conversation) is thrown for a text '
+      'adapter and returned for an audio one', () async {
+    countFails(null);
+    await expectLater(
+      client(
+        () async => nullptr,
+      ).activateLora(loraPath: '/a.tflite', sampling: _sampling),
+      throwsA(isA<LiteRtLmNativeException>()),
+    );
+    final failure = await client(
+      () async => nullptr,
+    ).activateLora(audioLoraPath: '/a.tflite', sampling: _sampling);
+    expect(failure?.error, isA<LiteRtLmNativeException>());
+    expect(counted, isEmpty);
+    expect(deleted, isEmpty);
+  });
+
+  test('the throwaway conversation gets the adapter, and nothing that would '
+      'prefill it', () async {
+    countFails(null);
+    final made = <_RecordingClient>[];
+    LiteRtLmFfiClient make() => _RecordingClient()..also(made.add);
+    await client(
+      conversation,
+      make: make,
+    ).activateLora(loraPath: '/t.tflite', sampling: _sampling);
+    await client(
+      conversation,
+      make: make,
+    ).activateLora(audioLoraPath: '/a.tflite', sampling: _sampling);
+    expect(made[0].calls, [('/t.tflite', null, null, null, null)]);
+    expect(made[1].calls, [(null, '/a.tflite', null, null, null)]);
+  });
+
+  test('one adapter at a time', () async {
+    final c = client(conversation);
+    await expectLater(
+      c.activateLora(sampling: _sampling),
+      throwsA(isA<ArgumentError>()),
+    );
+    await expectLater(
+      c.activateLora(
+        loraPath: '/t.tflite',
+        audioLoraPath: '/a.tflite',
+        sampling: _sampling,
+      ),
+      throwsA(isA<ArgumentError>()),
+    );
   });
 
   test('an audio adapter is activated by the create alone, and its '
@@ -165,4 +221,104 @@ void main() {
     await pumpEventQueue();
     expect(deleted, [0x7000]);
   });
+
+  for (final failing in [true, false]) {
+    test(
+      'a throwaway conversation that cannot be closed is printed and '
+      'keeps the outcome (activation ${failing ? 'failed' : 'ok'})',
+      () async {
+        countFails(failing ? 'lora.cc:135' : null);
+        final printed = <String>[];
+        final failure = await runZoned(
+          () => client(
+            conversation,
+            make: _ThrowingCloseClient.new,
+          ).activateLora(loraPath: '/t.tflite', sampling: _sampling),
+          zoneSpecification: ZoneSpecification(
+            print: (_, _, _, line) => printed.add(line),
+          ),
+        );
+        expect(failure == null, !failing);
+        expect(printed, [
+          allOf(
+            contains('WARNING'),
+            contains('/t.tflite'),
+            contains('close failed'),
+          ),
+        ]);
+      },
+    );
+  }
+}
+
+extension<T> on T {
+  void also(void Function(T) f) => f(this);
+}
+
+/// Records what each throwaway conversation is created with.
+final class _RecordingClient extends LiteRtLmFfiClient {
+  final calls = <(String?, String?, String?, String?, String?)>[];
+
+  @override
+  Future<LiteRtLmConversationHandle> createConversationHandle({
+    String? systemMessage,
+    String? toolsJson,
+    String? messagesJson,
+    required Sampler sampling,
+    required bool samplingExplicit,
+    int? maxOutputTokens,
+    required MediaOrder multimodalOrder,
+    Constraint? constraint,
+    ConversationExtras extras = ConversationExtras.none,
+    required bool filterChannelContent,
+  }) {
+    calls.add((
+      extras.loraPath,
+      extras.audioLoraPath,
+      systemMessage,
+      toolsJson,
+      messagesJson,
+    ));
+    return super.createConversationHandle(
+      systemMessage: systemMessage,
+      toolsJson: toolsJson,
+      messagesJson: messagesJson,
+      sampling: sampling,
+      samplingExplicit: samplingExplicit,
+      maxOutputTokens: maxOutputTokens,
+      multimodalOrder: multimodalOrder,
+      constraint: constraint,
+      extras: extras,
+      filterChannelContent: filterChannelContent,
+    );
+  }
+}
+
+/// A client whose throwaway conversation fails to close.
+final class _ThrowingCloseClient extends LiteRtLmFfiClient {
+  @override
+  Future<LiteRtLmConversationHandle> createConversationHandle({
+    String? systemMessage,
+    String? toolsJson,
+    String? messagesJson,
+    required Sampler sampling,
+    required bool samplingExplicit,
+    int? maxOutputTokens,
+    required MediaOrder multimodalOrder,
+    Constraint? constraint,
+    ConversationExtras extras = ConversationExtras.none,
+    required bool filterChannelContent,
+  }) async {
+    final conv = Pointer<LiteRtLmConversation>.fromAddress(0x7000);
+    registerLiveForTest(conv);
+    return _ThrowingCloseHandle(this, conv);
+  }
+}
+
+final class _ThrowingCloseHandle extends LiteRtLmConversationHandle {
+  _ThrowingCloseHandle(super.client, Pointer<LiteRtLmConversation> conv)
+    : super.forTest(conversation: conv);
+
+  @override
+  Future<void> close() async => throw StateError('close failed');
 }

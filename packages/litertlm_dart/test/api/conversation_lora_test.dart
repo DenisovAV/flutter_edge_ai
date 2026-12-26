@@ -40,8 +40,18 @@ class _LoraClient extends LiteRtLmFfiClient {
   Future<void> activationDelay = Future.value();
   void Function(String path)? duringActivation;
 
-  /// Sessions created.
+  /// Sessions created, and those deleted.
   var sessions = 0;
+  final deletedSessions = <int>[];
+
+  /// What runs inside each create of a conversation or session (after its
+  /// adapters activated), and a LiteRT-LM error the create then throws.
+  void Function()? duringCreate;
+  LiteRtLmNativeException? createFailure;
+
+  /// Conversations created, and how many of them were closed.
+  var conversations = 0;
+  var closedConversations = 0;
 
   @override
   Future<({LiteRtLmNativeException error, StackTrace stack})?> activateLora({
@@ -68,7 +78,9 @@ class _LoraClient extends LiteRtLmFfiClient {
 
   /// A failure as the token count reports it, with a stack that names this
   /// function.
-  ({LiteRtLmNativeException error, StackTrace stack}) _activationFailure(String path) => (
+  ({LiteRtLmNativeException error, StackTrace stack}) _activationFailure(
+    String path,
+  ) => (
     error: LiteRtLmNativeException(
       'litert_lm_conversation_get_token_count failed with UNKNOWN: '
       'lora.cc:135 for $path',
@@ -77,10 +89,14 @@ class _LoraClient extends LiteRtLmFfiClient {
   );
 
   @override
-  Future<int> createSession(SessionSettings settings) async => ++sessions;
+  Future<int> createSession(SessionSettings settings) async {
+    duringCreate?.call();
+    if (createFailure case final failure?) throw failure;
+    return ++sessions;
+  }
 
   @override
-  Future<void> sessionDelete(int session) async {}
+  Future<void> sessionDelete(int session) async => deletedSessions.add(session);
 
   @override
   BundleSampler get bundleSampler => const BundleSampler();
@@ -100,7 +116,23 @@ class _LoraClient extends LiteRtLmFfiClient {
   }) async {
     this.extras.add(extras);
     if (createError case final error?) throw error;
-    return LiteRtLmConversationHandle.forTest(this);
+    duringCreate?.call();
+    if (createFailure case final failure?) throw failure;
+    conversations++;
+    return _CountedHandle(this);
+  }
+}
+
+/// A test handle whose close is counted.
+final class _CountedHandle extends LiteRtLmConversationHandle {
+  _CountedHandle(this.client) : super.forTest(client);
+
+  final _LoraClient client;
+
+  @override
+  Future<void> close() async {
+    client.closedConversations++;
+    await super.close();
   }
 }
 
@@ -737,5 +769,126 @@ void main() {
     await expectLater(engine.createConversation(config), unsupported);
     await expectLater(engine.createConversation(config), unsupported);
     expect(client.activations, hasLength(2));
+  });
+
+  group('the file read again after the create', () {
+    Matcher changed(String name) => isA<ArgumentError>()
+        .having((e) => e.name, 'name', name)
+        .having((e) => '${e.message}', 'message', contains('changed'));
+    void grow(String path) =>
+        File(path).writeAsBytesSync([...File(path).readAsBytesSync(), 9]);
+
+    test('a file that changes during the create is refused for this call, '
+        'and what the create made is deleted before any use', () async {
+      final client = _LoraClient();
+      final engine = engineForTest(client, modelPath: loraModel);
+      final lora = LoraConfig(loraPath: adapter);
+      client.duringCreate = () => grow(adapter);
+      await expectLater(
+        engine.createConversation(ConversationConfig(loraConfig: lora)),
+        throwsA(changed('loraPath')),
+      );
+      expect(client.conversations, 1);
+      expect(client.closedConversations, 1);
+      await expectLater(
+        engine.createSession(SessionConfig(loraConfig: lora)),
+        throwsA(changed('loraPath')),
+      );
+      expect(client.deletedSessions, [1]);
+      // The next call activates the file as it is then.
+      client.duringCreate = null;
+      await (await engine.createConversation(
+        ConversationConfig(loraConfig: lora),
+      )).close();
+      expect(client.activations, hasLength(3));
+    });
+
+    test('a create that fails with a LiteRT-LM error on a file that changed '
+        'refuses the file as it is now; on an unchanged file it refuses '
+        'nothing', () async {
+      final client = _LoraClient()
+        ..createFailure = LiteRtLmNativeException('Failed to create session');
+      final engine = engineForTest(client, modelPath: loraModel);
+      final lora = LoraConfig(loraPath: adapter);
+      // Unchanged: LiteRT-LM's own error, and the next call creates.
+      await expectLater(
+        engine.createSession(SessionConfig(loraConfig: lora)),
+        throwsA(
+          isA<LiteRtLmNativeException>().having(
+            (e) => '$e',
+            'text',
+            contains('Failed to create session'),
+          ),
+        ),
+      );
+      client.duringCreate = () => grow(adapter);
+      await expectLater(
+        engine.createSession(SessionConfig(loraConfig: lora)),
+        throwsA(refused('loraPath', adapter, 'Failed to create session')),
+      );
+      client
+        ..duringCreate = null
+        ..createFailure = null;
+      final activations = client.activations.length;
+      await expectLater(
+        engine.createConversation(ConversationConfig(loraConfig: lora)),
+        throwsA(refused('loraPath', adapter, 'Failed to create session')),
+      );
+      expect(client.activations, hasLength(activations));
+      expect(client.sessions, 0);
+    });
+
+    test('a file rewritten with the same size in the same second after it '
+        'activated is refused: LiteRT-LM would run the old weights', () async {
+      final client = _LoraClient();
+      final engine = engineForTest(client, modelPath: loraModel);
+      final config = ConversationConfig(
+        loraConfig: LoraConfig(loraPath: adapter),
+      );
+      final second = DateTime.fromMillisecondsSinceEpoch(
+        DateTime.now().millisecondsSinceEpoch ~/ 1000 * 1000 - 60000,
+      );
+      File(adapter).setLastModifiedSync(second);
+      await (await engine.createConversation(config)).close();
+      File(adapter).writeAsBytesSync([7]);
+      File(
+        adapter,
+      ).setLastModifiedSync(second.add(const Duration(milliseconds: 500)));
+      await expectLater(
+        engine.createConversation(config),
+        throwsA(
+          isA<ArgumentError>()
+              .having((e) => e.name, 'name', 'loraPath')
+              .having((e) => '${e.message}', 'message', contains('rewritten')),
+        ),
+      );
+      expect(client.activations, hasLength(1));
+    });
+
+    test('a same-size rewrite in a later second is activated again, except '
+        'on Windows, where LiteRT-LM tells the file by its index', () async {
+      final client = _LoraClient();
+      final engine = engineForTest(client, modelPath: loraModel);
+      final config = ConversationConfig(
+        loraConfig: LoraConfig(loraPath: adapter),
+      );
+      final second = DateTime.fromMillisecondsSinceEpoch(
+        DateTime.now().millisecondsSinceEpoch ~/ 1000 * 1000 - 60000,
+      );
+      File(adapter).setLastModifiedSync(second);
+      await (await engine.createConversation(config)).close();
+      File(adapter).writeAsBytesSync([7]);
+      File(adapter).setLastModifiedSync(second.add(const Duration(seconds: 1)));
+      if (Platform.isWindows) {
+        await expectLater(
+          engine.createConversation(config),
+          throwsA(isA<ArgumentError>()),
+        );
+        expect(client.activations, hasLength(1));
+      } else {
+        await (await engine.createConversation(config)).close();
+        expect(client.activations, hasLength(2));
+      }
+    });
   });
 }

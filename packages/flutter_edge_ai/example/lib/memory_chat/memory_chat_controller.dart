@@ -168,13 +168,12 @@ final class MemoryChatController {
     final turn = MemoryChatTurn(user: user, reply: reply, recalled: recalled);
     final number = _turns.length;
     _turns.add(turn);
-    // Both are tried: a later save writes the whole transcript, but nothing
-    // remembers this turn later.
-    Object? notSaved;
+    // Remembered only once saved: a conversation that is not in the saved
+    // list cannot be deleted, so nothing of it may be recalled.
     try {
       await transcripts.save(id: _conversationId, messages: transcript);
     } catch (e) {
-      notSaved = e;
+      throw MemoryChatTurnNotKeptException('saved', e);
     }
     try {
       await memory.remember(
@@ -184,13 +183,7 @@ final class MemoryChatController {
         reply: reply,
       );
     } catch (e) {
-      throw MemoryChatTurnNotKeptException(
-        notSaved == null ? 'remembered' : 'saved or remembered',
-        notSaved == null ? e : '$notSaved; $e',
-      );
-    }
-    if (notSaved != null) {
-      throw MemoryChatTurnNotKeptException('saved', notSaved);
+      throw MemoryChatTurnNotKeptException('remembered', e);
     }
     return turn;
   }
@@ -213,6 +206,9 @@ final class MemoryChatController {
   Future<void> open(String id) async {
     _ensureOpen();
     final messages = await transcripts.load(id);
+    // Closed while the transcript loaded: a replay now would open a session
+    // on the closed chat.
+    _ensureOpen();
     final turns = _turnsOf(id, messages);
     try {
       await _clearHistory(replayHistory: messages);

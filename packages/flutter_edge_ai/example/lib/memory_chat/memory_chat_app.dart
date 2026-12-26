@@ -105,7 +105,10 @@ Future<MemoryChatController> _open() async {
     return MemoryChatController(
       chat: InferenceChatModel(chat),
       memory: MemoryChatRecall(index),
-      transcripts: MemoryChatTranscripts(const PreferencesMemoryChatStore()),
+      transcripts: MemoryChatTranscripts(
+        const PreferencesMemoryChatStore(),
+        profileId: profileId,
+      ),
     );
   } catch (_) {
     await _disposeKeepingFirstError(index);

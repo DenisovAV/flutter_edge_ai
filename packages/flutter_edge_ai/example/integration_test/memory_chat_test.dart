@@ -49,7 +49,7 @@ const _eg2 = catalog.EmbeddingModel.embeddingGemma2Text270m;
 Future<void> _clearMemoryChat() async {
   final prefs = await SharedPreferences.getInstance();
   for (final key in prefs.getKeys().toList()) {
-    if (key == AppKeys.memoryChatConversations ||
+    if (key.startsWith(AppKeys.memoryChatConversations) ||
         key.startsWith(AppKeys.memoryChatTranscriptPrefix)) {
       await prefs.remove(key);
     }

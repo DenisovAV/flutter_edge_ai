@@ -169,8 +169,14 @@ final class _FailingStore implements MemoryChatKeyValueStore {
 final class _MemoryStore implements MemoryChatKeyValueStore {
   final values = <String, String>{};
 
+  /// When set, a read waits for it.
+  Completer<void>? readHold;
+
   @override
-  Future<String?> read(String key) async => values[key];
+  Future<String?> read(String key) async {
+    await readHold?.future;
+    return values[key];
+  }
 
   @override
   Future<void> write(String key, String value) async => values[key] = value;
@@ -373,7 +379,7 @@ void main() {
       setUp(() async {
         chat = _FakeChat();
         store = _MemoryStore();
-        transcripts = MemoryChatTranscripts(store);
+        transcripts = MemoryChatTranscripts(store, profileId: 'words');
         memory = await open();
         final ids = ['pets', 'hobbies', 'today', 'later'].iterator;
         controller = MemoryChatController(
@@ -554,7 +560,10 @@ void main() {
         final failing = MemoryChatController(
           chat: chat,
           memory: memory,
-          transcripts: MemoryChatTranscripts(_FailingStore()),
+          transcripts: MemoryChatTranscripts(
+            _FailingStore(),
+            profileId: 'words',
+          ),
           newConversationId: () => 'pets',
         );
         await expectLater(
@@ -569,8 +578,8 @@ void main() {
         );
         expect(failing.turns, hasLength(1));
         expect(chat.replays, isEmpty);
-        // Still remembered: nothing would remember it later.
-        expect((await memory.index.stats()).documentCount, 1);
+        // Not remembered: no list shows it, so nothing could forget it.
+        expect((await memory.index.stats()).documentCount, 0);
       });
 
       test(
@@ -630,6 +639,45 @@ void main() {
           );
         },
       );
+
+      test(
+        'a reopened conversation recalls none of its own exchanges',
+        () async {
+          await tell();
+          await controller.open('pets');
+          chat.replies.add('Your dog is Biscuit.');
+          // Its own exchange is the best match of all.
+          final turn = await controller.send('What is my dog called?');
+          expect(turn.recalled, isNotEmpty);
+          expect(
+            turn.recalled.map((r) => r.conversationId),
+            everyElement(isNot('pets')),
+          );
+        },
+      );
+
+      test('closing while a saved conversation loads never replays into the '
+          'closed chat', () async {
+        await tell();
+        final replays = chat.replays.length;
+        store.readHold = Completer<void>();
+        final opening = controller.open('pets');
+        await pumpEventQueue();
+        await controller.close();
+        store.readHold!.complete();
+        await expectLater(
+          opening,
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              'The memory chat is closed.',
+            ),
+          ),
+        );
+        expect(chat.clearedAfterClose, isFalse);
+        expect(chat.replays, hasLength(replays));
+      });
 
       test('a failed replay leaves a new, empty conversation', () async {
         await tell();
@@ -764,7 +812,10 @@ void main() {
     test(
       'round-trip through the codec, the newest conversation first',
       () async {
-        final transcripts = MemoryChatTranscripts(_MemoryStore());
+        final transcripts = MemoryChatTranscripts(
+          _MemoryStore(),
+          profileId: 'words',
+        );
         await transcripts.save(
           id: 'pets',
           messages: messages,
@@ -788,7 +839,10 @@ void main() {
     );
 
     test('saving again replaces the transcript and moves it first', () async {
-      final transcripts = MemoryChatTranscripts(_MemoryStore());
+      final transcripts = MemoryChatTranscripts(
+        _MemoryStore(),
+        profileId: 'words',
+      );
       await transcripts.save(
         id: 'pets',
         messages: messages.take(2).toList(),
@@ -812,7 +866,7 @@ void main() {
 
     test('delete removes the transcript and its entry', () async {
       final store = _MemoryStore();
-      final transcripts = MemoryChatTranscripts(store);
+      final transcripts = MemoryChatTranscripts(store, profileId: 'words');
       await transcripts.save(id: 'pets', messages: messages);
       await transcripts.delete('pets');
       expect(await transcripts.list(), isEmpty);
@@ -824,7 +878,7 @@ void main() {
       'a corrupt transcript is an error, not an empty conversation',
       () async {
         final store = _MemoryStore();
-        final transcripts = MemoryChatTranscripts(store);
+        final transcripts = MemoryChatTranscripts(store, profileId: 'words');
         await transcripts.save(id: 'pets', messages: messages);
         final key = store.values.keys.firstWhere((k) => k.endsWith('pets'));
         store.values[key] = '{"format": "something else"}';
@@ -832,9 +886,28 @@ void main() {
       },
     );
 
+    test('each embedding space has its own list and transcripts', () async {
+      final store = _MemoryStore();
+      final eg2 = MemoryChatTranscripts(store, profileId: 'eg2-270m');
+      final gecko = MemoryChatTranscripts(store, profileId: 'gecko');
+      await eg2.save(id: 'pets', messages: messages);
+      await gecko.save(id: 'hobbies', messages: messages.take(2).toList());
+
+      expect((await eg2.list()).map((c) => c.id), ['pets']);
+      expect((await gecko.list()).map((c) => c.id), ['hobbies']);
+      await expectLater(gecko.load('pets'), throwsFormatException);
+      await eg2.delete('pets');
+      expect(await eg2.list(), isEmpty);
+      expect((await gecko.list()).map((c) => c.id), ['hobbies']);
+      expect(
+        () => MemoryChatTranscripts(store, profileId: ''),
+        throwsArgumentError,
+      );
+    });
+
     test('a corrupt list entry is a FormatException naming it', () async {
       final store = _MemoryStore();
-      final transcripts = MemoryChatTranscripts(store);
+      final transcripts = MemoryChatTranscripts(store, profileId: 'words');
       await transcripts.save(id: 'pets', messages: messages);
       final key = store.values.keys.firstWhere((k) => !k.endsWith('pets'));
       store.values[key] = jsonEncode([

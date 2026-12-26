@@ -61,16 +61,24 @@ abstract interface class MemoryChatKeyValueStore {
 /// on every turn: enough for an example, while a real app would keep them
 /// in files.
 final class MemoryChatTranscripts {
-  MemoryChatTranscripts(this._store);
+  /// The saved conversations of embedding space [profileId]: each space has
+  /// its own list, as it has its own memory, so "Delete and forget" always
+  /// reaches the memory of everything it lists.
+  MemoryChatTranscripts(this._store, {required this.profileId}) {
+    if (profileId.isEmpty) {
+      throw ArgumentError.value(profileId, 'profileId', 'must not be empty');
+    }
+  }
 
   final MemoryChatKeyValueStore _store;
+  final String profileId;
 
   // Text only: the codec's media would go inline as base64.
   static const _codec = MessageTranscriptCodec();
 
   /// The saved conversations, the most recently updated first.
   Future<List<SavedConversation>> list() async {
-    final json = await _store.read(AppKeys.memoryChatConversations);
+    final json = await _store.read(_listKey);
     if (json == null || json.isEmpty) return const [];
     final saved = jsonDecode(json);
     if (saved is! List) {
@@ -143,14 +151,13 @@ final class MemoryChatTranscripts {
         : '${String.fromCharCodes(line.take(57))}...';
   }
 
-  Future<void> _writeList(List<SavedConversation> conversations) =>
-      _store.write(
-        AppKeys.memoryChatConversations,
-        jsonEncode([for (final c in conversations) c.toJson()]),
-      );
+  Future<void> _writeList(List<SavedConversation> conversations) => _store
+      .write(_listKey, jsonEncode([for (final c in conversations) c.toJson()]));
 
-  static String _transcriptKey(String id) =>
-      '${AppKeys.memoryChatTranscriptPrefix}$id';
+  String get _listKey => '${AppKeys.memoryChatConversations}|$profileId';
+
+  String _transcriptKey(String id) =>
+      '${AppKeys.memoryChatTranscriptPrefix}$profileId|$id';
 }
 
 /// [MemoryChatKeyValueStore] over the app's shared preferences.

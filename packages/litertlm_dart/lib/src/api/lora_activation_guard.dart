@@ -5,6 +5,7 @@ import 'dart:io'
 
 import '../runtime/errors.dart' show LiteRtLmNativeException;
 import 'config.dart' show LoraConfig;
+import 'windows_file_identity.dart' show windowsFileKey;
 
 /// LiteRT-LM's report that an adapter did not activate, with its stack.
 typedef LoraActivationFailure = ({
@@ -37,12 +38,13 @@ typedef LoraActivation =
 ///
 /// LiteRT-LM tells a file by device, inode, size and modification second
 /// (Windows: volume, file index and size), text and audio adapters apart.
-/// Dart reads no inode or file index, so an adapter is trusted as activated
-/// only when its kind, resolved path, size and modification time match an
-/// activated one, and refused when its kind, size and modification second
-/// (Windows: size and creation time) match a failed one: another path to the
-/// same file, a rename or an in-place rewrite is refused too, and so is a
-/// different file this key cannot tell from it.
+/// An adapter is trusted as activated only when its kind, resolved path,
+/// size and modification time match an activated one, and refused when it
+/// matches a failed one by its kind and LiteRT-LM's key: on Windows the key
+/// itself, read from the file; elsewhere Dart reads no device or inode, so
+/// size and modification second, which another path to the same file, a
+/// rename or an in-place rewrite keep too, and so does a different file
+/// this key cannot tell from it.
 final class LoraActivationGuard {
   /// Activated adapters, by [_Adapter.activated].
   final _activated = <String>{};
@@ -207,6 +209,10 @@ final class _Adapter {
     }
     final size = stat.size;
     final modified = stat.modified;
+    final windows = Platform.isWindows;
+    // Read after the stat: a file gone in between is no file either.
+    final key = windows ? windowsFileKey(path) : null;
+    if (windows && key == null) return null;
     return _Adapter._(
       name,
       path,
@@ -214,11 +220,10 @@ final class _Adapter {
       // Not the change time: a chmod or an extended attribute leaves the
       // file LiteRT-LM opens as it was.
       activated: '$name|$resolved|$size|${modified.microsecondsSinceEpoch}',
-      // On Windows FileStat.changed is the creation time, which an in-place
-      // rewrite keeps, as it keeps the file index LiteRT-LM tells a file by.
-      coarse: Platform.isWindows
-          ? '$name|$size|${stat.changed.microsecondsSinceEpoch}'
-          : '$name|$size|${modified.millisecondsSinceEpoch ~/ 1000}',
+      // LiteRT-LM's own key on Windows; elsewhere Dart reads no device or
+      // inode, so the part of LiteRT-LM's key it can read.
+      coarse:
+          '$name|${windows ? key : '$size|${modified.millisecondsSinceEpoch ~/ 1000}'}',
     );
   }
 
@@ -242,16 +247,16 @@ final class _Adapter {
   final String activated;
 
   /// Matches this file under every identity LiteRT-LM could give it, and
-  /// other files of this kind and size modified in the same second (Windows:
-  /// created at the same time).
+  /// off Windows, other files of this kind and size modified in the same
+  /// second.
   final String coarse;
 
   ArgumentError refusal(String failure) => ArgumentError.value(
     path,
     name,
     'activation failed on this engine, for this file or another this engine '
-    'cannot tell from it (same size and modification second; on Windows, '
-    'same size and creation time): $failure. LiteRT-LM can keep a broken '
+    'cannot tell from it (off Windows, one of the same size modified in the '
+    'same second): $failure. LiteRT-LM can keep a broken '
     'entry for a file whose activation failed, and using it again would '
     'crash the process, so this engine refuses it; a new engine can try it '
     'again',
@@ -272,16 +277,16 @@ final class _Adapter {
     name,
     'changed while this engine opened it, and LiteRT-LM failed: $failure. '
     'LiteRT-LM may have activated it there and kept a broken entry, so this '
-    'engine refuses it, and any file it cannot tell from it (same size and '
-    'modification second; on Windows, same size and creation time); a new '
-    'engine can try it again',
+    'engine refuses it, and off Windows any file it cannot tell from it '
+    '(same size, modified in the same second); a new engine can try it '
+    'again',
   );
 
   ArgumentError stale() => ArgumentError.value(
     path,
     name,
     'was rewritten with the same size in the same second (on Windows: in '
-    'place, with the same size) after this engine activated it, so '
+    'place, with the same size, at any time) after this engine activated it, so '
     'LiteRT-LM would run the weights it activated before; a new engine reads '
     'the file again',
   );

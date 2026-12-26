@@ -619,6 +619,9 @@ final class ConversationConfig {
   /// opens it and whose create fails is refused on that engine too. A change
   /// between the last check and LiteRT-LM's own open of the file, or a
   /// same-second rewrite of a file renamed after it activated, is not seen.
+  /// The engine tells files apart as LiteRT-LM does on Windows (volume, file
+  /// index and size); elsewhere by size and modification second, so another
+  /// file of the same size modified in the same second is refused with one.
   ///
   /// Measured with a text adapter on macOS arm64 (CPU and Metal) and Android
   /// (Galaxy S24, Adreno; Pixel 8a, Mali; GPU and CPU), through this API and

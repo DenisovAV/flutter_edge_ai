@@ -51,10 +51,11 @@ final class LoraActivationGuard {
   /// [ArgumentError] naming it, thrown with the failure's stack; an error
   /// [activate] throws is rethrown and refuses nothing.
   ///
-  /// Each file is read again after its activation and once more when all
-  /// are activated, right before the caller creates its conversation or
-  /// session: a file that changed meanwhile is an [ArgumentError], since
-  /// what LiteRT-LM activated may not be what it would open next.
+  /// Every file is read again once all are activated, right before the
+  /// caller creates its conversation or session: one that changed since its
+  /// activation is an [ArgumentError], since what LiteRT-LM activated may
+  /// not be what it opens next. A failed one is refused as it was read
+  /// before its activation and as it is after it.
   Future<void> activate(LoraConfig lora, LoraActivation activate) async {
     // The adapters this call activated, by name.
     final activatedNow = <String>{};
@@ -73,6 +74,7 @@ final class LoraActivationGuard {
       ];
       if (pending.isEmpty) return;
       for (final a in pending) {
+        // Changed since this call activated it.
         if (activatedNow.contains(a.name)) throw a.changed();
       }
       if (_running case final running?) {
@@ -87,19 +89,17 @@ final class LoraActivationGuard {
           final failure = await (a.audio
               ? activate(audioLoraPath: a.path)
               : activate(loraPath: a.path));
-          final after = _Adapter.ifFile(a.name, a.path);
           if (failure != null) {
-            // Under the identity LiteRT-LM may have read, before or after a
-            // change.
+            // Under the identity LiteRT-LM may have read: the file as it was
+            // read before the activation, or as it is after a change.
             _failures[a.failed] = '${failure.error}';
-            if (after != null) _failures[after.failed] = '${failure.error}';
+            if (_Adapter.ifFile(a.name, a.path) case final after?) {
+              _failures[after.failed] = '${failure.error}';
+            }
             Error.throwWithStackTrace(
               a.refusal('${failure.error}'),
               failure.stack,
             );
-          }
-          if (after == null || after.activated != a.activated) {
-            throw a.changed();
           }
           _activated.add(a.activated);
           activatedNow.add(a.name);

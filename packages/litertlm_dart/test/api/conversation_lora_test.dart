@@ -31,6 +31,9 @@ class _LoraClient extends LiteRtLmFfiClient {
   /// a text adapter's conversation does: not an activation failure.
   final throwing = <String>{};
 
+  /// Whether activations fail as a libLiteRtLm without text LoRA would.
+  var unsupported = false;
+
   /// The adapters of each activation, its delay, and what runs while it
   /// runs.
   final activations = <(String?, String?)>[];
@@ -55,6 +58,14 @@ class _LoraClient extends LiteRtLmFfiClient {
       throw LiteRtLmNativeException('Failed to create conversation for $path');
     }
     if (failing.contains(path)) return _activationFailure(path);
+    if (unsupported) {
+      return (
+        error: LiteRtLmNativeException(
+          'INVALID_ARGUMENT: Lora is not supported.',
+        ),
+        stack: StackTrace.current,
+      );
+    }
     return null;
   }
 
@@ -710,5 +721,24 @@ void main() {
       throwsA(refused('loraPath', adapter, 'lora.cc:135 for $adapter')),
     );
     expect(client.activations, hasLength(1));
+  });
+
+  test('an activation that fails as a libLiteRtLm without text LoRA does is '
+      'an UnsupportedError saying so, and refuses nothing', () async {
+    final client = _LoraClient()..unsupported = true;
+    final engine = engineForTest(client, modelPath: loraModel);
+    final config = ConversationConfig(
+      loraConfig: LoraConfig(loraPath: adapter),
+    );
+    final unsupported = throwsA(
+      isA<UnsupportedError>().having(
+        (e) => '${e.message}',
+        'message',
+        contains('without the text LoRA backport'),
+      ),
+    );
+    await expectLater(engine.createConversation(config), unsupported);
+    await expectLater(engine.createConversation(config), unsupported);
+    expect(client.activations, hasLength(2));
   });
 }

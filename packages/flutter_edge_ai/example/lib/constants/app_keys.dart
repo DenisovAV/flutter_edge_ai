@@ -16,4 +16,11 @@ class AppKeys {
   /// - model_download_service.dart
   /// - embedding_download_service.dart
   static const String authToken = 'auth_token';
+
+  /// The Memory chat screen's list of saved conversations (JSON).
+  static const String memoryChatConversations = 'memory_chat_conversations_v1';
+
+  /// Prefix of one saved Memory chat transcript's key; the conversation id
+  /// follows.
+  static const String memoryChatTranscriptPrefix = 'memory_chat_transcript_v1_';
 }

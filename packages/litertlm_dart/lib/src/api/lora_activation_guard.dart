@@ -71,11 +71,12 @@ final class LoraActivationGuard {
   /// it in [create], perhaps after waiting for another conversation's turn.
   /// A file that is no longer the one activated is an [ArgumentError] for
   /// this call only: what [create] made goes to [discard] before its first
-  /// use, which is where LiteRT-LM activates a text adapter, and the next
-  /// call activates the file as it is then. When [create] fails with a
-  /// LiteRT-LM error on such a file, the file as it is now is refused for
+  /// use, which is where LiteRT-LM activates a text adapter (a failure of
+  /// [discard] is printed), and the next call activates the file as it is
+  /// then; so is a file gone after [create]. When [create] fails with a
+  /// LiteRT-LM error on such files, each of them as it is now is refused for
   /// good, as LiteRT-LM may have activated it in [create]. A file changed and
-  /// changed back within one native call is not seen.
+  /// changed back, or moved away, within one native call is not seen.
   Future<T> open<T>(
     LoraConfig lora,
     LoraActivation activate,
@@ -87,17 +88,33 @@ final class LoraActivationGuard {
     try {
       created = await create();
     } on LiteRtLmNativeException catch (e, stack) {
-      for (final a in _adapters(lora, existing: true)) {
-        if (_activated.contains(a.activated)) continue;
+      // Every file that is no longer the one activated: LiteRT-LM may have
+      // activated each of them in the create.
+      final changed = [
+        for (final a in _adapters(lora, existing: true))
+          if (!_activated.contains(a.activated)) a,
+      ];
+      for (final a in changed) {
         _failures.putIfAbsent(a.coarse, () => '$e');
-        Error.throwWithStackTrace(a.refusal('$e'), stack);
       }
-      rethrow;
+      if (changed.isEmpty) rethrow;
+      Error.throwWithStackTrace(changed.first.createFailed('$e'), stack);
     }
-    for (final a in _adapters(lora, existing: true)) {
-      if (_activated.contains(a.activated)) continue;
-      await discard(created);
-      throw a.changed();
+    for (final (name, path) in _paths(lora)) {
+      final a = _Adapter.ifFile(name, path);
+      if (a != null && _activated.contains(a.activated)) continue;
+      final refusal = a?.changed() ?? _Adapter.changedAt(name, path);
+      try {
+        await discard(created);
+      } on Object catch (e, stack) {
+        // ignore: avoid_print
+        print(
+          '[litertlm_dart] WARNING: the conversation or session created with '
+          'the LoRA adapter $path, which changed meanwhile, could not be '
+          'deleted: $e\n$stack',
+        );
+      }
+      throw refusal;
     }
     return created;
   }
@@ -158,14 +175,15 @@ final class LoraActivationGuard {
 
   /// [lora]'s adapters as their files are now; with [existing], those whose
   /// file is gone are left out (LiteRT-LM did not open them either).
-  static List<_Adapter> _adapters(LoraConfig lora, {bool existing = false}) {
-    _Adapter? read(String name, String path) =>
-        existing ? _Adapter.ifFile(name, path) : _Adapter(name, path);
-    return [
-      if (lora.loraPath case final path?) ?read('loraPath', path),
-      if (lora.audioLoraPath case final path?) ?read('audioLoraPath', path),
-    ];
-  }
+  static List<_Adapter> _adapters(LoraConfig lora, {bool existing = false}) => [
+    for (final (name, path) in _paths(lora))
+      ?(existing ? _Adapter.ifFile(name, path) : _Adapter(name, path)),
+  ];
+
+  static List<(String, String)> _paths(LoraConfig lora) => [
+    if (lora.loraPath case final path?) ('loraPath', path),
+    if (lora.audioLoraPath case final path?) ('audioLoraPath', path),
+  ];
 }
 
 /// One adapter of a [LoraConfig], with the file's identity read now.
@@ -239,11 +257,24 @@ final class _Adapter {
     'again',
   );
 
-  ArgumentError changed() => ArgumentError.value(
+  ArgumentError changed() => changedAt(name, path);
+
+  static ArgumentError changedAt(String name, String path) =>
+      ArgumentError.value(
+        path,
+        name,
+        'changed while this engine activated it or opened it; use it again '
+        'once it no longer changes',
+      );
+
+  ArgumentError createFailed(String failure) => ArgumentError.value(
     path,
     name,
-    'changed while this engine activated it or opened it; use it again once '
-    'it no longer changes',
+    'changed while this engine opened it, and LiteRT-LM failed: $failure. '
+    'LiteRT-LM may have activated it there and kept a broken entry, so this '
+    'engine refuses it, and any file it cannot tell from it (same size and '
+    'modification second; on Windows, same size and creation time); a new '
+    'engine can try it again',
   );
 
   ArgumentError stale() => ArgumentError.value(

@@ -357,8 +357,10 @@ Checked before the conversation is created:
 - a file that changes while the engine activates or opens it is an
   `ArgumentError` for that call; one rewritten with the same size within the
   second after it activated (on Windows: in place, with the same size) is
-  refused on that engine, which would run the old weights. A change between
-  the last check and LiteRT-LM's own open of the file is not seen.
+  refused on that engine, which would run the old weights, and so is a file
+  that changes while the engine opens it and whose create fails. A change
+  between the last check and LiteRT-LM's own open of the file, or a
+  same-second rewrite of a file renamed after it activated, is not seen.
 
 LoRA on the CPU and the GPU needs no `EngineConfig.loraRank` or
 `audioLoraRank`. LiteRT-LM's own source refuses text LoRA; the native libraries

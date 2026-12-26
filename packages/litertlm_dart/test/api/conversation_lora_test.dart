@@ -96,7 +96,13 @@ class _LoraClient extends LiteRtLmFfiClient {
   }
 
   @override
-  Future<void> sessionDelete(int session) async => deletedSessions.add(session);
+  Future<void> sessionDelete(int session) async {
+    deletedSessions.add(session);
+    if (sessionDeleteError case final error?) throw error;
+  }
+
+  /// What each session delete throws after it is recorded.
+  Object? sessionDeleteError;
 
   @override
   BundleSampler get bundleSampler => const BundleSampler();
@@ -772,6 +778,17 @@ void main() {
   });
 
   group('the file read again after the create', () {
+    Matcher createFailed(String name, String path) => isA<ArgumentError>()
+        .having((e) => e.name, 'name', name)
+        .having((e) => e.invalidValue, 'invalidValue', path)
+        .having(
+          (e) => '${e.message}',
+          'message',
+          allOf(
+            contains('changed while this engine opened it'),
+            contains('Failed to create session'),
+          ),
+        );
     Matcher changed(String name) => isA<ArgumentError>()
         .having((e) => e.name, 'name', name)
         .having((e) => '${e.message}', 'message', contains('changed'));
@@ -824,7 +841,7 @@ void main() {
       client.duringCreate = () => grow(adapter);
       await expectLater(
         engine.createSession(SessionConfig(loraConfig: lora)),
-        throwsA(refused('loraPath', adapter, 'Failed to create session')),
+        throwsA(createFailed('loraPath', adapter)),
       );
       client
         ..duringCreate = null
@@ -882,13 +899,116 @@ void main() {
       if (Platform.isWindows) {
         await expectLater(
           engine.createConversation(config),
-          throwsA(isA<ArgumentError>()),
+          throwsA(
+            isA<ArgumentError>()
+                .having((e) => e.name, 'name', 'loraPath')
+                .having(
+                  (e) => '${e.message}',
+                  'message',
+                  contains('rewritten'),
+                ),
+          ),
         );
         expect(client.activations, hasLength(1));
       } else {
         await (await engine.createConversation(config)).close();
         expect(client.activations, hasLength(2));
       }
+    });
+
+    test('a create that fails with a LiteRT-LM error refuses every adapter '
+        'that changed, audio and text', () async {
+      final audio = '${dir.path}/audio_lora.tflite';
+      File(audio).writeAsBytesSync([0, 1]);
+      final client = _LoraClient()
+        ..createFailure = LiteRtLmNativeException('Failed to create session');
+      final engine = engineForTest(
+        client,
+        modelPath: loraModel,
+        audioBackend: const Backend.cpu(),
+      );
+      client.duringCreate = () {
+        grow(adapter);
+        grow(audio);
+      };
+      await expectLater(
+        engine.createSession(
+          SessionConfig(
+            loraConfig: LoraConfig(loraPath: adapter, audioLoraPath: audio),
+          ),
+        ),
+        throwsA(createFailed('loraPath', adapter)),
+      );
+      client
+        ..duringCreate = null
+        ..createFailure = null;
+      final activations = client.activations.length;
+      await expectLater(
+        engine.createSession(
+          SessionConfig(loraConfig: LoraConfig(audioLoraPath: audio)),
+        ),
+        throwsA(refused('audioLoraPath', audio, 'Failed to create session')),
+      );
+      expect(client.activations, hasLength(activations));
+    });
+
+    test('a create that fails with an error that is not LiteRT-LM\'s on a '
+        'changed file refuses nothing', () async {
+      final client = _LoraClient();
+      final engine = engineForTest(client, modelPath: loraModel);
+      final lora = LoraConfig(loraPath: adapter);
+      client.duringCreate = () {
+        grow(adapter);
+        throw StateError('closing');
+      };
+      await expectLater(
+        engine.createSession(SessionConfig(loraConfig: lora)),
+        throwsA(isA<StateError>()),
+      );
+      client.duringCreate = null;
+      final s = await engine.createSession(SessionConfig(loraConfig: lora));
+      await s.close();
+      expect(client.activations, hasLength(2));
+    });
+
+    test('a file gone after the create is refused for this call and what the '
+        'create made is deleted', () async {
+      final client = _LoraClient();
+      final engine = engineForTest(client, modelPath: loraModel);
+      client.duringCreate = () => File(adapter).deleteSync();
+      await expectLater(
+        engine.createSession(
+          SessionConfig(loraConfig: LoraConfig(loraPath: adapter)),
+        ),
+        throwsA(changed('loraPath')),
+      );
+      expect(client.deletedSessions, [1]);
+    });
+
+    test('a delete that fails after a change is printed and the change is '
+        'still the error', () async {
+      final client = _LoraClient()..sessionDeleteError = StateError('busy');
+      final engine = engineForTest(client, modelPath: loraModel);
+      client.duringCreate = () => grow(adapter);
+      final printed = <String>[];
+      await runZoned(
+        () => expectLater(
+          engine.createSession(
+            SessionConfig(loraConfig: LoraConfig(loraPath: adapter)),
+          ),
+          throwsA(changed('loraPath')),
+        ),
+        zoneSpecification: ZoneSpecification(
+          print: (self, parent, zone, line) {
+            if (line.contains('WARNING')) {
+              printed.add(line);
+            } else {
+              parent.print(zone, line);
+            }
+          },
+        ),
+      );
+      expect(printed, [allOf(contains(adapter), contains('busy'))]);
     });
   });
 }

@@ -31,6 +31,7 @@ import '../runtime/conversation_handle.dart';
 import '../runtime/errors.dart';
 import '../runtime/gemma4_chat_template.dart';
 import '../runtime/gpu_artisan.dart' show noteGpuArtisanLimitsOnce;
+import '../runtime/preserve_thinking.dart' show conversationCreateContext;
 import '../runtime/response_text.dart';
 import '../runtime/runtime_log.dart';
 import '../runtime/types.dart';
@@ -3597,9 +3598,14 @@ class LiteRtLmFfiClient {
         final systemPtr = systemMessage?.toNativeUtf8();
         final toolsPtr = toolsJson?.toNativeUtf8();
         final messagesPtr = messagesJson?.toNativeUtf8();
-        final extraContextPtr = extras.extraContext.isEmpty
+        final extraContext = conversationCreateContext(
+          extras,
+          templateOverride: _promptTemplateOverride,
+          bundleTemplate: _bundleSamplerRead.jinjaTemplate,
+        );
+        final extraContextPtr = extraContext.isEmpty
             ? null
-            : jsonEncode(extras.extraContext).toNativeUtf8();
+            : jsonEncode(extraContext).toNativeUtf8();
         try {
           check(
             'litert_lm_conversation_config_set_session_config',

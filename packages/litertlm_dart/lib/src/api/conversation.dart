@@ -152,7 +152,8 @@ final class Conversation {
   ///
   /// [thinkingConfig] overrides the conversation's for this message;
   /// [extraContext] adds template variables (JSON values: an argument that is
-  /// not is an [ArgumentError]); [repetitionPenaltyConfig],
+  /// not is an [ArgumentError]; `preserve_thinking: false` brings back the
+  /// failure [ConversationConfig.extraContext] describes); [repetitionPenaltyConfig],
   /// [noRepeatNgramConfig] and [suppressTokens] shape this reply's decoding.
   /// [maxOutputTokens] caps this message's reply, thinking included, in place
   /// of [ConversationConfig.maxOutputTokens] (below 1 is an [ArgumentError]):

@@ -24,6 +24,12 @@
 /// times, then the round limit; D8 tool cases on Metal, sampled: 4 of 54
 /// replies vs 1 of 54 with the filter off).
 ///
+/// A conversation whose template reads `preserve_thinking` is created with it
+/// on (preserve_thinking.dart): there the filter, where on, would prefill the
+/// thought back, since such a template renders the latest reply's thought.
+/// No model in the catalog is such a model with the filter on (LFM2.5-230M
+/// keeps linear attention state).
+///
 /// The cost where the filter is off: the thoughts stay in the native KV cache
 /// while core's history and the replay record only the visible reply, so a
 /// long chat fills its context faster than its history suggests, and a

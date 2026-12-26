@@ -154,10 +154,11 @@ final class MemoryChatTranscripts {
   Future<void> _writeList(List<SavedConversation> conversations) => _store
       .write(_listKey, jsonEncode([for (final c in conversations) c.toJson()]));
 
-  String get _listKey => '${AppKeys.memoryChatConversations}|$profileId';
+  // U+001F, which no profile id may contain, ends the profile id.
+  String get _listKey => '${AppKeys.memoryChatConversations}\u001F$profileId';
 
   String _transcriptKey(String id) =>
-      '${AppKeys.memoryChatTranscriptPrefix}$profileId|$id';
+      '${AppKeys.memoryChatTranscriptPrefix}$profileId\u001F$id';
 }
 
 /// [MemoryChatKeyValueStore] over the app's shared preferences.

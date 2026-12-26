@@ -57,6 +57,9 @@ final class _WordEmbedder implements RagEmbedder {
   /// Makes the next document embeddings fail, as a closed embedder does.
   Object? failDocuments;
 
+  /// When set, a query embedding waits for it.
+  Completer<void>? queryHold;
+
   @override
   Future<EmbeddingProfile> resolveProfile() async =>
       EmbeddingProfile(id: 'memory-chat-test-words-v1', dimension: _dimension);
@@ -76,6 +79,7 @@ final class _WordEmbedder implements RagEmbedder {
     EmbeddingInput query, {
     required EmbeddingModality documentModality,
   }) async {
+    await queryHold?.future;
     queries++;
     return _embed(query.text!);
   }
@@ -572,7 +576,7 @@ void main() {
             isA<MemoryChatTurnNotKeptException>().having(
               (e) => e.what,
               'what',
-              'saved',
+              'saved, so not remembered',
             ),
           ),
         );
@@ -644,9 +648,14 @@ void main() {
         'a reopened conversation recalls none of its own exchanges',
         () async {
           await tell();
+          // Its own exchange is the best match of all.
+          final best = await memory.recall(
+            'What is my dog called?',
+            currentConversationId: 'other',
+          );
+          expect((best.first.conversationId, best.first.turn), ('pets', 0));
           await controller.open('pets');
           chat.replies.add('Your dog is Biscuit.');
-          // Its own exchange is the best match of all.
           final turn = await controller.send('What is my dog called?');
           expect(turn.recalled, isNotEmpty);
           expect(
@@ -677,6 +686,30 @@ void main() {
         );
         expect(chat.clearedAfterClose, isFalse);
         expect(chat.replays, hasLength(replays));
+      });
+
+      test('closing during recall never sends the turn to the closed '
+          'chat', () async {
+        await tell();
+        final queries = chat.queries.length;
+        embedder.queryHold = Completer<void>();
+        final turn = controller.send('What is my dog called?');
+        await pumpEventQueue();
+        await controller.close();
+        embedder.queryHold!.complete();
+        await expectLater(
+          turn,
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              'The memory chat is closed.',
+            ),
+          ),
+        );
+        expect(chat.queries, hasLength(queries));
+        await expectLater(controller.delete('pets'), throwsStateError);
+        expect((await transcripts.list()).map((c) => c.id), contains('pets'));
       });
 
       test('a failed replay leaves a new, empty conversation', () async {

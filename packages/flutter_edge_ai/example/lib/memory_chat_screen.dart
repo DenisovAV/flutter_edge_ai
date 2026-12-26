@@ -189,7 +189,9 @@ class _MemoryChatScreenState extends State<MemoryChatScreen> {
         child: saved.isEmpty
             ? const Padding(
                 padding: EdgeInsets.all(24),
-                child: Text('No saved conversations yet.'),
+                child: Text(
+                  'No saved conversations yet for the active embedding model.',
+                ),
               )
             : ListView(
                 shrinkWrap: true,

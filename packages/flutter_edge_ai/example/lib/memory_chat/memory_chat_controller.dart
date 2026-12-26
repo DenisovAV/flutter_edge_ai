@@ -55,7 +55,8 @@ final class InferenceChatModel implements MemoryChatModel {
 final class MemoryChatTurnNotKeptException implements Exception {
   const MemoryChatTurnNotKeptException(this.what, this.cause);
 
-  /// `saved` or `remembered`.
+  /// `saved, so not remembered` (a turn no list shows is never
+  /// remembered) or `remembered`.
   final String what;
   final Object cause;
 
@@ -140,6 +141,8 @@ final class MemoryChatController {
       currentConversationId: _conversationId,
       limit: recallLimit,
     );
+    // Closed while recall ran: the turn must not reach the closed chat.
+    _ensureOpen();
     onRecalled?.call(recalled);
 
     final String reply;
@@ -173,7 +176,7 @@ final class MemoryChatController {
     try {
       await transcripts.save(id: _conversationId, messages: transcript);
     } catch (e) {
-      throw MemoryChatTurnNotKeptException('saved', e);
+      throw MemoryChatTurnNotKeptException('saved, so not remembered', e);
     }
     try {
       await memory.remember(
@@ -227,6 +230,7 @@ final class MemoryChatController {
   /// failed forget leaves it listed and deletable again. The conversation on
   /// screen starts over when it is the one deleted.
   Future<void> delete(String id) async {
+    _ensureOpen();
     await memory.forget(id);
     await transcripts.delete(id);
     if (id == _conversationId) await newConversation();

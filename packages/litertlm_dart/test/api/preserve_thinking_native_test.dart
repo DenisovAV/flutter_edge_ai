@@ -85,6 +85,7 @@ void main() {
       for (final q in _questions) {
         final reply = await send(c, q);
         expect(reply.thought, isNotEmpty, reason: q);
+        expect(reply.text, isNotEmpty, reason: q);
       }
     } finally {
       await c.close();
@@ -94,7 +95,7 @@ void main() {
   test('a render after a thought works', () async {
     final c = await open();
     try {
-      await send(c, _questions[0]);
+      expect((await send(c, _questions[0])).thought, isNotEmpty);
       final rendered = await c.renderMessageIntoString(
         Message.user(_questions[1]),
       );
@@ -109,7 +110,10 @@ void main() {
     final source = await open();
     Conversation? copy;
     try {
-      await send(source, _questions[0]);
+      expect((await send(source, _questions[0])).thought, isNotEmpty);
+      // On LFM2 (linear attention state) a clone replays the visible
+      // history, which holds no thought: the copy's send passes either way,
+      // the source's is the one the default decides.
       copy = await source.clone();
       expect((await send(copy, _questions[1])).thought, isNotEmpty);
       expect((await send(source, _questions[2])).thought, isNotEmpty);

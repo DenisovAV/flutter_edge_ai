@@ -1975,6 +1975,11 @@ class LiteRtLmFfiClient {
   )?
   structuredCreateForTest;
 
+  /// Test seam: the template variables the last conversation create sent
+  /// (conversationCreateContext), also under [structuredCreateForTest].
+  @visibleForTesting
+  Map<String, Object?>? lastCreateExtraContextForTest;
+
   /// Test seam for virtual sessions' per-turn benchmark snapshot.
   @visibleForTesting
   BenchmarkInfo Function(Pointer<LiteRtLmConversation> conv)? metricsForTest;
@@ -3446,6 +3451,13 @@ class LiteRtLmFfiClient {
     if (testCreate == null) _assertInitialized();
     final b = _bindings!;
     late final Pointer<LiteRtLmConversationConfig> convConfig;
+    final extraContext = conversationCreateContext(
+      extras,
+      templateOverride: _promptTemplateOverride,
+      bundleTemplate: _bundleSamplerRead.jinjaTemplate,
+      filterChannelContent: filterChannelContent,
+    );
+    lastCreateExtraContextForTest = extraContext;
 
     if (testCreate != null) {
       convConfig = Pointer.fromAddress(0x30);
@@ -3598,11 +3610,6 @@ class LiteRtLmFfiClient {
         final systemPtr = systemMessage?.toNativeUtf8();
         final toolsPtr = toolsJson?.toNativeUtf8();
         final messagesPtr = messagesJson?.toNativeUtf8();
-        final extraContext = conversationCreateContext(
-          extras,
-          templateOverride: _promptTemplateOverride,
-          bundleTemplate: _bundleSamplerRead.jinjaTemplate,
-        );
         final extraContextPtr = extraContext.isEmpty
             ? null
             : jsonEncode(extraContext).toNativeUtf8();

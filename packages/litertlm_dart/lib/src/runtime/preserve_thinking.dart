@@ -12,9 +12,18 @@
 // rendered template string" (LiteRT-LM 0.21.0, LFM2.5-230M int4, macOS CPU,
 // 2026-12-26). With the variable on, the thought renders in every turn.
 //
+// Only where the conversation keeps its replies' thoughts in the KV cache
+// (channel filtering off: tools, the NPU, linear attention state;
+// channel_content_filter.dart, LFM2.5-230M among them): there the render then
+// matches the cache. Where native takes the thought out of the cache and
+// prefills the reply again without it, `true` would put it back: LiteRT-LM's
+// own Qwen4 template reads the variable and wants it false for that reason
+// (models/qwen4/README.md, v0.21.0). A template of LFM2.5-230M's shape on such
+// a model keeps failing loudly.
+//
 // Set in the conversation's own template variables (its preface), so every
-// render native makes sees it: a send, the refill after channel filtering,
-// `render_message_to_string`, a rewind. A send's own value overrides it.
+// render native makes sees it: a send, `render_message_to_string`, a rewind.
+// A send's own value overrides it.
 //
 // No dart:ffi: pure, unit-tested.
 
@@ -35,14 +44,17 @@ bool templateReadsPreserveThinking(String? template) =>
     template != null && _identifier.hasMatch(template.replaceAll(_comment, ''));
 
 /// The template variables a native conversation is created with:
-/// [extraContext] with `preserve_thinking: true` added when [template], the
-/// template the conversation renders, names it and the caller did not set it.
-/// A value the caller set, `false` included, is kept.
+/// [extraContext] with `preserve_thinking: true` added when the conversation
+/// keeps thoughts in its KV cache ([filterChannelContent] false), [template],
+/// the template it renders, names the variable, and the caller did not set
+/// it. A value the caller set, `false` included, is kept.
 Map<String, Object?> withPreserveThinkingDefault(
   Map<String, Object?> extraContext, {
   required String? template,
+  required bool filterChannelContent,
 }) =>
-    extraContext.containsKey(preserveThinkingKey) ||
+    filterChannelContent ||
+        extraContext.containsKey(preserveThinkingKey) ||
         !templateReadsPreserveThinking(template)
     ? extraContext
     : {preserveThinkingKey: true, ...extraContext};
@@ -56,7 +68,9 @@ Map<String, Object?> conversationCreateContext(
   ConversationExtras extras, {
   required String? templateOverride,
   required String? bundleTemplate,
+  required bool filterChannelContent,
 }) => withPreserveThinkingDefault(
   extras.extraContext,
   template: extras.chatTemplate ?? templateOverride ?? bundleTemplate,
+  filterChannelContent: filterChannelContent,
 );

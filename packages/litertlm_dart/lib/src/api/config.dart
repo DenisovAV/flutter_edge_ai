@@ -639,23 +639,20 @@ final class ConversationConfig {
 
   /// Variables for the model's prompt template.
   ///
-  /// Natively, where the template the conversation renders (its
-  /// [chatTemplate], else the model's) reads `preserve_thinking` and this map
-  /// does not set it, the conversation is created with `preserve_thinking:
-  /// true`. LiteRT-LM keeps a reply's thought in its history and requires
-  /// each render of the conversation to start with the previous one; a
-  /// template that renders the thought only while the reply is the latest
-  /// (litert-community's LFM2.5-230M) made the send after a reply with a
-  /// thought fail with INTERNAL "The new rendered template string does not
-  /// start with the previous rendered template string". A value set here or
-  /// on a message wins; `false` brings that failure back after a thought. Not
-  /// applied on the web, which does not read the model's template, nor when
-  /// the model's metadata could not be read.
-  ///
-  /// On a model whose replies' thoughts are taken out of the KV cache (no
-  /// tools, not the NPU, no linear attention state), the thought would then
-  /// be prefilled back into it; no model in the catalog is such a model and
-  /// reads `preserve_thinking`.
+  /// Natively, where the conversation keeps its replies' thoughts in the KV
+  /// cache (with tools, on the NPU, or on a model with linear attention
+  /// state such as LFM2) and the template it renders (its [chatTemplate],
+  /// else the model's) reads `preserve_thinking`, the conversation is created
+  /// with `preserve_thinking: true` unless this map sets it. LiteRT-LM keeps a
+  /// reply's thought in its history and requires each render of the
+  /// conversation to start with the previous one; a template that renders
+  /// the thought only while the reply is the latest (litert-community's
+  /// LFM2.5-230M) made the send after a reply with a thought fail with
+  /// INTERNAL "The new rendered template string does not start with the
+  /// previous rendered template string". A value set here or on a message
+  /// wins; `false` brings that failure back after a thought. Not applied on
+  /// the web, which does not read the model's template, nor when neither a
+  /// [chatTemplate] nor the model's metadata could be read.
   final Map<String, Object?> extraContext;
 
   /// Whether the conversation runs the model's tool calls itself, as

@@ -2516,7 +2516,11 @@ class InferenceChat {
   /// to [contextWindowChanges] (after the replay, when there is one), also
   /// when the window still starts at 0, and also when it throws: the
   /// history is reset before anything that can fail.
+  ///
+  /// [StateError] after [close], with no session opened, and when the chat
+  /// is closed while the new session opens: that session is closed then.
   Future<void> clearHistory({List<Message>? replayHistory}) async {
+    if (_closed) throw StateError('The chat is closed.');
     // A rebuild in progress would replace the session after the restart.
     try {
       await _rebuilding;
@@ -2533,8 +2537,10 @@ class InferenceChat {
 
   /// [clearHistory] after the history was reset.
   Future<void> _restart(List<Message>? replayHistory) async {
+    // Closed while a rebuild ran.
+    if (_closed) throw StateError('The chat is closed.');
     await session.close();
-    session = await sessionCreator!();
+    await _openRestartSession();
     _failedRebuild = null;
     if (replayHistory == null) return;
     try {
@@ -2552,20 +2558,34 @@ class InferenceChat {
       try {
         _resetHistory();
         await session.close();
-        session = await sessionCreator!();
+        await _openRestartSession();
         await _hooks.replayFailed(_engine(session), error);
       } catch (recoveryError) {
         // The replay's error is what the caller has to act on; a release
         // build is where a failed recovery shows, and edgeAiLog is silent
-        // there.
-        // ignore: avoid_print
-        print(
-          '[flutter_edge_ai] WARNING: InferenceChat.clearHistory could not '
-          'start over after a failed replay ($recoveryError); the chat has no '
-          'usable session.',
-        );
+        // there. A close during the replay is not a failure to report.
+        if (!_closed) {
+          // ignore: avoid_print
+          print(
+            '[flutter_edge_ai] WARNING: InferenceChat.clearHistory could not '
+            'start over after a failed replay ($recoveryError); the chat has '
+            'no usable session.',
+          );
+        }
       }
       Error.throwWithStackTrace(error, stack);
+    }
+  }
+
+  /// A new session for [_restart]; on a chat closed while it opened, the
+  /// session is closed and [StateError] thrown, so none is left open.
+  Future<void> _openRestartSession() async {
+    session = await sessionCreator!();
+    if (_closed) {
+      await session.close();
+      throw StateError(
+        'The chat was closed while clearHistory opened its session.',
+      );
     }
   }
 

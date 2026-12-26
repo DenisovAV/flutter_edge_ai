@@ -190,6 +190,7 @@ print(await branch.renderMessageIntoString(Message.user('Who am I?')));
 ```
 
 - `getTokenCount()`, `renderMessageIntoString` and `renderPrefaceIntoString` are an `UnsupportedError` where conversations share one native conversation; there a clone replays the history when it first sends.
+- On a model with linear attention state (Qwen3.5, LFM2) `Conversation.clone()` is a new conversation that replays the history; natively `Session.clone()` is an `UnsupportedError` there and on a model whose file could not be read to tell.
 - `ConversationConfig.chatTemplate` replaces the model's Jinja template for one conversation.
 - `Engine.createSession(SessionConfig)` is LiteRT-LM's low-level `Session`, under Kotlin's names: `runPrefill`, `runDecode`, `generateContent`, `generateContentStream`, `cancelProcess` (Swift's `cancel`), `clone`. Kotlin's and Swift's `runDecodeStream`, `runTextScoring`, `getBenchmarkInfo` and `isAlive` are not offered. Text only. LiteRT-LM puts the turn markers the bundle declares around the input, unless `SessionConfig(applyPromptTemplate: false)`. A bundle with only a Jinja template declares none, and the text must then hold them: Gemma 4 E2B answers nothing without them. `cancelProcess` ends the session: every later call but `close()` is a `StateError`. Refused on the PowerVR GPU and the MediaTek NPU.
 
@@ -229,7 +230,7 @@ final fast = await Engine.create(
 - Speculative decoding uses the bundle's multi-token-prediction drafter: check `(await readBundleInfo(modelPath)).hasMtpDrafter` before turning it on.
 - `ConversationConfig.speculativeDecoding` overrides it per conversation; each null field inherits the engine's. A conversation asking for mode on or adaptive on an engine whose mode is off is an `ArgumentError`: the drafter loads at engine create only. The NPU ignores the lenience.
 - `EngineConfig.selectedSignatures` compiles only the named signatures (for example `['prefill_128', 'decode']`; keep `verify` with speculative decoding). A name the model does not have is an `ArgumentError`.
-- LoRA: `ConversationConfig(loraConfig: LoraConfig(loraPath: ..., audioLoraPath: ...))` with `.tflite` adapter weights, on a model exported with LoRA input signatures. A conversation without an adapter on the same engine runs the base weights. Refused before the conversation exists: a missing file, a model whose `decode` signature has no LoRA inputs, an audio adapter on an engine that loaded no audio encoder, the NPU, a GPU_ARTISAN engine and the web.
+- LoRA: `ConversationConfig(loraConfig: LoraConfig(loraPath: ..., audioLoraPath: ...))` with `.tflite` adapter weights, on a model exported with LoRA input signatures. A conversation without an adapter on the same engine runs the base weights. Refused before the conversation exists: a missing file, a model whose `decode` signature has no LoRA inputs, an audio adapter on an engine that loaded no audio encoder, the NPU, a GPU_ARTISAN engine and the web. An adapter LiteRT-LM fails to activate is an `ArgumentError` with LiteRT-LM's error at the first conversation or session of an engine that uses the file, and at every later one.
 
 ```dart
 import 'package:litertlm_dart/litertlm_dart.dart';

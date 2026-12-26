@@ -190,7 +190,7 @@ print(await branch.renderMessageIntoString(Message.user('Who am I?')));
 ```
 
 - `getTokenCount()`, `renderMessageIntoString` and `renderPrefaceIntoString` are an `UnsupportedError` where conversations share one native conversation; there a clone replays the history when it first sends.
-- On a model with linear attention state (Qwen3.5, LFM2) `Conversation.clone()` is a new conversation that replays the history; natively `Session.clone()` is an `UnsupportedError` there and on a model whose file could not be read to tell.
+- Natively, on a model with linear attention state (Qwen3.5, LFM2) or one whose file could not be read to tell, `Conversation.clone()` is a new conversation that replays the messages (the visible replies, not their thoughts nor a message's own `extraContext`) and `Session.clone()` is an `UnsupportedError`. On the web both are `@litert-lm/core`'s clone.
 - `ConversationConfig.chatTemplate` replaces the model's Jinja template for one conversation.
 - `Engine.createSession(SessionConfig)` is LiteRT-LM's low-level `Session`, under Kotlin's names: `runPrefill`, `runDecode`, `generateContent`, `generateContentStream`, `cancelProcess` (Swift's `cancel`), `clone`. Kotlin's and Swift's `runDecodeStream`, `runTextScoring`, `getBenchmarkInfo` and `isAlive` are not offered. Text only. LiteRT-LM puts the turn markers the bundle declares around the input, unless `SessionConfig(applyPromptTemplate: false)`. A bundle with only a Jinja template declares none, and the text must then hold them: Gemma 4 E2B answers nothing without them. `cancelProcess` ends the session: every later call but `close()` is a `StateError`. Refused on the PowerVR GPU and the MediaTek NPU.
 

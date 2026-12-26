@@ -1,5 +1,5 @@
 ## 0.21.0+2
-- Clones on Qwen3.5 and LFM2: `Conversation.clone()` replays the messages, `Session.clone()` is refused.
+- Natively, on Qwen3.5, LFM2 and unreadable model files `Conversation.clone()` replays and `Session.clone()` is refused.
 - A LoRA adapter LiteRT-LM cannot activate is refused as an ArgumentError instead of crashing the process.
 
 ## 0.21.0+1

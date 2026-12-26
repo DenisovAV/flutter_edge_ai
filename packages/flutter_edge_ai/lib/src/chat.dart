@@ -2519,9 +2519,11 @@ class InferenceChat {
   ///
   /// Throws [StateError] on a closed chat. Called after [close], or when
   /// [close] lands while it waits for a rebuild, it changes nothing: no
-  /// session is opened and the history stays. When [close] lands while it
-  /// opens the new session or replays into it, the history is already
-  /// reset, and that session is closed before it throws.
+  /// session is opened and the history stays. When [close] lands later the
+  /// history is already reset: during the old session's close no session
+  /// is opened, and during the new session's open or the replay into it
+  /// that session is closed before it throws. A [close] while it starts
+  /// over after a failed replay rethrows the replay's error.
   Future<void> clearHistory({List<Message>? replayHistory}) async {
     // A rebuild in progress would replace the session after the restart.
     try {

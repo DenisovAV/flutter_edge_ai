@@ -186,7 +186,7 @@ void main() {
       }
       await opened.last.addEntered.future;
       await chat.close();
-      gate!.complete();
+      gate.complete();
 
       await expectLater(clearing, throwsStateError);
       expect(opened, hasLength(2));

@@ -17,7 +17,9 @@
 // on the same file activates the empty entry and dereferences a null pointer.
 // The engine activates an adapter once before its first use and refuses a
 // file that failed. Each case runs on a fresh engine; a crash kills the test
-// process. A variable set to a missing file fails the first test, naming it.
+// process. A variable set to a missing file fails the first test, naming it,
+// and skips the cases that need it. The engine runs at 1024 tokens; replies
+// are greedy where two are compared.
 @TestOn('vm')
 library;
 
@@ -38,26 +40,30 @@ void main() {
   final good = _env('LORA_GOOD_ADAPTER');
   final audioModel = _env('LORA_AUDIO_BASE_LITERTLM');
   final badAudio = _env('LORA_BAD_AUDIO_ADAPTER');
-  final missing = [
-    for (final (name, path) in [
-      ('LORA_BASE_LITERTLM', model),
-      ('LORA_BAD_ADAPTER', bad),
-      ('LORA_GOOD_ADAPTER', good),
-      ('LORA_AUDIO_BASE_LITERTLM', audioModel),
-      ('LORA_BAD_AUDIO_ADAPTER', badAudio),
-    ])
+  List<String> missingOf(List<(String, String?)> files) => [
+    for (final (name, path) in files)
       if (path != null && !File(path).existsSync()) '$name=$path',
   ];
+  final missingText = missingOf([
+    ('LORA_BASE_LITERTLM', model),
+    ('LORA_BAD_ADAPTER', bad),
+    ('LORA_GOOD_ADAPTER', good),
+  ]);
+  final missingAudio = missingOf([
+    ('LORA_AUDIO_BASE_LITERTLM', audioModel),
+    ('LORA_BAD_AUDIO_ADAPTER', badAudio),
+  ]);
+  final missing = [...missingText, ...missingAudio];
   final skip = model == null || bad == null || good == null
       ? 'LORA_BASE_LITERTLM, LORA_BAD_ADAPTER and LORA_GOOD_ADAPTER are not '
             'set'
-      : missing.isNotEmpty
-      ? 'missing: ${missing.join(', ')}'
+      : missingText.isNotEmpty
+      ? 'missing: ${missingText.join(', ')}'
       : null;
   final audioSkip = audioModel == null || badAudio == null
       ? 'LORA_AUDIO_BASE_LITERTLM and LORA_BAD_AUDIO_ADAPTER are not set'
-      : missing.isNotEmpty
-      ? 'missing: ${missing.join(', ')}'
+      : missingAudio.isNotEmpty
+      ? 'missing: ${missingAudio.join(', ')}'
       : null;
   final backend = Platform.environment['LORA_BACKEND'] == 'gpu'
       ? const Backend.gpu()
@@ -170,7 +176,7 @@ void main() {
     Future<void> Function()? between,
   ]) async {
     final c = await e.createConversation(
-      ConversationConfig(maxOutputTokens: 12, samplerConfig: greedy),
+      ConversationConfig(maxOutputTokens: 32, samplerConfig: greedy),
     );
     final first = (await c.sendMessage(Message.user('Name a color'))).text;
     await between?.call();
@@ -181,7 +187,16 @@ void main() {
 
   test('an open conversation without an adapter answers the same after a bad '
       'adapter was refused', () async {
-    final reference = await twoTurns(await engine());
+    // On an engine of its own, closed before the next is created.
+    final first = await Engine.create(
+      EngineConfig(modelPath: model!, backend: backend, maxNumTokens: 1024),
+    );
+    final List<String> reference;
+    try {
+      reference = await twoTurns(first);
+    } finally {
+      await first.close();
+    }
     final e = await engine();
     final turns = await twoTurns(
       e,
@@ -196,7 +211,7 @@ void main() {
     Future<String> reply(LoraConfig? lora) async {
       final c = await e.createConversation(
         ConversationConfig(
-          maxOutputTokens: 24,
+          maxOutputTokens: 32,
           samplerConfig: greedy,
           loraConfig: lora,
         ),
@@ -210,6 +225,8 @@ void main() {
     final adapted = await reply(LoraConfig(loraPath: good!));
     expect(adapted, isNotEmpty);
     expect(adapted, isNot(base));
+    // The adapter belongs to its conversation: the base weights answer after.
+    expect(await reply(null), base);
   }, skip: skip);
 
   test('an audio adapter that fails to activate is refused at the first '
@@ -237,7 +254,7 @@ void main() {
             allOf(
               contains('activation failed'),
               contains('Failed to create conversation'),
-              contains('LoRA'),
+              contains('lora.cc'),
             ),
           ),
     );

@@ -348,11 +348,17 @@ Checked before the conversation is created:
 - an adapter file that is not there, or a model without LoRA inputs, is an
   `ArgumentError`;
 - an NPU engine, a GPU_ARTISAN engine and the web take no adapter
-  (`UnsupportedError`).
-- an adapter LiteRT-LM fails to activate (for example its tensors do not fit
-  the model) is an `ArgumentError` at the first conversation or session of an
-  engine that uses the file, and at every later one: LiteRT-LM would crash on
-  its second use. So is a file that changes while it is activated.
+  (`UnsupportedError`);
+- an adapter whose activation fails is an `ArgumentError` with LiteRT-LM's
+  error at the first conversation or session of an engine that uses the file,
+  and at every later one: LiteRT-LM can crash on its next use. A text adapter
+  whose conversation LiteRT-LM cannot create gets LiteRT-LM's own error and is
+  tried again;
+- a file that changes while the engine activates or opens it is an
+  `ArgumentError` for that call; one rewritten with the same size within the
+  second after it activated (on Windows: in place, with the same size) is
+  refused on that engine, which would run the old weights. A change between
+  the last check and LiteRT-LM's own open of the file is not seen.
 
 LoRA on the CPU and the GPU needs no `EngineConfig.loraRank` or
 `audioLoraRank`. LiteRT-LM's own source refuses text LoRA; the native libraries

@@ -262,11 +262,12 @@ final class Session {
   /// (`litert_lm_session_clone`; on the web `Session.clone()`).
   ///
   /// Natively refused with an [UnsupportedError] on a model with linear
-  /// attention state (for example Qwen3.5, LFM2), and on one whose file could
-  /// not be read to tell: there LiteRT-LM 0.21.0's clone shares that state
-  /// with the source, so whichever of the two runs second continues from the
-  /// other's. `Conversation.clone()` replays the messages on such a model
-  /// instead.
+  /// attention state (for example Qwen3.5, LFM2): there LiteRT-LM 0.21.0's
+  /// clone shares that state with the source, so whichever of the two runs
+  /// second continues from the other's. `Conversation.clone()` replays the
+  /// messages on such a model instead. On a model whose file could not be
+  /// read to tell, the clone is the native one, and the load prints that it
+  /// shares that state with the source should the model keep any.
   Future<Session> clone() async {
     _check();
     if (_cloneRefusal case final why?) throw UnsupportedError(why);

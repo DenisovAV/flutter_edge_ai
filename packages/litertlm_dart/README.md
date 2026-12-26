@@ -272,10 +272,11 @@ calls.
 - Sessions are refused with an `UnsupportedError` on the PowerVR GPU and the
   MediaTek NPU.
 - Natively, `clone()` is refused with an `UnsupportedError` on a model with
-  linear attention state (for example Qwen3.5, LFM2) or one whose file could
-  not be read to tell: LiteRT-LM 0.21.0's session clone shares that state with
-  the source. On such a model, `Conversation.clone()` copies a conversation by
-  replaying its messages.
+  linear attention state (for example Qwen3.5, LFM2): LiteRT-LM 0.21.0's
+  session clone shares that state with the source. On such a model, and on
+  one whose file could not be read to tell, `Conversation.clone()` copies a
+  conversation by replaying its messages; `Session.clone()` on the latter is
+  the native clone, and the load prints a warning.
 - On the web there is no `generateContentStream`.
 
 ```dart

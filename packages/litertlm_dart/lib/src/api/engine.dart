@@ -311,8 +311,10 @@ class EngineHost {
     print(
       '[litertlm_dart] could not read whether this model keeps linear '
       'attention state ($cause): its conversations are rebuilt from full '
-      'messages after a stop or a full context, never rewound, and a clone '
-      'replays the messages.',
+      'messages after a stop or a full context, never rewound, and a '
+      'Conversation.clone() replays the messages. A Session.clone() is '
+      "LiteRT-LM's native clone, which on a model with linear attention state "
+      'shares that state with the source.',
     );
     return null;
   }
@@ -1166,25 +1168,21 @@ final class Engine {
   /// native clone.
   bool get _cloneByReplay => _linearAttentionState != false;
 
-  /// Why [Session.clone] is refused on this engine; null where it is not. On
-  /// a model with linear attention state, or one whose state could not be
-  /// read (as for [_cloneByReplay]), LiteRT-LM 0.21.0's
-  /// `litert_lm_session_clone` gives the clone the source's processed
-  /// context: when the two diverge, only the step is moved back, the
-  /// recurrent state is not, so whichever runs second continues from the
-  /// other's (measured on Qwen3.5 0.8B and LFM2.5 1.2B, macOS CPU).
-  String? get _sessionCloneRefusal => switch (_linearAttentionState) {
-    false => null,
-    true => _sessionCloneRefused(
-      'it keeps linear attention state, which LiteRT-LM 0.21.0\'s session '
-      'clone shares with the source',
-    ),
-    null => _sessionCloneRefused(
-      'whether it keeps linear attention state could not be read from its '
-      'file, and on a model that does, LiteRT-LM 0.21.0\'s session clone '
-      'shares that state with the source',
-    ),
-  };
+  /// Why [Session.clone] is refused on this engine; null where it is not.
+  /// Refused only on a model read as keeping linear attention state:
+  /// LiteRT-LM 0.21.0's `litert_lm_session_clone` gives the clone the
+  /// source's processed context, and when the two diverge only the step is
+  /// moved back, the recurrent state is not, so whichever runs second
+  /// continues from the other's (measured on Qwen3.5 0.8B and LFM2.5 1.2B,
+  /// macOS CPU). A model whose state could not be read keeps the native
+  /// clone, as up to 0.21.0+1; [EngineHost.linearAttentionState] says so when
+  /// the model loads.
+  String? get _sessionCloneRefusal => _linearAttentionState == true
+      ? _sessionCloneRefused(
+          'it keeps linear attention state, which LiteRT-LM 0.21.0\'s session '
+          'clone shares with the source',
+        )
+      : null;
 
   static String _sessionCloneRefused(String why) =>
       'Session.clone() is not supported on this model: $why, so whichever of '

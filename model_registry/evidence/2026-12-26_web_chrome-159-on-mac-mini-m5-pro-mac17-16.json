@@ -1,0 +1,40 @@
+{
+  "schema_version": 2,
+  "date": "2026-12-26",
+  "host": "web",
+  "device": "Chrome 159 on Mac mini (M5 Pro, Mac17,16)",
+  "commit": "78dcad611fac5a13140b4426eda3afadcd553105",
+  "packages": {
+    "flutter_edge_ai": "2.9.6",
+    "flutter_edge_ai_litertlm": "1.25.2",
+    "flutter_edge_ai_mediapipe": "2.0.0",
+    "flutter_edge_ai_speech": "0.8.1",
+    "litertlm_dart": "0.21.0+2"
+  },
+  "native": "flutter_edge_ai_litertlm@1.25.2+litertlm_dart@0.21.0+2",
+  "log_sha256": "259155ce1f22dc40c0a733e7434e2e968a78620e02e21269cf53be2bbc4766ea",
+  "log_url": null,
+  "file_check": "catalog_url",
+  "cells": {
+    "embeddinggemma-2-740m/generic": {
+      "gpu": [
+        "text to audio retrieval"
+      ]
+    },
+    "embeddinggemma-2-text-270m/generic": {
+      "gpu": [
+        "golden text vectors and ranking"
+      ]
+    },
+    "embeddinggemma-2-text-vision-440m/generic": {
+      "gpu": [
+        "text to image retrieval"
+      ]
+    },
+    "embeddinggemma-300m/seq256": {
+      "gpu": [
+        "embeds"
+      ]
+    }
+  }
+}

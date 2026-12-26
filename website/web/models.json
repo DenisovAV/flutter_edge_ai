@@ -217,8 +217,8 @@
       "web": {
        "gpu": {
         "status": "verified",
-        "source": "evidence/2026-12-25_web_chrome-159-on-mac-mini-m5-pro-mac17-16.json",
-        "note": "Chrome 159 on Mac mini (M5 Pro, Mac17,16), 2026-12-25, flutter_edge_ai_litertlm 1.25.2, litertlm_dart 0.21.0+1"
+        "source": "evidence/2026-12-26_web_chrome-159-on-mac-mini-m5-pro-mac17-16.json",
+        "note": "Chrome 159 on Mac mini (M5 Pro, Mac17,16), 2026-12-26, flutter_edge_ai_litertlm 1.25.2, litertlm_dart 0.21.0+2"
        }
       }
      }
@@ -604,8 +604,8 @@
       "web": {
        "gpu": {
         "status": "verified",
-        "source": "evidence/2026-12-25_web_chrome-159-on-mac-mini-m5-pro-mac17-16.json",
-        "note": "Chrome 159 on Mac mini (M5 Pro, Mac17,16), 2026-12-25, flutter_edge_ai_litertlm 1.25.2, litertlm_dart 0.21.0+1"
+        "source": "evidence/2026-12-26_web_chrome-159-on-mac-mini-m5-pro-mac17-16.json",
+        "note": "Chrome 159 on Mac mini (M5 Pro, Mac17,16), 2026-12-26, flutter_edge_ai_litertlm 1.25.2, litertlm_dart 0.21.0+2"
        }
       }
      }
@@ -997,8 +997,8 @@
       "web": {
        "gpu": {
         "status": "verified",
-        "source": "evidence/2026-12-25_web_chrome-159-on-mac-mini-m5-pro-mac17-16.json",
-        "note": "Chrome 159 on Mac mini (M5 Pro, Mac17,16), 2026-12-25, flutter_edge_ai_litertlm 1.25.2, litertlm_dart 0.21.0+1"
+        "source": "evidence/2026-12-26_web_chrome-159-on-mac-mini-m5-pro-mac17-16.json",
+        "note": "Chrome 159 on Mac mini (M5 Pro, Mac17,16), 2026-12-26, flutter_edge_ai_litertlm 1.25.2, litertlm_dart 0.21.0+2"
        }
       }
      }
@@ -1393,8 +1393,8 @@
       "web": {
        "gpu": {
         "status": "verified",
-        "source": "evidence/2026-12-25_web_chrome-159-on-mac-mini-m5-pro-mac17-16.json",
-        "note": "Chrome 159 on Mac mini (M5 Pro, Mac17,16), 2026-12-25, flutter_edge_ai_litertlm 1.25.2, litertlm_dart 0.21.0+1"
+        "source": "evidence/2026-12-26_web_chrome-159-on-mac-mini-m5-pro-mac17-16.json",
+        "note": "Chrome 159 on Mac mini (M5 Pro, Mac17,16), 2026-12-26, flutter_edge_ai_litertlm 1.25.2, litertlm_dart 0.21.0+2"
        },
        "cpu": {
         "status": "untested"

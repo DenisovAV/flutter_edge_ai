@@ -1,6 +1,5 @@
-## Unreleased
-- `Conversation.clone()` on Qwen3.5 and LFM2 no longer breaks the next reply of the copy or the original.
-- `Session.clone()` is an `UnsupportedError` on Qwen3.5, LFM2 and models whose file cannot be read.
+## 0.21.0+2
+- Natively, on Qwen3.5 and LFM2 `Conversation.clone()` replays and `Session.clone()` is refused.
 - A LoRA adapter LiteRT-LM cannot activate is refused as an ArgumentError instead of crashing the process.
 
 ## 0.21.0+1

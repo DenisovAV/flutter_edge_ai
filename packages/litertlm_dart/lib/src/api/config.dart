@@ -607,10 +607,11 @@ final class ConversationConfig {
   /// without LoRA inputs, an audio adapter without an audio encoder, an NPU
   /// engine and the web are refused. Natively, the first conversation or
   /// session of an engine with an adapter file activates it; an adapter
-  /// LiteRT-LM cannot activate (its tensors do not fit the model) is an
-  /// [ArgumentError] there and at every later conversation or session of
-  /// that engine with the file, because LiteRT-LM would crash on its second
-  /// use.
+  /// LiteRT-LM fails to activate (for example its tensors do not fit the
+  /// model) is an [ArgumentError] there and at every later conversation or
+  /// session of that engine with the file, because LiteRT-LM would crash on
+  /// its second use. A file that changes while it is activated is an
+  /// [ArgumentError] too.
   ///
   /// Measured with a text adapter on macOS arm64 (CPU and Metal) and Android
   /// (Galaxy S24, Adreno; Pixel 8a, Mali; GPU and CPU), through this API and

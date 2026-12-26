@@ -349,10 +349,10 @@ Checked before the conversation is created:
   `ArgumentError`;
 - an NPU engine, a GPU_ARTISAN engine and the web take no adapter
   (`UnsupportedError`).
-- an adapter LiteRT-LM cannot activate (its tensors do not fit the model) is
-  an `ArgumentError` at the first conversation or session of an engine that
-  uses the file, and at every later one: LiteRT-LM would crash on its second
-  use.
+- an adapter LiteRT-LM fails to activate (for example its tensors do not fit
+  the model) is an `ArgumentError` at the first conversation or session of an
+  engine that uses the file, and at every later one: LiteRT-LM would crash on
+  its second use. So is a file that changes while it is activated.
 
 LoRA on the CPU and the GPU needs no `EngineConfig.loraRank` or
 `audioLoraRank`. LiteRT-LM's own source refuses text LoRA; the native libraries

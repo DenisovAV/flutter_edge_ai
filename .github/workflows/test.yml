@@ -550,6 +550,16 @@ jobs:
           test/ffi/windows_std_handles_windows_test.dart
           test/hook/macos_companions_test.dart
 
+      # The LoRA guard reads a file's volume and index on Windows.
+      - name: Test the LoRA activation guard on Windows
+        working-directory: packages/litertlm_dart
+        run: >-
+          dart test
+          test/api/conversation_lora_test.dart
+          test/api/windows_file_identity_test.dart
+          test/api/lora_activation_guard_windows_test.dart
+          test/ffi/activate_lora_client_test.dart
+
       # dart run, then dart build cli with the bundle moved away and run from
       # C:\ (a Windows AOT build once dropped what the lookup needs).
       - name: litertlm_dart loads in plain Dart (dart run, moved dart build cli)

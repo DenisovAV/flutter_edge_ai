@@ -348,11 +348,26 @@ Checked before the conversation is created:
 - an adapter file that is not there, or a model without LoRA inputs, is an
   `ArgumentError`;
 - an NPU engine, a GPU_ARTISAN engine and the web take no adapter
-  (`UnsupportedError`).
-- an adapter LiteRT-LM cannot activate (its tensors do not fit the model) is
-  an `ArgumentError` at the first conversation or session of an engine that
-  uses the file, and at every later one: LiteRT-LM would crash on its second
-  use.
+  (`UnsupportedError`);
+- an adapter whose activation fails is an `ArgumentError` with LiteRT-LM's
+  error at the first conversation or session of an engine that uses the file,
+  and at every later one: LiteRT-LM can crash on its next use. A text adapter
+  whose conversation LiteRT-LM cannot create gets LiteRT-LM's own error and is
+  tried again;
+- a file that changes while the engine activates or opens it is an
+  `ArgumentError` for that call; one rewritten with the same size within the
+  second after it activated (on Windows: in place, with the same size) is
+  refused on that engine, which would run the old weights, and so is a file
+  that changes while the engine opens it and whose create fails (by its path
+  when it is gone after that failure). A change
+  between the last check and LiteRT-LM's own open of the file, or a
+  same-second rewrite of a file renamed after it activated, is not seen. On
+  Windows a file is told apart as LiteRT-LM does (volume, file index, size);
+  elsewhere by size and modification second, so another file of the same
+  size modified in the same second is refused with a refused one. On Windows
+  a file whose identity cannot be read is a `FileSystemException` before its
+  activation (one it cannot even stat is not a file); after LiteRT-LM failed
+  on it, its path is refused on that engine.
 
 LoRA on the CPU and the GPU needs no `EngineConfig.loraRank` or
 `audioLoraRank`. LiteRT-LM's own source refuses text LoRA; the native libraries

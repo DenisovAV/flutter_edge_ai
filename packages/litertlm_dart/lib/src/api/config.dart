@@ -606,11 +606,27 @@ final class ConversationConfig {
   /// before the conversation is created: a file that does not exist, a model
   /// without LoRA inputs, an audio adapter without an audio encoder, an NPU
   /// engine and the web are refused. Natively, the first conversation or
-  /// session of an engine with an adapter file activates it; an adapter
-  /// LiteRT-LM cannot activate (its tensors do not fit the model) is an
-  /// [ArgumentError] there and at every later conversation or session of
-  /// that engine with the file, because LiteRT-LM would crash on its second
-  /// use.
+  /// session of an engine with an adapter file activates it. An adapter
+  /// whose activation fails is an [ArgumentError] carrying LiteRT-LM's error,
+  /// there and at every later conversation or session of that engine with the
+  /// file, because LiteRT-LM can crash on its next use; a text adapter whose
+  /// conversation LiteRT-LM cannot create gets LiteRT-LM's own error and is
+  /// tried again next time. A file that changes while the engine activates or
+  /// opens it is an [ArgumentError] for that call, and one rewritten with the
+  /// same size within the second after it activated (on Windows: in place,
+  /// with the same size) is refused on that engine, as LiteRT-LM would run
+  /// the weights it activated before; a file that changes while the engine
+  /// opens it and whose create fails is refused on that engine too, by its
+  /// path when it is gone after that failure. A change
+  /// between the last check and LiteRT-LM's own open of the file, or a
+  /// same-second rewrite of a file renamed after it activated, is not seen.
+  /// The engine tells files apart as LiteRT-LM does on Windows (volume, file
+  /// index and size); elsewhere by size and modification second, so another
+  /// file of the same size modified in the same second is refused with one.
+  /// On Windows a file whose identity cannot be read is a
+  /// [FileSystemException] before its activation (one it cannot even stat is
+  /// not a file); after LiteRT-LM failed on it, its path is refused on that
+  /// engine.
   ///
   /// Measured with a text adapter on macOS arm64 (CPU and Metal) and Android
   /// (Galaxy S24, Adreno; Pixel 8a, Mali; GPU and CPU), through this API and

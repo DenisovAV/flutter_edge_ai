@@ -785,9 +785,19 @@ _createConversationOffMainIsolate({
   });
 }
 
+/// What a LoRA activation counts its throwaway conversation's tokens with:
+/// [conversationTokenCountOffMainIsolate], which runs the count on a spawned
+/// isolate; tests, which have no native library behind the call, replace it.
+@visibleForTesting
+Future<String?> Function({
+  required int conversationAddr,
+  required LiteRtLmLibrary library,
+})
+conversationTokenCountOff = conversationTokenCountOffMainIsolate;
+
 /// Calls `litert_lm_conversation_get_token_count` on a spawned isolate and
 /// returns its failure, or null; see `LiteRtLmFfiClient.activateLora`.
-Future<String?> _tokenCountOffMainIsolate({
+Future<String?> conversationTokenCountOffMainIsolate({
   required int conversationAddr,
   required LiteRtLmLibrary library,
 }) {
@@ -3259,33 +3269,65 @@ class LiteRtLmFfiClient {
     );
   }
 
-  /// Activates [loraPath] and [audioLoraPath] on this engine with a
-  /// throwaway conversation and deletes it: LiteRT-LM activates an audio
-  /// adapter when a conversation is created, and a text adapter at the
-  /// conversation's first use, which counting its tokens is. Throws what
-  /// LiteRT-LM reports when an adapter does not activate.
-  Future<void> activateLora({
+  /// Activates one adapter, [loraPath] or [audioLoraPath] (the other null),
+  /// on this engine with a throwaway conversation and deletes it: LiteRT-LM
+  /// activates an audio adapter when a conversation is created, and a text
+  /// adapter at the conversation's first use, which counting its tokens is.
+  ///
+  /// Returns LiteRT-LM's failure to activate the adapter, or null when it
+  /// activated: for an audio adapter a failed create, for a text adapter a
+  /// failed count. LiteRT-LM may then keep an id for the file that it cannot
+  /// use again. Throws anything else, among it a failed create of a text
+  /// adapter's conversation, after which LiteRT-LM has not activated the
+  /// adapter, so a retry is safe. A failure to close the throwaway
+  /// conversation is printed, so it never hides the activation's outcome.
+  Future<({LiteRtLmNativeException error, StackTrace stack})?> activateLora({
     String? loraPath,
     String? audioLoraPath,
     required Sampler sampling,
   }) async {
-    final probe = await createConversationHandle(
-      sampling: sampling,
-      samplingExplicit: false,
-      multimodalOrder: MediaOrder.imagesAudioText,
-      filterChannelContent: false,
-      extras: ConversationExtras(
-        loraPath: loraPath,
-        audioLoraPath: audioLoraPath,
-      ),
-    );
+    if ((loraPath == null) == (audioLoraPath == null)) {
+      throw ArgumentError('activateLora activates one adapter at a time');
+    }
+    final LiteRtLmConversationHandle probe;
     try {
-      if (loraPath != null) {
-        probe._assertOpen();
+      // No messages, system message or tools: a create that prefills would
+      // activate a text adapter inside the create, where its failure is not
+      // told from a failed create.
+      probe = await createConversationHandle(
+        sampling: sampling,
+        samplingExplicit: false,
+        multimodalOrder: MediaOrder.imagesAudioText,
+        filterChannelContent: false,
+        extras: ConversationExtras(
+          loraPath: loraPath,
+          audioLoraPath: audioLoraPath,
+        ),
+      );
+    } on LiteRtLmNativeException catch (e, stack) {
+      if (audioLoraPath != null) return (error: e, stack: stack);
+      rethrow;
+    }
+    try {
+      if (loraPath == null) return null;
+      probe._assertOpen();
+      try {
         await _activateTextLoraOn(probe._conversation!);
+      } on LiteRtLmNativeException catch (e, stack) {
+        return (error: e, stack: stack);
       }
+      return null;
     } finally {
-      await probe.close();
+      try {
+        await probe.close();
+      } on Object catch (e, stack) {
+        // ignore: avoid_print
+        print(
+          '[litertlm_dart] WARNING: the conversation that activated the LoRA '
+          'adapter ${loraPath ?? audioLoraPath} could not be closed: $e\n'
+          '$stack',
+        );
+      }
     }
   }
 
@@ -3299,7 +3341,7 @@ class LiteRtLmFfiClient {
       _guardCreate(
         () => _protectNativeMutex(() async {
           _liveBindingsFor(conv);
-          final failure = await _tokenCountOffMainIsolate(
+          final failure = await conversationTokenCountOff(
             conversationAddr: conv.address,
             library: _library,
           );

@@ -1497,15 +1497,24 @@ final class Engine {
   /// failed to activate one ([LoraActivationGuard]).
   Future<void> _activateLora(LoraConfig lora) => _loraGuard.activate(
     lora,
-    ({loraPath, audioLoraPath}) => _withLoraRefusal(
-      lora,
-      () => _client.activateLora(
+    ({loraPath, audioLoraPath}) => _withLoraRefusal(lora, () async {
+      final failure = await _client.activateLora(
         loraPath: loraPath,
         audioLoraPath: audioLoraPath,
         sampling: samplerFor(null, _client.bundleSampler),
-      ),
-    ),
+      );
+      // A libLiteRtLm without text LoRA is refused for what it is.
+      if (failure case (
+        :final error,
+        :final stack,
+      ) when '$error'.contains(_loraNotSupported)) {
+        Error.throwWithStackTrace(error, stack);
+      }
+      return failure;
+    }),
   );
+
+  static const _loraNotSupported = 'Lora is not supported';
 
   /// Runs [open], and turns the refusal of a libLiteRtLm built without text
   /// LoRA (LiteRT-LM's public source: "Lora is not supported.") into an
@@ -1517,7 +1526,7 @@ final class Engine {
     try {
       return await open();
     } on Object catch (e, stack) {
-      if (lora == null || !'$e'.contains('Lora is not supported')) rethrow;
+      if (lora == null || !'$e'.contains(_loraNotSupported)) rethrow;
       Error.throwWithStackTrace(
         UnsupportedError(
           'This libLiteRtLm cannot load a text LoRA ("Lora is not '

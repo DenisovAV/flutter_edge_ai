@@ -27,15 +27,21 @@ class _LoraClient extends LiteRtLmFfiClient {
   final extras = <ConversationExtras>[];
   final failing = <String>{};
 
-  /// The adapters of each activation, and its delay.
+  /// Files whose activation throws a LiteRT-LM error, as a failed create of
+  /// a text adapter's conversation does: not an activation failure.
+  final throwing = <String>{};
+
+  /// The adapters of each activation, its delay, and what runs while it
+  /// runs.
   final activations = <(String?, String?)>[];
   Future<void> activationDelay = Future.value();
+  void Function(String path)? duringActivation;
 
   /// Sessions created.
   var sessions = 0;
 
   @override
-  Future<void> activateLora({
+  Future<({Object error, StackTrace stack})?> activateLora({
     String? loraPath,
     String? audioLoraPath,
     required Sampler sampling,
@@ -43,15 +49,24 @@ class _LoraClient extends LiteRtLmFfiClient {
     activations.add((loraPath, audioLoraPath));
     await activationDelay;
     if (createError case final error?) throw error;
-    for (final path in [loraPath, audioLoraPath]) {
-      if (failing.contains(path)) {
-        throw LiteRtLmNativeException(
-          'litert_lm_conversation_get_token_count failed with UNKNOWN: '
-          'lora.cc:135 for $path',
-        );
-      }
+    final path = (loraPath ?? audioLoraPath)!;
+    duringActivation?.call(path);
+    if (throwing.contains(path)) {
+      throw LiteRtLmNativeException('Failed to create conversation for $path');
     }
+    if (failing.contains(path)) return _activationFailure(path);
+    return null;
   }
+
+  /// A failure as the token count reports it, with a stack that names this
+  /// function.
+  ({Object error, StackTrace stack}) _activationFailure(String path) => (
+    error: LiteRtLmNativeException(
+      'litert_lm_conversation_get_token_count failed with UNKNOWN: '
+      'lora.cc:135 for $path',
+    ),
+    stack: StackTrace.current,
+  );
 
   @override
   Future<int> createSession(SessionSettings settings) async => ++sessions;
@@ -388,7 +403,7 @@ void main() {
           .having(
             (e) => '${e.message}',
             'message',
-            allOf(contains('could not be activated'), contains(failed)),
+            allOf(contains('activation failed'), contains(failed)),
           );
 
   test('an adapter that fails to activate is refused by every later '
@@ -417,25 +432,36 @@ void main() {
     expect(client.extras, isEmpty);
     expect(client.sessions, 0);
 
-    // Another spelling of the file, and a copy written in the same second,
-    // are refused: LiteRT-LM may take them for the same file.
-    final link = '${dir.path}/link.tflite';
-    Link(link).createSync(adapter);
-    await expectLater(
-      engine.createConversation(
-        ConversationConfig(loraConfig: LoraConfig(loraPath: link)),
-      ),
-      throwsA(refused('loraPath', link, 'lora.cc:135 for $adapter')),
-    );
+    // Another spelling of the file is refused (a symbolic link needs a
+    // privilege on Windows).
+    if (!Platform.isWindows) {
+      final link = '${dir.path}/link.tflite';
+      Link(link).createSync(adapter);
+      await expectLater(
+        engine.createConversation(
+          ConversationConfig(loraConfig: LoraConfig(loraPath: link)),
+        ),
+        throwsA(refused('loraPath', link, 'lora.cc:135 for $adapter')),
+      );
+    }
+    // A copy written in the same second is refused where LiteRT-LM may take
+    // it for the same file; on Windows a copy has its own creation time and
+    // file index, so it is tried.
     final copy = '${dir.path}/copy.tflite';
     File(copy).writeAsBytesSync(File(adapter).readAsBytesSync());
     File(copy).setLastModifiedSync(File(adapter).lastModifiedSync());
-    await expectLater(
-      engine.createConversation(
-        ConversationConfig(loraConfig: LoraConfig(loraPath: copy)),
-      ),
-      throwsA(refused('loraPath', copy, 'lora.cc:135 for $adapter')),
+    final copyConfig = ConversationConfig(
+      loraConfig: LoraConfig(loraPath: copy),
     );
+    if (Platform.isWindows) {
+      await (await engine.createConversation(copyConfig)).close();
+      client.extras.clear();
+    } else {
+      await expectLater(
+        engine.createConversation(copyConfig),
+        throwsA(refused('loraPath', copy, 'lora.cc:135 for $adapter')),
+      );
+    }
 
     // Another file is activated and created; so is this path once the file
     // is rewritten with another size.
@@ -544,5 +570,145 @@ void main() {
     await expectLater(engine.createConversation(config), throwsStateError);
     await expectLater(engine.createConversation(config), throwsStateError);
     expect(client.activations, hasLength(2));
+  });
+
+  test('a refusal keeps the failure\'s stack', () async {
+    final client = _LoraClient()..failing.add(adapter);
+    final engine = engineForTest(client, modelPath: loraModel);
+    final config = ConversationConfig(
+      loraConfig: LoraConfig(loraPath: adapter),
+    );
+    try {
+      await engine.createConversation(config);
+      fail('not refused');
+    } on ArgumentError catch (_, stack) {
+      expect('$stack', contains('_activationFailure'));
+    }
+  });
+
+  test('a LiteRT-LM error thrown by the activation (a failed create of a '
+      'text adapter\'s conversation) refuses nothing', () async {
+    final client = _LoraClient()..throwing.add(adapter);
+    final engine = engineForTest(client, modelPath: loraModel);
+    final config = ConversationConfig(
+      loraConfig: LoraConfig(loraPath: adapter),
+    );
+    final created = throwsA(
+      isA<LiteRtLmNativeException>().having(
+        (e) => '$e',
+        'message',
+        contains('Failed to create conversation for $adapter'),
+      ),
+    );
+    await expectLater(engine.createConversation(config), created);
+    await expectLater(engine.createConversation(config), created);
+    expect(client.activations, hasLength(2));
+    client.throwing.clear();
+    await (await engine.createConversation(config)).close();
+    expect(client.extras, hasLength(1));
+  });
+
+  test('a file refused as an audio adapter is still tried as a text '
+      'adapter', () async {
+    final client = _LoraClient()..failing.add(adapter);
+    final engine = engineForTest(
+      client,
+      modelPath: loraModel,
+      audioBackend: const Backend.cpu(),
+    );
+    await expectLater(
+      engine.createConversation(
+        ConversationConfig(loraConfig: LoraConfig(audioLoraPath: adapter)),
+      ),
+      throwsA(refused('audioLoraPath', adapter, 'lora.cc:135 for $adapter')),
+    );
+    client.failing.clear();
+    await (await engine.createConversation(
+      ConversationConfig(loraConfig: LoraConfig(loraPath: adapter)),
+    )).close();
+    expect(client.activations, [(null, adapter), (adapter, null)]);
+  });
+
+  test('a file that changes while it is activated is refused, and tried '
+      'again once it is stable', () async {
+    final client = _LoraClient();
+    final engine = engineForTest(client, modelPath: loraModel);
+    final config = ConversationConfig(
+      loraConfig: LoraConfig(loraPath: adapter),
+    );
+    client.duringActivation = (path) =>
+        File(path).writeAsBytesSync([...File(path).readAsBytesSync(), 9]);
+    await expectLater(
+      engine.createConversation(config),
+      throwsA(
+        isA<ArgumentError>()
+            .having((e) => e.name, 'name', 'loraPath')
+            .having((e) => '${e.message}', 'message', contains('changed')),
+      ),
+    );
+    expect(client.extras, isEmpty);
+    client.duringActivation = null;
+    await (await engine.createConversation(config)).close();
+    expect(client.activations, hasLength(2));
+    expect(client.extras, hasLength(1));
+  });
+
+  test('an adapter that changes while the next one is activated is read '
+      'again before the create and refused', () async {
+    final audio = '${dir.path}/audio_lora.tflite';
+    File(audio).writeAsBytesSync([0, 1]);
+    final client = _LoraClient();
+    final engine = engineForTest(
+      client,
+      modelPath: loraModel,
+      audioBackend: const Backend.cpu(),
+    );
+    client.duringActivation = (path) {
+      if (path == audio) {
+        File(adapter).writeAsBytesSync([...File(adapter).readAsBytesSync(), 9]);
+      }
+    };
+    await expectLater(
+      engine.createConversation(
+        ConversationConfig(
+          loraConfig: LoraConfig(loraPath: adapter, audioLoraPath: audio),
+        ),
+      ),
+      throwsA(
+        isA<ArgumentError>()
+            .having((e) => e.name, 'name', 'loraPath')
+            .having((e) => '${e.message}', 'message', contains('changed')),
+      ),
+    );
+    expect(client.extras, isEmpty);
+  });
+
+  test('a file that changes while it fails to activate is refused as it '
+      'was and as it is', () async {
+    final client = _LoraClient()..failing.add(adapter);
+    final engine = engineForTest(client, modelPath: loraModel);
+    final before = File(adapter).statSync();
+    client.duringActivation = (path) {
+      File(path).writeAsBytesSync([...File(path).readAsBytesSync(), 9]);
+      File(
+        path,
+      ).setLastModifiedSync(before.modified.add(const Duration(seconds: 5)));
+    };
+    final config = ConversationConfig(
+      loraConfig: LoraConfig(loraPath: adapter),
+    );
+    await expectLater(
+      engine.createConversation(config),
+      throwsA(refused('loraPath', adapter, 'lora.cc:135 for $adapter')),
+    );
+    client
+      ..duringActivation = null
+      ..failing.clear();
+    // The file as it is now was refused too, without a second activation.
+    await expectLater(
+      engine.createConversation(config),
+      throwsA(refused('loraPath', adapter, 'lora.cc:135 for $adapter')),
+    );
+    expect(client.activations, hasLength(1));
   });
 }

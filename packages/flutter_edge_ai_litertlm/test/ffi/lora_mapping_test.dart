@@ -19,11 +19,11 @@ class _Client extends LiteRtLmFfiClient {
 
   /// No native engine behind it, so nothing to activate.
   @override
-  Future<void> activateLora({
+  Future<({Object error, StackTrace stack})?> activateLora({
     String? loraPath,
     String? audioLoraPath,
     required Sampler sampling,
-  }) async {}
+  }) async => null;
 
   @override
   Future<LiteRtLmConversationHandle> createConversationHandle({

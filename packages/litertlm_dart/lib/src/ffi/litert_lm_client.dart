@@ -785,9 +785,19 @@ _createConversationOffMainIsolate({
   });
 }
 
+/// How a LoRA activation's token count reaches its spawned isolate:
+/// [conversationTokenCountOffMainIsolate], replaced by tests, which have no
+/// native library behind the call.
+@visibleForTesting
+Future<String?> Function({
+  required int conversationAddr,
+  required LiteRtLmLibrary library,
+})
+conversationTokenCountOff = conversationTokenCountOffMainIsolate;
+
 /// Calls `litert_lm_conversation_get_token_count` on a spawned isolate and
 /// returns its failure, or null; see `LiteRtLmFfiClient.activateLora`.
-Future<String?> _tokenCountOffMainIsolate({
+Future<String?> conversationTokenCountOffMainIsolate({
   required int conversationAddr,
   required LiteRtLmLibrary library,
 }) {
@@ -3259,33 +3269,58 @@ class LiteRtLmFfiClient {
     );
   }
 
-  /// Activates [loraPath] and [audioLoraPath] on this engine with a
+  /// Activates [loraPath] or [audioLoraPath] on this engine with a
   /// throwaway conversation and deletes it: LiteRT-LM activates an audio
   /// adapter when a conversation is created, and a text adapter at the
-  /// conversation's first use, which counting its tokens is. Throws what
-  /// LiteRT-LM reports when an adapter does not activate.
-  Future<void> activateLora({
+  /// conversation's first use, which counting its tokens is.
+  ///
+  /// Returns LiteRT-LM's failure to activate the adapter, with its stack, or
+  /// null when it activated: for an audio adapter a failed create, for a text
+  /// adapter a failed count. LiteRT-LM has then given the file an id it
+  /// cannot use again. Throws anything else, among it a failed create of a
+  /// text adapter's conversation, after which LiteRT-LM keeps no id for the
+  /// file. A failure to delete the throwaway conversation is printed, so it
+  /// never hides the activation's outcome.
+  Future<({Object error, StackTrace stack})?> activateLora({
     String? loraPath,
     String? audioLoraPath,
     required Sampler sampling,
   }) async {
-    final probe = await createConversationHandle(
-      sampling: sampling,
-      samplingExplicit: false,
-      multimodalOrder: MediaOrder.imagesAudioText,
-      filterChannelContent: false,
-      extras: ConversationExtras(
-        loraPath: loraPath,
-        audioLoraPath: audioLoraPath,
-      ),
-    );
+    final LiteRtLmConversationHandle probe;
     try {
-      if (loraPath != null) {
-        probe._assertOpen();
+      probe = await createConversationHandle(
+        sampling: sampling,
+        samplingExplicit: false,
+        multimodalOrder: MediaOrder.imagesAudioText,
+        filterChannelContent: false,
+        extras: ConversationExtras(
+          loraPath: loraPath,
+          audioLoraPath: audioLoraPath,
+        ),
+      );
+    } on LiteRtLmNativeException catch (e, stack) {
+      if (audioLoraPath != null) return (error: e, stack: stack);
+      rethrow;
+    }
+    try {
+      if (loraPath == null) return null;
+      probe._assertOpen();
+      try {
         await _activateTextLoraOn(probe._conversation!);
+      } on LiteRtLmNativeException catch (e, stack) {
+        return (error: e, stack: stack);
       }
+      return null;
     } finally {
-      await probe.close();
+      try {
+        await probe.close();
+      } on Object catch (e) {
+        // ignore: avoid_print
+        print(
+          '[litertlm_dart] WARNING: the conversation that activated a LoRA '
+          'adapter could not be deleted: $e',
+        );
+      }
     }
   }
 
@@ -3299,7 +3334,7 @@ class LiteRtLmFfiClient {
       _guardCreate(
         () => _protectNativeMutex(() async {
           _liveBindingsFor(conv);
-          final failure = await _tokenCountOffMainIsolate(
+          final failure = await conversationTokenCountOff(
             conversationAddr: conv.address,
             library: _library,
           );

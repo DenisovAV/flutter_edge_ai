@@ -182,6 +182,28 @@ void main() {
     expect(activations, [good]);
   });
 
+  test('a create that fails while a file\'s directory is gone refuses that '
+      'path when they are there again', () async {
+    Directory('${dir.path}/sub').createSync();
+    final good = file('sub/good.tflite', 'vol:1:idx:0:7:size:0:3');
+    expect(await open(LoraConfig(loraPath: good)), 1);
+    await expectLater(
+      open(
+        LoraConfig(loraPath: good),
+        during: () => Directory('${dir.path}/sub').deleteSync(recursive: true),
+        failure: LiteRtLmNativeException('engine.cc:9 create failed'),
+      ),
+      refused(good, 'no file is there'),
+    );
+    Directory('${dir.path}/sub').createSync();
+    file('sub/good.tflite', 'vol:1:idx:0:7:size:0:3');
+    await expectLater(
+      open(LoraConfig(loraPath: good)),
+      refused(good, 'engine.cc:9'),
+    );
+    expect(activations, [good]);
+  });
+
   test('a create that fails while neither file can be read refuses both '
       'paths', () async {
     final text = file('text.tflite', 'vol:1:idx:0:1:size:0:3');

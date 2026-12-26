@@ -1,7 +1,13 @@
 // Native only: the web engine refuses LoRA adapters.
 import 'dart:async';
 import 'dart:io'
-    show File, FileStat, FileSystemEntityType, FileSystemException, Platform;
+    show
+        Directory,
+        File,
+        FileStat,
+        FileSystemEntityType,
+        FileSystemException,
+        Platform;
 
 import 'package:meta/meta.dart' show visibleForTesting;
 
@@ -289,17 +295,32 @@ final class _FileReader {
     try {
       return '$name|${File(path).resolveSymbolicLinksSync()}';
     } on FileSystemException {
-      // A file that is gone: its directory resolved, so a path refused while
-      // the file was gone is the same place once a file is there again.
-      final file = File(path).absolute;
+      return '$name|${_resolveGone(File(path).absolute.path)}';
+    }
+  }
+
+  /// [path], whose file realpath cannot resolve, through its nearest
+  /// ancestor that resolves: a path refused while its file (or directory)
+  /// is gone is the same place once it is there again.
+  static String _resolveGone(String path) {
+    var ancestor = Directory(path).parent;
+    while (true) {
       try {
-        return '$name|${file.parent.resolveSymbolicLinksSync()}'
-            '${Platform.pathSeparator}${file.uri.pathSegments.last}';
+        final resolved = ancestor.resolveSymbolicLinksSync();
+        final rest = path
+            .substring(ancestor.path.length)
+            .replaceFirst(RegExp(r'^[\\/]+'), '');
+        final sep = Platform.pathSeparator;
+        return resolved.endsWith(sep) || resolved.endsWith('/')
+            ? '$resolved$rest'
+            : '$resolved$sep$rest';
       } on FileSystemException {
-        // A path realpath cannot resolve (an Android /proc/self/fd link to a
-        // file outside the app) is only never trusted as activated across
-        // spellings, and refused by path as written.
-        return '$name|${file.path}';
+        final up = ancestor.parent;
+        // A path no ancestor of which resolves (an Android /proc/self/fd link
+        // to a file outside the app) is only never trusted as activated
+        // across spellings, and refused by path as written.
+        if (up.path == ancestor.path) return path;
+        ancestor = up;
       }
     }
   }

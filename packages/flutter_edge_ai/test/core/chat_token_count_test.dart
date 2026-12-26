@@ -1789,9 +1789,10 @@ void main() {
         await chat.close();
         await _settle();
         expect(sessionClosedAtDone, isTrue);
-        // The chat may still be used to start over; it only has no events.
-        await chat.clearHistory();
+        // A closed chat does not start over: no new session, no event.
+        await expectLater(chat.clearHistory(), throwsStateError);
         await _settle();
+        expect(sessions, hasLength(1));
         expect(_watchOf(chat).events, isEmpty);
       });
 

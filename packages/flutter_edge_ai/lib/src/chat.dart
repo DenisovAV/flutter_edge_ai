@@ -2514,8 +2514,16 @@ class InferenceChat {
   ///
   /// When it ends, sends a [ChatContextWindowChangeKind.cleared] snapshot
   /// to [contextWindowChanges] (after the replay, when there is one), also
-  /// when the window still starts at 0, and also when it throws: the
-  /// history is reset before anything that can fail.
+  /// when the window still starts at 0, and also when it throws on an open
+  /// chat: the history is reset before anything that can fail.
+  ///
+  /// Throws [StateError] on a closed chat. Called after [close], or when
+  /// [close] lands while it waits for a rebuild, it changes nothing: no
+  /// session is opened and the history stays. When [close] lands later the
+  /// history is already reset: during the old session's close no session
+  /// is opened, and during the new session's open or the replay into it
+  /// that session is closed before it throws. A [close] while it starts
+  /// over after a failed replay rethrows the replay's error.
   Future<void> clearHistory({List<Message>? replayHistory}) async {
     // A rebuild in progress would replace the session after the restart.
     try {
@@ -2523,6 +2531,7 @@ class InferenceChat {
     } catch (_) {
       // Its error is the call's that started it; the clear starts over.
     }
+    if (_closed) throw _ChatClosedError('The chat is closed.');
     _resetHistory();
     try {
       await _restart(replayHistory);
@@ -2534,7 +2543,7 @@ class InferenceChat {
   /// [clearHistory] after the history was reset.
   Future<void> _restart(List<Message>? replayHistory) async {
     await session.close();
-    session = await sessionCreator!();
+    await _openRestartSession();
     _failedRebuild = null;
     if (replayHistory == null) return;
     try {
@@ -2542,6 +2551,8 @@ class InferenceChat {
         await addQueryChunk(message);
       }
       await _hooks.replayFinished(_engine(session));
+      // close() closed the session the replay went into.
+      _throwIfClosedDuringReplay();
       // The replayed messages are history, not a turn being queued: a later
       // trim may drop them and a failed turn does not take them back.
       // The replay stages every message as one turn, which no trim drops,
@@ -2549,11 +2560,15 @@ class InferenceChat {
       _stagedFrom = null;
       _replayUnsent = _prefixes.isNotEmpty || _modelHistory.isNotEmpty;
     } catch (error, stack) {
+      // A closed chat does not start over: close() closed the session.
+      _throwIfClosedDuringReplay();
       try {
         _resetHistory();
         await session.close();
-        session = await sessionCreator!();
+        await _openRestartSession();
         await _hooks.replayFailed(_engine(session), error);
+      } on _ChatClosedError {
+        // Closed while it started over; the session is closed.
       } catch (recoveryError) {
         // The replay's error is what the caller has to act on; a release
         // build is where a failed recovery shows, and edgeAiLog is silent
@@ -2566,6 +2581,28 @@ class InferenceChat {
         );
       }
       Error.throwWithStackTrace(error, stack);
+    }
+  }
+
+  void _throwIfClosedDuringReplay() {
+    if (_closed) {
+      throw _ChatClosedError(
+        'The chat was closed while clearHistory replayed its history.',
+      );
+    }
+  }
+
+  /// A new session for [_restart], none on a chat closed meanwhile; on a
+  /// chat closed while it opened, the session is closed and [StateError]
+  /// thrown, so none is left open.
+  Future<void> _openRestartSession() async {
+    if (_closed) throw _ChatClosedError('The chat is closed.');
+    session = await sessionCreator!();
+    if (_closed) {
+      await session.close();
+      throw _ChatClosedError(
+        'The chat was closed while clearHistory opened its session.',
+      );
     }
   }
 
@@ -3131,4 +3168,10 @@ enum ChatContextWindowChangeKind {
 final class _NoSessionError extends StateError {
   _NoSessionError()
     : super('This chat has no session yet: call initSession() first.');
+}
+
+/// The [StateError] of a call on a closed [InferenceChat], told apart from
+/// an engine's own [StateError] where only a close is not worth reporting.
+final class _ChatClosedError extends StateError {
+  _ChatClosedError(super.message);
 }

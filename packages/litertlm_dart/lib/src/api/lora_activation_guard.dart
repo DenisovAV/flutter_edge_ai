@@ -310,7 +310,9 @@ final class _FileReader {
         // The rest as realpath reads it: each segment that resolves is
         // resolved, and `..` goes up from the place reached so far.
         for (final segment
-            in path.substring(ancestor.path.length).split(RegExp(r'[\\/]+'))) {
+            in path
+                .substring(ancestor.path.length)
+                .split(RegExp(Platform.isWindows ? r'[\\/]+' : '/+'))) {
           if (segment.isEmpty || segment == '.') continue;
           if (segment == '..') {
             place = Directory(place).parent.path;

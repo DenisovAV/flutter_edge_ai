@@ -149,6 +149,31 @@ void main() {
     expect(activations, hasLength(before));
   });
 
+  test('a create that fails while neither file can be read refuses both '
+      'paths', () async {
+    final text = file('text.tflite', 'vol:1:idx:0:1:size:0:3');
+    final audio = file('audio.tflite', 'vol:1:idx:0:2:size:0:3');
+    await expectLater(
+      open(
+        LoraConfig(loraPath: text, audioLoraPath: audio),
+        during: () => unreadable.addAll([text, audio]),
+        failure: LiteRtLmNativeException('Failed to create conversation'),
+      ),
+      refused(text, 'could not be read'),
+    );
+    unreadable.clear();
+    final before = activations.length;
+    await expectLater(
+      open(LoraConfig(loraPath: text)),
+      refused(text, 'could not be read'),
+    );
+    await expectLater(
+      open(LoraConfig(audioLoraPath: audio)),
+      refused(audio, 'could not be read'),
+    );
+    expect(activations, hasLength(before));
+  });
+
   test('a file that cannot be read after a successful create is refused for '
       'that call, and what the create made is discarded', () async {
     final path = file('a.tflite', 'vol:1:idx:0:1:size:0:3');

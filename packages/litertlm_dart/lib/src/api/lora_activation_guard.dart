@@ -98,6 +98,11 @@ final class LoraActivationGuard {
   /// LiteRT-LM error on such files, each of them as it is now is refused for
   /// good, as LiteRT-LM may have activated it in [create]. A file changed and
   /// changed back, or moved away, within one native call is not seen.
+  ///
+  /// On Windows a file's identity is read from the file system: a failed read
+  /// before the activation is that [FileSystemException]; after [create]
+  /// succeeded, an [ArgumentError] for this call; after LiteRT-LM failed on
+  /// the file, its path is refused on this engine (its key is not known).
   Future<T> open<T>(
     LoraConfig lora,
     LoraActivation activate,
@@ -119,7 +124,9 @@ final class LoraActivationGuard {
           final a = _read.ifFile(name, path);
           if (a != null && !_activated.contains(a.activated)) changed.add(a);
         } on FileSystemException catch (r) {
-          unreadable ??= _markUnreadable(name, path, '$e', r);
+          // Every such path is refused; the first one is the error.
+          final refusal = _markUnreadable(name, path, '$e', r);
+          unreadable ??= refusal;
         }
       }
       for (final a in changed) {

@@ -113,6 +113,8 @@ WindowsFileInformation? readWindowsFileInformation(String path) {
     );
     if (handle == _invalidHandle) {
       final error = getLastError();
+      // A file created between the open and this stat is an error here,
+      // which refuses more, never less.
       if (FileStat.statSync(path).type == FileSystemEntityType.notFound) {
         return null;
       }

@@ -1,3 +1,6 @@
+## Unreleased
+- Invalid UTF-8 in schema references falls back to prompt instructions (#1081).
+
 ## 0.14.2
 - **Behaviour change:** `trimContext` estimates tool token costs and keeps the latest question and tool round (#1070).
 

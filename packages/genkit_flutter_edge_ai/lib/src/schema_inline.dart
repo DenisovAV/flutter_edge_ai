@@ -162,6 +162,8 @@ final class _Inliner {
         token = Uri.decodeComponent(ref.substring(prefix.length));
       } on ArgumentError {
         throw const _NotInlinable();
+      } on FormatException {
+        throw const _NotInlinable();
       }
       // A deeper pointer than one definition.
       if (token.contains('/')) throw const _NotInlinable();

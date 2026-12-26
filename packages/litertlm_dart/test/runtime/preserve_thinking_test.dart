@@ -1,3 +1,4 @@
+import 'dart:convert' show jsonDecode;
 import 'dart:ffi';
 
 import 'package:litertlm_dart/bindings.dart'
@@ -32,7 +33,7 @@ const _keepPast = '''
 // too, and wants it false where native filters thoughts out of the KV cache
 // (models/qwen4/README.md).
 const _qwen4 = '''
-{#- `preserve_thinking=false` drops the reasoning of every past assistant turn.
+{#- `preserve_thinking=false` drops the reasoning of every past assistant turn. -#}
 {%- set preserve = preserve_thinking | default(false) -%}
 ''';
 
@@ -247,7 +248,7 @@ void main() {
       )
       ..structuredCreateForTest = (_, _) async => Pointer.fromAddress(0x7000);
 
-    Future<Map<String, Object?>?> created(
+    Future<Object?> created(
       LiteRtLmFfiClient c, {
       required bool filterChannelContent,
       ConversationExtras extras = ConversationExtras.none,
@@ -259,7 +260,8 @@ void main() {
         filterChannelContent: filterChannelContent,
         extras: extras,
       );
-      return c.lastCreateExtraContextForTest;
+      final json = c.lastCreateExtraContextForTest;
+      return json == null ? const <String, Object?>{} : jsonDecode(json);
     }
 
     test(

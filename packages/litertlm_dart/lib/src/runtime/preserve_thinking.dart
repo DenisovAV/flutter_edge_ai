@@ -19,7 +19,9 @@
 // prefills the reply again without it, `true` would put it back: LiteRT-LM's
 // own Qwen4 template reads the variable and wants it false for that reason
 // (models/qwen4/README.md, v0.21.0). A template of LFM2.5-230M's shape on such
-// a model keeps failing loudly.
+// a model keeps failing loudly, as on a benchmark engine with prefill tokens
+// set, where native turns the filter off on its own (conversation.cc) and no
+// default is added.
 //
 // Set in the conversation's own template variables (its preface), so every
 // render native makes sees it: a send, `render_message_to_string`, a rewind.

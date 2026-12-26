@@ -1975,10 +1975,11 @@ class LiteRtLmFfiClient {
   )?
   structuredCreateForTest;
 
-  /// Test seam: the template variables the last conversation create sent
-  /// (conversationCreateContext), also under [structuredCreateForTest].
+  /// Test seam: the `extra_context` JSON the last conversation create hands
+  /// `litert_lm_conversation_config_set_extra_context` (null: none), also
+  /// recorded under [structuredCreateForTest], which skips the setter itself.
   @visibleForTesting
-  Map<String, Object?>? lastCreateExtraContextForTest;
+  String? lastCreateExtraContextForTest;
 
   /// Test seam for virtual sessions' per-turn benchmark snapshot.
   @visibleForTesting
@@ -3457,7 +3458,10 @@ class LiteRtLmFfiClient {
       bundleTemplate: _bundleSamplerRead.jinjaTemplate,
       filterChannelContent: filterChannelContent,
     );
-    lastCreateExtraContextForTest = extraContext;
+    final extraContextJson = extraContext.isEmpty
+        ? null
+        : jsonEncode(extraContext);
+    lastCreateExtraContextForTest = extraContextJson;
 
     if (testCreate != null) {
       convConfig = Pointer.fromAddress(0x30);
@@ -3610,9 +3614,7 @@ class LiteRtLmFfiClient {
         final systemPtr = systemMessage?.toNativeUtf8();
         final toolsPtr = toolsJson?.toNativeUtf8();
         final messagesPtr = messagesJson?.toNativeUtf8();
-        final extraContextPtr = extraContext.isEmpty
-            ? null
-            : jsonEncode(extraContext).toNativeUtf8();
+        final extraContextPtr = extraContextJson?.toNativeUtf8();
         try {
           check(
             'litert_lm_conversation_config_set_session_config',

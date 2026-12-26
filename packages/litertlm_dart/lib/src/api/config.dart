@@ -622,6 +622,9 @@ final class ConversationConfig {
   /// The engine tells files apart as LiteRT-LM does on Windows (volume, file
   /// index and size); elsewhere by size and modification second, so another
   /// file of the same size modified in the same second is refused with one.
+  /// On Windows a file whose identity cannot be read is a
+  /// [FileSystemException] before its activation; after LiteRT-LM failed on
+  /// it, its path is refused on that engine.
   ///
   /// Measured with a text adapter on macOS arm64 (CPU and Metal) and Android
   /// (Galaxy S24, Adreno; Pixel 8a, Mali; GPU and CPU), through this API and

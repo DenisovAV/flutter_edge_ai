@@ -557,6 +557,7 @@ jobs:
           dart test
           test/api/conversation_lora_test.dart
           test/api/windows_file_identity_test.dart
+          test/api/lora_activation_guard_windows_test.dart
           test/ffi/activate_lora_client_test.dart
 
       # dart run, then dart build cli with the bundle moved away and run from

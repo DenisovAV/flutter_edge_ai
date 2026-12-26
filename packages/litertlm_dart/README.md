@@ -363,7 +363,9 @@ Checked before the conversation is created:
   same-second rewrite of a file renamed after it activated, is not seen. On
   Windows a file is told apart as LiteRT-LM does (volume, file index, size);
   elsewhere by size and modification second, so another file of the same
-  size modified in the same second is refused with a refused one.
+  size modified in the same second is refused with a refused one. On Windows
+  a file whose identity cannot be read is a `FileSystemException` before its
+  activation; after LiteRT-LM failed on it, its path is refused on that engine.
 
 LoRA on the CPU and the GPU needs no `EngineConfig.loraRank` or
 `audioLoraRank`. LiteRT-LM's own source refuses text LoRA; the native libraries

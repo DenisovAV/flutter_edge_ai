@@ -1,6 +1,7 @@
 // Native only, Windows: the identity LiteRT-LM gives a LoRA adapter file.
 import 'dart:ffi';
-import 'dart:io' show FileSystemException, OSError;
+import 'dart:io'
+    show FileStat, FileSystemEntityType, FileSystemException, OSError;
 
 import 'package:ffi/ffi.dart';
 import 'package:meta/meta.dart' show visibleForTesting;
@@ -16,9 +17,8 @@ typedef WindowsFileInformation = ({
   int fileSizeLow,
 });
 
-/// Reads [path]'s [WindowsFileInformation]: null when there is no file there
-/// (`ERROR_FILE_NOT_FOUND`, `ERROR_PATH_NOT_FOUND`); throws
-/// [FileSystemException] on any other failure.
+/// Reads [path]'s [WindowsFileInformation]: null when there is no file there;
+/// throws [FileSystemException] on any other failure.
 typedef WindowsFileInformationReader =
     WindowsFileInformation? Function(String path);
 
@@ -42,8 +42,6 @@ const _fileReadAttributes = 0x80;
 const _fileShareAll = 0x1 | 0x2 | 0x4; // READ | WRITE | DELETE
 const _openExisting = 3;
 const _invalidHandle = -1;
-const _errorFileNotFound = 2;
-const _errorPathNotFound = 3;
 
 /// `sizeof(BY_HANDLE_FILE_INFORMATION)` and the offsets of the fields read.
 const _infoSize = 52;
@@ -67,19 +65,16 @@ final _createFile = _kernel32
         IntPtr,
       ),
       int Function(Pointer<Utf16>, int, int, Pointer<Void>, int, int, int)
-    >('CreateFileW', isLeaf: true);
+    >('CreateFileW');
 
 final _getFileInformation = _kernel32
     .lookupFunction<
       Int32 Function(IntPtr, Pointer<Uint8>),
       int Function(int, Pointer<Uint8>)
-    >('GetFileInformationByHandle', isLeaf: true);
+    >('GetFileInformationByHandle');
 
 final _closeHandle = _kernel32
-    .lookupFunction<Int32 Function(IntPtr), int Function(int)>(
-      'CloseHandle',
-      isLeaf: true,
-    );
+    .lookupFunction<Int32 Function(IntPtr), int Function(int)>('CloseHandle');
 
 final _getLastError = _kernel32
     .lookupFunction<Uint32 Function(), int Function()>(
@@ -90,12 +85,24 @@ final _getLastError = _kernel32
 /// [WindowsFileInformationReader] over kernel32: opens [path] for its
 /// attributes only, sharing read, write and delete (so neither the app nor
 /// LiteRT-LM is blocked), and reads it with `GetFileInformationByHandle`.
+///
+/// Whether a failed open means "no file" is asked of the file system again,
+/// not read from `GetLastError`: the Dart VM may reset the last error between
+/// two FFI calls (a missing file read as error 0 on windows-latest), so its
+/// code is reported, never decided on.
 @visibleForTesting
 WindowsFileInformation? readWindowsFileInformation(String path) {
+  // Every function is looked up before the first call.
+  final (createFile, getInformation, closeHandle, getLastError) = (
+    _createFile,
+    _getFileInformation,
+    _closeHandle,
+    _getLastError,
+  );
   final name = path.toNativeUtf16();
   final info = calloc<Uint8>(_infoSize);
   try {
-    final handle = _createFile(
+    final handle = createFile(
       name,
       _fileReadAttributes,
       _fileShareAll,
@@ -105,26 +112,31 @@ WindowsFileInformation? readWindowsFileInformation(String path) {
       0,
     );
     if (handle == _invalidHandle) {
-      final error = _getLastError();
-      if (error == _errorFileNotFound || error == _errorPathNotFound) {
+      final error = getLastError();
+      if (FileStat.statSync(path).type == FileSystemEntityType.notFound) {
         return null;
       }
       throw FileSystemException(
         'Cannot open the LoRA adapter to read its identity',
         path,
-        OSError('CreateFileW failed', error),
+        OSError('CreateFileW failed (last error as read)', error),
       );
     }
     try {
-      if (_getFileInformation(handle, info) == 0) {
+      if (getInformation(handle, info) == 0) {
         throw FileSystemException(
           'Cannot read the LoRA adapter\'s identity',
           path,
-          OSError('GetFileInformationByHandle failed', _getLastError()),
+          OSError(
+            'GetFileInformationByHandle failed (last error as read)',
+            getLastError(),
+          ),
         );
       }
     } finally {
-      _closeHandle(handle);
+      // A failed close of a handle opened for attributes only leaves nothing
+      // to undo.
+      closeHandle(handle);
     }
     int field(int offset) => (info + offset).cast<Uint32>().value;
     return (
@@ -135,8 +147,7 @@ WindowsFileInformation? readWindowsFileInformation(String path) {
       fileSizeLow: field(_sizeLowOffset),
     );
   } finally {
-    calloc
-      ..free(info)
-      ..free(name);
+    calloc.free(info);
+    malloc.free(name);
   }
 }

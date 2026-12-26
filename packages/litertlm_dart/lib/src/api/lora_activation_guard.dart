@@ -3,6 +3,8 @@ import 'dart:async';
 import 'dart:io'
     show File, FileStat, FileSystemEntityType, FileSystemException, Platform;
 
+import 'package:meta/meta.dart' show visibleForTesting;
+
 import '../runtime/errors.dart' show LiteRtLmNativeException;
 import 'config.dart' show LoraConfig;
 import 'windows_file_identity.dart' show windowsFileKey;
@@ -46,6 +48,23 @@ typedef LoraActivation =
 /// rename or an in-place rewrite keep too, and so does a different file
 /// this key cannot tell from it.
 final class LoraActivationGuard {
+  /// A guard that keys files on Windows by [windowsKey]; [windows] and
+  /// [windowsKey] are for tests.
+  LoraActivationGuard({
+    @visibleForTesting bool? windows,
+    @visibleForTesting String? Function(String path)? windowsKey,
+  }) : _read = _FileReader(
+         windows ?? Platform.isWindows,
+         windowsKey ?? windowsFileKey,
+       );
+
+  final _FileReader _read;
+
+  /// Paths whose identity could not be read after LiteRT-LM failed on them,
+  /// with that failure, by [_FileReader.placeOf]: refused by path, as the
+  /// key LiteRT-LM may have broken is not known.
+  final _unreadable = <String, String>{};
+
   /// Activated adapters, by [_Adapter.activated].
   final _activated = <String>{};
 
@@ -91,40 +110,88 @@ final class LoraActivationGuard {
       created = await create();
     } on LiteRtLmNativeException catch (e, stack) {
       // Every file that is no longer the one activated: LiteRT-LM may have
-      // activated each of them in the create.
-      final changed = [
-        for (final a in _adapters(lora, existing: true))
-          if (!_activated.contains(a.activated)) a,
-      ];
+      // activated each of them in the create. One whose identity cannot be
+      // read is refused by its path.
+      final changed = <_Adapter>[];
+      ArgumentError? unreadable;
+      for (final (name, path) in _paths(lora)) {
+        try {
+          final a = _read.ifFile(name, path);
+          if (a != null && !_activated.contains(a.activated)) changed.add(a);
+        } on FileSystemException catch (r) {
+          unreadable ??= _markUnreadable(name, path, '$e', r);
+        }
+      }
       for (final a in changed) {
         _failures.putIfAbsent(a.coarse, () => '$e');
       }
+      if (unreadable != null) Error.throwWithStackTrace(unreadable, stack);
       if (changed.isEmpty) rethrow;
       Error.throwWithStackTrace(changed.first.createFailed('$e'), stack);
     }
     for (final (name, path) in _paths(lora)) {
-      final a = _Adapter.ifFile(name, path);
-      if (a != null && _activated.contains(a.activated)) continue;
-      final refusal = a?.changed() ?? _Adapter.changedAt(name, path);
+      final ArgumentError refusal;
       try {
-        await discard(created);
-      } on Object catch (e, stack) {
-        // ignore: avoid_print
-        print(
-          '[litertlm_dart] WARNING: the conversation or session created with '
-          'the LoRA adapter $path, which changed meanwhile, could not be '
-          'deleted: $e\n$stack',
+        final a = _read.ifFile(name, path);
+        if (a != null && _activated.contains(a.activated)) continue;
+        refusal = a?.changed() ?? _Adapter.changedAt(name, path);
+      } on FileSystemException catch (r) {
+        await _discard(discard, created, path);
+        throw ArgumentError.value(
+          path,
+          name,
+          'could not be read after this engine opened it ($r); use it again '
+          'once it can be read',
         );
       }
+      await _discard(discard, created, path);
       throw refusal;
     }
     return created;
+  }
+
+  /// Runs [discard] on what a create made with the adapter at [path]; a
+  /// failure is printed, so the refusal that follows stays the error.
+  static Future<void> _discard<T>(
+    Future<void> Function(T created) discard,
+    T created,
+    String path,
+  ) async {
+    try {
+      await discard(created);
+    } on Object catch (e, stack) {
+      // ignore: avoid_print
+      print(
+        '[litertlm_dart] WARNING: the conversation or session created with '
+        'the LoRA adapter $path, which changed meanwhile, could not be '
+        'deleted: $e\n$stack',
+      );
+    }
+  }
+
+  /// Refuses [path] on this engine by its path after LiteRT-LM failed with
+  /// [failure] and its identity could not be read ([read]), and returns the
+  /// refusal.
+  ArgumentError _markUnreadable(
+    String name,
+    String path,
+    String failure,
+    FileSystemException read,
+  ) {
+    final reason = '$failure, and its identity could not be read ($read)';
+    _unreadable.putIfAbsent(_read.placeOf(name, path), () => reason);
+    return _Adapter.unreadableRefusal(name, path, reason);
   }
 
   Future<void> _activate(LoraConfig lora, LoraActivation activate) async {
     // The adapters this call activated, by name.
     final activatedNow = <String>{};
     while (true) {
+      for (final (name, path) in _paths(lora)) {
+        if (_unreadable[_read.placeOf(name, path)] case final reason?) {
+          throw _Adapter.unreadableRefusal(name, path, reason);
+        }
+      }
       final adapters = _adapters(lora);
       for (final a in adapters) {
         if (_failures[a.coarse] case final failure?) throw a.refusal(failure);
@@ -158,8 +225,12 @@ final class LoraActivationGuard {
             // Under the identity LiteRT-LM may have read: the file as it was
             // read before the activation, or as it is after a change.
             _failures.putIfAbsent(a.coarse, () => '${failure.error}');
-            if (_Adapter.ifFile(a.name, a.path) case final after?) {
-              _failures.putIfAbsent(after.coarse, () => '${failure.error}');
+            try {
+              if (_read.ifFile(a.name, a.path) case final after?) {
+                _failures.putIfAbsent(after.coarse, () => '${failure.error}');
+              }
+            } on FileSystemException catch (r) {
+              _markUnreadable(a.name, a.path, '${failure.error}', r);
             }
             Error.throwWithStackTrace(refusal, failure.stack);
           }
@@ -175,11 +246,11 @@ final class LoraActivationGuard {
     }
   }
 
-  /// [lora]'s adapters as their files are now; with [existing], those whose
-  /// file is gone are left out (LiteRT-LM did not open them either).
-  static List<_Adapter> _adapters(LoraConfig lora, {bool existing = false}) => [
+  /// [lora]'s adapters as their files are now.
+  List<_Adapter> _adapters(LoraConfig lora) => [
     for (final (name, path) in _paths(lora))
-      ?(existing ? _Adapter.ifFile(name, path) : _Adapter(name, path)),
+      _read.ifFile(name, path) ??
+          (throw ArgumentError.value(path, name, 'is not a file')),
   ];
 
   static List<(String, String)> _paths(LoraConfig lora) => [
@@ -188,45 +259,54 @@ final class LoraActivationGuard {
   ];
 }
 
-/// One adapter of a [LoraConfig], with the file's identity read now.
-final class _Adapter {
-  factory _Adapter(String name, String path) =>
-      ifFile(name, path) ??
-      (throw ArgumentError.value(path, name, 'is not a file'));
+/// Reads adapter files: their identity as LiteRT-LM keys them.
+final class _FileReader {
+  _FileReader(this.windows, this.windowsKey);
 
-  /// The adapter at [path], or null when there is no file there.
-  static _Adapter? ifFile(String name, String path) {
-    final stat = FileStat.statSync(path);
-    if (stat.type == FileSystemEntityType.notFound) return null;
-    String resolved;
+  final bool windows;
+  final String? Function(String path) windowsKey;
+
+  /// The kind and resolved path of [path].
+  String placeOf(String name, String path) {
     try {
-      resolved = File(path).resolveSymbolicLinksSync();
+      return '$name|${File(path).resolveSymbolicLinksSync()}';
     } on FileSystemException {
       // A path realpath cannot resolve (an Android /proc/self/fd link to a
       // file outside the app) is only never trusted as activated across
       // spellings; the refusal does not use the path.
-      resolved = File(path).absolute.path;
+      return '$name|${File(path).absolute.path}';
     }
+  }
+
+  /// The adapter at [path], or null when there is no file there. On Windows
+  /// a failed read of its identity is a [FileSystemException].
+  _Adapter? ifFile(String name, String path) {
+    final stat = FileStat.statSync(path);
+    if (stat.type == FileSystemEntityType.notFound) return null;
+    final place = placeOf(name, path);
     final size = stat.size;
     final modified = stat.modified;
-    final windows = Platform.isWindows;
     // Read after the stat: a file gone in between is no file either.
-    final key = windows ? windowsFileKey(path) : null;
+    final key = windows ? windowsKey(path) : null;
     if (windows && key == null) return null;
     return _Adapter._(
       name,
       path,
-      place: '$name|$resolved',
+      place: place,
       // Not the change time: a chmod or an extended attribute leaves the
-      // file LiteRT-LM opens as it was.
-      activated: '$name|$resolved|$size|${modified.microsecondsSinceEpoch}',
+      // file LiteRT-LM opens as it was. On Windows LiteRT-LM's key too: a
+      // file replaced with the same size and time has another one.
+      activated: '$place|$size|${modified.microsecondsSinceEpoch}|${key ?? ''}',
       // LiteRT-LM's own key on Windows; elsewhere Dart reads no device or
       // inode, so the part of LiteRT-LM's key it can read.
       coarse:
-          '$name|${windows ? key : '$size|${modified.millisecondsSinceEpoch ~/ 1000}'}',
+          '$name|${key ?? '$size|${modified.millisecondsSinceEpoch ~/ 1000}'}',
     );
   }
+}
 
+/// One adapter of a [LoraConfig], with the file's identity read now.
+final class _Adapter {
   _Adapter._(
     this.name,
     this.path, {
@@ -263,6 +343,18 @@ final class _Adapter {
   );
 
   ArgumentError changed() => changedAt(name, path);
+
+  static ArgumentError unreadableRefusal(
+    String name,
+    String path,
+    String reason,
+  ) => ArgumentError.value(
+    path,
+    name,
+    'LiteRT-LM failed on this engine: $reason. LiteRT-LM may keep a broken '
+    'entry for the file, so this engine refuses this path; a new engine can '
+    'try it again',
+  );
 
   static ArgumentError changedAt(String name, String path) =>
       ArgumentError.value(

@@ -89,6 +89,17 @@ void main() {
       expect(windowsFileKey(a), isNot(key));
     });
 
+    test('a hard link has the file\'s key; the volume is the one Windows '
+        'reports for the drive', () {
+      final a = file('a.tflite', [1, 2, 3]);
+      final link = '${dir.path}\\link.tflite';
+      final made = Process.runSync('cmd', ['/c', 'mklink', '/H', link, a]);
+      expect(made.exitCode, 0, reason: '${made.stdout}${made.stderr}');
+      expect(windowsFileKey(link), windowsFileKey(a));
+      final info = readWindowsFileInformation(a)!;
+      expect(info.volumeSerialNumber, _volumeSerial(a));
+    });
+
     test('a missing file is null; a file that cannot be opened is an error, '
         'not a missing one', () {
       expect(windowsFileKey('${dir.path}\\none.tflite'), isNull);
@@ -143,5 +154,53 @@ void _setCreationTime(String path, DateTime time) {
     calloc
       ..free(created)
       ..free(name);
+  }
+}
+
+/// The serial number GetVolumeInformationW reports for [path]'s drive.
+int _volumeSerial(String path) {
+  final getVolumeInformation = DynamicLibrary.open('kernel32.dll')
+      .lookupFunction<
+        Int32 Function(
+          Pointer<Utf16>,
+          Pointer<Utf16>,
+          Uint32,
+          Pointer<Uint32>,
+          Pointer<Uint32>,
+          Pointer<Uint32>,
+          Pointer<Utf16>,
+          Uint32,
+        ),
+        int Function(
+          Pointer<Utf16>,
+          Pointer<Utf16>,
+          int,
+          Pointer<Uint32>,
+          Pointer<Uint32>,
+          Pointer<Uint32>,
+          Pointer<Utf16>,
+          int,
+        )
+      >('GetVolumeInformationW');
+  final root = '${File(path).absolute.path.substring(0, 2)}\\'.toNativeUtf16();
+  final serial = calloc<Uint32>();
+  try {
+    expect(
+      getVolumeInformation(
+        root,
+        nullptr,
+        0,
+        serial,
+        nullptr,
+        nullptr,
+        nullptr,
+        0,
+      ),
+      isNot(0),
+    );
+    return serial.value;
+  } finally {
+    calloc.free(serial);
+    malloc.free(root);
   }
 }

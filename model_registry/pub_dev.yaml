@@ -11,7 +11,7 @@ packages:
   flutter_edge_ai_litertlm: 1.25.2
   flutter_edge_ai_mediapipe: 2.0.0
   flutter_edge_ai_speech: 0.8.1
-litertlm_dart: 0.21.0+1
+litertlm_dart: 0.21.0+2
 native_release: native-v0.21.0
 archives:
   android_arm64: f18931335a7ccb45f4e4a39de1e9b49f8b8c4c5ecea06244a61bfb395d9256eb

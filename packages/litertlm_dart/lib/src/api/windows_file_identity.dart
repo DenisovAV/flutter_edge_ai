@@ -113,9 +113,7 @@ WindowsFileInformation? readWindowsFileInformation(String path) {
     );
     if (handle == _invalidHandle) {
       final error = getLastError();
-      if (FileStat.statSync(path).type == FileSystemEntityType.notFound) {
-        return null;
-      }
+      // MUTATION A2: never null
       throw FileSystemException(
         'Cannot open the LoRA adapter to read its identity',
         path,
@@ -142,7 +140,7 @@ WindowsFileInformation? readWindowsFileInformation(String path) {
     return (
       volumeSerialNumber: field(_volumeOffset),
       fileIndexHigh: field(_indexHighOffset),
-      fileIndexLow: field(_indexLowOffset),
+      fileIndexLow: field(4), // MUTATION A1: creation time instead of the index
       fileSizeHigh: field(_sizeHighOffset),
       fileSizeLow: field(_sizeLowOffset),
     );

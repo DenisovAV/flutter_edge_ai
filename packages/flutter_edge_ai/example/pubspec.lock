@@ -770,7 +770,7 @@ packages:
       path: "../../litertlm_dart"
       relative: true
     source: path
-    version: "0.21.0+1"
+    version: "0.21.0+2"
   logging:
     dependency: transitive
     description:

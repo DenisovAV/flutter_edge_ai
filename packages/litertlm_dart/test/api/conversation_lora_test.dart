@@ -31,7 +31,7 @@ class _LoraClient extends LiteRtLmFfiClient {
   /// a text adapter's conversation does: not an activation failure.
   final throwing = <String>{};
 
-  /// Whether activations fail as a libLiteRtLm without text LoRA would.
+  /// Whether activations throw as a libLiteRtLm without text LoRA does.
   var unsupported = false;
 
   /// The adapters of each activation, its delay, and what runs while it
@@ -44,7 +44,7 @@ class _LoraClient extends LiteRtLmFfiClient {
   var sessions = 0;
 
   @override
-  Future<({Object error, StackTrace stack})?> activateLora({
+  Future<({LiteRtLmNativeException error, StackTrace stack})?> activateLora({
     String? loraPath,
     String? audioLoraPath,
     required Sampler sampling,
@@ -59,19 +59,16 @@ class _LoraClient extends LiteRtLmFfiClient {
     }
     if (failing.contains(path)) return _activationFailure(path);
     if (unsupported) {
-      return (
-        error: LiteRtLmNativeException(
-          'INVALID_ARGUMENT: Lora is not supported.',
-        ),
-        stack: StackTrace.current,
-      );
+      // As LiteRT-LM without the text LoRA backport refuses it: the
+      // conversation's create fails.
+      throw LiteRtLmNativeException('INVALID_ARGUMENT: Lora is not supported.');
     }
     return null;
   }
 
   /// A failure as the token count reports it, with a stack that names this
   /// function.
-  ({Object error, StackTrace stack}) _activationFailure(String path) => (
+  ({LiteRtLmNativeException error, StackTrace stack}) _activationFailure(String path) => (
     error: LiteRtLmNativeException(
       'litert_lm_conversation_get_token_count failed with UNKNOWN: '
       'lora.cc:135 for $path',

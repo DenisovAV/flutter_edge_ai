@@ -7,6 +7,7 @@ import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai_litertlm/src/adapter/ffi_inference_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:litertlm_dart/internal_io.dart' hide ActivationDataType;
+import 'package:litertlm_dart/litertlm_dart.dart' show LiteRtLmNativeException;
 
 import 'ffi_test_support.dart';
 
@@ -19,7 +20,7 @@ class _Client extends LiteRtLmFfiClient {
 
   /// No native engine behind it, so nothing to activate.
   @override
-  Future<({Object error, StackTrace stack})?> activateLora({
+  Future<({LiteRtLmNativeException error, StackTrace stack})?> activateLora({
     String? loraPath,
     String? audioLoraPath,
     required Sampler sampling,

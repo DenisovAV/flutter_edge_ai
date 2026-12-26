@@ -28,7 +28,7 @@ class _Client extends LiteRtLmFfiClient {
 
   /// No native engine behind it, so nothing to activate.
   @override
-  Future<({Object error, StackTrace stack})?> activateLora({
+  Future<({LiteRtLmNativeException error, StackTrace stack})?> activateLora({
     String? loraPath,
     String? audioLoraPath,
     required Sampler sampling,

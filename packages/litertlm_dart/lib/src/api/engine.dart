@@ -1288,8 +1288,7 @@ final class Engine {
       case true:
         // A rebuild activates the adapter again when the file changed.
         Future<LiteRtLmConversationHandle> open(String? historyJson) async {
-          if (lora != null) await _activateLora(lora);
-          return _withLoraRefusal(
+          Future<LiteRtLmConversationHandle> create() => _withLoraRefusal(
             lora,
             () => _client.createConversationHandle(
               systemMessage: c.systemInstruction,
@@ -1304,6 +1303,8 @@ final class Engine {
               extras: extras,
             ),
           );
+          if (lora == null) return create();
+          return _withLora(lora, create, (handle) => handle.close());
         }
 
         final first = await open(null);
@@ -1397,8 +1398,7 @@ final class Engine {
     final lora = c.loraConfig;
     if (lora != null) await _checkLora(lora);
     final sampler = samplerFor(c.samplerConfig, _client.bundleSampler);
-    if (lora != null) await _activateLora(lora);
-    final address = await _withLoraRefusal(
+    Future<int> create() => _withLoraRefusal(
       lora,
       () => _client.createSession((
         sampler: sampler,
@@ -1410,6 +1410,9 @@ final class Engine {
         applyPromptTemplate: c.applyPromptTemplate,
       )),
     );
+    final address = lora == null
+        ? await create()
+        : await _withLora(lora, create, _client.sessionDelete);
     _client.noteNpuSampling(sampler, explicit: c.samplerConfig != null);
     final handle = NativeSessionHandle(
       _client,
@@ -1492,29 +1495,28 @@ final class Engine {
     }
   }
 
-  /// Activates [lora]'s adapters on this engine before the first
-  /// conversation or session using them is created, refused when LiteRT-LM
-  /// failed to activate one ([LoraActivationGuard]).
-  Future<void> _activateLora(LoraConfig lora) => _loraGuard.activate(
+  /// Creates a conversation or session with [lora] through [create],
+  /// activating its adapters on this engine first and refusing one LiteRT-LM
+  /// failed to activate, or one that changed meanwhile
+  /// ([LoraActivationGuard.open]); [discard] deletes what [create] made when
+  /// it is refused.
+  Future<T> _withLora<T>(
+    LoraConfig lora,
+    Future<T> Function() create,
+    Future<void> Function(T created) discard,
+  ) => _loraGuard.open(
     lora,
-    ({loraPath, audioLoraPath}) => _withLoraRefusal(lora, () async {
-      final failure = await _client.activateLora(
+    ({loraPath, audioLoraPath}) => _withLoraRefusal(
+      lora,
+      () => _client.activateLora(
         loraPath: loraPath,
         audioLoraPath: audioLoraPath,
         sampling: samplerFor(null, _client.bundleSampler),
-      );
-      // A libLiteRtLm without text LoRA is refused for what it is.
-      if (failure case (
-        :final error,
-        :final stack,
-      ) when '$error'.contains(_loraNotSupported)) {
-        Error.throwWithStackTrace(error, stack);
-      }
-      return failure;
-    }),
+      ),
+    ),
+    create,
+    discard,
   );
-
-  static const _loraNotSupported = 'Lora is not supported';
 
   /// Runs [open], and turns the refusal of a libLiteRtLm built without text
   /// LoRA (LiteRT-LM's public source: "Lora is not supported.") into an
@@ -1526,7 +1528,7 @@ final class Engine {
     try {
       return await open();
     } on Object catch (e, stack) {
-      if (lora == null || !'$e'.contains(_loraNotSupported)) rethrow;
+      if (lora == null || !'$e'.contains('Lora is not supported')) rethrow;
       Error.throwWithStackTrace(
         UnsupportedError(
           'This libLiteRtLm cannot load a text LoRA ("Lora is not '

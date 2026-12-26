@@ -785,9 +785,9 @@ _createConversationOffMainIsolate({
   });
 }
 
-/// How a LoRA activation's token count reaches its spawned isolate:
-/// [conversationTokenCountOffMainIsolate], replaced by tests, which have no
-/// native library behind the call.
+/// What a LoRA activation counts its throwaway conversation's tokens with:
+/// [conversationTokenCountOffMainIsolate], which runs the count on a spawned
+/// isolate; tests, which have no native library behind the call, replace it.
 @visibleForTesting
 Future<String?> Function({
   required int conversationAddr,
@@ -3269,25 +3269,31 @@ class LiteRtLmFfiClient {
     );
   }
 
-  /// Activates [loraPath] or [audioLoraPath] on this engine with a
-  /// throwaway conversation and deletes it: LiteRT-LM activates an audio
-  /// adapter when a conversation is created, and a text adapter at the
-  /// conversation's first use, which counting its tokens is.
+  /// Activates one adapter, [loraPath] or [audioLoraPath] (the other null),
+  /// on this engine with a throwaway conversation and deletes it: LiteRT-LM
+  /// activates an audio adapter when a conversation is created, and a text
+  /// adapter at the conversation's first use, which counting its tokens is.
   ///
-  /// Returns LiteRT-LM's failure to activate the adapter, with its stack, or
-  /// null when it activated: for an audio adapter a failed create, for a text
-  /// adapter a failed count. LiteRT-LM has then given the file an id it
-  /// cannot use again. Throws anything else, among it a failed create of a
-  /// text adapter's conversation, after which LiteRT-LM keeps no id for the
-  /// file. A failure to delete the throwaway conversation is printed, so it
-  /// never hides the activation's outcome.
-  Future<({Object error, StackTrace stack})?> activateLora({
+  /// Returns LiteRT-LM's failure to activate the adapter, or null when it
+  /// activated: for an audio adapter a failed create, for a text adapter a
+  /// failed count. LiteRT-LM may then keep an id for the file that it cannot
+  /// use again. Throws anything else, among it a failed create of a text
+  /// adapter's conversation, after which LiteRT-LM has not activated the
+  /// adapter, so a retry is safe. A failure to close the throwaway
+  /// conversation is printed, so it never hides the activation's outcome.
+  Future<({LiteRtLmNativeException error, StackTrace stack})?> activateLora({
     String? loraPath,
     String? audioLoraPath,
     required Sampler sampling,
   }) async {
+    if ((loraPath == null) == (audioLoraPath == null)) {
+      throw ArgumentError('activateLora activates one adapter at a time');
+    }
     final LiteRtLmConversationHandle probe;
     try {
+      // No messages, system message or tools: a create that prefills would
+      // activate a text adapter inside the create, where its failure is not
+      // told from a failed create.
       probe = await createConversationHandle(
         sampling: sampling,
         samplingExplicit: false,
@@ -3314,11 +3320,12 @@ class LiteRtLmFfiClient {
     } finally {
       try {
         await probe.close();
-      } on Object catch (e) {
+      } on Object catch (e, stack) {
         // ignore: avoid_print
         print(
-          '[litertlm_dart] WARNING: the conversation that activated a LoRA '
-          'adapter could not be deleted: $e',
+          '[litertlm_dart] WARNING: the conversation that activated the LoRA '
+          'adapter ${loraPath ?? audioLoraPath} could not be closed: $e\n'
+          '$stack',
         );
       }
     }

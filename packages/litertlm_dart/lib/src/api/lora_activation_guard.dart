@@ -1,14 +1,23 @@
 // Native only: the web engine refuses LoRA adapters.
 import 'dart:async';
-import 'dart:io' show File, FileStat, FileSystemEntityType, Platform;
+import 'dart:io'
+    show File, FileStat, FileSystemEntityType, FileSystemException, Platform;
 
+import '../runtime/errors.dart' show LiteRtLmNativeException;
 import 'config.dart' show LoraConfig;
 
-/// What [LoraActivationGuard.activate] runs for one adapter: activates it
-/// on the engine and returns LiteRT-LM's failure to, with its stack, or null
-/// when it activated. A thrown error is not such a failure.
+/// LiteRT-LM's report that an adapter did not activate, with its stack.
+typedef LoraActivationFailure = ({
+  LiteRtLmNativeException error,
+  StackTrace stack,
+});
+
+/// What [LoraActivationGuard.open] runs to activate one adapter on the
+/// engine, given as [loraPath] or [audioLoraPath] (the other null): returns
+/// LiteRT-LM's failure to activate it, or null when it activated. A thrown
+/// error is not such a failure.
 typedef LoraActivation =
-    Future<({Object error, StackTrace stack})?> Function({
+    Future<LoraActivationFailure?> Function({
       String? loraPath,
       String? audioLoraPath,
     });
@@ -17,56 +26,89 @@ typedef LoraActivation =
 /// activate, which the engine refuses from then on.
 ///
 /// LiteRT-LM keeps an id per adapter file on an engine. When an adapter
-/// fails to activate (its tensors do not fit the model's LoRA inputs, it was
-/// made for another model, memory runs out), LiteRT-LM keeps the id but not
-/// the adapter's data, and the next conversation or session that uses the
-/// file dereferences a null pointer. So before the first conversation or
-/// session with an adapter is created, [activate] activates it once with a
-/// throwaway conversation; a failure there refuses that file on this engine
-/// for good, and an activated adapter stays usable.
+/// fails to activate (for example its tensors do not fit the model's LoRA
+/// inputs), LiteRT-LM can keep the id but not the adapter's data, and the
+/// next conversation or session that uses the file dereferences a null
+/// pointer. So before the first conversation or session with an adapter is
+/// created, [open] activates it once with a throwaway conversation; a
+/// failure LiteRT-LM reports there (an audio adapter's create, a text
+/// adapter's first use) refuses that file on this engine for good, any
+/// other error refuses nothing, and an activated adapter stays usable.
 ///
-/// LiteRT-LM tells a file by device, inode, size and modification time
-/// (Windows: volume, file index and size). An adapter is trusted as
-/// activated only when its resolved path, size, modification and change
-/// times all match an activated one; it is refused when its kind (text or
-/// audio), size and modification second (Windows: size and creation time)
-/// match a failed one, so another path to the same file, a rename or an
-/// in-place rewrite is refused too, and so is a different file of the same
-/// size written in the same second.
+/// LiteRT-LM tells a file by device, inode, size and modification second
+/// (Windows: volume, file index and size), text and audio adapters apart.
+/// Dart reads no inode or file index, so an adapter is trusted as activated
+/// only when its kind, resolved path, size and modification time match an
+/// activated one, and refused when its kind, size and modification second
+/// (Windows: size and creation time) match a failed one: another path to the
+/// same file, a rename or an in-place rewrite is refused too, and so is a
+/// different file this key cannot tell from it.
 final class LoraActivationGuard {
   /// Activated adapters, by [_Adapter.activated].
   final _activated = <String>{};
 
-  /// The first failure of each refused file, by [_Adapter.failed].
+  /// The [_Adapter.coarse] key each activated path had, by [_Adapter.place].
+  final _activatedAt = <String, String>{};
+
+  /// A failure of each refused file, by [_Adapter.coarse].
   final _failures = <String, String>{};
 
   /// The activation running now: one at a time, so no conversation uses an
   /// adapter whose activation has not ended.
   Future<void>? _running;
 
-  /// Refuses [lora] when one of its adapters failed to activate on this
-  /// engine, and runs [activate] (the throwaway conversation) for each
-  /// adapter not yet activated, alone, so a failure is the adapter's own.
-  /// A failure [activate] returns refuses that adapter for good, as an
-  /// [ArgumentError] naming it, thrown with the failure's stack; an error
-  /// [activate] throws is rethrown and refuses nothing.
+  /// Activates [lora]'s adapters with [activate], then runs [create], the
+  /// caller's conversation or session.
   ///
-  /// Every file is read again once all are activated, right before the
-  /// caller creates its conversation or session: one that changed since its
-  /// activation is an [ArgumentError], since what LiteRT-LM activated may
-  /// not be what it opens next. A failed one is refused as it was read
-  /// before its activation and as it is after it.
-  Future<void> activate(LoraConfig lora, LoraActivation activate) async {
+  /// Refuses [lora] when one of its adapters failed to activate on this
+  /// engine, and activates each adapter not yet activated, alone, so a
+  /// failure is the adapter's own. A failure [activate] returns refuses that
+  /// adapter for good, as an [ArgumentError] naming it (the first one thrown
+  /// with the failure's stack); an error [activate] throws is rethrown and
+  /// refuses nothing.
+  ///
+  /// Every file is read again before and after [create]: LiteRT-LM opens
+  /// it in [create], perhaps after waiting for another conversation's turn.
+  /// A file that is no longer the one activated is an [ArgumentError] for
+  /// this call only: what [create] made goes to [discard] before its first
+  /// use, which is where LiteRT-LM activates a text adapter, and the next
+  /// call activates the file as it is then. When [create] fails with a
+  /// LiteRT-LM error on such a file, the file as it is now is refused for
+  /// good, as LiteRT-LM may have activated it in [create]. A file changed and
+  /// changed back within one native call is not seen.
+  Future<T> open<T>(
+    LoraConfig lora,
+    LoraActivation activate,
+    Future<T> Function() create,
+    Future<void> Function(T created) discard,
+  ) async {
+    await _activate(lora, activate);
+    final T created;
+    try {
+      created = await create();
+    } on LiteRtLmNativeException catch (e, stack) {
+      for (final a in _adapters(lora, existing: true)) {
+        if (_activated.contains(a.activated)) continue;
+        _failures.putIfAbsent(a.coarse, () => '$e');
+        Error.throwWithStackTrace(a.refusal('$e'), stack);
+      }
+      rethrow;
+    }
+    for (final a in _adapters(lora, existing: true)) {
+      if (_activated.contains(a.activated)) continue;
+      await discard(created);
+      throw a.changed();
+    }
+    return created;
+  }
+
+  Future<void> _activate(LoraConfig lora, LoraActivation activate) async {
     // The adapters this call activated, by name.
     final activatedNow = <String>{};
     while (true) {
-      final adapters = [
-        if (lora.loraPath case final path?) _Adapter('loraPath', path),
-        if (lora.audioLoraPath case final path?)
-          _Adapter('audioLoraPath', path),
-      ];
+      final adapters = _adapters(lora);
       for (final a in adapters) {
-        if (_failures[a.failed] case final failure?) throw a.refusal(failure);
+        if (_failures[a.coarse] case final failure?) throw a.refusal(failure);
       }
       final pending = [
         for (final a in adapters)
@@ -76,6 +118,9 @@ final class LoraActivationGuard {
       for (final a in pending) {
         // Changed since this call activated it.
         if (activatedNow.contains(a.name)) throw a.changed();
+        // Rewritten where LiteRT-LM still knows it as the file it activated:
+        // it would run the old weights.
+        if (_activatedAt[a.place] == a.coarse) throw a.stale();
       }
       if (_running case final running?) {
         // Its outcome may refuse or activate these files: look again.
@@ -90,26 +135,36 @@ final class LoraActivationGuard {
               ? activate(audioLoraPath: a.path)
               : activate(loraPath: a.path));
           if (failure != null) {
+            final refusal = a.refusal('${failure.error}');
             // Under the identity LiteRT-LM may have read: the file as it was
             // read before the activation, or as it is after a change.
-            _failures[a.failed] = '${failure.error}';
+            _failures.putIfAbsent(a.coarse, () => '${failure.error}');
             if (_Adapter.ifFile(a.name, a.path) case final after?) {
-              _failures[after.failed] = '${failure.error}';
+              _failures.putIfAbsent(after.coarse, () => '${failure.error}');
             }
-            Error.throwWithStackTrace(
-              a.refusal('${failure.error}'),
-              failure.stack,
-            );
+            Error.throwWithStackTrace(refusal, failure.stack);
           }
           _activated.add(a.activated);
+          _activatedAt[a.place] = a.coarse;
           activatedNow.add(a.name);
         }
       } finally {
         _running = null;
         done.complete();
       }
-      // Read every file again before the caller's create.
+      // Read every file again: one may have changed meanwhile.
     }
+  }
+
+  /// [lora]'s adapters as their files are now; with [existing], those whose
+  /// file is gone are left out (LiteRT-LM did not open them either).
+  static List<_Adapter> _adapters(LoraConfig lora, {bool existing = false}) {
+    _Adapter? read(String name, String path) =>
+        existing ? _Adapter.ifFile(name, path) : _Adapter(name, path);
+    return [
+      if (lora.loraPath case final path?) ?read('loraPath', path),
+      if (lora.audioLoraPath case final path?) ?read('audioLoraPath', path),
+    ];
   }
 }
 
@@ -126,7 +181,7 @@ final class _Adapter {
     String resolved;
     try {
       resolved = File(path).resolveSymbolicLinksSync();
-    } on Object {
+    } on FileSystemException {
       // A path realpath cannot resolve (an Android /proc/self/fd link to a
       // file outside the app) is only never trusted as activated across
       // spellings; the refusal does not use the path.
@@ -134,16 +189,17 @@ final class _Adapter {
     }
     final size = stat.size;
     final modified = stat.modified;
-    final changed = stat.changed.microsecondsSinceEpoch;
     return _Adapter._(
       name,
       path,
-      activated:
-          '$name|$resolved|$size|${modified.microsecondsSinceEpoch}|$changed',
+      place: '$name|$resolved',
+      // Not the change time: a chmod or an extended attribute leaves the
+      // file LiteRT-LM opens as it was.
+      activated: '$name|$resolved|$size|${modified.microsecondsSinceEpoch}',
       // On Windows FileStat.changed is the creation time, which an in-place
       // rewrite keeps, as it keeps the file index LiteRT-LM tells a file by.
-      failed: Platform.isWindows
-          ? '$name|$size|$changed'
+      coarse: Platform.isWindows
+          ? '$name|$size|${stat.changed.microsecondsSinceEpoch}'
           : '$name|$size|${modified.millisecondsSinceEpoch ~/ 1000}',
     );
   }
@@ -151,8 +207,9 @@ final class _Adapter {
   _Adapter._(
     this.name,
     this.path, {
+    required this.place,
     required this.activated,
-    required this.failed,
+    required this.coarse,
   });
 
   final String name;
@@ -160,25 +217,41 @@ final class _Adapter {
 
   bool get audio => name == 'audioLoraPath';
 
+  /// The kind and resolved path.
+  final String place;
+
   /// Matches only this file as it is now.
   final String activated;
 
-  /// Matches every file of this kind LiteRT-LM could take for this one.
-  final String failed;
+  /// Matches this file under every identity LiteRT-LM could give it, and
+  /// other files of this kind and size modified in the same second (Windows:
+  /// created at the same time).
+  final String coarse;
 
   ArgumentError refusal(String failure) => ArgumentError.value(
     path,
     name,
-    'activation failed on this engine: $failure. LiteRT-LM keeps a broken '
-    'entry for this file (and for any it takes for it: another of the same '
-    'size and modification time) afterwards, and using it again would crash '
-    'the process, so this engine refuses it; a new engine can try it again',
+    'activation failed on this engine, for this file or another this engine '
+    'cannot tell from it (same size and modification second; on Windows, '
+    'same size and creation time): $failure. LiteRT-LM can keep a broken '
+    'entry for a file whose activation failed, and using it again would '
+    'crash the process, so this engine refuses it; a new engine can try it '
+    'again',
   );
 
   ArgumentError changed() => ArgumentError.value(
     path,
     name,
-    'changed while it was being activated on this engine; use it again once '
-    'it is no longer being written',
+    'changed while this engine activated it or opened it; use it again once '
+    'it no longer changes',
+  );
+
+  ArgumentError stale() => ArgumentError.value(
+    path,
+    name,
+    'was rewritten with the same size in the same second (on Windows: in '
+    'place, with the same size) after this engine activated it, so '
+    'LiteRT-LM would run the weights it activated before; a new engine reads '
+    'the file again',
   );
 }

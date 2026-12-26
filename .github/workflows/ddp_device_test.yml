@@ -1,0 +1,332 @@
+name: DDP device test
+
+# Runs one of the example's integration tests on real Android phones in Developer Device Platform
+# (DDP) Device Run, the way the ddp-device-test skill does by hand, and writes one table per run.
+# Manual only.
+#
+# Needs an environment "ddp" with required reviewers and, in it, the secrets DDP_PROJECT,
+# DDP_BUCKET, DDP_WIF_PROVIDER and DDP_SERVICE_ACCOUNT (Workload Identity Federation, no keys).
+# The files a test reads from /data/local/tmp/flutter_gemma_test/ are under models/ in the bucket,
+# with the bytes the model registry pins: evidence from other bytes counts for nothing.
+#
+#   quick    one Adreno and one Mali GPU: Galaxy S24 and Pixel 8a.
+#   release  also Galaxy A34 (Mali, the #545 crash) and Galaxy S25 Ultra (Adreno 830).
+#
+# Code under test never runs where cloud credentials are:
+#   build     checks out the requested ref and builds the example with the test. No cloud access.
+#   run       uses only this workflow's code, gets the APKs as an artifact, waits for approval in
+#             the "ddp" environment, and runs them on phones. Only this job signs in to Google Cloud.
+#   evidence  checks out the requested ref again and turns the phones' FEA_EVIDENCE lines into
+#             model registry evidence, as an artifact. No cloud access.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch, tag or refs/pull/<number>/head to test"
+        default: main
+      test:
+        description: "File in packages/flutter_edge_ai/example/integration_test/"
+        default: issue318_maxtokens_test.dart
+      files:
+        description: "Files under models/ in the bucket that the test reads, comma-separated"
+        default: gemma-4-E2B-it.litertlm
+      tier:
+        description: "quick: Adreno and Mali; release: 4 phones"
+        type: choice
+        options: [quick, release]
+        default: quick
+
+permissions: {}
+
+# One run at a time, so a new run never cancels one that is already paying. GitHub keeps only one
+# waiting run: dispatching another while one waits cancels the waiting one.
+concurrency:
+  group: ddp-device-test
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: packages/flutter_edge_ai/example
+    env:
+      TEST: ${{ inputs.test }}
+    steps:
+      - name: Check the test name
+        working-directory: .
+        run: |
+          [[ $TEST =~ ^[a-z0-9_]+\.dart$ ]] || { echo "::error::'$TEST' is not a file name in integration_test/"; exit 1; }
+      - name: Check out the code to test
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: zulu
+          java-version: "21"
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version-file: .fvmrc
+          cache: true
+      - name: Build the example with the test
+        run: |
+          [[ -f integration_test/$TEST ]] || { echo "::error::No integration_test/$TEST"; exit 1; }
+          flutter pub get
+          # A release or non-Android flutter command leaves dev_dependency plugins out of
+          # GeneratedPluginRegistrant, integration_test among them, and `am instrument` then waits
+          # until the session expires. A debug config run writes the registrant this build needs.
+          flutter build apk --config-only --debug
+          grep -q IntegrationTestPlugin android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java ||
+            { echo "::error::GeneratedPluginRegistrant has no IntegrationTestPlugin"; exit 1; }
+          cd android
+          ./gradlew --no-daemon app:assembleDebug app:assembleDebugAndroidTest \
+            -Ptarget="$PWD/../integration_test/$TEST"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build
+          retention-days: 7  # the run job may wait days for approval
+          path: |
+            packages/flutter_edge_ai/example/build/app/outputs/apk/debug/app-debug.apk
+            packages/flutter_edge_ai/example/build/app/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+
+  run:
+    name: Run on phones
+    needs: build
+    runs-on: ubuntu-latest
+    environment: ddp
+    timeout-minutes: 75
+    permissions:
+      id-token: write # Workload Identity Federation: no keys
+    defaults:
+      run:
+        shell: bash # adds -o pipefail
+    env:
+      DDP_PROJECT: ${{ secrets.DDP_PROJECT }}
+      DDP_BUCKET: ${{ secrets.DDP_BUCKET }}
+      RUN_ID: gh-${{ github.run_id }}-${{ github.run_attempt }}
+      APP_ID: dev.flutterberlin.flutter_gemma_example
+    outputs:
+      labels: ${{ steps.pick.outputs.labels }}
+    steps:
+      - name: Get the build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build
+          path: build
+      - name: Pick phones and files
+        id: pick
+        env:
+          TIER: ${{ inputs.tier }}
+          FILES: ${{ inputs.files }}
+          TEST: ${{ inputs.test }}
+        run: |
+          fail() { echo "::error::$*"; exit 1; }
+          case $TIER in
+            quick) phones=(e1q-34 akita-35) ;;
+            release) phones=(e1q-34 akita-35 a34x-36 pa3q-35) ;;
+            *) fail "Unknown tier '$TIER'" ;;
+          esac
+          # Each phone as the model registry names a device: the DDP id and the GPU that ran.
+          label() {
+            case $1 in
+              e1q-34) echo "Galaxy S24 (DDP e1q-34, SM8650, Adreno 750)" ;;
+              akita-35) echo "Pixel 8a (DDP akita-35, Tensor G3, Mali-G715)" ;;
+              a34x-36) echo "Galaxy A34 (DDP a34x-36, Dimensity 1080, Mali-G68)" ;;
+              pa3q-35) echo "Galaxy S25 Ultra (DDP pa3q-35, SM8750, Adreno 830)" ;;
+            esac
+          }
+          labels='{}'
+          for phone in "${phones[@]}"; do
+            labels=$(jq -c --arg id "$phone" --arg label "$(label "$phone")" '.[$id] = $label' <<< "$labels")
+          done
+          # The names go into gcloud's --other-files-to-push and device paths.
+          IFS=, read -ra files <<< "$FILES"
+          for file in "${files[@]}"; do
+            [[ $file =~ ^[A-Za-z0-9._-]+$ ]] || fail "'$file' may only contain letters, digits, . _ -"
+          done
+          {
+            echo "phones=$(IFS=,; echo "${phones[*]}")"
+            echo "files=$(IFS=,; echo "${files[*]}")"
+            echo "labels=$labels"
+          } >> "$GITHUB_OUTPUT"
+          echo "$TEST on ${#phones[@]} phones: $(jq -r '[.[]] | join("; ")' <<< "$labels")" |
+            tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Sign in to Google Cloud
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ secrets.DDP_WIF_PROVIDER }}
+          service_account: ${{ secrets.DDP_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+        with:
+          install_components: beta
+      - name: Check phones and files
+        env:
+          PHONES: ${{ steps.pick.outputs.phones }}
+          FILES: ${{ steps.pick.outputs.files }}
+        run: |
+          for phone in ${PHONES//,/ }; do
+            gcloud beta device-run devices describe "$phone" --project="$DDP_PROJECT" --format="value(name)" >/dev/null
+          done
+          for file in ${FILES//,/ }; do
+            gcloud storage ls "gs://$DDP_BUCKET/models/$file"
+          done
+      - name: Upload APKs
+        run: |
+          gcloud storage cp build/debug/app-debug.apk build/androidTest/debug/app-debug-androidTest.apk \
+            "gs://$DDP_BUCKET/ci/$RUN_ID/"
+      - name: Run on phones
+        timeout-minutes: 50
+        env:
+          PHONES: ${{ steps.pick.outputs.phones }}
+          FILES: ${{ steps.pick.outputs.files }}
+        run: |
+          # Where the example's tests look for staged files (stagedModelPath).
+          push=
+          for file in ${FILES//,/ }; do
+            push+="${push:+,}gs://$DDP_BUCKET/models/$file=/data/local/tmp/flutter_gemma_test/$file"
+          done
+          # One session per phone, so each result is known to come from its phone.
+          for phone in ${PHONES//,/ }; do
+            gcloud beta device-run sessions submit instrumentation --async \
+              --project="$DDP_PROJECT" --bucket-name="$DDP_BUCKET" --device="$phone" \
+              --target-app="gs://$DDP_BUCKET/ci/$RUN_ID/app-debug.apk" \
+              --test="gs://$DDP_BUCKET/ci/$RUN_ID/app-debug-androidTest.apk" \
+              ${push:+--other-files-to-push="$push"} \
+              --instrumentation-timeout=30m --video=on-failure 2>&1 | tee submit.log
+            session=$(grep -o 'session-[0-9a-f-]\{36\}' submit.log | head -1 || true)
+            [[ -n $session ]] || { echo "::error::No session id in the submit output"; exit 1; }
+            echo "$session $phone" >> sessions.txt  # right away, so "Cancel sessions" can find it
+          done
+          # Device Run's own result is only logged: am instrument says OK even when a Dart
+          # setUpAll failed, so the summary below reads the verdict from logcat.
+          all_finished=true
+          while read -r session phone; do
+            gcloud beta device-run sessions wait "$session" --project="$DDP_PROJECT" </dev/null 2>&1 | tail -n 20 || {
+              echo "::warning::Waiting for $session ($phone) failed; it will show as missing"
+              all_finished=false
+            }
+          done < sessions.txt
+          # logcat and JUnit results only; videos stay in the bucket.
+          while read -r session phone; do
+            gcloud storage rsync -r --exclude='^(?!.*(logcat\.txt|junit\.xml)$)' \
+              "gs://$DDP_BUCKET/automation/sessions/$session" "results/$phone" </dev/null ||
+              echo "::warning::No results for $session ($phone); it will show as missing"
+          done < sessions.txt
+          # Nothing left to cancel only if every wait saw its session end; otherwise the red
+          # summary makes "Cancel sessions" cancel them.
+          if [[ $all_finished == true ]]; then touch sessions-finished; fi
+      - name: Summary
+        env:
+          PHONES: ${{ steps.pick.outputs.phones }}
+          LABELS: ${{ steps.pick.outputs.labels }}
+        run: |
+          # The verdict, as in the ddp-device-test skill: the Dart summary line in logcat, and no
+          # native crash in the app's process. Text from the phones never goes into the table.
+          mkdir -p evidence
+          ok=true passed_phones=0
+          {
+            echo "| Phone | Status | Tests passed | Tests failed | Evidence lines |"
+            echo "|---|---|---|---|---|"
+          } > table.md
+          for phone in ${PHONES//,/ }; do
+            logcat=$(find "results/$phone" -path '*/execution-*/logcat.txt' 2>/dev/null | sort -r | sed -n 1p || true)
+            passed=– failed=– evidence=–
+            if [[ -z $logcat ]]; then
+              status="no logcat"
+            else
+              # "I flutter : ..." in Device Run's threadtime logcat, "I/flutter (...)" in -v time.
+              summary=$(grep -aE 'I[ /]flutter.*(All tests passed|Some tests failed)' "$logcat" | tail -n 1 || true)
+              if [[ $summary =~ \+([0-9]+) ]]; then passed=${BASH_REMATCH[1]}; fi
+              if [[ $summary =~ -([0-9]+): ]]; then failed=${BASH_REMATCH[1]}; elif [[ -n $summary ]]; then failed=0; fi
+              # logcat is the whole phone's: only a crash in our process counts (the tombstone
+              # names it as ">>> <process> <<<").
+              crashed=false
+              if grep -aqE 'Fatal signal|SIGSEGV|SIGABRT' "$logcat" && grep -aqF ">>> $APP_ID <<<" "$logcat"; then
+                crashed=true
+              fi
+              grep -aF 'FEA_EVIDENCE' "$logcat" > "evidence/$phone.log" || true
+              evidence=$(grep -c 'FEA_EVIDENCE v2 ' "evidence/$phone.log" || true)
+              if [[ $crashed == true ]]; then status="failed: native crash"
+              elif [[ $summary == *"All tests passed"* ]]; then status=passed
+              elif [[ -n $summary ]]; then status="failed"
+              else status="failed: no Dart summary"
+              fi
+            fi
+            if [[ $status == passed ]]; then passed_phones=$((passed_phones + 1)); else ok=false; fi
+            echo "| $(jq -r --arg id "$phone" '.[$id] // $id' <<< "$LABELS") | $status | $passed | $failed | $evidence |" >> table.md
+          done
+          IFS=, read -ra phones <<< "$PHONES"
+          { echo; echo "$passed_phones/${#phones[@]} phones passed."; } >> table.md
+          tee -a "$GITHUB_STEP_SUMMARY" < table.md
+          [[ $ok == true ]]  # the run is red unless every phone passed
+      - name: Upload evidence lines
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: evidence-lines
+          path: evidence/
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Cancel sessions
+        if: cancelled() || failure()
+        run: |
+          [[ -f sessions.txt && ! -f sessions-finished ]] || exit 0
+          failed=0
+          while read -r session phone; do
+            gcloud beta device-run sessions cancel "$session" --project="$DDP_PROJECT" </dev/null \
+              || { echo "::error::Could not cancel $session ($phone)"; failed=1; }
+          done < sessions.txt
+          exit $failed
+
+  evidence:
+    name: Registry evidence
+    needs: run
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the code that was tested
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version-file: .fvmrc
+          cache: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: evidence-lines
+          path: evidence-lines
+      - name: Record the evidence
+        working-directory: tool/model_registry
+        env:
+          LABELS: ${{ needs.run.outputs.labels }}
+        run: |
+          dart pub get
+          for log in ../../evidence-lines/*.log; do
+            [[ -s $log ]] || continue
+            phone=$(basename "$log" .log)
+            device=$(jq -r --arg id "$phone" '.[$id] // empty' <<< "$LABELS")
+            [[ -n $device ]] || { echo "::error::No device name for $phone"; exit 1; }
+            dart run bin/registry.dart evidence --device "$device" "$log"
+          done
+          # Only the files this run wrote, ready to commit to model_registry/evidence/.
+          mkdir -p ../../new-evidence
+          git -C ../.. ls-files --others --exclude-standard -- model_registry/evidence |
+            while IFS= read -r file; do cp "../../$file" ../../new-evidence/; done
+          ls ../../new-evidence
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: registry-evidence
+          path: new-evidence/
+          retention-days: 30
+          if-no-files-found: ignore

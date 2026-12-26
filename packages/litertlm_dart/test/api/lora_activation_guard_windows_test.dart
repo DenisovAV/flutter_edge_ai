@@ -149,6 +149,39 @@ void main() {
     expect(activations, hasLength(before));
   });
 
+  test('a create that fails while a file is gone refuses that path when a '
+      'file is there again', () async {
+    final good = file('good.tflite', 'vol:1:idx:0:7:size:0:3');
+    expect(await open(LoraConfig(loraPath: good)), 1);
+    await expectLater(
+      open(
+        LoraConfig(loraPath: good),
+        during: () => File(good).deleteSync(),
+        failure: LiteRtLmNativeException('engine.cc:9 create failed'),
+      ),
+      throwsA(
+        isA<ArgumentError>()
+            .having((e) => e.invalidValue, 'invalidValue', good)
+            .having(
+              (e) => '${e.message}',
+              'message',
+              allOf(contains('engine.cc:9'), contains('no file is there')),
+            )
+            .having(
+              (e) => '${e.stackTrace}',
+              'stack',
+              contains('_throwFromCreate'),
+            ),
+      ),
+    );
+    file('good.tflite', 'vol:1:idx:0:9:size:0:3');
+    await expectLater(
+      open(LoraConfig(loraPath: good)),
+      refused(good, 'engine.cc:9'),
+    );
+    expect(activations, [good]);
+  });
+
   test('a create that fails while neither file can be read refuses both '
       'paths', () async {
     final text = file('text.tflite', 'vol:1:idx:0:1:size:0:3');

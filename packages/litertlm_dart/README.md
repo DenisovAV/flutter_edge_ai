@@ -358,14 +358,16 @@ Checked before the conversation is created:
   `ArgumentError` for that call; one rewritten with the same size within the
   second after it activated (on Windows: in place, with the same size) is
   refused on that engine, which would run the old weights, and so is a file
-  that changes while the engine opens it and whose create fails. A change
+  that changes while the engine opens it and whose create fails (by its path
+  when it is gone after that failure). A change
   between the last check and LiteRT-LM's own open of the file, or a
   same-second rewrite of a file renamed after it activated, is not seen. On
   Windows a file is told apart as LiteRT-LM does (volume, file index, size);
   elsewhere by size and modification second, so another file of the same
   size modified in the same second is refused with a refused one. On Windows
   a file whose identity cannot be read is a `FileSystemException` before its
-  activation; after LiteRT-LM failed on it, its path is refused on that engine.
+  activation (one it cannot even stat is not a file); after LiteRT-LM failed
+  on it, its path is refused on that engine.
 
 LoRA on the CPU and the GPU needs no `EngineConfig.loraRank` or
 `audioLoraRank`. LiteRT-LM's own source refuses text LoRA; the native libraries

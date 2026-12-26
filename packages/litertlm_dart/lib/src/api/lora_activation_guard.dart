@@ -96,13 +96,15 @@ final class LoraActivationGuard {
   /// [discard] is printed), and the next call activates the file as it is
   /// then; so is a file gone after [create]. When [create] fails with a
   /// LiteRT-LM error on such files, each of them as it is now is refused for
-  /// good, as LiteRT-LM may have activated it in [create]. A file changed and
-  /// changed back, or moved away, within one native call is not seen.
+  /// good, as LiteRT-LM may have activated it in [create], and the path of
+  /// one gone by then is refused on this engine. A file changed and changed
+  /// back, or moved away, within one native call is not seen.
   ///
   /// On Windows a file's identity is read from the file system: a failed read
   /// before the activation is that [FileSystemException]; after [create]
   /// succeeded, an [ArgumentError] for this call; after LiteRT-LM failed on
-  /// the file, its path is refused on this engine (its key is not known).
+  /// the file, its path is refused on this engine (its key is not known). A
+  /// file the system cannot even stat is not a file to `dart:io`.
   Future<T> open<T>(
     LoraConfig lora,
     LoraActivation activate,
@@ -115,17 +117,26 @@ final class LoraActivationGuard {
       created = await create();
     } on LiteRtLmNativeException catch (e, stack) {
       // Every file that is no longer the one activated: LiteRT-LM may have
-      // activated each of them in the create. One whose identity cannot be
-      // read is refused by its path.
+      // activated each of them in the create. One that is gone or whose
+      // identity cannot be read is refused by its path: the key LiteRT-LM
+      // may have broken is not known.
       final changed = <_Adapter>[];
       ArgumentError? unreadable;
       for (final (name, path) in _paths(lora)) {
+        String? read;
         try {
           final a = _read.ifFile(name, path);
-          if (a != null && !_activated.contains(a.activated)) changed.add(a);
+          if (a == null) {
+            read = 'no file is there now';
+          } else if (!_activated.contains(a.activated)) {
+            changed.add(a);
+          }
         } on FileSystemException catch (r) {
+          read = '$r';
+        }
+        if (read != null) {
           // Every such path is refused; the first one is the error.
-          final refusal = _markUnreadable(name, path, '$e', r);
+          final refusal = _markUnreadable(name, path, '$e', read);
           unreadable ??= refusal;
         }
       }
@@ -177,13 +188,13 @@ final class LoraActivationGuard {
   }
 
   /// Refuses [path] on this engine by its path after LiteRT-LM failed with
-  /// [failure] and its identity could not be read ([read]), and returns the
-  /// refusal.
+  /// [failure] and its identity could not be read (why: [read]), and returns
+  /// the refusal.
   ArgumentError _markUnreadable(
     String name,
     String path,
     String failure,
-    FileSystemException read,
+    String read,
   ) {
     final reason = '$failure, and its identity could not be read ($read)';
     _unreadable.putIfAbsent(_read.placeOf(name, path), () => reason);
@@ -237,7 +248,7 @@ final class LoraActivationGuard {
                 _failures.putIfAbsent(after.coarse, () => '${failure.error}');
               }
             } on FileSystemException catch (r) {
-              _markUnreadable(a.name, a.path, '${failure.error}', r);
+              _markUnreadable(a.name, a.path, '${failure.error}', '$r');
             }
             Error.throwWithStackTrace(refusal, failure.stack);
           }
@@ -278,10 +289,18 @@ final class _FileReader {
     try {
       return '$name|${File(path).resolveSymbolicLinksSync()}';
     } on FileSystemException {
-      // A path realpath cannot resolve (an Android /proc/self/fd link to a
-      // file outside the app) is only never trusted as activated across
-      // spellings; the refusal does not use the path.
-      return '$name|${File(path).absolute.path}';
+      // A file that is gone: its directory resolved, so a path refused while
+      // the file was gone is the same place once a file is there again.
+      final file = File(path).absolute;
+      try {
+        return '$name|${file.parent.resolveSymbolicLinksSync()}'
+            '${Platform.pathSeparator}${file.uri.pathSegments.last}';
+      } on FileSystemException {
+        // A path realpath cannot resolve (an Android /proc/self/fd link to a
+        // file outside the app) is only never trusted as activated across
+        // spellings, and refused by path as written.
+        return '$name|${file.path}';
+      }
     }
   }
 

@@ -204,6 +204,34 @@ void main() {
     expect(activations, [good]);
   });
 
+  test(
+    'a path through `..` refused while a directory on it is gone is the same '
+    'place when it is there again',
+    () async {
+      Directory('${dir.path}/sub').createSync();
+      file('up.tflite', 'vol:1:idx:0:7:size:0:3');
+      final spelled = '${dir.path}/sub/../up.tflite';
+      keys[spelled] = 'vol:1:idx:0:7:size:0:3';
+      expect(await open(LoraConfig(loraPath: spelled)), 1);
+      await expectLater(
+        open(
+          LoraConfig(loraPath: spelled),
+          during: () => Directory('${dir.path}/sub').deleteSync(),
+          failure: LiteRtLmNativeException('engine.cc:9 create failed'),
+        ),
+        refused(spelled, 'no file is there'),
+      );
+      Directory('${dir.path}/sub').createSync();
+      await expectLater(
+        open(LoraConfig(loraPath: spelled)),
+        refused(spelled, 'engine.cc:9'),
+      );
+      expect(activations, [spelled]);
+    },
+    // Windows reads `..` by its spelling: the file is never gone there.
+    skip: Platform.isWindows ? 'POSIX `..` only' : false,
+  );
+
   test('a create that fails while neither file can be read refuses both '
       'paths', () async {
     final text = file('text.tflite', 'vol:1:idx:0:1:size:0:3');

@@ -306,14 +306,27 @@ final class _FileReader {
     var ancestor = Directory(path).parent;
     while (true) {
       try {
-        final resolved = ancestor.resolveSymbolicLinksSync();
-        final rest = path
-            .substring(ancestor.path.length)
-            .replaceFirst(RegExp(r'^[\\/]+'), '');
-        final sep = Platform.pathSeparator;
-        return resolved.endsWith(sep) || resolved.endsWith('/')
-            ? '$resolved$rest'
-            : '$resolved$sep$rest';
+        var place = ancestor.resolveSymbolicLinksSync();
+        // The rest as realpath reads it: each segment that resolves is
+        // resolved, and `..` goes up from the place reached so far.
+        for (final segment
+            in path.substring(ancestor.path.length).split(RegExp(r'[\\/]+'))) {
+          if (segment.isEmpty || segment == '.') continue;
+          if (segment == '..') {
+            place = Directory(place).parent.path;
+            continue;
+          }
+          final sep = Platform.pathSeparator;
+          place = place.endsWith(sep) || place.endsWith('/')
+              ? '$place$segment'
+              : '$place$sep$segment';
+          try {
+            place = File(place).resolveSymbolicLinksSync();
+          } on FileSystemException {
+            // Not there: kept as written.
+          }
+        }
+        return place;
       } on FileSystemException {
         final up = ancestor.parent;
         // A path no ancestor of which resolves (an Android /proc/self/fd link

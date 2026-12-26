@@ -2514,19 +2514,22 @@ class InferenceChat {
   ///
   /// When it ends, sends a [ChatContextWindowChangeKind.cleared] snapshot
   /// to [contextWindowChanges] (after the replay, when there is one), also
-  /// when the window still starts at 0, and also when it throws: the
-  /// history is reset before anything that can fail.
+  /// when the window still starts at 0, and also when it throws on an open
+  /// chat: the history is reset before anything that can fail.
   ///
-  /// [StateError] after [close], with no session opened, and when the chat
-  /// is closed while the new session opens: that session is closed then.
+  /// Throws [StateError] on a closed chat. Called after [close], or when
+  /// [close] lands while it waits for a rebuild, it changes nothing: no
+  /// session is opened and the history stays. When [close] lands while it
+  /// opens the new session or replays into it, the history is already
+  /// reset, and that session is closed before it throws.
   Future<void> clearHistory({List<Message>? replayHistory}) async {
-    if (_closed) throw StateError('The chat is closed.');
     // A rebuild in progress would replace the session after the restart.
     try {
       await _rebuilding;
     } catch (_) {
       // Its error is the call's that started it; the clear starts over.
     }
+    if (_closed) throw _ChatClosedError('The chat is closed.');
     _resetHistory();
     try {
       await _restart(replayHistory);
@@ -2537,8 +2540,6 @@ class InferenceChat {
 
   /// [clearHistory] after the history was reset.
   Future<void> _restart(List<Message>? replayHistory) async {
-    // Closed while a rebuild ran.
-    if (_closed) throw StateError('The chat is closed.');
     await session.close();
     await _openRestartSession();
     _failedRebuild = null;
@@ -2548,6 +2549,8 @@ class InferenceChat {
         await addQueryChunk(message);
       }
       await _hooks.replayFinished(_engine(session));
+      // close() closed the session the replay went into.
+      _throwIfClosedDuringReplay();
       // The replayed messages are history, not a turn being queued: a later
       // trim may drop them and a failed turn does not take them back.
       // The replay stages every message as one turn, which no trim drops,
@@ -2555,35 +2558,47 @@ class InferenceChat {
       _stagedFrom = null;
       _replayUnsent = _prefixes.isNotEmpty || _modelHistory.isNotEmpty;
     } catch (error, stack) {
+      // A closed chat does not start over: close() closed the session.
+      _throwIfClosedDuringReplay();
       try {
         _resetHistory();
         await session.close();
         await _openRestartSession();
         await _hooks.replayFailed(_engine(session), error);
+      } on _ChatClosedError {
+        // Closed while it started over; the session is closed.
       } catch (recoveryError) {
         // The replay's error is what the caller has to act on; a release
         // build is where a failed recovery shows, and edgeAiLog is silent
-        // there. A close during the replay is not a failure to report.
-        if (!_closed) {
-          // ignore: avoid_print
-          print(
-            '[flutter_edge_ai] WARNING: InferenceChat.clearHistory could not '
-            'start over after a failed replay ($recoveryError); the chat has '
-            'no usable session.',
-          );
-        }
+        // there.
+        // ignore: avoid_print
+        print(
+          '[flutter_edge_ai] WARNING: InferenceChat.clearHistory could not '
+          'start over after a failed replay ($recoveryError); the chat has no '
+          'usable session.',
+        );
       }
       Error.throwWithStackTrace(error, stack);
     }
   }
 
-  /// A new session for [_restart]; on a chat closed while it opened, the
-  /// session is closed and [StateError] thrown, so none is left open.
+  void _throwIfClosedDuringReplay() {
+    if (_closed) {
+      throw _ChatClosedError(
+        'The chat was closed while clearHistory replayed its history.',
+      );
+    }
+  }
+
+  /// A new session for [_restart], none on a chat closed meanwhile; on a
+  /// chat closed while it opened, the session is closed and [StateError]
+  /// thrown, so none is left open.
   Future<void> _openRestartSession() async {
+    if (_closed) throw _ChatClosedError('The chat is closed.');
     session = await sessionCreator!();
     if (_closed) {
       await session.close();
-      throw StateError(
+      throw _ChatClosedError(
         'The chat was closed while clearHistory opened its session.',
       );
     }
@@ -3151,4 +3166,10 @@ enum ChatContextWindowChangeKind {
 final class _NoSessionError extends StateError {
   _NoSessionError()
     : super('This chat has no session yet: call initSession() first.');
+}
+
+/// The [StateError] of a call on a closed [InferenceChat], told apart from
+/// an engine's own [StateError] where only a close is not worth reporting.
+final class _ChatClosedError extends StateError {
+  _ChatClosedError(super.message);
 }

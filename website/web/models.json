@@ -3007,11 +3007,14 @@
       },
       "macos_arm64": {
        "gpu": {
-        "status": "documented",
-        "source": "website/content/docs/models.md@0c626b2995555fdd76e920b2a51697215c80976b:254"
+        "status": "verified",
+        "source": "evidence/2026-12-27_macos_arm64_mac-mini-m5-pro.json",
+        "note": "Mac mini M5 Pro, 2026-12-27, litertlm_dart 0.21.0+2, native-v0.21.0"
        },
        "cpu": {
-        "status": "untested"
+        "status": "verified",
+        "source": "evidence/2026-12-27_macos_arm64_mac-mini-m5-pro.json",
+        "note": "Mac mini M5 Pro, 2026-12-27, litertlm_dart 0.21.0+2, native-v0.21.0"
        }
       },
       "windows_x64": {

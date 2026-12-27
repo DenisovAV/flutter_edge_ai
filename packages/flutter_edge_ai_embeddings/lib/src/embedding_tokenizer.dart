@@ -53,9 +53,10 @@ const int eosId = 1;
 /// user-defined pieces (Gemma's `</div>`, `<mask>`, `<start_of_turn>`, …)
 /// matched first and kept whole, and `<pad>`, `<eos>`, `<bos>` and `<unk>`
 /// never produced from text. For a `.model` and the dependency's own JSON
-/// that is the dependency's own `encode()`; where the model's normalizer adds
-/// a dummy prefix or collapses whitespace, its ids can still differ from
-/// SentencePiece's around whitespace (dart_sentencepiece_tokenizer#68). For a
+/// that is the dependency's own `encode()`, whose ids can still differ from
+/// SentencePiece's around whitespace under a dummy prefix or whitespace
+/// collapsing, and in runs of unknown characters
+/// (dart_sentencepiece_tokenizer#68). For a
 /// HuggingFace `tokenizer.json` in Gemma's shape those two functions add the
 /// pieces this function read from the file, and the text between two pieces
 /// needs a second tokenizer, loaded from the same file without its
@@ -185,8 +186,9 @@ final _userDefinedPass = Expando<_UserDefinedPass>(
   if (!TokenizerJsonLoader.isHuggingFaceFormat(json)) {
     // The package's own format keeps the piece types, so the dependency keeps
     // the user-defined pieces of a snapshot saved from a `.model` whole
-    // itself. A snapshot saved from a HuggingFace `tokenizer.json` has no
-    // user-defined pieces, so it splits Gemma's tags.
+    // itself. A snapshot saved from a HuggingFace `tokenizer.json` keeps none
+    // of its added tokens as native user-defined pieces, so it splits Gemma's
+    // tags.
     return (
       TokenizerJsonLoader.fromJsonString(
         raw,

@@ -331,6 +331,7 @@ void main() {
         'model': 'blob:https://example.com/model',
         'backend': backendId('GPU'),
         'maxNumTokens': 2048,
+        'modelCache': false,
       });
       expect(engine.backend, const Backend.gpu());
       expect(engine.maxNumTokens, 2048);
@@ -1215,6 +1216,22 @@ void main() {
     expect(settings['modelCache'], isFalse);
     expect(engine.backend, const Backend.gpu());
     await engine.close();
+  });
+
+  test('a blob: model URL is sent with modelCache: false; an https: one '
+      'keeps the runtime\'s cache', () async {
+    setOnPage('resolvedBackend', backendId('GPU'));
+    final blob = await Engine.create(
+      EngineConfig(modelPath: 'blob:https://example.com/0f9a'),
+    );
+    final https = await Engine.create(
+      EngineConfig(modelPath: 'https://example.com/m.litertlm'),
+    );
+    final sent = list('createSettings');
+    expect(asMap(sent[sent.length - 2])['modelCache'], isFalse);
+    expect(asMap(sent.last).containsKey('modelCache'), isFalse);
+    await blob.close();
+    await https.close();
   });
 
   test('Conversation refuses VideoFramesContent, forwards end-of-turn chunk, '

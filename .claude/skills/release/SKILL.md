@@ -1163,16 +1163,16 @@ install `litetune==0.13.2`, which needs Python 3.12 or newer (0.12 took
 3.10-3.12), with every step re-run on it. Check both on every release:
 
 ```bash
-curl -fsSIL https://litetune.dev | grep -E '^HTTP/.* 200'
+curl -fsSIL https://litetune.dev | grep -E '^HTTP/.* 200'; LITETUNE_SITE_RC=$?
 python3 -I tool/check_litetune_docs.py "$(git rev-parse --show-toplevel)"; LITETUNE_DOCS_RC=$?
 LITETUNE_LATEST=$(curl -fsSL https://pypi.org/pypi/litetune/json | python3 -c 'import json,sys; print(json.load(sys.stdin)["info"]["version"])')
 printf 'PyPI LiteTune: %s\n' "$LITETUNE_LATEST"
 grep -rnEiI --exclude-dir=build --exclude-dir=node_modules --exclude-dir=.dart_tool --exclude-dir=.git --exclude-dir=.gradle 'litetune( +v?|==)[0-9]+\.[0-9]+\.[0-9]+' .
 grep -rnFI --exclude-dir=build --exclude-dir=node_modules --exclude-dir=.dart_tool --exclude-dir=.git --exclude-dir=.gradle 'https://litetune.dev' .
-LITETUNE_PINS=$(grep -rhoEI --exclude-dir=build --exclude-dir=node_modules --exclude-dir=.dart_tool --exclude-dir=.git --exclude-dir=.gradle 'DenisovAV/litetune@[0-9a-f]{40}' . | sort -u | cut -d@ -f2)
+LITETUNE_PINS=$(grep -rhoEI --exclude-dir=build --exclude-dir=node_modules --exclude-dir=.dart_tool --exclude-dir=.git --exclude-dir=.gradle 'DenisovAV/litetune(\.git)?@[0-9a-f]{40}' . | sort -u | cut -d@ -f2)
 [ -n "$LITETUNE_PINS" ] || echo 'pins: none'
 printf '%s\n' "$LITETUNE_PINS" | while read -r pin; do [ -n "$pin" ] || continue; printf 'pin %s vs v%s: ' "$pin" "$LITETUNE_LATEST"; curl -fsSL "https://api.github.com/repos/DenisovAV/litetune/compare/v$LITETUNE_LATEST...$pin" | python3 -c 'import json,sys; print(json.load(sys.stdin)["status"])' 2>/dev/null || echo 'MISSING: the pinned commit or the tag does not resolve'; done
-echo "check_litetune_docs exit $LITETUNE_DOCS_RC"; [ "$LITETUNE_DOCS_RC" -eq 0 ]
+echo "litetune.dev $LITETUNE_SITE_RC, check_litetune_docs exit $LITETUNE_DOCS_RC"; [ "$LITETUNE_SITE_RC" -eq 0 ] && [ "$LITETUNE_DOCS_RC" -eq 0 ]
 ```
 
 `tool/check_litetune_docs.py` (its tests: `tool/check_litetune_docs_test.py`)
@@ -1180,8 +1180,9 @@ reads the three codelab files above and fails when one of them names a
 LiteTune version that is not PyPI's latest, in any spelling: `litetune==X`,
 `litetune>=X`, `litetune[extra]==X`, `litetune X`, `LiteTune vX`,
 `litetune.git@vX`, a release-tag URL, a two-part `0.13` or `0.13.*`, and a bare
-release number such as `0.13.2's verifier`. The block's last line ends it with
-the check's exit code; 0 is the only pass:
+release number such as `0.13.2's verifier`; `litetune==0.13` is 0.13.0 and
+never current, and a version after `<`, `<=` or `!=` never is. The block's last
+line fails it unless litetune.dev answered 200 and the check exited 0:
 
 - 1: each stale line is printed. Update the claim, or, when the line is
   history (a version to avoid, an earlier run, another package's version that
@@ -1191,8 +1192,10 @@ the check's exit code; 0 is the only pass:
 - 2: no verdict (PyPI unreadable or its data unusable, a file missing,
   unreadable or naming neither a version nor a pin): fix that and run again.
 - 3: a file installs LiteTune from a pinned commit. Its own claims are waived
-  (printed as `WAIVED`) and the pin lines below decide; the other files are
-  still checked, and a stale line in any of them is exit 1.
+  (printed as `WAIVED`); the other files are still checked, and a stale line in
+  any of them is exit 1. The block always ends red on 3: read the pin lines
+  below by hand, and go on only when each says `ahead` or `diverged` and the
+  docs say why.
 
 The greps search every file of the repository, not only Markdown (code
 comments that name an old version are historical); read their hits outside

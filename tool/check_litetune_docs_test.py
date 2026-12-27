@@ -3,12 +3,15 @@
 
 Each case writes the three codelab files into a temporary root and asserts what
 the check reports. HISTORY is replaced per case, so the tests do not depend on
-the real codelab text. Run: python3 tool/check_litetune_docs_test.py
+the real codelab text; only RealHistoryTest reads the real files, to count each
+recorded phrase there. Run: python3 tool/check_litetune_docs_test.py
 """
 
 from __future__ import annotations
 
+import http.client
 import importlib.util
+import re
 import io
 import sys
 import tempfile
@@ -106,6 +109,19 @@ class SpellingTest(Base):
         self.assertStale("pip install 'litetune==0.12.*'\n", "0.12.*")
         self.assertClean("pip install 'litetune==0.13.*'\n")
 
+    def test_operators_that_exclude_or_name_an_exact_version(self):
+        for line, version in (
+            ("pip install litetune==0.13", "0.13"),
+            ("pip install 'litetune<0.13'", "0.13"),
+            ("pip install 'litetune<=0.13.2'", "0.13.2"),
+            ("pip install 'litetune!=0.13.2'", "0.13.2"),
+        ):
+            with self.subTest(line=line):
+                self.assertStale(line + "\n", version)
+        for line in ("pip install 'litetune==0.13.2.*'", "pip install 'litetune~=0.13'", "pip install 'litetune>=0.13.2'"):
+            with self.subTest(line=line):
+                self.assertClean(line + "\n")
+
     def test_bare_release_numbers(self):
         for line in ("0.13.1's verifier runs", "all three on 2026-12-25 with 0.13.1.", "The 0.13.1 files", "release v0.13.1"):
             with self.subTest(line=line):
@@ -163,6 +179,13 @@ class HistoryTest(Base):
 
 
 class RealHistoryTest(unittest.TestCase):
+    def test_every_phrase_occurs_as_recorded_in_the_real_files(self):
+        root = HERE.parent
+        for file, phrase, count in checker.HISTORY:
+            with self.subTest(file=file, phrase=phrase):
+                flat, _ = checker.flatten((root / file).read_text(encoding="utf-8"))
+                self.assertEqual(len(re.findall(re.escape(phrase), flat)), count)
+
     def test_every_phrase_names_a_version_and_its_file(self):
         for file, phrase, count in checker.HISTORY:
             with self.subTest(phrase=phrase):
@@ -186,7 +209,25 @@ class PinTest(Base):
         self.assertEqual(pinned, [])
 
 
+class BareOnlyTest(Base):
+    def test_a_file_with_only_a_bare_release_number_has_a_verdict(self):
+        self.assertEqual(self.run_check("0.13.2's verifier runs.\n")[:2], ([], []))
+        self.assertTrue(self.run_check("0.13.1's verifier runs.\n")[0])
+
+
 class PypiTest(unittest.TestCase):
+    def test_a_broken_http_read_is_no_verdict(self):
+        def broken(url, timeout):
+            raise http.client.IncompleteRead(b"{")
+
+        saved = checker.urllib.request.urlopen
+        checker.urllib.request.urlopen = broken
+        try:
+            with self.assertRaises(checker.NoVerdict):
+                checker.fetch_pypi()
+        finally:
+            checker.urllib.request.urlopen = saved
+
     def test_parse(self):
         self.assertEqual(
             checker.parse_pypi({"info": {"version": "0.13.2"}, "releases": {"0.13.2": [], "0.13.1": []}}),

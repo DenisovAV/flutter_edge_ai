@@ -22,8 +22,9 @@ What counts as a LiteTune version in these files:
 - after the name, in any spelling: `litetune==X`, `litetune>=X`, `litetune<X`,
   `litetune[extra]==X`, `litetune X`, `LiteTune vX`, `litetune@vX`,
   `litetune.git@vX`, `.../litetune/releases/tag/vX`; X may be two parts
-  (`0.13`, `0.13.*`: stale unless the latest starts with it) or carry a
-  pre-release suffix (`0.14.0rc1`);
+  (`0.13`, `0.13.*`: current when the latest starts with it, except after
+  `==`, where `0.13` means 0.13.0) or carry a pre-release suffix
+  (`0.14.0rc1`); after `<`, `<=` or `!=` a version is never current;
 - a bare `X` or `vX` (`0.13.2's verifier`, `with 0.13.2`, `release v0.13.2`)
   when X is a LiteTune release on PyPI. Most current claims are written this
   way, and a grep for `litetune==` alone misses them.
@@ -37,6 +38,7 @@ waiver can neither go dead unnoticed nor excuse a new copy of its words.
 
 from __future__ import annotations
 
+import http.client
 import json
 import re
 import sys
@@ -71,7 +73,7 @@ PYPI_URL = "https://pypi.org/pypi/litetune/json"
 
 _VERSION = r"(\d+\.\d+(?:\.\d+)?(?:\.\*|(?:a|b|rc)\d+|\.post\d+|\.dev\d+)?)"
 _NAMED = re.compile(
-    r"(?:litetune(?: ?\[[^\]]*\])? ?(?:===?|[<>!~]=|[<>]|\.git@|@| )? ?v?"
+    r"(?:litetune(?: ?\[[^\]]*\])? ?(?P<op>===?|[<>!~]=|[<>]|\.git@|@| )? ?v?"
     r"|/litetune/(?:releases/tag|tree|blob|compare)/v?)" + _VERSION + r"(?![\w.]*\d)",
     re.IGNORECASE,
 )
@@ -99,7 +101,7 @@ def fetch_pypi(url: str = PYPI_URL) -> tuple[str, set[str]]:
     try:
         with urllib.request.urlopen(url, timeout=30) as response:
             data = json.load(response)
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, http.client.HTTPException) as error:
         raise NoVerdict(f"PyPI unreadable ({error})") from error
     return parse_pypi(data)
 
@@ -118,24 +120,33 @@ def flatten(text: str) -> tuple[str, list[int]]:
     return "".join(chars), offsets
 
 
-def is_current(version: str, latest: str) -> bool:
+def is_current(version: str, latest: str, op: str | None = None) -> bool:
+    """Whether a version named after op (`==`, `<`, ...; None in prose) is the latest."""
+    if op in ("<", "<=", "!="):
+        return False
     if version == latest:
         return True
-    prefix = version[:-2] if version.endswith(".*") else version
-    # A two-part version (0.13, 0.13.*) is current when the latest release is in it.
+    wildcard = version.endswith(".*")
+    prefix = version[:-2] if wildcard else version
+    if prefix == latest:
+        return True
+    # A two-part version (0.13, 0.13.*) is current when the latest release is in
+    # it; after `==` a bare 0.13 is 0.13.0 (PEP 440), so only 0.13.* is.
+    if op in ("==", "===") and not wildcard:
+        return False
     return prefix.count(".") == 1 and latest.startswith(prefix + ".")
 
 
-def mentions(flat: str, releases: set[str]) -> tuple[set[tuple[int, str]], int]:
-    """(start, version) of every LiteTune version named, and how many came right after the name."""
-    named = {(m.start(1), m.group(1)) for m in _NAMED.finditer(flat)}
-    starts = {start for start, _ in named}
+def mentions(flat: str, releases: set[str]) -> set[tuple[int, str, str | None]]:
+    """(start, version, operator) of every LiteTune version named; the operator is None for a bare one."""
+    named = {(m.start(2), m.group(2), (m.group("op") or "").strip() or None) for m in _NAMED.finditer(flat)}
+    starts = {start for start, _, _ in named}
     bare = {
-        (m.start(1), m.group(1))
+        (m.start(1), m.group(1), None)
         for m in _BARE.finditer(flat)
         if m.group(1) in releases and m.start(1) not in starts
     }
-    return named | bare, len(named)
+    return named | bare
 
 
 def check(root: Path, latest: str, releases: set[str]) -> tuple[list[str], list[str], list[str]]:
@@ -150,9 +161,9 @@ def check(root: Path, latest: str, releases: set[str]) -> tuple[list[str], list[
             raise NoVerdict(f"{rel}: {error}") from error
         flat, offsets = flatten(text)
         lines = text.split("\n")
-        found, named = mentions(flat, releases)
+        found = mentions(flat, releases)
         is_pinned = bool(_PIN.search(flat))
-        if named == 0 and not is_pinned:
+        if not found and not is_pinned:
             raise NoVerdict(f"{rel} names no LiteTune version or pin (`litetune==X`, `litetune X`): moved or emptied?")
         spans = []
         for file, phrase, expected in HISTORY:
@@ -164,8 +175,8 @@ def check(root: Path, latest: str, releases: set[str]) -> tuple[list[str], list[
             spans.extend(hits)
         if is_pinned:
             pinned.append(rel)
-        for start, version in sorted(found):
-            if is_current(version, latest):
+        for start, version, op in sorted(found, key=lambda item: item[:2]):
+            if is_current(version, latest, op):
                 continue
             end = start + len(version)
             if any(a <= start and end <= b for a, b in spans):

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' show max;
 
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 
@@ -100,11 +101,14 @@ class DeepSeekFunctionCallFormat extends FunctionCallFormat {
   }
 
   /// Whether a separator names a function before its argument object.
-  /// An opening brace after the nearest call-begin tag makes the separator
-  /// part of the JSON. Without a tag, check from the start of the reply.
+  /// An opening brace after the nearest individual or group begin tag makes
+  /// the separator part of the JSON. Without a tag, check from the reply start.
   static bool _namesFunction(String text) {
     for (final separator in _namedCall.allMatches(text)) {
-      final begin = text.lastIndexOf(_toolCallBegin, separator.start);
+      final begin = max(
+        text.lastIndexOf(_toolCallBegin, separator.start),
+        text.lastIndexOf(_toolCallsBegin, separator.start),
+      );
       final brace = text.lastIndexOf('{', separator.start);
       if (brace <= begin) return true;
     }

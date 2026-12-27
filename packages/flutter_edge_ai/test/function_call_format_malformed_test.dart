@@ -220,6 +220,22 @@ void main() {
       }
     });
 
+    test('a plural begin tag separates narration from the named call', () {
+      const args = '{"name": "delete", "parameters": {}}';
+      final format = DeepSeekFunctionCallFormat();
+      final open =
+          'A note about {braces}. '
+          '${begin}function<｜tool▁sep｜>create\n${fenced(args)}';
+      const callEnd = '<｜tool▁call▁end｜>';
+
+      for (final reply in [open, open + callEnd]) {
+        expect(format.parseAll(reply), isEmpty, reason: reply);
+        expect(format.parse(reply), isNull, reason: reply);
+      }
+      expect(format.isFunctionCallComplete(open), isFalse);
+      expect(format.isFunctionCallComplete(open + callEnd), isTrue);
+    });
+
     test('the separator inside a JSON argument is literal text', () {
       const json =
           '{"name":"save","parameters":{"text":"show <｜tool▁sep｜> token"}}';

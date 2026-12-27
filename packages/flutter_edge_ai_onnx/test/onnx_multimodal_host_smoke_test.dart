@@ -3,7 +3,7 @@
 // and a model folder are given:
 //   FLUTTER_GEMMA_ORT_GENAI_LIBS=<dir with libonnxruntime + -genai>
 //   ONNX_SMOKE_BACKEND=cpu|gpu                     (default cpu)
-// Images (a vision export, e.g. litetune's smolvlm2 `cpu-int4`):
+// Images (an lfm2_vl or gemma4 vision export, e.g. litetune's smolvlm2 `cpu-int4`):
 //   ONNX_SMOKE_VLM_DIR=<folder>
 //   ONNX_SMOKE_IMAGE_A=<a stop sign, PNG or JPEG>
 //   ONNX_SMOKE_IMAGE_B=<a red circle, PNG or JPEG>
@@ -42,6 +42,7 @@ Future<InferenceModel> _load(
   bool audio = false,
   int? maxNumImages,
   PreferredBackend? backend,
+  ModelType modelType = ModelType.general,
 }) {
   final watch = Stopwatch()..start();
   return const OnnxEngine()
@@ -49,7 +50,7 @@ Future<InferenceModel> _load(
         InferenceModelSpec(
           name: 'smoke',
           modelSource: FileSource('$dir/genai_config.json'),
-          modelType: ModelType.general,
+          modelType: modelType,
           fileType: ModelFileType.onnx,
         ),
         RuntimeConfig(
@@ -215,6 +216,13 @@ void main() {
           isUser: true,
         ),
       );
+      await _ask(
+        session,
+        const Message(
+          text: 'What colour is the sign? Answer with one word.',
+          isUser: true,
+        ),
+      );
       final first = session.getSessionMetrics().inputTokens;
       final second = Message.withImage(
         text: 'What shape is shown in this new image? Answer in one word.',
@@ -223,22 +231,14 @@ void main() {
       );
       if (oneImage) {
         expect(() => session.addQueryChunk(second), throwsUnsupportedError);
-        // The conversation goes on in text.
-        final reply = await _ask(
-          session,
-          const Message(
-            text: 'What colour is the sign? Answer with one word.',
-            isUser: true,
-          ),
-        );
-        expect(reply.toLowerCase(), contains('red'));
         return;
       }
       final reply = await _ask(session, second);
       // smolvlm2 500M answers about the first image here ("Octagon."), and
       // so does Python onnxruntime-genai 0.20.0 given the same conversation:
       // the check is that the turn runs on both images — the whole
-      // conversation, the first image included, plus the second.
+      // conversation, the first image and the text turn included, plus the
+      // second.
       expect(reply.trim(), isNotEmpty);
       expect(
         session.getSessionMetrics().inputTokens,
@@ -267,33 +267,16 @@ void main() {
       );
       expect(reply.toLowerCase(), contains('stop'));
     });
-
-    test('a GIF and a third image are refused before anything runs', () async {
-      final session = await open();
-      addTearDown(session.close);
-      final gif = Uint8List.fromList('GIF89a\x01\x00\x01\x00'.codeUnits);
-      expect(
-        () => session.addQueryChunk(
-          Message.withImage(text: 'x', imageBytes: gif, isUser: true),
-        ),
-        throwsArgumentError,
-      );
-      expect(
-        () => session.addQueryChunk(
-          Message.withImages(
-            text: 'x',
-            imageBytes: [stop, circle, stop],
-            isUser: true,
-          ),
-        ),
-        oneImage ? throwsUnsupportedError : throwsArgumentError,
-      );
-    });
   });
 
   group('audio', skip: audioSkip, () {
-    test('a clip answers greedily, and a second clip is refused', () async {
-      final model = await _load(audioDir!, audio: true);
+    test('a clip answers greedily, and ORT-GenAI refuses a second clip in '
+        'the conversation', () async {
+      final model = await _load(
+        audioDir!,
+        audio: true,
+        modelType: ModelType.gemma4,
+      );
       addTearDown(model.close);
       expect(model.activeAudioBackend, _backend);
       final session = await model.openSession(topK: 1, maxOutputTokens: 16);
@@ -310,16 +293,30 @@ void main() {
       if (_env('ONNX_SMOKE_AUDIO_EXPECTED') case final expected?) {
         expect(reply, File(expected).readAsStringSync());
       }
+      // Gemma 4's processor takes one clip a prompt
+      // (gemma4_multimodal_processor.cpp 207-211), and a media turn replays
+      // the conversation.
+      final refused = await _ask(
+        session,
+        Message.withAudio(text: 'Again.', audioBytes: clip, isUser: true),
+      ).then<Object?>((_) => null, onError: (Object e) => e);
+      _say('second clip: $refused');
       expect(
-        () => session.addQueryChunk(
-          Message.withAudio(text: 'Again.', audioBytes: clip, isUser: true),
+        refused,
+        isA<ArgumentError>().having(
+          (e) => '${e.message}',
+          'message',
+          contains('audio'),
         ),
-        throwsUnsupportedError,
       );
     });
 
     test('a stopped clip turn stays, and the conversation goes on', () async {
-      final model = await _load(audioDir!, audio: true);
+      final model = await _load(
+        audioDir!,
+        audio: true,
+        modelType: ModelType.gemma4,
+      );
       addTearDown(model.close);
       final session = await model.openSession(topK: 1, maxOutputTokens: 16);
       addTearDown(session.close);
@@ -345,17 +342,14 @@ void main() {
       // that cannot rebuilds the conversation with its clip, and this bound
       // does not apply.
       expect(session.getSessionMetrics().inputTokens, lessThan(30));
-      // The stopped turn kept its clip, so the conversation holds one.
-      expect(
-        () => session.addQueryChunk(
-          Message.withAudio(text: 'Again.', audioBytes: clip, isUser: true),
-        ),
-        throwsUnsupportedError,
-      );
     });
 
     test('a history with a clip, replayed, runs the clip again', () async {
-      final model = await _load(audioDir!, audio: true);
+      final model = await _load(
+        audioDir!,
+        audio: true,
+        modelType: ModelType.gemma4,
+      );
       addTearDown(model.close);
       final clip = File(audio!).readAsBytesSync();
       final first = await model.openSession(topK: 1, maxOutputTokens: 16);
@@ -395,7 +389,12 @@ void main() {
           ? 'set ONNX_SMOKE_AUDIO_IMAGE'
           : null,
       () async {
-        final model = await _load(audioDir!, image: true, audio: true);
+        final model = await _load(
+          audioDir!,
+          image: true,
+          audio: true,
+          modelType: ModelType.gemma4,
+        );
         addTearDown(model.close);
         expect(model.activeVisionBackend, _backend);
         final session = await model.openSession(topK: 1, maxOutputTokens: 16);

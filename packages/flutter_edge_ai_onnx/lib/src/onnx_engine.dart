@@ -10,6 +10,7 @@ import 'ffi/gen_ai_client.dart';
 import 'onnx_execution_providers.dart';
 import 'onnx_hugging_face_resolver.dart' show OnnxHuggingFaceResolver;
 import 'onnx_inference_model.dart';
+import 'onnx_graph_reader.dart' show onnxOneImageVisionEncoder;
 import 'onnx_lora_inputs.dart';
 import 'onnx_media.dart';
 import 'onnx_runtime_notes.dart';
@@ -232,11 +233,12 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
     }
 
     noteOnnxActivationDataType(config.activationDataType);
-    final configTopK = _configTopK(configFile);
+    final genAiConfig = _readConfig(configFile);
+    final configTopK = _configTopK(genAiConfig);
     // ORT-GenAI refuses a max_length above the model's context_length when a
     // generator is created, at every turn on every backend: refused here,
     // before any load, as no backend can fix it.
-    if (_configContextLength(configFile) case final contextLength?
+    if (_configContextLength(genAiConfig) case final contextLength?
         when config.maxTokens > contextLength) {
       throw ArgumentError.value(
         config.maxTokens,
@@ -253,48 +255,66 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
     if (loraWithoutDefault.isNotEmpty) {
       throw UnsupportedError(loraDefaultsRefusal(modelDir, loraWithoutDefault));
     }
-    // Images and audio need the folder's encoder and a processor ORT-GenAI
-    // has for its model type: refused here, before any backend is tried, as
-    // no backend can add one.
-    final genAiConfig = _readConfig(configFile);
-    if (config.supportImage) {
-      if (onnxImageRefusal(genAiConfig, modelDir) case final refusal?) {
-        throw UnsupportedError(refusal);
+    // A medium the folder has no encoder for is left out and the load stays
+    // a text load, as LiteRT-LM loads a bundle without that encoder.
+    final media = onnxModelMedia(
+      genAiConfig,
+      supportImage: config.supportImage,
+      supportAudio: config.supportAudio,
+      maxImages: config.maxNumImages ?? 1,
+      oneImage:
+          config.supportImage &&
+          onnxOneImageVisionEncoder(genAiConfig, modelDir),
+    );
+    for (final (taken, section, option, requested) in [
+      (
+        media.image,
+        'vision',
+        'preferredVisionBackend',
+        config.preferredVisionBackend,
+      ),
+      (
+        media.audio,
+        'speech',
+        'preferredAudioBackend',
+        config.preferredAudioBackend,
+      ),
+    ]) {
+      if (!taken || requested == null) continue;
+      if (onnxEncoderBackendRefusal(
+            genAiConfig,
+            section,
+            option: option,
+            requested: requested,
+            decoder: config.preferredBackend,
+          )
+          case final refusal?) {
+        throw UnsupportedError('The ONNX model $modelDir: $refusal');
       }
     }
-    if (config.supportAudio) {
-      if (onnxAudioRefusal(genAiConfig, modelDir) case final refusal?) {
-        throw UnsupportedError(refusal);
-      }
-    }
-    // A vision encoder with a fixed batch of 1 (InternVL3) runs one image
-    // per prompt, and a turn with media replays the conversation's.
-    final oneImage =
-        config.supportImage && onnxOneImageVisionEncoder(genAiConfig, modelDir);
     final (:client, :activeBackend) = await _load(
       modelDir,
       contextWindow: config.maxTokens,
       requested: config.preferredBackend,
       genAiConfig: genAiConfig,
-      image: config.supportImage,
-      audio: config.supportAudio,
+      media: media,
     );
 
     return createOnnxInferenceModel(
       media: (
-        image: config.supportImage,
-        audio: config.supportAudio,
-        // As LiteRT-LM natively: the most images one message may carry.
-        maxImages: oneImage ? 1 : config.maxNumImages ?? 1,
-        oneClip: onnxOneClipPerConversation(genAiConfig),
-        oneImage: oneImage,
-        markers: onnxMediaMarkers(genAiConfig),
+        image: media.image,
+        audio: media.audio,
+        imageMissing: media.imageMissing,
+        audioMissing: media.audioMissing,
+        maxImages: media.maxImages,
+        oneImage: media.oneImage,
+        markers: media.markers,
         // ORT-GenAI 0.20.0 sets the providers of the decoder only: an
         // encoder runs where its own section says, else as the decoder.
-        visionBackend: config.supportImage
+        visionBackend: media.image
             ? onnxSectionBackend(genAiConfig, 'vision', activeBackend)
             : null,
-        audioBackend: config.supportAudio
+        audioBackend: media.audio
             ? onnxSectionBackend(genAiConfig, 'speech', activeBackend)
             : null,
       ),
@@ -319,8 +339,7 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
     required int contextWindow,
     required PreferredBackend? requested,
     required Object? genAiConfig,
-    required bool image,
-    required bool audio,
+    required OnnxMedia media,
   }) async {
     final plan = planOnnxLoad(
       requested,
@@ -353,8 +372,7 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
           modelDir,
           contextWindow: contextWindow,
           providers: providers[backend]!,
-          image: image,
-          audio: audio,
+          media: media,
         );
       },
       shutdownClient: (client) => client.shutdown(),
@@ -457,11 +475,11 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
     );
   }
 
-  /// `search.top_k` in [configFile], or null when it sets none. A config that
-  /// does not parse is left to ORT-GenAI, which fails the load with its own
-  /// error.
-  static int? _configTopK(File configFile) {
-    final search = switch (_readConfig(configFile)) {
+  /// `search.top_k` in [config] (the decoded `genai_config.json`), or null
+  /// when it sets none. A config that does not parse is left to ORT-GenAI,
+  /// which fails the load with its own error.
+  static int? _configTopK(Object? config) {
+    final search = switch (config) {
       final Map config => config['search'],
       _ => null,
     };
@@ -469,9 +487,9 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
     return topK is num ? topK.toInt() : null;
   }
 
-  /// `model.context_length` from [configFile], or null when it sets none.
-  static int? _configContextLength(File configFile) {
-    final model = switch (_readConfig(configFile)) {
+  /// `model.context_length` in [config], or null when it sets none.
+  static int? _configContextLength(Object? config) {
+    final model = switch (config) {
       final Map config => config['model'],
       _ => null,
     };

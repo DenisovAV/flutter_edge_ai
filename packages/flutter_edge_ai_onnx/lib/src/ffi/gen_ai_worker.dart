@@ -31,8 +31,7 @@ abstract interface class GenAiWorkerEngine {
   /// Opens the libraries and loads model + tokenizer, and the multimodal
   /// processor when the model takes images or audio. When it throws, the
   /// worker calls [close] before it reports the error, so whatever it
-  /// allocated is freed; a [GenAiLoadRefusedException] is a refusal no other
-  /// backend can fix.
+  /// allocated is freed.
   Future<void> load();
 
   /// The loaded model's device type as the runtime names it (`CPU`,
@@ -74,7 +73,8 @@ abstract interface class GenAiWorkerEngine {
   /// media. [images] and [audios] are the turn's own; a turn with any starts
   /// a new generator from the whole conversation, every earlier medium
   /// included. A prompt that does not fit the context window throws
-  /// [GenAiContextFullException].
+  /// [GenAiContextFullException]; media ORT-GenAI cannot read,
+  /// [GenAiMediaRefusedException].
   Future<GenAiTurnResult> generate(
     GenAiTurn turn, {
     String? guidance,
@@ -92,9 +92,8 @@ abstract interface class GenAiWorkerEngine {
   /// ([AfterTurn.rewind]; where a rewind fails, the generator is dropped and
   /// the session's next turn rebuilds it from the session's history text,
   /// said once). Called after every turn, including one that threw; a turn
-  /// that never reached its prefill has nothing to undo. Returns whether
-  /// the turn's exchange stays in the session's conversation (kept, or kept
-  /// closed), as opposed to taken back.
+  /// that never reached its prefill has nothing to undo. Returns false when
+  /// a rewind fell back to the rebuild.
   bool endTurn({int? sessionId, required AfterTurn how});
 
   /// Token count for [text] via the tokenizer's own encoder (no template).
@@ -193,12 +192,12 @@ final class GenAiContextFullException implements Exception {
   String toString() => message;
 }
 
-/// Thrown by [GenAiWorkerEngine.load] for a model that loaded but cannot do
-/// what it was loaded for on any device (ORT-GenAI creates no multimodal
-/// processor for it): the client fails the load with an [UnsupportedError],
-/// which the engine's backend fallback does not retry.
-final class GenAiLoadRefusedException implements Exception {
-  const GenAiLoadRefusedException(this.message);
+/// Thrown by [GenAiWorkerEngine.generate] when ORT-GenAI cannot read a
+/// turn's images or audio, or its multimodal processor refuses them: the
+/// client gives the turn an [ArgumentError] on `message`, as a sniffed
+/// format it does not decode is.
+final class GenAiMediaRefusedException implements Exception {
+  const GenAiMediaRefusedException(this.message);
   final String message;
 
   @override
@@ -260,7 +259,6 @@ Future<void> serveGenAiWorker(WorkerInit init, GenAiWorkerEngine engine) async {
         'ONNX GenAI model cannot run a turn: ${e.message}',
         windowTooSmall: e.windowTooSmall,
       ),
-      GenAiLoadRefusedException(:final message) => LoadRefused(message),
       _ => 'ONNX GenAI worker failed to load: $e',
     });
     // Then what the load allocated is freed, in this same isolate — never by
@@ -434,12 +432,11 @@ Future<void> _serve(
       // sent and before the next request is served, so no later turn — of
       // this session or another — ever meets a generator the turn left
       // half done, however the consumer reads the reply.
-      // Returns whether the turn's exchange stays in the conversation.
-      bool settle(TurnEnd? end, {bool refused = false}) {
+      void settle(TurnEnd? end, {bool refused = false}) {
         // A close frees every generator anyway.
-        if (closeRequested()) return false;
+        if (closeRequested()) return;
         try {
-          return engine.endTurn(
+          engine.endTurn(
             sessionId: turn.sessionId,
             how: afterTurn(end, guided: guidance != null, refused: refused),
           );
@@ -450,7 +447,6 @@ Future<void> _serve(
             '[flutter_edge_ai_onnx] WARNING: settling an ONNX GenAI turn '
             'failed: $e\n$st',
           );
-          return false;
         }
       }
 
@@ -465,7 +461,7 @@ Future<void> _serve(
           emit: (piece) => replyTo.send(Chunk(id, piece)),
           stopRequested: stopRequested,
         );
-        final kept = settle(end);
+        settle(end);
         replyTo.send(
           GenerateDone(
             id,
@@ -473,12 +469,14 @@ Future<void> _serve(
             stats.promptTokens,
             stats.generatedTokens,
             stats.decodeMs,
-            kept: kept,
           ),
         );
       } on GenAiContextFullException catch (e) {
         settle(TurnEnd.contextLimit, refused: true);
         replyTo.send(GenerateError(id, '$e', end: TurnEnd.contextLimit));
+      } on GenAiMediaRefusedException catch (e) {
+        settle(null, refused: true);
+        replyTo.send(GenerateError(id, e.message, badMedia: true));
       } catch (e, st) {
         edgeAiLog('[GenAiFfiClient/worker] generate failed: $e\n$st');
         settle(null);

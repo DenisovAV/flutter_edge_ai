@@ -83,6 +83,8 @@
 // - `crash`: when true, an uncaught error takes the isolate down at the
 //   turn's first yield — a death mid-turn that reports its reason.
 // - `throw`: when true, the turn throws — a native call that failed.
+// - `badMedia`: the turn throws [GenAiMediaRefusedException] with this
+//   message — media ORT-GenAI could not load or process.
 // - `throwUnprintable`: the turn throws an error whose `toString` throws, so
 //   serving it fails and the serving loop itself throws.
 // - `end`: the name of the [TurnEnd] a turn that ran its chunks reports
@@ -367,6 +369,9 @@ class _ScriptedEngine implements GenAiWorkerEngine {
     if (script?['throwMessage'] case final String message) {
       throw StateError(message);
     }
+    if (script?['badMedia'] case final String message) {
+      throw GenAiMediaRefusedException(message);
+    }
     if (script?['dropGenerator'] == true) _dropAfterTurn.add(turn.sessionId);
     if (script?['throwUnprintable'] == true) throw _UnprintableError();
     if (script?['contextFull'] == true) {
@@ -471,9 +476,7 @@ class _ScriptedEngine implements GenAiWorkerEngine {
         _turns[sessionId] = turns - 1;
       }
     }
-    // As the real engine: the exchange stays when a turn that ran was not
-    // taken back.
-    return ran && !rewound;
+    return true;
   }
 
   /// Chunks the last turn of each session emitted.

@@ -44,7 +44,8 @@ class WorkerInit {
   final EdgeAiLogLevel logLevel;
 
   /// Whether the model is loaded to take images ([image]) or audio
-  /// ([audio]): either creates its multimodal processor at load.
+  /// ([audio]): either creates its multimodal processor at load, and has
+  /// the load probe run that encoder.
   final bool image;
   final bool audio;
 }
@@ -129,14 +130,9 @@ class GenerateDone {
     this.end,
     this.promptTokens,
     this.generatedTokens,
-    this.decodeMs, {
-    required this.kept,
-  });
+    this.decodeMs,
+  );
   final int id;
-
-  /// Whether the turn's exchange stays in the session's conversation — kept,
-  /// or kept closed — as opposed to taken back (`GenAiWorkerEngine.endTurn`).
-  final bool kept;
 
   /// How the turn ended: [TurnEnd.endOfSequence], [TurnEnd.outputLimit] or
   /// [TurnEnd.contextLimit] from the engine, [TurnEnd.stopped] after a
@@ -150,9 +146,12 @@ class GenerateDone {
 
 /// Worker → main: [id]'s generation failed.
 class GenerateError {
-  GenerateError(this.id, this.error, {this.end});
+  GenerateError(this.id, this.error, {this.end, this.badMedia = false});
   final int id;
   final String error;
+
+  /// The turn's images or audio could not be read (`GenAiMediaRefusedException`).
+  final bool badMedia;
 
   /// [TurnEnd.contextLimit] when the prompt did not fit the context window;
   /// null for any other failure.

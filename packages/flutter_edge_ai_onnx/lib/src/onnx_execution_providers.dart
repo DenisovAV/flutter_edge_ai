@@ -119,27 +119,6 @@ const _encoderSections = {
   'embedding': 'embedding model',
 };
 
-/// The model types ORT-GenAI 0.20.0 runs as `Qwen2_5_VL_PipelineModel` when
-/// their decoder is a pipeline (`model.cpp` `CreateModel`: a non-empty
-/// `decoder.pipeline` and `ModelType::IsPipe`, which also lists
-/// `decoder-pipeline`, a text type).
-const _pipelinedTypes = {'fara', 'qwen2_5_vl', 'qwen3_vl', 'gemma4'};
-
-/// Whether [config]'s model runs as ORT-GenAI 0.20.0's
-/// `Qwen2_5_VL_PipelineModel`: a pipelined decoder of a [_pipelinedTypes]
-/// type. That model drops the speech encoder, runs the embedding inside the
-/// decoder pipeline, and places a vision encoder without session options on
-/// the CPU (`qwen_vl_model.cpp`); every other multimodal type is a
-/// `MultiModalLanguageModel`, whose sections without options take the
-/// decoder's (`multi_modal.cpp`).
-bool onnxPipelinedModel(Object? config) {
-  final model = config is Map ? config['model'] : null;
-  if (model is! Map || !_pipelinedTypes.contains(model['type'])) return false;
-  final decoder = model['decoder'];
-  final pipeline = decoder is Map ? decoder['pipeline'] : null;
-  return pipeline is List && pipeline.isNotEmpty;
-}
-
 /// Where ORT-GenAI 0.20.0 places [config]'s `model.<section>` session: the
 /// `session_options` it gets ([options]; an empty map is the default, the
 /// CPU), or the decoder's ([decoders]). Null when the model loads no such
@@ -154,30 +133,10 @@ bool onnxPipelinedModel(Object? config) {
   if (entry is! Map) return null;
   Map<Object?, Object?>? own(Object? options) =>
       options is Map ? options.cast<Object?, Object?>() : null;
-  if (!onnxPipelinedModel(config)) {
-    return switch (own(entry['session_options'])) {
-      final options? => (options: options, decoders: false),
-      null => (options: cpu, decoders: true),
-    };
-  }
-  // Qwen2_5_VL_PipelineModel: no speech session, the embedding runs in the
-  // decoder pipeline.
-  if (section != 'vision') return null;
-  final stages = entry['pipeline'];
-  if (stages is! List || stages.isEmpty) {
-    return (options: own(entry['session_options']) ?? cpu, decoders: false);
-  }
-  // A three-stage vision pipeline: patch embed and patch merger run on the
-  // CPU, the attention stage where it says, else on the decoder's options.
-  for (final stage in stages) {
-    if (stage is! Map || stage['model_id'] != 'vision_attn') continue;
-    if (stage['run_on_cpu'] == true) return (options: cpu, decoders: false);
-    return switch (own(stage['session_options'])) {
-      final options? => (options: options, decoders: false),
-      null => (options: cpu, decoders: true),
-    };
-  }
-  return null;
+  return switch (own(entry['session_options'])) {
+    final options? => (options: options, decoders: false),
+    null => (options: cpu, decoders: true),
+  };
 }
 
 /// The first provider [options] (`session_options`) name, or null for none
@@ -195,9 +154,7 @@ String? _firstProvider(Map<Object?, Object?> options) {
 /// `OgaConfigClearProviders` and `OgaConfigAppendProvider` change the
 /// decoder's providers only (upstream PR #2874 is open): a section with its
 /// own `session_options` keeps the provider they declare (none = the CPU),
-/// one without takes the decoder's, except in a pipelined model
-/// ([onnxPipelinedModel]), whose vision encoder without options runs on the
-/// CPU and whose vision pipeline's attention stage decides. Null when the
+/// one without takes the decoder's (`multi_modal.cpp`). Null when the
 /// model loads no such session, or the section names a provider this table
 /// does not know.
 PreferredBackend? onnxSectionBackend(
@@ -212,6 +169,43 @@ PreferredBackend? onnxSectionBackend(
     final provider => _backendOfProvider(provider),
   },
 };
+
+/// Why [option] ([requested]: `preferredVisionBackend` or
+/// `preferredAudioBackend`) cannot be honoured for [config]'s
+/// `model.<section>` encoder on a load whose decoder is asked for
+/// [decoder] (null: unset), or null when it runs there: ORT-GenAI 0.20.0
+/// sets the providers of the decoder only, so an encoder runs where its own
+/// `session_options` say, or where the decoder runs (see
+/// [onnxSectionBackend]).
+String? onnxEncoderBackendRefusal(
+  Object? config,
+  String section, {
+  required String option,
+  required PreferredBackend requested,
+  required PreferredBackend? decoder,
+}) {
+  final placement = _placement(config, section);
+  if (placement == null) return null;
+  final String runs;
+  if (placement.decoders) {
+    if (decoder == requested) return null;
+    runs =
+        'has no session options of its own, so it runs where the decoder '
+        'runs (preferredBackend: ${decoder?.name ?? 'unset'})';
+  } else {
+    final provider = _firstProvider(placement.options);
+    final declared = provider == null
+        ? PreferredBackend.cpu
+        : _backendOfProvider(provider);
+    if (declared == requested) return null;
+    runs =
+        'declares ${provider == null ? 'no execution provider (the CPU)' : 'the $provider execution provider'}';
+  }
+  return '$option: ${requested.name} cannot be honoured: the model\'s '
+      '${_encoderSections[section]} (genai_config.json model.$section) $runs, '
+      "and ORT-GenAI 0.20.0 sets only the decoder's execution providers. "
+      'Leave $option unset';
+}
 
 /// Why a CPU attempt cannot load [config]'s model as a CPU model, or null
 /// when it can: an encoder session (vision, speech, embedding) declares a

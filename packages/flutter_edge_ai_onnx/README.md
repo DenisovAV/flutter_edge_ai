@@ -208,78 +208,43 @@ cost of a full prefill, with one printed warning per model.
 
 ### Images and audio
 
-Native only. Load the model with `supportImage: true` and/or
-`supportAudio: true` (`getActiveModel`, `openModel`) and send
+Native. Load with `supportImage: true` and/or `supportAudio: true` and send
 `Message.withImage`, `Message.withImages` or `Message.withAudio`, as with a
 `.litertlm` model:
 
 ```dart
-final model = await FlutterEdgeAi.getActiveModel(
-  maxTokens: 4096,
-  supportImage: true,
-);
+final model = await FlutterEdgeAi.getActiveModel(maxTokens: 4096, supportImage: true);
 final chat = await model.openChat();
 await chat.addQuery(
   Message.withImage(text: 'What is on the sign?', imageBytes: jpeg, isUser: true),
 );
 ```
 
-- **The folder decides.** Images need an ORT-GenAI model type with an image
-  processor (`phi3v`, `phi4mm`, `gemma3`, `lfm2_vl`, `gemma4`,
-  `gemma4_unified`, `mistral3`, `qwen2_5_vl`, `qwen3_vl`, `qwen3_5`,
-  `qwen3_5_moe`, `qwen4_exp`, `fara`, `bailing_moe_v3_vl`,
-  `videochat_flash_qwen`) and a vision encoder in `genai_config.json`
-  (`model.vision.filename`); audio needs `phi4mm`, `gemma4`,
-  `gemma4_unified` or `lfm2_audio` and `model.speech.filename`. A model
-  whose decoder is a pipeline (`decoder.pipeline` on `qwen2_5_vl`,
-  `qwen3_vl`, `fara` or `gemma4`) takes images through its vision encoder
-  or vision pipeline and no audio: ORT-GenAI 0.20.0 drops its speech
-  encoder. Anything else is an `UnsupportedError` at load, before any
-  backend is tried.
-- **Formats.** Images JPEG or PNG, audio WAV, MP3 or FLAC (what ORT-GenAI's
-  processor decodes); anything else is an `ArgumentError` before anything is
-  sent. Video is refused.
-- **How many.** A message carries at most `maxNumImages` images (default 1),
-  as natively with LiteRT-LM. A turn that brings media replays the whole
-  conversation's, so a model whose processor takes one of a kind per prompt
-  holds one per conversation: Gemma 4 one audio clip, and an `lfm2_vl`
-  folder whose vision encoder has a fixed batch of 1 (litetune's
-  InternVL3-1B) one image (`maxNumImages` is 1 there). The second is an
-  `UnsupportedError` before anything is sent; open a new chat for another. A
-  turn the model takes back (refused, failed, or stopped before any text)
-  does not count.
-- **Markers.** In a chat or session that takes media, text holding a
-  marker the model's processor counts as the place of an image or a clip
-  (`<image>` on `lfm2_vl`; `<|image>`, `<|image|>`, `<|audio>`,
-  `<|audio|>` on Gemma 4; `<|audio|>` on `lfm2_audio`) is an
-  `ArgumentError`: the processor would count it in every later prompt. The
-  same holds for the system instruction when the session opens. A reply in
-  which the model itself writes a marker is not checked; the next turn that
-  brings media then fails with ORT-GenAI's count error.
-- **Sessions.** A chat or session takes a medium when the model was loaded
-  with it and the session was opened with it (unset: yes), as with
-  LiteRT-LM; otherwise a message with it is an `UnsupportedError`.
-- **Cost.** ORT-GenAI takes images and audio only in a generator's first
-  inputs, so a turn that brings an image or a clip creates the generator
-  again and prefills the whole conversation, encoding every image and clip
-  in it again; so does a turn that rebuilds the conversation (a first turn
-  that replays a history, or the turn after a media turn the model took
-  back).
-  A text turn is appended to the generator as on a text model.
-- **Where the encoders run.** ORT-GenAI 0.20.0 sets the decoder's execution
-  providers only: an encoder runs where its own `genai_config.json` section
-  says, else where the decoder runs (a pipelined model's vision encoder
-  without options: the CPU); `activeVisionBackend` and
-  `activeAudioBackend` report it. A CPU load of a folder whose encoder
-  declares another provider (litetune's `webgpu-*` folders declare WebGPU)
-  is refused: load the `cpu-*` folder for the CPU.
+- **The folder decides**, as a `.litertlm` bundle does. Images go to an
+  `lfm2_vl` or `gemma4` folder (`genai_config.json` `model.type`) with a
+  vision encoder (`model.vision`), audio to a `gemma4` folder with a speech
+  encoder (`model.speech`). Any other folder loads as text:
+  `activeVisionBackend`/`activeAudioBackend` are null and a message with
+  that medium is an `UnsupportedError`. On the web every message with media
+  is.
+- **Limits.** Images JPEG or PNG, audio WAV, MP3 or FLAC; at most
+  `maxNumImages` (default 1) images a turn; one image a conversation on a
+  folder whose vision encoder takes one (InternVL3); video refused; text
+  holding the processor's media marker (`<image>`, `<|image|>`,
+  `<|audio|>`, ...) refused. Bytes ORT-GenAI then fails to decode, like a
+  second Gemma 4 clip in a conversation, are an `ArgumentError` on
+  `message`.
+- **Cost.** ORT-GenAI takes media only in a generator's first inputs, so a
+  turn that brings an image or a clip prefills the whole conversation
+  again, every earlier image and clip included. A text turn is appended.
+- **Encoders** run where their `genai_config.json` section says, else where
+  the decoder runs: ORT-GenAI 0.20.0 sets only the decoder's providers. An
+  explicit `preferredVisionBackend`/`preferredAudioBackend` that differs is
+  an `UnsupportedError` before any load. A GPU load runs each encoder once,
+  so an encoder the GPU cannot run falls back at load.
 
 Measured on macOS arm64, CPU and WebGPU: litetune's SmolVLM2-500M
-(`cpu-int4`, `webgpu-int4`) and InternVL3-1B (`cpu-int8`, `webgpu-int8`)
-folders read the word on a stop sign and answer a follow-up; audio, and an
-image with a clip, on a small Gemma 4 test export on the CPU give the same
-greedy text as Python onnxruntime-genai 0.20.0. Linux, Windows, Android and
-iOS not run.
+(`lfm2_vl`) and InternVL3-1B folders, and a Gemma 4 E2B export's audio.
 
 ### What a turn reports
 
@@ -323,6 +288,12 @@ explicit request: there an unset load runs on the CPU, also with
 back to the CPU, or is refused with `backendFallback: false`. A config
 that declares `cpu` gives cpu, then gpu (LiteRT-LM's `cpu` is the CPU alone;
 the model builder's configs declare no `cpu`).
+
+A folder whose vision, speech or embedding section declares a provider other
+than the CPU (litetune's `webgpu-*` folders) is never tried on the CPU, text
+loads included: ORT-GenAI 0.20.0 creates those sessions with their own
+providers whatever the decoder's are, so the model would run partly on the
+GPU while reporting cpu. Load the `cpu-*` folder for the CPU.
 
 On macOS an unset load of a CPU export therefore tries WebGPU first. That is
 not always faster: Qwen2.5-0.5B int4's CPU export decoded at 286–348 tok/s on

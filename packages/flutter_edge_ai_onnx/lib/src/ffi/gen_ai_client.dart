@@ -358,15 +358,13 @@ class GenAiFfiClient implements GenAiClient {
     required List<String>? providers,
   }) => _load(modelDir, contextWindow: contextWindow, providers: providers);
 
-  /// [loadWithProviders], with the model's multimodal processor created at
-  /// load when it is to take images ([image]) or audio ([audio]); see
+  /// [loadWithProviders], for a model that takes [media]; see
   /// [loadGenAiModel].
   Future<void> _load(
     String modelDir, {
     required int contextWindow,
     required List<String>? providers,
-    bool image = false,
-    bool audio = false,
+    OnnxMedia media = onnxTextOnly,
   }) async {
     if (_closed) {
       throw StateError('GenAiFfiClient is closed');
@@ -454,8 +452,8 @@ class GenAiFfiClient implements GenAiClient {
               ? envLibsDir
               : null,
           logLevel: edgeAiLogLevel,
-          image: image,
-          audio: audio,
+          image: media.image,
+          audio: media.audio,
         ),
         // onError + onExit post to fromWorker so we never wait on a dead
         // isolate, and learn why it died when it says.
@@ -533,7 +531,7 @@ class GenAiFfiClient implements GenAiClient {
       }
       _streamSession.remove(msg.id);
       // The end first: a consumer reading it after the text's done finds it.
-      _turnReports.remove(msg.id)?.complete(msg.end, stats, msg.kept);
+      _turnReports.remove(msg.id)?.complete(msg.end, stats);
       final controller = _activeStreams.remove(msg.id);
       unawaited(controller?.close());
       _streamDone.remove(msg.id)?.complete();
@@ -542,11 +540,14 @@ class GenAiFfiClient implements GenAiClient {
       _turnReports.remove(msg.id)?.complete(msg.end ?? TurnEnd.closed);
       final controller = _activeStreams.remove(msg.id);
       // A refused input — a prompt that did not fit, nothing of it kept — is
-      // core's ContextLimitException, with end contextLimit; any other
-      // failure is a StateError.
+      // core's ContextLimitException, with end contextLimit; media ORT-GenAI
+      // could not read, an ArgumentError on the message; any other failure
+      // is a StateError.
       controller?.addError(
         msg.end == TurnEnd.contextLimit
             ? ContextLimitException(msg.error)
+            : msg.badMedia
+            ? ArgumentError(msg.error, 'message')
             : StateError(msg.error),
       );
       unawaited(controller?.close());
@@ -743,14 +744,8 @@ class GenAiFfiClient implements GenAiClient {
   /// turn puts its error on the text — [ContextLimitException] with end
   /// [TurnEnd.contextLimit] when the prompt did not fit, a [StateError] with
   /// end [TurnEnd.closed] otherwise. The metrics complete with the end: null
-  /// for a turn that failed, was stopped or never ran. [kept] says whether
-  /// the worker kept the turn's exchange in the session's conversation.
-  ({
-    Stream<String> text,
-    Future<TurnEnd> end,
-    Future<TurnMetrics?> metrics,
-    Future<bool> kept,
-  })
+  /// for a turn that failed, was stopped or never ran.
+  ({Stream<String> text, Future<TurnEnd> end, Future<TurnMetrics?> metrics})
   _startTurn(
     GenAiTurn turn, {
     String? guidance,
@@ -801,7 +796,6 @@ class GenAiFfiClient implements GenAiClient {
       text: controller.stream,
       end: report.end.future,
       metrics: report.metrics.future,
-      kept: report.kept.future,
     );
   }
 
@@ -1129,22 +1123,20 @@ Future<void> acquireGenAiAdapter(
   );
 }
 
-/// Loads [modelDir] on [client] as [GenAiClient.loadWithProviders] does, and,
-/// for a model to take images ([image]) or audio ([audio]), creates its
-/// multimodal processor at load (`OgaCreateMultiModalProcessor`); a model
-/// ORT-GenAI creates none for is an [UnsupportedError], which no other
-/// backend can fix. Only a [GenAiFfiClient] takes media: any other client
-/// asked for them gets an [UnsupportedError] before it loads anything. Not
-/// exported, like [unexpectedExitOf].
+/// Loads [modelDir] on [client] as [GenAiClient.loadWithProviders] does, for
+/// a model that takes [media]: one that takes images or audio gets its
+/// multimodal processor at load (`OgaCreateMultiModalProcessor`), and a load
+/// probe runs its encoders too. Only a [GenAiFfiClient] takes media: any
+/// other client asked for them gets an [UnsupportedError] before it loads
+/// anything. Not exported, like [unexpectedExitOf].
 Future<void> loadGenAiModel(
   GenAiClient client,
   String modelDir, {
   required int contextWindow,
   required List<String>? providers,
-  bool image = false,
-  bool audio = false,
+  OnnxMedia media = onnxTextOnly,
 }) async {
-  if (!image && !audio) {
+  if (!media.image && !media.audio) {
     return client.loadWithProviders(
       modelDir,
       contextWindow: contextWindow,
@@ -1156,8 +1148,7 @@ Future<void> loadGenAiModel(
       modelDir,
       contextWindow: contextWindow,
       providers: providers,
-      image: image,
-      audio: audio,
+      media: media,
     );
   }
   throw UnsupportedError(
@@ -1186,16 +1177,8 @@ Future<int?> genAiContextTokens(GenAiClient client, {int? sessionId}) async =>
 /// under `images` and `audios`): the history a session replays
 /// (`OnnxSession`), and what a session rebuilt from its history holds. A
 /// client other than [GenAiFfiClient] takes none ([StateError]).
-///
-/// [images] and [audios] are the turn's own, encoded (JPEG/PNG, WAV/MP3/
-/// FLAC), for a model loaded to take them ([loadGenAiModel]). A client other
-/// than [GenAiFfiClient] takes none ([UnsupportedError]).
-({
-  Stream<String> text,
-  Future<TurnEnd>? end,
-  Future<TurnMetrics?>? metrics,
-  Future<bool>? kept,
-})
+/// [images] and [audios] are the turn's own, encoded.
+({Stream<String> text, Future<TurnEnd>? end, Future<TurnMetrics?>? metrics})
 startGenAiTurn(
   GenAiClient client,
   GenAiTurn turn, {
@@ -1213,12 +1196,6 @@ startGenAiTurn(
       audios: audios,
     );
   }
-  if (images.isNotEmpty || audios.isNotEmpty) {
-    throw UnsupportedError(
-      '${client.runtimeType} cannot take images or audio: only '
-      'GenAiFfiClient runs ORT-GenAI\'s multimodal processor.',
-    );
-  }
   if (guidance != null) {
     throw StateError(
       '${client.runtimeType} cannot take a response format: only '
@@ -1231,7 +1208,7 @@ startGenAiTurn(
       'GenAiFfiClient seeds a generator.',
     );
   }
-  return (text: client.generate(turn), end: null, metrics: null, kept: null);
+  return (text: client.generate(turn), end: null, metrics: null);
 }
 
 /// What a [GenAiFfiClient] reports about one turn: how it ended, and its
@@ -1247,16 +1224,10 @@ final class _TurnReport {
   final Completer<TurnEnd> end = Completer();
   final Completer<TurnMetrics?> metrics = Completer();
 
-  /// Whether the turn's exchange stays in the session's conversation, as
-  /// the worker settled it; false for a turn that failed or never ran.
-  final Completer<bool> kept = Completer();
-
-  /// Completes all three, once; [stats] is null for a turn that failed or
-  /// never ran, and not reported for one that was stopped.
-  void complete(TurnEnd how, [GenAiGenerationStats? stats, bool kept = false]) {
+  /// Completes both, once; [stats] is null for a turn that failed or never
+  /// ran, and not reported for one that was stopped.
+  void complete(TurnEnd how, [GenAiGenerationStats? stats]) {
     if (end.isCompleted) return;
-    // Before the end: whoever awaits the end sees the kept answer applied.
-    this.kept.complete(kept);
     end.complete(how);
     metrics.complete(
       stats == null || how == TurnEnd.stopped
@@ -1673,15 +1644,6 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
           'OgaCreateMultiModalProcessor',
         );
         _processor = processorOut.value;
-      } on StateError catch (e) {
-        throw GenAiLoadRefusedException(
-          'The ONNX model ${_init.modelDir} cannot take '
-          '${_init.image && _init.audio
-              ? 'images or audio'
-              : _init.image
-              ? 'images'
-              : 'audio'}: ${e.message}',
-        );
       } finally {
         pkg_ffi.calloc.free(processorOut);
       }
@@ -1785,6 +1747,65 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
       );
     } finally {
       oga.OgaDestroySequences(prompt);
+      if (generator != null) oga.OgaDestroyGenerator(generator);
+    }
+    _probeEncoders(oga, model);
+  }
+
+  /// Runs the encoders of a model loaded to take images or audio once, as a
+  /// first media turn would: one [loadProbeImage] and one [loadProbeClip]
+  /// through the multimodal processor, `OgaGenerator_SetInputs` and a
+  /// decode step ([runLoadProbeSteps]), so an encoder its device cannot run
+  /// fails the load, as LiteRT-LM fails at engine create. One whose prompt
+  /// does not fit the context window is not run (said in the log): no turn
+  /// with that medium would fit either.
+  void _probeEncoders(OrtGenAiBindings oga, ffi.Pointer<OgaModel> model) {
+    if (_processor == null) return;
+    final images = [if (_init.image) loadProbeImage];
+    final audios = [if (_init.audio) loadProbeClip()];
+    final templated = _render(oga, _loadedTokenizer, [
+      {
+        'role': 'user',
+        'content': 'Describe it.',
+        if (images.isNotEmpty) onnxImagesKey: images,
+        if (audios.isNotEmpty) onnxAudiosKey: audios,
+      },
+    ]);
+    final ffi.Pointer<OgaNamedTensors> inputs;
+    try {
+      inputs = _processMedia(
+        oga,
+        templated,
+        images: images,
+        audios: audios,
+      ).inputs;
+    } on GenAiContextFullException catch (e) {
+      edgeAiLog('[GenAiFfiClient/worker] the load probe ran no encoder: $e');
+      return;
+    }
+    ffi.Pointer<OgaGenerator>? generator;
+    final watch = Stopwatch()..start();
+    try {
+      final gen = generator = _createGenerator(oga, model, const {}, null);
+      runLoadProbeSteps(
+        appendPrompt: () => _check(
+          oga.OgaGenerator_SetInputs(gen, inputs),
+          'OgaGenerator_SetInputs (encoder probe on $_deviceType)',
+        ),
+        nextToken: () => _check(
+          oga.OgaGenerator_GenerateNextToken(gen),
+          'OgaGenerator_GenerateNextToken (encoder probe on $_deviceType)',
+        ),
+        isDone: () => oga.OgaGenerator_IsDone(gen),
+        onDoneBeforeDecode: () {},
+      );
+      edgeAiLog(
+        '[GenAiFfiClient/worker] encoder probe on $_deviceType: '
+        '${[if (images.isNotEmpty) 'image', if (audios.isNotEmpty) 'audio'].join(' + ')} '
+        'in ${watch.elapsedMilliseconds} ms',
+      );
+    } finally {
+      oga.OgaDestroyNamedTensors(inputs);
       if (generator != null) oga.OgaDestroyGenerator(generator);
     }
   }
@@ -2246,49 +2267,53 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
     required List<Uint8List> images,
     required List<Uint8List> audios,
   }) {
-    final processor =
-        _processor ??
-        (throw StateError(
-          'ORT-GenAI model was loaded without images or audio, so it has no '
-          'multimodal processor',
-        ));
+    // A turn brings media only to a session that takes them, of a model
+    // loaded with them: its processor was created at load.
+    final processor = _processor!;
     final allocated = <ffi.Pointer<ffi.Uint8>>[];
     ffi.Pointer<OgaImages>? loadedImages;
     ffi.Pointer<OgaAudios>? loadedAudios;
     ffi.Pointer<OgaNamedTensors>? inputs;
     final promptC = templated.toNativeUtf8();
     try {
-      if (images.isNotEmpty) {
-        loadedImages = _fromBuffers<OgaImages>(
-          images,
-          allocated,
-          oga.OgaLoadImagesFromBuffers,
-          'OgaLoadImagesFromBuffers',
-        );
-      }
-      if (audios.isNotEmpty) {
-        loadedAudios = _fromBuffers<OgaAudios>(
-          audios,
-          allocated,
-          oga.OgaLoadAudiosFromBuffers,
-          'OgaLoadAudiosFromBuffers',
-        );
-      }
-      final inputsOut = pkg_ffi.calloc<ffi.Pointer<OgaNamedTensors>>();
+      // Bytes that passed the format sniff but that ORT-GenAI cannot decode,
+      // or that its processor refuses (Gemma 4: a second clip in one
+      // prompt), are the message's fault, as an unknown format is.
       try {
-        _check(
-          oga.OgaProcessorProcessImagesAndAudios(
-            processor,
-            promptC.cast(),
-            loadedImages ?? ffi.nullptr,
-            loadedAudios ?? ffi.nullptr,
-            inputsOut,
-          ),
-          'OgaProcessorProcessImagesAndAudios',
-        );
-        inputs = inputsOut.value;
-      } finally {
-        pkg_ffi.calloc.free(inputsOut);
+        if (images.isNotEmpty) {
+          loadedImages = _fromBuffers<OgaImages>(
+            images,
+            allocated,
+            oga.OgaLoadImagesFromBuffers,
+            'OgaLoadImagesFromBuffers',
+          );
+        }
+        if (audios.isNotEmpty) {
+          loadedAudios = _fromBuffers<OgaAudios>(
+            audios,
+            allocated,
+            oga.OgaLoadAudiosFromBuffers,
+            'OgaLoadAudiosFromBuffers',
+          );
+        }
+        final inputsOut = pkg_ffi.calloc<ffi.Pointer<OgaNamedTensors>>();
+        try {
+          _check(
+            oga.OgaProcessorProcessImagesAndAudios(
+              processor,
+              promptC.cast(),
+              loadedImages ?? ffi.nullptr,
+              loadedAudios ?? ffi.nullptr,
+              inputsOut,
+            ),
+            'OgaProcessorProcessImagesAndAudios',
+          );
+          inputs = inputsOut.value;
+        } finally {
+          pkg_ffi.calloc.free(inputsOut);
+        }
+      } on StateError catch (e) {
+        throw GenAiMediaRefusedException(e.message);
       }
       final tokens = _inputIdsLength(oga, inputs);
       _checkFits(0, tokens);
@@ -2643,9 +2668,7 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
   @override
   bool endTurn({int? sessionId, required AfterTurn how}) {
     final generator = _generators[sessionId];
-    // The exchange stays exactly when the history took it.
-    final before = _turns.history(sessionId).length;
-    _turns.settle(
+    return _turns.settle(
       sessionId,
       how,
       generator: generator == null
@@ -2653,7 +2676,6 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
           : _FfiGeneratorOps(_bindings, generator),
       drop: () => _dropGenerator(sessionId),
     );
-    return _turns.history(sessionId).length > before;
   }
 
   /// Destroys generator, tokenizer and model — whichever exist, so a load

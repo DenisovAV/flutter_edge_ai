@@ -14,6 +14,7 @@ import 'package:mutex/mutex.dart';
 import 'package:flutter_edge_ai/engine.dart';
 
 import '../chat_messages.dart';
+import '../onnx_media.dart' show onnxSessionTakes;
 import '../onnx_sampling.dart';
 import '../reported_engine_turn.dart';
 import 'transformers_js_interop.dart';
@@ -40,7 +41,8 @@ import 'transformers_web_resolver.dart';
 ///   `Message.transformToChatPrompt` (the manual-template path every other
 ///   engine uses) is deliberately NOT used here.
 ///
-/// Text-only v1 — LoRA and vision/audio are rejected loudly (the native
+/// Text only — LoRA is rejected loudly, and an image or audio message, as a
+/// native model loaded without that encoder refuses it (the native
 /// ORT-GenAI arm takes images and audio and loads `.onnx_adapter` LoRA
 /// adapters). `enableThinking` and native tool calling are
 /// warn-and-ignore: whether/how the repo's own
@@ -277,8 +279,6 @@ base class OnnxWebInferenceModel extends InferenceModel {
       :topK,
       :topP,
       :loraPath,
-      :enableVisionModality,
-      :enableAudioModality,
       :systemInstruction,
       :enableThinking,
       :tools,
@@ -287,8 +287,6 @@ base class OnnxWebInferenceModel extends InferenceModel {
     ) = request;
     _checkRequest(
       loraPath: loraPath,
-      enableVisionModality: enableVisionModality,
-      enableAudioModality: enableAudioModality,
       enableThinking: enableThinking,
       tools: tools,
     );
@@ -375,13 +373,20 @@ base class OnnxWebInferenceModel extends InferenceModel {
 
   /// [openChat]'s unset model type is this model's own (D8), so a Qwen3
   /// repo chats with Qwen3's thinking rules rather than Gemma's; the rest
-  /// are core's defaults: the web session is text-only.
+  /// are core's defaults: images and audio by the native rule, which takes
+  /// none on a model loaded without them, as every web model is.
   @override
   ResolvedChatRequest resolveChatRequest(ChatRequest request) =>
       ResolvedChatRequest(
         modelType: request.modelType ?? modelType,
-        supportImage: request.supportImage ?? false,
-        supportAudio: request.supportAudio ?? false,
+        supportImage: onnxSessionTakes(
+          openedWith: request.supportImage,
+          loaded: false,
+        ),
+        supportAudio: onnxSessionTakes(
+          openedWith: request.supportAudio,
+          loaded: false,
+        ),
         supportsFunctionCalls: request.supportsFunctionCalls ?? false,
         tools: request.tools,
         maxFunctionBufferLength:
@@ -411,8 +416,6 @@ base class OnnxWebInferenceModel extends InferenceModel {
   /// accept but do not apply.
   void _checkRequest({
     required String? loraPath,
-    required bool? enableVisionModality,
-    required bool? enableAudioModality,
     required bool enableThinking,
     required List<Tool> tools,
   }) {
@@ -426,12 +429,6 @@ base class OnnxWebInferenceModel extends InferenceModel {
         'LoRA weights are not supported on the ONNX web (Transformers.js) '
         'path (loraPath=$loraPath): Transformers.js loads no adapter. Native '
         'ORT-GenAI takes an .onnx_adapter; on the web, remove loraPath.',
-      );
-    }
-    if (enableVisionModality == true || enableAudioModality == true) {
-      throw UnsupportedError(
-        'Vision/audio modalities are not supported on the ONNX web '
-        '(Transformers.js) session (v1, text-only). Use a .litertlm model.',
       );
     }
     if (enableThinking && kDebugMode) {
@@ -465,8 +462,6 @@ base class OnnxWebInferenceModel extends InferenceModel {
   }) async {
     _checkRequest(
       loraPath: loraPath,
-      enableVisionModality: enableVisionModality,
-      enableAudioModality: enableAudioModality,
       enableThinking: enableThinking,
       tools: tools,
     );
@@ -663,7 +658,7 @@ base class OnnxWebSession extends InferenceModelSession {
     if (isClosing) throw StateError('Session is closed');
   }
 
-  /// Refuses an image, audio or video message ([UnsupportedError]): the
+  /// Refuses an image, audio or video message ([UnsupportedError]): the web
   /// session takes text only.
   @override
   void validateMessage(Message message) {
@@ -671,8 +666,10 @@ base class OnnxWebSession extends InferenceModelSession {
         message.hasAudio ||
         message.videoFrames.isNotEmpty) {
       throw UnsupportedError(
-        'Image/audio/video input is not supported on the ONNX web '
-        '(Transformers.js) session (v1, text-only). Use a .litertlm model.',
+        'This ONNX web session takes no images, audio or video: the ONNX web '
+        'engine (Transformers.js) runs text only. Natively, a vision or '
+        'speech export loaded with supportImage or supportAudio takes images '
+        'and audio.',
       );
     }
   }

@@ -62,14 +62,6 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
     InferenceModelSpec spec,
     RuntimeConfig config,
   ) async {
-    // Native ORT-GenAI takes images and audio; Transformers.js here does not.
-    if (config.supportImage || config.supportAudio) {
-      throw UnsupportedError(
-        'The ONNX web engine takes no images or audio: load the model with '
-        'supportImage: false and supportAudio: false, or use a .litertlm '
-        'model on the web.',
-      );
-    }
     noteOnnxActivationDataType(config.activationDataType);
     return OnnxWebInferenceModel(
       resolver: TransformersWebResolver.forActiveModel(),

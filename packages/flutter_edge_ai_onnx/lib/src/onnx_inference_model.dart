@@ -36,11 +36,6 @@ import 'onnx_session.dart';
 /// [close] runs it (its sessions, the client, [onClose], the close
 /// listeners), once, so core drops its cached model. [close] afterwards joins
 /// that close.
-///
-/// **Images and audio.** A model `OnnxEngine` loaded with `supportImage` or
-/// `supportAudio` takes them in its sessions and chats: a session opened
-/// with them (unset: the model's own), as `flutter_edge_ai_litertlm` decides
-/// it. A model built with this constructor takes text only.
 base class OnnxInferenceModel extends InferenceModel {
   OnnxInferenceModel({
     required GenAiClient client,
@@ -52,7 +47,7 @@ base class OnnxInferenceModel extends InferenceModel {
     int? maxConcurrentSessions,
     required VoidCallback onClose,
   }) : this._(
-         _noMedia,
+         onnxTextOnly,
          client: client,
          maxTokens: maxTokens,
          modelType: modelType,
@@ -97,9 +92,9 @@ base class OnnxInferenceModel extends InferenceModel {
   @override
   final PreferredBackend? activeBackend;
 
-  /// What the model was loaded to take besides text, and where its encoders
-  /// run. Only [createOnnxInferenceModel] sets anything but text.
-  final OnnxModelMedia _media;
+  /// What the model takes besides text; only [createOnnxInferenceModel]
+  /// sets anything but text.
+  final OnnxMedia _media;
 
   /// The backend the vision encoder runs on: the one its `genai_config.json`
   /// section declares, else the decoder's (ORT-GenAI 0.20.0 sets the
@@ -112,16 +107,8 @@ base class OnnxInferenceModel extends InferenceModel {
   @override
   PreferredBackend? get activeAudioBackend => _media.audioBackend;
 
-  /// What a session takes that was opened with [image] and [audio] (unset:
-  /// the model's own).
-  OnnxSessionMedia _sessionMedia(bool? image, bool? audio) => (
-    image: onnxSessionTakes(openedWith: image, loaded: _media.image),
-    audio: onnxSessionTakes(openedWith: audio, loaded: _media.audio),
-    maxImages: _media.maxImages,
-    oneClip: _media.oneClip,
-    oneImage: _media.oneImage,
-    markers: _media.markers,
-  );
+  OnnxMedia _sessionMedia(bool? image, bool? audio) =>
+      onnxSessionMedia(_media, image: image, audio: audio);
 
   /// Cap on concurrent [openSession] sessions; null = unlimited. The legacy
   /// [createSession] session does not count.
@@ -541,33 +528,6 @@ base class OnnxInferenceModel extends InferenceModel {
   }
 }
 
-/// What an [OnnxInferenceModel] was loaded to take besides text: images
-/// ([image]), at most [maxImages] a message, audio ([audio]), one clip
-/// ([oneClip]) or one image ([oneImage]) per conversation, the media
-/// [markers] a message's text may not hold; and where its encoders run
-/// ([visionBackend], [audioBackend]; null without that medium).
-typedef OnnxModelMedia = ({
-  bool image,
-  bool audio,
-  int maxImages,
-  bool oneClip,
-  bool oneImage,
-  List<String> markers,
-  PreferredBackend? visionBackend,
-  PreferredBackend? audioBackend,
-});
-
-const OnnxModelMedia _noMedia = (
-  image: false,
-  audio: false,
-  maxImages: 1,
-  oneClip: false,
-  oneImage: false,
-  markers: [],
-  visionBackend: null,
-  audioBackend: null,
-);
-
 /// An [OnnxInferenceModel] that takes what [media] says: what `OnnxEngine`
 /// builds. Not exported.
 OnnxInferenceModel createOnnxInferenceModel({
@@ -579,7 +539,7 @@ OnnxInferenceModel createOnnxInferenceModel({
   int? configTopK,
   int? maxConcurrentSessions,
   required VoidCallback onClose,
-  required OnnxModelMedia media,
+  required OnnxMedia media,
 }) => OnnxInferenceModel._(
   media,
   client: client,

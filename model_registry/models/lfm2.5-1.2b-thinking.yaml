@@ -41,6 +41,13 @@ variants:
     sha256: 8cf87a5596a01012dced29a32fce46f301802e7b92384aa30ad3955ac3d01da9
     size: 737427456
     install_filename: LFM2.5-1.2B-Thinking_int4_v0200.litertlm
+  # Tool calls run by LiteRT-LM (bundle_native_tools.dart), measured on
+  # macOS CPU and Metal 2026-12-25 (B111).
+  capabilities:
+    image: false
+    audio: false
+    function_calls: true
+    thinking: true
 - slug: int4
   file_type: litertlm
   file:

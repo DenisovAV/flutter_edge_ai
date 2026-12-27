@@ -237,9 +237,12 @@ export 'src/api/message.dart'
         toolsJson;
 export 'src/bundle/litertlm_bundle_sampler.dart'
     show
+        BundleToolCalling,
         LlmModelFamily,
         llmMetadataMaxNumTokens,
+        llmMetadataToolCalling,
         llmModelFamilyFrom,
+        readBundleToolCalling,
         readLlmMaxNumTokens,
         readLlmModelFamily;
 

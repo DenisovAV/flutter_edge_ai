@@ -83,7 +83,7 @@ recorded. The app itself was not run with them.
 * A Mac with Apple Silicon for the app. Training also runs on Linux x86_64:
   `convert` runs only on these two. On Linux, install `libvulkan1` first
   (`sudo apt-get install -y libvulkan1`), or every `litetune` command fails.
-* Python 3.12 to 3.14.
+* Python 3.12 or newer.
 * Disk space: LiteTune builds an environment for each stage the first time it
   runs, about 0.9 GB for training and 1.6 GB for `convert`, plus the base model,
   the tuned checkpoint and the `.litertlm` files. `litetune env` shows what its
@@ -109,9 +109,8 @@ unless a step says otherwise.
 
 ### Python and LiteTune
 
-Create a virtual environment with Python 3.12 to 3.14 and install LiteTune and
-the two packages the data scripts use. If your `python3` is one of those
-versions:
+Create a virtual environment with Python 3.12 or newer and install LiteTune
+and the two packages the data scripts use. If your `python3` is 3.12 or newer:
 
 ```bash
 python3 -m venv .venv

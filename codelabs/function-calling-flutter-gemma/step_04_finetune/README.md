@@ -70,7 +70,7 @@ The last line must print `litetune 0.13.2`. An earlier litetune in the same
 environment, 0.13.1 or a GitHub commit, is replaced by that `pip install`
 without uninstalling it first. After that, each stage builds its own
 environment the first time it runs.
-**Linux, macOS or Windows**, Python 3.12–3.14: 0.13 needs 3.12 at least.
+**Linux, macOS or Windows**, Python 3.12 or newer: 0.13 needs 3.12 at least.
 `convert` specifically needs Linux x86_64 or an Apple Silicon Mac; Windows runs
 `prepare`, `tune`, `verify` and `bundle`, but not `convert`. On
 Linux also `sudo apt-get install -y libvulkan1`, or every invocation — `--help`

@@ -82,7 +82,7 @@ call. That is the rule the loop in Step 3 exists to keep.
   6 GB of RAM. A 4 GB phone is killed by the OS rather than told no
 * Step 4 is optional and costs CPU time instead of megabytes: **Linux x86_64
   or an Apple Silicon Mac** for the whole run (Windows runs every stage but
-  `convert`), Python 3.12–3.14, and about 2.6 GB of cached Python environments.
+  `convert`), Python 3.12 or newer, and about 2.6 GB of cached Python environments.
   It is the one part of this codelab that *does* need a Hugging Face token,
   because the base checkpoint it fine-tunes is gated and the approval is
   manual — **request access before you start it**, see that step's own
@@ -667,7 +667,7 @@ The last line must print `litetune 0.13.2`. An earlier litetune in the same
 environment, 0.13.1 or a GitHub commit, is replaced by that `pip install`
 without uninstalling it first. After that, each stage builds its own
 environment the first time it runs.
-**Linux, macOS or Windows**, Python 3.12–3.14: 0.13 needs 3.12 at least.
+**Linux, macOS or Windows**, Python 3.12 or newer: 0.13 needs 3.12 at least.
 `convert` specifically needs Linux x86_64 or an Apple Silicon Mac; Windows runs
 `prepare`, `tune`, `verify` and `bundle`, but not `convert`. On Linux you also
 need `libvulkan1` —

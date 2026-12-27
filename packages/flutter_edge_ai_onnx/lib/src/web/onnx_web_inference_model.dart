@@ -41,7 +41,7 @@ import 'transformers_web_resolver.dart';
 ///   engine uses) is deliberately NOT used here.
 ///
 /// Text-only v1 — LoRA and vision/audio are rejected loudly (the native
-/// ORT-GenAI arm rejects vision/audio too, but loads `.onnx_adapter` LoRA
+/// ORT-GenAI arm takes images and audio and loads `.onnx_adapter` LoRA
 /// adapters). `enableThinking` and native tool calling are
 /// warn-and-ignore: whether/how the repo's own
 /// `chat_template` emits a thinking channel or tool-call JSON is entirely

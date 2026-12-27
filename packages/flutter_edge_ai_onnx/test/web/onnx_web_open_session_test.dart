@@ -1102,6 +1102,32 @@ void main() {
     await model.close();
   });
 
+  test('the engine refuses images and audio at load', () async {
+    for (final config in const [
+      RuntimeConfig(modelPath: '', maxTokens: 1024, supportImage: true),
+      RuntimeConfig(modelPath: '', maxTokens: 1024, supportAudio: true),
+    ]) {
+      await expectLater(
+        const OnnxEngine().createModel(
+          InferenceModelSpec(
+            name: 'repo',
+            modelSource: NetworkSource('https://huggingface.co/owner/repo'),
+            modelType: ModelType.general,
+            fileType: ModelFileType.onnx,
+          ),
+          config,
+        ),
+        throwsA(
+          isA<UnsupportedError>().having(
+            (e) => e.message,
+            'message',
+            contains('takes no images or audio'),
+          ),
+        ),
+      );
+    }
+  });
+
   test(
     'the engine hands RuntimeConfig.maxConcurrentSessions to the model',
     () async {

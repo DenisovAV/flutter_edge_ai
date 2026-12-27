@@ -24,8 +24,10 @@
 //   {"log": "/tmp/x.log", "failLoad": true, "throwOnClose": true}
 // - `log`: the engine appends one line per call (`load`, `generate`,
 //   `count`, `reset`, `close`, `tail` for a turn's last call, and how an
-//   `untilStopped` turn ended) to this file — the only way the test, on the
-//   main isolate, can see what ran inside the worker. The writes are
+//   `untilStopped` turn ended, and `media:<session>:images=<tags>:audios=
+//   <tags>` for a turn handed media, each medium's tag its last byte) to
+//   this file — the only way the test, on the main isolate, can see what ran
+//   inside the worker. The writes are
 //   synchronous, so a line can be read before the call returns. They are not
 //   fsync'd: the test reads them from the same machine's page cache, and an
 //   fsync makes every logged call wait for the disk — up to half a second a
@@ -119,6 +121,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/engine.dart' show TurnEnd;
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_adapters.dart';
@@ -314,11 +317,19 @@ class _ScriptedEngine implements GenAiWorkerEngine {
     GenAiTurn turn, {
     String? guidance,
     String? adapter,
-    List<Map<String, String>>? seedHistory,
+    List<Map<String, Object>>? seedHistory,
+    List<Uint8List> images = const [],
+    List<Uint8List> audios = const [],
     required void Function(String piece) emit,
     required bool Function() stopRequested,
   }) async {
     _log(turn.sessionId == null ? 'generate' : 'generate:${turn.sessionId}');
+    if (images.isNotEmpty || audios.isNotEmpty) {
+      _log(
+        'media:${turn.sessionId}:images=${_lastBytes(images)}'
+        ':audios=${_lastBytes(audios)}',
+      );
+    }
     if (turn.isFirstTurn) {
       _turns.remove(turn.sessionId);
       _generators.remove(turn.sessionId);
@@ -386,7 +397,7 @@ class _ScriptedEngine implements GenAiWorkerEngine {
       generated++;
     }
     if (script?['echoSeed'] == true) {
-      emit('[seed=${jsonEncode(seedHistory)}]');
+      emit('[seed=${jsonEncode(_seedTags(seedHistory))}]');
       generated++;
     }
 
@@ -511,3 +522,17 @@ class _ScriptedEngine implements GenAiWorkerEngine {
     }
   }
 }
+
+/// Each medium of [media] as its last byte, the tag the tests give it.
+String _lastBytes(List<Uint8List> media) =>
+    media.map((m) => m.isEmpty ? '-' : '${m.last}').join(',');
+
+/// [seed] with each message's media lists as their last bytes.
+List<Map<String, Object>>? _seedTags(List<Map<String, Object>>? seed) => seed
+    ?.map(
+      (m) => {
+        for (final MapEntry(:key, :value) in m.entries)
+          key: value is List<Uint8List> ? _lastBytes(value) : value,
+      },
+    )
+    .toList();

@@ -14,6 +14,7 @@
 // handle teardown is use-after-free-safe (see
 // `onnx_generation_host_smoke_test.dart` for that).
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/engine.dart' show EdgeAiLogLevel, TurnEnd;
 
@@ -28,6 +29,8 @@ class WorkerInit {
     required this.providers,
     required this.libsDir,
     required this.logLevel,
+    this.image = false,
+    this.audio = false,
   });
 
   final SendPort replyTo;
@@ -39,6 +42,11 @@ class WorkerInit {
   final List<String>? providers;
   final String? libsDir;
   final EdgeAiLogLevel logLevel;
+
+  /// Whether the model is loaded to take images ([image]) or audio
+  /// ([audio]): either creates its multimodal processor at load.
+  final bool image;
+  final bool audio;
 }
 
 /// Worker → main: the model loaded, but no turn could run on it on any
@@ -75,7 +83,14 @@ sealed class QueuedRequest {
 
 /// Main → worker: start streaming a turn.
 class GenerateRequest extends QueuedRequest {
-  GenerateRequest(this.id, this.turn, {this.guidance, this.seedHistory});
+  GenerateRequest(
+    this.id,
+    this.turn, {
+    this.guidance,
+    this.seedHistory,
+    this.images = const [],
+    this.audios = const [],
+  });
   final int id;
   final GenAiTurn turn;
 
@@ -87,9 +102,17 @@ class GenerateRequest extends QueuedRequest {
   final String? guidance;
 
   /// On a first turn, the conversation (`role`/`content` messages after the
-  /// system message) the new generator starts from, as text — what a session
-  /// rebuilt from its history would hold. Null = none.
-  final List<Map<String, String>>? seedHistory;
+  /// system message, each with its media under `images`/`audios`) the new
+  /// generator starts from — what a session rebuilt from its history would
+  /// hold. Null = none.
+  final List<Map<String, Object>>? seedHistory;
+
+  /// The turn's images and audio clips, in order. A turn with any starts a
+  /// new generator from the whole conversation, every earlier medium with
+  /// it (`OgaGenerator_SetInputs`). Sent as they are: the port copies them
+  /// once.
+  final List<Uint8List> images;
+  final List<Uint8List> audios;
 }
 
 /// Worker → main: one decoded text piece for [id].

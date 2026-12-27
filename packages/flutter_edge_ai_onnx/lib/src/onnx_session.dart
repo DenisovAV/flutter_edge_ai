@@ -1,14 +1,16 @@
-// ORT-GenAI `InferenceModelSession` — text-only v1 (hardened plan Phase 3,
-// Task 2). Shape mirrors `FfiInferenceModelSession`
+// ORT-GenAI `InferenceModelSession` (hardened plan Phase 3, Task 2): text,
+// and images and audio for a model loaded to take them. Shape mirrors `FfiInferenceModelSession`
 // (`flutter_edge_ai_litertlm/lib/src/adapter/ffi_inference_model.dart`) but drives
 // [GenAiClient] instead of the LiteRT-LM conversation handle.
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show VoidCallback;
 import 'package:flutter_edge_ai/engine.dart';
 
 import 'chat_messages.dart';
 import 'ffi/gen_ai_client.dart';
+import 'onnx_media.dart';
 import 'onnx_sampling.dart';
 
 /// `InferenceModelSession` over ORT-GenAI. Buffers query chunks (raw text —
@@ -16,9 +18,9 @@ import 'onnx_sampling.dart';
 /// markers land in the buffer) until [getResponse]/[getResponseAsync] drains
 /// them into one [GenAiTurn].
 ///
-/// Text-only v1: [addQueryChunk] rejects image/audio input loudly rather
-/// than silently dropping it — multimodal ORT-GenAI models are a later
-/// slice (device-gated, see the hardened plan's D2 tail).
+/// A session built with this constructor takes text only: an image or audio
+/// message is refused ([validateMessage]). `OnnxInferenceModel` opens its
+/// sessions for images and audio when the model was loaded with them.
 base class OnnxSession extends InferenceModelSession {
   OnnxSession({
     required GenAiClient client,
@@ -32,6 +34,7 @@ base class OnnxSession extends InferenceModelSession {
   }) : this._(
          null,
          null,
+         _textOnly,
          client: client,
          modelType: modelType,
          fileType: fileType,
@@ -44,7 +47,8 @@ base class OnnxSession extends InferenceModelSession {
 
   OnnxSession._(
     this._guidance,
-    this._repetitionPenalty, {
+    this._repetitionPenalty,
+    this._media, {
     required this.client,
     required this.modelType,
     required this.fileType,
@@ -63,6 +67,17 @@ base class OnnxSession extends InferenceModelSession {
   /// ORT-GenAI's `repetition_penalty` for this session's generator; null =
   /// the model's `genai_config.json` value. Only [openOnnxSession] sets it.
   final double? _repetitionPenalty;
+
+  /// What this session takes besides text: images, audio, at most
+  /// `maxImages` images a message, and whether its model takes one audio
+  /// clip per conversation (`onnxOneClipPerConversation`). Only
+  /// [openOnnxSession] sets anything but text.
+  final OnnxSessionMedia _media;
+
+  /// Audio clips staged and not sent yet, and clips sent in turns the model
+  /// kept: what a model that takes one clip per conversation counts.
+  int _clipsStaged = 0;
+  int _clipsSent = 0;
 
   /// Which generator this session drives: null is the legacy singleton
   /// session (`createSession`), any other value an `openSession` session with
@@ -84,7 +99,8 @@ base class OnnxSession extends InferenceModelSession {
   /// What [_queryBuffer] holds, message by message, as the chat template's
   /// messages ([onnxChatMessage]): a turn on a fresh generator that replays
   /// a history sends them by role.
-  final List<Map<String, String>> _stagedMessages = [];
+  /// A message's images and clip go with it (`onnxMediaEntries`).
+  final List<Map<String, Object>> _stagedMessages = [];
 
   /// Whether a tool call is among [_stagedMessages].
   bool _stagedToolCall = false;
@@ -122,19 +138,26 @@ base class OnnxSession extends InferenceModelSession {
     }
   }
 
-  /// Refuses an image, audio or video message ([UnsupportedError]): the
-  /// session takes text only.
+  /// Refuses a message this session cannot send, before anything is staged:
+  /// video always, an image or audio the session does not take
+  /// ([UnsupportedError]: a model loaded without `supportImage` or
+  /// `supportAudio`, or a session opened without them); an image that is not
+  /// JPEG or PNG, a clip that is not WAV, MP3 or FLAC, or more images in one
+  /// message than the model's `maxNumImages` (unset: 1), as LiteRT-LM counts
+  /// them natively ([ArgumentError] on `message`); and, on a model whose
+  /// processor takes one clip per prompt (Gemma 4), a second clip in one
+  /// conversation ([UnsupportedError]): every turn that brings media replays
+  /// the whole conversation.
   @override
   void validateMessage(Message message) {
-    if (message.hasImage ||
-        message.hasAudio ||
-        message.videoFrames.isNotEmpty) {
-      throw UnsupportedError(
-        'Image/audio/video input is not supported on the ONNX GenAI session (v1, '
-        'text-only). Use a .litertlm model for '
-        'multimodal input.',
-      );
-    }
+    final refusal = onnxMessageRefusal(
+      message,
+      supportImage: _media.image,
+      supportAudio: _media.audio,
+      maxImages: _media.maxImages,
+      clipHeld: _media.oneClip && _clipsStaged + _clipsSent > 0,
+    );
+    if (refusal != null) throw refusal;
   }
 
   @override
@@ -148,8 +171,9 @@ base class OnnxSession extends InferenceModelSession {
     _queryBuffer.write(prompt);
     if (onnxChatMessage(message, modelType: modelType, fileType: fileType)
         case final staged?) {
-      _stagedMessages.add(staged);
+      _stagedMessages.add({...staged, ...onnxMediaEntries(message)});
     }
+    if (message.hasAudio) _clipsStaged++;
     if (message.type == MessageType.toolCall) _stagedToolCall = true;
   }
 
@@ -162,7 +186,13 @@ base class OnnxSession extends InferenceModelSession {
   /// Any other turn — a live generator, nothing replayed, a client other
   /// than [GenAiFfiClient], which takes no history — sends everything staged
   /// as one user turn, as before.
-  ({GenAiTurn turn, List<Map<String, String>>? seed}) _drainTurn() {
+  ({
+    GenAiTurn turn,
+    List<Map<String, Object>>? seed,
+    List<Uint8List> images,
+    List<Uint8List> audios,
+  })
+  _drainTurn() {
     final flat = _queryBuffer.toString();
     _queryBuffer.clear();
     final staged = List.of(_stagedMessages);
@@ -198,7 +228,18 @@ base class OnnxSession extends InferenceModelSession {
     _isFirstTurn = false;
     _forceResetOnNextTurn = false;
     _stoppedThisTurn = false;
-    return (turn: turn, seed: replay?.seed);
+    // The turn's media: the last user turn's of a replay, else every staged
+    // message's, in order — the history's are in the seed.
+    final media = replay?.promptMedia;
+    final images = media == null
+        ? onnxMediaOf(staged, onnxImagesKey)
+        : onnxMediaOfMessage(media, onnxImagesKey);
+    final audios = media == null
+        ? onnxMediaOf(staged, onnxAudiosKey)
+        : onnxMediaOfMessage(media, onnxAudiosKey);
+    _clipsSent += _clipsStaged;
+    _clipsStaged = 0;
+    return (turn: turn, seed: replay?.seed, images: images, audios: audios);
   }
 
   /// Records whether [stopGeneration] was called during the turn that just
@@ -253,16 +294,23 @@ base class OnnxSession extends InferenceModelSession {
   @override
   EngineTurn startTurn() {
     _assertNotClosed();
-    final (:turn, :seed) = _drainTurn();
+    final clipsBefore = _clipsSent;
+    final (:turn, :seed, :images, :audios) = _drainTurn();
     final started = startGenAiTurn(
       client,
       turn,
       guidance: _guidance,
       seedHistory: seed,
+      images: images,
+      audios: audios,
     );
     final workerEnd = started.end;
     return EngineTurn(
-      text: _streamTurn(started.text, workerEnd),
+      text: _streamTurn(
+        started.text,
+        workerEnd,
+        clips: _clipsSent - clipsBefore,
+      ),
       end: workerEnd?.then((end) => isClosing ? TurnEnd.closed : end),
       // `closed` without a close of this session is a turn that failed.
       exactEnd: workerEnd?.then(
@@ -276,7 +324,14 @@ base class OnnxSession extends InferenceModelSession {
     );
   }
 
-  Stream<String> _streamTurn(Stream<String> text, Future<TurnEnd>? end) async* {
+  /// [clips] is how many audio clips the turn sent: a turn that streamed no
+  /// text gives them back, as the worker and core's chat take such a turn
+  /// back.
+  Stream<String> _streamTurn(
+    Stream<String> text,
+    Future<TurnEnd>? end, {
+    int clips = 0,
+  }) async* {
     final genSw = Stopwatch()..start();
     int? firstChunkMs;
     var chunkCount = 0;
@@ -290,6 +345,7 @@ base class OnnxSession extends InferenceModelSession {
       completedNormally = true;
       _logGenerationStats(genSw, firstChunkMs, chunkCount);
     } finally {
+      if (chunkCount == 0) _clipsSent -= clips;
       // Only for a client whose worker does not settle its turns (end ==
       // null): a turn that did not complete normally — a mid-stream native
       // error, or the consumer cancelling the subscription (barge-in,
@@ -368,6 +424,7 @@ base class OnnxSession extends InferenceModelSession {
     _queryBuffer.clear();
     _stagedMessages.clear();
     _stagedToolCall = false;
+    _clipsStaged = 0;
     // Stop any turn still streaming BEFORE asking the worker to tear down
     // the generator — resetSession()/close() on the client race an
     // in-flight generate() on the worker side (the ORT-GenAI analogue of
@@ -389,10 +446,28 @@ base class OnnxSession extends InferenceModelSession {
   }
 }
 
-/// An [OnnxSession] with a generator of its own, each time one is created:
-/// every reply held to [jsonSchema] by ORT-GenAI's guidance when it is set,
-/// and decoded with [repetitionPenalty]. A schema needs a [GenAiFfiClient]
-/// whose host has guidance (`guidanceRefusalOf`);
+/// What an [OnnxSession] takes besides text: images ([image]), audio
+/// ([audio]), at most [maxImages] images a message, and one clip per
+/// conversation ([oneClip]).
+typedef OnnxSessionMedia = ({
+  bool image,
+  bool audio,
+  int maxImages,
+  bool oneClip,
+});
+
+const OnnxSessionMedia _textOnly = (
+  image: false,
+  audio: false,
+  maxImages: 1,
+  oneClip: false,
+);
+
+/// An [OnnxSession] of [sessionId] (null = the legacy `createSession`
+/// session): every reply held to [jsonSchema] by ORT-GenAI's guidance when it
+/// is set, decoded with [repetitionPenalty], and the images and audio [media]
+/// says it takes (unset: text only). A schema needs a [GenAiFfiClient] whose
+/// host has guidance (`guidanceRefusalOf`);
 /// `OnnxInferenceModel.openEngineSession` checks that first. Not exported.
 OnnxSession openOnnxSession({
   required GenAiClient client,
@@ -401,13 +476,15 @@ OnnxSession openOnnxSession({
   String? systemInstruction,
   int? maxOutputTokens,
   SamplingParams sampling = const SamplingParams(),
-  required int sessionId,
+  required int? sessionId,
   required VoidCallback onClose,
   String? jsonSchema,
   double? repetitionPenalty,
+  OnnxSessionMedia media = _textOnly,
 }) => OnnxSession._(
   jsonSchema,
   repetitionPenalty,
+  media,
   client: client,
   modelType: modelType,
   fileType: fileType,

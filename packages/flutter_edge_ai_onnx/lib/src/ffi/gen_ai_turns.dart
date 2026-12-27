@@ -6,6 +6,9 @@
 // ORT-GenAI. src-only, not barrel-exported.
 import 'package:flutter_edge_ai/engine.dart' show TurnEnd;
 
+import 'dart:typed_data';
+
+import '../onnx_media.dart';
 import 'gen_ai_worker.dart' show AfterTurn;
 
 /// The calls [SessionTurns] makes on one session's live generator.
@@ -40,8 +43,9 @@ TurnEnd classifyTurnEnd({
 }
 
 /// Renders chat messages through the model's template, with the generation
-/// prompt.
-typedef ChatRender = String Function(List<Map<String, String>> messages);
+/// prompt. A message's media ([onnxImagesKey], [onnxAudiosKey]) become the
+/// template's content parts ([onnxTemplateMessages]).
+typedef ChatRender = String Function(List<Map<String, Object>> messages);
 
 /// Stands for the last reply in [continuationOf]'s render: private-use
 /// characters, which no template adds and none trims.
@@ -56,8 +60,8 @@ const _replySentinel = '\u{E000}\u{E001}\u{E002}';
 /// history does not end with a reply, the template throws, or the sentinel
 /// is not rendered exactly once.
 String? continuationOf(
-  List<Map<String, String>> history,
-  Map<String, String> user,
+  List<Map<String, Object>> history,
+  Map<String, Object> user,
   ChatRender render,
 ) {
   if (history.isEmpty || history.last['role'] != 'assistant') return null;
@@ -81,8 +85,8 @@ String? continuationOf(
 /// [continuationOf], else ([fellBack]) the message rendered on its own, as
 /// ORT-GenAI's chat examples render every turn.
 ({String prompt, bool fellBack}) turnPrompt({
-  required List<Map<String, String>> history,
-  required Map<String, String> user,
+  required List<Map<String, Object>> history,
+  required Map<String, Object> user,
   required bool freshGenerator,
   required ChatRender render,
 }) {
@@ -172,16 +176,17 @@ final class SessionTurns {
   /// from its history.
   final void Function(Object error) onRewindFailure;
 
-  final Map<int?, List<Map<String, String>>> _history = {};
+  final Map<int?, List<Map<String, Object>>> _history = {};
   final Map<int?, int> _turnStart = {};
-  final Map<int?, (String user, StringBuffer reply)> _exchange = {};
+  final Map<int?, (Map<String, Object> user, StringBuffer reply)> _exchange =
+      {};
 
   /// The history of [session], for a generator created now (read-only).
-  List<Map<String, String>> history(int? session) =>
+  List<Map<String, Object>> history(int? session) =>
       List.unmodifiable(_history[session] ?? const []);
 
   /// A first turn: the history starts again from [system] and [seed].
-  void begin(int? session, {String? system, List<Map<String, String>>? seed}) {
+  void begin(int? session, {String? system, List<Map<String, Object>>? seed}) {
     _exchange.remove(session);
     _turnStart.remove(session);
     _history[session] = [
@@ -197,9 +202,29 @@ final class SessionTurns {
     _history[session] ??= [];
   }
 
-  /// [user]'s prompt reached the generator.
-  void prefilled(int? session, String user) =>
-      _exchange[session] = (user, StringBuffer());
+  /// [user]'s prompt, with its [images] and [audios], reached the
+  /// generator.
+  void prefilled(
+    int? session,
+    String user, {
+    List<Uint8List> images = const [],
+    List<Uint8List> audios = const [],
+  }) => _exchange[session] = (
+    {
+      'role': 'user',
+      'content': user,
+      if (images.isNotEmpty) onnxImagesKey: images,
+      if (audios.isNotEmpty) onnxAudiosKey: audios,
+    },
+    StringBuffer(),
+  );
+
+  /// Whether [session]'s history holds an image or an audio clip: a
+  /// generator created for it must be given them again
+  /// (`OgaGenerator_SetInputs`).
+  bool hasMedia(int? session) => (_history[session] ?? const []).any(
+    (m) => m.containsKey(onnxImagesKey) || m.containsKey(onnxAudiosKey),
+  );
 
   /// A decoded piece of the reply.
   void emitted(int? session, String piece) =>
@@ -233,7 +258,7 @@ final class SessionTurns {
     void remember() {
       if (exchange == null || history == null) return;
       history
-        ..add({'role': 'user', 'content': exchange.$1})
+        ..add(exchange.$1)
         ..add({'role': 'assistant', 'content': exchange.$2.toString()});
     }
 
@@ -279,7 +304,7 @@ final class SessionTurns {
     GeneratorOps? generator,
     int? start,
     void Function() drop,
-    List<Map<String, String>>? history,
+    List<Map<String, Object>>? history,
   ) {
     if (generator == null || start == null) return true;
     final emptyWithHistory = start == 0 && (history?.isNotEmpty ?? false);
@@ -316,10 +341,10 @@ final class SessionTurns {
   bool _closeStopped(
     GeneratorOps? generator,
     int? start,
-    (String, StringBuffer)? exchange,
+    (Map<String, Object>, StringBuffer)? exchange,
     void Function() drop,
     void Function() remember,
-    List<Map<String, String>>? history, {
+    List<Map<String, Object>>? history, {
     required bool takeBackWithoutText,
   }) {
     if (generator == null || start == null) return true;

@@ -4,12 +4,25 @@
 // Fake-backed unit tests for OnnxInferenceModel — zero dlopen (hardened
 // plan Phase 3, Task 6).
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai_onnx/src/onnx_inference_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fakes/fake_gen_ai_client.dart';
+
+final _png = Uint8List.fromList([
+  0x89,
+  0x50,
+  0x4E,
+  0x47,
+  0x0D,
+  0x0A,
+  0x1A,
+  0x0A,
+]);
+final _wav = Uint8List.fromList('RIFF\x00\x00\x00\x00WAVE'.codeUnits);
 
 OnnxInferenceModel _model(FakeGenAiClient client, {void Function()? onClose}) {
   return OnnxInferenceModel(
@@ -106,16 +119,25 @@ void main() {
       },
     );
 
-    test('vision/audio modality request throws UnsupportedError', () async {
+    test('a model loaded without images or audio opens a session asked for '
+        'them, which refuses their messages', () async {
       final client = FakeGenAiClient();
       final model = _model(client);
 
+      final session = await model.createSession(
+        enableVisionModality: true,
+        enableAudioModality: true,
+      );
       expect(
-        () => model.createSession(enableVisionModality: true),
+        () => session.addQueryChunk(
+          Message.withImage(text: 'x', imageBytes: _png, isUser: true),
+        ),
         throwsUnsupportedError,
       );
       expect(
-        () => model.createSession(enableAudioModality: true),
+        () => session.addQueryChunk(
+          Message.withAudio(text: 'x', audioBytes: _wav, isUser: true),
+        ),
         throwsUnsupportedError,
       );
     });
@@ -205,10 +227,6 @@ void main() {
     test('rejects what the legacy session rejects', () async {
       final model = _model(FakeGenAiClient());
       await expectLater(model.openSession(loraPath: '/x'), throwsArgumentError);
-      expect(
-        () => model.openSession(enableVisionModality: true),
-        throwsUnsupportedError,
-      );
       await expectLater(model.openSession(topP: 0), throwsArgumentError);
       expect(model.sessions, isEmpty);
     });

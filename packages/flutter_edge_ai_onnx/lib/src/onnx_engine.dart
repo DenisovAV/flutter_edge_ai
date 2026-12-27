@@ -11,13 +11,16 @@ import 'onnx_execution_providers.dart';
 import 'onnx_hugging_face_resolver.dart' show OnnxHuggingFaceResolver;
 import 'onnx_inference_model.dart';
 import 'onnx_lora_inputs.dart';
+import 'onnx_media.dart';
 import 'onnx_runtime_notes.dart';
 
 /// ONNX Runtime GenAI on-device inference engine.
 ///
 /// **macOS/Linux/Windows x64 + arm64/Android arm + iOS arm64 (hardened plan Phase 3,
 /// design §11 D2).** [createModel] productionizes the ORT-GenAI FFI path
-/// (`GenAiFfiClient` → `OnnxInferenceModel`/`OnnxSession`) — text-only,
+/// (`GenAiFfiClient` → `OnnxInferenceModel`/`OnnxSession`) — text, plus images
+/// and audio for a folder with a vision or speech encoder (`supportImage`,
+/// `supportAudio`),
 /// independent `openSession` sessions (one generator each, capped by
 /// `maxConcurrentSessions`), sampling as the caller sets it, else as the model's
 /// `genai_config.json` does. macOS/Linux/Windows x64/Android arm64
@@ -250,13 +253,45 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
     if (loraWithoutDefault.isNotEmpty) {
       throw UnsupportedError(loraDefaultsRefusal(modelDir, loraWithoutDefault));
     }
+    // Images and audio need the folder's encoder and a processor ORT-GenAI
+    // has for its model type: refused here, before any backend is tried, as
+    // no backend can add one.
+    final genAiConfig = _readConfig(configFile);
+    if (config.supportImage) {
+      if (onnxImageRefusal(genAiConfig, modelDir) case final refusal?) {
+        throw UnsupportedError(refusal);
+      }
+    }
+    if (config.supportAudio) {
+      if (onnxAudioRefusal(genAiConfig, modelDir) case final refusal?) {
+        throw UnsupportedError(refusal);
+      }
+    }
     final (:client, :activeBackend) = await _load(
       modelDir,
       contextWindow: config.maxTokens,
       requested: config.preferredBackend,
+      genAiConfig: genAiConfig,
+      image: config.supportImage,
+      audio: config.supportAudio,
     );
 
-    return OnnxInferenceModel(
+    return createOnnxInferenceModel(
+      media: (
+        image: config.supportImage,
+        audio: config.supportAudio,
+        // As LiteRT-LM natively: the most images one message may carry.
+        maxImages: config.maxNumImages ?? 1,
+        oneClip: onnxOneClipPerConversation(genAiConfig),
+        // ORT-GenAI 0.20.0 sets the providers of the decoder only: an
+        // encoder runs where its own section says, else as the decoder.
+        visionBackend: config.supportImage
+            ? onnxSectionBackend(genAiConfig, 'vision', activeBackend)
+            : null,
+        audioBackend: config.supportAudio
+            ? onnxSectionBackend(genAiConfig, 'speech', activeBackend)
+            : null,
+      ),
       client: client,
       maxTokens: config.maxTokens,
       modelType: spec.modelType,
@@ -277,17 +312,17 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
     String modelDir, {
     required int contextWindow,
     required PreferredBackend? requested,
+    required Object? genAiConfig,
+    required bool image,
+    required bool audio,
   }) async {
     final plan = planOnnxLoad(
       requested,
       platform: _platform,
       fallback: backendFallback,
       androidGpuFamily: _platform == 'android' ? androidGpuFamily() : null,
-      declared: requested == null
-          ? onnxDeclaredBackend(
-              _readConfig(File('$modelDir/genai_config.json')),
-            )
-          : null,
+      declared: requested == null ? onnxDeclaredBackend(genAiConfig) : null,
+      cpuOff: onnxCpuOffReason(genAiConfig),
     );
     final first = _clientFactory();
     final providers = {
@@ -307,10 +342,13 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
       initializeClient: (client, backend) async {
         final reason = plan.skipped[backend];
         if (reason != null) throw _BackendNotBuiltIn(reason);
-        await client.loadWithProviders(
+        await loadGenAiModel(
+          client,
           modelDir,
           contextWindow: contextWindow,
           providers: providers[backend]!,
+          image: image,
+          audio: audio,
         );
       },
       shutdownClient: (client) => client.shutdown(),

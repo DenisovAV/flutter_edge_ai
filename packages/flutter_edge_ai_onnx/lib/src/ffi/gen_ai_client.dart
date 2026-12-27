@@ -37,6 +37,7 @@ import 'dart:convert';
 import 'dart:ffi' as ffi;
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart' as pkg_ffi;
 import 'package:flutter/foundation.dart' show visibleForTesting;
@@ -49,6 +50,7 @@ import 'gen_ai_protocol.dart';
 import 'gen_ai_turns.dart';
 import 'gen_ai_worker.dart';
 import '../onnx_execution_providers.dart' show onnxDeclaredBackend;
+import '../onnx_media.dart';
 import 'load_probe_steps.dart';
 import 'ort_genai_bindings.g.dart';
 import 'ort_telemetry.dart';
@@ -354,6 +356,17 @@ class GenAiFfiClient implements GenAiClient {
     String modelDir, {
     int contextWindow = 1024,
     required List<String>? providers,
+  }) => _load(modelDir, contextWindow: contextWindow, providers: providers);
+
+  /// [loadWithProviders], with the model's multimodal processor created at
+  /// load when it is to take images ([image]) or audio ([audio]); see
+  /// [loadGenAiModel].
+  Future<void> _load(
+    String modelDir, {
+    required int contextWindow,
+    required List<String>? providers,
+    bool image = false,
+    bool audio = false,
   }) async {
     if (_closed) {
       throw StateError('GenAiFfiClient is closed');
@@ -441,6 +454,8 @@ class GenAiFfiClient implements GenAiClient {
               ? envLibsDir
               : null,
           logLevel: edgeAiLogLevel,
+          image: image,
+          audio: audio,
         ),
         // onError + onExit post to fromWorker so we never wait on a dead
         // isolate, and learn why it died when it says.
@@ -733,7 +748,9 @@ class GenAiFfiClient implements GenAiClient {
   _startTurn(
     GenAiTurn turn, {
     String? guidance,
-    List<Map<String, String>>? seedHistory,
+    List<Map<String, Object>>? seedHistory,
+    List<Uint8List> images = const [],
+    List<Uint8List> audios = const [],
   }) {
     final report = _TurnReport();
     // If the consumer cancels its subscription (a plain `break` out of
@@ -769,6 +786,8 @@ class GenAiFfiClient implements GenAiClient {
         report,
         guidance: guidance,
         seedHistory: seedHistory,
+        images: images,
+        audios: audios,
         onSent: (id) => requestId = id,
       ),
     );
@@ -796,7 +815,9 @@ class GenAiFfiClient implements GenAiClient {
     bool Function() cancelled,
     _TurnReport report, {
     String? guidance,
-    List<Map<String, String>>? seedHistory,
+    List<Map<String, Object>>? seedHistory,
+    List<Uint8List> images = const [],
+    List<Uint8List> audios = const [],
     required void Function(int id) onSent,
   }) async {
     if (_closed || !_loaded) {
@@ -870,7 +891,14 @@ class GenAiFfiClient implements GenAiClient {
     _turnReports[id] = report;
     try {
       commandPort.send(
-        GenerateRequest(id, turn, guidance: guidance, seedHistory: seedHistory),
+        GenerateRequest(
+          id,
+          turn,
+          guidance: guidance,
+          seedHistory: seedHistory,
+          images: images,
+          audios: audios,
+        ),
       );
       onSent(id);
       await done.future;
@@ -1094,6 +1122,43 @@ Future<void> acquireGenAiAdapter(
   );
 }
 
+/// Loads [modelDir] on [client] as [GenAiClient.loadWithProviders] does, and,
+/// for a model to take images ([image]) or audio ([audio]), creates its
+/// multimodal processor at load (`OgaCreateMultiModalProcessor`); a model
+/// ORT-GenAI creates none for is an [UnsupportedError], which no other
+/// backend can fix. Only a [GenAiFfiClient] takes media: any other client
+/// asked for them gets an [UnsupportedError] before it loads anything. Not
+/// exported, like [unexpectedExitOf].
+Future<void> loadGenAiModel(
+  GenAiClient client,
+  String modelDir, {
+  required int contextWindow,
+  required List<String>? providers,
+  bool image = false,
+  bool audio = false,
+}) async {
+  if (!image && !audio) {
+    return client.loadWithProviders(
+      modelDir,
+      contextWindow: contextWindow,
+      providers: providers,
+    );
+  }
+  if (client is GenAiFfiClient) {
+    return client._load(
+      modelDir,
+      contextWindow: contextWindow,
+      providers: providers,
+      image: image,
+      audio: audio,
+    );
+  }
+  throw UnsupportedError(
+    '${client.runtimeType} cannot load a model for images or audio: only '
+    "GenAiFfiClient runs ORT-GenAI's multimodal processor.",
+  );
+}
+
 /// Tokens [sessionId]'s generator on [client] holds (null = the legacy
 /// session): 0 before its first turn; null when it has to be rebuilt first, or
 /// when [client] is not a [GenAiFfiClient]. Waits for any turn running on
@@ -1110,22 +1175,36 @@ Future<int?> genAiContextTokens(GenAiClient client, {int? sessionId}) async =>
 /// [unexpectedExitOf].
 ///
 /// [seedHistory] starts a first turn's new generator from a conversation
-/// given as chat template messages (`{role, content}`): the history a
-/// session replays (`OnnxSession`), and what a session rebuilt from its
-/// history holds. A client other than [GenAiFfiClient] takes none
-/// ([StateError]).
+/// given as chat template messages (`{role, content}`, a message's media
+/// under `images` and `audios`): the history a session replays
+/// (`OnnxSession`), and what a session rebuilt from its history holds. A
+/// client other than [GenAiFfiClient] takes none ([StateError]).
+///
+/// [images] and [audios] are the turn's own, encoded (JPEG/PNG, WAV/MP3/
+/// FLAC), for a model loaded to take them ([loadGenAiModel]). A client other
+/// than [GenAiFfiClient] takes none ([UnsupportedError]).
 ({Stream<String> text, Future<TurnEnd>? end, Future<TurnMetrics?>? metrics})
 startGenAiTurn(
   GenAiClient client,
   GenAiTurn turn, {
   String? guidance,
-  List<Map<String, String>>? seedHistory,
+  List<Map<String, Object>>? seedHistory,
+  List<Uint8List> images = const [],
+  List<Uint8List> audios = const [],
 }) {
   if (client is GenAiFfiClient) {
     return client._startTurn(
       turn,
       guidance: guidance,
       seedHistory: seedHistory,
+      images: images,
+      audios: audios,
+    );
+  }
+  if (images.isNotEmpty || audios.isNotEmpty) {
+    throw UnsupportedError(
+      '${client.runtimeType} cannot take images or audio: only '
+      'GenAiFfiClient runs ORT-GenAI\'s multimodal processor.',
     );
   }
   if (guidance != null) {
@@ -1480,6 +1559,11 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
   ffi.Pointer<OgaModel>? _model;
   ffi.Pointer<OgaTokenizer>? _tokenizer;
 
+  /// The model's multimodal processor (`OgaCreateMultiModalProcessor`),
+  /// created at load for a model loaded to take images or audio
+  /// ([WorkerInit.image], [WorkerInit.audio]); destroyed before the model.
+  ffi.Pointer<OgaMultiModalProcessor>? _processor;
+
   /// One generator — one KV cache, 0.75 MiB × `max_length` — per session
   /// that has had a turn and not been reset; null keys the legacy session.
   final Map<int?, ffi.Pointer<OgaGenerator>> _generators = {};
@@ -1560,6 +1644,29 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
       _tokenizer = tokenizerOut.value;
     } finally {
       pkg_ffi.calloc.free(tokenizerOut);
+    }
+
+    if (_init.image || _init.audio) {
+      final processorOut = pkg_ffi
+          .calloc<ffi.Pointer<OgaMultiModalProcessor>>();
+      try {
+        _check(
+          oga.OgaCreateMultiModalProcessor(_loadedModel, processorOut),
+          'OgaCreateMultiModalProcessor',
+        );
+        _processor = processorOut.value;
+      } on StateError catch (e) {
+        throw GenAiLoadRefusedException(
+          'The ONNX model ${_init.modelDir} cannot take '
+          '${_init.image && _init.audio
+              ? 'images or audio'
+              : _init.image
+              ? 'images'
+              : 'audio'}: ${e.message}',
+        );
+      } finally {
+        pkg_ffi.calloc.free(processorOut);
+      }
     }
 
     final marker = _templateEndMarker(oga);
@@ -1793,7 +1900,9 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
     GenAiTurn turn, {
     String? guidance,
     String? adapter,
-    List<Map<String, String>>? seedHistory,
+    List<Map<String, Object>>? seedHistory,
+    List<Uint8List> images = const [],
+    List<Uint8List> audios = const [],
     required void Function(String piece) emit,
     required bool Function() stopRequested,
   }) async {
@@ -1807,6 +1916,7 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
     // failed prefill) destroys it, and the history stays to be replayed.
     ffi.Pointer<OgaGenerator>? created;
     try {
+      final media = images.isNotEmpty || audios.isNotEmpty;
       if (turn.isFirstTurn) {
         _dropGenerator(session);
         _turns.begin(
@@ -1814,6 +1924,12 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
           system: turn.systemInstruction,
           seed: seedHistory,
         );
+      } else if (media) {
+        // Only a generator's first inputs carry images or audio
+        // (`Generator::SetInputs`, upstream #2888): the old one goes first, so
+        // two KV caches are never held, and the new one is given the whole
+        // conversation, every earlier medium with it. The history stays.
+        _dropGenerator(session);
       }
       final existing = _generators[session];
       final generator =
@@ -1831,78 +1947,50 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
       // A generator created now for a session with history — dropped by a
       // failed rewind — gets that history first, as text. A live one holding
       // a history gets only what follows it in the template's rendering.
+      final history = _turns.history(session);
+      final user = <String, Object>{
+        'role': 'user',
+        'content': turn.userContent,
+        if (images.isNotEmpty) onnxImagesKey: images,
+        if (audios.isNotEmpty) onnxAudiosKey: audios,
+      };
       final (prompt: templated, :fellBack) = turnPrompt(
-        history: _turns.history(session),
-        user: {'role': 'user', 'content': turn.userContent},
+        history: history,
+        user: user,
         freshGenerator: created != null,
         render: (messages) => _render(oga, tokenizer, messages),
       );
       if (fellBack) _noteContinuationFallback();
 
-      // --- Encode + prefill (AppendTokenSequences) -------------------------
-      // Prefill runs INSIDE AppendTokenSequences on this GenAI version, not
-      // the first GenerateNextToken (verified spike gotcha).
-      var sequences = _newSequences(oga);
-      final promptC = templated.toNativeUtf8();
       final int promptTokens;
-      try {
-        _check(
-          oga.OgaTokenizerEncode(tokenizer, promptC.cast(), sequences),
-          'OgaTokenizerEncode',
+      if (created != null && (media || _turns.hasMedia(session))) {
+        // --- A new generator given media: the processor's inputs ---------
+        // The rendered conversation goes through the multimodal processor
+        // with every image and clip of it, in message order; the template
+        // wrote each placeholder, the processor expands them.
+        final whole = [...history, user];
+        promptTokens = _prefillWithMedia(
+          oga,
+          created,
+          templated,
+          images: onnxMediaOf(whole, onnxImagesKey),
+          audios: onnxMediaOf(whole, onnxAudiosKey),
         );
-        var count = oga.OgaSequencesGetSequenceCount(sequences, 0);
-        // A later turn's prompt starts with the last reply's end marker; a
-        // turn closed with its end token already holds it.
-        final held = oga.OgaGenerator_GetSequenceCount(generator, 0);
-        final data = oga.OgaSequencesGetSequenceData(sequences, 0);
-        if (count > 1 &&
-            held > 0 &&
-            repeatsHeldEnd(
-              generatorLast: oga.OgaGenerator_GetSequenceData(
-                generator,
-                0,
-              )[held - 1],
-              promptFirst: data[0],
-              endOfTurn: _turns.endOfTurnToken,
-            )) {
-          final rest = _newSequences(oga);
-          try {
-            _check(
-              oga.OgaAppendTokenSequence(data + 1, count - 1, rest),
-              'OgaAppendTokenSequence',
-            );
-          } on Object {
-            oga.OgaDestroySequences(rest);
-            rethrow;
-          }
-          oga.OgaDestroySequences(sequences);
-          sequences = rest;
-          count--;
-        }
-        promptTokens = count;
-        // Checked here, not left to ORT-GenAI's own throws, so the turn can
-        // say it ended on the context window, and the conversation is left
-        // as it was.
-        final used = oga.OgaGenerator_GetSequenceCount(generator, 0);
-        if (!promptFits(used, promptTokens, _init.contextWindow)) {
-          throw GenAiContextFullException(
-            'ORT-GenAI prompt of $promptTokens tokens does not fit the '
-            'context window: $used of ${_init.contextWindow} tokens '
-            '(maxTokens) are already used.',
-          );
-        }
-        _check(
-          oga.OgaGenerator_AppendTokenSequences(generator, sequences),
-          'OgaGenerator_AppendTokenSequences (prefill)',
+        _generators[session] = created;
+        created = null;
+        _turns.prefilled(
+          session,
+          turn.userContent,
+          images: images,
+          audios: audios,
         );
+      } else {
+        promptTokens = _prefillText(oga, tokenizer, generator, templated);
         if (created != null) {
           _generators[session] = created;
           created = null;
         }
         _turns.prefilled(session, turn.userContent);
-      } finally {
-        pkg_ffi.calloc.free(promptC);
-        oga.OgaDestroySequences(sequences);
       }
 
       final streamOut = pkg_ffi.calloc<ffi.Pointer<OgaTokenizerStream>>();
@@ -2028,6 +2116,240 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
     }
   }
 
+  /// Encodes [templated] and prefills it into [generator]
+  /// (`OgaGenerator_AppendTokenSequences`; the prefill runs inside it on this
+  /// GenAI version, not in the first GenerateNextToken — verified spike
+  /// gotcha). Returns the prompt's length. A prompt that does not fit what is
+  /// left of the window throws [GenAiContextFullException] before anything
+  /// reaches the generator.
+  int _prefillText(
+    OrtGenAiBindings oga,
+    ffi.Pointer<OgaTokenizer> tokenizer,
+    ffi.Pointer<OgaGenerator> generator,
+    String templated,
+  ) {
+    var sequences = _newSequences(oga);
+    final promptC = templated.toNativeUtf8();
+    try {
+      _check(
+        oga.OgaTokenizerEncode(tokenizer, promptC.cast(), sequences),
+        'OgaTokenizerEncode',
+      );
+      var count = oga.OgaSequencesGetSequenceCount(sequences, 0);
+      // A later turn's prompt starts with the last reply's end marker; a
+      // turn closed with its end token already holds it.
+      final held = oga.OgaGenerator_GetSequenceCount(generator, 0);
+      final data = oga.OgaSequencesGetSequenceData(sequences, 0);
+      if (count > 1 &&
+          held > 0 &&
+          repeatsHeldEnd(
+            generatorLast: oga.OgaGenerator_GetSequenceData(
+              generator,
+              0,
+            )[held - 1],
+            promptFirst: data[0],
+            endOfTurn: _turns.endOfTurnToken,
+          )) {
+        final rest = _newSequences(oga);
+        try {
+          _check(
+            oga.OgaAppendTokenSequence(data + 1, count - 1, rest),
+            'OgaAppendTokenSequence',
+          );
+        } on Object {
+          oga.OgaDestroySequences(rest);
+          rethrow;
+        }
+        oga.OgaDestroySequences(sequences);
+        sequences = rest;
+        count--;
+      }
+      // Checked here, not left to ORT-GenAI's own throws, so the turn can
+      // say it ended on the context window, and the conversation is left
+      // as it was.
+      final used = oga.OgaGenerator_GetSequenceCount(generator, 0);
+      _checkFits(used, count);
+      _check(
+        oga.OgaGenerator_AppendTokenSequences(generator, sequences),
+        'OgaGenerator_AppendTokenSequences (prefill)',
+      );
+      return count;
+    } finally {
+      pkg_ffi.calloc.free(promptC);
+      oga.OgaDestroySequences(sequences);
+    }
+  }
+
+  /// Throws [GenAiContextFullException] when a prompt of [promptTokens] does
+  /// not fit a generator holding [used] tokens ([promptFits]).
+  void _checkFits(int used, int promptTokens) {
+    if (!promptFits(used, promptTokens, _init.contextWindow)) {
+      throw GenAiContextFullException(
+        'ORT-GenAI prompt of $promptTokens tokens does not fit the '
+        'context window: $used of ${_init.contextWindow} tokens '
+        '(maxTokens) are already used.',
+      );
+    }
+  }
+
+  /// Runs [templated] with its [images] and [audios] through the model's
+  /// multimodal processor (`OgaProcessorProcessImagesAndAudios`, which
+  /// expands each placeholder the template wrote into the medium's tokens)
+  /// and gives the result to [generator], a new one, as its first inputs
+  /// (`OgaGenerator_SetInputs`, which prefills). Returns the prompt's length,
+  /// read from the processor's `input_ids` and checked against the window
+  /// before anything reaches the generator ([GenAiContextFullException]).
+  int _prefillWithMedia(
+    OrtGenAiBindings oga,
+    ffi.Pointer<OgaGenerator> generator,
+    String templated, {
+    required List<Uint8List> images,
+    required List<Uint8List> audios,
+  }) {
+    final processor =
+        _processor ??
+        (throw StateError(
+          'ORT-GenAI model was loaded without images or audio, so it has no '
+          'multimodal processor',
+        ));
+    final allocated = <ffi.Pointer<ffi.Uint8>>[];
+    ffi.Pointer<OgaImages>? loadedImages;
+    ffi.Pointer<OgaAudios>? loadedAudios;
+    ffi.Pointer<OgaNamedTensors>? inputs;
+    final promptC = templated.toNativeUtf8();
+    try {
+      if (images.isNotEmpty) {
+        loadedImages = _fromBuffers<OgaImages>(
+          images,
+          allocated,
+          oga.OgaLoadImagesFromBuffers,
+          'OgaLoadImagesFromBuffers',
+        );
+      }
+      if (audios.isNotEmpty) {
+        loadedAudios = _fromBuffers<OgaAudios>(
+          audios,
+          allocated,
+          oga.OgaLoadAudiosFromBuffers,
+          'OgaLoadAudiosFromBuffers',
+        );
+      }
+      final inputsOut = pkg_ffi.calloc<ffi.Pointer<OgaNamedTensors>>();
+      try {
+        _check(
+          oga.OgaProcessorProcessImagesAndAudios(
+            processor,
+            promptC.cast(),
+            loadedImages ?? ffi.nullptr,
+            loadedAudios ?? ffi.nullptr,
+            inputsOut,
+          ),
+          'OgaProcessorProcessImagesAndAudios',
+        );
+        inputs = inputsOut.value;
+      } finally {
+        pkg_ffi.calloc.free(inputsOut);
+      }
+      final promptTokens = _inputIdsLength(oga, inputs);
+      _checkFits(0, promptTokens);
+      _check(
+        oga.OgaGenerator_SetInputs(generator, inputs),
+        'OgaGenerator_SetInputs (prefill)',
+      );
+      return promptTokens;
+    } finally {
+      pkg_ffi.calloc.free(promptC);
+      if (inputs != null) oga.OgaDestroyNamedTensors(inputs);
+      if (loadedImages != null) oga.OgaDestroyImages(loadedImages);
+      if (loadedAudios != null) oga.OgaDestroyAudios(loadedAudios);
+      for (final buffer in allocated) {
+        pkg_ffi.calloc.free(buffer);
+      }
+    }
+  }
+
+  /// [buffers] copied to native memory (added to [allocated], which the
+  /// caller frees) and loaded by [load] (`OgaLoadImagesFromBuffers`,
+  /// `OgaLoadAudiosFromBuffers`).
+  ffi.Pointer<T> _fromBuffers<T extends ffi.NativeType>(
+    List<Uint8List> buffers,
+    List<ffi.Pointer<ffi.Uint8>> allocated,
+    ffi.Pointer<OgaResult> Function(
+      ffi.Pointer<ffi.Pointer<ffi.Void>> data,
+      ffi.Pointer<ffi.Size> sizes,
+      int count,
+      ffi.Pointer<ffi.Pointer<T>> out,
+    )
+    load,
+    String step,
+  ) {
+    final data = pkg_ffi.calloc<ffi.Pointer<ffi.Void>>(buffers.length);
+    final sizes = pkg_ffi.calloc<ffi.Size>(buffers.length);
+    final out = pkg_ffi.calloc<ffi.Pointer<ffi.Void>>();
+    try {
+      for (var i = 0; i < buffers.length; i++) {
+        final bytes = buffers[i];
+        final buffer = pkg_ffi.calloc<ffi.Uint8>(bytes.length);
+        allocated.add(buffer);
+        buffer.asTypedList(bytes.length).setAll(0, bytes);
+        data[i] = buffer.cast();
+        sizes[i] = bytes.length;
+      }
+      final typed = out.cast<ffi.Pointer<T>>();
+      _check(load(data, sizes, buffers.length, typed), step);
+      return typed.value;
+    } finally {
+      pkg_ffi.calloc.free(data);
+      pkg_ffi.calloc.free(sizes);
+      pkg_ffi.calloc.free(out);
+    }
+  }
+
+  /// The number of tokens in [inputs]' `input_ids` (shape `[1, n]`).
+  int _inputIdsLength(
+    OrtGenAiBindings oga,
+    ffi.Pointer<OgaNamedTensors> inputs,
+  ) {
+    final nameC = 'input_ids'.toNativeUtf8();
+    final tensorOut = pkg_ffi.calloc<ffi.Pointer<OgaTensor>>();
+    final rankOut = pkg_ffi.calloc<ffi.Size>();
+    ffi.Pointer<OgaTensor>? tensor;
+    try {
+      _check(
+        oga.OgaNamedTensorsGet(inputs, nameC.cast(), tensorOut),
+        'OgaNamedTensorsGet(input_ids)',
+      );
+      tensor = tensorOut.value;
+      if (tensor == ffi.nullptr) {
+        tensor = null;
+        throw StateError(
+          "ORT-GenAI's multimodal processor gave no input_ids for the prompt",
+        );
+      }
+      _check(
+        oga.OgaTensorGetShapeRank(tensor, rankOut),
+        'OgaTensorGetShapeRank',
+      );
+      final rank = rankOut.value;
+      final dims = pkg_ffi.calloc<ffi.Int64>(rank);
+      try {
+        _check(oga.OgaTensorGetShape(tensor, dims, rank), 'OgaTensorGetShape');
+        var length = 1;
+        for (var i = 0; i < rank; i++) {
+          length *= dims[i];
+        }
+        return length;
+      } finally {
+        pkg_ffi.calloc.free(dims);
+      }
+    } finally {
+      pkg_ffi.calloc.free(nameC);
+      pkg_ffi.calloc.free(tensorOut);
+      pkg_ffi.calloc.free(rankOut);
+      if (tensor != null) oga.OgaDestroyTensor(tensor);
+    }
+  }
+
   ffi.Pointer<OgaSequences> _newSequences(OrtGenAiBindings oga) {
     final out = pkg_ffi.calloc<ffi.Pointer<OgaSequences>>();
     try {
@@ -2043,9 +2365,11 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
   String _render(
     OrtGenAiBindings oga,
     ffi.Pointer<OgaTokenizer> tokenizer,
-    List<Map<String, String>> messages,
+    List<Map<String, Object>> messages,
   ) {
-    final messagesJsonC = jsonEncode(messages).toNativeUtf8();
+    final messagesJsonC = jsonEncode(
+      onnxTemplateMessages(messages),
+    ).toNativeUtf8();
     final templatedOut = pkg_ffi.calloc<ffi.Pointer<ffi.Char>>();
     try {
       _check(
@@ -2299,10 +2623,12 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
     if (oga == null) return; // the libraries never opened: nothing to free.
     final generators = _generators.values.toList();
     final adapters = _ogaAdapters;
+    final processor = _processor;
     final tokenizer = _tokenizer;
     final model = _model;
     _generators.clear();
     _ogaAdapters = null;
+    _processor = null;
     _tokenizer = null;
     _model = null;
     // Generators, then the adapters they use, then the model they belong to.
@@ -2312,6 +2638,7 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
     // Every adapter with them, loaded or not: the loop's bindings die with
     // the worker.
     if (adapters != null) oga.OgaDestroyAdapters(adapters);
+    if (processor != null) oga.OgaDestroyMultiModalProcessor(processor);
     if (tokenizer != null) oga.OgaDestroyTokenizer(tokenizer);
     if (model != null) oga.OgaDestroyModel(model);
   }

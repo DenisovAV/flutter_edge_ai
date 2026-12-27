@@ -90,7 +90,14 @@ PreferredBackend? onnxDeclaredBackend(Object? config) {
   if (providers is! List || providers.isEmpty) return null;
   final first = providers.first;
   if (first is! Map || first.isEmpty) return null;
-  final name = '${first.keys.first}'.toLowerCase();
+  return _backendOfProvider('${first.keys.first}');
+}
+
+/// The backend of the `provider_options` entry named [provider], matched
+/// without case; null for one whose device is a provider option or that this
+/// table does not know.
+PreferredBackend? _backendOfProvider(String provider) {
+  final name = provider.toLowerCase();
   return switch (name) {
     'webgpu' ||
     'cuda' ||
@@ -102,6 +109,78 @@ PreferredBackend? onnxDeclaredBackend(Object? config) {
     'cpu' => PreferredBackend.cpu,
     _ => null,
   };
+}
+
+/// The encoder sections of a `genai_config.json` that load a session of
+/// their own beside the decoder, with what each is called in a refusal.
+const _encoderSections = {
+  'vision': 'vision encoder',
+  'speech': 'audio encoder',
+  'embedding': 'embedding model',
+};
+
+/// The model types whose vision encoder ORT-GenAI 0.20.0 places on the CPU
+/// when its section declares no `session_options` (`qwen_vl_model.cpp`: the
+/// Qwen-style mRoPE family); every other type gives such a section the
+/// decoder's.
+const _cpuVisionWithoutOptions = {
+  'bailing_moe_v3_vl',
+  'fara',
+  'qwen2_5_vl',
+  'qwen3_vl',
+  'qwen3_5',
+  'qwen3_5_moe',
+  'qwen4_exp',
+  'videochat_flash_qwen',
+};
+
+/// The backend [config]'s (decoded `genai_config.json`) `model.<section>`
+/// session runs on when the decoder runs on [decoder]. ORT-GenAI 0.20.0's
+/// `OgaConfigClearProviders` and `OgaConfigAppendProvider` change the
+/// decoder's providers only (upstream PR #2874 is open): a section with its
+/// own `session_options` keeps the provider they declare (none = the CPU),
+/// one without takes the decoder's — the CPU for the vision encoder of a
+/// Qwen-style model. Null when the section is not in the config, or names a
+/// provider this table does not know.
+PreferredBackend? onnxSectionBackend(
+  Object? config,
+  String section,
+  PreferredBackend? decoder,
+) {
+  final model = config is Map ? config['model'] : null;
+  final entry = model is Map ? model[section] : null;
+  if (entry is! Map) return null;
+  final options = entry['session_options'];
+  if (options is! Map) {
+    if (section == 'vision' &&
+        _cpuVisionWithoutOptions.contains(model!['type'])) {
+      return PreferredBackend.cpu;
+    }
+    return decoder;
+  }
+  final providers = options['provider_options'];
+  if (providers is! List || providers.isEmpty) return PreferredBackend.cpu;
+  final first = providers.first;
+  if (first is! Map || first.isEmpty) return PreferredBackend.cpu;
+  return _backendOfProvider('${first.keys.first}');
+}
+
+/// Why a CPU attempt cannot load [config]'s model as a CPU model, or null
+/// when it can: an encoder section (vision, speech, embedding) declares an
+/// accelerator in its own `session_options`, which ORT-GenAI keeps whatever
+/// the decoder's providers are set to (see [onnxSectionBackend]), so the
+/// model would run partly on that accelerator while it reports the CPU.
+/// litetune's `webgpu-*` folders declare WebGPU in every section.
+String? onnxCpuOffReason(Object? config) {
+  for (final MapEntry(key: section, value: what) in _encoderSections.entries) {
+    final backend = onnxSectionBackend(config, section, PreferredBackend.cpu);
+    if (backend == null || backend == PreferredBackend.cpu) continue;
+    return 'the model\'s $what (genai_config.json model.$section) declares '
+        'its own ${backend.name} execution provider, which ORT-GenAI 0.20.0 '
+        'keeps whatever the decoder runs on, so it would not run on the CPU; '
+        'load the CPU export of this model for the CPU';
+  }
+  return null;
 }
 
 /// One model load: on [backend], with [providers] as the model's execution
@@ -148,6 +227,10 @@ final class OnnxLoadPlan {
 ///
 /// Without [fallback] only the first backend of that order is tried; a
 /// backend skipped there leaves the plan no attempt.
+///
+/// [cpuOff] ([onnxCpuOffReason]) skips the CPU with that reason, for an
+/// explicit request and an unset one alike: a model whose encoders keep an
+/// accelerator would report the CPU while it runs on that accelerator.
 OnnxLoadPlan planOnnxLoad(
   PreferredBackend? requested, {
   required String platform,
@@ -155,6 +238,7 @@ OnnxLoadPlan planOnnxLoad(
   PreferredBackend? declared,
   String? androidGpuFamily,
   Set<String>? measuredAndroid,
+  String? cpuOff,
 }) {
   final gpuOff = onnxWebGpuOffReason(
     platform,
@@ -200,6 +284,8 @@ OnnxLoadPlan planOnnxLoad(
         attempts.add(
           const OnnxLoadAttempt(PreferredBackend.gpu, [onnxWebGpuProvider]),
         );
+      case PreferredBackend.cpu when cpuOff != null:
+        skipped[backend] = cpuOff;
       case PreferredBackend.cpu:
         attempts.add(const OnnxLoadAttempt(PreferredBackend.cpu, []));
     }

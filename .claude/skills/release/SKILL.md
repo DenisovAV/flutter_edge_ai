@@ -1164,7 +1164,7 @@ install `litetune==0.13.2`, which needs Python 3.12 or newer (0.12 took
 
 ```bash
 curl -fsSIL https://litetune.dev | grep -E '^HTTP/.* 200'
-python3 -I tool/check_litetune_docs.py; echo "check_litetune_docs exit $?"
+python3 -I tool/check_litetune_docs.py "$(git rev-parse --show-toplevel)"; LITETUNE_DOCS_RC=$?
 LITETUNE_LATEST=$(curl -fsSL https://pypi.org/pypi/litetune/json | python3 -c 'import json,sys; print(json.load(sys.stdin)["info"]["version"])')
 printf 'PyPI LiteTune: %s\n' "$LITETUNE_LATEST"
 grep -rnEiI --exclude-dir=build --exclude-dir=node_modules --exclude-dir=.dart_tool --exclude-dir=.git --exclude-dir=.gradle 'litetune( +v?|==)[0-9]+\.[0-9]+\.[0-9]+' .
@@ -1172,17 +1172,27 @@ grep -rnFI --exclude-dir=build --exclude-dir=node_modules --exclude-dir=.dart_to
 LITETUNE_PINS=$(grep -rhoEI --exclude-dir=build --exclude-dir=node_modules --exclude-dir=.dart_tool --exclude-dir=.git --exclude-dir=.gradle 'DenisovAV/litetune@[0-9a-f]{40}' . | sort -u | cut -d@ -f2)
 [ -n "$LITETUNE_PINS" ] || echo 'pins: none'
 printf '%s\n' "$LITETUNE_PINS" | while read -r pin; do [ -n "$pin" ] || continue; printf 'pin %s vs v%s: ' "$pin" "$LITETUNE_LATEST"; curl -fsSL "https://api.github.com/repos/DenisovAV/litetune/compare/v$LITETUNE_LATEST...$pin" | python3 -c 'import json,sys; print(json.load(sys.stdin)["status"])' 2>/dev/null || echo 'MISSING: the pinned commit or the tag does not resolve'; done
+echo "check_litetune_docs exit $LITETUNE_DOCS_RC"; [ "$LITETUNE_DOCS_RC" -eq 0 ]
 ```
 
 `tool/check_litetune_docs.py` (its tests: `tool/check_litetune_docs_test.py`)
-reads the three codelab files above and exits non-zero when one of them names a
+reads the three codelab files above and fails when one of them names a
 LiteTune version that is not PyPI's latest, in any spelling: `litetune==X`,
-`litetune>=X`, `litetune X`, `LiteTune vX`, and a bare release number such as
-`0.13.2's verifier`. Exit 0 is the only pass. Exit 1 prints each stale line:
-update the claim, or, when the line is history (a version to avoid, an earlier
-run), add the phrase that stays true to `HISTORY` in the script. Exit 2 is no
-verdict (PyPI unreadable, a file missing): fix that and run it again. With a
-pinned commit it waives the version rule and the pin lines below decide.
+`litetune>=X`, `litetune[extra]==X`, `litetune X`, `LiteTune vX`,
+`litetune.git@vX`, a release-tag URL, a two-part `0.13` or `0.13.*`, and a bare
+release number such as `0.13.2's verifier`. The block's last line ends it with
+the check's exit code; 0 is the only pass:
+
+- 1: each stale line is printed. Update the claim, or, when the line is
+  history (a version to avoid, an earlier run, another package's version that
+  shares a LiteTune number), record the sentence's words in `HISTORY` with its
+  file and how many times it occurs there. A recorded phrase found a different
+  number of times also fails here, so move or delete its entry with the text.
+- 2: no verdict (PyPI unreadable or its data unusable, a file missing,
+  unreadable or naming neither a version nor a pin): fix that and run again.
+- 3: a file installs LiteTune from a pinned commit. Its own claims are waived
+  (printed as `WAIVED`) and the pin lines below decide; the other files are
+  still checked, and a stale line in any of them is exit 1.
 
 The greps search every file of the repository, not only Markdown (code
 comments that name an old version are historical); read their hits outside

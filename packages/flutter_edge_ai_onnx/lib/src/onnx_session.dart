@@ -331,9 +331,10 @@ base class OnnxSession extends InferenceModelSession {
     );
   }
 
-  /// [text] as the turn's stream. [takenBack] runs when core's chat takes
-  /// the turn back (`InferenceChat`'s `_takingBackOnError`): it failed, or
-  /// ended stopped with no text without the consumer cancelling it.
+  /// [text] as the turn's stream. [takenBack] runs when the worker takes
+  /// the turn back: it failed, or ended stopped with no text. A consumer
+  /// cancel lands at the next chunk (an `async*` waiting in `await for` is
+  /// not interrupted), so a cancelled turn has text, which the worker keeps.
   Stream<String> _streamTurn(
     Stream<String> text,
     Future<TurnEnd>? end, {

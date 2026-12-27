@@ -6,6 +6,8 @@ import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/engine.dart';
 
+import 'onnx_execution_providers.dart' show onnxPipelinedDecoder;
+
 /// The model types this package sends images to: ORT-GenAI 0.20.0 has an
 /// image processor for them (`multi_modal_processor.cpp`) and their folders
 /// were run here. A folder of another type loads as text.
@@ -60,9 +62,13 @@ bool _hasFile(Object? section) => switch (section) {
   _ => false,
 };
 
+const _pipelinedMissing =
+    'its decoder is a pipeline (genai_config.json model.decoder.pipeline), '
+    'which this package sends no images or audio to';
+
 /// Why [config]'s model (a decoded `genai_config.json`) cannot take images,
 /// or null when it can: its type is not one this package sends images to,
-/// or it names no vision encoder.
+/// its decoder is a pipeline, or it names no vision encoder.
 String? onnxImageMissing(Object? config) {
   final type = onnxModelType(config);
   if (!onnxImageModelTypes.contains(type)) {
@@ -70,6 +76,7 @@ String? onnxImageMissing(Object? config) {
         'model.type) is not one this package sends images to (lfm2_vl, '
         'gemma4)';
   }
+  if (onnxPipelinedDecoder(config)) return _pipelinedMissing;
   final vision = _section(config, 'vision');
   if (!_hasFile(vision)) {
     return 'its genai_config.json names no vision encoder '
@@ -79,13 +86,15 @@ String? onnxImageMissing(Object? config) {
 }
 
 /// Why [config]'s model cannot take audio, or null when it can: its type is
-/// not one this package sends audio to, or it names no audio encoder.
+/// not one this package sends audio to, its decoder is a pipeline, or it
+/// names no audio encoder.
 String? onnxAudioMissing(Object? config) {
   final type = onnxModelType(config);
   if (!onnxAudioModelTypes.contains(type)) {
     return 'its model type ${type ?? '(none)'} (genai_config.json '
         'model.type) is not one this package sends audio to (gemma4)';
   }
+  if (onnxPipelinedDecoder(config)) return _pipelinedMissing;
   if (!_hasFile(_section(config, 'speech'))) {
     return 'its genai_config.json names no audio encoder '
         '(model.speech.filename)';

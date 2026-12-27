@@ -97,6 +97,45 @@ void main() {
       expect(_media().image && _media().audio, isTrue);
     });
 
+    test('a pipelined decoder takes no media, and its sections place and '
+        'refuse nothing', () {
+      final config = _config(
+        'gemma4',
+        speech: true,
+        visionOptions: _webGpuOptions(),
+      );
+      (config['model']! as Map)['decoder'] = {
+        'pipeline': [
+          {'embedding': <String, Object>{}},
+        ],
+      };
+      final media = onnxModelMedia(
+        config,
+        supportImage: true,
+        supportAudio: true,
+        maxImages: 1,
+        oneImage: false,
+      );
+      expect((media.image, media.audio), (false, false));
+      expect(media.imageMissing, contains('model.decoder.pipeline'));
+      expect(media.audioMissing, contains('model.decoder.pipeline'));
+      expect(
+        onnxSectionBackend(config, 'vision', PreferredBackend.gpu),
+        isNull,
+      );
+      expect(onnxCpuOffReason(config), isNull);
+      expect(
+        onnxEncoderBackendRefusal(
+          config,
+          'vision',
+          option: 'preferredVisionBackend',
+          requested: PreferredBackend.cpu,
+          decoder: PreferredBackend.cpu,
+        ),
+        isNull,
+      );
+    });
+
     test('every image or audio type has the markers its processor reads', () {
       for (final type in {...onnxImageModelTypes, ...onnxAudioModelTypes}) {
         expect(_media(type: type).markers, isNotEmpty, reason: type);
@@ -571,6 +610,35 @@ void main() {
         ),
       );
     });
+
+    test(
+      'a consumer cancel before the first chunk lands at that chunk: '
+      'the worker keeps the stopped turn, and so does the image count',
+      () async {
+        await model.close();
+        await open(oneImage: true);
+        final session = await model.openSession();
+        await session.addQueryChunk(
+          image({
+            'chunks': ['a', 'b', 'c'],
+            'delayMs': 50,
+          }),
+        );
+        final sub = session.getResponseAsync().listen((_) {});
+        final log = File('${tmp.path}/worker.log');
+        while (!log.existsSync() ||
+            !log.readAsStringSync().contains('generate:1')) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+        await sub.cancel();
+        expect(
+          () => session.addQueryChunk(
+            Message.withImage(text: 'And?', imageBytes: _png(2), isUser: true),
+          ),
+          throwsUnsupportedError,
+        );
+      },
+    );
 
     test('a one-image encoder holds one image a conversation; a turn taken '
         'back gives it back', () async {

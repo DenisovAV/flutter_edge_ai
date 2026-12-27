@@ -119,6 +119,15 @@ const _encoderSections = {
   'embedding': 'embedding model',
 };
 
+/// Whether [config]'s decoder is a pipeline (`model.decoder.pipeline`):
+/// ORT-GenAI 0.20.0 then builds another model, whose encoders are not the
+/// sections read here. Such a folder takes no images or audio, and its
+/// sections place nothing (see [onnxSectionBackend]).
+bool onnxPipelinedDecoder(Object? config) => switch (config) {
+  {'model': {'decoder': {'pipeline': final List stages}}} => stages.isNotEmpty,
+  _ => false,
+};
+
 /// Where ORT-GenAI 0.20.0 places [config]'s `model.<section>` session: the
 /// `session_options` it gets ([options]; an empty map is the default, the
 /// CPU), or the decoder's ([decoders]). Null when the model loads no such
@@ -130,7 +139,7 @@ const _encoderSections = {
   const cpu = <Object?, Object?>{};
   final model = config is Map ? config['model'] : null;
   final entry = model is Map ? model[section] : null;
-  if (entry is! Map) return null;
+  if (entry is! Map || onnxPipelinedDecoder(config)) return null;
   Map<Object?, Object?>? own(Object? options) =>
       options is Map ? options.cast<Object?, Object?>() : null;
   return switch (own(entry['session_options'])) {

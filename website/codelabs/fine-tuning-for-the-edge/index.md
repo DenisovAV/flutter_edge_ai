@@ -49,9 +49,9 @@ Pick one. Each track trains a different model for a different kind of output.
 
 ### What it takes
 
-These are the results of one run of this codelab with LiteTune 0.13.2 on
-2026-12-26 and 27, on the CPU of a Mac mini with an Apple M5 Pro; the run with
-0.13.1 on 2026-12-25 scored the same. Before and after are the base model and
+These are the results of running this codelab with LiteTune 0.13.2 from
+2026-12-26 to 2026-12-27, on the CPU of a Mac mini with an Apple M5 Pro; the
+run with 0.13.1 on 2026-12-25 scored the same. Before and after are the base model and
 the fine-tuned one, both converted to int8 the same way and scored on the same
 held-out rows: exactly the right call, word or JSON. The time is the whole
 track, the base model included, from an earlier run with LiteTune 0.12.0 on

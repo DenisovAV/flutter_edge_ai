@@ -275,7 +275,7 @@ environments already built on this Mac and an empty Hugging Face cache, on an
 Apple M5 Pro on CPU, every command above exited 0. The CPU was shared with
 other work, so the times are long: `prepare` 117s, `tune` 719s, `convert`
 2062s for both recipes, `verify` 594s and 474s, `bundle` 7s (with 0.13.1 on
-2026-12-25, on a less busy CPU: 8s, 111s, 118s, 61s and 54s, under a second).
+2026-12-25, on a less busy CPU: 8s, 111s, 118s, 61s, 54s and under a second).
 `prepare`'s includes the tokenizer's first download, `tune`'s the first
 download of the base model (536 MB), and the first `verify`'s running the
 float checkpoint, which the second `verify` read back from litetune's cache.
@@ -309,7 +309,7 @@ both columns were measured by the verifier, which runs Google's LiteRT-LM
 0.21.0 Python wheel on macOS CPU with that wheel's tool-call grammar,
 while the app's native library builds its grammar with LLGuidance.
 The same `weight_only` file, opened through `litertlm_dart` 0.21.0+2 and
-0.20.2+1 (LiteRT-LM 0.20.2, which `flutter_edge_ai_litertlm` 1.24.x runs on
+0.20.2+1 (LiteRT-LM 0.20.2, which `flutter_edge_ai_litertlm` 1.24.0 runs on
 Flutter 3.44 to 3.46) in a plain Dart program on macOS CPU, wrote the right call
 on all 18 held-out rows with each; the app itself was not run with it.
 

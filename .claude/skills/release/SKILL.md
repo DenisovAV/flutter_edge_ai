@@ -1157,8 +1157,8 @@ while the fix they need is in no release yet. From 2026-12-15 step 4 pinned
 `67309eb6`, the merge commit of litetune #189, because 0.11.2's
 `verify --scorer tool-call` stops with `failed_harness` on LiteRT-LM 0.20;
 since 2026-12-16 it installed `litetune==0.12.0`, the first release with that
-fix, and has pinned nothing since; after `litetune==0.13.1`, which came with
-release PR #1076 on 2026-12-25, since 2026-12-26 both fine-tuning codelabs
+fix, and has pinned nothing since; release PR #1076 moved them to
+`litetune==0.13.1` on 2026-12-25, and since 2026-12-26 both fine-tuning codelabs
 install `litetune==0.13.2`, which needs Python 3.12-3.14 (0.12 took
 3.10-3.12), with every step re-run on it. Check both on every release:
 

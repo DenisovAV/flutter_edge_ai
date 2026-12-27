@@ -471,7 +471,9 @@ class _ScriptedEngine implements GenAiWorkerEngine {
         _turns[sessionId] = turns - 1;
       }
     }
-    return true;
+    // As the real engine: the exchange stays when a turn that ran was not
+    // taken back.
+    return ran && !rewound;
   }
 
   /// Chunks the last turn of each session emitted.

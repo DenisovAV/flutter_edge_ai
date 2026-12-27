@@ -230,32 +230,46 @@ await chat.addQuery(
   `qwen3_5_moe`, `qwen4_exp`, `fara`, `bailing_moe_v3_vl`,
   `videochat_flash_qwen`) and a vision encoder in `genai_config.json`
   (`model.vision.filename`); audio needs `phi4mm`, `gemma4`,
-  `gemma4_unified` or `lfm2_audio` and `model.speech.filename`. Anything
-  else is an `UnsupportedError` at load, before any backend is tried.
+  `gemma4_unified` or `lfm2_audio` and `model.speech.filename`. A model
+  whose decoder is a pipeline (`decoder.pipeline` on `qwen2_5_vl`,
+  `qwen3_vl`, `fara` or `gemma4`) takes images through its vision encoder
+  or vision pipeline and no audio: ORT-GenAI 0.20.0 drops its speech
+  encoder. Anything else is an `UnsupportedError` at load, before any
+  backend is tried.
 - **Formats.** Images JPEG or PNG, audio WAV, MP3 or FLAC (what ORT-GenAI's
   processor decodes); anything else is an `ArgumentError` before anything is
   sent. Video is refused.
 - **How many.** A message carries at most `maxNumImages` images (default 1),
-  as natively with LiteRT-LM. Gemma 4 takes one audio clip per prompt, so a
-  conversation holds one clip: a second is an `UnsupportedError`; open a new
-  chat for another.
+  as natively with LiteRT-LM. A turn that brings media replays the whole
+  conversation's, so a model whose processor takes one of a kind per prompt
+  holds one per conversation: Gemma 4 one audio clip, and an `lfm2_vl`
+  folder whose vision encoder has a fixed batch of 1 (litetune's
+  InternVL3-1B) one image (`maxNumImages` is 1 there). The second is an
+  `UnsupportedError` before anything is sent; open a new chat for another. A
+  turn the model takes back (refused, failed, or stopped before any text)
+  does not count.
+- **Markers.** In a chat or session that takes media, text holding a
+  marker the model's processor counts as the place of an image or a clip
+  (`<image>` on `lfm2_vl`; `<|image>`, `<|image|>`, `<|audio>`,
+  `<|audio|>` on Gemma 4; `<|audio|>` on `lfm2_audio`) is an
+  `ArgumentError`: the processor would count it in every later prompt.
 - **Sessions.** A chat or session takes a medium when the model was loaded
   with it and the session was opened with it (unset: yes), as with
   LiteRT-LM; otherwise a message with it is an `UnsupportedError`.
 - **Cost.** ORT-GenAI takes images and audio only in a generator's first
-  inputs, so every turn of a conversation that holds media creates the
-  generator again and prefills the whole conversation, encoding every image
-  and clip again.
+  inputs, so a turn that brings an image or a clip creates the generator
+  again and prefills the whole conversation, encoding every image and clip
+  in it again; so does a turn that rebuilds the conversation (a first turn
+  that replays a history, or the turn after a media turn the model took
+  back).
+  A text turn is appended to the generator as on a text model.
 - **Where the encoders run.** ORT-GenAI 0.20.0 sets the decoder's execution
   providers only: an encoder runs where its own `genai_config.json` section
-  says, else where the decoder runs; `activeVisionBackend` and
+  says, else where the decoder runs (a pipelined model's vision encoder
+  without options: the CPU); `activeVisionBackend` and
   `activeAudioBackend` report it. A CPU load of a folder whose encoder
-  declares WebGPU (litetune's `webgpu-*` folders) is refused: load the
-  `cpu-*` folder for the CPU.
-- **Exports with one image per prompt.** litetune's InternVL3-1B folders
-  have a vision encoder that takes one image: two images in one message, or
-  a second image later in the conversation, fail at that turn with ORT's
-  error (Python onnxruntime-genai 0.20.0 fails the same way).
+  declares another provider (litetune's `webgpu-*` folders declare WebGPU)
+  is refused: load the `cpu-*` folder for the CPU.
 
 Measured on macOS arm64, CPU and WebGPU: litetune's SmolVLM2-500M
 (`cpu-int4`, `webgpu-int4`) and InternVL3-1B (`cpu-int8`, `webgpu-int8`)

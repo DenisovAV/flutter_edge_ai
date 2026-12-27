@@ -6,6 +6,8 @@ import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/engine.dart';
 
+import 'onnx_execution_providers.dart' show onnxPipelinedModel;
+
 /// The model types whose multimodal processor encodes images in ORT-GenAI
 /// 0.20.0 (`multi_modal_processor.cpp`, its processor table).
 const onnxImageModelTypes = {
@@ -40,6 +42,25 @@ const onnxAudioModelTypes = {
 /// turn that brings media replays the whole conversation into a new
 /// generator, so on these a conversation holds one clip.
 const _oneClipModelTypes = {'gemma4', 'gemma4_unified'};
+
+/// The strings each type's processor counts in the whole rendered prompt to
+/// place its media (ORT-GenAI 0.20.0): `lfm2_vl_image_processor.h`
+/// (`<image>`), `gemma4_multimodal_processor.cpp` (`<|image>`, `<|image|>`,
+/// `<|audio|>`, `<|audio>`), `lfm2_audio_processor.h` (`<|audio|>`). A
+/// message whose text holds one would misplace every image or clip of every
+/// later prompt of its conversation. Other types are not listed: their
+/// processors were not read.
+const _mediaMarkers = {
+  'lfm2_vl': ['<image>'],
+  'gemma4': ['<|image>', '<|image|>', '<|audio|>', '<|audio>'],
+  'gemma4_unified': ['<|image>', '<|image|>', '<|audio|>', '<|audio>'],
+  'lfm2_audio': ['<|audio|>'],
+};
+
+/// The media markers [config]'s processor counts in a prompt
+/// ([_mediaMarkers]); none for a type whose processor was not read.
+List<String> onnxMediaMarkers(Object? config) =>
+    _mediaMarkers[onnxModelType(config)] ?? const [];
 
 /// The image formats ORT-GenAI decodes on every host: onnxruntime-extensions'
 /// own decoder (libpng, libjpeg), which builds without the Apple and Windows
@@ -89,7 +110,15 @@ String? onnxImageRefusal(Object? config, String modelDir) {
         '(genai_config.json model.type). Load it with supportImage: false, '
         'or load a vision export';
   }
-  if (!_hasFile(_section(config, 'vision'))) {
+  final vision = _section(config, 'vision');
+  // A pipelined model (`Qwen2_5_VL_PipelineModel`) may run its vision
+  // encoder as a three-stage pipeline instead of one file.
+  final pipelined =
+      onnxPipelinedModel(config) &&
+      vision is Map &&
+      vision['pipeline'] is List &&
+      (vision['pipeline'] as List).isNotEmpty;
+  if (!_hasFile(vision) && !pipelined) {
     return 'The ONNX model $modelDir takes no images: its genai_config.json '
         'names no vision encoder (model.vision.filename). Load it with '
         'supportImage: false, or load a vision export';
@@ -113,6 +142,13 @@ String? onnxAudioRefusal(Object? config, String modelDir) {
     return 'The ONNX model $modelDir takes no audio: its genai_config.json '
         'names no audio encoder (model.speech.filename). Load it with '
         'supportAudio: false, or load an export with an audio encoder';
+  }
+  if (onnxPipelinedModel(config)) {
+    return 'The ONNX model $modelDir takes no audio: its decoder is a '
+        'pipeline (genai_config.json model.decoder.pipeline), and ORT-GenAI '
+        "0.20.0's pipelined $type model drops the audio encoder. Load it "
+        'with supportAudio: false, or load an export without a decoder '
+        'pipeline';
   }
   return null;
 }
@@ -139,18 +175,25 @@ List<Uint8List> onnxImagesOf(Message message) =>
 /// ([supportImage]), audio ([supportAudio]) and at most [maxImages] images a
 /// message, or null when it can send it. An image or audio the session does
 /// not take is an [UnsupportedError]; an image or a clip in a format
-/// ORT-GenAI does not decode, or more images than [maxImages], an
-/// [ArgumentError] on `message`. Video is refused on every ONNX session.
+/// ORT-GenAI does not decode, more images than [maxImages], or a [content]
+/// holding one of the processor's [markers] in a session that takes media,
+/// an [ArgumentError] on `message`. Video is refused on every ONNX session.
 /// [clipHeld] says the conversation already holds an audio clip of a model
-/// that takes one per conversation ([onnxOneClipPerConversation]): a second
-/// is an [UnsupportedError]. Checked before anything is staged: dropping the
-/// bytes instead would let the model answer about media it never received.
+/// that takes one per conversation ([onnxOneClipPerConversation]), and
+/// [oneImage] with [imagesHeld] the same for images of a model whose vision
+/// encoder takes one image: going past either is an [UnsupportedError].
+/// Checked before anything is staged: dropping the bytes instead would let
+/// the model answer about media it never received.
 Error? onnxMessageRefusal(
   Message message, {
   required bool supportImage,
   required bool supportAudio,
   int maxImages = 1,
   bool clipHeld = false,
+  bool oneImage = false,
+  int imagesHeld = 0,
+  String? content,
+  List<String> markers = const [],
 }) {
   if (message.videoFrames.isNotEmpty) {
     return UnsupportedError(
@@ -176,26 +219,36 @@ Error? onnxMessageRefusal(
       'send it.',
     );
   }
+  if ((supportImage || supportAudio) && content != null) {
+    for (final marker in markers) {
+      if (content.contains(marker)) {
+        return ArgumentError(
+          'holds $marker, which this model\'s multimodal processor reads as '
+              'the place of an image or a clip in every later prompt of the '
+              'conversation: remove it from the text',
+          'message',
+        );
+      }
+    }
+  }
   final images = onnxImagesOf(message);
   for (final bytes in images) {
     final format = sniffEncodedMediaFormat(bytes);
     if (!onnxImageFormats.contains(format)) {
-      return ArgumentError.value(
-        message,
-        'message',
+      return ArgumentError(
         'has an image ORT-GenAI does not decode (${format?.name ?? 'an '
                 'unknown format'}): send JPEG or PNG',
+        'message',
       );
     }
   }
   if (message.audioBytes case final clip?) {
     final format = sniffEncodedMediaFormat(clip);
     if (!onnxAudioFormats.contains(format)) {
-      return ArgumentError.value(
-        message,
-        'message',
+      return ArgumentError(
         'has audio ORT-GenAI does not decode (${format?.name ?? 'an unknown '
                 'format'}): send WAV, MP3 or FLAC',
+        'message',
       );
     }
     if (clipHeld) {
@@ -207,13 +260,20 @@ Error? onnxMessageRefusal(
       );
     }
   }
+  if (oneImage && imagesHeld + images.length > 1) {
+    return UnsupportedError(
+      "This ONNX GenAI model's vision encoder takes one image per prompt "
+      '(its pixel input has a fixed batch of 1), and every turn with media '
+      'replays the whole conversation, so a conversation holds one image. '
+      'Start a new chat or session for another image.',
+    );
+  }
   if (images.length > maxImages) {
-    return ArgumentError.value(
-      message,
-      'message',
+    return ArgumentError(
       'has ${images.length} images; this model takes at most $maxImages a '
           'message (maxNumImages: $maxImages). getActiveModel(maxNumImages: '
           '...) sets it',
+      'message',
     );
   }
   return null;

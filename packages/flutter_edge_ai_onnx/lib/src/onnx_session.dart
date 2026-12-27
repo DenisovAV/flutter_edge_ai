@@ -69,15 +69,19 @@ base class OnnxSession extends InferenceModelSession {
   final double? _repetitionPenalty;
 
   /// What this session takes besides text: images, audio, at most
-  /// `maxImages` images a message, and whether its model takes one audio
-  /// clip per conversation (`onnxOneClipPerConversation`). Only
-  /// [openOnnxSession] sets anything but text.
+  /// `maxImages` images a message, whether its model takes one audio clip
+  /// (`onnxOneClipPerConversation`) or one image (`onnxOneImageVisionEncoder`)
+  /// per conversation, and the media markers its text may not hold
+  /// (`onnxMediaMarkers`). Only [openOnnxSession] sets anything but text.
   final OnnxSessionMedia _media;
 
-  /// Audio clips staged and not sent yet, and clips sent in turns the model
-  /// kept: what a model that takes one clip per conversation counts.
+  /// Audio clips and images staged and not sent yet, and those sent in turns
+  /// whose exchange the worker kept: what a model that takes one clip or one
+  /// image per conversation counts.
   int _clipsStaged = 0;
   int _clipsSent = 0;
+  int _imagesStaged = 0;
+  int _imagesSent = 0;
 
   /// Which generator this session drives: null is the legacy singleton
   /// session (`createSession`), any other value an `openSession` session with
@@ -146,8 +150,13 @@ base class OnnxSession extends InferenceModelSession {
   /// message than the model's `maxNumImages` (unset: 1), as LiteRT-LM counts
   /// them natively ([ArgumentError] on `message`); and, on a model whose
   /// processor takes one clip per prompt (Gemma 4), a second clip in one
-  /// conversation ([UnsupportedError]): every turn that brings media replays
-  /// the whole conversation.
+  /// conversation ([UnsupportedError]): every turn that brings media
+  /// replays the whole conversation. So, on a model whose vision encoder has
+  /// a fixed batch of 1 (InternVL3), is a second image in one conversation.
+  /// In a session that takes media, text holding a marker the model's
+  /// processor counts as an image's or a clip's place is refused
+  /// ([ArgumentError] on `message`): the processor would count it in every
+  /// later prompt.
   @override
   void validateMessage(Message message) {
     final refusal = onnxMessageRefusal(
@@ -156,6 +165,10 @@ base class OnnxSession extends InferenceModelSession {
       supportAudio: _media.audio,
       maxImages: _media.maxImages,
       clipHeld: _media.oneClip && _clipsStaged + _clipsSent > 0,
+      oneImage: _media.oneImage,
+      imagesHeld: _imagesStaged + _imagesSent,
+      content: message.text,
+      markers: _media.markers,
     );
     if (refusal != null) throw refusal;
   }
@@ -174,6 +187,7 @@ base class OnnxSession extends InferenceModelSession {
       _stagedMessages.add({...staged, ...onnxMediaEntries(message)});
     }
     if (message.hasAudio) _clipsStaged++;
+    _imagesStaged += onnxImagesOf(message).length;
     if (message.type == MessageType.toolCall) _stagedToolCall = true;
   }
 
@@ -239,6 +253,8 @@ base class OnnxSession extends InferenceModelSession {
         : onnxMediaOfMessage(media, onnxAudiosKey);
     _clipsSent += _clipsStaged;
     _clipsStaged = 0;
+    _imagesSent += _imagesStaged;
+    _imagesStaged = 0;
     return (turn: turn, seed: replay?.seed, images: images, audios: audios);
   }
 
@@ -295,7 +311,10 @@ base class OnnxSession extends InferenceModelSession {
   EngineTurn startTurn() {
     _assertNotClosed();
     final clipsBefore = _clipsSent;
+    final imagesBefore = _imagesSent;
     final (:turn, :seed, :images, :audios) = _drainTurn();
+    final clips = _clipsSent - clipsBefore;
+    final sentImages = _imagesSent - imagesBefore;
     final started = startGenAiTurn(
       client,
       turn,
@@ -304,13 +323,21 @@ base class OnnxSession extends InferenceModelSession {
       images: images,
       audios: audios,
     );
+    // The turn's media count only while the worker keeps its exchange:
+    // one it takes back (a refused prompt, a failure, a stop that streamed
+    // no text) gives them back, as core's chat takes such a turn back.
+    if (clips > 0 || sentImages > 0) {
+      unawaited(
+        started.kept?.then((kept) {
+          if (kept) return;
+          _clipsSent -= clips;
+          _imagesSent -= sentImages;
+        }),
+      );
+    }
     final workerEnd = started.end;
     return EngineTurn(
-      text: _streamTurn(
-        started.text,
-        workerEnd,
-        clips: _clipsSent - clipsBefore,
-      ),
+      text: _streamTurn(started.text, workerEnd),
       end: workerEnd?.then((end) => isClosing ? TurnEnd.closed : end),
       // `closed` without a close of this session is a turn that failed.
       exactEnd: workerEnd?.then(
@@ -324,14 +351,7 @@ base class OnnxSession extends InferenceModelSession {
     );
   }
 
-  /// [clips] is how many audio clips the turn sent: a turn that streamed no
-  /// text gives them back, as the worker and core's chat take such a turn
-  /// back.
-  Stream<String> _streamTurn(
-    Stream<String> text,
-    Future<TurnEnd>? end, {
-    int clips = 0,
-  }) async* {
+  Stream<String> _streamTurn(Stream<String> text, Future<TurnEnd>? end) async* {
     final genSw = Stopwatch()..start();
     int? firstChunkMs;
     var chunkCount = 0;
@@ -345,7 +365,6 @@ base class OnnxSession extends InferenceModelSession {
       completedNormally = true;
       _logGenerationStats(genSw, firstChunkMs, chunkCount);
     } finally {
-      if (chunkCount == 0) _clipsSent -= clips;
       // Only for a client whose worker does not settle its turns (end ==
       // null): a turn that did not complete normally — a mid-stream native
       // error, or the consumer cancelling the subscription (barge-in,
@@ -425,6 +444,7 @@ base class OnnxSession extends InferenceModelSession {
     _stagedMessages.clear();
     _stagedToolCall = false;
     _clipsStaged = 0;
+    _imagesStaged = 0;
     // Stop any turn still streaming BEFORE asking the worker to tear down
     // the generator — resetSession()/close() on the client race an
     // in-flight generate() on the worker side (the ORT-GenAI analogue of
@@ -447,13 +467,16 @@ base class OnnxSession extends InferenceModelSession {
 }
 
 /// What an [OnnxSession] takes besides text: images ([image]), audio
-/// ([audio]), at most [maxImages] images a message, and one clip per
-/// conversation ([oneClip]).
+/// ([audio]), at most [maxImages] images a message, one clip ([oneClip])
+/// or one image ([oneImage]) per conversation, and the media [markers] its
+/// text may not hold.
 typedef OnnxSessionMedia = ({
   bool image,
   bool audio,
   int maxImages,
   bool oneClip,
+  bool oneImage,
+  List<String> markers,
 });
 
 const OnnxSessionMedia _textOnly = (
@@ -461,6 +484,8 @@ const OnnxSessionMedia _textOnly = (
   audio: false,
   maxImages: 1,
   oneClip: false,
+  oneImage: false,
+  markers: [],
 );
 
 /// An [OnnxSession] of [sessionId] (null = the legacy `createSession`

@@ -123,6 +123,35 @@ Uint8List _flat(_Msg m) {
   return b.takeBytes();
 }
 
+/// ValueInfoProto [name] typed as a float tensor (`TypeProto.tensor_type`
+/// (1) → elem_type (1), shape (2) → dim (1)) of [dims]: an int is a
+/// `dim_value` (1), a string a `dim_param` (2).
+_Msg _shapedInput(String name, List<Object> dims) => _msg([
+  _str(1, name),
+  _ld(
+    2,
+    _ld(
+      1,
+      _msg([
+        _int(1, 1),
+        _ld(
+          2,
+          _msg([
+            for (final d in dims)
+              _ld(1, d is int ? _int(1, d) : _str(2, d as String)),
+          ]),
+        ),
+      ]),
+    ),
+  ),
+]);
+
+/// A vision encoder graph whose only input is [input] of [dims].
+_Msg _vision(String input, List<Object> dims) => _msg([
+  _int(1, 10),
+  _ld(7, _msg([_str(2, 'vision'), _ld(11, _shapedInput(input, dims))])),
+]);
+
 const _lora = [
   'model.layers.0.attn.q_proj.lora_A.MatMul.weight',
   'model.layers.0.attn.q_proj.lora_B.MatMul.weight',
@@ -407,6 +436,70 @@ void main() {
       if (!OnnxEngine().canHandle(_spec)) return;
       final dir = modelDir(_model(inputs: _lora, initializers: _lora));
       expect(await load(dir, PreferredBackend.cpu), isNull);
+    });
+  });
+
+  group('vision encoder batch', () {
+    String visionDir(_Msg graph) {
+      final dir = Directory('${tmp.path}/v${tmp.listSync().length}')
+        ..createSync();
+      File('${dir.path}/vision.onnx').writeAsBytesSync(_flat(graph));
+      return dir.path;
+    }
+
+    Map<String, Object> config({String type = 'lfm2_vl', String? input}) => {
+      'model': {
+        'type': type,
+        'vision': {
+          'filename': 'vision.onnx',
+          if (input != null) 'inputs': {'pixel_values': input},
+        },
+      },
+    };
+
+    test('reads an input shape: fixed sizes, null for named ones', () {
+      final dir = visionDir(_vision('pixel_values', [1, 1024, 588]));
+      expect(onnxGraphInputShape('$dir/vision.onnx', 'pixel_values'), [
+        1,
+        1024,
+        588,
+      ]);
+      final named = visionDir(_vision('pixel_values', ['num_images', 1024]));
+      expect(onnxGraphInputShape('$named/vision.onnx', 'pixel_values'), [
+        null,
+        1024,
+      ]);
+      expect(onnxGraphInputShape('$dir/vision.onnx', 'other'), isNull);
+    });
+
+    test('a fixed batch of 1 on an lfm2_vl encoder takes one image', () {
+      final one = visionDir(_vision('pixel_values', [1, 1024, 588]));
+      expect(onnxOneImageVisionEncoder(config(), one), isTrue);
+      final many = visionDir(_vision('pixel_values', ['num_images', 1024]));
+      expect(onnxOneImageVisionEncoder(config(), many), isFalse);
+      // Gemma 4 runs its encoder once per image: a batch of 1 is no limit.
+      expect(onnxOneImageVisionEncoder(config(type: 'gemma4'), one), isFalse);
+    });
+
+    test('the pixel input is the one genai_config.json names', () {
+      final dir = visionDir(_vision('pixels', [1, 3, 224, 224]));
+      expect(onnxOneImageVisionEncoder(config(), dir), isFalse);
+      expect(onnxOneImageVisionEncoder(config(input: 'pixels'), dir), isTrue);
+    });
+
+    test('an unreadable encoder is a StateError naming it', () {
+      final dir = Directory('${tmp.path}/bad')..createSync();
+      File('${dir.path}/vision.onnx').writeAsBytesSync([0xff, 0xff, 0xff]);
+      expect(
+        () => onnxOneImageVisionEncoder(config(), dir.path),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('vision.onnx'),
+          ),
+        ),
+      );
     });
   });
 }

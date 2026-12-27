@@ -103,6 +103,46 @@ void main() {
     expect(turns.hasMedia(1), isFalse);
   });
 
+  for (final how in [AfterTurn.rewind, AfterTurn.keepStopped]) {
+    test('$how of a turn that brought media drops its generator: the media '
+        'its first inputs gave the model state stay', () {
+      runTurn('hi', [10, 11], [20], 'hello');
+      expect(settle(AfterTurn.keep), isTrue);
+      turns.started(1, generator.length);
+      generator.tokens.addAll([12, 13]);
+      turns.prefilled(1, 'look', images: [Uint8List(1)]);
+      expect(settle(how), isTrue);
+      expect(dropped, 1);
+      expect(turns.history(1), hasLength(3));
+      expect(turns.hasMedia(1), isFalse);
+    });
+  }
+
+  group('planGenAiTurn', () {
+    // (live, turnMedia, historyMedia) -> (fresh, withMedia)
+    const rows = [
+      (false, false, false, true, false), // a first text turn
+      (false, false, true, true, true), // a rebuild of a media history
+      (false, true, false, true, true), // a first turn with media
+      (true, false, false, false, false), // text on a live generator
+      (true, false, true, false, false), // text after media: appended
+      (true, true, false, true, true), // media: a fresh generator
+      (true, true, true, true, true),
+    ];
+    for (final (live, turnMedia, historyMedia, fresh, withMedia) in rows) {
+      test('live=$live turnMedia=$turnMedia historyMedia=$historyMedia', () {
+        expect(
+          planGenAiTurn(
+            live: live,
+            turnMedia: turnMedia,
+            historyMedia: historyMedia,
+          ),
+          (fresh: fresh, withMedia: withMedia),
+        );
+      });
+    }
+  });
+
   test('a rewound turn goes from the generator and is never recorded', () {
     runTurn('hi', [10, 11], [20, 21], 'hello');
     expect(settle(AfterTurn.rewind), isTrue);

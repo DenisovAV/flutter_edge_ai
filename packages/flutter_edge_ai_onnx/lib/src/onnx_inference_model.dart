@@ -119,6 +119,8 @@ base class OnnxInferenceModel extends InferenceModel {
     audio: onnxSessionTakes(openedWith: audio, loaded: _media.audio),
     maxImages: _media.maxImages,
     oneClip: _media.oneClip,
+    oneImage: _media.oneImage,
+    markers: _media.markers,
   );
 
   /// Cap on concurrent [openSession] sessions; null = unlimited. The legacy
@@ -540,14 +542,17 @@ base class OnnxInferenceModel extends InferenceModel {
 }
 
 /// What an [OnnxInferenceModel] was loaded to take besides text: images
-/// ([image]), at most [maxImages] a message, audio ([audio]), one clip per
-/// conversation ([oneClip]); and where its encoders run ([visionBackend],
-/// [audioBackend]; null without that medium).
+/// ([image]), at most [maxImages] a message, audio ([audio]), one clip
+/// ([oneClip]) or one image ([oneImage]) per conversation, the media
+/// [markers] a message's text may not hold; and where its encoders run
+/// ([visionBackend], [audioBackend]; null without that medium).
 typedef OnnxModelMedia = ({
   bool image,
   bool audio,
   int maxImages,
   bool oneClip,
+  bool oneImage,
+  List<String> markers,
   PreferredBackend? visionBackend,
   PreferredBackend? audioBackend,
 });
@@ -557,6 +562,8 @@ const OnnxModelMedia _noMedia = (
   audio: false,
   maxImages: 1,
   oneClip: false,
+  oneImage: false,
+  markers: [],
   visionBackend: null,
   audioBackend: null,
 );

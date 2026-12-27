@@ -129,9 +129,14 @@ class GenerateDone {
     this.end,
     this.promptTokens,
     this.generatedTokens,
-    this.decodeMs,
-  );
+    this.decodeMs, {
+    required this.kept,
+  });
   final int id;
+
+  /// Whether the turn's exchange stays in the session's conversation — kept,
+  /// or kept closed — as opposed to taken back (`GenAiWorkerEngine.endTurn`).
+  final bool kept;
 
   /// How the turn ended: [TurnEnd.endOfSequence], [TurnEnd.outputLimit] or
   /// [TurnEnd.contextLimit] from the engine, [TurnEnd.stopped] after a

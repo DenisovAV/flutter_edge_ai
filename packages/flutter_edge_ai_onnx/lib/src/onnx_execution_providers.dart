@@ -119,66 +119,124 @@ const _encoderSections = {
   'embedding': 'embedding model',
 };
 
-/// The model types whose vision encoder ORT-GenAI 0.20.0 places on the CPU
-/// when its section declares no `session_options` (`qwen_vl_model.cpp`: the
-/// Qwen-style mRoPE family); every other type gives such a section the
-/// decoder's.
-const _cpuVisionWithoutOptions = {
-  'bailing_moe_v3_vl',
-  'fara',
-  'qwen2_5_vl',
-  'qwen3_vl',
-  'qwen3_5',
-  'qwen3_5_moe',
-  'qwen4_exp',
-  'videochat_flash_qwen',
-};
+/// The model types ORT-GenAI 0.20.0 runs as `Qwen2_5_VL_PipelineModel` when
+/// their decoder is a pipeline (`model.cpp` `CreateModel`: a non-empty
+/// `decoder.pipeline` and `ModelType::IsPipe`, which also lists
+/// `decoder-pipeline`, a text type).
+const _pipelinedTypes = {'fara', 'qwen2_5_vl', 'qwen3_vl', 'gemma4'};
+
+/// Whether [config]'s model runs as ORT-GenAI 0.20.0's
+/// `Qwen2_5_VL_PipelineModel`: a pipelined decoder of a [_pipelinedTypes]
+/// type. That model drops the speech encoder, runs the embedding inside the
+/// decoder pipeline, and places a vision encoder without session options on
+/// the CPU (`qwen_vl_model.cpp`); every other multimodal type is a
+/// `MultiModalLanguageModel`, whose sections without options take the
+/// decoder's (`multi_modal.cpp`).
+bool onnxPipelinedModel(Object? config) {
+  final model = config is Map ? config['model'] : null;
+  if (model is! Map || !_pipelinedTypes.contains(model['type'])) return false;
+  final decoder = model['decoder'];
+  final pipeline = decoder is Map ? decoder['pipeline'] : null;
+  return pipeline is List && pipeline.isNotEmpty;
+}
+
+/// Where ORT-GenAI 0.20.0 places [config]'s `model.<section>` session: the
+/// `session_options` it gets ([options]; an empty map is the default, the
+/// CPU), or the decoder's ([decoders]). Null when the model loads no such
+/// session.
+({Map<Object?, Object?> options, bool decoders})? _placement(
+  Object? config,
+  String section,
+) {
+  const cpu = <Object?, Object?>{};
+  final model = config is Map ? config['model'] : null;
+  final entry = model is Map ? model[section] : null;
+  if (entry is! Map) return null;
+  Map<Object?, Object?>? own(Object? options) =>
+      options is Map ? options.cast<Object?, Object?>() : null;
+  if (!onnxPipelinedModel(config)) {
+    return switch (own(entry['session_options'])) {
+      final options? => (options: options, decoders: false),
+      null => (options: cpu, decoders: true),
+    };
+  }
+  // Qwen2_5_VL_PipelineModel: no speech session, the embedding runs in the
+  // decoder pipeline.
+  if (section != 'vision') return null;
+  final stages = entry['pipeline'];
+  if (stages is! List || stages.isEmpty) {
+    return (options: own(entry['session_options']) ?? cpu, decoders: false);
+  }
+  // A three-stage vision pipeline: patch embed and patch merger run on the
+  // CPU, the attention stage where it says, else on the decoder's options.
+  for (final stage in stages) {
+    if (stage is! Map || stage['model_id'] != 'vision_attn') continue;
+    if (stage['run_on_cpu'] == true) return (options: cpu, decoders: false);
+    return switch (own(stage['session_options'])) {
+      final options? => (options: options, decoders: false),
+      null => (options: cpu, decoders: true),
+    };
+  }
+  return null;
+}
+
+/// The first provider [options] (`session_options`) name, or null for none
+/// (the CPU).
+String? _firstProvider(Map<Object?, Object?> options) {
+  final providers = options['provider_options'];
+  if (providers is! List || providers.isEmpty) return null;
+  final first = providers.first;
+  if (first is! Map || first.isEmpty) return null;
+  return '${first.keys.first}';
+}
 
 /// The backend [config]'s (decoded `genai_config.json`) `model.<section>`
 /// session runs on when the decoder runs on [decoder]. ORT-GenAI 0.20.0's
 /// `OgaConfigClearProviders` and `OgaConfigAppendProvider` change the
 /// decoder's providers only (upstream PR #2874 is open): a section with its
 /// own `session_options` keeps the provider they declare (none = the CPU),
-/// one without takes the decoder's — the CPU for the vision encoder of a
-/// Qwen-style model. Null when the section is not in the config, or names a
-/// provider this table does not know.
+/// one without takes the decoder's, except in a pipelined model
+/// ([onnxPipelinedModel]), whose vision encoder without options runs on the
+/// CPU and whose vision pipeline's attention stage decides. Null when the
+/// model loads no such session, or the section names a provider this table
+/// does not know.
 PreferredBackend? onnxSectionBackend(
   Object? config,
   String section,
   PreferredBackend? decoder,
-) {
-  final model = config is Map ? config['model'] : null;
-  final entry = model is Map ? model[section] : null;
-  if (entry is! Map) return null;
-  final options = entry['session_options'];
-  if (options is! Map) {
-    if (section == 'vision' &&
-        _cpuVisionWithoutOptions.contains(model!['type'])) {
-      return PreferredBackend.cpu;
-    }
-    return decoder;
-  }
-  final providers = options['provider_options'];
-  if (providers is! List || providers.isEmpty) return PreferredBackend.cpu;
-  final first = providers.first;
-  if (first is! Map || first.isEmpty) return PreferredBackend.cpu;
-  return _backendOfProvider('${first.keys.first}');
-}
+) => switch (_placement(config, section)) {
+  null => null,
+  (decoders: true, options: _) => decoder,
+  (decoders: false, :final options) => switch (_firstProvider(options)) {
+    null => PreferredBackend.cpu,
+    final provider => _backendOfProvider(provider),
+  },
+};
 
 /// Why a CPU attempt cannot load [config]'s model as a CPU model, or null
-/// when it can: an encoder section (vision, speech, embedding) declares an
-/// accelerator in its own `session_options`, which ORT-GenAI keeps whatever
-/// the decoder's providers are set to (see [onnxSectionBackend]), so the
-/// model would run partly on that accelerator while it reports the CPU.
+/// when it can: an encoder session (vision, speech, embedding) declares a
+/// provider other than the CPU in its own `session_options`, which
+/// ORT-GenAI keeps whatever the decoder's providers are set to (see
+/// [onnxSectionBackend]), so the model would run partly on it while it
+/// reports the CPU. A provider this package does not map (CoreML, OpenVINO,
+/// XNNPACK) is refused too: whether it runs on the CPU is not known here.
 /// litetune's `webgpu-*` folders declare WebGPU in every section.
 String? onnxCpuOffReason(Object? config) {
   for (final MapEntry(key: section, value: what) in _encoderSections.entries) {
-    final backend = onnxSectionBackend(config, section, PreferredBackend.cpu);
-    if (backend == null || backend == PreferredBackend.cpu) continue;
+    final placement = _placement(config, section);
+    if (placement == null || placement.decoders) continue;
+    final provider = _firstProvider(placement.options);
+    if (provider == null) continue;
+    final backend = _backendOfProvider(provider);
+    if (backend == PreferredBackend.cpu) continue;
+    final which = backend == null
+        ? 'the $provider execution provider, which this package does not '
+              'place on a backend'
+        : 'its own ${backend.name} execution provider ($provider)';
     return 'the model\'s $what (genai_config.json model.$section) declares '
-        'its own ${backend.name} execution provider, which ORT-GenAI 0.20.0 '
-        'keeps whatever the decoder runs on, so it would not run on the CPU; '
-        'load the CPU export of this model for the CPU';
+        '$which; ORT-GenAI 0.20.0 keeps it whatever the decoder runs on, so '
+        'the model would not run on the CPU alone; load the CPU export of '
+        'this model for the CPU';
   }
   return null;
 }

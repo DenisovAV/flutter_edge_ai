@@ -7,6 +7,8 @@
 //   ONNX_SMOKE_VLM_DIR=<folder>
 //   ONNX_SMOKE_IMAGE_A=<a stop sign, PNG or JPEG>
 //   ONNX_SMOKE_IMAGE_B=<a red circle, PNG or JPEG>
+//   ONNX_SMOKE_ONE_IMAGE=1   for a folder whose vision encoder takes one
+//                            image (InternVL3): the second image is refused
 // Audio (an export with a speech encoder, e.g. a Gemma 4 folder):
 //   ONNX_SMOKE_AUDIO_DIR=<folder>
 //   ONNX_SMOKE_AUDIO=<WAV>
@@ -75,6 +77,10 @@ void _say(String line) {
   print('[multimodal smoke] $line');
 }
 
+/// More prompt tokens than one image adds at the least: smolvlm2 gives an
+/// image 64, Gemma 4 E2B about 260.
+const _imageTokens = 32;
+
 /// [message] sent on [session], the reply streamed; with [stopAfterFirst],
 /// stopped at its first chunk.
 Future<String> _ask(
@@ -111,7 +117,9 @@ void main() {
   final audio = _env('ONNX_SMOKE_AUDIO');
   final webGpuDir = _env('ONNX_SMOKE_WEBGPU_DIR');
 
-  final vlmSkip = libs == null || vlmDir == null || imageA == null
+  final oneImage = _env('ONNX_SMOKE_ONE_IMAGE') == '1';
+  final vlmSkip =
+      libs == null || vlmDir == null || imageA == null || imageB == null
       ? 'set $genAiLibsDirEnvVar, ONNX_SMOKE_VLM_DIR, ONNX_SMOKE_IMAGE_A and '
             'ONNX_SMOKE_IMAGE_B'
       : null;
@@ -161,18 +169,39 @@ void main() {
       expect(second.toLowerCase(), contains('red'));
     });
 
+    const describe = 'Describe each image in a few words.';
+
+    /// The prompt tokens of [describe] with [stop] alone, on a new session.
+    Future<int> oneImageTokens() async {
+      final session = await open();
+      addTearDown(session.close);
+      await _ask(
+        session,
+        Message.withImage(text: describe, imageBytes: stop, isUser: true),
+      );
+      return session.getSessionMetrics().inputTokens;
+    }
+
     test('two images in one message', () async {
       final session = await open();
       addTearDown(session.close);
-      final reply = await _ask(
-        session,
-        Message.withImages(
-          text: 'Describe each of the two images in a few words.',
-          imageBytes: [stop, circle],
-          isUser: true,
-        ),
+      final two = Message.withImages(
+        text: describe,
+        imageBytes: [stop, circle],
+        isUser: true,
       );
+      if (oneImage) {
+        expect(() => session.addQueryChunk(two), throwsUnsupportedError);
+        return;
+      }
+      final single = await oneImageTokens();
+      final reply = await _ask(session, two);
       expect(reply.trim(), isNotEmpty);
+      // The second image reached the model, not only the text.
+      expect(
+        session.getSessionMetrics().inputTokens,
+        greaterThan(single + _imageTokens),
+      );
     });
 
     test('a second image on the second turn', () async {
@@ -186,19 +215,35 @@ void main() {
           isUser: true,
         ),
       );
-      final reply = await _ask(
-        session,
-        Message.withImage(
-          text: 'What shape is shown in this new image? Answer in one word.',
-          imageBytes: circle,
-          isUser: true,
-        ),
+      final first = session.getSessionMetrics().inputTokens;
+      final second = Message.withImage(
+        text: 'What shape is shown in this new image? Answer in one word.',
+        imageBytes: circle,
+        isUser: true,
       );
+      if (oneImage) {
+        expect(() => session.addQueryChunk(second), throwsUnsupportedError);
+        // The conversation goes on in text.
+        final reply = await _ask(
+          session,
+          const Message(
+            text: 'What colour is the sign? Answer with one word.',
+            isUser: true,
+          ),
+        );
+        expect(reply.toLowerCase(), contains('red'));
+        return;
+      }
+      final reply = await _ask(session, second);
       // smolvlm2 500M answers about the first image here ("Octagon."), and
       // so does Python onnxruntime-genai 0.20.0 given the same conversation:
-      // the check is that the turn runs on both images.
+      // the check is that the turn runs on both images — the whole
+      // conversation, the first image included, plus the second.
       expect(reply.trim(), isNotEmpty);
-      expect(session.getSessionMetrics().inputTokens, greaterThan(150));
+      expect(
+        session.getSessionMetrics().inputTokens,
+        greaterThan(first + _imageTokens),
+      );
     });
 
     test('a stopped image turn, then a text turn', () async {
@@ -241,7 +286,7 @@ void main() {
             isUser: true,
           ),
         ),
-        throwsArgumentError,
+        oneImage ? throwsUnsupportedError : throwsArgumentError,
       );
     });
   });
@@ -271,6 +316,74 @@ void main() {
         ),
         throwsUnsupportedError,
       );
+    });
+
+    test('a stopped clip turn stays, and the conversation goes on', () async {
+      final model = await _load(audioDir!, audio: true);
+      addTearDown(model.close);
+      final session = await model.openSession(topK: 1, maxOutputTokens: 16);
+      addTearDown(session.close);
+      final clip = File(audio!).readAsBytesSync();
+      final stopped = await _ask(
+        session,
+        Message.withAudio(
+          text: 'Transcribe this audio.',
+          audioBytes: clip,
+          isUser: true,
+        ),
+        stopAfterFirst: true,
+      );
+      expect(stopped, isNotEmpty);
+      final reply = await _ask(
+        session,
+        const Message(text: 'Say it again.', isUser: true),
+      );
+      expect(reply, isNotEmpty);
+      // The text turn was appended to the generator that holds the clip:
+      // its prompt is the new text alone.
+      expect(session.getSessionMetrics().inputTokens, lessThan(30));
+      // The stopped turn kept its clip, so the conversation holds one.
+      expect(
+        () => session.addQueryChunk(
+          Message.withAudio(text: 'Again.', audioBytes: clip, isUser: true),
+        ),
+        throwsUnsupportedError,
+      );
+    });
+
+    test('a history with a clip, replayed, runs the clip again', () async {
+      final model = await _load(audioDir!, audio: true);
+      addTearDown(model.close);
+      final clip = File(audio!).readAsBytesSync();
+      final first = await model.openSession(topK: 1, maxOutputTokens: 16);
+      addTearDown(first.close);
+      final heard = await _ask(
+        first,
+        Message.withAudio(
+          text: 'Transcribe this audio.',
+          audioBytes: clip,
+          isUser: true,
+        ),
+      );
+      final clipTokens = first.getSessionMetrics().inputTokens;
+      // What core's chat does when it rebuilds a session: the history,
+      // then the new message, on a session of its own.
+      final rebuilt = await model.openSession(topK: 1, maxOutputTokens: 16);
+      addTearDown(rebuilt.close);
+      await rebuilt.addQueryChunk(
+        Message.withAudio(
+          text: 'Transcribe this audio.',
+          audioBytes: clip,
+          isUser: true,
+        ),
+      );
+      await rebuilt.addQueryChunk(Message(text: heard));
+      final reply = await _ask(
+        rebuilt,
+        const Message(text: 'Say it again.', isUser: true),
+      );
+      expect(reply, isNotEmpty);
+      expect(rebuilt.getSessionMetrics().inputTokens, greaterThan(clipTokens));
     });
 
     test(

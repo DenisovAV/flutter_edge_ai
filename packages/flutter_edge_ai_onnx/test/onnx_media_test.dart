@@ -52,6 +52,32 @@ Map<String, Object> _config(
   },
 };
 
+/// A pipelined Qwen2.5-VL-style config: `decoder.pipeline` set, which
+/// makes ORT-GenAI 0.20.0 build a `Qwen2_5_VL_PipelineModel`; its vision
+/// section has [visionOptions] and, when set, a three-stage [visionPipeline].
+Map<String, Object> _pipelined({
+  String type = 'qwen2_5_vl',
+  Object? visionOptions,
+  List<Object>? visionPipeline,
+  bool visionFile = true,
+  bool speech = false,
+}) => {
+  'model': {
+    'type': type,
+    'decoder': {
+      'pipeline': [
+        {'embedding': <String, Object>{}},
+      ],
+    },
+    'vision': {
+      if (visionFile) 'filename': 'vision.onnx',
+      'session_options': ?visionOptions,
+      'pipeline': ?visionPipeline,
+    },
+    if (speech) 'speech': {'filename': 'speech.onnx'},
+  },
+};
+
 Map<String, Object> _webGpuOptions() => {
   'provider_options': [
     {'webgpu': <String, String>{}},
@@ -86,6 +112,39 @@ void main() {
       );
     });
 
+    test('a pipelined model takes images through its vision pipeline, and '
+        'no audio: ORT-GenAI 0.20.0 drops its speech encoder', () {
+      // Its encoder may be the vision pipeline alone.
+      expect(
+        onnxImageRefusal(
+          _pipelined(
+            visionFile: false,
+            visionPipeline: [
+              {'model_id': 'vision_attn'},
+            ],
+          ),
+          '/m',
+        ),
+        isNull,
+      );
+      expect(
+        onnxAudioRefusal(_pipelined(type: 'gemma4', speech: true), '/m'),
+        contains('pipeline'),
+      );
+      // Without a decoder pipeline Gemma 4 is a MultiModalLanguageModel.
+      expect(onnxAudioRefusal(_config('gemma4', speech: true), '/m'), isNull);
+    });
+
+    test('the markers each processor counts', () {
+      expect(onnxMediaMarkers(_config('lfm2_vl')), ['<image>']);
+      expect(
+        onnxMediaMarkers(_config('gemma4')),
+        containsAll(['<|image>', '<|image|>', '<|audio|>', '<|audio>']),
+      );
+      expect(onnxMediaMarkers(_config('lfm2_audio')), ['<|audio|>']);
+      expect(onnxMediaMarkers(_config('phi4mm')), isEmpty);
+    });
+
     test('Gemma 4 takes one clip per conversation, Phi-4-mm more', () {
       expect(onnxOneClipPerConversation(_config('gemma4')), isTrue);
       expect(onnxOneClipPerConversation(_config('phi4mm')), isFalse);
@@ -108,12 +167,19 @@ void main() {
       bool audio = true,
       int maxImages = 1,
       bool clipHeld = false,
+      bool oneImage = false,
+      int imagesHeld = 0,
+      List<String> markers = const [],
     }) => onnxMessageRefusal(
       m,
       supportImage: image,
       supportAudio: audio,
       maxImages: maxImages,
       clipHeld: clipHeld,
+      oneImage: oneImage,
+      imagesHeld: imagesHeld,
+      content: m.text,
+      markers: markers,
     );
 
     test('JPEG, PNG and WAV pass', () {
@@ -161,7 +227,11 @@ void main() {
     test('a format ORT-GenAI does not decode is an ArgumentError', () {
       expect(
         refusal(Message.withImage(text: 'x', imageBytes: _gif, isUser: true)),
-        isA<ArgumentError>().having((e) => e.name, 'name', 'message'),
+        isA<ArgumentError>()
+            .having((e) => e.name, 'name', 'message')
+            // As LiteRT-LM: the error names the argument, never holds the
+            // message and its bytes.
+            .having((e) => e.invalidValue, 'invalidValue', isNull),
       );
       expect(
         refusal(Message.withAudio(text: 'x', audioBytes: _ogg, isUser: true)),
@@ -206,6 +276,64 @@ void main() {
           'message',
           contains('already holds an audio clip'),
         ),
+      );
+    });
+
+    test('a second image of a one-image encoder is an UnsupportedError', () {
+      final one = Message.withImage(
+        text: 'x',
+        imageBytes: _png(1),
+        isUser: true,
+      );
+      expect(refusal(one, oneImage: true), isNull);
+      final held = refusal(one, oneImage: true, imagesHeld: 1);
+      expect(
+        held,
+        isA<UnsupportedError>().having(
+          (e) => e.message,
+          'message',
+          contains('one image per prompt'),
+        ),
+      );
+      expect(
+        refusal(
+          Message.withImages(
+            text: 'x',
+            imageBytes: [_png(1), _png(2)],
+            isUser: true,
+          ),
+          oneImage: true,
+          maxImages: 2,
+        ),
+        isA<UnsupportedError>(),
+      );
+      expect(refusal(one, imagesHeld: 3), isNull);
+    });
+
+    test('text holding a marker the processor counts is an ArgumentError', () {
+      const markers = ['<|image>', '<|audio|>'];
+      for (final text in ['see <|image> here', 'a <|audio|> b']) {
+        expect(
+          refusal(Message.text(text: text, isUser: true), markers: markers),
+          isA<ArgumentError>()
+              .having((e) => e.name, 'name', 'message')
+              .having((e) => e.message, 'message', contains('remove it')),
+          reason: text,
+        );
+      }
+      expect(
+        refusal(Message.text(text: '<image>', isUser: true), markers: markers),
+        isNull,
+      );
+      // A session without media sends the text as it is.
+      expect(
+        refusal(
+          Message.text(text: '<|image>', isUser: true),
+          image: false,
+          audio: false,
+          markers: markers,
+        ),
+        isNull,
       );
     });
 
@@ -297,16 +425,87 @@ void main() {
         onnxSectionBackend(_config('lfm2_vl'), 'vision', PreferredBackend.gpu),
         PreferredBackend.gpu,
       );
+      // Without a decoder pipeline a Qwen2.5-VL type is a
+      // MultiModalLanguageModel too.
       expect(
         onnxSectionBackend(
           _config('qwen2_5_vl'),
           'vision',
           PreferredBackend.gpu,
         ),
-        PreferredBackend.cpu,
+        PreferredBackend.gpu,
       );
       expect(
         onnxSectionBackend(_config('lfm2_vl'), 'speech', PreferredBackend.cpu),
+        isNull,
+      );
+    });
+
+    test('a pipelined model places its vision encoder as '
+        'Qwen2_5_VL_PipelineModel does', () {
+      const gpu = PreferredBackend.gpu;
+      // No options: the CPU, whatever the decoder runs on.
+      expect(
+        onnxSectionBackend(_pipelined(), 'vision', gpu),
+        PreferredBackend.cpu,
+      );
+      expect(
+        onnxSectionBackend(
+          _pipelined(visionOptions: _webGpuOptions()),
+          'vision',
+          PreferredBackend.cpu,
+        ),
+        gpu,
+      );
+      // A vision pipeline: its attention stage decides.
+      Map<String, Object> attn(Map<String, Object> stage) => _pipelined(
+        visionPipeline: [
+          {'model_id': 'patch_embed'},
+          {'model_id': 'vision_attn', ...stage},
+          {'model_id': 'patch_merger'},
+        ],
+      );
+      expect(
+        onnxSectionBackend(attn({'run_on_cpu': true}), 'vision', gpu),
+        PreferredBackend.cpu,
+      );
+      expect(
+        onnxSectionBackend(
+          attn({'session_options': _webGpuOptions()}),
+          'vision',
+          PreferredBackend.cpu,
+        ),
+        gpu,
+      );
+      expect(onnxSectionBackend(attn({}), 'vision', gpu), gpu);
+      // No speech session at all.
+      expect(
+        onnxSectionBackend(_pipelined(speech: true), 'speech', gpu),
+        isNull,
+      );
+    });
+
+    test('an encoder provider this package does not place refuses the CPU', () {
+      final config = _config(
+        'lfm2_vl',
+        visionOptions: {
+          'provider_options': [
+            {'CoreML': <String, String>{}},
+          ],
+        },
+      );
+      expect(
+        onnxSectionBackend(config, 'vision', PreferredBackend.cpu),
+        isNull,
+      );
+      expect(
+        onnxCpuOffReason(config),
+        contains('the CoreML execution provider'),
+      );
+      expect(
+        onnxCpuOffReason(
+          _config('lfm2_vl', visionOptions: {'provider_options': <Object>[]}),
+        ),
         isNull,
       );
     });
@@ -330,15 +529,14 @@ void main() {
 
   group('turns through the worker', () {
     late Directory tmp;
-    late GenAiFfiClient client;
     late OnnxInferenceModel model;
 
-    setUp(() async {
-      tmp = Directory.systemTemp.createTempSync('onnx_media_test');
-      client = GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry);
-      File(
-        '${tmp.path}/fake_config.json',
-      ).writeAsStringSync(jsonEncode({'log': '${tmp.path}/worker.log'}));
+    /// [model] over a fake worker, loaded to take images and audio.
+    Future<void> open({
+      bool oneImage = false,
+      List<String> markers = const [],
+    }) async {
+      final client = GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry);
       await loadGenAiModel(
         client,
         tmp.path,
@@ -357,18 +555,35 @@ void main() {
         media: (
           image: true,
           audio: true,
-          maxImages: 2,
+          maxImages: oneImage ? 1 : 2,
           oneClip: true,
+          oneImage: oneImage,
+          markers: markers,
           visionBackend: PreferredBackend.cpu,
           audioBackend: PreferredBackend.cpu,
         ),
       );
+    }
+
+    setUp(() async {
+      tmp = Directory.systemTemp.createTempSync('onnx_media_test');
+      File(
+        '${tmp.path}/fake_config.json',
+      ).writeAsStringSync(jsonEncode({'log': '${tmp.path}/worker.log'}));
+      await open();
     });
 
     tearDown(() async {
       await model.close();
       tmp.deleteSync(recursive: true);
     });
+
+    /// A clip whose text scripts the fake worker's turn.
+    Message clip(Map<String, Object> script) => Message.withAudio(
+      text: jsonEncode(script),
+      audioBytes: _wav,
+      isUser: true,
+    );
 
     List<String> media() => [
       for (final line in File('${tmp.path}/worker.log').readAsLinesSync())
@@ -435,6 +650,98 @@ void main() {
         );
       },
     );
+
+    test(
+      'a kept turn holds its clip, even one that streamed no text',
+      () async {
+        final session = await model.openSession();
+        await session.addQueryChunk(clip({'chunks': <String>[]}));
+        await session.getResponse();
+        expect(
+          () => session.addQueryChunk(
+            clip({
+              'chunks': ['x'],
+            }),
+          ),
+          throwsUnsupportedError,
+        );
+      },
+    );
+
+    test('a turn the worker takes back gives its clip back', () async {
+      final session = await model.openSession();
+      // A failed turn: rewound, nothing of it kept.
+      await session.addQueryChunk(clip({'throw': true}));
+      await expectLater(session.getResponse(), throwsA(anything));
+      await session.addQueryChunk(
+        clip({'chunks': <String>[], 'end': 'stopped'}),
+      );
+      // A stop that streamed no text: taken back as well.
+      await session.getResponse();
+      await session.addQueryChunk(
+        clip({
+          'chunks': ['ok'],
+        }),
+      );
+      expect(await session.getResponse(), 'ok');
+      expect(
+        () => session.addQueryChunk(
+          clip({
+            'chunks': ['x'],
+          }),
+        ),
+        throwsUnsupportedError,
+      );
+    });
+
+    test(
+      'a one-image encoder refuses a second image, before staging',
+      () async {
+        await model.close();
+        await open(oneImage: true);
+        final session = await model.openSession();
+        expect(
+          () => session.addQueryChunk(
+            Message.withImages(
+              text: 'x',
+              imageBytes: [_png(1), _png(2)],
+              isUser: true,
+            ),
+          ),
+          throwsUnsupportedError,
+        );
+        await session.addQueryChunk(
+          Message.withImage(text: 'Look.', imageBytes: _png(1), isUser: true),
+        );
+        await session.getResponse();
+        expect(
+          () => session.addQueryChunk(
+            Message.withImage(text: 'And?', imageBytes: _png(2), isUser: true),
+          ),
+          throwsUnsupportedError,
+        );
+        // Text goes on.
+        await session.addQueryChunk(Message.text(text: 'More?', isUser: true));
+        await session.getResponse();
+        expect(media(), ['media:1:images=1:audios=']);
+      },
+    );
+
+    test('a marker in the text is refused, a replayed one too', () async {
+      await model.close();
+      await open(markers: const ['<|image>']);
+      final session = await model.openSession();
+      expect(
+        () => session.addQueryChunk(
+          Message.text(text: 'a <|image> b', isUser: true),
+        ),
+        throwsA(isA<ArgumentError>().having((e) => e.name, 'name', 'message')),
+      );
+      expect(
+        () => session.addQueryChunk(Message.text(text: 'said <|image>')),
+        throwsArgumentError,
+      );
+    });
 
     test('a session opened without images refuses them', () async {
       final session = await model.openSession(enableVisionModality: false);

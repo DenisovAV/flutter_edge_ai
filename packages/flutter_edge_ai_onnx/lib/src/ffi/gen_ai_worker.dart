@@ -92,8 +92,9 @@ abstract interface class GenAiWorkerEngine {
   /// ([AfterTurn.rewind]; where a rewind fails, the generator is dropped and
   /// the session's next turn rebuilds it from the session's history text,
   /// said once). Called after every turn, including one that threw; a turn
-  /// that never reached its prefill has nothing to undo. Returns false when
-  /// a rewind fell back to the rebuild.
+  /// that never reached its prefill has nothing to undo. Returns whether
+  /// the turn's exchange stays in the session's conversation (kept, or kept
+  /// closed), as opposed to taken back.
   bool endTurn({int? sessionId, required AfterTurn how});
 
   /// Token count for [text] via the tokenizer's own encoder (no template).
@@ -433,11 +434,12 @@ Future<void> _serve(
       // sent and before the next request is served, so no later turn — of
       // this session or another — ever meets a generator the turn left
       // half done, however the consumer reads the reply.
-      void settle(TurnEnd? end, {bool refused = false}) {
+      // Returns whether the turn's exchange stays in the conversation.
+      bool settle(TurnEnd? end, {bool refused = false}) {
         // A close frees every generator anyway.
-        if (closeRequested()) return;
+        if (closeRequested()) return false;
         try {
-          engine.endTurn(
+          return engine.endTurn(
             sessionId: turn.sessionId,
             how: afterTurn(end, guided: guidance != null, refused: refused),
           );
@@ -448,6 +450,7 @@ Future<void> _serve(
             '[flutter_edge_ai_onnx] WARNING: settling an ONNX GenAI turn '
             'failed: $e\n$st',
           );
+          return false;
         }
       }
 
@@ -462,7 +465,7 @@ Future<void> _serve(
           emit: (piece) => replyTo.send(Chunk(id, piece)),
           stopRequested: stopRequested,
         );
-        settle(end);
+        final kept = settle(end);
         replyTo.send(
           GenerateDone(
             id,
@@ -470,6 +473,7 @@ Future<void> _serve(
             stats.promptTokens,
             stats.generatedTokens,
             stats.decodeMs,
+            kept: kept,
           ),
         );
       } on GenAiContextFullException catch (e) {

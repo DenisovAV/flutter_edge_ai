@@ -267,6 +267,10 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
         throw UnsupportedError(refusal);
       }
     }
+    // A vision encoder with a fixed batch of 1 (InternVL3) runs one image
+    // per prompt, and a turn with media replays the conversation's.
+    final oneImage =
+        config.supportImage && onnxOneImageVisionEncoder(genAiConfig, modelDir);
     final (:client, :activeBackend) = await _load(
       modelDir,
       contextWindow: config.maxTokens,
@@ -281,8 +285,10 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
         image: config.supportImage,
         audio: config.supportAudio,
         // As LiteRT-LM natively: the most images one message may carry.
-        maxImages: config.maxNumImages ?? 1,
+        maxImages: oneImage ? 1 : config.maxNumImages ?? 1,
         oneClip: onnxOneClipPerConversation(genAiConfig),
+        oneImage: oneImage,
+        markers: onnxMediaMarkers(genAiConfig),
         // ORT-GenAI 0.20.0 sets the providers of the decoder only: an
         // encoder runs where its own section says, else as the decoder.
         visionBackend: config.supportImage

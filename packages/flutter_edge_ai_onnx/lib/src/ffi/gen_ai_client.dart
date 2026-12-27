@@ -533,7 +533,7 @@ class GenAiFfiClient implements GenAiClient {
       }
       _streamSession.remove(msg.id);
       // The end first: a consumer reading it after the text's done finds it.
-      _turnReports.remove(msg.id)?.complete(msg.end, stats);
+      _turnReports.remove(msg.id)?.complete(msg.end, stats, msg.kept);
       final controller = _activeStreams.remove(msg.id);
       unawaited(controller?.close());
       _streamDone.remove(msg.id)?.complete();
@@ -743,8 +743,14 @@ class GenAiFfiClient implements GenAiClient {
   /// turn puts its error on the text — [ContextLimitException] with end
   /// [TurnEnd.contextLimit] when the prompt did not fit, a [StateError] with
   /// end [TurnEnd.closed] otherwise. The metrics complete with the end: null
-  /// for a turn that failed, was stopped or never ran.
-  ({Stream<String> text, Future<TurnEnd> end, Future<TurnMetrics?> metrics})
+  /// for a turn that failed, was stopped or never ran. [kept] says whether
+  /// the worker kept the turn's exchange in the session's conversation.
+  ({
+    Stream<String> text,
+    Future<TurnEnd> end,
+    Future<TurnMetrics?> metrics,
+    Future<bool> kept,
+  })
   _startTurn(
     GenAiTurn turn, {
     String? guidance,
@@ -795,6 +801,7 @@ class GenAiFfiClient implements GenAiClient {
       text: controller.stream,
       end: report.end.future,
       metrics: report.metrics.future,
+      kept: report.kept.future,
     );
   }
 
@@ -1183,7 +1190,12 @@ Future<int?> genAiContextTokens(GenAiClient client, {int? sessionId}) async =>
 /// [images] and [audios] are the turn's own, encoded (JPEG/PNG, WAV/MP3/
 /// FLAC), for a model loaded to take them ([loadGenAiModel]). A client other
 /// than [GenAiFfiClient] takes none ([UnsupportedError]).
-({Stream<String> text, Future<TurnEnd>? end, Future<TurnMetrics?>? metrics})
+({
+  Stream<String> text,
+  Future<TurnEnd>? end,
+  Future<TurnMetrics?>? metrics,
+  Future<bool>? kept,
+})
 startGenAiTurn(
   GenAiClient client,
   GenAiTurn turn, {
@@ -1219,7 +1231,7 @@ startGenAiTurn(
       'GenAiFfiClient seeds a generator.',
     );
   }
-  return (text: client.generate(turn), end: null, metrics: null);
+  return (text: client.generate(turn), end: null, metrics: null, kept: null);
 }
 
 /// What a [GenAiFfiClient] reports about one turn: how it ended, and its
@@ -1235,10 +1247,16 @@ final class _TurnReport {
   final Completer<TurnEnd> end = Completer();
   final Completer<TurnMetrics?> metrics = Completer();
 
-  /// Completes both, once; [stats] is null for a turn that failed or never
-  /// ran, and not reported for one that was stopped.
-  void complete(TurnEnd how, [GenAiGenerationStats? stats]) {
+  /// Whether the turn's exchange stays in the session's conversation, as
+  /// the worker settled it; false for a turn that failed or never ran.
+  final Completer<bool> kept = Completer();
+
+  /// Completes all three, once; [stats] is null for a turn that failed or
+  /// never ran, and not reported for one that was stopped.
+  void complete(TurnEnd how, [GenAiGenerationStats? stats, bool kept = false]) {
     if (end.isCompleted) return;
+    // Before the end: whoever awaits the end sees the kept answer applied.
+    this.kept.complete(kept);
     end.complete(how);
     metrics.complete(
       stats == null || how == TurnEnd.stopped
@@ -1924,29 +1942,18 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
           system: turn.systemInstruction,
           seed: seedHistory,
         );
-      } else if (media) {
-        // Only a generator's first inputs carry images or audio
-        // (`Generator::SetInputs`, upstream #2888): the old one goes first, so
-        // two KV caches are never held, and the new one is given the whole
-        // conversation, every earlier medium with it. The history stays.
-        _dropGenerator(session);
       }
-      final existing = _generators[session];
-      final generator =
-          existing ??
-          (created = _createGenerator(
-            oga,
-            model,
-            turn.searchOptions,
-            guidance,
-            adapter: adapter,
-          ));
-      _turns.started(session, oga.OgaGenerator_GetSequenceCount(generator, 0));
+      final plan = planGenAiTurn(
+        live: _generators[session] != null,
+        turnMedia: media,
+        historyMedia: _turns.hasMedia(session),
+      );
 
       // --- Chat template (SDK-owns-templates, Task 3) ----------------------
       // A generator created now for a session with history — dropped by a
-      // failed rewind — gets that history first, as text. A live one holding
-      // a history gets only what follows it in the template's rendering.
+      // failed rewind, or replaced for a turn with media — gets that history
+      // first. A live one holding a history gets only what follows it in the
+      // template's rendering.
       final history = _turns.history(session);
       final user = <String, Object>{
         'role': 'user',
@@ -1957,26 +1964,47 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
       final (prompt: templated, :fellBack) = turnPrompt(
         history: history,
         user: user,
-        freshGenerator: created != null,
+        freshGenerator: plan.fresh,
         render: (messages) => _render(oga, tokenizer, messages),
       );
       if (fellBack) _noteContinuationFallback();
 
       final int promptTokens;
-      if (created != null && (media || _turns.hasMedia(session))) {
+      final ffi.Pointer<OgaGenerator> generator;
+      if (plan.withMedia) {
         // --- A new generator given media: the processor's inputs ---------
         // The rendered conversation goes through the multimodal processor
         // with every image and clip of it, in message order; the template
-        // wrote each placeholder, the processor expands them.
+        // wrote each placeholder, the processor expands them. Only once the
+        // inputs are ready and fit is the live generator dropped, right
+        // before its successor is created: a turn refused or failed before
+        // that keeps the session's context, and two KV caches are never held.
         final whole = [...history, user];
-        promptTokens = _prefillWithMedia(
+        final (:inputs, tokens: count) = _processMedia(
           oga,
-          created,
           templated,
           images: onnxMediaOf(whole, onnxImagesKey),
           audios: onnxMediaOf(whole, onnxAudiosKey),
         );
-        _generators[session] = created;
+        try {
+          _dropGenerator(session);
+          generator = created = _createGenerator(
+            oga,
+            model,
+            turn.searchOptions,
+            guidance,
+            adapter: adapter,
+          );
+          _turns.started(session, 0);
+          _check(
+            oga.OgaGenerator_SetInputs(generator, inputs),
+            'OgaGenerator_SetInputs (prefill)',
+          );
+        } finally {
+          oga.OgaDestroyNamedTensors(inputs);
+        }
+        promptTokens = count;
+        _generators[session] = generator;
         created = null;
         _turns.prefilled(
           session,
@@ -1985,9 +2013,22 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
           audios: audios,
         );
       } else {
+        generator =
+            _generators[session] ??
+            (created = _createGenerator(
+              oga,
+              model,
+              turn.searchOptions,
+              guidance,
+              adapter: adapter,
+            ));
+        _turns.started(
+          session,
+          oga.OgaGenerator_GetSequenceCount(generator, 0),
+        );
         promptTokens = _prefillText(oga, tokenizer, generator, templated);
         if (created != null) {
-          _generators[session] = created;
+          _generators[session] = generator;
           created = null;
         }
         _turns.prefilled(session, turn.userContent);
@@ -2194,14 +2235,13 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
 
   /// Runs [templated] with its [images] and [audios] through the model's
   /// multimodal processor (`OgaProcessorProcessImagesAndAudios`, which
-  /// expands each placeholder the template wrote into the medium's tokens)
-  /// and gives the result to [generator], a new one, as its first inputs
-  /// (`OgaGenerator_SetInputs`, which prefills). Returns the prompt's length,
-  /// read from the processor's `input_ids` and checked against the window
-  /// before anything reaches the generator ([GenAiContextFullException]).
-  int _prefillWithMedia(
+  /// expands each placeholder the template wrote into the medium's tokens):
+  /// the inputs a new generator takes as its first (`OgaGenerator_SetInputs`,
+  /// which prefills; the caller destroys them), and the prompt's length, read
+  /// from their `input_ids` and checked against the window
+  /// ([GenAiContextFullException]). Touches no generator.
+  ({ffi.Pointer<OgaNamedTensors> inputs, int tokens}) _processMedia(
     OrtGenAiBindings oga,
-    ffi.Pointer<OgaGenerator> generator,
     String templated, {
     required List<Uint8List> images,
     required List<Uint8List> audios,
@@ -2250,13 +2290,11 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
       } finally {
         pkg_ffi.calloc.free(inputsOut);
       }
-      final promptTokens = _inputIdsLength(oga, inputs);
-      _checkFits(0, promptTokens);
-      _check(
-        oga.OgaGenerator_SetInputs(generator, inputs),
-        'OgaGenerator_SetInputs (prefill)',
-      );
-      return promptTokens;
+      final tokens = _inputIdsLength(oga, inputs);
+      _checkFits(0, tokens);
+      final ready = inputs;
+      inputs = null;
+      return (inputs: ready, tokens: tokens);
     } finally {
       pkg_ffi.calloc.free(promptC);
       if (inputs != null) oga.OgaDestroyNamedTensors(inputs);
@@ -2605,7 +2643,9 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
   @override
   bool endTurn({int? sessionId, required AfterTurn how}) {
     final generator = _generators[sessionId];
-    return _turns.settle(
+    // The exchange stays exactly when the history took it.
+    final before = _turns.history(sessionId).length;
+    _turns.settle(
       sessionId,
       how,
       generator: generator == null
@@ -2613,6 +2653,7 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
           : _FfiGeneratorOps(_bindings, generator),
       drop: () => _dropGenerator(sessionId),
     );
+    return _turns.history(sessionId).length > before;
   }
 
   /// Destroys generator, tokenizer and model — whichever exist, so a load

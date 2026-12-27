@@ -51,11 +51,12 @@ final class InferenceChatModel implements MemoryChatModel {
 }
 
 /// A turn the user saw that was not saved or not remembered: it stays on
-/// screen and in the model's context.
+/// screen and in the model's context, and the next successful save
+/// remembers it.
 final class MemoryChatTurnNotKeptException implements Exception {
   const MemoryChatTurnNotKeptException(this.what, this.cause);
 
-  /// `saved, so not remembered` (a turn no list shows is never
+  /// `saved, so not remembered yet` (a turn no list shows is not
   /// remembered) or `remembered`.
   final String what;
   final Object cause;
@@ -104,9 +105,11 @@ final class MemoryChatController {
   final _turns = <MemoryChatTurn>[];
   var _closed = false;
 
-  /// The clearHistory running now: [close] waits for it, since core's
-  /// restart opens a new session even on a chat closed meanwhile.
-  Future<void>? _clearing;
+  /// How many of [_turns] are remembered, in order. A turn is remembered
+  /// only once a save lists it, and each successful save remembers the
+  /// rest, so a turn whose save or memory write failed is remembered by the
+  /// next one.
+  var _remembered = 0;
 
   /// Whether [close] was called.
   bool get isClosed => _closed;
@@ -169,37 +172,46 @@ final class MemoryChatController {
     }
 
     final turn = MemoryChatTurn(user: user, reply: reply, recalled: recalled);
-    final number = _turns.length;
     _turns.add(turn);
     // Remembered only once saved: a conversation that is not in the saved
     // list cannot be deleted, so nothing of it may be recalled.
     try {
       await transcripts.save(id: _conversationId, messages: transcript);
     } catch (e) {
-      throw MemoryChatTurnNotKeptException('saved, so not remembered', e);
+      throw MemoryChatTurnNotKeptException('saved, so not remembered yet', e);
     }
-    try {
-      await memory.remember(
-        conversationId: _conversationId,
-        turn: number,
-        user: user,
-        reply: reply,
-      );
-    } catch (e) {
-      throw MemoryChatTurnNotKeptException('remembered', e);
-    }
+    await _rememberSaved();
     return turn;
+  }
+
+  /// Remembers every saved turn not remembered yet, in order.
+  Future<void> _rememberSaved() async {
+    final id = _conversationId;
+    final saved = List.of(_turns);
+    for (var i = _remembered; i < saved.length; i++) {
+      try {
+        await memory.remember(
+          conversationId: id,
+          turn: i,
+          user: saved[i].user,
+          reply: saved[i].reply,
+        );
+      } catch (e) {
+        throw MemoryChatTurnNotKeptException('remembered', e);
+      }
+      // A new or reopened conversation meanwhile counts its own.
+      if (id == _conversationId) _remembered = i + 1;
+    }
   }
 
   /// Starts a new conversation; the saved ones stay remembered.
   Future<void> newConversation() async {
     _ensureOpen();
     try {
-      await _clearHistory();
+      await chat.clearHistory();
     } finally {
       // clearHistory resets the history before anything that can fail.
-      _turns.clear();
-      _conversationId = _newId();
+      _startOver();
     }
   }
 
@@ -214,16 +226,18 @@ final class MemoryChatController {
     _ensureOpen();
     final turns = _turnsOf(id, messages);
     try {
-      await _clearHistory(replayHistory: messages);
+      await chat.clearHistory(replayHistory: messages);
     } catch (_) {
-      _turns.clear();
-      _conversationId = _newId();
+      _startOver();
       rethrow;
     }
     _turns
       ..clear()
       ..addAll(turns);
     _conversationId = id;
+    // Saved, but maybe not remembered by the session that saved them: the
+    // next save remembers them all again, which replaces what is there.
+    _remembered = 0;
   }
 
   /// Forgets saved conversation [id], then deletes its transcript, so a
@@ -236,16 +250,11 @@ final class MemoryChatController {
     if (id == _conversationId) await newConversation();
   }
 
-  /// Closes the chat. A turn still running then fails without restoring
-  /// it: a closed chat has nothing to restore, and a replay would open a
-  /// session nobody closes.
+  /// Closes the chat. A turn or reopen still running then fails: a closed
+  /// chat has nothing to restore, and its clearHistory throws [StateError]
+  /// and opens no session.
   Future<void> close() async {
     _closed = true;
-    try {
-      await _clearing;
-    } catch (_) {
-      // Its error is the call's that started it.
-    }
     await chat.close();
   }
 
@@ -253,10 +262,11 @@ final class MemoryChatController {
     if (_closed) throw StateError('The memory chat is closed.');
   }
 
-  Future<void> _clearHistory({List<Message>? replayHistory}) {
-    final clearing = chat.clearHistory(replayHistory: replayHistory);
-    _clearing = clearing;
-    return clearing;
+  /// A new, empty conversation on screen.
+  void _startOver() {
+    _turns.clear();
+    _conversationId = _newId();
+    _remembered = 0;
   }
 
   /// Puts the chat back to [transcript] after a failed turn, so the model
@@ -267,11 +277,10 @@ final class MemoryChatController {
   Future<void> _restoreChat(Object error, StackTrace stack) async {
     if (_closed) return;
     try {
-      await _clearHistory(replayHistory: transcript);
+      await chat.clearHistory(replayHistory: transcript);
     } catch (restoreError) {
       // Core left the chat on a new, empty session: so is the screen.
-      _turns.clear();
-      _conversationId = _newId();
+      _startOver();
       Error.throwWithStackTrace(
         StateError(
           '$error; the conversation could not be restored afterwards: '

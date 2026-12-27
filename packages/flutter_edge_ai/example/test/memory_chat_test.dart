@@ -124,7 +124,6 @@ final class _FakeChat implements MemoryChatModel {
   /// Each clearHistory call's replay (null for none).
   final replays = <List<Message>?>[];
   var closed = false;
-  var clearedAfterClose = false;
 
   @override
   Future<void> addQuery(Message message) async {
@@ -144,11 +143,15 @@ final class _FakeChat implements MemoryChatModel {
 
   @override
   Future<void> clearHistory({List<Message>? replayHistory}) async {
-    // Core's clearHistory on a closed chat opens a session nobody closes.
-    if (closed) clearedAfterClose = true;
+    // As core's since #1088: a closed chat throws and opens no session.
+    if (closed) throw StateError('The chat is closed.');
     replays.add(replayHistory);
     if (replayHistory != null) await replayHold?.future;
-    if (closed) clearedAfterClose = true;
+    if (closed) {
+      throw StateError(
+        'The chat was closed while clearHistory replayed its history.',
+      );
+    }
     if (failReplayWith case final error? when replayHistory != null) {
       throw error;
     }
@@ -182,8 +185,17 @@ final class _MemoryStore implements MemoryChatKeyValueStore {
     return values[key];
   }
 
+  /// When set, the next write throws it.
+  Object? failNextWrite;
+
   @override
-  Future<void> write(String key, String value) async => values[key] = value;
+  Future<void> write(String key, String value) async {
+    if (failNextWrite case final error?) {
+      failNextWrite = null;
+      throw error;
+    }
+    values[key] = value;
+  }
 
   @override
   Future<void> delete(String key) async => values.remove(key);
@@ -508,20 +520,27 @@ void main() {
         expect((await memory.index.stats()).documentCount, 0);
       });
 
-      test('close waits for a reopen in flight, so it never lands on the '
-          'replay\'s new session', () async {
+      test('closing during a reopen\'s replay fails the reopen and leaves '
+          'no conversation on screen', () async {
         await tell();
         chat.replayHold = Completer<void>();
         final opening = controller.open('pets');
         await pumpEventQueue();
-        final closing = controller.close();
-        await pumpEventQueue();
-        expect(chat.closed, isFalse, reason: 'the replay still runs');
+        await controller.close();
+        expect(chat.closed, isTrue, reason: 'close does not wait');
         chat.replayHold!.complete();
-        await opening;
-        await closing;
-        expect(chat.closed, isTrue);
-        expect(chat.clearedAfterClose, isFalse);
+        await expectLater(
+          opening,
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              'The chat was closed while clearHistory replayed its history.',
+            ),
+          ),
+        );
+        expect(controller.turns, isEmpty);
+        expect(controller.conversationId, isNot('pets'));
         await expectLater(controller.newConversation(), throwsStateError);
       });
 
@@ -544,7 +563,6 @@ void main() {
             ),
           ),
         );
-        expect(chat.clearedAfterClose, isFalse);
         expect(chat.replays, isEmpty);
         expect(controller.isClosed, isTrue);
         await expectLater(
@@ -576,7 +594,7 @@ void main() {
             isA<MemoryChatTurnNotKeptException>().having(
               (e) => e.what,
               'what',
-              'saved, so not remembered',
+              'saved, so not remembered yet',
             ),
           ),
         );
@@ -584,6 +602,31 @@ void main() {
         expect(chat.replays, isEmpty);
         // Not remembered: no list shows it, so nothing could forget it.
         expect((await memory.index.stats()).documentCount, 0);
+      });
+
+      test('each turn is embedded once', () async {
+        final before = embedder.documents;
+        await tell();
+        expect(embedder.documents - before, 3);
+      });
+
+      test('a turn whose save failed is remembered by the next save', () async {
+        chat.replies.addAll(['Biscuit is a lovely name.', 'Pune is nice.']);
+        store.failNextWrite = StateError('disk full');
+        await expectLater(
+          controller.send('My dog is called Biscuit.'),
+          throwsA(isA<MemoryChatTurnNotKeptException>()),
+        );
+        expect((await memory.index.stats()).documentCount, 0);
+
+        await controller.send('I live in Pune.');
+        expect(await transcripts.load('pets'), hasLength(4));
+        expect((await memory.index.stats()).documentCount, 2);
+        final hits = await memory.recall(
+          'What is my dog called?',
+          currentConversationId: 'other',
+        );
+        expect((hits.first.conversationId, hits.first.turn), ('pets', 0));
       });
 
       test(
@@ -606,15 +649,21 @@ void main() {
           expect(controller.turns, hasLength(1));
           expect(await transcripts.load('pets'), hasLength(2));
           expect(chat.replays, isEmpty, reason: 'the chat keeps the turn');
-          // The next turn keeps its own number.
+          // The next save remembers both, each under its own number.
           embedder.failDocuments = null;
           chat.replies.add('Pune is a nice city.');
           await controller.send('I live in Pune.');
+          expect((await memory.index.stats()).documentCount, 2);
           final hits = await memory.recall(
             'Pune',
             currentConversationId: 'new',
           );
           expect((hits.first.conversationId, hits.first.turn), ('pets', 1));
+          final dog = await memory.recall(
+            'What is my dog called?',
+            currentConversationId: 'new',
+          );
+          expect((dog.first.conversationId, dog.first.turn), ('pets', 0));
         },
       );
 
@@ -684,7 +733,6 @@ void main() {
             ),
           ),
         );
-        expect(chat.clearedAfterClose, isFalse);
         expect(chat.replays, hasLength(replays));
       });
 
@@ -710,6 +758,27 @@ void main() {
         expect(chat.queries, hasLength(queries));
         await expectLater(controller.delete('pets'), throwsStateError);
         expect((await transcripts.list()).map((c) => c.id), contains('pets'));
+      });
+
+      test('a reopened conversation\'s next save remembers the turns an '
+          'earlier session did not', () async {
+        await tell();
+        // As if the session that saved them could not remember them.
+        await memory.forget('pets');
+        await controller.open('pets');
+        chat.replies.add('Yes, Biscuit.');
+        await controller.send('Is my dog still called Biscuit?');
+        final hits = await memory.recall(
+          'What is my dog called?',
+          currentConversationId: 'other',
+        );
+        expect(
+          {
+            for (final h in hits)
+              if (h.conversationId == 'pets') h.turn,
+          },
+          {0, 1, 2},
+        );
       });
 
       test('a failed replay leaves a new, empty conversation', () async {

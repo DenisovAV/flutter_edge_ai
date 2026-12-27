@@ -465,7 +465,6 @@ void main() {
       toolsJson: null,
       sampling: const Sampler(temperature: 1, topK: 1, topP: 1, randomSeed: 0),
       samplingExplicit: false,
-      multimodalOrder: MediaOrder.imagesAudioText,
       filterChannelContent: true,
       toolCallsOf: nativeToolCalls,
       extras: const ConversationExtras(chatTemplate: 't'),

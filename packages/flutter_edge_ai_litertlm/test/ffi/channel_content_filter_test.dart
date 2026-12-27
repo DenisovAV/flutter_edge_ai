@@ -5,7 +5,6 @@
 // and that a model that can leaves the native default alone.
 
 import 'dart:ffi';
-import 'dart:io';
 
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai_litertlm/src/adapter/ffi_inference_model.dart';
@@ -13,7 +12,6 @@ import 'package:litertlm_dart/bindings.dart';
 import 'package:litertlm_dart/internal_io.dart' hide ActivationDataType;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:litertlm_dart/internal.dart' hide ActivationDataType;
-import 'package:flutter_edge_ai_litertlm/src/adapter/runtime_mapping.dart';
 import 'ffi_test_support.dart';
 
 void main() {
@@ -117,70 +115,16 @@ void main() {
       });
     }
   });
-  group('legacy createConversation', () {
-    final sampling = SamplingParams.resolve(
-      const SamplingParams(),
-      modelType: ModelType.gemmaIt,
-    ).toRuntime;
-    for (final (backend, Future<bool> Function(String) read, calls) in [
-      ('npu', (_) async => false, [false]),
-      ('cpu', (_) async => true, [false]),
-      ('gpu', (_) async => true, [false]),
-      (
-        'cpu',
-        (String path) async =>
-            throw PathNotFoundException(path, const OSError('missing')),
-        [false],
+
+  test('a conversation with tools keeps its thoughts', () {
+    expect(
+      liteRtLmFiltersChannelContent(
+        npu: false,
+        linearAttentionState: false,
+        hasTools: true,
       ),
-      ('cpu', (_) async => false, <bool>[]),
-      ('gpu', (_) async => false, <bool>[]),
-    ]) {
-      test('$backend, filter calls $calls', () async {
-        final client = _RecordingClient()
-          ..loadedModelForTest(backend: backend, modelPath: 'model.litertlm')
-          ..linearAttentionStateReader = read;
-        await client.createConversation(sampling: sampling);
-        expect(client.recorder.filterCalls, calls);
-      });
-    }
-
-    test('reads the file once per load', () async {
-      var reads = 0;
-      final client = _RecordingClient()
-        ..loadedModelForTest(backend: 'cpu', modelPath: 'model.litertlm')
-        ..linearAttentionStateReader = (_) async {
-          reads++;
-          return false;
-        };
-      await client.createConversation(sampling: sampling);
-      await client.createConversation(sampling: sampling);
-      expect(reads, 1);
-    });
-
-    test('a conversation with tools keeps its thoughts', () async {
-      final client = _RecordingClient()
-        ..loadedModelForTest(backend: 'cpu', modelPath: 'model.litertlm')
-        ..linearAttentionStateReader = (_) async => false;
-      await client.createConversation(
-        sampling: sampling,
-        toolsJson: '[{"type":"function","function":{"name":"show_alert"}}]',
-      );
-      expect(client.recorder.filterCalls, [false]);
-      expect(
-        liteRtLmFiltersChannelContent(
-          npu: false,
-          linearAttentionState: false,
-          hasTools: true,
-        ),
-        isFalse,
-      );
-    });
-
-    test('no loaded model counts as cannot rewind', () async {
-      final client = _RecordingClient()..loadedModelForTest(backend: 'cpu');
-      await client.createConversation(sampling: sampling);
-      expect(client.recorder.filterCalls, [false]);
-    });
+      isFalse,
+    );
   });
 }
 

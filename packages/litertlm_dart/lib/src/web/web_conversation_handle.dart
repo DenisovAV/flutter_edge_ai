@@ -353,41 +353,6 @@ final class WebConversationHandle
   @override
   Future<int?> tokenCount(String text) => Future.value(null);
 
-  @override
-  Stream<String> chat(
-    String text, {
-    List<Uint8List>? imageBytes,
-    Uint8List? audioBytes,
-    bool enableThinking = false,
-  }) => chatRaw(
-    text,
-    imageBytes: imageBytes,
-    audioBytes: audioBytes,
-    enableThinking: enableThinking,
-  ).map(extractResponseText).where((text) => text.isNotEmpty);
-
-  @override
-  Stream<String> chatRaw(
-    String text, {
-    List<Uint8List>? imageBytes,
-    Uint8List? audioBytes,
-    bool enableThinking = false,
-  }) {
-    return chatRawMessage(
-      jsonEncode({
-        'role': 'user',
-        'content': [
-          for (final image in imageBytes ?? const <Uint8List>[])
-            {'type': 'image', 'blob': base64Encode(image)},
-          if (audioBytes != null)
-            {'type': 'audio', 'blob': base64Encode(audioBytes)},
-          {'type': 'text', 'text': text},
-        ],
-      }),
-      enableThinking: enableThinking,
-    );
-  }
-
   /// Sends [messageJson], the conversation API JSON of a message.
   ///
   /// A tool response (a `role: 'tool'` message, or any message holding a
@@ -526,17 +491,15 @@ final class WebConversationHandle
           }
           if ((done as JSBoolean).toDart) {
             if (turn.asked || turn.fault != null) {
-              // On 0.21.0, calling `conversation.cancel()` sets `isCancelled`
-              // permanently even when the stream still ends `done`.
-              if (!_jsCancelled && turn.fault == null && turn.chunked) {
-                _historyLength += 2;
-              }
-              if (_jsCancelled) {
-                _mustRebuild = true;
-                if (turn.fault == null) {
-                  if (turn.stopAsked) _rebuildCause = 'a stopped reply';
-                  if (turn.stopAsked && turn.streamed) _recordCompleted(turn);
-                }
+              // A sent turn that was asked to end or failed here had
+              // `conversation.cancel()` called ([_stopJs]), which on 0.21.0
+              // sets `isCancelled` permanently even when the stream still
+              // ends `done`.
+              assert(_jsCancelled);
+              _mustRebuild = true;
+              if (turn.fault == null) {
+                if (turn.stopAsked) _rebuildCause = 'a stopped reply';
+                if (turn.stopAsked && turn.streamed) _recordCompleted(turn);
               }
               finishAsked(StackTrace.current);
             } else if (!turn.chunked) {

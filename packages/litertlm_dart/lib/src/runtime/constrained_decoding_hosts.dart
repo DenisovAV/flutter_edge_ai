@@ -102,44 +102,7 @@ const liteRtLmConstrainedDecodingRows = <LiteRtLmConstrainedDecodingRow>{
   ),
 };
 
-/// Every row that may be qualified in the 2.6.0 device campaign.
-final liteRtLmConstrainedDecodingCandidateRows =
-    <LiteRtLmConstrainedDecodingRow>{
-      for (final abi in [
-        'macos_arm64',
-        'linux_x64',
-        'linux_arm64',
-        'windows_x64',
-        'android_arm64',
-        'ios_arm64',
-      ])
-        (abi: abi, backend: BackendKind.cpu, androidGpu: null, npuVendor: null),
-      for (final abi in [
-        'macos_arm64',
-        'linux_x64',
-        'linux_arm64',
-        'windows_x64',
-        'ios_arm64',
-      ])
-        (abi: abi, backend: BackendKind.gpu, androidGpu: null, npuVendor: null),
-      for (final gpu in AndroidGpuFamily.values)
-        (
-          abi: 'android_arm64',
-          backend: BackendKind.gpu,
-          androidGpu: gpu,
-          npuVendor: null,
-        ),
-      for (final vendor in NpuStack.values)
-        for (final abi in vendor.abis)
-          (
-            abi: abi,
-            backend: BackendKind.npu,
-            androidGpu: null,
-            npuVendor: vendor,
-          ),
-    };
-
-LiteRtLmConstrainedDecodingRow liteRtLmConstrainedDecodingRow({
+LiteRtLmConstrainedDecodingRow _row({
   required String abi,
   required BackendKind backend,
   AndroidGpuFamily? androidGpu,
@@ -161,7 +124,7 @@ String? liteRtLmConstrainedDecodingRefusal({
   AndroidGpuFamily? androidGpu,
   NpuStack? npuVendor,
 }) {
-  final row = liteRtLmConstrainedDecodingRow(
+  final row = _row(
     abi: abi,
     backend: backend,
     androidGpu: androidGpu,

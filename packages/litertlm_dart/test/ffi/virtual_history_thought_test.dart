@@ -15,7 +15,7 @@ void main() {
     final (:seeds, :sends) = playNativeConversations(client);
     final handle = testVirtualHandle(client, freshConversationEachTurn: true);
 
-    final first = handle.chat('one').join();
+    final first = handle.sendText('one').join();
     for (var i = 0; sends.isEmpty && i < 200; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }
@@ -37,7 +37,7 @@ void main() {
       ..finished();
     await first;
 
-    final second = handle.chat('two').join();
+    final second = handle.sendText('two').join();
     for (var i = 0; sends.length < 2 && i < 200; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }

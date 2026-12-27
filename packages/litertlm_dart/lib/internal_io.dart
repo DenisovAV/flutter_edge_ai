@@ -12,33 +12,28 @@ export 'internal.dart';
 
 export 'src/bundle/litertlm_bundle_activation.dart'
     show
-        BundleActivationRead,
         GpuActivationReason,
-        gemma4Fp16MaxContextTokens,
         litertlmDeclaresActivationType,
         tryReadBundleActivationDeclaration;
 export 'src/bundle/litertlm_bundle_reader.dart'
     show readBundleInfo, readLiteRtLmHasLinearAttentionState;
 export 'src/bundle/litertlm_bundle_sampler.dart'
     show BundleSamplerRead, bundleSamplerFrom, tryReadBundleSampler;
-export 'src/bundle/litertlm_flatbuffer.dart'
-    show LitertlmFlatBuffer, litertlmHeaderEnd;
+export 'src/bundle/litertlm_flatbuffer.dart' show litertlmHeaderEnd;
 export 'src/bundle/litertlm_load_plan.dart'
     show
         LiteRtLmLoadPlan,
         OnDeviceNpuCompile,
         bundleIsGpuArtisan,
         liteRtLmEncoderOnNpu,
-        liteRtLmLoadNpuTarget,
         liteRtLmTextCandidates,
         planLiteRtLmLoad,
         textBackendsAllowedForTesting;
 export 'src/bundle/litertlm_npu_target.dart' show readLiteRtLmNpuTarget;
 export 'src/embedder/embedding_parts.dart'
-    show EmbeddingPart, EmbeddingPartKind, embeddingParts;
+    show EmbeddingPartKind, embeddingParts;
 export 'src/embedder/litert_lm_embedder.dart'
     show
-        LiteRtLmEmbedder,
         LiteRtLmEmbeddingConfig,
         LiteRtLmGpuCachePathCheck,
         bindLiteRtLmEmbeddings,
@@ -73,7 +68,6 @@ export 'src/ffi/channel_content_filter.dart' show liteRtLmFiltersChannelContent;
 export 'src/ffi/conversation_handles.dart'
     show
         RecoveringConversationHandle,
-        ToolCallReader,
         VirtualConversationHandle,
         thoughtChunkPrefix,
         virtualConversationHistoryForTest,
@@ -93,7 +87,6 @@ export 'src/ffi/litert_lm_client.dart'
         ExecutorConversation,
         LiteRtLmConversationHandle,
         LiteRtLmFfiClient,
-        LiteRtLmLastErrorRead,
         NativeBenchmark,
         NativeBenchmarkTurn,
         NativeLastTurnEnd,
@@ -113,8 +106,7 @@ export 'src/ffi/litert_lm_client.dart'
         streamStartFailureTurnEnd,
         thinkingBudgetChannelWarning;
 
-export 'src/ffi/litert_lm_library.dart'
-    show LiteRtLmLibrary, gpuArtisanLibraryPath, openGpuArtisanLibrary;
+export 'src/ffi/litert_lm_library.dart' show LiteRtLmLibrary;
 export 'src/ffi/litert_lm_runtime_check.dart'
     show
         checkLiteRtLmCApiVersion,
@@ -125,14 +117,12 @@ export 'src/ffi/litert_lm_runtime_check.dart'
         liteRtLmOwnBuildSymbol,
         requireGpuArtisanBuild,
         requireOwnLiteRtLmBuild;
-export 'src/ffi/litert_lm_status.dart'
-    show LiteRtLmCallException, LiteRtLmLastError;
+export 'src/ffi/litert_lm_status.dart' show LiteRtLmCallException;
 export 'src/ffi/macos_load_error.dart' show MacOSLoadCause, openMacOSLiteRtLm;
 export 'src/ffi/native_turns.dart'
     show
         LiteRtLmTurnCancelledException,
         LiteRtLmTurnClosedException,
-        NativeTurn,
         NativeTurnEnd,
         NativeTurnStream,
         NativeTurns;
@@ -144,15 +134,12 @@ export 'src/ffi/npu_stack_manifest.dart'
         qualcommNpuNotEnabledReason;
 export 'src/ffi/npu_vendor_host.dart'
     show
-        BrokenNpuMaskAux,
         LiteRtLmNpuHost,
         LiteRtLmPlatformNpuHost,
-        NpuChoice,
         NpuChosen,
         NpuDispatch,
         NpuPlatform,
         NpuRefused,
-        brokenNpuMaskAuxInUse,
         checkIntelNpuStack,
         chooseNpuVendor,
         debugIntelBrokenNpuMaskAux,
@@ -169,9 +156,7 @@ export 'src/ffi/npu_vendor_host.dart'
 export 'src/runtime/constrained_decoding_hosts.dart'
     show
         LiteRtLmConstrainedDecodingRow,
-        liteRtLmConstrainedDecodingCandidateRows,
         liteRtLmConstrainedDecodingRefusal,
-        liteRtLmConstrainedDecodingRow,
         liteRtLmConstrainedDecodingRows;
 export 'src/ffi/open_session_backing.dart'
     show
@@ -179,7 +164,6 @@ export 'src/ffi/open_session_backing.dart'
         OpenSessionBacking,
         androidGpuFamilyFrom,
         liteRtLmFreshConversationEachTurn,
-        liteRtLmFreshConversationNpus,
         liteRtLmOpenSessionBacking;
 
 export 'src/ffi/windows_std_handles.dart'
@@ -196,7 +180,6 @@ export 'src/runtime/response_text.dart' show extractResponseText;
 export 'src/runtime/runtime_log.dart'
     show
         RuntimeLogLevel,
-        RuntimeLogSink,
         currentRuntimeLogLevel,
         resetRuntimeLogSink,
         runtimeLog,
@@ -208,7 +191,7 @@ export 'src/runtime/runtime_log.dart'
 export 'src/ffi/litert_bindings.dart' show liteRtLmHostLibraryCandidates;
 export 'src/api/embedding_engine.dart'
     show checkEmbeddingRequest, createEmbeddingEngineWith, embedderConfigFor;
-export 'src/api/backend.dart' show backendKindOf, npuBackendOn, npuPlatformOf;
+export 'src/api/backend.dart' show backendKindOf, npuBackendOn;
 export 'src/api/conversation.dart'
     show
         conversationForTest,
@@ -231,7 +214,6 @@ export 'src/api/engine.dart'
         engineContextFor,
         liteRtLmDefaultContextTokens,
         liteRtLmOnDeviceNpuCompile,
-        EngineBundle,
         createBenchmarkEngine,
         createEngineWithBundle,
         createConversationWithDefault,
@@ -244,8 +226,7 @@ export 'src/api/engine.dart'
         readEngineBundle,
         debugEngineHost,
         GpuActivationDecision,
-        gpuActivationFor,
-        liteRtLmNativeLogLevel;
+        gpuActivationFor;
 export 'src/api/message.dart'
     show
         isEndOfTurn,
@@ -261,8 +242,7 @@ export 'src/bundle/litertlm_bundle_sampler.dart'
         llmModelFamilyFrom,
         readLlmMaxNumTokens,
         readLlmModelFamily;
-export 'src/bundle/litertlm_generic_section.dart'
-    show genericDataRange, maxGenericDataBytes;
+
 export 'src/ffi/conversation_handles.dart'
     show assistantTurnMessage, concatenatedJsonObjects, nativeToolCalls;
 export 'src/ffi/send_options.dart'

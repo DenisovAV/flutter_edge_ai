@@ -80,27 +80,11 @@ class _Conversation implements ConversationHandle {
   Future<int?> tokenCount(String text) async => null;
 
   @override
-  Stream<String> chat(
-    String text, {
-    List<Uint8List>? imageBytes,
-    Uint8List? audioBytes,
-    bool enableThinking = false,
-  }) => _reply(text);
-
-  @override
-  Stream<String> chatRaw(
-    String text, {
-    List<Uint8List>? imageBytes,
-    Uint8List? audioBytes,
-    bool enableThinking = false,
-  }) => _reply(text);
-
-  @override
   Stream<String> chatRawMessage(
     String messageJson, {
     bool enableThinking = false,
     SendOptions options = SendOptions.none,
-  }) => _reply(messageJson);
+  }) => _reply(_userText(messageJson) ?? messageJson);
 
   @override
   void cancelGeneration() => cancels++;
@@ -152,6 +136,34 @@ class _Conversation implements ConversationHandle {
   }
 }
 
+/// The text of a role-user message, which [_Conversation.sent] records in
+/// place of the message; null for any other message (a tool result).
+String? _userText(String messageJson) {
+  final message = jsonDecode(messageJson) as Map<String, Object?>;
+  if (message['role'] != 'user') return null;
+  for (final part in message['content'] as List<Object?>) {
+    if (part case {'type': 'text', 'text': final String text}) return text;
+  }
+  return null;
+}
+
+/// A user turn of [text] and its media, sent as the live paths send one: a
+/// message through [ConversationHandle.chatRawMessage], its raw chunks read
+/// as text.
+extension on ConversationHandle {
+  Stream<String> sendText(
+    String text, {
+    List<Uint8List>? imageBytes,
+    Uint8List? audioBytes,
+  }) => chatRawMessage(
+    LiteRtLmFfiClient.buildMessageJson(
+      text,
+      imagesBytes: imageBytes,
+      audioBytes: audioBytes,
+    ),
+  ).map(LiteRtLmFfiClient.extractTextFromResponse);
+}
+
 void main() {
   late _Conversation first;
   late List<_Conversation> reopened;
@@ -184,7 +196,7 @@ void main() {
   Future<String> stopMidTurn(String text, _Conversation live) async {
     final gate = live.hold = Completer<void>();
     final out = StringBuffer();
-    await for (final chunk in handle.chat(text)) {
+    await for (final chunk in handle.sendText(text)) {
       out.write(chunk);
       if (!gate.isCompleted) {
         handle.cancelGeneration();
@@ -195,22 +207,22 @@ void main() {
   }
 
   test('turns run on the same conversation while nothing is stopped', () async {
-    expect(await handle.chat('one').join(), 'Hello there.');
-    expect(await handle.chat('two').join(), 'Hello there.');
+    expect(await handle.sendText('one').join(), 'Hello there.');
+    expect(await handle.sendText('two').join(), 'Hello there.');
     // Dart cancels a subscription on `done`; a cancel after a finished turn
     // is not a stop.
     handle.cancelGeneration();
-    expect(await handle.chat('three').join(), 'Hello there.');
+    expect(await handle.sendText('three').join(), 'Hello there.');
     expect(first.sent, ['one', 'two', 'three']);
     expect(reopened, isEmpty);
   });
 
   test('the turn after a stop runs on a rebuilt conversation that '
       'replays the history, partial reply included', () async {
-    expect(await handle.chat('one').join(), 'Hello there.');
+    expect(await handle.sendText('one').join(), 'Hello there.');
     await stopMidTurn('two', first);
 
-    expect(await handle.chat('three').join(), 'Hello there.');
+    expect(await handle.sendText('three').join(), 'Hello there.');
     expect(first.closed, isTrue, reason: 'one live conversation per engine');
     expect(reopened, hasLength(1));
     expect(reopened.single.sent, ['three']);
@@ -239,7 +251,7 @@ void main() {
       },
     );
     final gate = first.hold = Completer<void>();
-    await for (final _ in throwing.chat('two')) {
+    await for (final _ in throwing.sendText('two')) {
       if (!gate.isCompleted) {
         throwing.cancelGeneration();
         gate.complete();
@@ -247,7 +259,10 @@ void main() {
     }
 
     expect(
-      await throwing.chat('three').join().timeout(const Duration(seconds: 5)),
+      await throwing
+          .sendText('three')
+          .join()
+          .timeout(const Duration(seconds: 5)),
       'Hello there.',
     );
     final seed = jsonDecode(reopened.single.seed!) as List<dynamic>;
@@ -268,9 +283,9 @@ void main() {
       final logged = <String>[];
       runtimeLogSink = (message, {verbose = false}) => logged.add(message);
       addTearDown(resetRuntimeLogSink);
-      expect(await handle.chat('one').join(), 'Hello there.');
+      expect(await handle.sendText('one').join(), 'Hello there.');
       await stopMidTurn('two', first);
-      expect(await handle.chat('three').join(), 'Hello there.');
+      expect(await handle.sendText('three').join(), 'Hello there.');
       expect(
         logged.where((m) => m.startsWith('[FfiInferenceModel] rebuilt')),
         hasLength(1),
@@ -280,15 +295,15 @@ void main() {
 
   test('a rebuilt conversation is kept until the next stop', () async {
     await stopMidTurn('one', first);
-    await handle.chat('two').join();
-    await handle.chat('three').join();
+    await handle.sendText('two').join();
+    await handle.sendText('three').join();
     expect(reopened, hasLength(1));
     expect(reopened.single.sent, ['two', 'three']);
   });
 
   test('abandoning the stream mid-turn counts as a stop', () async {
     final gate = first.hold = Completer<void>();
-    final sub = handle.chat('one').listen(null);
+    final sub = handle.sendText('one').listen(null);
     await pumpEventQueue();
     // Cancelling waits for the generator to reach its `finally`, and it is
     // parked on the gate — so open the gate without awaiting the cancel first.
@@ -296,7 +311,7 @@ void main() {
     gate.complete();
     await cancelled;
 
-    await handle.chat('two').join();
+    await handle.sendText('two').join();
     expect(reopened, hasLength(1));
   });
 
@@ -309,10 +324,10 @@ void main() {
 
   test('a failed turn is taken back (decision W): the next turn runs on a '
       'conversation rebuilt without it', () async {
-    expect(await handle.chat('zero').join(), 'Hello there.');
+    expect(await handle.sendText('zero').join(), 'Hello there.');
     first.failWith = StateError('native error');
-    await expectLater(handle.chat('one').join(), throwsStateError);
-    await handle.chat('two').join();
+    await expectLater(handle.sendText('one').join(), throwsStateError);
+    await handle.sendText('two').join();
     expect(first.closed, isTrue);
     expect(seededUsers(reopened.single), ['zero']);
     expect(reopened.single.sent, ['two']);
@@ -321,21 +336,21 @@ void main() {
   test('a turn stopped before it produced anything is rewound out, nothing '
       'put back, and is not in the history (Rule A)', () async {
     first.rewindOutcome = StoppedTurnRewind.rewound;
-    expect(await handle.chat('zero').join(), 'Hello there.');
+    expect(await handle.sendText('zero').join(), 'Hello there.');
     final gate = first.hold = Completer<void>();
     first.silent = true;
-    final pending = handle.chat('one').join();
+    final pending = handle.sendText('one').join();
     await pumpEventQueue();
     handle.cancelGeneration();
     gate.complete();
     expect(await pending, isEmpty);
-    await handle.chat('two').join();
+    await handle.sendText('two').join();
     expect(first.rewinds, [null], reason: 'taken out, nothing put back');
     expect(reopened, isEmpty);
     // A later rebuild replays the history: the stopped turn is not in it.
     first.rewindOutcome = StoppedTurnRewind.unsupported;
     await stopMidTurn('three', first);
-    await handle.chat('four').join();
+    await handle.sendText('four').join();
     expect(seededUsers(reopened.single), ['zero', 'two', 'three']);
   });
 
@@ -344,12 +359,12 @@ void main() {
     first.rewindOutcome = StoppedTurnRewind.notCancelled;
     final gate = first.hold = Completer<void>();
     first.silent = true;
-    final pending = handle.chat('one').join();
+    final pending = handle.sendText('one').join();
     await pumpEventQueue();
     handle.cancelGeneration();
     gate.complete();
     await pending;
-    await handle.chat('two').join();
+    await handle.sendText('two').join();
     expect(seededUsers(reopened.single), isEmpty);
   });
 
@@ -369,11 +384,11 @@ void main() {
     // stopped stream and starts the next turn while that stream is still
     // finishing.
     final gate = first.hold = Completer<void>();
-    final stopped = handle.chat('one').join();
+    final stopped = handle.sendText('one').join();
     await pumpEventQueue();
     handle.cancelGeneration();
 
-    final next = handle.chat('two').join();
+    final next = handle.sendText('two').join();
     await pumpEventQueue();
     gate.complete();
     await stopped;
@@ -392,7 +407,7 @@ void main() {
     await stopMidTurn('one', first);
 
     final gate = reopenGate = Completer<void>();
-    final pending = handle.chat('two').join();
+    final pending = handle.sendText('two').join();
     await pumpEventQueue();
     handle.cancelGeneration();
     gate.complete();
@@ -401,7 +416,7 @@ void main() {
     expect(reopened.single.sent, isEmpty, reason: 'nothing was sent');
     // Nothing was generated on the new conversation, so nothing damaged it:
     // the next turn runs there without another rebuild.
-    expect(await handle.chat('three').join(), 'Hello there.');
+    expect(await handle.sendText('three').join(), 'Hello there.');
     expect(reopened, hasLength(1));
     expect(reopened.single.sent, ['three']);
   });
@@ -420,12 +435,12 @@ void main() {
     );
     // Paused before its first chunk is delivered, so the turn is parked on
     // that `yield` and cannot reach its `finally` until someone resumes it.
-    final sub = handle.chat('one').listen(null)..pause();
+    final sub = handle.sendText('one').listen(null)..pause();
     await pumpEventQueue();
     handle.cancelGeneration();
 
     final next = await handle
-        .chat('two')
+        .sendText('two')
         .join()
         .timeout(const Duration(seconds: 10), onTimeout: () => 'TIMED OUT');
     expect(next, 'Hello there.');
@@ -451,15 +466,15 @@ void main() {
       },
       windDownTimeout: const Duration(milliseconds: 100),
     );
-    final sub = handle.chat('one').listen(null)..pause();
+    final sub = handle.sendText('one').listen(null)..pause();
     await pumpEventQueue();
     handle.cancelGeneration();
-    expect(await handle.chat('two').join(), 'Hello there.');
+    expect(await handle.sendText('two').join(), 'Hello there.');
     // The stopped turn ends only now, long after 'two' took over.
     sub.resume();
     await pumpEventQueue();
     await stopMidTurn('three', reopened.single);
-    await handle.chat('four').join();
+    await handle.sendText('four').join();
     final seed = reopened.last.seed!;
     final users = [
       for (final m in jsonDecode(seed) as List<Object?>)
@@ -471,7 +486,7 @@ void main() {
 
   test('closing closes the live conversation, rebuilt or not', () async {
     await stopMidTurn('one', first);
-    await handle.chat('two').join();
+    await handle.sendText('two').join();
     handle.close();
     expect(reopened.single.closed, isTrue);
   });
@@ -501,9 +516,9 @@ void main() {
 
     test('no conversation is sent a second message: each turn after the '
         'first runs on a new one that replays every turn before it', () async {
-      expect(await handle.chat('one').join(), 'Hello there.');
-      expect(await handle.chat('two').join(), 'Hello there.');
-      expect(await handle.chat('three').join(), 'Hello there.');
+      expect(await handle.sendText('one').join(), 'Hello there.');
+      expect(await handle.sendText('two').join(), 'Hello there.');
+      expect(await handle.sendText('three').join(), 'Hello there.');
 
       expect(first.sent, ['one']);
       expect(first.closed, isTrue);
@@ -531,7 +546,7 @@ void main() {
     test(
       'the first turn runs on the conversation the session opened with',
       () async {
-        await handle.chat('one').join();
+        await handle.sendText('one').join();
         expect(first.sent, ['one']);
         expect(reopened, isEmpty);
       },
@@ -540,8 +555,8 @@ void main() {
     test('a stopped turn is replayed with its partial reply, and the turn '
         'after it still gets a conversation of its own', () async {
       await stopMidTurn('one', first);
-      await handle.chat('two').join();
-      await handle.chat('three').join();
+      await handle.sendText('two').join();
+      await handle.sendText('three').join();
       expect(first.rewinds, isEmpty);
       expect(
         [for (final c in reopened) c.sent],
@@ -556,15 +571,15 @@ void main() {
 
     test('a turn stopped before it reached the model leaves the conversation '
         'unused, so the next one runs on it', () async {
-      await handle.chat('one').join();
+      await handle.sendText('one').join();
       final gate = Completer<void>();
       reopenGate = gate;
-      final second = handle.chat('two').join();
+      final second = handle.sendText('two').join();
       await pumpEventQueue();
       handle.cancelGeneration();
       gate.complete();
       expect(await second, isEmpty);
-      await handle.chat('three').join();
+      await handle.sendText('three').join();
       expect(
         [for (final c in reopened) c.sent],
         [
@@ -592,9 +607,9 @@ void main() {
         'replays it', () async {
       handle = freshWithBound();
       final gate = first.hold = Completer<void>();
-      final a = handle.chat('one').join();
+      final a = handle.sendText('one').join();
       await pumpEventQueue();
-      final b = handle.chat('two').join();
+      final b = handle.sendText('two').join();
       // Several bounds long: the first turn is still generating.
       await Future<void>.delayed(const Duration(milliseconds: 200));
       expect(first.closed, isFalse, reason: 'the healthy turn is not cut off');
@@ -614,9 +629,9 @@ void main() {
         handle = freshWithBound();
         first.hold = Completer<void>();
         // A consumer that pauses the first stream and never resumes it.
-        final sub = handle.chat('one').listen((_) {})..pause();
+        final sub = handle.sendText('one').listen((_) {})..pause();
         await pumpEventQueue();
-        final b = handle.chat('two').join();
+        final b = handle.sendText('two').join();
         await Future<void>.delayed(const Duration(milliseconds: 120));
         handle.cancelGeneration();
         await b.timeout(const Duration(seconds: 2));
@@ -638,8 +653,8 @@ void main() {
           toolCallsOf: nativeToolCalls,
         );
         expect(shared.freshConversationEachTurn, isFalse);
-        await shared.chat('one').join();
-        await shared.chat('two').join();
+        await shared.sendText('one').join();
+        await shared.sendText('two').join();
       },
     );
   });
@@ -662,16 +677,16 @@ void main() {
     test('the turn after a stop rewinds the conversation, with the partial '
         'reply put back, and runs on it', () async {
       first.rewindOutcome = StoppedTurnRewind.rewound;
-      expect(await handle.chat('one').join(), 'Hello there.');
+      expect(await handle.sendText('one').join(), 'Hello there.');
       await stopMidTurn('two', first);
 
-      expect(await handle.chat('three').join(), 'Hello there.');
+      expect(await handle.sendText('three').join(), 'Hello there.');
       expect(reopened, isEmpty);
       expect(first.closed, isFalse);
       expect(first.sent, ['one', 'two', 'three']);
       expect(first.rewinds, [textReply('Hello')]);
       // The conversation is healthy again: no second recovery.
-      await handle.chat('four').join();
+      await handle.sendText('four').join();
       expect(first.rewinds, hasLength(1));
     });
 
@@ -679,14 +694,14 @@ void main() {
       first.rewindOutcome = StoppedTurnRewind.rewound;
       final gate = first.hold = Completer<void>();
       final stopped = handle
-          .chat('listen', audioBytes: Uint8List.fromList([1, 2]))
+          .sendText('listen', audioBytes: Uint8List.fromList([1, 2]))
           .join();
       await pumpEventQueue();
       handle.cancelGeneration();
       gate.complete();
       expect(await stopped, 'Hello');
 
-      expect(await handle.chat('what did it say?').join(), 'Hello there.');
+      expect(await handle.sendText('what did it say?').join(), 'Hello there.');
       expect(reopened, isEmpty);
       expect(first.rewinds, [
         {
@@ -705,8 +720,8 @@ void main() {
       await runZoned(
         () async {
           await stopMidTurn('one', first);
-          expect(await handle.chat('two').join(), 'Hello there.');
-          await handle.chat('three').join();
+          expect(await handle.sendText('two').join(), 'Hello there.');
+          await handle.sendText('three').join();
         },
         zoneSpecification: ZoneSpecification(
           print: (self, parent, zone, line) => printed.add(line),
@@ -724,7 +739,7 @@ void main() {
       await runZoned(
         () async {
           await stopMidTurn('one', first);
-          await handle.chat('two').join();
+          await handle.sendText('two').join();
         },
         zoneSpecification: ZoneSpecification(
           print: (self, parent, zone, line) => printed.add(line),
@@ -742,7 +757,7 @@ void main() {
       await runZoned(
         () async {
           await stopMidTurn('one', first);
-          expect(await handle.chat('two').join(), 'Hello there.');
+          expect(await handle.sendText('two').join(), 'Hello there.');
         },
         zoneSpecification: ZoneSpecification(
           print: (self, parent, zone, line) => printed.add(line),
@@ -768,7 +783,7 @@ void main() {
       );
       first.rewindOutcome = StoppedTurnRewind.rewound;
       await stopMidTurn('one', first);
-      await handle.chat('two').join();
+      await handle.sendText('two').join();
       expect(first.rewinds, isEmpty);
       expect(reopened.single.sent, ['two']);
     });
@@ -780,7 +795,7 @@ void main() {
       final cancelsAfterStop = first.cancels;
 
       final gate = first.rewindGate = Completer<void>();
-      final pending = handle.chat('two').join();
+      final pending = handle.sendText('two').join();
       await pumpEventQueue();
       handle.cancelGeneration();
       expect(
@@ -794,7 +809,7 @@ void main() {
       expect(first.sent, ['one']);
       // Rewound and nothing generated since: the next turn just runs.
       first.rewindGate = null;
-      expect(await handle.chat('three').join(), 'Hello there.');
+      expect(await handle.sendText('three').join(), 'Hello there.');
       expect(first.rewinds, hasLength(1));
       expect(reopened, isEmpty);
     });
@@ -805,7 +820,7 @@ void main() {
       await stopMidTurn('one', first);
 
       final gate = first.rewindGate = Completer<void>();
-      final pending = handle.chat('two').join();
+      final pending = handle.sendText('two').join();
       await pumpEventQueue();
       handle.close();
       expect(first.closed, isTrue);
@@ -829,11 +844,11 @@ void main() {
         windDownTimeout: const Duration(milliseconds: 100),
       );
       first.rewindOutcome = StoppedTurnRewind.rewound;
-      final sub = handle.chat('one').listen(null)..pause();
+      final sub = handle.sendText('one').listen(null)..pause();
       await pumpEventQueue();
       handle.cancelGeneration();
 
-      expect(await handle.chat('two').join(), 'Hello there.');
+      expect(await handle.sendText('two').join(), 'Hello there.');
       expect(first.rewinds, isEmpty);
       expect(reopened.single.sent, ['two']);
 
@@ -842,7 +857,7 @@ void main() {
       // no rewind with its reply, and no second rebuild of a healthy one.
       reopened.single.rewindOutcome = StoppedTurnRewind.rewound;
       await sub.cancel();
-      expect(await handle.chat('three').join(), 'Hello there.');
+      expect(await handle.sendText('three').join(), 'Hello there.');
       expect(reopened.single.rewinds, isEmpty);
       expect(reopened, hasLength(1));
       expect(reopened.single.sent, ['two', 'three']);
@@ -852,12 +867,12 @@ void main() {
         'for, then rewound with its reply', () async {
       first.rewindOutcome = StoppedTurnRewind.rewound;
       final gate = first.hold = Completer<void>();
-      final sub = handle.chat('one').listen(null);
+      final sub = handle.sendText('one').listen(null);
       await pumpEventQueue();
       // Not awaited: the next turn starts while this one is still winding
       // down, and must not run before its end is known.
       unawaited(sub.cancel());
-      final next = handle.chat('two').join();
+      final next = handle.sendText('two').join();
       await pumpEventQueue();
       expect(first.sent, ['one'], reason: 'two waits for one to end');
       gate.complete();
@@ -874,10 +889,10 @@ void main() {
       first.rewindOutcome = StoppedTurnRewind.rewound;
       first.failWith = const LiteRtLmTurnCancelledException();
       await expectLater(
-        handle.chat('one').join(),
+        handle.sendText('one').join(),
         throwsA(isA<LiteRtLmTurnCancelledException>()),
       );
-      expect(await handle.chat('two').join(), 'Hello there.');
+      expect(await handle.sendText('two').join(), 'Hello there.');
       expect(first.rewinds, isEmpty);
       expect(reopened.single.sent, ['two']);
       final seed = reopened.single.seed;
@@ -890,10 +905,10 @@ void main() {
       final printed = <String>[];
       await runZoned(
         () async {
-          await handle.chat('look', imageBytes: [Uint8List(3)]).join();
+          await handle.sendText('look', imageBytes: [Uint8List(3)]).join();
           first.failWith = const LiteRtLmTurnCancelledException();
-          await expectLater(handle.chat('one').join(), throwsA(anything));
-          await handle.chat('two').join();
+          await expectLater(handle.sendText('one').join(), throwsA(anything));
+          await handle.sendText('two').join();
         },
         zoneSpecification: ZoneSpecification(
           print: (self, parent, zone, line) => printed.add(line),
@@ -924,14 +939,14 @@ void main() {
       first.lead = ['${thoughtChunkPrefix}hmm, the sea<channel|>'];
       final gate = first.hold = Completer<void>();
       final out = <String>[];
-      await for (final chunk in handle.chat('one')) {
+      await for (final chunk in handle.sendText('one')) {
         out.add(chunk);
         if (chunk == 'Hello' && !gate.isCompleted) {
           handle.cancelGeneration();
           gate.complete();
         }
       }
-      await handle.chat('two').join();
+      await handle.sendText('two').join();
       expect(out.first, startsWith('<|channel>thought'));
       expect(first.rewinds, [textReply('Hello')]);
     });
@@ -992,9 +1007,9 @@ void main() {
         windDownTimeout: const Duration(milliseconds: 50),
       );
       final gate = first.hold = Completer<void>();
-      final a = handle.chat('one').join();
+      final a = handle.sendText('one').join();
       await pumpEventQueue();
-      final b = handle.chat('two').join();
+      final b = handle.sendText('two').join();
       // Longer than the bound: the first turn is still generating.
       await Future<void>.delayed(const Duration(milliseconds: 200));
       expect(first.closed, isFalse);
@@ -1011,11 +1026,11 @@ void main() {
       () async {
         first.rewindOutcome = StoppedTurnRewind.rewound;
         final gate = first.hold = Completer<void>();
-        final stopped = handle.chat('one').join();
+        final stopped = handle.sendText('one').join();
         await pumpEventQueue();
         handle.cancelGeneration();
-        final second = handle.chat('two').join();
-        final third = handle.chat('three').join();
+        final second = handle.sendText('two').join();
+        final third = handle.sendText('three').join();
         await pumpEventQueue();
         gate.complete();
         await stopped;
@@ -1030,9 +1045,9 @@ void main() {
     test('a stop that lands while a turn waits for the previous one keeps it '
         'from generating', () async {
       final gate = first.hold = Completer<void>();
-      final a = handle.chat('one').join();
+      final a = handle.sendText('one').join();
       await pumpEventQueue();
-      final b = handle.chat('two').join();
+      final b = handle.sendText('two').join();
       await pumpEventQueue();
       handle.cancelGeneration();
       gate.complete();
@@ -1044,9 +1059,9 @@ void main() {
     test('a close that lands while a turn waits fails that turn without '
         'opening a conversation', () async {
       final gate = first.hold = Completer<void>();
-      final a = handle.chat('one').join();
+      final a = handle.sendText('one').join();
       await pumpEventQueue();
-      final b = handle.chat('two').join();
+      final b = handle.sendText('two').join();
       await pumpEventQueue();
       handle.close();
       gate.complete();
@@ -1071,9 +1086,9 @@ void main() {
       first.rewindOutcome = StoppedTurnRewind.rewound;
       await stopMidTurn('one', first);
       final gate = first.rewindGate = Completer<void>();
-      final second = handle.chat('two').join();
+      final second = handle.sendText('two').join();
       await pumpEventQueue();
-      final third = handle.chat('three').join();
+      final third = handle.sendText('three').join();
       // Longer than the bound: the rewind is still running.
       await Future<void>.delayed(const Duration(milliseconds: 200));
       gate.complete();
@@ -1089,9 +1104,9 @@ void main() {
       final printed = <String>[];
       await runZoned(
         () async {
-          await handle.chat('a', imageBytes: [Uint8List(3)]).join();
+          await handle.sendText('a', imageBytes: [Uint8List(3)]).join();
           await stopMidTurn('one', first);
-          await handle.chat('two').join();
+          await handle.sendText('two').join();
         },
         zoneSpecification: ZoneSpecification(
           print: (self, parent, zone, line) => printed.add(line),
@@ -1110,12 +1125,12 @@ void main() {
       () async {
         first.rewindOutcome = StateError('a bug');
         await stopMidTurn('one', first);
-        await expectLater(handle.chat('two').join(), throwsStateError);
+        await expectLater(handle.sendText('two').join(), throwsStateError);
         expect(reopened, isEmpty, reason: 'no rebuild hides the error');
         // The stop is still pending, its reply kept: the next turn tries the
         // rewind again rather than hiding the error with a rebuild.
         first.rewindOutcome = StoppedTurnRewind.rewound;
-        expect(await handle.chat('three').join(), 'Hello there.');
+        expect(await handle.sendText('three').join(), 'Hello there.');
         expect(first.rewinds, [textReply('Hello'), textReply('Hello')]);
         expect(reopened, isEmpty);
       },
@@ -1125,11 +1140,11 @@ void main() {
         'its reply', () async {
       first.rewindOutcome = StoppedTurnRewind.rewound;
       final gate = first.hold = Completer<void>();
-      final stopped = handle.chat('one').join();
+      final stopped = handle.sendText('one').join();
       await pumpEventQueue();
       handle.cancelGeneration();
 
-      final next = handle.chat('two').join();
+      final next = handle.sendText('two').join();
       await pumpEventQueue();
       gate.complete();
       await stopped;
@@ -1147,17 +1162,17 @@ void main() {
       live
         ..failWith = Exception('Stream error: RESOURCE_EXHAUSTED')
         ..turnEnd = NativeLastTurnEnd.contextFull;
-      await expectLater(handle.chat(text).join(), throwsException);
+      await expectLater(handle.sendText(text).join(), throwsException);
     }
 
     test('the next turn first rewinds the conversation to the checkpoint, '
         'and runs on it', () async {
       first.rewindOutcome = StoppedTurnRewind.rewound;
-      expect(await handle.chat('one').join(), 'Hello there.');
+      expect(await handle.sendText('one').join(), 'Hello there.');
       await contextFullTurn('too long', first);
       first.turnEnd = NativeLastTurnEnd.completed;
 
-      expect(await handle.chat('two').join(), 'Hello there.');
+      expect(await handle.sendText('two').join(), 'Hello there.');
       expect(first.rewinds, hasLength(1));
       expect(first.sent, ['one', 'too long', 'two']);
       expect(reopened, isEmpty, reason: 'nothing of the history is dropped');
@@ -1175,10 +1190,10 @@ void main() {
         },
         noRewindReason: 'this model keeps linear attention state',
       );
-      expect(await handle.chat('one').join(), 'Hello there.');
+      expect(await handle.sendText('one').join(), 'Hello there.');
       await contextFullTurn('too long', first);
 
-      expect(await handle.chat('two').join(), 'Hello there.');
+      expect(await handle.sendText('two').join(), 'Hello there.');
       expect(first.rewinds, isEmpty);
       expect(first.closed, isTrue);
       final seed = jsonDecode(reopened.single.seed!) as List<dynamic>;
@@ -1194,8 +1209,8 @@ void main() {
       first
         ..failWith = Exception('Stream error: INTERNAL')
         ..turnEnd = NativeLastTurnEnd.failed;
-      await expectLater(handle.chat('one').join(), throwsException);
-      await handle.chat('two').join();
+      await expectLater(handle.sendText('one').join(), throwsException);
+      await handle.sendText('two').join();
       expect(first.rewinds, isEmpty);
       expect(reopened, hasLength(1));
     });
@@ -1204,8 +1219,8 @@ void main() {
       first
         ..failWith = Exception('refused')
         ..turnEnd = NativeLastTurnEnd.refused;
-      await expectLater(handle.chat('one').join(), throwsException);
-      await handle.chat('two').join();
+      await expectLater(handle.sendText('one').join(), throwsException);
+      await handle.sendText('two').join();
       expect(first.rewinds, isEmpty);
       expect(reopened, isEmpty);
     });
@@ -1227,7 +1242,7 @@ void main() {
           noRewindReason: 'the NPU executor rolls back one token at most',
         );
         await handle
-            .chat(
+            .sendText(
               'look',
               imageBytes: [
                 Uint8List.fromList([1, 2]),
@@ -1235,9 +1250,9 @@ void main() {
             )
             .join();
         await stopMidTurn('one', first);
-        await handle.chat('two').join();
+        await handle.sendText('two').join();
         await stopMidTurn('three', reopened.single);
-        await handle.chat('four').join();
+        await handle.sendText('four').join();
         expect(reopened, hasLength(2));
         for (final rebuilt in reopened) {
           final seed = jsonDecode(rebuilt.seed!) as List<dynamic>;
@@ -1251,11 +1266,11 @@ void main() {
 
     test('a turn whose recovery fails before its send reports no turn end, '
         'not the previous turn\'s context_full', () async {
-      expect(await handle.chat('one').join(), 'Hello there.');
+      expect(await handle.sendText('one').join(), 'Hello there.');
       await contextFullTurn('too long', first);
       expect(handle.lastTurnEnd, NativeLastTurnEnd.contextFull);
       first.rewindOutcome = StateError('client closed');
-      await expectLater(handle.chat('two').join(), throwsStateError);
+      await expectLater(handle.sendText('two').join(), throwsStateError);
       expect(handle.lastTurnEnd, isNull);
     });
 
@@ -1263,13 +1278,13 @@ void main() {
         'without the context-window mark) fails, is not in the history, and '
         'the next turn rebuilds the conversation without it', () async {
       first.rewindOutcome = StoppedTurnRewind.rewound;
-      expect(await handle.chat('one').join(), 'Hello there.');
+      expect(await handle.sendText('one').join(), 'Hello there.');
       first
         ..failWith = Exception('Stream error: RESOURCE_EXHAUSTED: allocation')
         ..turnEnd = NativeLastTurnEnd.failed
         ..turnCode = absResourceExhausted;
-      await expectLater(handle.chat('big').join(), throwsException);
-      expect(await handle.chat('two').join(), 'Hello there.');
+      await expectLater(handle.sendText('big').join(), throwsException);
+      expect(await handle.sendText('two').join(), 'Hello there.');
       expect(first.rewinds, isEmpty, reason: 'native does not rewind it');
       final seed = jsonDecode(reopened.single.seed!) as List<dynamic>;
       expect(
@@ -1288,8 +1303,8 @@ void main() {
         ..failWith = Exception('Stream error: INTERNAL')
         ..turnEnd = NativeLastTurnEnd.failed
         ..turnCode = 13;
-      await expectLater(handle.chat('one').join(), throwsException);
-      await handle.chat('two').join();
+      await expectLater(handle.sendText('one').join(), throwsException);
+      await handle.sendText('two').join();
       expect(seededUsers(reopened.single), isEmpty);
     });
 
@@ -1299,7 +1314,7 @@ void main() {
         ..rewindOutcome = StoppedTurnRewind.rewound
         ..errorAfterStop = Exception('Stream error: INTERNAL');
       expect(await stopMidTurn('one', first), 'Hello');
-      await handle.chat('two').join();
+      await handle.sendText('two').join();
       expect(first.rewinds.single?['role'], 'assistant', reason: 'put back');
       expect(reopened, isEmpty);
     });
@@ -1311,12 +1326,12 @@ void main() {
         ..errorAfterStop = Exception('Stream error: INTERNAL');
       final gate = first.hold = Completer<void>();
       first.silent = true;
-      final pending = handle.chat('one').join();
+      final pending = handle.sendText('one').join();
       await pumpEventQueue();
       handle.cancelGeneration();
       gate.complete();
       expect(await pending, isEmpty);
-      await handle.chat('two').join();
+      await handle.sendText('two').join();
       expect(first.rewinds, [null]);
     });
 
@@ -1327,12 +1342,12 @@ void main() {
       first
         ..silent = true
         ..lead = [''];
-      final pending = handle.chat('one').join();
+      final pending = handle.sendText('one').join();
       await pumpEventQueue();
       handle.cancelGeneration();
       gate.complete();
       expect(await pending, isEmpty);
-      await handle.chat('two').join();
+      await handle.sendText('two').join();
       expect(first.rewinds, [null]);
     });
   });

@@ -25,7 +25,6 @@ class _Client extends LiteRtLmFfiClient {
     required Sampler sampling,
     required bool samplingExplicit,
     int? maxOutputTokens,
-    required MediaOrder multimodalOrder,
     Constraint? constraint,
     required bool filterChannelContent,
     ConversationExtras extras = ConversationExtras.none,

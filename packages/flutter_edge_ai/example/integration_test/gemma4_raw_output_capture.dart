@@ -10,7 +10,8 @@
 //    plain quotes? bare keys?) — this confirms what our parser must accept.
 //
 // We deliberately bypass `chat.dart` (no createToolsPrompt injection) and
-// drive `LiteRtLmFfiClient` directly with OpenAI Chat Completions JSON.
+// drive a `LiteRtLmFfiClient` conversation directly with OpenAI Chat
+// Completions JSON.
 //
 // Run on macOS:
 //   flutter test integration_test/gemma4_raw_output_capture.dart -d macos
@@ -36,6 +37,31 @@ const _sampling = Sampler(
 );
 
 String get _gemma4Path => macosStagedFilePath('gemma-4-E2B-it.litertlm')!;
+
+/// Sends [messageJson] on a new conversation of [ffi] and returns the raw
+/// response chunks. The channel filter is set as for any conversation of
+/// Gemma 4 E2B on the GPU (no linear attention state).
+Future<List<String>> _send(
+  LiteRtLmFfiClient ffi,
+  String messageJson, {
+  String? toolsJson,
+}) async {
+  final conversation = await ffi.createConversationHandle(
+    toolsJson: toolsJson,
+    sampling: _sampling,
+    samplingExplicit: true,
+    filterChannelContent: liteRtLmFiltersChannelContent(
+      npu: false,
+      linearAttentionState: false,
+      hasTools: toolsJson != null,
+    ),
+  );
+  try {
+    return await conversation.chatRawMessage(messageJson).toList();
+  } finally {
+    await conversation.close();
+  }
+}
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -77,8 +103,6 @@ void main() {
       },
     ]);
 
-    await ffi.createConversation(toolsJson: tools, sampling: _sampling);
-
     final messageJson = LiteRtLmFfiClient.buildMessageJson(
       'Make the background red.',
     );
@@ -87,7 +111,8 @@ void main() {
     print('tools_json: $tools');
     print('message_json: $messageJson');
 
-    final raw = await ffi.sendMessage(messageJson);
+    final chunks = await _send(ffi, messageJson, toolsJson: tools);
+    final raw = chunks.join();
 
     print('=== RAW RESPONSE (length=${raw.length}) ===');
     print(raw);
@@ -103,14 +128,13 @@ void main() {
     expect(raw, isNotEmpty);
 
     // Check: SDK already returned parsed OpenAI Chat Completions JSON?
-    Map<String, dynamic>? parsed;
-    try {
-      parsed = jsonDecode(raw) as Map<String, dynamic>;
-    } catch (_) {}
-    print('parsed top-level keys: ${parsed?.keys.toList()}');
-    final toolCalls = parsed?['tool_calls'] as List?;
-    print('tool_calls count: ${toolCalls?.length}');
-    if (toolCalls != null && toolCalls.isNotEmpty) {
+    final parsed = concatenatedJsonObjects(raw).toList();
+    print(
+      'parsed top-level keys: ${[for (final m in parsed) m.keys.toList()]}',
+    );
+    final toolCalls = [for (final m in parsed) ...?(m['tool_calls'] as List?)];
+    print('tool_calls count: ${toolCalls.length}');
+    if (toolCalls.isNotEmpty) {
       final fn = (toolCalls.first as Map)['function'] as Map?;
       print('tool_call name: ${fn?['name']}');
       print('tool_call arguments: ${fn?['arguments']}');
@@ -122,8 +146,11 @@ void main() {
     print('contains <|tool_call>...<tool_call|>: $hasNativeCall');
 
     // Plain text response check.
-    final content = parsed?['content'] as List?;
-    print('plain content blocks: ${content?.length}');
+    final content = [
+      for (final m in parsed)
+        if (m['content'] case final List blocks) ...blocks,
+    ];
+    print('plain content blocks: ${content.length}');
   }, timeout: const Timeout(Duration(minutes: 10)));
 
   testWidgets('Phase 0b: Gemma 4 plain text query (no tools)', (t) async {
@@ -139,12 +166,11 @@ void main() {
       maxTokens: 2048,
       cacheDir: cacheDir.path,
     );
-    await ffi.createConversation(sampling: _sampling);
-
     final messageJson = LiteRtLmFfiClient.buildMessageJson(
       'What is the capital of France?',
     );
-    final raw = await ffi.sendMessage(messageJson);
+    final chunks = await _send(ffi, messageJson);
+    final raw = chunks.join();
 
     print('=== plain query RAW (length=${raw.length}) ===');
     print(raw);
@@ -152,7 +178,10 @@ void main() {
 
     expect(raw, isNotEmpty);
     expect(
-      raw.contains('Paris'),
+      chunks
+          .map(LiteRtLmFfiClient.extractTextFromResponse)
+          .join()
+          .contains('Paris'),
       isTrue,
       reason: 'plain text answer expected to mention Paris',
     );

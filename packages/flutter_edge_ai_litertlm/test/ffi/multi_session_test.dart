@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flutter_edge_ai_litertlm/src/adapter/ffi_inference_model.dart';
 import 'package:litertlm_dart/internal_io.dart' hide ActivationDataType;
@@ -20,13 +19,13 @@ class _FakeConversationHandle implements ConversationHandle {
   /// When set, what chatRawMessage() yields verbatim, as native writes it.
   final List<String>? rawChunks;
 
-  /// Chunks this handle yields on each chat()/chatRaw() call.
+  /// Chunks this handle yields on each send, as text-content JSON.
   final List<String> _scriptedChunks;
 
   bool isClosed = false;
   int cancelCount = 0;
 
-  /// Text staged through chat()/chatRaw() — a role-user message.
+  /// The text of each role-user message sent.
   final List<String> sentTexts = [];
 
   /// Prebuilt messages sent through chatRawMessage() — how tool results go.
@@ -39,41 +38,13 @@ class _FakeConversationHandle implements ConversationHandle {
   Future<int?> tokenCount(String text) async => null;
 
   @override
-  Stream<String> chat(
-    String text, {
-    List<Uint8List>? imageBytes,
-    Uint8List? audioBytes,
-    bool enableThinking = false,
-  }) async* {
-    sentTexts.add(text);
-    for (final c in _scriptedChunks) {
-      yield c;
-    }
-  }
-
-  @override
-  Stream<String> chatRaw(
-    String text, {
-    List<Uint8List>? imageBytes,
-    Uint8List? audioBytes,
-    bool enableThinking = false,
-  }) async* {
-    sentTexts.add(text);
-    // Raw chunks are full JSON documents in the real path; the fake yields
-    // OpenAI-shaped text-content JSON so SdkTextExtractor can pull text out.
-    for (final c in _scriptedChunks) {
-      yield '{"role":"assistant","content":[{"type":"text","text":"$c"}]}';
-    }
-  }
-
-  @override
   Stream<String> chatRawMessage(
     String messageJson, {
     bool enableThinking = false,
     SendOptions options = SendOptions.none,
   }) async* {
     // The session sends every turn as a prebuilt message: a user message's
-    // text is what chat()/chatRaw() staged, a tool result is a message.
+    // text is recorded, a tool result is a message.
     final message = sentMessage(messageJson);
     if (message.role == 'user') {
       sentTexts.add(message.text);

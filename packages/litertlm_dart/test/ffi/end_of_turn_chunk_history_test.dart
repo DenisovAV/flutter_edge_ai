@@ -45,21 +45,21 @@ void main() {
     });
   });
 
-  for (final raw in [false, true]) {
-    test('a virtual session replays the reply without its end-of-turn chunk '
-        '(${raw ? 'raw' : 'text'} stream)', () async {
+  test(
+    'a virtual session replays the reply without its end-of-turn chunk',
+    () async {
       final client = LiteRtLmFfiClient();
       final (:seeds, :sends) = playNativeConversations(client);
       final handle = testVirtualHandle(client, freshConversationEachTurn: true);
       Stream<String> ask(String text) =>
-          raw ? handle.chatRaw(text) : handle.chat(text);
+          handle.chatRawMessage(LiteRtLmFfiClient.buildMessageJson(text));
       Future<void> sent(int count) async {
         for (var i = 0; sends.length < count && i < 200; i++) {
           await Future<void>.delayed(const Duration(milliseconds: 10));
         }
       }
 
-      final first = ask('one').join();
+      final first = ask('one').toList();
       await sent(1);
       sends.single
         ..chunk(
@@ -72,10 +72,11 @@ void main() {
         )
         ..chunk(_endOfTurn)
         ..finished();
-      final reply = await first;
+      final chunks = await first;
       // The raw stream carries the chunk on: `Message.finishReason` is read
-      // from it.
-      expect(reply, raw ? endsWith(_endOfTurn) : 'OK');
+      // from it. Read as text, it adds nothing.
+      expect(chunks.join(), endsWith(_endOfTurn));
+      expect(chunks.map(extractResponseText).join(), 'OK');
 
       final second = ask('two').join();
       await sent(2);
@@ -89,6 +90,7 @@ void main() {
           {'type': 'text', 'text': 'OK'},
         ],
       });
-    }, timeout: const Timeout(Duration(seconds: 60)));
-  }
+    },
+    timeout: const Timeout(Duration(seconds: 60)),
+  );
 }

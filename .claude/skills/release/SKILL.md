@@ -374,8 +374,8 @@ Shared-code hotspots to sweep, per fix type:
   copies that block byte for byte (#360, #440).
 - **Native hook** — `packages/litertlm_dart/hook/build.dart` (the only
   hook that owns the LiteRT-LM bundle — `flutter_edge_ai_onnx` owns the ORT one and
-  `flutter_edge_ai_sqlite` the sqlite-vec one): the `_litertlmBundle` `version:` and `checksums:`
-  fields, `_cacheBaseDir()` cache-busting, `stage()` Apple-only guard.
+  `flutter_edge_ai_sqlite` the sqlite-vec one): the `_checksums` map (the tag comes from
+  `liteRtLmNativeReleaseTag`), `_cacheBaseDir()` cache-busting, `stage()` Apple-only guard.
 - **Apple manifests** — `find packages -name '*.podspec' -not -path '*/example/*'`
   finds all FOUR (core ios, core macos, litertlm macos, and mediapipe ios, which
   since 2.0.0 carries only the privacy manifest — builtin_ai has none since it
@@ -508,8 +508,8 @@ Publish order: `litertlm_dart` → `flutter_edge_ai_litertlm` → `flutter_edge_
 Only if (1b) bumps `NATIVE_VERSION`:
 | File | Field |
 |------|-------|
-| `packages/litertlm_dart/lib/src/runtime/native_release.dart` | `liteRtLmNativeVersion` — bump (e.g. `'0.19.1-b'` → `'0.19.1-c'`). The hook's `_litertlmBundle` takes `version:` from it; the host dev lookup reads it too. Up to native-v0.19.1 also `nativeTag` in `flutter_edge_ai_litertlm`'s `macos/flutter_edge_ai_litertlm/Package.swift` (and `package_macos_spm_companions.sh`, deleted with the companions). The first native build on an upstream version is the bare `native-v<upstream>` (`native-v0.20.0`); `-a`, `-b` mark rebuilds on it. The cache is per tag (`_cacheBaseDir()/<tag>/<platform>`). |
-| `packages/litertlm_dart/hook/build.dart` | the per-archive SHA256 `checksums` of `_litertlmBundle`. |
+| `packages/litertlm_dart/lib/src/runtime/native_release.dart` | `liteRtLmNativeVersion` — bump (e.g. `'0.19.1-b'` → `'0.19.1-c'`). The hook builds its release URL and cache tag from it; the host dev lookup reads it too. Up to native-v0.19.1 also `nativeTag` in `flutter_edge_ai_litertlm`'s `macos/flutter_edge_ai_litertlm/Package.swift` (and `package_macos_spm_companions.sh`, deleted with the companions). The first native build on an upstream version is the bare `native-v<upstream>` (`native-v0.20.0`); `-a`, `-b` mark rebuilds on it. The cache is per tag (`_cacheBaseDir()/<tag>/<platform>`). |
+| `packages/litertlm_dart/hook/build.dart` | the per-archive SHA256 `_checksums` map. |
 
 For App Store / breaking platform fixes prefer **bumping NATIVE_VERSION** rather than overwriting `native-v0.10.2` assets — keeps consumers on `0.14.0` reproducible. Overwrite only for emergency hotfixes where downstream version pinning is acceptable.
 

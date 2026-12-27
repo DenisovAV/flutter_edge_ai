@@ -20,22 +20,6 @@ class _RecordingHandle implements ConversationHandle {
   Future<int?> tokenCount(String text) async => null;
 
   @override
-  Stream<String> chat(
-    String text, {
-    List<Uint8List>? imageBytes,
-    Uint8List? audioBytes,
-    bool enableThinking = false,
-  }) => throw UnimplementedError('the session sends message JSON');
-
-  @override
-  Stream<String> chatRaw(
-    String text, {
-    List<Uint8List>? imageBytes,
-    Uint8List? audioBytes,
-    bool enableThinking = false,
-  }) => throw UnimplementedError('the session sends message JSON');
-
-  @override
   Stream<String> chatRawMessage(
     String messageJson, {
     bool enableThinking = false,

@@ -17,7 +17,6 @@ class _FailingClient extends LiteRtLmFfiClient {
     required Sampler sampling,
     required bool samplingExplicit,
     int? maxOutputTokens,
-    required MediaOrder multimodalOrder,
     Constraint? constraint,
     ConversationExtras extras = ConversationExtras.none,
     required bool filterChannelContent,

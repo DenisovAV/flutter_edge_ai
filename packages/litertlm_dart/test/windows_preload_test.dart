@@ -49,10 +49,10 @@ const _windowsArchive = {
   'webgpu_dawn.dll',
 };
 
-/// The quoted names of the hook's `[field]: [ … ]` list.
+/// The quoted names of the hook's `const _[field] = [ … ];` list.
 List<String> _hookList(String hook, String field) {
   final block = RegExp(
-    '  $field: \\[(.*?)\\n  \\],',
+    'const _$field = \\[(.*?)\\n\\];',
     dotAll: true,
   ).firstMatch(hook)!.group(1)!;
   return [

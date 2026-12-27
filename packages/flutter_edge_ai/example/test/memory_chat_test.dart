@@ -143,9 +143,10 @@ final class _FakeChat implements MemoryChatModel {
 
   @override
   Future<void> clearHistory({List<Message>? replayHistory}) async {
+    // Every call, also one that throws, so a count says what was tried.
+    replays.add(replayHistory);
     // As core's since #1088: a closed chat throws and opens no session.
     if (closed) throw StateError('The chat is closed.');
-    replays.add(replayHistory);
     if (replayHistory != null) await replayHold?.future;
     if (closed) {
       throw StateError(
@@ -523,6 +524,8 @@ void main() {
       test('closing during a reopen\'s replay fails the reopen and leaves '
           'no conversation on screen', () async {
         await tell();
+        await controller.open('hobbies');
+        expect(controller.turns, hasLength(1));
         chat.replayHold = Completer<void>();
         final opening = controller.open('pets');
         await pumpEventQueue();
@@ -768,6 +771,8 @@ void main() {
         await controller.open('pets');
         chat.replies.add('Yes, Biscuit.');
         await controller.send('Is my dog still called Biscuit?');
+        // pets 0-2 and hobbies 0.
+        expect((await memory.index.stats()).documentCount, 4);
         final hits = await memory.recall(
           'What is my dog called?',
           currentConversationId: 'other',
@@ -779,6 +784,41 @@ void main() {
           },
           {0, 1, 2},
         );
+      });
+
+      test('closing during the restore of a failed turn reports the turn\'s '
+          'own error', () async {
+        chat
+          ..failWith = StateError('engine failed')
+          ..replayHold = Completer<void>();
+        final turn = controller.send('Hello?');
+        await pumpEventQueue();
+        expect(chat.replays, hasLength(1), reason: 'the restore runs');
+        await controller.close();
+        chat.replayHold!.complete();
+        await expectLater(
+          turn,
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              'engine failed',
+            ),
+          ),
+        );
+      });
+
+      test('a turn finished as the chat closes is saved and not '
+          'remembered', () async {
+        chat.replies.add('Biscuit is a lovely name.');
+        store.readHold = Completer<void>();
+        final turn = controller.send('My dog is called Biscuit.');
+        await pumpEventQueue();
+        await controller.close();
+        store.readHold!.complete();
+        expect((await turn).reply, 'Biscuit is a lovely name.');
+        expect(await transcripts.load('pets'), hasLength(2));
+        expect((await memory.index.stats()).documentCount, 0);
       });
 
       test('a failed replay leaves a new, empty conversation', () async {

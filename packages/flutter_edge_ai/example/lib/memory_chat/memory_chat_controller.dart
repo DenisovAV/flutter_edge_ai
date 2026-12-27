@@ -51,8 +51,8 @@ final class InferenceChatModel implements MemoryChatModel {
 }
 
 /// A turn the user saw that was not saved or not remembered: it stays on
-/// screen and in the model's context, and the next successful save
-/// remembers it.
+/// screen and in the model's context, and the next successful save of its
+/// conversation remembers it.
 final class MemoryChatTurnNotKeptException implements Exception {
   const MemoryChatTurnNotKeptException(this.what, this.cause);
 
@@ -130,7 +130,9 @@ final class MemoryChatController {
   ///
   /// A failed recall or reply (an empty one included) leaves nothing
   /// changed. A turn whose transcript save or memory write fails stays, and
-  /// [MemoryChatTurnNotKeptException] says which.
+  /// [MemoryChatTurnNotKeptException] says which. After each successful save
+  /// every turn of the conversation not remembered yet is remembered: after
+  /// a reopen that is all of them, embedded again once.
   Future<MemoryChatTurn> send(
     String text, {
     void Function(List<RecalledExchange> recalled)? onRecalled,
@@ -189,6 +191,8 @@ final class MemoryChatController {
     final id = _conversationId;
     final saved = List.of(_turns);
     for (var i = _remembered; i < saved.length; i++) {
+      // Closed: the index is going away; a reopen remembers the rest.
+      if (_closed) return;
       try {
         await memory.remember(
           conversationId: id,
@@ -210,7 +214,8 @@ final class MemoryChatController {
     try {
       await chat.clearHistory();
     } finally {
-      // clearHistory resets the history before anything that can fail.
+      // An open chat's clearHistory resets the history before anything that
+      // can fail; on a closed one nothing is on screen any more.
       _startOver();
     }
   }
@@ -221,8 +226,8 @@ final class MemoryChatController {
   Future<void> open(String id) async {
     _ensureOpen();
     final messages = await transcripts.load(id);
-    // Closed while the transcript loaded: a replay now would open a session
-    // on the closed chat.
+    // Closed while the transcript loaded: core would refuse the replay; the
+    // screen gets this controller's own error.
     _ensureOpen();
     final turns = _turnsOf(id, messages);
     try {
@@ -250,9 +255,9 @@ final class MemoryChatController {
     if (id == _conversationId) await newConversation();
   }
 
-  /// Closes the chat. A turn or reopen still running then fails: a closed
+  /// Closes the chat. A reply or reopen still running then fails: a closed
   /// chat has nothing to restore, and its clearHistory throws [StateError]
-  /// and opens no session.
+  /// and opens no session. A finished turn stops remembering.
   Future<void> close() async {
     _closed = true;
     await chat.close();
@@ -281,6 +286,8 @@ final class MemoryChatController {
     } catch (restoreError) {
       // Core left the chat on a new, empty session: so is the screen.
       _startOver();
+      // Closed during the restore: the turn's own error is the one to see.
+      if (_closed) Error.throwWithStackTrace(error, stack);
       Error.throwWithStackTrace(
         StateError(
           '$error; the conversation could not be restored afterwards: '

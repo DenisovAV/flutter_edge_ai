@@ -32,7 +32,7 @@ const liteRtLmNativeAbis = {
 /// on Metal (ten golden texts): FP16 activations. The measurements below are
 /// from earlier native builds.
 ///
-/// - Linux x64, from litertlm 1.19.0 (2026-10-22): the 270m, ten golden
+/// - Linux x64, native-v0.18.0-g (2026-10-22): the 270m, ten golden
 ///   texts, on a Tesla T4 (Vulkan): 32-64 ms per embedding vs 232-308 ms on
 ///   its CPU; min cos 0.997 to the CPU vectors, and to Sentence Transformers
 ///   fp32 0.9765-0.9767 vs 0.9763 on CPU. The adapter is Dawn's choice: with no

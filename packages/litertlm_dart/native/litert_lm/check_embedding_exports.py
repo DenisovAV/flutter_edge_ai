@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The LiteRT-LM main library must export every C function the EmbeddingGemma 2
-pass calls (R5 §4.11), every one option scoring calls (SCORING_SYMBOLS),
+pass calls, every one option scoring calls (SCORING_SYMBOLS),
 every LiteRT C function LiteRtBindings looks up (LITERT_BINDINGS_SYMBOLS, from
 libLiteRt.so on Linux and LiteRt.dll on Windows, by the platform in the label),
 every one a thinking token budget calls (THINKING_BUDGET_SYMBOLS), every

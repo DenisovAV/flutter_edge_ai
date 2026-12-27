@@ -6,22 +6,22 @@
 // for EmbeddingGemma 2 270m `_Intel_PTL` — under a random name, and deletes it
 // only when the engine is destroyed (LiteRT `weight_bank_runtime.cc`). A
 // process that exits without closing its model (`exit()`, a kill, a crash)
-// leaves the file behind; one evening of runs left 44 GB. (Measured on Panther
-// Lake, 2026-10-21: one bank per load, written inside the create; the 12B
-// writes none after it, through three sends.)
+// leaves the file behind. (Measured on Panther Lake, native-v0.18.0-g,
+// 2026-10-21: one bank per load, written inside the create; the 12B writes none
+// after it, through three sends.)
 //
 // The dispatch holds no handle on the file once the create has returned — a
-// sweep deleted a live 12B's bank, and that engine went on generating
-// (Panther Lake, 2026-10-20) — so an open handle cannot tell a live process's
-// bank from a dead one's. Each process therefore claims the banks its load
-// wrote with a lock file of its own, `<bank>.<pid>.owner`, held open for as
-// long as the engine lives. Windows refuses to delete a file another handle
+// sweep deleted a live 12B's bank, and that engine went on generating (Panther
+// Lake, native-v0.18.0-g, 2026-10-20) — so an open handle cannot tell a live
+// process's bank from a dead one's. Each process therefore claims the banks its
+// load wrote with a lock file of its own, `<bank>.<pid>.owner`, held open for
+// as long as the engine lives. Windows refuses to delete a file another handle
 // holds without FILE_SHARE_DELETE, which Dart's `File.open` does not pass, and
-// the system closes the handle however the process ends: a lock that deletes
-// is the lock of a process that is gone. A bank without a lock (an app on a
+// the system closes the handle however the process ends: a lock that deletes is
+// the lock of a process that is gone. A bank without a lock (an app on a
 // version without locks, the LiteRT-LM CLI, a load whose claim failed) is
-// deleted only once the PC has restarted since it was written: before that,
-// its process may still be running.
+// deleted only once the PC has restarted since it was written: before that, its
+// process may still be running.
 
 import 'dart:ffi';
 import 'dart:io';

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The LiteRT-LM main library must export every C function the EmbeddingGemma 2
-pass calls (R5 §4.11), every one option scoring calls (SCORING_SYMBOLS),
+pass calls, every one option scoring calls (SCORING_SYMBOLS),
 every LiteRT C function LiteRtBindings looks up (LITERT_BINDINGS_SYMBOLS, from
 libLiteRt.so on Linux and LiteRt.dll on Windows, by the platform in the label),
 every one a thinking token budget calls (THINKING_BUDGET_SYMBOLS), every
@@ -219,8 +219,8 @@ LITERT_BINDINGS_SYMBOLS = [
     "LiteRtUnlockTensorBuffer",
 ]
 
-# The LLM functions the Dart client (C API 1.0 from core 2.6.0, PRs L2, L3
-# and 6; C API 1.1 from LiteRT-LM v0.20.0) binds beyond the ones above and
+# The LLM functions the Dart client (C API 1.0 from core 2.6.0; C API 1.1
+# from LiteRT-LM v0.20.0) binds beyond the ones above and
 # SESSION_SYMBOLS: the version gate, structured output, real
 # conversations for open sessions, the effective NPU context (#4184), and our
 # patches' section 16 rewind and section 23 turn-end record, and section 4b's

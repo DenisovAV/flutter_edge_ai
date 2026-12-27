@@ -206,12 +206,12 @@ final class Session {
   /// [generateContent], streamed chunk by chunk: Kotlin's
   /// `generateContentStream`. Started when listened to. A [cancelProcess],
   /// during the prefill or the decode or before either started, ends it
-  /// normally with what came before; cancelling the subscription stops
-  /// native too and drops the rest. Either cancel ends the session (see
-  /// [Session]); an error that ends the stream does not, nor does a
-  /// subscription cancelled on that error. The engine's close ends it with a [StateError]; reaching
-  /// the engine's context window ends it with an error, as Kotlin's
-  /// `onError` and the C API's final chunk say. Refused on the web.
+  /// normally with what came before; cancelling the subscription stops native
+  /// too and drops the rest. Either cancel ends the session (see [Session]); an
+  /// error that ends the stream does not, nor does a subscription cancelled on
+  /// that error. The engine's close ends it with a [StateError]; reaching the
+  /// engine's context window ends it with an error, as Kotlin's `onError` and
+  /// the C API's final chunk say. Refused on the web.
   Stream<String> generateContentStream(List<InputData> inputs) {
     _check();
     _checkInputs(inputs);

@@ -3,21 +3,18 @@
 // message.
 //
 // Measured with Gemma 4 E2B's GPU export (`gemma-4-E2B-it-gpu.litertlm`,
-// revision cccc664e) in Chrome 158 on 2026-11-26, one tool and the prompt
-// "Make the background purple.", over 8 seeds of the family sampler
-// (temperature 1, top-k 64, top-p 0.95) and greedy decoding: after the turn
-// that called the tool, the `role: 'tool'` message holding its result got
-// no text (the history then ends with an empty assistant entry;
-// 0.21.0-nightly.20261125 ends the turn with `finish_reason: "stop"`) on 5
-// of 8 seeds and under greedy decoding on 0.20.0 and on the nightly, and on
-// 3 of 8 seeds on 0.19.0 (which answered under greedy decoding). The same
-// result sent as user text, `Tool <name> returned: <JSON>` (with or without
-// a call id), got a reply on all 8 seeds and under greedy decoding on all
-// three versions (seed 1 calls the tool again). No runtime this release
-// drives answers the tool message reliably, and a version gate would have
-// nothing to keep it for: a runtime older than 0.20.0 lacks members this
-// release calls (`Engine.createSession`, `Conversation.clone`) and is
-// refused before any message is sent.
+// revision cccc664e) in Chrome 158, one tool and the prompt "Make the
+// background purple.", over 8 seeds of the family sampler (temperature 1,
+// top-k 64, top-p 0.95) and greedy decoding: after the turn that called the
+// tool, the `role: 'tool'` message holding its result got no text (the
+// history then ends with an empty assistant entry; 0.21.0-nightly.20261125
+// ends the turn with `finish_reason: "stop"`) on 5 of 8 seeds and under
+// greedy decoding on 0.20.0 and on the nightly. The same result sent as user
+// text, `Tool <name> returned: <JSON>` (with or without a call id), got a
+// reply on all 8 seeds and under greedy decoding on 0.19.0, 0.20.0 and the
+// nightly (seed 1 calls the tool again). No runtime this release drives answers
+// the tool message reliably, so every tool message goes as text, with no
+// version gate.
 //
 // Pure Dart, so the text is tested on the VM;
 // web_conversation_handle.dart applies it to every tool message.

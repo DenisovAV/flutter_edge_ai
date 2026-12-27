@@ -575,15 +575,15 @@ final class ConversationConfig {
   /// caller, who runs them and answers with `Message.tool`.
   final List<Tool> tools;
 
-  /// The caller's sampler; null takes the model file's sampler, field by
-  /// field, then 0.8 / 40 / 0.95 / seed 1. Natively each conversation's
-  /// sampler is its own on the CPU and the GPU (LiteRT-LM 0.20; measured on
-  /// macOS arm64 CPU and Metal, Linux x64 CPU and a Tesla T4, Windows x64 CPU
-  /// and an Arc B390, Android Adreno 830 and Mali-G715; not measured on iOS,
-  /// Linux arm64 or PowerVR); the NPU decodes greedily. On the web
-  /// (`@litert-lm/core` 0.20.0 and 0.21.0; measured on WebGPU, not on
-  /// WebAssembly) each conversation's sampler is its own too; the file's
-  /// sampler cannot be read there, so null is 0.8 / 40 / 0.95 / seed 1.
+  /// The caller's sampler; null takes the model file's sampler, field by field,
+  /// then 0.8 / 40 / 0.95 / seed 1. Natively each conversation's sampler is its
+  /// own on the CPU and the GPU (LiteRT-LM 0.20; measured on macOS arm64 CPU
+  /// and Metal, Linux x64 CPU and a Tesla T4, Windows x64 CPU and an Arc B390,
+  /// Android Adreno 830 and Mali-G715; not measured on iOS, Linux arm64 or
+  /// PowerVR); the NPU decodes greedily. On the web (`@litert-lm/core` 0.20.0
+  /// and 0.21.0; measured on WebGPU, not on WebAssembly) each conversation's
+  /// sampler is its own too; the file's sampler cannot be read there, so null
+  /// is 0.8 / 40 / 0.95 / seed 1.
   final SamplerConfig? samplerConfig;
 
   /// The most tokens a reply may have, thinking included: a turn with
@@ -680,32 +680,32 @@ final class ConversationConfig {
   /// ([EngineConfig.visualTokenBudget], else the bundle's own).
   ///
   /// LiteRT-LM applies it to Gemma 4 only (`GetDataProcessorArguments`,
-  /// c/conversation.cc). Checked when the conversation is created: it needs
-  /// an engine with a vision encoder, must be one of the bundle's budgets,
-  /// and must not exceed the engine's [EngineConfig.visualTokenBudget] (an
-  /// [ArgumentError] each). Refused on the web: `@litert-lm/core` 0.20.0's
-  /// conversation takes its budget from the engine's
+  /// c/conversation.cc). Checked when the conversation is created: it needs an
+  /// engine with a vision encoder, must be one of the bundle's budgets, and
+  /// must not exceed the engine's [EngineConfig.visualTokenBudget] (an
+  /// [ArgumentError] each). Refused on the web: `@litert-lm/core`
+  /// 0.20.0's conversation takes its budget from the engine's
   /// `maxVisionTokensPerImage` and has no setting of its own.
   final int? visualTokenBudget;
 
-  /// A Jinja chat template that replaces the model's own for this
-  /// conversation; null keeps the model's. Kotlin's and Swift's
-  /// `ConversationConfig.chatTemplate` (Config.kt, Config.swift), which
-  /// Swift's `Engine.createConversation` sets with
+  /// A Jinja chat template that replaces the model's own for this conversation;
+  /// null keeps the model's. Kotlin's and Swift's
+  /// `ConversationConfig.chatTemplate` (Config.kt, Config.swift), which Swift's
+  /// `Engine.createConversation` sets with
   /// `litert_lm_conversation_config_set_prompt_template`, as here. Refused on
   /// the web: `@litert-lm/core` 0.20.0's `ConversationConfig` has no
   /// template.
   final String? chatTemplate;
 
-  /// Whether the tokens of a tool call stream as they are generated, as text
-  /// of the `tool_call` channel (`Message.channels['tool_call']`), before the
-  /// call itself arrives in `Message.toolCalls`. Swift's
+  /// Whether the tokens of a tool call stream as they are generated, as text of
+  /// the `tool_call` channel (`Message.channels['tool_call']`), before the call
+  /// itself arrives in `Message.toolCalls`. Swift's
   /// `ConversationConfig.enableToolCallStreaming` (Config.swift), which
   /// `Engine.createConversation` passes to
   /// `litert_lm_conversation_config_set_stream_tool_calls` with the channel
   /// name `tool_call` (Swift's default
-  /// `ExperimentalFlags.conversationToolCallStreamingChannelName`); Kotlin
-  /// has none. Refused on the web: `@litert-lm/core` 0.20.0's
+  /// `ExperimentalFlags.conversationToolCallStreamingChannelName`); Kotlin has
+  /// none. Refused on the web: `@litert-lm/core` 0.20.0's
   /// `ConversationConfig` has no such option.
   final bool enableToolCallStreaming;
 }

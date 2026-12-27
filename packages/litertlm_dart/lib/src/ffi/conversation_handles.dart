@@ -51,13 +51,12 @@ const thoughtChunkPrefix = '<|channel>thought\n';
 /// and audio parts.
 ///
 /// A turn native ended `context_full` (§23: its input did not fit what the
-/// window has left) leaves the conversation failing every later send. The
-/// next turn first rewinds it to that turn's checkpoint, without the input
-/// that did not fit, or rebuilds it where it cannot rewind. Nothing of the
-/// history is dropped (core 2.6.0 design §6.4b, as decided for a raw
-/// session): when the window has no room for any input left, every later
-/// turn ends the same way, and the app decides — `InferenceChat` rotates its
-/// session by its own token budget.
+/// window has left) leaves the conversation failing every later send. The next
+/// turn first rewinds it to that turn's checkpoint, without the input that did
+/// not fit, or rebuilds it where it cannot rewind. Nothing of the history is
+/// dropped: when the window has no room for any input left, every later turn
+/// ends the same way, and the app decides — `InferenceChat` rotates its session
+/// by its own token budget.
 ///
 /// A cancel that arrives after a turn has finished does not count: Dart
 /// delivers a stream's `done` by cancelling its subscription, which cancels
@@ -176,8 +175,7 @@ class RecoveringConversationHandle
   Future<void> _rebuild() async {
     final afterStop = _stopped;
     // Deleted first: the old conversation's KV cache is freed before the new
-    // one is allocated (and on LiteRT-LM 0.18, upstream #966, the engine held
-    // one live conversation).
+    // one is allocated.
     _live.close();
     _live = await reopen(
       _history.isEmpty ? null : LiteRtLmFfiClient.buildHistoryJson(_history),
@@ -263,8 +261,8 @@ class RecoveringConversationHandle
           case null:
             break;
         }
-        // Printed in release builds too. An unsupported rewind (an older
-        // libLiteRtLm) is not a failure and rebuilds quietly.
+        // Printed in release builds too. An unsupported rewind (a libLiteRtLm
+        // without the export) is not a failure and rebuilds quietly.
         if (failure != null) {
           // ignore: avoid_print
           print(
@@ -384,7 +382,8 @@ class RecoveringConversationHandle
       finished = true;
     } on LiteRtLmTurnCancelledException {
       // Native cancelled a turn nobody stopped: an earlier cancel poisoned the
-      // conversation. The model saw nothing of this turn; the next one rebuilds.
+      // conversation. The model saw nothing of this turn; the next one
+      // rebuilds.
       poisoned = true;
       rethrow;
     } catch (_) {
@@ -627,16 +626,15 @@ class RecoveringConversationHandle
 
 /// A [ConversationHandle] backed by the virtual-session multiplexer.
 ///
-/// On LiteRT-LM 0.18 the engine allowed only ONE live conversation at a time
-/// (upstream #966); 0.19 lifts it, but only where several live conversations
-/// were verified does an [openSession] session get its own
-/// ([OpenSessionBacking.native]). Everywhere else each virtual handle keeps
-/// its full multimodal turn history in Dart and, on every generate, asks the
-/// client to (re)materialize the single shared conversation seeded with THIS
-/// session's history via a `messages_json` preface. The client serializes turns
-/// with a mutex, so the sessions are logically concurrent (independent
-/// contexts) but inference is serialized (one generation at a time) — verified by the
-/// session_switch / messages_preface smoke tests.
+/// Only where several live conversations on one engine were verified does an
+/// [openSession] session get its own ([OpenSessionBacking.native]). Everywhere
+/// else each virtual handle keeps its full multimodal turn history in Dart and,
+/// on every generate, asks the client to (re)materialize the single shared
+/// conversation seeded with THIS session's history via a `messages_json`
+/// preface. The client serializes turns with a mutex, so the sessions are
+/// logically concurrent (independent contexts) but inference is serialized (one
+/// generation at a time) — verified by the session_switch / messages_preface
+/// smoke tests.
 ///
 /// Same-session follow-up turns reuse the live conversation (no rebuild),
 /// except under [freshConversationEachTurn]; only switching to a different

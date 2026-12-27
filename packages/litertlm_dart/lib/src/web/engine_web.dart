@@ -3,9 +3,8 @@
 // ([liteRtLmWebRuntime]) on WebGPU or WebAssembly. The public library exports
 // it in place of the native one where `dart.library.js_interop` is true.
 //
-// What does not run on the web is refused, never ignored, each with the
-// reason measured on the pinned runtime (2026-11-23, Gemma 4 E2B's GPU
-// export, Chrome 157): the NPU, the cache directory, the activation type,
+// What does not run on the web is refused, never ignored, each with its
+// reason: the NPU, the cache directory, the activation type,
 // speculative decoding, the tokenizer and option scoring; an image by file
 // path, and an image past the conversation's maxNumImages. The page loads the
 // runtime itself (its module script sets `window.litertLm` and
@@ -246,14 +245,9 @@ final class Engine {
       // which then holds no thinking either; the stopped exchange is put
       // back as natively: its text without thoughts, or its tool calls.
       if (enableThinking) js['filterChannelContentFromKvCache'] = true.toJS;
-      // Constrained decoding stays off, unlike natively. 0.17.0 and 0.18.0
-      // aborted the decode round after a tool-call block with it on
-      // (`Invalid token at state N`, google-ai-edge/LiteRT-LM#2434); 0.19.0
-      // and 0.20.0 with Gemma 4 E2B's GPU export complete that round trip
-      // with it on (web_litertlm_runtime_probe_test.dart, 2026-11-23 and
-      // 2026-11-25), but every web
-      // suite runs with it off, and Gemma 4 writes well-formed tool-call
-      // blocks without the grammar.
+      // Constrained decoding stays off, unlike natively: every web suite
+      // runs with it off, and Gemma 4 writes well-formed tool-call blocks
+      // without the grammar.
       return js;
     }
 
@@ -536,10 +530,10 @@ Future<Engine> createWebEngine(
     settings['audioBackend'] = _webBackendValue(audio, ids).toJS;
   }
   // EngineConfig.visualTokenBudget: the runtime's own engine setting. The
-  // page cannot read the file's vision budgets, and 0.20.0 refuses none:
+  // page cannot read the file's vision budgets, and 0.20.0 refused none:
   // with Gemma 4 E2B's GPU export, 70 and 100 (no signature of its encoder)
   // were both read back and answered, an image then taking about that many
-  // tokens; unset resolves to 280 (measured 2026-11-26, Chrome 158,
+  // tokens; unset resolved to 280 (Chrome 158, 2026-11-26,
   // web_litertlm_runtime_probe_test.dart).
   if (config.visualTokenBudget case final budget?) {
     if (config.visionBackend == null) {
@@ -553,8 +547,8 @@ Future<Engine> createWebEngine(
   }
   // A GPU_ARTISAN model (Gemma 4's web exports) reserves its images' space
   // per conversation up front: with none reserved the first image fails
-  // ("Media embedding cache was not set.", 0.19.0, measured 2026-11-23). As
-  // natively, unset is 1 with a vision encoder.
+  // ("Media embedding cache was not set.", 0.19.0). As natively, unset is 1
+  // with a vision encoder.
   if (config.maxNumImages ?? (config.visionBackend == null ? null : 1)
       case final images?) {
     settings['maxNumImages'] = images.toJS;
@@ -697,7 +691,7 @@ Future<Conversation> createConversationWithDefault(
 
 /// The page's `Backend` id for [backend]: CPU (WebAssembly) or GPU (WebGPU).
 /// A Gemma 4 web export asked for the GPU resolves to GPU_ARTISAN, the same
-/// WebGPU (0.19.0 and 0.20.0, measured 2026-11-23 and 2026-11-25).
+/// WebGPU (0.19.0 and 0.20.0).
 int _webBackendValue(Backend backend, LiteRtLmWebBackendIds ids) =>
     switch (backend) {
       CpuBackend() => ids.cpu,

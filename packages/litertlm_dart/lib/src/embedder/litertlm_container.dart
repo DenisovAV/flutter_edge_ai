@@ -1,6 +1,5 @@
-// What a `.litertlm` embedding bundle carries, read from its container header
-// (R5 D23, §10.4): the one capability LiteRT-LM's ModelInfo cannot be trusted
-// with.
+// What a `.litertlm` embedding bundle carries, read from its container header:
+// the one capability LiteRT-LM's ModelInfo cannot be trusted with.
 //
 // `litert_lm_loaded_file_supports_input_modality` reports audio on the
 // text-only 270m and on the text-vision 440m (measured), so the `.litertlm`

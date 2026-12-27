@@ -7,12 +7,11 @@
 // [openMacOSLiteRtLmForTflite]. Both build their message here, so every path
 // says the same thing, and dyld's text is kept.
 //
-// A plain Dart program (`dart run`, `dart test`, `dart build cli`) has no
-// app: there LiteRtLm is a code asset, in the directory [nativeAssetLookup]
-// finds. From native-v0.20.0 LiteRtLm links no companion library on macOS
-// (the Gemma constraint provider is gone: LLGuidance builds them; the
-// Metal accelerator is linked in), so a plain Dart program needs no define
-// and a Flutter app's build bundles the same files.
+// A plain Dart program (`dart run`, `dart test`, `dart build cli`) has no app:
+// there LiteRtLm is a code asset, in the directory [nativeAssetLookup] finds.
+// LiteRtLm links no companion library on macOS (LLGuidance builds the tool-call
+// constraints; the Metal accelerator is linked in), so a plain Dart program
+// needs no define and a Flutter app's build bundles the same files.
 //
 // Package-private.
 

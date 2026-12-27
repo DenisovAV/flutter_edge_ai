@@ -1,17 +1,17 @@
 // The Flutter Windows runner calls AttachConsole(ATTACH_PARENT_PROCESS) as it
 // starts. When the parent redirected the app's output without
 // STARTF_USESTDHANDLES (cmd.exe's `app.exe > out.log 2> err.log`), that
-// replaces the process's standard handles with the parent's console, while
-// the C runtimes initialised before it keep the files they were given at
-// start: fd 1 and 2 of the shared UCRT (the runner's and the plugins'; the
-// reference this file reads) and the Flutter engine's static one, which
-// loads with the runner and carries Dart's `print`. LiteRt.dll,
-// LiteRtLm.dll, StreamProxy.dll, the WebGPU accelerator and the samplers each
-// link the C runtime statically, and a static C runtime copies the standard
-// handles once, when its DLL loads: LiteRT-LM's whole log (absl, LiteRT's
-// logger, TFLite's) went to the parent's console, not to err.log (Panther
-// Lake, native-v0.18.0-f, 2026-10-21). Repointing the standard handles before
-// the first of them loads sends it where the app's own output goes.
+// replaces the process's standard handles with the parent's console, while the
+// C runtimes initialised before it keep the files they were given at start: fd
+// 1 and 2 of the shared UCRT (the runner's and the plugins'; the reference this
+// file reads) and the Flutter engine's static one, which loads with the runner
+// and carries Dart's `print`. LiteRt.dll, LiteRtLm.dll, StreamProxy.dll, the
+// WebGPU accelerator and the samplers each link the C runtime statically, and a
+// static C runtime copies the standard handles once, when its DLL loads:
+// LiteRT-LM's whole log (absl, LiteRT's logger, TFLite's) went to the parent's
+// console, not to err.log (Panther Lake, native-v0.18.0-f). Repointing the
+// standard handles before the first of them loads sends it where the app's own
+// output goes.
 import 'dart:ffi';
 import 'dart:io';
 

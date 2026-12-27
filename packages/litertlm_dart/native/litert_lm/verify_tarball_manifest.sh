@@ -79,7 +79,7 @@ INTENTIONAL_DROPS=(
   "ios_arm64:libLiteRtMetalAccelerator.dylib"
   "ios_sim_arm64:libLiteRtMetalAccelerator.dylib"
   "macos_arm64:libLiteRtMetalAccelerator.dylib"
-  # native-v0.20.0 (decision D1): the Metal accelerator companion is gone.
+  # native-v0.20.0: the Metal accelerator companion is gone.
   # LiteRT-LM v0.20.0 removed the prebuilt it was renamed from (c57b9ae0), and
   # libLiteRtLm has linked a static Metal accelerator since v0.19.0, which
   # LiteRT's gpu_registry registers before it looks for any library.
@@ -299,7 +299,7 @@ FORBIDDEN=(
   "android_arm64:libLiteRtCompilerPlugin_MediaTek*"
   # Linked into libLiteRtLm.so: the OpenCL accelerator and sampler since
   # native-v0.19.0-a (section 19), upstream's OpenCL + OpenGL accelerator from
-  # native-v0.20.0 (decision D2, LiteRT-LM 6cf79561). A separate copy of any
+  # native-v0.20.0 (LiteRT-LM 6cf79561). A separate copy of any
   # would be a second GPU accelerator in the process.
   "android_arm64:libLiteRtOpenClAccelerator.so"
   "android_arm64:libLiteRtTopKOpenClSampler.so"
@@ -317,7 +317,7 @@ FORBIDDEN=(
   "ios_arm64:libLiteRtMetalAccelerator.dylib"
   "ios_sim_arm64:libLiteRtMetalAccelerator.dylib"
   "macos_arm64:libLiteRtMetalAccelerator.dylib"
-  # Decision D1 (native-v0.20.0): no Metal accelerator companion. A copy
+  # From native-v0.20.0: no Metal accelerator companion. A copy
   # left in prebuilt/ would be a second ML Drift Metal in the process beside
   # the static one in libLiteRtLm. The SwiftPM zips are checked below.
   "ios_arm64:libLiteRtLmMetalAccelerator.dylib"
@@ -491,7 +491,7 @@ for new in "$DIST_DIR"/litertlm-windows_x86_64.tar.gz; do
   done
 done
 # No macOS companion is left for a SwiftPM zip (native-v0.20.0): not the
-# Metal accelerator (decision D1), not the constraint provider (LLGuidance).
+# Metal accelerator, not the constraint provider (LLGuidance).
 # Up to native-v0.19.1 the release carried both as xcframework zips beside a
 # checksums_spm_macos.txt; none of them may come back.
 for f in "$DIST_DIR"/*; do
@@ -606,7 +606,7 @@ for d in "$align_tmp"/litertlm-android_*; do
 done
 
 # Android's libLiteRtLm.so must link the OpenCL-only GPU accelerator
-# (patch_c_api.sh section 19, decision D2): its name "GPU OpenCL", never the
+# (patch_c_api.sh section 19): its name "GPU OpenCL", never the
 # OpenCL + OpenGL one ("LiteRT GPU", which switches to OpenGL silently when
 # OpenCL does not load). Read from the bytes, as build_android.sh does.
 for d in "$align_tmp"/litertlm-android_*; do
@@ -761,7 +761,7 @@ echo
 echo "==> Checking every bundle exports the C functions the Dart code binds"
 # check_embedding_exports.py holds each bundle to the functions the code looks
 # up, and a VM test keeps every list equal to the code: out of libLiteRtLm the
-# EmbeddingGemma 2 pass (EmbeddingEngine, ModelInfo, error reporter, R5 §4.11),
+# EmbeddingGemma 2 pass (EmbeddingEngine, ModelInfo, error reporter),
 # option scoring, the thinking token budget and the own-build symbol; out of
 # the library LiteRtBindings opens (libLiteRtLm on Apple and Android,
 # libLiteRt.so on Linux, LiteRt.dll on Windows) every LiteRT C function it
@@ -1145,7 +1145,7 @@ print(f"    {len(dlls)} DLL(s): {clean} import no C++ runtime, {len(crt)} do")
 # 1. The libraries we build must carry their own runtime: LiteRtLm.dll, and
 #    from v0.20.0 libLiteRt.dll (and its LiteRt.dll copy) and the WebGPU
 #    accelerator (both its names), built from LiteRT's source /MT
-#    (patches/litert_libLiteRt_static_crt.patch, D9). Windows filenames are
+#    (patches/litert_libLiteRt_static_crt.patch). Windows filenames are
 #    case-insensitive, so match that way.
 STATIC = {"litertlm.dll", "liblitert.dll", "litert.dll",
           "liblitertwebgpuaccelerator.dll", "litertwebgpuaccelerator.dll"}

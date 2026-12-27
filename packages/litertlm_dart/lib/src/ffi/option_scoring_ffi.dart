@@ -7,12 +7,11 @@
 // call returns a status, checked here, and writes its result through an
 // out-parameter.
 //
-// What each step does mirrors litetune's ENGINE_SCRIPT
-// (`decision_scripts.py`): a session with no prompt template and a greedy
-// TOP_P sampler, the prompt prefilled, a checkpoint, then each target scored
-// and rewound. LiteRT-LM 0.18.0 needed the prompt's last token prefilled again
-// after the checkpoint (#3561, mode `once`); 0.19.0 scores right after the
-// prefill, which `option_scoring_self_check.dart` checks.
+// What each step does mirrors litetune's ENGINE_SCRIPT (`decision_scripts.py`):
+// a session with no prompt template and a greedy TOP_P sampler, the prompt
+// prefilled, a checkpoint, then each target scored and rewound. From
+// LiteRT-LM 0.19.0 a target scores right after the prefill, which
+// `option_scoring_self_check.dart` checks (LiteRT-LM #3561).
 
 import 'dart:convert';
 import 'dart:ffi';
@@ -179,9 +178,9 @@ Future<ScoringRun> scoreTargetsOffMainIsolate({
   });
 }
 
-/// The C calls, made through [b] on the isolate that makes them. A failure
-/// is a [LiteRtLmNativeException] naming the call, its status and LiteRT-LM's last error,
-/// which is thread-local and so read here.
+/// The C calls, made through [b] on the isolate that makes them. A failure is a
+/// [LiteRtLmNativeException] naming the call, its status and LiteRT-LM's last
+/// error, which is thread-local and so read here.
 final class _Native {
   _Native(this.b);
 

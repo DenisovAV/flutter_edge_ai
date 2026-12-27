@@ -14,7 +14,7 @@ import 'nvidia_npu.dart' show nvidiaHostRefusal;
 ///
 /// This gate exists because `backend: "npu"` is a string the native runtime
 /// accepts WITHOUT complaint on a host that cannot honour it. Since
-/// [initializeFfiRuntime] reports the first candidate whose init did not throw,
+/// the backend fallback reports the first candidate whose init did not throw,
 /// a Mac asking for NPU got a model claiming `activeBackend == npu` —
 /// measured, on macOS, with a Gemma 4 E2B `.litertlm`.
 /// `InferenceModel.activeBackend` promises to "reflect any fallback the plugin
@@ -70,13 +70,12 @@ String? npuUnreachable(
     ),
   },
   // Windows has no probe yet. What a bundle compiled for the Intel NPU does on
-  // a PC without one is not measured. The run that once argued the check is
-  // too coarse (2026-09-27, a Windows Server VM with no NPU: a generic Gemma 4
-  // E2B on npu passed `engine_create` and reported `npu`) was a generic bundle
-  // on LiteRT-LM's compiler-plugin path, which runs it on the CPU, and such a
-  // bundle is no longer tried on the NPU. A probe can only be verified on
-  // Intel NPU silicon, and one guessed without it could switch off the NPU on
-  // the machines that have one.
+  // a PC without one is not measured. (A generic bundle on a PC with no NPU
+  // passed `engine_create` and reported `npu` on native-v0.17.1-a, on
+  // LiteRT-LM's compiler-plugin path, which runs it on the CPU; such a bundle
+  // is not tried on the Intel NPU.) A probe can only be verified on Intel NPU
+  // silicon, and one guessed without it could switch off the NPU on the
+  // machines that have one.
   NpuStack.intel => switch (operatingSystem) {
     'windows' => null,
     _ => throw StateError(
@@ -240,11 +239,12 @@ String? get _linuxQualcommNpuError => (_linuxNpuProbe ??= (
 ///
 /// The OS is the wrong granularity on Android. An app that opts in to the
 /// Qualcomm stack ships all of it in every `android_arm64` build, so a Tensor,
-/// Exynos or Dimensity phone has the libraries in its APK and no Hexagon DSP
-/// to run them on. Offering `npu` there costs a 55.1 MiB zip extraction out of
-/// the APK into `codeCacheDir` — measured on the native-v0.17.1 bundle, of
-/// which 44 MiB is the four per-SoC Skels. `codeCacheDir` is cache-class
-/// storage, so "Clear cache" and every app upgrade make it happen again.
+/// Exynos or Dimensity phone has the libraries in its APK and no Hexagon DSP to
+/// run them on. Offering `npu` there costs a 55.1 MiB zip extraction out of the
+/// APK into `codeCacheDir`, of which 44 MiB is the four per-SoC Skels
+/// (measured on the native-v0.17.1 bundle).
+/// `codeCacheDir` is cache-class storage, so "Clear cache" and every app
+/// upgrade make it happen again.
 ///
 /// `libcdsprpc.so` is the precondition for the chain: the per-SoC `QnnHtp*Stub`
 /// libraries carry it as a `DT_NEEDED`, and the core plugin's manifest declares

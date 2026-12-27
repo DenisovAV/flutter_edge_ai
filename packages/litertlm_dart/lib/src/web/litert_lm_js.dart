@@ -297,11 +297,10 @@ extension type JsLiteRtLmConversation._(JSObject _) implements JSObject {
   /// cancelled", also when nothing was in flight. [close] still works.
   external void cancel();
 
-  /// The conversation's completed exchanges, without its preface (0.18.0 and
-  /// 0.19.0, measured 2026-11-23; 0.20.0, 2026-11-25): a cancelled turn is
-  /// not in it. A user message sent as a string comes back with its content
-  /// as that string, and an image or audio part's bytes as
-  /// `blob: {bytes: [...]}` (0.19.0 and 0.20.0).
+  /// The conversation's completed exchanges, without its preface (0.18.0 to
+  /// 0.20.0, measured): a cancelled turn is not in it. A user message sent as
+  /// a string comes back with its content as that string, and an image or
+  /// audio part's bytes as `blob: {bytes: [...]}` (0.19.0 and 0.20.0).
   external JSPromise<JSArray<JSObject>> getHistory();
 
   /// The conversation's token count. It runs on the engine's executor mutex,
@@ -319,7 +318,7 @@ extension type JsLiteRtLmConversation._(JSObject _) implements JSObject {
   external JSPromise<JSObject> clone();
 }
 
-/// A `Session` the runtime created (0.20.0's session.d.ts): text prefill
+/// A `Session` the runtime created (0.20.0's `session.d.ts`): text prefill
 /// and whole-reply decode, no streaming.
 extension type JsLiteRtLmSession._(JSObject _) implements JSObject {
   external JSPromise<JSAny?> runPrefill(JSArray<JSString> inputs);

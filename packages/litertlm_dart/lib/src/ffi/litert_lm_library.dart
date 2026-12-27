@@ -1,6 +1,6 @@
 // Opens libLiteRtLm — the one loader shared by the LLM client's isolate helper
 // (`litert_lm_client.dart`) and the EmbeddingGemma 2 pass, which runs in core's
-// embedding worker isolate (R5 §4.11).
+// embedding worker isolate.
 //
 // Package-private. `LiteRtLmFfiClient._ensureBindings` keeps its own open,
 // because the LLM path needs more than the handle: the RTLD_GLOBAL preloads on

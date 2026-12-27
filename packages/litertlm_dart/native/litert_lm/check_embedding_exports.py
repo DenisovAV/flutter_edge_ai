@@ -219,8 +219,8 @@ LITERT_BINDINGS_SYMBOLS = [
     "LiteRtUnlockTensorBuffer",
 ]
 
-# The LLM functions the Dart client (C API 1.0 from core 2.6.0, PRs L2, L3
-# and 6; C API 1.1 from LiteRT-LM v0.20.0) binds beyond the ones above and
+# The LLM functions the Dart client (C API 1.0 from core 2.6.0; C API 1.1
+# from LiteRT-LM v0.20.0) binds beyond the ones above and
 # SESSION_SYMBOLS: the version gate, structured output, real
 # conversations for open sessions, the effective NPU context (#4184), and our
 # patches' section 16 rewind and section 23 turn-end record, and section 4b's

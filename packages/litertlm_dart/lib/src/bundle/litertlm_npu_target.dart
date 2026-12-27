@@ -4,12 +4,12 @@
 // Google publishes EmbeddingGemma 2 per SoC (`…_Qualcomm_SM8850.litertlm`,
 // `…_Google_Tensor_G5…`, `…_Intel_PTL…`): the encoder towers are compiled ahead
 // of time into one `DISPATCH_OP` that only that SoC's NPU runs. Nothing
-// LiteRT-LM reports tells such a bundle apart (measured on the 270m and 440m
-// SM8850): ModelInfo gives the generic bundle's answers — backends [cpu, gpu],
-// NPU brand unknown, no SoC name — and `embedding_engine_create` SUCCEEDS on
-// macOS with "cpu" and with "npu", only logging a failed warm-up; the first
-// `compute_embedding` then fails with "Encountered unresolved custom op:
-// DISPATCH_OP". So the answer is read here.
+// LiteRT-LM reports tells such a bundle apart (measured on native-v0.18.0-e,
+// the 270m and 440m SM8850): ModelInfo gives the generic bundle's answers —
+// backends [cpu, gpu], NPU brand unknown, no SoC name — and
+// `embedding_engine_create` SUCCEEDS on macOS with "cpu" and with "npu", only
+// logging a failed warm-up; the first `compute_embedding` then fails with
+// "Encountered unresolved custom op: DISPATCH_OP". So the answer is read here.
 //
 // What marks the bundle: LiteRT's AOT compiler stamps every model it compiles
 // with a `LiteRtStamp` metadata entry (`litert/core/build_stamp.h`, LiteRT pin

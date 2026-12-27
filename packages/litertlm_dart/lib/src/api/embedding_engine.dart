@@ -171,9 +171,9 @@ Future<LiteRtLmEmbeddingConfig> embedderConfigFor(
         refuse('$file has no vision tower: it takes no images.');
       }
       // Integer activations on the GPU: the text tower runs them at float16
-      // (the 270m on Metal: every vector of the ten golden texts equal to
-      // float16's, max abs diff 0), so the type asked for is refused rather
-      // than run as another.
+      // (the 270m on Metal, native-v0.20.0: every vector of the ten golden
+      // texts equal to float16's, max abs diff 0), so the type asked for is
+      // refused rather than run as another.
       final asked = config.activationDataType;
       if (asked == ActivationDataType.int16 ||
           asked == ActivationDataType.int8) {

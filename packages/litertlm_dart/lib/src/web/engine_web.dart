@@ -530,10 +530,10 @@ Future<Engine> createWebEngine(
     settings['audioBackend'] = _webBackendValue(audio, ids).toJS;
   }
   // EngineConfig.visualTokenBudget: the runtime's own engine setting. The
-  // page cannot read the file's vision budgets, and the runtime refuses
-  // none: with Gemma 4 E2B's GPU export, 70 and 100 (no signature of its
-  // encoder) were both read back and answered, an image then taking about
-  // that many tokens; unset resolves to 280 (0.20.0, Chrome 158,
+  // page cannot read the file's vision budgets, and 0.20.0 refused none:
+  // with Gemma 4 E2B's GPU export, 70 and 100 (no signature of its encoder)
+  // were both read back and answered, an image then taking about that many
+  // tokens; unset resolved to 280 (Chrome 158, 2026-11-26,
   // web_litertlm_runtime_probe_test.dart).
   if (config.visualTokenBudget case final budget?) {
     if (config.visionBackend == null) {
@@ -547,8 +547,8 @@ Future<Engine> createWebEngine(
   }
   // A GPU_ARTISAN model (Gemma 4's web exports) reserves its images' space
   // per conversation up front: with none reserved the first image fails
-  // ("Media embedding cache was not set."). As natively, unset is 1 with a
-  // vision encoder.
+  // ("Media embedding cache was not set.", 0.19.0). As natively, unset is 1
+  // with a vision encoder.
   if (config.maxNumImages ?? (config.visionBackend == null ? null : 1)
       case final images?) {
     settings['maxNumImages'] = images.toJS;
@@ -691,7 +691,7 @@ Future<Conversation> createConversationWithDefault(
 
 /// The page's `Backend` id for [backend]: CPU (WebAssembly) or GPU (WebGPU).
 /// A Gemma 4 web export asked for the GPU resolves to GPU_ARTISAN, the same
-/// WebGPU.
+/// WebGPU (0.19.0 and 0.20.0).
 int _webBackendValue(Backend backend, LiteRtLmWebBackendIds ids) =>
     switch (backend) {
       CpuBackend() => ids.cpu,

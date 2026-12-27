@@ -34,11 +34,12 @@ AndroidGpuFamily androidGpuFamilyFrom(bool Function(String path) exists) {
 }
 
 /// The hosts whose CPU ran several live conversations on one engine, each
-/// keeping its own history (the open-sessions suite's `multiconv`, 3/3): macOS
-/// arm64 (M5 Pro), Linux x86_64, Linux arm64 and Windows x86_64. Not run on a
-/// phone CPU or iOS. patch_c_api.sh section 42 hands the live state over at a
-/// switch instead of copying it (Qwen3.5 0.8B, 100 switches on Linux x86_64 and
-/// arm64: +1.9 and +10.8 MiB, a switch 2.9 and 2.6 ms).
+/// keeping its own history (the open-sessions suite's `multiconv`, 3/3, on
+/// native-v0.19.0-a): macOS arm64 (M5 Pro), Linux x86_64, Linux arm64 and
+/// Windows x86_64. Not run on a phone CPU or iOS. patch_c_api.sh section 42
+/// hands the live state over at a switch instead of copying it (native-v0.20.2,
+/// Qwen3.5 0.8B, 100 switches on Linux x86_64 and arm64: +1.9 and +10.8 MiB, a
+/// switch 2.9 and 2.6 ms).
 const liteRtLmConversationsCpuAbis = {
   'macos_arm64',
   'linux_x64',
@@ -50,30 +51,32 @@ const liteRtLmConversationsCpuAbis = {
 /// (M5 Pro: three interleaved conversations, images, audio, stops). Android is
 /// decided per GPU family ([liteRtLmConversationsAndroidGpus]).
 ///
-/// Linux x86_64 and Windows x86_64 stay virtual: the runs there were on one
-/// vendor each (a Tesla T4 over Vulkan, Intel Arc B390 and 140V over D3D12),
-/// and native conversations are given only to the vendor that ran, once the
-/// load can tell which device it got. LiteRT-LM has no API for that: the only
-/// report is an INFO log line of Google's prebuilt WebGPU accelerator
-/// ("Selected adapter: ..., vendor=..., backend=..."), which this package
-/// captures only in debug builds on Linux and never on Windows, so a release
-/// build could not decide the same way. Not run: iOS Metal, Linux arm64.
+/// Linux x86_64 and Windows x86_64 stay virtual: the runs there
+/// (native-v0.19.0-a) were on one vendor each (a Tesla T4 over Vulkan, Intel
+/// Arc B390 and 140V over D3D12), and native conversations are given only to
+/// the vendor that ran, once the load can tell which device it got. LiteRT-LM
+/// has no API for that: the only report is an INFO log line of Google's
+/// prebuilt WebGPU accelerator ("Selected adapter: ..., vendor=...,
+/// backend=..."), which this package captures only in debug builds on Linux and
+/// never on Windows, so a release build could not decide the same way. Not run:
+/// iOS Metal, Linux arm64.
 const liteRtLmConversationsGpuAbis = {'macos_arm64'};
 
 /// The Android GPU families that ran them: Adreno 830 (Galaxy S25 Ultra) and
-/// Mali-G715 (Pixel 8a), every probe command on Gemma 4 E2B. A third family
-/// failed: on the Pixel 11's PowerVR GPU two greedy conversations diverged, so
-/// every other family stays virtual.
+/// Mali-G715 (Pixel 8a), every probe command on Gemma 4 E2B (native-v0.19.0-a,
+/// 2026-11-04). A third family failed: on the Pixel 11's PowerVR GPU two greedy
+/// conversations diverged, so every other family stays virtual.
 const liteRtLmConversationsAndroidGpus = {
   AndroidGpuFamily.adreno,
   AndroidGpuFamily.mali,
 };
 
 /// The NPU stacks that ran them, each on the ABI it was run on, with every KV
-/// buffer saved at a switch: Qualcomm SM8750 and Google Tensor G6 on Android,
-/// Intel Panther Lake and Lunar Lake on Windows (`multiconv` and `ctxgroup` at
-/// 1104 tokens). Qualcomm on Linux arm64 was not run; MediaTek answers a second
-/// message empty even in one conversation ([liteRtLmFreshConversationNpus]).
+/// buffer saved at a switch (from LiteRT-LM 0.19): Qualcomm SM8750 and Google
+/// Tensor G6 on Android, Intel Panther Lake and Lunar Lake on Windows
+/// (`multiconv` and `ctxgroup` at 1104 tokens, on 0.19). Qualcomm on Linux
+/// arm64 was not run; MediaTek answers a second message empty even in one
+/// conversation ([liteRtLmFreshConversationNpus]).
 const liteRtLmConversationsNpus = {
   (NpuStack.qualcomm, 'android_arm64'),
   (NpuStack.googleTensor, 'android_arm64'),
@@ -105,10 +108,10 @@ OpenSessionBacking liteRtLmOpenSessionBacking({
 }
 
 /// The NPU stacks on which a native conversation answers one message only: on
-/// MediaTek (MT6989) the second message in a conversation comes back empty
-/// (LiteRT-LM #4256; measured on a Galaxy Tab S10+). Every turn there runs in a
-/// fresh conversation that replays the history as full messages, as a rebuild
-/// after a stop does.
+/// MediaTek (MT6989, LiteRT-LM 0.18.1 and 0.19) the second message in a
+/// conversation comes back empty (LiteRT-LM #4256; measured on a Galaxy Tab
+/// S10+, 2026-11-01). Every turn there runs in a fresh conversation that
+/// replays the history as full messages, as a rebuild after a stop does.
 const liteRtLmFreshConversationNpus = {NpuStack.mediatek};
 
 /// Whether every turn of a model loaded on [backend] (the NPU stack

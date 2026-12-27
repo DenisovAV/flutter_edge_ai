@@ -29,14 +29,16 @@ import 'package:ffi/ffi.dart';
 /// optional feature (NPU, embeddings): it is an engine setting compiled on
 /// every platform.
 ///
-/// At a pin bump, confirm that upstream has not added it.
+/// Present in native-v0.18.0-g on all seven targets, and absent from
+/// llamadart's LiteRT-LM v0.17.0-8. At a pin bump, confirm that upstream has
+/// not added it.
 const liteRtLmOwnBuildSymbol =
     'litert_lm_engine_settings_set_kernel_batch_size';
 
 /// Throws [StateError] when [provides] reports [liteRtLmOwnBuildSymbol]
 /// missing from the library opened as [path].
 ///
-/// A [StateError], not an [Exception]: `initializeFfiRuntime`'s backend
+/// A [StateError], not an [Exception]: the adapter's backend
 /// fallback loop catches `on Exception`, and would retry the same foreign
 /// library once per backend and report the last attempt instead of this.
 void checkOwnLiteRtLmBuild(

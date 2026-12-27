@@ -1,4 +1,4 @@
-// `Session` on the web: `@litert-lm/core`'s `Session` (session.d.ts),
+// `Session` on the web: `@litert-lm/core` 0.20.0's `Session` (session.d.ts),
 // text prefill and whole-reply decode, each call holding the page lock the
 // LLM and EmbeddingGemma 2 share (page_lock.dart).
 

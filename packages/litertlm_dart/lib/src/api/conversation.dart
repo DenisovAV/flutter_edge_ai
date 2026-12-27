@@ -160,7 +160,7 @@ final class Conversation {
   /// `sendMessage`/`sendMessageAsync`/`sendMessageStream` (Conversation.kt,
   /// Conversation.swift), sent with each round of the message, tool rounds
   /// included, as both do. On the web it is refused ([UnsupportedError]):
-  /// `@litert-lm/core` takes an output cap per conversation only
+  /// `@litert-lm/core` 0.20.0 takes an output cap per conversation only
   /// (`SessionConfig.maxOutputTokens`).
   ///
   /// When the conversation runs tool calls itself
@@ -856,7 +856,7 @@ final class Conversation {
   /// `litert_lm_conversation_render_message_to_string`, which takes no template
   /// variables: Kotlin's `extraContext` argument has no C API counterpart, so
   /// it is not here. Where conversations share one native conversation by
-  /// replay, and on the web (`@litert-lm/core` has no render call), an
+  /// replay, and on the web (`@litert-lm/core` 0.20.0 has no render call), an
   /// [UnsupportedError].
   Future<String> renderMessageIntoString(Message message) =>
       _state((s) => s.renderMessage(jsonEncode(messageJson(message))));

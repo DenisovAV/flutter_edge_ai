@@ -17,6 +17,8 @@ typedef LiteRtLmConstrainedDecodingRow = ({
 });
 
 /// Rows that passed the discriminating structured-output integration suite.
+/// The runs named in the comments below were on native-v0.19.0-a
+/// (LiteRT-LM 0.19), 2026-11-06.
 ///
 /// Enabling another host is deliberately a one-line addition after its run.
 const liteRtLmConstrainedDecodingRows = <LiteRtLmConstrainedDecodingRow>{

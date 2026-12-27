@@ -40,14 +40,15 @@ const thoughtChunkPrefix = '<|channel>thought\n';
 ///
 /// A conversation whose generation was cancelled mid-turn answers every later
 /// message with nothing — zero chunks in about a millisecond, on every turn
-/// after. So the first turn after a stop first rewinds the conversation to
-/// before the stopped turn and puts that turn back, partial reply included
-/// ([ConversationHandle.rewindStoppedTurn]): the model keeps everything, images
-/// and audio too. Where it cannot — on the NPU, whose executor rolls back one
-/// token at most, on a model with linear attention state, which a rewind cannot
-/// restore, or on a libLiteRtLm without the rewind — it replaces the
-/// conversation with a new one seeded with the history this handle records, as
-/// a `messages_json` preface, including image and audio parts.
+/// after, measured on native 0.16.0 through 0.17.1. So the first turn after a
+/// stop first rewinds the conversation to before the stopped turn and puts that
+/// turn back, partial reply included ([ConversationHandle.rewindStoppedTurn]):
+/// the model keeps everything, images and audio too. Where it cannot — on the
+/// NPU, whose executor rolls back one token at most, on a model with linear
+/// attention state, which a rewind cannot restore, or on a libLiteRtLm without
+/// the rewind — it replaces the conversation with a new one seeded with the
+/// history this handle records, as a `messages_json` preface, including image
+/// and audio parts.
 ///
 /// A turn native ended `context_full` (§23: its input did not fit what the
 /// window has left) leaves the conversation failing every later send. The next

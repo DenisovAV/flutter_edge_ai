@@ -196,8 +196,8 @@ bool keepLastSendAfter(NativeTurnEnd how, NativeLastTurnEnd? end) =>
     how == NativeTurnEnd.cancelled || end == NativeLastTurnEnd.contextFull;
 
 /// The turn end to expose when `send_message_stream` itself returned an error.
-/// Preserve native's record: LiteRT-LM can append a message to its history
-/// before media conversion fails, so a `failed` start must rebuild the
+/// Preserve native's record: LiteRT-LM 0.19 can append a message to its
+/// history before media conversion fails, so a `failed` start must rebuild the
 /// conversation even though no stream task was started. A failure with no
 /// record is a refusal before native accepted a turn.
 @visibleForTesting
@@ -458,11 +458,11 @@ StoppedTurnRewind stoppedTurnRewindOutcome(
 /// routes every per-conversation native call through the client's private
 /// `_…On(conv, …)` methods.
 ///
-/// Several handles can be live on one engine (on the NPU with every KV buffer
-/// saved at a switch), and native generation is serialized by the client's
-/// lock. Where several live conversations were not verified, `openSession`
-/// sessions use the virtual-session multiplexer instead, which rebuilds one
-/// shared conversation seeded with the active session's history.
+/// Several handles can be live on one engine (from LiteRT-LM 0.19; on the NPU
+/// with every KV buffer saved at a switch), and native generation is serialized
+/// by the client's lock. Where several live conversations were not verified,
+/// `openSession` sessions use the virtual-session multiplexer instead, which
+/// rebuilds one shared conversation seeded with the active session's history.
 ///
 /// Lifetime contract: the caller must call [close] when done. The owning
 /// client closes any remaining handles on [LiteRtLmFfiClient.shutdown].
@@ -994,10 +994,10 @@ const sendMessageStreamOffMainIsolateForTest = _sendMessageStreamOffMainIsolate;
 /// `litert_lm_conversation_wait_until_done` on a spawned isolate: it returns
 /// once native has ended every task it still runs on the conversation, which
 /// after a reply with a thought is the prefill that puts the reply back into
-/// the KV cache without it, so on the calling isolate it would block the UI for
-/// as long as that prefill. The conversation is the caller's, kept alive until
-/// this returns. Returns the status and LiteRT-LM's last error on a failure
-/// (thread-local, so read here).
+/// the KV cache without it (LiteRT-LM v0.20.0 and later), so on the calling
+/// isolate it would block the UI for as long as that prefill. The conversation
+/// is the caller's, kept alive until this returns. Returns the status and
+/// LiteRT-LM's last error on a failure (thread-local, so read here).
 Future<({int code, String? message})> waitUntilDoneOffMainIsolate({
   required int conversationAddr,
   required LiteRtLmLibrary library,
@@ -3372,16 +3372,16 @@ class LiteRtLmFfiClient {
       );
       try {
         // Sampler params go to every backend, NPU included. The NPU executor
-        // (LlmLiteRtNpuCompiledModelExecutor) stores sampler_params_ and never
-        // reads it: every Decode() path calls ApplyGreedySampling, a plain
-        // argmax. Sending them is harmless and correct the day upstream
-        // implements NPU sampling; the warning below (noteNpuSampling) tells
-        // the caller they did not take effect.
+        // (LlmLiteRtNpuCompiledModelExecutor, traced at v0.16.0) stores
+        // sampler_params_ and never reads it: every Decode() path calls
+        // ApplyGreedySampling, a plain argmax. Sending them is harmless and
+        // correct the day upstream implements NPU sampling; the warning below
+        // (noteNpuSampling) tells the caller they did not take effect.
         //
         // The type is always TopP, with top_k passed as a hint, which native
-        // honours: the CPU sampler factory rejects TOP_K and GREEDY
-        // (sampler_factory.cc), so a bundle declaring either is sent as TOP_P
-        // too.
+        // honours: at v0.18.0 the CPU sampler factory rejects TOP_K and
+        // GREEDY (sampler_factory.cc), so a bundle declaring either is sent as
+        // TOP_P too.
         final samplerParams = createLiteRtLm<LiteRtLmSamplerParams>(
           'litert_lm_sampler_params_create',
           (out) => b.litert_lm_sampler_params_create(
@@ -3430,7 +3430,7 @@ class LiteRtLmFfiClient {
         // independent of the engine's context window (maxTokens / KV-cache).
         // This is what callers usually want when they say "limit the response
         // length". Sent on every backend, NPU included (accepted and honoured
-        // on the Intel Lunar Lake NPU).
+        // on the Intel Lunar Lake NPU, native-v0.16.0, 2026-08-15).
         if (maxOutputTokens != null) {
           check(
             'litert_lm_session_config_set_max_output_tokens',
@@ -4933,12 +4933,12 @@ class LiteRtLmFfiClient {
 
   /// Waits, on a spawned isolate, until native has ended every task it still
   /// runs on [conv] after a completed turn [turn]
-  /// (`litert_lm_conversation_wait_until_done`, [waitUntilDoneOff]). A reply
-  /// with channel content (a thought) is put back into the KV cache without it
-  /// by a prefill that runs in the background after the reply's final chunk;
-  /// until it ends the token count and the benchmark record move, and the next
-  /// send waits for it. Run before the turn ends, the lock still held, so the
-  /// turn's stream ends settled.
+  /// (`litert_lm_conversation_wait_until_done`, [waitUntilDoneOff]). Since
+  /// LiteRT-LM v0.20.0 a reply with channel content (a thought) is put back
+  /// into the KV cache without it by a prefill that runs in the background
+  /// after the reply's final chunk; until it ends the token count and the
+  /// benchmark record move, and the next send waits for it. Run before the turn
+  /// ends, the lock still held, so the turn's stream ends settled.
   ///
   /// Never throws. A wait that fails leaves the conversation in a state
   /// nothing can tell (the refill may still run, or the KV cache lack the
@@ -5262,9 +5262,9 @@ class LiteRtLmFfiClient {
   /// was just cancelled, while a third streamed: its reply ended with a final
   /// chunk, equal to a run without the delete, and it answered a follow-up — on
   /// macOS CPU and Metal, Adreno 830, Mali-G715, a Tesla T4, Arc B390 and Arc
-  /// 140V, and the Qualcomm, Google Tensor and Intel NPUs. The conversation
-  /// deleted here has no operation of its own running: the delete waits for
-  /// that ([NativeTurns.release]).
+  /// 140V, and the Qualcomm, Google Tensor and Intel NPUs (native-v0.19.0-a).
+  /// The conversation deleted here has no operation of its own running: the
+  /// delete waits for that ([NativeTurns.release]).
   void _deleteConversation(Pointer<LiteRtLmConversation> conv) {
     // Drop liveness first so any onCancel that races this teardown no-ops in
     // [_cancelOn] rather than dereferencing the pointer we are about to free.

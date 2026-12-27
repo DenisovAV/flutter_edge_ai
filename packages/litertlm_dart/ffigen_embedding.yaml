@@ -1,6 +1,6 @@
 # Bindings for the LiteRT-LM EmbeddingEngine, ModelInfo and error-reporter C API
-# (the EmbeddingGemma 2 `.litertlm` pass, R5 §4.10-§4.11). A second config,
-# separate from ffigen.yaml (the inference calls), over the same headers.
+# (the EmbeddingGemma 2 `.litertlm` pass). A second config, separate from
+# ffigen.yaml (the inference calls), over the same headers.
 #
 # Input: native/litert_lm/include/c/, upstream LiteRT-LM's `c/` headers copied
 # verbatim at the pinned tag v0.21.0 (a38b9962; C API 1.2), plus the two

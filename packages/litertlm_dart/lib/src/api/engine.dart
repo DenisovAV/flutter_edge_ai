@@ -87,7 +87,7 @@ int contextTokensFor(
 
 /// The context window LiteRT-LM creates an engine with when it is given none:
 /// the bundle's `LlmMetadata.max_num_tokens` ([declared]), else 4096; a
-/// declared value above 4096 on a GPU off Apple is 4096 (LiteRT-LM's
+/// declared value above 4096 on a GPU off Apple is 4096 (LiteRT-LM v0.19.1
 /// `EngineSettings::MaybeUpdateAndValidate`, the C API passing no prompt hint).
 /// A compiled model's executor can still lower it to its KV cache
 /// (`ClampMaxNumTokens`), which only the engine reports, after a prefill.
@@ -163,8 +163,9 @@ typedef GpuActivationDecision = ({
 /// [family] is the bundle's `llm_model_type`; [declaresActivation] whether it
 /// declares a type (null: unread). Null leaves the bundle's own.
 ///
-/// Android included: at 3,459 and 4,029 prompt tokens float16 copied 1 and 0 of
-/// 8 records right on a Galaxy S25 Ultra, float32 8 and 7.
+/// Android included since litertlm_dart 0.20.0+4 (native-v0.20.0-a): at 3,459
+/// and 4,029 prompt tokens float16 copied 1 and 0 of 8 records right on a
+/// Galaxy S25 Ultra, float32 8 and 7.
 ({ActivationDataType? type, GpuActivationReason? reason}) gpuActivationFor({
   required LlmModelFamily? family,
   required bool? declaresActivation,
@@ -698,9 +699,9 @@ final class Engine {
     );
     final maxTokens = resolved.context;
 
-    // Integer activations on the GPU: LiteRT-LM creates the engine and decodes
-    // nonsense for the float bundles measured (Gemma 4 E2B and FunctionGemma
-    // 270M on Metal), with no error to pass on.
+    // Integer activations on the GPU: LiteRT-LM 0.20.0 creates the engine and
+    // decodes nonsense for the float bundles measured (Gemma 4 E2B and
+    // FunctionGemma 270M on Metal, native-v0.20.0), with no error to pass on.
     final asked = config.activationDataType;
     if (kind == BackendKind.gpu &&
         (asked == ActivationDataType.int16 ||

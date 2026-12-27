@@ -15,8 +15,9 @@ const samplerTypeTopP = 2;
 /// silently ignored.
 ///
 /// Upstream counts thinking tokens against the `maxOutputTokens` budget on
-/// models that emit them, matching the native FFI behaviour. Vision and audio are the
-/// engine's (its `visionBackend` and `audioBackend`), not the session's.
+/// models that emit them, matching the native FFI behaviour. Vision and audio
+/// are the engine's (its `visionBackend` and `audioBackend`), not the
+/// session's.
 Map<String, Object> webSessionConfig(
   Sampler sampling, {
   int? maxOutputTokens,

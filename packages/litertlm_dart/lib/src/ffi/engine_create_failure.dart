@@ -79,12 +79,13 @@ final _compiledModelFailure = RegExp(r'^\s*INTERNAL\b');
 ///
 /// On a GPU engine loaded at float32 ([activationDataType] 0), a failure inside
 /// the compiled model is named as possibly the float32 activations' (Adreno 8xx
-/// can fail at the first token with "Invalid work group size", LiteRT-LM
-/// #4825), with how to load at float16 or on the CPU. [gpuActivationReason] is
-/// why the engine chose float32, null when the caller asked for it. On
-/// [android], such a failure at any other activation type is named as LiteRT's
-/// GPU kernels exceeding the work-group limits of some Adreno GPUs (Adreno 610
-/// at float16, LiteRT #12075), with the CPU as the way out.
+/// failed at the first token with "Invalid work group size" before
+/// litertlm_dart 0.20.0+4, LiteRT-LM #4825), with how to load at float16 or on
+/// the CPU. [gpuActivationReason] is why the engine chose float32, null when
+/// the caller asked for it. On [android], such a failure at any other
+/// activation type is named as LiteRT's GPU kernels exceeding the work-group
+/// limits of some Adreno GPUs (Adreno 610 at float16, LiteRT #12075), with the
+/// CPU as the way out.
 String streamFailureMessage({
   required String nativeError,
   required String? backend,

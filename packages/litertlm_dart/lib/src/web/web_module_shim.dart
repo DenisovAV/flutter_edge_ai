@@ -38,8 +38,8 @@ class LiteRtLmWebModuleError extends StateError {
 }
 
 /// The refusal of a page without `window.litertLm`. [legacyPage]: the page
-/// still sets the separate globals of an older litertlm_dart's shim
-/// (`window.Engine`, `window.EmbeddingEngine`). [what]: what
+/// still sets the separate globals of the shim of litertlm_dart 0.19.1+4 and
+/// earlier (`window.Engine`, `window.EmbeddingEngine`). [what]: what
 /// `window.litertLm` is when it is set but is not an object, null when it is
 /// not set.
 String liteRtLmWebModuleMissingMessage({

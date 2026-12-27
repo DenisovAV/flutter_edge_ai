@@ -11,9 +11,10 @@
 // ends the turn with `finish_reason: "stop"`) on 5 of 8 seeds and under
 // greedy decoding on 0.20.0 and on the nightly. The same result sent as user
 // text, `Tool <name> returned: <JSON>` (with or without a call id), got a
-// reply on all 8 seeds and under greedy decoding (seed 1 calls the tool
-// again). No runtime this release drives answers the tool message reliably,
-// so every tool message goes as text, with no version gate.
+// reply on all 8 seeds and under greedy decoding on 0.19.0, 0.20.0 and the
+// nightly (seed 1 calls the tool again). No runtime this release drives answers
+// the tool message reliably, so every tool message goes as text, with no
+// version gate.
 //
 // Pure Dart, so the text is tested on the VM;
 // web_conversation_handle.dart applies it to every tool message.
@@ -22,7 +23,7 @@ library;
 import 'dart:convert';
 
 /// The text one tool response goes as: `Tool <name> returned: <JSON>`, the
-/// form the runtime answers; with a call [id],
+/// form answered on 0.19.0, 0.20.0 and the nightly; with a call [id],
 /// `Tool <name> (call <id>) returned: <JSON>`. [response] is written as
 /// JSON, a string one quoted.
 String webToolResponseText(String name, Object? response, {String? id}) =>

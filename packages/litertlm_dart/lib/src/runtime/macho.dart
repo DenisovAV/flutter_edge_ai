@@ -37,7 +37,8 @@ int machOHeaderAndCommandsLength(Uint8List header) {
 }
 
 /// The most load-command bytes [machOHeaderAndCommandsLength] accepts: a
-/// read is sized by it, and libLiteRtLm's are under 4 KB.
+/// read is sized by it, and libLiteRtLm's are under 4 KB (3,856 bytes in
+/// native-v0.19.1-c).
 const machOMaxCommandsSize = 1 << 20;
 
 void _checkMagic(Uint8List bytes) {

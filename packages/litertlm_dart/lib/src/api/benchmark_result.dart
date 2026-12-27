@@ -27,8 +27,8 @@ final class LlmBenchmarkResult {
   });
 
   /// The engine's load as LiteRT-LM timed it (its `total_init_time`), the
-  /// number Gallery reports; [Duration.zero] when it reported none. It covers
-  /// the engine creation only.
+  /// number Gallery reports; [Duration.zero] when it reported none. From
+  /// LiteRT-LM 0.20 it covers the engine creation only.
   final Duration initTime;
 
   /// `Engine.create` measured in Dart from its turn among the process's
@@ -38,8 +38,8 @@ final class LlmBenchmarkResult {
 
   /// LiteRT-LM's `GetTimeToFirstToken`: the duration of the session's first
   /// prefill turn plus its first decode turn's duration divided by that turn's
-  /// tokens (LiteRT-LM's `runtime/engine/io_types.cc`). The prompt template,
-  /// tokenization and the Dart stream are not in it.
+  /// tokens (LiteRT-LM v0.19.1 `runtime/engine/io_types.cc`). The prompt
+  /// template, tokenization and the Dart stream are not in it.
   final Duration timeToFirstToken;
 
   /// From the start of the engine's creation to the end of the first decode

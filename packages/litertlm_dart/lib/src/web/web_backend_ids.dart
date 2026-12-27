@@ -98,8 +98,8 @@ final class LiteRtLmWebBackendIds {
   final int gpu;
 
   /// `Backend.GPU_ARTISAN`: what the runtime reports for a Gemma 4 web or
-  /// GPU export asked for the GPU: the same WebGPU, through the runtime's
-  /// legacy executor.
+  /// GPU export asked for the GPU (0.18.0 to 0.20.0, measured): the same
+  /// WebGPU, through the runtime's legacy executor.
   final int gpuArtisan;
 
   /// The id this release sends for [backend].

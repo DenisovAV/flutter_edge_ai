@@ -8,9 +8,10 @@
 // and carries Dart's `print`. LiteRt.dll, LiteRtLm.dll, StreamProxy.dll, the
 // WebGPU accelerator and the samplers each link the C runtime statically, and a
 // static C runtime copies the standard handles once, when its DLL loads:
-// LiteRT-LM's whole log (absl, LiteRT's logger, TFLite's) would go to the
-// parent's console, not to err.log. Repointing the standard handles before the
-// first of them loads sends it where the app's own output goes.
+// LiteRT-LM's whole log (absl, LiteRT's logger, TFLite's) went to the parent's
+// console, not to err.log (Panther Lake, native-v0.18.0-f). Repointing the
+// standard handles before the first of them loads sends it where the app's own
+// output goes.
 import 'dart:ffi';
 import 'dart:io';
 

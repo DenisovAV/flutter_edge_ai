@@ -25,8 +25,9 @@
 //   does not wait for it.
 // - `maxInputLength: 1024` (the runtime's own default), WebGPU for the text
 //   and the vision tower. The CPU (WebAssembly) path of `@litert-lm/core`
-//   loads the EmbeddingGemma 2 bundles but is far too slow to use: 110-225 s
-//   to load and 9-12 s per short text (web_eg2_test.dart). WebGPU loads them,
+//   0.20.0 loads the EmbeddingGemma 2 bundles but is far too slow to use:
+//   110-225 s to load and 9-12 s per short text (web_eg2_test.dart,
+//   2026-11-25). WebGPU loads them,
 //   and its vectors match the native CPU goldens (text cos >= 0.9948, images
 //   >= 0.9976, no NaN or zero vector), so WebGPU is the backend, the CPU
 //   refused for speed rather than ability — and there is no CPU fallback.
@@ -39,8 +40,9 @@
 //   per image. The web runtime has no ModelInfo, so whether the bundle HAS a
 //   vision encoder is read from its container header, as for audio below,
 //   and the load error names the bundle that embeds images.
-//   `EmbeddingEngine.create` creates the 270m with a vision tower and only
-//   the first image fails, so the header is what refuses it.
+//   `EmbeddingEngine.create` of 0.19.0 and 0.20.0 creates the 270m with a
+//   vision tower and only the first image fails, so the header is what
+//   refuses it.
 // - The audio tower is created only when audio is declared (`audioBackend`
 //   unset = audio disabled), on WebGPU like the rest (see
 //   [liteRtLmWebAudioBackend] for the measurement behind it). Whether the
@@ -92,9 +94,9 @@ import 'web_runtime_version.dart';
 /// The `@litert-lm/core` backends the pass can ask for (`Backend.CPU`,
 /// `Backend.GPU`).
 enum LiteRtLmWebBackend {
-  /// XNNPack on WebAssembly. `@litert-lm/core` loads the EmbeddingGemma 2
-  /// bundles on it, but takes 110-225 s to load and 9-12 s per short text;
-  /// for measurement only.
+  /// XNNPack on WebAssembly. `@litert-lm/core` 0.20.0 loads the
+  /// EmbeddingGemma 2 bundles on it, but takes 110-225 s to load and 9-12 s
+  /// per short text; for measurement only.
   cpu,
 
   /// WebGPU: the default, and the backend the EmbeddingGemma 2 bundles load
@@ -553,8 +555,9 @@ final class LiteRtLmWebEmbedder {
       // From the container, before any engine exists, one read for both
       // towers. Audio: describe() has asked already; this is the backstop
       // for an embedder built another way. Images: the header decides, as
-      // ModelInfo does natively; `EmbeddingEngine.create` creates a vision
-      // tower the bundle lacks (the 270m).
+      // ModelInfo does natively; `EmbeddingEngine.create` of 0.19.0 and
+      // 0.20.0 creates a vision tower the bundle lacks (measured on the
+      // 270m).
       if (audio || images) {
         final types = await _modelTypes(
           _config.runtime,
@@ -802,9 +805,9 @@ final class LiteRtLmWebEmbedder {
           'the page\'s @litert-lm/core WebAssembly module has 4 GB of memory, '
           'and the vision encoder does not fit in it next to an LLM such as '
           'Gemma 4 E2B.';
-      // The CPU path is selected only by the drive suite's record. It loads
-      // the EmbeddingGemma 2 bundles, so a failure on the CPU is something
-      // else, and the hint only says where they run.
+      // The CPU path is selected only by the drive suite's record. 0.20.0
+      // loads the EmbeddingGemma 2 bundles there (measured), so a failure on
+      // the CPU is something else, and the hint only says where they run.
       const cpuHint =
           '. The CPU (WebAssembly) path of $liteRtLmWebRuntime is for '
           'measurement only (it loads the EmbeddingGemma 2 .litertlm bundles '

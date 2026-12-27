@@ -276,7 +276,7 @@ extension type JsLiteRtLmEngine._(JSObject _) implements JSObject {
     JSObject config,
   );
 
-  /// `Engine.createSession(sessionConfig?)`.
+  /// `Engine.createSession(sessionConfig?)` (0.20.0).
   external JSPromise<JsLiteRtLmSession> createSession(JSObject config);
 
   /// Frees the engine; a Promise in the published typings (await it with
@@ -297,16 +297,16 @@ extension type JsLiteRtLmConversation._(JSObject _) implements JSObject {
   /// cancelled", also when nothing was in flight. [close] still works.
   external void cancel();
 
-  /// The conversation's completed exchanges, without its preface: a
-  /// cancelled turn is not in it. A user message sent as a string comes back
-  /// with its content as that string, and an image or audio part's bytes as
-  /// `blob: {bytes: [...]}`.
+  /// The conversation's completed exchanges, without its preface (0.18.0 to
+  /// 0.20.0, measured): a cancelled turn is not in it. A user message sent as
+  /// a string comes back with its content as that string, and an image or
+  /// audio part's bytes as `blob: {bytes: [...]}` (0.19.0 and 0.20.0).
   external JSPromise<JSArray<JSObject>> getHistory();
 
   /// The conversation's token count. It runs on the engine's executor mutex,
   /// as a generation does, so it resolves only once the generation in flight
   /// has left the module: a stream that rejected may still be inside it
-  /// (the runtime may reject from the chunk callback, before
+  /// (0.18.0 and 0.19.0 reject from the chunk callback, before
   /// `waitUntilDone`).
   external JSPromise<JSNumber> getTokenCount();
 
@@ -314,11 +314,11 @@ extension type JsLiteRtLmConversation._(JSObject _) implements JSObject {
   external JSAny? close();
 
   /// A copy of the conversation, independent of it from then on: its
-  /// history and state (`Conversation.clone()`).
+  /// history and state (`Conversation.clone()`, 0.20.0).
   external JSPromise<JSObject> clone();
 }
 
-/// A `Session` the runtime created (`session.d.ts`): text prefill
+/// A `Session` the runtime created (0.20.0's `session.d.ts`): text prefill
 /// and whole-reply decode, no streaming.
 extension type JsLiteRtLmSession._(JSObject _) implements JSObject {
   external JSPromise<JSAny?> runPrefill(JSArray<JSString> inputs);

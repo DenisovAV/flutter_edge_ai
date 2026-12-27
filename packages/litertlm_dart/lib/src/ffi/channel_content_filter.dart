@@ -4,9 +4,9 @@
 /// attention state ([linearAttentionState] false; null, unread, counts as
 /// cannot rewind).
 ///
-/// LiteRT-LM strips it eagerly: as soon as a reply that carries a channel
-/// completes (a thought; Gemma 4 26B emits one even with thinking off), it
-/// rewinds the session to the checkpoint taken before the reply and prefills
+/// LiteRT-LM (from 0.19) strips it eagerly: as soon as a reply that carries a
+/// channel completes (a thought; Gemma 4 26B emits one even with thinking off),
+/// it rewinds the session to the checkpoint taken before the reply and prefills
 /// the reply again without it (`Conversation::RewindAndGetInputDataVector`).
 /// That rewind spans the whole reply, and the NPU executor rolls back one token
 /// at most (`LlmLiteRtNpuCompiledModelExecutor::SetCurrentStep`: "only supports
@@ -19,9 +19,9 @@
 /// thought of a reply that only called a tool, before the turn continues with
 /// the tool's result, where Hugging Face's Gemma 4 template keeps the thoughts
 /// of the turn in progress. Without that thought, Gemma 4 E2B with thinking on
-/// called the same tool again (`show_alert` greedy: four times, then the round
-/// limit; tool cases on Metal, sampled: 4 of 54 replies vs 1 of 54 with the
-/// filter off).
+/// called the same tool again (LiteRT-LM 0.20.0, `show_alert` greedy: four
+/// times, then the round limit; tool cases on Metal, sampled: 4 of 54 replies
+/// vs 1 of 54 with the filter off).
 ///
 /// The cost where the filter is off: the thoughts stay in the native KV cache
 /// while core's history and the replay record only the visible reply, so a

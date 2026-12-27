@@ -32,18 +32,19 @@ const liteRtLmNativeAbis = {
 /// on Metal (ten golden texts): FP16 activations. The measurements below are
 /// from earlier native builds.
 ///
-/// - Linux x64, the 270m, ten golden texts, on a Tesla T4 (Vulkan): 32-64 ms
-///   per embedding vs 232-308 ms on its CPU; min cos
-///   0.997 to the CPU vectors, and to Sentence Transformers fp32
-///   0.9765-0.9767 vs 0.9763 on CPU. The adapter is Dawn's choice: with no
+/// - Linux x64, from litertlm 1.19.0 (2026-10-22): the 270m, ten golden
+///   texts, on a Tesla T4 (Vulkan): 32-64 ms per embedding vs 232-308 ms on
+///   its CPU; min cos 0.997 to the CPU vectors, and to Sentence Transformers
+///   fp32 0.9765-0.9767 vs 0.9763 on CPU. The adapter is Dawn's choice: with no
 ///   GPU driver loaded, Linux ran it on Mesa's llvmpipe (software Vulkan),
 ///   reported as gpu, 37-48 s per load, and a ~900-token text failed there
 ///   with DEADLINE_EXCEEDED.
-/// - Windows x64: the 270m on the GPU on Panther Lake (Arc B390) and Lunar
-///   Lake (Arc 140V), C probe over the shipped archive.
-/// - macOS arm64: the 270m and 740m text towers on Metal, 24 ms per
-///   embedding, ML Drift caches written (C probe), and the pass on Metal
-///   through this package.
+/// - Windows x64, from native-v0.19.0-a (LiteRT-LM 0.19, 2026-11-04): the
+///   270m on the GPU on Panther Lake (Arc B390) and Lunar Lake (Arc 140V), C
+///   probe over the shipped archive.
+/// - macOS arm64, from LiteRT-LM 0.19 (2026-11-04): the 270m and 740m text
+///   towers on Metal, 24 ms per embedding, ML Drift caches written (C probe),
+///   and the pass on Metal through this package.
 ///
 /// Only the text tower runs on the GPU: on the 440m and 740m the pass names
 /// their vision and audio towers cpu (`readLiteRtLmMediaTowers`), not yet
@@ -78,10 +79,10 @@ enum LiteRtLmEg2Bundle {
 /// Which generic EmbeddingGemma 2 bundles have run with their text tower on
 /// the GPU of each [liteRtLmEmbeddingGpuAbis] host; a `gpu` request for any
 /// other is refused there, naming the missing run. Linux x64: all three
-/// (measured on the 270m; the others run the same text tower with their
-/// media towers on CPU). Windows x64: the 270m on Panther Lake and Lunar
-/// Lake. macOS: the 270m and the 740m text towers on Metal (a C probe, and
-/// both through this pass).
+/// since litertlm 1.19.0 (measured on the 270m; the others run the same text
+/// tower with their media towers on CPU). Windows x64: the 270m on Panther
+/// Lake and Lunar Lake (native-v0.19.0-a, 2026-11-04). macOS: the 270m and the
+/// 740m text towers on Metal (a C probe, and both through this pass).
 const liteRtLmEmbeddingGpuMeasured = <String, Set<LiteRtLmEg2Bundle>>{
   'linux_x64': {
     LiteRtLmEg2Bundle.text270m,
@@ -98,9 +99,10 @@ const liteRtLmEmbeddingGpuMeasured = <String, Set<LiteRtLmEg2Bundle>>{
 /// The [liteRtLmEmbeddingGpuAbis] hosts where an EmbeddingGemma 2 vision tower
 /// has run on the GPU beside a GPU text tower (`visionBackend: gpu`; LiteRT-LM
 /// leaves the tower's own backend unset and runs it on the main one). macOS
-/// arm64: the 740m on an M5 Pro (Metal, macOS 27.0.1, native-v0.21.0): four
-/// sample images in 51-65 ms each against 606-797 ms with the vision tower
-/// on the CPU beside it, image cos 0.9974-0.9989 to the all-CPU 740m.
+/// arm64: the 740m on an M5 Pro (Metal, macOS 27.0.1,
+/// native-v0.21.0-dev.20261214, 2026-12-15): four sample images in 51-65 ms
+/// each against 606-797 ms with the vision tower on the CPU beside it, image
+/// cos 0.9974-0.9989 to the all-CPU 740m.
 /// Elsewhere the vision tower runs on the CPU beside a GPU text tower and a
 /// GPU one is refused until it is measured there.
 const liteRtLmEmbeddingGpuVisionAbis = {'macos_arm64'};
@@ -109,6 +111,7 @@ const liteRtLmEmbeddingGpuVisionAbis = {'macos_arm64'};
 /// bundle is refused with an `EmbeddingLoadException`
 /// (`liteRtLmEmbeddingGpuRefusal`) instead of running anywhere: a host whose
 /// GPU path ends the process, which no Dart code can catch, so the request is
-/// refused rather than run on the CPU (the app asked for the GPU). Empty: no
-/// host's GPU path does that on the pinned native build.
+/// refused rather than run on the CPU (the app asked for the GPU). Empty since
+/// native-v0.19.0-a, on which the Windows x64 GPU load that ended the process
+/// on native-v0.18.0-h (an access violation in `webgpu_dawn.dll`) runs.
 const liteRtLmEmbeddingGpuRefusedAbis = <String>{};

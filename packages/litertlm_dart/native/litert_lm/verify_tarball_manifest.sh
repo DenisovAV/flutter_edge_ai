@@ -79,7 +79,7 @@ INTENTIONAL_DROPS=(
   "ios_arm64:libLiteRtMetalAccelerator.dylib"
   "ios_sim_arm64:libLiteRtMetalAccelerator.dylib"
   "macos_arm64:libLiteRtMetalAccelerator.dylib"
-  # native-v0.20.0 (decision D1): the Metal accelerator companion is gone.
+  # native-v0.20.0: the Metal accelerator companion is gone.
   # LiteRT-LM v0.20.0 removed the prebuilt it was renamed from (c57b9ae0), and
   # libLiteRtLm has linked a static Metal accelerator since v0.19.0, which
   # LiteRT's gpu_registry registers before it looks for any library.

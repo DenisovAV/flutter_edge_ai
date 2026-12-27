@@ -4,8 +4,8 @@
 //
 // The task prefix belongs to the TEXT part only: a media part is the encoded
 // file, byte for byte. The order is fixed — text, then the images in order,
-// then audio — so that an input carrying several of them (P3) always produces
-// the same request.
+// then audio — so that an input carrying several of them always produces the
+// same request.
 
 import 'dart:convert';
 import 'dart:typed_data';

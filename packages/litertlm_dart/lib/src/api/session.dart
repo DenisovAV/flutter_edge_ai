@@ -120,8 +120,8 @@ abstract interface class SessionHandle {
 /// takes text only in a session: an image or audio input is refused before
 /// native with its reason ("Image must be preprocessed before being used in
 /// SessionAdvanced", `session_utils.cc`); a conversation takes them. On the web
-/// `@litert-lm/core`'s `Session` takes text only too and decodes whole replies:
-/// [generateContentStream] is an [UnsupportedError] there.
+/// `@litert-lm/core` 0.20.0's `Session` takes text only too and decodes whole
+/// replies: [generateContentStream] is an [UnsupportedError] there.
 ///
 /// A session that was cancelled ([cancelProcess], or a cancelled
 /// [generateContentStream] subscription) is done: LiteRT-LM neither supports

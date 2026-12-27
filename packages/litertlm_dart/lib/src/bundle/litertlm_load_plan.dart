@@ -64,7 +64,7 @@ typedef LiteRtLmLoadPlan = ({
   /// with why (the text model's declared `backend_constraint`, or a bundle
   /// compiled for an NPU), for the notice that the requested backend is not
   /// tried. An NPU left out because this device cannot reach it is not here:
-  /// `initializeFfiRuntime` words that reason from the host.
+  /// the adapter words that reason from the host.
   Map<BackendKind, String> dropped,
 
   /// Whether the text model runs on LiteRT-LM's GPU artisan executor
@@ -295,7 +295,7 @@ LiteRtLmLoadPlan planLiteRtLmLoad({
       throw NpuDispatchUnavailableException(needs);
     }
     // A generic bundle with a fallback: the NPU is dropped and the rest is
-    // tried; the caller says so (initializeFfiRuntime's notice).
+    // tried; the caller says so (the backend fallback's notice).
     textBackends = rest;
   }
 

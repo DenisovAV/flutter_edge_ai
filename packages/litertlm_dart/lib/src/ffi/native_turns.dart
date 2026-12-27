@@ -18,9 +18,9 @@ class LiteRtLmTurnCancelledException implements Exception {
 }
 
 /// A turn ended by closing its session or model before anyone asked to stop
-/// it (B90): a [StateError], so a consumer of `getResponseAsync` sees one,
-/// and a type of its own, so the session's `startTurn` can report the close
-/// as `TurnEnd.closed` and end the text cleanly instead.
+/// it: a [StateError], so a consumer of `getResponseAsync` sees one, and a
+/// type of its own, so the session's `startTurn` can report the close as
+/// `TurnEnd.closed` and end the text cleanly instead.
 class LiteRtLmTurnClosedException extends StateError {
   LiteRtLmTurnClosedException()
     : super(
@@ -75,10 +75,11 @@ class NativeTurn {
   bool deleteWhenEnded = false;
 
   /// The streamed send's end-of-turn chunk has arrived: the reply is complete,
-  /// and what native still runs on the conversation (a reply with a thought is
-  /// put back into the KV cache without it) is the turn settling. A stop now
-  /// would cancel that refill and leave the KV cache without the reply, so no
-  /// stop reaches native and none starts the stall timer; only
+  /// and what native still runs on the conversation (since LiteRT-LM v0.20.0, a
+  /// reply with a thought is put back into the KV cache without it) is the turn
+  /// settling. A stop now would cancel that refill and leave the KV cache
+  /// without the reply, so no stop reaches native and none starts the stall
+  /// timer; only
   /// [NativeTurns.cancelForClose] still cancels.
   bool settling = false;
 

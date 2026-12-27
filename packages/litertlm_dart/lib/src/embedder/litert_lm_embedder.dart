@@ -917,7 +917,8 @@ final class LiteRtLmEmbedder {
   /// The vision tower runs on the GPU beside the GPU text tower: images
   /// declared and the tower left unnamed (`visionBackend: gpu` on a
   /// `liteRtLmEmbeddingGpuVisionAbis` host). It writes ML Drift caches of its
-  /// own (`.vision_encoder_…_mldrift_*`, at engine create, macOS).
+  /// own (`.vision_encoder_…_mldrift_*`, at engine create; macOS,
+  /// native-v0.21.0-dev.20261214).
   bool get _visionOnGpu =>
       _config.gpu &&
       !_config.visionTowerOnCpu &&

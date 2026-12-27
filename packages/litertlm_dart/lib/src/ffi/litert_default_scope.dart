@@ -20,10 +20,16 @@
 // The middle row is why this file verifies rather than trusts; the last row is
 // why opening RTLD_GLOBAL first is enough.
 //
-// The shipped `stream_proxy.c` no longer resolves anything through
-// `RTLD_DEFAULT`: the client passes it the chunk accessors of the library it
-// drives. This check stays until a device run shows that a plain open is
-// equivalent for the LLM, embedding and speech entry points.
+// The shipped `stream_proxy.c` resolves nothing through `RTLD_DEFAULT`: the
+// client passes it the chunk accessors of the library it drives, and nothing
+// else in the shipped bundle is known to need the default scope (see the
+// preload in litert_lm_client.dart). What the check still guarantees is that
+// the LiteRT-LM symbols in the default scope, if any, are those of the library
+// this package drives, not of another copy loaded first. It stays until a
+// device run shows that a plain open is equivalent for the LLM, embedding and
+// speech entry points. The error texts below still say the stream-callback ABI
+// would be wrong: that was the consequence while the shim probed the default
+// scope, and the texts are unchanged since.
 //
 // Both entry points do the raw `DynamicLibrary.open` themselves, so there is no
 // way to open the library here without the preload.
@@ -51,11 +57,13 @@ const _probeSymbol = 'litert_lm_stream_chunk_get_text';
 
 /// The address [name] resolves to through `dlsym(RTLD_DEFAULT)`, or null.
 ///
-/// `libStreamProxy.so` is dlopen'd by the Dart VM itself, so bionic files it in
-/// the VM's linker namespace and resolves its `RTLD_DEFAULT` (which is
-/// caller-namespace-relative) against the same global group this lookup walks.
-/// Moving that open to `System.loadLibrary` or a split-APK ClassLoader would
-/// break the equivalence.
+/// It answers for the namespace the preload went into: `libStreamProxy.so`,
+/// whose `stream_proxy_load_global` does the RTLD_GLOBAL open, is dlopen'd by
+/// the Dart VM itself, so bionic files it in the VM's linker namespace, and
+/// `RTLD_DEFAULT` (which is caller-namespace-relative) walks the same global
+/// group from both. Moving that open to `System.loadLibrary` or a split-APK
+/// ClassLoader would make this lookup check a different namespace from the one
+/// the preload changed.
 int? _ambientAddress(String name) {
   final p = DynamicLibrary.process();
   return p.providesSymbol(name) ? p.lookup<Void>(name).address : null;
@@ -70,7 +78,9 @@ typedef _LoadGlobalDart = Pointer<Void> Function(Pointer<Utf8>);
 /// Why the exports are, or are not, in the default search scope.
 enum _Scope {
   /// The ambient lookup and our handle-scoped lookup agree. Both being absent
-  /// counts too, so this means "agrees", not literally "is visible".
+  /// counts too: no copy in the default scope exports the accessor, and the
+  /// client refuses a library without it when it resolves the chunk
+  /// accessors. So this means "agrees", not literally "is visible".
   agrees,
 
   /// The library is loaded and exports the control symbol, but only through a
@@ -86,7 +96,8 @@ enum _Scope {
 
   /// The ambient lookup and a handle-scoped lookup of the library we are about
   /// to drive disagree: a DIFFERENT copy of the LiteRT-LM symbols is in the
-  /// default scope.
+  /// default scope, and any ambient lookup of them binds to that copy while
+  /// generation runs on ours.
   shadowed,
 
   /// libStreamProxy.so is not loadable, so the RTLD_GLOBAL preload could not
@@ -158,7 +169,8 @@ _Scope _loadAndVerify(String soname, {required String proxyFailureContext}) {
   final handleProbe = _handleAddress(lib, _probeSymbol);
   final ambientProbe = _ambientAddress(_probeSymbol);
 
-  // An agreeing "no" is still agreement.
+  // An agreeing "no" is still agreement: no other copy is in scope, and a
+  // library without the accessor is refused when the client resolves it.
   if (handleProbe == ambientProbe) return _Scope.agrees;
 
   return ambientProbe == null ? _Scope.poisoned : _Scope.shadowed;
@@ -241,7 +253,9 @@ DynamicLibrary openLiteRtLmPreferringDefaultScope(String soname) {
 }
 
 /// Opens [soname] for the `.litertlm` inference path and throws when its
-/// exports did not reach the default search scope.
+/// exports did not reach the default search scope, or another copy's did:
+/// past either, an ambient lookup of the LiteRT-LM symbols finds nothing or
+/// that other copy instead of the library generation runs on.
 DynamicLibrary openLiteRtLmRequiringDefaultScope(String soname) {
   _assertAndroid('openLiteRtLmRequiringDefaultScope');
   final scope = _loadAndVerify(
@@ -252,10 +266,11 @@ DynamicLibrary openLiteRtLmRequiringDefaultScope(String soname) {
     case _Scope.agrees:
       return DynamicLibrary.open(soname);
     case _Scope.poisoned:
-      // MUST stay an Error, not an Exception: `initializeFfiRuntime`'s
-      // backend-fallback loop in backend_preference.dart catches
-      // `on Exception`, so an Exception here would be absorbed and retried
-      // once per backend.
+      // MUST stay an Error, not an Exception: the backend fallback (core's
+      // `initializeWithBackendFallback`, which the adapter runs) takes an
+      // Exception as a failed attempt, so one here would be retried once per
+      // backend, each on the same poisoned process, and only the last
+      // attempt reported.
       throw StateError(
         '$soname is loaded but its symbols are not in the default search '
         'scope. ${_poisonedBy(soname)} Continuing would register the wrong '
@@ -269,9 +284,9 @@ DynamicLibrary openLiteRtLmRequiringDefaultScope(String soname) {
         'https://github.com/DenisovAV/flutter_edge_ai/issues/447',
       );
     case _Scope.notExported:
-      // Not a StateError by accident: initializeFfiRuntime's backend-fallback
-      // loop catches `on Exception`, so an Exception here would be swallowed
-      // and retried per backend while the real cause went unreported.
+      // Not a StateError by accident: the backend fallback takes an
+      // Exception as a failed attempt, so one here would be retried per
+      // backend while the real cause went unreported.
       throw StateError(_notExported(soname));
     case _Scope.proxyUnavailable:
       throw StateError(

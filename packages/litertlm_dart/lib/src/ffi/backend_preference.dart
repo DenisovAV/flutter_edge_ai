@@ -14,7 +14,7 @@ import 'nvidia_npu.dart' show nvidiaHostRefusal;
 ///
 /// This gate exists because `backend: "npu"` is a string the native runtime
 /// accepts WITHOUT complaint on a host that cannot honour it. Since
-/// [initializeFfiRuntime] reports the first candidate whose init did not throw,
+/// the backend fallback reports the first candidate whose init did not throw,
 /// a Mac asking for NPU got a model claiming `activeBackend == npu` —
 /// measured, on macOS, with a Gemma 4 E2B `.litertlm`.
 /// `InferenceModel.activeBackend` promises to "reflect any fallback the plugin
@@ -71,10 +71,11 @@ String? npuUnreachable(
   },
   // Windows has no probe yet. What a bundle compiled for the Intel NPU does on
   // a PC without one is not measured. (A generic bundle on a PC with no NPU
-  // passes `engine_create` and reports `npu` on LiteRT-LM's compiler-plugin
-  // path, which runs it on the CPU; such a bundle is not tried on the Intel
-  // NPU.) A probe can only be verified on Intel NPU silicon, and one guessed
-  // without it could switch off the NPU on the machines that have one.
+  // passed `engine_create` and reported `npu` on native-v0.17.1-a, on
+  // LiteRT-LM's compiler-plugin path, which runs it on the CPU; such a bundle
+  // is not tried on the Intel NPU.) A probe can only be verified on Intel NPU
+  // silicon, and one guessed without it could switch off the NPU on the
+  // machines that have one.
   NpuStack.intel => switch (operatingSystem) {
     'windows' => null,
     _ => throw StateError(
@@ -240,7 +241,8 @@ String? get _linuxQualcommNpuError => (_linuxNpuProbe ??= (
 /// Qualcomm stack ships all of it in every `android_arm64` build, so a Tensor,
 /// Exynos or Dimensity phone has the libraries in its APK and no Hexagon DSP to
 /// run them on. Offering `npu` there costs a 55.1 MiB zip extraction out of the
-/// APK into `codeCacheDir`, of which 44 MiB is the four per-SoC Skels.
+/// APK into `codeCacheDir`, of which 44 MiB is the four per-SoC Skels
+/// (measured on the native-v0.17.1 bundle).
 /// `codeCacheDir` is cache-class storage, so "Clear cache" and every app
 /// upgrade make it happen again.
 ///

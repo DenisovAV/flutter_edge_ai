@@ -250,6 +250,8 @@ void main() {
                 'type': 'object',
                 'properties': {
                   'city': {'type': 'string'},
+                  r'$ref': {'type': 'string'},
+                  r'$defs': {'type': 'integer'},
                 },
               },
             },
@@ -260,6 +262,8 @@ void main() {
         'type': 'object',
         'properties': {
           'city': {'type': 'string'},
+          r'$ref': {'type': 'string'},
+          r'$defs': {'type': 'integer'},
         },
       });
 
@@ -288,6 +292,22 @@ void main() {
       expect(
         () => convertTools([
           ToolDefinition(
+            name: 'remote',
+            description: 'd',
+            inputSchema: {
+              'type': 'object',
+              'properties': {
+                r'$ref': {r'$ref': 'https://example.com/args.json'},
+              },
+            },
+          ),
+        ]),
+        genkitError(StatusCode.invalidArgument, contains('remote')),
+      );
+
+      expect(
+        () => convertTools([
+          ToolDefinition(
             name: 'loop',
             description: 'd',
             inputSchema: {
@@ -305,6 +325,20 @@ void main() {
         ]),
         genkitError(StatusCode.invalidArgument, contains('loop')),
       );
+    });
+
+    test(r'a literal $ref property is preserved without a reference', () {
+      const schema = {
+        'type': 'object',
+        'properties': {
+          r'$ref': {'type': 'string'},
+        },
+      };
+      final tools = convertTools([
+        ToolDefinition(name: 't', description: 'd', inputSchema: schema),
+      ]);
+
+      expect(tools.single.parameters, schema);
     });
   });
 

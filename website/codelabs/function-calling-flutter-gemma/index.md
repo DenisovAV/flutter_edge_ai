@@ -82,7 +82,7 @@ call. That is the rule the loop in Step 3 exists to keep.
   6 GB of RAM. A 4 GB phone is killed by the OS rather than told no
 * Step 4 is optional and costs CPU time instead of megabytes: **Linux x86_64
   or an Apple Silicon Mac** for the whole run (Windows runs every stage but
-  `convert`), Python 3.12–3.14, and about 2.6 GB of cached Python environments.
+  `convert`), Python 3.12 or newer, and about 2.6 GB of cached Python environments.
   It is the one part of this codelab that *does* need a Hugging Face token,
   because the base checkpoint it fine-tunes is gated and the approval is
   manual — **request access before you start it**, see that step's own
@@ -610,16 +610,16 @@ It takes a Hugging Face checkpoint through LoRA fine-tuning, merges, exports to
 `.litertlm`, and bundles the result with metadata — five commands, because each
 stage fails differently and a single `run` would hide which one you are in.
 
-The commands below were run end to end on 2026-12-25 with litetune 0.13.1 from
+The commands below were run end to end on 2026-12-26 with litetune 0.13.2 from
 PyPI, on an Apple M5 Pro, on CPU. Do not use 0.11.2: on this codelab its
 `verify --scorer tool-call` stops with `failed_harness` (exit 4), because
 LiteRT-LM 0.20 no longer logs the line it used to tell a malformed
 FunctionGemma call from a runtime failure. 0.12.0 is the first release with
 the fix ([litetune #189](https://github.com/DenisovAV/litetune/pull/189)).
-0.13.1's verifier runs Google's LiteRT-LM 0.21.0 Python wheel, and its converter
+0.13.2's verifier runs Google's LiteRT-LM 0.21.0 Python wheel, and its converter
 litert-torch 0.11.1 with the 0.21.0 builder. The completed Flutter app declares
-`flutter_edge_ai_litertlm: ^1.23.0`, which on 2026-12-25, on Flutter 3.47,
-resolves to a 1.25.x and runs LiteRT-LM 0.21.0 through `litertlm_dart` 0.21.0+1;
+`flutter_edge_ai_litertlm: ^1.23.0`, which on 2026-12-26, on Flutter 3.47,
+resolves to a 1.25.x and runs LiteRT-LM 0.21.0 through `litertlm_dart` 0.21.0+2;
 the verifier's wheel is not the app's library. The source is available on
 [GitHub](https://github.com/DenisovAV/litetune).
 
@@ -659,15 +659,15 @@ Install inside that environment, not with pipx or `uv tool`: a litetune they
 put on the `PATH` can shadow this one.
 
 ```bash
-pip install litetune==0.13.1
+pip install litetune==0.13.2
 litetune --version
 ```
 
-The last line must print `litetune 0.13.1`. An earlier litetune in the same
-environment, 0.12.4 or a GitHub commit, is replaced by that `pip install`
+The last line must print `litetune 0.13.2`. An earlier litetune in the same
+environment, 0.13.1 or a GitHub commit, is replaced by that `pip install`
 without uninstalling it first. After that, each stage builds its own
 environment the first time it runs.
-**Linux, macOS or Windows**, Python 3.12–3.14: 0.13 needs 3.12 at least.
+**Linux, macOS or Windows**, Python 3.12 or newer: 0.13 needs 3.12 at least.
 `convert` specifically needs Linux x86_64 or an Apple Silicon Mac; Windows runs
 `prepare`, `tune`, `verify` and `bundle`, but not `convert`. On Linux you also
 need `libvulkan1` —
@@ -732,7 +732,7 @@ which is the model on its own as `litetune verify` also reports it, 16 and 15
 against 13. The verifier runs Google's LiteRT-LM 0.21.0
 wheel rather than the app's library, so the grammar-on number is the closest
 measurement of the app, not a run of it; the tuned `weight_only` file, opened
-through `litertlm_dart` 0.21.0+1 and 0.20.2+1 in a plain Dart program on macOS
+through `litertlm_dart` 0.21.0+2 and 0.20.2+1 in a plain Dart program on macOS
 CPU, wrote the right call on all 18 rows with each. Ninety rows are not enough to resolve
 much — the interval on 18 rows is wider than most differences worth having —
 and what training costs outside the four tools was not measured here.
@@ -758,7 +758,7 @@ export LITETUNE_DEVICE=cpu
 Set `BASE_SHA` to a 40-character commit of `google/functiongemma-270m-it`.
 The `sha` field of
 <https://huggingface.co/api/models/google/functiongemma-270m-it> is the
-commit `main` points to, readable without signing in; on 2026-12-25 it was
+commit `main` points to, readable without signing in; on 2026-12-26 it was
 `39eccb091651513a5dfb56892d3714c1b5b8276c`, the one this run trained on. The
 model page's commit history lists the others once you are signed in. Then add
 `--tokenizer-revision "$BASE_SHA"` to `prepare` and `--revision "$BASE_SHA"`
@@ -872,7 +872,7 @@ command 5 bundles `weight_only`. With the grammar off, three epochs also fix two
 `get_device_info` calls the runtime's parser refused (18 of 18 on
 `weight_only`); 18 rows cannot resolve that difference, and nothing here
 measured what more training costs outside the four tools. All three settings
-were run on 2026-12-25 with 0.13.1. `step_04_finetune/README.md` has the table.
+were run on 2026-12-26 with 0.13.2. `step_04_finetune/README.md` has the table.
 
 FunctionGemma is an action model, `google/mobile-actions` has 9654 rows (8693
 of them training) and not one where the assistant writes a sentence after a
@@ -888,7 +888,7 @@ answers new inputs. Re-running `prepare` puts the same rows on the same side.
 **`--reference` is the float twin** — the same weights before conversion. That
 is what makes the difference between the two sides the *conversion cost*,
 rather than a mixture of that and whatever training did. (An earlier litetune
-reported both numbers as unavailable when pointed at an untuned base; 0.13.1
+reported both numbers as unavailable when pointed at an untuned base; 0.13.2
 reports both, taking the base as the float twin, as in the stock comparison
 above, where the base in float scored 12 of 18.)
 

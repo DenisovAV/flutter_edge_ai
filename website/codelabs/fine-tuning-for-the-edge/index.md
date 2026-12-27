@@ -49,14 +49,14 @@ Pick one. Each track trains a different model for a different kind of output.
 
 ### What it takes
 
-These are the results of one run of this codelab with LiteTune 0.13.1 on
-2026-12-25, on the CPU of a Mac mini with an Apple M5 Pro. Before and after are
-the base model and the fine-tuned one, both converted to int8 the same way and
-scored on the same held-out rows: exactly the right call, word or JSON. The
-time is the whole track, the base model included, from an earlier run with
-LiteTune 0.12.0 on the CPU of a MacBook Pro with an Apple M4 Pro: the 0.13.1
-run shared its CPU with other work and took longer (the answers track 97
-minutes).
+These are the results of running this codelab with LiteTune 0.13.2 from
+2026-12-26 to 2026-12-27, on the CPU of a Mac mini with an Apple M5 Pro; the
+run with 0.13.1 on 2026-12-25 scored the same. Before and after are the base model and
+the fine-tuned one, both converted to int8 the same way and scored on the same
+held-out rows: exactly the right call, word or JSON. The time is the whole
+track, the base model included, from an earlier run with LiteTune 0.12.0 on
+the CPU of a MacBook Pro with an Apple M4 Pro: the 0.13.2 run shared its CPU
+with other work and took far longer (the answers track six hours).
 
 | Track | Held-out rows | Before | After | Time |
 |---|---|---|---|---|
@@ -71,7 +71,7 @@ both. Its base score differs from the 9 here because it measures the published
 FunctionGemma file, not the base converted in this codelab.
 
 In the app on an iPhone 17 Pro, with the files of the 0.12.0 run, a reply took
-0.4 to 1.4 seconds. The 0.13.1 files were opened through `litertlm_dart`
+0.4 to 1.4 seconds. The 0.13.2 files were opened through `litertlm_dart`
 0.20.2+1, the LiteRT-LM 0.20.2 that the app's `flutter_edge_ai_litertlm` 1.24.1
 runs, in a plain Dart program on macOS CPU: the tool-call model wrote the right
 call on all 18 held-out rows, and on the first ten held-out rows of the other
@@ -83,7 +83,7 @@ recorded. The app itself was not run with them.
 * A Mac with Apple Silicon for the app. Training also runs on Linux x86_64:
   `convert` runs only on these two. On Linux, install `libvulkan1` first
   (`sudo apt-get install -y libvulkan1`), or every `litetune` command fails.
-* Python 3.12 to 3.14.
+* Python 3.12 or newer.
 * Disk space: LiteTune builds an environment for each stage the first time it
   runs, about 0.9 GB for training and 1.6 GB for `convert`, plus the base model,
   the tuned checkpoint and the `.litertlm` files. `litetune env` shows what its
@@ -109,18 +109,17 @@ unless a step says otherwise.
 
 ### Python and LiteTune
 
-Create a virtual environment with Python 3.12 to 3.14 and install LiteTune and
-the two packages the data scripts use. If your `python3` is one of those
-versions:
+Create a virtual environment with Python 3.12 or newer and install LiteTune
+and the two packages the data scripts use. If your `python3` is 3.12 or newer:
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install litetune==0.13.1 pyarrow huggingface_hub
+pip install litetune==0.13.2 pyarrow huggingface_hub
 litetune --version
 ```
 
-The last line must print `litetune 0.13.1`. If your `python3` is older, as the
+The last line must print `litetune 0.13.2`. If your `python3` is older, as the
 one that ships with macOS is, create the environment with
 [uv](https://docs.astral.sh/uv/getting-started/installation/) instead
 (`brew install uv` on a Mac with Homebrew), then run the same `pip install`:

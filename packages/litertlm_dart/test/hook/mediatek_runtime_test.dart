@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:litertlm_dart/src/ffi/npu_stack_manifest.dart'
+    show npuNotBundledReason, mediatekNpuNotEnabledReason;
 import 'package:litertlm_dart/src/hook/mediatek_runtime.dart';
 import 'package:litertlm_dart/src/hook/qnn_runtime.dart';
 import 'package:litertlm_dart/src/runtime/npu_stacks.dart';
@@ -125,5 +127,16 @@ void main() {
         isFalse,
       );
     });
+  });
+
+  test('the adapter is the stack\'s dispatch and ships in the native tarball; '
+      'at load, a build without the stack is told to opt in', () {
+    expect(npuDispatchLib(NpuStack.mediatek), mediatekDispatchLib);
+    expect(npuDispatchInNativeTarball(NpuStack.mediatek), isTrue);
+    expect(npuNotBundledReason(NpuStack.mediatek), mediatekNpuNotEnabledReason);
+    expect(
+      npuNotBundledReason(NpuStack.mediatek),
+      contains('$mediatekNpuUserDefine: true\n'),
+    );
   });
 }

@@ -2,11 +2,11 @@
 // finish reason and the executor's statistics. It is not reply text: a virtual
 // session must neither show it nor replay it as the assistant's words.
 import 'dart:convert';
-import 'dart:ffi';
 
 import 'package:litertlm_dart/internal_io.dart';
-import 'package:litertlm_dart/src/ffi/litert_lm_bindings.dart';
 import 'package:test/test.dart';
+
+import '../virtual_handle_fixture.dart';
 
 const _endOfTurn =
     '{"role":"assistant","finish_reason":"stop","executor_stats":'
@@ -49,38 +49,8 @@ void main() {
     test('a virtual session replays the reply without its end-of-turn chunk '
         '(${raw ? 'raw' : 'text'} stream)', () async {
       final client = LiteRtLmFfiClient();
-      final seeds = <String?>[];
-      final sends = <NativeTurnStream<Pointer<LiteRtLmConversation>>>[];
-      client
-        ..virtualCreateForTest = (history) async {
-          seeds.add(history);
-          final c = Pointer<LiteRtLmConversation>.fromAddress(
-            0x7000 + 16 * seeds.length,
-          );
-          client.registerLiveForTest(c);
-          return c;
-        }
-        ..virtualSendForTest = (c) {
-          final send = client.newTurnForTest(c);
-          sends.add(send);
-          return send;
-        };
-      final handle = VirtualConversationHandle(
-        client: client,
-        systemMessage: null,
-        toolsJson: null,
-        sampling: const Sampler(
-          temperature: 1,
-          topK: 40,
-          topP: 0.95,
-          randomSeed: 1,
-        ),
-        samplingExplicit: false,
-        multimodalOrder: MediaOrder.imagesAudioText,
-        filterChannelContent: false,
-        toolCallsOf: nativeToolCalls,
-        freshConversationEachTurn: true,
-      );
+      final (:seeds, :sends) = playNativeConversations(client);
+      final handle = testVirtualHandle(client, freshConversationEachTurn: true);
       Stream<String> ask(String text) =>
           raw ? handle.chatRaw(text) : handle.chat(text);
       Future<void> sent(int count) async {

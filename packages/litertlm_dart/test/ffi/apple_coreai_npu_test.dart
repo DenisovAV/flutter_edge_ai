@@ -175,4 +175,11 @@ void main() {
     expect(check.known, isTrue);
     expect(check.reason, contains('/nowhere/$appleCoreAiDispatchFileName'));
   });
+
+  test('the Core AI stack needs no opt-in and is its dispatch alone', () {
+    expect(npuUserDefine(NpuStack.appleCoreAi), isNull);
+    expect(npuStackLibs(NpuStack.appleCoreAi, 'macos'), [
+      appleCoreAiDispatchLib,
+    ]);
+  });
 }

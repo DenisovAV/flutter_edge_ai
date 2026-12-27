@@ -10,76 +10,9 @@ import 'package:litertlm_dart/internal_io.dart';
 import 'package:litertlm_dart/litertlm_dart.dart';
 import 'package:litertlm_dart/src/ffi/litert_lm_bindings.dart';
 import 'package:test/test.dart';
+import '../virtual_handle_fixture.dart';
 
-/// A handle whose native side the test plays: each send is a real
-/// [NativeTurnStream], and the test posts its chunks and its end.
-class _Handle implements ConversationHandle {
-  final turns = NativeTurns<String>(cancelNative: (_) {}, deleteNative: (_) {});
-  final sends = <NativeTurnStream<String>>[];
-  final messages = <Map<String, Object?>>[];
-  final options = <SendOptions>[];
-  int cancels = 0;
-
-  /// The index of the send that throws instead of starting.
-  int? throwOnSend;
-
-  /// Whether each send's stream was paused when it was listened to.
-  final pausedAtListen = <bool>[];
-
-  @override
-  Stream<String> chatRawMessage(
-    String messageJson, {
-    bool enableThinking = false,
-    SendOptions options = SendOptions.none,
-  }) {
-    if (messages.length == throwOnSend) {
-      messages.add(jsonDecode(messageJson) as Map<String, Object?>);
-      throw StateError('the handle refused the send');
-    }
-    messages.add(jsonDecode(messageJson) as Map<String, Object?>);
-    this.options.add(options);
-    final send = NativeTurnStream(turns, 'c${sends.length}');
-    sends.add(send);
-    final index = pausedAtListen.length;
-    pausedAtListen.add(false);
-    late final StreamController<String> out;
-    out = StreamController<String>(
-      onListen: () =>
-          send.stream.listen(out.add, onError: out.addError, onDone: out.close),
-      onPause: () => pausedAtListen[index] = true,
-    );
-    return out.stream;
-  }
-
-  @override
-  void cancelGeneration() {
-    cancels++;
-    if (sends.isNotEmpty) turns.cancel('c${sends.length - 1}');
-  }
-
-  @override
-  Future<void> close() async {
-    for (var i = 0; i < sends.length; i++) {
-      turns.release('c$i');
-    }
-  }
-
-  @override
-  NativeLastTurnEnd? get lastTurnEnd => null;
-
-  @override
-  int? get lastTurnCode => null;
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-String _text(String t) => jsonEncode({
-  'role': 'assistant',
-  'content': [
-    {'type': 'text', 'text': t},
-  ],
-});
+import '../scripted_handle_fixture.dart';
 
 String _calls(List<(String, Map<String, Object?>)> calls) => jsonEncode({
   'role': 'assistant',
@@ -96,7 +29,7 @@ String _call(String name, [Map<String, Object?> arguments = const {}]) =>
     _calls([(name, arguments)]);
 
 /// The tool responses of the tool message the [index]th send carried.
-List<Object?> _responses(_Handle handle, int index) {
+List<Object?> _responses(ScriptedHandle handle, int index) {
   final message = handle.messages[index];
   expect(message['role'], 'tool');
   return message['content']! as List<Object?>;
@@ -122,7 +55,7 @@ Tool _tool(
 );
 
 Conversation _conversation(
-  _Handle handle,
+  ScriptedHandle handle,
   List<Tool> tools, {
   bool automatic = true,
   ResponseFormat? responseFormat,
@@ -140,7 +73,7 @@ Conversation _conversation(
 void main() {
   test('one round: the call is run, its result sent as a tool message, and '
       "the model's answer streams as the same reply", () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle(trackPause: true);
     final seen = <Map<String, Object?>>[];
     final conversation = _conversation(handle, [
       _tool('weather', seen, result: (a) => {'city': a['city'], 'temp': 25}),
@@ -159,7 +92,7 @@ void main() {
       _response('weather', {'city': 'London', 'temp': 25}),
     ]);
     handle.sends.last
-      ..chunk(_text('Sunny'))
+      ..chunk(assistantText('Sunny'))
       ..finished();
     final pieces = await reply;
     expect(pieces.map((m) => m.text), ['Sunny']);
@@ -173,7 +106,7 @@ void main() {
   test(
     'several rounds, each one more send, until a reply calls no tool',
     () async {
-      final handle = _Handle();
+      final handle = ScriptedHandle(trackPause: true);
       final seen = <Map<String, Object?>>[];
       final conversation = _conversation(handle, [_tool('step', seen)]);
       final reply = conversation.sendMessage(Message.user('go'));
@@ -185,7 +118,7 @@ void main() {
       }
       await pumpEventQueue();
       handle.sends.last
-        ..chunk(_text('done'))
+        ..chunk(assistantText('done'))
         ..finished();
       expect((await reply).text, 'done');
       expect(seen, [
@@ -204,7 +137,7 @@ void main() {
 
   test('parallel calls in one reply run in order and are answered by one '
       'tool message', () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle(trackPause: true);
     final order = <String>[];
     final gate = Completer<void>();
     final conversation = _conversation(handle, [
@@ -240,14 +173,14 @@ void main() {
       _response('b', [2]),
     ]);
     handle.sends.last
-      ..chunk(_text('ok'))
+      ..chunk(assistantText('ok'))
       ..finished();
     expect((await reply).text, 'ok');
   });
 
   test('a reply calling a declared tool without execute is returned to the '
       'caller, nothing run, even beside a runnable call', () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle(trackPause: true);
     final seen = <Map<String, Object?>>[];
     final conversation = _conversation(handle, [
       _tool('auto', seen),
@@ -276,7 +209,7 @@ void main() {
 
   test('a call to a name no tool declares is answered with "Tool not found" '
       'and the reply continues', () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle(trackPause: true);
     final seen = <Map<String, Object?>>[];
     final conversation = _conversation(handle, [_tool('real', seen)]);
     final reply = conversation.sendMessage(Message.user('x'));
@@ -290,7 +223,7 @@ void main() {
       _response('real', {'ok': 'real'}),
     ]);
     handle.sends.last
-      ..chunk(_text('sorry'))
+      ..chunk(assistantText('sorry'))
       ..finished();
     expect((await reply).text, 'sorry');
   });
@@ -298,7 +231,7 @@ void main() {
   test(
     'an execute that throws answers the model with the error as text',
     () async {
-      final handle = _Handle();
+      final handle = ScriptedHandle(trackPause: true);
       final conversation = _conversation(handle, [
         Tool(name: 'boom', execute: (_) => throw StateError('no network')),
       ]);
@@ -312,14 +245,14 @@ void main() {
         _response('boom', 'Error: Bad state: no network'),
       ]);
       handle.sends.last
-        ..chunk(_text('failed'))
+        ..chunk(assistantText('failed'))
         ..finished();
       expect((await reply).text, 'failed');
     },
   );
 
   test('an async execute that fails is answered the same way', () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle(trackPause: true);
     final conversation = _conversation(handle, [
       Tool(
         name: 'boom',
@@ -338,7 +271,7 @@ void main() {
   });
 
   test('a result that is not JSON is an error for the model', () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle(trackPause: true);
     final conversation = _conversation(handle, [
       Tool(name: 'odd', execute: (_) => {'when': DateTime(2026)}),
     ]);
@@ -356,7 +289,7 @@ void main() {
 
   test('after 25 rounds a reply that still calls tools fails the send with '
       'TurnFailedException naming the limit', () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle(trackPause: true);
     final seen = <Map<String, Object?>>[];
     final conversation = _conversation(handle, [_tool('loop', seen)]);
     final reply = conversation.sendMessageStream(Message.user('x')).toList();
@@ -387,7 +320,7 @@ void main() {
   test(
     'automaticToolCalling false: the reply is returned, nothing run',
     () async {
-      final handle = _Handle();
+      final handle = ScriptedHandle(trackPause: true);
       final seen = <Map<String, Object?>>[];
       final conversation = _conversation(handle, [
         _tool('t', seen),
@@ -395,7 +328,7 @@ void main() {
       final reply = conversation.sendMessage(Message.user('x'));
       await pumpEventQueue();
       handle.sends.single
-        ..chunk(_text('Calling.'))
+        ..chunk(assistantText('Calling.'))
         ..chunk(_call('t', {'a': 1}))
         ..finished();
       final message = await reply;
@@ -408,7 +341,7 @@ void main() {
 
   test('the stream yields the text and thought of every round and none of '
       'the calls it ran; sendMessage returns the last answer', () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle(trackPause: true);
     final conversation = _conversation(handle, [_tool('t', [])]);
     final pieces = conversation.sendMessageStream(Message.user('x')).toList();
     await pumpEventQueue();
@@ -419,7 +352,7 @@ void main() {
           'channels': {'thought': 'need t'},
         }),
       )
-      ..chunk(_text('Checking. '))
+      ..chunk(assistantText('Checking. '))
       ..chunk(
         jsonEncode({
           'role': 'assistant',
@@ -436,7 +369,7 @@ void main() {
       ..finished();
     await pumpEventQueue();
     handle.sends.last
-      ..chunk(_text('Answer'))
+      ..chunk(assistantText('Answer'))
       ..finished();
     final got = await pieces;
     expect(got.expand((m) => m.toolCalls), isEmpty);
@@ -452,12 +385,12 @@ void main() {
           'channels': {'thought': 'first'},
         }),
       )
-      ..chunk(_text('Checking.'))
+      ..chunk(assistantText('Checking.'))
       ..chunk(_call('t'))
       ..finished();
     await pumpEventQueue();
     handle.sends.last
-      ..chunk(_text('Final'))
+      ..chunk(assistantText('Final'))
       ..finished();
     final message = await reply;
     expect(message.text, 'Final');
@@ -467,7 +400,7 @@ void main() {
 
   test('cancel() during round 2 keeps what round 2 generated; no further '
       'round, and the conversation answers the next message', () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle(trackPause: true);
     final seen = <Map<String, Object?>>[];
     final conversation = _conversation(handle, [_tool('t', seen)]);
     final reply = conversation.sendMessageStream(Message.user('x')).toList();
@@ -476,7 +409,7 @@ void main() {
       ..chunk(_call('t'))
       ..finished();
     await pumpEventQueue();
-    handle.sends.last.chunk(_text('Par'));
+    handle.sends.last.chunk(assistantText('Par'));
     conversation.cancel();
     expect(handle.cancels, 1);
     handle.sends.last.cancelled();
@@ -486,14 +419,14 @@ void main() {
     await pumpEventQueue();
     expect(handle.messages.map((m) => m['role']), ['user', 'tool', 'user']);
     handle.sends.last
-      ..chunk(_text('ok'))
+      ..chunk(assistantText('ok'))
       ..finished();
     expect((await next).map((m) => m.text), ['ok']);
   });
 
   test('cancel() as round 2 ends with more calls starts no round 3: the '
       'calls are returned unrun', () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle(trackPause: true);
     final seen = <Map<String, Object?>>[];
     final conversation = _conversation(handle, [_tool('t', seen)]);
     final reply = conversation.sendMessageStream(Message.user('x')).toList();
@@ -516,7 +449,7 @@ void main() {
 
   test('cancelling the subscription during round 2 stops native; its future '
       'completes once native has ended the round', () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle(trackPause: true);
     final conversation = _conversation(handle, [_tool('t', [])]);
     final seen = <String>[];
     final subscription = conversation
@@ -527,7 +460,7 @@ void main() {
       ..chunk(_call('t'))
       ..finished();
     await pumpEventQueue();
-    handle.sends.last.chunk(_text('Par'));
+    handle.sends.last.chunk(assistantText('Par'));
     await pumpEventQueue();
     var done = false;
     final cancelled = subscription.cancel().then((_) => done = true);
@@ -545,7 +478,7 @@ void main() {
 
   test('cancel() while the tools run sends no results: the reply ends with '
       'the calls', () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle(trackPause: true);
     final gate = Completer<Object?>();
     final conversation = _conversation(handle, [
       Tool(name: 'slow', execute: (_) => gate.future),
@@ -566,14 +499,14 @@ void main() {
     expect(pieces.single.toolCalls.single.name, 'slow');
     expect(handle.messages.map((m) => m['role']), ['user', 'user']);
     handle.sends.last
-      ..chunk(_text('ok'))
+      ..chunk(assistantText('ok'))
       ..finished();
     expect((await next).map((m) => m.text), ['ok']);
   });
 
   test('cancel() while the tools run keeps how the round with the calls '
       'ended', () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle(trackPause: true);
     final gate = Completer<Object?>();
     final conversation = _conversation(handle, [
       Tool(name: 'slow', execute: (_) => gate.future),
@@ -603,7 +536,7 @@ void main() {
 
   test('cancelling the subscription while the tools run sends nothing more '
       'and frees the conversation', () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle(trackPause: true);
     final gate = Completer<Object?>();
     final conversation = _conversation(handle, [
       Tool(name: 'slow', execute: (_) => gate.future),
@@ -627,7 +560,7 @@ void main() {
 
   test('closing the conversation while the tools run ends the reply with '
       'ConversationClosedException', () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle(trackPause: true);
     final gate = Completer<Object?>();
     final conversation = _conversation(handle, [
       Tool(name: 'slow', execute: (_) => gate.future),
@@ -650,7 +583,7 @@ void main() {
 
   test("a tool choice goes with the message's own send only: the round "
       'answering the tool results runs the default', () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle(trackPause: true);
     final conversation = _conversation(handle, [_tool('t', [])]);
     unawaited(
       conversation.sendMessage(
@@ -670,7 +603,7 @@ void main() {
       'the conversation cannot take is an ArgumentError on the stream, '
       'before anything is sent', () async {
     for (final (choice, json) in [(null, null), (ToolChoice.auto, '"auto"')]) {
-      final handle = _Handle();
+      final handle = ScriptedHandle(trackPause: true);
       _conversation(
         handle,
         [_tool('t', [])],
@@ -689,7 +622,7 @@ void main() {
       ([_tool('t', [])], null, const ToolChoice.forcedFunction('other')),
       ([_tool('t', [])], null, const ToolChoice.allowedTools([])),
     ]) {
-      final handle = _Handle();
+      final handle = ScriptedHandle(trackPause: true);
       final conversation = _conversation(handle, tools, responseFormat: format);
       await expectLater(
         conversation
@@ -703,7 +636,7 @@ void main() {
 
   test('with a response format, a message goes without it while some tool '
       'has execute; tool responses keep it', () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle(trackPause: true);
     final conversation = _conversation(handle, [
       _tool('t', []),
     ], responseFormat: ResponseFormat.json(const {'type': 'object'}));
@@ -727,7 +660,7 @@ void main() {
         Message.tool([const Content.toolResponse('t', 1)]),
       ),
     ]) {
-      final handle = _Handle();
+      final handle = ScriptedHandle(trackPause: true);
       final conversation = _conversation(
         handle,
         tools,
@@ -743,13 +676,13 @@ void main() {
   test(
     'without a tool with execute every reply reaches the caller as today',
     () async {
-      final handle = _Handle();
+      final handle = ScriptedHandle(trackPause: true);
       final conversation = _conversation(handle, [Tool(name: 'manual')]);
       final reply = conversation.sendMessageStream(Message.user('x')).toList();
       await pumpEventQueue();
       handle.sends.single
         ..chunk(_call('ghost'))
-        ..chunk(_text('after'))
+        ..chunk(assistantText('after'))
         ..finished();
       final pieces = await reply;
       expect(pieces.first.toolCalls.single.name, 'ghost');
@@ -760,7 +693,7 @@ void main() {
 
   test('an execute that never completes: closing the conversation ends the '
       'reply at once', () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle(trackPause: true);
     final never = Completer<Object?>();
     final conversation = _conversation(handle, [
       Tool(name: 'hang', execute: (_) => never.future),
@@ -782,7 +715,7 @@ void main() {
 
   test('an execute that never completes: closing the engine ends the reply '
       'at once', () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle(trackPause: true);
     final never = Completer<Object?>();
     final engineListeners = <void Function()>{};
     var engineClosed = false;
@@ -823,7 +756,7 @@ void main() {
   test(
     'a late result after a close is dropped: no send, no second end',
     () async {
-      final handle = _Handle();
+      final handle = ScriptedHandle(trackPause: true);
       final gate = Completer<Object?>();
       final conversation = _conversation(handle, [
         Tool(name: 'slow', execute: (_) => gate.future),
@@ -853,7 +786,7 @@ void main() {
         : 'closing the $how';
     test('$event while the first of two calls runs: the second execute is '
         'never called', () async {
-      final handle = _Handle();
+      final handle = ScriptedHandle(trackPause: true);
       final gate = Completer<Object?>();
       final ran = <String>[];
       final engineListeners = <void Function()>{};
@@ -911,7 +844,7 @@ void main() {
   }
 
   test('a close as native ends the round runs no tool', () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle(trackPause: true);
     final seen = <Map<String, Object?>>[];
     final conversation = _conversation(handle, [_tool('t', seen)]);
     final reply = conversation.sendMessage(Message.user('x'));
@@ -932,7 +865,7 @@ void main() {
 
   test('a send of the results that throws fails the reply and frees the '
       'conversation', () async {
-    final handle = _Handle()..throwOnSend = 1;
+    final handle = ScriptedHandle(trackPause: true)..throwOnSend = 1;
     final conversation = _conversation(handle, [_tool('t', [])]);
     final reply = conversation.sendMessage(Message.user('x'));
     await pumpEventQueue();
@@ -957,7 +890,7 @@ void main() {
 
   test('calls of a round native then fails reach the caller before the '
       'error, with the text in order', () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle(trackPause: true);
     final seen = <Map<String, Object?>>[];
     final conversation = _conversation(handle, [_tool('t', seen)]);
     final events = <Object>[];
@@ -967,7 +900,7 @@ void main() {
         .listen(events.add, onError: events.add, onDone: done.complete);
     await pumpEventQueue();
     handle.sends.single
-      ..chunk(_text('Calling. '))
+      ..chunk(assistantText('Calling. '))
       ..chunk(_call('t', {'a': 1}))
       ..failed(Exception('native failed'));
     await done.future;
@@ -979,7 +912,7 @@ void main() {
   });
 
   test("text native sends after a call chunk keeps native's order", () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle(trackPause: true);
     final conversation = _conversation(handle, [_tool('t', [])]);
     final texts = <String>[];
     final reply = conversation
@@ -1001,12 +934,12 @@ void main() {
           ],
         }),
       )
-      ..chunk(_text('B'))
+      ..chunk(assistantText('B'))
       ..finished();
     await pumpEventQueue();
     expect(texts, ['A', 'B'], reason: 'A arrived first');
     handle.sends.last
-      ..chunk(_text('C'))
+      ..chunk(assistantText('C'))
       ..finished();
     await reply;
     expect(texts, ['A', 'B', 'C']);
@@ -1014,7 +947,7 @@ void main() {
 
   test('a returned reply with text and a call keeps the text once and the '
       'call', () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle(trackPause: true);
     final conversation = _conversation(handle, [
       _tool('auto', []),
       Tool(name: 'manual'),
@@ -1044,7 +977,7 @@ void main() {
   test(
     'a pause held while the tools run carries into the next round',
     () async {
-      final handle = _Handle();
+      final handle = ScriptedHandle(trackPause: true);
       final gate = Completer<Object?>();
       final conversation = _conversation(handle, [
         Tool(name: 'slow', execute: (_) => gate.future),
@@ -1064,7 +997,7 @@ void main() {
       expect(handle.sends, hasLength(2));
       expect(handle.pausedAtListen, [false, true]);
       handle.sends.last
-        ..chunk(_text('late'))
+        ..chunk(assistantText('late'))
         ..finished();
       await pumpEventQueue();
       expect(seen, isEmpty);
@@ -1117,36 +1050,9 @@ void main() {
       'and the partial answer in the history the next message replays',
       () async {
         final client = LiteRtLmFfiClient();
-        final seeds = <String?>[];
-        final sends = <NativeTurnStream<Pointer<LiteRtLmConversation>>>[];
-        client
-          ..virtualCreateForTest = (history) async {
-            seeds.add(history);
-            final c = Pointer<LiteRtLmConversation>.fromAddress(
-              0x7000 + 16 * seeds.length,
-            );
-            client.registerLiveForTest(c);
-            return c;
-          }
-          ..virtualSendForTest = (c) {
-            final send = client.newTurnForTest(c);
-            sends.add(send);
-            return send;
-          };
-        final handle = VirtualConversationHandle(
-          client: client,
-          systemMessage: null,
-          toolsJson: null,
-          sampling: const Sampler(
-            temperature: 1,
-            topK: 40,
-            topP: 0.95,
-            randomSeed: 1,
-          ),
-          samplingExplicit: false,
-          multimodalOrder: MediaOrder.imagesAudioText,
-          filterChannelContent: false,
-          toolCallsOf: nativeToolCalls,
+        final (:seeds, :sends) = playNativeConversations(client);
+        final handle = testVirtualHandle(
+          client,
           freshConversationEachTurn: true,
         );
         final conversation = conversationForTest(
@@ -1172,7 +1078,7 @@ void main() {
           ..chunk(_call('weather', {'city': 'London'}))
           ..finished();
         await waitForSends(2);
-        sends.last.chunk(_text('It is'));
+        sends.last.chunk(assistantText('It is'));
         await Future<void>.delayed(Duration.zero);
         conversation.cancel();
         sends.last.cancelled();
@@ -1181,7 +1087,7 @@ void main() {
         final next = conversation.sendMessage(Message.user('thanks'));
         await waitForSends(3);
         sends.last
-          ..chunk(_text('ok'))
+          ..chunk(assistantText('ok'))
           ..finished();
         expect((await next).text, 'ok');
         final replayed = jsonDecode(seeds.last!) as List<Object?>;

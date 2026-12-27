@@ -15,6 +15,7 @@ import 'package:litertlm_dart/internal_io.dart';
 import 'package:litertlm_dart/litertlm_dart.dart';
 import 'package:test/test.dart';
 
+import '../fake_engine_host_fixture.dart';
 import '../litertlm_container_fixture.dart';
 
 /// Keeps the extras of each conversation it creates and the options of each
@@ -61,50 +62,6 @@ class _Client extends LiteRtLmFfiClient {
   }
 }
 
-class _Host extends EngineHost {
-  _Host(this.client);
-
-  final _Client client;
-
-  @override
-  String get abi => 'macos_arm64';
-
-  @override
-  LiteRtLmFfiClient createClient() => client;
-
-  @override
-  Future<bool?> linearAttentionState(String path) async => false;
-
-  @override
-  Future<void> initializeClient(
-    LiteRtLmFfiClient client, {
-    required String modelPath,
-    required String backend,
-    required int? maxTokens,
-    int? maxVisionTokensPerImage,
-    int? contextWindow,
-    required String? cacheDir,
-    required bool enableVision,
-    required String visionBackend,
-    required int maxNumImages,
-    required bool enableAudio,
-    required String audioBackend,
-    required bool? enableSpeculativeDecoding,
-    required int? speculativeDecodingMode,
-    double? speculativeDecodingLenience,
-    List<String>? selectedSignatures,
-    int? loraRank,
-    int? audioLoraRank,
-    required int? numThreads,
-    required int? activationDataType,
-    required GpuActivationReason? gpuActivationReason,
-    required NpuDispatch? npuDispatch,
-    required LiteRtLmLogLevel? nativeLogLevel,
-    BenchmarkTokens? benchmarkTokens,
-    LiteRtLmLibrary library = LiteRtLmLibrary.own,
-  }) async {}
-}
-
 /// A `.litertlm` whose main model's `decode` signature takes a LoRA input.
 Uint8List _loraBundle() => litertlmContainer([
   (
@@ -136,7 +93,7 @@ void main() {
   setUp(() {
     dir = Directory.systemTemp.createTempSync('benchmark_options');
     client = _Client();
-    debugEngineHost = _Host(client);
+    debugEngineHost = FakeEngineHost(client: client);
   });
   tearDown(() {
     debugEngineHost = null;
@@ -175,4 +132,60 @@ void main() {
     expect(client.extras.single.loraPath, isNull);
     expect(client.lastSendOptionsForTest?.repetitionPenalty, isNull);
   });
+
+  test(
+    'maps initToFirstTokenSeconds and enforces 0/0 for speculative',
+    () async {
+      final modelPath = '${dir.path}/b.litertlm';
+      File(modelPath).writeAsBytesSync(
+        litertlmContainer([
+          (
+            type: sectionTfliteModel,
+            modelType: 'tf_lite_prefill_decode',
+            bytes: Uint8List(4),
+          ),
+        ]),
+      );
+      final engine = await Engine.create(EngineConfig(modelPath: modelPath));
+      final result = llmBenchmarkResultOf(
+        (
+          initSeconds: 1.0,
+          timeToFirstTokenSeconds: 0.2,
+          initToFirstTokenSeconds: 1.35,
+          prefill: [(tokens: 16, tokensPerSecond: 100.0)],
+          decode: [(tokens: 8, tokensPerSecond: 50.0)],
+          maxNumTokens: 2048,
+        ),
+        createTime: const Duration(milliseconds: 900),
+        engine: engine,
+      );
+      expect(result.initToFirstTokenTime, const Duration(milliseconds: 1350));
+      await engine.close();
+
+      await expectLater(
+        benchmark(
+          modelPath: modelPath,
+          backend: const Backend.cpu(),
+          prefillTokens: 16,
+          decodeTokens: 16,
+          speculativeDecoding: SpeculativeDecodingConfig(
+            mode: SpeculativeDecodingMode.on,
+          ),
+        ),
+        throwsArgumentError,
+      );
+      await expectLater(
+        benchmark(
+          modelPath: modelPath,
+          backend: const Backend.cpu(),
+          prefillTokens: 0,
+          decodeTokens: 8,
+          speculativeDecoding: SpeculativeDecodingConfig(
+            mode: SpeculativeDecodingMode.adaptive,
+          ),
+        ),
+        throwsArgumentError,
+      );
+    },
+  );
 }

@@ -15,54 +15,8 @@ import 'package:litertlm_dart/src/ffi/session_ffi.dart'
     show SessionInput, SessionSettings;
 import 'package:test/test.dart';
 
+import '../fake_engine_host_fixture.dart';
 import '../litertlm_container_fixture.dart';
-
-final class _Host extends EngineHost {
-  _Host(this._state);
-
-  final bool? _state;
-  final client = _Client();
-
-  @override
-  String get abi => 'macos_arm64';
-
-  @override
-  Future<bool?> linearAttentionState(String path) async => _state;
-
-  @override
-  LiteRtLmFfiClient createClient() => client;
-
-  @override
-  Future<void> initializeClient(
-    LiteRtLmFfiClient client, {
-    required String modelPath,
-    required String backend,
-    required int? maxTokens,
-    int? contextWindow,
-    required String? cacheDir,
-    required bool enableVision,
-    required String visionBackend,
-    required int maxNumImages,
-    required bool enableAudio,
-    required String audioBackend,
-    required bool? enableSpeculativeDecoding,
-    required int? speculativeDecodingMode,
-    double? speculativeDecodingLenience,
-    List<String>? selectedSignatures,
-    int? loraRank,
-    int? audioLoraRank,
-    required int? numThreads,
-    required int? activationDataType,
-    required GpuActivationReason? gpuActivationReason,
-    required NpuDispatch? npuDispatch,
-    required LiteRtLmLogLevel? nativeLogLevel,
-    BenchmarkTokens? benchmarkTokens,
-    int? maxVisionTokensPerImage,
-    LiteRtLmLibrary library = LiteRtLmLibrary.own,
-  }) async {
-    client.libraryForTest = library;
-  }
-}
 
 final class _Client extends LiteRtLmFfiClient {
   final clones = <int>[];
@@ -113,11 +67,12 @@ void main() {
   });
 
   Future<(Engine, _Client)> engineWith(bool? state) async {
-    final host = _Host(state);
+    final client = _Client();
+    final host = FakeEngineHost(client: client, linearState: state);
     debugEngineHost = host;
     final engine = await Engine.create(EngineConfig(modelPath: modelPath));
     addTearDown(engine.close);
-    return (engine, host.client);
+    return (engine, client);
   }
 
   test('linear attention state true: clone is refused before native, '

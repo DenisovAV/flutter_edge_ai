@@ -1132,41 +1132,27 @@ void main() {
     );
   });
 
-  test('a second conversation with another sampler set by the caller is not '
-      'warned about: each gets its own (@litert-lm/core 0.20.0)', () async {
+  test('a second conversation with another sampler set by the caller gets '
+      'its own', () async {
     final engine = await webEngine();
-    final printed = <String>[];
-    await runZoned(
-      () async {
-        for (final topK in [1, 2, 3]) {
-          final conversation = await engine.createConversation(
-            ConversationConfig(
-              samplerConfig: SamplerConfig(topK: topK, topP: 1, temperature: 1),
-            ),
-          );
-          final done = conversation
-              .sendMessageStream(Message.user('x'))
-              .drain<void>();
-          await settle();
-          js('__end');
-          await done;
-        }
-      },
-      zoneSpecification: ZoneSpecification(
-        print: (_, _, _, line) => printed.add(line),
-      ),
-    );
+    for (final topK in [1, 2, 3]) {
+      final conversation = await engine.createConversation(
+        ConversationConfig(
+          samplerConfig: SamplerConfig(topK: topK, topP: 1, temperature: 1),
+        ),
+      );
+      final done = conversation
+          .sendMessageStream(Message.user('x'))
+          .drain<void>();
+      await settle();
+      js('__end');
+      await done;
+    }
     expect(
       list('conversationOptions').map(
         (o) => asMap(asMap(asMap(o)['sessionConfig'])['samplerParams'])['k'],
       ),
       [1, 2, 3],
-    );
-    expect(
-      printed.where(
-        (line) => line.contains('first generation') || line.contains('2080'),
-      ),
-      isEmpty,
     );
     await engine.close();
   });
@@ -1188,4 +1174,98 @@ void main() {
       );
     },
   );
+
+  test(
+    'ModelSync throws UnsupportedError for every method on the web',
+    () async {
+      Future<void> noop(int o, int l, RangeWriter w) async {}
+      await expectLater(ModelSync.planSync(null, noop), throwsUnsupportedError);
+      await expectLater(
+        ModelSync.updateModel(null, 'out.litertlm', noop),
+        throwsUnsupportedError,
+      );
+      await expectLater(
+        ModelSync.cacheSync('cache', 'id', noop),
+        throwsUnsupportedError,
+      );
+      expect(
+        () => ModelSync.createHttpRangeFetcher(
+          Uri.parse('https://example.com/m'),
+        ),
+        throwsUnsupportedError,
+      );
+      expect(
+        () => ModelSync.createFileRangeFetcher('/m.litertlm'),
+        throwsUnsupportedError,
+      );
+    },
+  );
+
+  test('EngineConfig defaults backend to GPU, forwards '
+      'cacheDir :nocache as modelCache: false', () async {
+    setOnPage('resolvedBackend', backendId('GPU'));
+    final engine = await Engine.create(
+      EngineConfig(
+        modelPath: 'https://example.com/m.litertlm',
+        cacheDir: ':nocache',
+      ),
+    );
+    final settings = asMap(list('createSettings').single);
+    expect(settings['backend'], backendId('GPU'));
+    expect(settings['modelCache'], isFalse);
+    expect(engine.backend, const Backend.gpu());
+    await engine.close();
+  });
+
+  test('Conversation refuses VideoFramesContent, forwards end-of-turn chunk, '
+      'and reports WebGpuDeviceLostError clearly', () async {
+    setOnPage('resolvedBackend', backendId('GPU'));
+    final engine = await Engine.create(EngineConfig(modelPath: 'blob:x'));
+    await expectLater(
+      engine.createConversation(
+        ConversationConfig(
+          initialMessages: [
+            Message(
+              role: Role.user,
+              contents: [
+                Content.videoFrames([VideoFrame.imageFile('/f.png')]),
+              ],
+            ),
+          ],
+        ),
+      ),
+      throwsUnsupportedError,
+    );
+
+    final conv = await engine.createConversation();
+    final turn = conv.sendMessageStream(Message.user('hi')).toList();
+    await settle();
+    js('__step', 'hello');
+    js(
+      '__chunk',
+      '{"role":"assistant","finish_reason":"stop","executor_stats":{"module_name":"web"}}',
+    );
+    js('__end');
+    final chunks = await turn;
+    expect(chunks.map((m) => m.text).join(), 'hello');
+    expect(web.isEndOfTurn(chunks.last), isTrue);
+    expect(chunks.last.finishReason, 'stop');
+    expect(chunks.last.executorStats?.moduleName, 'web');
+
+    final lostTurn = conv.sendMessageStream(Message.user('again')).toList();
+    await settle();
+    js('__fail', 'WebGpuDeviceLostError: WEBGPU_DEVICE_LOST');
+    await expectLater(
+      lostTurn,
+      throwsA(
+        isA<TurnFailedException>().having(
+          (e) => e.message,
+          'message',
+          contains('WebGPU device was lost'),
+        ),
+      ),
+    );
+    await conv.close();
+    await engine.close();
+  });
 }

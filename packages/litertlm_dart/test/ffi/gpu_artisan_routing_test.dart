@@ -17,6 +17,8 @@ import 'package:litertlm_dart/src/runtime/runtime_log.dart';
 import 'package:litertlm_dart/src/runtime/types.dart' show Sampler;
 import 'package:test/test.dart';
 
+import '../fake_bindings_fixture.dart';
+
 /// Thrown by the fake opener once it has recorded the library: nothing past
 /// the open runs, there being no native library behind it.
 class _Opened implements Exception {
@@ -136,19 +138,9 @@ void main() {
 
     final optionalArgs = calloc<Int64>();
     addTearDown(() => calloc.free(optionalArgs));
-    final callables = <NativeCallable<Function>>[];
-    addTearDown(() {
-      for (final c in callables) {
-        c.close();
-      }
-    });
-    Pointer<NativeFunction<T>> keep<T extends Function>(NativeCallable<T> c) {
-      callables.add(c);
-      return c.nativeFunction;
-    }
 
     final symbols = <String, Pointer<NativeType>>{
-      'litert_lm_conversation_optional_args_create': keep(
+      'litert_lm_conversation_optional_args_create': keepCallable(
         NativeCallable<
           UnsignedInt Function(
             Pointer<Pointer<LiteRtLmConversationOptionalArgs>>,
@@ -160,18 +152,14 @@ void main() {
           return 0;
         }, exceptionalReturn: 1),
       ),
-      'litert_lm_conversation_optional_args_delete': keep(
+      'litert_lm_conversation_optional_args_delete': keepCallable(
         NativeCallable<
           Void Function(Pointer<LiteRtLmConversationOptionalArgs>)
         >.isolateLocal((Pointer<LiteRtLmConversationOptionalArgs> _) {}),
       ),
     };
     final client = LiteRtLmFfiClient()
-      ..bindingsForTest = LiteRtLmBindings.fromLookup(
-        <T extends NativeType>(String name) =>
-            (symbols[name] ?? (throw ArgumentError('no fake for $name')))
-                .cast<T>(),
-      )
+      ..bindingsForTest = fakeBindings(symbols)
       ..libraryForTest = LiteRtLmLibrary.gpuArtisan;
     await client.initialize(
       modelPath: '/m/missing-gpu.litertlm',

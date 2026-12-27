@@ -244,70 +244,14 @@ void main() {
     expect(fs.probed, isFalse, reason: 'the GPU is probed on Android only');
   });
 
-  test('the NPU vendor\'s dispatch reaches the request', () async {
-    await quietly(
-      () => clientWithoutNativeLibrary().initialize(
-        modelPath: '/models/gemma.litertlm',
-        backend: 'npu',
-        npuDispatch: (
-          dir: '/vendor/dispatch',
-          useHwMasking: false,
-          stagesWeightBanks: true,
-          executorFlags: npuExecutorFlags,
-        ),
-      ),
-    );
-
-    final request = requests.single;
-    expect(request.backend, 'npu');
-    expect(request.dispatchLibDir, '/vendor/dispatch');
-    expect(request.useHwMaskingForNpu, isFalse);
-    expect(request.listWeightBanks, isTrue);
-    expect(
-      request.blockSigprof,
-      Platform.isLinux,
-      reason: "QNN's init fails under the debug VM's SIGPROF on Linux only",
-    );
-  });
-
-  test('an NPU dispatch that turns the HW mask update path on reaches the '
-      'request as true', () async {
-    await quietly(
-      () => clientWithoutNativeLibrary().initialize(
-        modelPath: '/models/gemma4-26B-A4B-it-Intel_PTL_NPU.litertlm',
-        backend: 'npu',
-        npuDispatch: (
-          dir: r'C:\app',
-          useHwMasking: true,
-          stagesWeightBanks: true,
-          executorFlags: npuExecutorFlags,
-        ),
-      ),
-    );
-
-    expect(requests.single.useHwMaskingForNpu, isTrue);
-  });
-
-  test('an NPU dispatch that leaves the HW mask default sends none', () async {
-    await quietly(
-      () => clientWithoutNativeLibrary().initialize(
-        modelPath: '/models/gemma.litertlm',
-        backend: 'npu',
-        npuDispatch: (
-          dir: '/vendor/dispatch',
-          useHwMasking: null,
-          stagesWeightBanks: false,
-          executorFlags: npuExecutorFlags,
-        ),
-      ),
-    );
-
-    expect(requests.single.useHwMaskingForNpu, isNull);
-  });
-
-  test('the vendor\'s NPU executor flags reach the request, and none are '
-      'sent when the vendor leaves them to LiteRT-LM', () async {
-    for (final flags in [npuExecutorFlags, null]) {
+  test('the NPU vendor\'s dispatch reaches the request: its directory, HW '
+      'mask (true, false, or none sent), weight banks and executor flags (or '
+      'none, left to LiteRT-LM)', () async {
+    for (final (mask, banks, flags) in [
+      (false, true, npuExecutorFlags),
+      (true, true, npuExecutorFlags),
+      (null, false, null),
+    ]) {
       requests.clear();
       await quietly(
         () => clientWithoutNativeLibrary().initialize(
@@ -315,13 +259,24 @@ void main() {
           backend: 'npu',
           npuDispatch: (
             dir: '/vendor/dispatch',
-            useHwMasking: null,
-            stagesWeightBanks: false,
+            useHwMasking: mask,
+            stagesWeightBanks: banks,
             executorFlags: flags,
           ),
         ),
       );
-      expect(requests.single.npuExecutorFlags, flags);
+
+      final request = requests.single;
+      expect(request.backend, 'npu');
+      expect(request.dispatchLibDir, '/vendor/dispatch');
+      expect(request.useHwMaskingForNpu, mask);
+      expect(request.listWeightBanks, banks);
+      expect(request.npuExecutorFlags, flags);
+      expect(
+        request.blockSigprof,
+        Platform.isLinux,
+        reason: "QNN's init fails under the debug VM's SIGPROF on Linux only",
+      );
     }
   });
 

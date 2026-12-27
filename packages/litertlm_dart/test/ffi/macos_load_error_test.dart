@@ -145,7 +145,12 @@ void main() {
       );
     });
 
-    test('a companion that is there but refused is not a missing one', () {
+    test('a companion that is there but refused, ad hoc signed included, is '
+        'not a missing one', () {
+      expect(
+        diagnoseMacOSLoadError(_adHocRefused),
+        MacOSLoadCause.libraryValidation,
+      );
       expect(
         diagnoseMacOSLoadError(_companionRefused),
         MacOSLoadCause.libraryValidation,
@@ -160,34 +165,18 @@ void main() {
       );
     });
 
-    test('an ad-hoc signature refused is library validation', () {
-      expect(
-        diagnoseMacOSLoadError(_adHocRefused),
-        MacOSLoadCause.libraryValidation,
-      );
-    });
-
-    test('a companion from another version is not a missing one', () {
-      expect(diagnoseMacOSLoadError(_symbolNotFound), MacOSLoadCause.unknown);
-    });
-
-    test('a constraint provider an older build links is a stale build, not a '
-        'setup step: LiteRtLm links no companion from native-v0.20.0', () {
-      expect(diagnoseMacOSLoadError(_missingCompanion), MacOSLoadCause.unknown);
-    });
-
-    test('a framework that is there but broken is not a missing one', () {
-      expect(diagnoseMacOSLoadError(_corruptFramework), MacOSLoadCause.unknown);
-    });
-
-    test('a library that is not a LiteRT-LM companion is not one', () {
-      expect(
-        diagnoseMacOSLoadError(
-          'dlopen(LiteRtLm.framework/LiteRtLm, 0x0002): Library not loaded: '
-          '@rpath/libSomethingElse.dylib',
-        ),
-        MacOSLoadCause.unknown,
-      );
+    test('anything else is unknown: a missing symbol, a library an older '
+        'build links (LiteRtLm links no companion from native-v0.20.0), a '
+        'broken framework, a library that is not ours', () {
+      for (final text in [
+        _symbolNotFound,
+        _missingCompanion,
+        _corruptFramework,
+        'dlopen(LiteRtLm.framework/LiteRtLm, 0x0002): Library not loaded: '
+            '@rpath/libSomethingElse.dylib',
+      ]) {
+        expect(diagnoseMacOSLoadError(text), MacOSLoadCause.unknown);
+      }
     });
   });
 

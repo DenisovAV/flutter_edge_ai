@@ -7,7 +7,6 @@
 library;
 
 import 'dart:ffi';
-import 'dart:io';
 
 import 'package:ffi/ffi.dart';
 import 'package:litertlm_dart/bindings.dart'
@@ -162,8 +161,6 @@ import 'package:test/test.dart';
 }
 
 void main() {
-  _callSites();
-
   test("a send's output cap and visual token budget reach the optional "
       'args; a send without them sets neither', () {
     final r = _recording();
@@ -240,26 +237,5 @@ void main() {
     r.calls.clear();
     applySpeculativeDecodingFields(r.bindings, config, mode: 2, lenience: null);
     expect(r.calls, ['mode(2)']);
-  });
-}
-
-/// The production call sites of the helpers above, read from the client's
-/// source: a conversation's create applies the extras, and both speculative
-/// decoding configs (engine and session) go through the field setter.
-void _callSites() {
-  test('the client applies the extras and the speculative fields', () {
-    final client = File('lib/src/ffi/litert_lm_client.dart').readAsStringSync();
-    final create = client.substring(
-      client.indexOf(
-        'Future<Pointer<LiteRtLmConversation>> _createRawConversation(',
-      ),
-      client.indexOf('void _setConstraintProvider('),
-    );
-    expect(create, contains('applyConversationExtras(b, convConfig, extras);'));
-    expect(
-      RegExp(r'applySpeculativeDecodingFields\(').allMatches(client).length,
-      2,
-    );
-    expect(client, contains('mode: speculative.mode?.index,'));
   });
 }

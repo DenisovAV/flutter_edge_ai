@@ -11,83 +11,11 @@ import 'package:litertlm_dart/internal_io.dart';
 import 'package:litertlm_dart/litertlm_dart.dart';
 import 'package:test/test.dart';
 
-/// A handle whose native side the test plays: each send is a real
-/// [NativeTurnStream], and the test posts its chunks and its end.
-class _Handle implements ConversationHandle {
-  final turns = NativeTurns<String>(cancelNative: (_) {}, deleteNative: (_) {});
-  final sends = <NativeTurnStream<String>>[];
-  final messages = <Map<String, Object?>>[];
-  final options = <SendOptions>[];
-
-  @override
-  Stream<String> chatRawMessage(
-    String messageJson, {
-    bool enableThinking = false,
-    SendOptions options = SendOptions.none,
-  }) {
-    messages.add(jsonDecode(messageJson) as Map<String, Object?>);
-    this.options.add(options);
-    final send = NativeTurnStream(turns, 'c${sends.length}');
-    sends.add(send);
-    return send.stream;
-  }
-
-  @override
-  void cancelGeneration() {}
-
-  @override
-  Future<void> close() async {
-    for (var i = 0; i < sends.length; i++) {
-      turns.release('c$i');
-    }
-  }
-
-  @override
-  NativeLastTurnEnd? get lastTurnEnd => null;
-
-  @override
-  int? get lastTurnCode => null;
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-/// A handle that can read its own state: what it was asked, and what it
-/// answers.
-class _StateHandle extends _Handle implements ConversationStateAccess {
-  final rendered = <String>[];
-  final clones = <_StateHandle>[];
-
-  @override
-  Future<int> kvTokenCount() async => 42;
-
-  @override
-  Future<String> renderMessage(String messageJson) async {
-    rendered.add(messageJson);
-    return '<user>$messageJson';
-  }
-
-  @override
-  Future<String> renderPreface() async => '<preface>';
-
-  @override
-  Future<ConversationHandle> cloneHandle() async {
-    final clone = _StateHandle();
-    clones.add(clone);
-    return clone;
-  }
-}
-
-String _text(String t) => jsonEncode({
-  'role': 'assistant',
-  'content': [
-    {'type': 'text', 'text': t},
-  ],
-});
+import '../scripted_handle_fixture.dart';
 
 /// Sends [message] and plays one reply of [text].
 Future<void> _reply(
-  _Handle handle,
+  ScriptedHandle handle,
   Conversation conversation,
   Stream<Message> Function() send, [
   String text = 'ok',
@@ -95,7 +23,7 @@ Future<void> _reply(
   final reply = send().toList();
   await pumpEventQueue();
   handle.sends.last
-    ..chunk(_text(text))
+    ..chunk(assistantText(text))
     ..finished();
   await reply;
 }
@@ -103,7 +31,7 @@ Future<void> _reply(
 void main() {
   group('ToolChoice', () {
     test('auto is sent as an explicit "auto"; no choice sends none', () async {
-      final handle = _Handle();
+      final handle = ScriptedHandle();
       final conversation = conversationForTest(
         handle,
         config: ConversationConfig(tools: [Tool(name: 'weather')]),
@@ -132,7 +60,7 @@ void main() {
       final format = ResponseFormat.json(const {'type': 'object'});
       // Automatic tools: the user message goes without the format, so the
       // choice applies, as in Kotlin and Swift.
-      final handle = _Handle();
+      final handle = ScriptedHandle();
       final automatic = conversationForTest(
         handle,
         config: ConversationConfig(
@@ -154,7 +82,7 @@ void main() {
       // No automatic tools: the send carries the format, and native would
       // ignore the choice beside it.
       final manual = conversationForTest(
-        _Handle(),
+        ScriptedHandle(),
         config: ConversationConfig(
           tools: [Tool(name: 'weather')],
           responseFormat: format,
@@ -172,7 +100,7 @@ void main() {
 
   test("a message's maxOutputTokens goes with each of its sends, tool "
       'rounds included; below 1 is an ArgumentError', () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle();
     final conversation = conversationForTest(
       handle,
       config: ConversationConfig(
@@ -200,7 +128,7 @@ void main() {
       ..finished();
     await pumpEventQueue();
     handle.sends.last
-      ..chunk(_text('done'))
+      ..chunk(assistantText('done'))
       ..finished();
     await reply;
     expect(handle.options.map((o) => o.maxOutputTokens), [12, 12]);
@@ -218,7 +146,7 @@ void main() {
   });
 
   test("the conversation's visual token budget goes with every send", () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle();
     final conversation = conversationForTest(
       handle,
       config: ConversationConfig(visualTokenBudget: 70),
@@ -240,7 +168,7 @@ void main() {
   group('tool call ids', () {
     test("a reply's call id is read, and the automatic response carries "
         'it', () async {
-      final handle = _Handle();
+      final handle = ScriptedHandle();
       final seen = <ToolCall>[];
       final conversation = conversationForTest(
         handle,
@@ -273,7 +201,7 @@ void main() {
       }
       expect(seen.single.id, 'call_7');
 
-      final automatic = _Handle();
+      final automatic = ScriptedHandle();
       final auto = conversationForTest(
         automatic,
         config: ConversationConfig(
@@ -309,7 +237,7 @@ void main() {
         ],
       });
       automatic.sends.last
-        ..chunk(_text('Sunny'))
+        ..chunk(assistantText('Sunny'))
         ..finished();
       await done;
     });
@@ -344,7 +272,7 @@ void main() {
 
   group("the conversation's own state", () {
     test('token count, rendering and clone go to the handle', () async {
-      final handle = _StateHandle();
+      final handle = ScriptedStateHandle();
       final conversation = conversationForTest(handle);
       expect(await conversation.getTokenCount(), 42);
       expect(await conversation.renderPrefaceIntoString(), '<preface>');
@@ -372,10 +300,10 @@ void main() {
 
     test('a handle without state is an UnsupportedError; a closed '
         'conversation a StateError', () async {
-      final plain = conversationForTest(_Handle());
+      final plain = conversationForTest(ScriptedHandle());
       expect(plain.getTokenCount(), throwsUnsupportedError);
       expect(plain.clone(), throwsUnsupportedError);
-      final closed = conversationForTest(_StateHandle());
+      final closed = conversationForTest(ScriptedStateHandle());
       await closed.close();
       expect(closed.getTokenCount(), throwsStateError);
     });

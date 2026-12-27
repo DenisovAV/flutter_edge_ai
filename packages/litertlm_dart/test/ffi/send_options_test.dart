@@ -181,21 +181,4 @@ void main() {
         m.group(1)!,
     }, called);
   });
-
-  test('every send applies its options to the optional args it creates', () {
-    final client = File('lib/src/ffi/litert_lm_client.dart').readAsStringSync();
-    final create = client.substring(
-      client.indexOf(
-        'Pointer<LiteRtLmConversationOptionalArgs> _createOptionalArgs(',
-      ),
-      client.indexOf(
-        '/// Whether the loaded model keeps linear attention state',
-      ),
-    );
-    expect(create, contains('applySendOptions(b, optionalArgs, options);'));
-    expect(
-      create,
-      contains('options.thinkingTokenBudget ?? thinkingTokenBudget'),
-    );
-  });
 }

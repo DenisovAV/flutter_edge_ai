@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:litertlm_dart/internal_io.dart';
 import 'package:litertlm_dart/litertlm_dart.dart';
+import 'package:litertlm_dart/src/api/conversation.dart' show mediaRefusal;
 import 'package:test/test.dart';
 
 void main() {
@@ -330,6 +331,80 @@ void main() {
         expect(const Backend.cpu(threadCount: 4), isNot(const Backend.cpu()));
         expect(backendKindOf(Backend.npu(dispatchDir: '/d')), BackendKind.npu);
       },
+    );
+  });
+
+  test('VideoFrame and Content.videoFrames validate their arguments and '
+      'serialize to wire JSON', () {
+    expect(
+      () => VideoFrame.pixels(Uint8List(3), width: 2, height: 2),
+      throwsArgumentError,
+    );
+    expect(
+      () => VideoFrame.pixels(Uint8List(12), width: 0, height: 2),
+      throwsArgumentError,
+    );
+    expect(
+      () => VideoFrame.imageBytes(Uint8List.fromList([1]), timestamp: -0.1),
+      throwsArgumentError,
+    );
+    expect(
+      () => VideoFrame.imageFile('/a.png', timestamp: double.nan),
+      throwsArgumentError,
+    );
+    expect(() => Content.videoFrames(const []), throwsArgumentError);
+    expect(
+      () => Content.videoFrames([VideoFrame.imageFile('/a.png')], fps: 0),
+      throwsArgumentError,
+    );
+
+    final msg = Message(
+      role: Role.user,
+      contents: [
+        Content.videoFrames([
+          VideoFrame.imageBytes(Uint8List.fromList([1, 2]), timestamp: 0.5),
+          VideoFrame.imageFile('/tmp/f.png'),
+          VideoFrame.pixels(Uint8List(12), width: 2, height: 2),
+        ], fps: 2.0),
+      ],
+    );
+    final json = messageJson(msg);
+    final video = (json['content']! as List).single as Map<String, Object?>;
+    expect(video['type'], 'video');
+    expect(video['fps'], 2.0);
+    final frames = (video['frames']! as List).cast<Map<String, Object?>>();
+    expect(frames[0], {
+      'blob': base64Encode([1, 2]),
+      'timestamp': 0.5,
+    });
+    expect(frames[1], {'path': '/tmp/f.png'});
+    expect(frames[2]['width'], 2);
+    expect(frames[2]['height'], 2);
+    expect(frames[2]['pixels'], base64Encode(Uint8List(12)));
+
+    expect(
+      mediaRefusal(msg.contents, visionLoaded: false, audioLoaded: true),
+      isA<UnsupportedError>(),
+    );
+    expect(
+      mediaRefusal(msg.contents, visionLoaded: true, audioLoaded: false),
+      isNull,
+    );
+    expect(
+      () => embedderInputOfContents(msg.contents, {
+        EmbedderModality.text,
+        EmbedderModality.image,
+      }),
+      throwsArgumentError,
+    );
+  });
+
+  test('SessionConfig refuses a zero output cap; VideoFrame.pixels a size '
+      'that overflows', () {
+    expect(() => SessionConfig(maxOutputTokens: 0), throwsArgumentError);
+    expect(
+      () => VideoFrame.pixels(Uint8List(0), width: 1 << 32, height: 1 << 32),
+      throwsArgumentError,
     );
   });
 }

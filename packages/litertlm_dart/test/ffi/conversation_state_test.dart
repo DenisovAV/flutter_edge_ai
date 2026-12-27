@@ -485,4 +485,15 @@ void main() {
     expect(handle.kvTokenCount(), throwsUnsupportedError);
     expect(handle.renderPreface(), throwsUnsupportedError);
   });
+
+  // #379: a late cancel of a deleted conversation must find it dead and
+  // no-op instead of reaching the freed native conversation.
+  test('a deleted conversation leaves the live registry', () {
+    final client = LiteRtLmFfiClient();
+    final conv = Pointer<LiteRtLmConversation>.fromAddress(0xC0FFEE);
+    client.registerLiveForTest(conv);
+    expect(client.isConversationLiveForTest(conv), isTrue);
+    client.deleteConversationForTest(conv);
+    expect(client.isConversationLiveForTest(conv), isFalse);
+  });
 }

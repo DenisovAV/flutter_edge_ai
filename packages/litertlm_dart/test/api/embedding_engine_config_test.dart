@@ -602,4 +602,48 @@ void main() {
     final c = await embedderConfigFor(config(npu, backend: Backend.npu()));
     expect(c.npuDispatchDir, '/prepared/qualcomm');
   });
+
+  test('minVisionTokensPerImage: not negative, not above the budget or the '
+      'largest one, and the config hands it on', () async {
+    expect(
+      () => EmbeddingEngineConfig(
+        modelPath: '/m.litertlm',
+        minVisionTokensPerImage: -1,
+      ),
+      throwsArgumentError,
+    );
+    expect(
+      EmbeddingEngineConfig(
+        modelPath: '/m.litertlm',
+        minVisionTokensPerImage: 0,
+      ).minVisionTokensPerImage,
+      0,
+    );
+    expect(
+      () => EmbeddingEngineConfig(
+        modelPath: '/m.litertlm',
+        visionTokensPerImage: 70,
+        minVisionTokensPerImage: 140,
+      ),
+      throwsArgumentError,
+    );
+    expect(
+      () => EmbeddingEngineConfig(
+        modelPath: '/m.litertlm',
+        minVisionTokensPerImage: 200,
+      ),
+      throwsArgumentError,
+    );
+    final cfg = await embedderConfigFor(
+      EmbeddingEngineConfig(
+        modelPath: write('eg2.litertlm', litertlmContainer(const [])),
+        cacheDir: dir.path,
+        visionTokensPerImage: 140,
+        minVisionTokensPerImage: 70,
+      ),
+    );
+    expect(cfg.npuTarget, isNull);
+    expect(cfg.gpu, isFalse);
+    expect(cfg.minVisionTokensPerImage, 70);
+  });
 }

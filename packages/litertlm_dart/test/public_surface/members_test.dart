@@ -1,10 +1,12 @@
 // Member golden of litertlm_dart's public library: every exported class,
 // enum, extension, typedef and function, with one line per public member and
-// its full signature (parameters, defaults, modifiers). The symbol golden
-// (public_surface_test.dart) pins the names; this pins what a caller
-// compiles against, so a changed parameter, default or modifier is reviewed
-// before it is published (the version promise: the Dart API of one upstream
-// version is fixed).
+// its full signature (parameters, defaults, modifiers). It pins the names and
+// what a caller compiles against, so a name that appears or goes, or a
+// changed parameter, default or modifier, is reviewed before it is published
+// (the version promise: the Dart API of one upstream version is fixed).
+//
+// Each export must name what it exports (`show`), so the show lists are the
+// surface.
 //
 // Regenerate after an intended change (refused when CI is set):
 //   UPDATE_GOLDENS=1 dart test test/public_surface/members_test.dart
@@ -35,6 +37,17 @@ void main() {
       ),
     );
   }, timeout: const Timeout(Duration(minutes: 5)));
+
+  test('every export of the public library has a show list', () {
+    final source = File('lib/litertlm_dart.dart').readAsStringSync();
+    final exports = RegExp(r"export\s+'[^']+'([^;]*);").allMatches(source);
+    expect(exports, isNotEmpty);
+    final condition = RegExp(r"^if\s*\([^)]*\)\s*'[^']+'\s*");
+    for (final m in exports) {
+      final clause = m.group(1)!.trim().replaceFirst(condition, '');
+      expect(clause, startsWith('show'), reason: m.group(0));
+    }
+  });
 
   // The public library exports these from `src/web/` where
   // `dart.library.js_interop` is true; the analyzer above sees the native

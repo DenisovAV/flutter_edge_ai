@@ -16,6 +16,8 @@ import 'package:litertlm_dart/src/ffi/native_turns.dart';
 import 'package:litertlm_dart/src/runtime/send_options.dart';
 import 'package:test/test.dart';
 
+import '../fake_bindings_fixture.dart';
+
 void main() {
   group('ExecutorConversation', () {
     test('a send switches unless the same conversation ran last', () {
@@ -207,19 +209,8 @@ void main() {
       var turnEndReads = 0;
       final optionalArgs = calloc<Int64>();
       addTearDown(() => calloc.free(optionalArgs));
-      final callables = <NativeCallable<Function>>[];
-      Pointer<NativeFunction<T>> keep<T extends Function>(NativeCallable<T> c) {
-        callables.add(c);
-        return c.nativeFunction;
-      }
-
-      addTearDown(() {
-        for (final c in callables) {
-          c.close();
-        }
-      });
       final symbols = <String, Pointer<NativeType>>{
-        'litert_lm_conversation_optional_args_create': keep(
+        'litert_lm_conversation_optional_args_create': keepCallable(
           NativeCallable<
             UnsignedInt Function(
               Pointer<Pointer<LiteRtLmConversationOptionalArgs>>,
@@ -231,19 +222,19 @@ void main() {
             return 0;
           }, exceptionalReturn: 1),
         ),
-        'litert_lm_conversation_optional_args_delete': keep(
+        'litert_lm_conversation_optional_args_delete': keepCallable(
           NativeCallable<
             Void Function(Pointer<LiteRtLmConversationOptionalArgs>)
           >.isolateLocal((Pointer<LiteRtLmConversationOptionalArgs> _) {}),
         ),
-        'litert_lm_conversation_delete': keep(
+        'litert_lm_conversation_delete': keepCallable(
           NativeCallable<
             Void Function(Pointer<LiteRtLmConversation>)
           >.isolateLocal(
             (Pointer<LiteRtLmConversation> c) => deletes.add(c.address),
           ),
         ),
-        'litert_lm_conversation_cancel_process': keep(
+        'litert_lm_conversation_cancel_process': keepCallable(
           NativeCallable<
             UnsignedInt Function(Pointer<LiteRtLmConversation>)
           >.isolateLocal(
@@ -251,7 +242,7 @@ void main() {
             exceptionalReturn: 1,
           ),
         ),
-        'litert_lm_conversation_get_last_turn_end': keep(
+        'litert_lm_conversation_get_last_turn_end': keepCallable(
           NativeCallable<
             UnsignedInt Function(
               Pointer<LiteRtLmConversation>,
@@ -271,11 +262,7 @@ void main() {
         ),
       };
       final client = LiteRtLmFfiClient()
-        ..bindingsForTest = LiteRtLmBindings.fromLookup(
-          <T extends NativeType>(String name) =>
-              (symbols[name] ?? (throw ArgumentError('no fake for $name')))
-                  .cast<T>(),
-        );
+        ..bindingsForTest = fakeBindings(symbols);
       Pointer<NativeFunction<StreamCallbackV2Native>>? callback;
       client.streamForTest(
         createProxy: (dartCallback, _, _, _, _, _, _, outProxyFn) {
@@ -647,11 +634,7 @@ final class _SpawnedSendHarness {
     client = LiteRtLmFfiClient()
       ..serializeNativeCancelWithSendForTest = serializeCancelWithSend
       ..nativeCancelEndTimeoutForTest = cancelEndTimeout
-      ..bindingsForTest = LiteRtLmBindings.fromLookup(
-        <T extends NativeType>(String name) =>
-            (symbols[name] ?? (throw ArgumentError('no fake for $name')))
-                .cast<T>(),
-      );
+      ..bindingsForTest = fakeBindings(symbols);
     client.streamForTest(
       createProxy: (dartCallback, _, _, _, _, _, _, outProxyFn) {
         _callback = dartCallback;

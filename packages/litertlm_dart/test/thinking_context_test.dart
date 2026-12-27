@@ -5,8 +5,8 @@ import 'package:litertlm_dart/src/ffi/thinking_context.dart';
 import 'package:test/test.dart';
 
 void main() {
-  // The web path sent {"thinking": true}, a key no template reads, and only
-  // when on; native and web now send the one map below.
+  // Native and web send one map under the key templates read. Off is an
+  // explicit false: Qwen3's template thinks unless `enable_thinking` is false.
   test('thinking goes under the key templates read, both ways', () {
     expect(thinkingContext(true), {'enable_thinking': true});
     expect(thinkingContext(false), {'enable_thinking': false});

@@ -1164,6 +1164,7 @@ install `litetune==0.13.2`, which needs Python 3.12 or newer (0.12 took
 
 ```bash
 curl -fsSIL https://litetune.dev | grep -E '^HTTP/.* 200'
+python3 -I tool/check_litetune_docs.py; echo "check_litetune_docs exit $?"
 LITETUNE_LATEST=$(curl -fsSL https://pypi.org/pypi/litetune/json | python3 -c 'import json,sys; print(json.load(sys.stdin)["info"]["version"])')
 printf 'PyPI LiteTune: %s\n' "$LITETUNE_LATEST"
 grep -rnEiI --exclude-dir=build --exclude-dir=node_modules --exclude-dir=.dart_tool --exclude-dir=.git --exclude-dir=.gradle 'litetune( +v?|==)[0-9]+\.[0-9]+\.[0-9]+' .
@@ -1173,8 +1174,19 @@ LITETUNE_PINS=$(grep -rhoEI --exclude-dir=build --exclude-dir=node_modules --exc
 printf '%s\n' "$LITETUNE_PINS" | while read -r pin; do [ -n "$pin" ] || continue; printf 'pin %s vs v%s: ' "$pin" "$LITETUNE_LATEST"; curl -fsSL "https://api.github.com/repos/DenisovAV/litetune/compare/v$LITETUNE_LATEST...$pin" | python3 -c 'import json,sys; print(json.load(sys.stdin)["status"])' 2>/dev/null || echo 'MISSING: the pinned commit or the tag does not resolve'; done
 ```
 
+`tool/check_litetune_docs.py` (its tests: `tool/check_litetune_docs_test.py`)
+reads the three codelab files above and exits non-zero when one of them names a
+LiteTune version that is not PyPI's latest, in any spelling: `litetune==X`,
+`litetune>=X`, `litetune X`, `LiteTune vX`, and a bare release number such as
+`0.13.2's verifier`. Exit 0 is the only pass. Exit 1 prints each stale line:
+update the claim, or, when the line is history (a version to avoid, an earlier
+run), add the phrase that stays true to `HISTORY` in the script. Exit 2 is no
+verdict (PyPI unreadable, a file missing): fix that and run it again. With a
+pinned commit it waives the version rule and the pin lines below decide.
+
 The greps search every file of the repository, not only Markdown (code
-comments that name an old version are historical). The last two commands
+comments that name an old version are historical); read their hits outside
+the three codelab files by hand. The last two commands
 print `pins: none` when the docs pin no commit, else one line per pinned commit:
 
 - `ahead` (or `diverged`): the pin has commits the latest release lacks. Keep
@@ -1192,8 +1204,9 @@ print `pins: none` when the docs pin no commit, else one line per pinned commit:
   install line no longer works.
 
 Without a pin (`pins: none`), every current-version claim, the
-`pip install litetune==` line included, must equal `$LITETUNE_LATEST`;
-historical notes may keep the version they describe. If the PyPI version moved,
+`pip install litetune==` line included, must equal `$LITETUNE_LATEST`, which
+`check_litetune_docs.py` enforces in the codelabs; historical notes may keep
+the version they describe. If the PyPI version moved,
 do not only replace the number: check the documented commands and their
 options against that exact release. The HTTP check must succeed, and at least
 one current README/docs fine-tuning entry must link directly to

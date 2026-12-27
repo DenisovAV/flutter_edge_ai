@@ -639,20 +639,9 @@ final class ConversationConfig {
 
   /// Variables for the model's prompt template.
   ///
-  /// Natively, where the conversation keeps its replies' thoughts in the KV
-  /// cache (with tools, on the NPU, or on a model with linear attention
-  /// state such as LFM2) and the template it renders (its [chatTemplate],
-  /// else the model's) reads `preserve_thinking`, the conversation is created
-  /// with `preserve_thinking: true` unless this map sets it. LiteRT-LM keeps a
-  /// reply's thought in its history and requires each render of the
-  /// conversation to start with the previous one; a template that renders
-  /// the thought only while the reply is the latest (litert-community's
-  /// LFM2.5-230M) made the send after a reply with a thought fail with
-  /// INTERNAL "The new rendered template string does not start with the
-  /// previous rendered template string". A value set here or on a message
-  /// wins; `false` brings that failure back after a thought. Not applied on
-  /// the web, which does not read the model's template, nor when neither a
-  /// [chatTemplate] nor the model's metadata could be read.
+  /// Natively, where the conversation keeps its thoughts in the KV cache and
+  /// its template reads `preserve_thinking`, that is set to `true` unless
+  /// this map sets it; a value set here wins.
   final Map<String, Object?> extraContext;
 
   /// Whether the conversation runs the model's tool calls itself, as

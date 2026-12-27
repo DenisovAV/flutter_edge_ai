@@ -31,7 +31,7 @@ import '../runtime/conversation_handle.dart';
 import '../runtime/errors.dart';
 import '../runtime/gemma4_chat_template.dart';
 import '../runtime/gpu_artisan.dart' show noteGpuArtisanLimitsOnce;
-import '../runtime/preserve_thinking.dart' show conversationCreateContext;
+import '../runtime/preserve_thinking.dart' show withPreserveThinkingDefault;
 import '../runtime/response_text.dart';
 import '../runtime/runtime_log.dart';
 import '../runtime/types.dart';
@@ -1975,9 +1975,7 @@ class LiteRtLmFfiClient {
   )?
   structuredCreateForTest;
 
-  /// Test seam: the `extra_context` JSON the last conversation create hands
-  /// `litert_lm_conversation_config_set_extra_context` (null: none), also
-  /// recorded under [structuredCreateForTest], which skips the setter itself.
+  /// Test seam: the `extra_context` JSON of the last conversation create.
   @visibleForTesting
   String? lastCreateExtraContextForTest;
 
@@ -3452,10 +3450,12 @@ class LiteRtLmFfiClient {
     if (testCreate == null) _assertInitialized();
     final b = _bindings!;
     late final Pointer<LiteRtLmConversationConfig> convConfig;
-    final extraContext = conversationCreateContext(
-      extras,
-      templateOverride: _promptTemplateOverride,
-      bundleTemplate: _bundleSamplerRead.jinjaTemplate,
+    final extraContext = withPreserveThinkingDefault(
+      extras.extraContext,
+      template:
+          extras.chatTemplate ??
+          _promptTemplateOverride ??
+          _bundleSamplerRead.jinjaTemplate,
       filterChannelContent: filterChannelContent,
     );
     final extraContextJson = extraContext.isEmpty

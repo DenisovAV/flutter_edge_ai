@@ -221,9 +221,7 @@ await done.future;
 
 **Template variables.** `extraContext` on `ConversationConfig`, and per
 message on `sendMessage`/`sendMessageStream`, feeds the model's prompt
-template; per-message keys win. Natively, where a conversation keeps its
-thoughts in the KV cache and its template reads `preserve_thinking`, it gets
-`true` unless you set it, so the turn after a thought renders as cached.
+template; per-message keys win.
 
 **Output cap per message.** `maxOutputTokens` on
 `sendMessage`/`sendMessageStream` caps that message's reply in place of

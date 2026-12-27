@@ -24,12 +24,6 @@
 /// times, then the round limit; D8 tool cases on Metal, sampled: 4 of 54
 /// replies vs 1 of 54 with the filter off).
 ///
-/// Where the filter is off, a conversation whose template reads
-/// `preserve_thinking` is created with it on (preserve_thinking.dart), so the
-/// render matches the thoughts the KV cache keeps; where it is on, the
-/// variable is left to the caller, since `true` would put each thought back
-/// into the cache.
-///
 /// The cost where the filter is off: the thoughts stay in the native KV cache
 /// while core's history and the replay record only the visible reply, so a
 /// long chat fills its context faster than its history suggests, and a

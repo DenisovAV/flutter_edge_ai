@@ -252,7 +252,10 @@ await chat.addQuery(
   marker the model's processor counts as the place of an image or a clip
   (`<image>` on `lfm2_vl`; `<|image>`, `<|image|>`, `<|audio>`,
   `<|audio|>` on Gemma 4; `<|audio|>` on `lfm2_audio`) is an
-  `ArgumentError`: the processor would count it in every later prompt.
+  `ArgumentError`: the processor would count it in every later prompt. The
+  same holds for the system instruction when the session opens. A reply in
+  which the model itself writes a marker is not checked; the next turn that
+  brings media then fails with ORT-GenAI's count error.
 - **Sessions.** A chat or session takes a medium when the model was loaded
   with it and the session was opened with it (unset: yes), as with
   LiteRT-LM; otherwise a message with it is an `UnsupportedError`.

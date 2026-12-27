@@ -727,19 +727,38 @@ void main() {
       },
     );
 
-    test('a marker in the text is refused, a replayed one too', () async {
+    test(
+      'a marker in the app\'s text is refused, in a reply it is not',
+      () async {
+        await model.close();
+        await open(markers: const ['<|image>']);
+        final session = await model.openSession();
+        expect(
+          () => session.addQueryChunk(
+            Message.text(text: 'a <|image> b', isUser: true),
+          ),
+          throwsA(
+            isA<ArgumentError>().having((e) => e.name, 'name', 'message'),
+          ),
+        );
+        // A reply the model wrote, replayed by core's rebuild, is taken as is:
+        // refusing it would leave the chat unable to rebuild.
+        await session.addQueryChunk(Message.text(text: 'said <|image>'));
+      },
+    );
+
+    test('a marker in the system instruction is refused at open', () async {
       await model.close();
       await open(markers: const ['<|image>']);
-      final session = await model.openSession();
       expect(
-        () => session.addQueryChunk(
-          Message.text(text: 'a <|image> b', isUser: true),
+        () => model.openSession(systemInstruction: 'Use <|image> here.'),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => e.name,
+            'name',
+            'systemInstruction',
+          ),
         ),
-        throwsA(isA<ArgumentError>().having((e) => e.name, 'name', 'message')),
-      );
-      expect(
-        () => session.addQueryChunk(Message.text(text: 'said <|image>')),
-        throwsArgumentError,
       );
     });
 

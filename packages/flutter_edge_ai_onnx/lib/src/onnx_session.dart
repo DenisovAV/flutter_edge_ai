@@ -167,7 +167,9 @@ base class OnnxSession extends InferenceModelSession {
       clipHeld: _media.oneClip && _clipsStaged + _clipsSent > 0,
       oneImage: _media.oneImage,
       imagesHeld: _imagesStaged + _imagesSent,
-      content: message.text,
+      // A reply the model wrote is replayed as it is: only the app's own
+      // text is held to the markers.
+      content: message.isUser ? message.text : null,
       markers: _media.markers,
     );
     if (refusal != null) throw refusal;
@@ -506,16 +508,30 @@ OnnxSession openOnnxSession({
   String? jsonSchema,
   double? repetitionPenalty,
   OnnxSessionMedia media = _textOnly,
-}) => OnnxSession._(
-  jsonSchema,
-  repetitionPenalty,
-  media,
-  client: client,
-  modelType: modelType,
-  fileType: fileType,
-  systemInstruction: systemInstruction,
-  maxOutputTokens: maxOutputTokens,
-  sampling: sampling,
-  sessionId: sessionId,
-  onClose: onClose,
-);
+}) {
+  if ((media.image || media.audio) && systemInstruction != null) {
+    for (final marker in media.markers) {
+      if (systemInstruction.contains(marker)) {
+        throw ArgumentError(
+          'holds $marker, which this model\'s multimodal processor reads as '
+              'the place of an image or a clip in every prompt of the '
+              'session: remove it from the text',
+          'systemInstruction',
+        );
+      }
+    }
+  }
+  return OnnxSession._(
+    jsonSchema,
+    repetitionPenalty,
+    media,
+    client: client,
+    modelType: modelType,
+    fileType: fileType,
+    systemInstruction: systemInstruction,
+    maxOutputTokens: maxOutputTokens,
+    sampling: sampling,
+    sessionId: sessionId,
+    onClose: onClose,
+  );
+}

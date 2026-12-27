@@ -340,7 +340,10 @@ void main() {
       );
       expect(reply, isNotEmpty);
       // The text turn was appended to the generator that holds the clip:
-      // its prompt is the new text alone.
+      // its prompt is the new text alone. That holds only on an export that
+      // can rewind the stopped turn (e2b-f32m's shared-buffer KV cache); one
+      // that cannot rebuilds the conversation with its clip, and this bound
+      // does not apply.
       expect(session.getSessionMetrics().inputTokens, lessThan(30));
       // The stopped turn kept its clip, so the conversation holds one.
       expect(

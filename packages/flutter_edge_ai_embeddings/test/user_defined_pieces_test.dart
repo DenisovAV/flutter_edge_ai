@@ -1,10 +1,11 @@
 @TestOn('vm')
 library;
 
-// The user-defined pass (`src/user_defined_pieces.dart`) on toy models small
-// enough to reason about, in all three file forms the loader reads: a
-// SentencePiece `.model`, a HuggingFace `tokenizer.json` and the dependency's
-// own JSON. The real vocabularies are sentencepiece_reference_test.dart's.
+// SentencePiece's user-defined pieces on toy models small enough to reason
+// about, in all three file forms the loader reads: a SentencePiece `.model` and
+// the dependency's own JSON (which the dependency keeps whole itself), and a
+// HuggingFace `tokenizer.json` (the pass in `src/user_defined_pieces.dart`).
+// The real vocabularies are sentencepiece_reference_test.dart's.
 //
 // The toy vocabulary has the user-defined pieces `<a>`, `<ab>`, `▁▁`, an
 // emoji and `<sot>` (which a tokenizer.json marks `special`, as Gemma's
@@ -13,17 +14,19 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:dart_sentencepiece_tokenizer/dart_sentencepiece_tokenizer.dart';
 import 'package:flutter_edge_ai_embeddings/src/embedding_tokenizer.dart';
-import 'package:flutter_edge_ai_embeddings/src/sentencepiece_model_proto.dart';
 import 'package:flutter_edge_ai_embeddings/src/user_defined_pieces.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'proto_builder.dart';
 
 final _space = String.fromCharCode(0x2581);
+
+/// SentencePiece's `ModelProto` enum values the toy model uses.
+const _bpeModelType = 2;
+const _userDefinedPieceType = 4;
 final _emoji = String.fromCharCodes([0xD83D, 0xDE00]);
 
 /// (text, type, score); ids are the indices.
@@ -32,10 +35,10 @@ final _toyPieces = [
   ('<eos>', 3, 0.0),
   ('<bos>', 3, 0.0),
   ('<unk>', 2, 0.0),
-  ('<a>', userDefinedPieceType, 0.0), // 4
-  ('<ab>', userDefinedPieceType, 0.0), // 5
-  ('$_space$_space', userDefinedPieceType, 0.0), // 6
-  (_emoji, userDefinedPieceType, 0.0), // 7
+  ('<a>', _userDefinedPieceType, 0.0), // 4
+  ('<ab>', _userDefinedPieceType, 0.0), // 5
+  ('$_space$_space', _userDefinedPieceType, 0.0), // 6
+  (_emoji, _userDefinedPieceType, 0.0), // 7
   ('a', 1, -1.0), // 8
   ('b', 1, -2.0), // 9
   ('<', 1, -3.0), // 10
@@ -44,28 +47,23 @@ final _toyPieces = [
   ('x', 1, -6.0), // 13
   ('x<', 1, -0.5), // 14
   ('ab', 1, -0.7), // 15
-  ('<sot>', userDefinedPieceType, 0.0), // 16
+  ('<sot>', _userDefinedPieceType, 0.0), // 16
 ];
 
-List<int> _toyModel({
-  int modelType = bpeModelType,
-  bool dummyPrefix = false,
-  bool removeExtraWhitespaces = false,
-  List<int>? charsmap,
-  bool userDefined = true,
-}) => [
+List<int> _toyModel() => [
   for (final (text, type, score) in _toyPieces)
-    ...piece(
-      text,
-      score: score,
-      type: !userDefined && type == userDefinedPieceType ? 1 : type,
-    ),
-  ...trainerSpec(modelType: modelType, unkId: 3, bosId: 2, eosId: 1, padId: 0),
+    ...piece(text, score: score, type: type),
+  ...trainerSpec(
+    modelType: _bpeModelType,
+    unkId: 3,
+    bosId: 2,
+    eosId: 1,
+    padId: 0,
+  ),
   ...normalizerSpec(
     name: 'identity',
-    charsmap: charsmap,
-    addDummyPrefix: dummyPrefix,
-    removeExtraWhitespaces: removeExtraWhitespaces,
+    addDummyPrefix: false,
+    removeExtraWhitespaces: false,
     escapeWhitespaces: true,
   ),
 ];
@@ -172,78 +170,12 @@ void main() {
   Future<String> writeJson(String name, Map<String, dynamic> json) =>
       _write(name, utf8.encode(jsonEncode(json)));
 
-  group('a SentencePiece .model', () {
-    test('BPE with only spaces escaped: user-defined pieces are matched as '
-        'SentencePiece does', () async {
-      final tokenizer = await loadEmbeddingTokenizer(
-        await _write('toy.model', _toyModel()),
-      );
-      expectSentencePieceIds(tokenizer);
-      // 1.4.3 keeps the frozen piece whole without the pass too.
-      expect(tokenizer.encode('x<a>').ids, [13, 4]);
-    });
-
-    test(
-      'a Unigram model gets no pass: the dependency\'s ids, unchanged',
-      () async {
-        final path = await _write('unigram.model', _toyModel(modelType: 1));
-        final tokenizer = await loadEmbeddingTokenizer(path);
-        expect(
-          UserDefinedPieces.fromModelProto(
-            SentencePieceModelProto.parse(File(path).readAsBytesSync()),
-            source: path,
-          ),
-          isNull,
-        );
-        for (final text in ['x<a>', '<ab>', 'a  b']) {
-          expect(_content(tokenizer, text), tokenizer.encode(text).ids);
-        }
-      },
+  test('a SentencePiece .model: user-defined pieces are kept whole as '
+      'SentencePiece keeps them', () async {
+    final tokenizer = await loadEmbeddingTokenizer(
+      await _write('toy.model', _toyModel()),
     );
-
-    for (final (name, model) in [
-      ('a dummy prefix', _toyModel(dummyPrefix: true)),
-      ('whitespace collapsing', _toyModel(removeExtraWhitespaces: true)),
-      ('a precompiled character map', _toyModel(charsmap: [1, 2, 3])),
-    ]) {
-      test('BPE with user-defined pieces and $name is refused at load: the '
-          'dependency would split the pieces, and this package cannot '
-          'reproduce SentencePiece under that normalizer', () async {
-        final path = await _write('refused.model', model);
-        await expectLater(
-          loadEmbeddingTokenizer(path),
-          throwsA(
-            isA<UnsupportedError>().having(
-              (e) => e.message,
-              'message',
-              allOf(contains('user-defined'), contains(path)),
-            ),
-          ),
-        );
-      });
-    }
-
-    test('BPE with a dummy prefix but no user-defined piece loads: there is '
-        'nothing to match', () async {
-      final path = await _write(
-        'plain.model',
-        _toyModel(dummyPrefix: true, userDefined: false),
-      );
-      final tokenizer = await loadEmbeddingTokenizer(path);
-      expect(_content(tokenizer, 'x<a>'), tokenizer.encode('x<a>').ids);
-    });
-
-    test(
-      'a Unigram model with a dummy prefix still loads, unchanged',
-      () async {
-        final path = await _write(
-          'unigram_dummy.model',
-          _toyModel(modelType: 1, dummyPrefix: true),
-        );
-        final tokenizer = await loadEmbeddingTokenizer(path);
-        expect(_content(tokenizer, 'x<a>'), tokenizer.encode('x<a>').ids);
-      },
-    );
+    expectSentencePieceIds(tokenizer);
   });
 
   group('a HuggingFace tokenizer.json in Gemma\'s shape', () {
@@ -340,7 +272,6 @@ void main() {
       final json = _toyHfJson();
       final read = UserDefinedPieces.fromHuggingFaceJson(json, source: 't')!;
       expect(read.pieces.length, 5, reason: '<a> <ab> ▁▁ emoji <sot>');
-      expect(read.pieces.escapesSpaces, isTrue);
       expect(read.stretchJson['added_tokens'], isEmpty);
       expect(read.stretchJson['model'], same(json['model']));
       expect(json['added_tokens'], hasLength(10));
@@ -445,29 +376,18 @@ void main() {
     }
   });
 
-  group('the dependency\'s own JSON format', () {
-    test(
-      'reads the piece types it keeps and matches the same pieces',
-      () async {
-        final fromModel = await loadEmbeddingTokenizer(
-          await _write('toy.model', _toyModel()),
-        );
-        final tokenizer = await loadEmbeddingTokenizer(
-          await _write('library.json', utf8.encode(fromModel.toJson())),
-        );
-        expectSentencePieceIds(tokenizer);
-      },
-    );
-
-    test('BPE with user-defined pieces and a dummy prefix is refused, as the '
-        '.model is', () async {
-      final library = SentencePieceTokenizer.fromBytes(
-        Uint8List.fromList(_toyModel(dummyPrefix: true)),
-      ).toJson();
-      final path = await _write('library.json', utf8.encode(library));
-      await expectLater(loadEmbeddingTokenizer(path), throwsUnsupportedError);
-    });
-  });
+  test(
+    'the dependency\'s own JSON format: the same pieces kept whole',
+    () async {
+      final fromModel = await loadEmbeddingTokenizer(
+        await _write('toy.model', _toyModel()),
+      );
+      final tokenizer = await loadEmbeddingTokenizer(
+        await _write('library.json', utf8.encode(fromModel.toJson())),
+      );
+      expectSentencePieceIds(tokenizer);
+    },
+  );
 }
 
 Map<String, Object> _added(int id, String content) => {

@@ -11,7 +11,8 @@
 // ⚠️ I1 risk: getting `bosId`/`eosId` or the `prefix + text` concatenation
 // order wrong silently changes every embedding vector without any exception.
 //
-// The content ids are SentencePiece's, not the dependency's alone: the
+// The content ids are SentencePiece's. For a `.model` they are the
+// dependency's own; for a HuggingFace `tokenizer.json` in Gemma's shape the
 // dependency splits Gemma's user-defined pieces (`</div>`, `<mask>`, …) that
 // SentencePiece keeps whole, so the loader reads them from the file and
 // [encodeForEmbedding] / [encodeForSiglipEmbedding] match them first
@@ -20,13 +21,11 @@
 
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:dart_sentencepiece_tokenizer/dart_sentencepiece_tokenizer.dart';
 
 import 'package:flutter_edge_ai/engine.dart';
 import 'tokenizer_contract.dart';
-import 'sentencepiece_model_proto.dart';
 import 'user_defined_pieces.dart';
 
 /// Gemma special-token IDs, added by this package rather than by the loader:
@@ -48,23 +47,22 @@ const int eosId = 1;
 ///
 /// The returned tokenizer is the dependency's, loaded from the file as it
 /// always was: its own `encode()` is unchanged. [encodeForEmbedding] and
-/// [encodeForSiglipEmbedding] add what this function read from the file, and
-/// tokenize as SentencePiece does: the model's user-defined pieces (Gemma's
-/// `</div>`, `<mask>`, `<start_of_turn>`, …) matched first and kept whole, and
-/// `<pad>`, `<eos>`, `<bos>` and `<unk>` never produced from text. For a
-/// HuggingFace `tokenizer.json` in Gemma's shape the text between two pieces
-/// needs a second tokenizer, loaded from the same file without its
-/// `added_tokens`. It is built the first time one of those two functions runs
+/// [encodeForSiglipEmbedding] tokenize as SentencePiece does: the model's
+/// user-defined pieces (Gemma's `</div>`, `<mask>`, `<start_of_turn>`, …)
+/// matched first and kept whole, and `<pad>`, `<eos>`, `<bos>` and `<unk>`
+/// never produced from text. For a `.model` that is the dependency's own
+/// `encode()`. For a HuggingFace `tokenizer.json` in Gemma's shape those two
+/// functions add the pieces this function read from the file, and the text
+/// between two pieces needs a second tokenizer, loaded from the same file
+/// without its `added_tokens`. It is built the first time one of those two functions runs
 /// on the returned tokenizer, by reading [tokenizerPath] again: a
 /// [StateError] then if the file is gone or has changed since. (The embedding
 /// route — [loadGemmaSentencePieceEmbeddingTokenizer],
 /// [loadSiglipSentencePieceEmbeddingTokenizer] — builds only that second
 /// tokenizer and never the first.)
 ///
-/// Throws [UnsupportedError] for a BPE model with user-defined pieces whose
-/// normalizer this package cannot reproduce them under, and
-/// [FormatException] for a `tokenizer.json` whose added tokens the file alone
-/// cannot type (`user_defined_pieces.dart` says which) — both rather than
+/// Throws [FormatException] for a `tokenizer.json` whose added tokens the file
+/// alone cannot type (`user_defined_pieces.dart` says which), rather than
 /// return ids that differ from SentencePiece's without a sign.
 ///
 /// Throws [StateError] if the resolved `dart_sentencepiece_tokenizer` accepts
@@ -110,7 +108,13 @@ Future<SentencePieceTokenizer> _load(
           path,
           forEmbedding: forEmbedding,
         )
-      : _loadModel(await File(path).readAsBytes(), path);
+      : (
+          SentencePieceTokenizer.fromBytes(
+            await File(path).readAsBytes(),
+            config: const SentencePieceConfig(),
+          ),
+          null,
+        );
   if (pass != null) _userDefinedPass[tokenizer] = pass;
   // The cascade is the mechanism; `requireBareContent` is the enforcement, and
   // it is separate because `^1.4.1` is open-topped. See its doc for exactly
@@ -128,12 +132,11 @@ SentencePieceTokenizer _bare(SentencePieceTokenizer tokenizer, String path) {
   return requireBareContent(tokenizer, path);
 }
 
-/// SentencePiece's user-defined pass for one loaded file: its pieces, and the
-/// tokenizer that encodes the text between two of them — one that matches no
-/// added token of its own. For a `.model`, the dependency's own JSON and the
-/// embedding route that is the loaded tokenizer itself; for a HuggingFace
-/// `tokenizer.json` loaded through [loadEmbeddingTokenizer], a second one,
-/// built on first use.
+/// SentencePiece's user-defined pass for one loaded HuggingFace
+/// `tokenizer.json`: its pieces, and the tokenizer that encodes the text
+/// between two of them — one that matches no added token of its own. On the
+/// embedding route that is the loaded tokenizer itself; for a file loaded
+/// through [loadEmbeddingTokenizer], a second one, built on first use.
 final class _UserDefinedPass {
   _UserDefinedPass(this.pieces, SentencePieceTokenizer stretches)
     : _stretches = stretches,
@@ -149,72 +152,12 @@ final class _UserDefinedPass {
   SentencePieceTokenizer get stretches => _stretches ??= _build!();
 }
 
-/// What [loadEmbeddingTokenizer] read about each tokenizer it returned, when
-/// the file has user-defined pieces SentencePiece's way can be reproduced for
-/// (see `user_defined_pieces.dart`). Absent for any other tokenizer, which then
-/// encodes exactly as the dependency does.
+/// What [loadEmbeddingTokenizer] read about each tokenizer it returned from a
+/// `tokenizer.json` in Gemma's shape (see `user_defined_pieces.dart`). Absent
+/// for any other tokenizer, which then encodes exactly as the dependency does.
 final _userDefinedPass = Expando<_UserDefinedPass>(
   'SentencePiece user-defined pass',
 );
-
-(SentencePieceTokenizer, _UserDefinedPass?) _loadModel(
-  Uint8List bytes,
-  String path,
-) {
-  final model = SentencePieceModelProto.parse(bytes);
-  // Read first: a model this package refuses fails before the dependency
-  // spends a load on it.
-  final pieces = UserDefinedPieces.fromModelProto(model, source: path);
-  // The dependency drops a leading U+FEFF from every piece it decodes, which
-  // gives Gemma's `<?` and `//` the ids of `\ufeff<?` and `\ufeff//`. Hand it
-  // a file it reads right, and check that it did.
-  final tokenizer = SentencePieceTokenizer.fromBytes(
-    model.bomLed.isNotEmpty && _dependencyDropsLeadingBom
-        ? withLeadingBomsKept(bytes)
-        : bytes,
-    config: const SentencePieceConfig(),
-  );
-  for (final MapEntry(key: id, value: piece) in model.bomLed.entries) {
-    final readAs = tokenizer.convertIdsToTokens([id]).single;
-    final idOf = tokenizer.convertTokensToIds([piece]).single;
-    if (readAs != piece || idOf != id) {
-      throw StateError(
-        'dart_sentencepiece_tokenizer read piece $id ${jsonEncode(piece)} as '
-        '${jsonEncode(readAs)}, and gives that text id $idOf: its ids for '
-        'text containing it would be wrong. Pin dart_sentencepiece_tokenizer '
-        'to a version this package handles; 1.4.3 is known good.',
-      );
-    }
-  }
-  return (
-    tokenizer,
-    pieces == null ? null : _UserDefinedPass(pieces, tokenizer),
-  );
-}
-
-/// Whether `dart_sentencepiece_tokenizer` drops ONE leading U+FEFF from a
-/// piece it reads from a `.model` (1.4.1 does: it decodes with `utf8.decode`).
-/// Asked of the dependency itself, once, with a one-piece model whose piece
-/// is `\ufeff\ufeffx`; any answer but `\ufeffx` (dropped one) or
-/// `\ufeff\ufeffx` (kept both) is a reader this package cannot correct.
-final bool _dependencyDropsLeadingBom = () {
-  const probe = '\ufeff\ufeffx';
-  final readAs = SentencePieceTokenizer.fromBytes(
-    // ModelProto { pieces { piece: probe } }
-    Uint8List.fromList(const [
-      0x0A, 9, // pieces, 9 bytes
-      0x0A, 7, // piece, 7 bytes
-      0xEF, 0xBB, 0xBF, 0xEF, 0xBB, 0xBF, 0x78,
-    ]),
-  ).convertIdsToTokens([0]).single;
-  if (readAs == probe) return false;
-  if (readAs == probe.substring(1)) return true;
-  throw StateError(
-    'dart_sentencepiece_tokenizer reads the piece ${jsonEncode(probe)} as '
-    '${jsonEncode(readAs)}; this package cannot correct that. Pin it to '
-    '1.4.1.',
-  );
-}();
 
 (SentencePieceTokenizer, _UserDefinedPass?) _loadJson(
   String raw,
@@ -226,16 +169,14 @@ final bool _dependencyDropsLeadingBom = () {
     throw FormatException('$path is not a JSON object');
   }
   if (!TokenizerJsonLoader.isHuggingFaceFormat(json)) {
-    // The package's own format: it registers no added tokens, so the pieces
-    // read from its types are the only thing to add.
-    final tokenizer = TokenizerJsonLoader.fromJsonString(
-      raw,
-      config: const SentencePieceConfig(),
-    );
-    final pieces = UserDefinedPieces.fromLibraryJson(json, source: path);
+    // The package's own format keeps the piece types, so the dependency keeps
+    // the user-defined pieces whole itself.
     return (
-      tokenizer,
-      pieces == null ? null : _UserDefinedPass(pieces, tokenizer),
+      TokenizerJsonLoader.fromJsonString(
+        raw,
+        config: const SentencePieceConfig(),
+      ),
+      null,
     );
   }
   // Read first: a file this package refuses fails before the expensive load.

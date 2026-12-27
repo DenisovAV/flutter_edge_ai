@@ -1,51 +1,43 @@
-// SentencePiece's USER_DEFINED pieces, which `dart_sentencepiece_tokenizer`
-// (1.4.1) does not honour.
+// SentencePiece's USER_DEFINED pieces in a HuggingFace `tokenizer.json`.
 //
 // Google's SentencePiece matches a model's user-defined pieces BEFORE the model
 // runs: at each position of the normalized text it takes the longest
 // user-defined piece that starts there (its `PrefixMatcher`), and the BPE model
-// treats that piece as one frozen symbol — never merged with a neighbour. The
-// Dart package treats them as ordinary vocabulary, so Gemma's tag pieces come
-// apart: `</div>` is the single piece 235 in SentencePiece (and in the LiteRT.js
-// web bundle) but `</` `div` `>` (954, 1928, 236813) in the package, and
-// `<mask>`, `<ctrl1>`, `[multimodal]` likewise. Gemma's vocabulary has 6,410 of
-// them: 6,316 tags and 92 runs of spaces, newlines and tabs, which the
-// package's BPE already happens to reach.
+// treats that piece as one frozen symbol — never merged with a neighbour.
+// `dart_sentencepiece_tokenizer` does the same for a `.model` (1.4.3), whose
+// piece types say which pieces are user-defined. A `tokenizer.json` records no
+// piece types, and the dependency registers none of its added tokens that the
+// vocabulary already holds, so Gemma's tag pieces come apart there: `</div>`
+// is the single piece 235 in SentencePiece but `</` `div` `>` (954, 1928,
+// 236813) in the dependency, and `<mask>`, `<ctrl1>`, `[multimodal]` likewise.
 //
 // [UserDefinedPieces.encode] does what SentencePiece does: the longest-match
 // pass over the normalized text, each match emitted as its own id, and the
-// text between two matches handed to the package. For BPE that is exact, not
-// an approximation: a frozen symbol takes part in no merge, so every merge
+// text between two matches handed to the dependency. For BPE that is exact,
+// not an approximation: a frozen symbol takes part in no merge, so every merge
 // happens inside one stretch between two matches, in the same order as when
 // the whole string is one agenda. And because the pass matches at EVERY
 // position, greedily from the left, a stretch contains no user-defined piece
-// for the package's BPE to build either.
+// for the dependency's BPE to build either.
 //
-// It applies to a pipeline where "normalize the whole text, then split" equals
-// "split, then normalize each stretch": a BPE model whose normalization is
-// character by character (at most spaces escaped to U+2581) — no dummy prefix,
-// no whitespace collapsing, no precompiled character map. That is Gemma's, in
-// all three file forms the loader reads. A BPE model with user-defined pieces
-// and any other normalizer is refused at load: the dependency would split its
-// pieces without a sign. A Unigram model (Gecko) gets no pass and tokenizes as
-// before — the dependency's lattice keeps its pieces whole — and so does a
-// tokenizer.json not in Gemma's shape, under the dependency's own HuggingFace
-// added-token matching.
+// It applies to a file in Gemma's shape (see
+// [UserDefinedPieces.fromHuggingFaceJson]), whose normalization only escapes
+// spaces, so "normalize the whole text, then split" equals "split, then
+// normalize each stretch". Any other tokenizer.json tokenizes under the
+// dependency's own HuggingFace added-token matching.
 //
 // test/sentencepiece_reference_test.dart compares the result with the Python
 // `sentencepiece` package row by row.
 
 import 'package:dart_sentencepiece_tokenizer/dart_sentencepiece_tokenizer.dart';
 
-import 'sentencepiece_model_proto.dart';
-
 /// U+2581, what SentencePiece escapes a space to.
 const _escapedSpace = '\u2581';
 
-/// A model's user-defined pieces and how its normalizer treats spaces: what
-/// [encode] needs to tokenize as SentencePiece does.
+/// A `tokenizer.json`'s user-defined pieces: what [encode] needs to tokenize as
+/// SentencePiece does.
 final class UserDefinedPieces {
-  UserDefinedPieces._(Map<String, int> pieces, {required this.escapesSpaces})
+  UserDefinedPieces._(Map<String, int> pieces)
     : _ids = pieces,
       _lengthsByFirstUnit = _lengths(pieces.keys);
 
@@ -55,11 +47,6 @@ final class UserDefinedPieces {
   /// For each first UTF-16 code unit of a piece, the lengths of the pieces
   /// that start with it, longest first: the only substrings worth looking up.
   final Map<int, List<int>> _lengthsByFirstUnit;
-
-  /// Whether the model's normalizer escapes ' ' to U+2581. The pieces are
-  /// matched on the NORMALIZED text, so Gemma's run piece `\u2581\u2581`
-  /// matches two spaces of input.
-  final bool escapesSpaces;
 
   /// How many user-defined pieces the model has.
   int get length => _ids.length;
@@ -81,14 +68,13 @@ final class UserDefinedPieces {
   /// the same file, which must apply no added-token matching of its own (the
   /// loader guarantees that).
   ///
-  /// Each stretch is handed over already normalized. That is a no-op for the
-  /// pipelines this class is built for (escaping is the whole normalization,
-  /// and a stretch has no space left to escape), and it is what keeps the
-  /// matching and the encoding on the same characters.
+  /// The pieces are matched on the NORMALIZED text (spaces escaped to U+2581),
+  /// so Gemma's run piece `\u2581\u2581` matches two spaces of input. Each
+  /// stretch is handed over already normalized: a no-op for the dependency (a
+  /// stretch has no space left to escape), and what keeps the matching and
+  /// the encoding on the same characters.
   List<int> encode(SentencePieceTokenizer bpe, String text) {
-    final normalized = escapesSpaces
-        ? text.replaceAll(' ', _escapedSpace)
-        : text;
+    final normalized = text.replaceAll(' ', _escapedSpace);
     final ids = <int>[];
     var stretch = 0;
     var i = 0;
@@ -130,39 +116,6 @@ final class UserDefinedPieces {
       if (next >= 0xDC00 && next <= 0xDFFF) return 2;
     }
     return 1;
-  }
-
-  /// For a SentencePiece `.model`, read by [SentencePieceModelProto.parse]
-  /// from [source].
-  ///
-  /// Null when there is nothing for this pass to do: the model has no
-  /// user-defined piece, or it is not BPE. A Unigram model (Gecko) is left to
-  /// the dependency on purpose — its lattice keeps user-defined pieces whole
-  /// (Gecko's 100 `\u2581<extra_id_N>` pieces tokenize as SentencePiece's).
-  ///
-  /// Throws [UnsupportedError] for a BPE model that has user-defined pieces
-  /// and a normalizer this pass cannot reproduce them under (a dummy prefix,
-  /// whitespace collapsing or a precompiled character map): the dependency
-  /// would split every piece into ids SentencePiece never produces, with no
-  /// sign anything went wrong.
-  static UserDefinedPieces? fromModelProto(
-    SentencePieceModelProto model, {
-    required String source,
-  }) {
-    if (model.userDefined.isEmpty || model.modelType != bpeModelType) {
-      return null;
-    }
-    _requireCharacterLocal(
-      source,
-      model.userDefined.length,
-      dummyPrefix: model.addDummyPrefix,
-      collapsesWhitespace: model.removeExtraWhitespaces,
-      characterMap: model.hasCharsmap,
-    );
-    return UserDefinedPieces._(
-      model.userDefined,
-      escapesSpaces: model.escapeWhitespaces,
-    );
   }
 
   /// Reads a HuggingFace `tokenizer.json` in Gemma's shape — a BPE model, the
@@ -270,7 +223,7 @@ final class UserDefinedPieces {
       pieces[content] = id;
     }
     return (
-      pieces: UserDefinedPieces._(pieces, escapesSpaces: true),
+      pieces: UserDefinedPieces._(pieces),
       stretchJson: {...json, 'added_tokens': const <Object?>[]},
     );
   }
@@ -306,79 +259,6 @@ final class UserDefinedPieces {
     walk(json['post_processor']);
     if (json['padding'] case {'pad_token': final String pad}) found.add(pad);
     return found;
-  }
-
-  /// Reads the package's own JSON format (`SentencePieceTokenizerJson.toJson`),
-  /// which keeps the piece types. Null when it has no user-defined piece or
-  /// is not BPE; a BPE model with user-defined pieces and a normalizer this
-  /// pass cannot reproduce is refused as [fromModelProto] refuses it.
-  static UserDefinedPieces? fromLibraryJson(
-    Map<String, dynamic> json, {
-    required String source,
-  }) {
-    if (json['model_type'] != 'bpe') return null;
-    final vocab = json['vocab'];
-    if (vocab is! Map<String, dynamic>) return null;
-    final pieces = vocab['pieces'];
-    final types = vocab['types'];
-    if (pieces is! List || types is! List || pieces.length != types.length) {
-      return null;
-    }
-    final userDefined = <String, int>{};
-    for (var id = 0; id < types.length; id++) {
-      final piece = pieces[id];
-      if (types[id] != userDefinedPieceType ||
-          piece is! String ||
-          piece.isEmpty) {
-        continue;
-      }
-      userDefined.putIfAbsent(piece, () => id);
-    }
-    if (userDefined.isEmpty) return null;
-    final normalizer = json['normalizer'];
-    final flags = normalizer is Map<String, dynamic>
-        ? normalizer
-        : const <String, dynamic>{};
-    _requireCharacterLocal(
-      source,
-      userDefined.length,
-      dummyPrefix: flags['add_dummy_prefix'] != false,
-      collapsesWhitespace: flags['remove_extra_whitespaces'] != false,
-      characterMap:
-          flags['precompiled_charsmap'] != null ||
-          flags['operations'] != null ||
-          json['pre_tokenizer'] != null,
-    );
-    return UserDefinedPieces._(
-      userDefined,
-      escapesSpaces: flags['escape_whitespaces'] != false,
-    );
-  }
-
-  /// Throws unless a BPE model's normalization is character by character —
-  /// the only kind under which "match, then encode the rest" is exactly what
-  /// SentencePiece does.
-  static void _requireCharacterLocal(
-    String source,
-    int userDefined, {
-    required bool dummyPrefix,
-    required bool collapsesWhitespace,
-    required bool characterMap,
-  }) {
-    final unsupported = [
-      if (dummyPrefix) 'a dummy prefix',
-      if (collapsesWhitespace) 'whitespace collapsing',
-      if (characterMap) 'a precompiled character map or pre-tokenizer',
-    ];
-    if (unsupported.isEmpty) return;
-    throw UnsupportedError(
-      '$source is a BPE SentencePiece model with $userDefined user-defined '
-      'pieces and ${unsupported.join(' and ')} in its normalizer. '
-      'dart_sentencepiece_tokenizer splits user-defined pieces, and this '
-      'package keeps them whole only under character-by-character '
-      'normalization, so its ids would differ from SentencePiece\'s without '
-      'any error. This tokenizer is not supported.',
-    );
   }
 
   /// `{"type": "Replace", "pattern": {"String": " "}, "content": "\u2581"}`,

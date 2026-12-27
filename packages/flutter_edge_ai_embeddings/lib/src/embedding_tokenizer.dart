@@ -182,7 +182,7 @@ final _userDefinedPass = Expando<_UserDefinedPass>(
         'dart_sentencepiece_tokenizer read piece $id ${jsonEncode(piece)} as '
         '${jsonEncode(readAs)}, and gives that text id $idOf: its ids for '
         'text containing it would be wrong. Pin dart_sentencepiece_tokenizer '
-        'to a version this package handles; 1.4.1 is known good.',
+        'to a version this package handles; 1.4.3 is known good.',
       );
     }
   }

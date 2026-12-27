@@ -179,6 +179,8 @@ void main() {
         await _write('toy.model', _toyModel()),
       );
       expectSentencePieceIds(tokenizer);
+      // 1.4.3 keeps the frozen piece whole without the pass too.
+      expect(tokenizer.encode('x<a>').ids, [13, 4]);
     });
 
     test(

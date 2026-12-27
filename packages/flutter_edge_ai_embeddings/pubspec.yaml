@@ -30,8 +30,8 @@ dependencies:
   # throws its `EmbeddingInputTooLongException`. An older core resolves and
   # then fails to compile — better here than there.
   flutter_edge_ai: ^2.3.0
-  # 1.4.3: Metaspace counts runs of spaces, tabs and NBSP as Hugging Face does
-  # (1.4.2, upstream #41), and BPE keeps user-defined pieces whole (1.4.3,
+  # 1.4.3: Metaspace keeps runs of spaces, tabs and NBSP as Hugging Face does
+  # (1.4.2, upstream #42), and BPE keeps user-defined pieces whole (1.4.3,
   # upstream #60). 1.4.0 refused the Gemma-family tokenizer.json (upstream
   # #35). 1.4.x applies the file's own
   # padding and truncation, so `loadEmbeddingTokenizer` turns both off;

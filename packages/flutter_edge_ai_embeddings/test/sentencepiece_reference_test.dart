@@ -36,7 +36,6 @@ import 'dart:io';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart' show TaskType;
 import 'package:flutter_edge_ai_embeddings/flutter_edge_ai_embeddings.dart';
 import 'package:flutter_edge_ai_embeddings/src/embedding_tokenizer.dart';
-import 'package:flutter_edge_ai_embeddings/src/sentencepiece_model_proto.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Relative to this package's root (`flutter test`'s working directory).
@@ -139,12 +138,15 @@ void main() {
     });
 
     test('the fixture was generated from this file: the same piece and '
-        'user-defined piece counts', () {
-      final model = SentencePieceModelProto.parse(
-        File(_eg1Model).readAsBytesSync(),
-      );
-      expect(model.pieceCount, fixture.tokenizer['pieces']);
-      expect(model.userDefined.length, fixture.tokenizer['userDefinedPieces']);
+        'user-defined piece counts', () async {
+      final tokenizer = await loadEmbeddingTokenizer(_eg1Model);
+      expect(tokenizer.vocabSize, fixture.tokenizer['pieces']);
+      // PieceType is not exported; 4 is SentencePiece's USER_DEFINED.
+      final userDefined = [
+        for (var id = 0; id < tokenizer.vocabSize; id++)
+          if (tokenizer.vocab.getType(id).value == 4) id,
+      ];
+      expect(userDefined.length, fixture.tokenizer['userDefinedPieces']);
     });
 
     test('encodeForEmbedding(loadEmbeddingTokenizer(.model)) is '

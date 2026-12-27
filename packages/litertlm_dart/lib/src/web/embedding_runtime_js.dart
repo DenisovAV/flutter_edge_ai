@@ -220,7 +220,8 @@ final class WindowLiteRtLmWebRuntime implements LiteRtLmWebRuntime {
       ..['maxInputLength'] = settings.maxInputLength.toJS;
     // A blob: URL is new in every document, so the runtime's own model cache
     // (on by default from 0.21.0, keyed by the URL) never hits: each load
-    // re-reads and hashes the whole file and the model is stored twice.
+    // re-reads the file and writes it to that cache again, and the model is
+    // stored twice.
     if (settings.modelUrl.startsWith('blob:')) {
       js['modelCache'] = false.toJS;
     }

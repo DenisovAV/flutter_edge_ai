@@ -1159,8 +1159,9 @@ vision tower runs on the GPU; the audio tower on the GPU or the CPU.
 On Chrome, reloading a page while an embedding runs keeps the old page's
 WebAssembly memory, about 440 MB per reload (a Chrome bug in WebAssembly JSPI).
 A page that only computes embeddings can load the runtime's Asyncify build, with
-`if ('Suspending' in WebAssembly) await m.loadLiteRtLm('https://cdn.jsdelivr.net/npm/@litert-lm/core@0.21.0/wasm/litertlm_wasm_asyncify_internal.js');`
-before `window.litertLm = m;`. Not on a page that runs the LLM: on that build a
+`if (navigator.userAgentData?.brands?.some((b) => b.brand === 'Google Chrome')) await m.loadLiteRtLm('https://cdn.jsdelivr.net/npm/@litert-lm/core@0.21.0/wasm/litertlm_wasm_asyncify_internal.js');`
+before `window.litertLm = m;`. Only on Chrome: elsewhere the runtime picks the build
+the browser can run. Not on a page that runs the LLM: on that build a
 stop or close mid-reply never ends (see "A stuck stop" above).
 
 ## Teach your AI assistant this package

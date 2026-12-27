@@ -558,7 +558,8 @@ Future<Engine> createWebEngine(
   }
   // A blob: URL is new in every document, so the runtime's own model cache
   // (on by default from 0.21.0, keyed by the URL) never hits: each load
-  // re-reads and hashes the whole file and the model is stored twice.
+  // re-reads the file and writes it to that cache again, and the model is
+  // stored twice.
   if (config.cacheDir == ':nocache' || config.modelPath.startsWith('blob:')) {
     settings['modelCache'] = false.toJS;
   }

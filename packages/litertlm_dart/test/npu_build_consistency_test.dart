@@ -350,4 +350,10 @@ void main() {
       );
     }
   });
+
+  test("no other NPU stack names one of NVIDIA's libraries", () {
+    for (final list in [intelNpuLibs, qualcommNpuLibs, qualcommNpuLibsLinux]) {
+      expect(list.toSet().intersection(nvidiaNpuLibs.toSet()), isEmpty);
+    }
+  });
 }

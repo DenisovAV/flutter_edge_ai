@@ -10,10 +10,13 @@ import 'package:litertlm_dart/bindings.dart'
     show
         LiteRtLmBindings,
         LiteRtLmConversation,
-        LiteRtLmConversationOptionalArgs;
+        LiteRtLmConversationOptionalArgs,
+        LiteRtLmThinkingConfig;
 import 'package:litertlm_dart/internal_io.dart';
 import 'package:litertlm_dart/litertlm_dart.dart';
 import 'package:test/test.dart';
+
+import '../fake_bindings_fixture.dart';
 
 void main() {
   test("a handle's send hands its options to the optional args", () async {
@@ -180,5 +183,73 @@ void main() {
       for (final m in RegExp(r'"(litert_lm_[a-z_]+)"').allMatches(listed))
         m.group(1)!,
     }, called);
+  });
+
+  test('a thinking budget is set on a send that thinks, through a config the '
+      'send owns; no budget or no thinking touches nothing', () {
+    final calls = <String>[];
+    final config = calloc<Int64>();
+    addTearDown(() => calloc.free(config));
+    final b = fakeBindings({
+      'litert_lm_thinking_config_create': keepCallable(
+        NativeCallable<
+          UnsignedInt Function(Pointer<Pointer<LiteRtLmThinkingConfig>>)
+        >.isolateLocal((Pointer<Pointer<LiteRtLmThinkingConfig>> out) {
+          calls.add('create');
+          out.value = config.cast();
+          return 0;
+        }, exceptionalReturn: 1),
+      ),
+      'litert_lm_thinking_config_set_enable_thinking': keepCallable(
+        NativeCallable<
+          UnsignedInt Function(Pointer<LiteRtLmThinkingConfig>, Bool)
+        >.isolateLocal((Pointer<LiteRtLmThinkingConfig> _, bool on) {
+          calls.add('enable($on)');
+          return 0;
+        }, exceptionalReturn: 1),
+      ),
+      'litert_lm_thinking_config_set_thinking_token_budget': keepCallable(
+        NativeCallable<
+          UnsignedInt Function(Pointer<LiteRtLmThinkingConfig>, Int)
+        >.isolateLocal((Pointer<LiteRtLmThinkingConfig> _, int budget) {
+          calls.add('budget($budget)');
+          return 0;
+        }, exceptionalReturn: 1),
+      ),
+      'litert_lm_conversation_optional_args_set_thinking_config': keepCallable(
+        NativeCallable<
+          UnsignedInt Function(
+            Pointer<LiteRtLmConversationOptionalArgs>,
+            Pointer<LiteRtLmThinkingConfig>,
+          )
+        >.isolateLocal((
+          Pointer<LiteRtLmConversationOptionalArgs> _,
+          Pointer<LiteRtLmThinkingConfig> c,
+        ) {
+          calls.add('set(${c == config.cast() ? 'config' : c.address})');
+          return 0;
+        }, exceptionalReturn: 1),
+      ),
+      'litert_lm_thinking_config_delete': keepCallable(
+        NativeCallable<
+          Void Function(Pointer<LiteRtLmThinkingConfig>)
+        >.isolateLocal(
+          (Pointer<LiteRtLmThinkingConfig> _) => calls.add('delete'),
+        ),
+      ),
+    });
+    final args = Pointer<LiteRtLmConversationOptionalArgs>.fromAddress(0x40);
+    applyThinkingTokenBudget(b, args, thinking: true, budget: 32);
+    expect(calls, [
+      'create',
+      'enable(true)',
+      'budget(32)',
+      'set(config)',
+      'delete',
+    ]);
+    calls.clear();
+    applyThinkingTokenBudget(b, args, thinking: true, budget: null);
+    applyThinkingTokenBudget(b, args, thinking: false, budget: 32);
+    expect(calls, isEmpty);
   });
 }

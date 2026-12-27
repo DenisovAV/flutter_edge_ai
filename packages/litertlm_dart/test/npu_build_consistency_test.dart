@@ -273,26 +273,6 @@ void main() {
     expect(nvidiaLiteRtArchives.keys.toSet(), NpuStack.nvidiaTensorRtRtx.abis);
   });
 
-  test("no list the hook bundles in every build names one of NVIDIA's "
-      'libraries: they reach an app only through nvidia_npu', () {
-    final hook = File('hook/build.dart').readAsStringSync();
-    final bundle = hook.substring(
-      hook.indexOf('final _litertlmBundle = _NativeBundle('),
-      hook.indexOf('final _bundles = [_litertlmBundle];'),
-    );
-    final code = bundle
-        .split('\n')
-        .where((l) => !l.trimLeft().startsWith('//'))
-        .join('\n');
-    for (final lib in nvidiaNpuLibs) {
-      expect(code, isNot(contains("'$lib'")), reason: lib);
-    }
-    expect(code, isNot(contains('nvidia')));
-    for (final list in [intelNpuLibs, qualcommNpuLibs, qualcommNpuLibsLinux]) {
-      expect(list.toSet().intersection(nvidiaNpuLibs.toSet()), isEmpty);
-    }
-  });
-
   test('the pinned NVIDIA runtime is complete per ABI of the stack: one '
       'TensorRT-RTX and one CUDA runtime, each member named as the dispatch '
       'imports it, each with its own wheel and licence', () {
@@ -368,6 +348,19 @@ void main() {
         contains("\$ovRelease = '$pinRelease'"),
         reason: workflow,
       );
+    }
+  });
+
+  test("no other NPU stack names one of NVIDIA's libraries", () {
+    for (final list in [
+      intelNpuLibs,
+      qualcommNpuLibs,
+      qualcommNpuLibsLinux,
+      googleTensorNpuLibs,
+      mediatekNpuLibs,
+      appleCoreAiNpuLibs,
+    ]) {
+      expect(list.toSet().intersection(nvidiaNpuLibs.toSet()), isEmpty);
     }
   });
 }

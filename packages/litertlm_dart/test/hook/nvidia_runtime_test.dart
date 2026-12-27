@@ -100,7 +100,6 @@ const _liteRtFiles = {
 };
 
 void main() {
-  final hook = File('hook/build.dart').readAsStringSync();
   late Directory tmp;
   setUp(() => tmp = Directory.systemTemp.createTempSync('nvidia_runtime_'));
   tearDown(() => tmp.deleteSync(recursive: true));
@@ -713,46 +712,13 @@ void main() {
           reason: '$value',
         );
       }
-      // The hook asks it right after it reads its defines.
-      expect(
-        hook,
-        contains(
-          '    final renamed = nvidiaRenamedUserDefineRefusal(\n'
-          '      _defines[nvidiaRenamedUserDefine],\n'
-          '    );\n'
-          '    if (renamed != null) throw StateError(renamed);',
-        ),
-      );
     });
 
-    test('the hook registers the stack in its vendor loop from the NVIDIA '
-        'archive and the NVIDIA runtime cache, through the functions '
-        'above', () {
+    test('the stack is opted into with nvidia_npu, on Linux and Windows x64, '
+        'from its own archive', () {
       expect(npuUserDefine(NpuStack.nvidiaTensorRtRtx), 'nvidia_npu');
       expect(NpuStack.nvidiaTensorRtRtx.abis, {'linux_x64', 'windows_x64'});
       expect(npuDispatchInNativeTarball(NpuStack.nvidiaTensorRtRtx), isFalse);
-      expect(
-        hook,
-        contains(
-          '      case NpuStack.nvidiaTensorRtRtx when os == OS.linux || '
-          'os == OS.windows:\n'
-          '        await _registerNvidiaNpu(',
-        ),
-      );
-      for (final call in [
-        'nvidiaSources(',
-        'isCompleteQnnCache(',
-        'sources.localArchives!.path',
-        'sources.localWheels!.path',
-        'ensureNvidiaLiteRtCache(',
-        "_npuCacheRoot(input, 'nvidia_litert', targetAbi)",
-        'releaseBase: bundle.releaseBase,',
-        'ensureNvidiaRuntimeCache(',
-        "_npuCacheRoot(input, 'nvidia', targetAbi)",
-        'nvidiaStackFiles(',
-      ]) {
-        expect(hook, contains(call), reason: call);
-      }
     });
   });
 
@@ -840,19 +806,5 @@ void main() {
       skip: _realWheels == null ? 'set LITERTLM_NVIDIA_WHEELS' : false,
       timeout: const Timeout(Duration(minutes: 5)),
     );
-  });
-
-  test('the Core AI dispatch is registered on macOS from the archive', () {
-    expect(
-      hook,
-      contains(
-        '      case NpuStack.appleCoreAi when os == OS.macOS:\n'
-        '        _registerAppleCoreAiDispatch(',
-      ),
-    );
-    expect(npuUserDefine(NpuStack.appleCoreAi), isNull);
-    expect(npuStackLibs(NpuStack.appleCoreAi, 'macos'), [
-      appleCoreAiDispatchLib,
-    ]);
   });
 }

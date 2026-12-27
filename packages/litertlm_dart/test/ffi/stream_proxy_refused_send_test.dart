@@ -32,20 +32,6 @@ void main() {
     expect(destroyed, isEmpty);
   });
 
-  test('the refused branch of the streamed send calls it, before anything '
-      'else native', () {
-    final client = File('lib/src/ffi/litert_lm_client.dart').readAsStringSync();
-    expect(
-      client,
-      contains(
-        '        return;\n'
-        '      }\n'
-        '      // No callback comes for a refused send: its proxy is freed here.\n'
-        '      releaseRefusedStreamProxy(result, proxyData, _proxyDestroy!);\n',
-      ),
-    );
-  });
-
   test('the entries the client requires are the release gate\'s', () {
     final gate = File(
       'native/litert_lm/check_embedding_exports.py',

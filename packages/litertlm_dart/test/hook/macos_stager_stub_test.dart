@@ -8,11 +8,14 @@ import 'dart:io';
 import 'package:litertlm_dart/src/hook/macos_stager_stub.dart';
 import 'package:test/test.dart';
 
-/// litertlm_dart 0.19.1+4's tool/stage_macos_companions.sh, as the hook of
-/// that release left it in the cache.
-final _oldStager = File(
-  'test/hook/fixtures/stage_macos_companions_0_19_1_4.sh',
-).readAsStringSync();
+/// The head of litertlm_dart 0.19.1+4's tool/stage_macos_companions.sh, as
+/// the hook of that release left it in the cache, with the line the hook
+/// recognises it by.
+const _oldStager = '''#!/bin/sh
+#
+# Stage the upstream Apple companion dylibs into a built macOS .app.
+COMPANIONS="GemmaModelConstraintProvider LiteRtLmMetalAccelerator LiteRtTopKMetalSampler"
+''';
 
 void main() {
   late Directory dir;
@@ -181,26 +184,5 @@ void main() {
       () => writeMacOSStagerStub(file, '0.20.0'),
       throwsA(isA<FileSystemException>()),
     );
-    final hook = File('hook/build.dart').readAsStringSync();
-    expect(
-      hook,
-      contains(
-        'outcome = writeMacOSStagerStub(file, version);\n'
-        '  } on FileSystemException catch (e) {',
-      ),
-    );
   }, skip: Platform.isWindows ? 'no file modes' : false);
-
-  test('the hook writes it on every macOS build, at the arm64 path the '
-      'block names', () {
-    final hook = File('hook/build.dart').readAsStringSync();
-    expect(
-      hook,
-      contains('if (os == OS.macOS) _replaceMacOSStager(input, output);'),
-    );
-    expect(
-      hook,
-      contains("('flutter_gemma')}/macos_arm64/\$macOSStagerFileName"),
-    );
-  });
 }

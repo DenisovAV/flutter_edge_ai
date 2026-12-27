@@ -3,47 +3,17 @@
 // Gemma 4 template strips no thought), and a native conversation's recorded
 // history holds none either.
 import 'dart:convert';
-import 'dart:ffi';
 
 import 'package:litertlm_dart/internal_io.dart';
-import 'package:litertlm_dart/src/ffi/litert_lm_bindings.dart';
 import 'package:test/test.dart';
+
+import '../virtual_handle_fixture.dart';
 
 void main() {
   test('the replayed reply keeps its text and drops its thought', () async {
     final client = LiteRtLmFfiClient();
-    final seeds = <String?>[];
-    final sends = <NativeTurnStream<Pointer<LiteRtLmConversation>>>[];
-    client
-      ..virtualCreateForTest = (history) async {
-        seeds.add(history);
-        final c = Pointer<LiteRtLmConversation>.fromAddress(
-          0x7000 + 16 * seeds.length,
-        );
-        client.registerLiveForTest(c);
-        return c;
-      }
-      ..virtualSendForTest = (c) {
-        final send = client.newTurnForTest(c);
-        sends.add(send);
-        return send;
-      };
-    final handle = VirtualConversationHandle(
-      client: client,
-      systemMessage: null,
-      toolsJson: null,
-      sampling: const Sampler(
-        temperature: 1,
-        topK: 40,
-        topP: 0.95,
-        randomSeed: 1,
-      ),
-      samplingExplicit: false,
-      multimodalOrder: MediaOrder.imagesAudioText,
-      filterChannelContent: false,
-      toolCallsOf: nativeToolCalls,
-      freshConversationEachTurn: true,
-    );
+    final (:seeds, :sends) = playNativeConversations(client);
+    final handle = testVirtualHandle(client, freshConversationEachTurn: true);
 
     final first = handle.chat('one').join();
     for (var i = 0; sends.isEmpty && i < 200; i++) {

@@ -229,6 +229,21 @@ void main() {
       );
     },
   );
+
+  test('Linux opens LiteRt first and LiteRtLm last with RTLD_GLOBAL, the GPU '
+      'accelerator between them', () {
+    expect(linuxGlobalLibraries.first, 'libLiteRt.so');
+    expect(linuxGlobalLibraries.last, 'libLiteRtLm.so');
+    expect(
+      linuxGlobalLibraries.indexOf('libLiteRtWebGpuAccelerator.so'),
+      inInclusiveRange(1, linuxGlobalLibraries.length - 2),
+    );
+  });
+
+  test('the default preload returns null for a library the loader cannot '
+      'find', () {
+    expect(preloadNativeLibrary('/no/such/dir/libLiteRtLm.so'), isNull);
+  }, skip: Platform.isWindows ? 'POSIX path' : false);
 }
 
 /// Thrown by the test loader, to stop the warm-up at its first library.

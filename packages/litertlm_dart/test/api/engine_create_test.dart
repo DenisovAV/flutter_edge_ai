@@ -7,7 +7,6 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
-import 'dart:math' show max;
 import 'dart:typed_data';
 
 import 'package:litertlm_dart/internal_io.dart';
@@ -19,28 +18,8 @@ import 'package:litertlm_dart/src/ffi/native_asset_dir.dart'
     show liteRtLmOutsideFlutter;
 import 'package:test/test.dart';
 
+import '../fake_engine_host_fixture.dart';
 import '../litertlm_container_fixture.dart';
-
-typedef _Create = ({
-  String backend,
-  int? maxTokens,
-  BenchmarkTokens? benchmarkTokens,
-  bool enableVision,
-  String visionBackend,
-  bool enableAudio,
-  String audioBackend,
-  bool? enableSpeculativeDecoding,
-  int? speculativeDecodingMode,
-  double? speculativeDecodingLenience,
-  List<String>? selectedSignatures,
-  int? loraRank,
-  int? audioLoraRank,
-  int? numThreads,
-  int? activationDataType,
-  GpuActivationReason? gpuActivationReason,
-  NpuDispatch? npuDispatch,
-  int? maxVisionTokensPerImage,
-});
 
 /// A client whose conversations are fakes: one create can fail, a send on
 /// one fails (it has no native conversation), and [shutdowns] counts closes.
@@ -104,28 +83,19 @@ class _SessionClient extends _BenchClient {
   Future<void> sessionDelete(int session) async {}
 }
 
-class _Host extends EngineHost implements LiteRtLmNpuHost {
-  _Host({this.abiName = 'macos_arm64', this.npuShips = false, this.client});
+class _Host extends FakeEngineHost implements LiteRtLmNpuHost {
+  _Host({super.abiName, this.npuShips = false, super.client})
+    : super(initializeDelay: const Duration(milliseconds: 10));
 
-  final String abiName;
   final bool npuShips;
-
-  /// The client every create gets; null: a fresh real one.
-  final LiteRtLmFfiClient? client;
-
-  @override
-  LiteRtLmFfiClient createClient() => client ?? super.createClient();
-  final creates = <_Create>[];
-  final nativeLevels = <LiteRtLmLogLevel?>[];
   final prepared = <NpuStack>[];
-  int creating = 0;
-  int mostAtOnce = 0;
 
-  /// Thrown by [initializeClient], as a library that does not load is.
-  Object? initializeError;
+  List<LiteRtLmLogLevel?> get nativeLevels => [
+    for (final c in creates) c.nativeLogLevel,
+  ];
 
-  @override
-  String get abi => abiName;
+  /// The library each create went to.
+  List<LiteRtLmLibrary> get libraries => [for (final c in creates) c.library];
 
   @override
   String get operatingSystem => abiName.split('_').first;
@@ -155,75 +125,11 @@ class _Host extends EngineHost implements LiteRtLmNpuHost {
     return '/prepared/${vendor.name}';
   }
 
-  @override
-  Future<bool?> linearAttentionState(String path) async => false;
-
   /// The Android GPU family the host reports.
   AndroidGpuFamily? gpuFamily;
 
-  /// The library each create went to.
-  final libraries = <LiteRtLmLibrary>[];
-
   @override
   AndroidGpuFamily? androidGpuFamily() => gpuFamily;
-
-  @override
-  Future<void> initializeClient(
-    LiteRtLmFfiClient client, {
-    required String modelPath,
-    required String backend,
-    required int? maxTokens,
-    int? contextWindow,
-    required String? cacheDir,
-    required bool enableVision,
-    required String visionBackend,
-    required int maxNumImages,
-    required bool enableAudio,
-    required String audioBackend,
-    required bool? enableSpeculativeDecoding,
-    required int? speculativeDecodingMode,
-    double? speculativeDecodingLenience,
-    List<String>? selectedSignatures,
-    int? loraRank,
-    int? audioLoraRank,
-    required int? numThreads,
-    required int? activationDataType,
-    required GpuActivationReason? gpuActivationReason,
-    required NpuDispatch? npuDispatch,
-    required LiteRtLmLogLevel? nativeLogLevel,
-    BenchmarkTokens? benchmarkTokens,
-    int? maxVisionTokensPerImage,
-    LiteRtLmLibrary library = LiteRtLmLibrary.own,
-  }) async {
-    if (initializeError case final e?) throw e;
-    libraries.add(library);
-    // What initialize() records once the library loads.
-    client.libraryForTest = library;
-    nativeLevels.add(nativeLogLevel);
-    mostAtOnce = max(mostAtOnce, ++creating);
-    await Future<void>.delayed(const Duration(milliseconds: 10));
-    creating--;
-    creates.add((
-      backend: backend,
-      maxTokens: maxTokens,
-      benchmarkTokens: benchmarkTokens,
-      enableVision: enableVision,
-      visionBackend: visionBackend,
-      enableAudio: enableAudio,
-      audioBackend: audioBackend,
-      enableSpeculativeDecoding: enableSpeculativeDecoding,
-      speculativeDecodingMode: speculativeDecodingMode,
-      speculativeDecodingLenience: speculativeDecodingLenience,
-      selectedSignatures: selectedSignatures,
-      loraRank: loraRank,
-      audioLoraRank: audioLoraRank,
-      numThreads: numThreads,
-      activationDataType: activationDataType,
-      gpuActivationReason: gpuActivationReason,
-      npuDispatch: npuDispatch,
-      maxVisionTokensPerImage: maxVisionTokensPerImage,
-    ));
-  }
 }
 
 /// A text model (with the `backend_constraint` [text]), the two encoders
@@ -1615,5 +1521,24 @@ void main() {
       create(npu, backend: const Backend.cpu()),
       throwsA(isA<LiteRtLmBundleException>()),
     );
+  });
+
+  test('EngineConfig without a backend runs on the CPU; a session takes its '
+      'output cap and prompt template', () async {
+    final client = _SessionClient();
+    host = _Host(client: client);
+    debugEngineHost = host;
+    final engine = await Engine.create(
+      EngineConfig(modelPath: write('m.litertlm', _bundle())),
+    );
+    expect(engine.backend, const Backend.cpu());
+    expect(host.creates.single.backend, 'cpu');
+    final session = await engine.createSession(
+      SessionConfig(maxOutputTokens: 64, applyPromptTemplate: true),
+    );
+    expect(client.sessions.single.maxOutputTokens, 64);
+    expect(client.sessions.single.applyPromptTemplate, isTrue);
+    await session.close();
+    await engine.close();
   });
 }

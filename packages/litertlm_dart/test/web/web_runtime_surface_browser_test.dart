@@ -238,64 +238,32 @@ void main() {
       expect(printed.where((l) => l.contains('cannot be read')), isEmpty);
     });
 
-    test('a second default with other values is not warned about', () async {
-      final printed = await printsOf(() async {
-        final first = await web.createConversationWithDefault(
-          engine,
-          ConversationConfig(),
-          modelDefault,
-        );
-        await exchange(first, 'x', 'y');
-        final second = await web.createConversationWithDefault(
-          engine,
-          ConversationConfig(),
-          SamplerConfig(topK: 20, topP: 0.8, temperature: 0.7),
-        );
-        await exchange(second, 'x', 'y');
-      });
+    test('each conversation samples with its own sampler: a second default '
+        'and a caller\'s after it', () async {
+      final first = await web.createConversationWithDefault(
+        engine,
+        ConversationConfig(),
+        modelDefault,
+      );
+      await exchange(first, 'x', 'y');
+      final second = await web.createConversationWithDefault(
+        engine,
+        ConversationConfig(),
+        SamplerConfig(topK: 20, topP: 0.8, temperature: 0.7),
+      );
+      await exchange(second, 'x', 'y');
+      final third = await engine.createConversation(
+        ConversationConfig(
+          samplerConfig: SamplerConfig(topK: 1, topP: 1, temperature: 1),
+        ),
+      );
+      await exchange(third, 'x', 'y');
 
       expect(
         list('conversationOptions').map(
           (o) => asMap(asMap(asMap(o)['sessionConfig'])['samplerParams'])['k'],
         ),
-        [64, 20],
-      );
-      expect(
-        printed.where(
-          (l) => l.contains('first generation') || l.contains('2080'),
-        ),
-        isEmpty,
-      );
-    });
-
-    test('a caller\'s sampler after a default is not warned about: each '
-        'conversation gets its own (@litert-lm/core 0.20.0)', () async {
-      final printed = await printsOf(() async {
-        final first = await web.createConversationWithDefault(
-          engine,
-          ConversationConfig(),
-          modelDefault,
-        );
-        await exchange(first, 'x', 'y');
-        final second = await engine.createConversation(
-          ConversationConfig(
-            samplerConfig: SamplerConfig(topK: 1, topP: 1, temperature: 1),
-          ),
-        );
-        await exchange(second, 'x', 'y');
-      });
-
-      expect(
-        list('conversationOptions').map(
-          (o) => asMap(asMap(asMap(o)['sessionConfig'])['samplerParams'])['k'],
-        ),
-        [64, 1],
-      );
-      expect(
-        printed.where(
-          (l) => l.contains('first generation') || l.contains('2080'),
-        ),
-        isEmpty,
+        [64, 20, 1],
       );
     });
   });

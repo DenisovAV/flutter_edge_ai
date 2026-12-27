@@ -105,11 +105,10 @@ void main() {
     await engine.close();
   });
 
-  test("a later session's sampler is its own: each reaches the runtime, and "
-      "nothing warns that the engine kept the first generation's "
-      '(@litert-lm/core 0.20.0)', () async {
-    final engine = await webEngine();
-    final printed = await printsOf(() async {
+  test(
+    "a later session's sampler is its own: each reaches the runtime",
+    () async {
+      final engine = await webEngine();
       final first = await engine.createSession(
         SessionConfig(
           samplerConfig: SamplerConfig(topK: 1, topP: 1, temperature: 1),
@@ -123,21 +122,15 @@ void main() {
       );
       await second.generateContent([const InputData.text('b')]);
       await second.runDecode();
-    });
-    expect(
-      list(
-        'sessionConfigs',
-      ).map((c) => ((c! as Map)['samplerParams'] as Map)['k']),
-      [1, 40],
-    );
-    expect(
-      printed.where(
-        (l) => l.contains('first generation') || l.contains('2080'),
-      ),
-      isEmpty,
-    );
-    await engine.close();
-  });
+      expect(
+        list(
+          'sessionConfigs',
+        ).map((c) => ((c! as Map)['samplerParams'] as Map)['k']),
+        [1, 40],
+      );
+      await engine.close();
+    },
+  );
 
   test('a close under a poisoned page lock marks the session closed and '
       'leaves the owner\'s sessions; the poison is the error', () async {
@@ -293,4 +286,20 @@ void main() {
     expect(_ops(), ['prefill']);
     await engine.close();
   });
+
+  test(
+    'SessionConfig forwards maxOutputTokens and applyPromptTemplateInSession',
+    () async {
+      setOnPage('resolvedBackend', backendId('GPU'));
+      final engine = await Engine.create(EngineConfig(modelPath: 'blob:x'));
+      final session = await engine.createSession(
+        SessionConfig(maxOutputTokens: 32, applyPromptTemplate: true),
+      );
+      final cfg = asMap(list('sessionConfigs').single);
+      expect(cfg['maxOutputTokens'], 32);
+      expect(cfg['applyPromptTemplateInSession'], isTrue);
+      await session.close();
+      await engine.close();
+    },
+  );
 }

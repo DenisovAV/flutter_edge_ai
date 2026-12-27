@@ -8,76 +8,16 @@ import 'package:litertlm_dart/internal_io.dart';
 import 'package:litertlm_dart/litertlm_dart.dart';
 import 'package:test/test.dart';
 
-/// A handle whose native side the test plays: each send is a real
-/// [NativeTurnStream], and the test posts its chunks and its end.
-class _Handle implements ConversationHandle {
-  final turns = NativeTurns<String>(cancelNative: (_) {}, deleteNative: (_) {});
-  final sends = <NativeTurnStream<String>>[];
-  final messages = <Map<String, Object?>>[];
-  final thinking = <bool>[];
-  final options = <SendOptions>[];
-  int cancels = 0;
-  bool closed = false;
-  NativeLastTurnEnd? turnEnd;
+import '../scripted_handle_fixture.dart';
 
-  @override
-  Stream<String> chatRawMessage(
-    String messageJson, {
-    bool enableThinking = false,
-    SendOptions options = SendOptions.none,
-  }) {
-    messages.add(jsonDecode(messageJson) as Map<String, Object?>);
-    thinking.add(enableThinking);
-    this.options.add(options);
-    final send = NativeTurnStream(turns, 'c${sends.length}');
-    sends.add(send);
-    return send.stream;
-  }
-
-  @override
-  void cancelGeneration() {
-    cancels++;
-    if (sends.isNotEmpty) turns.cancel('c${sends.length - 1}');
-  }
-
-  @override
-  Future<void> close() async {
-    closed = true;
-    for (var i = 0; i < sends.length; i++) {
-      turns.release('c$i');
-    }
-  }
-
-  @override
-  Future<int?> tokenCount(String text) async => text.length;
-
-  @override
-  BenchmarkInfo getSessionMetrics() => const BenchmarkInfo(outputTokens: 3);
-
-  @override
-  NativeBenchmark? getNativeBenchmark() => null;
-
-  @override
-  NativeLastTurnEnd? get lastTurnEnd => turnEnd;
-
-  @override
-  int? get lastTurnCode => null;
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-String _text(String t) => jsonEncode({
-  'role': 'assistant',
-  'content': [
-    {'type': 'text', 'text': t},
-  ],
-});
+/// [stats] as a reply's `executor_stats` is read.
+ExecutorStats _statsOf(Map<String, Object?> stats) =>
+    messageFromJson({'executor_stats': stats}).executorStats!;
 
 void main() {
   test('a tool response on a conversation that declares no tools is refused '
       'before anything is sent; with tools it goes', () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle();
     final bare = conversationForTest(handle);
     for (final message in [
       Message.tool([
@@ -121,7 +61,7 @@ void main() {
 
   test('an image or audio part on an engine that loaded no encoder for it is '
       'refused before anything is sent; with the encoder it goes', () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle();
     final image = Content.imageBytes(Uint8List.fromList([1, 2, 3]));
     final audio = Content.audioBytes(Uint8List.fromList([4, 5, 6]));
     final cases = [
@@ -174,19 +114,19 @@ void main() {
   });
 
   test('a reply streams as messages and ends when native ends it', () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle();
     final conversation = conversationForTest(handle);
     final reply = conversation.sendMessageStream(Message.user('hi')).toList();
     await pumpEventQueue();
     handle.sends.single
-      ..chunk(_text('Hel'))
+      ..chunk(assistantText('Hel'))
       ..chunk(
         jsonEncode({
           'role': 'assistant',
           'channels': {'thought': 'think'},
         }),
       )
-      ..chunk(_text('lo'))
+      ..chunk(assistantText('lo'))
       ..finished();
     final pieces = await reply;
     expect(pieces.map((m) => m.text).join(), 'Hello');
@@ -201,7 +141,7 @@ void main() {
   });
 
   test('sendMessage gathers the reply into one message', () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle();
     final conversation = conversationForTest(handle);
     final reply = conversation.sendMessage(Message.user('hi'));
     await pumpEventQueue();
@@ -212,7 +152,7 @@ void main() {
           'channels': {'thought': 'a'},
         }),
       )
-      ..chunk(_text('ok'))
+      ..chunk(assistantText('ok'))
       ..chunk(
         jsonEncode({
           'role': 'assistant',
@@ -232,7 +172,7 @@ void main() {
 
   test('a cancelled reply that ends late does not free the reply after it: '
       'one reply at a time still holds', () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle();
     final conversation = conversationForTest(handle);
     final a = conversation.sendMessageStream(Message.user('a')).toList();
     await pumpEventQueue();
@@ -259,7 +199,7 @@ void main() {
 
   test('a cancelled reply whose subscription is cancelled while the next '
       'reply streams does not free that reply', () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle();
     final conversation = conversationForTest(handle);
     final a = conversation.sendMessageStream(Message.user('a')).listen((_) {});
     await pumpEventQueue();
@@ -277,7 +217,7 @@ void main() {
       () => conversation.sendMessageStream(Message.user('c')),
       throwsStateError,
     );
-    handle.sends.last.chunk(_text('B'));
+    handle.sends.last.chunk(assistantText('B'));
     handle.sends.last.finished();
     expect((await b).map((m) => m.text), ['B']);
   });
@@ -286,7 +226,7 @@ void main() {
       'ConversationClosedException', () async {
     var engineClosed = false;
     final conversation = conversationForTest(
-      _Handle(),
+      ScriptedHandle(),
       engineClosed: () => engineClosed,
     );
     final stream = conversation.sendMessageStream(Message.user('x'));
@@ -295,11 +235,11 @@ void main() {
   });
 
   test('cancel() stops native and keeps what was generated', () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle();
     final conversation = conversationForTest(handle);
     final reply = conversation.sendMessageStream(Message.user('hi')).toList();
     await pumpEventQueue();
-    handle.sends.single.chunk(_text('Par'));
+    handle.sends.single.chunk(assistantText('Par'));
     conversation.cancel();
     handle.sends.single.cancelled();
     expect((await reply).map((m) => m.text), ['Par']);
@@ -308,14 +248,14 @@ void main() {
 
   test('cancelling the subscription stops native, and its future completes '
       'once native has ended the turn', () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle();
     final conversation = conversationForTest(handle);
     final seen = <String>[];
     final subscription = conversation
         .sendMessageStream(Message.user('hi'))
         .listen((m) => seen.add(m.text));
     await pumpEventQueue();
-    handle.sends.single.chunk(_text('Par'));
+    handle.sends.single.chunk(assistantText('Par'));
     await pumpEventQueue();
     var cancelDone = false;
     final cancelled = subscription.cancel().then((_) => cancelDone = true);
@@ -328,7 +268,7 @@ void main() {
   });
 
   test('one reply at a time; a cancelled one does not hold the next', () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle();
     final conversation = conversationForTest(handle);
     final first = conversation
         .sendMessageStream(Message.user('a'))
@@ -348,7 +288,7 @@ void main() {
 
   test("the message's options reach the send; extraContext merges over the "
       "conversation's", () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle();
     final conversation = conversationForTest(
       handle,
       config: ConversationConfig(
@@ -380,7 +320,7 @@ void main() {
   test(
     'a message overrides the thinking config; off sends no budget',
     () async {
-      final handle = _Handle();
+      final handle = ScriptedHandle();
       final conversation = conversationForTest(
         handle,
         config: ConversationConfig(
@@ -401,7 +341,7 @@ void main() {
 
   test('a response format with a thinking budget ends the stream with the '
       'refusal, before a send', () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle();
     final conversation = conversationForTest(
       handle,
       config: ConversationConfig(
@@ -417,7 +357,7 @@ void main() {
   });
 
   test('an extraContext that is not JSON is refused at the call', () {
-    final conversation = conversationForTest(_Handle());
+    final conversation = conversationForTest(ScriptedHandle());
     expect(
       () => conversation.sendMessageStream(
         Message.user('x'),
@@ -428,7 +368,7 @@ void main() {
   });
 
   test('a stream nobody listens to sends nothing and blocks nothing', () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle();
     final conversation = conversationForTest(handle);
     conversation.sendMessageStream(Message.user('dropped'));
     conversation.sendMessageStream(Message.user('kept')).listen((_) {});
@@ -441,7 +381,7 @@ void main() {
   test(
     'closed before it is listened to: ConversationClosedException',
     () async {
-      final handle = _Handle();
+      final handle = ScriptedHandle();
       final conversation = conversationForTest(handle);
       final stream = conversation.sendMessageStream(Message.user('x'));
       await conversation.close();
@@ -451,7 +391,7 @@ void main() {
   );
 
   test('cancel() lets the next message be sent at once', () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle();
     final conversation = conversationForTest(handle);
     conversation.sendMessageStream(Message.user('a')).listen((_) {});
     await pumpEventQueue();
@@ -463,7 +403,7 @@ void main() {
 
   test('a reply native wrote in a shape this release cannot read is a '
       'TurnFailedException on the stream, not a lost chunk', () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle();
     final conversation = conversationForTest(handle);
     final errors = <Object>[];
     final texts = <String>[];
@@ -478,7 +418,7 @@ void main() {
     await pumpEventQueue();
     handle.sends.single
       ..chunk('{"role":"assistant","content":5}')
-      ..chunk(_text('ok'))
+      ..chunk(assistantText('ok'))
       ..finished();
     await done.future;
     expect(errors.single, isA<TurnFailedException>());
@@ -487,9 +427,9 @@ void main() {
 
   group('how a send ends', () {
     Future<Object?> errorOf(
-      void Function(_Handle handle, NativeTurnStream<String> send) end,
+      void Function(ScriptedHandle handle, NativeTurnStream<String> send) end,
     ) async {
-      final handle = _Handle();
+      final handle = ScriptedHandle();
       final conversation = conversationForTest(handle);
       final reply = conversation.sendMessageStream(Message.user('x')).toList();
       await pumpEventQueue();
@@ -603,15 +543,16 @@ void main() {
     test(
       "a turn that failed is not stopped again: no cancel reaches native",
       () async {
-        for (final end in <void Function(_Handle, NativeTurnStream<String>)>[
-          (_, send) => send.failed(Exception('native')),
-          (handle, send) {
-            handle.turnEnd = NativeLastTurnEnd.contextFull;
-            send.failed(Exception('counts'));
-          },
-          (_, send) => send.cancelled(),
-        ]) {
-          final handle = _Handle();
+        for (final end
+            in <void Function(ScriptedHandle, NativeTurnStream<String>)>[
+              (_, send) => send.failed(Exception('native')),
+              (handle, send) {
+                handle.turnEnd = NativeLastTurnEnd.contextFull;
+                send.failed(Exception('counts'));
+              },
+              (_, send) => send.cancelled(),
+            ]) {
+          final handle = ScriptedHandle();
           final conversation = conversationForTest(handle);
           final reply = conversation
               .sendMessageStream(Message.user('x'))
@@ -626,7 +567,7 @@ void main() {
   });
 
   test('metrics, token count and close', () async {
-    final handle = _Handle();
+    final handle = ScriptedHandle();
     final conversation = conversationForTest(handle);
     expect(conversation.getBenchmarkInfo().outputTokens, 3);
     expect(await conversationTokenCount(conversation, 'four'), 4);
@@ -636,5 +577,150 @@ void main() {
       () => conversation.sendMessageStream(Message.user('x')),
       throwsStateError,
     );
+  });
+
+  test('the stats JSON is read leniently, with equality and hashCode', () {
+    final a = _statsOf({
+      'module_name': 'llm',
+      'metrics': {
+        'plain_steps': 5,
+        'bad_nan': double.nan,
+        'bad_inf': double.infinity,
+        'bad_str': 'nope',
+        'ratio': 1.5,
+      },
+      'latencies_us': {'prefill': 1200, 'bad_float': 1.5, 'bad': 'x'},
+      'substats': [
+        {
+          'module_name': 'sub',
+          'metrics': {'n': 2},
+        },
+        'ignored',
+      ],
+    });
+    final b = ExecutorStats(
+      moduleName: 'llm',
+      metrics: {'plain_steps': 5.0, 'ratio': 1.5},
+      latenciesInMicroseconds: {'prefill': 1200},
+      substats: [
+        ExecutorStats(moduleName: 'sub', metrics: {'n': 2.0}),
+      ],
+    );
+    expect(a, b);
+    expect(a.hashCode, b.hashCode);
+    expect(a.metrics.containsKey('bad_nan'), isFalse);
+    expect(a.metrics.containsKey('bad_inf'), isFalse);
+    expect(a.latenciesInMicroseconds.containsKey('bad_float'), isFalse);
+    expect(a.substats.single.moduleName, 'sub');
+  });
+
+  test('isEndOfTurn and messageJson omits end-of-turn fields', () {
+    final stats = ExecutorStats(moduleName: 'm');
+    final marker = Message(
+      role: Role.model,
+      finishReason: 'stop',
+      executorStats: stats,
+    );
+    expect(isEndOfTurn(marker), isTrue);
+
+    final withText = Message(
+      role: Role.model,
+      contents: [Content.text('hi')],
+      finishReason: 'stop',
+      executorStats: stats,
+    );
+    expect(isEndOfTurn(withText), isFalse);
+
+    final statsOnly = Message(role: Role.model, executorStats: stats);
+    expect(isEndOfTurn(statsOnly), isTrue);
+
+    final withDynamicSubstat = _statsOf({
+      'module_name': 'llm',
+      'substats': [
+        <Object?, Object?>{
+          'module_name': 'nested',
+          'metrics': {'a': 1},
+        },
+      ],
+    });
+    expect(withDynamicSubstat.substats.single.moduleName, 'nested');
+
+    final wire = messageJson(withText);
+    expect(wire.containsKey('finish_reason'), isFalse);
+    expect(wire.containsKey('executor_stats'), isFalse);
+
+    final parsed = messageFromChunk(
+      jsonEncode({
+        'role': 'assistant',
+        'finish_reason': 'max_tokens',
+        'executor_stats': {
+          'module_name': 'decode',
+          'metrics': {'steps': 4},
+        },
+      }),
+    );
+    expect(isEndOfTurn(parsed), isTrue);
+    expect(parsed.finishReason, 'max_tokens');
+    expect(parsed.executorStats?.moduleName, 'decode');
+    expect(parsed.executorStats?.metrics, {'steps': 4.0});
+  });
+
+  test('Conversation withholds intermediate end-of-turn on automatic tools '
+      'and preserves final end-of-turn on sendMessage', () async {
+    final handle = CannedHandle([
+      [
+        jsonEncode({
+          'role': 'assistant',
+          'tool_calls': [
+            {
+              'type': 'function',
+              'function': {'name': 'ping', 'arguments': {}},
+            },
+          ],
+        }),
+        jsonEncode({
+          'role': 'assistant',
+          'finish_reason': 'stop',
+          'executor_stats': {'module_name': 'round1'},
+        }),
+      ],
+      [
+        jsonEncode({'role': 'assistant', 'content': 'pong'}),
+        jsonEncode({
+          'role': 'assistant',
+          'finish_reason': 'stop',
+          'executor_stats': {'module_name': 'round2'},
+        }),
+      ],
+    ]);
+    final conv = conversationForTest(
+      handle,
+      config: ConversationConfig(
+        tools: [
+          Tool(name: 'ping', execute: (_) => {'ok': true}),
+        ],
+      ),
+    );
+    final chunks = await conv.sendMessageStream(Message.user('go')).toList();
+    expect(chunks.where(isEndOfTurn).length, 1);
+    expect(isEndOfTurn(chunks.last), isTrue);
+    expect(chunks.last.executorStats?.moduleName, 'round2');
+    expect(chunks.map((m) => m.text).join(), 'pong');
+
+    final handle2 = CannedHandle([
+      [
+        jsonEncode({'role': 'assistant', 'content': 'done'}),
+        jsonEncode({
+          'role': 'assistant',
+          'finish_reason': 'max_tokens',
+          'executor_stats': {'module_name': 'final'},
+        }),
+      ],
+    ]);
+    final conv2 = conversationForTest(handle2);
+    final reply = await conv2.sendMessage(Message.user('hi'));
+    expect(reply.text, 'done');
+    expect(reply.finishReason, 'max_tokens');
+    expect(reply.executorStats?.moduleName, 'final');
   });
 }

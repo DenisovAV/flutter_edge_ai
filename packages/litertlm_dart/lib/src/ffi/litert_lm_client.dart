@@ -188,16 +188,16 @@ int? kernelBatchSizeFor(
 }
 
 /// Whether a conversation keeps the last message it sent once that send has
-/// ended as [how], with native's turn-end record [end]: after a cancelled
-/// send, the one a rewind puts back, and after one native ended context_full
-/// (section 23), which L3 rewinds to before (core 2.6.0 design §6.4b).
+/// ended as [how], with native's turn-end record [end]: after a cancelled send,
+/// the one a rewind puts back, and after one native ended context_full (section
+/// 23), which the next turn rewinds to before.
 @visibleForTesting
 bool keepLastSendAfter(NativeTurnEnd how, NativeLastTurnEnd? end) =>
     how == NativeTurnEnd.cancelled || end == NativeLastTurnEnd.contextFull;
 
-/// The turn end to expose when `send_message_stream` itself returned an
-/// error. Preserve native's record: LiteRT-LM 0.19 can append a message to its
-/// history before media conversion fails, so a `failed` start must rebuild the
+/// The turn end to expose when `send_message_stream` itself returned an error.
+/// Preserve native's record: LiteRT-LM can append a message to its history
+/// before media conversion fails, so a `failed` start must rebuild the
 /// conversation even though no stream task was started. A failure with no
 /// record is a refusal before native accepted a turn.
 @visibleForTesting
@@ -387,10 +387,8 @@ typedef _ProxyFreeStringDart = void Function(Pointer<Char> str);
 /// isn't valid UTF-8, which is the worst possible behaviour on the error path:
 /// a native failure then surfaces as a complaint about character encoding, and
 /// the actual message — the only thing that would explain the failure — is
-/// lost. That misdirection cost real debugging time when LiteRT-LM v0.15.0
-/// changed the stream-callback ABI and this path started receiving register
-/// garbage. Decoding leniently keeps whatever the native layer did send
-/// readable, with U+FFFD standing in for the unreadable bytes.
+/// lost. Decoding leniently keeps whatever the native layer did send readable,
+/// with U+FFFD standing in for the unreadable bytes.
 ///
 /// [maxBytes] bounds an error message only (a broken one might lack its NUL).
 /// Generated text and a `send_message` reply are read to their NUL: a cap
@@ -460,13 +458,11 @@ StoppedTurnRewind stoppedTurnRewindOutcome(
 /// routes every per-conversation native call through the client's private
 /// `_…On(conv, …)` methods.
 ///
-/// Several handles can be live on one engine (LiteRT-LM 0.19 lifts
-/// upstream #966; on the NPU with every KV buffer saved at a switch: our
-/// §22 on 0.19, upstream 9738e180 since v0.20.0), and native generation is
-/// serialized by the client's lock. Where several live conversations were
-/// not verified, `openSession` sessions use the virtual-session multiplexer
-/// instead, which rebuilds one shared conversation seeded with the active
-/// session's history.
+/// Several handles can be live on one engine (on the NPU with every KV buffer
+/// saved at a switch), and native generation is serialized by the client's
+/// lock. Where several live conversations were not verified, `openSession`
+/// sessions use the virtual-session multiplexer instead, which rebuilds one
+/// shared conversation seeded with the active session's history.
 ///
 /// Lifetime contract: the caller must call [close] when done. The owning
 /// client closes any remaining handles on [LiteRtLmFfiClient.shutdown].
@@ -513,11 +509,11 @@ class LiteRtLmConversationHandle
   }
 
   /// The last message sent on this conversation with its `extra_context` and
-  /// visual token budget, as handed to native, so [rewindStoppedTurn] can put
-  /// a stopped turn back. It can hold megabytes of base64 media, so it is
-  /// kept only while it may be needed: dropped when native ends the send by itself, and by a rewind.
-  /// Null after a send that ended by itself, which needs no rewind; kept after
-  /// a context_full one.
+  /// visual token budget, as handed to native, so [rewindStoppedTurn] can put a
+  /// stopped turn back. It can hold megabytes of base64 media, so it is kept
+  /// only while it may be needed: dropped when native ends the send by itself,
+  /// and by a rewind. Null after a send that ended by itself, which needs no
+  /// rewind; kept after a context_full one.
   ({String messageJson, String? extraContext, int? visualTokenBudget})?
   _lastSend;
 
@@ -543,8 +539,7 @@ class LiteRtLmConversationHandle
       onEnded: (how) {
         // Kept only after a cancelled send, the one a rewind puts back, and
         // after one native ended context_full (section 23): its input never
-        // reached the history, and L3 rewinds to before it (core 2.6.0 design
-        // §6.4b). This change keeps it; it does not recover yet.
+        // reached the history, and the next turn rewinds to before it.
         if (!keepLastSendAfter(how, lastTurnEnd) &&
             identical(_lastSend, record)) {
           _lastSend = null;
@@ -932,12 +927,11 @@ final class SendCallGate {
 /// that call LiteRT-LM saves the outgoing conversation's KV cache and restores
 /// this one's (`Conversation::SendMessageAsync` → `SaveCheckpoint` →
 /// `AcquireExecutorWithContextHandler`), about 135 ms on Metal at a 4096-token
-/// window, which on the calling isolate would block the UI
-/// (doc/research/litertlm-l3-switch-send.md). Every pointer is an address the
-/// calling isolate owns and keeps alive until this returns; the stream
-/// callback is the caller's `NativeCallable.listener`, so the chunks still
-/// arrive on the caller's isolate. Returns the status, LiteRT-LM's last error
-/// on a refusal (thread-local, so read here), and how long the call took.
+/// window, which on the calling isolate would block the UI. Every pointer is an
+/// address the calling isolate owns and keeps alive until this returns; the
+/// stream callback is the caller's `NativeCallable.listener`, so the chunks
+/// still arrive on the caller's isolate. Returns the status, LiteRT-LM's last
+/// error on a refusal (thread-local, so read here), and how long the call took.
 Future<({int code, String? message, int micros})>
 _sendMessageStreamOffMainIsolate({
   required int conversationAddr,
@@ -1000,10 +994,10 @@ const sendMessageStreamOffMainIsolateForTest = _sendMessageStreamOffMainIsolate;
 /// `litert_lm_conversation_wait_until_done` on a spawned isolate: it returns
 /// once native has ended every task it still runs on the conversation, which
 /// after a reply with a thought is the prefill that puts the reply back into
-/// the KV cache without it (LiteRT-LM v0.20.0 and later), so on the calling
-/// isolate it would block the UI for as long as that prefill. The conversation
-/// is the caller's, kept alive until this returns. Returns the status and
-/// LiteRT-LM's last error on a failure (thread-local, so read here).
+/// the KV cache without it, so on the calling isolate it would block the UI for
+/// as long as that prefill. The conversation is the caller's, kept alive until
+/// this returns. Returns the status and LiteRT-LM's last error on a failure
+/// (thread-local, so read here).
 Future<({int code, String? message})> waitUntilDoneOffMainIsolate({
   required int conversationAddr,
   required LiteRtLmLibrary library,
@@ -1056,8 +1050,9 @@ Future<SessionCallResult> Function({
 })
 sessionStreamOff = sessionGenerateStreamOffMainIsolate;
 
-/// How a rewind reaches its spawned isolate: [_rewindCancelledTurnOffMainIsolate],
-/// replaced by tests, which have no native library behind the call.
+/// How a rewind reaches its spawned isolate:
+/// [_rewindCancelledTurnOffMainIsolate], replaced by tests, which have no
+/// native library behind the call.
 @visibleForTesting
 Future<({int code, int lastTurnEnd, String? message})> Function({
   required int conversationAddr,
@@ -1259,8 +1254,8 @@ class EngineCreateRequest {
   /// `LlmMetadata.max_num_tokens`, else 4096.
   final int? maxTokens;
 
-  /// The caller's [currentRuntimeLogLevel]: a spawned isolate starts with its own
-  /// copy at the default level.
+  /// The caller's [currentRuntimeLogLevel]: a spawned isolate starts with its
+  /// own copy at the default level.
   final RuntimeLogLevel logLevel;
 
   /// Null builds the engine without a vision encoder.
@@ -1521,9 +1516,8 @@ EngineCreateResult createEngineWith(
         );
       }
 
-      // MTP / speculative decoding (LiteRT-LM v0.11.0+). Skip when null so
-      // the SDK uses the model's default; only call when caller explicitly
-      // forces on/off.
+      // MTP / speculative decoding. Skip when null so the SDK uses the model's
+      // default; only call when the caller forces on/off.
       final enableSpeculativeDecoding = r.enableSpeculativeDecoding;
       if (enableSpeculativeDecoding != null) {
         setter(
@@ -2168,9 +2162,9 @@ class LiteRtLmFfiClient {
   /// [_createRawConversation], removed by [_deleteConversation]). [_cancelOn]
   /// consults this before dereferencing a pointer: a raw-stream or virtual-turn
   /// onCancel can fire after model/handle/engine teardown already freed the
-  /// conversation, and cancelling a dangling pointer is a use-after-free SIGSEGV
-  /// in native `Conversation::CancelProcess` (#379). A freed conversation is not
-  /// in this set, so the late cancel no-ops.
+  /// conversation, and cancelling a dangling pointer is a use-after-free
+  /// SIGSEGV in native `Conversation::CancelProcess` (#379). A freed
+  /// conversation is not in this set, so the late cancel no-ops.
   ///
   /// ABA note — this is keyed on the raw pointer *address*, so it DOWNGRADES,
   /// not eliminates, the hazard: if the allocator re-mints a conversation at a
@@ -2320,8 +2314,9 @@ class LiteRtLmFfiClient {
   /// export is kept, so the first send can say which one (#453).
   ///
   /// Throws [StateError] for a StreamProxy without one of
-  /// [streamProxyV1Entries]: the entries before them typed the accessors the pre-1.0 way, and through them
-  /// a C API 1.0 status would read as a NULL text and `is_final` as false.
+  /// [streamProxyV1Entries]: the entries before them typed the accessors the
+  /// pre-1.0 way, and through them a C API 1.0 status would read as a NULL text
+  /// and `is_final` as false.
   void _resolveChunkAccessors(DynamicLibrary proxyLib, DynamicLibrary lib) {
     final missingEntry = streamProxyV1Entries.where(
       (name) => !proxyLib.providesSymbol(name),
@@ -2442,11 +2437,11 @@ class LiteRtLmFfiClient {
       preload(proxyPath);
       proxyLib = DynamicLibrary.open(proxyPath);
     } else if (Platform.isMacOS && liteRtLmOutsideFlutter) {
-      // A plain Dart program: its code assets (macos_load_error.dart);
-      // refused, naming why, before anything is loaded when there are none
-      // or they are an older release's build (a preload of the framework's
-      // name could load a stray copy). Absolute paths, so the preload and the
-      // open are one image; checked all the same.
+      // A plain Dart program: its code assets (macos_load_error.dart); refused,
+      // naming why, before anything is loaded when there are none or they are
+      // another release's build (a preload of the framework's name could load a
+      // stray copy). Absolute paths, so the preload and the open are one image;
+      // checked all the same.
       final assets = macOSCodeAssetsHere;
       final dir = switch (assets) {
         MacOSPlainDartAssets(:final dir) => dir,
@@ -2547,11 +2542,11 @@ class LiteRtLmFfiClient {
     } else if (Platform.isWindows) {
       // Preload LiteRt.dll first so the WebGPU accelerator can resolve the
       // LiteRt* C API through the process module list (mirrors the
-      // Linux/Android RTLD_GLOBAL pattern). No GPU sampler ships since
-      // native-v0.19.0-a (patch_c_api.sh section 20: CPU sampling on
-      // Windows), so none is preloaded: windowsPreloadLibraries must name only
-      // files of the Windows archive (test/windows_preload_test.dart). StreamProxy.dll goes
-      // through the std-handle realignment, before any static-CRT DLL loads
+      // Linux/Android RTLD_GLOBAL pattern). No GPU sampler ships
+      // (patch_c_api.sh section 20: CPU sampling on Windows), so none is
+      // preloaded: windowsPreloadLibraries must name only files of the Windows
+      // archive (test/windows_preload_test.dart). StreamProxy.dll goes through
+      // the std-handle realignment, before any static-CRT DLL loads
       // (windows_std_handles.dart).
       //
       // A plain Dart program has no bundle: there every library is opened by
@@ -2618,21 +2613,17 @@ class LiteRtLmFfiClient {
       // not measured; keep the preload off for release builds too.) The long
       // load is a non-leaf FFI call here already: stream_proxy_load_global.
       proxyLib = DynamicLibrary.open('libStreamProxy.so');
-      // Load LiteRtLm into the default search scope, as every release since
-      // #447 has. Its one verified consumer was the StreamProxy of
-      // native-v0.18.0-e and earlier, whose ABI probe resolved the v0.15 chunk
-      // accessors through dlsym(RTLD_DEFAULT); Dart's DynamicLibrary.open uses
-      // RTLD_LOCAL, which hides them. stream_proxy_create2 (required since
-      // native-v0.18.0-f) is handed the accessors and does not look, so the
-      // default scope is kept only until a device run shows the plain open is
-      // equivalent for every entry point. Measured on the shipped android_arm64 bundle, the GPU
-      // and OpenCL accelerators have zero undefined LiteRt* symbols, and the
-      // TopK samplers resolve theirs through DT_NEEDED, not RTLD_DEFAULT.
+      // Load LiteRtLm into the default search scope (#447). StreamProxy is
+      // handed the chunk accessors and does not look them up, so the default
+      // scope is kept only until a device run shows the plain open is
+      // equivalent for every entry point. On the shipped android_arm64 bundle
+      // the GPU and OpenCL accelerators have zero undefined LiteRt* symbols,
+      // and the TopK samplers resolve theirs through DT_NEEDED, not
+      // RTLD_DEFAULT.
       //
       // Shared with the embeddings/speech entry point (litert_bindings.dart)
-      // because the two race for "first to open", and the loser used to decide
-      // the outcome silently. The helper also verifies the load rather than
-      // trusting a non-NULL handle — see its header and #447.
+      // because the two race for "first to open". The helper also verifies the
+      // load rather than trusting a non-NULL handle — see its header.
       const libPath = 'libLiteRtLm.so';
       lib = requireOwnLiteRtLmBuild(
         openLiteRtLmRequiringDefaultScope(libPath),
@@ -2717,7 +2708,8 @@ class LiteRtLmFfiClient {
           rewind: _hasTurnRewind,
         );
       }
-      // Both stream_proxy_destroy_v1 and stream_proxy_destroy_v2 call proxy_free.
+      // Both stream_proxy_destroy_v1 and stream_proxy_destroy_v2 call
+      // proxy_free.
       _proxyDestroy = proxyLib
           .lookupFunction<
             Void Function(Pointer<Void>),
@@ -2960,25 +2952,25 @@ class LiteRtLmFfiClient {
       );
     }
 
-    // #364: on Android, flush the OpenCL command queue every N ops during a
-    // GPU prefill so it doesn't starve the Flutter raster/compositor thread.
-    // By default LiteRT-LM's OpenCL backend dispatches the ENTIRE graph as one
+    // #364: on Android, flush the OpenCL command queue every N ops during a GPU
+    // prefill so it doesn't starve the Flutter raster/compositor thread. By
+    // default LiteRT-LM's OpenCL backend dispatches the ENTIRE graph as one
     // uninterruptible batch (gpu_backend_opencl_litert.cc: "dispatch all
     // kernels in one batch" when kernel_batch_size<=0), so a ~2s prefill
     // freezes the compositor (repro'd on Adreno S23 Ultra: raster p95
     // 6.8ms->123ms). A positive hint_kernel_batch_size inserts a clFlush every
-    // N ops, giving the display work interleave points. Upstream auto-applies
-    // 4 for "generic" models to ensure smooth UI, but recognized Gemma types
-    // aren't generic (engine_settings.cc gates the default on has_generic_model)
-    // so gemma4/3/3n get NO flush unless we set it. Measured on dm3q: kb=4
-    // (upstream value) still janks (p95 63ms), kb=2 is flat (p95 7.3ms ~=
-    // baseline) with no TTFT cost, so 2 — not 4. NOT gpu_context_low_priority:
-    // it only reorders cross-context submission (no Adreno preemption of a
-    // running dispatch) and measured strictly worse (jank + TTFT both up).
-    // Gated to Android: Metal (iOS/macOS) doesn't starve the compositor, and
-    // the setter symbol only ships in the Android native rebuild.
-    // Google's GPU_ARTISAN library has no such setter (it is this package's
-    // patch), and its executor is not the OpenCL one the hint is for.
+    // N ops, giving the display work interleave points. Upstream auto-applies 4
+    // for "generic" models to ensure smooth UI, but recognized Gemma types
+    // aren't generic (engine_settings.cc gates the default on
+    // has_generic_model) so gemma4/3/3n get NO flush unless we set it. Measured
+    // on dm3q: kb=4 (upstream value) still janks (p95 63ms), kb=2 is flat (p95
+    // 7.3ms ~= baseline) with no TTFT cost, so 2 — not 4. NOT
+    // gpu_context_low_priority: it only reorders cross-context submission (no
+    // Adreno preemption of a running dispatch) and measured strictly worse
+    // (jank + TTFT both up). Gated to Android: Metal (iOS/macOS) doesn't starve
+    // the compositor, and the setter symbol only ships in the Android native
+    // rebuild. Google's GPU_ARTISAN library has no such setter (it is this
+    // package's patch), and its executor is not the OpenCL one the hint is for.
     final kernelBatchSize = library == LiteRtLmLibrary.gpuArtisan
         ? null
         : kernelBatchSizeFor(backend, isAndroid: Platform.isAndroid);
@@ -3292,9 +3284,9 @@ class LiteRtLmFfiClient {
     required bool filterChannelContent,
     ConversationExtras extras = ConversationExtras.none,
   }) {
-    // The handle must be registered before the guard lifts: otherwise shutdown()
-    // can clear _handles between the create and the add, leaving a live
-    // conversation on a deleted engine that nothing will ever close.
+    // The handle must be registered before the guard lifts: otherwise
+    // shutdown() can clear _handles between the create and the add, leaving a
+    // live conversation on a deleted engine that nothing will ever close.
     return _guardCreate(() async {
       // Serialize the native create against generation and any other create on
       // this engine. The engine is non-reentrant; the virtual path and
@@ -3368,12 +3360,9 @@ class LiteRtLmFfiClient {
       // the bundle has none (engine_settings.cc MaybeUpdateAndValidate), so a
       // caller's single field could not be merged with the bundle's others.
       //
-      // LiteRT-LM v0.14.0: litert_lm_conversation_config_create() takes no
-      // arguments — session_config, system message, tools, and messages are
-      // attached afterwards via the litert_lm_conversation_config_set_*
-      // setter chain built below. This is now real upstream API; the old
-      // 6-arg overload from the now-deleted
-      // native/litert_lm/patch_c_api.sh ("PATCH: 6-arg overload") is gone.
+      // litert_lm_conversation_config_create() takes no arguments: session
+      // config, system message, tools and messages are attached afterwards
+      // through the litert_lm_conversation_config_set_* setter chain below.
       void check(String call, int code) =>
           checkLiteRtLmSetter(call, code, b.lastError);
       final sessionConfig = createLiteRtLm(
@@ -3382,31 +3371,17 @@ class LiteRtLmFfiClient {
         b.lastError,
       );
       try {
-        // Sampler params go to every backend, NPU included.
+        // Sampler params go to every backend, NPU included. The NPU executor
+        // (LlmLiteRtNpuCompiledModelExecutor) stores sampler_params_ and never
+        // reads it: every Decode() path calls ApplyGreedySampling, a plain
+        // argmax. Sending them is harmless and correct the day upstream
+        // implements NPU sampling; the warning below (noteNpuSampling) tells
+        // the caller they did not take effect.
         //
-        // We used to skip this whole chain when the backend was NPU, citing a May
-        // measurement against LiteRT-LM 032334d8 where GetSamplerBackend() did
-        // `sampler_backend = backend` and then required CPU or GPU.
-        //
-        // Traced at the shipped pin v0.16.0 (924e79c9), that reason was never the
-        // operative one: `GetSamplerBackend(LlmExecutorSettings)` is only reachable
-        // from LlmLiteRtCompiledModelExecutorBase, and the NPU executor
-        // (LlmLiteRtNpuCompiledModelExecutor) does not derive from it. The real
-        // situation is simpler and worse — the NPU executor stores sampler_params_
-        // and never reads it; every Decode() path calls ApplyGreedySampling, a
-        // plain argmax. So NPU accepts the params because it discards them.
-        //
-        // Sending them anyway is harmless and correct the day upstream implements
-        // NPU sampling. But the caller must not be left thinking they took effect,
-        // which is why the warning below exists — dropping the old guard also
-        // dropped the only signal the user had.
-        //
-        // Sampler TYPE is a separate question: at 5e0d86b only TopP (=2) was
-        // implemented at engine level, with types 1 (TopK) and 3 (Greedy) rejected
-        // as "UNIMPLEMENTED: Sampler type: N not implemented yet". We still send
-        // TopP unconditionally and pass top_k as a hint, which native honours.
-        // At v0.18.0 the CPU sampler factory still rejects TOP_K and GREEDY
-        // (sampler_factory.cc), so a bundle declaring either is sent as TOP_P too.
+        // The type is always TopP, with top_k passed as a hint, which native
+        // honours: the CPU sampler factory rejects TOP_K and GREEDY
+        // (sampler_factory.cc), so a bundle declaring either is sent as TOP_P
+        // too.
         final samplerParams = createLiteRtLm<LiteRtLmSamplerParams>(
           'litert_lm_sampler_params_create',
           (out) => b.litert_lm_sampler_params_create(
@@ -3452,15 +3427,10 @@ class LiteRtLmFfiClient {
         noteNpuSampling(sampling, explicit: samplingExplicit);
 
         // Optional per-session cap on how many tokens are *generated* (output),
-        // independent of the engine's context window (maxTokens / KV-cache). This
-        // is what callers usually want when they say "limit the response length".
-        //
-        // This was skipped on NPU too, "for the same reason as sampler params".
-        // It was never measured — the reason was borrowed from the guard above by
-        // analogy, and an output cap has nothing to do with sampling. Exercised
-        // 2026-08-15 on Intel Lunar Lake NPU: accepted and honoured. Passing it
-        // unconditionally, because silently ignoring a documented parameter is
-        // worse than the failure the guard was imagining.
+        // independent of the engine's context window (maxTokens / KV-cache).
+        // This is what callers usually want when they say "limit the response
+        // length". Sent on every backend, NPU included (accepted and honoured
+        // on the Intel Lunar Lake NPU).
         if (maxOutputTokens != null) {
           check(
             'litert_lm_session_config_set_max_output_tokens',
@@ -3603,10 +3573,11 @@ class LiteRtLmFfiClient {
         );
         conv = Pointer<LiteRtLmConversation>.fromAddress(created.address);
 
-        // The await above yielded the event loop for the whole native round trip.
-        // _guardCreate keeps shutdown() from deleting the engine meanwhile, but a
-        // shutdown may now be queued behind us — in which case this conversation
-        // must not escape. The engine is still alive here, so deleting is safe.
+        // The await above yielded the event loop for the whole native round
+        // trip. _guardCreate keeps shutdown() from deleting the engine
+        // meanwhile, but a shutdown may now be queued behind us — in which case
+        // this conversation must not escape. The engine is still alive here, so
+        // deleting is safe.
         if (_isShuttingDown || _engine == null) {
           // Not published yet (not in _liveConvs), so delete it directly.
           if (conv != nullptr) b.litert_lm_conversation_delete(conv);
@@ -3854,12 +3825,11 @@ class LiteRtLmFfiClient {
 
   /// The single native conversation currently materialized for the
   /// virtual-session multiplexer. On the backends where several live
-  /// conversations were not verified (`liteRtLmOpenSessionBacking`; on
-  /// LiteRT-LM 0.18 every backend, upstream #966) virtual sessions share it
-  /// and take turns: it is torn down and rebuilt, seeded with the active
-  /// session's history, on a session switch, the first turn, after a stop,
-  /// and on every MediaTek fresh-conversation turn. null when no virtual turn
-  /// is in flight.
+  /// conversations were not verified (`liteRtLmOpenSessionBacking`) virtual
+  /// sessions share it and take turns: it is torn down and rebuilt, seeded with
+  /// the active session's history, on a session switch, the first turn, after a
+  /// stop, and on every MediaTek fresh-conversation turn. null when no virtual
+  /// turn is in flight.
   Pointer<LiteRtLmConversation>? _virtualConv;
 
   /// Run one turn for a virtual session, holding [_nativeMutex] for the whole
@@ -4038,7 +4008,8 @@ class LiteRtLmFfiClient {
           _virtualActiveToken = null;
         }
       }
-      // Honor a teardown that a closing session deferred while we held the lock.
+      // Honor a teardown that a closing session deferred while we held the
+      // lock.
       if (_pendingReleaseToken != null) {
         final pending = _pendingReleaseToken;
         _pendingReleaseToken = null;
@@ -4599,13 +4570,12 @@ class LiteRtLmFfiClient {
         '#453.',
       );
     }
-    // v0.12.0 send_message_stream takes a LiteRtLmConversationOptionalArgs*
-    // that must be a real allocation (passing null sigsegvs inside
-    // litert_lm_lib). We allocate an empty one per call and free it after
-    // the native call returns; the callback fires synchronously inside.
-    // Built before the stream proxy, whose data only the final chunk of a
-    // started send frees (`stream_proxy.c`), so a failure here leaves nothing
-    // native behind.
+    // send_message_stream takes a LiteRtLmConversationOptionalArgs* that must
+    // be a real allocation (passing null sigsegvs inside litert_lm_lib). We
+    // allocate an empty one per call and free it after the native call returns;
+    // the callback fires synchronously inside. Built before the stream proxy,
+    // whose data only the final chunk of a started send frees
+    // (`stream_proxy.c`), so a failure here leaves nothing native behind.
     final Pointer<LiteRtLmConversationOptionalArgs> optionalArgs;
     try {
       optionalArgs = _createOptionalArgs(
@@ -4764,8 +4734,9 @@ class LiteRtLmFfiClient {
     // #379: never cancel a conversation that has already been freed. The
     // raw-stream and virtual-turn onCancel hooks can fire after model/handle/
     // engine teardown deleted the conversation; dereferencing the dangling
-    // pointer is a use-after-free SIGSEGV in native Conversation::CancelProcess.
-    // (Address-keyed — see the _liveConvs ABA note for the residual it leaves.)
+    // pointer is a use-after-free SIGSEGV in native
+    // Conversation::CancelProcess. (Address-keyed — see the _liveConvs ABA note
+    // for the residual it leaves.)
     if (!_liveConvs.contains(conv)) return;
     final b = _bindings;
     if (b != null) {
@@ -4890,14 +4861,14 @@ class LiteRtLmFfiClient {
     }
   }
 
-  /// Whether [conv] can still take an input: the entries its context window
-  /// has left (the window LiteRT-LM's executor reports, else the `maxTokens`
-  /// the engine was created with, minus `conversation_get_token_count`) reach
-  /// the bundle's smallest prefill signature ([liteRtLmPrefillFits]). False
-  /// means any input is refused as `context_full`, however short, so a
-  /// conversation there needs a new one, not a rewind (core 2.6.0 design
-  /// §6.4b). Null when it cannot be told: no prefill signature read (an NPU
-  /// bundle, an unreadable file), or a count native did not give.
+  /// Whether [conv] can still take an input: the entries its context window has
+  /// left (the window LiteRT-LM's executor reports, else the `maxTokens` the
+  /// engine was created with, minus `conversation_get_token_count`) reach the
+  /// bundle's smallest prefill signature ([liteRtLmPrefillFits]). False means
+  /// any input is refused as `context_full`, however short, so a conversation
+  /// there needs a new one, not a rewind. Null when it cannot be told: no
+  /// prefill signature read (an NPU bundle, an unreadable file), or a count
+  /// native did not give.
   Future<bool?> _prefillRoomOn(Pointer<LiteRtLmConversation> conv) async {
     final path = _modelPath;
     final generation = _engineGeneration;
@@ -4962,12 +4933,12 @@ class LiteRtLmFfiClient {
 
   /// Waits, on a spawned isolate, until native has ended every task it still
   /// runs on [conv] after a completed turn [turn]
-  /// (`litert_lm_conversation_wait_until_done`, [waitUntilDoneOff]). Since
-  /// LiteRT-LM v0.20.0 a reply with channel content (a thought) is put back
-  /// into the KV cache without it by a prefill that runs in the background
-  /// after the reply's final chunk; until it ends the token count and the
-  /// benchmark record move, and the next send waits for it. Run before the
-  /// turn ends, the lock still held, so the turn's stream ends settled.
+  /// (`litert_lm_conversation_wait_until_done`, [waitUntilDoneOff]). A reply
+  /// with channel content (a thought) is put back into the KV cache without it
+  /// by a prefill that runs in the background after the reply's final chunk;
+  /// until it ends the token count and the benchmark record move, and the next
+  /// send waits for it. Run before the turn ends, the lock still held, so the
+  /// turn's stream ends settled.
   ///
   /// Never throws. A wait that fails leaves the conversation in a state
   /// nothing can tell (the refill may still run, or the KV cache lack the
@@ -5285,16 +5256,15 @@ class LiteRtLmFfiClient {
   /// Delete a conversation pointer. Called by
   /// [LiteRtLmConversationHandle.close].
   ///
-  /// Not under [_nativeMutex]: with several live conversations on one engine
-  /// (LiteRT-LM 0.19), a delete can run while another conversation decodes,
-  /// and that is safe. The `deleteduring` probe deleted an idle conversation,
-  /// and one whose stream was just cancelled, while a third streamed: its
-  /// reply ended with a final chunk, equal to a run without the delete, and
-  /// it answered a follow-up — on macOS CPU and Metal, Adreno 830, Mali-G715,
-  /// a Tesla T4, Arc B390 and Arc 140V, and the Qualcomm, Google Tensor and
-  /// Intel NPUs (native-v0.19.0-a; phase 1 "Pre-tag probe 3", L1 paid runs).
-  /// The conversation deleted here has no operation of its own running: the
-  /// delete waits for that ([NativeTurns.release]).
+  /// Not under [_nativeMutex]: with several live conversations on one engine a
+  /// delete can run while another conversation decodes, and that is safe. The
+  /// `deleteduring` probe deleted an idle conversation, and one whose stream
+  /// was just cancelled, while a third streamed: its reply ended with a final
+  /// chunk, equal to a run without the delete, and it answered a follow-up — on
+  /// macOS CPU and Metal, Adreno 830, Mali-G715, a Tesla T4, Arc B390 and Arc
+  /// 140V, and the Qualcomm, Google Tensor and Intel NPUs. The conversation
+  /// deleted here has no operation of its own running: the delete waits for
+  /// that ([NativeTurns.release]).
   void _deleteConversation(Pointer<LiteRtLmConversation> conv) {
     // Drop liveness first so any onCancel that races this teardown no-ops in
     // [_cancelOn] rather than dereferencing the pointer we are about to free.

@@ -44,14 +44,13 @@ sealed class Backend {
   const factory Backend.npu({String? dispatchDir}) = NpuBackend;
 
   /// Kotlin's `Backend.GOOGLE_TENSOR` (Config.kt), which names LiteRT-LM's
-  /// `GOOGLE_TENSOR_ARTISAN` executor: refused with an [UnsupportedError].
-  /// The C API takes the name (`google_tensor_artisan`), but the open-source
-  /// LiteRT-LM 0.20.0 this package runs registers no executor for it: its
+  /// `GOOGLE_TENSOR_ARTISAN` executor: refused with an [UnsupportedError]. The
+  /// C API takes the name (`google_tensor_artisan`), but the open-source
+  /// LiteRT-LM this package runs registers no executor for it: its
   /// `LlmExecutorSettings::CreateDefault` refuses the backend, so
   /// `litert_lm_engine_settings_create` fails with "Unsupported backend: 4"
-  /// (measured on macOS arm64 with native-v0.20.0; the check is the same
-  /// code on every platform). A Tensor G5/G6 NPU runs through [Backend.npu]
-  /// with a bundle compiled for it.
+  /// (measured on macOS arm64; the check is the same code on every platform). A
+  /// Tensor G5/G6 NPU runs through [Backend.npu] with a bundle compiled for it.
   factory Backend.googleTensor() => throw UnsupportedError(
     "Backend.googleTensor (Kotlin's Backend.GOOGLE_TENSOR, LiteRT-LM's "
     'GOOGLE_TENSOR_ARTISAN) is not offered: the open-source LiteRT-LM '

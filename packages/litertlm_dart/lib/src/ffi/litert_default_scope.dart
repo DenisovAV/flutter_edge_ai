@@ -1,26 +1,14 @@
 // Opening libLiteRtLm on Android so its exports land in the process-wide
-// default symbol search scope — and proving that they did.
+// default symbol search scope, and checking that they did (#447).
 //
-// WHY THIS EXISTS (#447)
+// On Android the FIRST dlopen of a library decides whether its exports are
+// reachable through `dlsym(RTLD_DEFAULT)`, and nothing afterwards changes it:
 //
-// On Android, the FIRST dlopen of a library decides whether its exports are
-// reachable through `dlsym(RTLD_DEFAULT)`, and nothing afterwards can change
-// that decision:
-//
-//   * Dart's `DynamicLibrary.open` passes RTLD_LAZY only. POSIX leaves the
-//     resulting scope UNSPECIFIED when neither flag is given — bionic and
-//     glibc choose RTLD_LOCAL, Apple chooses RTLD_GLOBAL — so on Android the
-//     soinfo is filed WITHOUT the RTLD_GLOBAL flag
-//   * bionic's `dlsym(RTLD_DEFAULT)` walks only soinfos carrying that flag
-//   * re-opening the same file with RTLD_GLOBAL returns the EXISTING soinfo
-//     with its refcount bumped and its flags untouched — bionic does not
-//     promote (glibc does, which is why Linux never showed this)
-//
-// So an app that reaches embeddings or speech before generating leaves the
-// shipped (native-v0.18.0-e and earlier) stream_proxy.c's ABI probe blind: `litert_lm_stream_chunk_get_text` resolves
-// to NULL, that is read as "pre-v0.15 library", and the 4-arg callback shape
-// is registered against a 2-arg caller. Arguments 3 and 4 are then whatever
-// x2/x3 happen to hold, and `strdup` runs on the result.
+//   * Dart's `DynamicLibrary.open` passes RTLD_LAZY only, which bionic files as
+//     RTLD_LOCAL;
+//   * bionic's `dlsym(RTLD_DEFAULT)` walks only soinfos opened RTLD_GLOBAL;
+//   * re-opening the same file with RTLD_GLOBAL returns the existing soinfo
+//     with its flags untouched: bionic does not promote (glibc does).
 //
 // Measured on an API 36 arm64 emulator (`loader_order_447_test.dart` and
 // `loader_order_fixed_447_test.dart` in the example's integration tests):
@@ -29,60 +17,45 @@
 //   plain open, then RTLD_GLOBAL open     -> STILL not visible, handle non-NULL
 //   RTLD_GLOBAL open, then plain open     -> visible
 //
-// The middle row is why this file verifies rather than trusts. The last row is
-// why preventing the bad order is sufficient: a later RTLD_LOCAL open does not
-// demote an already-global soinfo.
+// The middle row is why this file verifies rather than trusts; the last row is
+// why opening RTLD_GLOBAL first is enough.
 //
-// `stream_proxy_create2` makes the probe unnecessary: the client resolves the
-// chunk accessors on the library it drives and passes them in (#453), and it
-// is required since the pin moved to native-v0.18.0-f. This check stays until
-// a device run shows that a plain open is equivalent for the LLM, embedding and
-// speech entry points; nothing else is known to need the default scope.
+// The shipped `stream_proxy.c` no longer resolves anything through
+// `RTLD_DEFAULT`: the client passes it the chunk accessors of the library it
+// drives. This check stays until a device run shows that a plain open is
+// equivalent for the LLM, embedding and speech entry points.
 //
-// Both entry points go through this file, and both functions here do the raw
-// `DynamicLibrary.open` themselves. That is deliberate: the original bug was a
-// bare `DynamicLibrary.open` that reached production because the preload step
-// is easy to forget, so there is no longer a version of this operation that
-// omits it.
+// Both entry points do the raw `DynamicLibrary.open` themselves, so there is no
+// way to open the library here without the preload.
 //
-// ANDROID ONLY, deliberately. On glibc a later RTLD_GLOBAL dlopen promotes the
-// object, so Linux repairs itself as soon as the LLM path runs. Windows has no
-// process-wide symbol namespace at all — PE imports bind to (module, symbol)
-// pairs and `GetProcAddress` requires an HMODULE, so there is no
-// `dlsym(RTLD_DEFAULT)` to be blind: the shipped shim looks the module up by
-// name with GetModuleHandleA. And on Apple
-// dlopen defaults to RTLD_GLOBAL, so `dlsym(RTLD_DEFAULT)` searches every
-// loaded image.
+// Android only: on glibc a later RTLD_GLOBAL dlopen promotes the object,
+// Windows has no process-wide symbol namespace (`GetProcAddress` needs an
+// HMODULE), and Apple's dlopen defaults to RTLD_GLOBAL.
 //
-// Note that on Android LiteRT and LiteRT-LM are ONE physical shared object:
-// `litert_bindings.dart`'s Android branch opens `libLiteRtLm.so` for the LiteRT
-// C API, where its Linux/Windows branches open a separate `libLiteRt.so` /
-// `LiteRt.dll`. That is why an embeddings binding has to care about a hazard
-// named after the LM library.
+// On Android LiteRT and LiteRT-LM are one shared object: `litert_bindings.dart`
+// opens `libLiteRtLm.so` for the LiteRT C API there (a separate `libLiteRt.so`
+// / `LiteRt.dll` on Linux and Windows), which is why the embeddings binding
+// comes through here too.
 import 'dart:ffi';
 import 'dart:io';
 
 import 'package:ffi/ffi.dart';
 
-/// Every libLiteRtLm we ship exports this, which is what makes its ABSENCE a
-/// usable "this is not our library" signal — distinct from "our library is out
-/// of scope".
+/// Every libLiteRtLm we ship exports this, so its absence means "this is not
+/// our library", distinct from "our library is out of scope".
 const _controlSymbol = 'litert_lm_engine_create';
 
-/// The symbol the shipped shim's ABI probe (`stream_proxy_probe_abi`) resolves. Verifying THIS one,
-/// rather than a proxy for it, is the point: we ask the question the shim asks
-/// and compare its answer against a handle-scoped lookup of the very library
-/// we are about to drive.
+/// The symbol whose ambient lookup is compared with a handle-scoped lookup of
+/// the library we are about to drive.
 const _probeSymbol = 'litert_lm_stream_chunk_get_text';
 
 /// The address [name] resolves to through `dlsym(RTLD_DEFAULT)`, or null.
 ///
-/// This is literally the shipped shim's `stream_proxy_resolve` call. It is answered in the same
-/// linker namespace as the shim's, and not by luck: `libStreamProxy.so` is
-/// dlopen'd by the Dart VM itself, so bionic files it in the VM's namespace and
-/// resolves its `RTLD_DEFAULT` (which is caller-namespace-relative) against the
-/// same global group this lookup walks. Move that open to `System.loadLibrary`
-/// or a split-APK ClassLoader and the equivalence is gone.
+/// `libStreamProxy.so` is dlopen'd by the Dart VM itself, so bionic files it in
+/// the VM's linker namespace and resolves its `RTLD_DEFAULT` (which is
+/// caller-namespace-relative) against the same global group this lookup walks.
+/// Moving that open to `System.loadLibrary` or a split-APK ClassLoader would
+/// break the equivalence.
 int? _ambientAddress(String name) {
   final p = DynamicLibrary.process();
   return p.providesSymbol(name) ? p.lookup<Void>(name).address : null;
@@ -96,10 +69,8 @@ typedef _LoadGlobalDart = Pointer<Void> Function(Pointer<Utf8>);
 
 /// Why the exports are, or are not, in the default search scope.
 enum _Scope {
-  /// The shim's ambient lookup and our handle-scoped lookup agree, so the ABI
-  /// it selects is the one we would select. Note this includes BOTH being
-  /// absent — a genuine pre-v0.15 library, where the legacy 4-arg shape is
-  /// correct. So this means "agrees", not literally "is visible".
+  /// The ambient lookup and our handle-scoped lookup agree. Both being absent
+  /// counts too, so this means "agrees", not literally "is visible".
   agrees,
 
   /// The library is loaded and exports the control symbol, but only through a
@@ -110,14 +81,12 @@ enum _Scope {
   /// The library loaded but does not export the control symbol at all, so this
   /// is not a load-order problem — the bundled artifact is not a libLiteRtLm
   /// this package can drive. Kept apart from [poisoned] because naming the
-  /// wrong cause sends the reader hunting for a dlopen that does not exist,
-  /// and collapsing two outcomes into one value is what #447 WAS.
+  /// wrong cause sends the reader hunting for a dlopen that does not exist.
   notExported,
 
-  /// The shim's ambient lookup and a handle-scoped lookup of the library we
-  /// are about to drive disagree: a DIFFERENT copy of the LiteRT-LM symbols is
-  /// in the default scope. The shim would decide the ABI from that copy while
-  /// LiteRT-LM streams from ours.
+  /// The ambient lookup and a handle-scoped lookup of the library we are about
+  /// to drive disagree: a DIFFERENT copy of the LiteRT-LM symbols is in the
+  /// default scope.
   shadowed,
 
   /// libStreamProxy.so is not loadable, so the RTLD_GLOBAL preload could not
@@ -178,25 +147,18 @@ _Scope _loadAndVerify(String soname, {required String proxyFailureContext}) {
     );
   }
 
-  // A non-NULL handle does NOT mean the call did what it was asked to do. If
+  // A non-NULL handle does NOT mean the call did what it was asked to do: if
   // the library was already open, bionic returned the existing soinfo with its
-  // original flags, and the load "succeeded" while changing nothing. That is
-  // precisely the state #447 shipped in, and only a check can see it.
-  //
-  // Ask the question the shim will ask, and compare its answer with the same
-  // lookup against the library we are about to drive. Asking only "is SOME
-  // libLiteRtLm ambient" would pass while a second, older copy of these symbols
-  // shadows ours — the shim would then read the accessor from that copy, get
-  // NULL, and register the legacy shape. That is #447 again, with the
-  // verification reporting success: the exact defect this file exists to close.
+  // original flags. Compare the ambient lookup with the same lookup against the
+  // library we are about to drive; asking only "is SOME libLiteRtLm ambient"
+  // would pass while a second copy of these symbols shadows ours.
   final lib = DynamicLibrary.open(soname);
   if (_handleAddress(lib, _controlSymbol) == null) return _Scope.notExported;
 
   final handleProbe = _handleAddress(lib, _probeSymbol);
   final ambientProbe = _ambientAddress(_probeSymbol);
 
-  // Both null is a genuine pre-v0.15 library, where the legacy 4-arg shape is
-  // the CORRECT choice — an agreeing "no" is still agreement.
+  // An agreeing "no" is still agreement.
   if (handleProbe == ambientProbe) return _Scope.agrees;
 
   return ambientProbe == null ? _Scope.poisoned : _Scope.shadowed;
@@ -224,13 +186,10 @@ String _poisonedBy(String soname) =>
     'RTLD_GLOBAL. Note that a Java `System.loadLibrary` cannot request '
     'RTLD_GLOBAL at all, so from Java the only remedy is not to preload it.';
 
-/// Deliberately `print`, and deliberately not `gemmaLog` or `developer.log`.
-///
-/// `gemmaLog` opens with `if (!kDebugMode) return`, and `dart:developer`'s
-/// `log` is compiled out in product mode the same way — so BOTH are silent in
-/// release, which is exactly the build where a third-party load-order conflict
+/// Deliberately `print`: `dart:developer`'s `log` is compiled out in product
+/// mode, which is exactly the build where a third-party load-order conflict
 /// gets debugged. `print` reaches logcat there. This fires only in an abnormal
-/// process state, so it costs nothing in the normal case.
+/// process state.
 // ignore: avoid_print
 void _warn(String message) => print('[LiteRtLm] WARNING: $message');
 
@@ -251,13 +210,8 @@ void _assertAndroid(String fn) {
 /// `_lib.lookupFunction`, which ignores RTLD_GLOBAL entirely, so they work
 /// whether or not the preload takes. They come through here to avoid POISONING
 /// the process for a later `.litertlm` generation, not because they need the
-/// result — so a failed preload logs and carries on rather than breaking an
-/// app over a condition it does not depend on.
-///
-/// The warning goes through [_warn], i.e. bare `print`, for the reason that
-/// function documents: `gemmaLog` and `dart:developer`'s `log` are BOTH silent
-/// in release, and a third-party load-order conflict is precisely what someone
-/// debugs in release.
+/// result — so a failed preload logs through [_warn] and carries on rather than
+/// breaking an app over a condition it does not depend on.
 DynamicLibrary openLiteRtLmPreferringDefaultScope(String soname) {
   _assertAndroid('openLiteRtLmPreferringDefaultScope');
   final scope = _loadAndVerify(
@@ -286,14 +240,8 @@ DynamicLibrary openLiteRtLmPreferringDefaultScope(String soname) {
   return DynamicLibrary.open(soname);
 }
 
-/// Opens [soname] for the `.litertlm` inference path, which does need the
-/// exports to be ambient, and throws when they are not.
-///
-/// `stream_proxy.c` resolves the v0.15 stream-chunk accessors with
-/// `dlsym(RTLD_DEFAULT)` and reads their absence as "pre-v0.15 library". So
-/// continuing past a failed preload would register the 4-arg callback against
-/// a 2-arg caller and corrupt generated text rather than fail — which is what
-/// #447 was.
+/// Opens [soname] for the `.litertlm` inference path and throws when its
+/// exports did not reach the default search scope.
 DynamicLibrary openLiteRtLmRequiringDefaultScope(String soname) {
   _assertAndroid('openLiteRtLmRequiringDefaultScope');
   final scope = _loadAndVerify(
@@ -304,11 +252,10 @@ DynamicLibrary openLiteRtLmRequiringDefaultScope(String soname) {
     case _Scope.agrees:
       return DynamicLibrary.open(soname);
     case _Scope.poisoned:
-      // MUST stay an Error, not an Exception. `initializeFfiRuntime`'s
+      // MUST stay an Error, not an Exception: `initializeFfiRuntime`'s
       // backend-fallback loop in backend_preference.dart catches
-      // `on Exception` — an Exception here would be absorbed, retried once
-      // per backend, and generation would proceed on the wrong callback ABI,
-      // which is #447 itself.
+      // `on Exception`, so an Exception here would be absorbed and retried
+      // once per backend.
       throw StateError(
         '$soname is loaded but its symbols are not in the default search '
         'scope. ${_poisonedBy(soname)} Continuing would register the wrong '

@@ -5,9 +5,8 @@
 //
 // Pure Dart: the runtime arrives in the config as a [LiteRtLmWebRuntime] (the
 // `dart:js_interop` one over the `EmbeddingEngine` of the page's
-// `window.litertLm`,
-// embedding_runtime_js.dart, or a fake in the VM tests), so nothing here
-// imports `dart:js_interop`.
+// `window.litertLm`, embedding_runtime_js.dart, or a fake in the VM tests),
+// so nothing here imports `dart:js_interop`.
 //
 // What it decides, and why:
 // - The page exposes the runtime through the same module script as the LLM
@@ -24,33 +23,29 @@
 //   conversation and generation do (see that file for why). The two engines
 //   also share the module's one WebGPU device. `delete()` never suspends and
 //   does not wait for it.
-// - `maxInputLength: 1024` (D21, the runtime's own default), WebGPU for the
-//   text and the vision tower. The CPU (WebAssembly) path of `@litert-lm/core`
-//   0.20.0 loads the EmbeddingGemma 2 bundles but is far too slow to use:
-//   110-225 s to load and 9-12 s per short text (web_eg2_test.dart,
-//   2026-11-25). On 0.18.0 and 0.19.0 it could not load them at all
-//   (`EmbeddingEngine.create` failed with "Failed to get external weight for
-//   buffer id …", Chrome 155, 2026-11-23). WebGPU loads them, and its vectors
-//   match the native CPU goldens (text cos >= 0.9948, images >= 0.9976, no
-//   NaN or zero vector), so WebGPU is the backend, refused for speed rather
-//   than ability on the CPU — and there is no CPU fallback.
+// - `maxInputLength: 1024` (the runtime's own default), WebGPU for the text
+//   and the vision tower. The CPU (WebAssembly) path of `@litert-lm/core`
+//   loads the EmbeddingGemma 2 bundles but is far too slow to use: 110-225 s
+//   to load and 9-12 s per short text (web_eg2_test.dart). WebGPU loads them,
+//   and its vectors match the native CPU goldens (text cos >= 0.9948, images
+//   >= 0.9976, no NaN or zero vector), so WebGPU is the backend, the CPU
+//   refused for speed rather than ability — and there is no CPU fallback.
 // - A page without WebGPU (no `navigator.gpu`, or no adapter) is refused
 //   before `EmbeddingEngine.create`, with an EmbedderLoadException that says
 //   why, instead of the runtime's "No GPU adapter found." deep in the create.
 //   The runtime sets up its WebGPU device itself, in `create`.
 // - The vision tower is created only when images are declared
 //   (`visionBackend` unset = vision disabled on the web), at 140 or 70 tokens
-//   per image (D25). The web runtime has no ModelInfo, so whether the bundle
-//   HAS a vision encoder is read from its container header, as for audio
-//   below, and the load error names the bundle that embeds images.
-//   `EmbeddingEngine.create` of 0.19.0 creates the 270m with a vision tower
-//   and only the first image fails (0.18.0 refused it at create; measured
-//   2026-11-23), so the header is what refuses it.
+//   per image. The web runtime has no ModelInfo, so whether the bundle HAS a
+//   vision encoder is read from its container header, as for audio below,
+//   and the load error names the bundle that embeds images.
+//   `EmbeddingEngine.create` creates the 270m with a vision tower and only
+//   the first image fails, so the header is what refuses it.
 // - The audio tower is created only when audio is declared (`audioBackend`
 //   unset = audio disabled), on WebGPU like the rest (see
 //   [liteRtLmWebAudioBackend] for the measurement behind it). Whether the
 //   bundle HAS an audio encoder is read from its container header first, as
-//   natively (D23, `litertlm_container.dart`): the page's `fetch()` reads the
+//   natively (`litertlm_container.dart`): the page's `fetch()` reads the
 //   first few KB of the installed file, and the 270m and the 440m are refused
 //   by name before any engine exists. `EmbeddingEngine.create` cannot be
 //   trusted with that question: with `audioBackend` set it SUCCEEDS on both,
@@ -58,8 +53,8 @@
 //   audio input.", measured on Chrome 155).
 // - One vector may combine parts (`combinedInputs`), in the native order: the
 //   text with its task prefix, then the images in order, then the audio — sent
-//   as one array of parts to `computeEmbedding`. A single part is sent alone,
-//   as before.
+//   as one array of parts to `computeEmbedding`. A single part is sent
+//   alone.
 // - At load the embedder embeds one over-long probe text under TRUNCATE: the
 //   vector's length is the model's dimension, and a NaN or all-zero vector —
 //   the fp16 failure — refuses the load instead of serving wrong vectors. The
@@ -67,13 +62,11 @@
 //   comes from what it did with the probe: on the CPU path it truncates and
 //   reports `truncatedLength`; on WebGPU `@litert-lm/core` 0.21.0 also
 //   truncates under TRUNCATE and reports `truncatedLength` (`numChunks`: 1,
-//   matching native), whereas 0.18.0-0.20.0 ignored the overflow strategy
-//   (TRUNCATE and ERROR alike) and split an over-long input into windows of
-//   its text signature and averaged them (`numChunks` > 1, no
-//   `truncatedLength`; measured on Chrome 155: 1024 tokens are one window,
-//   1025 are two), which this code still handles. There the limit is the
-//   window, pinned by embedding exactly 1024 tokens (one window) and 1025
-//   (two).
+//   matching native), while 0.20.0 ignores the overflow strategy (TRUNCATE
+//   and ERROR alike) and splits an over-long input into windows of its text
+//   signature and averages them (`numChunks` > 1, no `truncatedLength`: 1024
+//   tokens are one window, 1025 are two). There the limit is the window,
+//   pinned by embedding exactly 1024 tokens (one window) and 1025 (two).
 // - Every request runs under TRUNCATE. An input the engine had to cut
 //   (`truncatedLength`) or split (`numChunks` > 1) is thrown as
 //   EmbedderInputTooLongException with the engine's exact count
@@ -99,10 +92,9 @@ import 'web_runtime_version.dart';
 /// The `@litert-lm/core` backends the pass can ask for (`Backend.CPU`,
 /// `Backend.GPU`).
 enum LiteRtLmWebBackend {
-  /// XNNPack on WebAssembly. `@litert-lm/core` 0.20.0 loads the
-  /// EmbeddingGemma 2 bundles on it, but takes 110-225 s to load and 9-12 s
-  /// per short text (0.18.0 and 0.19.0 could not load them); for
-  /// measurement only.
+  /// XNNPack on WebAssembly. `@litert-lm/core` loads the EmbeddingGemma 2
+  /// bundles on it, but takes 110-225 s to load and 9-12 s per short text;
+  /// for measurement only.
   cpu,
 
   /// WebGPU: the default, and the backend the EmbeddingGemma 2 bundles load
@@ -342,7 +334,7 @@ final class LiteRtLmWebEmbedderConfig {
   /// audio encoder).
   final Set<EmbedderModality> declaredMedia;
 
-  /// Vision tokens per image (D25): 140 or 70, checked by `describe()`.
+  /// Vision tokens per image: 140 or 70, checked by `describe()`.
   final int visionTokensPerImage;
 
   /// Smallest vision signature in tokens per image to prepare; null leaves the
@@ -351,8 +343,8 @@ final class LiteRtLmWebEmbedderConfig {
 
   /// The backend of the text tower, and of the vision tower when images are
   /// declared: WebGPU. CPU is left selectable for the drive suite, which
-  /// records that the pinned runtime still cannot load the bundles on it;
-  /// the public web `EmbeddingEngine` refuses it.
+  /// records how the pinned runtime runs the bundles on it; the public web
+  /// `EmbeddingEngine` refuses it.
   final LiteRtLmWebBackend backend;
 
   /// The backend of the audio tower when audio is declared:
@@ -389,7 +381,7 @@ const liteRtLmWebAudioBackend = LiteRtLmWebBackend.gpu;
 
 /// Throws [EmbedderLoadException] unless the `.litertlm` bundle at [url]
 /// has an audio encoder, read from its container header through
-/// [runtime]'s `readPrefix` (a few KB) — D23, the native rule
+/// [runtime]'s `readPrefix` (a few KB) — the native rule
 /// (`litertlm_container.dart`): ModelInfo claims audio on the 270m and the
 /// 440m, and the web has no ModelInfo at all. A header that cannot be read or
 /// parsed is a load failure naming [fileName], never "no audio".
@@ -477,10 +469,10 @@ String _the(int count) => List.filled(count, 'the').join(' ');
 
 final _probeText = _the(_probeWords);
 
-/// Every request: L2-normalised, BOS and EOS added (D26), and TRUNCATE for an
+/// Every request: L2-normalised, BOS and EOS added, and TRUNCATE for an
 /// over-long input, so the response carries the engine's exact counts (0.21.0
-/// WebGPU truncates and reports `truncatedLength`; 0.18.0-0.20.0 split into
-/// windows and reported `numChunks`).
+/// WebGPU truncates and reports `truncatedLength`; 0.20.0 splits into windows
+/// and reports `numChunks`).
 const _options = LiteRtLmWebEmbeddingOptions(
   normalize: true,
   insertSpecialTokens: true,
@@ -558,12 +550,11 @@ final class LiteRtLmWebEmbedder {
     final LiteRtLmWebEmbedding probe;
     final int? maxInputTokens;
     try {
-      // From the container, before any engine exists (D23), one read for
-      // both towers. Audio: describe() has asked already; this is the
-      // backstop for an embedder built another way. Images: the header
-      // decides, as ModelInfo does natively; `EmbeddingEngine.create` of
-      // 0.19.0 creates a vision tower the bundle lacks (0.18.0 refused it;
-      // measured on the 270m, Chrome 157, 2026-11-23).
+      // From the container, before any engine exists, one read for both
+      // towers. Audio: describe() has asked already; this is the backstop
+      // for an embedder built another way. Images: the header decides, as
+      // ModelInfo does natively; `EmbeddingEngine.create` creates a vision
+      // tower the bundle lacks (the 270m).
       if (audio || images) {
         final types = await _modelTypes(
           _config.runtime,
@@ -647,12 +638,12 @@ final class LiteRtLmWebEmbedder {
   }
 
   /// The input limit the engine enforces — the text signature it prepared,
-  /// the smallest of the bundle's at or above `maxInputLength` (D21) — read
-  /// from what it did with the [probe], which is longer than any signature:
+  /// the smallest of the bundle's at or above `maxInputLength` — read from
+  /// what it did with the [probe], which is longer than any signature:
   /// - cut it (CPU, and WebGPU on 0.21.0): `truncatedLength` is the limit;
-  /// - split it into windows and averaged them (WebGPU on 0.18.0-0.20.0, which
-  ///   ignored the overflow strategy): the window is the limit. It is pinned, not
-  ///   guessed: the window must be the signature the engine was asked to
+  /// - split it into windows and averaged them (WebGPU on 0.20.0, which
+  ///   ignores the overflow strategy): the window is the limit. It is pinned,
+  ///   not guessed: the window must be the signature the engine was asked to
   ///   prepare — the smallest EmbeddingGemma 2 text signature at or above
   ///   the configured `maxInputLength` ([liteRtLmEg2TextSignatures]) — so
   ///   that many tokens must be one window and one token more two, by the
@@ -811,10 +802,9 @@ final class LiteRtLmWebEmbedder {
           'the page\'s @litert-lm/core WebAssembly module has 4 GB of memory, '
           'and the vision encoder does not fit in it next to an LLM such as '
           'Gemma 4 E2B.';
-      // The CPU path is selected only by the drive suite's record. On 0.19.0
-      // every EmbeddingGemma 2 bundle failed here ("Failed to get external
-      // weight for buffer id …"); 0.20.0 loads them (measured), so a failure
-      // on the CPU is something else, and the hint only says where they run.
+      // The CPU path is selected only by the drive suite's record. It loads
+      // the EmbeddingGemma 2 bundles, so a failure on the CPU is something
+      // else, and the hint only says where they run.
       const cpuHint =
           '. The CPU (WebAssembly) path of $liteRtLmWebRuntime is for '
           'measurement only (it loads the EmbeddingGemma 2 .litertlm bundles '

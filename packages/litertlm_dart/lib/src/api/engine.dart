@@ -87,9 +87,9 @@ int contextTokensFor(
 
 /// The context window LiteRT-LM creates an engine with when it is given none:
 /// the bundle's `LlmMetadata.max_num_tokens` ([declared]), else 4096; a
-/// declared value above 4096 on a GPU off Apple is 4096 (LiteRT-LM v0.19.1
-/// `EngineSettings::MaybeUpdateAndValidate`, the C API passing no prompt
-/// hint). A compiled model's executor can still lower it to its KV cache
+/// declared value above 4096 on a GPU off Apple is 4096 (LiteRT-LM's
+/// `EngineSettings::MaybeUpdateAndValidate`, the C API passing no prompt hint).
+/// A compiled model's executor can still lower it to its KV cache
 /// (`ClampMaxNumTokens`), which only the engine reports, after a prefill.
 int liteRtLmDefaultContextTokens({
   required int? declared,
@@ -163,10 +163,8 @@ typedef GpuActivationDecision = ({
 /// [family] is the bundle's `llm_model_type`; [declaresActivation] whether it
 /// declares a type (null: unread). Null leaves the bundle's own.
 ///
-/// Android included since litertlm_dart 0.20.0+4: float32 used to fail there on
-/// Adreno 8xx (google-ai-edge/LiteRT-LM#4825); at 3,459 and 4,029 prompt
-/// tokens float16 copied 1 and 0 of 8 records right on a Galaxy S25 Ultra,
-/// float32 8 and 7.
+/// Android included: at 3,459 and 4,029 prompt tokens float16 copied 1 and 0 of
+/// 8 records right on a Galaxy S25 Ultra, float32 8 and 7.
 ({ActivationDataType? type, GpuActivationReason? reason}) gpuActivationFor({
   required LlmModelFamily? family,
   required bool? declaresActivation,
@@ -700,9 +698,9 @@ final class Engine {
     );
     final maxTokens = resolved.context;
 
-    // Integer activations on the GPU: LiteRT-LM 0.20.0 creates the engine and
-    // decodes nonsense for the float bundles measured (Gemma 4 E2B and
-    // FunctionGemma 270M on Metal, native-v0.20.0), with no error to pass on.
+    // Integer activations on the GPU: LiteRT-LM creates the engine and decodes
+    // nonsense for the float bundles measured (Gemma 4 E2B and FunctionGemma
+    // 270M on Metal), with no error to pass on.
     final asked = config.activationDataType;
     if (kind == BackendKind.gpu &&
         (asked == ActivationDataType.int16 ||
@@ -1169,14 +1167,13 @@ final class Engine {
   bool get _cloneByReplay => _linearAttentionState != false;
 
   /// Why [Session.clone] is refused on this engine; null where it is not.
-  /// Refused only on a model read as keeping linear attention state:
-  /// LiteRT-LM 0.21.0's `litert_lm_session_clone` gives the clone the
-  /// source's processed context, and when the two diverge only the step is
-  /// moved back, the recurrent state is not, so whichever runs second
-  /// continues from the other's (measured on Qwen3.5 0.8B and LFM2.5 1.2B,
-  /// macOS CPU). A model whose state could not be read keeps the native
-  /// clone, as up to 0.21.0+1; [EngineHost.linearAttentionState] says so when
-  /// the model loads.
+  /// Refused only on a model read as keeping linear attention state: LiteRT-LM
+  /// 0.21.0's `litert_lm_session_clone` gives the clone the source's processed
+  /// context, and when the two diverge only the step is moved back, the
+  /// recurrent state is not, so whichever runs second continues from the
+  /// other's (measured on Qwen3.5 0.8B and LFM2.5 1.2B, macOS CPU). A model
+  /// whose state could not be read keeps the native clone;
+  /// [EngineHost.linearAttentionState] says so when the model loads.
   String? get _sessionCloneRefusal => _linearAttentionState == true
       ? _sessionCloneRefused(
           'it keeps linear attention state, which LiteRT-LM 0.21.0\'s session '
@@ -1368,11 +1365,11 @@ final class Engine {
   }
 
   /// A low-level session of this engine, over
-  /// `litert_lm_engine_create_session`. See [Session]. [SessionConfig.loraConfig]
-  /// is checked as a conversation's is, and a speculative mode on or
-  /// adaptive needs an engine created speculating. On the web
-  /// `@litert-lm/core`'s `Engine.createSession`, without LoRA or speculative
-  /// decoding.
+  /// `litert_lm_engine_create_session`. See [Session].
+  /// [SessionConfig.loraConfig] is checked as a conversation's is, and a
+  /// speculative mode on or adaptive needs an engine created speculating. On
+  /// the web `@litert-lm/core`'s `Engine.createSession`, without LoRA or
+  /// speculative decoding.
   ///
   /// A session is a native context of its own beside the engine's other
   /// sessions and conversations. Several such contexts on one engine were

@@ -26,28 +26,24 @@ const liteRtLmNativeAbis = {
 /// GPU executor, over the WebGPU accelerator these archives ship on Linux and
 /// Windows and the Metal accelerator linked into libLiteRtLm on macOS.
 ///
-/// On LiteRT-LM 0.20 (native-v0.20.0) the 270m's GPU vectors are min cos
-/// 0.9969-0.9991 to the CPU ones on a Tesla T4 (Vulkan, golden texts,
-/// 2026-11-26), 0.9959-0.9988 on an Arc B390 (D3D12, three texts, from the
-/// released archive, 2026-11-26) and 0.9971 at least on Metal (ten golden
-/// texts, 2026-11-25): FP16 activations. The measurements below are older.
+/// On native-v0.20.0 the 270m's GPU vectors are min cos 0.9969-0.9991 to the
+/// CPU ones on a Tesla T4 (Vulkan, golden texts), 0.9959-0.9988 on an Arc
+/// B390 (D3D12, three texts, from the released archive) and 0.9971 at least
+/// on Metal (ten golden texts): FP16 activations. The measurements below are
+/// from earlier native builds.
 ///
-/// - Linux x64, measured 2026-10-22 on the 270m, ten golden texts, on a Tesla
-///   T4 (Vulkan): 32-64 ms per embedding vs 232-308 ms on its CPU; min cos
+/// - Linux x64, the 270m, ten golden texts, on a Tesla T4 (Vulkan): 32-64 ms
+///   per embedding vs 232-308 ms on its CPU; min cos
 ///   0.997 to the CPU vectors, and to Sentence Transformers fp32
 ///   0.9765-0.9767 vs 0.9763 on CPU. The adapter is Dawn's choice: with no
 ///   GPU driver loaded, Linux ran it on Mesa's llvmpipe (software Vulkan),
 ///   reported as gpu, 37-48 s per load, and a ~900-token text failed there
 ///   with DEADLINE_EXCEEDED.
-/// - Windows x64, since LiteRT-LM 0.19 (native-v0.19.0-a): the 270m on the
-///   GPU on Panther Lake (Arc B390) and Lunar Lake (Arc 140V), 2026-11-04, C
-///   probe over the shipped archive. native-v0.18.0-h ended the process at
-///   that load (#744), so it was refused there.
-/// - macOS arm64, since LiteRT-LM 0.19: the 270m and 740m text towers on
-///   Metal, 24 ms per embedding, ML Drift caches written (C probe,
-///   2026-11-04), and the pass on Metal through this package (L2). 0.18's
-///   Metal path ended the process with a SIGBUS in LiteRT's external weight
-///   loader (`PrepareAccessForBuffer`) at engine create.
+/// - Windows x64: the 270m on the GPU on Panther Lake (Arc B390) and Lunar
+///   Lake (Arc 140V), C probe over the shipped archive.
+/// - macOS arm64: the 270m and 740m text towers on Metal, 24 ms per
+///   embedding, ML Drift caches written (C probe), and the pass on Metal
+///   through this package.
 ///
 /// Only the text tower runs on the GPU: on the 440m and 740m the pass names
 /// their vision and audio towers cpu (`readLiteRtLmMediaTowers`), not yet
@@ -55,7 +51,7 @@ const liteRtLmNativeAbis = {
 /// the Windows GPU. The GPU runs FP16 activations by default. iOS, which
 /// links the same Metal accelerator, Android's OpenCL accelerator and Linux
 /// arm64 are not measured. Elsewhere a `gpu` request runs on CPU, with core's
-/// not-applied notice, as before.
+/// not-applied notice.
 const liteRtLmEmbeddingGpuAbis = {'linux_x64', 'windows_x64', 'macos_arm64'};
 
 /// The generic EmbeddingGemma 2 bundles, told apart by the towers their
@@ -81,11 +77,11 @@ enum LiteRtLmEg2Bundle {
 
 /// Which generic EmbeddingGemma 2 bundles have run with their text tower on
 /// the GPU of each [liteRtLmEmbeddingGpuAbis] host; a `gpu` request for any
-/// other is refused there, naming the missing run. Linux x64: all three since
-/// litertlm 1.19.0 (measured on the 270m; the others run the same text tower
-/// with their media towers on CPU). Windows x64: the 270m on Panther Lake and
-/// Lunar Lake (L1, 2026-11-04). macOS: the 270m and the 740m text towers on
-/// Metal (L1 C probe; the 270m and 740m through this pass, L2).
+/// other is refused there, naming the missing run. Linux x64: all three
+/// (measured on the 270m; the others run the same text tower with their
+/// media towers on CPU). Windows x64: the 270m on Panther Lake and Lunar
+/// Lake. macOS: the 270m and the 740m text towers on Metal (a C probe, and
+/// both through this pass).
 const liteRtLmEmbeddingGpuMeasured = <String, Set<LiteRtLmEg2Bundle>>{
   'linux_x64': {
     LiteRtLmEg2Bundle.text270m,
@@ -102,19 +98,17 @@ const liteRtLmEmbeddingGpuMeasured = <String, Set<LiteRtLmEg2Bundle>>{
 /// The [liteRtLmEmbeddingGpuAbis] hosts where an EmbeddingGemma 2 vision tower
 /// has run on the GPU beside a GPU text tower (`visionBackend: gpu`; LiteRT-LM
 /// leaves the tower's own backend unset and runs it on the main one). macOS
-/// arm64: the 740m on an M5 Pro (Metal, macOS 27.0.1, this release's native
-/// build, 2026-12-15): four sample images in 51-65 ms each against
-/// 606-797 ms with the vision tower on the CPU beside it, image cos 0.9974-
-/// 0.9989 to the all-CPU 740m. Elsewhere the vision tower runs on the CPU beside a GPU text
-/// tower and a GPU one is refused until it is measured there.
+/// arm64: the 740m on an M5 Pro (Metal, macOS 27.0.1, native-v0.21.0): four
+/// sample images in 51-65 ms each against 606-797 ms with the vision tower
+/// on the CPU beside it, image cos 0.9974-0.9989 to the all-CPU 740m.
+/// Elsewhere the vision tower runs on the CPU beside a GPU text tower and a
+/// GPU one is refused until it is measured there.
 const liteRtLmEmbeddingGpuVisionAbis = {'macos_arm64'};
 
 /// The hosts where `preferredBackend: gpu` for a generic EmbeddingGemma 2
 /// bundle is refused with an `EmbeddingLoadException`
 /// (`liteRtLmEmbeddingGpuRefusal`) instead of running anywhere: a host whose
 /// GPU path ends the process, which no Dart code can catch, so the request is
-/// refused rather than run on the CPU (the app asked for the GPU). None on
-/// native-v0.19.0-a: Windows x64 was here on native-v0.18.0-h (#744, an
-/// access violation in `webgpu_dawn.dll` at the first EmbeddingGemma 2 GPU
-/// load) and runs on 0.19 ([liteRtLmEmbeddingGpuAbis]).
+/// refused rather than run on the CPU (the app asked for the GPU). Empty: no
+/// host's GPU path does that on the pinned native build.
 const liteRtLmEmbeddingGpuRefusedAbis = <String>{};

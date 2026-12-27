@@ -5,35 +5,25 @@
 // In a real app nothing here is used: the library is in the app bundle and
 // dlopen resolves it by its bundled name. On the host there is no bundle, so
 // every package that runs native code under `flutter test` has to look for the
-// file itself — and three of them had written that search separately
-// (litert_bindings.dart, vec0_locator.dart, and a qdrant locator that is gone
-// since rag_qdrant 1.3.0 handed native loading to the qdrant_edge SDK). The
-// copies had already stopped agreeing, which is how this kind of duplication
-// always ends and why the rule now lives in one place.
+// file itself, and one rule here keeps those searches agreeing.
 //
-// TWO ORDERING RULES, both bought with incidents rather than chosen:
+// TWO ORDERING RULES:
 //
 //   1. The order is the build hook's: a local prebuilt
 //      (native/litert_lm/prebuilt/<host>/, walked up from the working
 //      directory) before the hook's download cache. hook/build.dart bundles
 //      the local prebuilt when there is one, so a host test (flutter test or
-//      dart test outside an app) has to load the same bytes. Up to
-//      litertlm_dart 0.20.1 this lookup put the cache first: a rebuilt
-//      archive dropped into prebuilt/ under the same release tag was bundled
-//      by the hook while host tests loaded the old cached dylib, and an int8
-//      STT GPU check ran against the published bytes (2026-12-06). A stale
-//      local prebuilt now shadows the cache for host tests exactly as it
-//      does for the hook's builds: delete it after a release.
+//      dart test outside an app) has to load the same bytes. A stale local
+//      prebuilt shadows the cache for host tests exactly as it does for the
+//      hook's builds: delete it after a release.
 //
 //   2. Package-relative paths are walked UP from the working directory rather
-//      than assumed. Assuming cost nine red speech tests once: the error named
-//      a path and said "not found", so it read as "the library was never built"
-//      rather than "I looked in the wrong place", and nobody questioned it.
-//      The walk stops at the workspace root (a pubspec.yaml with a
-//      `workspace:` key): the hook reads its own package's prebuilt/ only,
-//      and above the root lies another checkout, as for a worktree nested
-//      inside the main one, whose prebuilt this checkout's builds never
-//      bundle (core's copy since #947).
+//      than assumed: an assumed path that misses reads as "the library was
+//      never built" rather than "looked in the wrong place". The walk stops
+//      at the workspace root (a pubspec.yaml with a `workspace:` key): the
+//      hook reads its own package's prebuilt/ only, and above the root lies
+//      another checkout, as for a worktree nested inside the main one, whose
+//      prebuilt this checkout's builds never bundle.
 //
 // An explicit environment override stays ahead of both — it is an instruction
 // from whoever started the run, and an override that can be overridden is not

@@ -56,11 +56,11 @@ Object? turnFailureCause(TurnFailedException e) => e._cause;
 
 /// A conversation with a loaded model.
 ///
-/// One message at a time: a send while another reply is still being listened
-/// to throws [StateError]. A reply whose subscription was cancelled does not
-/// count: the next message waits for it to end. A reply streams as several [Message]s, each a piece of it
-/// (text parts, a thought in `channels['thought']`, tool calls in
-/// [Message.toolCalls]).
+/// One message at a time: a send while another reply is still being listened to
+/// throws [StateError]. A reply whose subscription was cancelled does not
+/// count: the next message waits for it to end. A reply streams as several
+/// [Message]s, each a piece of it (text parts, a thought in
+/// `channels['thought']`, tool calls in [Message.toolCalls]).
 ///
 /// To stop a reply and keep what it produced, call [cancel]: the stream ends
 /// normally. To stop it and drop the rest, cancel the subscription: the
@@ -157,11 +157,11 @@ final class Conversation {
   /// [maxOutputTokens] caps this message's reply, thinking included, in place
   /// of [ConversationConfig.maxOutputTokens] (below 1 is an [ArgumentError]):
   /// Kotlin's `maxOutputToken` and Swift's `maxOutputTokens` on
-  /// `sendMessage`/`sendMessageAsync`/`sendMessageStream`
-  /// (Conversation.kt, Conversation.swift), sent with each round of the
-  /// message, tool rounds included, as both do. On the web it is refused
-  /// ([UnsupportedError]): `@litert-lm/core` 0.20.0 takes an output cap per
-  /// conversation only (`SessionConfig.maxOutputTokens`).
+  /// `sendMessage`/`sendMessageAsync`/`sendMessageStream` (Conversation.kt,
+  /// Conversation.swift), sent with each round of the message, tool rounds
+  /// included, as both do. On the web it is refused ([UnsupportedError]):
+  /// `@litert-lm/core` takes an output cap per conversation only
+  /// (`SessionConfig.maxOutputTokens`).
   ///
   /// When the conversation runs tool calls itself
   /// ([ConversationConfig.automaticToolCalling]), the reply streams the text
@@ -850,14 +850,14 @@ final class Conversation {
   /// engine is closed.
   Future<int> getTokenCount() => _state((s) => s.kvTokenCount());
 
-  /// [message] as this conversation's prompt template renders it, for tests
-  /// and logs: Swift's `renderMessageIntoString(_:)` (Conversation.swift) and
+  /// [message] as this conversation's prompt template renders it, for tests and
+  /// logs: Swift's `renderMessageIntoString(_:)` (Conversation.swift) and
   /// Kotlin's experimental one (Conversation.kt), over
-  /// `litert_lm_conversation_render_message_to_string`, which takes no
-  /// template variables: Kotlin's `extraContext` argument has no C API
-  /// counterpart, so it is not here. Where conversations share one native
-  /// conversation by replay, and on the web (`@litert-lm/core` 0.20.0 has no
-  /// render call), an [UnsupportedError].
+  /// `litert_lm_conversation_render_message_to_string`, which takes no template
+  /// variables: Kotlin's `extraContext` argument has no C API counterpart, so
+  /// it is not here. Where conversations share one native conversation by
+  /// replay, and on the web (`@litert-lm/core` has no render call), an
+  /// [UnsupportedError].
   Future<String> renderMessageIntoString(Message message) =>
       _state((s) => s.renderMessage(jsonEncode(messageJson(message))));
 

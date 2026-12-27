@@ -1,6 +1,6 @@
-// How one `EmbedderInput` becomes the parts of one LiteRT-LM embedding
-// request (R5 §2.5). Pure Dart and private to this package; the `.litertlm`
-// pass turns each part into a `LiteRtLmInputData`.
+// How one `EmbedderInput` becomes the parts of one LiteRT-LM embedding request.
+// Pure Dart and private to this package; the `.litertlm` pass turns each part
+// into a `LiteRtLmInputData`.
 //
 // The task prefix belongs to the TEXT part only: a media part is the encoded
 // file, byte for byte. The order is fixed — text, then the images in order,

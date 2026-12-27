@@ -74,13 +74,12 @@ class NativeTurn {
   /// The conversation was released while this ran; it is deleted at the end.
   bool deleteWhenEnded = false;
 
-  /// The streamed send's end-of-turn chunk has arrived: the reply is
-  /// complete, and what native still runs on the conversation (since
-  /// LiteRT-LM v0.20.0, a reply with a thought is put back into the KV cache
-  /// without it) is the turn settling. A stop now would cancel that refill
-  /// and leave the KV cache without the reply, so no stop reaches native and
-  /// none starts the stall timer; only [NativeTurns.cancelForClose] still
-  /// cancels.
+  /// The streamed send's end-of-turn chunk has arrived: the reply is complete,
+  /// and what native still runs on the conversation (a reply with a thought is
+  /// put back into the KV cache without it) is the turn settling. A stop now
+  /// would cancel that refill and leave the KV cache without the reply, so no
+  /// stop reaches native and none starts the stall timer; only
+  /// [NativeTurns.cancelForClose] still cancels.
   bool settling = false;
 
   /// [NativeTurns.cancelForClose] cancelled this turn while it was

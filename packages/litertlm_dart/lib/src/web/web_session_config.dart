@@ -11,12 +11,11 @@ const samplerTypeTopP = 2;
 ///
 /// The sampler goes with an explicit `type`. Without one the config stays
 /// TYPE_UNSPECIFIED and the engine replaces the whole sampler with the
-/// bundle's, or with greedy when the bundle has none, so the values were
+/// bundle's, or with greedy when the bundle has none, so the values would be
 /// silently ignored.
 ///
-/// `maxOutputTokens` has been in `SessionConfig` since at least 0.14.0.
-/// Upstream counts thinking tokens against the same budget on models that
-/// emit them, matching the native FFI behaviour. Vision and audio are the
+/// Upstream counts thinking tokens against the `maxOutputTokens` budget on
+/// models that emit them, matching the native FFI behaviour. Vision and audio are the
 /// engine's (its `visionBackend` and `audioBackend`), not the session's.
 Map<String, Object> webSessionConfig(
   Sampler sampling, {

@@ -42,7 +42,7 @@ const gpuArtisanZipName = 'litert_lm_c_api-1.2.0.zip';
 
 /// Google's library of each target the hook bundles: the release asset it is
 /// in, its SHA256 once unzipped as published ([sha256], read from the v0.21.0
-/// assets on 2026-12-19), and the SHA256 of the file the hook bundles
+/// assets), and the SHA256 of the file the hook bundles
 /// ([bundledSha256]: the same, except an iOS slice, which the hook relabels
 /// to minos 13.0 and edits to keep its weak definitions private). Keyed by
 /// the `Abi.current()` spelling, the iOS simulator as `ios_sim_arm64`. The one
@@ -98,8 +98,7 @@ gpuArtisanPublishedLibraries = {
 /// (`litert_lm_api-0.20.1-py3-none-win_amd64.whl`); the C API zip has none.
 /// A GPU_ARTISAN app on Windows gets the copies this package's Windows
 /// archive bundles, so `verify_tarball_manifest.sh` refuses an archive whose
-/// copies differ from these (held equal by a test). native-v0.19.1-c up to
-/// native-v0.20.2-a carry exactly these bytes.
+/// copies differ from these (held equal by a test).
 const gpuArtisanWindowsShaderCompiler = {
   'dxil.dll':
       '058f2f52a680c38b223a5615b7df969def21f77e577562e5099d971dede992de',
@@ -109,8 +108,8 @@ const gpuArtisanWindowsShaderCompiler = {
 
 /// The code asset name (and file stem) Google's library is bundled under, on
 /// every platform: `libLiteRtLmArtisan.so`, `libLiteRtLmArtisan.dylib`,
-/// `LiteRtLmArtisan.dll`. Renamed from `liblitert-lm`/`litert-lm.dll` so that
-/// macOS makes a framework of a plain name and the loader finds it beside
+/// `LiteRtLmArtisan.dll`, not Google's `liblitert-lm`/`litert-lm.dll`, so
+/// that macOS makes a framework of a plain name and the loader finds it beside
 /// this package's other libraries by one rule.
 const gpuArtisanLibName = 'LiteRtLmArtisan';
 

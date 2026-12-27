@@ -296,13 +296,12 @@ Future<List<int>> readLiteRtLmPrefillSignatureLengths(String path) async {
 }
 
 /// Whether the main model of the `.litertlm` LLM at [path] keeps linear
-/// attention state ([readLiteRtLmLinearAttentionState]): a hybrid model such
-/// as LFM2.5: a `TYPE_LINEAR_ATTENTION` state buffer in the bundle's executor
-/// metadata, or else a main-model input named as LiteRT-LM names that state.
-/// A conversation on such a model is never rewound to an earlier
-/// step, which would restore its KV cache but not that state (core 2.6.0
-/// design §6.4b); it is rebuilt from text instead. False when the bundle has
-/// no main section.
+/// attention state ([readLiteRtLmLinearAttentionState]): a hybrid model such as
+/// LFM2.5: a `TYPE_LINEAR_ATTENTION` state buffer in the bundle's executor
+/// metadata, or else a main-model input named as LiteRT-LM names that state. A
+/// conversation on such a model is never rewound to an earlier step, which
+/// would restore its KV cache but not that state; it is rebuilt from text
+/// instead. False when the bundle has no main section.
 ///
 /// Throws as [readBundleInfo] for a file that is not a `.litertlm`
 /// container, and [LiteRtLmBundleException] ([LiteRtLmBundleProblem.malformed])

@@ -2,16 +2,14 @@
 // version of the LiteRT-LM C API than the bindings (`checkLiteRtLmCApiVersion`).
 //
 // Another package can bundle its own LiteRT-LM under the same names: llamadart
-// 0.11.1 does by default (LiteRT-LM v0.17.0-8), and llamadart_litert_lm_flutter
-// links one through Swift Package Manager. From 0.12.0 llamadart's hook leaves
-// its own out when flutter_edge_ai_litertlm is in the app, but an older
-// llamadart, or any other package that ships one, still can. On iOS and macOS
-// that app still builds: depending on the order of the app's dependencies,
-// Flutter renames our framework to `LiteRtLm1.framework`, and
-// `LiteRtLm.framework`, the path every loader here opens, is the other
-// package's build. Without this check the engine binds it and fails later, in
-// a way that names neither cause. Android, Linux and Windows fail that build
-// loudly, but a hand-assembled bundle can still hand us a foreign library.
+// before 0.12.0 does by default, and llamadart_litert_lm_flutter links one
+// through Swift Package Manager. On iOS and macOS that app still builds:
+// depending on the order of the app's dependencies, Flutter renames our
+// framework to `LiteRtLm1.framework`, and `LiteRtLm.framework`, the path every
+// loader here opens, is the other package's build. Without this check the
+// engine binds it and fails later, in a way that names neither cause. Android,
+// Linux and Windows fail that build loudly, but a hand-assembled bundle can
+// still hand us a foreign library.
 //
 // Every place this package opens libLiteRtLm checks the handle right after the
 // open, before anything binds it: `openLiteRtLmLibrary` (the LLM isolate
@@ -31,9 +29,7 @@ import 'package:ffi/ffi.dart';
 /// optional feature (NPU, embeddings): it is an engine setting compiled on
 /// every platform.
 ///
-/// Present in native-v0.18.0-g on all seven targets, and absent from
-/// llamadart's LiteRT-LM v0.17.0-8. At a pin bump, confirm that upstream has
-/// not added it.
+/// At a pin bump, confirm that upstream has not added it.
 const liteRtLmOwnBuildSymbol =
     'litert_lm_engine_settings_set_kernel_batch_size';
 
@@ -64,10 +60,9 @@ void checkOwnLiteRtLmBuild(
 const liteRtLmCApiMajor = 1;
 
 /// The oldest C API minor version of [liteRtLmCApiMajor] this release binds:
-/// 1.2 is the LiteRT-LM 0.21 line's (native-v0.21.0-dev.20261205). 1.1
-/// (LiteRT-LM 0.20, native-v0.20.x) lacks nothing these bindings call, but its
-/// libraries carry the 0.20 patches (section 16 rewinds step-only there), so a
-/// 1.1 library here is a stale prebuilt or cache, refused.
+/// 1.2, the LiteRT-LM 0.21 line's. A 1.1 library (LiteRT-LM 0.20) lacks nothing
+/// these bindings call, but carries that line's patches (section 16 rewinds
+/// step-only there), so here it is a stale prebuilt or cache, refused.
 const liteRtLmCApiMinMinor = 2;
 
 /// The oldest C API minor version accepted from Google's prebuilt GPU_ARTISAN

@@ -512,12 +512,12 @@ typedef BrokenNpuMaskAux = ({
 /// `fc61159b…6c93`, created 2026-10-30): its aux mask graphs
 /// (`prefill_mask_1024`, `decode_mask`) are compiled to NPU DISPATCH_OPs in
 /// FP16, which holds the sliding-window positions exactly only up to 2,048.
-/// Measured 2026-11-13 on a Panther Lake PC (native-v0.19.1-b): text identical
-/// to a build with CPU masks up to position ~2,048 and wrong after it; with
-/// `use_hw_masking_for_npu=true` the same file was exact at 4,919 tokens and
-/// engine create did not crash. The aux sections of Intel's public and
-/// private Gemma 4 12B, Intel's private 26B and Google's Gemma 4 E2B
-/// `_intel_PTL` hash otherwise and run right without it.
+/// Measured on a Panther Lake PC: text identical to a build with CPU masks up
+/// to position ~2,048 and wrong after it; with `use_hw_masking_for_npu=true`
+/// the same file was exact at 4,919 tokens and engine create did not crash. The
+/// aux sections of Intel's public and private Gemma 4 12B, Intel's private 26B
+/// and Google's Gemma 4 E2B `_intel_PTL` hash otherwise and run right without
+/// it.
 const List<BrokenNpuMaskAux> intelBrokenNpuMaskAux = [
   (
     length: 5806310,

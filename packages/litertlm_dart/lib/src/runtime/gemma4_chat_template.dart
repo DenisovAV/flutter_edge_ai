@@ -15,10 +15,11 @@
 // * closes a model turn that only called tools with `<turn|>`, so a history
 //   replayed as full messages differs from the KV cache of the turn it was.
 //
-// The canonical template is `models/gemma4/chat_template_e2b_e4b.jinja` of
-// the pinned LiteRT-LM (v0.20.0 95df4c2a; unchanged at v0.20.1). Measured on Gemma 4 E2B, LiteRT-LM
-// 0.20.0 (the D8 tool cases, with the thoughts of a conversation with tools
-// kept, channel_content_filter.dart): replies to a tool result with no text,
+// The canonical template is LiteRT-LM's
+// `models/gemma4/chat_template_e2b_e4b.jinja` (v0.20.0, 95df4c2a). Measured on
+// Gemma 4 E2B, LiteRT-LM 0.20.0 (the tool-call cases, with the thoughts of a
+// conversation with tools kept, channel_content_filter.dart): replies to a
+// tool result with no text,
 // thinking on, fell from 18 of 54 to 2 (CPU) and from 21 of 54 to 1 (Metal)
 // with the bundle's sampler, and from 10 of 18 to 0 and 7 of 18 to 0 greedy.
 // With thinking off an action tool's `{status: success}` still often ends the
@@ -48,7 +49,8 @@ String? promptTemplateOverrideFor(String? bundleTemplate) {
 }
 
 /// LiteRT-LM's `models/gemma4/chat_template_e2b_e4b.jinja` at v0.20.0
-/// (95df4c2a, unchanged at v0.20.1; Apache License 2.0, see NOTICES), byte for byte. Renders a conversation as
+/// (95df4c2a; Apache License 2.0, see NOTICES), byte for byte. Renders a
+/// conversation as
 /// Hugging Face's google/gemma-4-E2B-it template does, except that it keeps
 /// no thought: LiteRT-LM takes a model's thoughts out of its messages
 /// (`channels`), and Hugging Face's renders the thoughts of the turn in

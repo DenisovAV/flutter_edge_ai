@@ -120,8 +120,8 @@ abstract interface class SessionHandle {
 /// takes text only in a session: an image or audio input is refused before
 /// native with its reason ("Image must be preprocessed before being used in
 /// SessionAdvanced", `session_utils.cc`); a conversation takes them. On the web
-/// `@litert-lm/core` 0.20.0's `Session` takes text only too and decodes whole
-/// replies: [generateContentStream] is an [UnsupportedError] there.
+/// `@litert-lm/core`'s `Session` takes text only too and decodes whole replies:
+/// [generateContentStream] is an [UnsupportedError] there.
 ///
 /// A session that was cancelled ([cancelProcess], or a cancelled
 /// [generateContentStream] subscription) is done: LiteRT-LM neither supports
@@ -206,12 +206,12 @@ final class Session {
   /// [generateContent], streamed chunk by chunk: Kotlin's
   /// `generateContentStream`. Started when listened to. A [cancelProcess],
   /// during the prefill or the decode or before either started, ends it
-  /// normally with what came before; cancelling the subscription stops
-  /// native too and drops the rest. Either cancel ends the session (see
-  /// [Session]); an error that ends the stream does not, nor does a
-  /// subscription cancelled on that error. The engine's close ends it with a [StateError]; reaching
-  /// the engine's context window ends it with an error, as Kotlin's
-  /// `onError` and the C API's final chunk say. Refused on the web.
+  /// normally with what came before; cancelling the subscription stops native
+  /// too and drops the rest. Either cancel ends the session (see [Session]); an
+  /// error that ends the stream does not, nor does a subscription cancelled on
+  /// that error. The engine's close ends it with a [StateError]; reaching the
+  /// engine's context window ends it with an error, as Kotlin's `onError` and
+  /// the C API's final chunk say. Refused on the web.
   Stream<String> generateContentStream(List<InputData> inputs) {
     _check();
     _checkInputs(inputs);

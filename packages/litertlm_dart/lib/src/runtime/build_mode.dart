@@ -3,7 +3,7 @@
 // Flutter: the runtime side of this package (lib/src/ffi, lib/src/bundle, the
 // EmbeddingGemma 2 pass) is meant to run from plain Dart as well. Each is a
 // compile-time constant, so code behind `if (isDebugBuild)` is tree-shaken out
-// of a release build exactly as it was behind `kDebugMode`. Not exported.
+// of a release build exactly as code behind `kDebugMode`. Not exported.
 
 /// `dart.vm.product`: a release (product) build. Flutter's `kReleaseMode`.
 const bool isProductBuild = bool.fromEnvironment('dart.vm.product');

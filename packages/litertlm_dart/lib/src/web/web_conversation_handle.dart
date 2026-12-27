@@ -21,11 +21,10 @@
 //   within [WebConversationHandle.drainTimeout] poisons the page lock, stop
 //   or close alike: the module may still be suspended in it.
 // - A stream that rejects keeps the page until a call on the engine's
-//   executor mutex (`getTokenCount()`) resolves: 0.19.0 rejects from its
-//   chunk callback, before the generation has left the module. Chrome 157
-//   runs the JSPI build, where that is harmless; the Asyncify builds (no
-//   JSPI) hold one suspended call per module, and another call entering then
-//   would corrupt it.
+//   executor mutex (`getTokenCount()`) resolves: the runtime may reject from
+//   its chunk callback, before the generation has left the module, and the
+//   Asyncify builds (no JSPI) hold one suspended call per module, which
+//   another call entering then would corrupt.
 // - A stream that ends with no chunk on a turn nobody stopped is either an
 //   empty reply or a send the runtime refused before it generated anything:
 //   0.20.0's `sendMessageStreaming` drops the result of `sendMessageAsync`,
@@ -49,10 +48,9 @@
 //   conversation (its `preface.extra_context`), not per message, and has no
 //   per-message decoding options: a send that asks for either differently is
 //   an [UnsupportedError], never silently ignored. Images and audio go as
-//   their bytes in base64 (`blob`), the form 0.19.0 and 0.20.0 take in a
-//   message and in a preface (measured 2026-11-23 and 2026-11-25); a file
-//   path is refused, and so is media
-//   for an encoder the engine did not load.
+//   their bytes in base64 (`blob`), the form the runtime takes in a message
+//   and in a preface; a file path is refused, and so is media for an encoder
+//   the engine did not load.
 // - A tool message goes as user text (web_tool_responses.dart): 0.20.0
 //   and 0.21.0-nightly.20261125 answer a `role: 'tool'` message with nothing
 //   under greedy decoding and on most seeds, and answer the same result
@@ -148,9 +146,9 @@ final class WebConversationHandle
 
   /// The entries of the runtime conversation's history (`getHistory()`),
   /// kept here instead of read before every send: two per exchange it
-  /// completed, one per message it refused and kept (M1, N5), none for a
-  /// stopped turn, which it drops; 0 for a rebuilt conversation, whose
-  /// replayed exchanges are its preface, which the history leaves out (P1).
+  /// completed, one per message it refused and kept, none for a stopped
+  /// turn, which it drops; 0 for a rebuilt conversation, whose replayed
+  /// exchanges are its preface, which the history leaves out.
   /// Set from the history itself when a reply with no chunk reads it.
   int _historyLength = 0;
 
@@ -161,9 +159,9 @@ final class WebConversationHandle
   late int _images = _imagesIn(_preface);
 
   /// The message of the last turn the runtime failed (not a stop): the
-  /// runtime keeps it at the end of its history with no reply (M1, N1,
-  /// 0.19.0; a send 0.20.0 refuses before it generates, whose stream closes
-  /// empty), and the rebuild leaves it out.
+  /// runtime keeps it at the end of its history with no reply (as it keeps a
+  /// send 0.20.0 refuses before it generates, whose stream closes empty),
+  /// and the rebuild leaves it out.
   Map<String, Object?>? _failed;
 
   /// Why the conversation must be rebuilt, for the errors of a rebuild.
@@ -360,17 +358,14 @@ final class WebConversationHandle
   /// `@litert-lm/core` as one user message instead, each result written as
   /// the text `Tool <name> returned: <JSON>` (with a call id,
   /// `Tool <name> (call <id>) returned: <JSON>`), one per line, its other
-  /// parts (text, an image, audio) kept in order. With Gemma 4
-  /// E2B's GPU export the tool message got no text on 5 of 8 sampler seeds
-  /// and under greedy decoding on 0.20.0 and 0.21.0-nightly.20261125 (the
-  /// nightly ends the turn with `finish_reason: "stop"`), and on 3 of 8 seeds
-  /// on 0.19.0 (greedy answered there); the same results as that text got a
-  /// reply on all 8 seeds and under greedy decoding on all three (measured
-  /// 2026-11-26, Chrome 158). It is done on every runtime: one older than
-  /// 0.20.0, the only kind that could keep the tool message, lacks members
-  /// this release calls and is refused before anything is sent. The
-  /// runtime's history then holds the user message, and a conversation
-  /// rebuilt from it replays that.
+  /// parts (text, an image, audio) kept in order. With Gemma 4 E2B's GPU
+  /// export the tool message got no text on 5 of 8 sampler seeds and under
+  /// greedy decoding on 0.20.0 and 0.21.0-nightly.20261125 (the nightly ends
+  /// the turn with `finish_reason: "stop"`); the same results as that text
+  /// got a reply on all 8 seeds and under greedy decoding (Chrome 158). It is
+  /// done on every runtime this release runs on. The runtime's history then
+  /// holds the user message, and a conversation rebuilt from it replays
+  /// that.
   @override
   Stream<String> chatRawMessage(
     String messageJson, {
@@ -559,8 +554,7 @@ final class WebConversationHandle
         void onError(Object error, StackTrace stack) {
           if (turn.finished) return;
           // A rejected stream: the runtime conversation refuses every later
-          // send ("Task cancelled" after a stop, measured on 0.18.0, 0.19.0
-          // and 0.20.0).
+          // send ("Task cancelled" after a stop).
           _mustRebuild = true;
           if (turn.fault == null) {
             if (turn.stopAsked) _rebuildCause = 'a stopped reply';
@@ -574,8 +568,8 @@ final class WebConversationHandle
                 ),
               );
             } else if (!turn.asked) {
-              // The runtime keeps a refused message at the end of its history
-              // (M1, N5): the rebuild leaves it out.
+              // The runtime keeps a refused message at the end of its history:
+              // the rebuild leaves it out.
               _failed = turn.message;
               _historyLength += 1;
               if (_isWebGpuDeviceLost(error)) {
@@ -588,8 +582,9 @@ final class WebConversationHandle
               }
             }
           }
-          // 0.19.0 rejects from inside the generation's chunk callback:
-          // wait until it has left the module before the page is let go.
+          // The runtime may reject from inside the generation's chunk
+          // callback: wait until it has left the module before the page is
+          // let go.
           _armDrain(turn, 'its stream failed');
           _fence().then((count) {
             if (_lastTurnEnd == NativeLastTurnEnd.contextFull &&
@@ -1054,14 +1049,11 @@ final class WebConversationHandle
         );
       }
     }
-    // The runtime's history holds no preface (P1, 0.18.0, 0.19.0 and 0.20.0
-    // measured): it is the exchanges since this conversation was created. A
-    // turn the runtime failed (not a stop) stays at its end as the user
-    // message with no reply, and replaying it fails again (M1, 0.19.0: an
-    // image past maxNumImages, which 0.20.0 answers; a send 0.20.0 refuses
-    // before it generates stays there too), while the history without it
-    // answers (N1):
-    // that message, and only it, is left out.
+    // The runtime's history holds no preface: it is the exchanges since this
+    // conversation was created. A turn the runtime failed (not a stop) stays
+    // at its end as the user message with no reply, and replaying it may fail
+    // again, while the history without it answers: that message, and only
+    // it, is left out.
     final exchanges = [...history];
     if (_failed case final failed?
         when exchanges.isNotEmpty &&
@@ -1329,11 +1321,10 @@ bool _isBytes(Object? blob) =>
 
 /// [message] of a runtime history as a preface takes it. The bytes are
 /// turned into base64 on this isolate: for a long history of large media
-/// that is work on the UI thread at the next message. 0.19.0 returns an
-/// image or audio part's bytes as `blob: {bytes: [...]}`, which a preface
-/// aborts the module on; the base64 `blob` of a message replays it (measured
-/// 2026-11-23, web_litertlm_runtime_probe_test.dart; the history's form and
-/// the base64 replay again on 0.20.0, 2026-11-25).
+/// that is work on the UI thread at the next message. The runtime's history
+/// gives an image or audio part's bytes as `blob: {bytes: [...]}`, which a
+/// preface aborts the module on; the base64 `blob` of a message replays it
+/// (web_litertlm_runtime_probe_test.dart).
 Object? _replayable(Object? message) {
   if (message case {'content': final List<Object?> parts}) {
     return {

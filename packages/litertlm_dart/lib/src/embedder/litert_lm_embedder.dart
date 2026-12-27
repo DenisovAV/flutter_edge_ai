@@ -1,100 +1,96 @@
-// The EmbeddingGemma 2 `.litertlm` embedder over LiteRT-LM's EmbeddingEngine
-// C API. flutter_edge_ai_litertlm's LiteRtLmEmbeddingPass wraps it as core's
-// embedding pass, which core runs inside its embedding worker isolate (R5 §4);
-// any other caller runs it on the isolate it creates it on.
+// The EmbeddingGemma 2 `.litertlm` embedder over LiteRT-LM's EmbeddingEngine C
+// API. flutter_edge_ai_litertlm's LiteRtLmEmbeddingPass wraps it as core's
+// embedding pass, which core runs inside its embedding worker isolate; any
+// other caller runs it on the isolate it creates it on.
 //
-// The bundle carries its own tokenizer: the embedder hands the engine the
-// text as given (the task prefix already in front, `EmbedderInput.text`) and
-// the engine tokenizes it, adding BOS and EOS (special tokens pinned on, D26).
+// The bundle carries its own tokenizer: the embedder hands the engine the text
+// as given (the task prefix already in front, `EmbedderInput.text`) and the
+// engine tokenizes it, adding BOS and EOS (special tokens pinned on).
 //
-// What it decides, and why (R5 D21-D26, §4.8, §4.10, measured in
-// eg2_design_backup/measurements/REPORT.md):
+// What it decides, and why:
 // - Capabilities come from the bundle, read BEFORE any settings or engine
 //   exist: model type, dimension, text signatures and image support from
 //   ModelInfo (`vision_signature_selection`), audio support from the
 //   container's section table (`litertlm_container.dart`) — never
 //   `supports_input_modality`, which claims vision and audio on the text-only
-//   270m and audio on the 440m (D23). A declared medium the bundle lacks is
-//   refused here, so no engine (and no tower cache) is made for a request
-//   that cannot be served. Text; images on a bundle with a vision encoder (the
-//   440m and the 740m); audio on a bundle with an audio encoder (the 740m).
+//   270m and audio on the 440m. A declared medium the bundle lacks is refused
+//   here, so no engine (and no tower cache) is made for a request that cannot
+//   be served. Text; images on a bundle with a vision encoder (the 440m and the
+//   740m); audio on a bundle with an audio encoder (the 740m).
 // - Media are encoded files, decoded by the engine and reported at load, so
-//   core refuses any other container before sending: images through stb
-//   (JPEG, PNG, GIF, BMP) at 140 vision tokens per image or the opt-in 70
-//   (D25); audio through miniaudio (WAV, MP3, FLAC; mixed down to mono and
-//   resampled to 16 kHz by the engine, about 25 tokens per second). Tower
-//   backends stay NULL: present towers run on the main backend (D26).
+//   core refuses any other container before sending: images through stb (JPEG,
+//   PNG, GIF, BMP) at 140 vision tokens per image or the opt-in 70; audio
+//   through miniaudio (WAV, MP3, FLAC; mixed down to mono and resampled to 16
+//   kHz by the engine, about 25 tokens per second). Tower backends stay NULL:
+//   present towers run on the main backend.
 // - One vector may combine parts (`combinedInputs`): the text with its task
 //   prefix, then the images in order, then the audio (`embedding_parts.dart`).
-// - The input cap is set explicitly, to 1024 tokens unless the caller asks
-//   for another length (`EmbeddingEngineConfig.maxInputLength`) (D21): the
-//   bundles' metadata says 1024 but no C getter exposes it, and one
-//   8192-token input peaked at +10.25 GB. `maxInputTokens` is the smallest
-//   text signature at or above the setting — the limit the engine enforces.
+// - The input cap is set explicitly, to 1024 tokens unless the caller asks for
+//   another length (`EmbeddingEngineConfig.maxInputLength`): the bundles'
+//   metadata says 1024 but no C getter exposes it, and one 8192-token input
+//   peaked at +10.25 GB. `maxInputTokens` is the smallest text signature at or
+//   above the setting — the limit the engine enforces.
 // - Per request, Kotlin's and Swift's `EmbeddingOptions` (normalize, special
 //   tokens, Matryoshka `outputSize`, the vision budget) get options of their
 //   own, deleted with the request; a request without any uses the options
 //   made at load.
-// - The engine always gets an existing, writable cache directory that this
-//   pass owns (D22), under the platform cache directory (never backed up):
-//   without one it runs with no weight cache (measured on the 270m: +290 MB)
-//   or writes `.xnnpack_cache` files next to the model. Our part of the path
-//   is kept short — `flutter_edge_ai/emb/<8-hex hash>-<base36 size>-<base36
-//   mtime>` (see `liteRtLmCacheDirName`: Windows MAX_PATH). XNNPack opens
-//   each tower's cache file at create and writes its header at once: a file
-//   it cannot create (MAX_PATH, a directory this process cannot write to,
-//   possibly no free space at all) leaves that tower uncached, while a disk
-//   that fills as the cache is built aborts the process inside XNNPack
-//   (`weight_cache.cc`, `XNNPACK_ABORT_CHECK`), which nothing here can catch.
-//   After create the pass looks for the caches (`_checkWeightCache`): on CPU,
-//   and on the NPU only for an audio tower named cpu (a per-SoC 740m; the NPU
-//   text and vision towers write none, and the Apple Core AI 740m runs every
-//   tower on the NPU, so nothing is checked for it). No real cache file at all is a
-//   printed warning, or with `requireWeightCache` an `EmbedderLoadException`
-//   (the engine deleted); one expected tower's file missing is a printed
-//   warning either way. On the GPU the text tower's caches are ML Drift's
+// - The engine always gets an existing, writable cache directory that this pass
+//   owns, under the platform cache directory (never backed up): without one it
+//   runs with no weight cache (measured on the 270m: +290 MB) or writes
+//   `.xnnpack_cache` files next to the model. Our part of the path is kept
+//   short — `flutter_edge_ai/emb/<8-hex hash>-<base36 size>-<base36 mtime>`
+//   (see `liteRtLmCacheDirName`: Windows MAX_PATH). XNNPack opens each tower's
+//   cache file at create and writes its header at once: a file it cannot create
+//   (MAX_PATH, a directory this process cannot write to, possibly no free space
+//   at all) leaves that tower uncached, while a disk that fills as the cache is
+//   built aborts the process inside XNNPack (`weight_cache.cc`,
+//   `XNNPACK_ABORT_CHECK`), which nothing here can catch. After create the pass
+//   looks for the caches (`_checkWeightCache`): on CPU, and on the NPU only for
+//   an audio tower named cpu (a per-SoC 740m; the NPU text and vision towers
+//   write none, and the Apple Core AI 740m runs every tower on the NPU, so
+//   nothing is checked for it). No real cache file at all is a printed warning,
+//   or with `requireWeightCache` an `EmbedderLoadException` (the engine
+//   deleted); one expected tower's file missing is a printed warning either
+//   way. On the GPU the text tower's caches are ML Drift's
 //   `<model>.text_encoder_<mtime>_<size>_mldrift_{weight,program}_cache.bin`,
 //   which Windows opens through the UCRT `_open` (the ANSI code page) and
 //   `CreateFileW` without long-path support: their paths are checked before
-//   create (`_checkGpuCachePaths`: MAX_PATH, a name past 255 — UTF-8 bytes
-//   off Windows — and on Windows a cache directory with a character outside
-//   ASCII unless the ANSI code page is UTF-8), the files after the probe
-//   embedding (`_checkGpuCache`, which does not warn again about a tower's
-//   cache already warned about), with the same warning / refusal split.
-//   The 440m/740m vision and audio towers beside the GPU text tower run on
-//   CPU and are checked as on CPU, except a vision tower on the GPU
-//   (`visionBackend: gpu`, macOS), whose own ML Drift caches
-//   (`<model>.vision_encoder_…_mldrift_*`) are checked as the text tower's.
-//   A cache directory that cannot be listed is a warning, or a refusal under
-//   the flag. Caches of earlier copies of
-//   the same file name are deleted only once the engine exists — after a
-//   successful load, or right before the no-cache refusal, since an older
-//   copy's cache may be what left no free space — and not while they were
-//   touched in the last 10 minutes.
-// - Overflow (§4.8, the P3 gate): options use kTruncate for every request,
-//   and the response reports how many tokens the input had and how many the
-//   engine kept (`litert_lm_embedding_response_get_input_length` /
-//   `…_get_truncated_length`, patch_c_api.sh section 14, native-v0.18.0-e). A
-//   truncated response is never returned: it becomes
-//   `EmbedderInputTooLongException` with both counts exact, media tokens
-//   included. A NULL response is never an overflow any more, so its status is
-//   an engine error — on an image, status 3 is a decode failure (stb), and on
-//   audio, status 2 is miniaudio refusing the file.
-// - Ownership (§4.10): every create has its delete on every path, and the
-//   native error (thread-local) is copied in the same synchronous segment as
-//   the failing call, before any other native call.
+//   create (`_checkGpuCachePaths`: MAX_PATH, a name past 255 — UTF-8 bytes off
+//   Windows — and on Windows a cache directory with a character outside ASCII
+//   unless the ANSI code page is UTF-8), the files after the probe embedding
+//   (`_checkGpuCache`, which does not warn again about a tower's cache already
+//   warned about), with the same warning / refusal split. The 440m/740m vision
+//   and audio towers beside the GPU text tower run on CPU and are checked as on
+//   CPU, except a vision tower on the GPU (`visionBackend: gpu`, macOS), whose
+//   own ML Drift caches (`<model>.vision_encoder_…_mldrift_*`) are checked as
+//   the text tower's. A cache directory that cannot be listed is a warning, or
+//   a refusal under the flag. Caches of earlier copies of the same file name
+//   are deleted only once the engine exists — after a successful load, or right
+//   before the no-cache refusal, since an older copy's cache may be what left
+//   no free space — and not while they were touched in the last 10 minutes.
+// - Overflow: options use kTruncate for every request, and the response reports
+//   how many tokens the input had and how many the engine kept
+//   (`litert_lm_embedding_response_get_input_length` /
+//   `…_get_truncated_length`, patch_c_api.sh section 14). A truncated response
+//   is never returned: it becomes `EmbedderInputTooLongException` with both
+//   counts exact, media tokens included. A NULL response is never an overflow,
+//   so its status is an engine error — on an image, status 3 is a decode
+//   failure (stb), and on audio, status 2 is miniaudio refusing the file.
+// - Ownership: every create has its delete on every path, and the native error
+//   (thread-local) is copied in the same synchronous segment as the failing
+//   call, before any other native call.
 // - NPU (an EmbeddingGemma 2 per-SoC bundle, placed by `describe()`, see
 //   litert_lm_npu.dart): the main backend is "npu", the tower backends stay
-//   NULL so present towers run on it too (D26), and the vendor's dispatch
-//   directory (Qualcomm's prepared libraries, or on Windows the executable's
-//   directory with the Intel stack) is handed to every executor (main,
-//   vision, audio; upstream ignores a tower the bundle lacks).
-//   `engine_create` succeeds even when the
-//   NPU graph cannot run (measured: it only logs a failed warm-up), so the load
-//   embeds one probe text and refuses unless it gets a finite, non-zero
-//   vector of the right size. On Linux every NPU call runs with SIGPROF
-//   blocked: the debug VM profiler's signal breaks QNN (see sigprof_mask.dart),
-//   and this pass calls the engine on its own thread, synchronously.
+//   NULL so present towers run on it too, and the vendor's dispatch directory
+//   (Qualcomm's prepared libraries, or on Windows the executable's directory
+//   with the Intel stack) is handed to every executor (main, vision, audio;
+//   upstream ignores a tower the bundle lacks). `engine_create` succeeds even
+//   when the NPU graph cannot run (measured: it only logs a failed warm-up), so
+//   the load embeds one probe text and refuses unless it gets a finite,
+//   non-zero vector of the right size. On Linux every NPU call runs with
+//   SIGPROF blocked: the debug VM profiler's signal breaks QNN (see
+//   sigprof_mask.dart), and this pass calls the engine on its own thread,
+//   synchronously.
 
 import 'dart:convert';
 import 'dart:ffi';
@@ -130,10 +126,10 @@ const _statusInvalidArgument = 3;
 /// `kLiteRtLmStatusNotFound`: ModelInfo's "the file does not define it".
 const _statusNotFound = 5;
 
-/// Throws [EmbedderLoadException] unless the `.litertlm` bundle at
-/// [modelPath] has an audio encoder, read from its container header (D23:
-/// ModelInfo claims audio on the 270m and the 440m). A header this reader
-/// cannot parse is a load failure, never "no audio".
+/// Throws [EmbedderLoadException] unless the `.litertlm` bundle at [modelPath]
+/// has an audio encoder, read from its container header (ModelInfo claims audio
+/// on the 270m and the 440m). A header this reader cannot parse is a load
+/// failure, never "no audio".
 ///
 /// `LiteRtEmbeddingBackend.describe()` calls it for declared audio, and the
 /// pass's `load()` again as a backstop. In describe() is where it matters:
@@ -266,7 +262,7 @@ final class LiteRtLmEmbeddingConfig {
   /// Engine threads; null leaves the engine's default (about 4).
   final int? numThreads;
 
-  /// Vision tokens per image (D25): 140 or 70, checked by `describe()`.
+  /// Vision tokens per image: 140 or 70, checked by `describe()`.
   final int visionTokensPerImage;
 
   /// Smallest vision signature in tokens per image to prepare; null leaves the
@@ -607,9 +603,9 @@ final class LiteRtLmEmbedder {
     _audio = audio;
     _cacheDir = cacheDir;
     _loaded = true;
-    // D23: what the BUNDLE can do — images whenever it has a vision encoder;
-    // audio is known only when it was declared (the container is read for it
-    // then and only then). Core keeps the model at what was declared.
+    // What the BUNDLE can do — images whenever it has a vision encoder; audio
+    // is known only when it was declared (the container is read for it then and
+    // only then). Core keeps the model at what was declared.
     final vision = _hasVision(info);
     runtimeLog(
       '[LiteRtLmEmbeddingPass] loaded $_file: dim=${info.dimension}, '
@@ -870,8 +866,8 @@ final class LiteRtLmEmbedder {
     // runtime that fills the getters differently (a later pin): refused too,
     // against the limit read at load, never returned as a vector.
     if (truncatedLength > 0 || inputLength > _maxInputTokens) {
-      // §4.8, the P3 gate: the engine kept the first truncatedLength tokens.
-      // A vector of part of the input is not what was asked for.
+      // The engine kept the first truncatedLength tokens. A vector of part of
+      // the input is not what was asked for.
       final limit = truncatedLength > 0 ? truncatedLength : _maxInputTokens;
       throw EmbedderInputTooLongException(
         'The input is $inputLength tokens long; $_file accepts at most '
@@ -921,7 +917,7 @@ final class LiteRtLmEmbedder {
   /// The vision tower runs on the GPU beside the GPU text tower: images
   /// declared and the tower left unnamed (`visionBackend: gpu` on a
   /// `liteRtLmEmbeddingGpuVisionAbis` host). It writes ML Drift caches of its
-  /// own (`.vision_encoder_…_mldrift_*`, at engine create, macOS 2026-12-15).
+  /// own (`.vision_encoder_…_mldrift_*`, at engine create, macOS).
   bool get _visionOnGpu =>
       _config.gpu &&
       !_config.visionTowerOnCpu &&
@@ -1222,7 +1218,7 @@ final class LiteRtLmEmbedder {
       requireLiteRtLmAudioEncoder(_config.modelPath);
     }
     if (media.contains(EmbedderModality.image)) {
-      // D23: from the vision signatures, never supports_input_modality.
+      // From the vision signatures, never supports_input_modality.
       if (!_hasVision(info)) {
         _refuse(liteRtLmNoVisionEncoderMessage(_file));
       }
@@ -1247,7 +1243,7 @@ final class LiteRtLmEmbedder {
 
   Never _refuse(String message) => throw EmbedderLoadException(message);
 
-  // ── Cache directory (D22) ──────────────────────────────────────────────
+  // ── Cache directory ────────────────────────────────────────────────────
 
   /// Creates `<cacheBase>/<liteRtLmCacheDirName>/` for this copy of the
   /// bundle and returns its path, with the bundle's size (which the engine's
@@ -1550,16 +1546,16 @@ final class LiteRtLmEmbedder {
     }
   }
 
-  /// After the probe embedding on the GPU, looks for ML Drift's two caches
-  /// of each tower on the GPU ([_gpuTowers], [liteRtLmWrittenGpuCaches]). As on CPU, the refusal under
-  /// [LiteRtLmEmbeddingConfig.requireWeightCache] needs no GPU cache at all
-  /// and one missing beside the other is a printed warning either way. That
-  /// split is the assumption a device run confirms (the listings
-  /// [_logCacheListing] prints): the weight cache is written while the engine
-  /// is created, and the program cache by then or at the probe, the graph's
-  /// first run. A cache written only at engine delete would refuse every GPU
-  /// load under the flag on its first start, which the integration tests,
-  /// registered with the flag, would show.
+  /// After the probe embedding on the GPU, looks for ML Drift's two caches of
+  /// each tower on the GPU ([_gpuTowers], [liteRtLmWrittenGpuCaches]). As on
+  /// CPU, the refusal under [LiteRtLmEmbeddingConfig.requireWeightCache] needs
+  /// no GPU cache at all and one missing beside the other is a printed warning
+  /// either way. That split is the assumption a device run confirms (the
+  /// listings [_logCacheListing] prints): the weight cache is written while the
+  /// engine is created, and the program cache by then or at the probe, the
+  /// graph's first run. A cache written only at engine delete would refuse
+  /// every GPU load under the flag on its first start, which the integration
+  /// tests, registered with the flag, would show.
   ///
   /// [pathWarned]: per tower, the cache kinds the check before create already
   /// warned about ([_checkGpuCachePaths]); a missing one of those is not
@@ -1663,19 +1659,19 @@ final class LiteRtLmEmbedder {
   }) {
     final path = _config.modelPath.toNativeUtf8(allocator: _alloc);
     final backend = _config.backend.name.toNativeUtf8(allocator: _alloc);
-    // Tower backends NULL (D26): present towers run on the main backend, and
-    // naming one the bundle lacks fails create with code 5. describe() names
-    // a tower cpu where NULL would fail or is not measured: the per-SoC 740m
-    // bundles compile the audio encoder for cpu/gpu only — on the NPU its
-    // NULL backend fails create with "Audio backend constraint mismatch.
-    // Model requires one of [cpu,gpu] but Audio backend is NPU" (Galaxy S26+,
-    // SM8850, 2026-10-13) — while the Apple Core AI 740m declares its audio
-    // and vision encoders for the NPU alone, and there a cpu name fails
-    // ("Model requires one of [npu] but Audio backend is CPU"), so they stay
-    // NULL. With the text tower on the GPU every tower the container has is
-    // named cpu (describe() read which), except the vision tower on a host
-    // where it ran on the GPU; the bundles' `tf_lite_end_of_vision`/`_audio`
-    // sections are themselves constrained to cpu.
+    // Tower backends NULL: present towers run on the main backend, and naming
+    // one the bundle lacks fails create with code 5. describe() names a tower
+    // cpu where NULL would fail or is not measured: the per-SoC 740m bundles
+    // compile the audio encoder for cpu/gpu only — on the NPU its NULL backend
+    // fails create with "Audio backend constraint mismatch. Model requires one
+    // of [cpu,gpu] but Audio backend is NPU" (Galaxy S26+, SM8850, 2026-10-13)
+    // — while the Apple Core AI 740m declares its audio and vision encoders for
+    // the NPU alone, and there a cpu name fails ("Model requires one of [npu]
+    // but Audio backend is CPU"), so they stay NULL. With the text tower on the
+    // GPU every tower the container has is named cpu (describe() read which),
+    // except the vision tower on a host where it ran on the GPU; the bundles'
+    // `tf_lite_end_of_vision`/`_audio` sections are themselves constrained to
+    // cpu.
     final visionBackend = _config.visionTowerOnCpu
         ? 'cpu'.toNativeUtf8(allocator: _alloc)
         : nullptr;
@@ -1757,7 +1753,7 @@ final class LiteRtLmEmbedder {
         );
       }
       if (visionTokensPerImage != null) {
-        // D25: 140 by default, 70 opt-in; checked against the bundle's vision
+        // 140 by default, 70 opt-in; checked against the bundle's vision
         // signatures from ModelInfo already.
         setter(
           'litert_lm_embedding_engine_settings_set_vision_tokens_per_image',
@@ -1910,8 +1906,8 @@ final class LiteRtLmEmbedder {
           options.normalize ?? true,
         ),
       );
-      // On by default (D26): BOS 2 / EOS 1, as Sentence Transformers; off
-      // changes the vectors.
+      // On by default: BOS 2 / EOS 1, as Sentence Transformers; off changes the
+      // vectors.
       check(
         'litert_lm_embedding_options_set_insert_special_tokens',
         b.litert_lm_embedding_options_set_insert_special_tokens(
@@ -1919,8 +1915,8 @@ final class LiteRtLmEmbedder {
           options.insertSpecialTokens ?? true,
         ),
       );
-      // kTruncate (§4.8, the P3 gate): an overflowing input comes back as a
-      // truncated response whose token counts the pass reports exactly.
+      // kTruncate: an overflowing input comes back as a truncated response
+      // whose token counts the pass reports exactly.
       check(
         'litert_lm_embedding_options_set_input_overflow_strategy',
         b.litert_lm_embedding_options_set_input_overflow_strategy(
@@ -1956,13 +1952,13 @@ final class LiteRtLmEmbedder {
 /// The text input setting and the resulting limit for a bundle whose text
 /// signatures are [textSignatures] (at least one positive).
 ///
-/// The setting is [requested] (`EmbeddingEngineConfig.maxInputLength`) when
-/// the caller set one, else [liteRtLmMaxInputLength] (D21), or the largest
-/// signature when none reaches it; the engine then accepts inputs up to the
-/// smallest signature at or above the setting — that is `maxInputTokens`.
-/// Throws [ArgumentError] for a [requested] length above the largest
-/// signature, which LiteRT-LM refuses ("Requested target capacity … exceeds
-/// maximum available signature length").
+/// The setting is [requested] (`EmbeddingEngineConfig.maxInputLength`) when the
+/// caller set one, else [liteRtLmMaxInputLength], or the largest signature when
+/// none reaches it; the engine then accepts inputs up to the smallest signature
+/// at or above the setting — that is `maxInputTokens`. Throws [ArgumentError]
+/// for a [requested] length above the largest signature, which LiteRT-LM
+/// refuses ("Requested target capacity … exceeds maximum available signature
+/// length").
 ({int setting, int maxInputTokens}) liteRtLmInputLimit(
   List<int> textSignatures, {
   int? requested,
@@ -1994,11 +1990,11 @@ final class LiteRtLmEmbedder {
 /// so a re-downloaded or replaced file never reads the weight cache of another
 /// (the engine's own cache file names carry the same pair).
 ///
-/// Short on purpose (R5 D22 spells the file name out): the engine names its
-/// cache file `<model file name>_<mtime>_<size>.<graph>.xnnpack_cache` inside
-/// this directory, and on Windows the whole path must stay under MAX_PATH or
-/// the engine runs without a weight cache. With `<cache>/flutter_edge_ai/emb/`
-/// and this 24-character name the example app's path is 232 characters for a
+/// Short on purpose: the engine names its cache file
+/// `<model file name>_<mtime>_<size>.<graph>.xnnpack_cache` inside this
+/// directory, and on Windows the whole path must stay under MAX_PATH or the
+/// engine runs without a weight cache. With `<cache>/flutter_edge_ai/emb/` and
+/// this 24-character name the example app's path is 232 characters for a
 /// 20-character user name; spelling the file name out made it about 284.
 String liteRtLmCacheDirName(
   String modelFileName, {

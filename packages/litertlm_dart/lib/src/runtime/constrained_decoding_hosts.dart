@@ -32,8 +32,7 @@ const liteRtLmConstrainedDecodingRows = <LiteRtLmConstrainedDecodingRow>{
     androidGpu: null,
     npuVendor: null,
   ),
-  // 2026-11-06: iPhone 17 Pro, iOS 26.5.2, CPU/Metal suites +7/-0 at
-  // 4fbf6508.
+  // iPhone 17 Pro, iOS 26.5.2: CPU/Metal suites +7/-0.
   (
     abi: 'ios_arm64',
     backend: BackendKind.cpu,
@@ -46,7 +45,7 @@ const liteRtLmConstrainedDecodingRows = <LiteRtLmConstrainedDecodingRow>{
     androidGpu: null,
     npuVendor: null,
   ),
-  // 2026-11-06: Linux x64 CPU/Vulkan suites +7/-0; Vulkan rewind +13/-0.
+  // Linux x64 CPU/Vulkan suites +7/-0; Vulkan rewind +13/-0.
   (
     abi: 'linux_x64',
     backend: BackendKind.cpu,
@@ -59,28 +58,28 @@ const liteRtLmConstrainedDecodingRows = <LiteRtLmConstrainedDecodingRow>{
     androidGpu: null,
     npuVendor: null,
   ),
-  // 2026-11-06: suite +7/-0 on Intel LNL and PTL.
+  // Suite +7/-0 on Intel LNL and PTL.
   (
     abi: 'windows_x64',
     backend: BackendKind.cpu,
     androidGpu: null,
     npuVendor: null,
   ),
-  // 2026-11-06: LNL D3D12 suite +7/-0; stop/rewind +13/-0.
+  // LNL D3D12 suite +7/-0; stop/rewind +13/-0.
   (
     abi: 'windows_x64',
     backend: BackendKind.gpu,
     androidGpu: null,
     npuVendor: null,
   ),
-  // 2026-11-06: DDP round 2 +8/-0 on S25 Ultra and Pixel 8a CPU.
+  // DDP: +8/-0 on S25 Ultra and Pixel 8a CPU.
   (
     abi: 'android_arm64',
     backend: BackendKind.cpu,
     androidGpu: null,
     npuVendor: null,
   ),
-  // 2026-11-06: DDP round 2 +8/-0 on Adreno 830 and Mali-G715.
+  // DDP: +8/-0 on Adreno 830 and Mali-G715.
   (
     abi: 'android_arm64',
     backend: BackendKind.gpu,
@@ -93,7 +92,7 @@ const liteRtLmConstrainedDecodingRows = <LiteRtLmConstrainedDecodingRow>{
     androidGpu: AndroidGpuFamily.mali,
     npuVendor: null,
   ),
-  // 2026-11-06: DDP round 2 +8/-0 on Pixel 11 PowerVR (virtual sessions).
+  // DDP: +8/-0 on Pixel 11 PowerVR (virtual sessions).
   (
     abi: 'android_arm64',
     backend: BackendKind.gpu,

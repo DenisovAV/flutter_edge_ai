@@ -336,11 +336,10 @@ Future<Directory?> _downloadAndExtract(String dirName) async {
     if (archiveFile.existsSync()) archiveFile.deleteSync();
     rethrow;
   } catch (e) {
-    // Everything else, and this is the COMMON path: no network, DNS failure,
-    // a proxy or firewall refusing github.com, TLS interception, a 429. Those
-    // used to `return null` and now would surface as a bare SocketException
-    // with a 17-frame stack and no guidance — the four crafted messages above
-    // all cover rarer cases than this one.
+    // Everything else, and this is the COMMON path: no network, DNS failure, a
+    // proxy or firewall refusing github.com, TLS interception, a 429. Without
+    // this they would surface as a bare SocketException with no guidance — the
+    // four crafted messages above all cover rarer cases.
     if (archiveFile.existsSync()) archiveFile.deleteSync();
     throw StateError(
       'litertlm_dart: could not fetch litertlm native libs for '
@@ -390,8 +389,8 @@ Future<void> _registerNativeLibs({
 
   var libDir = _resolveLibDir(dirName, input.packageRoot, os);
   libDir ??= await _downloadAndExtract(dirName);
-  // Null now means one thing only: no checksum registered for this platform,
-  // i.e. we ship nothing for it on purpose. Every real failure throws.
+  // Null means one thing only: no checksum registered for this platform, i.e.
+  // we ship nothing for it on purpose. Every real failure throws.
   if (libDir == null) return;
 
   final prebuiltDir = libDir.uri;

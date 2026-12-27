@@ -126,9 +126,9 @@ enum NpuStack {
   final bool compilesGenericBundles;
 
   /// Whether a load of a file the bundle reader could not read (no stamp to
-  /// go by) may be tried on this vendor, as the vendors before it always
-  /// were. Not Apple Core AI, which is experimental and has no compiler
-  /// plugin: LiteRT would run such a file on the CPU and report the NPU.
+  /// go by) may be tried on this vendor. Not Apple Core AI, which is
+  /// experimental and has no compiler plugin: LiteRT would run such a file
+  /// on the CPU and report the NPU.
   final bool runsUnreadBundles;
 
   /// The vendor of a bundle stamped [vendor] (any case), or null when this
@@ -588,7 +588,7 @@ String androidLibFileName(String name) => 'lib$name.so';
 
 /// Whether EmbeddingGemma 2 has run on [vendor]'s NPU. Apple Core AI: the
 /// litert-community `embeddinggemma-2-740m_coreai` bundle on an M5 Pro, macOS
-/// 27.0.1, 2026-12-15: first load 80.9 s (Core AI compiles), the next 1.5 s;
+/// 27.0.1: first load 80.9 s (Core AI compiles), the next 1.5 s;
 /// cos to the CPU 740m 0.9996 for text, 0.935-0.995 for images, 0.9975 for
 /// audio. NVIDIA TensorRT-RTX has no EmbeddingGemma 2 run and no published
 /// bundle, so it is refused.

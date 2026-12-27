@@ -1149,14 +1149,18 @@ core. That is why they are all there rather than in the packages they describe.
 
 ### 12e. Verify the documented LiteTune version or pin
 
-The fine-tuning codelab (step 4 README and the site's Step 4) installs
+The fine-tuning codelabs (the function-calling codelab's step 4 README and the
+site's Step 4, and the site's Fine-Tuning for the Edge codelab) install
 LiteTune either from PyPI (`pip install litetune==X.Y.Z`) or
 from a pinned GitHub commit (`litetune @ git+https://github.com/DenisovAV/litetune@<sha>`)
-while the fix it needs is in no release yet. From 2026-12-15 it pinned
+while the fix they need is in no release yet. From 2026-12-15 step 4 pinned
 `67309eb6`, the merge commit of litetune #189, because 0.11.2's
 `verify --scorer tool-call` stops with `failed_harness` on LiteRT-LM 0.20;
-since 2026-12-16 it installs `litetune==0.12.0`, the first release with that
-fix, and pins nothing. Check both on every release:
+since 2026-12-16 it installed `litetune==0.12.0`, the first release with that
+fix, and has pinned nothing since; after `litetune==0.13.1`, which came with
+release PR #1076 on 2026-12-25, since 2026-12-26 both fine-tuning codelabs
+install `litetune==0.13.2`, which needs Python 3.12-3.14 (0.12 took
+3.10-3.12), with every step re-run on it. Check both on every release:
 
 ```bash
 curl -fsSIL https://litetune.dev | grep -E '^HTTP/.* 200'

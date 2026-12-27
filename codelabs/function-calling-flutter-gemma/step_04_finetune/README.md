@@ -9,16 +9,16 @@ tools.json    the four declarations, the same ones lib/tools.dart holds
 raw.jsonl     90 prompt -> tool-call rows to train and score on
 ```
 
-The commands below were run end to end on 2026-12-25 with litetune 0.13.1 from
+The commands below were run end to end on 2026-12-26 with litetune 0.13.2 from
 PyPI, on an Apple M5 Pro, on CPU. Do not use 0.11.2: on this codelab its
 `verify --scorer tool-call` stops with `failed_harness` (exit 4), because
 LiteRT-LM 0.20 no longer logs the line it used to tell a malformed
 FunctionGemma call from a runtime failure. 0.12.0 is the first release with
 the fix ([litetune #189](https://github.com/DenisovAV/litetune/pull/189)).
-0.13.1's verifier runs Google's LiteRT-LM 0.21.0 Python wheel, and its converter
+0.13.2's verifier runs Google's LiteRT-LM 0.21.0 Python wheel, and its converter
 litert-torch 0.11.1 with the 0.21.0 builder. The completed Flutter app declares
-`flutter_edge_ai_litertlm: ^1.23.0`, which on 2026-12-25, on Flutter 3.47,
-resolves to a 1.25.x and runs LiteRT-LM 0.21.0 through `litertlm_dart` 0.21.0+1;
+`flutter_edge_ai_litertlm: ^1.23.0`, which on 2026-12-26, on Flutter 3.47,
+resolves to a 1.25.x and runs LiteRT-LM 0.21.0 through `litertlm_dart` 0.21.0+2;
 the verifier's wheel is not the app's library. The project source is on
 [GitHub](https://github.com/DenisovAV/litetune).
 
@@ -62,12 +62,12 @@ Install inside that environment, not with pipx or `uv tool`: a litetune they
 put on the `PATH` can shadow this one.
 
 ```bash
-pip install litetune==0.13.1
+pip install litetune==0.13.2
 litetune --version
 ```
 
-The last line must print `litetune 0.13.1`. An earlier litetune in the same
-environment, 0.12.4 or a GitHub commit, is replaced by that `pip install`
+The last line must print `litetune 0.13.2`. An earlier litetune in the same
+environment, 0.13.1 or a GitHub commit, is replaced by that `pip install`
 without uninstalling it first. After that, each stage builds its own
 environment the first time it runs.
 **Linux, macOS or Windows**, Python 3.12–3.14: 0.13 needs 3.12 at least.
@@ -112,7 +112,7 @@ export LITETUNE_DEVICE=cpu
 Set `BASE_SHA` to a 40-character commit of `google/functiongemma-270m-it`.
 The `sha` field of
 <https://huggingface.co/api/models/google/functiongemma-270m-it> is the
-commit `main` points to, readable without signing in; on 2026-12-25 it was
+commit `main` points to, readable without signing in; on 2026-12-26 it was
 `39eccb091651513a5dfb56892d3714c1b5b8276c`, the one this run trained on. The
 model page's commit history lists the others once you are signed in. Then add
 `--tokenizer-revision "$BASE_SHA"` to `prepare` and `--revision "$BASE_SHA"`
@@ -270,14 +270,16 @@ Then run `complete/`, choose **Open a .litertlm from disk**, and paste the path
 
 ## What this run actually measured
 
-On 2026-12-25, with litetune 0.13.1 in a new environment, its stage
-environments already built on this Mac and empty Hugging Face and litetune
-caches, on an Apple M5 Pro on CPU, every command above exited 0: `prepare` 8s,
-`tune` 111s, `convert` 118s for both recipes, `verify` 61s and 54s, `bundle`
-under a second. `prepare`'s includes the tokenizer's first download, `tune`'s
-the first download of the base model (536 MB), and the first `verify`'s running
-the float checkpoint, which the second `verify` read back from litetune's
-cache. The held-out split is 18 rows, scored
+On 2026-12-26, with litetune 0.13.2 in a new environment, its stage
+environments already built on this Mac and an empty Hugging Face cache, on an
+Apple M5 Pro on CPU, every command above exited 0. The CPU was shared with
+other work, so the times are long: `prepare` 117s, `tune` 719s, `convert`
+2062s for both recipes, `verify` 594s and 474s, `bundle` 7s (with 0.13.1 on
+2026-12-25, on a less busy CPU: 8s, 111s, 118s, 61s and 54s, under a second).
+`prepare`'s includes the tokenizer's first download, `tune`'s the first
+download of the base model (536 MB), and the first `verify`'s running the
+float checkpoint, which the second `verify` read back from litetune's cache.
+The held-out split is 18 rows, scored
 through the runtime's tool path: a call counts only when the operation name
 and every argument match.
 
@@ -306,7 +308,7 @@ The grammar-on column is the closest measurement of the app, not a run of it:
 both columns were measured by the verifier, which runs Google's LiteRT-LM
 0.21.0 Python wheel on macOS CPU with that wheel's tool-call grammar,
 while the app's native library builds its grammar with LLGuidance.
-The same `weight_only` file, opened through `litertlm_dart` 0.21.0+1 and
+The same `weight_only` file, opened through `litertlm_dart` 0.21.0+2 and
 0.20.2+1 (LiteRT-LM 0.20.2, which `flutter_edge_ai_litertlm` 1.24.x runs on
 Flutter 3.44 to 3.46) in a plain Dart program on macOS CPU, wrote the right call
 on all 18 held-out rows with each; the app itself was not run with it.
@@ -336,7 +338,7 @@ come out right. That is why command 5 bundles `weight_only_wi8_afp32`.
 One epoch at 1e-5 is a twentieth of litetune's default, and on this task it
 already gets every call right with the grammar on `weight_only`. Two stronger settings, each
 through `tune`, `convert` and `verify` on the same split, scored the same way
-(name and every argument, of 18), all three on 2026-12-25 with 0.13.1.
+(name and every argument, of 18), all three on 2026-12-26 with 0.13.2.
 
 | setting | `weight_only`, grammar on | `dynamic`, grammar on | `weight_only`, grammar off | `dynamic`, grammar off | float checkpoint |
 |---|---|---|---|---|---|

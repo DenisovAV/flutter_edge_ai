@@ -10,14 +10,18 @@ import 'ffi/gen_ai_client.dart';
 import 'onnx_execution_providers.dart';
 import 'onnx_hugging_face_resolver.dart' show OnnxHuggingFaceResolver;
 import 'onnx_inference_model.dart';
+import 'onnx_graph_reader.dart' show onnxOneImageVisionEncoder;
 import 'onnx_lora_inputs.dart';
+import 'onnx_media.dart';
 import 'onnx_runtime_notes.dart';
 
 /// ONNX Runtime GenAI on-device inference engine.
 ///
 /// **macOS/Linux/Windows x64 + arm64/Android arm + iOS arm64 (hardened plan Phase 3,
 /// design §11 D2).** [createModel] productionizes the ORT-GenAI FFI path
-/// (`GenAiFfiClient` → `OnnxInferenceModel`/`OnnxSession`) — text-only,
+/// (`GenAiFfiClient` → `OnnxInferenceModel`/`OnnxSession`) — text, plus images
+/// and audio for a folder with a vision or speech encoder (`supportImage`,
+/// `supportAudio`),
 /// independent `openSession` sessions (one generator each, capped by
 /// `maxConcurrentSessions`), sampling as the caller sets it, else as the model's
 /// `genai_config.json` does. macOS/Linux/Windows x64/Android arm64
@@ -229,11 +233,12 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
     }
 
     noteOnnxActivationDataType(config.activationDataType);
-    final configTopK = _configTopK(configFile);
+    final genAiConfig = _readConfig(configFile);
+    final configTopK = _configTopK(genAiConfig);
     // ORT-GenAI refuses a max_length above the model's context_length when a
     // generator is created, at every turn on every backend: refused here,
     // before any load, as no backend can fix it.
-    if (_configContextLength(configFile) case final contextLength?
+    if (_configContextLength(genAiConfig) case final contextLength?
         when config.maxTokens > contextLength) {
       throw ArgumentError.value(
         config.maxTokens,
@@ -250,13 +255,69 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
     if (loraWithoutDefault.isNotEmpty) {
       throw UnsupportedError(loraDefaultsRefusal(modelDir, loraWithoutDefault));
     }
+    // A medium the folder has no encoder for is left out and the load stays
+    // a text load, as LiteRT-LM loads a bundle without that encoder.
+    final media = onnxModelMedia(
+      genAiConfig,
+      supportImage: config.supportImage,
+      supportAudio: config.supportAudio,
+      maxImages: config.maxNumImages ?? 1,
+      oneImage:
+          config.supportImage &&
+          onnxOneImageVisionEncoder(genAiConfig, modelDir),
+    );
+    for (final (taken, section, option, requested) in [
+      (
+        media.image,
+        'vision',
+        'preferredVisionBackend',
+        config.preferredVisionBackend,
+      ),
+      (
+        media.audio,
+        'speech',
+        'preferredAudioBackend',
+        config.preferredAudioBackend,
+      ),
+    ]) {
+      if (!taken || requested == null) continue;
+      if (onnxEncoderBackendRefusal(
+            genAiConfig,
+            section,
+            option: option,
+            requested: requested,
+            decoder: config.preferredBackend,
+          )
+          case final refusal?) {
+        throw UnsupportedError('The ONNX model $modelDir: $refusal');
+      }
+    }
     final (:client, :activeBackend) = await _load(
       modelDir,
       contextWindow: config.maxTokens,
       requested: config.preferredBackend,
+      genAiConfig: genAiConfig,
+      media: media,
     );
 
-    return OnnxInferenceModel(
+    return createOnnxInferenceModel(
+      media: (
+        image: media.image,
+        audio: media.audio,
+        imageMissing: media.imageMissing,
+        audioMissing: media.audioMissing,
+        maxImages: media.maxImages,
+        oneImage: media.oneImage,
+        markers: media.markers,
+        // ORT-GenAI 0.20.0 sets the providers of the decoder only: an
+        // encoder runs where its own section says, else as the decoder.
+        visionBackend: media.image
+            ? onnxSectionBackend(genAiConfig, 'vision', activeBackend)
+            : null,
+        audioBackend: media.audio
+            ? onnxSectionBackend(genAiConfig, 'speech', activeBackend)
+            : null,
+      ),
       client: client,
       maxTokens: config.maxTokens,
       modelType: spec.modelType,
@@ -277,17 +338,16 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
     String modelDir, {
     required int contextWindow,
     required PreferredBackend? requested,
+    required Object? genAiConfig,
+    required OnnxMedia media,
   }) async {
     final plan = planOnnxLoad(
       requested,
       platform: _platform,
       fallback: backendFallback,
       androidGpuFamily: _platform == 'android' ? androidGpuFamily() : null,
-      declared: requested == null
-          ? onnxDeclaredBackend(
-              _readConfig(File('$modelDir/genai_config.json')),
-            )
-          : null,
+      declared: requested == null ? onnxDeclaredBackend(genAiConfig) : null,
+      cpuOff: onnxCpuOffReason(genAiConfig),
     );
     final first = _clientFactory();
     final providers = {
@@ -307,10 +367,12 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
       initializeClient: (client, backend) async {
         final reason = plan.skipped[backend];
         if (reason != null) throw _BackendNotBuiltIn(reason);
-        await client.loadWithProviders(
+        await loadGenAiModel(
+          client,
           modelDir,
           contextWindow: contextWindow,
           providers: providers[backend]!,
+          media: media,
         );
       },
       shutdownClient: (client) => client.shutdown(),
@@ -413,11 +475,11 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
     );
   }
 
-  /// `search.top_k` in [configFile], or null when it sets none. A config that
-  /// does not parse is left to ORT-GenAI, which fails the load with its own
-  /// error.
-  static int? _configTopK(File configFile) {
-    final search = switch (_readConfig(configFile)) {
+  /// `search.top_k` in [config] (the decoded `genai_config.json`), or null
+  /// when it sets none. A config that does not parse is left to ORT-GenAI,
+  /// which fails the load with its own error.
+  static int? _configTopK(Object? config) {
+    final search = switch (config) {
       final Map config => config['search'],
       _ => null,
     };
@@ -425,9 +487,9 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
     return topK is num ? topK.toInt() : null;
   }
 
-  /// `model.context_length` from [configFile], or null when it sets none.
-  static int? _configContextLength(File configFile) {
-    final model = switch (_readConfig(configFile)) {
+  /// `model.context_length` in [config], or null when it sets none.
+  static int? _configContextLength(Object? config) {
+    final model = switch (config) {
       final Map config => config['model'],
       _ => null,
     };

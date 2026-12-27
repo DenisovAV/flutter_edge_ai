@@ -1,4 +1,4 @@
-// ORT-GenAI `InferenceModel` — text-only v1 (hardened plan Phase 3, Task 2).
+// ORT-GenAI `InferenceModel` (hardened plan Phase 3, Task 2).
 // Shape mirrors `FfiInferenceModel`
 // (`flutter_edge_ai_litertlm/lib/src/adapter/ffi_inference_model.dart`)'s
 // createSession singleton lane (issue #308 pattern) plus its open-session
@@ -12,10 +12,11 @@ import 'package:flutter/foundation.dart' show VoidCallback;
 import 'package:flutter_edge_ai/engine.dart';
 
 import 'ffi/gen_ai_client.dart';
+import 'onnx_media.dart';
 import 'onnx_sampling.dart';
 import 'onnx_session.dart';
 
-/// An ORT-GenAI text model: one [GenAiClient] (and its worker isolate), the
+/// An ORT-GenAI model: one [GenAiClient] (and its worker isolate), the
 /// legacy [createSession] session and any number of [openSession] sessions —
 /// each with a generator of its own, turns served one at a time.
 ///
@@ -37,6 +38,28 @@ import 'onnx_session.dart';
 /// that close.
 base class OnnxInferenceModel extends InferenceModel {
   OnnxInferenceModel({
+    required GenAiClient client,
+    required int maxTokens,
+    required ModelType modelType,
+    required PreferredBackend? activeBackend,
+    ModelFileType fileType = ModelFileType.onnx,
+    int? configTopK,
+    int? maxConcurrentSessions,
+    required VoidCallback onClose,
+  }) : this._(
+         onnxTextOnly,
+         client: client,
+         maxTokens: maxTokens,
+         modelType: modelType,
+         activeBackend: activeBackend,
+         fileType: fileType,
+         configTopK: configTopK,
+         maxConcurrentSessions: maxConcurrentSessions,
+         onClose: onClose,
+       );
+
+  OnnxInferenceModel._(
+    this._media, {
     required this.client,
     required this.maxTokens,
     required this.modelType,
@@ -68,6 +91,24 @@ base class OnnxInferenceModel extends InferenceModel {
 
   @override
   final PreferredBackend? activeBackend;
+
+  /// What the model takes besides text; only [createOnnxInferenceModel]
+  /// sets anything but text.
+  final OnnxMedia _media;
+
+  /// The backend the vision encoder runs on: the one its `genai_config.json`
+  /// section declares, else the decoder's (ORT-GenAI 0.20.0 sets the
+  /// providers of the decoder only); null for a model loaded without images.
+  @override
+  PreferredBackend? get activeVisionBackend => _media.visionBackend;
+
+  /// The backend the audio encoder runs on, as [activeVisionBackend]; null
+  /// for a model loaded without audio.
+  @override
+  PreferredBackend? get activeAudioBackend => _media.audioBackend;
+
+  OnnxMedia _sessionMedia(bool? image, bool? audio) =>
+      onnxSessionMedia(_media, image: image, audio: audio);
 
   /// Cap on concurrent [openSession] sessions; null = unlimited. The legacy
   /// [createSession] session does not count.
@@ -139,7 +180,7 @@ base class OnnxInferenceModel extends InferenceModel {
       :responseFormat,
     ) = request;
     if (isClosing) throw _closedError();
-    _rejectUnsupported(loraPath, enableVisionModality, enableAudioModality);
+    _rejectUnsupported(loraPath);
     final cap = maxConcurrentSessions;
     if (cap != null && _openSessions.length + _opening >= cap) {
       throw StateError(
@@ -205,6 +246,7 @@ base class OnnxInferenceModel extends InferenceModel {
       onClose: () => _openSessions.remove(opened),
       jsonSchema: jsonSchema,
       repetitionPenalty: repetitionPenalty,
+      media: _sessionMedia(enableVisionModality, enableAudioModality),
     );
     _openSessions.add(opened);
     return opened;
@@ -229,14 +271,22 @@ base class OnnxInferenceModel extends InferenceModel {
         null => const StructuredOutputSupport(keywords: ResponseFormat.dialect),
       };
 
-  /// [openChat]'s unset model type is this model's own (D8); the rest are
-  /// core's defaults: ONNX GenAI sessions are text-only.
+  /// [openChat]'s unset model type is this model's own (D8); images and
+  /// audio are what the chat's session takes: the request's, unset the
+  /// model's own, and only what the model was loaded with; the rest are
+  /// core's defaults.
   @override
   ResolvedChatRequest resolveChatRequest(ChatRequest request) =>
       ResolvedChatRequest(
         modelType: request.modelType ?? modelType,
-        supportImage: request.supportImage ?? false,
-        supportAudio: request.supportAudio ?? false,
+        supportImage: onnxSessionTakes(
+          openedWith: request.supportImage,
+          loaded: _media.image,
+        ),
+        supportAudio: onnxSessionTakes(
+          openedWith: request.supportAudio,
+          loaded: _media.audio,
+        ),
         supportsFunctionCalls: request.supportsFunctionCalls ?? false,
         tools: request.tools,
         maxFunctionBufferLength:
@@ -254,11 +304,7 @@ base class OnnxInferenceModel extends InferenceModel {
         responseFormat: request.responseFormat,
       );
 
-  void _rejectUnsupported(
-    String? loraPath,
-    bool? enableVisionModality,
-    bool? enableAudioModality,
-  ) {
+  void _rejectUnsupported(String? loraPath) {
     if (loraPath != null && !loraPath.endsWith('.onnx_adapter')) {
       throw ArgumentError.value(
         loraPath,
@@ -272,12 +318,6 @@ base class OnnxInferenceModel extends InferenceModel {
     // lane closes its live session: a path with no file must not cost it.
     if (loraPath != null && !File(loraPath).existsSync()) {
       throw ArgumentError.value(loraPath, 'loraPath', 'is not a file');
-    }
-    if (enableVisionModality == true || enableAudioModality == true) {
-      throw UnsupportedError(
-        'Vision/audio modalities are not supported on the ONNX GenAI '
-        'session (v1, text-only). Use a .litertlm model.',
-      );
     }
   }
 
@@ -319,7 +359,7 @@ base class OnnxInferenceModel extends InferenceModel {
     int? maxOutputTokens,
   }) async {
     if (isClosing) throw _closedError();
-    _rejectUnsupported(loraPath, enableVisionModality, enableAudioModality);
+    _rejectUnsupported(loraPath);
 
     // Single-flight guard for concurrent callers; sequential calls fall
     // through and close the previous session before opening a fresh one —
@@ -394,13 +434,15 @@ base class OnnxInferenceModel extends InferenceModel {
       }
 
       late final OnnxSession newSession;
-      newSession = OnnxSession(
+      newSession = openOnnxSession(
         client: client,
         modelType: modelType,
         fileType: fileType,
         systemInstruction: systemInstruction,
         maxOutputTokens: maxOutputTokens,
         sampling: sampling,
+        sessionId: null,
+        media: _sessionMedia(enableVisionModality, enableAudioModality),
         // Identity-guarded so a late close of a superseded session can't
         // null a newer `_session` (mirrors `FfiInferenceModel`).
         onClose: () {
@@ -485,3 +527,27 @@ base class OnnxInferenceModel extends InferenceModel {
     );
   }
 }
+
+/// An [OnnxInferenceModel] that takes what [media] says: what `OnnxEngine`
+/// builds. Not exported.
+OnnxInferenceModel createOnnxInferenceModel({
+  required GenAiClient client,
+  required int maxTokens,
+  required ModelType modelType,
+  required PreferredBackend? activeBackend,
+  required ModelFileType fileType,
+  int? configTopK,
+  int? maxConcurrentSessions,
+  required VoidCallback onClose,
+  required OnnxMedia media,
+}) => OnnxInferenceModel._(
+  media,
+  client: client,
+  maxTokens: maxTokens,
+  modelType: modelType,
+  activeBackend: activeBackend,
+  fileType: fileType,
+  configTopK: configTopK,
+  maxConcurrentSessions: maxConcurrentSessions,
+  onClose: onClose,
+);

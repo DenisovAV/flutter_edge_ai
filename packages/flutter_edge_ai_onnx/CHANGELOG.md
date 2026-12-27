@@ -1,3 +1,7 @@
+## Unreleased
+- Native: image and audio input for LFM2-VL and Gemma 4 ORT-GenAI folders.
+- A folder whose encoders declare a non-CPU provider is no longer loaded on the CPU.
+
 ## 0.11.2
 - macOS: apps build again with code signing on; ONNX Runtime's signature is replaced (#1062).
 

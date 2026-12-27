@@ -15,6 +15,7 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/engine.dart';
 
@@ -27,7 +28,8 @@ import 'load_probe_steps.dart' show ProbeWindowTooSmall;
 /// worker isolate. Construction must not allocate anything native — that is
 /// [load]'s job, so a failure there can be cleaned up.
 abstract interface class GenAiWorkerEngine {
-  /// Opens the libraries and loads model + tokenizer. When it throws, the
+  /// Opens the libraries and loads model + tokenizer, and the multimodal
+  /// processor when the model takes images or audio. When it throws, the
   /// worker calls [close] before it reports the error, so whatever it
   /// allocated is freed.
   Future<void> load();
@@ -67,13 +69,19 @@ abstract interface class GenAiWorkerEngine {
   /// creates; null = unguided. [adapter] is the name of the session's LoRA
   /// adapter ([adapterOps]), active on a generator the turn creates; null =
   /// none. [seedHistory], on a first turn, is the conversation the new
-  /// generator starts from, as text (after the system message). A prompt
-  /// that does not fit the context window throws [GenAiContextFullException].
+  /// generator starts from (after the system message), each message with its
+  /// media. [images] and [audios] are the turn's own; a turn with any starts
+  /// a new generator from the whole conversation, every earlier medium
+  /// included. A prompt that does not fit the context window throws
+  /// [GenAiContextFullException]; media ORT-GenAI cannot read,
+  /// [GenAiMediaRefusedException].
   Future<GenAiTurnResult> generate(
     GenAiTurn turn, {
     String? guidance,
     String? adapter,
-    List<Map<String, String>>? seedHistory,
+    List<Map<String, Object>>? seedHistory,
+    List<Uint8List> images = const [],
+    List<Uint8List> audios = const [],
     required void Function(String piece) emit,
     required bool Function() stopRequested,
   });
@@ -184,6 +192,18 @@ final class GenAiContextFullException implements Exception {
   String toString() => message;
 }
 
+/// Thrown by [GenAiWorkerEngine.generate] when ORT-GenAI cannot read a
+/// turn's images or audio, or its multimodal processor refuses them: the
+/// client gives the turn an [ArgumentError] on `message`, as a sniffed
+/// format it does not decode is.
+final class GenAiMediaRefusedException implements Exception {
+  const GenAiMediaRefusedException(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 /// The error a queued request gets when a [Close] arrived before it started.
 /// Says "shut down", like every other request the client refuses once
 /// `shutdown()` has begun.
@@ -234,14 +254,13 @@ Future<void> serveGenAiWorker(WorkerInit init, GenAiWorkerEngine engine) async {
     edgeAiLog('[GenAiFfiClient/worker] load failed: $e\n$st');
     // The error goes FIRST, so a native close that never returns cannot hold
     // the caller too.
-    init.replyTo.send(
-      e is _NoTurnFits
-          ? LoadRefused(
-              'ONNX GenAI model cannot run a turn: ${e.message}',
-              windowTooSmall: e.windowTooSmall,
-            )
-          : 'ONNX GenAI worker failed to load: $e',
-    );
+    init.replyTo.send(switch (e) {
+      _NoTurnFits() => LoadRefused(
+        'ONNX GenAI model cannot run a turn: ${e.message}',
+        windowTooSmall: e.windowTooSmall,
+      ),
+      _ => 'ONNX GenAI worker failed to load: $e',
+    });
     // Then what the load allocated is freed, in this same isolate — never by
     // killing it, which would skip the close. The client is still listening
     // and reports a close that fails.
@@ -406,6 +425,8 @@ Future<void> _serve(
       :final turn,
       :final guidance,
       :final seedHistory,
+      :final images,
+      :final audios,
     ):
       // The turn is settled (kept, kept closed, or rewound) before its reply is
       // sent and before the next request is served, so no later turn — of
@@ -435,6 +456,8 @@ Future<void> _serve(
           guidance: guidance,
           adapter: adapters.nameFor(turn.sessionId),
           seedHistory: seedHistory,
+          images: images,
+          audios: audios,
           emit: (piece) => replyTo.send(Chunk(id, piece)),
           stopRequested: stopRequested,
         );
@@ -451,6 +474,9 @@ Future<void> _serve(
       } on GenAiContextFullException catch (e) {
         settle(TurnEnd.contextLimit, refused: true);
         replyTo.send(GenerateError(id, '$e', end: TurnEnd.contextLimit));
+      } on GenAiMediaRefusedException catch (e) {
+        settle(null, refused: true);
+        replyTo.send(GenerateError(id, e.message, badMedia: true));
       } catch (e, st) {
         edgeAiLog('[GenAiFfiClient/worker] generate failed: $e\n$st');
         settle(null);

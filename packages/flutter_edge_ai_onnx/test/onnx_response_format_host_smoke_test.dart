@@ -178,7 +178,7 @@ void main() {
     int? cap,
     String? guidance,
     bool stopAfterFirstChunk = false,
-    List<Map<String, String>>? seedHistory,
+    List<Map<String, Object>>? seedHistory,
   }) async {
     final started = startGenAiTurn(
       client,
@@ -214,7 +214,7 @@ void main() {
       const fact = 'My secret word is PINEAPPLE. Reply with OK only.';
       const story = 'Write a long story about the sea.';
       const question = 'What is my secret word? Answer with that word only.';
-      List<Map<String, String>> seed(List<String> turns) => [
+      List<Map<String, Object>> seed(List<String> turns) => [
         for (var k = 0; k < turns.length; k++)
           {'role': k.isEven ? 'user' : 'assistant', 'content': turns[k]},
       ];

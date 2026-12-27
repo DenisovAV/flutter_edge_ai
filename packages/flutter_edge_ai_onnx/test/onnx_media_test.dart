@@ -1,0 +1,857 @@
+// Images and audio on native ORT-GenAI: what a folder takes, the message
+// refusals, how media reach the chat template, the media a turn hands the
+// worker and the encoder backends a model reports. The real processor runs
+// in `onnx_multimodal_host_smoke_test.dart`.
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_edge_ai/engine.dart';
+import 'package:flutter_edge_ai_onnx/src/chat_messages.dart';
+import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_client.dart';
+import 'package:flutter_edge_ai_onnx/src/onnx_engine.dart';
+import 'package:flutter_edge_ai_onnx/src/onnx_execution_providers.dart';
+import 'package:flutter_edge_ai_onnx/src/onnx_inference_model.dart';
+import 'package:flutter_edge_ai_onnx/src/onnx_media.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'fakes/fake_gen_ai_client.dart';
+import 'fakes/fake_gen_ai_worker.dart';
+
+/// A PNG signature followed by [tag], the last byte, which the fake worker
+/// logs.
+Uint8List _png(int tag) => Uint8List.fromList([
+  0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, //
+  tag,
+]);
+
+/// A GIF header: an image format ORT-GenAI's processor does not decode.
+final _gif = Uint8List.fromList('GIF89a\x01\x00\x01\x00'.codeUnits);
+
+/// A WAV header; the fake logs its last byte, a space (32).
+final _wav = Uint8List.fromList('RIFF\x00\x00\x00\x00WAVEfmt '.codeUnits);
+
+/// An Ogg page: an audio format ORT-GenAI does not decode.
+final _ogg = Uint8List.fromList('OggS\x00\x02\x00\x00'.codeUnits);
+
+Map<String, Object> _config(
+  String type, {
+  bool vision = true,
+  bool speech = false,
+  Object? visionOptions,
+}) => {
+  'model': {
+    'type': type,
+    'decoder': {'filename': 'decoder.onnx'},
+    if (vision)
+      'vision': {'filename': 'vision.onnx', 'session_options': ?visionOptions},
+    if (speech) 'speech': {'filename': 'speech.onnx'},
+  },
+};
+
+Map<String, Object> _webGpuOptions() => {
+  'provider_options': [
+    {'webgpu': <String, String>{}},
+  ],
+};
+
+/// What a `gemma4` folder with both encoders takes, loaded with both.
+OnnxMedia _media({
+  String type = 'gemma4',
+  bool image = true,
+  bool audio = true,
+  int maxImages = 1,
+  bool oneImage = false,
+}) => onnxModelMedia(
+  _config(type, speech: true),
+  supportImage: image,
+  supportAudio: audio,
+  maxImages: maxImages,
+  oneImage: oneImage,
+);
+
+void main() {
+  group('what a folder takes', () {
+    test('a medium without its encoder or processor is left out, with the '
+        'reason', () {
+      final text = onnxModelMedia(
+        _config('qwen2', vision: false),
+        supportImage: true,
+        supportAudio: true,
+        maxImages: 1,
+        oneImage: false,
+      );
+      expect(text.image, isFalse);
+      expect(text.audio, isFalse);
+      expect(text.imageMissing, contains('not one this package sends images'));
+      expect(text.audioMissing, contains('not one this package sends audio'));
+      // A type ORT-GenAI has a processor for but this package does not send
+      // media to loads as text too.
+      expect(onnxImageMissing(_config('phi3v')), contains('phi3v'));
+      expect(onnxAudioMissing(_config('lfm2_vl', speech: true)), isNotNull);
+      expect(
+        onnxImageMissing(_config('lfm2_vl', vision: false)),
+        contains('model.vision.filename'),
+      );
+      expect(onnxAudioMissing(_config('gemma4')), contains('speech.filename'));
+      expect(_media().image && _media().audio, isTrue);
+    });
+
+    test('a pipelined decoder takes no media, and its sections place and '
+        'refuse nothing', () {
+      final config = _config(
+        'gemma4',
+        speech: true,
+        visionOptions: _webGpuOptions(),
+      );
+      (config['model']! as Map)['decoder'] = {
+        'pipeline': [
+          {'embedding': <String, Object>{}},
+        ],
+      };
+      final media = onnxModelMedia(
+        config,
+        supportImage: true,
+        supportAudio: true,
+        maxImages: 1,
+        oneImage: false,
+      );
+      expect((media.image, media.audio), (false, false));
+      expect(media.imageMissing, contains('model.decoder.pipeline'));
+      expect(media.audioMissing, contains('model.decoder.pipeline'));
+      expect(
+        onnxSectionBackend(config, 'vision', PreferredBackend.gpu),
+        isNull,
+      );
+      expect(onnxCpuOffReason(config), isNull);
+      expect(
+        onnxEncoderBackendRefusal(
+          config,
+          'vision',
+          option: 'preferredVisionBackend',
+          requested: PreferredBackend.cpu,
+          decoder: PreferredBackend.cpu,
+        ),
+        isNull,
+      );
+    });
+
+    test('every image or audio type has the markers its processor reads', () {
+      for (final type in {...onnxImageModelTypes, ...onnxAudioModelTypes}) {
+        expect(_media(type: type).markers, isNotEmpty, reason: type);
+      }
+      expect(
+        onnxMarkerIn('see <image> here', _media(type: 'lfm2_vl')),
+        '<image>',
+      );
+      expect(onnxMarkerIn('see <image> here', _media()), isNull);
+    });
+  });
+
+  group('message refusals', () {
+    Error? refusal(
+      Message m, {
+      OnnxMedia? media,
+      int imagesInTurn = 0,
+      int imagesHeld = 0,
+    }) => onnxMessageRefusal(
+      m,
+      media: media ?? _media(),
+      imagesInTurn: imagesInTurn,
+      imagesHeld: imagesHeld,
+      content: m.text,
+    );
+
+    test('media a folder has no encoder for: a vision or speech export is '
+        'needed', () {
+      final text = onnxModelMedia(
+        _config('qwen2', vision: false),
+        supportImage: true,
+        supportAudio: true,
+        maxImages: 1,
+        oneImage: false,
+      );
+      expect(
+        refusal(
+          Message.withImage(text: 'x', imageBytes: _png(1), isUser: true),
+          media: text,
+        ),
+        isA<UnsupportedError>().having(
+          (e) => e.message,
+          'message',
+          allOf(contains('vision export'), isNot(contains('supportImage'))),
+        ),
+      );
+      expect(
+        refusal(
+          Message.withAudio(text: 'x', audioBytes: _wav, isUser: true),
+          media: text,
+        ),
+        isA<UnsupportedError>().having(
+          (e) => e.message,
+          'message',
+          contains('speech export'),
+        ),
+      );
+    });
+
+    test('a medium the session was not opened with names the options', () {
+      expect(
+        refusal(
+          Message.withAudio(text: 'x', audioBytes: _wav, isUser: true),
+          media: onnxSessionMedia(_media(), audio: false),
+        ),
+        isA<UnsupportedError>().having(
+          (e) => e.message,
+          'message',
+          contains('enableAudioModality: true'),
+        ),
+      );
+    });
+
+    test('a format ORT-GenAI does not decode is an ArgumentError', () {
+      expect(
+        refusal(Message.withImage(text: 'x', imageBytes: _gif, isUser: true)),
+        isA<ArgumentError>()
+            .having((e) => e.name, 'name', 'message')
+            // As LiteRT-LM: the error names the argument, never holds the
+            // message and its bytes.
+            .having((e) => e.invalidValue, 'invalidValue', isNull),
+      );
+      expect(
+        refusal(Message.withAudio(text: 'x', audioBytes: _ogg, isUser: true)),
+        isA<ArgumentError>().having((e) => e.name, 'name', 'message'),
+      );
+    });
+
+    test('video is refused', () {
+      expect(
+        refusal(
+          Message(text: 'x', isUser: true, videoFrames: [_png(1)], videoFps: 1),
+        ),
+        isA<UnsupportedError>(),
+      );
+    });
+
+    test('a turn of more than maxNumImages images is an ArgumentError, '
+        'merged messages of one role counted together', () {
+      final one = Message.withImage(
+        text: 'x',
+        imageBytes: _png(1),
+        isUser: true,
+      );
+      expect(
+        refusal(one, media: _media(maxImages: 2), imagesInTurn: 1),
+        isNull,
+      );
+      expect(
+        refusal(one, media: _media(maxImages: 2), imagesInTurn: 2),
+        isA<ArgumentError>().having(
+          (e) => e.message,
+          'message',
+          contains('maxNumImages: 2'),
+        ),
+      );
+    });
+
+    test('a second image of a one-image encoder is an UnsupportedError', () {
+      final one = Message.withImage(
+        text: 'x',
+        imageBytes: _png(1),
+        isUser: true,
+      );
+      expect(
+        refusal(one, media: _media(oneImage: true), imagesHeld: 1),
+        isA<UnsupportedError>().having(
+          (e) => e.message,
+          'message',
+          contains('one image per prompt'),
+        ),
+      );
+    });
+
+    test('text holding a marker the processor reads is an ArgumentError, '
+        'in a session that takes media only', () {
+      for (final text in ['see <|image> here', 'a <|audio|> b']) {
+        expect(
+          refusal(Message.text(text: text)),
+          isA<ArgumentError>()
+              .having((e) => e.name, 'name', 'message')
+              .having((e) => e.message, 'message', contains('remove it')),
+          reason: text,
+        );
+      }
+      expect(refusal(Message.text(text: '<image>', isUser: true)), isNull);
+      expect(
+        refusal(
+          Message.text(text: '<|image>', isUser: true),
+          media: onnxSessionMedia(_media(), image: false, audio: false),
+        ),
+        isNull,
+      );
+    });
+
+    test('images win over imageBytes', () {
+      final m = Message(
+        text: 'x',
+        isUser: true,
+        imageBytes: _png(9),
+        images: [_png(1), _png(2)],
+      );
+      expect(onnxImagesOf(m).map((b) => b.last), [1, 2]);
+    });
+  });
+
+  group('template messages', () {
+    final conversation = [
+      {
+        'role': 'user',
+        'content': 'Look.',
+        onnxImagesKey: [_png(1), _png(2)],
+      },
+      {'role': 'assistant', 'content': 'Two cats.'},
+      {
+        'role': 'user',
+        'content': 'And?',
+        onnxImagesKey: [_png(3)],
+        onnxAudiosKey: [_wav],
+      },
+    ];
+
+    test('a message with media becomes content parts: images, text, audio; '
+        'one without keeps its text', () {
+      expect(onnxTemplateMessages(conversation), [
+        {
+          'role': 'user',
+          'content': [
+            {'type': 'image'},
+            {'type': 'image'},
+            {'type': 'text', 'text': 'Look.'},
+          ],
+        },
+        {'role': 'assistant', 'content': 'Two cats.'},
+        {
+          'role': 'user',
+          'content': [
+            {'type': 'image'},
+            {'type': 'text', 'text': 'And?'},
+            {'type': 'audio'},
+          ],
+        },
+      ]);
+    });
+
+    test('merged user turns keep the media of both, in order', () {
+      final merged = mergeOnnxChatRoles<Object>([
+        {
+          'role': 'user',
+          'content': 'a',
+          onnxImagesKey: [_png(1)],
+        },
+        {
+          'role': 'user',
+          'content': 'b',
+          onnxImagesKey: [_png(2)],
+          onnxAudiosKey: [_wav],
+        },
+      ]);
+      expect(merged, hasLength(1));
+      expect(merged.single['content'], 'a\n\nb');
+      expect(onnxMediaOf(merged, onnxImagesKey).map((b) => b.last), [1, 2]);
+      expect(onnxMediaOf(merged, onnxAudiosKey), [_wav]);
+    });
+  });
+
+  group('encoder backends', () {
+    test('a section with its own options keeps them; one without takes the '
+        "decoder's", () {
+      expect(
+        onnxSectionBackend(
+          _config('lfm2_vl', visionOptions: _webGpuOptions()),
+          'vision',
+          PreferredBackend.cpu,
+        ),
+        PreferredBackend.gpu,
+      );
+      expect(
+        onnxSectionBackend(
+          _config('lfm2_vl', visionOptions: {'provider_options': <Object>[]}),
+          'vision',
+          PreferredBackend.gpu,
+        ),
+        PreferredBackend.cpu,
+      );
+      expect(
+        onnxSectionBackend(_config('lfm2_vl'), 'vision', PreferredBackend.gpu),
+        PreferredBackend.gpu,
+      );
+      expect(
+        onnxSectionBackend(_config('lfm2_vl'), 'speech', PreferredBackend.cpu),
+        isNull,
+      );
+    });
+
+    test('an explicit encoder backend other than where the section runs is '
+        'refused, naming the section', () {
+      String? refusal(
+        Map<String, Object> config,
+        PreferredBackend requested, {
+        PreferredBackend? decoder,
+      }) => onnxEncoderBackendRefusal(
+        config,
+        'vision',
+        option: 'preferredVisionBackend',
+        requested: requested,
+        decoder: decoder,
+      );
+      final webGpu = _config('lfm2_vl', visionOptions: _webGpuOptions());
+      expect(refusal(webGpu, PreferredBackend.gpu), isNull);
+      expect(
+        refusal(webGpu, PreferredBackend.cpu),
+        allOf(
+          contains('model.vision'),
+          contains('the webgpu execution provider'),
+          contains("sets only the decoder's execution providers"),
+        ),
+      );
+      // Without options of its own it follows the decoder.
+      expect(
+        refusal(
+          _config('lfm2_vl'),
+          PreferredBackend.gpu,
+          decoder: PreferredBackend.gpu,
+        ),
+        isNull,
+      );
+      expect(
+        refusal(
+          _config('lfm2_vl'),
+          PreferredBackend.gpu,
+          decoder: PreferredBackend.cpu,
+        ),
+        contains('runs where the decoder runs'),
+      );
+    });
+
+    test('an encoder that declares another provider refuses the CPU', () {
+      expect(
+        onnxCpuOffReason(
+          _config(
+            'lfm2_vl',
+            visionOptions: {
+              'provider_options': [
+                {'CoreML': <String, String>{}},
+              ],
+            },
+          ),
+        ),
+        contains('the CoreML execution provider'),
+      );
+      expect(
+        onnxCpuOffReason(_config('lfm2_vl', visionOptions: _webGpuOptions())),
+        contains('model.vision'),
+      );
+      expect(onnxCpuOffReason(_config('lfm2_vl')), isNull);
+      expect(
+        onnxCpuOffReason(
+          _config('lfm2_vl', visionOptions: {'provider_options': <Object>[]}),
+        ),
+        isNull,
+      );
+    });
+  });
+
+  group('turns through the worker', () {
+    late Directory tmp;
+    late OnnxInferenceModel model;
+
+    /// [model] over a fake worker, loaded as a Gemma 4 folder that takes
+    /// images and audio.
+    Future<void> open({bool oneImage = false, int maxImages = 2}) async {
+      final client = GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry);
+      final media = _media(maxImages: maxImages, oneImage: oneImage);
+      await loadGenAiModel(
+        client,
+        tmp.path,
+        contextWindow: 1024,
+        providers: const [],
+        media: media,
+      );
+      model = createOnnxInferenceModel(
+        client: client,
+        maxTokens: 1024,
+        modelType: ModelType.gemmaIt,
+        activeBackend: PreferredBackend.cpu,
+        fileType: ModelFileType.onnx,
+        onClose: () {},
+        media: (
+          image: media.image,
+          audio: media.audio,
+          imageMissing: media.imageMissing,
+          audioMissing: media.audioMissing,
+          maxImages: media.maxImages,
+          oneImage: media.oneImage,
+          markers: media.markers,
+          visionBackend: PreferredBackend.cpu,
+          audioBackend: PreferredBackend.cpu,
+        ),
+      );
+    }
+
+    setUp(() async {
+      tmp = Directory.systemTemp.createTempSync('onnx_media_test');
+      File(
+        '${tmp.path}/fake_config.json',
+      ).writeAsStringSync(jsonEncode({'log': '${tmp.path}/worker.log'}));
+      await open();
+    });
+
+    tearDown(() async {
+      await model.close();
+      tmp.deleteSync(recursive: true);
+    });
+
+    /// An image whose text scripts the fake worker's turn.
+    Message image(Map<String, Object> script, [int tag = 1]) =>
+        Message.withImage(
+          text: jsonEncode(script),
+          imageBytes: _png(tag),
+          isUser: true,
+        );
+
+    List<String> media() => [
+      for (final line in File('${tmp.path}/worker.log').readAsLinesSync())
+        if (line.startsWith('media:')) line,
+    ];
+
+    test('a turn hands the worker its images and clip, in order', () async {
+      final session = await model.openSession();
+      await session.addQueryChunk(
+        Message(
+          text: 'What is this?',
+          isUser: true,
+          images: [_png(1), _png(2)],
+          audioBytes: _wav,
+        ),
+      );
+      await session.getResponse();
+      expect(media(), ['media:1:images=1,2:audios=32']);
+      expect(model.activeVisionBackend, PreferredBackend.cpu);
+      expect(model.activeAudioBackend, PreferredBackend.cpu);
+    });
+
+    test(
+      'a replayed history seeds the fresh generator with its media',
+      () async {
+        final session = await model.openSession();
+        for (final m in [
+          Message.withImage(text: 'Look.', imageBytes: _png(7), isUser: true),
+          Message.text(text: 'A cat.'),
+          Message.text(
+            text: jsonEncode({
+              'chunks': ['ok'],
+              'echoSeed': true,
+            }),
+            isUser: true,
+          ),
+        ]) {
+          await session.addQueryChunk(m);
+        }
+        final reply = await session.getResponse();
+        final seed = jsonDecode(
+          RegExp(r'^\[seed=(.*)\]ok$').firstMatch(reply)!.group(1)!,
+        );
+        expect(seed, [
+          {'role': 'user', 'content': 'Look.', 'images': '7'},
+          {'role': 'assistant', 'content': 'A cat.'},
+        ]);
+      },
+    );
+
+    test('consecutive user messages are one turn for maxNumImages', () async {
+      final session = await model.openSession();
+      await session.addQueryChunk(
+        Message.withImages(
+          text: 'a',
+          imageBytes: [_png(1), _png(2)],
+          isUser: true,
+        ),
+      );
+      expect(
+        () => session.addQueryChunk(
+          Message.withImage(text: 'b', imageBytes: _png(3), isUser: true),
+        ),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => e.message,
+            'message',
+            contains('maxNumImages: 2'),
+          ),
+        ),
+      );
+    });
+
+    test('media ORT-GenAI cannot load reach the app as an ArgumentError on '
+        'message', () async {
+      final session = await model.openSession();
+      await session.addQueryChunk(
+        image({'badMedia': 'OgaLoadImagesFromBuffers: cannot decode'}),
+      );
+      await expectLater(
+        session.getResponse(),
+        throwsA(
+          isA<ArgumentError>()
+              .having((e) => e.name, 'name', 'message')
+              .having(
+                (e) => e.message,
+                'message',
+                contains('OgaLoadImagesFromBuffers'),
+              ),
+        ),
+      );
+    });
+
+    test(
+      'a consumer cancel before the first chunk lands at that chunk: '
+      'the worker keeps the stopped turn, and so does the image count',
+      () async {
+        await model.close();
+        await open(oneImage: true);
+        final session = await model.openSession();
+        await session.addQueryChunk(
+          image({
+            'chunks': ['a', 'b', 'c'],
+            'delayMs': 50,
+          }),
+        );
+        final sub = session.getResponseAsync().listen((_) {});
+        final log = File('${tmp.path}/worker.log');
+        while (!log.existsSync() ||
+            !log.readAsStringSync().contains('generate:1')) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+        await sub.cancel();
+        expect(
+          () => session.addQueryChunk(
+            Message.withImage(text: 'And?', imageBytes: _png(2), isUser: true),
+          ),
+          throwsUnsupportedError,
+        );
+      },
+    );
+
+    test('a one-image encoder holds one image a conversation; a turn taken '
+        'back gives it back', () async {
+      await model.close();
+      await open(oneImage: true);
+      final session = await model.openSession();
+      // A failed turn and a stop that streamed no text are taken back.
+      await session.addQueryChunk(image({'throw': true}));
+      await expectLater(session.getResponse(), throwsA(anything));
+      await session.addQueryChunk(
+        image({'chunks': <String>[], 'end': 'stopped'}),
+      );
+      await session.getResponse();
+      await session.addQueryChunk(
+        image({
+          'chunks': ['ok'],
+        }),
+      );
+      expect(await session.getResponse(), 'ok');
+      expect(
+        () => session.addQueryChunk(
+          Message.withImage(text: 'And?', imageBytes: _png(2), isUser: true),
+        ),
+        throwsUnsupportedError,
+      );
+      // Text goes on.
+      await session.addQueryChunk(Message.text(text: 'More?', isUser: true));
+      await session.getResponse();
+    });
+
+    test('a marker is refused in every message of the history and in the '
+        'system instruction', () async {
+      final session = await model.openSession();
+      for (final message in [
+        Message.text(text: 'a <|image> b', isUser: true),
+        Message.text(text: 'said <|audio|>'),
+      ]) {
+        expect(
+          () => session.addQueryChunk(message),
+          throwsA(
+            isA<ArgumentError>().having((e) => e.name, 'name', 'message'),
+          ),
+        );
+      }
+      expect(
+        () => model.openSession(systemInstruction: 'Use <|image> here.'),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => e.name,
+            'name',
+            'systemInstruction',
+          ),
+        ),
+      );
+    });
+
+    test('a session opened without images refuses them', () async {
+      final session = await model.openSession(enableVisionModality: false);
+      expect(
+        () => session.addQueryChunk(
+          Message.withImage(text: 'x', imageBytes: _png(1), isUser: true),
+        ),
+        throwsUnsupportedError,
+      );
+      final chat = model.resolveChatRequest(ChatRequest(supportImage: false));
+      expect(chat.supportImage, isFalse);
+      expect(chat.supportAudio, isTrue);
+    });
+  });
+
+  test('a load with media on a client without the FFI engine is an '
+      'UnsupportedError', () async {
+    await expectLater(
+      loadGenAiModel(
+        FakeGenAiClient(),
+        '/m',
+        contextWindow: 1024,
+        providers: const [],
+        media: _media(),
+      ),
+      throwsUnsupportedError,
+    );
+  });
+
+  group('OnnxEngine.createModel', () {
+    late Directory tmp;
+
+    setUp(() => tmp = Directory.systemTemp.createTempSync('onnx_media_engine'));
+    tearDown(() {
+      OnnxEngine.debugPlatform = null;
+      tmp.deleteSync(recursive: true);
+    });
+
+    RuntimeConfig runtime({
+      bool image = false,
+      bool audio = false,
+      PreferredBackend? backend,
+      PreferredBackend? vision,
+    }) => RuntimeConfig(
+      maxTokens: 1024,
+      modelPath: '${tmp.path}/genai_config.json',
+      preferredBackend: backend,
+      preferredVisionBackend: vision,
+      supportImage: image,
+      supportAudio: audio,
+    );
+
+    InferenceModelSpec spec() => InferenceModelSpec(
+      name: 'onnx-media',
+      modelSource: FileSource('${tmp.path}/genai_config.json'),
+      modelType: ModelType.gemmaIt,
+      fileType: ModelFileType.onnx,
+    );
+
+    void write(Map<String, Object> config) {
+      File(
+        '${tmp.path}/genai_config.json',
+      ).writeAsStringSync(jsonEncode(config));
+      File(
+        '${tmp.path}/fake_config.json',
+      ).writeAsStringSync(jsonEncode(<String, Object>{}));
+    }
+
+    test('images and audio on a text folder load it as text, and its '
+        'sessions refuse them', () async {
+      write(_config('qwen2', vision: false));
+      final engine = OnnxEngine(
+        clientFactory: () => GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry),
+      );
+      final model = await engine.createModel(
+        spec(),
+        runtime(image: true, audio: true, backend: PreferredBackend.cpu),
+      );
+      addTearDown(model.close);
+      expect(model.activeVisionBackend, isNull);
+      expect(model.activeAudioBackend, isNull);
+      final session = await model.openSession();
+      expect(
+        () => session.addQueryChunk(
+          Message.withImage(text: 'x', imageBytes: _png(1), isUser: true),
+        ),
+        throwsA(
+          isA<UnsupportedError>().having(
+            (e) => e.message,
+            'message',
+            contains('vision export'),
+          ),
+        ),
+      );
+    });
+
+    test('a CPU model with images reports its encoders on the CPU', () async {
+      write(_config('gemma4', speech: true));
+      final engine = OnnxEngine(
+        clientFactory: () => GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry),
+      );
+      final model = await engine.createModel(
+        spec(),
+        runtime(image: true, audio: true, backend: PreferredBackend.cpu),
+      );
+      addTearDown(model.close);
+      expect(model.activeBackend, PreferredBackend.cpu);
+      expect(model.activeVisionBackend, PreferredBackend.cpu);
+      expect(model.activeAudioBackend, PreferredBackend.cpu);
+    });
+
+    test('a preferredVisionBackend the folder cannot honour is refused '
+        'before any load', () async {
+      write(_config('lfm2_vl', visionOptions: _webGpuOptions()));
+      var clients = 0;
+      final engine = OnnxEngine(
+        clientFactory: () {
+          clients++;
+          return FakeGenAiClient();
+        },
+      );
+      await expectLater(
+        engine.createModel(
+          spec(),
+          runtime(image: true, vision: PreferredBackend.cpu),
+        ),
+        throwsA(
+          isA<UnsupportedError>().having(
+            (e) => e.message,
+            'message',
+            contains('preferredVisionBackend'),
+          ),
+        ),
+      );
+      expect(clients, 0);
+    });
+
+    test('a CPU request on a folder whose encoder declares WebGPU is skipped '
+        'with the reason', () async {
+      OnnxEngine.debugPlatform = 'macos';
+      write(_config('lfm2_vl', visionOptions: _webGpuOptions()));
+      final engine = OnnxEngine(
+        clientFactory: FakeGenAiClient.new,
+        backendFallback: false,
+      );
+      await expectLater(
+        engine.createModel(
+          spec(),
+          runtime(image: true, backend: PreferredBackend.cpu),
+        ),
+        throwsA(
+          isA<BackendInitException>().having(
+            (e) => '${e.attempts.single.error}',
+            'error',
+            contains('model.vision'),
+          ),
+        ),
+      );
+    });
+  });
+}

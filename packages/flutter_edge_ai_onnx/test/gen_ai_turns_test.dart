@@ -2,6 +2,8 @@
 // over a scripted generator: what a settled turn leaves in the generator and
 // in the history a rebuild replays — including where a rewind fails — and how
 // a turn's end is told from what the generator says.
+import 'dart:typed_data';
+
 import 'package:flutter_edge_ai/engine.dart' show TurnEnd;
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_turns.dart';
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_worker.dart' show AfterTurn;
@@ -79,6 +81,66 @@ void main() {
       {'role': 'user', 'content': 'hi'},
       {'role': 'assistant', 'content': 'hello'},
     ]);
+  });
+
+  test('a kept turn with media keeps its images and clip in the history', () {
+    final image = Uint8List.fromList([1]);
+    final clip = Uint8List.fromList([2]);
+    expect(turns.hasMedia(1), isFalse);
+    turns.started(1, generator.length);
+    generator.tokens.addAll([10]);
+    turns.prefilled(1, 'what is this?', images: [image], audios: [clip]);
+    turns.emitted(1, 'a cat');
+    expect(settle(AfterTurn.keep), isTrue);
+    expect(turns.history(1)[1], {
+      'role': 'user',
+      'content': 'what is this?',
+      'images': [image],
+      'audios': [clip],
+    });
+    expect(turns.hasMedia(1), isTrue);
+    turns.forget(1);
+    expect(turns.hasMedia(1), isFalse);
+  });
+
+  for (final how in [AfterTurn.rewind, AfterTurn.keepStopped]) {
+    test('$how of a turn that brought media drops its generator: the media '
+        'its first inputs gave the model state stay', () {
+      runTurn('hi', [10, 11], [20], 'hello');
+      expect(settle(AfterTurn.keep), isTrue);
+      turns.started(1, generator.length);
+      generator.tokens.addAll([12, 13]);
+      turns.prefilled(1, 'look', images: [Uint8List(1)]);
+      expect(settle(how), isTrue);
+      expect(dropped, 1);
+      expect(turns.history(1), hasLength(3));
+      expect(turns.hasMedia(1), isFalse);
+    });
+  }
+
+  group('planGenAiTurn', () {
+    // (live, turnMedia, historyMedia) -> (fresh, withMedia)
+    const rows = [
+      (false, false, false, true, false), // a first text turn
+      (false, false, true, true, true), // a rebuild of a media history
+      (false, true, false, true, true), // a first turn with media
+      (true, false, false, false, false), // text on a live generator
+      (true, false, true, false, false), // text after media: appended
+      (true, true, false, true, true), // media: a fresh generator
+      (true, true, true, true, true),
+    ];
+    for (final (live, turnMedia, historyMedia, fresh, withMedia) in rows) {
+      test('live=$live turnMedia=$turnMedia historyMedia=$historyMedia', () {
+        expect(
+          planGenAiTurn(
+            live: live,
+            turnMedia: turnMedia,
+            historyMedia: historyMedia,
+          ),
+          (fresh: fresh, withMedia: withMedia),
+        );
+      });
+    }
   });
 
   test('a rewound turn goes from the generator and is never recorded', () {
@@ -325,7 +387,7 @@ void main() {
   group('a later turn\'s prompt', () {
     // Qwen2.5's template: a default system prompt when the conversation has
     // none, `<|im_end|>\n` after every message.
-    String qwen(List<Map<String, String>> messages) => [
+    String qwen(List<Map<String, Object>> messages) => [
       if (messages.first['role'] != 'system')
         '<|im_start|>system\nYou are Qwen.<|im_end|>\n',
       for (final m in messages)
@@ -333,7 +395,7 @@ void main() {
       '<|im_start|>assistant\n',
     ].join();
     const user = {'role': 'user', 'content': 'Name?'};
-    List<Map<String, String>> history(String reply) => [
+    List<Map<String, Object>> history(String reply) => [
       {'role': 'user', 'content': 'Hi'},
       {'role': 'assistant', 'content': reply},
     ];
@@ -408,7 +470,7 @@ void main() {
     test('falls back to the new message alone when the continuation cannot '
         'be told', () {
       var calls = 0;
-      String throwsOnHistory(List<Map<String, String>> m) {
+      String throwsOnHistory(List<Map<String, Object>> m) {
         calls++;
         if (m.length > 1) throw StateError('jinja');
         return qwen(m);
@@ -429,7 +491,7 @@ void main() {
     test('the template\'s end marker is the continuation\'s first token only '
         'when tokenizer.json marks it special and it is not the BOS', () {
       // Gemma 3: <end_of_turn> (106) is not in an export's eos_token_id [1].
-      String gemma(List<Map<String, String>> messages) => [
+      String gemma(List<Map<String, Object>> messages) => [
         for (final m in messages)
           '<start_of_turn>${m['role']}\n${m['content']}<end_of_turn>\n',
         '<start_of_turn>model\n',
@@ -450,7 +512,7 @@ void main() {
       // Llama 2: the continuation starts with a space, encoded as the bare
       // SentencePiece `▁` (29871), which decodes alone to nothing but is not
       // special.
-      String llama2(List<Map<String, String>> messages) => [
+      String llama2(List<Map<String, Object>> messages) => [
         for (final m in messages) '[INST] ${m['content']} [/INST] </s><s>',
       ].join();
       List<int> spm(String text) => [

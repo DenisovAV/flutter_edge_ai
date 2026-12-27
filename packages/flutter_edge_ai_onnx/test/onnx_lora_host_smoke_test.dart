@@ -29,6 +29,7 @@ import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_client.dart';
 import 'package:flutter_edge_ai_onnx/src/onnx_engine.dart';
 import 'package:flutter_edge_ai_onnx/src/onnx_inference_model.dart';
+import 'package:flutter_edge_ai_onnx/src/onnx_graph_reader.dart';
 import 'package:flutter_edge_ai_onnx/src/onnx_lora_inputs.dart';
 import 'package:flutter_test/flutter_test.dart';
 

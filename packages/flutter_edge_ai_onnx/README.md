@@ -123,8 +123,9 @@ profile, not of the output's name, and should move there.
 
 ## Inference — `OnnxEngine`
 
-Text-only (v1): no vision, no audio, no video. LoRA adapters: see
-[LoRA adapters](#lora-adapters) below. `openSession` / `openChat` open
+Text, and natively images and audio for a folder with a vision or speech
+encoder (see [Images and audio](#images-and-audio)); no video. LoRA adapters:
+see [LoRA adapters](#lora-adapters) below. `openSession` / `openChat` open
 independent sessions on the same loaded model (on web, see below). Each holds its own ORT-GenAI
 generator, so its context
 is its own and closing it frees it; turns of different sessions run one at a
@@ -205,6 +206,46 @@ A model ORT-GenAI cannot rewind (phi3v, whisper, LFM2, decoder pipelines) gets
 its context rebuilt from the session's own conversation text instead, at the
 cost of a full prefill, with one printed warning per model.
 
+### Images and audio
+
+Native. Load with `supportImage: true` and/or `supportAudio: true` and send
+`Message.withImage`, `Message.withImages` or `Message.withAudio`, as with a
+`.litertlm` model:
+
+```dart
+final model = await FlutterEdgeAi.getActiveModel(maxTokens: 4096, supportImage: true);
+final chat = await model.openChat();
+await chat.addQuery(
+  Message.withImage(text: 'What is on the sign?', imageBytes: jpeg, isUser: true),
+);
+```
+
+- **The folder decides**, as a `.litertlm` bundle does. Images go to an
+  `lfm2_vl` or `gemma4` folder (`genai_config.json` `model.type`) with a
+  vision encoder (`model.vision`), audio to a `gemma4` folder with a speech
+  encoder (`model.speech`). Any other folder loads as text:
+  `activeVisionBackend`/`activeAudioBackend` are null and a message with
+  that medium is an `UnsupportedError`. On the web every message with media
+  is.
+- **Limits.** Images JPEG or PNG, audio WAV, MP3 or FLAC; at most
+  `maxNumImages` (default 1) images a turn; one image a conversation on a
+  folder whose vision encoder takes one (InternVL3); video refused; text
+  holding the processor's media marker (`<image>`, `<|image|>`,
+  `<|audio|>`, ...) refused. Bytes ORT-GenAI then fails to decode, like a
+  second Gemma 4 clip in a conversation, are an `ArgumentError` on
+  `message`.
+- **Cost.** ORT-GenAI takes media only in a generator's first inputs, so a
+  turn that brings an image or a clip prefills the whole conversation
+  again, every earlier image and clip included. A text turn is appended.
+- **Encoders** run where their `genai_config.json` section says, else where
+  the decoder runs: ORT-GenAI 0.20.0 sets only the decoder's providers. An
+  explicit `preferredVisionBackend`/`preferredAudioBackend` that differs is
+  an `UnsupportedError` before any load. A GPU load runs each encoder once,
+  so an encoder the GPU cannot run falls back at load.
+
+Measured on macOS arm64, CPU and WebGPU: litetune's SmolVLM2-500M
+(`lfm2_vl`) and InternVL3-1B folders, and a Gemma 4 E2B export's audio.
+
 ### What a turn reports
 
 After a turn, `chat.lastTurnEnd` and `chat.lastTurnMetrics` hold how it ended
@@ -247,6 +288,12 @@ explicit request: there an unset load runs on the CPU, also with
 back to the CPU, or is refused with `backendFallback: false`. A config
 that declares `cpu` gives cpu, then gpu (LiteRT-LM's `cpu` is the CPU alone;
 the model builder's configs declare no `cpu`).
+
+A folder whose vision, speech or embedding section declares a provider other
+than the CPU (litetune's `webgpu-*` folders) is never tried on the CPU, text
+loads included: ORT-GenAI 0.20.0 creates those sessions with their own
+providers whatever the decoder's are, so the model would run partly on the
+GPU while reporting cpu. Load the `cpu-*` folder for the CPU.
 
 On macOS an unset load of a CPU export therefore tries WebGPU first. That is
 not always faster: Qwen2.5-0.5B int4's CPU export decoded at 286–348 tok/s on
@@ -476,8 +523,8 @@ itself the first time you run inference. Each call runs a stateless
 persistent session), formatted with the model's own `chat_template`.
 `PreferredBackend.cpu` is WASM and `gpu` WebGPU, with the order, fallback
 and `backendFallback` of the native arm; unset is gpu: WebGPU first, then
-WASM. Same constraints as native — text-only, no vision, no audio — and no
-LoRA: `loraPath` throws `UnsupportedError` on the web. `openSession` /
+WASM. Text only: `supportImage` or `supportAudio` throws
+`UnsupportedError` at load on the web, and so does `loraPath`. `openSession` /
 `openChat` sessions each keep their own history on the one pipeline, and
 their turns run one at a time. An open session holds no KV
 cache, only its history, so `maxConcurrentSessions` is unlimited unless you
@@ -621,7 +668,7 @@ are native-only. See [Web setup](#web-setup).
 
 ## What v1 does not do
 
-- No vision, no audio, no video, no multimodal input on the inference arm — text only.
+- No video; no images or audio on the web.
 - No LoRA on the web.
 - `openSession` / `openChat` sessions are independent and must be closed by
   their caller (see Inference above).

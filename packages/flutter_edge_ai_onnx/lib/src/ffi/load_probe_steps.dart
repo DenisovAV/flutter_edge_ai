@@ -1,4 +1,7 @@
 // The steps of the probe every ONNX GenAI load on a GPU runs (src-only).
+import 'dart:convert' show base64Decode;
+import 'dart:math' show pi, sin;
+import 'dart:typed_data';
 
 /// Runs the load probe: the prompt's prefill ([appendPrompt]), [nextToken]
 /// to sample from the prefill's logits, then [nextToken] again — the decode
@@ -87,4 +90,44 @@ final class ProbeWindowTooSmall implements Exception {
 
   @override
   String toString() => message;
+}
+
+/// The image the load probe of a model that takes images runs its vision
+/// encoder on: a 32x32 PNG of one colour.
+final Uint8List loadProbeImage = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAKklEQVR42mM4UWFDU8QwasGoBaMWj'
+  'FowasGoBaMWjFowasGoBaMWDBULAFhN8EwEYLp/AAAAAElFTkSuQmCC',
+);
+
+/// The clip the load probe of a model that takes audio runs its audio
+/// encoder on: one second of a 440 Hz tone, 16 kHz mono PCM16 WAV.
+Uint8List loadProbeClip() {
+  const rate = 16000;
+  const samples = rate;
+  final wav = ByteData(44 + samples * 2);
+  void tag(int at, String text) {
+    for (var i = 0; i < text.length; i++) {
+      wav.setUint8(at + i, text.codeUnitAt(i));
+    }
+  }
+
+  const le = Endian.little;
+  tag(0, 'RIFF');
+  wav.setUint32(4, 36 + samples * 2, le);
+  tag(8, 'WAVE');
+  tag(12, 'fmt ');
+  wav
+    ..setUint32(16, 16, le)
+    ..setUint16(20, 1, le) // PCM
+    ..setUint16(22, 1, le) // mono
+    ..setUint32(24, rate, le)
+    ..setUint32(28, rate * 2, le)
+    ..setUint16(32, 2, le)
+    ..setUint16(34, 16, le);
+  tag(36, 'data');
+  wav.setUint32(40, samples * 2, le);
+  for (var i = 0; i < samples; i++) {
+    wav.setInt16(44 + i * 2, (sin(2 * pi * 440 * i / rate) * 8000).round(), le);
+  }
+  return wav.buffer.asUint8List();
 }

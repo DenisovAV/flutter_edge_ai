@@ -1102,6 +1102,48 @@ void main() {
     await model.close();
   });
 
+  test('images and audio asked at load load the model as text, whose '
+      'sessions refuse them', () async {
+    final model = await const OnnxEngine().createModel(
+      InferenceModelSpec(
+        name: 'repo',
+        modelSource: NetworkSource('https://huggingface.co/owner/repo'),
+        modelType: ModelType.general,
+        fileType: ModelFileType.onnx,
+      ),
+      const RuntimeConfig(
+        modelPath: '',
+        maxTokens: 1024,
+        supportImage: true,
+        supportAudio: true,
+      ),
+    );
+    expect(model.activeVisionBackend, isNull);
+    expect(model.activeAudioBackend, isNull);
+    await model.close();
+    final web = _model();
+    final chat = await web.openChat(supportImage: true);
+    expect(chat.supportImage, isFalse);
+    final session = await web.openSession(enableVisionModality: true);
+    expect(
+      () => session.addQueryChunk(
+        Message.withImage(
+          text: 'x',
+          imageBytes: Uint8List.fromList([0x89, 0x50, 0x4E, 0x47]),
+          isUser: true,
+        ),
+      ),
+      throwsA(
+        isA<UnsupportedError>().having(
+          (e) => e.message,
+          'message',
+          contains('Transformers.js'),
+        ),
+      ),
+    );
+    await web.close();
+  });
+
   test(
     'the engine hands RuntimeConfig.maxConcurrentSessions to the model',
     () async {

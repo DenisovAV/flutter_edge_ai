@@ -14,6 +14,8 @@ import 'package:litertlm_dart/bindings.dart'
         LiteRtLmThinkingConfig;
 import 'package:litertlm_dart/internal_io.dart';
 import 'package:litertlm_dart/litertlm_dart.dart';
+import 'package:litertlm_dart/src/ffi/litert_lm_client.dart'
+    show resolveThinkingTokenBudget;
 import 'package:test/test.dart';
 
 import '../fake_bindings_fixture.dart';
@@ -263,5 +265,13 @@ void main() {
       throwsA(anything),
     );
     expect(calls, ['create', 'enable(true)', 'budget(13)', 'delete']);
+  });
+
+  test("a message's thinking budget wins over the engine's; the engine's goes "
+      'with a message that sets none, and none with neither', () {
+    expect(resolveThinkingTokenBudget(message: 16, engine: 64), 16);
+    expect(resolveThinkingTokenBudget(message: 16, engine: null), 16);
+    expect(resolveThinkingTokenBudget(message: null, engine: 64), 64);
+    expect(resolveThinkingTokenBudget(message: null, engine: null), isNull);
   });
 }

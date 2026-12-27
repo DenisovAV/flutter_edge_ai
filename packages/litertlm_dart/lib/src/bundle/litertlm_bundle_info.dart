@@ -282,9 +282,6 @@ const _dataTypes = [
   'AsrMetadataProto',
 ];
 
-/// `AnySectionDataType.TFLiteModel`.
-const litertlmTfliteModelType = 3;
-
 /// The container version, from the 32-byte preamble: the magic `LITERTLM`,
 /// then major, minor and patch as uint32 (LiteRT-LM `litertlm_read.cc`).
 /// Throws [LiteRtLmBundleException] for a file that is not a container or

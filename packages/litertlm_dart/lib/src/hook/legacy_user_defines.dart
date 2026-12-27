@@ -1,5 +1,5 @@
-// The hook's defines: `hooks.user_defines.litertlm_dart`, what the hooks
-// framework hands this hook. A define still under the old key,
+// The hook reads its defines from `hooks.user_defines.litertlm_dart`, what the
+// hooks framework hands it. A define still under the old key,
 // `hooks.user_defines.flutter_edge_ai_litertlm`, fails the build and names the
 // new key: dropping it silently would turn an app's NPU opt-ins off.
 //
@@ -95,20 +95,3 @@ String? legacyUserDefinesRefusal(Map<String, Object?> legacy, String pubspec) {
 }
 
 String _old(String key) => 'hooks.user_defines.$legacyUserDefinesPackage.$key';
-
-/// The hook's defines, from `hooks.user_defines.litertlm_dart`.
-final class HookDefines {
-  HookDefines({required this._current, required this._currentPath});
-
-  final Object? Function(String key) _current;
-  final Uri? Function(String key) _currentPath;
-
-  /// The value of [key].
-  Object? operator [](String key) => _current(key);
-
-  /// The `user_defines` package key [key]'s value comes from (for errors).
-  String packageOf(String key) => 'litertlm_dart';
-
-  /// [key]'s value as a path, resolved against the pubspec that set it.
-  Uri? path(String key) => _currentPath(key);
-}

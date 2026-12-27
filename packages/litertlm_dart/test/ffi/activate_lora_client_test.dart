@@ -11,7 +11,7 @@ import 'dart:ffi';
 
 import 'package:litertlm_dart/bindings.dart'
     show LiteRtLmBindings, LiteRtLmConversation, LiteRtLmConversationConfig;
-import 'package:litertlm_dart/internal.dart' show MediaOrder, Sampler;
+import 'package:litertlm_dart/internal.dart' show Sampler;
 import 'package:litertlm_dart/internal_io.dart'
     show Constraint, ConversationExtras;
 import 'package:litertlm_dart/litertlm_dart.dart' show LiteRtLmNativeException;
@@ -304,7 +304,6 @@ final class _RecordingClient extends LiteRtLmFfiClient {
     required Sampler sampling,
     required bool samplingExplicit,
     int? maxOutputTokens,
-    required MediaOrder multimodalOrder,
     Constraint? constraint,
     ConversationExtras extras = ConversationExtras.none,
     required bool filterChannelContent,
@@ -323,7 +322,6 @@ final class _RecordingClient extends LiteRtLmFfiClient {
       sampling: sampling,
       samplingExplicit: samplingExplicit,
       maxOutputTokens: maxOutputTokens,
-      multimodalOrder: multimodalOrder,
       constraint: constraint,
       extras: extras,
       filterChannelContent: filterChannelContent,
@@ -343,7 +341,6 @@ final class _CountingClient extends LiteRtLmFfiClient {
     required Sampler sampling,
     required bool samplingExplicit,
     int? maxOutputTokens,
-    required MediaOrder multimodalOrder,
     Constraint? constraint,
     ConversationExtras extras = ConversationExtras.none,
     required bool filterChannelContent,
@@ -363,7 +360,6 @@ final class _ThrowingCloseClient extends LiteRtLmFfiClient {
     required Sampler sampling,
     required bool samplingExplicit,
     int? maxOutputTokens,
-    required MediaOrder multimodalOrder,
     Constraint? constraint,
     ConversationExtras extras = ConversationExtras.none,
     required bool filterChannelContent,

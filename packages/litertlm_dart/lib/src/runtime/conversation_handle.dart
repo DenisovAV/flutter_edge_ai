@@ -4,8 +4,6 @@
 // and LiteRT-LM's benchmark record. No dart:ffi, no dart:io: the Conversation
 // class over it is the same on every platform.
 
-import 'dart:typed_data';
-
 import 'send_options.dart';
 import 'types.dart' show BenchmarkInfo;
 
@@ -108,23 +106,9 @@ abstract class ConversationHandle {
   /// half (measured 0.44x on gemma-4-E2B-it) while looking authoritative.
   Future<int?> tokenCount(String text);
 
-  Stream<String> chat(
-    String text, {
-    List<Uint8List>? imageBytes,
-    Uint8List? audioBytes,
-    bool enableThinking,
-  });
-
-  Stream<String> chatRaw(
-    String text, {
-    List<Uint8List>? imageBytes,
-    Uint8List? audioBytes,
-    bool enableThinking,
-  });
-
-  /// Streams raw SDK JSON for a prebuilt message. This is how tool results go
-  /// back: [chatRaw] always sends role `user`, and a tool result has to be role
-  /// `tool` for the model to read it as the answer to its call.
+  /// Streams raw SDK JSON for a prebuilt message: a user turn, or tool
+  /// results (a role-`tool` message, which the model reads as the answer to
+  /// its call).
   Stream<String> chatRawMessage(
     String messageJson, {
     bool enableThinking,

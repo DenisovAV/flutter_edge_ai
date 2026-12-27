@@ -35,9 +35,7 @@ export 'src/runtime/gpu_artisan.dart'
     show
         gpuArtisanAbis,
         gpuArtisanLibName,
-        gpuArtisanLibraryMissing,
         gpuArtisanLoraRefusal,
-        gpuArtisanSectionType,
         gpuArtisanToolChoiceRefusal,
         gpuArtisanUserDefine;
 export 'src/runtime/litert_lm_log_level.dart' show LiteRtLmLogLevel;
@@ -61,7 +59,6 @@ export 'src/bundle/litertlm_bundle_info.dart'
 export 'src/embedder/embedder_types.dart'
     show
         EmbedderEngineException,
-        EmbedderInfo,
         EmbedderInput,
         EmbedderInputTooLongException,
         EmbedderLoadException,
@@ -87,7 +84,6 @@ export 'src/runtime/native_hosts.dart'
         liteRtLmEmbeddingGpuAbis,
         liteRtLmEmbeddingGpuMeasured,
         liteRtLmEmbeddingGpuRefusedAbis,
-        liteRtLmEmbeddingGpuVisionAbis,
         liteRtLmNativeAbis;
 export 'src/api/conversation.dart'
     show
@@ -114,7 +110,6 @@ export 'src/runtime/conversation_handle.dart'
 export 'src/runtime/runtime_log.dart'
     show
         RuntimeLogLevel,
-        RuntimeLogSink,
         runtimeLog,
         runtimeLogLevelSetByApp,
         runtimeLogLevelSource,
@@ -133,7 +128,6 @@ export 'src/web/web_embedder.dart'
         LiteRtLmWebBackend,
         LiteRtLmWebEmbedder,
         LiteRtLmWebEmbedderConfig,
-        LiteRtLmWebEmbedderInfo,
         LiteRtLmWebEmbedding,
         LiteRtLmWebEmbeddingOptions,
         LiteRtLmWebEngine,
@@ -147,7 +141,6 @@ export 'src/web/web_embedder.dart'
         LiteRtLmWebRuntimeState,
         LiteRtLmWebText,
         liteRtLmWebAudioBackend,
-        requireLiteRtLmWebAudioEncoder,
         requireLiteRtLmWebAudioEncoderFor;
 export 'src/web/web_backend_ids.dart' show LiteRtLmWebBackendEnumError;
 export 'src/web/web_module_shim.dart'
@@ -156,11 +149,6 @@ export 'src/web/web_module_shim.dart'
         liteRtLmWebModuleShim,
         liteRtLmWebModuleShimLine;
 export 'src/web/web_runtime_version.dart'
-    show
-        liteRtLmWebModuleUrl,
-        liteRtLmWebRuntime,
-        liteRtLmWebRuntimeVersion,
-        webMediaPathMessage;
-export 'src/web/web_session_config.dart' show samplerTypeTopP, webSessionConfig;
-export 'src/web/web_tool_responses.dart'
-    show webToolResponseAsUserText, webToolResponseText;
+    show liteRtLmWebModuleUrl, liteRtLmWebRuntime, liteRtLmWebRuntimeVersion;
+export 'src/web/web_session_config.dart' show webSessionConfig;
+export 'src/web/web_tool_responses.dart' show webToolResponseAsUserText;

@@ -19,15 +19,12 @@ export 'src/web/engine_web.dart'
         Engine,
         createConversationWithDefault,
         createWebEngine,
-        webConversationMembers,
-        webEngineMembers;
+        webConversationMembers;
 export 'src/web/litert_lm_js.dart'
     show
         JsLiteRtLmConversation,
-        JsLiteRtLmEngine,
         awaitIfThenable,
         liteRtLmWebFetchedVersions,
         noteOtherWebRuntimeVersion,
         noteWebDeleteFailure;
 export 'src/web/web_conversation_handle.dart' show WebConversationHandle;
-export 'src/web/web_session.dart' show webResponsesMembers, webSessionMembers;

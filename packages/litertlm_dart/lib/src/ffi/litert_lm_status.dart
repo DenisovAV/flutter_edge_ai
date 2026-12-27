@@ -132,21 +132,6 @@ int readLiteRtLmSize(
   }
 }
 
-/// Calls a getter with an `int*` out-parameter.
-int readLiteRtLmInt(
-  String call,
-  int Function(Pointer<Int> out) get,
-  LiteRtLmLastError lastError,
-) {
-  final out = calloc<Int>();
-  try {
-    checkLiteRtLmStatus(call, get(out), lastError);
-    return out.value;
-  } finally {
-    calloc.free(out);
-  }
-}
-
 /// Calls a getter with a `double*` out-parameter.
 double readLiteRtLmDouble(
   String call,
@@ -154,21 +139,6 @@ double readLiteRtLmDouble(
   LiteRtLmLastError lastError,
 ) {
   final out = calloc<Double>();
-  try {
-    checkLiteRtLmStatus(call, get(out), lastError);
-    return out.value;
-  } finally {
-    calloc.free(out);
-  }
-}
-
-/// Calls a getter with a `float*` out-parameter.
-double readLiteRtLmFloat(
-  String call,
-  int Function(Pointer<Float> out) get,
-  LiteRtLmLastError lastError,
-) {
-  final out = calloc<Float>();
   try {
     checkLiteRtLmStatus(call, get(out), lastError);
     return out.value;

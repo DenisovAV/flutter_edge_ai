@@ -1,7 +1,7 @@
 import 'dart:convert';
 
-import 'package:litertlm_dart/src/ffi/litert_lm_client.dart';
 import 'package:litertlm_dart/src/ffi/thinking_context.dart';
+import 'package:litertlm_dart/src/runtime/send_options.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -14,7 +14,7 @@ void main() {
 
   test('native sends the same map as JSON', () {
     for (final on in [true, false]) {
-      expect(jsonDecode(thinkingExtraContext(on)), thinkingContext(on));
+      expect(jsonDecode(sendExtraContext(on, null)), thinkingContext(on));
     }
   });
 }

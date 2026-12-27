@@ -15,7 +15,6 @@ VirtualConversationHandle testVirtualHandle(
   toolsJson: null,
   sampling: const Sampler(temperature: 1, topK: 40, topP: 0.95, randomSeed: 1),
   samplingExplicit: false,
-  multimodalOrder: MediaOrder.imagesAudioText,
   filterChannelContent: false,
   toolCallsOf: nativeToolCalls,
   freshConversationEachTurn: freshConversationEachTurn,
@@ -45,4 +44,12 @@ playNativeConversations(LiteRtLmFfiClient client) {
       return send;
     };
   return (seeds: seeds, sends: sends);
+}
+
+/// A user turn of plain text, sent as the live paths send one: a message
+/// through [ConversationHandle.chatRawMessage], its raw chunks read as text.
+extension SendText on ConversationHandle {
+  Stream<String> sendText(String text) => chatRawMessage(
+    LiteRtLmFfiClient.buildMessageJson(text),
+  ).map(LiteRtLmFfiClient.extractTextFromResponse);
 }

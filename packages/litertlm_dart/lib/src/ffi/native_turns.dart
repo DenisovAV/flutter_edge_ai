@@ -33,13 +33,11 @@ class LiteRtLmTurnClosedException extends StateError {
 /// from its start until native has posted its end.
 class NativeTurn {
   final _ended = Completer<NativeTurnEnd>();
-  final _cancelRequested = Completer<void>();
   final _cancelIssued = Completer<void>();
 
   /// Completes once native has posted the end and, if [NativeTurns.release]
   /// was called meanwhile, the conversation has been deleted.
   Future<NativeTurnEnd> get ended => _ended.future;
-  Future<void> get cancellationRequested => _cancelRequested.future;
   Future<void> get cancellationIssued => _cancelIssued.future;
   bool get hasEnded => _ended.isCompleted;
 
@@ -163,9 +161,6 @@ class NativeTurns<C extends Object> {
     final turn = _running[conversation];
     if (turn != null) {
       turn.cancelRequested = true;
-      if (!turn._cancelRequested.isCompleted) {
-        turn._cancelRequested.complete();
-      }
       if (turn.nativeStartPending ||
           (serializeCancelWithNativeStart && turn.cancelSent)) {
         return;

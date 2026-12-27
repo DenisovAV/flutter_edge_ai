@@ -8,7 +8,6 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:meta/meta.dart' show visibleForTesting;
 
@@ -76,7 +75,6 @@ class RecoveringConversationHandle
     this.cloneByReplay = false,
     this.freshConversationEachTurn = false,
     this.windDownTimeout = _windDownTimeout,
-    this.mediaOrder = MediaOrder.imagesAudioText,
     List<Map<String, Object?>> history = const [],
   }) {
     _history.addAll(history);
@@ -122,9 +120,6 @@ class RecoveringConversationHandle
   /// Opens a conversation with this session's config, seeded with
   /// [messagesJson] when given.
   final Future<ConversationHandle> Function(String? messagesJson) reopen;
-
-  /// Where a rebuild puts each replayed message's images and audio.
-  final MediaOrder mediaOrder;
 
   /// Every turn so far, as the messages a rebuild replays.
   final List<Map<String, Object?>> _history = [];
@@ -292,12 +287,11 @@ class RecoveringConversationHandle
 
   /// Runs one turn on the live conversation, recovering it first if the
   /// previous turn was stopped, and records the turn for the next rebuild.
-  /// [raw] says whether [send] yields raw SDK JSON or plain text.
+  /// [send] yields raw SDK JSON.
   Stream<String> _turn(
     Map<String, Object?> message,
-    Stream<String> Function(ConversationHandle live) send, {
-    required bool raw,
-  }) async* {
+    Stream<String> Function(ConversationHandle live) send,
+  ) async* {
     if (_closed) throw StateError('Conversation handle is closed');
     final epoch = _stopEpoch;
     final previous = _turnDone;
@@ -381,12 +375,10 @@ class RecoveringConversationHandle
       _latestSent = true;
       _liveSent = true;
       await for (final chunk in send(_live)) {
-        final text = raw
-            ? LiteRtLmFfiClient.extractTextFromResponse(chunk)
-            : chunk;
+        final text = LiteRtLmFfiClient.extractTextFromResponse(chunk);
         if (text.isNotEmpty) streamed = true;
         if (!text.startsWith(thoughtChunkPrefix)) visible.write(text);
-        if (raw) rawReply.write(chunk);
+        rawReply.write(chunk);
         yield chunk;
       }
       finished = true;
@@ -565,64 +557,13 @@ class RecoveringConversationHandle
       cloneByReplay: cloneByReplay,
       freshConversationEachTurn: freshConversationEachTurn,
       windDownTimeout: windDownTimeout,
-      mediaOrder: mediaOrder,
       history: history,
       // A replayed clone has sent nothing yet, as after a rebuild.
     ).._liveSent = !cloneByReplay && _liveSent;
   });
 
-  /// The complete user message a rebuild replays, including media.
-  Map<String, Object?> _message(
-    String text,
-    List<Uint8List>? imageBytes,
-    Uint8List? audioBytes,
-  ) =>
-      jsonDecode(
-            LiteRtLmFfiClient.buildMessageJson(
-              text,
-              imagesBytes: imageBytes,
-              audioBytes: audioBytes,
-              order: mediaOrder,
-            ),
-          )
-          as Map<String, Object?>;
-
   @override
   Future<int?> tokenCount(String text) => _live.tokenCount(text);
-
-  @override
-  Stream<String> chat(
-    String text, {
-    List<Uint8List>? imageBytes,
-    Uint8List? audioBytes,
-    bool enableThinking = false,
-  }) => _turn(
-    _message(text, imageBytes, audioBytes),
-    (live) => live.chat(
-      text,
-      imageBytes: imageBytes,
-      audioBytes: audioBytes,
-      enableThinking: enableThinking,
-    ),
-    raw: false,
-  );
-
-  @override
-  Stream<String> chatRaw(
-    String text, {
-    List<Uint8List>? imageBytes,
-    Uint8List? audioBytes,
-    bool enableThinking = false,
-  }) => _turn(
-    _message(text, imageBytes, audioBytes),
-    (live) => live.chatRaw(
-      text,
-      imageBytes: imageBytes,
-      audioBytes: audioBytes,
-      enableThinking: enableThinking,
-    ),
-    raw: true,
-  );
 
   @override
   Stream<String> chatRawMessage(
@@ -636,7 +577,6 @@ class RecoveringConversationHandle
       enableThinking: enableThinking,
       options: options,
     ),
-    raw: true,
   );
 
   @override
@@ -709,7 +649,6 @@ class VirtualConversationHandle
     required this.toolsJson,
     required this.sampling,
     required this.samplingExplicit,
-    required this.multimodalOrder,
     required this.filterChannelContent,
     required this.toolCallsOf,
     this.maxOutputTokens,
@@ -733,7 +672,6 @@ class VirtualConversationHandle
   final String? toolsJson;
   final Sampler sampling;
   final bool samplingExplicit;
-  final MediaOrder multimodalOrder;
   final int? maxOutputTokens;
   final Constraint? constraint;
   final ConversationExtras extras;
@@ -772,11 +710,9 @@ class VirtualConversationHandle
 
   /// Drive one turn through the multiplexer, then record the sent [message]
   /// and the generated assistant reply so the NEXT turn replays them as
-  /// preface. [raw] decides what the caller gets per chunk (raw SDK JSON or its
-  /// text); history records the reply the same way either way.
+  /// preface. The caller gets each chunk as raw SDK JSON.
   Stream<String> _run(
     Map<String, Object?> message, {
-    required bool raw,
     bool enableThinking = false,
     SendOptions options = SendOptions.none,
   }) async* {
@@ -859,7 +795,7 @@ class VirtualConversationHandle
           assistantVisible.write(chunkText);
         }
         assistantRaw.write(rawChunk);
-        yield raw ? rawChunk : chunkText;
+        yield rawChunk;
       }
       // A stop ends the stream cleanly: a stopped turn that produced nothing
       // is not recorded (Rule A).
@@ -898,61 +834,15 @@ class VirtualConversationHandle
   }
 
   @override
-  Stream<String> chat(
-    String text, {
-    List<Uint8List>? imageBytes,
-    Uint8List? audioBytes,
-    bool enableThinking = false,
-  }) {
-    _latestStarted = false;
-    return _run(
-      _userMessage(text, imageBytes, audioBytes),
-      raw: false,
-      enableThinking: enableThinking,
-    );
-  }
-
-  @override
-  Stream<String> chatRaw(
-    String text, {
-    List<Uint8List>? imageBytes,
-    Uint8List? audioBytes,
-    bool enableThinking = false,
-  }) {
-    _latestStarted = false;
-    return _run(
-      _userMessage(text, imageBytes, audioBytes),
-      raw: true,
-      enableThinking: enableThinking,
-    );
-  }
-
-  @override
   Stream<String> chatRawMessage(
     String messageJson, {
     bool enableThinking = false,
     SendOptions options = SendOptions.none,
   }) => _run(
     jsonDecode(messageJson) as Map<String, Object?>,
-    raw: true,
     enableThinking: enableThinking,
     options: options,
   );
-
-  Map<String, Object?> _userMessage(
-    String text,
-    List<Uint8List>? imageBytes,
-    Uint8List? audioBytes,
-  ) =>
-      jsonDecode(
-            LiteRtLmFfiClient.buildMessageJson(
-              text,
-              imagesBytes: imageBytes,
-              audioBytes: audioBytes,
-              order: multimodalOrder,
-            ),
-          )
-          as Map<String, Object?>;
 
   @override
   void cancelGeneration() {
@@ -1020,7 +910,6 @@ class VirtualConversationHandle
       toolsJson: toolsJson,
       sampling: sampling,
       samplingExplicit: samplingExplicit,
-      multimodalOrder: multimodalOrder,
       filterChannelContent: filterChannelContent,
       toolCallsOf: toolCallsOf,
       maxOutputTokens: maxOutputTokens,

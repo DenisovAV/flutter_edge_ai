@@ -149,31 +149,4 @@ hooks:
       );
     });
   });
-
-  group('HookDefines', () {
-    HookDefines defines({Map<String, Object?> current = const {}}) =>
-        HookDefines(
-          current: (key) => current[key],
-          currentPath: (key) => switch (current[key]) {
-            final String path => Uri.file('/app/$path'),
-            _ => null,
-          },
-        );
-
-    test('reads the current key', () {
-      final d = defines(current: {'qualcomm_npu': false});
-      expect(d['qualcomm_npu'], isFalse);
-      expect(d.packageOf('qualcomm_npu'), 'litertlm_dart');
-    });
-
-    test('a key that is not set is null', () {
-      expect(defines()['mediatek_npu'], isNull);
-      expect(defines().path('qualcomm_npu_aar'), isNull);
-    });
-
-    test('a path resolves against the pubspec that set it', () {
-      final d = defines(current: {'qualcomm_npu_aar': 'mine.aar'});
-      expect(d.path('qualcomm_npu_aar'), Uri.file('/app/mine.aar'));
-    });
-  });
 }

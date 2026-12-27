@@ -29,7 +29,7 @@ void main() {
 
     // A streams one chunk, its consumer pauses, and it is stopped: native
     // ends it, but the paused turn cannot reach its end.
-    final a = handle.chat('one').listen(null);
+    final a = handle.sendText('one').listen(null);
     await Future<void>.delayed(Duration.zero);
     // Paused before its chunk arrives: the turn yields it and stays parked
     // on that `yield`, unable to reach its end.
@@ -40,7 +40,7 @@ void main() {
     sends.single.cancelled();
 
     // B gives A its bounded wind-down, then takes the conversation.
-    final b = handle.chat('two').join();
+    final b = handle.sendText('two').join();
     for (var i = 0; sends.length < 2 && i < 200; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
@@ -56,7 +56,7 @@ void main() {
     sends.last.cancelled();
     expect(await b, '');
 
-    final c = handle.chat('three').join();
+    final c = handle.sendText('three').join();
     for (var i = 0; sends.length < 3 && i < 200; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
@@ -112,7 +112,7 @@ void main() {
       ],
     });
 
-    final a = handle.chat('one').listen(null);
+    final a = handle.sendText('one').listen(null);
     await Future<void>.delayed(Duration.zero);
     a.pause();
     sends.single.chunk(reply('o'));
@@ -121,7 +121,7 @@ void main() {
     sends.single.cancelled();
 
     final bText = <String>[];
-    final b = handle.chat('two').listen(bText.add);
+    final b = handle.sendText('two').listen(bText.add);
     for (var i = 0; sends.length < 2 && i < 200; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }

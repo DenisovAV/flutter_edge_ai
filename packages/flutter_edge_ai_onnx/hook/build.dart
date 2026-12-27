@@ -1,9 +1,9 @@
 // Native Assets hook for the ORT-GenAI text-generation arm (hardened plan
-// Phase 3, Task 4). Modeled on `flutter_edge_ai_litertlm/hook/build.dart`
+// Phase 3, Task 4). Modeled on `litertlm_dart/hook/build.dart`
 // (fetch → sha256 → extract → CodeAsset; marker/self-heal; Apple-only
 // `stage()`), but sources from **Microsoft's own GitHub releases** — two
 // separate repos, NOT the `native-vX` tag this repo publishes for LiteRT-LM
-// — so it does not reuse `_NativeBundle`'s tag-based URL construction.
+// — so it does not reuse that hook's tag-based URL construction.
 // Two archives are ours, on this repository's releases: the Android
 // ORT-GenAI build (`native/build_genai_android.sh`) and the iOS ONNX Runtime
 // (`native/build_ort_ios.sh`). Microsoft's own archives also list this

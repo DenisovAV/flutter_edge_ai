@@ -24,155 +24,81 @@ const _packageName = 'litertlm_dart';
 
 /// This build's defines: `hooks.user_defines.litertlm_dart` (a define left
 /// under the old key fails the build, legacy_user_defines.dart).
-late HookDefines _defines;
+late HookInputUserDefines _defines;
 
-// ============================================================================
-// Native bundles
-// ============================================================================
+/// Whether the boolean define [define] is on ([readBoolUserDefine]).
+bool _flag(String define) => readBoolUserDefine(_defines[define], define);
 
-/// One unit of "fetch a tarball per platform from a GitHub Release, verify
-/// SHA256, extract, register the dylibs as CodeAssets": LiteRT-LM.
-class _NativeBundle {
-  /// Filesystem namespace under [_cacheBaseDir] (`litertlm`).
-  final String namespace;
-
-  /// Release tag suffix, after [releaseTagPrefix].
-  final String version;
-
-  /// Prefix of the GitHub Release tag: full tag = `$releaseTagPrefix$version`.
-  final String releaseTagPrefix;
-
-  /// Prefix of each platform archive: full name = `$archivePrefix-$dirName.tar.gz`.
-  final String archivePrefix;
-
-  /// SHA256 of each archive, keyed by full archive filename
-  /// (e.g. `litertlm-linux_x86_64.tar.gz`).
-  final Map<String, String> checksums;
-
-  /// Name of the main shared library to register as a CodeAsset (e.g.
-  /// `LiteRtLm`). Platform-appropriate extension is added
-  /// via [_dylibFileName].
-  final String mainLibName;
-
-  /// Companion libraries to register alongside [mainLibName], each where
-  /// the archive carries it: the Linux/Windows runtime, WebGPU accelerator
-  /// and Dawn.
-  final List<String> companions;
-
-  /// Additional libraries to register on Windows only (no `lib` prefix).
-  /// LiteRT: lib-prefixed copies for PE imports + DXC runtime + Intel NPU
-  /// dispatch.
-  final List<String> windowsExtraLibs;
-
-  /// Android-only libraries this bundle owns (no `lib` prefix, `.so` suffix
-  /// added automatically). LiteRT: the Qualcomm NPU stack. Registered by the
-  /// opt-in flag, never by presence (see _registerQualcommNpu); the list
-  /// itself also drives the flat-cache cleanup.
-  final List<String> androidExtraLibs;
-
-  /// Linux-only libraries this bundle owns (only the arm64 tarball carries
-  /// them). LiteRT: the Qualcomm dispatch and our `libcdsprpc.so` shim.
-  /// Registered by the opt-in flag, never by presence (see
-  /// _registerQualcommNpuLinux); the list also drives the flat-cache cleanup.
-  final List<String> linuxExtraLibs;
-
-  /// When `true`, per-platform subdirectories live directly under
-  /// [_cacheBaseDir] (`<cacheBase>/macos_arm64/...`). When `false`, they live
-  /// under a per-bundle namespace (`<cacheBase>/<namespace>/macos_arm64/...`).
-  ///
-  /// LiteRT uses flat=true: one directory per release tag
-  /// ([cacheRoot]). Any new bundle must use flat=false to avoid colliding
-  /// with LiteRT files.
-  final bool useFlatLayout;
-
-  const _NativeBundle({
-    required this.namespace,
-    required this.version,
-    required this.releaseTagPrefix,
-    required this.archivePrefix,
-    required this.checksums,
-    required this.mainLibName,
-    this.companions = const [],
-    this.windowsExtraLibs = const [],
-    this.androidExtraLibs = const [],
-    this.linuxExtraLibs = const [],
-    this.useFlatLayout = false,
-  });
-
-  String get releaseTag => '$releaseTagPrefix$version';
-  String get releaseBase =>
-      'https://github.com/DenisovAV/flutter_edge_ai/releases/download/$releaseTag';
-
-  /// Directory containing this bundle's per-platform subdirectories:
-  /// `<cacheBase>/<releaseTag>/` for the flat layout (libLiteRtLm), the
-  /// `<cacheBase>/<namespace>/` subdir for a namespaced bundle; `<cacheBase>`
-  /// is `…/litertlm_dart/native`.
-  Directory cacheRoot() => useFlatLayout
-      ? Directory('${_cacheBaseDir().path}/$releaseTag')
-      : Directory('${_cacheBaseDir().path}/$namespace');
-
-  String archiveName(String dirName) => '$archivePrefix-$dirName.tar.gz';
+/// [define]'s value as a path, resolved against the pubspec that set it; a
+/// value that is not a string fails the build.
+Uri? _pathDefine(String define) {
+  final raw = _defines[define];
+  if (raw != null && raw is! String) {
+    throw FormatException(
+      'hooks.user_defines.$_packageName.$define must be a path string',
+    );
+  }
+  return _defines.path(define);
 }
 
-/// LiteRT-LM and its companions, from this package's native release
-/// ([liteRtLmNativeVersion]; what each release carries is in its GitHub
-/// release notes).
-final _litertlmBundle = _NativeBundle(
-  namespace: 'litertlm',
-  version: liteRtLmNativeVersion,
-  releaseTagPrefix: 'native-v',
-  archivePrefix: 'litertlm',
-  mainLibName: 'LiteRtLm',
-  // One directory per release tag, so two tags never share files.
-  useFlatLayout: true,
-  // The sums of the assets GitHub serves, equal to the release's
-  // `checksums_litertlm.txt`. What each archive must and must not carry is
-  // gated by native/litert_lm/verify_tarball_manifest.sh.
-  checksums: {
-    'litertlm-linux_x86_64.tar.gz':
-        '91680ad7c7f795b4315ba974fe1143f7784364559ea7ca64599e882281f5135d',
-    'litertlm-linux_arm64.tar.gz':
-        '51cd2060b536adec744a04e33b52fdbead09806db9699a9521308f2b0beb0e19',
-    'litertlm-windows_x86_64.tar.gz':
-        '9c43703f0a2c6d85717c70488ba69917aa1c11eacea476fb438d779554e0e30b',
-    'litertlm-macos_arm64.tar.gz':
-        '82450363fb74b90a059e26d5c55057cbcad08699ddc9a1d7a946369dbd50e1fb',
-    'litertlm-ios_arm64.tar.gz':
-        '7946657e140cc07496c36320e9442b9d764abf3b8bcfdec78063fa80c3ca58ae',
-    'litertlm-ios_sim_arm64.tar.gz':
-        'c191b68530f60629a8c2c3ad306bfa16b21fdd5fa03cbf51d5c1f37e023b7838',
-    'litertlm-android_arm64.tar.gz':
-        'f18931335a7ccb45f4e4a39de1e9b49f8b8c4c5ecea06244a61bfb395d9256eb',
-  },
-  // macOS and iOS carry none: the Metal accelerator is inside libLiteRtLm.
-  companions: [
-    'LiteRtWebGpuAccelerator', // Linux/Windows GPU (WebGPU → Vulkan/DX12)
-    'LiteRt', // Linux/Windows core runtime
-    'webgpu_dawn', // Linux/Windows Dawn WebGPU
-  ],
-  // LiteRtLm.dll imports its companions under their original names with a
-  // `lib` prefix, which Native Assets does not use on Windows, so both names
-  // are registered. Plus the DirectX shader compiler (WebGPU on D3D12) and the
-  // Intel NPU stack.
-  windowsExtraLibs: [
-    'libLiteRt',
-    'libLiteRtWebGpuAccelerator',
-    'dxil',
-    'dxcompiler',
-    // One set with the Windows workflow's `$ovWanted`: see intelNpuLibs.
-    ...intelNpuLibs,
-  ],
-  // Registered only for apps that set `qualcomm_npu: true`
-  // (_registerQualcommNpu): the dispatch from this bundle, the QNN runtime
-  // from Qualcomm's Maven artifact.
-  androidExtraLibs: qualcommNpuLibs,
-  // Linux arm64, behind the same define: the dispatch and our libcdsprpc.so
-  // shim; the QNN runtime from Qualcomm's QAIRT SDK zip
-  // (_registerQualcommNpuLinux).
-  linuxExtraLibs: [qualcommDispatchLib, cdsprpcShimLib],
-);
+// ============================================================================
+// The native release
+// ============================================================================
 
-final _bundles = [_litertlmBundle];
+// LiteRT-LM and its companions, from this package's native release
+// ([liteRtLmNativeReleaseTag]; what each release carries is in its GitHub
+// release notes), one archive per platform directory:
+// `litertlm-<dirName>.tar.gz`.
+
+const _releaseBase =
+    'https://github.com/DenisovAV/flutter_edge_ai/releases/download/$liteRtLmNativeReleaseTag';
+
+/// The sums of the assets GitHub serves, equal to the release's
+/// `checksums_litertlm.txt`. What each archive must and must not carry is
+/// gated by native/litert_lm/verify_tarball_manifest.sh.
+const _checksums = {
+  'litertlm-linux_x86_64.tar.gz':
+      '91680ad7c7f795b4315ba974fe1143f7784364559ea7ca64599e882281f5135d',
+  'litertlm-linux_arm64.tar.gz':
+      '51cd2060b536adec744a04e33b52fdbead09806db9699a9521308f2b0beb0e19',
+  'litertlm-windows_x86_64.tar.gz':
+      '9c43703f0a2c6d85717c70488ba69917aa1c11eacea476fb438d779554e0e30b',
+  'litertlm-macos_arm64.tar.gz':
+      '82450363fb74b90a059e26d5c55057cbcad08699ddc9a1d7a946369dbd50e1fb',
+  'litertlm-ios_arm64.tar.gz':
+      '7946657e140cc07496c36320e9442b9d764abf3b8bcfdec78063fa80c3ca58ae',
+  'litertlm-ios_sim_arm64.tar.gz':
+      'c191b68530f60629a8c2c3ad306bfa16b21fdd5fa03cbf51d5c1f37e023b7838',
+  'litertlm-android_arm64.tar.gz':
+      'f18931335a7ccb45f4e4a39de1e9b49f8b8c4c5ecea06244a61bfb395d9256eb',
+};
+
+String _archiveName(String dirName) => 'litertlm-$dirName.tar.gz';
+
+/// The main library, registered with StreamProxy on every platform.
+const _mainLibName = 'LiteRtLm';
+
+/// Registered beside [_mainLibName] where the archive carries them (Linux and
+/// Windows). macOS and iOS carry none: the Metal accelerator is inside
+/// libLiteRtLm.
+const _companions = [
+  'LiteRtWebGpuAccelerator', // Linux/Windows GPU (WebGPU → Vulkan/DX12)
+  'LiteRt', // Linux/Windows core runtime
+  'webgpu_dawn', // Linux/Windows Dawn WebGPU
+];
+
+/// Windows only. LiteRtLm.dll imports its companions under their original
+/// names with a `lib` prefix, which Native Assets does not use on Windows, so
+/// both names are registered. Plus the DirectX shader compiler (WebGPU on
+/// D3D12) and the Intel NPU stack.
+const _windowsExtraLibs = [
+  'libLiteRt',
+  'libLiteRtWebGpuAccelerator',
+  'dxil',
+  'dxcompiler',
+  // One set with the Windows workflow's `$ovWanted`: see intelNpuLibs.
+  ...intelNpuLibs,
+];
 
 // ============================================================================
 // Per-platform name resolution
@@ -213,11 +139,9 @@ String? _prebuiltDirName(OS os, Architecture arch, {IOSSdk? iOSSdk}) {
 // Cache layout
 // ============================================================================
 
-/// Platform-appropriate base directory for all native caches. Per-bundle
-/// subdirectories live underneath (e.g. `<cacheBase>/litertlm/macos_arm64/`).
-///
-/// The LiteRT-LM bundle lives one level down, per release tag
-/// ([_NativeBundle.cacheRoot]); the NPU runtimes' caches beside it.
+/// Platform-appropriate base directory for all native caches: the release's
+/// archives one level down, per release tag ([_cacheRoot]); the NPU runtimes'
+/// caches beside it.
 Directory _cacheBaseDir() => Directory(_cacheBasePath('litertlm_dart'));
 
 /// `<the OS's per-user cache>/<name>/native`.
@@ -232,6 +156,11 @@ String _cacheBasePath(String name) {
   if (Platform.isMacOS) return '$home/Library/Caches/$name/native';
   return '$home/.cache/$name/native';
 }
+
+/// The per-platform directories of the native release: one directory per
+/// release tag, so two tags never share files.
+Directory _cacheRoot() =>
+    Directory('${_cacheBaseDir().path}/$liteRtLmNativeReleaseTag');
 
 // ============================================================================
 // Dynamic-library file naming
@@ -248,50 +177,30 @@ String _dylibFileName(OS os, String name) {
   };
 }
 
-bool _hasMainLib(Directory dir, _NativeBundle bundle, OS os) {
-  if (!dir.existsSync()) return false;
-  final fileName = _dylibFileName(os, bundle.mainLibName);
-  return File('${dir.path}/$fileName').existsSync();
-}
-
-/// Package-relative local prebuilt directory for [bundle] on [dirName].
-///
-/// LiteRT keeps the historical `native/litert_lm/`; new bundles use
-/// `native/<namespace>/`.
-String _localPrebuiltPath(_NativeBundle bundle, String dirName) =>
-    bundle.namespace == 'litertlm'
-    ? 'native/litert_lm/prebuilt/$dirName/'
-    : 'native/${bundle.namespace}/prebuilt/$dirName/';
+/// Package-relative local prebuilt directory for [dirName].
+String _localPrebuiltPath(String dirName) =>
+    'native/litert_lm/prebuilt/$dirName/';
 
 /// Try to resolve libs from a directory. Search order:
-///   1. local `native/<bundle-namespace>/prebuilt/<dirName>/` inside the
-///      package — useful for in-tree development — when it holds every
-///      library of [_overrideFiles]; one that exists without them all fails
-///      the build.
-///   2. cached `<cacheRoot>/<dirName>/` ([_NativeBundle.cacheRoot]) from a
-///      previous `_downloadAndExtract`.
-Directory? _resolveLibDir(
-  _NativeBundle bundle,
-  String dirName,
-  Uri packageRoot,
-  OS os,
-) {
-  // Local prebuilts use a per-bundle directory layout under `native/`.
-  // LiteRT historically uses `native/litert_lm/prebuilt/`. For new bundles
-  // we use `native/<namespace>/prebuilt/`.
+///   1. local `native/litert_lm/prebuilt/<dirName>/` inside the package —
+///      useful for in-tree development — when it holds every library of
+///      [_overrideFiles]; one that exists without them all fails the build.
+///   2. cached `<cacheRoot>/<dirName>/` ([_cacheRoot]) from a previous
+///      `_downloadAndExtract`, when it holds the main library.
+Directory? _resolveLibDir(String dirName, Uri packageRoot, OS os) {
   final localDir = Directory.fromUri(
-    packageRoot.resolve(_localPrebuiltPath(bundle, dirName)),
+    packageRoot.resolve(_localPrebuiltPath(dirName)),
   );
-  if (requireCompleteOverride(
-    _packageName,
-    localDir,
-    _overrideFiles(bundle, os),
-  )) {
+  if (requireCompleteOverride(_packageName, localDir, _overrideFiles(os))) {
     return localDir;
   }
 
-  final cacheDir = Directory('${bundle.cacheRoot().path}/$dirName');
-  if (_hasMainLib(cacheDir, bundle, os)) return cacheDir;
+  final cacheDir = Directory('${_cacheRoot().path}/$dirName');
+  if (File(
+    '${cacheDir.path}/${_dylibFileName(os, _mainLibName)}',
+  ).existsSync()) {
+    return cacheDir;
+  }
 
   return null;
 }
@@ -301,12 +210,12 @@ Directory? _resolveLibDir(
 /// StreamProxy everywhere, the LiteRT runtime, accelerator and Dawn on Linux
 /// and Windows, and the Windows extras. The NPU stacks an app opts into are
 /// checked where they are registered.
-List<String> _overrideFiles(_NativeBundle bundle, OS os) => [
+List<String> _overrideFiles(OS os) => [
   for (final name in [
-    bundle.mainLibName,
+    _mainLibName,
     'StreamProxy',
-    if (os == OS.linux || os == OS.windows) ...bundle.companions,
-    if (os == OS.windows) ...bundle.windowsExtraLibs,
+    if (os == OS.linux || os == OS.windows) ..._companions,
+    if (os == OS.windows) ..._windowsExtraLibs,
   ])
     _dylibFileName(os, name),
 ];
@@ -315,12 +224,11 @@ List<String> _overrideFiles(_NativeBundle bundle, OS os) => [
 // Download + verify + extract
 // ============================================================================
 
-Future<Directory?> _downloadAndExtract(
-  _NativeBundle bundle,
-  String dirName,
-) async {
-  final archiveName = bundle.archiveName(dirName);
-  final expectedChecksum = bundle.checksums[archiveName];
+// Not downloadVerified (download.dart): its retries, timeouts and error texts
+// differ from the ones this download has always given.
+Future<Directory?> _downloadAndExtract(String dirName) async {
+  final archiveName = _archiveName(dirName);
+  final expectedChecksum = _checksums[archiveName];
   if (expectedChecksum == null) {
     // No checksum registered — the ONLY legitimate reason this function
     // returns null. Mirrors LiteRT-LM's behaviour for targets we ship nothing
@@ -335,7 +243,7 @@ Future<Directory?> _downloadAndExtract(
     return null;
   }
 
-  final cacheRoot = bundle.cacheRoot();
+  final cacheRoot = _cacheRoot();
   final targetDir = Directory('${cacheRoot.path}/$dirName');
   final archiveFile = File('${cacheRoot.path}/$archiveName');
 
@@ -344,9 +252,9 @@ Future<Directory?> _downloadAndExtract(
       cacheRoot.createSync(recursive: true);
     }
 
-    final url = '${bundle.releaseBase}/$archiveName';
+    final url = '$_releaseBase/$archiveName';
     stderr.writeln(
-      'litertlm_dart: Downloading ${bundle.namespace} native libs from $url ...',
+      'litertlm_dart: Downloading litertlm native libs from $url ...',
     );
 
     final client = HttpClient();
@@ -355,11 +263,11 @@ Future<Directory?> _downloadAndExtract(
       final response = await request.close();
       if (response.statusCode != 200) {
         throw StateError(
-          'litertlm_dart: could not download ${bundle.namespace} native libs '
+          'litertlm_dart: could not download litertlm native libs '
           'for $dirName — HTTP ${response.statusCode} from $url.\n'
           'This platform HAS a registered checksum, so the archive is expected '
           'to exist. Check network access to github.com, or that release tag '
-          '"${bundle.releaseTag}" still carries $archiveName.',
+          '"$liteRtLmNativeReleaseTag" still carries $archiveName.',
         );
       }
       final sink = archiveFile.openWrite();
@@ -382,8 +290,8 @@ Future<Directory?> _downloadAndExtract(
         'litertlm_dart: CHECKSUM MISMATCH for $archiveName.\n'
         '  expected $expectedChecksum\n'
         '  actual   $actualChecksum\n'
-        'The archive served by ${bundle.releaseBase} does not match what '
-        '${bundle.namespace} ${bundle.version} was pinned to. Re-run to rule '
+        'The archive served by $_releaseBase does not match what '
+        'litertlm $liteRtLmNativeVersion was pinned to. Re-run to rule '
         'out a corrupt transfer; if it persists, the release asset was '
         'replaced after publication and the pin can no longer be satisfied — '
         'do NOT work around it by clearing the checksum.',
@@ -407,7 +315,7 @@ Future<Directory?> _downloadAndExtract(
       if (result.exitCode != 0) {
         throw StateError(
           'litertlm_dart: could not extract $archiveName for '
-          '${bundle.namespace} — tar exited ${result.exitCode}.\n'
+          'litertlm — tar exited ${result.exitCode}.\n'
           '${result.stderr}\n'
           'The download and its checksum both passed, so this is local: '
           'disk space or permissions. (A MISSING tar cannot reach this branch '
@@ -421,9 +329,7 @@ Future<Directory?> _downloadAndExtract(
       if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);
     }
     archiveFile.deleteSync();
-    stderr.writeln(
-      'litertlm_dart: ${bundle.namespace} libs cached to ${targetDir.path}',
-    );
+    stderr.writeln('litertlm_dart: litertlm libs cached to ${targetDir.path}');
     return targetDir;
   } on StateError {
     // Already carries a crafted message — clean up and let it through.
@@ -437,12 +343,12 @@ Future<Directory?> _downloadAndExtract(
     // all cover rarer cases than this one.
     if (archiveFile.existsSync()) archiveFile.deleteSync();
     throw StateError(
-      'litertlm_dart: could not fetch ${bundle.namespace} native libs for '
+      'litertlm_dart: could not fetch litertlm native libs for '
       '$dirName.\n'
       '  $e\n'
       'This platform is supported, so the build cannot continue without them.\n'
       '  - No network / restricted egress? The archives come from '
-      'github.com/DenisovAV/flutter_edge_ai/releases (tag ${bundle.releaseTag}), '
+      'github.com/DenisovAV/flutter_edge_ai/releases (tag $liteRtLmNativeReleaseTag), '
       'not from pub.dev, so mirroring pub is not enough.\n'
       '  - Transient (GitHub 5xx or 429)? Re-run; there is no retry here.\n'
       '  - Working on the plugin itself? A complete '
@@ -452,22 +358,24 @@ Future<Directory?> _downloadAndExtract(
 }
 
 // ============================================================================
-// Per-bundle processing — register CodeAssets from resolved libDir
+// Register CodeAssets from the resolved libDir
 // ============================================================================
 
-Future<void> _processBundle({
-  required _NativeBundle bundle,
+/// Registers [file], staged ([_registerNativeLibs]' `stage`), as the code
+/// asset [name] (`src/native/<library>`).
+typedef _Register = void Function({required String name, required Uri file});
+
+Future<void> _registerNativeLibs({
   required BuildInput input,
   required BuildOutputBuilder output,
   required OS os,
   required String dirName,
 }) async {
-  // Skip the bundle entirely if it has no checksum for this platform.
-  // The skip is
+  // Skip entirely if there is no checksum for this platform. The skip is
   // non-fatal on purpose, so an app that uses another engine still builds; only
   // Windows ARM64 says so (see `missingArchiveNotice`, #326).
-  final archiveName = bundle.archiveName(dirName);
-  if (!bundle.checksums.containsKey(archiveName)) {
+  final archiveName = _archiveName(dirName);
+  if (!_checksums.containsKey(archiveName)) {
     final notice = missingArchiveNotice(
       packageName: _packageName,
       dirName: dirName,
@@ -480,22 +388,22 @@ Future<void> _processBundle({
   // One directory per release tag, so no other version shares it, and an
   // extract lands by an atomic rename: a directory there is complete.
 
-  var libDir = _resolveLibDir(bundle, dirName, input.packageRoot, os);
-  libDir ??= await _downloadAndExtract(bundle, dirName);
+  var libDir = _resolveLibDir(dirName, input.packageRoot, os);
+  libDir ??= await _downloadAndExtract(dirName);
   // Null now means one thing only: no checksum registered for this platform,
   // i.e. we ship nothing for it on purpose. Every real failure throws.
   if (libDir == null) return;
 
   final prebuiltDir = libDir.uri;
-  final mainFileName = _dylibFileName(os, bundle.mainLibName);
+  final mainFileName = _dylibFileName(os, _mainLibName);
   final mainFileUri = prebuiltDir.resolve(mainFileName);
   if (!File.fromUri(mainFileUri).existsSync()) {
     // We got a directory — from the cache, a local prebuilt, or a verified
-    // download — and the one library the bundle exists to deliver is not in
+    // download — and the one library the release exists to deliver is not in
     // it. Returning here registered no CodeAsset and reported success, so a
     // half-populated cache shipped as a working build.
     throw StateError(
-      'litertlm_dart: ${bundle.namespace} $dirName resolved to '
+      'litertlm_dart: litertlm $dirName resolved to '
       '${prebuiltDir.toFilePath()} but $mainFileName is missing from it.\n'
       'The directory is present but incomplete — most often a cache left over '
       'from an interrupted extract. Delete it, then `flutter clean` and build '
@@ -530,64 +438,38 @@ Future<void> _processBundle({
     return destUri;
   }
 
-  final mainStaged = stage(mainFileUri);
-  output.assets.code.add(
-    CodeAsset(
-      package: _packageName,
-      name: 'src/native/${bundle.mainLibName}',
-      linkMode: DynamicLoadingBundled(),
-      file: mainStaged,
-    ),
-  );
-
-  // StreamProxy companion (LiteRT only — a tiny C lib that copies callback
-  // strings to heap). Lives in the same tarball, registered by convention.
-  // Other bundles can ignore it by simply not shipping a `StreamProxy.*` file.
-  final proxyFileName = _dylibFileName(os, 'StreamProxy');
-  final proxyFileUri = prebuiltDir.resolve(proxyFileName);
-  if (File.fromUri(proxyFileUri).existsSync()) {
-    output.assets.code.add(
-      CodeAsset(
-        package: _packageName,
-        name: 'src/native/StreamProxy',
-        linkMode: DynamicLoadingBundled(),
-        file: stage(proxyFileUri),
-      ),
-    );
-  }
-
-  // Companion libraries (Linux/Windows runtime, accelerator, Dawn).
-  for (final name in bundle.companions) {
-    final fileUri = prebuiltDir.resolve(_dylibFileName(os, name));
-    if (File.fromUri(fileUri).existsSync()) {
+  void register({required String name, required Uri file}) =>
       output.assets.code.add(
         CodeAsset(
           package: _packageName,
-          name: 'src/native/$name',
+          name: name,
           linkMode: DynamicLoadingBundled(),
-          file: stage(fileUri),
+          file: stage(file),
         ),
       );
+
+  /// Registers [name] from the release directory when it is there.
+  void registerIfPresent(String name) {
+    final file = prebuiltDir.resolve(_dylibFileName(os, name));
+    if (File.fromUri(file).existsSync()) {
+      register(name: 'src/native/$name', file: file);
     }
   }
 
-  // Windows-only extras (lib-prefixed companions for PE imports, DXC, NPU).
-  if (os == OS.windows) {
-    for (final name in bundle.windowsExtraLibs) {
-      final fileName = _dylibFileName(os, name);
-      final fileUri = prebuiltDir.resolve(fileName);
-      if (File.fromUri(fileUri).existsSync()) {
-        output.assets.code.add(
-          CodeAsset(
-            package: _packageName,
-            name: 'src/native/$name',
-            linkMode: DynamicLoadingBundled(),
-            file: stage(fileUri),
-          ),
-        );
-      }
-    }
+  register(name: 'src/native/$_mainLibName', file: mainFileUri);
+
+  // StreamProxy companion — a tiny C lib that copies callback strings to
+  // heap. Lives in the same tarball, registered by convention.
+  final proxyFileUri = prebuiltDir.resolve(_dylibFileName(os, 'StreamProxy'));
+  if (File.fromUri(proxyFileUri).existsSync()) {
+    register(name: 'src/native/StreamProxy', file: proxyFileUri);
   }
+
+  // Companion libraries (Linux/Windows runtime, accelerator, Dawn).
+  _companions.forEach(registerIfPresent);
+
+  // Windows-only extras (lib-prefixed companions for PE imports, DXC, NPU).
+  if (os == OS.windows) _windowsExtraLibs.forEach(registerIfPresent);
 
   // The NPU stack of each vendor of this target (NpuStack.abis), the same
   // table the runtime chooses a vendor from. The ABI string is Abi.current()'s
@@ -603,14 +485,7 @@ Future<void> _processBundle({
   for (final vendor in NpuStack.values) {
     if (!vendor.abis.any((abi) => abi.startsWith('${os.name}_'))) continue;
     final define = npuUserDefine(vendor);
-    if (define != null &&
-        !readBoolUserDefine(
-          _defines[define],
-          define,
-          package: _defines.packageOf(define),
-        )) {
-      continue;
-    }
+    if (define != null && !_flag(define)) continue;
     if (!vendor.abis.contains(targetAbi)) {
       // Set by an app that also builds this OS where the vendor has an NPU
       // (Linux x64 next to Linux arm64): said, instead of failing the build.
@@ -624,29 +499,26 @@ Future<void> _processBundle({
     }
     switch (vendor) {
       case NpuStack.qualcomm when os == OS.android:
-        if (bundle.androidExtraLibs.isEmpty) break;
         await _registerQualcommNpu(
           input: input,
           output: output,
           prebuiltDir: prebuiltDir,
-          stage: stage,
+          register: register,
         );
       case NpuStack.qualcomm when os == OS.linux:
-        if (bundle.linuxExtraLibs.isEmpty) break;
         await _registerQualcommNpuLinux(
           input: input,
           output: output,
           prebuiltDir: prebuiltDir,
-          stage: stage,
+          register: register,
         );
       case NpuStack.qualcomm:
         throw StateError('NpuStack.qualcomm has no stack for $targetAbi');
       case NpuStack.googleTensor when os == OS.android:
         _registerBundledNpuStack(
           vendor: vendor,
-          output: output,
           prebuiltDir: prebuiltDir,
-          stage: stage,
+          register: register,
         );
       case NpuStack.googleTensor:
         throw StateError('NpuStack.googleTensor has no stack for $targetAbi');
@@ -657,24 +529,23 @@ Future<void> _processBundle({
           input: input,
           output: output,
           prebuiltDir: prebuiltDir,
-          stage: stage,
+          register: register,
         );
       case NpuStack.mediatek:
         throw StateError('NpuStack.mediatek has no stack for $targetAbi');
-      // In every Windows x64 build, through windowsExtraLibs above.
+      // In every Windows x64 build, through _windowsExtraLibs above.
       case NpuStack.intel:
         break;
       // Experimental. In every macOS arm64 build, from the native archive.
       case NpuStack.appleCoreAi when os == OS.macOS:
         _registerAppleCoreAiDispatch(
-          output: output,
           prebuiltDir: prebuiltDir,
           localPrebuilt:
               prebuiltDir ==
               Directory.fromUri(
-                input.packageRoot.resolve(_localPrebuiltPath(bundle, dirName)),
+                input.packageRoot.resolve(_localPrebuiltPath(dirName)),
               ).uri,
-          stage: stage,
+          register: register,
         );
       case NpuStack.appleCoreAi:
         throw StateError('NpuStack.appleCoreAi has no stack for $targetAbi');
@@ -685,9 +556,8 @@ Future<void> _processBundle({
         await _registerNvidiaNpu(
           input: input,
           output: output,
-          bundle: bundle,
           targetAbi: targetAbi,
-          stage: stage,
+          register: register,
         );
       case NpuStack.nvidiaTensorRtRtx:
         throw StateError(
@@ -698,17 +568,13 @@ Future<void> _processBundle({
 
   // Google's GPU_ARTISAN library, for an app that asked for it: bundled by
   // the flag, never because a cache holds it.
-  if (readBoolUserDefine(
-    _defines[gpuArtisanUserDefine],
-    gpuArtisanUserDefine,
-    package: _defines.packageOf(gpuArtisanUserDefine),
-  )) {
+  if (_flag(gpuArtisanUserDefine)) {
     await _registerGpuArtisan(
       input: input,
       output: output,
       // The simulator's slice is its own (ios_sim_arm64).
       targetAbi: os == OS.iOS ? dirName : targetAbi,
-      stage: stage,
+      register: register,
     );
   }
 
@@ -722,7 +588,7 @@ Future<void> _processBundle({
   // `flutter clean`. Watched whether or not it exists yet; a missing one
   // through its nearest existing ancestor (see [watchableAncestor]).
   final localDir = Directory.fromUri(
-    input.packageRoot.resolve(_localPrebuiltPath(bundle, dirName)),
+    input.packageRoot.resolve(_localPrebuiltPath(dirName)),
   );
   if (localDir.uri != prebuiltDir) {
     output.dependencies.add(watchableAncestor(localDir).uri);
@@ -735,10 +601,9 @@ Future<void> _processBundle({
 /// it is said on stderr and built without it; an NPU load then fails naming the
 /// missing file (`checkAppleCoreAiStack`).
 void _registerAppleCoreAiDispatch({
-  required BuildOutputBuilder output,
   required Uri prebuiltDir,
   required bool localPrebuilt,
-  required Uri Function(Uri) stage,
+  required _Register register,
 }) {
   for (final name in npuStackLibs(NpuStack.appleCoreAi, 'macos')) {
     final fileName = _dylibFileName(OS.macOS, name);
@@ -760,14 +625,7 @@ void _registerAppleCoreAiDispatch({
         'directory to use the release archive.',
       );
     }
-    output.assets.code.add(
-      CodeAsset(
-        package: _packageName,
-        name: 'src/native/$name',
-        linkMode: DynamicLoadingBundled(),
-        file: stage(file),
-      ),
-    );
+    register(name: 'src/native/$name', file: file);
   }
 }
 
@@ -777,9 +635,8 @@ void _registerAppleCoreAiDispatch({
 /// stack yet: the build fails rather than ship a flag that does nothing.
 void _registerBundledNpuStack({
   required NpuStack vendor,
-  required BuildOutputBuilder output,
   required Uri prebuiltDir,
-  required Uri Function(Uri) stage,
+  required _Register register,
 }) {
   if (!npuDispatchInNativeTarball(vendor)) {
     throw StateError(
@@ -797,14 +654,7 @@ void _registerBundledNpuStack({
         '${npuUserDefine(vendor)} until then.',
       );
     }
-    output.assets.code.add(
-      CodeAsset(
-        package: _packageName,
-        name: 'src/native/$name',
-        linkMode: DynamicLoadingBundled(),
-        file: stage(file),
-      ),
-    );
+    register(name: 'src/native/$name', file: file);
   }
 }
 
@@ -820,7 +670,7 @@ Future<void> _registerGpuArtisan({
   required BuildInput input,
   required BuildOutputBuilder output,
   required String targetAbi,
-  required Uri Function(Uri) stage,
+  required _Register register,
 }) async {
   final pin = gpuArtisanLibraries[targetAbi];
   if (pin == null) {
@@ -831,14 +681,23 @@ Future<void> _registerGpuArtisan({
     );
     return;
   }
-  final dir = await _ensureGpuArtisanRuntime(input, output, targetAbi);
-  output.assets.code.add(
-    CodeAsset(
-      package: _packageName,
-      name: 'src/native/$gpuArtisanLibName',
-      linkMode: DynamicLoadingBundled(),
-      file: stage(dir.uri.resolve(pin.fileName)),
-    ),
+  // From the app's local zip (gpuArtisanZipUserDefine, or
+  // gpuArtisanIosZipUserDefine for iOS) when it names one.
+  final localZip = _pathDefine(
+    pin.zip == gpuArtisanIosZip
+        ? gpuArtisanIosZipUserDefine
+        : gpuArtisanZipUserDefine,
+  );
+  if (localZip != null) output.dependencies.add(localZip);
+  final dir = await ensureGpuArtisanCache(
+    abi: targetAbi,
+    entryRoot: _npuCacheRoot(input, 'gpu_artisan', targetAbi),
+    zipRoot: _npuCacheRoot(input, 'gpu_artisan', 'zip'),
+    localZip: localZip == null ? null : File.fromUri(localZip),
+  );
+  register(
+    name: 'src/native/$gpuArtisanLibName',
+    file: dir.uri.resolve(pin.fileName),
   );
   stderr.writeln(
     '[$_packageName] $gpuArtisanUserDefine: bundling Google\'s prebuilt '
@@ -847,36 +706,84 @@ Future<void> _registerGpuArtisan({
   );
 }
 
-/// The cache entry holding [abi]'s library ([ensureGpuArtisanCache]), from
-/// the app's local zip ([gpuArtisanZipUserDefine], or
-/// [gpuArtisanIosZipUserDefine] for iOS) when it names one.
-Future<Directory> _ensureGpuArtisanRuntime(
-  BuildInput input,
-  BuildOutputBuilder output,
-  String abi,
-) async {
-  final define = gpuArtisanLibraries[abi]!.zip == gpuArtisanIosZip
-      ? gpuArtisanIosZipUserDefine
-      : gpuArtisanZipUserDefine;
-  final rawZip = _defines[define];
-  if (rawZip != null && rawZip is! String) {
+// ============================================================================
+// Opt-in Android NPU runtimes from a Maven AAR (Qualcomm, MediaTek)
+// ============================================================================
+
+/// Returns the cache entry [entryName] under [root] holding an Android NPU
+/// runtime prepared ([promote]) from a Maven AAR ([aarFileName], pinned by
+/// [aarSha256]), preparing it first if needed: from the app's own copy
+/// ([aarDefine]: offline builds, mirrors that need credentials; same checksum
+/// as Maven's, it is a source, not a version), else fetched from the Maven
+/// repository at [mavenUrlDefine] or [defaultMavenBase]. [what], enabled by
+/// [enableDefine], names the runtime in a failed fetch.
+Future<Directory> _ensureAarRuntime({
+  required BuildOutputBuilder output,
+  required Directory root,
+  required String entryName,
+  required List<String> fileNames,
+  required String aarFileName,
+  required String aarSha256,
+  required String aarDefine,
+  required String mavenUrlDefine,
+  required String defaultMavenBase,
+  required Uri Function(String mavenBase) aarUrl,
+  required String enableDefine,
+  required String what,
+  required Directory Function(Directory root, File aar) promote,
+}) async {
+  final entry = Directory('${root.path}/$entryName');
+  if (isCompleteQnnCache(entry, fileNames: fileNames)) return entry;
+
+  final localAar = _pathDefine(aarDefine);
+  if (localAar != null) {
+    output.dependencies.add(localAar);
+    final aar = File.fromUri(localAar);
+    if (!aar.existsSync()) {
+      throw StateError(
+        '[$_packageName] $aarDefine points at ${aar.path}, which does not '
+        'exist.',
+      );
+    }
+    final actual = (await sha256.bind(aar.openRead()).first).toString();
+    if (actual != aarSha256) {
+      throw StateError(
+        '[$_packageName] ${aar.path} is not $aarFileName '
+        '(sha256 $actual, expected $aarSha256).',
+      );
+    }
+    return promote(root, aar);
+  }
+
+  final mirror = _defines[mavenUrlDefine];
+  if (mirror != null && mirror is! String) {
     throw FormatException(
-      'hooks.user_defines.${_defines.packageOf(define)}.$define must be a path string',
+      'hooks.user_defines.$_packageName.$mavenUrlDefine must be a URL string',
     );
   }
-  final localZip = _defines.path(define);
-  if (localZip != null) output.dependencies.add(localZip);
-  return ensureGpuArtisanCache(
-    abi: abi,
-    entryRoot: _npuCacheRoot(input, 'gpu_artisan', abi),
-    zipRoot: _npuCacheRoot(input, 'gpu_artisan', 'zip'),
-    localZip: localZip == null ? null : File.fromUri(localZip),
-  );
+  final url = aarUrl((mirror as String?) ?? defaultMavenBase);
+  root.createSync(recursive: true);
+  // A fresh directory per download, not a pid-named file: two CI containers
+  // sharing a mounted cache can have the same pid, and would write one file.
+  final download = root.createTempSync(qnnDownloadTempPrefix);
+  try {
+    final aar = File('${download.path}/$aarFileName');
+    try {
+      await downloadVerified(url, aar, aarSha256);
+    } on Object catch (e) {
+      throw StateError(
+        '[$_packageName] $enableDefine is set, but $what could not be '
+        'fetched: ${redactUserInfoIn('$e', url)}\n'
+        'Without network access, download ${redactUserInfo(url)} yourself and '
+        'set hooks.user_defines.$_packageName.$aarDefine to its path.',
+      );
+    }
+    return promote(root, aar);
+  } finally {
+    // Only the prepared libraries are kept, not the archive.
+    download.deleteSync(recursive: true);
+  }
 }
-
-// ============================================================================
-// Opt-in MediaTek NPU dispatch (Android)
-// ============================================================================
 
 /// Registers the MediaTek stack, for an app that set `mediatek_npu` (checked
 /// by the caller's vendor loop, from the table): our adapter from the native
@@ -886,7 +793,7 @@ Future<void> _registerMediatekNpu({
   required BuildInput input,
   required BuildOutputBuilder output,
   required Uri prebuiltDir,
-  required Uri Function(Uri) stage,
+  required _Register register,
 }) async {
   final adapter = prebuiltDir.resolve(
     _dylibFileName(OS.android, mediatekDispatchLib),
@@ -900,7 +807,21 @@ Future<void> _registerMediatekNpu({
       'until then.',
     );
   }
-  final dir = await _ensureMediatekRuntime(input, output);
+  final dir = await _ensureAarRuntime(
+    output: output,
+    root: _npuCacheRoot(input, 'mediatek', 'android_arm64'),
+    entryName: mediatekCacheEntryName(),
+    fileNames: mediatekLibFileNames,
+    aarFileName: 'litert-npu-runtime-mediatek-$mediatekRuntimeVersion.aar',
+    aarSha256: mediatekRuntimeSha256,
+    aarDefine: mediatekNpuAarUserDefine,
+    mavenUrlDefine: mediatekNpuMavenUrlUserDefine,
+    defaultMavenBase: mediatekDefaultMavenBase,
+    aarUrl: mediatekRuntimeAarUrl,
+    enableDefine: mediatekNpuUserDefine,
+    what: 'the MediaTek dispatch',
+    promote: promoteMediatekCache,
+  );
   final files = {
     mediatekDispatchLib: adapter,
     mediatekLegacyDispatchLib: dir.uri.resolve(
@@ -915,14 +836,7 @@ Future<void> _registerMediatekNpu({
     );
   }
   for (final MapEntry(key: name, value: file) in files.entries) {
-    output.assets.code.add(
-      CodeAsset(
-        package: _packageName,
-        name: 'src/native/$name',
-        linkMode: DynamicLoadingBundled(),
-        file: stage(file),
-      ),
-    );
+    register(name: 'src/native/$name', file: file);
   }
   // Said once per hook run (the hook is cached, so not on every build).
   stderr.writeln(
@@ -931,76 +845,6 @@ Future<void> _registerMediatekNpu({
     '(Apache 2.0; LICENSE and THIRD_PARTY_NOTICE.txt in ${dir.path}). It runs '
     "the device's NeuroPilot runtime, under MediaTek's licence.",
   );
-}
-
-/// Returns the cache directory holding the MediaTek dispatch, fetching and
-/// preparing it first if needed.
-Future<Directory> _ensureMediatekRuntime(
-  BuildInput input,
-  BuildOutputBuilder output,
-) async {
-  final root = _npuCacheRoot(input, 'mediatek', 'android_arm64');
-  final entry = Directory('${root.path}/${mediatekCacheEntryName()}');
-  if (isCompleteQnnCache(entry, fileNames: mediatekLibFileNames)) return entry;
-
-  final rawAar = _defines[mediatekNpuAarUserDefine];
-  if (rawAar != null && rawAar is! String) {
-    throw FormatException(
-      'hooks.user_defines.${_defines.packageOf(mediatekNpuAarUserDefine)}.$mediatekNpuAarUserDefine must be a path string',
-    );
-  }
-  final localAar = _defines.path(mediatekNpuAarUserDefine);
-  if (localAar != null) {
-    output.dependencies.add(localAar);
-    final aar = File.fromUri(localAar);
-    if (!aar.existsSync()) {
-      throw StateError(
-        '[$_packageName] $mediatekNpuAarUserDefine points at '
-        '${aar.path}, which does not exist.',
-      );
-    }
-    final actual = (await sha256.bind(aar.openRead()).first).toString();
-    if (actual != mediatekRuntimeSha256) {
-      throw StateError(
-        '[$_packageName] ${aar.path} is not '
-        'litert-npu-runtime-mediatek-$mediatekRuntimeVersion.aar '
-        '(sha256 $actual, expected $mediatekRuntimeSha256).',
-      );
-    }
-    return promoteMediatekCache(root, aar);
-  }
-
-  final mirror = _defines[mediatekNpuMavenUrlUserDefine];
-  if (mirror != null && mirror is! String) {
-    throw FormatException(
-      'hooks.user_defines.${_defines.packageOf(mediatekNpuMavenUrlUserDefine)}.$mediatekNpuMavenUrlUserDefine must '
-      'be a URL string',
-    );
-  }
-  final url = mediatekRuntimeAarUrl(
-    (mirror as String?) ?? mediatekDefaultMavenBase,
-  );
-  root.createSync(recursive: true);
-  final download = root.createTempSync(qnnDownloadTempPrefix);
-  try {
-    final aar = File(
-      '${download.path}/litert-npu-runtime-mediatek-$mediatekRuntimeVersion.aar',
-    );
-    try {
-      await downloadVerified(url, aar, mediatekRuntimeSha256);
-    } on Object catch (e) {
-      throw StateError(
-        '[$_packageName] $mediatekNpuUserDefine is set, but the MediaTek '
-        'dispatch could not be fetched: ${redactUserInfoIn('$e', url)}\n'
-        'Without network access, download ${redactUserInfo(url)} yourself and '
-        'set hooks.user_defines.$_packageName.$mediatekNpuAarUserDefine to its '
-        'path.',
-      );
-    }
-    return promoteMediatekCache(root, aar);
-  } finally {
-    download.deleteSync(recursive: true);
-  }
 }
 
 // ============================================================================
@@ -1018,9 +862,8 @@ Future<Directory> _ensureMediatekRuntime(
 Future<void> _registerNvidiaNpu({
   required BuildInput input,
   required BuildOutputBuilder output,
-  required _NativeBundle bundle,
   required String targetAbi,
-  required Uri Function(Uri) stage,
+  required _Register register,
 }) async {
   final sources = nvidiaSources(
     wheels: _defines[nvidiaNpuWheelsUserDefine],
@@ -1037,7 +880,7 @@ Future<void> _registerNvidiaNpu({
       liteRtPin != null &&
       !isCompleteQnnCache(
         Directory(
-          '${liteRtRoot.path}/${nvidiaLiteRtCacheEntryName(bundle.releaseTag, targetAbi, liteRtPin)}',
+          '${liteRtRoot.path}/${nvidiaLiteRtCacheEntryName(liteRtLmNativeReleaseTag, targetAbi, liteRtPin)}',
         ),
         fileNames: liteRtPin.files.keys.toList(),
       )) {
@@ -1046,8 +889,8 @@ Future<void> _registerNvidiaNpu({
   final liteRtDir = await ensureNvidiaLiteRtCache(
     abi: targetAbi,
     entryRoot: liteRtRoot,
-    releaseBase: bundle.releaseBase,
-    releaseTag: bundle.releaseTag,
+    releaseBase: _releaseBase,
+    releaseTag: liteRtLmNativeReleaseTag,
     localArchives: sources.localArchives,
   );
   final runtimeRoot = _npuCacheRoot(input, 'nvidia', targetAbi);
@@ -1077,14 +920,7 @@ Future<void> _registerNvidiaNpu({
     runtimeDir: runtimeDir,
   );
   for (final MapEntry(key: name, value: file) in files.entries) {
-    output.assets.code.add(
-      CodeAsset(
-        package: _packageName,
-        name: 'src/native/$name',
-        linkMode: DynamicLoadingBundled(),
-        file: stage(file),
-      ),
-    );
+    register(name: 'src/native/$name', file: file);
   }
   // Said once per hook run (the hook is cached, so not on every build): the
   // runtimes are NVIDIA's, and their licences travel with them.
@@ -1094,13 +930,13 @@ Future<void> _registerNvidiaNpu({
     "from NVIDIA's PyPI wheels (NVIDIA's licences; "
     '$nvidiaTensorRtLicenseFile and $nvidiaCudaRuntimeLicenseFile in '
     '${runtimeDir.path}), and LiteRT\'s NVIDIA dispatch and compiler plugin '
-    'from ${bundle.releaseTag}. The runtimes may be used only by this '
+    'from $liteRtLmNativeReleaseTag. The runtimes may be used only by this '
     'application, on systems with an NVIDIA GPU.',
   );
 }
 
 // ============================================================================
-// Opt-in Qualcomm NPU stack (Android)
+// Opt-in Qualcomm NPU stack (Android, Linux arm64)
 // ============================================================================
 
 /// Registers the Android Qualcomm NPU stack, for an app that set
@@ -1109,17 +945,8 @@ Future<void> _registerQualcommNpu({
   required BuildInput input,
   required BuildOutputBuilder output,
   required Uri prebuiltDir,
-  required Uri Function(Uri) stage,
+  required _Register register,
 }) async {
-  void register(String name, Uri file) => output.assets.code.add(
-    CodeAsset(
-      package: _packageName,
-      name: 'src/native/$name',
-      linkMode: DynamicLoadingBundled(),
-      file: stage(file),
-    ),
-  );
-
   // Ours, from the native bundle. Enabled and missing is a broken bundle, not
   // a reason to ship the QNN runtime without the library that loads it.
   final dispatch = prebuiltDir.resolve(
@@ -1131,12 +958,29 @@ Future<void> _registerQualcommNpu({
       '${dispatch.toFilePath()} is missing from the native bundle.',
     );
   }
-  register(qualcommDispatchLib, dispatch);
+  register(name: 'src/native/$qualcommDispatchLib', file: dispatch);
 
   // Qualcomm's, from Qualcomm's Maven artifact via the cache.
-  final qnnDir = await _ensureQnnRuntime(input, output);
+  final qnnDir = await _ensureAarRuntime(
+    output: output,
+    root: _npuCacheRoot(input, 'qnn', 'android_arm64'),
+    entryName: qnnCacheEntryName(),
+    fileNames: qnnLibFileNames,
+    aarFileName: 'qnn-runtime-$qnnRuntimeVersion.aar',
+    aarSha256: qnnRuntimeSha256,
+    aarDefine: qualcommNpuAarUserDefine,
+    mavenUrlDefine: qualcommNpuMavenUrlUserDefine,
+    defaultMavenBase: qnnDefaultMavenBase,
+    aarUrl: qnnRuntimeAarUrl,
+    enableDefine: qualcommNpuUserDefine,
+    what: 'the QNN runtime',
+    promote: promoteQnnCache,
+  );
   for (final name in qnnRuntimeLibs) {
-    register(name, qnnDir.uri.resolve(_dylibFileName(OS.android, name)));
+    register(
+      name: 'src/native/$name',
+      file: qnnDir.uri.resolve(_dylibFileName(OS.android, name)),
+    );
   }
   // Said once per hook run (the hook is cached, so not on every build):
   // the libraries are Qualcomm's, and their notices travel with them.
@@ -1147,86 +991,11 @@ Future<void> _registerQualcommNpu({
   );
 }
 
-/// Returns the cache directory holding the prepared QNN runtime, fetching and
-/// preparing it first if needed.
-Future<Directory> _ensureQnnRuntime(
-  BuildInput input,
-  BuildOutputBuilder output,
-) async {
-  final root = _qnnCacheRoot(input);
-  final entry = Directory('${root.path}/${qnnCacheEntryName()}');
-  if (isCompleteQnnCache(entry, fileNames: qnnLibFileNames)) return entry;
-
-  final rawAar = _defines[qualcommNpuAarUserDefine];
-  if (rawAar != null && rawAar is! String) {
-    throw FormatException(
-      'hooks.user_defines.${_defines.packageOf(qualcommNpuAarUserDefine)}.$qualcommNpuAarUserDefine must be a path string',
-    );
-  }
-  final localAar = _defines.path(qualcommNpuAarUserDefine);
-  if (localAar != null) {
-    // The app points at an AAR it has (offline builds, mirrors that need
-    // credentials). Same checksum as Maven's: this is a source, not a version.
-    output.dependencies.add(localAar);
-    final aar = File.fromUri(localAar);
-    if (!aar.existsSync()) {
-      throw StateError(
-        '[$_packageName] $qualcommNpuAarUserDefine points at '
-        '${aar.path}, which does not exist.',
-      );
-    }
-    final actual = (await sha256.bind(aar.openRead()).first).toString();
-    if (actual != qnnRuntimeSha256) {
-      throw StateError(
-        '[$_packageName] ${aar.path} is not qnn-runtime-$qnnRuntimeVersion.aar '
-        '(sha256 $actual, expected $qnnRuntimeSha256).',
-      );
-    }
-    return promoteQnnCache(root, aar);
-  }
-
-  final mirror = _defines[qualcommNpuMavenUrlUserDefine];
-  if (mirror != null && mirror is! String) {
-    throw FormatException(
-      'hooks.user_defines.${_defines.packageOf(qualcommNpuMavenUrlUserDefine)}.$qualcommNpuMavenUrlUserDefine must '
-      'be a URL string',
-    );
-  }
-  final url = qnnRuntimeAarUrl((mirror as String?) ?? qnnDefaultMavenBase);
-  root.createSync(recursive: true);
-  // A fresh directory per download, not a pid-named file: two CI containers
-  // sharing a mounted cache can have the same pid, and would write one file.
-  final download = root.createTempSync(qnnDownloadTempPrefix);
-  try {
-    final aar = File('${download.path}/qnn-runtime-$qnnRuntimeVersion.aar');
-    try {
-      await downloadVerified(url, aar, qnnRuntimeSha256);
-    } on Object catch (e) {
-      throw StateError(
-        '[$_packageName] qualcomm_npu is set, but the QNN runtime could not be '
-        'fetched: ${redactUserInfoIn('$e', url)}\nWithout network access, '
-        'download ${redactUserInfo(url)} yourself and set '
-        'hooks.user_defines.$_packageName.$qualcommNpuAarUserDefine to its path.',
-      );
-    }
-    return promoteQnnCache(root, aar);
-  } finally {
-    // Only the prepared libraries are kept; the 71 MB archive is not.
-    download.deleteSync(recursive: true);
-  }
-}
-
-/// Where the prepared QNN runtime for [target] (`android_arm64`,
-/// `linux_arm64`) is cached: beside the native bundles, or — when that is not
-/// writable (a container with no HOME, a read-only home) — in the hook's
-/// shared output directory for this project.
-Directory _qnnCacheRoot(BuildInput input, [String target = 'android_arm64']) =>
-    _npuCacheRoot(input, 'qnn', target);
-
 /// Where a vendor's prepared NPU libraries ([name]: `qnn`, `mediatek`,
-/// `nvidia`, `gpu_artisan`) for
-/// [target] are cached: beside the native bundles, or — when that is not
-/// writable — in the hook's shared output directory for this project.
+/// `nvidia`, `gpu_artisan`) for [target] (`android_arm64`, `linux_arm64`, …)
+/// are cached: beside the native bundles, or — when that is not writable (a
+/// container with no HOME, a read-only home) — in the hook's shared output
+/// directory for this project.
 Directory _npuCacheRoot(BuildInput input, String name, String target) {
   final preferred = Directory(
     '${_cacheBaseDir().path}${Platform.pathSeparator}$name'
@@ -1257,17 +1026,8 @@ Future<void> _registerQualcommNpuLinux({
   required BuildInput input,
   required BuildOutputBuilder output,
   required Uri prebuiltDir,
-  required Uri Function(Uri) stage,
+  required _Register register,
 }) async {
-  void register(String name, Uri file) => output.assets.code.add(
-    CodeAsset(
-      package: _packageName,
-      name: 'src/native/$name',
-      linkMode: DynamicLoadingBundled(),
-      file: stage(file),
-    ),
-  );
-
   // Ours, from the native bundle. Enabled and missing is a bundle older than
   // the Linux stack, not a reason to ship QNN without what loads it.
   for (final name in const [qualcommDispatchLib, cdsprpcShimLib]) {
@@ -1278,12 +1038,15 @@ Future<void> _registerQualcommNpuLinux({
         'missing from the native bundle.',
       );
     }
-    register(name, file);
+    register(name: 'src/native/$name', file: file);
   }
 
   final qnnDir = await _ensureQairtLinux(input, output);
   for (final name in qairtLinuxLibs) {
-    register(name, qnnDir.uri.resolve(_dylibFileName(OS.linux, name)));
+    register(
+      name: 'src/native/$name',
+      file: qnnDir.uri.resolve(_dylibFileName(OS.linux, name)),
+    );
   }
   stderr.writeln(
     '[$_packageName] qualcomm_npu: bundling Qualcomm QNN runtime from QAIRT '
@@ -1298,7 +1061,7 @@ Future<Directory> _ensureQairtLinux(
   BuildInput input,
   BuildOutputBuilder output,
 ) async {
-  final root = _qnnCacheRoot(input, 'linux_arm64');
+  final root = _npuCacheRoot(input, 'qnn', 'linux_arm64');
   final entry = Directory('${root.path}/${qairtCacheEntryName()}');
   if (isCompleteQnnCache(entry, fileNames: qairtLinuxFileNames)) return entry;
 
@@ -1341,7 +1104,6 @@ Future<Directory> _ensureQairtLinux(
     () => files.notices,
   );
 }
-
 // ============================================================================
 // Entry point
 // ============================================================================
@@ -1362,10 +1124,7 @@ void main(List<String> args) async {
       );
       if (refusal != null) throw StateError(refusal);
     }
-    _defines = HookDefines(
-      current: (key) => input.userDefines[key],
-      currentPath: input.userDefines.path,
-    );
+    _defines = input.userDefines;
     // Renamed to nvidia_npu: failed, never ignored (nvidia_runtime.dart).
     final renamed = nvidiaRenamedUserDefineRefusal(
       _defines[nvidiaRenamedUserDefine],
@@ -1398,15 +1157,12 @@ void main(List<String> args) async {
 
     if (os == OS.macOS) _replaceMacOSStager(input, output);
 
-    for (final bundle in _bundles) {
-      await _processBundle(
-        bundle: bundle,
-        input: input,
-        output: output,
-        os: os,
-        dirName: dirName,
-      );
-    }
+    await _registerNativeLibs(
+      input: input,
+      output: output,
+      os: os,
+      dirName: dirName,
+    );
   });
 }
 

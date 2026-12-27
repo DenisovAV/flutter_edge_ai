@@ -247,7 +247,9 @@ void main() {
     final handle = conversationHandle(
       (session as FfiInferenceModelSession).conversation,
     );
-    final subscription = handle.chat('one').listen((_) {});
+    final subscription = handle
+        .chatRawMessage(LiteRtLmFfiClient.buildMessageJson('one'))
+        .listen((_) {});
     await pumpEventQueue();
     sends.single.chunk(
       '{"role":"assistant","content":[{"type":"text","text":"half"}]}',
@@ -258,7 +260,9 @@ void main() {
     sends.single.cancelled();
     await cancelled;
 
-    final next = handle.chat('two').join();
+    final next = handle
+        .chatRawMessage(LiteRtLmFfiClient.buildMessageJson('two'))
+        .join();
     await (() async {
       while (sends.length < 2) {
         await Future<void>.delayed(const Duration(milliseconds: 1));

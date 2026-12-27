@@ -18,28 +18,6 @@ class _ImageRecordingHandle implements ConversationHandle {
   Future<int?> tokenCount(String text) async => null;
 
   @override
-  Stream<String> chat(
-    String text, {
-    List<Uint8List>? imageBytes,
-    Uint8List? audioBytes,
-    bool enableThinking = false,
-  }) async* {
-    sentImages.add(imageBytes);
-    yield 'ok';
-  }
-
-  @override
-  Stream<String> chatRaw(
-    String text, {
-    List<Uint8List>? imageBytes,
-    Uint8List? audioBytes,
-    bool enableThinking = false,
-  }) async* {
-    sentImages.add(imageBytes);
-    yield '{"role":"assistant","content":[{"type":"text","text":"ok"}]}';
-  }
-
-  @override
   Stream<String> chatRawMessage(
     String messageJson, {
     bool enableThinking = false,

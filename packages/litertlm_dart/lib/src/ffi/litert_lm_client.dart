@@ -10,12 +10,8 @@ import 'package:ffi/ffi.dart';
 import 'package:meta/meta.dart' show immutable, internal, visibleForTesting;
 import 'package:mutex/mutex.dart';
 
-import '../bundle/litertlm_bundle_info.dart' show LiteRtLmBundleException;
 import '../bundle/litertlm_bundle_reader.dart'
-    show
-        liteRtLmPrefillFits,
-        readLiteRtLmHasLinearAttentionState,
-        readLiteRtLmPrefillSignatureLengths;
+    show liteRtLmPrefillFits, readLiteRtLmPrefillSignatureLengths;
 import 'litert_default_scope.dart';
 import 'channel_content_filter.dart';
 import 'litert_lm_bindings.dart';
@@ -44,7 +40,6 @@ import 'intel_weight_banks.dart';
 import 'sigprof_mask.dart';
 import 'stderr_redirect.dart';
 import 'windows_std_handles.dart';
-import 'thinking_context.dart';
 import 'send_options.dart';
 import 'session_ffi.dart';
 import '../api/backend.dart' show SpeculativeDecodingConfig;
@@ -86,11 +81,6 @@ const _liteRtLmStatusFailedPrecondition = 9;
 extension LiteRtLmLastErrorRead on LiteRtLmBindings {
   String? lastError() => lastErrorFrom(litert_lm_get_last_error_message);
 }
-
-/// The per-turn `extra_context` JSON that sets thinking for this turn; see
-/// [thinkingContext].
-String thinkingExtraContext(bool enableThinking) =>
-    jsonEncode(thinkingContext(enableThinking));
 
 /// Gives one send's [optionalArgs] a thinking token budget of [budget] when
 /// the send [thinking]s and a budget is set; otherwise touches nothing, so a
@@ -136,6 +126,15 @@ void applyThinkingTokenBudget(
     b.litert_lm_thinking_config_delete(config);
   }
 }
+
+/// The thinking token budget one send hands LiteRT-LM: the message's own
+/// ([SendOptions.thinkingTokenBudget]) when it sets one, else the engine's
+/// (`LiteRtLmEngine.thinkingTokenBudget`); null when neither sets one.
+@visibleForTesting
+int? resolveThinkingTokenBudget({
+  required int? message,
+  required int? engine,
+}) => message ?? engine;
 
 /// The warning for a thinking [budget] that caps nothing on the bundle at
 /// [modelPath], or null. LiteRT-LM caps the first channel a bundle declares;
@@ -476,7 +475,6 @@ class LiteRtLmConversationHandle
   LiteRtLmConversationHandle._(
     this._client,
     this._conversation,
-    this._multimodalOrder,
     this._constraint, [
     this._releaseOnClose = true,
   ]);
@@ -491,7 +489,6 @@ class LiteRtLmConversationHandle
   }) : this._(
          client,
          conversation,
-         MediaOrder.imagesAudioText,
          jsonSchema == null ? null : Constraint.jsonSchema(jsonSchema),
          false,
        );
@@ -499,8 +496,6 @@ class LiteRtLmConversationHandle
   final LiteRtLmFfiClient _client;
   Pointer<LiteRtLmConversation>? _conversation;
 
-  /// Where [chat] and [chatRaw] put a message's media around its text.
-  final MediaOrder _multimodalOrder;
   final Constraint? _constraint;
   final bool _releaseOnClose;
 
@@ -559,41 +554,6 @@ class LiteRtLmConversationHandle
   }
 
   @override
-  Stream<String> chat(
-    String text, {
-    List<Uint8List>? imageBytes,
-    Uint8List? audioBytes,
-    bool enableThinking = false,
-  }) => chatRaw(
-    text,
-    imageBytes: imageBytes,
-    audioBytes: audioBytes,
-    enableThinking: enableThinking,
-  ).map(LiteRtLmFfiClient.extractTextFromResponse);
-
-  /// Same as [chat] but yields raw SDK JSON chunks, so a caller can read the
-  /// structured `tool_calls` field.
-  @override
-  Stream<String> chatRaw(
-    String text, {
-    List<Uint8List>? imageBytes,
-    Uint8List? audioBytes,
-    bool enableThinking = false,
-  }) {
-    _assertOpen();
-    return _send(
-      LiteRtLmFfiClient.buildMessageJson(
-        text,
-        imagesBytes: imageBytes,
-        audioBytes: audioBytes,
-        order: _multimodalOrder,
-      ),
-      thinkingExtraContext(enableThinking),
-      thinking: enableThinking,
-    );
-  }
-
-  @override
   Stream<String> chatRawMessage(
     String messageJson, {
     bool enableThinking = false,
@@ -606,27 +566,6 @@ class LiteRtLmConversationHandle
       thinking: enableThinking,
       options: options,
     );
-  }
-
-  Future<String> sendMessage(String messageJson, {String? extraContext}) {
-    _assertOpen();
-    // Synchronous: it cannot be stopped half-way, so there is nothing to
-    // rewind after it.
-    _lastSend = null;
-    return _client._sendMessageOn(
-      _conversation!,
-      messageJson,
-      extraContext: extraContext,
-    );
-  }
-
-  Stream<String> sendMessageStreamRaw(
-    String messageJson, {
-    String? extraContext,
-  }) {
-    _assertOpen();
-    // The caller writes its own extra_context, so no budget goes with it.
-    return _send(messageJson, extraContext, thinking: false);
   }
 
   @override
@@ -948,9 +887,6 @@ final class SendCallGate {
   bool _released = false;
   bool _freed = false;
   void Function()? _pendingEnd;
-
-  /// The native call is running on another isolate.
-  bool get callInFlight => _inFlight;
 
   void callStarted() => _inFlight = true;
 
@@ -1816,9 +1752,6 @@ bool get capturesNativeStderr =>
 ///
 /// Conversation lifetime is owned by [LiteRtLmConversationHandle] —
 /// the client holds the engine and tracks live handles for shutdown.
-/// Legacy single-session methods ([createConversation], [chat],
-/// [sendMessageStreamRaw], etc.) route through an internal
-/// [_legacyHandle] for backward compatibility.
 class LiteRtLmFfiClient {
   LiteRtLmBindings? _bindings;
 
@@ -2082,22 +2015,11 @@ class LiteRtLmFfiClient {
   /// The loaded bundle's prefill lengths, read on first use.
   Future<List<int>>? _prefillLengths;
 
-  /// The loaded bundle's linear attention state, read on first use by the
-  /// legacy [createConversation].
-  Future<bool?>? _linearAttentionState;
-
-  /// Reads whether the model at a path keeps linear attention state; a test
-  /// seam.
-  @visibleForTesting
-  Future<bool> Function(String path) linearAttentionStateReader =
-      readLiteRtLmHasLinearAttentionState;
-
   /// Test seam: the backend and file of a loaded engine, without one.
   @visibleForTesting
   void loadedModelForTest({required String backend, String? modelPath}) {
     _backend = backend;
     _modelPath = modelPath;
-    _linearAttentionState = null;
   }
 
   /// The thinking token budget each send with thinking on carries
@@ -2300,12 +2222,6 @@ class LiteRtLmFfiClient {
   @visibleForTesting
   set bindingsForTest(LiteRtLmBindings bindings) => _bindings = bindings;
 
-  /// Backing handle for the legacy single-conversation API
-  /// ([createConversation] / [closeConversation] / [chat] / etc.). Kept so
-  /// existing single-session call sites work unchanged while the new
-  /// handle-based multi-session path is wired up.
-  LiteRtLmConversationHandle? _legacyHandle;
-
   /// Serializes native send_message / send_message_stream calls across
   /// conversations. The LiteRT-LM C API is not documented as reentrant on
   /// one engine — two conversations generating at once could race inside
@@ -2315,23 +2231,6 @@ class LiteRtLmFfiClient {
   /// lock. Cancel does NOT take the lock — it must interrupt an in-flight
   /// streaming call.
   final Mutex _nativeMutex = Mutex();
-
-  /// Reads back the native log file (set by stream_proxy_redirect_stderr) and
-  /// pipes its contents through the runtime log in 800-char chunks. Surfaces
-  /// absl/glog output (model load timing, accelerator init, sampler dlopen,
-  /// KV-cache prefill, etc.) that's redirected to a file by
-  /// [stream_proxy_redirect_stderr] and wouldn't otherwise reach the Flutter
-  /// console / test harness.
-  ///
-  /// Called automatically after every successful and failed engine_create
-  /// (debug builds only) so timing breakdowns are visible in `flutter run`.
-  /// Also exposed publicly via [dumpNativeLog] for callers that want to dump
-  /// at arbitrary points (e.g. after prefill, after a slow generate).
-  ///
-  /// Prints only what was written since this client's previous dump. The
-  /// file is shared by every engine in the process and is never truncated,
-  /// so with several engines open their lines can interleave.
-  void dumpNativeLog() => _dumpNativeLog();
 
   /// The native log written since [_nativeLogOffset], and the file length it
   /// was read up to; null when there is no log.
@@ -2348,6 +2247,19 @@ class LiteRtLmFfiClient {
     );
   }
 
+  /// Reads back the native log file (set by stream_proxy_redirect_stderr) and
+  /// pipes its contents through the runtime log in 800-char chunks. Surfaces
+  /// absl/glog output (model load timing, accelerator init, sampler dlopen,
+  /// KV-cache prefill, etc.) that's redirected to a file by
+  /// [stream_proxy_redirect_stderr] and wouldn't otherwise reach the Flutter
+  /// console / test harness.
+  ///
+  /// Called automatically after every successful and failed engine_create
+  /// (debug builds only) so timing breakdowns are visible in `flutter run`.
+  ///
+  /// Prints only what was written since this client's previous dump. The
+  /// file is shared by every engine in the process and is never truncated,
+  /// so with several engines open their lines can interleave.
   void _dumpNativeLog() {
     final p = _nativeLogPath;
     if (p == null) return;
@@ -2402,11 +2314,6 @@ class LiteRtLmFfiClient {
   }
 
   bool get isInitialized => _isInitialized;
-
-  /// Path to the redirected native stderr log (LiteRT-LM absl/glog output).
-  /// Set after [_ensureBindings] runs the stderr redirect; null on platforms
-  /// where redirection isn't wired (currently it works on macOS + iOS).
-  String? get nativeLogPath => _nativeLogPath;
 
   /// Resolves the stream-chunk accessors on [lib], the libLiteRtLm this
   /// client drives, for the stream proxies. A name the library does not
@@ -3210,7 +3117,6 @@ class LiteRtLmFfiClient {
     // The window turns are accounted against until the executor reports its
     // own: the one sent, else the one the engine expects LiteRT-LM to choose.
     _maxTokens = maxTokens ?? contextWindow;
-    _linearAttentionState = null;
 
     // Auto-dump the SDK's stderr log after successful engine_create so
     // users can see what happens inside the native call (model load time,
@@ -3311,7 +3217,6 @@ class LiteRtLmFfiClient {
       probe = await createConversationHandle(
         sampling: sampling,
         samplingExplicit: false,
-        multimodalOrder: MediaOrder.imagesAudioText,
         filterChannelContent: false,
         extras: ConversationExtras(
           loraPath: loraPath,
@@ -3374,9 +3279,6 @@ class LiteRtLmFfiClient {
   /// [sampling] is already resolved by the model layer, which knows the
   /// model's family; [samplingExplicit] says whether the caller set any of it.
   ///
-  /// [multimodalOrder] is where the handle's messages put their media around
-  /// the text — the model's own, resolved by the model layer too.
-  ///
   /// [filterChannelContent] is false unless the model is known to rewind
   /// ([liteRtLmFiltersChannelContent]), which the model layer knows.
   Future<LiteRtLmConversationHandle> createConversationHandle({
@@ -3386,7 +3288,6 @@ class LiteRtLmFfiClient {
     required Sampler sampling,
     required bool samplingExplicit,
     int? maxOutputTokens,
-    required MediaOrder multimodalOrder,
     Constraint? constraint,
     required bool filterChannelContent,
     ConversationExtras extras = ConversationExtras.none,
@@ -3417,12 +3318,7 @@ class LiteRtLmFfiClient {
         ),
       );
       runtimeLog('[LiteRtLmFfi] Conversation created');
-      final handle = LiteRtLmConversationHandle._(
-        this,
-        conv,
-        multimodalOrder,
-        constraint,
-      );
+      final handle = LiteRtLmConversationHandle._(this, conv, constraint);
       _handles.add(handle);
       return handle;
     });
@@ -3868,7 +3764,10 @@ class LiteRtLmFfiClient {
           b,
           optionalArgs,
           thinking: thinking,
-          budget: options.thinkingTokenBudget ?? thinkingTokenBudget,
+          budget: resolveThinkingTokenBudget(
+            message: options.thinkingTokenBudget,
+            engine: thinkingTokenBudget,
+          ),
         );
         applySendOptions(b, optionalArgs, options);
       } else {
@@ -3882,92 +3781,26 @@ class LiteRtLmFfiClient {
     }
   }
 
-  /// Whether the loaded model keeps linear attention state, read from its file
-  /// on first use; null when there is no model or the file could not be read.
-  Future<bool?> _loadedLinearAttentionState() {
-    final path = _modelPath;
-    if (path == null) return Future.value();
-    return _linearAttentionState ??= () async {
-      try {
-        return await linearAttentionStateReader(path);
-      } on LiteRtLmBundleException catch (e) {
-        runtimeLog('[LiteRtLmFfi] linear attention state of $path unread: $e');
-      } on FileSystemException catch (e) {
-        runtimeLog('[LiteRtLmFfi] linear attention state of $path unread: $e');
-      }
-      return null;
-    }();
-  }
-
-  /// Legacy single-conversation create. Closes the previous legacy
-  /// conversation (if any) and opens a fresh one stored in [_legacyHandle].
-  /// Kept for backward compat — new code should use
-  /// [createConversationHandle] and own the handle directly.
-  Future<void> createConversation({
-    String? systemMessage,
-    String? toolsJson,
-    required Sampler sampling,
-  }) async {
-    _legacyHandle?.close();
-    final handle = await createConversationHandle(
-      systemMessage: systemMessage,
-      toolsJson: toolsJson,
-      sampling: sampling,
-      samplingExplicit: true,
-      multimodalOrder: MediaOrder.imagesAudioText,
-      // This raw path has no model layer, so the client reads the loaded
-      // bundle itself.
-      filterChannelContent: liteRtLmFiltersChannelContent(
-        npu: _backend == 'npu',
-        linearAttentionState: await _loadedLinearAttentionState(),
-        hasTools: toolsJson != null,
-      ),
-    );
-    // A shutdown that landed while we were suspended already closed this handle
-    // (it was registered in _handles inside the guard). Publishing it would
-    // leave a closed conversation reachable on a torn-down client.
-    if (handle.isClosed) {
-      throw StateError('Client shut down while creating a conversation');
-    }
-    _legacyHandle = handle;
-  }
-
   /// Build the JSON message for the Conversation API.
   ///
   /// Format: `{"role": "user", "content": [{"type": "text", "text": "..."}]}`
   /// Supports multiple images via `imagesBytes` list, kept in their order.
-  /// [order] puts the images and the audio before or after the text; on the
-  /// same side the images come first. The text part is always sent, empty or
-  /// not.
+  /// The images come first, then the audio, then the text part, which is
+  /// always sent, empty or not.
   static String buildMessageJson(
     String text, {
     List<Uint8List>? imagesBytes,
     Uint8List? audioBytes,
-    MediaOrder order = MediaOrder.imagesAudioText,
-  }) {
-    final before = <Map<String, dynamic>>[];
-    final after = <Map<String, dynamic>>[];
-    List<Map<String, dynamic>> side(MediaSide position) =>
-        position == MediaSide.beforeText ? before : after;
-    for (final imageBytes in imagesBytes ?? const <Uint8List>[]) {
-      side(
-        order.images,
-      ).add({'type': 'image', 'blob': base64Encode(imageBytes)});
-    }
-    if (audioBytes != null) {
-      side(
-        order.audio,
-      ).add({'type': 'audio', 'blob': base64Encode(audioBytes)});
-    }
-    return jsonEncode({
-      'role': 'user',
-      'content': [
-        ...before,
-        {'type': 'text', 'text': text},
-        ...after,
-      ],
-    });
-  }
+  }) => jsonEncode({
+    'role': 'user',
+    'content': [
+      for (final imageBytes in imagesBytes ?? const <Uint8List>[])
+        {'type': 'image', 'blob': base64Encode(imageBytes)},
+      if (audioBytes != null)
+        {'type': 'audio', 'blob': base64Encode(audioBytes)},
+      {'type': 'text', 'text': text},
+    ],
+  });
 
   /// Serialize a message history into the `messages_json` array the
   /// conversation config accepts as a preface. Each entry is a whole
@@ -3987,38 +3820,6 @@ class LiteRtLmFfiClient {
   /// chunks to text the same way).
   static String extractTextFromResponse(String jsonStr) =>
       extractResponseText(jsonStr);
-
-  /// Legacy: streaming chat on the implicit [_legacyHandle] conversation.
-  Stream<String> chat(
-    String text, {
-    List<Uint8List>? imageBytes,
-    Uint8List? audioBytes,
-    bool enableThinking = false,
-  }) {
-    _assertConversation();
-    return _legacyHandle!.chat(
-      text,
-      imageBytes: imageBytes,
-      audioBytes: audioBytes,
-      enableThinking: enableThinking,
-    );
-  }
-
-  /// Legacy: raw streaming chat on the implicit [_legacyHandle] conversation.
-  Stream<String> chatRaw(
-    String text, {
-    List<Uint8List>? imageBytes,
-    Uint8List? audioBytes,
-    bool enableThinking = false,
-  }) {
-    _assertConversation();
-    return _legacyHandle!.chatRaw(
-      text,
-      imageBytes: imageBytes,
-      audioBytes: audioBytes,
-      enableThinking: enableThinking,
-    );
-  }
 
   /// Send a raw JSON message on the given conversation and get a streaming
   /// response. Holds [_nativeMutex] until native has ended the generation —
@@ -4942,92 +4743,6 @@ class LiteRtLmFfiClient {
     return send;
   }
 
-  /// Legacy: streaming raw on the implicit [_legacyHandle] conversation.
-  Stream<String> sendMessageStreamRaw(
-    String messageJson, {
-    String? extraContext,
-  }) {
-    _assertConversation();
-    return _legacyHandle!.sendMessageStreamRaw(
-      messageJson,
-      extraContext: extraContext,
-    );
-  }
-
-  /// Send a text message on the given conversation and get the full response
-  /// (sync C API, non-blocking Dart). Serialized via [_nativeMutex] so it
-  /// can't run concurrently with another conversation's generation.
-  Future<String> _sendMessageOn(
-    Pointer<LiteRtLmConversation> conv,
-    String messageJson, {
-    String? extraContext,
-  }) {
-    return _protectNativeMutex(() async {
-      _assertInitialized();
-      final b = _bindings!;
-
-      final messagePtr = messageJson.toNativeUtf8();
-      final extraPtr = extraContext != null
-          ? extraContext.toNativeUtf8()
-          : nullptr;
-
-      // send_message requires a non-null LiteRtLmConversationOptionalArgs*.
-      final Pointer<LiteRtLmConversationOptionalArgs> optionalArgs;
-      try {
-        optionalArgs = createLiteRtLm(
-          'litert_lm_conversation_optional_args_create',
-          b.litert_lm_conversation_optional_args_create,
-          b.lastError,
-        );
-      } catch (_) {
-        calloc.free(messagePtr);
-        if (extraPtr != nullptr) calloc.free(extraPtr);
-        rethrow;
-      }
-
-      try {
-        final Pointer<LiteRtLmJsonResponse> response;
-        try {
-          b.litert_lm_clear_last_error();
-          response = createLiteRtLm(
-            'litert_lm_conversation_send_message',
-            (out) => b.litert_lm_conversation_send_message(
-              conv,
-              messagePtr.cast(),
-              extraPtr == nullptr ? nullptr : extraPtr.cast(),
-              optionalArgs,
-              out,
-            ),
-            b.lastError,
-          );
-        } finally {
-          _recordTurnEnd(conv);
-        }
-
-        try {
-          final strPtr = readLiteRtLmPointer<Char>(
-            'litert_lm_json_response_get_string',
-            (out) => b.litert_lm_json_response_get_string(response, out),
-            b.lastError,
-          );
-          return strPtr == nullptr ? '' : decodeNativeString(strPtr);
-        } finally {
-          b.litert_lm_json_response_delete(response);
-        }
-      } finally {
-        b.litert_lm_conversation_optional_args_delete(optionalArgs);
-        calloc.free(messagePtr);
-        if (extraPtr != nullptr) calloc.free(extraPtr);
-      }
-    });
-  }
-
-  /// Legacy: sync send on the implicit [_legacyHandle] conversation.
-  Future<String> sendMessage(String messageJson, {String? extraContext}) {
-    _assertConversation();
-    return _legacyHandle!.sendMessage(messageJson, extraContext: extraContext);
-  }
-
   /// The native operation running on each conversation (a streamed send or a
   /// rewind): a conversation is deleted, and [_nativeMutex] handed to the next
   /// operation, only once the one that runs has ended natively.
@@ -5567,11 +5282,6 @@ class LiteRtLmFfiClient {
   bool get virtualConversationNeedsRebuildForTest =>
       _virtualConvStopped || _virtualConvUnsettled;
 
-  /// Legacy: cancel on the implicit [_legacyHandle] conversation.
-  void cancelGeneration() {
-    _legacyHandle?.cancelGeneration();
-  }
-
   /// Delete a conversation pointer. Called by
   /// [LiteRtLmConversationHandle.close].
   ///
@@ -5605,14 +5315,8 @@ class LiteRtLmFfiClient {
     }
   }
 
-  /// Legacy: close the implicit [_legacyHandle] conversation.
-  void closeConversation() {
-    _legacyHandle?.close();
-    _legacyHandle = null;
-  }
-
   /// Shutdown the engine and release all resources. Closes every live
-  /// conversation handle first (legacy + any opened directly).
+  /// conversation handle first.
   ///
   /// Waits for any conversation create suspended inside [_guardCreate]. Since
   /// `litert_lm_conversation_create` runs on a spawned isolate, deleting the
@@ -5666,7 +5370,6 @@ class LiteRtLmFfiClient {
       h.close();
     }
     _handles.clear();
-    _legacyHandle = null;
 
     // Tear down the shared virtual-session conversation too. A turn still
     // running on it is cancelled and the delete waits for its end, as for the
@@ -5746,7 +5449,6 @@ class LiteRtLmFfiClient {
     _modelPath = null;
     _maxTokens = null;
     _prefillLengths = null;
-    _linearAttentionState = null;
     _npuWindowRead = false;
     _freshConversationChunk = null;
     _freshConversationChunkAssumed = false;
@@ -5941,7 +5643,6 @@ class LiteRtLmFfiClient {
       final handle = LiteRtLmConversationHandle._(
         this,
         cloned,
-        source._multimodalOrder,
         source._constraint,
       );
       _handles.add(handle);
@@ -6716,22 +6417,9 @@ class LiteRtLmFfiClient {
     }
   }
 
-  /// Legacy: metrics for the implicit [_legacyHandle] conversation.
-  BenchmarkInfo getSessionMetrics() {
-    final h = _legacyHandle;
-    if (h == null) return const BenchmarkInfo();
-    return h.getSessionMetrics();
-  }
-
   void _assertInitialized() {
     if (!_isInitialized || _engine == null || _engine == nullptr) {
       throw StateError('Engine not initialized. Call initialize() first.');
-    }
-  }
-
-  void _assertConversation() {
-    if (_legacyHandle == null || _legacyHandle!.isClosed) {
-      throw StateError('No conversation. Call createConversation() first.');
     }
   }
 }

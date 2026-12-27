@@ -1,3 +1,6 @@
+## Unreleased
+- Natively, the turn after a reply with a thought no longer fails on LFM2.5-230M.
+
 ## 0.21.0+2
 - Natively, on Qwen3.5 and LFM2 `Conversation.clone()` replays and `Session.clone()` is refused.
 - A LoRA adapter LiteRT-LM cannot activate is refused as an ArgumentError instead of crashing the process.

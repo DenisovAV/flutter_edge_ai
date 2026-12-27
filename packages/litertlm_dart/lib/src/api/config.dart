@@ -638,6 +638,10 @@ final class ConversationConfig {
   final LoraConfig? loraConfig;
 
   /// Variables for the model's prompt template.
+  ///
+  /// Natively, where the conversation keeps its thoughts in the KV cache and
+  /// its template reads `preserve_thinking`, that is set to `true` unless
+  /// this map sets it; a value set here wins.
   final Map<String, Object?> extraContext;
 
   /// Whether the conversation runs the model's tool calls itself, as

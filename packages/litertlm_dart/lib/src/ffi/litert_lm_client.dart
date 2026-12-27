@@ -31,6 +31,7 @@ import '../runtime/conversation_handle.dart';
 import '../runtime/errors.dart';
 import '../runtime/gemma4_chat_template.dart';
 import '../runtime/gpu_artisan.dart' show noteGpuArtisanLimitsOnce;
+import '../runtime/preserve_thinking.dart' show withPreserveThinkingDefault;
 import '../runtime/response_text.dart';
 import '../runtime/runtime_log.dart';
 import '../runtime/types.dart';
@@ -1974,6 +1975,10 @@ class LiteRtLmFfiClient {
   )?
   structuredCreateForTest;
 
+  /// Test seam: the `extra_context` JSON of the last conversation create.
+  @visibleForTesting
+  String? lastCreateExtraContextForTest;
+
   /// Test seam for virtual sessions' per-turn benchmark snapshot.
   @visibleForTesting
   BenchmarkInfo Function(Pointer<LiteRtLmConversation> conv)? metricsForTest;
@@ -3445,6 +3450,18 @@ class LiteRtLmFfiClient {
     if (testCreate == null) _assertInitialized();
     final b = _bindings!;
     late final Pointer<LiteRtLmConversationConfig> convConfig;
+    final extraContext = withPreserveThinkingDefault(
+      extras.extraContext,
+      template:
+          extras.chatTemplate ??
+          _promptTemplateOverride ??
+          _bundleSamplerRead.jinjaTemplate,
+      filterChannelContent: filterChannelContent,
+    );
+    final extraContextJson = extraContext.isEmpty
+        ? null
+        : jsonEncode(extraContext);
+    lastCreateExtraContextForTest = extraContextJson;
 
     if (testCreate != null) {
       convConfig = Pointer.fromAddress(0x30);
@@ -3597,9 +3614,7 @@ class LiteRtLmFfiClient {
         final systemPtr = systemMessage?.toNativeUtf8();
         final toolsPtr = toolsJson?.toNativeUtf8();
         final messagesPtr = messagesJson?.toNativeUtf8();
-        final extraContextPtr = extras.extraContext.isEmpty
-            ? null
-            : jsonEncode(extras.extraContext).toNativeUtf8();
+        final extraContextPtr = extraContextJson?.toNativeUtf8();
         try {
           check(
             'litert_lm_conversation_config_set_session_config',

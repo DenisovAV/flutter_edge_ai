@@ -30,28 +30,13 @@ dependencies:
   # throws its `EmbeddingInputTooLongException`. An older core resolves and
   # then fails to compile — better here than there.
   flutter_edge_ai: ^2.3.0
-  # Floor is 1.4.1, not 1.3.3, and that is deliberate. 1.4.0 added
-  # `pre_tokenizer` validation with no `Split` case and rejected the
-  # Gemma-family tokenizer.json this package loads (upstream #35); 1.4.1 accepts
-  # it again, guarded on the normalizer proving no literal space survives.
-  #
-  # 1.4.x also began applying the file's own `padding` and `truncation` blocks,
-  # which 1.3.3 ignored — so `encode()` no longer returns bare content by
-  # default. `loadEmbeddingTokenizer` calls `noPadding()`/`noTruncation()` to
-  # pin that contract, and `siglip_loader_contract_test.dart` fails if a future
-  # release changes it again. Do NOT lower this floor — but note that nothing
-  # enforces it: `noPadding()`/`noTruncation()` exist in 1.3.3 too, so a lowered
-  # floor would compile and probably run green.
-  #
-  # The binding reason is the CARET, not 1.3.3 itself: `^1.3.3` admits 1.4.0,
-  # which rejects the `Split` block outright. 1.4.1 is the first version that
-  # both accepts the file and is inside a caret range.
-  #
-  # 1.3.x also ZigZag-decoded a `.model`'s signed varints, reading unk/bos/eos as
-  # -2/1/-1 instead of 3/2/1 (`pad` = 0 survives, being its own ZigZag). Not the
-  # reason for the floor and not a safe thing to reason about casually — leave it
-  # as one more thing 1.3.x gets wrong.
-  dart_sentencepiece_tokenizer: "^1.4.1"
+  # 1.4.3: Metaspace keeps runs of spaces, tabs and NBSP as Hugging Face does
+  # (1.4.2, upstream #42), and BPE keeps user-defined pieces whole (1.4.3,
+  # upstream #60). 1.4.0 refused the Gemma-family tokenizer.json (upstream
+  # #35). 1.4.x applies the file's own
+  # padding and truncation, so `loadEmbeddingTokenizer` turns both off;
+  # `siglip_loader_contract_test.dart` fails if a release changes that again.
+  dart_sentencepiece_tokenizer: "^1.4.3"
 
 dev_dependencies:
   flutter_test:

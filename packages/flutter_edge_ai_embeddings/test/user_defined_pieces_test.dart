@@ -179,8 +179,8 @@ void main() {
         await _write('toy.model', _toyModel()),
       );
       expectSentencePieceIds(tokenizer);
-      // Without the pass the dependency merges into the frozen piece.
-      expect(tokenizer.encode('x<a>').ids, [14, 8, 11]);
+      // 1.4.3 keeps the frozen piece whole without the pass too.
+      expect(tokenizer.encode('x<a>').ids, [13, 4]);
     });
 
     test(

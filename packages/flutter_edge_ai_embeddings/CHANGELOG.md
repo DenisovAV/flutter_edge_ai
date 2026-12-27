@@ -1,3 +1,7 @@
+## Unreleased
+
+- Require dart_sentencepiece_tokenizer 1.4.3: token counts for runs of spaces, tabs and NBSP match Hugging Face.
+
 ## 2.3.3
 - README: the shared native cache is `litertlm_dart`'s since core 2.7.0.
 

@@ -3,6 +3,7 @@ import 'package:flutter_edge_ai_example/agent_demo_screen.dart';
 import 'package:flutter_edge_ai_example/downloaded_models_screen.dart';
 import 'package:flutter_edge_ai_example/embedding_models_screen.dart';
 import 'package:flutter_edge_ai_example/image_search_screen.dart';
+import 'package:flutter_edge_ai_example/memory_chat_screen.dart';
 import 'package:flutter_edge_ai_example/multimodal_rag_screen.dart';
 import 'package:flutter_edge_ai_example/model_selection_screen.dart';
 import 'package:flutter_edge_ai_example/stt_models_screen.dart';
@@ -152,6 +153,17 @@ class _HomeScreenState extends State<HomeScreen> {
               icon: Icons.hub_outlined,
               color: Colors.indigoAccent,
               onTap: () => _push(const MultimodalRagScreen()),
+            ),
+            const SizedBox(height: 16),
+            _NavigationCard(
+              key: const Key('home-memory-chat'),
+              title: 'Memory Chat',
+              subtitle:
+                  'A chat that remembers earlier conversations: hybrid search '
+                  'over past exchanges on SQLite, saved transcripts',
+              icon: Icons.psychology_outlined,
+              color: Colors.deepPurpleAccent,
+              onTap: () => _push(const MemoryChatScreen()),
             ),
             const SizedBox(height: 16),
             _NavigationCard(

@@ -186,7 +186,8 @@ void main() {
   });
 
   test('a thinking budget is set on a send that thinks, through a config the '
-      'send owns; no budget or no thinking touches nothing', () {
+      'send owns; no budget or no thinking touches nothing, a refused setter still '
+      'deletes it', () {
     final calls = <String>[];
     final config = calloc<Int64>();
     addTearDown(() => calloc.free(config));
@@ -213,8 +214,13 @@ void main() {
           UnsignedInt Function(Pointer<LiteRtLmThinkingConfig>, Int)
         >.isolateLocal((Pointer<LiteRtLmThinkingConfig> _, int budget) {
           calls.add('budget($budget)');
-          return 0;
+          return budget == 13 ? 1 : 0;
         }, exceptionalReturn: 1),
+      ),
+      'litert_lm_get_last_error_message': keepCallable(
+        NativeCallable<Pointer<Char> Function()>.isolateLocal(
+          () => nullptr.cast<Char>(),
+        ),
       ),
       'litert_lm_conversation_optional_args_set_thinking_config': keepCallable(
         NativeCallable<
@@ -251,5 +257,11 @@ void main() {
     applyThinkingTokenBudget(b, args, thinking: true, budget: null);
     applyThinkingTokenBudget(b, args, thinking: false, budget: 32);
     expect(calls, isEmpty);
+    // A refused setter throws, and the config is still deleted.
+    expect(
+      () => applyThinkingTokenBudget(b, args, thinking: true, budget: 13),
+      throwsA(anything),
+    );
+    expect(calls, ['create', 'enable(true)', 'budget(13)', 'delete']);
   });
 }

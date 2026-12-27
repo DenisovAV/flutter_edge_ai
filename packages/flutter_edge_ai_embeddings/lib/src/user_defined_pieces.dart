@@ -6,10 +6,11 @@
 // treats that piece as one frozen symbol — never merged with a neighbour.
 // `dart_sentencepiece_tokenizer` does the same for a `.model` (1.4.3), whose
 // piece types say which pieces are user-defined. A `tokenizer.json` records no
-// piece types, and the dependency registers none of its added tokens that the
-// vocabulary already holds, so Gemma's tag pieces come apart there: `</div>`
-// is the single piece 235 in SentencePiece but `</` `div` `>` (954, 1928,
-// 236813) in the dependency, and `<mask>`, `<ctrl1>`, `[multimodal]` likewise.
+// piece types: the dependency matches every one of its added tokens in text,
+// Hugging Face's way, so a literal `<bos>` becomes id 2 and
+// `<image_soft_token>` an id past the embedding table, where SentencePiece
+// produces neither from text. Which added tokens are user-defined pieces has
+// to be read from the file (see [UserDefinedPieces.fromHuggingFaceJson]).
 //
 // [UserDefinedPieces.encode] does what SentencePiece does: the longest-match
 // pass over the normalized text, each match emitted as its own id, and the
@@ -48,7 +49,7 @@ final class UserDefinedPieces {
   /// that start with it, longest first: the only substrings worth looking up.
   final Map<int, List<int>> _lengthsByFirstUnit;
 
-  /// How many user-defined pieces the model has.
+  /// How many user-defined pieces the file has.
   int get length => _ids.length;
 
   static Map<int, List<int>> _lengths(Iterable<String> pieces) {
@@ -64,9 +65,9 @@ final class UserDefinedPieces {
 
   /// The ids SentencePiece produces for [text] (no BOS, no EOS): the longest
   /// user-defined piece at each position, as its own id, and everything
-  /// between two of them encoded by [bpe] — the package tokenizer loaded from
-  /// the same file, which must apply no added-token matching of its own (the
-  /// loader guarantees that).
+  /// between two of them encoded by [bpe], which must be the tokenizer built
+  /// from the `stretchJson` of the same [fromHuggingFaceJson] call: one that
+  /// applies no added-token matching of its own.
   ///
   /// The pieces are matched on the NORMALIZED text (spaces escaped to U+2581),
   /// so Gemma's run piece `\u2581\u2581` matches two spaces of input. Each

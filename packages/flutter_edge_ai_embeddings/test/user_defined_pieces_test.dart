@@ -50,7 +50,10 @@ final _toyPieces = [
   ('<sot>', _userDefinedPieceType, 0.0), // 16
 ];
 
-List<int> _toyModel() => [
+List<int> _toyModel({
+  bool dummyPrefix = false,
+  bool removeExtraWhitespaces = false,
+}) => [
   for (final (text, type, score) in _toyPieces)
     ...piece(text, score: score, type: type),
   ...trainerSpec(
@@ -62,8 +65,8 @@ List<int> _toyModel() => [
   ),
   ...normalizerSpec(
     name: 'identity',
-    addDummyPrefix: false,
-    removeExtraWhitespaces: false,
+    addDummyPrefix: dummyPrefix,
+    removeExtraWhitespaces: removeExtraWhitespaces,
     escapeWhitespaces: true,
   ),
 ];
@@ -176,6 +179,38 @@ void main() {
       await _write('toy.model', _toyModel()),
     );
     expectSentencePieceIds(tokenizer);
+  });
+
+  // SentencePiece's ids for these, by hand: the dummy prefix is the piece
+  // `▁` (12) in front, which `x` (13) does not merge with; collapsing changes
+  // nothing in text without a space run.
+  for (final (name, model, xa, ab) in [
+    ('a dummy prefix', _toyModel(dummyPrefix: true), [12, 13, 4], [12, 5]),
+    (
+      'whitespace collapsing',
+      _toyModel(removeExtraWhitespaces: true),
+      [13, 4],
+      [5],
+    ),
+  ]) {
+    test('a BPE .model with user-defined pieces and $name loads, its pieces '
+        'kept whole', () async {
+      final tokenizer = await loadEmbeddingTokenizer(
+        await _write('toy.model', model),
+      );
+      expect(_content(tokenizer, 'x<a>'), xa);
+      expect(_content(tokenizer, '<ab>'), ab);
+    });
+  }
+
+  test('an empty .model is refused, naming the file', () async {
+    final path = await _write('empty.model', const []);
+    await expectLater(
+      loadEmbeddingTokenizer(path),
+      throwsA(
+        isFormatException.having((e) => e.message, 'message', contains(path)),
+      ),
+    );
   });
 
   group('a HuggingFace tokenizer.json in Gemma\'s shape', () {

@@ -34,11 +34,6 @@ List<int> fixed32Field(int field, [double value = 0]) => [
   ...(ByteData(4)..setFloat32(0, value, Endian.little)).buffer.asUint8List(),
 ];
 
-List<int> fixed64Field(int field) => [
-  ...varint(field << 3 | 1),
-  ...List.filled(8, 0),
-];
-
 /// `ModelProto.pieces` (1): `piece` (1), `score` (2), `type` (3; omitted when
 /// null, i.e. NORMAL by default).
 List<int> piece(String text, {double? score, int? type}) => bytesField(1, [

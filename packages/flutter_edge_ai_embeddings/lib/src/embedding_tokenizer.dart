@@ -11,16 +11,18 @@
 // ⚠️ I1 risk: getting `bosId`/`eosId` or the `prefix + text` concatenation
 // order wrong silently changes every embedding vector without any exception.
 //
-// The content ids are SentencePiece's. For a `.model` they are the
-// dependency's own; for a HuggingFace `tokenizer.json` in Gemma's shape the
-// dependency splits Gemma's user-defined pieces (`</div>`, `<mask>`, …) that
-// SentencePiece keeps whole, so the loader reads them from the file and
-// [encodeForEmbedding] / [encodeForSiglipEmbedding] match them first
-// (`user_defined_pieces.dart`; test/sentencepiece_reference_test.dart compares
-// every row of a fixed corpus with the Python `sentencepiece` package).
+// The content ids are SentencePiece's. For a `.model` (and the dependency's
+// own JSON) they are the dependency's own. For a HuggingFace `tokenizer.json`
+// in Gemma's shape the dependency matches every added token in text, so a
+// literal `<bos>` would become id 2; the loader reads which added tokens are
+// user-defined pieces, and [encodeForEmbedding] / [encodeForSiglipEmbedding]
+// match only those (`user_defined_pieces.dart`;
+// test/sentencepiece_reference_test.dart compares every row of a fixed corpus
+// with the Python `sentencepiece` package).
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dart_sentencepiece_tokenizer/dart_sentencepiece_tokenizer.dart';
 
@@ -50,20 +52,24 @@ const int eosId = 1;
 /// [encodeForSiglipEmbedding] tokenize as SentencePiece does: the model's
 /// user-defined pieces (Gemma's `</div>`, `<mask>`, `<start_of_turn>`, …)
 /// matched first and kept whole, and `<pad>`, `<eos>`, `<bos>` and `<unk>`
-/// never produced from text. For a `.model` that is the dependency's own
-/// `encode()`. For a HuggingFace `tokenizer.json` in Gemma's shape those two
-/// functions add the pieces this function read from the file, and the text
-/// between two pieces needs a second tokenizer, loaded from the same file
-/// without its `added_tokens`. It is built the first time one of those two functions runs
-/// on the returned tokenizer, by reading [tokenizerPath] again: a
+/// never produced from text. For a `.model` and the dependency's own JSON
+/// that is the dependency's own `encode()`; where the model's normalizer adds
+/// a dummy prefix or collapses whitespace, its ids can still differ from
+/// SentencePiece's around whitespace (dart_sentencepiece_tokenizer#68). For a
+/// HuggingFace `tokenizer.json` in Gemma's shape those two functions add the
+/// pieces this function read from the file, and the text between two pieces
+/// needs a second tokenizer, loaded from the same file without its
+/// `added_tokens`. It is built the first time one of those two functions
+/// runs on the returned tokenizer, by reading [tokenizerPath] again: a
 /// [StateError] then if the file is gone or has changed since. (The embedding
 /// route — [loadGemmaSentencePieceEmbeddingTokenizer],
 /// [loadSiglipSentencePieceEmbeddingTokenizer] — builds only that second
 /// tokenizer and never the first.)
 ///
-/// Throws [FormatException] for a `tokenizer.json` whose added tokens the file
-/// alone cannot type (`user_defined_pieces.dart` says which), rather than
-/// return ids that differ from SentencePiece's without a sign.
+/// Throws [FormatException] for a `.model` with no pieces, and for a
+/// `tokenizer.json` whose added tokens the file alone cannot type
+/// (`user_defined_pieces.dart` says which), rather than return ids that
+/// differ from SentencePiece's without a sign.
 ///
 /// Throws [StateError] if the resolved `dart_sentencepiece_tokenizer` accepts
 /// the calls that disable those settings and leaves them set anyway. That is a
@@ -108,19 +114,27 @@ Future<SentencePieceTokenizer> _load(
           path,
           forEmbedding: forEmbedding,
         )
-      : (
-          SentencePieceTokenizer.fromBytes(
-            await File(path).readAsBytes(),
-            config: const SentencePieceConfig(),
-          ),
-          null,
-        );
+      : (_loadModel(await File(path).readAsBytes(), path), null);
   if (pass != null) _userDefinedPass[tokenizer] = pass;
   // The cascade is the mechanism; `requireBareContent` is the enforcement, and
-  // it is separate because `^1.4.1` is open-topped. See its doc for exactly
+  // it is separate because `^1.4.3` is open-topped. See its doc for exactly
   // which failure shapes it does and does not cover — the ones it cannot see
   // are `siglip_loader_contract_test.dart`'s job.
   return _bare(tokenizer, path);
+}
+
+/// The SentencePiece `.model` [bytes] read from [path]. The dependency reads
+/// an empty file as a model with no pieces, which would turn every text into
+/// unknown ids without a sign; that is refused.
+SentencePieceTokenizer _loadModel(Uint8List bytes, String path) {
+  final tokenizer = SentencePieceTokenizer.fromBytes(
+    bytes,
+    config: const SentencePieceConfig(),
+  );
+  if (tokenizer.vocabSize == 0) {
+    throw FormatException('$path is not a SentencePiece model: no pieces');
+  }
+  return tokenizer;
 }
 
 /// [tokenizer] with the file's own padding and truncation switched off, and
@@ -170,7 +184,9 @@ final _userDefinedPass = Expando<_UserDefinedPass>(
   }
   if (!TokenizerJsonLoader.isHuggingFaceFormat(json)) {
     // The package's own format keeps the piece types, so the dependency keeps
-    // the user-defined pieces whole itself.
+    // the user-defined pieces of a snapshot saved from a `.model` whole
+    // itself. A snapshot saved from a HuggingFace `tokenizer.json` has no
+    // user-defined pieces, so it splits Gemma's tags.
     return (
       TokenizerJsonLoader.fromJsonString(
         raw,

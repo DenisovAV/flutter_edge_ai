@@ -3785,38 +3785,22 @@ class LiteRtLmFfiClient {
   ///
   /// Format: `{"role": "user", "content": [{"type": "text", "text": "..."}]}`
   /// Supports multiple images via `imagesBytes` list, kept in their order.
-  /// [order] puts the images and the audio before or after the text; on the
-  /// same side the images come first. The text part is always sent, empty or
-  /// not.
+  /// The images come first, then the audio, then the text part, which is
+  /// always sent, empty or not.
   static String buildMessageJson(
     String text, {
     List<Uint8List>? imagesBytes,
     Uint8List? audioBytes,
-    MediaOrder order = MediaOrder.imagesAudioText,
-  }) {
-    final before = <Map<String, dynamic>>[];
-    final after = <Map<String, dynamic>>[];
-    List<Map<String, dynamic>> side(MediaSide position) =>
-        position == MediaSide.beforeText ? before : after;
-    for (final imageBytes in imagesBytes ?? const <Uint8List>[]) {
-      side(
-        order.images,
-      ).add({'type': 'image', 'blob': base64Encode(imageBytes)});
-    }
-    if (audioBytes != null) {
-      side(
-        order.audio,
-      ).add({'type': 'audio', 'blob': base64Encode(audioBytes)});
-    }
-    return jsonEncode({
-      'role': 'user',
-      'content': [
-        ...before,
-        {'type': 'text', 'text': text},
-        ...after,
-      ],
-    });
-  }
+  }) => jsonEncode({
+    'role': 'user',
+    'content': [
+      for (final imageBytes in imagesBytes ?? const <Uint8List>[])
+        {'type': 'image', 'blob': base64Encode(imageBytes)},
+      if (audioBytes != null)
+        {'type': 'audio', 'blob': base64Encode(audioBytes)},
+      {'type': 'text', 'text': text},
+    ],
+  });
 
   /// Serialize a message history into the `messages_json` array the
   /// conversation config accepts as a preface. Each entry is a whole

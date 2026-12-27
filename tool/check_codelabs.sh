@@ -267,6 +267,12 @@ echo "=== web model storage ==="
 python3 tool/check_codelab_web_storage_test.py || failed=1
 python3 tool/check_codelab_web_storage.py "$PWD" || failed=1
 
+# The release skill's LiteTune version check (step 12e) reads PyPI, so only its
+# own tests run here: offline, and a release-time guard should still be proven.
+echo ""
+echo "=== LiteTune version check (tests) ==="
+python3 tool/check_litetune_docs_test.py || failed=1
+
 # One identity per codelab, and the two halves pull in opposite directions, so
 # both are asserted:
 #

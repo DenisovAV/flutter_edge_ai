@@ -1171,7 +1171,13 @@ grep -rnFI --exclude-dir=build --exclude-dir=node_modules --exclude-dir=.dart_to
 LITETUNE_PINS=$(grep -rhoEI --exclude-dir=build --exclude-dir=node_modules --exclude-dir=.dart_tool --exclude-dir=.git --exclude-dir=.gradle 'DenisovAV/litetune@[0-9a-f]{40}' . | sort -u | cut -d@ -f2)
 [ -n "$LITETUNE_PINS" ] || echo 'pins: none'
 printf '%s\n' "$LITETUNE_PINS" | while read -r pin; do [ -n "$pin" ] || continue; printf 'pin %s vs v%s: ' "$pin" "$LITETUNE_LATEST"; curl -fsSL "https://api.github.com/repos/DenisovAV/litetune/compare/v$LITETUNE_LATEST...$pin" | python3 -c 'import json,sys; print(json.load(sys.stdin)["status"])' 2>/dev/null || echo 'MISSING: the pinned commit or the tag does not resolve'; done
+python3 -I tool/check_litetune_docs.py "$(git rev-parse --show-toplevel)"
 ```
+
+The last line fails the block when a codelab file lacks `litetune==<latest>` or
+names another LiteTune release number outside a `HISTORY` sentence of
+`tool/check_litetune_docs.py`. On a failure, fix the claim, or, if the
+sentence stays true after any release, add its words to `HISTORY`.
 
 The greps search every file of the repository, not only Markdown (code
 comments that name an old version are historical). The last two commands

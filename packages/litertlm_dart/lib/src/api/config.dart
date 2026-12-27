@@ -412,7 +412,7 @@ final class EngineConfig {
 
   /// Where LiteRT-LM keeps its caches (compiled programs, weight caches).
   /// On the web, `':nocache'` disables runtime model caching (`modelCache:
-  /// false`); any other value is refused.
+  /// false`), as does a `blob:` model path; any other value is refused.
   ///
   /// On the NVIDIA TensorRT-RTX NPU it also holds NVIDIA's engine caches, in
   /// `nvidia/tensorrt_aot` and `nvidia/dispatch_runtime`: they are named

@@ -218,6 +218,13 @@ final class WindowLiteRtLmWebRuntime implements LiteRtLmWebRuntime {
       ..['model'] = settings.modelUrl.toJS
       ..['backend'] = ids.idOf(settings.backend).toJS
       ..['maxInputLength'] = settings.maxInputLength.toJS;
+    // A blob: URL is new in every document, so the runtime's own model cache
+    // (on by default from 0.21.0, keyed by the URL) never hits: each load
+    // re-reads the file and writes it to that cache again, and the model is
+    // stored twice.
+    if (settings.modelUrl.startsWith('blob:')) {
+      js['modelCache'] = false.toJS;
+    }
     // Absent, never null: the runtime tests `!== undefined`, and a null
     // visionBackend would ask for a tower with no backend.
     if (settings.visionBackend case final vision?) {

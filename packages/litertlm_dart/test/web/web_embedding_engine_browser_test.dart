@@ -245,6 +245,21 @@ void main() {
     );
   });
 
+  test('a blob: model URL is sent with modelCache: false; an https: one '
+      "keeps the runtime's cache", () async {
+    final blob = await EmbeddingEngine.create(_config());
+    final https = await EmbeddingEngine.create(
+      EmbeddingEngineConfig(
+        modelPath: 'https://example.com/embeddinggemma-2-740m.litertlm',
+      ),
+    );
+    final sent = _list('settings');
+    expect((sent.first! as Map)['modelCache'], isFalse);
+    expect((sent.last! as Map).containsKey('modelCache'), isFalse);
+    await blob.close();
+    await https.close();
+  });
+
   test(
     'an over-long input is EmbedderInputTooLongException with the count',
     () async {

@@ -54,7 +54,7 @@ silently do the other thing.
    is what reading the flagged skills is for. Step 12d is the release backstop,
    not the first time this happens.
 
-### Definition of Done (paste it; check 1a–8b before Step 10 publish; 10b right after it; 12a/12b/12e belong to the release PR and 12c is verified after merge)
+### Definition of Done (paste it; check 1a–8b and 8f before Step 10 publish; 10b right after it; 12a/12b/12e belong to the release PR and 12c is verified after merge)
 
 ```
 [ ] Pre-flight: git clean · analyze 0 err · flutter test green · build web + one native target
@@ -134,8 +134,8 @@ silently do the other thing.
         before the publish — never handed to another thread with no deadline
 [ ] 8f  no fat: a read-only reviewer agent (Fable) ran over the release diff
         (`git diff <last-tag> -- packages/<each package in the release>`) and
-        every MUST-CUT it found is cut, or kept with one line of reason in the
-        release PR body. Commands in Step 8f.
+        every MUST-CUT it found is cut, before the Step 5c device runs.
+        Details in Step 8f.
 [ ] 8b  native bundle moved? → litertlm_native_tools_test.dart green on every
         platform in the release (the smoke suite never passes a tool), else N/A
 [ ] 8c  litertlm or speech in the release? → MANDATORY, else N/A. NO PUBLISH of
@@ -843,9 +843,10 @@ test.
 ### 8f. Fat check — nothing unneeded ships
 
 Every PR here grows: the fix is 20 lines, the PR is 600 (#1089: +599 before
-the check, +186 after, same behaviour, same coverage). Run one read-only
-agent (model fable, the review-pr ground rules verbatim) over the release
-diff and ask only one question — is anything here unneeded? It reports
+the check, +186 after, same behaviour, same coverage). Commit the release
+branch first, then run one read-only agent on that head (model fable, the
+review-pr ground rules verbatim) over the release diff, before the Step 5c
+device runs and the Step 6 upload, and ask only one question — is anything here unneeded? It reports
 MUST-CUT / OPTIONAL with file:line:
 
 - code, parameters, helpers or branches the fix does not need; a mechanism
@@ -858,8 +859,9 @@ MUST-CUT / OPTIONAL with file:line:
   private planning documents;
 - CHANGELOG lines beyond one per issue.
 
-Cut every MUST-CUT before the publish, then run the tests and the delta
-review again (Rule 8). Inside a compatibility line (litertlm_dart 0.21.x), a
+Cut every MUST-CUT (OPTIONAL items are the release owner's call), commit,
+then run the tests and the delta review again (Rule 8). A cut made after
+device runs invalidates the runs of every path it touches: run them again. Inside a compatibility line (litertlm_dart 0.21.x), a
 cut of a lib name is allowed only when no published adapter or speech
 version uses it: grep their `lib/` in ~/.pub-cache, not the workspace copy.
 Anything they use waits for the next minor (0.22) and goes to BACKLOG.

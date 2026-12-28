@@ -4,7 +4,7 @@
   "flutter_edge_ai": "2.9.7",
   "flutter_edge_ai_litertlm": "1.26.0",
   "flutter_edge_ai_mediapipe": "2.0.0",
-  "flutter_edge_ai_speech": "0.8.1"
+  "flutter_edge_ai_speech": "0.8.2"
  },
  "native_release": "native-v0.21.0",
  "hosts": [

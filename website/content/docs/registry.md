@@ -10,7 +10,7 @@ meta:
 
 <div class="rg" style="--rg-hosts: 7">
 <p class="rg-lead">Install any build by name, with no URL to copy. The same data is in <a href="/models.json">models.json</a>.</p>
-<p class="rg-stats"><span><b>50</b> models</span><span><b>245</b> builds</span><span><b>81</b> verified cells</span><span><b>133</b> documented cells</span><span class="rg-pin">As on pub.dev: <code>flutter_edge_ai</code> 2.9.7, <code>flutter_edge_ai_litertlm</code> 1.26.0, <code>flutter_edge_ai_mediapipe</code> 2.0.0, <code>flutter_edge_ai_speech</code> 0.8.1 · <code>native-v0.21.0</code></span></p>
+<p class="rg-stats"><span><b>50</b> models</span><span><b>245</b> builds</span><span><b>81</b> verified cells</span><span><b>133</b> documented cells</span><span class="rg-pin">As on pub.dev: <code>flutter_edge_ai</code> 2.9.7, <code>flutter_edge_ai_litertlm</code> 1.26.0, <code>flutter_edge_ai_mediapipe</code> 2.0.0, <code>flutter_edge_ai_speech</code> 0.8.2 · <code>native-v0.21.0</code></span></p>
 <div class="rg-toolbar" id="rg-toolbar" hidden>
 <div class="rg-search"><input id="rg-q" type="search" placeholder="Search models, families, files (gemma, sm8750, whisper…)" aria-label="Search models, families and files"><span class="rg-count" id="rg-count" aria-live="polite"></span><button type="button" class="rg-ftoggle" id="rg-ftoggle" aria-expanded="false" aria-controls="rg-filters">Filters</button></div>
 <div class="rg-filters" id="rg-filters">

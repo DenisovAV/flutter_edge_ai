@@ -46,6 +46,6 @@ SentencePieceTokenizer requireBareContent(
     'their own terminator after whatever they are handed — stranding it past '
     'the pad run and silently changing every vector, since SigLIP 2 pools the '
     'last position. Pin dart_sentencepiece_tokenizer to a version that honours '
-    'these calls; 1.4.3 is known good.',
+    'these calls; 1.4.4 is known good.',
   );
 }

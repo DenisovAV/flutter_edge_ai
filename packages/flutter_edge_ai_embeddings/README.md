@@ -174,6 +174,19 @@ loaders agree with Python SentencePiece on every string of the package's
 differential test set, so native EmbeddingGemma 1 gets the same token ids as
 the LiteRT.js bundle on web.
 
+### Gecko: re-index after upgrading to dart_sentencepiece_tokenizer 1.4.4
+
+From 1.4.4 Gecko 110M gives SentencePiece's ids for characters its vocabulary
+has no piece for: a run of them is one `<unk>`, where 1.4.3 and earlier gave
+one per character. That changes the vector of text where two or more of them
+stand together. They are some accented letters (`Å`, `ï`; `é` and `ü` have
+pieces), letters of other scripts (Cyrillic, Greek, CJK, Arabic, …), emoji, and
+`<`, `\`, `^`, `` ` ``, `{`, `}` and `~` (code, HTML). The RAG profile id is
+made from the model's file names, so a store does not notice: vectors written
+before the upgrade no longer match new queries for such documents. Re-index a
+Gecko store that holds such text. Plain English prose keeps its ids, and
+EmbeddingGemma, SigLIP2 and the ONNX embedders are unchanged.
+
 ### The task-type prefix
 
 `TaskType` has nine values, and `embed` requires one. Every value but

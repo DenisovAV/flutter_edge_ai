@@ -269,10 +269,10 @@ packages:
     dependency: transitive
     description:
       name: dart_sentencepiece_tokenizer
-      sha256: "24ade7d95da8a65408cc2f5152fde80715ef2c49dff6eff12f38724ed8d169cc"
+      sha256: ea4e3a9bc8397b6b0325ffa55c5eba2c0e922d49bbe13c36afd46ffce64c3988
       url: "https://pub.dev"
     source: hosted
-    version: "1.4.3"
+    version: "1.4.4"
   dart_style:
     dependency: transitive
     description:

@@ -1,4 +1,5 @@
 ## Unreleased
+- A chat reads tool calls from a `RawSdkResponseSession` whenever the engine renders the tools.
 - `InferenceChat.clearHistory` on a closed chat throws `StateError` and leaves no session open.
 
 ## 2.9.6

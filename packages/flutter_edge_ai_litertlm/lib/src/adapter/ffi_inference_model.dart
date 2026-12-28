@@ -37,6 +37,7 @@ import '../litertlm_decision_section.dart';
 import '../option_scoring_self_check.dart';
 import '../reported_engine_turn.dart';
 import '../thinking_token_budget.dart';
+import 'bundle_native_tools.dart' show liteRtLmNativeToolTemplates;
 import 'chat_request.dart';
 import 'history_replay.dart';
 import 'runtime_log_binding.dart';
@@ -121,6 +122,7 @@ base class FfiInferenceModel extends InferenceModel {
       'This LiteRT-LM model was not loaded through LiteRtLmEngine.',
     ),
     this.toolChoiceRefusal,
+    this.bundleNativeTools = false,
     required this.onClose,
   }) : multimodalOrder =
            multimodalOrder ?? MultimodalOrder.forModelType(modelType) {
@@ -136,6 +138,28 @@ base class FfiInferenceModel extends InferenceModel {
   /// there: every NPU, Linux arm64, an Android GPU of unknown family), or
   /// null where it can. [ToolChoice.required] is refused at open with it.
   final String? toolChoiceRefusal;
+
+  /// Whether LiteRT-LM renders and parses this bundle's tool calls itself
+  /// although its [modelType] is not Gemma 4 or FunctionGemma: a build that
+  /// was run here, matched by model type, template and container header
+  /// ([liteRtLmNativeToolTemplates]). Its family builds no constraint, so
+  /// under [ToolChoice.required] the tools are not handed to LiteRT-LM
+  /// ([runsToolsNatively]): a chat then writes core's tools prompt, and a
+  /// session of its own declares none, as before these bundles ran natively.
+  final bool bundleNativeTools;
+
+  /// Whether a chat or session opened with [toolChoice] hands its tools to
+  /// LiteRT-LM, which renders them and parses the calls: always for Gemma 4
+  /// and FunctionGemma ([FunctionCallParser.usesSdkPassthrough]), and for a
+  /// [bundleNativeTools] bundle unless [toolChoice] is
+  /// [ToolChoice.required], which only a constraint can apply. Otherwise core
+  /// writes its tools prompt and parses the reply's text.
+  bool runsToolsNatively(ToolChoice toolChoice) =>
+      FunctionCallParser.usesSdkPassthrough(modelType, fileType: fileType) ||
+      bundleRunsTools(
+        bundleNativeTools: bundleNativeTools,
+        toolChoice: toolChoice,
+      );
 
   /// Why a conversation of this model is rebuilt from history instead of
   /// being rewound after a stopped turn or a full context; null when it
@@ -383,7 +407,7 @@ base class FfiInferenceModel extends InferenceModel {
     required SamplingParams explicit,
     required ResolvedSampling sampling,
     required String? systemInstruction,
-    required List<Tool> tools,
+    required List<lm.Tool> declaredTools,
     required int? maxOutputTokens,
     int? visualTokenBudget,
     String? jsonSchema,
@@ -393,7 +417,7 @@ base class FfiInferenceModel extends InferenceModel {
     return lm.ConversationConfig(
       systemInstruction: systemInstruction,
       initialMessages: initialMessages,
-      tools: _nativeTools(tools),
+      tools: declaredTools,
       // Core runs the calls: every reply with calls reaches its parser.
       automaticToolCalling: false,
       samplerConfig: explicit.isEmpty ? null : _samplerConfig(sampling),
@@ -460,7 +484,7 @@ base class FfiInferenceModel extends InferenceModel {
         'Model is closed. Create a new instance to use it again',
       );
     }
-    final (:sessionTools, :userTurnToolChoice) = _toolChoiceFor(
+    final (:declaredTools, :nativeTools, :userTurnToolChoice) = _toolChoiceFor(
       toolChoice,
       tools,
     );
@@ -520,7 +544,7 @@ base class FfiInferenceModel extends InferenceModel {
           explicit: explicit,
           sampling: sampling,
           systemInstruction: systemInstruction,
-          tools: sessionTools,
+          declaredTools: declaredTools,
           maxOutputTokens: maxOutputTokens,
           loraPath: loraPath,
           initialMessages: initialMessages,
@@ -555,9 +579,9 @@ base class FfiInferenceModel extends InferenceModel {
       session = FfiInferenceModelSession(
         conversation: conversation,
         reopenWith: open,
-        declaresTools: sessionTools.isNotEmpty,
-        filtersThoughts:
-            filterChannelContent && _nativeTools(sessionTools).isEmpty,
+        declaresTools: declaredTools.isNotEmpty,
+        filtersThoughts: filterChannelContent && declaredTools.isEmpty,
+        nativeTools: nativeTools,
         userTurnToolChoice: userTurnToolChoice,
         multimodalOrder: multimodalOrder,
         thinkingTokenBudget: thinkingTokenBudget,
@@ -645,7 +669,7 @@ base class FfiInferenceModel extends InferenceModel {
         'Model is closed. Create a new instance to use it again',
       );
     }
-    final (:sessionTools, :userTurnToolChoice) = _toolChoiceFor(
+    final (:declaredTools, :nativeTools, :userTurnToolChoice) = _toolChoiceFor(
       toolChoice,
       tools,
     );
@@ -672,7 +696,7 @@ base class FfiInferenceModel extends InferenceModel {
         explicit: explicit,
         sampling: sampling,
         systemInstruction: systemInstruction,
-        tools: sessionTools,
+        declaredTools: declaredTools,
         visualTokenBudget: request.visualTokenBudget,
         maxOutputTokens: maxOutputTokens,
         jsonSchema: jsonSchema,
@@ -687,9 +711,9 @@ base class FfiInferenceModel extends InferenceModel {
       conversation: conversation,
       reopenWith: open,
       cloneWith: _cloneSession,
-      declaresTools: sessionTools.isNotEmpty,
-      filtersThoughts:
-          filterChannelContent && _nativeTools(sessionTools).isEmpty,
+      declaresTools: declaredTools.isNotEmpty,
+      filtersThoughts: filterChannelContent && declaredTools.isEmpty,
+      nativeTools: nativeTools,
       multimodalOrder: multimodalOrder,
       thinkingTokenBudget: request.thinkingTokenBudget ?? thinkingTokenBudget,
       repetitionPenalty: repetitionPenalty,
@@ -796,6 +820,7 @@ base class FfiInferenceModel extends InferenceModel {
         supportAudio: supportAudio,
         imageLoaded: _imageLoaded,
         audioLoaded: _audioLoaded,
+        bundleNativeTools: bundleNativeTools,
       );
 
   @override
@@ -851,6 +876,14 @@ base class FfiInferenceModel extends InferenceModel {
       fileType: fileType,
       toolChoice: toolChoice,
       systemInstruction: systemInstruction,
+      runtimeInjectsToolDeclarations:
+          bundleRunsChatTools(
+            bundleNativeTools: bundleNativeTools,
+            tools: tools,
+            toolChoice: toolChoice,
+          )
+          ? true
+          : null,
     );
     await chat!.initSession();
     return chat!;
@@ -865,10 +898,12 @@ base class FfiInferenceModel extends InferenceModel {
   /// message carrying tool results, so the model can answer them.
   /// [ToolChoice.required] without tools is an [ArgumentError], and where
   /// LiteRT-LM cannot apply it ([toolChoiceRefusal]) an [UnsupportedError].
-  ({List<Tool> sessionTools, lm.ToolChoice? userTurnToolChoice}) _toolChoiceFor(
-    ToolChoice toolChoice,
-    List<Tool> tools,
-  ) {
+  ({
+    List<lm.Tool> declaredTools,
+    bool nativeTools,
+    lm.ToolChoice? userTurnToolChoice,
+  })
+  _toolChoiceFor(ToolChoice toolChoice, List<Tool> tools) {
     if (toolChoice == ToolChoice.required && tools.isEmpty) {
       throw ArgumentError.value(
         toolChoice,
@@ -877,9 +912,12 @@ base class FfiInferenceModel extends InferenceModel {
       );
     }
     final sessionTools = toolChoice == ToolChoice.none ? const <Tool>[] : tools;
+    final nativeTools = runsToolsNatively(toolChoice);
+    final declaredTools = nativeTools
+        ? _declare(sessionTools)
+        : const <lm.Tool>[];
     final native =
-        toolChoice == ToolChoice.required &&
-        _nativeTools(sessionTools).isNotEmpty;
+        toolChoice == ToolChoice.required && declaredTools.isNotEmpty;
     final refusal = toolChoiceRefusal;
     if (native && refusal != null) {
       throw UnsupportedError(
@@ -888,7 +926,8 @@ base class FfiInferenceModel extends InferenceModel {
       );
     }
     return (
-      sessionTools: sessionTools,
+      declaredTools: declaredTools,
+      nativeTools: nativeTools,
       userTurnToolChoice: native ? lm.ToolChoice.required : null,
     );
   }
@@ -911,24 +950,20 @@ base class FfiInferenceModel extends InferenceModel {
     }
   }
 
-  /// `tools_json` for a model whose tool calling LiteRT-LM runs natively —
-  /// Gemma 4, and FunctionGemma — and null for every other model, which gets a
-  /// Dart-side tools prompt in chat.dart instead. The runtime renders the
-  /// declarations from it, parses calls into `tool_calls` and takes results as
-  /// role `tool`. Same predicate [InferenceChat] uses to skip its own prompt,
-  /// so the declarations are rendered exactly once.
-  List<lm.Tool> _nativeTools(List<Tool> tools) =>
-      tools.isNotEmpty &&
-          FunctionCallParser.usesSdkPassthrough(modelType, fileType: fileType)
-      ? [
-          for (final tool in tools)
-            lm.Tool(
-              name: tool.name,
-              description: tool.description,
-              parameters: tool.parameters,
-            ),
-        ]
-      : const [];
+  /// [tools] as LiteRT-LM's declarations, for a chat or session whose tools
+  /// it runs ([runsToolsNatively]): the runtime renders them through the
+  /// bundle's template, parses calls into `tool_calls` and takes results as
+  /// role `tool`. Core skips its own prompt for the same chats
+  /// ([ResolvedChatRequest.runtimeInjectsToolDeclarations]), so the
+  /// declarations are rendered exactly once.
+  static List<lm.Tool> _declare(List<Tool> tools) => [
+    for (final tool in tools)
+      lm.Tool(
+        name: tool.name,
+        description: tool.description,
+        parameters: tool.parameters,
+      ),
+  ];
 
   /// Frees the native engine. Core has closed every session of this model
   /// first (the singleton one and those [openSession] opened).
@@ -978,6 +1013,7 @@ base class FfiInferenceModelSession extends InferenceModelSession
     this.cloneWith,
     required this.declaresTools,
     required this.filtersThoughts,
+    required this.nativeTools,
     required this.modelType,
     required this.fileType,
     required this.supportImage,
@@ -1006,6 +1042,7 @@ base class FfiInferenceModelSession extends InferenceModelSession
           cloneWith: cloneWith,
           declaresTools: declaresTools,
           filtersThoughts: filtersThoughts,
+          nativeTools: nativeTools,
           modelType: modelType,
           fileType: fileType,
           supportImage: supportImage,
@@ -1134,14 +1171,14 @@ base class FfiInferenceModelSession extends InferenceModelSession
   Uint8List? _pendingAudio;
   bool _rejectFurtherSends = false;
 
-  /// Whether LiteRT-LM runs this model's tool calling natively (Gemma 4, and
-  /// FunctionGemma); see [FunctionCallParser.usesSdkPassthrough].
-  late final bool _nativeTools = FunctionCallParser.usesSdkPassthrough(
-    modelType,
-    fileType: fileType,
-  );
+  /// Whether LiteRT-LM runs this session's tool calling
+  /// ([FfiInferenceModel.runsToolsNatively] for the tool choice it was opened
+  /// with): calls come back as `tool_calls` in [lastRawResponse] and tool
+  /// results go to the runtime as role `tool`.
+  final bool nativeTools;
 
-  /// Tool results staged since the last generation, for [_nativeTools] models.
+  /// Tool results staged since the last generation, for [nativeTools]
+  /// sessions.
   final List<({String name, Object? response})> _pendingToolResponses = [];
 
   /// Whether anything other than a tool result was staged for this turn.
@@ -1168,7 +1205,7 @@ base class FfiInferenceModelSession extends InferenceModelSession
   /// Whether [message] goes to the runtime as a tool result: a tool
   /// response on a conversation that declares its tools.
   bool _sendsToolResult(Message message) =>
-      _nativeTools && declaresTools && message.type == MessageType.toolResponse;
+      nativeTools && declaresTools && message.type == MessageType.toolResponse;
 
   /// Refuses an image without [supportImage], audio without [supportAudio]
   /// or video without [supportVideo] ([UnsupportedError]: dropping the bytes
@@ -1262,7 +1299,7 @@ base class FfiInferenceModelSession extends InferenceModelSession
             _stagedMessages,
             modelType: modelType,
             fileType: fileType,
-            sendsToolResults: _nativeTools && declaresTools,
+            sendsToolResults: nativeTools && declaresTools,
             order: multimodalOrder,
           )
         : null;
@@ -1562,7 +1599,7 @@ base class FfiInferenceModelSession extends InferenceModelSession
     final genSw = Stopwatch()..start();
     int? firstChunkMs;
     var chunkCount = 0;
-    final raw = _nativeTools ? StringBuffer() : null;
+    final raw = nativeTools ? StringBuffer() : null;
     _lastRawResponse = null;
     await for (final chunk in _turn(message, toolChoice: toolChoice)) {
       if (isEndOfTurn(chunk)) {
@@ -1706,19 +1743,19 @@ base class FfiInferenceModelSession extends InferenceModelSession
   /// session that chooses itself is [startTurn], as on the web.
   @override
   EngineTurn startTurnWith(TurnOptions options) {
-    if (_nativeTools &&
+    if (nativeTools &&
         declaresTools &&
         userTurnToolChoice == null &&
         options.toolChoice == ToolChoice.auto &&
         options.allowedTools == null) {
       return startTurn();
     }
-    final refusal = !_nativeTools
+    final refusal = !nativeTools
         ? 'this model reads its tools from a prompt, which the choice was '
               'written into'
         : !declaresTools
-        ? 'the session was opened with ToolChoice.none, so the model does not '
-              'know the tools'
+        ? 'the session was opened without tools (ToolChoice.none or none '
+              'given), so the model does not know them'
         : toolChoiceRefusal;
     if (refusal != null) {
       throw UnsupportedError(

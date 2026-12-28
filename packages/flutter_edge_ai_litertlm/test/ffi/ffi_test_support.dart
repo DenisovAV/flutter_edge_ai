@@ -42,6 +42,7 @@ FfiInferenceModel ffiModelForClient({
     'This LiteRT-LM model was not loaded through LiteRtLmEngine.',
   ),
   String? toolChoiceRefusal,
+  bool bundleNativeTools = false,
   required VoidCallback onClose,
 }) => FfiInferenceModel(
   engine: engineForTest(
@@ -75,6 +76,7 @@ FfiInferenceModel ffiModelForClient({
   thinkingTokenBudget: thinkingTokenBudget,
   structuredOutput: structuredOutput,
   toolChoiceRefusal: toolChoiceRefusal,
+  bundleNativeTools: bundleNativeTools,
   onClose: onClose,
 );
 
@@ -95,11 +97,17 @@ FfiInferenceModelSession ffiSessionForHandle({
   List<lm.Tool> tools = const [],
   lm.ToolChoice? userTurnToolChoice,
   String? toolChoiceRefusal,
+  // Whether the runtime runs the tools; by default as the model type alone
+  // decides (Gemma 4 and FunctionGemma on `.litertlm`).
+  bool? nativeTools,
   Future<lm.Conversation> Function(List<lm.Message> initialMessages)?
   reopenWith,
   required VoidCallback onClose,
 }) => FfiInferenceModelSession(
   declaresTools: tools.isNotEmpty,
+  nativeTools:
+      nativeTools ??
+      FunctionCallParser.usesSdkPassthrough(modelType, fileType: fileType),
   filtersThoughts: filtersThoughts,
   reopenWith: reopenWith,
   conversation: conversationForTest(

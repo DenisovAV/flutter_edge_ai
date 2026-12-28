@@ -16,7 +16,10 @@ class FunctionCallParser {
   /// off the format (not a hardcoded model) so every SDK-passthrough model —
   /// Gemma 4 and FunctionGemma on `.litertlm` — is handled the same way.
   /// [fileType] picks between a model family's runtimes; see
-  /// [FunctionCallFormatFactory.create].
+  /// [FunctionCallFormatFactory.create]. This is the model type's default:
+  /// an engine may also run a model's tools itself, which it reports through
+  /// `ResolvedChatRequest.runtimeInjectsToolDeclarations` (LiteRT-LM does so
+  /// for bundles whose template and parser it was run with).
   static bool usesSdkPassthrough(
     ModelType? modelType, {
     ModelFileType? fileType,

@@ -35,7 +35,7 @@ dependencies:
   # flutter_edge_ai_any: ^0.2.2             # experimental: any-sync store synced between a user's devices; native only, LAN for now; needs Flutter 3.47
 
   # Optional — on-device speech (STT + TTS):
-  flutter_edge_ai_speech: ^0.8.1               # transcribe audio + synthesize speech (on-device STT + TTS; native only) + voice loop
+  flutter_edge_ai_speech: ^0.8.2               # transcribe audio + synthesize speech (on-device STT + TTS; native only) + voice loop
 
   # Optional — on-device agent skills:
   flutter_edge_ai_agent: ^0.5.1                # agent skills the model runs itself (text / JS / native-intent / MCP)

@@ -250,10 +250,26 @@ Run on 2026-12-27 with litetune exports, ORT-GenAI 0.20.0:
 - Linux x64, Windows x64, Android arm64 (Galaxy S24) and the iOS simulator,
   CPU: images with SmolVLM2-500M, audio with the Gemma 4 test export.
 
-The Gemma 4 export has random weights: its replies equal Python
-onnxruntime-genai's, which shows the path, not answer quality. Not run: an
-LFM2-VL model itself, Gemma 4 with real weights or on WebGPU, an iPhone,
-Windows ARM64.
+That Gemma 4 export has random weights: its replies equal Python
+onnxruntime-genai's, which shows the path, not answer quality.
+
+Run on 2026-12-28 on macOS arm64 with a real Gemma 4 E2B,
+`justinchuby/gemma-4-e2b-it-onnx`:
+
+- CPU (`Q4_K_M/default`): it reads the sign, names the circle, describes two
+  images in one message and transcribes a clip word for word. Its decoder
+  does not share the KV-cache buffer, so a stopped turn is rebuilt from the
+  conversation, not rewound.
+- WebGPU (`f16/webgpu`): as published it does not load. It asks for graph
+  capture, which ORT refuses because not every node runs on WebGPU. With
+  `enableGraphCapture` set to `"0"` in its `genai_config.json`, one image
+  and a clip answer as on the CPU. Two images in one prompt fail in the
+  vision encoder; a media turn replays the conversation, so an image on a
+  later turn counts as a second one. In one run, the image turn after such
+  a failure aborted the process.
+
+Not run: an LFM2-VL model itself (no ORT-GenAI export of one is published),
+an iPhone, Windows ARM64.
 
 ### What a turn reports
 

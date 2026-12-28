@@ -84,14 +84,21 @@ void _say(String line) {
 /// images), past the test runner's 30 s.
 const _realModelTimeout = Timeout(Duration(minutes: 10));
 
-/// Whether the folder's KV cache shares one buffer between past and present
-/// (`search.past_present_share_buffer`): only then can ORT-GenAI rewind a
-/// stopped turn; elsewhere the engine warns once and rebuilds the context
-/// from the conversation.
 /// A test on a real model, with [_realModelTimeout].
 void _realTest(String description, dynamic Function() body, {Object? skip}) =>
     test(description, body, skip: skip, timeout: _realModelTimeout);
 
+/// Whether the folder's KV cache shares one buffer between past and present
+/// (`search.past_present_share_buffer`). Without it ORT-GenAI cannot rewind
+/// a stopped turn, and the engine warns once and rebuilds the context from
+/// the conversation.
+///
+/// This is the test's guess, not the engine's signal: the engine never reads
+/// the flag, it tries `OgaGenerator_RewindTo` and rebuilds when that throws.
+/// ORT-GenAI 0.20.0 also refuses to rewind by model type (`lfm2_vl` among
+/// them) and with beams or a windowed cache, so a shared buffer is needed
+/// but not enough. The test asks only of the audio folders, which are
+/// `gemma4`, and a wrong guess can only turn it red, never falsely green.
 bool _sharesKvBuffer(String dir) {
   final config = jsonDecode(File('$dir/genai_config.json').readAsStringSync());
   return config is Map &&

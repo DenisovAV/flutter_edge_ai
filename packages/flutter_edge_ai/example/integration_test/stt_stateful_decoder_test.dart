@@ -10,7 +10,7 @@
 // see the package test stt_stateful_decoder_real_test.dart for the export
 // command). A size without its pair is skipped; tiny is required.
 //
-// Run: flutter test integration_test/stt_stateful_decoder_test.dart -d <id> \
+// Run: flutter test integration_test/stt_stateful_decoder_test.dart -d <id> --no-uninstall \
 //        --dart-define=STT_STATEFUL_DIR=<dir> [--dart-define=SPEECH_BACKEND=gpu]
 import 'dart:io';
 import 'dart:typed_data';

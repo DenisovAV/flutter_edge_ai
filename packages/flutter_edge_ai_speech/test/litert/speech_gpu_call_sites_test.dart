@@ -376,7 +376,7 @@ void main() {
     expect(_count(read, r'vocabSize:\s*vocabSize,'), 1);
   });
 
-  test('the stateful decoder hands runGreedyDecode the same EOS, '
+  test('the stateful decoder hands its decode the same EOS, '
       'suppression and prompt', () {
     final stt = sources['lib/src/litert/stt_core.dart']!;
     final call = _slice(
@@ -384,11 +384,18 @@ void main() {
       r'List<int> _statefulDecodeLoop\(',
       r'Float32List\? _statefulStep\(',
     );
-    final args = _slice(call, r'return runGreedyDecode\(', r'decoderRow:');
+    final args = _slice(call, r'return runStatefulGreedyDecode\(', r'step:');
     expect(_count(args, r'eosId:\s*_eosId,'), 1);
     expect(_count(args, r'suppression:\s*_resolvedSuppression,'), 1);
     expect(_count(args, r'promptIds:\s*promptIds,'), 1);
     expect(_count(args, r'maxTokens:\s*maxTokens,'), 1);
+    // The KV outputs' order, which is assumed, is checked at the second run,
+    // before the swap hands them to the next run.
+    final check = _find(
+      call,
+      r'if \(position == 1\) _checkKvOrder\(decoder, current, next, kvBytes\);',
+    );
+    expect(check, lessThan(_find(call, r'final written = next;')));
     // Capped by the cache as well as the profile.
     expect(
       _count(

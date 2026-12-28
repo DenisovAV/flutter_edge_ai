@@ -64,6 +64,8 @@ On low-end Adreno GPUs the first GPU load is tried twice, with a WARNING in the 
 
 Whisper tiny is weak outside English. Whisper base int8 is the next size up in the catalog: `LiteRtSpeechModels.whisperBase.i8`. Every speech build: https://flutteredge.ai/docs/registry.
 
+A Whisper `.tflite` exported with litert-torch (stateful, KV-cache decoder) loads as `SttModelType.whisper` like a catalog file: the decoder is read from the file. Its `.litertlm` container does not load yet.
+
 ## Live transcription and voice activity detection
 
 Parakeet CTC transcribes a stream as it arrives (`SpeechRecognizer.streaming` is not null for it). Each update brings text that is final (`TranscriptUpdate.confirmedDelta`, append it) and a tail that may still change (`TranscriptUpdate.unconfirmed`, replace the previous one). The input is the same 16 kHz mono 16-bit PCM as `transcribe`, in chunks of any size: record at 16 kHz, nothing resamples.

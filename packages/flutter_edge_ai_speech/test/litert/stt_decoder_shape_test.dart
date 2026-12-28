@@ -1,4 +1,6 @@
 // classifySttDecoder over fake decode signatures (#949): no native call.
+import 'dart:typed_data';
+
 import 'package:flutter_edge_ai_speech/src/litert/stt_decoder_shape.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -84,17 +86,13 @@ void main() {
     expect(d.kvShapes, everyElement([1, 6, 256, 64]));
   });
 
-  test('a stateful signature listed by name maps each argument', () {
-    final d = classify(stateful(layers: 6, byName: true)) as SttStatefulDecoder;
-    final names = [for (var k = 0; k < 15; k++) 'args_$k']..sort();
-    final outs = [for (var j = 0; j < 14; j++) 'output_$j']..sort();
-    expect(d.kvInputs, [for (var k = 3; k < 15; k++) names.indexOf('args_$k')]);
-    expect(d.kvOutputs, [
-      for (var j = 2; j < 14; j++) outs.indexOf('output_$j'),
-    ]);
-    // args_10 is listed third, before args_2.
-    expect(d.stepInput, names.indexOf('args_2'));
-    expect(d.kvInputs[7], 2);
+  test('a stateful signature listed by name is refused', () {
+    // Output names cannot be read, so the outputs' order is taken from the
+    // inputs'; by name, a 10th output would sort before the 2nd unseen.
+    expect(
+      () => classify(stateful(layers: 6, byName: true)),
+      refusedFor('not listed in argument order'),
+    );
   });
 
   test('an input count no stateful decode has is refused', () {
@@ -142,7 +140,7 @@ void main() {
         inputShape: sig.input,
         outputShapes: sig.outputs,
       ),
-      refusedFor('neither by argument number nor by name'),
+      refusedFor('not listed in argument order'),
     );
   });
 
@@ -167,6 +165,48 @@ void main() {
       expect(() => classify(stateful(change: change)), refusedFor(why));
     });
   }
+
+  test('an input shape that cannot be read is refused naming the file', () {
+    final sig = stateful();
+    expect(
+      () => classifySttDecoder(
+        path: 'model.tflite',
+        inputNames: sig.names,
+        inputShape: (i) => i == 4 ? throw StateError('status 2') : sig.input(i),
+        outputShapes: sig.outputs,
+      ),
+      refusedFor("args_4's shape could not be read: Bad state: status 2"),
+    );
+  });
+
+  test('a dynamic KV dimension is refused', () {
+    expect(
+      () => classify(stateful(change: (s) => s['args_3'] = [1, -1, 256, 64])),
+      refusedFor('args_3 is [1, -1, 256, 64]'),
+    );
+  });
+
+  test('the decoder keeps the encoder shape and fixed KV shapes', () {
+    final d = classify(stateful()) as SttStatefulDecoder;
+    expect(d.hiddenShape, [1, 1500, 384]);
+    expect(() => d.kvShapes[0][1] = 7, throwsUnsupportedError);
+    expect(() => d.kvShapes.add(const [1]), throwsUnsupportedError);
+    expect(d.toString(), 'stateful (4 KV tensors, cache 256)');
+  });
+
+  group('kvSlotKept', () {
+    const shape = [1, 2, 4, 3];
+    Float32List cache() =>
+        Float32List.fromList([for (var i = 0; i < 24; i++) i.toDouble()]);
+    test('holds when only another slot changed', () {
+      final out = cache()..[1 * 3] = 99; // head 0, slot 1
+      expect(kvSlotKept(cache(), out, shape, 0), isTrue);
+    });
+    test('fails when slot 0 of any head changed', () {
+      final out = cache()..[(1 * 4 + 0) * 3 + 2] = 99; // head 1, slot 0
+      expect(kvSlotKept(cache(), out, shape, 0), isFalse);
+    });
+  });
 
   test('outputs that cannot be read are refused with the cause', () {
     final sig = stateful();

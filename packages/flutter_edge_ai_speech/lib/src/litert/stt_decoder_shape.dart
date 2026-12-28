@@ -5,16 +5,21 @@
 // output shapes through the LiteRT C API and hands them in; tests pass fake
 // signatures. No native call is made here.
 
+import 'dart:typed_data';
+
 /// The `decode` signature's shape, read at load.
 sealed class SttDecoderShape {
   const SttDecoderShape();
 }
 
 /// Ids `[1, N]` and a mask `[1, 1, N, N]` in, logits for every position out:
-/// the whole prefix is recomputed each step. Every catalog file has this
-/// shape, the per-SoC NPU builds included.
+/// the whole prefix is recomputed each step. The files this package decoded
+/// before #949 all have it (the loop feeds exactly these three inputs).
 final class SttStatelessDecoder extends SttDecoderShape {
   const SttStatelessDecoder();
+
+  @override
+  String toString() => 'stateless';
 }
 
 /// One token `[1, 1]`, a step `[1]` and the KV cache in; the logits of that
@@ -22,9 +27,10 @@ final class SttStatelessDecoder extends SttDecoderShape {
 /// new token only. litert-torch exports Whisper this way.
 ///
 /// Every index is the tensor's position in the C API's input or output list,
-/// which [classifySttDecoder] maps from the argument numbers.
+/// which [classifySttDecoder] maps from the argument numbers. Built only by
+/// [classifySttDecoder], so the index lists are permutations of the counts.
 final class SttStatefulDecoder extends SttDecoderShape {
-  const SttStatefulDecoder({
+  SttStatefulDecoder._({
     required this.inputCount,
     required this.hiddenInput,
     required this.tokenInput,
@@ -34,15 +40,21 @@ final class SttStatefulDecoder extends SttDecoderShape {
     required this.logitsOutput,
     required this.stepOutput,
     required this.kvOutputs,
-    required this.kvShapes,
+    required List<List<int>> kvShapes,
+    required this.hiddenShape,
     required this.vocabSize,
     required this.cacheLength,
-  });
+  }) : kvShapes = List.unmodifiable([
+         for (final s in kvShapes) List<int>.unmodifiable(s),
+       ]);
 
   final int inputCount;
 
-  /// `args_0`: the encoder hidden state.
+  /// `args_0`: the encoder hidden state, of [hiddenShape].
   final int hiddenInput;
+
+  /// `[1, frames, dim]`: the encoder output must have it.
+  final List<int> hiddenShape;
 
   /// `args_1`: the token being fed, `[1, 1]`.
   final int tokenInput;
@@ -75,6 +87,10 @@ final class SttStatefulDecoder extends SttDecoderShape {
   /// Positions the KV cache holds: the prompt and the generated tokens must
   /// fit in it.
   final int cacheLength;
+
+  @override
+  String toString() =>
+      'stateful (${kvShapes.length} KV tensors, cache $cacheLength)';
 }
 
 /// The decoder shape of a `decode` signature whose inputs are [inputNames]
@@ -86,6 +102,14 @@ final class SttStatefulDecoder extends SttDecoderShape {
 /// signature must be the stateful one, checked tensor by tensor; anything
 /// else is a [StateError] naming the inputs, before any audio is decoded.
 /// [path] names the file in the error.
+///
+/// Element types cannot be read through the bound API: the token and step
+/// are taken to be int32 and the rest float32, as litert-torch writes them.
+/// The KV outputs' names cannot be read either: they are taken to be listed
+/// by number like the inputs, and the decode loop checks at its second step
+/// that each one is its input's cache ([kvSlotKept]). An export with
+/// `stateful_after > 1` has a stateless `decode` (and a stateful `decode_1`
+/// this package does not use).
 SttDecoderShape classifySttDecoder({
   required String path,
   required List<String> inputNames,
@@ -111,33 +135,34 @@ SttDecoderShape classifySttDecoder({
   if (!_sameSet(inputNames, expected)) {
     refuse('the inputs are not named args_0 to args_${n - 1}');
   }
-  // The outputs, whose names the bound API cannot read, are taken to follow
-  // the order the inputs are listed in: by argument number (what LiteRT's C
-  // API reports for litert-torch's export) or by name (`args_10` before
-  // `args_2`, what TFLite's Python tooling shows).
-  final bool byName;
-  if (_listEquals(inputNames, expected)) {
-    byName = false;
-  } else if (_listEquals(inputNames, [...expected]..sort())) {
-    byName = true;
-  } else {
-    refuse('the inputs are listed neither by argument number nor by name');
+  // LiteRT's C API lists litert-torch's export by argument number; the
+  // outputs, whose names the bound API cannot read, are taken to follow it.
+  if (!_listEquals(inputNames, expected)) {
+    refuse(
+      'the inputs are not listed in argument order, args_0 to args_${n - 1}',
+    );
   }
-  int inIndex(int k) => inputNames.indexOf('args_$k');
+  List<int> shapeOf(int k) {
+    try {
+      return inputShape(k);
+    } on Object catch (e) {
+      refuse('args_$k\'s shape could not be read: $e');
+    }
+  }
 
-  final hidden = inputShape(inIndex(0));
+  final hidden = shapeOf(0);
   if (hidden.length != 3 || hidden[0] != 1) {
     refuse('args_0 is $hidden, not an encoder state [1, frames, dim]');
   }
-  final token = inputShape(inIndex(1));
+  final token = shapeOf(1);
   if (!_listEquals(token, const [1, 1])) {
     refuse('args_1 is $token, not one token [1, 1]');
   }
-  final step = inputShape(inIndex(2));
+  final step = shapeOf(2);
   if (!_listEquals(step, const [1])) {
     refuse('args_2 is $step, not a step [1]');
   }
-  final kvShapes = [for (var k = 3; k < n; k++) inputShape(inIndex(k))];
+  final kvShapes = [for (var k = 3; k < n; k++) shapeOf(k)];
   for (final (i, shape) in kvShapes.indexed) {
     if (shape.length != 4 || shape[0] != 1 || shape.any((d) => d < 1)) {
       refuse('args_${i + 3} is $shape, not a KV tensor [1, heads, cache, dim]');
@@ -155,36 +180,33 @@ SttDecoderShape classifySttDecoder({
   } on Object catch (e) {
     refuse('its $m outputs (logits, step, KV) could not be read: $e');
   }
-  final outputNames = [for (var j = 0; j < m; j++) 'output_$j'];
-  if (byName) outputNames.sort();
-  int outIndex(int j) => outputNames.indexOf('output_$j');
-
-  final logits = outputs[outIndex(0)];
+  final logits = outputs[0];
   if (logits.length != 3 || logits[0] != 1 || logits[1] != 1) {
     refuse('output_0 is $logits, not the logits of one token [1, 1, vocab]');
   }
-  final nextStep = outputs[outIndex(1)];
+  final nextStep = outputs[1];
   if (!_listEquals(nextStep, const [1])) {
     refuse('output_1 is $nextStep, not the next step [1]');
   }
   for (var j = 2; j < m; j++) {
-    final out = outputs[outIndex(j)];
+    final out = outputs[j];
     if (!_listEquals(out, kvShapes[j - 2])) {
       refuse('output_$j is $out, not args_${j + 1}\'s ${kvShapes[j - 2]}');
     }
   }
 
-  return SttStatefulDecoder(
+  return SttStatefulDecoder._(
     inputCount: n,
-    hiddenInput: inIndex(0),
-    tokenInput: inIndex(1),
-    stepInput: inIndex(2),
-    kvInputs: [for (var k = 3; k < n; k++) inIndex(k)],
+    hiddenInput: 0,
+    tokenInput: 1,
+    stepInput: 2,
+    kvInputs: [for (var k = 3; k < n; k++) k],
     outputCount: m,
-    logitsOutput: outIndex(0),
-    stepOutput: outIndex(1),
-    kvOutputs: [for (var j = 2; j < m; j++) outIndex(j)],
+    logitsOutput: 0,
+    stepOutput: 1,
+    kvOutputs: [for (var j = 2; j < m; j++) j],
     kvShapes: kvShapes,
+    hiddenShape: hidden,
     vocabSize: logits[2],
     cacheLength: cacheLength,
   );
@@ -194,6 +216,29 @@ bool _listEquals(List<Object> a, List<Object> b) {
   if (a.length != b.length) return false;
   for (var i = 0; i < a.length; i++) {
     if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
+/// Whether a KV [output] keeps [input]'s values at cache position [slot] in
+/// every head: both are `[1, heads, cache, headDim]` ([shape]). A stateful
+/// step writes only its own position, so an output that differs at an
+/// earlier one is another tensor's cache: the outputs are not in the inputs'
+/// order. Exact: the step copies the other positions unchanged.
+bool kvSlotKept(
+  Float32List input,
+  Float32List output,
+  List<int> shape,
+  int slot,
+) {
+  final heads = shape[1];
+  final cache = shape[2];
+  final dim = shape[3];
+  for (var h = 0; h < heads; h++) {
+    final base = (h * cache + slot) * dim;
+    for (var d = 0; d < dim; d++) {
+      if (input[base + d] != output[base + d]) return false;
+    }
   }
   return true;
 }

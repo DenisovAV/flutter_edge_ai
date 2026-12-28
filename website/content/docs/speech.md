@@ -157,6 +157,12 @@ Whisper. Shorter audio is zero-padded; **longer audio is silently truncated**, s
 a 40-second clip on Whisper returns the first 30 seconds with no error. Split
 long recordings yourself.
 
+A Whisper `.tflite` you export yourself with litert-torch has a stateful decoder
+(one token, a step and the KV cache) instead of the catalog's stateless one; it
+installs with `modelFromFile(…)`/`modelFromNetwork(…)` and `SttModelType.whisper`
+like any other. The decoder is read from the file at load. The `.litertlm`
+container litert-torch writes beside it is not loaded yet.
+
 ### Models on phones
 
 Typical cost on a flagship phone, for one 5 s window

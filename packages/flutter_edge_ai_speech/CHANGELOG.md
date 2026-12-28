@@ -1,4 +1,4 @@
-## Unreleased
+## 0.8.2
 - STT loads Whisper exports with a stateful (KV-cache) decoder, such as litert-torch's (#949).
 
 ## 0.8.1

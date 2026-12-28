@@ -64,7 +64,7 @@ On low-end Adreno GPUs the first GPU load is tried twice, with a WARNING in the 
 
 Whisper tiny is weak outside English. Whisper base int8 is the next size up in the catalog: `LiteRtSpeechModels.whisperBase.i8`. Every speech build: https://flutteredge.ai/docs/registry.
 
-A Whisper `.tflite` exported with litert-torch (stateful, KV-cache decoder) loads as `SttModelType.whisper` like a catalog file: the decoder is read from the file. The file is `asr_model.tflite`, which `litert_torch.generative.export_hf … --task=automatic_speech_recognition` keeps only with `--keep_temporary_files=True` (otherwise only `model.litertlm` is left). Run on Linux x64, macOS, the iOS simulator and Android (Adreno 616), not on Windows. Its `.litertlm` container does not load yet.
+A Whisper `.tflite` exported with litert-torch (stateful, KV-cache decoder) loads as `SttModelType.whisper` like a catalog file: the decoder is read from the file. The file is `asr_model.tflite`, which `litert_torch.generative.export_hf … --task=automatic_speech_recognition` keeps only with `--keep_temporary_files=True` (otherwise only `model.litertlm` is left). Run on Linux x64, macOS, the iOS simulator and Android (Adreno 616), not on Windows. Its `.litertlm` container (and litert-community's `whisper_tiny_30s_i8*.litertlm`) loads too, with the same `tokenizer.json`: the model section is copied once to the app's cache; run on Linux x64 and Android (Adreno 616).
 
 ## Live transcription and voice activity detection
 

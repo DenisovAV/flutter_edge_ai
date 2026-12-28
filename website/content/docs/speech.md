@@ -164,8 +164,12 @@ like any other. The file is litert-torch's `asr_model.tflite`, which
 `litert_torch.generative.export_hf … --task=automatic_speech_recognition` keeps
 only with `--keep_temporary_files=True`. The decoder is read from the file at
 load; an export whose KV outputs are out of order fails at the first
-transcription. The `.litertlm` container litert-torch writes beside it is not
-loaded yet. For Whisper tiny and base f32 the stateful export gave the catalog
+transcription. The `.litertlm` container litert-torch writes beside it loads
+too, and so do litert-community's `whisper_tiny_30s_i8*.litertlm`: its model
+section is copied once to the app's cache and reused, its metadata must say
+Whisper and match the prompt tokens, and `tokenizer.json` is still installed
+beside it (run on Linux x64 CPU and GPU and the Adreno 616 phone, CPU and GPU).
+For Whisper tiny and base f32 the stateful export gave the catalog
 file's tokens on Linux x64 CPU and GPU (Vulkan), macOS CPU and Metal, the iOS
 simulator and an Android phone with an Adreno 616 (CPU and GPU); Windows and the
 NPU builds were not run with it.

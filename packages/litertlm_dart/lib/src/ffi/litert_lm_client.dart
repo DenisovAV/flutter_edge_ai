@@ -2051,7 +2051,7 @@ class LiteRtLmFfiClient {
   Future<bool?>? _linearAttentionState;
 
   /// Reads whether the model at a path keeps linear attention state; a test
-  /// seam.
+  /// seam of the deprecated [createConversation], removed with it in 0.22.0.
   @visibleForTesting
   Future<bool> Function(String path) linearAttentionStateReader =
       readLiteRtLmHasLinearAttentionState;
@@ -3305,22 +3305,6 @@ class LiteRtLmFfiClient {
         }),
       );
 
-  /// Create a new conversation handle with optional system message and
-  /// tools. Each call gives an independent native conversation; the caller
-  /// owns the handle and must call [LiteRtLmConversationHandle.close].
-  ///
-  /// [messagesJson] optionally seeds the conversation with prior turns
-  /// (a JSON array of `{role, content}` objects), as when a conversation is
-  /// rebuilt from its history. When null the conversation starts empty.
-  ///
-  /// [sampling] is already resolved by the model layer, which knows the
-  /// model's family; [samplingExplicit] says whether the caller set any of it.
-  ///
-  /// [multimodalOrder] is where the deprecated [ConversationHandle.chat] puts
-  /// the media of the handle's messages around the text.
-  ///
-  /// [filterChannelContent] is false unless the model is known to rewind
-  /// ([liteRtLmFiltersChannelContent]), which the model layer knows.
   /// Whether the loaded model keeps linear attention state, read from its file
   /// on first use; null when there is no model or the file could not be read.
   Future<bool?> _loadedLinearAttentionState() {
@@ -3340,9 +3324,8 @@ class LiteRtLmFfiClient {
 
   /// Opens a conversation, closing the one the previous call opened.
   ///
-  /// Kept on the 0.21 line for the published `flutter_edge_ai_litertlm`
-  /// 1.25.x tests; nothing in this package or the workspace adapter calls
-  /// it. Use [createConversationHandle] and own the handle.
+  /// Kept for compatibility within 0.21.x; nothing in this package calls it.
+  /// Use [createConversationHandle] and own the handle.
   @Deprecated('Use createConversationHandle. Removed in 0.22.0.')
   Future<void> createConversation({
     String? systemMessage,
@@ -3373,6 +3356,22 @@ class LiteRtLmFfiClient {
     _legacyHandle = handle;
   }
 
+  /// Create a new conversation handle with optional system message and
+  /// tools. Each call gives an independent native conversation; the caller
+  /// owns the handle and must call [LiteRtLmConversationHandle.close].
+  ///
+  /// [messagesJson] optionally seeds the conversation with prior turns
+  /// (a JSON array of `{role, content}` objects), as when a conversation is
+  /// rebuilt from its history. When null the conversation starts empty.
+  ///
+  /// [sampling] is already resolved by the model layer, which knows the
+  /// model's family; [samplingExplicit] says whether the caller set any of it.
+  ///
+  /// [multimodalOrder] is where the deprecated [ConversationHandle.chat] puts
+  /// the media of the handle's messages around the text.
+  ///
+  /// [filterChannelContent] is false unless the model is known to rewind
+  /// ([liteRtLmFiltersChannelContent]), which the model layer knows.
   Future<LiteRtLmConversationHandle> createConversationHandle({
     String? systemMessage,
     String? toolsJson,
@@ -3864,7 +3863,8 @@ class LiteRtLmFfiClient {
   /// Supports multiple images via `imagesBytes` list, kept in their order.
   /// [order] puts the images and the audio before or after the text; on the
   /// same side the images come first. The text part is always sent, empty or
-  /// not.
+  /// not. Kept for the deprecated [ConversationHandle.chat]; removed with it in
+  /// 0.22.0.
   static String buildMessageJson(
     String text, {
     List<Uint8List>? imagesBytes,
@@ -5462,6 +5462,7 @@ class LiteRtLmFfiClient {
       h.close();
     }
     _handles.clear();
+    _legacyHandle = null;
 
     // Tear down the shared virtual-session conversation too. A turn still
     // running on it is cancelled and the delete waits for its end, as for the
@@ -5541,6 +5542,7 @@ class LiteRtLmFfiClient {
     _modelPath = null;
     _maxTokens = null;
     _prefillLengths = null;
+    _linearAttentionState = null;
     _npuWindowRead = false;
     _freshConversationChunk = null;
     _freshConversationChunkAssumed = false;

@@ -122,7 +122,9 @@ class RecoveringConversationHandle
   /// [messagesJson] when given.
   final Future<ConversationHandle> Function(String? messagesJson) reopen;
 
-  /// Where a rebuild puts each replayed message's images and audio.
+  /// Where a rebuild puts each replayed message's images and audio, for
+  /// turns sent through the deprecated [chat]; it must equal the order the
+  /// live handle sends them in. Removed with [chat] in 0.22.0.
   final MediaOrder mediaOrder;
 
   /// Every turn so far, as the messages a rebuild replays.
@@ -715,7 +717,11 @@ class VirtualConversationHandle
   final String? toolsJson;
   final Sampler sampling;
   final bool samplingExplicit;
+
+  /// Where the deprecated [chat] puts a message's images and audio around
+  /// its text. Removed with [chat] in 0.22.0.
   final MediaOrder multimodalOrder;
+
   final int? maxOutputTokens;
   final Constraint? constraint;
   final ConversationExtras extras;

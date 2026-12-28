@@ -138,7 +138,7 @@ await session.close();
 
 ## Generation — `OnnxEngine`
 
-Text, and natively images and audio for a folder with a vision or speech encoder (see [Images and audio](#images-and-audio)); no video. LoRA adapters: see [below](#lora-adapters). `openSession` / `openChat` open independent sessions on the
+Text, and natively images and audio for an LFM2-VL or Gemma 4 folder, audio for Gemma 4 only (see [Images and audio](#images-and-audio)); no video. LoRA adapters: see [below](#lora-adapters). `openSession` / `openChat` open independent sessions on the
 same loaded model, natively and on Web. On Web each
 keeps its own history on the one Transformers.js pipeline, holds no KV cache
 and is not capped unless you set `maxConcurrentSessions`.

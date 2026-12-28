@@ -123,8 +123,8 @@ profile, not of the output's name, and should move there.
 
 ## Inference — `OnnxEngine`
 
-Text, and natively images and audio for a folder with a vision or speech
-encoder (see [Images and audio](#images-and-audio)); no video. LoRA adapters:
+Text, and natively images and audio for an LFM2-VL or Gemma 4 folder,
+audio for Gemma 4 only (see [Images and audio](#images-and-audio)); no video. LoRA adapters:
 see [LoRA adapters](#lora-adapters) below. `openSession` / `openChat` open
 independent sessions on the same loaded model (on web, see below). Each holds its own ORT-GenAI
 generator, so its context

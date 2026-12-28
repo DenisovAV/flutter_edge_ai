@@ -304,8 +304,8 @@ Native sessions cost memory while idle: for Gemma 4 E2B about 10 MB each at
 
 `flutter_edge_ai_llama` takes the installed type and media support. Built-in AI takes the type
 and image support and refuses `supportAudio: true`. Native ONNX takes the
-installed type and image and audio support (a folder with a vision or speech
-encoder; any other folder loads as text); web ONNX is text-only. Detached sessions work on native/web
+installed type and image and audio support (images for an LFM2-VL or
+Gemma 4 folder, audio for Gemma 4; any other folder loads as text); web ONNX is text-only. Detached sessions work on native/web
 `.litertlm`, `flutter_edge_ai_onnx` natively and
 on Web, built-in AI and llama.cpp; close every detached
 session yourself.

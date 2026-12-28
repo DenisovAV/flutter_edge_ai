@@ -7,8 +7,8 @@
 /// `FlutterEdgeAi.initialize(...)`.
 ///
 /// **Inference (`OnnxEngine`)** — see [OnnxEngine]'s doc comment.
-/// - **Native** (macOS/Linux/Windows/Android/iOS): text, plus images and audio for a
-///   folder with a vision or speech encoder, independent
+/// - **Native** (macOS/Linux/Windows/Android/iOS): text, plus images and audio for an
+///   LFM2-VL or Gemma 4 folder (audio: Gemma 4), independent
 ///   `openSession` sessions (one generator each, capped by
 ///   `maxConcurrentSessions`), sampling as the caller sets it, else as the model's
 ///   `genai_config.json` does, over ORT-GenAI via `dart:ffi`

@@ -61,8 +61,8 @@ generation has one, experimental: stable-diffusion.cpp through
 
 | | LiteRT-LM | ONNX | Built-in AI |
 |---|---|---|---|
-| **Vision** | ✅ Native, Web | ✅ Native (LFM2-VL, Gemma 4 folders) | ✅ Android |
-| **Audio** | ✅ Native, Web | ✅ Native (Gemma 4 folders) | — |
+| **Vision** | ✅ Native, Web | ✅ Native (LFM2-VL, Gemma 4 folders; measured on macOS) | ✅ Android |
+| **Audio** | ✅ Native, Web | ✅ Native (Gemma 4 folders; measured on macOS) | — |
 | **Function calling** | ✅ Native/Prompt | ✅ Prompt | ✅ Prompt |
 | **Thinking** | ✅ Full | ✅ Tags | — |
 | **Structured output (`responseFormat`)** | ✅ native CPU and GPU, see below | ✅ native macOS arm64, Linux x64 and Windows x64 | ❌ refused |

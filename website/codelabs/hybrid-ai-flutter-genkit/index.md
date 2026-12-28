@@ -502,7 +502,7 @@ tokenizers:
   flutter_edge_ai_litertlm: ^1.25.1
   # Step 5 embeds your documents. The engine above runs the forward pass;
   # this package supplies the tokenizers it needs.
-  flutter_edge_ai_embeddings: ^2.3.4
+  flutter_edge_ai_embeddings: ^2.3.3
 ```
 
 Run `flutter pub get`.

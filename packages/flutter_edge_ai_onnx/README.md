@@ -242,9 +242,11 @@ await chat.addQuery(
   does not load: ORT refuses its graph capture. With graph capture off, two
   images in one conversation fail in ORT's vision encoder
   (`Reshape_node_1734`), in one message or as an image on a later turn,
-  since a media turn resends the conversation. Once, the next image turn
-  aborted the process. One image and a clip work. SmolVLM2's WebGPU export
-  takes two images.
+  since a media turn resends the conversation. Any two images: the same
+  image twice fails as a stop sign and a red circle of the same size do.
+  The failure is an error; once, a second such turn in the same process
+  aborted it. One image and a clip work. SmolVLM2's WebGPU export takes
+  two images.
 - **Encoders** run where their `genai_config.json` section says, else where
   the decoder runs: ORT-GenAI 0.20.0 sets only the decoder's providers. An
   explicit `preferredVisionBackend`/`preferredAudioBackend` that differs is
@@ -269,7 +271,7 @@ Run on 2026-12-28 on macOS arm64 with a real Gemma 4 E2B,
   does not share the KV-cache buffer, so a stopped turn is rebuilt from the
   conversation, not rewound.
 - WebGPU (`f16/webgpu`, with `enableGraphCapture` set to `"0"` in its
-  `genai_config.json`): one image and a clip answer as on the CPU; two
+  `genai_config.json`): one image and a clip answer right; two
   images do not (the known limit above).
 
 Not run: an LFM2-VL model itself (no ORT-GenAI export of one is published),

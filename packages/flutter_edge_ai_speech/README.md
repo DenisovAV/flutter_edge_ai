@@ -26,7 +26,9 @@ were taken on `native-v0.20.1-a` unless they say otherwise.
   is read from the file: the catalog's stateless one (token ids and a mask), or
   a stateful one (one token, a step and the KV cache), as litert-torch exports
   Whisper today. The two gave the same tokens for one checkpoint (Whisper tiny
-  and base f32, Linux CPU and WebGPU); separately quantized exports need not.
+  and base f32, on Linux x64 CPU and GPU (Vulkan), macOS CPU and Metal, the iOS
+  simulator and an Android phone with an Adreno 616, CPU and GPU); separately
+  quantized exports need not.
   An export whose KV outputs are out of order fails at the first
   transcription. Only a bare
   `.tflite` loads (litert-torch's `asr_model.tflite`, kept with

@@ -165,7 +165,10 @@ like any other. The file is litert-torch's `asr_model.tflite`, which
 only with `--keep_temporary_files=True`. The decoder is read from the file at
 load; an export whose KV outputs are out of order fails at the first
 transcription. The `.litertlm` container litert-torch writes beside it is not
-loaded yet.
+loaded yet. For Whisper tiny and base f32 the stateful export gave the catalog
+file's tokens on Linux x64 CPU and GPU (Vulkan), macOS CPU and Metal, the iOS
+simulator and an Android phone with an Adreno 616 (CPU and GPU); Windows and the
+NPU builds were not run with it.
 
 ### Models on phones
 

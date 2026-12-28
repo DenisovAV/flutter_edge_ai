@@ -22,6 +22,7 @@ final statelessMetadata = Uint8List.fromList([0x0a, 0x02, 0x0a, 0x00]);
 
 const prompt = [50258, 50259, 50359, 50363];
 const eos = 50257;
+const path = '/m/whisper.litertlm';
 
 BundleSection section(
   String dataType,
@@ -46,35 +47,44 @@ BundleInfo info(List<BundleSection> sections, {int? fileLength}) => BundleInfo(
   fileLength: fileLength ?? sections.fold(0, (e, s) => s.end > e ? s.end : e),
 );
 
+final metadataSection = section('AsrMetadataProto', 16, 36);
+final graphSection = section(
+  'TFLiteModel',
+  128,
+  256,
+  modelType: sttContainerGraphType,
+);
 final whisperContainer = info([
-  section('AsrMetadataProto', 16, 36),
+  metadataSection,
   section('HF_Tokenizer_Zlib', 64, 80),
-  section('TFLiteModel', 128, 256, modelType: sttContainerGraphType),
+  graphSection,
 ]);
 
-BundleSection check(
-  BundleInfo bundle, {
-  SttContainerMetadata? metadata = const SttContainerMetadata(
-    modelTypeField: 1,
-    startTokenIds: prompt,
-    stopTokenId: eos,
-  ),
-  SttModelType type = SttModelType.whisper,
-}) => checkSttContainer(
-  path: '/m/whisper.litertlm',
-  info: bundle,
-  metadata: metadata,
-  type: type,
-  promptIds: prompt,
-  languagePromptIndex: 1,
-  eosId: eos,
+const whisperMetadata = SttContainerMetadata(
+  modelTypeField: 1,
+  startTokenIds: prompt,
+  stopTokenId: eos,
+  statefullyAfter: 1,
 );
+
+void tokens(SttContainerMetadata metadata, {int? eosId = eos}) =>
+    checkSttContainerTokens(
+      path,
+      metadata,
+      SttModelType.whisper,
+      promptIds: prompt,
+      languagePromptIndex: 1,
+      eosId: eosId,
+    );
 
 Matcher refusedWith(String text) => throwsA(
   isA<ArgumentError>()
-      .having((e) => e.invalidValue, 'path', '/m/whisper.litertlm')
+      .having((e) => e.invalidValue, 'path', path)
       .having((e) => e.message, 'message', contains(text)),
 );
+
+String baseName(String p) =>
+    p.split(Platform.pathSeparator).last.split('/').last;
 
 void main() {
   group('isSttContainerPath', () {
@@ -92,27 +102,31 @@ void main() {
       expect(m.modelTypeField, 1);
       expect(m.startTokenIds, prompt);
       expect(m.stopTokenId, isNull);
+      expect(m.statefullyAfter, 1);
+      expect(m.skipUntilTokenId, isNull);
     });
 
     test('reads the stateless litert-community file', () {
       final m = parseSttContainerMetadata(statelessMetadata);
       expect(m.modelTypeField, 1);
       expect(m.startTokenIds, isEmpty);
+      expect(m.statefullyAfter, isNull);
     });
 
-    test('reads unpacked start tokens and the stop token', () {
-      // field 5 varint x2, field 6 varint, field 2 fixed... skipped field 9.
+    test('reads unpacked start tokens, stop and skip-until tokens', () {
       final m = parseSttContainerMetadata(
         Uint8List.fromList([
-          0x0a, 0x02, 0x1a, 0x00, // parakeet
-          0x28, 0x05, 0x28, 0x07, // start 5, 7
-          0x30, 0x09, // stop 9
+          0x0a, 0x02, 0x1a, 0x00, // asr_model_type: field 3, moonshine
+          0x28, 0x05, 0x28, 0x07, // decode_start_token_ids 5, 7 (unpacked)
+          0x30, 0x09, // decode_stop_token_id 9
+          0x38, 0x0b, // decode_skip_until_token_id 11
           0x48, 0x80, 0x01, // vocab_size 128, skipped
         ]),
       );
       expect(m.modelTypeField, 3);
       expect(m.startTokenIds, [5, 7]);
       expect(m.stopTokenId, 9);
+      expect(m.skipUntilTokenId, 11);
     });
 
     test('an empty message is all unset', () {
@@ -139,57 +153,44 @@ void main() {
     });
   });
 
-  group('checkSttContainer', () {
-    test('returns the graph section', () {
-      final graph = check(whisperContainer);
-      expect((graph.begin, graph.end), (128, 256));
-    });
-
-    test('accepts a container without metadata or with an empty one', () {
-      expect(check(whisperContainer, metadata: null).begin, 128);
-      expect(
-        check(whisperContainer, metadata: const SttContainerMetadata()).begin,
-        128,
-      );
-    });
-
-    test('does not compare the language slot', () {
-      final graph = check(
+  group('checkSttContainerHeader', () {
+    test('returns the graph and metadata sections', () {
+      final (:graph, :metadata) = checkSttContainerHeader(
+        path,
         whisperContainer,
-        metadata: const SttContainerMetadata(
-          modelTypeField: 1,
-          startTokenIds: [50258, 50262, 50359, 50363],
-        ),
       );
-      expect(graph.begin, 128);
+      expect((graph.begin, graph.end), (128, 256));
+      expect((metadata.begin, metadata.end), (16, 36));
     });
 
     test('refuses an incomplete file', () {
       expect(
-        () => check(info(whisperContainer.sections.toList(), fileLength: 200)),
+        () => checkSttContainerHeader(
+          path,
+          info(whisperContainer.sections.toList(), fileLength: 200),
+        ),
         refusedWith('the download is incomplete'),
       );
     });
 
     test('refuses a container without the graph section', () {
       expect(
-        () => check(
-          info([
-            section('AsrMetadataProto', 16, 36),
-            section('TFLiteModel', 128, 256),
-          ]),
+        () => checkSttContainerHeader(
+          path,
+          info([metadataSection, section('TFLiteModel', 128, 256)]),
         ),
         refusedWith('this one has tf_lite_prefill_decode'),
       );
       expect(
-        () => check(info([section('AsrMetadataProto', 16, 36)])),
+        () => checkSttContainerHeader(path, info([metadataSection])),
         refusedWith('this one has none'),
       );
     });
 
     test('refuses a second TFLiteModel section', () {
       expect(
-        () => check(
+        () => checkSttContainerHeader(
+          path,
           info([
             ...whisperContainer.sections,
             section(
@@ -206,10 +207,25 @@ void main() {
       );
     });
 
+    test('refuses an empty graph section', () {
+      expect(
+        () => checkSttContainerHeader(
+          path,
+          info([
+            metadataSection,
+            section('TFLiteModel', 128, 128, modelType: sttContainerGraphType),
+          ]),
+        ),
+        refusedWith('its graph section is empty'),
+      );
+    });
+
     test('refuses a graph compiled for an NPU', () {
       expect(
-        () => check(
+        () => checkSttContainerHeader(
+          path,
           info([
+            metadataSection,
             section(
               'TFLiteModel',
               128,
@@ -223,20 +239,121 @@ void main() {
       );
     });
 
+    test('refuses no metadata section, or two', () {
+      expect(
+        () => checkSttContainerHeader(path, info([graphSection])),
+        refusedWith('one AsrMetadataProto section; this one has 0'),
+      );
+      expect(
+        () => checkSttContainerHeader(
+          path,
+          info([
+            metadataSection,
+            section('AsrMetadataProto', 40, 60),
+            graphSection,
+          ]),
+        ),
+        refusedWith('one AsrMetadataProto section; this one has 2'),
+      );
+    });
+
+    test('refuses a metadata section too large to be metadata', () {
+      expect(
+        () => checkSttContainerHeader(
+          path,
+          info([
+            section('AsrMetadataProto', 0, 64 * 1024 + 1),
+            section(
+              'TFLiteModel',
+              70000,
+              70100,
+              modelType: sttContainerGraphType,
+            ),
+          ]),
+        ),
+        refusedWith('is not metadata'),
+      );
+    });
+  });
+
+  group('checkSttContainerModel', () {
+    test('accepts the stateful and the stateless exports', () {
+      checkSttContainerModel(
+        path,
+        parseSttContainerMetadata(statefulMetadata),
+        SttModelType.whisper,
+      );
+      checkSttContainerModel(
+        path,
+        parseSttContainerMetadata(statelessMetadata),
+        SttModelType.whisper,
+      );
+    });
+
+    test('refuses metadata that does not name the model', () {
+      expect(
+        () => checkSttContainerModel(
+          path,
+          const SttContainerMetadata(),
+          SttModelType.whisper,
+        ),
+        refusedWith('its metadata does not say which model it is'),
+      );
+    });
+
     test('refuses a model type other than the installed one', () {
       expect(
-        () => check(whisperContainer, type: SttModelType.moonshine),
+        () => checkSttContainerModel(
+          path,
+          whisperMetadata,
+          SttModelType.moonshine,
+        ),
         refusedWith(
-          'its metadata says whisper, but it is installed as '
-          'moonshine',
+          'its metadata says whisper, but it is installed as moonshine',
         ),
       );
       expect(
-        () => check(
-          whisperContainer,
-          metadata: const SttContainerMetadata(modelTypeField: 4),
+        () => checkSttContainerModel(
+          path,
+          const SttContainerMetadata(modelTypeField: 4),
+          SttModelType.whisper,
         ),
         refusedWith('its metadata says qwen3_asr'),
+      );
+    });
+
+    test('refuses decode fields STT has not run', () {
+      expect(
+        () => checkSttContainerModel(
+          path,
+          const SttContainerMetadata(modelTypeField: 1, statefullyAfter: 4),
+          SttModelType.whisper,
+        ),
+        refusedWith('decodes statefully after 4 tokens'),
+      );
+      expect(
+        () => checkSttContainerModel(
+          path,
+          const SttContainerMetadata(modelTypeField: 1, skipUntilTokenId: 7),
+          SttModelType.whisper,
+        ),
+        refusedWith('skips output until token 7'),
+      );
+    });
+  });
+
+  group('checkSttContainerTokens', () {
+    test('accepts the profile\'s prompt, or none', () {
+      tokens(whisperMetadata);
+      tokens(const SttContainerMetadata(modelTypeField: 1));
+    });
+
+    test('does not compare the language slot', () {
+      tokens(
+        const SttContainerMetadata(
+          modelTypeField: 1,
+          startTokenIds: [50258, 50262, 50359, 50363],
+        ),
       );
     });
 
@@ -247,12 +364,8 @@ void main() {
         [50258, 50259, 50359, 50364],
       ]) {
         expect(
-          () => check(
-            whisperContainer,
-            metadata: SttContainerMetadata(
-              modelTypeField: 1,
-              startTokenIds: start,
-            ),
+          () => tokens(
+            SttContainerMetadata(modelTypeField: 1, startTokenIds: start),
           ),
           refusedWith('the tokenizer is not this model\'s'),
           reason: '$start',
@@ -262,11 +375,13 @@ void main() {
 
     test('refuses a stop token the tokenizer does not give', () {
       expect(
-        () => check(
-          whisperContainer,
-          metadata: const SttContainerMetadata(stopTokenId: 50256),
-        ),
+        () => tokens(const SttContainerMetadata(stopTokenId: 50256)),
         refusedWith('stops decoding at 50256'),
+      );
+      expect(
+        () =>
+            tokens(const SttContainerMetadata(stopTokenId: 50256), eosId: null),
+        refusedWith('profile has no stop token'),
       );
     });
   });
@@ -284,6 +399,7 @@ void main() {
         bytes[i] = i;
       }
       bytes.setRange(16, 36, statefulMetadata);
+      bytes.setRange(132, 136, 'TFL3'.codeUnits);
       container = File('${tmp.path}/whisper.litertlm');
       await container.writeAsBytes(bytes);
       tokenizer = File('${tmp.path}/tokenizer.json');
@@ -305,54 +421,103 @@ void main() {
 
     tearDown(() => tmp.delete(recursive: true));
 
+    Directory cache() => Directory('${tmp.path}/cache');
+
     Future<String> resolve({
       String? modelPath,
       BundleInfo? bundle,
       SttModelType type = SttModelType.whisper,
+      String? tokenizerPath,
+      bool realReader = false,
     }) => resolveSttModelPath(
       modelPath: modelPath ?? container.path,
-      tokenizerPath: tokenizer.path,
+      tokenizerPath: tokenizerPath ?? tokenizer.path,
       profile: SttModelProfile.forType(type),
       type: type,
-      cacheDir: Directory('${tmp.path}/cache'),
-      readInfo: (_) async => bundle ?? whisperContainer,
+      cacheDir: cache(),
+      readInfo: realReader ? null : (_) async => bundle ?? whisperContainer,
     );
 
+    List<File> cachedFiles() => cache().existsSync()
+        ? cache().listSync(recursive: true).whereType<File>().toList()
+        : const [];
+
     test('a .tflite path is returned as is, nothing read', () async {
-      final path = '${tmp.path}/model.tflite';
+      final model = '${tmp.path}/model.tflite';
       expect(
         await resolveSttModelPath(
-          modelPath: path,
+          modelPath: model,
           tokenizerPath: '${tmp.path}/missing.json',
           profile: const SttModelProfile.whisper(),
           type: SttModelType.whisper,
-          cacheDir: Directory('${tmp.path}/cache'),
+          cacheDir: cache(),
           readInfo: (_) => fail('read a .tflite as a container'),
         ),
-        path,
+        model,
       );
     });
 
     test('copies the graph section once and reuses the copy', () async {
-      final path = await resolve();
-      expect(path, startsWith('${tmp.path}/cache/flutter_edge_ai_speech/stt/'));
-      expect(path, endsWith('/$sttContainerGraphType.tflite'));
-      expect(await File(path).readAsBytes(), bytes.sublist(128, 256));
+      final copy = await resolve();
+      expect(baseName(copy), '$sttContainerGraphType.tflite');
+      expect(File(copy).parent.parent.path, endsWith('stt'));
+      expect(await File(copy).readAsBytes(), bytes.sublist(128, 256));
 
-      final modified = await File(path).lastModified();
+      final modified = await File(copy).lastModified();
       await Future<void>.delayed(const Duration(milliseconds: 20));
-      expect(await resolve(), path);
-      expect(await File(path).lastModified(), modified);
-      expect(Directory(File(path).parent.path).listSync().map((e) => e.path), [
-        path,
+      expect(await resolve(), copy);
+      expect(await File(copy).lastModified(), modified);
+      expect(cachedFiles().map((f) => baseName(f.path)), [
+        '$sttContainerGraphType.tflite',
       ], reason: 'no partial file left');
     });
 
     test('rewrites a copy of the wrong length', () async {
-      final path = await resolve();
-      await File(path).writeAsBytes([1, 2, 3]);
-      expect(await resolve(), path);
-      expect(await File(path).readAsBytes(), bytes.sublist(128, 256));
+      final copy = await resolve();
+      await File(copy).writeAsBytes([1, 2, 3]);
+      expect(await resolve(), copy);
+      expect(await File(copy).readAsBytes(), bytes.sublist(128, 256));
+    });
+
+    test('rewrites a copy of the right length but other bytes', () async {
+      final copy = await resolve();
+      // A copy whose blocks never reached the disk: zeros, right length.
+      await File(copy).writeAsBytes(Uint8List(128));
+      expect(await resolve(), copy);
+      expect(await File(copy).readAsBytes(), bytes.sublist(128, 256));
+      // Right tail, the head never written (no TFL3 identifier).
+      final headless = bytes.sublist(128, 256)..fillRange(0, 8, 0);
+      await File(copy).writeAsBytes(headless);
+      expect(await resolve(), copy);
+      expect(await File(copy).readAsBytes(), bytes.sublist(128, 256));
+      // Right identifier, wrong tail.
+      final bad = bytes.sublist(128, 256)..[127] ^= 0xff;
+      await File(copy).writeAsBytes(bad);
+      expect(await resolve(), copy);
+      expect(await File(copy).readAsBytes(), bytes.sublist(128, 256));
+    });
+
+    test('rewrites a large copy whose head was never written', () async {
+      // Past the 4 KiB tail compare: only the TFL3 identifier tells.
+      final big = Uint8List(16384);
+      for (var i = 0; i < big.length; i++) {
+        big[i] = i * 7;
+      }
+      big.setRange(16, 36, statefulMetadata);
+      big.setRange(4100, 4104, 'TFL3'.codeUnits);
+      await container.writeAsBytes(big);
+      final bundle = info([
+        metadataSection,
+        section('TFLiteModel', 4096, 12288, modelType: sttContainerGraphType),
+      ], fileLength: big.length);
+      final copy = await resolve(bundle: bundle);
+      final good = big.sublist(4096, 12288);
+      expect(await File(copy).readAsBytes(), good);
+      await File(
+        copy,
+      ).writeAsBytes(Uint8List.fromList(good)..fillRange(0, 8, 0));
+      expect(await resolve(bundle: bundle), copy);
+      expect(await File(copy).readAsBytes(), good);
     });
 
     test(
@@ -367,30 +532,53 @@ void main() {
       },
     );
 
-    test('another container\'s copy is kept', () async {
+    test('a container of the same name elsewhere keeps its own copy', () async {
       final first = await resolve();
-      final other = File('${tmp.path}/other.litertlm');
+      final elsewhere = await Directory('${tmp.path}/other').create();
+      final other = File('${elsewhere.path}/whisper.litertlm');
       await other.writeAsBytes(bytes);
+      await other.setLastModified(DateTime(2020));
       final second = await resolve(modelPath: other.path);
+      expect(second, isNot(first));
       expect(File(first).existsSync(), isTrue);
       expect(File(second).existsSync(), isTrue);
     });
 
-    test('reads the metadata section and refuses a mismatch', () async {
+    test(
+      'refuses a model type mismatch before reading the tokenizer',
+      () async {
+        await expectLater(
+          resolve(
+            type: SttModelType.moonshine,
+            tokenizerPath: '${tmp.path}/missing.json',
+          ),
+          throwsA(
+            isA<ArgumentError>().having(
+              (e) => e.message,
+              'message',
+              contains('its metadata says whisper'),
+            ),
+          ),
+        );
+        expect(cachedFiles(), isEmpty, reason: 'nothing copied when refused');
+      },
+    );
+
+    test('refuses an incomplete file before reading its metadata', () async {
       await expectLater(
-        resolve(type: SttModelType.moonshine),
+        resolve(
+          bundle: info([
+            section('AsrMetadataProto', 250, 300),
+            graphSection,
+          ], fileLength: 256),
+        ),
         throwsA(
           isA<ArgumentError>().having(
             (e) => e.message,
             'message',
-            contains('its metadata says whisper'),
+            contains('the download is incomplete'),
           ),
         ),
-      );
-      expect(
-        Directory('${tmp.path}/cache').existsSync(),
-        isFalse,
-        reason: 'nothing copied for a refused container',
       );
     });
 
@@ -409,21 +597,43 @@ void main() {
       );
     });
 
-    test('a section past the end of the file fails the copy', () async {
+    test('a file that is not a container is an ArgumentError', () async {
       await expectLater(
-        resolve(
-          bundle: info([
-            section('TFLiteModel', 128, 512, modelType: sttContainerGraphType),
-          ]),
+        resolve(realReader: true),
+        throwsA(
+          isA<ArgumentError>()
+              .having((e) => e.invalidValue, 'path', container.path)
+              .having(
+                (e) => e.message,
+                'message',
+                contains('it is not a readable .litertlm container'),
+              ),
         ),
-        throwsA(isA<FileSystemException>()),
-      );
-      final dir = Directory('${tmp.path}/cache/flutter_edge_ai_speech/stt');
-      expect(
-        dir.listSync(recursive: true).whereType<File>(),
-        isEmpty,
-        reason: 'no partial file left',
       );
     });
+
+    test(
+      'a short copy fails naming the container and leaves no file',
+      () async {
+        final bundle = info([
+          metadataSection,
+          section('TFLiteModel', 128, 512, modelType: sttContainerGraphType),
+        ]);
+        await expectLater(
+          resolve(bundle: bundle),
+          throwsA(
+            isA<FileSystemException>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                contains('could not copy the 384-byte model section'),
+                contains(container.path),
+              ),
+            ),
+          ),
+        );
+        expect(cachedFiles(), isEmpty, reason: 'no partial file left');
+      },
+    );
   });
 }

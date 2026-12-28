@@ -42,7 +42,7 @@ void main() {
 
   Future<List<int>> tokens(String model) async {
     final core = await SttCore.load(
-      modelPath: model.startsWith('/') ? model : '$dir/$model',
+      modelPath: File(model).isAbsolute ? model : '$dir/$model',
       tokenizerPath: '$dir/tokenizer.json',
       profile: const SttModelProfile.whisper(),
       backend: PreferredBackend.cpu,
@@ -102,7 +102,9 @@ void main() {
         final container = 'whisper_${size}_stateful_f32.litertlm';
         final stateless = 'whisper_${size}_30s_f32.tflite';
         if (!have([bare, container, stateless])) {
-          markTestSkipped('STT_STATEFUL_DIR has no $container + $bare');
+          markTestSkipped(
+            'STT_STATEFUL_DIR has no $container + $bare + $stateless',
+          );
           return;
         }
         final copy = await extract(container);

@@ -21,6 +21,8 @@ import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_speech/flutter_edge_ai_speech.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:path_provider/path_provider.dart'
+    show getApplicationCacheDirectory;
 
 import 'registry_evidence.dart';
 
@@ -40,6 +42,19 @@ Future<void> _install(String model, SttModelType type) =>
         .tokenizerFromFile('$_dir/tokenizer.json')
         .ofType(type)
         .install();
+
+/// The graph copies in the app's cache, by path, with their modification
+/// times.
+Future<Map<String, DateTime>> _copies() async {
+  final dir = Directory(
+    '${(await getApplicationCacheDirectory()).path}/flutter_edge_ai_speech/stt',
+  );
+  if (!dir.existsSync()) return {};
+  return {
+    for (final f in dir.listSync(recursive: true).whereType<File>())
+      if (f.path.endsWith('.tflite')) f.path: f.lastModifiedSync(),
+  };
+}
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -61,6 +76,7 @@ void main() {
       await _install(model, SttModelType.whisper);
 
       final loads = <int>[];
+      Map<String, DateTime>? afterFirst;
       for (var run = 0; run < 2; run++) {
         final load = Stopwatch()..start();
         final recognizer = await FlutterEdgeAi.getActiveStt(
@@ -81,11 +97,22 @@ void main() {
           // The int8 files' words drift on a GPU (the stateful one read
           // "she had jedaksu and gracie washwell all year." on Linux
           // WebGPU, "greasy" on its CPU); the f32 export's do not.
-          if (!model.contains('_i8')) expect(low, contains('greasy'));
+          if (!(model.contains('_i8') && backend == PreferredBackend.gpu)) {
+            expect(low, contains('greasy'));
+          }
         } finally {
           await recognizer.close();
         }
+        if (run == 0) {
+          afterFirst = await _copies();
+          expect(afterFirst, isNotEmpty, reason: 'the graph was copied');
+        }
       }
+      expect(
+        await _copies(),
+        afterFirst,
+        reason: 'the second load reuses the copy, it does not rewrite it',
+      );
       // The first load copies the graph, the second reuses the copy.
       debugPrint('STT-LITERTLM[$model ${backend.name}] loads $loads ms');
     }, timeout: const Timeout(Duration(minutes: 15)));

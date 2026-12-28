@@ -1,10 +1,9 @@
-import 'catalog/speech_hugging_face_resolver.dart';
 import 'package:flutter_edge_ai/engine.dart';
-
-import 'catalog/speech_catalog.dart' show LiteRtSpeechModels;
 import 'package:path_provider/path_provider.dart'
     show getApplicationCacheDirectory;
 
+import 'catalog/speech_catalog.dart' show LiteRtSpeechModels;
+import 'catalog/speech_hugging_face_resolver.dart';
 import 'litert/litert_speech_recognizer.dart';
 import 'litert/stt_litertlm_container.dart';
 import 'model/stt_model_profile.dart';
@@ -78,9 +77,7 @@ class LiteRtSttBackend
             tokenizerPath: tokenizerPath,
             profile: profile,
             type: spec.sttModelType,
-            cacheDir:
-                debugSttContainerCacheDir ??
-                await getApplicationCacheDirectory(),
+            cacheDir: await getApplicationCacheDirectory(),
           )
         : config.modelPath;
     return LiteRtSpeechRecognizer.create(

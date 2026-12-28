@@ -11,7 +11,7 @@
 // Not exported.
 library;
 
-import 'dart:convert' show jsonDecode;
+import 'dart:convert' show jsonDecode, utf8;
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
@@ -19,7 +19,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter_edge_ai/engine.dart' show SttModelType;
 import 'package:litertlm_dart/litertlm_dart.dart'
-    show BundleInfo, BundleSection, readBundleInfo;
+    show BundleInfo, BundleSection, LiteRtLmBundleException, readBundleInfo;
 import 'package:meta/meta.dart' show visibleForTesting;
 
 import '../model/stt_model_profile.dart';
@@ -41,6 +41,8 @@ final class SttContainerMetadata {
     this.modelTypeField,
     this.startTokenIds = const [],
     this.stopTokenId,
+    this.skipUntilTokenId,
+    this.statefullyAfter,
   });
 
   /// The field number set in the `asr_model_type` oneof
@@ -53,6 +55,13 @@ final class SttContainerMetadata {
 
   /// `decode_stop_token_id`.
   final int? stopTokenId;
+
+  /// `decode_skip_until_token_id`: output before this token is dropped.
+  final int? skipUntilTokenId;
+
+  /// `decode_statefully_after`: the decoder runs statefully after this many
+  /// tokens (1 in litert-torch's stateful Whisper export: one token a run).
+  final int? statefullyAfter;
 }
 
 /// `Speech2TextModelType`'s oneof field number for each [SttModelType].
@@ -77,6 +86,8 @@ String _modelTypeName(int field) => switch (field) {
 SttContainerMetadata parseSttContainerMetadata(Uint8List bytes) {
   int? modelType;
   int? stop;
+  int? skipUntil;
+  int? statefullyAfter;
   final start = <int>[];
   final reader = _ProtoReader(bytes);
   while (!reader.done) {
@@ -100,6 +111,10 @@ SttContainerMetadata parseSttContainerMetadata(Uint8List bytes) {
         }
       case (6, 0):
         stop = reader.varint();
+      case (7, 0):
+        skipUntil = reader.varint();
+      case (8, 0):
+        statefullyAfter = reader.varint();
       default:
         reader.skip(wire);
     }
@@ -108,6 +123,8 @@ SttContainerMetadata parseSttContainerMetadata(Uint8List bytes) {
     modelTypeField: modelType,
     startTokenIds: List.unmodifiable(start),
     stopTokenId: stop,
+    skipUntilTokenId: skipUntil,
+    statefullyAfter: statefullyAfter,
   );
 }
 
@@ -169,28 +186,26 @@ final class _ProtoReader {
   }
 }
 
-/// Checks a container's header and metadata against the profile STT will
-/// run it with, and returns the graph section. Every refusal is an
-/// [ArgumentError] naming [path].
-///
-/// [promptIds] and [eosId] are the profile's prompt and stop token resolved
-/// against the installed tokenizer; the prompt's language slot
-/// ([SttModelProfile.languagePromptIndex]) is not compared, since STT
-/// replaces it per transcription.
-@visibleForTesting
-BundleSection checkSttContainer({
-  required String path,
-  required BundleInfo info,
-  required SttContainerMetadata? metadata,
-  required SttModelType type,
-  required List<int> promptIds,
-  required int? languagePromptIndex,
-  required int? eosId,
-}) {
-  Never refuse(String why) => throw ArgumentError.value(path, 'modelPath', why);
+/// The largest `AsrMetadataProto` section read: a real one is a few dozen
+/// bytes, so anything larger is a corrupt header, not metadata.
+const int _maxMetadataBytes = 64 * 1024;
 
+Never _refuse(String path, String why) =>
+    throw ArgumentError.value(path, 'modelPath', why);
+
+/// Checks a container's header, before any section is read: the file holds
+/// every section it lists, one `TFLiteModel` section of type
+/// [sttContainerGraphType] not compiled for an NPU, and one
+/// `AsrMetadataProto` section. Returns those two. Every refusal is an
+/// [ArgumentError] naming [path].
+@visibleForTesting
+({BundleSection graph, BundleSection metadata}) checkSttContainerHeader(
+  String path,
+  BundleInfo info,
+) {
   if (!info.isComplete) {
-    refuse(
+    _refuse(
+      path,
       'the container is ${info.fileLength} bytes but its header lists '
       '${info.expectedLength}: the download is incomplete',
     );
@@ -201,27 +216,94 @@ BundleSection checkSttContainer({
   ];
   final graph = info.sectionOf(sttContainerGraphType);
   if (graph == null || models.length != 1) {
-    refuse(
+    _refuse(
+      path,
       'a speech container holds one TFLiteModel section of type '
       '$sttContainerGraphType; this one has '
       '${models.isEmpty ? 'none' : models.map((s) => s.modelType ?? 'tf_lite_prefill_decode').join(', ')}',
     );
   }
+  if (graph.end <= graph.begin) {
+    _refuse(path, 'its graph section is empty (${graph.begin}..${graph.end})');
+  }
   if (graph.npuTarget case final npu?) {
-    refuse(
+    _refuse(
+      path,
       'its graph is compiled for the $npu NPU; STT loads NPU Whisper '
       'builds as bare .tflite files only',
     );
   }
-  if (metadata == null) return graph;
+  final metadata = [
+    for (final section in info.sections)
+      if (section.dataType == 'AsrMetadataProto') section,
+  ];
+  if (metadata.length != 1) {
+    _refuse(
+      path,
+      'a speech container holds one AsrMetadataProto section; this one has '
+      '${metadata.length}',
+    );
+  }
+  final section = metadata.single;
+  if (section.end < section.begin || section.length > _maxMetadataBytes) {
+    _refuse(
+      path,
+      'its AsrMetadataProto section (${section.begin}..${section.end}) is not '
+      'metadata',
+    );
+  }
+  return (graph: graph, metadata: section);
+}
 
-  if (metadata.modelTypeField case final field?
-      when field != _modelTypeField(type)) {
-    refuse(
+/// Checks what the metadata says about the model against what it is
+/// installed as, before the tokenizer is read: the model type, and the two
+/// decode fields this package has run (`decode_statefully_after` 1 or
+/// unset, no `decode_skip_until_token_id`).
+@visibleForTesting
+void checkSttContainerModel(
+  String path,
+  SttContainerMetadata metadata,
+  SttModelType type,
+) {
+  final field = metadata.modelTypeField;
+  if (field == null) {
+    _refuse(path, 'its metadata does not say which model it is');
+  }
+  if (field != _modelTypeField(type)) {
+    _refuse(
+      path,
       'its metadata says ${_modelTypeName(field)}, but it is installed as '
       '${type.name}',
     );
   }
+  if (metadata.statefullyAfter case final n? when n > 1) {
+    _refuse(
+      path,
+      'its metadata decodes statefully after $n tokens; STT runs a stateful '
+      'decoder one token a run',
+    );
+  }
+  if (metadata.skipUntilTokenId case final id?) {
+    _refuse(
+      path,
+      'its metadata skips output until token $id, which STT does not do',
+    );
+  }
+}
+
+/// Checks the metadata's prompt and stop token against the profile's,
+/// resolved with the installed tokenizer: [promptIds] and [eosId]. The
+/// prompt's language slot ([SttModelProfile.languagePromptIndex]) is not
+/// compared, since STT replaces it per transcription.
+@visibleForTesting
+void checkSttContainerTokens(
+  String path,
+  SttContainerMetadata metadata,
+  SttModelType type, {
+  required List<int> promptIds,
+  required int? languagePromptIndex,
+  required int? eosId,
+}) {
   final start = metadata.startTokenIds;
   if (start.isNotEmpty) {
     var same = start.length == promptIds.length;
@@ -229,7 +311,8 @@ BundleSection checkSttContainer({
       if (i != languagePromptIndex && start[i] != promptIds[i]) same = false;
     }
     if (!same) {
-      refuse(
+      _refuse(
+        path,
         'its metadata starts decoding with $start, the ${type.name} profile '
         'with the installed tokenizer with $promptIds'
         '${languagePromptIndex == null ? '' : ' (slot $languagePromptIndex, the language, not compared)'}'
@@ -238,27 +321,37 @@ BundleSection checkSttContainer({
     }
   }
   if (metadata.stopTokenId case final stop? when stop != eosId) {
-    refuse(
-      'its metadata stops decoding at $stop, the ${type.name} profile with '
-      'the installed tokenizer at $eosId: the tokenizer is not this model\'s',
+    _refuse(
+      path,
+      eosId == null
+          ? 'its metadata stops decoding at $stop, but the ${type.name} '
+                'profile has no stop token'
+          : 'its metadata stops decoding at $stop, the ${type.name} profile '
+                'with the installed tokenizer at $eosId: the tokenizer is not '
+                'this model\'s',
     );
   }
-  return graph;
 }
-
-/// The cache directory the graph is copied to in tests, instead of the
-/// app's cache directory. Read by the backend, so not marked
-/// `@visibleForTesting`; this library is not exported.
-Directory? debugSttContainerCacheDir;
 
 /// The `.tflite` STT loads for [modelPath]: [modelPath] itself unless it is
 /// a `.litertlm` container, else the checked copy of the container's graph
 /// in `<cacheDir>/flutter_edge_ai_speech/stt/`.
 ///
-/// The copy's directory is named after the container's file name, size and
-/// modification time, so a replaced container gets a new copy; a copy is
-/// trusted when its length is the section's. It is written under a unique
-/// name and renamed into place, as the bundled VAD model is.
+/// Checked in this order, so each refusal names its cause: the header
+/// ([checkSttContainerHeader]), the metadata's model and decode fields
+/// ([checkSttContainerModel]), then the prompt and stop token against the
+/// installed tokenizer ([checkSttContainerTokens]). Every refusal is an
+/// [ArgumentError] naming [modelPath]; a copy that cannot be written is a
+/// [FileSystemException] saying what was copied where.
+///
+/// The copy's directory is named after the container's absolute path, size
+/// and modification time, so a replaced container gets a new copy and the
+/// old one is deleted. The copy is written under a unique name, synced to
+/// disk and renamed into place, as the bundled VAD model is; a copy is
+/// reused when its length, its TFLite file identifier and its last 4 KiB
+/// are the section's. The copy stays in the cache when the model is
+/// uninstalled, until the OS clears the cache or a later version of the
+/// same container replaces it.
 Future<String> resolveSttModelPath({
   required String modelPath,
   required String tokenizerPath,
@@ -268,34 +361,42 @@ Future<String> resolveSttModelPath({
   @visibleForTesting Future<BundleInfo> Function(String path)? readInfo,
 }) async {
   if (!isSttContainerPath(modelPath)) return modelPath;
-  final container = File(modelPath);
-  final info = await (readInfo ?? readBundleInfo)(modelPath);
-
-  SttContainerMetadata? metadata;
-  for (final section in info.sections) {
-    if (section.dataType != 'AsrMetadataProto') continue;
-    final bytes = await _readRange(container, section.begin, section.end);
-    try {
-      metadata = parseSttContainerMetadata(bytes);
-    } on FormatException catch (e) {
-      throw ArgumentError.value(
-        modelPath,
-        'modelPath',
-        'its AsrMetadataProto section could not be read: ${e.message}',
-      );
-    }
-    break;
+  final container = File(modelPath).absolute;
+  final BundleInfo info;
+  try {
+    info = await (readInfo ?? readBundleInfo)(modelPath);
+  } on LiteRtLmBundleException catch (e) {
+    _refuse(
+      modelPath,
+      'it is not a readable .litertlm container: ${e.message}',
+    );
   }
+  final (:graph, metadata: metadataSection) = checkSttContainerHeader(
+    modelPath,
+    info,
+  );
 
-  final tokenizer =
-      jsonDecode(await File(tokenizerPath).readAsString())
-          as Map<String, dynamic>;
-  final resolver = SttSpecialTokenResolver(tokenizer);
-  final graph = checkSttContainer(
-    path: modelPath,
-    info: info,
-    metadata: metadata,
-    type: type,
+  final SttContainerMetadata metadata;
+  try {
+    metadata = parseSttContainerMetadata(
+      await _readRange(container, metadataSection.begin, metadataSection.end),
+    );
+  } on FormatException catch (e) {
+    _refuse(
+      modelPath,
+      'its AsrMetadataProto section could not be read: ${e.message}',
+    );
+  }
+  checkSttContainerModel(modelPath, metadata, type);
+
+  final resolver = SttSpecialTokenResolver(
+    jsonDecode(await File(tokenizerPath).readAsString())
+        as Map<String, dynamic>,
+  );
+  checkSttContainerTokens(
+    modelPath,
+    metadata,
+    type,
     promptIds: [
       for (final ref in profile.decoderPromptTokens) ref.resolve(resolver),
     ],
@@ -304,14 +405,16 @@ Future<String> resolveSttModelPath({
   );
 
   final stat = await container.stat();
-  final name = container.uri.pathSegments.last;
+  final pathHash = sha256
+      .convert(utf8.encode(container.path))
+      .toString()
+      .substring(0, 16);
   final key =
-      '${sha256.convert(name.codeUnits).toString().substring(0, 8)}-'
-      '${info.fileLength.toRadixString(36)}-'
+      '$pathHash-${info.fileLength.toRadixString(36)}-'
       '${stat.modified.millisecondsSinceEpoch.toRadixString(36)}';
   final dir = Directory('${cacheDir.path}/flutter_edge_ai_speech/stt/$key');
   final copy = File('${dir.path}/$sttContainerGraphType.tflite');
-  if (await _isCopy(copy, graph.length)) return copy.path;
+  if (await _isCopy(copy, container, graph)) return copy.path;
 
   await dir.create(recursive: true);
   await _sweepStalePartials(dir);
@@ -319,59 +422,112 @@ Future<String> resolveSttModelPath({
     '${copy.path}.$pid.${Random().nextInt(1 << 32)}.partial',
   );
   try {
-    final sink = partial.openWrite();
-    try {
-      await sink.addStream(container.openRead(graph.begin, graph.end));
-      await sink.flush();
-    } finally {
-      await sink.close();
-    }
-    final written = await partial.length();
-    if (written != graph.length) {
-      throw FileSystemException(
-        'copied $written of ${graph.length} bytes of the model section',
-        partial.path,
-      );
-    }
+    await _copySection(container, graph, partial);
     await partial.rename(copy.path);
-  } on FileSystemException {
-    // A full disk, or (Windows) another writer's copy open under that name:
-    // no partial file is left, and a good copy by another writer is used.
+  } on FileSystemException catch (e) {
+    // A full disk, or (Windows) another writer's copy open under that name.
     try {
       if (await partial.exists()) await partial.delete();
     } on FileSystemException {
-      // Swept by a later create once stale.
+      // Left for a later create's sweep once it is stale.
     }
-    if (!await _isCopy(copy, graph.length)) rethrow;
+    var good = false;
+    try {
+      good = await _isCopy(copy, container, graph);
+    } on FileSystemException {
+      // Reading the other copy failed too: report the write's error.
+    }
+    if (!good) {
+      throw FileSystemException(
+        'STT: could not copy the ${graph.length}-byte model section of '
+        '$modelPath to the app cache: ${e.message}',
+        e.path,
+        e.osError,
+      );
+    }
   }
   await _sweepReplacedCopies(dir);
   return copy.path;
 }
 
-/// Deletes the copies of earlier versions of the same container (same file
-/// name, another size or modification time). Best effort: Windows refuses
+/// Copies [section] of [container] to [to] and syncs it to disk, so a
+/// power loss after the rename cannot leave a copy of the right length
+/// holding unwritten blocks.
+Future<void> _copySection(
+  File container,
+  BundleSection section,
+  File to,
+) async {
+  final out = await to.open(mode: FileMode.writeOnly);
+  try {
+    await for (final chunk in container.openRead(section.begin, section.end)) {
+      await out.writeFrom(chunk);
+    }
+    await out.flush();
+    final written = await out.length();
+    if (written != section.length) {
+      throw FileSystemException(
+        'read $written of ${section.length} bytes',
+        container.path,
+      );
+    }
+  } finally {
+    await out.close();
+  }
+}
+
+/// Bytes at the end of the section compared with the copy's end.
+const int _tailBytes = 4096;
+
+/// Whether [copy] is [section] of [container]: its length, the TFLite file
+/// identifier `TFL3` at bytes 4-8, and its last [_tailBytes] bytes.
+Future<bool> _isCopy(File copy, File container, BundleSection section) async {
+  final RandomAccessFile raf;
+  try {
+    raf = await copy.open();
+  } on PathNotFoundException {
+    return false;
+  }
+  try {
+    final length = section.length;
+    if (await raf.length() != length || length < 8) return false;
+    final head = await raf.read(8);
+    if (String.fromCharCodes(head, 4, 8) != 'TFL3') return false;
+    final tail = length < _tailBytes ? length : _tailBytes;
+    await raf.setPosition(length - tail);
+    final mine = await raf.read(tail);
+    final theirs = await _readRange(container, section.end - tail, section.end);
+    if (mine.length != theirs.length) return false;
+    for (var i = 0; i < mine.length; i++) {
+      if (mine[i] != theirs[i]) return false;
+    }
+    return true;
+  } finally {
+    await raf.close();
+  }
+}
+
+/// Deletes the copies of earlier versions of the same container (same
+/// path, another size or modification time). Best effort: Windows refuses
 /// to delete a copy a loaded recognizer still has open, and a later create
 /// tries again.
 Future<void> _sweepReplacedCopies(Directory current) async {
   final name = current.uri.pathSegments.where((s) => s.isNotEmpty).last;
   final prefix = name.substring(0, name.indexOf('-') + 1);
-  await for (final entity in current.parent.list()) {
-    if (entity is! Directory) continue;
-    final other = entity.uri.pathSegments.where((s) => s.isNotEmpty).last;
-    if (other == name || !other.startsWith(prefix)) continue;
-    try {
-      await entity.delete(recursive: true);
-    } on FileSystemException {
-      // In use, or gone already.
-    }
-  }
-}
-
-Future<bool> _isCopy(File copy, int length) async {
   try {
-    return await copy.length() == length;
-  } on PathNotFoundException {
-    return false;
+    await for (final entity in current.parent.list()) {
+      if (entity is! Directory) continue;
+      final other = entity.uri.pathSegments.where((s) => s.isNotEmpty).last;
+      if (other == name || !other.startsWith(prefix)) continue;
+      try {
+        await entity.delete(recursive: true);
+      } on FileSystemException {
+        // In use (Windows), or deleted by another create.
+      }
+    }
+  } on FileSystemException {
+    // The listing failed (another create swept at the same time): the copy
+    // this create made is in place, so its load goes on.
   }
 }
 
@@ -379,7 +535,14 @@ Future<Uint8List> _readRange(File file, int begin, int end) async {
   final raf = await file.open();
   try {
     await raf.setPosition(begin);
-    return await raf.read(end - begin);
+    final bytes = await raf.read(end - begin);
+    if (bytes.length != end - begin) {
+      throw FileSystemException(
+        'read ${bytes.length} of ${end - begin} bytes at $begin',
+        file.path,
+      );
+    }
+    return bytes;
   } finally {
     await raf.close();
   }
@@ -391,13 +554,18 @@ const Duration _stalePartialAge = Duration(hours: 1);
 
 Future<void> _sweepStalePartials(Directory dir) async {
   final now = DateTime.now();
-  await for (final entity in dir.list()) {
-    if (entity is! File || !entity.path.endsWith('.partial')) continue;
-    try {
-      final age = now.difference(await entity.lastModified());
-      if (age > _stalePartialAge) await entity.delete();
-    } on FileSystemException {
-      // Gone already (another create swept it), or not ours to delete.
+  try {
+    await for (final entity in dir.list()) {
+      if (entity is! File || !entity.path.endsWith('.partial')) continue;
+      try {
+        final age = now.difference(await entity.lastModified());
+        if (age > _stalePartialAge) await entity.delete();
+      } on FileSystemException {
+        // Gone already (another create swept it), or not ours to delete.
+      }
     }
+  } on FileSystemException {
+    // The directory went away under another create's sweep: the copy below
+    // recreates what it needs.
   }
 }

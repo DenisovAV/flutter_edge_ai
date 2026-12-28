@@ -223,8 +223,12 @@ Never _refuse(String path, String why) =>
       '${models.isEmpty ? 'none' : models.map((s) => s.modelType ?? 'tf_lite_prefill_decode').join(', ')}',
     );
   }
-  if (graph.end <= graph.begin) {
-    _refuse(path, 'its graph section is empty (${graph.begin}..${graph.end})');
+  if (graph.begin < 0 || graph.length < 8) {
+    _refuse(
+      path,
+      'its graph section (${graph.begin}..${graph.end}) is too short to be a '
+      'TFLite model',
+    );
   }
   if (graph.npuTarget case final npu?) {
     _refuse(
@@ -245,7 +249,9 @@ Never _refuse(String path, String why) =>
     );
   }
   final section = metadata.single;
-  if (section.end < section.begin || section.length > _maxMetadataBytes) {
+  if (section.begin < 0 ||
+      section.end < section.begin ||
+      section.length > _maxMetadataBytes) {
     _refuse(
       path,
       'its AsrMetadataProto section (${section.begin}..${section.end}) is not '
@@ -345,13 +351,15 @@ void checkSttContainerTokens(
 /// [FileSystemException] saying what was copied where.
 ///
 /// The copy's directory is named after the container's absolute path, size
-/// and modification time, so a replaced container gets a new copy and the
-/// old one is deleted. The copy is written under a unique name, synced to
-/// disk and renamed into place, as the bundled VAD model is; a copy is
-/// reused when its length, its TFLite file identifier and its last 4 KiB
-/// are the section's. The copy stays in the cache when the model is
-/// uninstalled, until the OS clears the cache or a later version of the
-/// same container replaces it.
+/// and modification time, so a replaced container gets a new copy, and
+/// records that path in a `source` file. The copy is written under a unique
+/// name, synced to disk and renamed into place, as the bundled VAD model
+/// is; it is reused when its length, its first 8 bytes and its last 4 KiB
+/// are the section's. Every load then deletes the copies of earlier
+/// versions of this container and the copies whose container is gone (an
+/// uninstalled model, or an app container that moved, as iOS's does on an
+/// update); a copy whose container is gone stays until any container
+/// loads, or the OS clears the cache.
 Future<String> resolveSttModelPath({
   required String modelPath,
   required String tokenizerPath,
@@ -414,40 +422,58 @@ Future<String> resolveSttModelPath({
       '${stat.modified.millisecondsSinceEpoch.toRadixString(36)}';
   final dir = Directory('${cacheDir.path}/flutter_edge_ai_speech/stt/$key');
   final copy = File('${dir.path}/$sttContainerGraphType.tflite');
-  if (await _isCopy(copy, container, graph)) return copy.path;
-
-  await dir.create(recursive: true);
-  await _sweepStalePartials(dir);
-  final partial = File(
-    '${copy.path}.$pid.${Random().nextInt(1 << 32)}.partial',
-  );
-  try {
-    await _copySection(container, graph, partial);
-    await partial.rename(copy.path);
-  } on FileSystemException catch (e) {
-    // A full disk, or (Windows) another writer's copy open under that name.
+  if (!await _isCopy(copy, container, graph)) {
+    await dir.create(recursive: true);
+    await _sweepStalePartials(dir);
+    final partial = File(
+      '${copy.path}.$pid.${Random().nextInt(1 << 32)}.partial',
+    );
     try {
-      if (await partial.exists()) await partial.delete();
-    } on FileSystemException {
-      // Left for a later create's sweep once it is stale.
-    }
-    var good = false;
-    try {
-      good = await _isCopy(copy, container, graph);
-    } on FileSystemException {
-      // Reading the other copy failed too: report the write's error.
-    }
-    if (!good) {
-      throw FileSystemException(
-        'STT: could not copy the ${graph.length}-byte model section of '
-        '$modelPath to the app cache: ${e.message}',
-        e.path,
-        e.osError,
-      );
+      await _copySection(container, graph, partial);
+      await partial.rename(copy.path);
+    } on FileSystemException catch (e) {
+      // A full disk, or (Windows) another writer's copy open under that
+      // name: that writer's copy is used when it checks.
+      var good = false;
+      try {
+        good = await _isCopy(copy, container, graph);
+      } on FileSystemException {
+        // Reading the other copy failed too: report the write's error.
+      }
+      if (!good) {
+        throw FileSystemException(
+          'STT: could not copy the ${graph.length}-byte model section of '
+          '$modelPath to ${copy.path}: ${e.message}',
+          e.path,
+          e.osError,
+        );
+      }
+    } finally {
+      try {
+        if (await partial.exists()) await partial.delete();
+      } on FileSystemException {
+        // Left for a later create's sweep once it is stale.
+      }
     }
   }
-  await _sweepReplacedCopies(dir);
+  await _recordSource(dir, container);
+  await _sweepCopies(dir, container);
   return copy.path;
+}
+
+/// The file in a copy's directory naming the container it was copied from.
+const String _sourceFile = 'source';
+
+/// Writes [dir]'s `source` file once. Best effort: without it the copy is
+/// still used, and is only kept by later sweeps until the OS clears it.
+Future<void> _recordSource(Directory dir, File container) async {
+  final source = File('${dir.path}/$_sourceFile');
+  try {
+    if (await source.exists()) return;
+    await source.writeAsString(container.path, flush: true);
+  } on FileSystemException {
+    // A full disk: the next load tries again.
+  }
 }
 
 /// Copies [section] of [container] to [to] and syncs it to disk, so a
@@ -479,8 +505,9 @@ Future<void> _copySection(
 /// Bytes at the end of the section compared with the copy's end.
 const int _tailBytes = 4096;
 
-/// Whether [copy] is [section] of [container]: its length, the TFLite file
-/// identifier `TFL3` at bytes 4-8, and its last [_tailBytes] bytes.
+/// Whether [copy] is [section] of [container]: its length, its first 8
+/// bytes (a TFLite file's root offset and `TFL3` identifier), and its last
+/// [_tailBytes] bytes.
 Future<bool> _isCopy(File copy, File container, BundleSection section) async {
   final RandomAccessFile raf;
   try {
@@ -491,43 +518,59 @@ Future<bool> _isCopy(File copy, File container, BundleSection section) async {
   try {
     final length = section.length;
     if (await raf.length() != length || length < 8) return false;
+    bool same(Uint8List a, Uint8List b) {
+      if (a.length != b.length) return false;
+      for (var i = 0; i < a.length; i++) {
+        if (a[i] != b[i]) return false;
+      }
+      return true;
+    }
+
     final head = await raf.read(8);
-    if (String.fromCharCodes(head, 4, 8) != 'TFL3') return false;
+    if (!same(
+      head,
+      await _readRange(container, section.begin, section.begin + 8),
+    )) {
+      return false;
+    }
     final tail = length < _tailBytes ? length : _tailBytes;
     await raf.setPosition(length - tail);
-    final mine = await raf.read(tail);
-    final theirs = await _readRange(container, section.end - tail, section.end);
-    if (mine.length != theirs.length) return false;
-    for (var i = 0; i < mine.length; i++) {
-      if (mine[i] != theirs[i]) return false;
-    }
-    return true;
+    return same(
+      await raf.read(tail),
+      await _readRange(container, section.end - tail, section.end),
+    );
   } finally {
     await raf.close();
   }
 }
 
-/// Deletes the copies of earlier versions of the same container (same
-/// path, another size or modification time). Best effort: Windows refuses
-/// to delete a copy a loaded recognizer still has open, and a later create
-/// tries again.
-Future<void> _sweepReplacedCopies(Directory current) async {
+/// Deletes the other copy directories whose `source` names [container]
+/// (earlier versions of it) or a file that no longer exists (an
+/// uninstalled model, or a container that moved). A directory without a
+/// `source` file is a copy being written, or one whose `source` could not
+/// be written, and is kept. Best effort: Windows refuses to delete a copy
+/// a loaded recognizer still has open, and the next load tries again.
+Future<void> _sweepCopies(Directory current, File container) async {
   final name = current.uri.pathSegments.where((s) => s.isNotEmpty).last;
-  final prefix = name.substring(0, name.indexOf('-') + 1);
   try {
     await for (final entity in current.parent.list()) {
       if (entity is! Directory) continue;
       final other = entity.uri.pathSegments.where((s) => s.isNotEmpty).last;
-      if (other == name || !other.startsWith(prefix)) continue;
+      if (other == name) continue;
       try {
-        await entity.delete(recursive: true);
+        final source = File('${entity.path}/$_sourceFile');
+        if (!await source.exists()) continue;
+        final from = await source.readAsString();
+        if (from == container.path || !await File(from).exists()) {
+          await entity.delete(recursive: true);
+        }
       } on FileSystemException {
-        // In use (Windows), or deleted by another create.
+        // In use (Windows), or deleted by another load.
       }
     }
   } on FileSystemException {
-    // The listing failed (another create swept at the same time): the copy
-    // this create made is in place, so its load goes on.
+    // The listing failed (another load swept at the same time): this
+    // load's copy is in place, so it goes on.
   }
 }
 

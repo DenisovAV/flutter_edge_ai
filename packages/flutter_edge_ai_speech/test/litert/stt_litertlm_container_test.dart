@@ -10,7 +10,8 @@ import 'package:litertlm_dart/litertlm_dart.dart';
 
 /// `speech2text_metadata.pb` of litert-torch's stateful whisper-tiny export
 /// (litert-torch-nightly 0.13.0.dev20261227): whisper, start tokens 50258
-/// 50259 50359 50363, decode_statefully_after 1.
+/// 50259 50359 50363, decode_statefully_after 1. litert-community's
+/// published whisper_tiny_30s_i8_stateful.litertlm carries the same bytes.
 final statefulMetadata = Uint8List.fromList([
   0x0a, 0x02, 0x0a, 0x00, 0x2a, 0x0c, 0xd2, 0x88, 0x03, 0xd3, 0x88, 0x03, //
   0xb7, 0x89, 0x03, 0xbb, 0x89, 0x03, 0x40, 0x01,
@@ -207,16 +208,34 @@ void main() {
       );
     });
 
-    test('refuses an empty graph section', () {
+    test('refuses a graph section too short to be a TFLite model', () {
+      for (final end in [128, 135]) {
+        expect(
+          () => checkSttContainerHeader(
+            path,
+            info([
+              metadataSection,
+              section(
+                'TFLiteModel',
+                128,
+                end,
+                modelType: sttContainerGraphType,
+              ),
+            ]),
+          ),
+          refusedWith('is too short to be a TFLite model'),
+          reason: '128..$end',
+        );
+      }
+    });
+
+    test('refuses a negative section offset', () {
       expect(
         () => checkSttContainerHeader(
           path,
-          info([
-            metadataSection,
-            section('TFLiteModel', 128, 128, modelType: sttContainerGraphType),
-          ]),
+          info([section('AsrMetadataProto', -8, 4), graphSection]),
         ),
-        refusedWith('its graph section is empty'),
+        refusedWith('is not metadata'),
       );
     });
 
@@ -467,9 +486,45 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(await resolve(), copy);
       expect(await File(copy).lastModified(), modified);
-      expect(cachedFiles().map((f) => baseName(f.path)), [
-        '$sttContainerGraphType.tflite',
-      ], reason: 'no partial file left');
+      expect(
+        cachedFiles().map((f) => baseName(f.path)).toSet(),
+        {'$sttContainerGraphType.tflite', 'source'},
+        reason: 'no partial file left',
+      );
+      expect(
+        File('${File(copy).parent.path}/source').readAsStringSync(),
+        container.absolute.path,
+      );
+    });
+
+    test(
+      'a copy whose container is gone is deleted by the next load',
+      () async {
+        final gone = File('${tmp.path}/gone.litertlm');
+        await gone.writeAsBytes(bytes);
+        final goneCopy = await resolve(modelPath: gone.path);
+        final kept = await resolve();
+        expect(
+          File(goneCopy).existsSync(),
+          isTrue,
+          reason: 'its container exists',
+        );
+        await gone.delete();
+        // The reuse path sweeps too.
+        expect(await resolve(), kept);
+        expect(Directory(File(goneCopy).parent.path).existsSync(), isFalse);
+        expect(File(kept).existsSync(), isTrue);
+      },
+    );
+
+    test('a copy directory without a source file is kept', () async {
+      final copy = await resolve();
+      final writing = Directory('${File(copy).parent.parent.path}/0000-x-y');
+      await writing.create();
+      await File('${writing.path}/partial').writeAsBytes([1]);
+      await container.setLastModified(DateTime(2020));
+      await resolve();
+      expect(writing.existsSync(), isTrue);
     });
 
     test('rewrites a copy of the wrong length', () async {

@@ -132,7 +132,7 @@ class SttSpecialTokenResolver {
   static final RegExp _languageTokenPattern = RegExp(r'^<\|[a-z]{2,3}\|>$');
 }
 
-/// Runtime-resolved logit suppression, ready for `SttCore._decodeLoop` to
+/// Runtime-resolved logit suppression, ready for `SttCore`'s decode loops to
 /// apply every step without any further tokenizer.json lookups.
 class ResolvedSuppression {
   const ResolvedSuppression({

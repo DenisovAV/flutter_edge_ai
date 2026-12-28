@@ -348,11 +348,12 @@ void main() {
 
   test('SttCore hands the decoder its EOS, suppression, mask and sizes', () {
     final stt = sources['lib/src/litert/stt_core.dart']!;
-    final call = _slice(
+    final loop = _slice(
       stt,
-      r'return runGreedyDecode\(',
+      r'List<int> _decodeLoop\(',
       r'Float32List _readDecoderRow\(',
     );
+    final call = loop.substring(_find(loop, r'return runGreedyDecode\('));
     final args = call.substring(0, _find(call, r'decoderRow:'));
     // Whisper's EOS is not moonshine's 2, and its suppression is what blocks
     // timestamps and step-zero tokens; a literal here breaks one of them.
@@ -373,6 +374,36 @@ void main() {
     expect(_count(read, r'row:\s*len - 1,'), 1);
     expect(_count(read, r'maxTokens:\s*maxTokens,'), 1);
     expect(_count(read, r'vocabSize:\s*vocabSize,'), 1);
+  });
+
+  test('the stateful decoder hands its decode the same EOS, '
+      'suppression and prompt', () {
+    final stt = sources['lib/src/litert/stt_core.dart']!;
+    final call = _slice(
+      stt,
+      r'List<int> _statefulDecodeLoop\(',
+      r'Float32List\? _statefulStep\(',
+    );
+    final args = _slice(call, r'return runStatefulGreedyDecode\(', r'step:');
+    expect(_count(args, r'eosId:\s*_eosId,'), 1);
+    expect(_count(args, r'suppression:\s*_resolvedSuppression,'), 1);
+    expect(_count(args, r'promptIds:\s*promptIds,'), 1);
+    expect(_count(args, r'maxTokens:\s*maxTokens,'), 1);
+    // The KV outputs' order, which is assumed, is checked at the second run,
+    // before the swap hands them to the next run.
+    final check = _find(
+      call,
+      r'if \(position == 1\) _checkKvOrder\(decoder, current, next, kvBytes\);',
+    );
+    expect(check, lessThan(_find(call, r'final written = next;')));
+    // Capped by the cache as well as the profile.
+    expect(
+      _count(
+        call,
+        r'math\.min\(_profile\.maxDecodeTokens, decoder\.cacheLength\)',
+      ),
+      1,
+    );
   });
 
   test('the decoder row is read with the buffer unlocked on every path', () {

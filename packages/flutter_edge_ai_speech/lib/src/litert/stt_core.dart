@@ -30,6 +30,9 @@
 // Buffer create/lock/write/run/read/unlock sequence mirrors
 // `litert_embedding_core.dart`'s forward-pass pattern, generalized to the
 // encoder→decoder pair of signatures moonshine-style seq2seq models use.
+// The decoder is stateless (ids and a mask, the prefix recomputed each step)
+// or stateful (one token, a step and the KV cache, #949), read from the
+// `decode` signature at load ([classifySttDecoder]).
 // Tensor shapes not fixed by [SttModelProfile] (encoder hidden dims, decode
 // vocab size) are auto-detected from the compiled model's tensor layouts —
 // this is what keeps the core generic instead of hardcoding moonshine's
@@ -38,10 +41,12 @@
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 import 'package:flutter_edge_ai/engine.dart';
+import 'package:meta/meta.dart' show visibleForTesting;
 // Public, native-only bindings library (not the package barrel): this file
 // is native-only — never reached on web — so it always needs the real FFI
 // bindings. See the equivalent comment in `litert_embedding_core.dart` for
@@ -54,11 +59,14 @@ import '../streaming/ctc_window_decoder.dart'
 import '../tokenizer/stt_special_tokens.dart'
     show ResolvedSuppression, SttSpecialTokenResolver;
 import '../tokenizer/stt_tokenizer.dart' show SttTokenizer;
+import 'stt_decoder_shape.dart';
 import 'litert_graph.dart'
     show
         FixedLength,
         acceleratorFor,
         configureSpeechAccelerator,
+        readInputShape,
+        readOutputShapes,
         takeCompiledModel;
 import 'log_mel_frontend.dart' show computeLogMelSpectrogram, computeNemoLogMel;
 import 'mel_filter_assets.dart' show loadMelFilterAsset;
@@ -255,6 +263,55 @@ List<int> runGreedyDecode({
   }
 }
 
+/// The greedy decode of a stateful decoder (#949). [step] runs the decoder
+/// on one [token] at [position] (its index in the sequence, from 0) with
+/// the KV cache and returns a copy of the logits when `readLogits`, else
+/// null. The prompt goes in one token at a time, as the export has no
+/// prefill, and only the last fed token's logits are read; the pick and the
+/// stop are [runGreedyDecode]'s, so prompt and generated tokens together are
+/// capped at [maxTokens].
+///
+/// Pure: [SttCore]'s stateful decoder passes the native step, tests a fake.
+List<int> runStatefulGreedyDecode({
+  required List<int> promptIds,
+  required int maxTokens,
+  required int eosId,
+  required ResolvedSuppression? suppression,
+  required Float32List? Function(
+    int token,
+    int position, {
+    required bool readLogits,
+  })
+  step,
+}) {
+  if (promptIds.isEmpty || promptIds.length >= maxTokens) {
+    throw StateError(
+      'STT decode: a ${promptIds.length}-token prompt does not fit a '
+      '$maxTokens-token decode',
+    );
+  }
+  var fed = 0;
+  return runGreedyDecode(
+    promptIds: promptIds,
+    maxTokens: maxTokens,
+    eosId: eosId,
+    suppression: suppression,
+    decoderRow: (generated) {
+      Float32List? row;
+      while (fed < generated.length) {
+        row = step(
+          generated[fed],
+          fed,
+          readLogits: fed == generated.length - 1,
+        );
+        fed++;
+      }
+      return row ??
+          (throw StateError('STT decode step returned no logits to pick from'));
+    },
+  );
+}
+
 /// The token a seq2seq decode step picked: [next] from [greedyDecodeStep], or
 /// a [StateError] when it is null (the row held a NaN). [step] names the
 /// step, counted from 0 at the first token after the decoder prompt.
@@ -380,6 +437,7 @@ class SttCore {
     required this._compiledModel,
     required this._tokenizer,
     required this._profile,
+    this._decoderShape,
     this._melFilters,
     List<int>? decoderPromptIds,
     int? eosId,
@@ -396,6 +454,10 @@ class SttCore {
   final LiteRtCompiledModel _compiledModel;
   final SttTokenizer _tokenizer;
   final SttModelProfile _profile;
+
+  /// The `decode` signature's shape, read in [load] for a `seq2seq` profile;
+  /// `null` for `ctc` (no decoder).
+  final SttDecoderShape? _decoderShape;
 
   /// Bundled mel filterbank matrix (`loadMelFilterAsset`), non-null for
   /// `logMel` profiles (whisper). `null` for `rawPcm` (moonshine) profiles —
@@ -429,7 +491,7 @@ class SttCore {
   /// `<|endoftext|>`), resolved once in `load()`. Defaults to moonshine's
   /// hardcoded EOS.
   ///
-  /// Read ONLY by the `seq2seq` `_decodeLoop`. A `ctc` profile (parakeet) has
+  /// Read ONLY by the `seq2seq` decode loops. A `ctc` profile (parakeet) has
   /// a null `eosToken`, so the `?? sttDecodeEosId` fallback in the constructor
   /// leaves this at moonshine's EOS=2 — inert, because `_ctcDecode` is a
   /// single pass and never reads `_eosId`. A FUTURE seq2seq family with a null
@@ -523,7 +585,19 @@ class SttCore {
         accelerator: acceleratorFor(backend),
       );
 
-      edgeAiLog('[SttCore] loaded: backend=$backend');
+      final decoderShape = switch (profile.decodeType) {
+        SttDecodeType.seq2seq => _readDecoderShape(
+          bindings,
+          model,
+          compiled,
+          modelPath,
+        ),
+        SttDecodeType.ctc => null,
+      };
+
+      edgeAiLog(
+        '[SttCore] loaded: backend=$backend, decoder=${decoderShape ?? 'ctc'}',
+      );
 
       return SttCore._(
         bindings: bindings,
@@ -533,6 +607,7 @@ class SttCore {
         compiledModel: compiled,
         tokenizer: tokenizer,
         profile: profile,
+        decoderShape: decoderShape,
         melFilters: melFilters,
         decoderPromptIds: resolved.decoderPromptIds,
         eosId: resolved.eosId,
@@ -551,12 +626,19 @@ class SttCore {
   /// Transcribe one fixed window of audio: pad/trim to
   /// `profile.windowSamples`, run the encoder (signature 0), then the
   /// greedy autoregressive decode loop (signature 1) until EOS or
-  /// `profile.maxDecodeTokens`, then detokenize.
+  /// `profile.maxDecodeTokens` (and, for a stateful decoder, its cache
+  /// length), then detokenize.
   ///
   /// [language] overrides the profile's default decoder-prompt language for
   /// THIS call only (whisper). `null` uses the default the model was loaded
   /// with. Nothing is reloaded either way.
-  String transcribe(Float32List samples, {String? language}) {
+  String transcribe(Float32List samples, {String? language}) =>
+      _tokenizer.decode(transcribeTokens(samples, language: language));
+
+  /// [transcribe]'s token ids, before they are detokenized: the decoder
+  /// prompt, then each generated token.
+  @visibleForTesting
+  List<int> transcribeTokens(Float32List samples, {String? language}) {
     if (_disposed) {
       throw StateError('SttCore is disposed');
     }
@@ -571,10 +653,13 @@ class SttCore {
     final hidden = _encode(windowed);
     try {
       final ids = switch (_profile.decodeType) {
-        SttDecodeType.seq2seq => _decodeLoop(hidden, prompt),
+        SttDecodeType.seq2seq => switch (_decoderShape!) {
+          SttStatelessDecoder() => _decodeLoop(hidden, prompt),
+          final SttStatefulDecoder d => _statefulDecodeLoop(hidden, prompt, d),
+        },
         SttDecodeType.ctc => _ctcDecode(hidden),
       };
-      return _tokenizer.decode(ids);
+      return ids;
     } finally {
       calloc.free(hidden.alloc.raw);
     }
@@ -1069,6 +1154,355 @@ class SttCore {
       numFrames: hidden.frames,
       numClasses: hidden.dim,
     );
+  }
+
+  /// The `decode` signature's (index 1) shape: its input names come from
+  /// [model], its input and output shapes from [compiled].
+  static SttDecoderShape _readDecoderShape(
+    LiteRtBindings bindings,
+    LiteRtModel model,
+    LiteRtCompiledModel compiled,
+    String path,
+  ) {
+    final sigPtr = calloc<LiteRtSignature>();
+    final countPtr = calloc<Size>();
+    final namePtr = calloc<Pointer<Utf8>>();
+    try {
+      bindings
+          .getModelSignature(model, 1, sigPtr)
+          .check('LiteRtGetModelSignature(decode)');
+      bindings
+          .getNumSignatureInputs(sigPtr.value, countPtr)
+          .check('LiteRtGetNumSignatureInputs(decode)');
+      final names = <String>[];
+      for (var i = 0; i < countPtr.value; i++) {
+        bindings
+            .getSignatureInputName(sigPtr.value, i, namePtr)
+            .check('LiteRtGetSignatureInputName(decode, $i)');
+        names.add(namePtr.value.toDartString());
+      }
+      return classifySttDecoder(
+        path: path,
+        inputNames: names,
+        inputShape: (i) => readInputShape(bindings, compiled, 1, i, 'decode'),
+        outputShapes: (count) =>
+            readOutputShapes(bindings, compiled, 1, count, 'decode'),
+      );
+    } finally {
+      calloc.free(sigPtr);
+      calloc.free(countPtr);
+      calloc.free(namePtr);
+    }
+  }
+
+  /// Greedy autoregressive decode through a stateful `decode` (#949), driven
+  /// by [runStatefulGreedyDecode]. Each run feeds one token at its position
+  /// with the KV cache, and the cache it returns is the next run's: the cache
+  /// has two host copies, a run reads one and writes the other. The second
+  /// run checks that every KV output is its input's cache ([kvSlotKept]).
+  List<int> _statefulDecodeLoop(
+    _EncoderOutput hidden,
+    List<int> promptIds,
+    SttStatefulDecoder decoder,
+  ) {
+    final encoded = [1, hidden.frames, hidden.dim];
+    if (encoded[1] != decoder.hiddenShape[1] ||
+        encoded[2] != decoder.hiddenShape[2]) {
+      throw StateError(
+        'STT decode takes an encoder state ${decoder.hiddenShape}, but the '
+        'encoder returned $encoded',
+      );
+    }
+    final maxTokens = math.min(_profile.maxDecodeTokens, decoder.cacheLength);
+    final kvBytes = [
+      for (final shape in decoder.kvShapes) shape.fold(4, (a, d) => a * d),
+    ];
+    final allocs = <AlignedAlloc>[];
+    AlignedAlloc alloc(int bytes) {
+      final a = allocAligned(bytes);
+      allocs.add(a);
+      return a;
+    }
+
+    final hiddenBufPtr = calloc<LiteRtTensorBuffer>();
+    var hiddenCreated = false;
+    try {
+      var current = [for (final bytes in kvBytes) alloc(bytes)];
+      var next = [for (final bytes in kvBytes) alloc(bytes)];
+      final tokenAlloc = alloc(4);
+      final stepAlloc = alloc(4);
+      final stepOutAlloc = alloc(4);
+      final logitsAlloc = alloc(decoder.vocabSize * 4);
+      // The encoder state is the same for every step: wrapped once.
+      final hiddenType = LiteRtRankedTensorTypeView.calloc()
+        ..elementType = kLiteRtElementTypeFloat32
+        ..rank = 3
+        ..setDimension(0, 1)
+        ..setDimension(1, hidden.frames)
+        ..setDimension(2, hidden.dim);
+      try {
+        _bindings
+            .createTensorBufferFromHostMemory(
+              hiddenType.pointer,
+              hidden.alloc.aligned.cast(),
+              hidden.frames * hidden.dim * 4,
+              nullptr,
+              hiddenBufPtr,
+            )
+            .check('CreateTensorBufferFromHostMemory(decode hidden)');
+        hiddenCreated = true;
+      } finally {
+        hiddenType.free();
+      }
+      return runStatefulGreedyDecode(
+        promptIds: promptIds,
+        maxTokens: maxTokens,
+        eosId: _eosId,
+        suppression: _resolvedSuppression,
+        step: (token, position, {required readLogits}) {
+          final row = _statefulStep(
+            decoder,
+            hidden: hiddenBufPtr.value,
+            token: token,
+            step: position,
+            kvIn: current,
+            kvOut: next,
+            kvBytes: kvBytes,
+            tokenAlloc: tokenAlloc,
+            stepAlloc: stepAlloc,
+            stepOutAlloc: stepOutAlloc,
+            logitsAlloc: logitsAlloc,
+            readLogits: readLogits,
+          );
+          if (position == 1) _checkKvOrder(decoder, current, next, kvBytes);
+          final written = next;
+          next = current;
+          current = written;
+          return row;
+        },
+      );
+    } finally {
+      if (hiddenCreated) _bindings.destroyTensorBuffer(hiddenBufPtr.value);
+      calloc.free(hiddenBufPtr);
+      for (final a in allocs) {
+        calloc.free(a.raw);
+      }
+    }
+  }
+
+  /// After the second step: each KV output must keep its input's position 0,
+  /// which only that step left alone. Otherwise the outputs, whose names the
+  /// bound API cannot read, are not listed in the inputs' order, and feeding
+  /// them back would give a wrong transcript without an error.
+  void _checkKvOrder(
+    SttStatefulDecoder decoder,
+    List<AlignedAlloc> kvIn,
+    List<AlignedAlloc> kvOut,
+    List<int> kvBytes,
+  ) {
+    for (final (i, shape) in decoder.kvShapes.indexed) {
+      final floats = kvBytes[i] ~/ 4;
+      final out = kvOut[i].aligned.cast<Float>().asTypedList(floats);
+      if (out.any((v) => v.isNaN)) {
+        throw StateError(
+          'STT decode produced NaN in KV output ${i + 2} — the model backend '
+          'produced invalid output; try PreferredBackend.cpu',
+        );
+      }
+      if (!kvSlotKept(
+        kvIn[i].aligned.cast<Float>().asTypedList(floats),
+        out,
+        shape,
+        0,
+      )) {
+        throw StateError(
+          'STT decode: KV output ${i + 2} is not the cache of input '
+          'args_${i + 3} (its position 0 changed); the outputs are not listed '
+          'in the inputs\' order',
+        );
+      }
+    }
+  }
+
+  /// One run of a stateful `decode`: [token] at [step] with the cache in
+  /// [kvIn] and the encoder state [hidden]; the updated cache lands in
+  /// [kvOut]. Returns a copy of the token's logits when [readLogits], else
+  /// null. The step the model returns must be [step] + 1. Every buffer it
+  /// creates is destroyed on every path.
+  Float32List? _statefulStep(
+    SttStatefulDecoder decoder, {
+    required LiteRtTensorBuffer hidden,
+    required int token,
+    required int step,
+    required List<AlignedAlloc> kvIn,
+    required List<AlignedAlloc> kvOut,
+    required List<int> kvBytes,
+    required AlignedAlloc tokenAlloc,
+    required AlignedAlloc stepAlloc,
+    required AlignedAlloc stepOutAlloc,
+    required AlignedAlloc logitsAlloc,
+    required bool readLogits,
+  }) {
+    tokenAlloc.aligned.cast<Int32>().value = token;
+    stepAlloc.aligned.cast<Int32>().value = step;
+
+    final created = <LiteRtTensorBuffer>[];
+    LiteRtTensorBuffer buffer(
+      int elementType,
+      List<int> dims,
+      AlignedAlloc host,
+      int bytes,
+      String label,
+    ) {
+      final type = LiteRtRankedTensorTypeView.calloc()
+        ..elementType = elementType
+        ..rank = dims.length;
+      for (final (i, d) in dims.indexed) {
+        type.setDimension(i, d);
+      }
+      final ptr = calloc<LiteRtTensorBuffer>();
+      try {
+        _bindings
+            .createTensorBufferFromHostMemory(
+              type.pointer,
+              host.aligned.cast(),
+              bytes,
+              nullptr,
+              ptr,
+            )
+            .check('CreateTensorBufferFromHostMemory(decode $label)');
+        created.add(ptr.value);
+        return ptr.value;
+      } finally {
+        calloc.free(ptr);
+        type.free();
+      }
+    }
+
+    final inputs = calloc<LiteRtTensorBuffer>(decoder.inputCount);
+    Pointer<LiteRtTensorBuffer>? outputs;
+    try {
+      outputs = calloc<LiteRtTensorBuffer>(decoder.outputCount);
+      inputs[decoder.hiddenInput] = hidden;
+      inputs[decoder.tokenInput] = buffer(
+        kLiteRtElementTypeInt32,
+        const [1, 1],
+        tokenAlloc,
+        4,
+        'token',
+      );
+      inputs[decoder.stepInput] = buffer(
+        kLiteRtElementTypeInt32,
+        const [1],
+        stepAlloc,
+        4,
+        'step',
+      );
+      final kvOutBuffers = <LiteRtTensorBuffer>[];
+      for (final (i, shape) in decoder.kvShapes.indexed) {
+        inputs[decoder.kvInputs[i]] = buffer(
+          kLiteRtElementTypeFloat32,
+          shape,
+          kvIn[i],
+          kvBytes[i],
+          'kv $i',
+        );
+        final out = buffer(
+          kLiteRtElementTypeFloat32,
+          shape,
+          kvOut[i],
+          kvBytes[i],
+          'kv out $i',
+        );
+        outputs[decoder.kvOutputs[i]] = out;
+        kvOutBuffers.add(out);
+      }
+      final logits = buffer(
+        kLiteRtElementTypeFloat32,
+        [1, 1, decoder.vocabSize],
+        logitsAlloc,
+        decoder.vocabSize * 4,
+        'logits',
+      );
+      outputs[decoder.logitsOutput] = logits;
+      final stepOut = buffer(
+        kLiteRtElementTypeInt32,
+        const [1],
+        stepOutAlloc,
+        4,
+        'step out',
+      );
+      outputs[decoder.stepOutput] = stepOut;
+
+      _bindings
+          .runCompiledModel(
+            _compiledModel,
+            1,
+            decoder.inputCount,
+            inputs,
+            decoder.outputCount,
+            outputs,
+          )
+          .check('LiteRtRunCompiledModel(decode)');
+
+      // Every output is read through a read lock into its host copy, the
+      // next run's input, as _encode reads the encoder state: where the
+      // lock exposes other memory than the host copy, it is copied.
+      _syncToHost(stepOut, stepOutAlloc, 4, 'step out');
+      final nextStep = stepOutAlloc.aligned.cast<Int32>().value;
+      if (nextStep != step + 1) {
+        throw StateError(
+          'STT decode returned step $nextStep after step $step, not '
+          '${step + 1}',
+        );
+      }
+      for (final (i, out) in kvOutBuffers.indexed) {
+        _syncToHost(out, kvOut[i], kvBytes[i], 'kv out $i');
+      }
+      if (!readLogits) return null;
+      _syncToHost(logits, logitsAlloc, decoder.vocabSize * 4, 'logits');
+      return Float32List.fromList(
+        logitsAlloc.aligned.cast<Float>().asTypedList(decoder.vocabSize),
+      );
+    } finally {
+      for (final b in created) {
+        _bindings.destroyTensorBuffer(b);
+      }
+      calloc.free(inputs);
+      if (outputs != null) calloc.free(outputs);
+    }
+  }
+
+  /// Copies [buffer]'s contents into [host] through a read lock, when the
+  /// lock exposes other memory (an accelerator's); on the CPU it is [host]
+  /// itself. Unlocked on every path.
+  void _syncToHost(
+    LiteRtTensorBuffer buffer,
+    AlignedAlloc host,
+    int bytes,
+    String label,
+  ) {
+    final lockedPtr = calloc<Pointer<Void>>();
+    try {
+      _bindings
+          .lockTensorBuffer(buffer, lockedPtr, kLiteRtTensorBufferLockModeRead)
+          .check('LiteRtLockTensorBuffer(decode $label)');
+      try {
+        final locked = lockedPtr.value.cast<Uint8>();
+        final dst = host.aligned;
+        if (locked.address != dst.address) {
+          dst.asTypedList(bytes).setAll(0, locked.asTypedList(bytes));
+        }
+      } catch (_) {
+        _bindings.unlockTensorBuffer(buffer);
+        rethrow;
+      }
+      _bindings
+          .unlockTensorBuffer(buffer)
+          .check('LiteRtUnlockTensorBuffer(decode $label)');
+    } finally {
+      calloc.free(lockedPtr);
+    }
   }
 
   void dispose() {

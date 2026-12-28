@@ -22,7 +22,15 @@ were taken on `native-v0.20.1-a` unless they say otherwise.
 ## Status
 
 - **STT** works end-to-end for **moonshine-tiny** (raw-PCM seq2seq), **Whisper**
-  and **Parakeet** (log-mel) via `LiteRtSttBackend`.
+  and **Parakeet** (log-mel) via `LiteRtSttBackend`. A seq2seq model's decoder
+  is read from the file: the catalog's stateless one (token ids and a mask), or
+  a stateful one (one token, a step and the KV cache), as litert-torch exports
+  Whisper today. The two gave the same tokens for one checkpoint (Whisper tiny
+  and base f32, Linux CPU and WebGPU); separately quantized exports need not.
+  An export whose KV outputs are out of order fails at the first
+  transcription. Only a bare
+  `.tflite` loads (litert-torch's `asr_model.tflite`, kept with
+  `--keep_temporary_files`), not the `.litertlm` container.
 - **TTS** works end-to-end for **Matcha** (`litert-community/Matcha-TTS`, 22050 Hz
   — a 3-graph LiteRT pipeline: encoder → CFM decoder → HiFi-GAN vocoder,
   producing 16-bit PCM, plus a neural G2P graph for words missing from its

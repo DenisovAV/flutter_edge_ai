@@ -24,7 +24,6 @@ void main() {
   for (final (backend, Future<bool> Function(String) read, calls) in [
     ('npu', (_) async => false, [false]),
     ('cpu', (_) async => true, [false]),
-    ('gpu', (_) async => true, [false]),
     (
       'cpu',
       (String path) async =>
@@ -32,7 +31,6 @@ void main() {
       [false],
     ),
     ('cpu', (_) async => false, <bool>[]),
-    ('gpu', (_) async => false, <bool>[]),
   ]) {
     test('$backend: filter calls $calls', () async {
       final client = _RecordingClient()

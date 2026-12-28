@@ -103,7 +103,8 @@ const liteRtLmConstrainedDecodingRows = <LiteRtLmConstrainedDecodingRow>{
   ),
 };
 
-/// Every row that may be qualified in the 2.6.0 device campaign.
+/// Every ABI, backend, Android GPU family and NPU vendor combination a
+/// constrained-decoding row can name.
 @Deprecated('Removed in 0.22.0.')
 final liteRtLmConstrainedDecodingCandidateRows =
     <LiteRtLmConstrainedDecodingRow>{

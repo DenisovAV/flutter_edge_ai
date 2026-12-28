@@ -1,4 +1,4 @@
-## Unreleased
+## 1.26.0
 - Native tool calls for the measured Qwen3.5 0.8B, Qwen2.5 1.5B and LFM2/LFM2.5 builds.
 
 ## 1.25.2

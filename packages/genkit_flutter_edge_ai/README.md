@@ -63,10 +63,10 @@ register their providers in `await FlutterEdgeAi.initialize()`.
 # pubspec.yaml (your app)
 dependencies:
   genkit: ^1.0.1
-  genkit_flutter_edge_ai: ^0.14.2
-  flutter_edge_ai: ^2.9.6
-  flutter_edge_ai_litertlm: ^1.25.2  # only the engines/backends you actually use
-  flutter_edge_ai_embeddings: ^2.3.3  # the tokenizers an embedding backend needs
+  genkit_flutter_edge_ai: ^0.14.3
+  flutter_edge_ai: ^2.9.7
+  flutter_edge_ai_litertlm: ^1.26.0  # only the engines/backends you actually use
+  flutter_edge_ai_embeddings: ^2.3.4  # the tokenizers an embedding backend needs
 ```
 
 ```dart

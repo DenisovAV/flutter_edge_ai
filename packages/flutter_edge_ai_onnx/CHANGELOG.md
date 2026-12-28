@@ -1,4 +1,4 @@
-## Unreleased
+## 0.12.0
 - Native: image and audio input for LFM2-VL and Gemma 4 ORT-GenAI folders.
 - A folder whose encoders declare a non-CPU provider is no longer loaded on the CPU.
 

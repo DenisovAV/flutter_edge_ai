@@ -59,9 +59,9 @@ What works today, by engine package:
 
 ```
 dependencies:
-  flutter_edge_ai: ^2.9.6
-  flutter_edge_ai_litertlm: ^1.25.2 # EmbeddingGemma 2 (.litertlm) and 1 (.tflite); option scoring
-  # flutter_edge_ai_embeddings: ^2.3.3 # for a .tflite or ONNX embedder (EmbeddingGemma 1,
+  flutter_edge_ai: ^2.9.7
+  flutter_edge_ai_litertlm: ^1.26.0 # EmbeddingGemma 2 (.litertlm) and 1 (.tflite); option scoring
+  # flutter_edge_ai_embeddings: ^2.3.4 # for a .tflite or ONNX embedder (EmbeddingGemma 1,
   #   Gecko, ...): its tokenizer, registered with embeddingTokenizers: [GemmaEmbeddingTokenizers()]
 ```
 

@@ -14,16 +14,16 @@ formats and features you need.
 
 ```
 dependencies:
-  flutter_edge_ai: ^2.9.6                      # Core — always required (no engine on its own); needs Flutter 3.47
+  flutter_edge_ai: ^2.9.7                      # Core — always required (no engine on its own); needs Flutter 3.47
 
   # Inference engines — add at least one:
-  flutter_edge_ai_litertlm: ^1.25.2            # .litertlm models (FFI; mobile + desktop + web) + LiteRtEmbeddingBackend
+  flutter_edge_ai_litertlm: ^1.26.0            # .litertlm models (FFI; mobile + desktop + web) + LiteRtEmbeddingBackend
   flutter_edge_ai_builtin_ai: ^0.6.0           # OS system models — Gemini Nano (Android) / Apple FM (iOS 26+/macOS 26+) / Windows AI Foundry / Chrome Prompt API (Web) — needs Flutter 3.47
-  flutter_edge_ai_onnx: ^0.11.2                 # ONNX models — ORT-GenAI (FFI, native) / Transformers.js (web) + OnnxEmbeddingBackend
+  flutter_edge_ai_onnx: ^0.12.0                 # ONNX models — ORT-GenAI (FFI, native) / Transformers.js (web) + OnnxEmbeddingBackend
   flutter_edge_ai_llama: ^0.7.0                # .gguf models — llama.cpp through llamadart, + LlamaEmbeddingBackend (EmbeddingGemma 2 text, native and web) (see /docs/llama)
 
   # Optional — text-embedding tokenizer implementations (.tflite / .onnx models; an EmbeddingGemma 2 .litertlm needs none):
-  flutter_edge_ai_embeddings: ^2.3.3           # embedding tokenizer implementations (Gemma SentencePiece, BERT WordPiece), registered via embeddingTokenizers: (needs a backend, e.g. LiteRtEmbeddingBackend above)
+  flutter_edge_ai_embeddings: ^2.3.4           # embedding tokenizer implementations (Gemma SentencePiece, BERT WordPiece), registered via embeddingTokenizers: (needs a backend, e.g. LiteRtEmbeddingBackend above)
 
   # Optional — image embeddings with Google's MediaPipe Image Embedder:
   flutter_edge_ai_mediapipe: ^2.0.0            # MediaPipeEmbeddingBackend (Android, iOS, macOS 15+, web) — needs Flutter 3.47.5

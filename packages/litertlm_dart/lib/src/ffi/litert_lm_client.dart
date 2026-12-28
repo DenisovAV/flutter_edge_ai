@@ -10,8 +10,12 @@ import 'package:ffi/ffi.dart';
 import 'package:meta/meta.dart' show immutable, internal, visibleForTesting;
 import 'package:mutex/mutex.dart';
 
+import '../bundle/litertlm_bundle_info.dart' show LiteRtLmBundleException;
 import '../bundle/litertlm_bundle_reader.dart'
-    show liteRtLmPrefillFits, readLiteRtLmPrefillSignatureLengths;
+    show
+        liteRtLmPrefillFits,
+        readLiteRtLmHasLinearAttentionState,
+        readLiteRtLmPrefillSignatureLengths;
 import 'litert_default_scope.dart';
 import 'channel_content_filter.dart';
 import 'litert_lm_bindings.dart';
@@ -2014,7 +2018,21 @@ class LiteRtLmFfiClient {
   void loadedModelForTest({required String backend, String? modelPath}) {
     _backend = backend;
     _modelPath = modelPath;
+    _linearAttentionState = null;
   }
+
+  /// The loaded bundle's linear attention state, read on first use by
+  /// [createConversation].
+  Future<bool?>? _linearAttentionState;
+
+  /// Reads whether the model at a path keeps linear attention state; a test
+  /// seam.
+  @visibleForTesting
+  Future<bool> Function(String path) linearAttentionStateReader =
+      readLiteRtLmHasLinearAttentionState;
+
+  /// The conversation [createConversation] opened, closed by the next one.
+  LiteRtLmConversationHandle? _legacyHandle;
 
   /// The thinking token budget each send with thinking on carries
   /// (`LiteRtLmEngine.thinkingTokenBudget`), set by [initialize]; null sends
@@ -3109,6 +3127,7 @@ class LiteRtLmFfiClient {
     // The window turns are accounted against until the executor reports its
     // own: the one sent, else the one the engine expects LiteRT-LM to choose.
     _maxTokens = maxTokens ?? contextWindow;
+    _linearAttentionState = null;
 
     // Auto-dump the SDK's stderr log after successful engine_create so
     // users can see what happens inside the native call (model load time,
@@ -3273,6 +3292,57 @@ class LiteRtLmFfiClient {
   ///
   /// [filterChannelContent] is false unless the model is known to rewind
   /// ([liteRtLmFiltersChannelContent]), which the model layer knows.
+  /// Whether the loaded model keeps linear attention state, read from its file
+  /// on first use; null when there is no model or the file could not be read.
+  Future<bool?> _loadedLinearAttentionState() {
+    final path = _modelPath;
+    if (path == null) return Future.value();
+    return _linearAttentionState ??= () async {
+      try {
+        return await linearAttentionStateReader(path);
+      } on LiteRtLmBundleException catch (e) {
+        runtimeLog('[LiteRtLmFfi] linear attention state of $path unread: $e');
+      } on FileSystemException catch (e) {
+        runtimeLog('[LiteRtLmFfi] linear attention state of $path unread: $e');
+      }
+      return null;
+    }();
+  }
+
+  /// Opens a conversation, closing the one the previous call opened.
+  ///
+  /// Kept on the 0.21 line for the published `flutter_edge_ai_litertlm`
+  /// 1.25.x tests; nothing in this package or the workspace adapter calls
+  /// it. Use [createConversationHandle] and own the handle.
+  @Deprecated('Use createConversationHandle. Removed in 0.22.0.')
+  Future<void> createConversation({
+    String? systemMessage,
+    String? toolsJson,
+    required Sampler sampling,
+  }) async {
+    _legacyHandle?.close();
+    _legacyHandle = null;
+    final handle = await createConversationHandle(
+      systemMessage: systemMessage,
+      toolsJson: toolsJson,
+      sampling: sampling,
+      samplingExplicit: true,
+      // This path has no model layer, so the client reads the loaded bundle
+      // itself.
+      filterChannelContent: liteRtLmFiltersChannelContent(
+        npu: _backend == 'npu',
+        linearAttentionState: await _loadedLinearAttentionState(),
+        hasTools: toolsJson != null,
+      ),
+    );
+    // A shutdown that landed while this call was suspended already closed the
+    // handle (it is registered in the client's handles inside the guard).
+    if (handle.isClosed) {
+      throw StateError('Client shut down while creating a conversation');
+    }
+    _legacyHandle = handle;
+  }
+
   Future<LiteRtLmConversationHandle> createConversationHandle({
     String? systemMessage,
     String? toolsJson,

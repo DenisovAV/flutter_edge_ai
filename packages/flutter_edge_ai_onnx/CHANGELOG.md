@@ -1,5 +1,5 @@
 ## 0.12.0
-- Native: image and audio input for LFM2-VL and Gemma 4 ORT-GenAI folders.
+- Native: image and audio input for ORT-GenAI folders of type lfm2_vl (images) and gemma4.
 - A folder whose encoders declare a non-CPU provider is no longer loaded on the CPU.
 
 ## 0.11.2

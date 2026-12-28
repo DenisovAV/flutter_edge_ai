@@ -243,8 +243,17 @@ await chat.addQuery(
   an `UnsupportedError` before any load. A GPU load runs each encoder once,
   so an encoder the GPU cannot run falls back at load.
 
-Measured on macOS arm64, CPU and WebGPU: litetune's SmolVLM2-500M
-(`lfm2_vl`) and InternVL3-1B folders, and a Gemma 4 E2B export's audio.
+Run on 2026-12-27 with litetune exports, ORT-GenAI 0.20.0:
+
+- macOS arm64, CPU and WebGPU: images with SmolVLM2-500M and InternVL3-1B
+  (both `lfm2_vl` folders); on the CPU, audio with a Gemma 4 E2B test export.
+- Linux x64, Windows x64, Android arm64 (Galaxy S24) and the iOS simulator,
+  CPU: images with SmolVLM2-500M, audio with the Gemma 4 test export.
+
+The Gemma 4 export has random weights: its replies equal Python
+onnxruntime-genai's, which shows the path, not answer quality. Not run: an
+LFM2-VL model itself, Gemma 4 with real weights or on WebGPU, an iPhone,
+Windows ARM64.
 
 ### What a turn reports
 
@@ -523,8 +532,8 @@ itself the first time you run inference. Each call runs a stateless
 persistent session), formatted with the model's own `chat_template`.
 `PreferredBackend.cpu` is WASM and `gpu` WebGPU, with the order, fallback
 and `backendFallback` of the native arm; unset is gpu: WebGPU first, then
-WASM. Text only: `supportImage` or `supportAudio` throws
-`UnsupportedError` at load on the web, and so does `loraPath`. `openSession` /
+WASM. Text only: a message with an image or audio is an
+`UnsupportedError` on the web, and `loraPath` throws at load. `openSession` /
 `openChat` sessions each keep their own history on the one pipeline, and
 their turns run one at a time. An open session holds no KV
 cache, only its history, so `maxConcurrentSessions` is unlimited unless you

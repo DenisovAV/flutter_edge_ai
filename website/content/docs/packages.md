@@ -107,9 +107,10 @@ can be registered on its own:
 
 - **`OnnxEngine`** — text generation via [ORT-GenAI](https://github.com/microsoft/onnxruntime-genai)
   on native, [Transformers.js](https://huggingface.co/docs/transformers.js) on
-  Web. Text-only; independent `openSession` sessions on both (native: a
-  generator each; web: each keeps its own history on the shared pipeline) —
-  no vision, no audio; LoRA `.onnx_adapter` per session on native only.
+  Web; natively also images and audio for `lfm2_vl` and `gemma4` folders;
+  independent `openSession` sessions on both (native: a generator each; web:
+  each keeps its own history on the shared pipeline); LoRA `.onnx_adapter` per
+  session on native only.
 - **`OnnxEmbeddingBackend`** — embeddings via plain ONNX Runtime
   (WordPiece/BERT-style and SentencePiece models) on native, onnxruntime-web
   on Web, priority 10 over `LiteRtEmbeddingBackend`'s catch-all priority 0.

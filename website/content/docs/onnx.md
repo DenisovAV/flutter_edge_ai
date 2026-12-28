@@ -236,8 +236,17 @@ await chat.addQuery(
   an `UnsupportedError` before any load. A GPU load runs each encoder once,
   so an encoder the GPU cannot run falls back at load.
 
-Measured on macOS arm64, CPU and WebGPU: litetune's SmolVLM2-500M
-(`lfm2_vl`) and InternVL3-1B folders, and a Gemma 4 E2B export's audio.
+Run on 2026-12-27 with litetune exports, ORT-GenAI 0.20.0:
+
+- macOS arm64, CPU and WebGPU: images with SmolVLM2-500M and InternVL3-1B
+  (both `lfm2_vl` folders); on the CPU, audio with a Gemma 4 E2B test export.
+- Linux x64, Windows x64, Android arm64 (Galaxy S24) and the iOS simulator,
+  CPU: images with SmolVLM2-500M, audio with the Gemma 4 test export.
+
+The Gemma 4 export has random weights: its replies equal Python
+onnxruntime-genai's, which shows the path, not answer quality. Not run: an
+LFM2-VL model itself, Gemma 4 with real weights or on WebGPU, an iPhone,
+Windows ARM64.
 
 ### What a turn reports
 

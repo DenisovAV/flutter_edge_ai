@@ -26,8 +26,8 @@
 // A real model's first CPU image turn is slow (Gemma 4 E2B `Q4_K_M` on an
 // M5 Pro: about 37 s to the first token, 117 s for two images), past the
 // test runner's 30 s: every test here has 10 minutes. A `setUpAll` (the
-// images group loads its model there) has no limit in flutter_test: one
-// of 35 s passes, under this annotation or none (Flutter 3.50, 2026-12-29).
+// images group loads its model there) is not governed by this annotation:
+// test_api gives every `setUpAll` a fixed 12 minutes (declarer.dart).
 @Timeout(Duration(minutes: 10))
 library;
 
@@ -45,9 +45,10 @@ String? _env(String name) => switch (Platform.environment[name]) {
   _ => null,
 };
 
-PreferredBackend get _backend => _env('ONNX_SMOKE_BACKEND') == 'gpu'
-    ? PreferredBackend.gpu
-    : PreferredBackend.cpu;
+PreferredBackend get _backend => switch (_env('ONNX_SMOKE_BACKEND')) {
+  'gpu' => PreferredBackend.gpu,
+  _ => PreferredBackend.cpu,
+};
 
 Future<InferenceModel> _load(
   String dir, {
@@ -122,15 +123,30 @@ const _fixtureWords = {
   'weather_paris.wav': ['paris'],
 };
 
-/// Checks [reply] to a message carrying [files]: not empty, and for each
-/// bundled fixture among them one of its [_fixtureWords].
-void _expectAnswers(String reply, List<String> files) {
+/// Checks [reply] to a message carrying [files]: equal to the file
+/// [expected] names when one is set (Python onnxruntime-genai's greedy
+/// reply); otherwise not empty, and for each bundled fixture among [files]
+/// holding one of its [_fixtureWords] at the start of a word. A file that
+/// is neither is said aloud: only its reply's being there is checked.
+void _expectAnswers(String reply, List<String> files, {String? expected}) {
   expect(reply.trim(), isNotEmpty);
+  if (expected != null) {
+    expect(reply, File(expected).readAsStringSync());
+    return;
+  }
   for (final file in files) {
     final words = _fixtureWords[file.split(Platform.pathSeparator).last];
-    if (words == null) continue;
+    if (words == null) {
+      _say(
+        'CONTENT NOT CHECKED: $file is not a bundled fixture and no '
+        '*_EXPECTED file is set; only a non-empty reply is checked',
+      );
+      continue;
+    }
     expect(
-      words.any(reply.toLowerCase().contains),
+      words.any(
+        (word) => RegExp('\\b$word', caseSensitive: false).hasMatch(reply),
+      ),
       isTrue,
       reason: '"$reply" names none of $words ($file)',
     );
@@ -263,14 +279,32 @@ void main() {
       'ONNX_SMOKE_AUDIO_IMAGE',
       audioImage == null ? (skip: 'unset', failure: null) : audioConfig,
     ),
+    (
+      'ONNX_SMOKE_BACKEND',
+      _env('ONNX_SMOKE_BACKEND'),
+      'any group',
+      imagesConfig.skip != null &&
+              audioConfig.skip != null &&
+              webGpuConfig.skip != null
+          ? (skip: 'none', failure: null)
+          : (skip: null, failure: null),
+    ),
   ]) {
     if (value != null && config.skip != null) {
       test('$name set', () => fail('$name set, but $needs is not set up'));
     }
   }
+  if (_env('ONNX_SMOKE_BACKEND') case final backend?
+      when backend != 'cpu' && backend != 'gpu') {
+    test(
+      'ONNX_SMOKE_BACKEND',
+      () => fail('ONNX_SMOKE_BACKEND is $backend: set cpu or gpu'),
+    );
+  }
 
   _configuredGroup('images', imagesConfig, () {
-    late InferenceModel model;
+    InferenceModel? loaded;
+    InferenceModel model() => loaded!;
     late Uint8List stop;
     late Uint8List circle;
 
@@ -282,12 +316,13 @@ void main() {
     setUpAll(() async {
       stop = File(imageA!).readAsBytesSync();
       circle = File(imageB!).readAsBytesSync();
-      model = await _load(vlmDir!, image: true, maxNumImages: 2);
+      loaded = await _load(vlmDir!, image: true, maxNumImages: 2);
       final type =
           (jsonDecode(File('$vlmDir/genai_config.json').readAsStringSync())
               as Map)['model']?['type'];
       final gemma4Gpu =
-          type == 'gemma4' && model.activeVisionBackend == PreferredBackend.gpu;
+          type == 'gemma4' &&
+          loaded!.activeVisionBackend == PreferredBackend.gpu;
       refusesSecondImage = oneImageVar == '1' || gemma4Gpu;
       refusal = isA<UnsupportedError>().having(
         (e) => '${e.message}',
@@ -295,14 +330,15 @@ void main() {
         gemma4Gpu ? contains('Reshape_node_1734') : contains('one image'),
       );
     });
-    tearDownAll(() => model.close());
+    // A setUpAll that failed loaded nothing to close.
+    tearDownAll(() => loaded?.close());
 
     Future<InferenceModelSession> open() =>
-        model.openSession(topK: 1, maxOutputTokens: 48);
+        model().openSession(topK: 1, maxOutputTokens: 48);
 
     test('the encoders run where the folder says', () {
-      expect(model.activeBackend, _backend);
-      expect(model.activeVisionBackend, _backend);
+      expect(model().activeBackend, _backend);
+      expect(model().activeVisionBackend, _backend);
     });
 
     test('one image, then a text follow-up on the same session', () async {
@@ -349,7 +385,11 @@ void main() {
         isUser: true,
       );
       if (refusesSecondImage) {
-        await expectLater(session.addQueryChunk(two), throwsA(refusal));
+        final refused = await session
+            .addQueryChunk(two)
+            .then<Object?>((_) => null, onError: (Object e) => e);
+        _say('second image refused: $refused');
+        expect(refused, refusal);
         // Refused before anything reached ORT: the session goes on.
         _expectAnswers(
           await _ask(
@@ -395,7 +435,11 @@ void main() {
         isUser: true,
       );
       if (refusesSecondImage) {
-        await expectLater(session.addQueryChunk(second), throwsA(refusal));
+        final refused = await session
+            .addQueryChunk(second)
+            .then<Object?>((_) => null, onError: (Object e) => e);
+        _say('second image refused: $refused');
+        expect(refused, refusal);
         // Refused before anything reached ORT: the session goes on.
         expect(
           (await _ask(
@@ -422,7 +466,7 @@ void main() {
     test('a stopped image turn, then a text turn', () async {
       final session = await open();
       addTearDown(session.close);
-      await _ask(
+      final stopped = await _askTurn(
         session,
         Message.withImage(
           text: 'Describe this image in detail.',
@@ -431,6 +475,7 @@ void main() {
         ),
         stopAfterFirst: true,
       );
+      expect(stopped.end, TurnEnd.stopped);
       final reply = await _ask(
         session,
         const Message(
@@ -463,10 +508,9 @@ void main() {
           isUser: true,
         ),
       );
-      _expectAnswers(reply, [audio]);
-      if (_env('ONNX_SMOKE_AUDIO_EXPECTED') case final expected?) {
-        expect(reply, File(expected).readAsStringSync());
-      }
+      _expectAnswers(reply, [
+        audio,
+      ], expected: _env('ONNX_SMOKE_AUDIO_EXPECTED'));
       // Gemma 4's processor takes one clip a prompt
       // (gemma4_multimodal_processor.cpp 207-211), and a media turn replays
       // the conversation.
@@ -579,20 +623,33 @@ void main() {
         expect(model.activeVisionBackend, _backend);
         final session = await model.openSession(topK: 1, maxOutputTokens: 16);
         addTearDown(session.close);
+        const text = 'Describe the picture and the sound.';
+        final picture = File(audioImage!).readAsBytesSync();
         final reply = await _ask(
           session,
           Message(
-            text: 'Describe the picture and the sound.',
+            text: text,
             isUser: true,
-            imageBytes: File(audioImage!).readAsBytesSync(),
+            imageBytes: picture,
             audioBytes: File(audio!).readAsBytesSync(),
           ),
         );
         // Sixteen tokens describe the picture first.
-        _expectAnswers(reply, [audioImage]);
-        if (audioImageExpected case final expected?) {
-          expect(reply, File(expected).readAsStringSync());
-        }
+        _expectAnswers(reply, [audioImage], expected: audioImageExpected);
+        // The clip reached the model: the same message without it is a
+        // shorter prompt (Gemma 4 E2B: 362 tokens with the 3 s clip, 286
+        // without).
+        final withClip = session.getSessionMetrics().inputTokens;
+        final alone = await model.openSession(topK: 1, maxOutputTokens: 16);
+        addTearDown(alone.close);
+        await _ask(
+          alone,
+          Message.withImage(text: text, imageBytes: picture, isUser: true),
+        );
+        expect(
+          withClip,
+          greaterThan(alone.getSessionMetrics().inputTokens + 10),
+        );
       },
     );
   });

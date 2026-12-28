@@ -72,7 +72,8 @@ base class OnnxSession extends InferenceModelSession {
 
   /// Images staged and not sent yet, and those sent in turns core's chat
   /// keeps: what a model whose vision encoder takes one image per
-  /// conversation counts.
+  /// conversation counts. Only a message that reaches the prompt counts (a
+  /// `systemInfo` one does not).
   int _imagesStaged = 0;
   int _imagesSent = 0;
 
@@ -176,8 +177,8 @@ base class OnnxSession extends InferenceModelSession {
         _runImages = 0;
       }
       _runImages += images;
+      _imagesStaged += images;
     }
-    _imagesStaged += images;
     if (message.type == MessageType.toolCall) _stagedToolCall = true;
   }
 
@@ -300,9 +301,11 @@ base class OnnxSession extends InferenceModelSession {
   @override
   EngineTurn startTurn() {
     _assertNotClosed();
-    final imagesBefore = _imagesSent;
     final (:turn, :seed, :images, :audios) = _drainTurn();
-    final sentImages = _imagesSent - imagesBefore;
+    // A turn the worker takes back gives back the images of its prompt
+    // only: a replay's seed, with its images, is in the worker's history
+    // from the turn's start, whatever becomes of the prompt.
+    final sentImages = images.length;
     final started = startGenAiTurn(
       client,
       turn,

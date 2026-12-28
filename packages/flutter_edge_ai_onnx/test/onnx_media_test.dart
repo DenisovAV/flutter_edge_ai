@@ -585,6 +585,66 @@ void main() {
       expect(model.activeAudioBackend, PreferredBackend.cpu);
     });
 
+    test('a refused prompt after a replayed image gives back its own '
+        'images only: the seed keeps its image in the worker', () async {
+      await model.close();
+      await open(oneImage: OnnxOneImage.gemma4Gpu);
+      final session = await model.openSession();
+      for (final m in [
+        Message.withImage(text: 'Look.', imageBytes: _png(7), isUser: true),
+        Message.text(text: 'A cat.'),
+        Message.text(text: jsonEncode({'contextFull': true}), isUser: true),
+      ]) {
+        await session.addQueryChunk(m);
+      }
+      await expectLater(session.getResponse(), throwsA(anything));
+      expect(
+        () => session.addQueryChunk(
+          Message.withImage(text: 'And?', imageBytes: _png(2), isUser: true),
+        ),
+        throwsUnsupportedError,
+      );
+    });
+
+    test('an image on a message the model never sees does not use up the '
+        'one image', () async {
+      await model.close();
+      await open(oneImage: OnnxOneImage.gemma4Gpu);
+      final session = await model.openSession();
+      await session.addQueryChunk(
+        Message.systemInfo(text: 'note').copyWith(imageBytes: _png(3)),
+      );
+      await session.addQueryChunk(
+        image({
+          'chunks': ['ok'],
+        }),
+      );
+      expect(await session.getResponse(), 'ok');
+      expect(media(), ['media:1:images=1:audios=']);
+    });
+
+    test(
+      'an image list changed after staging is sent as it was staged',
+      () async {
+        await model.close();
+        await open(oneImage: OnnxOneImage.gemma4Gpu);
+        final session = await model.openSession();
+        final images = [_png(1)];
+        await session.addQueryChunk(
+          Message(
+            text: jsonEncode({
+              'chunks': ['ok'],
+            }),
+            isUser: true,
+            images: images,
+          ),
+        );
+        images.add(_png(2));
+        await session.getResponse();
+        expect(media(), ['media:1:images=1:audios=']);
+      },
+    );
+
     test(
       'a replayed history seeds the fresh generator with its media',
       () async {
@@ -898,6 +958,55 @@ void main() {
           } else {
             await session.addQueryChunk(two);
           }
+        } finally {
+          await model.close();
+        }
+      }
+    });
+
+    test('a Gemma 4 folder holds one image only where its vision encoder '
+        'ends up on the GPU: not after a fallback to the CPU, not with the '
+        'encoder on the CPU', () async {
+      OnnxEngine.debugPlatform = 'macos';
+      final two = Message.withImages(
+        text: 'x',
+        imageBytes: [_png(1), _png(2)],
+        isUser: true,
+      );
+      for (final (name, config, fake) in [
+        (
+          'fallback',
+          _config('gemma4'),
+          {'deviceType': 'WebGPU', 'failProbe': true},
+        ),
+        (
+          'cpu encoder',
+          _config('gemma4', visionOptions: {'provider_options': <Object>[]}),
+          {'deviceType': 'WebGPU'},
+        ),
+      ]) {
+        write(config);
+        File(
+          '${tmp.path}/fake_config.json',
+        ).writeAsStringSync(jsonEncode(fake));
+        final model =
+            await OnnxEngine(
+              clientFactory: () =>
+                  GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry),
+            ).createModel(
+              spec(),
+              RuntimeConfig(
+                maxTokens: 1024,
+                modelPath: '${tmp.path}/genai_config.json',
+                preferredBackend: PreferredBackend.gpu,
+                supportImage: true,
+                maxNumImages: 2,
+              ),
+            );
+        try {
+          expect(model.activeVisionBackend, PreferredBackend.cpu, reason: name);
+          final session = await model.openSession();
+          await session.addQueryChunk(two);
         } finally {
           await model.close();
         }

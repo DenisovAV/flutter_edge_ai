@@ -108,13 +108,19 @@ enum OnnxOneImage {
   fixedBatch,
 
   /// A Gemma 4 vision encoder on the GPU: with ORT-GenAI 0.20.0 a second
-  /// image fails in the encoder (`Reshape_node_1734`), measured on WebGPU
-  /// on macOS (2026-12-28).
+  /// image fails in the encoder (`Reshape_node_1734`), measured with native
+  /// ORT-GenAI's WebGPU provider on macOS (2026-12-28). Any GPU provider is
+  /// refused alike: the shipped builds have no other.
   gemma4Gpu,
 }
 
-/// Whether [config]'s model, a Gemma 4 one, holds one image a conversation
-/// because its vision encoder runs on the GPU ([visionBackend]).
+/// The images a turn of a model that holds [oneImage] takes: one when it
+/// holds one a conversation, else [maxImages].
+int onnxMaxImages(int maxImages, OnnxOneImage? oneImage) =>
+    oneImage != null ? 1 : maxImages;
+
+/// [OnnxOneImage.gemma4Gpu] when [config]'s model is a Gemma 4 one whose
+/// vision encoder runs on the GPU ([visionBackend]), else null.
 OnnxOneImage? onnxGpuOneImage(
   Object? config,
   PreferredBackend? visionBackend,
@@ -172,7 +178,7 @@ OnnxMedia onnxModelMedia(
     audio: supportAudio && audioMissing == null,
     imageMissing: imageMissing,
     audioMissing: audioMissing,
-    maxImages: oneImage != null ? 1 : maxImages,
+    maxImages: onnxMaxImages(maxImages, oneImage),
     oneImage: oneImage,
     markers: _mediaMarkers[onnxModelType(config)] ?? const [],
     visionBackend: null,
@@ -222,8 +228,9 @@ String? onnxMarkerIn(String text, OnnxMedia media) {
 /// `maxImages` images ([imagesInTurn] staged in it before this message), or
 /// a [content] holding one of the processor's markers in a session that
 /// takes media, an [ArgumentError] on `message`; a second image of a
-/// conversation on a model whose vision encoder takes one ([imagesHeld]
-/// held before this message), an [UnsupportedError]. Checked before
+/// conversation on a model that holds one ([OnnxOneImage]: a vision encoder
+/// with a fixed batch of 1, or a Gemma 4 one on the GPU; [imagesHeld] held
+/// before this message), an [UnsupportedError]. Checked before
 /// anything is staged: dropping the bytes instead would let the model
 /// answer about media it never received.
 Error? onnxMessageRefusal(
@@ -286,7 +293,8 @@ Error? onnxMessageRefusal(
             'the encoder (Reshape_node_1734), and every turn with media '
             'replays the whole conversation, so a conversation holds one '
             'image. Start a new chat or session for another image, or load '
-            'the model on the CPU.',
+            'a CPU export of the model (a folder whose vision encoder runs on '
+            'the CPU).',
     });
   }
   if (imagesInTurn + images.length > media.maxImages) {
@@ -338,7 +346,8 @@ UnsupportedError _mediaRefusal(
 /// one.
 Map<String, Object> onnxMediaEntries(Message message) => {
   if (onnxImagesOf(message) case final images when images.isNotEmpty)
-    onnxImagesKey: images,
+    // A copy: the caller's list, counted when it was staged, may change.
+    onnxImagesKey: List.of(images),
   if (message.audioBytes case final clip?) onnxAudiosKey: [clip],
 };
 

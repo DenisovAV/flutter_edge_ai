@@ -222,7 +222,8 @@ await chat.addQuery(
   is.
 - **Limits.** Images JPEG or PNG, audio WAV, MP3 or FLAC; at most
   `maxNumImages` (default 1) images a turn; one image a conversation on a
-  folder whose vision encoder takes one (InternVL3); video refused; text
+  folder whose vision encoder takes one (InternVL3) and on a Gemma 4 one on
+  the GPU (below); video refused; text
   holding the processor's media marker (`<image>`, `<|image|>`,
   `<|audio|>`, ...) refused. Bytes ORT-GenAI then fails to decode, like a
   second Gemma 4 clip in a conversation, are an `ArgumentError` on
@@ -231,16 +232,18 @@ await chat.addQuery(
   turn that brings an image or a clip prefills the whole conversation
   again, every earlier image and clip included. A text turn is appended.
 - **Gemma 4 on the GPU takes one image a conversation** (ORT-GenAI 0.20.0,
-  macOS, 2026-12-28, `justinchuby/gemma-4-e2b-it-onnx`). With graph capture
-  off, a second image failed in ORT's vision encoder (`Reshape_node_1734`)
-  on WebGPU, in the same message or on a later turn, since a media turn
-  resends the conversation; it failed for the same image sent twice too,
-  and once a second such turn aborted the process. So a `gemma4` folder
-  whose vision encoder runs on the GPU refuses a second image with an
-  `UnsupportedError` before it reaches ORT; on the CPU it takes several.
-  The published `f16/webgpu` export does not load at all: ORT refuses its
-  graph capture. One image and a clip work. SmolVLM2's WebGPU export takes
-  two images.
+  macOS, 2026-12-28, `justinchuby/gemma-4-e2b-it-onnx`). The published
+  `f16/webgpu` export does not load: ORT refuses its graph capture. With
+  graph capture off it answers one image and a clip, but a second image
+  failed in ORT's WebGPU vision encoder (`Reshape_node_1734`), in the same
+  message or on a later turn, since a media turn resends the conversation;
+  it failed for the same image sent twice too, and once a second such turn
+  aborted the process. So a `gemma4` folder whose vision encoder runs on
+  the GPU refuses a second image with an `UnsupportedError` before it
+  reaches ORT, whatever `maxNumImages` says. For several images load a CPU
+  export (a folder whose vision encoder runs on the CPU): `Q4_K_M/default`
+  answered two images in one message and one on a later turn. SmolVLM2's
+  WebGPU export takes two images.
 - **Encoders** run where their `genai_config.json` section says, else where
   the decoder runs: ORT-GenAI 0.20.0 sets only the decoder's providers. An
   explicit `preferredVisionBackend`/`preferredAudioBackend` that differs is

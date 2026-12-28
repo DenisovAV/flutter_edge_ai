@@ -315,7 +315,7 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
         audio: media.audio,
         imageMissing: media.imageMissing,
         audioMissing: media.audioMissing,
-        maxImages: oneImage != null ? 1 : media.maxImages,
+        maxImages: onnxMaxImages(media.maxImages, oneImage),
         oneImage: oneImage,
         markers: media.markers,
         visionBackend: visionBackend,

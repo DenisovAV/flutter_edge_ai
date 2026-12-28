@@ -1,5 +1,5 @@
 ## 0.12.0
-- Native: image and audio input for ORT-GenAI lfm2_vl (images) and gemma4 folders.
+- Native: image and audio input for ORT-GenAI lfm2_vl (images) and gemma4 folders (#1097).
 
 ## 0.11.2
 - macOS: apps build again with code signing on; ONNX Runtime's signature is replaced (#1062).

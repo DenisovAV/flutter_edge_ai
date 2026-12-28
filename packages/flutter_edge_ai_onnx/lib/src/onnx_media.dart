@@ -102,11 +102,31 @@ String? onnxAudioMissing(Object? config) {
   return null;
 }
 
+/// Why a model's conversation holds one image.
+enum OnnxOneImage {
+  /// Its vision encoder's pixel input has a fixed batch of 1.
+  fixedBatch,
+
+  /// A Gemma 4 vision encoder on the GPU: with ORT-GenAI 0.20.0 a second
+  /// image fails in the encoder (`Reshape_node_1734`), measured on WebGPU
+  /// on macOS (2026-12-28).
+  gemma4Gpu,
+}
+
+/// Whether [config]'s model, a Gemma 4 one, holds one image a conversation
+/// because its vision encoder runs on the GPU ([visionBackend]).
+OnnxOneImage? onnxGpuOneImage(
+  Object? config,
+  PreferredBackend? visionBackend,
+) => onnxModelType(config) == 'gemma4' && visionBackend == PreferredBackend.gpu
+    ? OnnxOneImage.gemma4Gpu
+    : null;
+
 /// What an ONNX GenAI model or session takes besides text: images
 /// ([image]) and audio ([audio]); why the model has neither encoder when it
 /// has none ([imageMissing], [audioMissing]); at most [maxImages] images a
-/// turn, and one per conversation for a vision encoder with a fixed batch
-/// of 1 ([oneImage]); the media markers its text may not hold ([markers]);
+/// turn, and why a conversation holds one image when it does ([oneImage]);
+/// the media markers its text may not hold ([markers]);
 /// and where its encoders run ([visionBackend], [audioBackend]; null without
 /// that medium).
 typedef OnnxMedia = ({
@@ -115,7 +135,7 @@ typedef OnnxMedia = ({
   String? imageMissing,
   String? audioMissing,
   int maxImages,
-  bool oneImage,
+  OnnxOneImage? oneImage,
   List<String> markers,
   PreferredBackend? visionBackend,
   PreferredBackend? audioBackend,
@@ -128,7 +148,7 @@ const OnnxMedia onnxTextOnly = (
   imageMissing: null,
   audioMissing: null,
   maxImages: 1,
-  oneImage: false,
+  oneImage: null,
   markers: [],
   visionBackend: null,
   audioBackend: null,
@@ -143,7 +163,7 @@ OnnxMedia onnxModelMedia(
   required bool supportImage,
   required bool supportAudio,
   required int maxImages,
-  required bool oneImage,
+  required OnnxOneImage? oneImage,
 }) {
   final imageMissing = onnxImageMissing(config);
   final audioMissing = onnxAudioMissing(config);
@@ -152,7 +172,7 @@ OnnxMedia onnxModelMedia(
     audio: supportAudio && audioMissing == null,
     imageMissing: imageMissing,
     audioMissing: audioMissing,
-    maxImages: oneImage ? 1 : maxImages,
+    maxImages: oneImage != null ? 1 : maxImages,
     oneImage: oneImage,
     markers: _mediaMarkers[onnxModelType(config)] ?? const [],
     visionBackend: null,
@@ -253,13 +273,21 @@ Error? onnxMessageRefusal(
       );
     }
   }
-  if (media.oneImage && imagesHeld + images.length > 1) {
-    return UnsupportedError(
-      "This ONNX GenAI model's vision encoder takes one image per prompt "
-      '(its pixel input has a fixed batch of 1), and every turn with media '
-      'replays the whole conversation, so a conversation holds one image. '
-      'Start a new chat or session for another image.',
-    );
+  if (media.oneImage case final why? when imagesHeld + images.length > 1) {
+    return UnsupportedError(switch (why) {
+      OnnxOneImage.fixedBatch =>
+        "This ONNX GenAI model's vision encoder takes one image per prompt "
+            '(its pixel input has a fixed batch of 1), and every turn with '
+            'media replays the whole conversation, so a conversation holds '
+            'one image. Start a new chat or session for another image.',
+      OnnxOneImage.gemma4Gpu =>
+        "This Gemma 4 ONNX GenAI model's vision encoder runs on the GPU, "
+            'where with ORT-GenAI 0.20.0 a second image in a prompt fails in '
+            'the encoder (Reshape_node_1734), and every turn with media '
+            'replays the whole conversation, so a conversation holds one '
+            'image. Start a new chat or session for another image, or load '
+            'the model on the CPU.',
+    });
   }
   if (imagesInTurn + images.length > media.maxImages) {
     return ArgumentError(

@@ -107,7 +107,8 @@ can be registered on its own:
 
 - **`OnnxEngine`** — text generation via [ORT-GenAI](https://github.com/microsoft/onnxruntime-genai)
   on native, [Transformers.js](https://huggingface.co/docs/transformers.js) on
-  Web; natively also images and audio for `lfm2_vl` and `gemma4` folders;
+  Web; natively also images for `lfm2_vl` and `gemma4` folders and audio for
+  `gemma4` ones;
   independent `openSession` sessions on both (native: a generator each; web:
   each keeps its own history on the shared pipeline); LoRA `.onnx_adapter` per
   session on native only.

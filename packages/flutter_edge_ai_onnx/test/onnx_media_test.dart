@@ -61,7 +61,7 @@ OnnxMedia _media({
   bool image = true,
   bool audio = true,
   int maxImages = 1,
-  bool oneImage = false,
+  OnnxOneImage? oneImage,
 }) => onnxModelMedia(
   _config(type, speech: true),
   supportImage: image,
@@ -79,7 +79,7 @@ void main() {
         supportImage: true,
         supportAudio: true,
         maxImages: 1,
-        oneImage: false,
+        oneImage: null,
       );
       expect(text.image, isFalse);
       expect(text.audio, isFalse);
@@ -114,7 +114,7 @@ void main() {
         supportImage: true,
         supportAudio: true,
         maxImages: 1,
-        oneImage: false,
+        oneImage: null,
       );
       expect((media.image, media.audio), (false, false));
       expect(media.imageMissing, contains('model.decoder.pipeline'));
@@ -169,7 +169,7 @@ void main() {
         supportImage: true,
         supportAudio: true,
         maxImages: 1,
-        oneImage: false,
+        oneImage: null,
       );
       expect(
         refusal(
@@ -261,13 +261,58 @@ void main() {
         isUser: true,
       );
       expect(
-        refusal(one, media: _media(oneImage: true), imagesHeld: 1),
+        refusal(
+          one,
+          media: _media(oneImage: OnnxOneImage.fixedBatch),
+          imagesHeld: 1,
+        ),
         isA<UnsupportedError>().having(
           (e) => e.message,
           'message',
           contains('one image per prompt'),
         ),
       );
+    });
+
+    test('a second image of a Gemma 4 encoder on the GPU is an '
+        'UnsupportedError naming the measured failure', () {
+      final one = Message.withImage(
+        text: 'x',
+        imageBytes: _png(1),
+        isUser: true,
+      );
+      final media = _media(maxImages: 2, oneImage: OnnxOneImage.gemma4Gpu);
+      expect(refusal(one, media: media), isNull);
+      for (final (message, held) in [
+        (one, 1),
+        (
+          Message.withImages(
+            text: 'x',
+            imageBytes: [_png(1), _png(2)],
+            isUser: true,
+          ),
+          0,
+        ),
+      ]) {
+        expect(
+          refusal(message, media: media, imagesHeld: held),
+          isA<UnsupportedError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('ORT-GenAI 0.20.0'), contains('Reshape_node_1734')),
+          ),
+        );
+      }
+    });
+
+    test('only a Gemma 4 vision encoder on the GPU holds one image', () {
+      expect(
+        onnxGpuOneImage(_config('gemma4'), PreferredBackend.gpu),
+        OnnxOneImage.gemma4Gpu,
+      );
+      expect(onnxGpuOneImage(_config('gemma4'), PreferredBackend.cpu), isNull);
+      expect(onnxGpuOneImage(_config('gemma4'), null), isNull);
+      expect(onnxGpuOneImage(_config('lfm2_vl'), PreferredBackend.gpu), isNull);
     });
 
     test('text holding a marker the processor reads is an ArgumentError, '
@@ -467,7 +512,7 @@ void main() {
 
     /// [model] over a fake worker, loaded as a Gemma 4 folder that takes
     /// images and audio.
-    Future<void> open({bool oneImage = false, int maxImages = 2}) async {
+    Future<void> open({OnnxOneImage? oneImage, int maxImages = 2}) async {
       final client = GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry);
       final media = _media(maxImages: maxImages, oneImage: oneImage);
       await loadGenAiModel(
@@ -616,7 +661,7 @@ void main() {
       'the worker keeps the stopped turn, and so does the image count',
       () async {
         await model.close();
-        await open(oneImage: true);
+        await open(oneImage: OnnxOneImage.fixedBatch);
         final session = await model.openSession();
         await session.addQueryChunk(
           image({
@@ -643,7 +688,7 @@ void main() {
     test('a one-image encoder holds one image a conversation; a turn taken '
         'back gives it back', () async {
       await model.close();
-      await open(oneImage: true);
+      await open(oneImage: OnnxOneImage.fixedBatch);
       final session = await model.openSession();
       // A failed turn and a stop that streamed no text are taken back.
       await session.addQueryChunk(image({'throw': true}));
@@ -803,6 +848,60 @@ void main() {
       expect(model.activeBackend, PreferredBackend.cpu);
       expect(model.activeVisionBackend, PreferredBackend.cpu);
       expect(model.activeAudioBackend, PreferredBackend.cpu);
+    });
+
+    test('a Gemma 4 folder whose vision encoder runs on the GPU holds one '
+        'image a conversation; on the CPU it takes two', () async {
+      OnnxEngine.debugPlatform = 'macos';
+      final two = Message.withImages(
+        text: 'x',
+        imageBytes: [_png(1), _png(2)],
+        isUser: true,
+      );
+      for (final (backend, device) in [
+        (PreferredBackend.gpu, 'WebGPU'),
+        (PreferredBackend.cpu, 'CPU'),
+      ]) {
+        write(_config('gemma4'));
+        File(
+          '${tmp.path}/fake_config.json',
+        ).writeAsStringSync(jsonEncode({'deviceType': device}));
+        final engine = OnnxEngine(
+          clientFactory: () =>
+              GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry),
+          backendFallback: false,
+        );
+        final model = await engine.createModel(
+          spec(),
+          RuntimeConfig(
+            maxTokens: 1024,
+            modelPath: '${tmp.path}/genai_config.json',
+            preferredBackend: backend,
+            supportImage: true,
+            maxNumImages: 2,
+          ),
+        );
+        try {
+          expect(model.activeVisionBackend, backend);
+          final session = await model.openSession();
+          if (backend == PreferredBackend.gpu) {
+            await expectLater(
+              session.addQueryChunk(two),
+              throwsA(
+                isA<UnsupportedError>().having(
+                  (e) => e.message,
+                  'message',
+                  contains('Reshape_node_1734'),
+                ),
+              ),
+            );
+          } else {
+            await session.addQueryChunk(two);
+          }
+        } finally {
+          await model.close();
+        }
+      }
     });
 
     test('a preferredVisionBackend the folder cannot honour is refused '

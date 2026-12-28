@@ -8,7 +8,8 @@
 //   ONNX_SMOKE_IMAGE_A=<a stop sign, PNG or JPEG>
 //   ONNX_SMOKE_IMAGE_B=<a red circle, PNG or JPEG>
 //   ONNX_SMOKE_ONE_IMAGE=1   for a folder whose vision encoder takes one
-//                            image (InternVL3): the second image is refused
+//                            image (InternVL3): the second image is refused,
+//                            as it is for a gemma4 folder on the GPU
 // Audio (an export with a speech encoder, e.g. a Gemma 4 folder):
 //   ONNX_SMOKE_AUDIO_DIR=<folder>
 //   ONNX_SMOKE_AUDIO=<WAV>
@@ -19,6 +20,17 @@
 //   ONNX_SMOKE_AUDIO_IMAGE_EXPECTED=<file>  optional: Python's greedy reply
 // The CPU refusal of a folder whose encoders declare WebGPU:
 //   ONNX_SMOKE_WEBGPU_DIR=<a webgpu-* folder>
+// A group with some of its variables set and others missing fails instead
+// of being skipped.
+//
+// A real model's first CPU image turn is slow (Gemma 4 E2B `Q4_K_M` on an
+// M5 Pro: about 37 s to the first token, 117 s for two images), past the
+// test runner's 30 s: every test here has 10 minutes. A `setUpAll` (the
+// images group loads its model there) has no limit in flutter_test: one
+// of 35 s passes, under this annotation or none (Flutter 3.50, 2026-12-29).
+@Timeout(Duration(minutes: 10))
+library;
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -79,15 +91,6 @@ void _say(String line) {
   print('[multimodal smoke] $line');
 }
 
-/// Each test's limit. A real model's first CPU image turn is slow (Gemma 4
-/// E2B `Q4_K_M` on an M5 Pro: about 37 s to the first token, 117 s for two
-/// images), past the test runner's 30 s.
-const _realModelTimeout = Timeout(Duration(minutes: 10));
-
-/// A test on a real model, with [_realModelTimeout].
-void _realTest(String description, dynamic Function() body, {Object? skip}) =>
-    test(description, body, skip: skip, timeout: _realModelTimeout);
-
 /// Whether the folder's KV cache shares one buffer between past and present
 /// (`search.past_present_share_buffer`). Without it ORT-GenAI cannot rewind
 /// a stopped turn, and the engine warns once and rebuilds the context from
@@ -110,9 +113,41 @@ bool _sharesKvBuffer(String dir) {
 /// image 64, Gemma 4 E2B about 260.
 const _imageTokens = 32;
 
+/// What a reply to one of the bundled fixtures (the example app's
+/// `assets/eg2_vision/` and `assets/eg2_audio/`) says, by file name: a word
+/// it holds, one of several.
+const _fixtureWords = {
+  'stop_sign.png': ['stop', 'red', 'octagon'],
+  'circle.png': ['circle', 'red', 'round'],
+  'weather_paris.wav': ['paris'],
+};
+
+/// Checks [reply] to a message carrying [files]: not empty, and for each
+/// bundled fixture among them one of its [_fixtureWords].
+void _expectAnswers(String reply, List<String> files) {
+  expect(reply.trim(), isNotEmpty);
+  for (final file in files) {
+    final words = _fixtureWords[file.split(Platform.pathSeparator).last];
+    if (words == null) continue;
+    expect(
+      words.any(reply.toLowerCase().contains),
+      isTrue,
+      reason: '"$reply" names none of $words ($file)',
+    );
+  }
+}
+
 /// [message] sent on [session], the reply streamed; with [stopAfterFirst],
 /// stopped at its first chunk.
 Future<String> _ask(
+  InferenceModelSession session,
+  Message message, {
+  bool stopAfterFirst = false,
+}) async =>
+    (await _askTurn(session, message, stopAfterFirst: stopAfterFirst)).text;
+
+/// [_ask], with how the turn ended.
+Future<({String text, TurnEnd? end})> _askTurn(
   InferenceModelSession session,
   Message message, {
   bool stopAfterFirst = false,
@@ -121,7 +156,10 @@ Future<String> _ask(
   await session.addQueryChunk(message);
   final out = StringBuffer();
   int? firstMs;
-  await for (final piece in session.getResponseAsync()) {
+  // How the turn ended is the engine's report, read as core's chat does.
+  // ignore: invalid_use_of_protected_member
+  final turn = session.startTurn();
+  await for (final piece in turn.text) {
     firstMs ??= watch.elapsedMilliseconds;
     out.write(piece);
     if (stopAfterFirst && out.isNotEmpty) {
@@ -134,7 +172,45 @@ Future<String> _ask(
     '(first ${firstMs ?? '-'} ms, total ${watch.elapsedMilliseconds} ms, '
     'prompt ${metrics.inputTokens}, output ${metrics.outputTokens})',
   );
-  return '$out';
+  return (text: '$out', end: await turn.end);
+}
+
+/// Why a group whose variables are [vars] (name: value) cannot run: null
+/// when all are set; the skip reason when none of [own] is set; otherwise
+/// a failure, so a half-set run does not pass as a skipped one.
+({String? skip, String? failure}) _config(
+  Map<String, String?> vars, {
+  required Set<String> own,
+}) {
+  final missing = [
+    for (final MapEntry(:key, :value) in vars.entries)
+      if (value == null) key,
+  ];
+  if (missing.isEmpty) return (skip: null, failure: null);
+  final set = [
+    for (final MapEntry(:key, :value) in vars.entries)
+      if (value != null && own.contains(key)) key,
+  ];
+  final reason = 'set ${vars.keys.join(', ')}';
+  return set.isEmpty
+      ? (skip: reason, failure: null)
+      : (
+          skip: null,
+          failure: '${set.join(', ')} set, but ${missing.join(', ')} not',
+        );
+}
+
+/// [body] as a group, skipped or failed as [config] says.
+void _configuredGroup(
+  String name,
+  ({String? skip, String? failure}) config,
+  void Function() body,
+) {
+  if (config.failure case final failure?) {
+    test(name, () => fail(failure));
+    return;
+  }
+  group(name, skip: config.skip, body);
 }
 
 void main() {
@@ -146,37 +222,90 @@ void main() {
   final audio = _env('ONNX_SMOKE_AUDIO');
   final webGpuDir = _env('ONNX_SMOKE_WEBGPU_DIR');
 
-  final oneImage = _env('ONNX_SMOKE_ONE_IMAGE') == '1';
-  final vlmSkip =
-      libs == null || vlmDir == null || imageA == null || imageB == null
-      ? 'set $genAiLibsDirEnvVar, ONNX_SMOKE_VLM_DIR, ONNX_SMOKE_IMAGE_A and '
-            'ONNX_SMOKE_IMAGE_B'
-      : null;
-  final audioSkip = libs == null || audioDir == null || audio == null
-      ? 'set $genAiLibsDirEnvVar, ONNX_SMOKE_AUDIO_DIR and ONNX_SMOKE_AUDIO'
-      : null;
+  final audioImage = _env('ONNX_SMOKE_AUDIO_IMAGE');
+  final audioImageExpected = _env('ONNX_SMOKE_AUDIO_IMAGE_EXPECTED');
 
-  group('images', skip: vlmSkip, () {
+  final oneImageVar = _env('ONNX_SMOKE_ONE_IMAGE');
+  final imagesConfig = _config(
+    {
+      genAiLibsDirEnvVar: libs,
+      'ONNX_SMOKE_VLM_DIR': vlmDir,
+      'ONNX_SMOKE_IMAGE_A': imageA,
+      'ONNX_SMOKE_IMAGE_B': imageB,
+    },
+    own: {'ONNX_SMOKE_VLM_DIR', 'ONNX_SMOKE_IMAGE_A', 'ONNX_SMOKE_IMAGE_B'},
+  );
+  final audioConfig = _config(
+    {
+      genAiLibsDirEnvVar: libs,
+      'ONNX_SMOKE_AUDIO_DIR': audioDir,
+      'ONNX_SMOKE_AUDIO': audio,
+    },
+    own: {'ONNX_SMOKE_AUDIO_DIR', 'ONNX_SMOKE_AUDIO'},
+  );
+  final webGpuConfig = _config(
+    {genAiLibsDirEnvVar: libs, 'ONNX_SMOKE_WEBGPU_DIR': webGpuDir},
+    own: {'ONNX_SMOKE_WEBGPU_DIR'},
+  );
+  // The optional variables need the group they belong to.
+  for (final (name, value, needs, config) in [
+    ('ONNX_SMOKE_ONE_IMAGE', oneImageVar, 'images', imagesConfig),
+    (
+      'ONNX_SMOKE_AUDIO_EXPECTED',
+      _env('ONNX_SMOKE_AUDIO_EXPECTED'),
+      'audio',
+      audioConfig,
+    ),
+    ('ONNX_SMOKE_AUDIO_IMAGE', audioImage, 'audio', audioConfig),
+    (
+      'ONNX_SMOKE_AUDIO_IMAGE_EXPECTED',
+      audioImageExpected,
+      'ONNX_SMOKE_AUDIO_IMAGE',
+      audioImage == null ? (skip: 'unset', failure: null) : audioConfig,
+    ),
+  ]) {
+    if (value != null && config.skip != null) {
+      test('$name set', () => fail('$name set, but $needs is not set up'));
+    }
+  }
+
+  _configuredGroup('images', imagesConfig, () {
     late InferenceModel model;
     late Uint8List stop;
     late Uint8List circle;
+
+    /// Whether the second image of a conversation is refused, and how:
+    /// a one-image encoder (InternVL3) or a gemma4 one on the GPU.
+    late bool refusesSecondImage;
+    late Matcher refusal;
 
     setUpAll(() async {
       stop = File(imageA!).readAsBytesSync();
       circle = File(imageB!).readAsBytesSync();
       model = await _load(vlmDir!, image: true, maxNumImages: 2);
+      final type =
+          (jsonDecode(File('$vlmDir/genai_config.json').readAsStringSync())
+              as Map)['model']?['type'];
+      final gemma4Gpu =
+          type == 'gemma4' && model.activeVisionBackend == PreferredBackend.gpu;
+      refusesSecondImage = oneImageVar == '1' || gemma4Gpu;
+      refusal = isA<UnsupportedError>().having(
+        (e) => '${e.message}',
+        'message',
+        gemma4Gpu ? contains('Reshape_node_1734') : contains('one image'),
+      );
     });
     tearDownAll(() => model.close());
 
     Future<InferenceModelSession> open() =>
         model.openSession(topK: 1, maxOutputTokens: 48);
 
-    _realTest('the encoders run where the folder says', () {
+    test('the encoders run where the folder says', () {
       expect(model.activeBackend, _backend);
       expect(model.activeVisionBackend, _backend);
     });
 
-    _realTest('one image, then a text follow-up on the same session', () async {
+    test('one image, then a text follow-up on the same session', () async {
       final session = await open();
       addTearDown(session.close);
       final first = await _ask(
@@ -211,7 +340,7 @@ void main() {
       return session.getSessionMetrics().inputTokens;
     }
 
-    _realTest('two images in one message', () async {
+    test('two images in one message', () async {
       final session = await open();
       addTearDown(session.close);
       final two = Message.withImages(
@@ -219,8 +348,16 @@ void main() {
         imageBytes: [stop, circle],
         isUser: true,
       );
-      if (oneImage) {
-        expect(() => session.addQueryChunk(two), throwsUnsupportedError);
+      if (refusesSecondImage) {
+        await expectLater(session.addQueryChunk(two), throwsA(refusal));
+        // Refused before anything reached ORT: the session goes on.
+        _expectAnswers(
+          await _ask(
+            session,
+            Message.withImage(text: describe, imageBytes: stop, isUser: true),
+          ),
+          [imageA!],
+        );
         return;
       }
       final single = await oneImageTokens();
@@ -233,7 +370,7 @@ void main() {
       );
     });
 
-    _realTest('a second image on the second turn', () async {
+    test('a second image on the second turn', () async {
       final session = await open();
       addTearDown(session.close);
       await _ask(
@@ -257,8 +394,16 @@ void main() {
         imageBytes: circle,
         isUser: true,
       );
-      if (oneImage) {
-        expect(() => session.addQueryChunk(second), throwsUnsupportedError);
+      if (refusesSecondImage) {
+        await expectLater(session.addQueryChunk(second), throwsA(refusal));
+        // Refused before anything reached ORT: the session goes on.
+        expect(
+          (await _ask(
+            session,
+            const Message(text: 'And its shape? One word.', isUser: true),
+          )).trim(),
+          isNotEmpty,
+        );
         return;
       }
       final reply = await _ask(session, second);
@@ -274,7 +419,7 @@ void main() {
       );
     });
 
-    _realTest('a stopped image turn, then a text turn', () async {
+    test('a stopped image turn, then a text turn', () async {
       final session = await open();
       addTearDown(session.close);
       await _ask(
@@ -297,8 +442,8 @@ void main() {
     });
   });
 
-  group('audio', skip: audioSkip, () {
-    _realTest('a clip answers greedily, and ORT-GenAI refuses a second clip in '
+  _configuredGroup('audio', audioConfig, () {
+    test('a clip answers greedily, and ORT-GenAI refuses a second clip in '
         'the conversation', () async {
       final model = await _load(
         audioDir!,
@@ -318,6 +463,7 @@ void main() {
           isUser: true,
         ),
       );
+      _expectAnswers(reply, [audio]);
       if (_env('ONNX_SMOKE_AUDIO_EXPECTED') case final expected?) {
         expect(reply, File(expected).readAsStringSync());
       }
@@ -339,50 +485,48 @@ void main() {
       );
     });
 
-    _realTest(
-      'a stopped clip turn stays, and the conversation goes on',
-      () async {
-        final model = await _load(
-          audioDir!,
-          audio: true,
-          modelType: ModelType.gemma4,
-        );
-        addTearDown(model.close);
-        final session = await model.openSession(topK: 1, maxOutputTokens: 16);
-        addTearDown(session.close);
-        final clip = File(audio!).readAsBytesSync();
-        final stopped = await _ask(
-          session,
-          Message.withAudio(
-            text: 'Transcribe this audio.',
-            audioBytes: clip,
-            isUser: true,
-          ),
-          stopAfterFirst: true,
-        );
-        expect(stopped, isNotEmpty);
-        final clipTokens = session.getSessionMetrics().inputTokens;
-        final reply = await _ask(
-          session,
-          const Message(text: 'Say it again.', isUser: true),
-        );
-        expect(reply, isNotEmpty);
-        final followUp = session.getSessionMetrics().inputTokens;
-        if (_sharesKvBuffer(audioDir)) {
-          // The stopped turn was closed in place: the text turn was appended
-          // to the generator that holds the clip, so its prompt is the new
-          // text alone.
-          expect(followUp, lessThan(30));
-        } else {
-          // ORT-GenAI cannot rewind here: the engine dropped the generator and
-          // rebuilt the context from the conversation, the stopped clip turn
-          // included, so the clip is prefilled again.
-          expect(followUp, greaterThan(clipTokens));
-        }
-      },
-    );
+    test('a stopped clip turn stays, and the conversation goes on', () async {
+      final model = await _load(
+        audioDir!,
+        audio: true,
+        modelType: ModelType.gemma4,
+      );
+      addTearDown(model.close);
+      final session = await model.openSession(topK: 1, maxOutputTokens: 16);
+      addTearDown(session.close);
+      final clip = File(audio!).readAsBytesSync();
+      final stopped = await _askTurn(
+        session,
+        Message.withAudio(
+          text: 'Transcribe this audio.',
+          audioBytes: clip,
+          isUser: true,
+        ),
+        stopAfterFirst: true,
+      );
+      expect(stopped.text, isNotEmpty);
+      expect(stopped.end, TurnEnd.stopped);
+      final clipTokens = session.getSessionMetrics().inputTokens;
+      final reply = await _ask(
+        session,
+        const Message(text: 'Say it again.', isUser: true),
+      );
+      expect(reply, isNotEmpty);
+      final followUp = session.getSessionMetrics().inputTokens;
+      if (_sharesKvBuffer(audioDir)) {
+        // The stopped turn was closed in place: the text turn was appended
+        // to the generator that holds the clip, so its prompt is the new
+        // text alone.
+        expect(followUp, lessThan(30));
+      } else {
+        // ORT-GenAI cannot rewind here: the engine dropped the generator and
+        // rebuilt the context from the conversation, the stopped clip turn
+        // included, so the clip is prefilled again.
+        expect(followUp, greaterThan(clipTokens));
+      }
+    });
 
-    _realTest('a history with a clip, replayed, runs the clip again', () async {
+    test('a history with a clip, replayed, runs the clip again', () async {
       final model = await _load(
         audioDir!,
         audio: true,
@@ -421,11 +565,9 @@ void main() {
       expect(rebuilt.getSessionMetrics().inputTokens, greaterThan(clipTokens));
     });
 
-    _realTest(
+    test(
       'an image and a clip in one message',
-      skip: _env('ONNX_SMOKE_AUDIO_IMAGE') == null
-          ? 'set ONNX_SMOKE_AUDIO_IMAGE'
-          : null,
+      skip: audioImage == null ? 'set ONNX_SMOKE_AUDIO_IMAGE' : null,
       () async {
         final model = await _load(
           audioDir!,
@@ -442,33 +584,34 @@ void main() {
           Message(
             text: 'Describe the picture and the sound.',
             isUser: true,
-            imageBytes: File(_env('ONNX_SMOKE_AUDIO_IMAGE')!).readAsBytesSync(),
+            imageBytes: File(audioImage!).readAsBytesSync(),
             audioBytes: File(audio!).readAsBytesSync(),
           ),
         );
-        if (_env('ONNX_SMOKE_AUDIO_IMAGE_EXPECTED') case final expected?) {
+        // Sixteen tokens describe the picture first.
+        _expectAnswers(reply, [audioImage]);
+        if (audioImageExpected case final expected?) {
           expect(reply, File(expected).readAsStringSync());
         }
       },
     );
   });
 
-  test(
-    'a CPU load of a folder whose encoders declare WebGPU is refused',
-    skip: libs == null || webGpuDir == null
-        ? 'set $genAiLibsDirEnvVar and ONNX_SMOKE_WEBGPU_DIR'
-        : null,
-    () async {
-      await expectLater(
-        _load(webGpuDir!, image: true, backend: PreferredBackend.cpu),
-        throwsA(
-          isA<BackendInitException>().having(
-            (e) => '${e.attempts.single.error}',
-            'error',
-            contains('model.vision'),
+  _configuredGroup('webgpu folder', webGpuConfig, () {
+    test(
+      'a CPU load of a folder whose encoders declare WebGPU is refused',
+      () async {
+        await expectLater(
+          _load(webGpuDir!, image: true, backend: PreferredBackend.cpu),
+          throwsA(
+            isA<BackendInitException>().having(
+              (e) => '${e.attempts.single.error}',
+              'error',
+              contains('model.vision'),
+            ),
           ),
-        ),
-      );
-    },
-  );
+        );
+      },
+    );
+  });
 }

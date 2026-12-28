@@ -264,7 +264,9 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
       maxImages: config.maxNumImages ?? 1,
       oneImage:
           config.supportImage &&
-          onnxOneImageVisionEncoder(genAiConfig, modelDir),
+              onnxOneImageVisionEncoder(genAiConfig, modelDir)
+          ? OnnxOneImage.fixedBatch
+          : null,
     );
     for (final (taken, section, option, requested) in [
       (
@@ -300,20 +302,23 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
       media: media,
     );
 
+    // ORT-GenAI 0.20.0 sets the providers of the decoder only: an encoder
+    // runs where its own section says, else as the decoder.
+    final visionBackend = media.image
+        ? onnxSectionBackend(genAiConfig, 'vision', activeBackend)
+        : null;
+    final oneImage =
+        media.oneImage ?? onnxGpuOneImage(genAiConfig, visionBackend);
     return createOnnxInferenceModel(
       media: (
         image: media.image,
         audio: media.audio,
         imageMissing: media.imageMissing,
         audioMissing: media.audioMissing,
-        maxImages: media.maxImages,
-        oneImage: media.oneImage,
+        maxImages: oneImage != null ? 1 : media.maxImages,
+        oneImage: oneImage,
         markers: media.markers,
-        // ORT-GenAI 0.20.0 sets the providers of the decoder only: an
-        // encoder runs where its own section says, else as the decoder.
-        visionBackend: media.image
-            ? onnxSectionBackend(genAiConfig, 'vision', activeBackend)
-            : null,
+        visionBackend: visionBackend,
         audioBackend: media.audio
             ? onnxSectionBackend(genAiConfig, 'speech', activeBackend)
             : null,

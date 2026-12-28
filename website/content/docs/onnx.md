@@ -230,15 +230,16 @@ await chat.addQuery(
 - **Cost.** ORT-GenAI takes media only in a generator's first inputs, so a
   turn that brings an image or a clip prefills the whole conversation
   again, every earlier image and clip included. A text turn is appended.
-- **Known limit: Gemma 4 on WebGPU** (ORT-GenAI 0.20.0, macOS, 2026-12-28,
-  `justinchuby/gemma-4-e2b-it-onnx`). The published `f16/webgpu` export
-  does not load: ORT refuses its graph capture. With graph capture off, two
-  images in one conversation fail in ORT's vision encoder
-  (`Reshape_node_1734`), in one message or as an image on a later turn,
-  since a media turn resends the conversation. Any two images: the same
-  image twice fails as a stop sign and a red circle of the same size do.
-  The failure is an error; once, a second such turn in the same process
-  aborted it. One image and a clip work. SmolVLM2's WebGPU export takes
+- **Gemma 4 on the GPU takes one image a conversation** (ORT-GenAI 0.20.0,
+  macOS, 2026-12-28, `justinchuby/gemma-4-e2b-it-onnx`). With graph capture
+  off, a second image failed in ORT's vision encoder (`Reshape_node_1734`)
+  on WebGPU, in the same message or on a later turn, since a media turn
+  resends the conversation; it failed for the same image sent twice too,
+  and once a second such turn aborted the process. So a `gemma4` folder
+  whose vision encoder runs on the GPU refuses a second image with an
+  `UnsupportedError` before it reaches ORT; on the CPU it takes several.
+  The published `f16/webgpu` export does not load at all: ORT refuses its
+  graph capture. One image and a clip work. SmolVLM2's WebGPU export takes
   two images.
 - **Encoders** run where their `genai_config.json` section says, else where
   the decoder runs: ORT-GenAI 0.20.0 sets only the decoder's providers. An
@@ -260,12 +261,13 @@ Run on 2026-12-28 on macOS arm64 with a real Gemma 4 E2B,
 `justinchuby/gemma-4-e2b-it-onnx`:
 
 - CPU (`Q4_K_M/default`): it reads the sign, names the circle, describes two
-  images in one message and transcribes a clip word for word. Its decoder
-  does not share the KV-cache buffer, so a stopped turn is rebuilt from the
-  conversation, not rewound.
+  images in one message and transcribes a clip word for word. ORT-GenAI
+  refused to rewind its stopped turn ("Requested length of rewind is greater
+  than the current length"), so the turn after it rebuilt the context from
+  the conversation.
 - WebGPU (`f16/webgpu`, with `enableGraphCapture` set to `"0"` in its
-  `genai_config.json`): one image and a clip answer right; two
-  images do not (the known limit above).
+  `genai_config.json`): one image and a clip answer right; a
+  second image is refused (above).
 
 Not run: an LFM2-VL model itself (no ORT-GenAI export of one is published),
 an iPhone, Windows ARM64.

@@ -57,7 +57,7 @@
 // `output_0..2`, no prefill/decode split like the talker); [load]
 // introspects `output_0`'s shape (the 15-head residual-logit tensor,
 // `[15, vocab]`) via the bulk `getOutputTensorLayouts` accessor (there is
-// no per-output-index accessor — see [_readOutputShapes]'s doc) so this
+// no per-output-index accessor — see [readOutputShapes]'s doc) so this
 // file never hardcodes the residual vocabulary size.
 //
 // [Qwen3TtsCore.decodeCodes] ports `Qwen3TtsPipeline._decode_codes`: turns
@@ -154,48 +154,6 @@ const int _codecLeftContext = 25;
 String _artifactPath(Map<String, String> artifactPaths, String file) =>
     artifactPath(artifactPaths, file, owner: 'Qwen3TtsCore');
 
-/// Reads the first [count] output tensor shapes for [graph]'s
-/// [signatureIndex] via the BULK `LiteRtGetCompiledModelOutputTensorLayouts`
-/// accessor — unlike [readInputShape]'s per-index `getInputTensorLayout`,
-/// there is no per-output-index accessor (see `TalkerLayout`'s file header
-/// for the same gap on the talker graph): the C API always fills
-/// `num_layouts` entries starting at output 0, so reading output N's shape
-/// means reading outputs `0..N` together into one contiguous native array.
-/// Only used for the MTP graph at [Qwen3TtsCore.load] time, where [count] is
-/// the small, fixed `3` (`output_0` logits, `output_1`/`output_2` k/v) — see
-/// this file's header.
-List<List<int>> _readOutputShapes(
-  LiteRtBindings bindings,
-  LiteRtCompiledModel graph,
-  int signatureIndex,
-  int count,
-  String label,
-) {
-  final shapes = <List<int>>[];
-  // LiteRtLayout has one layout on every compiler (see litert_bindings.dart),
-  // so the array stride is the same on Windows too.
-  final layouts = calloc<LiteRtLayoutPosix>(count);
-  try {
-    bindings
-        .getOutputTensorLayouts(
-          graph,
-          signatureIndex,
-          count,
-          layouts.cast(),
-          false,
-        )
-        .check('LiteRtGetCompiledModelOutputTensorLayouts($label)');
-    for (var i = 0; i < count; i++) {
-      final s = (layouts + i).ref;
-      final rank = s.rankAndHasStrides & 0x7f;
-      shapes.add([for (var d = 0; d < rank; d++) s.dimensions[d]]);
-    }
-  } finally {
-    calloc.free(layouts);
-  }
-  return shapes;
-}
-
 /// `true` iff [a] and [b] have the same length and elements — a plain
 /// `List<int>` equality check (no `package:collection` dependency in this
 /// package; see `pubspec.yaml`).
@@ -259,7 +217,7 @@ class Qwen3TtsCore {
   final List<int> mtpKvShape;
 
   /// MTP graph's `output_0` (residual-head logits) shape, read once at load
-  /// time via [_readOutputShapes] — expected `[15, vocab]` (a leading `1`
+  /// time via [readOutputShapes] — expected `[15, vocab]` (a leading `1`
   /// batch dim, `[1, 15, vocab]`, is also tolerated; see [load]). Used
   /// verbatim as [runMtp]'s `outputShapes[0]` on every step.
   final List<int> _mtpLogitsShape;
@@ -396,12 +354,12 @@ class Qwen3TtsCore {
       // MTP has 3 outputs (recipe `Qwen3TtsPipeline._run_mtp`: `output_0`
       // residual-head logits, `output_1`/`output_2` the new k/v cache) —
       // read all 3 via
-      // the bulk accessor (see [_readOutputShapes]'s doc for why a single
+      // the bulk accessor (see [readOutputShapes]'s doc for why a single
       // call must ask for all of them) and pick out `output_0` by shape:
       // it's the one that does NOT match [mtpKvShape] (k/v are both
       // `mtpKvShape`-shaped). Verified once, at load time, against the
       // REAL compiled graph — not hardcoded.
-      final mtpOutputShapes = _readOutputShapes(
+      final mtpOutputShapes = readOutputShapes(
         bindings,
         mtp.compiledModel,
         0,

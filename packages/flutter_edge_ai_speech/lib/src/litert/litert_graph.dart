@@ -327,6 +327,47 @@ List<int> readInputShape(
   }
 }
 
+/// Reads the first [count] output tensor shapes for [graph]'s
+/// [signatureIndex] via the BULK `LiteRtGetCompiledModelOutputTensorLayouts`
+/// accessor — unlike [readInputShape]'s per-index `getInputTensorLayout`,
+/// there is no per-output-index accessor (see `TalkerLayout`'s file header
+/// for the same gap on the talker graph): the C API always fills
+/// `num_layouts` entries starting at output 0, so reading output N's shape
+/// means reading outputs `0..N` together into one contiguous native array.
+/// Shared by the speech cores: Qwen3's MTP graph and the stateful STT
+/// decoder (#949).
+List<List<int>> readOutputShapes(
+  LiteRtBindings bindings,
+  LiteRtCompiledModel graph,
+  int signatureIndex,
+  int count,
+  String label,
+) {
+  final shapes = <List<int>>[];
+  // LiteRtLayout has one layout on every compiler (see litert_bindings.dart),
+  // so the array stride is the same on Windows too.
+  final layouts = calloc<LiteRtLayoutPosix>(count);
+  try {
+    bindings
+        .getOutputTensorLayouts(
+          graph,
+          signatureIndex,
+          count,
+          layouts.cast(),
+          false,
+        )
+        .check('LiteRtGetCompiledModelOutputTensorLayouts($label)');
+    for (var i = 0; i < count; i++) {
+      final s = (layouts + i).ref;
+      final rank = s.rankAndHasStrides & 0x7f;
+      shapes.add([for (var d = 0; d < rank; d++) s.dimensions[d]]);
+    }
+  } finally {
+    calloc.free(layouts);
+  }
+  return shapes;
+}
+
 /// Throws [StateError] unless [graph]'s inputs `0..n-1` of signature 0 have
 /// the shapes [expected], in order: a fixed-length graph is fed by position,
 /// so a file exported with other lengths or another input order would

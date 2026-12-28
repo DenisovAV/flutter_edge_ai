@@ -271,7 +271,8 @@ class SttModelProfile {
   /// Which `SttTokenizer` implementation decodes this family's output ids.
   final SttTokenizerKind tokenizerKind;
 
-  /// Which `decode_args_2` mask formula `SttCore._decodeLoop` uses.
+  /// Which `decode_args_2` mask formula `SttCore._decodeLoop` uses. A
+  /// stateful decoder (#949) takes no mask: its KV cache holds the prefix.
   final SttDecoderMaskConvention decoderMaskConvention;
 
   /// CTC blank class id (parakeet: 1024 = vocab_size, the last output

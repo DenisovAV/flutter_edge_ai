@@ -184,8 +184,10 @@ pieces), letters of other scripts (Cyrillic, Greek, CJK, Arabic, …), emoji, an
 `<`, `\`, `^`, `` ` ``, `{`, `}` and `~` (code, HTML). The RAG profile id is
 made from the model's file names, so a store does not notice: vectors written
 before the upgrade no longer match new queries for such documents. Re-index a
-Gecko store that holds such text. Plain English prose keeps its ids, and
-EmbeddingGemma, SigLIP2 and the ONNX embedders are unchanged.
+Gecko store that holds such text. Plain English prose keeps its ids. The
+EmbeddingGemma 1, EmbeddingGemma ONNX, SigLIP2 and Gemma 3 tokenizer files give
+the same ids as before, and WordPiece (MiniLM) does not use this dependency;
+another SentencePiece tokenizer, in any engine, may change like Gecko's.
 
 ### The task-type prefix
 

@@ -138,7 +138,7 @@ await session.close();
 
 ## Generation — `OnnxEngine`
 
-Text-only: no vision, no audio, no video. LoRA adapters: see [below](#lora-adapters). `openSession` / `openChat` open independent sessions on the
+Text, and natively images and audio for a folder with a vision or speech encoder (see [Images and audio](#images-and-audio)); no video. LoRA adapters: see [below](#lora-adapters). `openSession` / `openChat` open independent sessions on the
 same loaded model, natively and on Web. On Web each
 keeps its own history on the one Transformers.js pipeline, holds no KV cache
 and is not capped unless you set `maxConcurrentSessions`.
@@ -198,6 +198,46 @@ but cannot run there fails at its first turn and does not fall back; pin
 `cpu` for it. `activationDataType` has no effect on ONNX models anywhere: a model
 runs in the precision it was exported in, and setting it prints one warning
 the first time.
+
+### Images and audio
+
+Native. Load with `supportImage: true` and/or `supportAudio: true` and send
+`Message.withImage`, `Message.withImages` or `Message.withAudio`, as with a
+`.litertlm` model:
+
+```dart
+final model = await FlutterEdgeAi.getActiveModel(maxTokens: 4096, supportImage: true);
+final chat = await model.openChat();
+await chat.addQuery(
+  Message.withImage(text: 'What is on the sign?', imageBytes: jpeg, isUser: true),
+);
+```
+
+- **The folder decides**, as a `.litertlm` bundle does. Images go to an
+  `lfm2_vl` or `gemma4` folder (`genai_config.json` `model.type`) with a
+  vision encoder (`model.vision`), audio to a `gemma4` folder with a speech
+  encoder (`model.speech`). Any other folder loads as text:
+  `activeVisionBackend`/`activeAudioBackend` are null and a message with
+  that medium is an `UnsupportedError`. On the web every message with media
+  is.
+- **Limits.** Images JPEG or PNG, audio WAV, MP3 or FLAC; at most
+  `maxNumImages` (default 1) images a turn; one image a conversation on a
+  folder whose vision encoder takes one (InternVL3); video refused; text
+  holding the processor's media marker (`<image>`, `<|image|>`,
+  `<|audio|>`, ...) refused. Bytes ORT-GenAI then fails to decode, like a
+  second Gemma 4 clip in a conversation, are an `ArgumentError` on
+  `message`.
+- **Cost.** ORT-GenAI takes media only in a generator's first inputs, so a
+  turn that brings an image or a clip prefills the whole conversation
+  again, every earlier image and clip included. A text turn is appended.
+- **Encoders** run where their `genai_config.json` section says, else where
+  the decoder runs: ORT-GenAI 0.20.0 sets only the decoder's providers. An
+  explicit `preferredVisionBackend`/`preferredAudioBackend` that differs is
+  an `UnsupportedError` before any load. A GPU load runs each encoder once,
+  so an encoder the GPU cannot run falls back at load.
+
+Measured on macOS arm64, CPU and WebGPU: litetune's SmolVLM2-500M
+(`lfm2_vl`) and InternVL3-1B folders, and a Gemma 4 E2B export's audio.
 
 ### What a turn reports
 

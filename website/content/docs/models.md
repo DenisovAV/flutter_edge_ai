@@ -140,8 +140,8 @@ including Web.
 ⁶ Gemma3n function calling: the downloadable catalog enables it only on the E4B
 `.litertlm` build. On iOS its images need a `.litertlm` build too.
 
-— The ONNX engine is text-only and ignores `enableThinking`; see
-[ONNX](/docs/onnx). Built-in AI calls functions through the prompt; Apple
+— The ONNX engine takes images and audio natively only for a folder with a
+vision or speech encoder, and ignores `enableThinking`; see [ONNX](/docs/onnx). Built-in AI calls functions through the prompt; Apple
 Foundation Models takes images only on OS 27 with an OS 27 SDK, and the Chrome Prompt API and Phi Silica are text-only — see
 [Built-in AI](/docs/builtin-ai), which also covers Phi-4-mini in Edge.
 

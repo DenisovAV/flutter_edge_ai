@@ -1302,9 +1302,16 @@ class SttCore {
   ) {
     for (final (i, shape) in decoder.kvShapes.indexed) {
       final floats = kvBytes[i] ~/ 4;
+      final out = kvOut[i].aligned.cast<Float>().asTypedList(floats);
+      if (out.any((v) => v.isNaN)) {
+        throw StateError(
+          'STT decode produced NaN in KV output ${i + 2} — the model backend '
+          'produced invalid output; try PreferredBackend.cpu',
+        );
+      }
       if (!kvSlotKept(
         kvIn[i].aligned.cast<Float>().asTypedList(floats),
-        kvOut[i].aligned.cast<Float>().asTypedList(floats),
+        out,
         shape,
         0,
       )) {

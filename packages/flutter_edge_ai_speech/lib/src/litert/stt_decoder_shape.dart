@@ -35,16 +35,19 @@ final class SttStatefulDecoder extends SttDecoderShape {
     required this.hiddenInput,
     required this.tokenInput,
     required this.stepInput,
-    required this.kvInputs,
+    required List<int> kvInputs,
     required this.outputCount,
     required this.logitsOutput,
     required this.stepOutput,
-    required this.kvOutputs,
+    required List<int> kvOutputs,
     required List<List<int>> kvShapes,
-    required this.hiddenShape,
+    required List<int> hiddenShape,
     required this.vocabSize,
     required this.cacheLength,
-  }) : kvShapes = List.unmodifiable([
+  }) : kvInputs = List.unmodifiable(kvInputs),
+       kvOutputs = List.unmodifiable(kvOutputs),
+       hiddenShape = List.unmodifiable(hiddenShape),
+       kvShapes = List.unmodifiable([
          for (final s in kvShapes) List<int>.unmodifiable(s),
        ]);
 

@@ -160,8 +160,12 @@ long recordings yourself.
 A Whisper `.tflite` you export yourself with litert-torch has a stateful decoder
 (one token, a step and the KV cache) instead of the catalog's stateless one; it
 installs with `modelFromFile(…)`/`modelFromNetwork(…)` and `SttModelType.whisper`
-like any other. The decoder is read from the file at load. The `.litertlm`
-container litert-torch writes beside it is not loaded yet.
+like any other. The file is litert-torch's `asr_model.tflite`, which
+`litert_torch.generative.export_hf … --task=automatic_speech_recognition` keeps
+only with `--keep_temporary_files=True`. The decoder is read from the file at
+load; an export whose KV outputs are out of order fails at the first
+transcription. The `.litertlm` container litert-torch writes beside it is not
+loaded yet.
 
 ### Models on phones
 

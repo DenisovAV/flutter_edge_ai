@@ -53,10 +53,7 @@ const int eosId = 1;
 /// user-defined pieces (Gemma's `</div>`, `<mask>`, `<start_of_turn>`, …)
 /// matched first and kept whole, and `<pad>`, `<eos>`, `<bos>` and `<unk>`
 /// never produced from text. For a `.model` and the dependency's own JSON
-/// that is the dependency's own `encode()`, whose ids can still differ from
-/// SentencePiece's around whitespace under a dummy prefix or whitespace
-/// collapsing, and in runs of unknown characters
-/// (dart_sentencepiece_tokenizer#68). For a
+/// that is the dependency's own `encode()`. For a
 /// HuggingFace `tokenizer.json` in Gemma's shape those two functions add the
 /// pieces this function read from the file, and the text between two pieces
 /// needs a second tokenizer, loaded from the same file without its
@@ -118,7 +115,7 @@ Future<SentencePieceTokenizer> _load(
       : (_loadModel(await File(path).readAsBytes(), path), null);
   if (pass != null) _userDefinedPass[tokenizer] = pass;
   // The cascade is the mechanism; `requireBareContent` is the enforcement, and
-  // it is separate because `^1.4.3` is open-topped. See its doc for exactly
+  // it is separate because `^1.4.4` is open-topped. See its doc for exactly
   // which failure shapes it does and does not cover — the ones it cannot see
   // are `siglip_loader_contract_test.dart`'s job.
   return _bare(tokenizer, path);

@@ -30,13 +30,14 @@ dependencies:
   # throws its `EmbeddingInputTooLongException`. An older core resolves and
   # then fails to compile — better here than there.
   flutter_edge_ai: ^2.3.0
-  # 1.4.3: Metaspace keeps runs of spaces, tabs and NBSP as Hugging Face does
-  # (1.4.2, upstream #42), and BPE keeps user-defined pieces whole (1.4.3,
-  # upstream #60). 1.4.0 refused the Gemma-family tokenizer.json (upstream
-  # #35). 1.4.x applies the file's own
+  # 1.4.4: native BPE and Unigram give SentencePiece's ids around whitespace
+  # and for runs of unknown characters (upstream #68). Metaspace keeps runs of
+  # spaces, tabs and NBSP as Hugging Face does (1.4.2, upstream #42), and BPE
+  # keeps user-defined pieces whole (1.4.3, upstream #60). 1.4.0 refused the
+  # Gemma-family tokenizer.json (upstream #35). 1.4.x applies the file's own
   # padding and truncation, so `loadEmbeddingTokenizer` turns both off;
   # `siglip_loader_contract_test.dart` fails if a release changes that again.
-  dart_sentencepiece_tokenizer: "^1.4.3"
+  dart_sentencepiece_tokenizer: "^1.4.4"
 
 dev_dependencies:
   flutter_test:

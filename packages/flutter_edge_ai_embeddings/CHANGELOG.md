@@ -1,6 +1,6 @@
 ## Unreleased
 
-- Require dart_sentencepiece_tokenizer 1.4.3: token counts for runs of spaces, tabs and NBSP match Hugging Face.
+- Require dart_sentencepiece_tokenizer 1.4.4: space runs and Gecko ids match SentencePiece.
 - BPE `.model` files with user-defined pieces are no longer refused for their normalizer.
 
 ## 2.3.3

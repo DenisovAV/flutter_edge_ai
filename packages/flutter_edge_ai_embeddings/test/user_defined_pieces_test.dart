@@ -203,6 +203,52 @@ void main() {
     });
   }
 
+  // Whitespace under each normalizer (dart_sentencepiece_tokenizer#68, fixed
+  // in 1.4.4): a leading space, a tab (no piece: `<unk>` 3) and runs of two
+  // and three spaces, which meet the user-defined piece `▁▁` (6). The ids are
+  // sentencepiece 0.2.1's for these toy models.
+  for (final (name, model, ids) in [
+    (
+      'no dummy prefix and no collapsing',
+      _toyModel(),
+      [
+        [12, 13, 4],
+        [13, 3, 4],
+        [13, 6, 4],
+        [13, 6, 12, 4],
+      ],
+    ),
+    (
+      'a dummy prefix',
+      _toyModel(dummyPrefix: true),
+      [
+        [6, 13, 4],
+        [12, 13, 3, 4],
+        [12, 13, 6, 4],
+        [12, 13, 6, 12, 4],
+      ],
+    ),
+    (
+      'whitespace collapsing',
+      _toyModel(removeExtraWhitespaces: true),
+      [
+        [13, 4],
+        [13, 3, 4],
+        [13, 12, 4],
+        [13, 12, 4],
+      ],
+    ),
+  ]) {
+    test('a BPE .model with $name gives SentencePiece\'s ids around '
+        'whitespace', () async {
+      final tokenizer = await loadEmbeddingTokenizer(
+        await _write('toy.model', model),
+      );
+      final texts = [' x<a>', 'x\t<a>', 'x  <a>', 'x   <a>'];
+      expect([for (final text in texts) _content(tokenizer, text)], ids);
+    });
+  }
+
   test('an empty .model is refused, naming the file', () async {
     final path = await _write('empty.model', const []);
     await expectLater(

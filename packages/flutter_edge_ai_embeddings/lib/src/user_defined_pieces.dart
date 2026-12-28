@@ -4,7 +4,7 @@
 // runs: at each position of the normalized text it takes the longest
 // user-defined piece that starts there (its `PrefixMatcher`), and the BPE model
 // treats that piece as one frozen symbol — never merged with a neighbour.
-// `dart_sentencepiece_tokenizer` does the same for a `.model` (1.4.3), whose
+// `dart_sentencepiece_tokenizer` does the same for a `.model` (since 1.4.3), whose
 // piece types say which pieces are user-defined. A `tokenizer.json` records no
 // piece types: the dependency matches every one of its added tokens in text,
 // Hugging Face's way, so a literal `<bos>` becomes id 2 and

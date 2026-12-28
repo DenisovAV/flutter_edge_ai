@@ -1,5 +1,4 @@
 ## 0.21.0+3
-- `internal_io.dart` reads a bundle's model type, prompt template, tool-call config and function-calling flag.
 - Natively, the turn after a reply with a thought no longer fails on LFM2.5-230M.
 - On the web, a `blob:` model is no longer copied into the runtime's model cache on every load.
 

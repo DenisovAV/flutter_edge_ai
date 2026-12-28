@@ -351,6 +351,27 @@ final class WebConversationHandle
   @override
   Future<int?> tokenCount(String text) => Future.value(null);
 
+  @Deprecated('Use chatRawMessage. Removed in 0.22.0.')
+  @override
+  Stream<String> chat(
+    String text, {
+    List<Uint8List>? imageBytes,
+    Uint8List? audioBytes,
+    bool enableThinking = false,
+  }) => chatRawMessage(
+    jsonEncode({
+      'role': 'user',
+      'content': [
+        for (final image in imageBytes ?? const <Uint8List>[])
+          {'type': 'image', 'blob': base64Encode(image)},
+        if (audioBytes != null)
+          {'type': 'audio', 'blob': base64Encode(audioBytes)},
+        {'type': 'text', 'text': text},
+      ],
+    }),
+    enableThinking: enableThinking,
+  ).map(extractResponseText).where((text) => text.isNotEmpty);
+
   /// Sends [messageJson], the conversation API JSON of a message.
   ///
   /// A tool response (a `role: 'tool'` message, or any message holding a

@@ -11,6 +11,7 @@ import '../ffi/ffi_test_support.dart';
 class _FailingClient extends LiteRtLmFfiClient {
   @override
   Future<LiteRtLmConversationHandle> createConversationHandle({
+    required MediaOrder multimodalOrder,
     String? systemMessage,
     String? toolsJson,
     String? messagesJson,

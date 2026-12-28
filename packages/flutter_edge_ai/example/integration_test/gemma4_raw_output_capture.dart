@@ -47,6 +47,7 @@ Future<List<String>> _send(
   String? toolsJson,
 }) async {
   final conversation = await ffi.createConversationHandle(
+    multimodalOrder: MediaOrder.imagesAudioText,
     toolsJson: toolsJson,
     sampling: _sampling,
     samplingExplicit: true,

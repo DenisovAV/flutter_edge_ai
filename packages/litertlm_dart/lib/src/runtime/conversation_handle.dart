@@ -4,6 +4,8 @@
 // and LiteRT-LM's benchmark record. No dart:ffi, no dart:io: the Conversation
 // class over it is the same on every platform.
 
+import 'dart:typed_data';
+
 import 'send_options.dart';
 import 'types.dart' show BenchmarkInfo;
 
@@ -105,6 +107,16 @@ abstract class ConversationHandle {
   /// four-chars-per-token estimate undercounts Chinese by more than half
   /// (measured 0.44x on gemma-4-E2B-it) while looking authoritative.
   Future<int?> tokenCount(String text);
+
+  /// Streams the reply text to a user message of [text], [imageBytes] and
+  /// [audioBytes].
+  @Deprecated('Use chatRawMessage. Removed in 0.22.0.')
+  Stream<String> chat(
+    String text, {
+    List<Uint8List>? imageBytes,
+    Uint8List? audioBytes,
+    bool enableThinking,
+  });
 
   /// Streams raw SDK JSON for a prebuilt message: a user turn, or tool
   /// results (a role-`tool` message, which the model reads as the answer to

@@ -2,7 +2,7 @@ import 'dart:ffi';
 
 import 'package:litertlm_dart/bindings.dart'
     show LiteRtLmBindings, LiteRtLmConversationConfig;
-import 'package:litertlm_dart/internal.dart' show Sampler;
+import 'package:litertlm_dart/internal.dart' show MediaOrder, Sampler;
 import 'package:litertlm_dart/src/bundle/litertlm_bundle_sampler.dart';
 import 'package:litertlm_dart/src/ffi/litert_lm_client.dart';
 import 'package:litertlm_dart/src/runtime/preserve_thinking.dart';
@@ -62,6 +62,7 @@ void main() {
         )
         ..structuredCreateForTest = (_, _) async => Pointer.fromAddress(0x7000);
       await client.createConversationHandle(
+        multimodalOrder: MediaOrder.imagesAudioText,
         sampling: const Sampler(
           temperature: 0,
           topK: 1,

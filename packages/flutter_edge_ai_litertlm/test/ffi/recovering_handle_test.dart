@@ -80,6 +80,14 @@ class _Conversation implements ConversationHandle {
   Future<int?> tokenCount(String text) async => null;
 
   @override
+  Stream<String> chat(
+    String text, {
+    List<Uint8List>? imageBytes,
+    Uint8List? audioBytes,
+    bool enableThinking = false,
+  }) => _reply(text);
+
+  @override
   Stream<String> chatRawMessage(
     String messageJson, {
     bool enableThinking = false,

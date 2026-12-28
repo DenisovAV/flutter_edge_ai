@@ -6,6 +6,7 @@
 // a consumer that leaves reach the conversation.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai_litertlm/src/adapter/web_inference_model.dart';
@@ -52,6 +53,14 @@ final class _Handle implements ConversationHandle {
 
   @override
   Future<int?> tokenCount(String text) async => null;
+
+  @override
+  Stream<String> chat(
+    String text, {
+    List<Uint8List>? imageBytes,
+    Uint8List? audioBytes,
+    bool enableThinking = false,
+  }) => throw UnimplementedError();
 
   @override
   Future<StoppedTurnRewind> rewindStoppedTurn(Map<String, Object?>? r) =>

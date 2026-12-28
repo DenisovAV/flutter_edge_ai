@@ -32,6 +32,7 @@ class _CapturingClient extends LiteRtLmFfiClient {
 
   @override
   Future<LiteRtLmConversationHandle> createConversationHandle({
+    required MediaOrder multimodalOrder,
     String? systemMessage,
     String? toolsJson,
     String? messagesJson,

@@ -19,6 +19,7 @@
 //   ONNX_SMOKE_AUDIO_IMAGE_EXPECTED=<file>  optional: Python's greedy reply
 // The CPU refusal of a folder whose encoders declare WebGPU:
 //   ONNX_SMOKE_WEBGPU_DIR=<a webgpu-* folder>
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -76,6 +77,26 @@ Future<InferenceModel> _load(
 void _say(String line) {
   // ignore: avoid_print
   print('[multimodal smoke] $line');
+}
+
+/// Each test's limit. A real model's first CPU image turn is slow (Gemma 4
+/// E2B `Q4_K_M` on an M5 Pro: about 37 s to the first token, 117 s for two
+/// images), past the test runner's 30 s.
+const _realModelTimeout = Timeout(Duration(minutes: 10));
+
+/// Whether the folder's KV cache shares one buffer between past and present
+/// (`search.past_present_share_buffer`): only then can ORT-GenAI rewind a
+/// stopped turn; elsewhere the engine warns once and rebuilds the context
+/// from the conversation.
+/// A test on a real model, with [_realModelTimeout].
+void _realTest(String description, dynamic Function() body, {Object? skip}) =>
+    test(description, body, skip: skip, timeout: _realModelTimeout);
+
+bool _sharesKvBuffer(String dir) {
+  final config = jsonDecode(File('$dir/genai_config.json').readAsStringSync());
+  return config is Map &&
+      config['search'] is Map &&
+      (config['search'] as Map)['past_present_share_buffer'] == true;
 }
 
 /// More prompt tokens than one image adds at the least: smolvlm2 gives an
@@ -143,12 +164,12 @@ void main() {
     Future<InferenceModelSession> open() =>
         model.openSession(topK: 1, maxOutputTokens: 48);
 
-    test('the encoders run where the folder says', () {
+    _realTest('the encoders run where the folder says', () {
       expect(model.activeBackend, _backend);
       expect(model.activeVisionBackend, _backend);
     });
 
-    test('one image, then a text follow-up on the same session', () async {
+    _realTest('one image, then a text follow-up on the same session', () async {
       final session = await open();
       addTearDown(session.close);
       final first = await _ask(
@@ -183,7 +204,7 @@ void main() {
       return session.getSessionMetrics().inputTokens;
     }
 
-    test('two images in one message', () async {
+    _realTest('two images in one message', () async {
       final session = await open();
       addTearDown(session.close);
       final two = Message.withImages(
@@ -205,7 +226,7 @@ void main() {
       );
     });
 
-    test('a second image on the second turn', () async {
+    _realTest('a second image on the second turn', () async {
       final session = await open();
       addTearDown(session.close);
       await _ask(
@@ -246,7 +267,7 @@ void main() {
       );
     });
 
-    test('a stopped image turn, then a text turn', () async {
+    _realTest('a stopped image turn, then a text turn', () async {
       final session = await open();
       addTearDown(session.close);
       await _ask(
@@ -270,7 +291,7 @@ void main() {
   });
 
   group('audio', skip: audioSkip, () {
-    test('a clip answers greedily, and ORT-GenAI refuses a second clip in '
+    _realTest('a clip answers greedily, and ORT-GenAI refuses a second clip in '
         'the conversation', () async {
       final model = await _load(
         audioDir!,
@@ -311,40 +332,50 @@ void main() {
       );
     });
 
-    test('a stopped clip turn stays, and the conversation goes on', () async {
-      final model = await _load(
-        audioDir!,
-        audio: true,
-        modelType: ModelType.gemma4,
-      );
-      addTearDown(model.close);
-      final session = await model.openSession(topK: 1, maxOutputTokens: 16);
-      addTearDown(session.close);
-      final clip = File(audio!).readAsBytesSync();
-      final stopped = await _ask(
-        session,
-        Message.withAudio(
-          text: 'Transcribe this audio.',
-          audioBytes: clip,
-          isUser: true,
-        ),
-        stopAfterFirst: true,
-      );
-      expect(stopped, isNotEmpty);
-      final reply = await _ask(
-        session,
-        const Message(text: 'Say it again.', isUser: true),
-      );
-      expect(reply, isNotEmpty);
-      // The text turn was appended to the generator that holds the clip:
-      // its prompt is the new text alone. That holds only on an export that
-      // can rewind the stopped turn (e2b-f32m's shared-buffer KV cache); one
-      // that cannot rebuilds the conversation with its clip, and this bound
-      // does not apply.
-      expect(session.getSessionMetrics().inputTokens, lessThan(30));
-    });
+    _realTest(
+      'a stopped clip turn stays, and the conversation goes on',
+      () async {
+        final model = await _load(
+          audioDir!,
+          audio: true,
+          modelType: ModelType.gemma4,
+        );
+        addTearDown(model.close);
+        final session = await model.openSession(topK: 1, maxOutputTokens: 16);
+        addTearDown(session.close);
+        final clip = File(audio!).readAsBytesSync();
+        final stopped = await _ask(
+          session,
+          Message.withAudio(
+            text: 'Transcribe this audio.',
+            audioBytes: clip,
+            isUser: true,
+          ),
+          stopAfterFirst: true,
+        );
+        expect(stopped, isNotEmpty);
+        final clipTokens = session.getSessionMetrics().inputTokens;
+        final reply = await _ask(
+          session,
+          const Message(text: 'Say it again.', isUser: true),
+        );
+        expect(reply, isNotEmpty);
+        final followUp = session.getSessionMetrics().inputTokens;
+        if (_sharesKvBuffer(audioDir)) {
+          // The stopped turn was closed in place: the text turn was appended
+          // to the generator that holds the clip, so its prompt is the new
+          // text alone.
+          expect(followUp, lessThan(30));
+        } else {
+          // ORT-GenAI cannot rewind here: the engine dropped the generator and
+          // rebuilt the context from the conversation, the stopped clip turn
+          // included, so the clip is prefilled again.
+          expect(followUp, greaterThan(clipTokens));
+        }
+      },
+    );
 
-    test('a history with a clip, replayed, runs the clip again', () async {
+    _realTest('a history with a clip, replayed, runs the clip again', () async {
       final model = await _load(
         audioDir!,
         audio: true,
@@ -383,7 +414,7 @@ void main() {
       expect(rebuilt.getSessionMetrics().inputTokens, greaterThan(clipTokens));
     });
 
-    test(
+    _realTest(
       'an image and a clip in one message',
       skip: _env('ONNX_SMOKE_AUDIO_IMAGE') == null
           ? 'set ONNX_SMOKE_AUDIO_IMAGE'

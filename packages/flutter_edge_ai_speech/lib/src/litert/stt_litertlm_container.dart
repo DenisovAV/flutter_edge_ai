@@ -470,7 +470,17 @@ Future<void> _recordSource(Directory dir, File container) async {
   final source = File('${dir.path}/$_sourceFile');
   try {
     if (await source.exists()) return;
-    await source.writeAsString(container.path, flush: true);
+    // Written aside and renamed into place, so a sweep never reads half a
+    // path (and takes the copy for one whose container is gone).
+    final partial = File(
+      '${source.path}.$pid.${Random().nextInt(1 << 32)}.partial',
+    );
+    try {
+      await partial.writeAsString(container.path, flush: true);
+      await partial.rename(source.path);
+    } finally {
+      if (await partial.exists()) await partial.delete();
+    }
   } on FileSystemException {
     // A full disk: the next load tries again.
   }
@@ -546,9 +556,11 @@ Future<bool> _isCopy(File copy, File container, BundleSection section) async {
 
 /// Deletes the other copy directories whose `source` names [container]
 /// (earlier versions of it) or a file that no longer exists (an
-/// uninstalled model, or a container that moved). A directory without a
-/// `source` file is a copy being written, or one whose `source` could not
-/// be written, and is kept. Best effort: Windows refuses to delete a copy
+/// uninstalled model, or a container that moved). A container this load
+/// cannot reach counts as gone (an unmounted SD card or drive): its copy
+/// is made again the next time it loads. A directory without a readable
+/// absolute path in `source` is a copy being written, or one whose
+/// `source` could not be written, and is kept. Best effort: Windows refuses to delete a copy
 /// a loaded recognizer still has open, and the next load tries again.
 Future<void> _sweepCopies(Directory current, File container) async {
   final name = current.uri.pathSegments.where((s) => s.isNotEmpty).last;
@@ -561,7 +573,16 @@ Future<void> _sweepCopies(Directory current, File container) async {
         final source = File('${entity.path}/$_sourceFile');
         if (!await source.exists()) continue;
         final from = await source.readAsString();
+        if (from.isEmpty || !File(from).isAbsolute) continue;
         if (from == container.path || !await File(from).exists()) {
+          // The copy first and its `source` last: a copy Windows will not
+          // delete (a loaded recognizer holds it) keeps its `source`, so
+          // the next load tries again.
+          try {
+            await File('${entity.path}/$sttContainerGraphType.tflite').delete();
+          } on PathNotFoundException {
+            // A copy that was never renamed into place.
+          }
           await entity.delete(recursive: true);
         }
       } on FileSystemException {

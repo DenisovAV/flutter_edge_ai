@@ -486,11 +486,10 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(await resolve(), copy);
       expect(await File(copy).lastModified(), modified);
-      expect(
-        cachedFiles().map((f) => baseName(f.path)).toSet(),
-        {'$sttContainerGraphType.tflite', 'source'},
-        reason: 'no partial file left',
-      );
+      expect(cachedFiles().map((f) => baseName(f.path)).toSet(), {
+        '$sttContainerGraphType.tflite',
+        'source',
+      }, reason: 'no partial file left');
       expect(
         File('${File(copy).parent.path}/source').readAsStringSync(),
         container.absolute.path,
@@ -573,6 +572,23 @@ void main() {
       ).writeAsBytes(Uint8List.fromList(good)..fillRange(0, 8, 0));
       expect(await resolve(bundle: bundle), copy);
       expect(await File(copy).readAsBytes(), good);
+      // TFL3 in place, another root offset: only the 8-byte compare tells.
+      await File(copy).writeAsBytes(Uint8List.fromList(good)..[0] ^= 0xff);
+      expect(await resolve(bundle: bundle), copy);
+      expect(await File(copy).readAsBytes(), good);
+    });
+
+    test('a directory whose source is not an absolute path is kept', () async {
+      final copy = await resolve();
+      final stt = File(copy).parent.parent.path;
+      final half = await Directory('$stt/1111-x-y').create();
+      await File('${half.path}/source').writeAsString('');
+      final relative = await Directory('$stt/2222-x-y').create();
+      await File('${relative.path}/source').writeAsString('home/u/model');
+      await container.setLastModified(DateTime(2020));
+      await resolve();
+      expect(half.existsSync(), isTrue);
+      expect(relative.existsSync(), isTrue);
     });
 
     test(

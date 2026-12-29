@@ -114,6 +114,7 @@ PreferredBackend? _backendOfProvider(String provider) {
 /// The encoder sections of a `genai_config.json` that load a session of
 /// their own beside the decoder, with what each is called in a refusal.
 const _encoderSections = {
+  'encoder': 'audio encoder',
   'vision': 'vision encoder',
   'speech': 'audio encoder',
   'embedding': 'embedding model',
@@ -292,6 +293,11 @@ final class OnnxLoadPlan {
 /// [cpuOff] ([onnxCpuOffReason]) skips the CPU with that reason, for an
 /// explicit request and an unset one alike: a model whose encoders keep an
 /// accelerator would report the CPU while it runs on that accelerator.
+///
+/// [gpuOff] skips the GPU for this model with that reason, where the host
+/// runs it: an explicit request is skipped with the reason, an unset one
+/// leaves the GPU out (the speech-to-text backend: a Whisper encoder that
+/// keeps the CPU).
 OnnxLoadPlan planOnnxLoad(
   PreferredBackend? requested, {
   required String platform,
@@ -300,13 +306,14 @@ OnnxLoadPlan planOnnxLoad(
   String? androidGpuFamily,
   Set<String>? measuredAndroid,
   String? cpuOff,
+  String? gpuOff,
 }) {
-  final gpuOff = onnxWebGpuOffReason(
+  final hostGpuOff = onnxWebGpuOffReason(
     platform,
     androidGpuFamily: androidGpuFamily,
     measuredAndroid: measuredAndroid,
   );
-  final gpuHere = gpuOff == null;
+  final gpuHere = hostGpuOff == null;
   final order = switch (requested) {
     PreferredBackend.npu => [
       PreferredBackend.npu,
@@ -326,7 +333,7 @@ OnnxLoadPlan planOnnxLoad(
         PreferredBackend.cpu,
       })
         if (backend == PreferredBackend.cpu ||
-            (backend == PreferredBackend.gpu && gpuHere))
+            (backend == PreferredBackend.gpu && gpuHere && gpuOff == null))
           backend,
     ],
   };
@@ -340,6 +347,8 @@ OnnxLoadPlan planOnnxLoad(
             'flutter_edge_ai_onnx bundles no NPU execution provider on '
             '$platform';
       case PreferredBackend.gpu when !gpuHere:
+        skipped[backend] = hostGpuOff;
+      case PreferredBackend.gpu when gpuOff != null:
         skipped[backend] = gpuOff;
       case PreferredBackend.gpu:
         attempts.add(

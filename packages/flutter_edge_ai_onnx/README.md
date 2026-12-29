@@ -5,8 +5,10 @@
 > changes. See the [migration guide](https://flutteredge.ai/docs/migration).
 
 ONNX Runtime engines for [flutter_edge_ai](https://pub.dev/packages/flutter_edge_ai):
-**text generation** via ORT-GenAI (`OnnxEngine`) and **embeddings** via plain
-ONNX Runtime (`OnnxEmbeddingBackend`). On **native** platforms (macOS, Linux,
+**text generation** via ORT-GenAI (`OnnxEngine`), **embeddings** via plain
+ONNX Runtime (`OnnxEmbeddingBackend`) and, natively, **speech-to-text** for
+Whisper ORT-GenAI folders (`OnnxSttBackend`, see
+[Speech-to-text](#speech-to-text--onnxsttbackend)). On **native** platforms (macOS, Linux,
 Windows, Android, iOS), both are pure `dart:ffi` — no JVM, no gRPC — and both
 drive the native library from a long-lived worker isolate so no FFI pointer
 ever has to cross an isolate boundary. On **Web** there is no FFI: generation
@@ -48,9 +50,9 @@ await FlutterEdgeAi.initialize(
 );
 ```
 
-Either arm can be registered on its own — they don't depend on each other.
+Each arm can be registered on its own — none depends on another.
 
-This release needs `flutter_edge_ai` 2.9.4 or a later 2.9.x (`>=2.9.4 <2.10.0`) and Flutter 3.47 or newer.
+This release needs `flutter_edge_ai` 2.9.7 or a later 2.9.x (`>=2.9.7 <2.10.0`) and Flutter 3.47 or newer.
 
 ## Platform matrix
 
@@ -706,6 +708,55 @@ embedding models such as
 on Web; SentencePiece models such as
 [EmbeddingGemma-300M-ONNX](https://huggingface.co/onnx-community/embeddinggemma-300m-ONNX)
 are native-only. See [Web setup](#web-setup).
+
+## Speech-to-text — `OnnxSttBackend`
+
+Whisper as an ORT-GenAI folder (`genai_config.json` with `model.type`
+`whisper`, the encoder and decoder `.onnx` files, `audio_processor_config.json`
+and `tokenizer.json`), such as litetune's `stt` exports, transcribed through
+core's speech-to-text role:
+
+```dart
+await FlutterEdgeAi.initialize(
+  sttBackends: [OnnxSttBackend(), LiteRtSttBackend()],
+);
+await FlutterEdgeAi.installStt()
+    .modelFromFile('$folder/genai_config.json')
+    .tokenizerFromFile('$folder/tokenizer.json')
+    .ofType(SttModelType.whisper)
+    .install();
+final stt = await FlutterEdgeAi.getActiveStt(language: 'sw');
+final text = await stt.transcribe(pcm16kMono);
+```
+
+The backend claims a Whisper spec whose model file is `genai_config.json`, at
+priority 10, above `LiteRtSttBackend` (flutter_edge_ai_speech), which claims
+every spec. Without it registered, LiteRT refuses such a folder by name.
+
+- **Decoding** is the one flutter_edge_ai_speech runs over LiteRT: greedy, the
+  prompt `<|startoftranscript|><|lang|><|transcribe|><|notimestamps|>`, no
+  token above `<|endoftext|>`, no leading space or end at the first step, at
+  most 128 tokens with the prompt. A clip is cut to its first 30 s and never
+  padded (ORT-GenAI's audio processor pads; padding it in Dart changed 6 of 40
+  transcripts).
+- **Language**: the `language` setter refuses a code that is not bare
+  lowercase (`de`, `yue`; never `de-DE`); a well-formed code the tokenizer
+  lacks fails that `transcribe` call with `ArgumentError`. A checkpoint without
+  `<|en|>` (an English-only `.en` model) is refused at load.
+- **Backends**: the folder's own. A `cpu-*` export runs on the CPU, a
+  `webgpu-*` export on WebGPU, where a load also runs a two-token transcription
+  of a test clip, so a GPU that cannot run the model fails at load. ORT-GenAI
+  0.20 sets the decoder's providers only, so an export never moves between
+  backends: `gpu` on a CPU export runs the CPU (refused with
+  `backendFallback: false`), `cpu` on a WebGPU export is refused, and a folder
+  whose encoder and decoder declare different providers is refused.
+- **Hosts**: macOS arm64 (CPU and WebGPU), where 40 Swahili clips gave the
+  transcripts of Python onnxruntime-genai with litetune's decode, token for
+  token, for fp32, int8 and int4 exports on both. Every other host is refused
+  with `UnsupportedError` until it has been run; the web always is
+  (onnxruntime-web has no ORT-GenAI).
+- **Calls** run one at a time, in order. `close()` lets the running
+  transcription finish and fails those still queued with `StateError`.
 
 ## What v1 does not do
 

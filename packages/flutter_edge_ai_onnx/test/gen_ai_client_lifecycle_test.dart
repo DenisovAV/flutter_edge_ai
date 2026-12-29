@@ -19,6 +19,7 @@
 // test pins that it now fails fast instead.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_client.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -93,40 +94,40 @@ void main() {
       },
     );
 
-    test('(c) stop-truncates-promptly: stopGeneration() after chunk N lets at '
-        'most one further chunk through, and the stream closes', () async {
-      final received = <String>[];
-      var done = false;
-      final completer = Completer<void>();
-      final sub = client
-          .generate(_turn(chunks: List.generate(50, (i) => 'c$i'), delayMs: 15))
-          .listen(
-            received.add,
-            onDone: () {
-              done = true;
-              completer.complete();
-            },
-          );
-      addTearDown(() => sub.cancel());
+    test('(c) stop-truncates-promptly: stopGeneration() after the chunks '
+        'ends the turn with exactly them, and the stream closes', () async {
+      // No clock: the fake emits three chunks, then yields until a stop
+      // arrives, so the count does not depend on how fast the stop lands.
+      final dir = Directory.systemTemp.createTempSync('lifecycle_stop_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final log = File('${dir.path}/worker.log');
+      final stopping = GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry);
+      await stopping.load(jsonEncode({'log': log.path}));
+      addTearDown(stopping.shutdown);
 
-      // Let 3 chunks through, then stop.
+      final received = <String>[];
+      final done = Completer<void>();
+      final sub = stopping
+          .generate(
+            GenAiTurn(
+              userContent: jsonEncode({
+                'chunks': ['c0', 'c1', 'c2'],
+                'untilStopped': true,
+              }),
+              isFirstTurn: false,
+            ),
+          )
+          .listen(received.add, onDone: done.complete);
+      addTearDown(sub.cancel);
+
       while (received.length < 3) {
         await Future<void>.delayed(const Duration(milliseconds: 5));
       }
-      final countAtStop = received.length;
-      await client.stopGeneration();
+      await stopping.stopGeneration();
+      await done.future.timeout(const Duration(seconds: 5));
 
-      await completer.future.timeout(const Duration(seconds: 5));
-
-      expect(done, isTrue);
-      expect(
-        received.length,
-        lessThanOrEqualTo(countAtStop + 1),
-        reason:
-            'the worker\'s bounded one-more-token contract: at most one '
-            'chunk may arrive after stopGeneration() lands',
-      );
-      expect(received.length, lessThan(50));
+      expect(received, ['c0', 'c1', 'c2']);
+      expect(log.readAsLinesSync(), contains('stopped'));
     });
 
     test(

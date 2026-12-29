@@ -590,6 +590,7 @@ void main() {
       SttModelType type = SttModelType.whisper,
       String? tokenizerPath,
       bool realReader = false,
+      Future<void> Function(File record)? beforeRecord,
     }) => resolveSttModelPath(
       modelPath: modelPath ?? container.path,
       tokenizerPath: tokenizerPath ?? tokenizer.path,
@@ -597,6 +598,7 @@ void main() {
       type: type,
       cacheDir: cache(),
       readInfo: realReader ? null : (_) async => bundle ?? whisperContainer,
+      beforeRecord: beforeRecord,
     );
 
     /// Writes [bytes] over [file], as a corrupting writer would, and moves
@@ -786,7 +788,50 @@ void main() {
       expect(record.readAsLinesSync().first, '128');
     });
 
-    test('a record that cannot be written fails the load', () async {
+    test(
+      'a record that cannot be written fails before the copy is in place',
+      () async {
+        await expectLater(
+          resolve(
+            beforeRecord: (record) async {
+              expect(
+                cachedFiles().map((f) => baseName(f.path)),
+                isNot(contains('$sttContainerGraphType.tflite')),
+                reason: 'the record comes first',
+              );
+              throw FileSystemException('No space left on device', record.path);
+            },
+          ),
+          throwsA(
+            isA<FileSystemException>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                contains('could not copy the 128-byte model section'),
+                contains('No space left on device'),
+              ),
+            ),
+          ),
+        );
+        expect(cachedFiles(), isEmpty, reason: 'nothing left behind');
+      },
+    );
+
+    test('a failed load leaves a copy it did not place', () async {
+      final copy = await resolve();
+      // Another load's copy between its two renames: in place, no record.
+      await File('${File(copy).parent.path}/verified').delete();
+      await expectLater(
+        resolve(
+          beforeRecord: (record) =>
+              throw FileSystemException('No space left on device', record.path),
+        ),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(await File(copy).readAsBytes(), bytes.sublist(128, 256));
+    });
+
+    test('a record that cannot be put in place fails the load', () async {
       final copy = await resolve();
       final dir = File(copy).parent.path;
       await File(copy).delete();
@@ -806,7 +851,7 @@ void main() {
       expect(
         cachedFiles().map((f) => baseName(f.path)),
         isNot(contains('$sttContainerGraphType.tflite')),
-        reason: 'no copy left behind',
+        reason: 'this load\'s copy is deleted',
       );
       expect(cachedFiles().where((f) => f.path.endsWith('.partial')), isEmpty);
     });

@@ -517,6 +517,7 @@ Future<String> resolveSttModelPath({
   required SttModelType type,
   required Directory cacheDir,
   @visibleForTesting Future<BundleInfo> Function(String path)? readInfo,
+  @visibleForTesting Future<void> Function(File record)? beforeRecord,
 }) async {
   if (!isSttContainerPath(modelPath)) return modelPath;
   checkSttContainerType(modelPath, type);
@@ -581,6 +582,9 @@ Future<String> resolveSttModelPath({
     final record = File(
       '${dir.path}/$_verifiedFile.$pid.${Random().nextInt(1 << 32)}.partial',
     );
+    // The length and modification time of the copy this load put in place,
+    // once it has.
+    (int, int)? placed;
     try {
       final from = container.path;
       final to = partial.path;
@@ -589,8 +593,10 @@ Future<String> resolveSttModelPath({
       // The record before the copy is in place: a disk too full for it
       // fails here, and the partial is deleted below. A rename keeps the
       // modification time, so the partial's is the copy's.
-      await _writeRecord(record, partial);
+      await beforeRecord?.call(record);
+      final written = await _writeRecord(record, partial);
       await partial.rename(copy.path);
+      placed = written;
       await record.rename('${dir.path}/$_verifiedFile');
     } on FileSystemException catch (e) {
       // A full disk, or (Windows) another writer's copy open under that
@@ -602,12 +608,17 @@ Future<String> resolveSttModelPath({
         // Reading the other copy failed too: report the write's error.
       }
       if (!good) {
-        // A copy without its record is never reused: delete it, so a retry
-        // has its room (Windows keeps one a recognizer has open).
+        // This load's copy, left without its record, is never reused:
+        // delete it, so a retry has its room. Only while it is still the
+        // one this load placed: another load's copy may be between its own
+        // two renames. (Windows keeps one a recognizer has open.)
         try {
-          await copy.delete();
+          final stat = await copy.stat();
+          if ((stat.size, stat.modified.microsecondsSinceEpoch) == placed) {
+            await copy.delete();
+          }
         } on FileSystemException {
-          // None, or open.
+          // Gone, or open.
         }
         throw FileSystemException(
           'STT: could not copy the ${graph.length}-byte model section of '
@@ -680,13 +691,13 @@ Future<void> _recordSource(Directory dir, File container) async {
 /// Writes [partial]'s `verified` record to [record], for the caller to
 /// rename into place once [partial] is. Throws when it cannot be written:
 /// without it every later load writes the copy again, and fails where this
-/// one could not (a nearly full disk; on Windows, the copy open).
-Future<void> _writeRecord(File record, File partial) async {
+/// one could not (a nearly full disk; on Windows, the copy open). Returns
+/// the length and modification time it recorded.
+Future<(int, int)> _writeRecord(File record, File partial) async {
   final stat = await partial.stat();
-  await record.writeAsString(
-    '${stat.size}\n${stat.modified.microsecondsSinceEpoch}\n',
-    flush: true,
-  );
+  final modified = stat.modified.microsecondsSinceEpoch;
+  await record.writeAsString('${stat.size}\n$modified\n', flush: true);
+  return (stat.size, modified);
 }
 
 /// Copies bytes [begin]..[end] of [from] to [to] and syncs [to] to disk, so

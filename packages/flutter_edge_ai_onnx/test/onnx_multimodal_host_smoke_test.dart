@@ -343,7 +343,7 @@ void main() {
     late Uint8List stop;
     late Uint8List circle;
 
-    /// Whether the second image of a conversation is refused, and how:
+    /// Whether an image is refused while the context holds one, and how:
     /// a one-image encoder (InternVL3) or a gemma4 one on the GPU.
     late bool refusesSecondImage;
     late Matcher refusal;

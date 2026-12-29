@@ -683,56 +683,51 @@ void main() {
       );
     });
 
-    test('a replay stopped while it waits behind another session is never '
-        'sent: its image is given back, and its history and system '
-        'instruction go with the next turn', () async {
-      await model.close();
-      await open(oneImage: OnnxOneImage.gemma4Gpu);
-      final busy = await model.openSession();
-      final session = await model.openSession(systemInstruction: 'be brief');
-      await busy.addQueryChunk(
-        Message.text(
-          text: jsonEncode({
-            'chunks': ['ok'],
-            'gate': true,
-          }),
-          isUser: true,
-        ),
-      );
-      final busyReply = busy.getResponse();
-      await logged('generate:');
-      for (final m in [
-        Message.text(text: 'Hello.', isUser: true),
-        Message.text(text: 'Hi.'),
-        image({'chunks': <String>[]}, 7),
-      ]) {
-        await session.addQueryChunk(m);
-      }
-      // ignore: invalid_use_of_protected_member
-      final turn = session.startTurn();
-      final text = turn.text.join();
-      await session.stopGeneration();
-      release();
-      expect(await busyReply, 'ok');
-      expect(await text, isEmpty);
-      expect(await turn.end, TurnEnd.stopped);
-      expect(
-        File(
-          '${tmp.path}/worker.log',
-        ).readAsLinesSync().where((l) => l.startsWith('media:')),
-        isEmpty,
-      );
-      // The prompt's image never reached the worker: another is taken, and
-      // the next turn starts from the replayed history, system included.
-      await session.addQueryChunk(
-        image({'echoSeed': true, 'echoIsFirstTurn': true}, 3),
-      );
-      final next = await session.getResponse();
-      expect(next, contains('[isFirstTurn=true]'));
-      expect(next, contains('"content":"Hello."'));
-      expect(next, contains('"content":"Hi."'));
-      expect(media(), [startsWith('media:')]);
-    });
+    test(
+      'a replay stopped while it waits behind another session is never '
+      'sent: its images are given back and nothing of it is staged again',
+      () async {
+        await model.close();
+        await open(oneImage: OnnxOneImage.gemma4Gpu);
+        final busy = await model.openSession();
+        final session = await model.openSession(systemInstruction: 'be brief');
+        await busy.addQueryChunk(
+          Message.text(
+            text: jsonEncode({
+              'chunks': ['ok'],
+              'gate': true,
+            }),
+            isUser: true,
+          ),
+        );
+        final busyReply = busy.getResponse();
+        await logged('generate:');
+        // The replayed history holds the image; the prompt is text.
+        for (final m in [
+          image({'chunks': <String>[]}, 7),
+          Message.text(text: 'Hi.'),
+          Message.text(text: 'And now?', isUser: true),
+        ]) {
+          await session.addQueryChunk(m);
+        }
+        // ignore: invalid_use_of_protected_member
+        final turn = session.startTurn();
+        final text = turn.text.join();
+        await session.stopGeneration();
+        release();
+        expect(await busyReply, 'ok');
+        expect(await text, isEmpty);
+        expect(await turn.end, TurnEnd.stopped);
+        expect(media(), isEmpty);
+        // Nothing reached the worker, so another image is taken, and the
+        // session puts nothing back: core's chat replays a taken-back turn
+        // into a new session.
+        await session.addQueryChunk(image({'echoSeed': true}, 3));
+        final next = await session.getResponse();
+        expect(next, isNot(contains('"content":"Hi."')));
+        expect(media(), [startsWith('media:')]);
+      },
+    );
 
     test('a failed turn whose text is never listened to gives its image '
         'back', () async {

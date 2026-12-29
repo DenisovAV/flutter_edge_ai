@@ -197,18 +197,12 @@ base class OnnxSession extends InferenceModelSession {
   /// Any other turn — a live generator, nothing replayed, a client other
   /// than [GenAiFfiClient], which takes no history — sends everything staged
   /// as one user turn, as before.
-  ///
-  /// [unsent] puts back what the turn took, for a turn the client never
-  /// sent: the first-turn state and the replayed history (its last user
-  /// turn, the prompt, is gone, as core's chat takes back a stopped turn
-  /// with no text), and the turn's images out of flight.
   ({
     GenAiTurn turn,
     List<Map<String, Object>>? seed,
     List<Uint8List> images,
     List<Uint8List> audios,
     int imagesSent,
-    void Function() unsent,
   })
   _drainTurn() {
     final flat = _queryBuffer.toString();
@@ -243,8 +237,6 @@ base class OnnxSession extends InferenceModelSession {
       ),
       sessionId: sessionId,
     );
-    final wasFirstTurn = _isFirstTurn;
-    final wasForcedReset = _forceResetOnNextTurn;
     _isFirstTurn = false;
     _forceResetOnNextTurn = false;
     _stoppedThisTurn = false;
@@ -262,24 +254,12 @@ base class OnnxSession extends InferenceModelSession {
     _imagesStaged = 0;
     _runRole = null;
     _runImages = 0;
-    void unsent() {
-      _isFirstTurn = _isFirstTurn || wasFirstTurn;
-      _forceResetOnNextTurn = _forceResetOnNextTurn || wasForcedReset;
-      final seed = replay?.seed;
-      if (seed == null || seed.isEmpty) return;
-      // Before anything staged since: the history comes first. Its last
-      // message is the model's, so a later run starts afresh.
-      _stagedMessages.insertAll(0, seed);
-      _imagesStaged += onnxMediaOf(seed, onnxImagesKey).length;
-    }
-
     return (
       turn: turn,
       seed: replay?.seed,
       images: images,
       audios: audios,
       imagesSent: sent,
-      unsent: unsent,
     );
   }
 
@@ -335,7 +315,7 @@ base class OnnxSession extends InferenceModelSession {
   @override
   EngineTurn startTurn() {
     _assertNotClosed();
-    final (:turn, :seed, :images, :audios, :imagesSent, :unsent) = _drainTurn();
+    final (:turn, :seed, :images, :audios, :imagesSent) = _drainTurn();
     final started = startGenAiTurn(
       client,
       turn,
@@ -347,14 +327,11 @@ base class OnnxSession extends InferenceModelSession {
     final workerEnd = started.end;
     // The worker's report settles the count, whether or not the text is
     // listened to: the images its history holds now, or null for a turn
-    // the client never sent.
+    // the client never sent, whose images are only released (core's chat
+    // replays a taken-back turn into a new session).
     final accounted = started.imagesHeld?.then((held) {
       _imagesInFlight -= imagesSent;
-      if (held != null) {
-        _imagesHeld = held;
-      } else {
-        unsent();
-      }
+      if (held != null) _imagesHeld = held;
     });
     return EngineTurn(
       text: _streamTurn(started.text, workerEnd, accounted: accounted),

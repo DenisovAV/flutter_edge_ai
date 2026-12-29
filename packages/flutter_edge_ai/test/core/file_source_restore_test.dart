@@ -12,6 +12,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -19,6 +20,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_edge_ai/src/decision_model/decision_model_registry.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/image_gen/image_generator_registry.dart';
+import 'package:flutter_edge_ai/src/model_management/active_embedding_identity.dart';
 import 'package:flutter_edge_ai/src/model_management/active_identity_store.dart';
 import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
@@ -903,6 +905,19 @@ void main() {
   // is the last pick; each role's active identity names its own. A restart
   // restores each model from the file its identity picked (rule R, #1106).
   group('two roles pick files of one name', () {
+    /// What [body] says through `debugPrint`, where restore notices go.
+    Future<List<String>> noticesOf(Future<void> Function() body) async {
+      final said = <String>[];
+      final sink = debugPrint;
+      debugPrint = (message, {wrapWidth}) => said.add(message ?? '');
+      try {
+        await body();
+      } finally {
+        debugPrint = sink;
+      }
+      return said;
+    }
+
     File pickedIn(String dir, String name, Uint8List bytes) =>
         File('${userDir.path}/$dir/$name')
           ..createSync(recursive: true)
@@ -1074,9 +1089,16 @@ void main() {
       );
       llm.deleteSync();
 
-      final restarted = await restart();
+      late MobileModelManager restarted;
+      final said = await noticesOf(() async => restarted = await restart());
 
       expect(restarted.activeInferenceModel, isNull);
+      expect(
+        said,
+        contains(
+          allOf(contains('not on disk at ${llm.path}'), contains('picked')),
+        ),
+      );
       expect(
         (restarted.activeSttModel as SttModelSpec?)?.modelSource,
         FileSource(whisper.path),
@@ -1204,6 +1226,80 @@ void main() {
       await prefs.reload();
       return {for (final key in prefs.getKeys()) key: prefs.get(key)};
     }
+
+    test('a pick at core\'s copy that is set aside says so, naming both '
+        'files', () async {
+      final copy = await coreDirFile('gemma.task', _modelBytes);
+      final recorded = pickedIn('new', 'gemma.task', _modelBytes);
+      await installedInPlace('gemma.task', recorded, repo.ModelType.inference);
+      await writeInferenceIdentity('gemma.task', FileSource(copy.path));
+
+      final said = await noticesOf(restart);
+
+      expect(
+        said,
+        contains(
+          allOf(
+            contains('is, or may be, core\'s own copy'),
+            contains(copy.path),
+            contains(recorded.path),
+          ),
+        ),
+      );
+    });
+
+    test('a pick at core\'s copy whose record names that file, spelled '
+        'another way, is restored without a notice', () async {
+      // An app's own file at <Documents>/<name> on Android or iOS.
+      final copy = await coreDirFile('gemma.task', _modelBytes);
+      final link = Link('${userDir.path}/core')..createSync(copy.parent.path);
+      await installedInPlace(
+        'gemma.task',
+        File('${link.path}/gemma.task'),
+        repo.ModelType.inference,
+      );
+      await writeInferenceIdentity('gemma.task', FileSource(copy.path));
+
+      InferenceModelSpec? spec;
+      final said = await noticesOf(() async {
+        spec = (await restart()).activeInferenceModel as InferenceModelSpec?;
+      });
+
+      expect(spec?.modelSource, FileSource('${link.path}/gemma.task'));
+      expect(said, isNot(contains(contains('may be, core'))));
+    });
+
+    test('an identity source this release cannot read is named by its file '
+        'and role, never printed', () async {
+      final recorded = pickedIn('new', 'gemma.task', _modelBytes);
+      await installedInPlace('gemma.task', recorded, repo.ModelType.inference);
+      final prefs = await SharedPreferences.getInstance();
+      await ActiveIdentityStore.write(prefs, ActiveIdentityKind.inference, {
+        PreferencesKeys.activeInferenceModelType: ModelType.gemmaIt.name,
+        PreferencesKeys.activeInferenceFileType: ModelFileType.task.name,
+        PreferencesKeys.activeInferenceFilename: 'gemma.task',
+        PreferencesKeys.activeInferenceSource:
+            '{"kind":"later","url":"https://a.example/m?token=SECRET"}',
+      });
+
+      InferenceModelSpec? spec;
+      final said = await noticesOf(() async {
+        spec = (await restart()).activeInferenceModel as InferenceModelSpec?;
+      });
+
+      expect(spec?.modelSource, FileSource(recorded.path));
+      expect(
+        said,
+        contains(
+          allOf(
+            contains('active inference restore'),
+            contains('gemma.task'),
+            contains('cannot be read'),
+          ),
+        ),
+      );
+      expect(said, isNot(contains(contains('SECRET'))));
+    });
 
     test('a start changes nothing stored: no record, identity or '
         'registration', () async {
@@ -1421,6 +1517,21 @@ void main() {
         expect(
           spec?.tokenizerSource,
           FileSource(tokenizer.path),
+          reason: start,
+        );
+        // The one-key identity the first start migrated to names the files
+        // restored, not the per-field sources.
+        final stored = ActiveEmbeddingIdentityRecord.decode(
+          prefs.getString(PreferencesKeys.activeEmbeddingIdentityRecord)!,
+        ).record!;
+        expect(
+          stored.modelSource,
+          FileSource(model.path).encode(),
+          reason: start,
+        );
+        expect(
+          stored.tokenizerSource,
+          FileSource(tokenizer.path).encode(),
           reason: start,
         );
       }

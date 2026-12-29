@@ -139,6 +139,22 @@ Future<void> _cleanUp() async {
   }
 }
 
+/// Runs [body], then [_cleanUp]. When [body] fails, that failure is the
+/// test's: a cleanup that fails after it is printed, not thrown over it.
+Future<void> _thenCleanUp(Future<void> Function() body) async {
+  try {
+    await body();
+  } catch (_) {
+    try {
+      await _cleanUp();
+    } catch (e) {
+      debugPrint('[two roles] cleanup after a failure failed too: $e');
+    }
+    rethrow;
+  }
+  await _cleanUp();
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
@@ -167,7 +183,7 @@ void main() {
     testWidgets('restore after a restart: each model from its own folder', (
       _,
     ) async {
-      try {
+      await _thenCleanUp(() async {
         await initialize();
         final f = await _folders();
         expect(
@@ -176,19 +192,15 @@ void main() {
           reason: 'run PHASE=install first',
         );
         await _expectEachFromItsOwn();
-      } finally {
-        await _cleanUp();
-      }
+      });
     });
   } else {
     testWidgets('one process: each model from its own folder', (_) async {
       await initialize();
-      try {
+      await _thenCleanUp(() async {
         await _install();
         await _expectEachFromItsOwn();
-      } finally {
-        await _cleanUp();
-      }
+      });
     });
   }
 }

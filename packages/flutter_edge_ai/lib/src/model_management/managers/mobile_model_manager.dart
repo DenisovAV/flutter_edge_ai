@@ -330,7 +330,11 @@ class MobileModelManager extends ModelFileManager
     final filePath = await _activeFileLocation(
       filename,
       installationId,
-      picked: _pickOf(picks?[PreferencesKeys.activeInferenceSource]),
+      picked: _pickOf(
+        picks?[PreferencesKeys.activeInferenceSource],
+        'inference',
+        filename,
+      ),
     );
     if (filePath == null) {
       restoreNotice(
@@ -349,7 +353,11 @@ class MobileModelManager extends ModelFileManager
       loraPath = await _activeFileLocation(
         loraFilename,
         installationId,
-        picked: _pickOf(picks?[PreferencesKeys.activeInferenceLoraSource]),
+        picked: _pickOf(
+          picks?[PreferencesKeys.activeInferenceLoraSource],
+          'inference',
+          loraFilename,
+        ),
       );
       if (loraPath == null) {
         restoreNotice(
@@ -455,13 +463,14 @@ class MobileModelManager extends ModelFileManager
   /// The source an active identity recorded for a file, as it stored it;
   /// null when it stored none (an identity older than the field) or one this
   /// release cannot read.
-  static ModelSource? _pickOf(String? encoded) {
+  static ModelSource? _pickOf(String? encoded, String role, String file) {
     if (encoded == null) return null;
     final source = ModelSource.tryDecode(encoded);
     if (source == null) {
+      // The value is not printed: it can be a URL with a token in it.
       restoreNotice(
-        '[ModelManager] active model restore: the source the active identity '
-        'stored cannot be read ($encoded); the file\'s record decides',
+        '[ModelManager] active $role restore: the source its identity stored '
+        'for $file cannot be read; the file\'s record decides',
       );
     }
     return source;
@@ -717,7 +726,11 @@ class MobileModelManager extends ModelFileManager
         final modelPath = await _activeFileLocation(
           record.modelFilename!,
           installationId,
-          picked: _pickOf(record.modelSource),
+          picked: _pickOf(
+            record.modelSource,
+            'embedding',
+            record.modelFilename!,
+          ),
         );
         if (!_activeEmbeddingIdentityCoordinator.isLeaseCurrent(lease)) return;
         String? tokenizerPath;
@@ -725,7 +738,11 @@ class MobileModelManager extends ModelFileManager
           tokenizerPath = await _activeFileLocation(
             record.tokenizerFilename!,
             installationId,
-            picked: _pickOf(record.tokenizerSource),
+            picked: _pickOf(
+              record.tokenizerSource,
+              'embedding',
+              record.tokenizerFilename!,
+            ),
           );
           if (!_activeEmbeddingIdentityCoordinator.isLeaseCurrent(lease)) {
             return;
@@ -940,12 +957,20 @@ class MobileModelManager extends ModelFileManager
     final modelPath = await _activeFileLocation(
       modelFilename,
       installationId,
-      picked: _pickOf(picks?[PreferencesKeys.activeSttSource]),
+      picked: _pickOf(
+        picks?[PreferencesKeys.activeSttSource],
+        'STT',
+        modelFilename,
+      ),
     );
     final tokenizerPath = await _activeFileLocation(
       tokenizerName,
       installationId,
-      picked: _pickOf(picks?[PreferencesKeys.activeSttTokenizerSource]),
+      picked: _pickOf(
+        picks?[PreferencesKeys.activeSttTokenizerSource],
+        'STT',
+        tokenizerFilename,
+      ),
     );
     if (modelPath == null || tokenizerPath == null) {
       restoreNotice(
@@ -986,7 +1011,11 @@ class MobileModelManager extends ModelFileManager
     final path = await _activeFileLocation(
       filename,
       installationId,
-      picked: _pickOf(picks?[PreferencesKeys.activeDecisionSource]),
+      picked: _pickOf(
+        picks?[PreferencesKeys.activeDecisionSource],
+        'decision',
+        filename,
+      ),
     );
     if (path == null) {
       restoreNotice(

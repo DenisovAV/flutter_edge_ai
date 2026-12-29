@@ -1,5 +1,5 @@
 ## 0.8.2
-- STT loads Whisper exports with a stateful (KV-cache) decoder, such as litert-torch's (#949).
+- STT loads Whisper with a stateful (KV-cache) decoder or in a `.litertlm` container (#949).
 
 ## 0.8.1
 - TTS reads a comma-grouped 4-digit number (`1,234`) as a quantity, not as a year (#1060).

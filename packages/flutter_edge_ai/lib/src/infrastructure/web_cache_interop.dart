@@ -181,10 +181,12 @@ class WebCacheInterop {
   /// The body is read to its end before the URL is handed out, as the old
   /// copy did: Chrome checks an entry's checksum only on a read that reaches
   /// its end, and drops the entry when it fails. A damaged entry is then
-  /// null here, with a warning in every build, and is downloaded again,
-  /// instead of failing inside the engine's load with "TypeError: network
-  /// error" (measured, Chrome 159, 16 bytes flipped in a 523 MB entry). The
-  /// read streams from disk and holds nothing.
+  /// null here, with a warning in every build, instead of failing inside the
+  /// engine's load with "TypeError: network error" (measured, Chrome 159, 16
+  /// bytes flipped in a 523 MB entry); an install, and the load of an
+  /// installed model after a reload, then download it again. The read keeps
+  /// no copy of the body (Chrome 159, a 2 GiB entry: 120-190 MiB more at
+  /// its peak).
   Future<String?> getBlobUrl(String cacheName, String url) async {
     try {
       final cache = await _caches.open(cacheName.toJS).toDart;

@@ -85,9 +85,7 @@ class WebNetworkSourceHandler implements SourceHandler {
     }
 
     // Get token: prefer from source, fallback to constructor
-    final token =
-        source.authToken ??
-        (_isHuggingFaceUrl(source.url) ? huggingFaceToken : null);
+    final token = webDownloadToken(source, huggingFaceToken);
 
     WebLockHold? hold;
     try {
@@ -176,8 +174,13 @@ class WebNetworkSourceHandler implements SourceHandler {
   }
 
   /// Checks if URL is a HuggingFace URL that may require authentication
-  bool _isHuggingFaceUrl(String url) {
-    final uri = Uri.parse(url);
-    return uri.host.contains('huggingface.co');
-  }
 }
+
+/// The token a web download of [source] sends: the source's own, else
+/// [huggingFaceToken] for a Hugging Face URL. Shared by the install and by
+/// the restore of a model whose bytes are gone (`WebModelManager`).
+String? webDownloadToken(NetworkSource source, String? huggingFaceToken) =>
+    source.authToken ??
+    (Uri.parse(source.url).host.contains('huggingface.co')
+        ? huggingFaceToken
+        : null);

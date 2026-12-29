@@ -84,6 +84,15 @@ external void _serveStatus(JSString url, int status);
 @JS('__uninstallTest.fetchCount')
 external int _fetchCount(JSString url);
 
+@JS('__uninstallTest.lastAuthorization')
+external JSString? _lastAuthorization(JSString url);
+
+@JS('__uninstallTest.cacheDelete')
+external JSPromise<JSAny?> _cacheDelete(JSString cache, JSString key);
+
+@JS('__uninstallTest.failNextBodyRead')
+external void _failNextBodyRead(JSString cache, JSString key);
+
 @JS('__uninstallTest.cacheHas')
 external JSPromise<JSBoolean> _cacheHas(JSString cache, JSString key);
 
@@ -139,11 +148,13 @@ const _helpers = r'''
 const served = new Map();
 const realFetch = window.fetch.bind(window);
 const hits = new Map();
+const auths = new Map();
 window.fetch = (input, init) => {
   const url = typeof input === 'string' ? input : input.url;
   const bytes = served.get(url);
   if (bytes === undefined) return realFetch(input, init);
   hits.set(url, (hits.get(url) ?? 0) + 1);
+  auths.set(url, init?.headers?.Authorization ?? null);
   if (typeof bytes === 'number') {
     return Promise.resolve(new Response('', {status: bytes, statusText: 'Not Found'}));
   }
@@ -163,6 +174,23 @@ window.__uninstallTest = {
   serve(url, bytes) { served.set(url, bytes); },
   serveStatus(url, status) { served.set(url, status); },
   fetchCount(url) { return hits.get(url) ?? 0; },
+  lastAuthorization(url) { return auths.get(url) ?? null; },
+  async cacheDelete(cache, key) { await (await caches.open(cache)).delete(key); },
+  // The next read of a cached body fails at its end and its entry
+  // [key] goes, as Chrome 159 does with a damaged entry ("TypeError: network
+  // error"; the entry is doomed).
+  failNextBodyRead(cache, key) {
+    const real = Response.prototype.blob;
+    Response.prototype.blob = async function () {
+      Response.prototype.blob = real;
+      await (await caches.open(cache)).delete(key);
+      const b = new Blob([new Uint8Array(4)]);
+      b.stream = () => new ReadableStream({
+        pull(c) { c.error(new TypeError('network error')); },
+      });
+      return b;
+    };
+  },
   async cacheHas(cache, key) {
     return (await (await caches.open(cache)).match(key)) !== undefined;
   },
@@ -353,9 +381,12 @@ void main() {
 
   /// A page start in [mode]: the services and the plugin, over the records
   /// the previous start left, as after a reload.
-  Future<void> restart(WebStorageMode mode) async {
+  Future<void> restart(WebStorageMode mode, {String? huggingFaceToken}) async {
     ServiceRegistry.reset();
-    await ServiceRegistry.initialize(webStorageMode: mode);
+    await ServiceRegistry.initialize(
+      webStorageMode: mode,
+      huggingFaceToken: huggingFaceToken,
+    );
     FlutterEdgeAiPlugin.instance = FlutterEdgeAiWeb();
   }
 
@@ -1781,6 +1812,125 @@ void main() {
         expect(await _opfsBytes(name), 5, reason: 'downloaded, not the file');
       },
     );
+  });
+
+  group('a reload whose stored bytes are gone, loaded without an install', () {
+    // What the engine is handed for the active model's file after a reload:
+    // the restore, with no install call in between.
+    Future<String> restoredPath() async {
+      final manager =
+          FlutterEdgeAiPlugin.instance.modelManager as WebModelManager;
+      await manager.ensureInitialized();
+      final paths = await manager.getModelFilePaths(
+        manager.activeInferenceModel!,
+      );
+      return paths![PreferencesKeys.installedModelFileName]!;
+    }
+
+    Future<void> evict(String url) =>
+        _cacheDelete(_cacheName.toJS, UrlUtils.normalizeUrl(url).toJS).toDart;
+
+    test('an evicted cache entry is downloaded again into the cache and '
+        'its blob: URL handed out, never the network URL', () async {
+      await start(WebStorageMode.cacheApi);
+      final url = _url([110, 111, 112]);
+      const name = '${_mark}_evicted.litertlm';
+      await _installLlm(url, name);
+      await evict(url);
+
+      await restart(WebStorageMode.cacheApi);
+      final path = await restoredPath();
+
+      expect(path, startsWith('blob:'));
+      expect(_fetchCount(url.toJS), 2);
+      expect(await _cached(url), isTrue);
+    });
+
+    test('a damaged cache entry is downloaded again', () async {
+      await start(WebStorageMode.cacheApi);
+      final url = _url([113, 114, 115]);
+      const name = '${_mark}_damaged.litertlm';
+      await _installLlm(url, name);
+
+      await restart(WebStorageMode.cacheApi);
+      _failNextBodyRead(_cacheName.toJS, UrlUtils.normalizeUrl(url).toJS);
+      final path = await restoredPath();
+
+      expect(path, startsWith('blob:'));
+      expect(_fetchCount(url.toJS), 2);
+      expect(await _cached(url), isTrue);
+    });
+
+    test('the download again sends the token the install would', () async {
+      const token = 'hf_restore_test';
+      await start(WebStorageMode.cacheApi);
+      await restart(WebStorageMode.cacheApi, huggingFaceToken: token);
+      const url =
+          'https://huggingface.co/a/b/resolve/main/${_mark}_gated.litertlm';
+      _serve(url.toJS, Uint8List.fromList([116, 117]).toJS);
+      const name = '${_mark}_gated.litertlm';
+      await _installLlm(url, name);
+      await evict(url);
+
+      await restart(WebStorageMode.cacheApi, huggingFaceToken: token);
+      final path = await restoredPath();
+
+      expect(path, startsWith('blob:'));
+      expect(_fetchCount(url.toJS), 2);
+      expect(_lastAuthorization(url.toJS)?.toDart, 'Bearer $token');
+    });
+
+    test('a streaming model whose OPFS file is there is opened from OPFS, '
+        'with no download', () async {
+      await start(WebStorageMode.streaming);
+      final url = _url([118, 119]);
+      const name = '${_mark}_opfs_kept.litertlm';
+      await _installLlm(url, name);
+
+      await restart(WebStorageMode.streaming);
+      final path = await restoredPath();
+
+      expect(path, startsWith('opfs://'));
+      expect(_fetchCount(url.toJS), 1);
+    });
+
+    test('a record this page would store elsewhere is an error naming the '
+        'file, not the network URL', () async {
+      await start(WebStorageMode.cacheApi);
+      final url = _url([120, 121]);
+      const name = '${_mark}_moved.litertlm';
+      await _installLlm(url, name);
+      await evict(url);
+
+      await restart(WebStorageMode.streaming);
+
+      await expectLater(
+        restoredPath(),
+        throwsA(
+          isA<StateError>().having((e) => e.message, 'message', contains(name)),
+        ),
+      );
+      expect(_fetchCount(url.toJS), 1);
+      expect(await _inOpfs(name), isFalse);
+    });
+
+    test('a download again that fails is an error naming the file', () async {
+      await start(WebStorageMode.cacheApi);
+      final url = _url([122, 123]);
+      const name = '${_mark}_gone.litertlm';
+      await _installLlm(url, name);
+      await evict(url);
+      _serveStatus(url.toJS, 404);
+
+      await restart(WebStorageMode.cacheApi);
+
+      await expectLater(
+        restoredPath(),
+        throwsA(
+          isA<StateError>().having((e) => e.message, 'message', contains(name)),
+        ),
+      );
+    });
   });
 
   group('WebStorageMode.none', () {

@@ -12,6 +12,8 @@ import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_file_system_service.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_download_service.dart';
+import 'package:flutter_edge_ai/src/handlers/web_network_source_handler.dart'
+    show webDownloadToken;
 import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
 import 'package:flutter_edge_ai/src/model_management/active_embedding_identity.dart';
 import 'package:flutter_edge_ai/src/model_management/active_identity_store.dart';
@@ -944,12 +946,15 @@ class WebModelManager extends ModelFileManager
             fileSystem.registerUrl(file.filename, cachedBlobUrl);
             url = cachedBlobUrl;
           } else {
-            edgeAiLog(
-              '[WebModelManager] ⚠️  Not found in cache, will use original URL (may require auth)',
+            url = await _downloadAgain(
+              file.filename,
+              networkSource,
+              downloadService,
+              repository,
             );
           }
         }
-        path = url ?? (file.source as NetworkSource).url;
+        path = url;
       } else if (file.source is BundledSource) {
         // Web: Bundled resources
         path = await fileSystem.getBundledResourcePath(
@@ -989,6 +994,64 @@ class WebModelManager extends ModelFileManager
     }
 
     return filePaths.isNotEmpty ? filePaths : null;
+  }
+
+  /// Stores the bytes of an installed network model again, as its install
+  /// did, and returns the URL registered for [filename]: what the engine is
+  /// handed when the page no longer has them (a cache entry the browser
+  /// evicted or could not read, an OPFS URL lost with the page). The
+  /// download goes where the record says the bytes are, with the token the
+  /// install would send; a streaming record whose OPFS file is still there
+  /// is registered without a download. Never the bare network URL: a gated
+  /// model would fail inside the engine, a public one would be read from the
+  /// network on every load.
+  ///
+  /// A record whose bytes this page would store elsewhere (the storage mode
+  /// changed, or a release that wrote no location installed it), and a
+  /// download that fails, throw a [StateError] naming the file.
+  Future<String> _downloadAgain(
+    String filename,
+    NetworkSource source,
+    WebDownloadService downloadService,
+    repo.ModelRepository repository,
+  ) async {
+    final recorded = (await repository.loadModel(filename))?.webLocation;
+    final location = downloadService.locationOf(source.url, filename);
+    if (recorded != location) {
+      throw StateError(
+        'The stored copy of $filename could not be read, and this page '
+        'stores downloads elsewhere ($location, the record says $recorded). '
+        'Install the model again.',
+      );
+    }
+    warnInRelease(
+      'the stored copy of $filename could not be read; downloading it again.',
+    );
+    final hold = await holdStoreLocation(location, filename);
+    try {
+      await downloadService
+          .downloadWithProgress(
+            source.url,
+            filename,
+            token: webDownloadToken(
+              source,
+              ServiceRegistry.instance.huggingFaceToken,
+            ),
+          )
+          .drain<void>();
+    } catch (e) {
+      throw StateError(
+        'The stored copy of $filename could not be read, and downloading it '
+        'again failed: $e',
+      );
+    } finally {
+      await hold?.release();
+    }
+    return (ServiceRegistry.instance.fileSystemService as WebFileSystemService)
+            .getUrl(filename) ??
+        (throw StateError(
+          '$filename was downloaded again but not registered.',
+        ));
   }
 
   /// Gets storage statistics for installed models

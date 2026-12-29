@@ -589,6 +589,9 @@ void main() {
           (restarted.activeInferenceModel as InferenceModelSpec?)?.modelSource,
           FileSource(copy.path),
         );
+        // The capture sees core's log: without this the absence above would
+        // also hold with logging off.
+        expect(said, contains(contains('restored active inference model')));
         expect(said, isNot(contains(contains('may be, core'))));
       },
     );

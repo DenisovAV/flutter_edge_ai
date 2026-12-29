@@ -27,6 +27,8 @@ import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
     show TtsModelTypeManifest;
 import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
+import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart'
+    show decodeFailureForLog;
 import 'package:flutter_edge_ai/src/utils/file_name_utils.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart'
@@ -1430,6 +1432,35 @@ void main() {
 
       expect(said, contains(contains('active image generator restore')));
       expect(said, isNot(contains(contains('SECRET'))));
+    });
+
+    test('a schema version that is not a number is refused without printing '
+        'it', () {
+      const stored =
+          '{"active":true,"name":"m","schemaVersion":'
+          '{"modelSource":"network|https://a.example/m?token=SECRET"}}';
+      for (final rejection in [
+        ActiveEmbeddingIdentityRecord.decode(stored).rejection,
+        ActiveImageGenIdentityRecord.decode(stored).rejection,
+      ]) {
+        expect(rejection, contains('schema version (not a number)'));
+        expect(rejection, isNot(contains('SECRET')));
+      }
+    });
+
+    test('decodeFailureForLog names the failure, never the value', () {
+      expect(
+        decodeFailureForLog(const FormatException('bad', 'SECRET', 3)),
+        'it is not valid JSON at offset 3',
+      );
+      expect(
+        decodeFailureForLog(const FormatException('SECRET')),
+        'it is not valid JSON',
+      );
+      expect(
+        decodeFailureForLog(StateError('SECRET')),
+        'it could not be decoded (StateError)',
+      );
     });
 
     test('a start changes nothing stored: no record, identity or '

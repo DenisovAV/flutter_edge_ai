@@ -86,7 +86,8 @@ final class ActiveImageGenIdentityRecord {
       }
       if (value['schemaVersion'] != schemaVersion) {
         return refuse(
-          'its schema version ${value['schemaVersion']} is not one this '
+          'its schema version ${schemaVersionForLog(value['schemaVersion'])} '
+          'is not one this '
           'version reads ($schemaVersion)',
         );
       }

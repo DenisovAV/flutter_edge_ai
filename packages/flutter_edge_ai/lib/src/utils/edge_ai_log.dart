@@ -133,3 +133,9 @@ String decodeFailureForLog(Object error) => switch (error) {
   FormatException() => 'it is not valid JSON',
   _ => 'it could not be decoded (${error.runtimeType})',
 };
+
+/// A stored schema version for a restore notice: the number when it is an
+/// `int`, else only that it is not one. Core writes it as an int, so anything
+/// else is corrupted or foreign data, which may hold a signed URL.
+String schemaVersionForLog(Object? version) =>
+    version is int ? '$version' : '(not a number)';

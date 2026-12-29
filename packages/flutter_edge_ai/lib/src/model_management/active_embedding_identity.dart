@@ -186,7 +186,8 @@ final class ActiveEmbeddingIdentityRecord {
       }
       if (schemaVersion != currentSchemaVersion) {
         return refuse(
-          'its schema version $schemaVersion is not one this version reads '
+          'its schema version ${schemaVersionForLog(schemaVersion)} is not one '
+          'this version reads '
           '($currentSchemaVersion, $selfContainedSchemaVersion or '
           '$noTokenizerFileSchemaVersion)',
         );

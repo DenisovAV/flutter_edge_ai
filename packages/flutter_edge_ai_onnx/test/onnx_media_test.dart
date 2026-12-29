@@ -839,6 +839,148 @@ void main() {
       },
     );
 
+    /// The next turn's script: the session and turn the worker ran it as,
+    /// and the system message the session's context holds.
+    Message context([Map<String, Object> more = const {}]) => Message.text(
+      text: jsonEncode({'echoSession': true, 'echoSystem': true, ...more}),
+      isUser: true,
+    );
+
+    test('a turn started before a never-sent first turn is reported starts the '
+        'session in the worker: it and every later turn hold the system '
+        'instruction once', () async {
+      final busy = await model.openSession();
+      final session = await model.openSession(systemInstruction: 'be brief');
+      final (reply: busyReply) = await hold(busy);
+      await session.addQueryChunk(
+        Message.text(text: jsonEncode({'chunks': <String>[]}), isUser: true),
+      );
+      // ignore: invalid_use_of_protected_member
+      final first = session.startTurn();
+      final firstText = first.text.join();
+      await session.stopGeneration();
+      // Started before the first turn's report, which comes once [busy]
+      // ends: it goes out as a continuation of a turn the worker never ran.
+      await session.addQueryChunk(context());
+      // ignore: invalid_use_of_protected_member
+      final secondText = session.startTurn().text.join();
+      release();
+      expect(await busyReply, 'ok');
+      expect(await firstText, isEmpty);
+      expect(await first.end, TurnEnd.stopped);
+      expect(await secondText, '[session=2 turn=1][system=be brief]');
+      for (final turn in [2, 3]) {
+        await session.addQueryChunk(context());
+        expect(
+          await session.getResponse(),
+          '[session=2 turn=$turn][system=be brief]',
+        );
+      }
+    });
+
+    test('a later turn stopped while it waits leaves the session as it was: '
+        'the next turn is not the first', () async {
+      final busy = await model.openSession();
+      final session = await model.openSession(systemInstruction: 'be brief');
+      await session.addQueryChunk(context());
+      expect(
+        await session.getResponse(),
+        '[session=2 turn=1][system=be brief]',
+      );
+      final (reply: busyReply) = await hold(busy);
+      await session.addQueryChunk(
+        Message.text(text: jsonEncode({'chunks': <String>[]}), isUser: true),
+      );
+      // ignore: invalid_use_of_protected_member
+      final second = session.startTurn();
+      final secondText = second.text.join();
+      await session.stopGeneration();
+      release();
+      expect(await busyReply, 'ok');
+      expect(await secondText, isEmpty);
+      expect(await second.end, TurnEnd.stopped);
+      await session.addQueryChunk(context({'echoIsFirstTurn': true}));
+      expect(
+        await session.getResponse(),
+        '[session=2 turn=2][isFirstTurn=false][system=be brief]',
+      );
+    });
+
+    test('openSession and createSession: every turn holds the system '
+        'instruction once', () async {
+      final open = await model.openSession(systemInstruction: 'be brief');
+      for (final turn in [1, 2, 3]) {
+        await open.addQueryChunk(context());
+        expect(
+          await open.getResponse(),
+          '[session=1 turn=$turn][system=be brief]',
+        );
+      }
+      final legacy = await model.createSession(systemInstruction: 'be terse');
+      for (final turn in [1, 2, 3]) {
+        await legacy.addQueryChunk(context());
+        expect(
+          await legacy.getResponse(),
+          '[session=null turn=$turn][system=be terse]',
+        );
+      }
+      final plain = await model.openSession();
+      await plain.addQueryChunk(context());
+      await plain.getResponse();
+      await plain.addQueryChunk(context());
+      expect(await plain.getResponse(), '[session=2 turn=2][system=null]');
+    });
+
+    test('a failed turn, a dropped generator and a stopped turn keep the '
+        'system instruction once', () async {
+      final session = await model.openSession(systemInstruction: 'be brief');
+      await session.addQueryChunk(context({'throw': true}));
+      await expectLater(session.getResponse(), throwsA(isA<StateError>()));
+      await session.addQueryChunk(context({'dropGenerator': true}));
+      expect(await session.getResponse(), contains('[system=be brief]'));
+      await session.addQueryChunk(context({'untilStopped': true}));
+      // ignore: invalid_use_of_protected_member
+      final stopped = session.startTurn();
+      final text = stopped.text.join();
+      await logged('generate:1', times: 3);
+      await session.stopGeneration();
+      expect(await text, contains('[system=be brief]'));
+      for (var i = 0; i < 2; i++) {
+        await session.addQueryChunk(context());
+        expect(
+          await session.getResponse(),
+          allOf(contains('[system=be brief]'), isNot(contains('|'))),
+        );
+      }
+    });
+
+    test('core\'s chat: every turn, and a rebuilt session\'s, holds the '
+        'system instruction once', () async {
+      final chat = await model.openChat(systemInstruction: 'be brief');
+      Future<String> reply() async {
+        final response = await chat.generateChatResponse();
+        return (response as TextResponse).token;
+      }
+
+      for (final turn in [1, 2]) {
+        await chat.addQueryChunk(context());
+        expect(await reply(), '[session=1 turn=$turn][system=be brief]');
+      }
+      await chat.clearHistory(
+        replayHistory: const [
+          Message(text: 'Hi.', isUser: true),
+          Message(text: 'Hello.'),
+        ],
+      );
+      for (final turn in [1, 2]) {
+        await chat.addQueryChunk(context());
+        expect(
+          await reply(),
+          allOf(contains('turn=$turn]'), endsWith('[system=be brief]')),
+        );
+      }
+    });
+
     test(
       'createSession: the turns of a closed legacy session still waiting are '
       'never sent, and the next session holds its own image only',

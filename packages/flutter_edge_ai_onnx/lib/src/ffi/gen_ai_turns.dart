@@ -201,6 +201,16 @@ final class SessionTurns {
   List<Map<String, Object>> history(int? session) =>
       List.unmodifiable(_history[session] ?? const []);
 
+  /// Whether a turn of [session] starts its history ([begin]): a first turn,
+  /// or the first turn of the session to reach the worker at all — an earlier
+  /// first turn the worker never ran (stopped while it waited) leaves no
+  /// history behind, and the turn after it, sent as a continuation, would
+  /// otherwise run without the system message. Every turn that reaches the
+  /// worker leaves a history ([begin], [started]) until the session is
+  /// forgotten ([forget]), so a later turn never starts it again.
+  bool startsSession(int? session, {required bool isFirstTurn}) =>
+      isFirstTurn || !_history.containsKey(session);
+
   /// A first turn: the history starts again from [system] and [seed].
   void begin(int? session, {String? system, List<Map<String, Object>>? seed}) {
     _exchange.remove(session);

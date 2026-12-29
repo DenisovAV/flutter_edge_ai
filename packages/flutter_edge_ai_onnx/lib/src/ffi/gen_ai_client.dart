@@ -90,9 +90,13 @@ class GenAiTurn {
   /// raw-mode `transformToChatPrompt`).
   final String userContent;
 
-  /// System role content. Only sent (as a `system` message) on
-  /// [isFirstTurn] — later turns rely on the persistent generator's KV
-  /// cache to remember it, matching every other raw-mode engine's posture.
+  /// System role content. [GenAiFfiClient]'s worker puts it in a session's
+  /// context (as a `system` message) once, on the turn that starts the
+  /// session: [isFirstTurn], or the first of the session's turns to reach
+  /// the worker. Later turns rely on the persistent generator's KV cache,
+  /// and its history, to remember it, so `OnnxSession` sends it on every
+  /// turn to that client; any other client gets it on [isFirstTurn] only,
+  /// matching every other raw-mode engine's posture.
   final String? systemInstruction;
 
   /// True for the first turn of a session: destroys any live generator and
@@ -2015,7 +2019,7 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
     ffi.Pointer<OgaGenerator>? created;
     try {
       final media = images.isNotEmpty || audios.isNotEmpty;
-      if (turn.isFirstTurn) {
+      if (_turns.startsSession(session, isFirstTurn: turn.isFirstTurn)) {
         _dropGenerator(session);
         _turns.begin(
           session,

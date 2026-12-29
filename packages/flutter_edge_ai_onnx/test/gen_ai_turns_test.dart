@@ -307,6 +307,45 @@ void main() {
     expect(turns.history(1), isEmpty);
   });
 
+  test('a session starts on its first turn to reach the worker, flagged '
+      'first or not, and on no later one: its system message is in the '
+      'history once, whatever a turn leaves behind', () {
+    final fresh = SessionTurns(contextWindow: 20, onRewindFailure: (_) {});
+    expect(fresh.startsSession(2, isFirstTurn: false), isTrue);
+    fresh.begin(2, system: 'be brief');
+    expect(fresh.startsSession(2, isFirstTurn: false), isFalse);
+    expect(fresh.startsSession(2, isFirstTurn: true), isTrue);
+    // A first turn rewound to its start drops its generator; the next turn
+    // rebuilds it from the history, which still holds the system message.
+    final empty = _Generator([]);
+    for (final how in [
+      AfterTurn.rewind,
+      AfterTurn.keep,
+      AfterTurn.keepStopped,
+    ]) {
+      fresh.started(2, empty.length);
+      empty.tokens.addAll([10]);
+      fresh.prefilled(2, 'hi');
+      empty.tokens.addAll([20]);
+      fresh.emitted(2, 'hello');
+      fresh.settle(2, how, generator: empty, drop: () => empty.tokens.clear());
+      expect(
+        fresh.startsSession(2, isFirstTurn: false),
+        isFalse,
+        reason: '$how',
+      );
+      expect(fresh.history(2).where((m) => m['role'] == 'system'), [
+        {'role': 'system', 'content': 'be brief'},
+      ], reason: '$how');
+    }
+    // Any turn that reached the generator leaves a history ([started]), so
+    // the session is not started again after it.
+    fresh.started(3, 0);
+    expect(fresh.startsSession(3, isFirstTurn: false), isFalse);
+    fresh.forget(2);
+    expect(fresh.startsSession(2, isFirstTurn: false), isTrue);
+  });
+
   test('a stopped turn that streamed no text keeps nothing, its prompt '
       'included', () {
     for (final reply in [

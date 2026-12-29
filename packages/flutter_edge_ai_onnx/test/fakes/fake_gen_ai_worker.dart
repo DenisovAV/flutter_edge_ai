@@ -64,7 +64,9 @@
 //   — lets a test assert the client-observable effect of `resetSession()`
 //   without reaching into worker-private state.
 // - `echoSystem`: when true, a marker chunk `[system=<instruction>]` is sent
-//   first: the [GenAiTurn.systemInstruction] the worker received.
+//   first: the system message the session's context holds (`|` between
+//   them, were there several; `null` when none), kept by the real
+//   [SessionTurns] as the FFI engine keeps it.
 // - `echoSeed`: when true, a marker chunk `[seed=<json>]` is sent first: the
 //   history the turn's fresh generator was seeded with (null when none).
 // - `echoSession`: when true, a marker chunk `[session=<id> turn=<n>]` is sent
@@ -131,6 +133,7 @@ import 'package:flutter_edge_ai/engine.dart' show TurnEnd;
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_adapters.dart';
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_client.dart';
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_protocol.dart';
+import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_turns.dart';
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_worker.dart';
 import 'package:flutter_edge_ai_onnx/src/ffi/load_probe_steps.dart';
 import 'package:flutter_edge_ai_onnx/src/onnx_media.dart';
@@ -277,6 +280,13 @@ class _ScriptedEngine implements GenAiWorkerEngine {
   /// stand-in for a per-session KV cache.
   final Map<int?, int> _turns = {};
 
+  /// Each session's context as the FFI engine's [SessionTurns] keeps it,
+  /// read for its system message (`echoSystem`).
+  final SessionTurns _context = SessionTurns(
+    contextWindow: 1 << 30,
+    onRewindFailure: (_) {},
+  );
+
   String? get _logPath => _config['log'] as String?;
 
   void _log(String line) {
@@ -335,7 +345,12 @@ class _ScriptedEngine implements GenAiWorkerEngine {
         ':audios=${_lastBytes(audios)}',
       );
     }
-    if (turn.isFirstTurn) {
+    if (_context.startsSession(turn.sessionId, isFirstTurn: turn.isFirstTurn)) {
+      _context.begin(
+        turn.sessionId,
+        system: turn.systemInstruction,
+        seed: seedHistory,
+      );
       _turns.remove(turn.sessionId);
       _generators.remove(turn.sessionId);
       // As the real worker's `begin()`: the history starts again from the
@@ -345,6 +360,7 @@ class _ScriptedEngine implements GenAiWorkerEngine {
         onnxImagesKey,
       ).length;
     }
+    _context.started(turn.sessionId, 0);
     _pending[turn.sessionId] = images.length;
     if (_generators.add(turn.sessionId)) {
       if (guidance != null) _log('guidance:${turn.sessionId}:$guidance');
@@ -412,7 +428,11 @@ class _ScriptedEngine implements GenAiWorkerEngine {
       generated++;
     }
     if (script?['echoSystem'] == true) {
-      emit('[system=${turn.systemInstruction}]');
+      final system = [
+        for (final message in _context.history(turn.sessionId))
+          if (message['role'] == 'system') message['content'],
+      ];
+      emit('[system=${system.isEmpty ? null : system.join('|')}]');
       generated++;
     }
     if (script?['echoSeed'] == true) {
@@ -536,6 +556,7 @@ class _ScriptedEngine implements GenAiWorkerEngine {
 
   @override
   void resetGenerator({int? sessionId}) {
+    _context.forget(sessionId);
     _turns.remove(sessionId);
     _held.remove(sessionId);
     _generators.remove(sessionId);

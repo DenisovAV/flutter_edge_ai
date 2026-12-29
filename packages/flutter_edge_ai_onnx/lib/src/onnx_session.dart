@@ -119,7 +119,9 @@ base class OnnxSession extends InferenceModelSession {
   /// tells the worker to (re)create the generator and, if set, send
   /// [systemInstruction] as the `system` role. Later turns rely on the
   /// persistent generator's KV cache, same posture as every other
-  /// raw-mode (SDK-owns-history) engine.
+  /// raw-mode (SDK-owns-history) engine; a [GenAiFfiClient]'s worker also
+  /// starts a session whose first turn it never ran on the next turn it
+  /// gets (`SessionTurns.startsSession`).
   bool _isFirstTurn = true;
 
   /// How many turns [_drainTurn] has taken: a first turn the worker never
@@ -207,9 +209,12 @@ base class OnnxSession extends InferenceModelSession {
   /// [unsent] is for a turn the worker never ran (stopped while it waited,
   /// a closed session or client, a dead worker): when the turn was the
   /// first and no later turn has been taken since, the next turn is the
-  /// first again, with the system instruction. A later turn taken before
-  /// the report went out as a continuation, without the system
-  /// instruction, and the session goes on from it.
+  /// first again. A later turn taken before the report went out as a
+  /// continuation; with a [GenAiFfiClient], whose turns all carry the system
+  /// instruction, the worker starts the session on it, the system
+  /// instruction in its context once, and the session goes on from it (with
+  /// any other client that turn runs without the system instruction). A
+  /// later turn the worker never ran changes nothing.
   /// Nothing staged is put back: core's chat replays a taken-back turn
   /// into a new session.
   ({
@@ -244,7 +249,13 @@ base class OnnxSession extends InferenceModelSession {
       // generator with an empty KV cache, so a `_isFirstTurn`-only gate
       // silently drops the system prompt for the rest of the conversation
       // the first time the turn is interrupted (see `_forceResetOnNextTurn`).
-      systemInstruction: startFresh ? systemInstruction : null,
+      // [GenAiFfiClient] gets it on every turn: its worker puts it in the
+      // context once, on the turn that starts the session there, which is
+      // not this turn's flag alone when an earlier first turn never reached
+      // it (see [unsent] below).
+      systemInstruction: startFresh || client is GenAiFfiClient
+          ? systemInstruction
+          : null,
       isFirstTurn: startFresh,
       maxOutputTokens: maxOutputTokens,
       searchOptions: onnxSearchOptions(
@@ -333,6 +344,13 @@ base class OnnxSession extends InferenceModelSession {
   /// The turn is sent when this is called, as core's chat and structured
   /// session expect; listen to [EngineTurn.text] right away. A text never
   /// listened to cannot stop the turn, which then decodes to its end.
+  ///
+  /// Turns of one session may overlap: each is queued behind the last, and
+  /// a first turn the worker never runs (stopped while it waits) leaves the
+  /// session to the next turn the worker gets, which a [GenAiFfiClient]'s
+  /// worker starts with the system instruction, whether it was started
+  /// before or after that report. With any other client a turn started
+  /// before the report runs without it.
   @override
   EngineTurn startTurn() {
     _assertNotClosed();

@@ -352,6 +352,9 @@ void checkSttContainerType(String path, SttModelType type) {
 /// profile and never reads them: `sample_rate_hz`, `input_milliseconds`,
 /// and in `log_mel_spectrogram_config` only `n_fft`, `n_mels`, `n_frames`
 /// and `hop_length`, each the profile's (any other field set is refused).
+/// `vocab_size` and `blank_token_id` are not checked: the vocabulary is the
+/// installed tokenizer's, which the prompt check ties to the model, and the
+/// blank token is CTC's (Parakeet), not Whisper's.
 @visibleForTesting
 void checkSttContainerModel(
   String path,
@@ -452,9 +455,9 @@ void checkSttContainerTokens(
       final i = languagePromptIndex!;
       _refuse(
         path,
-        'its metadata starts decoding in language token ${start[i]}, STT in '
-        'the recognizer\'s language, ${promptIds[i]} (<|en|>) unless set: '
-        'STT loads English Whisper containers only',
+        'its metadata starts decoding in language token ${start[i]}; a '
+        'container\'s default language must be <|en|> (${promptIds[i]}), the '
+        'language STT starts in unless the recognizer sets one',
       );
     }
     if (differ.isNotEmpty) {
@@ -500,8 +503,9 @@ void checkSttContainerTokens(
 /// container that moved, as iOS's does on an update), directories without a
 /// `source` and `.partial` files untouched for an hour. The copy is written
 /// under a unique name on another isolate, hashing the section as it is
-/// read, synced to disk, hashed again from the disk, and renamed into place
-/// only when the two match; a `verified` file then records its sha256,
+/// read, synced to disk, read back and hashed again (this catches a partial
+/// changed before the rename, not a disk that lies about a sync), and
+/// renamed into place only when the two match; a `verified` file then records its sha256,
 /// length and modification time, and a later load reuses the copy only
 /// while those are unchanged. A copy whose container is gone stays until
 /// any container loads, or the OS clears the cache.
@@ -590,7 +594,12 @@ Future<String> resolveSttModelPath({
         );
       }
       await partial.rename(copy.path);
-      await _recordCopy(dir, copy, digest);
+      try {
+        await _recordCopy(dir, copy, digest);
+      } on FileSystemException {
+        // The copy is in place and checked: it loads now, and without the
+        // record the next load writes it again.
+      }
     } on FileSystemException catch (e) {
       // A full disk, or (Windows) another writer's copy open under that
       // name: that writer's copy is used when it checks.
@@ -721,7 +730,10 @@ final class _DigestSink implements Sink<Digest> {
 /// Whether [copy] is a checked copy of [section]: its `verified` record
 /// exists, names the section's length, and the copy's length and
 /// modification time are the recorded ones (a copy written to after its
-/// check, in part or whole, is not reused).
+/// check, in part or whole, is not reused). On a file system whose
+/// modification times are coarse (1-2 s on HFS+ and FAT) a same-size write
+/// within that interval is not seen; app cache directories are on APFS,
+/// ext4, f2fs or NTFS.
 Future<bool> _isCopy(File copy, BundleSection section) async {
   final FileStat stat;
   final List<String> record;
@@ -731,7 +743,9 @@ Future<bool> _isCopy(File copy, BundleSection section) async {
     record = (await File(
       '${copy.parent.path}/$_verifiedFile',
     ).readAsString()).split('\n');
-  } on PathNotFoundException {
+  } on FileSystemException {
+    // No record, or one that cannot be read (bad bytes, no permission):
+    // the copy is written again, and so is its record.
     return false;
   }
   if (record.length < 3 || record[0].length != 64) return false;
@@ -766,7 +780,12 @@ Future<void> _sweepCopies(Directory current, File container) async {
           continue;
         }
         final source = File('${entity.path}/$_sourceFile');
-        final from = await source.exists() ? await source.readAsString() : '';
+        var from = '';
+        try {
+          from = await source.readAsString();
+        } on FileSystemException {
+          // None, or unreadable (bad bytes, no permission): no source.
+        }
         final bool delete;
         if (from.isEmpty || !File(from).isAbsolute) {
           delete = await _untouchedFor(entity, _staleAge);

@@ -502,8 +502,8 @@ void main() {
           ),
         ),
         refusedWith(
-          'starts decoding in language token 50261, STT in the recognizer\'s '
-          'language, 50259 (<|en|>) unless set',
+          'starts decoding in language token 50261; a container\'s default '
+          'language must be <|en|> (50259)',
         ),
       );
       // The language and another slot: the tokenizer is not this model's.
@@ -601,13 +601,20 @@ void main() {
       afterCopy: afterCopy,
     );
 
-    /// Overwrites part of [file] in place, as a corrupting writer would,
-    /// after the clock has moved on.
+    /// Writes [bytes] over [file], as a corrupting writer would, and moves
+    /// its modification time a second on: a coarse mtime clock (4-10 ms on
+    /// older Linux tmpfs) could otherwise stamp the same time as the check.
+    Future<void> rewrite(String file, List<int> bytes) async {
+      final before = await File(file).lastModified();
+      await File(file).writeAsBytes(bytes);
+      await File(file).setLastModified(before.add(const Duration(seconds: 1)));
+    }
+
+    /// Overwrites part of [file] in place.
     Future<void> overwrite(String file, int at, List<int> with_) async {
-      await Future<void>.delayed(const Duration(milliseconds: 5));
       final bytes = await File(file).readAsBytes();
       bytes.setRange(at, at + with_.length, with_);
-      await File(file).writeAsBytes(bytes);
+      await rewrite(file, bytes);
     }
 
     /// Makes everything in [dir] look untouched for two hours.
@@ -770,6 +777,37 @@ void main() {
       expect(await File(copy).lastModified(), isNot(modified));
     });
 
+    test('an unreadable verified record is rewritten', () async {
+      final copy = await resolve();
+      final record = File('${File(copy).parent.path}/verified');
+      await record.writeAsBytes([0xff, 0xfe, 0xfd]); // not UTF-8
+      expect(await resolve(), copy);
+      expect(record.readAsLinesSync().first, hasLength(64));
+    });
+
+    test('a record that cannot be written leaves a usable copy', () async {
+      // A directory where the record goes: its rename fails.
+      final resolved = await resolve(
+        afterCopy: (partial) => Directory(
+          '${partial.parent.path}/verified/x',
+        ).create(recursive: true),
+      );
+      expect(await File(resolved).readAsBytes(), bytes.sublist(128, 256));
+    });
+
+    test(
+      'a directory whose source cannot be read counts as without one',
+      () async {
+        final copy = await resolve();
+        final stt = File(copy).parent.parent.path;
+        final bad = await Directory('$stt/3333-x-y').create();
+        await File('${bad.path}/source').writeAsBytes([0xff, 0xfe]);
+        await age(bad);
+        await resolve();
+        expect(bad.existsSync(), isFalse);
+      },
+    );
+
     test('a copy that does not hash as the section is refused', () async {
       await expectLater(
         resolve(afterCopy: (partial) => overwrite(partial.path, 64, [0xee])),
@@ -797,23 +835,23 @@ void main() {
     test('rewrites a copy of the right length but other bytes', () async {
       final copy = await resolve();
       // A copy whose blocks never reached the disk: zeros, right length.
-      await File(copy).writeAsBytes(Uint8List(128));
+      await rewrite(copy, Uint8List(128));
       expect(await resolve(), copy);
       expect(await File(copy).readAsBytes(), bytes.sublist(128, 256));
       // Right tail, the head never written (no TFL3 identifier).
       final headless = bytes.sublist(128, 256)..fillRange(0, 8, 0);
-      await File(copy).writeAsBytes(headless);
+      await rewrite(copy, headless);
       expect(await resolve(), copy);
       expect(await File(copy).readAsBytes(), bytes.sublist(128, 256));
       // Right identifier, wrong tail.
       final bad = bytes.sublist(128, 256)..[127] ^= 0xff;
-      await File(copy).writeAsBytes(bad);
+      await rewrite(copy, bad);
       expect(await resolve(), copy);
       expect(await File(copy).readAsBytes(), bytes.sublist(128, 256));
     });
 
     test('rewrites a large copy whose head was never written', () async {
-      // Past the 4 KiB tail compare: only the TFL3 identifier tells.
+      // A large section: the head written over, the rest the section's.
       final big = Uint8List(16384);
       for (var i = 0; i < big.length; i++) {
         big[i] = i * 7;
@@ -828,13 +866,11 @@ void main() {
       final copy = await resolve(bundle: bundle);
       final good = big.sublist(4096, 12288);
       expect(await File(copy).readAsBytes(), good);
-      await File(
-        copy,
-      ).writeAsBytes(Uint8List.fromList(good)..fillRange(0, 8, 0));
+      await rewrite(copy, Uint8List.fromList(good)..fillRange(0, 8, 0));
       expect(await resolve(bundle: bundle), copy);
       expect(await File(copy).readAsBytes(), good);
-      // TFL3 in place, another root offset: only the 8-byte compare tells.
-      await File(copy).writeAsBytes(Uint8List.fromList(good)..[0] ^= 0xff);
+      // TFL3 in place, another root offset.
+      await rewrite(copy, Uint8List.fromList(good)..[0] ^= 0xff);
       expect(await resolve(bundle: bundle), copy);
       expect(await File(copy).readAsBytes(), good);
     });

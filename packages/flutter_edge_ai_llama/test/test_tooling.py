@@ -608,7 +608,7 @@ const data = JSON.parse(fs.readFileSync(0, 'utf8'));
     def test_round4_storage_helper_matches_owned_core_copy(self):
         package = validate_web_build.PACKAGE
         helper = (package / "example/web/cache_api.js").read_bytes()
-        self.assertEqual(hashlib.sha256(helper).hexdigest(), "d8dfa05a42a3e2f97f87761673874de718315c16e588d4b5afad2ee4f604113f")
+        self.assertEqual(hashlib.sha256(helper).hexdigest(), "58381ca1fca80cab8139112068cef67d116b81531286d3529d10a05c4a754ca0")
         core = package.parent / "flutter_edge_ai/web/cache_api.js"
         if core.is_file(): self.assertEqual(helper, core.read_bytes())
 

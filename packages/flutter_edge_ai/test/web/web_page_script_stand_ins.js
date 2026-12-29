@@ -8,11 +8,6 @@
 window.cacheHas = async function(cacheName, url) {
   return !!(await (await caches.open(cacheName)).match(url));
 };
-window.cacheGetBlobUrl = async function(cacheName, url) {
-  const response = await (await caches.open(cacheName)).match(url);
-  if (!response) return null;
-  return URL.createObjectURL(await response.blob());
-};
 window.cacheDelete = async function(cacheName, url) {
   return (await caches.open(cacheName)).delete(url);
 };

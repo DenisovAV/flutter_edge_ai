@@ -1,5 +1,5 @@
 ## 2.9.7
-- A web model in the Cache API loads right after Chrome starts: no in-memory copy.
+- A Cache API web model near 500 MiB or larger loads right after Chrome starts.
 - A chat reads tool calls from a `RawSdkResponseSession` whenever the engine renders the tools.
 - `InferenceChat.clearHistory` on a closed chat throws `StateError` and leaves no session open.
 - DeepSeek tool calls with arguments in a code fence run the function the model called (#1066).

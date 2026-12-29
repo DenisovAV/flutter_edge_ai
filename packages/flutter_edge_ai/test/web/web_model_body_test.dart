@@ -14,9 +14,10 @@
 // test page's Chrome runs as a guest profile whose blob and Cache API storage
 // live in memory and refuse 1.1 GiB (`blob:` fetch: "Failed to fetch"; Blob
 // read: NotReadableError, under dart2js and dart2wasm alike). Storing a large
-// model is the drive test's part (`litertlm_web_test.dart`). The blob URL of
-// a cached model is read from the Cache API by core itself, so it is checked
-// on this page, which loads no `cache_api.js`. Run under both compilers:
+// model in the Cache API is the drive test's part (`web_eg2_test.dart`, the
+// 523 MB EmbeddingGemma 2 440m). The blob URL of a cached model is read from
+// the Cache API by core itself, so it is checked on this page, which loads
+// no `cache_api.js`. Run under both compilers:
 //   flutter test test/web/web_model_body_test.dart --platform chrome
 //   flutter test test/web/web_model_body_test.dart --platform chrome --wasm
 // The body over the dart2wasm limit moves 1.1 GiB through the browser: about
@@ -26,6 +27,7 @@
 @TestOn('browser')
 library;
 
+import 'dart:async';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
@@ -36,6 +38,7 @@ import 'package:flutter_edge_ai/src/infrastructure/web_cache_interop_stub.dart'
 import 'package:flutter_edge_ai/src/infrastructure/web_cache_service.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_file_system_service.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_js_interop.dart';
+import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -126,6 +129,57 @@ String _serve(List<Uint8List> parts) {
   final url = _createObjectUrl(blob).toDart;
   addTearDown(() => _revokeObjectUrl(url.toJS));
   return url;
+}
+
+/// Counts, until the test ends, the page's calls that would copy a body into
+/// a `Blob` built from bytes (`Response.prototype.arrayBuffer`, `new Blob`)
+/// and `Response.prototype.blob`. [blobResult], when given, is what
+/// `Response.prototype.blob` resolves to instead of the body.
+_CopySpy _spyOnCopies({String? blobResult}) {
+  final spy = globalContext.callMethod<JSObject>(
+    'eval'.toJS,
+    '''
+    (() => {
+      const counts = { arrayBuffer: 0, newBlob: 0, blob: 0 };
+      const P = Response.prototype;
+      const arrayBuffer = P.arrayBuffer, blob = P.blob, Blob0 = window.Blob;
+      P.arrayBuffer = function () { counts.arrayBuffer++; return arrayBuffer.call(this); };
+      P.blob = function () {
+        counts.blob++;
+        return ${blobResult ?? 'blob.call(this)'};
+      };
+      window.Blob = function (...args) { counts.newBlob++; return new Blob0(...args); };
+      window.Blob.prototype = Blob0.prototype;
+      counts.restore = () => { P.arrayBuffer = arrayBuffer; P.blob = blob; window.Blob = Blob0; };
+      return counts;
+    })()
+    '''
+        .toJS,
+  );
+  final copySpy = spy as _CopySpy;
+  addTearDown(copySpy.restore);
+  return copySpy;
+}
+
+extension type _CopySpy._(JSObject _) implements JSObject {
+  external int get arrayBuffer;
+  external int get newBlob;
+  external int get blob;
+  @JS('restore')
+  external void _restore();
+  void restore() => _restore();
+}
+
+/// Runs [body], returning what it printed.
+Future<(T, List<String>)> _printed<T>(Future<T> Function() body) async {
+  final lines = <String>[];
+  final result = await runZoned(
+    body,
+    zoneSpecification: ZoneSpecification(
+      print: (_, _, _, line) => lines.add(line),
+    ),
+  );
+  return (result, lines);
 }
 
 /// Reads [body] to its end, as the Cache API would.
@@ -371,23 +425,86 @@ void main() {
       final bytes = _pattern(256 * 1024);
       await cacheService.cacheModel(cacheKey, WebModelBody.ofBytes(bytes));
 
-      final url = await WebCacheInterop().getBlobUrl(
-        WebCacheService.cacheName,
-        cacheKey,
+      final spy = _spyOnCopies();
+      final (url, printed) = await _printed(
+        () => WebCacheInterop().getBlobUrl(WebCacheService.cacheName, cacheKey),
       );
+      spy.restore();
 
+      // The entry's own body, never a copy built from its bytes: a copy needs
+      // the whole model in Chrome's blob memory (500 MiB right after start).
+      expect(spy.blob, 1);
+      expect(spy.arrayBuffer, 0);
+      expect(spy.newBlob, 0);
+      expect(printed, isEmpty);
       expect(url, startsWith('blob:'));
       addTearDown(() => _revokeObjectUrl(url!.toJS));
       expect(await _readAll(await WebJsInterop().fetchBody(url!)), bytes);
     });
 
-    test('a model the cache does not hold has no blob URL', () async {
-      await service(enableCache: true);
+    test(
+      'a model the cache does not hold has no blob URL and no warning',
+      () async {
+        await service(enableCache: true);
 
-      expect(
-        await WebCacheInterop().getBlobUrl(WebCacheService.cacheName, cacheKey),
-        isNull,
+        final (url, printed) = await _printed(
+          () =>
+              WebCacheInterop().getBlobUrl(WebCacheService.cacheName, cacheKey),
+        );
+
+        expect(url, isNull);
+        expect(printed, isEmpty);
+      },
+    );
+
+    test('an entry whose body cannot be read to its end is not cached, '
+        'with a warning in every build', () async {
+      final (cacheService, _) = await service(enableCache: true);
+      await cacheService.cacheModel(
+        cacheKey,
+        WebModelBody.ofBytes(_pattern(4096)),
       );
+      // What Chrome gives for a damaged entry: its body fails at the end of
+      // the read ("TypeError: network error", measured on Chrome 159).
+      _spyOnCopies(
+        blobResult: '''Promise.resolve({ stream: () => new ReadableStream({
+          start(c) { c.enqueue(new Uint8Array(8)); },
+          pull(c) { c.error(new TypeError('network error')); },
+        }) })''',
+      );
+
+      // The debug log is off: the warning is printed whatever it says, so a
+      // release build, where that log is compiled out, prints it too.
+      final level = edgeAiLogLevel;
+      edgeAiLogLevel = EdgeAiLogLevel.none;
+      addTearDown(() => edgeAiLogLevel = level);
+      final (url, printed) = await _printed(
+        () => WebCacheInterop().getBlobUrl(WebCacheService.cacheName, cacheKey),
+      );
+
+      expect(url, isNull);
+      expect(printed, hasLength(1));
+      expect(printed.single, contains('WARNING'));
+      expect(printed.single, contains(cacheKey));
+      expect(printed.single, contains('network error'));
+    });
+
+    test('without the cache a download becomes a Blob from its stream, '
+        'never one built from its bytes', () async {
+      await service(enableCache: false);
+      final bytes = _pattern(64 * 1024);
+      final body = await WebJsInterop().fetchBody(_serve([bytes]));
+
+      final spy = _spyOnCopies();
+      final url = await WebCacheInterop().createBlobUrl(body);
+      spy.restore();
+
+      // Chrome holds a Blob built from bytes, not one built from a stream,
+      // to 500 MiB until it has computed its storage limits.
+      expect(spy.arrayBuffer, 0);
+      expect(spy.newBlob, 0);
+      addTearDown(() => _revokeObjectUrl(url.toJS));
+      expect(await _readAll(await WebJsInterop().fetchBody(url)), bytes);
     });
 
     test('a body from Dart bytes is cached too', () async {

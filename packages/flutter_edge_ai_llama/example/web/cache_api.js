@@ -24,6 +24,9 @@ window.cacheHas = async function(cacheName, url) {
 
 /**
  * Get blob URL from cached data
+ *
+ * flutter_edge_ai 2.9.8 and later read the Cache API themselves and no
+ * longer call this; it stays for older releases that load this file.
  * @param {string} cacheName - Name of the cache
  * @param {string} url - URL to retrieve
  * @returns {Promise<string|null>} Blob URL or null if not found/error
@@ -38,11 +41,17 @@ window.cacheGetBlobUrl = async function(cacheName, url) {
       return null;
     }
 
-    // The entry's own body: Chrome keeps it as a reference to the cache entry
-    // on disk, so nothing is copied. A copy into a new Blob needs the whole
-    // model in blob memory, which right after a cold start is 500 MiB with no
-    // disk (Chrome 159): a larger model was refused and failed to load.
+    // The entry's own body, not a copy: in Chrome 159 a reference to the
+    // cache entry on disk. A copy into a new Blob needs the whole model in
+    // Chrome's blob memory, which right after a cold start is 500 MiB with no
+    // disk: a 523 MB model on a page holding ~2 MiB of other blobs was
+    // refused and failed to load.
     const blob = await response.blob();
+
+    // Read to its end, as the copy did: Chrome checks the entry's checksum
+    // only then, so a damaged entry is null here rather than a failed load.
+    const reader = blob.stream().getReader();
+    while (!(await reader.read()).done) {}
 
     // Create blob URL
     const blobUrl = URL.createObjectURL(blob);

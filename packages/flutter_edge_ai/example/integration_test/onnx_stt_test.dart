@@ -7,7 +7,7 @@
 // Staged under `onnx_stt/` in the app's Documents (macOS:
 // ~/Library/Containers/<bundle id>/Data/Documents/onnx_stt):
 //   cpu/      a CPU export folder (litetune `cpu-*`)
-//   webgpu/   a WebGPU export folder (litetune `webgpu-*`), optional
+//   webgpu/   a WebGPU export folder (litetune `webgpu-*`)
 //   clips/    the clips the references name
 //   cpu.json, webgpu.json
 //             {row id: {"audio": "clips/<file>.wav", "text": <transcript>}}:
@@ -15,7 +15,7 @@
 //             litetune's decode; every row must come out equal
 // ONNX_STT_DIR names another root (an app run with the sandbox off).
 // ONNX_STT_LANGUAGE (default en) is the references' language. A folder not
-// staged is skipped with the reason, unless ONNX_STT_REQUIRE_STAGED=true.
+// staged fails its test.
 //
 //   flutter test integration_test/onnx_stt_test.dart -d macos \
 //     --dart-define=ONNX_STT_LANGUAGE=sw
@@ -34,7 +34,6 @@ const _language = String.fromEnvironment(
   'ONNX_STT_LANGUAGE',
   defaultValue: 'en',
 );
-const _requireStaged = bool.fromEnvironment('ONNX_STT_REQUIRE_STAGED');
 const _dir = String.fromEnvironment('ONNX_STT_DIR');
 
 void _say(String line) {
@@ -55,9 +54,9 @@ Uint8List _pcmOf(Uint8List wav) {
   throw StateError('no data chunk');
 }
 
-/// The staged root, or null (the test marked skipped) when [name]'s folder
-/// or reference is missing.
-Future<String?> _staged(String name) async {
+/// The staged root; a missing folder or reference fails the test, so a run
+/// with nothing staged never reads as passed.
+Future<String> _staged(String name) async {
   final root = _dir.isNotEmpty
       ? _dir
       : '${(await getApplicationDocumentsDirectory()).path}/onnx_stt';
@@ -65,10 +64,8 @@ Future<String?> _staged(String name) async {
     '$root/$name/genai_config.json',
     '$root/$name.json',
   ].where((path) => !File(path).existsSync()).toList();
-  if (missing.isEmpty) return root;
-  if (_requireStaged) fail('not staged: $missing');
-  markTestSkipped('not staged: $missing; see the file header');
-  return null;
+  if (missing.isNotEmpty) fail('not staged: $missing; see the file header');
+  return root;
 }
 
 Future<void> _run(
@@ -77,7 +74,6 @@ Future<void> _run(
   required bool backendFallback,
 }) async {
   final root = await _staged(name);
-  if (root == null) return;
   await FlutterEdgeAi.initialize(
     sttBackends: [
       OnnxSttBackend(backendFallback: backendFallback),

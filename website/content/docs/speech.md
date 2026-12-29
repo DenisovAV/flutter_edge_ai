@@ -167,7 +167,8 @@ load; an export whose KV outputs are out of order fails at the first
 transcription. The `.litertlm` container litert-torch writes beside it loads
 too, and so do litert-community's `whisper_tiny_30s_i8*.litertlm`: its model
 section is copied once to the app's cache and reused, its metadata must say
-Whisper and match the prompt tokens, and `tokenizer.json` is still installed
+Whisper with STT's input settings (16 kHz, 30 s, 80 mel bins) and the English
+prompt, and `tokenizer.json` is still installed
 beside it (run on Linux x64 CPU and GPU and the Adreno 616 phone, CPU and GPU).
 For Whisper tiny and base f32 the stateful export gave the catalog
 file's tokens on Linux x64 CPU and GPU (Vulkan), macOS CPU and Metal, the iOS

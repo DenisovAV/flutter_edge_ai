@@ -34,8 +34,8 @@ were taken on `native-v0.20.1-a` unless they say otherwise.
   kept with `--keep_temporary_files`), and so does a Whisper `.litertlm`
   container (litert-torch's `model.litertlm`, litert-community's
   `whisper_tiny_30s_i8*.litertlm`): its model section is copied once to the
-  app's cache, its metadata must say Whisper and match the prompt tokens, and
-  it still needs `tokenizer.json` (run on Linux x64 CPU and GPU and the
+  app's cache, its metadata must say Whisper with STT's input settings and the
+  English prompt, and it still needs `tokenizer.json` (run on Linux x64 CPU and GPU and the
   Adreno 616 phone, CPU and GPU).
 - **TTS** works end-to-end for **Matcha** (`litert-community/Matcha-TTS`, 22050 Hz
   — a 3-graph LiteRT pipeline: encoder → CFM decoder → HiFi-GAN vocoder,

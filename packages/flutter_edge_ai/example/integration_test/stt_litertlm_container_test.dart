@@ -1,7 +1,7 @@
 // On-device check of Whisper `.litertlm` containers through the public STT
 // API: the container's graph is copied once to the app's cache and
 // transcribes the bundled clip; a second load reuses the copy; a container
-// installed as another model type is refused naming its metadata.
+// installed as another model type is refused: only Whisper containers load.
 //
 // The files are not downloaded by the test. STT_STATEFUL_DIR names a
 // directory the app can read (on Android /data/local/tmp/...) with
@@ -142,7 +142,10 @@ void main() {
       isA<ArgumentError>().having(
         (e) => e.message,
         'message',
-        contains('its metadata says whisper, but it is installed as moonshine'),
+        contains(
+          'STT loads Whisper .litertlm containers only, and this one is '
+          'installed as moonshine',
+        ),
       ),
     );
   }, timeout: const Timeout(Duration(minutes: 5)));

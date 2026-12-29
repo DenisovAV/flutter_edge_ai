@@ -4,19 +4,22 @@
 // `TFLiteModel` section (`tf_lite_encoder_decoder`), byte for byte the
 // `asr_model.tflite` the export leaves with `--keep_temporary_files=True`.
 //
-// LiteRT opens a model by path only (`LiteRtCreateModelFromFile`, no
-// offset), so the graph section is copied once into the app's cache
-// directory and that copy is what STT loads. The tokenizer is still the
-// installed `tokenizer.json`: core installs one with every STT model.
+// LiteRT can open a model from a file, a buffer or a file descriptor, but
+// the bindings STT uses bind only `LiteRtCreateModelFromFile` (no offset),
+// so the graph section is copied once into the app's cache directory and
+// that copy is what STT loads. The tokenizer is still the installed
+// `tokenizer.json`: core installs one with every STT model. Whisper only:
+// a container's metadata must describe what STT's Whisper pipeline runs.
 // Not exported.
 library;
 
 import 'dart:convert' show jsonDecode, utf8;
 import 'dart:io';
+import 'dart:isolate' show Isolate;
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart' show sha256;
+import 'package:crypto/crypto.dart' show Digest, sha256;
 import 'package:flutter_edge_ai/engine.dart' show SttModelType;
 import 'package:litertlm_dart/litertlm_dart.dart'
     show BundleInfo, BundleSection, LiteRtLmBundleException, readBundleInfo;
@@ -43,6 +46,9 @@ final class SttContainerMetadata {
     this.stopTokenId,
     this.skipUntilTokenId,
     this.statefullyAfter,
+    this.sampleRateHz,
+    this.inputMilliseconds,
+    this.logMelFields = const {},
   });
 
   /// The field number set in the `asr_model_type` oneof
@@ -62,7 +68,38 @@ final class SttContainerMetadata {
   /// `decode_statefully_after`: the decoder runs statefully after this many
   /// tokens (1 in litert-torch's stateful Whisper export: one token a run).
   final int? statefullyAfter;
+
+  /// `sample_rate_hz`.
+  final int? sampleRateHz;
+
+  /// `input_milliseconds`: the encoder's input window.
+  final int? inputMilliseconds;
+
+  /// The fields set in `log_mel_spectrogram_config`, by field number: the
+  /// value of a varint field, null for a field of another wire type (the
+  /// float and enum fields' values are not needed, only that they are set).
+  final Map<int, int?> logMelFields;
 }
+
+/// `LogMelSpectrogramConfig`'s field names, for refusals.
+const Map<int, String> _logMelFieldNames = {
+  1: 'n_fft',
+  2: 'n_mels',
+  3: 'n_frames',
+  4: 'fft_length',
+  5: 'input_scale',
+  6: 'preemphasis',
+  7: 'mel_low_hz',
+  8: 'mel_high_hz',
+  9: 'mel_floor',
+  10: 'normalize_mel',
+  11: 'add_floor_to_mel_before_log',
+  12: 'transpose',
+  13: 'norm_type',
+  14: 'hop_length',
+  15: 'slaney_mel',
+  16: 'power_spectrum',
+};
 
 /// `Speech2TextModelType`'s oneof field number for each [SttModelType].
 int _modelTypeField(SttModelType type) => switch (type) {
@@ -88,6 +125,9 @@ SttContainerMetadata parseSttContainerMetadata(Uint8List bytes) {
   int? stop;
   int? skipUntil;
   int? statefullyAfter;
+  int? sampleRate;
+  int? inputMs;
+  final logMel = <int, int?>{};
   final start = <int>[];
   final reader = _ProtoReader(bytes);
   while (!reader.done) {
@@ -101,6 +141,22 @@ SttContainerMetadata parseSttContainerMetadata(Uint8List bytes) {
           final typeKey = type.varint();
           modelType = typeKey >> 3;
           type.skip(typeKey & 7);
+        }
+      case (2, 0):
+        sampleRate = reader.varint();
+      case (3, 0):
+        inputMs = reader.varint();
+      case (4, 2):
+        final config = _ProtoReader(reader.bytes());
+        while (!config.done) {
+          final configKey = config.varint();
+          final configWire = configKey & 7;
+          if (configWire == 0) {
+            logMel[configKey >> 3] = config.varint();
+          } else {
+            logMel[configKey >> 3] = null;
+            config.skip(configWire);
+          }
         }
       case (5, 0):
         start.add(reader.varint());
@@ -125,6 +181,9 @@ SttContainerMetadata parseSttContainerMetadata(Uint8List bytes) {
     stopTokenId: stop,
     skipUntilTokenId: skipUntil,
     statefullyAfter: statefullyAfter,
+    sampleRateHz: sampleRate,
+    inputMilliseconds: inputMs,
+    logMelFields: Map.unmodifiable(logMel),
   );
 }
 
@@ -151,7 +210,9 @@ final class _ProtoReader {
 
   Uint8List bytes() {
     final length = varint();
-    if (length < 0 || _at + length > _bytes.length) {
+    // `length > _bytes.length - _at`, not `_at + length > …`: a varint near
+    // 2^63 wraps the sum negative.
+    if (length < 0 || length > _bytes.length - _at) {
       throw const FormatException(
         'Speech2TextMetadata: a field runs past the end',
       );
@@ -177,7 +238,7 @@ final class _ProtoReader {
   }
 
   void _advance(int count) {
-    if (_at + count > _bytes.length) {
+    if (count > _bytes.length - _at) {
       throw const FormatException(
         'Speech2TextMetadata: a field runs past the end',
       );
@@ -195,8 +256,9 @@ Never _refuse(String path, String why) =>
 
 /// Checks a container's header, before any section is read: the file holds
 /// every section it lists, one `TFLiteModel` section of type
-/// [sttContainerGraphType] not compiled for an NPU, and one
-/// `AsrMetadataProto` section. Returns those two. Every refusal is an
+/// [sttContainerGraphType] not compiled for an NPU, no `TFLiteWeights`
+/// section (weights outside the graph, which the copy would leave behind),
+/// and one `AsrMetadataProto` section. Returns those two. Every refusal is an
 /// [ArgumentError] naming [path].
 @visibleForTesting
 ({BundleSection graph, BundleSection metadata}) checkSttContainerHeader(
@@ -237,6 +299,14 @@ Never _refuse(String path, String why) =>
       'builds as bare .tflite files only',
     );
   }
+  final weights = info.sections.where((s) => s.dataType == 'TFLiteWeights');
+  if (weights.isNotEmpty) {
+    _refuse(
+      path,
+      'it holds ${weights.length} TFLiteWeights section(s): STT loads a graph '
+      'that carries its own weights',
+    );
+  }
   final metadata = [
     for (final section in info.sections)
       if (section.dataType == 'AsrMetadataProto') section,
@@ -261,16 +331,35 @@ Never _refuse(String path, String why) =>
   return (graph: graph, metadata: section);
 }
 
+/// Refuses a container installed as anything but Whisper: the only
+/// speech container this package has run. Checked before the file is read.
+@visibleForTesting
+void checkSttContainerType(String path, SttModelType type) {
+  if (type != SttModelType.whisper) {
+    _refuse(
+      path,
+      'STT loads Whisper .litertlm containers only, and this one is installed '
+      'as ${type.name}; install that model\'s bare .tflite instead',
+    );
+  }
+}
+
 /// Checks what the metadata says about the model against what it is
-/// installed as, before the tokenizer is read: the model type, and the two
+/// installed as, before the tokenizer is read: the model type; the two
 /// decode fields this package has run (`decode_statefully_after` 1 or
-/// unset, no `decode_skip_until_token_id`).
+/// unset, no `decode_skip_until_token_id`); and the input fields, which
+/// must be unset or [profile]'s, because STT computes the input from the
+/// profile and never reads them: `sample_rate_hz`, `input_milliseconds`,
+/// and in `log_mel_spectrogram_config` only `n_fft`, `n_mels`, `n_frames`
+/// and `hop_length`, each the profile's (any other field set is refused).
 @visibleForTesting
 void checkSttContainerModel(
   String path,
   SttContainerMetadata metadata,
   SttModelType type,
+  SttModelProfile profile,
 ) {
+  checkSttContainerType(path, type);
   final field = metadata.modelTypeField;
   if (field == null) {
     _refuse(path, 'its metadata does not say which model it is');
@@ -295,12 +384,52 @@ void checkSttContainerModel(
       'its metadata skips output until token $id, which STT does not do',
     );
   }
+  void same(String name, int value, int? expected) {
+    if (value != expected) {
+      _refuse(
+        path,
+        'its metadata has $name $value, but STT\'s ${type.name} input has '
+        '${expected ?? 'none'}',
+      );
+    }
+  }
+
+  if (metadata.sampleRateHz case final hz?) {
+    same('sample_rate_hz', hz, profile.sampleRate);
+  }
+  if (metadata.inputMilliseconds case final ms?) {
+    same(
+      'input_milliseconds',
+      ms,
+      profile.windowSamples * 1000 ~/ profile.sampleRate,
+    );
+  }
+  final expected = <int, int?>{
+    1: profile.nFft,
+    2: profile.nMels,
+    3: profile.melFrames,
+    14: profile.hopLength,
+  };
+  for (final MapEntry(key: number, :value) in metadata.logMelFields.entries) {
+    final name = _logMelFieldNames[number] ?? 'field $number';
+    if (!expected.containsKey(number) || value == null) {
+      _refuse(
+        path,
+        'its log_mel_spectrogram_config sets $name, which STT does not read: '
+        'its ${type.name} input is computed from n_fft, n_mels, n_frames and '
+        'hop_length only',
+      );
+    }
+    same('log_mel_spectrogram_config $name', value, expected[number]);
+  }
 }
 
 /// Checks the metadata's prompt and stop token against the profile's,
 /// resolved with the installed tokenizer: [promptIds] and [eosId]. The
-/// prompt's language slot ([SttModelProfile.languagePromptIndex]) is not
-/// compared, since STT replaces it per transcription.
+/// language slot ([SttModelProfile.languagePromptIndex]) is compared too:
+/// STT starts a transcription in the recognizer's language, English unless
+/// set, so a container whose prompt names another language is refused
+/// rather than silently transcribed as English.
 @visibleForTesting
 void checkSttContainerTokens(
   String path,
@@ -312,17 +441,28 @@ void checkSttContainerTokens(
 }) {
   final start = metadata.startTokenIds;
   if (start.isNotEmpty) {
-    var same = start.length == promptIds.length;
-    for (var i = 0; same && i < start.length; i++) {
-      if (i != languagePromptIndex && start[i] != promptIds[i]) same = false;
+    final differ = [
+      if (start.length != promptIds.length)
+        -1
+      else
+        for (var i = 0; i < start.length; i++)
+          if (start[i] != promptIds[i]) i,
+    ];
+    if (differ.length == 1 && differ.single == languagePromptIndex) {
+      final i = languagePromptIndex!;
+      _refuse(
+        path,
+        'its metadata starts decoding in language token ${start[i]}, STT in '
+        'the recognizer\'s language, ${promptIds[i]} (<|en|>) unless set: '
+        'STT loads English Whisper containers only',
+      );
     }
-    if (!same) {
+    if (differ.isNotEmpty) {
       _refuse(
         path,
         'its metadata starts decoding with $start, the ${type.name} profile '
-        'with the installed tokenizer with $promptIds'
-        '${languagePromptIndex == null ? '' : ' (slot $languagePromptIndex, the language, not compared)'}'
-        ': the tokenizer is not this model\'s',
+        'with the installed tokenizer with $promptIds: the tokenizer is not '
+        'this model\'s',
       );
     }
   }
@@ -343,23 +483,28 @@ void checkSttContainerTokens(
 /// a `.litertlm` container, else the checked copy of the container's graph
 /// in `<cacheDir>/flutter_edge_ai_speech/stt/`.
 ///
-/// Checked in this order, so each refusal names its cause: the header
-/// ([checkSttContainerHeader]), the metadata's model and decode fields
-/// ([checkSttContainerModel]), then the prompt and stop token against the
-/// installed tokenizer ([checkSttContainerTokens]). Every refusal is an
-/// [ArgumentError] naming [modelPath]; a copy that cannot be written is a
-/// [FileSystemException] saying what was copied where.
+/// Checked in this order, so each refusal names its cause: the installed
+/// type ([checkSttContainerType], before the file is read), the header
+/// ([checkSttContainerHeader]), the metadata's model, decode and input
+/// fields ([checkSttContainerModel]), then the prompt and stop token against
+/// the installed tokenizer ([checkSttContainerTokens], decoded on another
+/// isolate). Every refusal is an [ArgumentError] naming [modelPath]; a copy
+/// that cannot be written is a [FileSystemException] saying what was copied
+/// where.
 ///
 /// The copy's directory is named after the container's absolute path, size
 /// and modification time, so a replaced container gets a new copy, and
-/// records that path in a `source` file. The copy is written under a unique
-/// name, synced to disk and renamed into place, as the bundled VAD model
-/// is; it is reused when its length, its first 8 bytes and its last 4 KiB
-/// are the section's. Every load then deletes the copies of earlier
-/// versions of this container and the copies whose container is gone (an
-/// uninstalled model, or an app container that moved, as iOS's does on an
-/// update); a copy whose container is gone stays until any container
-/// loads, or the OS clears the cache.
+/// records that path in a `source` file. Before anything is copied, the
+/// cache is swept: the copies of earlier versions of this container, the
+/// copies whose container is gone (an uninstalled model, or an app
+/// container that moved, as iOS's does on an update), directories without a
+/// `source` and `.partial` files untouched for an hour. The copy is written
+/// under a unique name on another isolate, hashing the section as it is
+/// read, synced to disk, hashed again from the disk, and renamed into place
+/// only when the two match; a `verified` file then records its sha256,
+/// length and modification time, and a later load reuses the copy only
+/// while those are unchanged. A copy whose container is gone stays until
+/// any container loads, or the OS clears the cache.
 Future<String> resolveSttModelPath({
   required String modelPath,
   required String tokenizerPath,
@@ -367,8 +512,10 @@ Future<String> resolveSttModelPath({
   required SttModelType type,
   required Directory cacheDir,
   @visibleForTesting Future<BundleInfo> Function(String path)? readInfo,
+  @visibleForTesting Future<void> Function(File partial)? afterCopy,
 }) async {
   if (!isSttContainerPath(modelPath)) return modelPath;
+  checkSttContainerType(modelPath, type);
   final container = File(modelPath).absolute;
   final BundleInfo info;
   try {
@@ -395,21 +542,20 @@ Future<String> resolveSttModelPath({
       'its AsrMetadataProto section could not be read: ${e.message}',
     );
   }
-  checkSttContainerModel(modelPath, metadata, type);
+  checkSttContainerModel(modelPath, metadata, type, profile);
 
-  final resolver = SttSpecialTokenResolver(
-    jsonDecode(await File(tokenizerPath).readAsString())
-        as Map<String, dynamic>,
+  // A tokenizer.json is a few MB of JSON: 40-100 ms on an M5 Pro, off the
+  // calling (often the UI) isolate.
+  final (promptIds, eosId) = await Isolate.run(
+    () => _profileTokens(tokenizerPath, profile),
   );
   checkSttContainerTokens(
     modelPath,
     metadata,
     type,
-    promptIds: [
-      for (final ref in profile.decoderPromptTokens) ref.resolve(resolver),
-    ],
+    promptIds: promptIds,
     languagePromptIndex: profile.languagePromptIndex,
-    eosId: profile.eosToken?.resolve(resolver),
+    eosId: eosId,
   );
 
   final stat = await container.stat();
@@ -422,21 +568,35 @@ Future<String> resolveSttModelPath({
       '${stat.modified.millisecondsSinceEpoch.toRadixString(36)}';
   final dir = Directory('${cacheDir.path}/flutter_edge_ai_speech/stt/$key');
   final copy = File('${dir.path}/$sttContainerGraphType.tflite');
-  if (!await _isCopy(copy, container, graph)) {
+  await _sweepCopies(dir, container);
+  if (!await _isCopy(copy, graph)) {
     await dir.create(recursive: true);
-    await _sweepStalePartials(dir);
     final partial = File(
       '${copy.path}.$pid.${Random().nextInt(1 << 32)}.partial',
     );
     try {
-      await _copySection(container, graph, partial);
+      final from = container.path;
+      final to = partial.path;
+      final (begin, end) = (graph.begin, graph.end);
+      final digest = await Isolate.run(
+        () => _copySection(from, begin, end, to),
+      );
+      await afterCopy?.call(partial);
+      final written = await Isolate.run(() => _hashFile(to));
+      if (written != digest) {
+        throw FileSystemException(
+          'the copy on disk hashes $written, the section $digest',
+          partial.path,
+        );
+      }
       await partial.rename(copy.path);
+      await _recordCopy(dir, copy, digest);
     } on FileSystemException catch (e) {
       // A full disk, or (Windows) another writer's copy open under that
       // name: that writer's copy is used when it checks.
       var good = false;
       try {
-        good = await _isCopy(copy, container, graph);
+        good = await _isCopy(copy, graph);
       } on FileSystemException {
         // Reading the other copy failed too: report the write's error.
       }
@@ -452,147 +612,201 @@ Future<String> resolveSttModelPath({
       try {
         if (await partial.exists()) await partial.delete();
       } on FileSystemException {
-        // Left for a later create's sweep once it is stale.
+        // Left for a later load's sweep once it is stale.
       }
     }
   }
   await _recordSource(dir, container);
-  await _sweepCopies(dir, container);
   return copy.path;
+}
+
+/// [profile]'s prompt ids and stop token id, resolved with the tokenizer
+/// at [tokenizerPath]. Runs on its own isolate.
+(List<int>, int?) _profileTokens(
+  String tokenizerPath,
+  SttModelProfile profile,
+) {
+  final resolver = SttSpecialTokenResolver(
+    jsonDecode(File(tokenizerPath).readAsStringSync()) as Map<String, dynamic>,
+  );
+  return (
+    [for (final ref in profile.decoderPromptTokens) ref.resolve(resolver)],
+    profile.eosToken?.resolve(resolver),
+  );
 }
 
 /// The file in a copy's directory naming the container it was copied from.
 const String _sourceFile = 'source';
 
+/// The file in a copy's directory recording the copy as checked: its
+/// sha256 (equal to the section's when it was written), its length and its
+/// modification time in microseconds, one per line.
+const String _verifiedFile = 'verified';
+
+/// Writes [path] with [contents] aside and renames it into place, so a
+/// reader never sees half of it.
+Future<void> _writeWhole(String path, String contents) async {
+  final partial = File('$path.$pid.${Random().nextInt(1 << 32)}.partial');
+  try {
+    await partial.writeAsString(contents, flush: true);
+    await partial.rename(path);
+  } finally {
+    if (await partial.exists()) await partial.delete();
+  }
+}
+
 /// Writes [dir]'s `source` file once. Best effort: without it the copy is
-/// still used, and is only kept by later sweeps until the OS clears it.
+/// still used, and is swept as a directory without a `source` once it has
+/// not been touched for an hour.
 Future<void> _recordSource(Directory dir, File container) async {
   final source = File('${dir.path}/$_sourceFile');
   try {
     if (await source.exists()) return;
-    // Written aside and renamed into place, so a sweep never reads half a
-    // path (and takes the copy for one whose container is gone).
-    final partial = File(
-      '${source.path}.$pid.${Random().nextInt(1 << 32)}.partial',
-    );
-    try {
-      await partial.writeAsString(container.path, flush: true);
-      await partial.rename(source.path);
-    } finally {
-      if (await partial.exists()) await partial.delete();
-    }
+    await _writeWhole(source.path, container.path);
   } on FileSystemException {
     // A full disk: the next load tries again.
   }
 }
 
-/// Copies [section] of [container] to [to] and syncs it to disk, so a
-/// power loss after the rename cannot leave a copy of the right length
-/// holding unwritten blocks.
-Future<void> _copySection(
-  File container,
-  BundleSection section,
-  File to,
-) async {
-  final out = await to.open(mode: FileMode.writeOnly);
+/// Records [copy] as checked, with [digest]. Without the record the copy
+/// is written again by the next load.
+Future<void> _recordCopy(Directory dir, File copy, String digest) async {
+  final stat = await copy.stat();
+  await _writeWhole(
+    '${dir.path}/$_verifiedFile',
+    '$digest\n${stat.size}\n${stat.modified.microsecondsSinceEpoch}\n',
+  );
+}
+
+/// Copies bytes [begin]..[end] of [from] to [to], hashing them as they are
+/// read, and syncs [to] to disk, so a power loss after the rename cannot
+/// leave a copy of the right length holding unwritten blocks. Returns the
+/// sha256 of the bytes read. Runs on its own isolate.
+Future<String> _copySection(String from, int begin, int end, String to) async {
+  final hash = _DigestSink();
+  final hashing = sha256.startChunkedConversion(hash);
+  final out = await File(to).open(mode: FileMode.writeOnly);
   try {
-    await for (final chunk in container.openRead(section.begin, section.end)) {
+    await for (final chunk in File(from).openRead(begin, end)) {
+      hashing.add(chunk);
       await out.writeFrom(chunk);
     }
     await out.flush();
     final written = await out.length();
-    if (written != section.length) {
-      throw FileSystemException(
-        'read $written of ${section.length} bytes',
-        container.path,
-      );
+    if (written != end - begin) {
+      throw FileSystemException('read $written of ${end - begin} bytes', from);
     }
   } finally {
     await out.close();
   }
+  hashing.close();
+  return hash.value.toString();
 }
 
-/// Bytes at the end of the section compared with the copy's end.
-const int _tailBytes = 4096;
+/// The sha256 of [path]'s bytes, read back from the disk. Runs on its own
+/// isolate.
+Future<String> _hashFile(String path) async =>
+    (await sha256.bind(File(path).openRead()).first).toString();
 
-/// Whether [copy] is [section] of [container]: its length, its first 8
-/// bytes (a TFLite file's root offset and `TFL3` identifier), and its last
-/// [_tailBytes] bytes.
-Future<bool> _isCopy(File copy, File container, BundleSection section) async {
-  final RandomAccessFile raf;
+final class _DigestSink implements Sink<Digest> {
+  late Digest value;
+
+  @override
+  void add(Digest data) => value = data;
+
+  @override
+  void close() {}
+}
+
+/// Whether [copy] is a checked copy of [section]: its `verified` record
+/// exists, names the section's length, and the copy's length and
+/// modification time are the recorded ones (a copy written to after its
+/// check, in part or whole, is not reused).
+Future<bool> _isCopy(File copy, BundleSection section) async {
+  final FileStat stat;
+  final List<String> record;
   try {
-    raf = await copy.open();
+    stat = await copy.stat();
+    if (stat.type != FileSystemEntityType.file) return false;
+    record = (await File(
+      '${copy.parent.path}/$_verifiedFile',
+    ).readAsString()).split('\n');
   } on PathNotFoundException {
     return false;
   }
-  try {
-    final length = section.length;
-    if (await raf.length() != length || length < 8) return false;
-    bool same(Uint8List a, Uint8List b) {
-      if (a.length != b.length) return false;
-      for (var i = 0; i < a.length; i++) {
-        if (a[i] != b[i]) return false;
-      }
-      return true;
-    }
-
-    final head = await raf.read(8);
-    if (!same(
-      head,
-      await _readRange(container, section.begin, section.begin + 8),
-    )) {
-      return false;
-    }
-    final tail = length < _tailBytes ? length : _tailBytes;
-    await raf.setPosition(length - tail);
-    return same(
-      await raf.read(tail),
-      await _readRange(container, section.end - tail, section.end),
-    );
-  } finally {
-    await raf.close();
-  }
+  if (record.length < 3 || record[0].length != 64) return false;
+  final length = int.tryParse(record[1]);
+  final modified = int.tryParse(record[2]);
+  return length == section.length &&
+      stat.size == length &&
+      stat.modified.microsecondsSinceEpoch == modified;
 }
 
-/// Deletes the other copy directories whose `source` names [container]
-/// (earlier versions of it) or a file that no longer exists (an
-/// uninstalled model, or a container that moved). A container this load
-/// cannot reach counts as gone (an unmounted SD card or drive): its copy
-/// is made again the next time it loads. A directory without a readable
-/// absolute path in `source` is a copy being written, or one whose
-/// `source` could not be written, and is kept. Best effort: Windows refuses to delete a copy
-/// a loaded recognizer still has open, and the next load tries again.
+/// Sweeps the other copy directories, and the stale `.partial` files of
+/// every directory, [current]'s included. A directory is deleted when its
+/// `source` names [container] (an earlier version of it) or a file that no
+/// longer exists (an uninstalled model, or a container that moved; a
+/// container this load cannot reach, such as one on an unmounted SD card,
+/// counts as gone and is copied again the next time it loads), or when it
+/// has no `source` holding an absolute path and nothing in it has been
+/// touched for [_staleAge] (a load that died before recording one).
+/// Best effort: Windows refuses to delete a copy a loaded recognizer still
+/// has open, and the next load tries again.
 Future<void> _sweepCopies(Directory current, File container) async {
   final name = current.uri.pathSegments.where((s) => s.isNotEmpty).last;
+  final root = current.parent;
   try {
-    await for (final entity in current.parent.list()) {
+    if (!await root.exists()) return;
+    await for (final entity in root.list()) {
       if (entity is! Directory) continue;
-      final other = entity.uri.pathSegments.where((s) => s.isNotEmpty).last;
-      if (other == name) continue;
       try {
-        final source = File('${entity.path}/$_sourceFile');
-        if (!await source.exists()) continue;
-        final from = await source.readAsString();
-        if (from.isEmpty || !File(from).isAbsolute) continue;
-        if (from == container.path || !await File(from).exists()) {
-          // The copy first and its `source` last: a copy Windows will not
-          // delete (a loaded recognizer holds it) keeps its `source`, so
-          // the next load tries again.
-          try {
-            await File('${entity.path}/$sttContainerGraphType.tflite').delete();
-          } on PathNotFoundException {
-            // A copy that was never renamed into place.
-          }
-          await entity.delete(recursive: true);
+        final other = entity.uri.pathSegments.where((s) => s.isNotEmpty).last;
+        if (other == name) {
+          await _sweepStalePartials(entity);
+          continue;
         }
+        final source = File('${entity.path}/$_sourceFile');
+        final from = await source.exists() ? await source.readAsString() : '';
+        final bool delete;
+        if (from.isEmpty || !File(from).isAbsolute) {
+          delete = await _untouchedFor(entity, _staleAge);
+        } else {
+          delete = from == container.path || !await File(from).exists();
+        }
+        if (!delete) {
+          // After the staleness check, which counts these files as touches.
+          await _sweepStalePartials(entity);
+          continue;
+        }
+        // The copy first and the directory (its `source`) last: a copy
+        // Windows will not delete (a loaded recognizer holds it) keeps its
+        // `source`, so the next load tries again.
+        try {
+          await File('${entity.path}/$sttContainerGraphType.tflite').delete();
+        } on PathNotFoundException {
+          // A copy that was never renamed into place.
+        }
+        await entity.delete(recursive: true);
       } on FileSystemException {
         // In use (Windows), or deleted by another load.
       }
     }
   } on FileSystemException {
-    // The listing failed (another load swept at the same time): this
-    // load's copy is in place, so it goes on.
+    // The listing failed (another load swept at the same time): the copy
+    // below is made or reused all the same.
   }
+}
+
+/// Whether nothing in [dir] has been modified for [age]: the newest of its
+/// files, or the directory itself when it holds none.
+Future<bool> _untouchedFor(Directory dir, Duration age) async {
+  var newest = (await dir.stat()).modified;
+  var files = 0;
+  await for (final entity in dir.list()) {
+    final modified = (await entity.stat()).modified;
+    if (files++ == 0 || modified.isAfter(newest)) newest = modified;
+  }
+  return DateTime.now().difference(newest) > age;
 }
 
 Future<Uint8List> _readRange(File file, int begin, int end) async {
@@ -612,9 +826,10 @@ Future<Uint8List> _readRange(File file, int begin, int end) async {
   }
 }
 
-/// How old a `.partial` copy must be before a create deletes it: younger
-/// ones may belong to a writer in another process that is still at work.
-const Duration _stalePartialAge = Duration(hours: 1);
+/// How long a `.partial` file, or a directory without a `source`, must be
+/// untouched before a load deletes it: younger ones may belong to a writer
+/// in another process that is still at work.
+const Duration _staleAge = Duration(hours: 1);
 
 Future<void> _sweepStalePartials(Directory dir) async {
   final now = DateTime.now();
@@ -623,13 +838,12 @@ Future<void> _sweepStalePartials(Directory dir) async {
       if (entity is! File || !entity.path.endsWith('.partial')) continue;
       try {
         final age = now.difference(await entity.lastModified());
-        if (age > _stalePartialAge) await entity.delete();
+        if (age > _staleAge) await entity.delete();
       } on FileSystemException {
-        // Gone already (another create swept it), or not ours to delete.
+        // Gone already (another load swept it), or not ours to delete.
       }
     }
   } on FileSystemException {
-    // The directory went away under another create's sweep: the copy below
-    // recreates what it needs.
+    // The directory went away under another load's sweep.
   }
 }

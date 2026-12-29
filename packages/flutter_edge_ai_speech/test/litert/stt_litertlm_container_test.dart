@@ -78,6 +78,12 @@ void tokens(SttContainerMetadata metadata, {int? eosId = eos}) =>
       eosId: eosId,
     );
 
+void model(
+  SttContainerMetadata metadata, [
+  SttModelType type = SttModelType.whisper,
+]) =>
+    checkSttContainerModel(path, metadata, type, SttModelProfile.forType(type));
+
 Matcher refusedWith(String text) => throwsA(
   isA<ArgumentError>()
       .having((e) => e.invalidValue, 'path', path)
@@ -128,6 +134,36 @@ void main() {
       expect(m.startTokenIds, [5, 7]);
       expect(m.stopTokenId, 9);
       expect(m.skipUntilTokenId, 11);
+    });
+
+    test('reads the input fields', () {
+      final m = parseSttContainerMetadata(
+        Uint8List.fromList([
+          0x0a, 0x02, 0x0a, 0x00, // whisper
+          0x10, 0x80, 0x7d, // sample_rate_hz 16000
+          0x18, 0xb0, 0xea, 0x01, // input_milliseconds 30000
+          0x22, 0x08, // log_mel_spectrogram_config, 8 bytes:
+          0x10, 0x80, 0x01, // n_mels 128
+          0x35, 0x00, 0x00, 0x80, 0x3f, // preemphasis 1.0 (fixed32)
+        ]),
+      );
+      expect(m.sampleRateHz, 16000);
+      expect(m.inputMilliseconds, 30000);
+      expect(m.logMelFields, {2: 128, 6: null});
+    });
+
+    test('a length past the end is a FormatException, however large', () {
+      // Field 4 with a length of 2^63 - 1: `_at + length` wraps negative.
+      expect(
+        () => parseSttContainerMetadata(
+          Uint8List.fromList([0x22, ...List.filled(8, 0xff), 0x7f]),
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => parseSttContainerMetadata(Uint8List.fromList([0x22, 0x05, 0x10])),
+        throwsFormatException,
+      );
     });
 
     test('an empty message is all unset', () {
@@ -258,6 +294,19 @@ void main() {
       );
     });
 
+    test('refuses a TFLiteWeights section', () {
+      expect(
+        () => checkSttContainerHeader(
+          path,
+          info([
+            ...whisperContainer.sections,
+            section('TFLiteWeights', 256, 300),
+          ]),
+        ),
+        refusedWith('it holds 1 TFLiteWeights section(s)'),
+      );
+    });
+
     test('refuses no metadata section, or two', () {
       expect(
         () => checkSttContainerHeader(path, info([graphSection])),
@@ -297,67 +346,143 @@ void main() {
 
   group('checkSttContainerModel', () {
     test('accepts the stateful and the stateless exports', () {
-      checkSttContainerModel(
-        path,
-        parseSttContainerMetadata(statefulMetadata),
-        SttModelType.whisper,
-      );
-      checkSttContainerModel(
-        path,
-        parseSttContainerMetadata(statelessMetadata),
-        SttModelType.whisper,
-      );
+      model(parseSttContainerMetadata(statefulMetadata));
+      model(parseSttContainerMetadata(statelessMetadata));
+    });
+
+    test('refuses a container installed as anything but whisper', () {
+      for (final type in [SttModelType.moonshine, SttModelType.parakeet]) {
+        expect(
+          () => checkSttContainerType(path, type),
+          refusedWith(
+            'STT loads Whisper .litertlm containers only, and this one is '
+            'installed as ${type.name}',
+          ),
+        );
+        // The installed type is refused whatever the metadata says.
+        expect(
+          () => model(
+            SttContainerMetadata(
+              modelTypeField: type == SttModelType.moonshine ? 3 : 2,
+            ),
+            type,
+          ),
+          refusedWith('Whisper .litertlm containers only'),
+          reason: type.name,
+        );
+      }
+      checkSttContainerType(path, SttModelType.whisper);
     });
 
     test('refuses metadata that does not name the model', () {
       expect(
-        () => checkSttContainerModel(
-          path,
-          const SttContainerMetadata(),
-          SttModelType.whisper,
-        ),
+        () => model(const SttContainerMetadata()),
         refusedWith('its metadata does not say which model it is'),
       );
     });
 
-    test('refuses a model type other than the installed one', () {
+    test('refuses a model type other than whisper in the metadata', () {
       expect(
-        () => checkSttContainerModel(
-          path,
-          whisperMetadata,
-          SttModelType.moonshine,
-        ),
+        () => model(const SttContainerMetadata(modelTypeField: 3)),
         refusedWith(
-          'its metadata says whisper, but it is installed as moonshine',
+          'its metadata says moonshine, but it is installed as whisper',
         ),
       );
       expect(
-        () => checkSttContainerModel(
-          path,
-          const SttContainerMetadata(modelTypeField: 4),
-          SttModelType.whisper,
-        ),
+        () => model(const SttContainerMetadata(modelTypeField: 4)),
         refusedWith('its metadata says qwen3_asr'),
       );
     });
 
     test('refuses decode fields STT has not run', () {
       expect(
-        () => checkSttContainerModel(
-          path,
+        () => model(
           const SttContainerMetadata(modelTypeField: 1, statefullyAfter: 4),
-          SttModelType.whisper,
         ),
         refusedWith('decodes statefully after 4 tokens'),
       );
       expect(
-        () => checkSttContainerModel(
-          path,
+        () => model(
           const SttContainerMetadata(modelTypeField: 1, skipUntilTokenId: 7),
-          SttModelType.whisper,
         ),
         refusedWith('skips output until token 7'),
       );
+    });
+
+    test('accepts input fields equal to the whisper profile', () {
+      model(
+        const SttContainerMetadata(
+          modelTypeField: 1,
+          sampleRateHz: 16000,
+          inputMilliseconds: 30000,
+          logMelFields: {1: 400, 2: 80, 3: 3000, 14: 160},
+        ),
+      );
+    });
+
+    test('refuses input fields STT does not use', () {
+      for (final (metadata, text) in [
+        (
+          const SttContainerMetadata(modelTypeField: 1, sampleRateHz: 8000),
+          'sample_rate_hz 8000, but STT\'s whisper input has 16000',
+        ),
+        (
+          const SttContainerMetadata(
+            modelTypeField: 1,
+            inputMilliseconds: 10000,
+          ),
+          'input_milliseconds 10000, but STT\'s whisper input has 30000',
+        ),
+        (
+          // Whisper large-v3.
+          const SttContainerMetadata(modelTypeField: 1, logMelFields: {2: 128}),
+          'log_mel_spectrogram_config n_mels 128, but STT\'s whisper input '
+              'has 80',
+        ),
+        (
+          const SttContainerMetadata(
+            modelTypeField: 1,
+            logMelFields: {3: 1500},
+          ),
+          'n_frames 1500',
+        ),
+        (
+          const SttContainerMetadata(modelTypeField: 1, logMelFields: {1: 512}),
+          'n_fft 512',
+        ),
+        (
+          const SttContainerMetadata(
+            modelTypeField: 1,
+            logMelFields: {14: 320},
+          ),
+          'hop_length 320',
+        ),
+        (
+          const SttContainerMetadata(
+            modelTypeField: 1,
+            logMelFields: {6: null},
+          ),
+          'sets preemphasis, which STT does not read',
+        ),
+        (
+          const SttContainerMetadata(modelTypeField: 1, logMelFields: {4: 400}),
+          'sets fft_length, which STT does not read',
+        ),
+        (
+          const SttContainerMetadata(modelTypeField: 1, logMelFields: {30: 1}),
+          'sets field 30, which STT does not read',
+        ),
+        (
+          // n_mels as a fixed32, not the varint STT compares.
+          const SttContainerMetadata(
+            modelTypeField: 1,
+            logMelFields: {2: null},
+          ),
+          'sets n_mels, which STT does not read',
+        ),
+      ]) {
+        expect(() => model(metadata), refusedWith(text), reason: text);
+      }
     });
   });
 
@@ -367,12 +492,29 @@ void main() {
       tokens(const SttContainerMetadata(modelTypeField: 1));
     });
 
-    test('does not compare the language slot', () {
-      tokens(
-        const SttContainerMetadata(
-          modelTypeField: 1,
-          startTokenIds: [50258, 50262, 50359, 50363],
+    test('refuses a language other than <|en|>', () {
+      // <|de|>: STT would transcribe it as English.
+      expect(
+        () => tokens(
+          const SttContainerMetadata(
+            modelTypeField: 1,
+            startTokenIds: [50258, 50261, 50359, 50363],
+          ),
         ),
+        refusedWith(
+          'starts decoding in language token 50261, STT in the recognizer\'s '
+          'language, 50259 (<|en|>) unless set',
+        ),
+      );
+      // The language and another slot: the tokenizer is not this model's.
+      expect(
+        () => tokens(
+          const SttContainerMetadata(
+            modelTypeField: 1,
+            startTokenIds: [50258, 50261, 50359, 50364],
+          ),
+        ),
+        refusedWith('the tokenizer is not this model\'s'),
       );
     });
 
@@ -448,6 +590,7 @@ void main() {
       SttModelType type = SttModelType.whisper,
       String? tokenizerPath,
       bool realReader = false,
+      Future<void> Function(File partial)? afterCopy,
     }) => resolveSttModelPath(
       modelPath: modelPath ?? container.path,
       tokenizerPath: tokenizerPath ?? tokenizer.path,
@@ -455,7 +598,25 @@ void main() {
       type: type,
       cacheDir: cache(),
       readInfo: realReader ? null : (_) async => bundle ?? whisperContainer,
+      afterCopy: afterCopy,
     );
+
+    /// Overwrites part of [file] in place, as a corrupting writer would,
+    /// after the clock has moved on.
+    Future<void> overwrite(String file, int at, List<int> with_) async {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      final bytes = await File(file).readAsBytes();
+      bytes.setRange(at, at + with_.length, with_);
+      await File(file).writeAsBytes(bytes);
+    }
+
+    /// Makes everything in [dir] look untouched for two hours.
+    Future<void> age(Directory dir) async {
+      final old = DateTime.now().subtract(const Duration(hours: 2));
+      for (final f in dir.listSync().whereType<File>()) {
+        await f.setLastModified(old);
+      }
+    }
 
     List<File> cachedFiles() => cache().existsSync()
         ? cache().listSync(recursive: true).whereType<File>().toList()
@@ -489,7 +650,13 @@ void main() {
       expect(cachedFiles().map((f) => baseName(f.path)).toSet(), {
         '$sttContainerGraphType.tflite',
         'source',
+        'verified',
       }, reason: 'no partial file left');
+      final verified = File(
+        '${File(copy).parent.path}/verified',
+      ).readAsLinesSync();
+      expect(verified[0], hasLength(64), reason: 'a sha256');
+      expect(verified[1], '128');
       expect(
         File('${File(copy).parent.path}/source').readAsStringSync(),
         container.absolute.path,
@@ -516,14 +683,108 @@ void main() {
       },
     );
 
-    test('a copy directory without a source file is kept', () async {
+    test('a directory without a source is kept until it is stale', () async {
       final copy = await resolve();
-      final writing = Directory('${File(copy).parent.parent.path}/0000-x-y');
-      await writing.create();
-      await File('${writing.path}/partial').writeAsBytes([1]);
-      await container.setLastModified(DateTime(2020));
+      final stt = File(copy).parent.parent.path;
+      final writing = await Directory('$stt/0000-x-y').create();
+      await File('${writing.path}/a.partial').writeAsBytes([1]);
       await resolve();
-      expect(writing.existsSync(), isTrue);
+      expect(writing.existsSync(), isTrue, reason: 'a writer at work');
+      await age(writing);
+      await resolve();
+      expect(writing.existsSync(), isFalse, reason: 'a writer that died');
+    });
+
+    test('stale .partial files are deleted from every directory', () async {
+      final gone = File('${tmp.path}/other.litertlm');
+      await gone.writeAsBytes(bytes);
+      final otherCopy = await resolve(modelPath: gone.path);
+      final copy = await resolve();
+      final stale = [
+        File('${File(otherCopy).parent.path}/x.tflite.1.2.partial'),
+        File('${File(copy).parent.path}/source.1.2.partial'),
+      ];
+      final fresh = File('${File(otherCopy).parent.path}/y.tflite.1.2.partial');
+      for (final f in [...stale, fresh]) {
+        await f.writeAsBytes([1]);
+      }
+      for (final f in stale) {
+        await f.setLastModified(
+          DateTime.now().subtract(const Duration(hours: 2)),
+        );
+      }
+      await resolve();
+      expect(stale.map((f) => f.existsSync()), [false, false]);
+      expect(fresh.existsSync(), isTrue);
+      expect(
+        File(otherCopy).existsSync(),
+        isTrue,
+        reason: 'its container exists',
+      );
+    });
+
+    test('the cache is swept before the copy is written', () async {
+      final first = await resolve();
+      // A new version of the container whose copy fails: the old copy is
+      // gone all the same, so a full disk is not kept full.
+      await container.setLastModified(DateTime(2020));
+      await expectLater(
+        resolve(
+          bundle: info([
+            metadataSection,
+            section('TFLiteModel', 128, 512, modelType: sttContainerGraphType),
+          ]),
+        ),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(Directory(File(first).parent.path).existsSync(), isFalse);
+    });
+
+    test('a copy written to after its check is rewritten', () async {
+      final big = Uint8List(16384);
+      for (var i = 0; i < big.length; i++) {
+        big[i] = i * 7;
+      }
+      big.setRange(16, 36, statefulMetadata);
+      await container.writeAsBytes(big);
+      final bundle = info([
+        metadataSection,
+        section('TFLiteModel', 4096, 12288, modelType: sttContainerGraphType),
+      ], fileLength: big.length);
+      final good = big.sublist(4096, 12288);
+      final copy = await resolve(bundle: bundle);
+      // Zeros in the middle: the head, the tail and the length unchanged.
+      await overwrite(copy, 4000, Uint8List(64));
+      expect(await resolve(bundle: bundle), copy);
+      expect(await File(copy).readAsBytes(), good);
+    });
+
+    test('a copy without its verified record is rewritten', () async {
+      final copy = await resolve();
+      final record = File('${File(copy).parent.path}/verified');
+      await record.delete();
+      final modified = await File(copy).lastModified();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(await resolve(), copy);
+      expect(record.existsSync(), isTrue);
+      expect(await File(copy).lastModified(), isNot(modified));
+    });
+
+    test('a copy that does not hash as the section is refused', () async {
+      await expectLater(
+        resolve(afterCopy: (partial) => overwrite(partial.path, 64, [0xee])),
+        throwsA(
+          isA<FileSystemException>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains('could not copy the 128-byte model section'),
+              contains('the copy on disk hashes'),
+            ),
+          ),
+        ),
+      );
+      expect(cachedFiles(), isEmpty, reason: 'nothing kept');
     });
 
     test('rewrites a copy of the wrong length', () async {
@@ -578,17 +839,21 @@ void main() {
       expect(await File(copy).readAsBytes(), good);
     });
 
-    test('a directory whose source is not an absolute path is kept', () async {
+    test('a source that is not an absolute path counts as none', () async {
       final copy = await resolve();
       final stt = File(copy).parent.parent.path;
       final half = await Directory('$stt/1111-x-y').create();
       await File('${half.path}/source').writeAsString('');
       final relative = await Directory('$stt/2222-x-y').create();
       await File('${relative.path}/source').writeAsString('home/u/model');
-      await container.setLastModified(DateTime(2020));
       await resolve();
       expect(half.existsSync(), isTrue);
       expect(relative.existsSync(), isTrue);
+      await age(half);
+      await age(relative);
+      await resolve();
+      expect(half.existsSync(), isFalse);
+      expect(relative.existsSync(), isFalse);
     });
 
     test(
@@ -616,18 +881,41 @@ void main() {
     });
 
     test(
-      'refuses a model type mismatch before reading the tokenizer',
+      'refuses a container installed as moonshine before reading it',
       () async {
         await expectLater(
-          resolve(
-            type: SttModelType.moonshine,
+          resolveSttModelPath(
+            modelPath: container.path,
             tokenizerPath: '${tmp.path}/missing.json',
+            profile: const SttModelProfile.moonshine(),
+            type: SttModelType.moonshine,
+            cacheDir: cache(),
+            readInfo: (_) => fail('read a moonshine container'),
           ),
           throwsA(
             isA<ArgumentError>().having(
               (e) => e.message,
               'message',
-              contains('its metadata says whisper'),
+              contains('Whisper .litertlm containers only'),
+            ),
+          ),
+        );
+        expect(cachedFiles(), isEmpty, reason: 'nothing copied when refused');
+      },
+    );
+
+    test(
+      'refuses a model type mismatch before reading the tokenizer',
+      () async {
+        bytes.setRange(16, 20, [0x0a, 0x02, 0x1a, 0x00]); // moonshine
+        await container.writeAsBytes(bytes);
+        await expectLater(
+          resolve(tokenizerPath: '${tmp.path}/missing.json'),
+          throwsA(
+            isA<ArgumentError>().having(
+              (e) => e.message,
+              'message',
+              contains('its metadata says moonshine'),
             ),
           ),
         );

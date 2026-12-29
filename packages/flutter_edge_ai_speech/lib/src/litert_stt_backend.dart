@@ -70,7 +70,7 @@ class LiteRtSttBackend
     final profile = SttModelProfile.forType(spec.sttModelType);
     // A `.litertlm` container (litert-torch's Whisper export) is checked
     // against the profile and its graph copied once to the app's cache:
-    // LiteRT opens a model by path only.
+    // the bindings STT uses open a model by path only.
     final modelPath = isSttContainerPath(config.modelPath)
         ? await resolveSttModelPath(
             modelPath: config.modelPath,

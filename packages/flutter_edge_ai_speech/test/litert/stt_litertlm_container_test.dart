@@ -590,7 +590,6 @@ void main() {
       SttModelType type = SttModelType.whisper,
       String? tokenizerPath,
       bool realReader = false,
-      Future<void> Function(File partial)? afterCopy,
     }) => resolveSttModelPath(
       modelPath: modelPath ?? container.path,
       tokenizerPath: tokenizerPath ?? tokenizer.path,
@@ -598,7 +597,6 @@ void main() {
       type: type,
       cacheDir: cache(),
       readInfo: realReader ? null : (_) async => bundle ?? whisperContainer,
-      afterCopy: afterCopy,
     );
 
     /// Writes [bytes] over [file], as a corrupting writer would, and moves
@@ -662,8 +660,11 @@ void main() {
       final verified = File(
         '${File(copy).parent.path}/verified',
       ).readAsLinesSync();
-      expect(verified[0], hasLength(64), reason: 'a sha256');
-      expect(verified[1], '128');
+      expect(verified[0], '128');
+      expect(
+        verified[1],
+        '${(await File(copy).lastModified()).microsecondsSinceEpoch}',
+      );
       expect(
         File('${File(copy).parent.path}/source').readAsStringSync(),
         container.absolute.path,
@@ -782,47 +783,42 @@ void main() {
       final record = File('${File(copy).parent.path}/verified');
       await record.writeAsBytes([0xff, 0xfe, 0xfd]); // not UTF-8
       expect(await resolve(), copy);
-      expect(record.readAsLinesSync().first, hasLength(64));
+      expect(record.readAsLinesSync().first, '128');
     });
 
-    test('a record that cannot be written leaves a usable copy', () async {
+    test('a record that cannot be written fails the load', () async {
+      final copy = await resolve();
+      final dir = File(copy).parent.path;
+      await File(copy).delete();
+      await File('$dir/verified').delete();
       // A directory where the record goes: its rename fails.
-      final resolved = await resolve(
-        afterCopy: (partial) => Directory(
-          '${partial.parent.path}/verified/x',
-        ).create(recursive: true),
-      );
-      expect(await File(resolved).readAsBytes(), bytes.sublist(128, 256));
-    });
-
-    test(
-      'a directory whose source cannot be read counts as without one',
-      () async {
-        final copy = await resolve();
-        final stt = File(copy).parent.parent.path;
-        final bad = await Directory('$stt/3333-x-y').create();
-        await File('${bad.path}/source').writeAsBytes([0xff, 0xfe]);
-        await age(bad);
-        await resolve();
-        expect(bad.existsSync(), isFalse);
-      },
-    );
-
-    test('a copy that does not hash as the section is refused', () async {
+      await Directory('$dir/verified/x').create(recursive: true);
       await expectLater(
-        resolve(afterCopy: (partial) => overwrite(partial.path, 64, [0xee])),
+        resolve(),
         throwsA(
           isA<FileSystemException>().having(
             (e) => e.message,
             'message',
-            allOf(
-              contains('could not copy the 128-byte model section'),
-              contains('the copy on disk hashes'),
-            ),
+            contains('could not copy the 128-byte model section'),
           ),
         ),
       );
-      expect(cachedFiles(), isEmpty, reason: 'nothing kept');
+    });
+
+    test('a directory whose source cannot be read is kept', () async {
+      final copy = await resolve();
+      final stt = File(copy).parent.parent.path;
+      final bad = await Directory('$stt/3333-x-y').create();
+      await File('${bad.path}/source').writeAsBytes([0xff, 0xfe]);
+      await File('${bad.path}/x.tflite.1.2.partial').writeAsBytes([1]);
+      await age(bad);
+      await resolve();
+      expect(bad.existsSync(), isTrue, reason: 'maybe a good copy');
+      expect(
+        File('${bad.path}/x.tflite.1.2.partial').existsSync(),
+        isFalse,
+        reason: 'its stale partials still go',
+      );
     });
 
     test('rewrites a copy of the wrong length', () async {

@@ -19,7 +19,7 @@ import 'dart:isolate' show Isolate;
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart' show Digest, sha256;
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter_edge_ai/engine.dart' show SttModelType;
 import 'package:litertlm_dart/litertlm_dart.dart'
     show BundleInfo, BundleSection, LiteRtLmBundleException, readBundleInfo;
@@ -502,13 +502,12 @@ void checkSttContainerTokens(
 /// copies whose container is gone (an uninstalled model, or an app
 /// container that moved, as iOS's does on an update), directories without a
 /// `source` and `.partial` files untouched for an hour. The copy is written
-/// under a unique name on another isolate, hashing the section as it is
-/// read, synced to disk, read back and hashed again (this catches a partial
-/// changed before the rename, not a disk that lies about a sync), and
-/// renamed into place only when the two match; a `verified` file then records its sha256,
-/// length and modification time, and a later load reuses the copy only
-/// while those are unchanged. A copy whose container is gone stays until
-/// any container loads, or the OS clears the cache.
+/// under a unique name on another isolate, synced to disk, length-checked
+/// and renamed into place; a `verified` file then records its length and
+/// modification time, and a later load reuses the copy only while those are
+/// unchanged. A record that cannot be written fails the load, as the copy
+/// would be written again by every later one. A copy whose container is
+/// gone stays until any container loads, or the OS clears the cache.
 Future<String> resolveSttModelPath({
   required String modelPath,
   required String tokenizerPath,
@@ -516,7 +515,6 @@ Future<String> resolveSttModelPath({
   required SttModelType type,
   required Directory cacheDir,
   @visibleForTesting Future<BundleInfo> Function(String path)? readInfo,
-  @visibleForTesting Future<void> Function(File partial)? afterCopy,
 }) async {
   if (!isSttContainerPath(modelPath)) return modelPath;
   checkSttContainerType(modelPath, type);
@@ -582,24 +580,9 @@ Future<String> resolveSttModelPath({
       final from = container.path;
       final to = partial.path;
       final (begin, end) = (graph.begin, graph.end);
-      final digest = await Isolate.run(
-        () => _copySection(from, begin, end, to),
-      );
-      await afterCopy?.call(partial);
-      final written = await Isolate.run(() => _hashFile(to));
-      if (written != digest) {
-        throw FileSystemException(
-          'the copy on disk hashes $written, the section $digest',
-          partial.path,
-        );
-      }
+      await Isolate.run(() => _copySection(from, begin, end, to));
       await partial.rename(copy.path);
-      try {
-        await _recordCopy(dir, copy, digest);
-      } on FileSystemException {
-        // The copy is in place and checked: it loads now, and without the
-        // record the next load writes it again.
-      }
+      await _recordCopy(dir, copy);
     } on FileSystemException catch (e) {
       // A full disk, or (Windows) another writer's copy open under that
       // name: that writer's copy is used when it checks.
@@ -647,9 +630,8 @@ Future<String> resolveSttModelPath({
 /// The file in a copy's directory naming the container it was copied from.
 const String _sourceFile = 'source';
 
-/// The file in a copy's directory recording the copy as checked: its
-/// sha256 (equal to the section's when it was written), its length and its
-/// modification time in microseconds, one per line.
+/// The file in a copy's directory recording the copy as written: its
+/// length and its modification time in microseconds, one per line.
 const String _verifiedFile = 'verified';
 
 /// Writes [path] with [contents] aside and renames it into place, so a
@@ -677,27 +659,24 @@ Future<void> _recordSource(Directory dir, File container) async {
   }
 }
 
-/// Records [copy] as checked, with [digest]. Without the record the copy
-/// is written again by the next load.
-Future<void> _recordCopy(Directory dir, File copy, String digest) async {
+/// Records [copy] as written. Throws when the record cannot be written:
+/// without it every later load writes the copy again, and fails where this
+/// one could not (a nearly full disk; on Windows, the copy open).
+Future<void> _recordCopy(Directory dir, File copy) async {
   final stat = await copy.stat();
   await _writeWhole(
     '${dir.path}/$_verifiedFile',
-    '$digest\n${stat.size}\n${stat.modified.microsecondsSinceEpoch}\n',
+    '${stat.size}\n${stat.modified.microsecondsSinceEpoch}\n',
   );
 }
 
-/// Copies bytes [begin]..[end] of [from] to [to], hashing them as they are
-/// read, and syncs [to] to disk, so a power loss after the rename cannot
-/// leave a copy of the right length holding unwritten blocks. Returns the
-/// sha256 of the bytes read. Runs on its own isolate.
-Future<String> _copySection(String from, int begin, int end, String to) async {
-  final hash = _DigestSink();
-  final hashing = sha256.startChunkedConversion(hash);
+/// Copies bytes [begin]..[end] of [from] to [to] and syncs [to] to disk, so
+/// a power loss after the rename cannot leave a copy of the right length
+/// holding unwritten blocks. Runs on its own isolate.
+Future<void> _copySection(String from, int begin, int end, String to) async {
   final out = await File(to).open(mode: FileMode.writeOnly);
   try {
     await for (final chunk in File(from).openRead(begin, end)) {
-      hashing.add(chunk);
       await out.writeFrom(chunk);
     }
     await out.flush();
@@ -708,26 +687,9 @@ Future<String> _copySection(String from, int begin, int end, String to) async {
   } finally {
     await out.close();
   }
-  hashing.close();
-  return hash.value.toString();
 }
 
-/// The sha256 of [path]'s bytes, read back from the disk. Runs on its own
-/// isolate.
-Future<String> _hashFile(String path) async =>
-    (await sha256.bind(File(path).openRead()).first).toString();
-
-final class _DigestSink implements Sink<Digest> {
-  late Digest value;
-
-  @override
-  void add(Digest data) => value = data;
-
-  @override
-  void close() {}
-}
-
-/// Whether [copy] is a checked copy of [section]: its `verified` record
+/// Whether [copy] is a written copy of [section]: its `verified` record
 /// exists, names the section's length, and the copy's length and
 /// modification time are the recorded ones (a copy written to after its
 /// check, in part or whole, is not reused). On a file system whose
@@ -748,9 +710,9 @@ Future<bool> _isCopy(File copy, BundleSection section) async {
     // the copy is written again, and so is its record.
     return false;
   }
-  if (record.length < 3 || record[0].length != 64) return false;
-  final length = int.tryParse(record[1]);
-  final modified = int.tryParse(record[2]);
+  if (record.length < 2) return false;
+  final length = int.tryParse(record[0]);
+  final modified = int.tryParse(record[1]);
   return length == section.length &&
       stat.size == length &&
       stat.modified.microsecondsSinceEpoch == modified;
@@ -762,8 +724,11 @@ Future<bool> _isCopy(File copy, BundleSection section) async {
 /// longer exists (an uninstalled model, or a container that moved; a
 /// container this load cannot reach, such as one on an unmounted SD card,
 /// counts as gone and is copied again the next time it loads), or when it
-/// has no `source` holding an absolute path and nothing in it has been
-/// touched for [_staleAge] (a load that died before recording one).
+/// has no `source` file, or one not holding an absolute path, and nothing in
+/// it has been touched for [_staleAge] (a load that died before recording
+/// one). A `source` that exists but cannot be read (too many open files, a
+/// sharing violation, bad bytes) keeps the directory: it may be another
+/// model's good copy.
 /// Best effort: Windows refuses to delete a copy a loaded recognizer still
 /// has open, and the next load tries again.
 Future<void> _sweepCopies(Directory current, File container) async {
@@ -783,8 +748,12 @@ Future<void> _sweepCopies(Directory current, File container) async {
         var from = '';
         try {
           from = await source.readAsString();
+        } on PathNotFoundException {
+          // None: a load that died before recording it.
         } on FileSystemException {
-          // None, or unreadable (bad bytes, no permission): no source.
+          // There, but unreadable now: kept.
+          await _sweepStalePartials(entity);
+          continue;
         }
         final bool delete;
         if (from.isEmpty || !File(from).isAbsolute) {

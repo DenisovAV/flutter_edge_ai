@@ -122,6 +122,10 @@ base class OnnxSession extends InferenceModelSession {
   /// raw-mode (SDK-owns-history) engine.
   bool _isFirstTurn = true;
 
+  /// How many turns [_drainTurn] has taken: a first turn the worker never
+  /// ran puts [_isFirstTurn] back only while it is still the last one taken.
+  int _drains = 0;
+
   /// True while a turn currently streaming has had [stopGeneration] called
   /// on it.
   bool _stoppedThisTurn = false;
@@ -200,10 +204,14 @@ base class OnnxSession extends InferenceModelSession {
   /// than [GenAiFfiClient], which takes no history — sends everything staged
   /// as one user turn, as before.
   ///
-  /// [unsent] puts the first-turn state back for a turn the client never
-  /// sent, so the next turn still starts the generator, with the system
-  /// instruction. Nothing staged is put back: core's chat replays a
-  /// taken-back turn into a new session.
+  /// [unsent] is for a turn the worker never ran (stopped while it waited,
+  /// a closed session or client, a dead worker): when the turn was the
+  /// first and no later turn has been taken since, the next turn is the
+  /// first again, with the system instruction. A later turn taken before
+  /// the report went out as a continuation, without the system
+  /// instruction, and the session goes on from it.
+  /// Nothing staged is put back: core's chat replays a taken-back turn
+  /// into a new session.
   ({
     GenAiTurn turn,
     List<Map<String, Object>>? seed,
@@ -246,7 +254,7 @@ base class OnnxSession extends InferenceModelSession {
       sessionId: sessionId,
     );
     final wasFirstTurn = _isFirstTurn;
-    final wasForcedReset = _forceResetOnNextTurn;
+    final drain = ++_drains;
     _isFirstTurn = false;
     _forceResetOnNextTurn = false;
     _stoppedThisTurn = false;
@@ -271,8 +279,7 @@ base class OnnxSession extends InferenceModelSession {
       audios: audios,
       imagesSent: sent,
       unsent: () {
-        _isFirstTurn = _isFirstTurn || wasFirstTurn;
-        _forceResetOnNextTurn = _forceResetOnNextTurn || wasForcedReset;
+        if (wasFirstTurn && drain == _drains) _isFirstTurn = true;
       },
     );
   }
@@ -341,8 +348,8 @@ base class OnnxSession extends InferenceModelSession {
     final workerEnd = started.end;
     // The worker's report settles the count, whether or not the text is
     // listened to: the images its history holds now, or null for a turn
-    // the client never sent, whose images are released and whose
-    // first-turn state is put back.
+    // the worker never ran, whose images are released; [unsent] then says
+    // whether the next turn is the first again.
     final accounted = started.imagesHeld?.then((held) {
       _imagesInFlight -= imagesSent;
       if (held != null) {

@@ -150,7 +150,8 @@ class GenerateDone {
   final int imagesHeld;
 }
 
-/// Worker → main: [id]'s generation failed.
+/// Worker → main: [id]'s generation failed, or never ran because a [Close]
+/// overtook it.
 class GenerateError {
   GenerateError(
     this.id,

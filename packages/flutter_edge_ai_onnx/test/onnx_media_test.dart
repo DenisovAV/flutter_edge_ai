@@ -796,8 +796,52 @@ void main() {
     });
 
     test(
-      'createSession: a second legacy turn sent after its session closed '
-      'is dropped by the next session, whose first turn was never sent',
+      'a turn started before a never-sent first turn is reported goes on '
+      'from it: the turn after it does not start the session again',
+      () async {
+        final busy = await model.openSession();
+        final session = await model.openSession(systemInstruction: 'be brief');
+        final (reply: busyReply) = await hold(busy);
+        await session.addQueryChunk(
+          Message.text(text: jsonEncode({'chunks': <String>[]}), isUser: true),
+        );
+        // ignore: invalid_use_of_protected_member
+        final first = session.startTurn();
+        final firstText = first.text.join();
+        await session.stopGeneration();
+        // Started before the first turn's report, which comes once [busy] ends.
+        await session.addQueryChunk(
+          Message.text(
+            text: jsonEncode({
+              'chunks': ['two'],
+            }),
+            isUser: true,
+          ),
+        );
+        // ignore: invalid_use_of_protected_member
+        final secondText = session.startTurn().text.join();
+        release();
+        expect(await busyReply, 'ok');
+        expect(await firstText, isEmpty);
+        expect(await first.end, TurnEnd.stopped);
+        expect(await secondText, 'two');
+        // The second turn's context is kept: the third is its next turn.
+        await session.addQueryChunk(
+          Message.text(
+            text: jsonEncode({'echoIsFirstTurn': true, 'echoSession': true}),
+            isUser: true,
+          ),
+        );
+        expect(
+          await session.getResponse(),
+          allOf(contains('turn=2]'), contains('[isFirstTurn=false]')),
+        );
+      },
+    );
+
+    test(
+      'createSession: the turns of a closed legacy session still waiting are '
+      'never sent, and the next session holds its own image only',
       () async {
         await model.close();
         await open(oneImage: OnnxOneImage.gemma4Gpu);
@@ -814,43 +858,29 @@ void main() {
             isUser: true,
           ),
         );
+        final closed = throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('closed'),
+          ),
+        );
         // ignore: invalid_use_of_protected_member
-        final first = old.startTurn().text.join();
+        final first = expectLater(old.startTurn().text.join(), closed);
         await old.addQueryChunk(
           image({
             'chunks': ['b'],
           }, 7),
         );
         // ignore: invalid_use_of_protected_member
-        final second = old.startTurn().text.join();
-        // Closing it stops only the first; the second is sent after the reset
-        // and leaves its image in the legacy lane's history.
+        final second = expectLater(old.startTurn().text.join(), closed);
         final next = model.createSession(systemInstruction: 'be brief');
         release();
         expect(await busyReply, 'ok');
         await first;
         await second;
         final session = await next;
-        expect(media(), ['media:null:images=7:audios=']);
-        // The new session's first turn is stopped while it waits, so never
-        // sent.
-        File('${tmp.path}/worker.log.release').deleteSync();
-        // The log's `generate:` entries so far: busy's, then the legacy
-        // second turn's (`generate` alone does not match).
-        final (reply: busyAgain) = await hold(busy, times: 2);
-        await session.addQueryChunk(
-          Message.text(text: jsonEncode({'chunks': <String>[]}), isUser: true),
-        );
-        // ignore: invalid_use_of_protected_member
-        final stopped = session.startTurn();
-        final stoppedText = stopped.text.join();
-        await session.stopGeneration();
-        release();
-        expect(await busyAgain, 'ok');
-        expect(await stoppedText, isEmpty);
-        expect(await stopped.end, TurnEnd.stopped);
-        // Its next turn starts the lane afresh, so the old image is gone and
-        // this one is the context's only image.
+        expect(media(), isEmpty);
         await session.addQueryChunk(
           Message.withImage(
             text: jsonEncode({'echoIsFirstTurn': true, 'echoSystem': true}),
@@ -862,8 +892,47 @@ void main() {
           await session.getResponse(),
           allOf(contains('[isFirstTurn=true]'), contains('[system=be brief]')),
         );
+        expect(media(), ['media:null:images=3:audios=']);
+        await expectLater(
+          session.addQueryChunk(
+            Message.withImage(text: 'And?', imageBytes: _png(2), isUser: true),
+          ),
+          _oneImageRefused('Reshape_node_1734'),
+        );
       },
     );
+    test('createSession: a stop of the next legacy session stops its own '
+        'waiting turn, not one of the closed session before it', () async {
+      final busy = await model.openSession();
+      final (reply: busyReply) = await hold(busy);
+      final old = await model.createSession();
+      await old.addQueryChunk(
+        Message.text(text: jsonEncode({'chunks': <String>[]}), isUser: true),
+      );
+      // ignore: invalid_use_of_protected_member
+      final oldText = old.startTurn().text.join();
+      final oldDone = expectLater(oldText, throwsA(isA<StateError>()));
+      // The worker cannot acknowledge the reset while [busy] holds it, so
+      // the next session opens once the client stops waiting for it.
+      final session = await model.createSession();
+      await session.addQueryChunk(
+        Message.text(
+          text: jsonEncode({
+            'chunks': ['sent'],
+          }),
+          isUser: true,
+        ),
+      );
+      // ignore: invalid_use_of_protected_member
+      final turn = session.startTurn();
+      final text = turn.text.join();
+      await session.stopGeneration();
+      release();
+      expect(await busyReply, 'ok');
+      await oldDone;
+      expect(await text, isEmpty);
+      expect(await turn.end, TurnEnd.stopped);
+    });
 
     // The text ends only once the worker's count is in, so a message staged
     // right after it is checked against the new count.

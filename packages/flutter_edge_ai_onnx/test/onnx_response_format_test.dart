@@ -613,9 +613,15 @@ void main() {
         '${tmp.path}/ends_${DateTime.now().microsecondsSinceEpoch}.log',
       );
       client = GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry);
-      await client.load(jsonEncode({'log': log.path}));
+      await client.load(jsonEncode({'log': log.path, 'logSettle': true}));
       addTearDown(client.shutdown);
     });
+
+    /// How the worker settled each turn so far, in order.
+    List<String> settles() => [
+      for (final line in log.readAsLinesSync())
+        if (line.startsWith('settle:')) line,
+    ];
 
     GenAiTurn turn(String script, {int? session = 1}) =>
         GenAiTurn(userContent: script, sessionId: session, isFirstTurn: true);
@@ -653,10 +659,20 @@ void main() {
       },
     );
 
-    test('a failed turn ends closed, its error on the text', () async {
+    test('a failed turn ends closed, its error on the text, and is rewound '
+        'once', () async {
       final started = startGenAiTurn(client, turn(jsonEncode({'throw': true})));
       await expectLater(started.text.join(), throwsStateError);
       expect(await started.end, TurnEnd.closed);
+      expect(settles(), ['settle:1:rewind']);
+      // A turn refused for its media is rewound once too.
+      final refused = startGenAiTurn(
+        client,
+        turn(jsonEncode({'badMedia': 'fake image not decoded'})),
+      );
+      await expectLater(refused.text.join(), throwsArgumentError);
+      expect(await refused.end, TurnEnd.closed);
+      expect(settles(), ['settle:1:rewind', 'settle:1:rewind']);
     });
 
     test('stopGeneration ends it stopped', () async {

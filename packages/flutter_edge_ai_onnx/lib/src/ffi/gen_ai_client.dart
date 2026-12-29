@@ -817,11 +817,22 @@ class GenAiFfiClient implements GenAiClient {
   /// would build a generator (a whole KV cache) nothing would ever free.
   final Set<int> _released = {};
 
-  /// How many turns of each session are waiting on [_mutex], and the sessions
-  /// that had a stop filed meanwhile. The worker only knows turns that were
-  /// sent, so a stop for a waiting turn is kept here.
-  final Map<int?, int> _waiting = {};
-  final Set<int?> _stoppedWhileWaiting = {};
+  /// How many times the legacy session (null) was reset: a legacy turn still
+  /// waiting on [_mutex] from before a reset belongs to a closed session and
+  /// must not run, as a released session's (its id, null, is reused, so
+  /// [_released] cannot say).
+  int _legacyResets = 0;
+
+  /// The lane a turn of [session] waits in: the session, and for the legacy
+  /// one the reset it came after.
+  (int?, int) _lane(int? session) =>
+      (session, session == null ? _legacyResets : 0);
+
+  /// How many turns of each lane are waiting on [_mutex], and the lanes that
+  /// had a stop filed meanwhile. The worker only knows turns that were sent,
+  /// so a stop for a waiting turn is kept here.
+  final Map<(int?, int), int> _waiting = {};
+  final Set<(int?, int)> _stoppedWhileWaiting = {};
 
   Future<void> _runGenerateGuarded(
     StreamController<String> controller,
@@ -841,15 +852,16 @@ class GenAiFfiClient implements GenAiClient {
       return;
     }
     final session = turn.sessionId;
-    _waiting[session] = (_waiting[session] ?? 0) + 1;
+    final lane = _lane(session);
+    _waiting[lane] = (_waiting[lane] ?? 0) + 1;
     await _mutex.acquire();
-    final waiting = (_waiting[session] ?? 1) - 1;
+    final waiting = (_waiting[lane] ?? 1) - 1;
     if (waiting == 0) {
-      _waiting.remove(session);
+      _waiting.remove(lane);
     } else {
-      _waiting[session] = waiting;
+      _waiting[lane] = waiting;
     }
-    final stopped = _stoppedWhileWaiting.remove(session);
+    final stopped = _stoppedWhileWaiting.remove(lane);
     if (cancelled()) {
       // The consumer is gone: nobody is left to tell.
       _mutex.release();
@@ -868,10 +880,13 @@ class GenAiFfiClient implements GenAiClient {
       await controller.close();
       return;
     }
-    if (session != null && _released.contains(session)) {
+    if ((session != null && _released.contains(session)) ||
+        lane != _lane(session)) {
       _mutex.release();
       report.complete(TurnEnd.closed);
-      controller.addError(StateError('ONNX session $session was closed'));
+      controller.addError(
+        StateError('ONNX session ${session ?? '(createSession)'} was closed'),
+      );
       await controller.close();
       return;
     }
@@ -984,7 +999,8 @@ class GenAiFfiClient implements GenAiClient {
 
   @override
   Future<void> stopGeneration({int? sessionId}) async {
-    if (_waiting.containsKey(sessionId)) _stoppedWhileWaiting.add(sessionId);
+    final lane = _lane(sessionId);
+    if (_waiting.containsKey(lane)) _stoppedWhileWaiting.add(lane);
     _commandPort?.send(StopSignal(sessionId));
   }
 
@@ -992,7 +1008,11 @@ class GenAiFfiClient implements GenAiClient {
   Future<void> resetSession({int? sessionId}) async {
     final commandPort = _commandPort;
     if (_closed || commandPort == null) return;
-    if (sessionId != null) _released.add(sessionId);
+    if (sessionId != null) {
+      _released.add(sessionId);
+    } else {
+      _legacyResets++;
+    }
     _stats.remove(sessionId);
     // A turn of this session still running must not write its stats back when
     // it ends: they would outlive the reset (and a new legacy session would
@@ -1192,8 +1212,9 @@ Future<int?> genAiContextTokens(GenAiClient client, {int? sessionId}) async =>
 /// client other than [GenAiFfiClient] takes none ([StateError]).
 /// [images] and [audios] are the turn's own, encoded. `imagesHeld` is the
 /// worker's report of the images the session's history holds after the
-/// turn, null when the turn was never sent; a client other than
-/// [GenAiFfiClient] gives no report (null future).
+/// turn, null when the worker never ran it (stopped while it waited, its
+/// session or the client closed first, or the worker died); a client other
+/// than [GenAiFfiClient] gives no report (null future).
 ({
   Stream<String> text,
   Future<TurnEnd>? end,

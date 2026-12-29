@@ -4,6 +4,7 @@
 - A chat reads tool calls from a `RawSdkResponseSession` whenever the engine renders the tools.
 - `InferenceChat.clearHistory` on a closed chat throws `StateError` and leaves no session open.
 - DeepSeek tool calls with arguments in a code fence run the function the model called (#1066).
+- The Hugging Face token goes only to `huggingface.co` and its subdomains, not any host containing the name.
 
 ## 2.9.6
 - A Llama tool call keeps a `)` inside a quoted argument; text between calls refuses the list (#1063).

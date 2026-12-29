@@ -11,6 +11,8 @@ import 'package:flutter_edge_ai/src/infrastructure/web_cache_service.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_download_service.dart';
 import 'package:path/path.dart' as path;
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
+import 'package:flutter_edge_ai/src/utils/network_url.dart'
+    show isHuggingFaceUrl;
 
 /// Handles installation of models from network URLs on web platform
 ///
@@ -185,10 +187,9 @@ class WebNetworkSourceHandler implements SourceHandler {
 }
 
 /// The token a web download of [source] sends: the source's own, else
-/// [huggingFaceToken] for a Hugging Face URL. Shared by the install and by
-/// the restore of a model whose bytes are gone (`WebModelManager`).
+/// [huggingFaceToken] for a URL on `huggingface.co` or a subdomain of it
+/// ([isHuggingFaceUrl]). Shared by the install and by the restore of a model
+/// whose bytes are gone (`WebModelManager`).
 String? webDownloadToken(NetworkSource source, String? huggingFaceToken) =>
     source.authToken ??
-    (Uri.parse(source.url).host.contains('huggingface.co')
-        ? huggingFaceToken
-        : null);
+    (isHuggingFaceUrl(source.url) ? huggingFaceToken : null);

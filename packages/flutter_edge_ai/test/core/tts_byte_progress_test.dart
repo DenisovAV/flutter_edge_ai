@@ -180,6 +180,36 @@ void main() {
     }, reason: 'huggingface.co gets the token passed to initialize');
   });
 
+  test('a host that only contains huggingface.co gets no token', () async {
+    await initialize(huggingFaceToken: 'hf_registry');
+    for (final base in [
+      'https://huggingface.co.example.com/org/matcha/resolve/abc/',
+      'https://myhuggingface.co/org/matcha/resolve/abc/',
+    ]) {
+      probe.tokens.clear();
+      downloads.tokens.clear();
+      await FlutterEdgeAi.installTts()
+          .fromNetwork(base)
+          .ofType(TtsModelType.matcha)
+          .withProgress((_) {})
+          .install();
+      expect(probe.tokens.toSet(), {null}, reason: 'the size probe of $base');
+      expect(downloads.tokens.toSet(), {null}, reason: 'the download of $base');
+    }
+
+    probe.tokens.clear();
+    downloads.tokens.clear();
+    await FlutterEdgeAi.installTts()
+        .fromNetwork('https://cdn-lfs.huggingface.co/org/matcha/resolve/abc/')
+        .ofType(TtsModelType.matcha)
+        .withProgress((_) {})
+        .install();
+    expect(probe.tokens.toSet(), {'hf_registry'});
+    expect(downloads.tokens.toSet(), {
+      'hf_registry',
+    }, reason: 'a subdomain of huggingface.co still gets it');
+  });
+
   test('a catalog bundle uses its pinned sizes, with no HEAD', () async {
     await initialize();
     final progress = <int>[];
@@ -257,6 +287,7 @@ final class _Downloads implements DownloadService {
 
   final Map<String, int> _sizes;
   final urls = <String>[];
+  final tokens = <String?>[];
   void Function()? onDownloaded;
 
   Uint8List _bytesFor(String url) =>
@@ -270,6 +301,7 @@ final class _Downloads implements DownloadService {
     CancelToken? cancelToken,
   }) async {
     urls.add(url);
+    tokens.add(token);
     await File(targetPath).writeAsBytes(_bytesFor(url));
     onDownloaded?.call();
   }
@@ -284,6 +316,7 @@ final class _Downloads implements DownloadService {
     bool? foreground,
   }) async* {
     urls.add(url);
+    tokens.add(token);
     yield 50;
     await File(targetPath).writeAsBytes(_bytesFor(url));
     onDownloaded?.call();

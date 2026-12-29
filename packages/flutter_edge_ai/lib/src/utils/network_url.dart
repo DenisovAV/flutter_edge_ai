@@ -101,3 +101,16 @@ String _withoutQuery(String url) {
     path: uri.path,
   ).toString();
 }
+
+/// Whether [url] is on Hugging Face, so core attaches the token passed to
+/// `FlutterEdgeAi.initialize(huggingFaceToken:)` to it: its host is
+/// `huggingface.co` or ends in `.huggingface.co`. A host that only contains
+/// the name (`huggingface.co.example.com`, `myhuggingface.co`) does not get
+/// it, and neither does a URL that does not parse.
+///
+/// Internal to core.
+bool isHuggingFaceUrl(String url) {
+  final host = Uri.tryParse(url)?.host;
+  return host != null &&
+      (host == 'huggingface.co' || host.endsWith('.huggingface.co'));
+}

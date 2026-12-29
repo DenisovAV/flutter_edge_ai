@@ -55,7 +55,7 @@ class NetworkSourceHandler implements SourceHandler {
 
     final effectiveToken =
         source.authToken ??
-        (_isHuggingFaceUrl(source.url) ? huggingFaceToken : null);
+        (isHuggingFaceUrl(source.url) ? huggingFaceToken : null);
     final filename =
         targetFilename ?? path.basename(Uri.parse(source.url).path);
     final targetPath = await fileSystem.getWriteTargetPath(filename);
@@ -115,7 +115,7 @@ class NetworkSourceHandler implements SourceHandler {
 
     final effectiveToken =
         source.authToken ??
-        (_isHuggingFaceUrl(source.url) ? huggingFaceToken : null);
+        (isHuggingFaceUrl(source.url) ? huggingFaceToken : null);
     final filename =
         targetFilename ?? path.basename(Uri.parse(source.url).path);
     final targetPath = await fileSystem.getWriteTargetPath(filename);
@@ -185,7 +185,7 @@ class NetworkSourceHandler implements SourceHandler {
   }) async {
     final effectiveToken =
         source.authToken ??
-        (_isHuggingFaceUrl(source.url) ? huggingFaceToken : null);
+        (isHuggingFaceUrl(source.url) ? huggingFaceToken : null);
     final finished = await _finishedWhileClosed(
       source.url,
       targetPath,
@@ -327,11 +327,5 @@ class NetworkSourceHandler implements SourceHandler {
   static void _notice(String message) {
     // ignore: avoid_print
     print('[flutter_edge_ai] ${sanitizeForLog(message)}');
-  }
-
-  /// Checks if URL is a HuggingFace URL that may require authentication
-  bool _isHuggingFaceUrl(String url) {
-    final uri = Uri.parse(url);
-    return uri.host.contains('huggingface.co');
   }
 }

@@ -49,7 +49,7 @@ class _DownloadPageState extends State<DownloadPage> {
           )
           // No `token:` here — the Hugging Face token passed to
           // FlutterEdgeAi.initialize() is attached automatically, and only to
-          // URLs whose host contains `huggingface.co`, so it does not ride
+          // URLs on `huggingface.co` or a subdomain of it, so it does not ride
           // along to the other hosts an app downloads from.
           .fromNetwork(widget.model.url)
           .withProgress((percent) {

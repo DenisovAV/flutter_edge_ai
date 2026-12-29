@@ -6,6 +6,8 @@ import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
     show ModelFile;
 import 'package:flutter_edge_ai/src/services/file_system_service.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
+import 'package:flutter_edge_ai/src/utils/network_url.dart'
+    show isHuggingFaceUrl;
 import 'package:meta/meta.dart' show visibleForTesting;
 
 /// The size of each of [steps]' files before the install, in order; null
@@ -49,14 +51,12 @@ Future<List<int?>> _sizes(
       return diskSize(await fileSystem.getReadTargetPath(file.filename));
     }
     if (source is NetworkSource) {
-      final huggingFace = Uri.tryParse(source.url)?.host
-          .contains('huggingface.co');
       return registry.remoteSizeProbe.sizeOf(
         source.url,
         cancelToken: cancelToken,
         token:
             source.authToken ??
-            (huggingFace == true ? registry.huggingFaceToken : null),
+            (isHuggingFaceUrl(source.url) ? registry.huggingFaceToken : null),
       );
     }
     return null;

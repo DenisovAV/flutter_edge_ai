@@ -2,7 +2,9 @@
 ///
 /// Provides type-safe wrappers for Cache API operations using dart:js_interop.
 /// Operations go through cache_api.js to ensure proper error handling, except
-/// [WebCacheInterop.put], which streams a body into the Cache API itself.
+/// [WebCacheInterop.put], which streams a body into the Cache API itself, and
+/// [WebCacheInterop.getBlobUrl], which hands out the cached body without a
+/// copy.
 library;
 
 import 'dart:js_interop';
@@ -87,12 +89,6 @@ extension type _Response._(JSObject _) implements JSObject {
 @JS('cacheHas')
 external JSPromise<JSBoolean> _cacheHasJS(JSString cacheName, JSString url);
 
-@JS('cacheGetBlobUrl')
-external JSPromise<JSString?> _cacheGetBlobUrlJS(
-  JSString cacheName,
-  JSString url,
-);
-
 @JS('cacheDelete')
 external JSPromise<JSBoolean> _cacheDeleteJS(JSString cacheName, JSString url);
 
@@ -153,11 +149,26 @@ class WebCacheInterop {
     }
   }
 
-  /// Get blob URL from cache
+  /// A `blob:` URL of [url]'s cached body, or null when the cache has no
+  /// entry for it or the read fails.
+  ///
+  /// The URL is the entry's own body (`Response.blob()`), which Chrome keeps
+  /// as a reference to the cache entry on disk: nothing is copied, and no
+  /// blob memory is taken. Copying the body into a new `Blob`, as
+  /// `cache_api.js`'s `cacheGetBlobUrl` did, needs the whole model in
+  /// Chrome's blob memory. Until Chrome has computed its storage limits,
+  /// shortly after start, that is 500 MiB with no disk (Chrome 159), so a
+  /// 523 MB model opened right after a cold start was refused
+  /// (`ERR_OUT_OF_MEMORY`) and its first read failed with "TypeError: Failed
+  /// to fetch". Read here rather than through `cache_api.js`, so an app's
+  /// older copy of that file does not matter.
   Future<String?> getBlobUrl(String cacheName, String url) async {
     try {
-      final result = await _cacheGetBlobUrlJS(cacheName.toJS, url.toJS).toDart;
-      return result?.toDart;
+      final cache = await _caches.open(cacheName.toJS).toDart;
+      final response = await cache.match(url.toJS).toDart;
+      if (response == null) return null;
+      final blob = await (response as _Response).blob().toDart;
+      return _createObjectUrlJs(blob).toDart;
     } catch (e) {
       edgeAiLog('[WebCacheInterop] ❌ getBlobUrl failed for $url: $e');
       return null;

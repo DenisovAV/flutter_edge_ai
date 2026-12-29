@@ -14,10 +14,9 @@
 // test page's Chrome runs as a guest profile whose blob and Cache API storage
 // live in memory and refuse 1.1 GiB (`blob:` fetch: "Failed to fetch"; Blob
 // read: NotReadableError, under dart2js and dart2wasm alike). Storing a large
-// model is the drive test's part (`litertlm_web_test.dart`). The registered
-// blob URL of a cached model comes from the app's `cache_api.js`, which the
-// test page does not load, so the Cache API half is checked through
-// `cacheModel`. Run under both compilers:
+// model is the drive test's part (`litertlm_web_test.dart`). The blob URL of
+// a cached model is read from the Cache API by core itself, so it is checked
+// on this page, which loads no `cache_api.js`. Run under both compilers:
 //   flutter test test/web/web_model_body_test.dart --platform chrome
 //   flutter test test/web/web_model_body_test.dart --platform chrome --wasm
 // The body over the dart2wasm limit moves 1.1 GiB through the browser: about
@@ -361,6 +360,34 @@ void main() {
         throwsA(isA<StateError>()),
       );
       expect(fileSystem.getUrl('web-model-body-test.bin'), isNull);
+    });
+
+    test('a cached model is a blob URL of its entry, '
+        'with no cache_api.js on the page', () async {
+      // The old path went through the page's `cacheGetBlobUrl`, which copied
+      // the body into a new in-memory Blob; this page has no such function.
+      expect(globalContext.has('cacheGetBlobUrl'), isFalse);
+      final (cacheService, _) = await service(enableCache: true);
+      final bytes = _pattern(256 * 1024);
+      await cacheService.cacheModel(cacheKey, WebModelBody.ofBytes(bytes));
+
+      final url = await WebCacheInterop().getBlobUrl(
+        WebCacheService.cacheName,
+        cacheKey,
+      );
+
+      expect(url, startsWith('blob:'));
+      addTearDown(() => _revokeObjectUrl(url!.toJS));
+      expect(await _readAll(await WebJsInterop().fetchBody(url!)), bytes);
+    });
+
+    test('a model the cache does not hold has no blob URL', () async {
+      await service(enableCache: true);
+
+      expect(
+        await WebCacheInterop().getBlobUrl(WebCacheService.cacheName, cacheKey),
+        isNull,
+      );
     });
 
     test('a body from Dart bytes is cached too', () async {

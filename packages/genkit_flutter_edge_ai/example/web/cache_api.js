@@ -38,14 +38,11 @@ window.cacheGetBlobUrl = async function(cacheName, url) {
       return null;
     }
 
-    // Get arrayBuffer to preserve exact binary data (not response.blob() which can modify data)
-    // This ensures TFLite/LiteRT models load correctly
-    const arrayBuffer = await response.arrayBuffer();
-
-    // Create blob exactly as it was created originally (matching direct blob creation)
-    const blob = new Blob([arrayBuffer], {
-      type: 'application/octet-stream'
-    });
+    // The entry's own body: Chrome keeps it as a reference to the cache entry
+    // on disk, so nothing is copied. A copy into a new Blob needs the whole
+    // model in blob memory, which right after a cold start is 500 MiB with no
+    // disk (Chrome 159): a larger model was refused and failed to load.
+    const blob = await response.blob();
 
     // Create blob URL
     const blobUrl = URL.createObjectURL(blob);

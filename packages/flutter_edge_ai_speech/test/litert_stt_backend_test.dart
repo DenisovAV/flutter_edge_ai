@@ -83,4 +83,35 @@ void main() {
       }
     },
   );
+
+  test('an ORT-GenAI folder of another model is refused without pointing to '
+      'OnnxSttBackend, which runs Whisper only', () async {
+    const b = LiteRtSttBackend();
+    for (final type in [SttModelType.moonshine, SttModelType.parakeet]) {
+      final spec = SttModelSpec(
+        name: 'other-onnx',
+        modelSource: FileSource('/m/genai_config.json'),
+        tokenizerSource: FileSource('/m/tokenizer.json'),
+        sttModelType: type,
+      );
+      await expectLater(
+        () => b.createModel(
+          spec,
+          const RuntimeConfig(
+            maxTokens: 0,
+            modelPath: '/m/genai_config.json',
+            tokenizerPath: '/m/tokenizer.json',
+          ),
+        ),
+        throwsA(
+          isA<UnsupportedError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains(type.name), isNot(contains('OnnxSttBackend'))),
+          ),
+        ),
+        reason: type.name,
+      );
+    }
+  });
 }

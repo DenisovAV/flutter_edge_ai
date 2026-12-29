@@ -48,13 +48,18 @@ class LiteRtSttBackend
     RuntimeConfig config,
   ) async {
     // An ORT-GenAI folder reaches this backend, which claims every spec,
-    // only when OnnxSttBackend is not registered: say so, instead of a LiteRT
-    // load failure on a JSON file.
+    // when nothing ahead of it claims the folder: a Whisper one only when
+    // OnnxSttBackend is not registered. Said so, instead of a LiteRT load
+    // failure on a JSON file.
     if (_isOrtGenAiFolder(config.modelPath)) {
       throw UnsupportedError(
-        '${config.modelPath} is an ORT-GenAI folder, which LiteRT does not '
-        'run: register OnnxSttBackend from flutter_edge_ai_onnx '
-        '(FlutterEdgeAi.initialize(sttBackends: [...]))',
+        spec.sttModelType == SttModelType.whisper
+            ? '${config.modelPath} is an ORT-GenAI folder, which LiteRT does '
+                  'not run: register OnnxSttBackend from flutter_edge_ai_onnx '
+                  '(FlutterEdgeAi.initialize(sttBackends: [...]))'
+            : '${config.modelPath} is an ORT-GenAI folder of a '
+                  '${spec.sttModelType.name} model, which LiteRT does not '
+                  'run, and no backend of this release runs one',
       );
     }
     final tokenizerPath = config.tokenizerPath;

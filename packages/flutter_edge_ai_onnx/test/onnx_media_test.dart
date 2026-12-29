@@ -70,6 +70,15 @@ OnnxMedia _media({
   oneImage: oneImage,
 );
 
+/// The refusal of a second image, whose message holds [reason].
+Matcher _oneImageRefused(String reason) => throwsA(
+  isA<UnsupportedError>().having(
+    (e) => '${e.message}',
+    'message',
+    allOf(contains('one image'), contains(reason)),
+  ),
+);
+
 void main() {
   group('what a folder takes', () {
     test('a medium without its encoder or processor is left out, with the '
@@ -585,26 +594,59 @@ void main() {
       expect(model.activeAudioBackend, PreferredBackend.cpu);
     });
 
-    test('a refused prompt after a replayed image gives back its own '
-        'images only: the seed keeps its image in the worker', () async {
-      await model.close();
-      await open(oneImage: OnnxOneImage.gemma4Gpu);
-      final session = await model.openSession();
-      for (final m in [
-        Message.withImage(text: 'Look.', imageBytes: _png(7), isUser: true),
-        Message.text(text: 'A cat.'),
-        Message.text(text: jsonEncode({'contextFull': true}), isUser: true),
-      ]) {
-        await session.addQueryChunk(m);
-      }
-      await expectLater(session.getResponse(), throwsA(anything));
-      expect(
-        () => session.addQueryChunk(
-          Message.withImage(text: 'And?', imageBytes: _png(2), isUser: true),
+    // A prompt the worker takes back gives back its own images only: the
+    // replayed seed, image included, stays in the worker's history, however
+    // the prompt ends.
+    for (final (name, script, outcome) in [
+      (
+        'refused (context full)',
+        {'contextFull': true},
+        throwsA(isA<ContextLimitException>()),
+      ),
+      (
+        'failed',
+        {'throw': true},
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('fake generation failed'),
+          ),
         ),
-        throwsUnsupportedError,
-      );
-    });
+      ),
+      ('stopped before any text', {'untilStopped': true}, null),
+    ]) {
+      test('a $name prompt after a replayed image gives back its own '
+          'images only: the seed keeps its image in the worker', () async {
+        await model.close();
+        await open(oneImage: OnnxOneImage.gemma4Gpu);
+        final session = await model.openSession();
+        for (final m in [
+          Message.withImage(text: 'Look.', imageBytes: _png(7), isUser: true),
+          Message.text(text: 'A cat.'),
+          Message.text(text: jsonEncode(script), isUser: true),
+        ]) {
+          await session.addQueryChunk(m);
+        }
+        if (outcome != null) {
+          await expectLater(session.getResponse(), outcome);
+        } else {
+          // ignore: invalid_use_of_protected_member
+          final turn = session.startTurn();
+          final text = turn.text.join();
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          await session.stopGeneration();
+          expect(await text, isEmpty);
+          expect(await turn.end, TurnEnd.stopped);
+        }
+        await expectLater(
+          session.addQueryChunk(
+            Message.withImage(text: 'And?', imageBytes: _png(2), isUser: true),
+          ),
+          _oneImageRefused('Reshape_node_1734'),
+        );
+      });
+    }
 
     test('an image on a message the model never sees does not use up the '
         'one image', () async {
@@ -740,7 +782,7 @@ void main() {
           () => session.addQueryChunk(
             Message.withImage(text: 'And?', imageBytes: _png(2), isUser: true),
           ),
-          throwsUnsupportedError,
+          _oneImageRefused('fixed batch of 1'),
         );
       },
     );
@@ -752,7 +794,16 @@ void main() {
       final session = await model.openSession();
       // A failed turn and a stop that streamed no text are taken back.
       await session.addQueryChunk(image({'throw': true}));
-      await expectLater(session.getResponse(), throwsA(anything));
+      await expectLater(
+        session.getResponse(),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('fake generation failed'),
+          ),
+        ),
+      );
       await session.addQueryChunk(
         image({'chunks': <String>[], 'end': 'stopped'}),
       );
@@ -767,7 +818,7 @@ void main() {
         () => session.addQueryChunk(
           Message.withImage(text: 'And?', imageBytes: _png(2), isUser: true),
         ),
-        throwsUnsupportedError,
+        _oneImageRefused('fixed batch of 1'),
       );
       // Text goes on.
       await session.addQueryChunk(Message.text(text: 'More?', isUser: true));
@@ -942,6 +993,7 @@ void main() {
           ),
         );
         try {
+          expect(model.activeBackend, backend);
           expect(model.activeVisionBackend, backend);
           final session = await model.openSession();
           if (backend == PreferredBackend.gpu) {
@@ -973,16 +1025,18 @@ void main() {
         imageBytes: [_png(1), _png(2)],
         isUser: true,
       );
-      for (final (name, config, fake) in [
+      for (final (name, config, fake, decoder) in [
         (
           'fallback',
           _config('gemma4'),
           {'deviceType': 'WebGPU', 'failProbe': true},
+          PreferredBackend.cpu,
         ),
         (
           'cpu encoder',
           _config('gemma4', visionOptions: {'provider_options': <Object>[]}),
           {'deviceType': 'WebGPU'},
+          PreferredBackend.gpu,
         ),
       ]) {
         write(config);
@@ -1004,6 +1058,7 @@ void main() {
               ),
             );
         try {
+          expect(model.activeBackend, decoder, reason: name);
           expect(model.activeVisionBackend, PreferredBackend.cpu, reason: name);
           final session = await model.openSession();
           await session.addQueryChunk(two);

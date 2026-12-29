@@ -248,8 +248,10 @@ await chat.addQuery(
   aborted the process. So a `gemma4` folder whose vision encoder runs on
   the GPU refuses a second image with an `UnsupportedError` before it
   reaches ORT, whatever `maxNumImages` says. For several images load a CPU
-  export (a folder whose vision encoder runs on the CPU): `Q4_K_M/default`
-  answered two images in one message and one on a later turn. SmolVLM2's
+  export (a folder whose vision encoder runs on the CPU) on the CPU
+  (`preferredBackend: PreferredBackend.cpu`; an unset load tries WebGPU
+  first on macOS): `Q4_K_M/default`, loaded so, answered two images in one
+  message and one on a later turn. SmolVLM2's
   WebGPU export takes two images.
 - **Encoders** run where their `genai_config.json` section says, else where
   the decoder runs: ORT-GenAI 0.20.0 sets only the decoder's providers. An

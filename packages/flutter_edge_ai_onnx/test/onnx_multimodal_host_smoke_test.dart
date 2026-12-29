@@ -2,7 +2,8 @@
 // worker isolate and the multimodal processor. Skipped unless the libraries
 // and a model folder are given:
 //   FLUTTER_GEMMA_ORT_GENAI_LIBS=<dir with libonnxruntime + -genai>
-//   ONNX_SMOKE_BACKEND=cpu|gpu                     (default cpu)
+//   ONNX_SMOKE_BACKEND=cpu|gpu                     (default cpu; the images
+//                                                  and audio groups)
 // Images (an lfm2_vl or gemma4 vision export, e.g. litetune's smolvlm2 `cpu-int4`):
 //   ONNX_SMOKE_VLM_DIR=<folder>
 //   ONNX_SMOKE_IMAGE_A=<a stop sign, PNG or JPEG>
@@ -20,6 +21,10 @@
 //   ONNX_SMOKE_AUDIO_IMAGE_EXPECTED=<file>  optional: Python's greedy reply
 // The CPU refusal of a folder whose encoders declare WebGPU:
 //   ONNX_SMOKE_WEBGPU_DIR=<a webgpu-* folder>
+// A reply is checked against its *_EXPECTED file, else, for a bundled
+// fixture (the example app's assets/eg2_vision/ and assets/eg2_audio/),
+// for a word it must hold. Any other file fails the test, unless
+//   ONNX_SMOKE_CONTENT_UNCHECKED=1   checks such a reply for being there only
 // A group with some of its variables set and others missing fails instead
 // of being skipped.
 //
@@ -118,16 +123,29 @@ const _imageTokens = 32;
 /// `assets/eg2_vision/` and `assets/eg2_audio/`) says, by file name: a word
 /// it holds, one of several.
 const _fixtureWords = {
-  'stop_sign.png': ['stop', 'red', 'octagon'],
-  'circle.png': ['circle', 'red', 'round'],
+  'stop_sign.png': ['stop', 'red', 'octagon', 'octagonal'],
+  'circle.png': ['circle', 'circular', 'red', 'round'],
   'weather_paris.wav': ['paris'],
 };
+
+/// Whether [text] holds [word] as a whole word, in any case.
+bool _hasWord(String text, String word) =>
+    RegExp('\\b${RegExp.escape(word)}\\b', caseSensitive: false).hasMatch(text);
+
+/// Checks that [reply] holds [word] as a whole word.
+void _expectWord(String reply, String word) =>
+    expect(_hasWord(reply, word), isTrue, reason: '"$reply" lacks "$word"');
+
+/// Whether a reply nothing can check passes for being there
+/// (`ONNX_SMOKE_CONTENT_UNCHECKED=1`).
+final _contentUncheckedAllowed = _env('ONNX_SMOKE_CONTENT_UNCHECKED') == '1';
 
 /// Checks [reply] to a message carrying [files]: equal to the file
 /// [expected] names when one is set (Python onnxruntime-genai's greedy
 /// reply); otherwise not empty, and for each bundled fixture among [files]
-/// holding one of its [_fixtureWords] at the start of a word. A file that
-/// is neither is said aloud: only its reply's being there is checked.
+/// holding one of its [_fixtureWords] as a whole word. A file that is
+/// neither fails the test, unless `ONNX_SMOKE_CONTENT_UNCHECKED=1`, which
+/// checks only that the reply is there and says so.
 void _expectAnswers(String reply, List<String> files, {String? expected}) {
   expect(reply.trim(), isNotEmpty);
   if (expected != null) {
@@ -137,16 +155,21 @@ void _expectAnswers(String reply, List<String> files, {String? expected}) {
   for (final file in files) {
     final words = _fixtureWords[file.split(Platform.pathSeparator).last];
     if (words == null) {
+      const why = 'is not a bundled fixture and no *_EXPECTED file is set';
+      if (!_contentUncheckedAllowed) {
+        fail(
+          '$file $why: set its *_EXPECTED file, use a bundled fixture, or '
+          'set ONNX_SMOKE_CONTENT_UNCHECKED=1 to check only that a reply '
+          'is there',
+        );
+      }
       _say(
-        'CONTENT NOT CHECKED: $file is not a bundled fixture and no '
-        '*_EXPECTED file is set; only a non-empty reply is checked',
+        'CONTENT NOT CHECKED: $file $why; only a non-empty reply is checked',
       );
       continue;
     }
     expect(
-      words.any(
-        (word) => RegExp('\\b$word', caseSensitive: false).hasMatch(reply),
-      ),
+      words.any((word) => _hasWord(reply, word)),
       isTrue,
       reason: '"$reply" names none of $words ($file)',
     );
@@ -279,19 +302,31 @@ void main() {
       'ONNX_SMOKE_AUDIO_IMAGE',
       audioImage == null ? (skip: 'unset', failure: null) : audioConfig,
     ),
+    // The webgpu folder group loads on the CPU whatever this says.
     (
       'ONNX_SMOKE_BACKEND',
       _env('ONNX_SMOKE_BACKEND'),
-      'any group',
-      imagesConfig.skip != null &&
-              audioConfig.skip != null &&
-              webGpuConfig.skip != null
+      'the images or audio group',
+      imagesConfig.skip != null && audioConfig.skip != null
+          ? (skip: 'none', failure: null)
+          : (skip: null, failure: null),
+    ),
+    (
+      'ONNX_SMOKE_CONTENT_UNCHECKED',
+      _env('ONNX_SMOKE_CONTENT_UNCHECKED'),
+      'the images or audio group',
+      imagesConfig.skip != null && audioConfig.skip != null
           ? (skip: 'none', failure: null)
           : (skip: null, failure: null),
     ),
   ]) {
     if (value != null && config.skip != null) {
       test('$name set', () => fail('$name set, but $needs is not set up'));
+    }
+  }
+  for (final name in ['ONNX_SMOKE_ONE_IMAGE', 'ONNX_SMOKE_CONTENT_UNCHECKED']) {
+    if (_env(name) case final value? when value != '1') {
+      test(name, () => fail('$name is $value: set 1, or leave it unset'));
     }
   }
   if (_env('ONNX_SMOKE_BACKEND') case final backend?
@@ -352,7 +387,7 @@ void main() {
           isUser: true,
         ),
       );
-      expect(first.toLowerCase(), contains('stop'));
+      _expectWord(first, 'stop');
       final second = await _ask(
         session,
         const Message(
@@ -360,7 +395,7 @@ void main() {
           isUser: true,
         ),
       );
-      expect(second.toLowerCase(), contains('red'));
+      _expectWord(second, 'red');
     });
 
     const describe = 'Describe each image in a few words.';
@@ -413,22 +448,16 @@ void main() {
     test('a second image on the second turn', () async {
       final session = await open();
       addTearDown(session.close);
-      await _ask(
+      const signQuestion = 'What word is written on the sign?';
+      const colourQuestion = 'What colour is the sign? Answer with one word.';
+      final signReply = await _ask(
         session,
-        Message.withImage(
-          text: 'What word is written on the sign?',
-          imageBytes: stop,
-          isUser: true,
-        ),
+        Message.withImage(text: signQuestion, imageBytes: stop, isUser: true),
       );
-      await _ask(
+      final colourReply = await _ask(
         session,
-        const Message(
-          text: 'What colour is the sign? Answer with one word.',
-          isUser: true,
-        ),
+        const Message(text: colourQuestion, isUser: true),
       );
-      final first = session.getSessionMetrics().inputTokens;
       final second = Message.withImage(
         text: 'What shape is shown in this new image? Answer in one word.',
         imageBytes: circle,
@@ -457,9 +486,24 @@ void main() {
       // conversation, the first image and the text turn included, plus the
       // second.
       expect(reply.trim(), isNotEmpty);
+      final both = session.getSessionMetrics().inputTokens;
+      // The same conversation with the first message's image left out, as
+      // a session replays it: the turn with both images must prefill an
+      // image more, so a replay that dropped the first image fails here.
+      final control = await open();
+      addTearDown(control.close);
+      for (final message in [
+        const Message(text: signQuestion, isUser: true),
+        Message(text: signReply),
+        const Message(text: colourQuestion, isUser: true),
+        Message(text: colourReply),
+      ]) {
+        await control.addQueryChunk(message);
+      }
+      await _ask(control, second);
       expect(
-        session.getSessionMetrics().inputTokens,
-        greaterThan(first + _imageTokens),
+        both,
+        greaterThan(control.getSessionMetrics().inputTokens + _imageTokens),
       );
     });
 
@@ -483,7 +527,7 @@ void main() {
           isUser: true,
         ),
       );
-      expect(reply.toLowerCase(), contains('stop'));
+      _expectWord(reply, 'stop');
     });
   });
 
@@ -637,8 +681,8 @@ void main() {
         // Sixteen tokens describe the picture first.
         _expectAnswers(reply, [audioImage], expected: audioImageExpected);
         // The clip reached the model: the same message without it is a
-        // shorter prompt (Gemma 4 E2B: 362 tokens with the 3 s clip, 286
-        // without).
+        // shorter prompt (Gemma 4 E2B: 362 tokens with the 3 s clip, about
+        // 285 without).
         final withClip = session.getSessionMetrics().inputTokens;
         final alone = await model.openSession(topK: 1, maxOutputTokens: 16);
         addTearDown(alone.close);

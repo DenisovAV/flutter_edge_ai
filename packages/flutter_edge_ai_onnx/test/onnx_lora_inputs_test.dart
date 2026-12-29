@@ -488,25 +488,27 @@ void main() {
         'image a conversation', () async {
       final dir = visionDir(_vision('pixel_values', [1, 1024, 588]));
       File('$dir/genai_config.json').writeAsStringSync(jsonEncode(config()));
-      final model =
-          await OnnxEngine(
-            clientFactory: () =>
-                GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry),
-          ).createModel(
-            InferenceModelSpec(
-              name: 'm',
-              modelSource: FileSource('$dir/genai_config.json'),
-              modelType: ModelType.general,
-              fileType: ModelFileType.onnx,
-            ),
-            RuntimeConfig(
-              maxTokens: 1024,
-              preferredBackend: PreferredBackend.cpu,
-              modelPath: '$dir/genai_config.json',
-              supportImage: true,
-              maxNumImages: 2,
-            ),
-          );
+      final engine = OnnxEngine(
+        clientFactory: () => GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry),
+      );
+      final spec = InferenceModelSpec(
+        name: 'm',
+        modelSource: FileSource('$dir/genai_config.json'),
+        modelType: ModelType.general,
+        fileType: ModelFileType.onnx,
+      );
+      // The engine itself takes the folder on this host, not a test path.
+      expect(engine.canHandle(spec), isTrue);
+      final model = await engine.createModel(
+        spec,
+        RuntimeConfig(
+          maxTokens: 1024,
+          preferredBackend: PreferredBackend.cpu,
+          modelPath: '$dir/genai_config.json',
+          supportImage: true,
+          maxNumImages: 2,
+        ),
+      );
       addTearDown(model.close);
       final session = await model.openSession();
       final png = Uint8List.fromList([
@@ -518,11 +520,15 @@ void main() {
         ),
         throwsA(
           isA<UnsupportedError>().having(
-            (e) => e.message,
+            (e) => '${e.message}',
             'message',
-            contains('fixed batch of 1'),
+            allOf(contains('one image'), contains('fixed batch of 1')),
           ),
         ),
+      );
+      // One image is taken.
+      await session.addQueryChunk(
+        Message.withImage(text: 'x', imageBytes: png, isUser: true),
       );
     });
 

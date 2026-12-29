@@ -30,9 +30,14 @@ were taken on `native-v0.20.1-a` unless they say otherwise.
   simulator and an Android phone with an Adreno 616, CPU and GPU); separately
   quantized exports need not.
   An export whose KV outputs are out of order fails at the first
-  transcription. Only a bare
-  `.tflite` loads (litert-torch's `asr_model.tflite`, kept with
-  `--keep_temporary_files`), not the `.litertlm` container.
+  transcription. A bare `.tflite` loads (litert-torch's `asr_model.tflite`,
+  kept with `--keep_temporary_files`), and so does a Whisper `.litertlm`
+  container (litert-torch's `model.litertlm`, litert-community's
+  `whisper_tiny_30s_i8*.litertlm`): its model section is copied once to the
+  app's cache, it must be Whisper, any input setting or prompt its metadata
+  states must be STT's (16 kHz, 30 s, 80 mel bins, the English prompt), and it
+  still needs `tokenizer.json` (run on Linux x64 CPU and GPU and the
+  Adreno 616 phone, CPU and GPU).
 - **TTS** works end-to-end for **Matcha** (`litert-community/Matcha-TTS`, 22050 Hz
   — a 3-graph LiteRT pipeline: encoder → CFM decoder → HiFi-GAN vocoder,
   producing 16-bit PCM, plus a neural G2P graph for words missing from its

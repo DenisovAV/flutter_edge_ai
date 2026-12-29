@@ -1,11 +1,15 @@
-import 'catalog/speech_hugging_face_resolver.dart';
 import 'package:flutter_edge_ai/engine.dart';
+import 'package:path_provider/path_provider.dart'
+    show getApplicationCacheDirectory;
 
 import 'catalog/speech_catalog.dart' show LiteRtSpeechModels;
+import 'catalog/speech_hugging_face_resolver.dart';
 import 'litert/litert_speech_recognizer.dart';
+import 'litert/stt_litertlm_container.dart';
 import 'model/stt_model_profile.dart';
 
-/// LiteRT C API STT backend. Sole `.tflite` STT backend — the *model* is
+/// LiteRT C API STT backend. Sole STT backend (a bare `.tflite`, or a
+/// `.litertlm` container holding one) — the *model* is
 /// selected by [SttModelSpec.sttModelType] (mirrors [InferenceModelSpec.modelType]),
 /// not by the backend, so `canHandle` is unconditionally `true`.
 ///
@@ -63,9 +67,22 @@ class LiteRtSttBackend
     //
     // spec.sttModelType (e.g. SttModelType.moonshine) selects the runtime
     // profile — this backend never hardcodes a model.
+    final profile = SttModelProfile.forType(spec.sttModelType);
+    // A `.litertlm` container (litert-torch's Whisper export) is checked
+    // against the profile and its graph copied once to the app's cache:
+    // the bindings STT uses open a model by path only.
+    final modelPath = isSttContainerPath(config.modelPath)
+        ? await resolveSttModelPath(
+            modelPath: config.modelPath,
+            tokenizerPath: tokenizerPath,
+            profile: profile,
+            type: spec.sttModelType,
+            cacheDir: await getApplicationCacheDirectory(),
+          )
+        : config.modelPath;
     return LiteRtSpeechRecognizer.create(
-      profile: SttModelProfile.forType(spec.sttModelType),
-      modelPath: config.modelPath,
+      profile: profile,
+      modelPath: modelPath,
       tokenizerPath: tokenizerPath,
       preferredBackend: config.preferredBackend,
       language: config.language,

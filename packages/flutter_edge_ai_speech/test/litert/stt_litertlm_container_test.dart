@@ -803,6 +803,12 @@ void main() {
           ),
         ),
       );
+      expect(
+        cachedFiles().map((f) => baseName(f.path)),
+        isNot(contains('$sttContainerGraphType.tflite')),
+        reason: 'no copy left behind',
+      );
+      expect(cachedFiles().where((f) => f.path.endsWith('.partial')), isEmpty);
     });
 
     test('a directory whose source cannot be read is kept', () async {

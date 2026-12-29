@@ -502,12 +502,14 @@ void checkSttContainerTokens(
 /// copies whose container is gone (an uninstalled model, or an app
 /// container that moved, as iOS's does on an update), directories without a
 /// `source` and `.partial` files untouched for an hour. The copy is written
-/// under a unique name on another isolate, synced to disk, length-checked
-/// and renamed into place; a `verified` file then records its length and
-/// modification time, and a later load reuses the copy only while those are
-/// unchanged. A record that cannot be written fails the load, as the copy
-/// would be written again by every later one. A copy whose container is
-/// gone stays until any container loads, or the OS clears the cache.
+/// under a unique name on another isolate, synced to disk and
+/// length-checked; its `verified` record (length and modification time) is
+/// then written beside it, and the copy and the record are renamed into
+/// place, in that order. A later load reuses the copy only while its length
+/// and modification time are the recorded ones. A record that cannot be
+/// written fails the load before the copy is in place, so nothing is left
+/// for a retry to make room around. A copy whose container is gone stays
+/// until any container loads, or the OS clears the cache.
 Future<String> resolveSttModelPath({
   required String modelPath,
   required String tokenizerPath,
@@ -576,13 +578,20 @@ Future<String> resolveSttModelPath({
     final partial = File(
       '${copy.path}.$pid.${Random().nextInt(1 << 32)}.partial',
     );
+    final record = File(
+      '${dir.path}/$_verifiedFile.$pid.${Random().nextInt(1 << 32)}.partial',
+    );
     try {
       final from = container.path;
       final to = partial.path;
       final (begin, end) = (graph.begin, graph.end);
       await Isolate.run(() => _copySection(from, begin, end, to));
+      // The record before the copy is in place: a disk too full for it
+      // fails here, and the partial is deleted below. A rename keeps the
+      // modification time, so the partial's is the copy's.
+      await _writeRecord(record, partial);
       await partial.rename(copy.path);
-      await _recordCopy(dir, copy);
+      await record.rename('${dir.path}/$_verifiedFile');
     } on FileSystemException catch (e) {
       // A full disk, or (Windows) another writer's copy open under that
       // name: that writer's copy is used when it checks.
@@ -593,6 +602,13 @@ Future<String> resolveSttModelPath({
         // Reading the other copy failed too: report the write's error.
       }
       if (!good) {
+        // A copy without its record is never reused: delete it, so a retry
+        // has its room (Windows keeps one a recognizer has open).
+        try {
+          await copy.delete();
+        } on FileSystemException {
+          // None, or open.
+        }
         throw FileSystemException(
           'STT: could not copy the ${graph.length}-byte model section of '
           '$modelPath to ${copy.path}: ${e.message}',
@@ -601,10 +617,12 @@ Future<String> resolveSttModelPath({
         );
       }
     } finally {
-      try {
-        if (await partial.exists()) await partial.delete();
-      } on FileSystemException {
-        // Left for a later load's sweep once it is stale.
+      for (final f in [partial, record]) {
+        try {
+          if (await f.exists()) await f.delete();
+        } on FileSystemException {
+          // Left for a later load's sweep once it is stale.
+        }
       }
     }
   }
@@ -659,14 +677,15 @@ Future<void> _recordSource(Directory dir, File container) async {
   }
 }
 
-/// Records [copy] as written. Throws when the record cannot be written:
+/// Writes [partial]'s `verified` record to [record], for the caller to
+/// rename into place once [partial] is. Throws when it cannot be written:
 /// without it every later load writes the copy again, and fails where this
 /// one could not (a nearly full disk; on Windows, the copy open).
-Future<void> _recordCopy(Directory dir, File copy) async {
-  final stat = await copy.stat();
-  await _writeWhole(
-    '${dir.path}/$_verifiedFile',
+Future<void> _writeRecord(File record, File partial) async {
+  final stat = await partial.stat();
+  await record.writeAsString(
     '${stat.size}\n${stat.modified.microsecondsSinceEpoch}\n',
+    flush: true,
   );
 }
 

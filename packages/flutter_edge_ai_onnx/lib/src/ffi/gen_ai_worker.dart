@@ -104,6 +104,11 @@ abstract interface class GenAiWorkerEngine {
   /// it from the conversation's text.
   int? contextTokens({int? sessionId});
 
+  /// The images [sessionId]'s history holds once its last turn is settled
+  /// (`SessionTurns.imagesHeld`): the session's count of images in its
+  /// context, reported with every turn's reply.
+  int imagesHeld({int? sessionId});
+
   /// The model's LoRA adapter calls. The loop decides, through
   /// [SessionAdapters], which session has which adapter and when one is
   /// loaded, checked and unloaded; it is created once, after [load].
@@ -450,6 +455,10 @@ Future<void> _serve(
         }
       }
 
+      // Read right after the settle, with no await before the reply is
+      // sent, so no stop or other request lands in between.
+      int held() => engine.imagesHeld(sessionId: turn.sessionId);
+
       try {
         final GenAiTurnResult(:stats, :end) = await engine.generate(
           turn,
@@ -469,18 +478,28 @@ Future<void> _serve(
             stats.promptTokens,
             stats.generatedTokens,
             stats.decodeMs,
+            imagesHeld: held(),
           ),
         );
       } on GenAiContextFullException catch (e) {
         settle(TurnEnd.contextLimit, refused: true);
-        replyTo.send(GenerateError(id, '$e', end: TurnEnd.contextLimit));
+        replyTo.send(
+          GenerateError(
+            id,
+            '$e',
+            end: TurnEnd.contextLimit,
+            imagesHeld: held(),
+          ),
+        );
       } on GenAiMediaRefusedException catch (e) {
         settle(null, refused: true);
-        replyTo.send(GenerateError(id, e.message, badMedia: true));
+        replyTo.send(
+          GenerateError(id, e.message, badMedia: true, imagesHeld: held()),
+        );
       } catch (e, st) {
         edgeAiLog('[GenAiFfiClient/worker] generate failed: $e\n$st');
         settle(null);
-        replyTo.send(GenerateError(id, '$e'));
+        replyTo.send(GenerateError(id, '$e', imagesHeld: held()));
       }
     case CountTokensRequest(:final id, :final text):
       try {

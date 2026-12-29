@@ -131,6 +131,7 @@ import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_client.dart';
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_protocol.dart';
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_worker.dart';
 import 'package:flutter_edge_ai_onnx/src/ffi/load_probe_steps.dart';
+import 'package:flutter_edge_ai_onnx/src/onnx_media.dart';
 
 Future<void> fakeGenAiWorkerEntry(WorkerInit init) =>
     serveGenAiWorker(init, _ScriptedEngine(init.modelDir, init.providers));
@@ -335,7 +336,14 @@ class _ScriptedEngine implements GenAiWorkerEngine {
     if (turn.isFirstTurn) {
       _turns.remove(turn.sessionId);
       _generators.remove(turn.sessionId);
+      // As the real worker's `begin()`: the history starts again from the
+      // seed, whatever becomes of the prompt.
+      _held[turn.sessionId] = onnxMediaOf(
+        seedHistory ?? const [],
+        onnxImagesKey,
+      ).length;
     }
+    _pending[turn.sessionId] = images.length;
     if (_generators.add(turn.sessionId)) {
       if (guidance != null) _log('guidance:${turn.sessionId}:$guidance');
       if (adapter != null) {
@@ -469,6 +477,10 @@ class _ScriptedEngine implements GenAiWorkerEngine {
     final rewound =
         how == AfterTurn.rewind ||
         (how == AfterTurn.keepStopped && emitted == 0);
+    final pending = _pending.remove(sessionId) ?? 0;
+    if (ran && !rewound) {
+      _held[sessionId] = (_held[sessionId] ?? 0) + pending;
+    }
     if (rewound && ran && turns != null) {
       if (turns <= 1) {
         _turns.remove(sessionId);
@@ -481,6 +493,14 @@ class _ScriptedEngine implements GenAiWorkerEngine {
 
   /// Chunks the last turn of each session emitted.
   final Map<int?, int> _emitted = {};
+
+  /// The images each session's "history" holds, and those of its turn in
+  /// flight: kept by a turn that got past its prefill and was not rewound.
+  final Map<int?, int> _held = {};
+  final Map<int?, int> _pending = {};
+
+  @override
+  int imagesHeld({int? sessionId}) => _held[sessionId] ?? 0;
 
   /// Sessions with a "generator": created by a turn, gone at a reset.
   final Set<int?> _generators = {};
@@ -507,6 +527,7 @@ class _ScriptedEngine implements GenAiWorkerEngine {
   @override
   void resetGenerator({int? sessionId}) {
     _turns.remove(sessionId);
+    _held.remove(sessionId);
     _generators.remove(sessionId);
     _log(sessionId == null ? 'reset' : 'reset:$sessionId');
     if (_config['gateReset'] == true) _blockUntilReleased();

@@ -648,6 +648,134 @@ void main() {
       });
     }
 
+    /// Waits until the worker log holds [entry].
+    Future<void> logged(String entry) async {
+      final log = File('${tmp.path}/worker.log');
+      while (!log.existsSync() || !log.readAsStringSync().contains(entry)) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+    }
+
+    void release() => File('${tmp.path}/worker.log.release').createSync();
+
+    test('a turn the model ends at once with no text keeps its image, a '
+        'stop that lands after it included', () async {
+      await model.close();
+      await open(oneImage: OnnxOneImage.gemma4Gpu);
+      final session = await model.openSession();
+      await session.addQueryChunk(
+        image({'chunks': <String>[], 'gateAtTail': true}),
+      );
+      // ignore: invalid_use_of_protected_member
+      final turn = session.startTurn();
+      final text = turn.text.join();
+      await logged('tail');
+      // The worker has ended the turn; the stop reaches no live turn.
+      await session.stopGeneration();
+      release();
+      expect(await text, isEmpty);
+      expect(await turn.end, TurnEnd.endOfSequence);
+      await expectLater(
+        session.addQueryChunk(
+          Message.withImage(text: 'And?', imageBytes: _png(2), isUser: true),
+        ),
+        _oneImageRefused('Reshape_node_1734'),
+      );
+    });
+
+    test('a replay stopped while it waits behind another session is never '
+        'sent: its image is given back, and its history and system '
+        'instruction go with the next turn', () async {
+      await model.close();
+      await open(oneImage: OnnxOneImage.gemma4Gpu);
+      final busy = await model.openSession();
+      final session = await model.openSession(systemInstruction: 'be brief');
+      await busy.addQueryChunk(
+        Message.text(
+          text: jsonEncode({
+            'chunks': ['ok'],
+            'gate': true,
+          }),
+          isUser: true,
+        ),
+      );
+      final busyReply = busy.getResponse();
+      await logged('generate:');
+      for (final m in [
+        Message.text(text: 'Hello.', isUser: true),
+        Message.text(text: 'Hi.'),
+        image({'chunks': <String>[]}, 7),
+      ]) {
+        await session.addQueryChunk(m);
+      }
+      // ignore: invalid_use_of_protected_member
+      final turn = session.startTurn();
+      final text = turn.text.join();
+      await session.stopGeneration();
+      release();
+      expect(await busyReply, 'ok');
+      expect(await text, isEmpty);
+      expect(await turn.end, TurnEnd.stopped);
+      expect(
+        File(
+          '${tmp.path}/worker.log',
+        ).readAsLinesSync().where((l) => l.startsWith('media:')),
+        isEmpty,
+      );
+      // The prompt's image never reached the worker: another is taken, and
+      // the next turn starts from the replayed history, system included.
+      await session.addQueryChunk(
+        image({'echoSeed': true, 'echoIsFirstTurn': true}, 3),
+      );
+      final next = await session.getResponse();
+      expect(next, contains('[isFirstTurn=true]'));
+      expect(next, contains('"content":"Hello."'));
+      expect(next, contains('"content":"Hi."'));
+      expect(media(), [startsWith('media:')]);
+    });
+
+    test('a failed turn whose text is never listened to gives its image '
+        'back', () async {
+      await model.close();
+      await open(oneImage: OnnxOneImage.fixedBatch);
+      final session = await model.openSession();
+      await session.addQueryChunk(image({'throw': true}));
+      // ignore: invalid_use_of_protected_member
+      final turn = session.startTurn();
+      expect(await turn.end, TurnEnd.closed);
+      await session.addQueryChunk(
+        image({
+          'chunks': ['ok'],
+        }, 2),
+      );
+      expect(await session.getResponse(), 'ok');
+    });
+
+    test('while the context holds its one image, an image on a message the '
+        'model never sees is neither counted nor refused', () async {
+      await model.close();
+      await open(oneImage: OnnxOneImage.gemma4Gpu);
+      final session = await model.openSession();
+      await session.addQueryChunk(
+        image({
+          'chunks': ['ok'],
+        }),
+      );
+      expect(await session.getResponse(), 'ok');
+      for (final note in [
+        Message.systemInfo(text: 'note'),
+        Message.thinking(text: 'hmm'),
+      ]) {
+        await session.addQueryChunk(note.copyWith(imageBytes: _png(3)));
+      }
+      await expectLater(
+        session.addQueryChunk(
+          Message.withImage(text: 'And?', imageBytes: _png(2), isUser: true),
+        ),
+        _oneImageRefused('Reshape_node_1734'),
+      );
+    });
+
     test('an image on a message the model never sees does not use up the '
         'one image', () async {
       await model.close();
@@ -787,43 +915,46 @@ void main() {
       },
     );
 
-    test('a one-image encoder holds one image a conversation; a turn taken '
-        'back gives it back', () async {
-      await model.close();
-      await open(oneImage: OnnxOneImage.fixedBatch);
-      final session = await model.openSession();
-      // A failed turn and a stop that streamed no text are taken back.
-      await session.addQueryChunk(image({'throw': true}));
-      await expectLater(
-        session.getResponse(),
-        throwsA(
-          isA<StateError>().having(
-            (e) => e.message,
-            'message',
-            contains('fake generation failed'),
+    test(
+      'a one-image encoder holds one image in the context at a time; a turn taken '
+      'back gives it back',
+      () async {
+        await model.close();
+        await open(oneImage: OnnxOneImage.fixedBatch);
+        final session = await model.openSession();
+        // A failed turn and a stop that streamed no text are taken back.
+        await session.addQueryChunk(image({'throw': true}));
+        await expectLater(
+          session.getResponse(),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains('fake generation failed'),
+            ),
           ),
-        ),
-      );
-      await session.addQueryChunk(
-        image({'chunks': <String>[], 'end': 'stopped'}),
-      );
-      await session.getResponse();
-      await session.addQueryChunk(
-        image({
-          'chunks': ['ok'],
-        }),
-      );
-      expect(await session.getResponse(), 'ok');
-      expect(
-        () => session.addQueryChunk(
-          Message.withImage(text: 'And?', imageBytes: _png(2), isUser: true),
-        ),
-        _oneImageRefused('fixed batch of 1'),
-      );
-      // Text goes on.
-      await session.addQueryChunk(Message.text(text: 'More?', isUser: true));
-      await session.getResponse();
-    });
+        );
+        await session.addQueryChunk(
+          image({'chunks': <String>[], 'end': 'stopped'}),
+        );
+        await session.getResponse();
+        await session.addQueryChunk(
+          image({
+            'chunks': ['ok'],
+          }),
+        );
+        expect(await session.getResponse(), 'ok');
+        expect(
+          () => session.addQueryChunk(
+            Message.withImage(text: 'And?', imageBytes: _png(2), isUser: true),
+          ),
+          _oneImageRefused('fixed batch of 1'),
+        );
+        // Text goes on.
+        await session.addQueryChunk(Message.text(text: 'More?', isUser: true));
+        await session.getResponse();
+      },
+    );
 
     test('a marker is refused in every message of the history and in the '
         'system instruction', () async {
@@ -962,7 +1093,7 @@ void main() {
     });
 
     test('a Gemma 4 folder whose vision encoder runs on the GPU holds one '
-        'image a conversation; on the CPU it takes two', () async {
+        'image in the context at a time; on the CPU it takes two', () async {
       OnnxEngine.debugPlatform = 'macos';
       final two = Message.withImages(
         text: 'x',

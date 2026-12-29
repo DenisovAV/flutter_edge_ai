@@ -70,12 +70,17 @@ base class OnnxSession extends InferenceModelSession {
 
   final OnnxMedia _media;
 
-  /// Images staged and not sent yet, and those sent in turns core's chat
-  /// keeps: what a model whose vision encoder takes one image per
-  /// conversation counts. Only a message that reaches the prompt counts (a
-  /// `systemInfo` one does not).
+  /// The images of this session's context, for a model whose context
+  /// holds one at a time ([OnnxOneImage]): [_imagesHeld] the worker's
+  /// history held at its last report, [_imagesInFlight] those of turns sent
+  /// and not reported yet, [_imagesStaged] those staged and not sent. Their
+  /// sum is never below what the next prompt hands the processor: a turn
+  /// can only keep its own images, and its report can only lower the sum.
+  /// Only a message that reaches the prompt counts (not a `systemInfo` or
+  /// `thinking` one).
+  int _imagesHeld = 0;
+  int _imagesInFlight = 0;
   int _imagesStaged = 0;
-  int _imagesSent = 0;
 
   /// The role of the last staged message, and the images of the run of
   /// staged messages of that role: one turn of the chat template.
@@ -153,8 +158,9 @@ base class OnnxSession extends InferenceModelSession {
       message,
       media: _media,
       imagesInTurn: staged?['role'] == _runRole ? _runImages : 0,
-      imagesHeld: _imagesStaged + _imagesSent,
+      imagesHeld: _imagesHeld + _imagesInFlight + _imagesStaged,
       content: staged?['content'],
+      reachesPrompt: staged != null,
     );
     if (refusal != null) throw refusal;
   }
@@ -191,11 +197,18 @@ base class OnnxSession extends InferenceModelSession {
   /// Any other turn — a live generator, nothing replayed, a client other
   /// than [GenAiFfiClient], which takes no history — sends everything staged
   /// as one user turn, as before.
+  ///
+  /// [unsent] puts back what the turn took, for a turn the client never
+  /// sent: the first-turn state and the replayed history (its last user
+  /// turn, the prompt, is gone, as core's chat takes back a stopped turn
+  /// with no text), and the turn's images out of flight.
   ({
     GenAiTurn turn,
     List<Map<String, Object>>? seed,
     List<Uint8List> images,
     List<Uint8List> audios,
+    int imagesSent,
+    void Function() unsent,
   })
   _drainTurn() {
     final flat = _queryBuffer.toString();
@@ -230,6 +243,8 @@ base class OnnxSession extends InferenceModelSession {
       ),
       sessionId: sessionId,
     );
+    final wasFirstTurn = _isFirstTurn;
+    final wasForcedReset = _forceResetOnNextTurn;
     _isFirstTurn = false;
     _forceResetOnNextTurn = false;
     _stoppedThisTurn = false;
@@ -242,11 +257,30 @@ base class OnnxSession extends InferenceModelSession {
     final audios = media == null
         ? onnxMediaOf(staged, onnxAudiosKey)
         : onnxMediaOfMessage(media, onnxAudiosKey);
-    _imagesSent += _imagesStaged;
+    final sent = _imagesStaged;
+    _imagesInFlight += sent;
     _imagesStaged = 0;
     _runRole = null;
     _runImages = 0;
-    return (turn: turn, seed: replay?.seed, images: images, audios: audios);
+    void unsent() {
+      _isFirstTurn = _isFirstTurn || wasFirstTurn;
+      _forceResetOnNextTurn = _forceResetOnNextTurn || wasForcedReset;
+      final seed = replay?.seed;
+      if (seed == null || seed.isEmpty) return;
+      // Before anything staged since: the history comes first. Its last
+      // message is the model's, so a later run starts afresh.
+      _stagedMessages.insertAll(0, seed);
+      _imagesStaged += onnxMediaOf(seed, onnxImagesKey).length;
+    }
+
+    return (
+      turn: turn,
+      seed: replay?.seed,
+      images: images,
+      audios: audios,
+      imagesSent: sent,
+      unsent: unsent,
+    );
   }
 
   /// Records whether [stopGeneration] was called during the turn that just
@@ -301,11 +335,7 @@ base class OnnxSession extends InferenceModelSession {
   @override
   EngineTurn startTurn() {
     _assertNotClosed();
-    final (:turn, :seed, :images, :audios) = _drainTurn();
-    // A turn the worker takes back gives back the images of its prompt
-    // only: a replay's seed, with its images, is in the worker's history
-    // from the turn's start, whatever becomes of the prompt.
-    final sentImages = images.length;
+    final (:turn, :seed, :images, :audios, :imagesSent, :unsent) = _drainTurn();
     final started = startGenAiTurn(
       client,
       turn,
@@ -315,12 +345,19 @@ base class OnnxSession extends InferenceModelSession {
       audios: audios,
     );
     final workerEnd = started.end;
+    // The worker's report settles the count, whether or not the text is
+    // listened to: the images its history holds now, or null for a turn
+    // the client never sent.
+    final accounted = started.imagesHeld?.then((held) {
+      _imagesInFlight -= imagesSent;
+      if (held != null) {
+        _imagesHeld = held;
+      } else {
+        unsent();
+      }
+    });
     return EngineTurn(
-      text: _streamTurn(
-        started.text,
-        workerEnd,
-        takenBack: () => _imagesSent -= sentImages,
-      ),
+      text: _streamTurn(started.text, workerEnd, accounted: accounted),
       end: workerEnd?.then((end) => isClosing ? TurnEnd.closed : end),
       // `closed` without a close of this session is a turn that failed.
       exactEnd: workerEnd?.then(
@@ -334,37 +371,31 @@ base class OnnxSession extends InferenceModelSession {
     );
   }
 
-  /// [text] as the turn's stream. [takenBack] runs when the worker takes
-  /// the turn back: it failed, or ended stopped with no text. A consumer
-  /// cancel lands at the next chunk (an `async*` waiting in `await for` is
-  /// not interrupted), so a cancelled turn has text, which the worker keeps.
+  /// [text] as the turn's stream. It ends once [accounted] (the worker's
+  /// report of the session's images) is in, so a message staged after the
+  /// stream ends is checked against the new count. The report comes with
+  /// the turn's end, before the text closes (after it only when the send
+  /// itself failed), so this barely waits.
   Stream<String> _streamTurn(
     Stream<String> text,
     Future<TurnEnd>? end, {
-    required void Function() takenBack,
+    required Future<void>? accounted,
   }) async* {
     final genSw = Stopwatch()..start();
     int? firstChunkMs;
     var chunkCount = 0;
     var completedNormally = false;
-    var sawText = false;
     try {
       await for (final chunk in text) {
         firstChunkMs ??= genSw.elapsedMilliseconds;
         chunkCount++;
-        if (chunk.isNotEmpty) sawText = true;
         yield chunk;
       }
       completedNormally = true;
       _logGenerationStats(genSw, firstChunkMs, chunkCount);
-      if (!sawText &&
-          (_stoppedThisTurn ||
-              await end?.catchError((Object _) => TurnEnd.closed) ==
-                  TurnEnd.stopped)) {
-        takenBack();
-      }
+      await accounted;
     } on Object {
-      takenBack();
+      await accounted;
       rethrow;
     } finally {
       // Only for a client whose worker does not settle its turns (end ==

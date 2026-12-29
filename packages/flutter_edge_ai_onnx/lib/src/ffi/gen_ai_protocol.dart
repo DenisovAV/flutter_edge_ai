@@ -130,8 +130,9 @@ class GenerateDone {
     this.end,
     this.promptTokens,
     this.generatedTokens,
-    this.decodeMs,
-  );
+    this.decodeMs, {
+    this.imagesHeld,
+  });
   final int id;
 
   /// How the turn ended: [TurnEnd.endOfSequence], [TurnEnd.outputLimit] or
@@ -142,13 +143,27 @@ class GenerateDone {
   final int promptTokens;
   final int generatedTokens;
   final int decodeMs;
+
+  /// The images the session's history holds once the turn is settled: what
+  /// the next media turn or rebuild hands the processor besides its own.
+  final int? imagesHeld;
 }
 
 /// Worker → main: [id]'s generation failed.
 class GenerateError {
-  GenerateError(this.id, this.error, {this.end, this.badMedia = false});
+  GenerateError(
+    this.id,
+    this.error, {
+    this.end,
+    this.badMedia = false,
+    this.imagesHeld,
+  });
   final int id;
   final String error;
+
+  /// As [GenerateDone.imagesHeld], after the failed turn is settled; null
+  /// for a turn the worker never ran (a [Close] overtook it).
+  final int? imagesHeld;
 
   /// The turn's images or audio could not be read (`GenAiMediaRefusedException`).
   final bool badMedia;

@@ -241,6 +241,11 @@ final class SessionTurns {
   bool hasMedia(int? session) =>
       (_history[session] ?? const []).any(_holdsMedia);
 
+  /// The images [session]'s history holds: what a generator created for it,
+  /// for a media turn or a rebuild, is given besides the turn's own.
+  int imagesHeld(int? session) =>
+      onnxMediaOf(_history[session] ?? const [], onnxImagesKey).length;
+
   static bool _holdsMedia(Map<String, Object> message) =>
       message.containsKey(onnxImagesKey) || message.containsKey(onnxAudiosKey);
 

@@ -485,7 +485,7 @@ void main() {
     });
 
     test('OnnxEngine reads the fixed batch at load: the model holds one '
-        'image a conversation', () async {
+        'image in the context at a time', () async {
       final dir = visionDir(_vision('pixel_values', [1, 1024, 588]));
       File('$dir/genai_config.json').writeAsStringSync(jsonEncode(config()));
       final engine = OnnxEngine(

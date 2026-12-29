@@ -339,6 +339,96 @@ void main() {
     expect(turns.history(1), hasLength(1));
   });
 
+  group('imagesHeld: the images the history holds once a turn is settled', () {
+    final image = Uint8List.fromList([1]);
+
+    /// A turn bringing [images] images, with [text] as its reply.
+    void imageTurn(int images, {String text = 'a cat'}) {
+      turns.started(1, generator.length);
+      generator.tokens.addAll([10, 11]);
+      turns.prefilled(1, 'look', images: List.filled(images, image));
+      if (text.isNotEmpty) {
+        generator.tokens.addAll([20]);
+        turns.emitted(1, text);
+      }
+    }
+
+    test('a kept turn adds its images', () {
+      imageTurn(2);
+      settle(AfterTurn.keep);
+      expect(turns.imagesHeld(1), 2);
+      imageTurn(1);
+      settle(AfterTurn.keep);
+      expect(turns.imagesHeld(1), 3);
+    });
+
+    test('a rewound turn adds none', () {
+      imageTurn(1);
+      settle(AfterTurn.rewind);
+      expect(turns.imagesHeld(1), 0);
+    });
+
+    test('a stop with no text is taken back: none', () {
+      imageTurn(1, text: '');
+      settle(AfterTurn.keepStopped);
+      expect(turns.imagesHeld(1), 0);
+    });
+
+    test('a stopped or cut turn with text keeps its images', () {
+      imageTurn(1);
+      settle(AfterTurn.keepStopped);
+      expect(turns.imagesHeld(1), 1);
+      imageTurn(1);
+      settle(AfterTurn.keepCut);
+      expect(turns.imagesHeld(1), 2);
+    });
+
+    test('a stopped turn with no end token known is rewound: none', () {
+      turns = SessionTurns(contextWindow: 20, onRewindFailure: failures.add)
+        ..begin(1, system: 'be brief');
+      imageTurn(1);
+      settle(AfterTurn.keepStopped);
+      expect(turns.imagesHeld(1), 0);
+    });
+
+    test('a failed rewind drops the generator; the history, and so the '
+        'count, stays without the turn', () {
+      imageTurn(1);
+      settle(AfterTurn.keep);
+      // A text turn: one with media is dropped, never rewound.
+      generator.throwOnRewind = true;
+      imageTurn(0);
+      expect(settle(AfterTurn.rewind), isFalse);
+      expect(dropped, 1);
+      expect(turns.imagesHeld(1), 1);
+    });
+
+    test("a first turn's seed counts, whatever becomes of its prompt", () {
+      turns.begin(
+        1,
+        seed: [
+          {
+            'role': 'user',
+            'content': 'look',
+            'images': [image],
+          },
+          {'role': 'assistant', 'content': 'a cat'},
+        ],
+      );
+      expect(turns.imagesHeld(1), 1);
+      imageTurn(0);
+      settle(AfterTurn.rewind);
+      expect(turns.imagesHeld(1), 1);
+    });
+
+    test('a forgotten session holds none', () {
+      imageTurn(1);
+      settle(AfterTurn.keep);
+      turns.forget(1);
+      expect(turns.imagesHeld(1), 0);
+    });
+  });
+
   group('classifyTurnEnd', () {
     test('a generator done with the whole window is a full context, not an '
         'end of sequence', () {

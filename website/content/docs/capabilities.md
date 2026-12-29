@@ -61,7 +61,7 @@ generation has one, experimental: stable-diffusion.cpp through
 
 | | LiteRT-LM | ONNX | Built-in AI |
 |---|---|---|---|
-| **Vision** | ✅ Native, Web | ✅ Native (`lfm2_vl` and Gemma 4 folders; run on macOS, Linux x64, Windows x64, Android and the iOS simulator; Gemma 4 on the GPU refuses a second image in a conversation, see [ONNX](/docs/onnx#images-and-audio)) | ✅ Android |
+| **Vision** | ✅ Native, Web | ✅ Native (`lfm2_vl` and Gemma 4 folders; run on macOS, Linux x64, Windows x64, Android and the iOS simulator; Gemma 4 on the GPU holds one image in the context at a time, see [ONNX](/docs/onnx#images-and-audio)) | ✅ Android |
 | **Audio** | ✅ Native, Web | ✅ Native (Gemma 4 folders; a real Gemma 4 E2B run on macOS, a test export elsewhere, see [ONNX](/docs/onnx#images-and-audio)) | — |
 | **Function calling** | ✅ Native/Prompt | ✅ Prompt | ✅ Prompt |
 | **Thinking** | ✅ Full | ✅ Tags | — |

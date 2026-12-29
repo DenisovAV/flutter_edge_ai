@@ -459,6 +459,9 @@ class SttCore {
   /// `null` for `ctc` (no decoder).
   final SttDecoderShape? _decoderShape;
 
+  @visibleForTesting
+  SttDecoderShape? get decoderShape => _decoderShape;
+
   /// Bundled mel filterbank matrix (`loadMelFilterAsset`), non-null for
   /// `logMel` profiles (whisper). `null` for `rawPcm` (moonshine) profiles —
   /// `_encode` never reads it on that path. Loaded once in `load()` from

@@ -203,6 +203,46 @@ const _damagedBlob = """(() => {
   return Promise.resolve(b);
 })()""";
 
+/// Records, until the test ends, the `blob:` URLs the page creates
+/// (`URL.createObjectURL`) and revokes (`URL.revokeObjectURL`).
+_ObjectUrlSpy _spyOnObjectUrls() {
+  final spy = globalContext.callMethod<JSObject>(
+    'eval'.toJS,
+    '''
+    (() => {
+      const urls = { created: [], revoked: [] };
+      const create = URL.createObjectURL, revoke = URL.revokeObjectURL;
+      URL.createObjectURL = function (b) {
+        const u = create.call(URL, b); urls.created.push(u); return u;
+      };
+      URL.revokeObjectURL = function (u) {
+        urls.revoked.push(u); return revoke.call(URL, u);
+      };
+      urls.restore = () => {
+        URL.createObjectURL = create; URL.revokeObjectURL = revoke;
+      };
+      return urls;
+    })()
+    '''
+        .toJS,
+  );
+  final urlSpy = spy as _ObjectUrlSpy;
+  addTearDown(urlSpy.restore);
+  return urlSpy;
+}
+
+extension type _ObjectUrlSpy._(JSObject _) implements JSObject {
+  @JS('created')
+  external JSArray<JSString> get _created;
+  @JS('revoked')
+  external JSArray<JSString> get _revoked;
+  @JS('restore')
+  external void _restore();
+  List<String> get created => [for (final u in _created.toDart) u.toDart];
+  List<String> get revoked => [for (final u in _revoked.toDart) u.toDart];
+  void restore() => _restore();
+}
+
 /// Runs [body], returning what it printed.
 Future<(T, List<String>)> _printed<T>(Future<T> Function() body) async {
   final lines = <String>[];
@@ -542,54 +582,64 @@ void main() {
       expect(printed.single, contains('network error'));
     });
 
-    test('a damaged cached model is downloaded again and its entry '
-        'replaced', () async {
-      // `WebCacheService` asks the page's `cacheHas` (cache_api.js) first.
-      await _loadPageScriptStandIns();
-      final (cacheService, fileSystem) = await service(enableCache: true);
-      const url = 'https://example.com/web-model-body-damaged.bin';
-      final fresh = _pattern(48 * 1024);
-      await WebCacheInterop().put(
-        WebCacheService.cacheName,
-        UrlUtils.normalizeUrl(url),
-        WebModelBody.ofBytes(_pattern(48 * 1024, offset: 7)),
-      );
-      final jsInterop = _ServingJsInterop({
-        url: _serve([fresh]),
+    for (final token in [null, 'hf_test_token']) {
+      test('a damaged cached model is downloaded again and its entry '
+          'replaced (${token == null ? 'public' : 'authenticated'})', () async {
+        // `WebCacheService` asks the page's `cacheHas` (cache_api.js) first.
+        await _loadPageScriptStandIns();
+        final (cacheService, fileSystem) = await service(enableCache: true);
+        const url = 'https://example.com/web-model-body-damaged.bin';
+        final fresh = _pattern(48 * 1024);
+        await WebCacheInterop().put(
+          WebCacheService.cacheName,
+          UrlUtils.normalizeUrl(url),
+          WebModelBody.ofBytes(_pattern(48 * 1024, offset: 7)),
+        );
+        final jsInterop = _ServingJsInterop({
+          url: _serve([fresh]),
+        });
+        final download = WebDownloadService(
+          fileSystem,
+          jsInterop,
+          BlobUrlManager(jsInterop, fileSystem),
+          cacheService,
+        );
+        // The first read of the entry fails as a damaged one does; the read of
+        // the entry the download stores is a real one. The fake leaves the
+        // entry in the cache (a read that failed once, where Chrome drops a
+        // damaged entry itself), so a second lookup before the download would
+        // find it and the download would not run.
+        final spy = _spyOnCopies(
+          blobResult: 'counts.blob === 1 ? $_damagedBlob : blob.call(this)',
+        );
+        final level = edgeAiLogLevel;
+        edgeAiLogLevel = EdgeAiLogLevel.none;
+        addTearDown(() => edgeAiLogLevel = level);
+
+        final (progress, printed) = await _printed(
+          () => download
+              .downloadWithProgress(url, 'damaged.bin', token: token)
+              .toList(),
+        );
+        spy.restore();
+
+        expect(progress.last, 100);
+        expect(jsInterop.fetched, [url]);
+        // The damaged entry once, the stored download once: never twice before
+        // the download.
+        expect(spy.blob, 2);
+        expect(printed, hasLength(1));
+        expect(printed.single, contains('network error'));
+        final registered = fileSystem.getUrl('damaged.bin')!;
+        expect(
+          await _readAll(await WebJsInterop().fetchBody(registered)),
+          fresh,
+        );
+        final cache = await _caches.open(WebCacheService.cacheName.toJS).toDart;
+        final entry = await cache.match(UrlUtils.normalizeUrl(url).toJS).toDart;
+        expect((await entry!.arrayBuffer().toDart).toDart.asUint8List(), fresh);
       });
-      final download = WebDownloadService(
-        fileSystem,
-        jsInterop,
-        BlobUrlManager(jsInterop, fileSystem),
-        cacheService,
-      );
-      // The first read of the entry fails as a damaged one does; the read of
-      // the entry the download stores is a real one.
-      final spy = _spyOnCopies(
-        blobResult: 'counts.blob === 1 ? $_damagedBlob : blob.call(this)',
-      );
-      final level = edgeAiLogLevel;
-      edgeAiLogLevel = EdgeAiLogLevel.none;
-      addTearDown(() => edgeAiLogLevel = level);
-
-      final (progress, printed) = await _printed(
-        () => download.downloadWithProgress(url, 'damaged.bin').toList(),
-      );
-      spy.restore();
-
-      expect(progress.last, 100);
-      expect(jsInterop.fetched, [url]);
-      // The damaged entry once, the stored download once: never twice before
-      // the download.
-      expect(spy.blob, 2);
-      expect(printed, hasLength(1));
-      expect(printed.single, contains('network error'));
-      final registered = fileSystem.getUrl('damaged.bin')!;
-      expect(await _readAll(await WebJsInterop().fetchBody(registered)), fresh);
-      final cache = await _caches.open(WebCacheService.cacheName.toJS).toDart;
-      final entry = await cache.match(UrlUtils.normalizeUrl(url).toJS).toDart;
-      expect((await entry!.arrayBuffer().toDart).toDart.asUint8List(), fresh);
-    });
+    }
 
     test('a cancel while a cached model is read is a cancel, '
         'with nothing registered', () async {
@@ -623,6 +673,8 @@ void main() {
         })()""",
       );
 
+      final urls = _spyOnObjectUrls();
+
       await expectLater(
         download
             .downloadWithProgress(url, 'cancelled.bin', cancelToken: token)
@@ -632,6 +684,9 @@ void main() {
       expect(token.isCancelled, isTrue);
       expect(jsInterop.fetched, isEmpty);
       expect(fileSystem.getUrl('cancelled.bin'), isNull);
+      // The entry's URL was created, then revoked.
+      expect(urls.created, hasLength(1));
+      expect(urls.revoked, contains(urls.created.single));
     });
 
     test('without the cache a download becomes a Blob from its stream, '

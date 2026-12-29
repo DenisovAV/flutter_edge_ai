@@ -1,15 +1,20 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi' as ffi;
 import 'dart:ffi' show Abi;
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import 'package:ffi/ffi.dart' as pkg_ffi;
 import 'package:flutter_edge_ai/engine.dart';
+import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_stt_ffi.dart'
+    show whisperTextAt;
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_stt_worker.dart';
 import 'package:flutter_edge_ai_onnx/src/ffi/load_probe_steps.dart';
 import 'package:flutter_edge_ai_onnx/src/onnx_execution_providers.dart';
 import 'package:flutter_edge_ai_onnx/src/onnx_stt_backend.dart';
+import 'package:flutter_edge_ai_onnx/src/onnx_stt_debug.dart';
 import 'package:flutter_edge_ai_onnx/src/stt/whisper_policy.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -21,7 +26,7 @@ class _FakeClient extends GenAiSttClient {
   final Object? failLoad;
   final String? device;
   int ids;
-  final transcripts = <Completer<String>>[];
+  final transcripts = <Completer<WhisperTranscript>>[];
   final heard = <Uint8List>[];
   final prompts = <String>[];
   var shutdowns = 0;
@@ -47,9 +52,9 @@ class _FakeClient extends GenAiSttClient {
   }
 
   @override
-  Future<String> transcribe(Uint8List wav, String prompt) {
+  Future<WhisperTranscript> transcribe(Uint8List wav, String prompt) {
     heard.add(wav);
-    final completer = Completer<String>();
+    final completer = Completer<WhisperTranscript>();
     transcripts.add(completer);
     return completer.future;
   }
@@ -130,21 +135,22 @@ Future<(SpeechRecognizer, List<String>, _FakeClient)> _create(
 }) async {
   final log = <String>[];
   late _FakeClient client;
+  debugOnnxSttClientFactory = () =>
+      client = _FakeClient(log, failLoad: failLoad, device: device, ids: ids);
   final recognizer = await OnnxSttBackend(
     backendFallback: fallback,
-    clientFactory: () =>
-        client = _FakeClient(log, failLoad: failLoad, device: device, ids: ids),
   ).createModel(_spec(dir), _config(dir, backend: backend));
   return (recognizer, log, client);
 }
 
 void main() {
   setUp(() {
-    OnnxSttBackend.debugHost = (Abi.macosArm64, 'macos');
+    debugOnnxSttHost = (Abi.macosArm64, 'macos');
   });
   tearDown(() {
-    OnnxSttBackend.debugHost = null;
-    OnnxSttBackend.debugVerifiedHosts = null;
+    debugOnnxSttHost = null;
+    debugOnnxSttVerifiedHosts = null;
+    debugOnnxSttClientFactory = null;
   });
 
   group('Whisper policy', () {
@@ -189,6 +195,34 @@ void main() {
       return v;
     }
 
+    test('only a multilingual start token passes', () {
+      checkWhisperMultilingual(whisperMultilingualStartId, '/m');
+      expect(
+        () => checkWhisperMultilingual(50257, '/m'),
+        throwsA(
+          isA<UnsupportedError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('English-only'), contains('50257')),
+          ),
+        ),
+      );
+    });
+
+    test('a NaN or +infinity the decoder could pick is refused', () {
+      for (final bad in [double.nan, double.infinity]) {
+        final v = Float32List(12)..[3] = bad;
+        expect(
+          () => pickWhisperToken(v, endId: 8, spaceId: 2, first: false),
+          throwsStateError,
+          reason: '$bad',
+        );
+      }
+      // Above the end token it is never read.
+      final above = Float32List(12)..[11] = double.nan;
+      expect(pickWhisperToken(above, endId: 8, spaceId: 2, first: false), 0);
+    });
+
     test('no id above the end token, at any step', () {
       final v = scores({11: 9, 3: 1});
       expect(pickWhisperToken(v, endId: 8, spaceId: 2, first: false), 3);
@@ -208,7 +242,7 @@ void main() {
     List<int> decode(List<int> tokens, {int? maxSteps, bool done = false}) {
       var at = 0;
       final appended = <int>[];
-      final ids = whisperGreedyDecode(
+      final (:ids, capped: _) = whisperGreedyDecode(
         logits: () => scores({tokens[at++]: 9}, vocab: 200),
         append: appended.add,
         isDone: () => done,
@@ -230,10 +264,38 @@ void main() {
       expect(ids.length, whisperMaxTokens - 4);
     });
 
+    test('the result says whether the cap ended it', () {
+      WhisperDecoded run(List<int> tokens) {
+        var at = 0;
+        return whisperGreedyDecode(
+          logits: () => scores({tokens[at++]: 9}, vocab: 200),
+          append: (_) {},
+          isDone: () => false,
+          endId: 150,
+          spaceId: 2,
+        );
+      }
+
+      expect(run(List.filled(300, 9)).capped, isTrue);
+      expect(run([5, 150]).capped, isFalse);
+    });
+
     test('the loop stops when the runtime is done or at maxSteps', () {
       expect(decode(List.filled(10, 9), done: true), [9]);
       expect(decode(List.filled(10, 9), maxSteps: 2), [9, 9]);
     });
+
+    test(
+      'a character the token cap cut keeps the transcript, as on LiteRT',
+      () {
+        // ' café' with the last byte of 'é' (C3 A9) cut, then NUL.
+        final bytes = [0x20, 0x63, 0x61, 0x66, 0xC3, 0x00];
+        final text = pkg_ffi.calloc<ffi.Uint8>(bytes.length);
+        addTearDown(() => pkg_ffi.calloc.free(text));
+        text.asTypedList(bytes.length).setAll(0, bytes);
+        expect(whisperTextAt(text.cast()), ' caf\uFFFD');
+      },
+    );
 
     test('a clip is cut at 30 s and never padded', () {
       final long = Uint8List(whisperWindowSamples * 2 + 10);
@@ -283,7 +345,7 @@ void main() {
     });
 
     test('a host its runs have not passed on is refused by name', () async {
-      OnnxSttBackend.debugHost = (Abi.linuxX64, 'linux');
+      debugOnnxSttHost = (Abi.linuxX64, 'linux');
       final dir = _folder();
       await expectLater(
         _create(dir),
@@ -367,20 +429,35 @@ void main() {
     test('a malformed language is refused before any load', () async {
       final dir = _folder();
       final log = <String>[];
+      debugOnnxSttClientFactory = () => _FakeClient(log);
       await expectLater(
-        OnnxSttBackend(
-          clientFactory: () => _FakeClient(log),
-        ).createModel(_spec(dir), _config(dir, language: 'de-DE')),
+        const OnnxSttBackend().createModel(
+          _spec(dir),
+          _config(dir, language: 'de-DE'),
+        ),
         throwsArgumentError,
       );
       expect(log, isEmpty);
     });
 
-    test('a checkpoint without a language slot is refused', () async {
+    test('a load no backend can fix ends the fallback at once', () async {
+      // The worker's English-only refusal (an UnsupportedError) on a WebGPU
+      // folder with fallback: one attempt, no next backend.
+      final log = <String>[];
+      debugOnnxSttClientFactory = () =>
+          _FakeClient(log, failLoad: UnsupportedError('English-only'));
+      final dir = _folder(encoder: _gpuSession, decoder: _gpuSession);
       await expectLater(
-        _create(_folder(), ids: 2),
-        throwsA(isA<UnsupportedError>()),
+        const OnnxSttBackend().createModel(_spec(dir), _config(dir)),
+        throwsA(
+          isA<UnsupportedError>().having(
+            (e) => e.message,
+            'message',
+            'English-only',
+          ),
+        ),
       );
+      expect(log, hasLength(1));
     });
   });
 
@@ -423,8 +500,9 @@ void main() {
 
     test('the CPU is refused for a WebGPU folder', () async {
       final log = <String>[];
+      debugOnnxSttClientFactory = () => _FakeClient(log);
       await expectLater(
-        OnnxSttBackend(clientFactory: () => _FakeClient(log)).createModel(
+        const OnnxSttBackend().createModel(
           _spec(_folder(encoder: _gpuSession, decoder: _gpuSession)),
           _config(
             _folder(encoder: _gpuSession, decoder: _gpuSession),
@@ -456,7 +534,7 @@ void main() {
     );
 
     test('a backend its runs have not passed on is skipped', () async {
-      OnnxSttBackend.debugVerifiedHosts = {
+      debugOnnxSttVerifiedHosts = {
         Abi.macosArm64: {PreferredBackend.cpu},
       };
       await expectLater(
@@ -492,11 +570,11 @@ void main() {
         final second = recognizer.transcribe(Uint8List(4), language: 'de');
         await pumpEventQueue();
         expect(client.transcripts, hasLength(1));
-        client.transcripts[0].complete(' one');
+        client.transcripts[0].complete((text: ' one', capped: false));
         expect(await first, ' one');
         await pumpEventQueue();
         expect(client.transcripts, hasLength(2));
-        client.transcripts[1].complete(' zwei');
+        client.transcripts[1].complete((text: ' zwei', capped: false));
         expect(await second, ' zwei');
         expect(client.prompts.last, whisperPrompt('de'));
         await recognizer.close();
@@ -510,13 +588,13 @@ void main() {
       recognizer.language = 'fr';
       final done = recognizer.transcribe(Uint8List(4));
       await pumpEventQueue();
-      client.transcripts.single.complete('');
+      client.transcripts.single.complete((text: '', capped: false));
       await done;
       expect(client.prompts.last, whisperPrompt('fr'));
       recognizer.language = null;
       final again = recognizer.transcribe(Uint8List(4));
       await pumpEventQueue();
-      client.transcripts.last.complete('');
+      client.transcripts.last.complete((text: '', capped: false));
       await again;
       expect(client.prompts.last, whisperPrompt('en'));
       await recognizer.close();
@@ -533,12 +611,39 @@ void main() {
       await recognizer.close();
     });
 
+    test(
+      'a transcript the token cap cut is said once per recognizer',
+      () async {
+        final said = <String>[];
+        await runZoned(
+          () async {
+            final (recognizer, _, client) = await _create(_folder());
+            for (var i = 0; i < 2; i++) {
+              final done = recognizer.transcribe(Uint8List(4));
+              await pumpEventQueue();
+              client.transcripts.last.complete((text: ' cut', capped: true));
+              expect(await done, ' cut');
+            }
+            final whole = recognizer.transcribe(Uint8List(4));
+            await pumpEventQueue();
+            client.transcripts.last.complete((text: ' whole', capped: false));
+            await whole;
+            await recognizer.close();
+          },
+          zoneSpecification: ZoneSpecification(
+            print: (_, _, _, line) => said.add(line),
+          ),
+        );
+        expect(said.where((l) => l.contains('128-token limit')), hasLength(1));
+      },
+    );
+
     test('the clip goes over as a WAV of its first 30 s', () async {
       final (recognizer, _, client) = await _create(_folder());
       final done = recognizer.transcribe(Uint8List(whisperWindowSamples * 3));
       await pumpEventQueue();
       expect(client.heard.single.length, 44 + whisperWindowSamples * 2);
-      client.transcripts.single.complete('');
+      client.transcripts.single.complete((text: '', capped: false));
       await done;
       expect(await recognizer.transcribe(Uint8List(1)), '');
       await recognizer.close();
@@ -552,7 +657,7 @@ void main() {
       final closing = recognizer.close();
       await pumpEventQueue();
       expect(client.shutdowns, 0);
-      client.transcripts.single.complete(' done');
+      client.transcripts.single.complete((text: ' done', capped: false));
       expect(await running, ' done');
       await expectLater(queued, throwsStateError);
       await closing;
@@ -581,15 +686,33 @@ void main() {
       },
     );
 
+    test(
+      'a worker that cannot start fails the load, and shutdown returns',
+      () async {
+        // A ReceivePort cannot be sent to another isolate: the spawn throws.
+        final unsendable = ReceivePort();
+        addTearDown(unsendable.close);
+        final client = GenAiSttClient(
+          workerEntry: (init) async => unsendable.sendPort.send(init.modelDir),
+        );
+        await expectLater(
+          client.load('/m', providers: const [], probe: false),
+          throwsStateError,
+        );
+        await client.shutdown().timeout(const Duration(seconds: 5));
+      },
+    );
+
     test('requests run in order and their errors keep their kind', () async {
       final client = GenAiSttClient(workerEntry: _scriptedEntry);
       await client.load('/m', providers: const ['WebGPU'], probe: true);
       expect(client.deviceType, 'WebGPU');
       expect(await client.promptIds('abcd'), 4);
-      expect(
-        await client.transcribe(Uint8List(3), 'p'),
-        'probe=true providers=[WebGPU] wav=3 prompt=p',
-      );
+      expect(await client.transcribe(Uint8List(3), 'p'), (
+        text: 'probe=true providers=[WebGPU] wav=3 prompt=p',
+        capped: false,
+      ));
+      expect((await client.transcribe(Uint8List(0), 'capped')).capped, isTrue);
       await expectLater(
         client.transcribe(Uint8List(0), 'argument'),
         throwsArgumentError,
@@ -641,7 +764,10 @@ final class _ScriptedEngine implements GenAiSttEngine {
   int promptIds(String prompt) => prompt.length;
 
   @override
-  String transcribe(Uint8List wav, String prompt) => switch (prompt) {
+  WhisperTranscript transcribe(Uint8List wav, String prompt) =>
+      (text: _transcribe(wav, prompt), capped: prompt == 'capped');
+
+  String _transcribe(Uint8List wav, String prompt) => switch (prompt) {
     'argument' => throw ArgumentError('bad'),
     'state' => throw StateError('bad'),
     'exit' => Isolate.exit(),

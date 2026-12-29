@@ -10,7 +10,7 @@ import 'dart:typed_data';
 /// The token names of Whisper's decoder prompt, `{language}` standing for
 /// the language code: start, language, task, no timestamps.
 const whisperPromptTokens = [
-  '<|startoftranscript|>',
+  whisperStartToken,
   '<|{language}|>',
   '<|transcribe|>',
   '<|notimestamps|>',
@@ -73,9 +73,33 @@ void checkWhisperPromptIds(String language, int count) {
   }
 }
 
+/// Whisper's start-of-transcript token.
+const whisperStartToken = '<|startoftranscript|>';
+
+/// The id of [whisperStartToken] in a multilingual Whisper tokenizer. An
+/// English-only (`.en`) one has a smaller vocabulary: its start token is
+/// 50257 and `<|en|>` is 50258, so the language prompt still encodes to four
+/// ids there and only this id tells the two apart (OpenAI's
+/// `is_multilingual`).
+const whisperMultilingualStartId = 50258;
+
+/// Refuses a checkpoint whose tokenizer gives [startId] to
+/// [whisperStartToken] unless it is multilingual: an English-only model was
+/// never trained on the language prompt. An [UnsupportedError], which no
+/// backend fixes.
+void checkWhisperMultilingual(int startId, String modelDir) {
+  if (startId == whisperMultilingualStartId) return;
+  throw UnsupportedError(
+    'The Whisper folder $modelDir is English-only (its tokenizer gives '
+    '$whisperStartToken the id $startId, not $whisperMultilingualStartId): '
+    'it has no language prompt; export a multilingual checkpoint',
+  );
+}
+
 /// The greedy next token from [logits] (the vocabulary's scores for the
 /// next position): no id above [endId], and at the [first] step neither
 /// [spaceId] nor [endId].
+/// A NaN or +infinity among those ids is a [StateError].
 int pickWhisperToken(
   Float32List logits, {
   required int endId,
@@ -88,6 +112,14 @@ int pickWhisperToken(
   for (var id = 0; id <= last; id++) {
     if (first && (id == spaceId || id == endId)) continue;
     final score = logits[id];
+    // NaN never wins `>`: id 0 would be picked, and its text returned as a
+    // transcript (fp16 overflow on a GPU gives this). Refused instead.
+    if (score.isNaN || score == double.infinity) {
+      throw StateError(
+        'Whisper logits hold $score at id $id: the model produced no usable '
+        'scores',
+      );
+    }
     if (best < 0 || score > bestScore) {
       best = id;
       bestScore = score;
@@ -116,8 +148,12 @@ Uint8List whisperWindow(Uint8List pcm16kMono) {
 /// reads the next position's [logits], picks a token ([pickWhisperToken])
 /// and [append]s it, until [endId], [whisperMaxTokens] tokens in all with
 /// the prompt ([promptLength]), the runtime's [isDone], or [maxSteps] picks.
-/// The transcript's ids, without the end token.
-List<int> whisperGreedyDecode({
+/// The transcript's ids, without the end token, and whether the token cap
+/// ended them ([capped]: the clip may say more than they do).
+typedef WhisperDecoded = ({List<int> ids, bool capped});
+
+/// [whisperGreedyDecode]'s result; see [WhisperDecoded].
+WhisperDecoded whisperGreedyDecode({
   required Float32List Function() logits,
   required void Function(int token) append,
   required bool Function() isDone,
@@ -127,6 +163,7 @@ List<int> whisperGreedyDecode({
   int? maxSteps,
 }) {
   final picked = <int>[];
+  var capped = false;
   while (true) {
     final next = pickWhisperToken(
       logits(),
@@ -136,10 +173,13 @@ List<int> whisperGreedyDecode({
     );
     if (next == endId) break;
     picked.add(next);
-    if (promptLength + picked.length >= whisperMaxTokens) break;
+    if (promptLength + picked.length >= whisperMaxTokens) {
+      capped = true;
+      break;
+    }
     if (maxSteps != null && picked.length >= maxSteps) break;
     append(next);
     if (isDone()) break;
   }
-  return picked;
+  return (ids: picked, capped: capped);
 }

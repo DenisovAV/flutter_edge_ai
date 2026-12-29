@@ -736,13 +736,18 @@ every spec. Without it registered, LiteRT refuses such a folder by name.
 - **Decoding** is the one flutter_edge_ai_speech runs over LiteRT: greedy, the
   prompt `<|startoftranscript|><|lang|><|transcribe|><|notimestamps|>`, no
   token above `<|endoftext|>`, no leading space or end at the first step, at
-  most 128 tokens with the prompt. A clip is cut to its first 30 s and never
-  padded (ORT-GenAI's audio processor pads; padding it in Dart changed 6 of 40
-  transcripts).
+  most 128 tokens with the prompt; a transcript that reaches them is cut
+  there, said once per recognizer with a WARNING, and a character the cut
+  splits becomes U+FFFD, as on LiteRT. A clip is cut to its first 30 s and
+  never padded (ORT-GenAI's audio processor pads; padding it in Dart changed
+  6 of 40 transcripts). Scores with a NaN fail the transcription with
+  `StateError` instead of returning a made-up transcript.
 - **Language**: the `language` setter refuses a code that is not bare
   lowercase (`de`, `yue`; never `de-DE`); a well-formed code the tokenizer
-  lacks fails that `transcribe` call with `ArgumentError`. A checkpoint without
-  `<|en|>` (an English-only `.en` model) is refused at load.
+  lacks fails that `transcribe` call with `ArgumentError`. An English-only
+  (`.en`) checkpoint, whose tokenizer gives `<|startoftranscript|>` an id
+  other than 50258, is refused at load with `UnsupportedError`, before any
+  backend runs.
 - **Backends**: the folder's own. A `cpu-*` export runs on the CPU, a
   `webgpu-*` export on WebGPU, where a load also runs a two-token transcription
   of a test clip, so a GPU that cannot run the model fails at load. ORT-GenAI

@@ -68,11 +68,14 @@ abstract interface class GenAiSttEngine {
 
   /// The transcript of [wav] (a 16 kHz mono PCM16 WAV) decoded after
   /// [prompt], greedy, with Whisper's suppression.
-  String transcribe(Uint8List wav, String prompt);
+  WhisperTranscript transcribe(Uint8List wav, String prompt);
 
   /// Frees every native handle; the engine is not used again.
   void close();
 }
+
+/// A transcript and whether Whisper's token cap ended it ([capped]).
+typedef WhisperTranscript = ({String text, bool capped});
 
 /// The worker's entry point: [serveGenAiSttWorker] over the engine it builds.
 typedef GenAiSttWorkerEntry = Future<void> Function(GenAiSttWorkerInit init);
@@ -254,20 +257,28 @@ class GenAiSttClient {
           _onExit(ready);
       }
     });
-    await Isolate.spawn(
-      _workerEntry,
-      GenAiSttWorkerInit(
-        replyTo: fromWorker.sendPort,
-        modelDir: modelDir,
-        providers: providers,
-        probe: probe,
-        libsDir: libsDir ?? _envLibsDir,
-        logLevel: edgeAiLogLevel,
-      ),
-      onError: fromWorker.sendPort,
-      onExit: fromWorker.sendPort,
-      debugName: 'onnx-genai-stt-worker',
-    );
+    try {
+      await Isolate.spawn(
+        _workerEntry,
+        GenAiSttWorkerInit(
+          replyTo: fromWorker.sendPort,
+          modelDir: modelDir,
+          providers: providers,
+          probe: probe,
+          libsDir: libsDir ?? _envLibsDir,
+          logLevel: edgeAiLogLevel,
+        ),
+        onError: fromWorker.sendPort,
+        onExit: fromWorker.sendPort,
+        debugName: 'onnx-genai-stt-worker',
+      );
+    } on Object catch (e) {
+      // No worker ran, so nothing was loaded and nothing will exit.
+      fromWorker.close();
+      _commands = null;
+      if (!_exited.isCompleted) _exited.complete();
+      throw StateError('the ONNX speech-to-text worker did not start: $e');
+    }
     try {
       await ready.future;
     } on Object {
@@ -303,9 +314,9 @@ class GenAiSttClient {
           as int;
 
   /// The transcript of [wav] after [prompt].
-  Future<String> transcribe(Uint8List wav, String prompt) async =>
+  Future<WhisperTranscript> transcribe(Uint8List wav, String prompt) async =>
       await _request((id) => _Transcribe(id, wav, prompt), 'transcription')
-          as String;
+          as WhisperTranscript;
 
   Future<Object?> _request(_Request Function(int id) build, String what) {
     final commands = _commands;

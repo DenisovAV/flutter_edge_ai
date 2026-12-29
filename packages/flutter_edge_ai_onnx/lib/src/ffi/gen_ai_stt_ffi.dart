@@ -4,6 +4,7 @@
 // suppression. Measured 2026-12-29 on litetune's `cpu-fp32` folder: the
 // tokens of all 40 held-out clips equal litetune's own ONNX decode.
 
+import 'dart:convert' show utf8;
 import 'dart:ffi' as ffi;
 import 'dart:typed_data';
 
@@ -78,6 +79,9 @@ final class _FfiSttEngine implements GenAiSttEngine {
       (out) => oga.OgaCreateTokenizer(model, out),
       'OgaCreateTokenizer',
     );
+    // Before the processor and any probe: a wrong checkpoint is refused as
+    // such, not read as a backend that failed.
+    checkWhisperMultilingual(_tokenId(whisperStartToken), _init.modelDir);
     _processor = _out<OgaMultiModalProcessor>(
       (out) => oga.OgaCreateMultiModalProcessor(model, out),
       'OgaCreateMultiModalProcessor',
@@ -133,9 +137,9 @@ final class _FfiSttEngine implements GenAiSttEngine {
   }
 
   @override
-  String transcribe(Uint8List wav, String prompt) {
-    final ids = _decode(wav, prompt);
-    if (ids.isEmpty) return '';
+  WhisperTranscript transcribe(Uint8List wav, String prompt) {
+    final (:ids, :capped) = _decode(wav, prompt);
+    if (ids.isEmpty) return (text: '', capped: capped);
     final oga = _bindings;
     final tokens = pkg_ffi.calloc<ffi.Int32>(ids.length);
     final text = pkg_ffi.calloc<ffi.Pointer<ffi.Char>>();
@@ -146,7 +150,7 @@ final class _FfiSttEngine implements GenAiSttEngine {
         'OgaTokenizerDecode',
       );
       try {
-        return text.value.cast<pkg_ffi.Utf8>().toDartString();
+        return (text: whisperTextAt(text.value), capped: capped);
       } finally {
         oga.OgaDestroyString(text.value);
       }
@@ -159,7 +163,7 @@ final class _FfiSttEngine implements GenAiSttEngine {
 
   /// The transcript's ids for [wav] after [prompt], without the end token:
   /// at most [whisperMaxTokens] in all with the prompt, or [maxSteps] picks.
-  List<int> _decode(Uint8List wav, String prompt, {int? maxSteps}) {
+  WhisperDecoded _decode(Uint8List wav, String prompt, {int? maxSteps}) {
     final oga = _bindings;
     final allocated = <ffi.Pointer<ffi.NativeType>>[];
     ffi.Pointer<OgaAudios>? audios;
@@ -325,4 +329,16 @@ double _pow2(int e) {
     v *= 2;
   }
   return e < 0 ? 1 / v : v;
+}
+
+/// The NUL-terminated UTF-8 transcript at [text]. A character the token cap
+/// cut in two becomes U+FFFD instead of failing the whole transcript, as the
+/// LiteRT recognizer's GPT-2 detokenizer decodes it.
+String whisperTextAt(ffi.Pointer<ffi.Char> text) {
+  final bytes = text.cast<ffi.Uint8>();
+  var length = 0;
+  while (bytes[length] != 0) {
+    length++;
+  }
+  return utf8.decode(bytes.asTypedList(length), allowMalformed: true);
 }

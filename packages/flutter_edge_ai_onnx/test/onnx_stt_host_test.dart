@@ -6,12 +6,15 @@
 //   ONNX_STT_REF=<JSON {row id: {"audio": <WAV path>, "text": <transcript>}}>
 //                 the transcripts the same folder gives in Python
 //                 onnxruntime-genai with litetune's decode; every row must
-//                 come out equal (int4 builds: ONNX_STT_REF_MIN_EQUAL=<n>)
+//                 come out equal, and an empty reference fails
 //   ONNX_STT_REF_LANGUAGE=<code>    the reference's language (default en)
+//   ONNX_STT_EN_FOLDER=<the same export with an English-only tokenizer>
+//                 (openai/whisper-tiny.en's tokenizer.json): refused at load
 // A group with some of its variables set and others missing fails.
 @Timeout(Duration(minutes: 20))
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -46,8 +49,9 @@ void main() {
       ? 'set FLUTTER_GEMMA_ORT_GENAI_LIBS and ONNX_STT_FOLDER'
       : null;
 
-  Future<SpeechRecognizer> load() {
-    if (libs == null || folder == null) {
+  Future<SpeechRecognizer> load({String? from}) {
+    final dir = from ?? folder;
+    if (libs == null || dir == null) {
       fail('FLUTTER_GEMMA_ORT_GENAI_LIBS and ONNX_STT_FOLDER go together');
     }
     final backend = switch (_env('ONNX_STT_BACKEND')) {
@@ -58,8 +62,8 @@ void main() {
     };
     final spec = SttModelSpec(
       name: 'whisper-onnx',
-      modelSource: FileSource('$folder/genai_config.json'),
-      tokenizerSource: FileSource('$folder/tokenizer.json'),
+      modelSource: FileSource('$dir/genai_config.json'),
+      tokenizerSource: FileSource('$dir/tokenizer.json'),
       sttModelType: SttModelType.whisper,
     );
     const stt = OnnxSttBackend();
@@ -68,8 +72,8 @@ void main() {
       spec,
       RuntimeConfig(
         maxTokens: 1024,
-        modelPath: '$folder/genai_config.json',
-        tokenizerPath: '$folder/tokenizer.json',
+        modelPath: '$dir/genai_config.json',
+        tokenizerPath: '$dir/tokenizer.json',
         preferredBackend: backend,
         language: _env('ONNX_STT_REF_LANGUAGE'),
       ),
@@ -97,9 +101,34 @@ void main() {
         '$equal/${rows.length} transcripts equal the reference in '
         '${watch.elapsedMilliseconds} ms${differ.isEmpty ? '' : ': $differ'}',
       );
-      final minEqual =
-          int.tryParse(_env('ONNX_STT_REF_MIN_EQUAL') ?? '') ?? rows.length;
-      expect(equal, greaterThanOrEqualTo(minEqual), reason: differ.join('\n'));
+      expect(rows, isNotEmpty, reason: '$ref has no rows');
+      expect(differ, isEmpty, reason: differ.join('\n'));
+    },
+  );
+
+  final enFolder = _env('ONNX_STT_EN_FOLDER');
+  test(
+    'an English-only tokenizer is refused at load, before any backend runs',
+    skip: skip ?? (enFolder == null ? 'set ONNX_STT_EN_FOLDER' : null),
+    () async {
+      final said = <String>[];
+      await expectLater(
+        runZoned(
+          () => load(from: enFolder),
+          zoneSpecification: ZoneSpecification(
+            print: (_, _, _, line) => said.add(line),
+          ),
+        ),
+        throwsA(
+          isA<UnsupportedError>().having(
+            (e) => e.message,
+            'message',
+            contains('English-only'),
+          ),
+        ),
+      );
+      // Not read as a backend failure: no fallback notice.
+      expect(said.where((line) => line.contains('backend failed')), isEmpty);
     },
   );
 

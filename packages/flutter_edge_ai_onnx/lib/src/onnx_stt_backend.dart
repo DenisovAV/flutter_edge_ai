@@ -4,12 +4,12 @@ import 'dart:ffi' show Abi;
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_edge_ai/engine.dart';
 
 import 'ffi/gen_ai_stt_worker.dart';
 import 'ffi/load_probe_steps.dart' show pcm16MonoWav;
 import 'onnx_execution_providers.dart';
+import 'onnx_stt_debug.dart';
 import 'stt/onnx_stt_spec.dart';
 import 'stt/whisper_policy.dart';
 
@@ -44,19 +44,13 @@ import 'stt/whisper_policy.dart';
 /// the one host its runs have passed on; any other is refused naming that.
 /// The web has no ORT-GenAI: there `createModel` throws [UnsupportedError].
 class OnnxSttBackend implements SttBackendProvider {
-  /// [clientFactory] is the tests' seam; it is called once per load attempt.
-  const OnnxSttBackend({
-    this.backendFallback = true,
-    @visibleForTesting GenAiSttClient Function()? clientFactory,
-  }) : _clientFactory = clientFactory ?? GenAiSttClient.new;
+  const OnnxSttBackend({this.backendFallback = true});
 
   /// Whether a folder that cannot load on a backend is tried on the next,
   /// as `OnnxEngine(backendFallback:)`: gpu → cpu, cpu alone; unset, the
   /// backend the folder's `genai_config.json` declares, then the CPU. With
   /// false, one attempt, and a failure throws a [BackendInitException].
   final bool backendFallback;
-
-  final GenAiSttClient Function() _clientFactory;
 
   @override
   String get name => 'ONNX STT';
@@ -74,16 +68,9 @@ class OnnxSttBackend implements SttBackendProvider {
     Abi.macosArm64: {PreferredBackend.cpu, PreferredBackend.gpu},
   };
 
-  /// Overrides the hosts speech-to-text has passed its runs on in tests. Never set outside `test/`.
-  @visibleForTesting
-  static Map<Abi, Set<PreferredBackend>>? debugVerifiedHosts;
-
-  /// Overrides the host ABI and platform in tests. Never set outside `test/`.
-  @visibleForTesting
-  static (Abi, String)? debugHost;
-
-  static Abi get _abi => debugHost?.$1 ?? Abi.current();
-  static String get _platform => debugHost?.$2 ?? Platform.operatingSystem;
+  static Abi get _abi => debugOnnxSttHost?.$1 ?? Abi.current();
+  static String get _platform =>
+      debugOnnxSttHost?.$2 ?? Platform.operatingSystem;
 
   @override
   Future<SpeechRecognizer> createModel(
@@ -100,7 +87,7 @@ class OnnxSttBackend implements SttBackendProvider {
             'is $onnxSttMarkerFile); OnnxSttBackend runs nothing else',
       );
     }
-    final verified = (debugVerifiedHosts ?? _verifiedHosts)[_abi];
+    final verified = (debugOnnxSttVerifiedHosts ?? _verifiedHosts)[_abi];
     if (verified == null) {
       throw UnsupportedError(
         'ONNX speech-to-text has not been run on $_platform ($_abi): '
@@ -132,7 +119,7 @@ class OnnxSttBackend implements SttBackendProvider {
     ) = await initializeWithBackendFallback<GenAiSttClient>(
       backends: plan.backends,
       logTag: _logTag,
-      createClient: _clientFactory,
+      createClient: debugOnnxSttClientFactory ?? GenAiSttClient.new,
       initializeClient: (client, backend) async {
         final reason =
             plan.skipped[backend] ??
@@ -166,17 +153,6 @@ class OnnxSttBackend implements SttBackendProvider {
     );
     try {
       _checkDevice(client, activeBackend);
-      // A checkpoint whose tokenizer has no `<|en|>` (an English-only
-      // `.en` Whisper) has no language slot: refused, as no backend helps.
-      final ids = await client.promptIds(whisperPrompt(whisperDefaultLanguage));
-      if (ids != whisperPromptTokens.length) {
-        throw UnsupportedError(
-          'The Whisper folder $modelDir has no <|$whisperDefaultLanguage|> '
-          'prompt token (its prompt encodes to $ids ids, not '
-          '${whisperPromptTokens.length}): an English-only (.en) checkpoint '
-          'is not supported; export a multilingual one',
-        );
-      }
     } on Object {
       await client.shutdown();
       rethrow;
@@ -327,6 +303,9 @@ final class OnnxSpeechRecognizer extends SpeechRecognizer {
 
   final GenAiSttClient _client;
   String? _language;
+
+  /// Whether a cut transcript was reported (once per recognizer).
+  var _saidCapped = false;
   String? _deathReason;
 
   /// The end of the last transcription queued.
@@ -360,7 +339,20 @@ final class OnnxSpeechRecognizer extends SpeechRecognizer {
       checkWhisperPromptIds(code, await _client.promptIds(prompt));
       final window = whisperWindow(pcm16kMono);
       if (window.length < 2) return '';
-      return await _client.transcribe(pcm16MonoWav(window), prompt);
+      final (:text, :capped) = await _client.transcribe(
+        pcm16MonoWav(window),
+        prompt,
+      );
+      if (capped && !_saidCapped) {
+        _saidCapped = true;
+        // ignore: avoid_print
+        print(
+          '[flutter_edge_ai] WARNING: [OnnxSttBackend] a transcript reached '
+          "Whisper's $whisperMaxTokens-token limit (the prompt included) and "
+          'was cut there; the clip may say more. Said once per recognizer.',
+        );
+      }
+      return text;
     } finally {
       done.complete();
     }

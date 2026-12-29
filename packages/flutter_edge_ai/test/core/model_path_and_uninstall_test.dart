@@ -24,6 +24,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
@@ -539,6 +540,58 @@ void main() {
       );
       expect(File(loraCopy).readAsBytesSync().first, 7, reason: 'copied anew');
     });
+
+    test(
+      'from core\'s copy its record names in an earlier iOS container, '
+      'with no notice that the identity\'s pick of it is set aside',
+      () async {
+        // The app's own file at core's copy of the name (an app keeping a model
+        // in its Documents), recorded before iOS moved the container.
+        debugAppContainerCanMove = true;
+        final containers = '${root.path}/Containers/Data/Application';
+        final support = Directory(
+          '$containers/$_currentContainer/Library/Application Support',
+        )..createSync(recursive: true);
+        PathProviderPlatform.instance = _FixedPathProviderPlatform(
+          documentsPath: '$containers/$_currentContainer/Documents',
+          appSupportPath: support.path,
+        );
+        await useServices();
+        final copy =
+            File(
+                await ServiceRegistry.instance.fileSystemService
+                    .getWriteTargetPath('gemma.task'),
+              )
+              ..createSync(recursive: true)
+              ..writeAsBytesSync(_modelBytes);
+        final earlier = copy.path.replaceFirst(
+          _currentContainer,
+          _earlierContainer,
+        );
+        expect(earlier, isNot(copy.path));
+        await saveRecord('gemma.task', FileSource(earlier));
+        await registerAppFile('gemma.task', earlier);
+        await writeIdentity(
+          filename: 'gemma.task',
+          source: FileSource(copy.path),
+        );
+        final said = <String>[];
+        final sink = debugPrint;
+        debugPrint = (message, {wrapWidth}) => said.add(message ?? '');
+        final MobileModelManager restarted;
+        try {
+          restarted = await restart();
+        } finally {
+          debugPrint = sink;
+        }
+
+        expect(
+          (restarted.activeInferenceModel as InferenceModelSpec?)?.modelSource,
+          FileSource(copy.path),
+        );
+        expect(said, isNot(contains(contains('may be, core'))));
+      },
+    );
 
     test('from a resource of the iOS bundle, read in place', () async {
       final bundle = Directory('${root.path}/Runner.app')..createSync();

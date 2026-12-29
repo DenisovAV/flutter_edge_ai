@@ -969,7 +969,7 @@ class MobileModelManager extends ModelFileManager
       picked: _pickOf(
         picks?[PreferencesKeys.activeSttTokenizerSource],
         'STT',
-        tokenizerFilename,
+        tokenizerName,
       ),
     );
     if (modelPath == null || tokenizerPath == null) {

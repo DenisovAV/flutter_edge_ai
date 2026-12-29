@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_edge_ai/src/domain/model_source.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/model_management/types/model_file_role.dart';
+import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_edge_ai/src/utils/file_name_utils.dart';
 
 /// The active image generation model's identity (design 12.3), in the
@@ -145,7 +146,7 @@ final class ActiveImageGenIdentityRecord {
         rejection: null,
       );
     } on FormatException catch (e) {
-      return refuse('it is not valid JSON ($e)');
+      return refuse(decodeFailureForLog(e));
     } on ArgumentError catch (e) {
       return refuse('it names an unsafe file name (${e.message})');
     }

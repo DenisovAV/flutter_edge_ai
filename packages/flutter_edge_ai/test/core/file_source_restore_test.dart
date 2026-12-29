@@ -22,6 +22,7 @@ import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/image_gen/image_generator_registry.dart';
 import 'package:flutter_edge_ai/src/model_management/active_embedding_identity.dart';
 import 'package:flutter_edge_ai/src/model_management/active_identity_store.dart';
+import 'package:flutter_edge_ai/src/model_management/active_image_gen_identity.dart';
 import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
     show TtsModelTypeManifest;
@@ -1298,6 +1299,136 @@ void main() {
           ),
         ),
       );
+      expect(said, isNot(contains(contains('SECRET'))));
+    });
+
+    const secret = '{"kind":"later","url":"https://a.example/m?token=SECRET"}';
+
+    /// Replaces the source field [sourceKey] of [kind]'s stored identity
+    /// with one this release cannot read; returns the file name the
+    /// identity stores under [filenameKey].
+    Future<String> unreadableSource(
+      ActiveIdentityKind kind,
+      String sourceKey,
+      String filenameKey,
+    ) async {
+      final prefs = await SharedPreferences.getInstance();
+      final fields = Map.of(ActiveIdentityStore.read(prefs, kind)!);
+      expect(fields, contains(sourceKey));
+      fields[sourceKey] = secret;
+      await ActiveIdentityStore.write(prefs, kind, fields);
+      return fields[filenameKey]!;
+    }
+
+    for (final (role, label, install, kind, sourceKey, filenameKey, says) in [
+      (
+        'inference',
+        'an LLM',
+        () => installTask(pickedIn('m', 'picked-model.task', _modelBytes)),
+        ActiveIdentityKind.inference,
+        PreferencesKeys.activeInferenceSource,
+        PreferencesKeys.activeInferenceFilename,
+        'cannot be read',
+      ),
+      (
+        'inference',
+        'a LoRA',
+        () =>
+            FlutterEdgeAi.installModel(
+                  modelType: ModelType.gemmaIt,
+                  fileType: ModelFileType.task,
+                )
+                .fromFile(pickedIn('m', 'picked-model.task', _modelBytes).path)
+                .withLoraFromFile(
+                  pickedIn('l', 'adapter.bin', _tokenizerBytes).path,
+                )
+                .install(),
+        ActiveIdentityKind.inference,
+        PreferencesKeys.activeInferenceLoraSource,
+        PreferencesKeys.activeInferenceLoraFilename,
+        'cannot be read',
+      ),
+      (
+        'STT',
+        'an STT model',
+        () => installStt(
+          pickedIn('s', 'picked-stt.tflite', _modelBytes),
+          pickedIn('s', 'tokenizer.json', _tokenizerBytes),
+        ),
+        ActiveIdentityKind.stt,
+        PreferencesKeys.activeSttSource,
+        PreferencesKeys.activeSttFilename,
+        'stored source is not',
+      ),
+      (
+        'STT',
+        'an STT tokenizer',
+        () => installStt(
+          pickedIn('s', 'picked-stt.tflite', _modelBytes),
+          pickedIn('s', 'tokenizer.json', _tokenizerBytes),
+        ),
+        ActiveIdentityKind.stt,
+        PreferencesKeys.activeSttTokenizerSource,
+        PreferencesKeys.activeSttTokenizerFilename,
+        'cannot be read',
+      ),
+      (
+        'decision',
+        'a decision model',
+        () async {
+          DecisionModelRegistry.instance.registerAll([
+            CatalogDecisionProvider(),
+          ]);
+          addTearDown(DecisionModelRegistry.instance.reset);
+          await FlutterEdgeAi.installDecisionModel()
+              .fromFile(pickedIn('d', 'model.litertlm', _modelBytes).path)
+              .install();
+        },
+        ActiveIdentityKind.decision,
+        PreferencesKeys.activeDecisionSource,
+        PreferencesKeys.activeDecisionFilename,
+        'cannot be read',
+      ),
+    ]) {
+      test('$label source its identity stores unreadably is named by role and '
+          'file, never printed', () async {
+        await install();
+        final file = await unreadableSource(kind, sourceKey, filenameKey);
+
+        final said = await noticesOf(restart);
+
+        expect(
+          said,
+          contains(
+            allOf(
+              contains('active $role restore'),
+              contains(says == 'cannot be read' ? 'for $file $says' : file),
+              contains(says),
+            ),
+          ),
+        );
+        expect(said, isNot(contains(contains('SECRET'))));
+      });
+    }
+
+    test('an embedding or image generation identity that is not JSON is '
+        'refused without printing it', () async {
+      const stored =
+          '{"name":"m","modelSource":"network|https://a.example/m?token=SECRET",}';
+      final embedding = ActiveEmbeddingIdentityRecord.decode(stored).rejection;
+      final imageGen = ActiveImageGenIdentityRecord.decode(stored).rejection;
+      for (final rejection in [embedding, imageGen]) {
+        expect(rejection, contains('not valid JSON'));
+        expect(rejection, isNot(contains('SECRET')));
+      }
+      await (await SharedPreferences.getInstance()).setString(
+        PreferencesKeys.activeImageGenIdentityRecord,
+        stored,
+      );
+
+      final said = await noticesOf(restart);
+
+      expect(said, contains(contains('active image generator restore')));
       expect(said, isNot(contains(contains('SECRET'))));
     });
 

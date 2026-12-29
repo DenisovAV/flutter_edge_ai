@@ -261,7 +261,7 @@ final class ActiveEmbeddingIdentityRecord {
     } on ArgumentError catch (e) {
       return refuse('${e.message}');
     } catch (e) {
-      return refuse('$e');
+      return refuse(decodeFailureForLog(e));
     }
   }
 

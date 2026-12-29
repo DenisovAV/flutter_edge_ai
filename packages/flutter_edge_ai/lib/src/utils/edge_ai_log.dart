@@ -123,3 +123,13 @@ void warnInRelease(String message, [StackTrace? stackTrace]) {
   // ignore: avoid_print
   print('[flutter_edge_ai] WARNING: ${sanitizeForLog('$message$trace')}');
 }
+
+/// Why a stored value could not be decoded, for a log or a restore notice,
+/// without the value: a [FormatException] quotes its input, and a stored
+/// identity can hold a signed URL. Names the kind of failure and, for JSON,
+/// where it is.
+String decodeFailureForLog(Object error) => switch (error) {
+  FormatException(:final offset?) => 'it is not valid JSON at offset $offset',
+  FormatException() => 'it is not valid JSON',
+  _ => 'it could not be decoded (${error.runtimeType})',
+};
